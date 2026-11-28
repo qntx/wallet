@@ -1715,6 +1715,7 @@ type SparkDepositInput = {
     readonly from: AccountRef;
     readonly amountSats: number;
     readonly fee: PrepareParams["fee"];
+    readonly inputs?: ReadonlyArray<string>;
 };
 
 // @public
