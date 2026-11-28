@@ -32,6 +32,8 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   cooperative exit, the offline unilateral-exit package, a lost commit response across a restart,
   a double approve and a lock during an in-flight payment. The hosted suites moved into
   `@qntx/wallet-engine` (gate `ENGINE_E2E_SPARK=1`, seed `SPARK_REGTEST_MNEMONIC`).
+- `docs/spark-mainnet-trial.md`: the small-value mainnet checklist; the engine README states who
+  owns payment idempotency when a host drives `@qntx/spark` directly.
 
 ## [0.14.1] - 2026-11-28
 

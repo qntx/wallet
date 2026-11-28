@@ -210,6 +210,24 @@ The engine store from `@qntx/wallet-engine/idb` names rows by a keyed hash of th
 key, authenticates every value it reads back (a row that fails authentication reads as absent),
 and rebuilds a database keyed by another data key empty.
 
+## Driving `@qntx/spark` directly
+
+`engine.requests` owns payment idempotency: it derives one transfer id per request, writes the
+payment record before the commit call, resumes a retry under the same id, refuses a second payment
+to the same receiver and amount while an earlier one is unresolved, and settles open records only
+from the Spark operator's own answer (after unlock, then on a backed-off poll). A host that drives
+a `SparkClient` from `@qntx/spark` itself (for example over the `@qntx/wallet/spark` proxy signer)
+gets none of this; idempotency is then the host's job:
+
+- Generate the `transferId` (a UUIDv7) before `transfers.send`, `lightning.pay`,
+  `invoices.pay` or `withdrawals.cooperativeExit`, and persist it together with the receiver and
+  amount before the call.
+- When the call throws or the app dies before the answer, the payment may have committed. Retry
+  only with the same `transferId`; never send again under a new id while the outcome is unknown.
+- Settle the record from the operator: `transfers.history` (sats transfers, exits) or
+  `lightning.sendStatus` (Lightning). Show it in flight until then, never failed.
+- One `spark.approve` covers one outflow; a double tap must not call `approve` and the send twice.
+
 ## TRON
 
 The engine serves TRON mainnet (`tron:728126428`) and the Shasta (`tron:2494104990`) and Nile
