@@ -97,6 +97,8 @@ async function rig(opts: { inspects?: Rig["inspects"] } = {}): Promise<Rig> {
   const inspects = opts.inspects ?? {};
   const closed: string[] = [];
   const spark = new SparkController({
+    rawTransaction: async () => Promise.reject(new Error("no raw transaction")),
+    depositMaxFee: () => 5000,
     setTimer: () => () => undefined,
     spark: {
       signer: () => null as never,
@@ -245,6 +247,8 @@ describe("AccountTreeController", () => {
       kernelUrl: KERNEL_URL,
     });
     const spark = new SparkController({
+      rawTransaction: async () => Promise.reject(new Error("no raw transaction")),
+      depositMaxFee: () => 5000,
       setTimer: () => () => undefined,
       spark: { signer: () => null as never, approve: async () => Promise.resolve({}) },
       fetch: async () => Promise.reject(new Error("no fetch")),
@@ -599,6 +603,8 @@ describe("AccountTreeController", () => {
       kernelUrl: KERNEL_URL,
     });
     const spark = new SparkController({
+      rawTransaction: async () => Promise.reject(new Error("no raw transaction")),
+      depositMaxFee: () => 5000,
       setTimer: () => () => undefined,
       spark: { signer: () => null as never, approve: async () => Promise.resolve({}) },
       fetch: async () => Promise.reject(new Error("no fetch")),

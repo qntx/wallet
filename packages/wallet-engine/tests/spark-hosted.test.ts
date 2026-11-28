@@ -1,27 +1,31 @@
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
-
-import { hexToBytes, randomBytes } from "@noble/hashes/utils.js";
 import { describe, expect, it } from "vite-plus/test";
 
 /**
- * Hosted regtest end to end for the engine — opt-in (WALLET_E2E_HOSTED=1, SPARK_HOSTED_SEED). Two
- * engine-managed accounts (fresh mnemonic, enclave-backed signers) funded by the hosted funder. Do
- * not run 04:30–05:30 UTC — the nightly regtest workflow spends from the same seed.
+ * Hosted regtest end to end for the engine — opt-in (ENGINE_E2E_SPARK=1, SPARK_REGTEST_MNEMONIC).
+ * Two engine-managed accounts (fresh mnemonic, enclave-backed signers) funded by the hosted funder.
+ * The nightly spark-regtest.yml workflow spends from the dedicated seed and runs serialized.
  */
-import { verifyEvent } from "@qntx/nostr";
-import { createMemorySparkStore, createSparkClient, encodeSparkAddress } from "@qntx/spark";
-import { loadSparkWasm } from "@qntx/spark-wasm/browser";
-import { createSparkSigner, sparkAccountKey } from "@qntx/spark/signer";
-import { createNodeWallet, createSoftwarePasskey } from "@qntx/wallet-worker/node";
+import { createMemorySparkStore, createSparkClient } from "@qntx/spark";
 import { spark } from "@qntx/wallet/spark";
 
-import { createWalletEngine } from "../src/engine.ts";
+import type { createWalletEngine } from "../src/engine.ts";
 import type { PaymentOption, PaymentParse } from "../src/payments/parse.ts";
 import type { SparkController } from "../src/spark/controller.ts";
 import { sparkStore } from "../src/spark/store.ts";
-import { createMemoryEngineStore, createMemoryPublicStore } from "../src/store/memory.ts";
+import { createMemoryEngineStore } from "../src/store/memory.ts";
 import { approval } from "./approval.ts";
+import {
+  HOSTED,
+  PASSWORD,
+  VERIFY,
+  createHostedEngine,
+  createHostedWallet,
+  funderClient,
+  memoryBacking,
+  regtestSeed,
+  sweepApprovedClient,
+  waitForTreeReady,
+} from "./spark-hosted-support.ts";
 
 const lightningOptionOf = (parsed: PaymentParse): PaymentOption => {
   const option = parsed.kind === "request" ? parsed.request.options[0] : undefined;
@@ -31,26 +35,7 @@ const lightningOptionOf = (parsed: PaymentParse): PaymentOption => {
   return option;
 };
 
-const HOSTED = process.env["WALLET_E2E_HOSTED"] === "1";
-const PASSWORD = "correct horse battery staple";
-const VERIFY = { kind: "password", password: PASSWORD } as never;
 const DEADLINE_MS = 5 * 60_000;
-const PASSKEY_CONFIG = {
-  rpId: "qntx.test",
-  rpName: "qntx",
-  walletSalt: "qntx/wallet",
-  backupSalt: "qntx/backup",
-  vaultSalt: "qntx/vault",
-};
-
-function hostedSeed(): Uint8Array {
-  const hex = process.env["SPARK_HOSTED_SEED"]?.trim();
-  if (hex === undefined || !/^[0-9a-f]{128}$/i.test(hex)) {
-    throw new Error("expected SPARK_HOSTED_SEED (64-byte hex) in the environment");
-  }
-  return hexToBytes(hex);
-}
-
 type Engine = ReturnType<typeof createWalletEngine>;
 
 /** Polls the controller state until the account's balance reaches `min` or the deadline. */
@@ -63,15 +48,6 @@ async function waitForBalance(engine: Engine, key: string, min: number, deadline
   return waitForBalance(engine, key, min, deadline);
 }
 
-/** Waits until the account tree reconciled and drove its first setAccounts. */
-async function waitForTreeReady(engine: Engine, deadline: number): Promise<void> {
-  if (engine.accounts.getState().status === "ready" || Date.now() > deadline) {
-    return;
-  }
-  await new Promise((resolve) => setTimeout(resolve, 250));
-  return waitForTreeReady(engine, deadline);
-}
-
 /** Waits until the account entry is dropped (declarative setAccounts([]) on lock). */
 async function waitForAbsent(engine: Engine, key: string, deadline: number): Promise<void> {
   if (engine.spark.getState().accounts[key] === undefined || Date.now() > deadline) {
@@ -81,84 +57,16 @@ async function waitForAbsent(engine: Engine, key: string, deadline: number): Pro
   return waitForAbsent(engine, key, deadline);
 }
 
-/** Sweeps leftovers back to the funder through the approval path; best-effort. */
-async function sweepEngine(engine: Engine, ref: never, funderIdentity: Uint8Array, key: string) {
-  const balance = engine.spark.getState().accounts[key]?.balanceSats ?? 0;
-  if (balance === 0) {
-    return;
-  }
-  const request = await engine.requests.prepare({
-    method: "pay",
-    account: ref,
-    option: {
-      kind: "spark",
-      address: encodeSparkAddress({ network: "regtest", identityPublicKey: funderIdentity }),
-    },
-    amountSats: balance,
-  });
-  await engine.requests.approve(request.id, "pay", approval(request, VERIFY));
-}
-
 describe.skipIf(!HOSTED)("hosted engine e2e", () => {
   it(
     "transfers, invoices and lifecycle through the engine",
     async () => {
-      const seed = hostedSeed();
-      const random = (length: number): Uint8Array => randomBytes(length);
-      const crypto = await loadSparkWasm({
-        module: await readFile(
-          join(
-            import.meta.dirname,
-            "..",
-            "node_modules",
-            "@qntx",
-            "spark-wasm",
-            "dist",
-            "spark.wasm",
-          ),
-        ),
-      });
-      const funderSigner = createSparkSigner({
-        crypto,
-        accountKey: sparkAccountKey(seed, "regtest", 0),
-        network: "regtest",
-        random,
-      });
-      const funder = createSparkClient({
-        network: "regtest",
-        signer: funderSigner,
-        fetch: globalThis.fetch,
-        store: createMemorySparkStore(),
-      });
-      const funderIdentity = await funderSigner.identityPublicKey();
-
-      const wallet = await createNodeWallet({
-        verifyEvent,
-        passkey: PASSKEY_CONFIG,
-        autoLock: { platform: "web", idleMinutes: 15 },
-        authenticator: createSoftwarePasskey(randomBytes(32)),
-        kernelUrl: new URL("../../wallet-worker/dist/kernel.node.js", import.meta.url),
-      });
-      const draft = await wallet.wallets.createMnemonic({
-        words: 12,
-        factor: { kind: "password", password: PASSWORD },
-      });
-      const words = new TextDecoder().decode(draft.words.read()).split(" ");
-      const created = await draft.confirm(draft.quiz.map((p) => words[p]!));
-
-      const backing = { collections: new Map<string, Map<string, Uint8Array>>() };
-      const engine = createWalletEngine({
-        publicStore: createMemoryPublicStore(),
-        verifyEvent,
-        weblnAlias: "test",
-        lightningMaxFee: () => 0,
-        wallet,
-        sparkNetwork: "regtest",
-        fetch: globalThis.fetch,
-        random,
-        now: () => Date.now(),
-        logger: { warn: () => {} },
-        showCallsStatus: () => undefined,
+      const seed = regtestSeed();
+      const { client: funder, identity: funderIdentity } = await funderClient(seed, 0);
+      const { wallet, walletId } = await createHostedWallet();
+      const created = { walletId };
+      const backing = memoryBacking();
+      const engine = createHostedEngine(wallet, {
         openStore: async () => Promise.resolve(createMemoryEngineStore(backing)),
       });
       const refA = { walletId: created.walletId, groupIndex: 0, network: "regtest" } as never;
@@ -248,7 +156,12 @@ describe.skipIf(!HOSTED)("hosted engine e2e", () => {
         expect(engine.spark.getState().accounts[keyB]?.recent?.length).toBeGreaterThan(0);
       } finally {
         try {
-          await sweepEngine(engine, refB, funderIdentity, keyB);
+          await wallet.vault.unlock(VERIFY);
+        } catch {
+          // already unlocked, or the lock never engaged
+        }
+        try {
+          await sweepApprovedClient(wallet, refB, clientB, funderIdentity);
         } catch {
           // leftover sweep is best-effort
         }

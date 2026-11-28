@@ -1,7 +1,5 @@
 import { secp256k1 } from "@noble/curves/secp256k1.js";
-import { hex } from "@scure/base";
-import { describe, expect, it, vi } from "vite-plus/test";
-import { createStore } from "zustand/vanilla";
+import { describe, expect, it } from "vite-plus/test";
 
 import type { Event } from "@qntx/nostr";
 import { encodeSparkAddress } from "@qntx/spark";
@@ -10,7 +8,6 @@ import type { SparkAccountRef } from "@qntx/wallet/protocol";
 import { RequestController } from "../src/requests/controller.ts";
 import type { RequestInput } from "../src/requests/controller.ts";
 import type { SparkController } from "../src/spark/controller.ts";
-import { DepositClaimer } from "../src/spark/deposit-claim.ts";
 import { SPARK_L1_NETWORK } from "../src/spark/l1.ts";
 import { createMemoryEngineStore } from "../src/store/memory.ts";
 import { TransactionController } from "../src/transactions/controller.ts";
@@ -92,7 +89,7 @@ function rig() {
   } as unknown as TransactionController;
   const exitQuote = { feeSats: 1 };
   const spark = {
-    newDepositAddress: async (ref: SparkAccountRef) => {
+    depositAddress: async (ref: SparkAccountRef) => {
       calls.push(`deposit-address ${ref.groupIndex}`);
       return Promise.resolve(DEPOSIT_ADDRESS);
     },
@@ -151,7 +148,7 @@ const deposit = (over: Partial<Extract<RequestInput, { method: "spark-deposit" }
   }) as const;
 
 describe("spark deposit request", () => {
-  it("sends to a fresh deposit address and the transaction carries the tag", async () => {
+  it("sends to the static deposit address and the transaction carries the display tag", async () => {
     const r = rig();
     await r.requests.init();
     const request = await r.requests.prepare(deposit());
@@ -172,6 +169,14 @@ describe("spark deposit request", () => {
     ]);
     const tx = await r.requests.approve(request.id, "spark-deposit", approval(request, VERIFY));
     expect(tx.sparkDeposit).toStrictEqual({ walletId: "w", groupIndex: 1, network: "mainnet" });
+  });
+
+  it("passes explicitly named bitcoin inputs through to the send", async () => {
+    const r = rig();
+    await r.requests.init();
+    const request = await r.requests.prepare(deposit({ inputs: [`${"ab".repeat(32)}:0`] }));
+    expect(r.sends[0]?.params.inputs).toStrictEqual([`${"ab".repeat(32)}:0`]);
+    expect(request.method).toBe("spark-deposit");
   });
 
   it("is not assessed for recipient risk", async () => {
@@ -265,85 +270,8 @@ describe("network table", () => {
   });
 });
 
-const TX_HEX = "02000000000101aa";
-
-function claimerRig(txs: Record<string, TrackedTransaction>) {
-  const store = createStore<{ txs: Record<string, TrackedTransaction> }>(() => ({ txs }));
-  const marked: string[] = [];
-  const transactions = {
-    store,
-    getState: () => store.getState(),
-    markDepositClaimed: async (id: string) => {
-      marked.push(id);
-      const tx = store.getState().txs[id];
-      if (tx?.sparkDeposit !== undefined) {
-        store.setState({
-          txs: {
-            ...store.getState().txs,
-            [id]: { ...tx, sparkDeposit: { ...tx.sparkDeposit, claimed: true } },
-          },
-        });
-      }
-      return Promise.resolve();
-    },
-  } as unknown as TransactionController;
-  const claims: Array<{ ref: SparkAccountRef; bytes: string }> = [];
-  const state = { failures: 0 };
-  const spark = {
-    claimDeposit: async (ref: SparkAccountRef, bytes: Uint8Array) => {
-      if (state.failures > 0) {
-        state.failures -= 1;
-        throw new Error("not enough confirmations");
-      }
-      claims.push({ ref, bytes: hex.encode(bytes) });
-      return Promise.resolve();
-    },
-  } as unknown as SparkController;
-  const fetched: string[] = [];
-  const networks = {
-    esplora: () => ({
-      get: async (path: string) => {
-        fetched.push(path);
-        return Promise.resolve(TX_HEX);
-      },
-    }),
-  } as never;
-  const claimer = new DepositClaimer({
-    setTimer: realTimer,
-    transactions,
-    spark,
-    networks,
-    logger: { warn: () => undefined },
-  });
-  return { store, marked, claims, fetched, claimer, state, transactions, spark, networks };
-}
-
-const depositTx = (state: TrackedTransaction["state"], claimed?: boolean): TrackedTransaction => ({
-  id: "t1",
-  family: "bitcoin",
-  network: MAINNET_L1,
-  account: "w",
-  hash: "cd".repeat(32),
-  state,
-  intent: undefined,
-  nonce: 0,
-  sparkDeposit: {
-    walletId: "w",
-    groupIndex: 1,
-    network: "mainnet",
-    ...(claimed === undefined ? {} : { claimed }),
-  },
-  submittedAt: 0,
-  error: undefined,
-});
-
-const plainTx = (id: string): TrackedTransaction => {
-  const { sparkDeposit: _tag, ...rest } = depositTx("confirmed");
-  return { ...rest, id };
-};
-
 describe("deposit persistence", () => {
-  it("keeps the tag and the claimed flag across a restart", async () => {
+  it("keeps the display tag across a restart", async () => {
     const backing = { collections: new Map<string, Map<string, Uint8Array>>() };
     const open = () => {
       const store = createMemoryEngineStore(backing);
@@ -358,88 +286,30 @@ describe("deposit persistence", () => {
         logger: { warn: () => undefined },
       });
     };
-    const first = open();
-    await first.init();
-    const tx = depositTx("confirmed");
+    const tx: TrackedTransaction = {
+      id: "t1",
+      family: "bitcoin",
+      network: MAINNET_L1,
+      account: "w",
+      hash: "cd".repeat(32),
+      state: "confirmed",
+      intent: undefined,
+      nonce: 0,
+      sparkDeposit: { walletId: "w", groupIndex: 1, network: "mainnet" },
+      submittedAt: 0,
+      error: undefined,
+    };
     backing.collections.set(
       "transactions",
       new Map([[tx.id, new TextEncoder().encode(JSON.stringify(tx))]]),
     );
+    const first = open();
+    await first.init();
+    expect(first.getState().txs["t1"]?.sparkDeposit).toStrictEqual(tx.sparkDeposit);
     first.lock();
     const second = open();
     await second.init();
     expect(second.getState().txs["t1"]?.sparkDeposit).toStrictEqual(tx.sparkDeposit);
-    await second.markDepositClaimed("t1");
     second.lock();
-    const third = open();
-    await third.init();
-    expect(third.getState().txs["t1"]?.sparkDeposit?.claimed).toBe(true);
-    await expect(third.markDepositClaimed("nope")).rejects.toThrow("not a Spark deposit");
-  });
-});
-
-describe("deposit claiming", () => {
-  it("claims once the transaction confirms, exactly once", async () => {
-    const c = claimerRig({ t1: depositTx("submitted") });
-    c.claimer.start();
-    await Promise.resolve();
-    expect(c.claims).toHaveLength(0);
-    c.store.setState({ txs: { t1: depositTx("pending") } });
-    expect(c.claims).toHaveLength(0);
-    c.store.setState({ txs: { t1: depositTx("confirmed") } });
-    await vi.waitFor(() => {
-      expect(c.marked).toStrictEqual(["t1"]);
-    });
-    expect(c.claims).toStrictEqual([
-      { ref: { walletId: "w", groupIndex: 1, network: "mainnet" }, bytes: TX_HEX },
-    ]);
-    expect(c.fetched).toStrictEqual([`/tx/${"cd".repeat(32)}/hex`]);
-    c.store.setState({ txs: { t1: depositTx("confirmed", true) } });
-    await Promise.resolve();
-    expect(c.claims).toHaveLength(1);
-    c.claimer.stop();
-  });
-
-  it("retries a failed claim with backoff", async () => {
-    vi.useFakeTimers();
-    const c = claimerRig({ t1: depositTx("confirmed") });
-    c.state.failures = 2;
-    c.claimer.start();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(c.claims).toHaveLength(0);
-    await vi.advanceTimersByTimeAsync(1000);
-    expect(c.claims).toHaveLength(0);
-    await vi.advanceTimersByTimeAsync(2000);
-    expect(c.claims).toHaveLength(1);
-    expect(c.marked).toStrictEqual(["t1"]);
-    c.claimer.stop();
-    vi.useRealTimers();
-  });
-
-  it("resumes confirmed, unclaimed deposits after a restart and skips claimed ones", async () => {
-    const c = claimerRig({
-      t1: depositTx("confirmed"),
-      t2: { ...depositTx("confirmed", true), id: "t2" },
-      t3: plainTx("t3"),
-    });
-    c.claimer.start();
-    await vi.waitFor(() => {
-      expect(c.marked).toStrictEqual(["t1"]);
-    });
-    expect(c.claims).toHaveLength(1);
-    c.claimer.stop();
-  });
-
-  it("stops retrying when stopped", async () => {
-    vi.useFakeTimers();
-    const c = claimerRig({ t1: depositTx("confirmed") });
-    c.state.failures = 100;
-    c.claimer.start();
-    await vi.advanceTimersByTimeAsync(0);
-    c.claimer.stop();
-    c.state.failures = 0;
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(c.claims).toHaveLength(0);
-    vi.useRealTimers();
   });
 });

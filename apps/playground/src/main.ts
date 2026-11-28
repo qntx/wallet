@@ -478,6 +478,7 @@ try {
       now: () => Date.now(),
       weblnAlias: "qntx",
       lightningMaxFee: (amountSats) => Math.max(1, Math.ceil(amountSats / 50)),
+      depositMaxFee: () => 5000,
       showCallsStatus: () => undefined,
       logger: { warn: (m: string, e?: unknown) => void [m, e] },
       publicStore: await openIndexedDbPublicStore({ name: "playground-public" }),

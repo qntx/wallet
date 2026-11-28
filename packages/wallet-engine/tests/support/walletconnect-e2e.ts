@@ -448,6 +448,7 @@ export async function rig(anvilUrl: string): Promise<Rig> {
     verifyEvent,
     weblnAlias: "test",
     lightningMaxFee: () => 0,
+    depositMaxFee: () => 5000,
     wallet,
     sparkNetwork: "regtest",
     fetch: fetchImpl(world),

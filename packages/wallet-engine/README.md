@@ -36,6 +36,7 @@ const engine = createWalletEngine({
   now: () => Date.now(),
   weblnAlias: "Example",
   lightningMaxFee: (amountSats) => Math.max(10, Math.floor(amountSats / 100)),
+  depositMaxFee: (amountSats) => Math.max(100, Math.floor(amountSats / 50)),
   logger: { warn: (message, error) => console.warn(message, error) },
   openStore: async () =>
     openIndexedDbEngineStore({
@@ -136,7 +137,12 @@ the package root.
   the Spark operator (after unlock, then on a backed-off poll) and lists them in
   `SparkAccountState.payments` and in `engine.history` until they settle or fail. Cooperative
   exits take `amountSats` (what arrives at the Bitcoin address, the debit adds the quoted fee)
-  and require `maxFeeSats`.
+  and require `maxFeeSats`. L1 receives use the account's reusable static deposit address
+  (`engine.spark.depositAddress`); the engine scans the operator's unclaimed-UTXO listing,
+  reports it in `SparkAccountState.deposits` and claims each UTXO automatically when the SSP fee
+  is within `depositMaxFee`. A UTXO whose quote exceeds that cap stays listed with
+  `errorCategory`; after the user consents to the fee, `engine.spark.claimDeposit(ref, { txid,
+  vout, maxFeeSats })` claims it.
 - `engine.accounts` — wallets and account groups, selection, names,
   hidden groups, Spark group discovery and social identity bindings.
 - `engine.watch` — watch-only accounts: `add`, `rename`, `remove`, `list` and per-network

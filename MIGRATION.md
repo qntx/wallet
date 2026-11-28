@@ -2,8 +2,9 @@
 
 This guide covers every change a host of `@qntx/wallet`, `@qntx/wallet-engine`,
 `@qntx/wallet-native` and `@qntx/wallet-worker` has to act on between the 0.13.0 release and
-0.14.1: §1–§35 cover 0.13.0 → 0.14.0 and §36–§37 cover 0.14.0 → 0.14.1. A 0.14.0 host acts on
-§36–§37 only; a 0.13.0 host acts on every section. [CHANGELOG.md](CHANGELOG.md) lists every
+0.14.1: §1–§35 cover 0.13.0 → 0.14.0, §36–§37 cover 0.14.0 → 0.14.1, and §38–§39 cover the
+change after 0.14.1. A 0.14.1 host acts on §38–§39 only, a 0.14.0 host on §36–§39, and a 0.13.0
+host on every section. [CHANGELOG.md](CHANGELOG.md) lists every
 change; this file only lists what needs host work, grouped by task.
 
 Every snippet below is a file under [`tests/migration/`](tests/migration), compiled by
@@ -1049,7 +1050,7 @@ export function sparkStateLabel(state: SparkPaymentState): string {
 | `AssetsController.refreshBitcoin(xpub, network)`                                                                       | `refreshBitcoinGroup(group, network)`                                                   |
 | `WalletEngine.transactions.prepare*`                                                                                   | `engine.requests.prepare`                                                               |
 | `engine.transactions.batchById`, `delegationState`                                                                     | `engine.transactions.txById` per transaction, `engine.delegation`                       |
-| `engine.spark.setAccounts`, `inspect`, `claimDeposit`, `lockAll`                                                       | `engine.accounts.select` / `discoverSpark`; deposits are claimed by the engine          |
+| `engine.spark.setAccounts`, `inspect`, `lockAll`                                                                       | `engine.accounts.select` / `discoverSpark`                                              |
 | controller `init`, `lock`, `destroy`, `setStore`, `reconcile`, `trigger`, `store.setState` on engine members           | nothing — the engine owns controller lifecycle and state                                |
 | `engine.requests.invalidateOrigin`                                                                                     | `engine.connections.invalidateOrigin` (what `createBrowserBridge` calls)                |
 | `engine.connections.request`, `authorize`, `touch`                                                                     | nothing — dApp-side steps run inside the provider handlers                              |
@@ -1069,6 +1070,8 @@ export function sparkStateLabel(state: SparkPaymentState): string {
 | `solana-core-send` request method                                                                                      | `solana-nft-send`                                                                       |
 | `CloudStore.available()`                                                                                               | `CloudStoreError` from `list()`                                                         |
 | `trade.twap` (Hyperliquid TWAP order placement)                                                                        | nothing — a TWAP's slices carry no price the kernel can meter; `trade.twapCancel` stays |
+| `engine.spark.newDepositAddress`                                                                                       | `engine.spark.depositAddress`                                                           |
+| `engine.transactions.markDepositClaimed`, `SparkDepositTag.claimed`                                                    | nothing — the operator's unclaimed-UTXO listing is the source of truth                  |
 
 ## 14. New error codes
 
@@ -3267,5 +3270,69 @@ export async function openEngineStore(
     }
     throw error;
   }
+}
+```
+
+## 39. Static Spark deposits
+
+For a host upgrading from 0.14.1:
+
+1. **Pass `depositMaxFee` to `createWalletEngine`.** It is the host's cap on the SSP fee for an
+   automatic static-deposit claim, evaluated from the deposit amount on every attempt and validated
+   to a non-negative safe integer, like `lightningMaxFee`.
+2. **L1 receives use one reusable static address.** `engine.spark.newDepositAddress` is replaced by
+   `engine.spark.depositAddress(ref)`; a `spark-deposit` request pays that address. The transaction
+   keeps `sparkDeposit` as a display tag only — `claimed` and
+   `engine.transactions.markDepositClaimed` are gone because the operator's unclaimed-UTXO listing,
+   not local transaction state, is the claimer's source of truth.
+3. **Show and retry deposits from `SparkAccountState.deposits`.** The engine scans the operator
+   listing while the account runs and claims every listed UTXO whose quote is within
+   `depositMaxFee`; a failure leaves the UTXO listed with `errorCategory` and is retried on a later
+   scan. When the user consents to a higher SSP fee, call `engine.spark.claimDeposit(ref, { txid,
+   vout, maxFeeSats })` for that outpoint.
+
+[`tests/migration/static-deposits.ts`](tests/migration/static-deposits.ts):
+
+```ts
+import type { EngineOptions, SparkDeposit, WalletEngine } from "@qntx/wallet-engine";
+import type { SparkAccountRef } from "@qntx/wallet/spark";
+
+/** The host caps the SSP fee for automatic static-deposit claims. */
+export const depositFeeCap: EngineOptions["depositMaxFee"] = (amountSats) =>
+  Math.max(100, Math.floor(amountSats / 50));
+
+/** L1 receives use the account's reusable static deposit address. */
+export async function depositAddress(engine: WalletEngine, ref: SparkAccountRef): Promise<string> {
+  // oxlint-disable typescript/no-unsafe-call -- demonstrates the removed method
+  // @ts-expect-error -- newDepositAddress is removed
+  await engine.spark.newDepositAddress(ref);
+  // oxlint-enable typescript/no-unsafe-call
+  return engine.spark.depositAddress(ref);
+}
+
+/** The operator's unclaimed static-deposit UTXOs of one account, as the last scan listed them. */
+export function unclaimedDeposits(
+  engine: WalletEngine,
+  ref: SparkAccountRef,
+): ReadonlyArray<SparkDeposit> {
+  const key = `${ref.walletId}:${String(ref.groupIndex)}:${ref.network}`;
+  return engine.spark.getState().accounts[key]?.deposits ?? [];
+}
+
+/**
+ * A deposit whose SSP quote is above `depositMaxFee` stays listed. Once the user consents to that
+ * higher fee, claim exactly that outpoint with the consented cap.
+ */
+export async function claimConsentedDeposit(
+  engine: WalletEngine,
+  ref: SparkAccountRef,
+  deposit: SparkDeposit,
+  maxFeeSats: number,
+): Promise<void> {
+  await engine.spark.claimDeposit(ref, {
+    txid: deposit.txid,
+    vout: deposit.vout,
+    maxFeeSats,
+  });
 }
 ```

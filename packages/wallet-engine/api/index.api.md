@@ -1235,6 +1235,7 @@ export type EngineOptions = {
     readonly now: () => number;
     readonly weblnAlias: string;
     readonly lightningMaxFee: (amountSats: number) => number;
+    readonly depositMaxFee: (amountSats: number) => number;
     readonly logger: EngineLogger;
     readonly openStore: () => Promise<EngineStore>;
     readonly showCallsStatus: (request: {
@@ -2983,6 +2984,7 @@ export type SparkAccountState = {
     readonly errorCategory?: string;
     readonly recent?: ReadonlyArray<SparkActivity>;
     readonly tokens?: ReadonlyArray<SparkTokenBalance>;
+    readonly deposits?: ReadonlyArray<SparkDeposit>;
     readonly payments?: Readonly<Record<string, SparkPaymentRecord>>;
 };
 
@@ -3014,12 +3016,17 @@ export class SparkController extends Controller<SparkControllerState> {
     constructor(options: SparkControllerOptions);
     accountBalance(ref: SparkAccountRef): number | undefined;
     archivePayment(ref: SparkAccountRef, id: string): void;
-    claimDeposit(ref: SparkAccountRef, transaction: Uint8Array): Promise<void>;
+    claimDeposit(ref: SparkAccountRef, params: {
+        readonly txid: string;
+        readonly vout: number;
+        readonly maxFeeSats: number;
+    }): Promise<void>;
     // (undocumented)
     createInvoice(ref: SparkAccountRef, params: {
         amountSats: number;
         memo?: string;
     }): Promise<LightningInvoice>;
+    depositAddress(ref: SparkAccountRef): Promise<string>;
     // (undocumented)
     destroy(): Promise<void>;
     history(ref: SparkAccountRef, options?: {
@@ -3036,7 +3043,6 @@ export class SparkController extends Controller<SparkControllerState> {
         used: boolean;
     }>;
     lockAll(): Promise<void>;
-    newDepositAddress(ref: SparkAccountRef): Promise<string>;
     // (undocumented)
     payInvoice(ref: SparkAccountRef, params: {
         invoice: string;
@@ -3129,11 +3135,21 @@ export type SparkControllerOptions = {
     readonly logger: EngineLogger;
     readonly setTimer: (ms: number, fn: () => void) => () => void;
     readonly createClient: SparkClientFactory;
+    readonly rawTransaction: (network: SparkNetwork_2, txid: string) => Promise<Uint8Array>;
+    readonly depositMaxFee: (amountSats: number) => number;
 };
 
 // @public (undocumented)
 export type SparkControllerState = {
     readonly accounts: Readonly<Record<string, SparkAccountState>>;
+};
+
+// @public (undocumented)
+export type SparkDeposit = {
+    readonly txid: string;
+    readonly vout: number;
+    readonly amountSats?: number;
+    readonly errorCategory?: string;
 };
 
 // @public
@@ -3150,7 +3166,6 @@ export type SparkDepositTag = {
     readonly walletId: string;
     readonly groupIndex: number;
     readonly network: SparkNetwork;
-    readonly claimed?: boolean;
 };
 
 // @public
@@ -3380,7 +3395,6 @@ export class TransactionController extends Controller<TransactionControllerState
     init(): Promise<void>;
     // (undocumented)
     lock(): void;
-    markDepositClaimed(id: string): Promise<void>;
     nextReceiveAddress(walletId: string, groupIndex: number, network: string): Promise<{
         address: string;
         confirmed: boolean;
@@ -4020,7 +4034,7 @@ export type WalletEngine = {
     readonly bitcoinWallet: Pick<BitcoinWalletHandler, "handle" | "subscribe">;
     readonly tronWallet: Pick<TronWalletHandler, "handle" | "subscribe">;
     readonly phishing: HostController<PhishingController, "check" | "sync" | "trust" | "untrust">;
-    readonly spark: HostController<SparkController, "history" | "accountBalance" | "archivePayment" | "receiveAddress" | "createInvoice" | "newDepositAddress" | "paymentStatus" | "quoteExit" | "registerLightningAddress" | "unregisterLightningAddress">;
+    readonly spark: HostController<SparkController, "history" | "accountBalance" | "archivePayment" | "receiveAddress" | "createInvoice" | "depositAddress" | "claimDeposit" | "paymentStatus" | "quoteExit" | "registerLightningAddress" | "unregisterLightningAddress">;
     readonly accounts: HostController<AccountTreeController, "imported" | "addGroup" | "addGroups" | "renameWallet" | "renameGroup" | "setHidden" | "select" | "bind" | "unbind" | "bindingOf" | "discoverSpark" | "discoverGroups" | "refreshTotals">;
     readonly watch: {
         readonly add: (input: {

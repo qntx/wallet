@@ -105,12 +105,11 @@ export const includedPoll = (
     ? undefined
     : { kind: "included", state, block, final, ...(error === undefined ? {} : { error }) };
 
-/** A bitcoin transaction that funds the wallet's own Spark account; it is claimed once confirmed. */
+/** Display tag for a bitcoin tx funding the wallet's own Spark account. */
 export type SparkDepositTag = {
   readonly walletId: string;
   readonly groupIndex: number;
   readonly network: SparkNetwork;
-  readonly claimed?: boolean;
 };
 
 export type TrackedTransaction = {
@@ -157,7 +156,7 @@ export type TrackedTransaction = {
   readonly replaces?: string;
   /** CPFP — the unconfirmed parent this child pushes. */
   readonly parentId?: string;
-  /** Set on a Spark deposit; `claimed` flips once the deposit is credited on Spark. */
+  /** Set on a bitcoin transaction funding the wallet's own Spark account. */
   readonly sparkDeposit?: SparkDepositTag;
   /**
    * Absent: the tracker may rebroadcast the persisted bytes while the network does not know them.

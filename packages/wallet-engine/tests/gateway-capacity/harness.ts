@@ -640,6 +640,7 @@ export const createWorld = async (opts: {
     verifyEvent,
     weblnAlias: "test",
     lightningMaxFee: () => 0,
+    depositMaxFee: () => 5000,
     wallet: opts.wallet,
     sparkNetwork: "regtest",
     fetch: engineFetch,

@@ -179,7 +179,8 @@ export type TronSignInput = {
 
 /**
  * Funds the wallet's own Spark account from a bitcoin account of the same wallet; the transaction
- * is an ordinary bitcoin send to a fresh Spark deposit address and is claimed once confirmed.
+ * pays the account's static deposit address and is claimed by its deposit claimer once the operator
+ * lists it.
  */
 export type SparkDepositInput = {
   readonly method: "spark-deposit";
@@ -187,6 +188,8 @@ export type SparkDepositInput = {
   readonly from: AccountRef;
   readonly amountSats: number;
   readonly fee: PrepareParams["fee"];
+  /** Bitcoin outpoints this deposit explicitly spends — the opt-in for inscription-protected coins. */
+  readonly inputs?: ReadonlyArray<string>;
 };
 
 /** A cooperative exit to the group's own next unused `btc.bip84` receive address. */
@@ -1143,9 +1146,16 @@ export class RequestController extends Controller<RequestControllerState> {
       if (input.from.kind !== "hd" || input.from.walletId !== input.account.walletId) {
         throw new Error("a Spark deposit must come from the same wallet");
       }
-      const to = await this.options.spark.newDepositAddress(input.account);
+      const to = await this.options.spark.depositAddress(input.account);
       const prepared = await this.options.transactions.prepareSend(
-        { account: input.from, network: l1, to, amount: BigInt(input.amountSats), fee: input.fee },
+        {
+          account: input.from,
+          network: l1,
+          to,
+          amount: BigInt(input.amountSats),
+          fee: input.fee,
+          ...(input.inputs === undefined ? {} : { inputs: input.inputs }),
+        },
         id,
         {
           walletId: input.account.walletId,

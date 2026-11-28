@@ -9,6 +9,23 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ## [Unreleased]
 
+### Breaking changes
+
+- `@qntx/wallet-engine`: Spark L1 deposits are static deposits. `engine.spark.depositAddress`
+  replaces `newDepositAddress` (the account's reusable static address), `createWalletEngine`
+  requires `depositMaxFee`, and the engine claims every UTXO the operator lists as unclaimed when
+  the SSP quote is within that cap; unclaimed outpoints and the last failure category are in
+  `SparkAccountState.deposits`. `engine.spark.claimDeposit` is now
+  `claimDeposit(ref, { txid, vout, maxFeeSats })` for a user-consented higher fee. `SparkDepositTag`
+  drops `claimed` and `markDepositClaimed` is removed — the operator's listing is the source of
+  truth. (MIGRATION §39)
+
+### Added
+
+- `@qntx/wallet-engine`: `spark-deposit` accepts the same optional coin-control `inputs`
+  (`txid:vout`) as a bitcoin send; naming an inscription-protected output is the explicit opt-in to
+  spend it.
+
 ## [0.14.1] - 2026-11-28
 
 Bitcoin change follows the kernel-sealed mark alone. An endpoint's "used" answers no longer choose
