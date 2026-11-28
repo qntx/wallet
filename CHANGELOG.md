@@ -35,6 +35,14 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 - `docs/spark-mainnet-trial.md`: the small-value mainnet checklist; the engine README states who
   owns payment idempotency when a host drives `@qntx/spark` directly.
 
+### Fixed
+
+- `@qntx/wallet-engine/apps/hyperliquid`: an `/exchange` rejection "User or API Wallet 0x<X> does
+  not exist" latches the agent as rejected only when X is the agent itself; any other X (the
+  signature recovered to another address) is a plain `rejected` and the agent keeps trading.
+- `@qntx/wallet-engine/apps/hyperliquid`: `disable` refreshes the agent registry after deleting the
+  kernel agents, so trading afterwards answers `not-enabled` instead of trying a deleted agent.
+
 ## [0.14.1] - 2026-11-28
 
 Bitcoin change follows the kernel-sealed mark alone. An endpoint's "used" answers no longer choose
