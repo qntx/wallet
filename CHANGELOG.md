@@ -25,6 +25,13 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 - `@qntx/wallet-engine`: `spark-deposit` accepts the same optional coin-control `inputs`
   (`txid:vout`) as a bitcoin send; naming an inscription-protected output is the explicit opt-in to
   spend it.
+- **ci:** `spark-regtest.yml` runs every hosted Spark suite nightly and on dispatch against the
+  hosted regtest operators, serialized, from a dedicated funder seed held only in the
+  `spark-regtest` environment, and fails on any skipped test: Spark and Lightning through the proxy
+  signer and the engine, payment inputs, zaps, static deposits from an own and an external sender,
+  cooperative exit, the offline unilateral-exit package, a lost commit response across a restart,
+  a double approve and a lock during an in-flight payment. The hosted suites moved into
+  `@qntx/wallet-engine` (gate `ENGINE_E2E_SPARK=1`, seed `SPARK_REGTEST_MNEMONIC`).
 
 ## [0.14.1] - 2026-11-28
 
