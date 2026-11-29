@@ -3394,3 +3394,107 @@ export async function claimConsentedDeposit(
   });
 }
 ```
+
+## 41. Spark recovery: deposit refunds and unilateral exit
+
+For a host upgrading from 0.14.1 (after §40):
+
+1. **`onchain` Spark approvals carry `amountSats`.** `SparkApproveIntent` `{ kind: "onchain" }` is
+   `{ address, amountSats, maxFeeSats }`; the kernel covers a spend only when the outputs paying
+   `address` reach `amountSats` and the fee stays within `maxFeeSats`, and its prompt names all
+   three. A host that called `spark(wallet).approve` with an `onchain` intent adds the amount that
+   arrives; engine hosts need nothing — the engine builds these intents.
+2. **`SparkControllerOptions.rawTransaction` is replaced by `l1(network) => Esplora`.** Only a host
+   constructing `SparkController` itself is affected; `createWalletEngine` wires it.
+3. **Refund an unclaimable static deposit.** A UTXO in `SparkAccountState.deposits` the SSP will
+   not claim (below its minimum, or a quote the user declines) is refunded with
+   `{ method: "spark-deposit-refund", account, txid, vout, address, fee? }` to any address on the
+   account's L1 network. `engine.spark.quoteDepositRefund` quotes it first. The refund is recorded
+   before it is signed, a lost response re-signs the same transaction, and the deposit's `refund`
+   field follows it until the operator stops listing the UTXO.
+4. **Unilateral exit.** `engine.spark.planUnilateralExit(ref, { leafIds?, fee? })` lists, per
+   stored exit chain, every transaction with its effective timelock and chain status, the blocks
+   still to wait, the estimated fees and whether the exit is economical — from the persisted
+   chains only, so it works with the operators unreachable. Each signable step is one
+   `{ method: "spark-unilateral-exit", account, leafId, fee? }` request; the engine picks the step
+   (`broadcast` a CPFP package funded by the group's confirmed `btc.bip84` coins, `bump` the live
+   child at a higher tier, or `sweep` the confirmed refund to the group's next receive address).
+   Progress is in `SparkAccountState.exits[leafId]` (`SparkExitState`); show its `status.phase`,
+   offer the request when it is `ready`, `waiting-confirmation` (bump) or `sweep-ready`, and the
+   `blocks`/`readyHeight`/`deadlineHeight` otherwise. CPFP children are tracked bitcoin
+   transactions tagged `sparkExit`; generic `speed-up`/`cancel`/`cpfp` refuse them.
+5. **Gateway Esplora routes.** The engine reads transaction existence from `GET /tx/<txid>` (a
+   provider answers `/tx/<txid>/status` with `{"confirmed":false}` even for an unknown txid), spends
+   from `GET /tx/<txid>/outspends` and broadcasts packages with `POST /txs/package`; the gateway
+   allow-list serves exactly these and no longer `/tx/<txid>/status`. Deploy the gateway with the
+   engine.
+
+[`tests/migration/spark-recovery.ts`](tests/migration/spark-recovery.ts):
+
+```ts
+import type { VerifyFactor } from "@qntx/wallet";
+import type {
+  SparkDeposit,
+  SparkExitPlan,
+  SparkExitState,
+  WalletEngine,
+} from "@qntx/wallet-engine";
+import type { SparkAccountRef } from "@qntx/wallet/spark";
+
+const accountKey = (ref: SparkAccountRef): string =>
+  `${ref.walletId}:${String(ref.groupIndex)}:${ref.network}`;
+
+/** Refunds a deposit the SSP will not claim to a bitcoin address the user chose. */
+export async function refundDeposit(
+  engine: WalletEngine,
+  ref: SparkAccountRef,
+  deposit: SparkDeposit,
+  address: string,
+  verify: VerifyFactor,
+): Promise<string> {
+  const request = await engine.requests.prepare({
+    method: "spark-deposit-refund",
+    account: ref,
+    txid: deposit.txid,
+    vout: deposit.vout,
+    address,
+  });
+  const result = await engine.requests.approve(request.id, "spark-deposit-refund", { verify });
+  if (result.kind !== "deposit-refund") {
+    throw new Error(`unexpected ${result.kind} result`);
+  }
+  return result.txid;
+}
+
+/** What leaving without the operators would cost, per stored exit chain. */
+export async function exitPlans(
+  engine: WalletEngine,
+  ref: SparkAccountRef,
+): Promise<ReadonlyArray<SparkExitPlan>> {
+  return engine.spark.planUnilateralExit(ref);
+}
+
+/** Runs the next signable step of one leaf's exit when its status says one is due. */
+export async function advanceExit(
+  engine: WalletEngine,
+  ref: SparkAccountRef,
+  leafId: string,
+  verify: VerifyFactor,
+): Promise<SparkExitState | undefined> {
+  const exit = engine.spark.getState().accounts[accountKey(ref)]?.exits?.[leafId];
+  const due =
+    exit === undefined ||
+    exit.status.phase === "ready" ||
+    exit.status.phase === "sweep-ready" ||
+    exit.status.phase === "waiting-confirmation";
+  if (due) {
+    const request = await engine.requests.prepare({
+      method: "spark-unilateral-exit",
+      account: ref,
+      leafId,
+    });
+    await engine.requests.approve(request.id, "spark-unilateral-exit", { verify });
+  }
+  return engine.spark.getState().accounts[accountKey(ref)]?.exits?.[leafId];
+}
+```
