@@ -1,11 +1,11 @@
-# Migrating from 0.13.0 or 0.14.0
+# Migrating from 0.13.0, 0.14.0 or 0.14.1
 
 This guide covers every change a host of `@qntx/wallet`, `@qntx/wallet-engine`,
 `@qntx/wallet-native` and `@qntx/wallet-worker` has to act on between the 0.13.0 release and
-0.14.1: §1–§35 cover 0.13.0 → 0.14.0, §36–§37 cover 0.14.0 → 0.14.1, and §38–§40 cover the
-change after 0.14.1. A 0.14.1 host acts on §38–§40 only, a 0.14.0 host on §36–§40, and a 0.13.0
-host on every section. [CHANGELOG.md](CHANGELOG.md) lists every
-change; this file only lists what needs host work, grouped by task.
+0.15.0: §1–§35 cover 0.13.0 → 0.14.0, §36–§37 cover 0.14.0 → 0.14.1, and §38–§42 cover
+0.14.1 → 0.15.0. A 0.14.1 host acts on §38–§42 only, a 0.14.0 host on §36–§42, and a 0.13.0 host
+on every section. [CHANGELOG.md](CHANGELOG.md) lists every change; this file only lists what needs
+host work, grouped by task.
 
 Every snippet below is a file under [`tests/migration/`](tests/migration), compiled by
 `bun run typecheck` against the current sources. A line marked `@ts-expect-error` is the 0.13.0
@@ -18,8 +18,11 @@ release their kernel was built for. `@qntx/wallet`'s root declarations now refer
 
 ## What users lose on upgrade
 
-The 0.14.0 → 0.14.1 upgrade keeps every vault, backup and engine store as it is (the vault stays
-at format 6). The 0.13.0 → 0.14.0 upgrade is not data-preserving. Plan the release around this
+The 0.14.1 → 0.15.0 upgrade keeps every vault, backup and engine store as it is (the vault stays
+at format 6, the backup envelope at version 3, the engine database at its schema); what it drops is
+the claim of a Spark deposit a 0.14.1 build sent to a single-use deposit address and never claimed
+(§40). The 0.14.0 → 0.14.1 upgrade keeps every vault, backup and engine store as it is (the vault
+stays at format 6). The 0.13.0 → 0.14.0 upgrade is not data-preserving. Plan the release around this
 table and tell users before they update: a user who cannot produce their mnemonic, their passkey or
 a post-upgrade backup loses the wallet.
 
@@ -1702,17 +1705,6 @@ vault alongside them.
     `{ fingerprint, model, firmware }`, and `SignContext.display` carries the value the user was
     prompted with — a driver whose display depends on model/firmware must refuse `sign` when the
     live device can no longer show what was confirmed.
-11. **ERC-7730 clear signing.** `LedgerDescriptors.typedData` is now an array of filter
-    candidates (`LedgerTypedDataFilters`: chain id, verifying contract, schema hash, message info
-    and per-field filters) rather than a single entry, and `LedgerDescriptors` gains `calldata`
-    (`certificate`, `info`, `fields`) for generic-calldata clear signing. The kernel binds a
-    candidate only for a message its own decoder understands and a calldata descriptor only for
-    the exact chain/contract/selector it decoded — a host fetches and forwards; it never decides.
-    `calDescriptorSource` gains `originToken` (required for CAL's `/dapps` typed-data and calldata
-    answers), `targetDevice` (required for the `/certificates` calldata certificate) and `mode`
-    (`"prod"`/`"test"` signature selection); `bundleDescriptorSource(bundle, { mode,
-    targetDevice })` resolves the same answers offline from a host-shipped bundle
-    (`LedgerDescriptorBundle` gains `dapps`/`certificates` in CAL's answer shapes).
 
 ## 25. Approvals inventory and revocation
 
@@ -2194,7 +2186,7 @@ The vault gains a `card-wallet` record kind; existing vault wallets are unchange
    `wallets.exportMnemonic` answer `unsupported` for a card wallet. Hide them for
    `custody: "card"`.
 5. **Platforms.** Only `@qntx/wallet-native` has a card platform. Web and Node answer every
-   `card.*` call `unsupported`. **Neither 0.14.0 nor 0.14.1 pins a production card certificate
+   `card.*` call `unsupported`. **No release up to 0.15.0 pins a production card certificate
    anchor**, so every card — genuine or not — answers `card-not-genuine` until a later release ships
    the production anchor. Ship the card UI behind a flag, or not at all, until then.
 6. **New error codes** (§14): `card-not-genuine` (the certificate does not chain to a pinned
@@ -3183,7 +3175,7 @@ For a host upgrading from 0.14.0 to 0.14.1:
 
 ## 38. Unsupported direction
 
-For a host upgrading from 0.14.0:
+For a host upgrading from 0.14.1 to 0.15.0:
 
 1. **Every persisted artefact reports `unsupported` with a direction.** The vault status is now the
    `VaultState` object — `snapshot.vault.status` and `status` payloads — and `{ status:
@@ -3286,7 +3278,7 @@ export async function openEngineStore(
 
 ## 39. Name services
 
-For a host upgrading from 0.14.1:
+For a host upgrading from 0.14.1 to 0.15.0:
 
 1. **Replace `EnsResolution` with `NameResolution`.** `engine.names.resolve` now returns
    `{ name, address, checks, risk }` and dispatches by the send network's family: ENS for EVM,
@@ -3344,7 +3336,7 @@ export function snsMigrationHint(recipient: string): string | undefined {
 
 ## 40. Static Spark deposits
 
-For a host upgrading from 0.14.1:
+For a host upgrading from 0.14.1 to 0.15.0:
 
 1. **Pass `depositMaxFee` to `createWalletEngine`.** It is the host's cap on the SSP fee for an
    automatic static-deposit claim, evaluated from the deposit amount on every attempt and validated
@@ -3359,6 +3351,11 @@ For a host upgrading from 0.14.1:
    `depositMaxFee`; a failure leaves the UTXO listed with `errorCategory` and is retried on a later
    scan. When the user consents to a higher SSP fee, call `engine.spark.claimDeposit(ref, { txid,
    vout, maxFeeSats })` for that outpoint.
+4. **Claim every single-use deposit before the upgrade ships.** 0.15.0 claims only UTXOs paying
+   the static address; a deposit a 0.14.1 build sent to a `newDepositAddress` address is no longer
+   claimed by the engine. Have the 0.14.1 app claim (`claimDeposit` and `markDepositClaimed`) every
+   confirmed bitcoin transaction whose `sparkDeposit` tag is not `claimed` before users move to
+   0.15.0, and tell users not to pay an old deposit address again.
 
 [`tests/migration/static-deposits.ts`](tests/migration/static-deposits.ts):
 
@@ -3408,15 +3405,16 @@ export async function claimConsentedDeposit(
 
 ## 41. Spark recovery: deposit refunds and unilateral exit
 
-For a host upgrading from 0.14.1 (after §40):
+For a host upgrading from 0.14.1 to 0.15.0 (after §40):
 
 1. **`onchain` Spark approvals carry `amountSats`.** `SparkApproveIntent` `{ kind: "onchain" }` is
    `{ address, amountSats, maxFeeSats }`; the kernel covers a spend only when the outputs paying
    `address` reach `amountSats` and the fee stays within `maxFeeSats`, and its prompt names all
    three. A host that called `spark(wallet).approve` with an `onchain` intent adds the amount that
    arrives; engine hosts need nothing — the engine builds these intents.
-2. **`SparkControllerOptions.rawTransaction` is replaced by `l1(network) => Esplora`.** Only a host
-   constructing `SparkController` itself is affected; `createWalletEngine` wires it.
+2. **`SparkControllerOptions` requires `l1(network) => Esplora` and `depositMaxFee`.** Only a host
+   constructing `SparkController` itself is affected; `createWalletEngine` wires `l1` from the
+   networks' Esplora endpoints and passes `depositMaxFee` through (§40).
 3. **Refund an unclaimable static deposit.** A UTXO in `SparkAccountState.deposits` the SSP will
    not claim (below its minimum, or a quote the user declines) is refunded with
    `{ method: "spark-deposit-refund", account, txid, vout, address, fee? }` to any address on the
@@ -3508,4 +3506,67 @@ export async function advanceExit(
   }
   return engine.spark.getState().accounts[accountKey(ref)]?.exits?.[leafId];
 }
+```
+
+## 42. Ledger clear signing
+
+For a host upgrading from 0.14.1 to 0.15.0:
+
+1. **The engine asks Ledger's CAL by default.** Without `EngineOptions.ledgerDescriptors`, a Ledger
+   wallet's ERC-20 `transfer`/`approve` first queries `calDescriptorSource({ fetch })` through the
+   engine's `fetch` — Ledger learns the token contract and chain of the sign. To stay offline pass
+   `bundleDescriptorSource(bundle)`; to keep 0.14.1's behaviour pass a source that answers
+   `undefined`. A failing source never blocks a sign: the request signs without descriptors.
+2. **What the device shows.** A descriptor the kernel binds to the decoded request lets the
+   Ethereum app render the call ("Send 1.234567 USDC", "Approve Unlimited USDC") with "Blind
+   signing" off, so `blind-signing-disabled` (§24) no longer applies to that request; an unbound,
+   mismatched or undecoded descriptor is dropped and the blind-signing rule applies unchanged.
+3. **Registry EIP-712 messages and generic calldata (ERC-7730).** CAL answers `/dapps` only with an
+   origin token and the calldata certificate only for a device model: pass
+   `calDescriptorSource({ fetch, originToken, targetDevice })`, `targetDevice` being the paired
+   device's DMK model id (`nanoS`, `nanoSP`, `nanoX`, `stax`, `flex`, `apexp`). The kernel binds
+   EIP-712 filters only for ERC-2612 Permit, Permit2 PermitSingle/PermitTransferFrom and EIP-3009
+   messages it decodes itself, and calldata descriptors (Permit2 approve, Lido submit, WETH
+   deposit/withdraw) only for the exact chain, contract and selector it decoded. `mode: "test"`
+   selects the test-key signatures (Speculos only). `bundleDescriptorSource(bundle, { mode,
+   targetDevice })` answers the same shapes offline (`LedgerDescriptorBundle`: `tokens`, `dapps`,
+   `certificates`).
+4. **A host driving `hardware(wallet).start({ kind: "sign", … })` itself** may pass
+   `descriptors` (`LedgerDescriptors`) from the same sources; the kernel binds or drops them — a
+   host fetches and forwards, it never decides.
+
+[`tests/migration/ledger-descriptors.ts`](tests/migration/ledger-descriptors.ts):
+
+```ts
+import type { EngineOptions } from "@qntx/wallet-engine";
+import { bundleDescriptorSource, calDescriptorSource } from "@qntx/wallet/hardware";
+import type { LedgerDescriptorBundle, LedgerDescriptorSource } from "@qntx/wallet/hardware";
+
+/**
+ * The engine's default, spelled out: CAL token descriptors for a Ledger wallet's ERC-20
+ * transfer/approve, fetched through the engine's `fetch` — Ledger learns the token contract and
+ * chain of every such sign.
+ */
+export const calTokens = (fetch: typeof globalThis.fetch): EngineOptions["ledgerDescriptors"] =>
+  calDescriptorSource({ fetch });
+
+/**
+ * Registry EIP-712 messages and generic calldata also need CAL's origin token (`/dapps`) and the
+ * paired device's DMK model id (`/certificates`, for the calldata certificate).
+ */
+export const calClearSigning = (
+  fetch: typeof globalThis.fetch,
+  originToken: string,
+  targetDevice: "nanoS" | "nanoSP" | "nanoX" | "stax" | "flex" | "apexp",
+): EngineOptions["ledgerDescriptors"] => calDescriptorSource({ fetch, originToken, targetDevice });
+
+/** Offline: host-shipped descriptors in CAL's answer shapes; no lookup leaves the app. */
+export const offlineDescriptors = (
+  bundle: LedgerDescriptorBundle,
+  targetDevice: string,
+): LedgerDescriptorSource => bundleDescriptorSource(bundle, { targetDevice });
+
+/** No descriptors: every Ledger EVM request follows the blind-signing rule, as in 0.14.1. */
+// oxlint-disable-next-line typescript/require-await -- the source contract is async even without descriptors
+export const noDescriptors: LedgerDescriptorSource = async () => undefined;
 ```
