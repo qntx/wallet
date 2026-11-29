@@ -36,6 +36,11 @@ is bounded to HTTPS gateways, eight fetches, ten seconds and 256 KiB per resolut
 
 ### Fixed
 
+- `apps/gateway`: provider-account budgets are now short rate windows plus hard sliding daily and
+  monthly spend caps in the provider's own billing unit, kept across deploys; a spent provider
+  fails over instead of billing overage. Rows re-derived from 2026-11-28 pricing (TronGrid Credits
+  per path, Alchemy billed-CU rows for NFT/DAS endpoints, dRPC Pro, CoinGecko Basic, Tatum
+  Starter, Blockstream Basic), and the hourly token-list build is metered from the same budgets.
 - `@qntx/wallet-engine/apps/hyperliquid`: `modify` and `batchModify` carry the original order's
   cloid onto the replacement (numeric oids cost one `orderStatus` read; an unknown or non-open
   order is refused `invalid-input` before signing). After a modify, `orderStatus` by cloid still
