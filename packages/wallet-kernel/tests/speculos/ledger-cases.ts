@@ -15,11 +15,15 @@ import { mnemonicToSeedSync } from "@scure/bip39";
 import { p2pkh, p2sh, p2tr, p2wpkh, Transaction } from "@scure/btc-signer";
 import { equalBytes } from "@scure/btc-signer/utils.js";
 import { serializeTransaction } from "viem";
+import { mnemonicToAccount } from "viem/accounts";
 
 import type { BitcoinTemplate } from "@qntx/wallet-chains";
 import { verifyBitcoinPsbtSignatures } from "@qntx/wallet-chains/bitcoin";
 import type { TypedDataInput } from "@qntx/wallet-chains/evm";
+import { typedDataSchemaHash } from "@qntx/wallet-chains/evm";
+import { bundleDescriptorSource } from "@qntx/wallet/hardware";
 
+import type { LedgerBinding } from "../../src/modules/signers/ledger/clear.ts";
 import {
   btcExtendedPublicKey,
   btcMasterFingerprint,
@@ -36,6 +40,7 @@ import {
   ethConfiguration,
   ethProvideTokenInformation,
   ethPublicNode,
+  ethSignCalldataTransaction,
   ethSignPersonalMessage,
   ethSignTransaction,
   ethSignTypedData,
@@ -423,6 +428,148 @@ const calTokenPayload = (chainId: number, address: string): string => {
 
 const USDC_PAYLOAD = calTokenPayload(1, "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48");
 
+/**
+ * The committed ERC-7730 test bundle (vectors/ledger/erc7730/bundle.json, signed with the CAL test
+ * keys the ethereum-calkey build trusts) — the same descriptors the kernel suite binds.
+ */
+const erc7730Source = (): ReturnType<typeof bundleDescriptorSource> => {
+  const bundle: unknown = JSON.parse(
+    readFileSync(
+      fileURLToPath(new URL("../../../../vectors/ledger/erc7730/bundle.json", import.meta.url)),
+      "utf8",
+    ),
+  );
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the bundle's shape is pinned and validated at construction
+  return bundleDescriptorSource(bundle as Parameters<typeof bundleDescriptorSource>[0], {
+    mode: "test",
+    targetDevice: "nanoSP",
+  });
+};
+
+const DEVICE_ETH = mnemonicToAccount(
+  "glory promote mansion idle axis finger extra february uncover one trip resource lawn turtle enact monster seven myth punch hobby comfort wild raise skin",
+).address;
+
+const PERMIT2 = "0x000000000022D473030F116dDEE9F6B43aC78BA3";
+const CLEAR_SPENDER = "0x2222222222222222222222222222222222222222";
+const CLEAR_ACCOUNT = {
+  kind: "hd",
+  walletId: "0000000000000000",
+  groupIndex: 0,
+  template: "evm.bip44",
+} as const;
+
+/** The USDC ERC-2612 Permit the registry's eip712-permit-ethereum-usdc.json describes. */
+const CLEAR_PERMIT: TypedDataInput = {
+  types: {
+    EIP712Domain: [
+      { name: "name", type: "string" },
+      { name: "version", type: "string" },
+      { name: "chainId", type: "uint256" },
+      { name: "verifyingContract", type: "address" },
+    ],
+    Permit: [
+      { name: "owner", type: "address" },
+      { name: "spender", type: "address" },
+      { name: "value", type: "uint256" },
+      { name: "nonce", type: "uint256" },
+      { name: "deadline", type: "uint256" },
+    ],
+  },
+  primaryType: "Permit",
+  domain: {
+    name: "USD Coin",
+    version: "2",
+    chainId: 1,
+    verifyingContract: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+  },
+  message: {
+    owner: DEVICE_ETH,
+    spender: CLEAR_SPENDER,
+    value: "1000000",
+    nonce: "0",
+    deadline: "1700000000",
+  },
+};
+
+/** The kernel's typed-data binding for a document the bundle covers: the schema-matching entry. */
+const clearTypedDataBinding = async (doc: TypedDataInput): Promise<LedgerBinding> => {
+  const descriptors = await erc7730Source()({
+    kind: "evm.typed-data",
+    network: "eip155:1",
+    account: CLEAR_ACCOUNT,
+    typedData: JSON.stringify(doc),
+  });
+  const schemaHash = typedDataSchemaHash(doc.types);
+  const entry = descriptors?.typedData?.find((td) => td.schemaHash === schemaHash);
+  if (entry === undefined) {
+    throw new Error("the bundle has no filter entry for the document schema");
+  }
+  const joins = new Set<number>();
+  for (const filter of entry.filters) {
+    if (filter.kind === 0xfd) {
+      joins.add(filter.data[0] ?? 0);
+    }
+    if (filter.kind === 0xfe) {
+      joins.add(filter.data[1 + (filter.data[0] ?? 0)] ?? 0);
+    }
+  }
+  const [payload] = descriptors?.tokens ?? [];
+  if (payload === undefined && joins.size > 0) {
+    throw new Error("the bundle has no token payload for the joins");
+  }
+  return {
+    tokens: [],
+    typedData: entry,
+    joinTokens: [...joins].map((join) => ({ join, payload: payload ?? new Uint8Array() })),
+  };
+};
+
+const word64 = (value: string): string => value.replace(/^0x/, "").padStart(64, "0");
+
+/** Permit2 approve(USDC, spender, 1e6, 1700000000) calldata and its unsigned eip1559 envelope. */
+const clearApprove = (): { data: `0x${string}`; unsigned: string } => {
+  const data =
+    `0x87517c45${word64("a0b86991c6218b36c1d19d4a2e9eb0ce3606eb48")}${word64(CLEAR_SPENDER)}${word64((1000000).toString(16))}${word64((1700000000).toString(16))}` as `0x${string}`;
+  const unsigned = serializeTransaction({
+    type: "eip1559",
+    chainId: 1,
+    nonce: 1,
+    maxFeePerGas: 3_000_000_000n,
+    maxPriorityFeePerGas: 1_000_000_000n,
+    gas: 100_000n,
+    to: PERMIT2,
+    value: 0n,
+    data,
+  }).slice(2);
+  return { data, unsigned };
+};
+
+/** The kernel's calldata binding for a transaction the bundle covers. */
+const clearCalldataBinding = async (to: string, data: `0x${string}`): Promise<LedgerBinding> => {
+  const descriptors = await erc7730Source()({
+    kind: "evm.transaction",
+    network: "eip155:1",
+    account: CLEAR_ACCOUNT,
+    tx: {
+      type: "eip1559",
+      chainId: 1,
+      nonce: 1,
+      gas: "0x186a0",
+      maxFeePerGas: "0xb2d05e00",
+      maxPriorityFeePerGas: "0x3b9aca00",
+      value: "0x0",
+      data,
+      to,
+      accessList: [],
+    },
+  });
+  if (descriptors?.calldata === undefined) {
+    throw new Error("the bundle has no calldata descriptor for the transaction");
+  }
+  return { tokens: descriptors.tokens ?? [], calldata: descriptors.calldata };
+};
+
 export const ETHEREUM_CASES: CaseDef[] = [
   {
     name: "app-and-version",
@@ -636,6 +783,45 @@ export const ETHEREUM_CASES: CaseDef[] = [
       const out = await drive(
         ethSignPersonalMessage(ex, ETH_PATH, new TextEncoder().encode("do not sign")),
         screen.reject(/^reject/i, { maxSteps: 30, leave: MENU }),
+      );
+      return sigResult(out);
+    },
+  },
+  {
+    name: "eip712-permit-clear",
+    device: "ethereum-calkey",
+    setting: { label: "Blind signing", enabled: false },
+    call: { fn: "ethSignTypedData", path: ETH_PATH, typedData: CLEAR_PERMIT },
+    run: async (ex, screen) => {
+      const binding = await clearTypedDataBinding(CLEAR_PERMIT);
+      const out = await drive(
+        ethSignTypedData(ex, ETH_PATH, CLEAR_PERMIT, binding),
+        screen.approve(/accept|sign transaction|sign typed message|sign message/i, {
+          maxSteps: 60,
+          leave: MENU,
+        }),
+      );
+      return sigResult(out);
+    },
+  },
+  {
+    name: "tx-calldata-permit2-approve-clear",
+    device: "ethereum-calkey",
+    setting: { label: "Blind signing", enabled: false },
+    call: {
+      fn: "ethSignCalldataTransaction",
+      path: ETH_PATH,
+      unsigned: clearApprove().unsigned,
+    },
+    run: async (ex, screen) => {
+      const { data, unsigned } = clearApprove();
+      const binding = await clearCalldataBinding(PERMIT2, data);
+      const out = await drive(
+        ethSignCalldataTransaction(ex, ETH_PATH, unhex(unsigned), binding),
+        screen.approve(/accept|sign transaction|sign typed message|sign message/i, {
+          maxSteps: 60,
+          leave: MENU,
+        }),
       );
       return sigResult(out);
     },

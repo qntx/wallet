@@ -13,7 +13,7 @@ export const input = (message: string): LedgerError => new LedgerError("invalid-
 export const invalidResponse = (message: string): LedgerError =>
   new LedgerError("invalid-response", message);
 
-export const EMPTY = new Uint8Array(0);
+export const EMPTY: Uint8Array = new Uint8Array(0);
 
 /** Validates a secp256k1 point reply and returns its compressed encoding. */
 export const secp256k1Compressed = (bytes: Uint8Array): Uint8Array => {
