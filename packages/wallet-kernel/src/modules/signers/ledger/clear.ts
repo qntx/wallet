@@ -1,7 +1,8 @@
 /**
  * Ledger clear-signing descriptor binding. Descriptors are hostile public bytes: parse their form,
- * bind only what matches the decoded request and approved intent, drop anything else. The device
- * re-verifies every vendor signature — and only for a request the kernel decoded.
+ * bind only what matches the decoded request and approved intent, drop anything else. A binding
+ * exists only for a request the kernel's own decoder decoded; the device re-verifies every vendor
+ * signature.
  */
 import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
