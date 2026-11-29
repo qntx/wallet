@@ -60,13 +60,18 @@ export type BlePort = {
 };
 
 // @public
-export function bundleDescriptorSource(bundle: LedgerDescriptorBundle): LedgerDescriptorSource;
+export function bundleDescriptorSource(bundle: LedgerDescriptorBundle, options?: {
+    readonly mode?: Mode;
+    readonly targetDevice?: string;
+}): LedgerDescriptorSource;
 
 // @public
 export function calDescriptorSource(options: {
     readonly fetch: typeof globalThis.fetch;
     readonly url?: string;
     readonly originToken?: string;
+    readonly targetDevice?: string;
+    readonly mode?: Mode;
     readonly timeoutMs?: number;
     readonly maxBytes?: number;
 }): LedgerDescriptorSource;
@@ -452,6 +457,13 @@ export const LEDGER_CAL_URL = "https://global.api.prd.ledger.com/cal/v1";
 // @public
 export function ledgerBleExchange(port: BlePort): Promise<(apdu: Uint8Array) => Promise<Uint8Array>>;
 
+// @public
+export type LedgerCalldataDescriptor = {
+    readonly certificate: Uint8Array;
+    readonly info: Uint8Array;
+    readonly fields: ReadonlyArray<Uint8Array>;
+};
+
 // @public (undocumented)
 export type LedgerDescriptorBundle = {
     readonly tokens?: ReadonlyArray<{
@@ -459,11 +471,15 @@ export type LedgerDescriptorBundle = {
         readonly address: string;
         readonly descriptor: string;
     }>;
+    readonly dapps?: Readonly<Record<string, ReadonlyArray<unknown>>>;
+    readonly certificates?: Readonly<Record<string, ReadonlyArray<unknown>>>;
 };
 
-// @public
+// @public (undocumented)
 export type LedgerDescriptors = {
     readonly tokens?: ReadonlyArray<Uint8Array>;
+    readonly typedData?: ReadonlyArray<LedgerTypedDataFilters>;
+    readonly calldata?: LedgerCalldataDescriptor;
 };
 
 // @public (undocumented)
@@ -474,6 +490,19 @@ export function ledgerHidExchange(port: HidPort, channel: number): (apdu: Uint8A
 
 // @public
 export function ledgerIo(apdu: (apdu: Uint8Array) => Promise<Uint8Array>): DeviceIo;
+
+// @public
+export type LedgerTypedDataFilters = {
+    readonly chainId: number;
+    readonly verifyingContract: string;
+    readonly schemaHash: string;
+    readonly info: Uint8Array;
+    readonly filters: ReadonlyArray<{
+        readonly path: string;
+        readonly kind: 0xfb | 0xfc | 0xfd | 0xfe | 0xff;
+        readonly data: Uint8Array;
+    }>;
+};
 
 // @public
 type LockReason = "cold-start" | "user" | "idle" | "background" | "expired" | "crashed" | "invalidated";
@@ -487,6 +516,9 @@ type MnemonicDraft = {
     }) => Promise<VaultWalletInfo>;
     readonly discard: () => Promise<void>;
 };
+
+// @public
+type Mode = "prod" | "test";
 
 // @public (undocumented)
 type NostrKeyInfo = {

@@ -5,13 +5,16 @@
  * size and response shape, while bundle sources are pure offline lookups. A source only supplies
  * candidate bytes — binding stays in the kernel.
  */
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   bundleDescriptorSource,
   calDescriptorSource,
   LEDGER_CAL_URL,
-} from "../src/hardware/descriptors.ts";
+} from "../src/hardware/descriptors/index.ts";
 import type { ChainSignRequest } from "../src/protocol/index.ts";
 
 const USDC = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48";
@@ -208,5 +211,122 @@ describe("bundleDescriptorSource", () => {
         tokens: [{ chainId: 1, address: USDC, descriptor: "zz" }],
       }),
     ).toThrow("not hex");
+  });
+});
+
+describe("erc7730 bundle resolution", () => {
+  const bundle: unknown = JSON.parse(
+    readFileSync(
+      fileURLToPath(new URL("../../../vectors/ledger/erc7730/bundle.json", import.meta.url)),
+      "utf8",
+    ),
+  );
+  const source = bundleDescriptorSource(bundle as Parameters<typeof bundleDescriptorSource>[0], {
+    mode: "test",
+    targetDevice: "nanoSP",
+  });
+  const typedRequest = (doc: unknown): ChainSignRequest => ({
+    kind: "evm.typed-data",
+    network: "eip155:1",
+    account: request.account,
+    typedData: JSON.stringify(doc),
+  });
+  const permit = {
+    types: {
+      EIP712Domain: [
+        { name: "name", type: "string" },
+        { name: "version", type: "string" },
+        { name: "chainId", type: "uint256" },
+        { name: "verifyingContract", type: "address" },
+      ],
+      Permit: [
+        { name: "owner", type: "address" },
+        { name: "spender", type: "address" },
+        { name: "value", type: "uint256" },
+        { name: "nonce", type: "uint256" },
+        { name: "deadline", type: "uint256" },
+      ],
+    },
+    primaryType: "Permit",
+    domain: { name: "USD Coin", version: "2", chainId: 1, verifyingContract: USDC },
+    message: {
+      owner: `0x${"11".repeat(20)}`,
+      spender: `0x${"22".repeat(20)}`,
+      value: "1000000",
+      nonce: "0",
+      deadline: "1700000000",
+    },
+  };
+  const approveData = `0x87517c45${"0".repeat(24)}${USDC.slice(2)}${"0".repeat(24)}${"22".repeat(20)}${(1000000).toString(16).padStart(64, "0")}${(1700000000).toString(16).padStart(64, "0")}`;
+  const approveRequest = (data: string, to: string): ChainSignRequest => ({
+    kind: "evm.transaction",
+    network: "eip155:1",
+    account: request.account,
+    tx: { ...request.tx, data, to },
+  });
+  const PERMIT2 = "0x000000000022D473030F116dDEE9F6B43aC78BA3";
+
+  it("resolves typed-data candidates with message info, typed filters and join tokens", async () => {
+    const out = await source(typedRequest(permit));
+    expect(out?.typedData?.length).toBeGreaterThan(0);
+    const entry = out?.typedData?.[0];
+    expect(entry?.chainId).toBe(1);
+    expect(entry?.verifyingContract).toBe(USDC);
+    expect(entry?.schemaHash).toMatch(/^[0-9a-f]{56}$/);
+    // message info: u8 nameLen ‖ "Authorize spending of tokens" ‖ u8 count ‖ sigLen ‖ DER sig
+    const info = entry?.info ?? new Uint8Array(0);
+    expect(info[0]).toBe("Authorize spending of tokens".length);
+    expect(info[info[0] ?? 0 + 1]).toBeDefined();
+    const paths = entry?.filters.map((f) => `${f.path}:${f.kind.toString(16)}`) ?? [];
+    expect(paths).toContain("spender:ff");
+    expect(paths).toContain("value:fe");
+    expect(paths).toContain("deadline:fc");
+    expect(paths).toContain("owner:fb");
+    // the amount join references the verifying contract, so its token payload is looked up
+    expect(out?.tokens?.length).toBeGreaterThan(0);
+  });
+
+  it("resolves generic calldata with certificate, signed info, ordered fields and tokens", async () => {
+    const out = await source(approveRequest(approveData, PERMIT2));
+    expect(out?.calldata).toBeDefined();
+    const { certificate, info, fields } = out?.calldata ?? {};
+    expect(certificate?.length).toBeGreaterThan(16);
+    // info = TRANSACTION_INFO data ‖ 81 ff ‖ len ‖ DER signature
+    const tail = info?.subarray((info.length ?? 0) - 80) ?? new Uint8Array(0);
+    expect(hex(tail)).toContain("81ff");
+    expect(fields?.length).toBe(3);
+    expect(out?.tokens?.length).toBeGreaterThan(0);
+  });
+
+  it("skips transfer/approve calldata shapes and unknown selectors", async () => {
+    // a 68-byte transfer still takes the legacy single-token path
+    const transfer = `0xa9059cbb${"0".repeat(24)}${"00".repeat(20)}${"0".repeat(64)}`;
+    const out = await source(approveRequest(transfer, PERMIT2));
+    expect(out?.calldata).toBeUndefined();
+    const unknown = `0xdeadbeef${"0".repeat(64)}`;
+    const miss = await source(approveRequest(unknown, PERMIT2));
+    expect(miss?.calldata).toBeUndefined();
+  });
+
+  it("drops schema entries whose signature for the mode is missing", async () => {
+    type Entry = { instructions?: Array<{ signatures?: object }> };
+    type Answer = { descriptors_eip712?: Record<string, Record<string, Entry>> };
+    const mutant = structuredClone(bundle) as { dapps: Record<string, Answer[]> };
+    for (const entries of Object.values(mutant.dapps)) {
+      for (const answer of entries) {
+        for (const schemas of Object.values(answer.descriptors_eip712 ?? {})) {
+          for (const entry of Object.values(schemas)) {
+            for (const instruction of entry.instructions ?? []) {
+              delete instruction.signatures;
+            }
+          }
+        }
+      }
+    }
+    const strict = bundleDescriptorSource(mutant, {
+      mode: "test",
+      targetDevice: "nanoSP",
+    });
+    await expect(strict(typedRequest(permit))).resolves.toBeUndefined();
   });
 });

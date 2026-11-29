@@ -125,6 +125,11 @@ const serializeError = (error: unknown): RecordedError => {
 
 export type CaseDef = {
   name: string;
+  /**
+   * The container the case's traffic really runs on when it is not the suite's app (the
+   * ethereum-clear cases record into ethereum.json but need the CAL-test-key build).
+   */
+  device?: LedgerApp | "ethereum-calkey";
   /** The app setting this case needs toggled on (recorded with the case). */
   setting?: { label: string; enabled: boolean };
   call: Record<string, unknown>;
@@ -175,7 +180,7 @@ const maskSig = (result: unknown): unknown => {
 };
 
 const recorder = (
-  app: LedgerApp,
+  app: LedgerApp | "ethereum-calkey",
   expected: Step[] | undefined,
 ): { exchange: Exchange; steps: Step[] } => {
   const steps: Step[] = [];
@@ -197,7 +202,7 @@ const sleep = async (ms: number): Promise<void> =>
 export async function alive(app: LedgerApp): Promise<boolean> {
   try {
     const response = await fetch(
-      `http://127.0.0.1:${41000 + ["bitcoin", "ethereum", "solana", "tron"].indexOf(app)}/events?currentscreenonly=true`,
+      `http://127.0.0.1:${41000 + ["bitcoin", "ethereum", "solana", "tron", "ethereum-calkey"].indexOf(app)}/events?currentscreenonly=true`,
     );
     return response.ok;
   } catch {
@@ -300,12 +305,13 @@ async function ensureHome(screen: Screen): Promise<void> {
 
 /** Runs one case against the live device; captures commands, screens, result or error. */
 export async function runCase(app: LedgerApp, caze: CaseDef): Promise<RunOutcome> {
-  const screen = new Screen(app);
+  const device = caze.device ?? app;
+  const screen = new Screen(device);
   await ensureHome(screen);
   if (caze.setting !== undefined) {
     await setSetting(screen, caze.setting.label, caze.setting.enabled);
   }
-  const { exchange, steps } = recorder(app, undefined);
+  const { exchange, steps } = recorder(device, undefined);
   try {
     const result = await caze.run(exchange, screen, caze);
     return { steps, screens: screen.texts, result };

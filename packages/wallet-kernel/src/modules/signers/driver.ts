@@ -15,6 +15,7 @@ import type {
 } from "@qntx/wallet/protocol";
 
 import type { PinnedKeys } from "../../derive/pinned.ts";
+import type { PromptIntent } from "../chains/prompt.ts";
 import type { ChainPlan } from "../chains/run.ts";
 
 /** The host transport: suspends until `hardware.step` answers with the device's response. */
@@ -46,6 +47,7 @@ export type SignContext = {
   readonly random: (length: number) => Uint8Array;
   /** Host-fetched clear-signing descriptors offered for this request; hostile until bound. */
   readonly descriptors?: LedgerDescriptors;
+  readonly intent: PromptIntent;
 };
 
 /**
@@ -70,6 +72,7 @@ export type Driver = {
     plan: ChainPlan,
     identity: DeviceIdentity,
     descriptors: LedgerDescriptors | undefined,
+    intent: PromptIntent,
   ) => DeviceDisplay | "unsupported";
   /** Signs one plan stage: one 64-byte signature per task, in order; assemble verifies. */
   readonly sign: (link: DeviceLink, context: SignContext) => Promise<ReadonlyArray<Uint8Array>>;

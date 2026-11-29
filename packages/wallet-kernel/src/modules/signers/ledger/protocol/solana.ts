@@ -10,8 +10,7 @@ import type { KeyPath } from "@qntx/wallet-chains";
 
 import type { Command, Exchange } from "./apdu.ts";
 import { transmit, transmitChunks } from "./apdu.ts";
-import { encodePath, input, Reader } from "./bytes.ts";
-import { LedgerError } from "./errors.ts";
+import { EMPTY, encodePath, input, invalidResponse, Reader } from "./bytes.ts";
 
 const CLA = 0xe0;
 const INS_GET_APP_CONFIGURATION = 0x04;
@@ -51,7 +50,7 @@ const command = (ins: number, p1: number, data: Uint8Array): Command => ({
 /** Exactly 64 bytes of ed25519 signature, or invalid-response. */
 const signature64 = (data: Uint8Array): Uint8Array => {
   if (data.length !== 64) {
-    throw new LedgerError("invalid-response", "solana signature is not 64 bytes");
+    throw invalidResponse("solana signature is not 64 bytes");
   }
   return data;
 };
@@ -68,12 +67,12 @@ export async function solanaAddress(
     command(INS_GET_PUBKEY, display ? P1_CONFIRM : 0x00, path(keyPath)),
   );
   if (data.length !== 32) {
-    throw new LedgerError("invalid-response", "solana public key is not 32 bytes");
+    throw invalidResponse("solana public key is not 32 bytes");
   }
   try {
     ed25519.Point.fromBytes(data);
   } catch {
-    throw new LedgerError("invalid-response", "solana public key is not an ed25519 point");
+    throw invalidResponse("solana public key is not an ed25519 point");
   }
   return data;
 }
@@ -135,11 +134,7 @@ export async function solanaSignOffchainMessage(
 export async function solanaConfiguration(
   exchange: Exchange,
 ): Promise<{ readonly version: string; readonly blindSigning: boolean }> {
-  const data = await transmit(
-    exchange,
-    "solana",
-    command(INS_GET_APP_CONFIGURATION, 0x00, new Uint8Array(0)),
-  );
+  const data = await transmit(exchange, "solana", command(INS_GET_APP_CONFIGURATION, 0x00, EMPTY));
   const reader = new Reader(data);
   const blindSigning = reader.u8() !== 0;
   reader.u8(); // pubkey display

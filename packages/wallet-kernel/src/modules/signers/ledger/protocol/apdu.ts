@@ -5,7 +5,7 @@
  * Wire command: `CLA ‖ INS ‖ P1 ‖ P2 ‖ Lc ‖ data` — Lc is always present, data ≤ 255 bytes. Wire
  * response: `data ‖ SW(2)` — the transport layer's length prefix is stripped before this.
  */
-import { input } from "./bytes.ts";
+import { input, invalidResponse } from "./bytes.ts";
 import { LedgerError } from "./errors.ts";
 import type { LedgerApp } from "./status.ts";
 import { statusError } from "./status.ts";
@@ -85,7 +85,7 @@ export async function transmitChunks(
     // oxlint-disable-next-line eslint/no-await-in-loop -- chunks are ordered on one link
     const data = await transmit(exchange, app, command);
     if (data.length > 0) {
-      throw new LedgerError("invalid-response", "an intermediate chunk returned data");
+      throw invalidResponse("an intermediate chunk returned data");
     }
   }
   return transmit(exchange, app, last);

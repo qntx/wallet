@@ -7,7 +7,7 @@
  */
 import type { Exchange } from "./apdu.ts";
 import { transmit } from "./apdu.ts";
-import { Reader } from "./bytes.ts";
+import { EMPTY, invalidResponse, Reader } from "./bytes.ts";
 import { LedgerError } from "./errors.ts";
 import type { LedgerApp } from "./status.ts";
 
@@ -23,7 +23,7 @@ const PRINTABLE = (b: number): boolean => b >= 0x20 && b <= 0x7e;
 
 const ascii = (bytes: Uint8Array): string => {
   if (!bytes.every(PRINTABLE)) {
-    throw new LedgerError("invalid-response", "a response string is not printable ASCII");
+    throw invalidResponse("a response string is not printable ASCII");
   }
   return new TextDecoder().decode(bytes);
 };
@@ -35,16 +35,16 @@ export async function appAndVersion(exchange: Exchange): Promise<AppInfo> {
     ins: 0x01,
     p1: 0x00,
     p2: 0x00,
-    data: new Uint8Array(0),
+    data: EMPTY,
   });
   const reader = new Reader(data);
   const format = reader.u8();
   if (format !== 0x01) {
-    throw new LedgerError("invalid-response", "GET_APP_AND_VERSION format is not 0x01");
+    throw invalidResponse("GET_APP_AND_VERSION format is not 0x01");
   }
   const name = ascii(reader.lv());
   const version = ascii(reader.lv());
-  const flags = reader.remaining > 0 ? reader.lv() : new Uint8Array(0);
+  const flags = reader.remaining > 0 ? reader.lv() : EMPTY;
   reader.end();
   return { name, version, flags };
 }
@@ -67,7 +67,7 @@ export async function quitApp(exchange: Exchange): Promise<void> {
     ins: 0xa7,
     p1: 0x00,
     p2: 0x00,
-    data: new Uint8Array(0),
+    data: EMPTY,
   });
 }
 

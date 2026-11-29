@@ -51,6 +51,17 @@
       "name": "Tron",
       "make": [],
       "submodules": []
+    },
+    "ethereum-calkey": {
+      "repo": "LedgerHQ/app-ethereum",
+      "tag": "nanos+_1.7.0_1.24.0_sdk_v27.1.7",
+      "commit": "936b61b0ccb7052fda1b1ac2596e38db6b1b1614",
+      "version": "1.24.0",
+      "sdk": "v27.1.7",
+      "sdkCommit": "9ea0fae9b40bb91e7c4f94bb0e9b8cf22df36306",
+      "name": "Ethereum",
+      "make": ["CHAIN=ethereum", "CAL_TEST_KEY=1"],
+      "submodules": ["ethereum-plugin-sdk"]
     }
   }
 }

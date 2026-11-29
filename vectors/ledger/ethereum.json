@@ -1075,6 +1075,273 @@
       "result": {
         "index": 0
       }
+    },
+    {
+      "name": "eip712-permit-clear",
+      "setting": "Blind signing=off",
+      "call": {
+        "fn": "ethSignTypedData",
+        "path": [
+          2147483692,
+          2147483708,
+          2147483648,
+          0,
+          0
+        ],
+        "typedData": {
+          "types": {
+            "EIP712Domain": [
+              {
+                "name": "name",
+                "type": "string"
+              },
+              {
+                "name": "version",
+                "type": "string"
+              },
+              {
+                "name": "chainId",
+                "type": "uint256"
+              },
+              {
+                "name": "verifyingContract",
+                "type": "address"
+              }
+            ],
+            "Permit": [
+              {
+                "name": "owner",
+                "type": "address"
+              },
+              {
+                "name": "spender",
+                "type": "address"
+              },
+              {
+                "name": "value",
+                "type": "uint256"
+              },
+              {
+                "name": "nonce",
+                "type": "uint256"
+              },
+              {
+                "name": "deadline",
+                "type": "uint256"
+              }
+            ]
+          },
+          "primaryType": "Permit",
+          "domain": {
+            "name": "USD Coin",
+            "version": "2",
+            "chainId": 1,
+            "verifyingContract": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
+          },
+          "message": {
+            "owner": "0xDad77910DbDFdE764fC21FCD4E74D71bBACA6D8D",
+            "spender": "0x2222222222222222222222222222222222222222",
+            "value": "1000000",
+            "nonce": "0",
+            "deadline": "1700000000"
+          }
+        }
+      },
+      "commands": [
+        {
+          "apdu": "e01a00000c454950373132446f6d61696e",
+          "response": "9000"
+        },
+        {
+          "apdu": "e01a00ff0605046e616d65",
+          "response": "9000"
+        },
+        {
+          "apdu": "e01a00ff09050776657273696f6e",
+          "response": "9000"
+        },
+        {
+          "apdu": "e01a00ff0a422007636861696e4964",
+          "response": "9000"
+        },
+        {
+          "apdu": "e01a00ff130311766572696679696e67436f6e7472616374",
+          "response": "9000"
+        },
+        {
+          "apdu": "e01a0000065065726d6974",
+          "response": "9000"
+        },
+        {
+          "apdu": "e01a00ff0703056f776e6572",
+          "response": "9000"
+        },
+        {
+          "apdu": "e01a00ff0903077370656e646572",
+          "response": "9000"
+        },
+        {
+          "apdu": "e01a00ff0842200576616c7565",
+          "response": "9000"
+        },
+        {
+          "apdu": "e01a00ff084220056e6f6e6365",
+          "response": "9000"
+        },
+        {
+          "apdu": "e01a00ff0b422008646561646c696e65",
+          "response": "9000"
+        },
+        {
+          "apdu": "e01e000000",
+          "response": "9000"
+        },
+        {
+          "apdu": "e01c00000c454950373132446f6d61696e",
+          "response": "9000"
+        },
+        {
+          "apdu": "e01c00ff0a000855534420436f696e",
+          "response": "9000"
+        },
+        {
+          "apdu": "e01c00ff03000132",
+          "response": "9000"
+        },
+        {
+          "apdu": "e01c00ff03000101",
+          "response": "9000"
+        },
+        {
+          "apdu": "e01c00ff160014a0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+          "response": "9000"
+        },
+        {
+          "apdu": "e01e000f651c417574686f72697a65207370656e64696e67206f6620746f6b656e73044630440220382764e80dd224557af234bdccc1fafae33a602dac9e1d3d6a75ec14afe6f5eb02200bc2764f1f4d8c372ccffbdae2cf4d28d45b4b3617e916633e8e3353ae4dff23",
+          "response": "9000"
+        },
+        {
+          "apdu": "e01c0000065065726d6974",
+          "response": "9000"
+        },
+        {
+          "apdu": "e01e00fb59054f776e65720201050702030402030400473045022100f69c6d926d55344e4b9a6e708ee7b2dae36431ef5df9476242c9ce372be5ac8c02206dbd32c99368c99ec88ecaf1aed88bcbca78d7d16ebefa67aea2ac9c82d8873c",
+          "response": "9000"
+        },
+        {
+          "apdu": "e01c00ff160014dad77910dbdfde764fc21fcd4e74d71bbaca6d8d",
+          "response": "9000"
+        },
+        {
+          "apdu": "e01e00ff50075370656e646572473045022100f07f4d5f4575edf852197830ac38b0ea25f2cf12c7bcba401fd8c165b9b9e180022010f88363c4f44ad4aa634c7f80bb6ef81da7908471ffdbac55ecc17de56dca8b",
+          "response": "9000"
+        },
+        {
+          "apdu": "e01c00ff1600142222222222222222222222222222222222222222",
+          "response": "9000"
+        },
+        {
+          "apdu": "e00a0000670455534443a0b86991c6218b36c1d19d4a2e9eb0ce3606eb4800000006000000013044022053d12e654cbe62a6eb2d165dec3fb76c3cb176416680c9a5e0de2590b0b9cd8a022050476a169155846100c62c338c7679142d060ff554f765bc9c18d31ebb32e360",
+          "response": "009000"
+        },
+        {
+          "apdu": "e01e00fe5d134d6178207370656e64696e6720616d6f756e74ff473045022100bd1fc3bfed347cf675eb81745c008e58330f308bb69cd81ad58c9df2028d84ee02206fa8ea27a09cd9ab68824b38594cd85e3cdcf09f4f0d6575fe2d41d707e80fb7",
+          "response": "9000"
+        },
+        {
+          "apdu": "e01c00ff0500030f4240",
+          "response": "9000"
+        },
+        {
+          "apdu": "e01c00ff03000100",
+          "response": "9000"
+        },
+        {
+          "apdu": "e01e00fc530b56616c696420756e74696c463044022012454e8a17bfb1ee420202346c289ea9adc9b7651d4c2f0e346e9a7bb5101b6b02207f6582cebc3ed1d7dc6ef2105d70325030285878f5bbccdac52378a938816787",
+          "response": "9000"
+        },
+        {
+          "apdu": "e01c00ff0600046553f100",
+          "response": "9000"
+        },
+        {
+          "apdu": "e00c000115058000002c8000003c800000000000000000000000",
+          "response": "1c58a27b91654ccd45088cf7d1b621d341027757380a1bc99961409f9b60d702ab5cd5e0c162ea48d2e42de4197467b54eef2c16d87cd5ba0beba0f32a9222732e9000"
+        }
+      ],
+      "screens": [
+        "App settings",
+        "Review typed message",
+        "From 0xDad77910DbDFdE7 64fC21FCD4E74D71b BACA6D8D",
+        "Contract Authorize spending of tokens",
+        "Owner 0xDad77910DbDFdE7 64fC21FCD4E74D71b BACA6D8D",
+        "Spender 0x22222222222222222 2222222222222222222 2222",
+        "Max sp... amount 1 USDC",
+        "Valid until 2023-11-14 10:13:20 PM UTC",
+        "Sign message"
+      ],
+      "result": "58a27b91654ccd45088cf7d1b621d341027757380a1bc99961409f9b60d702ab5cd5e0c162ea48d2e42de4197467b54eef2c16d87cd5ba0beba0f32a9222732e"
+    },
+    {
+      "name": "tx-calldata-permit2-approve-clear",
+      "setting": "Blind signing=off",
+      "call": {
+        "fn": "ethSignCalldataTransaction",
+        "path": [
+          2147483692,
+          2147483708,
+          2147483648,
+          0,
+          0
+        ],
+        "unsigned": "02f8ad0101843b9aca0084b2d05e00830186a094000000000022d473030f116ddee9f6b43ac78ba380b88487517c45000000000000000000000000a0b86991c6218b36c1d19d4a2e9eb0ce3606eb48000000000000000000000000222222222222222222222222222222222222222200000000000000000000000000000000000000000000000000000000000f4240000000000000000000000000000000000000000000000000000000006553f100c0"
+      },
+      "commands": [
+        {
+          "apdu": "e0040001c5058000002c8000003c80000000000000000000000002f8ad0101843b9aca0084b2d05e00830186a094000000000022d473030f116ddee9f6b43ac78ba380b88487517c45000000000000000000000000a0b86991c6218b36c1d19d4a2e9eb0ce3606eb48000000000000000000000000222222222222222222222222222222222222222200000000000000000000000000000000000000000000000000000000000f4240000000000000000000000000000000000000000000000000000000006553f100c0",
+          "response": "9000"
+        },
+        {
+          "apdu": "b0060b00a101010102010211040000000212010013020002140101160400000000200863616c6c646174613002000831010b32012133210381c0821e2a14ac2546fb0b9852f37ca2789d7d76483d79217fb36f51dce1e7b434010135010315463044022076dd2eab72e69d440d6ed8290c8c37e39f54294c23ff0f8520f836e7be07455c02201d9a8a75223c1ada1d9d00966a12ebb919d0bbf2e66f144c83fadcaa23672566",
+          "response": "9000"
+        },
+        {
+          "apdu": "e0260100e000de000101010800000000000000010214000000000022d473030f116ddee9f6b43ac78ba3030487517c4504203b475c2c01caf57c7e5f74c364dff78602755c1c30c4cc692f57d18ae39853f60517417070726f7665207468726f756768205065726d6974320607556e69737761700707556e6973776170081368747470733a2f2f756e69737761702e6f726709075065726d69743281ff473045022100d68111266e51ff6dee21b6aff22ad5fbc1a2efa8d428151547495683d948da6802205012a4bce08925af72f64b8deddff97f4906a9c0676942060a7f2382d9d8b835",
+          "response": "9000"
+        },
+        {
+          "apdu": "e00a0000670455534443a0b86991c6218b36c1d19d4a2e9eb0ce3606eb4800000006000000013044022053d12e654cbe62a6eb2d165dec3fb76c3cb176416680c9a5e0de2590b0b9cd8a022050476a169155846100c62c338c7679142d060ff554f765bc9c18d31ebb32e360",
+          "response": "009000"
+        },
+        {
+          "apdu": "e028010039003700010101075370656e64657202010803260001010115000101010105020114030a00010101020001040103020202010306010203040007",
+          "response": "9000"
+        },
+        {
+          "apdu": "e02801006400620001010106416d6f756e7402010203520001010115000101010101020114030a000101010200020401030215000101010105020114030a000101010200000401030414ffffffffffffffffffffffffffffffffffffffff0509556e6c696d69746564",
+          "response": "9000"
+        },
+        {
+          "apdu": "e02801002e002c0001010105556e74696c020104031d0001010115000101010101020106030a00010101020003040103020100",
+          "response": "9000"
+        },
+        {
+          "apdu": "e004000200",
+          "response": "00296e3d4d9fc4c1b15e306163591a98911d4e622aed8da151043d12df91c18bda56f862310ab726edca0acbd685f9c0519552904e634f3b600cafdafd4930a9139000"
+        }
+      ],
+      "screens": [
+        "App settings",
+        "Review transaction to Approve through Permit2",
+        "Interaction with Uniswap",
+        "From 0xDad77910DbDFdE7 64fC21FCD4E74D71b BACA6D8D",
+        "Spender 0x22222222222222222 2222222222222222222 2222",
+        "Amount 1 USDC",
+        "Until 2023-11-14 10:13:20 PM UTC",
+        "Max fees 0.0003 ETH",
+        "Sign transaction"
+      ],
+      "result": "296e3d4d9fc4c1b15e306163591a98911d4e622aed8da151043d12df91c18bda56f862310ab726edca0acbd685f9c0519552904e634f3b600cafdafd4930a913"
     }
   ]
 }

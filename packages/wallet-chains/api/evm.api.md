@@ -258,6 +258,9 @@ type DisplayIntent = {
     readonly blind?: BlindReason;
 };
 
+// @public
+export const domainChainId: (domain: Record<string, unknown>) => number | undefined;
+
 // @public (undocumented)
 type EcdsaTask = {
     readonly scheme: "ecdsa-secp256k1";
@@ -1024,6 +1027,18 @@ type TypedDataLeaf = {
     readonly path: string;
     readonly value: string;
 };
+
+// @public
+export const typedDataLeaf: (json: TypedDataInput, path: string) => {
+    readonly type: string;
+    readonly value: unknown;
+} | undefined;
+
+// @public
+export const typedDataSchemaHash: (types: TypedDataInput["types"]) => string;
+
+// @public
+export const typedDataTypeOrder: (a: string, b: string) => number;
 
 // @public (undocumented)
 type Verifiability = "full" | "partial" | "opaque";

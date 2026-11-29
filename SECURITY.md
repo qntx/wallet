@@ -229,6 +229,21 @@ Summary, per platform — details in the sections below:
   compromised Ledger signing key could make the device mislabel a bound
   token outside the built-in token table (ticker or decimals); listed tokens
   are pinned by the table (`packages/wallet-kernel/src/modules/signers/ledger/clear.ts`).
+  The same boundary covers typed-data filters and generic calldata
+  descriptors (ERC-7730): the kernel binds a candidate only for a request
+  its own decoder decoded — chain id, verifying contract and schema hash
+  for EIP-712, chain, contract and selector for calldata — and forwards a
+  token payload only for a token the decoded intent names. Everything
+  else the device re-verifies: the CAL signature over every filter,
+  message-info and transaction-info TLV and the PKI certificate chain for
+  calldata. The residuals: a `TOKEN_AMOUNT` whose token payload the kernel
+  did not forward renders in base units with an unknown ticker; trusted-name
+  fields render raw addresses; a document whose type names sort differently
+  under `localeCompare` than under the kernel's code-unit transmission order
+  is dropped to the blind rule; and descriptors never exist for calldata the
+  kernel decoder does not understand, which stays blind. CAL is Ledger's
+  service: the /dapps answers require a partner origin token, and every lookup
+  tells Ledger the contract, chain and selector context of the request.
 - **Pairing and key-adding fetches are verification-gated** (`pair`
   requires a factor; `accounts` requires one when the pin lacks paths, and
   always consumes one when presented — `hardware.begin` in

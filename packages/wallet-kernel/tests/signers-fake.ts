@@ -19,9 +19,20 @@ import type { PinnedEd25519, PinnedNode } from "../src/derive/pinned.ts";
 import { pathToString } from "../src/derive/pinned.ts";
 import type { KernelError } from "../src/errors.ts";
 import { seedKeys } from "../src/modules/chains/keys.ts";
+import type { PromptIntent } from "../src/modules/chains/prompt.ts";
 import { taskSignerFor } from "../src/modules/chains/run.ts";
 import type { ChainPlan } from "../src/modules/chains/run.ts";
 import type { DeviceLink, Driver } from "../src/modules/signers/driver.ts";
+
+/** A fully decodable no-op prompt intent for driver tests that do not exercise descriptor binding. */
+export const testIntent = (overrides: Partial<PromptIntent> = {}): PromptIntent => ({
+  summary: "transfer",
+  outflows: [],
+  approvals: [],
+  fee: undefined,
+  verifiability: "full",
+  ...overrides,
+});
 
 const HARDENED = 0x80000000;
 

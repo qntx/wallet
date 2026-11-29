@@ -36,6 +36,15 @@ jobs:
       # (the @qntx/wallet build builds @qntx/wallet-chains first)
       - run: bunx vp run @qntx/wallet#build
       - run: bun scripts/ledger/build-apps.ts
+      # The ERC-7730 bundle is generated offline from the pinned registry with the pinned
+      # converter; the committed output must match byte for byte. The generator reads the
+      # CAL test keys from the ethereum-calkey clone build-apps.ts just created.
+      # uv has no dependencies; the one hash pins the manylinux x86_64 wheel the runner resolves.
+      - run: |
+          printf '%s\n' 'uv==0.11.1 --hash=sha256:41ccc438dbb905240a3630265feb25be1bda61656ec7c32682a83648a686f4aa' > /tmp/uv-requirements.txt
+          python3 -m pip install --user --require-hashes -r /tmp/uv-requirements.txt
+      - run: bun scripts/ledger/erc7730-bundle.ts
+      - run: git diff --exit-code vectors/ledger/erc7730
       - run: bun scripts/ledger/speculos.ts
       - run: bun run --cwd packages/wallet-kernel test:speculos
       # The engine suite resolves @qntx/wallet(-worker) dist — build them first, same as ci.yml.

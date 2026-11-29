@@ -44,6 +44,7 @@ import { KEYSTONE_DRIVER } from "../src/modules/signers/keystone/driver.ts";
 import { sign } from "../src/modules/signers/keystone/sign.ts";
 import { LEDGER_DRIVER } from "../src/modules/signers/ledger/driver.ts";
 import { ONEKEY_DRIVER } from "../src/modules/signers/onekey/driver.ts";
+import { testIntent } from "./signers-fake.ts";
 import { keystoneDevice } from "./signers-keystone-device.ts";
 
 const HARDENED = 0x80000000;
@@ -197,6 +198,7 @@ const psbt84Context = (): SignContext => {
     stage: planBitcoinPsbt(bytes, [{ index: 0, key: { path: BTC84_PATH, publicKey: BTC84_PUB } }]),
     pin,
     display: "clear",
+    intent: testIntent(),
     random,
   };
 };
@@ -237,6 +239,7 @@ const psbt86Context = (): SignContext => {
     stage: planBitcoinPsbt(bytes, [{ index: 0, key: { path: BTC86_PATH, publicKey: BTC86_PUB } }]),
     pin,
     display: "clear",
+    intent: testIntent(),
     random,
   };
 };
@@ -357,7 +360,9 @@ describe("keystone sign stage/request consistency", () => {
     };
     const stage = planEvm({ ...request, tx: { ...request.tx, nonce: 1 } }, EVM_KEY);
     await expect(
-      code(async () => sign(link(), { request, stage, pin, display: "clear", random })),
+      code(async () =>
+        sign(link(), { request, stage, pin, display: "clear", intent: testIntent(), random }),
+      ),
     ).resolves.toBe("integrity");
   });
 
@@ -409,6 +414,7 @@ describe("keystone sign stage/request consistency", () => {
         stage: planEvm({ ...personal, message: utf8ToBytes("bye") }, EVM_KEY),
         pin,
         display: "clear",
+        intent: testIntent(),
         random,
       },
       {
@@ -416,6 +422,7 @@ describe("keystone sign stage/request consistency", () => {
         stage: planEvm({ ...fiat24, tokenId: "8" }, EVM_KEY),
         pin,
         display: "clear",
+        intent: testIntent(),
         random,
       },
       {
@@ -423,6 +430,7 @@ describe("keystone sign stage/request consistency", () => {
         stage: planEvm({ ...typed, typedData: OTHER_TYPED_DATA }, EVM_KEY),
         pin,
         display: "clear",
+        intent: testIntent(),
         random,
       },
       {
@@ -430,6 +438,7 @@ describe("keystone sign stage/request consistency", () => {
         stage: planTron({ ...tronTx, rawData: tronTransfer(2n) }, TRON_KEY),
         pin,
         display: "clear",
+        intent: testIntent(),
         random,
       },
       {
@@ -437,6 +446,7 @@ describe("keystone sign stage/request consistency", () => {
         stage: planTron({ ...tronMsg, message: utf8ToBytes("bye tron") }, TRON_KEY),
         pin,
         display: "clear",
+        intent: testIntent(),
         random,
       },
       {
@@ -444,6 +454,7 @@ describe("keystone sign stage/request consistency", () => {
         stage: planBitcoinMessage({ ...btcMsg, message: "sign that" }, BTC44_KEY),
         pin,
         display: "clear",
+        intent: testIntent(),
         random,
       },
     ];
@@ -463,7 +474,9 @@ describe("keystone sign stage/request consistency", () => {
     };
     const stage = planSolana({ ...request, message: utf8ToBytes("different") }, SOLANA_KEY);
     await expect(
-      code(async () => sign(link(), { request, stage, pin, display: "clear", random })),
+      code(async () =>
+        sign(link(), { request, stage, pin, display: "clear", intent: testIntent(), random }),
+      ),
     ).resolves.toBe("integrity");
   });
 
@@ -478,7 +491,14 @@ describe("keystone sign stage/request consistency", () => {
     const stage = planSolana(request, SOLANA_KEY);
     await expect(
       code(async () =>
-        sign(link(longSignature), { request, stage, pin, display: "clear", random }),
+        sign(link(longSignature), {
+          request,
+          stage,
+          pin,
+          display: "clear",
+          intent: testIntent(),
+          random,
+        }),
       ),
     ).resolves.toBe("integrity");
   });

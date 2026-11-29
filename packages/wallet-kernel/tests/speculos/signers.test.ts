@@ -39,6 +39,7 @@ import {
   tronAddressFromPublicKey,
   tronMessageDigest,
 } from "@qntx/wallet-chains/tron";
+import { bundleDescriptorSource } from "@qntx/wallet/hardware";
 import type { ProtocolValue } from "@qntx/wallet/protocol";
 
 import { devicePromptLine } from "../../src/modules/signers/prompt.ts";
@@ -60,7 +61,7 @@ const TRON_NETWORK = "tron:728126428";
 const SOLANA_NETWORK = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
 const BTC_NETWORK = "bip122:000000000019d6689c085ae165831e93";
 
-type LedgerApp = "bitcoin" | "ethereum" | "solana" | "tron";
+type LedgerApp = "bitcoin" | "ethereum" | "ethereum-calkey" | "solana" | "tron";
 
 const sleep = async (ms: number): Promise<void> =>
   new Promise((resolve) => {
@@ -352,6 +353,7 @@ describe.skipIf(!UP)("ledger signers on speculos", () => {
   const screens: Record<LedgerApp, Screen> = {
     bitcoin: new Screen("bitcoin"),
     ethereum: new Screen("ethereum"),
+    "ethereum-calkey": new Screen("ethereum-calkey"),
     solana: new Screen("solana"),
     tron: new Screen("tron"),
   };
@@ -784,6 +786,552 @@ describe.skipIf(!UP)("ledger signers on speculos", () => {
     const sent = apduLog.slice(sentBefore);
     expect(sent.some((apdu) => apdu.startsWith("e00a0000"))).toBe(true);
     expect(sent.some((apdu) => apdu.startsWith("e0040000"))).toBe(false);
+  }, 300_000);
+
+  it("clear-signs registry EIP-712 permits and generic calldata on ethereum-calkey", async () => {
+    const bundle: unknown = JSON.parse(
+      readFileSync(
+        fileURLToPath(new URL("../../../../vectors/ledger/erc7730/bundle.json", import.meta.url)),
+        "utf8",
+      ),
+    );
+    const source = bundleDescriptorSource(bundle as Parameters<typeof bundleDescriptorSource>[0], {
+      mode: "test",
+      targetDevice: "nanoSP",
+    });
+    const ethScreen = screen("ethereum-calkey");
+    await setSetting(ethScreen, "Blind signing", false);
+    const owner = ethAddress0;
+    const spender = "0x2222222222222222222222222222222222222222";
+    const permit2 = "0x000000000022D473030F116dDEE9F6B43aC78BA3";
+    const word = (value: string): string => value.replace(/^0x/, "").padStart(64, "0");
+    const erc2612 = {
+      types: {
+        EIP712Domain: [
+          { name: "name", type: "string" },
+          { name: "version", type: "string" },
+          { name: "chainId", type: "uint256" },
+          { name: "verifyingContract", type: "address" },
+        ],
+        Permit: [
+          { name: "owner", type: "address" },
+          { name: "spender", type: "address" },
+          { name: "value", type: "uint256" },
+          { name: "nonce", type: "uint256" },
+          { name: "deadline", type: "uint256" },
+        ],
+      },
+      primaryType: "Permit",
+      domain: { name: "USD Coin", version: "2", chainId: 1, verifyingContract: USDC },
+      message: { owner, spender, value: "1000000", nonce: "0", deadline: "1700000000" },
+    };
+    const permitSingle = {
+      types: {
+        EIP712Domain: [
+          { name: "name", type: "string" },
+          { name: "chainId", type: "uint256" },
+          { name: "verifyingContract", type: "address" },
+        ],
+        PermitDetails: [
+          { name: "token", type: "address" },
+          { name: "amount", type: "uint160" },
+          { name: "expiration", type: "uint48" },
+          { name: "nonce", type: "uint48" },
+        ],
+        PermitSingle: [
+          { name: "details", type: "PermitDetails" },
+          { name: "spender", type: "address" },
+          { name: "sigDeadline", type: "uint256" },
+        ],
+      },
+      primaryType: "PermitSingle",
+      domain: { name: "Permit2", chainId: 1, verifyingContract: permit2 },
+      message: {
+        details: { token: USDC, amount: "1000000", expiration: "1700000000", nonce: "0" },
+        spender,
+        sigDeadline: "1700000000",
+      },
+    };
+    const permitTransfer = {
+      types: {
+        EIP712Domain: [
+          { name: "name", type: "string" },
+          { name: "chainId", type: "uint256" },
+          { name: "verifyingContract", type: "address" },
+        ],
+        TokenPermissions: [
+          { name: "token", type: "address" },
+          { name: "amount", type: "uint256" },
+        ],
+        PermitTransferFrom: [
+          { name: "permitted", type: "TokenPermissions" },
+          { name: "spender", type: "address" },
+          { name: "nonce", type: "uint256" },
+          { name: "deadline", type: "uint256" },
+        ],
+      },
+      primaryType: "PermitTransferFrom",
+      domain: { name: "Permit2", chainId: 1, verifyingContract: permit2 },
+      message: {
+        permitted: { token: USDC, amount: "1000000" },
+        spender,
+        nonce: "0",
+        deadline: "1700000000",
+      },
+    };
+    const transfer3009 = {
+      types: {
+        EIP712Domain: [
+          { name: "name", type: "string" },
+          { name: "version", type: "string" },
+          { name: "chainId", type: "uint256" },
+          { name: "verifyingContract", type: "address" },
+        ],
+        TransferWithAuthorization: [
+          { name: "from", type: "address" },
+          { name: "to", type: "address" },
+          { name: "value", type: "uint256" },
+          { name: "validAfter", type: "uint256" },
+          { name: "validBefore", type: "uint256" },
+          { name: "nonce", type: "bytes32" },
+        ],
+      },
+      primaryType: "TransferWithAuthorization",
+      domain: { name: "USD Coin", version: "2", chainId: 1, verifyingContract: USDC },
+      message: {
+        from: owner,
+        to: spender,
+        value: "1000000",
+        validAfter: "0",
+        validBefore: "1700000000",
+        nonce: `0x${"00".repeat(32)}`,
+      },
+    };
+    const spenderPage = "Spender 0x22222222222222222 2222222222222222222 2222";
+    const ownerPage = "0xDad77910DbDFdE7 64fC21FCD4E74D71b BACA6D8D";
+    const typedCases = [
+      {
+        doc: erc2612,
+        screens: [
+          "Review typed message",
+          "Contract Authorize spending of tokens",
+          `Owner ${ownerPage}`,
+          spenderPage,
+          "Max sp... amount 1 USDC",
+          "Valid until 2023-11-14 10:13:20 PM UTC",
+          "Sign message",
+        ],
+      },
+      {
+        doc: permitSingle,
+        screens: [
+          "Contract Authorize spending of token",
+          "Amount allowance 1 USDC",
+          "Approval expires 2023-11-14 10:13:20 PM UTC",
+          spenderPage,
+        ],
+      },
+      {
+        doc: permitTransfer,
+        screens: [
+          "Contract Authorize token transfer",
+          "Amount 1 USDC",
+          spenderPage,
+          "Deadline 2023-11-14 10:13:20 PM UTC",
+        ],
+      },
+      {
+        doc: transfer3009,
+        screens: [
+          "Contract Authorize USDC transfer",
+          `From ${ownerPage}`,
+          `To ${spenderPage.slice("Spender ".length)}`,
+          "Amount 1 USDC",
+          "Valid after 1970-01-01 12:00:00 AM UTC",
+          "Valid before 2023-11-14 10:13:20 PM UTC",
+        ],
+      },
+    ] as const;
+    const typedRequest = (doc: unknown) => ({
+      kind: "evm.typed-data",
+      network: EVM_NETWORK,
+      account: hd(hwId, "evm.bip44"),
+      typedData: JSON.stringify(doc),
+    });
+    for (const [index, { doc, screens: patterns }] of typedCases.entries()) {
+      const request = typedRequest(doc);
+      // oxlint-disable-next-line eslint/no-await-in-loop -- descriptor resolution precedes its signing case
+      const descriptors = await source(request as never);
+      expect(descriptors?.typedData?.length).toBeGreaterThan(0);
+      const before = keystore.calls.length;
+      const screensBefore = ethScreen.texts.length;
+      const sentBefore = apduLog.length;
+      // oxlint-disable-next-line eslint/no-await-in-loop -- each device review is sequential
+      const done = ok(await sign("ethereum-calkey", request, "approve", descriptors));
+      const signature = bytesField(signResult(done), "signature");
+      // oxlint-disable-next-line eslint/no-await-in-loop -- oracle verification follows signing
+      await expect(
+        recoverAddress({ hash: hashTypedData(doc as never), signature: rsv(signature) }),
+      ).resolves.toBe(ethAddress0);
+      expect(
+        promptsSince(before).some((d) => d.includes(devicePromptLine("en", "clear", "ledger"))),
+      ).toBe(true);
+      const shown = ethScreen.texts.slice(screensBefore);
+      for (const page of patterns) {
+        expect(shown).toContain(page);
+      }
+      // typed-data clear signing sends filter APDUs and never reads the app configuration
+      const sent = apduLog.slice(sentBefore);
+      expect(sent.some((apdu) => apdu.startsWith("e01e"))).toBe(true);
+      expect(sent.some((apdu) => apdu.startsWith("e006"))).toBe(false);
+      console.log(`clear typed-data ${String(index)} screens:`, JSON.stringify(shown));
+    }
+
+    const txRequest = (nonce: number, to: string, data: string, value = "0x0") =>
+      normalizeEvm({
+        kind: "evm.transaction",
+        network: EVM_NETWORK,
+        account: hd(hwId, "evm.bip44"),
+        tx: {
+          type: "eip1559",
+          chainId: 1,
+          nonce,
+          gas: "0x30000",
+          maxFeePerGas: "0x59682f00",
+          maxPriorityFeePerGas: "0x1",
+          value,
+          data,
+          to,
+          accessList: [],
+        },
+      });
+    const cases = [
+      {
+        name: "Permit2 approve",
+        nonce: 40,
+        to: permit2,
+        data: `0x87517c45${word(USDC)}${word(spender)}${word((1000000).toString(16))}${word((1700000000).toString(16))}`,
+        value: "0x0",
+        screens: [
+          "Review transaction to Approve through Permit2",
+          "Interaction with Uniswap",
+          "Spender 0x22222222222222222 2222222222222222222 2222",
+          "Amount 1 USDC",
+          "Until 2023-11-14 10:13:20 PM UTC",
+        ],
+      },
+      {
+        name: "Lido submit",
+        nonce: 41,
+        to: "0xae7ab96520DE3A18E5e111B5EaAb095312D7fE84",
+        data: `0xa1903eab${word("0x0000000000000000000000000000000000000000")}`,
+        value: "0xde0b6b3a7640000",
+        screens: ["Interaction with Lido DAO", "Amount 1 ETH"],
+      },
+      {
+        name: "WETH deposit",
+        nonce: 42,
+        to: "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
+        data: "0xd0e30db0",
+        value: "0xde0b6b3a7640000",
+        screens: ["Amount 1 ETH"],
+      },
+      {
+        name: "WETH withdraw",
+        nonce: 43,
+        to: "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
+        data: `0x2e1a7d4d${word("de0b6b3a7640000")}`,
+        value: "0x0",
+        screens: ["Amount 1 WETH"],
+      },
+    ] as const;
+    for (const testCase of cases) {
+      const request = txRequest(testCase.nonce, testCase.to, testCase.data, testCase.value);
+      // oxlint-disable-next-line eslint/no-await-in-loop -- descriptor resolution precedes its signing case
+      const descriptors = await source(request as never);
+      expect(descriptors?.calldata).toBeDefined();
+      const before = keystore.calls.length;
+      const screensBefore = ethScreen.texts.length;
+      const sentBefore = apduLog.length;
+      // oxlint-disable-next-line eslint/no-await-in-loop -- each device review is sequential
+      const done = ok(await sign("ethereum-calkey", request, "approve", descriptors));
+      const signed = `0x${hex(bytesField(signResult(done), "signedTransaction"))}`;
+      // oxlint-disable-next-line eslint/no-await-in-loop -- oracle verification follows signing
+      await expect(
+        recoverTransactionAddress({ serializedTransaction: signed as `0x02${string}` }),
+      ).resolves.toBe(ethAddress0);
+      expect(
+        promptsSince(before).some((d) => d.includes(devicePromptLine("en", "clear", "ledger"))),
+      ).toBe(true);
+      const shown = ethScreen.texts.slice(screensBefore);
+      for (const page of testCase.screens) {
+        expect(shown).toContain(page);
+      }
+      // generic calldata clear signing sends certificate, info and field APDUs, no configuration read
+      const sent = apduLog.slice(sentBefore);
+      expect(sent.some((apdu) => apdu.startsWith("b006"))).toBe(true);
+      expect(sent.some((apdu) => apdu.startsWith("e026"))).toBe(true);
+      expect(sent.some((apdu) => apdu.startsWith("e028"))).toBe(true);
+      expect(sent.some((apdu) => apdu.startsWith("e006"))).toBe(false);
+      console.log(`clear calldata ${testCase.name} screens:`, JSON.stringify(shown));
+    }
+  }, 300_000);
+
+  it("drops or has the device refuse hostile registry descriptors", async () => {
+    const bundle: unknown = JSON.parse(
+      readFileSync(
+        fileURLToPath(new URL("../../../../vectors/ledger/erc7730/bundle.json", import.meta.url)),
+        "utf8",
+      ),
+    );
+    const source = bundleDescriptorSource(bundle as Parameters<typeof bundleDescriptorSource>[0], {
+      mode: "test",
+      targetDevice: "nanoSP",
+    });
+    const ethScreen = screen("ethereum-calkey");
+    await setSetting(ethScreen, "Blind signing", false);
+    const spender = "0x2222222222222222222222222222222222222222";
+    const permit2 = "0x000000000022D473030F116dDEE9F6B43aC78BA3";
+    const word = (value: string): string => value.replace(/^0x/, "").padStart(64, "0");
+    const permit = {
+      types: {
+        EIP712Domain: [
+          { name: "name", type: "string" },
+          { name: "version", type: "string" },
+          { name: "chainId", type: "uint256" },
+          { name: "verifyingContract", type: "address" },
+        ],
+        Permit: [
+          { name: "owner", type: "address" },
+          { name: "spender", type: "address" },
+          { name: "value", type: "uint256" },
+          { name: "nonce", type: "uint256" },
+          { name: "deadline", type: "uint256" },
+        ],
+      },
+      primaryType: "Permit",
+      domain: { name: "USD Coin", version: "2", chainId: 1, verifyingContract: USDC },
+      message: {
+        owner: ethAddress0,
+        spender,
+        value: "1000000",
+        nonce: "0",
+        deadline: "1700000000",
+      },
+    };
+    const typedRequest = {
+      kind: "evm.typed-data",
+      network: EVM_NETWORK,
+      account: hd(hwId, "evm.bip44"),
+      typedData: JSON.stringify(permit),
+    };
+    const calldataRequest = normalizeEvm({
+      kind: "evm.transaction",
+      network: EVM_NETWORK,
+      account: hd(hwId, "evm.bip44"),
+      tx: {
+        type: "eip1559",
+        chainId: 1,
+        nonce: 60,
+        gas: "0x30000",
+        maxFeePerGas: "0x59682f00",
+        maxPriorityFeePerGas: "0x1",
+        value: "0x0",
+        data: `0x87517c45${word(USDC)}${word(spender)}${word((1000000).toString(16))}${word((1700000000).toString(16))}`,
+        to: permit2,
+        accessList: [],
+      },
+    });
+    type Descriptors = NonNullable<Awaited<ReturnType<typeof source>>>;
+    const mutateBytes = (bytes: Uint8Array, at: number): Uint8Array => {
+      const out = new Uint8Array(bytes);
+      out[at] = (out[at] ?? 0) ^ 0x01;
+      return out;
+    };
+    const descriptorApdus = (sent: ReadonlyArray<string>): boolean =>
+      sent.some(
+        (apdu) =>
+          apdu.startsWith("e01e") ||
+          apdu.startsWith("e026") ||
+          apdu.startsWith("e028") ||
+          apdu.startsWith("e00a") ||
+          apdu.startsWith("b006"),
+      );
+    // mutation cases reshape the descriptor bag; the kernel validator re-checks the wire shape
+    const asDescriptors = (value: unknown): never => value as never;
+
+    // The kernel drops every mismatched or undecoded claim before any descriptor APDU; blind
+    // signing stays off, so the device then refuses the blind fallback.
+    const dropped: ReadonlyArray<{
+      name: string;
+      request: unknown;
+      mutate: (d: Descriptors) => unknown;
+    }> = [
+      {
+        name: "typed-data chainId",
+        request: typedRequest,
+        mutate: (d) => ({
+          ...d,
+          typedData: d.typedData?.map((td) => ({ ...td, chainId: 2 })),
+        }),
+      },
+      {
+        name: "typed-data verifyingContract",
+        request: typedRequest,
+        mutate: (d) => ({
+          ...d,
+          typedData: d.typedData?.map((td) => ({ ...td, verifyingContract: spender })),
+        }),
+      },
+      {
+        name: "typed-data schema of another message",
+        request: typedRequest,
+        mutate: (d) => ({
+          ...d,
+          typedData: d.typedData?.map((td) => ({
+            ...td,
+            schemaHash: td.schemaHash.replace(/^../, "00"),
+          })),
+        }),
+      },
+      {
+        name: "calldata selector",
+        request: calldataRequest,
+        mutate: (d) => {
+          if (d.calldata === undefined) {
+            throw new Error("no calldata descriptor");
+          }
+          const at = d.calldata.info.findIndex(
+            (byte, i) =>
+              byte === 0x87 &&
+              d.calldata?.info[i + 1] === 0x51 &&
+              d.calldata.info[i + 2] === 0x7c &&
+              d.calldata.info[i + 3] === 0x45,
+          );
+          if (at === -1) {
+            throw new Error("selector not found in TRANSACTION_INFO");
+          }
+          return {
+            ...d,
+            calldata: { ...d.calldata, info: mutateBytes(d.calldata.info, at) },
+          };
+        },
+      },
+    ];
+    for (const hostile of dropped) {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- descriptor resolution precedes its case
+      const good = await source(hostile.request as never);
+      if (good === undefined) {
+        throw new Error(`no descriptors for ${hostile.name}`);
+      }
+      const mutated = asDescriptors(hostile.mutate(good));
+      const sentBefore = apduLog.length;
+      // oxlint-disable-next-line eslint/no-await-in-loop -- each device interaction is sequential
+      const res = await sign("ethereum-calkey", hostile.request, "approve", mutated);
+      expect(errCode(res)).toBe("blind-signing-disabled");
+      expect(descriptorApdus(apduLog.slice(sentBefore))).toBe(false);
+    }
+
+    // A corrupted-but-parseable signature or field body still binds in the kernel (the device is
+    // the verifier): the descriptor APDUs go out and the device refuses without a signature.
+    const refused: ReadonlyArray<{
+      name: string;
+      request: unknown;
+      mutate: (d: Descriptors) => unknown;
+    }> = [
+      {
+        name: "typed-data message-info signature byte flipped",
+        request: typedRequest,
+        mutate: (d) => ({
+          ...d,
+          typedData: d.typedData?.map((td) => ({
+            ...td,
+            info: mutateBytes(td.info, td.info.length - 2),
+          })),
+        }),
+      },
+      {
+        name: "calldata TRANSACTION_INFO signature byte flipped",
+        request: calldataRequest,
+        mutate: (d) => {
+          if (d.calldata === undefined) {
+            throw new Error("no calldata descriptor");
+          }
+          return {
+            ...d,
+            calldata: {
+              ...d.calldata,
+              info: mutateBytes(d.calldata.info, d.calldata.info.length - 2),
+            },
+          };
+        },
+      },
+      {
+        name: "calldata FIELD label byte altered",
+        request: calldataRequest,
+        mutate: (d) => {
+          if (d.calldata === undefined) {
+            throw new Error("no calldata descriptor");
+          }
+          const [field] = d.calldata.fields;
+          if (field === undefined) {
+            throw new Error("no fields");
+          }
+          // 00 01 01 01 <len> <label> — inside the label text, never a header byte.
+          const at = 5;
+          return {
+            ...d,
+            calldata: {
+              ...d.calldata,
+              fields: [mutateBytes(field, at), ...d.calldata.fields.slice(1)],
+            },
+          };
+        },
+      },
+    ];
+    for (const hostile of refused) {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- descriptor resolution precedes its case
+      const good = await source(hostile.request as never);
+      if (good === undefined) {
+        throw new Error(`no descriptors for ${hostile.name}`);
+      }
+      const mutated = asDescriptors(hostile.mutate(good));
+      const sentBefore = apduLog.length;
+      // oxlint-disable-next-line eslint/no-await-in-loop -- each device interaction is sequential
+      const res = await sign("ethereum-calkey", hostile.request, "approve", mutated);
+      if (!("err" in res)) {
+        throw new Error(`${hostile.name}: the device signed a corrupted descriptor`);
+      }
+      expect(descriptorApdus(apduLog.slice(sentBefore))).toBe(true);
+      console.log(`hostile ${hostile.name}: device refused with`, JSON.stringify(res.err));
+    }
+
+    // wstETH wrap has a registry descriptor, but the kernel does not decode wrap — the calldata
+    // claim binds nothing, no descriptor APDU goes out and the blind fallback is refused.
+    const wsteth = "0x7f39C581F595B53c5cb19bD0b3f8dA6c935E2Ca0";
+    const wrapRequest = normalizeEvm({
+      kind: "evm.transaction",
+      network: EVM_NETWORK,
+      account: hd(hwId, "evm.bip44"),
+      tx: {
+        type: "eip1559",
+        chainId: 1,
+        nonce: 61,
+        gas: "0x30000",
+        maxFeePerGas: "0x59682f00",
+        maxPriorityFeePerGas: "0x1",
+        value: "0x0",
+        data: `0xea598cb0${word("de0b6b3a7640000")}`,
+        to: wsteth,
+        accessList: [],
+      },
+    });
+    const wrapDescriptors = await source(wrapRequest as never);
+    expect(wrapDescriptors?.calldata).toBeDefined();
+    const sentBefore = apduLog.length;
+    const res = await sign("ethereum-calkey", wrapRequest, "approve", wrapDescriptors);
+    expect(errCode(res)).toBe("blind-signing-disabled");
+    expect(descriptorApdus(apduLog.slice(sentBefore))).toBe(false);
   }, 300_000);
 
   it("signs a personal message and typed data", async () => {

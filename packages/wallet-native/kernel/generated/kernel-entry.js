@@ -1048,7 +1048,7 @@
 	var init_objectSpread2 = __esmMin((() => {
 		init_defineProperty();
 	}));
-	// packages/wallet/dist/protocol-CQtA2SQZ.mjs
+	// packages/wallet/dist/protocol-jn_lLNsR.mjs
 	init_objectSpread2();
 	var MAX_FACTOR_CHARS = 512;
 	var MAX_STRING_BYTES = 64e3;
@@ -1480,7 +1480,27 @@
 		matched: bool
 	}));
 	var deviceDisplay = union(literal("clear"), literal("blind"));
-	var ledgerDescriptors = obj({ tokens: opt(arr(bytes(38, 151), 16)) });
+	var ledgerTypedDataFilters = obj({
+		chainId: int(0, 4294967295),
+		verifyingContract: str(42, /^0x[0-9a-fA-F]{40}$/),
+		schemaHash: str(56, /^[0-9a-f]{56}$/),
+		info: bytes(5, 330),
+		filters: arr(obj({
+			path: str(255, /^[A-Za-z_$][A-Za-z0-9_$]*(\.[A-Za-z_$][A-Za-z0-9_$]*)*$/),
+			kind: union(literal(251), literal(252), literal(253), literal(254), literal(255)),
+			data: bytes(3, 330)
+		}), 32, 1)
+	});
+	var ledgerCalldataDescriptor = obj({
+		certificate: bytes(16, 255),
+		info: bytes(8, 1024),
+		fields: arr(bytes(4, 1024), 32, 1)
+	});
+	var ledgerDescriptors = obj({
+		tokens: opt(arr(bytes(38, 151), 16)),
+		typedData: opt(arr(ledgerTypedDataFilters, 8, 1)),
+		calldata: opt(ledgerCalldataDescriptor)
+	});
 	var hardwareOperation = union(obj({
 		kind: literal("pair"),
 		device: hardwareDevice
@@ -3057,7 +3077,7 @@
 	function Maj(a, b, c) {
 		return a & b ^ a & c ^ b & c;
 	}
-	var HashMD, SHA256_IV, SHA512_IV;
+	var HashMD, SHA256_IV, SHA224_IV, SHA512_IV;
 	var init__md = __esmMin((() => {
 		init__u64();
 		init_utils$2();
@@ -3161,6 +3181,16 @@
 			528734635,
 			1541459225
 		]);
+		SHA224_IV = /* @__PURE__ */ Uint32Array.from([
+			3238371032,
+			914150663,
+			812702999,
+			4144912697,
+			4290775857,
+			1750603025,
+			1694076839,
+			3204075428
+		]);
 		SHA512_IV = /* @__PURE__ */ Uint32Array.from([
 			1779033703,
 			4089235720,
@@ -3181,7 +3211,7 @@
 		]);
 	}));
 	// node_modules/.bun/@noble+hashes@2.4.0/node_modules/@noble/hashes/sha2.js
-	var SHA256_K, SHA256_W, SHA2_32B, _SHA256, K512, SHA512_Kh, SHA512_Kl, SHA512_W_H, SHA512_W_L, SHA2_64B, _SHA512, sha256$1, sha512;
+	var SHA256_K, SHA256_W, SHA2_32B, _SHA256, _SHA224, K512, SHA512_Kh, SHA512_Kl, SHA512_W_H, SHA512_W_L, SHA2_64B, _SHA512, sha256$1, sha224, sha512;
 	var init_sha2 = __esmMin((() => {
 		init__md();
 		init__u64();
@@ -3346,6 +3376,11 @@
 		_SHA256 = class extends SHA2_32B {
 			constructor() {
 				super(32, SHA256_IV);
+			}
+		};
+		_SHA224 = class extends SHA2_32B {
+			constructor() {
+				super(28, SHA224_IV);
 			}
 		};
 		K512 = /* @__PURE__ */ (() => split([
@@ -3587,6 +3622,7 @@
 			}
 		};
 		sha256$1 = /* @__PURE__ */ createHasher(() => new _SHA256(), /* @__PURE__ */ oidNist(1));
+		sha224 = /* @__PURE__ */ createHasher(() => new _SHA224(), /* @__PURE__ */ oidNist(4));
 		sha512 = /* @__PURE__ */ createHasher(() => new _SHA512(), /* @__PURE__ */ oidNist(3));
 	}));
 	// node_modules/.bun/@scure+base@2.4.0/node_modules/@scure/base/index.js
@@ -3930,7 +3966,7 @@
 			toWords
 		};
 	}
-	var freeze, powers, asciiDecoder, B2S_CHUNK, hasBase64Builtin, ASCII_WHITESPACE, decodeBase64Builtin, base64Fallback, base64$1, base64urlnopad, B58_GROUP, RADIX_BASE_N_MAX_LENGTH, BASE_N_MAX_BYTES, BASE_N_MAX_CHARS, radixBaseN, genBaseN, radix58, genBase58, base58, createBase58check, BECH_ALPHABET, BECH_UPPERCASE_PRINTABLE, POLYMOD_GENERATORS, bech32, bech32m, _isWellFormedShim, _isWellFormed, utf8err, utf8Fallback, utf8$8, hexFallback, hasHexBuiltin, hexBuiltin, hex$4;
+	var freeze, powers, asciiDecoder, B2S_CHUNK, hasBase64Builtin, ASCII_WHITESPACE, decodeBase64Builtin, base64Fallback, base64$1, base64urlnopad, B58_GROUP, RADIX_BASE_N_MAX_LENGTH, BASE_N_MAX_BYTES, BASE_N_MAX_CHARS, radixBaseN, genBaseN, radix58, genBase58, base58, createBase58check, BECH_ALPHABET, BECH_UPPERCASE_PRINTABLE, POLYMOD_GENERATORS, bech32, bech32m, _isWellFormedShim, _isWellFormed, utf8err, utf8Fallback, utf8$8, hexFallback, hasHexBuiltin, hexBuiltin, hex$3;
 	var init_base = __esmMin((() => {
 		freeze = (fn) => Object.freeze(fn());
 		powers = /* @__PURE__ */ (() => {
@@ -4205,7 +4241,7 @@
 				return Uint8Array.fromHex(s);
 			}
 		};
-		hex$4 = /* @__PURE__ */ freeze(() => hasHexBuiltin ? hexBuiltin : hexFallback);
+		hex$3 = /* @__PURE__ */ freeze(() => hasHexBuiltin ? hexBuiltin : hexFallback);
 	}));
 	// packages/wallet-kernel/src/derive/key-id.ts
 	init_base();
@@ -12001,11 +12037,11 @@
 			}
 		});
 	}
-	var EMPTY$2, NULL, restrictedKeys, validateFieldName, findBytes, createView, _0n$5, _1n$4, _2n$3, _8n$1, _10n, _255n, hasOwn, utils, lengthCoder, Bitset, Path, _Reader, _Writer, swapEndianness, wrap$1, isBaseCoder, numberBigint, reverse, coders, bigint, U256LE, U64LE, I64LE, view, intView, U32LE, U32BE, I32LE, U16LE, U8, createBytes, string, flag$1;
+	var EMPTY$3, NULL, restrictedKeys, validateFieldName, findBytes, createView, _0n$5, _1n$4, _2n$3, _8n$1, _10n, _255n, hasOwn, utils, lengthCoder, Bitset, Path, _Reader, _Writer, swapEndianness, wrap$1, isBaseCoder, numberBigint, reverse, coders, bigint, U256LE, U64LE, I64LE, view, intView, U32LE, U32BE, I32LE, U16LE, U8, createBytes, string, flag$1;
 	var init_micro_packed = __esmMin((() => {
 		init_base();
 		init_defineProperty();
-		EMPTY$2 = /* @__PURE__ */ Uint8Array.of();
+		EMPTY$3 = /* @__PURE__ */ Uint8Array.of();
 		NULL = /* @__PURE__ */ Uint8Array.of(0);
 		restrictedKeys = /* @__PURE__ */ new Set([
 			"__proto__",
@@ -12264,15 +12300,15 @@
 			}
 			finish() {
 				if (this.opts.allowUnreadBytes) return;
-				if (this.bitPos) throw this.err(`${this.bitPos} bits left after unpack: ${hex$4.encode(this.data.subarray(this.pos))}`);
+				if (this.bitPos) throw this.err(`${this.bitPos} bits left after unpack: ${hex$3.encode(this.data.subarray(this.pos))}`);
 				if (this.bs && !this.parent) {
 					const notRead = Bitset.indices(this.bs, this.data.length, true);
 					if (notRead.length) {
-						const formatted = Bitset.range(notRead).map(({ pos, length }) => `(${pos}/${length})[${hex$4.encode(this.data.subarray(pos, pos + length))}]`).join(", ");
+						const formatted = Bitset.range(notRead).map(({ pos, length }) => `(${pos}/${length})[${hex$3.encode(this.data.subarray(pos, pos + length))}]`).join(", ");
 						throw this.err(`unread byte ranges: ${formatted} (total=${this.data.length})`);
 					} else return;
 				}
-				if (!this.isEnd()) throw this.err(`${this.leftBytes} bytes ${this.bitPos} bits left after unpack: ${hex$4.encode(this.data.subarray(this.pos))}`);
+				if (!this.isEnd()) throw this.err(`${this.leftBytes} bytes ${this.bitPos} bits left after unpack: ${hex$3.encode(this.data.subarray(this.pos))}`);
 			}
 			err(msg) {
 				return Path.err("Reader", this.stack, msg);
@@ -19460,9 +19496,10 @@
 	function validateReference(type) {
 		if (type === "address" || type === "bool" || type === "string" || type.startsWith("bytes") || type.startsWith("uint") || type.startsWith("int")) throw new InvalidStructTypeError({ type });
 	}
-	// packages/wallet-chains/dist/typed-data-DRtKULsH.mjs
+	// packages/wallet-chains/dist/typed-data-CCUwQ1nt.mjs
 	init_utils$2();
 	init_secp256k1();
+	init_sha2();
 	init_objectSpread2();
 	/** EIP-55 checksummed address, e.g. `0x52908400098527886E0F7030069857D2E4169EE7`. */
 	var isEvmAddress = (value) => /^0x[0-9a-fA-F]{40}$/.test(value);
@@ -19507,24 +19544,24 @@
 			}
 		]
 	}];
-	var hex$3 = (v) => {
+	var hex$2 = (v) => {
 		assert$8(v);
 		return v;
 	};
 	/** ERC-7821 batch-default self-call payload for `execute` on the delegator. */
 	var encodeBatchExecute = (calls) => encodeData$1(EXECUTE, [EXECUTE_BATCH_MODE, encode$3(EXECUTIONS, [calls.map((c) => ({
-		target: hex$3(checksumEvmAddress(c.to)),
+		target: hex$2(checksumEvmAddress(c.to)),
 		value: c.value,
-		callData: hex$3(c.data)
+		callData: hex$2(c.data)
 	}))])]);
 	var list$1 = (v) => Array.isArray(v) ? v : [];
 	var isExecution = (e) => typeof e === "object" && e !== null && "target" in e && "value" in e && "callData" in e && typeof e.target === "string" && isEvmAddress(e.target) && typeof e.value === "bigint" && typeof e.callData === "string";
 	/** Decodes an `execute` call; undefined unless the encoding is canonical batch-default mode. */
 	var decodeBatchExecute = (data) => {
 		try {
-			const [mode, executionData] = list$1(decodeData(EXECUTE, hex$3(data)));
+			const [mode, executionData] = list$1(decodeData(EXECUTE, hex$2(data)));
 			if (mode !== "0x0100000000000000000000000000000000000000000000000000000000000000" || typeof executionData !== "string") return;
-			const [inner] = list$1(decode$4(EXECUTIONS, hex$3(executionData)));
+			const [inner] = list$1(decode$4(EXECUTIONS, hex$2(executionData)));
 			const executions = [];
 			for (const e of list$1(inner)) {
 				if (!isExecution(e)) return;
@@ -19893,6 +19930,39 @@
 		return hasHiddenCharacters(json.primaryType) || Object.entries(json.types).some(([name, struct]) => hasHiddenCharacters(name) || struct.some((field) => hasHiddenCharacters(field.name) || hasHiddenCharacters(field.type))) || domainFields.some((field) => hasHiddenCharacters(field.name) || hasHiddenCharacters(field.type)) || domainFields.some((field) => hidden(field.type, json.domain[field.name], 0)) || hidden(json.primaryType, json.message, 0);
 	};
 	/**
+	* Resolves a dotted field path from the primary type to an atomic leaf, walking the message in
+	* parallel: every step must be a declared struct field, structs only mid-path, no array dimension
+	* anywhere. Returns the leaf's EIP-712 type and the message value at the path.
+	*/
+	var typedDataLeaf = (json, path) => {
+		let struct = json.primaryType;
+		let value = json.message;
+		const segments = path.split(".");
+		for (const [index, segment] of segments.entries()) {
+			var _json$types$struct;
+			const field = (_json$types$struct = json.types[struct]) === null || _json$types$struct === void 0 ? void 0 : _json$types$struct.find((f) => f.name === segment);
+			if (field === void 0 || field.type.includes("[")) return;
+			if (!isRecord$3(value)) return;
+			value = value[segment];
+			if (index === segments.length - 1) return json.types[field.type] === void 0 ? {
+				type: field.type,
+				value
+			} : void 0;
+			if (json.types[field.type] === void 0) return;
+			struct = field.type;
+		}
+	};
+	/** Type-name order the kernel transmits struct definitions in — bare-Hermes code-unit order. */
+	var typedDataTypeOrder = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+	/** SHA-224 of the compact JSON of the schema in transmission order — DMK `getSchemaHash`. */
+	var typedDataSchemaHash = (types) => {
+		const sorted = Object.fromEntries(Object.entries(types).sort(([a], [b]) => typedDataTypeOrder(a, b)).map(([key, fields]) => [key, fields.map((f) => ({
+			name: f.name,
+			type: f.type
+		}))]));
+		return bytesToHex$5(sha224(utf8ToBytes$1(JSON.stringify(sorted))));
+	};
+	/**
 	* `domain.chainId` as a number, when present: a safe non-negative integer given as a JSON number, a
 	* decimal string or a `0x` hex string.
 	*/
@@ -19903,7 +19973,7 @@
 		if (!Number.isSafeInteger(numeric) || numeric < 0) throw new ChainError("invalid-typed-data", "typed-data domain.chainId is malformed");
 		return numeric;
 	};
-	// packages/wallet-chains/dist/token-call-DH22g8BL.mjs
+	// packages/wallet-chains/dist/token-call-DelBGfaL.mjs
 	init_utils$2();
 	init_objectSpread2();
 	var MAX_UINT256 = 2n ** 256n - 1n;
@@ -22791,7 +22861,7 @@
 			...signature ? toTuple$1(signature) : []
 		]));
 	}
-	// packages/wallet-chains/dist/assemble-B3sO9Fvc.mjs
+	// packages/wallet-chains/dist/assemble-C4h9O7lo.mjs
 	init_utils$2();
 	init_objectSpread2();
 	/**
@@ -23212,24 +23282,24 @@
 	function assertHex(value, field) {
 		if (!/^0x(?:[0-9a-fA-F]{2})*$/.test(value)) throw new ChainError("invalid-quantity", `${field} must be 0x-prefixed bytes`);
 	}
-	var hex$2 = (value, field) => {
+	var hex$1 = (value, field) => {
 		assertHex(value, field);
 		return value;
 	};
 	var accessEntry = (entry) => ({
-		address: hex$2(entry.address, "accessList.address"),
-		storageKeys: entry.storageKeys.map((k) => hex$2(k, "accessList.storageKeys"))
+		address: hex$1(entry.address, "accessList.address"),
+		storageKeys: entry.storageKeys.map((k) => hex$1(k, "accessList.storageKeys"))
 	});
 	/** The EIP-7702 authorization an `eip7702` transaction carries: the account's next-but-one nonce. */
 	var evmAuthorization = (tx) => ({
 		chainId: tx.chainId,
-		address: hex$2(tx.authorization.address, "authorization.address"),
+		address: hex$1(tx.authorization.address, "authorization.address"),
 		nonce: BigInt(tx.nonce + 1)
 	});
 	var baseEnvelope = (tx) => ({
 		chainId: tx.chainId,
-		to: tx.to === void 0 ? void 0 : hex$2(tx.to, "to"),
-		data: hex$2(tx.data, "data"),
+		to: tx.to === void 0 ? void 0 : hex$1(tx.to, "to"),
+		data: hex$1(tx.data, "data"),
 		value: BigInt(tx.value),
 		nonce: BigInt(tx.nonce),
 		gas: BigInt(tx.gas)
@@ -23265,7 +23335,7 @@
 			if (authorization === void 0) throw new ChainError("invalid-request", "an eip7702 envelope needs its signed authorization");
 			const envelope = _objectSpread2(_objectSpread2({}, base), {}, {
 				type: "eip7702",
-				to: hex$2(tx.to, "to"),
+				to: hex$1(tx.to, "to"),
 				accessList: tx.accessList.map(accessEntry),
 				maxFeePerGas: BigInt(tx.maxFeePerGas),
 				maxPriorityFeePerGas: BigInt(tx.maxPriorityFeePerGas),
@@ -31095,7 +31165,7 @@ zoo`.split("\n"));
 		216,
 		233
 	]);
-	var u16$1 = getU16Decoder();
+	var u16$1$1 = getU16Decoder();
 	var u32$2 = getU32Decoder();
 	var u64$3 = getU64Decoder();
 	var startsWith = (data, prefix) => data.length >= prefix.length && prefix.every((b, i) => data[i] === b);
@@ -31125,8 +31195,8 @@ zoo`.split("\n"));
 		const scalars = (o) => ({
 			inAmount: u64$3.decode(data, o),
 			quotedOut: u64$3.decode(data, o + 8),
-			slippageBps: u16$1.decode(data, o + 16),
-			platformFeeBps: u16$1.decode(data, o + 18)
+			slippageBps: u16$1$1.decode(data, o + 16),
+			platformFeeBps: u16$1$1.decode(data, o + 18)
 		});
 		if (startsWith(data, ROUTE_V2)) {
 			if (ix.accountIndices.length < 10 || !planWellFormed(30)) return;
@@ -31958,7 +32028,7 @@ zoo`.split("\n"));
 		}
 		throw new ChainError("unsupported", `unsupported sign request kind: ${request["kind"]}`);
 	};
-	// packages/wallet-chains/dist/plan-wCnxHqRu.mjs
+	// packages/wallet-chains/dist/plan-CWaFPfXm.mjs
 	init_utils$2();
 	init_secp256k1();
 	init_sha2();
@@ -33204,7 +33274,7 @@ zoo`.split("\n"));
 	* be 1 when present; enum fields stay raw numbers — an out-of-range enum is a classification
 	* concern (`decodeTron`), not malformed bytes.
 	*/
-	var EMPTY$1 = /* @__PURE__ */ new Uint8Array(0);
+	var EMPTY$2 = /* @__PURE__ */ new Uint8Array(0);
 	var field$1 = (fs, n) => fs.find((f) => f.field === n);
 	var all = (fs, n) => fs.filter((f) => f.field === n);
 	/** A field that must be present — a missing modeled scalar is absent only when defaulted. */
@@ -33236,7 +33306,7 @@ zoo`.split("\n"));
 		return true;
 	};
 	var bytesOf$3 = (f) => {
-		if (f === void 0) return EMPTY$1;
+		if (f === void 0) return EMPTY$2;
 		if (f.wire !== 2 || f.data === void 0) malformed$1("bytes field has the wrong wire type");
 		return f.data;
 	};
@@ -33265,7 +33335,7 @@ zoo`.split("\n"));
 	* non-canonical.
 	*/
 	var canonical$1 = (f, encoded) => {
-		if (f !== void 0 && !equalBytes$6(f.bytes, encoded !== null && encoded !== void 0 ? encoded : EMPTY$1)) malformed$1("non-canonical encoding");
+		if (f !== void 0 && !equalBytes$6(f.bytes, encoded !== null && encoded !== void 0 ? encoded : EMPTY$2)) malformed$1("non-canonical encoding");
 	};
 	var encAddress = (n, address) => requiredBytesField(n, tronAddressToBytes(address));
 	var encBytes = (n, data) => bytesField(n, data);
@@ -36676,7 +36746,7 @@ zoo`.split("\n"));
 	init_secp256k1();
 	init_utils$2();
 	var ascii$2 = utf8ToBytes$1;
-	function u16(value) {
+	function u16$1(value) {
 		const out = /* @__PURE__ */ new Uint8Array(2);
 		new DataView(out.buffer).setUint16(0, value);
 		return out;
@@ -37342,7 +37412,7 @@ zoo`.split("\n"));
 				const seen = {};
 				const add = (key, value) => {
 					const _value = value;
-					const kStr = hex$4.encode(PSBTUnknownKey.encode(key));
+					const kStr = hex$3.encode(PSBTUnknownKey.encode(key));
 					if (seen[kStr]) throw new Error(`PSBT: duplicate key=${kStr}`);
 					seen[kStr] = true;
 					out.push({
@@ -37356,7 +37426,7 @@ zoo`.split("\n"));
 					const [type, kc, vc] = psbtEnum[name];
 					if (!kc) add({
 						type,
-						key: EMPTY$2
+						key: EMPTY$3
 					}, vc.encode(val));
 					else {
 						const kv = val.map(([k, v]) => [kc.encode(k), vc.encode(v)]);
@@ -37379,7 +37449,7 @@ zoo`.split("\n"));
 				const noKey = {};
 				const seen = {};
 				for (const elm of raw) {
-					const kStr = hex$4.encode(PSBTUnknownKey.encode(elm.key));
+					const kStr = hex$3.encode(PSBTUnknownKey.encode(elm.key));
 					if (seen[kStr]) throw new Error(`PSBT: duplicate key=${kStr}`);
 					seen[kStr] = true;
 					let name = "unknown";
@@ -37388,7 +37458,7 @@ zoo`.split("\n"));
 					if (byType[elm.key.type]) {
 						const [_name, kc, vc] = byType[elm.key.type];
 						name = _name;
-						if (!kc && key.length) throw new Error(`PSBT: Non-empty key for ${name} (key=${hex$4.encode(key)} value=${hex$4.encode(value)}`);
+						if (!kc && key.length) throw new Error(`PSBT: Non-empty key for ${name} (key=${hex$3.encode(key)} value=${hex$3.encode(value)}`);
 						key = kc ? kc.decode(key) : void 0;
 						value = vc.decode(value);
 						if (!kc) {
@@ -37530,7 +37600,7 @@ zoo`.split("\n"));
 					if (!Array.isArray(newKV)) throw new Error(`keyMap(${k}): KV pairs should be [k, v][]`);
 					newKV = newKV.map((val) => {
 						if (val.length !== 2) throw new Error(`keyMap(${k}): KV pairs should be [k, v][]`);
-						return [typeof val[0] === "string" ? kC.decode(hex$4.decode(val[0])) : val[0], typeof val[1] === "string" ? vC.decode(hex$4.decode(val[1])) : val[1]];
+						return [typeof val[0] === "string" ? kC.decode(hex$3.decode(val[0])) : val[0], typeof val[1] === "string" ? vC.decode(hex$3.decode(val[1])) : val[1]];
 					});
 					const map = {};
 					const add = (kStr, k, v) => {
@@ -37538,13 +37608,13 @@ zoo`.split("\n"));
 							map[kStr] = [k, v];
 							return;
 						}
-						const oldVal = hex$4.encode(vC.encode(map[kStr][1]));
-						const newVal = hex$4.encode(vC.encode(v));
+						const oldVal = hex$3.encode(vC.encode(map[kStr][1]));
+						const newVal = hex$3.encode(vC.encode(v));
 						if (oldVal !== newVal) throw new Error(`keyMap(${key}): same key=${kStr} oldVal=${oldVal} newVal=${newVal}`);
 					};
-					for (const [k, v] of oldKV) add(hex$4.encode(kC.encode(k)), k, v);
+					for (const [k, v] of oldKV) add(hex$3.encode(kC.encode(k)), k, v);
 					for (const [k, v] of newKV) {
-						const kStr = hex$4.encode(kC.encode(k));
+						const kStr = hex$3.encode(kC.encode(k));
 						if (v === void 0) {
 							if (cannotChange) throw new Error(`Cannot remove signed field=${key}/${k}`);
 							delete map[kStr];
@@ -37556,26 +37626,26 @@ zoo`.split("\n"));
 					res[key] = Object.values(map);
 				}
 			} else {
-				if (typeof res[k] === "string") res[k] = vC.decode(hex$4.decode(res[k]));
+				if (typeof res[k] === "string") res[k] = vC.decode(hex$3.decode(res[k]));
 				if (cannotChange && k in _val) {
 					if (!_cur || _cur[k] === void 0) throw new Error(`Cannot add signed field=${k}`);
 					let current = _cur[k];
-					if (typeof current === "string") current = vC.decode(hex$4.decode(current));
+					if (typeof current === "string") current = vC.decode(hex$3.decode(current));
 					if (!equalBytes$4(vC.encode(res[k]), vC.encode(current))) throw new Error(`Cannot change signed field=${k}`);
 				}
 			}
 		}
 		if (unknownMode === "ignore" && _val.unknown) {
 			const map = {};
-			for (const [k, v] of (_cur === null || _cur === void 0 ? void 0 : _cur.unknown) || []) map[hex$4.encode(PSBTUnknownKey.encode(k))] = [k, v];
+			for (const [k, v] of (_cur === null || _cur === void 0 ? void 0 : _cur.unknown) || []) map[hex$3.encode(PSBTUnknownKey.encode(k))] = [k, v];
 			for (const [k, v] of _val.unknown) {
-				const kStr = hex$4.encode(PSBTUnknownKey.encode(k));
+				const kStr = hex$3.encode(PSBTUnknownKey.encode(k));
 				if (map[kStr] === void 0) {
 					map[kStr] = [k, v];
 					continue;
 				}
-				const oldVal = hex$4.encode(BytesInf.encode(map[kStr][1]));
-				const newVal = hex$4.encode(BytesInf.encode(v));
+				const oldVal = hex$3.encode(BytesInf.encode(map[kStr][1]));
+				const newVal = hex$3.encode(BytesInf.encode(v));
 				if (oldVal !== newVal) throw new Error(`keyMap(unknown): same key=${kStr} oldVal=${oldVal} newVal=${newVal}`);
 			}
 			res.unknown = Object.values(map);
@@ -37617,8 +37687,8 @@ zoo`.split("\n"));
 			if (keyCoder || _current[key] === void 0 || _other[key] === void 0) continue;
 			let a = _current[key];
 			let b = _other[key];
-			if (typeof a === "string") a = valueCoder.decode(hex$4.decode(a));
-			if (typeof b === "string") b = valueCoder.decode(hex$4.decode(b));
+			if (typeof a === "string") a = valueCoder.decode(hex$3.decode(a));
+			if (typeof b === "string") b = valueCoder.decode(hex$3.decode(b));
 			if (!equalBytes$4(valueCoder.encode(a), valueCoder.encode(b))) throw new Error(`Cannot combine conflicting field=${k}`);
 		}
 		return mergeKeyMap(psbtEnum, _other, _current, void 0, unknown, proprietary);
@@ -37730,7 +37800,7 @@ zoo`.split("\n"));
 		MuSig2Key = /* @__PURE__ */ (() => apply(BytesInf, {
 			decode: (key) => {
 				const _key = key;
-				return concatBytes$3(PubKeyECDSACompressed.encode(_key.participantPubkey), PubKeyECDSACompressed.encode(_key.aggregatePubkey), _key.leafHash === void 0 ? EMPTY$2 : Bytes32.encode(_key.leafHash));
+				return concatBytes$3(PubKeyECDSACompressed.encode(_key.participantPubkey), PubKeyECDSACompressed.encode(_key.aggregatePubkey), _key.leafHash === void 0 ? EMPTY$3 : Bytes32.encode(_key.leafHash));
 			},
 			encode: (raw) => {
 				const _raw = raw;
@@ -38042,8 +38112,8 @@ zoo`.split("\n"));
 			validateObject(tree, {}, {}, "tree");
 			const version = tree.leafVersion;
 			const { script: leafScript } = tree;
-			if (tree.tapLeafScript || tree.tapMerkleRoot && !equalBytes$4(tree.tapMerkleRoot, EMPTY$2)) throw new Error("P2TR: tapRoot leafScript cannot have tree");
-			const script = typeof leafScript === "string" ? hex$4.decode(leafScript) : abytes(leafScript, void 0, "tree.script");
+			if (tree.tapLeafScript || tree.tapMerkleRoot && !equalBytes$4(tree.tapMerkleRoot, EMPTY$3)) throw new Error("P2TR: tapRoot leafScript cannot have tree");
+			const script = typeof leafScript === "string" ? hex$3.decode(leafScript) : abytes(leafScript, void 0, "tree.script");
 			checkTaprootScript(script, internalPubKey, allowUnknownOutputs, customScripts);
 			return {
 				type: "leaf",
@@ -38067,7 +38137,7 @@ zoo`.split("\n"));
 	}
 	function p2tr(internalPubKey, tree, network = NETWORK, allowUnknownOutputs = false, customScripts) {
 		if (!internalPubKey && !tree) throw new Error("p2tr: should have pubKey or scriptTree (or both)");
-		const pubKey = typeof internalPubKey === "string" ? hex$4.decode(internalPubKey) : internalPubKey !== null && internalPubKey !== void 0 ? internalPubKey : taprootNumsKey();
+		const pubKey = typeof internalPubKey === "string" ? hex$3.decode(internalPubKey) : internalPubKey !== null && internalPubKey !== void 0 ? internalPubKey : taprootNumsKey();
 		if (!isValidPubkey(pubKey, PubT.schnorr)) throw new Error("p2tr: non-schnorr pubkey");
 		if (tree) {
 			let hashedTree = taprootAddPath(taprootHashTree(tree, pubKey, allowUnknownOutputs, customScripts));
@@ -38101,7 +38171,7 @@ zoo`.split("\n"));
 				tapMerkleRoot
 			};
 		} else {
-			const tweakedPubkey = taprootTweakPubkey(pubKey, EMPTY$2)[0];
+			const tweakedPubkey = taprootTweakPubkey(pubKey, EMPTY$3)[0];
 			return {
 				type: "tr",
 				script: OutScript.encode({
@@ -38554,7 +38624,7 @@ zoo`.split("\n"));
 		else if (typeof obj === "object") return Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, cloneDeep(v)]));
 		throw new Error(`cloneDeep: unknown type=${typeof obj}`);
 	}
-	function getTaprootKeys(privKey, pubKey, internalKey, merkleRoot = EMPTY$2) {
+	function getTaprootKeys(privKey, pubKey, internalKey, merkleRoot = EMPTY$3) {
 		if (equalBytes$4(internalKey, pubKey)) {
 			privKey = taprootTweakPrivKey(privKey, merkleRoot);
 			pubKey = pubSchnorr(privKey);
@@ -38594,7 +38664,7 @@ zoo`.split("\n"));
 			txid: i.txid,
 			index: i.index,
 			sequence: def(i.sequence, DEFAULT_SEQUENCE),
-			finalScriptSig: def(i.finalScriptSig, EMPTY$2)
+			finalScriptSig: def(i.finalScriptSig, EMPTY$3)
 		};
 		RawInput.encode(res);
 		return res;
@@ -38696,7 +38766,7 @@ zoo`.split("\n"));
 			if (input.tapInternalKey && !equalBytes$4(input.tapInternalKey, controlBlock.internalKey)) throw new Error("validateInput: tapInternalKey does not match Taproot control block");
 			if (input.tapMerkleRoot && !equalBytes$4(input.tapMerkleRoot, merkleRoot)) throw new Error("validateInput: tapMerkleRoot does not match Taproot control block");
 		}
-		if (input.tapInternalKey && (input.tapMerkleRoot || !((_input$tapLeafScript2 = input.tapLeafScript) === null || _input$tapLeafScript2 === void 0 ? void 0 : _input$tapLeafScript2.length))) checkOutputKey(input.tapInternalKey, input.tapMerkleRoot || EMPTY$2);
+		if (input.tapInternalKey && (input.tapMerkleRoot || !((_input$tapLeafScript2 = input.tapLeafScript) === null || _input$tapLeafScript2 === void 0 ? void 0 : _input$tapLeafScript2.length))) checkOutputKey(input.tapInternalKey, input.tapMerkleRoot || EMPTY$3);
 	}
 	function validateRequiredLocktimes(input) {
 		const height = input.requiredHeightLocktime;
@@ -38750,7 +38820,7 @@ zoo`.split("\n"));
 					allowUnknownInputs: true,
 					allowUnknownVersion: true
 				});
-				const txid = hex$4.encode(_i.txid);
+				const txid = hex$3.encode(_i.txid);
 				if (tx.id !== txid) throw new Error(`nonWitnessUtxo: wrong txid, exp=${txid} got=${tx.id}`);
 			}
 		} else if (_i.witnessUtxo) prevOut = _i.witnessUtxo;
@@ -38818,10 +38888,10 @@ zoo`.split("\n"));
 		const _cur = cur;
 		const _allowedFields = allowedFields;
 		let { nonWitnessUtxo, txid } = _i;
-		if (typeof nonWitnessUtxo === "string") nonWitnessUtxo = hex$4.decode(nonWitnessUtxo);
+		if (typeof nonWitnessUtxo === "string") nonWitnessUtxo = hex$3.decode(nonWitnessUtxo);
 		if (isBytes$1(nonWitnessUtxo)) nonWitnessUtxo = RawTx.decode(nonWitnessUtxo);
 		if (!("nonWitnessUtxo" in _i) && nonWitnessUtxo === void 0) nonWitnessUtxo = _cur === null || _cur === void 0 ? void 0 : _cur.nonWitnessUtxo;
-		if (typeof txid === "string") txid = hex$4.decode(txid);
+		if (typeof txid === "string") txid = hex$3.decode(txid);
 		if (txid === void 0) txid = _cur === null || _cur === void 0 ? void 0 : _cur.txid;
 		let res = _objectSpread2(_objectSpread2(_objectSpread2({}, _cur), _i), {}, {
 			nonWitnessUtxo,
@@ -38931,7 +39001,7 @@ zoo`.split("\n"));
 		EMPTY32 = /* @__PURE__ */ new Uint8Array(32);
 		EMPTY_OUTPUT = {
 			amount: U64_MAX,
-			script: EMPTY$2
+			script: EMPTY$3
 		};
 		toVsize = (weight) => Math.ceil(weight / 4);
 		stripCodeSeparator = (script) => {
@@ -38958,7 +39028,7 @@ zoo`.split("\n"));
 			}
 			if (start === 0) return script;
 			if (start < script.length) out.push(script.subarray(start));
-			return out.length ? concatBytes(...out) : EMPTY$2;
+			return out.length ? concatBytes(...out) : EMPTY$3;
 		};
 		DEFAULT_SEQUENCE = 4294967295;
 		def = (value, def) => value === void 0 ? def : value;
@@ -39167,7 +39237,7 @@ zoo`.split("\n"));
 					global.unsignedTx = RawOldTx.decode(RawOldTx.encode({
 						version: this.version,
 						lockTime: this.lockTime,
-						inputs: this.inputs.map((i) => inputBeforeSign(i)).map((i) => _objectSpread2(_objectSpread2({}, i), {}, { finalScriptSig: EMPTY$2 })),
+						inputs: this.inputs.map((i) => inputBeforeSign(i)).map((i) => _objectSpread2(_objectSpread2({}, i), {}, { finalScriptSig: EMPTY$3 })),
 						outputs: this.outputs.map((o) => outputBeforeSign(o))
 					}));
 					delete global.fallbackLocktime;
@@ -39300,7 +39370,7 @@ zoo`.split("\n"));
 				if (hasWitnesses) out += 2;
 				out += 4 * CompactSizeLen.encode(this.inputs.length).length;
 				for (const i of this.inputs) {
-					out += 160 + 4 * varLen((i.finalScriptSig || EMPTY$2).length);
+					out += 160 + 4 * varLen((i.finalScriptSig || EMPTY$3).length);
 					if (hasWitnesses) {
 						const witness = i.finalScriptWitness || [];
 						out += CompactSizeLen.encode(witness.length).length;
@@ -39316,7 +39386,7 @@ zoo`.split("\n"));
 				return RawTx.encode({
 					version: this.version,
 					lockTime: this.lockTime,
-					inputs: this.inputs.map(inputBeforeSign).map((i) => _objectSpread2(_objectSpread2({}, i), {}, { finalScriptSig: withScriptSig && i.finalScriptSig || EMPTY$2 })),
+					inputs: this.inputs.map(inputBeforeSign).map((i) => _objectSpread2(_objectSpread2({}, i), {}, { finalScriptSig: withScriptSig && i.finalScriptSig || EMPTY$3 })),
 					outputs: this.outputs.map(outputBeforeSign),
 					witnesses: this.inputs.map((i) => i.finalScriptWitness || []),
 					segwitFlag: withWitness && this.hasWitnesses
@@ -39326,13 +39396,13 @@ zoo`.split("\n"));
 				return this.toBytes(false, false);
 			}
 			get hex() {
-				return hex$4.encode(this.toBytes(true, this.hasWitnesses));
+				return hex$3.encode(this.toBytes(true, this.hasWitnesses));
 			}
 			get hash() {
-				return hex$4.encode(sha256x2(this.toBytes(true)));
+				return hex$3.encode(sha256x2(this.toBytes(true)));
 			}
 			get id() {
-				return hex$4.encode(sha256x2(this.toBytes(true)).reverse());
+				return hex$3.encode(sha256x2(this.toBytes(true)).reverse());
 			}
 			checkInputIdx(idx) {
 				anumber$2(idx, "idx");
@@ -39411,7 +39481,7 @@ zoo`.split("\n"));
 				let { amount, script } = o;
 				if (amount === void 0) amount = cur === null || cur === void 0 ? void 0 : cur.amount;
 				amount = abigint(amount, "o.amount");
-				if (typeof script === "string") script = hex$4.decode(script);
+				if (typeof script === "string") script = hex$3.decode(script);
 				if (script === void 0) script = cur === null || cur === void 0 ? void 0 : cur.script;
 				let res = _objectSpread2(_objectSpread2(_objectSpread2({}, cur), o), {}, {
 					amount,
@@ -39467,7 +39537,7 @@ zoo`.split("\n"));
 				if (idx < 0 || !Number.isSafeInteger(idx)) throw new Error(`Invalid input idx=${idx}`);
 				if (isSingle && idx >= this.outputs.length || idx >= this.inputs.length) return U256LE.encode(_1n);
 				prevOutScript = stripCodeSeparator(prevOutScript);
-				let inputs = this.inputs.map(inputBeforeSign).map((input, inputIdx) => _objectSpread2(_objectSpread2({}, input), {}, { finalScriptSig: inputIdx === idx ? prevOutScript : EMPTY$2 }));
+				let inputs = this.inputs.map(inputBeforeSign).map((input, inputIdx) => _objectSpread2(_objectSpread2({}, input), {}, { finalScriptSig: inputIdx === idx ? prevOutScript : EMPTY$3 }));
 				if (isAny) inputs = [inputs[idx]];
 				else if (isNone || isSingle) inputs = inputs.map((input, inputIdx) => _objectSpread2(_objectSpread2({}, input), {}, { sequence: inputIdx === idx ? input.sequence : 0 }));
 				let outputs = this.outputs.map(outputBeforeSign);
@@ -39529,7 +39599,7 @@ zoo`.split("\n"));
 					const inp = inputs[idx];
 					out.push(TxHashIdx.encode(inp), U64LE.encode(amount[idx]), VarBytes.encode(prevOutScript[idx]), U32LE.encode(inp.sequence));
 				} else out.push(U32LE.encode(idx));
-				if (spendType & 1) out.push(sha256(VarBytes.encode(annex || EMPTY$2)));
+				if (spendType & 1) out.push(sha256(VarBytes.encode(annex || EMPTY$3)));
 				if (outType === SignatureHash.SINGLE) out.push(sha256(RawOutput.encode(outputs[idx])));
 				if (leafScript) out.push(tapLeafHash(leafScript, leafVer), U8.encode(0), I32LE.encode(codeSeparator));
 				return tagSchnorr("TapSighash", ...out);
@@ -39601,13 +39671,13 @@ zoo`.split("\n"));
 					const amount = prevOuts.map((i) => i.amount);
 					let signed = false;
 					let schnorrPub = pubSchnorr(privateKey);
-					let merkleRoot = input.tapMerkleRoot || EMPTY$2;
+					let merkleRoot = input.tapMerkleRoot || EMPTY$3;
 					if (input.tapInternalKey) {
 						const { pubKey, privKey } = getTaprootKeys(privateKey, schnorrPub, input.tapInternalKey, merkleRoot);
 						const [taprootPubKey, _] = taprootTweakPubkey(input.tapInternalKey, merkleRoot);
 						if (equalBytes$4(taprootPubKey, pubKey)) {
 							const hash = this.preimageWitnessV1(idx, prevOutScript, sighash, amount);
-							const sig = concatBytes(signSchnorr(hash, privKey, _auxRand), sighash !== SignatureHash.DEFAULT ? new Uint8Array([sighash]) : EMPTY$2);
+							const sig = concatBytes(signSchnorr(hash, privKey, _auxRand), sighash !== SignatureHash.DEFAULT ? new Uint8Array([sighash]) : EMPTY$3);
 							this.updateInput(idx, { tapKeySig: sig }, true);
 							signed = true;
 						}
@@ -39621,7 +39691,7 @@ zoo`.split("\n"));
 							const hash = tapLeafHash(script, ver);
 							if (scriptDecoded.findIndex((i) => isBytes$1(i) && equalBytes$4(i, schnorrPub)) === -1) continue;
 							const msg = this.preimageWitnessV1(idx, prevOutScript, sighash, amount, void 0, script, ver);
-							const sig = concatBytes(signSchnorr(msg, privateKey, _auxRand), sighash !== SignatureHash.DEFAULT ? new Uint8Array([sighash]) : EMPTY$2);
+							const sig = concatBytes(signSchnorr(msg, privateKey, _auxRand), sighash !== SignatureHash.DEFAULT ? new Uint8Array([sighash]) : EMPTY$3);
 							this.updateInput(idx, { tapScriptSig: [[{
 								pubKey: schnorrPub,
 								leafHash: hash
@@ -39690,7 +39760,7 @@ zoo`.split("\n"));
 								for (const pub of pubkeys) {
 									const sigIdx = scriptSig.findIndex((i) => equalBytes$4(i[0].pubKey, pub));
 									if (added === m || sigIdx === -1) {
-										signatures.push(EMPTY$2);
+										signatures.push(EMPTY$3);
 										continue;
 									}
 									signatures.push(scriptSig[sigIdx][1]);
@@ -39747,7 +39817,7 @@ zoo`.split("\n"));
 					return;
 				}
 				if (!input.partialSig || !input.partialSig.length) throw new Error("Not enough partial sign");
-				let inputScript = EMPTY$2;
+				let inputScript = EMPTY$3;
 				let witness = [];
 				if (inputType.last.type === "ms") {
 					const m = inputType.last.m;
@@ -39764,13 +39834,13 @@ zoo`.split("\n"));
 				} else if (inputType.last.type === "pk") inputScript = Script.encode([input.partialSig[0][1]]);
 				else if (inputType.last.type === "pkh") inputScript = Script.encode([input.partialSig[0][1], input.partialSig[0][0]]);
 				else if (inputType.last.type === "wpkh") {
-					inputScript = EMPTY$2;
+					inputScript = EMPTY$3;
 					witness = [input.partialSig[0][1], input.partialSig[0][0]];
 				} else if (inputType.last.type === "unknown" && !this.opts.allowUnknownInputs) throw new Error("Unknown inputs not allowed");
 				let finalScriptSig, finalScriptWitness;
 				if (inputType.type.includes("wsh-")) {
 					if (inputScript.length && inputType.lastScript.length) witness = Script.decode(inputScript).map((i) => {
-						if (i === 0) return EMPTY$2;
+						if (i === 0) return EMPTY$3;
 						if (isBytes$1(i)) return i;
 						throw new Error(`Wrong witness op=${i}`);
 					});
@@ -41907,7 +41977,7 @@ zoo`.split("\n"));
 	init_transaction();
 	init_objectSpread2();
 	var isPath = (path) => Array.isArray(path) && path.every((p) => typeof p === "number");
-	var hex$1 = (bytes) => bytes.reduce((acc, b) => acc + b.toString(16).padStart(2, "0"), "");
+	var hex = (bytes) => bytes.reduce((acc, b) => acc + b.toString(16).padStart(2, "0"), "");
 	/** The BIP-32 master fingerprint as the uint32 PSBT derivation entries carry. */
 	var fingerprintNumber$1 = (bytes) => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(0);
 	var PURPOSES = [
@@ -42027,11 +42097,11 @@ zoo`.split("\n"));
 						reached.set(purpose, Math.max((_reached$get = reached.get(purpose)) !== null && _reached$get !== void 0 ? _reached$get : -1, tail.index));
 					}
 					if (!await b.material.confirmed("secp256k1", entry.path)) {
-						unconfirmed.add(hex$1(output.script));
+						unconfirmed.add(hex(output.script));
 						break;
 					}
-					if (discoverable) change.add(hex$1(output.script));
-					else unusual.set(hex$1(output.script), pathString(entry.path));
+					if (discoverable) change.add(hex(output.script));
+					else unusual.set(hex(output.script), pathString(entry.path));
 					break;
 				} catch (error) {
 					if (error instanceof KernelError && error.code === "device-required") throw error;
@@ -46090,7 +46160,7 @@ zoo`.split("\n"));
 			} finally {
 				wipe(padded);
 			}
-			const tag = cmac(concatBytes$3(u16(counter), ciphertext), keys.subarray(16, 32)).subarray(0, 8);
+			const tag = cmac(concatBytes$3(u16$1(counter), ciphertext), keys.subarray(16, 32)).subarray(0, 8);
 			_classPrivateFieldSet2(_sent, this, counter + 1);
 			return concatBytes$3(new Uint8Array([
 				128,
@@ -46111,7 +46181,7 @@ zoo`.split("\n"));
 			const ciphertext = rapdu.subarray(0, bodyLength);
 			const tag = rapdu.subarray(bodyLength, -2);
 			const counter = _classPrivateFieldGet2(_received, this);
-			if (!equalBytes$10(tag, cmac(concatBytes$3(u16(counter), ciphertext), keys.subarray(48, 64)).subarray(0, 8))) _assertClassBrand(_CardSession_brand, this, _break).call(this, "response MAC does not verify");
+			if (!equalBytes$10(tag, cmac(concatBytes$3(u16$1(counter), ciphertext), keys.subarray(48, 64)).subarray(0, 8))) _assertClassBrand(_CardSession_brand, this, _break).call(this, "response MAC does not verify");
 			const kre = keys.subarray(32, 48);
 			const padded = cbc(kre, recordIv(kre, 2, counter), { disablePadding: true }).decrypt(ciphertext);
 			try {
@@ -46160,7 +46230,7 @@ zoo`.split("\n"));
 	function recordIv(key, direction, counter) {
 		const block = /* @__PURE__ */ new Uint8Array(16);
 		block[0] = direction;
-		block.set(u16(counter), 14);
+		block.set(u16$1(counter), 14);
 		return ecb(key, { disablePadding: true }).encrypt(block);
 	}
 	function checkInner(command) {
@@ -55288,69 +55358,244 @@ zoo`.split("\n"));
 	};
 	// packages/wallet-kernel/src/modules/signers/ledger/clear.ts
 	init_secp256k1();
+	init_utils$2();
 	var MAX_TICKER_BYTES = 50;
-	var hex = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 	/** Parses the legacy token payload (`E0 0A` data), strict on layout, ticker, decimals and DER. */
 	var parseTokenDescriptor = (payload) => {
 		const [tickerLength] = payload;
 		if (tickerLength === void 0 || tickerLength < 1 || tickerLength > MAX_TICKER_BYTES) return;
 		const fixed = 1 + tickerLength + 20 + 4 + 4;
 		if (payload.length <= fixed) return;
-		const tickerBytes = payload.subarray(1, 1 + tickerLength);
-		if (!tickerBytes.every((b) => b >= 32 && b <= 126)) return;
-		const ticker = new TextDecoder("ascii", { fatal: true }).decode(tickerBytes);
+		if (!payload.subarray(1, 1 + tickerLength).every((b) => b >= 32 && b <= 126)) return;
+		const ticker = new TextDecoder().decode(payload.subarray(1, 1 + tickerLength));
 		const addressOffset = 1 + tickerLength;
 		const view = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
 		const decimals = view.getUint32(addressOffset + 20);
 		if (decimals > 255) return;
-		const chainId = view.getUint32(addressOffset + 24);
-		const signature = payload.subarray(fixed);
 		try {
-			secp256k1.Signature.fromBytes(signature, "der");
+			secp256k1.Signature.fromBytes(payload.subarray(fixed), "der");
 		} catch (_unused) {
 			return;
 		}
 		return {
 			ticker,
-			address: hex(payload.subarray(addressOffset, addressOffset + 20)),
+			address: bytesToHex$5(payload.subarray(addressOffset, addressOffset + 20)),
 			decimals,
-			chainId
+			chainId: view.getUint32(addressOffset + 24)
 		};
 	};
-	var evmHexBytes = (data) => /^0x(?:[0-9a-fA-F]{2})*$/.test(data) ? (data.length - 2) / 2 : void 0;
-	var zeroQuantity = (value) => {
-		try {
-			return BigInt(value) === 0n;
-		} catch (_unused2) {
-			return false;
-		}
+	var ADDRESS = /^0x[0-9a-fA-F]{40}$/;
+	/** Lowercase token addresses the approved intent names (invariant 6). */
+	var namedAssets = (intent) => {
+		var _intent$minimumReceiv;
+		const named = /* @__PURE__ */ new Set();
+		const add = (asset) => {
+			if (ADDRESS.test(asset)) named.add(asset.slice(2).toLowerCase());
+		};
+		for (const outflow of intent.outflows) add(outflow.amount.asset);
+		for (const approval of intent.approvals) if ("amount" in approval) add(approval.amount.asset);
+		for (const received of (_intent$minimumReceiv = intent.minimumReceived) !== null && _intent$minimumReceiv !== void 0 ? _intent$minimumReceiv : []) add(received.amount.asset);
+		return named;
 	};
-	/** Binds exactly one payload to a zero-value ERC-20 transfer/approve; duplicates refuse to bind. */
-	var bindLedger = (request, plan, descriptors, table = evmTokenTable) => {
-		if (request.kind !== "evm.transaction" || plan.kind !== "evm.transaction" || (descriptors === null || descriptors === void 0 ? void 0 : descriptors.tokens) === void 0) return;
+	var tableMatches = (table, chainId, parsed) => {
+		const listed = lookupEvmToken(table, chainId, checksumEvmAddress(`0x${parsed.address}`));
+		return listed === void 0 || listed.decimals === parsed.decimals && listed.symbol === parsed.ticker;
+	};
+	/** Exactly one token payload binding chain/address/table/named, else undefined. */
+	var bindToken = (descriptors, table, chainId, target, named) => {
+		var _descriptors$tokens;
+		if (!named.has(target)) return;
+		const matches = [];
+		for (const payload of (_descriptors$tokens = descriptors.tokens) !== null && _descriptors$tokens !== void 0 ? _descriptors$tokens : []) {
+			const parsed = parseTokenDescriptor(payload);
+			if (parsed !== void 0 && parsed.chainId === chainId && parsed.address === target && tableMatches(table, chainId, parsed)) matches.push(payload);
+		}
+		const [match] = matches;
+		return matches.length === 1 ? match : void 0;
+	};
+	var bindTypedData = (request, descriptors, table, td, named) => {
+		let json;
+		let chainId;
+		try {
+			({json} = parseTypedData(request.typedData));
+			chainId = networkChainId(request.network);
+		} catch (_unused2) {
+			return;
+		}
+		const { verifyingContract } = json.domain;
+		const [infoNameLength] = td.info;
+		if (td.chainId !== chainId || domainChainId(json.domain) !== chainId || typeof verifyingContract !== "string" || verifyingContract.toLowerCase() !== td.verifyingContract.toLowerCase() || typedDataSchemaHash(json.types) !== td.schemaHash || td.info[1 + (infoNameLength !== null && infoNameLength !== void 0 ? infoNameLength : 0)] !== td.filters.length) return;
+		const paths = /* @__PURE__ */ new Set();
+		const joins = /* @__PURE__ */ new Map();
+		const amounts = [];
+		for (const filter of td.filters) {
+			const resolved = typedDataLeaf(json, filter.path);
+			if (paths.has(filter.path) || resolved === void 0) return;
+			paths.add(filter.path);
+			if (filter.kind === 251 || filter.kind === 253) {
+				if (typeof resolved.value !== "string" || !ADDRESS.test(resolved.value)) return;
+				if (filter.kind === 253) {
+					const [join] = filter.data;
+					if (join === void 0) return;
+					joins.set(join, resolved.value.toLowerCase());
+				}
+			}
+			if (filter.kind === 254) {
+				const [valueNameLength] = filter.data;
+				const join = filter.data[1 + (valueNameLength !== null && valueNameLength !== void 0 ? valueNameLength : 0)];
+				if (join === void 0) return;
+				amounts.push(join);
+			}
+		}
+		const byAddress = /* @__PURE__ */ new Map();
+		const joinTokens = [];
+		const seenJoins = /* @__PURE__ */ new Set();
+		for (const join of amounts) {
+			const address = join === 255 ? td.verifyingContract.toLowerCase() : joins.get(join);
+			if (address === void 0) return;
+			let payload = byAddress.get(address);
+			if (payload === void 0) {
+				payload = bindToken(descriptors, table, chainId, address.slice(2), named);
+				if (payload === void 0) return;
+				byAddress.set(address, payload);
+			}
+			if (!seenJoins.has(join)) {
+				seenJoins.add(join);
+				joinTokens.push({
+					join,
+					payload
+				});
+			}
+		}
+		return {
+			tokens: [...byAddress.values()],
+			typedData: td,
+			joinTokens
+		};
+	};
+	/** One DER tag/length component (Ledger SDK tlv_library.c). */
+	var derComponent = (bytes, at) => {
+		const first = bytes[at];
+		if (first === void 0) return;
+		if (first < 128) return {
+			value: first,
+			next: at + 1
+		};
+		const count = first - 128;
+		if (count < 1 || count > 4 || at + 1 + count > bytes.length || bytes[at + 1] === 0) return;
+		let value = 0;
+		for (let index = 0; index < count; index += 1) {
+			var _bytes;
+			value = value * 256 + ((_bytes = bytes[at + 1 + index]) !== null && _bytes !== void 0 ? _bytes : 0);
+		}
+		return value < 128 ? void 0 : {
+			value,
+			next: at + 1 + count
+		};
+	};
+	/** Strict DER TLV sequence: no truncation and no trailing byte (tlv_library.c). */
+	var parseTlvs = (bytes) => {
+		const out = [];
+		let at = 0;
+		while (at < bytes.length) {
+			const tag = derComponent(bytes, at);
+			const length = tag === void 0 ? void 0 : derComponent(bytes, tag.next);
+			if (tag === void 0 || length === void 0 || length.next + length.value > bytes.length) return;
+			out.push({
+				tag: tag.value,
+				value: bytes.subarray(length.next, length.next + length.value)
+			});
+			at = length.next + length.value;
+		}
+		return at === bytes.length ? out : void 0;
+	};
+	var oneByte = (value, byte) => (value === null || value === void 0 ? void 0 : value.length) === 1 && value[0] === byte;
+	var bigintOf = (value) => BigInt(`0x${bytesToHex$5(value)}`);
+	/** TRANSACTION_INFO claims the kernel checks before offering it (doc/tlv_structs.md). */
+	var transactionInfoBinds = (info, chainId, to, selector) => {
+		var _values$get, _values$get$length, _values$get2;
+		const tlvs = parseTlvs(info);
+		if (tlvs === void 0) return false;
+		const values = /* @__PURE__ */ new Map();
+		for (const { tag, value } of tlvs) {
+			if (values.has(tag) || tag === 11 || tag === 12) return false;
+			values.set(tag, value);
+		}
+		const chain = values.get(1);
+		const contract = values.get(2);
+		const selectorValue = values.get(3);
+		return oneByte(values.get(0), 1) && chain !== void 0 && chain.length > 0 && chain.length <= 8 && bigintOf(chain) === BigInt(chainId) && contract !== void 0 && bytesToHex$5(contract) === to.slice(2).toLowerCase() && (selectorValue === null || selectorValue === void 0 ? void 0 : selectorValue.length) === 4 && selectorValue.every((byte, index) => byte === selector[index]) && ((_values$get = values.get(4)) === null || _values$get === void 0 ? void 0 : _values$get.length) === 32 && ((_values$get$length = (_values$get2 = values.get(255)) === null || _values$get2 === void 0 ? void 0 : _values$get2.length) !== null && _values$get$length !== void 0 ? _values$get$length : 0) > 0;
+	};
+	var CALLDATA_PARAM_TYPES = /* @__PURE__ */ new Set([
+		0,
+		1,
+		2,
+		4,
+		5,
+		6,
+		8,
+		10
+	]);
+	/**
+	* FIELD version and parameter type admit only formats the kernel can provision
+	* (doc/tlv_structs.md).
+	*/
+	var fieldBinds = (field) => {
+		const tlvs = parseTlvs(field);
+		if (tlvs === void 0) return false;
+		let versions = 0;
+		let params = 0;
+		for (const { tag, value } of tlvs) {
+			if (tag === 0) {
+				versions += 1;
+				if (!oneByte(value, 1)) return false;
+			}
+			if (tag === 2) {
+				params += 1;
+				const [param] = value;
+				if (value.length !== 1 || param === void 0 || !CALLDATA_PARAM_TYPES.has(param)) return false;
+			}
+		}
+		return versions === 1 && params === 1;
+	};
+	/** Binds a generic calldata descriptor to the exact chain, contract and selector. */
+	var bindCalldata = (request, descriptors, table, named, chainId) => {
 		const { tx } = request;
-		if (tx.type === "eip7702" || tx.to === void 0 || !zeroQuantity(tx.value)) return;
-		if (!/^0x[0-9a-fA-F]{40}$/.test(tx.to)) return;
-		if (evmHexBytes(tx.data) !== 68) return;
-		const selector = tx.data.slice(2, 10).toLowerCase();
-		if (selector !== "a9059cbb" && selector !== "095ea7b3") return;
+		const descriptor = descriptors.calldata;
+		if (descriptor === void 0 || tx.to === void 0 || tx.data.length < 10) return;
+		if (!transactionInfoBinds(descriptor.info, chainId, tx.to, hexToBytes$4(tx.data.slice(2, 10)))) return;
+		if (!descriptor.fields.every(fieldBinds)) return;
+		return {
+			tokens: [...named].flatMap((address) => {
+				var _bindToken;
+				return (_bindToken = bindToken(descriptors, table, chainId, address, named)) !== null && _bindToken !== void 0 ? _bindToken : [];
+			}),
+			calldata: descriptor
+		};
+	};
+	/** Bind only the descriptor set that exactly matches the approved decode; ambiguity binds nothing. */
+	var bindLedger = (request, plan, descriptors, intent, table = evmTokenTable) => {
+		if (descriptors === void 0 || intent.blind !== void 0 || intent.verifiability === "opaque") return;
+		const named = namedAssets(intent);
+		if (request.kind === "evm.typed-data" && plan.kind === "evm.typed-data") {
+			var _descriptors$typedDat;
+			const bound = ((_descriptors$typedDat = descriptors.typedData) !== null && _descriptors$typedDat !== void 0 ? _descriptors$typedDat : []).map((candidate) => bindTypedData(request, descriptors, table, candidate, named)).filter((binding) => binding !== void 0);
+			return bound.length === 1 ? bound[0] : void 0;
+		}
+		if (request.kind !== "evm.transaction" || plan.kind !== "evm.transaction") return;
+		const { tx } = request;
 		let chainId;
 		try {
 			chainId = networkChainId(request.network);
 		} catch (_unused3) {
-			return;
+			chainId = void 0;
 		}
-		const target = tx.to.slice(2).toLowerCase();
-		const matches = [];
-		for (const payload of descriptors.tokens) {
-			const parsed = parseTokenDescriptor(payload);
-			if (parsed === void 0 || parsed.chainId !== chainId || parsed.address !== target) continue;
-			const listed = lookupEvmToken(table, chainId, checksumEvmAddress(`0x${target}`));
-			if (listed !== void 0 && (listed.decimals !== parsed.decimals || listed.symbol !== parsed.ticker)) continue;
-			matches.push(payload);
+		if (chainId === void 0) return;
+		if (tx.to !== void 0 && tx.value === "0x0" && tx.data.length === 138 && (tx.data.slice(2, 10) === "a9059cbb" || tx.data.slice(2, 10) === "095ea7b3")) {
+			const match = bindToken(descriptors, table, chainId, tx.to.slice(2).toLowerCase(), named);
+			if (match !== void 0) return { tokens: [match] };
 		}
-		const [match] = matches;
-		return matches.length === 1 && match !== void 0 ? { tokens: [match] } : void 0;
+		return bindCalldata(request, descriptors, table, named, chainId);
 	};
 	// packages/wallet-kernel/src/modules/signers/ledger/display.ts
 	/**
@@ -55363,9 +55608,9 @@ zoo`.split("\n"));
 	*
 	* - Ethereum 1.24.0: tx without calldata renders the review flow; ERC-20 transfer/approve calldata
 	*   renders through the internal plugin only when a token descriptor binding exactly to `tx.to` was
-	*   offered (value zero); any other calldata or creation needs "Blind signing"; EIP-712 shows
-	*   domain fields + message hash only; EIP-7702 is not in the default build (EIP7702_SUPPORT ?=
-	*   0).
+	*   offered (value zero), generic calldata when its descriptor binds exactly; EIP-712 renders fully
+	*   when filter descriptors bind exactly, else it shows domain fields + message hash behind "Blind
+	*   signing" like any other calldata; EIP-7702 is not in the default build (EIP7702_SUPPORT ?= 0).
 	* - Tron 0.8.2 (src/handlers/sign.c): dedicated screens exist for the contract types listed below —
 	*   anything else falls to APPROVAL_SIMPLE_TRANSACTION behind "Sign by hash"; a data memo needs
 	*   "Allow data" (parse.c USTREAM_MISSING_SETTING_DATA_ALLOWED); a TriggerSmartContract that is not
@@ -55479,15 +55724,18 @@ zoo`.split("\n"));
 		return isAscii(body) ? "ascii" : "utf8";
 	};
 	/** The device's display for a request: `clear` what firmware renders, refuse the rest. */
-	var display$1 = (request, plan, _identity, descriptors) => {
+	var display$1 = (request, plan, _identity, descriptors, intent) => {
 		if (plan.kind === "evm.transaction") {
 			const { tx } = plan;
 			if (tx.type === "eip7702") return "unsupported";
 			if (tx.to !== void 0 && (tx.data === "0x" || tx.data === "")) return "clear";
-			return bindLedger(request, plan, descriptors) === void 0 ? "blind" : "clear";
+			return bindLedger(request, plan, descriptors, intent) === void 0 ? "blind" : "clear";
 		}
 		if (plan.kind === "evm.personal-message" || plan.kind === "evm.fiat24-session") return "clear";
-		if (plan.kind === "evm.typed-data") return "blind";
+		if (plan.kind === "evm.typed-data") {
+			var _bindLedger;
+			return ((_bindLedger = bindLedger(request, plan, descriptors, intent)) === null || _bindLedger === void 0 ? void 0 : _bindLedger.typedData) === void 0 ? "blind" : "clear";
+		}
 		if (plan.kind === "tron.transaction") {
 			if (request.kind !== "tron.transaction") return "unsupported";
 			return tronClears(request.rawData) ? "clear" : "blind";
@@ -55565,9 +55813,24 @@ zoo`.split("\n"));
 		}
 	};
 	// packages/wallet-kernel/src/modules/signers/ledger/protocol/bytes.ts
+	init_secp256k1();
 	init_defineProperty();
 	var input = (message) => new LedgerError("invalid-input", message);
-	var response = (message) => new LedgerError("invalid-response", message);
+	var invalidResponse = (message) => new LedgerError("invalid-response", message);
+	var EMPTY$1 = /* @__PURE__ */ new Uint8Array(0);
+	/** Validates a secp256k1 point reply and returns its compressed encoding. */
+	var secp256k1Compressed = (bytes) => {
+		try {
+			return secp256k1.Point.fromBytes(bytes).toBytes(true);
+		} catch (_unused) {
+			throw invalidResponse("the returned key is not a secp256k1 point");
+		}
+	};
+	function u16(value) {
+		const out = /* @__PURE__ */ new Uint8Array(2);
+		new DataView(out.buffer).setUint16(0, value);
+		return out;
+	}
 	function u32(value) {
 		const out = /* @__PURE__ */ new Uint8Array(4);
 		new DataView(out.buffer).setUint32(0, value);
@@ -55623,7 +55886,7 @@ zoo`.split("\n"));
 			return this.data.length - this.offset;
 		}
 		take(count) {
-			if (count < 0 || this.remaining < count) throw response("response is shorter than its declared layout");
+			if (count < 0 || this.remaining < count) throw invalidResponse("response is shorter than its declared layout");
 			const out = this.data.subarray(this.offset, this.offset + count);
 			this.offset += count;
 			return out;
@@ -55656,14 +55919,14 @@ zoo`.split("\n"));
 			if (tag === 253) return this.view(2, (v) => v.getUint16(0, true));
 			if (tag === 254) return this.view(4, (v) => v.getUint32(0, true));
 			const value = this.view(8, (v) => v.getBigUint64(0, true));
-			if (value > BigInt(Number.MAX_SAFE_INTEGER)) throw response("varint count does not fit in a safe integer");
+			if (value > BigInt(Number.MAX_SAFE_INTEGER)) throw invalidResponse("varint count does not fit in a safe integer");
 			return Number(value);
 		}
 		rest() {
 			return this.take(this.remaining);
 		}
 		end() {
-			if (this.remaining !== 0) throw response("response has trailing bytes");
+			if (this.remaining !== 0) throw invalidResponse("response has trailing bytes");
 		}
 	};
 	// packages/wallet-kernel/src/modules/signers/ledger/protocol/status.ts
@@ -55761,13 +56024,13 @@ zoo`.split("\n"));
 	async function transmitChunks(exchange, app, commands) {
 		const last = commands.at(-1);
 		if (last === void 0) throw input("empty command sequence");
-		for (const command of commands.slice(0, -1)) if ((await transmit(exchange, app, command)).length > 0) throw new LedgerError("invalid-response", "an intermediate chunk returned data");
+		for (const command of commands.slice(0, -1)) if ((await transmit(exchange, app, command)).length > 0) throw invalidResponse("an intermediate chunk returned data");
 		return transmit(exchange, app, last);
 	}
 	// packages/wallet-kernel/src/modules/signers/ledger/protocol/device.ts
 	var PRINTABLE$1 = (b) => b >= 32 && b <= 126;
 	var ascii$1 = (bytes) => {
-		if (!bytes.every(PRINTABLE$1)) throw new LedgerError("invalid-response", "a response string is not printable ASCII");
+		if (!bytes.every(PRINTABLE$1)) throw invalidResponse("a response string is not printable ASCII");
 		return new TextDecoder().decode(bytes);
 	};
 	/** `B0 01 00 00` — `01 ‖ LV(name) ‖ LV(version) ‖ [LV(flags)]`, nothing after. */
@@ -55777,12 +56040,12 @@ zoo`.split("\n"));
 			ins: 1,
 			p1: 0,
 			p2: 0,
-			data: /* @__PURE__ */ new Uint8Array(0)
+			data: EMPTY$1
 		}));
-		if (reader.u8() !== 1) throw new LedgerError("invalid-response", "GET_APP_AND_VERSION format is not 0x01");
+		if (reader.u8() !== 1) throw invalidResponse("GET_APP_AND_VERSION format is not 0x01");
 		const name = ascii$1(reader.lv());
 		const version = ascii$1(reader.lv());
-		const flags = reader.remaining > 0 ? reader.lv() : /* @__PURE__ */ new Uint8Array(0);
+		const flags = reader.remaining > 0 ? reader.lv() : EMPTY$1;
 		reader.end();
 		return {
 			name,
@@ -56081,7 +56344,6 @@ zoo`.split("\n"));
 		for (const tree of known.trees.values()) cost += tree.length * tree.length;
 		return 8 + 6 * (known.preimages.size + cost);
 	};
-	var invalid$9 = (message) => new LedgerError("invalid-response", message);
 	var concat$4 = (...parts) => {
 		const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
 		let offset = 0;
@@ -56093,17 +56355,17 @@ zoo`.split("\n"));
 	};
 	var equalBytes$3 = (a, b) => a.length === b.length && a.every((byte, i) => byte === b[i]);
 	var yieldCommand = (state, request) => {
-		if (request.length === 0) throw invalid$9("YIELD carries no data");
+		if (request.length === 0) throw invalidResponse("YIELD carries no data");
 		state.yielded.push(Uint8Array.from(request));
-		return /* @__PURE__ */ new Uint8Array(0);
+		return EMPTY$1;
 	};
 	var preimageCommand = (state, request) => {
 		const reader = new Reader(request);
-		if (reader.u8() !== 0) throw invalid$9("GET_PREIMAGE request version is not 0");
+		if (reader.u8() !== 0) throw invalidResponse("GET_PREIMAGE request version is not 0");
 		const hash = reader.bytes(32);
 		reader.end();
 		const preimage = state.known.preimages.get(bytesToHex$5(hash));
-		if (preimage === void 0) throw invalid$9("GET_PREIMAGE asked for an unknown hash");
+		if (preimage === void 0) throw invalidResponse("GET_PREIMAGE asked for an unknown hash");
 		const count = varint(preimage.length);
 		const payload = Math.min(255 - count.length - 1, preimage.length);
 		for (let i = payload; i < preimage.length; i += 1) state.queue.push(preimage.subarray(i, i + 1));
@@ -56116,9 +56378,9 @@ zoo`.split("\n"));
 		const index = reader.varint();
 		reader.end();
 		const tree = state.known.trees.get(root);
-		if (tree === void 0) throw invalid$9("GET_MERKLE_LEAF_PROOF asked for an unknown root");
-		if (size !== tree.length || index >= size) throw invalid$9("GET_MERKLE_LEAF_PROOF size or index is out of range");
-		if (state.queue.length > 0) throw invalid$9("GET_MERKLE_LEAF_PROOF arrived with a pending queue");
+		if (tree === void 0) throw invalidResponse("GET_MERKLE_LEAF_PROOF asked for an unknown root");
+		if (size !== tree.length || index >= size) throw invalidResponse("GET_MERKLE_LEAF_PROOF size or index is out of range");
+		if (state.queue.length > 0) throw invalidResponse("GET_MERKLE_LEAF_PROOF arrived with a pending queue");
 		const proof = merkleProof(tree, index);
 		const answer = Math.min(Math.floor(221 / 32), proof.length);
 		for (const hash of proof.slice(answer)) state.queue.push(hash);
@@ -56130,15 +56392,15 @@ zoo`.split("\n"));
 		const leaf = reader.bytes(32);
 		reader.end();
 		const tree = state.known.trees.get(root);
-		if (tree === void 0) throw invalid$9("GET_MERKLE_LEAF_INDEX asked for an unknown root");
-		if (state.queue.length > 0) throw invalid$9("GET_MERKLE_LEAF_INDEX arrived with a pending queue");
+		if (tree === void 0) throw invalidResponse("GET_MERKLE_LEAF_INDEX asked for an unknown root");
+		if (state.queue.length > 0) throw invalidResponse("GET_MERKLE_LEAF_INDEX arrived with a pending queue");
 		const index = tree.findIndex((hash) => equalBytes$3(hash, leaf));
 		return concat$4(Uint8Array.of(index === -1 ? 0 : 1), varint(Math.max(index, 0)));
 	};
 	var moreElementsCommand = (state, request) => {
-		if (request.length > 0) throw invalid$9("GET_MORE_ELEMENTS carries trailing bytes");
+		if (request.length > 0) throw invalidResponse("GET_MORE_ELEMENTS carries trailing bytes");
 		const [first] = state.queue;
-		if (first === void 0) throw invalid$9("GET_MORE_ELEMENTS has an empty queue");
+		if (first === void 0) throw invalidResponse("GET_MORE_ELEMENTS has an empty queue");
 		const count = Math.min(Math.floor(253 / first.length), state.queue.length);
 		const returned = state.queue.splice(0, count);
 		return concat$4(Uint8Array.of(count), Uint8Array.of(first.length), ...returned);
@@ -56152,7 +56414,7 @@ zoo`.split("\n"));
 			case 65: return leafProofCommand(state, rest);
 			case 66: return leafIndexCommand(state, rest);
 			case 160: return moreElementsCommand(state, rest);
-			default: throw invalid$9("unknown client command code");
+			default: throw invalidResponse("unknown client command code");
 		}
 	};
 	/**
@@ -56173,7 +56435,7 @@ zoo`.split("\n"));
 				yielded: state.yielded
 			};
 			if (sw !== 57344) throw statusError("bitcoin", sw);
-			if (round >= rounds) throw invalid$9("the device exceeded its client-command budget");
+			if (round >= rounds) throw invalidResponse("the device exceeded its client-command budget");
 			const response = await exchange(encodeCommand({
 				cla: 248,
 				ins: 1,
@@ -56194,7 +56456,7 @@ zoo`.split("\n"));
 	var OUT_BIP32_DERIVATION = 2;
 	var OUT_SCRIPT = 4;
 	var OUT_TAP_BIP32_DERIVATION = 7;
-	var invalid$8 = (message) => input(message);
+	var invalid$7 = (message) => input(message);
 	var equalBytes$2 = (a, b) => a.length === b.length && a.every((byte, i) => byte === b[i]);
 	var compareKeys = (a, b) => {
 		const av = new DataView(a.buffer, a.byteOffset, a.byteLength);
@@ -56210,7 +56472,7 @@ zoo`.split("\n"));
 		const sorted = [...kvs].sort((x, y) => compareKeys(x.key, y.key));
 		let prev;
 		for (const kv of sorted) {
-			if (prev !== void 0 && equalBytes$2(prev, kv.key)) throw invalid$8("a PSBT map has a duplicate key");
+			if (prev !== void 0 && equalBytes$2(prev, kv.key)) throw invalid$7("a PSBT map has a duplicate key");
 			prev = kv.key;
 		}
 		return sorted;
@@ -56218,14 +56480,14 @@ zoo`.split("\n"));
 	/** A CompactSize-encoded number stored as a standalone value (inputCount/outputCount). */
 	var countValue = (global, type) => {
 		const hit = global.find((kv) => kv.key.length === 1 && kv.key[0] === type);
-		if (hit === void 0) throw invalid$8("the PSBTv2 global map lacks a required count field");
+		if (hit === void 0) throw invalid$7("the PSBTv2 global map lacks a required count field");
 		try {
 			const reader = new Reader(hit.value);
 			const count = reader.varint();
 			reader.end();
 			return count;
 		} catch (_unused) {
-			throw invalid$8("a PSBTv2 count field is not a varint");
+			throw invalid$7("a PSBTv2 count field is not a varint");
 		}
 	};
 	/** Split the raw `psbt‖…‖0x00` stream into maps; every malformed byte is `invalid-input`. */
@@ -56233,7 +56495,7 @@ zoo`.split("\n"));
 		const reader = new Reader(v2);
 		const maps = [];
 		try {
-			if (!equalBytes$2(reader.bytes(5), MAGIC)) throw invalid$8("the PSBTv2 stream has no magic prefix");
+			if (!equalBytes$2(reader.bytes(5), MAGIC)) throw invalid$7("the PSBTv2 stream has no magic prefix");
 			let map = [];
 			while (reader.remaining > 0) {
 				const keyLength = reader.varint();
@@ -56249,13 +56511,13 @@ zoo`.split("\n"));
 					value: reader.bytes(valueLength)
 				});
 			}
-			if (map.length > 0) throw invalid$8("the last PSBT map is not terminated");
+			if (map.length > 0) throw invalid$7("the last PSBT map is not terminated");
 		} catch (error) {
 			if (error instanceof LedgerError && error.code === "invalid-input") throw error;
-			throw invalid$8("the PSBTv2 stream is malformed");
+			throw invalid$7("the PSBTv2 stream is malformed");
 		}
 		const [global] = maps;
-		if (global === void 0) throw invalid$8("the PSBTv2 stream has no global map");
+		if (global === void 0) throw invalid$7("the PSBTv2 stream has no global map");
 		return {
 			maps,
 			global: sortMap(global)
@@ -56284,7 +56546,7 @@ zoo`.split("\n"));
 				disableScriptCheck: true
 			}).toPSBT(2);
 		} catch (_unused2) {
-			throw invalid$8("the PSBT does not decode or cannot be expressed as version 2");
+			throw invalid$7("the PSBT does not decode or cannot be expressed as version 2");
 		}
 	};
 	function psbtV2Maps(psbt) {
@@ -56297,7 +56559,7 @@ zoo`.split("\n"));
 		const { maps, global } = parsed !== void 0 && versionOf(parsed.global) === 2 ? parsed : splitMaps(toV2(psbt));
 		const inputCount = countValue(global, KEY_INPUT_COUNT);
 		const outputCount = countValue(global, KEY_OUTPUT_COUNT);
-		if (maps.length !== 1 + inputCount + outputCount) throw invalid$8("the PSBTv2 map count does not match its global counts");
+		if (maps.length !== 1 + inputCount + outputCount) throw invalid$7("the PSBTv2 map count does not match its global counts");
 		return {
 			global,
 			inputs: maps.slice(1, 1 + inputCount).map(sortMap),
@@ -56388,7 +56650,6 @@ zoo`.split("\n"));
 		"wpkh(@0/**)": "btc.bip84",
 		"tr(@0/**)": "btc.bip86"
 	};
-	var invalid$7 = (message) => new LedgerError("invalid-response", message);
 	var concat$2 = (...parts) => {
 		const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
 		let offset = 0;
@@ -56401,7 +56662,7 @@ zoo`.split("\n"));
 	var equalBytes$1 = (a, b) => a.length === b.length && a.every((byte, i) => byte === b[i]);
 	var PRINTABLE = (byte) => byte >= 32 && byte <= 126;
 	var asciiReply = (data) => {
-		if (!data.every(PRINTABLE)) throw invalid$7("a response string is not printable ASCII");
+		if (!data.every(PRINTABLE)) throw invalidResponse("a response string is not printable ASCII");
 		return new TextDecoder().decode(data);
 	};
 	var command$2 = (ins, data) => ({
@@ -56413,8 +56674,8 @@ zoo`.split("\n"));
 	});
 	/** `E1 05 00 01` → the 4-byte master fingerprint (doc/bitcoin.md GET_MASTER_FINGERPRINT). */
 	async function btcMasterFingerprint(exchange) {
-		const data = await transmit(exchange, "bitcoin", command$2(INS_GET_MASTER_FINGERPRINT, /* @__PURE__ */ new Uint8Array(0)));
-		if (data.length !== 4) throw invalid$7("the master fingerprint is not 4 bytes");
+		const data = await transmit(exchange, "bitcoin", command$2(INS_GET_MASTER_FINGERPRINT, EMPTY$1));
+		if (data.length !== 4) throw invalidResponse("the master fingerprint is not 4 bytes");
 		return Uint8Array.from(data);
 	}
 	/**
@@ -56430,10 +56691,10 @@ zoo`.split("\n"));
 			try {
 				return HDKey$1.fromExtendedKey(xpub, MAINNET_BIP32);
 			} catch (_unused) {
-				throw invalid$7("the extended pubkey does not decode");
+				throw invalidResponse("the extended pubkey does not decode");
 			}
 		})();
-		if (key.depth !== path.length || key.index !== last) throw invalid$7("the extended pubkey does not match the requested path");
+		if (key.depth !== path.length || key.index !== last) throw invalidResponse("the extended pubkey does not match the requested path");
 		return xpub;
 	}
 	/** The local address for `policy` at `change`/`index` — the device reply must equal it. */
@@ -56454,7 +56715,7 @@ zoo`.split("\n"));
 		knownWalletPolicy(known, policy);
 		const { data } = await interact$1(exchange, command$2(INS_GET_WALLET_ADDRESS, concat$2(Uint8Array.of(display ? 1 : 0), policyId(policy), /* @__PURE__ */ new Uint8Array(32), Uint8Array.of(change), u32(index))), known, maxRounds(known));
 		const address = asciiReply(data);
-		if (address !== expected) throw invalid$7("the device address does not match the policy key");
+		if (address !== expected) throw invalidResponse("the device address does not match the policy key");
 		return address;
 	}
 	/**
@@ -56510,7 +56771,7 @@ zoo`.split("\n"));
 				const [tweaked] = taprootTweakPubkey(internal, /* @__PURE__ */ new Uint8Array());
 				if (equalBytes$1(tweaked, pubkey)) return;
 			}
-			throw invalid$7("the yielded pubkey does not belong to the wallet policy");
+			throw invalidResponse("the yielded pubkey does not belong to the wallet policy");
 		}
 		for (const { key, value } of kvs) {
 			if (key.length !== 34 || key[0] !== PSBT_IN_BIP32_DERIVATION || !equalBytes$1(key.subarray(1), pubkey)) continue;
@@ -56519,7 +56780,7 @@ zoo`.split("\n"));
 			const expected = policyChild(derivation.path, parsed, false);
 			if (expected !== void 0 && equalBytes$1(expected, pubkey)) return;
 		}
-		throw invalid$7("the yielded pubkey does not belong to the wallet policy");
+		throw invalidResponse("the yielded pubkey does not belong to the wallet policy");
 	};
 	/**
 	* One YIELD item: `varint tagOrInput ‖ u8 pubkeyAugmLen ‖ pubkeyAugm ‖ signature` (doc/bitcoin.md
@@ -56530,18 +56791,18 @@ zoo`.split("\n"));
 	var parseYield = (item, inputs) => {
 		const reader = new Reader(item);
 		const index = reader.varint();
-		if (index > 65535) throw invalid$7("a yielded tag is not a signature under a default policy");
+		if (index > 65535) throw invalidResponse("a yielded tag is not a signature under a default policy");
 		const kvs = inputs[index];
-		if (kvs === void 0) throw invalid$7("a yielded input index is out of range");
+		if (kvs === void 0) throw invalidResponse("a yielded input index is out of range");
 		const pubkey = reader.bytes(reader.u8());
 		const signature = reader.rest();
 		reader.end();
-		if (pubkey.length === 64) throw invalid$7("tapscript signatures are not supported");
+		if (pubkey.length === 64) throw invalidResponse("tapscript signatures are not supported");
 		if (pubkey.length === 33) {
 			try {
 				secp256k1.Signature.fromBytes(signature.subarray(0, -1), "der");
 			} catch (_unused3) {
-				throw invalid$7("the yielded ECDSA signature is not DER plus a sighash byte");
+				throw invalidResponse("the yielded ECDSA signature is not DER plus a sighash byte");
 			}
 			return {
 				input: index,
@@ -56551,7 +56812,7 @@ zoo`.split("\n"));
 			};
 		}
 		if (pubkey.length === 32) {
-			if (signature.length !== 64 && signature.length !== 65) throw invalid$7("the yielded taproot signature is not 64 or 65 bytes");
+			if (signature.length !== 64 && signature.length !== 65) throw invalidResponse("the yielded taproot signature is not 64 or 65 bytes");
 			return {
 				input: index,
 				pubkey,
@@ -56559,7 +56820,7 @@ zoo`.split("\n"));
 				kvs
 			};
 		}
-		throw invalid$7("the yielded pubkey is not 32 or 33 bytes");
+		throw invalidResponse("the yielded pubkey is not 32 or 33 bytes");
 	};
 	/**
 	* `E1 04 00 01` — the merkleized global/input/output map commitments plus `policyId ‖ 32×00`
@@ -56585,7 +56846,7 @@ zoo`.split("\n"));
 		for (const item of yielded) {
 			const yield1 = parseYield(item, maps.inputs);
 			const tag = `${String(yield1.input)}:${bytesToHex$5(yield1.pubkey)}`;
-			if (seen.has(tag)) throw invalid$7("a signature was yielded twice for the same input and key");
+			if (seen.has(tag)) throw invalidResponse("a signature was yielded twice for the same input and key");
 			seen.add(tag);
 			ownKey(yield1.kvs, yield1.pubkey, parsed);
 			out.push({
@@ -56607,16 +56868,15 @@ zoo`.split("\n"));
 		const known = newKnown();
 		knownList(known, chunks);
 		const { data } = await interact$1(exchange, command$2(INS_SIGN_MESSAGE$1, concat$2(encodePath(path, MAX_PATH_DEPTH$3), varint(message.length), merkleRoot(chunks.map((c) => leafHash(c))))), known, maxRounds(known));
-		if (data.length !== 65) throw invalid$7("the message signature is not 65 bytes");
+		if (data.length !== 65) throw invalidResponse("the message signature is not 65 bytes");
 		const [header] = data;
-		if (header !== 31 && header !== 32) throw invalid$7("the message signature header is invalid");
+		if (header !== 31 && header !== 32) throw invalidResponse("the message signature header is invalid");
 		return {
 			header,
 			signature: data.subarray(1)
 		};
 	}
 	// packages/wallet-kernel/src/modules/signers/ledger/protocol/ethereum.ts
-	init_secp256k1();
 	init_utils$2();
 	init_objectSpread2();
 	var CLA$2 = 224;
@@ -56628,6 +56888,9 @@ zoo`.split("\n"));
 	var INS_SIGN_EIP_712_MESSAGE = 12;
 	var INS_EIP712_STRUCT_DEF = 26;
 	var INS_EIP712_STRUCT_IMPL = 28;
+	var INS_EIP712_FILTERING = 30;
+	var INS_PROVIDE_OPERATION_INFO = 38;
+	var INS_PROVIDE_OPERATION_FIELD = 40;
 	var P1_CONFIRM$2 = 1;
 	var P1_NON_CONFIRM = 0;
 	var P1_FIRST$1 = 0;
@@ -56638,6 +56901,7 @@ zoo`.split("\n"));
 	var P2_IMPL_NAME = 0;
 	var P2_IMPL_ARRAY = 15;
 	var P2_IMPL_FIELD = 255;
+	var P2_FILTER_MESSAGE_INFO = 15;
 	var P1_DEF_COMPLETE = 0;
 	var P1_IMPL_PARTIAL = 1;
 	var P1_IMPL_COMPLETE = 0;
@@ -56653,17 +56917,9 @@ zoo`.split("\n"));
 		p2,
 		data
 	});
-	/** Validates a 65-byte uncompressed key and returns its 33-byte compressed form. */
-	var secp256k1Compressed = (bytes) => {
-		try {
-			return secp256k1.Point.fromBytes(bytes).toBytes(true);
-		} catch (_unused) {
-			throw new LedgerError("invalid-response", "the returned key is not a secp256k1 point");
-		}
-	};
 	/** `r ‖ s` from a 65-byte `v ‖ r ‖ s` reply; parity is recovered when the document is assembled. */
 	var rsSignature = (data) => {
-		if (data.length !== 65) throw new LedgerError("invalid-response", "signature reply is not 65 bytes");
+		if (data.length !== 65) throw invalidResponse("signature reply is not 65 bytes");
 		return data.subarray(1, 65);
 	};
 	/**
@@ -56673,20 +56929,20 @@ zoo`.split("\n"));
 	var publicNodeReply$1 = (data, chainCode) => {
 		const reader = new Reader(data);
 		const uncompressed = reader.lv();
-		if (uncompressed.length !== 65 || uncompressed[0] !== 4) throw new LedgerError("invalid-response", "ethereum public key is not a 65-byte point");
+		if (uncompressed.length !== 65 || uncompressed[0] !== 4) throw invalidResponse("ethereum public key is not a 65-byte point");
 		const publicKey = secp256k1Compressed(uncompressed);
 		const ascii = reader.lv();
-		if (ascii.length !== 40) throw new LedgerError("invalid-response", "ethereum address is not 40 hex characters");
+		if (ascii.length !== 40) throw invalidResponse("ethereum address is not 40 hex characters");
 		let hexAddress;
 		try {
 			hexAddress = new TextDecoder("ascii", { fatal: true }).decode(ascii);
-		} catch (_unused2) {
-			throw new LedgerError("invalid-response", "ethereum address is not ASCII");
+		} catch (_unused) {
+			throw invalidResponse("ethereum address is not ASCII");
 		}
 		const code = chainCode ? reader.bytes(32) : void 0;
 		reader.end();
 		const address = evmAddressFromPublicKey(uncompressed);
-		if (hexAddress.toLowerCase() !== address.slice(2).toLowerCase()) throw new LedgerError("invalid-response", "the address does not match the public key");
+		if (hexAddress.toLowerCase() !== address.slice(2).toLowerCase()) throw invalidResponse("the address does not match the public key");
 		return _objectSpread2({
 			publicKey,
 			address
@@ -56703,7 +56959,7 @@ zoo`.split("\n"));
 	/** `INS_02` (P2 `0x01`) → the compressed key plus the 32-byte BIP-32 chain code (doc/apdu.md). */
 	async function ethPublicNode(exchange, keyPath) {
 		const { publicKey, chainCode } = publicNodeReply$1(await transmit(exchange, "ethereum", command$1(INS_GET_PUBLIC_KEY$1, P1_NON_CONFIRM, 1, encodePath(keyPath, MAX_PATH_DEPTH$2))), true);
-		if (chainCode === void 0) throw new LedgerError("invalid-response", "ethereum reply carries no chain code");
+		if (chainCode === void 0) throw invalidResponse("ethereum reply carries no chain code");
 		return {
 			publicKey,
 			chainCode
@@ -56794,10 +57050,10 @@ zoo`.split("\n"));
 		for (let offset = 0; offset < payload.length; offset += chunkSize) chunks.push(payload.subarray(offset, offset + chunkSize));
 		return chunks;
 	};
-	/** Splits `payload` into ≤255 chunks: first `P1 0x00`, continuations `P1 0x80` (apdu_constants.h). */
-	var chunked = (ins, payload) => {
+	/** Splits `payload` into ≤255 chunks with caller-supplied first/continuation P1 values. */
+	var chunked = (ins, payload, first, more) => {
 		const commands = [];
-		for (let offset = 0; offset < payload.length; offset += CHUNK$3) commands.push(command$1(ins, offset === 0 ? P1_FIRST$1 : P1_MORE$1, 0, payload.subarray(offset, offset + CHUNK$3)));
+		for (let offset = 0; offset < payload.length; offset += CHUNK$3) commands.push(command$1(ins, offset === 0 ? first : more, 0, payload.subarray(offset, offset + CHUNK$3)));
 		return commands;
 	};
 	/** `INS_0A` PROVIDE ERC 20 TOKEN INFORMATION (`E0 0A 00 00`, doc/apdu.md); reply is the token index. */
@@ -56817,6 +57073,31 @@ zoo`.split("\n"));
 		if (first === void 0 || first < 1 || first >= 128 && first < 192) throw input("transaction is neither typed nor a legacy RLP list");
 		return rsSignature(await transmitChunks(exchange, "ethereum", safeChunk(encodePath(keyPath, MAX_PATH_DEPTH$2), unsigned).map((data, i) => command$1(INS_SIGN$1, i === 0 ? P1_FIRST$1 : P1_MORE$1, 0, data))));
 	}
+	var gcsChunked = (ins, struct) => {
+		const payload = new Uint8Array(2 + struct.length);
+		payload.set(u16(struct.length));
+		payload.set(struct, 2);
+		return chunked(ins, payload, 1, 0);
+	};
+	async function ethSignCalldataTransaction(exchange, keyPath, unsigned, binding) {
+		const descriptor = binding.calldata;
+		if (descriptor === void 0) throw input("missing calldata descriptor");
+		const expectEmpty = async (commands) => {
+			if ((await transmitChunks(exchange, "ethereum", commands)).length > 0) throw invalidResponse("a provisioning step returned data");
+		};
+		await expectEmpty(safeChunk(encodePath(keyPath, MAX_PATH_DEPTH$2), unsigned).map((data, index) => command$1(INS_SIGN$1, index === 0 ? P1_FIRST$1 : P1_MORE$1, 1, data)));
+		await expectEmpty([{
+			cla: 176,
+			ins: 6,
+			p1: 11,
+			p2: 0,
+			data: descriptor.certificate
+		}]);
+		await expectEmpty(gcsChunked(INS_PROVIDE_OPERATION_INFO, descriptor.info));
+		for (const payload of binding.tokens) await ethProvideTokenInformation(exchange, payload);
+		for (const field of descriptor.fields) await expectEmpty(gcsChunked(INS_PROVIDE_OPERATION_FIELD, field));
+		return rsSignature(await transmit(exchange, "ethereum", command$1(INS_SIGN$1, P1_NON_CONFIRM, 2, EMPTY$1)));
+	}
 	/** `INS_08` — `path ‖ u32 length ‖ message`, streamed in ≤255-byte chunks. */
 	async function ethSignPersonalMessage(exchange, keyPath, message) {
 		if (message.length > 4294967295) throw input("message exceeds the u32 length field");
@@ -56825,7 +57106,7 @@ zoo`.split("\n"));
 		payload.set(path);
 		payload.set(u32(message.length), path.length);
 		payload.set(message, path.length + 4);
-		return rsSignature(await transmitChunks(exchange, "ethereum", chunked(INS_SIGN_PERSONAL_MESSAGE$1, payload)));
+		return rsSignature(await transmitChunks(exchange, "ethereum", chunked(INS_SIGN_PERSONAL_MESSAGE$1, payload, P1_FIRST$1, P1_MORE$1)));
 	}
 	/** Atomic EIP-712 type keys — eip712_v1_commands.c + utils.ts EIP712_TYPE_PROPERTIES. */
 	var TYPE_KEYS = {
@@ -56926,7 +57207,7 @@ zoo`.split("\n"));
 			case "number":
 			case "string": try {
 				return BigInt(value);
-			} catch (_unused3) {
+			} catch (_unused2) {
 				return;
 			}
 			default: return;
@@ -56984,7 +57265,7 @@ zoo`.split("\n"));
 	*/
 	var implFieldCommands = (encoded) => {
 		const payload = new Uint8Array(2 + encoded.length);
-		new DataView(payload.buffer).setUint16(0, encoded.length);
+		payload.set(u16(encoded.length));
 		payload.set(encoded, 2);
 		const commands = [];
 		for (let offset = 0; offset < payload.length; offset += CHUNK$3) {
@@ -56993,30 +57274,53 @@ zoo`.split("\n"));
 		}
 		return commands;
 	};
-	/** `Object.entries` comparator matching `Object.keys(types).sort()` ordering. */
-	var byTypeName = ([a], [b]) => a < b ? -1 : a > b ? 1 : 0;
 	/**
 	* `INS_0C` full mode (`P2 0x01`) — sends all struct definitions (types sorted alphabetically, as
 	* hw-app-eth does to keep the schema hash stable), then the EIP712Domain and primaryType
 	* implementations, then the signing path. Sends no filters: on the pinned app that leaves the BASIC
 	* filtering mode, which requires the blind-signing setting to sign.
 	*/
-	async function ethSignTypedData(exchange, keyPath, typedData) {
+	async function ethSignTypedData(exchange, keyPath, typedData, binding) {
+		var _binding$joinTokens;
 		const { types, primaryType, domain, message } = typedData;
 		if (types[primaryType] === void 0) throw input("primary type is not declared in types");
 		const path = encodePath(keyPath, MAX_PATH_DEPTH$2);
 		const commands = [];
-		for (const [typeName, fields] of Object.entries(types).sort(byTypeName)) {
+		for (const [typeName, fields] of Object.entries(types).sort(([a], [b]) => typedDataTypeOrder(a, b))) {
 			commands.push(command$1(INS_EIP712_STRUCT_DEF, P1_DEF_COMPLETE, P2_DEF_NAME, utf8$1(typeName)));
 			for (const field of fields) commands.push(command$1(INS_EIP712_STRUCT_DEF, P1_DEF_COMPLETE, P2_DEF_FIELD, structFieldDefinition(field.name, field.type)));
 		}
-		const implFields = (structName, value, depth) => {
+		const filtering = binding === null || binding === void 0 ? void 0 : binding.typedData;
+		if (filtering !== void 0) commands.push(command$1(INS_EIP712_FILTERING, 0, 0, EMPTY$1));
+		const filterState = filtering === void 0 ? void 0 : {
+			joinTokens: new Map(((_binding$joinTokens = binding === null || binding === void 0 ? void 0 : binding.joinTokens) !== null && _binding$joinTokens !== void 0 ? _binding$joinTokens : []).map((j) => [j.join, j.payload])),
+			sent: /* @__PURE__ */ new Set(),
+			placed: 0
+		};
+		const emitAtomic = (t, value, fieldPath) => {
+			if (filterState !== void 0 && filtering !== void 0 && fieldPath !== void 0) {
+				const filter = filtering.filters.find((f) => f.path === fieldPath);
+				if (filter !== void 0) {
+					var _filter$data$;
+					const join = filter.kind === 253 ? filter.data[0] : filter.kind === 254 ? filter.data[1 + ((_filter$data$ = filter.data[0]) !== null && _filter$data$ !== void 0 ? _filter$data$ : 0)] : void 0;
+					const payload = join === void 0 ? void 0 : filterState.joinTokens.get(join);
+					if (payload !== void 0 && !filterState.sent.has(payload)) {
+						filterState.sent.add(payload);
+						commands.push(command$1(INS_PROVIDE_ERC20_TOKEN_INFORMATION, 0, 0, payload));
+					}
+					commands.push(command$1(INS_EIP712_FILTERING, 0, filter.kind, filter.data));
+					filterState.placed += 1;
+				}
+			}
+			commands.push(...implFieldCommands(encodeFieldValue(t, value)));
+		};
+		const implFields = (structName, value, depth, prefix) => {
 			if (depth > 32) throw input("EIP-712 nesting exceeds the depth bound");
 			const fields = types[structName];
 			if (fields === void 0) throw input(`undeclared EIP-712 struct ${JSON.stringify(structName)}`);
-			for (const field of fields) implValue(destructType(field.type), value[field.name], depth);
+			for (const field of fields) implValue(destructType(field.type), value[field.name], depth, prefix === void 0 ? void 0 : `${prefix}${field.name}`);
 		};
-		const implValue = (t, value, depth) => {
+		const implValue = (t, value, depth, fieldPath) => {
 			if (t.arrays.length > 0) {
 				const [level, ...rest] = t.arrays;
 				if (!Array.isArray(value)) throw input("EIP-712 array field is not an array");
@@ -57027,31 +57331,36 @@ zoo`.split("\n"));
 					name: t.name,
 					size: t.size,
 					arrays: rest
-				}, entry, depth + 1);
+				}, entry, depth + 1, void 0);
 				return;
 			}
 			if (!ATOMIC.has(t.name)) {
 				if (!isRecord(value)) throw input("EIP-712 struct field is not an object");
-				implFields(t.name, value, depth + 1);
+				implFields(t.name, value, depth + 1, fieldPath === void 0 ? void 0 : `${fieldPath}.`);
 				return;
 			}
-			commands.push(...implFieldCommands(encodeFieldValue(t, value)));
+			emitAtomic(t, value, fieldPath);
 		};
 		commands.push(command$1(INS_EIP712_STRUCT_IMPL, P1_IMPL_COMPLETE, P2_IMPL_NAME, utf8$1("EIP712Domain")));
 		const domainFields = types["EIP712Domain"];
 		if (domainFields === void 0) throw input("types has no EIP712Domain");
-		for (const field of domainFields) implValue(destructType(field.type), domain[field.name], 0);
+		for (const field of domainFields) implValue(destructType(field.type), domain[field.name], 0, void 0);
+		if (filtering !== void 0) commands.push(command$1(INS_EIP712_FILTERING, 0, P2_FILTER_MESSAGE_INFO, filtering.info));
 		commands.push(command$1(INS_EIP712_STRUCT_IMPL, P1_IMPL_COMPLETE, P2_IMPL_NAME, utf8$1(primaryType)));
-		implFields(primaryType, message, 0);
+		implFields(primaryType, message, 0, filterState === void 0 ? void 0 : "");
+		if (filterState !== void 0 && filterState.placed !== (filtering === null || filtering === void 0 ? void 0 : filtering.filters.length)) throw input("a typed-data filter path is never impl'd");
 		commands.push(command$1(INS_SIGN_EIP_712_MESSAGE, P1_NON_CONFIRM, P2_EIP712_V1_IMPLEM, path));
-		return rsSignature(await transmitChunks(exchange, "ethereum", commands));
+		const last = commands.at(-1);
+		if (last === void 0) throw input("empty command sequence");
+		for (const cmd of commands.slice(0, -1)) if ((await transmit(exchange, "ethereum", cmd)).length !== (cmd.ins === INS_PROVIDE_ERC20_TOKEN_INFORMATION ? 1 : 0)) throw invalidResponse("an intermediate chunk returned unexpected data");
+		return rsSignature(await transmit(exchange, "ethereum", last));
 	}
 	/**
 	* `INS_06` — `flags ‖ major ‖ minor ‖ patch`; flags bit 0 is APP_FLAG_DATA_ALLOWED, the "Blind
 	* signing" setting (src/apdu_constants.h).
 	*/
 	async function ethConfiguration(exchange) {
-		const reader = new Reader(await transmit(exchange, "ethereum", command$1(INS_GET_APP_CONFIGURATION$2, 0, 0, /* @__PURE__ */ new Uint8Array(0))));
+		const reader = new Reader(await transmit(exchange, "ethereum", command$1(INS_GET_APP_CONFIGURATION$2, 0, 0, EMPTY$1)));
 		const flags = reader.u8();
 		const major = reader.u8();
 		const minor = reader.u8();
@@ -57096,17 +57405,17 @@ zoo`.split("\n"));
 	});
 	/** Exactly 64 bytes of ed25519 signature, or invalid-response. */
 	var signature64$1 = (data) => {
-		if (data.length !== 64) throw new LedgerError("invalid-response", "solana signature is not 64 bytes");
+		if (data.length !== 64) throw invalidResponse("solana signature is not 64 bytes");
 		return data;
 	};
 	/** `INS_05` → the 32-byte ed25519 public key, validated to decode as a curve point. */
 	async function solanaAddress(exchange, keyPath, display) {
 		const data = await transmit(exchange, "solana", command(INS_GET_PUBKEY, display ? P1_CONFIRM$1 : 0, path(keyPath)));
-		if (data.length !== 32) throw new LedgerError("invalid-response", "solana public key is not 32 bytes");
+		if (data.length !== 32) throw invalidResponse("solana public key is not 32 bytes");
 		try {
 			ed25519.Point.fromBytes(data);
 		} catch (_unused) {
-			throw new LedgerError("invalid-response", "solana public key is not an ed25519 point");
+			throw invalidResponse("solana public key is not an ed25519 point");
 		}
 		return data;
 	}
@@ -57149,7 +57458,7 @@ zoo`.split("\n"));
 	* tx_check_enable` under HAVE_TRANSACTION_CHECKS, which the pinned tag does not define.
 	*/
 	async function solanaConfiguration(exchange) {
-		const reader = new Reader(await transmit(exchange, "solana", command(INS_GET_APP_CONFIGURATION$1, 0, /* @__PURE__ */ new Uint8Array(0))));
+		const reader = new Reader(await transmit(exchange, "solana", command(INS_GET_APP_CONFIGURATION$1, 0, EMPTY$1)));
 		const blindSigning = reader.u8() !== 0;
 		reader.u8();
 		const major = reader.u8();
@@ -57162,7 +57471,6 @@ zoo`.split("\n"));
 		};
 	}
 	// packages/wallet-kernel/src/modules/signers/ledger/protocol/tron.ts
-	init_secp256k1();
 	init_objectSpread2();
 	var CLA = 224;
 	var INS_GET_PUBLIC_KEY = 2;
@@ -57177,16 +57485,9 @@ zoo`.split("\n"));
 	var P1_LAST = 144;
 	var MAX_PATH_DEPTH = 10;
 	var CHUNK$1 = 255;
-	var secp256k1OnCurve = (bytes) => {
-		try {
-			return secp256k1.Point.fromBytes(bytes).toBytes(true);
-		} catch (_unused) {
-			throw new LedgerError("invalid-response", "the returned key is not a secp256k1 point");
-		}
-	};
 	/** `r ‖ s` from the app's 65-byte `r ‖ s ‖ v` signature; v is recovered when the tx is assembled. */
 	var signature = (data) => {
-		if (data.length !== 65) throw new LedgerError("invalid-response", "tron signature is not 65 bytes");
+		if (data.length !== 65) throw invalidResponse("tron signature is not 65 bytes");
 		return data.subarray(0, 64);
 	};
 	/**
@@ -57197,19 +57498,19 @@ zoo`.split("\n"));
 	var publicNodeReply = (data, chainCode) => {
 		const reader = new Reader(data);
 		const uncompressed = reader.lv();
-		if (uncompressed.length !== 65 || uncompressed[0] !== 4) throw new LedgerError("invalid-response", "tron public key is not a 65-byte point");
-		const publicKey = secp256k1OnCurve(uncompressed);
+		if (uncompressed.length !== 65 || uncompressed[0] !== 4) throw invalidResponse("tron public key is not a 65-byte point");
+		const publicKey = secp256k1Compressed(uncompressed);
 		const addressBytes = reader.lv();
-		if (addressBytes.length !== 34) throw new LedgerError("invalid-response", "tron address is not 34 base58 characters");
+		if (addressBytes.length !== 34) throw invalidResponse("tron address is not 34 base58 characters");
 		let address;
 		try {
 			address = new TextDecoder("ascii", { fatal: true }).decode(addressBytes);
-		} catch (_unused2) {
-			throw new LedgerError("invalid-response", "tron address is not ASCII");
+		} catch (_unused) {
+			throw invalidResponse("tron address is not ASCII");
 		}
 		const code = chainCode ? reader.bytes(32) : void 0;
 		reader.end();
-		if (address !== tronAddressFromPublicKey(uncompressed)) throw new LedgerError("invalid-response", "the address does not match the public key");
+		if (address !== tronAddressFromPublicKey(uncompressed)) throw invalidResponse("the address does not match the public key");
 		return _objectSpread2({
 			publicKey,
 			address
@@ -57238,7 +57539,7 @@ zoo`.split("\n"));
 			p2: 1,
 			data: encodePath(keyPath, MAX_PATH_DEPTH)
 		}), true);
-		if (chainCode === void 0) throw new LedgerError("invalid-response", "tron reply carries no chain code");
+		if (chainCode === void 0) throw invalidResponse("tron reply carries no chain code");
 		return {
 			publicKey,
 			chainCode
@@ -57309,7 +57610,7 @@ zoo`.split("\n"));
 			ins: INS_GET_APP_CONFIGURATION,
 			p1: 0,
 			p2: 0,
-			data: /* @__PURE__ */ new Uint8Array(0)
+			data: EMPTY$1
 		}));
 		const flags = reader.u8();
 		const major = reader.u8();
@@ -57476,12 +57777,12 @@ zoo`.split("\n"));
 	* Ledger signing: what the device is sent for one plan stage and the admission checks on what comes
 	* back. The device payload is always recomputed from the request — never trusted from the plan —
 	* and checked against the task digest (`expectDigest`) before any APDU leaves, so a kernel-side
-	* inconsistency fails closed. ERC-20 transfer/approve calldata with a descriptor binding exactly to
-	* the request sends that token descriptor before SIGN and needs no configuration read; other
-	* requests the device can only blind-sign first read the app's configuration: the required setting
-	* off means `blind-signing-disabled` before the device is even asked. Bitcoin PSBT yields are
-	* released only when they match the plan — the yielded input, the yielded key and the sighash byte
-	* must all agree, and yields outside the plan are ignored.
+	* inconsistency fails closed. A bound descriptor (ERC-20 token info, EIP-712 filters or generic
+	* calldata) is provisioned before SIGN and skips the configuration read; a request the device can
+	* only blind-sign first reads the app's configuration: the required setting off means
+	* `blind-signing-disabled` before the device is even asked. Bitcoin PSBT yields are released only
+	* when they match the plan — the yielded input, the yielded key and the sighash byte must all
+	* agree, and yields outside the plan are ignored.
 	*/
 	init_secp256k1();
 	init_sha2();
@@ -57500,9 +57801,10 @@ zoo`.split("\n"));
 			if (tx.type === "eip7702") integrity$2();
 			const preimage = evmSigningPreimage(tx);
 			expectDigest(keccak_256(preimage), task);
-			const bound = bindLedger(request, stage, context.descriptors);
+			const bound = bindLedger(request, stage, context.descriptors, context.intent);
 			if (context.display === "clear" && evmBlind(tx) && bound === void 0) integrity$2();
 			if (bound !== void 0) {
+				if (bound.calldata !== void 0) return call$4(async () => ethSignCalldataTransaction(exchange, task.path, preimage, bound));
 				for (const payload of bound.tokens) await call$4(async () => ethProvideTokenInformation(exchange, payload));
 				return call$4(async () => ethSignTransaction(exchange, task.path, preimage));
 			}
@@ -57517,8 +57819,12 @@ zoo`.split("\n"));
 				path: task.path,
 				publicKey: task.publicKey
 			}).tasks[0].digest, task);
-			if (!(await call$4(async () => ethConfiguration(exchange))).blindSigning) throw blind();
-			return call$4(async () => ethSignTypedData(exchange, task.path, parseTypedData(request.typedData).json));
+			const bound = bindLedger(request, stage, context.descriptors, context.intent);
+			if (context.display === "clear" && (bound === null || bound === void 0 ? void 0 : bound.typedData) === void 0) integrity$2();
+			if ((bound === null || bound === void 0 ? void 0 : bound.typedData) === void 0) {
+				if (!(await call$4(async () => ethConfiguration(exchange))).blindSigning) throw blind();
+			}
+			return call$4(async () => ethSignTypedData(exchange, task.path, parseTypedData(request.typedData).json, bound));
 		}
 		if (request.kind !== stage.kind) integrity$2();
 		const signData = request.kind === "evm.fiat24-session" ? utf8ToBytes$1(fiat24SessionMessage(networkChainId(request.network), request.tokenId, request.deadline)) : request.message;
@@ -62269,7 +62575,7 @@ zoo`.split("\n"));
 			const pin = pinAt(pins, record);
 			const prepared = await prepareApproval(ctx, request, materialOf(pin, pinBody(pins, record).confirmed), dek, op.acknowledgeUnconfirmed === true);
 			if (op.descriptors !== void 0 && device !== "ledger") throw new KernelError("invalid-input", "clear-signing descriptors are Ledger-only");
-			const display = driver.display(request, prepared.plan, header, op.descriptors);
+			const display = driver.display(request, prepared.plan, header, op.descriptors, prepared.prompt);
 			if (display === "unsupported") throw new KernelError("unsupported", "the device cannot sign this request");
 			const locale = promptLocale((_ctx$platform$keystor = (_ctx$platform$keystor2 = ctx.platform.keystore) === null || _ctx$platform$keystor2 === void 0 ? void 0 : _ctx$platform$keystor2.locale) !== null && _ctx$platform$keystor !== void 0 ? _ctx$platform$keystor : "en");
 			const shown = ctx.platform.keystore === void 0 ? void 0 : boundChainPrompt(locale, prepared.prompt, shrinkBound(PROMPT_BOUNDS[ctx.platform.keystore.platform], devicePromptLine(locale, display, device)));
@@ -62288,7 +62594,8 @@ zoo`.split("\n"));
 					stage,
 					pin,
 					display,
-					random: ctx.platform.random
+					random: ctx.platform.random,
+					intent: prepared.prompt
 				}, op.descriptors === void 0 ? {} : { descriptors: op.descriptors })))
 			}));
 		};

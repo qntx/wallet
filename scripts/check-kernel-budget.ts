@@ -53,8 +53,9 @@ const SIGNERS_FILES = signersFiles(resolve(ROOT, SIGNERS_MODULE)).toSorted();
 // owner decision 2026-11-24: accept the measured size; +3248 B when the onekey driver split into
 // per-operation files added module-boundary overhead, +798 B of prompt/dispatch drift since,
 // −7752 B when the Keystone btc and qr-hardware-call codecs moved to @qntx/ur 4.1.0);
-// budget from measurement with ≥ 5 % headroom
-const SIGNERS_BUDGET = 309_000;
+// budget 318 000 B by owner decision of 2026-11-29 (309 000 B before), raised for Ledger clear
+// signing — EIP-712 V1 filters and generic calldata descriptors (311 059 B with the filters alone)
+const SIGNERS_BUDGET = 318_000;
 /** Breakdown lines printed every run: shared core files first, then one line per driver dir. */
 const SIGNERS_GROUPS = ["keystone", "ledger", "onekey"];
 

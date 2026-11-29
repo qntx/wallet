@@ -13,8 +13,7 @@ import { bytesToHex } from "@noble/hashes/utils.js";
 
 import type { Command, Exchange } from "../apdu.ts";
 import { decodeResponse, encodeCommand } from "../apdu.ts";
-import { input, Reader, varint } from "../bytes.ts";
-import { LedgerError } from "../errors.ts";
+import { EMPTY, input, invalidResponse, Reader, varint } from "../bytes.ts";
 import { statusError } from "../status.ts";
 import { leafHash, merkleProof, merkleRoot } from "./merkle.ts";
 import type { BitcoinPolicy } from "./policy.ts";
@@ -88,8 +87,6 @@ export const maxRounds = (known: Known): number => {
   return 8 + 6 * (known.preimages.size + cost);
 };
 
-const invalid = (message: string): LedgerError => new LedgerError("invalid-response", message);
-
 const concat = (...parts: ReadonlyArray<Uint8Array>): Uint8Array => {
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
   let offset = 0;
@@ -113,10 +110,10 @@ type State = {
 // CCMD_YIELD — the payload is opaque here; the SIGN_PSBT caller parses it strictly.
 const yieldCommand = (state: State, request: Uint8Array): Uint8Array => {
   if (request.length === 0) {
-    throw invalid("YIELD carries no data");
+    throw invalidResponse("YIELD carries no data");
   }
   state.yielded.push(Uint8Array.from(request));
-  return new Uint8Array(0);
+  return EMPTY;
 };
 
 // CCMD_GET_PREIMAGE — `00 ‖ hash32` → `varint len ‖ u8 b ‖ first b bytes`, b maximal so the reply
@@ -124,13 +121,13 @@ const yieldCommand = (state: State, request: Uint8Array): Uint8Array => {
 const preimageCommand = (state: State, request: Uint8Array): Uint8Array => {
   const reader = new Reader(request);
   if (reader.u8() !== 0x00) {
-    throw invalid("GET_PREIMAGE request version is not 0");
+    throw invalidResponse("GET_PREIMAGE request version is not 0");
   }
   const hash = reader.bytes(32);
   reader.end();
   const preimage = state.known.preimages.get(bytesToHex(hash));
   if (preimage === undefined) {
-    throw invalid("GET_PREIMAGE asked for an unknown hash");
+    throw invalidResponse("GET_PREIMAGE asked for an unknown hash");
   }
   const count = varint(preimage.length);
   const payload = Math.min(255 - count.length - 1, preimage.length);
@@ -150,13 +147,13 @@ const leafProofCommand = (state: State, request: Uint8Array): Uint8Array => {
   reader.end();
   const tree = state.known.trees.get(root);
   if (tree === undefined) {
-    throw invalid("GET_MERKLE_LEAF_PROOF asked for an unknown root");
+    throw invalidResponse("GET_MERKLE_LEAF_PROOF asked for an unknown root");
   }
   if (size !== tree.length || index >= size) {
-    throw invalid("GET_MERKLE_LEAF_PROOF size or index is out of range");
+    throw invalidResponse("GET_MERKLE_LEAF_PROOF size or index is out of range");
   }
   if (state.queue.length > 0) {
-    throw invalid("GET_MERKLE_LEAF_PROOF arrived with a pending queue");
+    throw invalidResponse("GET_MERKLE_LEAF_PROOF arrived with a pending queue");
   }
   const proof = merkleProof(tree, index);
   const answer = Math.min(Math.floor((255 - 32 - 1 - 1) / 32), proof.length);
@@ -180,10 +177,10 @@ const leafIndexCommand = (state: State, request: Uint8Array): Uint8Array => {
   reader.end();
   const tree = state.known.trees.get(root);
   if (tree === undefined) {
-    throw invalid("GET_MERKLE_LEAF_INDEX asked for an unknown root");
+    throw invalidResponse("GET_MERKLE_LEAF_INDEX asked for an unknown root");
   }
   if (state.queue.length > 0) {
-    throw invalid("GET_MERKLE_LEAF_INDEX arrived with a pending queue");
+    throw invalidResponse("GET_MERKLE_LEAF_INDEX arrived with a pending queue");
   }
   const index = tree.findIndex((hash) => equalBytes(hash, leaf));
   return concat(Uint8Array.of(index === -1 ? 0 : 1), varint(Math.max(index, 0)));
@@ -193,11 +190,11 @@ const leafIndexCommand = (state: State, request: Uint8Array): Uint8Array => {
 // elements as fit in 255 bytes (clientCommands.ts GetMoreElementsCommand).
 const moreElementsCommand = (state: State, request: Uint8Array): Uint8Array => {
   if (request.length > 0) {
-    throw invalid("GET_MORE_ELEMENTS carries trailing bytes");
+    throw invalidResponse("GET_MORE_ELEMENTS carries trailing bytes");
   }
   const [first] = state.queue;
   if (first === undefined) {
-    throw invalid("GET_MORE_ELEMENTS has an empty queue");
+    throw invalidResponse("GET_MORE_ELEMENTS has an empty queue");
   }
   const count = Math.min(Math.floor(253 / first.length), state.queue.length);
   const returned = state.queue.splice(0, count);
@@ -219,7 +216,7 @@ const dispatch = (state: State, request: Uint8Array): Uint8Array => {
     case 0xa0:
       return moreElementsCommand(state, rest);
     default:
-      throw invalid("unknown client command code");
+      throw invalidResponse("unknown client command code");
   }
 };
 
@@ -246,7 +243,7 @@ export async function interact(
       throw statusError("bitcoin", sw);
     }
     if (round >= rounds) {
-      throw invalid("the device exceeded its client-command budget");
+      throw invalidResponse("the device exceeded its client-command budget");
     }
     const answer = dispatch(state, data);
     // oxlint-disable-next-line eslint/no-await-in-loop -- rounds are sequential on one link
