@@ -42,6 +42,7 @@ describe("WalletEngine.history", () => {
         verifyEvent,
         weblnAlias: "test",
         lightningMaxFee: () => 0,
+        depositMaxFee: () => 5000,
         wallet,
         sparkNetwork: "regtest",
         fetch: async () => Promise.reject(new Error("offline")),

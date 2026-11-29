@@ -94,6 +94,7 @@ export async function engineSmoke(): Promise<void> {
       now: () => Date.now(),
       weblnAlias: "qntx-smoke",
       lightningMaxFee: () => 0,
+      depositMaxFee: () => 5000,
       logger: { warn: (message) => warnings.push(message) },
       publicStore: createMemoryPublicStore(),
       openStore: async () => Promise.resolve(createMemoryEngineStore()),

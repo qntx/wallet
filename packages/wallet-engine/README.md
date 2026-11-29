@@ -36,6 +36,7 @@ const engine = createWalletEngine({
   now: () => Date.now(),
   weblnAlias: "Example",
   lightningMaxFee: (amountSats) => Math.max(10, Math.floor(amountSats / 100)),
+  depositMaxFee: (amountSats) => Math.max(100, Math.floor(amountSats / 50)),
   logger: { warn: (message, error) => console.warn(message, error) },
   openStore: async () =>
     openIndexedDbEngineStore({
@@ -136,7 +137,12 @@ the package root.
   the Spark operator (after unlock, then on a backed-off poll) and lists them in
   `SparkAccountState.payments` and in `engine.history` until they settle or fail. Cooperative
   exits take `amountSats` (what arrives at the Bitcoin address, the debit adds the quoted fee)
-  and require `maxFeeSats`.
+  and require `maxFeeSats`. L1 receives use the account's reusable static deposit address
+  (`engine.spark.depositAddress`); the engine scans the operator's unclaimed-UTXO listing,
+  reports it in `SparkAccountState.deposits` and claims each UTXO automatically when the SSP fee
+  is within `depositMaxFee`. A UTXO whose quote exceeds that cap stays listed with
+  `errorCategory`; after the user consents to the fee, `engine.spark.claimDeposit(ref, { txid,
+  vout, maxFeeSats })` claims it.
 - `engine.accounts` — wallets and account groups, selection, names,
   hidden groups, Spark group discovery and social identity bindings.
 - `engine.watch` — watch-only accounts: `add`, `rename`, `remove`, `list` and per-network
@@ -209,6 +215,24 @@ before signing, and broadcast re-reads it again whenever the signature took long
 The engine store from `@qntx/wallet-engine/idb` names rows by a keyed hash of the collection and
 key, authenticates every value it reads back (a row that fails authentication reads as absent),
 and rebuilds a database keyed by another data key empty.
+
+## Driving `@qntx/spark` directly
+
+`engine.requests` owns payment idempotency: it derives one transfer id per request, writes the
+payment record before the commit call, resumes a retry under the same id, refuses a second payment
+to the same receiver and amount while an earlier one is unresolved, and settles open records only
+from the Spark operator's own answer (after unlock, then on a backed-off poll). A host that drives
+a `SparkClient` from `@qntx/spark` itself (for example over the `@qntx/wallet/spark` proxy signer)
+gets none of this; idempotency is then the host's job:
+
+- Generate the `transferId` (a UUIDv7) before `transfers.send`, `lightning.pay`,
+  `invoices.pay` or `withdrawals.cooperativeExit`, and persist it together with the receiver and
+  amount before the call.
+- When the call throws or the app dies before the answer, the payment may have committed. Retry
+  only with the same `transferId`; never send again under a new id while the outcome is unknown.
+- Settle the record from the operator: `transfers.history` (sats transfers, exits) or
+  `lightning.sendStatus` (Lightning). Show it in flight until then, never failed.
+- One `spark.approve` covers one outflow; a double tap must not call `approve` and the send twice.
 
 ## TRON
 

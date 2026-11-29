@@ -217,8 +217,7 @@ const isSparkDeposit = (v: unknown): v is SparkDepositTag =>
   isObject(v) &&
   typeof v["walletId"] === "string" &&
   typeof v["groupIndex"] === "number" &&
-  (v["network"] === "mainnet" || v["network"] === "regtest") &&
-  (v["claimed"] === undefined || typeof v["claimed"] === "boolean");
+  (v["network"] === "mainnet" || v["network"] === "regtest");
 
 const isIntent = (v: unknown): v is DisplayIntent =>
   isObject(v) &&
@@ -743,15 +742,6 @@ export class TransactionController extends Controller<TransactionControllerState
       throw new Error("transactions require an unlocked vault");
     }
     return bindDappSolana(this.routeCtx(), network, messages);
-  }
-
-  /** Records that a Spark deposit was credited; persisted with the transaction. */
-  async markDepositClaimed(id: string): Promise<void> {
-    const tx = this.getState().txs[id];
-    if (tx?.sparkDeposit === undefined) {
-      throw new Error(`transaction ${id} is not a Spark deposit`);
-    }
-    await this.transition(tx, { sparkDeposit: { ...tx.sparkDeposit, claimed: true } });
   }
 
   /**

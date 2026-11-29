@@ -11,6 +11,7 @@ import { bytesToHex } from "@noble/hashes/utils.js";
 import type { LightningPayment } from "@qntx/spark";
 import type { SparkAccountRef, SparkNetwork } from "@qntx/wallet/protocol";
 
+import { feeCap } from "../fee-cap.ts";
 import type { PaymentOption } from "../payments/parse.ts";
 import { parsePayment } from "../payments/parse.ts";
 import type { RequestController } from "../requests/controller.ts";
@@ -108,8 +109,8 @@ const checkInvoiceArgs = (
 };
 
 const checkMaxFee = (fn: (n: number) => number, amountSats: number): number => {
-  const maxFee = fn(amountSats);
-  if (!Number.isSafeInteger(maxFee) || maxFee < 0) {
+  const maxFee = feeCap(fn, amountSats);
+  if (maxFee === undefined) {
     throw new ProviderError(-32603, "invalid lightning fee cap");
   }
   return maxFee;

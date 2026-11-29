@@ -234,6 +234,7 @@ export type {
   SparkControllerState,
   SparkTokenBalance,
 } from "./spark/controller.ts";
+export type { SparkDeposit } from "./spark/deposits.ts";
 export { SparkControllerError } from "./spark/errors.ts";
 export { AccountTreeError } from "./accounts/errors.ts";
 export { AccountTreeController } from "./accounts/controller.ts";

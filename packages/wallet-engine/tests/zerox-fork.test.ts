@@ -215,6 +215,7 @@ describe.skipIf(!RUN)("0x swap on a mainnet fork", () => {
         verifyEvent,
         weblnAlias: "test",
         lightningMaxFee: () => 0,
+        depositMaxFee: () => 5000,
         wallet,
         sparkNetwork: "regtest",
         fetch: globalThis.fetch.bind(globalThis),

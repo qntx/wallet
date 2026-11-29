@@ -21,6 +21,14 @@ is bounded to HTTPS gateways, eight fetches, ten seconds and 256 KiB per resolut
   from Solana mainnet. ENS clients are no longer cached and every CCIP-Read resolution is bounded.
   The EVM route no longer resolves names itself — recipient names belong to the send/NFT request
   pipeline. (MIGRATION §39)
+- `@qntx/wallet-engine`: Spark L1 deposits are static deposits. `engine.spark.depositAddress`
+  replaces `newDepositAddress` (the account's reusable static address), `createWalletEngine`
+  requires `depositMaxFee`, and the engine claims every UTXO the operator lists as unclaimed when
+  the SSP quote is within that cap; unclaimed outpoints and the last failure category are in
+  `SparkAccountState.deposits`. `engine.spark.claimDeposit` is now
+  `claimDeposit(ref, { txid, vout, maxFeeSats })` for a user-consented higher fee. `SparkDepositTag`
+  drops `claimed` and `markDepositClaimed` is removed — the operator's listing is the source of
+  truth. (MIGRATION §40)
 
 ### Added
 
@@ -33,6 +41,18 @@ is bounded to HTTPS gateways, eight fetches, ten seconds and 256 KiB per resolut
 - `@qntx/wallet-engine`: send, `evm-nft-send` and `solana-nft-send` resolve recipient names at
   prepare, display the name on the resolved outflow, and re-resolve at approval; a changed or
   failing answer fails the request before signing.
+- `@qntx/wallet-engine`: `spark-deposit` accepts the same optional coin-control `inputs`
+  (`txid:vout`) as a bitcoin send; naming an inscription-protected output is the explicit opt-in to
+  spend it.
+- **ci:** `spark-regtest.yml` runs every hosted Spark suite nightly and on dispatch against the
+  hosted regtest operators, serialized, from a dedicated funder seed held only in the
+  `spark-regtest` environment, and fails on any skipped test: Spark and Lightning through the proxy
+  signer and the engine, payment inputs, zaps, static deposits from an own and an external sender,
+  cooperative exit, the offline unilateral-exit package, a lost commit response across a restart,
+  a double approve and a lock during an in-flight payment. The hosted suites moved into
+  `@qntx/wallet-engine` (gate `ENGINE_E2E_SPARK=1`, seed `SPARK_REGTEST_MNEMONIC`).
+- `docs/spark-mainnet-trial.md`: the small-value mainnet checklist; the engine README states who
+  owns payment idempotency when a host drives `@qntx/spark` directly.
 
 ### Fixed
 

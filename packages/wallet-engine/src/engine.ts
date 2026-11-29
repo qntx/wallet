@@ -4,7 +4,7 @@
  * client, close the store and reset account state. Transitions are serialized on one promise chain,
  * so an unlock→lock flip can never overlap a still-opening store.
  */
-import { base58 } from "@scure/base";
+import { base58, hex } from "@scure/base";
 import type { StoreApi } from "zustand/vanilla";
 
 import type { Event } from "@qntx/nostr";
@@ -70,7 +70,7 @@ import { knownAddresses } from "./requests/risk.ts";
 import { SignersController } from "./signers/controller.ts";
 import { SparkController } from "./spark/controller.ts";
 import type { SparkControllerOptions } from "./spark/controller.ts";
-import { DepositClaimer } from "./spark/deposit-claim.ts";
+import { SPARK_L1_NETWORK } from "./spark/l1.ts";
 import { stakePositions, stakeValidators } from "./staking/index.ts";
 import type { StakePosition, StakeValidator } from "./staking/index.ts";
 import type { EngineStore, PublicStore } from "./store/port.ts";
@@ -104,6 +104,8 @@ export type EngineOptions = {
   readonly weblnAlias: string;
   /** The host's lightning fee cap for WebLN sends — validated to a non-negative safe integer. */
   readonly lightningMaxFee: (amountSats: number) => number;
+  /** The host's cap on the SSP fee for claiming a static deposit automatically. */
+  readonly depositMaxFee: (amountSats: number) => number;
   readonly logger: EngineLogger;
   readonly openStore: () => Promise<EngineStore>;
   /** The host surfaces a call bundle's status page — `wallet_showCallsStatus` triggers it. */
@@ -325,7 +327,8 @@ export type WalletEngine = {
     | "archivePayment"
     | "receiveAddress"
     | "createInvoice"
-    | "newDepositAddress"
+    | "depositAddress"
+    | "claimDeposit"
     | "paymentStatus"
     | "quoteExit"
     | "registerLightningAddress"
@@ -558,6 +561,14 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
         store,
         fetch,
       }),
+    rawTransaction: async (network, txid) => {
+      const raw = await networks.esplora(SPARK_L1_NETWORK[network]).get(`/tx/${txid}/hex`);
+      if (typeof raw !== "string") {
+        throw new TypeError("esplora returned a malformed transaction");
+      }
+      return hex.decode(raw.trim());
+    },
+    depositMaxFee: options.depositMaxFee,
   });
 
   const networks = new NetworkController({
@@ -826,13 +837,6 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
     verifyEvent: options.verifyEvent,
   });
 
-  const depositClaimer = new DepositClaimer({
-    transactions,
-    spark: controller,
-    networks,
-    logger: options.logger,
-    setTimer,
-  });
   const bitcoinAccount = async (
     group: { readonly walletId: string; readonly groupIndex: number },
     network: string,
@@ -1119,7 +1123,6 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
 
   const stop = async (): Promise<void> => {
     started = false;
-    depositClaimer.stop();
     connections.lock();
     requests.lock();
     addressBook.lock();
@@ -1186,7 +1189,6 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
         await notifications.init();
         await requests.init();
         await connections.init();
-        depositClaimer.start();
       } catch (error) {
         // A start that fails mid-sequence leaves the same state as a lock: torn down, store
         // closed, started false — so the next wallet status event retries the whole start.

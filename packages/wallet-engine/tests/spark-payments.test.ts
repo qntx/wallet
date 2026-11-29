@@ -188,6 +188,10 @@ function rig(
       outputs: async () => (options.outputs ?? (async () => Promise.resolve([])))(),
       transfer: async (o: unknown) => commit("token", o, "tok-hash"),
     },
+    deposits: {
+      staticAddress: async () => Promise.resolve("bcrt1static"),
+      staticUtxos: async () => Promise.resolve([]),
+    },
     withdrawals: {
       quoteCooperativeExit: async () => Promise.resolve({ fees: { fast: 5, medium: 3, slow: 1 } }),
       cooperativeExit: async (o: unknown) => commit("exit", o, o),
@@ -201,6 +205,8 @@ function rig(
   };
   const approvals: unknown[] = [];
   const c = new SparkController({
+    rawTransaction: async () => Promise.reject(new Error("no raw transaction")),
+    depositMaxFee: () => 5000,
     setTimer: (ms, fn) => {
       if (ms < RECONCILE_BASE_MS) {
         queueMicrotask(fn);
@@ -395,7 +401,7 @@ describe("Spark payment records", () => {
     /* The id turns up completed — the operator did accept it — and the open record folds to
        settled on the next reconcile pass instead of latching failed. */
     listed = [payment(TID, "completed")];
-    await r.timers.fire();
+    await r.timers.fire(RECONCILE_BASE_MS);
     await until(r.records, (records) => records[TID]?.state === "settled");
     await r.c.destroy();
   });
@@ -747,7 +753,7 @@ describe("Spark payment reconciliation", () => {
     });
     await r.c.init();
     await until(
-      () => r.timers.armed(),
+      () => r.timers.armed(RECONCILE_BASE_MS),
       (n) => n === 1,
     );
     await until(
@@ -758,21 +764,21 @@ describe("Spark payment reconciliation", () => {
     const first = scans();
     // Not due yet: a tick inside the backoff window asks nothing.
     now += RECONCILE_BASE_MS - 1;
-    await r.timers.fire();
+    await r.timers.fire(RECONCILE_BASE_MS);
     expect(scans()).toBe(first);
     now += 1;
-    await r.timers.fire();
+    await r.timers.fire(RECONCILE_BASE_MS);
     expect(scans()).toBe(first + 1);
     // The window doubled.
     now += RECONCILE_BASE_MS;
-    await r.timers.fire();
+    await r.timers.fire(RECONCILE_BASE_MS);
     expect(scans()).toBe(first + 1);
     now += RECONCILE_BASE_MS;
     status = "completed";
-    await r.timers.fire();
+    await r.timers.fire(RECONCILE_BASE_MS);
     expect(r.records()[TID]?.state).toBe("settled");
     // Nothing open: the poll stops.
-    expect(r.timers.armed()).toBe(0);
+    expect(r.timers.armed(RECONCILE_BASE_MS)).toBe(0);
     await r.c.destroy();
   });
 
@@ -797,10 +803,10 @@ describe("Spark payment reconciliation", () => {
     );
     expect(r.records()[TID]?.state).toBe("unknown");
     now = NOW + 3_600_000;
-    await r.timers.fire();
+    await r.timers.fire(RECONCILE_BASE_MS);
     expect(r.records()[TID]?.state).toBe("unknown");
     now = NOW + 86_400_000;
-    await r.timers.fire();
+    await r.timers.fire(RECONCILE_BASE_MS);
     expect(r.records()[TID]?.state).toBe("unknown");
     await r.c.destroy();
   });
@@ -822,7 +828,7 @@ describe("Spark payment reconciliation", () => {
       (n) => n >= 10,
     );
     await until(
-      () => r.timers.armed(),
+      () => r.timers.armed(RECONCILE_BASE_MS),
       (n) => n === 1,
     );
     expect(r.historyCalls.filter((p) => p.limit === 100).map((p) => p.offset)).toStrictEqual([
@@ -844,7 +850,7 @@ describe("Spark payment reconciliation", () => {
     });
     await r.c.init();
     await until(
-      () => r.timers.armed(),
+      () => r.timers.armed(RECONCILE_BASE_MS),
       (n) => n === 1,
     );
     expect(r.historyCalls.filter((p) => p.limit === 100)).toHaveLength(1);
@@ -887,7 +893,7 @@ describe("Spark payment reconciliation", () => {
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(r.c.getState().accounts[KEY]).toStrictEqual({ status: "locked" });
     await expect(storedRecord(store, TID)).resolves.toMatchObject({ state: "unknown" });
-    expect(r.timers.armed()).toBe(0);
+    expect(r.timers.armed(RECONCILE_BASE_MS)).toBe(0);
     await r.c.destroy();
   });
 
@@ -915,7 +921,7 @@ describe("Spark payment reconciliation", () => {
       payment: { kind: "exit", receiver: P2TR, amount: "1000", state: "unknown" },
     });
     listed = [{ ...payment(TID, "completed"), method: "withdraw" }];
-    await r.timers.fire();
+    await r.timers.fire(RECONCILE_BASE_MS);
     await until(r.records, (records) => records[TID]?.state === "settled");
     await r.c.destroy();
   });
@@ -1016,7 +1022,7 @@ describe("Spark token payment records", () => {
       inputOutputIds: ["a:0", "b:1"],
     });
     owned = answer;
-    await r.timers.fire();
+    await r.timers.fire(RECONCILE_BASE_MS);
     await until(r.records, (records) => records[TID]?.state === state);
     await r.c.destroy();
   });
@@ -1156,7 +1162,7 @@ describe("WebLN payments past the preimage poll budget", () => {
     const id = sparkTransferId(request.id, NOW);
     expect(r.records()[id]).toMatchObject({ kind: "lightning", state: "submitted", amount: "21" });
     listed = [{ ...payment(id, "completed"), method: "lightning" }];
-    await r.timers.fire();
+    await r.timers.fire(RECONCILE_BASE_MS);
     await until(r.records, (records) => records[id]?.state === "settled");
     await r.c.destroy();
   });
