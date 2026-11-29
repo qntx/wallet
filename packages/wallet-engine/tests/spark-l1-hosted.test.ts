@@ -29,6 +29,13 @@ import {
   VERIFY,
   createHostedEngine,
   createHostedWallet,
+  returnStaticDeposits,
+  returnSpark,
+  returnBitcoin,
+  prepareWholeCoin,
+  esploraTraffic,
+  esploraRawTx,
+  bestEffort,
   ESPLORA_URL,
   esploraTx,
   funderClient,
@@ -36,7 +43,6 @@ import {
   regtestSeed,
   sparkKey,
   sparkRef,
-  sweepEngineAccount,
   until,
   waitForTreeReady,
 } from "./spark-hosted-support.ts";
@@ -85,12 +91,18 @@ function bip84Total(
   return Number(source?.native ?? 0) + Number(source?.protected ?? 0);
 }
 
+type BitcoinUtxo = NonNullable<
+  Awaited<
+    ReturnType<ReturnType<typeof createHostedEngine>["assets"]["refreshBitcoinGroup"]>
+  >["utxos"]
+>[number];
+
 function exitUtxo(
   balances: Awaited<
     ReturnType<ReturnType<typeof createHostedEngine>["assets"]["refreshBitcoinGroup"]>
   >,
   txid: string,
-): { readonly txid: string; readonly vout: number } | undefined {
+): BitcoinUtxo | undefined {
   return balances.utxos?.find((utxo) => utxo.txid === txid && utxo.height > 0);
 }
 
@@ -99,7 +111,7 @@ function requireExitUtxo(
     ReturnType<ReturnType<typeof createHostedEngine>["assets"]["refreshBitcoinGroup"]>
   >,
   txid: string,
-): { readonly txid: string; readonly vout: number } {
+): BitcoinUtxo {
   const utxo = exitUtxo(balances, txid);
   if (utxo === undefined) {
     throw new Error("the engine does not see the confirmed exit UTXO");
@@ -180,15 +192,6 @@ function accountPath(path: string): number[] {
         Number(part.replace(/[hH']$/, "")) +
         (part.endsWith("'") || part.endsWith("h") || part.endsWith("H") ? H : 0),
     );
-}
-
-async function esploraRawTx(txid: string): Promise<Uint8Array> {
-  const response = await hostedFetch()(`${ESPLORA_URL}/tx/${txid}/hex`);
-  if (!response.ok) {
-    throw new Error(`hosted esplora raw tx ${txid}: HTTP ${response.status}`);
-  }
-  const body = await response.text();
-  return hex.decode(body.trim());
 }
 
 function bip84Position(xpub: string, address: string): { chain: 0 | 1; index: number } {
@@ -276,16 +279,7 @@ describe.skipIf(!HOSTED)("hosted spark static deposits", () => {
     async () => {
       const { client: funder, identity: funderIdentity } = await funderClient(regtestSeed(), 0);
       const { wallet, walletId } = await createHostedWallet();
-      const engine = createHostedEngine(wallet, {
-        logger: {
-          warn: (message, error) => {
-            console.log("engine warning:", {
-              message,
-              error: error instanceof Error ? `${error.name}: ${error.message}` : error,
-            });
-          },
-        },
-      });
+      const engine = createHostedEngine(wallet);
       const ref = sparkRef(walletId, 0);
       const key = sparkKey(walletId, 0);
       const bitcoinFrom = {
@@ -295,6 +289,7 @@ describe.skipIf(!HOSTED)("hosted spark static deposits", () => {
         template: "btc.bip84",
       } as const;
       const l1 = SPARK_L1_NETWORK.regtest;
+      const funderStaticAddress = await funder.deposits.staticAddress();
       let bip84Leftover = 0;
 
       await waitForTreeReady(engine, Date.now() + 30_000);
@@ -359,7 +354,6 @@ describe.skipIf(!HOSTED)("hosted spark static deposits", () => {
                 { walletId, groupIndex: 0 },
                 l1,
               );
-              bip84Leftover = bip84Total(balances);
               return exitUtxo(balances, withdrawal.coopExitTxid) !== undefined;
             },
             Date.now() + DEADLINE_MS,
@@ -518,20 +512,24 @@ describe.skipIf(!HOSTED)("hosted spark static deposits", () => {
           l1,
         );
         const exitCoin = requireExitUtxo(depositScan, withdrawal.coopExitTxid);
-        const deposit = await engine.requests.prepare({
-          method: "spark-deposit",
-          account: ref,
-          from: bitcoinFrom,
-          amountSats: 10_000,
-          fee: "normal",
-          inputs: [`${exitCoin.txid}:${String(exitCoin.vout)}`],
+        let depositedSats = 0;
+        const deposit = await prepareWholeCoin(engine, exitCoin.value, async (amountSats) => {
+          depositedSats = amountSats;
+          return engine.requests.prepare({
+            method: "spark-deposit",
+            account: ref,
+            from: bitcoinFrom,
+            amountSats,
+            fee: "normal",
+            inputs: [`${exitCoin.txid}:${String(exitCoin.vout)}`],
+          });
         });
         const depositTx = await engine.requests.approve(
           deposit.id,
           "spark-deposit",
           approval(deposit, VERIFY),
         );
-        console.log("bitcoin static deposit:", { txid: depositTx.hash });
+        console.log("bitcoin static deposit:", { txid: depositTx.hash, sats: depositedSats });
 
         let sawListed = false;
         let listedMax = 0;
@@ -577,7 +575,7 @@ describe.skipIf(!HOSTED)("hosted spark static deposits", () => {
         expect(claimsDone).toBe(true);
         const afterClaims = balanceOf(engine, key);
         const credited = afterClaims - beforeClaims;
-        const staticValue = externalExit.payoutSats + 10_000;
+        const staticValue = externalExit.payoutSats + depositedSats;
         console.log("static claim credit:", {
           beforeClaims,
           afterClaims,
@@ -587,11 +585,23 @@ describe.skipIf(!HOSTED)("hosted spark static deposits", () => {
         });
         expect(credited).toBeGreaterThanOrEqual(staticValue - 2 * 5000);
       } finally {
-        await sweepEngineAccount(engine, ref, funderIdentity);
-        engine.unsubscribe();
-        funder.close();
+        await bestEffort("return bitcoin", async () =>
+          returnBitcoin(engine, walletId, funderStaticAddress),
+        );
+        await bestEffort("measure bip84 leftover", async () => {
+          bip84Leftover = bip84Total(
+            await engine.assets.refreshBitcoinGroup({ walletId, groupIndex: 0 }, l1),
+          );
+        });
+        await bestEffort("return static deposits", async () =>
+          returnStaticDeposits(engine, ref, funderStaticAddress),
+        );
+        await bestEffort("return spark", async () => returnSpark(wallet, ref, funderIdentity));
+        console.log("esplora traffic:", esploraTraffic());
+        await bestEffort("engine unsubscribe", () => engine.unsubscribe());
+        await bestEffort("funder close", () => funder.close());
         console.log("bip84 sats left on-chain:", bip84Leftover);
-        await wallet.destroy();
+        await bestEffort("wallet destroy", async () => wallet.destroy());
       }
     },
     40 * 60_000,

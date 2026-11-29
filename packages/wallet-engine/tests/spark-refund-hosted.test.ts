@@ -1,5 +1,4 @@
 // oxlint-disable vitest/no-conditional-in-test -- hosted polling and union narrowing are inherently conditional
-import { hex } from "@scure/base";
 import { describe, expect, it } from "vite-plus/test";
 
 /**
@@ -10,14 +9,17 @@ import { describe, expect, it } from "vite-plus/test";
  */
 import { approval } from "./approval.ts";
 import {
-  ESPLORA_URL,
   HOSTED,
   VERIFY,
   createHostedEngine,
   createHostedWallet,
+  returnStaticDeposits,
+  returnSpark,
+  esploraTraffic,
+  esploraRawTx,
+  bestEffort,
   esploraTx,
   funderClient,
-  hostedFetch,
   regtestSeed,
   sparkKey,
   sparkRef,
@@ -26,15 +28,6 @@ import {
 } from "./spark-hosted-support.ts";
 
 const DEADLINE_MS = 30 * 60_000;
-
-async function esploraRawTx(txid: string): Promise<Uint8Array> {
-  const response = await hostedFetch()(`${ESPLORA_URL}/tx/${txid}/hex`);
-  if (!response.ok) {
-    throw new Error(`esplora raw tx: HTTP ${response.status}`);
-  }
-  const text = await response.text();
-  return hex.decode(text.trim());
-}
 
 describe.skipIf(!HOSTED)("hosted spark static deposit refund", () => {
   it(
@@ -186,10 +179,15 @@ describe.skipIf(!HOSTED)("hosted spark static deposit refund", () => {
           at: new Date().toISOString(),
         });
       } finally {
-        engine.unsubscribe();
-        funder.client.close();
-        funder.signer.dispose();
-        await wallet.destroy();
+        await bestEffort("return static deposits", async () => {
+          await returnStaticDeposits(engine, ref, await funder.client.deposits.staticAddress());
+        });
+        await bestEffort("return spark", async () => returnSpark(wallet, ref, funder.identity));
+        console.log("esplora traffic:", esploraTraffic());
+        await bestEffort("engine unsubscribe", () => engine.unsubscribe());
+        await bestEffort("funder close", () => funder.client.close());
+        await bestEffort("funder signer dispose", () => funder.signer.dispose());
+        await bestEffort("wallet destroy", async () => wallet.destroy());
       }
     },
     40 * 60_000,

@@ -32,6 +32,9 @@ import {
   VERIFY,
   createHostedEngine,
   createHostedWallet,
+  returnSpark,
+  esploraTraffic,
+  bestEffort,
   funderClient,
   hostedFetch,
   lightningAddressFetch,
@@ -40,7 +43,6 @@ import {
   sparkAddress,
   sparkRef,
   sweepClient,
-  sweepEngineAccount,
   until,
   waitForTreeReady,
 } from "./spark-hosted-support.ts";
@@ -285,9 +287,20 @@ describe.skipIf(!HOSTED)("hosted zap e2e", () => {
           true,
         );
       } finally {
-        await sweepEngineAccount(engine, refA, funderIdentity);
-        await sweepEngineAccount(engine, refB, funderIdentity);
-        await sweepClient(serverClient, funderIdentity);
+        await bestEffort("return group 0 spark", async () =>
+          returnSpark(wallet, refA, funderIdentity),
+        );
+        await bestEffort("return group 1 spark", async () =>
+          returnSpark(wallet, refB, funderIdentity),
+        );
+        await bestEffort("sweep lightning-address server", async () =>
+          sweepClient(serverClient, funderIdentity),
+        );
+        console.log("esplora traffic:", esploraTraffic());
+        await bestEffort("engine unsubscribe", () => engine.unsubscribe());
+        await bestEffort("funder close", () => funder.close());
+        await bestEffort("lightning-address server close", () => serverClient.close());
+        await bestEffort("wallet destroy", async () => wallet.destroy());
       }
     },
     10 * 60_000,

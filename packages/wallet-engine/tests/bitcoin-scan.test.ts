@@ -187,15 +187,16 @@ describe("change-mark reach scanning", () => {
   });
 });
 
-const realTimerDeps: EsploraDeps = {
+/** Real request timeouts, immediate backoff — pass retries keep their ordering without waiting. */
+const timeoutDeps = (timeoutMs: number): EsploraDeps => ({
   setTimer: (ms, fn) => {
-    const id = setTimeout(fn, ms);
+    const id = setTimeout(fn, ms === timeoutMs ? ms : 0);
     return () => {
       clearTimeout(id);
     };
   },
   random: (n) => new Uint8Array(n),
-};
+});
 
 const resp = (status: number): EsploraResponse => ({
   ok: status >= 200 && status < 300,
@@ -219,7 +220,7 @@ const hang: EsploraFetch = async (_url, init) => {
 
 describe("esplora client timeout", () => {
   it("rejects a stalled request with a transient EsploraError", async () => {
-    const es = esploraClient(["http://electrs.test"], hang, realTimerDeps, 20);
+    const es = esploraClient(["http://electrs.test"], hang, timeoutDeps(20), 20);
     await expect(es.get("/blocks/tip/height")).rejects.toThrow(EsploraError);
     await expect(es.get("/blocks/tip/height")).rejects.toMatchObject({ transient: true });
   });
@@ -241,7 +242,7 @@ describe("esplora client timeout", () => {
             });
           }),
       });
-    const es = esploraClient(["http://electrs.test"], bodyHangs, realTimerDeps, 20);
+    const es = esploraClient(["http://electrs.test"], bodyHangs, timeoutDeps(20), 20);
     await expect(es.get("/tx/aa/hex")).rejects.toMatchObject({
       name: "EsploraError",
       transient: true,
@@ -249,17 +250,120 @@ describe("esplora client timeout", () => {
   });
 
   it("maps a 5xx to transient and a 4xx to permanent", async () => {
+    let fiveHundreds = 0;
+    const statuses = [500, 200];
     const es500 = esploraClient(
       ["http://electrs.test"],
-      async () => Promise.resolve(resp(500)),
+      async () => {
+        // oxlint-disable-next-line vitest/no-conditional-in-test -- indexed sequence fixture
+        const status = statuses[Math.min(fiveHundreds, statuses.length - 1)] ?? 200;
+        fiveHundreds += 1;
+        return Promise.resolve(resp(status));
+      },
       esploraDeps(),
     );
-    await expect(es500.get("/x")).rejects.toMatchObject({ transient: true });
-    const es404 = esploraClient(
+    await expect(es500.get("/x")).resolves.toBe("");
+    expect(fiveHundreds).toBe(2);
+    const permanent = esploraClient(
       ["http://electrs.test"],
       async () => Promise.resolve(resp(404)),
       esploraDeps(),
     );
-    await expect(es404.get("/x")).rejects.toMatchObject({ transient: false });
+    await expect(permanent.get("/x")).rejects.toMatchObject({ transient: false });
+  });
+});
+
+describe("esplora client pass retries", () => {
+  const ok: EsploraFetch = async () => Promise.resolve(resp(200));
+
+  it("retries a single-endpoint GET network failure and resolves", async () => {
+    let fetches = 0;
+    const outcomes = [
+      async () => Promise.reject(new TypeError("fetch failed")),
+      async () => ok("", undefined),
+    ];
+    const fetcher: EsploraFetch = async () => {
+      // oxlint-disable-next-line vitest/no-conditional-in-test -- indexed outcome sequence fixture
+      const outcome = outcomes[Math.min(fetches, outcomes.length - 1)] ?? outcomes[0]!;
+      fetches += 1;
+      return outcome();
+    };
+    const es = esploraClient(["http://electrs.test"], fetcher, esploraDeps());
+    await expect(es.get("/x")).resolves.toBe("");
+    expect(fetches).toBe(2);
+  });
+
+  it("rejects a persistent GET network failure after four fetches as transient", async () => {
+    let fetches = 0;
+    const fetcher: EsploraFetch = async () => {
+      fetches += 1;
+      return Promise.reject(new TypeError("fetch failed"));
+    };
+    const es = esploraClient(["http://electrs.test"], fetcher, esploraDeps());
+    await expect(es.get("/x")).rejects.toMatchObject({ transient: true });
+    expect(fetches).toBe(4);
+  });
+
+  it("never retries a POST network failure", async () => {
+    let fetches = 0;
+    const fetcher: EsploraFetch = async () => {
+      fetches += 1;
+      return Promise.reject(new TypeError("fetch failed"));
+    };
+    const es = esploraClient(["http://electrs.test"], fetcher, esploraDeps());
+    await expect(es.post("/tx", "00")).rejects.toMatchObject({ transient: true });
+    expect(fetches).toBe(1);
+  });
+
+  it("never retries a 404", async () => {
+    let fetches = 0;
+    const fetcher: EsploraFetch = async () => {
+      fetches += 1;
+      return Promise.resolve(resp(404));
+    };
+    const es = esploraClient(["http://electrs.test"], fetcher, esploraDeps());
+    await expect(es.get("/x")).rejects.toMatchObject({ transient: false });
+    expect(fetches).toBe(1);
+  });
+
+  it("fails over to the secondary inside one pass without arming pass backoff", async () => {
+    const waits: number[] = [];
+    const deps: EsploraDeps = {
+      setTimer: (ms, fn) => {
+        // oxlint-disable-next-line vitest/no-conditional-in-test -- the timeout timer is not backoff
+        if (ms !== 1234) {
+          waits.push(ms);
+        }
+        const id = setTimeout(fn);
+        return () => {
+          clearTimeout(id);
+        };
+      },
+      random: (n) => new Uint8Array(n),
+    };
+    const seen: string[] = [];
+    const fetcher: EsploraFetch = async (url) => {
+      seen.push(url);
+      // oxlint-disable-next-line vitest/no-conditional-in-test -- endpoint failover is the fixture
+      if (url.startsWith("http://primary")) {
+        return Promise.reject(new TypeError("fetch failed"));
+      }
+      return ok("", undefined);
+    };
+    const es = esploraClient(["http://primary", "http://secondary"], fetcher, deps, 1234);
+    await expect(es.get("/x")).resolves.toBe("");
+    expect(seen).toStrictEqual(["http://primary/x", "http://secondary/x"]);
+    expect(waits).toStrictEqual([]);
+  });
+
+  it("does not pass-retry a per-endpoint 429 retry budget already spent", async () => {
+    let fetches = 0;
+    const fetcher: EsploraFetch = async () => {
+      fetches += 1;
+      return Promise.resolve(resp(429));
+    };
+    const es = esploraClient(["http://electrs.test"], fetcher, esploraDeps());
+    await expect(es.get("/x")).rejects.toMatchObject({ transient: true });
+    expect(fetches).toBe(4);
   });
 });

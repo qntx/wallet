@@ -92,6 +92,14 @@ export class EsploraError extends Error {
   }
 }
 
+/** A per-endpoint 429 retry budget already spent — pass retries must not multiply it. */
+class EsploraThrottledError extends EsploraError {
+  constructor(message: string, transient: boolean) {
+    super(message, transient);
+    this.name = "EsploraThrottledError";
+  }
+}
+
 /**
  * Reads a transaction's existence and inclusion from `/tx/<txid>`. `/tx/<txid>/status` must never
  * answer existence: blockstream.info, mempool.space and the hosted mempool all answer it with
@@ -122,9 +130,14 @@ export type EsploraDeps = {
 const MAX_IN_FLIGHT = 4;
 const MAX_RETRIES = 3;
 const MAX_BACKOFF_MS = 2000;
+const TRANSIENT_BACKOFF_MS = 500;
 const REQUEST_TIMEOUT_MS = 10_000;
 
-/** Bounded-concurrency + 429-aware ordered failover over the endpoint list. */
+/**
+ * Bounded-concurrency + 429-aware ordered failover over the endpoint list. GETs retry a wholly
+ * failed pass over transient failures with bounded backoff; POSTs never do because a broadcast may
+ * already be committed — callers own rebroadcast and status checks.
+ */
 export const esplora = (
   endpoints: ReadonlyArray<string>,
   fetchFn: EsploraFetch,
@@ -227,7 +240,10 @@ export const esplora = (
       return outcome.value;
     }
     if (retry >= MAX_RETRIES) {
-      throw new EsploraError(`esplora ${base}${path}: 429 after ${MAX_RETRIES} retries`, true);
+      throw new EsploraThrottledError(
+        `esplora ${base}${path}: 429 after ${MAX_RETRIES} retries`,
+        true,
+      );
     }
     await backoff(outcome.throttled, retry);
     return call(base, path, body, retry + 1);
@@ -249,7 +265,26 @@ export const esplora = (
     }
   };
   return {
-    get: async (path) => attempt(endpoints, path, undefined, undefined),
+    get: async (path) => {
+      for (let round = 0; ; round += 1) {
+        try {
+          // oxlint-disable-next-line no-await-in-loop -- each pass is ordered and serial
+          return await attempt(endpoints, path, undefined, undefined);
+        } catch (error) {
+          if (
+            error instanceof EsploraThrottledError ||
+            !(error instanceof EsploraError) ||
+            !error.transient ||
+            round >= MAX_RETRIES
+          ) {
+            throw error;
+          }
+          const jitter = (random(1)[0] ?? 0) % 100;
+          // oxlint-disable-next-line no-await-in-loop -- backoff is the retry schedule
+          await sleep(Math.min(TRANSIENT_BACKOFF_MS * 2 ** round + jitter, MAX_BACKOFF_MS));
+        }
+      }
+    },
     post: async (path, body) => attempt(endpoints, path, body, undefined),
   };
 };

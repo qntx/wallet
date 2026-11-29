@@ -1,7 +1,10 @@
+// oxlint-disable no-console -- hosted diagnostics are test output
+// oxlint-disable eslint/no-await-in-loop -- retries and cleanup rounds are deliberately sequential
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { randomBytes } from "@noble/hashes/utils.js";
+import { hex } from "@scure/base";
 import { mnemonicToSeedSync, validateMnemonic } from "@scure/bip39";
 import { wordlist } from "@scure/bip39/wordlists/english.js";
 
@@ -20,6 +23,7 @@ import { spark } from "@qntx/wallet/spark";
 
 import { createWalletEngine } from "../src/engine.ts";
 import type { EngineOptions, WalletEngine } from "../src/engine.ts";
+import type { PendingRequest } from "../src/index.ts";
 import { SPARK_L1_NETWORK } from "../src/spark/l1.ts";
 import { createMemoryEngineStore, createMemoryPublicStore } from "../src/store/memory.ts";
 import type { EngineStore } from "../src/store/port.ts";
@@ -44,6 +48,56 @@ export const PASSKEY_CONFIG = {
 export const ESPLORA_URL = "https://regtest-mempool.us-west-2.sparkinfra.net/api";
 export const ESPLORA_AUTH = `Basic ${btoa("spark-sdk:mCMk1JqlBNtetUNy")}`;
 
+const esploraCounters = {
+  requests: 0,
+  statuses: {} as Record<string, number>,
+  networkErrors: 0,
+};
+
+/** Esplora request evidence collected through `hostedFetch`. */
+export const esploraTraffic = (): {
+  readonly requests: number;
+  readonly statuses: Record<string, number>;
+  readonly networkErrors: number;
+} => ({
+  requests: esploraCounters.requests,
+  statuses: { ...esploraCounters.statuses },
+  networkErrors: esploraCounters.networkErrors,
+});
+
+const esploraErrorCause = (error: unknown): string => {
+  if (!(error instanceof Error)) {
+    return String(error);
+  }
+  const cause: unknown = error.cause;
+  if (typeof cause === "object" && cause !== null && "code" in cause) {
+    return String(cause.code);
+  }
+  return cause instanceof Error ? cause.message : error.message;
+};
+
+async function countedEsplora(path: string, call: () => Promise<Response>): Promise<Response> {
+  esploraCounters.requests += 1;
+  try {
+    const response = await call();
+    const status = String(response.status);
+    esploraCounters.statuses[status] = (esploraCounters.statuses[status] ?? 0) + 1;
+    if (response.status === 429 || response.status >= 500) {
+      console.log("esplora answered:", { status: response.status, path });
+    }
+    return response;
+  } catch (error) {
+    esploraCounters.networkErrors += 1;
+    console.log("esplora network error:", {
+      path,
+      name: error instanceof Error ? error.name : "unknown",
+      cause: esploraErrorCause(error),
+      at: new Date().toISOString(),
+    });
+    throw error;
+  }
+}
+
 /** Adds the public endpoint's Basic credentials only below its own URL base. */
 export function hostedFetch(
   inner: typeof globalThis.fetch = globalThis.fetch,
@@ -52,32 +106,35 @@ export function hostedFetch(
     const url = String(input instanceof Request ? input.url : input);
     if (url === `${ESPLORA_URL}/fee-estimates` && (init?.method ?? "GET") === "GET") {
       // The hosted mempool serves only the mempool.space fee API.
-      const response = await inner(`${ESPLORA_URL}/v1/fees/recommended`, {
-        headers: { authorization: ESPLORA_AUTH },
-        ...(init?.signal ? { signal: init.signal } : {}),
-      });
-      if (!response.ok) {
-        return response;
-      }
-      const fees: unknown = await response.json();
-      const row = new Map(typeof fees === "object" && fees !== null ? Object.entries(fees) : []);
-      const pick = (key: string): number => Math.max(1, Math.ceil(Number(row.get(key) ?? 1)));
-      return Response.json({
-        "1": pick("fastestFee"),
-        "3": pick("halfHourFee"),
-        "6": pick("hourFee"),
-        "144": pick("economyFee"),
+      return countedEsplora("/fee-estimates", async () => {
+        const response = await inner(`${ESPLORA_URL}/v1/fees/recommended`, {
+          headers: { authorization: ESPLORA_AUTH },
+          ...(init?.signal ? { signal: init.signal } : {}),
+        });
+        if (!response.ok) {
+          return response;
+        }
+        const fees: unknown = await response.json();
+        const row = new Map(typeof fees === "object" && fees !== null ? Object.entries(fees) : []);
+        const pick = (key: string): number => Math.max(1, Math.ceil(Number(row.get(key) ?? 1)));
+        return Response.json({
+          "1": pick("fastestFee"),
+          "3": pick("halfHourFee"),
+          "6": pick("hourFee"),
+          "144": pick("economyFee"),
+        });
       });
     }
     if (!url.startsWith(`${ESPLORA_URL}/`)) {
       return inner(input, init);
     }
+    const path = url.slice(ESPLORA_URL.length);
     const headers = new Headers(input instanceof Request ? input.headers : undefined);
     for (const [key, value] of new Headers(init?.headers).entries()) {
       headers.set(key, value);
     }
     headers.set("authorization", ESPLORA_AUTH);
-    return inner(input, { ...init, headers });
+    return countedEsplora(path, async () => inner(input, { ...init, headers }));
   };
 }
 
@@ -120,8 +177,14 @@ export async function funderClient(seed: Uint8Array, account = 0): Promise<Funde
     fetch: globalThis.fetch,
     store: createMemorySparkStore(),
   });
-  await client.transfers.claimPending();
-  return { signer, client, identity: await signer.identityPublicKey() };
+  try {
+    await client.transfers.claimPending();
+    return { signer, client, identity: await signer.identityPublicKey() };
+  } catch (error) {
+    client.close();
+    signer.dispose();
+    throw error;
+  }
 }
 
 /** A fresh node wallet with a software passkey and a new 12-word mnemonic wallet. */
@@ -222,7 +285,14 @@ export function createHostedEngine(
     fetch: hostedFetch(),
     random: (length) => randomBytes(length),
     now: () => Date.now(),
-    logger: { warn: () => undefined },
+    logger: {
+      warn: (message, error) => {
+        console.log("engine warning:", {
+          message,
+          error: error instanceof Error ? `${error.name}: ${error.message}` : error,
+        });
+      },
+    },
     showCallsStatus: () => undefined,
     openStore: async () => {
       await Promise.resolve();
@@ -269,28 +339,6 @@ export async function waitForTreeReady(engine: WalletEngine, deadline: number): 
 
 export function sparkAddress(identity: Uint8Array): string {
   return encodeSparkAddress({ network: "regtest", identityPublicKey: identity });
-}
-
-/** Sweeps an engine account's whole Spark balance back to the funder; best used in finally. */
-export async function sweepEngineAccount(
-  engine: WalletEngine,
-  ref: SparkAccountRef,
-  funderIdentity: Uint8Array,
-  amountSats?: number,
-): Promise<void> {
-  const key = sparkKey(ref.walletId, ref.groupIndex);
-  await until(() => engine.spark.getState().accounts[key] !== undefined, Date.now() + 15_000, 250);
-  const balance = amountSats ?? engine.spark.getState().accounts[key]?.balanceSats ?? 0;
-  if (balance === 0) {
-    return;
-  }
-  const request = await engine.requests.prepare({
-    method: "pay",
-    account: ref,
-    option: { kind: "spark", address: sparkAddress(funderIdentity) },
-    amountSats: balance,
-  });
-  await engine.requests.approve(request.id, "pay", approval(request, VERIFY));
 }
 
 /** Sweeps a proxy-signer client's balance, explicitly approving the cleanup transfer first. */
@@ -344,9 +392,26 @@ export type EsploraTxStatus = {
   readonly block_time?: number;
 };
 
-/** `GET /tx/:txid` on the hosted regtest Esplora. */
+async function esploraGet(path: string): Promise<Response> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      const response = await hostedFetch()(`${ESPLORA_URL}${path}`);
+      const transient = response.status === 429 || response.status >= 500;
+      if (!transient || attempt === 3) {
+        return response;
+      }
+    } catch (error) {
+      if (attempt === 3) {
+        throw error;
+      }
+    }
+    await sleep(1000 * 2 ** attempt);
+  }
+}
+
+/** `GET /tx/:txid` on the hosted regtest Esplora, retrying transient endpoint failures. */
 export async function esploraTx(txid: string): Promise<{ status: EsploraTxStatus }> {
-  const response = await hostedFetch()(`${ESPLORA_URL}/tx/${txid}`);
+  const response = await esploraGet(`/tx/${txid}`);
   if (!response.ok) {
     throw new Error(`esplora tx: HTTP ${response.status}`);
   }
@@ -371,4 +436,144 @@ export async function esploraTx(txid: string): Promise<{ status: EsploraTxStatus
       ...(typeof blockTime === "number" ? { block_time: blockTime } : {}),
     },
   };
+}
+
+/** `GET /tx/:txid/hex` on the hosted regtest Esplora, retrying transient endpoint failures. */
+export async function esploraRawTx(txid: string): Promise<Uint8Array> {
+  const response = await esploraGet(`/tx/${txid}/hex`);
+  if (!response.ok) {
+    throw new Error(`esplora raw tx: HTTP ${response.status}`);
+  }
+  const text = await response.text();
+  return hex.decode(text.trim());
+}
+
+/** Logs a best-effort cleanup failure instead of letting it mask the test's own error. */
+export async function bestEffort(label: string, cleanup: () => unknown): Promise<void> {
+  try {
+    await cleanup();
+  } catch (error) {
+    console.log(
+      `${label} failed:`,
+      error instanceof Error ? `${error.name}: ${error.message}` : error,
+    );
+  }
+}
+
+/** Returns an account's whole Spark balance to the funder through a raw client. */
+export async function returnSpark(
+  wallet: Awaited<ReturnType<typeof createNodeWallet>>,
+  ref: SparkAccountRef,
+  funderIdentity: Uint8Array,
+): Promise<number> {
+  const client = createSparkClient({
+    network: "regtest",
+    signer: spark(wallet).signer(ref),
+    fetch: hostedFetch(),
+    store: createMemorySparkStore(),
+  });
+  let returned = 0;
+  try {
+    for (let round = 0; round < 2; round += 1) {
+      let claimFailed = false;
+      try {
+        const pending = await client.transfers.claimPending();
+        claimFailed = pending.failures.length > 0;
+      } catch {
+        claimFailed = true;
+      }
+      const amountSats = await client.balance();
+      if (amountSats > 0) {
+        await spark(wallet).approve({
+          account: ref,
+          intent: {
+            kind: "transfer",
+            receivers: [{ identityPublicKey: funderIdentity, amountSats }],
+          },
+          verify: VERIFY,
+        });
+        await client.transfers.send({ receiver: funderIdentity, amountSats });
+        returned += amountSats;
+      }
+      if (round === 1 || !claimFailed) {
+        break;
+      }
+      await sleep(5000);
+    }
+    console.log("returned to funder:", { groupIndex: ref.groupIndex, sats: returned });
+    return returned;
+  } finally {
+    client.close();
+  }
+}
+
+/** Prepares a spend of one fixed coin total with no change; the caller approves the result. */
+export async function prepareWholeCoin(
+  engine: WalletEngine,
+  valueSats: number,
+  prepare: (amountSats: number) => Promise<PendingRequest>,
+): Promise<PendingRequest> {
+  const probe = await prepare(Math.max(1, valueSats - 1000));
+  const fee = "fee" in probe.display ? Number(probe.display.fee?.max.amount ?? "0") : 0;
+  engine.requests.reject(probe.id);
+  return prepare(valueSats - fee);
+}
+
+/** Refunds every static deposit the engine currently lists to `destination`. */
+export async function returnStaticDeposits(
+  engine: WalletEngine,
+  ref: SparkAccountRef,
+  destination: string,
+): Promise<void> {
+  const deposits =
+    engine.spark.getState().accounts[sparkKey(ref.walletId, ref.groupIndex)]?.deposits ?? [];
+  for (const deposit of deposits) {
+    const request = await engine.requests.prepare({
+      method: "spark-deposit-refund",
+      account: ref,
+      txid: deposit.txid,
+      vout: deposit.vout,
+      address: destination,
+    });
+    const result = await engine.requests.approve(
+      request.id,
+      "spark-deposit-refund",
+      approval(request, VERIFY),
+    );
+    if (result.kind === "deposit-refund") {
+      console.log("returned static deposit:", { txid: result.txid });
+    }
+  }
+}
+
+/** Spends every bip84 coin of group 0 back to `destination`, without change. */
+export async function returnBitcoin(
+  engine: WalletEngine,
+  walletId: string,
+  destination: string,
+): Promise<void> {
+  const balances = await engine.assets.refreshBitcoinGroup(
+    { walletId, groupIndex: 0 },
+    SPARK_L1_NETWORK.regtest,
+  );
+  const coins = (balances.utxos ?? []).filter((utxo) => utxo.source === "btc.bip84");
+  const total = coins.reduce((sum, utxo) => sum + utxo.value, 0);
+  if (total < 1000) {
+    return;
+  }
+  const inputs = coins.map((utxo) => `${utxo.txid}:${utxo.vout}`);
+  const account = { kind: "hd", walletId, groupIndex: 0, template: "btc.bip84" } as const;
+  const request = await prepareWholeCoin(engine, total, async (amountSats) =>
+    engine.requests.prepare({
+      method: "send",
+      account,
+      network: SPARK_L1_NETWORK.regtest,
+      to: destination,
+      amount: BigInt(amountSats),
+      fee: "normal",
+      inputs,
+    }),
+  );
+  const result = await engine.requests.approve(request.id, "send", approval(request, VERIFY));
+  console.log("returned bitcoin:", { txid: result.hash, sats: total });
 }
