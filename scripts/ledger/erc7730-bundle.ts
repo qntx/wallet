@@ -13,7 +13,10 @@ import { fileURLToPath } from "node:url";
 import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { sha224, sha256 } from "@noble/hashes/sha2.js";
 
+import apps from "./apps.json" with { type: "json" };
 import pins from "./erc7730.json" with { type: "json" };
+
+import { ensureClone } from "./clone.ts";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const cache = resolve(root, ".cache/ledger");
@@ -480,8 +483,12 @@ const splitCertificate = (
   throw new Error("NANOSP certificate has no trailing signature TLV");
 };
 
+// The signing keys live in the pinned app-ethereum clone; CI can hit the ELF cache without ever
+// cloning it, so the generator ensures its own checkout instead of relying on the app build.
+const calkey = apps.apps["ethereum-calkey" as keyof typeof apps.apps];
+ensureClone(resolve(cache, "src/ethereum-calkey"), calkey.repo, calkey.tag, calkey.commit);
 if (!existsSync(join(keyDir, "cal.pem")) || !existsSync(join(keyDir, "calldata.pem"))) {
-  throw new Error("ethereum-calkey keychain missing — run bun scripts/ledger/build-apps.ts first");
+  throw new Error("ethereum-calkey keychain missing in the pinned clone");
 }
 ensureRegistry();
 const calKey = privateKey("cal.pem");
