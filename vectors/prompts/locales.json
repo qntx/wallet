@@ -10636,8 +10636,8 @@
         "title": "Confirm Lightning payment"
       },
       "spark.onchain": {
-        "codePoints": 124,
-        "description": "Send to bc1qxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, max fee 9999999 sats",
+        "codePoints": 139,
+        "description": "Send 9999999999 sats to bc1qxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nMax fee 9999999 sats",
         "fits": {
           "android": true,
           "ios": true
@@ -11094,8 +11094,8 @@
         "title": "Confirmar pago Lightning"
       },
       "spark.onchain": {
-        "codePoints": 131,
-        "description": "Enviar a bc1qxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx, comisión máx. 9999999 sats",
+        "codePoints": 146,
+        "description": "Enviar 9999999999 sats a bc1qxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nComisión máx. 9999999 sats",
         "fits": {
           "android": true,
           "ios": true
@@ -11552,8 +11552,8 @@
         "title": "Lightning 支払いの確認"
       },
       "spark.onchain": {
-        "codePoints": 117,
-        "description": "bc1qxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx に送金、最大手数料 9999999 sats",
+        "codePoints": 135,
+        "description": "9999999999 sats を bc1qxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx に送金\n最大手数料 9999999 sats",
         "fits": {
           "android": true,
           "ios": true
@@ -12010,8 +12010,8 @@
         "title": "라이트닝 결제 확인"
       },
       "spark.onchain": {
-        "codePoints": 119,
-        "description": "bc1qxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx에 전송, 최대 수수료 9999999 sats",
+        "codePoints": 134,
+        "description": "bc1qxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx에 9999999999 sats 전송\n최대 수수료 9999999 sats",
         "fits": {
           "android": true,
           "ios": true
@@ -12468,8 +12468,8 @@
         "title": "确认闪电付款"
       },
       "spark.onchain": {
-        "codePoints": 117,
-        "description": "发送到 bc1qxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx，最高手续费 9999999 sats",
+        "codePoints": 134,
+        "description": "发送 9999999999 sats 到 bc1qxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n最高手续费 9999999 sats",
         "fits": {
           "android": true,
           "ios": true
@@ -12926,8 +12926,8 @@
         "title": "確認閃電付款"
       },
       "spark.onchain": {
-        "codePoints": 117,
-        "description": "傳送到 bc1qxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx，最高手續費 9999999 sats",
+        "codePoints": 134,
+        "description": "傳送 9999999999 sats 到 bc1qxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n最高手續費 9999999 sats",
         "fits": {
           "android": true,
           "ios": true
@@ -14463,11 +14463,6 @@
         "args": 0,
         "key": "spark.withdraw",
         "text": "Withdraw 7317 sats to ⟦sp.address⟧"
-      },
-      {
-        "args": 0,
-        "key": "spark.onchain",
-        "text": "Send to ⟦sp.address⟧, max fee 7318 sats"
       },
       {
         "args": 0,
@@ -16168,11 +16163,6 @@
       },
       {
         "args": 0,
-        "key": "spark.onchain",
-        "text": "Enviar a ⟦sp.address⟧, comisión máx. 7318 sats"
-      },
-      {
-        "args": 0,
         "key": "spark.maxFee",
         "text": "Comisión máx. 7319 sats"
       },
@@ -17867,11 +17857,6 @@
         "args": 0,
         "key": "spark.withdraw",
         "text": "7317 sats を ⟦sp.address⟧ に出金"
-      },
-      {
-        "args": 0,
-        "key": "spark.onchain",
-        "text": "⟦sp.address⟧ に送金、最大手数料 7318 sats"
       },
       {
         "args": 0,
@@ -19572,11 +19557,6 @@
       },
       {
         "args": 0,
-        "key": "spark.onchain",
-        "text": "⟦sp.address⟧에 전송, 최대 수수료 7318 sats"
-      },
-      {
-        "args": 0,
         "key": "spark.maxFee",
         "text": "최대 수수료 7319 sats"
       },
@@ -21274,11 +21254,6 @@
       },
       {
         "args": 0,
-        "key": "spark.onchain",
-        "text": "发送到 ⟦sp.address⟧，最高手续费 7318 sats"
-      },
-      {
-        "args": 0,
         "key": "spark.maxFee",
         "text": "最高手续费 7319 sats"
       },
@@ -22973,11 +22948,6 @@
         "args": 0,
         "key": "spark.withdraw",
         "text": "提取 7317 sats 到 ⟦sp.address⟧"
-      },
-      {
-        "args": 0,
-        "key": "spark.onchain",
-        "text": "傳送到 ⟦sp.address⟧，最高手續費 7318 sats"
       },
       {
         "args": 0,

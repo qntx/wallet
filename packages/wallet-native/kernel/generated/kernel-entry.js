@@ -1048,7 +1048,7 @@
 	var init_objectSpread2 = __esmMin((() => {
 		init_defineProperty();
 	}));
-	// packages/wallet/dist/protocol-jn_lLNsR.mjs
+	// packages/wallet/dist/protocol-DA33qvXB.mjs
 	init_objectSpread2();
 	var MAX_FACTOR_CHARS = 512;
 	var MAX_STRING_BYTES = 64e3;
@@ -2013,6 +2013,7 @@
 		obj({
 			kind: literal("onchain"),
 			address: str(128),
+			amountSats: satsAmount(),
 			maxFeeSats: satsAmount()
 		}),
 		obj({
@@ -4794,7 +4795,6 @@
 			pay: (sats, hash) => `Pay ${sats} sats, payment hash ${hash}`,
 			payOpen: (hash) => `Pay a Lightning invoice, payment hash ${hash}`,
 			withdraw: (sats, address) => `Withdraw ${sats} sats to ${address}`,
-			onchain: (address, maxFee) => `Send to ${address}, max fee ${maxFee} sats`,
 			maxFee: (maxFee) => `Max fee ${maxFee} sats`,
 			sendToken: (amount, token, to) => `Send ${amount} of token ${token} to ${to}`
 		},
@@ -5213,7 +5213,6 @@
 			pay: (sats, hash) => `Pagar ${sats} sats, hash de pago ${hash}`,
 			payOpen: (hash) => `Pagar una factura Lightning, hash de pago ${hash}`,
 			withdraw: (sats, address) => `Retirar ${sats} sats a ${address}`,
-			onchain: (address, maxFee) => `Enviar a ${address}, comisión máx. ${maxFee} sats`,
 			maxFee: (maxFee) => `Comisión máx. ${maxFee} sats`,
 			sendToken: (amount, token, to) => `Enviar ${amount} del token ${token} a ${to}`
 		},
@@ -5632,7 +5631,6 @@
 			pay: (sats, hash) => `${sats} sats を支払い、ペイメントハッシュ ${hash}`,
 			payOpen: (hash) => `Lightning インボイスを支払い、ペイメントハッシュ ${hash}`,
 			withdraw: (sats, address) => `${sats} sats を ${address} に出金`,
-			onchain: (address, maxFee) => `${address} に送金、最大手数料 ${maxFee} sats`,
 			maxFee: (maxFee) => `最大手数料 ${maxFee} sats`,
 			sendToken: (amount, token, to) => `トークン ${token} の ${amount} を ${to} に送金`
 		},
@@ -6051,7 +6049,6 @@
 			pay: (sats, hash) => `${sats} sats 결제, 결제 해시 ${hash}`,
 			payOpen: (hash) => `라이트닝 인보이스 결제, 결제 해시 ${hash}`,
 			withdraw: (sats, address) => `${address}(으)로 ${sats} sats 출금`,
-			onchain: (address, maxFee) => `${address}에 전송, 최대 수수료 ${maxFee} sats`,
 			maxFee: (maxFee) => `최대 수수료 ${maxFee} sats`,
 			sendToken: (amount, token, to) => `${to}에 토큰 ${token} ${amount} 전송`
 		},
@@ -6470,7 +6467,6 @@
 			pay: (sats, hash) => `支付 ${sats} sats，付款哈希 ${hash}`,
 			payOpen: (hash) => `支付闪电发票，付款哈希 ${hash}`,
 			withdraw: (sats, address) => `提取 ${sats} sats 到 ${address}`,
-			onchain: (address, maxFee) => `发送到 ${address}，最高手续费 ${maxFee} sats`,
 			maxFee: (maxFee) => `最高手续费 ${maxFee} sats`,
 			sendToken: (amount, token, to) => `发送 ${amount} 个代币 ${token} 到 ${to}`
 		},
@@ -6889,7 +6885,6 @@
 			pay: (sats, hash) => `支付 ${sats} sats，付款雜湊 ${hash}`,
 			payOpen: (hash) => `支付閃電發票，付款雜湊 ${hash}`,
 			withdraw: (sats, address) => `提取 ${sats} sats 到 ${address}`,
-			onchain: (address, maxFee) => `傳送到 ${address}，最高手續費 ${maxFee} sats`,
 			maxFee: (maxFee) => `最高手續費 ${maxFee} sats`,
 			sendToken: (amount, token, to) => `傳送 ${amount} 個代幣 ${token} 到 ${to}`
 		},
@@ -42770,6 +42765,8 @@ zoo`.split("\n"));
 	var SATS = "sats";
 	var SIGHASH_SINGLE_ANYONECANPAY = 131;
 	var OP_RETURN = 106;
+	/** The pay-to-anchor (P2A) output script: OP_1 pushing the two bytes 0x4e73. */
+	var P2A_ANCHOR_SCRIPT = Uint8Array.of(81, 2, 78, 115);
 	/** Bitcoin Core `CScript::IsUnspendable`: OP_RETURN first, or over MAX_SCRIPT_SIZE. */
 	var MAX_SCRIPT_SIZE = 1e4;
 	var unspendable = (script) => script[0] === OP_RETURN || script.length > MAX_SCRIPT_SIZE;
@@ -42848,17 +42845,28 @@ zoo`.split("\n"));
 		}
 		const amountsCommitted = request.sign.some((s) => isTaprootInput(tx.getInput(s.index)) && tx.getInput(s.index).sighashType !== SIGHASH_SINGLE_ANYONECANPAY);
 		let inSum = 0n;
+		let externalInputs = 0;
 		for (let i = 0; i < tx.inputsLength; i++) {
 			const input = tx.getInput(i);
 			const nonWitness = input.nonWitnessUtxo;
+			let provenAnchor = false;
 			if (nonWitness !== void 0) {
-				const prev = input.index === void 0 ? void 0 : nonWitness.outputs[input.index];
+				let prev;
+				try {
+					prev = getPrevOut(input);
+				} catch (_unused3) {
+					prev = void 0;
+				}
 				if (prev === void 0) canFee = false;
-				else inSum += prev.amount;
+				else {
+					provenAnchor = prev.amount === 0n && prev.script.length === P2A_ANCHOR_SCRIPT.length && prev.script.every((byte, index) => byte === P2A_ANCHOR_SCRIPT[index]);
+					if (!provenAnchor) inSum += prev.amount;
+				}
 			} else if (amountsCommitted && input.witnessUtxo !== void 0) inSum += input.witnessUtxo.amount;
 			else canFee = false;
+			if (!signed.has(i) && !provenAnchor) externalInputs++;
 		}
-		const external = tx.inputsLength - signed.size > 0;
+		const external = externalInputs > 0;
 		const undecodable = outflows.some((o) => !o.verified);
 		const listing = request.sign.some((s) => tx.getInput(s.index).sighashType === SIGHASH_SINGLE_ANYONECANPAY);
 		if (canFee && !listing && inSum < outSum) throw new ChainError("invalid-request", "PSBT outputs exceed its inputs");
@@ -42899,7 +42907,7 @@ zoo`.split("\n"));
 			const got = Transaction.fromPSBT(signed);
 			if (!equalBytes$4(want.unsignedTx, got.unsignedTx)) return false;
 			return Array.from({ length: want.inputsLength }, (_, i) => i).every((i) => samePrevout(want.getInput(i), got.getInput(i)));
-		} catch (_unused3) {
+		} catch (_unused4) {
 			return false;
 		}
 	};
@@ -42914,7 +42922,7 @@ zoo`.split("\n"));
 		let decoded;
 		try {
 			decoded = Address$1(net.params).decode(address);
-		} catch (_unused7) {
+		} catch (_unused8) {
 			throw new ChainError("invalid-address", "address does not belong to this network");
 		}
 		if (format === "bip322-simple") {
@@ -64480,7 +64488,7 @@ zoo`.split("\n"));
 			return [summary.invoiceAmountSats === void 0 ? catalog.payOpen(hash) : catalog.pay(summary.invoiceAmountSats, hash), catalog.maxFee(summary.maxFeeSats)];
 		}
 		if (summary.kind === "exit") return [catalog.withdraw(summary.amountSats, summary.address), catalog.maxFee(summary.maxFeeSats)];
-		if (summary.kind === "onchain") return [catalog.onchain(summary.address, summary.maxFeeSats)];
+		if (summary.kind === "onchain") return [catalog.send(summary.amountSats, summary.address), catalog.maxFee(summary.maxFeeSats)];
 		const token = bytesToHex$5(summary.tokenIdentifier);
 		return summary.receivers.map((receiver) => catalog.sendToken(receiver.amount, token, bytesToHex$5(receiver.ownerPublicKey)));
 	}
@@ -73956,6 +73964,7 @@ zoo`.split("\n"));
 					summary: {
 						kind: "onchain",
 						address: intent.address,
+						amountSats: intent.amountSats,
 						maxFeeSats: intent.maxFeeSats
 					},
 					decoded: { addressScript: addressScriptFor(rt, account.network, intent.address) }
@@ -74111,8 +74120,14 @@ zoo`.split("\n"));
 	};
 	var onchainCovered = (rt, outflow, approval, intent) => {
 		const { addressScript } = approval.decoded;
-		if (addressScript === void 0) return false;
-		if (!outflow.outputs.every((output) => equalBytes$10(output.script, rt.EPHEMERAL_ANCHOR_SCRIPT) || equalBytes$10(output.script, addressScript))) return false;
+		if (addressScript === void 0 || approval.cosign !== void 0) return false;
+		let paidSats = 0;
+		if (!outflow.outputs.every((output) => {
+			if (equalBytes$10(output.script, rt.EPHEMERAL_ANCHOR_SCRIPT)) return true;
+			if (!equalBytes$10(output.script, addressScript)) return false;
+			paidSats += output.amountSats;
+			return true;
+		}) || paidSats < intent.amountSats) return false;
 		return outflow.inputSats - outflow.totalSats <= intent.maxFeeSats;
 	};
 	/**
@@ -74144,14 +74159,41 @@ zoo`.split("\n"));
 		const signer = state.signers.get(key);
 		return signer !== void 0 && tokenOutputsCovered(outflow.outputs, await signer.identityPublicKey(), intent);
 	};
+	var armedCosignCovered = async (state, key, outflow, approval) => {
+		const { cosign } = approval;
+		const signer = state.signers.get(key);
+		if (cosign === void 0 || signer === void 0 || outflow.leaves.length !== 1) return false;
+		const [leaf] = outflow.leaves;
+		const [staticDepositKey] = await signer.publicKeys([{
+			type: "static-deposit",
+			index: 0
+		}]);
+		return leaf !== void 0 && staticDepositKey !== void 0 && equalBytes$10(leaf.publicKey, staticDepositKey) && leaf.amountSats === cosign.inputSats && equalBytes$10(outflow.htlcOutputScript, cosign.script);
+	};
 	var authorizeWithCtx = async (state, ctx, account, outflow) => {
 		const rt = await sparkRuntime(state);
 		if (outflow.kind === "swap") return;
 		const key = poolKey(account);
 		const live = liveApprovals(state, ctx, key);
+		if (outflow.kind === "lightning") for (const approval of live) {
+			if (approval.cosign === void 0) continue;
+			if (await armedCosignCovered(state, key, outflow, approval)) {
+				live.splice(live.indexOf(approval), 1);
+				return;
+			}
+		}
 		for (const approval of live) {
 			const { intent } = approval;
 			if (outflow.kind === "transfer" && intent.kind === "transfer" ? transferCovered(outflow, intent) : outflow.kind === "lightning" && intent.kind === "lightning" ? await lightningCovered(state, rt, key, account.network, outflow, approval, intent) : outflow.kind === "exit" && intent.kind === "exit" ? exitCovered(outflow, approval, intent) : outflow.kind === "onchain" && intent.kind === "onchain" ? onchainCovered(rt, outflow, approval, intent) : outflow.kind === "token" && intent.kind === "token" ? await tokenCovered(state, key, outflow, intent) : false) {
+				if (outflow.kind === "onchain" && outflow.source === "static-deposit-refund") {
+					const script = approval.decoded.addressScript;
+					if (script === void 0) throw new KernelError("integrity", "covered onchain approval has no address script");
+					approval.cosign = {
+						script: Uint8Array.from(script),
+						inputSats: outflow.inputSats
+					};
+					return;
+				}
 				if (intent.kind !== "lightning" && intent.kind !== "exit") live.splice(live.indexOf(approval), 1);
 				return;
 			}
