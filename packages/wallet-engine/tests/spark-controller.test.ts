@@ -226,7 +226,10 @@ function controller(calls: string[], approvals: unknown[], opts: FakeClaimOption
   const tokenArgs: unknown[] = [];
   const { client, aborters } = fakeClient(calls, sendArgs, [], { ...opts, tokenArgs });
   const c = new SparkController({
-    rawTransaction: async () => Promise.reject(new Error("no raw transaction")),
+    l1: () => ({
+      get: async () => Promise.reject(new Error("no l1")),
+      post: async () => Promise.reject(new Error("no l1")),
+    }),
     depositMaxFee: () => 5000,
     setTimer: opts.setTimer ?? realTimer,
     spark: {
@@ -260,7 +263,10 @@ describe("lightning-address registration errors", () => {
   const withFetch = (fetch: (input: unknown, init?: unknown) => Promise<unknown>) => {
     const { client } = fakeClient([], []);
     return new SparkController({
-      rawTransaction: async () => Promise.reject(new Error("no raw transaction")),
+      l1: () => ({
+        get: async () => Promise.reject(new Error("no l1")),
+        post: async () => Promise.reject(new Error("no l1")),
+      }),
       depositMaxFee: () => 5000,
       setTimer: realTimer,
       spark: { signer: () => SIGNER as never, approve: async () => Promise.resolve({}) },
@@ -288,7 +294,10 @@ describe("lightning-address registration errors", () => {
     const original = new Error("signer unavailable");
     const { client } = fakeClient([], []);
     const c = new SparkController({
-      rawTransaction: async () => Promise.reject(new Error("no raw transaction")),
+      l1: () => ({
+        get: async () => Promise.reject(new Error("no l1")),
+        post: async () => Promise.reject(new Error("no l1")),
+      }),
       depositMaxFee: () => 5000,
       setTimer: realTimer,
       spark: {
@@ -884,7 +893,10 @@ describe("event stream resilience", () => {
     const warns: string[] = [];
     const client = flakyClient(calls, sendArgs, aborters);
     const c = new SparkController({
-      rawTransaction: async () => Promise.reject(new Error("no raw transaction")),
+      l1: () => ({
+        get: async () => Promise.reject(new Error("no l1")),
+        post: async () => Promise.reject(new Error("no l1")),
+      }),
       depositMaxFee: () => 5000,
       setTimer: fastTimer,
       spark: {
@@ -927,7 +939,10 @@ describe("event claims", () => {
   function controllerWith(client: SparkClient, warns: string[]) {
     const calls: string[] = [];
     const c = new SparkController({
-      rawTransaction: async () => Promise.reject(new Error("no raw transaction")),
+      l1: () => ({
+        get: async () => Promise.reject(new Error("no l1")),
+        post: async () => Promise.reject(new Error("no l1")),
+      }),
       depositMaxFee: () => 5000,
       setTimer: fastTimer,
       spark: {
@@ -1316,7 +1331,10 @@ describe("history and notes", () => {
     const store = wrapStore(createMemoryEngineStore());
     const warns: string[] = [];
     const c = new SparkController({
-      rawTransaction: async () => Promise.reject(new Error("no raw transaction")),
+      l1: () => ({
+        get: async () => Promise.reject(new Error("no l1")),
+        post: async () => Promise.reject(new Error("no l1")),
+      }),
       depositMaxFee: () => 5000,
       setTimer: realTimer,
       spark: {
@@ -1518,7 +1536,10 @@ describe("history and notes", () => {
       },
     } as SparkClient;
     const c = new SparkController({
-      rawTransaction: async () => Promise.reject(new Error("no raw transaction")),
+      l1: () => ({
+        get: async () => Promise.reject(new Error("no l1")),
+        post: async () => Promise.reject(new Error("no l1")),
+      }),
       depositMaxFee: () => 5000,
       setTimer: realTimer,
       spark: { signer: () => null as never, approve: async () => Promise.resolve({}) },
@@ -1773,7 +1794,10 @@ describe("idempotent commits", () => {
     };
     const approvals: unknown[] = [];
     const c = new SparkController({
-      rawTransaction: async () => Promise.reject(new Error("no raw transaction")),
+      l1: () => ({
+        get: async () => Promise.reject(new Error("no l1")),
+        post: async () => Promise.reject(new Error("no l1")),
+      }),
       depositMaxFee: () => 5000,
       // Commit backoff sleeps resolve on the next microtask — the test never waits on the wall
       // clock; the payment-record poll is never fired.

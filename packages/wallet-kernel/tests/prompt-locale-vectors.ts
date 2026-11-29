@@ -182,7 +182,12 @@ const SPARK_WORST: ReadonlyArray<SparkApprovalSummary> = [
     address: `bc1q${"x".repeat(90)}`,
     maxFeeSats: 9_999_999,
   },
-  { kind: "onchain", address: `bc1q${"x".repeat(90)}`, maxFeeSats: 9_999_999 },
+  {
+    kind: "onchain",
+    address: `bc1q${"x".repeat(90)}`,
+    amountSats: 9_999_999_999,
+    maxFeeSats: 9_999_999,
+  },
   {
     kind: "token",
     tokenIdentifier: new Uint8Array(32).fill(0xef),

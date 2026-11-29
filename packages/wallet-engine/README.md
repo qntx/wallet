@@ -151,7 +151,13 @@ the package root.
   reports it in `SparkAccountState.deposits` and claims each UTXO automatically when the SSP fee
   is within `depositMaxFee`. A UTXO whose quote exceeds that cap stays listed with
   `errorCategory`; after the user consents to the fee, `engine.spark.claimDeposit(ref, { txid,
-  vout, maxFeeSats })` claims it.
+  vout, maxFeeSats })` claims it. A UTXO the SSP will not claim is refunded to any L1 address with a
+  `spark-deposit-refund` request (`quoteDepositRefund` quotes it). Unilateral exit needs no
+  operator: `engine.spark.planUnilateralExit` shows each leaf's transactions, effective timelocks,
+  remaining blocks and fees from the persisted exit chains; each signable step is a
+  `spark-unilateral-exit` request (CPFP package broadcast or bump funded by the group's confirmed
+  `btc.bip84` coins, then the refund sweep to its own receive address), and
+  `SparkAccountState.exits` tracks confirmations and timelocks across restarts.
 - `engine.accounts` — wallets and account groups, selection, names,
   hidden groups, Spark group discovery and social identity bindings.
 - `engine.watch` — watch-only accounts: `add`, `rename`, `remove`, `list` and per-network

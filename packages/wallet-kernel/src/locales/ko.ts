@@ -431,7 +431,6 @@ export const ko: PromptTable = {
     pay: (sats, hash) => `${sats} sats 결제, 결제 해시 ${hash}`,
     payOpen: (hash) => `라이트닝 인보이스 결제, 결제 해시 ${hash}`,
     withdraw: (sats, address) => `${address}(으)로 ${sats} sats 출금`,
-    onchain: (address, maxFee) => `${address}에 전송, 최대 수수료 ${maxFee} sats`,
     maxFee: (maxFee) => `최대 수수료 ${maxFee} sats`,
     sendToken: (amount, token, to) => `${to}에 토큰 ${token} ${amount} 전송`,
   },

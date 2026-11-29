@@ -456,7 +456,6 @@ export const es: PromptTable = {
     pay: (sats, hash) => `Pagar ${sats} sats, hash de pago ${hash}`,
     payOpen: (hash) => `Pagar una factura Lightning, hash de pago ${hash}`,
     withdraw: (sats, address) => `Retirar ${sats} sats a ${address}`,
-    onchain: (address, maxFee) => `Enviar a ${address}, comisión máx. ${maxFee} sats`,
     maxFee: (maxFee) => `Comisión máx. ${maxFee} sats`,
     sendToken: (amount, token, to) => `Enviar ${amount} del token ${token} a ${to}`,
   },

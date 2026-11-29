@@ -311,7 +311,6 @@ export type SparkText = {
   readonly pay: (sats: number, hash: string) => string;
   readonly payOpen: (hash: string) => string;
   readonly withdraw: (sats: number, address: string) => string;
-  readonly onchain: (address: string, maxFee: number) => string;
   readonly maxFee: (maxFee: number) => string;
   readonly sendToken: (amount: string, token: string, to: string) => string;
 };

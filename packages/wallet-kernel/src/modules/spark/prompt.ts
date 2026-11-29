@@ -34,7 +34,7 @@ function lines(catalog: SparkText, summary: SparkApprovalSummary): string[] {
     ];
   }
   if (summary.kind === "onchain") {
-    return [catalog.onchain(summary.address, summary.maxFeeSats)];
+    return [catalog.send(summary.amountSats, summary.address), catalog.maxFee(summary.maxFeeSats)];
   }
   const token = bytesToHex(summary.tokenIdentifier);
   return summary.receivers.map((receiver) =>

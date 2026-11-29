@@ -243,13 +243,17 @@ const singleInputTx = (
   return tx.toBytes();
 };
 
+type SigningTarget = {
+  readonly transaction: Uint8Array;
+  readonly inputIndex: number;
+  readonly prevouts: ReadonlyArray<{ readonly script: Uint8Array; readonly amount: number }>;
+};
+
 type FrostJob = {
-  readonly key: { readonly type: "leaf"; readonly leafId: string };
-  readonly target: {
-    readonly transaction: Uint8Array;
-    readonly inputIndex: number;
-    readonly prevouts: ReadonlyArray<{ readonly script: Uint8Array; readonly amount: number }>;
-  };
+  readonly key:
+    | { readonly type: "leaf"; readonly leafId: string }
+    | { readonly type: "static-deposit"; readonly index: number };
+  readonly target: SigningTarget;
   readonly exit?: { readonly connectorTx: Uint8Array; readonly exitTx: Uint8Array };
 };
 
@@ -302,30 +306,33 @@ const exitJob = (
   };
 };
 
-const signFrost = async (t: SparkTest, job: FrostJob): Promise<KernelResponse> => {
+const signFrostBatch = async (
+  t: SparkTest,
+  jobs: ReadonlyArray<FrostJob>,
+): Promise<KernelResponse> => {
   const commitments = ok(
-    await t.h.call("spark.newCommitments", { account: t.account, count: 1 }, t.session),
+    await t.h.call("spark.newCommitments", { account: t.account, count: jobs.length }, t.session),
   );
   if (!Array.isArray(commitments)) {
     throw new TypeError("expected commitments array");
   }
-  const commitment = must(commitments[0]);
   return t.h.call(
     "spark.signFrost",
     {
       account: t.account,
-      jobs: [
-        {
-          ...job,
-          verifyingKey: t.identity,
-          commitment,
-          operatorCommitments: [],
-        },
-      ],
+      jobs: jobs.map((job, index) => ({
+        ...job,
+        verifyingKey: t.identity,
+        commitment: must(commitments[index]),
+        operatorCommitments: [],
+      })),
     },
     t.session,
   );
 };
+
+const signFrost = async (t: SparkTest, job: FrostJob): Promise<KernelResponse> =>
+  signFrostBatch(t, [job]);
 
 const signKeySpend = async (
   t: SparkTest,
@@ -346,6 +353,41 @@ const signKeySpend = async (
     t.session,
   );
 
+const refundTarget = (
+  script: Uint8Array = APPROVED.script,
+  inputSats = 5000,
+  outputSats = 4800,
+): SigningTarget => ({
+  transaction: singleInputTx([{ script, amount: outputSats }]),
+  inputIndex: 0,
+  prevouts: [{ script: LEAF_SCRIPT, amount: inputSats }],
+});
+
+const signStaticDepositRefund = async (
+  t: SparkTest,
+  target: SigningTarget,
+): Promise<KernelResponse> =>
+  t.h.call(
+    "spark.signIdentity",
+    {
+      account: t.account,
+      statement: {
+        kind: "static-deposit-refund",
+        network: "regtest",
+        txid: new Uint8Array(32).fill(0x99),
+        vout: 0,
+        amount: 4800,
+        target,
+      },
+    },
+    t.session,
+  );
+
+const staticDepositJob = (target: SigningTarget): FrostJob => ({
+  key: { type: "static-deposit", index: 0 },
+  target,
+});
+
 const approveLightning = async (t: SparkTest): Promise<KernelResponse> =>
   approve(t, { kind: "lightning", invoice: INVOICE, maxFeeSats: 100 });
 
@@ -353,7 +395,12 @@ const approveExit = async (t: SparkTest): Promise<KernelResponse> =>
   approve(t, { kind: "exit", address: APPROVED.address, amountSats: 4000, maxFeeSats: 300 });
 
 const approveOnchain = async (t: SparkTest): Promise<KernelResponse> =>
-  approve(t, { kind: "onchain", address: APPROVED.address, maxFeeSats: 200 });
+  approve(t, {
+    kind: "onchain",
+    address: APPROVED.address,
+    amountSats: 4800,
+    maxFeeSats: 200,
+  });
 
 const RECEIVER = pubkey(0x41);
 const TOKEN_ID = new Uint8Array(32).fill(9);
@@ -630,7 +677,7 @@ describe("onchain approval", () => {
   it("rejects a fee one sat above the cap", async () => {
     const t = await setup();
     ok(await approveOnchain(t));
-    expect(errCode(await signKeySpend(t, 5000, [{ script: APPROVED.script, amount: 4799 }]))).toBe(
+    expect(errCode(await signKeySpend(t, 5001, [{ script: APPROVED.script, amount: 4800 }]))).toBe(
       "approval-required",
     );
   });
@@ -655,6 +702,35 @@ describe("onchain approval", () => {
       signKeySpend(t, 5000, [{ script: APPROVED.script, amount: 4800 }]);
     expect(errCode(await spend())).toBeUndefined();
     expect(errCode(await spend())).toBe("approval-required");
+  });
+
+  it("rejects a spend paying less than the approved amount", async () => {
+    const t = await setup();
+    ok(await approveOnchain(t));
+    expect(errCode(await signKeySpend(t, 4999, [{ script: APPROVED.script, amount: 4799 }]))).toBe(
+      "approval-required",
+    );
+  });
+
+  it("covers the static-deposit refund identity signature and co-sign sequence", async () => {
+    const t = await setup();
+    ok(await approveOnchain(t));
+    const target = refundTarget();
+    expect(errCode(await signStaticDepositRefund(t, target))).toBeUndefined();
+    expect(errCode(await signFrost(t, staticDepositJob(target)))).toBeUndefined();
+  });
+
+  it("sums several outputs paying the approved address", async () => {
+    const t = await setup();
+    ok(await approveOnchain(t));
+    expect(
+      errCode(
+        await signKeySpend(t, 5000, [
+          { script: APPROVED.script, amount: 2400 },
+          { script: APPROVED.script, amount: 2400 },
+        ]),
+      ),
+    ).toBeUndefined();
   });
 });
 
@@ -712,6 +788,76 @@ describe("token approval", () => {
     const t = await setup();
     ok(await approveToken(t));
     expect(errCode(await signToken(t, RECEIVER, 101n))).toBe("approval-required");
+  });
+});
+
+describe("static-deposit refund co-sign", () => {
+  const arm = async (t: SparkTest, target: SigningTarget = refundTarget()): Promise<void> => {
+    ok(await approveOnchain(t));
+    expect(errCode(await signStaticDepositRefund(t, target))).toBeUndefined();
+  };
+
+  it("covers the exact static-deposit co-sign once, then removes the approval", async () => {
+    const t = await setup();
+    const target = refundTarget();
+    await arm(t, target);
+    expect(errCode(await signFrost(t, staticDepositJob(target)))).toBeUndefined();
+    expect(errCode(await signFrost(t, staticDepositJob(target)))).toBe("approval-required");
+  });
+
+  it("rejects a co-sign paying a different script", async () => {
+    const t = await setup();
+    await arm(t);
+    expect(errCode(await signFrost(t, staticDepositJob(refundTarget(OTHER.script))))).toBe(
+      "approval-required",
+    );
+  });
+
+  it("rejects a co-sign over a different input amount", async () => {
+    const t = await setup();
+    await arm(t);
+    expect(errCode(await signFrost(t, staticDepositJob(refundTarget(APPROVED.script, 5001))))).toBe(
+      "approval-required",
+    );
+  });
+
+  it("rejects a batch whose outflow carries two leaves", async () => {
+    const t = await setup();
+    const target = refundTarget();
+    await arm(t, target);
+    expect(
+      errCode(
+        await signFrostBatch(t, [
+          staticDepositJob(target),
+          { key: { type: "leaf", leafId: "second-leaf" }, target },
+        ]),
+      ),
+    ).toBe("approval-required");
+  });
+
+  it("rejects the same target signed by a leaf key instead of the static-deposit key", async () => {
+    const t = await setup();
+    const target = refundTarget();
+    await arm(t, target);
+    expect(
+      errCode(await signFrost(t, { key: { type: "leaf", leafId: "not-static" }, target })),
+    ).toBe("approval-required");
+  });
+
+  it("refuses every later onchain outflow once armed", async () => {
+    const t = await setup();
+    await arm(t);
+    expect(errCode(await signKeySpend(t, 5000, [{ script: APPROVED.script, amount: 4800 }]))).toBe(
+      "approval-required",
+    );
+  });
+
+  it("expires with the approval TTL", async () => {
+    const t = await setup();
+    const target = refundTarget();
+    await arm(t, target);
+    t.h.advance(60_000);
+    expect(errCode(await signFrost(t, staticDepositJob(target)))).toBe("approval-required");
   });
 });
 

@@ -612,7 +612,7 @@ describe("hardware factor: spark.approve", () => {
       "spark.approve",
       {
         account: { walletId, groupIndex: 0, network: "regtest" },
-        intent: { kind: "onchain", address: "not-an-address", maxFeeSats: 500 },
+        intent: { kind: "onchain", address: "not-an-address", amountSats: 500, maxFeeSats: 500 },
         verify: HARDWARE,
       },
       session,
@@ -630,14 +630,14 @@ describe("hardware factor: spark.approve", () => {
         "spark.approve",
         {
           account: { walletId, groupIndex: 0, network: "regtest" },
-          intent: { kind: "onchain", address, maxFeeSats: 500 },
+          intent: { kind: "onchain", address, amountSats: 500, maxFeeSats: 500 },
           verify: HARDWARE,
         },
         session,
       ),
     );
     expect(prompts(fake.calls, "open")).toStrictEqual([
-      sparkPrompt("zh-Hans", { kind: "onchain", address, maxFeeSats: 500 }),
+      sparkPrompt("zh-Hans", { kind: "onchain", address, amountSats: 500, maxFeeSats: 500 }),
     ]);
   });
 });

@@ -14,9 +14,11 @@ export const ESPLORA_ROUTES: ReadonlyArray<EsploraRoute> = [
   { method: "GET", pattern: new RegExp(`^/scripthash/${HEX64}/txs$`) },
   { method: "GET", pattern: new RegExp(`^/scripthash/${HEX64}/txs/chain/${HEX64}$`) },
   { method: "GET", pattern: new RegExp(`^/scripthash/${HEX64}/utxo$`) },
+  { method: "GET", pattern: new RegExp(`^/tx/${HEX64}$`) },
   { method: "GET", pattern: new RegExp(`^/tx/${HEX64}/hex$`) },
-  { method: "GET", pattern: new RegExp(`^/tx/${HEX64}/status$`) },
+  { method: "GET", pattern: new RegExp(`^/tx/${HEX64}/outspends$`) },
   { method: "POST", pattern: /^\/tx$/ },
+  { method: "POST", pattern: /^\/txs\/package$/ },
 ];
 
 /** `path` is the Esplora path after `/v1/esplora/:caip2`, with a leading slash and no query. */

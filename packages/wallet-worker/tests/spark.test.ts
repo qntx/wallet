@@ -276,6 +276,7 @@ describe("spark enclave on the node host", () => {
       intent: {
         kind: "onchain",
         address: "bcrt1qqqqsyqcyq5rqwzqfpg9scrgwpugpzysnard0ew",
+        amountSats: 0,
         maxFeeSats: 1000,
       },
       verify: { kind: "password", password: PASSWORD },
@@ -396,6 +397,7 @@ describe("spark enclave on the node host", () => {
       intent: {
         kind: "onchain",
         address: "bcrt1qqqqsyqcyq5rqwzqfpg9scrgwpugpzysnard0ew",
+        amountSats: 0,
         maxFeeSats: 1000,
       },
       verify: { kind: "password", password: PASSWORD },
@@ -554,7 +556,7 @@ describe("spark approvals (E1-b)", () => {
     await expect(
       spark(wallet).approve({
         account,
-        intent: { kind: "onchain", address, maxFeeSats: 200 },
+        intent: { kind: "onchain", address, amountSats: 900, maxFeeSats: 200 },
         verify: { kind: "password", password: "wrong" },
       }),
     ).rejects.toThrow(WalletError);
@@ -566,7 +568,7 @@ describe("spark approvals (E1-b)", () => {
     ).rejects.toThrow(/approval/);
 
     // Approval for a different address does not match.
-    await approve({ kind: "onchain", address: otherAddress, maxFeeSats: 200 });
+    await approve({ kind: "onchain", address: otherAddress, amountSats: 900, maxFeeSats: 200 });
     await expect(
       signer.signKeySpend(
         leafKey,
@@ -577,7 +579,7 @@ describe("spark approvals (E1-b)", () => {
     // Fee above maxFeeSats rejects (input 1000 − output 900 = 100 > 50).
     await spark(wallet).approve({
       account,
-      intent: { kind: "onchain", address, maxFeeSats: 50 },
+      intent: { kind: "onchain", address, amountSats: 900, maxFeeSats: 50 },
       verify: { kind: "password", password: PASSWORD },
     });
     await expect(
@@ -590,10 +592,10 @@ describe("spark approvals (E1-b)", () => {
     // Matching approval → signs; the summary is kernel-decoded.
     const summary = await spark(wallet).approve({
       account,
-      intent: { kind: "onchain", address, maxFeeSats: 200 },
+      intent: { kind: "onchain", address, amountSats: 900, maxFeeSats: 200 },
       verify: { kind: "password", password: PASSWORD },
     });
-    expect(summary).toStrictEqual({ kind: "onchain", address, maxFeeSats: 200 });
+    expect(summary).toStrictEqual({ kind: "onchain", address, amountSats: 900, maxFeeSats: 200 });
     const sig = await signer.signKeySpend(
       leafKey,
       onchainTarget(bitcoinAddressScript(address, "regtest"), 900, 1000),
@@ -622,6 +624,7 @@ describe("spark approvals (E1-b)", () => {
         intent: {
           kind: "onchain",
           address: "bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh",
+          amountSats: 900,
           maxFeeSats: 100,
         },
         verify: { kind: "password", password: PASSWORD },
@@ -634,6 +637,7 @@ describe("spark approvals (E1-b)", () => {
         intent: {
           kind: "onchain",
           address: "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa",
+          amountSats: 900,
           maxFeeSats: 100,
         },
         verify: { kind: "password", password: PASSWORD },
@@ -665,6 +669,7 @@ describe("spark approvals (E1-b)", () => {
         intent: {
           kind: "onchain",
           address: addr,
+          amountSats: 900,
           maxFeeSats: 100,
         },
         verify: { kind: "password", password: PASSWORD },
@@ -673,7 +678,7 @@ describe("spark approvals (E1-b)", () => {
     await expect(
       spark(wallet).approve({
         account,
-        intent: { kind: "onchain", address, maxFeeSats: 100 },
+        intent: { kind: "onchain", address, amountSats: 900, maxFeeSats: 100 },
         verify: { kind: "password", password: PASSWORD },
       }),
     ).rejects.toThrow(WalletError);
@@ -725,7 +730,7 @@ describe("spark approvals (E1-b)", () => {
     const account = regtestAccount(created.walletId);
     await spark(wallet).approve({
       account,
-      intent: { kind: "onchain", address, maxFeeSats: 200 },
+      intent: { kind: "onchain", address, amountSats: 900, maxFeeSats: 200 },
       verify: { kind: "password", password: PASSWORD },
     });
     await wallet.vault.lock();

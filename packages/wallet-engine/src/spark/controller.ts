@@ -1,5 +1,7 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
+import { hex } from "@scure/base";
+import { Transaction } from "@scure/btc-signer";
 
 import {
   bitcoinAddressScript,
@@ -27,12 +29,24 @@ import type { VerifyFactor } from "@qntx/wallet";
 import type { SparkAccountRef, SparkApproveIntent, SparkNetwork } from "@qntx/wallet/protocol";
 import type { SparkSigner } from "@qntx/wallet/spark";
 
+import { dustLimit, esploraTransactionStatus, EsploraError, feeTiers } from "../chains/bitcoin.ts";
+import type { Esplora } from "../chains/bitcoin.ts";
 import { Controller } from "../controller.ts";
 import type { EngineLogger } from "../events.ts";
 import type { EngineStore, EngineCollection } from "../store/port.ts";
-import { SparkDepositClaimer } from "./deposits.ts";
+import { SparkDeposits } from "./deposits.ts";
 import type { SparkDeposit } from "./deposits.ts";
 import { categorize, SparkControllerError } from "./errors.ts";
+import {
+  SparkUnilateralExits,
+  buildExitRecord,
+  deriveExitStatus,
+  loadExitRecords,
+  observeExit,
+  planExitRecord,
+  putExitRecord,
+} from "./exit.ts";
+import type { SparkExitPlan, SparkExitRecord, SparkExitState } from "./exit.ts";
 import { encodePaymentNote, parsePaymentNote } from "./notes.ts";
 import type { PaymentNote, SparkActivity } from "./notes.ts";
 import { SparkPaymentLedger } from "./payments.ts";
@@ -51,6 +65,8 @@ export type SparkAccountState = {
   readonly tokens?: ReadonlyArray<SparkTokenBalance>;
   /** UTXOs paying the static address the operator lists as unclaimed. */
   readonly deposits?: ReadonlyArray<SparkDeposit>;
+  /** Persisted unilateral exits, keyed by leaf id. */
+  readonly exits?: Readonly<Record<string, SparkExitState>>;
   /**
    * This session's payment records by id — every open one, plus those that settled or failed since
    * unlock; absent until the account has one.
@@ -91,7 +107,7 @@ export type SparkControllerOptions = {
   readonly logger: EngineLogger;
   readonly setTimer: (ms: number, fn: () => void) => () => void;
   readonly createClient: SparkClientFactory;
-  readonly rawTransaction: (network: SparkNetwork, txid: string) => Promise<Uint8Array>;
+  readonly l1: (network: SparkNetwork) => Esplora;
   readonly depositMaxFee: (amountSats: number) => number;
 };
 
@@ -173,7 +189,10 @@ export class SparkController extends Controller<SparkControllerState> {
   private readonly accounts = new Map<string, SparkAccountRef>();
   private readonly clients = new Map<string, SparkClient>();
   private readonly ledgers = new Map<string, SparkPaymentLedger>();
-  private readonly claimers = new Map<string, SparkDepositClaimer>();
+  private readonly depositServices = new Map<string, SparkDeposits>();
+  private readonly exitServices = new Map<string, SparkUnilateralExits>();
+  private readonly exitCollections = new Map<string, EngineCollection>();
+  private readonly chainCollections = new Map<string, EngineCollection>();
   private readonly recentSeq = new Map<string, number>();
   private readonly tokensSeq = new Map<string, number>();
   private readonly aborts = new Map<string, AbortController>();
@@ -229,8 +248,12 @@ export class SparkController extends Controller<SparkControllerState> {
     this.clients.delete(k);
     this.ledgers.get(k)?.stop();
     this.ledgers.delete(k);
-    this.claimers.get(k)?.stop();
-    this.claimers.delete(k);
+    this.depositServices.get(k)?.stop();
+    this.depositServices.delete(k);
+    this.exitServices.get(k)?.stop();
+    this.exitServices.delete(k);
+    this.exitCollections.delete(k);
+    this.chainCollections.delete(k);
     this.update((s) => {
       if (!(k in s.accounts)) {
         return s;
@@ -250,13 +273,19 @@ export class SparkController extends Controller<SparkControllerState> {
     for (const ledger of this.ledgers.values()) {
       ledger.stop();
     }
-    for (const claimer of this.claimers.values()) {
-      claimer.stop();
+    for (const deposits of this.depositServices.values()) {
+      deposits.stop();
+    }
+    for (const exits of this.exitServices.values()) {
+      exits.stop();
     }
     this.aborts.clear();
     this.clients.clear();
     this.ledgers.clear();
-    this.claimers.clear();
+    this.depositServices.clear();
+    this.exitServices.clear();
+    this.exitCollections.clear();
+    this.chainCollections.clear();
     this.engineStore = undefined;
     await Promise.resolve();
     this.update((s) =>
@@ -279,6 +308,7 @@ export class SparkController extends Controller<SparkControllerState> {
     this.patch(k, { status: "connecting" });
     try {
       const col = this.engineStore.collection(`spark-exit-chains:${k}`);
+      this.chainCollections.set(k, col);
       const client = this.options.createClient({
         ref,
         store: sparkStore(col),
@@ -298,9 +328,11 @@ export class SparkController extends Controller<SparkControllerState> {
       });
       this.ledgers.set(k, ledger);
       void ledger.load();
-      const claimer = new SparkDepositClaimer({
+      const deposits = new SparkDeposits({
         client,
-        rawTransaction: async (txid) => this.options.rawTransaction(ref.network, txid),
+        collection: this.engineStore.collection(`spark-deposit-refunds:${k}`),
+        l1: () => this.options.l1(ref.network),
+        network: ref.network,
         maxFee: this.options.depositMaxFee,
         setTimer: this.options.setTimer,
         logger: this.options.logger,
@@ -321,8 +353,25 @@ export class SparkController extends Controller<SparkControllerState> {
           void this.refreshRecent(k, client);
         },
       });
-      this.claimers.set(k, claimer);
-      claimer.start();
+      this.depositServices.set(k, deposits);
+      void deposits.load();
+      deposits.start();
+      const exitCollection = this.engineStore.collection(`spark-unilateral-exits:${k}`);
+      this.exitCollections.set(k, exitCollection);
+      const exits = new SparkUnilateralExits(
+        {
+          network: ref.network,
+          l1: this.options.l1,
+          logger: this.options.logger,
+          onChange: (views) => {
+            this.patch(k, { exits: views });
+          },
+        },
+        exitCollection,
+        this.options.setTimer,
+      );
+      this.exitServices.set(k, exits);
+      exits.start();
       const abort = new AbortController();
       this.aborts.set(k, abort);
       // The initial sync lives in the event loop's catch-up pass: a transient failure at
@@ -373,7 +422,7 @@ export class SparkController extends Controller<SparkControllerState> {
           void this.refreshTokens(k, client);
           // Every catch-up also asks the operator about open payments and unclaimed deposits.
           void this.ledgers.get(k)?.reconcile();
-          void this.claimers.get(k)?.scan();
+          void this.depositServices.get(k)?.scan();
           const iterator = client.events(signal)[Symbol.asyncIterator]();
           let open = true;
           while (open) {
@@ -534,15 +583,15 @@ export class SparkController extends Controller<SparkControllerState> {
   private connection(ref: SparkAccountRef): {
     readonly client: SparkClient;
     readonly ledger: SparkPaymentLedger;
-    readonly claimer: SparkDepositClaimer;
+    readonly deposits: SparkDeposits;
   } {
     const client = this.clients.get(key(ref));
     const ledger = this.ledgers.get(key(ref));
-    const claimer = this.claimers.get(key(ref));
-    if (client === undefined || ledger === undefined || claimer === undefined) {
+    const deposits = this.depositServices.get(key(ref));
+    if (client === undefined || ledger === undefined || deposits === undefined) {
       throw new SparkControllerError("internal", "account is not connected");
     }
-    return { client, ledger, claimer };
+    return { client, ledger, deposits };
   }
 
   /**
@@ -1137,11 +1186,59 @@ export class SparkController extends Controller<SparkControllerState> {
     params: { readonly txid: string; readonly vout: number; readonly maxFeeSats: number },
   ): Promise<void> {
     await this.guarded(async () => {
-      await this.connection(ref).claimer.claim(
+      await this.connection(ref).deposits.claim(
         { txid: params.txid, vout: params.vout },
         params.maxFeeSats,
       );
     });
+  }
+
+  /** Quotes a static-deposit refund against the operator's fresh unclaimed-UTXO listing. */
+  async quoteDepositRefund(
+    ref: SparkAccountRef,
+    params: {
+      readonly txid: string;
+      readonly vout: number;
+      readonly address: string;
+      readonly fee?: "slow" | "normal" | "fast";
+    },
+  ): Promise<{
+    readonly utxoSats: number;
+    readonly amountSats: number;
+    readonly feeSats: number;
+    readonly feeRateSatPerVbyte: number;
+  }> {
+    return this.guarded(async () => this.connection(ref).deposits.quoteRefund(params));
+  }
+
+  /** Signs a static-deposit refund through an onchain approval, then broadcasts it on L1. */
+  async refundDeposit(
+    ref: SparkAccountRef,
+    params: {
+      readonly txid: string;
+      readonly vout: number;
+      readonly address: string;
+      readonly feeRateSatPerVbyte: number;
+      readonly amountSats: number;
+      readonly feeSats: number;
+      readonly verify: VerifyFactor;
+      readonly commit: () => void;
+    },
+  ): Promise<{ readonly txid: string }> {
+    return this.guarded(async () =>
+      this.connection(ref).deposits.refund(params, async () =>
+        this.options.spark.approve({
+          account: ref,
+          intent: {
+            kind: "onchain",
+            address: params.address,
+            amountSats: params.amountSats,
+            maxFeeSats: params.feeSats,
+          },
+          verify: params.verify,
+        }),
+      ),
+    );
   }
 
   /**
@@ -1267,6 +1364,376 @@ export class SparkController extends Controller<SparkControllerState> {
       );
       void this.refreshRecent(key(ref), client);
       return exit;
+    });
+  }
+
+  private async exitRecordFor(
+    ref: SparkAccountRef,
+    leafId: string,
+  ): Promise<{ readonly record: SparkExitRecord; readonly persisted: boolean }> {
+    const k = key(ref);
+    const collection = this.exitCollections.get(k);
+    const chainCollection = this.chainCollections.get(k);
+    if (collection === undefined || chainCollection === undefined) {
+      throw new SparkControllerError("rejected", "spark account is not running");
+    }
+    const records = await loadExitRecords(collection, this.options.logger);
+    const persisted = records.get(leafId);
+    if (persisted !== undefined) {
+      return { record: persisted, persisted: true };
+    }
+    const storedChains = await sparkStore(chainCollection).exitChains();
+    const chain = storedChains.find((c) => c.leafId === leafId);
+    if (chain === undefined) {
+      throw new SparkControllerError("rejected", `no stored exit chain for leaf ${leafId}`);
+    }
+    return { record: buildExitRecord(chain, this.options.now()), persisted: false };
+  }
+
+  /** The account's L1 fee tier used by unilateral-exit package and sweep builds. */
+  async unilateralExitFeeRate(
+    ref: SparkAccountRef,
+    fee: "slow" | "normal" | "fast" = "normal",
+  ): Promise<number> {
+    return this.guarded(async () => {
+      const tiers = await feeTiers(this.options.l1(ref.network));
+      const tier = tiers.find((q) => q.tier === fee) ?? tiers[1];
+      if (tier === undefined) {
+        throw new SparkControllerError("internal", "no fee quote");
+      }
+      return tier.satPerByte;
+    });
+  }
+
+  /** Re-derives this account's persisted unilateral exits after an action. */
+  async tickUnilateralExits(ref: SparkAccountRef): Promise<void> {
+    await this.exitServices.get(key(ref))?.tick();
+  }
+
+  /** Persists a leaf's frozen exit record when its first approved step is about to be built. */
+  async ensureUnilateralExitRecord(ref: SparkAccountRef, leafId: string): Promise<void> {
+    return this.guarded(async () => {
+      const k = key(ref);
+      const collection = this.exitCollections.get(k);
+      if (collection === undefined) {
+        throw new SparkControllerError("rejected", "spark account is not running");
+      }
+      const { record, persisted } = await this.exitRecordFor(ref, leafId);
+      if (!persisted) {
+        await putExitRecord(collection, record);
+      }
+    });
+  }
+
+  /** Read-only unilateral-exit plans for every stored chain, or for `leafIds` when given. */
+  async planUnilateralExit(
+    ref: SparkAccountRef,
+    params?: {
+      readonly leafIds?: ReadonlyArray<string>;
+      readonly fee?: "slow" | "normal" | "fast";
+    },
+  ): Promise<ReadonlyArray<SparkExitPlan>> {
+    return this.guarded(async () => {
+      const k = key(ref);
+      const chainCollection = this.chainCollections.get(k);
+      if (chainCollection === undefined) {
+        throw new SparkControllerError("rejected", "spark account is not running");
+      }
+      const wanted = params?.leafIds === undefined ? undefined : new Set(params.leafIds);
+      const storedChains = await sparkStore(chainCollection).exitChains();
+      const chains = storedChains.filter(
+        (chain) => wanted === undefined || wanted.has(chain.leafId),
+      );
+      const missing = [...(wanted ?? [])].filter(
+        (leafId) => !chains.some((chain) => chain.leafId === leafId),
+      );
+      if (missing.length > 0) {
+        throw new SparkControllerError(
+          "rejected",
+          `no stored exit chain for leaf ${missing[0] ?? ""}`,
+        );
+      }
+      const tiers = await feeTiers(this.options.l1(ref.network));
+      const tier = tiers.find((q) => q.tier === (params?.fee ?? "normal")) ?? tiers[1];
+      if (tier === undefined) {
+        throw new SparkControllerError("internal", "no fee quote");
+      }
+      const es = this.options.l1(ref.network);
+      return Promise.all(
+        chains.map(async (chain) =>
+          planExitRecord(buildExitRecord(chain, this.options.now()), es, tier.satPerByte),
+        ),
+      );
+    });
+  }
+
+  /** The next user-actionable unilateral-exit step for `leafId`, freshly derived from L1. */
+  async unilateralExitStep(
+    ref: SparkAccountRef,
+    leafId: string,
+  ): Promise<
+    | {
+        readonly kind: "broadcast";
+        readonly index: number;
+        readonly txid: string;
+        readonly parent: Uint8Array;
+      }
+    | {
+        readonly kind: "sweep";
+        readonly refundTxid: string;
+        readonly refundHex: Uint8Array;
+        readonly valueSats: number;
+      }
+  > {
+    return this.guarded(async () => {
+      const { record } = await this.exitRecordFor(ref, leafId);
+      const state = deriveExitStatus(
+        record,
+        await observeExit(this.options.l1(ref.network), record),
+      );
+      const { status } = state;
+      if (status.phase === "ready" || status.phase === "waiting-confirmation") {
+        const tx = record.transactions[status.index];
+        if (tx === undefined) {
+          throw new SparkControllerError("internal", "exit record index out of range");
+        }
+        if (status.phase === "waiting-confirmation" && status.txid !== tx.txid) {
+          throw new SparkControllerError(
+            "rejected",
+            "the exit is waiting for its parent transaction to confirm",
+          );
+        }
+        return {
+          kind: "broadcast",
+          index: status.index,
+          txid: tx.txid,
+          parent: hex.decode(tx.hex),
+        };
+      }
+      if (status.phase === "sweep-ready") {
+        const variant = record.refundVariants.find((v) => v.txid === status.refundTxid);
+        if (variant === undefined) {
+          throw new SparkControllerError("internal", "exit record misses its refund variant");
+        }
+        const refundOutput = Transaction.fromRaw(hex.decode(variant.hex), {
+          allowUnknownInputs: true,
+          allowUnknownOutputs: true,
+          disableScriptCheck: true,
+        }).getOutput(0).amount;
+        if (refundOutput === undefined) {
+          throw new SparkControllerError("internal", "exit refund variant has no output amount");
+        }
+        return {
+          kind: "sweep",
+          refundTxid: variant.txid,
+          refundHex: hex.decode(variant.hex),
+          valueSats: Number(refundOutput),
+        };
+      }
+      const reason =
+        status.phase === "waiting-timelock"
+          ? `wait ${status.blocks} blocks for the timelock`
+          : status.phase === "sweeping"
+            ? "the sweep is already in flight"
+            : status.phase === "done"
+              ? "the exit is done"
+              : status.phase === "blocked"
+                ? status.reason
+                : "the exit is waiting for the watchtower refund";
+      throw new SparkControllerError("rejected", reason);
+    });
+  }
+
+  /** Quotes the final sweep, applying a signing record's forced address and rate when present. */
+  async quoteExitSweep(
+    ref: SparkAccountRef,
+    leafId: string,
+    params: {
+      readonly address: string;
+      readonly fee?: "slow" | "normal" | "fast";
+    },
+  ): Promise<{
+    readonly address: string;
+    readonly feeRateSatPerVbyte: number;
+    readonly feeSats: number;
+    readonly amountSats: number;
+    readonly valueSats: number;
+    readonly refundTxid: string;
+    readonly refundHex: Uint8Array;
+  }> {
+    return this.guarded(async () => {
+      const step = await this.unilateralExitStep(ref, leafId);
+      if (step.kind !== "sweep") {
+        throw new SparkControllerError("internal", "unilateral exit step is not a sweep");
+      }
+      const { record } = await this.exitRecordFor(ref, leafId);
+      const forced = record.sweep?.state === "signing" ? record.sweep : undefined;
+      const address = forced?.address ?? params.address;
+      assertExitAddress(address, ref.network);
+      const feeRateSatPerVbyte =
+        forced?.feeRateSatPerVbyte ??
+        (await this.unilateralExitFeeRate(ref, params.fee ?? "normal"));
+      const destinationScript = bitcoinAddressScript(address, ref.network);
+      const vsize = Math.ceil(10.5 + 58 + 9 + destinationScript.length);
+      const feeSats = Math.ceil(feeRateSatPerVbyte * vsize);
+      const amountSats = step.valueSats - feeSats;
+      const dust = dustLimit(destinationScript);
+      if (amountSats < dust) {
+        throw new SparkControllerError(
+          "insufficient-funds",
+          "refund output cannot pay the sweep fee",
+        );
+      }
+      return {
+        address,
+        feeRateSatPerVbyte,
+        feeSats,
+        amountSats,
+        valueSats: step.valueSats,
+        refundTxid: step.refundTxid,
+        refundHex: step.refundHex,
+      };
+    });
+  }
+
+  /** Builds, signs, persists and broadcasts the final key-path sweep of a confirmed refund output. */
+  async sweepExit(
+    ref: SparkAccountRef,
+    params: {
+      readonly leafId: string;
+      readonly refundTxid: string;
+      readonly refundHex: Uint8Array;
+      readonly valueSats: number;
+      readonly address: string;
+      readonly feeRateSatPerVbyte: number;
+      readonly verify: VerifyFactor;
+      readonly commit: () => void;
+    },
+  ): Promise<{ readonly txid: string; readonly amountSats: number; readonly feeSats: number }> {
+    return this.guarded(async () => {
+      const k = key(ref);
+      const collection = this.exitCollections.get(k);
+      if (collection === undefined) {
+        throw new SparkControllerError("rejected", "spark account is not running");
+      }
+      const { record } = await this.exitRecordFor(ref, params.leafId);
+      assertExitAddress(params.address, ref.network);
+      const destinationScript = bitcoinAddressScript(params.address, ref.network);
+      const vsize = Math.ceil(10.5 + 58 + 9 + destinationScript.length);
+      const feeSats = Math.ceil(params.feeRateSatPerVbyte * vsize);
+      const amountSats = params.valueSats - feeSats;
+      const dust = dustLimit(destinationScript);
+      if (amountSats < dust) {
+        throw new SparkControllerError(
+          "insufficient-funds",
+          "refund output cannot pay the sweep fee",
+        );
+      }
+      const prior = record.sweep;
+      if (prior !== undefined && prior.state !== "signing" && prior.state !== "failed") {
+        if (prior.txid !== undefined) {
+          return { txid: prior.txid, amountSats: prior.amountSats, feeSats: prior.feeSats };
+        }
+        throw new SparkControllerError("duplicate", "a sweep of this refund already exists");
+      }
+      if (
+        prior?.state === "signing" &&
+        (prior.address !== params.address || prior.feeRateSatPerVbyte !== params.feeRateSatPerVbyte)
+      ) {
+        throw new SparkControllerError(
+          "rejected",
+          `a sweep of this exit to ${prior.address} is unresolved`,
+        );
+      }
+      const putRecord = async (next: SparkExitRecord): Promise<void> =>
+        putExitRecord(collection, next);
+      await this.options.spark.approve({
+        account: ref,
+        intent: {
+          kind: "onchain",
+          address: params.address,
+          amountSats,
+          maxFeeSats: feeSats,
+        },
+        verify: params.verify,
+      });
+      const signing: SparkExitRecord = {
+        ...record,
+        sweep: {
+          state: "signing",
+          address: params.address,
+          feeRateSatPerVbyte: params.feeRateSatPerVbyte,
+          feeSats,
+          amountSats,
+          refundTxid: params.refundTxid,
+        },
+      };
+      await putRecord(signing);
+      params.commit();
+      const client = this.clientFor(ref);
+      const swept = await client.withdrawals.sweepRefund({
+        leafId: params.leafId,
+        refundTx: params.refundHex,
+        destinationScript,
+        feeRateSatPerVbyte: params.feeRateSatPerVbyte,
+      });
+      const parsed = Transaction.fromRaw(swept, {
+        allowUnknownInputs: true,
+        allowUnknownOutputs: true,
+        disableScriptCheck: true,
+      });
+      const input = parsed.getInput(0);
+      if (
+        parsed.inputsLength !== 1 ||
+        !(input.txid instanceof Uint8Array) ||
+        hex.encode(input.txid) !== params.refundTxid ||
+        input.index !== 0 ||
+        parsed.outputsLength !== 1 ||
+        parsed.getOutput(0).amount !== BigInt(amountSats) ||
+        hex.encode(parsed.getOutput(0).script ?? new Uint8Array()) !== hex.encode(destinationScript)
+      ) {
+        throw new SparkControllerError("internal", "sweep transaction does not match its approval");
+      }
+      const sweepHex = hex.encode(swept);
+      const signingSweep = signing.sweep;
+      if (signingSweep === undefined) {
+        throw new SparkControllerError("internal", "sweep signing record is missing");
+      }
+      const signed: SparkExitRecord = {
+        ...signing,
+        sweep: { ...signingSweep, state: "signed", hex: sweepHex, txid: parsed.id },
+      };
+      await putRecord(signed);
+      const es = this.options.l1(ref.network);
+      try {
+        await es.post("/tx", sweepHex);
+      } catch (error) {
+        if (error instanceof EsploraError && !error.transient) {
+          const known = (await esploraTransactionStatus(es, parsed.id)) !== undefined;
+          if (!known) {
+            const failedSweep = signed.sweep;
+            if (failedSweep !== undefined) {
+              await putRecord({
+                ...signed,
+                sweep: { ...failedSweep, state: "failed", error: error.message },
+              });
+            }
+            throw error;
+          }
+        } else {
+          throw error;
+        }
+      }
+      const signedSweep = signed.sweep;
+      if (signedSweep === undefined) {
+        throw new SparkControllerError("internal", "signed sweep record is missing");
+      }
+      await putRecord({
+        ...signed,
+        sweep: { ...signedSweep, state: "broadcast" },
+      });
+      void this.exitServices.get(k)?.tick();
+      return { txid: parsed.id, amountSats, feeSats };
     });
   }
 

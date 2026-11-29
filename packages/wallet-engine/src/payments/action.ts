@@ -10,6 +10,7 @@ import type { RequestCheckCode } from "../requests/checks.ts";
 import type { SparkController } from "../spark/controller.ts";
 import { SparkControllerError } from "../spark/errors.ts";
 import type { SparkPaymentRecord } from "../spark/payments.ts";
+import type { DisplayIntent } from "../transactions/route.ts";
 
 /**
  * What the host shows for a Spark, Lightning or exit request; `family` tells it apart from a chain
@@ -39,6 +40,35 @@ export type SparkDisplay =
       readonly amount: string;
       /** Spark address of the receiver. */
       readonly receiver: string;
+    }
+  | {
+      readonly family: "spark";
+      readonly network: SparkNetwork;
+      readonly kind: "unilateral-exit";
+      readonly step: "broadcast" | "bump" | "sweep";
+      readonly leafId: string;
+      readonly amountSats: number;
+      readonly feeSats: number;
+      readonly receiver: string;
+      readonly transaction?: {
+        readonly txid: string;
+        readonly index: number;
+        readonly count: number;
+      };
+      readonly remaining: { readonly blocks: number; readonly feeSats: number };
+      readonly child?: DisplayIntent;
+    }
+  | {
+      readonly family: "spark";
+      readonly network: SparkNetwork;
+      readonly kind: "deposit-refund";
+      /** Sats that arrive at the receiver after the refund fee. */
+      readonly amountSats: number;
+      readonly feeSats: number;
+      /** Destination bitcoin address. */
+      readonly receiver: string;
+      /** `<txid>:<vout>` of the static deposit being refunded. */
+      readonly outpoint: string;
     };
 
 export type SparkResult =
@@ -46,6 +76,12 @@ export type SparkResult =
   | { readonly kind: "lightning"; readonly payment: LightningPayment }
   | { readonly kind: "withdraw"; readonly exit: CooperativeExitResult }
   | { readonly kind: "token"; readonly transactionHash: string }
+  | { readonly kind: "deposit-refund"; readonly txid: string }
+  | {
+      readonly kind: "unilateral-exit";
+      readonly step: "broadcast" | "bump" | "sweep";
+      readonly txid: string;
+    }
   /**
    * The commit response was lost and the payment may have gone out: `payment` is its open record,
    * which `SparkAccountState.payments` and `engine.history` keep following until the Spark operator
@@ -61,7 +97,7 @@ export type PreparedSparkAction = {
   readonly display: SparkDisplay;
   readonly checks: ReadonlyArray<RequestCheckCode>;
   /** Why the action can no longer be paid at `now` (an expiring invoice), if so. */
-  readonly staleReason: (now: number) => string | undefined;
+  readonly staleReason: (now: number) => string | undefined | Promise<string | undefined>;
   /**
    * Runs the controller's approve-first payment call. `commit` is the request's point of no return
    * — the controller calls it immediately before the client call that sends, and a throw there

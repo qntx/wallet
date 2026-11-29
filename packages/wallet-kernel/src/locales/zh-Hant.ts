@@ -373,7 +373,6 @@ export const zhHant: PromptTable = {
     pay: (sats, hash) => `支付 ${sats} sats，付款雜湊 ${hash}`,
     payOpen: (hash) => `支付閃電發票，付款雜湊 ${hash}`,
     withdraw: (sats, address) => `提取 ${sats} sats 到 ${address}`,
-    onchain: (address, maxFee) => `傳送到 ${address}，最高手續費 ${maxFee} sats`,
     maxFee: (maxFee) => `最高手續費 ${maxFee} sats`,
     sendToken: (amount, token, to) => `傳送 ${amount} 個代幣 ${token} 到 ${to}`,
   },

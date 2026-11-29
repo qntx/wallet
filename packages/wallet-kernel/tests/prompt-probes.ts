@@ -361,7 +361,6 @@ export const PROBES: Probes<PromptTable> = {
     pay: [[7316, "⟦sp.hash⟧"]],
     payOpen: [["⟦sp.hash⟧"]],
     withdraw: [[7317, "⟦sp.address⟧"]],
-    onchain: [["⟦sp.address⟧", 7318]],
     maxFee: [[7319]],
     sendToken: [["⟦sp.amount⟧", "⟦sp.token⟧", "⟦sp.to⟧"]],
   },

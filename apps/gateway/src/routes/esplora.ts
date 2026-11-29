@@ -80,7 +80,7 @@ export function esploraRoutes({
             body: response.body === null ? null : capStream(response.body, MAX_RESPONSE_BYTES),
           };
         },
-        { meter: c.get("meter"), broadcast: path === "/tx" },
+        { meter: c.get("meter"), broadcast: path === "/tx" || path === "/txs/package" },
       );
 
       return new Response(value.body, {

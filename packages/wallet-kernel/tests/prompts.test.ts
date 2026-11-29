@@ -1412,9 +1412,11 @@ describe("spark prompts", () => {
       title: "Confirm withdrawal",
       description: `Withdraw 50000 sats to ${address}\nMax fee 300 sats`,
     });
-    expect(sparkPrompt("zh-Hans", { kind: "onchain", address, maxFeeSats: 500 })).toStrictEqual({
+    expect(
+      sparkPrompt("zh-Hans", { kind: "onchain", address, amountSats: 500, maxFeeSats: 500 }),
+    ).toStrictEqual({
       title: "确认链上发送",
-      description: `发送到 ${address}，最高手续费 500 sats`,
+      description: `发送 500 sats 到 ${address}\n最高手续费 500 sats`,
     });
     expect(
       sparkPrompt("en", {

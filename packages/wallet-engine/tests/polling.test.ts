@@ -394,14 +394,14 @@ describe("transaction polling on the one-shot timer", () => {
     expect(w.counts.signatureStatuses).toBe(4);
   });
 
-  it("a bitcoin send is polled until /status confirms it, then stops", async () => {
+  it("a bitcoin send is polled until /tx confirms it, then stops", async () => {
     const w = btcWorld();
     w.fund(1, 50_000);
     const booted = await w.boot();
 
     const tx = await w.send(booted, 10_000n, "req-poll");
     expect(tx.state).toBe("submitted");
-    const statusCalls = (): number => w.requests.filter((r) => r.endsWith("/status")).length;
+    const statusCalls = (): number => w.requests.filter((r) => r === `/tx/${hashOf(tx)}`).length;
 
     w.setStatus(hashOf(tx), { confirmed: false });
     await booted.polls(2);

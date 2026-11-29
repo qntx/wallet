@@ -78,10 +78,11 @@ const ENTRIES: ReadonlyArray<Entry> = [
   {
     name: "index",
     source: "src/index.ts",
-    /* Measured 182 026 B: the merged tree's signers controller, the shared dApp lanes and the
-       QR-signer surface on top of the approvals lane, NFT, notifications and name-service
-       controllers, the versioned backup controller and the hardware-wallet custody handling. */
-    budget: 182 * 1024,
+    /* Measured 192 546 B with the Spark recovery lane: static-deposit refunds and the
+       unilateral-exit planner, package broadcaster, watcher and sweeper on top of the merged
+       tree's signers controller, shared dApp lanes, QR-signer surface, approvals, NFT,
+       notifications, backup and hardware-wallet custody handling. */
+    budget: 190 * 1024,
     external: true,
     forbidden: [
       "@nktkas/hyperliquid",

@@ -441,7 +441,6 @@ export const ja: PromptTable = {
     pay: (sats, hash) => `${sats} sats を支払い、ペイメントハッシュ ${hash}`,
     payOpen: (hash) => `Lightning インボイスを支払い、ペイメントハッシュ ${hash}`,
     withdraw: (sats, address) => `${sats} sats を ${address} に出金`,
-    onchain: (address, maxFee) => `${address} に送金、最大手数料 ${maxFee} sats`,
     maxFee: (maxFee) => `最大手数料 ${maxFee} sats`,
     sendToken: (amount, token, to) => `トークン ${token} の ${amount} を ${to} に送金`,
   },

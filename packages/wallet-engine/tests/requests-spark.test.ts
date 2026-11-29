@@ -1,6 +1,8 @@
+// oxlint-disable typescript/require-await -- fake pipeline seams must match promise-returning signatures
+
 import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { sha256 } from "@noble/hashes/sha2.js";
-import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
+import { bytesToHex, hexToBytes, utf8ToBytes } from "@noble/hashes/utils.js";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { Event } from "@qntx/nostr";
@@ -58,7 +60,53 @@ function world() {
     }
     return { state: "succeeded" };
   };
+  const unilateral = {
+    step: undefined as unknown,
+    plan: undefined as unknown,
+    sweepParams: undefined as unknown,
+    events: [] as string[],
+    txs: undefined as unknown,
+    childParams: undefined as unknown,
+    verify: undefined as unknown,
+  };
   const spark = {
+    unilateralExitStep: async () => Promise.resolve(unilateral.step),
+    planUnilateralExit: async () => Promise.resolve([unilateral.plan]),
+    unilateralExitFeeRate: async () => Promise.resolve(1),
+    quoteExitSweep: async (_r: unknown, _leafId: string, p: { address: string }) => {
+      const step = unilateral.step as {
+        refundTxid: string;
+        refundHex: Uint8Array;
+        valueSats: number;
+      };
+      const forced = unilateral.sweepParams as
+        | { address: string; feeRateSatPerVbyte: number }
+        | undefined;
+      const feeRateSatPerVbyte = forced?.feeRateSatPerVbyte ?? 1;
+      const feeSats = 112 * feeRateSatPerVbyte;
+      return Promise.resolve({
+        address: forced?.address ?? p.address,
+        feeRateSatPerVbyte,
+        feeSats,
+        amountSats: step.valueSats - feeSats,
+        valueSats: step.valueSats,
+        refundTxid: step.refundTxid,
+        refundHex: step.refundHex,
+      });
+    },
+    ensureUnilateralExitRecord: async () => {
+      unilateral.events.push("ensure");
+      await Promise.resolve();
+    },
+    tickUnilateralExits: async () => {
+      unilateral.events.push("tick");
+      await Promise.resolve();
+    },
+    sweepExit: async (_r: unknown, p: unknown) => {
+      calls.push({ method: "sweepExit", params: p });
+      await Promise.resolve();
+      return { txid: "bb".repeat(32), amountSats: 888, feeSats: 112 };
+    },
     send: async (_r: unknown, p: unknown) => record("send", p),
     payInvoice: async (_r: unknown, p: unknown) => record("payInvoice", p),
     paySparkInvoice: async (_r: unknown, p: unknown) => record("paySparkInvoice", p),
@@ -69,6 +117,16 @@ function world() {
     },
     withdraw: async (_r: unknown, p: unknown) => record("withdraw", p),
     sendToken: async (_r: unknown, p: unknown) => record("sendToken", p),
+    quoteDepositRefund: async (_r: unknown, p: unknown) => {
+      calls.push({ method: "quoteDepositRefund", params: p });
+      await Promise.resolve();
+      return { utxoSats: 1000, amountSats: 900, feeSats: 100, feeRateSatPerVbyte: 1 };
+    },
+    refundDeposit: async (_r: unknown, p: unknown) => {
+      calls.push({ method: "refundDeposit", params: p });
+      await Promise.resolve();
+      return { txid: "aa".repeat(32) };
+    },
     createInvoice: async (_r: unknown, p: unknown) => {
       calls.push({ method: "createInvoice", params: p });
       await Promise.resolve();
@@ -102,7 +160,45 @@ function world() {
       throw new Error("solana-sign is not wired in this test");
     },
     transactions: {
-      getState: () => ({ txs: {} }),
+      getState: () => ({ txs: unilateral.txs ?? {} }),
+      prepareAnchorChild: async (params: {
+        readonly replaces?: string;
+        readonly sparkExit: { readonly leafId: string };
+      }) => {
+        unilateral.events.push("prepare-child");
+        unilateral.childParams = params;
+        return {
+          account: { kind: "hd", walletId: "w", groupIndex: 0, template: "btc.bip84" },
+          network: "bip122:000000000019d6689c085ae165831e93",
+          intent: {
+            family: "bitcoin",
+            network: "bip122:000000000019d6689c085ae165831e93",
+            summary: "contract-call",
+            verifiability: "full",
+            outflows: [],
+            approvals: [],
+            warnings: [],
+            fee: { max: { amount: "150", asset: "sats", decimals: 8, symbol: "BTC" } },
+          },
+          changeAddress: "bc1qchange",
+          checks: [],
+          staleReason: async () => Promise.resolve(undefined),
+          submit: async (verify: unknown, commit: () => void) => {
+            unilateral.events.push("submit");
+            unilateral.verify = verify;
+            commit();
+            unilateral.events.push("commit");
+            return { id: "track-child", hash: "cc".repeat(32), state: "submitted" };
+          },
+          release: () => {
+            unilateral.events.push("release");
+          },
+        };
+      },
+      nextReceiveAddress: async () =>
+        Promise.resolve({
+          address: "bcrt1p6rxklt0fj70uncxvx57cup4z9apavkw0p8y0jzvrf6qydr62l9nqd94jkz",
+        }),
     } as unknown as TransactionController,
     ...bookDeps(),
     spark,
@@ -126,6 +222,7 @@ function world() {
       failWith = error;
     },
     spark,
+    unilateral,
     fetch: fetchImpl,
     now: () => now,
   };
@@ -492,5 +589,306 @@ describe("Spark requests", () => {
     ).catch(() => undefined);
     expect(w.calls.map((c) => c.method)).toStrictEqual(["createInvoice"]);
     expect(JSON.stringify(w.calls[0]?.params)).not.toContain("verify");
+  });
+});
+
+describe("Spark deposit refund requests", () => {
+  it("prepares, approves and logs a refund once even under a concurrent approve", async () => {
+    const w = world();
+    await w.requests.init();
+    const depositTxid = "11".repeat(32);
+    const address = "bcrt1p6rxklt0fj70uncxvx57cup4z9apavkw0p8y0jzvrf6qydr62l9nqd94jkz";
+    const request = await w.requests.prepare({
+      method: "spark-deposit-refund",
+      account: REF,
+      txid: depositTxid,
+      vout: 1,
+      address,
+      fee: "fast",
+    });
+    expect(request).toMatchObject({
+      method: "spark-deposit-refund",
+      stage: "awaiting-approval",
+      verification: "verified",
+      checks: [],
+      display: {
+        family: "spark",
+        network: "regtest",
+        kind: "deposit-refund",
+        amountSats: 900,
+        feeSats: 100,
+        receiver: address,
+        outpoint: `${depositTxid}:1`,
+      },
+    });
+    expect(request.risk).toStrictEqual([{ code: "first-recipient", level: "warning" }]);
+    expect(w.calls[0]).toStrictEqual({
+      method: "quoteDepositRefund",
+      params: { txid: depositTxid, vout: 1, address, fee: "fast" },
+    });
+    const first = w.requests.approve(request.id, "spark-deposit-refund", approval(request, VERIFY));
+    const second = w.requests.approve(
+      request.id,
+      "spark-deposit-refund",
+      approval(request, VERIFY),
+    );
+    await expect(second).rejects.toThrow("not awaiting approval");
+    await expect(first).resolves.toStrictEqual({ kind: "deposit-refund", txid: "aa".repeat(32) });
+    expect(w.calls.filter((call) => call.method === "refundDeposit")).toHaveLength(1);
+    expect(w.calls.at(-1)).toStrictEqual({
+      method: "refundDeposit",
+      params: {
+        txid: depositTxid,
+        vout: 1,
+        address,
+        feeRateSatPerVbyte: 1,
+        amountSats: 900,
+        feeSats: 100,
+        verify: VERIFY,
+        commit: expect.any(Function),
+      },
+    });
+    const [entry] = await w.requests.signLog();
+    expect(entry).toMatchObject({ outcome: "submitted", summary: "deposit-refund 900" });
+  });
+});
+
+describe("Spark unilateral-exit requests", () => {
+  it("a unilateral-exit broadcast request persists the record, submits the child and logs its summary", async () => {
+    const w = world();
+    const parentHex =
+      "030000000140404040404040404040404040404040404040404040404040404040404040400000000000fdffffff0288130000000000001600141e9ad59a75b1e5b47a9992008a2a8e70b6be0fc200000000000000000451024e7300000000";
+    const parentTxid = "dd".repeat(32);
+    w.unilateral.step = {
+      kind: "broadcast",
+      index: 0,
+      txid: parentTxid,
+      parent: hexToBytes(parentHex),
+    };
+    w.unilateral.plan = {
+      leafId: "leaf-1",
+      amountSats: 10_000,
+      transactions: [
+        {
+          txid: parentTxid,
+          kind: "node",
+          nodeId: "n",
+          timelock: 0,
+          status: { state: "unbroadcast" },
+        },
+        {
+          txid: "ee".repeat(32),
+          kind: "refund",
+          nodeId: "leaf-1",
+          timelock: 10,
+          status: { state: "unbroadcast" },
+        },
+      ],
+      blocksRemaining: 12,
+      estimatedFeeSats: 1000,
+      economical: true,
+    };
+    await w.requests.init();
+    const request = await w.requests.prepare({
+      method: "spark-unilateral-exit",
+      account: REF,
+      leafId: "leaf-1",
+      fee: "normal",
+    });
+    expect(request).toMatchObject({
+      method: "spark-unilateral-exit",
+      display: {
+        family: "spark",
+        network: "regtest",
+        kind: "unilateral-exit",
+        step: "broadcast",
+        leafId: "leaf-1",
+        amountSats: 10_000,
+        feeSats: 150,
+        receiver: "bc1qchange",
+        transaction: { txid: parentTxid, index: 0, count: 2 },
+      },
+    });
+    const first = w.requests.approve(
+      request.id,
+      "spark-unilateral-exit",
+      approval(request, VERIFY),
+    );
+    const second = w.requests.approve(
+      request.id,
+      "spark-unilateral-exit",
+      approval(request, VERIFY),
+    );
+    await expect(second).rejects.toThrow("not awaiting approval");
+    await expect(first).resolves.toStrictEqual({
+      kind: "unilateral-exit",
+      step: "broadcast",
+      txid: "cc".repeat(32),
+    });
+    expect(w.unilateral.events.slice(1, 4)).toStrictEqual(["ensure", "submit", "commit"]);
+    expect(w.unilateral.events).toContain("tick");
+    expect(w.unilateral.verify).toStrictEqual(VERIFY);
+    const [entry] = await w.requests.signLog();
+    expect(entry).toMatchObject({
+      outcome: "submitted",
+      summary: "unilateral-exit broadcast leaf-1",
+    });
+  });
+
+  it("a unilateral-exit mempool transaction is bumped only when the live child is ours", async () => {
+    const parentHex =
+      "030000000140404040404040404040404040404040404040404040404040404040404040400000000000fdffffff0288130000000000001600141e9ad59a75b1e5b47a9992008a2a8e70b6be0fc200000000000000000451024e7300000000";
+    const parentTxid = "dd".repeat(32);
+    const make = () => {
+      const w = world();
+      w.unilateral.step = {
+        kind: "broadcast",
+        index: 0,
+        txid: parentTxid,
+        parent: hexToBytes(parentHex),
+      };
+      w.unilateral.plan = {
+        leafId: "leaf-1",
+        amountSats: 10_000,
+        transactions: [
+          {
+            txid: parentTxid,
+            kind: "node",
+            nodeId: "n",
+            timelock: 0,
+            status: { state: "mempool" },
+          },
+        ],
+        blocksRemaining: 1,
+        estimatedFeeSats: 500,
+        economical: true,
+      };
+      return w;
+    };
+    const foreign = make();
+    await foreign.requests.init();
+    await expect(
+      foreign.requests.prepare({ method: "spark-unilateral-exit", account: REF, leafId: "leaf-1" }),
+    ).rejects.toThrow("not ours");
+
+    const w = make();
+    w.unilateral.txs = {
+      "live-child": {
+        id: "live-child",
+        state: "submitted",
+        sparkExit: { leafId: "leaf-1", parentTxid },
+      },
+    };
+    await w.requests.init();
+    const request = await w.requests.prepare({
+      method: "spark-unilateral-exit",
+      account: REF,
+      leafId: "leaf-1",
+    });
+    expect(request.display).toMatchObject({ kind: "unilateral-exit", step: "bump" });
+    expect(w.unilateral.childParams).toMatchObject({ replaces: "live-child" });
+  });
+
+  it("a unilateral-exit sweep uses the next receive address and executes through the spark controller", async () => {
+    const w = world();
+    w.unilateral.step = {
+      kind: "sweep",
+      refundTxid: "ff".repeat(32),
+      refundHex: new Uint8Array([0x02]),
+      valueSats: 1000,
+    };
+    w.unilateral.plan = {
+      leafId: "leaf-1",
+      amountSats: 1000,
+      transactions: [
+        {
+          txid: "ff".repeat(32),
+          kind: "refund",
+          nodeId: "leaf-1",
+          timelock: 10,
+          status: { state: "confirmed", height: 20 },
+        },
+      ],
+      blocksRemaining: 0,
+      estimatedFeeSats: 100,
+      economical: true,
+    };
+    await w.requests.init();
+    const request = await w.requests.prepare({
+      method: "spark-unilateral-exit",
+      account: REF,
+      leafId: "leaf-1",
+    });
+    expect(request).toMatchObject({
+      display: {
+        kind: "unilateral-exit",
+        step: "sweep",
+        amountSats: 888,
+        feeSats: 112,
+        receiver: "bcrt1p6rxklt0fj70uncxvx57cup4z9apavkw0p8y0jzvrf6qydr62l9nqd94jkz",
+      },
+      checks: [],
+    });
+    await expect(
+      w.requests.approve(request.id, "spark-unilateral-exit", approval(request, VERIFY)),
+    ).resolves.toStrictEqual({ kind: "unilateral-exit", step: "sweep", txid: "bb".repeat(32) });
+    expect(w.calls.at(-1)).toStrictEqual({
+      method: "sweepExit",
+      params: {
+        leafId: "leaf-1",
+        refundTxid: "ff".repeat(32),
+        refundHex: new Uint8Array([0x02]),
+        valueSats: 1000,
+        address: "bcrt1p6rxklt0fj70uncxvx57cup4z9apavkw0p8y0jzvrf6qydr62l9nqd94jkz",
+        feeRateSatPerVbyte: 1,
+        verify: VERIFY,
+        commit: expect.any(Function),
+      },
+    });
+    const [entry] = await w.requests.signLog();
+    expect(entry).toMatchObject({ outcome: "submitted", summary: "unilateral-exit sweep leaf-1" });
+  });
+
+  it("a sweep request goes stale when the exit step changes", async () => {
+    const w = world();
+    const sweepStep = {
+      kind: "sweep",
+      refundTxid: "ff".repeat(32),
+      refundHex: new Uint8Array([0x02]),
+      valueSats: 1000,
+    };
+    w.unilateral.step = sweepStep;
+    w.unilateral.plan = {
+      leafId: "leaf-1",
+      amountSats: 1000,
+      transactions: [
+        {
+          txid: "ff".repeat(32),
+          kind: "refund",
+          nodeId: "leaf-1",
+          timelock: 10,
+          status: { state: "confirmed", height: 20 },
+        },
+      ],
+      blocksRemaining: 0,
+      estimatedFeeSats: 100,
+      economical: true,
+    };
+    await w.requests.init();
+    const request = await w.requests.prepare({
+      method: "spark-unilateral-exit",
+      account: REF,
+      leafId: "leaf-1",
+    });
+    w.unilateral.step = {
+      kind: "broadcast",
+      index: 0,
+      txid: "ee".repeat(32),
+      parent: new Uint8Array([0x03]),
+    };
+    await expect(
+      w.requests.approve(request.id, "spark-unilateral-exit", approval(request, VERIFY)),
+    ).rejects.toThrow("the unilateral exit advanced — start over");
+    expect(w.calls.some((c) => c.method === "sweepExit")).toBe(false);
   });
 });

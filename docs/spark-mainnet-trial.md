@@ -57,27 +57,48 @@ trial; file the evidence with the row number.
 
 ## 5. Unilateral exit
 
-The engine has no unilateral-exit flow yet; this row is run with `@qntx/spark` directly over the
-engine's persisted exit chains, on an account holding one small leaf (for example 2 000 sats).
+Run it through the engine, on an account holding one leaf whose exit is worth its fees: check
+`engine.spark.planUnilateralExit(ref)` first — at mainnet fee rates a deep leaf (the regtest
+recordings carry 14 transactions per leaf) can cost more than it is worth (`economical: false`).
+Fund the group's `btc.bip84` account with one confirmed UTXO of ~20 000 sats for the CPFP fees.
 
-- [ ] Lock and relaunch with the network disconnected from the Spark operators; build the package
-      with `withdrawals.offlineExitTransactions(leafIds)` over a `SparkClient` whose store is the
-      engine's `spark-exit-chains:<account>` collection. The package is root first and each
-      transaction spends its predecessor.
-- [ ] Broadcast it in order: each zero-fee v3 transaction together with a CPFP child spending its
-      P2A anchor and a fee UTXO (Bitcoin Core 28+ `submitpackage`), waiting out each
-      `relativeTimelock`, confirming each within `DIRECT_TIMELOCK_OFFSET` blocks of maturity.
-- [ ] After the refund transaction confirms, sweep its output with `withdrawals.sweepRefund` to an
-      address of the wallet and confirm the sats arrive. Record the total fees and the elapsed
-      blocks.
+- [ ] Note the plan: transaction count, each effective timelock (split nodes 0, the leaf node and
+      the refund carry block locks), `blocksRemaining`, `estimatedFeeSats`.
+- [ ] Disconnect the operators (block their hosts) and relaunch: the plan is unchanged — it is
+      built from the persisted exit chains only.
+- [ ] For each step `SparkAccountState.exits[leafId].status` reports `ready`, prepare
+      `{ method: "spark-unilateral-exit", account, leafId }` and approve. The kernel's bitcoin
+      prompt shows the CPFP child's fee; the package (`[exit tx, child]`) is accepted by
+      `/txs/package` and confirms within a few blocks. Record each child txid and fee.
+- [ ] While one package is unconfirmed, raise the fee tier and prepare again: the step is `bump`,
+      the replacement child spends the same input and the old one leaves the mempool.
+- [ ] Kill the app during a timelock wait and relaunch: the status resumes (`waiting-timelock`
+      with the same `readyHeight`), nothing is re-signed.
+- [ ] Confirm every package lands before its `deadlineHeight` (after it the operators' watchtower
+      may publish the direct variant; a refund variant is still swept, an intermediate one is
+      `blocked` and needs the operators).
+- [ ] After the refund confirms the step is `sweep`: the kernel's Spark prompt names the sats that
+      arrive, the fee cap and the group's own `btc.bip84` receive address; the sweep confirms and
+      the status is `done`. Record the total fees and the elapsed blocks.
+
+## 5b. Static-deposit refund
+
+- [ ] Send a deposit below the SSP's claim minimum (or set `depositMaxFee` to 0 for the run) to
+      `engine.spark.depositAddress(ref)`; it stays in `SparkAccountState.deposits`.
+- [ ] Prepare `{ method: "spark-deposit-refund", account, txid, vout, address }` to an address of
+      another wallet: the display and the kernel prompt show the amount that arrives, the fee and
+      the destination. Approve twice quickly: one refund transaction.
+- [ ] Kill the app right after approving and relaunch: the same refund txid is (re)broadcast, it
+      confirms, and the deposit leaves `deposits` once the operator stops listing it.
 
 ## 6. Restore on a second device
 
 - [ ] On the second device import the same mnemonic (`wallets.importMnemonic`). The Spark balance
       equals the first device's; `recent` lists the history from rows 1–5.
 - [ ] Pay 500 sats from the second device; the first device's balance follows after its next sync.
-- [ ] Payment notes and exit-chain records are per device (engine store): confirm the second
-      device rebuilt its exit chains on the first sync (row 5's offline build works there too).
+- [ ] Payment notes, exit-chain records and unilateral-exit progress are per device (engine
+      store): confirm the second device rebuilt its exit chains on the first sync
+      (`planUnilateralExit` works there too).
 
 ## Close
 

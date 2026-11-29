@@ -1,5 +1,5 @@
 import { Address, OutScript } from "@scure/btc-signer/payment.js";
-import { Transaction } from "@scure/btc-signer/transaction.js";
+import { getPrevOut, Transaction } from "@scure/btc-signer/transaction.js";
 
 import { ChainError } from "../index.ts";
 import type {
@@ -18,6 +18,8 @@ import { isTaprootInput } from "./psbt.ts";
 const SATS = "sats";
 const SIGHASH_SINGLE_ANYONECANPAY = 0x83;
 const OP_RETURN = 0x6a;
+/** The pay-to-anchor (P2A) output script: OP_1 pushing the two bytes 0x4e73. */
+const P2A_ANCHOR_SCRIPT = Uint8Array.of(0x51, 0x02, 0x4e, 0x73);
 /** Bitcoin Core `CScript::IsUnspendable`: OP_RETURN first, or over MAX_SCRIPT_SIZE. */
 const MAX_SCRIPT_SIZE = 10_000;
 const unspendable = (script: Uint8Array): boolean =>
@@ -122,23 +124,39 @@ export const decodeBitcoinPsbt = (
       tx.getInput(s.index).sighashType !== SIGHASH_SINGLE_ANYONECANPAY,
   );
   let inSum = 0n;
+  let externalInputs = 0;
   for (let i = 0; i < tx.inputsLength; i++) {
     const input = tx.getInput(i);
     const nonWitness = input.nonWitnessUtxo;
+    let provenAnchor = false;
     if (nonWitness !== undefined) {
-      const prev = input.index === undefined ? undefined : nonWitness.outputs[input.index];
+      let prev: ReturnType<typeof getPrevOut> | undefined;
+      try {
+        prev = getPrevOut(input);
+      } catch {
+        prev = undefined;
+      }
       if (prev === undefined) {
         canFee = false;
       } else {
-        inSum += prev.amount;
+        provenAnchor =
+          prev.amount === 0n &&
+          prev.script.length === P2A_ANCHOR_SCRIPT.length &&
+          prev.script.every((byte: number, index: number) => byte === P2A_ANCHOR_SCRIPT[index]);
+        if (!provenAnchor) {
+          inSum += prev.amount;
+        }
       }
     } else if (amountsCommitted && input.witnessUtxo !== undefined) {
       inSum += input.witnessUtxo.amount;
     } else {
       canFee = false;
     }
+    if (!signed.has(i) && !provenAnchor) {
+      externalInputs++;
+    }
   }
-  const external = tx.inputsLength - signed.size > 0;
+  const external = externalInputs > 0;
   const undecodable = outflows.some((o) => !o.verified);
   const listing = request.sign.some(
     (s) => tx.getInput(s.index).sighashType === SIGHASH_SINGLE_ANYONECANPAY,
