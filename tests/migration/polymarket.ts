@@ -74,6 +74,7 @@ export function createHost(params: {
     now: () => Date.now(),
     weblnAlias: "Example",
     lightningMaxFee: (amountSats) => Math.max(10, Math.floor(amountSats / 100)),
+    depositMaxFee: () => 5000,
     // oxlint-disable-next-line eslint/no-console -- the example logs to the console.
     logger: { warn: (message, error) => console.warn(message, error) },
     openStore: params.openStore,
