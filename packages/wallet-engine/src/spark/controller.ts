@@ -1479,12 +1479,24 @@ export class SparkController extends Controller<SparkControllerState> {
           `no stored exit chain for leaf ${missing[0] ?? ""}`,
         );
       }
-      const tiers = await feeTiers(this.options.l1(ref.network));
+      const baseEs = this.options.l1(ref.network);
+      const reads = new Map<string, Promise<unknown>>();
+      const es = {
+        async get(path: string): Promise<unknown> {
+          let read = reads.get(path);
+          if (read === undefined) {
+            read = baseEs.get(path);
+            reads.set(path, read);
+          }
+          return read;
+        },
+        post: async (path: string, body: string): Promise<unknown> => baseEs.post(path, body),
+      };
+      const tiers = await feeTiers(es);
       const tier = tiers.find((q) => q.tier === (params?.fee ?? "normal")) ?? tiers[1];
       if (tier === undefined) {
         throw new SparkControllerError("internal", "no fee quote");
       }
-      const es = this.options.l1(ref.network);
       return Promise.all(
         chains.map(async (chain) =>
           planExitRecord(buildExitRecord(chain, this.options.now()), es, tier.satPerByte),

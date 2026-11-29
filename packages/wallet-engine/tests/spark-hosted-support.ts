@@ -323,8 +323,9 @@ export async function until(
   deadline: number,
   intervalMs = 3000,
 ): Promise<boolean> {
-  if ((await done()) || Date.now() > deadline) {
-    return done();
+  const fired = await done();
+  if (fired || Date.now() > deadline) {
+    return fired;
   }
   await sleep(intervalMs);
   return until(done, deadline, intervalMs);

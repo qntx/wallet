@@ -371,11 +371,16 @@ describe.skipIf(!HOSTED)("hosted spark static deposits", () => {
           store: createMemorySparkStore(),
         });
         try {
+          let plans: Awaited<ReturnType<typeof engine.spark.planUnilateralExit>> = [];
           const planReady = await until(
             async () => {
               try {
-                const plans = await engine.spark.planUnilateralExit(ref);
-                return plans.length > 0;
+                const next = await engine.spark.planUnilateralExit(ref);
+                if (next.length > 0) {
+                  plans = next;
+                  return true;
+                }
+                return false;
               } catch {
                 return false;
               }
@@ -384,7 +389,6 @@ describe.skipIf(!HOSTED)("hosted spark static deposits", () => {
             10_000,
           );
           expect(planReady).toBe(true);
-          const plans = await engine.spark.planUnilateralExit(ref);
           const leafIds = plans.map((plan) => plan.leafId);
           const livePackage = await live.withdrawals.unilateralExit(leafIds);
           const liveTxids = livePackage.map((entry) => entry.txid);
