@@ -15,8 +15,7 @@ import { bitcoinAddressFromXpub, bitcoinPubkeyFromXpub } from "@qntx/wallet-chai
 
 import type { Command, Exchange } from "../apdu.ts";
 import { transmit } from "../apdu.ts";
-import { encodePath, input, Reader, u32, varint } from "../bytes.ts";
-import { LedgerError } from "../errors.ts";
+import { EMPTY, encodePath, input, invalidResponse, Reader, u32, varint } from "../bytes.ts";
 import {
   interact,
   knownList,
@@ -60,8 +59,6 @@ const CHAINS_TEMPLATE = {
   "tr(@0/**)": "btc.bip86",
 } as const;
 
-const invalid = (message: string): LedgerError => new LedgerError("invalid-response", message);
-
 const concat = (...parts: ReadonlyArray<Uint8Array>): Uint8Array => {
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
   let offset = 0;
@@ -79,7 +76,7 @@ const PRINTABLE = (byte: number): boolean => byte >= 0x20 && byte <= 0x7e;
 
 const asciiReply = (data: Uint8Array): string => {
   if (!data.every(PRINTABLE)) {
-    throw invalid("a response string is not printable ASCII");
+    throw invalidResponse("a response string is not printable ASCII");
   }
   return new TextDecoder().decode(data);
 };
@@ -94,13 +91,9 @@ const command = (ins: number, data: Uint8Array): Command => ({
 
 /** `E1 05 00 01` → the 4-byte master fingerprint (doc/bitcoin.md GET_MASTER_FINGERPRINT). */
 export async function btcMasterFingerprint(exchange: Exchange): Promise<Uint8Array> {
-  const data = await transmit(
-    exchange,
-    "bitcoin",
-    command(INS_GET_MASTER_FINGERPRINT, new Uint8Array(0)),
-  );
+  const data = await transmit(exchange, "bitcoin", command(INS_GET_MASTER_FINGERPRINT, EMPTY));
   if (data.length !== 4) {
-    throw invalid("the master fingerprint is not 4 bytes");
+    throw invalidResponse("the master fingerprint is not 4 bytes");
   }
   return Uint8Array.from(data);
 }
@@ -132,11 +125,11 @@ export async function btcExtendedPublicKey(
     try {
       return HDKey.fromExtendedKey(xpub, MAINNET_BIP32);
     } catch {
-      throw invalid("the extended pubkey does not decode");
+      throw invalidResponse("the extended pubkey does not decode");
     }
   })();
   if (key.depth !== path.length || key.index !== last) {
-    throw invalid("the extended pubkey does not match the requested path");
+    throw invalidResponse("the extended pubkey does not match the requested path");
   }
   return xpub;
 }
@@ -185,7 +178,7 @@ export async function btcWalletAddress(
   );
   const address = asciiReply(data);
   if (address !== expected) {
-    throw invalid("the device address does not match the policy key");
+    throw invalidResponse("the device address does not match the policy key");
   }
   return address;
 }
@@ -270,7 +263,7 @@ const ownKey = (
         return;
       }
     }
-    throw invalid("the yielded pubkey does not belong to the wallet policy");
+    throw invalidResponse("the yielded pubkey does not belong to the wallet policy");
   }
   for (const { key, value } of kvs) {
     if (
@@ -289,7 +282,7 @@ const ownKey = (
       return;
     }
   }
-  throw invalid("the yielded pubkey does not belong to the wallet policy");
+  throw invalidResponse("the yielded pubkey does not belong to the wallet policy");
 };
 
 export type BitcoinYield = {
@@ -312,33 +305,33 @@ const parseYield = (
   const reader = new Reader(item);
   const index = reader.varint();
   if (index > 0xff_ff) {
-    throw invalid("a yielded tag is not a signature under a default policy");
+    throw invalidResponse("a yielded tag is not a signature under a default policy");
   }
   const kvs = inputs[index];
   if (kvs === undefined) {
-    throw invalid("a yielded input index is out of range");
+    throw invalidResponse("a yielded input index is out of range");
   }
   const pubkey = reader.bytes(reader.u8());
   const signature = reader.rest();
   reader.end();
   if (pubkey.length === 64) {
-    throw invalid("tapscript signatures are not supported");
+    throw invalidResponse("tapscript signatures are not supported");
   }
   if (pubkey.length === 33) {
     try {
       secp256k1.Signature.fromBytes(signature.subarray(0, -1), "der");
     } catch {
-      throw invalid("the yielded ECDSA signature is not DER plus a sighash byte");
+      throw invalidResponse("the yielded ECDSA signature is not DER plus a sighash byte");
     }
     return { input: index, pubkey, signature, kvs };
   }
   if (pubkey.length === 32) {
     if (signature.length !== 64 && signature.length !== 65) {
-      throw invalid("the yielded taproot signature is not 64 or 65 bytes");
+      throw invalidResponse("the yielded taproot signature is not 64 or 65 bytes");
     }
     return { input: index, pubkey, signature, kvs };
   }
-  throw invalid("the yielded pubkey is not 32 or 33 bytes");
+  throw invalidResponse("the yielded pubkey is not 32 or 33 bytes");
 };
 
 /**
@@ -390,7 +383,7 @@ export async function btcSignPsbt(
     const yield1 = parseYield(item, maps.inputs);
     const tag = `${String(yield1.input)}:${bytesToHex(yield1.pubkey)}`;
     if (seen.has(tag)) {
-      throw invalid("a signature was yielded twice for the same input and key");
+      throw invalidResponse("a signature was yielded twice for the same input and key");
     }
     seen.add(tag);
     ownKey(yield1.kvs, yield1.pubkey, parsed);
@@ -429,11 +422,11 @@ export async function btcSignMessage(
     maxRounds(known),
   );
   if (data.length !== 65) {
-    throw invalid("the message signature is not 65 bytes");
+    throw invalidResponse("the message signature is not 65 bytes");
   }
   const [header] = data;
   if (header !== 31 && header !== 32) {
-    throw invalid("the message signature header is invalid");
+    throw invalidResponse("the message signature header is invalid");
   }
   return { header, signature: data.subarray(1) };
 }

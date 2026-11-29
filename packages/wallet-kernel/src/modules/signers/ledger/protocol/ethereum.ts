@@ -4,7 +4,6 @@
  * and refs/ledgerjs-npm/hw-app-eth Apache-2.0 (utils.ts safeChunkTransaction and the EIP-712
  * def/impl ordering in modules/EIP712/{index,utils}.ts).
  */
-import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { hexToBytes, utf8ToBytes } from "@noble/hashes/utils.js";
 
 import type { KeyPath } from "@qntx/wallet-chains";
@@ -14,8 +13,16 @@ import type { TypedDataInput } from "@qntx/wallet-chains/evm";
 import type { LedgerBinding } from "../clear.ts";
 import type { Command, Exchange } from "./apdu.ts";
 import { transmit, transmitChunks } from "./apdu.ts";
-import { encodePath, input, Reader, u32 } from "./bytes.ts";
-import { LedgerError } from "./errors.ts";
+import {
+  EMPTY,
+  encodePath,
+  input,
+  invalidResponse,
+  Reader,
+  secp256k1Compressed,
+  u16,
+  u32,
+} from "./bytes.ts";
 
 const CLA = 0xe0;
 const INS_GET_PUBLIC_KEY = 0x02;
@@ -63,19 +70,10 @@ const command = (ins: number, p1: number, p2: number, data: Uint8Array): Command
   data,
 });
 
-/** Validates a 65-byte uncompressed key and returns its 33-byte compressed form. */
-const secp256k1Compressed = (bytes: Uint8Array): Uint8Array => {
-  try {
-    return secp256k1.Point.fromBytes(bytes).toBytes(true);
-  } catch {
-    throw new LedgerError("invalid-response", "the returned key is not a secp256k1 point");
-  }
-};
-
 /** `r ‖ s` from a 65-byte `v ‖ r ‖ s` reply; parity is recovered when the document is assembled. */
 const rsSignature = (data: Uint8Array): Uint8Array => {
   if (data.length !== 65) {
-    throw new LedgerError("invalid-response", "signature reply is not 65 bytes");
+    throw invalidResponse("signature reply is not 65 bytes");
   }
   return data.subarray(1, 65);
 };
@@ -91,24 +89,24 @@ const publicNodeReply = (
   const reader = new Reader(data);
   const uncompressed = reader.lv();
   if (uncompressed.length !== 65 || uncompressed[0] !== 0x04) {
-    throw new LedgerError("invalid-response", "ethereum public key is not a 65-byte point");
+    throw invalidResponse("ethereum public key is not a 65-byte point");
   }
   const publicKey = secp256k1Compressed(uncompressed);
   const ascii = reader.lv();
   if (ascii.length !== 40) {
-    throw new LedgerError("invalid-response", "ethereum address is not 40 hex characters");
+    throw invalidResponse("ethereum address is not 40 hex characters");
   }
   let hexAddress: string;
   try {
     hexAddress = new TextDecoder("ascii", { fatal: true }).decode(ascii);
   } catch {
-    throw new LedgerError("invalid-response", "ethereum address is not ASCII");
+    throw invalidResponse("ethereum address is not ASCII");
   }
   const code = chainCode ? reader.bytes(32) : undefined;
   reader.end();
   const address = evmAddressFromPublicKey(uncompressed);
   if (hexAddress.toLowerCase() !== address.slice(2).toLowerCase()) {
-    throw new LedgerError("invalid-response", "the address does not match the public key");
+    throw invalidResponse("the address does not match the public key");
   }
   return { publicKey, address, ...(code === undefined ? {} : { chainCode: code }) };
 };
@@ -145,7 +143,7 @@ export async function ethPublicNode(
   );
   const { publicKey, chainCode } = publicNodeReply(data, true);
   if (chainCode === undefined) {
-    throw new LedgerError("invalid-response", "ethereum reply carries no chain code");
+    throw invalidResponse("ethereum reply carries no chain code");
   }
   return { publicKey, chainCode };
 }
@@ -262,17 +260,12 @@ const safeChunk = (path: Uint8Array, tx: Uint8Array): Uint8Array[] => {
   return chunks;
 };
 
-/** Splits `payload` into ≤255 chunks: first `P1 0x00`, continuations `P1 0x80` (apdu_constants.h). */
-const chunked = (ins: number, payload: Uint8Array): Command[] => {
+/** Splits `payload` into ≤255 chunks with caller-supplied first/continuation P1 values. */
+const chunked = (ins: number, payload: Uint8Array, first: number, more: number): Command[] => {
   const commands: Command[] = [];
   for (let offset = 0; offset < payload.length; offset += CHUNK) {
     commands.push(
-      command(
-        ins,
-        offset === 0 ? P1_FIRST : P1_MORE,
-        0x00,
-        payload.subarray(offset, offset + CHUNK),
-      ),
+      command(ins, offset === 0 ? first : more, 0x00, payload.subarray(offset, offset + CHUNK)),
     );
   }
   return commands;
@@ -320,15 +313,9 @@ export async function ethSignTransaction(
 
 const gcsChunked = (ins: number, struct: Uint8Array): Command[] => {
   const payload = new Uint8Array(2 + struct.length);
-  new DataView(payload.buffer).setUint16(0, struct.length);
+  payload.set(u16(struct.length));
   payload.set(struct, 2);
-  const commands: Command[] = [];
-  for (let offset = 0; offset < payload.length; offset += CHUNK) {
-    commands.push(
-      command(ins, offset === 0 ? 0x01 : 0x00, 0x00, payload.subarray(offset, offset + CHUNK)),
-    );
-  }
-  return commands;
+  return chunked(ins, payload, 0x01, 0x00);
 };
 
 export async function ethSignCalldataTransaction(
@@ -344,7 +331,7 @@ export async function ethSignCalldataTransaction(
   const expectEmpty = async (commands: ReadonlyArray<Command>): Promise<void> => {
     const data = await transmitChunks(exchange, "ethereum", commands);
     if (data.length > 0) {
-      throw new LedgerError("invalid-response", "a provisioning step returned data");
+      throw invalidResponse("a provisioning step returned data");
     }
   };
   const chunks = safeChunk(encodePath(keyPath, MAX_PATH_DEPTH), unsigned);
@@ -362,11 +349,7 @@ export async function ethSignCalldataTransaction(
     await expectEmpty(gcsChunked(INS_PROVIDE_OPERATION_FIELD, field));
   }
   return rsSignature(
-    await transmit(
-      exchange,
-      "ethereum",
-      command(INS_SIGN, P1_NON_CONFIRM, 0x02, new Uint8Array(0)),
-    ),
+    await transmit(exchange, "ethereum", command(INS_SIGN, P1_NON_CONFIRM, 0x02, EMPTY)),
   );
 }
 
@@ -385,7 +368,11 @@ export async function ethSignPersonalMessage(
   payload.set(u32(message.length), path.length);
   payload.set(message, path.length + 4);
   return rsSignature(
-    await transmitChunks(exchange, "ethereum", chunked(INS_SIGN_PERSONAL_MESSAGE, payload)),
+    await transmitChunks(
+      exchange,
+      "ethereum",
+      chunked(INS_SIGN_PERSONAL_MESSAGE, payload, P1_FIRST, P1_MORE),
+    ),
   );
 }
 
@@ -621,7 +608,7 @@ const encodeFieldValue = (t: DestructedType, value: unknown): Uint8Array => {
  */
 const implFieldCommands = (encoded: Uint8Array): Command[] => {
   const payload = new Uint8Array(2 + encoded.length);
-  new DataView(payload.buffer).setUint16(0, encoded.length);
+  payload.set(u16(encoded.length));
   payload.set(encoded, 2);
   const commands: Command[] = [];
   for (let offset = 0; offset < payload.length; offset += CHUNK) {
@@ -679,7 +666,7 @@ export async function ethSignTypedData(
      the device hashes the path of the field it is about to receive (eip712_v1_filtering.c). */
   const filtering = binding?.typedData;
   if (filtering !== undefined) {
-    commands.push(command(INS_EIP712_FILTERING, 0x00, 0x00, new Uint8Array(0)));
+    commands.push(command(INS_EIP712_FILTERING, 0x00, 0x00, EMPTY));
   }
 
   const filterState =
@@ -808,7 +795,7 @@ export async function ethSignTypedData(
     // oxlint-disable-next-line eslint/no-await-in-loop -- chunks are ordered on one link
     const data = await transmit(exchange, "ethereum", cmd);
     if (data.length !== (cmd.ins === INS_PROVIDE_ERC20_TOKEN_INFORMATION ? 1 : 0)) {
-      throw new LedgerError("invalid-response", "an intermediate chunk returned unexpected data");
+      throw invalidResponse("an intermediate chunk returned unexpected data");
     }
   }
   return rsSignature(await transmit(exchange, "ethereum", last));
@@ -824,7 +811,7 @@ export async function ethConfiguration(
   const data = await transmit(
     exchange,
     "ethereum",
-    command(INS_GET_APP_CONFIGURATION, 0x00, 0x00, new Uint8Array(0)),
+    command(INS_GET_APP_CONFIGURATION, 0x00, 0x00, EMPTY),
   );
   const reader = new Reader(data);
   const flags = reader.u8();

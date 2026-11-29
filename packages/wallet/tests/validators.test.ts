@@ -756,8 +756,9 @@ describe("hardware op and chain account guards", () => {
     };
     const op = (calldata: unknown) => ({ op: { ...signOp, descriptors: { calldata } } });
     expect(fails(params, op(cd))).toBe(false);
+    expect(fails(params, op({ ...cd, certificate: new Uint8Array(255) }))).toBe(false);
     expect(fails(params, op({ ...cd, certificate: new Uint8Array(15) }))).toBe(true);
-    expect(fails(params, op({ ...cd, certificate: new Uint8Array(513) }))).toBe(true);
+    expect(fails(params, op({ ...cd, certificate: new Uint8Array(256) }))).toBe(true);
     expect(fails(params, op({ ...cd, info: new Uint8Array(7) }))).toBe(true);
     expect(fails(params, op({ ...cd, info: new Uint8Array(1025) }))).toBe(true);
     expect(fails(params, op({ ...cd, fields: [] }))).toBe(true);

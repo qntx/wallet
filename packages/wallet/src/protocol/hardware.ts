@@ -39,6 +39,7 @@ export type DeviceDisplay = "clear" | "blind";
  * verifies every signature.
  */
 export type LedgerTypedDataFilters = {
+  /** Binding claims the kernel checks; the device re-derives them inside every signature. */
   readonly chainId: number;
   readonly verifyingContract: string;
   readonly schemaHash: string;
@@ -180,7 +181,7 @@ const ledgerTypedDataFilters: Validator<LedgerTypedDataFilters> = obj({
 });
 
 const ledgerCalldataDescriptor: Validator<LedgerCalldataDescriptor> = obj({
-  certificate: bytes(16, 512),
+  certificate: bytes(16, 255),
   info: bytes(8, 1024),
   fields: arr(bytes(4, 1024), 32, 1),
 });

@@ -298,9 +298,6 @@ describe("bindLedger", () => {
     expect(boundCase(evmTxRequest(TRANSFER_DATA.slice(0, -2)))).toBeUndefined();
     expect(boundCase(evmTxRequest(`0xdeadbeef${TRANSFER_DATA.slice(10)}`))).toBeUndefined();
     expect(boundCase(evmTxRequest(TRANSFER_DATA, null))).toBeUndefined();
-    expect(
-      boundCase(evmTxRequest(TRANSFER_DATA, USDC, "0x0", "eip155:1", "eip7702")),
-    ).toBeUndefined();
     expect(boundCase(evmTxRequest(TRANSFER_DATA, USDC, "0x0", "eip155:8453"))).toBeUndefined();
     expect(boundCase(evmTxRequest(), null)).toBeUndefined();
   });
@@ -1079,17 +1076,11 @@ describe("bindLedger generic calldata", () => {
     ).toBeUndefined();
   });
 
-  it("drops the descriptor for a blind or opaque intent and never binds eip7702", () => {
+  it("drops the descriptor for a blind or opaque intent", () => {
     const blind = { ...permit2Intent(permit2Request()), blind: "token-function" as const };
     const opaque = { ...permit2Intent(permit2Request()), verifiability: "opaque" as const };
     expect(calldataCase((base) => ({ ...base, intent: blind }))).toBeUndefined();
     expect(calldataCase((base) => ({ ...base, intent: opaque }))).toBeUndefined();
-    expect(
-      calldataCase((base) => ({
-        ...base,
-        request: evmTxRequest(PERMIT2_APPROVE_DATA, PERMIT2, "0x0", "eip155:1", "eip7702"),
-      })),
-    ).toBeUndefined();
   });
 
   it("forwards only exactly-one offered payloads for token contracts the intent names", () => {

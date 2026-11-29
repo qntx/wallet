@@ -1,4 +1,8 @@
-/** Ledger descriptor binding: hostile bytes bind only to the approved intent. */
+/**
+ * Ledger clear-signing descriptor binding. Descriptors are hostile public bytes: parse their form,
+ * bind only what matches the decoded request and approved intent, drop anything else. The device
+ * re-verifies every vendor signature — and only for a request the kernel decoded.
+ */
 import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
 
@@ -23,6 +27,8 @@ import type {
 import type { PromptIntent } from "../../chains/prompt.ts";
 import type { ChainPlan } from "../../chains/run.ts";
 
+/* app-ethereum's MAX_TICKER_LEN is 51 including the trailing NUL (tests/unit/src/
+   test_cmd_provide_token_info.c), so the wire ticker is at most 50 bytes. */
 const MAX_TICKER_BYTES = 50;
 
 export type ParsedTokenDescriptor = {
@@ -33,6 +39,7 @@ export type ParsedTokenDescriptor = {
   readonly chainId: number;
 };
 
+/** Parses the legacy token payload (`E0 0A` data), strict on layout, ticker, decimals and DER. */
 export const parseTokenDescriptor = (payload: Uint8Array): ParsedTokenDescriptor | undefined => {
   const [tickerLength] = payload;
   if (tickerLength === undefined || tickerLength < 1 || tickerLength > MAX_TICKER_BYTES) {
@@ -69,11 +76,13 @@ export type LedgerBinding = {
   readonly tokens: ReadonlyArray<Uint8Array>;
   readonly typedData?: LedgerTypedDataFilters;
   readonly calldata?: LedgerCalldataDescriptor;
+  /** Token payload serving each amount join id (0xff = the verifying contract). */
   readonly joinTokens?: ReadonlyArray<{ readonly join: number; readonly payload: Uint8Array }>;
 };
 
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 
+/** Lowercase token addresses the approved intent names (invariant 6). */
 const namedAssets = (intent: PromptIntent): ReadonlySet<string> => {
   const named = new Set<string>();
   const add = (asset: string): void => {
@@ -106,6 +115,7 @@ const tableMatches = (
   );
 };
 
+/** Exactly one token payload binding chain/address/table/named, else undefined. */
 const bindToken = (
   descriptors: LedgerDescriptors,
   table: EvmTokenTable,
@@ -132,29 +142,8 @@ const bindToken = (
   return matches.length === 1 ? match : undefined;
 };
 
-const offeredTokens = (
-  descriptors: LedgerDescriptors,
-  table: EvmTokenTable,
-  chainId: number,
-  named: ReadonlySet<string>,
-): ReadonlyArray<Uint8Array> => {
-  const byAddress = new Map<string, { readonly payload: Uint8Array; count: number }>();
-  for (const payload of descriptors.tokens ?? []) {
-    const parsed = parseTokenDescriptor(payload);
-    if (
-      parsed === undefined ||
-      parsed.chainId !== chainId ||
-      !named.has(parsed.address) ||
-      !tableMatches(table, chainId, parsed)
-    ) {
-      continue;
-    }
-    const prior = byAddress.get(parsed.address);
-    byAddress.set(parsed.address, { payload, count: (prior?.count ?? 0) + 1 });
-  }
-  return [...byAddress.values()].flatMap(({ payload, count }) => (count === 1 ? [payload] : []));
-};
-
+/* Binding checks only — the device re-verifies chain, contract, schema hash, paths and payload
+   forms inside every filter signature it checks (eip712_v1_filtering.c). */
 const bindTypedData = (
   request: ChainSignRequest & { readonly kind: "evm.typed-data" },
   descriptors: LedgerDescriptors,
@@ -238,6 +227,7 @@ const bindTypedData = (
 
 type Tlv = { readonly tag: number; readonly value: Uint8Array };
 
+/** One DER tag/length component (Ledger SDK tlv_library.c). */
 const derComponent = (
   bytes: Uint8Array,
   at: number,
@@ -260,6 +250,7 @@ const derComponent = (
   return value < 0x80 ? undefined : { value, next: at + 1 + count };
 };
 
+/** Strict DER TLV sequence: no truncation and no trailing byte (tlv_library.c). */
 const parseTlvs = (bytes: Uint8Array): ReadonlyArray<Tlv> | undefined => {
   const out: Tlv[] = [];
   let at = 0;
@@ -278,9 +269,9 @@ const parseTlvs = (bytes: Uint8Array): ReadonlyArray<Tlv> | undefined => {
 const oneByte = (value: Uint8Array | undefined, byte: number): boolean =>
   value?.length === 1 && value[0] === byte;
 
-const bigintOf = (value: Uint8Array): bigint =>
-  value.reduce((total, byte) => total * 256n + BigInt(byte), 0n);
+const bigintOf = (value: Uint8Array): bigint => BigInt(`0x${bytesToHex(value)}`);
 
+/** TRANSACTION_INFO claims the kernel checks before offering it (doc/tlv_structs.md). */
 const transactionInfoBinds = (
   info: Uint8Array,
   chainId: number,
@@ -291,38 +282,37 @@ const transactionInfoBinds = (
   if (tlvs === undefined) {
     return false;
   }
-  const seen = new Set<number>();
-  let fieldsHash = false;
-  let signature = false;
-  let version = false;
-  let chain = false;
-  let contract = false;
-  let selectorMatches = false;
+  const values = new Map<number, Uint8Array>();
   for (const { tag, value } of tlvs) {
-    if (seen.has(tag) || tag === 0x0b || tag === 0x0c) {
+    if (values.has(tag) || tag === 0x0b || tag === 0x0c) {
       return false;
     }
-    seen.add(tag);
-    if (tag === 0x00) {
-      version = oneByte(value, 0x01);
-    } else if (tag === 0x01) {
-      chain = value.length > 0 && value.length <= 8 && bigintOf(value) === BigInt(chainId);
-    } else if (tag === 0x02) {
-      contract = value.length === 20 && bytesToHex(value) === to.slice(2).toLowerCase();
-    } else if (tag === 0x03) {
-      selectorMatches =
-        value.length === 4 && value.every((byte, index) => byte === selector[index]);
-    } else if (tag === 0x04) {
-      fieldsHash = value.length === 32;
-    } else if (tag === 0xff) {
-      signature = value.length > 0;
-    }
+    values.set(tag, value);
   }
-  return version && chain && contract && selectorMatches && fieldsHash && signature;
+  const chain = values.get(0x01);
+  const contract = values.get(0x02);
+  const selectorValue = values.get(0x03);
+  return (
+    oneByte(values.get(0x00), 0x01) &&
+    chain !== undefined &&
+    chain.length > 0 &&
+    chain.length <= 8 &&
+    bigintOf(chain) === BigInt(chainId) &&
+    contract !== undefined &&
+    bytesToHex(contract) === to.slice(2).toLowerCase() &&
+    selectorValue?.length === 4 &&
+    selectorValue.every((byte, index) => byte === selector[index]) &&
+    values.get(0x04)?.length === 32 &&
+    (values.get(0xff)?.length ?? 0) > 0
+  );
 };
 
 const CALLDATA_PARAM_TYPES = new Set([0x00, 0x01, 0x02, 0x04, 0x05, 0x06, 0x08, 0x0a]);
 
+/**
+ * FIELD version and parameter type admit only formats the kernel can provision
+ * (doc/tlv_structs.md).
+ */
 const fieldBinds = (field: Uint8Array): boolean => {
   const tlvs = parseTlvs(field);
   if (tlvs === undefined) {
@@ -348,6 +338,7 @@ const fieldBinds = (field: Uint8Array): boolean => {
   return versions === 1 && params === 1;
 };
 
+/** Binds a generic calldata descriptor to the exact chain, contract and selector. */
 const bindCalldata = (
   request: ChainSignRequest & { readonly kind: "evm.transaction" },
   descriptors: LedgerDescriptors,
@@ -357,12 +348,7 @@ const bindCalldata = (
 ): LedgerBinding | undefined => {
   const { tx } = request;
   const descriptor = descriptors.calldata;
-  if (
-    descriptor === undefined ||
-    tx.type === "eip7702" ||
-    tx.to === undefined ||
-    tx.data.length < 10
-  ) {
+  if (descriptor === undefined || tx.to === undefined || tx.data.length < 10) {
     return undefined;
   }
   if (!transactionInfoBinds(descriptor.info, chainId, tx.to, hexToBytes(tx.data.slice(2, 10)))) {
@@ -371,9 +357,15 @@ const bindCalldata = (
   if (!descriptor.fields.every(fieldBinds)) {
     return undefined;
   }
-  return { tokens: offeredTokens(descriptors, table, chainId, named), calldata: descriptor };
+  return {
+    tokens: [...named].flatMap(
+      (address) => bindToken(descriptors, table, chainId, address, named) ?? [],
+    ),
+    calldata: descriptor,
+  };
 };
 
+/** Bind only the descriptor set that exactly matches the approved decode; ambiguity binds nothing. */
 export const bindLedger = (
   request: ChainSignRequest,
   plan: ChainPlan,
@@ -405,9 +397,10 @@ export const bindLedger = (
   } catch {
     chainId = undefined;
   }
+  if (chainId === undefined) {
+    return undefined;
+  }
   if (
-    chainId !== undefined &&
-    tx.type !== "eip7702" &&
     tx.to !== undefined &&
     tx.value === "0x0" &&
     tx.data.length === 138 &&
@@ -418,7 +411,5 @@ export const bindLedger = (
       return { tokens: [match] };
     }
   }
-  return chainId === undefined
-    ? undefined
-    : bindCalldata(request, descriptors, table, named, chainId);
+  return bindCalldata(request, descriptors, table, named, chainId);
 };
