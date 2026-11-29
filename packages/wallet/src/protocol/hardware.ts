@@ -39,7 +39,6 @@ export type DeviceDisplay = "clear" | "blind";
  * verifies every signature.
  */
 export type LedgerTypedDataFilters = {
-  /** Binding claims the kernel checks; the device re-derives them inside every signature. */
   readonly chainId: number;
   readonly verifyingContract: string;
   readonly schemaHash: string;
@@ -47,16 +46,28 @@ export type LedgerTypedDataFilters = {
   readonly info: Uint8Array;
   readonly filters: ReadonlyArray<{
     readonly path: string;
-    readonly kind: 0xfc | 0xfd | 0xfe | 0xff;
+    readonly kind: 0xfb | 0xfc | 0xfd | 0xfe | 0xff;
     readonly data: Uint8Array;
   }>;
+};
+
+/** A generic-calldata clear-signing descriptor: certificate, TRANSACTION_INFO and FIELD TLVs. */
+export type LedgerCalldataDescriptor = {
+  /** `B0 06 0B 00` data. */
+  readonly certificate: Uint8Array;
+  /** `E0 26` TRANSACTION_INFO TLV, signature included. */
+  readonly info: Uint8Array;
+  /** `E0 28` FIELD TLVs in display order. */
+  readonly fields: ReadonlyArray<Uint8Array>;
 };
 
 export type LedgerDescriptors = {
   /** PROVIDE ERC 20 TOKEN INFORMATION legacy payloads (`E0 0A 00 00` data). */
   readonly tokens?: ReadonlyArray<Uint8Array>;
-  /** EIP-712 V1 filtering payloads (`E0 1E`) for one typed-data document. */
-  readonly typedData?: LedgerTypedDataFilters;
+  /** EIP-712 V1 filtering candidates (`E0 1E`) for one typed-data document. */
+  readonly typedData?: ReadonlyArray<LedgerTypedDataFilters>;
+  /** Generic calldata descriptor offered for one transaction. */
+  readonly calldata?: LedgerCalldataDescriptor;
 };
 
 /** The host transport for one device operation. */
@@ -160,7 +171,7 @@ const ledgerTypedDataFilters: Validator<LedgerTypedDataFilters> = obj({
   filters: arr(
     obj({
       path: str(255, FILTER_PATH),
-      kind: union(literal(0xfc), literal(0xfd), literal(0xfe), literal(0xff)),
+      kind: union(literal(0xfb), literal(0xfc), literal(0xfd), literal(0xfe), literal(0xff)),
       data: bytes(3, 330),
     }),
     32,
@@ -168,9 +179,16 @@ const ledgerTypedDataFilters: Validator<LedgerTypedDataFilters> = obj({
   ),
 });
 
+const ledgerCalldataDescriptor: Validator<LedgerCalldataDescriptor> = obj({
+  certificate: bytes(16, 512),
+  info: bytes(8, 1024),
+  fields: arr(bytes(4, 1024), 32, 1),
+});
+
 const ledgerDescriptors: Validator<LedgerDescriptors> = obj({
   tokens: opt(arr(bytes(38, 151), 16)),
-  typedData: opt(ledgerTypedDataFilters),
+  typedData: opt(arr(ledgerTypedDataFilters, 8, 1)),
+  calldata: opt(ledgerCalldataDescriptor),
 });
 
 const hardwareOperation: Validator<HardwareOperation> = union(

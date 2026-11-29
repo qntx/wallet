@@ -401,11 +401,14 @@ export const typedDataLeaf = (
   return undefined;
 };
 
-/** SHA-224 of the compact JSON of the schema with type names sorted — DMK `getSchemaHash`. */
+/** Type-name order the kernel transmits struct definitions in — bare-Hermes code-unit order. */
+export const typedDataTypeOrder = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/** SHA-224 of the compact JSON of the schema in transmission order — DMK `getSchemaHash`. */
 export const typedDataSchemaHash = (types: TypedDataInput["types"]): string => {
   const sorted = Object.fromEntries(
     Object.entries(types)
-      .sort(([a], [b]) => a.localeCompare(b))
+      .sort(([a], [b]) => typedDataTypeOrder(a, b))
       .map(([key, fields]) => [key, fields.map((f) => ({ name: f.name, type: f.type }))]),
   );
   return bytesToHex(sha224(utf8ToBytes(JSON.stringify(sorted))));

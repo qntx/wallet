@@ -29,6 +29,7 @@ import {
 } from "./onekey-emulator/driver-cases.ts";
 import { loadTranscript, replayExchange, transcriptSession } from "./onekey-emulator/index.ts";
 import type { Transcript, TranscriptSession } from "./onekey-emulator/index.ts";
+import { testIntent } from "./signers-fake.ts";
 
 const EXPECTED: Record<"classic1s" | "pro", { model: string; firmware: string }> = {
   classic1s: { model: "classic1s", firmware: "3.21.0" },
@@ -55,12 +56,13 @@ const context = (
   // The value the prompt stored at confirmation time — what `display` computed for the record.
   // When that is "unsupported" no confirmation could have happened; any stored value makes the
   // live check refuse the same way, so stand it in for the recorded refusal sessions.
-  const shown = ONEKEY_DRIVER.display(request, stage, identity, undefined);
+  const shown = ONEKEY_DRIVER.display(request, stage, identity, undefined, testIntent());
   return {
     request,
     stage,
     pin: driverPin(),
     display: shown === "unsupported" ? "clear" : shown,
+    intent: testIntent(),
     random: (n) => new Uint8Array(n),
   };
 };

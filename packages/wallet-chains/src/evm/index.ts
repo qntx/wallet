@@ -36,6 +36,7 @@ export {
   parseTypedData,
   domainChainId,
   typedDataSchemaHash,
+  typedDataTypeOrder,
   typedDataLeaf,
   typedDataFields,
   typedDataHashes,

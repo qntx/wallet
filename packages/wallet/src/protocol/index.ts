@@ -321,6 +321,7 @@ export type {
   HardwareOperation,
   HardwareResult,
   HardwareStep,
+  LedgerCalldataDescriptor,
   LedgerDescriptors,
   LedgerTypedDataFilters,
   QrPayload,

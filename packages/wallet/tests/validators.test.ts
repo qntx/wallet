@@ -687,7 +687,12 @@ describe("hardware op and chain account guards", () => {
       info: new Uint8Array(5),
       filters: [{ path: "spender", kind: 0xff, data: new Uint8Array(3) }],
     };
-    const op = (typedData: unknown) => ({ op: { ...signOp, descriptors: { typedData } } });
+    const op = (typedData: unknown) => ({
+      op: { ...signOp, descriptors: { typedData: [typedData] } },
+    });
+    const opList = (typedData: ReadonlyArray<unknown>) => ({
+      op: { ...signOp, descriptors: { typedData } },
+    });
     expect(fails(params, op(td))).toBe(false);
     for (const kind of [0xfc, 0xfd, 0xfe]) {
       expect(
@@ -728,7 +733,7 @@ describe("hardware op and chain account guards", () => {
     ).toBe(true);
     expect(
       fails(params, op({ ...td, filters: [{ path: "ok", kind: 0xfb, data: new Uint8Array(3) }] })),
-    ).toBe(true);
+    ).toBe(false);
     expect(
       fails(params, op({ ...td, filters: [{ path: "ok", kind: 0xff, data: new Uint8Array(2) }] })),
     ).toBe(true);
@@ -737,6 +742,29 @@ describe("hardware op and chain account guards", () => {
         params,
         op({ ...td, filters: [{ path: "ok", kind: 0xff, data: new Uint8Array(332) }] }),
       ),
+    ).toBe(true);
+    expect(fails(params, opList(Array.from({ length: 9 }, () => td)))).toBe(true);
+    expect(fails(params, { op: { ...signOp, descriptors: { typedData: td } } })).toBe(true);
+  });
+
+  it("Ledger calldata descriptors are bounded and strictly shaped", () => {
+    const { params } = METHODS["hardware.begin"];
+    const cd = {
+      certificate: new Uint8Array(16),
+      info: new Uint8Array(8),
+      fields: [new Uint8Array(4)],
+    };
+    const op = (calldata: unknown) => ({ op: { ...signOp, descriptors: { calldata } } });
+    expect(fails(params, op(cd))).toBe(false);
+    expect(fails(params, op({ ...cd, certificate: new Uint8Array(15) }))).toBe(true);
+    expect(fails(params, op({ ...cd, certificate: new Uint8Array(513) }))).toBe(true);
+    expect(fails(params, op({ ...cd, info: new Uint8Array(7) }))).toBe(true);
+    expect(fails(params, op({ ...cd, info: new Uint8Array(1025) }))).toBe(true);
+    expect(fails(params, op({ ...cd, fields: [] }))).toBe(true);
+    expect(fails(params, op({ ...cd, fields: [new Uint8Array(3)] }))).toBe(true);
+    expect(fails(params, op({ ...cd, fields: [new Uint8Array(1025)] }))).toBe(true);
+    expect(
+      fails(params, op({ ...cd, fields: Array.from({ length: 33 }, () => new Uint8Array(4)) })),
     ).toBe(true);
   });
 

@@ -8,7 +8,7 @@ import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { hexToBytes, utf8ToBytes } from "@noble/hashes/utils.js";
 
 import type { KeyPath } from "@qntx/wallet-chains";
-import { evmAddressFromPublicKey } from "@qntx/wallet-chains/evm";
+import { evmAddressFromPublicKey, typedDataTypeOrder } from "@qntx/wallet-chains/evm";
 import type { TypedDataInput } from "@qntx/wallet-chains/evm";
 
 import type { LedgerBinding } from "../clear.ts";
@@ -27,6 +27,8 @@ const INS_SIGN_EIP_712_MESSAGE = 0x0c;
 const INS_EIP712_STRUCT_DEF = 0x1a;
 const INS_EIP712_STRUCT_IMPL = 0x1c;
 const INS_EIP712_FILTERING = 0x1e;
+const INS_PROVIDE_OPERATION_INFO = 0x26;
+const INS_PROVIDE_OPERATION_FIELD = 0x28;
 
 const P1_CONFIRM = 0x01;
 const P1_NON_CONFIRM = 0x00;
@@ -316,6 +318,58 @@ export async function ethSignTransaction(
   return rsSignature(await transmitChunks(exchange, "ethereum", commands));
 }
 
+const gcsChunked = (ins: number, struct: Uint8Array): Command[] => {
+  const payload = new Uint8Array(2 + struct.length);
+  new DataView(payload.buffer).setUint16(0, struct.length);
+  payload.set(struct, 2);
+  const commands: Command[] = [];
+  for (let offset = 0; offset < payload.length; offset += CHUNK) {
+    commands.push(
+      command(ins, offset === 0 ? 0x01 : 0x00, 0x00, payload.subarray(offset, offset + CHUNK)),
+    );
+  }
+  return commands;
+};
+
+export async function ethSignCalldataTransaction(
+  exchange: Exchange,
+  keyPath: KeyPath,
+  unsigned: Uint8Array,
+  binding: LedgerBinding,
+): Promise<Uint8Array> {
+  const descriptor = binding.calldata;
+  if (descriptor === undefined) {
+    throw input("missing calldata descriptor");
+  }
+  const expectEmpty = async (commands: ReadonlyArray<Command>): Promise<void> => {
+    const data = await transmitChunks(exchange, "ethereum", commands);
+    if (data.length > 0) {
+      throw new LedgerError("invalid-response", "a provisioning step returned data");
+    }
+  };
+  const chunks = safeChunk(encodePath(keyPath, MAX_PATH_DEPTH), unsigned);
+  await expectEmpty(
+    chunks.map((data, index) => command(INS_SIGN, index === 0 ? P1_FIRST : P1_MORE, 0x01, data)),
+  );
+  await expectEmpty([{ cla: 0xb0, ins: 0x06, p1: 0x0b, p2: 0x00, data: descriptor.certificate }]);
+  await expectEmpty(gcsChunked(INS_PROVIDE_OPERATION_INFO, descriptor.info));
+  for (const payload of binding.tokens) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- token slots are provisioned in order
+    await ethProvideTokenInformation(exchange, payload);
+  }
+  for (const field of descriptor.fields) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- fields are provisioned in order
+    await expectEmpty(gcsChunked(INS_PROVIDE_OPERATION_FIELD, field));
+  }
+  return rsSignature(
+    await transmit(
+      exchange,
+      "ethereum",
+      command(INS_SIGN, P1_NON_CONFIRM, 0x02, new Uint8Array(0)),
+    ),
+  );
+}
+
 /** `INS_08` — `path ‖ u32 length ‖ message`, streamed in ≤255-byte chunks. */
 export async function ethSignPersonalMessage(
   exchange: Exchange,
@@ -584,10 +638,6 @@ const implFieldCommands = (encoded: Uint8Array): Command[] => {
   return commands;
 };
 
-/** `Object.entries` comparator matching `Object.keys(types).sort()` ordering. */
-const byTypeName = ([a]: [string, unknown], [b]: [string, unknown]): number =>
-  a < b ? -1 : a > b ? 1 : 0;
-
 /**
  * `INS_0C` full mode (`P2 0x01`) — sends all struct definitions (types sorted alphabetically, as
  * hw-app-eth does to keep the schema hash stable), then the EIP712Domain and primaryType
@@ -608,7 +658,9 @@ export async function ethSignTypedData(
   const commands: Command[] = [];
   /* Token infos reply one byte, so they cannot ride transmitChunks' empty-reply rule; the
      transmit loop knows them by their INS. */
-  for (const [typeName, fields] of Object.entries(types).sort(byTypeName)) {
+  for (const [typeName, fields] of Object.entries(types).sort(([a], [b]) =>
+    typedDataTypeOrder(a, b),
+  )) {
     commands.push(command(INS_EIP712_STRUCT_DEF, P1_DEF_COMPLETE, P2_DEF_NAME, utf8(typeName)));
     for (const field of fields) {
       commands.push(

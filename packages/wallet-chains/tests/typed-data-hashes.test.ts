@@ -151,6 +151,15 @@ describe("typedDataSchemaHash", () => {
     expect(typedDataSchemaHash(schema)).toBe(expected);
   });
 
+  it("uses code-unit transmission order when locale order differs", () => {
+    expect(
+      typedDataSchemaHash({
+        a_Type: [{ name: "x", type: "uint256" }],
+        BType: [{ name: "y", type: "string" }],
+      }),
+    ).toBe("fccdf62ac2ed23964c9095c79b82c92995ca0548f947642be2a16528");
+  });
+
   it("is order-independent over type names", () => {
     const a = {
       Mail: [{ name: "x", type: "string" }],

@@ -492,7 +492,7 @@ export function createSignersModule(
     if (op.descriptors !== undefined && device !== "ledger") {
       throw new KernelError("invalid-input", "clear-signing descriptors are Ledger-only");
     }
-    const display = driver.display(request, prepared.plan, header, op.descriptors);
+    const display = driver.display(request, prepared.plan, header, op.descriptors, prepared.prompt);
     if (display === "unsupported") {
       throw new KernelError("unsupported", "the device cannot sign this request");
     }
@@ -538,6 +538,7 @@ export function createSignersModule(
           pin,
           display,
           random: ctx.platform.random,
+          intent: prepared.prompt,
           ...(op.descriptors === undefined ? {} : { descriptors: op.descriptors }),
         }),
       ),
