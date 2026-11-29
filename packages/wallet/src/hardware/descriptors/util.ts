@@ -12,7 +12,9 @@ export type DescriptorLookup = {
 
 export type TokenLookup = (chainId: number, address: string) => Promise<ReadonlyArray<Uint8Array>>;
 
+// oxlint-disable-next-line typescript/no-inferrable-types -- isolatedDeclarations needs the annotation
 export const HEX: RegExp = /^(?:[0-9a-fA-F]{2})*$/;
+// oxlint-disable-next-line typescript/no-inferrable-types -- isolatedDeclarations needs the annotation
 export const ADDRESS: RegExp = /^0x[0-9a-fA-F]{40}$/;
 
 export const unhex = (value: string): Uint8Array | undefined => {

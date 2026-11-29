@@ -10,14 +10,12 @@
  * The builder image is multi-arch: it runs natively on both arm64 (local) and amd64 (CI).
  */
 
-import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import pins from "./apps.json" with { type: "json" };
-
-import { capture, ensureClone, run } from "./clone.ts";
+import { ensureClone, run } from "./clone.ts";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const cache = resolve(root, ".cache/ledger");

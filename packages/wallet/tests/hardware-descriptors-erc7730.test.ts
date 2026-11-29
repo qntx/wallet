@@ -136,7 +136,7 @@ describe("typed-data instruction mapping", () => {
       ...base,
       instruction({ type: "calldata", field_path: "z", display_name: "Z" }),
     ]),
-    "missing signature for the mode": schema([{ ...message, signatures: { test: sig } }, base[1]]),
+    "missing signature for the mode": schema([{ ...message, signatures: { test: sig } }, fieldA]),
     "token coin_ref out of range": schema([
       message,
       instruction({
@@ -229,7 +229,7 @@ describe("typed-data instruction mapping", () => {
     const garbage = (async () => new Response("not json")) as typeof globalThis.fetch;
     await expect(
       calDescriptorSource({ fetch: garbage, originToken: "t" })(typedRequest(doc)),
-    ).rejects.toThrow();
+    ).rejects.toThrow(/./);
     const mixed = (async () =>
       Response.json([
         "wrong-shape-entry",
