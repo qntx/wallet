@@ -37,7 +37,7 @@ import {
 } from "../src/modules/signers/onekey/protocol/messages.ts";
 import type { Decoded, Fields, MessageDef } from "../src/modules/signers/onekey/protocol/proto.ts";
 import { decode, encode } from "../src/modules/signers/onekey/protocol/proto.ts";
-import { edAt, masterFingerprint, nodeAt } from "./signers-fake.ts";
+import { edAt, masterFingerprint, nodeAt, testIntent } from "./signers-fake.ts";
 
 const H = 0x80_00_00_00;
 const MNEMONIC =
@@ -189,7 +189,14 @@ const signContext = (
   request: ChainSignRequest,
   stage: ChainPlan,
   display: "clear" | "blind",
-): SignContext => ({ request, stage, pin: PIN, display, random: (n) => new Uint8Array(n) });
+): SignContext => ({
+  request,
+  stage,
+  pin: PIN,
+  display,
+  intent: testIntent(),
+  random: (n) => new Uint8Array(n),
+});
 
 describe("pair", () => {
   const pairScript = (): DeviceResponse[] => [
@@ -494,20 +501,32 @@ describe("display", () => {
       message: utf8ToBytes("hi"),
     } as ChainSignRequest;
     const stage = evmPlan("evm.personal-message");
-    expect(ONEKEY_DRIVER.display(request, stage, { fingerprint: MFP }, undefined)).toBe(
-      "unsupported",
-    );
-    expect(ONEKEY_DRIVER.display(request, stage, identity("ledger", "1.0.0"), undefined)).toBe(
-      "unsupported",
-    );
     expect(
-      ONEKEY_DRIVER.display(request, stage, identity("pro", "four.twentyone"), undefined),
+      ONEKEY_DRIVER.display(request, stage, { fingerprint: MFP }, undefined, testIntent()),
+    ).toBe("unsupported");
+    expect(
+      ONEKEY_DRIVER.display(request, stage, identity("ledger", "1.0.0"), undefined, testIntent()),
+    ).toBe("unsupported");
+    expect(
+      ONEKEY_DRIVER.display(
+        request,
+        stage,
+        identity("pro", "four.twentyone"),
+        undefined,
+        testIntent(),
+      ),
     ).toBe("unsupported");
   });
 
   it("classifies evm transactions from the claimed identity", () => {
     expect(
-      ONEKEY_DRIVER.display(evmTxRequest("legacy"), evmPlan("evm.transaction"), PRO_ID, undefined),
+      ONEKEY_DRIVER.display(
+        evmTxRequest("legacy"),
+        evmPlan("evm.transaction"),
+        PRO_ID,
+        undefined,
+        testIntent(),
+      ),
     ).toBe("clear");
     expect(
       ONEKEY_DRIVER.display(
@@ -515,6 +534,7 @@ describe("display", () => {
         evmPlan("evm.transaction"),
         PRO_ID,
         undefined,
+        testIntent(),
       ),
     ).toBe("clear");
     expect(
@@ -523,6 +543,7 @@ describe("display", () => {
         evmPlan("evm.transaction"),
         PRO_ID,
         undefined,
+        testIntent(),
       ),
     ).toBe("unsupported");
     expect(
@@ -535,6 +556,7 @@ describe("display", () => {
         evmPlan("evm.transaction"),
         PRO_ID,
         undefined,
+        testIntent(),
       ),
     ).toBe("clear");
   });
@@ -546,13 +568,21 @@ describe("display", () => {
       authorization: { address: "0x00000000000000000000000000000000deadbeef" },
     });
     const stage = evmPlan("evm.transaction");
-    expect(ONEKEY_DRIVER.display(request, stage, CLASSIC_ID, undefined)).toBe("clear");
-    expect(ONEKEY_DRIVER.display(request, stage, identity("classic1s", "3.12.0"), undefined)).toBe(
-      "unsupported",
+    expect(ONEKEY_DRIVER.display(request, stage, CLASSIC_ID, undefined, testIntent())).toBe(
+      "clear",
     );
-    expect(ONEKEY_DRIVER.display(request, stage, identity("mini", "3.21.0"), undefined)).toBe(
-      "unsupported",
-    );
+    expect(
+      ONEKEY_DRIVER.display(
+        request,
+        stage,
+        identity("classic1s", "3.12.0"),
+        undefined,
+        testIntent(),
+      ),
+    ).toBe("unsupported");
+    expect(
+      ONEKEY_DRIVER.display(request, stage, identity("mini", "3.21.0"), undefined, testIntent()),
+    ).toBe("unsupported");
   });
 
   it("synthesizes the typed-data-stream capability from classic1s firmware", () => {
@@ -572,20 +602,30 @@ describe("display", () => {
       typedData,
     } as ChainSignRequest;
     const stage = { kind: "evm.typed-data", tasks: [] } as unknown as ChainPlan;
-    expect(ONEKEY_DRIVER.display(request, stage, PRO_ID, undefined)).toBe("clear");
-    expect(ONEKEY_DRIVER.display(request, stage, CLASSIC_ID, undefined)).toBe("clear");
-    expect(ONEKEY_DRIVER.display(request, stage, identity("classic1s", "3.13.0"), undefined)).toBe(
-      "blind",
+    expect(ONEKEY_DRIVER.display(request, stage, PRO_ID, undefined, testIntent())).toBe("clear");
+    expect(ONEKEY_DRIVER.display(request, stage, CLASSIC_ID, undefined, testIntent())).toBe(
+      "clear",
     );
-    expect(ONEKEY_DRIVER.display(request, stage, identity("classic", "3.21.0"), undefined)).toBe(
-      "blind",
-    );
+    expect(
+      ONEKEY_DRIVER.display(
+        request,
+        stage,
+        identity("classic1s", "3.13.0"),
+        undefined,
+        testIntent(),
+      ),
+    ).toBe("blind");
+    expect(
+      ONEKEY_DRIVER.display(request, stage, identity("classic", "3.21.0"), undefined, testIntent()),
+    ).toBe("blind");
   });
 
   it("refuses a request/stage kind disagreement", () => {
     const request = evmTxRequest("legacy");
     const stage = evmPlan("evm.personal-message");
-    expect(() => ONEKEY_DRIVER.display(request, stage, PRO_ID, undefined)).toThrow(KernelError);
+    expect(() => ONEKEY_DRIVER.display(request, stage, PRO_ID, undefined, testIntent())).toThrow(
+      KernelError,
+    );
   });
 });
 

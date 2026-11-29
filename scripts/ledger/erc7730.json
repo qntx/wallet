@@ -1,0 +1,42 @@
+{
+  "registry": {
+    "repo": "LedgerHQ/clear-signing-erc7730-registry",
+    "commit": "4754709c888d56175e2184252a8017239a8fa8c9"
+  },
+  "erc7730": "1.0.13",
+  "python": "3.12",
+  "files": [
+    "registry/permit/eip712-permit-ethereum-usdc.json",
+    "registry/uniswap/eip712-uniswap-permit2.json",
+    "registry/circle/eip712-TransferWithAuthorization.json",
+    "registry/circle/eip712-ReceiveWithAuthorization.json",
+    "registry/uniswap/calldata-Permit2.json",
+    "registry/lido/calldata-stETH.json",
+    "registry/lido/calldata-wstETH.json",
+    "registry/weth/calldata-weth.json"
+  ],
+  "chains": [1],
+  "tokens": [
+    {
+      "chainId": 1,
+      "address": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+      "ticker": "USDC",
+      "decimals": 6
+    },
+    {
+      "chainId": 1,
+      "address": "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
+      "ticker": "WETH",
+      "decimals": 18
+    },
+    {
+      "chainId": 1,
+      "address": "0xae7ab96520DE3A18E5e111B5EaAb095312D7fE84",
+      "ticker": "stETH",
+      "decimals": 18
+    }
+  ],
+  "certificates": {
+    "nanoSP": "01010102010211040000000212010013020002140101160400000000200863616c6c646174613002000831010b32012133210381c0821e2a14ac2546fb0b9852f37ca2789d7d76483d79217fb36f51dce1e7b434010135010315463044022076dd2eab72e69d440d6ed8290c8c37e39f54294c23ff0f8520f836e7be07455c02201d9a8a75223c1ada1d9d00966a12ebb919d0bbf2e66f144c83fadcaa23672566"
+  }
+}

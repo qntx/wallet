@@ -321,7 +321,9 @@ export type {
   HardwareOperation,
   HardwareResult,
   HardwareStep,
+  LedgerCalldataDescriptor,
   LedgerDescriptors,
+  LedgerTypedDataFilters,
   QrPayload,
 } from "./hardware.ts";
 export type {

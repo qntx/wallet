@@ -5,15 +5,21 @@
  * first / 0x80 more / 0x90 last), src/handlers/*.c (payload and reply layouts) and src/app_errors.h
  * (status words — see status.ts).
  */
-import { secp256k1 } from "@noble/curves/secp256k1.js";
 
 import type { KeyPath } from "@qntx/wallet-chains";
 import { tronAddressFromPublicKey } from "@qntx/wallet-chains/tron";
 
 import type { Command, Exchange } from "./apdu.ts";
 import { transmit, transmitChunks } from "./apdu.ts";
-import { encodePath, input, Reader, u32 } from "./bytes.ts";
-import { LedgerError } from "./errors.ts";
+import {
+  EMPTY,
+  encodePath,
+  input,
+  invalidResponse,
+  Reader,
+  secp256k1Compressed,
+  u32,
+} from "./bytes.ts";
 
 const CLA = 0xe0;
 const INS_GET_PUBLIC_KEY = 0x02;
@@ -31,18 +37,10 @@ const P1_LAST = 0x90;
 const MAX_PATH_DEPTH = 10; // src/parse.h MAX_BIP32_PATH
 const CHUNK = 0xff;
 
-const secp256k1OnCurve = (bytes: Uint8Array): Uint8Array => {
-  try {
-    return secp256k1.Point.fromBytes(bytes).toBytes(true);
-  } catch {
-    throw new LedgerError("invalid-response", "the returned key is not a secp256k1 point");
-  }
-};
-
 /** `r ‖ s` from the app's 65-byte `r ‖ s ‖ v` signature; v is recovered when the tx is assembled. */
 const signature = (data: Uint8Array): Uint8Array => {
   if (data.length !== 65) {
-    throw new LedgerError("invalid-response", "tron signature is not 65 bytes");
+    throw invalidResponse("tron signature is not 65 bytes");
   }
   return data.subarray(0, 64);
 };
@@ -59,23 +57,23 @@ const publicNodeReply = (
   const reader = new Reader(data);
   const uncompressed = reader.lv();
   if (uncompressed.length !== 65 || uncompressed[0] !== 0x04) {
-    throw new LedgerError("invalid-response", "tron public key is not a 65-byte point");
+    throw invalidResponse("tron public key is not a 65-byte point");
   }
-  const publicKey = secp256k1OnCurve(uncompressed);
+  const publicKey = secp256k1Compressed(uncompressed);
   const addressBytes = reader.lv();
   if (addressBytes.length !== 34) {
-    throw new LedgerError("invalid-response", "tron address is not 34 base58 characters");
+    throw invalidResponse("tron address is not 34 base58 characters");
   }
   let address: string;
   try {
     address = new TextDecoder("ascii", { fatal: true }).decode(addressBytes);
   } catch {
-    throw new LedgerError("invalid-response", "tron address is not ASCII");
+    throw invalidResponse("tron address is not ASCII");
   }
   const code = chainCode ? reader.bytes(32) : undefined;
   reader.end();
   if (address !== tronAddressFromPublicKey(uncompressed)) {
-    throw new LedgerError("invalid-response", "the address does not match the public key");
+    throw invalidResponse("the address does not match the public key");
   }
   return { publicKey, address, ...(code === undefined ? {} : { chainCode: code }) };
 };
@@ -111,7 +109,7 @@ export async function tronPublicNode(
   });
   const { publicKey, chainCode } = publicNodeReply(data, true);
   if (chainCode === undefined) {
-    throw new LedgerError("invalid-response", "tron reply carries no chain code");
+    throw invalidResponse("tron reply carries no chain code");
   }
   return { publicKey, chainCode };
 }
@@ -220,7 +218,7 @@ export async function tronConfiguration(exchange: Exchange): Promise<{
     ins: INS_GET_APP_CONFIGURATION,
     p1: 0x00,
     p2: 0x00,
-    data: new Uint8Array(0),
+    data: EMPTY,
   });
   const reader = new Reader(data);
   const flags = reader.u8();

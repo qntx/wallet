@@ -1702,6 +1702,17 @@ vault alongside them.
     `{ fingerprint, model, firmware }`, and `SignContext.display` carries the value the user was
     prompted with — a driver whose display depends on model/firmware must refuse `sign` when the
     live device can no longer show what was confirmed.
+11. **ERC-7730 clear signing.** `LedgerDescriptors.typedData` is now an array of filter
+    candidates (`LedgerTypedDataFilters`: chain id, verifying contract, schema hash, message info
+    and per-field filters) rather than a single entry, and `LedgerDescriptors` gains `calldata`
+    (`certificate`, `info`, `fields`) for generic-calldata clear signing. The kernel binds a
+    candidate only for a message its own decoder understands and a calldata descriptor only for
+    the exact chain/contract/selector it decoded — a host fetches and forwards; it never decides.
+    `calDescriptorSource` gains `originToken` (required for CAL's `/dapps` typed-data and calldata
+    answers), `targetDevice` (required for the `/certificates` calldata certificate) and `mode`
+    (`"prod"`/`"test"` signature selection); `bundleDescriptorSource(bundle, { mode,
+    targetDevice })` resolves the same answers offline from a host-shipped bundle
+    (`LedgerDescriptorBundle` gains `dapps`/`certificates` in CAL's answer shapes).
 
 ## 25. Approvals inventory and revocation
 

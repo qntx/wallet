@@ -91,12 +91,45 @@ optional peer required only by this subpath.
 | Ledger Nano S Plus / Nano X / Stax / Flex        | USB HID, BLE | Speculos Nano S Plus with Bitcoin 2.5.1, Ethereum 1.24.0, Solana 1.16.0, Tron 0.8.2 | Nano X, Stax, Flex; any physical device   |
 | OneKey Classic 1S / Pro / Classic / Mini / Touch | USB HID, BLE | vendor emulators: Classic 1S firmware 3.21.0, Pro firmware 4.21.0                   | Classic, Mini, Touch; any physical device |
 
-A Ledger `sign` operation may carry `descriptors` so the Ethereum app clear-signs an ERC-20
-`transfer`/`approve` with "Blind signing" off — fetch them with
-`calDescriptorSource({ fetch })(request)` or serve an offline bundle with
-`bundleDescriptorSource(bundle)`. The kernel forwards only descriptors that bind exactly to the
-decoded request and the device verifies Ledger's signature; when nothing binds the blind-signing
-rule applies unchanged.
+A Ledger `sign` operation may carry `descriptors` so the Ethereum app clear-signs with "Blind
+signing" off: ERC-20 `transfer`/`approve`, registry EIP-712 messages the kernel decoder
+understands (ERC-2612 Permit, Permit2 PermitSingle/PermitTransferFrom, EIP-3009) and generic
+calldata (Permit2 approve, Lido submit, WETH deposit/withdraw). The kernel forwards only
+descriptors that bind exactly to the decoded request and the device verifies Ledger's signatures;
+when nothing binds the blind-signing rule applies unchanged.
+
+```ts
+import {
+  bundleDescriptorSource,
+  calDescriptorSource,
+  type LedgerDescriptorBundle,
+  type LedgerDescriptorSource,
+} from "@qntx/wallet/hardware";
+
+declare const bundle: LedgerDescriptorBundle;
+
+// Online: Ledger's CAL. /tokens and /certificates are public; /dapps (typed-data and calldata
+// descriptors) requires a CAL partner origin token requested from Ledger — it is sent as
+// X-Ledger-Client-Origin. targetDevice enables the calldata certificate fetch.
+const online: LedgerDescriptorSource = calDescriptorSource({
+  fetch,
+  originToken: "ledger-partner-token",
+  targetDevice: "nanoSP",
+});
+
+// Offline: a bundle in CAL's answer shapes. The repository's test bundle is signed with the
+// app-ethereum CAL test keys and only works on a CAL_TEST_KEY=1 build (the ethereum-calkey
+// Speculos app); a production offline bundle is CAL's prod-signed answers captured in the same
+// shape.
+const offline: LedgerDescriptorSource = bundleDescriptorSource(bundle, {
+  mode: "test",
+  targetDevice: "nanoSP",
+});
+
+export { offline, online };
+```
+
+Every lookup tells Ledger the contract, chain and selector context of the request.
 
 `@qntx/wallet/card` drives qntx card wallets (React Native only; Web and Node answer
 `unsupported`). A card wallet's seed lives only on its one to three cards — `WalletInfo.custody`

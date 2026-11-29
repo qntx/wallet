@@ -1,0 +1,1831 @@
+{
+  "tokens": [
+    {
+      "chainId": 1,
+      "address": "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48",
+      "descriptor": "0455534443a0b86991c6218b36c1d19d4a2e9eb0ce3606eb4800000006000000013044022053d12e654cbe62a6eb2d165dec3fb76c3cb176416680c9a5e0de2590b0b9cd8a022050476a169155846100c62c338c7679142d060ff554f765bc9c18d31ebb32e360"
+    },
+    {
+      "chainId": 1,
+      "address": "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2",
+      "descriptor": "0457455448c02aaa39b223fe8d0a0e5c4f27ead9083c756cc200000012000000013045022100c6352418d00f7326b8f0b66c71c5d09f306e0ece00493cba9ea8ea177b4a48ed0220646631a1c683daceac152037e79142ee8c328cd37c83a78ecb805e138e3f3af7"
+    },
+    {
+      "chainId": 1,
+      "address": "0xae7ab96520de3a18e5e111b5eaab095312d7fe84",
+      "descriptor": "057374455448ae7ab96520de3a18e5e111b5eaab095312d7fe8400000012000000013044022045dda6a9135aca987b11aeaa615f6ff6de89bf00127e8dd3257e0ebc6afce5a6022041f69662659245645abe5142349c6595d755c2ce79ead2214c2fcf87ac5b974f"
+    }
+  ],
+  "dapps": {
+    "1": [
+      {
+        "descriptors_eip712": {
+          "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48": {
+            "d4dd8410bdcf861c48d353f8e3a9b738282a0fd9ba7239f59baa9099": {
+              "instructions": [
+                {
+                  "type": "message",
+                  "display_name": "Authorize spending of tokens",
+                  "field_mappers_count": 4,
+                  "descriptor": "",
+                  "signatures": {
+                    "test": "30440220382764e80dd224557af234bdccc1fafae33a602dac9e1d3d6a75ec14afe6f5eb02200bc2764f1f4d8c372ccffbdae2cf4d28d45b4b3617e916633e8e3353ae4dff23"
+                  }
+                },
+                {
+                  "type": "field",
+                  "format": "raw",
+                  "field_path": "spender",
+                  "display_name": "Spender",
+                  "descriptor": "",
+                  "signatures": {
+                    "test": "3045022100f07f4d5f4575edf852197830ac38b0ea25f2cf12c7bcba401fd8c165b9b9e180022010f88363c4f44ad4aa634c7f80bb6ef81da7908471ffdbac55ecc17de56dca8b"
+                  }
+                },
+                {
+                  "type": "field",
+                  "format": "amount",
+                  "field_path": "value",
+                  "coin_ref": 255,
+                  "display_name": "Max spending amount",
+                  "descriptor": "",
+                  "signatures": {
+                    "test": "3045022100bd1fc3bfed347cf675eb81745c008e58330f308bb69cd81ad58c9df2028d84ee02206fa8ea27a09cd9ab68824b38594cd85e3cdcf09f4f0d6575fe2d41d707e80fb7"
+                  }
+                },
+                {
+                  "type": "field",
+                  "format": "datetime",
+                  "field_path": "deadline",
+                  "display_name": "Valid until",
+                  "descriptor": "",
+                  "signatures": {
+                    "test": "3044022012454e8a17bfb1ee420202346c289ea9adc9b7651d4c2f0e346e9a7bb5101b6b02207f6582cebc3ed1d7dc6ef2105d70325030285878f5bbccdac52378a938816787"
+                  }
+                },
+                {
+                  "type": "field",
+                  "format": "trusted-name",
+                  "field_path": "owner",
+                  "display_name": "Owner",
+                  "name_types": [
+                    "eoa",
+                    "wallet"
+                  ],
+                  "name_sources": [
+                    "ens",
+                    "unstoppable_domain",
+                    "freename",
+                    "ens",
+                    "unstoppable_domain",
+                    "freename",
+                    "local_address_book"
+                  ],
+                  "descriptor": "010502030402030400",
+                  "signatures": {
+                    "test": "3045022100f69c6d926d55344e4b9a6e708ee7b2dae36431ef5df9476242c9ce372be5ac8c02206dbd32c99368c99ec88ecaf1aed88bcbca78d7d16ebefa67aea2ac9c82d8873c"
+                  }
+                }
+              ]
+            },
+            "1cb336ca4e31494498ce2c7f0c1e7514c5646e5b0636f8cce4ccbe14": {
+              "instructions": [
+                {
+                  "type": "message",
+                  "display_name": "Authorize USDC transfer",
+                  "field_mappers_count": 5,
+                  "descriptor": "",
+                  "signatures": {
+                    "test": "3045022100d04360456839750c0cc215faeacb8be8e8a843e818a1105d209ed9284c32418d0220343ded20357e3b86abeabedb4c4d0a3e7dc93caa2fcafecb4afb8db085f6f525"
+                  }
+                },
+                {
+                  "type": "field",
+                  "format": "trusted-name",
+                  "field_path": "from",
+                  "display_name": "From",
+                  "name_types": [
+                    "wallet"
+                  ],
+                  "name_sources": [
+                    "ens",
+                    "unstoppable_domain",
+                    "freename",
+                    "local_address_book"
+                  ],
+                  "descriptor": "0502030400",
+                  "signatures": {
+                    "test": "3045022100bf50eadac1582d9c9e74734a05d3f53d697b86a65f996f0d3bd407320901171a022065bef973d44912d6143dacbce5a71cf9bf01aee9bd6135e0da8b5c3bd6687a14"
+                  }
+                },
+                {
+                  "type": "field",
+                  "format": "trusted-name",
+                  "field_path": "to",
+                  "display_name": "To",
+                  "name_types": [
+                    "eoa",
+                    "smart_contract"
+                  ],
+                  "name_sources": [
+                    "ens",
+                    "unstoppable_domain",
+                    "freename",
+                    "crypto_asset_list",
+                    "local_address_book"
+                  ],
+                  "descriptor": "01020203040100",
+                  "signatures": {
+                    "test": "3045022100ec885f702f85838d2248b1eaffb8acb3adc873d26e460fe570bd5efcb259eb6c022028f91cc609319321bdfc8320d9bacad9170acec7375012356b36e06a69601ac8"
+                  }
+                },
+                {
+                  "type": "field",
+                  "format": "amount",
+                  "field_path": "value",
+                  "coin_ref": 255,
+                  "display_name": "Amount",
+                  "descriptor": "",
+                  "signatures": {
+                    "test": "3044022062bafa15d039167ed176a6c8aff81186cab09d8ceb4528ff2a112509aea24b3d022037e3255d08eeafb79f883f583e69c365920731052ebb1fc0aa2588130f4585f0"
+                  }
+                },
+                {
+                  "type": "field",
+                  "format": "datetime",
+                  "field_path": "validAfter",
+                  "display_name": "Valid after",
+                  "descriptor": "",
+                  "signatures": {
+                    "test": "304402204d57e2baa4afe3f5764b58150e7a461fc62931ee5ac61e69a4f696a75b36c82702200b8a0995672161020f7e0e4cada3932335730df668e53da46094f2ddaefa6057"
+                  }
+                },
+                {
+                  "type": "field",
+                  "format": "datetime",
+                  "field_path": "validBefore",
+                  "display_name": "Valid before",
+                  "descriptor": "",
+                  "signatures": {
+                    "test": "3045022100cb63332b79dae09660f3c12565ffc11acd05e5738240682952e42e272c8be39002203f366f859e48b6912e54edc37357be8091df011f1c6edaa1d999d54bff196b30"
+                  }
+                }
+              ]
+            },
+            "3fd68dcb4ea5202a79f796e121ddbc9a2acf85c0882186a56c6746bd": {
+              "instructions": [
+                {
+                  "type": "message",
+                  "display_name": "Authorize USDC transfer",
+                  "field_mappers_count": 5,
+                  "descriptor": "",
+                  "signatures": {
+                    "test": "3045022100cba2e8e421db83f2a9fad0aaade6b3819699bc30430a629e801963761f3dd36d02207c321bb569b1645a364786972260e3f36d9ba8fcb95f051c2eefe9b705760582"
+                  }
+                },
+                {
+                  "type": "field",
+                  "format": "trusted-name",
+                  "field_path": "from",
+                  "display_name": "From",
+                  "name_types": [
+                    "wallet"
+                  ],
+                  "name_sources": [
+                    "ens",
+                    "unstoppable_domain",
+                    "freename",
+                    "local_address_book"
+                  ],
+                  "descriptor": "0502030400",
+                  "signatures": {
+                    "test": "3045022100e9ad39ff587eb1421e05a10120575c93202215df3f5a9a0a395c2b44657a47e00220100d3488d45dc2ca04d1830bf493ed1045f8cc95b287645d492a623defe8be83"
+                  }
+                },
+                {
+                  "type": "field",
+                  "format": "trusted-name",
+                  "field_path": "to",
+                  "display_name": "To",
+                  "name_types": [
+                    "eoa",
+                    "smart_contract"
+                  ],
+                  "name_sources": [
+                    "ens",
+                    "unstoppable_domain",
+                    "freename",
+                    "crypto_asset_list",
+                    "local_address_book"
+                  ],
+                  "descriptor": "01020203040100",
+                  "signatures": {
+                    "test": "3044022053a1165c2fd2cd5a30d94eefab34ff68d4e3da741b81ec70b5a73f169322f2f602204d59983ebb022d9955603c5727f8debbf6572ff77b23d66ac9f4745e4bd56bc7"
+                  }
+                },
+                {
+                  "type": "field",
+                  "format": "amount",
+                  "field_path": "value",
+                  "coin_ref": 255,
+                  "display_name": "Amount",
+                  "descriptor": "",
+                  "signatures": {
+                    "test": "3044022037bfe0a729708be72c30d0ccae33414d134e5b2d1225cf7d3ea4700144b863f002204d1189d2c77129bbea5d8d23a143751a6ee3c7bad23cffb6fe89941c740ee1ac"
+                  }
+                },
+                {
+                  "type": "field",
+                  "format": "datetime",
+                  "field_path": "validAfter",
+                  "display_name": "Valid after",
+                  "descriptor": "",
+                  "signatures": {
+                    "test": "3044022055b7f82570b17de58fc416af5033d53d945f059d2436bd0a808c63e862e7bef7022054541988e8595261b5985475f7f889a6ca8be27478e6cc5de2ff0842feac38f6"
+                  }
+                },
+                {
+                  "type": "field",
+                  "format": "datetime",
+                  "field_path": "validBefore",
+                  "display_name": "Valid before",
+                  "descriptor": "",
+                  "signatures": {
+                    "test": "30450221008140c8c206a35bad28293ceac1f64052ab1544810f54dc69c8de366dbc6d877d022013f5f6036a4997f032a6918aa9890efbf3356a31e43a01bc4b2618ffa30e081d"
+                  }
+                }
+              ]
+            }
+          },
+          "0x000000000022d473030f116ddee9f6b43ac78ba3": {
+            "4d593149e876e739220f3b5ede1b38a0213d76c4705b1547c4323df3": {
+              "instructions": [
+                {
+                  "type": "message",
+                  "display_name": "Authorize spending of token",
+                  "field_mappers_count": 4,
+                  "descriptor": "",
+                  "signatures": {
+                    "test": "304502210087a9a2549d642c23fb92cf1dfa8371f29e999e90ec82cee2357130503adead35022003a870bc57ae5600c409cb45fb6e8cf52181087fdcf315e313af1a29a0d0d818"
+                  }
+                },
+                {
+                  "type": "field",
+                  "format": "raw",
+                  "field_path": "spender",
+                  "display_name": "Spender",
+                  "descriptor": "",
+                  "signatures": {
+                    "test": "30440220391f1581ed2488255fd38397050d32d3f009c6f98ed83b9c62c65afae4e53964022028c5b75d4e0aae2eabb963666386eb716ddc62a89f5348d3a60142953f6cbc92"
+                  }
+                },
+                {
+                  "type": "field",
+                  "format": "token",
+                  "field_path": "details.token",
+                  "coin_ref": 0,
+                  "display_name": "Token",
+                  "descriptor": "",
+                  "signatures": {
+                    "test": "3045022100b8de689373d6faca4560bb43bf64b561295bef00e82181cb9d589751177d453502204a8ae0292861bb34c266305944d0fd4b8583a5111a42d9920fe2033086c616dc"
+                  }
+                },
+                {
+                  "type": "field",
+                  "format": "amount",
+                  "field_path": "details.amount",
+                  "coin_ref": 0,
+                  "display_name": "Amount allowance",
+                  "descriptor": "",
+                  "signatures": {
+                    "test": "304402207d2e787892847472e8b3269d103ecc51f1cd57c9739ef8888e0bef21030e0419022058da33e18c6c29ad47b4d47da920ee0a44ee5cd1a12e5ce3772bea8a1f18dfb5"
+                  }
+                },
+                {
+                  "type": "field",
+                  "format": "datetime",
+                  "field_path": "details.expiration",
+                  "display_name": "Approval expires",
+                  "descriptor": "",
+                  "signatures": {
+                    "test": "3045022100c58f82d48b85f53b3458717b1cef485a098f528d5784838882a1e520e9fbf11802205b60751b167b941b9d4413438b70e406577062960a243308fa920a9a9c0caad2"
+                  }
+                }
+              ]
+            },
+            "ab8725abd9b691b0b568bb168f09d61ef0721b5b2c9161b65509e84c": {
+              "instructions": [
+                {
+                  "type": "message",
+                  "display_name": "Authorize token transfer",
+                  "field_mappers_count": 4,
+                  "descriptor": "",
+                  "signatures": {
+                    "test": "3045022100fa9b38538582486f8e26549cb2664446193cacd7ab1020e21052aedc5c53e0a5022018abd100217424e37d7f03c58615f3d92c2175d7ea4561e77ea301a55bf3a84c"
+                  }
+                },
+                {
+                  "type": "field",
+                  "format": "trusted-name",
+                  "field_path": "spender",
+                  "display_name": "Spender",
+                  "name_types": [
+                    "smart_contract"
+                  ],
+                  "name_sources": [
+                    "crypto_asset_list",
+                    "local_address_book",
+                    "ens"
+                  ],
+                  "descriptor": "02010002",
+                  "signatures": {
+                    "test": "304402206b531978796e45ca30ab1532b3496c2fd63ce23a89aeca813068b473895add2602200f84e8c793c1c4c0bbb0a3e3dbc56ca6d9161664441e995c0c8ba6c8dc10843d"
+                  }
+                },
+                {
+                  "type": "field",
+                  "format": "token",
+                  "field_path": "permitted.token",
+                  "coin_ref": 0,
+                  "display_name": "Token",
+                  "descriptor": "",
+                  "signatures": {
+                    "test": "3045022100b401f87056f649225e4c3361165e453931613d48ff4a0f848aff5b90fa9b8c720220152896e969ae6685a295a8943b214f732e0c708e16f0105229f4df82c2cc5c70"
+                  }
+                },
+                {
+                  "type": "field",
+                  "format": "amount",
+                  "field_path": "permitted.amount",
+                  "coin_ref": 0,
+                  "display_name": "Amount",
+                  "descriptor": "",
+                  "signatures": {
+                    "test": "3044022043b013dd3a0753e33c2fdc7b01614a1cb75aef793d7d70a96a079f0cc0d85c90022026e1a09d414d415ee559b680f742e626375ece6b6b53e0cbf4e2818cebadc0eb"
+                  }
+                },
+                {
+                  "type": "field",
+                  "format": "datetime",
+                  "field_path": "deadline",
+                  "display_name": "Deadline",
+                  "descriptor": "",
+                  "signatures": {
+                    "test": "30450221008f625ffb16783f16dc05a7360de7b4566ec3b9e059976b43cd4d704602b2bbb202206a1269911f680dac643cc7131b83f0830a156d833fe60dbd82e3e5f310681392"
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "descriptors_calldata": {
+          "0x000000000022d473030f116ddee9f6b43ac78ba3": {
+            "0x87517c45": {
+              "type": "calldata",
+              "version": "v1",
+              "transaction_info": {
+                "descriptor": {
+                  "data": "000101010800000000000000010214000000000022d473030f116ddee9f6b43ac78ba3030487517c4504203b475c2c01caf57c7e5f74c364dff78602755c1c30c4cc692f57d18ae39853f60517417070726f7665207468726f756768205065726d6974320607556e69737761700707556e6973776170081368747470733a2f2f756e69737761702e6f726709075065726d697432",
+                  "signatures": {
+                    "test": "3045022100d68111266e51ff6dee21b6aff22ad5fbc1a2efa8d428151547495683d948da6802205012a4bce08925af72f64b8deddff97f4906a9c0676942060a7f2382d9d8b835"
+                  }
+                }
+              },
+              "enums": {},
+              "fields": [
+                {
+                  "descriptor": "00010101075370656e64657202010803260001010115000101010105020114030a00010101020001040103020202010306010203040007",
+                  "param": {
+                    "version": 1,
+                    "value": {
+                      "version": 1,
+                      "type_family": "ADDRESS",
+                      "type_size": 20,
+                      "type": "path",
+                      "abi_path": {
+                        "type": "data",
+                        "absolute": true,
+                        "elements": [
+                          {
+                            "type": "field",
+                            "identifier": "spender"
+                          }
+                        ]
+                      },
+                      "binary_path": {
+                        "version": 1,
+                        "type": "DATA",
+                        "elements": [
+                          {
+                            "type": "TUPLE",
+                            "offset": 1
+                          },
+                          {
+                            "type": "LEAF",
+                            "leaf_type": "STATIC_LEAF"
+                          }
+                        ]
+                      }
+                    },
+                    "type": "TRUSTED_NAME",
+                    "types": [
+                      "smart_contract",
+                      "eoa"
+                    ],
+                    "sources": [
+                      "crypto_asset_list",
+                      "ens",
+                      "unstoppable_domain",
+                      "freename",
+                      "local_address_book",
+                      "multisig_address_book"
+                    ]
+                  }
+                },
+                {
+                  "descriptor": "0001010106416d6f756e7402010203520001010115000101010101020114030a000101010200020401030215000101010105020114030a000101010200000401030414ffffffffffffffffffffffffffffffffffffffff0509556e6c696d69746564",
+                  "param": {
+                    "version": 1,
+                    "value": {
+                      "version": 1,
+                      "type_family": "UINT",
+                      "type_size": 20,
+                      "type": "path",
+                      "abi_path": {
+                        "type": "data",
+                        "absolute": true,
+                        "elements": [
+                          {
+                            "type": "field",
+                            "identifier": "amount"
+                          }
+                        ]
+                      },
+                      "binary_path": {
+                        "version": 1,
+                        "type": "DATA",
+                        "elements": [
+                          {
+                            "type": "TUPLE",
+                            "offset": 2
+                          },
+                          {
+                            "type": "LEAF",
+                            "leaf_type": "STATIC_LEAF"
+                          }
+                        ]
+                      }
+                    },
+                    "type": "TOKEN_AMOUNT",
+                    "token": {
+                      "version": 1,
+                      "type_family": "ADDRESS",
+                      "type_size": 20,
+                      "type": "path",
+                      "abi_path": {
+                        "type": "data",
+                        "absolute": true,
+                        "elements": [
+                          {
+                            "type": "field",
+                            "identifier": "token"
+                          }
+                        ]
+                      },
+                      "binary_path": {
+                        "version": 1,
+                        "type": "DATA",
+                        "elements": [
+                          {
+                            "type": "TUPLE",
+                            "offset": 0
+                          },
+                          {
+                            "type": "LEAF",
+                            "leaf_type": "STATIC_LEAF"
+                          }
+                        ]
+                      }
+                    },
+                    "threshold": "0xffffffffffffffffffffffffffffffffffffffff",
+                    "above_threshold_message": "Unlimited"
+                  }
+                },
+                {
+                  "descriptor": "0001010105556e74696c020104031d0001010115000101010101020106030a00010101020003040103020100",
+                  "param": {
+                    "version": 1,
+                    "value": {
+                      "version": 1,
+                      "type_family": "UINT",
+                      "type_size": 6,
+                      "type": "path",
+                      "abi_path": {
+                        "type": "data",
+                        "absolute": true,
+                        "elements": [
+                          {
+                            "type": "field",
+                            "identifier": "expiration"
+                          }
+                        ]
+                      },
+                      "binary_path": {
+                        "version": 1,
+                        "type": "DATA",
+                        "elements": [
+                          {
+                            "type": "TUPLE",
+                            "offset": 3
+                          },
+                          {
+                            "type": "LEAF",
+                            "leaf_type": "STATIC_LEAF"
+                          }
+                        ]
+                      }
+                    },
+                    "type": "DATETIME",
+                    "date_type": 0
+                  }
+                }
+              ]
+            }
+          },
+          "0xae7ab96520de3a18e5e111b5eaab095312d7fe84": {
+            "0x095ea7b3": {
+              "type": "calldata",
+              "version": "v1",
+              "transaction_info": {
+                "descriptor": {
+                  "data": "000101010800000000000000010214ae7ab96520de3a18e5e111b5eaab095312d7fe840304095ea7b30420e02d8cdf8f983b47c4f44645d3b977a94775e77dfc8a1c03521a1a86f7016c71050d417070726f766520737445544806084c69646f2044414f07084c69646f2044414f080f68747470733a2f2f6c69646f2e666909057374455448",
+                  "signatures": {
+                    "test": "304402201655135378d5783a895316b9c57aae7e6d013b74f6ee02dd0be182b861a91687022051859070532c69fcaa28d52a415723535521d453addf379a115db5ed962f26bb"
+                  }
+                }
+              },
+              "enums": {},
+              "fields": [
+                {
+                  "descriptor": "00010101075370656e64657202010803220001010115000101010105020114030a000101010200000401030201020303010007",
+                  "param": {
+                    "version": 1,
+                    "value": {
+                      "version": 1,
+                      "type_family": "ADDRESS",
+                      "type_size": 20,
+                      "type": "path",
+                      "abi_path": {
+                        "type": "data",
+                        "absolute": true,
+                        "elements": [
+                          {
+                            "type": "field",
+                            "identifier": "_spender"
+                          }
+                        ]
+                      },
+                      "binary_path": {
+                        "version": 1,
+                        "type": "DATA",
+                        "elements": [
+                          {
+                            "type": "TUPLE",
+                            "offset": 0
+                          },
+                          {
+                            "type": "LEAF",
+                            "leaf_type": "STATIC_LEAF"
+                          }
+                        ]
+                      }
+                    },
+                    "type": "TRUSTED_NAME",
+                    "types": [
+                      "smart_contract"
+                    ],
+                    "sources": [
+                      "crypto_asset_list",
+                      "local_address_book",
+                      "multisig_address_book"
+                    ]
+                  }
+                },
+                {
+                  "descriptor": "0001010106416d6f756e7402010203680001010115000101010101020120030a00010101020001040103021f0001010101050201140514ae7ab96520de3a18e5e111b5eaab095312d7fe84042080000000000000000000000000000000000000000000000000000000000000000509556e6c696d69746564",
+                  "param": {
+                    "version": 1,
+                    "value": {
+                      "version": 1,
+                      "type_family": "UINT",
+                      "type_size": 32,
+                      "type": "path",
+                      "abi_path": {
+                        "type": "data",
+                        "absolute": true,
+                        "elements": [
+                          {
+                            "type": "field",
+                            "identifier": "_amount"
+                          }
+                        ]
+                      },
+                      "binary_path": {
+                        "version": 1,
+                        "type": "DATA",
+                        "elements": [
+                          {
+                            "type": "TUPLE",
+                            "offset": 1
+                          },
+                          {
+                            "type": "LEAF",
+                            "leaf_type": "STATIC_LEAF"
+                          }
+                        ]
+                      }
+                    },
+                    "type": "TOKEN_AMOUNT",
+                    "token": {
+                      "version": 1,
+                      "type_family": "ADDRESS",
+                      "type_size": 20,
+                      "type": "constant",
+                      "value": "0xae7ab96520DE3A18E5e111B5EaAb095312D7fE84",
+                      "raw": "0xae7ab96520de3a18e5e111b5eaab095312d7fe84"
+                    },
+                    "threshold": "0x8000000000000000000000000000000000000000000000000000000000000000",
+                    "above_threshold_message": "Unlimited"
+                  }
+                }
+              ]
+            },
+            "0xa1903eab": {
+              "type": "calldata",
+              "version": "v1",
+              "transaction_info": {
+                "descriptor": {
+                  "data": "000101010800000000000000010214ae7ab96520de3a18e5e111b5eaab095312d7fe840304a1903eab0420894e8d5605466be2ae1c34278aee94a0bb008620ea571e8d103daa37412ac9b605095374616b652045544806084c69646f2044414f07084c69646f2044414f080f68747470733a2f2f6c69646f2e666909057374455448",
+                  "signatures": {
+                    "test": "3044022001b4c656399fc2cf430251e27c369f1b11e074d5027948789a835c65e372140102207a74b864b734f6b63f171900f2b42ff4e57fd64a3ca122e75c6a56962819180b"
+                  }
+                }
+              },
+              "enums": {},
+              "fields": [
+                {
+                  "descriptor": "0001010106416d6f756e740201010311000101010c000101010101020120040102",
+                  "param": {
+                    "version": 1,
+                    "value": {
+                      "version": 1,
+                      "type_family": "UINT",
+                      "type_size": 32,
+                      "type": "path",
+                      "abi_path": {
+                        "type": "container",
+                        "field": "value"
+                      },
+                      "binary_path": {
+                        "version": 1,
+                        "type": "CONTAINER",
+                        "value": "VALUE"
+                      }
+                    },
+                    "type": "AMOUNT"
+                  }
+                }
+              ]
+            },
+            "0xa9059cbb": {
+              "type": "calldata",
+              "version": "v1",
+              "transaction_info": {
+                "descriptor": {
+                  "data": "000101010800000000000000010214ae7ab96520de3a18e5e111b5eaab095312d7fe840304a9059cbb04200a05666d62083dde00461571af491178a74fb65991f6da1060c76b82a15a645f050e5472616e7366657220737445544806084c69646f2044414f07084c69646f2044414f080f68747470733a2f2f6c69646f2e666909057374455448",
+                  "signatures": {
+                    "test": "3045022100c8351c6237cc4148edae7d8275973e07529b38ce0e833ca900c2a7173dec5fe502202be57a6b4fbba7cea51439ace8b858fe075ab8dfa838b818c19dc9859c0a725b"
+                  }
+                }
+              },
+              "enums": {},
+              "fields": [
+                {
+                  "descriptor": "0001010109526563697069656e7402010803250001010115000101010105020114030a000101010200000401030202010503050203040007",
+                  "param": {
+                    "version": 1,
+                    "value": {
+                      "version": 1,
+                      "type_family": "ADDRESS",
+                      "type_size": 20,
+                      "type": "path",
+                      "abi_path": {
+                        "type": "data",
+                        "absolute": true,
+                        "elements": [
+                          {
+                            "type": "field",
+                            "identifier": "_recipient"
+                          }
+                        ]
+                      },
+                      "binary_path": {
+                        "version": 1,
+                        "type": "DATA",
+                        "elements": [
+                          {
+                            "type": "TUPLE",
+                            "offset": 0
+                          },
+                          {
+                            "type": "LEAF",
+                            "leaf_type": "STATIC_LEAF"
+                          }
+                        ]
+                      }
+                    },
+                    "type": "TRUSTED_NAME",
+                    "types": [
+                      "eoa",
+                      "wallet"
+                    ],
+                    "sources": [
+                      "ens",
+                      "unstoppable_domain",
+                      "freename",
+                      "local_address_book",
+                      "multisig_address_book"
+                    ]
+                  }
+                },
+                {
+                  "descriptor": "0001010106416d6f756e74020102033b0001010115000101010101020120030a00010101020001040103021f0001010101050201140514ae7ab96520de3a18e5e111b5eaab095312d7fe84",
+                  "param": {
+                    "version": 1,
+                    "value": {
+                      "version": 1,
+                      "type_family": "UINT",
+                      "type_size": 32,
+                      "type": "path",
+                      "abi_path": {
+                        "type": "data",
+                        "absolute": true,
+                        "elements": [
+                          {
+                            "type": "field",
+                            "identifier": "_amount"
+                          }
+                        ]
+                      },
+                      "binary_path": {
+                        "version": 1,
+                        "type": "DATA",
+                        "elements": [
+                          {
+                            "type": "TUPLE",
+                            "offset": 1
+                          },
+                          {
+                            "type": "LEAF",
+                            "leaf_type": "STATIC_LEAF"
+                          }
+                        ]
+                      }
+                    },
+                    "type": "TOKEN_AMOUNT",
+                    "token": {
+                      "version": 1,
+                      "type_family": "ADDRESS",
+                      "type_size": 20,
+                      "type": "constant",
+                      "value": "0xae7ab96520DE3A18E5e111B5EaAb095312D7fE84",
+                      "raw": "0xae7ab96520de3a18e5e111b5eaab095312d7fe84"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "0x7f39c581f595b53c5cb19bd0b3f8da6c935e2ca0": {
+            "0x095ea7b3": {
+              "type": "calldata",
+              "version": "v1",
+              "transaction_info": {
+                "descriptor": {
+                  "data": "0001010108000000000000000102147f39c581f595b53c5cb19bd0b3f8da6c935e2ca00304095ea7b30420bd3ca90d00525d01cc5d301b0678f61c518bf8b69c1268aff9d4494801531f150512417574686f72697a65207370656e64696e6706084c69646f2044414f07084c69646f2044414f080f68747470733a2f2f6c69646f2e66690906777374455448",
+                  "signatures": {
+                    "test": "304402201b0eec995dc016a2fb9a46745a07d8c5187bb1a2f302d2a3a84cc5a4727deb4202203d422d1d5d89d2cc622912b624fd4ecede18f62d38cacd3d87795f9b7c04cc57"
+                  }
+                }
+              },
+              "enums": {},
+              "fields": [
+                {
+                  "descriptor": "00010101075370656e64657202010803220001010115000101010105020114030a000101010200000401030201020303010007",
+                  "param": {
+                    "version": 1,
+                    "value": {
+                      "version": 1,
+                      "type_family": "ADDRESS",
+                      "type_size": 20,
+                      "type": "path",
+                      "abi_path": {
+                        "type": "data",
+                        "absolute": true,
+                        "elements": [
+                          {
+                            "type": "field",
+                            "identifier": "spender"
+                          }
+                        ]
+                      },
+                      "binary_path": {
+                        "version": 1,
+                        "type": "DATA",
+                        "elements": [
+                          {
+                            "type": "TUPLE",
+                            "offset": 0
+                          },
+                          {
+                            "type": "LEAF",
+                            "leaf_type": "STATIC_LEAF"
+                          }
+                        ]
+                      }
+                    },
+                    "type": "TRUSTED_NAME",
+                    "types": [
+                      "smart_contract"
+                    ],
+                    "sources": [
+                      "crypto_asset_list",
+                      "local_address_book",
+                      "multisig_address_book"
+                    ]
+                  }
+                },
+                {
+                  "descriptor": "0001010106416d6f756e7402010203680001010115000101010101020120030a00010101020001040103021f00010101010502011405147f39c581f595b53c5cb19bd0b3f8da6c935e2ca0042080000000000000000000000000000000000000000000000000000000000000000509556e6c696d69746564",
+                  "param": {
+                    "version": 1,
+                    "value": {
+                      "version": 1,
+                      "type_family": "UINT",
+                      "type_size": 32,
+                      "type": "path",
+                      "abi_path": {
+                        "type": "data",
+                        "absolute": true,
+                        "elements": [
+                          {
+                            "type": "field",
+                            "identifier": "amount"
+                          }
+                        ]
+                      },
+                      "binary_path": {
+                        "version": 1,
+                        "type": "DATA",
+                        "elements": [
+                          {
+                            "type": "TUPLE",
+                            "offset": 1
+                          },
+                          {
+                            "type": "LEAF",
+                            "leaf_type": "STATIC_LEAF"
+                          }
+                        ]
+                      }
+                    },
+                    "type": "TOKEN_AMOUNT",
+                    "token": {
+                      "version": 1,
+                      "type_family": "ADDRESS",
+                      "type_size": 20,
+                      "type": "constant",
+                      "value": "0x7f39C581F595B53c5cb19bD0b3f8dA6c935E2Ca0",
+                      "raw": "0x7f39c581f595b53c5cb19bd0b3f8da6c935e2ca0"
+                    },
+                    "threshold": "0x8000000000000000000000000000000000000000000000000000000000000000",
+                    "above_threshold_message": "Unlimited"
+                  }
+                }
+              ]
+            },
+            "0xa457c2d7": {
+              "type": "calldata",
+              "version": "v1",
+              "transaction_info": {
+                "descriptor": {
+                  "data": "0001010108000000000000000102147f39c581f595b53c5cb19bd0b3f8da6c935e2ca00304a457c2d7042034d93a46f57a99b0e271db72542f23b55960536c0f444cb32954f52c1bbf16d20512446563726561736520616c6c6f77616e636506084c69646f2044414f07084c69646f2044414f080f68747470733a2f2f6c69646f2e66690906777374455448",
+                  "signatures": {
+                    "test": "304402207b6f3058c98873699777013526a365ce7a914bfa91ed28bb6a37b0bf69c2935702201ea90f757c43faae33401e7a11d4110e4eb79268f5bf99ee07e89ddc590dc6f5"
+                  }
+                }
+              },
+              "enums": {},
+              "fields": [
+                {
+                  "descriptor": "00010101075370656e64657202010803220001010115000101010105020114030a000101010200000401030201020303010007",
+                  "param": {
+                    "version": 1,
+                    "value": {
+                      "version": 1,
+                      "type_family": "ADDRESS",
+                      "type_size": 20,
+                      "type": "path",
+                      "abi_path": {
+                        "type": "data",
+                        "absolute": true,
+                        "elements": [
+                          {
+                            "type": "field",
+                            "identifier": "spender"
+                          }
+                        ]
+                      },
+                      "binary_path": {
+                        "version": 1,
+                        "type": "DATA",
+                        "elements": [
+                          {
+                            "type": "TUPLE",
+                            "offset": 0
+                          },
+                          {
+                            "type": "LEAF",
+                            "leaf_type": "STATIC_LEAF"
+                          }
+                        ]
+                      }
+                    },
+                    "type": "TRUSTED_NAME",
+                    "types": [
+                      "smart_contract"
+                    ],
+                    "sources": [
+                      "crypto_asset_list",
+                      "local_address_book",
+                      "multisig_address_book"
+                    ]
+                  }
+                },
+                {
+                  "descriptor": "0001010106416d6f756e74020102033b0001010115000101010101020120030a00010101020001040103021f00010101010502011405147f39c581f595b53c5cb19bd0b3f8da6c935e2ca0",
+                  "param": {
+                    "version": 1,
+                    "value": {
+                      "version": 1,
+                      "type_family": "UINT",
+                      "type_size": 32,
+                      "type": "path",
+                      "abi_path": {
+                        "type": "data",
+                        "absolute": true,
+                        "elements": [
+                          {
+                            "type": "field",
+                            "identifier": "subtractedValue"
+                          }
+                        ]
+                      },
+                      "binary_path": {
+                        "version": 1,
+                        "type": "DATA",
+                        "elements": [
+                          {
+                            "type": "TUPLE",
+                            "offset": 1
+                          },
+                          {
+                            "type": "LEAF",
+                            "leaf_type": "STATIC_LEAF"
+                          }
+                        ]
+                      }
+                    },
+                    "type": "TOKEN_AMOUNT",
+                    "token": {
+                      "version": 1,
+                      "type_family": "ADDRESS",
+                      "type_size": 20,
+                      "type": "constant",
+                      "value": "0x7f39C581F595B53c5cb19bD0b3f8dA6c935E2Ca0",
+                      "raw": "0x7f39c581f595b53c5cb19bd0b3f8da6c935e2ca0"
+                    }
+                  }
+                }
+              ]
+            },
+            "0x39509351": {
+              "type": "calldata",
+              "version": "v1",
+              "transaction_info": {
+                "descriptor": {
+                  "data": "0001010108000000000000000102147f39c581f595b53c5cb19bd0b3f8da6c935e2ca00304395093510420bd3ca90d00525d01cc5d301b0678f61c518bf8b69c1268aff9d4494801531f150512496e63726561736520616c6c6f77616e636506084c69646f2044414f07084c69646f2044414f080f68747470733a2f2f6c69646f2e66690906777374455448",
+                  "signatures": {
+                    "test": "304402204100b3939646850e99009b93bf8630d7ec2617d81a5de60764a0ce67d67a6afe0220719bd3a7a47522e6d5a81bbf523181ec6fde8dd2d702cc2e531ce2f014dc8ca5"
+                  }
+                }
+              },
+              "enums": {},
+              "fields": [
+                {
+                  "descriptor": "00010101075370656e64657202010803220001010115000101010105020114030a000101010200000401030201020303010007",
+                  "param": {
+                    "version": 1,
+                    "value": {
+                      "version": 1,
+                      "type_family": "ADDRESS",
+                      "type_size": 20,
+                      "type": "path",
+                      "abi_path": {
+                        "type": "data",
+                        "absolute": true,
+                        "elements": [
+                          {
+                            "type": "field",
+                            "identifier": "spender"
+                          }
+                        ]
+                      },
+                      "binary_path": {
+                        "version": 1,
+                        "type": "DATA",
+                        "elements": [
+                          {
+                            "type": "TUPLE",
+                            "offset": 0
+                          },
+                          {
+                            "type": "LEAF",
+                            "leaf_type": "STATIC_LEAF"
+                          }
+                        ]
+                      }
+                    },
+                    "type": "TRUSTED_NAME",
+                    "types": [
+                      "smart_contract"
+                    ],
+                    "sources": [
+                      "crypto_asset_list",
+                      "local_address_book",
+                      "multisig_address_book"
+                    ]
+                  }
+                },
+                {
+                  "descriptor": "0001010106416d6f756e7402010203680001010115000101010101020120030a00010101020001040103021f00010101010502011405147f39c581f595b53c5cb19bd0b3f8da6c935e2ca0042080000000000000000000000000000000000000000000000000000000000000000509556e6c696d69746564",
+                  "param": {
+                    "version": 1,
+                    "value": {
+                      "version": 1,
+                      "type_family": "UINT",
+                      "type_size": 32,
+                      "type": "path",
+                      "abi_path": {
+                        "type": "data",
+                        "absolute": true,
+                        "elements": [
+                          {
+                            "type": "field",
+                            "identifier": "addedValue"
+                          }
+                        ]
+                      },
+                      "binary_path": {
+                        "version": 1,
+                        "type": "DATA",
+                        "elements": [
+                          {
+                            "type": "TUPLE",
+                            "offset": 1
+                          },
+                          {
+                            "type": "LEAF",
+                            "leaf_type": "STATIC_LEAF"
+                          }
+                        ]
+                      }
+                    },
+                    "type": "TOKEN_AMOUNT",
+                    "token": {
+                      "version": 1,
+                      "type_family": "ADDRESS",
+                      "type_size": 20,
+                      "type": "constant",
+                      "value": "0x7f39C581F595B53c5cb19bD0b3f8dA6c935E2Ca0",
+                      "raw": "0x7f39c581f595b53c5cb19bd0b3f8da6c935e2ca0"
+                    },
+                    "threshold": "0x8000000000000000000000000000000000000000000000000000000000000000",
+                    "above_threshold_message": "Unlimited"
+                  }
+                }
+              ]
+            },
+            "0xd505accf": {
+              "type": "calldata",
+              "version": "v1",
+              "transaction_info": {
+                "descriptor": {
+                  "data": "0001010108000000000000000102147f39c581f595b53c5cb19bd0b3f8da6c935e2ca00304d505accf04207f83453df1a3f7aa6fb6231c7a1ff565b68d9fc78f03b8f3bb2f8c5a4c33b81d050f5065726d6974207370656e64696e6706084c69646f2044414f07084c69646f2044414f080f68747470733a2f2f6c69646f2e66690906777374455448",
+                  "signatures": {
+                    "test": "30440221008ed10568184c23fc37cf47b88f7bf4110f8f214d3c787d69e4967833f06a8e1a021f4d1eebb57481aa209a8e404e8cf7c66913e2e50d5d9c8e01825f00d16c6716"
+                  }
+                }
+              },
+              "enums": {},
+              "fields": [
+                {
+                  "descriptor": "00010101054f776e657202010803250001010115000101010105020114030a000101010200000401030202010503050203040007",
+                  "param": {
+                    "version": 1,
+                    "value": {
+                      "version": 1,
+                      "type_family": "ADDRESS",
+                      "type_size": 20,
+                      "type": "path",
+                      "abi_path": {
+                        "type": "data",
+                        "absolute": true,
+                        "elements": [
+                          {
+                            "type": "field",
+                            "identifier": "owner"
+                          }
+                        ]
+                      },
+                      "binary_path": {
+                        "version": 1,
+                        "type": "DATA",
+                        "elements": [
+                          {
+                            "type": "TUPLE",
+                            "offset": 0
+                          },
+                          {
+                            "type": "LEAF",
+                            "leaf_type": "STATIC_LEAF"
+                          }
+                        ]
+                      }
+                    },
+                    "type": "TRUSTED_NAME",
+                    "types": [
+                      "eoa",
+                      "wallet"
+                    ],
+                    "sources": [
+                      "ens",
+                      "unstoppable_domain",
+                      "freename",
+                      "local_address_book",
+                      "multisig_address_book"
+                    ]
+                  }
+                },
+                {
+                  "descriptor": "00010101075370656e64657202010803220001010115000101010105020114030a000101010200010401030201020303010007",
+                  "param": {
+                    "version": 1,
+                    "value": {
+                      "version": 1,
+                      "type_family": "ADDRESS",
+                      "type_size": 20,
+                      "type": "path",
+                      "abi_path": {
+                        "type": "data",
+                        "absolute": true,
+                        "elements": [
+                          {
+                            "type": "field",
+                            "identifier": "spender"
+                          }
+                        ]
+                      },
+                      "binary_path": {
+                        "version": 1,
+                        "type": "DATA",
+                        "elements": [
+                          {
+                            "type": "TUPLE",
+                            "offset": 1
+                          },
+                          {
+                            "type": "LEAF",
+                            "leaf_type": "STATIC_LEAF"
+                          }
+                        ]
+                      }
+                    },
+                    "type": "TRUSTED_NAME",
+                    "types": [
+                      "smart_contract"
+                    ],
+                    "sources": [
+                      "crypto_asset_list",
+                      "local_address_book",
+                      "multisig_address_book"
+                    ]
+                  }
+                },
+                {
+                  "descriptor": "0001010106416d6f756e7402010203680001010115000101010101020120030a00010101020002040103021f00010101010502011405147f39c581f595b53c5cb19bd0b3f8da6c935e2ca0042080000000000000000000000000000000000000000000000000000000000000000509556e6c696d69746564",
+                  "param": {
+                    "version": 1,
+                    "value": {
+                      "version": 1,
+                      "type_family": "UINT",
+                      "type_size": 32,
+                      "type": "path",
+                      "abi_path": {
+                        "type": "data",
+                        "absolute": true,
+                        "elements": [
+                          {
+                            "type": "field",
+                            "identifier": "value"
+                          }
+                        ]
+                      },
+                      "binary_path": {
+                        "version": 1,
+                        "type": "DATA",
+                        "elements": [
+                          {
+                            "type": "TUPLE",
+                            "offset": 2
+                          },
+                          {
+                            "type": "LEAF",
+                            "leaf_type": "STATIC_LEAF"
+                          }
+                        ]
+                      }
+                    },
+                    "type": "TOKEN_AMOUNT",
+                    "token": {
+                      "version": 1,
+                      "type_family": "ADDRESS",
+                      "type_size": 20,
+                      "type": "constant",
+                      "value": "0x7f39C581F595B53c5cb19bD0b3f8dA6c935E2Ca0",
+                      "raw": "0x7f39c581f595b53c5cb19bd0b3f8da6c935e2ca0"
+                    },
+                    "threshold": "0x8000000000000000000000000000000000000000000000000000000000000000",
+                    "above_threshold_message": "Unlimited"
+                  }
+                },
+                {
+                  "descriptor": "0001010108446561646c696e65020104031d0001010115000101010101020120030a00010101020003040103020100",
+                  "param": {
+                    "version": 1,
+                    "value": {
+                      "version": 1,
+                      "type_family": "UINT",
+                      "type_size": 32,
+                      "type": "path",
+                      "abi_path": {
+                        "type": "data",
+                        "absolute": true,
+                        "elements": [
+                          {
+                            "type": "field",
+                            "identifier": "deadline"
+                          }
+                        ]
+                      },
+                      "binary_path": {
+                        "version": 1,
+                        "type": "DATA",
+                        "elements": [
+                          {
+                            "type": "TUPLE",
+                            "offset": 3
+                          },
+                          {
+                            "type": "LEAF",
+                            "leaf_type": "STATIC_LEAF"
+                          }
+                        ]
+                      }
+                    },
+                    "type": "DATETIME",
+                    "date_type": 0
+                  }
+                }
+              ]
+            },
+            "0xea598cb0": {
+              "type": "calldata",
+              "version": "v1",
+              "transaction_info": {
+                "descriptor": {
+                  "data": "0001010108000000000000000102147f39c581f595b53c5cb19bd0b3f8da6c935e2ca00304ea598cb004202ccdbc16530e8b24e0944787b24931ebd048a2c4eb2b95ba3e8371be16631c6e050a5772617020737445544806084c69646f2044414f07084c69646f2044414f080f68747470733a2f2f6c69646f2e66690906777374455448",
+                  "signatures": {
+                    "test": "3045022100fa7e2ac42ca62b0666cb48973bfa25c45f50956c39b9102d875535665f82829b022070d18a9102d64a26f6f21135eb8554daf7914d1f5f961b644f5782514e38b268"
+                  }
+                }
+              },
+              "enums": {},
+              "fields": [
+                {
+                  "descriptor": "000101010c737445544820616d6f756e74020102033b0001010115000101010101020120030a00010101020000040103021f0001010101050201140514ae7ab96520de3a18e5e111b5eaab095312d7fe84",
+                  "param": {
+                    "version": 1,
+                    "value": {
+                      "version": 1,
+                      "type_family": "UINT",
+                      "type_size": 32,
+                      "type": "path",
+                      "abi_path": {
+                        "type": "data",
+                        "absolute": true,
+                        "elements": [
+                          {
+                            "type": "field",
+                            "identifier": "_stETHAmount"
+                          }
+                        ]
+                      },
+                      "binary_path": {
+                        "version": 1,
+                        "type": "DATA",
+                        "elements": [
+                          {
+                            "type": "TUPLE",
+                            "offset": 0
+                          },
+                          {
+                            "type": "LEAF",
+                            "leaf_type": "STATIC_LEAF"
+                          }
+                        ]
+                      }
+                    },
+                    "type": "TOKEN_AMOUNT",
+                    "token": {
+                      "version": 1,
+                      "type_family": "ADDRESS",
+                      "type_size": 20,
+                      "type": "constant",
+                      "value": "0xae7ab96520DE3A18E5e111B5EaAb095312D7fE84",
+                      "raw": "0xae7ab96520de3a18e5e111b5eaab095312d7fe84"
+                    }
+                  }
+                }
+              ]
+            },
+            "0xde0e9a3e": {
+              "type": "calldata",
+              "version": "v1",
+              "transaction_info": {
+                "descriptor": {
+                  "data": "0001010108000000000000000102147f39c581f595b53c5cb19bd0b3f8da6c935e2ca00304de0e9a3e0420dfd5058d45807713d3aa7e01fa4a03a57e02f9dbb276520ff443acc6868dc61d0516556e777261702077737445544820746f20737445544806084c69646f2044414f07084c69646f2044414f080f68747470733a2f2f6c69646f2e66690906777374455448",
+                  "signatures": {
+                    "test": "3045022100da87e2d127a90c604ece6eeaa2d73968831fa88f14850c569c417b0631cbe03f0220784c9a1b52830a3688661c9b018aa9452e6aeaeaac7646286206cd1959a49fdf"
+                  }
+                }
+              },
+              "enums": {},
+              "fields": [
+                {
+                  "descriptor": "000101010d77737445544820616d6f756e74020102033b0001010115000101010101020120030a00010101020000040103021f00010101010502011405147f39c581f595b53c5cb19bd0b3f8da6c935e2ca0",
+                  "param": {
+                    "version": 1,
+                    "value": {
+                      "version": 1,
+                      "type_family": "UINT",
+                      "type_size": 32,
+                      "type": "path",
+                      "abi_path": {
+                        "type": "data",
+                        "absolute": true,
+                        "elements": [
+                          {
+                            "type": "field",
+                            "identifier": "_wstETHAmount"
+                          }
+                        ]
+                      },
+                      "binary_path": {
+                        "version": 1,
+                        "type": "DATA",
+                        "elements": [
+                          {
+                            "type": "TUPLE",
+                            "offset": 0
+                          },
+                          {
+                            "type": "LEAF",
+                            "leaf_type": "STATIC_LEAF"
+                          }
+                        ]
+                      }
+                    },
+                    "type": "TOKEN_AMOUNT",
+                    "token": {
+                      "version": 1,
+                      "type_family": "ADDRESS",
+                      "type_size": 20,
+                      "type": "constant",
+                      "value": "0x7f39C581F595B53c5cb19bD0b3f8dA6c935E2Ca0",
+                      "raw": "0x7f39c581f595b53c5cb19bd0b3f8da6c935e2ca0"
+                    }
+                  }
+                }
+              ]
+            },
+            "0xa9059cbb": {
+              "type": "calldata",
+              "version": "v1",
+              "transaction_info": {
+                "descriptor": {
+                  "data": "0001010108000000000000000102147f39c581f595b53c5cb19bd0b3f8da6c935e2ca00304a9059cbb0420b885c2a957d0ee497eef51c697b58af55e6b0ffed6a66ebc754e527508c7e321050f5472616e736665722077737445544806084c69646f2044414f07084c69646f2044414f080f68747470733a2f2f6c69646f2e66690906777374455448",
+                  "signatures": {
+                    "test": "3045022100fc8417687f2049abaeeb9801f549425ef08940dc060a5c4227db532311dbef0b022067d6566fb3fa5c27480582927d4f31a17e97f72f4afa44c0ac7ebded60f3f4d4"
+                  }
+                }
+              },
+              "enums": {},
+              "fields": [
+                {
+                  "descriptor": "0001010109526563697069656e7402010803250001010115000101010105020114030a000101010200000401030202010503050203040007",
+                  "param": {
+                    "version": 1,
+                    "value": {
+                      "version": 1,
+                      "type_family": "ADDRESS",
+                      "type_size": 20,
+                      "type": "path",
+                      "abi_path": {
+                        "type": "data",
+                        "absolute": true,
+                        "elements": [
+                          {
+                            "type": "field",
+                            "identifier": "recipient"
+                          }
+                        ]
+                      },
+                      "binary_path": {
+                        "version": 1,
+                        "type": "DATA",
+                        "elements": [
+                          {
+                            "type": "TUPLE",
+                            "offset": 0
+                          },
+                          {
+                            "type": "LEAF",
+                            "leaf_type": "STATIC_LEAF"
+                          }
+                        ]
+                      }
+                    },
+                    "type": "TRUSTED_NAME",
+                    "types": [
+                      "eoa",
+                      "wallet"
+                    ],
+                    "sources": [
+                      "ens",
+                      "unstoppable_domain",
+                      "freename",
+                      "local_address_book",
+                      "multisig_address_book"
+                    ]
+                  }
+                },
+                {
+                  "descriptor": "0001010106416d6f756e74020102033b0001010115000101010101020120030a00010101020001040103021f00010101010502011405147f39c581f595b53c5cb19bd0b3f8da6c935e2ca0",
+                  "param": {
+                    "version": 1,
+                    "value": {
+                      "version": 1,
+                      "type_family": "UINT",
+                      "type_size": 32,
+                      "type": "path",
+                      "abi_path": {
+                        "type": "data",
+                        "absolute": true,
+                        "elements": [
+                          {
+                            "type": "field",
+                            "identifier": "amount"
+                          }
+                        ]
+                      },
+                      "binary_path": {
+                        "version": 1,
+                        "type": "DATA",
+                        "elements": [
+                          {
+                            "type": "TUPLE",
+                            "offset": 1
+                          },
+                          {
+                            "type": "LEAF",
+                            "leaf_type": "STATIC_LEAF"
+                          }
+                        ]
+                      }
+                    },
+                    "type": "TOKEN_AMOUNT",
+                    "token": {
+                      "version": 1,
+                      "type_family": "ADDRESS",
+                      "type_size": 20,
+                      "type": "constant",
+                      "value": "0x7f39C581F595B53c5cb19bD0b3f8dA6c935E2Ca0",
+                      "raw": "0x7f39c581f595b53c5cb19bd0b3f8da6c935e2ca0"
+                    }
+                  }
+                }
+              ]
+            },
+            "0x23b872dd": {
+              "type": "calldata",
+              "version": "v1",
+              "transaction_info": {
+                "descriptor": {
+                  "data": "0001010108000000000000000102147f39c581f595b53c5cb19bd0b3f8da6c935e2ca0030423b872dd0420a36b8ec112ef46325a3107540dfbf96b7a3efc3d353397457043929c27bac122050f5472616e736665722077737445544806084c69646f2044414f07084c69646f2044414f080f68747470733a2f2f6c69646f2e66690906777374455448",
+                  "signatures": {
+                    "test": "3045022100c2d5e18cb5512a11fb914afe6ce8fcdb2733569b2dfd45d1f7ca633a97c93a8602204519404a2d24d5f303709328584fa75eedaefd8f7cdf3bdb941237de0a1d848e"
+                  }
+                }
+              },
+              "enums": {},
+              "fields": [
+                {
+                  "descriptor": "000101010653656e64657202010803250001010115000101010105020114030a000101010200000401030202010503050203040007",
+                  "param": {
+                    "version": 1,
+                    "value": {
+                      "version": 1,
+                      "type_family": "ADDRESS",
+                      "type_size": 20,
+                      "type": "path",
+                      "abi_path": {
+                        "type": "data",
+                        "absolute": true,
+                        "elements": [
+                          {
+                            "type": "field",
+                            "identifier": "sender"
+                          }
+                        ]
+                      },
+                      "binary_path": {
+                        "version": 1,
+                        "type": "DATA",
+                        "elements": [
+                          {
+                            "type": "TUPLE",
+                            "offset": 0
+                          },
+                          {
+                            "type": "LEAF",
+                            "leaf_type": "STATIC_LEAF"
+                          }
+                        ]
+                      }
+                    },
+                    "type": "TRUSTED_NAME",
+                    "types": [
+                      "eoa",
+                      "wallet"
+                    ],
+                    "sources": [
+                      "ens",
+                      "unstoppable_domain",
+                      "freename",
+                      "local_address_book",
+                      "multisig_address_book"
+                    ]
+                  }
+                },
+                {
+                  "descriptor": "0001010109526563697069656e7402010803250001010115000101010105020114030a000101010200010401030202010503050203040007",
+                  "param": {
+                    "version": 1,
+                    "value": {
+                      "version": 1,
+                      "type_family": "ADDRESS",
+                      "type_size": 20,
+                      "type": "path",
+                      "abi_path": {
+                        "type": "data",
+                        "absolute": true,
+                        "elements": [
+                          {
+                            "type": "field",
+                            "identifier": "recipient"
+                          }
+                        ]
+                      },
+                      "binary_path": {
+                        "version": 1,
+                        "type": "DATA",
+                        "elements": [
+                          {
+                            "type": "TUPLE",
+                            "offset": 1
+                          },
+                          {
+                            "type": "LEAF",
+                            "leaf_type": "STATIC_LEAF"
+                          }
+                        ]
+                      }
+                    },
+                    "type": "TRUSTED_NAME",
+                    "types": [
+                      "eoa",
+                      "wallet"
+                    ],
+                    "sources": [
+                      "ens",
+                      "unstoppable_domain",
+                      "freename",
+                      "local_address_book",
+                      "multisig_address_book"
+                    ]
+                  }
+                },
+                {
+                  "descriptor": "0001010106416d6f756e74020102033b0001010115000101010101020120030a00010101020002040103021f00010101010502011405147f39c581f595b53c5cb19bd0b3f8da6c935e2ca0",
+                  "param": {
+                    "version": 1,
+                    "value": {
+                      "version": 1,
+                      "type_family": "UINT",
+                      "type_size": 32,
+                      "type": "path",
+                      "abi_path": {
+                        "type": "data",
+                        "absolute": true,
+                        "elements": [
+                          {
+                            "type": "field",
+                            "identifier": "amount"
+                          }
+                        ]
+                      },
+                      "binary_path": {
+                        "version": 1,
+                        "type": "DATA",
+                        "elements": [
+                          {
+                            "type": "TUPLE",
+                            "offset": 2
+                          },
+                          {
+                            "type": "LEAF",
+                            "leaf_type": "STATIC_LEAF"
+                          }
+                        ]
+                      }
+                    },
+                    "type": "TOKEN_AMOUNT",
+                    "token": {
+                      "version": 1,
+                      "type_family": "ADDRESS",
+                      "type_size": 20,
+                      "type": "constant",
+                      "value": "0x7f39C581F595B53c5cb19bD0b3f8dA6c935E2Ca0",
+                      "raw": "0x7f39c581f595b53c5cb19bd0b3f8da6c935e2ca0"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2": {
+            "0xd0e30db0": {
+              "type": "calldata",
+              "version": "v1",
+              "transaction_info": {
+                "descriptor": {
+                  "data": "000101010800000000000000010214c02aaa39b223fe8d0a0e5c4f27ead9083c756cc20304d0e30db00420894e8d5605466be2ae1c34278aee94a0bb008620ea571e8d103daa37412ac9b6050457726170060457455448090457455448",
+                  "signatures": {
+                    "test": "3044022020edfc1946a19e0d6f2d8f7ca21f4b3b073e26c2b7854bd94e961456dca8261902201a22d5e4ce30d4d836d4eb412546b49371e7277c11212095b6b5ee85a0e11987"
+                  }
+                }
+              },
+              "enums": {},
+              "fields": [
+                {
+                  "descriptor": "0001010106416d6f756e740201010311000101010c000101010101020120040102",
+                  "param": {
+                    "version": 1,
+                    "value": {
+                      "version": 1,
+                      "type_family": "UINT",
+                      "type_size": 32,
+                      "type": "path",
+                      "abi_path": {
+                        "type": "container",
+                        "field": "value"
+                      },
+                      "binary_path": {
+                        "version": 1,
+                        "type": "CONTAINER",
+                        "value": "VALUE"
+                      }
+                    },
+                    "type": "AMOUNT"
+                  }
+                }
+              ]
+            },
+            "0x2e1a7d4d": {
+              "type": "calldata",
+              "version": "v1",
+              "transaction_info": {
+                "descriptor": {
+                  "data": "000101010800000000000000010214c02aaa39b223fe8d0a0e5c4f27ead9083c756cc203042e1a7d4d04201e149ddd28401c3ceb576601fbb385c0799fb8c2655d669cd01ec88a156f6f380506556e77726170060457455448090457455448",
+                  "signatures": {
+                    "test": "3044022033a8c9d83fa6ea5b2f35ac0212a36eff8121784b62b134f5c506ca408278217602200dcba9af3774cd29f0f4656882340d18d4477c1aa3ec866e9276c6cb80ce7d5c"
+                  }
+                }
+              },
+              "enums": {},
+              "fields": [
+                {
+                  "descriptor": "0001010106416d6f756e7402010203280001010115000101010101020120030a00010101020000040103020c000101010105020114040101",
+                  "param": {
+                    "version": 1,
+                    "value": {
+                      "version": 1,
+                      "type_family": "UINT",
+                      "type_size": 32,
+                      "type": "path",
+                      "abi_path": {
+                        "type": "data",
+                        "absolute": true,
+                        "elements": [
+                          {
+                            "type": "field",
+                            "identifier": "wad"
+                          }
+                        ]
+                      },
+                      "binary_path": {
+                        "version": 1,
+                        "type": "DATA",
+                        "elements": [
+                          {
+                            "type": "TUPLE",
+                            "offset": 0
+                          },
+                          {
+                            "type": "LEAF",
+                            "leaf_type": "STATIC_LEAF"
+                          }
+                        ]
+                      }
+                    },
+                    "type": "TOKEN_AMOUNT",
+                    "token": {
+                      "version": 1,
+                      "type_family": "ADDRESS",
+                      "type_size": 20,
+                      "type": "path",
+                      "abi_path": {
+                        "type": "container",
+                        "field": "to"
+                      },
+                      "binary_path": {
+                        "version": 1,
+                        "type": "CONTAINER",
+                        "value": "TO"
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      }
+    ]
+  },
+  "certificates": {
+    "nanoSP": [
+      {
+        "descriptor": {
+          "data": "01010102010211040000000212010013020002140101160400000000200863616c6c646174613002000831010b32012133210381c0821e2a14ac2546fb0b9852f37ca2789d7d76483d79217fb36f51dce1e7b4340101350103",
+          "signatures": {
+            "test": "3044022076dd2eab72e69d440d6ed8290c8c37e39f54294c23ff0f8520f836e7be07455c02201d9a8a75223c1ada1d9d00966a12ebb919d0bbf2e66f144c83fadcaa23672566"
+          }
+        }
+      }
+    ]
+  }
+}

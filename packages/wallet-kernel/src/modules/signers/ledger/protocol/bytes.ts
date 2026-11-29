@@ -2,13 +2,27 @@
  * Byte helpers shared inside the Ledger protocol module. Integers on the wire are big-endian unless
  * noted; the Bitcoin varint (scripts/ledger vectors, doc/merkle.md) is the exception.
  */
+import { secp256k1 } from "@noble/curves/secp256k1.js";
+
 import type { KeyPath } from "@qntx/wallet-chains";
 
 import { LedgerError } from "./errors.ts";
 
 export const input = (message: string): LedgerError => new LedgerError("invalid-input", message);
 
-const response = (message: string): LedgerError => new LedgerError("invalid-response", message);
+export const invalidResponse = (message: string): LedgerError =>
+  new LedgerError("invalid-response", message);
+
+export const EMPTY: Uint8Array = new Uint8Array(0);
+
+/** Validates a secp256k1 point reply and returns its compressed encoding. */
+export const secp256k1Compressed = (bytes: Uint8Array): Uint8Array => {
+  try {
+    return secp256k1.Point.fromBytes(bytes).toBytes(true);
+  } catch {
+    throw invalidResponse("the returned key is not a secp256k1 point");
+  }
+};
 
 export function u16(value: number): Uint8Array {
   const out = new Uint8Array(2);
@@ -92,7 +106,7 @@ export class Reader {
 
   private take(count: number): Uint8Array {
     if (count < 0 || this.remaining < count) {
-      throw response("response is shorter than its declared layout");
+      throw invalidResponse("response is shorter than its declared layout");
     }
     const out = this.data.subarray(this.offset, this.offset + count);
     this.offset += count;
@@ -140,7 +154,7 @@ export class Reader {
     }
     const value = this.view(8, (v) => v.getBigUint64(0, true));
     if (value > BigInt(Number.MAX_SAFE_INTEGER)) {
-      throw response("varint count does not fit in a safe integer");
+      throw invalidResponse("varint count does not fit in a safe integer");
     }
     return Number(value);
   }
@@ -151,7 +165,7 @@ export class Reader {
 
   end(): void {
     if (this.remaining !== 0) {
-      throw response("response has trailing bytes");
+      throw invalidResponse("response has trailing bytes");
     }
   }
 }

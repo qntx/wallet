@@ -4,17 +4,25 @@
  * and refs/ledgerjs-npm/hw-app-eth Apache-2.0 (utils.ts safeChunkTransaction and the EIP-712
  * def/impl ordering in modules/EIP712/{index,utils}.ts).
  */
-import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { hexToBytes, utf8ToBytes } from "@noble/hashes/utils.js";
 
 import type { KeyPath } from "@qntx/wallet-chains";
-import { evmAddressFromPublicKey } from "@qntx/wallet-chains/evm";
+import { evmAddressFromPublicKey, typedDataTypeOrder } from "@qntx/wallet-chains/evm";
 import type { TypedDataInput } from "@qntx/wallet-chains/evm";
 
+import type { LedgerBinding } from "../clear.ts";
 import type { Command, Exchange } from "./apdu.ts";
 import { transmit, transmitChunks } from "./apdu.ts";
-import { encodePath, input, Reader, u32 } from "./bytes.ts";
-import { LedgerError } from "./errors.ts";
+import {
+  EMPTY,
+  encodePath,
+  input,
+  invalidResponse,
+  Reader,
+  secp256k1Compressed,
+  u16,
+  u32,
+} from "./bytes.ts";
 
 const CLA = 0xe0;
 const INS_GET_PUBLIC_KEY = 0x02;
@@ -25,6 +33,9 @@ const INS_PROVIDE_ERC20_TOKEN_INFORMATION = 0x0a;
 const INS_SIGN_EIP_712_MESSAGE = 0x0c;
 const INS_EIP712_STRUCT_DEF = 0x1a;
 const INS_EIP712_STRUCT_IMPL = 0x1c;
+const INS_EIP712_FILTERING = 0x1e;
+const INS_PROVIDE_OPERATION_INFO = 0x26;
+const INS_PROVIDE_OPERATION_FIELD = 0x28;
 
 const P1_CONFIRM = 0x01;
 const P1_NON_CONFIRM = 0x00;
@@ -37,6 +48,7 @@ const P2_DEF_FIELD = 0xff;
 const P2_IMPL_NAME = 0x00;
 const P2_IMPL_ARRAY = 0x0f;
 const P2_IMPL_FIELD = 0xff;
+const P2_FILTER_MESSAGE_INFO = 0x0f;
 const P1_DEF_COMPLETE = 0x00;
 const P1_IMPL_PARTIAL = 0x01;
 const P1_IMPL_COMPLETE = 0x00;
@@ -58,19 +70,10 @@ const command = (ins: number, p1: number, p2: number, data: Uint8Array): Command
   data,
 });
 
-/** Validates a 65-byte uncompressed key and returns its 33-byte compressed form. */
-const secp256k1Compressed = (bytes: Uint8Array): Uint8Array => {
-  try {
-    return secp256k1.Point.fromBytes(bytes).toBytes(true);
-  } catch {
-    throw new LedgerError("invalid-response", "the returned key is not a secp256k1 point");
-  }
-};
-
 /** `r ‖ s` from a 65-byte `v ‖ r ‖ s` reply; parity is recovered when the document is assembled. */
 const rsSignature = (data: Uint8Array): Uint8Array => {
   if (data.length !== 65) {
-    throw new LedgerError("invalid-response", "signature reply is not 65 bytes");
+    throw invalidResponse("signature reply is not 65 bytes");
   }
   return data.subarray(1, 65);
 };
@@ -86,24 +89,24 @@ const publicNodeReply = (
   const reader = new Reader(data);
   const uncompressed = reader.lv();
   if (uncompressed.length !== 65 || uncompressed[0] !== 0x04) {
-    throw new LedgerError("invalid-response", "ethereum public key is not a 65-byte point");
+    throw invalidResponse("ethereum public key is not a 65-byte point");
   }
   const publicKey = secp256k1Compressed(uncompressed);
   const ascii = reader.lv();
   if (ascii.length !== 40) {
-    throw new LedgerError("invalid-response", "ethereum address is not 40 hex characters");
+    throw invalidResponse("ethereum address is not 40 hex characters");
   }
   let hexAddress: string;
   try {
     hexAddress = new TextDecoder("ascii", { fatal: true }).decode(ascii);
   } catch {
-    throw new LedgerError("invalid-response", "ethereum address is not ASCII");
+    throw invalidResponse("ethereum address is not ASCII");
   }
   const code = chainCode ? reader.bytes(32) : undefined;
   reader.end();
   const address = evmAddressFromPublicKey(uncompressed);
   if (hexAddress.toLowerCase() !== address.slice(2).toLowerCase()) {
-    throw new LedgerError("invalid-response", "the address does not match the public key");
+    throw invalidResponse("the address does not match the public key");
   }
   return { publicKey, address, ...(code === undefined ? {} : { chainCode: code }) };
 };
@@ -140,7 +143,7 @@ export async function ethPublicNode(
   );
   const { publicKey, chainCode } = publicNodeReply(data, true);
   if (chainCode === undefined) {
-    throw new LedgerError("invalid-response", "ethereum reply carries no chain code");
+    throw invalidResponse("ethereum reply carries no chain code");
   }
   return { publicKey, chainCode };
 }
@@ -257,17 +260,12 @@ const safeChunk = (path: Uint8Array, tx: Uint8Array): Uint8Array[] => {
   return chunks;
 };
 
-/** Splits `payload` into ≤255 chunks: first `P1 0x00`, continuations `P1 0x80` (apdu_constants.h). */
-const chunked = (ins: number, payload: Uint8Array): Command[] => {
+/** Splits `payload` into ≤255 chunks with caller-supplied first/continuation P1 values. */
+const chunked = (ins: number, payload: Uint8Array, first: number, more: number): Command[] => {
   const commands: Command[] = [];
   for (let offset = 0; offset < payload.length; offset += CHUNK) {
     commands.push(
-      command(
-        ins,
-        offset === 0 ? P1_FIRST : P1_MORE,
-        0x00,
-        payload.subarray(offset, offset + CHUNK),
-      ),
+      command(ins, offset === 0 ? first : more, 0x00, payload.subarray(offset, offset + CHUNK)),
     );
   }
   return commands;
@@ -313,6 +311,48 @@ export async function ethSignTransaction(
   return rsSignature(await transmitChunks(exchange, "ethereum", commands));
 }
 
+const gcsChunked = (ins: number, struct: Uint8Array): Command[] => {
+  const payload = new Uint8Array(2 + struct.length);
+  payload.set(u16(struct.length));
+  payload.set(struct, 2);
+  return chunked(ins, payload, 0x01, 0x00);
+};
+
+export async function ethSignCalldataTransaction(
+  exchange: Exchange,
+  keyPath: KeyPath,
+  unsigned: Uint8Array,
+  binding: LedgerBinding,
+): Promise<Uint8Array> {
+  const descriptor = binding.calldata;
+  if (descriptor === undefined) {
+    throw input("missing calldata descriptor");
+  }
+  const expectEmpty = async (commands: ReadonlyArray<Command>): Promise<void> => {
+    const data = await transmitChunks(exchange, "ethereum", commands);
+    if (data.length > 0) {
+      throw invalidResponse("a provisioning step returned data");
+    }
+  };
+  const chunks = safeChunk(encodePath(keyPath, MAX_PATH_DEPTH), unsigned);
+  await expectEmpty(
+    chunks.map((data, index) => command(INS_SIGN, index === 0 ? P1_FIRST : P1_MORE, 0x01, data)),
+  );
+  await expectEmpty([{ cla: 0xb0, ins: 0x06, p1: 0x0b, p2: 0x00, data: descriptor.certificate }]);
+  await expectEmpty(gcsChunked(INS_PROVIDE_OPERATION_INFO, descriptor.info));
+  for (const payload of binding.tokens) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- token slots are provisioned in order
+    await ethProvideTokenInformation(exchange, payload);
+  }
+  for (const field of descriptor.fields) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- fields are provisioned in order
+    await expectEmpty(gcsChunked(INS_PROVIDE_OPERATION_FIELD, field));
+  }
+  return rsSignature(
+    await transmit(exchange, "ethereum", command(INS_SIGN, P1_NON_CONFIRM, 0x02, EMPTY)),
+  );
+}
+
 /** `INS_08` — `path ‖ u32 length ‖ message`, streamed in ≤255-byte chunks. */
 export async function ethSignPersonalMessage(
   exchange: Exchange,
@@ -328,7 +368,11 @@ export async function ethSignPersonalMessage(
   payload.set(u32(message.length), path.length);
   payload.set(message, path.length + 4);
   return rsSignature(
-    await transmitChunks(exchange, "ethereum", chunked(INS_SIGN_PERSONAL_MESSAGE, payload)),
+    await transmitChunks(
+      exchange,
+      "ethereum",
+      chunked(INS_SIGN_PERSONAL_MESSAGE, payload, P1_FIRST, P1_MORE),
+    ),
   );
 }
 
@@ -564,7 +608,7 @@ const encodeFieldValue = (t: DestructedType, value: unknown): Uint8Array => {
  */
 const implFieldCommands = (encoded: Uint8Array): Command[] => {
   const payload = new Uint8Array(2 + encoded.length);
-  new DataView(payload.buffer).setUint16(0, encoded.length);
+  payload.set(u16(encoded.length));
   payload.set(encoded, 2);
   const commands: Command[] = [];
   for (let offset = 0; offset < payload.length; offset += CHUNK) {
@@ -581,10 +625,6 @@ const implFieldCommands = (encoded: Uint8Array): Command[] => {
   return commands;
 };
 
-/** `Object.entries` comparator matching `Object.keys(types).sort()` ordering. */
-const byTypeName = ([a]: [string, unknown], [b]: [string, unknown]): number =>
-  a < b ? -1 : a > b ? 1 : 0;
-
 /**
  * `INS_0C` full mode (`P2 0x01`) — sends all struct definitions (types sorted alphabetically, as
  * hw-app-eth does to keep the schema hash stable), then the EIP712Domain and primaryType
@@ -595,6 +635,7 @@ export async function ethSignTypedData(
   exchange: Exchange,
   keyPath: KeyPath,
   typedData: TypedDataInput,
+  binding?: LedgerBinding,
 ): Promise<Uint8Array> {
   const { types, primaryType, domain, message } = typedData;
   if (types[primaryType] === undefined) {
@@ -602,8 +643,11 @@ export async function ethSignTypedData(
   }
   const path = encodePath(keyPath, MAX_PATH_DEPTH);
   const commands: Command[] = [];
-
-  for (const [typeName, fields] of Object.entries(types).sort(byTypeName)) {
+  /* Token infos reply one byte, so they cannot ride transmitChunks' empty-reply rule; the
+     transmit loop knows them by their INS. */
+  for (const [typeName, fields] of Object.entries(types).sort(([a], [b]) =>
+    typedDataTypeOrder(a, b),
+  )) {
     commands.push(command(INS_EIP712_STRUCT_DEF, P1_DEF_COMPLETE, P2_DEF_NAME, utf8(typeName)));
     for (const field of fields) {
       commands.push(
@@ -617,7 +661,51 @@ export async function ethSignTypedData(
     }
   }
 
-  const implFields = (structName: string, value: Record<string, unknown>, depth: number): void => {
+  /* Filtering (doc/apdu.md "EIP712 FILTERING"): activation after the struct defs, message info
+     before the message impl, each filter immediately before its field's first impl APDU —
+     the device hashes the path of the field it is about to receive (eip712_v1_filtering.c). */
+  const filtering = binding?.typedData;
+  if (filtering !== undefined) {
+    commands.push(command(INS_EIP712_FILTERING, 0x00, 0x00, EMPTY));
+  }
+
+  const filterState =
+    filtering === undefined
+      ? undefined
+      : {
+          joinTokens: new Map((binding?.joinTokens ?? []).map((j) => [j.join, j.payload])),
+          sent: new Set<Uint8Array>(),
+          placed: 0,
+        };
+
+  const emitAtomic = (t: DestructedType, value: unknown, fieldPath: string | undefined): void => {
+    if (filterState !== undefined && filtering !== undefined && fieldPath !== undefined) {
+      const filter = filtering.filters.find((f) => f.path === fieldPath);
+      if (filter !== undefined) {
+        const join =
+          filter.kind === 0xfd
+            ? filter.data[0]
+            : filter.kind === 0xfe
+              ? filter.data[1 + (filter.data[0] ?? 0)]
+              : undefined;
+        const payload = join === undefined ? undefined : filterState.joinTokens.get(join);
+        if (payload !== undefined && !filterState.sent.has(payload)) {
+          filterState.sent.add(payload);
+          commands.push(command(INS_PROVIDE_ERC20_TOKEN_INFORMATION, 0x00, 0x00, payload));
+        }
+        commands.push(command(INS_EIP712_FILTERING, 0x00, filter.kind, filter.data));
+        filterState.placed += 1;
+      }
+    }
+    commands.push(...implFieldCommands(encodeFieldValue(t, value)));
+  };
+
+  const implFields = (
+    structName: string,
+    value: Record<string, unknown>,
+    depth: number,
+    prefix: string | undefined,
+  ): void => {
     if (depth > 32) {
       throw input("EIP-712 nesting exceeds the depth bound");
     }
@@ -626,11 +714,21 @@ export async function ethSignTypedData(
       throw input(`undeclared EIP-712 struct ${JSON.stringify(structName)}`);
     }
     for (const field of fields) {
-      implValue(destructType(field.type), value[field.name], depth);
+      implValue(
+        destructType(field.type),
+        value[field.name],
+        depth,
+        prefix === undefined ? undefined : `${prefix}${field.name}`,
+      );
     }
   };
 
-  const implValue = (t: DestructedType, value: unknown, depth: number): void => {
+  const implValue = (
+    t: DestructedType,
+    value: unknown,
+    depth: number,
+    fieldPath: string | undefined,
+  ): void => {
     if (t.arrays.length > 0) {
       const [level, ...rest] = t.arrays;
       if (!Array.isArray(value)) {
@@ -651,7 +749,7 @@ export async function ethSignTypedData(
         ),
       );
       for (const entry of value) {
-        implValue({ name: t.name, size: t.size, arrays: rest }, entry, depth + 1);
+        implValue({ name: t.name, size: t.size, arrays: rest }, entry, depth + 1, undefined);
       }
       return;
     }
@@ -660,10 +758,10 @@ export async function ethSignTypedData(
         throw input("EIP-712 struct field is not an object");
       }
       // Nested structs auto-descend on the device — no extra APDU (eip712_v1_parse.c).
-      implFields(t.name, value, depth + 1);
+      implFields(t.name, value, depth + 1, fieldPath === undefined ? undefined : `${fieldPath}.`);
       return;
     }
-    commands.push(...implFieldCommands(encodeFieldValue(t, value)));
+    emitAtomic(t, value, fieldPath);
   };
 
   commands.push(
@@ -674,15 +772,33 @@ export async function ethSignTypedData(
     throw input("types has no EIP712Domain");
   }
   for (const field of domainFields) {
-    implValue(destructType(field.type), domain[field.name], 0);
+    implValue(destructType(field.type), domain[field.name], 0, undefined);
   }
 
+  if (filtering !== undefined) {
+    commands.push(command(INS_EIP712_FILTERING, 0x00, P2_FILTER_MESSAGE_INFO, filtering.info));
+  }
   commands.push(command(INS_EIP712_STRUCT_IMPL, P1_IMPL_COMPLETE, P2_IMPL_NAME, utf8(primaryType)));
-  implFields(primaryType, message, 0);
+  implFields(primaryType, message, 0, filterState === undefined ? undefined : "");
+
+  if (filterState !== undefined && filterState.placed !== filtering?.filters.length) {
+    throw input("a typed-data filter path is never impl'd");
+  }
 
   commands.push(command(INS_SIGN_EIP_712_MESSAGE, P1_NON_CONFIRM, P2_EIP712_V1_IMPLEM, path));
 
-  return rsSignature(await transmitChunks(exchange, "ethereum", commands));
+  const last = commands.at(-1);
+  if (last === undefined) {
+    throw input("empty command sequence");
+  }
+  for (const cmd of commands.slice(0, -1)) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- chunks are ordered on one link
+    const data = await transmit(exchange, "ethereum", cmd);
+    if (data.length !== (cmd.ins === INS_PROVIDE_ERC20_TOKEN_INFORMATION ? 1 : 0)) {
+      throw invalidResponse("an intermediate chunk returned unexpected data");
+    }
+  }
+  return rsSignature(await transmit(exchange, "ethereum", last));
 }
 
 /**
@@ -695,7 +811,7 @@ export async function ethConfiguration(
   const data = await transmit(
     exchange,
     "ethereum",
-    command(INS_GET_APP_CONFIGURATION, 0x00, 0x00, new Uint8Array(0)),
+    command(INS_GET_APP_CONFIGURATION, 0x00, 0x00, EMPTY),
   );
   const reader = new Reader(data);
   const flags = reader.u8();

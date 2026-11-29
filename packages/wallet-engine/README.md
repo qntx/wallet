@@ -54,10 +54,13 @@ networks it serves, and the only source of prices, swap and bridge quotes and EV
 engine sends it a fresh `x-client-id` per session and per scope.
 
 `EngineOptions.ledgerDescriptors` is the Ledger clear-signing descriptor source. The default asks
-Ledger's CAL through the engine's `fetch` for a Ledger wallet's ERC-20 transfer/approve — that
-reveals the token contract and chain to Ledger. Pass `bundleDescriptorSource(bundle)` to stay
-offline, or `async () => undefined` to disable descriptors; when the source fails the engine signs
-without them and the blind-signing rule applies unchanged.
+Ledger's CAL through the engine's `fetch` — without an origin token that covers only ERC-20
+transfer/approve (`/tokens` is public); typed-data and generic-calldata descriptors need a CAL
+partner origin token (`calDescriptorSource({ fetch, originToken, targetDevice })`). Every lookup
+reveals the token contract, chain and selector context to Ledger. Pass
+`bundleDescriptorSource(bundle, { mode, targetDevice })` to stay offline, or
+`async () => undefined` to disable descriptors; when the source fails the engine signs without
+them and the blind-signing rule applies unchanged.
 
 The engine follows the wallet's lock state: unlocking opens the encrypted `EngineStore` and starts
 the selected account group; locking flushes pending writes, closes every Spark client, stops

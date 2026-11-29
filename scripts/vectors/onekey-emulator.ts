@@ -26,6 +26,7 @@ import {
   encodeTronContract,
   encodeTronRawData,
 } from "../../packages/wallet-chains/src/tron/index.ts";
+import type { PromptIntent } from "../../packages/wallet-kernel/src/modules/chains/prompt.ts";
 import type {
   DeviceIdentity,
   DeviceLink,
@@ -202,7 +203,14 @@ const recordDriverSessions = async (): Promise<void> => {
     pin: SignContext["pin"],
     identity: DeviceIdentity,
   ): { link: DeviceLink; context: SignContext } => {
-    const shown = ONEKEY_DRIVER.display(request, stage, identity, undefined);
+    const intent: PromptIntent = {
+      summary: "transfer",
+      outflows: [],
+      approvals: [],
+      fee: undefined,
+      verifiability: "full",
+    };
+    const shown = ONEKEY_DRIVER.display(request, stage, identity, undefined, intent);
     return {
       link: linkOf(session),
       context: {
@@ -211,6 +219,7 @@ const recordDriverSessions = async (): Promise<void> => {
         pin,
         display: shown === "unsupported" ? "clear" : shown,
         random: (n) => new Uint8Array(n),
+        intent,
       },
     };
   };

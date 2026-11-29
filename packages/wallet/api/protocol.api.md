@@ -970,8 +970,30 @@ type KeyInfo = {
 };
 
 // @public
+export type LedgerCalldataDescriptor = {
+    readonly certificate: Uint8Array;
+    readonly info: Uint8Array;
+    readonly fields: ReadonlyArray<Uint8Array>;
+};
+
+// @public (undocumented)
 export type LedgerDescriptors = {
     readonly tokens?: ReadonlyArray<Uint8Array>;
+    readonly typedData?: ReadonlyArray<LedgerTypedDataFilters>;
+    readonly calldata?: LedgerCalldataDescriptor;
+};
+
+// @public
+export type LedgerTypedDataFilters = {
+    readonly chainId: number;
+    readonly verifyingContract: string;
+    readonly schemaHash: string;
+    readonly info: Uint8Array;
+    readonly filters: ReadonlyArray<{
+        readonly path: string;
+        readonly kind: 0xfb | 0xfc | 0xfd | 0xfe | 0xff;
+        readonly data: Uint8Array;
+    }>;
 };
 
 // @public (undocumented)
