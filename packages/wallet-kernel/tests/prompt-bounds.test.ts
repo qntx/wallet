@@ -27,12 +27,24 @@ import type {
 } from "@qntx/wallet/protocol";
 
 import { KernelError } from "../src/errors.ts";
-import { boundChainPrompt, chainPrompt, CATALOGS } from "../src/modules/chains/prompt.ts";
+import { boundChainPrompt, chainPrompt } from "../src/modules/chains/prompt.ts";
 import type { PromptIntent } from "../src/modules/chains/prompt.ts";
+import { hyperliquidApproval } from "../src/modules/sessions/schemes/hyperliquid-l1-agent/prompt.ts";
 import { devicePromptLine } from "../src/modules/signers/prompt.ts";
 import { sparkPrompt } from "../src/modules/spark/prompt.ts";
 import type { KeystorePrompt } from "../src/platform.ts";
-import { cardPrompt, corePrompt, codePoints, PROMPT_BOUNDS, promptFits } from "../src/prompts.ts";
+import {
+  cardPrompt,
+  corePrompt,
+  codePoints,
+  exportAccountText,
+  hardwarePrompt,
+  joinLines,
+  PROMPT_BOUNDS,
+  PROMPT_LOCALES,
+  PROMPT_TABLES,
+  promptFits,
+} from "../src/prompts.ts";
 import type { CardPromptKind, CorePromptKind } from "../src/prompts.ts";
 import { createHarness } from "./harness.ts";
 import type { KernelResponse } from "./harness.ts";
@@ -44,6 +56,7 @@ const lastPrompt = (calls: ReadonlyArray<KeystoreCall>): KeystorePrompt | undefi
 
 const IOS = PROMPT_BOUNDS.ios;
 const ANDROID = PROMPT_BOUNDS.android;
+const ANDROID_TITLE = ANDROID.title ?? 0;
 const MNEMONIC =
   "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
 const TO = "0x00000000000000000000000000000000DeaDBeef";
@@ -183,18 +196,18 @@ describe("boundChainPrompt", () => {
     expect(prompt).toStrictEqual(chainPrompt("en", transfer));
   });
 
-  it.each(["en", "zh-Hans"] as const)(
+  it.each(PROMPT_LOCALES)(
     "%s: an over-line prompt becomes the blind title plus a whole-line prefix and the count line",
     (locale) => {
       const { prompt, oversize } = boundChainPrompt(locale, batch(20), IOS);
       expect(oversize).toBe(true);
-      expect(prompt.title).toBe(CATALOGS[locale].blindTitle);
+      expect(prompt.title).toBe(PROMPT_TABLES[locale].chain.blindTitle);
       const lines = prompt.description.split("\n");
       expect(lines.length).toBeLessThanOrEqual(IOS.lines);
       expect(codePoints(prompt.description)).toBeLessThanOrEqual(IOS.characters);
       const last = lines.at(-1);
       const kept = lines.length - 1;
-      expect(last).toBe(CATALOGS[locale].moreLines(20 - kept + 1));
+      expect(last).toBe(PROMPT_TABLES[locale].chain.moreLines(20 - kept + 1));
       // Kept lines are whole, verbatim, in order — never cut inside a line.
       const original = chainPrompt(locale, batch(20)).description.split("\n");
       for (let i = 0; i < kept; i++) {
@@ -215,20 +228,22 @@ describe("boundChainPrompt", () => {
     expect(oversize).toBe(true);
     expect(promptFits(prompt, { lines: 8, characters: 400 })).toBe(true);
     const lines = prompt.description.split("\n");
-    expect(lines.at(-1)).toBe(CATALOGS.en.moreLines(wide.outflows.length + 2 - lines.length));
+    expect(lines.at(-1)).toBe(
+      PROMPT_TABLES.en.chain.moreLines(wide.outflows.length + 2 - lines.length),
+    );
   });
 
   it("a title bound of exactly the blind title's width still carries the warnings", () => {
     /* `>` not `>=`: a bound that fits the blind title to the code point is a dialog that can
        still show every lead row under it — only one less must refuse. */
-    const bound = { ...IOS, title: codePoints(CATALOGS.en.blindTitle) };
+    const bound = { ...IOS, title: codePoints(PROMPT_TABLES.en.chain.blindTitle) };
     const { prompt, oversize } = boundChainPrompt("en", batch(20), bound);
     expect(oversize).toBe(true);
-    expect(prompt.title).toBe(CATALOGS.en.blindTitle);
+    expect(prompt.title).toBe(PROMPT_TABLES.en.chain.blindTitle);
   });
 
   it("a title bound one code point under the blind title refuses the dialog", () => {
-    const bound = { ...IOS, title: codePoints(CATALOGS.en.blindTitle) - 1 };
+    const bound = { ...IOS, title: codePoints(PROMPT_TABLES.en.chain.blindTitle) - 1 };
     expect(() => boundChainPrompt("en", batch(20), bound)).toThrow(
       "the prompt's warnings do not fit the dialog",
     );
@@ -252,8 +267,8 @@ describe("boundChainPrompt", () => {
     };
     const { prompt, oversize } = boundChainPrompt("en", giant, IOS);
     expect(oversize).toBe(true);
-    expect(prompt.description).toBe(CATALOGS.en.moreLines(2));
-    expect(prompt.title).toBe(CATALOGS.en.blindTitle);
+    expect(prompt.description).toBe(PROMPT_TABLES.en.chain.moreLines(2));
+    expect(prompt.title).toBe(PROMPT_TABLES.en.chain.blindTitle);
     expect(promptFits(prompt, IOS)).toBe(true);
   });
 });
@@ -275,7 +290,7 @@ describe("every fixed prompt the kernel can show fits both platform bounds", () 
     "reset",
   ];
 
-  it.each(kinds.flatMap((k) => (["en", "zh-Hans"] as const).map((l) => [k, l] as const)))(
+  it.each(kinds.flatMap((k) => PROMPT_LOCALES.map((l) => [k, l] as const)))(
     "core prompt %s (%s) fits ios and android",
     (kind, locale) => {
       const prompt = corePrompt(locale, kind);
@@ -294,7 +309,7 @@ describe("every fixed prompt the kernel can show fits both platform bounds", () 
     "card-forget-access",
   ];
 
-  it.each(cardKinds.flatMap((k) => (["en", "zh-Hans"] as const).map((l) => [k, l] as const)))(
+  it.each(cardKinds.flatMap((k) => PROMPT_LOCALES.map((l) => [k, l] as const)))(
     "card prompt %s (%s) fits ios and android",
     (kind, locale) => {
       const prompt = cardPrompt(locale, kind, ["ABCD-1234"]);
@@ -343,7 +358,7 @@ describe("every fixed prompt the kernel can show fits both platform bounds", () 
     },
   ];
 
-  it.each(sparkKinds.flatMap((s) => (["en", "zh-Hans"] as const).map((l) => [s, l] as const)))(
+  it.each(sparkKinds.flatMap((s) => PROMPT_LOCALES.map((l) => [s, l] as const)))(
     "spark approval %s (%s) fits ios and android",
     (summary, locale) => {
       const prompt = sparkPrompt(locale, summary);
@@ -353,7 +368,7 @@ describe("every fixed prompt the kernel can show fits both platform bounds", () 
   );
 
   it.each(
-    (["en", "zh-Hans"] as const).flatMap((locale) => {
+    PROMPT_LOCALES.flatMap((locale) => {
       const displays: DeviceDisplay[] = ["clear", "blind"];
       const devices: HardwareDevice[] = ["keystone"];
       return displays.flatMap((display) =>
@@ -560,13 +575,13 @@ describe("an over-long chain prompt counts as blind", () => {
     const res = await h.call("chain.sign", { request, verify: { kind: "hardware" } }, session);
     expect("err" in res).toBe(false);
     const prompt = lastPrompt(fake.calls);
-    expect(prompt?.title).toBe(CATALOGS.en.blindTitle);
+    expect(prompt?.title).toBe(PROMPT_TABLES.en.chain.blindTitle);
     const description = String(prompt?.description);
     const lines = description.split("\n");
     expect(lines.length).toBeLessThanOrEqual(IOS.lines);
     expect(codePoints(description)).toBeLessThanOrEqual(IOS.characters);
     expect(lines[0]).toBe("Network: Ethereum");
-    expect(lines.at(-1)).toBe(CATALOGS.en.moreLines(15 - lines.length));
+    expect(lines.at(-1)).toBe(PROMPT_TABLES.en.chain.moreLines(15 - lines.length));
   });
 
   it("signs the same oversize request unbounded on a host with no keystore", async () => {
@@ -725,13 +740,13 @@ describe("a bounded prompt keeps every warning row", () => {
     const res = await h.call("chain.sign", { request: req, verify: { kind: "hardware" } }, session);
     expect("err" in res).toBe(false);
     const prompt = lastPrompt(fake.calls);
-    expect(prompt?.title).toBe(CATALOGS.en.blindTitle);
+    expect(prompt?.title).toBe(PROMPT_TABLES.en.chain.blindTitle);
     const description = String(prompt?.description);
     /* The two lead rows — the partial-effects caveat and the sighash warning, the one row that
        says the signature does not bind the whole transaction — head the prompt, before every
        detail row the bound cut down. */
     const lines = description.split("\n");
-    expect(lines[0]).toBe(CATALOGS.en.otherOutflows);
+    expect(lines[0]).toBe(PROMPT_TABLES.en.chain.otherOutflows);
     expect(lines[1]).toBe(SIGHASH_WARNING);
     /* …and it is the same line the unbounded rendering carries, not a substitute. */
     const full = chainPrompt(
@@ -780,13 +795,17 @@ describe("a bounded prompt keeps every warning row", () => {
     [
       "unverified-effects caveat",
       bigIntent({ verifiability: "opaque" }),
-      [CATALOGS.en.unverifiedEffects],
+      [PROMPT_TABLES.en.chain.unverifiedEffects],
     ],
-    ["other-outflows caveat", bigIntent({ verifiability: "partial" }), [CATALOGS.en.otherOutflows]],
+    [
+      "other-outflows caveat",
+      bigIntent({ verifiability: "partial" }),
+      [PROMPT_TABLES.en.chain.otherOutflows],
+    ],
     [
       "external-inputs caveat",
       bigIntent({ verifiability: "opaque", family: "bitcoin" }),
-      [CATALOGS.en.externalInputs],
+      [PROMPT_TABLES.en.chain.externalInputs],
     ],
     [
       "solana undecoded programs caveat",
@@ -797,8 +816,8 @@ describe("a bounded prompt keeps every warning row", () => {
         programs: ["Drainer111111111111111111111111111111111"],
       }),
       [
-        CATALOGS.en.solanaPrograms("Drainer111111111111111111111111111111111"),
-        CATALOGS.en.solanaProgramsWarning,
+        PROMPT_TABLES.en.chain.solanaPrograms("Drainer111111111111111111111111111111111"),
+        PROMPT_TABLES.en.chain.solanaProgramsWarning,
       ],
     ],
     [
@@ -811,9 +830,9 @@ describe("a bounded prompt keeps every warning row", () => {
         programs: ["Drainer111111111111111111111111111111111"],
       }),
       [
-        CATALOGS.en.solanaLookupTable,
-        CATALOGS.en.solanaPrograms("Drainer111111111111111111111111111111111"),
-        CATALOGS.en.solanaProgramsWarning,
+        PROMPT_TABLES.en.chain.solanaLookupTable,
+        PROMPT_TABLES.en.chain.solanaPrograms("Drainer111111111111111111111111111111111"),
+        PROMPT_TABLES.en.chain.solanaProgramsWarning,
       ],
     ],
     [
@@ -823,7 +842,7 @@ describe("a bounded prompt keeps every warning row", () => {
         family: "tron",
         tron: { contractType: "AccountUpdateContract", expiration: 0 },
       }),
-      [CATALOGS.en.tronContract("AccountUpdateContract")],
+      [PROMPT_TABLES.en.chain.tronContract("AccountUpdateContract")],
     ],
     [
       "tron unshowable field caveat",
@@ -832,7 +851,7 @@ describe("a bounded prompt keeps every warning row", () => {
         family: "tron",
         tron: { contractType: "TransferContract", expiration: 0 },
       }),
-      [CATALOGS.en.tronField],
+      [PROMPT_TABLES.en.chain.tronField],
     ],
     [
       "tron takeover row",
@@ -854,7 +873,7 @@ describe("a bounded prompt keeps every warning row", () => {
           },
         },
       }),
-      [CATALOGS.en.tronTakeover(["TJRyWwFs9wTFGZg3JbrVriFbNfCug5tDeC"])],
+      [PROMPT_TABLES.en.chain.tronTakeover(["TJRyWwFs9wTFGZg3JbrVriFbNfCug5tDeC"])],
     ],
     [
       "solana program-authority rows",
@@ -871,10 +890,15 @@ describe("a bounded prompt keeps every warning row", () => {
         ],
       }),
       [
-        CATALOGS.en.programAuthority("Drainer111111111111111111111111111111111", true),
-        CATALOGS.en.programAuthorityAccounts("Drainer111111111111111111111111111111111", [
-          CATALOGS.en.programAuthorityMaybeYours("TokenAcc11111111111111111111111111111111"),
-        ]),
+        PROMPT_TABLES.en.chain.programAuthority("Drainer111111111111111111111111111111111", true),
+        PROMPT_TABLES.en.chain.programAuthorityAccounts(
+          "Drainer111111111111111111111111111111111",
+          [
+            PROMPT_TABLES.en.chain.programAuthorityMaybeYours(
+              "TokenAcc11111111111111111111111111111111",
+            ),
+          ],
+        ),
       ],
     ],
     [
@@ -888,7 +912,11 @@ describe("a bounded prompt keeps every warning row", () => {
           { program: "Drainer111111111111111111111111111111111", sol: false, accounts: [] },
         ],
       }),
-      [CATALOGS.en.programAuthorityUnbounded("Drainer111111111111111111111111111111111")],
+      [
+        PROMPT_TABLES.en.chain.programAuthorityUnbounded(
+          "Drainer111111111111111111111111111111111",
+        ),
+      ],
     ],
     [
       "hidden-characters message hazard",
@@ -901,7 +929,7 @@ describe("a bounded prompt keeps every warning row", () => {
         blind: "message-bytes",
         message: { kind: "text", text: `pay backdoor\u202E\n${"x\n".repeat(30)}` },
       },
-      [CATALOGS.en.textHazard["hidden-characters"]],
+      [PROMPT_TABLES.en.chain.textHazard["hidden-characters"]],
     ],
     [
       "unreadable fiat24 grant hazard",
@@ -914,7 +942,7 @@ describe("a bounded prompt keeps every warning row", () => {
         blind: "fiat24-session-grant",
         message: { kind: "text", text: `grant\n${"x\n".repeat(30)}` },
       },
-      [CATALOGS.en.fiat24Grant],
+      [PROMPT_TABLES.en.chain.fiat24Grant],
     ],
   ];
 
@@ -929,13 +957,15 @@ describe("a bounded prompt keeps every warning row", () => {
     expect(lines.at(-1)).toMatch(/^… \d+ more lines? not shown$/);
   });
 
-  it.each(Object.keys(CATALOGS.en.warnings) as IntentWarningKind[])(
+  it.each(Object.keys(PROMPT_TABLES.en.chain.warnings) as IntentWarningKind[])(
     "an oversize bounded prompt keeps a %s warning",
     (kind) => {
       const intent = bigIntent({ warnings: [{ kind, message: "50 bps" }] });
       const { prompt, oversize } = boundChainPrompt("en", intent, TIGHT);
       expect(oversize).toBe(true);
-      expect(prompt.description.split("\n")[0]).toBe(CATALOGS.en.warnings[kind]("50 bps"));
+      expect(prompt.description.split("\n")[0]).toBe(
+        PROMPT_TABLES.en.chain.warnings[kind]("50 bps"),
+      );
     },
   );
 
@@ -955,4 +985,95 @@ describe("a bounded prompt keeps every warning row", () => {
     expect(err).toBeInstanceOf(KernelError);
     expect(err.code).toBe("unsupported");
   });
+});
+
+describe("locale-generic prompt bounds", () => {
+  it("every fixed prompt title fits the android title bound in every locale", () => {
+    for (const locale of PROMPT_LOCALES) {
+      const table = PROMPT_TABLES[locale];
+      const titles: string[] = [
+        ...Object.values(table.core).map((p) => p.title),
+        ...Object.values(table.card).map((f) => f("ABCD-1234").title),
+        ...Object.values(table.hardware).map((f) => f("Ledger", 2147483647).title),
+        table.exportAccount.title,
+        ...Object.values(table.chain.titles),
+        table.chain.blindTitle,
+        table.chain.signInTitle,
+        table.chain.pmOrderTitle,
+        table.chain.fiat24SessionTitle,
+        table.hyperliquidAgent.title,
+        ...Object.values(table.spark.titles),
+      ];
+      for (const title of titles) {
+        expect(codePoints(title), `${locale}: ${title}`).toBeLessThanOrEqual(ANDROID_TITLE);
+      }
+    }
+  });
+
+  it.each(
+    PROMPT_LOCALES.flatMap((locale) =>
+      (["keystone", "ledger", "onekey"] as const).flatMap((device) =>
+        (["hardware-pair", "hardware-accounts"] as const).map(
+          (kind) => [locale, device, kind] as const,
+        ),
+      ),
+    ),
+  )(
+    "hardware prompt %s %s %s at the largest group index fits both bounds",
+    (locale, device, kind) => {
+      const prompt = hardwarePrompt(locale, kind, device, 2147483647);
+      expect(promptFits(prompt, IOS)).toBe(true);
+      expect(promptFits(prompt, ANDROID)).toBe(true);
+    },
+  );
+
+  /* The protocol caps nodes at 4: the widest export — share row, evm.account, two btc.account
+     rows and a leaf — as assembled by chains-export.test.ts's worst case. */
+  it.each(PROMPT_LOCALES)("the worst-case export prompt fits both bounds in %s", (locale) => {
+    const text = exportAccountText(locale);
+    const prompt = {
+      title: text.title,
+      description: joinLines([
+        text.share(0),
+        text.evmAccount("m/44'/60'/0'"),
+        text.btcAccount(text.btcTemplate["btc.bip84"], "Bitcoin Testnet4", 0, "m/84'/1'/0'"),
+        text.btcAccount(text.btcTemplate["btc.bip86"], "Bitcoin", 0, "m/86'/0'/0'"),
+        text.leaf("Solana", 0, "m/44'/501'/0'/0'"),
+      ]),
+    };
+    expect(promptFits(prompt, IOS)).toBe(true);
+    expect(promptFits(prompt, ANDROID)).toBe(true);
+  });
+
+  /* The accepted worst case session-approval.test.ts uses: the three-asset limits at the spent
+     whose remaining renders longest — wider sessions are refused at create, so nothing wider is
+     ever shown. */
+  it.each(PROMPT_LOCALES)(
+    "the hyperliquid agent approval at its worst accepted case fits in %s",
+    (locale) => {
+      for (const open of [false, true]) {
+        const prompt = hyperliquidApproval(
+          {
+            scope: "Mainnet",
+            name: "bot-1",
+            validUntil: Date.parse("2026-06-02T00:00:00Z"),
+            limits: {
+              notional: "1000",
+              maxLeverage: 10,
+              assets: [
+                { asset: 0, size: "1000" },
+                { asset: 1, size: "1000" },
+                { asset: 10107, size: "100000" },
+              ],
+            },
+            spent: { notional: "0.0000000000000001", size: ["0", "0", "0"] },
+          },
+          open,
+          locale,
+        );
+        expect(promptFits(prompt, IOS)).toBe(true);
+        expect(promptFits(prompt, ANDROID)).toBe(true);
+      }
+    },
+  );
 });

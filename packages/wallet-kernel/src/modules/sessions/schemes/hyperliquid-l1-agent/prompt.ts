@@ -9,7 +9,7 @@ import { decimalToUnits, unitsToDecimal } from "../../../../decimal.ts";
    platform dialog are refused at create, so this rendering is never cut. */
 import type { KeystorePrompt } from "../../../../platform.ts";
 import type { PromptLocale } from "../../../../prompts.ts";
-import { utcDate } from "../../../../prompts.ts";
+import { PROMPT_TABLES, utcDate } from "../../../../prompts.ts";
 import type { SessionApproval } from "../../scheme.ts";
 
 /* Spot asset ids start at this base — `10000 + spot index` (Hyperliquid asset-ids doc; the
@@ -49,38 +49,25 @@ export function hyperliquidApproval(
   open: boolean,
   locale: PromptLocale,
 ): KeystorePrompt {
+  const text = PROMPT_TABLES[locale].hyperliquidAgent;
   const { limits } = session;
   const day = utcDate(Math.floor(session.validUntil / 1000));
-  const lines =
-    locale === "zh-Hans"
-      ? [
-          `Hyperliquid 交易代理 "${session.name}"（${session.scope}）`,
-          `有效期至 ${day}`,
-          `买入预算：${limits.notional}（买单价格 × 数量之和，按各市场报价币计）`,
-          `最大杠杆：${limits.maxLeverage}x`,
-          ...capLines(limits, "最大数量，买与卖——永续：", "最大数量，买与卖——现货："),
-          "卖单可按交易所接受的任意价格成交",
-        ]
-      : [
-          `Hyperliquid trading agent "${session.name}" on ${session.scope}`,
-          `Valid until ${day}`,
-          `Buy budget: ${limits.notional} (sum of price × size of buys, quote currency)`,
-          `Max leverage: ${limits.maxLeverage}x`,
-          ...capLines(
-            limits,
-            "Max size, buys and sells — perp: ",
-            "Max size, buys and sells — spot: ",
-          ),
-          "Sells may fill at any price the exchange accepts",
-        ];
+  const lines = [
+    text.agent(session.name, session.scope),
+    text.validUntil(day),
+    text.budget(limits.notional),
+    text.leverage(String(limits.maxLeverage)),
+    ...capLines(limits, text.capPerp, text.capSpot),
+    text.sells,
+  ];
   if (open) {
     const left = unitsToDecimal(
       decimalToUnits(limits.notional) - decimalToUnits(session.spent.notional),
     );
-    lines.push(locale === "zh-Hans" ? `剩余买入预算：${left}` : `Remaining buy budget: ${left}`);
+    lines.push(text.remaining(left));
   }
   return {
-    title: locale === "zh-Hans" ? "批准 Hyperliquid 代理" : "Approve Hyperliquid agent",
+    title: text.title,
     description: lines.join("\n"),
   };
 }

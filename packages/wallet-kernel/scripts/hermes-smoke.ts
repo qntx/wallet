@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { build } from "vite";
 
 import { HERMES_FLAGS } from "../../../scripts/kernel-build-config.ts";
+import { corePrompt, promptLocale } from "../src/prompts.ts";
 
 // The repo does not depend on @types/bun; declare the used surface.
 declare const Bun: {
@@ -27,8 +28,15 @@ declare const Bun: {
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 
+/** Tags covering every negotiation branch; expected titles computed here on the bun side. */
+const PROMPT_TAGS = ["en-US", "zh-CN", "zh-TW", "ja-JP", "ko-KR", "es-MX"] as const;
+const EXPECTED_UNLOCK_TITLES = Object.fromEntries(
+  PROMPT_TAGS.map((tag) => [tag, corePrompt(promptLocale(tag), "unlock").title]),
+);
+
 const ENTRIES = [
   { entry: "card", marker: "HERMES_CARD_OK" },
+  { entry: "prompts", marker: "HERMES_PROMPTS_OK" },
   { entry: "ledger", marker: "HERMES_LEDGER_OK" },
   { entry: "keystone", marker: "HERMES_KEYSTONE_OK" },
   { entry: "onekey", marker: "HERMES_ONEKEY_OK" },
@@ -48,6 +56,10 @@ async function main(): Promise<number> {
       await build({
         configFile: false,
         logLevel: "warn",
+        define: {
+          __QNTX_PROMPT_TAGS: JSON.stringify([...PROMPT_TAGS]),
+          __QNTX_EXPECTED_UNLOCK_TITLES: JSON.stringify(EXPECTED_UNLOCK_TITLES),
+        },
         build: {
           lib: {
             entry: resolve(root, `tests/hermes/${entry}.ts`),
