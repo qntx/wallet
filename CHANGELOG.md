@@ -36,6 +36,12 @@ is bounded to HTTPS gateways, eight fetches, ten seconds and 256 KiB per resolut
 
 ### Fixed
 
+- `@qntx/wallet-engine/apps/hyperliquid`: `modify` and `batchModify` carry the original order's
+  cloid onto the replacement (numeric oids cost one `orderStatus` read; an unknown or non-open
+  order is refused `invalid-input` before signing). After a modify, `orderStatus` by cloid still
+  answers the original canceled order; use the replacement's new oid or `openOrders` instead. A
+  lost or unreadable `batchModify` now stays `unknown` with its cloid without cloid
+  reconciliation, since the original order still rests under that cloid until the modify lands.
 - `@qntx/wallet-engine`: Sepolia sends use ENS coin type 60 instead of a chain-specific coin type.
 - `@qntx/wallet-engine`: legacy `.sol` names are refused during SNS's SRS migration; use the
   corresponding `.sns` name.
