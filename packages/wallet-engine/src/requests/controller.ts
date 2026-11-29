@@ -33,6 +33,7 @@ import { TOKEN_SYMBOL_MAX, isAscii, safeDecimals, safeDisplayText } from "../dis
 import { errorMessage } from "../errors.ts";
 import type { EngineLogger } from "../events.ts";
 import { networkById } from "../networks/registry.ts";
+import { feeCheck } from "../payments/action.ts";
 import type { PreparedSparkAction, SparkDisplay, SparkResult } from "../payments/action.ts";
 import { preparePay } from "../payments/pay.ts";
 import type { PayParams } from "../payments/pay.ts";
@@ -201,6 +202,16 @@ export type SparkExitInput = {
   readonly speed?: "FAST" | "MEDIUM" | "SLOW";
 };
 
+/** Refunds one unclaimed static-deposit UTXO to a bitcoin address through the L1 chain. */
+export type SparkDepositRefundInput = {
+  readonly method: "spark-deposit-refund";
+  readonly account: SparkAccountRef;
+  readonly txid: string;
+  readonly vout: number;
+  readonly address: string;
+  readonly fee?: "slow" | "normal" | "fast";
+};
+
 /**
  * A NIP-07 `signEvent` that the policy sends through the pipeline: no factor on approval (Nostr
  * events are not per-event verifiable, WD-065); the display is the kind, a short content preview
@@ -299,7 +310,8 @@ export type RequestInput =
   | SolanaSignInput
   | BitcoinSignInput
   | SparkDepositInput
-  | SparkExitInput;
+  | SparkExitInput
+  | SparkDepositRefundInput;
 
 /** `approve` of a `nostr-sign` request: the signed event. */
 export type NostrSignResult = {
@@ -1199,6 +1211,42 @@ export class RequestController extends Controller<RequestControllerState> {
       );
       return this.sparkBuilt(input.account, action, address);
     }
+    if (input.method === "spark-deposit-refund") {
+      const quote = await this.options.spark.quoteDepositRefund(input.account, {
+        txid: input.txid,
+        vout: input.vout,
+        address: input.address,
+        ...(input.fee === undefined ? {} : { fee: input.fee }),
+      });
+      const display: SparkDisplay = {
+        family: "spark",
+        network: input.account.network,
+        kind: "deposit-refund",
+        amountSats: quote.amountSats,
+        feeSats: quote.feeSats,
+        receiver: input.address,
+        outpoint: `${input.txid}:${input.vout}`,
+      };
+      const action: PreparedSparkAction = {
+        display,
+        checks: feeCheck(quote.amountSats, quote.feeSats),
+        staleReason: () => undefined,
+        execute: async (spark, verify, commit) => {
+          const refund = await spark.refundDeposit(input.account, {
+            txid: input.txid,
+            vout: input.vout,
+            address: input.address,
+            feeRateSatPerVbyte: quote.feeRateSatPerVbyte,
+            amountSats: quote.amountSats,
+            feeSats: quote.feeSats,
+            verify,
+            commit,
+          });
+          return { kind: "deposit-refund", txid: refund.txid };
+        },
+      };
+      return this.sparkBuilt(input.account, action);
+    }
     if (input.method === "evm-sign") {
       const { kind } = input.request;
       if (input.origin !== undefined && kind === "evm.fiat24-session") {
@@ -1634,7 +1682,7 @@ export class RequestController extends Controller<RequestControllerState> {
   ): Promise<TrackedTransaction>;
   async approve(
     id: string,
-    method: "pay" | "zap" | "spark-exit",
+    method: "pay" | "zap" | "spark-exit" | "spark-deposit-refund",
     options?: ApproveOptions,
   ): Promise<SparkResult>;
   async approve(
@@ -2069,7 +2117,8 @@ export class RequestController extends Controller<RequestControllerState> {
     if (display.kind === "lightning") {
       return [];
     }
-    const family = display.kind === "exit" ? "bitcoin" : "spark";
+    const family =
+      display.kind === "exit" || display.kind === "deposit-refund" ? "bitcoin" : "spark";
     const receiver = normalizeAddress(family, display.receiver) ?? display.receiver;
     // A spark-exit pays the wallet's own fresh receive address — self is never a recipient.
     if (self !== undefined && comparable(family, receiver) === comparable(family, self)) {

@@ -142,7 +142,8 @@ export type RequestMethod =
   | "solana-sign"
   | "bitcoin-sign"
   | "spark-deposit"
-  | "spark-exit";
+  | "spark-exit"
+  | "spark-deposit-refund";
 
 /** A Solana chain account the `solana-sign` request signs for. */
 export type SolanaAccount = {

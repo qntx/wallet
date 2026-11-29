@@ -27,10 +27,11 @@ import type { VerifyFactor } from "@qntx/wallet";
 import type { SparkAccountRef, SparkApproveIntent, SparkNetwork } from "@qntx/wallet/protocol";
 import type { SparkSigner } from "@qntx/wallet/spark";
 
+import type { Esplora } from "../chains/bitcoin.ts";
 import { Controller } from "../controller.ts";
 import type { EngineLogger } from "../events.ts";
 import type { EngineStore, EngineCollection } from "../store/port.ts";
-import { SparkDepositClaimer } from "./deposits.ts";
+import { SparkDeposits } from "./deposits.ts";
 import type { SparkDeposit } from "./deposits.ts";
 import { categorize, SparkControllerError } from "./errors.ts";
 import { encodePaymentNote, parsePaymentNote } from "./notes.ts";
@@ -91,7 +92,7 @@ export type SparkControllerOptions = {
   readonly logger: EngineLogger;
   readonly setTimer: (ms: number, fn: () => void) => () => void;
   readonly createClient: SparkClientFactory;
-  readonly rawTransaction: (network: SparkNetwork, txid: string) => Promise<Uint8Array>;
+  readonly l1: (network: SparkNetwork) => Esplora;
   readonly depositMaxFee: (amountSats: number) => number;
 };
 
@@ -173,7 +174,7 @@ export class SparkController extends Controller<SparkControllerState> {
   private readonly accounts = new Map<string, SparkAccountRef>();
   private readonly clients = new Map<string, SparkClient>();
   private readonly ledgers = new Map<string, SparkPaymentLedger>();
-  private readonly claimers = new Map<string, SparkDepositClaimer>();
+  private readonly depositServices = new Map<string, SparkDeposits>();
   private readonly recentSeq = new Map<string, number>();
   private readonly tokensSeq = new Map<string, number>();
   private readonly aborts = new Map<string, AbortController>();
@@ -229,8 +230,8 @@ export class SparkController extends Controller<SparkControllerState> {
     this.clients.delete(k);
     this.ledgers.get(k)?.stop();
     this.ledgers.delete(k);
-    this.claimers.get(k)?.stop();
-    this.claimers.delete(k);
+    this.depositServices.get(k)?.stop();
+    this.depositServices.delete(k);
     this.update((s) => {
       if (!(k in s.accounts)) {
         return s;
@@ -250,13 +251,13 @@ export class SparkController extends Controller<SparkControllerState> {
     for (const ledger of this.ledgers.values()) {
       ledger.stop();
     }
-    for (const claimer of this.claimers.values()) {
-      claimer.stop();
+    for (const deposits of this.depositServices.values()) {
+      deposits.stop();
     }
     this.aborts.clear();
     this.clients.clear();
     this.ledgers.clear();
-    this.claimers.clear();
+    this.depositServices.clear();
     this.engineStore = undefined;
     await Promise.resolve();
     this.update((s) =>
@@ -298,9 +299,11 @@ export class SparkController extends Controller<SparkControllerState> {
       });
       this.ledgers.set(k, ledger);
       void ledger.load();
-      const claimer = new SparkDepositClaimer({
+      const deposits = new SparkDeposits({
         client,
-        rawTransaction: async (txid) => this.options.rawTransaction(ref.network, txid),
+        collection: this.engineStore.collection(`spark-deposit-refunds:${k}`),
+        l1: () => this.options.l1(ref.network),
+        network: ref.network,
         maxFee: this.options.depositMaxFee,
         setTimer: this.options.setTimer,
         logger: this.options.logger,
@@ -321,8 +324,9 @@ export class SparkController extends Controller<SparkControllerState> {
           void this.refreshRecent(k, client);
         },
       });
-      this.claimers.set(k, claimer);
-      claimer.start();
+      this.depositServices.set(k, deposits);
+      void deposits.load();
+      deposits.start();
       const abort = new AbortController();
       this.aborts.set(k, abort);
       // The initial sync lives in the event loop's catch-up pass: a transient failure at
@@ -373,7 +377,7 @@ export class SparkController extends Controller<SparkControllerState> {
           void this.refreshTokens(k, client);
           // Every catch-up also asks the operator about open payments and unclaimed deposits.
           void this.ledgers.get(k)?.reconcile();
-          void this.claimers.get(k)?.scan();
+          void this.depositServices.get(k)?.scan();
           const iterator = client.events(signal)[Symbol.asyncIterator]();
           let open = true;
           while (open) {
@@ -534,15 +538,15 @@ export class SparkController extends Controller<SparkControllerState> {
   private connection(ref: SparkAccountRef): {
     readonly client: SparkClient;
     readonly ledger: SparkPaymentLedger;
-    readonly claimer: SparkDepositClaimer;
+    readonly deposits: SparkDeposits;
   } {
     const client = this.clients.get(key(ref));
     const ledger = this.ledgers.get(key(ref));
-    const claimer = this.claimers.get(key(ref));
-    if (client === undefined || ledger === undefined || claimer === undefined) {
+    const deposits = this.depositServices.get(key(ref));
+    if (client === undefined || ledger === undefined || deposits === undefined) {
       throw new SparkControllerError("internal", "account is not connected");
     }
-    return { client, ledger, claimer };
+    return { client, ledger, deposits };
   }
 
   /**
@@ -1137,11 +1141,59 @@ export class SparkController extends Controller<SparkControllerState> {
     params: { readonly txid: string; readonly vout: number; readonly maxFeeSats: number },
   ): Promise<void> {
     await this.guarded(async () => {
-      await this.connection(ref).claimer.claim(
+      await this.connection(ref).deposits.claim(
         { txid: params.txid, vout: params.vout },
         params.maxFeeSats,
       );
     });
+  }
+
+  /** Quotes a static-deposit refund against the operator's fresh unclaimed-UTXO listing. */
+  async quoteDepositRefund(
+    ref: SparkAccountRef,
+    params: {
+      readonly txid: string;
+      readonly vout: number;
+      readonly address: string;
+      readonly fee?: "slow" | "normal" | "fast";
+    },
+  ): Promise<{
+    readonly utxoSats: number;
+    readonly amountSats: number;
+    readonly feeSats: number;
+    readonly feeRateSatPerVbyte: number;
+  }> {
+    return this.guarded(async () => this.connection(ref).deposits.quoteRefund(params));
+  }
+
+  /** Signs a static-deposit refund through an onchain approval, then broadcasts it on L1. */
+  async refundDeposit(
+    ref: SparkAccountRef,
+    params: {
+      readonly txid: string;
+      readonly vout: number;
+      readonly address: string;
+      readonly feeRateSatPerVbyte: number;
+      readonly amountSats: number;
+      readonly feeSats: number;
+      readonly verify: VerifyFactor;
+      readonly commit: () => void;
+    },
+  ): Promise<{ readonly txid: string }> {
+    return this.guarded(async () =>
+      this.connection(ref).deposits.refund(params, async () =>
+        this.options.spark.approve({
+          account: ref,
+          intent: {
+            kind: "onchain",
+            address: params.address,
+            amountSats: params.amountSats,
+            maxFeeSats: params.feeSats,
+          },
+          verify: params.verify,
+        }),
+      ),
+    );
   }
 
   /**

@@ -205,7 +205,10 @@ function rig(
   };
   const approvals: unknown[] = [];
   const c = new SparkController({
-    rawTransaction: async () => Promise.reject(new Error("no raw transaction")),
+    l1: () => ({
+      get: async () => Promise.reject(new Error("no l1")),
+      post: async () => Promise.reject(new Error("no l1")),
+    }),
     depositMaxFee: () => 5000,
     setTimer: (ms, fn) => {
       if (ms < RECONCILE_BASE_MS) {

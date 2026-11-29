@@ -69,6 +69,16 @@ function world() {
     },
     withdraw: async (_r: unknown, p: unknown) => record("withdraw", p),
     sendToken: async (_r: unknown, p: unknown) => record("sendToken", p),
+    quoteDepositRefund: async (_r: unknown, p: unknown) => {
+      calls.push({ method: "quoteDepositRefund", params: p });
+      await Promise.resolve();
+      return { utxoSats: 1000, amountSats: 900, feeSats: 100, feeRateSatPerVbyte: 1 };
+    },
+    refundDeposit: async (_r: unknown, p: unknown) => {
+      calls.push({ method: "refundDeposit", params: p });
+      await Promise.resolve();
+      return { txid: "aa".repeat(32) };
+    },
     createInvoice: async (_r: unknown, p: unknown) => {
       calls.push({ method: "createInvoice", params: p });
       await Promise.resolve();
@@ -492,5 +502,66 @@ describe("Spark requests", () => {
     ).catch(() => undefined);
     expect(w.calls.map((c) => c.method)).toStrictEqual(["createInvoice"]);
     expect(JSON.stringify(w.calls[0]?.params)).not.toContain("verify");
+  });
+});
+
+describe("Spark deposit refund requests", () => {
+  it("prepares, approves and logs a refund once even under a concurrent approve", async () => {
+    const w = world();
+    await w.requests.init();
+    const depositTxid = "11".repeat(32);
+    const address = "bcrt1p6rxklt0fj70uncxvx57cup4z9apavkw0p8y0jzvrf6qydr62l9nqd94jkz";
+    const request = await w.requests.prepare({
+      method: "spark-deposit-refund",
+      account: REF,
+      txid: depositTxid,
+      vout: 1,
+      address,
+      fee: "fast",
+    });
+    expect(request).toMatchObject({
+      method: "spark-deposit-refund",
+      stage: "awaiting-approval",
+      verification: "verified",
+      checks: [],
+      display: {
+        family: "spark",
+        network: "regtest",
+        kind: "deposit-refund",
+        amountSats: 900,
+        feeSats: 100,
+        receiver: address,
+        outpoint: `${depositTxid}:1`,
+      },
+    });
+    expect(request.risk).toStrictEqual([{ code: "first-recipient", level: "warning" }]);
+    expect(w.calls[0]).toStrictEqual({
+      method: "quoteDepositRefund",
+      params: { txid: depositTxid, vout: 1, address, fee: "fast" },
+    });
+    const first = w.requests.approve(request.id, "spark-deposit-refund", approval(request, VERIFY));
+    const second = w.requests.approve(
+      request.id,
+      "spark-deposit-refund",
+      approval(request, VERIFY),
+    );
+    await expect(second).rejects.toThrow("not awaiting approval");
+    await expect(first).resolves.toStrictEqual({ kind: "deposit-refund", txid: "aa".repeat(32) });
+    expect(w.calls.filter((call) => call.method === "refundDeposit")).toHaveLength(1);
+    expect(w.calls.at(-1)).toStrictEqual({
+      method: "refundDeposit",
+      params: {
+        txid: depositTxid,
+        vout: 1,
+        address,
+        feeRateSatPerVbyte: 1,
+        amountSats: 900,
+        feeSats: 100,
+        verify: VERIFY,
+        commit: expect.any(Function),
+      },
+    });
+    const [entry] = await w.requests.signLog();
+    expect(entry).toMatchObject({ outcome: "submitted", summary: "deposit-refund 900" });
   });
 });

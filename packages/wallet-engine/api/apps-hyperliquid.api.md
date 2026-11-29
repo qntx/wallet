@@ -1525,7 +1525,7 @@ class RequestController extends Controller<RequestControllerState> {
     constructor(options: RequestControllerOptions);
     approve(id: string, method: ChainRequestMethod | "spark-deposit", options?: ApproveOptions): Promise<TrackedTransaction>;
     // (undocumented)
-    approve(id: string, method: "pay" | "zap" | "spark-exit", options?: ApproveOptions): Promise<SparkResult>;
+    approve(id: string, method: "pay" | "zap" | "spark-exit" | "spark-deposit-refund", options?: ApproveOptions): Promise<SparkResult>;
     // (undocumented)
     approve(id: string, method: "evm-sign" | "tron-sign", options?: ApproveOptions): Promise<TrackedTransaction | SignatureResult | SignedTransactionResult>;
     // (undocumented)
@@ -1596,10 +1596,10 @@ type RequestControllerState = {
 };
 
 // @public (undocumented)
-type RequestInput = ChainRequestInput | PayInput | ZapInput | EvmSignInput | TronSignInput | NostrSignInput | WeblnInvoiceInput | WatchAssetInput | SolanaSignInput | BitcoinSignInput | SparkDepositInput | SparkExitInput;
+type RequestInput = ChainRequestInput | PayInput | ZapInput | EvmSignInput | TronSignInput | NostrSignInput | WeblnInvoiceInput | WatchAssetInput | SolanaSignInput | BitcoinSignInput | SparkDepositInput | SparkExitInput | SparkDepositRefundInput;
 
 // @public (undocumented)
-type RequestMethod = ChainRequestMethod | "pay" | "zap" | "evm-sign" | "tron-sign" | "evm-delegation" | "evm-batch" | "nostr-sign" | "webln-invoice" | "watch-asset" | "solana-sign" | "bitcoin-sign" | "spark-deposit" | "spark-exit";
+type RequestMethod = ChainRequestMethod | "pay" | "zap" | "evm-sign" | "tron-sign" | "evm-delegation" | "evm-batch" | "nostr-sign" | "webln-invoice" | "watch-asset" | "solana-sign" | "bitcoin-sign" | "spark-deposit" | "spark-exit" | "spark-deposit-refund";
 
 // @public (undocumented)
 type RequestOrigin = {
@@ -1853,6 +1853,17 @@ class SparkController extends Controller<SparkControllerState> {
         verify: VerifyFactor;
         commit: () => void;
     }): Promise<SparkTransfer>;
+    quoteDepositRefund(ref: SparkAccountRef, params: {
+        readonly txid: string;
+        readonly vout: number;
+        readonly address: string;
+        readonly fee?: "slow" | "normal" | "fast";
+    }): Promise<{
+        readonly utxoSats: number;
+        readonly amountSats: number;
+        readonly feeSats: number;
+        readonly feeRateSatPerVbyte: number;
+    }>;
     quoteExit(ref: SparkAccountRef, params: {
         address: string;
         amountSats: number;
@@ -1863,6 +1874,18 @@ class SparkController extends Controller<SparkControllerState> {
     }>;
     // (undocumented)
     receiveAddress(ref: SparkAccountRef): Promise<string | undefined>;
+    refundDeposit(ref: SparkAccountRef, params: {
+        readonly txid: string;
+        readonly vout: number;
+        readonly address: string;
+        readonly feeRateSatPerVbyte: number;
+        readonly amountSats: number;
+        readonly feeSats: number;
+        readonly verify: VerifyFactor;
+        readonly commit: () => void;
+    }): Promise<{
+        readonly txid: string;
+    }>;
     // (undocumented)
     registerLightningAddress(ref: SparkAccountRef, params: {
         serverUrl: string;
@@ -1916,7 +1939,7 @@ type SparkControllerOptions = {
     readonly logger: EngineLogger;
     readonly setTimer: (ms: number, fn: () => void) => () => void;
     readonly createClient: SparkClientFactory;
-    readonly rawTransaction: (network: SparkNetwork_2, txid: string) => Promise<Uint8Array>;
+    readonly l1: (network: SparkNetwork_2) => Esplora;
     readonly depositMaxFee: (amountSats: number) => number;
 };
 
@@ -1931,6 +1954,13 @@ type SparkDeposit = {
     readonly vout: number;
     readonly amountSats?: number;
     readonly errorCategory?: string;
+    readonly refund?: {
+        readonly state: SparkDepositRefundState;
+        readonly address: string;
+        readonly amountSats: number;
+        readonly feeSats: number;
+        readonly txid?: string;
+    };
 };
 
 // @public
@@ -1942,6 +1972,19 @@ type SparkDepositInput = {
     readonly fee: PrepareParams["fee"];
     readonly inputs?: ReadonlyArray<string>;
 };
+
+// @public
+type SparkDepositRefundInput = {
+    readonly method: "spark-deposit-refund";
+    readonly account: SparkAccountRef;
+    readonly txid: string;
+    readonly vout: number;
+    readonly address: string;
+    readonly fee?: "slow" | "normal" | "fast";
+};
+
+// @public (undocumented)
+type SparkDepositRefundState = "signing" | "signed" | "broadcast" | "confirmed" | "failed";
 
 // @public
 type SparkDepositTag = {
@@ -1967,6 +2010,14 @@ type SparkDisplay = {
     readonly tokenIdentifier: string;
     readonly amount: string;
     readonly receiver: string;
+} | {
+    readonly family: "spark";
+    readonly network: SparkNetwork;
+    readonly kind: "deposit-refund";
+    readonly amountSats: number;
+    readonly feeSats: number;
+    readonly receiver: string;
+    readonly outpoint: string;
 };
 
 // @public
@@ -2011,6 +2062,9 @@ type SparkResult = {
 } | {
     readonly kind: "token";
     readonly transactionHash: string;
+} | {
+    readonly kind: "deposit-refund";
+    readonly txid: string;
 } |
 /**
 * The commit response was lost and the payment may have gone out: `payment` is its open record,

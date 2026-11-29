@@ -2551,7 +2551,7 @@ export class RequestController extends Controller<RequestControllerState> {
     constructor(options: RequestControllerOptions);
     approve(id: string, method: ChainRequestMethod | "spark-deposit", options?: ApproveOptions): Promise<TrackedTransaction>;
     // (undocumented)
-    approve(id: string, method: "pay" | "zap" | "spark-exit", options?: ApproveOptions): Promise<SparkResult>;
+    approve(id: string, method: "pay" | "zap" | "spark-exit" | "spark-deposit-refund", options?: ApproveOptions): Promise<SparkResult>;
     // (undocumented)
     approve(id: string, method: "evm-sign" | "tron-sign", options?: ApproveOptions): Promise<TrackedTransaction | SignatureResult | SignedTransactionResult>;
     // (undocumented)
@@ -2630,10 +2630,10 @@ export class RequestEndedError extends Error {
 }
 
 // @public (undocumented)
-export type RequestInput = ChainRequestInput | PayInput | ZapInput | EvmSignInput | TronSignInput | NostrSignInput | WeblnInvoiceInput | WatchAssetInput | SolanaSignInput | BitcoinSignInput | SparkDepositInput | SparkExitInput;
+export type RequestInput = ChainRequestInput | PayInput | ZapInput | EvmSignInput | TronSignInput | NostrSignInput | WeblnInvoiceInput | WatchAssetInput | SolanaSignInput | BitcoinSignInput | SparkDepositInput | SparkExitInput | SparkDepositRefundInput;
 
 // @public (undocumented)
-export type RequestMethod = ChainRequestMethod | "pay" | "zap" | "evm-sign" | "tron-sign" | "evm-delegation" | "evm-batch" | "nostr-sign" | "webln-invoice" | "watch-asset" | "solana-sign" | "bitcoin-sign" | "spark-deposit" | "spark-exit";
+export type RequestMethod = ChainRequestMethod | "pay" | "zap" | "evm-sign" | "tron-sign" | "evm-delegation" | "evm-batch" | "nostr-sign" | "webln-invoice" | "watch-asset" | "solana-sign" | "bitcoin-sign" | "spark-deposit" | "spark-exit" | "spark-deposit-refund";
 
 // @public (undocumented)
 export type RequestOrigin = {
@@ -3065,6 +3065,17 @@ export class SparkController extends Controller<SparkControllerState> {
         verify: VerifyFactor;
         commit: () => void;
     }): Promise<SparkTransfer>;
+    quoteDepositRefund(ref: SparkAccountRef, params: {
+        readonly txid: string;
+        readonly vout: number;
+        readonly address: string;
+        readonly fee?: "slow" | "normal" | "fast";
+    }): Promise<{
+        readonly utxoSats: number;
+        readonly amountSats: number;
+        readonly feeSats: number;
+        readonly feeRateSatPerVbyte: number;
+    }>;
     quoteExit(ref: SparkAccountRef, params: {
         address: string;
         amountSats: number;
@@ -3075,6 +3086,18 @@ export class SparkController extends Controller<SparkControllerState> {
     }>;
     // (undocumented)
     receiveAddress(ref: SparkAccountRef): Promise<string | undefined>;
+    refundDeposit(ref: SparkAccountRef, params: {
+        readonly txid: string;
+        readonly vout: number;
+        readonly address: string;
+        readonly feeRateSatPerVbyte: number;
+        readonly amountSats: number;
+        readonly feeSats: number;
+        readonly verify: VerifyFactor;
+        readonly commit: () => void;
+    }): Promise<{
+        readonly txid: string;
+    }>;
     // (undocumented)
     registerLightningAddress(ref: SparkAccountRef, params: {
         serverUrl: string;
@@ -3136,7 +3159,7 @@ export type SparkControllerOptions = {
     readonly logger: EngineLogger;
     readonly setTimer: (ms: number, fn: () => void) => () => void;
     readonly createClient: SparkClientFactory;
-    readonly rawTransaction: (network: SparkNetwork_2, txid: string) => Promise<Uint8Array>;
+    readonly l1: (network: SparkNetwork_2) => Esplora;
     readonly depositMaxFee: (amountSats: number) => number;
 };
 
@@ -3151,6 +3174,13 @@ export type SparkDeposit = {
     readonly vout: number;
     readonly amountSats?: number;
     readonly errorCategory?: string;
+    readonly refund?: {
+        readonly state: SparkDepositRefundState;
+        readonly address: string;
+        readonly amountSats: number;
+        readonly feeSats: number;
+        readonly txid?: string;
+    };
 };
 
 // @public
@@ -3162,6 +3192,19 @@ export type SparkDepositInput = {
     readonly fee: PrepareParams["fee"];
     readonly inputs?: ReadonlyArray<string>;
 };
+
+// @public
+export type SparkDepositRefundInput = {
+    readonly method: "spark-deposit-refund";
+    readonly account: SparkAccountRef;
+    readonly txid: string;
+    readonly vout: number;
+    readonly address: string;
+    readonly fee?: "slow" | "normal" | "fast";
+};
+
+// @public (undocumented)
+export type SparkDepositRefundState = "signing" | "signed" | "broadcast" | "confirmed" | "failed";
 
 // @public
 export type SparkDepositTag = {
@@ -3187,6 +3230,14 @@ export type SparkDisplay = {
     readonly tokenIdentifier: string;
     readonly amount: string;
     readonly receiver: string;
+} | {
+    readonly family: "spark";
+    readonly network: SparkNetwork;
+    readonly kind: "deposit-refund";
+    readonly amountSats: number;
+    readonly feeSats: number;
+    readonly receiver: string;
+    readonly outpoint: string;
 };
 
 // @public
@@ -3238,6 +3289,9 @@ export type SparkResult = {
 } | {
     readonly kind: "token";
     readonly transactionHash: string;
+} | {
+    readonly kind: "deposit-refund";
+    readonly txid: string;
 } |
 /**
 * The commit response was lost and the payment may have gone out: `payment` is its open record,
@@ -4036,7 +4090,7 @@ export type WalletEngine = {
     readonly bitcoinWallet: Pick<BitcoinWalletHandler, "handle" | "subscribe">;
     readonly tronWallet: Pick<TronWalletHandler, "handle" | "subscribe">;
     readonly phishing: HostController<PhishingController, "check" | "sync" | "trust" | "untrust">;
-    readonly spark: HostController<SparkController, "history" | "accountBalance" | "archivePayment" | "receiveAddress" | "createInvoice" | "depositAddress" | "claimDeposit" | "paymentStatus" | "quoteExit" | "registerLightningAddress" | "unregisterLightningAddress">;
+    readonly spark: HostController<SparkController, "history" | "accountBalance" | "archivePayment" | "receiveAddress" | "createInvoice" | "depositAddress" | "claimDeposit" | "quoteDepositRefund" | "paymentStatus" | "quoteExit" | "registerLightningAddress" | "unregisterLightningAddress">;
     readonly accounts: HostController<AccountTreeController, "imported" | "addGroup" | "addGroups" | "renameWallet" | "renameGroup" | "setHidden" | "select" | "bind" | "unbind" | "bindingOf" | "discoverSpark" | "discoverGroups" | "refreshTotals">;
     readonly watch: {
         readonly add: (input: {

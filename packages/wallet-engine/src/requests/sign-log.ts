@@ -75,6 +75,7 @@ const METHODS: ReadonlySet<unknown> = new Set([
   "bitcoin-sign",
   "spark-deposit",
   "spark-exit",
+  "spark-deposit-refund",
 ]);
 const OUTCOMES: ReadonlySet<unknown> = new Set([
   "submitted",

@@ -40411,7 +40411,7 @@ zoo`.split("\n"));
 	var SATS = "sats";
 	var SIGHASH_SINGLE_ANYONECANPAY = 131;
 	var OP_RETURN = 106;
-	/** BIP-341-style pay-to-anchor script: OP_1 followed by the two bytes 0x4e73. */
+	/** The pay-to-anchor (P2A) output script: OP_1 pushing the two bytes 0x4e73. */
 	var P2A_ANCHOR_SCRIPT = Uint8Array.of(81, 2, 78, 115);
 	/** Bitcoin Core `CScript::IsUnspendable`: OP_RETURN first, or over MAX_SCRIPT_SIZE. */
 	var MAX_SCRIPT_SIZE = 1e4;
