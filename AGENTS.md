@@ -58,6 +58,8 @@
   `hyperliquid-l1-agent` scheme is 16 384 B by owner decision of 2026-11-22.
 - The application share of the native kernel bundle stays within the budgets enforced by
   `scripts/check-kernel-budget.ts` (run by `bun run lint`); raising one needs a recorded decision.
+  The signers module budget is 318 000 B by owner decision of 2026-11-29 (raised from 309 000 B
+  for Ledger clear signing: EIP-712 filters and generic calldata descriptors).
 - Starting at the first production release (1.0), persisted user data — the vault image, the
   backup envelope, the engine store — is never discarded by an upgrade: every persisted-format
   change from then on ships a one-step, tested forward upgrade from the previous released
