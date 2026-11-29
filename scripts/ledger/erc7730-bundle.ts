@@ -14,9 +14,8 @@ import { secp256k1 } from "@noble/curves/secp256k1.js";
 import { sha224, sha256 } from "@noble/hashes/sha2.js";
 
 import apps from "./apps.json" with { type: "json" };
-import pins from "./erc7730.json" with { type: "json" };
-
 import { ensureClone } from "./clone.ts";
+import pins from "./erc7730.json" with { type: "json" };
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const cache = resolve(root, ".cache/ledger");
