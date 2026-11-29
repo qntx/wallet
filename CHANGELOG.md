@@ -9,21 +9,6 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ## [Unreleased]
 
-### Added
-
-- Ledger clear signing for ERC-20 `transfer` and `approve`: a `sign` hardware operation may carry
-  `descriptors` (`LedgerDescriptors`), Ledger-signed token descriptors the host fetched. The kernel
-  forwards one only when it binds to the decoded request — same chain, the token contract is
-  `tx.to`, zero value, exact `transfer`/`approve` calldata, and the built-in token table's symbol
-  and decimals when the token is listed — and the Ethereum app verifies its signature and renders
-  the call ("Send 1.234567 USDC", "Approve Unlimited USDC") with "Blind signing" off. A descriptor
-  that does not bind is dropped and the blind-signing rule applies unchanged.
-- `@qntx/wallet/hardware`: `calDescriptorSource` (Ledger's CAL at `LEDGER_CAL_URL`; injected
-  `fetch`, 5 s total timeout, 64 KiB response bound, optional `originToken`) and
-  `bundleDescriptorSource` (offline, host-supplied).
-- `@qntx/wallet-engine`: `EngineOptions.ledgerDescriptors`. The default asks CAL through the
-  engine's `fetch` for a Ledger wallet's ERC-20 transfer/approve — revealing the token contract and
-  chain to Ledger — and signs without descriptors when the source fails.
 Wallet-owned sends can now be addressed by ENS and SNS names. Resolution is cross-checked against
 independent chain endpoints, primary-name lookups are verified by a fresh forward resolution, and a
 named recipient is resolved again at approval so a changed answer can never be signed. ENS CCIP-Read
@@ -47,6 +32,19 @@ is bounded to HTTPS gateways, eight fetches, ten seconds and 256 KiB per resolut
 
 ### Added
 
+- Ledger clear signing for ERC-20 `transfer` and `approve`: a `sign` hardware operation may carry
+  `descriptors` (`LedgerDescriptors`), Ledger-signed token descriptors the host fetched. The kernel
+  forwards one only when it binds to the decoded request — same chain, the token contract is
+  `tx.to`, zero value, exact `transfer`/`approve` calldata, and the built-in token table's symbol
+  and decimals when the token is listed — and the Ethereum app verifies its signature and renders
+  the call ("Send 1.234567 USDC", "Approve Unlimited USDC") with "Blind signing" off. A descriptor
+  that does not bind is dropped and the blind-signing rule applies unchanged.
+- `@qntx/wallet/hardware`: `calDescriptorSource` (Ledger's CAL at `LEDGER_CAL_URL`; injected
+  `fetch`, 5 s total timeout, 64 KiB response bound, optional `originToken`) and
+  `bundleDescriptorSource` (offline, host-supplied).
+- `@qntx/wallet-engine`: `EngineOptions.ledgerDescriptors`. The default asks CAL through the
+  engine's `fetch` for a Ledger wallet's ERC-20 transfer/approve — revealing the token contract and
+  chain to Ledger — and signs without descriptors when the source fails.
 - `@qntx/wallet-engine`: `names.lookup` returns verified ENSIP-19 primary names, including L2
   primary names through the Universal Resolver when the chain's reverse resolver is available.
 - `@qntx/wallet-engine`: SNS `.sns` forward and reverse resolution reads Solana mainnet RPC
