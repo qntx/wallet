@@ -992,6 +992,7 @@ const REQUEST_METHODS = {
   "spark-deposit": "no-recipient",
   "spark-exit": "no-recipient",
   "spark-deposit-refund": "assessed",
+  "spark-unilateral-exit": "no-recipient",
 } satisfies Record<RequestInput["method"], "assessed" | "no-recipient">;
 
 type RecipientSlots<T extends Record<string, Slot>> = keyof {
@@ -1013,6 +1014,7 @@ const SPARK_SLOTS = {
   exit: "bitcoin",
   lightning: "none",
   "deposit-refund": "bitcoin",
+  "unilateral-exit": "none",
 } satisfies Record<SparkDisplay["kind"], "spark" | "bitcoin" | "none">;
 
 const AMT = { asset: "0xasset", amount: "1" };
@@ -1556,6 +1558,7 @@ describe("spark displays are assessed on their receiver's family", () => {
       exit: "bitcoin",
       lightning: "none",
       "deposit-refund": "bitcoin",
+      "unilateral-exit": "none",
     });
   });
 

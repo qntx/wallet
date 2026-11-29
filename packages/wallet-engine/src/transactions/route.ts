@@ -112,6 +112,17 @@ export type SparkDepositTag = {
   readonly network: SparkNetwork;
 };
 
+/** Display tag for a child paying the fee of one pre-signed Spark unilateral-exit transaction. */
+export type SparkExitTag = {
+  readonly walletId: string;
+  readonly groupIndex: number;
+  readonly network: SparkNetwork;
+  readonly leafId: string;
+  readonly parentTxid: string;
+  /** The pre-signed parent transaction hex, needed to rebroadcast the package. */
+  readonly parent: string;
+};
+
 export type TrackedTransaction = {
   readonly id: string;
   readonly family: "evm" | "solana" | "bitcoin" | "tron";
@@ -158,6 +169,8 @@ export type TrackedTransaction = {
   readonly parentId?: string;
   /** Set on a bitcoin transaction funding the wallet's own Spark account. */
   readonly sparkDeposit?: SparkDepositTag;
+  /** Set on the CPFP child of a Spark unilateral-exit package. */
+  readonly sparkExit?: SparkExitTag;
   /**
    * Absent: the tracker may rebroadcast the persisted bytes while the network does not know them.
    * `false`: recovered from a broadcast whose outcome never settled — it may have been refused — so
@@ -448,6 +461,8 @@ export type PreparedRequest = {
   readonly risk?: ReadonlyArray<RiskFinding>;
   /** The TRON fee quote — the intent's fee field carries only `fee_limit`. */
   readonly tronFee?: TronFeeQuote;
+  /** Bitcoin anchor-child builds: the exact reserved change address their output pays. */
+  readonly changeAddress?: string;
   /** Absent when the request is not simulated (replacements, Bitcoin). */
   readonly simulation?: SimulationOutcome;
   /** Re-runs the same simulated call at approval; absent when there is nothing to re-run. */

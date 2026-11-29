@@ -33,6 +33,7 @@ import type {
   SendParams,
   SignResult,
   SparkDepositTag,
+  SparkExitTag,
   TrackedTransaction,
   TxBlock,
   TxState,
@@ -219,6 +220,15 @@ const isSparkDeposit = (v: unknown): v is SparkDepositTag =>
   typeof v["groupIndex"] === "number" &&
   (v["network"] === "mainnet" || v["network"] === "regtest");
 
+const isSparkExit = (v: unknown): v is SparkExitTag =>
+  isObject(v) &&
+  typeof v["walletId"] === "string" &&
+  typeof v["groupIndex"] === "number" &&
+  (v["network"] === "mainnet" || v["network"] === "regtest") &&
+  typeof v["leafId"] === "string" &&
+  typeof v["parentTxid"] === "string" &&
+  typeof v["parent"] === "string";
+
 const isIntent = (v: unknown): v is DisplayIntent =>
   isObject(v) &&
   typeof v["summary"] === "string" &&
@@ -255,6 +265,7 @@ const decode = (
     btc,
     tron,
     sparkDeposit,
+    sparkExit,
     submittedAt,
     error,
   } = parsed;
@@ -309,6 +320,7 @@ const decode = (
           return {};
         })()),
     ...(isSparkDeposit(sparkDeposit) ? { sparkDeposit } : {}),
+    ...(isSparkExit(sparkExit) ? { sparkExit } : {}),
     submittedAt,
     error: typeof error === "string" ? error : undefined,
   };
@@ -635,6 +647,44 @@ export class TransactionController extends Controller<TransactionControllerState
     });
   }
 
+  /**
+   * Internal entry for Spark unilateral exits: builds the v3 anchor child for one pre-signed
+   * parent.
+   */
+  async prepareAnchorChild(
+    params: {
+      readonly walletId: string;
+      readonly groupIndex: number;
+      readonly network: string;
+      readonly parent: Uint8Array;
+      readonly fee?: "slow" | "normal" | "fast";
+      readonly replaces?: string;
+      readonly sparkExit: SparkExitTag;
+    },
+    requestId: string,
+  ): Promise<PreparedRequest> {
+    if (this.locked) {
+      throw new Error("transactions require an unlocked vault");
+    }
+    return this.bitcoinRoute.prepareSparkExitChild(
+      this.routeCtx(),
+      {
+        account: {
+          kind: "hd",
+          walletId: params.walletId,
+          groupIndex: params.groupIndex,
+          template: "btc.bip84",
+        },
+        network: params.network,
+        parentTransaction: [...params.parent].map((b) => b.toString(16).padStart(2, "0")).join(""),
+        ...(params.fee === undefined ? {} : { fee: params.fee }),
+        ...(params.replaces === undefined ? {} : { replaces: params.replaces }),
+        sparkExit: params.sparkExit,
+      },
+      requestId,
+    );
+  }
+
   /** The group's next unused `btc.bip84` receive address on a bitcoin `network`. */
   async nextReceiveAddress(
     walletId: string,
@@ -915,6 +965,9 @@ export class TransactionController extends Controller<TransactionControllerState
     const old = this.getState().txs[input.txId];
     if (old === undefined) {
       throw new Error(`unknown transaction ${input.txId}`);
+    }
+    if (old.sparkExit !== undefined) {
+      throw new Error("bump it through spark-unilateral-exit");
     }
     if (old.state !== "pending" && old.state !== "submitted") {
       throw new Error(`cannot ${input.method} a ${old.state} transaction`);

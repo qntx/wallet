@@ -579,6 +579,42 @@ describe("a Bitcoin replacement after a restart", () => {
     ).rejects.toThrow(/build record/);
   });
 
+  it("generic speed-up, cancel and cpfp refuse a spark unilateral-exit child", async () => {
+    const w = world();
+    w.fund(1, 50_000);
+    const first = await w.boot();
+    const txA = await w.send(first, 10_000n, "req-a");
+    const persisted = await w.persistedTx(first.backing, txA.id);
+    await createMemoryEngineStore(first.backing)
+      .collection("transactions")
+      .put(
+        txA.id,
+        new TextEncoder().encode(
+          JSON.stringify({
+            ...persisted,
+            sparkExit: {
+              walletId: "w",
+              groupIndex: 0,
+              network: "mainnet",
+              leafId: "leaf-1",
+              parentTxid: "aa".repeat(32),
+              parent: "aa",
+            },
+          }),
+        ),
+      );
+    const second = await w.boot(first.backing);
+    await expect(
+      second.ctl.prepareReplacement({ method: "speed-up", txId: txA.id }, "req-b"),
+    ).rejects.toThrow("bump it through spark-unilateral-exit");
+    await expect(
+      second.ctl.prepareReplacement({ method: "cancel", txId: txA.id }, "req-c"),
+    ).rejects.toThrow("bump it through spark-unilateral-exit");
+    await expect(
+      second.ctl.prepareReplacement({ method: "cpfp", txId: txA.id, feeRate: 50 }, "req-d"),
+    ).rejects.toThrow("bump it through spark-unilateral-exit");
+  });
+
   it("a cancel refuses when the inputs cannot pay the cancel fee", async () => {
     const w = world();
     w.fund(1, 50_000);

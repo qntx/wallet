@@ -505,7 +505,7 @@ const armedCosignCovered = async (
   if (cosign === undefined || signer === undefined || outflow.leaves.length !== 1) {
     return false;
   }
-  const leaf = outflow.leaves[0];
+  const [leaf] = outflow.leaves;
   const [staticDepositKey] = await signer.publicKeys([{ type: "static-deposit", index: 0 }]);
   return (
     leaf !== undefined &&

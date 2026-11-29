@@ -330,6 +330,8 @@ export type WalletEngine = {
     | "depositAddress"
     | "claimDeposit"
     | "quoteDepositRefund"
+    | "quoteExitSweep"
+    | "planUnilateralExit"
     | "paymentStatus"
     | "quoteExit"
     | "registerLightningAddress"

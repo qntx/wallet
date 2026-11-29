@@ -733,13 +733,15 @@ describe("decode + verifiability", () => {
     // btc-signer's PSBT input validator rejects an empty final witness as a malformed PSBT field,
     // although the extracted transaction's empty witness stack is exactly what P2A needs. Set the
     // already-parsed in-memory input directly; nothing is serialized back to PSBT after this.
-    (tx as unknown as { inputs: Array<{ finalScriptWitness?: Uint8Array[] }> }).inputs[1]!
-      .finalScriptWitness = [];
+    (
+      tx as unknown as { inputs: Array<{ finalScriptWitness?: Uint8Array[] }> }
+    ).inputs[1]!.finalScriptWitness = [];
     tx.finalizeIdx(0);
     // inputStatus also treats the empty array as unfinalized. Extraction itself serializes it
     // correctly, so the test overrides only the finality probe of this in-memory object.
     const mutable = tx as unknown as { inputStatus: (index: number) => string };
     const inputStatus = mutable.inputStatus.bind(tx);
+    // oxlint-disable-next-line vitest/no-conditional-in-test -- the probe override special-cases only the anchor input
     mutable.inputStatus = (index) => (index === 1 ? "finalized" : inputStatus(index));
     const raw = tx.extract();
     const extracted = Transaction.fromRaw(raw, {

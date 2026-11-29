@@ -2,7 +2,7 @@ import { hex } from "@scure/base";
 import { Transaction } from "@scure/btc-signer";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { bitcoinAddressScript, SparkInputError } from "@qntx/spark";
+import { bitcoinAddressScript, SparkInputError, SparkRequestError } from "@qntx/spark";
 import type { SparkClient, SparkEvent, StaticDepositUtxo } from "@qntx/spark";
 import type { SparkAccountRef } from "@qntx/wallet/protocol";
 
@@ -74,6 +74,7 @@ function fakeDeposits() {
   const postCalls: string[] = [];
   let postError: EsploraError | undefined;
   let refundMode: "correct" | "wrong-amount" | "extra-output" | "wrong-outpoint" = "correct";
+  let refundError: Error | undefined;
   let listingError: Error | undefined;
   let claimGate: Promise<void> | undefined;
   const fake = {
@@ -94,6 +95,9 @@ function fakeDeposits() {
     },
     setRefundMode(mode: typeof refundMode): void {
       refundMode = mode;
+    },
+    setRefundError(error: Error | undefined): void {
+      refundError = error;
     },
     add(tx: DepositTx, vout = 0): void {
       all.push({ tx, vout });
@@ -154,6 +158,9 @@ function fakeDeposits() {
         }) => {
           refundCalls.push(options);
           await Promise.resolve();
+          if (refundError !== undefined) {
+            throw refundError;
+          }
           const row = all.find(({ tx, vout }) => tx.txid === options.txid && vout === options.vout);
           if (row === undefined) {
             throw new Error("unknown deposit");
@@ -194,13 +201,18 @@ function fakeDeposits() {
         }
         return hex.encode(row.tx.raw);
       }
+      const fullTx = /^\/tx\/([0-9a-f]+)$/.exec(path);
+      if (fullTx?.[1] !== undefined) {
+        const value = statuses.get(fullTx[1]);
+        if (value !== undefined) {
+          return { status: value };
+        }
+        throw new EsploraError(`esplora ${path}: 404`, false);
+      }
       const status = /^\/tx\/([0-9a-f]+)\/status$/.exec(path);
       if (status?.[1] !== undefined) {
-        const value = statuses.get(status[1]);
-        if (value !== undefined) {
-          return value;
-        }
-        throw new EsploraError(`esplora ${path}: 400`, false);
+        // Real providers answer this even for unknown txids; existence must never be inferred here.
+        return statuses.get(status[1]) ?? { confirmed: false };
       }
       throw new Error(`unexpected esplora get ${path}`);
     },
@@ -636,6 +648,33 @@ describe("SparkDeposits refunds", () => {
       expect(r.states.at(-1)?.[0]?.refund?.state).toBe("failed");
     },
   );
+
+  it("a definite refund input error marks failed and the next scan claims the deposit", async () => {
+    const a = depositTx(42, 10_000);
+    const r = claimerRig();
+    r.fake.add(a);
+    const error = new SparkInputError("refundStatic: output is below dust");
+    r.fake.setRefundError(error);
+    const quote = await r.claimer.quoteRefund({ txid: a.txid, vout: 0, address: REFUND_ADDRESS });
+    await expect(r.claimer.refund(refundParams(a, quote), noopApprove)).rejects.toBe(error);
+    await r.claimer.scan();
+    expect(r.fake.claimCalls).toHaveLength(1);
+    expect(r.fake.claimed.has(`${a.txid}:0`)).toBe(true);
+    expect(r.states.at(-1)).toStrictEqual([]);
+  });
+
+  it("a refund request error stays signing and blocks claiming", async () => {
+    const a = depositTx(43, 10_000);
+    const r = claimerRig();
+    r.fake.add(a);
+    const error = new SparkRequestError("operator unavailable", { code: "unavailable" });
+    r.fake.setRefundError(error);
+    const quote = await r.claimer.quoteRefund({ txid: a.txid, vout: 0, address: REFUND_ADDRESS });
+    await expect(r.claimer.refund(refundParams(a, quote), noopApprove)).rejects.toBe(error);
+    await r.claimer.scan();
+    expect(r.fake.claimCalls).toHaveLength(0);
+    expect(r.states.at(-1)?.[0]?.refund?.state).toBe("signing");
+  });
 
   it("a transient broadcast failure stays signed and the next scan rebroadcasts", async () => {
     const a = depositTx(35, 10_000);

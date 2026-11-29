@@ -2,15 +2,17 @@ import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
 import { Transaction } from "@scure/btc-signer";
 import * as z from "zod/mini";
 
-import { bitcoinAddressScript } from "@qntx/spark";
+import { bitcoinAddressScript, SparkInputError } from "@qntx/spark";
 import type {
   SparkClient,
   StaticDepositClaimResult,
+  StaticDepositRefund,
   StaticDepositUtxo,
   SparkNetwork,
 } from "@qntx/spark";
+import { WalletError } from "@qntx/wallet";
 
-import { feeTiers, EsploraError } from "../chains/bitcoin.ts";
+import { dustLimit, esploraTransactionStatus, feeTiers, EsploraError } from "../chains/bitcoin.ts";
 import type { Esplora } from "../chains/bitcoin.ts";
 import type { EngineLogger } from "../events.ts";
 import { feeCap, validFeeCap } from "../fee-cap.ts";
@@ -133,22 +135,6 @@ export function outputAmount(rawTx: Uint8Array, txid: string, vout: number): num
   }
   return Number(amount);
 }
-
-const isWitnessProgram = (script: Uint8Array): boolean => {
-  const [first, programLength] = script;
-  return (
-    script.length >= 4 &&
-    script.length <= 42 &&
-    (first === 0x00 || (first !== undefined && first >= 0x51 && first <= 0x60)) &&
-    programLength !== undefined &&
-    programLength >= 2 &&
-    script.length === 2 + programLength
-  );
-};
-
-/** Bitcoin Core's dust rule at 3 sat/vB, same as @qntx/spark core/bitcoin/cpfp.ts dustLimit. */
-export const staticRefundDustLimit = (script: Uint8Array): number =>
-  3 * (8 + 1 + script.length + (isWitnessProgram(script) ? 67 : 148));
 
 const destinationScript = (address: string, network: SparkNetwork): Uint8Array => {
   try {
@@ -372,7 +358,7 @@ export class SparkDeposits {
     }
     const feeSats = rate * STATIC_REFUND_VBYTES;
     const amountSats = utxoSats - feeSats;
-    const dust = staticRefundDustLimit(script);
+    const dust = dustLimit(script);
     if (amountSats < dust) {
       throw new SparkControllerError(
         "insufficient-funds",
@@ -472,13 +458,25 @@ export class SparkDeposits {
       record = await this.save(record);
       params.commit();
       const rawTx = await this.rawFor(params);
-      const signed = await this.options.client.deposits.refundStatic({
-        txid: params.txid,
-        vout: params.vout,
-        destinationAddress: params.address,
-        feeRateSatPerVbyte: params.feeRateSatPerVbyte,
-        rawTx,
-      });
+      let signed: StaticDepositRefund;
+      try {
+        signed = await this.options.client.deposits.refundStatic({
+          txid: params.txid,
+          vout: params.vout,
+          destinationAddress: params.address,
+          feeRateSatPerVbyte: params.feeRateSatPerVbyte,
+          rawTx,
+        });
+      } catch (error) {
+        if (error instanceof SparkInputError || error instanceof WalletError) {
+          record = await this.save({
+            ...record,
+            state: "failed",
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+        throw error;
+      }
       try {
         this.validateRefundTransaction(signed.transaction, signed.txid, params);
       } catch (error) {
@@ -525,14 +523,15 @@ export class SparkDeposits {
       if (error.transient) {
         return record;
       }
-      let known = false;
+      let known: boolean;
       try {
-        await this.options.l1().get(`/tx/${record.refundTxid}/status`);
-        known = true;
+        known =
+          (await esploraTransactionStatus(this.options.l1(), record.refundTxid)) !== undefined;
       } catch (statusError) {
         if (statusError instanceof EsploraError && statusError.transient) {
           return record;
         }
+        throw statusError;
       }
       if (known) {
         return this.save({ ...record, state: "broadcast" });
@@ -546,7 +545,7 @@ export class SparkDeposits {
       await this.save({ ...record, state: "failed", error: "refund record is missing its txid" });
       return;
     }
-    const status = await this.options.l1().get(`/tx/${record.refundTxid}/status`);
+    const status = await esploraTransactionStatus(this.options.l1(), record.refundTxid);
     if (isObject(status) && status["confirmed"] === true) {
       await this.save({ ...record, state: "confirmed" });
     }

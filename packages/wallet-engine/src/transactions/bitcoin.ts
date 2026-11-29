@@ -1,7 +1,10 @@
 /** Bitcoin route: scan → coin-select → PSBT → sign → broadcast, plus esplora status poll. */
 import { hex } from "@scure/base";
 import { Address, OutScript, Transaction } from "@scure/btc-signer";
+import { RawTx } from "@scure/btc-signer/script.js";
+import { inputBeforeSign } from "@scure/btc-signer/transaction.js";
 
+import { buildCpfpChild } from "@qntx/spark";
 import { ChainError } from "@qntx/wallet-chains";
 import {
   changeScanReach,
@@ -25,6 +28,8 @@ import {
   EsploraError,
   estimateVsize,
   feeTiers,
+  esploraTransactionStatus,
+  INPUT_VBYTES,
   selectableUtxos,
 } from "../chains/bitcoin.ts";
 import type { BtcUtxo, Esplora } from "../chains/bitcoin.ts";
@@ -50,6 +55,7 @@ import type { BroadcastVerdict, SignedBroadcast } from "./broadcast.ts";
 import { failTx, includedPoll, newId, replacementStaleReason } from "./route.ts";
 import type {
   PrepareParams,
+  SparkExitTag,
   PreparedRequest,
   RouteContext,
   SendParams,
@@ -136,16 +142,19 @@ const esploraBroadcast = (
 });
 
 /** True when the endpoint knows `txid`; a 4xx is "not known", anything else is rethrown. */
-const esploraKnows = async (es: Esplora, txid: string): Promise<boolean> => {
-  try {
-    await es.get(`/tx/${txid}/status`);
-    return true;
-  } catch (error) {
-    if (error instanceof EsploraError && !error.transient) {
-      return false;
-    }
-    throw error;
+const esploraKnows = async (es: Esplora, txid: string): Promise<boolean> =>
+  (await esploraTransactionStatus(es, txid)) !== undefined;
+
+/** Bitcoin Core `submitpackage` accepts a package only when its top-level message is success. */
+export const sparkPackageError = (answer: unknown): string | undefined => {
+  if (!isObject(answer)) {
+    return "malformed submitpackage response";
   }
+  if (answer["package_msg"] !== "success") {
+    const detail = JSON.stringify(answer).slice(0, 300);
+    return `submitpackage failed: ${detail}`;
+  }
+  return undefined;
 };
 
 /**
@@ -275,6 +284,7 @@ export const ownBitcoinTxids = (
     Object.values(txs).flatMap((t) =>
       t.family === "bitcoin" &&
       t.btc !== undefined &&
+      t.sparkExit === undefined &&
       t.hash !== undefined &&
       (t.state === "submitted" || t.state === "pending" || t.state === "confirmed")
         ? [t.hash]
@@ -434,7 +444,7 @@ const bindChange = (psbt: Uint8Array, built: SpendContext, address: string): Uin
 const BITCOIN_FINAL_CONFIRMATIONS = 6;
 
 /**
- * Esplora `/tx/:txid/status` → the inclusion block, `undefined` when the status carries no
+ * Esplora `/tx/:txid` embedded status → the inclusion block, `undefined` when the status carries no
  * well-formed `block_hash`/`block_height` (unconfirmed or a degraded answer).
  */
 const statusBlock = (status: unknown): TxBlock | undefined => {
@@ -482,7 +492,7 @@ const recheck = async (
 ): Promise<TxPoll | undefined> => {
   let status: unknown;
   try {
-    status = await es.get(`/tx/${hash}/status`);
+    status = await esploraTransactionStatus(es, hash);
   } catch (error) {
     if (!(error instanceof EsploraError) || error.transient) {
       throw error;
@@ -564,8 +574,8 @@ export const createBitcoinRoute = (): BitcoinRoute => {
   const unseen = new Map<string, { since: number; attempt: number; next: number }>();
 
   /**
-   * Esplora `/tx/:txid/status` → `included` on a confirmed status (final once six blocks sit on
-   * top), `waiting` while a note changes — `stuck` once neither endpoint has known it for
+   * Esplora `/tx/:txid` embedded status → `included` on a confirmed status (final once six blocks
+   * sit on top), `waiting` while a note changes — `stuck` once neither endpoint has known it for
    * {@link STUCK_AFTER_MS}, never terminal — or `undefined` to keep polling. While the endpoint
    * does not know the transaction (and no live replacement explains why) its persisted bytes are
    * rebroadcast with backoff. A confirmed transaction whose block left the chain answers
@@ -580,13 +590,8 @@ export const createBitcoinRoute = (): BitcoinRoute => {
     if (tx.block !== undefined) {
       return recheck(tx, tx.hash, tx.block, es);
     }
-    let status: unknown;
-    try {
-      status = await es.get(`/tx/${tx.hash}/status`);
-    } catch (error) {
-      if (!(error instanceof EsploraError) || error.transient) {
-        throw error;
-      }
+    const status = await esploraTransactionStatus(es, tx.hash);
+    if (status === undefined) {
       return pollUnseen(ctx, tx, tx.hash, es);
     }
     unseen.delete(tx.id);
@@ -654,7 +659,11 @@ export const createBitcoinRoute = (): BitcoinRoute => {
       now >= watch.next &&
       conflict !== "unconfirmed"
     ) {
-      await es.post("/tx", tx.raw).catch(() => undefined);
+      const [path, body] =
+        tx.sparkExit === undefined
+          ? ["/tx", tx.raw]
+          : ["/txs/package", JSON.stringify([tx.sparkExit.parent, tx.raw])];
+      await es.post(path, body).catch(() => undefined);
       watch.next = now + Math.min(RESUBMIT_BASE_MS * 2 ** watch.attempt, RESUBMIT_MAX_MS);
       watch.attempt += 1;
     }
@@ -931,7 +940,7 @@ export const createBitcoinRoute = (): BitcoinRoute => {
     }
   };
 
-  /** Esplora `/tx/:txid/status` → terminal state or `undefined` to keep polling. */
+  /** Esplora `/tx/:txid` embedded status → terminal state or `undefined` to keep polling. */
 
   /**
    * Builds the approval-ready request for a replacement or CPFP child. `held` are the extra outputs
@@ -1407,6 +1416,370 @@ export const createBitcoinRoute = (): BitcoinRoute => {
   };
 
   /**
+   * Builds the fee-paying v3 child for one pre-signed zero-fee Spark exit transaction. Funding is
+   * restricted to confirmed spendable account UTXOs; the parent's zero-value P2A anchor is the
+   * child's last input and is never in the sign list. The child is broadcast with its parent as a
+   * package, never alone.
+   */
+  const prepareSparkExitChild = async (
+    ctx: RouteContext,
+    params: {
+      readonly account: AccountRef;
+      readonly network: string;
+      readonly parentTransaction: string;
+      readonly fee?: "slow" | "normal" | "fast";
+      readonly replaces?: string;
+      readonly sparkExit: SparkExitTag;
+    },
+    requestId: string,
+  ): Promise<PreparedRequest> => {
+    const { account, network } = params;
+    if (account.kind !== "hd") {
+      throw new ChainError("unsupported", "imported keys cannot sign bitcoin transactions");
+    }
+    const template =
+      (["btc.bip44", "btc.bip49", "btc.bip84", "btc.bip86"] as const).find(
+        (x) => x === account.template,
+      ) ?? "btc.bip84";
+    if (template !== "btc.bip84" && template !== "btc.bip86") {
+      throw new Error("spark unilateral exits require a segwit account");
+    }
+    const es = ctx.options.networks.esplora(network);
+    const frozen = new Set(
+      bitcoinFrozen.frozenOf(`${account.walletId}:${String(account.groupIndex)}:${network}`),
+    );
+    const built = await accountContext(
+      ctx,
+      { walletId: account.walletId, groupIndex: account.groupIndex, template },
+      network,
+      frozen,
+    );
+    const parentBytes = hex.decode(params.parentTransaction);
+    const parent = Transaction.fromRaw(parentBytes, {
+      allowUnknownInputs: true,
+      allowUnknownOutputs: true,
+      disableScriptCheck: true,
+    });
+    if (parent.id !== params.sparkExit.parentTxid) {
+      throw new Error("the spark exit transaction bytes do not match their txid");
+    }
+    const feeTier = params.fee ?? "normal";
+    const quotes = await feeTiers(es);
+    const quote = quotes.find((q) => q.tier === feeTier) ?? quotes[1];
+    if (quote === undefined) {
+      throw new Error("no fee quote");
+    }
+    const rate = quote.satPerByte;
+    const independent = ctx.options.networks.independentEsplora(network);
+    const flags: Array<RequestCheckCode | undefined> = [
+      independent.kind === "unavailable" ? "reads-unverified" : undefined,
+    ];
+    if (independent.kind === "available") {
+      try {
+        const others = await feeTiers(independent.client);
+        const fastest = others.find((q) => q.tier === "fast");
+        flags.push(
+          fastest === undefined
+            ? "reads-unverified"
+            : exceedsNetworkCap(BigInt(Math.ceil(rate)), BigInt(Math.ceil(fastest.satPerByte)))
+              ? "fee-above-network"
+              : undefined,
+        );
+      } catch {
+        flags.push("reads-unverified");
+      }
+    }
+    const replacement = params.replaces === undefined ? undefined : ctx.txs()[params.replaces];
+    if (
+      params.replaces !== undefined &&
+      (replacement === undefined ||
+        (replacement.state !== "submitted" && replacement.state !== "pending") ||
+        replacement.btc === undefined ||
+        replacement.sparkExit?.leafId !== params.sparkExit.leafId ||
+        replacement.sparkExit.parentTxid !== params.sparkExit.parentTxid)
+    ) {
+      throw new Error("the transaction being bumped is not this exit's live child");
+    }
+    const candidates = built.spendable
+      .filter((u) => u.height > 0 && !isHeld(`${u.txid}:${u.vout}`))
+      .sort((a, b) => a.value - b.value);
+    if (replacement === undefined && candidates.length === 0) {
+      throw new Error("insufficient confirmed utxo to fee-bump the exit transaction");
+    }
+    const change = changeAddressOf(built.changeChain, built.mark, changeTaken(ctx));
+    const net = bitcoinNetwork(network);
+    const changeScript = scriptPubKey(change.address, net.params);
+    reservedChange.set(requestId, change.address);
+    let picked: ReadonlyArray<BtcUtxo> = [];
+    let child:
+      | { readonly psbt: Uint8Array; readonly feeSats: number; readonly vsize: number }
+      | undefined;
+    const buildChild = (fundingUtxos: ReadonlyArray<BtcUtxo>) =>
+      buildCpfpChild({
+        parent: parentBytes,
+        funding: fundingUtxos.map((u) => ({
+          txid: u.txid,
+          vout: u.vout,
+          script: built.scriptOf(u),
+          amountSats: u.value,
+          signedInputVbytes: INPUT_VBYTES[template],
+        })),
+        changeScript,
+        feeRateSatPerVbyte: rate,
+      });
+    const replacementBtc = replacement?.btc;
+    try {
+      if (replacement !== undefined && replacementBtc !== undefined) {
+        picked = replacementBtc.inputs.map((u) => ({
+          ...u,
+          status: "confirmed" as const,
+          height: 1,
+        }));
+        child = buildChild(picked);
+      } else {
+        let lastError: unknown;
+        for (const utxo of candidates) {
+          picked = [...picked, utxo];
+          try {
+            child = buildChild(picked);
+            break;
+          } catch (error) {
+            child = undefined;
+            lastError = error;
+          }
+        }
+        if (child === undefined && lastError !== undefined) {
+          if (lastError instanceof Error) {
+            throw lastError;
+          }
+          throw new Error("cpfp child build failed");
+        }
+      }
+      if (child === undefined) {
+        throw new Error("insufficient confirmed utxo to fee-bump the exit transaction");
+      }
+      if (replacementBtc !== undefined && child.feeSats < replacementBtc.fee + child.vsize) {
+        throw new Error(
+          `replacement fee ${child.feeSats} must be at least ${replacementBtc.fee + child.vsize} sats`,
+        );
+      }
+      const keys = picked.map((u) => `${u.txid}:${u.vout}`);
+      for (const key of keys) {
+        reserved.set(key, requestId);
+      }
+
+      const txP = Transaction.fromPSBT(child.psbt, {
+        allowUnknownInputs: true,
+        allowUnknownOutputs: true,
+        disableScriptCheck: true,
+      });
+      const fundingInputs = bitcoin.toInputs(
+        picked,
+        built.fp,
+        built.pathOf,
+        built.pubkeyOf,
+        built.scriptOf,
+        template,
+      );
+      if (txP.inputsLength !== fundingInputs.length + 1) {
+        throw new Error("spark cpfp child input count mismatch");
+      }
+      const fundingRaws =
+        template === "btc.bip84" ? await fetchRawTxes(es, picked) : new Map<string, Uint8Array>();
+      for (const [index, input] of fundingInputs.entries()) {
+        const utxo = picked[index];
+        const raw = utxo === undefined ? undefined : fundingRaws.get(utxo.txid);
+        txP.updateInput(index, raw === undefined ? input : { ...input, nonWitnessUtxo: raw });
+      }
+      // The anchor must prove its zero-value prevout through the parent's full transaction: the
+      // kernel's anchor-aware decoder otherwise correctly treats it as an opaque external input.
+      txP.updateInput(txP.inputsLength - 1, { nonWitnessUtxo: parentBytes });
+      const psbt = bindChange(txP.toPSBT(0), built, change.address);
+      const signedCount = fundingInputs.length;
+      const request = {
+        kind: "bitcoin.psbt" as const,
+        network,
+        account: {
+          kind: "hd" as const,
+          walletId: account.walletId,
+          groupIndex: account.groupIndex,
+        },
+        origin: "internal" as const,
+        psbt,
+        sign: Array.from({ length: signedCount }, (_, index) => ({ index, template })),
+      };
+      const changeScriptHex = hex.encode(changeScript);
+      const own: BitcoinOwn = {
+        change: new Set(built.confirmed ? [changeScriptHex] : []),
+        unusual: new Map<string, string>(),
+        unconfirmed: new Set(built.confirmed ? [] : [changeScriptHex]),
+      };
+      const intent = decodeBitcoinPsbt(request, own);
+      const inTotal = picked.reduce((a, u) => a + u.value, 0);
+      const changeValue = inTotal - child.feeSats;
+      const txId = newId(ctx.options.random);
+      const record = {
+        inputs: picked.map((u) => ({
+          txid: u.txid,
+          vout: u.vout,
+          value: u.value,
+          address: u.address,
+        })),
+        outputs: [{ address: change.address, value: changeValue, own: true }],
+        vsize: child.vsize,
+        fee: child.feeSats,
+        feeRate: Math.ceil(child.feeSats / child.vsize),
+        template,
+        groupIndex: account.groupIndex,
+        tier: feeTier,
+      };
+
+      const extractAnchorChild = (result: SignResult): { raw: string; txid: string } => {
+        if (result.kind !== "bitcoin.psbt" || !(result.signedPsbt instanceof Uint8Array)) {
+          throw new Error("unexpected bitcoin sign result");
+        }
+        const signed = Transaction.fromPSBT(result.signedPsbt, {
+          allowUnknownInputs: true,
+          allowUnknownOutputs: true,
+          disableScriptCheck: true,
+        });
+        for (let index = 0; index < signedCount; index += 1) {
+          signed.finalizeIdx(index);
+        }
+        const inputs = Array.from({ length: signed.inputsLength }, (_, index) =>
+          inputBeforeSign(signed.getInput(index)),
+        );
+        const witnesses = Array.from({ length: signed.inputsLength }, (_, index) => {
+          if (index === signedCount) {
+            return [];
+          }
+          const witness = signed.getInput(index).finalScriptWitness;
+          if (witness === undefined) {
+            throw new Error(`spark cpfp child funding input ${String(index)} is not finalized`);
+          }
+          return witness;
+        });
+        const outputs = Array.from({ length: signed.outputsLength }, (_, index) => {
+          const output = signed.getOutput(index);
+          if (output.script === undefined || output.amount === undefined) {
+            throw new Error("spark cpfp child output misses script or amount");
+          }
+          return { script: output.script, amount: output.amount };
+        });
+        // P2A is anyone-can-spend with an empty witness. btc-signer cannot express that final
+        // witness in a PSBT, so assemble the network transaction explicitly with RawTx.
+        const rawBytes = RawTx.encode({
+          version: signed.version,
+          segwitFlag: true,
+          inputs,
+          outputs,
+          witnesses,
+          lockTime: signed.lockTime,
+        });
+        const rawTx = Transaction.fromRaw(rawBytes, {
+          allowUnknownInputs: true,
+          allowUnknownOutputs: true,
+          disableScriptCheck: true,
+        });
+        const unsignedTxid = Transaction.fromRaw(signed.unsignedTx, {
+          allowUnknownInputs: true,
+          allowUnknownOutputs: true,
+          disableScriptCheck: true,
+        }).id;
+        const anchor = rawTx.getInput(signedCount).finalScriptWitness;
+        if (
+          rawTx.version !== 3 ||
+          rawTx.id !== unsignedTxid ||
+          anchor === undefined ||
+          anchor.length > 0
+        ) {
+          throw new Error("spark cpfp child finalized without the expected empty anchor witness");
+        }
+        return { raw: hex.encode(rawBytes), txid: rawTx.id };
+      };
+
+      const submit = async (
+        verify: SendParams["verify"],
+        commit: () => void,
+      ): Promise<TrackedTransaction> => {
+        let tx: TrackedTransaction = {
+          id: txId,
+          family: "bitcoin",
+          network,
+          account: account.walletId,
+          hash: undefined,
+          state: "draft",
+          intent,
+          nonce: 0,
+          btc: record,
+          sparkExit: params.sparkExit,
+          ...(replacement === undefined ? {} : { replaces: replacement.id }),
+          submittedAt: ctx.options.now(),
+          error: undefined,
+        };
+        tx = await ctx.transition(tx, {});
+        let signedChild: { raw: string; txid: string };
+        try {
+          const result = await ctx.options.chains.sign({
+            request,
+            verify,
+            ...(own.unconfirmed.size > 0 ? { acknowledgeUnconfirmed: true } : {}),
+          });
+          tx = await ctx.transition(tx, { state: "signed" });
+          signedChild = extractAnchorChild(result);
+          commit();
+        } catch (error) {
+          await failTx(ctx, tx, error);
+          throw error;
+        }
+        const parentHex = params.parentTransaction;
+        return submitSigned(ctx, tx, {
+          id: signedChild.txid,
+          raw: signedChild.raw,
+          send: async () => {
+            const answer: unknown = await es.post(
+              "/txs/package",
+              JSON.stringify([parentHex, signedChild.raw]),
+            );
+            const packageError = sparkPackageError(answer);
+            if (packageError !== undefined) {
+              throw new EsploraError(packageError, false);
+            }
+            return signedChild.txid;
+          },
+          verdict: esploraBroadcastVerdict,
+          known: async () => esploraKnows(es, signedChild.txid),
+          hold: () => {
+            bitcoinUtxos.lock(picked, txId);
+            releaseReservation(requestId);
+          },
+          release: () => {
+            bitcoinUtxos.endTx(txId, "failed");
+          },
+        });
+      };
+
+      return {
+        txId,
+        account,
+        network,
+        intent,
+        changeAddress: change.address,
+        checks: collectChecks(flags),
+        staleReason: () =>
+          replacement === undefined ? undefined : replacementStaleReason(ctx, replacement.id),
+        submit,
+        release: () => {
+          releaseReservation(requestId);
+        },
+      };
+    } catch (error) {
+      releaseReservation(requestId);
+      throw error;
+    }
+  };
+
+  /**
    * A dApp-signed PSBT joins tracking like a wallet send: its signed bytes and locally computed
    * txid are persisted before anything leaves, its signed inputs are held under the tracked id, and
    * a definite node refusal fails it and frees them. It carries no `btc` record — it was not
@@ -1498,6 +1871,7 @@ export const createBitcoinRoute = (): BitcoinRoute => {
     },
     prepareReplace,
     prepareCpfp,
+    prepareSparkExitChild,
     submitDapp,
     setUtxosFrozen: async (accountKey, outpoints, frozen) =>
       bitcoinFrozen.setFrozen(accountKey, outpoints, frozen),
@@ -1559,6 +1933,19 @@ export type BitcoinRoute = {
     ctx: RouteContext,
     old: TrackedTransaction,
     targetRate: number,
+    requestId: string,
+  ) => Promise<PreparedRequest>;
+  /** Builds, signs and package-broadcasts the anchor child of a Spark unilateral-exit transaction. */
+  readonly prepareSparkExitChild: (
+    ctx: RouteContext,
+    params: {
+      readonly account: AccountRef;
+      readonly network: string;
+      readonly parentTransaction: string;
+      readonly fee?: "slow" | "normal" | "fast";
+      readonly replaces?: string;
+      readonly sparkExit: SparkExitTag;
+    },
     requestId: string,
   ) => Promise<PreparedRequest>;
   /** Tracks and broadcasts a dApp-signed PSBT like a wallet send; resolves its local txid. */

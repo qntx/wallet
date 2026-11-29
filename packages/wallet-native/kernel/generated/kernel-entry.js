@@ -40497,7 +40497,12 @@ zoo`.split("\n"));
 			const nonWitness = input.nonWitnessUtxo;
 			let provenAnchor = false;
 			if (nonWitness !== void 0) {
-				const prev = input.index === void 0 ? void 0 : nonWitness.outputs[input.index];
+				let prev;
+				try {
+					prev = getPrevOut(input);
+				} catch (_unused3) {
+					prev = void 0;
+				}
 				if (prev === void 0) canFee = false;
 				else {
 					provenAnchor = prev.amount === 0n && prev.script.length === P2A_ANCHOR_SCRIPT.length && prev.script.every((byte, index) => byte === P2A_ANCHOR_SCRIPT[index]);
@@ -40548,7 +40553,7 @@ zoo`.split("\n"));
 			const got = Transaction.fromPSBT(signed);
 			if (!equalBytes$4(want.unsignedTx, got.unsignedTx)) return false;
 			return Array.from({ length: want.inputsLength }, (_, i) => i).every((i) => samePrevout(want.getInput(i), got.getInput(i)));
-		} catch (_unused3) {
+		} catch (_unused4) {
 			return false;
 		}
 	};
@@ -40563,7 +40568,7 @@ zoo`.split("\n"));
 		let decoded;
 		try {
 			decoded = Address$1(net.params).decode(address);
-		} catch (_unused7) {
+		} catch (_unused8) {
 			throw new ChainError("invalid-address", "address does not belong to this network");
 		}
 		if (format === "bip322-simple") {
@@ -72015,7 +72020,7 @@ zoo`.split("\n"));
 		const { cosign } = approval;
 		const signer = state.signers.get(key);
 		if (cosign === void 0 || signer === void 0 || outflow.leaves.length !== 1) return false;
-		const leaf = outflow.leaves[0];
+		const [leaf] = outflow.leaves;
 		const [staticDepositKey] = await signer.publicKeys([{
 			type: "static-deposit",
 			index: 0

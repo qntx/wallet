@@ -1,5 +1,5 @@
 import { Address, OutScript } from "@scure/btc-signer/payment.js";
-import { Transaction } from "@scure/btc-signer/transaction.js";
+import { getPrevOut, Transaction } from "@scure/btc-signer/transaction.js";
 
 import { ChainError } from "../index.ts";
 import type {
@@ -130,7 +130,12 @@ export const decodeBitcoinPsbt = (
     const nonWitness = input.nonWitnessUtxo;
     let provenAnchor = false;
     if (nonWitness !== undefined) {
-      const prev = input.index === undefined ? undefined : nonWitness.outputs[input.index];
+      let prev: ReturnType<typeof getPrevOut> | undefined;
+      try {
+        prev = getPrevOut(input);
+      } catch {
+        prev = undefined;
+      }
       if (prev === undefined) {
         canFee = false;
       } else {

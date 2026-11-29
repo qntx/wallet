@@ -1,3 +1,7 @@
+// oxlint-disable vitest/no-conditional-in-test -- hosted diagnostics log waiting state on a timer
+import { hex } from "@scure/base";
+import { RawTx, Transaction } from "@scure/btc-signer";
+import { inputBeforeSign } from "@scure/btc-signer/transaction.js";
 import { describe, expect, it } from "vite-plus/test";
 
 /**
@@ -9,9 +13,14 @@ import { describe, expect, it } from "vite-plus/test";
  * end. The nightly spark-regtest.yml workflow spends from the dedicated seed and runs serialized.
  * Generous deadlines cover hosted mining plus the operator's confirmation threshold.
  */
+import { buildCpfpChild, createMemorySparkStore, createSparkClient } from "@qntx/spark";
 import type { CooperativeExitResult } from "@qntx/spark";
+import { bitcoinAddressFromXpub, bitcoinPubkeyFromXpub } from "@qntx/wallet-chains/bitcoin";
+import { chains } from "@qntx/wallet/chains";
 import { spark } from "@qntx/wallet/spark";
 
+import { scriptPubKey } from "../src/chains/bitcoin-scan.ts";
+import { INPUT_VBYTES } from "../src/chains/bitcoin.ts";
 import type { SparkResult } from "../src/payments/action.ts";
 import { SPARK_L1_NETWORK } from "../src/spark/l1.ts";
 import { approval } from "./approval.ts";
@@ -20,8 +29,10 @@ import {
   VERIFY,
   createHostedEngine,
   createHostedWallet,
+  ESPLORA_URL,
   esploraTx,
   funderClient,
+  hostedFetch,
   regtestSeed,
   sparkKey,
   sparkRef,
@@ -96,6 +107,152 @@ function requireExitUtxo(
   return utxo;
 }
 
+type LivePackageEntry = Awaited<
+  ReturnType<ReturnType<typeof createSparkClient>["withdrawals"]["unilateralExit"]>
+>[number];
+
+async function probeEntryOf(
+  livePackage: ReadonlyArray<LivePackageEntry>,
+): Promise<LivePackageEntry> {
+  const states = await Promise.all(
+    livePackage.map(async (entry) => ({
+      entry,
+      parent: await esploraTx(entry.parentTxid).catch(() => undefined),
+      own: await esploraTx(entry.txid).catch(() => undefined),
+    })),
+  );
+  const found = states.find(
+    (state) => state.parent?.status.confirmed === true && state.own === undefined,
+  );
+  if (found === undefined) {
+    throw new Error("no unconfirmed exit transaction has a confirmed parent");
+  }
+  return found.entry;
+}
+
+function requireUtxoView(
+  balances: Awaited<
+    ReturnType<ReturnType<typeof createHostedEngine>["assets"]["refreshBitcoinGroup"]>
+  >,
+  txid: string,
+  vout: number,
+) {
+  const view = balances.utxos?.find((utxo) => utxo.txid === txid && utxo.vout === vout);
+  if (view === undefined) {
+    throw new Error("the confirmed exit UTXO has no engine view");
+  }
+  return view;
+}
+
+async function bip84AccountOf(
+  wallet: Awaited<ReturnType<typeof createHostedWallet>>["wallet"],
+  walletId: string,
+) {
+  const account = await chains(wallet).account({
+    walletId,
+    groupIndex: 0,
+    template: "btc.bip84",
+    network: SPARK_L1_NETWORK.regtest,
+  });
+  if (!("xpub" in account)) {
+    throw new Error("the bip84 account has no xpub");
+  }
+  return account;
+}
+
+function signedBitcoinPsbt(
+  result: Awaited<ReturnType<ReturnType<typeof chains>["sign"]>>,
+): Uint8Array {
+  if (result.kind !== "bitcoin.psbt" || !(result.signedPsbt instanceof Uint8Array)) {
+    throw new Error("the wallet did not return a signed bitcoin psbt");
+  }
+  return result.signedPsbt;
+}
+
+const H = 0x80000000;
+
+function accountPath(path: string): number[] {
+  return path
+    .split("/")
+    .slice(1)
+    .map(
+      (part) =>
+        Number(part.replace(/[hH']$/, "")) +
+        (part.endsWith("'") || part.endsWith("h") || part.endsWith("H") ? H : 0),
+    );
+}
+
+async function esploraRawTx(txid: string): Promise<Uint8Array> {
+  const response = await hostedFetch()(`${ESPLORA_URL}/tx/${txid}/hex`);
+  if (!response.ok) {
+    throw new Error(`hosted esplora raw tx ${txid}: HTTP ${response.status}`);
+  }
+  const body = await response.text();
+  return hex.decode(body.trim());
+}
+
+function bip84Position(xpub: string, address: string): { chain: 0 | 1; index: number } {
+  for (const chain of [0, 1] as const) {
+    for (let index = 0; index < 40; index += 1) {
+      if (
+        bitcoinAddressFromXpub(xpub, "btc.bip84", SPARK_L1_NETWORK.regtest, chain, index) ===
+        address
+      ) {
+        return { chain, index };
+      }
+    }
+  }
+  throw new Error(`no bip84 derivation position for ${address}`);
+}
+
+function assembleAnchorChild(
+  signedPsbt: Uint8Array,
+  signedCount: number,
+): { raw: string; txid: string } {
+  const signed = Transaction.fromPSBT(signedPsbt, {
+    allowUnknownInputs: true,
+    allowUnknownOutputs: true,
+    disableScriptCheck: true,
+  });
+  for (let index = 0; index < signedCount; index += 1) {
+    signed.finalizeIdx(index);
+  }
+  const inputs = Array.from({ length: signed.inputsLength }, (_, index) =>
+    inputBeforeSign(signed.getInput(index)),
+  );
+  const witnesses = Array.from({ length: signed.inputsLength }, (_, index) => {
+    if (index === signedCount) {
+      return [];
+    }
+    const witness = signed.getInput(index).finalScriptWitness;
+    if (witness === undefined) {
+      throw new Error("the funding input is not finalized");
+    }
+    return witness;
+  });
+  const outputs = Array.from({ length: signed.outputsLength }, (_, index) => {
+    const output = signed.getOutput(index);
+    if (output.script === undefined || output.amount === undefined) {
+      throw new Error("the child output misses script or amount");
+    }
+    return { script: output.script, amount: output.amount };
+  });
+  const bytes = RawTx.encode({
+    version: signed.version,
+    segwitFlag: true,
+    inputs,
+    outputs,
+    witnesses,
+    lockTime: signed.lockTime,
+  });
+  const tx = Transaction.fromRaw(bytes, {
+    allowUnknownInputs: true,
+    allowUnknownOutputs: true,
+    disableScriptCheck: true,
+  });
+  return { raw: hex.encode(bytes), txid: tx.id };
+}
+
 function depositsCleared(
   engine: ReturnType<typeof createHostedEngine>,
   key: string,
@@ -119,7 +276,16 @@ describe.skipIf(!HOSTED)("hosted spark static deposits", () => {
     async () => {
       const { client: funder, identity: funderIdentity } = await funderClient(regtestSeed(), 0);
       const { wallet, walletId } = await createHostedWallet();
-      const engine = createHostedEngine(wallet);
+      const engine = createHostedEngine(wallet, {
+        logger: {
+          warn: (message, error) => {
+            console.log("engine warning:", {
+              message,
+              error: error instanceof Error ? `${error.name}: ${error.message}` : error,
+            });
+          },
+        },
+      });
       const ref = sparkRef(walletId, 0);
       const key = sparkKey(walletId, 0);
       const bitcoinFrom = {
@@ -159,6 +325,10 @@ describe.skipIf(!HOSTED)("hosted spark static deposits", () => {
           address: bip84Address,
         });
 
+        await expect(
+          until(() => balanceOf(engine, key) < initialSpark, Date.now() + DEADLINE_MS),
+        ).resolves.toBe(true);
+
         const staticAddress = await engine.spark.depositAddress(ref);
         const externalExit = await funder.withdrawals.cooperativeExit({
           address: staticAddress,
@@ -171,6 +341,9 @@ describe.skipIf(!HOSTED)("hosted spark static deposits", () => {
           payoutSats: externalExit.payoutSats,
           feeSats: externalExit.feeSats,
         });
+
+        const beforeClaims = balanceOf(engine, key);
+        console.log("balance before static claims:", beforeClaims);
 
         await expect(
           until(
@@ -194,6 +367,152 @@ describe.skipIf(!HOSTED)("hosted spark static deposits", () => {
           ),
         ).resolves.toBe(true);
 
+        // Hosted package probe: compare the engine's offline plans with the operator-built live
+        // package, sign one CPFP child through the real wallet kernel, and test it without broadcast.
+        const signer = spark(wallet).signer(ref);
+        const live = createSparkClient({
+          network: "regtest",
+          signer,
+          fetch: globalThis.fetch,
+          store: createMemorySparkStore(),
+        });
+        try {
+          const planReady = await until(
+            async () => {
+              try {
+                const plans = await engine.spark.planUnilateralExit(ref);
+                return plans.length > 0;
+              } catch {
+                return false;
+              }
+            },
+            Date.now() + DEADLINE_MS,
+            10_000,
+          );
+          expect(planReady).toBe(true);
+          const plans = await engine.spark.planUnilateralExit(ref);
+          const leafIds = plans.map((plan) => plan.leafId);
+          const livePackage = await live.withdrawals.unilateralExit(leafIds);
+          const liveTxids = livePackage.map((entry) => entry.txid);
+          const planTxids = plans.flatMap((plan) => plan.transactions.map((tx) => tx.txid));
+          const uniquePlanTxids = [...new Set(planTxids)].toSorted();
+          const uniqueLiveTxids = [...new Set(liveTxids)].toSorted();
+          console.log("hosted unilateral exit txid comparison:", {
+            leaves: leafIds.length,
+            planEntries: planTxids.length,
+            liveEntries: liveTxids.length,
+            uniquePlanTxids: uniquePlanTxids.length,
+            uniqueLiveTxids: uniqueLiveTxids.length,
+          });
+          expect(uniquePlanTxids).toStrictEqual(uniqueLiveTxids);
+
+          const probe = await probeEntryOf(livePackage);
+          const depositScan0 = await engine.assets.refreshBitcoinGroup(
+            { walletId, groupIndex: 0 },
+            l1,
+          );
+          const funding = requireExitUtxo(depositScan0, withdrawal.coopExitTxid);
+          const fundingView = requireUtxoView(depositScan0, funding.txid, funding.vout);
+          const btcAccount = await bip84AccountOf(wallet, walletId);
+          const { xpub } = btcAccount;
+          const position = bip84Position(xpub, fundingView.address);
+          const basePath = accountPath(btcAccount.path);
+          const pubkey = bitcoinPubkeyFromXpub(
+            xpub,
+            "btc.bip84",
+            SPARK_L1_NETWORK.regtest,
+            position.chain,
+            position.index,
+          );
+          const script = scriptPubKey(fundingView.address, {
+            bech32: "bcrt",
+            pubKeyHash: 111,
+            scriptHash: 196,
+            wif: 239,
+          });
+          const changeAddress = bitcoinAddressFromXpub(
+            xpub,
+            "btc.bip84",
+            SPARK_L1_NETWORK.regtest,
+            1,
+            0,
+          );
+          const changeScript = scriptPubKey(changeAddress, {
+            bech32: "bcrt",
+            pubKeyHash: 111,
+            scriptHash: 196,
+            wif: 239,
+          });
+          const child = buildCpfpChild({
+            parent: probe.transaction,
+            funding: [
+              {
+                txid: funding.txid,
+                vout: funding.vout,
+                script,
+                amountSats: fundingView.value,
+                signedInputVbytes: INPUT_VBYTES["btc.bip84"],
+              },
+            ],
+            changeScript,
+            feeRateSatPerVbyte: 2,
+          });
+          const psbt = Transaction.fromPSBT(child.psbt, {
+            allowUnknownInputs: true,
+            allowUnknownOutputs: true,
+            disableScriptCheck: true,
+          });
+          const fundingRaw = await esploraRawTx(funding.txid);
+          psbt.updateInput(0, {
+            witnessUtxo: { script, amount: BigInt(fundingView.value) },
+            nonWitnessUtxo: fundingRaw,
+            bip32Derivation: [
+              [
+                pubkey,
+                {
+                  fingerprint: Number.parseInt(btcAccount.fingerprint, 16),
+                  path: [...basePath, position.chain, position.index],
+                },
+              ],
+            ],
+          });
+          psbt.updateInput(psbt.inputsLength - 1, { nonWitnessUtxo: probe.transaction });
+          const signed = await chains(wallet).sign({
+            request: {
+              kind: "bitcoin.psbt",
+              network: l1,
+              account: { kind: "hd", walletId, groupIndex: 0 },
+              origin: "internal",
+              psbt: psbt.toPSBT(0),
+              sign: [{ index: 0, template: "btc.bip84" }],
+            },
+            verify: VERIFY,
+          });
+          const assembled = assembleAnchorChild(signedBitcoinPsbt(signed), 1);
+          const testBody = JSON.stringify([
+            Buffer.from(probe.transaction).toString("hex"),
+            assembled.raw,
+          ]);
+          const testResponse = await hostedFetch()(`${ESPLORA_URL}/txs/test`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: testBody,
+          });
+          const verdictText = await testResponse.text();
+          console.log("hosted /txs/test verdict verbatim:", {
+            status: testResponse.status,
+            body: verdictText,
+            parentTxid: probe.txid,
+            childTxid: assembled.txid,
+            childFeeSats: child.feeSats,
+            childVsize: child.vsize,
+          });
+          const verdict: unknown = JSON.parse(verdictText);
+          expect(Array.isArray(verdict)).toBe(true);
+        } finally {
+          live.close();
+        }
+
         const depositScan = await engine.assets.refreshBitcoinGroup(
           { walletId, groupIndex: 0 },
           l1,
@@ -213,7 +532,6 @@ describe.skipIf(!HOSTED)("hosted spark static deposits", () => {
           approval(deposit, VERIFY),
         );
         console.log("bitcoin static deposit:", { txid: depositTx.hash });
-        const beforeClaims = balanceOf(engine, key);
 
         let sawListed = false;
         let listedMax = 0;
@@ -232,9 +550,31 @@ describe.skipIf(!HOSTED)("hosted spark static deposits", () => {
         ).resolves.toBe(true);
         console.log("static outpoints observed in state, maximum listed:", listedMax);
 
-        await expect(
-          until(() => claimsFinished(engine, key, sawListed, beforeClaims), listedDeadline, 10_000),
-        ).resolves.toBe(true);
+        let nextClaimsDump = Date.now();
+        const dumpClaims = (label: string): void => {
+          const account = engine.spark.getState().accounts[key];
+          console.log(label, {
+            status: account?.status,
+            balanceSats: account?.balanceSats,
+            deposits: account?.deposits,
+          });
+        };
+        const claimsDone = await until(
+          () => {
+            const done = claimsFinished(engine, key, sawListed, beforeClaims);
+            if (!done && Date.now() >= nextClaimsDump) {
+              dumpClaims("hosted claims state:");
+              nextClaimsDump = Date.now() + 60_000;
+            }
+            return done;
+          },
+          listedDeadline,
+          10_000,
+        );
+        if (!claimsDone) {
+          dumpClaims("hosted claims final state:");
+        }
+        expect(claimsDone).toBe(true);
         const afterClaims = balanceOf(engine, key);
         const credited = afterClaims - beforeClaims;
         const staticValue = externalExit.payoutSats + 10_000;

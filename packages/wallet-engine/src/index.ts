@@ -143,6 +143,7 @@ export type {
   SparkDepositInput,
   SparkDepositRefundInput,
   SparkExitInput,
+  SparkUnilateralExitInput,
   SignatureResult,
   SignedTransactionResult,
   SignLogEntry,
@@ -174,8 +175,11 @@ export type {
   DisplayIntent,
   EvmRevokeTarget,
   SparkDepositTag,
+  SparkExitTag,
 } from "./transactions/route.ts";
 export type { TxBlock } from "./transactions/route.ts";
+export type { SparkExitPlan, SparkExitState, SparkExitStatus } from "./spark/exit.ts";
+
 export { SolanaClusterBindingError } from "./transactions/solana.ts";
 export type { SolanaBindingReason } from "./transactions/solana.ts";
 export type { EvmFeeTier } from "./chains/evm.ts";

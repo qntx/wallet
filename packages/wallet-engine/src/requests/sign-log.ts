@@ -76,6 +76,7 @@ const METHODS: ReadonlySet<unknown> = new Set([
   "spark-deposit",
   "spark-exit",
   "spark-deposit-refund",
+  "spark-unilateral-exit",
 ]);
 const OUTCOMES: ReadonlySet<unknown> = new Set([
   "submitted",

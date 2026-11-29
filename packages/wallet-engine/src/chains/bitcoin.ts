@@ -21,6 +21,22 @@ import type { SetTimer } from "../timer.ts";
 export { BITCOIN_GAP_LIMIT as GAP_LIMIT } from "@qntx/wallet-chains/bitcoin";
 const DUST: Record<string, number> = { p2wpkh: 294, p2tr: 330, p2pkh: 546 };
 
+const witnessProgram = (script: Uint8Array): boolean => {
+  const [first, programLength] = script;
+  return (
+    script.length >= 4 &&
+    script.length <= 42 &&
+    (first === 0x00 || (first !== undefined && first >= 0x51 && first <= 0x60)) &&
+    programLength !== undefined &&
+    programLength >= 2 &&
+    script.length === 2 + programLength
+  );
+};
+
+/** Bitcoin Core's dust rule at 3 sat/vB, same as @qntx/spark core/bitcoin/cpfp.ts dustLimit. */
+export const dustLimit = (script: Uint8Array): number =>
+  3 * (8 + 1 + script.length + (witnessProgram(script) ? 67 : 148));
+
 export type BtcNetworkId = `bip122:${string}`;
 
 export type BtcUtxo = {
@@ -66,12 +82,36 @@ export type EsploraFetch = (
 export class EsploraError extends Error {
   /** True for request timeout/abort, network failure, 429-after-retries and 5xx — safe to retry. */
   readonly transient: boolean;
-  constructor(message: string, transient: boolean) {
-    super(message);
+  /** Bounded response-body detail when the endpoint answered a refusal with one. */
+  readonly detail: string | undefined;
+  constructor(message: string, transient: boolean, detail?: string) {
+    super(detail === undefined ? message : `${message}: ${detail}`);
     this.name = "EsploraError";
     this.transient = transient;
+    this.detail = detail;
   }
 }
+
+/**
+ * Reads a transaction's existence and inclusion from `/tx/<txid>`. `/tx/<txid>/status` must never
+ * answer existence: blockstream.info, mempool.space and the hosted mempool all answer it with
+ * `{confirmed:false}` for unknown txids, while `/tx/<txid>` is a definitive 404.
+ */
+export const esploraTransactionStatus = async (es: Esplora, txid: string): Promise<unknown> => {
+  try {
+    const tx: unknown = await es.get(`/tx/${txid}`);
+    const status = isObject(tx) ? tx["status"] : undefined;
+    if (!isObject(status)) {
+      throw new TypeError("malformed transaction status");
+    }
+    return status;
+  } catch (error) {
+    if (error instanceof EsploraError && !error.transient) {
+      return undefined;
+    }
+    throw error;
+  }
+};
 
 /** What the Esplora client needs from its host: timers and randomness are injected. */
 export type EsploraDeps = {
@@ -147,9 +187,6 @@ export const esplora = (
       if (res.status === 429) {
         return { throttled: res.headers };
       }
-      if (!res.ok) {
-        throw new EsploraError(`esplora ${base}${path}: ${res.status}`, res.status >= 500);
-      }
       let text: string;
       try {
         // The timeout still bounds the body read: a stalled stream aborts the same signal —
@@ -159,6 +196,14 @@ export const esplora = (
         throw new EsploraError(
           `esplora ${base}${path}: body read failed (${error instanceof Error ? error.name : "unknown"})`,
           true,
+        );
+      }
+      if (!res.ok) {
+        const detail = text.replaceAll(/\s+/g, " ").trim().slice(0, 240);
+        throw new EsploraError(
+          `esplora ${base}${path}: ${res.status}`,
+          res.status >= 500,
+          detail === "" ? undefined : detail,
         );
       }
       try {
@@ -275,7 +320,7 @@ export const selectableUtxos = <
 export type BtcInput = TransactionInputUpdate;
 
 /** Estimated signed size of one input, vbytes — BIP-141 worst case per template. */
-const INPUT_VBYTES: Record<BitcoinAccountTemplate, number> = {
+export const INPUT_VBYTES: Record<BitcoinAccountTemplate, number> = {
   "btc.bip44": 148,
   "btc.bip49": 91,
   "btc.bip84": 68,

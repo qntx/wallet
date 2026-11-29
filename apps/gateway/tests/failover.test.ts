@@ -213,6 +213,27 @@ describe("share-limit failover", () => {
     expect(up.callsTo("https://b.test")).toHaveLength(1);
   });
 
+  it("fails an Esplora package broadcast over past a share refusal", async () => {
+    const body = JSON.stringify(["0200000001", "0300000001"]);
+    const up = fakeFetch({
+      "https://a.test/btc": () => new Response("unreachable", { status: 500 }),
+      "https://b.test/btc": () => Response.json({ package_msg: "success" }),
+    });
+    const app = gateway({
+      fetch: up.fetch,
+      limiters: shareOnly(refusing((key) => key.startsWith("a:"))),
+    });
+    const res = await app.request(`/v1/esplora/${SIGNET}/txs/package`, {
+      method: "POST",
+      headers: headers({ "content-type": "text/plain" }),
+      body,
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get(PROVIDERS_HEADER)).toBe("b");
+    expect(up.callsTo("https://a.test")).toHaveLength(0);
+    expect(up.callsTo("https://b.test")).toHaveLength(1);
+  });
+
   it("fails a TRON broadcast over past a share refusal", async () => {
     const up = fakeFetch({
       "https://api.trongrid.io": () => Response.json(TRON_BLOCK),

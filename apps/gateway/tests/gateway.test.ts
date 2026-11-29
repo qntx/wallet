@@ -816,8 +816,9 @@ describe("esplora forwarding", () => {
       "/fee-estimates",
       `/scripthash/${HASH}/txs`,
       `/scripthash/${HASH}/utxo`,
+      `/tx/${HASH}`,
       `/tx/${HASH}/hex`,
-      `/tx/${HASH}/status`,
+      `/tx/${HASH}/outspends`,
     ];
     const responses = await Promise.all(
       paths.map(async (path) => app.request(`${base}${path}`, { headers: headers() })),
@@ -847,10 +848,29 @@ describe("esplora forwarding", () => {
     });
   });
 
+  it("passes POST /txs/package through as a broadcast with its JSON text body", async () => {
+    const body = JSON.stringify(["0200000001", "0300000001"]);
+    const up = fakeFetch({
+      "https://a.test/btc": () => Response.json({ package_msg: "success" }),
+    });
+    const res = await gateway({ fetch: up.fetch }).request(`${base}/txs/package`, {
+      method: "POST",
+      headers: headers({ "content-type": "text/plain" }),
+      body,
+    });
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toStrictEqual({ package_msg: "success" });
+    expect(up.calls[0]).toMatchObject({
+      url: "https://a.test/btc/txs/package",
+      method: "POST",
+      body,
+    });
+  });
+
   it.each([
     ["GET", "/blocks"],
     ["GET", "/address/tb1qxyz/txs"],
-    ["GET", `/tx/${HASH}`],
+    ["GET", `/tx/${HASH}/status`],
     ["GET", "/tx"],
     ["POST", "/fee-estimates"],
     ["GET", `/scripthash/${"AB".repeat(32)}/txs`],
