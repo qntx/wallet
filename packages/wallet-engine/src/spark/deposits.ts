@@ -1,12 +1,41 @@
+import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
 import { Transaction } from "@scure/btc-signer";
+import * as z from "zod/mini";
 
-import type { SparkClient, StaticDepositClaimResult, StaticDepositUtxo } from "@qntx/spark";
+import { bitcoinAddressScript, SparkInputError } from "@qntx/spark";
+import type {
+  SparkClient,
+  StaticDepositClaimResult,
+  StaticDepositRefund,
+  StaticDepositUtxo,
+  SparkNetwork,
+} from "@qntx/spark";
+import { WalletError } from "@qntx/wallet";
 
+import { dustLimit, esploraTransactionStatus, feeTiers, EsploraError } from "../chains/bitcoin.ts";
+import type { Esplora } from "../chains/bitcoin.ts";
 import type { EngineLogger } from "../events.ts";
 import { feeCap, validFeeCap } from "../fee-cap.ts";
+import { readJson } from "../store/json.ts";
+import type { EngineCollection } from "../store/port.ts";
 import { repeat } from "../timer.ts";
 import type { SetTimer } from "../timer.ts";
 import { categorize, SparkControllerError } from "./errors.ts";
+
+export type SparkDepositRefundState = "signing" | "signed" | "broadcast" | "confirmed" | "failed";
+
+export type SparkDepositRefundRecord = {
+  readonly txid: string;
+  readonly vout: number;
+  readonly address: string;
+  readonly feeRateSatPerVbyte: number;
+  readonly feeSats: number;
+  readonly amountSats: number;
+  readonly state: SparkDepositRefundState;
+  readonly transaction?: string;
+  readonly refundTxid?: string;
+  readonly error?: string;
+};
 
 export type SparkDeposit = {
   readonly txid: string;
@@ -15,13 +44,27 @@ export type SparkDeposit = {
   readonly amountSats?: number;
   /** `categorize` of the last failed claim attempt; absent while untried or after success. */
   readonly errorCategory?: string;
+  readonly refund?: {
+    readonly state: SparkDepositRefundState;
+    readonly address: string;
+    readonly amountSats: number;
+    readonly feeSats: number;
+    readonly txid?: string;
+  };
 };
 
 export const DEPOSIT_SCAN_MS = 60_000;
+/**
+ * The library's estimateVbytes(1, 1) for the refund at @qntx/spark 0.5.2; the kernel's onchain
+ * approval fails closed if it ever differs.
+ */
+export const STATIC_REFUND_VBYTES = 194;
 
-export type SparkDepositClaimerOptions = {
+export type SparkDepositsOptions = {
   readonly client: SparkClient;
-  readonly rawTransaction: (txid: string) => Promise<Uint8Array>;
+  readonly collection: EngineCollection;
+  readonly l1: () => Esplora;
+  readonly network: SparkNetwork;
   readonly maxFee: (amountSats: number) => number;
   readonly setTimer: SetTimer;
   readonly logger: EngineLogger;
@@ -32,8 +75,50 @@ export type SparkDepositClaimerOptions = {
 const keyOf = (outpoint: { readonly txid: string; readonly vout: number }): string =>
   `${outpoint.txid}:${outpoint.vout}`;
 
+const safeInt = z.number().check(z.int(), z.nonnegative());
+
+const refundSchema = z.object({
+  txid: z.string(),
+  vout: safeInt,
+  address: z.string(),
+  feeRateSatPerVbyte: z.number().check(z.positive()),
+  feeSats: safeInt,
+  amountSats: safeInt,
+  state: z.enum(["signing", "signed", "broadcast", "confirmed", "failed"]),
+  transaction: z.optional(z.string()),
+  refundTxid: z.optional(z.string()),
+  error: z.optional(z.string()),
+});
+
+export const encodeRefundRecord = (record: SparkDepositRefundRecord): Uint8Array =>
+  new TextEncoder().encode(JSON.stringify(record));
+
+export const decodeRefundRecord = (
+  key: string,
+  bytes: Uint8Array,
+): SparkDepositRefundRecord | undefined => {
+  const parsed = refundSchema.safeParse(readJson(bytes));
+  if (!parsed.success || keyOf(parsed.data) !== key) {
+    return undefined;
+  }
+  if (
+    !Number.isSafeInteger(parsed.data.vout) ||
+    !Number.isSafeInteger(parsed.data.feeSats) ||
+    !Number.isSafeInteger(parsed.data.amountSats)
+  ) {
+    return undefined;
+  }
+  const { transaction, refundTxid, error, ...fields } = parsed.data;
+  return {
+    ...fields,
+    ...(transaction === undefined ? {} : { transaction }),
+    ...(refundTxid === undefined ? {} : { refundTxid }),
+    ...(error === undefined ? {} : { error }),
+  };
+};
+
 /** The output value of the deposit transaction, checked against the outpoint it claims. */
-function outputAmount(rawTx: Uint8Array, txid: string, vout: number): number {
+export function outputAmount(rawTx: Uint8Array, txid: string, vout: number): number {
   const parsed = Transaction.fromRaw(rawTx, {
     allowUnknownInputs: true,
     allowUnknownOutputs: true,
@@ -51,23 +136,68 @@ function outputAmount(rawTx: Uint8Array, txid: string, vout: number): number {
   return Number(amount);
 }
 
+const destinationScript = (address: string, network: SparkNetwork): Uint8Array => {
+  try {
+    return bitcoinAddressScript(address, network);
+  } catch {
+    throw new SparkControllerError("rejected", "refund address is not on this network");
+  }
+};
+
+const inputOutpoint = (input: {
+  readonly txid?: unknown;
+  readonly index?: unknown;
+}): string | undefined => {
+  if (!(input.txid instanceof Uint8Array) || typeof input.index !== "number") {
+    return undefined;
+  }
+  return `${bytesToHex(input.txid)}:${input.index}`;
+};
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
+
 /**
- * One account's static-deposit claims. The operator's unclaimed-UTXO listing is the source of
- * truth: a restart loses nothing, every scan re-lists it, and each outpoint is claimed
- * independently under the host's fee cap. `stop` is final — an in-flight attempt may finish at the
- * SSP, but it reports nothing after stop.
+ * One account's static deposits: claims and refunds of the operator's unclaimed-UTXO listing. The
+ * listing is the source of truth; a refund record is durable exactly because signing may be
+ * interrupted after approval, and scan reconciliation owns every post-sign broadcast verdict.
  */
-export class SparkDepositClaimer {
-  private readonly options: SparkDepositClaimerOptions;
+export class SparkDeposits {
+  private readonly options: SparkDepositsOptions;
   private deposits = new Map<string, SparkDeposit>();
+  private readonly records = new Map<string, SparkDepositRefundRecord>();
   private readonly rawTxs = new Map<string, Uint8Array>();
   private readonly inFlight = new Map<string, Promise<StaticDepositClaimResult>>();
+  private readonly refundsInFlight = new Set<string>();
   private running: Promise<void> | undefined;
+  private loading: Promise<void> = Promise.resolve();
   private stopTimer: (() => void) | undefined;
   private stopped = false;
 
-  constructor(options: SparkDepositClaimerOptions) {
+  constructor(options: SparkDepositsOptions) {
     this.options = options;
+  }
+
+  async load(): Promise<void> {
+    this.loading = (async () => {
+      try {
+        const keys = await this.options.collection.list();
+        const rows = await Promise.all(
+          keys.map(async (key) => ({ key, bytes: await this.options.collection.get(key) })),
+        );
+        for (const { key, bytes } of rows) {
+          const record = bytes === undefined ? undefined : decodeRefundRecord(key, bytes);
+          if (record === undefined) {
+            this.options.logger.warn(`malformed spark deposit refund record ${key}; skipped`);
+          } else {
+            this.records.set(key, record);
+          }
+        }
+      } catch (error) {
+        this.options.logger.warn("spark deposit refund records failed to load", error);
+      }
+    })();
+    await this.loading;
   }
 
   start(): void {
@@ -98,6 +228,7 @@ export class SparkDepositClaimer {
     }
     this.running ??= (async () => {
       try {
+        await this.loading;
         await this.scanOnce();
       } finally {
         this.running = undefined;
@@ -106,18 +237,318 @@ export class SparkDepositClaimer {
     return this.running;
   }
 
-  /**
-   * User-consented claim under a higher cap. An automatic or manual attempt already running for the
-   * same outpoint is never duplicated.
-   */
+  private async rawTransaction(txid: string): Promise<Uint8Array> {
+    const raw = await this.options.l1().get(`/tx/${txid}/hex`);
+    if (typeof raw !== "string") {
+      throw new TypeError("esplora returned a malformed transaction");
+    }
+    return hexToBytes(raw.trim());
+  }
+
+  private async rawFor(
+    outpoint: { txid: string; vout: number },
+    listed?: Uint8Array,
+  ): Promise<Uint8Array> {
+    const key = keyOf(outpoint);
+    const raw = listed ?? this.rawTxs.get(key) ?? (await this.rawTransaction(outpoint.txid));
+    outputAmount(raw, outpoint.txid, outpoint.vout);
+    this.rawTxs.set(key, raw);
+    return raw;
+  }
+
+  private refundView(record: SparkDepositRefundRecord): NonNullable<SparkDeposit["refund"]> {
+    return {
+      state: record.state,
+      address: record.address,
+      amountSats: record.amountSats,
+      feeSats: record.feeSats,
+      ...(record.refundTxid === undefined ? {} : { txid: record.refundTxid }),
+    };
+  }
+
+  private refundBlocks(key: string): boolean {
+    const record = this.records.get(key);
+    return this.refundsInFlight.has(key) || (record !== undefined && record.state !== "failed");
+  }
+
+  private async save(record: SparkDepositRefundRecord): Promise<SparkDepositRefundRecord> {
+    await this.options.collection.put(keyOf(record), encodeRefundRecord(record));
+    this.records.set(keyOf(record), record);
+    this.patchRefund(keyOf(record));
+    return record;
+  }
+
+  private patchRefund(key: string): void {
+    const current = this.deposits.get(key);
+    if (current === undefined || this.stopped) {
+      return;
+    }
+    const record = this.records.get(key);
+    this.deposits.set(key, {
+      ...current,
+      ...(record === undefined ? {} : { refund: this.refundView(record) }),
+    });
+    this.publish();
+  }
+
+  /** User-consented claim under a higher cap; never duplicated per outpoint. */
   async claim(
     outpoint: { readonly txid: string; readonly vout: number },
     maxFeeSats: number,
   ): Promise<StaticDepositClaimResult> {
-    if (this.inFlight.has(keyOf(outpoint))) {
+    const key = keyOf(outpoint);
+    await this.loading;
+    if (this.inFlight.has(key)) {
       throw new SparkControllerError("rejected", "a claim of this deposit is already in flight");
     }
+    if (this.refundBlocks(key)) {
+      throw new SparkControllerError("rejected", "a refund of this deposit is unresolved");
+    }
     return this.attempt(outpoint, maxFeeSats);
+  }
+
+  /** Quotes a refund against a fresh operator listing and the current fee tier. */
+  async quoteRefund(params: {
+    readonly txid: string;
+    readonly vout: number;
+    readonly address: string;
+    readonly fee?: "slow" | "normal" | "fast";
+  }): Promise<{
+    readonly utxoSats: number;
+    readonly amountSats: number;
+    readonly feeSats: number;
+    readonly feeRateSatPerVbyte: number;
+  }> {
+    const key = keyOf(params);
+    await this.loading;
+    const utxos = await this.options.client.deposits.staticUtxos();
+    const utxo = utxos.find((entry) => keyOf(entry) === key);
+    if (utxo === undefined) {
+      throw new SparkControllerError("rejected", "not listed by the operator");
+    }
+    const rawTx = await this.rawFor(params, utxo.rawTx);
+    const utxoSats = outputAmount(rawTx, params.txid, params.vout);
+    const record = this.records.get(key);
+    if (
+      record !== undefined &&
+      (record.state === "signed" || record.state === "broadcast" || record.state === "confirmed")
+    ) {
+      throw new SparkControllerError("duplicate", "a refund of this deposit is already unresolved");
+    }
+    if (record?.state === "signing") {
+      if (params.address !== record.address) {
+        throw new SparkControllerError(
+          "rejected",
+          `a refund of this deposit to ${record.address} is unresolved`,
+        );
+      }
+      return {
+        utxoSats,
+        amountSats: record.amountSats,
+        feeSats: record.feeSats,
+        feeRateSatPerVbyte: record.feeRateSatPerVbyte,
+      };
+    }
+    const script = destinationScript(params.address, this.options.network);
+    const tier = params.fee ?? "normal";
+    const tiers = await feeTiers(this.options.l1());
+    const rate = tiers.find((entry) => entry.tier === tier)?.satPerByte;
+    if (rate === undefined) {
+      throw new SparkControllerError("internal", `missing ${tier} fee tier`);
+    }
+    const feeSats = rate * STATIC_REFUND_VBYTES;
+    const amountSats = utxoSats - feeSats;
+    const dust = dustLimit(script);
+    if (amountSats < dust) {
+      throw new SparkControllerError(
+        "insufficient-funds",
+        `refund output ${amountSats} sats is below the ${dust} sat dust limit`,
+      );
+    }
+    return { utxoSats, amountSats, feeSats, feeRateSatPerVbyte: rate };
+  }
+
+  private validateRefundTransaction(
+    transaction: Uint8Array,
+    refundTxid: string,
+    params: {
+      readonly txid: string;
+      readonly vout: number;
+      readonly address: string;
+      readonly amountSats: number;
+    },
+  ): void {
+    const parsed = Transaction.fromRaw(transaction, {
+      allowUnknownInputs: true,
+      allowUnknownOutputs: true,
+    });
+    const script = destinationScript(params.address, this.options.network);
+    const valid =
+      parsed.id === refundTxid &&
+      parsed.inputsLength === 1 &&
+      parsed.outputsLength === 1 &&
+      inputOutpoint(parsed.getInput(0)) === keyOf(params) &&
+      parsed.getOutput(0).amount === BigInt(params.amountSats) &&
+      bytesToHex(Uint8Array.from(parsed.getOutput(0).script ?? [])) === bytesToHex(script);
+    if (!valid) {
+      throw new SparkControllerError(
+        "internal",
+        "the operator returned a mismatched refund transaction",
+      );
+    }
+  }
+
+  /**
+   * Signs and broadcasts one refund. `approve` runs first; the `signing` row is persisted before
+   * `commit`, so a crash there resumes with the same deterministic unsigned transaction.
+   */
+  async refund(
+    params: {
+      readonly txid: string;
+      readonly vout: number;
+      readonly address: string;
+      readonly feeRateSatPerVbyte: number;
+      readonly amountSats: number;
+      readonly feeSats: number;
+      readonly commit: () => void;
+    },
+    approve: () => Promise<unknown>,
+  ): Promise<{ readonly txid: string }> {
+    const key = keyOf(params);
+    await this.loading;
+    const existing = this.records.get(key);
+    if (
+      existing !== undefined &&
+      (existing.state === "signed" ||
+        existing.state === "broadcast" ||
+        existing.state === "confirmed")
+    ) {
+      throw new SparkControllerError("duplicate", "a refund of this deposit is already unresolved");
+    }
+    if (
+      existing?.state === "signing" &&
+      (params.address !== existing.address ||
+        params.feeRateSatPerVbyte !== existing.feeRateSatPerVbyte ||
+        params.amountSats !== existing.amountSats ||
+        params.feeSats !== existing.feeSats)
+    ) {
+      throw new SparkControllerError(
+        "rejected",
+        `a refund of this deposit to ${existing.address} is unresolved`,
+      );
+    }
+    if (this.inFlight.has(key)) {
+      throw new SparkControllerError("rejected", "a claim of this deposit is already in flight");
+    }
+    if (this.refundsInFlight.has(key)) {
+      throw new SparkControllerError("rejected", "a refund of this deposit is already in flight");
+    }
+    this.refundsInFlight.add(key);
+    let record: SparkDepositRefundRecord = {
+      txid: params.txid,
+      vout: params.vout,
+      address: params.address,
+      feeRateSatPerVbyte: params.feeRateSatPerVbyte,
+      feeSats: params.feeSats,
+      amountSats: params.amountSats,
+      state: "signing",
+    };
+    try {
+      await approve();
+      record = await this.save(record);
+      params.commit();
+      const rawTx = await this.rawFor(params);
+      let signed: StaticDepositRefund;
+      try {
+        signed = await this.options.client.deposits.refundStatic({
+          txid: params.txid,
+          vout: params.vout,
+          destinationAddress: params.address,
+          feeRateSatPerVbyte: params.feeRateSatPerVbyte,
+          rawTx,
+        });
+      } catch (error) {
+        if (error instanceof SparkInputError || error instanceof WalletError) {
+          record = await this.save({
+            ...record,
+            state: "failed",
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+        throw error;
+      }
+      try {
+        this.validateRefundTransaction(signed.transaction, signed.txid, params);
+      } catch (error) {
+        record = await this.save({
+          ...record,
+          state: "failed",
+          error: error instanceof Error ? error.message : String(error),
+        });
+        throw error;
+      }
+      const transaction = bytesToHex(signed.transaction);
+      record = await this.save({
+        ...record,
+        state: "signed",
+        transaction,
+        refundTxid: signed.txid,
+      });
+      record = await this.broadcast(record);
+      if (record.state === "failed") {
+        throw new SparkControllerError("rejected", record.error ?? "refund broadcast failed");
+      }
+      return { txid: signed.txid };
+    } finally {
+      this.refundsInFlight.delete(key);
+    }
+  }
+
+  /** Broadcasts a signed record and folds Esplora's verdict into its durable state. */
+  private async broadcast(record: SparkDepositRefundRecord): Promise<SparkDepositRefundRecord> {
+    if (record.transaction === undefined || record.refundTxid === undefined) {
+      return this.save({
+        ...record,
+        state: "failed",
+        error: "refund record is missing its transaction",
+      });
+    }
+    try {
+      await this.options.l1().post("/tx", record.transaction);
+      return await this.save({ ...record, state: "broadcast" });
+    } catch (error) {
+      if (!(error instanceof EsploraError)) {
+        throw new SparkControllerError("internal", "refund broadcast failed", error);
+      }
+      if (error.transient) {
+        return record;
+      }
+      let known: boolean;
+      try {
+        known =
+          (await esploraTransactionStatus(this.options.l1(), record.refundTxid)) !== undefined;
+      } catch (statusError) {
+        if (statusError instanceof EsploraError && statusError.transient) {
+          return record;
+        }
+        throw statusError;
+      }
+      if (known) {
+        return this.save({ ...record, state: "broadcast" });
+      }
+      return this.save({ ...record, state: "failed", error: error.message });
+    }
+  }
+
+  private async checkConfirmed(record: SparkDepositRefundRecord): Promise<void> {
+    if (record.refundTxid === undefined) {
+      await this.save({ ...record, state: "failed", error: "refund record is missing its txid" });
+      return;
+    }
+    const status = await esploraTransactionStatus(this.options.l1(), record.refundTxid);
+    if (isObject(status) && status["confirmed"] === true) {
+      await this.save({ ...record, state: "confirmed" });
+    }
   }
 
   private async scanOnce(): Promise<void> {
@@ -135,17 +566,29 @@ export class SparkDepositClaimer {
     for (const utxo of utxos) {
       const key = keyOf(utxo);
       const previous = this.deposits.get(key);
-      const amountSats = previous?.amountSats;
+      const record = this.records.get(key);
       listed.set(key, {
         txid: utxo.txid,
         vout: utxo.vout,
-        ...(amountSats === undefined ? {} : { amountSats }),
+        ...(previous?.amountSats === undefined ? {} : { amountSats: previous.amountSats }),
         ...(previous?.errorCategory === undefined ? {} : { errorCategory: previous.errorCategory }),
+        ...(record === undefined ? {} : { refund: this.refundView(record) }),
       });
       if (utxo.rawTx !== undefined) {
         this.rawTxs.set(key, utxo.rawTx);
       }
     }
+    const staleKeys = [...this.records.keys()].filter((key) => !listed.has(key));
+    await Promise.all(
+      staleKeys.map(async (key) => {
+        try {
+          await this.options.collection.delete(key);
+          this.records.delete(key);
+        } catch (error) {
+          this.options.logger.warn(`spark deposit refund record ${key} failed to delete`, error);
+        }
+      }),
+    );
     for (const key of this.rawTxs.keys()) {
       if (!listed.has(key)) {
         this.rawTxs.delete(key);
@@ -153,8 +596,27 @@ export class SparkDepositClaimer {
     }
     this.deposits = listed;
     this.publish();
+    await Promise.all(
+      [...this.records.values()].map(async (record) => {
+        if (!listed.has(keyOf(record))) {
+          return;
+        }
+        try {
+          if (record.state === "signed") {
+            await this.broadcast(record);
+          } else if (record.state === "broadcast") {
+            await this.checkConfirmed(record);
+          }
+        } catch (error) {
+          this.options.logger.warn(
+            `spark deposit refund reconcile failed for ${keyOf(record)}`,
+            error,
+          );
+        }
+      }),
+    );
     const attempts = utxos
-      .filter((utxo) => !this.inFlight.has(keyOf(utxo)))
+      .filter((utxo) => !this.inFlight.has(keyOf(utxo)) && !this.refundBlocks(keyOf(utxo)))
       .map(async (utxo) => {
         try {
           await this.attempt(utxo, undefined, utxo.rawTx);
@@ -190,10 +652,8 @@ export class SparkDepositClaimer {
     const key = keyOf(outpoint);
     let amountSats: number | undefined;
     try {
-      const rawTx =
-        listedRawTx ?? this.rawTxs.get(key) ?? (await this.options.rawTransaction(outpoint.txid));
+      const rawTx = await this.rawFor(outpoint, listedRawTx);
       const outputAmountSats = outputAmount(rawTx, outpoint.txid, outpoint.vout);
-      this.rawTxs.set(key, rawTx);
       amountSats = outputAmountSats;
       const maxFeeSats = manualMaxFeeSats ?? feeCap(this.options.maxFee, amountSats);
       if (!validFeeCap(maxFeeSats)) {

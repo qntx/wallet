@@ -224,6 +224,7 @@ type SparkOutflowIntent = {
 } | {
     readonly kind: "onchain";
     readonly address: string;
+    readonly amountSats: number;
     readonly maxFeeSats: number;
 } | {
     readonly kind: "token";

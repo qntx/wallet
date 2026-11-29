@@ -164,7 +164,7 @@ export type BtcWorld = {
   readonly rawHexOf: (txid: string) => string | undefined;
   /** Every get path the independent endpoint was asked, in order. */
   readonly independentRequests: string[];
-  /** While on, every `/tx/:txid/status` read fails like a dropped connection. */
+  /** While on, every `/tx/:txid` read fails like a dropped connection. */
   readonly failLookups: (on: boolean) => void;
   /** The chain tip `/blocks/tip/height` serves — 200 puts a height-100 block well past final. */
   readonly setTip: (height: number) => void;
@@ -321,7 +321,10 @@ export const world = (
   const utxos = new Map<string, FakeUtxo[]>();
   /** Scripthash → every txid it ever touched, so /txs marks the address `used`. */
   const history = new Map<string, Set<string>>();
-  /** Txid → the /status payload; "404" makes the esplora get throw like electrs does. */
+  /**
+   * Txid → the embedded transaction status payload; "404" makes the esplora get throw like electrs
+   * does.
+   */
   const statuses = new Map<string, unknown>();
   /** A second endpoint's statuses, when `options.independent` asks for one. */
   const independentStatuses = new Map<string, unknown>();
@@ -344,7 +347,7 @@ export const world = (
   const signedCalls: SignParams[] = [];
   const warnings: string[] = [];
   let postMode: PostMode = { kind: "ok" };
-  /** When set, every `/tx/:txid/status` read throws like a dropped connection. */
+  /** When set, every `/tx/:txid` read throws like a dropped connection. */
   let statusFail = false;
 
   const markUsed = (hash: string, txid: string): void => {
@@ -449,7 +452,7 @@ export const world = (
       const tx = Transaction.fromRaw(raw, { allowUnknownInputs: true });
       return Array.from({ length: tx.outputsLength }, () => ({ spent: false }));
     }
-    const sm = /^\/tx\/([0-9a-f]{64})\/status$/.exec(url);
+    const sm = /^\/tx\/([0-9a-f]{64})$/.exec(url);
     if (sm !== null) {
       if (statusFail) {
         throw new TypeError("fetch failed");
@@ -463,7 +466,7 @@ export const world = (
       if (s === undefined || s === "404") {
         throw new EsploraError(`esplora ${url}: 404`, false);
       }
-      return s;
+      return { status: s };
     }
     throw new Error(`unmocked esplora get ${url}`);
   };
@@ -517,7 +520,7 @@ export const world = (
         }
         return s;
       }
-      const sm = /^\/tx\/([0-9a-f]{64})\/status$/.exec(u);
+      const sm = /^\/tx\/([0-9a-f]{64})$/.exec(u);
       if (sm !== null) {
         const s = independentStatuses.get(sm[1] ?? "");
         if (s instanceof Error) {
@@ -526,7 +529,7 @@ export const world = (
         if (s === undefined) {
           throw new EsploraError(`esplora ${u}: 404`, false);
         }
-        return s;
+        return { status: s };
       }
       throw new Error(`unmocked independent esplora get ${u}`);
     },

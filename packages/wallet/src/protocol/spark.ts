@@ -400,6 +400,7 @@ type SparkOutflowIntent =
   | {
       readonly kind: "onchain";
       readonly address: string;
+      readonly amountSats: number;
       readonly maxFeeSats: number;
     }
   | {
@@ -473,6 +474,7 @@ const outflowIntents = [
   obj({
     kind: literal("onchain"),
     address: str(128),
+    amountSats: satsAmount(),
     maxFeeSats: satsAmount(),
   }),
   obj({

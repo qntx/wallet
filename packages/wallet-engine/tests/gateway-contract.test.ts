@@ -437,7 +437,7 @@ describe("rpc responses", () => {
 });
 
 describe("esplora allow-list", () => {
-  it("passes exactly the engine's read surface plus POST /tx", () => {
+  it("passes exactly the engine's read surface plus broadcast posts", () => {
     for (const path of [
       "/block-height/0",
       "/block-height/123456",
@@ -445,13 +445,15 @@ describe("esplora allow-list", () => {
       "/fee-estimates",
       `/scripthash/${HASH}/txs`,
       `/scripthash/${HASH}/utxo`,
+      `/tx/${HASH}`,
       `/tx/${HASH}/hex`,
-      `/tx/${HASH}/status`,
+      `/tx/${HASH}/outspends`,
     ]) {
       expect(esploraPathAllowed("GET", path)).toBe(true);
     }
     expect(esploraPathAllowed("POST", "/tx")).toBe(true);
-    expect(ESPLORA_ROUTES).toHaveLength(9);
+    expect(esploraPathAllowed("POST", "/txs/package")).toBe(true);
+    expect(ESPLORA_ROUTES).toHaveLength(11);
   });
 
   it("rejects other paths, verbs, traversal and malformed hashes", () => {
@@ -465,7 +467,7 @@ describe("esplora allow-list", () => {
       `/scripthash/${HASH}/txs/chain`,
       `/scripthash/${"AB".repeat(32)}/txs`,
       `/scripthash/${"ab".repeat(31)}/txs`,
-      `/tx/${HASH}`,
+      `/tx/${HASH}/status`,
       `/tx/${HASH}/raw`,
       `/tx/${HASH}/hex/`,
       `/../tx/${HASH}/hex`,
@@ -477,6 +479,7 @@ describe("esplora allow-list", () => {
     }
     expect(esploraPathAllowed("POST", `/tx/${HASH}/hex`)).toBe(false);
     expect(esploraPathAllowed("POST", "/fee-estimates")).toBe(false);
+    expect(esploraPathAllowed("GET", "/txs/package")).toBe(false);
     expect(esploraPathAllowed("GET", "/tx/")).toBe(false);
     expect(esploraPathAllowed("DELETE", "/tx")).toBe(false);
   });

@@ -1473,6 +1473,7 @@ type PreparedRequest = {
     readonly checks: ReadonlyArray<RequestCheckCode>;
     readonly risk?: ReadonlyArray<RiskFinding>;
     readonly tronFee?: TronFeeQuote;
+    readonly changeAddress?: string;
     readonly simulation?: SimulationOutcome;
     readonly resimulate?: () => Promise<SimulationOutcome>;
     readonly staleReason: () => string | undefined | Promise<string | undefined>;
@@ -1525,7 +1526,7 @@ class RequestController extends Controller<RequestControllerState> {
     constructor(options: RequestControllerOptions);
     approve(id: string, method: ChainRequestMethod | "spark-deposit", options?: ApproveOptions): Promise<TrackedTransaction>;
     // (undocumented)
-    approve(id: string, method: "pay" | "zap" | "spark-exit", options?: ApproveOptions): Promise<SparkResult>;
+    approve(id: string, method: "pay" | "zap" | "spark-exit" | "spark-deposit-refund" | "spark-unilateral-exit", options?: ApproveOptions): Promise<SparkResult>;
     // (undocumented)
     approve(id: string, method: "evm-sign" | "tron-sign", options?: ApproveOptions): Promise<TrackedTransaction | SignatureResult | SignedTransactionResult>;
     // (undocumented)
@@ -1596,10 +1597,10 @@ type RequestControllerState = {
 };
 
 // @public (undocumented)
-type RequestInput = ChainRequestInput | PayInput | ZapInput | EvmSignInput | TronSignInput | NostrSignInput | WeblnInvoiceInput | WatchAssetInput | SolanaSignInput | BitcoinSignInput | SparkDepositInput | SparkExitInput;
+type RequestInput = ChainRequestInput | PayInput | ZapInput | EvmSignInput | TronSignInput | NostrSignInput | WeblnInvoiceInput | WatchAssetInput | SolanaSignInput | BitcoinSignInput | SparkDepositInput | SparkExitInput | SparkDepositRefundInput | SparkUnilateralExitInput;
 
 // @public (undocumented)
-type RequestMethod = ChainRequestMethod | "pay" | "zap" | "evm-sign" | "tron-sign" | "evm-delegation" | "evm-batch" | "nostr-sign" | "webln-invoice" | "watch-asset" | "solana-sign" | "bitcoin-sign" | "spark-deposit" | "spark-exit";
+type RequestMethod = ChainRequestMethod | "pay" | "zap" | "evm-sign" | "tron-sign" | "evm-delegation" | "evm-batch" | "nostr-sign" | "webln-invoice" | "watch-asset" | "solana-sign" | "bitcoin-sign" | "spark-deposit" | "spark-exit" | "spark-deposit-refund" | "spark-unilateral-exit";
 
 // @public (undocumented)
 type RequestOrigin = {
@@ -1774,6 +1775,7 @@ type SparkAccountState = {
     readonly recent?: ReadonlyArray<SparkActivity>;
     readonly tokens?: ReadonlyArray<SparkTokenBalance>;
     readonly deposits?: ReadonlyArray<SparkDeposit>;
+    readonly exits?: Readonly<Record<string, SparkExitState>>;
     readonly payments?: Readonly<Record<string, SparkPaymentRecord>>;
 };
 
@@ -1818,6 +1820,7 @@ class SparkController extends Controller<SparkControllerState> {
     depositAddress(ref: SparkAccountRef): Promise<string>;
     // (undocumented)
     destroy(): Promise<void>;
+    ensureUnilateralExitRecord(ref: SparkAccountRef, leafId: string): Promise<void>;
     history(ref: SparkAccountRef, options?: {
         readonly limit?: number;
         readonly offset?: number;
@@ -1853,6 +1856,21 @@ class SparkController extends Controller<SparkControllerState> {
         verify: VerifyFactor;
         commit: () => void;
     }): Promise<SparkTransfer>;
+    planUnilateralExit(ref: SparkAccountRef, params?: {
+        readonly leafIds?: ReadonlyArray<string>;
+        readonly fee?: "slow" | "normal" | "fast";
+    }): Promise<ReadonlyArray<SparkExitPlan>>;
+    quoteDepositRefund(ref: SparkAccountRef, params: {
+        readonly txid: string;
+        readonly vout: number;
+        readonly address: string;
+        readonly fee?: "slow" | "normal" | "fast";
+    }): Promise<{
+        readonly utxoSats: number;
+        readonly amountSats: number;
+        readonly feeSats: number;
+        readonly feeRateSatPerVbyte: number;
+    }>;
     quoteExit(ref: SparkAccountRef, params: {
         address: string;
         amountSats: number;
@@ -1861,8 +1879,32 @@ class SparkController extends Controller<SparkControllerState> {
         readonly feeSats: number;
         readonly exitSats: number;
     }>;
+    quoteExitSweep(ref: SparkAccountRef, leafId: string, params: {
+        readonly address: string;
+        readonly fee?: "slow" | "normal" | "fast";
+    }): Promise<{
+        readonly address: string;
+        readonly feeRateSatPerVbyte: number;
+        readonly feeSats: number;
+        readonly amountSats: number;
+        readonly valueSats: number;
+        readonly refundTxid: string;
+        readonly refundHex: Uint8Array;
+    }>;
     // (undocumented)
     receiveAddress(ref: SparkAccountRef): Promise<string | undefined>;
+    refundDeposit(ref: SparkAccountRef, params: {
+        readonly txid: string;
+        readonly vout: number;
+        readonly address: string;
+        readonly feeRateSatPerVbyte: number;
+        readonly amountSats: number;
+        readonly feeSats: number;
+        readonly verify: VerifyFactor;
+        readonly commit: () => void;
+    }): Promise<{
+        readonly txid: string;
+    }>;
     // (undocumented)
     registerLightningAddress(ref: SparkAccountRef, params: {
         serverUrl: string;
@@ -1891,6 +1933,33 @@ class SparkController extends Controller<SparkControllerState> {
     }): Promise<string>;
     setAccounts(refs: ReadonlyArray<SparkAccountRef>): void;
     setStore(store: EngineStore | undefined): void;
+    sweepExit(ref: SparkAccountRef, params: {
+        readonly leafId: string;
+        readonly refundTxid: string;
+        readonly refundHex: Uint8Array;
+        readonly valueSats: number;
+        readonly address: string;
+        readonly feeRateSatPerVbyte: number;
+        readonly verify: VerifyFactor;
+        readonly commit: () => void;
+    }): Promise<{
+        readonly txid: string;
+        readonly amountSats: number;
+        readonly feeSats: number;
+    }>;
+    tickUnilateralExits(ref: SparkAccountRef): Promise<void>;
+    unilateralExitFeeRate(ref: SparkAccountRef, fee?: "slow" | "normal" | "fast"): Promise<number>;
+    unilateralExitStep(ref: SparkAccountRef, leafId: string): Promise<{
+        readonly kind: "broadcast";
+        readonly index: number;
+        readonly txid: string;
+        readonly parent: Uint8Array;
+    } | {
+        readonly kind: "sweep";
+        readonly refundTxid: string;
+        readonly refundHex: Uint8Array;
+        readonly valueSats: number;
+    }>;
     // (undocumented)
     unregisterLightningAddress(ref: SparkAccountRef, params: {
         serverUrl: string;
@@ -1916,7 +1985,7 @@ type SparkControllerOptions = {
     readonly logger: EngineLogger;
     readonly setTimer: (ms: number, fn: () => void) => () => void;
     readonly createClient: SparkClientFactory;
-    readonly rawTransaction: (network: SparkNetwork_2, txid: string) => Promise<Uint8Array>;
+    readonly l1: (network: SparkNetwork_2) => Esplora;
     readonly depositMaxFee: (amountSats: number) => number;
 };
 
@@ -1931,6 +2000,13 @@ type SparkDeposit = {
     readonly vout: number;
     readonly amountSats?: number;
     readonly errorCategory?: string;
+    readonly refund?: {
+        readonly state: SparkDepositRefundState;
+        readonly address: string;
+        readonly amountSats: number;
+        readonly feeSats: number;
+        readonly txid?: string;
+    };
 };
 
 // @public
@@ -1942,6 +2018,19 @@ type SparkDepositInput = {
     readonly fee: PrepareParams["fee"];
     readonly inputs?: ReadonlyArray<string>;
 };
+
+// @public
+type SparkDepositRefundInput = {
+    readonly method: "spark-deposit-refund";
+    readonly account: SparkAccountRef;
+    readonly txid: string;
+    readonly vout: number;
+    readonly address: string;
+    readonly fee?: "slow" | "normal" | "fast";
+};
+
+// @public (undocumented)
+type SparkDepositRefundState = "signing" | "signed" | "broadcast" | "confirmed" | "failed";
 
 // @public
 type SparkDepositTag = {
@@ -1967,6 +2056,33 @@ type SparkDisplay = {
     readonly tokenIdentifier: string;
     readonly amount: string;
     readonly receiver: string;
+} | {
+    readonly family: "spark";
+    readonly network: SparkNetwork;
+    readonly kind: "unilateral-exit";
+    readonly step: "broadcast" | "bump" | "sweep";
+    readonly leafId: string;
+    readonly amountSats: number;
+    readonly feeSats: number;
+    readonly receiver: string;
+    readonly transaction?: {
+        readonly txid: string;
+        readonly index: number;
+        readonly count: number;
+    };
+    readonly remaining: {
+        readonly blocks: number;
+        readonly feeSats: number;
+    };
+    readonly child?: DisplayIntent$1;
+} | {
+    readonly family: "spark";
+    readonly network: SparkNetwork;
+    readonly kind: "deposit-refund";
+    readonly amountSats: number;
+    readonly feeSats: number;
+    readonly receiver: string;
+    readonly outpoint: string;
 };
 
 // @public
@@ -1976,6 +2092,82 @@ type SparkExitInput = {
     readonly amountSats: number;
     readonly maxFeeSats: number;
     readonly speed?: "FAST" | "MEDIUM" | "SLOW";
+};
+
+// @public (undocumented)
+type SparkExitPlan = {
+    readonly leafId: string;
+    readonly amountSats: number;
+    readonly transactions: ReadonlyArray<{
+        readonly txid: string;
+        readonly kind: "node" | "refund";
+        readonly nodeId: string;
+        readonly timelock: number;
+        readonly status: {
+            readonly state: "confirmed";
+            readonly height: number;
+        } | {
+            readonly state: "mempool";
+        } | {
+            readonly state: "unbroadcast";
+        };
+    }>;
+    readonly blocksRemaining: number;
+    readonly estimatedFeeSats: number;
+    readonly economical: boolean;
+};
+
+// @public (undocumented)
+type SparkExitState = {
+    readonly leafId: string;
+    readonly amountSats: number;
+    readonly count: number;
+    readonly confirmed: number;
+    readonly status: SparkExitStatus;
+};
+
+// @public (undocumented)
+type SparkExitStatus = {
+    readonly phase: "waiting-confirmation";
+    readonly index: number;
+    readonly txid: string;
+    readonly deadlineHeight?: number;
+} | {
+    readonly phase: "waiting-timelock";
+    readonly index: number;
+    readonly txid: string;
+    readonly blocks: number;
+    readonly readyHeight: number;
+} | {
+    readonly phase: "ready";
+    readonly index: number;
+    readonly txid: string;
+    readonly deadlineHeight?: number;
+} | {
+    readonly phase: "watchtower";
+    readonly txid: string;
+} | {
+    readonly phase: "sweep-ready";
+    readonly refundTxid: string;
+} | {
+    readonly phase: "sweeping";
+    readonly txid: string;
+} | {
+    readonly phase: "done";
+    readonly txid: string;
+} | {
+    readonly phase: "blocked";
+    readonly reason: string;
+};
+
+// @public
+type SparkExitTag = {
+    readonly walletId: string;
+    readonly groupIndex: number;
+    readonly network: SparkNetwork;
+    readonly leafId: string;
+    readonly parentTxid: string;
+    readonly parent: string;
 };
 
 // @public
@@ -2011,6 +2203,13 @@ type SparkResult = {
 } | {
     readonly kind: "token";
     readonly transactionHash: string;
+} | {
+    readonly kind: "deposit-refund";
+    readonly txid: string;
+} | {
+    readonly kind: "unilateral-exit";
+    readonly step: "broadcast" | "bump" | "sweep";
+    readonly txid: string;
 } |
 /**
 * The commit response was lost and the payment may have gone out: `payment` is its open record,
@@ -2030,6 +2229,14 @@ type SparkTokenBalance = {
     readonly tokenIdentifier: string;
     readonly amount: string;
     readonly outputCount: number;
+};
+
+// @public
+type SparkUnilateralExitInput = {
+    readonly method: "spark-unilateral-exit";
+    readonly account: SparkAccountRef;
+    readonly leafId: string;
+    readonly fee?: "slow" | "normal" | "fast";
 };
 
 export { SpotClearinghouseStateResponse }
@@ -2076,6 +2283,7 @@ type TrackedTransaction = {
     readonly replaces?: string;
     readonly parentId?: string;
     readonly sparkDeposit?: SparkDepositTag;
+    readonly sparkExit?: SparkExitTag;
     readonly rebroadcast?: false;
     readonly stuck?: boolean | undefined;
     readonly raw?: string | undefined;
@@ -2127,6 +2335,15 @@ class TransactionController extends Controller<TransactionControllerState> {
         address: string;
         confirmed: boolean;
     }>;
+    prepareAnchorChild(params: {
+        readonly walletId: string;
+        readonly groupIndex: number;
+        readonly network: string;
+        readonly parent: Uint8Array;
+        readonly fee?: "slow" | "normal" | "fast";
+        readonly replaces?: string;
+        readonly sparkExit: SparkExitTag;
+    }, requestId: string): Promise<PreparedRequest>;
     prepareDapp(account: AccountRef, request: SignRequest, options?: {
         readonly nonce?: number;
     }): Promise<PreparedRequest | PreparedMessage>;

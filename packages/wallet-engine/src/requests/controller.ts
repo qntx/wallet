@@ -1,4 +1,5 @@
 import { bytesToHex } from "@noble/hashes/utils.js";
+import { Transaction } from "@scure/btc-signer";
 
 /**
  * Request pipeline for internal sends, speed-ups, cancellations and CPFP: `prepare` builds,
@@ -33,6 +34,7 @@ import { TOKEN_SYMBOL_MAX, isAscii, safeDecimals, safeDisplayText } from "../dis
 import { errorMessage } from "../errors.ts";
 import type { EngineLogger } from "../events.ts";
 import { networkById } from "../networks/registry.ts";
+import { feeCheck } from "../payments/action.ts";
 import type { PreparedSparkAction, SparkDisplay, SparkResult } from "../payments/action.ts";
 import { preparePay } from "../payments/pay.ts";
 import type { PayParams } from "../payments/pay.ts";
@@ -201,6 +203,24 @@ export type SparkExitInput = {
   readonly speed?: "FAST" | "MEDIUM" | "SLOW";
 };
 
+/** Refunds one unclaimed static-deposit UTXO to a bitcoin address through the L1 chain. */
+export type SparkDepositRefundInput = {
+  readonly method: "spark-deposit-refund";
+  readonly account: SparkAccountRef;
+  readonly txid: string;
+  readonly vout: number;
+  readonly address: string;
+  readonly fee?: "slow" | "normal" | "fast";
+};
+
+/** Advances one leaf's stored unilateral exit by one package broadcast/bump or by its final sweep. */
+export type SparkUnilateralExitInput = {
+  readonly method: "spark-unilateral-exit";
+  readonly account: SparkAccountRef;
+  readonly leafId: string;
+  readonly fee?: "slow" | "normal" | "fast";
+};
+
 /**
  * A NIP-07 `signEvent` that the policy sends through the pipeline: no factor on approval (Nostr
  * events are not per-event verifiable, WD-065); the display is the kind, a short content preview
@@ -299,7 +319,9 @@ export type RequestInput =
   | SolanaSignInput
   | BitcoinSignInput
   | SparkDepositInput
-  | SparkExitInput;
+  | SparkExitInput
+  | SparkDepositRefundInput
+  | SparkUnilateralExitInput;
 
 /** `approve` of a `nostr-sign` request: the signed event. */
 export type NostrSignResult = {
@@ -838,6 +860,17 @@ type Preparing = {
   voided: boolean;
 };
 
+const transactionVsize = (bytes: Uint8Array): number => {
+  const tx = Transaction.fromRaw(bytes, {
+    allowUnknownInputs: true,
+    allowUnknownOutputs: true,
+    disableScriptCheck: true,
+  });
+  const total = tx.toBytes(true, true).length;
+  const base = tx.toBytes(true, false).length;
+  return Math.ceil((base * 3 + total) / 4);
+};
+
 export class RequestController extends Controller<RequestControllerState> {
   private readonly options: RequestControllerOptions;
   private readonly entries = new Map<string, Entry>();
@@ -1102,7 +1135,8 @@ export class RequestController extends Controller<RequestControllerState> {
       risk: this.sparkRisk(action.display, self),
       run: {
         factor: "required",
-        staleReason: () => action.staleReason(this.options.now()),
+        staleReason: (): string | undefined | Promise<string | undefined> =>
+          action.staleReason(this.options.now()),
         submit: async (verify, commit) => action.execute(this.options.spark, verify, commit),
         release: () => undefined,
       },
@@ -1197,6 +1231,194 @@ export class RequestController extends Controller<RequestControllerState> {
           ...(input.speed === undefined ? {} : { speed: input.speed }),
         },
       );
+      return this.sparkBuilt(input.account, action, address);
+    }
+    if (input.method === "spark-deposit-refund") {
+      const quote = await this.options.spark.quoteDepositRefund(input.account, {
+        txid: input.txid,
+        vout: input.vout,
+        address: input.address,
+        ...(input.fee === undefined ? {} : { fee: input.fee }),
+      });
+      const display: SparkDisplay = {
+        family: "spark",
+        network: input.account.network,
+        kind: "deposit-refund",
+        amountSats: quote.amountSats,
+        feeSats: quote.feeSats,
+        receiver: input.address,
+        outpoint: `${input.txid}:${input.vout}`,
+      };
+      const action: PreparedSparkAction = {
+        display,
+        checks: feeCheck(quote.amountSats, quote.feeSats),
+        staleReason: () => undefined,
+        execute: async (spark, verify, commit) => {
+          const refund = await spark.refundDeposit(input.account, {
+            txid: input.txid,
+            vout: input.vout,
+            address: input.address,
+            feeRateSatPerVbyte: quote.feeRateSatPerVbyte,
+            amountSats: quote.amountSats,
+            feeSats: quote.feeSats,
+            verify,
+            commit,
+          });
+          return { kind: "deposit-refund", txid: refund.txid };
+        },
+      };
+      return this.sparkBuilt(input.account, action);
+    }
+    if (input.method === "spark-unilateral-exit") {
+      const l1 = this.l1Network(input.account);
+      const step = await this.options.spark.unilateralExitStep(input.account, input.leafId);
+      const plans = await this.options.spark.planUnilateralExit(input.account, {
+        leafIds: [input.leafId],
+        ...(input.fee === undefined ? {} : { fee: input.fee }),
+      });
+      const [plan] = plans;
+      if (plan === undefined) {
+        throw new Error("unilateral exit plan is missing");
+      }
+      const rate = await this.options.spark.unilateralExitFeeRate(
+        input.account,
+        input.fee ?? "normal",
+      );
+      if (step.kind === "broadcast") {
+        const live = Object.values(this.options.transactions.getState().txs).find(
+          (tx) =>
+            tx.sparkExit?.leafId === input.leafId &&
+            tx.sparkExit.parentTxid === step.txid &&
+            (tx.state === "submitted" || tx.state === "pending"),
+        );
+        if (live === undefined && plan.transactions[step.index]?.status.state === "mempool") {
+          throw new Error("the exit transaction is already in mempool and is not ours");
+        }
+        const prepared = await this.options.transactions.prepareAnchorChild(
+          {
+            walletId: input.account.walletId,
+            groupIndex: input.account.groupIndex,
+            network: l1,
+            parent: step.parent,
+            ...(input.fee === undefined ? {} : { fee: input.fee }),
+            ...(live === undefined ? {} : { replaces: live.id }),
+            sparkExit: {
+              walletId: input.account.walletId,
+              groupIndex: input.account.groupIndex,
+              network: input.account.network,
+              leafId: input.leafId,
+              parentTxid: step.txid,
+              parent: bytesToHex(step.parent),
+            },
+          },
+          id,
+        );
+        const feeSats = Number(prepared.intent.fee?.max.amount ?? "0");
+        const receiver = prepared.changeAddress ?? "";
+        const currentEstimate = Math.ceil(rate * (transactionVsize(step.parent) + 151));
+        const remainingFees = Math.max(0, plan.estimatedFeeSats - currentEstimate);
+        const display: SparkDisplay = {
+          family: "spark",
+          network: input.account.network,
+          kind: "unilateral-exit",
+          step: live === undefined ? "broadcast" : "bump",
+          leafId: input.leafId,
+          amountSats: plan.amountSats,
+          feeSats,
+          receiver,
+          transaction: { txid: step.txid, index: step.index, count: plan.transactions.length },
+          remaining: { blocks: plan.blocksRemaining, feeSats: remainingFees },
+          child: prepared.intent,
+        };
+        return {
+          account: prepared.account,
+          network: prepared.network,
+          display,
+          checks: collectChecks([
+            prepared.intent.verifiability === "full" ? undefined : "decode-partial",
+            ...prepared.checks,
+            ...feeCheck(plan.amountSats, feeSats + remainingFees),
+          ]),
+          risk: [],
+          run: {
+            factor: "required",
+            staleReason: async () => {
+              const routeStale = await prepared.staleReason();
+              if (routeStale !== undefined) {
+                return routeStale;
+              }
+              const now = await this.options.spark
+                .unilateralExitStep(input.account, input.leafId)
+                .catch(() => undefined);
+              return now?.kind === "broadcast" && now.txid === step.txid
+                ? undefined
+                : "the unilateral exit advanced — start over";
+            },
+            submit: async (verify, commit) => {
+              await this.options.spark.ensureUnilateralExitRecord(input.account, input.leafId);
+              const sent = await prepared.submit(verify, commit);
+              void this.options.spark.tickUnilateralExits(input.account);
+              return {
+                kind: "unilateral-exit",
+                step: live === undefined ? "broadcast" : "bump",
+                txid: sent.hash ?? sent.id,
+              };
+            },
+            release: prepared.release,
+          },
+        };
+      }
+      const fresh = await this.options.transactions.nextReceiveAddress(
+        input.account.walletId,
+        input.account.groupIndex,
+        l1,
+      );
+      const quote = await this.options.spark.quoteExitSweep(input.account, input.leafId, {
+        address: fresh.address,
+        ...(input.fee === undefined ? {} : { fee: input.fee }),
+      });
+      const { address, feeRateSatPerVbyte: sweepRate, feeSats, amountSats } = quote;
+      const display: SparkDisplay = {
+        family: "spark",
+        network: input.account.network,
+        kind: "unilateral-exit",
+        step: "sweep",
+        leafId: input.leafId,
+        amountSats,
+        feeSats,
+        receiver: address,
+        transaction: {
+          txid: step.refundTxid,
+          index: plan.transactions.length - 1,
+          count: plan.transactions.length,
+        },
+        remaining: { blocks: 0, feeSats },
+      };
+      const action: PreparedSparkAction = {
+        display,
+        checks: feeCheck(amountSats, feeSats),
+        staleReason: async () => {
+          const now = await this.options.spark
+            .unilateralExitStep(input.account, input.leafId)
+            .catch(() => undefined);
+          return now?.kind === "sweep" && now.refundTxid === step.refundTxid
+            ? undefined
+            : "the unilateral exit advanced — start over";
+        },
+        execute: async (spark, verify, commit) => {
+          const swept = await spark.sweepExit(input.account, {
+            leafId: input.leafId,
+            refundTxid: quote.refundTxid,
+            refundHex: quote.refundHex,
+            valueSats: quote.valueSats,
+            address,
+            feeRateSatPerVbyte: sweepRate,
+            verify,
+            commit,
+          });
+          return { kind: "unilateral-exit", step: "sweep", txid: swept.txid };
+        },
+      };
       return this.sparkBuilt(input.account, action, address);
     }
     if (input.method === "evm-sign") {
@@ -1634,7 +1856,7 @@ export class RequestController extends Controller<RequestControllerState> {
   ): Promise<TrackedTransaction>;
   async approve(
     id: string,
-    method: "pay" | "zap" | "spark-exit",
+    method: "pay" | "zap" | "spark-exit" | "spark-deposit-refund" | "spark-unilateral-exit",
     options?: ApproveOptions,
   ): Promise<SparkResult>;
   async approve(
@@ -1969,9 +2191,11 @@ export class RequestController extends Controller<RequestControllerState> {
                               display.approvals[0]?.kind === "allowance"
                             ? `permit ${display.approvals[0].amount.symbol ?? display.approvals[0].amount.asset}`
                             : display.summary
-                  : "kind" in display && display.kind === "token"
-                    ? `token ${display.amount} ${display.tokenIdentifier}`
-                    : `${display.kind} ${display.amountSats}`;
+                  : "kind" in display && display.kind === "unilateral-exit"
+                    ? `unilateral-exit ${display.step} ${display.leafId}`
+                    : "kind" in display && display.kind === "token"
+                      ? `token ${display.amount} ${display.tokenIdentifier}`
+                      : `${display.kind} ${display.amountSats}`;
     const entry: SignLogEntry = {
       id: request.id,
       at: this.options.now(),
@@ -2069,7 +2293,8 @@ export class RequestController extends Controller<RequestControllerState> {
     if (display.kind === "lightning") {
       return [];
     }
-    const family = display.kind === "exit" ? "bitcoin" : "spark";
+    const family =
+      display.kind === "exit" || display.kind === "deposit-refund" ? "bitcoin" : "spark";
     const receiver = normalizeAddress(family, display.receiver) ?? display.receiver;
     // A spark-exit pays the wallet's own fresh receive address — self is never a recipient.
     if (self !== undefined && comparable(family, receiver) === comparable(family, self)) {

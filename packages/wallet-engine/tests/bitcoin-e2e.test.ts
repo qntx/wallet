@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 
 import { HDKey } from "@scure/bip32";
@@ -29,9 +29,7 @@ import {
   scriptPubKey,
   utxosFromHistory,
 } from "../src/chains/bitcoin-scan.ts";
-import type { Esplora, EsploraDeps, EsploraResponse } from "../src/chains/bitcoin.ts";
 import {
-  esplora,
   BitcoinChainAdapter,
   EsploraError,
   feeTiers,
@@ -42,6 +40,21 @@ import { NetworkController } from "../src/networks/controller.ts";
 import { createMemoryEngineStore } from "../src/store/memory.ts";
 import { TransactionController } from "../src/transactions/controller.ts";
 import { cpfpVia, replaceVia, send } from "./send-helpers.ts";
+import {
+  esploraClient,
+  esploraUp,
+  logsOf,
+  nodeReady,
+  pendingReport,
+  realDeps,
+  rpc,
+  startEsplora,
+  step,
+  tipSynced,
+  tracked,
+  trackedFetch,
+  waitFor,
+} from "./support/esplora-container.ts";
 import { manualTimers } from "./support/timers.ts";
 import type { ManualTimers } from "./support/timers.ts";
 
@@ -52,181 +65,6 @@ const SEED = new Uint8Array(64).fill(7);
 const HD = HDKey.fromMasterSeed(SEED, bitcoinNetwork(NETWORK).bip32);
 const ACCT = HD.derive("m/84'/1'/0'");
 const ACCT86 = HD.derive("m/86'/1'/0'");
-
-const ESPLORA_IMAGE =
-  "blockstream/esplora@sha256:ef092138f7fcd5f3988441adf056632d64a7b95908896c471355c750a18f4541";
-
-const docker = (args: string[]): string => execFileSync("docker", args).toString().trim();
-
-/** The container's last log lines (electrs and bitcoind write to both streams). */
-const logsOf = (name: string): string => {
-  const out = spawnSync("docker", ["logs", name, "--tail", "80"], { encoding: "utf8" });
-  return `${out.stdout}${out.stderr}`;
-};
-
-/**
- * Starts an esplora container on a Docker-assigned loopback port and returns its API base. A failed
- * `docker run` throws instead of leaving the flow to poll a port nothing listens on.
- */
-const startEsplora = (name: string): string => {
-  const run = spawnSync(
-    "docker",
-    [
-      "run",
-      "-d",
-      "--name",
-      name,
-      "-p",
-      "127.0.0.1::80",
-      "-e",
-      "NO_REGTEST_MINING=1",
-      ESPLORA_IMAGE,
-      "bash",
-      "-c",
-      "/srv/explorer/run.sh bitcoin-regtest explorer",
-    ],
-    { encoding: "utf8" },
-  );
-  if (run.status !== 0) {
-    throw new Error(`docker run ${name} failed: ${run.stderr}`);
-  }
-  const mapped = docker(["port", name, "80/tcp"]).split("\n")[0] ?? "";
-  return `http://${mapped}/regtest/api`;
-};
-
-/**
- * Operations the legacy flow has started but not finished — engine fetches and kernel account
- * derivations — so the near-timeout dump shows what a stalled step is waiting on.
- */
-const pending = new Map<number, { readonly what: string; readonly since: number }>();
-let nextPending = 0;
-const tracked = async <T>(what: string, run: () => Promise<T>): Promise<T> => {
-  const id = nextPending++;
-  pending.set(id, { what, since: Date.now() });
-  try {
-    return await run();
-  } finally {
-    pending.delete(id);
-  }
-};
-const pendingReport = (): string =>
-  [...pending.values()]
-    .map((p) => `${Math.round((Date.now() - p.since) / 1000)}s ${p.what}`)
-    .join("\n");
-const trackedFetch: typeof fetch = async (input, init) =>
-  tracked(`fetch ${String(input)}`, async () => fetch(input, init));
-
-/** Runs one flow step and logs its duration, so a CI timeout shows where the time went. */
-const step = async <T>(label: string, run: () => Promise<T>): Promise<T> => {
-  const started = Date.now();
-  try {
-    return await run();
-  } finally {
-    console.info(`[bitcoin-e2e] ${label}: ${Date.now() - started} ms`);
-  }
-};
-
-const sleep = async (ms: number) =>
-  new Promise<void>((resolve) => {
-    setTimeout(resolve, ms);
-  });
-
-const realDeps: EsploraDeps = {
-  setTimer: (ms, fn) => {
-    const id = setTimeout(fn, ms);
-    return () => {
-      clearTimeout(id);
-    };
-  },
-  random: (n) => new Uint8Array(n),
-};
-
-const esploraClient = (base: string): Esplora =>
-  esplora(
-    [base],
-    async (url, init): Promise<EsploraResponse> => {
-      const r = await fetch(url, init);
-      return {
-        ok: r.ok,
-        status: r.status,
-        headers: { get: (n: string) => r.headers.get(n) ?? undefined },
-        json: async () => r.json(),
-        text: async () => r.text(),
-      };
-    },
-    realDeps,
-  );
-
-const rpc = (container: string, method: string, params: ReadonlyArray<unknown> = []): unknown => {
-  const out = docker([
-    "exec",
-    container,
-    "/srv/explorer/bitcoin-30.2/bin/bitcoin-cli",
-    "-regtest",
-    "-datadir=/data/bitcoin",
-    method,
-    ...params.map(String),
-  ]);
-  try {
-    return JSON.parse(out) as unknown;
-  } catch {
-    return out;
-  }
-};
-
-const waitFor = async (
-  ready: () => Promise<boolean>,
-  sleepMs: number,
-  deadline: number,
-  onTimeout: () => never,
-): Promise<void> => {
-  if (await ready()) {
-    return;
-  }
-  if (Date.now() > deadline) {
-    onTimeout();
-  }
-  await sleep(sleepMs);
-  await waitFor(ready, sleepMs, deadline, onTimeout);
-};
-
-const esploraUp = (base: string) => async (): Promise<boolean> => {
-  try {
-    const r = await fetch(`${base}/blocks/tip/height`, { signal: AbortSignal.timeout(5000) });
-    return r.ok;
-  } catch {
-    return false;
-  }
-};
-
-/**
- * `bitcoin-cli getblockchaininfo` exiting 0 — proves the regtest cookie exists and the RPC left its
- * warm-up state (-28). Without it the image's createwallet/mine cli calls, and ours, can race.
- */
-const nodeUp = (name: string): boolean =>
-  spawnSync(
-    "docker",
-    [
-      "exec",
-      name,
-      "/srv/explorer/bitcoin-30.2/bin/bitcoin-cli",
-      "-regtest",
-      "-datadir=/data/bitcoin",
-      "getblockchaininfo",
-    ],
-    { encoding: "utf8" },
-  ).status === 0;
-
-const nodeReady = (name: string) => async (): Promise<boolean> => {
-  const up = await Promise.resolve(nodeUp(name));
-  return up;
-};
-
-const tipSynced = (base: string, tip: number) => async (): Promise<boolean> => {
-  const r = await fetch(`${base}/blocks/tip/height`, { signal: AbortSignal.timeout(5000) });
-  const text = await r.text();
-  return r.ok && Number(text) >= tip;
-};
 
 const addrOf = (kind: "wpkh" | "tr", account: HDKey, chain: 0 | 1, index: number): string =>
   bitcoinAddressFromXpub(

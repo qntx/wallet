@@ -97,7 +97,10 @@ async function rig(opts: { inspects?: Rig["inspects"] } = {}): Promise<Rig> {
   const inspects = opts.inspects ?? {};
   const closed: string[] = [];
   const spark = new SparkController({
-    rawTransaction: async () => Promise.reject(new Error("no raw transaction")),
+    l1: () => ({
+      get: async () => Promise.reject(new Error("no l1")),
+      post: async () => Promise.reject(new Error("no l1")),
+    }),
     depositMaxFee: () => 5000,
     setTimer: () => () => undefined,
     spark: {
@@ -247,7 +250,10 @@ describe("AccountTreeController", () => {
       kernelUrl: KERNEL_URL,
     });
     const spark = new SparkController({
-      rawTransaction: async () => Promise.reject(new Error("no raw transaction")),
+      l1: () => ({
+        get: async () => Promise.reject(new Error("no l1")),
+        post: async () => Promise.reject(new Error("no l1")),
+      }),
       depositMaxFee: () => 5000,
       setTimer: () => () => undefined,
       spark: { signer: () => null as never, approve: async () => Promise.resolve({}) },
@@ -603,7 +609,10 @@ describe("AccountTreeController", () => {
       kernelUrl: KERNEL_URL,
     });
     const spark = new SparkController({
-      rawTransaction: async () => Promise.reject(new Error("no raw transaction")),
+      l1: () => ({
+        get: async () => Promise.reject(new Error("no l1")),
+        post: async () => Promise.reject(new Error("no l1")),
+      }),
       depositMaxFee: () => 5000,
       setTimer: () => () => undefined,
       spark: { signer: () => null as never, approve: async () => Promise.resolve({}) },

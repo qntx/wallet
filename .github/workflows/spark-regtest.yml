@@ -51,6 +51,7 @@ jobs:
             tests/spark-recovery-hosted.test.ts \
             tests/spark-unilateral-hosted.test.ts \
             tests/spark-l1-hosted.test.ts \
+            tests/spark-refund-hosted.test.ts \
             --silent=false --reporter=default --reporter=json --outputFile.json=/tmp/e2e.json
           jq -e '.numTotalTests > 0 and .numPendingTests == 0 and .numTodoTests == 0' /tmp/e2e.json
       - name: Funder balance (after)

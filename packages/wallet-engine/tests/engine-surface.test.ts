@@ -63,6 +63,8 @@ describe("engine surface", () => {
     expectTypeOf<WalletEngine["spark"]>().not.toHaveProperty("setAccounts");
     expectTypeOf<WalletEngine["spark"]>().toHaveProperty("depositAddress");
     expectTypeOf<WalletEngine["spark"]>().toHaveProperty("claimDeposit");
+    expectTypeOf<WalletEngine["spark"]>().toHaveProperty("quoteDepositRefund");
+    expectTypeOf<WalletEngine["spark"]>().not.toHaveProperty("refundDeposit");
     expectTypeOf<WalletEngine["spark"]>().not.toHaveProperty("newDepositAddress");
     expectTypeOf<WalletEngine["spark"]>().toHaveProperty("createInvoice");
     expectTypeOf<WalletEngine["spark"]>().toHaveProperty("quoteExit");

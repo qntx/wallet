@@ -38,7 +38,7 @@ const BIP84_FIRST = "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu";
 const BIP86_FIRST = "bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr";
 
 const broadcasts: string[] = [];
-/** Txids the endpoint accepted; `/tx/:txid/status` 404s for anything else. */
+/** Txids the endpoint accepted; `/tx/:txid` 404s for anything else. */
 const acceptedTxids = new Set<string>();
 /** Index into broadcasts the endpoint refuses with a 400; undefined refuses none. */
 let refusePostAt: number | undefined;
@@ -102,11 +102,11 @@ async function rig() {
           new Response(Buffer.from(PREVS.get(hexMatch[1] ?? "") ?? []).toString("hex")),
         );
       }
-      const statusMatch = /^https:\/\/esplora\.invalid\/tx\/([0-9a-f]{64})\/status$/.exec(url);
-      if (statusMatch !== null) {
+      const txMatch = /^https:\/\/esplora\.invalid\/tx\/([0-9a-f]{64})$/.exec(url);
+      if (txMatch !== null) {
         return Promise.resolve(
-          acceptedTxids.has(statusMatch[1] ?? "")
-            ? Response.json({ confirmed: false })
+          acceptedTxids.has(txMatch[1] ?? "")
+            ? Response.json({ status: { confirmed: false } })
             : new Response("Transaction not found", { status: 404 }),
         );
       }

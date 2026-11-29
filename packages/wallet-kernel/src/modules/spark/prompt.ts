@@ -17,7 +17,6 @@ type Catalog = {
   readonly pay: (sats: number, hash: string) => string;
   readonly payOpen: (hash: string) => string;
   readonly withdraw: (sats: number, address: string) => string;
-  readonly onchain: (address: string, maxFee: number) => string;
   readonly maxFee: (maxFee: number) => string;
   readonly sendToken: (amount: string, token: string, to: string) => string;
 };
@@ -35,7 +34,6 @@ const CATALOGS: Readonly<Record<PromptLocale, Catalog>> = {
     pay: (sats, hash) => `支付 ${sats} sats，付款哈希 ${hash}`,
     payOpen: (hash) => `支付闪电发票，付款哈希 ${hash}`,
     withdraw: (sats, address) => `提取 ${sats} sats 到 ${address}`,
-    onchain: (address, maxFee) => `发送到 ${address}，最高手续费 ${maxFee} sats`,
     maxFee: (maxFee) => `最高手续费 ${maxFee} sats`,
     sendToken: (amount, token, to) => `发送 ${amount} 个代币 ${token} 到 ${to}`,
   },
@@ -51,7 +49,6 @@ const CATALOGS: Readonly<Record<PromptLocale, Catalog>> = {
     pay: (sats, hash) => `Pay ${sats} sats, payment hash ${hash}`,
     payOpen: (hash) => `Pay a Lightning invoice, payment hash ${hash}`,
     withdraw: (sats, address) => `Withdraw ${sats} sats to ${address}`,
-    onchain: (address, maxFee) => `Send to ${address}, max fee ${maxFee} sats`,
     maxFee: (maxFee) => `Max fee ${maxFee} sats`,
     sendToken: (amount, token, to) => `Send ${amount} of token ${token} to ${to}`,
   },
@@ -79,7 +76,7 @@ function lines(catalog: Catalog, summary: SparkApprovalSummary): string[] {
     ];
   }
   if (summary.kind === "onchain") {
-    return [catalog.onchain(summary.address, summary.maxFeeSats)];
+    return [catalog.send(summary.amountSats, summary.address), catalog.maxFee(summary.maxFeeSats)];
   }
   const token = bytesToHex(summary.tokenIdentifier);
   return summary.receivers.map((receiver) =>

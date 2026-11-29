@@ -121,7 +121,7 @@ jobs:
       # blockstream/esplora bundles bitcoind + electrs + the REST API (mounted at /regtest/api).
       - run: |
           set -euo pipefail
-          ENGINE_E2E_BITCOIN=1 bunx vp test --project unit tests/bitcoin-e2e.test.ts --silent=false --reporter=default --reporter=json --outputFile.json=/tmp/e2e.json
+          ENGINE_E2E_BITCOIN=1 bunx vp test --project unit tests/bitcoin-e2e.test.ts tests/spark-exit-e2e.test.ts --silent=false --reporter=default --reporter=json --outputFile.json=/tmp/e2e.json
           jq -e '.numTotalTests > 0 and .numPendingTests == 0 and .numTodoTests == 0' /tmp/e2e.json
         working-directory: packages/wallet-engine
 

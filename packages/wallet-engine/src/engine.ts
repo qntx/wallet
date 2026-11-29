@@ -4,7 +4,7 @@
  * client, close the store and reset account state. Transitions are serialized on one promise chain,
  * so an unlock→lock flip can never overlap a still-opening store.
  */
-import { base58, hex } from "@scure/base";
+import { base58 } from "@scure/base";
 import type { StoreApi } from "zustand/vanilla";
 
 import type { Event } from "@qntx/nostr";
@@ -335,6 +335,9 @@ export type WalletEngine = {
     | "createInvoice"
     | "depositAddress"
     | "claimDeposit"
+    | "quoteDepositRefund"
+    | "quoteExitSweep"
+    | "planUnilateralExit"
     | "paymentStatus"
     | "quoteExit"
     | "registerLightningAddress"
@@ -567,13 +570,7 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
         store,
         fetch,
       }),
-    rawTransaction: async (network, txid) => {
-      const raw = await networks.esplora(SPARK_L1_NETWORK[network]).get(`/tx/${txid}/hex`);
-      if (typeof raw !== "string") {
-        throw new TypeError("esplora returned a malformed transaction");
-      }
-      return hex.decode(raw.trim());
-    },
+    l1: (network) => networks.esplora(SPARK_L1_NETWORK[network]),
     depositMaxFee: options.depositMaxFee,
   });
 

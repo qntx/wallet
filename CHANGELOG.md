@@ -16,6 +16,12 @@ is bounded to HTTPS gateways, eight fetches, ten seconds and 256 KiB per resolut
 
 ### Breaking changes
 
+- `@qntx/wallet`, kernel: the `onchain` Spark approval intent requires `amountSats` — the kernel
+  covers a spend only when the outputs paying the address reach it, and the prompt names the
+  amount, the destination and the fee cap. (MIGRATION §41)
+- `@qntx/wallet-engine`: `SparkControllerOptions.rawTransaction` is replaced by `l1`, an Esplora
+  port per Spark network; the gateway Esplora allow-list replaces `/tx/<txid>/status` with
+  `/tx/<txid>`, `/tx/<txid>/outspends` and `POST /txs/package`. (MIGRATION §41)
 - `@qntx/wallet` hardware protocol: `LedgerDescriptors.typedData` is now an array of filter
   candidates (`LedgerTypedDataFilters`) instead of a single entry, and `LedgerDescriptorBundle`
   gains `dapps`/`certificates` for the ERC-7730 answer shapes. The typed-data schema hash follows
@@ -36,6 +42,23 @@ is bounded to HTTPS gateways, eight fetches, ten seconds and 256 KiB per resolut
 
 ### Added
 
+- `@qntx/wallet-engine`: static-deposit refunds through the request pipeline
+  (`spark-deposit-refund`, `engine.spark.quoteDepositRefund`) to any L1 address, recorded before
+  signing, idempotent across restart and duplicate approval, reconciled from the operator listing
+  (`SparkDeposit.refund`). (MIGRATION §41)
+- `@qntx/wallet-engine`: unilateral exit as a host flow — `engine.spark.planUnilateralExit` (cost,
+  effective timelocks and chain status from the persisted exit chains, no operator call),
+  `spark-unilateral-exit` requests that broadcast each zero-fee v3 exit transaction as a package
+  with a kernel-signed CPFP child, bump it, and sweep the confirmed refund (any refund variant,
+  including the watchtower's) to the group's own `btc.bip84` address; progress persists and
+  resumes in `SparkAccountState.exits`. (MIGRATION §41)
+- kernel: a static-deposit refund's FROST co-signature is covered by the same one-shot `onchain`
+  approval as its identity statement; `decodeBitcoinPsbt` treats a proven 0-value P2A anchor input
+  as value-free, so a CPFP child for a zero-fee parent decodes fully.
+- **ci:** the `bitcoin-e2e` job runs the unilateral exit end to end on a local regtest (Bitcoin Core
+  30.2): broadcast, early refund refused `non-BIP68-final`, bump, restart, refund, sweep and a
+  watchtower refund variant. The nightly hosted suite adds the static-deposit refund and a
+  testmempoolaccept of a kernel-signed CPFP package for a live exit transaction.
 - Ledger clear signing for ERC-20 `transfer` and `approve`: a `sign` hardware operation may carry
   `descriptors` (`LedgerDescriptors`), Ledger-signed token descriptors the host fetched. The kernel
   forwards one only when it binds to the decoded request — same chain, the token contract is
@@ -87,6 +110,10 @@ is bounded to HTTPS gateways, eight fetches, ten seconds and 256 KiB per resolut
 
 ### Fixed
 
+- `@qntx/wallet-engine`: bitcoin broadcast verdicts and the tracker read a transaction's existence
+  from `/tx/<txid>`: Blockstream and mempool.space answer `/tx/<txid>/status` with
+  `{"confirmed":false}` for any txid, so a refused broadcast was taken as accepted and a transaction
+  that never reached the network was never rebroadcast or marked stuck.
 - `apps/gateway`: provider-account budgets are now short rate windows plus hard sliding daily and
   monthly spend caps in the provider's own billing unit, kept across deploys; a spent provider
   fails over instead of billing overage. Rows re-derived from 2026-11-28 pricing (TronGrid Credits
