@@ -115,6 +115,7 @@ is bounded to HTTPS gateways, eight fetches, ten seconds and 256 KiB per resolut
   backoff, and the balance is re-read every 60 seconds while the stream is open.
 - `@qntx/wallet-engine`: Esplora GETs retry transient failures with bounded backoff across the
   endpoint pass; broadcasts are never retried because their outcome may already be committed.
+  A 429 pauses the whole client with a 1–8 s exponential cooldown, honouring Retry-After.
 - `@qntx/wallet-engine`: bitcoin broadcast verdicts and the tracker read a transaction's existence
   from `/tx/<txid>`: Blockstream and mempool.space answer `/tx/<txid>/status` with
   `{"confirmed":false}` for any txid, so a refused broadcast was taken as accepted and a transaction

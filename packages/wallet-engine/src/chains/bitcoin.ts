@@ -130,11 +130,15 @@ export type EsploraDeps = {
 const MAX_IN_FLIGHT = 4;
 const MAX_RETRIES = 3;
 const MAX_BACKOFF_MS = 2000;
+const THROTTLE_BACKOFF_MS = 1000;
+const MAX_THROTTLE_BACKOFF_MS = 8000;
 const TRANSIENT_BACKOFF_MS = 500;
 const REQUEST_TIMEOUT_MS = 10_000;
 
 /**
- * Bounded-concurrency + 429-aware ordered failover over the endpoint list. GETs retry a wholly
+ * Bounded-concurrency + 429-aware ordered failover over the endpoint list. A 429 pauses the whole
+ * client behind one shared cooldown — Retry-After when sent, otherwise a 1–8 s exponential backoff
+ * — so queued requests cannot keep hitting the limiter while one request waits. GETs retry a wholly
  * failed pass over transient failures with bounded backoff; POSTs never do because a broadcast may
  * already be committed — callers own rebroadcast and status checks.
  */
@@ -150,33 +154,58 @@ export const esplora = (
       setTimer(ms, resolve);
     });
   let inFlight = 0;
+  let cooldown: Promise<void> | undefined;
   const waiters: Array<() => void> = [];
   const acquire = async (): Promise<void> => {
-    if (inFlight >= MAX_IN_FLIGHT) {
-      await new Promise<void>((resolve) => {
-        waiters.push(resolve);
-      });
+    for (;;) {
+      const active = cooldown;
+      if (active !== undefined) {
+        // oxlint-disable-next-line no-await-in-loop -- a cooldown can be armed while waiting
+        await active;
+      } else if (inFlight < MAX_IN_FLIGHT) {
+        inFlight += 1;
+        return;
+      } else {
+        // oxlint-disable-next-line no-await-in-loop -- slots become free one at a time
+        await new Promise<void>((resolve) => {
+          waiters.push(resolve);
+        });
+      }
     }
-    inFlight += 1;
   };
   const release = (): void => {
     inFlight -= 1;
     const next = waiters.shift();
     next?.();
   };
-  const backoff = async (headers: EsploraResponse["headers"], retry: number): Promise<void> => {
+  const armCooldown = (headers: EsploraResponse["headers"], retry: number): void => {
+    if (cooldown !== undefined) {
+      return;
+    }
     const ra = headers.get("retry-after");
     const retryAfterMs =
       ra !== null && ra !== "" && !Number.isNaN(Number(ra)) ? Number(ra) * 1000 : undefined;
     const jitter = (random(1)[0] ?? 0) % 100;
-    await sleep(retryAfterMs ?? Math.min(100 * 2 ** retry + jitter, MAX_BACKOFF_MS));
+    const ms =
+      retryAfterMs ?? Math.min(THROTTLE_BACKOFF_MS * 2 ** retry + jitter, MAX_THROTTLE_BACKOFF_MS);
+    const arm = async (): Promise<void> => {
+      await sleep(ms);
+      cooldown = undefined;
+    };
+    cooldown = arm();
+  };
+  const backoff = async (headers: EsploraResponse["headers"], retry: number): Promise<void> => {
+    armCooldown(headers, retry);
+    await cooldown;
   };
   // One request inside a concurrency slot. A 429 releases the slot before anyone backs off:
-  // retrying while holding it deadlocks once every slot is throttled at the same time.
+  // retrying while holding it deadlocks once every slot is throttled at the same time, while the
+  // shared cooldown keeps every queued request behind the same limiter pause.
   const request = async (
     base: string,
     path: string,
     body: string | undefined,
+    retry: number,
   ): Promise<{ readonly value: unknown } | { readonly throttled: EsploraResponse["headers"] }> => {
     await acquire();
     const bound = timeoutSignal(timeoutMs, setTimer);
@@ -198,6 +227,8 @@ export const esplora = (
         );
       }
       if (res.status === 429) {
+        // Arm before the slot release wakes a queued request: that waiter must see the cooldown.
+        armCooldown(res.headers, retry);
         return { throttled: res.headers };
       }
       let text: string;
@@ -235,7 +266,7 @@ export const esplora = (
     body: string | undefined,
     retry: number,
   ): Promise<unknown> => {
-    const outcome = await request(base, path, body);
+    const outcome = await request(base, path, body, retry);
     if ("value" in outcome) {
       return outcome.value;
     }

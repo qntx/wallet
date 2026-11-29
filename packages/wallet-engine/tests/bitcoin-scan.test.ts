@@ -198,13 +198,58 @@ const timeoutDeps = (timeoutMs: number): EsploraDeps => ({
   random: (n) => new Uint8Array(n),
 });
 
-const resp = (status: number): EsploraResponse => ({
-  ok: status >= 200 && status < 300,
-  status,
-  headers: { get: () => undefined },
-  json: async () => Promise.resolve({}),
-  text: async () => Promise.resolve(""),
-});
+const resp = (status: number, retryAfter?: string): EsploraResponse => {
+  const headers: Record<string, string | undefined> = { "retry-after": retryAfter };
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    headers: { get: (name) => headers[name.toLowerCase()] },
+    json: async () => Promise.resolve({}),
+    text: async () => Promise.resolve(""),
+  };
+};
+
+type ManualEsploraTimer = {
+  readonly ms: number;
+  readonly fireNow: () => void;
+  live: boolean;
+};
+
+const manualEsploraDeps = (): {
+  readonly deps: EsploraDeps;
+  readonly backoffTimers: () => number[];
+  readonly fire: (ms: number) => void;
+} => {
+  const timers: ManualEsploraTimer[] = [];
+  const fire = (ms: number): void => {
+    const timer = timers.find((t) => t.ms === ms && t.live);
+    if (timer === undefined) {
+      throw new Error(`no live timer for ${String(ms)} ms`);
+    }
+    timer.live = false;
+    timer.fireNow();
+  };
+  return {
+    deps: {
+      setTimer: (ms, fn) => {
+        const timer: ManualEsploraTimer = { ms, fireNow: fn, live: true };
+        timers.push(timer);
+        return () => {
+          timer.live = false;
+        };
+      },
+      random: (n) => new Uint8Array(n),
+    },
+    backoffTimers: () => timers.filter((t) => t.ms !== 10_000).map((t) => t.ms),
+    fire,
+  };
+};
+
+const flushMicrotasks = async (): Promise<void> => {
+  await new Promise<void>((resolve) => {
+    setTimeout(resolve);
+  });
+};
 
 const hang: EsploraFetch = async (_url, init) => {
   const sig = init?.signal;
@@ -363,7 +408,125 @@ describe("esplora client pass retries", () => {
       return Promise.resolve(resp(429));
     };
     const es = esploraClient(["http://electrs.test"], fetcher, esploraDeps());
-    await expect(es.get("/x")).rejects.toMatchObject({ transient: true });
+    await expect(es.get("/x")).rejects.toMatchObject({
+      name: "EsploraThrottledError",
+      transient: true,
+    });
     expect(fetches).toBe(4);
+  });
+});
+
+describe("esplora client throttle cooldown", () => {
+  it("holds back a concurrent request issued during the cooldown", async () => {
+    const rig = manualEsploraDeps();
+    const firstAnswers = [429, 200];
+    let firstReads = 0;
+    const calls: string[] = [];
+    const fetcher: EsploraFetch = async (url) => {
+      calls.push(url);
+      // oxlint-disable-next-line vitest/no-conditional-in-test -- path-indexed outcome fixture
+      if (url.endsWith("/first")) {
+        // oxlint-disable-next-line vitest/no-conditional-in-test -- indexed outcome sequence fixture
+        const status = firstAnswers[Math.min(firstReads, firstAnswers.length - 1)] ?? 200;
+        firstReads += 1;
+        return Promise.resolve(resp(status));
+      }
+      return Promise.resolve(resp(200));
+    };
+    const es = esploraClient(["http://electrs.test"], fetcher, rig.deps);
+    const first = es.get("/first");
+    await flushMicrotasks();
+    expect(calls).toStrictEqual(["http://electrs.test/first"]);
+    expect(rig.backoffTimers()).toStrictEqual([1000]);
+    const second = es.get("/second");
+    await flushMicrotasks();
+    expect(calls).toStrictEqual(["http://electrs.test/first"]);
+    rig.fire(1000);
+    await flushMicrotasks();
+    await expect(first).resolves.toBe("");
+    await expect(second).resolves.toBe("");
+    expect(calls.filter((url) => url.endsWith("/first"))).toHaveLength(2);
+    expect(calls.filter((url) => url.endsWith("/second"))).toHaveLength(1);
+  });
+
+  it("arms 1000, 2000 and 4000 ms cooldowns without Retry-After", async () => {
+    const rig = manualEsploraDeps();
+    const statuses = [429, 429, 429, 200];
+    let fetches = 0;
+    const fetcher: EsploraFetch = async () => {
+      // oxlint-disable-next-line vitest/no-conditional-in-test -- indexed outcome sequence fixture
+      const status = statuses[Math.min(fetches, statuses.length - 1)] ?? 200;
+      fetches += 1;
+      return Promise.resolve(resp(status));
+    };
+    const es = esploraClient(["http://electrs.test"], fetcher, rig.deps);
+    const pending = es.get("/x");
+    await flushMicrotasks();
+    expect(rig.backoffTimers()).toStrictEqual([1000]);
+    rig.fire(1000);
+    await flushMicrotasks();
+    expect(rig.backoffTimers()).toStrictEqual([1000, 2000]);
+    rig.fire(2000);
+    await flushMicrotasks();
+    expect(rig.backoffTimers()).toStrictEqual([1000, 2000, 4000]);
+    rig.fire(4000);
+    await flushMicrotasks();
+    await expect(pending).resolves.toBe("");
+    expect(fetches).toBe(4);
+  });
+
+  it("honours a cooldown armed while a request waits for a slot", async () => {
+    const rig = manualEsploraDeps();
+    const calls: string[] = [];
+    const resolvers: Array<(response: EsploraResponse) => void> = [];
+    const fetcher: EsploraFetch = async (url) => {
+      calls.push(url);
+      // oxlint-disable-next-line vitest/no-conditional-in-test -- the first four fixture responses stay open
+      if (calls.length <= 4) {
+        return new Promise<EsploraResponse>((resolve) => {
+          resolvers.push(resolve);
+        });
+      }
+      return Promise.resolve(resp(200));
+    };
+    const es = esploraClient(["http://electrs.test"], fetcher, rig.deps);
+    const first = ["/a", "/b", "/c", "/d"].map(async (path) => es.get(path));
+    const queued = es.get("/queued");
+    await flushMicrotasks();
+    expect(calls).toHaveLength(4);
+    resolvers[0]!(resp(429));
+    await flushMicrotasks();
+    expect(rig.backoffTimers()).toStrictEqual([1000]);
+    resolvers[1]!(resp(200));
+    resolvers[2]!(resp(200));
+    resolvers[3]!(resp(200));
+    await flushMicrotasks();
+    expect(calls).toHaveLength(4);
+    rig.fire(1000);
+    await flushMicrotasks();
+    await expect(Promise.all(first)).resolves.toStrictEqual(["", "", "", ""]);
+    await expect(queued).resolves.toBe("");
+    expect(calls.filter((url) => url.endsWith("/a"))).toHaveLength(2);
+    expect(calls.filter((url) => url.endsWith("/queued"))).toHaveLength(1);
+  });
+
+  it("honours Retry-After seconds as the shared cooldown", async () => {
+    const rig = manualEsploraDeps();
+    const outcomes = [resp(429, "3"), resp(200)];
+    let fetches = 0;
+    const fetcher: EsploraFetch = async () => {
+      // oxlint-disable-next-line vitest/no-conditional-in-test -- indexed outcome sequence fixture
+      const outcome = outcomes[Math.min(fetches, outcomes.length - 1)] ?? resp(200);
+      fetches += 1;
+      return Promise.resolve(outcome);
+    };
+    const es = esploraClient(["http://electrs.test"], fetcher, rig.deps);
+    const pending = es.get("/x");
+    await flushMicrotasks();
+    expect(rig.backoffTimers()).toStrictEqual([3000]);
+    rig.fire(3000);
+    await flushMicrotasks();
+    await expect(pending).resolves.toBe("");
+    expect(fetches).toBe(2);
   });
 });
