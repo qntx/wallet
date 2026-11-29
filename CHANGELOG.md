@@ -16,6 +16,12 @@ is bounded to HTTPS gateways, eight fetches, ten seconds and 256 KiB per resolut
 
 ### Breaking changes
 
+- Kernel prompts: a `zh-TW`, `zh-HK`, `zh-MO` or `zh-Hant` device now gets Traditional-Chinese
+  prompts instead of English, and `ja`, `ko`, `es` devices get their language. zh-Hans wording
+  changes: an unlimited approval reads `无限额度的 <asset>` (was `全部 <asset>`), the Hyperliquid
+  perps deposit says 永续, a bridge deadline carries （UTC）, the TRON unstake row names the
+  network waiting period, the generic card tap names the qntx card, and the `create` verification
+  reads 验证身份以用本设备保护钱包.
 - `@qntx/wallet` hardware protocol: `LedgerDescriptors.typedData` is now an array of filter
   candidates (`LedgerTypedDataFilters`) instead of a single entry, and `LedgerDescriptorBundle`
   gains `dapps`/`certificates` for the ERC-7730 answer shapes. The typed-data schema hash follows
@@ -36,6 +42,15 @@ is bounded to HTTPS gateways, eight fetches, ten seconds and 256 KiB per resolut
 
 ### Added
 
+- Kernel prompts in Traditional Chinese (`zh-Hant`), Japanese (`ja`), Korean (`ko`) and Spanish
+  (`es`) alongside `en` and `zh-Hans`: every verification prompt, signing prompt row, card reader
+  text, secure-input label and session approval. The host's BCP-47 tag negotiates kernel-side —
+  Chinese by script (`Hans`/`Hant`) or, without one, by region (TW/HK/MO → `zh-Hant`), every other
+  tag by its primary language (`es-MX` → `es`), anything else `en`. Each locale is one table in
+  `packages/wallet-kernel/src/locales/` typed against the same `PromptTable`, so every key exists
+  in every locale; tests assert placeholder parity, protected tickers/units, row parity and
+  platform bounds for every locale and the per-locale glossary (`locales/glossary.json`).
+  `vectors/prompts/locales.json` snapshots every prompt in every locale.
 - Ledger clear signing for ERC-20 `transfer` and `approve`: a `sign` hardware operation may carry
   `descriptors` (`LedgerDescriptors`), Ledger-signed token descriptors the host fetched. The kernel
   forwards one only when it binds to the decoded request — same chain, the token contract is
