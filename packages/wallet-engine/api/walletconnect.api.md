@@ -27,6 +27,7 @@ import { HardwareStep } from '@qntx/wallet/hardware';
 import { InitialFactor } from '@qntx/wallet';
 import { KeyInfo } from '@qntx/wallet';
 import { KeysApi } from '@qntx/wallet';
+import { LedgerDescriptorSource } from '@qntx/wallet/hardware';
 import { LightningInvoice } from '@qntx/spark';
 import { LightningPayment } from '@qntx/spark';
 import { LightningSendStatus } from '@qntx/spark';
@@ -1122,13 +1123,6 @@ type EngineStore = {
 };
 
 // @public (undocumented)
-type EnsResolution = {
-    readonly name: string;
-    readonly address: string;
-    readonly checks: ReadonlyArray<RequestCheckCode>;
-};
-
-// @public (undocumented)
 type Esplora = {
     readonly get: (path: string) => Promise<unknown>;
     readonly post: (path: string, body: string) => Promise<unknown>;
@@ -1484,6 +1478,14 @@ type MetaSyncState = {
 type MetaSyncWalletStatus = {
     readonly status: "syncing" | "synced" | "error";
     readonly error?: MetaSyncErrorCategory;
+};
+
+// @public
+type NameResolution = {
+    readonly name: string;
+    readonly address: string;
+    readonly checks: ReadonlyArray<RequestCheckCode>;
+    readonly risk: ReadonlyArray<RiskFinding>;
 };
 
 // @public (undocumented)
@@ -2357,7 +2359,7 @@ type RequestStage = "awaiting-approval" | "signing" | "signed" | "submitted" | "
 
 // @public
 type RiskFinding = {
-    readonly code: "first-recipient" | "address-poisoning" | "phishing-origin" | "phishing-unchecked" | "token-impersonation" | "token-symbol-unicode" | "simulation-reverted" | "simulation-mismatch" | "collection-approval" | "unlimited-approval" | "sign-in-malformed" | "sign-in-domain-mismatch" | "sign-in-port-mismatch" | "sign-in-address-mismatch" | "sign-in-expired" | "sign-in-not-yet-valid" | "permit-approval" | "permit-unlimited" | "permit-long-lived" | "order-receives-nothing" | "order-offerer-mismatch" | "safe-delegatecall" | "safe-gas-refund" | "bitcoin-sighash-single" | "bitcoin-inscription-input" | "bitcoin-frozen-input" | "bitcoin-unusual-output" | "bitcoin-unconfirmed-output" | "stake-authority" | "blind-signing" | "contract-recipient" | "token-contract-recipient" | "token-recipient-empty" | "fee-limit-below-estimate" | "verify-mismatch" | "verify-threat" | "fiat24-internal-account" | "fiat24-card-pull" | "fiat24-unlimited-approval" | "fiat24-exact-out-unbounded" | "fiat24-payee-offchain" | "fiat24-account-move" | "fiat24-account-burn" | "qr-sign-in-unverified";
+    readonly code: "first-recipient" | "address-poisoning" | "phishing-origin" | "phishing-unchecked" | "token-impersonation" | "token-symbol-unicode" | "simulation-reverted" | "simulation-mismatch" | "collection-approval" | "unlimited-approval" | "sign-in-malformed" | "sign-in-domain-mismatch" | "sign-in-port-mismatch" | "sign-in-address-mismatch" | "sign-in-expired" | "sign-in-not-yet-valid" | "permit-approval" | "permit-unlimited" | "permit-long-lived" | "order-receives-nothing" | "order-offerer-mismatch" | "safe-delegatecall" | "safe-gas-refund" | "bitcoin-sighash-single" | "bitcoin-inscription-input" | "bitcoin-frozen-input" | "bitcoin-unusual-output" | "bitcoin-unconfirmed-output" | "stake-authority" | "blind-signing" | "contract-recipient" | "token-contract-recipient" | "token-recipient-empty" | "fee-limit-below-estimate" | "verify-mismatch" | "verify-threat" | "fiat24-internal-account" | "fiat24-card-pull" | "fiat24-unlimited-approval" | "fiat24-exact-out-unbounded" | "fiat24-payee-offchain" | "fiat24-account-move" | "fiat24-account-burn" | "qr-sign-in-unverified" | "name-unicode" | "name-mixed-script";
     readonly level: "warning" | "danger";
 };
 
@@ -2483,6 +2485,8 @@ type SignersControllerOptions = {
     };
     readonly random: (length: number) => Uint8Array;
     readonly logger: EngineLogger;
+    readonly ledgerDescriptors?: LedgerDescriptorSource;
+    readonly fetch?: typeof globalThis.fetch;
 };
 
 // @public (undocumented)
@@ -2660,6 +2664,7 @@ type SparkAccountState = {
     readonly errorCategory?: string;
     readonly recent?: ReadonlyArray<SparkActivity>;
     readonly tokens?: ReadonlyArray<SparkTokenBalance>;
+    readonly deposits?: ReadonlyArray<SparkDeposit>;
     readonly payments?: Readonly<Record<string, SparkPaymentRecord>>;
 };
 
@@ -2691,12 +2696,17 @@ class SparkController extends Controller<SparkControllerState> {
     constructor(options: SparkControllerOptions);
     accountBalance(ref: SparkAccountRef): number | undefined;
     archivePayment(ref: SparkAccountRef, id: string): void;
-    claimDeposit(ref: SparkAccountRef, transaction: Uint8Array): Promise<void>;
+    claimDeposit(ref: SparkAccountRef, params: {
+        readonly txid: string;
+        readonly vout: number;
+        readonly maxFeeSats: number;
+    }): Promise<void>;
     // (undocumented)
     createInvoice(ref: SparkAccountRef, params: {
         amountSats: number;
         memo?: string;
     }): Promise<LightningInvoice>;
+    depositAddress(ref: SparkAccountRef): Promise<string>;
     // (undocumented)
     destroy(): Promise<void>;
     history(ref: SparkAccountRef, options?: {
@@ -2713,7 +2723,6 @@ class SparkController extends Controller<SparkControllerState> {
         used: boolean;
     }>;
     lockAll(): Promise<void>;
-    newDepositAddress(ref: SparkAccountRef): Promise<string>;
     // (undocumented)
     payInvoice(ref: SparkAccountRef, params: {
         invoice: string;
@@ -2798,11 +2807,21 @@ type SparkControllerOptions = {
     readonly logger: EngineLogger;
     readonly setTimer: (ms: number, fn: () => void) => () => void;
     readonly createClient: SparkClientFactory;
+    readonly rawTransaction: (network: SparkNetwork_2, txid: string) => Promise<Uint8Array>;
+    readonly depositMaxFee: (amountSats: number) => number;
 };
 
 // @public (undocumented)
 type SparkControllerState = {
     readonly accounts: Readonly<Record<string, SparkAccountState>>;
+};
+
+// @public (undocumented)
+type SparkDeposit = {
+    readonly txid: string;
+    readonly vout: number;
+    readonly amountSats?: number;
+    readonly errorCategory?: string;
 };
 
 // @public
@@ -2812,6 +2831,7 @@ type SparkDepositInput = {
     readonly from: AccountRef;
     readonly amountSats: number;
     readonly fee: PrepareParams["fee"];
+    readonly inputs?: ReadonlyArray<string>;
 };
 
 // @public
@@ -2819,7 +2839,6 @@ type SparkDepositTag = {
     readonly walletId: string;
     readonly groupIndex: number;
     readonly network: SparkNetwork;
-    readonly claimed?: boolean;
 };
 
 // @public
@@ -3035,7 +3054,6 @@ class TransactionController extends Controller<TransactionControllerState> {
     init(): Promise<void>;
     // (undocumented)
     lock(): void;
-    markDepositClaimed(id: string): Promise<void>;
     nextReceiveAddress(walletId: string, groupIndex: number, network: string): Promise<{
         address: string;
         confirmed: boolean;
@@ -3753,7 +3771,7 @@ type WalletEngine = {
     readonly bitcoinWallet: Pick<BitcoinWalletHandler, "handle" | "subscribe">;
     readonly tronWallet: Pick<TronWalletHandler, "handle" | "subscribe">;
     readonly phishing: HostController<PhishingController, "check" | "sync" | "trust" | "untrust">;
-    readonly spark: HostController<SparkController, "history" | "accountBalance" | "archivePayment" | "receiveAddress" | "createInvoice" | "newDepositAddress" | "paymentStatus" | "quoteExit" | "registerLightningAddress" | "unregisterLightningAddress">;
+    readonly spark: HostController<SparkController, "history" | "accountBalance" | "archivePayment" | "receiveAddress" | "createInvoice" | "depositAddress" | "claimDeposit" | "paymentStatus" | "quoteExit" | "registerLightningAddress" | "unregisterLightningAddress">;
     readonly accounts: HostController<AccountTreeController, "imported" | "addGroup" | "addGroups" | "renameWallet" | "renameGroup" | "setHidden" | "select" | "bind" | "unbind" | "bindingOf" | "discoverSpark" | "discoverGroups" | "refreshTotals">;
     readonly watch: {
         readonly add: (input: {
@@ -3777,7 +3795,8 @@ type WalletEngine = {
         readonly prepare: (params: PrepareZapParams) => Promise<PreparedZap>;
     };
     readonly names: {
-        readonly resolve: (name: string, network: string) => Promise<EnsResolution>;
+        readonly resolve: (name: string, network: string) => Promise<NameResolution>;
+        readonly lookup: (address: string, network: string) => Promise<NameResolution | undefined>;
     };
     readonly delegation: (account: AccountRef, network: string) => Promise<DelegationStatus>;
     readonly bridges: {

@@ -185,9 +185,22 @@ const messageReason = (message: string): HyperliquidRejectReason => {
   return "other";
 };
 
-/** `status: "err"` strings that mean the agent is unusable — never retried with another key. */
-const AGENT_REJECTION =
-  /User or API Wallet 0x[0-9a-fA-F]+ does not exist|Must deposit before performing actions/;
+/**
+ * `status: "err"` strings that mean the agent is unusable — never retried with another key. "User
+ * or API Wallet 0x<X> does not exist" only condemns the agent when X is its own address: a
+ * different X means the signature recovered to someone else — an encoding/signing mismatch, not a
+ * revoked agent.
+ */
+const MISSING_DEPOSIT = "Must deposit before performing actions";
+const WALLET_MISSING = /User or API Wallet (0x[0-9a-fA-F]{40}) does not exist/;
+
+const agentRejection = (message: string, agent: string): boolean => {
+  if (message.includes(MISSING_DEPOSIT)) {
+    return true;
+  }
+  const match = WALLET_MISSING.exec(message);
+  return match?.[1]?.toLowerCase() === agent.toLowerCase();
+};
 
 const cloidOf = (entry: Record<string, unknown>): string | undefined => stringOf(entry["cloid"]);
 
@@ -322,6 +335,13 @@ const cloids = (action: HyperliquidL1Action): ReadonlyArray<string | undefined> 
       ? action.orders.map((order) => order.c)
       : action.modifies.map((item) => item.order.c)
     : [];
+
+/**
+ * Modify outcomes carry their cloid but never reconcile by it: until the modify lands, the original
+ * order rests under the same cloid.
+ */
+const unknownOutcome = (cloid: string | undefined): HyperliquidOrderOutcome =>
+  cloid === undefined ? { kind: "unknown" } : { kind: "unknown", cloid };
 
 /** `data.status` of single-status responses like twapOrder: `{running:{twapId}} | {error}`. */
 const singleStatus = (body: unknown): HyperliquidActionOutcome | undefined => {
@@ -636,7 +656,7 @@ export function createHyperliquidExchange(options: {
     }
     if (isRecord(response) && response["status"] === "err") {
       const message = stringOf(response["response"]) ?? "rejected";
-      if (AGENT_REJECTION.test(message)) {
+      if (agentRejection(message, agent.address)) {
         options.registry.markRejected(agent.address);
         throw new HyperliquidError("reauthorization-required", message);
       }
@@ -663,6 +683,9 @@ export function createHyperliquidExchange(options: {
           /* A malformed/short answered response is as unknown as a lost POST — reconcile the
              cloids it could not account for instead of fabricating rejections. */
           if (entries === undefined || entries.length !== count) {
+            if (action.type === "batchModify") {
+              return known.map(unknownOutcome);
+            }
             return Promise.all(
               known.map(async (cloid) => reconcile(group, master, cloid, expiresAfter, signedIn)),
             );
@@ -670,7 +693,12 @@ export function createHyperliquidExchange(options: {
           return Promise.all(
             entries.map(async (entry, index) => {
               const outcome = orderStatusOutcome(entry, known[index]);
-              return outcome ?? reconcile(group, master, known[index], expiresAfter, signedIn);
+              if (outcome !== undefined) {
+                return outcome;
+              }
+              return action.type === "batchModify"
+                ? unknownOutcome(known[index])
+                : reconcile(group, master, known[index], expiresAfter, signedIn);
             }),
           );
         },
@@ -678,6 +706,9 @@ export function createHyperliquidExchange(options: {
           const known = cloids(action);
           if (known.length === 0) {
             return [{ kind: "unknown" }];
+          }
+          if (action.type === "batchModify") {
+            return known.map(unknownOutcome);
           }
           return Promise.all(
             known.map(async (cloid) => reconcile(group, master, cloid, expiresAfter, signedIn)),

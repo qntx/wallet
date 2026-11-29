@@ -4,7 +4,7 @@
  * client, close the store and reset account state. Transitions are serialized on one promise chain,
  * so an unlock→lock flip can never overlap a still-opening store.
  */
-import { base58 } from "@scure/base";
+import { base58, hex } from "@scure/base";
 import type { StoreApi } from "zustand/vanilla";
 
 import type { Event } from "@qntx/nostr";
@@ -46,8 +46,8 @@ import { lidoPosition } from "./lido/index.ts";
 import type { LidoPosition } from "./lido/index.ts";
 import { MetaSyncController } from "./meta/controller.ts";
 import type { MetaSyncConfig } from "./meta/controller.ts";
-import { resolveEns } from "./names/ens.ts";
-import type { EnsResolution } from "./names/ens.ts";
+import { lookupName, resolveName } from "./names/index.ts";
+import type { NameResolution } from "./names/index.ts";
 import { NetworkController } from "./networks/controller.ts";
 import { NftController } from "./nfts/controller.ts";
 import { NotificationsController } from "./notifications/controller.ts";
@@ -70,7 +70,7 @@ import { knownAddresses } from "./requests/risk.ts";
 import { SignersController } from "./signers/controller.ts";
 import { SparkController } from "./spark/controller.ts";
 import type { SparkControllerOptions } from "./spark/controller.ts";
-import { DepositClaimer } from "./spark/deposit-claim.ts";
+import { SPARK_L1_NETWORK } from "./spark/l1.ts";
 import { stakePositions, stakeValidators } from "./staking/index.ts";
 import type { StakePosition, StakeValidator } from "./staking/index.ts";
 import type { EngineStore, PublicStore } from "./store/port.ts";
@@ -104,6 +104,8 @@ export type EngineOptions = {
   readonly weblnAlias: string;
   /** The host's lightning fee cap for WebLN sends — validated to a non-negative safe integer. */
   readonly lightningMaxFee: (amountSats: number) => number;
+  /** The host's cap on the SSP fee for claiming a static deposit automatically. */
+  readonly depositMaxFee: (amountSats: number) => number;
   readonly logger: EngineLogger;
   readonly openStore: () => Promise<EngineStore>;
   /** The host surfaces a call bundle's status page — `wallet_showCallsStatus` triggers it. */
@@ -331,7 +333,8 @@ export type WalletEngine = {
     | "archivePayment"
     | "receiveAddress"
     | "createInvoice"
-    | "newDepositAddress"
+    | "depositAddress"
+    | "claimDeposit"
     | "paymentStatus"
     | "quoteExit"
     | "registerLightningAddress"
@@ -378,8 +381,10 @@ export type WalletEngine = {
     readonly prepare: (params: PrepareZapParams) => Promise<PreparedZap>;
   };
   readonly names: {
-    /** Forward-resolves an ENS name for a send on `network`; throws when it cannot resolve. */
-    readonly resolve: (name: string, network: string) => Promise<EnsResolution>;
+    /** Forward-resolves a name for a send on `network`; throws when it cannot resolve safely. */
+    readonly resolve: (name: string, network: string) => Promise<NameResolution>;
+    /** The verified primary name for `address` on `network`, if one exists. */
+    readonly lookup: (address: string, network: string) => Promise<NameResolution | undefined>;
   };
   /** The account's EIP-7702 delegation state on `network`. */
   readonly delegation: (account: AccountRef, network: string) => Promise<DelegationStatus>;
@@ -562,6 +567,14 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
         store,
         fetch,
       }),
+    rawTransaction: async (network, txid) => {
+      const raw = await networks.esplora(SPARK_L1_NETWORK[network]).get(`/tx/${txid}/hex`);
+      if (typeof raw !== "string") {
+        throw new TypeError("esplora returned a malformed transaction");
+      }
+      return hex.decode(raw.trim());
+    },
+    depositMaxFee: options.depositMaxFee,
   });
 
   const networks = new NetworkController({
@@ -834,13 +847,6 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
     verifyEvent: options.verifyEvent,
   });
 
-  const depositClaimer = new DepositClaimer({
-    transactions,
-    spark: controller,
-    networks,
-    logger: options.logger,
-    setTimer,
-  });
   const bitcoinAccount = async (
     group: { readonly walletId: string; readonly groupIndex: number },
     network: string,
@@ -1127,7 +1133,6 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
 
   const stop = async (): Promise<void> => {
     started = false;
-    depositClaimer.stop();
     connections.lock();
     requests.lock();
     addressBook.lock();
@@ -1194,7 +1199,6 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
         await notifications.init();
         await requests.init();
         await connections.init();
-        depositClaimer.start();
       } catch (error) {
         // A start that fails mid-sequence leaves the same state as a lock: torn down, store
         // closed, started false — so the next wallet status event retries the whole start.
@@ -1342,7 +1346,8 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
         withdrawLnurl({ spark: controller, fetch: options.fetch }, params),
     },
     names: {
-      resolve: async (name, network) => resolveEns(networks, name, network),
+      resolve: async (name, network) => resolveName(networks, name, network),
+      lookup: async (address, network) => lookupName(networks, address, network),
     },
     delegation: async (account: AccountRef, network: string) =>
       transactions.delegationState(account, network),

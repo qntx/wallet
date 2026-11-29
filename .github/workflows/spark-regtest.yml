@@ -1,0 +1,58 @@
+name: Spark regtest
+
+on:
+  schedule:
+    - cron: "23 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Every run spends from one funded seed: never let two runs overlap, never cancel one mid-payment.
+concurrency:
+  group: spark-regtest
+  cancel-in-progress: false
+
+jobs:
+  hosted:
+    # The engine's Spark, Lightning, zap, deposit, exit and recovery suites against Lightspark's
+    # hosted regtest operators. The funder seed lives only in the `spark-regtest` environment.
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    environment: spark-regtest
+    env:
+      SPARK_REGTEST_MNEMONIC: ${{ secrets.SPARK_REGTEST_MNEMONIC }}
+    defaults:
+      run:
+        working-directory: packages/wallet-engine
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+        working-directory: .
+      - run: bunx vp run @qntx/wallet-engine#build
+      # Prints the funder's sats; fails below the minimum with the address to top up.
+      - name: Funder balance (before)
+        run: bun scripts/spark-regtest-balance.ts
+      - name: Hosted e2e
+        env:
+          ENGINE_E2E_SPARK: "1"
+        run: |
+          set -euo pipefail
+          bunx vp test --project unit --no-file-parallelism --maxWorkers=1 \
+            tests/spark-proxy-hosted.test.ts \
+            tests/spark-hosted.test.ts \
+            tests/payments-hosted.test.ts \
+            tests/zap-hosted.test.ts \
+            tests/spark-recovery-hosted.test.ts \
+            tests/spark-unilateral-hosted.test.ts \
+            tests/spark-l1-hosted.test.ts \
+            --silent=false --reporter=default --reporter=json --outputFile.json=/tmp/e2e.json
+          jq -e '.numTotalTests > 0 and .numPendingTests == 0 and .numTodoTests == 0' /tmp/e2e.json
+      - name: Funder balance (after)
+        if: always() && !cancelled()
+        run: bun scripts/spark-regtest-balance.ts

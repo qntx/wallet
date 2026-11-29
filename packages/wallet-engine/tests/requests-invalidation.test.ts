@@ -566,6 +566,7 @@ describe("engine solana-sign send", () => {
       verifyEvent,
       weblnAlias: "test",
       lightningMaxFee: () => 0,
+      depositMaxFee: () => 5000,
       sparkNetwork: "regtest",
       sparkApis: {
         signer: () => null as never,

@@ -9,6 +9,86 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ## [Unreleased]
 
+Wallet-owned sends can now be addressed by ENS and SNS names. Resolution is cross-checked against
+independent chain endpoints, primary-name lookups are verified by a fresh forward resolution, and a
+named recipient is resolved again at approval so a changed answer can never be signed. ENS CCIP-Read
+is bounded to HTTPS gateways, eight fetches, ten seconds and 256 KiB per resolution.
+
+### Breaking changes
+
+- `@qntx/wallet-engine`: `EnsResolution` is removed; use `NameResolution`, which carries `risk`.
+  `names.resolve` dispatches by chain family and refuses ENS on non-EVM networks and SNS names away
+  from Solana mainnet. ENS clients are no longer cached and every CCIP-Read resolution is bounded.
+  The EVM route no longer resolves names itself — recipient names belong to the send/NFT request
+  pipeline. (MIGRATION §39)
+- `@qntx/wallet-engine`: Spark L1 deposits are static deposits. `engine.spark.depositAddress`
+  replaces `newDepositAddress` (the account's reusable static address), `createWalletEngine`
+  requires `depositMaxFee`, and the engine claims every UTXO the operator lists as unclaimed when
+  the SSP quote is within that cap; unclaimed outpoints and the last failure category are in
+  `SparkAccountState.deposits`. `engine.spark.claimDeposit` is now
+  `claimDeposit(ref, { txid, vout, maxFeeSats })` for a user-consented higher fee. `SparkDepositTag`
+  drops `claimed` and `markDepositClaimed` is removed — the operator's listing is the source of
+  truth. (MIGRATION §40)
+
+### Added
+
+- Ledger clear signing for ERC-20 `transfer` and `approve`: a `sign` hardware operation may carry
+  `descriptors` (`LedgerDescriptors`), Ledger-signed token descriptors the host fetched. The kernel
+  forwards one only when it binds to the decoded request — same chain, the token contract is
+  `tx.to`, zero value, exact `transfer`/`approve` calldata, and the built-in token table's symbol
+  and decimals when the token is listed — and the Ethereum app verifies its signature and renders
+  the call ("Send 1.234567 USDC", "Approve Unlimited USDC") with "Blind signing" off. A descriptor
+  that does not bind is dropped and the blind-signing rule applies unchanged.
+- `@qntx/wallet/hardware`: `calDescriptorSource` (Ledger's CAL at `LEDGER_CAL_URL`; injected
+  `fetch`, 5 s total timeout, 64 KiB response bound, optional `originToken`) and
+  `bundleDescriptorSource` (offline, host-supplied).
+- `@qntx/wallet-engine`: `EngineOptions.ledgerDescriptors`. The default asks CAL through the
+  engine's `fetch` for a Ledger wallet's ERC-20 transfer/approve — revealing the token contract and
+  chain to Ledger — and signs without descriptors when the source fails.
+- `@qntx/wallet-engine`: `names.lookup` returns verified ENSIP-19 primary names, including L2
+  primary names through the Universal Resolver when the chain's reverse resolver is available.
+- `@qntx/wallet-engine`: SNS `.sns` forward and reverse resolution reads Solana mainnet RPC
+  directly and cross-checks every decisive account byte-for-byte against the independent endpoint.
+- `@qntx/wallet-engine`: Unicode recipient names produce `name-unicode`; mixtures spanning multiple
+  scripts produce the `name-mixed-script` danger finding.
+- `@qntx/wallet-engine`: send, `evm-nft-send` and `solana-nft-send` resolve recipient names at
+  prepare, display the name on the resolved outflow, and re-resolve at approval; a changed or
+  failing answer fails the request before signing.
+- `@qntx/wallet-engine`: `spark-deposit` accepts the same optional coin-control `inputs`
+  (`txid:vout`) as a bitcoin send; naming an inscription-protected output is the explicit opt-in to
+  spend it.
+- **ci:** `spark-regtest.yml` runs every hosted Spark suite nightly and on dispatch against the
+  hosted regtest operators, serialized, from a dedicated funder seed held only in the
+  `spark-regtest` environment, and fails on any skipped test: Spark and Lightning through the proxy
+  signer and the engine, payment inputs, zaps, static deposits from an own and an external sender,
+  cooperative exit, the offline unilateral-exit package, a lost commit response across a restart,
+  a double approve and a lock during an in-flight payment. The hosted suites moved into
+  `@qntx/wallet-engine` (gate `ENGINE_E2E_SPARK=1`, seed `SPARK_REGTEST_MNEMONIC`).
+- `docs/spark-mainnet-trial.md`: the small-value mainnet checklist; the engine README states who
+  owns payment idempotency when a host drives `@qntx/spark` directly.
+
+### Fixed
+
+- `apps/gateway`: provider-account budgets are now short rate windows plus hard sliding daily and
+  monthly spend caps in the provider's own billing unit, kept across deploys; a spent provider
+  fails over instead of billing overage. Rows re-derived from 2026-11-28 pricing (TronGrid Credits
+  per path, Alchemy billed-CU rows for NFT/DAS endpoints, dRPC Pro, CoinGecko Basic, Tatum
+  Starter, Blockstream Basic), and the hourly token-list build is metered from the same budgets.
+- `@qntx/wallet-engine/apps/hyperliquid`: `modify` and `batchModify` carry the original order's
+  cloid onto the replacement (numeric oids cost one `orderStatus` read; an unknown or non-open
+  order is refused `invalid-input` before signing). After a modify, `orderStatus` by cloid still
+  answers the original canceled order; use the replacement's new oid or `openOrders` instead. A
+  lost or unreadable `batchModify` now stays `unknown` with its cloid without cloid
+  reconciliation, since the original order still rests under that cloid until the modify lands.
+- `@qntx/wallet-engine`: Sepolia sends use ENS coin type 60 instead of a chain-specific coin type.
+- `@qntx/wallet-engine`: legacy `.sol` names are refused during SNS's SRS migration; use the
+  corresponding `.sns` name.
+- `@qntx/wallet-engine/apps/hyperliquid`: an `/exchange` rejection "User or API Wallet 0x<X> does
+  not exist" latches the agent as rejected only when X is the agent itself; any other X (the
+  signature recovered to another address) is a plain `rejected` and the agent keeps trading.
+- `@qntx/wallet-engine/apps/hyperliquid`: `disable` refreshes the agent registry after deleting the
+  kernel agents, so trading afterwards answers `not-enabled` instead of trying a deleted agent.
+
 ## [0.14.1] - 2026-11-28
 
 Bitcoin change follows the kernel-sealed mark alone. An endpoint's "used" answers no longer choose

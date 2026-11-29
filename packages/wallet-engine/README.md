@@ -36,6 +36,7 @@ const engine = createWalletEngine({
   now: () => Date.now(),
   weblnAlias: "Example",
   lightningMaxFee: (amountSats) => Math.max(10, Math.floor(amountSats / 100)),
+  depositMaxFee: (amountSats) => Math.max(100, Math.floor(amountSats / 50)),
   logger: { warn: (message, error) => console.warn(message, error) },
   openStore: async () =>
     openIndexedDbEngineStore({
@@ -51,6 +52,12 @@ const engine = createWalletEngine({
 `EngineOptions.gateway: { url }` is the wallet gateway: tried first for RPC and Esplora on the
 networks it serves, and the only source of prices, swap and bridge quotes and EVM history. The
 engine sends it a fresh `x-client-id` per session and per scope.
+
+`EngineOptions.ledgerDescriptors` is the Ledger clear-signing descriptor source. The default asks
+Ledger's CAL through the engine's `fetch` for a Ledger wallet's ERC-20 transfer/approve — that
+reveals the token contract and chain to Ledger. Pass `bundleDescriptorSource(bundle)` to stay
+offline, or `async () => undefined` to disable descriptors; when the source fails the engine signs
+without them and the blind-signing rule applies unchanged.
 
 The engine follows the wallet's lock state: unlocking opens the encrypted `EngineStore` and starts
 the selected account group; locking flushes pending writes, closes every Spark client, stops
@@ -136,7 +143,12 @@ the package root.
   the Spark operator (after unlock, then on a backed-off poll) and lists them in
   `SparkAccountState.payments` and in `engine.history` until they settle or fail. Cooperative
   exits take `amountSats` (what arrives at the Bitcoin address, the debit adds the quoted fee)
-  and require `maxFeeSats`.
+  and require `maxFeeSats`. L1 receives use the account's reusable static deposit address
+  (`engine.spark.depositAddress`); the engine scans the operator's unclaimed-UTXO listing,
+  reports it in `SparkAccountState.deposits` and claims each UTXO automatically when the SSP fee
+  is within `depositMaxFee`. A UTXO whose quote exceeds that cap stays listed with
+  `errorCategory`; after the user consents to the fee, `engine.spark.claimDeposit(ref, { txid,
+  vout, maxFeeSats })` claims it.
 - `engine.accounts` — wallets and account groups, selection, names,
   hidden groups, Spark group discovery and social identity bindings.
 - `engine.watch` — watch-only accounts: `add`, `rename`, `remove`, `list` and per-network
@@ -152,7 +164,13 @@ the package root.
   other restore leaves backup off until it is enabled again.
 - `engine.zaps` — `prepare` only: signs the NIP-57 request with any `NostrSigner` and fetches the
   invoice; the invoice itself is paid through `requests` like any other outflow.
-- `engine.names` — `resolve` forward-resolves an ENS name for a send on a network.
+- `engine.names` — `resolve` forward-resolves a recipient name for a send network and `lookup`
+  returns a verified primary name for display. EVM uses ENS (mainnet or Sepolia resolution, ENSIP-19
+  coin types); Solana mainnet uses SNS `.sns`. Decisive reads are cross-checked against the
+  independent endpoint, disagreements are refused and unavailable corroboration is flagged.
+  ENS CCIP-Read is bounded to HTTPS gateways, eight fetches, ten seconds and 256 KiB. Unicode and
+  mixed-script names add `name-unicode`/`name-mixed-script` findings; named send and NFT recipients
+  are resolved again at approval and a changed answer fails before signing.
 - `engine.delegation` — an account's EIP-7702 delegation state on a network.
 - `engine.bridges` — gateway Across bridge `quote`/`status`, display-only; `quote` requires
   `maxFeeBps`, the relay-fee ceiling in basis points of the input amount.
@@ -203,6 +221,24 @@ before signing, and broadcast re-reads it again whenever the signature took long
 The engine store from `@qntx/wallet-engine/idb` names rows by a keyed hash of the collection and
 key, authenticates every value it reads back (a row that fails authentication reads as absent),
 and rebuilds a database keyed by another data key empty.
+
+## Driving `@qntx/spark` directly
+
+`engine.requests` owns payment idempotency: it derives one transfer id per request, writes the
+payment record before the commit call, resumes a retry under the same id, refuses a second payment
+to the same receiver and amount while an earlier one is unresolved, and settles open records only
+from the Spark operator's own answer (after unlock, then on a backed-off poll). A host that drives
+a `SparkClient` from `@qntx/spark` itself (for example over the `@qntx/wallet/spark` proxy signer)
+gets none of this; idempotency is then the host's job:
+
+- Generate the `transferId` (a UUIDv7) before `transfers.send`, `lightning.pay`,
+  `invoices.pay` or `withdrawals.cooperativeExit`, and persist it together with the receiver and
+  amount before the call.
+- When the call throws or the app dies before the answer, the payment may have committed. Retry
+  only with the same `transferId`; never send again under a new id while the outcome is unknown.
+- Settle the record from the operator: `transfers.history` (sats transfers, exits) or
+  `lightning.sendStatus` (Lightning). Show it in flight until then, never failed.
+- One `spark.approve` covers one outflow; a double tap must not call `approve` and the send twice.
 
 ## TRON
 
@@ -540,8 +576,16 @@ restrictions; the gateway answer only decides what the UI offers.
   the cloid corrects to `resting` immediately, a `fills` frame carrying it triggers an
   immediate `orderStatus` check (a fill alone cannot prove a full fill). Locking the vault
   drops the pending set.
-- `trade.modify`/`batchModify`/`cancel`/`cancelByCloid`/`cancelAll`/`twapCancel`/`setLeverage`/
-  `adjustMargin`/`close` round out the action set.
+- `trade.modify`/`batchModify` keep the original order's cloid on the replacement. A cloid `oid`
+  is carried directly; a numeric `oid` costs one `orderStatus` read, and an order that is unknown
+  or no longer open is refused with `invalid-input` before anything is signed. A `batchModify`
+  whose POST or response is lost stays `unknown` with its cloid and is not reconciled by cloid:
+  until the modify lands, the original order still rests under that cloid, so `orderStatus` would
+  be a false proof. After a modify, Hyperliquid's `orderStatus` by cloid keeps answering the
+  original, canceled order, while `openOrders` rows, live frames and `cancelByCloid` follow the
+  replacement — look a modified order up by its new oid or in `openOrders`. `cancel`/
+  `cancelByCloid`/`cancelAll`/`twapCancel`/`setLeverage`/`adjustMargin`/`close` round out the
+  action set.
 
 ### Live views
 
@@ -580,8 +624,14 @@ approval. There is no default fee, the attached rate is never above the approved
 
 ### Scope
 
-Sub-accounts, vaults and referral codes are out of scope for this phase: the kernel's agent
-signature allow-list covers only the owner account's actions.
+Not offered: `always_place` modifies (a failed cancel must not create duplicate exposure), cancel
+`fast` (no current effect and trigger-cancel restrictions), builder `s` (would pay an address the
+approval never showed), vaults/sub-accounts (metering and prompts cover the owner account only),
+`twapOrder` and trailing stops (priceless or unbounded notional cannot be metered),
+`scheduleCancel` (spans assets outside the allow-list), `noop` (not a metered trading action),
+`reserveRequestWeight` (an unmetered value transfer), `sendAsset` (no trading-UI need), HIP-3
+DEXes, unified-account abstraction, HyperEVM transfers (arbitrary calldata), referral codes, and
+staking, outcome, multi-sig or deployment actions (outside the trading UI and not metered).
 
 ### Security
 
