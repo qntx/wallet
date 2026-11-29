@@ -399,6 +399,47 @@ const buildPsbt = (opts: {
   return tx.toPSBT(0);
 };
 
+const P2A_ANCHOR_SCRIPT = Uint8Array.of(0x51, 0x02, 0x4e, 0x73);
+
+/** The buildCpfpChild shape: confirmed funding input first, then the parent's P2A anchor. */
+const cpfpChildPsbt = (
+  anchor: "proven" | "unproven" | "nonzero" | "non-p2a" = "proven",
+): Uint8Array => {
+  const anchorScript = anchor === "non-p2a" ? ownScript : P2A_ANCHOR_SCRIPT;
+  const anchorAmount = anchor === "nonzero" ? 1n : 0n;
+  const parent = new Transaction({ version: 3, allowUnknownOutputs: true });
+  parent.addInput({ txid: hex("2222".repeat(16)), index: 0, sequence: 0xfffffffd });
+  parent.addOutput({ script: ownScript, amount: 5000n });
+  parent.addOutput({ script: anchorScript, amount: anchorAmount });
+  const parentRaw = parent.toBytes(true, false);
+
+  const prev = funding(ownScript, 10_000n);
+  const child = new Transaction({
+    version: 3,
+    allowUnknownInputs: true,
+    allowUnknownOutputs: true,
+    disableScriptCheck: true,
+  });
+  child.addInput({
+    txid: hex(prev.txid),
+    index: 0,
+    sequence: 0xfffffffd,
+    witnessUtxo: { script: ownScript, amount: 10_000n },
+    nonWitnessUtxo: prev.raw,
+    bip32Derivation: [
+      [ownPub, { fingerprint: 0x73c5da0a, path: [0x80000054, 0x80000000, 0x80000000, 0, 0] }],
+    ],
+  });
+  child.addInput({
+    txid: hex(parent.id),
+    index: 1,
+    witnessUtxo: { script: anchorScript, amount: anchorAmount },
+    ...(anchor === "unproven" ? {} : { nonWitnessUtxo: parentRaw }),
+  });
+  child.addOutput({ script: OutScript.encode(Address(NETWORK).decode(PAYEE)), amount: 9000n });
+  return child.toPSBT();
+};
+
 const req = (
   psbt: Uint8Array,
   sign: ReadonlyArray<{ index: number; template: string }> = [{ index: 0, template: "btc.bip84" }],
@@ -654,6 +695,61 @@ describe("decode + verifiability", () => {
     expect(intent.verifiability).toBe("opaque");
     expect(intent.fee).toBeUndefined();
     expect(intent.blind).toBeUndefined();
+  });
+
+  it("a proven zero-value P2A anchor input is not external and contributes no value", () => {
+    const intent = decodeBitcoinPsbt(
+      asPsbt(normalizeBitcoin(req(cpfpChildPsbt(), [{ index: 0, template: "btc.bip84" }]))),
+    );
+    expect(intent.verifiability).toBe("full");
+    expect(intent.fee?.max.amount).toBe("1000");
+  });
+
+  it.each(["unproven", "nonzero", "non-p2a"] as const)(
+    "a %s anchor input stays external",
+    (anchor) => {
+      const intent = decodeBitcoinPsbt(
+        asPsbt(normalizeBitcoin(req(cpfpChildPsbt(anchor), [{ index: 0, template: "btc.bip84" }]))),
+      );
+      expect(intent.verifiability).toBe("opaque");
+    },
+  );
+
+  it("signs only the funding input of a v3 CPFP child and extracts an empty anchor witness", () => {
+    const normalized = asPsbt(
+      normalizeBitcoin(req(cpfpChildPsbt(), [{ index: 0, template: "btc.bip84" }])),
+    );
+    expect(Transaction.fromPSBT(normalized.psbt).version).toBe(3);
+    expect(decodeBitcoinPsbt(normalized).verifiability).toBe("full");
+    const privateKey = HDKey.fromMasterSeed(mnemonicToSeedSync(vectors.mnemonic)).derive(
+      "m/84'/0'/0'/0/0",
+    ).privateKey!;
+    const signed = signBitcoinPsbt(normalized.psbt, [{ index: 0, privateKey }], auxRand);
+    const tx = Transaction.fromPSBT(signed, {
+      allowUnknownInputs: true,
+      allowUnknownOutputs: true,
+      disableScriptCheck: true,
+    });
+    // btc-signer's PSBT input validator rejects an empty final witness as a malformed PSBT field,
+    // although the extracted transaction's empty witness stack is exactly what P2A needs. Set the
+    // already-parsed in-memory input directly; nothing is serialized back to PSBT after this.
+    (tx as unknown as { inputs: Array<{ finalScriptWitness?: Uint8Array[] }> }).inputs[1]!
+      .finalScriptWitness = [];
+    tx.finalizeIdx(0);
+    // inputStatus also treats the empty array as unfinalized. Extraction itself serializes it
+    // correctly, so the test overrides only the finality probe of this in-memory object.
+    const mutable = tx as unknown as { inputStatus: (index: number) => string };
+    const inputStatus = mutable.inputStatus.bind(tx);
+    mutable.inputStatus = (index) => (index === 1 ? "finalized" : inputStatus(index));
+    const raw = tx.extract();
+    const extracted = Transaction.fromRaw(raw, {
+      allowUnknownInputs: true,
+      allowUnknownOutputs: true,
+      disableScriptCheck: true,
+    });
+    expect(extracted.version).toBe(3);
+    expect(extracted.getInput(0).finalScriptWitness).toHaveLength(2);
+    expect(extracted.getInput(1).finalScriptWitness).toStrictEqual([]);
   });
 
   it("legacy input: fee proven by nonWitnessUtxo alone stays full", () => {

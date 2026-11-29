@@ -334,6 +334,7 @@ describe("every fixed prompt the kernel can show fits both platform bounds", () 
     {
       kind: "onchain",
       address: `bc1q${"x".repeat(90)}`,
+      amountSats: 9_999_999_999,
       maxFeeSats: 9_999_999,
     },
     {

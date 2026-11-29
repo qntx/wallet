@@ -84,6 +84,8 @@ type Approval = {
   readonly summary: SparkApprovalSummary;
   /** Consumed single-use approvals and cumulative budgets deduped by leaf public key. */
   spentLeaves: Map<string, number>;
+  /** A static-deposit refund approval armed for exactly its one co-signing outflow. */
+  cosign?: { readonly script: Uint8Array; readonly inputSats: number };
 };
 
 /**
@@ -155,7 +157,12 @@ const decodeIntent = (
       break;
     case "onchain":
       result = {
-        summary: { kind: "onchain", address: intent.address, maxFeeSats: intent.maxFeeSats },
+        summary: {
+          kind: "onchain",
+          address: intent.address,
+          amountSats: intent.amountSats,
+          maxFeeSats: intent.maxFeeSats,
+        },
         decoded: { addressScript: addressScriptFor(rt, account.network, intent.address) },
       };
       break;
@@ -422,15 +429,21 @@ const onchainCovered = (
   intent: Extract<SparkApproveIntent, { kind: "onchain" }>,
 ): boolean => {
   const { addressScript } = approval.decoded;
-  if (addressScript === undefined) {
+  if (addressScript === undefined || approval.cosign !== undefined) {
     return false;
   }
-  const every = outflow.outputs.every(
-    (output) =>
-      equalBytes(output.script, rt.EPHEMERAL_ANCHOR_SCRIPT) ||
-      equalBytes(output.script, addressScript),
-  );
-  if (!every) {
+  let paidSats = 0;
+  const every = outflow.outputs.every((output) => {
+    if (equalBytes(output.script, rt.EPHEMERAL_ANCHOR_SCRIPT)) {
+      return true;
+    }
+    if (!equalBytes(output.script, addressScript)) {
+      return false;
+    }
+    paidSats += output.amountSats;
+    return true;
+  });
+  if (!every || paidSats < intent.amountSats) {
     return false;
   }
   const fee = outflow.inputSats - outflow.totalSats;
@@ -481,6 +494,28 @@ const tokenCovered = async (
   );
 };
 
+const armedCosignCovered = async (
+  state: SparkState,
+  key: string,
+  outflow: Extract<SparkOutflow, { kind: "lightning" }>,
+  approval: Approval,
+): Promise<boolean> => {
+  const { cosign } = approval;
+  const signer = state.signers.get(key);
+  if (cosign === undefined || signer === undefined || outflow.leaves.length !== 1) {
+    return false;
+  }
+  const leaf = outflow.leaves[0];
+  const [staticDepositKey] = await signer.publicKeys([{ type: "static-deposit", index: 0 }]);
+  return (
+    leaf !== undefined &&
+    staticDepositKey !== undefined &&
+    equalBytes(leaf.publicKey, staticDepositKey) &&
+    leaf.amountSats === cosign.inputSats &&
+    equalBytes(outflow.htlcOutputScript, cosign.script)
+  );
+};
+
 const authorizeWithCtx = async (
   state: SparkState,
   ctx: KernelContext,
@@ -493,6 +528,18 @@ const authorizeWithCtx = async (
   }
   const key = poolKey(account);
   const live = liveApprovals(state, ctx, key);
+  if (outflow.kind === "lightning") {
+    for (const approval of live) {
+      if (approval.cosign === undefined) {
+        continue;
+      }
+      // oxlint-disable-next-line eslint/no-await-in-loop -- candidates short-circuit in order
+      if (await armedCosignCovered(state, key, outflow, approval)) {
+        live.splice(live.indexOf(approval), 1);
+        return;
+      }
+    }
+  }
   for (const approval of live) {
     const { intent } = approval;
     const covered =
@@ -510,6 +557,14 @@ const authorizeWithCtx = async (
                   await tokenCovered(state, key, outflow, intent)
                 : false;
     if (covered) {
+      if (outflow.kind === "onchain" && outflow.source === "static-deposit-refund") {
+        const script = approval.decoded.addressScript;
+        if (script === undefined) {
+          throw new KernelError("integrity", "covered onchain approval has no address script");
+        }
+        approval.cosign = { script: Uint8Array.from(script), inputSats: outflow.inputSats };
+        return;
+      }
       // A lightning or exit approval is a budget the send may spend over several signing calls
       // (spentLeaves) until it expires; every other approval covers exactly one outflow.
       if (intent.kind !== "lightning" && intent.kind !== "exit") {

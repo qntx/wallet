@@ -189,7 +189,7 @@ describe("device factor cannot verify", () => {
         {
           verify: DEVICE,
           account: { walletId, groupIndex: 0, network: "regtest" },
-          intent: { kind: "onchain", address: "bcrt1qxyz", maxFeeSats: 500 },
+          intent: { kind: "onchain", address: "bcrt1qxyz", amountSats: 500, maxFeeSats: 500 },
         },
       ],
       ["vault.setAppLock", { enabled: true, verify: DEVICE }],

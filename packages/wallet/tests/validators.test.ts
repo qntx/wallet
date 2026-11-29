@@ -475,6 +475,22 @@ describe("spark method validators", () => {
     ).toBe(true);
   });
 
+  it("requires a safe non-negative amountSats on an onchain approval", () => {
+    const approveParams = METHODS["spark.approve"].params;
+    const verify = { kind: "password", password: new Uint8Array(10) };
+    const intent = (amountSats?: number) => ({
+      account,
+      intent: { kind: "onchain", address: "bcrt1qxy", amountSats, maxFeeSats: 100 },
+      verify,
+    });
+    expect(fails(approveParams, intent(0))).toBe(false);
+    expect(fails(approveParams, intent(Number.MAX_SAFE_INTEGER))).toBe(false);
+    expect(fails(approveParams, intent())).toBe(true);
+    expect(fails(approveParams, intent(-1))).toBe(true);
+    expect(fails(approveParams, intent(1.5))).toBe(true);
+    expect(fails(approveParams, intent(Number.MAX_SAFE_INTEGER + 1))).toBe(true);
+  });
+
   it("caps list params at MAX_BATCH and counts at 1..64", () => {
     const keys = Array.from({ length: 65 }, () => ({ type: "leaf", leafId }));
 
