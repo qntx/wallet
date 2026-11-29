@@ -45,8 +45,12 @@ export type {
 export { ledgerBleExchange, ledgerHidExchange, ledgerIo } from "./ledger.ts";
 export { oneKeyBleExchange, oneKeyHidExchange, oneKeyIo } from "./onekey.ts";
 export type { BlePort, HidPort } from "./ports.ts";
-export { bundleDescriptorSource, calDescriptorSource, LEDGER_CAL_URL } from "./descriptors.ts";
-export type { LedgerDescriptorBundle, LedgerDescriptorSource } from "./descriptors.ts";
+export {
+  bundleDescriptorSource,
+  calDescriptorSource,
+  LEDGER_CAL_URL,
+} from "./descriptors/index.ts";
+export type { LedgerDescriptorBundle, LedgerDescriptorSource } from "./descriptors/index.ts";
 
 /** One running device operation: observe every exchange (and the verified `done`), cancel ends it. */
 export type HardwareTask = SignerTask<HardwareStep, HardwareResult>;

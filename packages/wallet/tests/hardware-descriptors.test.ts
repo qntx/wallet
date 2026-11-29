@@ -14,7 +14,7 @@ import {
   bundleDescriptorSource,
   calDescriptorSource,
   LEDGER_CAL_URL,
-} from "../src/hardware/descriptors.ts";
+} from "../src/hardware/descriptors/index.ts";
 import type { ChainSignRequest } from "../src/protocol/index.ts";
 
 const USDC = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48";
