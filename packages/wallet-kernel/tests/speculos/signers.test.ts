@@ -907,11 +907,50 @@ describe.skipIf(!UP)("ledger signers on speculos", () => {
         nonce: `0x${"00".repeat(32)}`,
       },
     };
+    const spenderPage = "Spender 0x22222222222222222 2222222222222222222 2222";
+    const ownerPage = "0xDad77910DbDFdE7 64fC21FCD4E74D71b BACA6D8D";
     const typedCases = [
-      { doc: erc2612, screens: [/authorize spending/i, /Spender/i, /USDC/i] },
-      { doc: permitSingle, screens: [/authorize spending/i, /Spender/i, /USDC/i] },
-      { doc: permitTransfer, screens: [/authorize token transfer/i, /Spender/i, /USDC/i] },
-      { doc: transfer3009, screens: [/authorize usdc transfer/i, /USDC/i] },
+      {
+        doc: erc2612,
+        screens: [
+          "Review typed message",
+          "Contract Authorize spending of tokens",
+          `Owner ${ownerPage}`,
+          spenderPage,
+          "Max sp... amount 1 USDC",
+          "Valid until 2023-11-14 10:13:20 PM UTC",
+          "Sign message",
+        ],
+      },
+      {
+        doc: permitSingle,
+        screens: [
+          "Contract Authorize spending of token",
+          "Amount allowance 1 USDC",
+          "Approval expires 2023-11-14 10:13:20 PM UTC",
+          spenderPage,
+        ],
+      },
+      {
+        doc: permitTransfer,
+        screens: [
+          "Contract Authorize token transfer",
+          "Amount 1 USDC",
+          spenderPage,
+          "Deadline 2023-11-14 10:13:20 PM UTC",
+        ],
+      },
+      {
+        doc: transfer3009,
+        screens: [
+          "Contract Authorize USDC transfer",
+          `From ${ownerPage}`,
+          `To ${spenderPage.slice("Spender ".length)}`,
+          "Amount 1 USDC",
+          "Valid after 1970-01-01 12:00:00 AM UTC",
+          "Valid before 2023-11-14 10:13:20 PM UTC",
+        ],
+      },
     ] as const;
     const typedRequest = (doc: unknown) => ({
       kind: "evm.typed-data",
@@ -926,6 +965,7 @@ describe.skipIf(!UP)("ledger signers on speculos", () => {
       expect(descriptors?.typedData?.length).toBeGreaterThan(0);
       const before = keystore.calls.length;
       const screensBefore = ethScreen.texts.length;
+      const sentBefore = apduLog.length;
       // oxlint-disable-next-line eslint/no-await-in-loop -- each device review is sequential
       const done = ok(await sign("ethereum-calkey", request, "approve", descriptors));
       const signature = bytesField(signResult(done), "signature");
@@ -936,14 +976,15 @@ describe.skipIf(!UP)("ledger signers on speculos", () => {
       expect(
         promptsSince(before).some((d) => d.includes(devicePromptLine("en", "clear", "ledger"))),
       ).toBe(true);
-      const text = ethScreen.texts.slice(screensBefore).join("\n");
-      for (const pattern of patterns) {
-        expect(text).toMatch(pattern);
+      const shown = ethScreen.texts.slice(screensBefore);
+      for (const page of patterns) {
+        expect(shown).toContain(page);
       }
-      console.log(
-        `clear typed-data ${String(index)} screens:`,
-        JSON.stringify(ethScreen.texts.slice(screensBefore)),
-      );
+      // typed-data clear signing sends filter APDUs and never reads the app configuration
+      const sent = apduLog.slice(sentBefore);
+      expect(sent.some((apdu) => apdu.startsWith("e01e"))).toBe(true);
+      expect(sent.some((apdu) => apdu.startsWith("e006"))).toBe(false);
+      console.log(`clear typed-data ${String(index)} screens:`, JSON.stringify(shown));
     }
 
     const txRequest = (nonce: number, to: string, data: string, value = "0x0") =>
@@ -971,7 +1012,13 @@ describe.skipIf(!UP)("ledger signers on speculos", () => {
         to: permit2,
         data: `0x87517c45${word(USDC)}${word(spender)}${word((1000000).toString(16))}${word((1700000000).toString(16))}`,
         value: "0x0",
-        screens: [/Approve through Permit2/i, /Spender/i, /USDC/i],
+        screens: [
+          "Review transaction to Approve through Permit2",
+          "Interaction with Uniswap",
+          "Spender 0x22222222222222222 2222222222222222222 2222",
+          "Amount 1 USDC",
+          "Until 2023-11-14 10:13:20 PM UTC",
+        ],
       },
       {
         name: "Lido submit",
@@ -979,7 +1026,7 @@ describe.skipIf(!UP)("ledger signers on speculos", () => {
         to: "0xae7ab96520DE3A18E5e111B5EaAb095312D7fE84",
         data: `0xa1903eab${word("0x0000000000000000000000000000000000000000")}`,
         value: "0xde0b6b3a7640000",
-        screens: [/Stake/i, /Amount/i, /ETH/i],
+        screens: ["Interaction with Lido DAO", "Amount 1 ETH"],
       },
       {
         name: "WETH deposit",
@@ -987,7 +1034,7 @@ describe.skipIf(!UP)("ledger signers on speculos", () => {
         to: "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
         data: "0xd0e30db0",
         value: "0xde0b6b3a7640000",
-        screens: [/Wrap/i, /Amount/i, /ETH/i],
+        screens: ["Amount 1 ETH"],
       },
       {
         name: "WETH withdraw",
@@ -995,7 +1042,7 @@ describe.skipIf(!UP)("ledger signers on speculos", () => {
         to: "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
         data: `0x2e1a7d4d${word("de0b6b3a7640000")}`,
         value: "0x0",
-        screens: [/Unwrap/i, /Amount/i, /WETH/i],
+        screens: ["Amount 1 WETH"],
       },
     ] as const;
     for (const testCase of cases) {
@@ -1005,6 +1052,7 @@ describe.skipIf(!UP)("ledger signers on speculos", () => {
       expect(descriptors?.calldata).toBeDefined();
       const before = keystore.calls.length;
       const screensBefore = ethScreen.texts.length;
+      const sentBefore = apduLog.length;
       // oxlint-disable-next-line eslint/no-await-in-loop -- each device review is sequential
       const done = ok(await sign("ethereum-calkey", request, "approve", descriptors));
       const signed = `0x${hex(bytesField(signResult(done), "signedTransaction"))}`;
@@ -1016,10 +1064,15 @@ describe.skipIf(!UP)("ledger signers on speculos", () => {
         promptsSince(before).some((d) => d.includes(devicePromptLine("en", "clear", "ledger"))),
       ).toBe(true);
       const shown = ethScreen.texts.slice(screensBefore);
-      const text = shown.join("\n");
-      for (const pattern of testCase.screens) {
-        expect(text).toMatch(pattern);
+      for (const page of testCase.screens) {
+        expect(shown).toContain(page);
       }
+      // generic calldata clear signing sends certificate, info and field APDUs, no configuration read
+      const sent = apduLog.slice(sentBefore);
+      expect(sent.some((apdu) => apdu.startsWith("b006"))).toBe(true);
+      expect(sent.some((apdu) => apdu.startsWith("e026"))).toBe(true);
+      expect(sent.some((apdu) => apdu.startsWith("e028"))).toBe(true);
+      expect(sent.some((apdu) => apdu.startsWith("e006"))).toBe(false);
       console.log(`clear calldata ${testCase.name} screens:`, JSON.stringify(shown));
     }
   }, 300_000);
