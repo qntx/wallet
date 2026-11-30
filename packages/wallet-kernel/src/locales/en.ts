@@ -329,6 +329,18 @@ export const en: PromptTable = {
       "The credentials authenticate account requests such as cancelling orders; every order still needs your signature",
     pmBatchHeader: (wallet, nonce, deadline) =>
       `Polymarket deposit wallet ${wallet}, batch ${nonce}, valid until ${deadline} (UTC)`,
+    pmReceiveAt: (amount, to, recipient) =>
+      `Receive ${amount} at ${to}${recipient === "self" ? " (this wallet)" : recipient === "signer" ? " (your account)" : ""}`,
+    pmRedeemWhole: (system, conditionId) =>
+      `Redeem your whole outcome 0 and outcome 1 balance of Polymarket ${system} condition ${conditionId}`,
+    pmRedeemShares: (shares, outcome, system, conditionId) =>
+      `Redeem ${shares} shares of outcome ${outcome} of Polymarket ${system} condition ${conditionId}`,
+    pmRedeemPayout:
+      "The pUSD payout is set by the market's on-chain resolution and paid to this wallet; this signature does not fix its amount",
+    pmMergeShares: (amount, system, conditionId) =>
+      `Merge ${amount} shares each of outcome 0 and outcome 1 of Polymarket ${system} condition ${conditionId} into ${amount} pUSD, paid to this wallet`,
+    polymarketFunction:
+      "The wallet cannot describe this Polymarket call: an unrecognised function or off-shape arguments of a pinned Polymarket collateral ramp, adapter or V2 Router",
     stakeCreate: (account, amount) => `Create stake account ${account} with ${amount}`,
     stakeDelegate: (account, validator) =>
       `Delegate stake account ${account} to validator ${validator}`,

@@ -279,6 +279,17 @@ export const zhHant: PromptTable = {
     pmAuthScope: "憑證用於驗證撤單等帳戶請求；每筆訂單仍需您的簽名",
     pmBatchHeader: (wallet, nonce, deadline) =>
       `Polymarket 存款錢包 ${wallet} 的第 ${nonce} 批呼叫，有效期至 ${deadline}（UTC）`,
+    pmReceiveAt: (amount, to, recipient) =>
+      `在 ${to}${recipient === "self" ? "（本錢包）" : recipient === "signer" ? "（您的帳戶）" : ""}收到 ${amount}`,
+    pmRedeemWhole: (system, conditionId) =>
+      `贖回您在 Polymarket ${system} 條件市場 ${conditionId} 的結果 0 與結果 1 的全部餘額`,
+    pmRedeemShares: (shares, outcome, system, conditionId) =>
+      `贖回 Polymarket ${system} 條件市場 ${conditionId} 結果 ${outcome} 的 ${shares} 份`,
+    pmRedeemPayout: "pUSD 賠付金額由市場的鏈上決議決定，支付到本錢包；此簽名不固定其金額",
+    pmMergeShares: (amount, system, conditionId) =>
+      `將 Polymarket ${system} 條件市場 ${conditionId} 的結果 0 與結果 1 各 ${amount} 份合併為 ${amount} pUSD，支付到本錢包`,
+    polymarketFunction:
+      "錢包無法描述此 Polymarket 呼叫：Polymarket 抵押通道、抵押轉接器或 V2 Router 的未知函式或不合規參數",
     stakeCreate: (account, amount) => `建立質押帳戶 ${account}，存入 ${amount}`,
     stakeDelegate: (account, validator) => `將質押帳戶 ${account} 委託給驗證者 ${validator}`,
     stakeDeactivate: (account) => `解除質押 ${account}`,

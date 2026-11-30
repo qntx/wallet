@@ -3917,6 +3917,12 @@ describe("requester text lines cannot imitate kernel lines", () => {
     pmAuthNonce: ["1"],
     pmAuthScope: [],
     pmBatchHeader: ["w", "1", "d"],
+    pmReceiveAt: ["1", "to", "self"],
+    pmRedeemWhole: ["system", "0x00"],
+    pmRedeemShares: ["1", "0", "system", "0x00"],
+    pmRedeemPayout: [],
+    pmMergeShares: ["1", "system", "0x00"],
+    polymarketFunction: [],
     authAnyone: [],
     authOnlyRecipient: ["to"],
     authWindow: ["after", "before"],
@@ -4349,6 +4355,139 @@ describe("Fiat24 prompts", () => {
     );
     expect(chainPrompt("zh-Hans", intent).description).toBe(
       `网络：Arbitrum One\n验证合约 ${SAFE}\n类型：SafeTx\nSafe ${SAFE} 的第 7 笔交易\n授权 ${CARD} 使用 5000 EUR24（Fiat24 卡）\nFiat24 卡合约可以在发行方授权卡支付时随时按此额度扣款，无需再询问你`,
+    );
+  });
+});
+
+describe("Polymarket call prompts", () => {
+  const PUSD = "0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB";
+  const USDCE = "0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174";
+  const ONRAMP = "0x93070a847efEf7F70739046A929D47a521F5B8ee";
+  const CTF_ADAPTER = "0xAdA100Db00Ca00073811820692005400218FcE1f";
+  const NEGRISK_ADAPTER = "0xadA2005600Dec949baf300f4C6120000bDB6eAab";
+  const ROUTER = "0x12121212006e4CD160D18e3f00711DA5c3372600";
+  const OWNER = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266";
+  const WALLET = "0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50";
+  const COND: `0x${string}` = `0x${"ab".repeat(32)}`;
+  const COND_V2: `0x${string}` = `0x01${"aa".repeat(30)}`;
+
+  const PM_ABI = parseAbi([
+    "function wrap(address _asset, address _to, uint256 _amount)",
+    "function redeemPositions(address collateralToken, bytes32 parentCollectionId, bytes32 conditionId, uint256[] indexSets)",
+    "function mergePositions(address collateralToken, bytes32 parentCollectionId, bytes32 conditionId, uint256[] partition, uint256 amount)",
+    "function redeem(bytes31 conditionId, uint256 outcomeIndex, uint256 amount)",
+    "function merge(bytes31 conditionId, uint256 amount)",
+  ]);
+  const zero32: `0x${string}` = `0x${"0".repeat(64)}`;
+  const encode = {
+    wrap: (args: readonly [`0x${string}`, `0x${string}`, bigint]): string =>
+      encodeFunctionData({ abi: PM_ABI, functionName: "wrap", args }),
+    redeemPositions: (
+      args: readonly [`0x${string}`, `0x${string}`, `0x${string}`, ReadonlyArray<bigint>],
+    ): string => encodeFunctionData({ abi: PM_ABI, functionName: "redeemPositions", args }),
+    mergePositions: (
+      args: readonly [`0x${string}`, `0x${string}`, `0x${string}`, ReadonlyArray<bigint>, bigint],
+    ): string => encodeFunctionData({ abi: PM_ABI, functionName: "mergePositions", args }),
+    redeem: (args: readonly [`0x${string}`, bigint, bigint]): string =>
+      encodeFunctionData({ abi: PM_ABI, functionName: "redeem", args }),
+    merge: (args: readonly [`0x${string}`, bigint]): string =>
+      encodeFunctionData({ abi: PM_ABI, functionName: "merge", args }),
+  };
+
+  const polygonTx = (to: string, data: string, value = "0x0"): PromptIntent =>
+    decodeEvm(
+      {
+        kind: "evm.transaction",
+        network: "eip155:137",
+        account: { kind: "hd", walletId: "w", groupIndex: 0, template: "evm" },
+        tx: {
+          type: "eip1559",
+          chainId: 137,
+          nonce: 0,
+          gas: "0xc350",
+          to,
+          value,
+          data,
+          accessList: [],
+          maxFeePerGas: "0x4a817c800",
+          maxPriorityFeePerGas: "0x1",
+        },
+      },
+      OWNER,
+    );
+
+  it("a wrap names the receive amount and the recipient, per recipient kind", () => {
+    const wrapTo = (to: string) =>
+      polygonTx(ONRAMP, encode.wrap([USDCE, to as `0x${string}`, 25_000_000n]));
+    expect(chainPrompt("en", wrapTo(OWNER)).description).toContain(
+      `Receive 25 pUSD at ${OWNER} (this wallet)`,
+    );
+    expect(chainPrompt("en", wrapTo(WALLET)).description).toContain(`Receive 25 pUSD at ${WALLET}`);
+    expect(chainPrompt("en", wrapTo(WALLET)).description).not.toContain("(this wallet)");
+    expect(chainPrompt("zh-Hans", wrapTo(OWNER)).description).toContain(
+      `在 ${OWNER}（本钱包）收到 25 pUSD`,
+    );
+    expect(chainPrompt("zh-Hans", wrapTo(WALLET)).description).toContain(
+      `在 ${WALLET}收到 25 pUSD`,
+    );
+  });
+
+  it("a ctf redeem covers both outcomes and carries the payout caveat", () => {
+    const intent = polygonTx(CTF_ADAPTER, encode.redeemPositions([PUSD, zero32, COND, [1n, 2n]]));
+    expect(chainPrompt("en", intent).description).toContain(
+      `Redeem your whole outcome 0 and outcome 1 balance of Polymarket CTF condition ${COND}`,
+    );
+    expect(chainPrompt("en", intent).description).toContain(
+      "The pUSD payout is set by the market's on-chain resolution and paid to this wallet; this signature does not fix its amount",
+    );
+    expect(chainPrompt("zh-Hans", intent).description).toContain(
+      `赎回你在 Polymarket CTF 条件市场 ${COND} 的结果 0 与结果 1 的全部余额`,
+    );
+    const negRisk = polygonTx(
+      NEGRISK_ADAPTER,
+      encode.redeemPositions([PUSD, zero32, COND, [1n, 2n]]),
+    );
+    expect(chainPrompt("en", negRisk).description).toContain("Polymarket CTF neg-risk condition");
+  });
+
+  it("a v2 redeem names the outcome, the shares and the system", () => {
+    const intent = polygonTx(ROUTER, encode.redeem([COND_V2, 1n, 5_000_000n]));
+    expect(chainPrompt("en", intent).description).toContain(
+      `Redeem 5 shares of outcome 1 of Polymarket V2 condition ${COND_V2}`,
+    );
+    expect(chainPrompt("en", intent).description).toContain(
+      "this signature does not fix its amount",
+    );
+    expect(chainPrompt("zh-Hans", intent).description).toContain(
+      `赎回 Polymarket V2 条件市场 ${COND_V2} 结果 1 的 5 份`,
+    );
+  });
+
+  it("a merge names the shares, the system and the pUSD payout", () => {
+    const ctf = polygonTx(
+      CTF_ADAPTER,
+      encode.mergePositions([PUSD, zero32, COND, [1n, 2n], 4_000_000n]),
+    );
+    expect(chainPrompt("en", ctf).description).toContain(
+      `Merge 4 shares each of outcome 0 and outcome 1 of Polymarket CTF condition ${COND} into 4 pUSD, paid to this wallet`,
+    );
+    expect(chainPrompt("zh-Hans", ctf).description).toContain(
+      `将 Polymarket CTF 条件市场 ${COND} 的结果 0 与结果 1 各 4 份合并为 4 pUSD，支付到本钱包`,
+    );
+    const v2nr = polygonTx(ROUTER, encode.merge([`0x02${"aa".repeat(30)}`, 2_000_000n]));
+    expect(chainPrompt("en", v2nr).description).toContain("Polymarket V2 neg-risk condition");
+  });
+
+  it("a blind polymarket call explains itself in both locales", () => {
+    const intent = polygonTx(ONRAMP, "0xdeadbeef");
+    expect(intent.blind).toBe("polymarket-function");
+    expect(chainPrompt("en", intent).description).toContain(
+      "The wallet cannot describe this Polymarket call: an unrecognised function or off-shape arguments of a pinned Polymarket collateral ramp, adapter or V2 Router",
+    );
+    expect(chainPrompt("zh-Hans", intent).description).toContain("钱包无法描述此 Polymarket 调用");
+    const valued = polygonTx(ONRAMP, encode.wrap([USDCE, WALLET, 25_000_000n]), "0x1");
+    expect(chainPrompt("en", valued).description).toContain(
+      "The wallet cannot describe this Polymarket call",
     );
   });
 });

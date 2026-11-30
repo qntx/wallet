@@ -17,6 +17,7 @@ import {
   isEvmAddress,
   lookupEvmToken,
 } from "../src/evm/index.ts";
+import { isPolymarketContract } from "../src/evm/polymarket-calls.ts";
 import { SEAPORT_CONTRACTS } from "../src/evm/seaport.ts";
 import { RECOGNISED_FAMILIES } from "../src/families.ts";
 import type { FamilyClaim } from "../src/families.ts";
@@ -1852,9 +1853,13 @@ describe("typed-data near misses of decoded families are blind", () => {
       /* The Fiat24 row's fixture must be claimed by no other row: the cash tokens are also in
          the token table, so the claim's own surface is the card contract with an unknown
          selector. */
-      return claim.callee === "fiat24"
-        ? tx("0xe2e3B88B9893e18D0867c08f9cA93f8aB5935b14", "0xdeadbeef", "0x0", 42161)
-        : tx(USDC, "0xdeadbeef");
+      if (claim.callee === "fiat24") {
+        return tx("0xe2e3B88B9893e18D0867c08f9cA93f8aB5935b14", "0xdeadbeef", "0x0", 42161);
+      }
+      if (claim.callee === "polymarket") {
+        return tx("0x93070a847efEf7F70739046A929D47a521F5B8ee", "0xdeadbeef", "0x0", 137);
+      }
+      return tx(USDC, "0xdeadbeef");
     }
     if (claim.surface === "evm.personal-message") {
       return personal(new TextEncoder().encode(`${claim.prefixes[0]} 0x${"ab".repeat(32)}`));
@@ -1925,6 +1930,9 @@ describe("typed-data near misses of decoded families are blind", () => {
         return (
           isFiat24Contract(request.tx.chainId, request.tx.to) || hasFiat24Selector(request.tx.data)
         );
+      }
+      if (claim.callee === "polymarket") {
+        return isPolymarketContract(request.tx.chainId, request.tx.to);
       }
       return lookupEvmToken(evmTokenTable, request.tx.chainId, request.tx.to) !== undefined;
     }

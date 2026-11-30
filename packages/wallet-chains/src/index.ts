@@ -254,7 +254,9 @@ export type BlindReason =
   | "fiat24-function"
   // a Fiat24 account access grant presented as a raw personal message — the wallet signs
   // grants only from the structured request it builds itself
-  | "fiat24-session-grant";
+  | "fiat24-session-grant"
+  // an undecoded or off-shape call of a pinned Polymarket ramp, collateral adapter or V2 Router
+  | "polymarket-function";
 
 /** One leaf of an unrecognised typed-data document, as a display line. */
 export type TypedDataLeaf = { readonly path: string; readonly value: string };
@@ -503,6 +505,39 @@ export type Fiat24Action =
       readonly burn?: Fiat24Token;
     }
   | { readonly kind: "session-grant"; readonly account: string; readonly deadline: number };
+
+/**
+ * A recognized Polymarket collateral or position call on Polygon (evm/polymarket-calls.ts): a
+ * ramp's exact 1:1 conversion between USDC.e/USDC and pUSD, or a redeem/merge of a CTF or V2 binary
+ * position. Amounts are base-unit decimal strings; addresses EIP-55.
+ */
+export type PolymarketCall =
+  | {
+      readonly kind: "wrap" | "unwrap";
+      /** What `_to` receives: pUSD for a wrap, the unwrapped asset for an unwrap. */
+      readonly receive: AssetAmount;
+      readonly to: string;
+      /** `self` — the executing wallet; `signer` — the signing account; `other` — anything else. */
+      readonly recipient: "self" | "signer" | "other";
+    }
+  | {
+      readonly kind: "redeem";
+      readonly system: "ctf" | "v2";
+      readonly negRisk: boolean;
+      /** Lowercase hex: bytes32 for CTF, bytes31 for V2. */
+      readonly conditionId: string;
+      readonly outcomes: ReadonlyArray<0 | 1>;
+      /** V2 only, base units; a CTF redeem always takes the whole balance, so it carries none. */
+      readonly shares?: string;
+    }
+  | {
+      readonly kind: "merge";
+      readonly system: "ctf" | "v2";
+      readonly negRisk: boolean;
+      readonly conditionId: string;
+      /** Base units burned of each outcome — the exact pUSD amount minted to the caller. */
+      readonly amount: string;
+    };
 
 /** One item a Seaport order offers or requests; recognized from EIP-712 `itemType` 0–5. */
 export type SeaportItem = {
@@ -869,6 +904,8 @@ export type DisplayIntent = {
   };
   /** A recognized Fiat24 action the generic lines cannot describe (exchange, payout, …). */
   readonly fiat24?: Fiat24Action;
+  /** A recognized Polymarket collateral/position call (wrap/unwrap, redeem, merge). */
+  readonly polymarket?: PolymarketCall;
   readonly warnings: ReadonlyArray<IntentWarning>;
   /** What a message request signs; absent for transactions. */
   readonly message?: MessageContent;

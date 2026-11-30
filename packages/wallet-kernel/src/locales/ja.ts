@@ -335,6 +335,18 @@ export const ja: PromptTable = {
       "この認証情報は注文のキャンセルなどのアカウントリクエストを認証します。各注文には引き続きあなたの署名が必要です",
     pmBatchHeader: (wallet, nonce, deadline) =>
       `Polymarket 入金ウォレット ${wallet}、バッチ ${nonce}、${deadline}（UTC）まで有効`,
+    pmReceiveAt: (amount, to, recipient) =>
+      `${to}${recipient === "self" ? "（このウォレット）" : recipient === "signer" ? "（あなたのアカウント）" : ""} で ${amount} を受け取る`,
+    pmRedeemWhole: (system, conditionId) =>
+      `Polymarket ${system} の条件 ${conditionId} の結果 0 と結果 1 の残高をすべて償還`,
+    pmRedeemShares: (shares, outcome, system, conditionId) =>
+      `Polymarket ${system} の条件 ${conditionId} の結果 ${outcome} を ${shares} シェア償還`,
+    pmRedeemPayout:
+      "pUSD の支払額は市場のオンチェーンの決着で決まり、このウォレットに支払われます。この署名は金額を固定しません",
+    pmMergeShares: (amount, system, conditionId) =>
+      `Polymarket ${system} の条件 ${conditionId} の結果 0 と結果 1 を各 ${amount} シェア統合し、${amount} pUSD としてこのウォレットに支払う`,
+    polymarketFunction:
+      "ウォレットはこの Polymarket 呼び出しを説明できません：固定された Polymarket の担保ランプ、アダプター、V2 Router の未知の関数か、形式外の引数です",
     stakeCreate: (account, amount) => `ステークアカウント ${account} を ${amount} で作成`,
     stakeDelegate: (account, validator) =>
       `ステークアカウント ${account} をバリデーター ${validator} に委任`,

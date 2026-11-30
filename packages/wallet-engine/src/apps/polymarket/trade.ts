@@ -49,6 +49,7 @@ import type {
   PolymarketOrderDraft,
   PolymarketQuote,
 } from "./orders.ts";
+import type { PolymarketPositions } from "./positions.ts";
 import { clobCancelResponse, clobPostOrderResponse } from "./schemas.ts";
 
 const ORDER_ID = /^0x[0-9a-fA-F]{64}$/;
@@ -212,6 +213,14 @@ export type PolymarketTrading = {
   readonly corrections: {
     readonly subscribe: (listener: (correction: PolymarketOutcomeCorrection) => void) => () => void;
   };
+  /**
+   * Redeem a resolved binary position into pUSD — chain reads only decide the system, the
+   * resolution and the payout preview (see `positions.ts`); the signature does not bind the payout.
+   * Never eligibility-gated — an exit of the user's own funds, like SELL.
+   */
+  readonly redeem: PolymarketPositions["redeem"];
+  /** Merge a matched outcome pair back into pUSD — same chain-only discipline as `redeem`. */
+  readonly merge: PolymarketPositions["merge"];
 };
 
 export type PolymarketTradeOptions = {
@@ -294,7 +303,9 @@ const bodyMessage = (body: Readonly<Record<string, unknown>>): string | undefine
   return typeof error === "string" ? error.slice(0, 500) : undefined;
 };
 
-export function createPolymarketTrade(options: PolymarketTradeOptions): PolymarketTrading {
+export function createPolymarketTrade(
+  options: PolymarketTradeOptions,
+): Omit<PolymarketTrading, "redeem" | "merge"> {
   const wait = async (ms: number): Promise<void> =>
     new Promise((resolve) => {
       options.setTimer(ms, resolve);

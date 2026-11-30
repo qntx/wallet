@@ -19,7 +19,6 @@
  * keccak256(args)` (docs trading/wallets-auth.md §Derive a Deposit Wallet Address). The oracle is
  * on-chain owner state, not the SDK — vectors/chains/polymarket-wallets.json.
  */
-import type { PublicClient } from "viem";
 import {
   concat,
   encodeAbiParameters,
@@ -30,6 +29,7 @@ import {
 } from "viem";
 
 import type { AppNetworks } from "../spi.ts";
+import { corroboratedRpc } from "./chain.ts";
 import {
   DEPOSIT_WALLET_BEACON,
   DEPOSIT_WALLET_FACTORY,
@@ -41,6 +41,23 @@ import {
 import { PolymarketError } from "./errors.ts";
 import type { PolymarketHttp } from "./http.ts";
 import { relayerDeployed } from "./schemas.ts";
+
+/**
+ * The gate every value-moving operation shares: the located account must be a deployed deposit
+ * wallet — a legacy Safe is read-only until migrated, an undeployed wallet cannot sign a batch.
+ */
+export const requireDepositWallet = (located: PolymarketAccount): PolymarketAccount => {
+  if (located.kind === "safe") {
+    throw new PolymarketError(
+      "needs-migration",
+      "this account only has a legacy Safe — migrate it to a deposit wallet first",
+    );
+  }
+  if (!located.deployed) {
+    throw new PolymarketError("not-enabled", "the deposit wallet is not deployed yet");
+  }
+  return located;
+};
 
 export type PolymarketWalletCandidates = {
   /** The current deposit-wallet template — where a fresh account deploys. */
@@ -155,21 +172,6 @@ export const derivePolymarketWallets = (signer: `0x${string}`): PolymarketWallet
   return { beacon, uups, safe };
 };
 
-const NETWORK = "eip155:137";
-
-/* Read through the transport directly: the engine's EVM chain module would pull its whole
-   adapter into this entry for one call. */
-const codeAt = async (client: PublicClient, address: `0x${string}`): Promise<string> => {
-  const code: unknown = await client.transport.request({
-    method: "eth_getCode",
-    params: [address, "latest"],
-  });
-  if (typeof code !== "string") {
-    throw new TypeError("eth_getCode returned a malformed result");
-  }
-  return code;
-};
-
 /* `undefined`/`"0x"` are both the empty read. */
 const emptyCode = (code: string | undefined): boolean =>
   code === undefined || code === "0x" || code === "";
@@ -186,16 +188,17 @@ export function createPolymarketWallets(
     return answer.deployed;
   };
 
+  /* Every eth_getCode is the shared corroborated read (chain.ts). */
+  const chainCode = async (address: `0x${string}`): Promise<`0x${string}`> =>
+    corroboratedRpc(networks, "eth_getCode", [address, "latest"], "deployment-mismatch");
+
   return {
     derive: derivePolymarketWallets,
     locate: async (signer) => {
       const candidates = derivePolymarketWallets(signer);
-      const chainCode = async (address: `0x${string}`) => codeAt(networks.client(NETWORK), address);
-      const independent = networks.independentClient(NETWORK);
       /* Relayer hints and chain reads in parallel — the hints decide nothing until the chain
-         agrees. A corroborator that cannot answer fails closed (`unavailable`): a missing
-         cross-check is not permission to trust the primary alone. */
-      const [uupsHint, beaconHint, safeHint, codes, other] = await Promise.all([
+         agrees. */
+      const [uupsHint, beaconHint, safeHint, codes] = await Promise.all([
         deployed(candidates.uups, "WALLET"),
         deployed(candidates.beacon, "WALLET"),
         deployed(candidates.safe, "SAFE"),
@@ -204,32 +207,8 @@ export function createPolymarketWallets(
           chainCode(candidates.beacon),
           chainCode(candidates.safe),
         ]),
-        independent.kind === "available"
-          ? Promise.all([
-              codeAt(independent.client, candidates.uups),
-              codeAt(independent.client, candidates.beacon),
-              codeAt(independent.client, candidates.safe),
-            ]).catch((error: unknown) => {
-              throw new PolymarketError(
-                "unavailable",
-                "the host endpoint could not read the account wallets",
-                { cause: error },
-              );
-            })
-          : Promise.resolve(undefined),
       ]);
-      /* Primary and host endpoint must agree byte-for-byte before anything is trusted. */
-      const codeOf = (index: number): string | undefined => {
-        const primary = codes[index];
-        const secondary = other?.[index];
-        if (secondary !== undefined && primary?.toLowerCase() !== secondary.toLowerCase()) {
-          throw new PolymarketError(
-            "deployment-mismatch",
-            "the chain RPC and the host endpoint disagree on the account wallet's code",
-          );
-        }
-        return primary;
-      };
+      const codeOf = (index: number): string | undefined => codes[index];
       /* A non-empty deposit-wallet code must be the template's expected runtime exactly — the
          address derivation is only half the proof. */
       const deployedByChain = (index: number, kind: "beacon" | "uups"): boolean => {

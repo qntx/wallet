@@ -136,6 +136,8 @@ export function describeBlind(reason: BlindReason): string {
       return "an undescribed Fiat24 call";
     case "fiat24-session-grant":
       return "a raw Fiat24 account access grant";
+    case "polymarket-function":
+      return "an undescribed Polymarket collateral or position call";
     // oxlint-disable-next-line typescript/switch-exhaustiveness-check -- the never assignment is the exhaustiveness proof
     default: {
       const exhaustive: never = reason;
