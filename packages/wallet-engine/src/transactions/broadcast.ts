@@ -4,8 +4,11 @@
  * a failed send then fails the transaction only when the node itself refuses those bytes — and that
  * refusal is persisted durably, so bytes the user was told failed are never broadcast again. Any
  * other failure — transport error, 5xx, timeout, an endpoint naming another id — may have reached
- * the mempool, so the transaction stays `submitted` and the tracker resolves it by id.
+ * the mempool, so the transaction stays `submitted` and the tracker resolves it by id. A channel
+ * that proves non-delivery instead keeps the row watched, frees what it consumes and fails the
+ * request with `PrivateBroadcastUndeliveredError`.
  */
+import { PrivateBroadcastUndeliveredError } from "../errors.ts";
 import { errorMessage, submitTx } from "./route.ts";
 import type { RouteContext, TrackedTransaction } from "./route.ts";
 
@@ -23,12 +26,13 @@ export const RESUBMIT_BASE_MS = 15_000;
 export const RESUBMIT_MAX_MS = 600_000;
 
 /** What a node's error says about these exact bytes, when it says anything definite. */
-export type BroadcastVerdict = "held" | "refused" | undefined;
+export type BroadcastVerdict = "held" | "refused" | "undelivered" | undefined;
 
 export type BroadcastOutcome =
   | { readonly kind: "accepted" }
   | { readonly kind: "refused"; readonly error: unknown }
-  | { readonly kind: "unknown"; readonly error: unknown };
+  | { readonly kind: "unknown"; readonly error: unknown }
+  | { readonly kind: "undelivered"; readonly error: unknown };
 
 export type BroadcastAttempt = {
   /** The id computed from the signed bytes: EVM hash, Bitcoin txid, Solana signature. */
@@ -52,6 +56,9 @@ export const broadcastOutcome = async (attempt: BroadcastAttempt): Promise<Broad
     }
     if (verdict === undefined) {
       return { kind: "unknown", error };
+    }
+    if (verdict === "undelivered") {
+      return { kind: "undelivered", error };
     }
     // A retried or failed-over send is refused (nonce too low, inputs spent) when an earlier copy
     // of the same bytes already landed. A failed lookup cannot tell the two apart, so the outcome
@@ -136,8 +143,12 @@ export type SignedBroadcast = BroadcastAttempt & {
   readonly record?: Partial<TrackedTransaction>;
   /** Holds what the transaction consumes once its bytes are persisted. */
   readonly hold: () => void;
-  /** Frees it again when the node refuses the bytes. */
+  /** Frees it again when the node refuses the bytes or provably never receives them. */
   readonly release: () => void;
+  /** Fields merged into the `submitted` transition for an accepted or unknown outcome. */
+  readonly settled?: () => Partial<TrackedTransaction>;
+  /** Fields for the undelivered row: nonce already free, watched for a late inclusion. */
+  readonly undelivered?: Partial<TrackedTransaction>;
 };
 
 /**
@@ -192,11 +203,22 @@ export const submitSigned = async (
     }
     throw new BroadcastRefusedError(outcome.error);
   }
+  if (outcome.kind === "undelivered") {
+    signed.release();
+    const undelivered = await ctx.transition(persisted, {
+      state: "submitted",
+      submittedAt: ctx.options.now(),
+      stuck: true,
+      ...signed.undelivered,
+    });
+    ctx.track(undelivered.id, signed.id);
+    throw new PrivateBroadcastUndeliveredError(outcome.error);
+  }
   if (outcome.kind === "unknown") {
     ctx.options.logger.warn(
       `transaction ${tx.id}: broadcast outcome unknown, tracking ${signed.id}`,
       outcome.error,
     );
   }
-  return submitTx(ctx, persisted, signed.id);
+  return submitTx(ctx, persisted, signed.id, signed.settled?.());
 };

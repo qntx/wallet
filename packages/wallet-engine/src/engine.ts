@@ -85,7 +85,7 @@ import {
 import { ownBitcoinTxids } from "./transactions/bitcoin.ts";
 import { TransactionController } from "./transactions/controller.ts";
 import { accountAddress } from "./transactions/route.ts";
-import type { AccountRef, DelegationStatus } from "./transactions/route.ts";
+import type { AccountRef, BroadcastChannel, DelegationStatus } from "./transactions/route.ts";
 
 export type EngineOptions = {
   readonly wallet: Wallet;
@@ -131,6 +131,11 @@ export type EngineOptions = {
    * the gateway's origin — so requests cannot be joined across families or installs.
    */
   readonly gateway?: { readonly url: string };
+  /**
+   * Read at prepare: the broadcast channel an `eip155:1` request naming no channel uses, dApp and
+   * WalletConnect transactions included. Absent means `public`; it never applies off mainnet.
+   */
+  readonly defaultBroadcast?: () => BroadcastChannel;
   /** Development builds: also accept `http://localhost` as a dApp origin. */
   readonly allowLocalhostOrigins?: boolean;
   /**
@@ -648,6 +653,9 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
     setTimer,
     now: options.now,
     logger: options.logger,
+    ...(options.defaultBroadcast === undefined
+      ? {}
+      : { defaultBroadcast: options.defaultBroadcast }),
   });
 
   const addressBook = new AddressBookController({

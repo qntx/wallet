@@ -160,6 +160,23 @@ export const PRODUCTION_ACCOUNTS: Readonly<Record<string, Account>> = {
   },
   // No published limit. POLICY.
   across: ACROSS,
+  // eth_sendRawTransaction is unlimited; other reads are 600/IP/5 min
+  // (https://docs.flashbots.net/flashbots-protect/ratelimiting). POLICY: r = 1.8 calls/s,
+  // 54 + 1.8/s × 300 = 594 ≤ 600 per 5 min. One client prefix may spend a tenth.
+  flashbots: {
+    costs: request(1, "https://docs.flashbots.net/flashbots-protect/ratelimiting"),
+    rate: [{ units: 54, seconds: 30 }],
+    clientShare: 0.1,
+    source: "https://docs.flashbots.net/flashbots-protect/ratelimiting",
+  },
+  // MEV Blocker publishes no rate limit. POLICY: the same budget as Flashbots — r = 1.8 calls/s,
+  // 54 + 1.8/s × 300 = 594 per 5 min. One client prefix may spend a tenth.
+  mevblocker: {
+    costs: request(1, "https://docs.mevblocker.io/reference/api/transaction-endpoints"),
+    rate: [{ units: 54, seconds: 30 }],
+    clientShare: 0.1,
+    source: "https://docs.mevblocker.io/reference/api/transaction-endpoints",
+  },
 };
 
 /**

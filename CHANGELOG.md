@@ -11,6 +11,8 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ### Breaking changes
 
+- Gateway `/v1/networks` now requires a `private` array alongside `networks`; deploy the gateway
+  and engine together.
 - Kernel prompts: a `zh-TW`, `zh-HK`, `zh-MO` or `zh-Hant` device now gets Traditional-Chinese
   prompts instead of English, and `ja`, `ko`, `es` devices get their language. zh-Hans wording
   changes: an unlimited approval reads `无限额度的 <asset>` (was `全部 <asset>`), the Hyperliquid
@@ -20,6 +22,12 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ### Added
 
+- MEV-protected private broadcast on Ethereum mainnet: a host chooses `broadcast` per request or
+  sets `EngineOptions.defaultBroadcast`; `PendingRequest.broadcast` shows the resolved channel,
+  `TrackedTransaction.private` follows relay offer, non-delivery and expiry, and the two typed
+  refusals are `PrivateBroadcastUnavailableError` and `PrivateBroadcastUndeliveredError`. The
+  gateway gains `/v1/private/:caip2/send` and `/v1/private/:caip2/status` backed by Flashbots
+  Protect then MEV Blocker `/noreverts`, never the public mempool.
 - Kernel prompts in Traditional Chinese (`zh-Hant`), Japanese (`ja`), Korean (`ko`) and Spanish
   (`es`) alongside `en` and `zh-Hans`: every verification prompt, signing prompt row, card reader
   text, secure-input label and session approval. The host's BCP-47 tag negotiates kernel-side —

@@ -44,6 +44,13 @@ import {
   swapQuoteResponse,
   swapQuoteSolanaResponse,
   servedNetworksResponse,
+  privateSend,
+  privateSendRequest,
+  privateStatus,
+  privateStatusRequest,
+  privateStatusResponse,
+  privateSendPath,
+  privateStatusPath,
   solanaRpcRequest,
   eligibilityResponse,
   tokenList,
@@ -485,20 +492,65 @@ describe("esplora allow-list", () => {
   });
 });
 
+describe("private broadcast contract", () => {
+  it("accepts exactly one eth_sendRawTransaction call", () => {
+    const body = {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "eth_sendRawTransaction",
+      params: [`0x${"ab".repeat(64)}`],
+    };
+    expect(ok(privateSendRequest, body)).toBe(true);
+    expect(privateSend.method).toBe("POST");
+    expect(privateSend.path).toBe("/v1/private/:caip2/send");
+    expect(privateSendPath("eip155:1")).toBe("/v1/private/eip155:1/send");
+  });
+
+  it("rejects batches, other methods and malformed raw transactions", () => {
+    const body = {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "eth_sendRawTransaction",
+      params: [`0x${"ab".repeat(64)}`],
+    };
+    expect(ok(privateSendRequest, [body])).toBe(false);
+    expect(ok(privateSendRequest, { ...body, method: "eth_chainId" })).toBe(false);
+    expect(ok(privateSendRequest, { ...body, params: ["0x123"] })).toBe(false);
+    expect(ok(privateSendRequest, { ...body, extra: true })).toBe(false);
+  });
+
+  it("validates status requests and answers", () => {
+    const hash = `0x${"ab".repeat(32)}`;
+    expect(ok(privateStatusRequest, { hash })).toBe(true);
+    expect(ok(privateStatusRequest, { hash, relay: "flashbots" })).toBe(true);
+    expect(ok(privateStatusRequest, { hash, relay: "FLASHBOTS" })).toBe(false);
+    expect(ok(privateStatusRequest, { hash, extra: 1 })).toBe(false);
+    for (const status of ["pending", "included", "failed", "cancelled", "unknown"]) {
+      expect(ok(privateStatusResponse, { status })).toBe(true);
+    }
+    expect(ok(privateStatusResponse, { status: "PENDING" })).toBe(false);
+    expect(privateStatus.method).toBe("POST");
+    expect(privateStatusPath("eip155:1")).toBe("/v1/private/eip155:1/status");
+  });
+});
+
 describe("served networks", () => {
   it("answers with a list of CAIP-2 ids", () => {
     expect(servedNetworks.method).toBe("GET");
-    expect(ok(servedNetworksResponse, { networks: [] })).toBe(true);
+    expect(ok(servedNetworksResponse, { networks: [], private: [] })).toBe(true);
     expect(
       ok(servedNetworksResponse, {
         networks: ["eip155:1", "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1"],
+        private: ["eip155:1"],
       }),
     ).toBe(true);
   });
 
   it("rejects malformed answers", () => {
     expect(ok(servedNetworksResponse, {})).toBe(false);
-    expect(ok(servedNetworksResponse, { networks: "eip155:1" })).toBe(false);
+    expect(ok(servedNetworksResponse, { networks: "eip155:1", private: [] })).toBe(false);
+    expect(ok(servedNetworksResponse, { networks: [], private: "eip155:1" })).toBe(false);
+    expect(ok(servedNetworksResponse, { networks: [], private: ["not a caip2"] })).toBe(false);
     expect(ok(servedNetworksResponse, { networks: ["not a caip2"] })).toBe(false);
     expect(ok(servedNetworksResponse, ["eip155:1"])).toBe(false);
   });
@@ -508,6 +560,8 @@ describe("path helpers", () => {
   it("match the endpoint templates", () => {
     const id = "eip155:11155111";
     expect(rpcPath(id)).toBe("/v1/rpc/eip155:11155111");
+    expect(privateSendPath(id)).toBe("/v1/private/eip155:11155111/send");
+    expect(privateStatusPath(id)).toBe("/v1/private/eip155:11155111/status");
     expect(rpc.path.replace(":caip2", id)).toBe(rpcPath(id));
     expect(esploraBasePath("bip122:00000008819873e925422c1ff0f99f7c")).toBe(
       "/v1/esplora/bip122:00000008819873e925422c1ff0f99f7c",

@@ -133,7 +133,7 @@ describe("createWalletEngine notifications forge", () => {
         return Response.json({ platforms: ["apns"], families: ["evm"] });
       }
       if (method === "GET" && path === "/v1/networks") {
-        return Response.json({ networks: [EVM] });
+        return Response.json({ networks: [EVM], private: [] });
       }
       if (method === "PUT" && path === "/v1/push/evm/subscription") {
         const auth = new Headers(init?.headers).get("authorization") ?? "";
@@ -318,7 +318,7 @@ describe("createWalletEngine notifications forge", () => {
         return Response.json({ platforms: ["apns"], families: ["evm", "solana"] });
       }
       if (method === "GET" && path === "/v1/networks") {
-        return Response.json({ networks: [EVM, SOL] });
+        return Response.json({ networks: [EVM, SOL], private: [] });
       }
       if (method === "PUT" && /^\/v1\/push\/(evm|solana)\/subscription$/.test(path)) {
         const auth = new Headers(init?.headers).get("authorization") ?? "";
@@ -443,7 +443,7 @@ describe("createWalletEngine notifications forge", () => {
         return Response.json({ platforms: ["apns"], families: ["evm"] });
       }
       if (method === "GET" && path === "/v1/networks") {
-        return Response.json({ networks: [EVM] });
+        return Response.json({ networks: [EVM], private: [] });
       }
       if (method === "PUT" && path === "/v1/push/evm/subscription") {
         const auth = new Headers(init?.headers).get("authorization") ?? "";
@@ -545,7 +545,7 @@ describe("createWalletEngine notifications forge", () => {
         return Response.json({ platforms: ["apns"], families: ["evm", "solana"] });
       }
       if (method === "GET" && path === "/v1/networks") {
-        return Response.json({ networks: [EVM, SOL] });
+        return Response.json({ networks: [EVM, SOL], private: [] });
       }
       if (method === "PUT" && /^\/v1\/push\/(evm|solana)\/subscription$/.test(path)) {
         const auth = new Headers(init?.headers).get("authorization") ?? "";

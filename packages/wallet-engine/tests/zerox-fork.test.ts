@@ -134,6 +134,7 @@ describe.skipIf(!RUN)("0x swap on a mainnet fork", () => {
             source: "https://test.invalid",
           },
         },
+        privateRelays: {},
         limiters,
         clientAddress: "optional",
         corsOrigins: [],

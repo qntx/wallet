@@ -22,6 +22,7 @@ import { createEvmRoute } from "./evm.ts";
 import type {
   AccountRef,
   BatchRecord,
+  BroadcastChannel,
   DisplayIntent,
   Options,
   PrepareParams,
@@ -61,6 +62,7 @@ import {
 
 export type {
   AccountRef,
+  BroadcastChannel,
   PrepareParams,
   PreparedQrSign,
   PreparedRequest,
@@ -214,6 +216,12 @@ const isEvmAccountRef = (v: unknown): v is EvmRecord["account"] =>
 const isEvmRecord = (v: unknown): v is EvmRecord =>
   isObject(v) && typeof v["from"] === "string" && isEvmAccountRef(v["account"]);
 
+type PrivateRecord = NonNullable<TrackedTransaction["private"]>;
+const isPrivateRecord = (v: unknown): v is PrivateRecord =>
+  isObject(v) &&
+  (v["status"] === "offered" || v["status"] === "undelivered" || v["status"] === "expired") &&
+  (v["relay"] === undefined || (typeof v["relay"] === "string" && v["relay"] !== ""));
+
 const isSparkDeposit = (v: unknown): v is SparkDepositTag =>
   isObject(v) &&
   typeof v["walletId"] === "string" &&
@@ -266,6 +274,7 @@ const decode = (
     tron,
     sparkDeposit,
     sparkExit,
+    private: privateRecord,
     submittedAt,
     error,
   } = parsed;
@@ -321,6 +330,14 @@ const decode = (
         })()),
     ...(isSparkDeposit(sparkDeposit) ? { sparkDeposit } : {}),
     ...(isSparkExit(sparkExit) ? { sparkExit } : {}),
+    ...(privateRecord === undefined
+      ? {}
+      : isPrivateRecord(privateRecord)
+        ? { private: privateRecord }
+        : (() => {
+            warn(`malformed private broadcast record on transaction ${id}: decoded as expired`);
+            return { private: { status: "expired" as const } };
+          })()),
     submittedAt,
     error: typeof error === "string" ? error : undefined,
   };
@@ -632,6 +649,9 @@ export class TransactionController extends Controller<TransactionControllerState
     if (params.memo !== undefined && info.family !== "tron") {
       throw new ChainError("invalid-request", "memo is only supported on TRON");
     }
+    if (params.broadcast === "private" && info.family !== "evm") {
+      throw new ChainError("invalid-request", "private broadcast is Ethereum mainnet only");
+    }
     return withNamedRecipient(this.options.networks, network, params.to, async (address) => {
       const send = { ...params, to: address };
       if (info.family === "solana") {
@@ -802,7 +822,7 @@ export class TransactionController extends Controller<TransactionControllerState
   async prepareDapp(
     account: AccountRef,
     request: SignRequest,
-    options?: { readonly nonce?: number },
+    options?: { readonly nonce?: number; readonly broadcast?: BroadcastChannel },
   ): Promise<PreparedRequest | PreparedMessage> {
     if (this.locked) {
       throw new Error("transactions require an unlocked vault");
@@ -816,7 +836,10 @@ export class TransactionController extends Controller<TransactionControllerState
           network: normalized.network,
           tx: normalized.tx,
         },
-        options?.nonce,
+        {
+          ...(options?.nonce === undefined ? {} : { expectedNonce: options.nonce }),
+          ...(options?.broadcast === undefined ? {} : { broadcast: options.broadcast }),
+        },
       );
     }
     if (
@@ -973,6 +996,9 @@ export class TransactionController extends Controller<TransactionControllerState
       throw new Error(`cannot ${input.method} a ${old.state} transaction`);
     }
     const ctx = this.routeCtx();
+    if (input.broadcast === "private" && old.family !== "evm") {
+      throw new ChainError("invalid-request", "private broadcast is Ethereum mainnet only");
+    }
     if (input.method === "cpfp") {
       if (old.family !== "bitcoin") {
         throw new Error("cpfp is Bitcoin-only");
@@ -983,7 +1009,7 @@ export class TransactionController extends Controller<TransactionControllerState
       return this.bitcoinRoute.prepareReplace(ctx, old, input.method, requestId);
     }
     if (old.family === "evm") {
-      return this.evmRoute.prepareReplace(ctx, old, input.method);
+      return this.evmRoute.prepareReplace(ctx, old, input.method, input.broadcast);
     }
     throw new Error(`${input.method} is EVM and Bitcoin only`);
   }
@@ -1236,6 +1262,20 @@ export class TransactionController extends Controller<TransactionControllerState
       );
       await this.reviveSiblings(updated);
       this.retrack(id, updated.hash ?? "");
+      return;
+    }
+    if (answer.kind === "expired") {
+      const updated = await this.transition(tx, {
+        private: { ...tx.private, status: "expired" },
+        stuck: true,
+        error: answer.error,
+      });
+      if (updated.family === "evm") {
+        this.evmRoute.expire(updated);
+      }
+      if (tx.stuck !== true) {
+        this.retrack(id, updated.hash ?? "");
+      }
       return;
     }
     if (answer.kind === "waiting") {

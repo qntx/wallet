@@ -97,7 +97,7 @@ const world = (o: {
     await Promise.resolve();
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     if (url === `${GW}/v1/networks`) {
-      return Response.json({ networks: o.networks });
+      return Response.json({ networks: o.networks, private: [] });
     }
     if (url.startsWith(`${GW}/v1/nfts/items/`)) {
       return Response.json({ items: o.page ?? [], cursor: null });

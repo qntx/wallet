@@ -1,0 +1,17 @@
+{
+  "status": "PENDING",
+  "hash": "0xabababababababababababababababababababababababababababababababab",
+  "maxBlockNumber": 23000000,
+  "transaction": {
+    "from": "0x0000000000000000000000000000000000000001",
+    "to": "0x0000000000000000000000000000000000000002",
+    "gasLimit": "21000",
+    "maxFeePerGas": "1000000000",
+    "maxPriorityFeePerGas": "100000000",
+    "nonce": "7",
+    "value": "0"
+  },
+  "fastMode": true,
+  "seenInMempool": false,
+  "isRevert": false
+}

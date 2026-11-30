@@ -121,9 +121,14 @@ export const replaceVia = async (
   txId: string,
   mode: "speed-up" | "cancel",
   verify: SendParams["verify"],
+  broadcast?: "private" | "public",
 ): Promise<TrackedTransaction> => {
   const requests = await requestsFor(transactions);
-  const request = await requests.prepare({ method: mode, txId });
+  const request = await requests.prepare({
+    method: mode,
+    txId,
+    ...(broadcast === undefined ? {} : { broadcast }),
+  });
   return requests.approve(request.id, mode, approval(request, verify));
 };
 

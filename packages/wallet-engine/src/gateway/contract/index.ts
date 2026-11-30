@@ -3,6 +3,7 @@ export * from "./endpoint.ts";
 export * from "./health.ts";
 export * from "./eligibility.ts";
 export * from "./rpc.ts";
+export * from "./private.ts";
 export * from "./tron.ts";
 export * from "./tron-json.ts";
 export * from "./esplora.ts";

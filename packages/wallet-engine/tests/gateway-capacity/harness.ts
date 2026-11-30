@@ -496,6 +496,7 @@ export const createWorld = async (opts: {
     networks,
     tokenNetworks,
     accounts: PRODUCTION_ACCOUNTS,
+    privateRelays: {},
     limiters,
     clientAddress: "required",
     corsOrigins: [],

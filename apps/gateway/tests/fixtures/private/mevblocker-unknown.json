@@ -1,0 +1,13 @@
+{
+  "status": "UNKNOWN",
+  "hash": "0xababababababababababababababababababababababababababababababab01",
+  "rpc_timestamp": null,
+  "transaction": { "from": "", "to": "", "gas": "", "nonce": "", "value": "" },
+  "fastMode": true,
+  "shared": false,
+  "simulationError": null,
+  "backruns": 0,
+  "referrer": null,
+  "refundRecipient": null,
+  "refund": 0.0
+}

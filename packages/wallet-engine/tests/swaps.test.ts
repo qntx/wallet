@@ -205,7 +205,7 @@ function world(options: {
     await Promise.resolve();
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     if (url === `${GW}/v1/networks`) {
-      return Response.json({ networks: [net] });
+      return Response.json({ networks: [net], private: [] });
     }
     const body = JSON.parse(typeof init?.body === "string" ? init.body : "{}") as {
       method: string;

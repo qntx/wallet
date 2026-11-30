@@ -429,7 +429,10 @@ and the kernel cannot tell the two apart.
 - **Can** return wrong balances, prices and history — all display data; a
   build that could not cross-check a second endpoint is tagged
   `reads-unverified` (`packages/wallet-engine/src/requests/checks.ts`).
-  A compromised gateway can withhold or delay broadcasts.
+  A compromised gateway can withhold or delay broadcasts. For a private Ethereum
+  mainnet transaction it can also publish the signed bytes to the public mempool or withhold
+  them from every relay: privacy trusts the gateway and relay, while funds do not — expiry only
+  frees the nonce and the chain still settles the exact signed bytes.
 - **Cannot** change what the kernel signs — values used to build or sign
   transactions come from chain RPC and are cross-checked against the
   second endpoint where one exists (nonce, blockhash, Solana lookup

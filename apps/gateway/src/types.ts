@@ -36,6 +36,12 @@ export type UpstreamProvider = {
 /** Request headers authenticating one provider account, resolved per request. */
 export type UpstreamAuth = () => Promise<Readonly<Record<string, string>>>;
 
+/** A private broadcast relay before account resolution: JSON-RPC send endpoint and status template. */
+export type PrivateRelayProvider = UpstreamProvider & {
+  readonly statusUrl: string;
+  readonly probe: UpstreamRequest;
+};
+
 /** A provider whose auth name and billing account were resolved at construction. */
 export type ResolvedProvider = Omit<UpstreamProvider, "auth"> & {
   readonly auth?: UpstreamAuth;
@@ -149,6 +155,11 @@ export type GatewayOptions = {
   readonly nfts: {
     readonly cache: EdgeCache;
   };
+  /**
+   * Private broadcast relays by network, in failover order. Required: construction rejects a key
+   * outside the contract's private networks or one the gateway does not serve.
+   */
+  readonly privateRelays: Readonly<Record<string, ReadonlyArray<PrivateRelayProvider>>>;
   /** The wall clock, Unix ms; defaults to `Date.now`. */
   readonly now?: () => number;
   /** One JSON line per request; defaults to `console.log`. */

@@ -42,3 +42,25 @@ export class NftTransferError extends ChainError {
     this.reason = reason;
   }
 }
+
+/** Prepare-time refusal: this session has no gateway-advertised private channel for `network`. */
+export class PrivateBroadcastUnavailableError extends Error {
+  readonly network: string;
+
+  constructor(network: string) {
+    super(`private broadcast is unavailable on ${network}: the gateway does not advertise it`);
+    this.name = "PrivateBroadcastUnavailableError";
+    this.network = network;
+  }
+}
+
+/** Submit-time outcome: the gateway proved no private relay received the signed bytes. */
+export class PrivateBroadcastUndeliveredError extends Error {
+  constructor(cause: unknown) {
+    super(
+      "no private relay received this transaction — nothing reached the public mempool; send it again",
+      { cause },
+    );
+    this.name = "PrivateBroadcastUndeliveredError";
+  }
+}

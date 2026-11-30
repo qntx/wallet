@@ -108,7 +108,7 @@ const world = (options: { gateway?: boolean } = {}) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     if (url === `${GATEWAY}/v1/networks`) {
       return Promise.resolve(
-        Response.json({ networks: [BASE, ETHEREUM, MANTLE, OPBNB, FRAXTAL, SCROLL] }),
+        Response.json({ networks: [BASE, ETHEREUM, MANTLE, OPBNB, FRAXTAL, SCROLL], private: [] }),
       );
     }
     const body = JSON.parse(typeof init?.body === "string" ? init.body : "{}") as {

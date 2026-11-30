@@ -177,7 +177,7 @@ async function rig() {
       return Response.json({ kind: "snapshot", version: 1, deny: b64([]), allow: b64([]) });
     }
     if (url === `${GATEWAY}/v1/networks`) {
-      return Response.json({ networks: [] });
+      return Response.json({ networks: [], private: [] });
     }
     if (url === "https://solana.invalid" || url === "https://solanadev.invalid") {
       const body = JSON.parse(String(init?.body)) as {

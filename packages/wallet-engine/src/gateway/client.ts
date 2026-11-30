@@ -16,6 +16,7 @@ import {
   prices,
   pushSubscribe,
   rpc,
+  privateSend,
   swapQuote,
   swapQuoteSolana,
   tokenList,
@@ -30,6 +31,7 @@ export type { GatewayConfig, GatewayScope } from "./session.ts";
 /** The route prefix of a path template — the part before the first `:` parameter. */
 const routePrefix = (template: string): string => template.split("/:")[0] ?? template;
 const RPC_PREFIX = `${routePrefix(rpc.path)}/`;
+const PRIVATE_PREFIX = `${routePrefix(privateSend.path)}/`;
 const ESPLORA_PREFIX = `${routePrefix(esploraGet.path)}/`;
 const TRON_PREFIX = `${routePrefix(tron.path)}/`;
 const HISTORY_PREFIX = `${routePrefix(history.path)}/`;
@@ -71,6 +73,10 @@ export function gatewayScope(url: URL, basePath = ""): GatewayScope {
       : url.pathname;
   if (pathname.startsWith(RPC_PREFIX)) {
     return networkById(pathname.slice(RPC_PREFIX.length))?.family ?? "service";
+  }
+  if (pathname.startsWith(PRIVATE_PREFIX)) {
+    const caip2 = pathname.slice(PRIVATE_PREFIX.length).split("/")[0] ?? "";
+    return networkById(caip2)?.family ?? "service";
   }
   if (pathname.startsWith(ESPLORA_PREFIX)) {
     return "bitcoin";

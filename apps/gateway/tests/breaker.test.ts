@@ -19,6 +19,8 @@ import {
   phishingListPath,
   prices,
   pricesPath,
+  privateSendPath,
+  privateStatusPath,
   rpcPath,
   servedNetworks,
   swapQuote,
@@ -29,6 +31,7 @@ import type { RateLimiter } from "../src/limits.ts";
 import { UPSTREAM_TIMEOUT_MS } from "../src/providers/forward.ts";
 import { COINGECKO_API } from "../src/providers/prices-coingecko.ts";
 import { DEFILLAMA_API } from "../src/providers/prices-defillama.ts";
+import { FLASHBOTS_PRIVATE, MEVBLOCKER_PRIVATE } from "../src/providers/private.ts";
 import type { GatewayNetwork } from "../src/types.ts";
 import {
   SEPOLIA,
@@ -114,6 +117,20 @@ const ROUTES: Readonly<Record<string, Forwarded | null>> = {
     request: [rpcPath(SEPOLIA), post(call("eth_blockNumber"))],
     upstreams: ["https://a.test/evm", "https://b.test/evm"],
   },
+  "POST /v1/private/:caip2/send": {
+    request: [
+      privateSendPath(ETH),
+      post(call("eth_sendRawTransaction", [`0x02${"ab".repeat(64)}`])),
+    ],
+    upstreams: [FLASHBOTS_PRIVATE.url, MEVBLOCKER_PRIVATE.url],
+  },
+  "POST /v1/private/:caip2/status": {
+    request: [privateStatusPath(ETH), post({ hash: `0x${"ab".repeat(32)}` })],
+    upstreams: [
+      FLASHBOTS_PRIVATE.statusUrl.replace("<hash>", ""),
+      MEVBLOCKER_PRIVATE.statusUrl.replace("<hash>", ""),
+    ],
+  },
   "POST /v1/history/:caip2": {
     request: [historyPath(ETH), post({ address: OWNER })],
     upstreams: [ALCHEMY],
@@ -198,6 +215,7 @@ const appWith = (answer: Upstream, now: () => number = Date.now) => {
     networks: NETWORKS,
     now,
     zeroEx: { apiKey: "k" },
+    privateRelays: { [ETH]: [FLASHBOTS_PRIVATE, MEVBLOCKER_PRIVATE] },
     prices: {
       cache: noCache,
       coingecko: { apiKey: "k" },
@@ -271,6 +289,8 @@ const OUTAGES: ReadonlyArray<readonly [string, Upstream]> = [
  */
 const PROBED = new Set([
   "POST /v1/rpc/:caip2",
+  "POST /v1/private/:caip2/send",
+  "POST /v1/private/:caip2/status",
   "POST /v1/history/:caip2",
   "POST /v1/approvals/:caip2",
   `POST ${nftItems.path}`,
@@ -516,6 +536,10 @@ describe("upstream cost metering", () => {
     ["https://api.0x.org", "0x"],
     ["https://api.jup.ag", "jupiter"],
     ["https://app.across.to", "across"],
+    [FLASHBOTS_PRIVATE.url, "flashbots"],
+    [FLASHBOTS_PRIVATE.statusUrl.replace("<hash>", ""), "flashbots"],
+    [MEVBLOCKER_PRIVATE.url, "mevblocker"],
+    [MEVBLOCKER_PRIVATE.statusUrl.replace("<hash>", ""), "mevblocker"],
     [COINGECKO_API, "coingecko"],
     [DEFILLAMA_API, "defillama"],
   ];
@@ -535,6 +559,7 @@ describe("upstream cost metering", () => {
       networks: NETWORKS,
       limiters: { ip: allowAll, rpc: allowAll, default: allowAll, share },
       zeroEx: { apiKey: "k" },
+      privateRelays: { [ETH]: [FLASHBOTS_PRIVATE, MEVBLOCKER_PRIVATE] },
       prices: { cache: noCache, coingecko: { apiKey: "k" } },
       nfts: { cache: noCache },
     });

@@ -593,7 +593,7 @@ function evmWorld(options: {
   const fetchImpl: typeof globalThis.fetch = async (input, init) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     if (url === `${GATEWAY}/v1/networks`) {
-      return Promise.resolve(Response.json({ networks: [SEPOLIA] }));
+      return Promise.resolve(Response.json({ networks: [SEPOLIA], private: [] }));
     }
     const body = JSON.parse(typeof init?.body === "string" ? init.body : "{}") as {
       method: string;

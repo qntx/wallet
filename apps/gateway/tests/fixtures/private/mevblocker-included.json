@@ -1,0 +1,19 @@
+{
+  "status": "INCLUDED",
+  "hash": "0xabababababababababababababababababababababababababababababababab",
+  "rpc_timestamp": 1770000000,
+  "transaction": {
+    "from": "0x0000000000000000000000000000000000000001",
+    "to": "0x0000000000000000000000000000000000000002",
+    "gas": "0x5208",
+    "nonce": "0x7",
+    "value": "0x0"
+  },
+  "fastMode": false,
+  "shared": true,
+  "simulationError": null,
+  "backruns": 0,
+  "referrer": null,
+  "refundRecipient": null,
+  "refund": 0.0
+}

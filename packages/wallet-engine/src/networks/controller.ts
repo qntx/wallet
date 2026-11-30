@@ -32,6 +32,8 @@ import { readJson } from "../store/json.ts";
 import type { EngineStore } from "../store/port.ts";
 import { timeoutSignal } from "../timer.ts";
 import type { SetTimer } from "../timer.ts";
+import { createPrivateRelay } from "../transactions/evm-private.ts";
+import type { PrivateRelay } from "../transactions/evm-private.ts";
 import { networkById } from "./registry.ts";
 import type { NetworkInfo } from "./registry.ts";
 
@@ -256,6 +258,8 @@ export class NetworkController extends Controller<NetworkControllerState> {
   private storedRpc: Record<string, ReadonlyArray<string>> = {};
   /** Networks the gateway reported at unlock; empty while locked or when the read failed. */
   private gatewayServed: ReadonlySet<string> = new Set();
+  /** Networks whose private broadcast the gateway advertised this session. */
+  private gatewayPrivate: ReadonlySet<string> = new Set();
 
   constructor(options: Options) {
     super({ name: "networks", defaultState: () => ({ customRpc: {} }) });
@@ -329,8 +333,10 @@ export class NetworkController extends Controller<NetworkControllerState> {
         throw new Error("malformed response");
       }
       this.gatewayServed = new Set(served.networks);
+      this.gatewayPrivate = new Set(served.private);
     } catch {
       this.gatewayServed = new Set();
+      this.gatewayPrivate = new Set();
       this.options.logger.warn(`gateway unavailable, not used for this session: ${url}`);
     } finally {
       probe.cancel();
@@ -346,8 +352,22 @@ export class NetworkController extends Controller<NetworkControllerState> {
     this.storedRpc = {};
     this.update((s) => ({ ...s, customRpc: {} }));
     this.gatewayServed = new Set();
+    this.gatewayPrivate = new Set();
     this.clients.clear();
     this.engineStore = undefined;
+  }
+
+  /** The private broadcast channel the gateway advertised for `network` this session, if any. */
+  privateRelay(network: string): PrivateRelay | undefined {
+    if (this.gatewayBase === undefined || !this.gatewayPrivate.has(network)) {
+      return undefined;
+    }
+    return createPrivateRelay({
+      gateway: this.gatewayBase,
+      network,
+      fetch: this.gatewayFetch,
+      setTimer: this.options.setTimer,
+    });
   }
 
   /** The gateway URL serving `network`'s family RPC, or `undefined` when the gateway cannot. */

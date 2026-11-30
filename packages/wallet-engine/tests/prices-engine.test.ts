@@ -122,7 +122,7 @@ function world() {
     if (url.origin === GATEWAY) {
       // The gateway serves no networks this session — every chain read goes to the host.
       if (url.pathname === "/v1/networks") {
-        return Promise.resolve(Response.json({ networks: [] }));
+        return Promise.resolve(Response.json({ networks: [], private: [] }));
       }
       return Promise.resolve(new Response("not found", { status: 404 }));
     }

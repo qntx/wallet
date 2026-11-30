@@ -11,7 +11,7 @@ import { Transaction } from "@scure/btc-signer";
 import type { Event, UnsignedEvent } from "@qntx/nostr";
 import { WalletError } from "@qntx/wallet";
 import type { NostrKeyRef } from "@qntx/wallet";
-import { isBlindIntent, messageBlindReason, parseSignIn } from "@qntx/wallet-chains";
+import { ChainError, isBlindIntent, messageBlindReason, parseSignIn } from "@qntx/wallet-chains";
 import type { MessageContent, SignInParse, SignRequest } from "@qntx/wallet-chains";
 import { decodeBitcoinPsbt } from "@qntx/wallet-chains/bitcoin";
 import { checksumEvmAddress, evmTokenTable, lookupEvmToken } from "@qntx/wallet-chains/evm";
@@ -48,6 +48,7 @@ import type { EngineStore } from "../store/port.ts";
 import type { TransactionController } from "../transactions/controller.ts";
 import type {
   AccountRef,
+  BroadcastChannel,
   ChainRequestInput,
   DisplayIntent,
   PrepareParams,
@@ -164,6 +165,8 @@ export type EvmSignInput = {
    * kind, on a request with a dApp or no app origin, or is not a safe non-negative integer.
    */
   readonly nonce?: number;
+  /** Broadcast channel for an `evm.transaction` request; refused on message and typed-data kinds. */
+  readonly broadcast?: BroadcastChannel;
 };
 
 /**
@@ -541,6 +544,8 @@ export type PendingRequest = {
   readonly simulatedAt?: number;
   readonly createdAt: number;
   readonly expiresAt: number;
+  /** The resolved broadcast channel of an EVM transaction request. */
+  readonly broadcast?: BroadcastChannel;
   /** The transaction being replaced or accelerated; absent for a plain send. */
   readonly target?: string;
   /** The tracked transaction once submitted. */
@@ -690,6 +695,7 @@ type Built = {
   readonly checks: ReadonlyArray<RequestCheckCode>;
   readonly risk: ReadonlyArray<RiskFinding>;
   readonly simulation?: SimulationOutcome;
+  readonly broadcast?: BroadcastChannel;
   /** The TRON fee quote — set only by a tron send build. */
   readonly tronFee?: TronFeeQuote;
   /** Present when `simulation` can be re-run at approval. */
@@ -983,6 +989,13 @@ export class RequestController extends Controller<RequestControllerState> {
         throw new Error("a pinned nonce is only valid on an app request for an EVM transaction");
       }
     }
+    if (
+      input.method === "evm-sign" &&
+      input.broadcast !== undefined &&
+      input.request.kind !== "evm.transaction"
+    ) {
+      throw new ChainError("invalid-request", "a broadcast channel is only valid on a transaction");
+    }
     /* A QR origin is not a page — no phishing check applies to it. */
     const originStatus =
       origin === undefined || origin.kind === "qr"
@@ -1053,6 +1066,7 @@ export class RequestController extends Controller<RequestControllerState> {
         ? {}
         : { simulation: built.simulation, simulatedAt: createdAt }),
       ...(built.tronFee === undefined ? {} : { tronFee: built.tronFee }),
+      ...(built.broadcast === undefined ? {} : { broadcast: built.broadcast }),
       createdAt,
       expiresAt: createdAt + REQUEST_TTL_MS,
     };
@@ -1445,7 +1459,12 @@ export class RequestController extends Controller<RequestControllerState> {
           : await this.options.transactions.prepareDapp(
               input.account,
               input.request,
-              input.nonce === undefined ? undefined : { nonce: input.nonce },
+              input.nonce === undefined && input.broadcast === undefined
+                ? undefined
+                : {
+                    ...(input.nonce === undefined ? {} : { nonce: input.nonce }),
+                    ...(input.broadcast === undefined ? {} : { broadcast: input.broadcast }),
+                  },
             );
       const isTransaction = input.request.kind === "evm.transaction";
       const signInRisk =
@@ -1484,6 +1503,9 @@ export class RequestController extends Controller<RequestControllerState> {
               mergeRisk(recipientRisk, blindRisk),
             ),
         run: { ...prepared, factor: "required" },
+        ...("broadcast" in prepared && prepared.broadcast !== undefined
+          ? { broadcast: prepared.broadcast }
+          : {}),
       };
       return isTransaction
         ? withSimulation(built, prepared.intent, prepared.simulation, prepared.resimulate)
@@ -1805,6 +1827,18 @@ export class RequestController extends Controller<RequestControllerState> {
       input.method === "solana-nft-send" ||
       input.method === "tron-stake" ||
       input.method === "tron-approve";
+    if (
+      input.broadcast === "private" &&
+      (input.method === "solana-stake" ||
+        input.method === "solana-revoke" ||
+        input.method === "solana-swap" ||
+        input.method === "solana-nft-send" ||
+        input.method === "tron-stake" ||
+        input.method === "tron-approve" ||
+        input.method === "cpfp")
+    ) {
+      throw new ChainError("invalid-request", "private broadcast is Ethereum mainnet only");
+    }
     const prepared =
       input.method === "send"
         ? await this.options.transactions.prepareSend(input, id)
@@ -1836,6 +1870,7 @@ export class RequestController extends Controller<RequestControllerState> {
           ? mergeRisk(this.chainRisk(prepared.intent, prepared.signer), prepared.risk ?? [])
           : this.blindRisk(prepared.intent),
       run: { ...prepared, factor: "required" },
+      ...(prepared.broadcast === undefined ? {} : { broadcast: prepared.broadcast }),
       ...(prepared.tronFee === undefined ? {} : { tronFee: prepared.tronFee }),
     };
     return input.method === "send" || internal
