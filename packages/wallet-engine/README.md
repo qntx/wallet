@@ -21,6 +21,7 @@ import { createWalletEngine } from "@qntx/wallet-engine";
 // in-app-browser provider injection and the WebView bridge:
 import { injectedScript, createBrowserBridge } from "@qntx/wallet-engine/connect";
 import { openIndexedDbEngineStore, openIndexedDbPublicStore } from "@qntx/wallet-engine/idb";
+import { createSparkModule } from "@qntx/wallet-engine/spark";
 
 // From your wallet setup — createWebWallet / createNodeWallet / createNativeWallet.
 declare const wallet: Wallet;
@@ -30,13 +31,16 @@ const random = (n: number) => crypto.getRandomValues(new Uint8Array(n));
 const engine = createWalletEngine({
   wallet, // from createWebWallet / createNodeWallet / createNativeWallet
   verifyEvent, // the host's native verifier, the same one given to the wallet
-  sparkNetwork: "mainnet",
+  // Omit `spark` for an engine without lightning: no Spark client is ever constructed.
+  spark: createSparkModule({
+    network: "mainnet",
+    weblnAlias: "Example",
+    lightningMaxFee: (amountSats) => Math.max(10, Math.floor(amountSats / 100)),
+    depositMaxFee: (amountSats) => Math.max(100, Math.floor(amountSats / 50)),
+  }),
   fetch: globalThis.fetch.bind(globalThis),
   random,
   now: () => Date.now(),
-  weblnAlias: "Example",
-  lightningMaxFee: (amountSats) => Math.max(10, Math.floor(amountSats / 100)),
-  depositMaxFee: (amountSats) => Math.max(100, Math.floor(amountSats / 50)),
   logger: { warn: (message, error) => console.warn(message, error) },
   openStore: async () =>
     openIndexedDbEngineStore({
@@ -197,8 +201,9 @@ the package root.
   because post-Alpenglow `epochCredits` records reward lamports with changed/split semantics and
   SIMD-0701 renames it. A real 100% commission yields `apy.percent` `"0.00"`; missing or guarded
   inputs leave `apy` absent.
-- `engine.payments` — `parse` (pure, never throws), `resolve` (LNURL lookups) and
-  `withdrawLnurl`.
+- `engine.payments` — `parse` (pure, never throws), `resolve` (LNURL lookups), `transfer` (a
+  parsed URI → a validated `send` pre-fill), `withdrawLnurl`; `buildPaymentUri` builds the
+  inverse of `parse`. See [Payment-request URIs](#payment-request-uris).
 - `engine.unsubscribe` — stops listening to the wallet and the phishing-list refresh.
 
 Transaction tracking: a send whose outcome is unknown is never declared `dropped` by a timer.
@@ -239,6 +244,57 @@ before signing, and broadcast re-reads it again whenever the signature took long
 The engine store from `@qntx/wallet-engine/idb` names rows by a keyed hash of the collection and
 key, authenticates every value it reads back (a row that fails authentication reads as absent),
 and rebuilds a database keyed by another data key empty.
+
+## Payment-request URIs
+
+A scanned or pasted payment URI is **untrusted input**: always go through
+`engine.payments.parse` (pure — it never throws and never touches the network; anything over
+2048 characters is malformed) and never build a send from the string yourself. What the parser
+returns:
+
+| Input                                                  | Result                                                                                                                                                                                                    |
+| ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bitcoin:` BIP-21, bare bitcoin address                | with Spark a `request` (its on-chain leg on `PaymentRequest.onchain`); without Spark a `transfer`                                                                                                         |
+| `ethereum:` EIP-681                                    | `transfer` (native or token `/transfer`); a function call — anything but `pay-`/`transfer` — is `unsupported`/`ethereum-call`                                                                             |
+| `solana:` Solana Pay transfer                          | `transfer` — amount, spl-token, references, label/message/memo; a transaction request is `unsupported`/`solana-transaction-request`                                                                       |
+| `tron:`                                                | `transfer` — the de-facto form Edge popularised (`tron:<address>?amount&label&message`); **there is no TRON URI standard** — this follows `edge-currency-accountbased/src/tron/TronTools.ts` (`310a7626`) |
+| bolt11 / `lightning:`, LNURL, lightning address, Spark | `request`/lightning kinds with Spark, `unsupported` without                                                                                                                                               |
+
+EIP-681 strictness, by design: a hex target must be exactly 40 hex digits and mixed-case hex must
+match EIP-55 (uniform-case is accepted and output checksummed — note both spec examples fail this
+as written); values are exact integers even in scientific notation (`2.014e18`); gas parameters
+are validated and dropped; ENS names parse but resolve in the send pipeline, never in the parser.
+Solana Pay strictness: recipients/references/mints must be base58 addresses, native amounts carry
+at most 9 fraction digits, duplicates and decode errors are malformed, unknown keys are ignored —
+the reference implementation's own rules.
+
+`engine.payments.transfer(request, { account, network, token? })` validates a parsed transfer
+against the family/network rails (a chainless request accepts any enabled network of its family),
+reads token metadata on-chain — ERC-20/TRC-20 contracts, SPL mints owned by the Token or
+Token-2022 program — scales exact-decimal amounts and returns the `send` pre-fill plus
+`{ symbol, decimals, listed }` and findings (`token-unlisted` warns). It fails with a
+`PaymentTransferError` reason: `family-mismatch`, `network-mismatch`, `network-disabled`,
+`token-not-allowed` (a token override only applies to a `tron:` URI's unspecified asset),
+`token-unreadable`, `amount-precision`. Nothing prepares or signs — the host adds the fee (and
+the amount when the URI declared none) and calls `requests.prepare`. Solana sends carry the
+URI's memo (SPL Memo v2 immediately before the transfer, shown verbatim in the approval prompt)
+and up to eight references. `buildPaymentUri(spec)` builds each format so its output round-trips
+through the parser, throwing `PaymentError`/`invalid-input` on bad input.
+
+## Running without Spark
+
+`createWalletEngine` takes no Spark wiring of its own: the lane is one
+`spark?: SparkModule` built by `createSparkModule({ network, depositMaxFee, lightningMaxFee,
+weblnAlias, apis? })` from `@qntx/wallet-engine/spark` — the only entry that bundles the Spark
+client. An engine constructed without it simply has no lightning: bolt11/LNURL/Spark inputs parse
+as `unsupported`, every Spark request method refuses with `SparkControllerError`/`unsupported`
+before any I/O, `engine.spark`'s members throw the same, WebLN answers `ProviderError` 4200, and
+no operator or SSP host is ever contacted — while any persisted Spark records and account-tree
+totals are preserved byte-for-byte for a later engine that has the module. The bundle difference
+is measurable: size-check (dependencies external) measures the root entry at 185 966 B gzip and
+the `/spark` entry at 15 424 B; a host bundle of `createWalletEngine` with every dependency
+bundled (Bun minify, measured on this branch) drops from 2 574 623 B / 882 991 B gzip with
+`createSparkModule` to 2 255 379 B / 798 818 B gzip without it. See MIGRATION §44.
 
 ## Driving `@qntx/spark` directly
 

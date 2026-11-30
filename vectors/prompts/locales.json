@@ -3935,6 +3935,120 @@
     },
     {
       "en": {
+        "codePoints": 110,
+        "description": "Network: Solana\nSend 1 SOL to 8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR\nMemo:\n· order 1\nMax fee 0.000005 SOL",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "Confirm transfer"
+      },
+      "es": {
+        "codePoints": 113,
+        "description": "Red: Solana\nEnviar 1 SOL a 8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR\nMemo:\n· order 1\nComisión máx. 0.000005 SOL",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "Confirmar transferencia"
+      },
+      "ja": {
+        "codePoints": 102,
+        "description": "ネットワーク：Solana\n1 SOL を 8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR に送金\nメモ：\n· order 1\n最大手数料 0.000005 SOL",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "送金の確認"
+      },
+      "ko": {
+        "codePoints": 100,
+        "description": "네트워크: Solana\n8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR에 1 SOL 전송\n메모:\n· order 1\n최대 수수료 0.000005 SOL",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "전송 확인"
+      },
+      "source": "signing-classes.json#solana Solana Pay SOL transfer with memo and references",
+      "zh-Hans": {
+        "codePoints": 97,
+        "description": "网络：Solana\n发送 1 SOL 到 8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR\n备注：\n· order 1\n最高手续费 0.000005 SOL",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "确认转账"
+      },
+      "zh-Hant": {
+        "codePoints": 97,
+        "description": "網路：Solana\n傳送 1 SOL 到 8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR\n備註：\n· order 1\n最高手續費 0.000005 SOL",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "確認轉帳"
+      }
+    },
+    {
+      "en": {
+        "codePoints": 116,
+        "description": "Network: Solana\nSend 1.5 USDC to 8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR\nMemo:\n· invoice 42\nMax fee 0.000005 SOL",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "Confirm transfer"
+      },
+      "es": {
+        "codePoints": 119,
+        "description": "Red: Solana\nEnviar 1.5 USDC a 8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR\nMemo:\n· invoice 42\nComisión máx. 0.000005 SOL",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "Confirmar transferencia"
+      },
+      "ja": {
+        "codePoints": 108,
+        "description": "ネットワーク：Solana\n1.5 USDC を 8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR に送金\nメモ：\n· invoice 42\n最大手数料 0.000005 SOL",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "送金の確認"
+      },
+      "ko": {
+        "codePoints": 106,
+        "description": "네트워크: Solana\n8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR에 1.5 USDC 전송\n메모:\n· invoice 42\n최대 수수료 0.000005 SOL",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "전송 확인"
+      },
+      "source": "signing-classes.json#solana Solana Pay SPL transfer with ATA create, memo and reference",
+      "zh-Hans": {
+        "codePoints": 103,
+        "description": "网络：Solana\n发送 1.5 USDC 到 8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR\n备注：\n· invoice 42\n最高手续费 0.000005 SOL",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "确认转账"
+      },
+      "zh-Hant": {
+        "codePoints": 103,
+        "description": "網路：Solana\n傳送 1.5 USDC 到 8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR\n備註：\n· invoice 42\n最高手續費 0.000005 SOL",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "確認轉帳"
+      }
+    },
+    {
+      "en": {
         "codePoints": 170,
         "description": "Network: Solana\nSplit 0.000000007 SOL from stake account YMN9Qj5jPNp7j14VPcML1B6xGgcPWVZUGLFU3Mnyfaf into 8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR\nMax fee 0.000005 SOL",
         "fits": {
@@ -14206,17 +14320,17 @@
       },
       {
         "args": 0,
-        "key": "chain.tronMemoHeading",
+        "key": "chain.memoHeading",
         "text": "Memo:"
       },
       {
         "args": 0,
-        "key": "chain.tronMemoData",
+        "key": "chain.memoData",
         "text": "Memo data ⟦tmd.hex⟧"
       },
       {
         "args": 0,
-        "key": "chain.tronMemoLength",
+        "key": "chain.memoLength",
         "text": "Memo of 7314 bytes"
       },
       {
@@ -15903,17 +16017,17 @@
       },
       {
         "args": 0,
-        "key": "chain.tronMemoHeading",
+        "key": "chain.memoHeading",
         "text": "Memo:"
       },
       {
         "args": 0,
-        "key": "chain.tronMemoData",
+        "key": "chain.memoData",
         "text": "Datos del memo ⟦tmd.hex⟧"
       },
       {
         "args": 0,
-        "key": "chain.tronMemoLength",
+        "key": "chain.memoLength",
         "text": "Memo de 7314 bytes"
       },
       {
@@ -17600,17 +17714,17 @@
       },
       {
         "args": 0,
-        "key": "chain.tronMemoHeading",
+        "key": "chain.memoHeading",
         "text": "メモ："
       },
       {
         "args": 0,
-        "key": "chain.tronMemoData",
+        "key": "chain.memoData",
         "text": "メモデータ ⟦tmd.hex⟧"
       },
       {
         "args": 0,
-        "key": "chain.tronMemoLength",
+        "key": "chain.memoLength",
         "text": "7314 バイトのメモ"
       },
       {
@@ -19297,17 +19411,17 @@
       },
       {
         "args": 0,
-        "key": "chain.tronMemoHeading",
+        "key": "chain.memoHeading",
         "text": "메모:"
       },
       {
         "args": 0,
-        "key": "chain.tronMemoData",
+        "key": "chain.memoData",
         "text": "메모 데이터 ⟦tmd.hex⟧"
       },
       {
         "args": 0,
-        "key": "chain.tronMemoLength",
+        "key": "chain.memoLength",
         "text": "7314바이트 메모"
       },
       {
@@ -20994,17 +21108,17 @@
       },
       {
         "args": 0,
-        "key": "chain.tronMemoHeading",
+        "key": "chain.memoHeading",
         "text": "备注："
       },
       {
         "args": 0,
-        "key": "chain.tronMemoData",
+        "key": "chain.memoData",
         "text": "备注数据 ⟦tmd.hex⟧"
       },
       {
         "args": 0,
-        "key": "chain.tronMemoLength",
+        "key": "chain.memoLength",
         "text": "备注 7314 字节"
       },
       {
@@ -22691,17 +22805,17 @@
       },
       {
         "args": 0,
-        "key": "chain.tronMemoHeading",
+        "key": "chain.memoHeading",
         "text": "備註："
       },
       {
         "args": 0,
-        "key": "chain.tronMemoData",
+        "key": "chain.memoData",
         "text": "備註資料 ⟦tmd.hex⟧"
       },
       {
         "args": 0,
-        "key": "chain.tronMemoLength",
+        "key": "chain.memoLength",
         "text": "備註 7314 位元組"
       },
       {

@@ -9,6 +9,8 @@ export const PROGRAM_IDS: Readonly<{
   associatedToken: string;
   token: string;
   token2022: string;
+  memo1: string;
+  memo2: string;
   stake: string;
   ed25519: string;
   secp256k1: string;
@@ -19,6 +21,9 @@ export const PROGRAM_IDS: Readonly<{
   associatedToken: "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
   token: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
   token2022: "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+  // SPL Memo programs — v1 is the deprecated original, v2 the current one Solana Pay pins.
+  memo1: "Memo1UhkJRfHyvLMcVucJwxXeuD728EqVDDwQDxFMNo",
+  memo2: "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
   stake: "Stake11111111111111111111111111111111111111",
   // anza-xyz/solana-sdk sdk-ids/src/lib.rs — the signature-verification precompiles
   ed25519: "Ed25519SigVerify111111111111111111111111111",

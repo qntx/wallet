@@ -20,6 +20,8 @@
  * characters, skipping transparent ones (RFC 5892 appendix A.1).
  */
 
+import { bytesToHex } from "@noble/hashes/utils.js";
+
 import {
   DEFAULT_IGNORABLE,
   EMOJI_MODIFIER,
@@ -278,3 +280,25 @@ export function displayExcerpt(
   }
   return { lines, omitted };
 }
+
+const memoUtf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+
+/**
+ * Memo bytes for the prompt: UTF-8 text without hidden characters shows as text, anything else as
+ * hex — the same rule on TRON (`raw_data.data`) and Solana (SPL Memo).
+ */
+export const memoDisplay = (
+  memo: Uint8Array,
+):
+  | { readonly kind: "text"; readonly text: string }
+  | { readonly kind: "bytes"; readonly hex: string } => {
+  try {
+    const text = memoUtf8.decode(memo);
+    if (!hasHiddenCharacters(text)) {
+      return { kind: "text", text };
+    }
+  } catch {
+    // not UTF-8
+  }
+  return { kind: "bytes", hex: `0x${bytesToHex(memo)}` };
+};

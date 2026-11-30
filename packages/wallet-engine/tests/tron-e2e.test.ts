@@ -849,10 +849,12 @@ describe.runIf(RUN)("tron e2e: TRE devnet", () => {
         },
         chains: { account: accountFor(A) },
         spark: {
-          history: async () => Promise.resolve({ items: [], nextOffset: undefined }),
-          store: { getState: () => ({ accounts: {} }), subscribe: () => () => {} },
+          controller: {
+            history: async () => Promise.resolve({ items: [], nextOffset: undefined }),
+            store: { getState: () => ({ accounts: {} }), subscribe: () => () => {} },
+          },
+          network: "regtest",
         },
-        sparkNetwork: "regtest",
         signers: { store: createStore(() => ({ active: null, confirmations: 0 })) },
         transactions: { store: transactions.store },
         addressBook: { store: { getState: () => ({ entries: {} }), subscribe: () => () => {} } },

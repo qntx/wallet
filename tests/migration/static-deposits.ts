@@ -1,8 +1,8 @@
-import type { EngineOptions, SparkDeposit, WalletEngine } from "@qntx/wallet-engine";
+import type { SparkDeposit, WalletEngine } from "@qntx/wallet-engine";
 import type { SparkAccountRef } from "@qntx/wallet/spark";
 
 /** The host caps the SSP fee for automatic static-deposit claims. */
-export const depositFeeCap: EngineOptions["depositMaxFee"] = (amountSats) =>
+export const depositFeeCap: (amountSats: number) => number = (amountSats) =>
   Math.max(100, Math.floor(amountSats / 50));
 
 /** L1 receives use the account's reusable static deposit address. */
