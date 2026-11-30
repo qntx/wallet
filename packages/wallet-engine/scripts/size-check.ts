@@ -149,7 +149,7 @@ const ENTRIES: ReadonlyArray<Entry> = [
   {
     name: "apps-polymarket",
     source: "src/apps/polymarket/index.ts",
-    /* Measured 44311 B (40576 before the collateral ramps, redeem/merge, the relay record and
+    /* Measured 44262 B (40576 before the collateral ramps, redeem/merge, the relay record and
        the corroborated chain reads — all on a hand-rolled ABI codec, viem's function codec stays
        out): the full Polymarket client (markets, account, L2 signing + credential store, orders,
        relayer, enable, live market + user channels, funding, positions) incl. viem hashing, the
