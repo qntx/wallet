@@ -1,0 +1,439 @@
+/**
+ * The page↔host message bridges: one per in-app-browser WebView, one per mounted mini-app. Both run
+ * the same acceptance pipeline over the versioned envelope of `connect/protocol.ts` — sender
+ * identity first, strict parsing, the rate limit before any document handling, retired documents,
+ * monotonic ids — and differ only in how a sender maps to a session key, what the handlers see as
+ * the caller, and how a reply reaches the page.
+ */
+import { miniAppKey } from "../requests/types.ts";
+import type { MiniAppOrigin } from "../requests/types.ts";
+import type { BitcoinEvent, BitcoinHandler } from "./bitcoin.ts";
+import type { ConnectionController } from "./controller.ts";
+import type { Eip1193Event, Eip1193Handler } from "./eip1193.ts";
+import { ProviderError } from "./errors.ts";
+import type { Nip07Handler } from "./nip07.ts";
+import { encodeMessage, parseRequest } from "./protocol.ts";
+import type { BridgeEventName } from "./protocol.ts";
+import type { SolanaEvent, SolanaHandler } from "./solana.ts";
+import type { TronEvent, TronHandler } from "./tron.ts";
+import type { WeblnHandler } from "./webln.ts";
+
+/** The bridge the host's WebView message handler calls. */
+export type BrowserBridge = {
+  /**
+   * `onMessage`: `topUrl` is the WebView's `nativeEvent.url` and `data` is `nativeEvent.data`. A
+   * message is accepted only when `topUrl`'s origin is the current top-level origin, so `topUrl`
+   * must be the URL of the frame that SENT the message, never the top-level URL: otherwise any
+   * frame inside a connected dApp could act under the dApp's origin. react-native-webview reports
+   * the sending frame from 13.13.5: on iOS the message's `frameInfo`, on Android the
+   * `WebMessageListener` source origin. Its Android fallback for a system WebView without
+   * `WEB_MESSAGE_LISTENER` (`addJavascriptInterface`) reaches every frame and reports the top-level
+   * URL; the in-app browser is not safe on such a WebView.
+   */
+  readonly message: (topUrl: string, data: string) => void;
+  /** Top-level navigation completed: an origin change voids the old origin's pending work. */
+  readonly navigated: (topUrl: string) => void;
+  readonly dispose: () => void;
+};
+
+export type BrowserBridgeOptions = {
+  readonly eip1193: Pick<Eip1193Handler, "handle" | "subscribe">;
+  readonly nip07: Pick<Nip07Handler, "handle">;
+  readonly webln: Pick<WeblnHandler, "handle">;
+  readonly solana: Pick<SolanaHandler, "handle" | "subscribe">;
+  readonly bitcoin: Pick<BitcoinHandler, "handle" | "subscribe">;
+  readonly tron: Pick<TronHandler, "handle" | "subscribe">;
+  readonly connections: Pick<ConnectionController, "checkOrigin" | "invalidateOrigin">;
+  /** The host's `webview.injectJavaScript`. */
+  readonly inject: (script: string) => void;
+  readonly now: () => number;
+};
+
+const RATE_LIMIT_PER_MINUTE = 120;
+const RATE_WINDOW_MS = 60_000;
+/** Retired document ids remembered per bridge; the oldest drop out first. */
+const RETIRED_DOCS_CAP = 64;
+const DISCONNECT = { code: 4900, message: "disconnected" };
+
+/** The EIP-1193 listener payload of an engine event. */
+const eventData = (event: Eip1193Event): unknown => {
+  if (event.name === "connect") {
+    return { chainId: event.chainId };
+  }
+  if (event.name === "accountsChanged") {
+    return event.accounts;
+  }
+  return event.name === "chainChanged" ? event.chainId : DISCONNECT;
+};
+
+/** A provider error keeps its code and message; anything else is an opaque internal error. */
+const errorData = (error: unknown): { code: number; message: string } =>
+  error instanceof ProviderError
+    ? { code: error.code, message: error.message }
+    : { code: -32603, message: "internal error" };
+
+type BridgeHandlers = Pick<
+  BrowserBridgeOptions,
+  "eip1193" | "nip07" | "webln" | "solana" | "bitcoin" | "tron" | "connections" | "now"
+>;
+
+/**
+ * The acceptance pipeline both bridges share. `accept` maps a sender address to its session key and
+ * the caller the handlers see — or drops the message by returning `undefined`; `activeKey` is the
+ * key events and replies are bound to right now; `deliver` is the bridge's raw transport.
+ */
+type CoreConfig = BridgeHandlers & {
+  readonly accept: (
+    sender: string,
+  ) => { readonly key: string; readonly caller: string | MiniAppOrigin } | undefined;
+  readonly activeKey: () => string | undefined;
+  readonly deliver: (encoded: string) => void;
+  readonly disposed: () => boolean;
+};
+
+type Core = {
+  readonly message: (sender: string, data: string) => void;
+  /** Forget the current document: it is retired and never accepted again. */
+  readonly forgetDocument: () => void;
+  readonly unsubscribeEvents: () => void;
+};
+
+function createCore(config: CoreConfig): Core {
+  const { eip1193, nip07, webln, solana, bitcoin, tron, connections, now } = config;
+  /** The current document's id; a same-origin reload's first message switches it. */
+  let currentDocument: string | undefined;
+  /** Document ids the bridge retired — a message of one is a replay and dropped. */
+  const retired: string[] = [];
+  /** The high-water mark of the current document's request ids. */
+  let highWater = 0;
+  /** Per-key request timestamps in the current window, for the 120/min cap. */
+  const hits = new Map<string, number[]>();
+
+  const forgetDocument = (): void => {
+    if (currentDocument !== undefined) {
+      retired.push(currentDocument);
+      if (retired.length > RETIRED_DOCS_CAP) {
+        retired.shift();
+      }
+      currentDocument = undefined;
+      highWater = 0;
+    }
+  };
+
+  const rateLimited = (key: string): boolean => {
+    const window_ = now() - RATE_WINDOW_MS;
+    const hitsFor = (hits.get(key) ?? []).filter((at) => at > window_);
+    hits.set(key, hitsFor);
+    if (hitsFor.length >= RATE_LIMIT_PER_MINUTE) {
+      return true;
+    }
+    hitsFor.push(now());
+    return false;
+  };
+
+  /** Events go to the current document; its id lets a stale page's listener ignore them. */
+  const emit = (payload: { readonly event: BridgeEventName; readonly data: unknown }): void => {
+    if (config.disposed()) {
+      return;
+    }
+    config.deliver(
+      encodeMessage({
+        qntx: 1,
+        ...(currentDocument === undefined ? {} : { doc: currentDocument }),
+        event: payload.event,
+        data: payload.data,
+      }),
+    );
+  };
+
+  const unsubs = [
+    eip1193.subscribe((event) => {
+      if (event.origin !== config.activeKey()) {
+        return;
+      }
+      emit({ event: event.name, data: eventData(event) });
+    }),
+    solana.subscribe((event: SolanaEvent) => {
+      if (event.origin !== config.activeKey()) {
+        return;
+      }
+      emit({
+        event: "standard:events",
+        data: { event: "change", params: { accounts: event.accounts } },
+      });
+    }),
+    bitcoin.subscribe((event: BitcoinEvent) => {
+      if (event.origin !== config.activeKey()) {
+        return;
+      }
+      emit({
+        event: "bitcoin:events",
+        data: { event: "change", params: { accounts: event.accounts } },
+      });
+    }),
+    tron.subscribe((event: TronEvent) => {
+      if (event.origin !== config.activeKey()) {
+        return;
+      }
+      emit({ event: "tron", data: event.state });
+    }),
+  ];
+
+  const message = (sender: string, data: string): void => {
+    if (config.disposed()) {
+      return;
+    }
+    const accepted = config.accept(sender);
+    if (accepted === undefined) {
+      return;
+    }
+    const { key, caller } = accepted;
+    const request = parseRequest(data);
+    if (request === undefined) {
+      return;
+    }
+    const { doc, id, method, params, provider } = request;
+    /* The rate limit counts before any document handling: a flood of fresh document ids does not
+       buy a sender any extra requests. */
+    if (rateLimited(key)) {
+      config.deliver(encodeMessage({ qntx: 1, doc, id, error: DISCONNECT }));
+      return;
+    }
+    if (retired.includes(doc)) {
+      return;
+    }
+    /* A document id the bridge has not seen is a new document of the same origin (a reload): the
+       previous document is gone, so its pending connection and pipeline requests are void. */
+    if (doc !== currentDocument) {
+      if (currentDocument !== undefined) {
+        connections.invalidateOrigin(key);
+      }
+      forgetDocument();
+      currentDocument = doc;
+      highWater = 0;
+    }
+    /* Ids strictly increase within a document: one at or below the high-water mark is a replay. */
+    if (id <= highWater) {
+      return;
+    }
+    highWater = id;
+    const handler =
+      provider === "eip1193"
+        ? eip1193
+        : provider === "nostr"
+          ? nip07
+          : provider === "webln"
+            ? webln
+            : provider === "solana"
+              ? solana
+              : provider === "bitcoin"
+                ? bitcoin
+                : tron;
+    /* The six handler types differ only in the origins they accept beyond string and mini-app,
+       and in request types the pipeline's strict envelope already covers. */
+    const handle = handler.handle.bind(handler);
+    void (async (): Promise<void> => {
+      try {
+        const result = await handle(caller, params === undefined ? { method } : { method, params });
+        if (!config.disposed() && key === config.activeKey() && doc === currentDocument) {
+          config.deliver(encodeMessage({ qntx: 1, doc, id, result }));
+        }
+      } catch (error: unknown) {
+        if (!config.disposed() && key === config.activeKey() && doc === currentDocument) {
+          config.deliver(encodeMessage({ qntx: 1, doc, id, error: errorData(error) }));
+        }
+      }
+    })();
+  };
+
+  return {
+    message,
+    forgetDocument,
+    unsubscribeEvents: () => {
+      for (const unsubscribe of unsubs) {
+        unsubscribe();
+      }
+    },
+  };
+}
+
+export function createBrowserBridge(options: BrowserBridgeOptions): BrowserBridge {
+  const { connections, inject } = options;
+  let topOrigin: string | undefined;
+  let disposed = false;
+
+  const originOf = (topUrl: string): string | undefined => {
+    try {
+      const { origin } = new URL(topUrl);
+      connections.checkOrigin(origin);
+      return origin;
+    } catch {
+      return undefined;
+    }
+  };
+
+  /* `__qntxReceive` takes a JSON *string* (it parses it): embed the payload double-encoded, so the
+     injected script is `globalThis.__qntxReceive("<json>")`, not an object argument. */
+  const deliver = (encoded: string): void => {
+    inject(`globalThis.__qntxReceive(${JSON.stringify(encoded)})`);
+  };
+
+  const core = createCore({
+    ...options,
+    accept: (sender) => {
+      const origin = originOf(sender);
+      /* The page's top origin is the only source of truth; a foreign frame is dropped. */
+      if (origin === undefined || origin !== topOrigin) {
+        return undefined;
+      }
+      return { key: origin, caller: origin };
+    },
+    activeKey: () => topOrigin,
+    deliver,
+    disposed: () => disposed,
+  });
+
+  const navigated = (topUrl: string): void => {
+    if (disposed) {
+      return;
+    }
+    /* An unacceptable origin (http, about:blank, a malformed URL) is no origin: the old page is
+       still gone, its pending work is voided and its late replies are dropped. */
+    const next = originOf(topUrl);
+    if (next !== topOrigin) {
+      if (topOrigin !== undefined) {
+        connections.invalidateOrigin(topOrigin);
+      }
+      core.forgetDocument();
+      topOrigin = next;
+    }
+  };
+
+  const dispose = (): void => {
+    if (disposed) {
+      return;
+    }
+    disposed = true;
+    core.unsubscribeEvents();
+    if (topOrigin !== undefined) {
+      connections.invalidateOrigin(topOrigin);
+      topOrigin = undefined;
+    }
+  };
+
+  return { message: core.message, navigated, dispose };
+}
+
+/** The registry facts the host binds a mini-app bridge to — display data, never security claims. */
+export type MiniApp = {
+  /** The serialized http(s) origin the embedded app is mounted at. */
+  readonly url: string;
+  /** The host registry's developer statement — display only, never verified. */
+  readonly developer?: string;
+  /** Whether the host registry lists the app. */
+  readonly listed: boolean;
+};
+
+export type MiniAppBridgeOptions = Omit<BrowserBridgeOptions, "inject"> & {
+  readonly app: MiniApp;
+  /**
+   * Delivers `data` to the app's document, only if the document's origin is `targetOrigin` — web:
+   * `iframe.contentWindow.postMessage(data, targetOrigin)`; RN:
+   * `webview.injectJavaScript(miniAppDeliveryScript(data, targetOrigin))`.
+   */
+  readonly post: (data: string, targetOrigin: string) => void;
+};
+
+export type MiniAppBridge = {
+  /** The mini-app origin the bridge was created with — the handlers' caller. */
+  readonly origin: MiniAppOrigin;
+  /**
+   * A message from the app's document: `sender` is the sending document's origin as the platform
+   * reports it and `data` the message — a string or it is not a bridge message at all. The host's
+   * obligations: on the web, route only messages whose `event.source` is the mini-app iframe's
+   * `contentWindow`, pass `event.origin` as `sender` and pass only string `event.data`; on React
+   * Native, pass the sending frame's `nativeEvent.url` (react-native-webview ≥ 13.13.5). Never
+   * inject `injectedScript` into a mini-app: the app speaks this protocol through its SDK.
+   */
+  readonly message: (sender: string, data: string) => void;
+  /**
+   * The embedded frame navigated: an origin the app's `url` is not voids the app's pending work at
+   * once; a same-origin navigation changes nothing (a reload's first message switches the
+   * document).
+   */
+  readonly navigated: (url: string) => void;
+  readonly dispose: () => void;
+};
+
+/**
+ * The bridge of one mounted mini-app, bound to its registry entry for its lifetime. Throws when the
+ * entry is malformed or phishing-blocked — a misconfigured host fails before the app mounts.
+ */
+export function createMiniAppBridge(options: MiniAppBridgeOptions): MiniAppBridge {
+  const { app, connections, post } = options;
+  const origin: MiniAppOrigin = {
+    kind: "miniapp",
+    origin: miniAppKey(app.url),
+    url: app.url,
+    ...(app.developer === undefined ? {} : { developer: app.developer }),
+    listed: app.listed,
+  };
+  connections.checkOrigin(origin);
+  let disposed = false;
+
+  const core = createCore({
+    ...options,
+    accept: (sender) => {
+      let senderOrigin: string;
+      try {
+        senderOrigin = new URL(sender).origin;
+      } catch {
+        return undefined;
+      }
+      if (senderOrigin !== app.url) {
+        return undefined;
+      }
+      return { key: origin.origin, caller: origin };
+    },
+    activeKey: () => origin.origin,
+    deliver: (encoded) => {
+      post(encoded, app.url);
+    },
+    disposed: () => disposed,
+  });
+
+  const navigated = (url: string): void => {
+    if (disposed) {
+      return;
+    }
+    let next: string | undefined;
+    try {
+      next = new URL(url).origin;
+    } catch {
+      next = undefined;
+    }
+    if (next !== app.url) {
+      connections.invalidateOrigin(origin.origin);
+      core.forgetDocument();
+    }
+  };
+
+  const dispose = (): void => {
+    if (disposed) {
+      return;
+    }
+    disposed = true;
+    core.unsubscribeEvents();
+    connections.invalidateOrigin(origin.origin);
+  };
+
+  return { origin, message: core.message, navigated, dispose };
+}
+
+/**
+ * The RN delivery: runs inside the frame's current top document, so the browser engine itself drops
+ * a reply addressed to a document of another origin.
+ */
+export function miniAppDeliveryScript(data: string, targetOrigin: string): string {
+  return `window.postMessage(${JSON.stringify(data)}, ${JSON.stringify(targetOrigin)});`;
+}

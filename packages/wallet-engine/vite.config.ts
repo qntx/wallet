@@ -9,6 +9,7 @@ const config: UserConfig = defineConfig({
         index: "src/index.ts",
         spark: "src/spark/index.ts",
         connect: "src/connect/index.ts",
+        "connect-protocol": "src/connect/protocol.ts",
         "gateway-contract": "src/gateway/contract/index.ts",
         apps: "src/apps/index.ts",
         "apps-fiat24": "src/apps/fiat24/index.ts",

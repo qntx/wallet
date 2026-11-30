@@ -15,9 +15,10 @@ import { feeCap } from "../fee-cap.ts";
 import type { PaymentOption } from "../payments/parse.ts";
 import { parsePayment } from "../payments/parse.ts";
 import type { RequestController } from "../requests/controller.ts";
+import type { MiniAppOrigin } from "../requests/types.ts";
 import type { SparkController } from "../spark/controller.ts";
 import { SPARK_L1_NETWORK } from "../spark/l1.ts";
-import type { ConnectionController } from "./controller.ts";
+import type { ConnectionController, ConnectionOrigin } from "./controller.ts";
 import { LIGHTNING_METHODS } from "./controller.ts";
 import {
   invalidParams,
@@ -152,36 +153,37 @@ export class WeblnHandler {
     return { ...group, network: lane.network };
   }
 
-  async handle(origin: string, request: WeblnRequest): Promise<unknown> {
+  async handle(origin: string | MiniAppOrigin, request: WeblnRequest): Promise<unknown> {
     const lane = this.mustLane();
+    const caller = this.options.connections.checkOrigin(origin);
     if (request.method === "enable") {
-      if (this.options.connections.lightningPolicy(origin) === undefined) {
-        await this.options.connections.request(origin, { kind: "connect", namespace: "lightning" });
+      if (this.options.connections.lightningPolicy(caller.origin) === undefined) {
+        await this.options.connections.request(caller, { kind: "connect", namespace: "lightning" });
       }
-      await this.options.connections.touch(origin);
+      await this.options.connections.touch(caller.origin);
       return true;
     }
-    this.options.connections.authorize(origin, "lightning", request.method);
-    await this.options.connections.touch(origin);
-    const ref = this.ref(origin, lane);
+    this.options.connections.authorize(caller.origin, "lightning", request.method);
+    await this.options.connections.touch(caller.origin);
+    const ref = this.ref(caller.origin, lane);
     switch (request.method) {
       case "getInfo":
         return { node: { alias: lane.alias }, methods: [...LIGHTNING_METHODS] };
       case "sendPayment":
-        return this.sendPayment(origin, ref, request.params, lane);
+        return this.sendPayment(caller, ref, request.params, lane);
       case "makeInvoice":
-        return this.makeInvoice(origin, ref, request.params);
+        return this.makeInvoice(caller, ref, request.params);
       case "lnurl":
-        return this.lnurl(origin, ref, request.params, lane);
+        return this.lnurl(caller, ref, request.params, lane);
       case "getBalance":
-        return this.getBalance(origin, lane);
+        return this.getBalance(caller.origin, lane);
       default:
         throw unsupportedMethod(request.method);
     }
   }
 
   private async sendPayment(
-    origin: string,
+    caller: ConnectionOrigin,
     ref: SparkAccountRef,
     params: unknown,
     lane: NonNullable<WeblnHandlerOptions["lightning"]>,
@@ -194,7 +196,7 @@ export class WeblnHandler {
     const maxFeeSats = checkMaxFee(lane.maxFee, option.amountSats);
     const pending = await this.options.requests.prepare({
       method: "pay",
-      origin: { kind: "browser", origin },
+      origin: caller,
       account: ref,
       option,
       maxFeeSats,
@@ -210,14 +212,14 @@ export class WeblnHandler {
   }
 
   private async makeInvoice(
-    origin: string,
+    caller: ConnectionOrigin,
     ref: SparkAccountRef,
     params: unknown,
   ): Promise<unknown> {
     const { amountSats, memo } = checkInvoiceArgs(params);
     const pending = await this.options.requests.prepare({
       method: "webln-invoice",
-      origin: { kind: "browser", origin },
+      origin: caller,
       ref,
       amountSats,
       ...(memo === undefined ? {} : { memo }),
@@ -230,7 +232,7 @@ export class WeblnHandler {
   }
 
   private async lnurl(
-    origin: string,
+    caller: ConnectionOrigin,
     ref: SparkAccountRef,
     params: unknown,
     lane: NonNullable<WeblnHandlerOptions["lightning"]>,
@@ -255,7 +257,7 @@ export class WeblnHandler {
     const maxFeeSats = checkMaxFee(lane.maxFee, amountSats);
     const pending = await this.options.requests.prepare({
       method: "pay",
-      origin: { kind: "browser", origin },
+      origin: caller,
       account: ref,
       option,
       amountSats,

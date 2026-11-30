@@ -26,6 +26,9 @@ export function originLabel(origin: RequestOrigin | ConnectionOrigin): string {
   if (origin.kind === "qr") {
     return origin.declared ?? "scanned request";
   }
+  if (origin.kind === "miniapp") {
+    return `mini-app: ${origin.url}`;
+  }
   // kind === "walletconnect" — a future origin kind stops compiling here until it is rendered.
   return `${origin.name} <${origin.url}> — verify ${origin.verify.validation}${
     origin.verify.isScam ? ", reported scam" : ""

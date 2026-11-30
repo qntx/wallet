@@ -82,7 +82,7 @@ const ENTRIES: ReadonlyArray<Entry> = [
        `payments.transfer` on top of the 180 074 B no-Spark baseline: static-deposit refunds
        and the unilateral-exit planner moved out with the module, leaving the merged tree's signers
        controller, shared dApp lanes, QR-signer surface, approvals, NFT, notifications, backup
-       and hardware-wallet custody handling. */
+       and hardware-wallet custody handling. Re-measure after the mini-app merge before raising. */
     budget: 186 * 1024,
     external: true,
     forbidden: [
@@ -209,6 +209,15 @@ const ENTRIES: ReadonlyArray<Entry> = [
       "@walletconnect/",
       "@reown/",
     ],
+  },
+  {
+    name: "connect-protocol",
+    source: "src/connect/protocol.ts",
+    /* Measured 1349 B: the version-1 envelope parser/encoder and byte revival — zero imports,
+       so the number is what a mini-app SDK pays for the protocol alone. */
+    budget: 1536,
+    external: [],
+    forbidden: ["zod", "@noble", "@scure", "viem", "ox/", "@qntx/", "zustand"],
   },
   {
     name: "connect",

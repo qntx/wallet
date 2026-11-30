@@ -9,25 +9,15 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ## [Unreleased]
 
-Display market history and staking yields: the engine reads gateway price series and Lido's stETH
-SMA APR, and derives Solana validator APYs from consensus inflation, supply and stake data (#487,
-#496, #501).
-
-The engine runs without Spark: `createWalletEngine` takes a `spark` module built by
-`createSparkModule` from the new `@qntx/wallet-engine/spark` entry (the only bundle that carries
-the Spark client), and an engine constructed without one parses lightning/Spark inputs as
-`unsupported`, refuses every Spark request before any I/O and never touches an operator — while
-preserving any persisted Spark records and account-tree totals for a later engine that has the
-module. Payment-request URIs arrive as first-class transfers: `parsePayment` decodes EIP-681
-(`ethereum:`), Solana Pay (`solana:`) and the de-facto `tron:` form into a `TransferRequest`,
-BIP-21 carries its on-chain leg as one (`PaymentRequest.onchain`, or the whole parse without
-Spark), `buildPaymentUri` builds all four formats, and `engine.payments.transfer` validates a
-parsed request against the network rails and pre-fills a `send`. Solana sends carry a Solana Pay
-memo and up to eight references (SPL Memo v2 immediately before the transfer, references as
-read-only accounts), decoded into the kernel prompt in every prompt locale.
-
 ### Breaking changes
 
+- `@qntx/wallet-engine`: `DappOrigin`, `RequestOrigin` and `ConnectionOrigin` gain the `miniapp`
+  kind (`MiniAppOrigin`) — exhaustive switches over an origin kind must handle it (MIGRATION §43).
+  The page↔host bridge wire is the versioned envelope of
+  `@qntx/wallet-engine/connect/protocol`: replies and events carry `qntx: 1`, the bridges reject
+  non-envelope fields, ids that do not strictly increase within their document and any id of a
+  retired document, and the 128 KiB request cap is measured in UTF-8 bytes. EIP-2255
+  `wallet_getPermissions` answers carry `invoker` = `dappUrl(caller)`. (MIGRATION §43)
 - Kernel prompts: a `zh-TW`, `zh-HK`, `zh-MO` or `zh-Hant` device now gets Traditional-Chinese
   prompts instead of English, and `ja`, `ko`, `es` devices get their language. zh-Hans wording
   changes: an unlimited approval reads `无限额度的 <asset>` (was `全部 <asset>`), the Hyperliquid
@@ -40,19 +30,29 @@ read-only accounts), decoded into the kernel prompt in every prompt locale.
   `sparkNetwork`, `weblnAlias`, `lightningMaxFee`, `depositMaxFee` and `sparkApis` options are
   removed. `SparkController`, `sparkStore`, `encodeExitChain` and `decodeExitChain` are exported
   only from `@qntx/wallet-engine/spark`; the root entry no longer reaches the Spark client, so an
-  engine without Spark does not bundle it. (MIGRATION §43)
+  engine without Spark does not bundle it. (MIGRATION §44)
 - `@qntx/wallet-engine`: `payments.parse` and `payments.resolve` take only the input — the engine
   supplies the Spark network and the bitcoin network itself. `PaymentParse` gains
   `{ kind: "transfer", transfer: TransferRequest }`, `PaymentRequest` gains `onchain`, the bitcoin
   `PaymentOption` gains `network`, and the unsupported formats gain `solana-transaction-request`
   and `ethereum-call`. Without Spark a BIP-21 URI or bare address with an on-chain leg parses as a
-  `transfer` rather than a `request`. (MIGRATION §44)
+  `transfer` rather than a `request`. (MIGRATION §45)
 - `@qntx/wallet-engine`: `SendParams.memo` is now supported on Solana as well as TRON, and
   `SendParams.references` is supported on Solana; both remain refused on every other family.
-  (MIGRATION §45)
+  (MIGRATION §46)
 
 ### Added
 
+- `@qntx/wallet-engine/connect/protocol`: the public versioned bridge envelope —
+  `parseRequest`/`parseReply`/`encodeMessage`/`reviveBytes`, `PROTOCOL_VERSION`,
+  `MAX_MESSAGE_BYTES`, the provider and event sets — a zero-dependency module a mini-app SDK
+  bundles alone; byte-exact wire vectors in `vectors/connect-protocol.json`.
+- `@qntx/wallet-engine/connect`: `createMiniAppBridge` and `miniAppDeliveryScript` — one bridge
+  per mounted mini-app, identified by the host-observed origin and keyed `miniapp:<url>` apart
+  from the browser grant; `MiniApp`, `MiniAppBridge`, `MiniAppBridgeOptions` types.
+- `@qntx/wallet-engine`: `MiniAppOrigin` and `miniAppKey`; the `miniapp-unlisted` risk finding
+  (`originFindings`) of an unlisted mini-app; `PendingConnection.risk` — the connection prompt's
+  findings at request time.
 - `@qntx/wallet-engine`: `engine.prices.history` and `PriceHistory`; `LidoPosition.apr`;
   `StakeValidator.commissionBps` and optional `apy`; the gateway contract `priceHistory`,
   `lidoYield`, `yieldPercent`, `YIELD_MAX_AGE_MS` and `MAX_PRICE_HISTORY_POINTS`; Solana RPC
@@ -94,6 +94,9 @@ read-only accounts), decoded into the kernel prompt in every prompt locale.
 
 ### Fixed
 
+- `@qntx/wallet-engine`: nip07 and webln requests no longer attribute themselves to a hand-built
+  browser origin — `webln.handle` now checks the caller origin like every other handler, and both
+  pass the checked caller into the pipeline.
 - `@qntx/wallet-engine`: incoming Spark transfers that arrive during a stream reconnect or between
   the catch-up and the subscription are now claimed; failed catch-up claims retry with capped
   backoff, and the balance is re-read every 60 seconds while the stream is open.
