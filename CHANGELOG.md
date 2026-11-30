@@ -9,23 +9,37 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ## [Unreleased]
 
-Wallet-owned sends can now be addressed by ENS and SNS names. Resolution is cross-checked against
-independent chain endpoints, primary-name lookups are verified by a fresh forward resolution, and a
-named recipient is resolved again at approval so a changed answer can never be signed. ENS CCIP-Read
-is bounded to HTTPS gateways, eight fetches, ten seconds and 256 KiB per resolution.
+## [0.15.0] - 2026-11-30
+
+An unreadable vault, backup or engine store now says which way it is out of date — `older`
+(reset, then restore) or `newer` (update the app, never reset) — and an older engine store is
+refused instead of wiped. Wallet-owned sends can be addressed by ENS and SNS names, cross-checked
+against independent endpoints and resolved again at approval. Spark L1 receives use the account's
+reusable static deposit address, claimed automatically under a host fee cap and refundable to any
+L1 address, and a Spark balance can leave without the operators through a host-driven unilateral
+exit. Ledger devices clear-sign ERC-20 transfers and approvals, registry EIP-712 messages and
+known calldata from vendor-signed descriptors the kernel binds to the decoded request. The vault
+stays at format 6 and the backup envelope at version 3; the upgrade from 0.14.1 keeps every vault,
+backup and engine store, but the engine no longer claims a deposit sent to a 0.14.1 single-use
+Spark deposit address (MIGRATION §40).
 
 ### Breaking changes
 
-- `@qntx/wallet`, kernel: the `onchain` Spark approval intent requires `amountSats` — the kernel
-  covers a spend only when the outputs paying the address reach it, and the prompt names the
-  amount, the destination and the fee cap. (MIGRATION §41)
-- `@qntx/wallet-engine`: `SparkControllerOptions.rawTransaction` is replaced by `l1`, an Esplora
-  port per Spark network; the gateway Esplora allow-list replaces `/tx/<txid>/status` with
-  `/tx/<txid>`, `/tx/<txid>/outspends` and `POST /txs/package`. (MIGRATION §41)
-- `@qntx/wallet` hardware protocol: `LedgerDescriptors.typedData` is now an array of filter
-  candidates (`LedgerTypedDataFilters`) instead of a single entry, and `LedgerDescriptorBundle`
-  gains `dapps`/`certificates` for the ERC-7730 answer shapes. The typed-data schema hash follows
-  the kernel's code-unit transmission order rather than `localeCompare`. (MIGRATION §24)
+- `@qntx/wallet`: the vault status is a `VaultState` object — `snapshot.vault.status` and every
+  status payload — so `unsupported` can carry its direction: `{ status: "unsupported", reason:
+  "older" | "newer" }`, decided from the persisted format alone. `older` means a pre-1.0 build
+  wrote it (reset, then restore); `newer` means a newer build did (update the app, never reset).
+  `BackupHeader` drops `version` for `status: "ok"`, and `parseBackupHeader` returns a
+  `BackupInspection` (`BackupHeader | Unsupported`). (MIGRATION §38)
+- `@qntx/wallet-engine`: `backup.list()` rows report an unreadable envelope with its direction
+  (`header: BackupInspection`) instead of skipping it; `restore` of one is refused `unsupported`
+  by the kernel. `EngineStoreError` gains `reason`, set when `code` is `"unsupported"` — an older
+  IndexedDB engine store is refused `unsupported`/`older` and never wiped (the host deletes it
+  after confirmation); a newer one is `unsupported`/`newer`. (MIGRATION §38)
+- `@qntx/wallet-kernel` and the hosts: the unsupported direction comes from the persisted format
+  alone — an unknown factor or record kind, policy id or KDF parameter inside the current format
+  means `newer`. The Web vault's newer IndexedDB schema surfaces the same
+  `unsupported`/`newer`. (MIGRATION §38)
 - `@qntx/wallet-engine`: `EnsResolution` is removed; use `NameResolution`, which carries `risk`.
   `names.resolve` dispatches by chain family and refuses ENS on non-EVM networks and SNS names away
   from Solana mainnet. ENS clients are no longer cached and every CCIP-Read resolution is bounded.
@@ -38,10 +52,31 @@ is bounded to HTTPS gateways, eight fetches, ten seconds and 256 KiB per resolut
   `SparkAccountState.deposits`. `engine.spark.claimDeposit` is now
   `claimDeposit(ref, { txid, vout, maxFeeSats })` for a user-consented higher fee. `SparkDepositTag`
   drops `claimed` and `markDepositClaimed` is removed — the operator's listing is the source of
-  truth. (MIGRATION §40)
+  truth. A deposit to a 0.14.1 single-use address is no longer claimed. (MIGRATION §40)
+- `@qntx/wallet`, kernel: the `onchain` Spark approval intent requires `amountSats` — the kernel
+  covers a spend only when the outputs paying the address reach it, and the prompt names the
+  amount, the destination and the fee cap. (MIGRATION §41)
+- `@qntx/wallet-engine`: `SparkControllerOptions` requires `l1`, an Esplora port per Spark
+  network, and `depositMaxFee`; the gateway Esplora allow-list replaces `/tx/<txid>/status` with
+  `/tx/<txid>`, `/tx/<txid>/outspends` and `POST /txs/package`, so the gateway deploys with the
+  engine. (MIGRATION §41)
 
 ### Added
 
+- `@qntx/wallet-engine`: send, `evm-nft-send` and `solana-nft-send` resolve recipient names at
+  prepare, display the name on the resolved outflow, and re-resolve at approval; a changed or
+  failing answer fails the request before signing. ENS CCIP-Read is bounded to HTTPS gateways,
+  eight fetches, ten seconds and 256 KiB per resolution.
+- `@qntx/wallet-engine`: `names.lookup` returns verified ENSIP-19 primary names, including L2
+  primary names through the Universal Resolver when the chain's reverse resolver is available.
+- `@qntx/wallet-engine`: SNS `.sns` forward and reverse resolution reads Solana mainnet RPC
+  directly and cross-checks every decisive account byte-for-byte against the independent endpoint.
+  Legacy `.sol` names are refused during SNS's SRS migration; use the corresponding `.sns` name.
+- `@qntx/wallet-engine`: Unicode recipient names produce `name-unicode`; mixtures spanning multiple
+  scripts produce the `name-mixed-script` danger finding.
+- `@qntx/wallet-engine`: `spark-deposit` accepts the same optional coin-control `inputs`
+  (`txid:vout`) as a bitcoin send; naming an inscription-protected output is the explicit opt-in to
+  spend it.
 - `@qntx/wallet-engine`: static-deposit refunds through the request pipeline
   (`spark-deposit-refund`, `engine.spark.quoteDepositRefund`) to any L1 address, recorded before
   signing, idempotent across restart and duplicate approval, reconciled from the operator listing
@@ -55,58 +90,60 @@ is bounded to HTTPS gateways, eight fetches, ten seconds and 256 KiB per resolut
 - kernel: a static-deposit refund's FROST co-signature is covered by the same one-shot `onchain`
   approval as its identity statement; `decodeBitcoinPsbt` treats a proven 0-value P2A anchor input
   as value-free, so a CPFP child for a zero-fee parent decodes fully.
-- **ci:** the `bitcoin-e2e` job runs the unilateral exit end to end on a local regtest (Bitcoin Core
-  30.2): broadcast, early refund refused `non-BIP68-final`, bump, restart, refund, sweep and a
-  watchtower refund variant. The nightly hosted suite adds the static-deposit refund and a
-  testmempoolaccept of a kernel-signed CPFP package for a live exit transaction.
 - Ledger clear signing for ERC-20 `transfer` and `approve`: a `sign` hardware operation may carry
   `descriptors` (`LedgerDescriptors`), Ledger-signed token descriptors the host fetched. The kernel
   forwards one only when it binds to the decoded request — same chain, the token contract is
   `tx.to`, zero value, exact `transfer`/`approve` calldata, and the built-in token table's symbol
   and decimals when the token is listed — and the Ethereum app verifies its signature and renders
   the call ("Send 1.234567 USDC", "Approve Unlimited USDC") with "Blind signing" off. A descriptor
-  that does not bind is dropped and the blind-signing rule applies unchanged.
+  that does not bind is dropped and the blind-signing rule applies unchanged. (MIGRATION §42)
 - Ledger clear signing for registry EIP-712 messages and generic calldata (ERC-7730):
-  `LedgerDescriptors` gains `typedData` filter candidates and a `calldata` descriptor. The kernel
-  binds EIP-712 V1 filters only for a message its own decoder understands — ERC-2612 Permit,
-  Permit2 PermitSingle/PermitTransferFrom, EIP-3009 — matching chain id, verifying contract and
-  schema hash, and binds generic calldata (Permit2 approve, Lido submit, WETH deposit/withdraw)
-  only when the chain, contract and selector match the decoded transaction and the token
-  references are tokens the decoded intent names. The device verifies every CAL signature and the
-  PKI certificate; anything mismatched or undecoded is dropped to the blind-signing rule.
-- `@qntx/wallet/hardware`: `calDescriptorSource` gains `targetDevice` and `mode` — with an
-  `originToken` it also answers typed-data and calldata descriptors from CAL's `/dapps`, with a
-  `targetDevice` the calldata certificate from `/certificates`; `bundleDescriptorSource` reads the
-  same answers offline. `vectors/ledger/erc7730/bundle.json` is the test-key-signed bundle
-  generated by `scripts/ledger/erc7730-bundle.ts` from the pinned registry, and
-  `scripts/ledger/apps.json` builds the `ethereum-calkey` Speculos app trusting those keys.
+  `LedgerDescriptors.typedData` carries filter candidates (`LedgerTypedDataFilters`) and
+  `calldata` a generic-calldata descriptor. The kernel binds EIP-712 V1 filters only for a message
+  its own decoder understands — ERC-2612 Permit, Permit2 PermitSingle/PermitTransferFrom,
+  EIP-3009 — matching chain id, verifying contract and schema hash (in the kernel's code-unit
+  transmission order), and binds generic calldata (Permit2 approve, Lido submit, WETH
+  deposit/withdraw) only when the chain, contract and selector match the decoded transaction and
+  the token references are tokens the decoded intent names. The device verifies every CAL
+  signature and the PKI certificate; anything mismatched or undecoded is dropped to the
+  blind-signing rule. (MIGRATION §42)
 - `@qntx/wallet/hardware`: `calDescriptorSource` (Ledger's CAL at `LEDGER_CAL_URL`; injected
-  `fetch`, 5 s total timeout, 64 KiB response bound, optional `originToken`) and
-  `bundleDescriptorSource` (offline, host-supplied).
+  `fetch`, 5 s total timeout, 64 KiB response bound, `originToken`, `targetDevice`, `mode`) — with
+  an `originToken` it also answers typed-data and calldata descriptors from CAL's `/dapps`, with a
+  `targetDevice` the calldata certificate from `/certificates` — and `bundleDescriptorSource`
+  (`LedgerDescriptorBundle`: `tokens`, `dapps`, `certificates`), which reads the same answers
+  offline. `vectors/ledger/erc7730/bundle.json` is the test-key-signed bundle generated by
+  `scripts/ledger/erc7730-bundle.ts` from the pinned registry, and `scripts/ledger/apps.json`
+  builds the `ethereum-calkey` Speculos app trusting those keys. (MIGRATION §42)
 - `@qntx/wallet-engine`: `EngineOptions.ledgerDescriptors`. The default asks CAL through the
   engine's `fetch` for a Ledger wallet's ERC-20 transfer/approve — revealing the token contract and
-  chain to Ledger — and signs without descriptors when the source fails.
-- `@qntx/wallet-engine`: `names.lookup` returns verified ENSIP-19 primary names, including L2
-  primary names through the Universal Resolver when the chain's reverse resolver is available.
-- `@qntx/wallet-engine`: SNS `.sns` forward and reverse resolution reads Solana mainnet RPC
-  directly and cross-checks every decisive account byte-for-byte against the independent endpoint.
-- `@qntx/wallet-engine`: Unicode recipient names produce `name-unicode`; mixtures spanning multiple
-  scripts produce the `name-mixed-script` danger finding.
-- `@qntx/wallet-engine`: send, `evm-nft-send` and `solana-nft-send` resolve recipient names at
-  prepare, display the name on the resolved outflow, and re-resolve at approval; a changed or
-  failing answer fails the request before signing.
-- `@qntx/wallet-engine`: `spark-deposit` accepts the same optional coin-control `inputs`
-  (`txid:vout`) as a bitcoin send; naming an inscription-protected output is the explicit opt-in to
-  spend it.
-- **ci:** `spark-regtest.yml` runs every hosted Spark suite nightly and on dispatch against the
-  hosted regtest operators, serialized, from a dedicated funder seed held only in the
-  `spark-regtest` environment, and fails on any skipped test: Spark and Lightning through the proxy
-  signer and the engine, payment inputs, zaps, static deposits from an own and an external sender,
-  cooperative exit, the offline unilateral-exit package, a lost commit response across a restart,
-  a double approve and a lock during an in-flight payment. The hosted suites moved into
-  `@qntx/wallet-engine` (gate `ENGINE_E2E_SPARK=1`, seed `SPARK_REGTEST_MNEMONIC`).
+  chain to Ledger — and signs without descriptors when the source fails. (MIGRATION §42)
+- **ci:** the `bitcoin-e2e` job runs the unilateral exit end to end on a local regtest (Bitcoin Core
+  30.2): broadcast, early refund refused `non-BIP68-final`, bump, restart, refund, sweep and a
+  watchtower refund variant. `spark-regtest.yml` runs every hosted Spark suite nightly and on
+  dispatch against the hosted regtest operators, serialized, from a dedicated funder seed held only
+  in the `spark-regtest` environment, and fails on any skipped test: Spark and Lightning through
+  the proxy signer and the engine, payment inputs, zaps, static deposits from an own and an
+  external sender, static-deposit refunds, cooperative exit, the offline unilateral-exit package, a
+  testmempoolaccept of a kernel-signed CPFP package for a live exit transaction, a lost commit
+  response across a restart, a double approve and a lock during an in-flight payment. The hosted
+  suites moved into `@qntx/wallet-engine` (gate `ENGINE_E2E_SPARK=1`, seed
+  `SPARK_REGTEST_MNEMONIC`).
 - `docs/spark-mainnet-trial.md`: the small-value mainnet checklist; the engine README states who
   owns payment idempotency when a host drives `@qntx/spark` directly.
+
+### Changed
+
+- `apps/gateway`: staging and production deploy from one Cloudflare account. A new `gate` job
+  refuses a repository or organization `CLOUDFLARE_API_TOKEN` and checks that both environments
+  exist with the same required reviewers, no admin bypass, `main` only and no shared state in
+  `wrangler.jsonc`; each deploy job verifies its token is an active token of its environment's
+  account.
+- `apps/gateway`: provider-account budgets are now short rate windows plus hard sliding daily and
+  monthly spend caps in the provider's own billing unit, kept across deploys; a spent provider
+  fails over instead of billing overage. Rows re-derived from 2026-11-28 pricing (TronGrid Credits
+  per path, Alchemy billed-CU rows for NFT/DAS endpoints, dRPC Pro, CoinGecko Basic, Tatum
+  Starter, Blockstream Basic), and the hourly token-list build is metered from the same budgets.
 
 ### Fixed
 
@@ -122,20 +159,21 @@ is bounded to HTTPS gateways, eight fetches, ten seconds and 256 KiB per resolut
   from `/tx/<txid>`: Blockstream and mempool.space answer `/tx/<txid>/status` with
   `{"confirmed":false}` for any txid, so a refused broadcast was taken as accepted and a transaction
   that never reached the network was never rebroadcast or marked stuck.
-- `apps/gateway`: provider-account budgets are now short rate windows plus hard sliding daily and
-  monthly spend caps in the provider's own billing unit, kept across deploys; a spent provider
-  fails over instead of billing overage. Rows re-derived from 2026-11-28 pricing (TronGrid Credits
-  per path, Alchemy billed-CU rows for NFT/DAS endpoints, dRPC Pro, CoinGecko Basic, Tatum
-  Starter, Blockstream Basic), and the hourly token-list build is metered from the same budgets.
+- `@qntx/wallet-engine`: Sepolia sends use ENS coin type 60 instead of a chain-specific coin type.
+- `@qntx/wallet-engine`: WalletConnect no longer re-prompts for a session request the wallet
+  already answered when the relay redelivers it or a peer replays its id and the client restarts.
+- `@qntx/wallet-engine`: disposing the WalletConnect client voids its in-flight pipeline requests,
+  so the next instance recovers them instead of answering the dApp with an error.
+- `@qntx/wallet-engine`: a WalletConnect one-click-auth session (controlled by the dApp) is no
+  longer sent an update it must refuse plus a spurious `accountsChanged` right after it settles;
+  EIP-55 casing no longer counts as an account change, and a group switch the session cannot follow
+  disconnects it.
 - `@qntx/wallet-engine/apps/hyperliquid`: `modify` and `batchModify` carry the original order's
   cloid onto the replacement (numeric oids cost one `orderStatus` read; an unknown or non-open
   order is refused `invalid-input` before signing). After a modify, `orderStatus` by cloid still
   answers the original canceled order; use the replacement's new oid or `openOrders` instead. A
   lost or unreadable `batchModify` now stays `unknown` with its cloid without cloid
   reconciliation, since the original order still rests under that cloid until the modify lands.
-- `@qntx/wallet-engine`: Sepolia sends use ENS coin type 60 instead of a chain-specific coin type.
-- `@qntx/wallet-engine`: legacy `.sol` names are refused during SNS's SRS migration; use the
-  corresponding `.sns` name.
 - `@qntx/wallet-engine/apps/hyperliquid`: an `/exchange` rejection "User or API Wallet 0x<X> does
   not exist" latches the agent as rejected only when X is the agent itself; any other X (the
   signature recovered to another address) is a plain `rejected` and the agent keeps trading.
@@ -158,21 +196,6 @@ without exempting itself. The vault stays at format 6; the upgrade from 0.14.0 k
   `BITCOIN_GAP_LIMIT`. (MIGRATION §36)
 - `@qntx/wallet-engine`: `HistoryControllerOptions` and `NotificationsControllerOptions` require
   `signers: Pick<SignersController, "store">`; `SignersState` gains `confirmations`. (MIGRATION §36)
-- `@qntx/wallet`: the vault status is a `VaultState` object — `snapshot.vault.status` and every
-  status payload — so `unsupported` can carry its direction: `{ status: "unsupported", reason:
-  "older" | "newer" }`, decided from the persisted format alone. `older` means a pre-1.0 build
-  wrote it (reset, then restore); `newer` means a newer build did (update the app, never reset).
-  `BackupHeader` drops `version` for `status: "ok"`, and `parseBackupHeader` returns a
-  `BackupInspection` (`BackupHeader | Unsupported`). (MIGRATION §38)
-- `@qntx/wallet-engine`: `backup.list()` rows report an unreadable envelope with its direction
-  (`header: BackupInspection`) instead of skipping it; `restore` of one is refused `unsupported`
-  by the kernel. `EngineStoreError` gains `reason`, set when `code` is `"unsupported"` — an older
-  IndexedDB engine store is refused `unsupported`/`older` and never wiped (the host deletes it
-  after confirmation); a newer one is `unsupported`/`newer`. (MIGRATION §38)
-- `@qntx/wallet-kernel` and the hosts: the unsupported direction comes from the persisted format
-  alone — an unknown factor or record kind, policy id or KDF parameter inside the current format
-  means `newer`. The Web vault's newer IndexedDB schema surfaces the same
-  `unsupported`/`newer`. (MIGRATION §38)
 
 ### Changed
 
@@ -191,14 +214,6 @@ without exempting itself. The vault stays at format 6; the upgrade from 0.14.0 k
 
 ### Fixed
 
-- `@qntx/wallet-engine`: WalletConnect no longer re-prompts for a session request the wallet
-  already answered when the relay redelivers it or a peer replays its id and the client restarts.
-- `@qntx/wallet-engine`: disposing the WalletConnect client voids its in-flight pipeline requests,
-  so the next instance recovers them instead of answering the dApp with an error.
-- `@qntx/wallet-engine`: a WalletConnect one-click-auth session (controlled by the dApp) is no
-  longer sent an update it must refuse plus a spurious `accountsChanged` right after it settles;
-  EIP-55 casing no longer counts as an account change, and a group switch the session cannot follow
-  disconnects it.
 - `@qntx/wallet-engine`: history flags a counterparty imitating a device-unconfirmed own address
   again — unconfirmed own addresses stay lookalike references while never exempting themselves
   (`assessRecipients` takes an optional reference corpus). Every history load resolves the group's
@@ -2785,7 +2800,8 @@ engine is in this repository but not yet published to npm.
 - `@qntx/wallet-worker/node`: `createNodeWallet` runs the same kernel in `worker_threads`, with the test-only `createSoftwarePasskey`.
 - The kernel: BIP-39 (random with a backup quiz, import, export), passkey wallets (PRF output as BIP-39 entropy), BIP-32 and NIP-06 derivation, `walletId`, an XChaCha20-Poly1305 vault whose public headers are authenticated and record-kind agnostic (an unknown kind reports `corrupted` rather than silently dropping data), password and passkey factors with online rate limiting, sessions with idle and absolute limits, a statically composed Nostr module (derived keys, nsec, ncryptsec, generated, NIP-46 client; NIP-04, NIP-44 and batched NIP-59 unwrapping).
 
-[Unreleased]: https://github.com/qntx/wallet/compare/v0.14.1...HEAD
+[Unreleased]: https://github.com/qntx/wallet/compare/v0.15.0...HEAD
+[0.15.0]: https://github.com/qntx/wallet/compare/v0.14.1...v0.15.0
 [0.14.1]: https://github.com/qntx/wallet/compare/v0.14.0...v0.14.1
 [0.14.0]: https://github.com/qntx/wallet/compare/v0.13.0...v0.14.0
 [0.13.0]: https://github.com/qntx/wallet/compare/v0.12.0...v0.13.0
