@@ -613,7 +613,9 @@ pins. The response to a compromised release is in
   instructions that are part of the exact transaction. The user's address and
   transaction content are inherently disclosed, so hosts must enable the scan
   only deliberately. Verdicts are display-only and add-only: they never change
-  the signed bytes or gate signing by themselves.
+  the signed bytes or gate signing by themselves. A failed scan is a visible
+  `risk-unchecked` warning; a request the service does not cover adds no
+  finding, so the absence of a service finding is never a clean verdict.
 - **RN app lock:** leaving it off stores a `device` factor and disables
   presence enforcement for session create/open (`app-lock-required`); a
   wallet holding value-moving sessions should require the app lock.

@@ -812,6 +812,25 @@ describe("transaction risk scan", () => {
     });
   });
 
+  it("a network the service does not cover is carried as unsupported and adds no finding", async () => {
+    const scan = gatewayRiskScan({
+      gateway: {
+        url: "https://gateway.test",
+        fetch: async () => {
+          await Promise.resolve();
+          return Response.json({ error: "unsupported" }, { status: 404 });
+        },
+      },
+      setTimer: realSetTimer,
+    });
+    const f = fake({ scan: evmSubject, riskScan: scan });
+    await f.controller.init();
+    const request = await f.controller.prepare(PARAMS);
+    expect(request.riskScan).toStrictEqual({ status: "unchecked", reason: "unsupported" });
+    expect(request.risk.map((finding) => finding.code)).not.toContain("risk-unchecked");
+    expect(request.risk.filter((finding) => finding.code.startsWith("risk-"))).toStrictEqual([]);
+  });
+
   it("the real EVM build scans exactly from, to, value and data", async () => {
     const seen: Array<{ network: string; subject: unknown }> = [];
     const w = evmWorld({
@@ -904,7 +923,7 @@ describe("transaction risk scan", () => {
     ]);
     const batch = await f.controller.prepare(input([wire, wire]));
     expect(batch.riskScan).toStrictEqual({ status: "unchecked", reason: "unsupported" });
-    expect(batch.risk).toContainEqual({ code: "risk-unchecked", level: "warning" });
+    expect(batch.risk.map((finding) => finding.code)).not.toContain("risk-unchecked");
     expect(seen).toHaveLength(1);
   });
 });

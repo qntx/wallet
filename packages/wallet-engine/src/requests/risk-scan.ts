@@ -32,12 +32,14 @@ const SERVICE_CODES = new Set<RiskFinding["code"]>([
 
 /**
  * The findings one outcome adds, deduplicated by code, danger first. A malicious or flagged verdict
- * is a danger, a suspicion a warning, and an unchecked scan a warning of its own — the user
- * approves without the service input the wallet announced it would have.
+ * is a danger, a suspicion a warning, and a scan that failed (unavailable, timed out, malformed) a
+ * warning of its own — the user approves without the service input the wallet announced it would
+ * have. An unsupported subject adds nothing: no scan was announced for a network or request shape
+ * the service does not cover, and a warning on every such request would train users to ignore it.
  */
 export function scanRisk(outcome: RiskScanOutcome): ReadonlyArray<RiskFinding> {
   if (outcome.status === "unchecked") {
-    return [{ code: "risk-unchecked", level: "warning" }];
+    return outcome.reason === "unsupported" ? [] : [{ code: "risk-unchecked", level: "warning" }];
   }
   const found = new Map<RiskFinding["code"], RiskFinding>();
   for (const finding of outcome.findings) {

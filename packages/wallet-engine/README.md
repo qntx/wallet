@@ -62,8 +62,10 @@ transaction request into the gateway's vendor risk scan before the approval prom
 display-only and add-only: a verdict can add `risk-service-malicious`,
 `risk-service-flagged-address` or `risk-service-suspicious` findings, never remove or reorder a
 local finding, never change the bytes to sign, and never approve or refuse by itself. A scan that
-is unsupported, unavailable, malformed or does not answer inside 5 s adds the visible
-`risk-unchecked` warning instead; a clean scan adds nothing. Enabling it discloses the minimum
+is unavailable, malformed or does not answer inside 5 s adds the visible `risk-unchecked` warning
+instead; a clean scan adds nothing, and so does a request the service does not cover (an uncovered
+network, a Solana batch, an EIP-7702 delegation), whose `PendingRequest.riskScan` reads
+`{ status: "unchecked", reason: "unsupported" }` for a host that wants to label it. Enabling it discloses the minimum
 transaction content needed for the scan — EVM `from`/`to`/`value`/`data`, Solana the fee payer and
 zero-signature wire — to the scan provider through the gateway. It never sends typed data,
 messages, page origin or a user identifier upstream; EVM nonce, gas and fee fields are outside the

@@ -52,11 +52,21 @@ describe("scanRisk", () => {
     ]);
   });
 
-  it("a clean scan adds nothing; an unchecked one warns", () => {
+  it("a clean scan adds nothing", () => {
     expect(scanRisk({ status: "checked", provider: "goplus", findings: [] })).toStrictEqual([]);
-    expect(scanRisk({ status: "unchecked", reason: "timeout" })).toStrictEqual([
-      { code: "risk-unchecked", level: "warning" },
-    ]);
+  });
+
+  it.each(["unavailable", "timeout", "malformed"] as const)(
+    "a %s scan warns risk-unchecked",
+    (reason) => {
+      expect(scanRisk({ status: "unchecked", reason })).toStrictEqual([
+        { code: "risk-unchecked", level: "warning" },
+      ]);
+    },
+  );
+
+  it("an unsupported subject adds no finding", () => {
+    expect(scanRisk({ status: "unchecked", reason: "unsupported" })).toStrictEqual([]);
   });
 });
 
