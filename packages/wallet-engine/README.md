@@ -291,10 +291,10 @@ as `unsupported`, every Spark request method refuses with `SparkControllerError`
 before any I/O, `engine.spark`'s members throw the same, WebLN answers `ProviderError` 4200, and
 no operator or SSP host is ever contacted — while any persisted Spark records and account-tree
 totals are preserved byte-for-byte for a later engine that has the module. The bundle difference
-is measurable: size-check (dependencies external) measures the root entry at 184 146 B gzip and
-the `/spark` entry at 15 281 B; a host bundle of `createWalletEngine` with every dependency
-bundled (Bun minify, measured on this branch) drops from 2 569 456 B / 884 624 B gzip with
-`createSparkModule` to 2 250 611 B / 800 027 B gzip without it. See MIGRATION §44.
+is measurable: size-check (dependencies external) measures the root entry at 185 966 B gzip and
+the `/spark` entry at 15 424 B; a host bundle of `createWalletEngine` with every dependency
+bundled (Bun minify, measured on this branch) drops from 2 574 623 B / 882 991 B gzip with
+`createSparkModule` to 2 255 379 B / 798 818 B gzip without it. See MIGRATION §44.
 
 ## Driving `@qntx/spark` directly
 
