@@ -66,6 +66,7 @@ export const TEST_ACCOUNTS: Readonly<Record<string, Account>> = {
       "trongrid",
       "ankr",
       "tatum",
+      "goplus",
     ].map((id) => [
       id,
       {
@@ -267,6 +268,7 @@ export function gateway(options: {
   readonly nfts?: Parameters<typeof createGateway>[0]["nfts"];
   readonly yields?: Parameters<typeof createGateway>[0]["yields"];
   readonly push?: Parameters<typeof createGateway>[0]["push"];
+  readonly riskScan?: Parameters<typeof createGateway>[0]["riskScan"];
   readonly corsOrigins?: ReadonlyArray<string>;
   readonly now?: () => number;
 }): ReturnType<typeof createGateway> {
@@ -290,6 +292,7 @@ export function gateway(options: {
     auth: options.auth ?? {},
     prices: options.prices ?? { cache: memoryEdgeCache() },
     nfts: options.nfts ?? { cache: memoryEdgeCache() },
+    riskScan: options.riskScan ?? { cache: memoryEdgeCache(), scanners: [] },
     yields: options.yields ?? { cache: memoryEdgeCache() },
     ...(options.now === undefined ? {} : { now: options.now }),
     ...(options.zeroEx === undefined ? {} : { zeroEx: options.zeroEx }),
@@ -361,6 +364,7 @@ export const productionGateway = (options: ProductionGatewayOptions): ReturnType
     },
     nfts: { cache: memoryEdgeCache() },
     yields: { cache: memoryEdgeCache() },
+    riskScan: { cache: memoryEdgeCache(), scanners: [] },
     ...(options.budget === undefined ? {} : { budget: options.budget }),
     ...(options.now === undefined ? {} : { now: options.now }),
   });

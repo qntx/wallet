@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { decodeEvm } from "@qntx/wallet-chains/evm";
 
 import { AmountChangedError, RequestController } from "../src/requests/controller.ts";
+import type { RiskScanOutcome, RiskScanSubject } from "../src/requests/risk-scan.ts";
 import type { SparkController } from "../src/spark/controller.ts";
 import type { TransactionController } from "../src/transactions/controller.ts";
 import type {
@@ -64,7 +65,7 @@ const tracked = (id: string): TrackedTransaction => ({
  * is mutable so a test moves it between prepare and approve. `events` records the order of releases
  * and builds.
  */
-function rig() {
+function rig(riskScan?: (network: string, subject: RiskScanSubject) => Promise<RiskScanOutcome>) {
   let balance = 10_000n;
   const events: string[] = [];
   const signedAmounts: bigint[] = [];
@@ -86,6 +87,13 @@ function rig() {
         network: SEPOLIA,
         intent: intentFor(resolved),
         checks: [],
+        scan: {
+          kind: "evm",
+          from: SIGNER,
+          to: "0x00000000000000000000000000000000deadbeef",
+          value: resolved.toString(),
+          data: "0x",
+        },
         staleReason: () => undefined,
         maxChanged: async () => Promise.resolve(balance - FEE !== resolved),
         submit: async (_verify: SendParams["verify"]) => {
@@ -120,6 +128,7 @@ function rig() {
     now: () => 1000,
     setTimer: () => () => undefined,
     logger: { warn: () => undefined },
+    ...(riskScan === undefined ? {} : { riskScan }),
   });
   return {
     requests,
@@ -182,6 +191,36 @@ describe("max refresh at approval", () => {
     const tx = await f.requests.approve(request.id, "send", approval(pending, VERIFY));
     expect(tx.state).toBe("submitted");
     expect(f.signedAmounts).toStrictEqual([20_000n - FEE]);
+  });
+
+  it("a moved maximum rescans the rebuilt transaction and replaces the verdict", async () => {
+    const scanned: string[] = [];
+    const f = rig(async (_network, subject) => {
+      scanned.push(subject.kind === "evm" ? subject.value : "");
+      await Promise.resolve();
+      return scanned.length === 1
+        ? { status: "checked", provider: "test", findings: [] }
+        : {
+            status: "checked",
+            provider: "test",
+            findings: [{ code: "malicious", classification: "drainer" }],
+          };
+    });
+    await f.requests.init();
+    const request = await f.requests.prepare(PARAMS);
+    expect(request.riskScan).toStrictEqual({ status: "checked", provider: "test", findings: [] });
+    f.setBalance(20_000n);
+    await expect(
+      f.requests.approve(request.id, "send", approval(request, VERIFY)),
+    ).rejects.toBeInstanceOf(AmountChangedError);
+    expect(scanned).toStrictEqual([(10_000n - FEE).toString(), (20_000n - FEE).toString()]);
+    const pending = f.requests.getState().requests[request.id];
+    expect(pending?.riskScan).toStrictEqual({
+      status: "checked",
+      provider: "test",
+      findings: [{ code: "malicious", classification: "drainer" }],
+    });
+    expect(pending?.risk).toContainEqual({ code: "risk-service-malicious", level: "danger" });
   });
 
   it("a failing rebuild ends the request failed", async () => {

@@ -22,6 +22,7 @@ import { PRODUCTION_ACCOUNTS } from "../../src/config/accounts.ts";
 import { CORS_ORIGINS } from "../../src/config/cors.ts";
 import { PRODUCTION_NETWORKS } from "../../src/config/networks.ts";
 import type { WorkerEnv } from "../../src/env.ts";
+import { GOPLUS_PROVIDER, goplusScanner } from "../../src/providers/risk-goplus.ts";
 import { PushObject as PushObjectBase } from "../../src/push/object.ts";
 import { pushRuntimeFor } from "../../src/push/runtime.ts";
 import type { EdgeCache, UpstreamAuthId } from "../../src/types.ts";
@@ -226,6 +227,8 @@ const accountOf = (host: string): string | undefined => {
       return "across";
     case "api.0x.org":
       return "0x";
+    case "api.gopluslabs.io":
+      return "goplus";
     // Staging EVM providers (request-priced): the push verifier's batches reach them.
     case "ethereum-sepolia-rpc.publicnode.com":
       return "publicnode";
@@ -345,6 +348,12 @@ const upstream = (delayMs: number): typeof globalThis.fetch => {
     if (account === "across" || account === "0x") {
       return json({});
     }
+    if (account === "goplus") {
+      return json({
+        code: 1,
+        result: { is_simulated: true, flagged: [], suspicious_addresses: [] },
+      });
+    }
     // blockstream (genesis hash text) and the price providers — the smoke stub answers them.
     return upstreamAnswer({ url: raw, body });
   };
@@ -377,6 +386,14 @@ const cappedAccounts = (): Readonly<Record<string, Account>> =>
       },
     ]),
   );
+
+const costsFor = (accounts: Readonly<Record<string, Account>>, id: string): Account["costs"] => {
+  const account = accounts[id];
+  if (account === undefined) {
+    throw new Error(`missing ${id} account`);
+  }
+  return account.costs;
+};
 
 const accountsFor = (scale: string | undefined): Readonly<Record<string, Account>> => {
   if (scale === "small") {
@@ -478,6 +495,16 @@ const gatewayFor = async (env: HarnessEnv): Promise<Gateway> => {
         coingecko: { apiKey: "harness-stub" },
       },
       nfts: { cache: mapCache() },
+      riskScan: {
+        cache: mapCache(),
+        scanners: [
+          goplusScanner({
+            ...GOPLUS_PROVIDER,
+            account: "goplus",
+            costs: costsFor(accounts, "goplus"),
+          }),
+        ],
+      },
       yields: { cache: mapCache() },
       jupiter: { apiKey: "harness-stub" },
       clientAddress: "required",

@@ -126,6 +126,18 @@ const DERIVATIONS: Readonly<Record<string, Derivation>> = {
     bills: false,
     rate: [{ units: 1, seconds: 0.25 }],
   },
+  goplus: {
+    // Free: 150 CU per minute, 150k CU per calendar month. The per-scan 25 CU price is POLICY —
+    // GoPlus publishes per-package monthly quotas, not per-call prices.
+    evidence: "https://docs.gopluslabs.io/reference/get-available-apis",
+    limit: 150,
+    windowSeconds: 60,
+    quota: 150_000,
+    perCall: 1,
+    bills: false,
+    rate: [{ units: 50, seconds: 30 }],
+    cap: { day: 12_000, month: 120_000 },
+  },
   // POLICY rows: no published limit, literal equality only.
   defillama: {
     evidence: "https://docs.llama.fi/pro-api",

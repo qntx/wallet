@@ -14,7 +14,7 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 - `@qntx/wallet`: SLIP-39 wallets are a new vault-wallet origin. `VaultWalletInfo` is now a union
   keyed by `origin` (`words` is `20 | 33` and `backup` is `"none" | "shares"` for `slip39`), the
   backup envelope is version 4 — a version-3 envelope is `unsupported`/`older` — and the kernel
-  wire method `wallet.discardMnemonic` is `wallet.discardDraft` (MIGRATION §51).
+  wire method `wallet.discardMnemonic` is `wallet.discardDraft` (MIGRATION §52).
 - `@qntx/wallet-engine`: `DappOrigin`, `RequestOrigin` and `ConnectionOrigin` gain the `miniapp`
   kind (`MiniAppOrigin`) — exhaustive switches over an origin kind must handle it (MIGRATION §43).
   The page↔host bridge wire is the versioned envelope of
@@ -88,6 +88,21 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   master secret is the BIP-32 seed directly — never a BIP-39 mnemonic — so the same shares and
   passphrase derive the same addresses as Trezor. Cloud backup carries only the passphrase-
   protected encrypted master secret; mnemonic export and card import refuse the kind explicitly.
+- `@qntx/wallet-engine` and the gateway: an opt-in transaction risk scan. Hosts enable it with
+  `EngineOptions.gateway.riskScan`; scannable EVM and Solana transaction requests then POST only
+  their minimum public content to `POST /v1/risk/transaction/:caip2`. Gateway verdicts normalize
+  into the closed `risk-service-malicious`/`risk-service-flagged-address`/`risk-service-suspicious`
+  finding codes with the vendor classification kept for display, and can only add findings — never
+  clear, downgrade or reorder local risk, change what is signed, or gate signing by themselves.
+  Unavailable, malformed or timed-out scans add the visible `risk-unchecked` warning; a request the
+  service does not cover adds no finding and is reported only as
+  `PendingRequest.riskScan: { status: "unchecked", reason: "unsupported" }`. The engine bounds the
+  added prompt delay at 5 s and scans a `"max"` send rebuilt at approval again. The gateway
+  ships the scan disabled unless the optional GoPlus key pair is configured, forwards no client
+  identifiers or IP headers upstream, caches successful verdicts per client for 60 s, and meters
+  scans through the capped `goplus` provider account. Typed-data and message signatures are not
+  scanned. (MIGRATION §51)
+
 - `@qntx/wallet-engine/connect/protocol`: the public versioned bridge envelope —
   `parseRequest`/`parseReply`/`encodeMessage`/`reviveBytes`, `PROTOCOL_VERSION`,
   `MAX_MESSAGE_BYTES`, the provider and event sets — a zero-dependency module a mini-app SDK
