@@ -10829,6 +10829,348 @@
         },
         "title": "確認授權"
       }
+    },
+    {
+      "en": {
+        "codePoints": 383,
+        "description": "An account this prompt would name is loaded from an address lookup table the device cannot verify\nJupiter platform fee: 10 bps to token account ?\nNetwork: Solana\nSend 3563001302 base units of unverified token  to JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4\nReceive at least 17938531 base units of unverified token  at G3WWxoxeqNArUAZAXwbdpjiEgE79jDas1EAcGLweXF9g\nMax fee 0.002005 SOL",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "Confirm blind signing"
+      },
+      "es": {
+        "codePoints": 396,
+        "description": "Una cuenta se carga de una tabla de direcciones no verificable por el dispositivo\nComisión de plataforma de Jupiter: 10 bps a cuenta de token ?\nRed: Solana\nEnviar 3563001302 unidades base de token no verificado  a JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4\nRecibir al menos 17938531 unidades base de token no verificado  en G3WWxoxeqNArUAZAXwbdpjiEgE79jDas1EAcGLweXF9g\nComisión máx. 0.002005 SOL",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "Confirmar firma ciega"
+      },
+      "ja": {
+        "codePoints": 285,
+        "description": "このプロンプトに表示されるアカウントは、デバイスが検証できないアドレスルックアップテーブルから読み込まれます\nJupiter プラットフォーム手数料：10 bps、トークンアカウント ? へ\nネットワーク：Solana\n未検証トークン  の 3563001302 基本単位 を JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4 に送金\nG3WWxoxeqNArUAZAXwbdpjiEgE79jDas1EAcGLweXF9g で最低 未検証トークン  の 17938531 基本単位 を受け取る\n最大手数料 0.002005 SOL",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "ブラインド署名の確認"
+      },
+      "ko": {
+        "codePoints": 277,
+        "description": "이 프롬프트에 표시될 계정은 기기가 검증할 수 없는 주소 조회 테이블에서 불러온 것입니다\nJupiter 플랫폼 수수료: 10bps, 토큰 계정 ?(으)로\n네트워크: Solana\nJUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4에 검증되지 않은 토큰 의 3563001302 기본 단위 전송\nG3WWxoxeqNArUAZAXwbdpjiEgE79jDas1EAcGLweXF9g에서 최소 검증되지 않은 토큰 의 17938531 기본 단위 수령\n최대 수수료 0.002005 SOL",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "블라인드 서명 확인"
+      },
+      "source": "solana-jupiter-fee.json#route_v2 buy-side USDC fee",
+      "zh-Hans": {
+        "codePoints": 234,
+        "description": "提示点名的账户来自地址查找表，本设备无法核实其身份\nJupiter 平台费 10 bps，付至代币账户 ?\n网络：Solana\n发送 3563001302 个最小单位（未验证代币 ） 到 JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4\n至少收到 17938531 个最小单位（未验证代币 ），收款地址 G3WWxoxeqNArUAZAXwbdpjiEgE79jDas1EAcGLweXF9g\n最高手续费 0.002005 SOL",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "确认盲签"
+      },
+      "zh-Hant": {
+        "codePoints": 234,
+        "description": "提示列出的帳戶來自位址查詢表，本裝置無法核實其身分\nJupiter 平台費 10 bps，付至代幣帳戶 ?\n網路：Solana\n傳送 3563001302 個最小單位（未驗證代幣 ） 到 JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4\n至少收到 17938531 個最小單位（未驗證代幣 ），收款位址 G3WWxoxeqNArUAZAXwbdpjiEgE79jDas1EAcGLweXF9g\n最高手續費 0.002005 SOL",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "確認盲簽"
+      }
+    },
+    {
+      "en": {
+        "codePoints": 519,
+        "description": "An account this prompt would name is loaded from an address lookup table the device cannot verify\nJupiter platform fee: 10 bps to token account Eh8VMzbvdUPzqwQQn5aRw2HybtihL6pchjBHLr1Puc7F\nNetwork: Solana\nSend 5810295 base units of unverified token 7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs to JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4\nReceive at least 31279702661206 base units of unverified token Ethoa2gjo82WrSYU2CzcJyFUjtmAMV6VhhAb1JPYYetH at JAxN57QHRhPrYqh2D5fuMMKm5CdEr3tsCPZZaDonsdM\nMax fee 0.000008691 SOL",
+        "fits": {
+          "android": true,
+          "ios": false
+        },
+        "title": "Confirm blind signing"
+      },
+      "es": {
+        "codePoints": 532,
+        "description": "Una cuenta se carga de una tabla de direcciones no verificable por el dispositivo\nComisión de plataforma de Jupiter: 10 bps a cuenta de token Eh8VMzbvdUPzqwQQn5aRw2HybtihL6pchjBHLr1Puc7F\nRed: Solana\nEnviar 5810295 unidades base de token no verificado 7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs a JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4\nRecibir al menos 31279702661206 unidades base de token no verificado Ethoa2gjo82WrSYU2CzcJyFUjtmAMV6VhhAb1JPYYetH en JAxN57QHRhPrYqh2D5fuMMKm5CdEr3tsCPZZaDonsdM\nComisión máx. 0.000008691 SOL",
+        "fits": {
+          "android": true,
+          "ios": false
+        },
+        "title": "Confirmar firma ciega"
+      },
+      "ja": {
+        "codePoints": 421,
+        "description": "このプロンプトに表示されるアカウントは、デバイスが検証できないアドレスルックアップテーブルから読み込まれます\nJupiter プラットフォーム手数料：10 bps、トークンアカウント Eh8VMzbvdUPzqwQQn5aRw2HybtihL6pchjBHLr1Puc7F へ\nネットワーク：Solana\n未検証トークン 7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs の 5810295 基本単位 を JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4 に送金\nJAxN57QHRhPrYqh2D5fuMMKm5CdEr3tsCPZZaDonsdM で最低 未検証トークン Ethoa2gjo82WrSYU2CzcJyFUjtmAMV6VhhAb1JPYYetH の 31279702661206 基本単位 を受け取る\n最大手数料 0.000008691 SOL",
+        "fits": {
+          "android": true,
+          "ios": false
+        },
+        "title": "ブラインド署名の確認"
+      },
+      "ko": {
+        "codePoints": 413,
+        "description": "이 프롬프트에 표시될 계정은 기기가 검증할 수 없는 주소 조회 테이블에서 불러온 것입니다\nJupiter 플랫폼 수수료: 10bps, 토큰 계정 Eh8VMzbvdUPzqwQQn5aRw2HybtihL6pchjBHLr1Puc7F(으)로\n네트워크: Solana\nJUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4에 검증되지 않은 토큰 7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs의 5810295 기본 단위 전송\nJAxN57QHRhPrYqh2D5fuMMKm5CdEr3tsCPZZaDonsdM에서 최소 검증되지 않은 토큰 Ethoa2gjo82WrSYU2CzcJyFUjtmAMV6VhhAb1JPYYetH의 31279702661206 기본 단위 수령\n최대 수수료 0.000008691 SOL",
+        "fits": {
+          "android": true,
+          "ios": false
+        },
+        "title": "블라인드 서명 확인"
+      },
+      "source": "solana-jupiter-fee.json#route_v2 sell-side fee",
+      "zh-Hans": {
+        "codePoints": 370,
+        "description": "提示点名的账户来自地址查找表，本设备无法核实其身份\nJupiter 平台费 10 bps，付至代币账户 Eh8VMzbvdUPzqwQQn5aRw2HybtihL6pchjBHLr1Puc7F\n网络：Solana\n发送 5810295 个最小单位（未验证代币 7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs） 到 JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4\n至少收到 31279702661206 个最小单位（未验证代币 Ethoa2gjo82WrSYU2CzcJyFUjtmAMV6VhhAb1JPYYetH），收款地址 JAxN57QHRhPrYqh2D5fuMMKm5CdEr3tsCPZZaDonsdM\n最高手续费 0.000008691 SOL",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "确认盲签"
+      },
+      "zh-Hant": {
+        "codePoints": 370,
+        "description": "提示列出的帳戶來自位址查詢表，本裝置無法核實其身分\nJupiter 平台費 10 bps，付至代幣帳戶 Eh8VMzbvdUPzqwQQn5aRw2HybtihL6pchjBHLr1Puc7F\n網路：Solana\n傳送 5810295 個最小單位（未驗證代幣 7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs） 到 JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4\n至少收到 31279702661206 個最小單位（未驗證代幣 Ethoa2gjo82WrSYU2CzcJyFUjtmAMV6VhhAb1JPYYetH），收款位址 JAxN57QHRhPrYqh2D5fuMMKm5CdEr3tsCPZZaDonsdM\n最高手續費 0.000008691 SOL",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "確認盲簽"
+      }
+    },
+    {
+      "en": {
+        "codePoints": 446,
+        "description": "There may be other outflows\nJupiter platform fee: 85 bps to token account 8ZjzUhmxDREvwhYfoGYsfsvhLHoKy2BLA5iLCm1GZGVT\nNetwork: Solana\nSend 10002908 base units of unverified token CASHx9KJUStyftLFWGvEVf59SGeG9sh5FfcnZMVPCASH to JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4\nReceive at least 410362712001 base units of unverified token E3271Le2YAzDK5ZyHwSwhg7gsrsGBL9LoUmZH7Cipump at Bcv6cbUXDqoyn5yh2cvNTo3T56toUPE22AH7r6FWYFp5\nMax fee 0.000145 SOL",
+        "fits": {
+          "android": true,
+          "ios": false
+        },
+        "title": "Confirm swap"
+      },
+      "es": {
+        "codePoints": 473,
+        "description": "Puede haber otras salidas\nComisión de plataforma de Jupiter: 85 bps a cuenta de token 8ZjzUhmxDREvwhYfoGYsfsvhLHoKy2BLA5iLCm1GZGVT\nRed: Solana\nEnviar 10002908 unidades base de token no verificado CASHx9KJUStyftLFWGvEVf59SGeG9sh5FfcnZMVPCASH a JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4\nRecibir al menos 410362712001 unidades base de token no verificado E3271Le2YAzDK5ZyHwSwhg7gsrsGBL9LoUmZH7Cipump en Bcv6cbUXDqoyn5yh2cvNTo3T56toUPE22AH7r6FWYFp5\nComisión máx. 0.000145 SOL",
+        "fits": {
+          "android": true,
+          "ios": false
+        },
+        "title": "Confirmar intercambio"
+      },
+      "ja": {
+        "codePoints": 383,
+        "description": "他にも資産の流出がある可能性があります\nJupiter プラットフォーム手数料：85 bps、トークンアカウント 8ZjzUhmxDREvwhYfoGYsfsvhLHoKy2BLA5iLCm1GZGVT へ\nネットワーク：Solana\n未検証トークン CASHx9KJUStyftLFWGvEVf59SGeG9sh5FfcnZMVPCASH の 10002908 基本単位 を JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4 に送金\nBcv6cbUXDqoyn5yh2cvNTo3T56toUPE22AH7r6FWYFp5 で最低 未検証トークン E3271Le2YAzDK5ZyHwSwhg7gsrsGBL9LoUmZH7Cipump の 410362712001 基本単位 を受け取る\n最大手数料 0.000145 SOL",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "スワップの確認"
+      },
+      "ko": {
+        "codePoints": 377,
+        "description": "다른 유출이 있을 수 있습니다\nJupiter 플랫폼 수수료: 85bps, 토큰 계정 8ZjzUhmxDREvwhYfoGYsfsvhLHoKy2BLA5iLCm1GZGVT(으)로\n네트워크: Solana\nJUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4에 검증되지 않은 토큰 CASHx9KJUStyftLFWGvEVf59SGeG9sh5FfcnZMVPCASH의 10002908 기본 단위 전송\nBcv6cbUXDqoyn5yh2cvNTo3T56toUPE22AH7r6FWYFp5에서 최소 검증되지 않은 토큰 E3271Le2YAzDK5ZyHwSwhg7gsrsGBL9LoUmZH7Cipump의 410362712001 기본 단위 수령\n최대 수수료 0.000145 SOL",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "스왑 확인"
+      },
+      "source": "solana-jupiter-fee.json#route_v2 sell-side Token-2022 fee",
+      "zh-Hans": {
+        "codePoints": 350,
+        "description": "可能还有其他转出\nJupiter 平台费 85 bps，付至代币账户 8ZjzUhmxDREvwhYfoGYsfsvhLHoKy2BLA5iLCm1GZGVT\n网络：Solana\n发送 10002908 个最小单位（未验证代币 CASHx9KJUStyftLFWGvEVf59SGeG9sh5FfcnZMVPCASH） 到 JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4\n至少收到 410362712001 个最小单位（未验证代币 E3271Le2YAzDK5ZyHwSwhg7gsrsGBL9LoUmZH7Cipump），收款地址 Bcv6cbUXDqoyn5yh2cvNTo3T56toUPE22AH7r6FWYFp5\n最高手续费 0.000145 SOL",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "确认兑换"
+      },
+      "zh-Hant": {
+        "codePoints": 350,
+        "description": "可能還有其他轉出\nJupiter 平台費 85 bps，付至代幣帳戶 8ZjzUhmxDREvwhYfoGYsfsvhLHoKy2BLA5iLCm1GZGVT\n網路：Solana\n傳送 10002908 個最小單位（未驗證代幣 CASHx9KJUStyftLFWGvEVf59SGeG9sh5FfcnZMVPCASH） 到 JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4\n至少收到 410362712001 個最小單位（未驗證代幣 E3271Le2YAzDK5ZyHwSwhg7gsrsGBL9LoUmZH7Cipump），收款位址 Bcv6cbUXDqoyn5yh2cvNTo3T56toUPE22AH7r6FWYFp5\n最高手續費 0.000145 SOL",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "確認兌換"
+      }
+    },
+    {
+      "en": {
+        "codePoints": 506,
+        "description": "There may be other outflows\nJupiter platform fee: 10 bps to token account E6LAwCLSHLkDCoMXZPtnDtpcvCYWcs3ZZLHLreiFwjUi\nNetwork: Solana\nSend 269139314955086 base units of unverified token H8WTvo3ZXSYHJAcYqzCforbG8coR1FDAX2kHFfqHBAGS to JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4\nSend 0.222916 USDC to 3F72P7DKhYUZtTtz7WcgTcqcTe8trr2z8TBRw2mVXtnr\nSend 0.020476 USDC to 7xrjio4HMDaBCXCHdFoqBUvP3epvh7DKnECpmVBZ5ZW3\nReceive at least 39.629677 USDC at HtfcREvWZXgNcQJmcPwef1YKfqaAMXeiQiiVLHyPHsEz\nMax fee 0 SOL",
+        "fits": {
+          "android": true,
+          "ios": false
+        },
+        "title": "Confirm swap"
+      },
+      "es": {
+        "codePoints": 529,
+        "description": "Puede haber otras salidas\nComisión de plataforma de Jupiter: 10 bps a cuenta de token E6LAwCLSHLkDCoMXZPtnDtpcvCYWcs3ZZLHLreiFwjUi\nRed: Solana\nEnviar 269139314955086 unidades base de token no verificado H8WTvo3ZXSYHJAcYqzCforbG8coR1FDAX2kHFfqHBAGS a JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4\nEnviar 0.222916 USDC a 3F72P7DKhYUZtTtz7WcgTcqcTe8trr2z8TBRw2mVXtnr\nEnviar 0.020476 USDC a 7xrjio4HMDaBCXCHdFoqBUvP3epvh7DKnECpmVBZ5ZW3\nRecibir al menos 39.629677 USDC en HtfcREvWZXgNcQJmcPwef1YKfqaAMXeiQiiVLHyPHsEz\nComisión máx. 0 SOL",
+        "fits": {
+          "android": true,
+          "ios": false
+        },
+        "title": "Confirmar intercambio"
+      },
+      "ja": {
+        "codePoints": 455,
+        "description": "他にも資産の流出がある可能性があります\nJupiter プラットフォーム手数料：10 bps、トークンアカウント E6LAwCLSHLkDCoMXZPtnDtpcvCYWcs3ZZLHLreiFwjUi へ\nネットワーク：Solana\n未検証トークン H8WTvo3ZXSYHJAcYqzCforbG8coR1FDAX2kHFfqHBAGS の 269139314955086 基本単位 を JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4 に送金\n0.222916 USDC を 3F72P7DKhYUZtTtz7WcgTcqcTe8trr2z8TBRw2mVXtnr に送金\n0.020476 USDC を 7xrjio4HMDaBCXCHdFoqBUvP3epvh7DKnECpmVBZ5ZW3 に送金\nHtfcREvWZXgNcQJmcPwef1YKfqaAMXeiQiiVLHyPHsEz で最低 39.629677 USDC を受け取る\n最大手数料 0 SOL",
+        "fits": {
+          "android": true,
+          "ios": false
+        },
+        "title": "スワップの確認"
+      },
+      "ko": {
+        "codePoints": 442,
+        "description": "다른 유출이 있을 수 있습니다\nJupiter 플랫폼 수수료: 10bps, 토큰 계정 E6LAwCLSHLkDCoMXZPtnDtpcvCYWcs3ZZLHLreiFwjUi(으)로\n네트워크: Solana\nJUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4에 검증되지 않은 토큰 H8WTvo3ZXSYHJAcYqzCforbG8coR1FDAX2kHFfqHBAGS의 269139314955086 기본 단위 전송\n3F72P7DKhYUZtTtz7WcgTcqcTe8trr2z8TBRw2mVXtnr에 0.222916 USDC 전송\n7xrjio4HMDaBCXCHdFoqBUvP3epvh7DKnECpmVBZ5ZW3에 0.020476 USDC 전송\nHtfcREvWZXgNcQJmcPwef1YKfqaAMXeiQiiVLHyPHsEz에서 최소 39.629677 USDC 수령\n최대 수수료 0 SOL",
+        "fits": {
+          "android": true,
+          "ios": false
+        },
+        "title": "스왑 확인"
+      },
+      "source": "solana-jupiter-fee.json#shared_accounts_route_v2 buy-side USDC fee",
+      "zh-Hans": {
+        "codePoints": 422,
+        "description": "可能还有其他转出\nJupiter 平台费 10 bps，付至代币账户 E6LAwCLSHLkDCoMXZPtnDtpcvCYWcs3ZZLHLreiFwjUi\n网络：Solana\n发送 269139314955086 个最小单位（未验证代币 H8WTvo3ZXSYHJAcYqzCforbG8coR1FDAX2kHFfqHBAGS） 到 JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4\n发送 0.222916 USDC 到 3F72P7DKhYUZtTtz7WcgTcqcTe8trr2z8TBRw2mVXtnr\n发送 0.020476 USDC 到 7xrjio4HMDaBCXCHdFoqBUvP3epvh7DKnECpmVBZ5ZW3\n至少收到 39.629677 USDC，收款地址 HtfcREvWZXgNcQJmcPwef1YKfqaAMXeiQiiVLHyPHsEz\n最高手续费 0 SOL",
+        "fits": {
+          "android": true,
+          "ios": false
+        },
+        "title": "确认兑换"
+      },
+      "zh-Hant": {
+        "codePoints": 422,
+        "description": "可能還有其他轉出\nJupiter 平台費 10 bps，付至代幣帳戶 E6LAwCLSHLkDCoMXZPtnDtpcvCYWcs3ZZLHLreiFwjUi\n網路：Solana\n傳送 269139314955086 個最小單位（未驗證代幣 H8WTvo3ZXSYHJAcYqzCforbG8coR1FDAX2kHFfqHBAGS） 到 JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4\n傳送 0.222916 USDC 到 3F72P7DKhYUZtTtz7WcgTcqcTe8trr2z8TBRw2mVXtnr\n傳送 0.020476 USDC 到 7xrjio4HMDaBCXCHdFoqBUvP3epvh7DKnECpmVBZ5ZW3\n至少收到 39.629677 USDC，收款位址 HtfcREvWZXgNcQJmcPwef1YKfqaAMXeiQiiVLHyPHsEz\n最高手續費 0 SOL",
+        "fits": {
+          "android": true,
+          "ios": false
+        },
+        "title": "確認兌換"
+      }
+    },
+    {
+      "en": {
+        "codePoints": 385,
+        "description": "An account this prompt would name is loaded from an address lookup table the device cannot verify\nJupiter platform fee: 10 bps to token account ?\nNetwork: Solana\nSend 1350000000 base units of unverified token  to JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4\nReceive at least 5752370 base units of unverified token  at 3bUkhHmW5CcuwLAr8JdbpZDTE3hr19NiEqrzmtsysnci\nMax fee 0.000007565 SOL",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "Confirm blind signing"
+      },
+      "es": {
+        "codePoints": 398,
+        "description": "Una cuenta se carga de una tabla de direcciones no verificable por el dispositivo\nComisión de plataforma de Jupiter: 10 bps a cuenta de token ?\nRed: Solana\nEnviar 1350000000 unidades base de token no verificado  a JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4\nRecibir al menos 5752370 unidades base de token no verificado  en 3bUkhHmW5CcuwLAr8JdbpZDTE3hr19NiEqrzmtsysnci\nComisión máx. 0.000007565 SOL",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "Confirmar firma ciega"
+      },
+      "ja": {
+        "codePoints": 287,
+        "description": "このプロンプトに表示されるアカウントは、デバイスが検証できないアドレスルックアップテーブルから読み込まれます\nJupiter プラットフォーム手数料：10 bps、トークンアカウント ? へ\nネットワーク：Solana\n未検証トークン  の 1350000000 基本単位 を JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4 に送金\n3bUkhHmW5CcuwLAr8JdbpZDTE3hr19NiEqrzmtsysnci で最低 未検証トークン  の 5752370 基本単位 を受け取る\n最大手数料 0.000007565 SOL",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "ブラインド署名の確認"
+      },
+      "ko": {
+        "codePoints": 279,
+        "description": "이 프롬프트에 표시될 계정은 기기가 검증할 수 없는 주소 조회 테이블에서 불러온 것입니다\nJupiter 플랫폼 수수료: 10bps, 토큰 계정 ?(으)로\n네트워크: Solana\nJUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4에 검증되지 않은 토큰 의 1350000000 기본 단위 전송\n3bUkhHmW5CcuwLAr8JdbpZDTE3hr19NiEqrzmtsysnci에서 최소 검증되지 않은 토큰 의 5752370 기본 단위 수령\n최대 수수료 0.000007565 SOL",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "블라인드 서명 확인"
+      },
+      "source": "solana-jupiter-fee.json#shared_accounts_route_v2 sell-side wSOL fee",
+      "zh-Hans": {
+        "codePoints": 236,
+        "description": "提示点名的账户来自地址查找表，本设备无法核实其身份\nJupiter 平台费 10 bps，付至代币账户 ?\n网络：Solana\n发送 1350000000 个最小单位（未验证代币 ） 到 JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4\n至少收到 5752370 个最小单位（未验证代币 ），收款地址 3bUkhHmW5CcuwLAr8JdbpZDTE3hr19NiEqrzmtsysnci\n最高手续费 0.000007565 SOL",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "确认盲签"
+      },
+      "zh-Hant": {
+        "codePoints": 236,
+        "description": "提示列出的帳戶來自位址查詢表，本裝置無法核實其身分\nJupiter 平台費 10 bps，付至代幣帳戶 ?\n網路：Solana\n傳送 1350000000 個最小單位（未驗證代幣 ） 到 JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4\n至少收到 5752370 個最小單位（未驗證代幣 ），收款位址 3bUkhHmW5CcuwLAr8JdbpZDTE3hr19NiEqrzmtsysnci\n最高手續費 0.000007565 SOL",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "確認盲簽"
+      }
+    },
+    {
+      "en": {
+        "codePoints": 334,
+        "description": "An account this prompt would name is loaded from an address lookup table the device cannot verify\nNetwork: Solana\nSend 906195 base units of unverified token  to JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4\nReceive at least 12597977 base units of unverified token  at 78RPdR5cHNESzWwNyNAmS5hpXCw13XDx1YFx4h7M7MLd\nMax fee 0.000005195 SOL",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "Confirm blind signing"
+      },
+      "es": {
+        "codePoints": 333,
+        "description": "Una cuenta se carga de una tabla de direcciones no verificable por el dispositivo\nRed: Solana\nEnviar 906195 unidades base de token no verificado  a JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4\nRecibir al menos 12597977 unidades base de token no verificado  en 78RPdR5cHNESzWwNyNAmS5hpXCw13XDx1YFx4h7M7MLd\nComisión máx. 0.000005195 SOL",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "Confirmar firma ciega"
+      },
+      "ja": {
+        "codePoints": 243,
+        "description": "このプロンプトに表示されるアカウントは、デバイスが検証できないアドレスルックアップテーブルから読み込まれます\nネットワーク：Solana\n未検証トークン  の 906195 基本単位 を JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4 に送金\n78RPdR5cHNESzWwNyNAmS5hpXCw13XDx1YFx4h7M7MLd で最低 未検証トークン  の 12597977 基本単位 を受け取る\n最大手数料 0.000005195 SOL",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "ブラインド署名の確認"
+      },
+      "ko": {
+        "codePoints": 240,
+        "description": "이 프롬프트에 표시될 계정은 기기가 검증할 수 없는 주소 조회 테이블에서 불러온 것입니다\n네트워크: Solana\nJUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4에 검증되지 않은 토큰 의 906195 기본 단위 전송\n78RPdR5cHNESzWwNyNAmS5hpXCw13XDx1YFx4h7M7MLd에서 최소 검증되지 않은 토큰 의 12597977 기본 단위 수령\n최대 수수료 0.000005195 SOL",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "블라인드 서명 확인"
+      },
+      "source": "solana-jupiter-fee.json#route_v2 no fee",
+      "zh-Hans": {
+        "codePoints": 205,
+        "description": "提示点名的账户来自地址查找表，本设备无法核实其身份\n网络：Solana\n发送 906195 个最小单位（未验证代币 ） 到 JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4\n至少收到 12597977 个最小单位（未验证代币 ），收款地址 78RPdR5cHNESzWwNyNAmS5hpXCw13XDx1YFx4h7M7MLd\n最高手续费 0.000005195 SOL",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "确认盲签"
+      },
+      "zh-Hant": {
+        "codePoints": 205,
+        "description": "提示列出的帳戶來自位址查詢表，本裝置無法核實其身分\n網路：Solana\n傳送 906195 個最小單位（未驗證代幣 ） 到 JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4\n至少收到 12597977 個最小單位（未驗證代幣 ），收款位址 78RPdR5cHNESzWwNyNAmS5hpXCw13XDx1YFx4h7M7MLd\n最高手續費 0.000005195 SOL",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "確認盲簽"
+      }
     }
   ],
   "fixed": {
@@ -14273,6 +14615,11 @@
       },
       {
         "args": 0,
+        "key": "chain.platformFee",
+        "text": "Jupiter platform fee: 7318 bps to token account ⟦pf.account⟧"
+      },
+      {
+        "args": 0,
         "key": "chain.receiveMinTokenAccount",
         "text": "Receive at least ⟦rmt.amount⟧ base units of the token in account ⟦rmt.tokenAccount⟧"
       },
@@ -14330,11 +14677,6 @@
         "args": 0,
         "key": "chain.unverifiedToken",
         "text": "⟦ut.amount⟧ base units of unverified token ⟦ut.asset⟧"
-      },
-      {
-        "args": 0,
-        "key": "chain.warnings.platform-fee",
-        "text": "Jupiter platform fee: ⟦w.message⟧"
       },
       {
         "args": 0,
@@ -15711,7 +16053,7 @@
       {
         "args": 0,
         "key": "chain.solanaLookupTable",
-        "text": "Una cuenta que este aviso nombraría se carga desde una tabla de búsqueda de direcciones que el dispositivo no puede verificar"
+        "text": "Una cuenta se carga de una tabla de direcciones no verificable por el dispositivo"
       },
       {
         "args": 0,
@@ -16010,6 +16352,11 @@
       },
       {
         "args": 0,
+        "key": "chain.platformFee",
+        "text": "Comisión de plataforma de Jupiter: 7318 bps a cuenta de token ⟦pf.account⟧"
+      },
+      {
+        "args": 0,
         "key": "chain.receiveMinTokenAccount",
         "text": "Recibir al menos ⟦rmt.amount⟧ unidades base del token de la cuenta ⟦rmt.tokenAccount⟧"
       },
@@ -16067,11 +16414,6 @@
         "args": 0,
         "key": "chain.unverifiedToken",
         "text": "⟦ut.amount⟧ unidades base de token no verificado ⟦ut.asset⟧"
-      },
-      {
-        "args": 0,
-        "key": "chain.warnings.platform-fee",
-        "text": "Comisión de plataforma de Jupiter: ⟦w.message⟧"
       },
       {
         "args": 0,
@@ -17747,6 +18089,11 @@
       },
       {
         "args": 0,
+        "key": "chain.platformFee",
+        "text": "Jupiter プラットフォーム手数料：7318 bps、トークンアカウント ⟦pf.account⟧ へ"
+      },
+      {
+        "args": 0,
         "key": "chain.receiveMinTokenAccount",
         "text": "アカウント ⟦rmt.tokenAccount⟧ のトークンを最低 ⟦rmt.amount⟧ 基本単位受け取る"
       },
@@ -17804,11 +18151,6 @@
         "args": 0,
         "key": "chain.unverifiedToken",
         "text": "未検証トークン ⟦ut.asset⟧ の ⟦ut.amount⟧ 基本単位"
-      },
-      {
-        "args": 0,
-        "key": "chain.warnings.platform-fee",
-        "text": "Jupiter のプラットフォーム手数料：⟦w.message⟧"
       },
       {
         "args": 0,
@@ -19484,6 +19826,11 @@
       },
       {
         "args": 0,
+        "key": "chain.platformFee",
+        "text": "Jupiter 플랫폼 수수료: 7318bps, 토큰 계정 ⟦pf.account⟧(으)로"
+      },
+      {
+        "args": 0,
         "key": "chain.receiveMinTokenAccount",
         "text": "계정 ⟦rmt.tokenAccount⟧의 토큰을 최소 ⟦rmt.amount⟧ 기본 단위 수령"
       },
@@ -19541,11 +19888,6 @@
         "args": 0,
         "key": "chain.unverifiedToken",
         "text": "검증되지 않은 토큰 ⟦ut.asset⟧의 ⟦ut.amount⟧ 기본 단위"
-      },
-      {
-        "args": 0,
-        "key": "chain.warnings.platform-fee",
-        "text": "Jupiter 플랫폼 수수료: ⟦w.message⟧"
       },
       {
         "args": 0,
@@ -21221,6 +21563,11 @@
       },
       {
         "args": 0,
+        "key": "chain.platformFee",
+        "text": "Jupiter 平台费 7318 bps，付至代币账户 ⟦pf.account⟧"
+      },
+      {
+        "args": 0,
         "key": "chain.receiveMinTokenAccount",
         "text": "至少收到 ⟦rmt.amount⟧ 个代币账户 ⟦rmt.tokenAccount⟧ 所持代币的基本单位"
       },
@@ -21278,11 +21625,6 @@
         "args": 0,
         "key": "chain.unverifiedToken",
         "text": "⟦ut.amount⟧ 个最小单位（未验证代币 ⟦ut.asset⟧）"
-      },
-      {
-        "args": 0,
-        "key": "chain.warnings.platform-fee",
-        "text": "Jupiter 收取平台费 ⟦w.message⟧"
       },
       {
         "args": 0,
@@ -22958,6 +23300,11 @@
       },
       {
         "args": 0,
+        "key": "chain.platformFee",
+        "text": "Jupiter 平台費 7318 bps，付至代幣帳戶 ⟦pf.account⟧"
+      },
+      {
+        "args": 0,
         "key": "chain.receiveMinTokenAccount",
         "text": "至少收到 ⟦rmt.amount⟧ 個代幣帳戶 ⟦rmt.tokenAccount⟧ 所持代幣的最小單位"
       },
@@ -23015,11 +23362,6 @@
         "args": 0,
         "key": "chain.unverifiedToken",
         "text": "⟦ut.amount⟧ 個最小單位（未驗證代幣 ⟦ut.asset⟧）"
-      },
-      {
-        "args": 0,
-        "key": "chain.warnings.platform-fee",
-        "text": "Jupiter 收取平台費 ⟦w.message⟧"
       },
       {
         "args": 0,

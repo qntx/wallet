@@ -223,6 +223,8 @@ export const ja: PromptTable = {
     viaPermit2: "（Permit2 経由）",
     viaAllowanceHolder: "（AllowanceHolder 経由）",
     receiveMin: (amount, to) => `${to} で最低 ${amount} を受け取る`,
+    platformFee: (bps, account) =>
+      `Jupiter プラットフォーム手数料：${bps} bps、トークンアカウント ${account} へ`,
     receiveMinTokenAccount: (amount, tokenAccount) =>
       `アカウント ${tokenAccount} のトークンを最低 ${amount} 基本単位受け取る`,
     hyperliquidDeposit: (amount, dex, recipient) =>
@@ -237,7 +239,6 @@ export const ja: PromptTable = {
     unknownEvmChain: (chainId) => `EVM チェーン ${chainId}`,
     unverifiedToken: (amount, asset) => `未検証トークン ${asset} の ${amount} 基本単位`,
     warnings: {
-      "platform-fee": (message) => `Jupiter のプラットフォーム手数料：${message}`,
       "stake-lockup": () =>
         "このステークアカウントはロックされています。ロックアップ終了まで資金を移動できません",
       "sighash-single-anyonecanpay": () =>

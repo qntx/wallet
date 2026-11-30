@@ -217,6 +217,7 @@ export const en: PromptTable = {
     viaPermit2: " via Permit2",
     viaAllowanceHolder: " via AllowanceHolder",
     receiveMin: (amount, to) => `Receive at least ${amount} at ${to}`,
+    platformFee: (bps, account) => `Jupiter platform fee: ${bps} bps to token account ${account}`,
     receiveMinTokenAccount: (amount, tokenAccount) =>
       `Receive at least ${amount} base units of the token in account ${tokenAccount}`,
     hyperliquidDeposit: (amount, dex, recipient) =>
@@ -231,7 +232,6 @@ export const en: PromptTable = {
     unknownEvmChain: (chainId) => `EVM chain ${chainId}`,
     unverifiedToken: (amount, asset) => `${amount} base units of unverified token ${asset}`,
     warnings: {
-      "platform-fee": (message) => `Jupiter platform fee: ${message}`,
       "stake-lockup": () =>
         "The stake account is locked: its funds cannot move until the lockup expires",
       "sighash-single-anyonecanpay": () =>

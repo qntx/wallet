@@ -170,6 +170,7 @@ export const PROBES: Probes<PromptTable> = {
     viaPermit2: null,
     viaAllowanceHolder: null,
     receiveMin: [["⟦rm.amount⟧", "⟦rm.to⟧"]],
+    platformFee: [[7318, "⟦pf.account⟧"]],
     receiveMinTokenAccount: [["⟦rmt.amount⟧", "⟦rmt.tokenAccount⟧"]],
     hyperliquidDeposit: [
       ["⟦hld.amount⟧", "perps", "⟦hld.recipient⟧"],
@@ -244,7 +245,6 @@ export const PROBES: Probes<PromptTable> = {
     tronBandwidthFee: null,
     tronResource: { bandwidth: null, energy: null, "tron-power": null },
     warnings: {
-      "platform-fee": [["⟦w.message⟧"]],
       "stake-lockup": [["⟦w.message⟧"]],
       "sighash-single-anyonecanpay": [["⟦w.message⟧"]],
       "permit2-witness": [["⟦w.message⟧"]],

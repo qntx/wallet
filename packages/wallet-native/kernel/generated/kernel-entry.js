@@ -8036,6 +8036,7 @@
 			viaPermit2: " via Permit2",
 			viaAllowanceHolder: " via AllowanceHolder",
 			receiveMin: (amount, to) => `Receive at least ${amount} at ${to}`,
+			platformFee: (bps, account) => `Jupiter platform fee: ${bps} bps to token account ${account}`,
 			receiveMinTokenAccount: (amount, tokenAccount) => `Receive at least ${amount} base units of the token in account ${tokenAccount}`,
 			hyperliquidDeposit: (amount, dex, recipient) => `Deposit ${amount} to your Hyperliquid ${dex} account ${recipient}`,
 			hyperliquidFee: (amount) => `Circle fee at most ${amount}`,
@@ -8048,7 +8049,6 @@
 			unknownEvmChain: (chainId) => `EVM chain ${chainId}`,
 			unverifiedToken: (amount, asset) => `${amount} base units of unverified token ${asset}`,
 			warnings: {
-				"platform-fee": (message) => `Jupiter platform fee: ${message}`,
 				"stake-lockup": () => "The stake account is locked: its funds cannot move until the lockup expires",
 				"sighash-single-anyonecanpay": () => "Signed inputs bind only their same-index outputs; the rest of the transaction can change",
 				"permit2-witness": () => "This permit carries further terms (a witness)",
@@ -8403,7 +8403,7 @@
 			externalInputs: "Incluye entradas de otros firmantes; la comisión no se puede verificar",
 			solanaPrograms: (ids) => `Llamadas a programas que la billetera no puede decodificar: ${ids}`,
 			solanaProgramsWarning: "Estos programas pueden mover activos de las cuentas de esta transacción",
-			solanaLookupTable: "Una cuenta que este aviso nombraría se carga desde una tabla de búsqueda de direcciones que el dispositivo no puede verificar",
+			solanaLookupTable: "Una cuenta se carga de una tabla de direcciones no verificable por el dispositivo",
 			programAuthority: (program, sol) => sol ? `El programa ${program} recibe la firma de esta cuenta: puede mover TODO el SOL de esta cuenta` : `El programa ${program} recibe la firma de esta cuenta`,
 			programAuthorityAccounts: (program, items) => `El programa ${program} puede actuar con la autoridad de esta cuenta sobre: ${items.join("; ")}`,
 			programAuthorityYours: (symbol, address) => `tu cuenta de ${symbol} ${address}`,
@@ -8460,6 +8460,7 @@
 			viaPermit2: " mediante Permit2",
 			viaAllowanceHolder: " mediante AllowanceHolder",
 			receiveMin: (amount, to) => `Recibir al menos ${amount} en ${to}`,
+			platformFee: (bps, account) => `Comisión de plataforma de Jupiter: ${bps} bps a cuenta de token ${account}`,
 			receiveMinTokenAccount: (amount, tokenAccount) => `Recibir al menos ${amount} unidades base del token de la cuenta ${tokenAccount}`,
 			hyperliquidDeposit: (amount, dex, recipient) => `Depositar ${amount} en tu cuenta ${dex} de Hyperliquid ${recipient}`,
 			hyperliquidFee: (amount) => `Comisión de Circle de como máximo ${amount}`,
@@ -8472,7 +8473,6 @@
 			unknownEvmChain: (chainId) => `Cadena EVM ${chainId}`,
 			unverifiedToken: (amount, asset) => `${amount} unidades base de token no verificado ${asset}`,
 			warnings: {
-				"platform-fee": (message) => `Comisión de plataforma de Jupiter: ${message}`,
 				"stake-lockup": () => "La cuenta de staking está bloqueada: sus fondos no pueden moverse hasta que venza el bloqueo",
 				"sighash-single-anyonecanpay": () => "Las entradas firmadas solo comprometen sus salidas del mismo índice; el resto de la transacción puede cambiar",
 				"permit2-witness": () => "Este permiso incluye condiciones adicionales (un witness)",
@@ -8884,6 +8884,7 @@
 			viaPermit2: "（Permit2 経由）",
 			viaAllowanceHolder: "（AllowanceHolder 経由）",
 			receiveMin: (amount, to) => `${to} で最低 ${amount} を受け取る`,
+			platformFee: (bps, account) => `Jupiter プラットフォーム手数料：${bps} bps、トークンアカウント ${account} へ`,
 			receiveMinTokenAccount: (amount, tokenAccount) => `アカウント ${tokenAccount} のトークンを最低 ${amount} 基本単位受け取る`,
 			hyperliquidDeposit: (amount, dex, recipient) => `${amount} をあなたの Hyperliquid ${dex === "perps" ? "無期限先物" : "現物"}アカウント ${recipient} に入金`,
 			hyperliquidFee: (amount) => `Circle 手数料は最大 ${amount}`,
@@ -8896,7 +8897,6 @@
 			unknownEvmChain: (chainId) => `EVM チェーン ${chainId}`,
 			unverifiedToken: (amount, asset) => `未検証トークン ${asset} の ${amount} 基本単位`,
 			warnings: {
-				"platform-fee": (message) => `Jupiter のプラットフォーム手数料：${message}`,
 				"stake-lockup": () => "このステークアカウントはロックされています。ロックアップ終了まで資金を移動できません",
 				"sighash-single-anyonecanpay": () => "署名した入力は同じ番号の出力にのみ拘束されます。トランザクションの残りは変更される可能性があります",
 				"permit2-witness": () => "この許可には追加の条件（witness）が付いています",
@@ -9308,6 +9308,7 @@
 			viaPermit2: " (Permit2 경유)",
 			viaAllowanceHolder: " (AllowanceHolder 경유)",
 			receiveMin: (amount, to) => `${to}에서 최소 ${amount} 수령`,
+			platformFee: (bps, account) => `Jupiter 플랫폼 수수료: ${bps}bps, 토큰 계정 ${account}(으)로`,
 			receiveMinTokenAccount: (amount, tokenAccount) => `계정 ${tokenAccount}의 토큰을 최소 ${amount} 기본 단위 수령`,
 			hyperliquidDeposit: (amount, dex, recipient) => `내 Hyperliquid ${dex === "perps" ? "무기한 선물" : "현물"} 계정 ${recipient}에 ${amount} 입금`,
 			hyperliquidFee: (amount) => `Circle 수수료 최대 ${amount}`,
@@ -9320,7 +9321,6 @@
 			unknownEvmChain: (chainId) => `EVM 체인 ${chainId}`,
 			unverifiedToken: (amount, asset) => `검증되지 않은 토큰 ${asset}의 ${amount} 기본 단위`,
 			warnings: {
-				"platform-fee": (message) => `Jupiter 플랫폼 수수료: ${message}`,
 				"stake-lockup": () => "이 스테이크 계정은 잠겨 있습니다. 잠금이 끝날 때까지 자금을 옮길 수 없습니다",
 				"sighash-single-anyonecanpay": () => "서명한 입력은 같은 번호의 출력에만 묶입니다. 거래의 나머지는 바뀔 수 있습니다",
 				"permit2-witness": () => "이 허가에는 추가 조건(witness)이 있습니다",
@@ -9732,6 +9732,7 @@
 			viaPermit2: " 经 Permit2",
 			viaAllowanceHolder: " 经 AllowanceHolder",
 			receiveMin: (amount, to) => `至少收到 ${amount}，收款地址 ${to}`,
+			platformFee: (bps, account) => `Jupiter 平台费 ${bps} bps，付至代币账户 ${account}`,
 			receiveMinTokenAccount: (amount, tokenAccount) => `至少收到 ${amount} 个代币账户 ${tokenAccount} 所持代币的基本单位`,
 			hyperliquidDeposit: (amount, dex, recipient) => `向你的 Hyperliquid ${dex === "perps" ? "永续" : "现货"}账户 ${recipient} 存入 ${amount}`,
 			hyperliquidFee: (amount) => `Circle 手续费至多 ${amount}`,
@@ -9744,7 +9745,6 @@
 			unknownEvmChain: (chainId) => `EVM 链 ${chainId}`,
 			unverifiedToken: (amount, asset) => `${amount} 个最小单位（未验证代币 ${asset}）`,
 			warnings: {
-				"platform-fee": (message) => `Jupiter 收取平台费 ${message}`,
 				"stake-lockup": () => "该质押账户已锁定：锁定期结束前资金无法转出",
 				"sighash-single-anyonecanpay": () => "已签输入只绑定同序号输出，交易其余部分可被改动",
 				"permit2-witness": () => "此许可附带附加条款（witness）",
@@ -10156,6 +10156,7 @@
 			viaPermit2: " 經 Permit2",
 			viaAllowanceHolder: " 經 AllowanceHolder",
 			receiveMin: (amount, to) => `至少收到 ${amount}，收款位址 ${to}`,
+			platformFee: (bps, account) => `Jupiter 平台費 ${bps} bps，付至代幣帳戶 ${account}`,
 			receiveMinTokenAccount: (amount, tokenAccount) => `至少收到 ${amount} 個代幣帳戶 ${tokenAccount} 所持代幣的最小單位`,
 			hyperliquidDeposit: (amount, dex, recipient) => `向您的 Hyperliquid ${dex === "perps" ? "永續" : "現貨"}帳戶 ${recipient} 存入 ${amount}`,
 			hyperliquidFee: (amount) => `Circle 手續費最多 ${amount}`,
@@ -10168,7 +10169,6 @@
 			unknownEvmChain: (chainId) => `EVM 鏈 ${chainId}`,
 			unverifiedToken: (amount, asset) => `${amount} 個最小單位（未驗證代幣 ${asset}）`,
 			warnings: {
-				"platform-fee": (message) => `Jupiter 收取平台費 ${message}`,
 				"stake-lockup": () => "此質押帳戶已鎖定：鎖定期結束前資金無法轉出",
 				"sighash-single-anyonecanpay": () => "已簽署的輸入只綁定同序號的輸出，交易其餘部分可被更改",
 				"permit2-witness": () => "此許可附帶其他條款（witness）",
@@ -34038,8 +34038,12 @@ zoo`.split("\n"));
 	var u64$3 = getU64Decoder();
 	var startsWith = (data, prefix) => data.length >= prefix.length && prefix.every((b, i) => data[i] === b);
 	var MAX_BPS = 1e4;
-	/** A slippage above 100% has no "minimum received" — such a route is not recognised. */
-	var withinSlippage = (swap) => swap.slippageBps > MAX_BPS ? void 0 : swap;
+	/**
+	* A slippage above 100% has no "minimum received" — such a route is not recognised. A positive
+	* `positiveSlippageBps` skims surplus into the fee account; its effect is not decoded, so such a
+	* route is not recognised either.
+	*/
+	var withinTerms = (swap, positiveSlippageBps) => swap.slippageBps > MAX_BPS || positiveSlippageBps > 0 ? void 0 : swap;
 	/**
 	* `route_v2` / `shared_accounts_route_v2`: the fixed scalar prefix must be exact and the trailing
 	* `route_plan` vector must declare enough remaining bytes (each step is ≥ 5 bytes on the wire). The
@@ -34064,28 +34068,46 @@ zoo`.split("\n"));
 			inAmount: u64$3.decode(data, o),
 			quotedOut: u64$3.decode(data, o + 8),
 			slippageBps: u16$1$1.decode(data, o + 16),
-			platformFeeBps: u16$1$1.decode(data, o + 18)
+			platformFeeBps: u16$1$1.decode(data, o + 18),
+			positiveSlippageBps: u16$1$1.decode(data, o + 20)
 		});
+		const feeAccount = (i, bps) => bps === 0 ? void 0 : accountAt(i);
 		if (startsWith(data, ROUTE_V2)) {
 			if (ix.accountIndices.length < 10 || !planWellFormed(30)) return;
 			const optionalDest = accountAt(7);
-			return withinSlippage(_objectSpread2({
+			const terms = scalars(8);
+			if (terms.platformFeeBps > 0 && ix.accountIndices.length < 11) return;
+			return withinTerms({
 				authority: accountAt(0),
 				sourceMint: accountAt(3),
 				destinationMint: accountAt(4),
+				sourceTokenProgram: accountAt(5),
 				destinationTokenProgram: accountAt(6),
-				destinationAccount: optionalDest === "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4" ? accountAt(2) : optionalDest
-			}, scalars(8)));
+				destinationAccount: optionalDest === "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4" ? accountAt(2) : optionalDest,
+				inAmount: terms.inAmount,
+				quotedOut: terms.quotedOut,
+				slippageBps: terms.slippageBps,
+				platformFeeBps: terms.platformFeeBps,
+				platformFeeAccount: feeAccount(10, terms.platformFeeBps)
+			}, terms.positiveSlippageBps);
 		}
 		if (startsWith(data, SHARED_ROUTE_V2)) {
 			if (ix.accountIndices.length < 12 || !planWellFormed(31)) return;
-			return withinSlippage(_objectSpread2({
+			const terms = scalars(9);
+			if (terms.platformFeeBps > 0 && ix.accountIndices.length < 13) return;
+			return withinTerms({
 				authority: accountAt(1),
 				sourceMint: accountAt(6),
 				destinationMint: accountAt(7),
+				sourceTokenProgram: accountAt(8),
 				destinationTokenProgram: accountAt(9),
-				destinationAccount: accountAt(5)
-			}, scalars(9)));
+				destinationAccount: accountAt(5),
+				inAmount: terms.inAmount,
+				quotedOut: terms.quotedOut,
+				slippageBps: terms.slippageBps,
+				platformFeeBps: terms.platformFeeBps,
+				platformFeeAccount: feeAccount(12, terms.platformFeeBps)
+			}, terms.positiveSlippageBps);
 		}
 	};
 	/** Sysvars the legacy stake account lists carry; post-SIMD-0490 forms omit them. */
@@ -34486,6 +34508,7 @@ zoo`.split("\n"));
 		const staking = [];
 		const warnings = [];
 		const minimumReceived = [];
+		const platformFees = [];
 		const wsolAtas = /* @__PURE__ */ new Set([associatedTokenAddress(signer, WSOL_MINT, PROGRAM_IDS.token), associatedTokenAddress(signer, WSOL_MINT, PROGRAM_IDS.token2022)]);
 		const atas = /* @__PURE__ */ new Map();
 		for (const [mint, token] of Object.entries((_table$request$networ = table[request.network]) !== null && _table$request$networ !== void 0 ? _table$request$networ : {})) for (const tokenProgram of [PROGRAM_IDS.token, PROGRAM_IDS.token2022]) atas.set(associatedTokenAddress(signer, mint, tokenProgram), {
@@ -34520,6 +34543,7 @@ zoo`.split("\n"));
 				});
 			}
 			if (call.kind === "jupiter" && call.jupiter !== void 0) {
+				var _swap$platformFeeAcco;
 				const swap = call.jupiter;
 				hasSwap = true;
 				otherTransfer = true;
@@ -34554,9 +34578,9 @@ zoo`.split("\n"));
 						decimals: buy.decimals
 					})
 				});
-				if (swap.platformFeeBps > 0) warnings.push({
-					kind: "platform-fee",
-					message: `${swap.platformFeeBps} bps`
+				if (swap.platformFeeBps > 0) platformFees.push({
+					bps: swap.platformFeeBps,
+					account: (_swap$platformFeeAcco = swap.platformFeeAccount) !== null && _swap$platformFeeAcco !== void 0 ? _swap$platformFeeAcco : ""
 				});
 			}
 			if (call.kind === "amm-swap" && call.amm !== void 0) {
@@ -34824,7 +34848,7 @@ zoo`.split("\n"));
 			var _call$memoData;
 			return memoDisplay((_call$memoData = call.memoData) !== null && _call$memoData !== void 0 ? _call$memoData : /* @__PURE__ */ new Uint8Array());
 		});
-		return _objectSpread2(_objectSpread2(_objectSpread2(_objectSpread2(_objectSpread2(_objectSpread2({
+		return _objectSpread2(_objectSpread2(_objectSpread2(_objectSpread2(_objectSpread2(_objectSpread2(_objectSpread2({
 			family: "solana",
 			network: request.network,
 			summary,
@@ -34834,7 +34858,7 @@ zoo`.split("\n"));
 				asset: SOLANA_NATIVE_ASSET,
 				amount: fee.toString(10)
 			} }
-		}, memos.length === 0 ? {} : { solana: { memos } }), staking.length === 0 ? {} : { staking }), minimumReceived.length === 0 ? {} : { minimumReceived }), programs.length === 0 ? {} : { programs }), programAuthority.length === 0 ? {} : { programAuthority }), {}, {
+		}, memos.length === 0 ? {} : { solana: { memos } }), staking.length === 0 ? {} : { staking }), minimumReceived.length === 0 ? {} : { minimumReceived }), platformFees.length === 0 ? {} : { platformFees }), programs.length === 0 ? {} : { programs }), programAuthority.length === 0 ? {} : { programAuthority }), {}, {
 			warnings,
 			verifiability
 		}, blind === void 0 ? {} : { blind });
@@ -44977,7 +45001,7 @@ zoo`.split("\n"));
 		description: joinLines([...rendered.lead, ...rendered.detail])
 	});
 	function transactionPrompt(catalog, intent) {
-		var _intent$programs, _intent$warnings, _intent$solana$memos, _intent$solana;
+		var _intent$programs, _intent$warnings, _intent$solana$memos, _intent$solana, _intent$platformFees;
 		const { tron } = intent;
 		const network = intent.network === void 0 ? [] : [catalog.networkLine(networkLabel(catalog, intent.network))];
 		const caveat = intent.blind === "tron-contract" && tron !== void 0 ? [catalog.tronContract(tron.contractType)] : intent.blind === "tron-field" ? [catalog.tronField] : intent.blind === void 0 ? intent.verifiability === "opaque" ? intent.family === "solana" ? [catalog.solanaPrograms(((_intent$programs = intent.programs) !== null && _intent$programs !== void 0 ? _intent$programs : []).join(", ")), catalog.solanaProgramsWarning] : intent.family === "bitcoin" ? [catalog.externalInputs] : [catalog.unverifiedEffects] : intent.verifiability === "partial" ? [catalog.otherOutflows] : [] : intent.family === "solana" && intent.verifiability === "opaque" ? [...intent.blind === "lookup-table-account" ? [catalog.solanaLookupTable] : [], ...intent.programs === void 0 || intent.programs.length === 0 ? [] : [catalog.solanaPrograms(intent.programs.join(", ")), catalog.solanaProgramsWarning]] : [];
@@ -44996,6 +45020,7 @@ zoo`.split("\n"));
 				...(tron === null || tron === void 0 ? void 0 : tron.permissionUpdate) === void 0 ? [] : [catalog.tronTakeover(tronNewKeyAddresses(tron.permissionUpdate))],
 				...programAuthorityLines(catalog, intent),
 				...caveat,
+				...((_intent$platformFees = intent.platformFees) !== null && _intent$platformFees !== void 0 ? _intent$platformFees : []).map((fee) => catalog.platformFee(fee.bps, fee.account === "" ? "?" : fee.account)),
 				...warningLines(catalog, warnings)
 			],
 			detail: [

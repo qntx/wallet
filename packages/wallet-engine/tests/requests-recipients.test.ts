@@ -819,6 +819,7 @@ const INTENT_SLOTS = {
   hyperliquidDeposit: "recipient",
   polymarket: "recipient",
   fiat24: "none",
+  platformFees: "none",
   warnings: "none",
   message: "recipient",
   verifiability: "none",

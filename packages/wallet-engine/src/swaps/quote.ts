@@ -2,15 +2,24 @@ import { base64 } from "@scure/base";
 
 import { ChainError } from "@qntx/wallet-chains";
 import { EVM_NATIVE_ASSET, ZEROX_CHAINS, networkChainId } from "@qntx/wallet-chains/evm";
-import { WSOL_MINT, SOLANA_NATIVE_ASSET } from "@qntx/wallet-chains/solana";
+import {
+  PROGRAM_IDS,
+  WSOL_MINT,
+  SOLANA_NATIVE_ASSET,
+  associatedTokenAddress,
+  decodeJupiterIx,
+} from "@qntx/wallet-chains/solana";
 
 import { gatewayFetch } from "../gateway/client.ts";
 import type { GatewayConfig } from "../gateway/client.ts";
 import { bridgeQuote, parseWith, swapQuote, swapQuoteSolana } from "../gateway/contract/index.ts";
 import { SOLANA_MAINNET, ZEROX_NATIVE_TOKEN } from "../gateway/contract/quotes.ts";
+import type { SolanaRpc } from "../networks/controller.ts";
 import type { AccountRef } from "../transactions/route.ts";
 import type { AcrossBridgeQuote, AcrossBridgeStatus } from "./bridge.ts";
 import type { JupiterSwapQuote, SwapQuote } from "./index.ts";
+import { assertJupiterFee, toAsset } from "./jupiter.ts";
+import type { JupiterFeeConfig } from "./jupiter.ts";
 
 /** `amount` less `bps` basis points, rounded down — the floor a provider's minimum may not go below. */
 const lessBps = (amount: bigint, bps: number): bigint => (amount * BigInt(10_000 - bps)) / 10_000n;
@@ -128,12 +137,18 @@ const fromMint = (mint: string): string => (mint === WSOL_MINT ? SOLANA_NATIVE_A
  * request — mints, in-amount and a threshold within slippage — and `solana-swap` still verifies
  * everything on-chain before signing. `undefined` when the gateway reports no liquidity.
  */
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
+
 export const fetchJupiterQuote = async (
   deps: {
     readonly fetch: typeof globalThis.fetch;
     readonly gateway: GatewayConfig | undefined;
     readonly address: (account: AccountRef, network: string) => Promise<string>;
     readonly now: () => number;
+    /** The network's Solana RPC — reads the fee ATA candidates' existence, nothing else. */
+    readonly solanaRpc: SolanaRpc;
+    /** The host's configured Jupiter platform fee; absent → a fee-bearing swap is refused. */
+    readonly jupiterFee: JupiterFeeConfig | undefined;
   },
   params: {
     readonly account: AccountRef;
@@ -159,6 +174,11 @@ export const fetchJupiterQuote = async (
   url.searchParams.set("amount", amount.toString(10));
   url.searchParams.set("taker", taker);
   url.searchParams.set("slippageBps", String(slippageBps));
+  const feeAccount = await chooseJupiterFeeAccount(deps.solanaRpc, deps.jupiterFee, sell, buy);
+  if (feeAccount !== undefined && deps.jupiterFee !== undefined) {
+    url.searchParams.set("platformFeeBps", String(deps.jupiterFee.bps));
+    url.searchParams.set("feeAccount", feeAccount.account);
+  }
   const res = await gatewayFetch(deps.fetch, deps.gateway)(url, {});
   if (!res.ok) {
     throw new Error(`the quote service returned ${res.status}`);
@@ -186,7 +206,42 @@ export const fetchJupiterQuote = async (
   bound(fromMint(body.outputMint) === buy, "buy token");
   bound(inAmount === amount, "sell amount");
   bound(threshold >= lessBps(outAmount, slippageBps), "minimum");
-  return {
+  /* The swap instruction itself carries the fee terms — decode them off the wire accounts and
+     bind them to what was requested: mints, the fee bps and the exact fee account. */
+  const wireAccounts = body.swap.accounts;
+  const decoded = decodeJupiterIx(
+    {
+      accountIndices: wireAccounts.map((_, i) => i),
+      data: base64.decode(body.swap.data),
+    },
+    { at: (i) => wireAccounts[i]?.address, fromTable: new Set<string>() },
+  );
+  if (decoded === undefined) {
+    throw new ChainError("invalid-request", "the quote's swap instruction is not recognised");
+  }
+  bound(decoded.sourceMint === body.inputMint, "decoded sell mint");
+  bound(decoded.destinationMint === body.outputMint, "decoded buy mint");
+  const requestedBps = feeAccount === undefined ? 0 : (deps.jupiterFee?.bps ?? 0);
+  bound(decoded.platformFeeBps === requestedBps, "platform fee bps");
+  bound(
+    (decoded.platformFeeBps === 0 ? undefined : decoded.platformFeeAccount) === feeAccount?.account,
+    "platform fee account",
+  );
+  /* `amount` is display-only at the quoted price: exact for a sell-mint fee (the user loses
+     exactly inAmount), back-computed from the post-fee outAmount for a buy-mint fee. */
+  const platform =
+    feeAccount === undefined
+      ? undefined
+      : {
+          token: toAsset(feeAccount.mint),
+          amount:
+            feeAccount.side === "sell"
+              ? (inAmount * BigInt(requestedBps)) / 10_000n
+              : (outAmount * BigInt(requestedBps)) / BigInt(10_000 - requestedBps),
+          bps: requestedBps,
+          account: feeAccount.account,
+        };
+  const quote: JupiterSwapQuote = {
     provider: "jupiter",
     network,
     taker,
@@ -199,8 +254,73 @@ export const fetchJupiterQuote = async (
     swap: ix(body.swap),
     cleanup: body.cleanup === null ? undefined : ix(body.cleanup),
     lookupTables: [...body.lookupTables],
+    fees: { platform },
     fetchedAt: deps.now(),
   };
+  assertJupiterFee(
+    quote,
+    decoded.platformFeeBps > 0 && decoded.platformFeeAccount !== undefined
+      ? [{ bps: decoded.platformFeeBps, account: decoded.platformFeeAccount }]
+      : [],
+    deps.jupiterFee,
+  );
+  return quote;
+};
+
+/**
+ * The fee token account a quote request names: the first of the owner's ATAs — buy mint then sell
+ * mint, each under Token then Token-2022 — that exists on chain with that token program as its
+ * owner. None exists → the swap is quoted without a fee (the engine never creates the account; an
+ * account owned by the wrong program would fail on chain, so it is not a candidate either).
+ */
+const chooseJupiterFeeAccount = async (
+  rpc: SolanaRpc,
+  config: JupiterFeeConfig | undefined,
+  sell: string,
+  buy: string,
+): Promise<
+  { readonly account: string; readonly mint: string; readonly side: "sell" | "buy" } | undefined
+> => {
+  if (config === undefined) {
+    return undefined;
+  }
+  const sellMint = toMint(sell);
+  const buyMint = toMint(buy);
+  const candidates = [
+    { mint: buyMint, program: PROGRAM_IDS.token, side: "buy" as const },
+    { mint: buyMint, program: PROGRAM_IDS.token2022, side: "buy" as const },
+    { mint: sellMint, program: PROGRAM_IDS.token, side: "sell" as const },
+    { mint: sellMint, program: PROGRAM_IDS.token2022, side: "sell" as const },
+  ].map((c) => ({
+    mint: c.mint,
+    program: c.program,
+    side: c.side,
+    account: associatedTokenAddress(config.owner, c.mint, c.program),
+  }));
+  const result: unknown = await rpc.call("getMultipleAccounts", [
+    candidates.map((c) => c.account),
+    {
+      encoding: "base64",
+      dataSlice: { offset: 0, length: 0 },
+      commitment: "confirmed",
+    },
+  ]);
+  const value = isObject(result) ? result["value"] : undefined;
+  if (!Array.isArray(value) || value.length !== candidates.length) {
+    throw new ChainError("invalid-request", "the fee account read returned a malformed response");
+  }
+  for (const [i, candidate] of candidates.entries()) {
+    const slot: unknown = value[i];
+    /* A missing account reads null; an existing one's owner must be the program it was derived
+       with — an account under the wrong program would fail on chain, so it is not a candidate. */
+    if (slot === null) {
+      continue;
+    }
+    if (isObject(slot) && slot["owner"] === candidate.program) {
+      return { account: candidate.account, mint: candidate.mint, side: candidate.side };
+    }
+  }
+  return undefined;
 };
 
 /** The deposit status Across reports for an origin transaction — display only. */

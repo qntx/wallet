@@ -62,6 +62,7 @@ export type PromptIntent = Pick<
   | "message"
   | "delegation"
   | "minimumReceived"
+  | "platformFees"
   | "bridge"
   | "hyperliquidDeposit"
   | "fiat24"
@@ -533,6 +534,9 @@ function transactionPrompt(catalog: ChainText, intent: PromptIntent): RenderedPr
         : [catalog.tronTakeover(tronNewKeyAddresses(tron.permissionUpdate))]),
       ...programAuthorityLines(catalog, intent),
       ...caveat,
+      ...(intent.platformFees ?? []).map((fee) =>
+        catalog.platformFee(fee.bps, fee.account === "" ? "?" : fee.account),
+      ),
       ...warningLines(catalog, warnings),
     ],
     detail: [

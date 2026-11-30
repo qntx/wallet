@@ -1252,6 +1252,7 @@ export type EngineOptions = {
         readonly url: string;
     };
     readonly allowLocalhostOrigins?: boolean;
+    readonly jupiterFee?: JupiterFeeConfig;
     readonly setTimer?: (ms: number, fn: () => void) => () => void;
     readonly metaSync?: MetaSyncConfig;
     readonly pushKeys?: PushKeyStore;
@@ -1532,6 +1533,12 @@ export class InvalidTokenError extends Error {
 }
 
 // @public
+export type JupiterFeeConfig = {
+    readonly bps: number;
+    readonly owner: string;
+};
+
+// @public
 export type JupiterInstruction = {
     readonly programId: string;
     readonly accounts: ReadonlyArray<{
@@ -1556,6 +1563,14 @@ export type JupiterSwapQuote = {
     readonly swap: JupiterInstruction;
     readonly cleanup: JupiterInstruction | undefined;
     readonly lookupTables: ReadonlyArray<string>;
+    readonly fees: {
+        readonly platform: {
+            readonly token: string;
+            readonly amount: bigint;
+            readonly bps: number;
+            readonly account: string;
+        } | undefined;
+    };
     readonly fetchedAt: number;
 };
 
@@ -2126,6 +2141,7 @@ type Options = {
     readonly pollMs?: number;
     readonly chains: ReturnType<typeof chains>;
     readonly isWalletIncomplete?: (walletId: string) => boolean;
+    readonly jupiterFee?: JupiterFeeConfig;
 };
 
 // @public (undocumented)

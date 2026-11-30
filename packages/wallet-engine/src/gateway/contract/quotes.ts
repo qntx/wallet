@@ -83,23 +83,44 @@ export type SwapQuoteResponse = z.infer<typeof swapQuoteResponse>;
 /** Base58 public key — Solana mints, program ids, takers and accounts are all 32-byte keys. */
 const base58 = z.string().check(z.regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/));
 
+/**
+ * The hard cap on a Jupiter platform fee in basis points — the same ceiling the gateway applies to
+ * its 0x `swapFeeBps`.
+ */
+export const MAX_JUPITER_FEE_BPS = 1000;
+
 /** Jupiter is mainnet-only — every other Solana CAIP-2 id is a client error. */
 export const SOLANA_MAINNET = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
 
 /** The `swapQuoteSolana` request: an exact-in mint pair for a taker on Solana mainnet. */
-export const swapQuoteSolanaRequest = z.object({
-  network: z.literal(SOLANA_MAINNET),
-  /** The mint sold — `So111…112` for wrapped SOL. */
-  inputMint: base58,
-  /** The mint bought — `So111…112` for wrapped SOL. */
-  outputMint: base58,
-  /** Exact base-unit sell amount, a positive u64 (an SPL amount) as decimal. */
-  amount: positiveAmount(U64_MAX),
-  /** The account the swap settles for. */
-  taker: base58,
-  /** Worst-case slippage in basis points, 1–5000 (a query string, coerced). */
-  slippageBps: z.coerce.number().check(z.int(), z.minimum(1), z.maximum(5000)),
-});
+export const swapQuoteSolanaRequest = z
+  .object({
+    network: z.literal(SOLANA_MAINNET),
+    /** The mint sold — `So111…112` for wrapped SOL. */
+    inputMint: base58,
+    /** The mint bought — `So111…112` for wrapped SOL. */
+    outputMint: base58,
+    /** Exact base-unit sell amount, a positive u64 (an SPL amount) as decimal. */
+    amount: positiveAmount(U64_MAX),
+    /** The account the swap settles for. */
+    taker: base58,
+    /** Worst-case slippage in basis points, 1–5000 (a query string, coerced). */
+    slippageBps: z.coerce.number().check(z.int(), z.minimum(1), z.maximum(5000)),
+    /**
+     * The integrator platform fee in basis points, 1–1000 (a query string, coerced) — requires
+     * `feeAccount`; the engine binds both into the transaction it signs.
+     */
+    platformFeeBps: z.optional(
+      z.coerce.number().check(z.int(), z.minimum(1), z.maximum(MAX_JUPITER_FEE_BPS)),
+    ),
+    /** The token account the platform fee is paid into — required iff `platformFeeBps` is set. */
+    feeAccount: z.optional(base58),
+  })
+  .check(
+    z.refine((q) => (q.platformFeeBps === undefined) === (q.feeAccount === undefined), {
+      error: "platformFeeBps and feeAccount come together",
+    }),
+  );
 
 /** One Solana instruction as the wire carries it — base64 data, plain account flags. */
 export const solanaInstruction = z.object({
