@@ -457,7 +457,7 @@ describe("recovery guards", () => {
     const before = state.progress();
     const completing = state.add(splitB[1]![1]!); // completes group 1 (B) and the mixed set
     expect(completing).toMatchObject({ status: "rejected", reason: "digest" });
-    expect(state.progress()?.groups).toStrictEqual(before?.groups);
+    expect(state.progress()).toStrictEqual(before);
     expect(state.ems()).toBeUndefined();
     // Only the completing share rolled back: group 1 still holds B's member 0 (duplicate on
     // re-entry), and a fresh recovery over split A alone completes with the right EMS.
@@ -481,6 +481,72 @@ describe("recovery guards", () => {
       }
     }
     state.wipe();
+  });
+
+  it("digest: set failure on a share that creates its group removes the group", () => {
+    const emsA = hexToBytes(single.ems);
+    const emsB = emsA.map((byte) => byte ^ 0x3c);
+    const mk = (ems: Uint8Array, seed: number) =>
+      splitEms(
+        {
+          ems,
+          identifier: 100,
+          extendable: true,
+          iterationExponent: 0,
+          groupThreshold: 2,
+          groups: [
+            { threshold: 1, count: 1 },
+            { threshold: 2, count: 2 },
+          ],
+        },
+        seededRandom(seed).random,
+      );
+    const splitA = mk(emsA, 41);
+    const splitB = mk(emsB, 42);
+    const state = new RecoveryState();
+    expect(state.add(splitA[1]![0]!).status).toBe("accepted");
+    expect(state.add(splitA[1]![1]!).status).toBe("accepted");
+    const before = state.progress();
+    expect(state.add(splitB[0]![0]!)).toMatchObject({ status: "rejected", reason: "digest" });
+    expect(state.progress()).toStrictEqual(before);
+    expect(state.ems()).toBeUndefined();
+    const completing = state.add(splitA[0]![0]!);
+    expect(completing).toMatchObject({
+      status: "accepted",
+      progress: { complete: true },
+    });
+    expect(state.ems()?.ems).toStrictEqual(emsA);
+    state.wipe();
+    for (const split of [splitA, splitB]) {
+      for (const group of split) {
+        for (const fields of group) {
+          fields.value.fill(0);
+        }
+      }
+    }
+  });
+
+  it("a threshold-one set accepts its first share already complete", () => {
+    const ems = hexToBytes(single.ems);
+    const split = splitEms(
+      {
+        ems,
+        identifier: 101,
+        extendable: true,
+        iterationExponent: 0,
+        groupThreshold: 1,
+        groups: [{ threshold: 1, count: 1 }],
+      },
+      seededRandom(43).random,
+    );
+    const state = new RecoveryState();
+    expect(state.add(split[0]![0]!)).toMatchObject({
+      status: "accepted",
+      progress: { complete: true },
+    });
+    expect(state.ems()?.ems).toStrictEqual(ems);
+    state.wipe();
+    split[0]![0]!.value.fill(0);
   });
 
   it("surplus: once the set is complete every further share is rejected", () => {

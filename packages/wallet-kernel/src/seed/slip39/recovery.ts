@@ -61,24 +61,23 @@ export class RecoveryState {
   private recoveredEms: Uint8Array | undefined;
 
   /**
-   * Adds one decoded share. The input value is copied; ownership stays with the caller. A share
-   * whose completion of a group or of the set fails the SLIP-39 digest is not added — the state is
-   * unchanged.
+   * Adds one decoded share. The input value is copied; ownership stays with the caller. The state
+   * is unchanged on every rejection.
    */
   add(fields: ShareFields): AddOutcome {
-    const { params } = this;
+    const priorParams = this.params;
     if (
-      params !== undefined &&
-      (fields.identifier !== params.identifier ||
-        fields.extendable !== params.extendable ||
-        fields.iterationExponent !== params.iterationExponent ||
-        fields.groupThreshold !== params.groupThreshold ||
-        fields.groupCount !== params.groupCount ||
-        fields.value.length !== params.length)
+      priorParams !== undefined &&
+      (fields.identifier !== priorParams.identifier ||
+        fields.extendable !== priorParams.extendable ||
+        fields.iterationExponent !== priorParams.iterationExponent ||
+        fields.groupThreshold !== priorParams.groupThreshold ||
+        fields.groupCount !== priorParams.groupCount ||
+        fields.value.length !== priorParams.length)
     ) {
       return { status: "rejected", reason: "mismatch", progress: this.progress() };
     }
-    let group = this.groups.get(fields.groupIndex);
+    const group = this.groups.get(fields.groupIndex);
     if (group !== undefined && fields.memberThreshold !== group.threshold) {
       return { status: "rejected", reason: "mismatch", progress: this.progress() };
     }
@@ -99,22 +98,12 @@ export class RecoveryState {
     }
     if (
       group === undefined &&
-      params !== undefined &&
-      this.completeCount() >= params.groupThreshold
+      priorParams !== undefined &&
+      this.completeCount() >= priorParams.groupThreshold
     ) {
       return { status: "rejected", reason: "surplus", progress: this.progress() };
     }
-    if (group === undefined) {
-      group = {
-        threshold: fields.memberThreshold,
-        members: new Map(),
-        secret: undefined,
-        complete: false,
-        collected: 0,
-      };
-      this.groups.set(fields.groupIndex, group);
-    }
-    this.params ??= {
+    const params = this.params ?? {
       identifier: fields.identifier,
       extendable: fields.extendable,
       iterationExponent: fields.iterationExponent,
@@ -122,27 +111,45 @@ export class RecoveryState {
       groupCount: fields.groupCount,
       length: fields.value.length,
     };
+    const created = group === undefined;
+    const targetGroup: Group = group ?? {
+      threshold: fields.memberThreshold,
+      members: new Map(),
+      secret: undefined,
+      complete: false,
+      collected: 0,
+    };
+    if (created) {
+      this.groups.set(fields.groupIndex, targetGroup);
+    }
     const copy = new Uint8Array(fields.value);
-    group.members.set(fields.memberIndex, copy);
-    group.collected += 1;
-    if (group.members.size >= group.threshold && !group.complete) {
-      if (!this.completeGroup(group)) {
-        group.members.delete(fields.memberIndex);
-        group.collected -= 1;
-        copy.fill(0);
+    targetGroup.members.set(fields.memberIndex, copy);
+    targetGroup.collected += 1;
+    const rollbackDigest = (): void => {
+      targetGroup.members.delete(fields.memberIndex);
+      targetGroup.collected -= 1;
+      copy.fill(0);
+      targetGroup.secret?.fill(0);
+      targetGroup.secret = undefined;
+      targetGroup.complete = false;
+      if (created) {
+        this.groups.delete(fields.groupIndex);
+      }
+    };
+    if (targetGroup.members.size >= targetGroup.threshold && !targetGroup.complete) {
+      if (!this.completeGroup(targetGroup)) {
+        rollbackDigest();
         return { status: "rejected", reason: "digest", progress: this.progress() };
       }
-      if (this.completeCount() >= (this.params?.groupThreshold ?? 0) && !this.completeSet()) {
-        // Roll the share back out: the set rejects it, the group returns to incomplete.
-        group.members.delete(fields.memberIndex);
-        group.collected -= 1;
-        copy.fill(0);
-        group.secret?.fill(0);
-        group.secret = undefined;
-        group.complete = false;
+      if (
+        this.completeCount() >= params.groupThreshold &&
+        !this.completeSet(params.groupThreshold)
+      ) {
+        rollbackDigest();
         return { status: "rejected", reason: "digest", progress: this.progress() };
       }
     }
+    this.params = params;
     const progress = this.progress();
     if (progress === undefined) {
       throw new KernelError("integrity", "accepted share without recovery parameters");
@@ -176,18 +183,18 @@ export class RecoveryState {
   }
 
   /** Runs the group-level recovery once GT groups are complete; false when the digest fails. */
-  private completeSet(): boolean {
+  private completeSet(groupThreshold: number): boolean {
     const complete = [...this.groups.entries()]
       .filter(([, group]) => group.complete)
       .sort(([a], [b]) => a - b)
-      .slice(0, this.params?.groupThreshold ?? 0);
+      .slice(0, groupThreshold);
     const shares = complete.map(([x, group]) => {
       if (group.secret === undefined) {
         throw new KernelError("integrity", "complete group without a recovered secret");
       }
       return { x, y: group.secret };
     });
-    const ems = recoverSecret(this.params?.groupThreshold ?? 0, shares);
+    const ems = recoverSecret(groupThreshold, shares);
     if (ems === undefined) {
       return false;
     }
