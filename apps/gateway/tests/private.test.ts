@@ -11,7 +11,7 @@ import {
 import { FLASHBOTS_PRIVATE, MEVBLOCKER_PRIVATE } from "../src/providers/private.ts";
 import type { BudgetDecision, GatewayNetwork, ProviderBudget } from "../src/types.ts";
 import { SEPOLIA, call, fakeFetch, gateway, headers, post, rpcFailure, rpcOk } from "./helpers.ts";
-import type { Upstream } from "./helpers.ts";
+import type { Upstream, UpstreamCall } from "./helpers.ts";
 
 const ETH = "eip155:1";
 const HASH = `0x${"ab".repeat(32)}`;
@@ -50,6 +50,96 @@ const privateGateway = (handlers: Record<string, Upstream>, budget?: ProviderBud
   });
   return { app, up, logs };
 };
+
+const isProbe = (call: UpstreamCall): boolean => call.body.includes('"method":"eth_chainId"');
+
+/** Hangs every transaction send; probe-shaped calls get the scripted answer instead. */
+const hangSendBut =
+  (probe: Upstream): Upstream =>
+  // oxlint-disable-next-line typescript/promise-function-async -- hangs by design
+  (call, signal) =>
+    isProbe(call) ? probe(call, signal) : new Promise<Response>(() => {});
+
+const resetMidBody = (): Response =>
+  new Response(
+    new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{"jsonrpc":"2.0",'));
+        controller.error(new TypeError("connection reset"));
+      },
+    }),
+  );
+
+const POST_DELIVERY_FAILURES: ReadonlyArray<readonly [string, Upstream]> = [
+  [
+    "a 500 with a JSON-RPC error body",
+    () =>
+      Response.json(
+        { jsonrpc: "2.0", id: 1, error: { code: -32000, message: "x" } },
+        { status: 500 },
+      ),
+  ],
+  ["a 502 with a JSON body", () => Response.json({ error: "bad-gateway" }, { status: 502 })],
+  [
+    "a 503 whose body mimics the gateway's own refusal",
+    () =>
+      new Response('{"error":"unavailable"}', {
+        status: 503,
+        headers: { "content-type": "application/json" },
+      }),
+  ],
+  ["a 504 with a JSON body", () => Response.json({ error: "gateway-timeout" }, { status: 504 })],
+  [
+    "a connection reset after the request was written",
+    (call) => {
+      JSON.parse(call.body);
+      throw new TypeError("connection reset");
+    },
+  ],
+  ["a connection reset mid-body", () => resetMidBody()],
+  ["a 200 body over the send cap", () => new Response("0".repeat(64 * 1024 + 1))],
+  ["a timeout with the probe answering", hangSendBut(() => rpcOk("0x1"))],
+  [
+    "a timeout with the probe failing",
+    hangSendBut(() => {
+      throw new TypeError("connection reset");
+    }),
+  ],
+];
+
+type FakeFetch = ReturnType<typeof fakeFetch>;
+type Position = {
+  readonly suffix: string;
+  readonly handlers: (failure: Upstream) => Record<string, Upstream>;
+  readonly expectBackup: (up: FakeFetch) => void;
+};
+
+const POSITIONS: ReadonlyArray<Position> = [
+  {
+    suffix: "when Flashbots answers it",
+    handlers: (failure) => ({ [FLASHBOTS_PRIVATE.url]: failure }),
+    expectBackup: (up) => {
+      expect(up.callsTo(MEVBLOCKER_PRIVATE.url)).toHaveLength(0);
+    },
+  },
+  {
+    suffix: "when MEV Blocker answers it after a Flashbots refusal",
+    handlers: (failure) => ({
+      [FLASHBOTS_PRIVATE.url]: () => new Response("refused", { status: 403 }),
+      [MEVBLOCKER_PRIVATE.url]: failure,
+    }),
+    expectBackup: (up) => {
+      const sends = up
+        .callsTo(MEVBLOCKER_PRIVATE.url)
+        .filter((call) => call.body.includes('"method":"eth_sendRawTransaction"'));
+      expect(sends).toHaveLength(1);
+    },
+  },
+];
+
+const POST_DELIVERY_CASES = POST_DELIVERY_FAILURES.flatMap(([label, failure]) =>
+  POSITIONS.map((position) => [`${label} ${position.suffix}`, failure, position] as const),
+);
 
 const send = () => post(call("eth_sendRawTransaction", [RAW]));
 const status = (relay?: string) =>
@@ -151,6 +241,49 @@ describe("private broadcast routes", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it.each(POST_DELIVERY_CASES)(
+    "answers 502 outcome-unknown after %s",
+    async (_label, failure, position) => {
+      vi.useFakeTimers();
+      try {
+        const { app, up } = privateGateway(position.handlers(failure));
+        const pending = app.request(privateSendPath(ETH), send());
+        await vi.advanceTimersByTimeAsync(21_000);
+        const res = await pending;
+        expect(res.status).toBe(502);
+        await expect(res.json()).resolves.toStrictEqual({ error: "outcome-unknown" });
+        position.expectBackup(up);
+        expect(up.callsTo("https://public.test")).toHaveLength(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it("answers 400 for a relay 413 and never calls the backup", async () => {
+    const { app, up } = privateGateway({
+      [FLASHBOTS_PRIVATE.url]: () => new Response("too large", { status: 413 }),
+    });
+    const res = await app.request(privateSendPath(ETH), send());
+    expect(res.status).toBe(400);
+    await expect(res.json()).resolves.toStrictEqual({ error: "invalid-request" });
+    expect(up.callsTo(MEVBLOCKER_PRIVATE.url)).toHaveLength(0);
+    expect(up.callsTo("https://public.test")).toHaveLength(0);
+  });
+
+  it("answers 502 when a failover relay may have the bytes after a Flashbots 429", async () => {
+    const { app, up } = privateGateway({
+      [FLASHBOTS_PRIVATE.url]: () => new Response("throttled", { status: 429 }),
+      [MEVBLOCKER_PRIVATE.url]: () => new Response("down", { status: 500 }),
+    });
+    const res = await app.request(privateSendPath(ETH), send());
+    expect(res.status).toBe(502);
+    await expect(res.json()).resolves.toStrictEqual({ error: "outcome-unknown" });
+    expect(up.callsTo(FLASHBOTS_PRIVATE.url)).toHaveLength(1);
+    expect(up.callsTo(MEVBLOCKER_PRIVATE.url)).toHaveLength(1);
+    expect(up.callsTo("https://public.test")).toHaveLength(0);
   });
 
   it("answers 503 when every relay refuses", async () => {
