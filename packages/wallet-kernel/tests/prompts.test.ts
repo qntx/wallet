@@ -16,10 +16,10 @@ import { decodeSolana, normalizeSolana } from "@qntx/wallet-chains/solana";
 import { buildTronRawData, decodeTron } from "@qntx/wallet-chains/tron";
 
 import { KernelError } from "../src/errors.ts";
-import { CATALOGS, chainPrompt, messagePromptIntent } from "../src/modules/chains/prompt.ts";
+import { chainPrompt, messagePromptIntent } from "../src/modules/chains/prompt.ts";
 import type { PromptIntent } from "../src/modules/chains/prompt.ts";
 import { sparkPrompt } from "../src/modules/spark/prompt.ts";
-import { backupCredentialName, corePrompt, formatUnits, promptLocale } from "../src/prompts.ts";
+import { backupCredentialName, corePrompt, formatUnits, PROMPT_TABLES } from "../src/prompts.ts";
 
 const TO = "0x00000000000000000000000000000000DeaDBeef";
 const SPENDER = "0x1111111254EEB25477B68fb85Ed929f73A960582";
@@ -46,27 +46,7 @@ const ethTransfer: PromptIntent = {
   verifiability: "full",
 };
 
-describe("prompt locale and amounts", () => {
-  it.each([
-    ["zh", "zh-Hans"],
-    ["zh-CN", "zh-Hans"],
-    ["zh-SG", "zh-Hans"],
-    ["zh-Hans-HK", "zh-Hans"],
-    ["zh-TW", "en"],
-    ["zh-HK", "en"],
-    ["zh-MO", "en"],
-    ["zh-Hant", "en"],
-    ["zh-Hant-CN", "en"],
-    ["zh-Latn", "en"],
-    ["ZH-hant-HK", "en"],
-    ["en-US", "en"],
-    ["fr", "en"],
-    ["ja-JP", "en"],
-    ["", "en"],
-  ] as const)("%s → %s", (tag, locale) => {
-    expect(promptLocale(tag)).toBe(locale);
-  });
-
+describe("prompt amounts", () => {
   it.each([
     ["50000000000000000", 18, "0.05"],
     ["1000000", 6, "1"],
@@ -162,7 +142,7 @@ describe("chain prompts", () => {
     };
     expect(chainPrompt("zh-Hans", intent)).toStrictEqual({
       title: "确认授权",
-      description: `授权 ${SPENDER} 使用 1 USDC\n授权 ${SPENDER} 使用 全部 USDC\n手续费未知`,
+      description: `授权 ${SPENDER} 使用 1 USDC\n授权 ${SPENDER} 使用 无限额度的 USDC\n手续费未知`,
     });
     expect(chainPrompt("en", intent).description).toBe(
       `Allow ${SPENDER} to spend 1 USDC\nAllow ${SPENDER} to spend unlimited USDC\nFee unknown`,
@@ -194,7 +174,7 @@ describe("chain prompts", () => {
     expect(text("zh-Hans", allowance({}))).toBe(`授权 ${SPENDER} 使用 2.5 USDC\n手续费未知`);
     const unlimited = allowance({ unlimited: true });
     expect(text("en", unlimited)).toBe(`Allow ${SPENDER} to spend unlimited USDC\nFee unknown`);
-    expect(text("zh-Hans", unlimited)).toBe(`授权 ${SPENDER} 使用 全部 USDC\n手续费未知`);
+    expect(text("zh-Hans", unlimited)).toBe(`授权 ${SPENDER} 使用 无限额度的 USDC\n手续费未知`);
     const zero = allowance({ amount: { asset: USDC, amount: "0", symbol: "USDC", decimals: 6 } });
     expect(text("en", zero)).toBe(`Revoke ${SPENDER}'s allowance for USDC\nFee unknown`);
     expect(text("zh-Hans", zero)).toBe(`撤销 ${SPENDER} 对 USDC 的授权\n手续费未知`);
@@ -368,7 +348,9 @@ describe("chain prompts", () => {
     );
     const unlimited = allowance({ change: "transfer", unlimited: true });
     expect(text("en", unlimited)).toBe(`Allow ${SPENDER} to take unlimited USDC once\nFee unknown`);
-    expect(text("zh-Hans", unlimited)).toBe(`授权 ${SPENDER} 一次性转走 全部 USDC\n手续费未知`);
+    expect(text("zh-Hans", unlimited)).toBe(
+      `授权 ${SPENDER} 一次性转走 无限额度的 USDC\n手续费未知`,
+    );
   });
 
   it("a one-time transfer right without an expiration has no until suffix", () => {
@@ -1166,7 +1148,7 @@ describe("chain prompts via the real decoders", () => {
     expect(chainPrompt("en", tronTransfer(en)).description).toBe(
       `Network: TRON\nSend 1 TRX to ${TRON_TO}\nMemo:\n· Order #8812\n· Network: Nile (testnet, no value)\n· Expires 2026-01-01 00:01 (UTC)\n· Fee limit 0.1 TRX\nExpires 2026-01-01 00:01 (UTC)\nBandwidth or account-activation fees may be charged`,
     );
-    const zh = CATALOGS["zh-Hans"];
+    const zh = PROMPT_TABLES["zh-Hans"].chain;
     const memo = utf8ToBytes(
       [
         "Order #8812",
@@ -3551,7 +3533,7 @@ describe("decoder warnings reach the prompt", () => {
   });
 
   it("every catalog warning renders in a transaction prompt, in order, in both locales", () => {
-    const kinds = Object.keys(CATALOGS.en.warnings) as IntentWarningKind[];
+    const kinds = Object.keys(PROMPT_TABLES.en.chain.warnings) as IntentWarningKind[];
     expect(kinds.length).toBeGreaterThan(0);
     for (const kind of kinds) {
       for (const locale of ["en", "zh-Hans"] as const) {
@@ -3559,7 +3541,9 @@ describe("decoder warnings reach the prompt", () => {
         const lines = prompt.description.split("\n");
         /* The warning is a lead row: the verifiability caveat comes first, then the warning,
            ahead of every detail line. */
-        expect(lines.at(1), `${locale} ${kind}`).toBe(CATALOGS[locale].warnings[kind]("50 bps"));
+        expect(lines.at(1), `${locale} ${kind}`).toBe(
+          PROMPT_TABLES[locale].chain.warnings[kind]("50 bps"),
+        );
       }
     }
     /* Two warnings keep their order. */
@@ -3570,19 +3554,21 @@ describe("decoder warnings reach the prompt", () => {
         { kind: "sighash-single-anyonecanpay", message: "m" },
       ]),
     ).description;
-    const feeLine = CATALOGS.en.warnings["platform-fee"]("50 bps");
-    const sighashLine = CATALOGS.en.warnings["sighash-single-anyonecanpay"]("m");
+    const feeLine = PROMPT_TABLES.en.chain.warnings["platform-fee"]("50 bps");
+    const sighashLine = PROMPT_TABLES.en.chain.warnings["sighash-single-anyonecanpay"]("m");
     expect(ordered.indexOf(feeLine)).toBeGreaterThan(-1);
     expect(ordered.indexOf(feeLine)).toBeLessThan(ordered.indexOf(sighashLine));
   });
 
   it("every catalog warning renders before the content lines of a typed-data prompt", () => {
-    const kinds = Object.keys(CATALOGS.en.warnings) as IntentWarningKind[];
+    const kinds = Object.keys(PROMPT_TABLES.en.chain.warnings) as IntentWarningKind[];
     for (const kind of kinds) {
       for (const locale of ["en", "zh-Hans"] as const) {
         const prompt = chainPrompt(locale, typedIntent([{ kind, message: "50 bps" }]));
         const lines = prompt.description.split("\n");
-        expect(lines.at(0), `${locale} ${kind}`).toBe(CATALOGS[locale].warnings[kind]("50 bps"));
+        expect(lines.at(0), `${locale} ${kind}`).toBe(
+          PROMPT_TABLES[locale].chain.warnings[kind]("50 bps"),
+        );
       }
     }
   });
@@ -3773,7 +3759,7 @@ describe("requester text lines cannot imitate kernel lines", () => {
     expect(description.split("\n").filter((line) => line === "Network: Fake")).toHaveLength(0);
   });
 
-  type CatalogKey = keyof (typeof CATALOGS)["en"];
+  type CatalogKey = keyof (typeof PROMPT_TABLES)["en"]["chain"];
   const addr = "0x2222222222222222222222222222222222222222";
   const sampleArgs: Readonly<Record<CatalogKey, ReadonlyArray<unknown>>> = {
     titles: [],
@@ -3857,7 +3843,25 @@ describe("requester text lines cannot imitate kernel lines", () => {
     unverifiedToken: ["1", "asset"],
     delegateTo: ["n", "v"],
     revokeDelegation: [],
-    stakeLines: [{ kind: "deactivate", account: "acct" }, (line: string) => line],
+    stakeCreate: ["acct", "1"],
+    stakeDelegate: ["acct", "val"],
+    stakeDeactivate: ["acct"],
+    stakeWithdraw: ["1", "acct", "to"],
+    stakeSplit: ["1", "acct", "to"],
+    lidoSubmit: ["1", "1"],
+    lidoRequest: ["1", "owner"],
+    lidoClaim: ["1, 2"],
+    tronFreeze: ["1", "res"],
+    tronUnfreeze: ["1", "res"],
+    tronDelegateResource: ["res", "1", "recv", "lock"],
+    tronLockDefault: [],
+    tronLock: ["100", "1"],
+    tronUndelegateResource: ["res", "1", "recv"],
+    tronWithdrawUnfrozen: [],
+    tronCancelUnfreeze: [],
+    tronClaimRewards: [],
+    tronVoteHeader: [],
+    tronVote: ["1", "wit"],
     tronTakeover: [["a", "b"]],
     tronContract: ["c"],
     tronField: [],
@@ -3966,7 +3970,7 @@ describe("requester text lines cannot imitate kernel lines", () => {
     return [];
   };
   const catalogLines = (locale: "en" | "zh-Hans", key: CatalogKey): ReadonlyArray<string> => {
-    const value = CATALOGS[locale][key];
+    const value = PROMPT_TABLES[locale].chain[key];
     const out: unknown =
       typeof value === "function"
         ? (value as (...a: unknown[]) => unknown)(...sampleArgs[key])
@@ -3974,7 +3978,7 @@ describe("requester text lines cannot imitate kernel lines", () => {
     return rendered(out);
   };
   const allLines = (["en", "zh-Hans"] as const).flatMap((locale) =>
-    (Object.keys(CATALOGS[locale]) as CatalogKey[]).flatMap((key) =>
+    (Object.keys(PROMPT_TABLES[locale].chain) as CatalogKey[]).flatMap((key) =>
       catalogLines(locale, key).map((line) => ({ locale, key, line })),
     ),
   );

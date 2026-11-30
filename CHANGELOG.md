@@ -9,8 +9,29 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ## [Unreleased]
 
+### Breaking changes
+
+- Kernel prompts: a `zh-TW`, `zh-HK`, `zh-MO` or `zh-Hant` device now gets Traditional-Chinese
+  prompts instead of English, and `ja`, `ko`, `es` devices get their language. zh-Hans wording
+  changes: an unlimited approval reads `无限额度的 <asset>` (was `全部 <asset>`), the Hyperliquid
+  perps deposit says 永续, a bridge deadline carries （UTC）, the TRON unstake row names the
+  network waiting period, the generic card tap names the qntx card, and the `create` verification
+  reads 验证身份以用本设备保护钱包.
+- `@qntx/wallet-engine`: `PolymarketFundingOutcome` is renamed `PolymarketActionOutcome` and
+  `fund.deposit`'s return is the `PolymarketDeposit` union above — narrow on `kind` before reading
+  `requestId`/`outcome`. (MIGRATION §43)
+
 ### Added
 
+- Kernel prompts in Traditional Chinese (`zh-Hant`), Japanese (`ja`), Korean (`ko`) and Spanish
+  (`es`) alongside `en` and `zh-Hans`: every verification prompt, signing prompt row, card reader
+  text, secure-input label and session approval. The host's BCP-47 tag negotiates kernel-side —
+  Chinese by script (`Hans`/`Hant`) or, without one, by region (TW/HK/MO → `zh-Hant`), every other
+  tag by its primary language (`es-MX` → `es`), anything else `en`. Each locale is one table in
+  `packages/wallet-kernel/src/locales/` typed against the same `PromptTable`, so every key exists
+  in every locale; tests assert placeholder parity, protected tickers/units, row parity and
+  platform bounds for every locale and the per-locale glossary (`locales/glossary.json`).
+  `vectors/prompts/locales.json` snapshots every prompt in every locale.
 - `@qntx/wallet-engine`: Polymarket collateral ramps and position close-out. `fund.deposit`
   accepts `asset: "USDC.e" | "USDC"` besides the default `"pUSD"` and wraps through the
   CollateralOnramp; `fund.withdraw` accepts the same assets and pays out unwrapped through the
@@ -28,9 +49,9 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   balances like every listed token.
 - `@qntx/wallet-chains`: a protocol-family decoder for the Polymarket collateral ramps, CTF
   collateral adapters and V2 Router — wrap/unwrap/redeem/merge calls decode with a `polymarket`
-  intent on `DisplayIntent`, kernel prompts in en/zh-Hans, the `polymarket-function` blind reason
-  for off-shape calls of the pinned contracts, and a new kernel-budget unit
-  (`polymarket call decoder`).
+  intent on `DisplayIntent`, kernel prompts in every prompt locale, the `polymarket-function` blind
+  reason for off-shape calls of the pinned contracts, and a new kernel-budget unit (`polymarket call
+  decoder`).
 
 ### Changed
 
@@ -41,12 +62,6 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   `{ kind: "approval-required" }` (exact-amount approval, or the zero reset a short non-zero
   allowance forces first) — so a USDC.e/USDC deposit surfaces its approval step explicitly.
   (MIGRATION §43)
-
-### Breaking changes
-
-- `@qntx/wallet-engine`: `PolymarketFundingOutcome` is renamed `PolymarketActionOutcome` and
-  `fund.deposit`'s return is the `PolymarketDeposit` union above — narrow on `kind` before reading
-  `requestId`/`outcome`. (MIGRATION §43)
 
 ## [0.15.0] - 2026-11-30
 

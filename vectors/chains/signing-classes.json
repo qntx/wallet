@@ -1853,7 +1853,7 @@
         },
         "zh-Hans": {
           "title": "确认账户授权",
-          "description": "应用：Aave Ethereum Variable Debt USDC\n网络：Ethereum\n验证合约 0x72E95b8931767C79bA4EeE721354d6E99a61D004\n类型：DelegationWithSig\n允许 0x00000000000000000000000000000000000BAd00 以你的 Aave 信用借入最多 全部 USDC：债务由你承担，以你的抵押品担保\n此签名在 2030-03-17 17:46（UTC）前可被使用"
+          "description": "应用：Aave Ethereum Variable Debt USDC\n网络：Ethereum\n验证合约 0x72E95b8931767C79bA4EeE721354d6E99a61D004\n类型：DelegationWithSig\n允许 0x00000000000000000000000000000000000BAd00 以你的 Aave 信用借入最多 无限额度的 USDC：债务由你承担，以你的抵押品担保\n此签名在 2030-03-17 17:46（UTC）前可被使用"
         }
       }
     },
@@ -5130,7 +5130,7 @@
         },
         "zh-Hans": {
           "title": "确认转账",
-          "description": "可能还有其他转出\n网络：Arbitrum One\n发送 5 USDC 到 0x28b5a0e9C621a5BadaA536219b3a228C8168cf5d\n向你的 Hyperliquid 合约账户 0x2222222222222222222222222222222222222222 存入 5 USDC\nCircle 手续费至多 0.2 USDC\n最高手续费 0.000196608 ETH"
+          "description": "可能还有其他转出\n网络：Arbitrum One\n发送 5 USDC 到 0x28b5a0e9C621a5BadaA536219b3a228C8168cf5d\n向你的 Hyperliquid 永续账户 0x2222222222222222222222222222222222222222 存入 5 USDC\nCircle 手续费至多 0.2 USDC\n最高手续费 0.000196608 ETH"
         }
       }
     },
@@ -5363,7 +5363,7 @@
         },
         "zh-Hans": {
           "title": "确认授权",
-          "description": "可能还有其他转出\n网络：TRON\n授权 THRF3GuPnvvPzKoaT8pJex5XHmo8NNbCb3 使用 全部 USDT\n2026-01-01 00:01（UTC）后失效\n能量费上限 30 TRX；另可能扣除带宽费"
+          "description": "可能还有其他转出\n网络：TRON\n授权 THRF3GuPnvvPzKoaT8pJex5XHmo8NNbCb3 使用 无限额度的 USDT\n2026-01-01 00:01（UTC）后失效\n能量费上限 30 TRX；另可能扣除带宽费"
         }
       }
     },
@@ -5503,7 +5503,7 @@
         },
         "zh-Hans": {
           "title": "确认质押",
-          "description": "网络：TRON\n解除质押能量的 1 TRX，等待期结束后可提取\n2026-01-01 00:01（UTC）后失效\n可能扣除带宽费或账户激活费"
+          "description": "网络：TRON\n解除质押能量的 1 TRX，网络等待期结束后可提取\n2026-01-01 00:01（UTC）后失效\n可能扣除带宽费或账户激活费"
         }
       }
     },

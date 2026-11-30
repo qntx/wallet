@@ -1249,7 +1249,7 @@ const cases: VectorCase[] = [
       "Confirm account authorization",
       "确认账户授权",
       `App: Aave Ethereum Variable Debt USDC\n${net}\nVerifying contract ${AAVE_USDC_DEBT}\nType: DelegationWithSig\nLet ${OTHER} borrow up to unlimited USDC on your Aave credit: you owe the debt and your collateral backs it\nThis signature can be used until 2030-03-17 17:46 (UTC)`,
-      `应用：Aave Ethereum Variable Debt USDC\n${netZh}\n验证合约 ${AAVE_USDC_DEBT}\n类型：DelegationWithSig\n允许 ${OTHER} 以你的 Aave 信用借入最多 全部 USDC：债务由你承担，以你的抵押品担保\n此签名在 2030-03-17 17:46（UTC）前可被使用`,
+      `应用：Aave Ethereum Variable Debt USDC\n${netZh}\n验证合约 ${AAVE_USDC_DEBT}\n类型：DelegationWithSig\n允许 ${OTHER} 以你的 Aave 信用借入最多 无限额度的 USDC：债务由你承担，以你的抵押品担保\n此签名在 2030-03-17 17:46（UTC）前可被使用`,
     ),
   },
   {
@@ -2344,7 +2344,7 @@ const cases: VectorCase[] = [
       "Confirm transfer",
       "确认转账",
       `There may be other outflows\n${netArb}\nSend 5 USDC to ${CCTP_MESSENGER}\nDeposit 5 USDC to your Hyperliquid perps account ${SIGNER}\nCircle fee at most 0.2 USDC\n${fee}`,
-      `可能还有其他转出\n${netArbZh}\n发送 5 USDC 到 ${CCTP_MESSENGER}\n向你的 Hyperliquid 合约账户 ${SIGNER} 存入 5 USDC\nCircle 手续费至多 0.2 USDC\n${feeZh}`,
+      `可能还有其他转出\n${netArbZh}\n发送 5 USDC 到 ${CCTP_MESSENGER}\n向你的 Hyperliquid 永续账户 ${SIGNER} 存入 5 USDC\nCircle 手续费至多 0.2 USDC\n${feeZh}`,
     ),
   },
   {
@@ -2493,7 +2493,7 @@ const TRON_TX_EXPECTED: Readonly<
       "zh-Hans": {
         title: "确认授权",
         description:
-          "可能还有其他转出\n网络：TRON\n授权 THRF3GuPnvvPzKoaT8pJex5XHmo8NNbCb3 使用 全部 USDT\n2026-01-01 00:01（UTC）后失效\n能量费上限 30 TRX；另可能扣除带宽费",
+          "可能还有其他转出\n网络：TRON\n授权 THRF3GuPnvvPzKoaT8pJex5XHmo8NNbCb3 使用 无限额度的 USDT\n2026-01-01 00:01（UTC）后失效\n能量费上限 30 TRX；另可能扣除带宽费",
       },
     },
   },
@@ -2573,7 +2573,7 @@ const TRON_TX_EXPECTED: Readonly<
       "zh-Hans": {
         title: "确认质押",
         description:
-          "网络：TRON\n解除质押能量的 1 TRX，等待期结束后可提取\n2026-01-01 00:01（UTC）后失效\n可能扣除带宽费或账户激活费",
+          "网络：TRON\n解除质押能量的 1 TRX，网络等待期结束后可提取\n2026-01-01 00:01（UTC）后失效\n可能扣除带宽费或账户激活费",
       },
     },
   },

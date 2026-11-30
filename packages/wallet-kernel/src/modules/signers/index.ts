@@ -36,7 +36,7 @@ import type { Pin, PinnedKeys } from "../../derive/pinned.ts";
 import { KernelError } from "../../errors.ts";
 import type { KeystorePrompt, KernelPlatform } from "../../platform.ts";
 import { PROMPT_BOUNDS, codePoints, hardwarePrompt, promptLocale } from "../../prompts.ts";
-import type { PromptBound } from "../../prompts.ts";
+import type { PromptBound, PromptLocale } from "../../prompts.ts";
 import { wipe } from "../../secret/secret.ts";
 import type { StoredRecord } from "../../vault/store.ts";
 import type { OpenedRecord } from "../../vault/vault.ts";
@@ -222,7 +222,7 @@ const shrinkBound = (bound: PromptBound, line: string): PromptBound => ({
  */
 const devicePrompt = (
   base: KeystorePrompt,
-  locale: "zh-Hans" | "en",
+  locale: PromptLocale,
   display: DeviceDisplay,
   device: HardwareDevice,
 ): KeystorePrompt => ({

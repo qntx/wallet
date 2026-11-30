@@ -321,6 +321,19 @@ for (const group of [
   }
   console.log(`    ${group.padEnd(24)} ${String(bytes).padStart(7)} B`);
 }
+const LOCALES_MODULE = "packages/wallet-kernel/src/locales/";
+for (const file of readdirSync(resolve(ROOT, LOCALES_MODULE)).toSorted()) {
+  if (!file.endsWith(".ts")) {
+    continue;
+  }
+  let bytes = 0;
+  for (const [id, renderedLength] of full.rendered) {
+    if (id === `${LOCALES_MODULE}${file}`) {
+      bytes += renderedLength;
+    }
+  }
+  console.log(`  locale ${file.padEnd(20)} ${String(bytes).padStart(7)} B`);
+}
 console.log(
   "note: prompt rows for hyperliquid/polymarket inside modules/chains/prompt.ts share a file with core rows and are not attributed.",
 );
