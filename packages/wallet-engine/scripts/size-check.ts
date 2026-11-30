@@ -136,11 +136,13 @@ const ENTRIES: ReadonlyArray<Entry> = [
   {
     name: "apps-polymarket",
     source: "src/apps/polymarket/index.ts",
-    /* Measured 40576 B: the full Polymarket client (markets, account, L2 signing + credential
-       store, orders, relayer, enable, live market + user channels, funding) incl. viem hashing,
-       the order-corrections channel with defensive cancels, and the on-chain deposit-wallet
-       verification. */
-    budget: 42 * 1024,
+    /* Measured 44311 B (40576 before the collateral ramps, redeem/merge, the relay record and
+       the corroborated chain reads — all on a hand-rolled ABI codec, viem's function codec stays
+       out): the full Polymarket client (markets, account, L2 signing + credential store, orders,
+       relayer, enable, live market + user channels, funding, positions) incl. viem hashing, the
+       order-corrections channel with defensive cancels, and the on-chain deposit-wallet
+       verification. Raised from 42 KiB in the collateral/redeem PR — flagged for the owner. */
+    budget: 45 * 1024,
     external: ["@qntx/wallet", "@qntx/wallet/chains", "@qntx/wallet/sessions"],
     forbidden: ["@nktkas/hyperliquid", "api.hyperliquid", "@qntx/fiat24", "api.fiat24"],
   },
