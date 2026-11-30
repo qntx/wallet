@@ -29,7 +29,6 @@ import {
   VERIFY,
   createHostedEngine,
   createHostedWallet,
-  returnStaticDeposits,
   returnSpark,
   returnBitcoin,
   prepareWholeCoin,
@@ -594,9 +593,6 @@ describe.skipIf(!HOSTED)("hosted spark static deposits", () => {
             await engine.assets.refreshBitcoinGroup({ walletId, groupIndex: 0 }, l1),
           );
         });
-        await bestEffort("return static deposits", async () =>
-          returnStaticDeposits(engine, ref, funderStaticAddress),
-        );
         await bestEffort("return spark", async () => returnSpark(wallet, ref, funderIdentity));
         console.log("esplora traffic:", esploraTraffic());
         await bestEffort("engine unsubscribe", () => engine.unsubscribe());

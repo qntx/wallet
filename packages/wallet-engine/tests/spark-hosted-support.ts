@@ -477,9 +477,30 @@ export async function returnSpark(
   try {
     for (let round = 0; round < 2; round += 1) {
       let claimFailed = false;
+      // Static deposits the engine never claimed would otherwise die with the wallet.
+      for (const utxo of await client.deposits.staticUtxos().catch(() => [])) {
+        try {
+          const claim = await client.deposits.claimStatic({
+            txid: utxo.txid,
+            vout: utxo.vout,
+            maxFeeSats: 5000,
+            rawTx: await esploraRawTx(utxo.txid),
+          });
+          console.log("claimed static deposit for return:", {
+            outpoint: `${utxo.txid}:${String(utxo.vout)}`,
+            credit: claim.creditAmountSats,
+          });
+        } catch (error) {
+          claimFailed = true;
+          console.log("static deposit claim for return failed:", {
+            outpoint: `${utxo.txid}:${String(utxo.vout)}`,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
       try {
         const pending = await client.transfers.claimPending();
-        claimFailed = pending.failures.length > 0;
+        claimFailed ||= pending.failures.length > 0;
       } catch {
         claimFailed = true;
       }
@@ -519,33 +540,6 @@ export async function prepareWholeCoin(
   const fee = "fee" in probe.display ? Number(probe.display.fee?.max.amount ?? "0") : 0;
   engine.requests.reject(probe.id);
   return prepare(valueSats - fee);
-}
-
-/** Refunds every static deposit the engine currently lists to `destination`. */
-export async function returnStaticDeposits(
-  engine: WalletEngine,
-  ref: SparkAccountRef,
-  destination: string,
-): Promise<void> {
-  const deposits =
-    engine.spark.getState().accounts[sparkKey(ref.walletId, ref.groupIndex)]?.deposits ?? [];
-  for (const deposit of deposits) {
-    const request = await engine.requests.prepare({
-      method: "spark-deposit-refund",
-      account: ref,
-      txid: deposit.txid,
-      vout: deposit.vout,
-      address: destination,
-    });
-    const result = await engine.requests.approve(
-      request.id,
-      "spark-deposit-refund",
-      approval(request, VERIFY),
-    );
-    if (result.kind === "deposit-refund") {
-      console.log("returned static deposit:", { txid: result.txid });
-    }
-  }
 }
 
 /** Spends every bip84 coin of group 0 back to `destination`, without change. */
