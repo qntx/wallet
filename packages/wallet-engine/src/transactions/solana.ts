@@ -82,6 +82,8 @@ import {
   errorMessage,
   gatewayOnlyBindingMessage,
   includedPoll,
+  MAX_IN_FLIGHT_MESSAGE,
+  minOverEndpoints,
   newId,
   failTx,
 } from "./route.ts";
@@ -322,10 +324,7 @@ export const prepareSolana = async (
     }
   }
   if (amount === "max" && solanaInFlight(ctx, network, account)) {
-    throw new ChainError(
-      "invalid-request",
-      "an earlier transaction from this account is still pending — send the maximum after it confirms",
-    );
+    throw new ChainError("invalid-request", MAX_IN_FLIGHT_MESSAGE);
   }
   const maxFlags: Array<RequestCheckCode | undefined> = [];
   const flagUnverified = (): void => {
@@ -344,7 +343,12 @@ export const prepareSolana = async (
     | undefined;
   if (amount === "max") {
     if (params.token === undefined) {
-      const balance = await solanaBalanceMin(rpc, independent, from, flagUnverified);
+      const balance = await minOverEndpoints(
+        independent,
+        rpc,
+        async (c) => solana.balance(c, from),
+        flagUnverified,
+      );
       const [ownsToken, positions, rentMin, recipientExists] = await Promise.all([
         solana.ownsTokenAccount(rpc, from),
         stakePositions(rpc, from),
@@ -361,12 +365,10 @@ export const prepareSolana = async (
       };
     } else {
       splMax = {
-        fullAmount: await solanaTokenMin(
-          rpc,
+        fullAmount: await minOverEndpoints(
           independent,
-          from,
-          params.token,
-          tokenProgram,
+          rpc,
+          async (c) => solana.tokenBalance(c, from, params.token ?? "", tokenProgram),
           flagUnverified,
         ),
       };
@@ -449,15 +451,16 @@ export const prepareSolana = async (
       }
       if (splMax !== undefined) {
         return (
-          (await solanaTokenMin(rpc, independent, from, params.token ?? "", tokenProgram)) !==
-          splMax.fullAmount
+          (await minOverEndpoints(independent, rpc, async (c) =>
+            solana.tokenBalance(c, from, params.token ?? "", tokenProgram),
+          )) !== splMax.fullAmount
         );
       }
       if (solMax === undefined) {
         return false;
       }
       const [balance, ownsToken, positions] = await Promise.all([
-        solanaBalanceMin(rpc, independent, from),
+        minOverEndpoints(independent, rpc, async (c) => solana.balance(c, from)),
         solana.ownsTokenAccount(rpc, from),
         stakePositions(rpc, from),
       ]);
@@ -482,48 +485,6 @@ const solanaInFlight = (ctx: RouteContext, network: string, account: AccountRef)
       tx.account === label &&
       (tx.state === "signed" || tx.state === "submitted" || tx.state === "pending"),
   );
-};
-
-/** Confirmed SOL balance, the lower of the two endpoints when both answer. */
-const solanaBalanceMin = async (
-  rpc: SolanaRpc,
-  independent: Independent<SolanaRpc>,
-  owner: string,
-  onIndependentFail?: () => void,
-): Promise<bigint> => {
-  const primary = await solana.balance(rpc, owner);
-  if (independent.kind !== "available") {
-    return primary;
-  }
-  try {
-    const other = await solana.balance(independent.client, owner);
-    return primary < other ? primary : other;
-  } catch {
-    onIndependentFail?.();
-    return primary;
-  }
-};
-
-/** Confirmed SPL token balance of the owner's associated account, the lower endpoint answer. */
-const solanaTokenMin = async (
-  rpc: SolanaRpc,
-  independent: Independent<SolanaRpc>,
-  owner: string,
-  mint: string,
-  tokenProgram: string | undefined,
-  onIndependentFail?: () => void,
-): Promise<bigint> => {
-  const primary = await solana.tokenBalance(rpc, owner, mint, tokenProgram);
-  if (independent.kind !== "available") {
-    return primary;
-  }
-  try {
-    const other = await solana.tokenBalance(independent.client, owner, mint, tokenProgram);
-    return primary < other ? primary : other;
-  } catch {
-    onIndependentFail?.();
-    return primary;
-  }
 };
 
 export type SolanaSignRequest = {

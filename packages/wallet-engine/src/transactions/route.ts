@@ -14,7 +14,7 @@ import type { TronFeeQuote } from "../chains/tron.ts";
 import { errorMessage } from "../errors.ts";
 import type { EngineLogger } from "../events.ts";
 import type { BitcoinCustomFee, BitcoinFee, EvmCustomFee, EvmFee, FeeTier } from "../fees.ts";
-import type { NetworkController } from "../networks/controller.ts";
+import type { Independent, NetworkController } from "../networks/controller.ts";
 import type { NetworkInfo } from "../networks/registry.ts";
 import type { RequestCheckCode } from "../requests/checks.ts";
 import type { RiskFinding } from "../requests/risk.ts";
@@ -216,6 +216,35 @@ export type TrackedTransaction = {
   };
   readonly submittedAt: number;
   readonly error: string | undefined;
+};
+
+/** The shared refusal of a `"max"` build while the account has an unconfirmed outgoing transaction. */
+export const MAX_IN_FLIGHT_MESSAGE =
+  "an earlier transaction from this account is still pending — send the maximum after it confirms";
+
+/**
+ * The lower of the two endpoints' answers to one balance-like read — a lying endpoint can only make
+ * the user send less. A failing independent endpoint leaves the primary value and reports through
+ * `onIndependentFail` (the prepare path pushes `reads-unverified`; a `"max"` re-read at approval
+ * stays silent).
+ */
+export const minOverEndpoints = async <C>(
+  independent: Independent<C>,
+  primary: C,
+  read: (client: C) => Promise<bigint>,
+  onIndependentFail?: () => void,
+): Promise<bigint> => {
+  const primaryValue = await read(primary);
+  if (independent.kind !== "available") {
+    return primaryValue;
+  }
+  try {
+    const other = await read(independent.client);
+    return other < primaryValue ? other : primaryValue;
+  } catch {
+    onIndependentFail?.();
+    return primaryValue;
+  }
 };
 
 export type SendParams = {

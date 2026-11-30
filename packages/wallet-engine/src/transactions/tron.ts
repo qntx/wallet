@@ -22,7 +22,7 @@ import {
   tronTransactionId,
   verifyTronTransactionSignature,
 } from "@qntx/wallet-chains/tron";
-import type { TronContract } from "@qntx/wallet-chains/tron";
+import type { TronContract, TronTransactionHeader } from "@qntx/wallet-chains/tron";
 
 import {
   account,
@@ -66,6 +66,8 @@ import { corroborated } from "./drop-evidence.ts";
 import type { DropEvidence } from "./drop-evidence.ts";
 import {
   includedPoll,
+  MAX_IN_FLIGHT_MESSAGE,
+  minOverEndpoints,
   newId,
   accountAddressOf,
   assertGatewayOnlyBinding,
@@ -352,6 +354,36 @@ export const solveTronMaxAmount = (
   return lo;
 };
 
+type TrxMaxContext = {
+  readonly header: TronTransactionHeader;
+  readonly from: string;
+  readonly to: string;
+  readonly params0: TronChainParams;
+  readonly activates: boolean;
+};
+
+/**
+ * The largest TRX amount the balance covers — the byte length (and so the burn) is exact per
+ * candidate.
+ */
+const resolveTrxMax = (balance: bigint, resources: TronResources, ctx: TrxMaxContext): bigint =>
+  solveTronMaxAmount(balance, (candidate) =>
+    BigInt(
+      tronFeeQuote({
+        rawDataLength: buildTronRawData(ctx.header, {
+          type: "TransferContract",
+          owner: ctx.from,
+          to: ctx.to,
+          amount: candidate,
+        }).length,
+        params: ctx.params0,
+        resources,
+        ...(ctx.activates ? { activates: true } : {}),
+        ...(ctx.header.memo === undefined ? {} : { memo: true }),
+      }).expected,
+    ),
+  );
+
 export const prepareTron = async (
   ctx: RouteContext,
   params: PrepareParams,
@@ -393,41 +425,24 @@ export const prepareTron = async (
     risk.push({ code: "contract-recipient", level: "warning" });
   }
 
+  const now0 = ctx.options.now();
+  const maxCtxBase = {
+    header: {
+      refBlock: { number: head.number, id: head.id },
+      timestamp: now0,
+      expiration: now0 + TRON_TTL_MS,
+      ...(memo === undefined ? {} : { memo }),
+    },
+    from,
+    to,
+    params0,
+  };
   let tronMax: { readonly kind: TronTokenKind; readonly resolved: bigint } | undefined;
   if (amount === "max") {
     if (tronInFlight(ctx, network, from)) {
-      throw new ChainError(
-        "invalid-request",
-        "an earlier transaction from this account is still pending — send the maximum after it confirms",
-      );
+      throw new ChainError("invalid-request", MAX_IN_FLIGHT_MESSAGE);
     }
     const independentApi = independent.kind === "available" ? independent.client : undefined;
-    const resolveTrx = (balance: bigint): bigint => {
-      const now = ctx.options.now();
-      const header = {
-        refBlock: { number: head.number, id: head.id },
-        timestamp: now,
-        expiration: now + TRON_TTL_MS,
-        ...(memo === undefined ? {} : { memo }),
-      };
-      return solveTronMaxAmount(balance, (candidate) => {
-        const raw = buildTronRawData(header, {
-          type: "TransferContract",
-          owner: from,
-          to,
-          amount: candidate,
-        });
-        return BigInt(
-          tronFeeQuote({
-            rawDataLength: raw.length,
-            params: params0,
-            resources: res,
-            ...(activates ? { activates: true } : {}),
-            ...(memo === undefined ? {} : { memo: true }),
-          }).expected,
-        );
-      });
-    };
     if (token.kind === "trx") {
       let balance = BigInt(fromRow.balance ?? 0);
       if (independentApi !== undefined) {
@@ -443,7 +458,7 @@ export const prepareTron = async (
           flags.push("reads-unverified");
         }
       }
-      const resolved = resolveTrx(balance);
+      const resolved = resolveTrxMax(balance, res, { ...maxCtxBase, activates });
       if (resolved <= 0n) {
         throw new ChainError(
           "invalid-request",
@@ -453,31 +468,32 @@ export const prepareTron = async (
       amount = resolved;
       tronMax = { kind: "trx", resolved };
     } else if (token.kind === "trc20") {
-      let best = await tokenBalance(api, token.token, from);
-      if (independentApi !== undefined) {
-        try {
-          const other = await tokenBalance(independentApi, token.token, from);
-          best = best < other ? best : other;
-        } catch {
+      const best = await minOverEndpoints(
+        independent,
+        api,
+        async (c) => tokenBalance(c, token.kind === "trc20" ? token.token : "", from),
+        () => {
           flags.push("reads-unverified");
-        }
-      }
+        },
+      );
       if (best === 0n) {
         throw new ChainError("invalid-request", "the token balance is zero — nothing to send");
       }
       amount = best;
       tronMax = { kind: "trc20", resolved: best };
     } else {
-      let best = trc10Balance(fromRow, token.assetId);
-      if (independentApi !== undefined) {
-        try {
-          const otherRow = await account(independentApi, from);
-          const other = otherRow === undefined ? 0n : trc10Balance(otherRow, token.assetId);
-          best = best < other ? best : other;
-        } catch {
+      const assetId = token.kind === "trc10" ? token.assetId : "";
+      const best = await minOverEndpoints(
+        independent,
+        api,
+        async (c) => {
+          const row = await account(c, from);
+          return row === undefined ? 0n : trc10Balance(row, assetId);
+        },
+        () => {
           flags.push("reads-unverified");
-        }
-      }
+        },
+      );
       if (best === 0n) {
         throw new ChainError("invalid-request", "the token balance is zero — nothing to send");
       }
@@ -652,78 +668,33 @@ export const prepareTron = async (
       if (tronInFlight(ctx, network, from)) {
         return true;
       }
-      const independentApi = independent.kind === "available" ? independent.client : undefined;
       if (built.kind === "trx") {
-        const freshRow = await account(api, from);
-        if (freshRow === undefined) {
-          return true;
-        }
-        let balance = BigInt(freshRow.balance ?? 0);
-        if (independentApi !== undefined) {
-          try {
-            const other = await account(independentApi, from);
-            const otherBalance = BigInt(other?.balance ?? 0);
-            balance = balance < otherBalance ? balance : otherBalance;
-          } catch {
-            /* an unreachable independent endpoint leaves the comparison on the primary value */
-          }
-        }
-        const freshRes = await resources(api, from);
-        const now = ctx.options.now();
-        const header = {
-          refBlock: { number: head.number, id: head.id },
-          timestamp: now,
-          expiration: now + TRON_TTL_MS,
-          ...(memo === undefined ? {} : { memo }),
-        };
-        const resolved = solveTronMaxAmount(balance, (candidate) => {
-          const raw = buildTronRawData(header, {
-            type: "TransferContract",
-            owner: from,
-            to,
-            amount: candidate,
-          });
-          return BigInt(
-            tronFeeQuote({
-              rawDataLength: raw.length,
-              params: params0,
-              resources: freshRes,
-              ...(activates ? { activates: true } : {}),
-              ...(memo === undefined ? {} : { memo: true }),
-            }).expected,
-          );
+        const balance = await minOverEndpoints(independent, api, async (c) => {
+          const row = await account(c, from);
+          return BigInt(row?.balance ?? 0);
         });
+        const freshRes = await resources(api, from);
+        const resolved = resolveTrxMax(balance, freshRes, { ...maxCtxBase, activates });
         return resolved !== built.resolved || resolved <= 0n;
       }
       if (built.kind === "trc20") {
         if (token.kind !== "trc20") {
           return true;
         }
-        let best = await tokenBalance(api, token.token, from);
-        if (independentApi !== undefined) {
-          try {
-            const other = await tokenBalance(independentApi, token.token, from);
-            best = best < other ? best : other;
-          } catch {
-            /* an unreachable independent endpoint leaves the comparison on the primary value */
-          }
-        }
+        const token_ = token.token;
+        const best = await minOverEndpoints(independent, api, async (c) =>
+          tokenBalance(c, token_, from),
+        );
         return best !== built.resolved || best === 0n;
       }
       if (token.kind !== "trc10") {
         return true;
       }
-      const freshRow = await account(api, from);
-      let best = freshRow === undefined ? 0n : trc10Balance(freshRow, token.assetId);
-      if (independentApi !== undefined) {
-        try {
-          const otherRow = await account(independentApi, from);
-          const other = otherRow === undefined ? 0n : trc10Balance(otherRow, token.assetId);
-          best = best < other ? best : other;
-        } catch {
-          /* an unreachable independent endpoint leaves the comparison on the primary value */
-        }
-      }
+      const { assetId } = token;
+      const best = await minOverEndpoints(independent, api, async (c) => {
+        const row = await account(c, from);
+        return row === undefined ? 0n : trc10Balance(row, assetId);
+      });
       return best !== built.resolved || best === 0n;
     },
   };

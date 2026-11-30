@@ -37,7 +37,7 @@ import type { BtcUtxo, Esplora } from "../chains/bitcoin.ts";
 import type { EngineLogger } from "../events.ts";
 import { isCustomFeeInput, validateBitcoinCustomFee } from "../fees.ts";
 import type { BitcoinCustomFee, EvmCustomFee } from "../fees.ts";
-import type { NetworkController } from "../networks/controller.ts";
+import type { Independent, NetworkController } from "../networks/controller.ts";
 import {
   collectChecks,
   exceedsNetworkCap,
@@ -523,6 +523,41 @@ const recheck = async (
 };
 
 /** Per-controller route — the UTXO store is engine state. */
+/**
+ * The custom-rate references: `fee-below-network` against the higher economy estimate of the
+ * endpoints, and the independent `fast` estimate (the primary's when none) for the cap above.
+ */
+const customRateReferences = async (
+  independent: Independent<Esplora>,
+  tiers: ReadonlyArray<{ readonly tier: string; readonly satPerByte: number }>,
+  rate: number,
+  flags: Array<RequestCheckCode | undefined>,
+): Promise<number | undefined> => {
+  let economy = tiers.find((q) => q.tier === "economy")?.satPerByte ?? 1;
+  let independentFast: number | undefined;
+  if (independent.kind === "available") {
+    try {
+      const others = await feeTiers(independent.client);
+      const otherEconomy = others.find((q) => q.tier === "economy")?.satPerByte;
+      if (otherEconomy === undefined) {
+        flags.push("reads-unverified");
+      } else {
+        economy = Math.max(economy, otherEconomy);
+      }
+      independentFast = others.find((q) => q.tier === "fast")?.satPerByte;
+      if (independentFast === undefined) {
+        flags.push("reads-unverified");
+      }
+    } catch {
+      flags.push("reads-unverified");
+    }
+  }
+  if (rate < economy) {
+    flags.push("fee-below-network");
+  }
+  return independentFast ?? tiers.find((q) => q.tier === "fast")?.satPerByte;
+};
+
 export const createBitcoinRoute = (): BitcoinRoute => {
   const bitcoin = new BitcoinChainAdapter();
   const bitcoinUtxos = new BtcUtxoStore();
@@ -771,29 +806,7 @@ export const createBitcoinRoute = (): BitcoinRoute => {
          the higher of the endpoints' economy (144-block) estimates below and the independent
          `fast` estimate (the primary's when none) above. */
       rate = custom.satPerVbyte;
-      let economy = quotes.find((q) => q.tier === "economy")?.satPerByte ?? 1;
-      let independentFast: number | undefined;
-      if (independent.kind === "available") {
-        try {
-          const others = await feeTiers(independent.client);
-          const otherEconomy = others.find((q) => q.tier === "economy")?.satPerByte;
-          if (otherEconomy === undefined) {
-            flags.push("reads-unverified");
-          } else {
-            economy = Math.max(economy, otherEconomy);
-          }
-          independentFast = others.find((q) => q.tier === "fast")?.satPerByte;
-          if (independentFast === undefined) {
-            flags.push("reads-unverified");
-          }
-        } catch {
-          flags.push("reads-unverified");
-        }
-      }
-      if (rate < economy) {
-        flags.push("fee-below-network");
-      }
-      independentRate = independentFast ?? quotes.find((q) => q.tier === "fast")?.satPerByte;
+      independentRate = await customRateReferences(independent, quotes, rate, flags);
     }
     // The change pick, the selection and both reservations run with no await between them, so
     // concurrent prepares can take neither the same output nor the same change index. The change
@@ -1252,29 +1265,7 @@ export const createBitcoinRoute = (): BitcoinRoute => {
          endpoints' economy estimates below and the independent `fast` estimate (the primary's when
          none) above — the same checks the custom send path runs. */
       rate = custom.satPerVbyte;
-      let economy = tiers.find((q) => q.tier === "economy")?.satPerByte ?? 1;
-      let independentFast: number | undefined;
-      if (independent.kind === "available") {
-        try {
-          const others = await feeTiers(independent.client);
-          const otherEconomy = others.find((q) => q.tier === "economy")?.satPerByte;
-          if (otherEconomy === undefined) {
-            flags.push("reads-unverified");
-          } else {
-            economy = Math.max(economy, otherEconomy);
-          }
-          independentFast = others.find((q) => q.tier === "fast")?.satPerByte;
-          if (independentFast === undefined) {
-            flags.push("reads-unverified");
-          }
-        } catch {
-          flags.push("reads-unverified");
-        }
-      }
-      if (rate < economy) {
-        flags.push("fee-below-network");
-      }
-      independentRate = independentFast ?? tiers.find((q) => q.tier === "fast")?.satPerByte;
+      independentRate = await customRateReferences(independent, tiers, rate, flags);
     } else if (independent.kind === "available") {
       try {
         const others = await feeTiers(independent.client);

@@ -82,6 +82,8 @@ import {
   accountAddressOf,
   awaitingFinality,
   EVM_BATCH_LIMIT,
+  MAX_IN_FLIGHT_MESSAGE,
+  minOverEndpoints,
   failTx,
   includedPoll,
   newId,
@@ -1325,34 +1327,30 @@ export const createEvmRoute = (): EvmRoute => {
         }
       }
       if (inFlight) {
-        throw new ChainError(
-          "invalid-request",
-          "an earlier transaction from this account is still pending — send the maximum after it confirms",
-        );
+        throw new ChainError("invalid-request", MAX_IN_FLIGHT_MESSAGE);
       }
       if (spec.max === "native") {
-        maxBalance = await evm.balance(client, from);
-        if (independent.kind === "available") {
-          try {
-            const other = await evm.balance(independent.client, from);
-            maxBalance = other < maxBalance ? other : maxBalance;
-          } catch {
+        maxBalance = await minOverEndpoints(
+          independent,
+          client,
+          async (c) => evm.balance(c, from),
+          () => {
             flags.push("reads-unverified");
-          }
-        }
+          },
+        );
       } else {
         if (spec.intent.kind !== "erc20") {
           throw new Error("a token max needs an erc20 intent");
         }
-        maxBalance = await evm.tokenBalance(client, spec.intent.token, from);
-        if (independent.kind === "available") {
-          try {
-            const other = await evm.tokenBalance(independent.client, spec.intent.token, from);
-            maxBalance = other < maxBalance ? other : maxBalance;
-          } catch {
+        const { token } = spec.intent;
+        maxBalance = await minOverEndpoints(
+          independent,
+          client,
+          async (c) => evm.tokenBalance(c, token, from),
+          () => {
             flags.push("reads-unverified");
-          }
-        }
+          },
+        );
         if (maxBalance === 0n) {
           throw new ChainError("invalid-request", "the token balance is zero — nothing to send");
         }
@@ -1519,30 +1517,15 @@ export const createEvmRoute = (): EvmRoute => {
                 return true;
               }
               if (spec.max === "token" && spec.intent.kind === "erc20") {
-                let balance = await evm.tokenBalance(client, spec.intent.token, from);
-                if (independent.kind === "available") {
-                  try {
-                    const other = await evm.tokenBalance(
-                      independent.client,
-                      spec.intent.token,
-                      from,
-                    );
-                    balance = other < balance ? other : balance;
-                  } catch {
-                    /* As at build time. */
-                  }
-                }
+                const { token } = spec.intent;
+                const balance = await minOverEndpoints(independent, client, async (c) =>
+                  evm.tokenBalance(c, token, from),
+                );
                 return balance !== maxResolved;
               }
-              let balance = await evm.balance(client, from);
-              if (independent.kind === "available") {
-                try {
-                  const other = await evm.balance(independent.client, from);
-                  balance = other < balance ? other : balance;
-                } catch {
-                  /* As at build time. */
-                }
-              }
+              const balance = await minOverEndpoints(independent, client, async (c) =>
+                evm.balance(c, from),
+              );
               const worstFee =
                 feed.gas * (feed.maxFeePerGas ?? feed.gasPrice ?? 0n) + (l1?.shown ?? 0n);
               return balance - worstFee !== maxResolved;
