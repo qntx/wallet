@@ -192,6 +192,15 @@ export type DisplayIntent = {
     };
     readonly programs?: ReadonlyArray<string>;
     readonly programAuthority?: ReadonlyArray<ProgramAuthority>;
+    readonly solana?: {
+        readonly memos: ReadonlyArray<{
+            readonly kind: "text";
+            readonly text: string;
+        } | {
+            readonly kind: "bytes";
+            readonly hex: string;
+        }>;
+    };
     readonly tron?: {
         readonly contractType: string;
         readonly expiration: number;
@@ -387,6 +396,12 @@ export const isEncodedBytes: (text: string) => boolean;
 
 // @public
 export type KeyPath = ReadonlyArray<number>;
+
+// @public
+export const MEMO_MAX_BYTES = 256;
+
+// @public
+export const memoBytes: (memo: string) => Uint8Array;
 
 // @public
 export const messageBlindReason: (message: MessageContent) => BlindReason | undefined;

@@ -30,13 +30,7 @@ export {
   tronTransactionId,
 } from "./raw.ts";
 export type { TronContractSlot, TronRawData } from "./raw.ts";
-export {
-  TRON_MEMO_MAX_BYTES,
-  buildTronRawData,
-  trc20ApproveContract,
-  trc20TransferContract,
-  tronMemoBytes,
-} from "./builders.ts";
+export { buildTronRawData, trc20ApproveContract, trc20TransferContract } from "./builders.ts";
 export type { TronBlockRef, TronTransactionHeader } from "./builders.ts";
 export { lookupTronToken, tronTokenTable } from "./tokens.ts";
 export type { TronToken, TronTokenTable } from "./tokens.ts";

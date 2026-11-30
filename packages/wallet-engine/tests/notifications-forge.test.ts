@@ -1,11 +1,3 @@
-/* oxlint-disable vitest/no-conditional-in-test */
-/**
- * A valid push hint can only trigger a history reload — it must never inject an entry into the
- * activity list. On a full `createWalletEngine` with a stubbed gateway history and chain RPC:
- * `receive` of a sealed push for a hash the provider does not know returns the hint and reloads
- * history, and the activity list still has no entry for that hash; the entry appears only after the
- * provider starts serving it.
- */
 import { randomBytes } from "node:crypto";
 
 import { gcm } from "@noble/ciphers/aes.js";
@@ -32,6 +24,15 @@ import { createWalletEngine } from "../src/engine.ts";
 import { pushAad, PUSH_ID_DOMAIN, pushEventInput } from "../src/gateway/contract/push-message.ts";
 import type { PushEventKind } from "../src/gateway/contract/push-message.ts";
 import type { PushKeyStore } from "../src/notifications/controller.ts";
+/* oxlint-disable vitest/no-conditional-in-test */
+/**
+ * A valid push hint can only trigger a history reload — it must never inject an entry into the
+ * activity list. On a full `createWalletEngine` with a stubbed gateway history and chain RPC:
+ * `receive` of a sealed push for a hash the provider does not know returns the hint and reloads
+ * history, and the activity list still has no entry for that hash; the entry appears only after the
+ * provider starts serving it.
+ */
+import { createSparkModule } from "../src/spark/module.ts";
 import { createMemoryEngineStore, createMemoryPublicStore } from "../src/store/memory.ts";
 import { until, VERIFY } from "./apps-helpers.ts";
 import { cardRig } from "./card-rig.ts";
@@ -173,11 +174,13 @@ describe("createWalletEngine notifications forge", () => {
       const engine = createWalletEngine({
         publicStore: createMemoryPublicStore(),
         verifyEvent,
-        weblnAlias: "test",
-        lightningMaxFee: () => 0,
-        depositMaxFee: () => 5000,
         wallet,
-        sparkNetwork: "regtest",
+        spark: createSparkModule({
+          network: "regtest",
+          depositMaxFee: () => 5000,
+          lightningMaxFee: () => 0,
+          weblnAlias: "test",
+        }),
         fetch: fetchStub,
         random: (n) => randomBytes(n),
         now: () => Date.now(),
@@ -354,11 +357,13 @@ describe("createWalletEngine notifications forge", () => {
       const engine = createWalletEngine({
         publicStore: createMemoryPublicStore(),
         verifyEvent,
-        weblnAlias: "test",
-        lightningMaxFee: () => 0,
-        depositMaxFee: () => 5000,
         wallet,
-        sparkNetwork: "regtest",
+        spark: createSparkModule({
+          network: "regtest",
+          depositMaxFee: () => 5000,
+          lightningMaxFee: () => 0,
+          weblnAlias: "test",
+        }),
         fetch: fetchStub,
         random: (n) => randomBytes(n),
         now: () => Date.now(),
@@ -479,11 +484,13 @@ describe("createWalletEngine notifications forge", () => {
       const engine = createWalletEngine({
         publicStore: createMemoryPublicStore(),
         verifyEvent,
-        weblnAlias: "test",
-        lightningMaxFee: () => 0,
-        depositMaxFee: () => 5000,
         wallet,
-        sparkNetwork: "regtest",
+        spark: createSparkModule({
+          network: "regtest",
+          depositMaxFee: () => 5000,
+          lightningMaxFee: () => 0,
+          weblnAlias: "test",
+        }),
         fetch: fetchStub,
         random: (n) => randomBytes(n),
         now: () => Date.now(),
@@ -569,11 +576,13 @@ describe("createWalletEngine notifications forge", () => {
       const engine = createWalletEngine({
         publicStore: createMemoryPublicStore(),
         verifyEvent,
-        weblnAlias: "test",
-        lightningMaxFee: () => 0,
-        depositMaxFee: () => 5000,
         wallet: rig.wallet,
-        sparkNetwork: "regtest",
+        spark: createSparkModule({
+          network: "regtest",
+          depositMaxFee: () => 5000,
+          lightningMaxFee: () => 0,
+          weblnAlias: "test",
+        }),
         fetch: fetchStub,
         random: (n) => randomBytes(n),
         now: () => Date.now(),

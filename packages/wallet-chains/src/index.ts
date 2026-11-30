@@ -11,6 +11,7 @@ import { parseSignIn } from "./sign-in.ts";
 import type { SignInParse } from "./sign-in.ts";
 
 export { displayExcerpt, hasHiddenCharacters, isEncodedBytes } from "./display.ts";
+export { MEMO_MAX_BYTES, memoBytes } from "./memo.ts";
 export type { DisplayExcerpt } from "./display.ts";
 export { parseSignIn } from "./sign-in.ts";
 export type { SignInClaim, SignInParse } from "./sign-in.ts";
@@ -902,6 +903,17 @@ export type DisplayIntent = {
    * each can move with its authority; present iff non-empty.
    */
   readonly programAuthority?: ReadonlyArray<ProgramAuthority>;
+  /**
+   * Solana only: the transaction's SPL Memos in instruction order, text when the bytes are UTF-8
+   * without hidden characters and hex otherwise (the same rule as TRON's memo); present iff the
+   * transaction carries at least one memo.
+   */
+  readonly solana?: {
+    readonly memos: ReadonlyArray<
+      | { readonly kind: "text"; readonly text: string }
+      | { readonly kind: "bytes"; readonly hex: string }
+    >;
+  };
   /** TRON transaction fields the prompt shows on every request. */
   readonly tron?: {
     readonly contractType: string;
@@ -984,21 +996,5 @@ export type ProgramAuthority = {
   }>;
 };
 
-export type ChainErrorCode =
-  | "unknown-field"
-  | "chain-id-mismatch"
-  | "invalid-quantity"
-  | "invalid-address"
-  | "invalid-typed-data"
-  | "invalid-request"
-  | "invalid-signature"
-  | "unsupported";
-
-export class ChainError extends Error {
-  readonly code: ChainErrorCode;
-  constructor(code: ChainErrorCode, message: string) {
-    super(message);
-    this.name = "ChainError";
-    this.code = code;
-  }
-}
+export { ChainError } from "./errors.ts";
+export type { ChainErrorCode } from "./errors.ts";

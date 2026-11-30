@@ -14,9 +14,9 @@ import type { SparkAccountRef } from "@qntx/wallet/protocol";
 import type { PaymentOption } from "../src/payments/parse.ts";
 import { withdrawLnurl } from "../src/payments/pay.ts";
 import { RequestController } from "../src/requests/controller.ts";
-import { sparkTransferId } from "../src/spark/controller.ts";
 import type { SparkController } from "../src/spark/controller.ts";
 import { SparkControllerError } from "../src/spark/errors.ts";
+import { sparkTransferId } from "../src/spark/keys.ts";
 import type { TransactionController } from "../src/transactions/controller.ts";
 import { approval } from "./approval.ts";
 import { bookDeps, simulateSolanaStub, tokensStub } from "./send-helpers.ts";
@@ -434,7 +434,11 @@ describe("Spark requests", () => {
       w.requests.prepare({
         method: "pay",
         account: REF,
-        option: { kind: "bitcoin", address: "bcrt1pexample" },
+        option: {
+          kind: "bitcoin",
+          address: "bcrt1pexample",
+          network: "bip122:0f9188f13cb7b2c71f2a335e3a4fc328",
+        },
         amountSats: 1000,
         maxFeeSats,
       });

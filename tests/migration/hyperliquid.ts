@@ -1,9 +1,3 @@
-/**
- * Host composition for `@qntx/wallet-engine/apps`: the complete Hyperliquid flow — engine and apps
- * creation, terms acknowledgement, enable with the approval request, orders with a quote preview, a
- * live book, a close, a withdraw and a CCTP deposit. Compiled only; the engine README's Hyperliquid
- * section describes the same surface.
- */
 import type { VerifyFactor, Wallet } from "@qntx/wallet";
 import type { EngineOptions, EngineStore, PublicStore, WalletEngine } from "@qntx/wallet-engine";
 import { createWalletEngine } from "@qntx/wallet-engine";
@@ -15,6 +9,13 @@ import type {
   HyperliquidProvider,
 } from "@qntx/wallet-engine/apps/hyperliquid";
 import { hyperliquid } from "@qntx/wallet-engine/apps/hyperliquid";
+/**
+ * Host composition for `@qntx/wallet-engine/apps`: the complete Hyperliquid flow — engine and apps
+ * creation, terms acknowledgement, enable with the approval request, orders with a quote preview, a
+ * live book, a close, a withdraw and a CCTP deposit. Compiled only; the engine README's Hyperliquid
+ * section describes the same surface.
+ */
+import { createSparkModule } from "@qntx/wallet-engine/spark";
 import { chains } from "@qntx/wallet/chains";
 
 const random = (n: number): Uint8Array => crypto.getRandomValues(new Uint8Array(n));
@@ -41,13 +42,15 @@ export function createHost(params: {
   const engine = createWalletEngine({
     wallet,
     verifyEvent,
-    sparkNetwork: "mainnet",
+    spark: createSparkModule({
+      network: "mainnet",
+      depositMaxFee: () => 5000,
+      lightningMaxFee: (amountSats) => Math.max(10, Math.floor(amountSats / 100)),
+      weblnAlias: "Example",
+    }),
     fetch: globalThis.fetch.bind(globalThis),
     random,
     now: () => Date.now(),
-    weblnAlias: "Example",
-    lightningMaxFee: (amountSats) => Math.max(10, Math.floor(amountSats / 100)),
-    depositMaxFee: () => 5000,
     // oxlint-disable-next-line eslint/no-console -- the example logs to the console.
     logger: { warn: (message, error) => console.warn(message, error) },
     openStore: params.openStore,

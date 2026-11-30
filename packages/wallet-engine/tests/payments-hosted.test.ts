@@ -24,6 +24,7 @@ import type { WalletEngine } from "../src/engine.ts";
 import type { PaymentOption, PaymentParse } from "../src/payments/parse.ts";
 import type { PayInput } from "../src/requests/controller.ts";
 import type { SparkController } from "../src/spark/controller.ts";
+import { createSparkModule } from "../src/spark/module.ts";
 import { approval } from "./approval.ts";
 import {
   HOSTED,
@@ -153,13 +154,19 @@ describe.skipIf(!HOSTED)("hosted payments e2e", () => {
       const realSparkApis = spark(wallet);
       const engine = createHostedEngine(wallet, {
         fetch: testFetch(server, () => withdrawPayerClient),
-        sparkApis: {
-          ...realSparkApis,
-          approve: async (params) => {
-            approvals.push(params);
-            return realSparkApis.approve(params);
+        spark: createSparkModule({
+          network: "regtest",
+          depositMaxFee: () => 5000,
+          lightningMaxFee: () => 0,
+          weblnAlias: "test",
+          apis: {
+            ...realSparkApis,
+            approve: async (params) => {
+              approvals.push(params);
+              return realSparkApis.approve(params);
+            },
           },
-        },
+        }),
       });
       const refA = sparkRef(walletId, 0);
       const refB = sparkRef(walletId, 1);
@@ -203,7 +210,7 @@ describe.skipIf(!HOSTED)("hosted payments e2e", () => {
           network: "regtest",
           identityPublicKey: await spark(wallet).signer(refA).identityPublicKey(),
         });
-        const sparkOption = requestOf(engine.payments.parse(aAddress, "regtest")).options[0]!;
+        const sparkOption = requestOf(engine.payments.parse(aAddress)).options[0]!;
         expect(sparkOption.kind).toBe("spark");
         await payViaRequest(engine, {
           account: refB,
@@ -222,10 +229,7 @@ describe.skipIf(!HOSTED)("hosted payments e2e", () => {
           memo: "bip21 pay",
         });
         const uri = `bitcoin:?lightning=${invoice.invoice}`;
-        const lightningOption = optionOf(
-          requestOf(engine.payments.parse(uri, "regtest")),
-          "lightning",
-        );
+        const lightningOption = optionOf(requestOf(engine.payments.parse(uri)), "lightning");
         await payViaRequest(engine, {
           account: refB,
           option: lightningOption,
@@ -244,7 +248,7 @@ describe.skipIf(!HOSTED)("hosted payments e2e", () => {
           username,
           description: "hosted payments e2e",
         });
-        const resolved = await engine.payments.resolve(`${username}@${DOMAIN}`, "regtest");
+        const resolved = await engine.payments.resolve(`${username}@${DOMAIN}`);
         const lnurlPay = optionOf(requestOf(resolved), "lnurl-pay");
         await payViaRequest(engine, {
           account: refB,
@@ -258,10 +262,7 @@ describe.skipIf(!HOSTED)("hosted payments e2e", () => {
         expect(approvals).toHaveLength(3);
 
         // 4) lnurl-withdraw → A creates the invoice, the in-process service pays it — no approval.
-        const resolvedW = await engine.payments.resolve(
-          `lnurlw://example.com/.well-known/lnurlw`,
-          "regtest",
-        );
+        const resolvedW = await engine.payments.resolve(`lnurlw://example.com/.well-known/lnurlw`);
         const withdrawOption = optionOf(requestOf(resolvedW), "lnurl-withdraw");
         const beforeA = balanceOf(engine, sparkKey(walletId, 0));
         const approvalsBefore = approvals.length;

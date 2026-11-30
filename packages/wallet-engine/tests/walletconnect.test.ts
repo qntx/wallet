@@ -1,13 +1,3 @@
-/* oxlint-disable vitest/no-conditional-in-test -- the relay helpers narrow results for assertions */
-/**
- * The WalletConnect wallet entry end to end over the in-process relay: pairing, proposals judged
- * and granted, sessions settled into `ConnectionController` under `walletconnect:<topic>`, and
- * requests answered through the same handlers and pipeline the browser uses — plus the lock,
- * expiry, restart, deletion and adversarial edges.
- *
- * The relay support module installs the WebSocket/fetch stubs the SDK captures at module load, so
- * it MUST be the first import in this file.
- */
 import { randomBytes } from "node:crypto";
 
 import type { SignClient } from "@walletconnect/sign-client";
@@ -23,6 +13,17 @@ import { createWalletEngine } from "../src/engine.ts";
 import type { PendingRequest } from "../src/index.ts";
 import type { RiskFinding } from "../src/requests/risk.ts";
 import { walletConnectKey } from "../src/requests/types.ts";
+/* oxlint-disable vitest/no-conditional-in-test -- the relay helpers narrow results for assertions */
+/**
+ * The WalletConnect wallet entry end to end over the in-process relay: pairing, proposals judged
+ * and granted, sessions settled into `ConnectionController` under `walletconnect:<topic>`, and
+ * requests answered through the same handlers and pipeline the browser uses — plus the lock,
+ * expiry, restart, deletion and adversarial edges.
+ *
+ * The relay support module installs the WebSocket/fetch stubs the SDK captures at module load, so
+ * it MUST be the first import in this file.
+ */
+import { createSparkModule } from "../src/spark/module.ts";
 import { createMemoryEngineStore, createMemoryPublicStore } from "../src/store/memory.ts";
 import type { EngineStore } from "../src/store/port.ts";
 import type {
@@ -162,11 +163,13 @@ async function rig(options: RigOptions = {}) {
     setTimer: timers.setTimer,
     publicStore: createMemoryPublicStore(),
     verifyEvent,
-    weblnAlias: "test",
-    lightningMaxFee: () => 0,
-    depositMaxFee: () => 5000,
     wallet,
-    sparkNetwork: "regtest",
+    spark: createSparkModule({
+      network: "regtest",
+      depositMaxFee: () => 5000,
+      lightningMaxFee: () => 0,
+      weblnAlias: "test",
+    }),
     fetch: fetchImpl,
     random: (n) => randomBytes(n),
     now: () => Date.now(),

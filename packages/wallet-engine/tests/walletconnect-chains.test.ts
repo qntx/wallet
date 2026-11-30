@@ -1,13 +1,3 @@
-/* oxlint-disable vitest/no-conditional-in-test -- the relay helpers narrow results for assertions */
-/**
- * The solana and bip122 namespace rows end to end over the in-process relay: sessions whose
- * namespaces advertise only each chain's dApp-facing account, requests translated into the shared
- * Wallet Standard handlers and the `send` pipeline, `bip122_addressesChanged` on approval and on a
- * group switch, and the codec/param validation that turns malformed input into -32602.
- *
- * The relay support module installs the WebSocket/fetch stubs the SDK captures at module load, so
- * it MUST be the first import in this file.
- */
 import { randomBytes } from "node:crypto";
 
 import { utf8ToBytes } from "@noble/hashes/utils.js";
@@ -44,6 +34,17 @@ import type { ConnectionSession } from "../src/connect/controller.ts";
 import { unauthorized } from "../src/connect/errors.ts";
 import { createWalletEngine } from "../src/engine.ts";
 import { walletConnectKey } from "../src/requests/types.ts";
+/* oxlint-disable vitest/no-conditional-in-test -- the relay helpers narrow results for assertions */
+/**
+ * The solana and bip122 namespace rows end to end over the in-process relay: sessions whose
+ * namespaces advertise only each chain's dApp-facing account, requests translated into the shared
+ * Wallet Standard handlers and the `send` pipeline, `bip122_addressesChanged` on approval and on a
+ * group switch, and the codec/param validation that turns malformed input into -32602.
+ *
+ * The relay support module installs the WebSocket/fetch stubs the SDK captures at module load, so
+ * it MUST be the first import in this file.
+ */
+import { createSparkModule } from "../src/spark/module.ts";
 import { createMemoryEngineStore, createMemoryPublicStore } from "../src/store/memory.ts";
 import type { EngineStore } from "../src/store/port.ts";
 import { bip122Row } from "../src/walletconnect/bip122.ts";
@@ -264,11 +265,13 @@ async function rig() {
     setTimer: timers.setTimer,
     publicStore: createMemoryPublicStore(),
     verifyEvent,
-    weblnAlias: "test",
-    lightningMaxFee: () => 0,
-    depositMaxFee: () => 5000,
     wallet,
-    sparkNetwork: "regtest",
+    spark: createSparkModule({
+      network: "regtest",
+      depositMaxFee: () => 5000,
+      lightningMaxFee: () => 0,
+      weblnAlias: "test",
+    }),
     fetch: fetchImpl,
     random: (n) => randomBytes(n),
     now: () => Date.now(),

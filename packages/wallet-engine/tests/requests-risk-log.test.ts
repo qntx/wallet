@@ -250,7 +250,11 @@ describe("recipient risk", () => {
     const exit = await w.requests.prepare({
       method: "pay",
       account: SPARK_REF,
-      option: { kind: "bitcoin", address: "bcrt1pexample" },
+      option: {
+        kind: "bitcoin",
+        address: "bcrt1pexample",
+        network: "bip122:0f9188f13cb7b2c71f2a335e3a4fc328",
+      },
       amountSats: 1000,
       maxFeeSats: 10,
     });

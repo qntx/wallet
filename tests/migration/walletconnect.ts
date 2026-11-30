@@ -43,9 +43,8 @@ export async function handleScanned(
   engine: WalletEngine,
   walletConnect: WalletConnect,
   text: string,
-  network: "mainnet" | "regtest",
 ): Promise<void> {
-  const parsed = engine.payments.parse(text, network);
+  const parsed = engine.payments.parse(text);
   switch (parsed.kind) {
     case "walletconnect":
       await walletConnect.pair(parsed.uri);

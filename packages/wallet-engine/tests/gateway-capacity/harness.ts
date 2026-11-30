@@ -24,6 +24,7 @@ import { createWalletEngine } from "../../src/engine.ts";
 import type { WalletEngine } from "../../src/engine.ts";
 import { gatewayScope } from "../../src/gateway/client.ts";
 import { CLIENT_ID_HEADER, PROVIDER_PIN_HEADER } from "../../src/gateway/contract/index.ts";
+import { createSparkModule } from "../../src/spark/module.ts";
 import { createMemoryEngineStore, createMemoryPublicStore } from "../../src/store/memory.ts";
 import type { HostUpstream, Stub, WalletModel } from "./upstream.ts";
 import {
@@ -642,11 +643,13 @@ export const createWorld = async (opts: {
   const engine = createWalletEngine({
     publicStore: createMemoryPublicStore(),
     verifyEvent,
-    weblnAlias: "test",
-    lightningMaxFee: () => 0,
-    depositMaxFee: () => 5000,
     wallet: opts.wallet,
-    sparkNetwork: "regtest",
+    spark: createSparkModule({
+      network: "regtest",
+      depositMaxFee: () => 5000,
+      lightningMaxFee: () => 0,
+      weblnAlias: "test",
+    }),
     fetch: engineFetch,
     random: (n) => randomBytes(n),
     now: () => Date.now(),
