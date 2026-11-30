@@ -9,6 +9,47 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ## [Unreleased]
 
+Jupiter swaps can carry a host platform fee: the engine's owner opts in with
+`EngineOptions.jupiterFee`, the engine picks the fee account (the owner's associated token account
+of the sell or buy mint, whichever exists on chain) and binds it end to end — a gateway or Jupiter
+answer that charges more, charges a different account, or drops a quoted fee is refused. The
+approval prompt shows the fee row instead of the old opaque warning.
+
+### Breaking changes
+
+- `@qntx/wallet-chains`: the `"platform-fee"` intent warning kind is removed. Jupiter platform
+  fees are first-class display data instead: `DisplayIntent.platformFees` lists each charged fee
+  (`bps` and the receiving token account, `""` when it resolves through a lookup table), and the
+  prompt renders it. `JupiterSwap` gains `sourceTokenProgram` and `platformFeeAccount`.
+  A Jupiter `route_v2`/`shared_accounts_route_v2` instruction with `positive_slippage_bps > 0` is
+  no longer recognised (it decodes to no intent rather than a wrong one). (MIGRATION §43)
+- `@qntx/wallet-engine`: `JupiterSwapQuote` requires `fees` — hosts building or persisting the
+  quote shape add `fees: { platform: undefined }` for a fee-less quote.
+  (MIGRATION §43)
+- Deployment: the gateway forwards `platformFeeBps`/`feeAccount` verbatim; deploy it before
+  engines that configure `jupiterFee` — an old gateway silently strips the unknown query keys,
+  Jupiter builds without the fee, and the engine refuses every quote. (MIGRATION §43)
+
+### Fixed
+
+- `@qntx/wallet-engine`: `engine.swaps.quote` on Solana resolved the taker with the EVM template —
+  it now uses the account's Solana address.
+
+### Added
+
+- `@qntx/wallet-engine`: `EngineOptions.jupiterFee` — `{ bps, owner }`, bps 1–1000 — makes every
+  Jupiter quote carry the platform fee, paid into the owner's token account of the sell or buy
+  mint. When neither side's associated token account exists on chain the swap is quoted without a
+  fee (never created implicitly). `JupiterSwapQuote.fees.platform` reports the charged fee: the
+  asset id of the fee mint, the display-only quoted amount (exact at the quoted price), the bps
+  and the account. A Jupiter answer whose fee deviates from what was requested or configured is
+  refused at fetch time; a tampered quote is refused again when the transaction is prepared.
+- Gateway: `GET /v1/quotes/swap/solana` accepts optional `platformFeeBps` (integer 1–1000) and
+  `feeAccount` (both-or-neither), forwarded to Jupiter's `/build` verbatim — the gateway holds no
+  fee configuration of its own; the engine is the trust anchor.
+- Vectors: `vectors/chains/solana-jupiter-fee.json` — six landed mainnet Jupiter swaps (route_v2
+  and shared_accounts_route_v2, buy-side, sell-side and Token-2022 fees, and a no-fee route).
+
 ## [0.15.0] - 2026-11-30
 
 An unreadable vault, backup or engine store now says which way it is out of date — `older`
