@@ -3935,8 +3935,8 @@
     },
     {
       "en": {
-        "codePoints": 247,
-        "description": "Program calls the wallet cannot decode: MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr\nThese programs can move assets from the accounts in this transaction\nNetwork: Solana\nSend 1 SOL to 8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR\nMax fee 0.000005 SOL",
+        "codePoints": 110,
+        "description": "Network: Solana\nSend 1 SOL to 8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR\nMemo:\n· order 1\nMax fee 0.000005 SOL",
         "fits": {
           "android": true,
           "ios": true
@@ -3944,8 +3944,8 @@
         "title": "Confirm transfer"
       },
       "es": {
-        "codePoints": 273,
-        "description": "Llamadas a programas que la billetera no puede decodificar: MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr\nEstos programas pueden mover activos de las cuentas de esta transacción\nRed: Solana\nEnviar 1 SOL a 8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR\nComisión máx. 0.000005 SOL",
+        "codePoints": 113,
+        "description": "Red: Solana\nEnviar 1 SOL a 8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR\nMemo:\n· order 1\nComisión máx. 0.000005 SOL",
         "fits": {
           "android": true,
           "ios": true
@@ -3953,8 +3953,8 @@
         "title": "Confirmar transferencia"
       },
       "ja": {
-        "codePoints": 193,
-        "description": "ウォレットが解読できないプログラム呼び出し：MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr\nこれらのプログラムは、このトランザクションのアカウントから資産を移動できます\nネットワーク：Solana\n1 SOL を 8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR に送金\n最大手数料 0.000005 SOL",
+        "codePoints": 102,
+        "description": "ネットワーク：Solana\n1 SOL を 8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR に送金\nメモ：\n· order 1\n最大手数料 0.000005 SOL",
         "fits": {
           "android": true,
           "ios": true
@@ -3962,8 +3962,8 @@
         "title": "送金の確認"
       },
       "ko": {
-        "codePoints": 189,
-        "description": "지갑이 해석할 수 없는 프로그램 호출: MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr\n이 프로그램들은 이 거래에 포함된 계정의 자산을 옮길 수 있습니다\n네트워크: Solana\n8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR에 1 SOL 전송\n최대 수수료 0.000005 SOL",
+        "codePoints": 100,
+        "description": "네트워크: Solana\n8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR에 1 SOL 전송\n메모:\n· order 1\n최대 수수료 0.000005 SOL",
         "fits": {
           "android": true,
           "ios": true
@@ -3972,8 +3972,8 @@
       },
       "source": "signing-classes.json#solana Solana Pay SOL transfer with memo and references",
       "zh-Hans": {
-        "codePoints": 159,
-        "description": "钱包无法解码的程序调用：MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr\n这些程序可以转移本交易涉及账户中的资产\n网络：Solana\n发送 1 SOL 到 8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR\n最高手续费 0.000005 SOL",
+        "codePoints": 97,
+        "description": "网络：Solana\n发送 1 SOL 到 8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR\n备注：\n· order 1\n最高手续费 0.000005 SOL",
         "fits": {
           "android": true,
           "ios": true
@@ -3981,8 +3981,8 @@
         "title": "确认转账"
       },
       "zh-Hant": {
-        "codePoints": 159,
-        "description": "錢包無法解碼的程式呼叫：MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr\n這些程式可以轉移本交易涉及帳戶中的資產\n網路：Solana\n傳送 1 SOL 到 8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR\n最高手續費 0.000005 SOL",
+        "codePoints": 97,
+        "description": "網路：Solana\n傳送 1 SOL 到 8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR\n備註：\n· order 1\n最高手續費 0.000005 SOL",
         "fits": {
           "android": true,
           "ios": true
@@ -3992,8 +3992,8 @@
     },
     {
       "en": {
-        "codePoints": 250,
-        "description": "Program calls the wallet cannot decode: MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr\nThese programs can move assets from the accounts in this transaction\nNetwork: Solana\nSend 1.5 USDC to 8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR\nMax fee 0.000005 SOL",
+        "codePoints": 116,
+        "description": "Network: Solana\nSend 1.5 USDC to 8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR\nMemo:\n· invoice 42\nMax fee 0.000005 SOL",
         "fits": {
           "android": true,
           "ios": true
@@ -4001,8 +4001,8 @@
         "title": "Confirm transfer"
       },
       "es": {
-        "codePoints": 276,
-        "description": "Llamadas a programas que la billetera no puede decodificar: MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr\nEstos programas pueden mover activos de las cuentas de esta transacción\nRed: Solana\nEnviar 1.5 USDC a 8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR\nComisión máx. 0.000005 SOL",
+        "codePoints": 119,
+        "description": "Red: Solana\nEnviar 1.5 USDC a 8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR\nMemo:\n· invoice 42\nComisión máx. 0.000005 SOL",
         "fits": {
           "android": true,
           "ios": true
@@ -4010,8 +4010,8 @@
         "title": "Confirmar transferencia"
       },
       "ja": {
-        "codePoints": 196,
-        "description": "ウォレットが解読できないプログラム呼び出し：MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr\nこれらのプログラムは、このトランザクションのアカウントから資産を移動できます\nネットワーク：Solana\n1.5 USDC を 8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR に送金\n最大手数料 0.000005 SOL",
+        "codePoints": 108,
+        "description": "ネットワーク：Solana\n1.5 USDC を 8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR に送金\nメモ：\n· invoice 42\n最大手数料 0.000005 SOL",
         "fits": {
           "android": true,
           "ios": true
@@ -4019,8 +4019,8 @@
         "title": "送金の確認"
       },
       "ko": {
-        "codePoints": 192,
-        "description": "지갑이 해석할 수 없는 프로그램 호출: MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr\n이 프로그램들은 이 거래에 포함된 계정의 자산을 옮길 수 있습니다\n네트워크: Solana\n8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR에 1.5 USDC 전송\n최대 수수료 0.000005 SOL",
+        "codePoints": 106,
+        "description": "네트워크: Solana\n8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR에 1.5 USDC 전송\n메모:\n· invoice 42\n최대 수수료 0.000005 SOL",
         "fits": {
           "android": true,
           "ios": true
@@ -4029,8 +4029,8 @@
       },
       "source": "signing-classes.json#solana Solana Pay SPL transfer with ATA create, memo and reference",
       "zh-Hans": {
-        "codePoints": 162,
-        "description": "钱包无法解码的程序调用：MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr\n这些程序可以转移本交易涉及账户中的资产\n网络：Solana\n发送 1.5 USDC 到 8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR\n最高手续费 0.000005 SOL",
+        "codePoints": 103,
+        "description": "网络：Solana\n发送 1.5 USDC 到 8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR\n备注：\n· invoice 42\n最高手续费 0.000005 SOL",
         "fits": {
           "android": true,
           "ios": true
@@ -4038,8 +4038,8 @@
         "title": "确认转账"
       },
       "zh-Hant": {
-        "codePoints": 162,
-        "description": "錢包無法解碼的程式呼叫：MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr\n這些程式可以轉移本交易涉及帳戶中的資產\n網路：Solana\n傳送 1.5 USDC 到 8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR\n最高手續費 0.000005 SOL",
+        "codePoints": 103,
+        "description": "網路：Solana\n傳送 1.5 USDC 到 8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR\n備註：\n· invoice 42\n最高手續費 0.000005 SOL",
         "fits": {
           "android": true,
           "ios": true
