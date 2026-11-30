@@ -1,9 +1,9 @@
-import { createSparkModule } from "@qntx/wallet-engine/spark";
 import { verifyEvent } from "@qntx/nostr";
 import type { UnlockFactor, VerifyFactor } from "@qntx/wallet";
 import { createWalletEngine, requiredAcknowledgement } from "@qntx/wallet-engine";
 import type { PaymentOption, PendingRequest } from "@qntx/wallet-engine";
 import { openIndexedDbEngineStore, openIndexedDbPublicStore } from "@qntx/wallet-engine/idb";
+import { createSparkModule } from "@qntx/wallet-engine/spark";
 import type {
   WalletConnect,
   WalletConnectProposal,
@@ -249,7 +249,7 @@ const payNow = async (
   return engine.requests.approve(request.id, "pay", { verify: verify() });
 };
 action("payInvoice", "pay", async (engine) => {
-  const parsed = engine.payments.parse(input("invoice").value, ref(engine).network);
+  const parsed = engine.payments.parse(input("invoice").value);
   const option = parsed.kind === "request" ? parsed.request.options[0] : undefined;
   if (option === undefined) {
     throw new Error("not a payable invoice");
@@ -267,7 +267,11 @@ action("withdrawBtn", "withdraw", async (engine) => {
   const amt = input("withdrawAmount").value.trim();
   return payNow(
     engine,
-    { kind: "bitcoin", address: input("l1addr").value },
+    {
+      kind: "bitcoin",
+      address: input("l1addr").value,
+      network: "bip122:0f9188f13cb7b2c71f2a335e3a4fc328",
+    },
     { speed: "MEDIUM", ...(amt.length === 0 ? {} : { amountSats: Number(amt) }) },
   );
 });
@@ -438,7 +442,7 @@ button("wcPair").addEventListener("click", () => {
     say("pairing…");
     try {
       const engine = await engineP;
-      const parsed = engine.payments.parse(input("wcUri").value.trim(), ref(engine).network);
+      const parsed = engine.payments.parse(input("wcUri").value.trim());
       if (parsed.kind !== "walletconnect") {
         throw new Error("not a wc: uri");
       }

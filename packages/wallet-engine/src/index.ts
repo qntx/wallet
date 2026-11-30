@@ -259,6 +259,14 @@ export type { MetaDoc, MetaDocGroup, MetaDocTree, MetaDocWallet } from "./meta/d
 export { PaymentError } from "./payments/errors.ts";
 export type { PaymentErrorCategory } from "./payments/errors.ts";
 export { parsePayment, resolvePayment } from "./payments/index.ts";
+export { buildPaymentUri } from "./payments/uri/build.ts";
+export { PaymentTransferError } from "./payments/transfer.ts";
+export type { TransferFinding } from "./payments/transfer.ts";
+export type {
+  PaymentTransferReason,
+  TransferOptions,
+  TransferPrefill,
+} from "./payments/transfer.ts";
 export type {
   PayParams,
   PreparedSparkAction,
@@ -271,6 +279,8 @@ export type {
   PaymentOption,
   PaymentParse,
   PaymentRequest,
+  PaymentUriSpec,
+  TransferRequest,
 } from "./payments/parse.ts";
 export type { ResolveOptions } from "./payments/resolve.ts";
 export type { SparkErrorCategory } from "./spark/errors.ts";

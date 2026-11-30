@@ -1248,7 +1248,7 @@ export class RequestController extends Controller<RequestControllerState> {
         },
         {
           account: input.account,
-          option: { kind: "bitcoin", address },
+          option: { kind: "bitcoin", address, network: l1 },
           amountSats: input.amountSats,
           maxFeeSats: input.maxFeeSats,
           ...(input.speed === undefined ? {} : { speed: input.speed }),

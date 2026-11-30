@@ -17,7 +17,7 @@
  * only, and `hidden` follows the persisted visibility record plus the spam verdict.
  */
 import { address as solanaAddress } from "@solana/kit";
-import { isAddress } from "viem";
+import { getAddress, isAddress } from "viem";
 import type { PublicClient } from "viem";
 
 import type { BitcoinAccountTemplate } from "@qntx/wallet-chains/bitcoin";
@@ -934,6 +934,29 @@ export class AssetsController extends Controller<AssetsControllerState> {
       throw new TypeError(`${address} is not a readable ERC-20 token on ${network}`);
     }
     return { symbol, decimals };
+  }
+
+  /**
+   * Whether the address is a listed token on the network — the built-in table or the gateway token
+   * list — internal, not host API.
+   */
+  async isListed(network: string, address: string): Promise<boolean> {
+    const info = this.options.networks.info(network);
+    const builtIn =
+      info.family === "evm"
+        ? isAddress(address) &&
+          evmTokenTable[String(info.chainId)]?.[getAddress(address)] !== undefined
+        : info.family === "solana"
+          ? solanaTokenTable[network]?.[address] !== undefined
+          : info.family === "tron"
+            ? tronTokenTable[network]?.[address] !== undefined
+            : false;
+    if (builtIn) {
+      return true;
+    }
+    const entries = await this.lists.entries(network);
+    const key = info.family === "evm" ? address.toLowerCase() : address;
+    return entries.has(key);
   }
 
   /**

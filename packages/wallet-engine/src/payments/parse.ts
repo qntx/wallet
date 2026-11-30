@@ -7,6 +7,11 @@ import type { LnurlPayRequest, LnurlWithdrawRequest } from "@qntx/spark/lnurl";
 import { decodeLnurl, lightningAddressUrl } from "@qntx/spark/lnurl";
 import { BITCOIN_NETWORKS, bitcoinNetwork } from "@qntx/wallet-chains/bitcoin";
 
+import { eip681Parse } from "./uri/eip681.ts";
+import { solanaPayParse } from "./uri/solana-pay.ts";
+import { tronParse } from "./uri/tron.ts";
+import type { TransferRequest } from "./uri/types.ts";
+
 export type PaymentOption =
   | { readonly kind: "spark"; readonly address: string }
   | {
@@ -26,13 +31,20 @@ export type PaymentOption =
     }
   | { readonly kind: "lnurl-pay"; readonly request: LnurlPayRequest; readonly address?: string }
   | { readonly kind: "lnurl-withdraw"; readonly request: LnurlWithdrawRequest }
-  | { readonly kind: "bitcoin"; readonly address: string };
+  | {
+      readonly kind: "bitcoin";
+      readonly address: string;
+      /** The CAIP-2 bitcoin network the address validated against. */
+      readonly network: string;
+    };
 
 export type PaymentRequest = {
   readonly options: ReadonlyArray<PaymentOption>;
   readonly amountSats?: number;
   readonly label?: string;
   readonly message?: string;
+  /** The BIP-21 on-chain leg as a transfer pre-fill, whenever the URI carries an address. */
+  readonly onchain?: TransferRequest;
 };
 
 export type PaymentParse =
@@ -42,6 +54,7 @@ export type PaymentParse =
       readonly uri: string;
     }
   | { readonly kind: "request"; readonly request: PaymentRequest }
+  | { readonly kind: "transfer"; readonly transfer: TransferRequest }
   | { readonly kind: "lnurl"; readonly url: string; readonly address?: string }
   | {
       readonly kind: "unsupported";
@@ -53,13 +66,17 @@ export type PaymentParse =
         | "nostr-wallet-connect"
         | "lightning"
         | "spark"
-        | "lnurl";
+        | "lnurl"
+        | "solana-transaction-request"
+        | "ethereum-call";
     }
   | {
       readonly kind: "invalid";
       readonly reason: "network" | "expired" | "amount-mismatch" | "malformed";
     }
   | { readonly kind: "unrecognized" };
+
+export type { PaymentUriSpec, TransferRequest } from "./uri/types.ts";
 
 export type ParseOptions = {
   /** The engine's Spark network; absent → lightning, spark and lnurl inputs are unsupported. */
@@ -187,6 +204,14 @@ function sparkOptions(
   ];
 }
 
+/**
+ * Bech32/bech32m addresses are lowercase in the canonical form — a QR alphanumeric uppercase
+ * `BITCOIN:BC1Q…` downcases; base58 addresses never match the HRP prefix and pass through.
+ */
+function canonicalBitcoinAddress(address: string): string {
+  return /^(bc1|tb1|bcrt1)/i.test(address) ? address.toLowerCase() : address;
+}
+
 /** Does `address` decode under the CAIP-2 bitcoin network's parameters? */
 function decodesOnBitcoinNetwork(address: string, caip2: string): boolean {
   try {
@@ -207,10 +232,11 @@ function decodesOnOtherNetwork(address: string, caip2: string): boolean {
 /** BIP-21 URI → request. Only the `spark=` and `lightning=` payment methods are supported. */
 function bip21Parse(text: string, options: ParseOptions): PaymentParse {
   const q = text.indexOf("?");
-  const address = text.slice("bitcoin:".length, q === -1 ? undefined : q);
+  const address = canonicalBitcoinAddress(text.slice("bitcoin:".length, q === -1 ? undefined : q));
   const params = new Map<string, string>();
-  if (q !== -1) {
-    for (const pair of text.slice(q + 1).split("&")) {
+  const queryText = q === -1 ? "" : text.slice(q + 1);
+  if (queryText.length > 0) {
+    for (const pair of queryText.split("&")) {
       const eq = pair.indexOf("=");
       if (eq === -1) {
         return invalid("malformed");
@@ -281,11 +307,12 @@ function bip21Parse(text: string, options: ParseOptions): PaymentParse {
       declaredSats = parsed.amountSats;
     }
   }
-  if (address.length > 0) {
+  const hasAddress = address.length > 0;
+  if (hasAddress) {
     if (!decodesOnBitcoinNetwork(address, options.bitcoin)) {
       return invalid(decodesOnOtherNetwork(address, options.bitcoin) ? "network" : "malformed");
     }
-    options_.push({ kind: "bitcoin", address });
+    options_.push({ kind: "bitcoin", address, network: options.bitcoin });
   }
   const declaredAmount = params.get("amount");
   if (declaredAmount !== undefined) {
@@ -297,6 +324,42 @@ function bip21Parse(text: string, options: ParseOptions): PaymentParse {
       return invalid("amount-mismatch");
     }
     declaredSats = sats;
+  }
+  const label = params.get("label");
+  const message = params.get("message");
+  const onchain: TransferRequest | undefined = hasAddress
+    ? {
+        format: "bip21",
+        family: "bitcoin",
+        network: options.bitcoin,
+        to: address,
+        asset: { kind: "native" },
+        ...(declaredSats === undefined
+          ? {}
+          : { amount: { kind: "base", value: BigInt(declaredSats) } }),
+        ...(label === undefined ? {} : { label }),
+        ...(message === undefined ? {} : { message }),
+      }
+    : undefined;
+  if (options.spark === undefined) {
+    // No Spark module: the on-chain leg is the payment; lightning= and spark= alone have no
+    // rail to pay on.
+    if (onchain !== undefined) {
+      return { kind: "transfer", transfer: onchain };
+    }
+    if (params.has("lightning")) {
+      return { kind: "unsupported", format: "lightning" };
+    }
+    if (params.has("spark")) {
+      return { kind: "unsupported", format: "spark" };
+    }
+    if (params.has("lno")) {
+      return { kind: "unsupported", format: "bolt12" };
+    }
+    if (params.has("sp")) {
+      return { kind: "unsupported", format: "silent-payment" };
+    }
+    return invalid("malformed");
   }
   if (options_.length === 0) {
     if (params.has("lno")) {
@@ -312,8 +375,9 @@ function bip21Parse(text: string, options: ParseOptions): PaymentParse {
     request: {
       options: options_,
       ...(declaredSats === undefined ? {} : { amountSats: declaredSats }),
-      ...(params.get("label") === undefined ? {} : { label: params.get("label") ?? "" }),
-      ...(params.get("message") === undefined ? {} : { message: params.get("message") ?? "" }),
+      ...(label === undefined ? {} : { label }),
+      ...(message === undefined ? {} : { message }),
+      ...(onchain === undefined ? {} : { onchain }),
     },
   };
 }
@@ -335,6 +399,24 @@ export function parsePayment(input: string, options: ParseOptions): PaymentParse
       : text;
     if (/^bitcoin:/i.test(stripped)) {
       return bip21Parse(`bitcoin:${stripped.slice(stripped.indexOf(":") + 1)}`, options);
+    }
+    if (/^ethereum:/i.test(stripped)) {
+      if (stripped.length > 2048) {
+        return invalid("malformed");
+      }
+      return eip681Parse(stripped.slice(stripped.indexOf(":") + 1));
+    }
+    if (/^solana:/i.test(stripped)) {
+      if (stripped.length > 2048) {
+        return invalid("malformed");
+      }
+      return solanaPayParse(stripped.slice(stripped.indexOf(":") + 1));
+    }
+    if (/^tron:/i.test(stripped)) {
+      if (stripped.length > 2048) {
+        return invalid("malformed");
+      }
+      return tronParse(stripped.slice(stripped.indexOf(":") + 1));
     }
     if (options.spark === undefined) {
       // No Spark module: lightning, spark and lnurl inputs classify as unsupported — detection
@@ -415,10 +497,27 @@ export function parsePayment(input: string, options: ParseOptions): PaymentParse
     } catch {
       // not a bech32 LNURL
     }
-    if (decodesOnBitcoinNetwork(stripped, options.bitcoin)) {
-      return { kind: "request", request: { options: [{ kind: "bitcoin", address: stripped }] } };
+    const canonical = canonicalBitcoinAddress(stripped);
+    if (decodesOnBitcoinNetwork(canonical, options.bitcoin)) {
+      const onchain: TransferRequest = {
+        format: "bip21",
+        family: "bitcoin",
+        network: options.bitcoin,
+        to: canonical,
+        asset: { kind: "native" },
+      };
+      if (options.spark === undefined) {
+        return { kind: "transfer", transfer: onchain };
+      }
+      return {
+        kind: "request",
+        request: {
+          options: [{ kind: "bitcoin", address: canonical, network: options.bitcoin }],
+          onchain,
+        },
+      };
     }
-    if (decodesOnOtherNetwork(stripped, options.bitcoin)) {
+    if (decodesOnOtherNetwork(canonical, options.bitcoin)) {
       return invalid("network");
     }
     return { kind: "unrecognized" };

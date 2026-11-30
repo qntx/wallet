@@ -5,9 +5,9 @@
  */
 import { createStore } from "zustand/vanilla";
 
-import type { WalletEngine } from "../engine.ts";
 import type { SparkControllerState } from "./controller.ts";
 import { SparkControllerError } from "./errors.ts";
+import type { SparkFacade } from "./facade.ts";
 
 /** Synchronous refusal — the shape of the controller's synchronous members. */
 const unsupported = (): never => {
@@ -20,7 +20,7 @@ const unsupportedAsync = async (): Promise<never> => {
   throw new SparkControllerError("unsupported", "Spark is not enabled on this engine");
 };
 
-export const unsupportedSpark = (): WalletEngine["spark"] => {
+export const unsupportedSpark = (): SparkFacade => {
   /* The facade's store: a constant `{ accounts: {} }`, read-only like every controller store. One
      per facade — no module-level shared mutable store. */
   const emptyStore = createStore<SparkControllerState>(() =>

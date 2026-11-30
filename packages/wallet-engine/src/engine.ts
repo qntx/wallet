@@ -5,7 +5,6 @@
  * so an unlock→lock flip can never overlap a still-opening store.
  */
 import { base58 } from "@scure/base";
-import type { StoreApi } from "zustand/vanilla";
 
 import type { Event } from "@qntx/nostr";
 import type { LightningInvoice } from "@qntx/spark";
@@ -34,12 +33,12 @@ import { Nip07Handler } from "./connect/nip07.ts";
 import { SolanaWalletHandler, SOLANA_CHAIN_IDS } from "./connect/solana.ts";
 import { TronWalletHandler } from "./connect/tron.ts";
 import { WeblnHandler } from "./connect/webln.ts";
-import type { Controller } from "./controller.ts";
 import type { EngineLogger } from "./events.ts";
 import { gatewayFetch, gatewaySession } from "./gateway/client.ts";
 import { tokenAssetId } from "./gateway/contract/index.ts";
 import type { PushFamily } from "./gateway/contract/push.ts";
 import { HistoryController } from "./history/controller.ts";
+import type { HostController } from "./host.ts";
 import { lidoPosition } from "./lido/index.ts";
 import type { LidoPosition } from "./lido/index.ts";
 import { MetaSyncController } from "./meta/controller.ts";
@@ -55,6 +54,9 @@ import type { PaymentParse } from "./payments/parse.ts";
 import { withdrawLnurl } from "./payments/pay.ts";
 import type { WithdrawLnurlParams } from "./payments/pay.ts";
 import { resolvePayment } from "./payments/resolve.ts";
+import { transferPrefill } from "./payments/transfer.ts";
+import type { TransferOptions, TransferPrefill } from "./payments/transfer.ts";
+import type { TransferRequest } from "./payments/uri/types.ts";
 import { prepareZap } from "./payments/zap.ts";
 import type { PrepareZapParams, PreparedZap } from "./payments/zap.ts";
 import { PhishingController } from "./phishing/controller.ts";
@@ -66,8 +68,8 @@ import type { Valuation } from "./prices/valuation.ts";
 import { RequestController } from "./requests/controller.ts";
 import { knownAddresses } from "./requests/risk.ts";
 import { SignersController } from "./signers/controller.ts";
-import type { SparkController } from "./spark/controller.ts";
 import { SparkControllerError } from "./spark/errors.ts";
+import type { SparkFacade } from "./spark/facade.ts";
 import { SPARK_L1_NETWORK } from "./spark/l1.ts";
 import type { SparkModule } from "./spark/module.ts";
 import { unsupportedSpark } from "./spark/unsupported.ts";
@@ -157,54 +159,7 @@ export type EngineOptions = {
   readonly ledgerDescriptors?: LedgerDescriptorSource;
 };
 
-/** A controller's store without `setState`: hosts read and subscribe, only the engine writes. */
-export type ReadonlyStore<S> = Pick<StoreApi<S>, "getState" | "getInitialState" | "subscribe">;
-
-/**
- * Read-only view all the way down: primitives and functions pass through, `Uint8Array` and the
- * other ArrayBuffer views stay as-is (they are runtime-frozen only as objects, and their contents
- * are engine inputs anyway — the runtime freeze cannot cover them), arrays become ReadonlyArray,
- * Map/Set their readonly twins, and every other object is mapped readonly recursively.
- */
-export type DeepReadonly<T> = T extends (...args: never[]) => unknown
-  ? T
-  : T extends
-        | Uint8Array
-        | Uint8ClampedArray
-        | Int8Array
-        | Int16Array
-        | Int32Array
-        | Uint16Array
-        | Uint32Array
-        | Float16Array
-        | Float32Array
-        | Float64Array
-        | BigInt64Array
-        | BigUint64Array
-        | DataView
-    ? T
-    : T extends ReadonlyArray<infer E>
-      ? ReadonlyArray<DeepReadonly<E>>
-      : T extends ReadonlyMap<infer K, infer V>
-        ? ReadonlyMap<DeepReadonly<K>, DeepReadonly<V>>
-        : T extends ReadonlySet<infer E>
-          ? ReadonlySet<DeepReadonly<E>>
-          : T extends Record<PropertyKey, unknown>
-            ? { readonly [K in keyof T]: DeepReadonly<T[K]> }
-            : T;
-
-/**
- * A controller as hosts hold it: its state, deeply read-only, and the methods named in `K`.
- * Lifecycle and the wiring between controllers stay with the engine, and a method added to a
- * controller is not host API until it is listed here.
- */
-export type HostController<
-  C extends Controller<Record<string, unknown>>,
-  K extends Exclude<keyof C, "store">,
-> = Pick<C, Exclude<K, "getState">> & {
-  readonly getState: () => DeepReadonly<ReturnType<C["getState"]>>;
-  readonly store: ReadonlyStore<DeepReadonly<ReturnType<C["getState"]>>>;
-};
+export type { DeepReadonly, HostController, ReadonlyStore } from "./host.ts";
 
 export type WalletEngine = {
   readonly networks: HostController<
@@ -322,23 +277,7 @@ export type WalletEngine = {
   /** The phishing list: lifecycle is independent of the lock state. */
   readonly phishing: HostController<PhishingController, "check" | "sync" | "trust" | "untrust">;
   /** Read and receive surface; every payment goes through `requests`. */
-  readonly spark: HostController<
-    SparkController,
-    | "history"
-    | "accountBalance"
-    | "archivePayment"
-    | "receiveAddress"
-    | "createInvoice"
-    | "depositAddress"
-    | "claimDeposit"
-    | "quoteDepositRefund"
-    | "quoteExitSweep"
-    | "planUnilateralExit"
-    | "paymentStatus"
-    | "quoteExit"
-    | "registerLightningAddress"
-    | "unregisterLightningAddress"
-  >;
+  readonly spark: SparkFacade;
   readonly accounts: HostController<
     AccountTreeController,
     | "imported"
@@ -442,6 +381,15 @@ export type WalletEngine = {
     readonly withdrawLnurl: (
       params: WithdrawLnurlParams,
     ) => Promise<{ readonly kind: "lnurl-withdraw"; readonly invoice: LightningInvoice }>;
+    /**
+     * Validates a parsed transfer request against the network rails and returns a `send` pre-fill —
+     * the host adds the fee (and the amount when the URI did not declare one) and calls
+     * `requests.prepare`. Reads the chain only for token metadata.
+     */
+    readonly transfer: (
+      request: TransferRequest,
+      options: TransferOptions,
+    ) => Promise<TransferPrefill>;
   };
   /** Stops listening to the wallet and stops the phishing list refresh. */
   readonly unsubscribe: () => void;
@@ -1383,6 +1331,8 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
         }
         return withdrawLnurl({ spark: controller, fetch: options.fetch }, params);
       },
+      transfer: async (request, transferOptions) =>
+        transferPrefill({ networks, assets }, request, transferOptions),
     },
     names: {
       resolve: async (name, network) => resolveName(networks, name, network),
