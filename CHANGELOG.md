@@ -9,6 +9,58 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ## [Unreleased]
 
+The engine runs without Spark: `createWalletEngine` takes a `spark` module built by
+`createSparkModule` from the new `@qntx/wallet-engine/spark` entry (the only bundle that carries
+the Spark client), and an engine constructed without one parses lightning/Spark inputs as
+`unsupported`, refuses every Spark request before any I/O and never touches an operator — while
+preserving any persisted Spark records and account-tree totals for a later engine that has the
+module. Payment-request URIs arrive as first-class transfers: `parsePayment` decodes EIP-681
+(`ethereum:`), Solana Pay (`solana:`) and the de-facto `tron:` form into a `TransferRequest`,
+BIP-21 carries its on-chain leg as one (`PaymentRequest.onchain`, or the whole parse without
+Spark), `buildPaymentUri` builds all four formats, and `engine.payments.transfer` validates a
+parsed request against the network rails and pre-fills a `send`. Solana sends carry a Solana Pay
+memo and up to eight references (SPL Memo v2 immediately before the transfer, references as
+read-only accounts), decoded into the kernel prompt in English and Chinese.
+
+### Breaking changes
+
+- `@qntx/wallet-engine`: Spark moves behind a module. `createWalletEngine` takes
+  `spark?: SparkModule` — build one with `createSparkModule({ network, depositMaxFee,
+  lightningMaxFee, weblnAlias, apis? })` from `@qntx/wallet-engine/spark` — and the
+  `sparkNetwork`, `weblnAlias`, `lightningMaxFee`, `depositMaxFee` and `sparkApis` options are
+  removed. `SparkController`, `sparkStore`, `encodeExitChain` and `decodeExitChain` are exported
+  only from `@qntx/wallet-engine/spark`; the root entry no longer reaches the Spark client, so an
+  engine without Spark does not bundle it. (MIGRATION §43)
+- `@qntx/wallet-engine`: `payments.parse` and `payments.resolve` take only the input — the engine
+  supplies the Spark network and the bitcoin network itself. `PaymentParse` gains
+  `{ kind: "transfer", transfer: TransferRequest }`, `PaymentRequest` gains `onchain`, the bitcoin
+  `PaymentOption` gains `network`, and the unsupported formats gain `solana-transaction-request`
+  and `ethereum-call`. Without Spark a BIP-21 URI or bare address with an on-chain leg parses as a
+  `transfer` rather than a `request`. (MIGRATION §44)
+- `@qntx/wallet-engine`: `SendParams.memo` is now supported on Solana as well as TRON, and
+  `SendParams.references` is supported on Solana; both remain refused on every other family.
+  (MIGRATION §45)
+
+### Added
+
+- `@qntx/wallet-engine`: `parsePayment` decodes EIP-681 transfer URIs (strict EIP-55 on mixed-case
+  hex targets, ENS names left for the send pipeline, scientific-notation values as exact integers,
+  function calls refused `unsupported`/`ethereum-call`), Solana Pay transfer URIs (exact-decimal
+  amounts, references, label/message/memo, transaction requests refused
+  `unsupported`/`solana-transaction-request`) and the de-facto `tron:` form Edge popularised —
+  each into a `TransferRequest`; inputs over 2048 characters are malformed. `buildPaymentUri`
+  builds all four formats so every output round-trips through the parser.
+- `@qntx/wallet-engine`: `engine.payments.transfer(request, { account, network, token? })`
+  validates a parsed transfer against the family, network and enabled rails, reads token metadata
+  on-chain (ERC-20/TRC-20 contracts, SPL mints owned by the Token or Token-2022 program), scales
+  exact-decimal amounts and pre-fills `send` — failing with a `PaymentTransferError` reason
+  (`family-mismatch`, `network-mismatch`, `network-disabled`, `token-not-allowed`,
+  `token-unreadable`, `amount-precision`) and warning on unlisted tokens.
+- `@qntx/wallet-engine`: `vectors/payments/uris.json` pins the parser's verdicts on the EIP-681,
+  Solana Pay and BIP-21 specification examples, the eth-url-parser and bip21 suites and Edge's
+  `tron:` encoder outputs — including where strict rules reject an example the source suite
+  accepts.
+
 ## [0.15.0] - 2026-11-30
 
 An unreadable vault, backup or engine store now says which way it is out of date — `older`
