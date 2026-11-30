@@ -3,9 +3,8 @@ import * as z from "zod/mini";
 import { parseWith } from "@qntx/wallet-engine/gateway/contract";
 
 import { requestCost } from "../budget/costs.ts";
-import type { ResolvedProvider } from "../types.ts";
+import type { ResolvedProvider, UpstreamResponse } from "../types.ts";
 import { ProviderFailure } from "./forward.ts";
-import type { UpstreamResponse } from "./forward.ts";
 import { providerJson } from "./prices.ts";
 import type { PriceSource, RawQuote } from "./prices.ts";
 

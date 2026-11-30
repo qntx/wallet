@@ -475,6 +475,7 @@ const gatewayFor = async (env: HarnessEnv): Promise<Gateway> => {
         coingecko: { apiKey: "harness-stub" },
       },
       nfts: { cache: mapCache() },
+      riskScan: { cache: mapCache(), scanners: [] },
       jupiter: { apiKey: "harness-stub" },
       clientAddress: "required",
       // Same service the production worker builds; `undefined` when the push vars are absent.

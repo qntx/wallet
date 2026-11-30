@@ -15,8 +15,8 @@ import type {
 } from "@qntx/wallet-engine/gateway/contract";
 
 import { GatewayHttpError } from "../middleware/errors.ts";
-import type { EdgeCache, ResolvedProvider } from "../types.ts";
-import type { Forwarder, Meter, Send, UpstreamResponse } from "./forward.ts";
+import type { EdgeCache, ResolvedProvider, Send, UpstreamResponse } from "../types.ts";
+import type { Forwarder, Meter } from "./forward.ts";
 import { ProviderFailure, REFUSED_STATUSES, UNAVAILABLE_RETRY_AFTER_SECONDS } from "./forward.ts";
 import { priceTarget } from "./prices-assets.ts";
 import type { PriceTarget } from "./prices-assets.ts";

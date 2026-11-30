@@ -98,6 +98,7 @@ describe("upstream auth", () => {
       tokens: memoryRiskStore(),
       tokenNetworks: new Set(),
       nfts,
+      riskScan: { cache: memoryEdgeCache(), scanners: [] },
       prices,
       auth: { alchemy: bearer("k1"), blockstream: header("X-Auth", "k2") },
     });
@@ -135,6 +136,7 @@ describe("upstream auth", () => {
       tokens: memoryRiskStore(),
       tokenNetworks: new Set(),
       nfts,
+      riskScan: { cache: memoryEdgeCache(), scanners: [] },
       prices,
       auth: {
         alchemy: async () => {
@@ -185,6 +187,7 @@ describe("upstream auth", () => {
       tokens: memoryRiskStore(),
       tokenNetworks: new Set(),
       nfts,
+      riskScan: { cache: memoryEdgeCache(), scanners: [] },
       prices,
       auth: { alchemy: authDown, blockstream: authDown },
     });
@@ -228,6 +231,7 @@ describe("upstream auth", () => {
         tokens: memoryRiskStore(),
         tokenNetworks: new Set(),
         nfts,
+        riskScan: { cache: memoryEdgeCache(), scanners: [] },
         prices,
         auth: { alchemy: bearer("k1"), drpc: header("Drpc-Key", "d") },
       }),

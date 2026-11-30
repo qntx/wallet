@@ -1,6 +1,9 @@
 import { PUSH_FAMILIES, PUSH_PLATFORMS } from "@qntx/wallet-engine/gateway/contract";
 
 import type { WorkerEnv } from "./env.ts";
+import { goplusAuth } from "./providers/auth.ts";
+import { GOPLUS_PROVIDER, goplusConfig, goplusScanner } from "./providers/risk-goplus.ts";
+import type { RiskScanner } from "./providers/risk.ts";
 import { zeroExConfig } from "./providers/zerox.ts";
 import type { PushNamespace, PushService } from "./push/backend.ts";
 import { pushRuntimeFor } from "./push/runtime.ts";
@@ -26,6 +29,7 @@ export const riskStoreOf = (kv: KVNamespace): RiskStore => ({
 /** Cache keys live under a per-route synthetic origin; nothing is ever fetched from them. */
 const PRICE_CACHE_ORIGIN = "https://prices.cache.invalid";
 const NFT_CACHE_ORIGIN = "https://nfts.cache.invalid";
+const RISK_SCAN_CACHE_ORIGIN = "https://risk-scan.cache.invalid";
 
 /**
  * A read-path cache on the Workers Cache API: free and per data centre, each entry expiring by its
@@ -85,6 +89,39 @@ export async function pushServiceFor(
   };
 }
 
+/**
+ * The GoPlus scanner when both secrets are configured, its costs resolved from the environment's
+ * account table; a half-configured pair throws here, at option build. Absent, the scanners list is
+ * empty and the route answers `unsupported` without an upstream call.
+ */
+const goplusScanners = (
+  env: WorkerEnv,
+  accounts: GatewayOptions["accounts"],
+  fetchImpl: typeof globalThis.fetch,
+): ReadonlyArray<RiskScanner> => {
+  const config = goplusConfig(env);
+  if (config === undefined) {
+    return [];
+  }
+  const account = accounts["goplus"];
+  if (account === undefined || account.costs.kind !== "request") {
+    throw new Error("provider goplus has no request-priced account");
+  }
+  return [
+    goplusScanner({
+      ...GOPLUS_PROVIDER,
+      account: GOPLUS_PROVIDER.id,
+      costs: account.costs,
+      auth: goplusAuth({
+        fetch: fetchImpl,
+        appKey: config.appKey,
+        appSecret: config.appSecret,
+        now: () => Date.now(),
+      }),
+    }),
+  ];
+};
+
 /** Maps the worker's env bindings into gateway options; called once per isolate. */
 export function gatewayFor(env: WorkerEnv): GatewayOptions {
   const zeroEx = zeroExConfig(env);
@@ -107,6 +144,7 @@ export function gatewayFor(env: WorkerEnv): GatewayOptions {
   const cache = {
     prices: edgeCacheOf(PRICE_CACHE_ORIGIN, () => caches.default),
     nfts: edgeCacheOf(NFT_CACHE_ORIGIN, () => caches.default),
+    riskScan: edgeCacheOf(RISK_SCAN_CACHE_ORIGIN, () => caches.default),
   };
   const upstream = upstreamFor(env, fetch, (line) => console.log(line));
   if (env.NETWORKS === "production") {
@@ -121,6 +159,7 @@ export function gatewayFor(env: WorkerEnv): GatewayOptions {
       jupiter: { apiKey: env.JUPITER_API_KEY },
       prices: { cache: cache.prices, coingecko: { apiKey: env.COINGECKO_API_KEY } },
       nfts: { cache: cache.nfts },
+      riskScan: { cache: cache.riskScan, scanners: goplusScanners(env, upstream.accounts, fetch) },
     };
   }
   return {
@@ -138,6 +177,7 @@ export function gatewayFor(env: WorkerEnv): GatewayOptions {
         : { coingecko: { apiKey: env.COINGECKO_API_KEY } }),
     },
     nfts: { cache: cache.nfts },
+    riskScan: { cache: cache.riskScan, scanners: goplusScanners(env, upstream.accounts, fetch) },
     ...(env.JUPITER_API_KEY === undefined ? {} : { jupiter: { apiKey: env.JUPITER_API_KEY } }),
   };
 }

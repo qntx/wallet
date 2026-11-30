@@ -20,7 +20,8 @@ import { GatewayHttpError } from "../middleware/errors.ts";
 import { resolveNetwork } from "../middleware/network.ts";
 import type { NetworkVariables, ResolvedNetwork } from "../middleware/network.ts";
 import type { RateLimitVariables } from "../middleware/rate-limit.ts";
-import type { Forwarder, UpstreamResponse } from "../providers/forward.ts";
+import type { Forwarder } from "../providers/forward.ts";
+import type { UpstreamResponse } from "../types.ts";
 import {
   ProviderFailure,
   REFUSED_STATUSES,

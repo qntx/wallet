@@ -264,6 +264,7 @@ export function gateway(options: {
   readonly prices?: Parameters<typeof createGateway>[0]["prices"];
   readonly nfts?: Parameters<typeof createGateway>[0]["nfts"];
   readonly push?: Parameters<typeof createGateway>[0]["push"];
+  readonly riskScan?: Parameters<typeof createGateway>[0]["riskScan"];
   readonly now?: () => number;
 }): ReturnType<typeof createGateway> {
   return createGateway({
@@ -286,6 +287,7 @@ export function gateway(options: {
     auth: options.auth ?? {},
     prices: options.prices ?? { cache: memoryEdgeCache() },
     nfts: options.nfts ?? { cache: memoryEdgeCache() },
+    riskScan: options.riskScan ?? { cache: memoryEdgeCache(), scanners: [] },
     ...(options.now === undefined ? {} : { now: options.now }),
     ...(options.zeroEx === undefined ? {} : { zeroEx: options.zeroEx }),
     ...(options.jupiter === undefined ? {} : { jupiter: options.jupiter }),
