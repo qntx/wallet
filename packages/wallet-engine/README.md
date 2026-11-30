@@ -66,6 +66,25 @@ reveals the token contract, chain and selector context to Ledger. Pass
 `async () => undefined` to disable descriptors; when the source fails the engine signs without
 them and the blind-signing rule applies unchanged.
 
+`EngineOptions.jupiterFee: { bps, owner }` makes the host's Jupiter swaps carry a platform fee:
+`bps` (integer 1–1000, validated at construction) of the sell amount when the fee is paid in the
+sell mint, or of the route output when it is paid in the buy mint — Jupiter picks the side by the
+fee account's mint — paid into `owner`'s associated token account. At quote time the engine looks
+up the candidates — the owner's ATAs of the buy mint first, then the sell mint, each under Token
+then Token-2022 — in one `getMultipleAccounts` call and picks the first that exists on chain under
+its own program; when none exists the swap is quoted without a fee (the skip rule — the engine
+never creates the account, and an account existing under the wrong program is ignored). The fee is
+bound end to end: a gateway or Jupiter answer that charges a different bps, pays a different token
+account, adds a fee to a fee-less request or drops a requested one is refused when the quote is
+fetched, and the check runs again against the decoded instruction when the transaction is
+prepared. Without `jupiterFee` a fee-bearing Jupiter answer is refused.
+`JupiterSwapQuote.fees.platform` reports the charged fee — the engine asset id of the fee mint,
+the bps, the account, and a display-only `amount` at the quoted price (exact for a sell-mint fee —
+the user loses exactly the sell amount; back-computed from the post-fee `outAmount` for a
+buy-mint fee) — and the approval prompt shows the row. Deploy the gateway before engines that set
+`jupiterFee`: an old gateway silently drops the unknown query keys, Jupiter builds without the
+fee, and the engine refuses every quote.
+
 The engine follows the wallet's lock state: unlocking opens the encrypted `EngineStore` and starts
 the selected account group; locking flushes pending writes, closes every Spark client, stops
 polling, and ignores late results from the old session. Transaction and request state stays

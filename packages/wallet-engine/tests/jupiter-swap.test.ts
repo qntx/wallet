@@ -7,14 +7,21 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { Wallet } from "@qntx/wallet";
 import type { SignRequest } from "@qntx/wallet-chains";
-import { decodeSolana, namedTableAccounts, parseCompiledMessage } from "@qntx/wallet-chains/solana";
+import {
+  decodeSolana,
+  namedTableAccounts,
+  parseCompiledMessage,
+  associatedTokenAddress,
+} from "@qntx/wallet-chains/solana";
 import type { chains } from "@qntx/wallet/chains";
 
+import { createWalletEngine } from "../src/engine.ts";
 import { NetworkController } from "../src/networks/controller.ts";
 import { RequestController } from "../src/requests/controller.ts";
 import type { SparkController } from "../src/spark/controller.ts";
 import { createMemoryEngineStore } from "../src/store/memory.ts";
 import type { JupiterSwapQuote } from "../src/swaps/index.ts";
+import { assertJupiterFee } from "../src/swaps/jupiter.ts";
 import { TransactionController } from "../src/transactions/controller.ts";
 import type { AccountRef } from "../src/transactions/route.ts";
 import { approval } from "./approval.ts";
@@ -38,9 +45,7 @@ const ACCOUNT: AccountRef = {
 };
 const TOKEN_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
 
-const fixture = JSON.parse(
-  readFileSync(resolve(import.meta.dirname, "fixtures/jupiter-build.json"), "utf8"),
-) as {
+type JupiterFixture = {
   build: {
     inputMint: string;
     outputMint: string;
@@ -63,6 +68,19 @@ const fixture = JSON.parse(
   alts: Record<string, { value: { owner: string; data: [string, string]; lamports: number } }>;
 };
 
+const loadFixture = (name: string): JupiterFixture =>
+  JSON.parse(readFileSync(resolve(import.meta.dirname, `fixtures/${name}`), "utf8")) as never;
+
+const fixture = loadFixture("jupiter-build.json");
+const fixtureFeeBuy = loadFixture("jupiter-build-fee-buy.json");
+const fixtureFeeSell = loadFixture("jupiter-build-fee-sell.json");
+
+/** The host fee configuration the fixtures were captured with: 50 bps to the owner's ATAs. */
+const FEE_OWNER = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM";
+const FEE_CONFIG = { bps: 50, owner: FEE_OWNER };
+const FEE_BUY_ACCOUNT = "FGETo8T8wMcN2wCjav8VK6eh3dLk63evNDPxzLSJra8B";
+const FEE_SELL_ACCOUNT = "8LjUgMjzZuHj8VdyxzkmLLQVmW4C3gd56md1nLd76TNW";
+
 const wireIx = (i: {
   programId: string;
   accounts: ReadonlyArray<{ pubkey: string; isSigner: boolean; isWritable: boolean }>;
@@ -77,22 +95,47 @@ const wireIx = (i: {
   data: Uint8Array.from(base64.decode(i.data)),
 });
 
-const solQuote = (overrides: Partial<JupiterSwapQuote> = {}): JupiterSwapQuote => ({
+const solQuoteFrom = (
+  f: JupiterFixture,
+  overrides: Partial<JupiterSwapQuote> = {},
+): JupiterSwapQuote => ({
   provider: "jupiter",
   network: SOL_NET,
   taker: PAYER,
   sell: "lamports",
   buy: USDC,
-  sellAmount: BigInt(fixture.build.inAmount),
-  buyAmount: BigInt(fixture.build.outAmount),
-  minBuyAmount: BigInt(fixture.build.otherAmountThreshold),
-  setup: fixture.build.setupInstructions.map(wireIx),
-  swap: wireIx(fixture.build.swapInstruction),
-  cleanup: wireIx(fixture.build.cleanupInstruction as Parameters<typeof wireIx>[0]),
-  lookupTables: Object.keys(fixture.build.addressesByLookupTableAddress),
+  sellAmount: BigInt(f.build.inAmount),
+  buyAmount: BigInt(f.build.outAmount),
+  minBuyAmount: BigInt(f.build.otherAmountThreshold),
+  setup: f.build.setupInstructions.map(wireIx),
+  swap: wireIx(f.build.swapInstruction),
+  cleanup: wireIx(f.build.cleanupInstruction as Parameters<typeof wireIx>[0]),
+  lookupTables: Object.keys(f.build.addressesByLookupTableAddress),
+  fees: { platform: undefined },
   fetchedAt: 0,
   ...overrides,
 });
+
+const solQuote = (overrides: Partial<JupiterSwapQuote> = {}): JupiterSwapQuote =>
+  solQuoteFrom(fixture, overrides);
+
+/** The fee terms a faithful quote of the fee fixtures carries — what `/build` charged. */
+const buyFee = () => ({
+  token: USDC,
+  amount: (BigInt(fixtureFeeBuy.build.outAmount) * 50n) / 9950n,
+  bps: 50,
+  account: FEE_BUY_ACCOUNT,
+});
+const sellFee = () => ({
+  token: "lamports",
+  amount: (BigInt(fixtureFeeSell.build.inAmount) * 50n) / 10_000n,
+  bps: 50,
+  account: FEE_SELL_ACCOUNT,
+});
+const feeBuyQuote = (overrides: Partial<JupiterSwapQuote> = {}): JupiterSwapQuote =>
+  solQuoteFrom(fixtureFeeBuy, { fees: { platform: buyFee() }, ...overrides });
+const feeSellQuote = (overrides: Partial<JupiterSwapQuote> = {}): JupiterSwapQuote =>
+  solQuoteFrom(fixtureFeeSell, { fees: { platform: sellFee() }, ...overrides });
 
 /** SPL token account bytes: mint ‖ owner ‖ amount(u64le) ‖ padding — what tokenBalances parses. */
 const tokenAccount = (mint: string, owner: string, amount: bigint): string => {
@@ -119,13 +162,13 @@ type SwapWorld = {
 
 const tableCalls = new Map<string, number>();
 
-const rpcAnswer = (o: SwapWorld) => {
+const rpcAnswer = (o: SwapWorld, f: JupiterFixture) => {
   const answer = (method: string, params: ReadonlyArray<unknown>): unknown => {
     const cfg = params[1] as Record<string, unknown> | undefined;
     switch (method) {
       case "getAccountInfo": {
         const table = params[0] as string;
-        const alt = fixture.alts[table];
+        const alt = f.alts[table];
         if (alt === undefined) {
           return { value: null };
         }
@@ -154,8 +197,8 @@ const rpcAnswer = (o: SwapWorld) => {
         const addrs = (params[0] as ReadonlyArray<string>) ?? [];
         return {
           value: addrs.map((a) => {
-            if (fixture.alts[a] !== undefined) {
-              return fixture.alts[a].value;
+            if (f.alts[a] !== undefined) {
+              return f.alts[a].value;
             }
             return a === PAYER
               ? {
@@ -233,7 +276,7 @@ const rpcAnswer = (o: SwapWorld) => {
 
 let simCount = 0;
 
-const world = (o: SwapWorld = {}, _independent = true) => {
+const world = (o: SwapWorld = {}, f: JupiterFixture = fixture, jupiterFee?: typeof FEE_CONFIG) => {
   simCount = 0;
   tableCalls.clear();
   const sent: Array<{ readonly url: string; readonly method: string }> = [];
@@ -252,7 +295,7 @@ const world = (o: SwapWorld = {}, _independent = true) => {
     const method = body.method ?? "";
     sent.push({ url: target, method });
     /* The independent client re-uses the same hosts — distinguish by call count per table. */
-    const result = await rpcAnswer(o)(method, body.params ?? []);
+    const result = await rpcAnswer(o, f)(method, body.params ?? []);
     if (result instanceof Error) {
       return Response.json({
         jsonrpc: "2.0",
@@ -298,6 +341,7 @@ const world = (o: SwapWorld = {}, _independent = true) => {
     logger,
     pollMs: 1,
     chains: apis,
+    ...(jupiterFee === undefined ? {} : { jupiterFee }),
   });
   const requests = new RequestController({
     phishing: { check: () => "clear" },
@@ -457,5 +501,216 @@ describe("solana-swap through requests.prepare", () => {
       "r1",
     );
     await expect(prepared.resimulate?.()).rejects.toThrow(/minimum/);
+  });
+});
+
+describe("solana-swap platform fee through requests.prepare", () => {
+  it("buy-side fee: the intent decodes the fee row and the quote's platform fee is exact", async () => {
+    const w = world({}, fixtureFeeBuy, FEE_CONFIG);
+    await w.start();
+    const pending = await prepare(w, feeBuyQuote());
+    const display = pending.display as {
+      summary?: string;
+      platformFees?: ReadonlyArray<{ bps: number; account: string }>;
+    };
+    expect(display.summary).toBe("swap");
+    expect(display.platformFees).toStrictEqual([{ bps: 50, account: FEE_BUY_ACCOUNT }]);
+    const approved = await w.requests.approve(pending.id, "solana-swap", approval(pending, VERIFY));
+    expect(approved.state).toBe("submitted");
+    const quote = feeBuyQuote();
+    expect(quote.fees.platform?.token).toBe(USDC);
+    expect(quote.fees.platform?.amount).toBe((BigInt(fixtureFeeBuy.build.outAmount) * 50n) / 9950n);
+  });
+
+  it("sell-side fee: the fee is in the sell asset at exactly bps of the in amount", async () => {
+    const w = world({}, fixtureFeeSell, FEE_CONFIG);
+    await w.start();
+    const pending = await prepare(w, feeSellQuote());
+    const display = pending.display as {
+      platformFees?: ReadonlyArray<{ bps: number; account: string }>;
+    };
+    expect(display.platformFees).toStrictEqual([{ bps: 50, account: FEE_SELL_ACCOUNT }]);
+    const quote = feeSellQuote();
+    expect(quote.fees.platform?.token).toBe("lamports");
+    expect(quote.fees.platform?.amount).toBe(500_000n);
+    const approved = await w.requests.approve(pending.id, "solana-swap", approval(pending, VERIFY));
+    expect(approved.state).toBe("submitted");
+  });
+
+  it("the fee account is pinned static: the signed message names it outside the tables", async () => {
+    const w = world({}, fixtureFeeBuy, FEE_CONFIG);
+    await w.start();
+    const pending = await prepare(w, feeBuyQuote());
+    await w.requests.approve(pending.id, "solana-swap", approval(pending, VERIFY));
+    const request = w.signed[0] as Extract<SignRequest, { kind: "solana.transaction" }>;
+    const parsed = parseCompiledMessage(request.message);
+    expect(parsed.staticAccounts).toContain(FEE_BUY_ACCOUNT);
+    expect(namedTableAccounts(parsed, request.lookupTables)).toStrictEqual([]);
+    const intent = decodeSolana(request, PAYER);
+    expect(intent.platformFees).toStrictEqual([{ bps: 50, account: FEE_BUY_ACCOUNT }]);
+    expect(intent.blind).toBeUndefined();
+  });
+
+  it("refuses a quote whose fee account was tampered with", async () => {
+    const w = world({}, fixtureFeeBuy, FEE_CONFIG);
+    await w.start();
+    const tampered = feeBuyQuote({
+      fees: {
+        platform: {
+          ...buyFee(),
+          account: "8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR",
+        },
+      },
+    });
+    await expect(prepare(w, tampered)).rejects.toThrow(/platform fee/);
+  });
+
+  it("refuses a quote whose fee bps was tampered with", async () => {
+    const w = world({}, fixtureFeeBuy, FEE_CONFIG);
+    await w.start();
+    const tampered = feeBuyQuote({ fees: { platform: { ...buyFee(), bps: 49 } } });
+    await expect(prepare(w, tampered)).rejects.toThrow(/platform fee/);
+  });
+
+  it("refuses a fee-bearing quote when the engine has no jupiterFee configured", async () => {
+    const w = world({}, fixtureFeeBuy);
+    await w.start();
+    await expect(prepare(w, feeBuyQuote())).rejects.toThrow(/platform fee|none is configured/);
+  });
+
+  it("refuses a quote whose fee drops out of the instruction", async () => {
+    const w = world({}, fixture, FEE_CONFIG);
+    await w.start();
+    /* The no-fee fixture's instruction charges nothing, yet the quote claims a fee. */
+    const quote = solQuote({ fees: { platform: { ...sellFee(), token: "lamports" } } });
+    await expect(prepare(w, quote)).rejects.toThrow(/drops the quoted platform fee/);
+  });
+
+  it("refuses a no-fee quote over a fee-bearing instruction", async () => {
+    const w = world({}, fixtureFeeBuy, FEE_CONFIG);
+    await w.start();
+    const quote = solQuoteFrom(fixtureFeeBuy, { fees: { platform: undefined } });
+    await expect(prepare(w, quote)).rejects.toThrow(/platform fee none was quoted/);
+  });
+
+  it("refuses a quote fee whose bps disagree with the configuration", async () => {
+    const w = world({}, fixtureFeeBuy, { bps: 60, owner: FEE_OWNER });
+    await w.start();
+    await expect(prepare(w, feeBuyQuote())).rejects.toThrow(/configured bps/);
+  });
+
+  it("refuses a quote fee when the configured owner does not control the account", async () => {
+    const w = world({}, fixtureFeeBuy, {
+      bps: 50,
+      owner: "Ff4CgHQXyMBRktUtmCNPvL4YS1NBiS1d9QDrPqRMhLQ",
+    });
+    await w.start();
+    await expect(prepare(w, feeBuyQuote())).rejects.toThrow(/owner's token account/);
+  });
+
+  it("refuses a fee account that is the owner's ATA of a third mint", async () => {
+    const w = world({}, fixtureFeeBuy, FEE_CONFIG);
+    await w.start();
+    /* USDT is neither leg of the SOL→USDC swap — the owner's ATA of it is not a valid fee account. */
+    const thirdMintAta = associatedTokenAddress(
+      FEE_OWNER,
+      "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",
+      TOKEN_PROGRAM,
+    );
+    const tampered = feeBuyQuote({
+      fees: { platform: { ...buyFee(), account: thirdMintAta } },
+    });
+    await expect(prepare(w, tampered)).rejects.toThrow(/platform fee/);
+  });
+
+  it("refuses a quote whose fee token does not match the fee account's mint", async () => {
+    const w = world({}, fixtureFeeBuy, FEE_CONFIG);
+    await w.start();
+    /* The account is the owner's USDC ATA but the quote claims the fee is paid in lamports. */
+    const tampered = feeBuyQuote({
+      fees: { platform: { ...buyFee(), token: "lamports" } },
+    });
+    await expect(prepare(w, tampered)).rejects.toThrow(/fee token/);
+  });
+
+  it.each([
+    ["buy", fixtureFeeBuy, feeBuyQuote()],
+    ["sell", fixtureFeeSell, feeSellQuote()],
+  ] as const)("the simulation assertions hold for the %s-side fee", async (_side, f, q) => {
+    const w = world({}, f, FEE_CONFIG);
+    await w.start();
+    const pending = await prepare(w, q);
+    expect(pending.simulation?.status).toBe("success");
+  });
+});
+
+describe("EngineOptions.jupiterFee validation", () => {
+  /* Validation runs first; the stubs only keep the constructor's async starts quiet. */
+  const minimal = (jupiterFee: unknown) =>
+    ({
+      jupiterFee,
+      logger: { warn: () => undefined },
+    }) as never;
+
+  it.each([
+    [{ bps: 0, owner: FEE_OWNER }, /bps/],
+    [{ bps: 1001, owner: FEE_OWNER }, /bps/],
+    [{ bps: 1.5, owner: FEE_OWNER }, /bps/],
+    [{ bps: 50, owner: "not-an-address" }, /owner/],
+    [{ bps: 50, owner: "0x4444444444444444444444444444444444444444" }, /owner/],
+  ])("throws for %s", (fee, pattern) => {
+    expect(() => createWalletEngine(minimal(fee))).toThrow(pattern);
+  });
+
+  it.each([[1], [1000]])("accepts the boundary bps %i", (bps) => {
+    /* Validation passes — construction may fail later on the missing options, but never with a
+       jupiterFee error. */
+    let thrown: unknown;
+    try {
+      createWalletEngine(minimal({ bps, owner: FEE_OWNER }));
+    } catch (error) {
+      thrown = error;
+    }
+    expect(String(thrown)).not.toMatch(/jupiterFee/);
+  });
+});
+
+describe("assertJupiterFee clause isolation", () => {
+  const owner = FEE_OWNER;
+  const config = { bps: 50, owner };
+  const usdcToken = associatedTokenAddress(owner, USDC, TOKEN_PROGRAM);
+  const usdc2022 = associatedTokenAddress(
+    owner,
+    USDC,
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+  );
+  const base = {
+    ...feeBuyQuote(),
+    fees: { platform: { token: USDC, amount: 1n, bps: 50, account: usdcToken } },
+  };
+  const one = [{ bps: 50, account: usdcToken }];
+
+  it("refuses two decoded fees even when one matches the quote", () => {
+    expect(() => assertJupiterFee(base, [...one, { bps: 50, account: usdcToken }], config)).toThrow(
+      /more than one/,
+    );
+  });
+
+  it("refuses when the decoded account is a different owner ATA of the same mint and program family", () => {
+    /* The quote names the classic ATA; the instruction charges the Token-2022 one — both are the
+       owner's, both of the buy mint, the token matches: only the bps/account equality fires. */
+    expect(() => assertJupiterFee(base, [{ bps: 50, account: usdc2022 }], config)).toThrow(
+      /does not match the quote/,
+    );
+  });
+
+  it("refuses when the decoded bps differ but the account is exact", () => {
+    expect(() => assertJupiterFee(base, [{ bps: 49, account: usdcToken }], config)).toThrow(
+      /does not match the quote/,
+    );
+  });
+
+  it("accepts the exact match", () => {
+    expect(() => assertJupiterFee(base, one, config)).not.toThrow();
   });
 });

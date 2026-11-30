@@ -23,8 +23,6 @@ export function messageText(
 export function describeWarning(warning: IntentWarning): string {
   const kind: IntentWarningKind = warning.kind;
   switch (kind) {
-    case "platform-fee":
-      return "the transaction charges a platform fee";
     case "stake-lockup":
       return "stake stays locked";
     case "sighash-single-anyonecanpay":

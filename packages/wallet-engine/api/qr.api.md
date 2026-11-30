@@ -587,6 +587,12 @@ type Independent<T> = {
 export const inspectQrRequest: (request: QrRequest) => QrInspection;
 
 // @public
+type JupiterFeeConfig = {
+    readonly bps: number;
+    readonly owner: string;
+};
+
+// @public
 type JupiterInstruction = {
     readonly programId: string;
     readonly accounts: ReadonlyArray<{
@@ -611,6 +617,14 @@ type JupiterSwapQuote = {
     readonly swap: JupiterInstruction;
     readonly cleanup: JupiterInstruction | undefined;
     readonly lookupTables: ReadonlyArray<string>;
+    readonly fees: {
+        readonly platform: {
+            readonly token: string;
+            readonly amount: bigint;
+            readonly bps: number;
+            readonly account: string;
+        } | undefined;
+    };
     readonly fetchedAt: number;
 };
 
@@ -725,6 +739,7 @@ type Options = {
     readonly pollMs?: number;
     readonly chains: ReturnType<typeof chains>;
     readonly isWalletIncomplete?: (walletId: string) => boolean;
+    readonly jupiterFee?: JupiterFeeConfig;
 };
 
 // @public

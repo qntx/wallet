@@ -1535,18 +1535,36 @@ describe("solana stake", () => {
     expect(chainPrompt("zh-Hans", w).description).toContain("从 STAKEACCT 提取 0.5 SOL 到 ME");
   });
 
-  describe("platform fee warning line", () => {
-    it("renders in both locales", () => {
+  describe("platform fee rows", () => {
+    it("renders in both locales, one row per entry", () => {
       const intent = {
         summary: "swap" as const,
         outflows: [],
         approvals: [],
         fee: undefined,
         verifiability: "partial" as const,
-        warnings: [{ kind: "platform-fee" as const, message: "50 bps" }],
+        platformFees: [{ bps: 50, account: "FEEACCT" }],
       };
-      expect(chainPrompt("zh-Hans", intent).description).toContain("Jupiter 收取平台费 50 bps");
-      expect(chainPrompt("en", intent).description).toContain("Jupiter platform fee: 50 bps");
+      expect(chainPrompt("zh-Hans", intent).description).toContain(
+        "Jupiter 平台费 50 bps，付至代币账户 FEEACCT",
+      );
+      expect(chainPrompt("en", intent).description).toContain(
+        "Jupiter platform fee: 50 bps to token account FEEACCT",
+      );
+    });
+
+    it("an unresolved fee account renders as ?", () => {
+      const intent = {
+        summary: "swap" as const,
+        outflows: [],
+        approvals: [],
+        fee: undefined,
+        verifiability: "partial" as const,
+        platformFees: [{ bps: 50, account: "" }],
+      };
+      expect(chainPrompt("en", intent).description).toContain(
+        "Jupiter platform fee: 50 bps to token account ?",
+      );
     });
   });
 
@@ -3550,14 +3568,14 @@ describe("decoder warnings reach the prompt", () => {
     const ordered = chainPrompt(
       "en",
       txIntent([
-        { kind: "platform-fee", message: "50 bps" },
+        { kind: "stake-lockup", message: "50 bps" },
         { kind: "sighash-single-anyonecanpay", message: "m" },
       ]),
     ).description;
-    const feeLine = PROMPT_TABLES.en.chain.warnings["platform-fee"]("50 bps");
+    const lockupLine = PROMPT_TABLES.en.chain.warnings["stake-lockup"]("50 bps");
     const sighashLine = PROMPT_TABLES.en.chain.warnings["sighash-single-anyonecanpay"]("m");
-    expect(ordered.indexOf(feeLine)).toBeGreaterThan(-1);
-    expect(ordered.indexOf(feeLine)).toBeLessThan(ordered.indexOf(sighashLine));
+    expect(ordered.indexOf(lockupLine)).toBeGreaterThan(-1);
+    expect(ordered.indexOf(lockupLine)).toBeLessThan(ordered.indexOf(sighashLine));
   });
 
   it("every catalog warning renders before the content lines of a typed-data prompt", () => {
@@ -3953,6 +3971,7 @@ describe("requester text lines cannot imitate kernel lines", () => {
     fiat24OpenAccount: ["10365"],
     clearApproval: ["asset", "1"],
     delegateRevoked: ["a"],
+    platformFee: [50, "acct"],
   };
   const rendered = (value: unknown): ReadonlyArray<string> => {
     if (typeof value === "string") {

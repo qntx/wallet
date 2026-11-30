@@ -486,7 +486,11 @@ and the kernel cannot tell the two apart.
   transactions come from chain RPC and are cross-checked against the
   second endpoint where one exists (nonce, blockhash, Solana lookup
   tables); the relay switches providers only when the submission provably
-  never arrived.
+  never arrived. For a Jupiter swap the platform fee is bound end to
+  end: a compromised gateway or Jupiter answer cannot raise the bps,
+  redirect the fee to another token account, or drop a quoted fee —
+  the engine refuses the answer at quote time and again when the
+  transaction is prepared.
 - **Cannot** move the sealed change mark beyond the wallet's own sends.
   The change index ignores the endpoint's "used" answers and signed inputs
   never raise the mark, so a lying Bitcoin endpoint — the only one or not

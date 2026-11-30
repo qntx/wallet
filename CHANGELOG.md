@@ -19,7 +19,7 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   retired document, and the 128 KiB request cap is measured in UTF-8 bytes. EIP-2255
   `wallet_getPermissions` answers carry `invoker` = `dappUrl(caller)`. (MIGRATION §43)
 - Gateway `/v1/networks` now requires a `private` array alongside `networks`; deploy the gateway
-  and engine together. (MIGRATION §48)
+  and engine together. (MIGRATION §49)
 - Kernel prompts: a `zh-TW`, `zh-HK`, `zh-MO` or `zh-Hant` device now gets Traditional-Chinese
   prompts instead of English, and `ja`, `ko`, `es` devices get their language. zh-Hans wording
   changes: an unlimited approval reads `无限额度的 <asset>` (was `全部 <asset>`), the Hyperliquid
@@ -45,6 +45,19 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 - `@qntx/wallet-engine`: `PolymarketFundingOutcome` is renamed `PolymarketActionOutcome` and
   `fund.deposit`'s return is the `PolymarketDeposit` union above — narrow on `kind` before reading
   `requestId`/`outcome`. (MIGRATION §47)
+
+- `@qntx/wallet-chains`: the `"platform-fee"` intent warning kind is removed. Jupiter platform
+  fees are first-class display data instead: `DisplayIntent.platformFees` lists each charged fee
+  (`bps` and the receiving token account, `""` when it resolves through a lookup table), and the
+  prompt renders it. `JupiterSwap` gains `sourceTokenProgram` and `platformFeeAccount`.
+  A Jupiter `route_v2`/`shared_accounts_route_v2` instruction with `positive_slippage_bps > 0` is
+  no longer recognised (it decodes to no intent rather than a wrong one). (MIGRATION §48)
+- `@qntx/wallet-engine`: `JupiterSwapQuote` requires `fees` — hosts building or persisting the
+  quote shape add `fees: { platform: undefined }` for a fee-less quote.
+  (MIGRATION §48)
+- Deployment: the gateway forwards `platformFeeBps`/`feeAccount` verbatim; deploy it before
+  engines that configure `jupiterFee` — an old gateway silently strips the unknown query keys,
+  Jupiter builds without the fee, and the engine refuses every quote. (MIGRATION §48)
 
 ### Added
 
@@ -117,6 +130,19 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   reason for off-shape calls of the pinned contracts, and a new kernel-budget unit (`polymarket call
   decoder`).
 
+- `@qntx/wallet-engine`: `EngineOptions.jupiterFee` — `{ bps, owner }`, bps 1–1000 — makes every
+  Jupiter quote carry the platform fee, paid into the owner's token account of the sell or buy
+  mint. When neither side's associated token account exists on chain the swap is quoted without a
+  fee (never created implicitly). `JupiterSwapQuote.fees.platform` reports the charged fee: the
+  asset id of the fee mint, the display-only quoted amount (exact at the quoted price), the bps
+  and the account. A Jupiter answer whose fee deviates from what was requested or configured is
+  refused at fetch time; a tampered quote is refused again when the transaction is prepared.
+- Gateway: `GET /v1/quotes/swap/solana` accepts optional `platformFeeBps` (integer 1–1000) and
+  `feeAccount` (both-or-neither), forwarded to Jupiter's `/build` verbatim — the gateway holds no
+  fee configuration of its own; the engine is the trust anchor.
+- Vectors: `vectors/chains/solana-jupiter-fee.json` — six landed mainnet Jupiter swaps (route_v2
+  and shared_accounts_route_v2, buy-side, sell-side and Token-2022 fees, and a no-fee route).
+
 ### Changed
 
 - Gateway browser origins are the reviewed `src/config/cors.ts` constant — production serves
@@ -143,6 +169,8 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   A 429 pauses the whole client with a 1–8 s exponential cooldown, honouring Retry-After.
 - `@qntx/wallet-engine`: `planUnilateralExit` reads each L1 transaction once per call instead of
   once per leaf when exit chains share ancestors.
+- `@qntx/wallet-engine`: `engine.swaps.quote` on Solana resolved the taker with the EVM template —
+  it now uses the account's Solana address.
 
 ## [0.15.0] - 2026-11-30
 

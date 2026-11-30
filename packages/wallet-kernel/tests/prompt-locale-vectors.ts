@@ -2,7 +2,7 @@
 /**
  * The builder behind vectors/prompts/locales.json — shared by the generator script and the
  * staleness test so the committed file is recomputed by exactly the code that checks it. The chains
- * section re-renders every case of the five prompt corpora through the same pipeline its kernel
+ * section re-renders every case of the six prompt corpora through the same pipeline its kernel
  * vector test uses, in every locale.
  */
 import { readFileSync } from "node:fs";
@@ -13,7 +13,7 @@ import { hexToBytes } from "@noble/hashes/utils.js";
 import type { DisplayIntent, SignRequest } from "@qntx/wallet-chains";
 import { messageContent } from "@qntx/wallet-chains";
 import { decodeEvm } from "@qntx/wallet-chains/evm";
-import { decodeSolana, normalizeSolana } from "@qntx/wallet-chains/solana";
+import { decodeSolana, normalizeSolana, parseCompiledMessage } from "@qntx/wallet-chains/solana";
 import { decodeTron } from "@qntx/wallet-chains/tron";
 import type { SparkApprovalSummary } from "@qntx/wallet/protocol";
 
@@ -178,6 +178,38 @@ function corpusIntents(): ReadonlyArray<{ source: string; intent: DisplayIntent 
   }
   for (const v of pm.transactions) {
     out.push({ source: `polymarket-calls.json#${v.name}`, intent: decodeEvm(v.request, v.signer) });
+  }
+
+  const jupiter = JSON.parse(
+    readFileSync(resolve(VECTOR_DIR, "solana-jupiter-fee.json"), "utf8"),
+  ) as ReadonlyArray<{
+    name: string;
+    message: string;
+    lookupTables: ReadonlyArray<{ address: string; addresses: ReadonlyArray<string> }>;
+  }>;
+  for (const v of jupiter) {
+    const message = Uint8Array.from(Buffer.from(v.message, "base64"));
+    const parsed = parseCompiledMessage(message);
+    const signers = parsed.staticAccounts.slice(0, parsed.numRequiredSignatures);
+    let intent: DisplayIntent | undefined;
+    for (const signer of signers) {
+      const request = {
+        kind: "solana.transaction",
+        network: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+        account: { kind: "hd", walletId: "w", groupIndex: 0, template: "solana.bip44" },
+        message,
+        ...(parsed.version === 1 ? {} : { lookupTables: v.lookupTables }),
+      };
+      const decoded = decodeSolana(normalizeSolana(request, signer) as never, signer);
+      if (decoded.summary === "swap") {
+        intent = decoded;
+        break;
+      }
+    }
+    if (intent === undefined) {
+      throw new Error(`solana-jupiter-fee.json#${v.name}: no signer decodes as the swap authority`);
+    }
+    out.push({ source: `solana-jupiter-fee.json#${v.name}`, intent });
   }
 
   return out;

@@ -11,6 +11,7 @@ import type { LightningInvoice } from "@qntx/spark";
 import { WalletError } from "@qntx/wallet";
 import type { KeysApi, Wallet, HardwareDevice } from "@qntx/wallet";
 import { bitcoinAddressFromXpub, bitcoinPubkeyFromXpub } from "@qntx/wallet-chains/bitcoin";
+import { isSolanaAddress } from "@qntx/wallet-chains/solana";
 import type { DeviceIo, LedgerDescriptorSource } from "@qntx/wallet/hardware";
 import { nostr } from "@qntx/wallet/nostr";
 import { sessions } from "@qntx/wallet/sessions";
@@ -37,6 +38,7 @@ import type { EngineLogger } from "./events.ts";
 import { gatewayFetch, gatewaySession } from "./gateway/client.ts";
 import { tokenAssetId } from "./gateway/contract/index.ts";
 import type { PushFamily } from "./gateway/contract/push.ts";
+import { MAX_JUPITER_FEE_BPS } from "./gateway/contract/quotes.ts";
 import { HistoryController } from "./history/controller.ts";
 import type { HostController } from "./host.ts";
 import { lidoPosition } from "./lido/index.ts";
@@ -78,6 +80,7 @@ import type { StakePosition, StakeValidator } from "./staking/index.ts";
 import type { EngineStore, PublicStore } from "./store/port.ts";
 import type { AcrossBridgeQuote, AcrossBridgeStatus } from "./swaps/bridge.ts";
 import type { SwapQuote } from "./swaps/index.ts";
+import type { JupiterFeeConfig } from "./swaps/jupiter.ts";
 import {
   fetchBridgeQuote,
   fetchBridgeStatus,
@@ -139,6 +142,13 @@ export type EngineOptions = {
   readonly defaultBroadcast?: () => BroadcastChannel;
   /** Development builds: also accept `http://localhost` as a dApp origin. */
   readonly allowLocalhostOrigins?: boolean;
+  /**
+   * The host's Jupiter platform fee: `bps` 1..1000 of the sell amount or of the route output, paid
+   * into `owner`'s associated token account of the sell or buy mint — the first one that exists on
+   * chain; when neither exists the swap is quoted and signed without a fee. Absent → a fee-bearing
+   * Jupiter swap is refused.
+   */
+  readonly jupiterFee?: JupiterFeeConfig;
   /**
    * Injected one-shot timer with `setTimeout` semantics (each call runs `fn` at most once); polling
    * loops re-arm it after every run. Defaults to setTimeout.
@@ -472,6 +482,15 @@ export const pushAddresses = async (
 };
 
 export function createWalletEngine(options: EngineOptions): WalletEngine {
+  if (options.jupiterFee !== undefined) {
+    const { bps, owner } = options.jupiterFee;
+    if (!Number.isInteger(bps) || bps < 1 || bps > MAX_JUPITER_FEE_BPS) {
+      throw new Error(`jupiterFee.bps must be an integer between 1 and ${MAX_JUPITER_FEE_BPS}`);
+    }
+    if (!isSolanaAddress(owner)) {
+      throw new Error("jupiterFee.owner must be a Solana address");
+    }
+  }
   const setTimer = options.setTimer ?? defaultSetTimer;
   const gateway =
     options.gateway === undefined ? undefined : gatewaySession(options.gateway.url, options.random);
@@ -599,6 +618,7 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
     wallet: options.wallet,
     networks,
     chains: signers.apis,
+    ...(options.jupiterFee === undefined ? {} : { jupiterFee: options.jupiterFee }),
     /* The tree is constructed below; the check runs at call time. */
     isWalletIncomplete: (walletId) =>
       accounts.getState().wallets.find((w) => w.walletId === walletId)?.state === "incomplete",
@@ -1373,15 +1393,27 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
     },
     swaps: {
       quote: async (params) =>
-        (params.network.startsWith("solana:") ? fetchJupiterQuote : fetchSwapQuote)(
-          {
-            fetch: options.fetch,
-            gateway,
-            address: evmAddressOf,
-            now: options.now,
-          },
-          params,
-        ),
+        params.network.startsWith("solana:")
+          ? fetchJupiterQuote(
+              {
+                fetch: options.fetch,
+                gateway,
+                address: solanaAddressOf,
+                now: options.now,
+                solanaRpc: networks.solanaRpc(params.network),
+                jupiterFee: options.jupiterFee,
+              },
+              params,
+            )
+          : fetchSwapQuote(
+              {
+                fetch: options.fetch,
+                gateway,
+                address: evmAddressOf,
+                now: options.now,
+              },
+              params,
+            ),
     },
     staking: {
       positions: async (account, network) =>

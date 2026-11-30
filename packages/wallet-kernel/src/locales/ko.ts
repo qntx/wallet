@@ -217,6 +217,7 @@ export const ko: PromptTable = {
     viaPermit2: " (Permit2 경유)",
     viaAllowanceHolder: " (AllowanceHolder 경유)",
     receiveMin: (amount, to) => `${to}에서 최소 ${amount} 수령`,
+    platformFee: (bps, account) => `Jupiter 플랫폼 수수료: ${bps}bps, 토큰 계정 ${account}(으)로`,
     receiveMinTokenAccount: (amount, tokenAccount) =>
       `계정 ${tokenAccount}의 토큰을 최소 ${amount} 기본 단위 수령`,
     hyperliquidDeposit: (amount, dex, recipient) =>
@@ -231,7 +232,6 @@ export const ko: PromptTable = {
     unknownEvmChain: (chainId) => `EVM 체인 ${chainId}`,
     unverifiedToken: (amount, asset) => `검증되지 않은 토큰 ${asset}의 ${amount} 기본 단위`,
     warnings: {
-      "platform-fee": (message) => `Jupiter 플랫폼 수수료: ${message}`,
       "stake-lockup": () =>
         "이 스테이크 계정은 잠겨 있습니다. 잠금이 끝날 때까지 자금을 옮길 수 없습니다",
       "sighash-single-anyonecanpay": () =>
