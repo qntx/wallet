@@ -104,6 +104,9 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 - Gateway browser origins are the reviewed `src/config/cors.ts` constant — production serves
   `https://meowl.xyz` — enforced at startup, in the deploy gate and in smoke; the `CORS_ORIGINS`
   wrangler variable is removed (#496).
+- `@qntx/wallet-kernel`: the kernel holds at most eight open drafts (mnemonic creation, SLIP-39
+  creation and SLIP-39 import together); opening another is refused `invalid-input` and evicts
+  none, so discard or finish a ceremony before starting a new one.
 
 ### Fixed
 
