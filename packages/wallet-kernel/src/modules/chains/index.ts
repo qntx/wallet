@@ -34,7 +34,7 @@ import { wipe } from "../../secret/secret.ts";
 import { parseKeyHeader } from "../../vault/headers.ts";
 import { BLIND_SIGNING, policyEnabled } from "../../vault/policy.ts";
 import type { StoredRecord } from "../../vault/store.ts";
-import { findWalletRecord, openRecord, verifyFactor } from "../../vault/vault.ts";
+import { isSeedWalletKind, findWalletRecord, openRecord, verifyFactor } from "../../vault/vault.ts";
 import { findSession, parseSessionHeader } from "../sessions/record.ts";
 import { prepareBitcoin } from "./bitcoin.ts";
 import { assertFiat24Deadline, prepareEvm } from "./evm.ts";
@@ -167,40 +167,38 @@ const walletAccounts = async (
   if (known !== undefined) {
     /* A commit that could raise the mark or flip the flag reloads the image with re-cloned
        records and misses the cache — a `known` hit means nothing changed since the freeze. */
-    const confirmed =
-      record.kind === "entropy"
-        ? true
-        : await ctx
-            .externalMaterial(record)
-            .confirmed(
-              params.template === "solana.bip44-change" ? "ed25519" : "secp256k1",
-              accountPath(params.template, params.network, params.groupIndex),
-            );
+    const confirmed = isSeedWalletKind(record.kind)
+      ? true
+      : await ctx
+          .externalMaterial(record)
+          .confirmed(
+            params.template === "solana.bip44-change" ? "ed25519" : "secp256k1",
+            accountPath(params.template, params.network, params.groupIndex),
+          );
     return "xpub" in known ? { ...known, changeMark: mark, confirmed } : { ...known, confirmed };
   }
-  const account =
-    record.kind === "entropy"
-      ? await withWalletSeed(ctx.platform.pbkdf2, dek, record, async (seed) => {
-          const keys = seedKeys(seed, ctx.platform.random);
-          try {
-            return await accountFor(
-              keys.material,
-              params.template,
-              params.network,
-              params.groupIndex,
-              mark,
-            );
-          } finally {
-            keys.wipe();
-          }
-        })
-      : await accountFor(
-          ctx.externalMaterial(record),
-          params.template,
-          params.network,
-          params.groupIndex,
-          mark,
-        );
+  const account = isSeedWalletKind(record.kind)
+    ? await withWalletSeed(ctx.platform.pbkdf2, dek, record, async (seed) => {
+        const keys = seedKeys(seed, ctx.platform.random);
+        try {
+          return await accountFor(
+            keys.material,
+            params.template,
+            params.network,
+            params.groupIndex,
+            mark,
+          );
+        } finally {
+          keys.wipe();
+        }
+      })
+    : await accountFor(
+        ctx.externalMaterial(record),
+        params.template,
+        params.network,
+        params.groupIndex,
+        mark,
+      );
   const accounts = cache.get(record) ?? new Map<string, ChainAccount>();
   accounts.set(key, account);
   cache.set(record, accounts);
@@ -272,7 +270,7 @@ const hdSource = (
   if (record === undefined) {
     throw new KernelError("not-found", "no such wallet");
   }
-  if (record.kind !== "entropy") {
+  if (!isSeedWalletKind(record.kind)) {
     /* External custody never opens a key source here: cards sign through card.begin's tap
        pipeline, hardware through hardware.begin's host-step protocol. An inert record (a device
        kind this build does not know) reports `unsupported` instead. */

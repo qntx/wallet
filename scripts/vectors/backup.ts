@@ -1,20 +1,22 @@
 /// <reference types="node" />
+// oxlint-disable eslint/no-bitwise -- the fixed backup payload is byte/bit-level binary format code
 /**
  * Regenerates vectors/backup.json with fixed byte constants — no kernel imports. Layout
  * (design/backup.mdx + wallet-spark.mdx E1-d-3b):
  *
- * Payload = version(0x02) ‖ walletEntry…, walletEntry = 0x01 ‖ origin(1) ‖ len(1) ‖ entropy
- * sealed(X) = 0x01 ‖ nonce(24) ‖ XChaCha20-Poly1305(key, nonce, aad).encrypt(plaintext) aad = 0x01
- * ‖ u16be(len(UTF-8(context))) ‖ UTF-8(context) ‖ UTF-8(header) payload.context =
- * "qntx-wallet/backup/v1/payload/" + hex(SHA-256(headerText)) + "/" +
- * hex(SHA-256(UTF-8(canonicalFactors))) — canonicalFactors re-serializes each factor with fixed key
- * order (passkey: kind, credentialId, sealedBek; password: kind, kdf, memoryKiB, passes, lanes,
- * salt, sealedBek). factor.context = "qntx-wallet/backup/v1/factor/" + kind password KEK =
- * Argon2id(NFKC(password), salt16, m=65536 KiB, t=3, p=4, 32) passkey KEK = HKDF-SHA256(prfBackup,
- * salt=credentialId, info="qntx-wallet/kek/backup/v1") backup-key id = hex(HKDF-SHA256(BEK,
- * salt=empty, info="qntx-wallet/backup/v1/id", 16)) backup-key header text =
- * {"id","factors","createdAt"} in that key order passkey wallet : entropy = prfWallet[0..16),
- * origin byte 0x02
+ * Payload = version(0x02) ‖ entry…; walletEntry = 0x01 ‖ origin(1) ‖ len(1) ‖ body, where body is
+ * entropy for passkey/mnemonic or identifier u16be ‖ extendable u8 ‖ iterationExponent u8 ‖ EMS for
+ * SLIP-39; keyEntry = 0x02 ‖ family(1) ‖ len(1) ‖ secret. sealed(X) = 0x01 ‖ nonce(24) ‖
+ * XChaCha20-Poly1305(key, nonce, aad).encrypt(plaintext) aad = 0x01 ‖ u16be(len(UTF-8(context))) ‖
+ * UTF-8(context) ‖ UTF-8(header) payload.context = "qntx-wallet/backup/v1/payload/" +
+ * hex(SHA-256(headerText)) + "/" + hex(SHA-256(UTF-8(canonicalFactors))) — canonicalFactors
+ * re-serializes each factor with fixed key order (passkey: kind, credentialId, sealedBek; password:
+ * kind, kdf, memoryKiB, passes, lanes, salt, sealedBek). factor.context =
+ * "qntx-wallet/backup/v1/factor/" + kind password KEK = Argon2id(NFKC(password), salt16, m=65536
+ * KiB, t=3, p=4, 32) passkey KEK = HKDF-SHA256(prfBackup, salt=credentialId,
+ * info="qntx-wallet/kek/backup/v1") backup-key id = hex(HKDF-SHA256(BEK, salt=empty,
+ * info="qntx-wallet/backup/v1/id", 16)) backup-key header text = {"id","factors","createdAt"} in
+ * that key order passkey wallet : entropy = prfWallet[0..16), origin byte 0x02
  *
  * The `passphrase` section is a restore input, not a kernel replay: two mnemonic wallets (origin
  * byte 0x01), the first with a BIP-39 passphrase. The header flags it with `passphrase: true` (key
@@ -125,6 +127,42 @@ function seal(
   );
 }
 
+function walletIdOfSeed(seed: Uint8Array): string {
+  const { publicKey } = HDKey.fromMasterSeed(seed);
+  if (publicKey === null) {
+    throw new Error("master key has no public key");
+  }
+  return bytesToHex(
+    sha256(concatBytes(utf8ToBytes("qntx-wallet/wallet-id/v1"), publicKey)).slice(0, 8),
+  );
+}
+
+/** Independent SLIP-39 Feistel decrypt for the fixed backup payload below. */
+function slip39Decrypt(
+  ems: Uint8Array,
+  passphrase: Uint8Array,
+  iterationExponent: number,
+  identifier: number,
+  extendable: boolean,
+): Uint8Array {
+  const half = ems.length / 2;
+  let l = ems.slice(0, half);
+  let r = ems.slice(half);
+  const salt = extendable
+    ? new Uint8Array()
+    : concatBytes(utf8ToBytes("shamir"), Uint8Array.of(identifier >>> 8, identifier & 0xff));
+  for (const round of [3, 2, 1, 0]) {
+    const f = pbkdf2(sha256, concatBytes(Uint8Array.of(round), passphrase), concatBytes(salt, r), {
+      c: 2500 * 2 ** iterationExponent,
+      dkLen: half,
+    });
+    const next = l.map((byte, index) => byte ^ (f[index] ?? 0));
+    l = r;
+    r = next;
+  }
+  return concatBytes(r, l);
+}
+
 const entropy = PRF_WALLET.slice(0, 16);
 const walletId = walletIdOfEntropy(entropy);
 
@@ -215,7 +253,7 @@ const payloadContext = `qntx-wallet/backup/v1/payload/${bytesToHex(sha256(utf8To
 
 const envelopeOf = (nonce: Uint8Array): string =>
   JSON.stringify({
-    version: 3,
+    version: 4,
     createdAt: START,
     header,
     factors,
@@ -243,7 +281,7 @@ const passphrasePayload = concatBytes(
 );
 const passphraseContext = `qntx-wallet/backup/v1/payload/${bytesToHex(sha256(utf8ToBytes(passphraseHeader)))}/${factorsDigest}`;
 const passphraseEnvelope = JSON.stringify({
-  version: 3,
+  version: 4,
   createdAt: START,
   header: passphraseHeader,
   factors,
@@ -287,11 +325,43 @@ const keysPayload = concatBytes(
 );
 const keysContext = `qntx-wallet/backup/v1/payload/${bytesToHex(sha256(utf8ToBytes(keysHeader)))}/${factorsDigest}`;
 const keysEnvelope = JSON.stringify({
-  version: 3,
+  version: 4,
   createdAt: START,
   header: keysHeader,
   factors,
   payload: base64urlnopad.encode(seal(bek, hexToBytes("19".repeat(24)), keysContext, keysPayload)),
+});
+
+// A SLIP-39 wallet entry: origin byte 0x03, body identifier u16be ‖ extendable u8 ‖ iteration
+// exponent u8 ‖ EMS. The passphrase is only flagged in the header; the payload never carries MS.
+const SLIP39_PASSPHRASE = "TREZOR";
+const slip39Identifier = 0x1234;
+const slip39Ems = hexToBytes("51".repeat(16));
+const slip39Ms = slip39Decrypt(
+  slip39Ems,
+  utf8ToBytes(SLIP39_PASSPHRASE),
+  1,
+  slip39Identifier,
+  true,
+);
+const slip39WalletId = walletIdOfSeed(slip39Ms);
+const slip39Header = JSON.stringify({
+  wallets: [{ walletId: slip39WalletId, origin: "slip39", words: 20, passphrase: true }],
+});
+const slip39Payload = concatBytes(
+  new Uint8Array([0x02, 0x01, 0x03, 20]),
+  Uint8Array.of(slip39Identifier >>> 8, slip39Identifier & 0xff, 1, 1),
+  slip39Ems,
+);
+const slip39Context = `qntx-wallet/backup/v1/payload/${bytesToHex(sha256(utf8ToBytes(slip39Header)))}/${factorsDigest}`;
+const slip39Envelope = JSON.stringify({
+  version: 4,
+  createdAt: START,
+  header: slip39Header,
+  factors,
+  payload: base64urlnopad.encode(
+    seal(bek, hexToBytes("1b".repeat(24)), slip39Context, slip39Payload),
+  ),
 });
 
 const vector = {
@@ -327,6 +397,15 @@ const vector = {
     family: importedFamily,
     header: keysHeader,
     envelope: keysEnvelope,
+  },
+  slip39: {
+    passphrase: SLIP39_PASSPHRASE,
+    identifier: slip39Identifier,
+    ems: bytesToHex(slip39Ems),
+    ms: bytesToHex(slip39Ms),
+    walletId: slip39WalletId,
+    header: slip39Header,
+    envelope: slip39Envelope,
   },
 };
 

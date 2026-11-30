@@ -28,3 +28,25 @@ export function passphraseText(passphrase: Uint8Array | undefined): string {
     throw new KernelError("integrity", "wallet passphrase is not valid UTF-8");
   }
 }
+
+/**
+ * A wire SLIP-39 passphrase (raw UTF-8, wiped here) as ASCII bytes: printable characters 0x20–0x7e
+ * only, 1–1024 bytes — SLIP-39 passphrases are never NFKD-normalized.
+ */
+export function slip39Passphrase(wire: Uint8Array): Uint8Array {
+  const text = decodeUtf8Secret(wire); // wipes `wire`
+  const bytes = new Uint8Array(text.length);
+  for (let i = 0; i < text.length; i++) {
+    const code = text.codePointAt(i) ?? 0;
+    if (code < 0x20 || code > 0x7e) {
+      bytes.fill(0);
+      throw new KernelError("invalid-input", "passphrase must be printable ASCII");
+    }
+    bytes[i] = code;
+  }
+  if (bytes.length === 0 || bytes.length > MAX_PASSPHRASE_BYTES) {
+    bytes.fill(0);
+    throw new KernelError("invalid-input", "passphrase must be printable ASCII");
+  }
+  return bytes;
+}

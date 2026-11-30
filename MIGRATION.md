@@ -3,8 +3,8 @@
 This guide covers every change a host of `@qntx/wallet`, `@qntx/wallet-engine`,
 `@qntx/wallet-native` and `@qntx/wallet-worker` has to act on between the 0.13.0 release and the
 release after 0.15.0: §1–§35 cover 0.13.0 → 0.14.0, §36–§37 cover 0.14.0 → 0.14.1, §38–§42 cover
-0.14.1 → 0.15.0, and §43–§52 cover 0.15.0 → the next release. A 0.15.0 host acts on §43–§52 only,
-a 0.14.1 host on §38–§52, a 0.14.0 host on §36–§52, and a 0.13.0 host on every section.
+0.14.1 → 0.15.0, and §43–§53 cover 0.15.0 → the next release. A 0.15.0 host acts on §43–§53 only,
+a 0.14.1 host on §38–§53, a 0.14.0 host on §36–§53, and a 0.13.0 host on every section.
 [CHANGELOG.md](CHANGELOG.md) lists every change; this file only lists what needs host work,
 grouped by task.
 
@@ -4133,4 +4133,69 @@ export const privateBroadcastError = (error: unknown): "unavailable" | "undelive
 export const relayStatus = (
   tx: TrackedTransaction,
 ): "offered" | "undelivered" | "expired" | undefined => tx.private?.status;
+```
+
+## 53. SLIP-39 wallets and backup envelope v4
+
+For a host upgrading from 0.15.0 to the next release:
+
+1. **`VaultWalletInfo` is origin-specific.** `origin: "slip39"` carries `words: 20 | 33` and
+   `backup: "none" | "shares"`; the BIP-39/passkey branch keeps `words: 12 | 15 | 18 | 21 | 24`
+   and `backup: "none" | "passkey" | "mnemonic"`. Treat `"shares"` as backed up in the same UI
+   sense as `"mnemonic"`, never as a BIP-39 phrase.
+2. **SLIP-39 is not mnemonic encoding.** Create with `wallets.createSlip39` and import with
+   `wallets.importSlip39`; import is incremental, so render `Slip39RecoveryProgress.groups` and
+   the typed rejection reason. A SLIP-39 passphrase is printable ASCII and is not wrong-password
+   checked: any passphrase derives a valid different wallet, so the UI must show the resulting
+   wallet id or first address for the user to compare. `exportMnemonic` refuses a SLIP-39 wallet
+   `unsupported` by design.
+3. **Cloud backups are envelope v4.** Version-3 envelopes are reported `unsupported`/`older`
+   and are never wiped; users restore from their shares, mnemonic or passkey and enable backup
+   again. Backup payload entries for SLIP-39 carry only the encrypted master secret, so the
+   passphrase still protects the cloud copy.
+4. **Host/kernel wire rename.** The draft-discard kernel method is `wallet.discardDraft` (the
+   old `wallet.discardMnemonic` name is gone). Hosts using `@qntx/wallet`'s draft objects need no
+   change — `draft.discard()` already calls the right method.
+
+[`tests/migration/slip39.ts`](tests/migration/slip39.ts):
+
+```ts
+import type { Slip39Draft, VaultWalletInfo, Wallet } from "@qntx/wallet";
+
+/** Render the backup state without assuming every vault wallet is BIP-39. */
+export function backupLabel(info: VaultWalletInfo): string {
+  if (info.backup === "none") {
+    return "only on this device";
+  }
+  if (info.origin === "slip39") {
+    return "backed up as SLIP-39 shares";
+  }
+  return info.backup === "mnemonic" ? "backed up as a BIP-39 mnemonic" : "backed up by passkey";
+}
+
+/** A single-group 2-of-3 SLIP-39 wallet; every share must be shown in group/member order. */
+export async function createTwoOfThree(wallet: Wallet): Promise<Slip39Draft> {
+  return wallet.wallets.createSlip39({
+    words: 20,
+    groupThreshold: 1,
+    groups: [{ threshold: 2, count: 3 }],
+  });
+}
+
+/** Incremental import: stop at the first typed rejection and show the exact reason. */
+export async function importShares(
+  wallet: Wallet,
+  shares: ReadonlyArray<string>,
+  passphrase?: string,
+): Promise<VaultWalletInfo> {
+  const draft = wallet.wallets.importSlip39();
+  for (const share of shares) {
+    // oxlint-disable-next-line no-await-in-loop -- each outcome describes the draft the next share joins
+    const outcome = await draft.add(share);
+    if (outcome.status === "rejected") {
+      throw new Error(`share rejected: ${outcome.reason}`);
+    }
+  }
+  return draft.finish(passphrase === undefined ? {} : { passphrase });
+}
 ```

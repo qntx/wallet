@@ -40,7 +40,7 @@ import { statusContents, statusPayload } from "./status.ts";
 import { readAnchor, updateAnchor } from "./vault/anchor.ts";
 import type { AnchorState } from "./vault/anchor.ts";
 import { factorBindingOk } from "./vault/factors.ts";
-import { parseEntropyHeader } from "./vault/headers.ts";
+import { parseEntropyHeader, parseSlip39Header } from "./vault/headers.ts";
 import {
   assertManifest,
   changesStructure,
@@ -49,7 +49,7 @@ import {
 } from "./vault/manifest.ts";
 import { CARD_WALLET_KIND } from "./vault/store.ts";
 import type { StoredRecord, StoreOp, VaultImage } from "./vault/store.ts";
-import { openRecord, splitWalletSecret } from "./vault/vault.ts";
+import { openRecord, SLIP39_KIND, splitSlip39Secret, splitWalletSecret } from "./vault/vault.ts";
 import type { OpenedRecord } from "./vault/vault.ts";
 
 const EMPTY_IMAGE: VaultImage = { meta: undefined, records: [], factors: [] };
@@ -92,6 +92,16 @@ function openChecked(dek: Secret, record: StoredRecord): Uint8Array {
       if (passphrase !== undefined) {
         wipe(passphrase);
       }
+    } catch (error) {
+      wipe(plaintext);
+      throw error;
+    }
+  }
+  if (record.kind === SLIP39_KIND) {
+    try {
+      const { ms, ems } = splitSlip39Secret(parseSlip39Header(record.header), plaintext);
+      wipe(ms);
+      wipe(ems);
     } catch (error) {
       wipe(plaintext);
       throw error;

@@ -30,19 +30,28 @@ export type HardwareDevice = (typeof HARDWARE_DEVICES)[number];
 export type VaultWalletInfo = {
   readonly custody: "vault";
   readonly walletId: string;
-  readonly origin: "passkey" | "mnemonic";
-  readonly words: 12 | 15 | 18 | 21 | 24;
-  /**
-   * Mnemonic: the user holds the phrase (passed the writing-down quiz, imported it, or exported at
-   * least once). passkey: protected only by a synced passkey — still lost when the password manager
-   * or account is lost, so the UI should prompt to export. none: exists only on this device (a
-   * device-bound passkey).
-   */
-  readonly backup: "none" | "passkey" | "mnemonic";
-  /** The wallet derives from its mnemonic plus a BIP-39 passphrase; only mnemonic wallets can. */
+  /** The wallet derives from its seed plus a passphrase; only seeded wallets can. */
   readonly passphrase: boolean;
   readonly createdAt: number;
-};
+} & (
+  | {
+      readonly origin: "passkey" | "mnemonic";
+      readonly words: 12 | 15 | 18 | 21 | 24;
+      /**
+       * Mnemonic: the user holds the phrase (passed the writing-down quiz, imported it, or exported
+       * at least once). passkey: protected only by a synced passkey — still lost when the password
+       * manager or account is lost, so the UI should prompt to export. none: exists only on this
+       * device (a device-bound passkey).
+       */
+      readonly backup: "none" | "passkey" | "mnemonic";
+    }
+  | {
+      readonly origin: "slip39";
+      readonly words: 20 | 33;
+      /** Shares: the user holds the shares (passed the writing-down quiz or imported them). */
+      readonly backup: "none" | "shares";
+    }
+);
 
 /**
  * An externally signed wallet: the vault stores the device's master fingerprint and its pinned
@@ -351,6 +360,73 @@ export type MnemonicDraft = {
   readonly discard: () => Promise<void>;
 };
 
+export type Slip39RecoveryProgress = {
+  readonly words: 20 | 33;
+  readonly groupThreshold: number;
+  readonly groupCount: number;
+  readonly groups: ReadonlyArray<{
+    readonly index: number;
+    readonly threshold: number;
+    readonly collected: number;
+  }>;
+  readonly complete: boolean;
+};
+
+export type Slip39ShareOutcome =
+  | { readonly status: "accepted"; readonly progress: Slip39RecoveryProgress }
+  | {
+      readonly status: "rejected";
+      readonly reason:
+        | "length"
+        | "unknown-word"
+        | "checksum"
+        | "invalid-share"
+        | "mismatch"
+        | "duplicate"
+        | "conflict"
+        | "surplus"
+        | "digest";
+      readonly position?: number;
+      readonly progress?: Slip39RecoveryProgress;
+    };
+
+export type Slip39Draft = {
+  /** Every share of the new wallet, group-major then member order. Shares are user exports. */
+  readonly shares: ReadonlyArray<{
+    readonly group: number;
+    readonly member: number;
+    readonly words: ExportedSecret; // read once, then the host is responsible for wiping
+    readonly quiz: ReadonlyArray<number>; // three positions the enclave picked
+  }>;
+  /**
+   * `passphrase` becomes the wallet's SLIP-39 passphrase — printable ASCII only. ANY passphrase
+   * yields a different valid wallet: there is no wrong-passphrase detection, so compare the
+   * resulting walletId/addresses when restoring.
+   */
+  readonly confirm: (
+    answers: ReadonlyArray<ReadonlyArray<string>>,
+    options?: { readonly passphrase?: string },
+  ) => Promise<VaultWalletInfo>;
+  readonly discard: () => Promise<void>;
+};
+
+export type Slip39Import = {
+  /**
+   * Feeds one share (its words are a user export — the same trust rule as mnemonic words). The
+   * outcome reports acceptance, or the exact rejection reason and position.
+   */
+  readonly add: (share: string) => Promise<Slip39ShareOutcome>;
+  /**
+   * `passphrase` is printable ASCII; ANY passphrase yields a different valid wallet (no
+   * verification) — compare walletId/addresses.
+   */
+  readonly finish: (options?: {
+    readonly passphrase?: string;
+    readonly factor?: InitialFactor;
+  }) => Promise<VaultWalletInfo>;
+  readonly discard: () => Promise<void>;
+};
+
 export type VaultApi = {
   readonly unlock: (factor?: UnlockFactor) => Promise<void>;
   readonly lock: () => Promise<void>;
@@ -391,6 +467,14 @@ export type WalletsApi = {
     readonly passphrase?: string;
     readonly factor?: InitialFactor;
   }) => Promise<VaultWalletInfo>;
+  readonly createSlip39: (options: {
+    readonly words: 20 | 33;
+    readonly groupThreshold: number;
+    readonly groups: ReadonlyArray<{ readonly threshold: number; readonly count: number }>;
+    readonly factor?: InitialFactor;
+  }) => Promise<Slip39Draft>;
+  /** Starts a SLIP-39 import. No enclave call runs until the first `add`. */
+  readonly importSlip39: () => Slip39Import;
   /** One-shot mnemonic (and passphrase) export; requires re-verification every call. */
   readonly exportMnemonic: (walletId: string, verify: VerifyFactor) => Promise<ExportedMnemonic>;
   readonly delete: (walletId: string, verify: VerifyFactor) => Promise<void>;

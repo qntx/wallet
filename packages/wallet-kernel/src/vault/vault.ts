@@ -23,11 +23,12 @@ import {
   unwrapDek,
   wrapDek,
 } from "./factors.ts";
-import type { EntropyHeader } from "./headers.ts";
+import type { EntropyHeader, Slip39Header } from "./headers.ts";
 import {
   encodeHeader,
   parseEntropyHeader,
   parseKeystoreFactorHeader,
+  parseSlip39Header,
   parsePasskeyFactorHeader,
   parsePasswordFactorHeader,
 } from "./headers.ts";
@@ -683,6 +684,98 @@ export function openWalletSecret(dek: Secret, record: StoredRecord): WalletSecre
   }
 }
 
+export const SLIP39_KIND = "slip39";
+
+/**
+ * What a `slip39` record seals: `identifier u16be ‖ extendable u8 ‖ iterationExponent u8 ‖ MS(n) ‖
+ * EMS(n)` where n is the master-secret length — 16 bytes for 20 words, 32 for 33, total 36 or 68.
+ */
+export type Slip39Secret = {
+  readonly identifier: number;
+  readonly extendable: boolean;
+  readonly iterationExponent: number;
+  /** The master secret; n bytes. */
+  readonly ms: Uint8Array;
+  /** The encrypted master secret; n bytes. */
+  readonly ems: Uint8Array;
+};
+
+function slip39Size(words: 20 | 33): number {
+  return 4 + 2 * (words === 20 ? 16 : 32);
+}
+
+/** The `slip39` record payload for a new wallet. Consumes nothing. */
+export function slip39SecretPlaintext(secret: Slip39Secret): Uint8Array {
+  const n = secret.ms.length;
+  const plaintext = new Uint8Array(4 + 2 * n);
+  // oxlint-disable-next-line eslint/no-bitwise
+  plaintext[0] = secret.identifier >>> 8;
+  // oxlint-disable-next-line eslint/no-bitwise
+  plaintext[1] = secret.identifier & 0xff;
+  plaintext[2] = secret.extendable ? 1 : 0;
+  plaintext[3] = secret.iterationExponent;
+  plaintext.set(secret.ms, 4);
+  plaintext.set(secret.ems, 4 + n);
+  return plaintext;
+}
+
+/**
+ * Splits a `slip39` record's plaintext at the header's word count; an exact-length violation or an
+ * out-of-range field (identifier ≥ 0x8000, extendable not 0|1, exponent beyond 4 bits, MS not n) is
+ * `integrity`. Copies — the caller wipes `plaintext` and both parts.
+ */
+export function splitSlip39Secret(header: Slip39Header, plaintext: Uint8Array): Slip39Secret {
+  const n = header.words === 20 ? 16 : 32;
+  if (plaintext.length !== slip39Size(header.words)) {
+    throw new KernelError("integrity", "wallet record does not match its header");
+  }
+  // oxlint-disable-next-line eslint/no-bitwise
+  const identifier = ((plaintext[0] ?? 0) << 8) | (plaintext[1] ?? 0);
+  const extendableByte = plaintext[2] ?? 0;
+  const iterationExponent = plaintext[3] ?? 0;
+  if (
+    identifier >= 0x8000 ||
+    (extendableByte !== 0 && extendableByte !== 1) ||
+    iterationExponent > 15
+  ) {
+    throw new KernelError("integrity", "wallet record does not match its header");
+  }
+  return {
+    identifier,
+    extendable: extendableByte === 1,
+    iterationExponent,
+    ms: plaintext.slice(4, 4 + n),
+    ems: plaintext.slice(4 + n),
+  };
+}
+
+/**
+ * The only way to read a `slip39` record: opens it and splits it with {@link splitSlip39Secret}. The
+ * caller wipes both buffers.
+ */
+export function openSlip39Secret(dek: Secret, record: StoredRecord): Slip39Secret {
+  const header = parseSlip39Header(record.header);
+  const plaintext = openRecord(dek, record);
+  try {
+    return splitSlip39Secret(header, plaintext);
+  } finally {
+    wipe(plaintext);
+  }
+}
+
+/** The `VaultWalletInfo` a slip39 record's public header reports. */
+export function slip39WalletInfo(header: Slip39Header): VaultWalletInfo {
+  return {
+    custody: "vault",
+    walletId: header.walletId,
+    origin: "slip39",
+    words: header.words,
+    backup: header.backup,
+    passphrase: header.passphrase === true,
+    createdAt: header.createdAt,
+  };
+}
+
 export function findRecord(image: VaultImage, kind: string, id: string): StoredRecord {
   const record = image.records.find((r) => r.kind === kind && r.id === id);
   if (record === undefined) {
@@ -697,21 +790,33 @@ export const EXTERNAL_CUSTODY_KINDS: ReadonlySet<string> = new Set([
   CARD_WALLET_KIND,
 ]);
 
+/** The record kinds of wallets whose seed the vault seals. */
+export const SEED_WALLET_KINDS: ReadonlySet<string> = new Set(["entropy", SLIP39_KIND]);
+
+export function isSeedWalletKind(kind: string): boolean {
+  return SEED_WALLET_KINDS.has(kind);
+}
+
 /**
- * The `entropy` record for `walletId`, or the reason there is none: `unsupported` when the id names
- * an externally signed wallet (its record exists but seals no seed) and `not-found` otherwise.
+ * The seed record for `walletId`, or the reason there is none: `unsupported` when the id names an
+ * externally signed wallet (its record exists but seals no seed) and `not-found` otherwise.
  */
 export function findSeedWallet(image: VaultImage, walletId: string): StoredRecord {
   if (image.records.some((r) => EXTERNAL_CUSTODY_KINDS.has(r.kind) && r.id === walletId)) {
     throw new KernelError("unsupported", "this wallet is signed outside the vault");
   }
-  return findRecord(image, "entropy", walletId);
+  const record = image.records.find((r) => SEED_WALLET_KINDS.has(r.kind) && r.id === walletId);
+  if (record === undefined) {
+    throw new KernelError("not-found", "record not found");
+  }
+  return record;
 }
 
 /** The wallet record for `walletId` under any custody — `wallet.delete` accepts them all. */
 export function findWalletRecord(image: VaultImage, walletId: string): StoredRecord | undefined {
   return image.records.find(
-    (r) => (r.kind === "entropy" || EXTERNAL_CUSTODY_KINDS.has(r.kind)) && r.id === walletId,
+    (r) =>
+      (SEED_WALLET_KINDS.has(r.kind) || EXTERNAL_CUSTODY_KINDS.has(r.kind)) && r.id === walletId,
   );
 }
 

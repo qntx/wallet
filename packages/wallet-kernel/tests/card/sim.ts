@@ -105,7 +105,8 @@ export async function startSimulator(
     }
   };
   proc.on("error", (error) => fail(error));
-  proc.on("exit", (code, signal) =>
+  // "close", not "exit": only once the stdio streams have closed is the child's stderr complete.
+  proc.on("close", (code, signal) =>
     fail(
       new Error(
         `card-sim bridge exited (code ${String(code)}, signal ${String(signal)}): ${stderr.join("").trim()}`,

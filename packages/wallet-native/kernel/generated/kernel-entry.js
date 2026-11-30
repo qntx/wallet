@@ -524,7 +524,7 @@
 		"ledger",
 		"onekey"
 	];
-	// packages/wallet/dist/core-Cx7p-0nG.mjs
+	// packages/wallet/dist/core-CgnOtb3G.mjs
 	init_defineProperty();
 	/**
 	* Strict validator combinators for the secret-area protocol. Both sides share them: the kernel
@@ -771,7 +771,7 @@
 	/** A hardware-signing device family on the wire; each signer adds a literal to HARDWARE_DEVICES. */
 	var hardwareDevice = union(...HARDWARE_DEVICES.map((device) => literal(device)));
 	var DEVICE_TEXT$2 = /^[\u0020-\u007E]{1,64}$/;
-	var vaultWalletInfo = obj({
+	var vaultWalletInfo = union(obj({
 		custody: literal("vault"),
 		walletId,
 		origin: union(literal("passkey"), literal("mnemonic")),
@@ -779,7 +779,15 @@
 		backup: union(literal("none"), literal("passkey"), literal("mnemonic")),
 		passphrase: bool,
 		createdAt: safeTime
-	});
+	}), obj({
+		custody: literal("vault"),
+		walletId,
+		origin: literal("slip39"),
+		words: union(literal(20), literal(33)),
+		backup: union(literal("none"), literal("shares")),
+		passphrase: bool,
+		createdAt: safeTime
+	}));
 	var walletInfo$2 = union(vaultWalletInfo, obj({
 		custody: literal("hardware"),
 		walletId,
@@ -811,6 +819,26 @@
 		wallet: vaultWalletInfo,
 		session: sessionId
 	});
+	var slip39RecoveryProgress = obj({
+		words: union(literal(20), literal(33)),
+		groupThreshold: int(1, 16),
+		groupCount: int(1, 16),
+		groups: arr(obj({
+			index: int(0, 15),
+			threshold: int(1, 16),
+			collected: int(0, 16)
+		}), 16, 1),
+		complete: bool
+	});
+	var slip39ShareOutcome = union(obj({
+		status: literal("accepted"),
+		progress: slip39RecoveryProgress
+	}), obj({
+		status: literal("rejected"),
+		reason: union(literal("length"), literal("unknown-word"), literal("checksum"), literal("invalid-share"), literal("mismatch"), literal("duplicate"), literal("conflict"), literal("surplus"), literal("digest")),
+		position: opt(int(0, 32)),
+		progress: opt(slip39RecoveryProgress)
+	}));
 	var CORE_METHODS = {
 		"session.touch": {
 			session: true,
@@ -907,7 +935,61 @@
 			}),
 			result: createdResult
 		},
-		"wallet.discardMnemonic": {
+		"wallet.createSlip39": {
+			session: false,
+			presence: true,
+			params: obj({
+				words: union(literal(20), literal(33)),
+				groupThreshold: int(1, 16),
+				groups: arr(obj({
+					threshold: int(1, 16),
+					count: int(1, 16)
+				}), 16, 1),
+				factor: opt(factor)
+			}),
+			result: obj({
+				draft: draftId,
+				shares: arr(obj({
+					group: int(0, 15),
+					member: int(0, 15),
+					words: bytes(16, 512),
+					quiz: arr(int(4, 32), 3, 3)
+				}), 256, 1)
+			})
+		},
+		"wallet.confirmSlip39": {
+			session: false,
+			presence: true,
+			params: obj({
+				draft: draftId,
+				answers: arr(arr(bytes(1, 64), 3, 3), 256, 1),
+				passphrase: opt(passphraseBytes)
+			}),
+			result: createdResult
+		},
+		"wallet.addSlip39Share": {
+			session: false,
+			presence: true,
+			params: obj({
+				draft: opt(draftId),
+				share: bytes(1, 1024)
+			}),
+			result: obj({
+				draft: draftId,
+				outcome: slip39ShareOutcome
+			})
+		},
+		"wallet.importSlip39": {
+			session: false,
+			presence: true,
+			params: obj({
+				draft: draftId,
+				passphrase: opt(passphraseBytes),
+				factor: opt(factor)
+			}),
+			result: createdResult
+		},
+		"wallet.discardDraft": {
 			session: false,
 			presence: false,
 			params: obj({ draft: draftId }),
@@ -1048,7 +1130,7 @@
 	var init_objectSpread2 = __esmMin((() => {
 		init_defineProperty();
 	}));
-	// packages/wallet/dist/protocol-DA33qvXB.mjs
+	// packages/wallet/dist/protocol-f5a-2J9g.mjs
 	init_objectSpread2();
 	var MAX_FACTOR_CHARS = 512;
 	var MAX_STRING_BYTES = 64e3;
@@ -1063,8 +1145,8 @@
 		if (typeof value !== "object" || value === null || Array.isArray(value) || !("version" in value)) return;
 		const { version } = value;
 		if (typeof version !== "number" || !Number.isSafeInteger(version)) return;
-		if (version === 3) return;
-		return version < 3 ? "older" : "newer";
+		if (version === 4) return;
+		return version < 4 ? "older" : "newer";
 	}
 	/** One public factor entry — shared by the envelope and the retained `backup-key` header. */
 	var backupEnvelopeFactor = union(obj({
@@ -1081,19 +1163,24 @@
 		sealedBek: str(MAX_FACTOR_CHARS)
 	}));
 	var backupEnvelope = obj({
-		version: literal(3),
+		version: literal(4),
 		createdAt: int(0, Number.MAX_SAFE_INTEGER),
 		header: str(MAX_STRING_BYTES),
 		factors: arr(backupEnvelopeFactor, 5, 1),
 		payload: str(MAX_PAYLOAD_CHARS)
 	});
 	var backupHeader = obj({
-		wallets: arr(obj({
+		wallets: arr(union(obj({
 			walletId: str(128),
 			origin: union(literal("mnemonic"), literal("passkey")),
 			words: union(literal(12), literal(15), literal(18), literal(21), literal(24)),
 			passphrase: opt(literal(true))
-		}), 1e3),
+		}), obj({
+			walletId: str(128),
+			origin: literal("slip39"),
+			words: union(literal(20), literal(33)),
+			passphrase: opt(literal(true))
+		})), 1e3),
 		keys: opt(arr(obj({
 			keyId: str(16, /^[0-9a-f]{16}$/),
 			family: union(literal("evm"), literal("solana"), literal("bitcoin"), literal("tron"))
@@ -2185,6 +2272,7 @@
 		"mnemonic",
 		"passphrase",
 		"secret",
+		"share",
 		"answers"
 	];
 	/**
@@ -4244,8 +4332,3316 @@
 		};
 		hex$3 = /* @__PURE__ */ freeze(() => hasHexBuiltin ? hexBuiltin : hexFallback);
 	}));
+	// node_modules/.bun/@noble+curves@2.4.0/node_modules/@noble/curves/utils.js
+	/*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
+	/**
+	* Validates that a value is an array, optionally validating each element.
+	* @param item - Value to validate.
+	* @param title - Label included in thrown errors.
+	* @param inner - Optional per-element validator, called with the element and its label.
+	* @returns The validated array.
+	* @example
+	* Validate an array of points before batch processing.
+	*
+	* ```ts
+	* aarray([1n, 2n], 'scalars');
+	* ```
+	*/
+	function aarray$1(item, title, inner = () => {}) {
+		if (!Array.isArray(item)) throw new TypeError(`"${title}" expected array, got type=${typeof item}`);
+		for (let i = 0; i < item.length; i++) inner(item[i], `${title}[${i}]`);
+		return item;
+	}
+	/**
+	* Asserts something is a string.
+	* @param value - Value to validate.
+	* @param title - Label included in thrown errors.
+	* @returns The validated string.
+	* @throws On wrong argument types. {@link TypeError}
+	* @example
+	* Validate a label string.
+	*
+	* ```ts
+	* astring('example', 'label');
+	* ```
+	*/
+	function astring$2(value, title = "") {
+		if (typeof value !== "string") {
+			const prefix = title && `"${title}" `;
+			throw new TypeError(prefix + "expected string, got type=" + typeof value);
+		}
+		return value;
+	}
+	/**
+	* Asserts something is a plain object-ish value, not null or array.
+	* @param value - Value to validate.
+	* @param title - Label included in thrown errors.
+	* @returns The validated object.
+	* @throws On wrong argument types. {@link TypeError}
+	* @example
+	* Validate an options object before checking fields.
+	*
+	* ```ts
+	* aobject({ flag: true });
+	* ```
+	*/
+	function aobject(value, title = "object") {
+		if (value === null || typeof value !== "object" || Array.isArray(value)) throw new TypeError(title === "object" ? "expected valid options object" : `"${title}" expected object, got type=${typeof value}`);
+		return value;
+	}
+	/**
+	* Asserts something is a function.
+	* @param value - Value to validate.
+	* @param title - Label included in thrown errors.
+	* @returns The validated function.
+	* @throws On wrong argument types. {@link TypeError}
+	* @example
+	* Validate a required method before calling it.
+	*
+	* ```ts
+	* afunction(() => true, 'predicate');
+	* ```
+	*/
+	function afunction(value, title) {
+		if (typeof value !== "function") throw new TypeError(`"${title}" is invalid: expected function, got ${typeof value}`);
+		return value;
+	}
+	/**
+	* Validates that a flag is boolean.
+	* @param value - Value to validate.
+	* @param title - Optional field name.
+	* @returns Original value.
+	* @throws On wrong argument types. {@link TypeError}
+	* @example
+	* Reject non-boolean option flags early.
+	*
+	* ```ts
+	* abool(true);
+	* ```
+	*/
+	function abool(value, title = "") {
+		if (typeof value !== "boolean") throw new TypeError(atitle(title) + "expected boolean, got type=" + typeof value);
+		return value;
+	}
+	/**
+	* Validates that a value is a non-negative bigint or safe integer.
+	* @param n - Value to validate.
+	* @returns The same validated value.
+	* @throws On wrong argument ranges or values. {@link RangeError}
+	* @example
+	* Validate one integer-like value before serializing it.
+	*
+	* ```ts
+	* abignumber(1n);
+	* ```
+	*/
+	function abignumber(n) {
+		if (typeof n === "bigint") {
+			if (!isPosBig(n)) throw new RangeError("positive bigint expected, got " + n);
+		} else anumber(n);
+		return n;
+	}
+	/**
+	* Validates that a value is a safe integer.
+	* @param value - Integer to validate.
+	* @param title - Optional field name.
+	* @throws On wrong argument types. {@link TypeError}
+	* @throws On wrong argument ranges or values. {@link RangeError}
+	* @example
+	* Validate a window size before scalar arithmetic uses it.
+	*
+	* ```ts
+	* asafenumber(1);
+	* ```
+	*/
+	function asafenumber(value, title = "") {
+		if (typeof value !== "number") {
+			const prefix = title && `"${title}" `;
+			throw new TypeError(prefix + "expected number, got type=" + typeof value);
+		}
+		if (!Number.isSafeInteger(value)) {
+			const prefix = title && `"${title}" `;
+			throw new RangeError(prefix + "expected safe integer, got " + value);
+		}
+	}
+	/**
+	* Encodes a bigint into even-length big-endian hex.
+	* The historical "unpadded" name only means "no fixed-width field padding"; odd-length hex still
+	* gets one leading zero nibble so the result always represents whole bytes.
+	* @param num - Number to encode.
+	* @returns Big-endian hex string.
+	* @throws On wrong argument ranges or values. {@link RangeError}
+	* @example
+	* Encode a scalar into hex without a `0x` prefix.
+	*
+	* ```ts
+	* numberToHexUnpadded(255n);
+	* ```
+	*/
+	function numberToHexUnpadded(num) {
+		const hex = abignumber(num).toString(16);
+		return hex.length & 1 ? "0" + hex : hex;
+	}
+	/**
+	* Parses a big-endian hex string into bigint.
+	* Accepts odd-length hex through the native `BigInt('0x' + hex)` parser and currently surfaces the
+	* same native `SyntaxError` for malformed hex instead of wrapping it in a library-specific error.
+	* @param hex - Hex string without `0x`.
+	* @returns Parsed bigint value.
+	* @throws On wrong argument types. {@link TypeError}
+	* @example
+	* Parse a scalar from fixture hex.
+	*
+	* ```ts
+	* hexToNumber('ff');
+	* ```
+	*/
+	function hexToNumber(hex) {
+		if (typeof hex !== "string") throw new TypeError("hex string expected, got " + typeof hex);
+		return hex === "" ? _0n$14 : BigInt("0x" + hex);
+	}
+	/**
+	* Parses big-endian bytes into bigint.
+	* @param bytes - Bytes in big-endian order.
+	* @returns Parsed bigint value.
+	* @throws On wrong argument types. {@link TypeError}
+	* @example
+	* Read a scalar encoded in network byte order.
+	*
+	* ```ts
+	* bytesToNumberBE(Uint8Array.of(1, 0));
+	* ```
+	*/
+	function bytesToNumberBE(bytes) {
+		return hexToNumber(bytesToHex$5(bytes));
+	}
+	/**
+	* Parses little-endian bytes into bigint.
+	* @param bytes - Bytes in little-endian order.
+	* @returns Parsed bigint value.
+	* @throws On wrong argument types. {@link TypeError}
+	* @example
+	* Read a scalar encoded in little-endian form.
+	*
+	* ```ts
+	* bytesToNumberLE(Uint8Array.of(1, 0));
+	* ```
+	*/
+	function bytesToNumberLE(bytes) {
+		return hexToNumber(bytesToHex$5(copyBytes$1(abytes$2(bytes)).reverse()));
+	}
+	/**
+	* Encodes a bigint into fixed-length big-endian bytes.
+	* @param n - Number to encode.
+	* @param len - Output length in bytes. Must be greater than zero.
+	* @returns Big-endian byte array.
+	* @throws On wrong argument ranges or values. {@link RangeError}
+	* @throws If a documented runtime validation or state check fails. {@link Error}
+	* @example
+	* Serialize a scalar into a 32-byte field element.
+	*
+	* ```ts
+	* numberToBytesBE(255n, 2);
+	* ```
+	*/
+	function numberToBytesBE(n, len) {
+		anumber$2(len);
+		if (len === 0) throw new Error("zero output length is invalid");
+		n = abignumber(n);
+		const expectedLen = len * 2;
+		const hex = n.toString(16);
+		if (hex.length > expectedLen) throw new RangeError("number is too large");
+		return hexToBytes$4(hex.padStart(expectedLen, "0"));
+	}
+	/**
+	* Encodes a bigint into fixed-length little-endian bytes.
+	* @param n - Number to encode.
+	* @param len - Output length in bytes.
+	* @returns Little-endian byte array.
+	* @throws On wrong argument ranges or values. {@link RangeError}
+	* @throws If a documented runtime validation or state check fails. {@link Error}
+	* @example
+	* Serialize a scalar for little-endian protocols.
+	*
+	* ```ts
+	* numberToBytesLE(255n, 2);
+	* ```
+	*/
+	function numberToBytesLE(n, len) {
+		return numberToBytesBE(n, len).reverse();
+	}
+	/**
+	* Compares two byte arrays in constant-ish time.
+	* @param a - Left byte array.
+	* @param b - Right byte array.
+	* @returns `true` when bytes match.
+	* @example
+	* Compare two encoded points without early exit.
+	*
+	* ```ts
+	* equalBytes(Uint8Array.of(1), Uint8Array.of(1));
+	* ```
+	*/
+	function equalBytes$9(a, b) {
+		a = abytes(a);
+		b = abytes(b);
+		if (a.length !== b.length) return false;
+		let diff = 0;
+		for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+		return diff === 0;
+	}
+	/**
+	* Copies Uint8Array. We can't use u8a.slice(), because u8a can be Buffer,
+	* and Buffer#slice creates mutable copy. Never use Buffers!
+	* @param bytes - Bytes to copy.
+	* @returns Detached copy.
+	* @example
+	* Make an isolated copy before mutating serialized bytes.
+	*
+	* ```ts
+	* copyBytes(Uint8Array.of(1, 2, 3));
+	* ```
+	*/
+	function copyBytes$1(bytes) {
+		return Uint8Array.from(abytes(bytes));
+	}
+	/**
+	* Decodes 7-bit ASCII string to Uint8Array, throws on non-ascii symbols
+	* Should be safe to use for things expected to be ASCII.
+	* Returns exact same result as `TextEncoder` for ASCII or throws.
+	* @param ascii - ASCII input text.
+	* @returns Encoded bytes.
+	* @throws On wrong argument types. {@link TypeError}
+	* @example
+	* Encode an ASCII domain-separation tag.
+	*
+	* ```ts
+	* asciiToBytes('ABC');
+	* ```
+	*/
+	function asciiToBytes(ascii) {
+		if (typeof ascii !== "string") throw new TypeError("ascii string expected, got " + typeof ascii);
+		return Uint8Array.from(ascii, (c, i) => {
+			const charCode = c.charCodeAt(0);
+			if (c.length !== 1 || charCode > 127) throw new RangeError(`string contains non-ASCII character "${ascii[i]}" with code ${charCode} at position ${i}`);
+			return charCode;
+		});
+	}
+	/**
+	* Checks whether n is non-negative bigint. Historical name.
+	* @param n - candidate value
+	* @returns `true` when the value is bigint and 0 or larger
+	* @example
+	* Check a candidate scalar before range validation.
+	*
+	* ```ts
+	* isPosBig(2n);
+	* ```
+	*/
+	function isPosBig(n) {
+		return typeof n === "bigint" && _0n$14 <= n;
+	}
+	/**
+	* Checks whether a bigint lies inside a half-open range.
+	* @param n - Candidate value.
+	* @param min - Inclusive lower bound.
+	* @param max - Exclusive upper bound.
+	* @returns `true` when the value is inside the range.
+	* @example
+	* Check whether a candidate scalar fits the field order.
+	*
+	* ```ts
+	* inRange(2n, 1n, 3n);
+	* ```
+	*/
+	function inRange(n, min, max) {
+		return isPosBig(n) && isPosBig(min) && isPosBig(max) && min <= n && n < max;
+	}
+	/**
+	* Asserts `min <= n < max`. NOTE: upper bound is exclusive.
+	* @param title - Value label for error messages.
+	* @param n - Candidate value.
+	* @param min - Inclusive lower bound.
+	* @param max - Exclusive upper bound.
+	* Wrong-type inputs are not separated from out-of-range values here: they still flow through the
+	* shared `RangeError` path because this is only a throwing wrapper around `inRange(...)`.
+	* @throws On wrong argument ranges or values. {@link RangeError}
+	* @example
+	* Assert that a bigint stays within one half-open range.
+	*
+	* ```ts
+	* aInRange('x', 2n, 1n, 256n);
+	* ```
+	*/
+	function aInRange(title, n, min, max) {
+		if (!inRange(n, min, max)) throw new RangeError("expected valid " + title + ": " + min + " <= n < " + max + ", got " + n);
+	}
+	/**
+	* Calculates amount of bits in a bigint.
+	* Same as `n.toString(2).length`
+	* TODO: merge with nLength in modular
+	* @param n - Value to inspect.
+	* @returns Bit length.
+	* @throws If the value is negative. {@link Error}
+	* @example
+	* Measure the bit length of a scalar before serialization.
+	*
+	* ```ts
+	* bitLen(8n);
+	* ```
+	*/
+	function bitLen(n) {
+		if (n < _0n$14) throw new Error("expected non-negative bigint, got " + n);
+		return n === _0n$14 ? 0 : n.toString(2).length;
+	}
+	/**
+	* Minimal HMAC-DRBG from NIST 800-90 for RFC6979 sigs.
+	* @param hashLen - Hash output size in bytes. Callers are expected to pass a positive length; `0`
+	*   is not rejected here and would make the internal generate loop non-progressing.
+	* @param qByteLen - Requested output size in bytes. Callers are expected to pass a positive length.
+	* @param hmacFn - HMAC implementation.
+	* @returns Function that will call DRBG until the predicate returns anything
+	*   other than `undefined`.
+	* @throws On wrong argument types. {@link TypeError}
+	* @example
+	* Build a deterministic nonce generator for RFC6979-style signing.
+	*
+	* ```ts
+	* import { createHmacDrbg } from '@noble/curves/utils.js';
+	* import { hmac } from '@noble/hashes/hmac.js';
+	* import { sha256 } from '@noble/hashes/sha2.js';
+	* const hmacFn = (key: Uint8Array, msg: Uint8Array) => hmac(sha256, key, msg);
+	* const drbg = createHmacDrbg(32, 32, hmacFn);
+	* const seed = new Uint8Array(32);
+	* drbg(seed, (bytes) => bytes);
+	* ```
+	*/
+	function createHmacDrbg(hashLen, qByteLen, hmacFn) {
+		anumber$2(hashLen, "hashLen");
+		anumber$2(qByteLen, "qByteLen");
+		if (typeof hmacFn !== "function") throw new TypeError("hmacFn must be a function");
+		const u8n = (len) => new Uint8Array(len);
+		const NULL = Uint8Array.of();
+		const byte0 = Uint8Array.of(0);
+		const byte1 = Uint8Array.of(1);
+		const _maxDrbgIters = 1e3;
+		let v = u8n(hashLen);
+		let k = u8n(hashLen);
+		let i = 0;
+		const reset = () => {
+			v.fill(1);
+			k.fill(0);
+			i = 0;
+		};
+		const h = (...msgs) => hmacFn(k, concatBytes$2(v, ...msgs));
+		const reseed = (seed = NULL) => {
+			k = h(byte0, seed);
+			v = h();
+			if (seed.length === 0) return;
+			k = h(byte1, seed);
+			v = h();
+		};
+		const gen = () => {
+			if (i++ >= _maxDrbgIters) throw new Error("drbg: tried max amount of iterations");
+			let len = 0;
+			const out = [];
+			while (len < qByteLen) {
+				v = h();
+				const sl = v.slice();
+				out.push(sl);
+				len += v.length;
+			}
+			return concatBytes$2(...out);
+		};
+		const genUntil = (seed, pred) => {
+			reset();
+			reseed(seed);
+			let res = void 0;
+			while ((res = pred(gen())) === void 0) reseed();
+			reset();
+			return res;
+		};
+		return genUntil;
+	}
+	/**
+	* Validates declared required and optional field types on a plain object.
+	* Extra keys are intentionally ignored because many callers validate only the subset they use from
+	* richer option bags or runtime objects.
+	* This walks field schemas and formats detailed errors, so avoid it on hot paths; use direct
+	* one-line guards such as `aobject()`, `afunction()`, `abool()`, or `asafenumber()` instead.
+	* @param object - Object to validate.
+	* @param fields - Required field types.
+	* @param optFields - Optional field types.
+	* @param title - Object label included in thrown errors.
+	* @throws On wrong argument types. {@link TypeError}
+	* @example
+	* Check user options before building a curve helper.
+	*
+	* ```ts
+	* validateObject({ flag: true }, { flag: 'boolean' });
+	* ```
+	*/
+	function validateObject$1(object, fields = {}, optFields = {}, title = "object") {
+		aobject(object, title);
+		aobject(fields, "fields");
+		aobject(optFields, "optFields");
+		function checkField(fieldName, expectedType, isOpt) {
+			const label = title === "object" ? `param "${String(fieldName)}"` : `"${title}.${String(fieldName)}"`;
+			const val = object[fieldName];
+			if (!Object.hasOwn(object, fieldName) && (isOpt ? val !== void 0 : expectedType !== "function")) throw new TypeError(`${label} is invalid: expected own property`);
+			if (isOpt && val === void 0) return;
+			const current = typeof val;
+			if (current !== expectedType || val === null) throw new TypeError(`${label} is invalid: expected ${expectedType}, got ${current}`);
+		}
+		const iter = (f, isOpt) => Object.entries(f).forEach(([k, v]) => checkField(k, v, isOpt));
+		iter(fields, false);
+		iter(optFields, true);
+	}
+	var abytes, anumber, bytesToHex$4, concatBytes$2, hexToBytes$3, isBytes$3, randomBytes$1, _0n$14, _1n$11, atitle, bitMask, notImplemented;
+	var init_utils$1 = __esmMin((() => {
+		init_utils$2();
+		abytes = (value, length, title) => abytes$2(value, length, title);
+		anumber = anumber$2;
+		bytesToHex$4 = bytesToHex$5;
+		concatBytes$2 = (...arrays) => concatBytes$3(...arrays);
+		hexToBytes$3 = (hex) => hexToBytes$4(hex);
+		isBytes$3 = isBytes$5;
+		randomBytes$1 = (bytesLength) => randomBytes$2(bytesLength);
+		_0n$14 = /* @__PURE__ */ BigInt(0);
+		_1n$11 = /* @__PURE__ */ BigInt(1);
+		atitle = (title) => title ? `"${title}" ` : "";
+		bitMask = (n) => {
+			asafenumber(n, "n");
+			return (_1n$11 << BigInt(n)) - _1n$11;
+		};
+		notImplemented = () => {
+			throw new Error("not implemented");
+		};
+	}));
+	// node_modules/.bun/@noble+curves@2.4.0/node_modules/@noble/curves/abstract/modular.js
+	/*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
+	/**
+	* @param a - Dividend value.
+	* @param b - Positive modulus.
+	* @returns Reduced value in `[0, b)` only when `b` is positive.
+	* @throws If the modulus is not positive. {@link Error}
+	* @example
+	* Normalize a bigint into one field residue.
+	*
+	* ```ts
+	* mod(-1n, 5n);
+	* ```
+	*/
+	function mod(a, b) {
+		if (b <= _0n$13) throw new Error("mod: expected positive modulus, got " + b);
+		const result = a % b;
+		return result >= _0n$13 ? result : b + result;
+	}
+	/**
+	* Efficiently raise num to a power with modular reduction.
+	* Unsafe in some contexts: uses ladder, so can expose bigint bits.
+	* Low-level helper: callers that need canonical residues must pass a valid `num` for the chosen
+	* modulus instead of relying on the `power===0/1` fast paths to normalize it.
+	* @param num - Base value.
+	* @param power - Exponent value.
+	* @param modulo - Reduction modulus.
+	* @returns Modular exponentiation result.
+	* @throws If the modulus or exponent is invalid. {@link Error}
+	* @example
+	* Raise one bigint to a modular power.
+	*
+	* ```ts
+	* pow(2n, 6n, 11n) // 64n % 11n == 9n
+	* ```
+	*/
+	function pow(num, power, modulo) {
+		if (modulo <= _1n$10) throw new Error("pow: expected modulus > 1, got " + modulo);
+		if (typeof power !== "bigint") throw new TypeError("invalid exponent: expected bigint, got " + typeof power);
+		if (power < _0n$13) throw new Error("invalid exponent, negatives unsupported");
+		if (power === _0n$13) return _1n$10;
+		if (power === _1n$10) return num;
+		let d = num % modulo;
+		if (d < _0n$13) d += modulo;
+		if (power < POW_WINDOWED_MIN) {
+			let p = _1n$10;
+			while (power > _0n$13) {
+				if (power & _1n$10) p = p * d % modulo;
+				d = d * d % modulo;
+				power >>= _1n$10;
+			}
+			return p;
+		}
+		const digits = [];
+		while (power > _0n$13) {
+			digits.push(Number(power & _15n));
+			power >>= _4n$3;
+		}
+		const table = new Array(16);
+		table[0] = _1n$10;
+		table[1] = d;
+		for (let i = 2; i < 16; i++) table[i] = table[i - 1] * d % modulo;
+		let p = table[digits[digits.length - 1]];
+		for (let w = digits.length - 2; w >= 0; w--) {
+			p = p * p % modulo;
+			p = p * p % modulo;
+			p = p * p % modulo;
+			p = p * p % modulo;
+			const digit = digits[w];
+			if (digit !== 0) p = p * table[digit] % modulo;
+		}
+		return p;
+	}
+	/**
+	* Does `x^(2^power)` mod p. `pow2(30, 4)` == `30^(2^4)`.
+	* Low-level helper: callers that need canonical residues must pass a valid `x` for the chosen
+	* modulus; the `power===0` fast path intentionally returns the input unchanged.
+	* @param x - Base value.
+	* @param power - Number of squarings.
+	* @param modulo - Reduction modulus.
+	* @returns Repeated-squaring result.
+	* @throws If the exponent is negative. {@link Error}
+	* @example
+	* Apply repeated squaring inside one field.
+	*
+	* ```ts
+	* pow2(3n, 2n, 11n);
+	* ```
+	*/
+	function pow2(x, power, modulo) {
+		if (modulo <= _1n$10) throw new Error("pow2: expected modulus > 1, got " + modulo);
+		if (power < _0n$13) throw new Error("pow2: expected non-negative exponent, got " + power);
+		let res = x;
+		while (power-- > _0n$13) {
+			res *= res;
+			res %= modulo;
+		}
+		return res;
+	}
+	/**
+	* Inverses number over modulo.
+	* Implemented using the {@link https://brilliant.org/wiki/extended-euclidean-algorithm/ | extended Euclidean algorithm}.
+	* @param number - Value to invert.
+	* @param modulo - Modulus greater than 1.
+	* @returns Multiplicative inverse.
+	* @throws If the modulus is invalid or the inverse does not exist. {@link Error}
+	* @example
+	* Compute one modular inverse with the extended Euclidean algorithm.
+	*
+	* ```ts
+	* invert(3n, 11n);
+	* ```
+	*/
+	function invert(number, modulo) {
+		if (number === _0n$13) throw new Error("invert: expected non-zero number");
+		if (modulo <= _1n$10) throw new Error("invert: expected modulus > 1, got " + modulo);
+		let a = mod(number, modulo);
+		let b = modulo;
+		let x = _0n$13, u = _1n$10;
+		while (a !== _0n$13) {
+			const q = b / a;
+			const r = b - a * q;
+			const m = x - u * q;
+			b = a, a = r, x = u, u = m;
+		}
+		if (b !== _1n$10) throw new Error("invert: does not exist");
+		return mod(x, modulo);
+	}
+	/**
+	* Inverses number over modulo using Fermat's little theorem: `a^(p-2) ≡ a⁻¹ (mod p)`.
+	*
+	* Unlike {@link invert} (extended Euclidean), the exponent `p-2` is a public constant, so the
+	* underlying square-and-multiply has the same control flow for every secret `a`: there is no
+	* data-dependent branching or loop count that could leak `a` through timing (e.g. Minerva-style
+	* ECDSA nonce-inversion attacks). This is only "algorithmically" constant-time — JS bigint
+	* multiplication/reduction is still value-dependent — and it is roughly 4x slower than
+	* {@link invert}.
+	*
+	* REQUIRES a prime modulus; Fermat's theorem does not hold otherwise. The result is verified to be
+	* a real inverse, so a non-prime modulus (or a non-invertible input) fails closed with an error
+	* instead of returning a wrong value.
+	* @param a - Value to invert.
+	* @param prime - Prime modulus.
+	* @returns Multiplicative inverse in `[1, prime)`.
+	* @throws If the modulus is below 2, the input reduces to zero, or the inverse does not exist.
+	*   {@link Error}
+	* @example
+	* Compute one modular inverse without secret-dependent branching.
+	*
+	* ```ts
+	* invertCt(3n, 11n); // 4n, since 3 * 4 = 12 ≡ 1 (mod 11)
+	* ```
+	*/
+	function invertCt(a, prime) {
+		if (prime <= _1n$10) throw new Error("invertCt: expected prime modulus > 1, got " + prime);
+		const an = mod(a, prime);
+		if (an === _0n$13) throw new Error("invertCt: expected non-zero number");
+		const inverse = pow(an, prime - _2n$9, prime);
+		if (mod(an * inverse, prime) !== _1n$10) throw new Error("invertCt: does not exist");
+		return inverse;
+	}
+	function assertIsSquare(Fp, root, n) {
+		const F = Fp;
+		if (!F.eql(F.sqr(root), n)) throw new Error("Cannot find square root");
+	}
+	function aoddModulus(order, fnName) {
+		if ((order & _1n$10) === _0n$13) throw new Error(fnName + ": expected odd modulus, got " + order);
+	}
+	function sqrt3mod4(Fp, n) {
+		const F = Fp;
+		const p1div4 = (F.ORDER + _1n$10) / _4n$3;
+		const root = F.pow(n, p1div4);
+		assertIsSquare(F, root, n);
+		return root;
+	}
+	function sqrt5mod8(Fp, n) {
+		const F = Fp;
+		const p5div8 = (F.ORDER - _5n$1) / _8n$4;
+		const n2 = F.mul(n, _2n$9);
+		const v = F.pow(n2, p5div8);
+		const nv = F.mul(n, v);
+		const i = F.mul(F.mul(nv, _2n$9), v);
+		const root = F.mul(nv, F.sub(i, F.ONE));
+		assertIsSquare(F, root, n);
+		return root;
+	}
+	function sqrt9mod16(P) {
+		const Fp_ = Field(P);
+		const tn = tonelliShanks(P);
+		const c1 = tn(Fp_, Fp_.neg(Fp_.ONE));
+		const c2 = tn(Fp_, c1);
+		const c3 = tn(Fp_, Fp_.neg(c1));
+		const c4 = (P + _7n$1) / _16n;
+		return ((Fp, n) => {
+			const F = Fp;
+			let tv1 = F.pow(n, c4);
+			let tv2 = F.mul(tv1, c1);
+			const tv3 = F.mul(tv1, c2);
+			const tv4 = F.mul(tv1, c3);
+			const e1 = F.eql(F.sqr(tv2), n);
+			const e2 = F.eql(F.sqr(tv3), n);
+			tv1 = F.cmov(tv1, tv2, e1);
+			tv2 = F.cmov(tv4, tv3, e2);
+			const e3 = F.eql(F.sqr(tv2), n);
+			const root = F.cmov(tv1, tv2, e3);
+			assertIsSquare(F, root, n);
+			return root;
+		});
+	}
+	/**
+	* Tonelli-Shanks square root search algorithm.
+	* This implementation is variable-time: it searches data-dependently for the first non-residue `Z`
+	* and for the smallest `i` in the main loop, unlike RFC 9380 Appendix I.4's constant-time shape.
+	* 1. {@link https://eprint.iacr.org/2012/685.pdf | eprint 2012/685}, page 12
+	* 2. Square Roots from 1; 24, 51, 10 to Dan Shanks
+	* @param P - field order
+	* @returns function that takes field Fp (created from P) and number n
+	* @throws If the field is too small, non-prime, or the square root does not exist. {@link Error}
+	* @example
+	* Construct a square-root helper for primes that need Tonelli-Shanks.
+	*
+	* ```ts
+	* import { Field, tonelliShanks } from '@noble/curves/abstract/modular.js';
+	* const Fp = Field(17n);
+	* const sqrt = tonelliShanks(17n)(Fp, 4n);
+	* ```
+	*/
+	function tonelliShanks(P) {
+		if (P < _3n$2) throw new Error("sqrt is not defined for small field");
+		aoddModulus(P, "tonelliShanks");
+		let Q = P - _1n$10;
+		let S = 0;
+		while (Q % _2n$9 === _0n$13) {
+			Q /= _2n$9;
+			S++;
+		}
+		let Z = _2n$9;
+		const _Fp = Field(P);
+		while (FpLegendre(_Fp, Z) === 1) if (Z++ > 1e3) throw new Error("Cannot find square root: probably non-prime P");
+		if (S === 1) return sqrt3mod4;
+		let cc = _Fp.pow(Z, Q);
+		const Q1div2 = (Q + _1n$10) / _2n$9;
+		return function tonelliSlow(Fp, n) {
+			const F = Fp;
+			if (F.is0(n)) return n;
+			if (FpLegendre(F, n) !== 1) throw new Error("Cannot find square root");
+			let M = S;
+			let c = F.mul(F.ONE, cc);
+			let t = F.pow(n, Q);
+			let R = F.pow(n, Q1div2);
+			while (!F.eql(t, F.ONE)) {
+				if (F.is0(t)) throw new Error("Cannot find square root: probably non-prime P");
+				let i = 1;
+				let t_tmp = F.sqr(t);
+				while (!F.eql(t_tmp, F.ONE)) {
+					i++;
+					t_tmp = F.sqr(t_tmp);
+					if (i === M) throw new Error("Cannot find square root");
+				}
+				const exponent = _1n$10 << BigInt(M - i - 1);
+				const b = F.pow(c, exponent);
+				M = i;
+				c = F.sqr(b);
+				t = F.mul(t, c);
+				R = F.mul(R, b);
+			}
+			return R;
+		};
+	}
+	/**
+	* Square root for a finite field. Will try optimized versions first:
+	*
+	* 1. P ≡ 3 (mod 4)
+	* 2. P ≡ 5 (mod 8)
+	* 3. P ≡ 9 (mod 16)
+	* 4. Tonelli-Shanks algorithm
+	*
+	* Different algorithms can give different roots, it is up to user to decide which one they want.
+	* For example there is FpSqrtOdd/FpSqrtEven to choose a root by oddness
+	* (used for hash-to-curve).
+	* @param P - Field order.
+	* @returns Square-root helper. The generic fallback inherits Tonelli-Shanks' variable-time
+	*   behavior and this selector assumes prime-field-style integer moduli.
+	* @throws If the field is unsupported or the square root does not exist. {@link Error}
+	* @example
+	* Choose the square-root helper appropriate for one field modulus.
+	*
+	* ```ts
+	* import { Field, FpSqrt } from '@noble/curves/abstract/modular.js';
+	* const Fp = Field(17n);
+	* const sqrt = FpSqrt(17n)(Fp, 4n);
+	* ```
+	*/
+	function FpSqrt(P) {
+		aoddModulus(P, "Fp.sqrt");
+		if (P % _4n$3 === _3n$2) return sqrt3mod4;
+		if (P % _8n$4 === _5n$1) return sqrt5mod8;
+		if (P % _16n === _9n) return sqrt9mod16(P);
+		return tonelliShanks(P);
+	}
+	/**
+	* @param field - Field implementation.
+	* @returns Validated field. This only checks the arithmetic subset needed by generic helpers; it
+	*   does not guarantee full runtime-method coverage for serialization, batching, `cmov`, or
+	*   field-specific extras beyond positive `BYTES` / `BITS`.
+	* @throws If the field shape or numeric metadata are invalid. {@link Error}
+	* @example
+	* Check that a field implementation exposes the operations curve code expects.
+	*
+	* ```ts
+	* import { Field, validateField } from '@noble/curves/abstract/modular.js';
+	* const Fp = validateField(Field(17n));
+	* ```
+	*/
+	function validateField(field) {
+		aobject(field, "field");
+		if (typeof field.ORDER !== "bigint") throw new TypeError("param \"ORDER\" is invalid: expected bigint, got " + typeof field.ORDER);
+		asafenumber(field.BYTES, "BYTES");
+		asafenumber(field.BITS, "BITS");
+		for (const name of FIELD_FIELDS) afunction(field[name], "field." + name);
+		if (field.BYTES < 1 || field.BITS < 1) throw new Error("invalid field: expected BYTES/BITS > 0");
+		if (field.ORDER <= _1n$10) throw new Error("invalid field: expected ORDER > 1, got " + field.ORDER);
+		return field;
+	}
+	function FpInvertBatch(Fp, nums, passZero = false) {
+		validateField(Fp);
+		aarray$1(nums, "nums");
+		abool(passZero, "passZero");
+		const F = Fp;
+		const inverted = new Array(nums.length).fill(passZero ? F.ZERO : void 0);
+		const multipliedAcc = nums.reduce((acc, num, i) => {
+			if (F.is0(num)) return acc;
+			inverted[i] = acc;
+			return F.mul(acc, num);
+		}, F.ONE);
+		const invertedAcc = F.inv(multipliedAcc);
+		nums.reduceRight((acc, num, i) => {
+			if (F.is0(num)) return acc;
+			inverted[i] = F.mul(acc, inverted[i]);
+			return F.mul(acc, num);
+		}, invertedAcc);
+		return inverted;
+	}
+	/**
+	* Legendre symbol.
+	* Legendre constant is used to calculate Legendre symbol (a | p)
+	* which denotes the value of a^((p-1)/2) (mod p).
+	*
+	* * (a | p) ≡ 1    if a is a square (mod p), quadratic residue
+	* * (a | p) ≡ -1   if a is not a square (mod p), quadratic non residue
+	* * (a | p) ≡ 0    if a ≡ 0 (mod p)
+	* @param Fp - Field implementation.
+	* @param n - Value to inspect.
+	* @returns Legendre symbol.
+	* @throws If the powered value does not match a valid Legendre symbol. {@link Error}
+	* @example
+	* Compute the Legendre symbol of one field element.
+	*
+	* ```ts
+	* import { Field, FpLegendre } from '@noble/curves/abstract/modular.js';
+	* const Fp = Field(17n);
+	* const symbol = FpLegendre(Fp, 4n);
+	* ```
+	*/
+	function FpLegendre(Fp, n) {
+		validateField(Fp);
+		const F = Fp;
+		aoddModulus(F.ORDER, "FpLegendre");
+		const p1mod2 = (F.ORDER - _1n$10) / _2n$9;
+		const powered = F.pow(n, p1mod2);
+		const yes = F.eql(powered, F.ONE);
+		const zero = F.eql(powered, F.ZERO);
+		const no = F.eql(powered, F.neg(F.ONE));
+		if (!yes && !zero && !no) throw new Error("invalid Legendre symbol result");
+		return yes ? 1 : zero ? 0 : -1;
+	}
+	/**
+	* @param n - Curve order. Callers are expected to pass a positive order.
+	* @param nBitLength - Optional cached bit length. Callers are expected to pass a positive cached
+	*   value when overriding the derived bit length.
+	* @returns Byte and bit lengths.
+	* @throws If the order or cached bit length is invalid. {@link Error}
+	* @example
+	* Measure the encoding sizes needed for one modulus.
+	*
+	* ```ts
+	* nLength(255n);
+	* ```
+	*/
+	function nLength(n, nBitLength) {
+		if (nBitLength !== void 0) anumber(nBitLength);
+		if (n <= _0n$13) throw new Error("invalid n length: expected positive n, got " + n);
+		if (nBitLength !== void 0 && nBitLength < 1) throw new Error("invalid n length: expected positive bit length, got " + nBitLength);
+		const bits = bitLen(n);
+		if (nBitLength !== void 0 && nBitLength < bits) throw new Error(`invalid n length: expected nBitLength (${nBitLength}) >= bitLen(n) (${bits})`);
+		const _nBitLength = nBitLength !== void 0 ? nBitLength : bits;
+		return {
+			nBitLength: _nBitLength,
+			nByteLength: Math.ceil(_nBitLength / 8)
+		};
+	}
+	/**
+	* Creates a finite field. Major performance optimizations:
+	* * 1. Denormalized operations like mulN instead of mul.
+	* * 2. Identical object shape: never add or remove keys.
+	* * 3. Frozen stable object shape; the lazy sqrt cache lives in a module-level `WeakMap`.
+	* Fragile: always run a benchmark on a change.
+	* Security note: operations and low-level serializers like `toBytes` don't check `isValid` for
+	* all elements for performance and protocol-flexibility reasons; callers are responsible for
+	* supplying valid elements when they need canonical field behavior.
+	* This is low-level code, please make sure you know what you're doing.
+	*
+	* Note about field properties:
+	* * CHARACTERISTIC p = prime number, number of elements in main subgroup.
+	* * ORDER q = similar to cofactor in curves, may be composite `q = p^m`.
+	*
+	* @param ORDER - field order, probably prime, or could be composite
+	* @param opts - Field options such as bit length or endianness. See {@link FieldOpts}.
+	* @returns Frozen field instance with a stable object shape. This wrapper forwards `opts` straight
+	*   into `_Field`, so it inherits `_Field`'s assumptions about cached sizes and `allowedLengths`.
+	* @example
+	* Construct one prime field with optional overrides.
+	*
+	* ```ts
+	* Field(11n);
+	* ```
+	*/
+	function Field(ORDER, opts = {}) {
+		Object.freeze(_Field.prototype);
+		return new _Field(ORDER, opts);
+	}
+	/**
+	* Returns total number of bytes consumed by the field element.
+	* For example, 32 bytes for usual 256-bit weierstrass curve.
+	* @param fieldOrder - number of field elements, usually CURVE.n. Callers are expected to pass an
+	*   order greater than 1.
+	* @returns byte length of field
+	* @throws If the field order is not a bigint. {@link Error}
+	* @example
+	* Read the fixed-width byte length of one field.
+	*
+	* ```ts
+	* getFieldBytesLength(255n);
+	* ```
+	*/
+	function getFieldBytesLength(fieldOrder) {
+		if (typeof fieldOrder !== "bigint") throw new Error("field order must be bigint");
+		if (fieldOrder <= _1n$10) throw new Error("field order must be greater than 1");
+		const bitLength = bitLen(fieldOrder - _1n$10);
+		return Math.ceil(bitLength / 8);
+	}
+	/**
+	* Returns minimal amount of bytes that can be safely reduced
+	* by field order.
+	* Should be 2^-128 for 128-bit curve such as P256.
+	* This is the reduction / modulo-bias lower bound; higher-level helpers may still impose a larger
+	* absolute floor for policy reasons.
+	* @param fieldOrder - number of field elements greater than 1, usually CURVE.n.
+	* @returns byte length of target hash
+	* @throws If the field order is invalid. {@link Error}
+	* @example
+	* Compute the minimum hash length needed for field reduction.
+	*
+	* ```ts
+	* getMinHashLength(255n);
+	* ```
+	*/
+	function getMinHashLength(fieldOrder) {
+		const length = getFieldBytesLength(fieldOrder);
+		return length + Math.ceil(length / 2);
+	}
+	/**
+	* "Constant-time" private key generation utility.
+	* Can take (n + n/2) or more bytes of uniform input e.g. from CSPRNG or KDF
+	* and convert them into private scalar, with the modulo bias being negligible.
+	* Needs at least 48 bytes of input for 32-byte private key. The implementation also keeps a hard
+	* 16-byte minimum even when `getMinHashLength(...)` is smaller, so toy-small inputs do not look
+	* accidentally acceptable for real scalar derivation.
+	* See {@link https://research.kudelskisecurity.com/2020/07/28/the-definitive-guide-to-modulo-bias-and-how-to-avoid-it/ | Kudelski's modulo-bias guide},
+	* {@link https://csrc.nist.gov/publications/detail/fips/186/5/final | FIPS 186-5 appendix A.2}, and
+	* {@link https://www.rfc-editor.org/rfc/rfc9380#section-5 | RFC 9380 section 5}. Unlike RFC 9380
+	* `hash_to_field`, this helper intentionally maps into the non-zero private-scalar range `1..n-1`.
+	* @param key - Uniform input bytes.
+	* @param fieldOrder - Size of subgroup.
+	* @param isLE - interpret hash bytes as LE num
+	* @returns valid private scalar
+	* @throws If the hash length or field order is invalid for scalar reduction. {@link Error}
+	* @example
+	* Map hash output into a private scalar range.
+	*
+	* ```ts
+	* mapHashToField(new Uint8Array(48).fill(1), 255n);
+	* ```
+	*/
+	function mapHashToField(key, fieldOrder, isLE = false) {
+		abytes(key);
+		const len = key.length;
+		const fieldLen = getFieldBytesLength(fieldOrder);
+		const minLen = Math.max(getMinHashLength(fieldOrder), 16);
+		if (len < minLen || len > 1024) throw new Error("expected " + minLen + "-1024 bytes of input, got " + len);
+		const reduced = mod(isLE ? bytesToNumberLE(key) : bytesToNumberBE(key), fieldOrder - _1n$10) + _1n$10;
+		return isLE ? numberToBytesLE(reduced, fieldLen) : numberToBytesBE(reduced, fieldLen);
+	}
+	var _0n$13, _1n$10, _2n$9, _3n$2, _4n$3, _5n$1, _7n$1, _8n$4, _9n, _15n, _16n, POW_WINDOWED_MIN, isNegativeLE, FIELD_FIELDS, FIELD_SQRT, _Field;
+	var init_modular = __esmMin((() => {
+		init_utils$1();
+		init_defineProperty();
+		_0n$13 = /* @__PURE__ */ BigInt(0);
+		_1n$10 = /* @__PURE__ */ BigInt(1);
+		_2n$9 = /* @__PURE__ */ BigInt(2);
+		_3n$2 = /* @__PURE__ */ BigInt(3);
+		_4n$3 = /* @__PURE__ */ BigInt(4);
+		_5n$1 = /* @__PURE__ */ BigInt(5);
+		_7n$1 = /* @__PURE__ */ BigInt(7);
+		_8n$4 = /* @__PURE__ */ BigInt(8);
+		_9n = /* @__PURE__ */ BigInt(9);
+		_15n = /* @__PURE__ */ BigInt(15);
+		_16n = /* @__PURE__ */ BigInt(16);
+		POW_WINDOWED_MIN = /* @__PURE__ */ BigInt("0x10000000000000000");
+		isNegativeLE = (num, modulo) => (mod(num, modulo) & _1n$10) === _1n$10;
+		FIELD_FIELDS = [
+			"create",
+			"isValid",
+			"is0",
+			"neg",
+			"inv",
+			"sqrt",
+			"sqr",
+			"eql",
+			"add",
+			"sub",
+			"mul",
+			"pow",
+			"div",
+			"addN",
+			"subN",
+			"mulN",
+			"sqrN"
+		];
+		FIELD_SQRT = /* @__PURE__ */ new WeakMap();
+		_Field = class {
+			constructor(ORDER, opts = {}) {
+				_defineProperty(this, "ORDER", void 0);
+				_defineProperty(this, "BITS", void 0);
+				_defineProperty(this, "BYTES", void 0);
+				_defineProperty(this, "isLE", void 0);
+				_defineProperty(this, "ZERO", _0n$13);
+				_defineProperty(this, "ONE", _1n$10);
+				_defineProperty(this, "_lengths", void 0);
+				_defineProperty(this, "_mod", void 0);
+				if (ORDER <= _1n$10) throw new Error("invalid field: expected ORDER > 1, got " + ORDER);
+				let _nbitLength = void 0;
+				this.isLE = false;
+				if (opts != null && typeof opts === "object") {
+					if (typeof opts.BITS === "number") _nbitLength = opts.BITS;
+					if (typeof opts.sqrt === "function") Object.defineProperty(this, "sqrt", {
+						value: opts.sqrt,
+						enumerable: true
+					});
+					if (typeof opts.isLE === "boolean") this.isLE = opts.isLE;
+					if (opts.allowedLengths) this._lengths = Object.freeze(opts.allowedLengths.slice());
+					if (typeof opts.modFromBytes === "boolean") this._mod = opts.modFromBytes;
+				}
+				const { nBitLength, nByteLength } = nLength(ORDER, _nbitLength);
+				if (nByteLength > 2048) throw new Error("invalid field: expected ORDER of <= 2048 bytes");
+				this.ORDER = ORDER;
+				this.BITS = nBitLength;
+				this.BYTES = nByteLength;
+				Object.freeze(this);
+			}
+			create(num) {
+				return mod(num, this.ORDER);
+			}
+			isValid(num) {
+				if (typeof num !== "bigint") throw new TypeError("invalid field element: expected bigint, got " + typeof num);
+				return _0n$13 <= num && num < this.ORDER;
+			}
+			is0(num) {
+				return num === _0n$13;
+			}
+			isValidNot0(num) {
+				return !this.is0(num) && this.isValid(num);
+			}
+			isOdd(num) {
+				return (num & _1n$10) === _1n$10;
+			}
+			neg(num) {
+				return mod(-num, this.ORDER);
+			}
+			eql(lhs, rhs) {
+				return lhs === rhs;
+			}
+			sqr(num) {
+				return mod(num * num, this.ORDER);
+			}
+			add(lhs, rhs) {
+				return mod(lhs + rhs, this.ORDER);
+			}
+			sub(lhs, rhs) {
+				return mod(lhs - rhs, this.ORDER);
+			}
+			mul(lhs, rhs) {
+				return mod(lhs * rhs, this.ORDER);
+			}
+			pow(num, power) {
+				return pow(num, power, this.ORDER);
+			}
+			div(lhs, rhs) {
+				return mod(lhs * invert(rhs, this.ORDER), this.ORDER);
+			}
+			sqrN(num) {
+				return num * num;
+			}
+			addN(lhs, rhs) {
+				return lhs + rhs;
+			}
+			subN(lhs, rhs) {
+				return lhs - rhs;
+			}
+			mulN(lhs, rhs) {
+				return lhs * rhs;
+			}
+			inv(num) {
+				return invert(num, this.ORDER);
+			}
+			sqrt(num) {
+				let sqrt = FIELD_SQRT.get(this);
+				if (!sqrt) FIELD_SQRT.set(this, sqrt = FpSqrt(this.ORDER));
+				return sqrt(this, num);
+			}
+			toBytes(num) {
+				return this.isLE ? numberToBytesLE(num, this.BYTES) : numberToBytesBE(num, this.BYTES);
+			}
+			fromBytes(bytes, skipValidation = false) {
+				abytes(bytes);
+				const { _lengths: allowedLengths, BYTES, isLE, ORDER, _mod: modFromBytes } = this;
+				if (allowedLengths) {
+					if (bytes.length < 1 || !allowedLengths.includes(bytes.length) || bytes.length > BYTES) throw new Error("Field.fromBytes: expected " + allowedLengths + " bytes, got " + bytes.length);
+					const padded = new Uint8Array(BYTES);
+					padded.set(bytes, isLE ? 0 : padded.length - bytes.length);
+					bytes = padded;
+				}
+				if (bytes.length !== BYTES) throw new Error("Field.fromBytes: expected " + BYTES + " bytes, got " + bytes.length);
+				let scalar = isLE ? bytesToNumberLE(bytes) : bytesToNumberBE(bytes);
+				if (modFromBytes) scalar = mod(scalar, ORDER);
+				if (!skipValidation) {
+					if (!this.isValid(scalar)) throw new Error("invalid field element: outside of range 0..ORDER");
+				}
+				return scalar;
+			}
+			invertBatch(lst) {
+				return FpInvertBatch(this, lst, true);
+			}
+			cmov(a, b, condition) {
+				abool(condition, "condition");
+				return condition ? b : a;
+			}
+		};
+	}));
+	// node_modules/.bun/@noble+curves@2.4.0/node_modules/@noble/curves/abstract/curve.js
+	/*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
+	/**
+	* Validates the static surface of a point constructor.
+	* This is only a cheap sanity check for the constructor hooks and fields consumed by generic
+	* factories; it does not certify `BASE`/`ZERO` semantics or prove the curve implementation itself.
+	* @param Point - Runtime point constructor.
+	* @throws On missing constructor hooks or malformed field metadata. {@link TypeError}
+	* @example
+	* Check that one point constructor exposes the static hooks generic helpers need.
+	*
+	* ```ts
+	* import { ed25519 } from '@noble/curves/ed25519.js';
+	* import { validatePointCons } from '@noble/curves/abstract/curve.js';
+	* validatePointCons(ed25519.Point);
+	* ```
+	*/
+	function validatePointCons(Point) {
+		const pc = Point;
+		if (typeof pc !== "function") throw new TypeError("\"Point\" expected constructor, got type=" + typeof Point);
+		afunction(pc.fromAffine, "Point.fromAffine");
+		afunction(pc.fromBytes, "Point.fromBytes");
+		afunction(pc.fromHex, "Point.fromHex");
+		aobject(pc.BASE, "Point.BASE");
+		aobject(pc.ZERO, "Point.ZERO");
+		validateField(pc.Fp);
+		validateField(pc.Fn);
+	}
+	/**
+	* Takes a bunch of Projective Points but executes only one
+	* inversion on all of them. Inversion is very slow operation,
+	* so this improves performance massively.
+	* Optimization: converts a list of projective points to a list of identical points with Z=1.
+	* Input points are left unchanged; the normalized points are returned as fresh instances.
+	* @param c - Point constructor.
+	* @param points - Projective points.
+	* @returns Fresh projective points reconstructed from normalized affine coordinates.
+	* @example
+	* Batch-normalize projective points with a single shared inversion.
+	*
+	* ```ts
+	* import { normalizeZ } from '@noble/curves/abstract/curve.js';
+	* import { p256 } from '@noble/curves/nist.js';
+	* const points = normalizeZ(p256.Point, [p256.Point.BASE, p256.Point.BASE.double()]);
+	* ```
+	*/
+	function normalizeZ(c, points) {
+		validatePointCons(c);
+		validateMSMPoints(points, c);
+		const invertedZs = FpInvertBatch(c.Fp, points.map((p) => p.Z));
+		return points.map((p, i) => c.fromAffine(p.toAffine(invertedZs[i])));
+	}
+	function validateW(W, bits, min = 1) {
+		if (!Number.isSafeInteger(W) || W < min || W > bits) throw new Error("invalid window size, expected [" + min + ".." + bits + "], got W=" + W);
+	}
+	function validateTableBytes(numPoints, fpBytes) {
+		const bytes = numPoints * (4 * fpBytes + 128);
+		if (bytes > TABLE_BYTES_MAX) throw new Error("invalid window size: table would need ~" + Math.ceil(bytes / 2 ** 20) + " MiB, max " + TABLE_BYTES_MAX / 2 ** 20 + " MiB");
+	}
+	/**
+	* Probes an RNG once, at construction time: returns `undefined` when it is unavailable —
+	* throws or returns malformed bytes — so callers can downgrade to their unblinded /
+	* deterministic constant-time fallback. Blinding is defense-in-depth (DPA/template
+	* hardening), not a correctness or key-secrecy requirement, so availability-based
+	* downgrade is acceptable.
+	*
+	* The downgrade decision is deliberately static. After a successful probe the RNG becomes
+	* part of the trusted contract: later misbehavior must fail closed in per-call validation
+	* (throw), never downgrade — a dynamic fallback would let a tampered RNG silently strip
+	* blinding on demand. A probe can only ever classify broken environments, not adversarial
+	* RNGs: a stateful RNG can always behave while probed and misbehave later.
+	* @param randomBytes - RNG to probe, or `undefined` when the environment provides none.
+	* @param length - Byte length requested from the probe call.
+	* @returns The RNG when the probe produced `length` valid bytes; `undefined` otherwise.
+	* @example
+	* Probe an RNG once before enabling scalar blinding.
+	*
+	* ```ts
+	* import { probeRandomBytes } from '@noble/curves/abstract/curve.js';
+	* import { randomBytes } from '@noble/hashes/utils.js';
+	* const rng = probeRandomBytes(randomBytes, 16);
+	* ```
+	*/
+	function probeRandomBytes(randomBytes, length) {
+		if (randomBytes === void 0) return void 0;
+		afunction(randomBytes, "randomBytes");
+		try {
+			const probe = randomBytes(length);
+			if (!isBytes$3(probe) || probe.length !== length) return void 0;
+		} catch (_unused) {
+			return;
+		}
+		return randomBytes;
+	}
+	function validateMSMPoints(points, c) {
+		aarray$1(points, "points");
+		points.forEach((p, i) => {
+			if (!(p instanceof c)) throw new Error("invalid point at index " + i);
+		});
+	}
+	function validateMSMScalars(scalars, field, maxScalar) {
+		if (!Array.isArray(scalars)) throw new Error("array of scalars expected");
+		scalars.forEach((s, i) => {
+			if (!(maxScalar === void 0 ? field.isValid(s) : isPosBig(s) && s < maxScalar)) throw new Error("invalid scalar at index " + i);
+		});
+	}
+	function getWindowSize(P) {
+		return pointWindowSizes.get(P) || 1;
+	}
+	/** Table of odd multiples [1P, 3P, ..., (2⋅size−1)P]; width-W wNAF uses size = 2^(W−2). */
+	function oddMultiples(p, size) {
+		const dbl = p.double();
+		const t = [p];
+		for (let j = 1; j < size; j++) t.push(t[j - 1].add(dbl));
+		return t;
+	}
+	/**
+	* Width-W wNAF signed-digit recoding (W >= 2), LSB-first: digits are 0 or odd with
+	* |digit| < 2^(W−1); nonzero density ~1/(W+1) (a nonzero digit is followed by W−1 zeros).
+	*/
+	function wnafDigits(n, W) {
+		const size = 2 ** W;
+		const half = size / 2;
+		const mask = BigInt(size - 1);
+		const d = [];
+		while (n > _0n$12) {
+			let w = 0;
+			if (n & _1n$9) {
+				w = Number(n & mask);
+				if (w >= half) w -= size;
+				n -= BigInt(w);
+			}
+			d.push(w);
+			n >>= _1n$9;
+		}
+		return d;
+	}
+	/**
+	* Fixed-position signed-window recoding for precomputed wNAF: `n = Σ digits[w]⋅2^(w⋅W)` with
+	* digits in `[−2^(W−1)+1, 2^(W−1)]`. Digit count is fixed by `windows` (callers reserve one
+	* extra window for the final carry), so recoding length does not depend on the scalar.
+	*/
+	function signedWindowDigits(n, W, windows) {
+		const size = 2 ** W;
+		const half = size / 2;
+		const mask = BigInt(size - 1);
+		const shiftBy = BigInt(W);
+		const d = [];
+		for (let w = 0; w < windows; w++) {
+			let v = Number(n & mask);
+			n >>= shiftBy;
+			if (v > half) {
+				v -= size;
+				n += _1n$9;
+			}
+			d.push(v);
+		}
+		if (n !== _0n$12) throw new Error("invalid wnaf");
+		return d;
+	}
+	/**
+	* Shared vartime walk over per-scalar wNAF digit streams: one doubling of a single shared
+	* accumulator per bit position of the longest recoding, one signed table addition per
+	* nonzero digit. `tables[i]` must hold the odd multiples of the i-th point.
+	*/
+	function wnafWalk(zero, tables, digits) {
+		let max = 0;
+		for (const d of digits) max = Math.max(max, d.length);
+		let acc = zero;
+		for (let bit = max - 1; bit >= 0; bit--) {
+			if (bit !== max - 1) acc = acc.double();
+			for (let i = 0; i < digits.length; i++) {
+				const w = digits[i][bit];
+				if (w) {
+					const item = tables[i][Math.abs(w) - 1 >> 1];
+					acc = acc.add(w < 0 ? item.negate() : item);
+				}
+			}
+		}
+		return acc;
+	}
+	/**
+	* Combined multi-scalar multiplication `Σ scalars[i]⋅points[i]` via interleaved width-4 wNAF
+	* (Strauss–Shamir). Every input gets its own table of odd multiples `[1P, 3P, 5P, 7P]` and
+	* signed-digit recoding, but all walks share one doubling chain, so total cost is
+	* `~bits` doublings + `L⋅bits/5` additions instead of `L⋅bits` doublings for separate
+	* multiplications. Intended for the 2-4 point shapes of signature verification
+	* (`R = u1⋅G + u2⋅P`); use {@link pippenger} for larger batches.
+	*
+	* Not constant-time: only for public inputs. Scalars must satisfy `0 <= s < Fn.ORDER`;
+	* fold negative signs into the points before calling.
+	* @param c - Point constructor.
+	* @param points - Array of curve points.
+	* @param scalars - Array of non-negative scalars, same length as points.
+	* @param allowOversized - Replace the `s < Fn.ORDER` scalar check with a `Fn.ORDER^4` DoS cap.
+	*   Off by default. For scalars that must NOT be reduced mod ORDER: torsion checks
+	*   (`Fn.ORDER⋅P ≟ O`) and cofactor-clearing multiples. Walk length grows with `bitLen(s)`.
+	* @returns Combined multiplication result; identity for empty input.
+	* @throws If the point set or scalar set is invalid. {@link Error}
+	* @example
+	* Combined multi-scalar multiplication via Strauss–Shamir.
+	*
+	* ```ts
+	* import { mulAddUnsafe } from '@noble/curves/abstract/curve.js';
+	* import { p256 } from '@noble/curves/nist.js';
+	* const G = p256.Point.BASE;
+	* const R = mulAddUnsafe(p256.Point, [G, G.double()], [2n, 3n]); // 2⋅G + 3⋅(2⋅G)
+	* ```
+	*/
+	function mulAddUnsafe(c, points, scalars, allowOversized = false) {
+		validatePointCons(c);
+		validateMSMPoints(points, c);
+		abool(allowOversized, "allowOversized");
+		validateMSMScalars(scalars, c.Fn, allowOversized ? c.Fn.ORDER ** _4n$2 : void 0);
+		if (points.length !== scalars.length) throw new Error("arrays of points and scalars must have equal length");
+		const tables = points.map((p) => oddMultiples(p, 4));
+		const digits = scalars.map((n) => wnafDigits(n, 4));
+		return wnafWalk(c.ZERO, tables, digits);
+	}
+	function createField(order, field, isLE) {
+		if (field) {
+			if (field.ORDER !== order) throw new Error("Field.ORDER must match order: Fp == p, Fn == n");
+			validateField(field);
+			return field;
+		} else return Field(order, { isLE });
+	}
+	/**
+	* Validates basic CURVE shape and field membership, then creates fields.
+	* This does not prove that the generator is on-curve, that subgroup/order data are consistent, or
+	* that the curve equation itself is otherwise sane.
+	* @param type - Curve family.
+	* @param CURVE - Curve parameters.
+	* @param curveOpts - Optional field overrides. See {@link FpFn}:
+	*   - `Fp` (optional): Optional base-field override.
+	*   - `Fn` (optional): Optional scalar-field override.
+	* @param FpFnLE - Whether field encoding is little-endian.
+	* @returns Frozen curve parameters and fields.
+	* @throws If the curve parameters or field overrides are invalid. {@link Error}
+	* @example
+	* Build curve fields from raw constants before constructing a curve instance.
+	*
+	* ```ts
+	* const curve = createCurveFields('weierstrass', {
+	*   p: 17n,
+	*   n: 19n,
+	*   h: 1n,
+	*   a: 2n,
+	*   b: 2n,
+	*   Gx: 5n,
+	*   Gy: 1n,
+	* });
+	* ```
+	*/
+	function createCurveFields(type, CURVE, curveOpts = {}, FpFnLE) {
+		if (type !== "weierstrass" && type !== "edwards") throw new Error("expected curve type \"weierstrass\" or \"edwards\"");
+		if (FpFnLE === void 0) FpFnLE = type === "edwards";
+		if (!CURVE || typeof CURVE !== "object") throw new Error(`expected valid ${type} CURVE object`);
+		validateObject$1(curveOpts);
+		for (const p of [
+			"p",
+			"n",
+			"h"
+		]) {
+			const val = CURVE[p];
+			if (!(isPosBig(val) && val !== _0n$12)) throw new Error(`CURVE.${p} must be positive bigint`);
+		}
+		const Fp = createField(CURVE.p, curveOpts.Fp, FpFnLE);
+		const Fn = createField(CURVE.n, curveOpts.Fn, FpFnLE);
+		const params = [
+			"Gx",
+			"Gy",
+			"a",
+			type === "weierstrass" ? "b" : "d"
+		];
+		for (const p of params) if (!Fp.isValid(CURVE[p])) throw new Error(`CURVE.${p} must be valid field element of CURVE.Fp`);
+		CURVE = Object.freeze(Object.assign({}, CURVE));
+		return {
+			CURVE,
+			Fp,
+			Fn
+		};
+	}
+	/**
+	* @param randomSecretKey - Secret-key generator.
+	* @param getPublicKey - Public-key derivation helper.
+	* @returns Keypair generator.
+	* @example
+	* Build a `keygen()` helper from existing secret-key and public-key primitives.
+	*
+	* ```ts
+	* import { createKeygen } from '@noble/curves/abstract/curve.js';
+	* import { p256 } from '@noble/curves/nist.js';
+	* const keygen = createKeygen(p256.utils.randomSecretKey, p256.getPublicKey);
+	* const pair = keygen();
+	* ```
+	*/
+	function createKeygen(randomSecretKey, getPublicKey) {
+		return function keygen(seed) {
+			const secretKey = randomSecretKey(seed);
+			return {
+				secretKey,
+				publicKey: getPublicKey(secretKey)
+			};
+		};
+	}
+	var _0n$12, _1n$9, _4n$2, BLIND_BYTES, BLIND_BITS, FW_WINDOW, TABLE_BYTES_MAX, pointWindowSizes, ScalarMultiplier;
+	var init_curve = __esmMin((() => {
+		init_utils$1();
+		init_modular();
+		init_defineProperty();
+		init_objectSpread2();
+		_0n$12 = /* @__PURE__ */ BigInt(0);
+		_1n$9 = /* @__PURE__ */ BigInt(1);
+		_4n$2 = /* @__PURE__ */ BigInt(4);
+		BLIND_BYTES = 16;
+		BLIND_BITS = 128;
+		FW_WINDOW = 5;
+		TABLE_BYTES_MAX = /* @__PURE__ */ (() => 2 ** 31)();
+		pointWindowSizes = /* @__PURE__ */ new WeakMap();
+		ScalarMultiplier = class {
+			constructor(Point, randomBytes) {
+				_defineProperty(this, "Point", void 0);
+				_defineProperty(this, "BASE", void 0);
+				_defineProperty(this, "ZERO", void 0);
+				_defineProperty(this, "randomBytes", void 0);
+				_defineProperty(this, "wnafPrecomputes", /* @__PURE__ */ new WeakMap());
+				_defineProperty(this, "baseCanBeBlinded", void 0);
+				_defineProperty(this, "bits", void 0);
+				validatePointCons(Point);
+				this.randomBytes = probeRandomBytes(randomBytes, BLIND_BYTES);
+				this.Point = Point;
+				this.BASE = Point.BASE;
+				this.ZERO = Point.ZERO;
+				this.bits = Point.Fn.BITS;
+			}
+			/**
+			* Creates a signed fixed-window wNAF precomputation table: for every window w, the
+			* multiples `[1..2^(W−1)]⋅2^(w⋅W)⋅P`, flattened. All doublings are baked into the table,
+			* so cached multiplication is additions-only. `windows = ceil(bits/W) + 1`: the extra
+			* window absorbs the final carry of signed-digit recoding.
+			* For a 256-bit curve and W=6, the table is 44⋅32 = 1408 points.
+			* @param point - Point instance
+			* @param W - window size
+			* @param bits - scalar bitlength the table must cover
+			*/
+			buildWnafTable(point, W, bits) {
+				const windows = Math.ceil(bits / W) + 1;
+				const half = 2 ** (W - 1);
+				const comp = [];
+				let base = point;
+				for (let w = 0; w < windows; w++) {
+					let acc = base;
+					for (let i = 0; i < half; i++) {
+						comp.push(acc);
+						acc = acc.add(base);
+					}
+					base = comp[comp.length - 1].double();
+				}
+				return {
+					W,
+					bits,
+					windows,
+					comp
+				};
+			}
+			/**
+			* Implements ec multiplication using precomputed signed fixed-window wNAF tables.
+			* Constant-time: fixed window count with one table addition per window — zero digits feed
+			* the fake accumulator — and no doublings; the lookup scans the whole window slice.
+			* Scalar bounds are validated by the public entry points ({@link ScalarMultiplier.mulCT},
+			* {@link ScalarMultiplier.mulCTBlinded}, {@link ScalarMultiplier.mulUnsafe});
+			* signedWindowDigits throws if `n` exceeds the table.
+			* @returns real and fake (for const-time) points
+			*/
+			wnafCachedCT(precomputes, n) {
+				const { W, windows, comp } = precomputes;
+				const half = 2 ** (W - 1);
+				const digits = signedWindowDigits(n, W, windows);
+				let p = this.ZERO;
+				let f = this.BASE;
+				for (let w = 0; w < windows; w++) {
+					const digit = digits[w];
+					const start = w * half;
+					const idx = Math.abs(digit) - 1;
+					let sel = comp[start];
+					for (let i = 1; i < half; i++) sel = i === idx ? comp[start + i] : sel;
+					const neg = sel.negate();
+					if (digit === 0) f = f.add(comp[start]);
+					else p = p.add(digit < 0 ? neg : sel);
+				}
+				return {
+					p,
+					f
+				};
+			}
+			getWnafPrecomputes(W, point, bits, transform) {
+				let entries = this.wnafPrecomputes.get(point);
+				let comp = entries === null || entries === void 0 ? void 0 : entries.find((entry) => entry.W === W && entry.bits === bits);
+				if (!comp) {
+					comp = this.buildWnafTable(point, W, bits);
+					if (typeof transform === "function") comp = _objectSpread2(_objectSpread2({}, comp), {}, { comp: transform(comp.comp) });
+					if (!entries) {
+						entries = [];
+						this.wnafPrecomputes.set(point, entries);
+					}
+					entries.push(comp);
+				}
+				return comp;
+			}
+			assertPoint(point) {
+				if (!(point instanceof this.Point)) throw new TypeError("\"point\" expected Point instance, got type=" + typeof point);
+			}
+			validateMulInput(point, scalar) {
+				this.assertPoint(point);
+				if (!inRange(scalar, _1n$9, this.Point.Fn.ORDER)) throw new Error("invalid scalar");
+			}
+			runCT(point, n, bits, transform) {
+				const W = getWindowSize(point);
+				if (W === 1) return this.fixedWindowCT(point, n, bits);
+				return this.wnafCachedCT(this.getWnafPrecomputes(W, point, bits, transform), n);
+			}
+			mulCT(point, scalar, transform) {
+				this.validateMulInput(point, scalar);
+				return this.runCT(point, scalar, this.bits, transform);
+			}
+			mulCTBlinded(point, scalar, transform) {
+				this.validateMulInput(point, scalar);
+				if (this.randomBytes === void 0) throw new Error("randomBytes is required for scalar blinding");
+				const bits = this.Point.Fn.BITS + BLIND_BITS;
+				const blind = this.randomBytes(BLIND_BYTES);
+				if (!isBytes$3(blind) || blind.length !== BLIND_BYTES) throw new Error("randomBytes returned invalid byte array");
+				blind[0] = blind[0] & 63 | 128;
+				const n = scalar + bytesToNumberBE(blind) * this.Point.Fn.ORDER;
+				return this.runCT(point, n, bits, transform);
+			}
+			/**
+			* Constant-time multiplication `n*point` for an un-precomputed point, via a small fixed window.
+			* A cached wNAF table only pays off when reused; a flat 2^FW_WINDOW table (`size-1` adds) is
+			* far cheaper to build for a single use. The point-operation sequence is independent of `n`:
+			* build the table, then per window exactly FW_WINDOW doublings, a data-oblivious scan over
+			* every table entry, and one addition (adds the identity when the window digit is 0 — never
+			* skipped).
+			*
+			* `n` must be `< 2^bits`. Assumes complete addition (adding the identity costs the same as any
+			* add), which holds for the Weierstrass/Edwards point types used here. The table is left in
+			* projective form (no normalizeZ): normalizing this small a table costs more than the
+			* mixed-add savings it would buy for a single multiply.
+			* @returns real point `p`; `f` duplicates it only to match {@link wnafCachedCT}'s return shape
+			* (this path needs no fake accumulator — its op-count is already scalar-independent).
+			*/
+			fixedWindowCT(point, n, bits) {
+				const W = FW_WINDOW;
+				const size = 32;
+				const mask = bitMask(W);
+				const table = new Array(size);
+				table[0] = this.ZERO;
+				for (let i = 1; i < size; i++) table[i] = table[i - 1].add(point);
+				const windows = Math.ceil(bits / W);
+				let acc = this.ZERO;
+				for (let window = windows - 1; window >= 0; window--) {
+					if (window !== windows - 1) for (let d = 0; d < W; d++) acc = acc.double();
+					const digit = Number(n >> BigInt(window * W) & mask);
+					let sel = table[0];
+					for (let i = 1; i < size; i++) sel = i === digit ? table[i] : sel;
+					acc = acc.add(sel);
+				}
+				return {
+					p: acc,
+					f: acc
+				};
+			}
+			shouldBlind(point, cofactor) {
+				if (this.randomBytes === void 0) return false;
+				if (cofactor === _1n$9) return true;
+				if (point !== this.BASE) return false;
+				if (this.baseCanBeBlinded === void 0) this.baseCanBeBlinded = this.mulUnsafe(this.BASE, this.Point.Fn.ORDER).is0();
+				return this.baseCanBeBlinded;
+			}
+			mulSecret(point, scalar, cofactor, transform) {
+				return this.shouldBlind(point, cofactor) ? this.mulCTBlinded(point, scalar, transform) : this.mulCT(point, scalar, transform);
+			}
+			mulUnsafe(point, scalar, transform) {
+				this.assertPoint(point);
+				if (!isPosBig(scalar)) throw new Error("invalid scalar");
+				const W = getWindowSize(point);
+				if (W === 1 || scalar >= this.Point.Fn.ORDER) return mulAddUnsafe(this.Point, [point], [scalar], true);
+				const precomputes = this.getWnafPrecomputes(W, point, this.bits, transform);
+				return this.wnafCachedCT(precomputes, scalar).p;
+			}
+			setWindowSize(point, W) {
+				this.assertPoint(point);
+				validateW(W, this.bits);
+				validateTableBytes((Math.ceil((this.bits + BLIND_BITS) / W) + 1) * 2 ** (W - 1), this.Point.Fp.BYTES);
+				pointWindowSizes.set(point, W);
+				this.wnafPrecomputes.delete(point);
+			}
+			hasWindowSize(point) {
+				return getWindowSize(point) !== 1;
+			}
+		};
+	}));
+	// node_modules/.bun/@noble+curves@2.4.0/node_modules/@noble/curves/abstract/der.js
+	var _0n$11, DERErr, _DER, DER;
+	var init_der = __esmMin((() => {
+		init_utils$1();
+		_0n$11 = /* @__PURE__ */ BigInt(0);
+		DERErr = class extends Error {
+			constructor(m = "") {
+				/*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
+				super(m);
+			}
+		};
+		_DER = {
+			Err: DERErr,
+			_tlv: {
+				encode: (tag, data) => {
+					const { Err: E } = _DER;
+					asafenumber(tag, "tag");
+					if (tag < 0 || tag > 255) throw new E("tlv.encode: wrong tag");
+					astring$2(data, "data");
+					if (data.length & 1) throw new E("tlv.encode: unpadded data");
+					const dataLen = data.length / 2;
+					const len = numberToHexUnpadded(dataLen);
+					if (len.length / 2 & 128) throw new E("tlv.encode: long form length too big");
+					const lenLen = dataLen > 127 ? numberToHexUnpadded(len.length / 2 | 128) : "";
+					return numberToHexUnpadded(tag) + lenLen + len + data;
+				},
+				decode(tag, data) {
+					const { Err: E } = _DER;
+					data = abytes(data, void 0, "DER data");
+					let pos = 0;
+					if (tag < 0 || tag > 255) throw new E("tlv.decode: wrong tag");
+					if (data.length < 2 || data[pos++] !== tag) throw new E("tlv.decode: wrong tlv");
+					const first = data[pos++];
+					const isLong = !!(first & 128);
+					let length = 0;
+					if (!isLong) length = first;
+					else {
+						const lenLen = first & 127;
+						if (!lenLen) throw new E("tlv.decode(long): indefinite length not supported");
+						if (lenLen > 4) throw new E("tlv.decode(long): byte length is too big");
+						const lengthBytes = data.subarray(pos, pos + lenLen);
+						if (lengthBytes.length !== lenLen) throw new E("tlv.decode: length bytes not complete");
+						if (lengthBytes[0] === 0) throw new E("tlv.decode(long): zero leftmost byte");
+						for (const b of lengthBytes) length = length << 8 | b;
+						pos += lenLen;
+						if (length < 128) throw new E("tlv.decode(long): not minimal encoding");
+					}
+					const v = data.subarray(pos, pos + length);
+					if (v.length !== length) throw new E("tlv.decode: wrong value length");
+					return {
+						v,
+						l: data.subarray(pos + length)
+					};
+				}
+			},
+			_int: {
+				encode(num) {
+					const { Err: E } = _DER;
+					abignumber(num);
+					if (num < _0n$11) throw new E("integer: negative integers are not allowed");
+					let hex = numberToHexUnpadded(num);
+					if (Number.parseInt(hex[0], 16) & 8) hex = "00" + hex;
+					if (hex.length & 1) throw new E("unexpected DER parsing assertion: unpadded hex");
+					return hex;
+				},
+				decode(data) {
+					const { Err: E } = _DER;
+					if (data.length < 1) throw new E("invalid signature integer: empty");
+					if (data[0] & 128) throw new E("invalid signature integer: negative");
+					if (data.length > 1 && data[0] === 0 && !(data[1] & 128)) throw new E("invalid signature integer: unnecessary leading zero");
+					return bytesToNumberBE(data);
+				}
+			},
+			toSig(bytes, maxScalarBytes) {
+				const { Err: E, _int: int, _tlv: tlv } = _DER;
+				if (maxScalarBytes !== void 0) {
+					asafenumber(maxScalarBytes, "maxScalarBytes");
+					if (maxScalarBytes < 1) throw new E("invalid signature: maxScalarBytes must be positive");
+				}
+				const data = abytes(bytes, void 0, "signature");
+				const { v: seqBytes, l: seqLeftBytes } = tlv.decode(48, data);
+				if (seqLeftBytes.length) throw new E("invalid signature: left bytes after parsing");
+				const { v: rBytes, l: rLeftBytes } = tlv.decode(2, seqBytes);
+				const { v: sBytes, l: sLeftBytes } = tlv.decode(2, rLeftBytes);
+				if (sLeftBytes.length) throw new E("invalid signature: left bytes after parsing");
+				if (maxScalarBytes !== void 0 && (rBytes.length > maxScalarBytes || sBytes.length > maxScalarBytes)) throw new E("invalid signature: integer too large");
+				return {
+					r: int.decode(rBytes),
+					s: int.decode(sBytes)
+				};
+			},
+			hexFromSig(sig) {
+				const { _tlv: tlv, _int: int } = _DER;
+				validateObject$1(sig, {
+					r: "bigint",
+					s: "bigint"
+				}, {}, "sig");
+				const seq = tlv.encode(2, int.encode(sig.r)) + tlv.encode(2, int.encode(sig.s));
+				return tlv.encode(48, seq);
+			}
+		};
+		DER = /* @__PURE__ */ (() => {
+			Object.freeze(_DER._tlv);
+			Object.freeze(_DER._int);
+			return Object.freeze(_DER);
+		})();
+	}));
+	// node_modules/.bun/@noble+curves@2.4.0/node_modules/@noble/curves/abstract/weierstrass.js
+	/*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
+	/** Splits scalar for GLV endomorphism. */
+	function _splitEndoScalar(k, basis, n) {
+		aInRange("scalar", k, _0n$10, n);
+		const [[a1, b1], [a2, b2]] = basis;
+		const c1 = divNearest(b2 * k, n);
+		const c2 = divNearest(-b1 * k, n);
+		let k1 = k - c1 * a1 - c2 * a2;
+		let k2 = -c1 * b1 - c2 * b2;
+		const k1neg = k1 < _0n$10;
+		const k2neg = k2 < _0n$10;
+		if (k1neg) k1 = -k1;
+		if (k2neg) k2 = -k2;
+		const MAX_NUM = bitMask(Math.ceil(bitLen(n) / 2)) + _1n$8;
+		if (k1 < _0n$10 || k1 >= MAX_NUM || k2 < _0n$10 || k2 >= MAX_NUM) throw new Error("splitScalar (endomorphism): failed for k");
+		return {
+			k1neg,
+			k1,
+			k2neg,
+			k2
+		};
+	}
+	function validateSigFormat(format) {
+		if (![
+			"compact",
+			"recovered",
+			"der"
+		].includes(format)) throw new Error("Signature format must be \"compact\", \"recovered\", or \"der\"");
+		return format;
+	}
+	function validateSigOpts(opts, def) {
+		validateObject$1(opts);
+		const optsn = {};
+		for (let optName of Object.keys(def)) optsn[optName] = opts[optName] === void 0 ? def[optName] : opts[optName];
+		abool(optsn.lowS, "lowS");
+		abool(optsn.prehash, "prehash");
+		if (optsn.format !== void 0) validateSigFormat(optsn.format);
+		return optsn;
+	}
+	/**
+	* Creates weierstrass Point constructor, based on specified curve options.
+	*
+	* See {@link WeierstrassOpts}.
+	* @param params - Curve parameters. See {@link WeierstrassOpts}.
+	* @param extraOpts - Optional helpers and overrides. See {@link WeierstrassExtraOpts}.
+	* @returns Weierstrass point constructor.
+	* @throws If the curve parameters, overrides, or point codecs are invalid. {@link Error}
+	*
+	* @example
+	* Construct a point type from explicit Weierstrass curve parameters.
+	*
+	* ```js
+	* const opts = {
+	*   p: 0xfffffffffffffffffffffffffffffffeffffac73n,
+	*   n: 0x100000000000000000001b8fa16dfab9aca16b6b3n,
+	*   h: 1n,
+	*   a: 0n,
+	*   b: 7n,
+	*   Gx: 0x3b4c382ce37aa192a4019e763036f4f5dd4d7ebbn,
+	*   Gy: 0x938cf935318fdced6bc28286531733c3f03c4feen,
+	* };
+	* const secp160k1_Point = weierstrass(opts);
+	* ```
+	*/
+	function weierstrass(params, extraOpts = {}) {
+		var _Point;
+		const validated = createCurveFields("weierstrass", params, extraOpts);
+		const Fp = validated.Fp;
+		const Fn = validated.Fn;
+		let CURVE = validated.CURVE;
+		const { h: cofactor, n: CURVE_ORDER } = CURVE;
+		validateObject$1(extraOpts, {}, {
+			allowInfinityPoint: "boolean",
+			clearCofactor: "function",
+			isTorsionFree: "function",
+			fromBytes: "function",
+			toBytes: "function",
+			endo: "object",
+			randomBytes: "function"
+		});
+		const { endo: endoOpts, allowInfinityPoint, clearCofactor, isTorsionFree, fromBytes, toBytes } = extraOpts;
+		const randomBytes = extraOpts.randomBytes === void 0 ? randomBytes$1 : extraOpts.randomBytes;
+		if (endoOpts) {
+			if (!Fp.is0(CURVE.a) || typeof endoOpts.beta !== "bigint" || !Array.isArray(endoOpts.basises)) throw new Error("invalid endo: expected \"beta\": bigint and \"basises\": array");
+		}
+		const endo = endoOpts ? {
+			beta: endoOpts.beta,
+			basises: endoOpts.basises.map((basis) => [...basis])
+		} : void 0;
+		const lengths = getWLengths(Fp, Fn);
+		function assertCompressionIsSupported() {
+			if (!Fp.isOdd) throw new Error("compression is not supported: Field does not have .isOdd()");
+		}
+		function pointToBytes(_c, point, isCompressed) {
+			if (point.is0()) {
+				if (!allowInfinityPoint) throw new Error("bad point: ZERO");
+				return Uint8Array.of(0);
+			}
+			const { x, y } = point.toAffine();
+			const bx = Fp.toBytes(x);
+			abool(isCompressed, "isCompressed");
+			if (isCompressed) {
+				assertCompressionIsSupported();
+				const hasEvenY = !Fp.isOdd(y);
+				return concatBytes$2(pprefix(hasEvenY), bx);
+			} else return concatBytes$2(Uint8Array.of(4), bx, Fp.toBytes(y));
+		}
+		function pointFromBytes(bytes) {
+			abytes(bytes, void 0, "Point");
+			const { publicKey: comp, publicKeyUncompressed: uncomp } = lengths;
+			const length = bytes.length;
+			const head = bytes[0];
+			const tail = bytes.subarray(1);
+			if (allowInfinityPoint && length === 1 && head === 0) return {
+				x: Fp.ZERO,
+				y: Fp.ZERO
+			};
+			if (length === comp && (head === 2 || head === 3)) {
+				const x = Fp.fromBytes(tail);
+				if (!Fp.isValid(x)) throw new Error("bad point: is not on curve, wrong x");
+				const y2 = weierstrassEquation(x);
+				let y;
+				try {
+					y = Fp.sqrt(y2);
+				} catch (sqrtError) {
+					const err = sqrtError instanceof Error ? ": " + sqrtError.message : "";
+					throw new Error("bad point: is not on curve, sqrt error" + err);
+				}
+				assertCompressionIsSupported();
+				const evenY = Fp.isOdd(y);
+				if ((head & 1) === 1 !== evenY) y = Fp.neg(y);
+				return {
+					x,
+					y
+				};
+			} else if (length === uncomp && head === 4) {
+				const L = Fp.BYTES;
+				const x = Fp.fromBytes(tail.subarray(0, L));
+				const y = Fp.fromBytes(tail.subarray(L, L * 2));
+				if (!isValidXY(x, y)) throw new Error("bad point: is not on curve");
+				return {
+					x,
+					y
+				};
+			} else throw new Error(`bad point: got length ${length}, expected compressed=${comp} or uncompressed=${uncomp}`);
+		}
+		const encodePoint = toBytes === void 0 ? pointToBytes : toBytes;
+		const decodePoint = fromBytes === void 0 ? pointFromBytes : fromBytes;
+		const b3 = Fp.mul(CURVE.b, _3n$1);
+		const mulA = Fp.is0(CURVE.a) ? (_) => Fp.ZERO : (x) => Fp.mul(CURVE.a, x);
+		function weierstrassEquation(x) {
+			const x2 = Fp.sqr(x);
+			const x3 = Fp.mul(x2, x);
+			return Fp.add(Fp.add(x3, Fp.mul(x, CURVE.a)), CURVE.b);
+		}
+		/** Checks whether equation holds for given x, y: y² == x³ + ax + b */
+		function isValidXY(x, y) {
+			const left = Fp.sqr(y);
+			const right = weierstrassEquation(x);
+			return Fp.eql(left, right);
+		}
+		if (!isValidXY(CURVE.Gx, CURVE.Gy)) throw new Error("bad curve params: generator point");
+		const _4a3 = Fp.mul(Fp.pow(CURVE.a, _3n$1), _4n$1);
+		const _27b2 = Fp.mul(Fp.sqr(CURVE.b), BigInt(27));
+		if (Fp.is0(Fp.add(_4a3, _27b2))) throw new Error("bad curve params: a or b");
+		/** Asserts coordinate is valid: 0 <= n < Fp.ORDER. */
+		function acoord(title, n, banZero = false) {
+			if (!Fp.isValid(n) || banZero && Fp.is0(n)) throw new Error(`bad point coordinate ${title}`);
+			return typeof n === "object" && n !== null ? Fp.create(n) : n;
+		}
+		function aprjpoint(other) {
+			if (!(other instanceof Point)) throw new Error("Weierstrass Point expected");
+		}
+		function splitEndoScalarN(k) {
+			if (!endo || !endo.basises) throw new Error("no endo");
+			return _splitEndoScalar(k, endo.basises, Fn.ORDER);
+		}
+		/**
+		* Appends a (point, scalar) pair to the inputs of a vartime wNAF walk
+		* ({@link mulAddUnsafe}). With GLV endomorphism the scalar is split into two half-width
+		* pairs against P and ψ(P) = (β⋅x, y), halving the walk's shared doubling chain;
+		* split signs fold into the points.
+		*/
+		function pushWnafPair(points, scalars, p, k) {
+			if (!Fn.isValid(k)) throw new RangeError("invalid scalar: out of range");
+			if (endo) {
+				const { k1neg, k1, k2neg, k2 } = splitEndoScalarN(k);
+				const psi = new Point(Fp.mul(p.X, endo.beta), p.Y, p.Z);
+				points.push(k1neg ? p.negate() : p, k2neg ? psi.negate() : psi);
+				scalars.push(k1, k2);
+			} else {
+				points.push(p);
+				scalars.push(k);
+			}
+		}
+		const validityCache = /* @__PURE__ */ new WeakSet();
+		/**
+		* Projective Point works in 3d / projective (homogeneous) coordinates:(X, Y, Z) ∋ (x=X/Z, y=Y/Z).
+		* Default Point works in 2d / affine coordinates: (x, y).
+		* We're doing calculations in projective, because its operations don't require costly inversion.
+		*/
+		class Point {
+			/** Does NOT validate if the point is valid. Use `.assertValidity()`. */
+			constructor(X, Y, Z) {
+				_defineProperty(this, "X", void 0);
+				_defineProperty(this, "Y", void 0);
+				_defineProperty(this, "Z", void 0);
+				this.X = acoord("x", X);
+				this.Y = acoord("y", Y, true);
+				this.Z = acoord("z", Z);
+				Object.freeze(this);
+			}
+			static CURVE() {
+				return CURVE;
+			}
+			/** Does NOT validate if the point is valid. Use `.assertValidity()`. */
+			static fromAffine(p) {
+				const { x, y } = p || {};
+				if (!p || !Fp.isValid(x) || !Fp.isValid(y)) throw new Error("invalid affine point");
+				if (p instanceof Point) throw new Error("projective point not allowed");
+				if (Fp.is0(x) && Fp.is0(y)) return Point.ZERO;
+				return new Point(x, y, Fp.ONE);
+			}
+			static fromBytes(bytes) {
+				const P = Point.fromAffine(decodePoint(abytes(bytes, void 0, "point")));
+				P.assertValidity();
+				return P;
+			}
+			static fromHex(hex) {
+				return Point.fromBytes(hexToBytes$3(hex));
+			}
+			get x() {
+				return this.toAffine().x;
+			}
+			get y() {
+				return this.toAffine().y;
+			}
+			/**
+			* @param isLazy - true will defer table computation until the first multiplication
+			*/
+			precompute(windowSize = 6, isLazy = true) {
+				wnaf.setWindowSize(this, windowSize);
+				if (!isLazy) this.multiply(_3n$1);
+				return this;
+			}
+			/** A point on curve is valid if it conforms to equation. */
+			assertValidity() {
+				const p = this;
+				if (p.is0()) {
+					if (allowInfinityPoint && Fp.is0(p.X) && Fp.eql(p.Y, Fp.ONE) && Fp.is0(p.Z)) return;
+					throw new Error("bad point: ZERO");
+				}
+				if (validityCache.has(p)) return;
+				const { x, y } = p.toAffine();
+				if (!Fp.isValid(x) || !Fp.isValid(y)) throw new Error("bad point: x or y not field elements");
+				if (!isValidXY(x, y)) throw new Error("bad point: equation left != right");
+				if (!p.isTorsionFree()) throw new Error("bad point: not in prime-order subgroup");
+				validityCache.add(p);
+			}
+			hasEvenY() {
+				const { y } = this.toAffine();
+				if (!Fp.isOdd) throw new Error("Field doesn't support isOdd");
+				return !Fp.isOdd(y);
+			}
+			/** Compare one point to another. */
+			equals(other) {
+				aprjpoint(other);
+				const { X: X1, Y: Y1, Z: Z1 } = this;
+				const { X: X2, Y: Y2, Z: Z2 } = other;
+				const U1 = Fp.eql(Fp.mul(X1, Z2), Fp.mul(X2, Z1));
+				const U2 = Fp.eql(Fp.mul(Y1, Z2), Fp.mul(Y2, Z1));
+				return U1 && U2;
+			}
+			/** Flips point to one corresponding to (x, -y) in Affine coordinates. */
+			negate() {
+				return new Point(this.X, Fp.neg(this.Y), this.Z);
+			}
+			double() {
+				const { X: X1, Y: Y1, Z: Z1 } = this;
+				let X3 = Fp.ZERO, Y3 = Fp.ZERO, Z3 = Fp.ZERO;
+				let t0 = Fp.mul(X1, X1);
+				let t1 = Fp.mul(Y1, Y1);
+				let t2 = Fp.mul(Z1, Z1);
+				let t3 = Fp.mul(X1, Y1);
+				t3 = Fp.add(t3, t3);
+				Z3 = Fp.mul(X1, Z1);
+				Z3 = Fp.add(Z3, Z3);
+				X3 = mulA(Z3);
+				Y3 = Fp.mul(b3, t2);
+				Y3 = Fp.add(X3, Y3);
+				X3 = Fp.sub(t1, Y3);
+				Y3 = Fp.add(t1, Y3);
+				Y3 = Fp.mul(X3, Y3);
+				X3 = Fp.mul(t3, X3);
+				Z3 = Fp.mul(b3, Z3);
+				t2 = mulA(t2);
+				t3 = Fp.sub(t0, t2);
+				t3 = mulA(t3);
+				t3 = Fp.add(t3, Z3);
+				Z3 = Fp.add(t0, t0);
+				t0 = Fp.add(Z3, t0);
+				t0 = Fp.add(t0, t2);
+				t0 = Fp.mul(t0, t3);
+				Y3 = Fp.add(Y3, t0);
+				t2 = Fp.mul(Y1, Z1);
+				t2 = Fp.add(t2, t2);
+				t0 = Fp.mul(t2, t3);
+				X3 = Fp.sub(X3, t0);
+				Z3 = Fp.mul(t2, t1);
+				Z3 = Fp.add(Z3, Z3);
+				Z3 = Fp.add(Z3, Z3);
+				return new Point(X3, Y3, Z3);
+			}
+			add(other) {
+				aprjpoint(other);
+				const { X: X1, Y: Y1, Z: Z1 } = this;
+				const { X: X2, Y: Y2, Z: Z2 } = other;
+				let X3 = Fp.ZERO, Y3 = Fp.ZERO, Z3 = Fp.ZERO;
+				let t0 = Fp.mul(X1, X2);
+				let t1 = Fp.mul(Y1, Y2);
+				let t2 = Fp.mul(Z1, Z2);
+				let t3 = Fp.add(X1, Y1);
+				let t4 = Fp.add(X2, Y2);
+				t3 = Fp.mul(t3, t4);
+				t4 = Fp.add(t0, t1);
+				t3 = Fp.sub(t3, t4);
+				t4 = Fp.add(X1, Z1);
+				let t5 = Fp.add(X2, Z2);
+				t4 = Fp.mul(t4, t5);
+				t5 = Fp.add(t0, t2);
+				t4 = Fp.sub(t4, t5);
+				t5 = Fp.add(Y1, Z1);
+				X3 = Fp.add(Y2, Z2);
+				t5 = Fp.mul(t5, X3);
+				X3 = Fp.add(t1, t2);
+				t5 = Fp.sub(t5, X3);
+				Z3 = mulA(t4);
+				X3 = Fp.mul(b3, t2);
+				Z3 = Fp.add(X3, Z3);
+				X3 = Fp.sub(t1, Z3);
+				Z3 = Fp.add(t1, Z3);
+				Y3 = Fp.mul(X3, Z3);
+				t1 = Fp.add(t0, t0);
+				t1 = Fp.add(t1, t0);
+				t2 = mulA(t2);
+				t4 = Fp.mul(b3, t4);
+				t1 = Fp.add(t1, t2);
+				t2 = Fp.sub(t0, t2);
+				t2 = mulA(t2);
+				t4 = Fp.add(t4, t2);
+				t0 = Fp.mul(t1, t4);
+				Y3 = Fp.add(Y3, t0);
+				t0 = Fp.mul(t5, t4);
+				X3 = Fp.mul(t3, X3);
+				X3 = Fp.sub(X3, t0);
+				t0 = Fp.mul(t3, t1);
+				Z3 = Fp.mul(t5, Z3);
+				Z3 = Fp.add(Z3, t0);
+				return new Point(X3, Y3, Z3);
+			}
+			subtract(other) {
+				aprjpoint(other);
+				return this.add(other.negate());
+			}
+			is0() {
+				return this.equals(Point.ZERO);
+			}
+			/**
+			* Constant time multiplication.
+			* Uses precomputed tables (signed fixed-window wNAF) when available.
+			* Uses scalar blinding and avoids endomorphism splitting in the secret-scalar path.
+			* @param scalar - by which the point would be multiplied
+			* @returns New point
+			*/
+			multiply(scalar) {
+				if (!Fn.isValidNot0(scalar)) throw new RangeError("invalid scalar: out of range");
+				const { p, f } = wnaf.mulSecret(this, scalar, cofactor, normalize);
+				return normalize([p, f])[0];
+			}
+			/**
+			* Non-constant-time multiplication. Uses width-4 wNAF with GLV endomorphism splitting
+			* when available (two half-width scalars sharing one halved doubling chain).
+			* It's faster, but should only be used when you don't care about
+			* an exposed secret key e.g. sig verification, which works over *public* keys.
+			*/
+			multiplyUnsafe(scalar) {
+				const p = this;
+				const sc = scalar;
+				if (!Fn.isValid(sc)) throw new RangeError("invalid scalar: out of range");
+				if (sc === _0n$10 || p.is0()) return Point.ZERO;
+				if (sc === _1n$8) return p;
+				if (wnaf.hasWindowSize(this)) return wnaf.mulUnsafe(p, sc, normalize);
+				const points = [];
+				const scalars = [];
+				pushWnafPair(points, scalars, p, sc);
+				return mulAddUnsafe(Point, points, scalars);
+			}
+			/**
+			* Non-constant-time double-scalar multiplication `a⋅this + b⋅other` (Strauss–Shamir).
+			* Both walks share one doubling chain via {@link mulAddUnsafe}, and GLV endomorphism
+			* (when available) halves the chain again by splitting each scalar into two half-width
+			* parts. Used by ECDSA verification and public-key recovery for `R = u1⋅G + u2⋅P`.
+			* Only for public scalars.
+			*/
+			mulAddUnsafe(a, other, b) {
+				aprjpoint(other);
+				const points = [];
+				const scalars = [];
+				pushWnafPair(points, scalars, this, a);
+				pushWnafPair(points, scalars, other, b);
+				return mulAddUnsafe(Point, points, scalars);
+			}
+			/**
+			* Converts Projective point to affine (x, y) coordinates.
+			* (X, Y, Z) ∋ (x=X/Z, y=Y/Z).
+			* @param invertedZ - Z^-1 (inverted zero) - optional, precomputation is useful for invertBatch
+			*/
+			toAffine(invertedZ) {
+				const p = this;
+				let iz = invertedZ;
+				if (iz != null && !Fp.isValid(iz)) throw new RangeError("\"invertedZ\" expected valid field element");
+				const { X, Y, Z } = p;
+				if (Fp.eql(Z, Fp.ONE)) return {
+					x: X,
+					y: Y
+				};
+				const is0 = p.is0();
+				if (iz == null) iz = is0 ? Fp.ONE : Fp.inv(Z);
+				const x = Fp.mul(X, iz);
+				const y = Fp.mul(Y, iz);
+				const zz = Fp.mul(Z, iz);
+				if (is0) return {
+					x: Fp.ZERO,
+					y: Fp.ZERO
+				};
+				if (!Fp.eql(zz, Fp.ONE)) throw new Error("invZ was invalid");
+				return {
+					x,
+					y
+				};
+			}
+			/**
+			* Checks whether Point is free of torsion elements (is in prime subgroup).
+			* Always torsion-free for cofactor=1 curves.
+			*/
+			isTorsionFree() {
+				if (cofactor === _1n$8) return true;
+				if (isTorsionFree) return isTorsionFree(Point, this);
+				return wnaf.mulUnsafe(this, CURVE_ORDER).is0();
+			}
+			clearCofactor() {
+				if (cofactor === _1n$8) return this;
+				if (clearCofactor) return clearCofactor(Point, this);
+				return this.multiplyUnsafe(cofactor);
+			}
+			isSmallOrder() {
+				if (cofactor === _1n$8) return this.is0();
+				return this.clearCofactor().is0();
+			}
+			toBytes(isCompressed = true) {
+				abool(isCompressed, "isCompressed");
+				this.assertValidity();
+				return encodePoint(Point, this, isCompressed);
+			}
+			toHex(isCompressed = true) {
+				return bytesToHex$4(this.toBytes(isCompressed));
+			}
+			toString() {
+				return `<Point ${this.is0() ? "ZERO" : this.toHex()}>`;
+			}
+		}
+		_Point = Point;
+		_defineProperty(Point, "BASE", new _Point(CURVE.Gx, CURVE.Gy, Fp.ONE));
+		_defineProperty(Point, "ZERO", new _Point(Fp.ZERO, Fp.ONE, Fp.ZERO));
+		_defineProperty(Point, "Fp", Fp);
+		_defineProperty(Point, "Fn", Fn);
+		const normalize = (points) => normalizeZ(Point, points);
+		const wnaf = new ScalarMultiplier(Point, randomBytes);
+		if (wnaf.bits >= 6) Point.BASE.precompute(6);
+		Object.freeze(Point.prototype);
+		Object.freeze(Point);
+		return Point;
+	}
+	function pprefix(hasEvenY) {
+		return Uint8Array.of(hasEvenY ? 2 : 3);
+	}
+	function getWLengths(Fp, Fn) {
+		return {
+			secretKey: Fn.BYTES,
+			publicKey: 1 + Fp.BYTES,
+			publicKeyUncompressed: 1 + 2 * Fp.BYTES,
+			publicKeyHasPrefix: true,
+			signature: 2 * Fn.BYTES
+		};
+	}
+	/**
+	* Sometimes users only need getPublicKey, getSharedSecret, and secret key handling.
+	* This helper ensures no signature functionality is present. Less code, smaller bundle size.
+	* @param Point - Weierstrass point constructor.
+	* @param ecdhOpts - Optional randomness helpers:
+	*   - `randomBytes` (optional): Optional RNG override.
+	* @returns ECDH helper namespace.
+	* @example
+	* Sometimes users only need getPublicKey, getSharedSecret, and secret key handling.
+	*
+	* ```ts
+	* import { ecdh } from '@noble/curves/abstract/weierstrass.js';
+	* import { p256 } from '@noble/curves/nist.js';
+	* const dh = ecdh(p256.Point);
+	* const alice = dh.keygen();
+	* const shared = dh.getSharedSecret(alice.secretKey, alice.publicKey);
+	* ```
+	*/
+	function ecdh(Point, ecdhOpts = {}) {
+		validatePointCons(Point);
+		const { Fn } = Point;
+		const randomBytes_ = ecdhOpts.randomBytes === void 0 ? randomBytes$1 : ecdhOpts.randomBytes;
+		const lengths = Object.assign(getWLengths(Point.Fp, Fn), { seed: Math.max(getMinHashLength(Fn.ORDER), 16) });
+		function isValidSecretKey(secretKey) {
+			try {
+				const num = Fn.fromBytes(secretKey);
+				return Fn.isValidNot0(num);
+			} catch (error) {
+				return false;
+			}
+		}
+		function isValidPublicKey(publicKey, isCompressed) {
+			const { publicKey: comp, publicKeyUncompressed } = lengths;
+			try {
+				const l = publicKey.length;
+				if (isCompressed === true && l !== comp) return false;
+				if (isCompressed === false && l !== publicKeyUncompressed) return false;
+				return !Point.fromBytes(publicKey).is0();
+			} catch (error) {
+				return false;
+			}
+		}
+		/**
+		* Produces cryptographically secure secret key from random of size
+		* (groupLen + ceil(groupLen / 2)) with modulo bias being negligible.
+		*/
+		function randomSecretKey(seed) {
+			seed = seed === void 0 ? randomBytes_(lengths.seed) : seed;
+			return mapHashToField(abytes(seed, lengths.seed, "seed"), Fn.ORDER);
+		}
+		/**
+		* Computes public key for a secret key. Checks for validity of the secret key.
+		* @param isCompressed - whether to return compact (default), or full key
+		* @returns Public key, full when isCompressed=false; short when isCompressed=true
+		*/
+		function getPublicKey(secretKey, isCompressed = true) {
+			return Point.BASE.multiply(Fn.fromBytes(secretKey)).toBytes(isCompressed);
+		}
+		/**
+		* Quick and dirty check for item being public key. Does not validate hex, or being on-curve.
+		*/
+		function isProbPub(item) {
+			const { secretKey, publicKey, publicKeyUncompressed } = lengths;
+			const allowedLengths = Fn._lengths;
+			if (!isBytes$3(item)) return void 0;
+			const l = abytes(item, void 0, "key").length;
+			const isPub = l === publicKey || l === publicKeyUncompressed;
+			const isSec = l === secretKey || !!(allowedLengths === null || allowedLengths === void 0 ? void 0 : allowedLengths.includes(l));
+			if (isPub && isSec) return void 0;
+			return isPub;
+		}
+		/**
+		* ECDH (Elliptic Curve Diffie Hellman).
+		* Computes encoded shared point from secret key A and public key B.
+		* Checks: 1) secret key validity 2) shared key is on-curve.
+		* Does NOT hash the result or expose the SEC 1 x-coordinate-only `z`.
+		* Returns the encoded shared point on purpose: callers that need `x_P`
+		* can derive it from the encoded point, but `x_P` alone cannot recover the
+		* point/parity back.
+		* This helper only exposes the fully validated public-key path, not cofactor DH.
+		* @param isCompressed - whether to return compact (default), or full key
+		* @returns shared point encoding
+		*/
+		function getSharedSecret(secretKeyA, publicKeyB, isCompressed = true) {
+			if (isProbPub(secretKeyA) === true) throw new Error("first arg must be private key");
+			if (isProbPub(publicKeyB) === false) throw new Error("second arg must be public key");
+			const s = Fn.fromBytes(secretKeyA);
+			const b = Point.fromBytes(publicKeyB);
+			if (b.is0()) throw new Error("invalid public key: point at infinity");
+			return b.multiply(s).toBytes(isCompressed);
+		}
+		const utils = {
+			isValidSecretKey,
+			isValidPublicKey,
+			randomSecretKey
+		};
+		const keygen = createKeygen(randomSecretKey, getPublicKey);
+		Object.freeze(utils);
+		Object.freeze(lengths);
+		return Object.freeze({
+			getPublicKey,
+			getSharedSecret,
+			keygen,
+			Point,
+			utils,
+			lengths
+		});
+	}
+	/**
+	* Creates ECDSA signing interface for given elliptic curve `Point` and `hash` function.
+	*
+	* @param Point - created using {@link weierstrass} function
+	* @param hash - used for 1) message prehash-ing 2) k generation in `sign`, using hmac_drbg(hash)
+	* @param ecdsaOpts - rarely needed, see {@link ECDSAOpts}:
+	*   - `lowS`: Default low-S policy.
+	*   - `hmac`: HMAC implementation used by RFC6979 DRBG.
+	*   - `randomBytes`: Optional RNG override.
+	*   - `bits2int`: Optional hash-to-int conversion override.
+	*   - `bits2int_modN`: Optional hash-to-int-mod-n conversion override.
+	*
+	* @returns ECDSA helper namespace.
+	* @example
+	* Create an ECDSA signer/verifier bundle for one curve implementation.
+	*
+	* ```ts
+	* import { ecdsa } from '@noble/curves/abstract/weierstrass.js';
+	* import { p256 } from '@noble/curves/nist.js';
+	* import { sha256 } from '@noble/hashes/sha2.js';
+	* const p256ecdsa = ecdsa(p256.Point, sha256);
+	* const { secretKey, publicKey } = p256ecdsa.keygen();
+	* const msg = new TextEncoder().encode('hello noble');
+	* const sig = p256ecdsa.sign(msg, secretKey);
+	* const isValid = p256ecdsa.verify(sig, msg, publicKey);
+	* ```
+	*/
+	function ecdsa$3(Point, hash, ecdsaOpts = {}) {
+		validatePointCons(Point);
+		const hash_ = hash;
+		ahash(hash_);
+		validateObject$1(ecdsaOpts, {}, {
+			hmac: "function",
+			lowS: "boolean",
+			randomBytes: "function",
+			bits2int: "function",
+			bits2int_modN: "function"
+		});
+		const opts = Object.assign({}, ecdsaOpts);
+		const randomBytes = opts.randomBytes === void 0 ? randomBytes$1 : opts.randomBytes;
+		const hmac$1 = opts.hmac === void 0 ? (key, msg) => hmac(hash_, key, msg) : opts.hmac;
+		const { Fp, Fn } = Point;
+		const { ORDER: CURVE_ORDER, BITS: fnBits } = Fn;
+		const blindLength = getMinHashLength(CURVE_ORDER);
+		const csprng = probeRandomBytes(randomBytes, blindLength);
+		const { keygen, getPublicKey, getSharedSecret, utils, lengths } = ecdh(Point, opts);
+		const defaultSigOpts = {
+			prehash: true,
+			lowS: typeof opts.lowS === "boolean" ? opts.lowS : true,
+			format: "compact",
+			extraEntropy: false
+		};
+		const hasLargeRecoveryLifts = CURVE_ORDER * _2n$8 + _1n$8 < Fp.ORDER;
+		function isBiggerThanHalfOrder(number) {
+			return number > CURVE_ORDER >> _1n$8;
+		}
+		function validateRS(title, num) {
+			if (!Fn.isValidNot0(num)) throw new Error(`invalid signature ${title}: out of range 1..Point.Fn.ORDER`);
+			return num;
+		}
+		function assertFieldSignIsSupported() {
+			if (!Fp.isOdd) throw new Error("Field doesn't support isOdd");
+		}
+		function getRecoveryBit(x, y, r) {
+			assertFieldSignIsSupported();
+			return (x === r ? 0 : 2) | Number(Fp.isOdd(y));
+		}
+		function assertRecoverableCurve() {
+			if (hasLargeRecoveryLifts) throw new Error("\"recovered\" sig type is not supported for cofactor >2 curves");
+		}
+		function validateSigLength(bytes, format) {
+			validateSigFormat(format);
+			const size = lengths.signature;
+			const sizer = format === "compact" ? size : format === "recovered" ? size + 1 : void 0;
+			return abytes(bytes, sizer);
+		}
+		/**
+		* ECDSA signature with its (r, s) properties. Supports compact, recovered & DER representations.
+		*/
+		class Signature {
+			constructor(r, s, recovery) {
+				_defineProperty(this, "r", void 0);
+				_defineProperty(this, "s", void 0);
+				_defineProperty(this, "recovery", void 0);
+				this.r = validateRS("r", r);
+				this.s = validateRS("s", s);
+				if (recovery != null) {
+					assertRecoverableCurve();
+					if (![
+						0,
+						1,
+						2,
+						3
+					].includes(recovery)) throw new Error("invalid recovery id");
+					this.recovery = recovery;
+				}
+				Object.freeze(this);
+			}
+			static fromBytes(bytes, format = defaultSigOpts.format) {
+				validateSigLength(bytes, format);
+				let recid;
+				if (format === "der") {
+					if (bytes.length > 2 * Fn.BYTES + 16) throw new DER.Err("invalid signature: DER signature too long");
+					const { r, s } = DER.toSig(abytes(bytes), Fn.BYTES + 1);
+					return new Signature(r, s);
+				}
+				if (format === "recovered") {
+					recid = bytes[0];
+					format = "compact";
+					bytes = bytes.subarray(1);
+				}
+				const L = lengths.signature / 2;
+				const r = bytes.subarray(0, L);
+				const s = bytes.subarray(L, L * 2);
+				return new Signature(Fn.fromBytes(r), Fn.fromBytes(s), recid);
+			}
+			static fromHex(hex, format) {
+				return this.fromBytes(hexToBytes$3(hex), format);
+			}
+			assertRecovery() {
+				const { recovery } = this;
+				if (recovery == null) throw new Error("invalid recovery id: must be present");
+				return recovery;
+			}
+			addRecoveryBit(recovery) {
+				return new Signature(this.r, this.s, recovery);
+			}
+			recoverPublicKey(messageHash) {
+				const { r, s } = this;
+				const recovery = this.assertRecovery();
+				const radj = recovery === 2 || recovery === 3 ? r + CURVE_ORDER : r;
+				if (!Fp.isValid(radj)) throw new Error("invalid recovery id: sig.r+curve.n != R.x");
+				const x = Fp.toBytes(radj);
+				const R = Point.fromBytes(concatBytes$2(pprefix((recovery & 1) === 0), x));
+				const ir = Fn.inv(radj);
+				const h = bits2int_modN(abytes(messageHash, void 0, "msgHash"));
+				const u1 = Fn.create(-h * ir);
+				const u2 = Fn.create(s * ir);
+				const Q = Point.BASE.mulAddUnsafe(u1, R, u2);
+				if (Q.is0()) throw new Error("invalid recovery: point at infinify");
+				Q.assertValidity();
+				return Q;
+			}
+			hasHighS() {
+				return isBiggerThanHalfOrder(this.s);
+			}
+			toBytes(format = defaultSigOpts.format) {
+				validateSigFormat(format);
+				if (format === "der") return hexToBytes$3(DER.hexFromSig(this));
+				const { r, s } = this;
+				const rb = Fn.toBytes(r);
+				const sb = Fn.toBytes(s);
+				if (format === "recovered") {
+					assertRecoverableCurve();
+					return concatBytes$2(Uint8Array.of(this.assertRecovery()), rb, sb);
+				}
+				return concatBytes$2(rb, sb);
+			}
+			toHex(format) {
+				return bytesToHex$4(this.toBytes(format));
+			}
+		}
+		Object.freeze(Signature.prototype);
+		Object.freeze(Signature);
+		const bits2int = opts.bits2int === void 0 ? function bits2int_def(bytes) {
+			if (bytes.length > 8192) throw new Error("input is too large");
+			const num = bytesToNumberBE(bytes);
+			const delta = bytes.length * 8 - fnBits;
+			return delta > 0 ? num >> BigInt(delta) : num;
+		} : opts.bits2int;
+		const bits2int_modN = opts.bits2int_modN === void 0 ? function bits2int_modN_def(bytes) {
+			return Fn.create(bits2int(bytes));
+		} : opts.bits2int_modN;
+		const ORDER_MASK = bitMask(fnBits);
+		/** Converts to bytes. Checks if num in `[0..ORDER_MASK-1]` e.g.: `[0..2^256-1]`. */
+		function int2octets(num) {
+			aInRange("num < 2^" + fnBits, num, _0n$10, ORDER_MASK);
+			return Fn.toBytes(num);
+		}
+		function validateMsgAndHash(message, prehash) {
+			abytes(message, void 0, "message");
+			return prehash ? abytes(hash_(message), void 0, "prehashed message") : message;
+		}
+		/**
+		* Steps A, D of RFC6979 3.2.
+		* Creates RFC6979 seed; converts msg/privKey to numbers.
+		* Used only in sign, not in verify.
+		*
+		* Warning: we cannot assume here that message has same amount of bytes as curve order,
+		* this will be invalid at least for P521. Also it can be bigger for P224 + SHA256.
+		*/
+		function prepSig(message, secretKey, opts) {
+			const { lowS, prehash, extraEntropy } = validateSigOpts(opts, defaultSigOpts);
+			message = validateMsgAndHash(message, prehash);
+			const h1int = bits2int_modN(message);
+			const d = Fn.fromBytes(secretKey);
+			if (!Fn.isValidNot0(d)) throw new Error("invalid private key");
+			const seedArgs = [int2octets(d), int2octets(h1int)];
+			if (extraEntropy != null && extraEntropy !== false) {
+				const e = extraEntropy === true ? randomBytes(lengths.secretKey) : extraEntropy;
+				seedArgs.push(abytes(e, void 0, "extraEntropy"));
+			}
+			const seed = concatBytes$2(...seedArgs);
+			const m = h1int;
+			function k2sig(kBytes) {
+				const k = bits2int(kBytes);
+				if (!Fn.isValidNot0(k)) return;
+				const q = Point.BASE.multiply(k).toAffine();
+				const r = Fn.create(q.x);
+				if (r === _0n$10) return;
+				let s;
+				if (csprng !== void 0) {
+					const b = bytesToNumberBE(mapHashToField(csprng(blindLength), CURVE_ORDER));
+					const ibk = Fn.inv(Fn.mul(b, k));
+					const bm = Fn.mul(b, m);
+					const bd = Fn.mul(b, d);
+					s = Fn.create(ibk * Fn.create(bm + bd * r));
+				} else {
+					const ik = invertCt(k, CURVE_ORDER);
+					s = Fn.create(ik * Fn.create(m + r * d));
+				}
+				if (s === _0n$10) return;
+				let recovery = getRecoveryBit(q.x, q.y, r);
+				let normS = s;
+				if (lowS && isBiggerThanHalfOrder(s)) {
+					normS = Fn.neg(s);
+					recovery ^= 1;
+				}
+				return new Signature(r, normS, hasLargeRecoveryLifts ? void 0 : recovery);
+			}
+			return {
+				seed,
+				k2sig
+			};
+		}
+		/**
+		* Signs a message or message hash with a secret key.
+		* With the default `prehash: true`, raw message bytes are hashed internally;
+		* only `{ prehash: false }` expects a caller-supplied digest.
+		*
+		* ```
+		* sign(m, d) where
+		*   k = rfc6979_hmac_drbg(m, d)
+		*   (x, y) = G × k
+		*   r = x mod n
+		*   s = (m + dr) / k mod n
+		* ```
+		*/
+		function sign(message, secretKey, opts = {}) {
+			const { seed, k2sig } = prepSig(message, secretKey, opts);
+			return createHmacDrbg(hash_.outputLen, Fn.BYTES, hmac$1)(seed, k2sig).toBytes(opts.format);
+		}
+		/**
+		* Verifies a signature against message and public key.
+		* Rejects lowS signatures by default: see {@link ECDSAVerifyOpts}.
+		* Implements section 4.1.4 from https://www.secg.org/sec1-v2.pdf:
+		*
+		* ```
+		* verify(r, s, h, P) where
+		*   u1 = hs^-1 mod n
+		*   u2 = rs^-1 mod n
+		*   R = u1⋅G + u2⋅P
+		*   mod(R.x, n) == r
+		* ```
+		*/
+		function verify(signature, message, publicKey, opts = {}) {
+			const { lowS, prehash, format } = validateSigOpts(opts, defaultSigOpts);
+			publicKey = abytes(publicKey, void 0, "publicKey");
+			message = validateMsgAndHash(message, prehash);
+			if (!isBytes$3(signature)) {
+				const end = signature instanceof Signature ? ", use sig.toBytes()" : "";
+				throw new Error("verify expects Uint8Array signature" + end);
+			}
+			validateSigLength(signature, format);
+			try {
+				const sig = Signature.fromBytes(signature, format);
+				const P = Point.fromBytes(publicKey);
+				if (P.is0()) return false;
+				if (lowS && sig.hasHighS()) return false;
+				const { r, s } = sig;
+				const h = bits2int_modN(message);
+				const is = Fn.inv(s);
+				const u1 = Fn.create(h * is);
+				const u2 = Fn.create(r * is);
+				const R = Point.BASE.mulAddUnsafe(u1, P, u2);
+				if (R.is0()) return false;
+				const q = R.toAffine();
+				if (Fn.create(q.x) !== r) return false;
+				if (format === "recovered" && sig.recovery !== getRecoveryBit(q.x, q.y, r)) return false;
+				return true;
+			} catch (e) {
+				return false;
+			}
+		}
+		function recoverPublicKey(signature, message, opts = {}) {
+			const { prehash } = validateSigOpts(opts, defaultSigOpts);
+			message = validateMsgAndHash(message, prehash);
+			return Signature.fromBytes(signature, "recovered").recoverPublicKey(message).toBytes();
+		}
+		return Object.freeze({
+			keygen,
+			getPublicKey,
+			getSharedSecret,
+			utils,
+			lengths,
+			Point,
+			sign,
+			verify,
+			recoverPublicKey,
+			Signature,
+			hash: hash_
+		});
+	}
+	var divNearest, _0n$10, _1n$8, _2n$8, _3n$1, _4n$1;
+	var init_weierstrass = __esmMin((() => {
+		init_hmac();
+		init_utils$2();
+		init_utils$1();
+		init_curve();
+		init_der();
+		init_modular();
+		init_defineProperty();
+		divNearest = (num, den) => (num + (num >= 0 ? den : -den) / _2n$8) / den;
+		_0n$10 = /* @__PURE__ */ BigInt(0);
+		_1n$8 = /* @__PURE__ */ BigInt(1);
+		_2n$8 = /* @__PURE__ */ BigInt(2);
+		_3n$1 = /* @__PURE__ */ BigInt(3);
+		_4n$1 = /* @__PURE__ */ BigInt(4);
+	}));
+	// node_modules/.bun/@noble+curves@2.4.0/node_modules/@noble/curves/secp256k1.js
+	/*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
+	/**
+	* √n = n^((p+1)/4) for fields p = 3 mod 4. We unwrap the loop and multiply bit-by-bit.
+	* (P+1n/4n).toString(2) would produce bits [223x 1, 0, 22x 1, 4x 0, 11, 00]
+	*/
+	function sqrtMod(y) {
+		const P = secp256k1_CURVE.p;
+		const _3n = BigInt(3), _6n = BigInt(6), _11n = BigInt(11), _22n = BigInt(22);
+		const _23n = BigInt(23), _44n = BigInt(44), _88n = BigInt(88);
+		const b2 = y * y * y % P;
+		const b3 = b2 * b2 * y % P;
+		const b11 = pow2(pow2(pow2(b3, _3n, P) * b3 % P, _3n, P) * b3 % P, _2n$7, P) * b2 % P;
+		const b22 = pow2(b11, _11n, P) * b11 % P;
+		const b44 = pow2(b22, _22n, P) * b22 % P;
+		const b88 = pow2(b44, _44n, P) * b44 % P;
+		const root = pow2(pow2(pow2(pow2(pow2(pow2(b88, _88n, P) * b88 % P, _44n, P) * b44 % P, _3n, P) * b3 % P, _23n, P) * b22 % P, _6n, P) * b2 % P, _2n$7, P);
+		if (!Fpk1.eql(Fpk1.sqr(root), y)) throw new Error("Cannot find square root");
+		return root;
+	}
+	function taggedHash(tag, ...messages) {
+		let tagP = TAGGED_HASH_PREFIXES[tag];
+		if (tagP === void 0) {
+			const tagH = sha256$1(asciiToBytes(tag));
+			tagP = concatBytes$2(tagH, tagH);
+			TAGGED_HASH_PREFIXES[tag] = tagP;
+		}
+		return sha256$1(concatBytes$2(tagP, ...messages));
+	}
+	function schnorrGetExtPubKey(priv) {
+		const { Fn, BASE } = Pointk1;
+		const d_ = Fn.fromBytes(abytes(priv, 32, "secretKey"));
+		const affine = BASE.multiply(d_).toAffine();
+		return {
+			scalar: hasEven$1(affine.y) ? d_ : Fn.neg(d_),
+			bytes: affineXToBytes(affine)
+		};
+	}
+	/**
+	* lift_x from BIP340. Convert 32-byte x coordinate to elliptic curve point.
+	* @returns valid point checked for being on-curve
+	*/
+	function lift_x(x) {
+		const Fp = Fpk1;
+		if (!Fp.isValidNot0(x)) throw new Error("invalid x: Fail if x ≥ p");
+		const xx = Fp.sqr(x);
+		const c = Fp.add(Fp.mulN(xx, x), BigInt(7));
+		let y = Fp.sqrt(c);
+		if (!hasEven$1(y)) y = Fp.neg(y);
+		const p = Pointk1.fromAffine({
+			x,
+			y
+		});
+		p.assertValidity();
+		return p;
+	}
+	/** Create tagged hash, convert it to bigint, reduce modulo-n. */
+	function challenge(...args) {
+		return Pointk1.Fn.create(num(taggedHash("BIP0340/challenge", ...args)));
+	}
+	/** Schnorr public key is just `x` coordinate of Point as per BIP340. */
+	function schnorrGetPublicKey(secretKey) {
+		return schnorrGetExtPubKey(secretKey).bytes;
+	}
+	/**
+	* Creates Schnorr signature as per BIP340. Verifies itself before returning anything.
+	* `auxRand` is optional and is not the sole source of `k` generation: bad CSPRNG output will not
+	* be catastrophic, but BIP-340 still recommends fresh auxiliary randomness when available to harden
+	* deterministic signing against side-channel and fault-injection attacks.
+	*/
+	function schnorrSign(message, secretKey, auxRand = randomBytes$2(32)) {
+		const { Fn, BASE } = Pointk1;
+		const m = copyBytes$1(abytes(message, void 0, "message"));
+		const { bytes: px, scalar: d } = schnorrGetExtPubKey(secretKey);
+		const a = abytes(auxRand, 32, "auxRand");
+		const rand = taggedHash("BIP0340/nonce", Fn.toBytes(d ^ num(taggedHash("BIP0340/aux", a))), px, m);
+		const k_ = Fn.create(num(rand));
+		if (k_ === _0n$9) throw new Error("sign failed: k is zero");
+		const affine = BASE.multiply(k_).toAffine();
+		const k = hasEven$1(affine.y) ? k_ : Fn.neg(k_);
+		const rx = affineXToBytes(affine);
+		const e = challenge(rx, px, m);
+		const sig = /* @__PURE__ */ new Uint8Array(64);
+		sig.set(rx, 0);
+		sig.set(Fn.toBytes(Fn.create(k + e * d)), 32);
+		if (!schnorrVerify(sig, m, px)) throw new Error("sign: Invalid signature produced");
+		return sig;
+	}
+	/**
+	* Verifies Schnorr signature.
+	* Will swallow errors & return false except for initial type validation of arguments.
+	*/
+	function schnorrVerify(signature, message, publicKey) {
+		const { Fp, Fn, BASE } = Pointk1;
+		const sig = abytes(signature, 64, "signature");
+		const m = abytes(message, void 0, "message");
+		const pub = abytes(publicKey, 32, "publicKey");
+		try {
+			const P = lift_x(num(pub));
+			const rBytes = sig.subarray(0, 32);
+			const r = num(rBytes);
+			if (!Fp.isValidNot0(r)) return false;
+			const s = num(sig.subarray(32, 64));
+			if (!Fn.isValidNot0(s)) return false;
+			const e = challenge(rBytes, pointToBytes(P), m);
+			const R = BASE.mulAddUnsafe(s, P, Fn.neg(e));
+			const { x, y } = R.toAffine();
+			if (R.is0() || !hasEven$1(y) || !Fp.eql(x, r)) return false;
+			return true;
+		} catch (error) {
+			return false;
+		}
+	}
+	var secp256k1_CURVE, secp256k1_ENDO, _0n$9, _2n$7, Fpk1, Pointk1, secp256k1, TAGGED_HASH_PREFIXES, pointToBytes, affineXToBytes, hasEven$1, num, schnorr;
+	var init_secp256k1 = __esmMin((() => {
+		init_sha2();
+		init_utils$2();
+		init_curve();
+		init_modular();
+		init_weierstrass();
+		init_utils$1();
+		secp256k1_CURVE = {
+			p: BigInt("0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2f"),
+			n: BigInt("0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141"),
+			h: BigInt(1),
+			a: BigInt(0),
+			b: BigInt(7),
+			Gx: BigInt("0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"),
+			Gy: BigInt("0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8")
+		};
+		secp256k1_ENDO = {
+			beta: BigInt("0x7ae96a2b657c07106e64479eac3434e99cf0497512f58995c1396c28719501ee"),
+			basises: [[BigInt("0x3086d221a7d46bcde86c90e49284eb15"), -BigInt("0xe4437ed6010e88286f547fa90abfe4c3")], [BigInt("0x114ca50f7a8e2f3f657c1108d9d44cfd8"), BigInt("0x3086d221a7d46bcde86c90e49284eb15")]]
+		};
+		_0n$9 = /* @__PURE__ */ BigInt(0);
+		_2n$7 = /* @__PURE__ */ BigInt(2);
+		Fpk1 = /* @__PURE__ */ Field(secp256k1_CURVE.p, { sqrt: sqrtMod });
+		Pointk1 = /* @__PURE__ */ weierstrass(secp256k1_CURVE, {
+			Fp: Fpk1,
+			endo: secp256k1_ENDO
+		});
+		secp256k1 = /* @__PURE__ */ ecdsa$3(Pointk1, sha256$1);
+		TAGGED_HASH_PREFIXES = Object.create(null);
+		pointToBytes = (point) => point.toBytes(true).slice(1);
+		affineXToBytes = ({ x }) => Fpk1.toBytes(x);
+		hasEven$1 = (y) => !Fpk1.isOdd(y);
+		num = bytesToNumberBE;
+		schnorr = /* @__PURE__ */ (() => {
+			const size = 32;
+			const seedLength = 48;
+			const randomSecretKey = (seed) => {
+				seed = seed === void 0 ? randomBytes$2(seedLength) : seed;
+				return mapHashToField(abytes(seed, seedLength, "seed"), secp256k1_CURVE.n);
+			};
+			return Object.freeze({
+				keygen: createKeygen(randomSecretKey, schnorrGetPublicKey),
+				getPublicKey: schnorrGetPublicKey,
+				sign: schnorrSign,
+				verify: schnorrVerify,
+				Point: Pointk1,
+				utils: Object.freeze({
+					randomSecretKey,
+					taggedHash,
+					lift_x,
+					pointToBytes
+				}),
+				lengths: Object.freeze({
+					secretKey: size,
+					publicKey: size,
+					publicKeyHasPrefix: false,
+					signature: 64,
+					seed: seedLength
+				})
+			});
+		})();
+	}));
+	// node_modules/.bun/@noble+hashes@2.4.0/node_modules/@noble/hashes/legacy.js
+	function ripemd_f(group, x, y, z) {
+		if (group === 0) return x ^ y ^ z;
+		if (group === 1) return x & y | ~x & z;
+		if (group === 2) return (x | ~y) ^ z;
+		if (group === 3) return x & z | y & ~z;
+		return x ^ (y | ~z);
+	}
+	var Rho160, Id160, Pi160, idxLR, idxL, idxR, shifts160, shiftsL160, shiftsR160, Kl160, Kr160, BUF_160, _RIPEMD160, ripemd160;
+	var init_legacy = __esmMin((() => {
+		init__md();
+		init_utils$2();
+		init_defineProperty();
+		Rho160 = /* @__PURE__ */ Uint8Array.from([
+			7,
+			4,
+			13,
+			1,
+			10,
+			6,
+			15,
+			3,
+			12,
+			0,
+			9,
+			5,
+			2,
+			14,
+			11,
+			8
+		]);
+		Id160 = /* @__PURE__ */ (() => Uint8Array.from(new Array(16).fill(0).map((_, i) => i)))();
+		Pi160 = /* @__PURE__ */ (() => Id160.map((i) => (9 * i + 5) % 16))();
+		idxLR = /* @__PURE__ */ (() => {
+			const res = [[Id160], [Pi160]];
+			for (let i = 0; i < 4; i++) for (let j of res) j.push(j[i].map((k) => Rho160[k]));
+			return res;
+		})();
+		idxL = /* @__PURE__ */ (() => idxLR[0])();
+		idxR = /* @__PURE__ */ (() => idxLR[1])();
+		shifts160 = /* @__PURE__ */ [
+			[
+				11,
+				14,
+				15,
+				12,
+				5,
+				8,
+				7,
+				9,
+				11,
+				13,
+				14,
+				15,
+				6,
+				7,
+				9,
+				8
+			],
+			[
+				12,
+				13,
+				11,
+				15,
+				6,
+				9,
+				9,
+				7,
+				12,
+				15,
+				11,
+				13,
+				7,
+				8,
+				7,
+				7
+			],
+			[
+				13,
+				15,
+				14,
+				11,
+				7,
+				7,
+				6,
+				8,
+				13,
+				14,
+				13,
+				12,
+				5,
+				5,
+				6,
+				9
+			],
+			[
+				14,
+				11,
+				12,
+				14,
+				8,
+				6,
+				5,
+				5,
+				15,
+				12,
+				15,
+				14,
+				9,
+				9,
+				8,
+				6
+			],
+			[
+				15,
+				12,
+				13,
+				13,
+				9,
+				5,
+				8,
+				6,
+				14,
+				11,
+				12,
+				11,
+				8,
+				6,
+				5,
+				5
+			]
+		].map((i) => Uint8Array.from(i));
+		shiftsL160 = /* @__PURE__ */ idxL.map((idx, i) => idx.map((j) => shifts160[i][j]));
+		shiftsR160 = /* @__PURE__ */ idxR.map((idx, i) => idx.map((j) => shifts160[i][j]));
+		Kl160 = /* @__PURE__ */ Uint32Array.from([
+			0,
+			1518500249,
+			1859775393,
+			2400959708,
+			2840853838
+		]);
+		Kr160 = /* @__PURE__ */ Uint32Array.from([
+			1352829926,
+			1548603684,
+			1836072691,
+			2053994217,
+			0
+		]);
+		BUF_160 = /* @__PURE__ */ new Uint32Array(16);
+		_RIPEMD160 = class extends HashMD {
+			constructor() {
+				super(64, 20, 8, true);
+				_defineProperty(this, "h0", 1732584193);
+				_defineProperty(this, "h1", -271733879);
+				_defineProperty(this, "h2", -1732584194);
+				_defineProperty(this, "h3", 271733878);
+				_defineProperty(this, "h4", -1009589776);
+			}
+			get() {
+				const { h0, h1, h2, h3, h4 } = this;
+				return [
+					h0,
+					h1,
+					h2,
+					h3,
+					h4
+				];
+			}
+			set(h0, h1, h2, h3, h4) {
+				this.h0 = h0 | 0;
+				this.h1 = h1 | 0;
+				this.h2 = h2 | 0;
+				this.h3 = h3 | 0;
+				this.h4 = h4 | 0;
+			}
+			_cloneInto(to) {
+				(to || (to = new this.constructor())).set(...this.get());
+				return this._cloneIntoMeta(to);
+			}
+			process(view, offset) {
+				for (let i = 0; i < 16; i++, offset += 4) BUF_160[i] = view.getUint32(offset, true);
+				let al = this.h0 | 0, ar = al, bl = this.h1 | 0, br = bl, cl = this.h2 | 0, cr = cl, dl = this.h3 | 0, dr = dl, el = this.h4 | 0, er = el;
+				for (let group = 0; group < 5; group++) {
+					const rGroup = 4 - group;
+					const hbl = Kl160[group], hbr = Kr160[group];
+					const rl = idxL[group], rr = idxR[group];
+					const sl = shiftsL160[group], sr = shiftsR160[group];
+					for (let i = 0; i < 16; i++) {
+						const tl = rotl$2(al + ripemd_f(group, bl, cl, dl) + BUF_160[rl[i]] + hbl, sl[i]) + el | 0;
+						al = el, el = dl, dl = rotl$2(cl, 10) | 0, cl = bl, bl = tl;
+					}
+					for (let i = 0; i < 16; i++) {
+						const tr = rotl$2(ar + ripemd_f(rGroup, br, cr, dr) + BUF_160[rr[i]] + hbr, sr[i]) + er | 0;
+						ar = er, er = dr, dr = rotl$2(cr, 10) | 0, cr = br, br = tr;
+					}
+				}
+				this.set(this.h1 + cl + dr | 0, this.h2 + dl + er | 0, this.h3 + el + ar | 0, this.h4 + al + br | 0, this.h0 + bl + cr | 0);
+			}
+			roundClean() {
+				clean(BUF_160);
+			}
+			destroy() {
+				this.destroyed = true;
+				clean(this.buffer);
+				this.set(0, 0, 0, 0, 0);
+			}
+		};
+		ripemd160 = /* @__PURE__ */ createHasher(() => new _RIPEMD160());
+	}));
+	// node_modules/.bun/@scure+bip32@2.4.0/node_modules/@scure/bip32/index.js
+	var Point$1, Fn$3, base58check$3, MASTER_SECRET$1, BITCOIN_VERSIONS, HARDENED_OFFSET$2, MAX_DEPTH$1, hash160$1, fromU32, toU32$1, validateVersions, HDKey$1;
+	var init_bip32 = __esmMin((() => {
+		init_secp256k1();
+		init_hmac();
+		init_legacy();
+		init_sha2();
+		init_utils$2();
+		init_base();
+		init_defineProperty();
+		init_objectSpread2();
+		Point$1 = /* @__PURE__ */ (() => secp256k1.Point)();
+		Fn$3 = /* @__PURE__ */ (() => Point$1.Fn)();
+		base58check$3 = /* @__PURE__ */ createBase58check(sha256$1);
+		MASTER_SECRET$1 = /* @__PURE__ */ (() => {
+			/*! scure-bip32 - MIT License (c) 2022 Patricio Palladino, Paul Miller (paulmillr.com) */
+			return Uint8Array.from("Bitcoin seed".split(""), (char) => char.charCodeAt(0));
+		})();
+		BITCOIN_VERSIONS = {
+			private: 76066276,
+			public: 76067358
+		};
+		HARDENED_OFFSET$2 = 2147483648;
+		MAX_DEPTH$1 = 255;
+		hash160$1 = (data) => ripemd160(sha256$1(data));
+		fromU32 = (data) => createView$1(data).getUint32(0, false);
+		toU32$1 = (n, title = "number") => {
+			if (typeof n !== "number") throw new TypeError(`"${title}" expected number, got type=${typeof n}`);
+			if (!Number.isSafeInteger(n) || n < 0 || n > 2 ** 32 - 1) throw new RangeError(`"${title}" expected integer in range 0..2**32-1, got ${n}`);
+			const buf = /* @__PURE__ */ new Uint8Array(4);
+			createView$1(buf).setUint32(0, n, false);
+			return buf;
+		};
+		validateVersions = (versions, title = "versions") => {
+			if (!(typeof versions === "object" && versions !== null)) throw new Error("versions must be an object");
+			toU32$1(versions.private, `${title}.private`);
+			toU32$1(versions.public, `${title}.public`);
+			return versions;
+		};
+		HDKey$1 = class HDKey$1 {
+			get fingerprint() {
+				if (!this._pubHash) throw new Error("No publicKey set!");
+				return fromU32(this._pubHash);
+			}
+			get identifier() {
+				return this._pubHash ? Uint8Array.from(this._pubHash) : void 0;
+			}
+			get pubKeyHash() {
+				return this._pubHash ? Uint8Array.from(this._pubHash) : void 0;
+			}
+			get privateKey() {
+				return this._privateKey ? Uint8Array.from(this._privateKey) : null;
+			}
+			get publicKey() {
+				return this._publicKey ? Uint8Array.from(this._publicKey) : null;
+			}
+			get chainCode() {
+				return this._chainCode ? Uint8Array.from(this._chainCode) : null;
+			}
+			get privateExtendedKey() {
+				const priv = this._privateKey;
+				if (!priv) throw new Error("No private key");
+				return base58check$3.encode(this.serialize(this.versions.private, concatBytes$3(Uint8Array.of(0), priv)));
+			}
+			get publicExtendedKey() {
+				if (!this._publicKey) throw new Error("No public key");
+				return base58check$3.encode(this.serialize(this.versions.public, this._publicKey));
+			}
+			static fromMasterSeed(seed, versions = BITCOIN_VERSIONS) {
+				abytes$2(seed);
+				versions = validateVersions(versions);
+				if (8 * seed.length < 128 || 8 * seed.length > 512) throw new RangeError("HDKey: seed length must be between 128 and 512 bits; 256 bits is advised, got " + seed.length);
+				const I = hmac(sha512, MASTER_SECRET$1, seed);
+				const privateKey = I.slice(0, 32);
+				const chainCode = I.slice(32);
+				return new HDKey$1({
+					versions,
+					chainCode,
+					privateKey
+				});
+			}
+			static fromExtendedKey(base58key, versions = BITCOIN_VERSIONS) {
+				versions = validateVersions(versions);
+				const keyBuffer = base58check$3.decode(base58key);
+				if (keyBuffer.length !== 78) throw new Error(`HDKey: invalid extended key length: expected 78 bytes, got ${keyBuffer.length}`);
+				const keyView = createView$1(keyBuffer);
+				const version = keyView.getUint32(0, false);
+				const opt = {
+					versions,
+					depth: keyBuffer[4],
+					parentFingerprint: keyView.getUint32(5, false),
+					index: keyView.getUint32(9, false),
+					chainCode: keyBuffer.slice(13, 45)
+				};
+				const key = keyBuffer.slice(45);
+				const isPriv = key[0] === 0;
+				if (version !== versions[isPriv ? "private" : "public"]) throw new Error("Version mismatch");
+				if (isPriv) return new HDKey$1(_objectSpread2(_objectSpread2({}, opt), {}, { privateKey: key.slice(1) }));
+				else return new HDKey$1(_objectSpread2(_objectSpread2({}, opt), {}, { publicKey: key }));
+			}
+			static fromJSON(json) {
+				return HDKey$1.fromExtendedKey("xpriv" in json ? json.xpriv : json.xpub);
+			}
+			constructor(opt) {
+				var _opt$depth, _opt$index, _opt$parentFingerprin;
+				_defineProperty(this, "versions", void 0);
+				_defineProperty(this, "depth", 0);
+				_defineProperty(this, "index", 0);
+				_defineProperty(this, "parentFingerprint", 0);
+				_defineProperty(this, "_chainCode", null);
+				_defineProperty(this, "_privateKey", void 0);
+				_defineProperty(this, "_publicKey", void 0);
+				_defineProperty(this, "_pubHash", void 0);
+				if (!opt || typeof opt !== "object") throw new Error("HDKey.constructor must not be called directly");
+				const depth = (_opt$depth = opt.depth) !== null && _opt$depth !== void 0 ? _opt$depth : 0;
+				const index = (_opt$index = opt.index) !== null && _opt$index !== void 0 ? _opt$index : 0;
+				const parentFingerprint = (_opt$parentFingerprin = opt.parentFingerprint) !== null && _opt$parentFingerprin !== void 0 ? _opt$parentFingerprin : 0;
+				if (!Number.isSafeInteger(depth) || depth < 0 || depth > MAX_DEPTH$1) throw new RangeError("HDKey: depth must be an integer in range 0..255");
+				toU32$1(index, "index");
+				toU32$1(parentFingerprint, "parentFingerprint");
+				if (depth === 0 && (index !== 0 || parentFingerprint !== 0)) throw new Error("HDKey: zero depth with non-zero index/parent fingerprint");
+				this.versions = opt.versions ? validateVersions(opt.versions) : BITCOIN_VERSIONS;
+				this.depth = depth;
+				if (opt.chainCode) abytes$2(opt.chainCode, 32);
+				this._chainCode = opt.chainCode ? Uint8Array.from(opt.chainCode) : null;
+				this.index = index;
+				this.parentFingerprint = parentFingerprint;
+				if (opt.publicKey && opt.privateKey) throw new Error("HDKey: publicKey and privateKey at same time.");
+				if (opt.privateKey) {
+					if (!secp256k1.utils.isValidSecretKey(opt.privateKey)) throw new Error("Invalid private key");
+					this._privateKey = Uint8Array.from(opt.privateKey);
+					this._publicKey = secp256k1.getPublicKey(this._privateKey, true);
+				} else if (opt.publicKey) this._publicKey = Point$1.fromBytes(opt.publicKey).toBytes(true);
+				else throw new Error("HDKey: no public or private key provided");
+				this._pubHash = hash160$1(this._publicKey);
+			}
+			derive(path) {
+				if (!/^[mM]'?/.test(path)) throw new Error("Path must start with \"m\" or \"M\"");
+				if (/^[mM]'?$/.test(path)) return this;
+				const parts = path.replace(/^[mM]'?\//, "").split("/");
+				if (parts.length > MAX_DEPTH$1 - this.depth) throw new Error("HDKey: path exceeds the serializable depth 255");
+				let child = this;
+				for (const c of parts) {
+					const m = /^(\d+)('?)$/.exec(c);
+					const m1 = m && m[1];
+					if (!m || m.length !== 3 || typeof m1 !== "string") throw new Error("invalid child index: " + c);
+					let idx = +m1;
+					if (!Number.isSafeInteger(idx) || idx >= 2147483648) throw new Error("Invalid index");
+					if (m[2] === "'") idx += HARDENED_OFFSET$2;
+					child = child.deriveChild(idx);
+				}
+				return child;
+			}
+			deriveChild(index) {
+				return this._deriveChild(index);
+			}
+			/** Test-only implementation seam. Production callers must use deriveChild(). */
+			_deriveChild(index, _I) {
+				if (!this._publicKey || !this._chainCode) throw new Error("No publicKey or chainCode set");
+				let data = toU32$1(index, "index");
+				if (index >= 2147483648) {
+					const priv = this._privateKey;
+					if (!priv) throw new Error("Could not derive hardened child key");
+					data = concatBytes$3(Uint8Array.of(0), priv, data);
+				} else data = concatBytes$3(this._publicKey, data);
+				const out = _I || hmac(sha512, this._chainCode, data);
+				abytes$2(out, 64);
+				const childTweak = out.slice(0, 32);
+				const chainCode = out.slice(32);
+				const opt = {
+					versions: this.versions,
+					chainCode,
+					depth: this.depth + 1,
+					parentFingerprint: this.fingerprint,
+					index
+				};
+				if (opt.depth > MAX_DEPTH$1) throw new Error("HDKey: depth exceeds the serializable value 255");
+				const retry = () => {
+					if (index >= (this._privateKey ? 2 ** 32 - 1 : 2147483647)) throw new Error(`HDKey: cannot retry child derivation at index ${index}`);
+					return this.deriveChild(index + 1);
+				};
+				const ctweak = Fn$3.fromBytes(childTweak, true);
+				if (!Fn$3.isValid(ctweak)) return retry();
+				if (this._privateKey) {
+					const added = Fn$3.create(Fn$3.fromBytes(this._privateKey) + ctweak);
+					if (!Fn$3.isValidNot0(added)) return retry();
+					opt.privateKey = Fn$3.toBytes(added);
+				} else {
+					const point = Point$1.fromBytes(this._publicKey);
+					const added = ctweak === 0n ? point : point.add(Point$1.BASE.multiply(ctweak));
+					if (added.equals(Point$1.ZERO)) return retry();
+					opt.publicKey = added.toBytes(true);
+				}
+				return new HDKey$1(opt);
+			}
+			sign(hash) {
+				if (!this._privateKey) throw new Error("No privateKey set!");
+				abytes$2(hash, 32);
+				return secp256k1.sign(hash, this._privateKey, { prehash: false });
+			}
+			verify(hash, signature) {
+				abytes$2(hash, 32);
+				abytes$2(signature, 64);
+				if (!this._publicKey) throw new Error("No publicKey set!");
+				return secp256k1.verify(signature, hash, this._publicKey, { prehash: false });
+			}
+			wipePrivateData() {
+				if (this._privateKey) {
+					this._privateKey.fill(0);
+					this._privateKey = void 0;
+				}
+				return this;
+			}
+			toJSON() {
+				return this.toPrivateJSON();
+			}
+			/**
+			* Explicitly exports private key material. Treat the returned value as a secret.
+			*/
+			toPrivateJSON() {
+				return {
+					xpriv: this.privateExtendedKey,
+					xpub: this.publicExtendedKey
+				};
+			}
+			serialize(version, key) {
+				if (!this._chainCode) throw new Error("No chainCode set");
+				abytes$2(key, 33);
+				return concatBytes$3(toU32$1(version, "version"), new Uint8Array([this.depth]), toU32$1(this.parentFingerprint, "parentFingerprint"), toU32$1(this.index, "index"), this._chainCode, key);
+			}
+		};
+	}));
+	// packages/wallet-kernel/src/derive/hd.ts
+	init_bip32();
+	/** BIP-32 master key. The caller owns it and must `wipePrivateData()`. */
+	function masterKey(seed) {
+		return HDKey$1.fromMasterSeed(seed);
+	}
 	// packages/wallet-kernel/src/derive/key-id.ts
-	init_base();
 	init_sha2();
 	init_utils$2();
 	/**
@@ -4313,6 +7709,18 @@
 			this.reason = reason;
 		}
 	};
+	// packages/wallet-kernel/src/derive/wallet-id.ts
+	init_sha2();
+	init_utils$2();
+	/**
+	* Stable wallet identifier: lowercase hex of the first 8 bytes of
+	* SHA-256(UTF-8("qntx-wallet/wallet-id/v1") ‖ master compressed public key). Derived from public
+	* data only — safe to use as a record id.
+	*/
+	function walletIdOf(publicKey) {
+		if (publicKey.length !== 33) throw new KernelError("integrity", "master key has no compressed public key");
+		return bytesToHex$5(sha256$1(concatBytes$3(utf8ToBytes$1("qntx-wallet/wallet-id/v1"), publicKey)).slice(0, 8));
+	}
 	// packages/wallet-kernel/src/platform.ts
 	init_objectSpread2();
 	/** The platform authenticator, or `unsupported` where the host runs ceremonies. */
@@ -7182,6 +10590,68 @@
 			throw new KernelError("integrity", "secret is not a string");
 		}
 	};
+	// packages/wallet-kernel/src/seed/slip39/cipher.ts
+	init_utils$2();
+	/**
+	* The SLIP-39 Feistel cipher over the master secret (even length, here 16 or 32 bytes). Round F(i,
+	* R) = PBKDF2-HMAC-SHA256(password = byte i ‖ passphrase, salt = (ext ? "" : "shamir" ‖ id u16be) ‖
+	* R, iterations 2500 << e, dkLen n/2), 4 rounds.
+	*/
+	var CUSTOMIZATION_ORIG$1 = utf8ToBytes$1("shamir");
+	function saltOf(identifier, extendable) {
+		if (extendable) return /* @__PURE__ */ new Uint8Array();
+		const salt = new Uint8Array(CUSTOMIZATION_ORIG$1.length + 2);
+		salt.set(CUSTOMIZATION_ORIG$1, 0);
+		salt[CUSTOMIZATION_ORIG$1.length] = identifier >> 8 & 255;
+		salt[CUSTOMIZATION_ORIG$1.length + 1] = identifier & 255;
+		return salt;
+	}
+	async function crypt(input, passphrase, iterationExponent, identifier, extendable, rounds, pbkdf2) {
+		const half = input.length / 2;
+		let l = input.slice(0, half);
+		let r = input.slice(half);
+		const salt = saltOf(identifier, extendable);
+		const iterations = 2500 * 2 ** iterationExponent;
+		try {
+			for (const i of rounds) {
+				const password = new Uint8Array(passphrase.length + 1);
+				password[0] = i;
+				password.set(passphrase, 1);
+				const saltRound = new Uint8Array(salt.length + r.length);
+				saltRound.set(salt, 0);
+				saltRound.set(r, salt.length);
+				const f = await pbkdf2("sha256", password, saltRound, iterations, half);
+				password.fill(0);
+				saltRound.fill(0);
+				const nextR = new Uint8Array(half);
+				for (let byte = 0; byte < half; byte++) {
+					var _l$byte, _f$byte;
+					nextR[byte] = ((_l$byte = l[byte]) !== null && _l$byte !== void 0 ? _l$byte : 0) ^ ((_f$byte = f[byte]) !== null && _f$byte !== void 0 ? _f$byte : 0);
+				}
+				f.fill(0);
+				l.fill(0);
+				l = r;
+				r = nextR;
+			}
+			const out = new Uint8Array(input.length);
+			out.set(r, 0);
+			out.set(l, half);
+			return out;
+		} finally {
+			l.fill(0);
+			r.fill(0);
+			salt.fill(0);
+		}
+	}
+	/** Decrypt(EMS, passphrase, e, id, ext) → MS. Does not take ownership of the inputs. */
+	async function decrypt$3(ems, passphrase, iterationExponent, identifier, extendable, pbkdf2) {
+		return crypt(ems, passphrase, iterationExponent, identifier, extendable, [
+			3,
+			2,
+			1,
+			0
+		], pbkdf2);
+	}
 	// node_modules/.bun/@noble+ciphers@2.4.0/node_modules/@noble/ciphers/_arx.js
 	/**
 	* Basic utils for ARX (add-rotate-xor) salsa and chacha ciphers.
@@ -7995,1662 +11465,16 @@
 			throw failure;
 		}
 	}
-	// node_modules/.bun/@noble+curves@2.4.0/node_modules/@noble/curves/utils.js
-	/*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
-	/**
-	* Validates that a value is an array, optionally validating each element.
-	* @param item - Value to validate.
-	* @param title - Label included in thrown errors.
-	* @param inner - Optional per-element validator, called with the element and its label.
-	* @returns The validated array.
-	* @example
-	* Validate an array of points before batch processing.
-	*
-	* ```ts
-	* aarray([1n, 2n], 'scalars');
-	* ```
-	*/
-	function aarray$1(item, title, inner = () => {}) {
-		if (!Array.isArray(item)) throw new TypeError(`"${title}" expected array, got type=${typeof item}`);
-		for (let i = 0; i < item.length; i++) inner(item[i], `${title}[${i}]`);
-		return item;
-	}
-	/**
-	* Asserts something is a string.
-	* @param value - Value to validate.
-	* @param title - Label included in thrown errors.
-	* @returns The validated string.
-	* @throws On wrong argument types. {@link TypeError}
-	* @example
-	* Validate a label string.
-	*
-	* ```ts
-	* astring('example', 'label');
-	* ```
-	*/
-	function astring$2(value, title = "") {
-		if (typeof value !== "string") {
-			const prefix = title && `"${title}" `;
-			throw new TypeError(prefix + "expected string, got type=" + typeof value);
-		}
-		return value;
-	}
-	/**
-	* Asserts something is a plain object-ish value, not null or array.
-	* @param value - Value to validate.
-	* @param title - Label included in thrown errors.
-	* @returns The validated object.
-	* @throws On wrong argument types. {@link TypeError}
-	* @example
-	* Validate an options object before checking fields.
-	*
-	* ```ts
-	* aobject({ flag: true });
-	* ```
-	*/
-	function aobject(value, title = "object") {
-		if (value === null || typeof value !== "object" || Array.isArray(value)) throw new TypeError(title === "object" ? "expected valid options object" : `"${title}" expected object, got type=${typeof value}`);
-		return value;
-	}
-	/**
-	* Asserts something is a function.
-	* @param value - Value to validate.
-	* @param title - Label included in thrown errors.
-	* @returns The validated function.
-	* @throws On wrong argument types. {@link TypeError}
-	* @example
-	* Validate a required method before calling it.
-	*
-	* ```ts
-	* afunction(() => true, 'predicate');
-	* ```
-	*/
-	function afunction(value, title) {
-		if (typeof value !== "function") throw new TypeError(`"${title}" is invalid: expected function, got ${typeof value}`);
-		return value;
-	}
-	/**
-	* Validates that a flag is boolean.
-	* @param value - Value to validate.
-	* @param title - Optional field name.
-	* @returns Original value.
-	* @throws On wrong argument types. {@link TypeError}
-	* @example
-	* Reject non-boolean option flags early.
-	*
-	* ```ts
-	* abool(true);
-	* ```
-	*/
-	function abool(value, title = "") {
-		if (typeof value !== "boolean") throw new TypeError(atitle(title) + "expected boolean, got type=" + typeof value);
-		return value;
-	}
-	/**
-	* Validates that a value is a non-negative bigint or safe integer.
-	* @param n - Value to validate.
-	* @returns The same validated value.
-	* @throws On wrong argument ranges or values. {@link RangeError}
-	* @example
-	* Validate one integer-like value before serializing it.
-	*
-	* ```ts
-	* abignumber(1n);
-	* ```
-	*/
-	function abignumber(n) {
-		if (typeof n === "bigint") {
-			if (!isPosBig(n)) throw new RangeError("positive bigint expected, got " + n);
-		} else anumber(n);
-		return n;
-	}
-	/**
-	* Validates that a value is a safe integer.
-	* @param value - Integer to validate.
-	* @param title - Optional field name.
-	* @throws On wrong argument types. {@link TypeError}
-	* @throws On wrong argument ranges or values. {@link RangeError}
-	* @example
-	* Validate a window size before scalar arithmetic uses it.
-	*
-	* ```ts
-	* asafenumber(1);
-	* ```
-	*/
-	function asafenumber(value, title = "") {
-		if (typeof value !== "number") {
-			const prefix = title && `"${title}" `;
-			throw new TypeError(prefix + "expected number, got type=" + typeof value);
-		}
-		if (!Number.isSafeInteger(value)) {
-			const prefix = title && `"${title}" `;
-			throw new RangeError(prefix + "expected safe integer, got " + value);
-		}
-	}
-	/**
-	* Encodes a bigint into even-length big-endian hex.
-	* The historical "unpadded" name only means "no fixed-width field padding"; odd-length hex still
-	* gets one leading zero nibble so the result always represents whole bytes.
-	* @param num - Number to encode.
-	* @returns Big-endian hex string.
-	* @throws On wrong argument ranges or values. {@link RangeError}
-	* @example
-	* Encode a scalar into hex without a `0x` prefix.
-	*
-	* ```ts
-	* numberToHexUnpadded(255n);
-	* ```
-	*/
-	function numberToHexUnpadded(num) {
-		const hex = abignumber(num).toString(16);
-		return hex.length & 1 ? "0" + hex : hex;
-	}
-	/**
-	* Parses a big-endian hex string into bigint.
-	* Accepts odd-length hex through the native `BigInt('0x' + hex)` parser and currently surfaces the
-	* same native `SyntaxError` for malformed hex instead of wrapping it in a library-specific error.
-	* @param hex - Hex string without `0x`.
-	* @returns Parsed bigint value.
-	* @throws On wrong argument types. {@link TypeError}
-	* @example
-	* Parse a scalar from fixture hex.
-	*
-	* ```ts
-	* hexToNumber('ff');
-	* ```
-	*/
-	function hexToNumber(hex) {
-		if (typeof hex !== "string") throw new TypeError("hex string expected, got " + typeof hex);
-		return hex === "" ? _0n$14 : BigInt("0x" + hex);
-	}
-	/**
-	* Parses big-endian bytes into bigint.
-	* @param bytes - Bytes in big-endian order.
-	* @returns Parsed bigint value.
-	* @throws On wrong argument types. {@link TypeError}
-	* @example
-	* Read a scalar encoded in network byte order.
-	*
-	* ```ts
-	* bytesToNumberBE(Uint8Array.of(1, 0));
-	* ```
-	*/
-	function bytesToNumberBE(bytes) {
-		return hexToNumber(bytesToHex$5(bytes));
-	}
-	/**
-	* Parses little-endian bytes into bigint.
-	* @param bytes - Bytes in little-endian order.
-	* @returns Parsed bigint value.
-	* @throws On wrong argument types. {@link TypeError}
-	* @example
-	* Read a scalar encoded in little-endian form.
-	*
-	* ```ts
-	* bytesToNumberLE(Uint8Array.of(1, 0));
-	* ```
-	*/
-	function bytesToNumberLE(bytes) {
-		return hexToNumber(bytesToHex$5(copyBytes$1(abytes$2(bytes)).reverse()));
-	}
-	/**
-	* Encodes a bigint into fixed-length big-endian bytes.
-	* @param n - Number to encode.
-	* @param len - Output length in bytes. Must be greater than zero.
-	* @returns Big-endian byte array.
-	* @throws On wrong argument ranges or values. {@link RangeError}
-	* @throws If a documented runtime validation or state check fails. {@link Error}
-	* @example
-	* Serialize a scalar into a 32-byte field element.
-	*
-	* ```ts
-	* numberToBytesBE(255n, 2);
-	* ```
-	*/
-	function numberToBytesBE(n, len) {
-		anumber$2(len);
-		if (len === 0) throw new Error("zero output length is invalid");
-		n = abignumber(n);
-		const expectedLen = len * 2;
-		const hex = n.toString(16);
-		if (hex.length > expectedLen) throw new RangeError("number is too large");
-		return hexToBytes$4(hex.padStart(expectedLen, "0"));
-	}
-	/**
-	* Encodes a bigint into fixed-length little-endian bytes.
-	* @param n - Number to encode.
-	* @param len - Output length in bytes.
-	* @returns Little-endian byte array.
-	* @throws On wrong argument ranges or values. {@link RangeError}
-	* @throws If a documented runtime validation or state check fails. {@link Error}
-	* @example
-	* Serialize a scalar for little-endian protocols.
-	*
-	* ```ts
-	* numberToBytesLE(255n, 2);
-	* ```
-	*/
-	function numberToBytesLE(n, len) {
-		return numberToBytesBE(n, len).reverse();
-	}
-	/**
-	* Compares two byte arrays in constant-ish time.
-	* @param a - Left byte array.
-	* @param b - Right byte array.
-	* @returns `true` when bytes match.
-	* @example
-	* Compare two encoded points without early exit.
-	*
-	* ```ts
-	* equalBytes(Uint8Array.of(1), Uint8Array.of(1));
-	* ```
-	*/
-	function equalBytes$9(a, b) {
-		a = abytes(a);
-		b = abytes(b);
-		if (a.length !== b.length) return false;
-		let diff = 0;
-		for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
-		return diff === 0;
-	}
-	/**
-	* Copies Uint8Array. We can't use u8a.slice(), because u8a can be Buffer,
-	* and Buffer#slice creates mutable copy. Never use Buffers!
-	* @param bytes - Bytes to copy.
-	* @returns Detached copy.
-	* @example
-	* Make an isolated copy before mutating serialized bytes.
-	*
-	* ```ts
-	* copyBytes(Uint8Array.of(1, 2, 3));
-	* ```
-	*/
-	function copyBytes$1(bytes) {
-		return Uint8Array.from(abytes(bytes));
-	}
-	/**
-	* Decodes 7-bit ASCII string to Uint8Array, throws on non-ascii symbols
-	* Should be safe to use for things expected to be ASCII.
-	* Returns exact same result as `TextEncoder` for ASCII or throws.
-	* @param ascii - ASCII input text.
-	* @returns Encoded bytes.
-	* @throws On wrong argument types. {@link TypeError}
-	* @example
-	* Encode an ASCII domain-separation tag.
-	*
-	* ```ts
-	* asciiToBytes('ABC');
-	* ```
-	*/
-	function asciiToBytes(ascii) {
-		if (typeof ascii !== "string") throw new TypeError("ascii string expected, got " + typeof ascii);
-		return Uint8Array.from(ascii, (c, i) => {
-			const charCode = c.charCodeAt(0);
-			if (c.length !== 1 || charCode > 127) throw new RangeError(`string contains non-ASCII character "${ascii[i]}" with code ${charCode} at position ${i}`);
-			return charCode;
-		});
-	}
-	/**
-	* Checks whether n is non-negative bigint. Historical name.
-	* @param n - candidate value
-	* @returns `true` when the value is bigint and 0 or larger
-	* @example
-	* Check a candidate scalar before range validation.
-	*
-	* ```ts
-	* isPosBig(2n);
-	* ```
-	*/
-	function isPosBig(n) {
-		return typeof n === "bigint" && _0n$14 <= n;
-	}
-	/**
-	* Checks whether a bigint lies inside a half-open range.
-	* @param n - Candidate value.
-	* @param min - Inclusive lower bound.
-	* @param max - Exclusive upper bound.
-	* @returns `true` when the value is inside the range.
-	* @example
-	* Check whether a candidate scalar fits the field order.
-	*
-	* ```ts
-	* inRange(2n, 1n, 3n);
-	* ```
-	*/
-	function inRange(n, min, max) {
-		return isPosBig(n) && isPosBig(min) && isPosBig(max) && min <= n && n < max;
-	}
-	/**
-	* Asserts `min <= n < max`. NOTE: upper bound is exclusive.
-	* @param title - Value label for error messages.
-	* @param n - Candidate value.
-	* @param min - Inclusive lower bound.
-	* @param max - Exclusive upper bound.
-	* Wrong-type inputs are not separated from out-of-range values here: they still flow through the
-	* shared `RangeError` path because this is only a throwing wrapper around `inRange(...)`.
-	* @throws On wrong argument ranges or values. {@link RangeError}
-	* @example
-	* Assert that a bigint stays within one half-open range.
-	*
-	* ```ts
-	* aInRange('x', 2n, 1n, 256n);
-	* ```
-	*/
-	function aInRange(title, n, min, max) {
-		if (!inRange(n, min, max)) throw new RangeError("expected valid " + title + ": " + min + " <= n < " + max + ", got " + n);
-	}
-	/**
-	* Calculates amount of bits in a bigint.
-	* Same as `n.toString(2).length`
-	* TODO: merge with nLength in modular
-	* @param n - Value to inspect.
-	* @returns Bit length.
-	* @throws If the value is negative. {@link Error}
-	* @example
-	* Measure the bit length of a scalar before serialization.
-	*
-	* ```ts
-	* bitLen(8n);
-	* ```
-	*/
-	function bitLen(n) {
-		if (n < _0n$14) throw new Error("expected non-negative bigint, got " + n);
-		return n === _0n$14 ? 0 : n.toString(2).length;
-	}
-	/**
-	* Minimal HMAC-DRBG from NIST 800-90 for RFC6979 sigs.
-	* @param hashLen - Hash output size in bytes. Callers are expected to pass a positive length; `0`
-	*   is not rejected here and would make the internal generate loop non-progressing.
-	* @param qByteLen - Requested output size in bytes. Callers are expected to pass a positive length.
-	* @param hmacFn - HMAC implementation.
-	* @returns Function that will call DRBG until the predicate returns anything
-	*   other than `undefined`.
-	* @throws On wrong argument types. {@link TypeError}
-	* @example
-	* Build a deterministic nonce generator for RFC6979-style signing.
-	*
-	* ```ts
-	* import { createHmacDrbg } from '@noble/curves/utils.js';
-	* import { hmac } from '@noble/hashes/hmac.js';
-	* import { sha256 } from '@noble/hashes/sha2.js';
-	* const hmacFn = (key: Uint8Array, msg: Uint8Array) => hmac(sha256, key, msg);
-	* const drbg = createHmacDrbg(32, 32, hmacFn);
-	* const seed = new Uint8Array(32);
-	* drbg(seed, (bytes) => bytes);
-	* ```
-	*/
-	function createHmacDrbg(hashLen, qByteLen, hmacFn) {
-		anumber$2(hashLen, "hashLen");
-		anumber$2(qByteLen, "qByteLen");
-		if (typeof hmacFn !== "function") throw new TypeError("hmacFn must be a function");
-		const u8n = (len) => new Uint8Array(len);
-		const NULL = Uint8Array.of();
-		const byte0 = Uint8Array.of(0);
-		const byte1 = Uint8Array.of(1);
-		const _maxDrbgIters = 1e3;
-		let v = u8n(hashLen);
-		let k = u8n(hashLen);
-		let i = 0;
-		const reset = () => {
-			v.fill(1);
-			k.fill(0);
-			i = 0;
-		};
-		const h = (...msgs) => hmacFn(k, concatBytes$2(v, ...msgs));
-		const reseed = (seed = NULL) => {
-			k = h(byte0, seed);
-			v = h();
-			if (seed.length === 0) return;
-			k = h(byte1, seed);
-			v = h();
-		};
-		const gen = () => {
-			if (i++ >= _maxDrbgIters) throw new Error("drbg: tried max amount of iterations");
-			let len = 0;
-			const out = [];
-			while (len < qByteLen) {
-				v = h();
-				const sl = v.slice();
-				out.push(sl);
-				len += v.length;
-			}
-			return concatBytes$2(...out);
-		};
-		const genUntil = (seed, pred) => {
-			reset();
-			reseed(seed);
-			let res = void 0;
-			while ((res = pred(gen())) === void 0) reseed();
-			reset();
-			return res;
-		};
-		return genUntil;
-	}
-	/**
-	* Validates declared required and optional field types on a plain object.
-	* Extra keys are intentionally ignored because many callers validate only the subset they use from
-	* richer option bags or runtime objects.
-	* This walks field schemas and formats detailed errors, so avoid it on hot paths; use direct
-	* one-line guards such as `aobject()`, `afunction()`, `abool()`, or `asafenumber()` instead.
-	* @param object - Object to validate.
-	* @param fields - Required field types.
-	* @param optFields - Optional field types.
-	* @param title - Object label included in thrown errors.
-	* @throws On wrong argument types. {@link TypeError}
-	* @example
-	* Check user options before building a curve helper.
-	*
-	* ```ts
-	* validateObject({ flag: true }, { flag: 'boolean' });
-	* ```
-	*/
-	function validateObject$1(object, fields = {}, optFields = {}, title = "object") {
-		aobject(object, title);
-		aobject(fields, "fields");
-		aobject(optFields, "optFields");
-		function checkField(fieldName, expectedType, isOpt) {
-			const label = title === "object" ? `param "${String(fieldName)}"` : `"${title}.${String(fieldName)}"`;
-			const val = object[fieldName];
-			if (!Object.hasOwn(object, fieldName) && (isOpt ? val !== void 0 : expectedType !== "function")) throw new TypeError(`${label} is invalid: expected own property`);
-			if (isOpt && val === void 0) return;
-			const current = typeof val;
-			if (current !== expectedType || val === null) throw new TypeError(`${label} is invalid: expected ${expectedType}, got ${current}`);
-		}
-		const iter = (f, isOpt) => Object.entries(f).forEach(([k, v]) => checkField(k, v, isOpt));
-		iter(fields, false);
-		iter(optFields, true);
-	}
-	var abytes, anumber, bytesToHex$4, concatBytes$2, hexToBytes$3, isBytes$3, randomBytes$1, _0n$14, _1n$11, atitle, bitMask, notImplemented;
-	var init_utils$1 = __esmMin((() => {
-		init_utils$2();
-		abytes = (value, length, title) => abytes$2(value, length, title);
-		anumber = anumber$2;
-		bytesToHex$4 = bytesToHex$5;
-		concatBytes$2 = (...arrays) => concatBytes$3(...arrays);
-		hexToBytes$3 = (hex) => hexToBytes$4(hex);
-		isBytes$3 = isBytes$5;
-		randomBytes$1 = (bytesLength) => randomBytes$2(bytesLength);
-		_0n$14 = /* @__PURE__ */ BigInt(0);
-		_1n$11 = /* @__PURE__ */ BigInt(1);
-		atitle = (title) => title ? `"${title}" ` : "";
-		bitMask = (n) => {
-			asafenumber(n, "n");
-			return (_1n$11 << BigInt(n)) - _1n$11;
-		};
-		notImplemented = () => {
-			throw new Error("not implemented");
-		};
-	}));
-	// node_modules/.bun/@noble+curves@2.4.0/node_modules/@noble/curves/abstract/modular.js
-	/*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
-	/**
-	* @param a - Dividend value.
-	* @param b - Positive modulus.
-	* @returns Reduced value in `[0, b)` only when `b` is positive.
-	* @throws If the modulus is not positive. {@link Error}
-	* @example
-	* Normalize a bigint into one field residue.
-	*
-	* ```ts
-	* mod(-1n, 5n);
-	* ```
-	*/
-	function mod(a, b) {
-		if (b <= _0n$13) throw new Error("mod: expected positive modulus, got " + b);
-		const result = a % b;
-		return result >= _0n$13 ? result : b + result;
-	}
-	/**
-	* Efficiently raise num to a power with modular reduction.
-	* Unsafe in some contexts: uses ladder, so can expose bigint bits.
-	* Low-level helper: callers that need canonical residues must pass a valid `num` for the chosen
-	* modulus instead of relying on the `power===0/1` fast paths to normalize it.
-	* @param num - Base value.
-	* @param power - Exponent value.
-	* @param modulo - Reduction modulus.
-	* @returns Modular exponentiation result.
-	* @throws If the modulus or exponent is invalid. {@link Error}
-	* @example
-	* Raise one bigint to a modular power.
-	*
-	* ```ts
-	* pow(2n, 6n, 11n) // 64n % 11n == 9n
-	* ```
-	*/
-	function pow(num, power, modulo) {
-		if (modulo <= _1n$10) throw new Error("pow: expected modulus > 1, got " + modulo);
-		if (typeof power !== "bigint") throw new TypeError("invalid exponent: expected bigint, got " + typeof power);
-		if (power < _0n$13) throw new Error("invalid exponent, negatives unsupported");
-		if (power === _0n$13) return _1n$10;
-		if (power === _1n$10) return num;
-		let d = num % modulo;
-		if (d < _0n$13) d += modulo;
-		if (power < POW_WINDOWED_MIN) {
-			let p = _1n$10;
-			while (power > _0n$13) {
-				if (power & _1n$10) p = p * d % modulo;
-				d = d * d % modulo;
-				power >>= _1n$10;
-			}
-			return p;
-		}
-		const digits = [];
-		while (power > _0n$13) {
-			digits.push(Number(power & _15n));
-			power >>= _4n$3;
-		}
-		const table = new Array(16);
-		table[0] = _1n$10;
-		table[1] = d;
-		for (let i = 2; i < 16; i++) table[i] = table[i - 1] * d % modulo;
-		let p = table[digits[digits.length - 1]];
-		for (let w = digits.length - 2; w >= 0; w--) {
-			p = p * p % modulo;
-			p = p * p % modulo;
-			p = p * p % modulo;
-			p = p * p % modulo;
-			const digit = digits[w];
-			if (digit !== 0) p = p * table[digit] % modulo;
-		}
-		return p;
-	}
-	/**
-	* Does `x^(2^power)` mod p. `pow2(30, 4)` == `30^(2^4)`.
-	* Low-level helper: callers that need canonical residues must pass a valid `x` for the chosen
-	* modulus; the `power===0` fast path intentionally returns the input unchanged.
-	* @param x - Base value.
-	* @param power - Number of squarings.
-	* @param modulo - Reduction modulus.
-	* @returns Repeated-squaring result.
-	* @throws If the exponent is negative. {@link Error}
-	* @example
-	* Apply repeated squaring inside one field.
-	*
-	* ```ts
-	* pow2(3n, 2n, 11n);
-	* ```
-	*/
-	function pow2(x, power, modulo) {
-		if (modulo <= _1n$10) throw new Error("pow2: expected modulus > 1, got " + modulo);
-		if (power < _0n$13) throw new Error("pow2: expected non-negative exponent, got " + power);
-		let res = x;
-		while (power-- > _0n$13) {
-			res *= res;
-			res %= modulo;
-		}
-		return res;
-	}
-	/**
-	* Inverses number over modulo.
-	* Implemented using the {@link https://brilliant.org/wiki/extended-euclidean-algorithm/ | extended Euclidean algorithm}.
-	* @param number - Value to invert.
-	* @param modulo - Modulus greater than 1.
-	* @returns Multiplicative inverse.
-	* @throws If the modulus is invalid or the inverse does not exist. {@link Error}
-	* @example
-	* Compute one modular inverse with the extended Euclidean algorithm.
-	*
-	* ```ts
-	* invert(3n, 11n);
-	* ```
-	*/
-	function invert(number, modulo) {
-		if (number === _0n$13) throw new Error("invert: expected non-zero number");
-		if (modulo <= _1n$10) throw new Error("invert: expected modulus > 1, got " + modulo);
-		let a = mod(number, modulo);
-		let b = modulo;
-		let x = _0n$13, u = _1n$10;
-		while (a !== _0n$13) {
-			const q = b / a;
-			const r = b - a * q;
-			const m = x - u * q;
-			b = a, a = r, x = u, u = m;
-		}
-		if (b !== _1n$10) throw new Error("invert: does not exist");
-		return mod(x, modulo);
-	}
-	/**
-	* Inverses number over modulo using Fermat's little theorem: `a^(p-2) ≡ a⁻¹ (mod p)`.
-	*
-	* Unlike {@link invert} (extended Euclidean), the exponent `p-2` is a public constant, so the
-	* underlying square-and-multiply has the same control flow for every secret `a`: there is no
-	* data-dependent branching or loop count that could leak `a` through timing (e.g. Minerva-style
-	* ECDSA nonce-inversion attacks). This is only "algorithmically" constant-time — JS bigint
-	* multiplication/reduction is still value-dependent — and it is roughly 4x slower than
-	* {@link invert}.
-	*
-	* REQUIRES a prime modulus; Fermat's theorem does not hold otherwise. The result is verified to be
-	* a real inverse, so a non-prime modulus (or a non-invertible input) fails closed with an error
-	* instead of returning a wrong value.
-	* @param a - Value to invert.
-	* @param prime - Prime modulus.
-	* @returns Multiplicative inverse in `[1, prime)`.
-	* @throws If the modulus is below 2, the input reduces to zero, or the inverse does not exist.
-	*   {@link Error}
-	* @example
-	* Compute one modular inverse without secret-dependent branching.
-	*
-	* ```ts
-	* invertCt(3n, 11n); // 4n, since 3 * 4 = 12 ≡ 1 (mod 11)
-	* ```
-	*/
-	function invertCt(a, prime) {
-		if (prime <= _1n$10) throw new Error("invertCt: expected prime modulus > 1, got " + prime);
-		const an = mod(a, prime);
-		if (an === _0n$13) throw new Error("invertCt: expected non-zero number");
-		const inverse = pow(an, prime - _2n$9, prime);
-		if (mod(an * inverse, prime) !== _1n$10) throw new Error("invertCt: does not exist");
-		return inverse;
-	}
-	function assertIsSquare(Fp, root, n) {
-		const F = Fp;
-		if (!F.eql(F.sqr(root), n)) throw new Error("Cannot find square root");
-	}
-	function aoddModulus(order, fnName) {
-		if ((order & _1n$10) === _0n$13) throw new Error(fnName + ": expected odd modulus, got " + order);
-	}
-	function sqrt3mod4(Fp, n) {
-		const F = Fp;
-		const p1div4 = (F.ORDER + _1n$10) / _4n$3;
-		const root = F.pow(n, p1div4);
-		assertIsSquare(F, root, n);
-		return root;
-	}
-	function sqrt5mod8(Fp, n) {
-		const F = Fp;
-		const p5div8 = (F.ORDER - _5n$1) / _8n$4;
-		const n2 = F.mul(n, _2n$9);
-		const v = F.pow(n2, p5div8);
-		const nv = F.mul(n, v);
-		const i = F.mul(F.mul(nv, _2n$9), v);
-		const root = F.mul(nv, F.sub(i, F.ONE));
-		assertIsSquare(F, root, n);
-		return root;
-	}
-	function sqrt9mod16(P) {
-		const Fp_ = Field(P);
-		const tn = tonelliShanks(P);
-		const c1 = tn(Fp_, Fp_.neg(Fp_.ONE));
-		const c2 = tn(Fp_, c1);
-		const c3 = tn(Fp_, Fp_.neg(c1));
-		const c4 = (P + _7n$1) / _16n;
-		return ((Fp, n) => {
-			const F = Fp;
-			let tv1 = F.pow(n, c4);
-			let tv2 = F.mul(tv1, c1);
-			const tv3 = F.mul(tv1, c2);
-			const tv4 = F.mul(tv1, c3);
-			const e1 = F.eql(F.sqr(tv2), n);
-			const e2 = F.eql(F.sqr(tv3), n);
-			tv1 = F.cmov(tv1, tv2, e1);
-			tv2 = F.cmov(tv4, tv3, e2);
-			const e3 = F.eql(F.sqr(tv2), n);
-			const root = F.cmov(tv1, tv2, e3);
-			assertIsSquare(F, root, n);
-			return root;
-		});
-	}
-	/**
-	* Tonelli-Shanks square root search algorithm.
-	* This implementation is variable-time: it searches data-dependently for the first non-residue `Z`
-	* and for the smallest `i` in the main loop, unlike RFC 9380 Appendix I.4's constant-time shape.
-	* 1. {@link https://eprint.iacr.org/2012/685.pdf | eprint 2012/685}, page 12
-	* 2. Square Roots from 1; 24, 51, 10 to Dan Shanks
-	* @param P - field order
-	* @returns function that takes field Fp (created from P) and number n
-	* @throws If the field is too small, non-prime, or the square root does not exist. {@link Error}
-	* @example
-	* Construct a square-root helper for primes that need Tonelli-Shanks.
-	*
-	* ```ts
-	* import { Field, tonelliShanks } from '@noble/curves/abstract/modular.js';
-	* const Fp = Field(17n);
-	* const sqrt = tonelliShanks(17n)(Fp, 4n);
-	* ```
-	*/
-	function tonelliShanks(P) {
-		if (P < _3n$2) throw new Error("sqrt is not defined for small field");
-		aoddModulus(P, "tonelliShanks");
-		let Q = P - _1n$10;
-		let S = 0;
-		while (Q % _2n$9 === _0n$13) {
-			Q /= _2n$9;
-			S++;
-		}
-		let Z = _2n$9;
-		const _Fp = Field(P);
-		while (FpLegendre(_Fp, Z) === 1) if (Z++ > 1e3) throw new Error("Cannot find square root: probably non-prime P");
-		if (S === 1) return sqrt3mod4;
-		let cc = _Fp.pow(Z, Q);
-		const Q1div2 = (Q + _1n$10) / _2n$9;
-		return function tonelliSlow(Fp, n) {
-			const F = Fp;
-			if (F.is0(n)) return n;
-			if (FpLegendre(F, n) !== 1) throw new Error("Cannot find square root");
-			let M = S;
-			let c = F.mul(F.ONE, cc);
-			let t = F.pow(n, Q);
-			let R = F.pow(n, Q1div2);
-			while (!F.eql(t, F.ONE)) {
-				if (F.is0(t)) throw new Error("Cannot find square root: probably non-prime P");
-				let i = 1;
-				let t_tmp = F.sqr(t);
-				while (!F.eql(t_tmp, F.ONE)) {
-					i++;
-					t_tmp = F.sqr(t_tmp);
-					if (i === M) throw new Error("Cannot find square root");
-				}
-				const exponent = _1n$10 << BigInt(M - i - 1);
-				const b = F.pow(c, exponent);
-				M = i;
-				c = F.sqr(b);
-				t = F.mul(t, c);
-				R = F.mul(R, b);
-			}
-			return R;
-		};
-	}
-	/**
-	* Square root for a finite field. Will try optimized versions first:
-	*
-	* 1. P ≡ 3 (mod 4)
-	* 2. P ≡ 5 (mod 8)
-	* 3. P ≡ 9 (mod 16)
-	* 4. Tonelli-Shanks algorithm
-	*
-	* Different algorithms can give different roots, it is up to user to decide which one they want.
-	* For example there is FpSqrtOdd/FpSqrtEven to choose a root by oddness
-	* (used for hash-to-curve).
-	* @param P - Field order.
-	* @returns Square-root helper. The generic fallback inherits Tonelli-Shanks' variable-time
-	*   behavior and this selector assumes prime-field-style integer moduli.
-	* @throws If the field is unsupported or the square root does not exist. {@link Error}
-	* @example
-	* Choose the square-root helper appropriate for one field modulus.
-	*
-	* ```ts
-	* import { Field, FpSqrt } from '@noble/curves/abstract/modular.js';
-	* const Fp = Field(17n);
-	* const sqrt = FpSqrt(17n)(Fp, 4n);
-	* ```
-	*/
-	function FpSqrt(P) {
-		aoddModulus(P, "Fp.sqrt");
-		if (P % _4n$3 === _3n$2) return sqrt3mod4;
-		if (P % _8n$4 === _5n$1) return sqrt5mod8;
-		if (P % _16n === _9n) return sqrt9mod16(P);
-		return tonelliShanks(P);
-	}
-	/**
-	* @param field - Field implementation.
-	* @returns Validated field. This only checks the arithmetic subset needed by generic helpers; it
-	*   does not guarantee full runtime-method coverage for serialization, batching, `cmov`, or
-	*   field-specific extras beyond positive `BYTES` / `BITS`.
-	* @throws If the field shape or numeric metadata are invalid. {@link Error}
-	* @example
-	* Check that a field implementation exposes the operations curve code expects.
-	*
-	* ```ts
-	* import { Field, validateField } from '@noble/curves/abstract/modular.js';
-	* const Fp = validateField(Field(17n));
-	* ```
-	*/
-	function validateField(field) {
-		aobject(field, "field");
-		if (typeof field.ORDER !== "bigint") throw new TypeError("param \"ORDER\" is invalid: expected bigint, got " + typeof field.ORDER);
-		asafenumber(field.BYTES, "BYTES");
-		asafenumber(field.BITS, "BITS");
-		for (const name of FIELD_FIELDS) afunction(field[name], "field." + name);
-		if (field.BYTES < 1 || field.BITS < 1) throw new Error("invalid field: expected BYTES/BITS > 0");
-		if (field.ORDER <= _1n$10) throw new Error("invalid field: expected ORDER > 1, got " + field.ORDER);
-		return field;
-	}
-	function FpInvertBatch(Fp, nums, passZero = false) {
-		validateField(Fp);
-		aarray$1(nums, "nums");
-		abool(passZero, "passZero");
-		const F = Fp;
-		const inverted = new Array(nums.length).fill(passZero ? F.ZERO : void 0);
-		const multipliedAcc = nums.reduce((acc, num, i) => {
-			if (F.is0(num)) return acc;
-			inverted[i] = acc;
-			return F.mul(acc, num);
-		}, F.ONE);
-		const invertedAcc = F.inv(multipliedAcc);
-		nums.reduceRight((acc, num, i) => {
-			if (F.is0(num)) return acc;
-			inverted[i] = F.mul(acc, inverted[i]);
-			return F.mul(acc, num);
-		}, invertedAcc);
-		return inverted;
-	}
-	/**
-	* Legendre symbol.
-	* Legendre constant is used to calculate Legendre symbol (a | p)
-	* which denotes the value of a^((p-1)/2) (mod p).
-	*
-	* * (a | p) ≡ 1    if a is a square (mod p), quadratic residue
-	* * (a | p) ≡ -1   if a is not a square (mod p), quadratic non residue
-	* * (a | p) ≡ 0    if a ≡ 0 (mod p)
-	* @param Fp - Field implementation.
-	* @param n - Value to inspect.
-	* @returns Legendre symbol.
-	* @throws If the powered value does not match a valid Legendre symbol. {@link Error}
-	* @example
-	* Compute the Legendre symbol of one field element.
-	*
-	* ```ts
-	* import { Field, FpLegendre } from '@noble/curves/abstract/modular.js';
-	* const Fp = Field(17n);
-	* const symbol = FpLegendre(Fp, 4n);
-	* ```
-	*/
-	function FpLegendre(Fp, n) {
-		validateField(Fp);
-		const F = Fp;
-		aoddModulus(F.ORDER, "FpLegendre");
-		const p1mod2 = (F.ORDER - _1n$10) / _2n$9;
-		const powered = F.pow(n, p1mod2);
-		const yes = F.eql(powered, F.ONE);
-		const zero = F.eql(powered, F.ZERO);
-		const no = F.eql(powered, F.neg(F.ONE));
-		if (!yes && !zero && !no) throw new Error("invalid Legendre symbol result");
-		return yes ? 1 : zero ? 0 : -1;
-	}
-	/**
-	* @param n - Curve order. Callers are expected to pass a positive order.
-	* @param nBitLength - Optional cached bit length. Callers are expected to pass a positive cached
-	*   value when overriding the derived bit length.
-	* @returns Byte and bit lengths.
-	* @throws If the order or cached bit length is invalid. {@link Error}
-	* @example
-	* Measure the encoding sizes needed for one modulus.
-	*
-	* ```ts
-	* nLength(255n);
-	* ```
-	*/
-	function nLength(n, nBitLength) {
-		if (nBitLength !== void 0) anumber(nBitLength);
-		if (n <= _0n$13) throw new Error("invalid n length: expected positive n, got " + n);
-		if (nBitLength !== void 0 && nBitLength < 1) throw new Error("invalid n length: expected positive bit length, got " + nBitLength);
-		const bits = bitLen(n);
-		if (nBitLength !== void 0 && nBitLength < bits) throw new Error(`invalid n length: expected nBitLength (${nBitLength}) >= bitLen(n) (${bits})`);
-		const _nBitLength = nBitLength !== void 0 ? nBitLength : bits;
-		return {
-			nBitLength: _nBitLength,
-			nByteLength: Math.ceil(_nBitLength / 8)
-		};
-	}
-	/**
-	* Creates a finite field. Major performance optimizations:
-	* * 1. Denormalized operations like mulN instead of mul.
-	* * 2. Identical object shape: never add or remove keys.
-	* * 3. Frozen stable object shape; the lazy sqrt cache lives in a module-level `WeakMap`.
-	* Fragile: always run a benchmark on a change.
-	* Security note: operations and low-level serializers like `toBytes` don't check `isValid` for
-	* all elements for performance and protocol-flexibility reasons; callers are responsible for
-	* supplying valid elements when they need canonical field behavior.
-	* This is low-level code, please make sure you know what you're doing.
-	*
-	* Note about field properties:
-	* * CHARACTERISTIC p = prime number, number of elements in main subgroup.
-	* * ORDER q = similar to cofactor in curves, may be composite `q = p^m`.
-	*
-	* @param ORDER - field order, probably prime, or could be composite
-	* @param opts - Field options such as bit length or endianness. See {@link FieldOpts}.
-	* @returns Frozen field instance with a stable object shape. This wrapper forwards `opts` straight
-	*   into `_Field`, so it inherits `_Field`'s assumptions about cached sizes and `allowedLengths`.
-	* @example
-	* Construct one prime field with optional overrides.
-	*
-	* ```ts
-	* Field(11n);
-	* ```
-	*/
-	function Field(ORDER, opts = {}) {
-		Object.freeze(_Field.prototype);
-		return new _Field(ORDER, opts);
-	}
-	/**
-	* Returns total number of bytes consumed by the field element.
-	* For example, 32 bytes for usual 256-bit weierstrass curve.
-	* @param fieldOrder - number of field elements, usually CURVE.n. Callers are expected to pass an
-	*   order greater than 1.
-	* @returns byte length of field
-	* @throws If the field order is not a bigint. {@link Error}
-	* @example
-	* Read the fixed-width byte length of one field.
-	*
-	* ```ts
-	* getFieldBytesLength(255n);
-	* ```
-	*/
-	function getFieldBytesLength(fieldOrder) {
-		if (typeof fieldOrder !== "bigint") throw new Error("field order must be bigint");
-		if (fieldOrder <= _1n$10) throw new Error("field order must be greater than 1");
-		const bitLength = bitLen(fieldOrder - _1n$10);
-		return Math.ceil(bitLength / 8);
-	}
-	/**
-	* Returns minimal amount of bytes that can be safely reduced
-	* by field order.
-	* Should be 2^-128 for 128-bit curve such as P256.
-	* This is the reduction / modulo-bias lower bound; higher-level helpers may still impose a larger
-	* absolute floor for policy reasons.
-	* @param fieldOrder - number of field elements greater than 1, usually CURVE.n.
-	* @returns byte length of target hash
-	* @throws If the field order is invalid. {@link Error}
-	* @example
-	* Compute the minimum hash length needed for field reduction.
-	*
-	* ```ts
-	* getMinHashLength(255n);
-	* ```
-	*/
-	function getMinHashLength(fieldOrder) {
-		const length = getFieldBytesLength(fieldOrder);
-		return length + Math.ceil(length / 2);
-	}
-	/**
-	* "Constant-time" private key generation utility.
-	* Can take (n + n/2) or more bytes of uniform input e.g. from CSPRNG or KDF
-	* and convert them into private scalar, with the modulo bias being negligible.
-	* Needs at least 48 bytes of input for 32-byte private key. The implementation also keeps a hard
-	* 16-byte minimum even when `getMinHashLength(...)` is smaller, so toy-small inputs do not look
-	* accidentally acceptable for real scalar derivation.
-	* See {@link https://research.kudelskisecurity.com/2020/07/28/the-definitive-guide-to-modulo-bias-and-how-to-avoid-it/ | Kudelski's modulo-bias guide},
-	* {@link https://csrc.nist.gov/publications/detail/fips/186/5/final | FIPS 186-5 appendix A.2}, and
-	* {@link https://www.rfc-editor.org/rfc/rfc9380#section-5 | RFC 9380 section 5}. Unlike RFC 9380
-	* `hash_to_field`, this helper intentionally maps into the non-zero private-scalar range `1..n-1`.
-	* @param key - Uniform input bytes.
-	* @param fieldOrder - Size of subgroup.
-	* @param isLE - interpret hash bytes as LE num
-	* @returns valid private scalar
-	* @throws If the hash length or field order is invalid for scalar reduction. {@link Error}
-	* @example
-	* Map hash output into a private scalar range.
-	*
-	* ```ts
-	* mapHashToField(new Uint8Array(48).fill(1), 255n);
-	* ```
-	*/
-	function mapHashToField(key, fieldOrder, isLE = false) {
-		abytes(key);
-		const len = key.length;
-		const fieldLen = getFieldBytesLength(fieldOrder);
-		const minLen = Math.max(getMinHashLength(fieldOrder), 16);
-		if (len < minLen || len > 1024) throw new Error("expected " + minLen + "-1024 bytes of input, got " + len);
-		const reduced = mod(isLE ? bytesToNumberLE(key) : bytesToNumberBE(key), fieldOrder - _1n$10) + _1n$10;
-		return isLE ? numberToBytesLE(reduced, fieldLen) : numberToBytesBE(reduced, fieldLen);
-	}
-	var _0n$13, _1n$10, _2n$9, _3n$2, _4n$3, _5n$1, _7n$1, _8n$4, _9n, _15n, _16n, POW_WINDOWED_MIN, isNegativeLE, FIELD_FIELDS, FIELD_SQRT, _Field;
-	var init_modular = __esmMin((() => {
-		init_utils$1();
-		init_defineProperty();
-		_0n$13 = /* @__PURE__ */ BigInt(0);
-		_1n$10 = /* @__PURE__ */ BigInt(1);
-		_2n$9 = /* @__PURE__ */ BigInt(2);
-		_3n$2 = /* @__PURE__ */ BigInt(3);
-		_4n$3 = /* @__PURE__ */ BigInt(4);
-		_5n$1 = /* @__PURE__ */ BigInt(5);
-		_7n$1 = /* @__PURE__ */ BigInt(7);
-		_8n$4 = /* @__PURE__ */ BigInt(8);
-		_9n = /* @__PURE__ */ BigInt(9);
-		_15n = /* @__PURE__ */ BigInt(15);
-		_16n = /* @__PURE__ */ BigInt(16);
-		POW_WINDOWED_MIN = /* @__PURE__ */ BigInt("0x10000000000000000");
-		isNegativeLE = (num, modulo) => (mod(num, modulo) & _1n$10) === _1n$10;
-		FIELD_FIELDS = [
-			"create",
-			"isValid",
-			"is0",
-			"neg",
-			"inv",
-			"sqrt",
-			"sqr",
-			"eql",
-			"add",
-			"sub",
-			"mul",
-			"pow",
-			"div",
-			"addN",
-			"subN",
-			"mulN",
-			"sqrN"
-		];
-		FIELD_SQRT = /* @__PURE__ */ new WeakMap();
-		_Field = class {
-			constructor(ORDER, opts = {}) {
-				_defineProperty(this, "ORDER", void 0);
-				_defineProperty(this, "BITS", void 0);
-				_defineProperty(this, "BYTES", void 0);
-				_defineProperty(this, "isLE", void 0);
-				_defineProperty(this, "ZERO", _0n$13);
-				_defineProperty(this, "ONE", _1n$10);
-				_defineProperty(this, "_lengths", void 0);
-				_defineProperty(this, "_mod", void 0);
-				if (ORDER <= _1n$10) throw new Error("invalid field: expected ORDER > 1, got " + ORDER);
-				let _nbitLength = void 0;
-				this.isLE = false;
-				if (opts != null && typeof opts === "object") {
-					if (typeof opts.BITS === "number") _nbitLength = opts.BITS;
-					if (typeof opts.sqrt === "function") Object.defineProperty(this, "sqrt", {
-						value: opts.sqrt,
-						enumerable: true
-					});
-					if (typeof opts.isLE === "boolean") this.isLE = opts.isLE;
-					if (opts.allowedLengths) this._lengths = Object.freeze(opts.allowedLengths.slice());
-					if (typeof opts.modFromBytes === "boolean") this._mod = opts.modFromBytes;
-				}
-				const { nBitLength, nByteLength } = nLength(ORDER, _nbitLength);
-				if (nByteLength > 2048) throw new Error("invalid field: expected ORDER of <= 2048 bytes");
-				this.ORDER = ORDER;
-				this.BITS = nBitLength;
-				this.BYTES = nByteLength;
-				Object.freeze(this);
-			}
-			create(num) {
-				return mod(num, this.ORDER);
-			}
-			isValid(num) {
-				if (typeof num !== "bigint") throw new TypeError("invalid field element: expected bigint, got " + typeof num);
-				return _0n$13 <= num && num < this.ORDER;
-			}
-			is0(num) {
-				return num === _0n$13;
-			}
-			isValidNot0(num) {
-				return !this.is0(num) && this.isValid(num);
-			}
-			isOdd(num) {
-				return (num & _1n$10) === _1n$10;
-			}
-			neg(num) {
-				return mod(-num, this.ORDER);
-			}
-			eql(lhs, rhs) {
-				return lhs === rhs;
-			}
-			sqr(num) {
-				return mod(num * num, this.ORDER);
-			}
-			add(lhs, rhs) {
-				return mod(lhs + rhs, this.ORDER);
-			}
-			sub(lhs, rhs) {
-				return mod(lhs - rhs, this.ORDER);
-			}
-			mul(lhs, rhs) {
-				return mod(lhs * rhs, this.ORDER);
-			}
-			pow(num, power) {
-				return pow(num, power, this.ORDER);
-			}
-			div(lhs, rhs) {
-				return mod(lhs * invert(rhs, this.ORDER), this.ORDER);
-			}
-			sqrN(num) {
-				return num * num;
-			}
-			addN(lhs, rhs) {
-				return lhs + rhs;
-			}
-			subN(lhs, rhs) {
-				return lhs - rhs;
-			}
-			mulN(lhs, rhs) {
-				return lhs * rhs;
-			}
-			inv(num) {
-				return invert(num, this.ORDER);
-			}
-			sqrt(num) {
-				let sqrt = FIELD_SQRT.get(this);
-				if (!sqrt) FIELD_SQRT.set(this, sqrt = FpSqrt(this.ORDER));
-				return sqrt(this, num);
-			}
-			toBytes(num) {
-				return this.isLE ? numberToBytesLE(num, this.BYTES) : numberToBytesBE(num, this.BYTES);
-			}
-			fromBytes(bytes, skipValidation = false) {
-				abytes(bytes);
-				const { _lengths: allowedLengths, BYTES, isLE, ORDER, _mod: modFromBytes } = this;
-				if (allowedLengths) {
-					if (bytes.length < 1 || !allowedLengths.includes(bytes.length) || bytes.length > BYTES) throw new Error("Field.fromBytes: expected " + allowedLengths + " bytes, got " + bytes.length);
-					const padded = new Uint8Array(BYTES);
-					padded.set(bytes, isLE ? 0 : padded.length - bytes.length);
-					bytes = padded;
-				}
-				if (bytes.length !== BYTES) throw new Error("Field.fromBytes: expected " + BYTES + " bytes, got " + bytes.length);
-				let scalar = isLE ? bytesToNumberLE(bytes) : bytesToNumberBE(bytes);
-				if (modFromBytes) scalar = mod(scalar, ORDER);
-				if (!skipValidation) {
-					if (!this.isValid(scalar)) throw new Error("invalid field element: outside of range 0..ORDER");
-				}
-				return scalar;
-			}
-			invertBatch(lst) {
-				return FpInvertBatch(this, lst, true);
-			}
-			cmov(a, b, condition) {
-				abool(condition, "condition");
-				return condition ? b : a;
-			}
-		};
-	}));
-	// node_modules/.bun/@noble+curves@2.4.0/node_modules/@noble/curves/abstract/curve.js
-	/*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
-	/**
-	* Validates the static surface of a point constructor.
-	* This is only a cheap sanity check for the constructor hooks and fields consumed by generic
-	* factories; it does not certify `BASE`/`ZERO` semantics or prove the curve implementation itself.
-	* @param Point - Runtime point constructor.
-	* @throws On missing constructor hooks or malformed field metadata. {@link TypeError}
-	* @example
-	* Check that one point constructor exposes the static hooks generic helpers need.
-	*
-	* ```ts
-	* import { ed25519 } from '@noble/curves/ed25519.js';
-	* import { validatePointCons } from '@noble/curves/abstract/curve.js';
-	* validatePointCons(ed25519.Point);
-	* ```
-	*/
-	function validatePointCons(Point) {
-		const pc = Point;
-		if (typeof pc !== "function") throw new TypeError("\"Point\" expected constructor, got type=" + typeof Point);
-		afunction(pc.fromAffine, "Point.fromAffine");
-		afunction(pc.fromBytes, "Point.fromBytes");
-		afunction(pc.fromHex, "Point.fromHex");
-		aobject(pc.BASE, "Point.BASE");
-		aobject(pc.ZERO, "Point.ZERO");
-		validateField(pc.Fp);
-		validateField(pc.Fn);
-	}
-	/**
-	* Takes a bunch of Projective Points but executes only one
-	* inversion on all of them. Inversion is very slow operation,
-	* so this improves performance massively.
-	* Optimization: converts a list of projective points to a list of identical points with Z=1.
-	* Input points are left unchanged; the normalized points are returned as fresh instances.
-	* @param c - Point constructor.
-	* @param points - Projective points.
-	* @returns Fresh projective points reconstructed from normalized affine coordinates.
-	* @example
-	* Batch-normalize projective points with a single shared inversion.
-	*
-	* ```ts
-	* import { normalizeZ } from '@noble/curves/abstract/curve.js';
-	* import { p256 } from '@noble/curves/nist.js';
-	* const points = normalizeZ(p256.Point, [p256.Point.BASE, p256.Point.BASE.double()]);
-	* ```
-	*/
-	function normalizeZ(c, points) {
-		validatePointCons(c);
-		validateMSMPoints(points, c);
-		const invertedZs = FpInvertBatch(c.Fp, points.map((p) => p.Z));
-		return points.map((p, i) => c.fromAffine(p.toAffine(invertedZs[i])));
-	}
-	function validateW(W, bits, min = 1) {
-		if (!Number.isSafeInteger(W) || W < min || W > bits) throw new Error("invalid window size, expected [" + min + ".." + bits + "], got W=" + W);
-	}
-	function validateTableBytes(numPoints, fpBytes) {
-		const bytes = numPoints * (4 * fpBytes + 128);
-		if (bytes > TABLE_BYTES_MAX) throw new Error("invalid window size: table would need ~" + Math.ceil(bytes / 2 ** 20) + " MiB, max " + TABLE_BYTES_MAX / 2 ** 20 + " MiB");
-	}
-	/**
-	* Probes an RNG once, at construction time: returns `undefined` when it is unavailable —
-	* throws or returns malformed bytes — so callers can downgrade to their unblinded /
-	* deterministic constant-time fallback. Blinding is defense-in-depth (DPA/template
-	* hardening), not a correctness or key-secrecy requirement, so availability-based
-	* downgrade is acceptable.
-	*
-	* The downgrade decision is deliberately static. After a successful probe the RNG becomes
-	* part of the trusted contract: later misbehavior must fail closed in per-call validation
-	* (throw), never downgrade — a dynamic fallback would let a tampered RNG silently strip
-	* blinding on demand. A probe can only ever classify broken environments, not adversarial
-	* RNGs: a stateful RNG can always behave while probed and misbehave later.
-	* @param randomBytes - RNG to probe, or `undefined` when the environment provides none.
-	* @param length - Byte length requested from the probe call.
-	* @returns The RNG when the probe produced `length` valid bytes; `undefined` otherwise.
-	* @example
-	* Probe an RNG once before enabling scalar blinding.
-	*
-	* ```ts
-	* import { probeRandomBytes } from '@noble/curves/abstract/curve.js';
-	* import { randomBytes } from '@noble/hashes/utils.js';
-	* const rng = probeRandomBytes(randomBytes, 16);
-	* ```
-	*/
-	function probeRandomBytes(randomBytes, length) {
-		if (randomBytes === void 0) return void 0;
-		afunction(randomBytes, "randomBytes");
-		try {
-			const probe = randomBytes(length);
-			if (!isBytes$3(probe) || probe.length !== length) return void 0;
-		} catch (_unused) {
-			return;
-		}
-		return randomBytes;
-	}
-	function validateMSMPoints(points, c) {
-		aarray$1(points, "points");
-		points.forEach((p, i) => {
-			if (!(p instanceof c)) throw new Error("invalid point at index " + i);
-		});
-	}
-	function validateMSMScalars(scalars, field, maxScalar) {
-		if (!Array.isArray(scalars)) throw new Error("array of scalars expected");
-		scalars.forEach((s, i) => {
-			if (!(maxScalar === void 0 ? field.isValid(s) : isPosBig(s) && s < maxScalar)) throw new Error("invalid scalar at index " + i);
-		});
-	}
-	function getWindowSize(P) {
-		return pointWindowSizes.get(P) || 1;
-	}
-	/** Table of odd multiples [1P, 3P, ..., (2⋅size−1)P]; width-W wNAF uses size = 2^(W−2). */
-	function oddMultiples(p, size) {
-		const dbl = p.double();
-		const t = [p];
-		for (let j = 1; j < size; j++) t.push(t[j - 1].add(dbl));
-		return t;
-	}
-	/**
-	* Width-W wNAF signed-digit recoding (W >= 2), LSB-first: digits are 0 or odd with
-	* |digit| < 2^(W−1); nonzero density ~1/(W+1) (a nonzero digit is followed by W−1 zeros).
-	*/
-	function wnafDigits(n, W) {
-		const size = 2 ** W;
-		const half = size / 2;
-		const mask = BigInt(size - 1);
-		const d = [];
-		while (n > _0n$12) {
-			let w = 0;
-			if (n & _1n$9) {
-				w = Number(n & mask);
-				if (w >= half) w -= size;
-				n -= BigInt(w);
-			}
-			d.push(w);
-			n >>= _1n$9;
-		}
-		return d;
-	}
-	/**
-	* Fixed-position signed-window recoding for precomputed wNAF: `n = Σ digits[w]⋅2^(w⋅W)` with
-	* digits in `[−2^(W−1)+1, 2^(W−1)]`. Digit count is fixed by `windows` (callers reserve one
-	* extra window for the final carry), so recoding length does not depend on the scalar.
-	*/
-	function signedWindowDigits(n, W, windows) {
-		const size = 2 ** W;
-		const half = size / 2;
-		const mask = BigInt(size - 1);
-		const shiftBy = BigInt(W);
-		const d = [];
-		for (let w = 0; w < windows; w++) {
-			let v = Number(n & mask);
-			n >>= shiftBy;
-			if (v > half) {
-				v -= size;
-				n += _1n$9;
-			}
-			d.push(v);
-		}
-		if (n !== _0n$12) throw new Error("invalid wnaf");
-		return d;
-	}
-	/**
-	* Shared vartime walk over per-scalar wNAF digit streams: one doubling of a single shared
-	* accumulator per bit position of the longest recoding, one signed table addition per
-	* nonzero digit. `tables[i]` must hold the odd multiples of the i-th point.
-	*/
-	function wnafWalk(zero, tables, digits) {
-		let max = 0;
-		for (const d of digits) max = Math.max(max, d.length);
-		let acc = zero;
-		for (let bit = max - 1; bit >= 0; bit--) {
-			if (bit !== max - 1) acc = acc.double();
-			for (let i = 0; i < digits.length; i++) {
-				const w = digits[i][bit];
-				if (w) {
-					const item = tables[i][Math.abs(w) - 1 >> 1];
-					acc = acc.add(w < 0 ? item.negate() : item);
-				}
-			}
-		}
-		return acc;
-	}
-	/**
-	* Combined multi-scalar multiplication `Σ scalars[i]⋅points[i]` via interleaved width-4 wNAF
-	* (Strauss–Shamir). Every input gets its own table of odd multiples `[1P, 3P, 5P, 7P]` and
-	* signed-digit recoding, but all walks share one doubling chain, so total cost is
-	* `~bits` doublings + `L⋅bits/5` additions instead of `L⋅bits` doublings for separate
-	* multiplications. Intended for the 2-4 point shapes of signature verification
-	* (`R = u1⋅G + u2⋅P`); use {@link pippenger} for larger batches.
-	*
-	* Not constant-time: only for public inputs. Scalars must satisfy `0 <= s < Fn.ORDER`;
-	* fold negative signs into the points before calling.
-	* @param c - Point constructor.
-	* @param points - Array of curve points.
-	* @param scalars - Array of non-negative scalars, same length as points.
-	* @param allowOversized - Replace the `s < Fn.ORDER` scalar check with a `Fn.ORDER^4` DoS cap.
-	*   Off by default. For scalars that must NOT be reduced mod ORDER: torsion checks
-	*   (`Fn.ORDER⋅P ≟ O`) and cofactor-clearing multiples. Walk length grows with `bitLen(s)`.
-	* @returns Combined multiplication result; identity for empty input.
-	* @throws If the point set or scalar set is invalid. {@link Error}
-	* @example
-	* Combined multi-scalar multiplication via Strauss–Shamir.
-	*
-	* ```ts
-	* import { mulAddUnsafe } from '@noble/curves/abstract/curve.js';
-	* import { p256 } from '@noble/curves/nist.js';
-	* const G = p256.Point.BASE;
-	* const R = mulAddUnsafe(p256.Point, [G, G.double()], [2n, 3n]); // 2⋅G + 3⋅(2⋅G)
-	* ```
-	*/
-	function mulAddUnsafe(c, points, scalars, allowOversized = false) {
-		validatePointCons(c);
-		validateMSMPoints(points, c);
-		abool(allowOversized, "allowOversized");
-		validateMSMScalars(scalars, c.Fn, allowOversized ? c.Fn.ORDER ** _4n$2 : void 0);
-		if (points.length !== scalars.length) throw new Error("arrays of points and scalars must have equal length");
-		const tables = points.map((p) => oddMultiples(p, 4));
-		const digits = scalars.map((n) => wnafDigits(n, 4));
-		return wnafWalk(c.ZERO, tables, digits);
-	}
-	function createField(order, field, isLE) {
-		if (field) {
-			if (field.ORDER !== order) throw new Error("Field.ORDER must match order: Fp == p, Fn == n");
-			validateField(field);
-			return field;
-		} else return Field(order, { isLE });
-	}
-	/**
-	* Validates basic CURVE shape and field membership, then creates fields.
-	* This does not prove that the generator is on-curve, that subgroup/order data are consistent, or
-	* that the curve equation itself is otherwise sane.
-	* @param type - Curve family.
-	* @param CURVE - Curve parameters.
-	* @param curveOpts - Optional field overrides. See {@link FpFn}:
-	*   - `Fp` (optional): Optional base-field override.
-	*   - `Fn` (optional): Optional scalar-field override.
-	* @param FpFnLE - Whether field encoding is little-endian.
-	* @returns Frozen curve parameters and fields.
-	* @throws If the curve parameters or field overrides are invalid. {@link Error}
-	* @example
-	* Build curve fields from raw constants before constructing a curve instance.
-	*
-	* ```ts
-	* const curve = createCurveFields('weierstrass', {
-	*   p: 17n,
-	*   n: 19n,
-	*   h: 1n,
-	*   a: 2n,
-	*   b: 2n,
-	*   Gx: 5n,
-	*   Gy: 1n,
-	* });
-	* ```
-	*/
-	function createCurveFields(type, CURVE, curveOpts = {}, FpFnLE) {
-		if (type !== "weierstrass" && type !== "edwards") throw new Error("expected curve type \"weierstrass\" or \"edwards\"");
-		if (FpFnLE === void 0) FpFnLE = type === "edwards";
-		if (!CURVE || typeof CURVE !== "object") throw new Error(`expected valid ${type} CURVE object`);
-		validateObject$1(curveOpts);
-		for (const p of [
-			"p",
-			"n",
-			"h"
-		]) {
-			const val = CURVE[p];
-			if (!(isPosBig(val) && val !== _0n$12)) throw new Error(`CURVE.${p} must be positive bigint`);
-		}
-		const Fp = createField(CURVE.p, curveOpts.Fp, FpFnLE);
-		const Fn = createField(CURVE.n, curveOpts.Fn, FpFnLE);
-		const params = [
-			"Gx",
-			"Gy",
-			"a",
-			type === "weierstrass" ? "b" : "d"
-		];
-		for (const p of params) if (!Fp.isValid(CURVE[p])) throw new Error(`CURVE.${p} must be valid field element of CURVE.Fp`);
-		CURVE = Object.freeze(Object.assign({}, CURVE));
-		return {
-			CURVE,
-			Fp,
-			Fn
-		};
-	}
-	/**
-	* @param randomSecretKey - Secret-key generator.
-	* @param getPublicKey - Public-key derivation helper.
-	* @returns Keypair generator.
-	* @example
-	* Build a `keygen()` helper from existing secret-key and public-key primitives.
-	*
-	* ```ts
-	* import { createKeygen } from '@noble/curves/abstract/curve.js';
-	* import { p256 } from '@noble/curves/nist.js';
-	* const keygen = createKeygen(p256.utils.randomSecretKey, p256.getPublicKey);
-	* const pair = keygen();
-	* ```
-	*/
-	function createKeygen(randomSecretKey, getPublicKey) {
-		return function keygen(seed) {
-			const secretKey = randomSecretKey(seed);
-			return {
-				secretKey,
-				publicKey: getPublicKey(secretKey)
-			};
-		};
-	}
-	var _0n$12, _1n$9, _4n$2, BLIND_BYTES, BLIND_BITS, FW_WINDOW, TABLE_BYTES_MAX, pointWindowSizes, ScalarMultiplier;
-	var init_curve = __esmMin((() => {
-		init_utils$1();
-		init_modular();
-		init_defineProperty();
-		init_objectSpread2();
-		_0n$12 = /* @__PURE__ */ BigInt(0);
-		_1n$9 = /* @__PURE__ */ BigInt(1);
-		_4n$2 = /* @__PURE__ */ BigInt(4);
-		BLIND_BYTES = 16;
-		BLIND_BITS = 128;
-		FW_WINDOW = 5;
-		TABLE_BYTES_MAX = /* @__PURE__ */ (() => 2 ** 31)();
-		pointWindowSizes = /* @__PURE__ */ new WeakMap();
-		ScalarMultiplier = class {
-			constructor(Point, randomBytes) {
-				_defineProperty(this, "Point", void 0);
-				_defineProperty(this, "BASE", void 0);
-				_defineProperty(this, "ZERO", void 0);
-				_defineProperty(this, "randomBytes", void 0);
-				_defineProperty(this, "wnafPrecomputes", /* @__PURE__ */ new WeakMap());
-				_defineProperty(this, "baseCanBeBlinded", void 0);
-				_defineProperty(this, "bits", void 0);
-				validatePointCons(Point);
-				this.randomBytes = probeRandomBytes(randomBytes, BLIND_BYTES);
-				this.Point = Point;
-				this.BASE = Point.BASE;
-				this.ZERO = Point.ZERO;
-				this.bits = Point.Fn.BITS;
-			}
-			/**
-			* Creates a signed fixed-window wNAF precomputation table: for every window w, the
-			* multiples `[1..2^(W−1)]⋅2^(w⋅W)⋅P`, flattened. All doublings are baked into the table,
-			* so cached multiplication is additions-only. `windows = ceil(bits/W) + 1`: the extra
-			* window absorbs the final carry of signed-digit recoding.
-			* For a 256-bit curve and W=6, the table is 44⋅32 = 1408 points.
-			* @param point - Point instance
-			* @param W - window size
-			* @param bits - scalar bitlength the table must cover
-			*/
-			buildWnafTable(point, W, bits) {
-				const windows = Math.ceil(bits / W) + 1;
-				const half = 2 ** (W - 1);
-				const comp = [];
-				let base = point;
-				for (let w = 0; w < windows; w++) {
-					let acc = base;
-					for (let i = 0; i < half; i++) {
-						comp.push(acc);
-						acc = acc.add(base);
-					}
-					base = comp[comp.length - 1].double();
-				}
-				return {
-					W,
-					bits,
-					windows,
-					comp
-				};
-			}
-			/**
-			* Implements ec multiplication using precomputed signed fixed-window wNAF tables.
-			* Constant-time: fixed window count with one table addition per window — zero digits feed
-			* the fake accumulator — and no doublings; the lookup scans the whole window slice.
-			* Scalar bounds are validated by the public entry points ({@link ScalarMultiplier.mulCT},
-			* {@link ScalarMultiplier.mulCTBlinded}, {@link ScalarMultiplier.mulUnsafe});
-			* signedWindowDigits throws if `n` exceeds the table.
-			* @returns real and fake (for const-time) points
-			*/
-			wnafCachedCT(precomputes, n) {
-				const { W, windows, comp } = precomputes;
-				const half = 2 ** (W - 1);
-				const digits = signedWindowDigits(n, W, windows);
-				let p = this.ZERO;
-				let f = this.BASE;
-				for (let w = 0; w < windows; w++) {
-					const digit = digits[w];
-					const start = w * half;
-					const idx = Math.abs(digit) - 1;
-					let sel = comp[start];
-					for (let i = 1; i < half; i++) sel = i === idx ? comp[start + i] : sel;
-					const neg = sel.negate();
-					if (digit === 0) f = f.add(comp[start]);
-					else p = p.add(digit < 0 ? neg : sel);
-				}
-				return {
-					p,
-					f
-				};
-			}
-			getWnafPrecomputes(W, point, bits, transform) {
-				let entries = this.wnafPrecomputes.get(point);
-				let comp = entries === null || entries === void 0 ? void 0 : entries.find((entry) => entry.W === W && entry.bits === bits);
-				if (!comp) {
-					comp = this.buildWnafTable(point, W, bits);
-					if (typeof transform === "function") comp = _objectSpread2(_objectSpread2({}, comp), {}, { comp: transform(comp.comp) });
-					if (!entries) {
-						entries = [];
-						this.wnafPrecomputes.set(point, entries);
-					}
-					entries.push(comp);
-				}
-				return comp;
-			}
-			assertPoint(point) {
-				if (!(point instanceof this.Point)) throw new TypeError("\"point\" expected Point instance, got type=" + typeof point);
-			}
-			validateMulInput(point, scalar) {
-				this.assertPoint(point);
-				if (!inRange(scalar, _1n$9, this.Point.Fn.ORDER)) throw new Error("invalid scalar");
-			}
-			runCT(point, n, bits, transform) {
-				const W = getWindowSize(point);
-				if (W === 1) return this.fixedWindowCT(point, n, bits);
-				return this.wnafCachedCT(this.getWnafPrecomputes(W, point, bits, transform), n);
-			}
-			mulCT(point, scalar, transform) {
-				this.validateMulInput(point, scalar);
-				return this.runCT(point, scalar, this.bits, transform);
-			}
-			mulCTBlinded(point, scalar, transform) {
-				this.validateMulInput(point, scalar);
-				if (this.randomBytes === void 0) throw new Error("randomBytes is required for scalar blinding");
-				const bits = this.Point.Fn.BITS + BLIND_BITS;
-				const blind = this.randomBytes(BLIND_BYTES);
-				if (!isBytes$3(blind) || blind.length !== BLIND_BYTES) throw new Error("randomBytes returned invalid byte array");
-				blind[0] = blind[0] & 63 | 128;
-				const n = scalar + bytesToNumberBE(blind) * this.Point.Fn.ORDER;
-				return this.runCT(point, n, bits, transform);
-			}
-			/**
-			* Constant-time multiplication `n*point` for an un-precomputed point, via a small fixed window.
-			* A cached wNAF table only pays off when reused; a flat 2^FW_WINDOW table (`size-1` adds) is
-			* far cheaper to build for a single use. The point-operation sequence is independent of `n`:
-			* build the table, then per window exactly FW_WINDOW doublings, a data-oblivious scan over
-			* every table entry, and one addition (adds the identity when the window digit is 0 — never
-			* skipped).
-			*
-			* `n` must be `< 2^bits`. Assumes complete addition (adding the identity costs the same as any
-			* add), which holds for the Weierstrass/Edwards point types used here. The table is left in
-			* projective form (no normalizeZ): normalizing this small a table costs more than the
-			* mixed-add savings it would buy for a single multiply.
-			* @returns real point `p`; `f` duplicates it only to match {@link wnafCachedCT}'s return shape
-			* (this path needs no fake accumulator — its op-count is already scalar-independent).
-			*/
-			fixedWindowCT(point, n, bits) {
-				const W = FW_WINDOW;
-				const size = 32;
-				const mask = bitMask(W);
-				const table = new Array(size);
-				table[0] = this.ZERO;
-				for (let i = 1; i < size; i++) table[i] = table[i - 1].add(point);
-				const windows = Math.ceil(bits / W);
-				let acc = this.ZERO;
-				for (let window = windows - 1; window >= 0; window--) {
-					if (window !== windows - 1) for (let d = 0; d < W; d++) acc = acc.double();
-					const digit = Number(n >> BigInt(window * W) & mask);
-					let sel = table[0];
-					for (let i = 1; i < size; i++) sel = i === digit ? table[i] : sel;
-					acc = acc.add(sel);
-				}
-				return {
-					p: acc,
-					f: acc
-				};
-			}
-			shouldBlind(point, cofactor) {
-				if (this.randomBytes === void 0) return false;
-				if (cofactor === _1n$9) return true;
-				if (point !== this.BASE) return false;
-				if (this.baseCanBeBlinded === void 0) this.baseCanBeBlinded = this.mulUnsafe(this.BASE, this.Point.Fn.ORDER).is0();
-				return this.baseCanBeBlinded;
-			}
-			mulSecret(point, scalar, cofactor, transform) {
-				return this.shouldBlind(point, cofactor) ? this.mulCTBlinded(point, scalar, transform) : this.mulCT(point, scalar, transform);
-			}
-			mulUnsafe(point, scalar, transform) {
-				this.assertPoint(point);
-				if (!isPosBig(scalar)) throw new Error("invalid scalar");
-				const W = getWindowSize(point);
-				if (W === 1 || scalar >= this.Point.Fn.ORDER) return mulAddUnsafe(this.Point, [point], [scalar], true);
-				const precomputes = this.getWnafPrecomputes(W, point, this.bits, transform);
-				return this.wnafCachedCT(precomputes, scalar).p;
-			}
-			setWindowSize(point, W) {
-				this.assertPoint(point);
-				validateW(W, this.bits);
-				validateTableBytes((Math.ceil((this.bits + BLIND_BITS) / W) + 1) * 2 ** (W - 1), this.Point.Fp.BYTES);
-				pointWindowSizes.set(point, W);
-				this.wnafPrecomputes.delete(point);
-			}
-			hasWindowSize(point) {
-				return getWindowSize(point) !== 1;
-			}
-		};
-	}));
 	// node_modules/.bun/@noble+curves@2.4.0/node_modules/@noble/curves/abstract/edwards.js
 	init_utils$1();
 	init_curve();
 	init_modular();
 	init_defineProperty();
 	/*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
-	var _0n$11 = /* @__PURE__ */ BigInt(0);
-	var _1n$8 = /* @__PURE__ */ BigInt(1);
-	var _2n$8 = /* @__PURE__ */ BigInt(2);
-	var _4n$1 = /* @__PURE__ */ BigInt(4);
+	var _0n$8 = /* @__PURE__ */ BigInt(0);
+	var _1n$7 = /* @__PURE__ */ BigInt(1);
+	var _2n$6 = /* @__PURE__ */ BigInt(2);
+	var _4n = /* @__PURE__ */ BigInt(4);
 	var _8n$3 = /* @__PURE__ */ BigInt(8);
 	function isEdValidXY(Fp, CURVE, x, y) {
 		const x2 = Fp.sqr(x);
@@ -9695,7 +11519,7 @@
 			randomBytes: "function"
 		});
 		const randomBytes = opts.randomBytes === void 0 ? randomBytes$1 : opts.randomBytes;
-		const MASK = _2n$8 << BigInt(Fp.BYTES * 8) - _1n$8;
+		const MASK = _2n$6 << BigInt(Fp.BYTES * 8) - _1n$7;
 		function isOdd(n) {
 			if (!Fp.isOdd) throw new Error("Field does not have .isOdd()");
 			return Fp.isOdd(n);
@@ -9709,7 +11533,7 @@
 			} catch (e) {
 				return {
 					isValid: false,
-					value: _0n$11
+					value: _0n$8
 				};
 			}
 		} : opts.uvRatio;
@@ -9720,7 +11544,7 @@
 		* Coordinates >= Fp.ORDER are allowed for zip215.
 		*/
 		function acoord(title, n, banZero = false) {
-			const min = banZero ? _1n$8 : _0n$11;
+			const min = banZero ? _1n$7 : _0n$8;
 			aInRange("coordinate " + title, n, min, MASK);
 			return n;
 		}
@@ -9763,7 +11587,7 @@
 				const lastByte = bytes[len - 1];
 				normed[len - 1] = lastByte & -129;
 				const y = bytesToNumberLE(normed);
-				aInRange("point.y", y, _0n$11, zip215 ? MASK : Fp.ORDER);
+				aInRange("point.y", y, _0n$8, zip215 ? MASK : Fp.ORDER);
 				const y2 = Fp.sqr(y);
 				const u = Fp.sub(y2, Fp.ONE);
 				const v = Fp.sub(Fp.mulN(d, y2), a);
@@ -9789,7 +11613,7 @@
 			}
 			precompute(windowSize = 6, isLazy = true) {
 				wnaf.setWindowSize(this, windowSize);
-				if (!isLazy) this.multiply(_2n$8);
+				if (!isLazy) this.multiply(_2n$6);
 				return this;
 			}
 			assertValidity() {
@@ -9829,7 +11653,7 @@
 				const { X: X1, Y: Y1, Z: Z1 } = this;
 				const A = Fp.sqr(X1);
 				const B = Fp.sqr(Y1);
-				const C = Fp.mul(Fp.sqr(Z1), _2n$8);
+				const C = Fp.mul(Fp.sqr(Z1), _2n$6);
 				const D = mulA(A);
 				const x1y1 = Fp.addN(X1, Y1);
 				const E = Fp.sub(Fp.subN(Fp.sqr(x1y1), A), B);
@@ -9872,8 +11696,8 @@
 			}
 			multiplyUnsafe(scalar) {
 				if (!Fn.isValid(scalar)) throw new RangeError("invalid scalar: expected 0 <= sc < curve.n");
-				if (scalar === _0n$11) return Point.ZERO;
-				if (this.is0() || scalar === _1n$8) return this;
+				if (scalar === _0n$8) return Point.ZERO;
+				if (this.is0() || scalar === _1n$7) return this;
 				return wnaf.mulUnsafe(this, scalar, normalize);
 			}
 			isSmallOrder() {
@@ -9903,9 +11727,9 @@
 				};
 			}
 			clearCofactor() {
-				if (cofactor === _1n$8) return this;
-				if (cofactor === _2n$8) return this.double();
-				if (cofactor === _4n$1) return this.double().double();
+				if (cofactor === _1n$7) return this;
+				if (cofactor === _2n$6) return this.double();
+				if (cofactor === _4n) return this.double().double();
 				if (cofactor === _8n$3) return this.double().double().double();
 				return this.multiplyUnsafe(cofactor);
 			}
@@ -10214,9 +12038,9 @@
 	init_modular();
 	init_objectSpread2();
 	/*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
-	var _0n$10 = /* @__PURE__ */ BigInt(0);
-	var _1n$7 = /* @__PURE__ */ BigInt(1);
-	var _2n$7 = /* @__PURE__ */ BigInt(2);
+	var _0n$7 = /* @__PURE__ */ BigInt(0);
+	var _1n$6 = /* @__PURE__ */ BigInt(1);
+	var _2n$5 = /* @__PURE__ */ BigInt(2);
 	/**
 	* Selector for cswap(): `P` to keep, `P + 1` to swap, chosen by the low bit of `swap`.
 	* Higher bits are ignored, and `swap` is passed in whole rather than as a {0n, 1n} bit on
@@ -10228,7 +12052,7 @@
 	* @returns `P` when the low bit is clear, `P + 1` when it is set.
 	*/
 	function cmask(P, swap) {
-		return P + swap - (swap >> _1n$7 << _1n$7);
+		return P + swap - (swap >> _1n$6 << _1n$6);
 	}
 	/**
 	* Swap two field elements when `mask` is `P + 1`, keep them when it is `P`:
@@ -10336,8 +12160,8 @@
 		const fieldLen = is25519 ? 32 : 56;
 		const Gu = is25519 ? BigInt(9) : BigInt(5);
 		const a24 = is25519 ? BigInt(121665) : BigInt(39081);
-		const minScalar = is25519 ? _2n$7 ** BigInt(254) : _2n$7 ** BigInt(447);
-		const maxScalar = minScalar + (is25519 ? BigInt(8) * (_2n$7 ** BigInt(251) - _1n$7) : BigInt(4) * (_2n$7 ** BigInt(445) - _1n$7)) + _1n$7;
+		const minScalar = is25519 ? _2n$5 ** BigInt(254) : _2n$5 ** BigInt(447);
+		const maxScalar = minScalar + (is25519 ? BigInt(8) * (_2n$5 ** BigInt(251) - _1n$6) : BigInt(4) * (_2n$5 ** BigInt(445) - _1n$6)) + _1n$6;
 		const modP = (n) => mod(n, P);
 		const GuBytes = encodeU(Gu);
 		function encodeU(u) {
@@ -10364,21 +12188,21 @@
 		* cofactor with those same doublings over 200k random u: no sixth value exists.
 		*/
 		const lowOrderU = new Set(is25519 ? [
-			_0n$10,
-			_1n$7,
-			P - _1n$7,
+			_0n$7,
+			_1n$6,
+			P - _1n$6,
 			BigInt("325606250916557431795983626356110631294008115727848805560023387167927233504"),
 			BigInt("39382357235489614581723060781553021112529911719440698176882885853963445705823")
 		] : [
-			_0n$10,
-			_1n$7,
-			P - _1n$7
+			_0n$7,
+			_1n$6,
+			P - _1n$6
 		]);
 		function scalarMult(scalar, u) {
 			const pointU = decodeU(u);
 			if (lowOrderU.has(pointU)) throw new Error("invalid private or public key received");
 			const pu = montgomeryLadder(pointU, decodeScalar(scalar));
-			if (pu === _0n$10) throw new Error("invalid private or public key received");
+			if (pu === _0n$7) throw new Error("invalid private or public key received");
 			return encodeU(pu);
 		}
 		function scalarMultBase(scalar) {
@@ -10386,7 +12210,7 @@
 			const k = decodeScalar(scalar);
 			aInRange("scalar", k, minScalar, maxScalar);
 			const pu = modP(mulBaseHook(k));
-			if (pu === _0n$10) throw new Error("invalid private or public key received");
+			if (pu === _0n$7) throw new Error("invalid private or public key received");
 			return encodeU(pu);
 		}
 		const getPublicKey = scalarMultBase;
@@ -10398,16 +12222,16 @@
 		* @returns resulting Montgomery u coordinate for the selected curve
 		*/
 		function montgomeryLadder(u, scalar) {
-			aInRange("u", u, _0n$10, P);
+			aInRange("u", u, _0n$7, P);
 			aInRange("scalar", scalar, minScalar, maxScalar);
 			const k = scalar;
 			const x_1 = u;
-			let x_2 = _1n$7;
-			let z_2 = _0n$10;
+			let x_2 = _1n$6;
+			let z_2 = _0n$7;
 			let x_3 = u;
-			let z_3 = _1n$7;
-			const kx = k ^ k >> _1n$7;
-			for (let t = BigInt(montgomeryBits - 1); t >= _0n$10; t--) {
+			let z_3 = _1n$6;
+			const kx = k ^ k >> _1n$6;
+			for (let t = BigInt(montgomeryBits - 1); t >= _0n$7; t--) {
 				const mask = cmask(P, kx >> t);
 				({x_2, x_3} = swap(mask, x_2, x_3));
 				({x_2: z_2, x_3: z_3} = swap(mask, z_2, z_3));
@@ -10465,10 +12289,10 @@
 	init_defineProperty();
 	var _RistrettoPoint2;
 	/*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
-	var _0n$9 = /* @__PURE__ */ BigInt(0);
-	var _1n$6 = /* @__PURE__ */ BigInt(1);
-	var _2n$6 = /* @__PURE__ */ BigInt(2);
-	var _3n$1 = /* @__PURE__ */ BigInt(3);
+	var _0n$6 = /* @__PURE__ */ BigInt(0);
+	var _1n$5 = /* @__PURE__ */ BigInt(1);
+	var _2n$4 = /* @__PURE__ */ BigInt(2);
+	var _3n = /* @__PURE__ */ BigInt(3);
 	var _5n = /* @__PURE__ */ BigInt(5);
 	var _8n$2 = /* @__PURE__ */ BigInt(8);
 	var ed25519_CURVE_p = /* @__PURE__ */ BigInt("0x7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffed");
@@ -10485,13 +12309,13 @@
 		const _10n = BigInt(10), _20n = BigInt(20), _40n = BigInt(40), _80n = BigInt(80);
 		const P = ed25519_CURVE_p;
 		const b2 = x * x % P * x % P;
-		const b5 = pow2(pow2(b2, _2n$6, P) * b2 % P, _1n$6, P) * x % P;
+		const b5 = pow2(pow2(b2, _2n$4, P) * b2 % P, _1n$5, P) * x % P;
 		const b10 = pow2(b5, _5n, P) * b5 % P;
 		const b20 = pow2(b10, _10n, P) * b10 % P;
 		const b40 = pow2(b20, _20n, P) * b20 % P;
 		const b80 = pow2(b40, _40n, P) * b40 % P;
 		return {
-			pow_p_5_8: pow2(pow2(pow2(pow2(b80, _80n, P) * b80 % P, _80n, P) * b80 % P, _10n, P) * b10 % P, _2n$6, P) * x % P,
+			pow_p_5_8: pow2(pow2(pow2(pow2(b80, _80n, P) * b80 % P, _80n, P) * b80 % P, _10n, P) * b10 % P, _2n$4, P) * x % P,
 			b2
 		};
 	}
@@ -10525,14 +12349,14 @@
 	var Fp$1 = /* @__PURE__ */ (() => ed25519_Point.Fp)();
 	function toMontgomery(point) {
 		const { y } = point;
-		return Fp$1.toBytes(Fp$1.div(_1n$6 + y, _1n$6 - y));
+		return Fp$1.toBytes(Fp$1.div(_1n$5 + y, _1n$5 - y));
 	}
 	function toMontgomerySecret(secretKey) {
 		const size = ed25519_Point.Fp.BYTES;
 		abytes$2(secretKey, size);
 		return adjustScalarBytes(sha512(secretKey.subarray(0, size))).subarray(0, size);
 	}
-	var Fn$3 = /* @__PURE__ */ (() => ed25519_Point.Fn)();
+	var Fn$2 = /* @__PURE__ */ (() => ed25519_Point.Fn)();
 	function ed(opts) {
 		return eddsa(ed25519_Point, sha512, Object.assign({
 			adjustScalarBytes,
@@ -10579,7 +12403,7 @@
 		const P = ed25519_CURVE_p;
 		const powPminus2 = (x) => {
 			const { pow_p_5_8, b2 } = ed25519_pow_2_252_3(x);
-			return mod(pow2(pow_p_5_8, _3n$1, P) * b2, P);
+			return mod(pow2(pow_p_5_8, _3n, P) * b2, P);
 		};
 		return montgomery({
 			P,
@@ -10588,7 +12412,7 @@
 			adjustScalarBytes,
 			scalarMultBase: (k) => {
 				const kn = mod(k, ed25519_Point.Fn.ORDER);
-				if (kn === _0n$9) return _0n$9;
+				if (kn === _0n$6) return _0n$6;
 				const p = ed25519_Point.BASE.multiply(kn);
 				return mod((p.Z + p.Y) * powPminus2(mod(p.Z - p.Y, P)), P);
 			}
@@ -10596,7 +12420,7 @@
 	})();
 	var SQRT_M1 = ED25519_SQRT_M1;
 	var INVSQRT_A_MINUS_D = /* @__PURE__ */ BigInt("54469307008909316920995813868745141605393597292927456921205312896311721017578");
-	var invertSqrt = (number) => uvRatio(_1n$6, number);
+	var invertSqrt = (number) => uvRatio(_1n$5, number);
 	var MAX_255B = /* @__PURE__ */ BigInt("0x7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff");
 	var bytes255ToNumberLE = (bytes) => Fp$1.create(bytesToNumberLE(bytes) & MAX_255B);
 	/**
@@ -10633,8 +12457,8 @@
 			const s = bytes255ToNumberLE(bytes);
 			if (!equalBytes$9(Fp$1.toBytes(s), bytes) || Fp$1.isOdd(s)) throw new Error("invalid ristretto255 encoding 1");
 			const s2 = Fp$1.sqr(s);
-			const u1 = Fp$1.add(_1n$6, Fp$1.mulN(a, s2));
-			const u2 = Fp$1.sub(_1n$6, Fp$1.mulN(a, s2));
+			const u1 = Fp$1.add(_1n$5, Fp$1.mulN(a, s2));
+			const u2 = Fp$1.sub(_1n$5, Fp$1.mulN(a, s2));
 			const u1_2 = Fp$1.sqr(u1);
 			const u2_2 = Fp$1.sqr(u2);
 			const v = Fp$1.sub(Fp$1.mulN(Fp$1.mulN(a, d), u1_2), u2_2);
@@ -10709,9 +12533,10 @@
 		return Fp$1;
 	})());
 	_defineProperty(_RistrettoPoint, "Fn", /* @__PURE__ */ (() => {
-		return Fn$3;
+		return Fn$2;
 	})());
 	// packages/wallet-kernel/src/vault/header-codec.ts
+	init_base();
 	/**
 	* The strict-JSON helpers every vault header parser shares. Public headers are stored as raw JSON
 	* text and enter the envelope AAD verbatim, so encoders fix the key order and parsers are strict:
@@ -10802,9 +12627,16 @@
 			address: header.address,
 			createdAt: header.createdAt
 		});
-		return JSON.stringify(_objectSpread2(_objectSpread2({
+		if ("origin" in header) return JSON.stringify(_objectSpread2(_objectSpread2({
 			walletId: header.walletId,
 			origin: header.origin,
+			words: header.words
+		}, header.passphrase === true ? { passphrase: true } : {}), {}, {
+			backup: header.backup,
+			createdAt: header.createdAt
+		}));
+		return JSON.stringify(_objectSpread2(_objectSpread2({
+			walletId: header.walletId,
 			words: header.words
 		}, header.passphrase === true ? { passphrase: true } : {}), {}, {
 			backup: header.backup,
@@ -10844,6 +12676,36 @@
 			walletId: asWalletId(object["walletId"]),
 			origin,
 			words: asWords(object["words"])
+		}, flagged ? { passphrase: true } : {}), {}, {
+			backup,
+			createdAt: asCreatedAt(object["createdAt"])
+		});
+	}
+	function asSlip39Words(value) {
+		if (value !== 20 && value !== 33) throw headerFailure();
+		return value;
+	}
+	function parseSlip39Header(text) {
+		const object = headerObject(text);
+		const flagged = Object.hasOwn(object, "passphrase");
+		expectKeys(object, flagged ? [
+			"walletId",
+			"words",
+			"passphrase",
+			"backup",
+			"createdAt"
+		] : [
+			"walletId",
+			"words",
+			"backup",
+			"createdAt"
+		]);
+		const { backup } = object;
+		if (backup !== "none" && backup !== "shares") throw headerFailure();
+		if (flagged && object["passphrase"] !== true) throw headerFailure();
+		return _objectSpread2(_objectSpread2({
+			walletId: asWalletId(object["walletId"]),
+			words: asSlip39Words(object["words"])
 		}, flagged ? { passphrase: true } : {}), {}, {
 			backup,
 			createdAt: asCreatedAt(object["createdAt"])
@@ -11950,6 +13812,68 @@
 			wipe$1(plaintext);
 		}
 	}
+	var SLIP39_KIND = "slip39";
+	function slip39Size(words) {
+		return 4 + 2 * (words === 20 ? 16 : 32);
+	}
+	/** The `slip39` record payload for a new wallet. Consumes nothing. */
+	function slip39SecretPlaintext(secret) {
+		const n = secret.ms.length;
+		const plaintext = new Uint8Array(4 + 2 * n);
+		plaintext[0] = secret.identifier >>> 8;
+		plaintext[1] = secret.identifier & 255;
+		plaintext[2] = secret.extendable ? 1 : 0;
+		plaintext[3] = secret.iterationExponent;
+		plaintext.set(secret.ms, 4);
+		plaintext.set(secret.ems, 4 + n);
+		return plaintext;
+	}
+	/**
+	* Splits a `slip39` record's plaintext at the header's word count; an exact-length violation or an
+	* out-of-range field (identifier ≥ 0x8000, extendable not 0|1, exponent beyond 4 bits, MS not n) is
+	* `integrity`. Copies — the caller wipes `plaintext` and both parts.
+	*/
+	function splitSlip39Secret(header, plaintext) {
+		var _plaintext$, _plaintext$2, _plaintext$3, _plaintext$4;
+		const n = header.words === 20 ? 16 : 32;
+		if (plaintext.length !== slip39Size(header.words)) throw new KernelError("integrity", "wallet record does not match its header");
+		const identifier = ((_plaintext$ = plaintext[0]) !== null && _plaintext$ !== void 0 ? _plaintext$ : 0) << 8 | ((_plaintext$2 = plaintext[1]) !== null && _plaintext$2 !== void 0 ? _plaintext$2 : 0);
+		const extendableByte = (_plaintext$3 = plaintext[2]) !== null && _plaintext$3 !== void 0 ? _plaintext$3 : 0;
+		const iterationExponent = (_plaintext$4 = plaintext[3]) !== null && _plaintext$4 !== void 0 ? _plaintext$4 : 0;
+		if (identifier >= 32768 || extendableByte !== 0 && extendableByte !== 1 || iterationExponent > 15) throw new KernelError("integrity", "wallet record does not match its header");
+		return {
+			identifier,
+			extendable: extendableByte === 1,
+			iterationExponent,
+			ms: plaintext.slice(4, 4 + n),
+			ems: plaintext.slice(4 + n)
+		};
+	}
+	/**
+	* The only way to read a `slip39` record: opens it and splits it with {@link splitSlip39Secret}. The
+	* caller wipes both buffers.
+	*/
+	function openSlip39Secret(dek, record) {
+		const header = parseSlip39Header(record.header);
+		const plaintext = openRecord(dek, record);
+		try {
+			return splitSlip39Secret(header, plaintext);
+		} finally {
+			wipe$1(plaintext);
+		}
+	}
+	/** The `VaultWalletInfo` a slip39 record's public header reports. */
+	function slip39WalletInfo(header) {
+		return {
+			custody: "vault",
+			walletId: header.walletId,
+			origin: "slip39",
+			words: header.words,
+			backup: header.backup,
+			passphrase: header.passphrase === true,
+			createdAt: header.createdAt
+		};
+	}
 	function findRecord(image, kind, id) {
 		const record = image.records.find((r) => r.kind === kind && r.id === id);
 		if (record === void 0) throw new KernelError("not-found", "record not found");
@@ -11957,17 +13881,24 @@
 	}
 	/** Record kinds whose wallets sign outside the vault (a device or qntx cards) — they hold no seed. */
 	var EXTERNAL_CUSTODY_KINDS = /* @__PURE__ */ new Set(["hardware-wallet", CARD_WALLET_KIND]);
+	/** The record kinds of wallets whose seed the vault seals. */
+	var SEED_WALLET_KINDS = /* @__PURE__ */ new Set(["entropy", SLIP39_KIND]);
+	function isSeedWalletKind(kind) {
+		return SEED_WALLET_KINDS.has(kind);
+	}
 	/**
-	* The `entropy` record for `walletId`, or the reason there is none: `unsupported` when the id names
-	* an externally signed wallet (its record exists but seals no seed) and `not-found` otherwise.
+	* The seed record for `walletId`, or the reason there is none: `unsupported` when the id names an
+	* externally signed wallet (its record exists but seals no seed) and `not-found` otherwise.
 	*/
 	function findSeedWallet(image, walletId) {
 		if (image.records.some((r) => EXTERNAL_CUSTODY_KINDS.has(r.kind) && r.id === walletId)) throw new KernelError("unsupported", "this wallet is signed outside the vault");
-		return findRecord(image, "entropy", walletId);
+		const record = image.records.find((r) => SEED_WALLET_KINDS.has(r.kind) && r.id === walletId);
+		if (record === void 0) throw new KernelError("not-found", "record not found");
+		return record;
 	}
 	/** The wallet record for `walletId` under any custody — `wallet.delete` accepts them all. */
 	function findWalletRecord(image, walletId) {
-		return image.records.find((r) => (r.kind === "entropy" || EXTERNAL_CUSTODY_KINDS.has(r.kind)) && r.id === walletId);
+		return image.records.find((r) => (SEED_WALLET_KINDS.has(r.kind) || EXTERNAL_CUSTODY_KINDS.has(r.kind)) && r.id === walletId);
 	}
 	/**
 	* Ops that establish the vault in one atomic `init` commit, rejected by `conflict` if the store is
@@ -12031,1663 +13962,6 @@
 			createdAt: header.createdAt
 		};
 	}
-	// node_modules/.bun/@noble+curves@2.4.0/node_modules/@noble/curves/abstract/der.js
-	var _0n$8, DERErr, _DER, DER;
-	var init_der = __esmMin((() => {
-		init_utils$1();
-		_0n$8 = /* @__PURE__ */ BigInt(0);
-		DERErr = class extends Error {
-			constructor(m = "") {
-				/*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
-				super(m);
-			}
-		};
-		_DER = {
-			Err: DERErr,
-			_tlv: {
-				encode: (tag, data) => {
-					const { Err: E } = _DER;
-					asafenumber(tag, "tag");
-					if (tag < 0 || tag > 255) throw new E("tlv.encode: wrong tag");
-					astring$2(data, "data");
-					if (data.length & 1) throw new E("tlv.encode: unpadded data");
-					const dataLen = data.length / 2;
-					const len = numberToHexUnpadded(dataLen);
-					if (len.length / 2 & 128) throw new E("tlv.encode: long form length too big");
-					const lenLen = dataLen > 127 ? numberToHexUnpadded(len.length / 2 | 128) : "";
-					return numberToHexUnpadded(tag) + lenLen + len + data;
-				},
-				decode(tag, data) {
-					const { Err: E } = _DER;
-					data = abytes(data, void 0, "DER data");
-					let pos = 0;
-					if (tag < 0 || tag > 255) throw new E("tlv.decode: wrong tag");
-					if (data.length < 2 || data[pos++] !== tag) throw new E("tlv.decode: wrong tlv");
-					const first = data[pos++];
-					const isLong = !!(first & 128);
-					let length = 0;
-					if (!isLong) length = first;
-					else {
-						const lenLen = first & 127;
-						if (!lenLen) throw new E("tlv.decode(long): indefinite length not supported");
-						if (lenLen > 4) throw new E("tlv.decode(long): byte length is too big");
-						const lengthBytes = data.subarray(pos, pos + lenLen);
-						if (lengthBytes.length !== lenLen) throw new E("tlv.decode: length bytes not complete");
-						if (lengthBytes[0] === 0) throw new E("tlv.decode(long): zero leftmost byte");
-						for (const b of lengthBytes) length = length << 8 | b;
-						pos += lenLen;
-						if (length < 128) throw new E("tlv.decode(long): not minimal encoding");
-					}
-					const v = data.subarray(pos, pos + length);
-					if (v.length !== length) throw new E("tlv.decode: wrong value length");
-					return {
-						v,
-						l: data.subarray(pos + length)
-					};
-				}
-			},
-			_int: {
-				encode(num) {
-					const { Err: E } = _DER;
-					abignumber(num);
-					if (num < _0n$8) throw new E("integer: negative integers are not allowed");
-					let hex = numberToHexUnpadded(num);
-					if (Number.parseInt(hex[0], 16) & 8) hex = "00" + hex;
-					if (hex.length & 1) throw new E("unexpected DER parsing assertion: unpadded hex");
-					return hex;
-				},
-				decode(data) {
-					const { Err: E } = _DER;
-					if (data.length < 1) throw new E("invalid signature integer: empty");
-					if (data[0] & 128) throw new E("invalid signature integer: negative");
-					if (data.length > 1 && data[0] === 0 && !(data[1] & 128)) throw new E("invalid signature integer: unnecessary leading zero");
-					return bytesToNumberBE(data);
-				}
-			},
-			toSig(bytes, maxScalarBytes) {
-				const { Err: E, _int: int, _tlv: tlv } = _DER;
-				if (maxScalarBytes !== void 0) {
-					asafenumber(maxScalarBytes, "maxScalarBytes");
-					if (maxScalarBytes < 1) throw new E("invalid signature: maxScalarBytes must be positive");
-				}
-				const data = abytes(bytes, void 0, "signature");
-				const { v: seqBytes, l: seqLeftBytes } = tlv.decode(48, data);
-				if (seqLeftBytes.length) throw new E("invalid signature: left bytes after parsing");
-				const { v: rBytes, l: rLeftBytes } = tlv.decode(2, seqBytes);
-				const { v: sBytes, l: sLeftBytes } = tlv.decode(2, rLeftBytes);
-				if (sLeftBytes.length) throw new E("invalid signature: left bytes after parsing");
-				if (maxScalarBytes !== void 0 && (rBytes.length > maxScalarBytes || sBytes.length > maxScalarBytes)) throw new E("invalid signature: integer too large");
-				return {
-					r: int.decode(rBytes),
-					s: int.decode(sBytes)
-				};
-			},
-			hexFromSig(sig) {
-				const { _tlv: tlv, _int: int } = _DER;
-				validateObject$1(sig, {
-					r: "bigint",
-					s: "bigint"
-				}, {}, "sig");
-				const seq = tlv.encode(2, int.encode(sig.r)) + tlv.encode(2, int.encode(sig.s));
-				return tlv.encode(48, seq);
-			}
-		};
-		DER = /* @__PURE__ */ (() => {
-			Object.freeze(_DER._tlv);
-			Object.freeze(_DER._int);
-			return Object.freeze(_DER);
-		})();
-	}));
-	// node_modules/.bun/@noble+curves@2.4.0/node_modules/@noble/curves/abstract/weierstrass.js
-	/*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
-	/** Splits scalar for GLV endomorphism. */
-	function _splitEndoScalar(k, basis, n) {
-		aInRange("scalar", k, _0n$7, n);
-		const [[a1, b1], [a2, b2]] = basis;
-		const c1 = divNearest(b2 * k, n);
-		const c2 = divNearest(-b1 * k, n);
-		let k1 = k - c1 * a1 - c2 * a2;
-		let k2 = -c1 * b1 - c2 * b2;
-		const k1neg = k1 < _0n$7;
-		const k2neg = k2 < _0n$7;
-		if (k1neg) k1 = -k1;
-		if (k2neg) k2 = -k2;
-		const MAX_NUM = bitMask(Math.ceil(bitLen(n) / 2)) + _1n$5;
-		if (k1 < _0n$7 || k1 >= MAX_NUM || k2 < _0n$7 || k2 >= MAX_NUM) throw new Error("splitScalar (endomorphism): failed for k");
-		return {
-			k1neg,
-			k1,
-			k2neg,
-			k2
-		};
-	}
-	function validateSigFormat(format) {
-		if (![
-			"compact",
-			"recovered",
-			"der"
-		].includes(format)) throw new Error("Signature format must be \"compact\", \"recovered\", or \"der\"");
-		return format;
-	}
-	function validateSigOpts(opts, def) {
-		validateObject$1(opts);
-		const optsn = {};
-		for (let optName of Object.keys(def)) optsn[optName] = opts[optName] === void 0 ? def[optName] : opts[optName];
-		abool(optsn.lowS, "lowS");
-		abool(optsn.prehash, "prehash");
-		if (optsn.format !== void 0) validateSigFormat(optsn.format);
-		return optsn;
-	}
-	/**
-	* Creates weierstrass Point constructor, based on specified curve options.
-	*
-	* See {@link WeierstrassOpts}.
-	* @param params - Curve parameters. See {@link WeierstrassOpts}.
-	* @param extraOpts - Optional helpers and overrides. See {@link WeierstrassExtraOpts}.
-	* @returns Weierstrass point constructor.
-	* @throws If the curve parameters, overrides, or point codecs are invalid. {@link Error}
-	*
-	* @example
-	* Construct a point type from explicit Weierstrass curve parameters.
-	*
-	* ```js
-	* const opts = {
-	*   p: 0xfffffffffffffffffffffffffffffffeffffac73n,
-	*   n: 0x100000000000000000001b8fa16dfab9aca16b6b3n,
-	*   h: 1n,
-	*   a: 0n,
-	*   b: 7n,
-	*   Gx: 0x3b4c382ce37aa192a4019e763036f4f5dd4d7ebbn,
-	*   Gy: 0x938cf935318fdced6bc28286531733c3f03c4feen,
-	* };
-	* const secp160k1_Point = weierstrass(opts);
-	* ```
-	*/
-	function weierstrass(params, extraOpts = {}) {
-		var _Point;
-		const validated = createCurveFields("weierstrass", params, extraOpts);
-		const Fp = validated.Fp;
-		const Fn = validated.Fn;
-		let CURVE = validated.CURVE;
-		const { h: cofactor, n: CURVE_ORDER } = CURVE;
-		validateObject$1(extraOpts, {}, {
-			allowInfinityPoint: "boolean",
-			clearCofactor: "function",
-			isTorsionFree: "function",
-			fromBytes: "function",
-			toBytes: "function",
-			endo: "object",
-			randomBytes: "function"
-		});
-		const { endo: endoOpts, allowInfinityPoint, clearCofactor, isTorsionFree, fromBytes, toBytes } = extraOpts;
-		const randomBytes = extraOpts.randomBytes === void 0 ? randomBytes$1 : extraOpts.randomBytes;
-		if (endoOpts) {
-			if (!Fp.is0(CURVE.a) || typeof endoOpts.beta !== "bigint" || !Array.isArray(endoOpts.basises)) throw new Error("invalid endo: expected \"beta\": bigint and \"basises\": array");
-		}
-		const endo = endoOpts ? {
-			beta: endoOpts.beta,
-			basises: endoOpts.basises.map((basis) => [...basis])
-		} : void 0;
-		const lengths = getWLengths(Fp, Fn);
-		function assertCompressionIsSupported() {
-			if (!Fp.isOdd) throw new Error("compression is not supported: Field does not have .isOdd()");
-		}
-		function pointToBytes(_c, point, isCompressed) {
-			if (point.is0()) {
-				if (!allowInfinityPoint) throw new Error("bad point: ZERO");
-				return Uint8Array.of(0);
-			}
-			const { x, y } = point.toAffine();
-			const bx = Fp.toBytes(x);
-			abool(isCompressed, "isCompressed");
-			if (isCompressed) {
-				assertCompressionIsSupported();
-				const hasEvenY = !Fp.isOdd(y);
-				return concatBytes$2(pprefix(hasEvenY), bx);
-			} else return concatBytes$2(Uint8Array.of(4), bx, Fp.toBytes(y));
-		}
-		function pointFromBytes(bytes) {
-			abytes(bytes, void 0, "Point");
-			const { publicKey: comp, publicKeyUncompressed: uncomp } = lengths;
-			const length = bytes.length;
-			const head = bytes[0];
-			const tail = bytes.subarray(1);
-			if (allowInfinityPoint && length === 1 && head === 0) return {
-				x: Fp.ZERO,
-				y: Fp.ZERO
-			};
-			if (length === comp && (head === 2 || head === 3)) {
-				const x = Fp.fromBytes(tail);
-				if (!Fp.isValid(x)) throw new Error("bad point: is not on curve, wrong x");
-				const y2 = weierstrassEquation(x);
-				let y;
-				try {
-					y = Fp.sqrt(y2);
-				} catch (sqrtError) {
-					const err = sqrtError instanceof Error ? ": " + sqrtError.message : "";
-					throw new Error("bad point: is not on curve, sqrt error" + err);
-				}
-				assertCompressionIsSupported();
-				const evenY = Fp.isOdd(y);
-				if ((head & 1) === 1 !== evenY) y = Fp.neg(y);
-				return {
-					x,
-					y
-				};
-			} else if (length === uncomp && head === 4) {
-				const L = Fp.BYTES;
-				const x = Fp.fromBytes(tail.subarray(0, L));
-				const y = Fp.fromBytes(tail.subarray(L, L * 2));
-				if (!isValidXY(x, y)) throw new Error("bad point: is not on curve");
-				return {
-					x,
-					y
-				};
-			} else throw new Error(`bad point: got length ${length}, expected compressed=${comp} or uncompressed=${uncomp}`);
-		}
-		const encodePoint = toBytes === void 0 ? pointToBytes : toBytes;
-		const decodePoint = fromBytes === void 0 ? pointFromBytes : fromBytes;
-		const b3 = Fp.mul(CURVE.b, _3n);
-		const mulA = Fp.is0(CURVE.a) ? (_) => Fp.ZERO : (x) => Fp.mul(CURVE.a, x);
-		function weierstrassEquation(x) {
-			const x2 = Fp.sqr(x);
-			const x3 = Fp.mul(x2, x);
-			return Fp.add(Fp.add(x3, Fp.mul(x, CURVE.a)), CURVE.b);
-		}
-		/** Checks whether equation holds for given x, y: y² == x³ + ax + b */
-		function isValidXY(x, y) {
-			const left = Fp.sqr(y);
-			const right = weierstrassEquation(x);
-			return Fp.eql(left, right);
-		}
-		if (!isValidXY(CURVE.Gx, CURVE.Gy)) throw new Error("bad curve params: generator point");
-		const _4a3 = Fp.mul(Fp.pow(CURVE.a, _3n), _4n);
-		const _27b2 = Fp.mul(Fp.sqr(CURVE.b), BigInt(27));
-		if (Fp.is0(Fp.add(_4a3, _27b2))) throw new Error("bad curve params: a or b");
-		/** Asserts coordinate is valid: 0 <= n < Fp.ORDER. */
-		function acoord(title, n, banZero = false) {
-			if (!Fp.isValid(n) || banZero && Fp.is0(n)) throw new Error(`bad point coordinate ${title}`);
-			return typeof n === "object" && n !== null ? Fp.create(n) : n;
-		}
-		function aprjpoint(other) {
-			if (!(other instanceof Point)) throw new Error("Weierstrass Point expected");
-		}
-		function splitEndoScalarN(k) {
-			if (!endo || !endo.basises) throw new Error("no endo");
-			return _splitEndoScalar(k, endo.basises, Fn.ORDER);
-		}
-		/**
-		* Appends a (point, scalar) pair to the inputs of a vartime wNAF walk
-		* ({@link mulAddUnsafe}). With GLV endomorphism the scalar is split into two half-width
-		* pairs against P and ψ(P) = (β⋅x, y), halving the walk's shared doubling chain;
-		* split signs fold into the points.
-		*/
-		function pushWnafPair(points, scalars, p, k) {
-			if (!Fn.isValid(k)) throw new RangeError("invalid scalar: out of range");
-			if (endo) {
-				const { k1neg, k1, k2neg, k2 } = splitEndoScalarN(k);
-				const psi = new Point(Fp.mul(p.X, endo.beta), p.Y, p.Z);
-				points.push(k1neg ? p.negate() : p, k2neg ? psi.negate() : psi);
-				scalars.push(k1, k2);
-			} else {
-				points.push(p);
-				scalars.push(k);
-			}
-		}
-		const validityCache = /* @__PURE__ */ new WeakSet();
-		/**
-		* Projective Point works in 3d / projective (homogeneous) coordinates:(X, Y, Z) ∋ (x=X/Z, y=Y/Z).
-		* Default Point works in 2d / affine coordinates: (x, y).
-		* We're doing calculations in projective, because its operations don't require costly inversion.
-		*/
-		class Point {
-			/** Does NOT validate if the point is valid. Use `.assertValidity()`. */
-			constructor(X, Y, Z) {
-				_defineProperty(this, "X", void 0);
-				_defineProperty(this, "Y", void 0);
-				_defineProperty(this, "Z", void 0);
-				this.X = acoord("x", X);
-				this.Y = acoord("y", Y, true);
-				this.Z = acoord("z", Z);
-				Object.freeze(this);
-			}
-			static CURVE() {
-				return CURVE;
-			}
-			/** Does NOT validate if the point is valid. Use `.assertValidity()`. */
-			static fromAffine(p) {
-				const { x, y } = p || {};
-				if (!p || !Fp.isValid(x) || !Fp.isValid(y)) throw new Error("invalid affine point");
-				if (p instanceof Point) throw new Error("projective point not allowed");
-				if (Fp.is0(x) && Fp.is0(y)) return Point.ZERO;
-				return new Point(x, y, Fp.ONE);
-			}
-			static fromBytes(bytes) {
-				const P = Point.fromAffine(decodePoint(abytes(bytes, void 0, "point")));
-				P.assertValidity();
-				return P;
-			}
-			static fromHex(hex) {
-				return Point.fromBytes(hexToBytes$3(hex));
-			}
-			get x() {
-				return this.toAffine().x;
-			}
-			get y() {
-				return this.toAffine().y;
-			}
-			/**
-			* @param isLazy - true will defer table computation until the first multiplication
-			*/
-			precompute(windowSize = 6, isLazy = true) {
-				wnaf.setWindowSize(this, windowSize);
-				if (!isLazy) this.multiply(_3n);
-				return this;
-			}
-			/** A point on curve is valid if it conforms to equation. */
-			assertValidity() {
-				const p = this;
-				if (p.is0()) {
-					if (allowInfinityPoint && Fp.is0(p.X) && Fp.eql(p.Y, Fp.ONE) && Fp.is0(p.Z)) return;
-					throw new Error("bad point: ZERO");
-				}
-				if (validityCache.has(p)) return;
-				const { x, y } = p.toAffine();
-				if (!Fp.isValid(x) || !Fp.isValid(y)) throw new Error("bad point: x or y not field elements");
-				if (!isValidXY(x, y)) throw new Error("bad point: equation left != right");
-				if (!p.isTorsionFree()) throw new Error("bad point: not in prime-order subgroup");
-				validityCache.add(p);
-			}
-			hasEvenY() {
-				const { y } = this.toAffine();
-				if (!Fp.isOdd) throw new Error("Field doesn't support isOdd");
-				return !Fp.isOdd(y);
-			}
-			/** Compare one point to another. */
-			equals(other) {
-				aprjpoint(other);
-				const { X: X1, Y: Y1, Z: Z1 } = this;
-				const { X: X2, Y: Y2, Z: Z2 } = other;
-				const U1 = Fp.eql(Fp.mul(X1, Z2), Fp.mul(X2, Z1));
-				const U2 = Fp.eql(Fp.mul(Y1, Z2), Fp.mul(Y2, Z1));
-				return U1 && U2;
-			}
-			/** Flips point to one corresponding to (x, -y) in Affine coordinates. */
-			negate() {
-				return new Point(this.X, Fp.neg(this.Y), this.Z);
-			}
-			double() {
-				const { X: X1, Y: Y1, Z: Z1 } = this;
-				let X3 = Fp.ZERO, Y3 = Fp.ZERO, Z3 = Fp.ZERO;
-				let t0 = Fp.mul(X1, X1);
-				let t1 = Fp.mul(Y1, Y1);
-				let t2 = Fp.mul(Z1, Z1);
-				let t3 = Fp.mul(X1, Y1);
-				t3 = Fp.add(t3, t3);
-				Z3 = Fp.mul(X1, Z1);
-				Z3 = Fp.add(Z3, Z3);
-				X3 = mulA(Z3);
-				Y3 = Fp.mul(b3, t2);
-				Y3 = Fp.add(X3, Y3);
-				X3 = Fp.sub(t1, Y3);
-				Y3 = Fp.add(t1, Y3);
-				Y3 = Fp.mul(X3, Y3);
-				X3 = Fp.mul(t3, X3);
-				Z3 = Fp.mul(b3, Z3);
-				t2 = mulA(t2);
-				t3 = Fp.sub(t0, t2);
-				t3 = mulA(t3);
-				t3 = Fp.add(t3, Z3);
-				Z3 = Fp.add(t0, t0);
-				t0 = Fp.add(Z3, t0);
-				t0 = Fp.add(t0, t2);
-				t0 = Fp.mul(t0, t3);
-				Y3 = Fp.add(Y3, t0);
-				t2 = Fp.mul(Y1, Z1);
-				t2 = Fp.add(t2, t2);
-				t0 = Fp.mul(t2, t3);
-				X3 = Fp.sub(X3, t0);
-				Z3 = Fp.mul(t2, t1);
-				Z3 = Fp.add(Z3, Z3);
-				Z3 = Fp.add(Z3, Z3);
-				return new Point(X3, Y3, Z3);
-			}
-			add(other) {
-				aprjpoint(other);
-				const { X: X1, Y: Y1, Z: Z1 } = this;
-				const { X: X2, Y: Y2, Z: Z2 } = other;
-				let X3 = Fp.ZERO, Y3 = Fp.ZERO, Z3 = Fp.ZERO;
-				let t0 = Fp.mul(X1, X2);
-				let t1 = Fp.mul(Y1, Y2);
-				let t2 = Fp.mul(Z1, Z2);
-				let t3 = Fp.add(X1, Y1);
-				let t4 = Fp.add(X2, Y2);
-				t3 = Fp.mul(t3, t4);
-				t4 = Fp.add(t0, t1);
-				t3 = Fp.sub(t3, t4);
-				t4 = Fp.add(X1, Z1);
-				let t5 = Fp.add(X2, Z2);
-				t4 = Fp.mul(t4, t5);
-				t5 = Fp.add(t0, t2);
-				t4 = Fp.sub(t4, t5);
-				t5 = Fp.add(Y1, Z1);
-				X3 = Fp.add(Y2, Z2);
-				t5 = Fp.mul(t5, X3);
-				X3 = Fp.add(t1, t2);
-				t5 = Fp.sub(t5, X3);
-				Z3 = mulA(t4);
-				X3 = Fp.mul(b3, t2);
-				Z3 = Fp.add(X3, Z3);
-				X3 = Fp.sub(t1, Z3);
-				Z3 = Fp.add(t1, Z3);
-				Y3 = Fp.mul(X3, Z3);
-				t1 = Fp.add(t0, t0);
-				t1 = Fp.add(t1, t0);
-				t2 = mulA(t2);
-				t4 = Fp.mul(b3, t4);
-				t1 = Fp.add(t1, t2);
-				t2 = Fp.sub(t0, t2);
-				t2 = mulA(t2);
-				t4 = Fp.add(t4, t2);
-				t0 = Fp.mul(t1, t4);
-				Y3 = Fp.add(Y3, t0);
-				t0 = Fp.mul(t5, t4);
-				X3 = Fp.mul(t3, X3);
-				X3 = Fp.sub(X3, t0);
-				t0 = Fp.mul(t3, t1);
-				Z3 = Fp.mul(t5, Z3);
-				Z3 = Fp.add(Z3, t0);
-				return new Point(X3, Y3, Z3);
-			}
-			subtract(other) {
-				aprjpoint(other);
-				return this.add(other.negate());
-			}
-			is0() {
-				return this.equals(Point.ZERO);
-			}
-			/**
-			* Constant time multiplication.
-			* Uses precomputed tables (signed fixed-window wNAF) when available.
-			* Uses scalar blinding and avoids endomorphism splitting in the secret-scalar path.
-			* @param scalar - by which the point would be multiplied
-			* @returns New point
-			*/
-			multiply(scalar) {
-				if (!Fn.isValidNot0(scalar)) throw new RangeError("invalid scalar: out of range");
-				const { p, f } = wnaf.mulSecret(this, scalar, cofactor, normalize);
-				return normalize([p, f])[0];
-			}
-			/**
-			* Non-constant-time multiplication. Uses width-4 wNAF with GLV endomorphism splitting
-			* when available (two half-width scalars sharing one halved doubling chain).
-			* It's faster, but should only be used when you don't care about
-			* an exposed secret key e.g. sig verification, which works over *public* keys.
-			*/
-			multiplyUnsafe(scalar) {
-				const p = this;
-				const sc = scalar;
-				if (!Fn.isValid(sc)) throw new RangeError("invalid scalar: out of range");
-				if (sc === _0n$7 || p.is0()) return Point.ZERO;
-				if (sc === _1n$5) return p;
-				if (wnaf.hasWindowSize(this)) return wnaf.mulUnsafe(p, sc, normalize);
-				const points = [];
-				const scalars = [];
-				pushWnafPair(points, scalars, p, sc);
-				return mulAddUnsafe(Point, points, scalars);
-			}
-			/**
-			* Non-constant-time double-scalar multiplication `a⋅this + b⋅other` (Strauss–Shamir).
-			* Both walks share one doubling chain via {@link mulAddUnsafe}, and GLV endomorphism
-			* (when available) halves the chain again by splitting each scalar into two half-width
-			* parts. Used by ECDSA verification and public-key recovery for `R = u1⋅G + u2⋅P`.
-			* Only for public scalars.
-			*/
-			mulAddUnsafe(a, other, b) {
-				aprjpoint(other);
-				const points = [];
-				const scalars = [];
-				pushWnafPair(points, scalars, this, a);
-				pushWnafPair(points, scalars, other, b);
-				return mulAddUnsafe(Point, points, scalars);
-			}
-			/**
-			* Converts Projective point to affine (x, y) coordinates.
-			* (X, Y, Z) ∋ (x=X/Z, y=Y/Z).
-			* @param invertedZ - Z^-1 (inverted zero) - optional, precomputation is useful for invertBatch
-			*/
-			toAffine(invertedZ) {
-				const p = this;
-				let iz = invertedZ;
-				if (iz != null && !Fp.isValid(iz)) throw new RangeError("\"invertedZ\" expected valid field element");
-				const { X, Y, Z } = p;
-				if (Fp.eql(Z, Fp.ONE)) return {
-					x: X,
-					y: Y
-				};
-				const is0 = p.is0();
-				if (iz == null) iz = is0 ? Fp.ONE : Fp.inv(Z);
-				const x = Fp.mul(X, iz);
-				const y = Fp.mul(Y, iz);
-				const zz = Fp.mul(Z, iz);
-				if (is0) return {
-					x: Fp.ZERO,
-					y: Fp.ZERO
-				};
-				if (!Fp.eql(zz, Fp.ONE)) throw new Error("invZ was invalid");
-				return {
-					x,
-					y
-				};
-			}
-			/**
-			* Checks whether Point is free of torsion elements (is in prime subgroup).
-			* Always torsion-free for cofactor=1 curves.
-			*/
-			isTorsionFree() {
-				if (cofactor === _1n$5) return true;
-				if (isTorsionFree) return isTorsionFree(Point, this);
-				return wnaf.mulUnsafe(this, CURVE_ORDER).is0();
-			}
-			clearCofactor() {
-				if (cofactor === _1n$5) return this;
-				if (clearCofactor) return clearCofactor(Point, this);
-				return this.multiplyUnsafe(cofactor);
-			}
-			isSmallOrder() {
-				if (cofactor === _1n$5) return this.is0();
-				return this.clearCofactor().is0();
-			}
-			toBytes(isCompressed = true) {
-				abool(isCompressed, "isCompressed");
-				this.assertValidity();
-				return encodePoint(Point, this, isCompressed);
-			}
-			toHex(isCompressed = true) {
-				return bytesToHex$4(this.toBytes(isCompressed));
-			}
-			toString() {
-				return `<Point ${this.is0() ? "ZERO" : this.toHex()}>`;
-			}
-		}
-		_Point = Point;
-		_defineProperty(Point, "BASE", new _Point(CURVE.Gx, CURVE.Gy, Fp.ONE));
-		_defineProperty(Point, "ZERO", new _Point(Fp.ZERO, Fp.ONE, Fp.ZERO));
-		_defineProperty(Point, "Fp", Fp);
-		_defineProperty(Point, "Fn", Fn);
-		const normalize = (points) => normalizeZ(Point, points);
-		const wnaf = new ScalarMultiplier(Point, randomBytes);
-		if (wnaf.bits >= 6) Point.BASE.precompute(6);
-		Object.freeze(Point.prototype);
-		Object.freeze(Point);
-		return Point;
-	}
-	function pprefix(hasEvenY) {
-		return Uint8Array.of(hasEvenY ? 2 : 3);
-	}
-	function getWLengths(Fp, Fn) {
-		return {
-			secretKey: Fn.BYTES,
-			publicKey: 1 + Fp.BYTES,
-			publicKeyUncompressed: 1 + 2 * Fp.BYTES,
-			publicKeyHasPrefix: true,
-			signature: 2 * Fn.BYTES
-		};
-	}
-	/**
-	* Sometimes users only need getPublicKey, getSharedSecret, and secret key handling.
-	* This helper ensures no signature functionality is present. Less code, smaller bundle size.
-	* @param Point - Weierstrass point constructor.
-	* @param ecdhOpts - Optional randomness helpers:
-	*   - `randomBytes` (optional): Optional RNG override.
-	* @returns ECDH helper namespace.
-	* @example
-	* Sometimes users only need getPublicKey, getSharedSecret, and secret key handling.
-	*
-	* ```ts
-	* import { ecdh } from '@noble/curves/abstract/weierstrass.js';
-	* import { p256 } from '@noble/curves/nist.js';
-	* const dh = ecdh(p256.Point);
-	* const alice = dh.keygen();
-	* const shared = dh.getSharedSecret(alice.secretKey, alice.publicKey);
-	* ```
-	*/
-	function ecdh(Point, ecdhOpts = {}) {
-		validatePointCons(Point);
-		const { Fn } = Point;
-		const randomBytes_ = ecdhOpts.randomBytes === void 0 ? randomBytes$1 : ecdhOpts.randomBytes;
-		const lengths = Object.assign(getWLengths(Point.Fp, Fn), { seed: Math.max(getMinHashLength(Fn.ORDER), 16) });
-		function isValidSecretKey(secretKey) {
-			try {
-				const num = Fn.fromBytes(secretKey);
-				return Fn.isValidNot0(num);
-			} catch (error) {
-				return false;
-			}
-		}
-		function isValidPublicKey(publicKey, isCompressed) {
-			const { publicKey: comp, publicKeyUncompressed } = lengths;
-			try {
-				const l = publicKey.length;
-				if (isCompressed === true && l !== comp) return false;
-				if (isCompressed === false && l !== publicKeyUncompressed) return false;
-				return !Point.fromBytes(publicKey).is0();
-			} catch (error) {
-				return false;
-			}
-		}
-		/**
-		* Produces cryptographically secure secret key from random of size
-		* (groupLen + ceil(groupLen / 2)) with modulo bias being negligible.
-		*/
-		function randomSecretKey(seed) {
-			seed = seed === void 0 ? randomBytes_(lengths.seed) : seed;
-			return mapHashToField(abytes(seed, lengths.seed, "seed"), Fn.ORDER);
-		}
-		/**
-		* Computes public key for a secret key. Checks for validity of the secret key.
-		* @param isCompressed - whether to return compact (default), or full key
-		* @returns Public key, full when isCompressed=false; short when isCompressed=true
-		*/
-		function getPublicKey(secretKey, isCompressed = true) {
-			return Point.BASE.multiply(Fn.fromBytes(secretKey)).toBytes(isCompressed);
-		}
-		/**
-		* Quick and dirty check for item being public key. Does not validate hex, or being on-curve.
-		*/
-		function isProbPub(item) {
-			const { secretKey, publicKey, publicKeyUncompressed } = lengths;
-			const allowedLengths = Fn._lengths;
-			if (!isBytes$3(item)) return void 0;
-			const l = abytes(item, void 0, "key").length;
-			const isPub = l === publicKey || l === publicKeyUncompressed;
-			const isSec = l === secretKey || !!(allowedLengths === null || allowedLengths === void 0 ? void 0 : allowedLengths.includes(l));
-			if (isPub && isSec) return void 0;
-			return isPub;
-		}
-		/**
-		* ECDH (Elliptic Curve Diffie Hellman).
-		* Computes encoded shared point from secret key A and public key B.
-		* Checks: 1) secret key validity 2) shared key is on-curve.
-		* Does NOT hash the result or expose the SEC 1 x-coordinate-only `z`.
-		* Returns the encoded shared point on purpose: callers that need `x_P`
-		* can derive it from the encoded point, but `x_P` alone cannot recover the
-		* point/parity back.
-		* This helper only exposes the fully validated public-key path, not cofactor DH.
-		* @param isCompressed - whether to return compact (default), or full key
-		* @returns shared point encoding
-		*/
-		function getSharedSecret(secretKeyA, publicKeyB, isCompressed = true) {
-			if (isProbPub(secretKeyA) === true) throw new Error("first arg must be private key");
-			if (isProbPub(publicKeyB) === false) throw new Error("second arg must be public key");
-			const s = Fn.fromBytes(secretKeyA);
-			const b = Point.fromBytes(publicKeyB);
-			if (b.is0()) throw new Error("invalid public key: point at infinity");
-			return b.multiply(s).toBytes(isCompressed);
-		}
-		const utils = {
-			isValidSecretKey,
-			isValidPublicKey,
-			randomSecretKey
-		};
-		const keygen = createKeygen(randomSecretKey, getPublicKey);
-		Object.freeze(utils);
-		Object.freeze(lengths);
-		return Object.freeze({
-			getPublicKey,
-			getSharedSecret,
-			keygen,
-			Point,
-			utils,
-			lengths
-		});
-	}
-	/**
-	* Creates ECDSA signing interface for given elliptic curve `Point` and `hash` function.
-	*
-	* @param Point - created using {@link weierstrass} function
-	* @param hash - used for 1) message prehash-ing 2) k generation in `sign`, using hmac_drbg(hash)
-	* @param ecdsaOpts - rarely needed, see {@link ECDSAOpts}:
-	*   - `lowS`: Default low-S policy.
-	*   - `hmac`: HMAC implementation used by RFC6979 DRBG.
-	*   - `randomBytes`: Optional RNG override.
-	*   - `bits2int`: Optional hash-to-int conversion override.
-	*   - `bits2int_modN`: Optional hash-to-int-mod-n conversion override.
-	*
-	* @returns ECDSA helper namespace.
-	* @example
-	* Create an ECDSA signer/verifier bundle for one curve implementation.
-	*
-	* ```ts
-	* import { ecdsa } from '@noble/curves/abstract/weierstrass.js';
-	* import { p256 } from '@noble/curves/nist.js';
-	* import { sha256 } from '@noble/hashes/sha2.js';
-	* const p256ecdsa = ecdsa(p256.Point, sha256);
-	* const { secretKey, publicKey } = p256ecdsa.keygen();
-	* const msg = new TextEncoder().encode('hello noble');
-	* const sig = p256ecdsa.sign(msg, secretKey);
-	* const isValid = p256ecdsa.verify(sig, msg, publicKey);
-	* ```
-	*/
-	function ecdsa$3(Point, hash, ecdsaOpts = {}) {
-		validatePointCons(Point);
-		const hash_ = hash;
-		ahash(hash_);
-		validateObject$1(ecdsaOpts, {}, {
-			hmac: "function",
-			lowS: "boolean",
-			randomBytes: "function",
-			bits2int: "function",
-			bits2int_modN: "function"
-		});
-		const opts = Object.assign({}, ecdsaOpts);
-		const randomBytes = opts.randomBytes === void 0 ? randomBytes$1 : opts.randomBytes;
-		const hmac$1 = opts.hmac === void 0 ? (key, msg) => hmac(hash_, key, msg) : opts.hmac;
-		const { Fp, Fn } = Point;
-		const { ORDER: CURVE_ORDER, BITS: fnBits } = Fn;
-		const blindLength = getMinHashLength(CURVE_ORDER);
-		const csprng = probeRandomBytes(randomBytes, blindLength);
-		const { keygen, getPublicKey, getSharedSecret, utils, lengths } = ecdh(Point, opts);
-		const defaultSigOpts = {
-			prehash: true,
-			lowS: typeof opts.lowS === "boolean" ? opts.lowS : true,
-			format: "compact",
-			extraEntropy: false
-		};
-		const hasLargeRecoveryLifts = CURVE_ORDER * _2n$5 + _1n$5 < Fp.ORDER;
-		function isBiggerThanHalfOrder(number) {
-			return number > CURVE_ORDER >> _1n$5;
-		}
-		function validateRS(title, num) {
-			if (!Fn.isValidNot0(num)) throw new Error(`invalid signature ${title}: out of range 1..Point.Fn.ORDER`);
-			return num;
-		}
-		function assertFieldSignIsSupported() {
-			if (!Fp.isOdd) throw new Error("Field doesn't support isOdd");
-		}
-		function getRecoveryBit(x, y, r) {
-			assertFieldSignIsSupported();
-			return (x === r ? 0 : 2) | Number(Fp.isOdd(y));
-		}
-		function assertRecoverableCurve() {
-			if (hasLargeRecoveryLifts) throw new Error("\"recovered\" sig type is not supported for cofactor >2 curves");
-		}
-		function validateSigLength(bytes, format) {
-			validateSigFormat(format);
-			const size = lengths.signature;
-			const sizer = format === "compact" ? size : format === "recovered" ? size + 1 : void 0;
-			return abytes(bytes, sizer);
-		}
-		/**
-		* ECDSA signature with its (r, s) properties. Supports compact, recovered & DER representations.
-		*/
-		class Signature {
-			constructor(r, s, recovery) {
-				_defineProperty(this, "r", void 0);
-				_defineProperty(this, "s", void 0);
-				_defineProperty(this, "recovery", void 0);
-				this.r = validateRS("r", r);
-				this.s = validateRS("s", s);
-				if (recovery != null) {
-					assertRecoverableCurve();
-					if (![
-						0,
-						1,
-						2,
-						3
-					].includes(recovery)) throw new Error("invalid recovery id");
-					this.recovery = recovery;
-				}
-				Object.freeze(this);
-			}
-			static fromBytes(bytes, format = defaultSigOpts.format) {
-				validateSigLength(bytes, format);
-				let recid;
-				if (format === "der") {
-					if (bytes.length > 2 * Fn.BYTES + 16) throw new DER.Err("invalid signature: DER signature too long");
-					const { r, s } = DER.toSig(abytes(bytes), Fn.BYTES + 1);
-					return new Signature(r, s);
-				}
-				if (format === "recovered") {
-					recid = bytes[0];
-					format = "compact";
-					bytes = bytes.subarray(1);
-				}
-				const L = lengths.signature / 2;
-				const r = bytes.subarray(0, L);
-				const s = bytes.subarray(L, L * 2);
-				return new Signature(Fn.fromBytes(r), Fn.fromBytes(s), recid);
-			}
-			static fromHex(hex, format) {
-				return this.fromBytes(hexToBytes$3(hex), format);
-			}
-			assertRecovery() {
-				const { recovery } = this;
-				if (recovery == null) throw new Error("invalid recovery id: must be present");
-				return recovery;
-			}
-			addRecoveryBit(recovery) {
-				return new Signature(this.r, this.s, recovery);
-			}
-			recoverPublicKey(messageHash) {
-				const { r, s } = this;
-				const recovery = this.assertRecovery();
-				const radj = recovery === 2 || recovery === 3 ? r + CURVE_ORDER : r;
-				if (!Fp.isValid(radj)) throw new Error("invalid recovery id: sig.r+curve.n != R.x");
-				const x = Fp.toBytes(radj);
-				const R = Point.fromBytes(concatBytes$2(pprefix((recovery & 1) === 0), x));
-				const ir = Fn.inv(radj);
-				const h = bits2int_modN(abytes(messageHash, void 0, "msgHash"));
-				const u1 = Fn.create(-h * ir);
-				const u2 = Fn.create(s * ir);
-				const Q = Point.BASE.mulAddUnsafe(u1, R, u2);
-				if (Q.is0()) throw new Error("invalid recovery: point at infinify");
-				Q.assertValidity();
-				return Q;
-			}
-			hasHighS() {
-				return isBiggerThanHalfOrder(this.s);
-			}
-			toBytes(format = defaultSigOpts.format) {
-				validateSigFormat(format);
-				if (format === "der") return hexToBytes$3(DER.hexFromSig(this));
-				const { r, s } = this;
-				const rb = Fn.toBytes(r);
-				const sb = Fn.toBytes(s);
-				if (format === "recovered") {
-					assertRecoverableCurve();
-					return concatBytes$2(Uint8Array.of(this.assertRecovery()), rb, sb);
-				}
-				return concatBytes$2(rb, sb);
-			}
-			toHex(format) {
-				return bytesToHex$4(this.toBytes(format));
-			}
-		}
-		Object.freeze(Signature.prototype);
-		Object.freeze(Signature);
-		const bits2int = opts.bits2int === void 0 ? function bits2int_def(bytes) {
-			if (bytes.length > 8192) throw new Error("input is too large");
-			const num = bytesToNumberBE(bytes);
-			const delta = bytes.length * 8 - fnBits;
-			return delta > 0 ? num >> BigInt(delta) : num;
-		} : opts.bits2int;
-		const bits2int_modN = opts.bits2int_modN === void 0 ? function bits2int_modN_def(bytes) {
-			return Fn.create(bits2int(bytes));
-		} : opts.bits2int_modN;
-		const ORDER_MASK = bitMask(fnBits);
-		/** Converts to bytes. Checks if num in `[0..ORDER_MASK-1]` e.g.: `[0..2^256-1]`. */
-		function int2octets(num) {
-			aInRange("num < 2^" + fnBits, num, _0n$7, ORDER_MASK);
-			return Fn.toBytes(num);
-		}
-		function validateMsgAndHash(message, prehash) {
-			abytes(message, void 0, "message");
-			return prehash ? abytes(hash_(message), void 0, "prehashed message") : message;
-		}
-		/**
-		* Steps A, D of RFC6979 3.2.
-		* Creates RFC6979 seed; converts msg/privKey to numbers.
-		* Used only in sign, not in verify.
-		*
-		* Warning: we cannot assume here that message has same amount of bytes as curve order,
-		* this will be invalid at least for P521. Also it can be bigger for P224 + SHA256.
-		*/
-		function prepSig(message, secretKey, opts) {
-			const { lowS, prehash, extraEntropy } = validateSigOpts(opts, defaultSigOpts);
-			message = validateMsgAndHash(message, prehash);
-			const h1int = bits2int_modN(message);
-			const d = Fn.fromBytes(secretKey);
-			if (!Fn.isValidNot0(d)) throw new Error("invalid private key");
-			const seedArgs = [int2octets(d), int2octets(h1int)];
-			if (extraEntropy != null && extraEntropy !== false) {
-				const e = extraEntropy === true ? randomBytes(lengths.secretKey) : extraEntropy;
-				seedArgs.push(abytes(e, void 0, "extraEntropy"));
-			}
-			const seed = concatBytes$2(...seedArgs);
-			const m = h1int;
-			function k2sig(kBytes) {
-				const k = bits2int(kBytes);
-				if (!Fn.isValidNot0(k)) return;
-				const q = Point.BASE.multiply(k).toAffine();
-				const r = Fn.create(q.x);
-				if (r === _0n$7) return;
-				let s;
-				if (csprng !== void 0) {
-					const b = bytesToNumberBE(mapHashToField(csprng(blindLength), CURVE_ORDER));
-					const ibk = Fn.inv(Fn.mul(b, k));
-					const bm = Fn.mul(b, m);
-					const bd = Fn.mul(b, d);
-					s = Fn.create(ibk * Fn.create(bm + bd * r));
-				} else {
-					const ik = invertCt(k, CURVE_ORDER);
-					s = Fn.create(ik * Fn.create(m + r * d));
-				}
-				if (s === _0n$7) return;
-				let recovery = getRecoveryBit(q.x, q.y, r);
-				let normS = s;
-				if (lowS && isBiggerThanHalfOrder(s)) {
-					normS = Fn.neg(s);
-					recovery ^= 1;
-				}
-				return new Signature(r, normS, hasLargeRecoveryLifts ? void 0 : recovery);
-			}
-			return {
-				seed,
-				k2sig
-			};
-		}
-		/**
-		* Signs a message or message hash with a secret key.
-		* With the default `prehash: true`, raw message bytes are hashed internally;
-		* only `{ prehash: false }` expects a caller-supplied digest.
-		*
-		* ```
-		* sign(m, d) where
-		*   k = rfc6979_hmac_drbg(m, d)
-		*   (x, y) = G × k
-		*   r = x mod n
-		*   s = (m + dr) / k mod n
-		* ```
-		*/
-		function sign(message, secretKey, opts = {}) {
-			const { seed, k2sig } = prepSig(message, secretKey, opts);
-			return createHmacDrbg(hash_.outputLen, Fn.BYTES, hmac$1)(seed, k2sig).toBytes(opts.format);
-		}
-		/**
-		* Verifies a signature against message and public key.
-		* Rejects lowS signatures by default: see {@link ECDSAVerifyOpts}.
-		* Implements section 4.1.4 from https://www.secg.org/sec1-v2.pdf:
-		*
-		* ```
-		* verify(r, s, h, P) where
-		*   u1 = hs^-1 mod n
-		*   u2 = rs^-1 mod n
-		*   R = u1⋅G + u2⋅P
-		*   mod(R.x, n) == r
-		* ```
-		*/
-		function verify(signature, message, publicKey, opts = {}) {
-			const { lowS, prehash, format } = validateSigOpts(opts, defaultSigOpts);
-			publicKey = abytes(publicKey, void 0, "publicKey");
-			message = validateMsgAndHash(message, prehash);
-			if (!isBytes$3(signature)) {
-				const end = signature instanceof Signature ? ", use sig.toBytes()" : "";
-				throw new Error("verify expects Uint8Array signature" + end);
-			}
-			validateSigLength(signature, format);
-			try {
-				const sig = Signature.fromBytes(signature, format);
-				const P = Point.fromBytes(publicKey);
-				if (P.is0()) return false;
-				if (lowS && sig.hasHighS()) return false;
-				const { r, s } = sig;
-				const h = bits2int_modN(message);
-				const is = Fn.inv(s);
-				const u1 = Fn.create(h * is);
-				const u2 = Fn.create(r * is);
-				const R = Point.BASE.mulAddUnsafe(u1, P, u2);
-				if (R.is0()) return false;
-				const q = R.toAffine();
-				if (Fn.create(q.x) !== r) return false;
-				if (format === "recovered" && sig.recovery !== getRecoveryBit(q.x, q.y, r)) return false;
-				return true;
-			} catch (e) {
-				return false;
-			}
-		}
-		function recoverPublicKey(signature, message, opts = {}) {
-			const { prehash } = validateSigOpts(opts, defaultSigOpts);
-			message = validateMsgAndHash(message, prehash);
-			return Signature.fromBytes(signature, "recovered").recoverPublicKey(message).toBytes();
-		}
-		return Object.freeze({
-			keygen,
-			getPublicKey,
-			getSharedSecret,
-			utils,
-			lengths,
-			Point,
-			sign,
-			verify,
-			recoverPublicKey,
-			Signature,
-			hash: hash_
-		});
-	}
-	var divNearest, _0n$7, _1n$5, _2n$5, _3n, _4n;
-	var init_weierstrass = __esmMin((() => {
-		init_hmac();
-		init_utils$2();
-		init_utils$1();
-		init_curve();
-		init_der();
-		init_modular();
-		init_defineProperty();
-		divNearest = (num, den) => (num + (num >= 0 ? den : -den) / _2n$5) / den;
-		_0n$7 = /* @__PURE__ */ BigInt(0);
-		_1n$5 = /* @__PURE__ */ BigInt(1);
-		_2n$5 = /* @__PURE__ */ BigInt(2);
-		_3n = /* @__PURE__ */ BigInt(3);
-		_4n = /* @__PURE__ */ BigInt(4);
-	}));
-	// node_modules/.bun/@noble+curves@2.4.0/node_modules/@noble/curves/secp256k1.js
-	/*! noble-curves - MIT License (c) 2022 Paul Miller (paulmillr.com) */
-	/**
-	* √n = n^((p+1)/4) for fields p = 3 mod 4. We unwrap the loop and multiply bit-by-bit.
-	* (P+1n/4n).toString(2) would produce bits [223x 1, 0, 22x 1, 4x 0, 11, 00]
-	*/
-	function sqrtMod(y) {
-		const P = secp256k1_CURVE.p;
-		const _3n = BigInt(3), _6n = BigInt(6), _11n = BigInt(11), _22n = BigInt(22);
-		const _23n = BigInt(23), _44n = BigInt(44), _88n = BigInt(88);
-		const b2 = y * y * y % P;
-		const b3 = b2 * b2 * y % P;
-		const b11 = pow2(pow2(pow2(b3, _3n, P) * b3 % P, _3n, P) * b3 % P, _2n$4, P) * b2 % P;
-		const b22 = pow2(b11, _11n, P) * b11 % P;
-		const b44 = pow2(b22, _22n, P) * b22 % P;
-		const b88 = pow2(b44, _44n, P) * b44 % P;
-		const root = pow2(pow2(pow2(pow2(pow2(pow2(b88, _88n, P) * b88 % P, _44n, P) * b44 % P, _3n, P) * b3 % P, _23n, P) * b22 % P, _6n, P) * b2 % P, _2n$4, P);
-		if (!Fpk1.eql(Fpk1.sqr(root), y)) throw new Error("Cannot find square root");
-		return root;
-	}
-	function taggedHash(tag, ...messages) {
-		let tagP = TAGGED_HASH_PREFIXES[tag];
-		if (tagP === void 0) {
-			const tagH = sha256$1(asciiToBytes(tag));
-			tagP = concatBytes$2(tagH, tagH);
-			TAGGED_HASH_PREFIXES[tag] = tagP;
-		}
-		return sha256$1(concatBytes$2(tagP, ...messages));
-	}
-	function schnorrGetExtPubKey(priv) {
-		const { Fn, BASE } = Pointk1;
-		const d_ = Fn.fromBytes(abytes(priv, 32, "secretKey"));
-		const affine = BASE.multiply(d_).toAffine();
-		return {
-			scalar: hasEven$1(affine.y) ? d_ : Fn.neg(d_),
-			bytes: affineXToBytes(affine)
-		};
-	}
-	/**
-	* lift_x from BIP340. Convert 32-byte x coordinate to elliptic curve point.
-	* @returns valid point checked for being on-curve
-	*/
-	function lift_x(x) {
-		const Fp = Fpk1;
-		if (!Fp.isValidNot0(x)) throw new Error("invalid x: Fail if x ≥ p");
-		const xx = Fp.sqr(x);
-		const c = Fp.add(Fp.mulN(xx, x), BigInt(7));
-		let y = Fp.sqrt(c);
-		if (!hasEven$1(y)) y = Fp.neg(y);
-		const p = Pointk1.fromAffine({
-			x,
-			y
-		});
-		p.assertValidity();
-		return p;
-	}
-	/** Create tagged hash, convert it to bigint, reduce modulo-n. */
-	function challenge(...args) {
-		return Pointk1.Fn.create(num(taggedHash("BIP0340/challenge", ...args)));
-	}
-	/** Schnorr public key is just `x` coordinate of Point as per BIP340. */
-	function schnorrGetPublicKey(secretKey) {
-		return schnorrGetExtPubKey(secretKey).bytes;
-	}
-	/**
-	* Creates Schnorr signature as per BIP340. Verifies itself before returning anything.
-	* `auxRand` is optional and is not the sole source of `k` generation: bad CSPRNG output will not
-	* be catastrophic, but BIP-340 still recommends fresh auxiliary randomness when available to harden
-	* deterministic signing against side-channel and fault-injection attacks.
-	*/
-	function schnorrSign(message, secretKey, auxRand = randomBytes$2(32)) {
-		const { Fn, BASE } = Pointk1;
-		const m = copyBytes$1(abytes(message, void 0, "message"));
-		const { bytes: px, scalar: d } = schnorrGetExtPubKey(secretKey);
-		const a = abytes(auxRand, 32, "auxRand");
-		const rand = taggedHash("BIP0340/nonce", Fn.toBytes(d ^ num(taggedHash("BIP0340/aux", a))), px, m);
-		const k_ = Fn.create(num(rand));
-		if (k_ === _0n$6) throw new Error("sign failed: k is zero");
-		const affine = BASE.multiply(k_).toAffine();
-		const k = hasEven$1(affine.y) ? k_ : Fn.neg(k_);
-		const rx = affineXToBytes(affine);
-		const e = challenge(rx, px, m);
-		const sig = /* @__PURE__ */ new Uint8Array(64);
-		sig.set(rx, 0);
-		sig.set(Fn.toBytes(Fn.create(k + e * d)), 32);
-		if (!schnorrVerify(sig, m, px)) throw new Error("sign: Invalid signature produced");
-		return sig;
-	}
-	/**
-	* Verifies Schnorr signature.
-	* Will swallow errors & return false except for initial type validation of arguments.
-	*/
-	function schnorrVerify(signature, message, publicKey) {
-		const { Fp, Fn, BASE } = Pointk1;
-		const sig = abytes(signature, 64, "signature");
-		const m = abytes(message, void 0, "message");
-		const pub = abytes(publicKey, 32, "publicKey");
-		try {
-			const P = lift_x(num(pub));
-			const rBytes = sig.subarray(0, 32);
-			const r = num(rBytes);
-			if (!Fp.isValidNot0(r)) return false;
-			const s = num(sig.subarray(32, 64));
-			if (!Fn.isValidNot0(s)) return false;
-			const e = challenge(rBytes, pointToBytes(P), m);
-			const R = BASE.mulAddUnsafe(s, P, Fn.neg(e));
-			const { x, y } = R.toAffine();
-			if (R.is0() || !hasEven$1(y) || !Fp.eql(x, r)) return false;
-			return true;
-		} catch (error) {
-			return false;
-		}
-	}
-	var secp256k1_CURVE, secp256k1_ENDO, _0n$6, _2n$4, Fpk1, Pointk1, secp256k1, TAGGED_HASH_PREFIXES, pointToBytes, affineXToBytes, hasEven$1, num, schnorr;
-	var init_secp256k1 = __esmMin((() => {
-		init_sha2();
-		init_utils$2();
-		init_curve();
-		init_modular();
-		init_weierstrass();
-		init_utils$1();
-		secp256k1_CURVE = {
-			p: BigInt("0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2f"),
-			n: BigInt("0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141"),
-			h: BigInt(1),
-			a: BigInt(0),
-			b: BigInt(7),
-			Gx: BigInt("0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"),
-			Gy: BigInt("0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8")
-		};
-		secp256k1_ENDO = {
-			beta: BigInt("0x7ae96a2b657c07106e64479eac3434e99cf0497512f58995c1396c28719501ee"),
-			basises: [[BigInt("0x3086d221a7d46bcde86c90e49284eb15"), -BigInt("0xe4437ed6010e88286f547fa90abfe4c3")], [BigInt("0x114ca50f7a8e2f3f657c1108d9d44cfd8"), BigInt("0x3086d221a7d46bcde86c90e49284eb15")]]
-		};
-		_0n$6 = /* @__PURE__ */ BigInt(0);
-		_2n$4 = /* @__PURE__ */ BigInt(2);
-		Fpk1 = /* @__PURE__ */ Field(secp256k1_CURVE.p, { sqrt: sqrtMod });
-		Pointk1 = /* @__PURE__ */ weierstrass(secp256k1_CURVE, {
-			Fp: Fpk1,
-			endo: secp256k1_ENDO
-		});
-		secp256k1 = /* @__PURE__ */ ecdsa$3(Pointk1, sha256$1);
-		TAGGED_HASH_PREFIXES = Object.create(null);
-		pointToBytes = (point) => point.toBytes(true).slice(1);
-		affineXToBytes = ({ x }) => Fpk1.toBytes(x);
-		hasEven$1 = (y) => !Fpk1.isOdd(y);
-		num = bytesToNumberBE;
-		schnorr = /* @__PURE__ */ (() => {
-			const size = 32;
-			const seedLength = 48;
-			const randomSecretKey = (seed) => {
-				seed = seed === void 0 ? randomBytes$2(seedLength) : seed;
-				return mapHashToField(abytes(seed, seedLength, "seed"), secp256k1_CURVE.n);
-			};
-			return Object.freeze({
-				keygen: createKeygen(randomSecretKey, schnorrGetPublicKey),
-				getPublicKey: schnorrGetPublicKey,
-				sign: schnorrSign,
-				verify: schnorrVerify,
-				Point: Pointk1,
-				utils: Object.freeze({
-					randomSecretKey,
-					taggedHash,
-					lift_x,
-					pointToBytes
-				}),
-				lengths: Object.freeze({
-					secretKey: size,
-					publicKey: size,
-					publicKeyHasPrefix: false,
-					signature: 64,
-					seed: seedLength
-				})
-			});
-		})();
-	}));
-	// node_modules/.bun/@noble+hashes@2.4.0/node_modules/@noble/hashes/legacy.js
-	function ripemd_f(group, x, y, z) {
-		if (group === 0) return x ^ y ^ z;
-		if (group === 1) return x & y | ~x & z;
-		if (group === 2) return (x | ~y) ^ z;
-		if (group === 3) return x & z | y & ~z;
-		return x ^ (y | ~z);
-	}
-	var Rho160, Id160, Pi160, idxLR, idxL, idxR, shifts160, shiftsL160, shiftsR160, Kl160, Kr160, BUF_160, _RIPEMD160, ripemd160;
-	var init_legacy = __esmMin((() => {
-		init__md();
-		init_utils$2();
-		init_defineProperty();
-		Rho160 = /* @__PURE__ */ Uint8Array.from([
-			7,
-			4,
-			13,
-			1,
-			10,
-			6,
-			15,
-			3,
-			12,
-			0,
-			9,
-			5,
-			2,
-			14,
-			11,
-			8
-		]);
-		Id160 = /* @__PURE__ */ (() => Uint8Array.from(new Array(16).fill(0).map((_, i) => i)))();
-		Pi160 = /* @__PURE__ */ (() => Id160.map((i) => (9 * i + 5) % 16))();
-		idxLR = /* @__PURE__ */ (() => {
-			const res = [[Id160], [Pi160]];
-			for (let i = 0; i < 4; i++) for (let j of res) j.push(j[i].map((k) => Rho160[k]));
-			return res;
-		})();
-		idxL = /* @__PURE__ */ (() => idxLR[0])();
-		idxR = /* @__PURE__ */ (() => idxLR[1])();
-		shifts160 = /* @__PURE__ */ [
-			[
-				11,
-				14,
-				15,
-				12,
-				5,
-				8,
-				7,
-				9,
-				11,
-				13,
-				14,
-				15,
-				6,
-				7,
-				9,
-				8
-			],
-			[
-				12,
-				13,
-				11,
-				15,
-				6,
-				9,
-				9,
-				7,
-				12,
-				15,
-				11,
-				13,
-				7,
-				8,
-				7,
-				7
-			],
-			[
-				13,
-				15,
-				14,
-				11,
-				7,
-				7,
-				6,
-				8,
-				13,
-				14,
-				13,
-				12,
-				5,
-				5,
-				6,
-				9
-			],
-			[
-				14,
-				11,
-				12,
-				14,
-				8,
-				6,
-				5,
-				5,
-				15,
-				12,
-				15,
-				14,
-				9,
-				9,
-				8,
-				6
-			],
-			[
-				15,
-				12,
-				13,
-				13,
-				9,
-				5,
-				8,
-				6,
-				14,
-				11,
-				12,
-				11,
-				8,
-				6,
-				5,
-				5
-			]
-		].map((i) => Uint8Array.from(i));
-		shiftsL160 = /* @__PURE__ */ idxL.map((idx, i) => idx.map((j) => shifts160[i][j]));
-		shiftsR160 = /* @__PURE__ */ idxR.map((idx, i) => idx.map((j) => shifts160[i][j]));
-		Kl160 = /* @__PURE__ */ Uint32Array.from([
-			0,
-			1518500249,
-			1859775393,
-			2400959708,
-			2840853838
-		]);
-		Kr160 = /* @__PURE__ */ Uint32Array.from([
-			1352829926,
-			1548603684,
-			1836072691,
-			2053994217,
-			0
-		]);
-		BUF_160 = /* @__PURE__ */ new Uint32Array(16);
-		_RIPEMD160 = class extends HashMD {
-			constructor() {
-				super(64, 20, 8, true);
-				_defineProperty(this, "h0", 1732584193);
-				_defineProperty(this, "h1", -271733879);
-				_defineProperty(this, "h2", -1732584194);
-				_defineProperty(this, "h3", 271733878);
-				_defineProperty(this, "h4", -1009589776);
-			}
-			get() {
-				const { h0, h1, h2, h3, h4 } = this;
-				return [
-					h0,
-					h1,
-					h2,
-					h3,
-					h4
-				];
-			}
-			set(h0, h1, h2, h3, h4) {
-				this.h0 = h0 | 0;
-				this.h1 = h1 | 0;
-				this.h2 = h2 | 0;
-				this.h3 = h3 | 0;
-				this.h4 = h4 | 0;
-			}
-			_cloneInto(to) {
-				(to || (to = new this.constructor())).set(...this.get());
-				return this._cloneIntoMeta(to);
-			}
-			process(view, offset) {
-				for (let i = 0; i < 16; i++, offset += 4) BUF_160[i] = view.getUint32(offset, true);
-				let al = this.h0 | 0, ar = al, bl = this.h1 | 0, br = bl, cl = this.h2 | 0, cr = cl, dl = this.h3 | 0, dr = dl, el = this.h4 | 0, er = el;
-				for (let group = 0; group < 5; group++) {
-					const rGroup = 4 - group;
-					const hbl = Kl160[group], hbr = Kr160[group];
-					const rl = idxL[group], rr = idxR[group];
-					const sl = shiftsL160[group], sr = shiftsR160[group];
-					for (let i = 0; i < 16; i++) {
-						const tl = rotl$2(al + ripemd_f(group, bl, cl, dl) + BUF_160[rl[i]] + hbl, sl[i]) + el | 0;
-						al = el, el = dl, dl = rotl$2(cl, 10) | 0, cl = bl, bl = tl;
-					}
-					for (let i = 0; i < 16; i++) {
-						const tr = rotl$2(ar + ripemd_f(rGroup, br, cr, dr) + BUF_160[rr[i]] + hbr, sr[i]) + er | 0;
-						ar = er, er = dr, dr = rotl$2(cr, 10) | 0, cr = br, br = tr;
-					}
-				}
-				this.set(this.h1 + cl + dr | 0, this.h2 + dl + er | 0, this.h3 + el + ar | 0, this.h4 + al + br | 0, this.h0 + bl + cr | 0);
-			}
-			roundClean() {
-				clean(BUF_160);
-			}
-			destroy() {
-				this.destroyed = true;
-				clean(this.buffer);
-				this.set(0, 0, 0, 0, 0);
-			}
-		};
-		ripemd160 = /* @__PURE__ */ createHasher(() => new _RIPEMD160());
-	}));
-	// node_modules/.bun/@scure+bip32@2.4.0/node_modules/@scure/bip32/index.js
-	var Point$1, Fn$2, base58check$3, MASTER_SECRET$1, BITCOIN_VERSIONS, HARDENED_OFFSET$2, MAX_DEPTH$1, hash160$1, fromU32, toU32$1, validateVersions, HDKey$1;
-	var init_bip32 = __esmMin((() => {
-		init_secp256k1();
-		init_hmac();
-		init_legacy();
-		init_sha2();
-		init_utils$2();
-		init_base();
-		init_defineProperty();
-		init_objectSpread2();
-		Point$1 = /* @__PURE__ */ (() => secp256k1.Point)();
-		Fn$2 = /* @__PURE__ */ (() => Point$1.Fn)();
-		base58check$3 = /* @__PURE__ */ createBase58check(sha256$1);
-		MASTER_SECRET$1 = /* @__PURE__ */ (() => {
-			/*! scure-bip32 - MIT License (c) 2022 Patricio Palladino, Paul Miller (paulmillr.com) */
-			return Uint8Array.from("Bitcoin seed".split(""), (char) => char.charCodeAt(0));
-		})();
-		BITCOIN_VERSIONS = {
-			private: 76066276,
-			public: 76067358
-		};
-		HARDENED_OFFSET$2 = 2147483648;
-		MAX_DEPTH$1 = 255;
-		hash160$1 = (data) => ripemd160(sha256$1(data));
-		fromU32 = (data) => createView$1(data).getUint32(0, false);
-		toU32$1 = (n, title = "number") => {
-			if (typeof n !== "number") throw new TypeError(`"${title}" expected number, got type=${typeof n}`);
-			if (!Number.isSafeInteger(n) || n < 0 || n > 2 ** 32 - 1) throw new RangeError(`"${title}" expected integer in range 0..2**32-1, got ${n}`);
-			const buf = /* @__PURE__ */ new Uint8Array(4);
-			createView$1(buf).setUint32(0, n, false);
-			return buf;
-		};
-		validateVersions = (versions, title = "versions") => {
-			if (!(typeof versions === "object" && versions !== null)) throw new Error("versions must be an object");
-			toU32$1(versions.private, `${title}.private`);
-			toU32$1(versions.public, `${title}.public`);
-			return versions;
-		};
-		HDKey$1 = class HDKey$1 {
-			get fingerprint() {
-				if (!this._pubHash) throw new Error("No publicKey set!");
-				return fromU32(this._pubHash);
-			}
-			get identifier() {
-				return this._pubHash ? Uint8Array.from(this._pubHash) : void 0;
-			}
-			get pubKeyHash() {
-				return this._pubHash ? Uint8Array.from(this._pubHash) : void 0;
-			}
-			get privateKey() {
-				return this._privateKey ? Uint8Array.from(this._privateKey) : null;
-			}
-			get publicKey() {
-				return this._publicKey ? Uint8Array.from(this._publicKey) : null;
-			}
-			get chainCode() {
-				return this._chainCode ? Uint8Array.from(this._chainCode) : null;
-			}
-			get privateExtendedKey() {
-				const priv = this._privateKey;
-				if (!priv) throw new Error("No private key");
-				return base58check$3.encode(this.serialize(this.versions.private, concatBytes$3(Uint8Array.of(0), priv)));
-			}
-			get publicExtendedKey() {
-				if (!this._publicKey) throw new Error("No public key");
-				return base58check$3.encode(this.serialize(this.versions.public, this._publicKey));
-			}
-			static fromMasterSeed(seed, versions = BITCOIN_VERSIONS) {
-				abytes$2(seed);
-				versions = validateVersions(versions);
-				if (8 * seed.length < 128 || 8 * seed.length > 512) throw new RangeError("HDKey: seed length must be between 128 and 512 bits; 256 bits is advised, got " + seed.length);
-				const I = hmac(sha512, MASTER_SECRET$1, seed);
-				const privateKey = I.slice(0, 32);
-				const chainCode = I.slice(32);
-				return new HDKey$1({
-					versions,
-					chainCode,
-					privateKey
-				});
-			}
-			static fromExtendedKey(base58key, versions = BITCOIN_VERSIONS) {
-				versions = validateVersions(versions);
-				const keyBuffer = base58check$3.decode(base58key);
-				if (keyBuffer.length !== 78) throw new Error(`HDKey: invalid extended key length: expected 78 bytes, got ${keyBuffer.length}`);
-				const keyView = createView$1(keyBuffer);
-				const version = keyView.getUint32(0, false);
-				const opt = {
-					versions,
-					depth: keyBuffer[4],
-					parentFingerprint: keyView.getUint32(5, false),
-					index: keyView.getUint32(9, false),
-					chainCode: keyBuffer.slice(13, 45)
-				};
-				const key = keyBuffer.slice(45);
-				const isPriv = key[0] === 0;
-				if (version !== versions[isPriv ? "private" : "public"]) throw new Error("Version mismatch");
-				if (isPriv) return new HDKey$1(_objectSpread2(_objectSpread2({}, opt), {}, { privateKey: key.slice(1) }));
-				else return new HDKey$1(_objectSpread2(_objectSpread2({}, opt), {}, { publicKey: key }));
-			}
-			static fromJSON(json) {
-				return HDKey$1.fromExtendedKey("xpriv" in json ? json.xpriv : json.xpub);
-			}
-			constructor(opt) {
-				var _opt$depth, _opt$index, _opt$parentFingerprin;
-				_defineProperty(this, "versions", void 0);
-				_defineProperty(this, "depth", 0);
-				_defineProperty(this, "index", 0);
-				_defineProperty(this, "parentFingerprint", 0);
-				_defineProperty(this, "_chainCode", null);
-				_defineProperty(this, "_privateKey", void 0);
-				_defineProperty(this, "_publicKey", void 0);
-				_defineProperty(this, "_pubHash", void 0);
-				if (!opt || typeof opt !== "object") throw new Error("HDKey.constructor must not be called directly");
-				const depth = (_opt$depth = opt.depth) !== null && _opt$depth !== void 0 ? _opt$depth : 0;
-				const index = (_opt$index = opt.index) !== null && _opt$index !== void 0 ? _opt$index : 0;
-				const parentFingerprint = (_opt$parentFingerprin = opt.parentFingerprint) !== null && _opt$parentFingerprin !== void 0 ? _opt$parentFingerprin : 0;
-				if (!Number.isSafeInteger(depth) || depth < 0 || depth > MAX_DEPTH$1) throw new RangeError("HDKey: depth must be an integer in range 0..255");
-				toU32$1(index, "index");
-				toU32$1(parentFingerprint, "parentFingerprint");
-				if (depth === 0 && (index !== 0 || parentFingerprint !== 0)) throw new Error("HDKey: zero depth with non-zero index/parent fingerprint");
-				this.versions = opt.versions ? validateVersions(opt.versions) : BITCOIN_VERSIONS;
-				this.depth = depth;
-				if (opt.chainCode) abytes$2(opt.chainCode, 32);
-				this._chainCode = opt.chainCode ? Uint8Array.from(opt.chainCode) : null;
-				this.index = index;
-				this.parentFingerprint = parentFingerprint;
-				if (opt.publicKey && opt.privateKey) throw new Error("HDKey: publicKey and privateKey at same time.");
-				if (opt.privateKey) {
-					if (!secp256k1.utils.isValidSecretKey(opt.privateKey)) throw new Error("Invalid private key");
-					this._privateKey = Uint8Array.from(opt.privateKey);
-					this._publicKey = secp256k1.getPublicKey(this._privateKey, true);
-				} else if (opt.publicKey) this._publicKey = Point$1.fromBytes(opt.publicKey).toBytes(true);
-				else throw new Error("HDKey: no public or private key provided");
-				this._pubHash = hash160$1(this._publicKey);
-			}
-			derive(path) {
-				if (!/^[mM]'?/.test(path)) throw new Error("Path must start with \"m\" or \"M\"");
-				if (/^[mM]'?$/.test(path)) return this;
-				const parts = path.replace(/^[mM]'?\//, "").split("/");
-				if (parts.length > MAX_DEPTH$1 - this.depth) throw new Error("HDKey: path exceeds the serializable depth 255");
-				let child = this;
-				for (const c of parts) {
-					const m = /^(\d+)('?)$/.exec(c);
-					const m1 = m && m[1];
-					if (!m || m.length !== 3 || typeof m1 !== "string") throw new Error("invalid child index: " + c);
-					let idx = +m1;
-					if (!Number.isSafeInteger(idx) || idx >= 2147483648) throw new Error("Invalid index");
-					if (m[2] === "'") idx += HARDENED_OFFSET$2;
-					child = child.deriveChild(idx);
-				}
-				return child;
-			}
-			deriveChild(index) {
-				return this._deriveChild(index);
-			}
-			/** Test-only implementation seam. Production callers must use deriveChild(). */
-			_deriveChild(index, _I) {
-				if (!this._publicKey || !this._chainCode) throw new Error("No publicKey or chainCode set");
-				let data = toU32$1(index, "index");
-				if (index >= 2147483648) {
-					const priv = this._privateKey;
-					if (!priv) throw new Error("Could not derive hardened child key");
-					data = concatBytes$3(Uint8Array.of(0), priv, data);
-				} else data = concatBytes$3(this._publicKey, data);
-				const out = _I || hmac(sha512, this._chainCode, data);
-				abytes$2(out, 64);
-				const childTweak = out.slice(0, 32);
-				const chainCode = out.slice(32);
-				const opt = {
-					versions: this.versions,
-					chainCode,
-					depth: this.depth + 1,
-					parentFingerprint: this.fingerprint,
-					index
-				};
-				if (opt.depth > MAX_DEPTH$1) throw new Error("HDKey: depth exceeds the serializable value 255");
-				const retry = () => {
-					if (index >= (this._privateKey ? 2 ** 32 - 1 : 2147483647)) throw new Error(`HDKey: cannot retry child derivation at index ${index}`);
-					return this.deriveChild(index + 1);
-				};
-				const ctweak = Fn$2.fromBytes(childTweak, true);
-				if (!Fn$2.isValid(ctweak)) return retry();
-				if (this._privateKey) {
-					const added = Fn$2.create(Fn$2.fromBytes(this._privateKey) + ctweak);
-					if (!Fn$2.isValidNot0(added)) return retry();
-					opt.privateKey = Fn$2.toBytes(added);
-				} else {
-					const point = Point$1.fromBytes(this._publicKey);
-					const added = ctweak === 0n ? point : point.add(Point$1.BASE.multiply(ctweak));
-					if (added.equals(Point$1.ZERO)) return retry();
-					opt.publicKey = added.toBytes(true);
-				}
-				return new HDKey$1(opt);
-			}
-			sign(hash) {
-				if (!this._privateKey) throw new Error("No privateKey set!");
-				abytes$2(hash, 32);
-				return secp256k1.sign(hash, this._privateKey, { prehash: false });
-			}
-			verify(hash, signature) {
-				abytes$2(hash, 32);
-				abytes$2(signature, 64);
-				if (!this._publicKey) throw new Error("No publicKey set!");
-				return secp256k1.verify(signature, hash, this._publicKey, { prehash: false });
-			}
-			wipePrivateData() {
-				if (this._privateKey) {
-					this._privateKey.fill(0);
-					this._privateKey = void 0;
-				}
-				return this;
-			}
-			toJSON() {
-				return this.toPrivateJSON();
-			}
-			/**
-			* Explicitly exports private key material. Treat the returned value as a secret.
-			*/
-			toPrivateJSON() {
-				return {
-					xpriv: this.privateExtendedKey,
-					xpub: this.publicExtendedKey
-				};
-			}
-			serialize(version, key) {
-				if (!this._chainCode) throw new Error("No chainCode set");
-				abytes$2(key, 33);
-				return concatBytes$3(toU32$1(version, "version"), new Uint8Array([this.depth]), toU32$1(this.parentFingerprint, "parentFingerprint"), toU32$1(this.index, "index"), this._chainCode, key);
-			}
-		};
-	}));
 	// node_modules/.bun/micro-packed@0.11.1/node_modules/micro-packed/index.js
 	/** Checks if two Uint8Arrays are equal. Not constant-time. */
 	function equalBytes$8(a, b) {
@@ -15036,7 +15310,6 @@
 		};
 	}));
 	// node_modules/.bun/micro-key-producer@0.10.2/node_modules/micro-key-producer/utils.js
-	init_bip32();
 	/*! micro-key-producer - MIT License (c) 2024 Paul Miller (paulmillr.com) */
 	/**
 	* Asserts something is a string.
@@ -19736,7 +20009,7 @@
 	var maxUint256 = 2n ** 256n - 1n;
 	// node_modules/.bun/ox@1.8.12+ff0372d108591aba/node_modules/ox/dist/core/AbiParameters.js
 	init_defineProperty();
-	function decode$4(parameters, data, options = {}) {
+	function decode$5(parameters, data, options = {}) {
 		const { as = "Array", checksumAddress = true } = options;
 		const bytes = typeof data === "string" ? fromHex$2(data) : data;
 		const cursor = create$1(bytes);
@@ -19806,7 +20079,7 @@
 	* @param values - The set of primitive values that correspond to the ABI types defined in `parameters`.
 	* @returns ABI encoded data.
 	*/
-	function encode$3(parameters, values, options) {
+	function encode$4(parameters, values, options) {
 		const { checksumAddress = false } = options !== null && options !== void 0 ? options : {};
 		return encodeParameters(parameters, values, { checksumAddress });
 	}
@@ -21109,7 +21382,7 @@
 			size: Math.max(0, size$1(data) - 4)
 		});
 		if (size$1(data) <= 4) return void 0;
-		return decode$4(item.inputs, slice$2(data, 4), options);
+		return decode$5(item.inputs, slice$2(data, 4), options);
 	}
 	function encodeData$1(...parameters) {
 		const [abiFunction, args] = (() => {
@@ -21440,7 +21713,7 @@
 	* @param value - The Typed Data to encode.
 	* @returns The encoded Typed Data.
 	*/
-	function encode$2(value) {
+	function encode$3(value) {
 		const { domain = {}, message, primaryType } = value;
 		const types = _objectSpread2({ EIP712Domain: extractEip712DomainTypes(domain) }, value.types);
 		assert$6({
@@ -21602,7 +21875,7 @@
 	* @returns The payload to use for signing.
 	*/
 	function getSignPayload$6(value) {
-		return keccak256(encode$2(value));
+		return keccak256(encode$3(value));
 	}
 	/**
 	* Hashes [EIP-712 Typed Data](https://eips.ethereum.org/EIPS/eip-712) domain.
@@ -21778,7 +22051,7 @@
 			encodedTypes.push(type);
 			encodedValues.push(value);
 		}
-		return encode$3(encodedTypes, encodedValues);
+		return encode$4(encodedTypes, encodedValues);
 	}
 	/** @internal */
 	function hashType(value) {
@@ -21828,7 +22101,7 @@
 				value: item,
 				typeHashes
 			}));
-			return [{ type: "bytes32" }, keccak256(encode$3(typeValuePairs.map(([t]) => t), typeValuePairs.map(([, v]) => v)))];
+			return [{ type: "bytes32" }, keccak256(encode$4(typeValuePairs.map(([t]) => t), typeValuePairs.map(([, v]) => v)))];
 		}
 		return [{ type }, value];
 	}
@@ -21901,7 +22174,7 @@
 		return v;
 	};
 	/** ERC-7821 batch-default self-call payload for `execute` on the delegator. */
-	var encodeBatchExecute = (calls) => encodeData$1(EXECUTE, [EXECUTE_BATCH_MODE, encode$3(EXECUTIONS, [calls.map((c) => ({
+	var encodeBatchExecute = (calls) => encodeData$1(EXECUTE, [EXECUTE_BATCH_MODE, encode$4(EXECUTIONS, [calls.map((c) => ({
 		target: hex$2(checksumEvmAddress(c.to)),
 		value: c.value,
 		callData: hex$2(c.data)
@@ -21913,7 +22186,7 @@
 		try {
 			const [mode, executionData] = list$1(decodeData(EXECUTE, hex$2(data)));
 			if (mode !== "0x0100000000000000000000000000000000000000000000000000000000000000" || typeof executionData !== "string") return;
-			const [inner] = list$1(decode$4(EXECUTIONS, hex$2(executionData)));
+			const [inner] = list$1(decode$5(EXECUTIONS, hex$2(executionData)));
 			const executions = [];
 			for (const e of list$1(inner)) {
 				if (!isExecution(e)) return;
@@ -22096,7 +22369,7 @@
 	* is `undefined` when the primary type is `EIP712Domain` itself.
 	*/
 	var typedDataHashes = (json) => {
-		const encoded = toBytes$1(encode$2({
+		const encoded = toBytes$1(encode$3({
 			domain: json.domain,
 			types: json.types,
 			primaryType: json.primaryType,
@@ -24222,7 +24495,7 @@
 	* @param data - The data to encode.
 	* @returns The encoded personal sign message.
 	*/
-	function encode$1(data) {
+	function encode$2(data) {
 		const message = from$6(data);
 		return concat$8(erc191PrefixHex, fromString$2(String(size$1(message))), message);
 	}
@@ -24247,7 +24520,7 @@
 	* @returns The payload to use for signing.
 	*/
 	function getSignPayload$4(data) {
-		return keccak256(encode$1(data));
+		return keccak256(encode$2(data));
 	}
 	// node_modules/.bun/ox@1.8.12+ff0372d108591aba/node_modules/ox/dist/core/AccessList.js
 	init_defineProperty();
@@ -30324,9 +30597,9 @@ zoo`.split("\n"));
 	var isKeyMetadata = (value) => typeof value === "object" && value !== null && "requestFid" in value && typeof value.requestFid === "bigint" && "requestSigner" in value && typedDataAddress(value.requestSigner) !== void 0 && "signature" in value && typedDataBytes(value.signature) !== void 0 && "deadline" in value && typeof value.deadline === "bigint";
 	var decodeKeyMetadata = (bytes) => {
 		try {
-			const decoded = decode$4(KEY_METADATA, bytes);
+			const decoded = decode$5(KEY_METADATA, bytes);
 			const tuple = Array.isArray(decoded) ? decoded[0] : void 0;
-			if (!isKeyMetadata(tuple) || encode$3(KEY_METADATA, [tuple]).toLowerCase() !== bytes.toLowerCase()) return;
+			if (!isKeyMetadata(tuple) || encode$4(KEY_METADATA, [tuple]).toLowerCase() !== bytes.toLowerCase()) return;
 			return tuple;
 		} catch (_unused4) {
 			return;
@@ -36905,7 +37178,7 @@ zoo`.split("\n"));
 		return mnemonicToEntropy(mnemonic, wordlist);
 	}
 	/** Each wordlist entry as UTF-8. English words are ASCII, so they are already NFKD-normalized. */
-	var WORD_BYTES = wordlist.map((word) => utf8ToBytes$1(word));
+	var WORD_BYTES$1 = wordlist.map((word) => utf8ToBytes$1(word));
 	/**
 	* 16/20/24/28/32 bytes of entropy → its BIP-39 mnemonic (english wordlist) as normalized UTF-8: the
 	* words joined by single spaces, exactly the PBKDF2 password BIP-39 specifies. Built from the
@@ -36929,7 +37202,7 @@ zoo`.split("\n"));
 			}
 			const words = Array.from(indices, (index) => {
 				var _WORD_BYTES$index;
-				return (_WORD_BYTES$index = WORD_BYTES[index]) !== null && _WORD_BYTES$index !== void 0 ? _WORD_BYTES$index : /* @__PURE__ */ new Uint8Array();
+				return (_WORD_BYTES$index = WORD_BYTES$1[index]) !== null && _WORD_BYTES$index !== void 0 ? _WORD_BYTES$index : /* @__PURE__ */ new Uint8Array();
 			});
 			const out = new Uint8Array(words.reduce((length, w) => length + w.length, words.length - 1));
 			let offset = 0;
@@ -37017,6 +37290,28 @@ zoo`.split("\n"));
 			throw new KernelError("integrity", "wallet passphrase is not valid UTF-8");
 		}
 	}
+	/**
+	* A wire SLIP-39 passphrase (raw UTF-8, wiped here) as ASCII bytes: printable characters 0x20–0x7e
+	* only, 1–1024 bytes — SLIP-39 passphrases are never NFKD-normalized.
+	*/
+	function slip39Passphrase(wire) {
+		const text = decodeUtf8Secret(wire);
+		const bytes = new Uint8Array(text.length);
+		for (let i = 0; i < text.length; i++) {
+			var _text$codePointAt;
+			const code = (_text$codePointAt = text.codePointAt(i)) !== null && _text$codePointAt !== void 0 ? _text$codePointAt : 0;
+			if (code < 32 || code > 126) {
+				bytes.fill(0);
+				throw new KernelError("invalid-input", "passphrase must be printable ASCII");
+			}
+			bytes[i] = code;
+		}
+		if (bytes.length === 0 || bytes.length > 1024) {
+			bytes.fill(0);
+			throw new KernelError("invalid-input", "passphrase must be printable ASCII");
+		}
+		return bytes;
+	}
 	// packages/wallet-kernel/src/commands/vault.ts
 	init_utils$2();
 	/**
@@ -37024,6 +37319,15 @@ zoo`.split("\n"));
 	* on every path.
 	*/
 	async function withWalletSeed(pbkdf2, dek, record, use) {
+		if (record.kind === "slip39") {
+			const { ms, ems } = openSlip39Secret(dek, record);
+			try {
+				return await use(ms);
+			} finally {
+				wipe$1(ms);
+				wipe$1(ems);
+			}
+		}
 		const { entropy, passphrase } = openWalletSecret(dek, record);
 		try {
 			return await withSeed(pbkdf2, entropy, passphraseText(passphrase), use);
@@ -37249,6 +37553,7 @@ zoo`.split("\n"));
 	}
 	// packages/wallet-kernel/src/commands/keys.ts
 	init_secp256k1();
+	init_bip32();
 	init_objectSpread2();
 	/** Own-derivation bound: the first 20 account groups on every mnemonic wallet are "own". */
 	var OWN_GROUP_BOUND = 20;
@@ -37348,7 +37653,7 @@ zoo`.split("\n"));
 			}
 		};
 		await Promise.all(ctx.image.records.filter((r) => EXTERNAL_CUSTODY_KINDS.has(r.kind)).map(async (record) => externalAddresses(record)));
-		const entropyRecords = ctx.image.records.filter((r) => r.kind === "entropy");
+		const entropyRecords = ctx.image.records.filter((r) => isSeedWalletKind(r.kind));
 		await Promise.all(entropyRecords.map(async (record) => withWalletSeed(ctx.platform.pbkdf2, dek, record, (seed) => {
 			const master = HDKey$1.fromMasterSeed(seed);
 			const solanaRoot = HDKey.fromMasterSeed(seed);
@@ -37440,24 +37745,6 @@ zoo`.split("\n"));
 			wipe$1(secret);
 		}
 	}
-	// packages/wallet-kernel/src/derive/hd.ts
-	init_bip32();
-	/** BIP-32 master key. The caller owns it and must `wipePrivateData()`. */
-	function masterKey(seed) {
-		return HDKey$1.fromMasterSeed(seed);
-	}
-	// packages/wallet-kernel/src/derive/wallet-id.ts
-	init_sha2();
-	init_utils$2();
-	/**
-	* Stable wallet identifier: lowercase hex of the first 8 bytes of
-	* SHA-256(UTF-8("qntx-wallet/wallet-id/v1") ‖ master compressed public key). Derived from public
-	* data only — safe to use as a record id.
-	*/
-	function walletIdOf(publicKey) {
-		if (publicKey.length !== 33) throw new KernelError("integrity", "master key has no compressed public key");
-		return bytesToHex$5(sha256$1(concatBytes$3(utf8ToBytes$1("qntx-wallet/wallet-id/v1"), publicKey)).slice(0, 8));
-	}
 	// packages/wallet-kernel/src/seed/entropy.ts
 	/** 12 words → 16 bytes, 24 words → 32 bytes of fresh entropy. */
 	function randomEntropy(words, random) {
@@ -37483,16 +37770,27 @@ zoo`.split("\n"));
 	init_utils$2();
 	init_defineProperty();
 	init_objectSpread2();
+	/** Bounds the secret-bearing ceremonies the main runtime can hold open. */
+	var MAX_DRAFTS = 8;
 	function wipePendingFactor(pending) {
 		if (pending.kind === "device") return;
 		pending.kek.wipe();
 		if (pending.kind === "password") wipe$1(pending.salt);
 		else wipe$1(pending.credentialId);
 	}
+	function wipePendingOf(pendingFactor, expected) {
+		for (const entry of expected) if (entry instanceof Uint8Array) wipe$1(entry);
+		else for (const word of entry) wipe$1(word);
+		if (pendingFactor !== void 0) wipePendingFactor(pendingFactor);
+	}
 	function wipeDraft(draft) {
-		draft.entropy.wipe();
-		for (const expected of draft.expected) wipe$1(expected);
-		if (draft.pendingFactor !== void 0) wipePendingFactor(draft.pendingFactor);
+		if (draft.kind === "mnemonic") {
+			draft.entropy.wipe();
+			wipePendingOf(draft.pendingFactor, draft.expected);
+		} else if (draft.kind === "slip39-create") {
+			draft.ems.wipe();
+			wipePendingOf(draft.pendingFactor, draft.expected);
+		} else draft.state.wipe();
 	}
 	/**
 	* Session state machine: uninitialized | locked | unlocked. Timeout checks run at the start of
@@ -37591,21 +37889,29 @@ zoo`.split("\n"));
 				keyId: state.keyId
 			};
 		}
+		/**
+		* Stores a draft, replacing and wiping any draft with the same id. A new id beyond the bound is
+		* wiped and refused; no existing draft is evicted.
+		*/
 		putDraft(id, draft) {
 			const existing = this.drafts.get(id);
+			if (existing === void 0 && this.drafts.size >= MAX_DRAFTS) {
+				wipeDraft(draft);
+				throw new KernelError("invalid-input", "too many open drafts");
+			}
 			if (existing !== void 0) wipeDraft(existing);
 			this.drafts.set(id, draft);
 		}
-		takeDraft(id) {
+		takeDraft(id, kind) {
 			const draft = this.drafts.get(id);
-			if (draft === void 0) throw new KernelError("not-found", "unknown draft");
+			if (draft === void 0 || draft.kind !== kind) throw new KernelError("not-found", "unknown draft");
 			this.drafts.delete(id);
 			return draft;
 		}
 		/** Peek without removing: a wrong quiz answer keeps the draft. */
-		getDraft(id) {
+		getDraft(id, kind) {
 			const draft = this.drafts.get(id);
-			if (draft === void 0) throw new KernelError("not-found", "unknown draft");
+			if (draft === void 0 || draft.kind !== kind) throw new KernelError("not-found", "unknown draft");
 			return draft;
 		}
 		dropDraft(id) {
@@ -37783,11 +38089,11 @@ zoo`.split("\n"));
 		}
 		return openSession$1(ctx, dek, keyId);
 	}
-	function ensureNewWallet(ctx, material) {
-		if (findWalletRecord(ctx.image, material.walletId) !== void 0) throw new KernelError("already-exists", "wallet already exists");
+	function ensureNewWallet(ctx, walletId) {
+		if (findWalletRecord(ctx.image, walletId) !== void 0) throw new KernelError("already-exists", "wallet already exists");
 	}
 	/** Three distinct quiz positions via rejection sampling on whole bytes. */
-	function quizPositions(random, count) {
+	function quizPositions$1(random, count) {
 		const limit = 256 - 256 % count;
 		const picked = /* @__PURE__ */ new Set();
 		while (picked.size < 3) {
@@ -37837,19 +38143,25 @@ zoo`.split("\n"));
 		const entropy = randomEntropy(params.words, ctx.platform.random);
 		const mnemonic = mnemonicBytes(entropy);
 		const wordList = splitMnemonic(mnemonic);
-		const quiz = quizPositions(ctx.platform.random, wordList.length);
+		const quiz = quizPositions$1(ctx.platform.random, wordList.length);
 		const expected = quiz.map((position) => {
 			var _wordList$position;
 			return Uint8Array.from((_wordList$position = wordList[position]) !== null && _wordList$position !== void 0 ? _wordList$position : []);
 		});
 		const id = bytesToHex$5(ctx.platform.random(16));
-		ctx.session.putDraft(id, {
-			entropy: Secret.take(entropy),
-			words: params.words,
-			quiz,
-			expected,
-			pendingFactor
-		});
+		try {
+			ctx.session.putDraft(id, {
+				kind: "mnemonic",
+				entropy: Secret.take(entropy),
+				words: params.words,
+				quiz,
+				expected,
+				pendingFactor
+			});
+		} catch (error) {
+			wipe$1(mnemonic);
+			throw error;
+		}
 		return {
 			draft: id,
 			words: mnemonic,
@@ -37887,18 +38199,18 @@ zoo`.split("\n"));
 		}
 	}
 	async function confirmWithPassphrase(ctx, params, passphrase) {
-		const allMatch = ctx.session.getDraft(params.draft).expected.every((expected, i) => {
+		const allMatch = ctx.session.getDraft(params.draft, "mnemonic").expected.every((expected, i) => {
 			const answer = params.answers[i];
 			return answer !== void 0 && answer.length === expected.length && equalBytes$10(answer, expected);
 		});
 		for (const answer of params.answers) wipe$1(answer);
 		if (!allMatch) throw new KernelError("invalid-input", "backup confirmation failed");
-		const taken = ctx.session.takeDraft(params.draft);
+		const taken = ctx.session.takeDraft(params.draft, "mnemonic");
 		try {
 			const entropy = taken.entropy.use((bytes) => new Uint8Array(bytes));
 			const material = await walletMaterial(ctx.platform, entropy, passphrase, "mnemonic", taken.words);
 			try {
-				ensureNewWallet(ctx, material);
+				ensureNewWallet(ctx, material.walletId);
 				const createdAt = ctx.platform.now();
 				const { pendingFactor } = taken;
 				if (pendingFactor !== void 0) {
@@ -37933,7 +38245,7 @@ zoo`.split("\n"));
 			if (taken.pendingFactor !== void 0) wipePendingFactor(taken.pendingFactor);
 		}
 	}
-	function discardMnemonic(ctx, params) {
+	function discardDraft(ctx, params) {
 		ctx.session.dropDraft(params.draft);
 		return null;
 	}
@@ -37951,7 +38263,7 @@ zoo`.split("\n"));
 				passphrase = params.passphrase === void 0 ? void 0 : normalizePassphrase(params.passphrase);
 				entropy = entropyFromMnemonic(text);
 				const material = await walletMaterial(ctx.platform, entropy, passphrase, "mnemonic", mnemonicWords(entropy));
-				ensureNewWallet(ctx, material);
+				ensureNewWallet(ctx, material.walletId);
 				const createdAt = ctx.platform.now();
 				const record = walletRecord(ctx, gated.dek, material, "mnemonic", createdAt);
 				const session = await commitRecords(ctx, gated, params.factor, [record]);
@@ -38032,7 +38344,7 @@ zoo`.split("\n"));
 			const entropy = entropyFromPrf(prf.prfWallet);
 			try {
 				const material = await walletMaterial(ctx.platform, entropy, void 0, "passkey", 12);
-				ensureNewWallet(ctx, material);
+				ensureNewWallet(ctx, material.walletId);
 				const createdAt = ctx.platform.now();
 				const backup = prf.synced ? "passkey" : "none";
 				const record = walletRecord(ctx, gated.dek, material, backup, createdAt);
@@ -38067,12 +38379,14 @@ zoo`.split("\n"));
 	/** Payload tag byte: wallet entry. */
 	var ORIGIN_BYTE = {
 		mnemonic: 1,
-		passkey: 2
+		passkey: 2,
+		slip39: 3
 	};
 	var ORIGIN_NAME = [
 		void 0,
 		"mnemonic",
-		"passkey"
+		"passkey",
+		"slip39"
 	];
 	var BACKUP_KEY_KIND = "backup-key";
 	var BACKUP_KEY_ID = "default";
@@ -38148,8 +38462,11 @@ zoo`.split("\n"));
 		3: "bitcoin",
 		4: "tron"
 	};
+	function payloadWalletBytes(w) {
+		return w.origin === "slip39" ? 4 + w.ems.length : w.entropy.length;
+	}
 	function encodePayload(wallets, keys) {
-		const size = 1 + wallets.reduce((acc, w) => acc + 3 + w.entropy.length, 0) + keys.reduce((acc, k) => acc + 3 + k.secret.length, 0);
+		const size = 1 + wallets.reduce((acc, w) => acc + 3 + payloadWalletBytes(w), 0) + keys.reduce((acc, k) => acc + 3 + k.secret.length, 0);
 		const out = new Uint8Array(size);
 		let off = 0;
 		out[off++] = 2;
@@ -38157,9 +38474,16 @@ zoo`.split("\n"));
 			var _ORIGIN_BYTE$w$origin;
 			out[off++] = PAYLOAD_WALLET;
 			out[off++] = (_ORIGIN_BYTE$w$origin = ORIGIN_BYTE[w.origin]) !== null && _ORIGIN_BYTE$w$origin !== void 0 ? _ORIGIN_BYTE$w$origin : 0;
-			out[off++] = w.entropy.length;
-			out.set(w.entropy, off);
-			off += w.entropy.length;
+			const len = payloadWalletBytes(w);
+			out[off++] = len;
+			if (w.origin === "slip39") {
+				out[off] = w.identifier >>> 8;
+				out[off + 1] = w.identifier & 255;
+				out[off + 2] = w.extendable ? 1 : 0;
+				out[off + 3] = w.iterationExponent;
+				out.set(w.ems, off + 4);
+			} else out.set(w.entropy, off);
+			off += len;
 		}
 		for (const k of keys) {
 			var _KEY_FAMILY_BYTE$k$fa;
@@ -38193,7 +38517,21 @@ zoo`.split("\n"));
 				} else {
 					const origin = ORIGIN_NAME[ob];
 					if (origin === void 0) throw new KernelError("integrity", "backup: unknown origin byte");
-					wallets.push({
+					if (origin === "slip39") {
+						var _bytes$off, _bytes, _bytes2, _bytes3;
+						if (len !== 20 && len !== 36) throw new KernelError("integrity", "backup: bad slip39 payload length");
+						const identifier = ((_bytes$off = bytes[off]) !== null && _bytes$off !== void 0 ? _bytes$off : 0) << 8 | ((_bytes = bytes[off + 1]) !== null && _bytes !== void 0 ? _bytes : 0);
+						const extendableByte = (_bytes2 = bytes[off + 2]) !== null && _bytes2 !== void 0 ? _bytes2 : 0;
+						const iterationExponent = (_bytes3 = bytes[off + 3]) !== null && _bytes3 !== void 0 ? _bytes3 : 0;
+						if (identifier >= 32768 || extendableByte !== 0 && extendableByte !== 1 || iterationExponent > 15) throw new KernelError("integrity", "backup: bad slip39 payload fields");
+						wallets.push({
+							origin,
+							identifier,
+							extendable: extendableByte === 1,
+							iterationExponent,
+							ems: bytes.subarray(off + 4, off + len)
+						});
+					} else wallets.push({
 						origin,
 						entropy: bytes.subarray(off, off + len)
 					});
@@ -38210,6 +38548,22 @@ zoo`.split("\n"));
 		const wallets = [];
 		try {
 			for (const record of ctx.image.records) {
+				if (record.kind === "slip39") {
+					const header = parseSlip39Header(record.header);
+					const { ms, ems, identifier, extendable, iterationExponent } = openSlip39Secret(dek, record);
+					ms.fill(0);
+					wallets.push(_objectSpread2(_objectSpread2({
+						walletId: record.id,
+						origin: "slip39",
+						words: header.words
+					}, header.passphrase === true ? { passphrase: true } : {}), {}, {
+						identifier,
+						extendable,
+						iterationExponent,
+						ems
+					}));
+					continue;
+				}
 				if (record.kind !== "entropy") continue;
 				const header = parseEntropyHeader(record.header);
 				const { entropy, passphrase } = openWalletSecret(dek, record);
@@ -38233,22 +38587,30 @@ zoo`.split("\n"));
 			return {
 				wallets,
 				keys,
-				header: JSON.stringify(_objectSpread2({ wallets: wallets.map(({ walletId, origin, words, passphrase }) => _objectSpread2({
-					walletId,
-					origin,
-					words
-				}, passphrase === true ? { passphrase } : {})) }, keys.length === 0 ? {} : { keys: keys.map(({ keyId, family }) => ({
+				header: JSON.stringify(_objectSpread2({ wallets: wallets.map((wallet) => wallet.origin === "slip39" ? _objectSpread2({
+					walletId: wallet.walletId,
+					origin: "slip39",
+					words: wallet.words
+				}, wallet.passphrase === true ? { passphrase: true } : {}) : _objectSpread2({
+					walletId: wallet.walletId,
+					origin: wallet.origin,
+					words: wallet.words
+				}, wallet.passphrase === true ? { passphrase: true } : {})) }, keys.length === 0 ? {} : { keys: keys.map(({ keyId, family }) => ({
 					keyId,
 					family
 				})) }))
 			};
 		} catch (error) {
-			for (const wallet of wallets) wallet.entropy.fill(0);
+			for (const wallet of wallets) wipeWalletContents(wallet);
 			throw error;
 		}
 	}
+	function wipeWalletContents(wallet) {
+		if (wallet.origin === "slip39") wallet.ems.fill(0);
+		else wallet.entropy.fill(0);
+	}
 	function wipeContents(contents) {
-		for (const wallet of contents.wallets) wallet.entropy.fill(0);
+		for (const wallet of contents.wallets) wipeWalletContents(wallet);
 		for (const key of contents.keys) key.secret.fill(0);
 	}
 	var PURPOSE_PROTECTION = 2;
@@ -38471,7 +38833,7 @@ zoo`.split("\n"));
 			const sealedPayload = seal(bek, plaintext, payloadContext(contents.header, keyHeader.factors), "", ctx.platform.random);
 			try {
 				const envelope = {
-					version: 3,
+					version: 4,
 					createdAt: ctx.platform.now(),
 					header: contents.header,
 					factors: keyHeader.factors,
@@ -38545,7 +38907,7 @@ zoo`.split("\n"));
 			return await restoreWithPassphrases(ctx, params, requestSession, passphrases);
 		} finally {
 			var _params$passphrases;
-			for (const passphrase of passphrases.values()) passphrase.fill(0);
+			for (const passphrase of passphrases.values()) passphrase.bytes.fill(0);
 			for (const entry of (_params$passphrases = params.passphrases) !== null && _params$passphrases !== void 0 ? _params$passphrases : []) entry.passphrase.fill(0);
 			wipeBackupSecret(params.backupFactor);
 		}
@@ -38554,7 +38916,11 @@ zoo`.split("\n"));
 		var _params$passphrases2;
 		for (const entry of (_params$passphrases2 = params.passphrases) !== null && _params$passphrases2 !== void 0 ? _params$passphrases2 : []) {
 			if (passphrases.has(entry.walletId)) throw new KernelError("invalid-input", `duplicate passphrase for wallet ${entry.walletId}`);
-			passphrases.set(entry.walletId, normalizePassphrase(entry.passphrase));
+			const printableAscii = [...entry.passphrase].every((b) => b >= 32 && b <= 126);
+			passphrases.set(entry.walletId, {
+				bytes: normalizePassphrase(entry.passphrase),
+				printableAscii
+			});
 		}
 		const envelope = parseEnvelope(params.envelope);
 		const gated = gate(ctx, params.factor, requestSession);
@@ -38587,19 +38953,72 @@ zoo`.split("\n"));
 						const passphraseRequired = [];
 						const now = ctx.platform.now();
 						for (const [index, wallet] of decoded.wallets.entries()) {
+							var _passphrases$get;
 							const expected = header.wallets[index];
 							if (expected === void 0) throw new KernelError("integrity", "backup: wallet count mismatch");
+							if (wallet.origin === "slip39") {
+								if (expected.origin !== "slip39") throw new KernelError("integrity", "backup: payload does not match header");
+								const slip39Words = wallet.ems.length === 16 ? 20 : 33;
+								if (expected.words !== slip39Words) throw new KernelError("integrity", "backup: EMS length does not match header");
+								const alreadyPresent = ctx.image.records.some((r) => (r.kind === "entropy" || r.kind === "slip39") && r.id === expected.walletId);
+								const supplied = passphrases.get(expected.walletId);
+								const passphrase = supplied === null || supplied === void 0 ? void 0 : supplied.bytes;
+								if (passphrase === void 0 && expected.passphrase === true) {
+									if (!alreadyPresent) passphraseRequired.push(expected.walletId);
+									continue;
+								}
+								if (passphrase !== void 0 && (supplied === null || supplied === void 0 ? void 0 : supplied.printableAscii) !== true) throw new KernelError("invalid-input", "passphrase must be printable ASCII");
+								const ms = await decrypt$3(wallet.ems, passphrase !== null && passphrase !== void 0 ? passphrase : /* @__PURE__ */ new Uint8Array(0), wallet.iterationExponent, wallet.identifier, wallet.extendable, ctx.platform.pbkdf2);
+								try {
+									const master = masterKey(ms);
+									let derivedId;
+									try {
+										if (master.publicKey === null) throw new KernelError("integrity", "master key has no compressed public key");
+										derivedId = walletIdOf(master.publicKey);
+									} finally {
+										master.wipePrivateData();
+									}
+									if (passphrase !== void 0 && derivedId !== expected.walletId) throw new KernelError("invalid-input", `passphrase does not match wallet ${expected.walletId}`);
+									if (derivedId !== expected.walletId) throw new KernelError("integrity", "backup: derived walletId does not match header");
+									if (!alreadyPresent) {
+										const slip39Header = _objectSpread2(_objectSpread2({
+											walletId: derivedId,
+											words: slip39Words
+										}, expected.passphrase === true ? { passphrase: true } : {}), {}, {
+											backup: "none",
+											createdAt: now
+										});
+										const slip39Plaintext = slip39SecretPlaintext({
+											identifier: wallet.identifier,
+											extendable: wallet.extendable,
+											iterationExponent: wallet.iterationExponent,
+											ms,
+											ems: wallet.ems
+										});
+										try {
+											records.push(sealRecord(ctx.platform, gated.dek, SLIP39_KIND, derivedId, encodeHeader(slip39Header), slip39Plaintext));
+										} finally {
+											wipe$1(slip39Plaintext);
+										}
+										restored.push(slip39WalletInfo(slip39Header));
+									}
+								} finally {
+									wipe$1(ms);
+								}
+								continue;
+							}
+							if (expected.origin === "slip39") throw new KernelError("integrity", "backup: payload does not match header");
 							const words = mnemonicWords(wallet.entropy);
 							if (words !== expected.words) throw new KernelError("integrity", "backup: entropy length does not match header");
-							const passphrase = passphrases.get(expected.walletId);
+							const passphrase = (_passphrases$get = passphrases.get(expected.walletId)) === null || _passphrases$get === void 0 ? void 0 : _passphrases$get.bytes;
 							if (passphrase === void 0 && expected.passphrase === true) {
-								if (!ctx.image.records.some((r) => r.kind === "entropy" && r.id === expected.walletId)) passphraseRequired.push(expected.walletId);
+								if (!ctx.image.records.some((r) => (r.kind === "entropy" || r.kind === "slip39") && r.id === expected.walletId)) passphraseRequired.push(expected.walletId);
 								continue;
 							}
 							const material = await walletMaterial(ctx.platform, wallet.entropy, passphrase, wallet.origin, words);
 							if (passphrase !== void 0 && material.walletId !== expected.walletId) throw new KernelError("invalid-input", `passphrase does not match wallet ${expected.walletId}`);
 							if (material.walletId !== expected.walletId || material.origin !== expected.origin) throw new KernelError("integrity", "backup: derived walletId does not match header");
-							if (ctx.image.records.some((r) => r.kind === "entropy" && r.id === material.walletId)) continue;
+							if (ctx.image.records.some((r) => (r.kind === "entropy" || r.kind === "slip39") && r.id === material.walletId)) continue;
 							const backup = material.origin === "passkey" ? "passkey" : "none";
 							const record = walletRecord(ctx, gated.dek, material, backup, now);
 							records.push(record);
@@ -38633,7 +39052,8 @@ zoo`.split("\n"));
 						};
 					} finally {
 						plaintext.fill(0);
-						for (const wallet of decoded.wallets) wallet.entropy.fill(0);
+						for (const wallet of decoded.wallets) if (wallet.origin === "slip39") wallet.ems.fill(0);
+						else wallet.entropy.fill(0);
 						for (const key of decoded.keys) key.secret.fill(0);
 					}
 				} finally {
@@ -38655,6 +39075,7 @@ zoo`.split("\n"));
 	*/
 	async function exportMnemonic(ctx, params, requestSession) {
 		const { dek } = ctx.session.require(requestSession);
+		if (ctx.image.records.find((r) => r.kind === "slip39" && r.id === params.walletId) !== void 0) throw new KernelError("unsupported", "a SLIP-39 wallet has no BIP-39 mnemonic");
 		await verifyFactor(ctx, params.verify, dek, corePromptFor(ctx.platform.keystore, "export-mnemonic"));
 		const record = findSeedWallet(ctx.image, params.walletId);
 		const header = parseEntropyHeader(record.header);
@@ -38695,6 +39116,853 @@ zoo`.split("\n"));
 		}]);
 		return new Uint8Array(plaintext);
 	}
+	// packages/wallet-kernel/src/seed/slip39/gf256.ts
+	/**
+	* GF(2^8) arithmetic modulo x^8 + x^4 + x^3 + x + 1 (0x11b). Constant-time: multiply is
+	* shift-and-masked-reduce with no log/exp tables indexed by secret bytes.
+	*/
+	function mul$1(a, b) {
+		let result = 0;
+		let x = a;
+		let y = b;
+		for (let i = 0; i < 8; i++) {
+			result ^= x & -(y & 1);
+			x = x << 1 ^ 27 & -(x >> 7 & 1);
+			y >>= 1;
+		}
+		return result & 255;
+	}
+	/** Multiplicative inverse as a^254, by the same constant-time multiply. */
+	function inverse(a) {
+		let result = 1;
+		let base = a;
+		for (let i = 0; i < 8; i++) {
+			if (254 >> i & 1) result = mul$1(result, base);
+			base = mul$1(base, base);
+		}
+		return result;
+	}
+	/**
+	* Evaluates the interpolating polynomial of `shares` at x-coordinate `at` (Lagrange over GF(256)).
+	* Share x-coordinates must be unique and every share the same length — both hold for a validated
+	* share set. `at` equal to a share's x returns that share's value through the same arithmetic.
+	*/
+	function interpolate(shares, at) {
+		var _shares$0$y$length, _shares$;
+		const result = new Uint8Array((_shares$0$y$length = (_shares$ = shares[0]) === null || _shares$ === void 0 ? void 0 : _shares$.y.length) !== null && _shares$0$y$length !== void 0 ? _shares$0$y$length : 0);
+		for (const [i, share] of shares.entries()) {
+			let num = 1;
+			let den = 1;
+			for (const [j, other] of shares.entries()) {
+				if (i === j) continue;
+				num = mul$1(num, at ^ other.x);
+				den = mul$1(den, share.x ^ other.x);
+			}
+			const basis = mul$1(num, inverse(den));
+			for (let byte = 0; byte < result.length; byte++) {
+				var _result$byte, _share$y$byte;
+				result[byte] = ((_result$byte = result[byte]) !== null && _result$byte !== void 0 ? _result$byte : 0) ^ mul$1((_share$y$byte = share.y[byte]) !== null && _share$y$byte !== void 0 ? _share$y$byte : 0, basis);
+			}
+		}
+		return result;
+	}
+	// packages/wallet-kernel/src/seed/slip39/shamir.ts
+	init_hmac();
+	init_sha2();
+	var DIGEST_LENGTH_BYTES = 4;
+	function createDigest(randomPart, secret) {
+		return hmac(sha256$1, randomPart, secret).slice(0, DIGEST_LENGTH_BYTES);
+	}
+	function wipeRaw(shares) {
+		for (const share of shares) share.y.fill(0);
+	}
+	/**
+	* SLIP-39 SplitSecret. Draw order mirrors the reference implementation exactly: threshold−2 random
+	* shares of n bytes each, then the (n−4)-byte digest random part. threshold 1 → plain copies, no
+	* draws. Every buffer returned is owned by the caller; intermediates are wiped.
+	*/
+	function splitSecret(threshold, count, secret, random) {
+		if (threshold === 1) return Array.from({ length: count }, (_, i) => ({
+			x: i,
+			y: new Uint8Array(secret)
+		}));
+		const randomShares = [];
+		for (let i = 0; i < threshold - 2; i++) randomShares.push({
+			x: i,
+			y: random(secret.length)
+		});
+		const randomPart = random(secret.length - DIGEST_LENGTH_BYTES);
+		const digest = createDigest(randomPart, secret);
+		const digestShare = new Uint8Array(secret.length);
+		digestShare.set(digest, 0);
+		digestShare.set(randomPart, DIGEST_LENGTH_BYTES);
+		const baseShares = [
+			...randomShares,
+			{
+				x: 254,
+				y: digestShare
+			},
+			{
+				x: 255,
+				y: new Uint8Array(secret)
+			}
+		];
+		const out = [...randomShares];
+		try {
+			for (let i = threshold - 2; i < count; i++) out.push({
+				x: i,
+				y: interpolate(baseShares, i)
+			});
+			return out;
+		} finally {
+			wipeRaw(baseShares.slice(randomShares.length));
+			randomPart.fill(0);
+			digest.fill(0);
+		}
+	}
+	/**
+	* SLIP-39 RecoverSecret with the 4-byte HMAC-SHA256 digest check. Returns the recovered secret, or
+	* undefined when the digest fails. threshold 1 → a copy of the single share value.
+	*/
+	function recoverSecret(threshold, shares) {
+		const [first] = shares;
+		if (first === void 0) return;
+		if (threshold === 1) return new Uint8Array(first.y);
+		const secret = interpolate(shares, 255);
+		const digestShare = interpolate(shares, 254);
+		try {
+			const digest = digestShare.slice(0, DIGEST_LENGTH_BYTES);
+			const randomPart = digestShare.slice(DIGEST_LENGTH_BYTES);
+			const expected = createDigest(randomPart, secret);
+			const ok = equalBytes$10(digest, expected);
+			digest.fill(0);
+			randomPart.fill(0);
+			expected.fill(0);
+			if (!ok) {
+				secret.fill(0);
+				return;
+			}
+			return new Uint8Array(secret);
+		} finally {
+			secret.fill(0);
+			digestShare.fill(0);
+		}
+	}
+	// packages/wallet-kernel/src/seed/slip39/generate.ts
+	function invalid$8(message) {
+		throw new KernelError("invalid-input", message);
+	}
+	function validateGroupConfig(groupThreshold, groups) {
+		if (!Number.isInteger(groupThreshold) || groupThreshold < 1) invalid$8("group threshold must be a positive integer");
+		if (groups.length === 0 || groups.length > 16) invalid$8("group count must be between 1 and 16");
+		if (groupThreshold > groups.length) invalid$8("group threshold must not exceed the number of groups");
+		for (const group of groups) {
+			if (!Number.isInteger(group.threshold) || group.threshold < 1) invalid$8("member threshold must be a positive integer");
+			if (!Number.isInteger(group.count) || group.count < 1 || group.count > 16) invalid$8("member count must be between 1 and 16");
+			if (group.threshold > group.count) invalid$8("member threshold must not exceed the member count");
+			if (group.threshold === 1 && group.count > 1) invalid$8("multiple member shares with member threshold 1 are not allowed");
+		}
+	}
+	/** Random 15-bit identifier: u16be(random(2)) & 0x7fff — the reference draw, 2 bytes. */
+	function randomIdentifier(random) {
+		var _bytes$, _bytes$2;
+		const bytes = random(2);
+		const id = (((_bytes$ = bytes[0]) !== null && _bytes$ !== void 0 ? _bytes$ : 0) << 8 | ((_bytes$2 = bytes[1]) !== null && _bytes$2 !== void 0 ? _bytes$2 : 0)) & 32767;
+		bytes.fill(0);
+		return id;
+	}
+	/**
+	* EMS → per group, per member share field sets. Throws KernelError("invalid-input") on a bad
+	* config. The EMS is copied into the shares; the caller keeps ownership of the input.
+	*/
+	function splitEms(input, random) {
+		const { ems, identifier, extendable, iterationExponent, groupThreshold, groups } = input;
+		validateGroupConfig(groupThreshold, groups);
+		if (ems.length !== 16 && ems.length !== 32) invalid$8("encrypted master secret must be 16 or 32 bytes");
+		if (!Number.isInteger(iterationExponent) || iterationExponent < 0 || iterationExponent > 15) invalid$8("iteration exponent must be between 0 and 15");
+		if (!Number.isInteger(identifier) || identifier < 0 || identifier > 32767) invalid$8("identifier must be a 15-bit integer");
+		const groupShares = splitSecret(groupThreshold, groups.length, ems, random);
+		try {
+			return groups.map((group, groupIndex) => {
+				var _groupShares$groupInd;
+				const groupSecret = (_groupShares$groupInd = groupShares[groupIndex]) === null || _groupShares$groupInd === void 0 ? void 0 : _groupShares$groupInd.y;
+				if (groupSecret === void 0) throw new KernelError("integrity", "missing group share");
+				return splitSecret(group.threshold, group.count, groupSecret, random).map((member) => ({
+					identifier,
+					extendable,
+					iterationExponent,
+					groupIndex,
+					groupThreshold,
+					groupCount: groups.length,
+					memberIndex: member.x,
+					memberThreshold: group.threshold,
+					value: member.y
+				}));
+			});
+		} finally {
+			for (const share of groupShares) share.y.fill(0);
+		}
+	}
+	// packages/wallet-kernel/src/seed/slip39/recovery.ts
+	init_defineProperty();
+	function wipeGroup(group) {
+		var _group$secret;
+		for (const value of group.members.values()) value.fill(0);
+		group.members.clear();
+		(_group$secret = group.secret) === null || _group$secret === void 0 || _group$secret.fill(0);
+		group.secret = void 0;
+	}
+	var RecoveryState = class {
+		constructor() {
+			_defineProperty(this, "params", void 0);
+			_defineProperty(this, "groups", /* @__PURE__ */ new Map());
+			_defineProperty(this, "recoveredEms", void 0);
+		}
+		/**
+		* Adds one decoded share. The input value is copied; ownership stays with the caller. The state
+		* is unchanged on every rejection.
+		*/
+		add(fields) {
+			var _this$params;
+			const priorParams = this.params;
+			if (priorParams !== void 0 && (fields.identifier !== priorParams.identifier || fields.extendable !== priorParams.extendable || fields.iterationExponent !== priorParams.iterationExponent || fields.groupThreshold !== priorParams.groupThreshold || fields.groupCount !== priorParams.groupCount || fields.value.length !== priorParams.length)) return {
+				status: "rejected",
+				reason: "mismatch",
+				progress: this.progress()
+			};
+			const group = this.groups.get(fields.groupIndex);
+			if (group !== void 0 && fields.memberThreshold !== group.threshold) return {
+				status: "rejected",
+				reason: "mismatch",
+				progress: this.progress()
+			};
+			if (this.recoveredEms !== void 0) return {
+				status: "rejected",
+				reason: "surplus",
+				progress: this.progress()
+			};
+			const existing = group === null || group === void 0 ? void 0 : group.members.get(fields.memberIndex);
+			if (existing !== void 0) return {
+				status: "rejected",
+				reason: equalBytes$10(existing, fields.value) ? "duplicate" : "conflict",
+				progress: this.progress()
+			};
+			if ((group === null || group === void 0 ? void 0 : group.complete) === true) return {
+				status: "rejected",
+				reason: "surplus",
+				progress: this.progress()
+			};
+			if (group === void 0 && priorParams !== void 0 && this.completeCount() >= priorParams.groupThreshold) return {
+				status: "rejected",
+				reason: "surplus",
+				progress: this.progress()
+			};
+			const params = (_this$params = this.params) !== null && _this$params !== void 0 ? _this$params : {
+				identifier: fields.identifier,
+				extendable: fields.extendable,
+				iterationExponent: fields.iterationExponent,
+				groupThreshold: fields.groupThreshold,
+				groupCount: fields.groupCount,
+				length: fields.value.length
+			};
+			const created = group === void 0;
+			const targetGroup = group !== null && group !== void 0 ? group : {
+				threshold: fields.memberThreshold,
+				members: /* @__PURE__ */ new Map(),
+				secret: void 0,
+				complete: false,
+				collected: 0
+			};
+			if (created) this.groups.set(fields.groupIndex, targetGroup);
+			const copy = new Uint8Array(fields.value);
+			targetGroup.members.set(fields.memberIndex, copy);
+			targetGroup.collected += 1;
+			const rollbackDigest = () => {
+				var _targetGroup$secret;
+				targetGroup.members.delete(fields.memberIndex);
+				targetGroup.collected -= 1;
+				copy.fill(0);
+				(_targetGroup$secret = targetGroup.secret) === null || _targetGroup$secret === void 0 || _targetGroup$secret.fill(0);
+				targetGroup.secret = void 0;
+				targetGroup.complete = false;
+				if (created) this.groups.delete(fields.groupIndex);
+			};
+			if (targetGroup.members.size >= targetGroup.threshold && !targetGroup.complete) {
+				if (!this.completeGroup(targetGroup)) {
+					rollbackDigest();
+					return {
+						status: "rejected",
+						reason: "digest",
+						progress: this.progress()
+					};
+				}
+				if (this.completeCount() >= params.groupThreshold && !this.completeSet(params.groupThreshold)) {
+					rollbackDigest();
+					return {
+						status: "rejected",
+						reason: "digest",
+						progress: this.progress()
+					};
+				}
+			}
+			this.params = params;
+			const progress = this.progress();
+			if (progress === void 0) throw new KernelError("integrity", "accepted share without recovery parameters");
+			return {
+				status: "accepted",
+				progress
+			};
+		}
+		completeCount() {
+			let count = 0;
+			for (const group of this.groups.values()) if (group.complete) count += 1;
+			return count;
+		}
+		/** Runs the member-level recovery of a complete group; false when the digest fails. */
+		completeGroup(group) {
+			const shares = [...group.members.entries()].sort(([a], [b]) => a - b).slice(0, group.threshold).map(([x, y]) => ({
+				x,
+				y
+			}));
+			const secret = recoverSecret(group.threshold, shares);
+			if (secret === void 0) return false;
+			group.secret = secret;
+			group.complete = true;
+			return true;
+		}
+		/** Runs the group-level recovery once GT groups are complete; false when the digest fails. */
+		completeSet(groupThreshold) {
+			const ems = recoverSecret(groupThreshold, [...this.groups.entries()].filter(([, group]) => group.complete).sort(([a], [b]) => a - b).slice(0, groupThreshold).map(([x, group]) => {
+				if (group.secret === void 0) throw new KernelError("integrity", "complete group without a recovered secret");
+				return {
+					x,
+					y: group.secret
+				};
+			}));
+			if (ems === void 0) return false;
+			this.recoveredEms = ems;
+			for (const group of this.groups.values()) wipeGroup(group);
+			return true;
+		}
+		progress() {
+			const { params } = this;
+			if (params === void 0) return;
+			return {
+				words: params.length === 16 ? 20 : 33,
+				groupThreshold: params.groupThreshold,
+				groupCount: params.groupCount,
+				groups: [...this.groups.entries()].map(([index, group]) => ({
+					index,
+					threshold: group.threshold,
+					collected: group.complete ? Math.max(group.threshold, group.collected) : group.collected
+				})).sort((a, b) => a.index - b.index),
+				complete: this.recoveredEms !== void 0
+			};
+		}
+		/** The recovered EMS and public parameters, once complete. The EMS is a copy. */
+		ems() {
+			const { params } = this;
+			const ems = this.recoveredEms;
+			if (params === void 0 || ems === void 0) return;
+			return {
+				ems: new Uint8Array(ems),
+				identifier: params.identifier,
+				extendable: params.extendable,
+				iterationExponent: params.iterationExponent
+			};
+		}
+		wipe() {
+			var _this$recoveredEms;
+			for (const group of this.groups.values()) wipeGroup(group);
+			this.groups.clear();
+			(_this$recoveredEms = this.recoveredEms) === null || _this$recoveredEms === void 0 || _this$recoveredEms.fill(0);
+			this.recoveredEms = void 0;
+			this.params = void 0;
+		}
+	};
+	// packages/wallet-kernel/src/seed/slip39/rs1024.ts
+	init_utils$2();
+	/** RS1024 checksum over 10-bit values, per SLIP-39. */
+	var GEN = [
+		14737472,
+		29474944,
+		58949888,
+		117899776,
+		235798537,
+		470557714,
+		940076068,
+		814808136,
+		565311632,
+		66318624
+	];
+	var CUSTOMIZATION_ORIG = utf8ToBytes$1("shamir");
+	var CUSTOMIZATION_EXTENDABLE = utf8ToBytes$1("shamir_extendable");
+	function customizationString(extendable) {
+		return extendable ? CUSTOMIZATION_EXTENDABLE : CUSTOMIZATION_ORIG;
+	}
+	/** Masked generator XOR: no data-dependent branch. */
+	function polymod(values) {
+		let chk = 1;
+		for (const v of values) {
+			const b = chk >> 20;
+			chk = (chk & 1048575) << 10 ^ v;
+			for (let i = 0; i < 10; i++) {
+				var _GEN$i;
+				chk ^= ((_GEN$i = GEN[i]) !== null && _GEN$i !== void 0 ? _GEN$i : 0) & -(b >> i & 1);
+			}
+		}
+		return chk;
+	}
+	function createChecksum(data, extendable) {
+		const mod = polymod([
+			...customizationString(extendable),
+			...data,
+			0,
+			0,
+			0
+		]) ^ 1;
+		return [
+			2,
+			1,
+			0
+		].map((i) => mod >> 10 * i & 1023);
+	}
+	function verifyChecksum(data, extendable) {
+		return polymod([...customizationString(extendable), ...data]) === 1;
+	}
+	// packages/wallet-kernel/src/seed/slip39/wordlist.ts
+	init_utils$2();
+	var WORDS$1 = "academic acid acne acquire acrobat activity actress adapt adequate adjust admit adorn adult advance advocate afraid again agency agree aide aircraft airline airport ajar alarm album alcohol alien alive alpha already alto aluminum always amazing ambition amount amuse analysis anatomy ancestor ancient angel angry animal answer antenna anxiety apart aquatic arcade arena argue armed artist artwork aspect auction august aunt average aviation avoid award away axis axle beam beard beaver become bedroom behavior being believe belong benefit best beyond bike biology birthday bishop black blanket blessing blimp blind blue body bolt boring born both boundary bracelet branch brave breathe briefing broken brother browser bucket budget building bulb bulge bumpy bundle burden burning busy buyer cage calcium camera campus canyon capacity capital capture carbon cards careful cargo carpet carve category cause ceiling center ceramic champion change charity check chemical chest chew chubby cinema civil class clay cleanup client climate clinic clock clogs closet clothes club cluster coal coastal coding column company corner costume counter course cover cowboy cradle craft crazy credit cricket criminal crisis critical crowd crucial crunch crush crystal cubic cultural curious curly custody cylinder daisy damage dance darkness database daughter deadline deal debris debut decent decision declare decorate decrease deliver demand density deny depart depend depict deploy describe desert desire desktop destroy detailed detect device devote diagnose dictate diet dilemma diminish dining diploma disaster discuss disease dish dismiss display distance dive divorce document domain domestic dominant dough downtown dragon dramatic dream dress drift drink drove drug dryer duckling duke duration dwarf dynamic early earth easel easy echo eclipse ecology edge editor educate either elbow elder election elegant element elephant elevator elite else email emerald emission emperor emphasis employer empty ending endless endorse enemy energy enforce engage enjoy enlarge entrance envelope envy epidemic episode equation equip eraser erode escape estate estimate evaluate evening evidence evil evoke exact example exceed exchange exclude excuse execute exercise exhaust exotic expand expect explain express extend extra eyebrow facility fact failure faint fake false family famous fancy fangs fantasy fatal fatigue favorite fawn fiber fiction filter finance findings finger firefly firm fiscal fishing fitness flame flash flavor flea flexible flip float floral fluff focus forbid force forecast forget formal fortune forward founder fraction fragment frequent freshman friar fridge friendly frost froth frozen fumes funding furl fused galaxy game garbage garden garlic gasoline gather general genius genre genuine geology gesture glad glance glasses glen glimpse goat golden graduate grant grasp gravity gray greatest grief grill grin grocery gross group grownup grumpy guard guest guilt guitar gums hairy hamster hand hanger harvest have havoc hawk hazard headset health hearing heat helpful herald herd hesitate hobo holiday holy home hormone hospital hour huge human humidity hunting husband hush husky hybrid idea identify idle image impact imply improve impulse include income increase index indicate industry infant inform inherit injury inmate insect inside install intend intimate invasion involve iris island isolate item ivory jacket jerky jewelry join judicial juice jump junction junior junk jury justice kernel keyboard kidney kind kitchen knife knit laden ladle ladybug lair lamp language large laser laundry lawsuit leader leaf learn leaves lecture legal legend legs lend length level liberty library license lift likely lilac lily lips liquid listen literary living lizard loan lobe location losing loud loyalty luck lunar lunch lungs luxury lying lyrics machine magazine maiden mailman main makeup making mama manager mandate mansion manual marathon march market marvel mason material math maximum mayor meaning medal medical member memory mental merchant merit method metric midst mild military mineral minister miracle mixed mixture mobile modern modify moisture moment morning mortgage mother mountain mouse move much mule multiple muscle museum music mustang nail national necklace negative nervous network news nuclear numb numerous nylon oasis obesity object observe obtain ocean often olympic omit oral orange orbit order ordinary organize ounce oven overall owner paces pacific package paid painting pajamas pancake pants papa paper parcel parking party patent patrol payment payroll peaceful peanut peasant pecan penalty pencil percent perfect permit petition phantom pharmacy photo phrase physics pickup picture piece pile pink pipeline pistol pitch plains plan plastic platform playoff pleasure plot plunge practice prayer preach predator pregnant premium prepare presence prevent priest primary priority prisoner privacy prize problem process profile program promise prospect provide prune public pulse pumps punish puny pupal purchase purple python quantity quarter quick quiet race racism radar railroad rainbow raisin random ranked rapids raspy reaction realize rebound rebuild recall receiver recover regret regular reject relate remember remind remove render repair repeat replace require rescue research resident response result retailer retreat reunion revenue review reward rhyme rhythm rich rival river robin rocky romantic romp roster round royal ruin ruler rumor sack safari salary salon salt satisfy satoshi saver says scandal scared scatter scene scholar science scout scramble screw script scroll seafood season secret security segment senior shadow shaft shame shaped sharp shelter sheriff short should shrimp sidewalk silent silver similar simple single sister skin skunk slap slavery sled slice slim slow slush smart smear smell smirk smith smoking smug snake snapshot sniff society software soldier solution soul source space spark speak species spelling spend spew spider spill spine spirit spit spray sprinkle square squeeze stadium staff standard starting station stay steady step stick stilt story strategy strike style subject submit sugar suitable sunlight superior surface surprise survive sweater swimming swing switch symbolic sympathy syndrome system tackle tactics tadpole talent task taste taught taxi teacher teammate teaspoon temple tenant tendency tension terminal testify texture thank that theater theory therapy thorn threaten thumb thunder ticket tidy timber timely ting tofu together tolerate total toxic tracks traffic training transfer trash traveler treat trend trial tricycle trip triumph trouble true trust twice twin type typical ugly ultimate umbrella uncover undergo unfair unfold unhappy union universe unkind unknown unusual unwrap upgrade upstairs username usher usual valid valuable vampire vanish various vegan velvet venture verdict verify very veteran vexed victim video view vintage violence viral visitor visual vitamins vocal voice volume voter voting walnut warmth warn watch wavy wealthy weapon webcam welcome welfare western width wildlife window wine wireless wisdom withdraw wits wolf woman work worthy wrap wrist writing wrote year yelp yield yoga zero".split(" ");
+	/** Each word as UTF-8 bytes (all ASCII). */
+	var WORD_BYTES = WORDS$1.map((word) => utf8ToBytes$1(word));
+	/** Word → index, for decode. */
+	var WORD_INDEX = new Map(WORDS$1.map((word, i) => [word, i]));
+	// packages/wallet-kernel/src/seed/slip39/share.ts
+	var LENGTHS_BY_WORDS = /* @__PURE__ */ new Map([[20, 16], [33, 32]]);
+	/** MSB-first bits of the 10-bit indices, laid out as one bitstream. */
+	function bitsAt(indices, bit) {
+		var _indices$word;
+		const word = Math.floor(bit / 10);
+		const within = bit % 10;
+		return ((_indices$word = indices[word]) !== null && _indices$word !== void 0 ? _indices$word : 0) >> 9 - within & 1;
+	}
+	function indicesToInt(indices, count) {
+		let value = 0;
+		for (let i = 0; i < count; i++) {
+			var _indices$i;
+			value = value * 1024 + ((_indices$i = indices[i]) !== null && _indices$i !== void 0 ? _indices$i : 0);
+		}
+		return value;
+	}
+	/** Decodes a share mnemonic string. Never throws — every malformed input is a typed rejection. */
+	function decode$4(text) {
+		const words = normalizeMnemonic(text).split(" ");
+		const length = LENGTHS_BY_WORDS.get(words.length);
+		if (length === void 0) return {
+			status: "rejected",
+			reason: "length"
+		};
+		const indices = [];
+		for (const [position, word] of words.entries()) {
+			const index = WORD_INDEX.get(word);
+			if (index === void 0) return {
+				status: "rejected",
+				reason: "unknown-word",
+				position
+			};
+			indices.push(index);
+		}
+		try {
+			return decodeIndices$1(indices, length);
+		} finally {
+			indices.fill(0);
+		}
+	}
+	/** Indices → fields or a typed rejection. Layout: id+exp 2 ‖ share params 2 ‖ value ‖ checksum 3. */
+	function decodeIndices$1(indices, length) {
+		const idExp = indicesToInt(indices, 2);
+		const identifier = idExp >> 5 & 32767;
+		const extendable = (idExp >> 4 & 1) === 1;
+		const iterationExponent = idExp & 15;
+		if (!verifyChecksum(indices, extendable)) return {
+			status: "rejected",
+			reason: "checksum"
+		};
+		const params = indicesToInt(indices.slice(2, 4), 2);
+		const groupIndex = params >> 16 & 15;
+		const groupThreshold = (params >> 12 & 15) + 1;
+		const groupCount = (params >> 8 & 15) + 1;
+		const memberIndex = params >> 4 & 15;
+		const memberThreshold = (params & 15) + 1;
+		if (groupThreshold > groupCount) return {
+			status: "rejected",
+			reason: "invalid-share"
+		};
+		const valueIndices = indices.slice(4, -3);
+		try {
+			const padding = valueIndices.length * 10 - length * 8;
+			for (let bit = 0; bit < padding; bit++) if (bitsAt(valueIndices, bit) !== 0) return {
+				status: "rejected",
+				reason: "invalid-share"
+			};
+			const value = new Uint8Array(length);
+			for (let bit = 0; bit < length * 8; bit++) if (bitsAt(valueIndices, padding + bit) === 1) {
+				var _value;
+				value[bit >> 3] = ((_value = value[bit >> 3]) !== null && _value !== void 0 ? _value : 0) | 1 << 7 - (bit & 7);
+			}
+			return {
+				status: "ok",
+				identifier,
+				extendable,
+				iterationExponent,
+				groupIndex,
+				groupThreshold,
+				groupCount,
+				memberIndex,
+				memberThreshold,
+				value
+			};
+		} finally {
+			valueIndices.fill(0);
+		}
+	}
+	/**
+	* Share fields → normalized mnemonic as UTF-8 bytes, built from the word indices directly so no JS
+	* string ever holds the share. The caller wipes the result.
+	*/
+	function encode$1(fields) {
+		const { length } = fields.value;
+		const wordCount = length === 16 ? 20 : length === 32 ? 33 : void 0;
+		if (wordCount === void 0) throw new KernelError("invalid-input", "slip39 share value must be 16 or 32 bytes");
+		const idExp = fields.identifier << 5 | (fields.extendable ? 1 : 0) << 4 | fields.iterationExponent;
+		const params = fields.groupIndex << 16 | fields.groupThreshold - 1 << 12 | fields.groupCount - 1 << 8 | fields.memberIndex << 4 | fields.memberThreshold - 1;
+		const valueWordCount = wordCount - 7;
+		const padding = valueWordCount * 10 - length * 8;
+		const indices = [
+			Math.floor(idExp / 1024),
+			idExp % 1024,
+			Math.floor(params / 1024),
+			params % 1024
+		];
+		for (let word = 0; word < valueWordCount; word++) {
+			let index = 0;
+			for (let bit = word * 10; bit < word * 10 + 10; bit++) {
+				let bitValue = 0;
+				if (bit >= padding) {
+					var _fields$value;
+					const source = bit - padding;
+					bitValue = ((_fields$value = fields.value[source >> 3]) !== null && _fields$value !== void 0 ? _fields$value : 0) >> 7 - (source & 7) & 1;
+				}
+				index = index << 1 | bitValue;
+			}
+			indices.push(index);
+		}
+		const checksum = createChecksum(indices, fields.extendable);
+		const all = [...indices, ...checksum];
+		indices.fill(0);
+		const words = all.map((index) => {
+			var _WORD_BYTES$index;
+			return (_WORD_BYTES$index = WORD_BYTES[index]) !== null && _WORD_BYTES$index !== void 0 ? _WORD_BYTES$index : /* @__PURE__ */ new Uint8Array();
+		});
+		const out = new Uint8Array(words.reduce((total, w) => total + w.length, words.length - 1));
+		let offset = 0;
+		for (const [i, word] of words.entries()) {
+			if (i > 0) out[offset++] = 32;
+			out.set(word, offset);
+			offset += word.length;
+		}
+		return out;
+	}
+	// packages/wallet-kernel/src/commands/slip39.ts
+	init_utils$2();
+	init_objectSpread2();
+	/** Splits an encoded share's mnemonic bytes at its spaces; copies. The caller wipes every part. */
+	function shareWords(mnemonic) {
+		const words = [];
+		let start = 0;
+		for (let i = 0; i <= mnemonic.length; i++) if (i === mnemonic.length || mnemonic[i] === 32) {
+			words.push(mnemonic.slice(start, i));
+			start = i + 1;
+		}
+		return words;
+	}
+	/** Three distinct quiz positions in [4, count) via rejection sampling on whole bytes. */
+	function quizPositions(random, count) {
+		const span = count - 4;
+		const limit = 256 - 256 % span;
+		const picked = /* @__PURE__ */ new Set();
+		while (picked.size < 3) {
+			const draw = random(4);
+			for (let i = 0; i < 4 && picked.size < 3; i++) {
+				const b = draw[i];
+				if (b !== void 0 && b < limit) picked.add(b % span + 4);
+			}
+		}
+		return [...picked];
+	}
+	function recoveryStateOf(state) {
+		if (!(state instanceof RecoveryState)) throw new KernelError("integrity", "slip39 import draft holds foreign state");
+		return state;
+	}
+	function slip39Record(ctx, dek, header, plaintext) {
+		return sealRecord(ctx.platform, dek, SLIP39_KIND, header.walletId, encodeHeader(header), plaintext);
+	}
+	function slip39HeaderOf(walletId, words, passphrase, createdAt) {
+		return _objectSpread2(_objectSpread2({
+			walletId,
+			words
+		}, passphrase === void 0 ? {} : { passphrase: true }), {}, {
+			backup: "shares",
+			createdAt
+		});
+	}
+	async function createSlip39(ctx, params, requestSession) {
+		const uninitialized = ctx.image.meta === void 0;
+		let pendingFactor;
+		if (uninitialized) {
+			if (params.factor === void 0) throw new KernelError("invalid-input", "an initial factor is required");
+			pendingFactor = await pendingFactorOf(ctx, params.factor);
+		} else {
+			if (params.factor !== void 0) throw new KernelError("invalid-input", "vault is already initialized");
+			ctx.session.require(requestSession);
+		}
+		try {
+			validateGroupConfig(params.groupThreshold, [...params.groups]);
+			const n = params.words === 20 ? 16 : 32;
+			const ems = ctx.platform.random(n);
+			const identifier = randomIdentifier(ctx.platform.random);
+			const grouped = splitEms({
+				ems,
+				identifier,
+				extendable: true,
+				iterationExponent: 1,
+				groupThreshold: params.groupThreshold,
+				groups: [...params.groups]
+			}, ctx.platform.random);
+			const emsCopy = new Uint8Array(ems);
+			ems.fill(0);
+			const shareCount = grouped.reduce((count, group) => count + group.length, 0);
+			try {
+				const shares = [];
+				const expected = [];
+				for (const group of grouped) for (const fields of group) {
+					const mnemonic = encode$1(fields);
+					const quiz = quizPositions(ctx.platform.random, params.words);
+					const parts = shareWords(mnemonic);
+					const quizWords = [];
+					for (const position of quiz) {
+						const word = parts[position];
+						if (word === void 0) throw new KernelError("integrity", "quiz position outside the share");
+						quizWords.push(new Uint8Array(word));
+					}
+					for (const part of parts) wipe$1(part);
+					shares.push({
+						group: fields.groupIndex,
+						member: fields.memberIndex,
+						words: mnemonic,
+						quiz
+					});
+					expected.push(quizWords);
+				}
+				const id = bytesToHex$5(ctx.platform.random(16));
+				try {
+					ctx.session.putDraft(id, {
+						kind: "slip39-create",
+						ems: Secret.take(emsCopy),
+						identifier,
+						extendable: true,
+						iterationExponent: 1,
+						words: params.words,
+						shareCount,
+						expected,
+						pendingFactor
+					});
+				} catch (error) {
+					for (const share of shares) wipe$1(share.words);
+					throw error;
+				}
+				return {
+					draft: id,
+					shares
+				};
+			} finally {
+				for (const group of grouped) for (const fields of group) fields.value.fill(0);
+			}
+		} catch (error) {
+			if (pendingFactor !== void 0) wipePendingFactor(pendingFactor);
+			throw error;
+		}
+	}
+	/** Decrypts the draft's EMS to the master secret and derives the wallet id. Wipes nothing. */
+	async function slip39Material(ctx, ems, passphrase, iterationExponent, identifier, extendable) {
+		const ms = await decrypt$3(ems, passphrase, iterationExponent, identifier, extendable, ctx.platform.pbkdf2);
+		try {
+			const master = masterKey(ms);
+			try {
+				if (master.publicKey === null) throw new KernelError("integrity", "master key has no compressed public key");
+				return {
+					ms,
+					walletId: walletIdOf(master.publicKey)
+				};
+			} finally {
+				master.wipePrivateData();
+			}
+		} catch (error) {
+			wipe$1(ms);
+			throw error;
+		}
+	}
+	/** The record for a confirmed/imported SLIP-39 wallet; consumes neither ms nor ems. */
+	function buildSlip39Record(ctx, dek, material, ems, iterationExponent, identifier, extendable, words, passphrase, createdAt) {
+		const plaintext = slip39SecretPlaintext({
+			identifier,
+			extendable,
+			iterationExponent,
+			ms: material.ms,
+			ems
+		});
+		try {
+			return slip39Record(ctx, dek, slip39HeaderOf(material.walletId, words, passphrase, createdAt), plaintext);
+		} finally {
+			wipe$1(plaintext);
+		}
+	}
+	async function confirmSlip39(ctx, params) {
+		const peeked = ctx.session.getDraft(params.draft, "slip39-create");
+		const countOk = params.answers.length === peeked.shareCount && params.answers.every((answer) => answer.length === 3);
+		const allMatch = countOk && peeked.expected.every((shareWords, i) => shareWords.every((expected, j) => {
+			var _params$answers$i;
+			const answer = (_params$answers$i = params.answers[i]) === null || _params$answers$i === void 0 ? void 0 : _params$answers$i[j];
+			return answer !== void 0 && answer.length === expected.length && equalBytes$10(answer, expected);
+		}));
+		for (const answer of params.answers) for (const word of answer) wipe$1(word);
+		if (!countOk) throw new KernelError("invalid-input", "answer count does not match the draft");
+		if (!allMatch) throw new KernelError("invalid-input", "backup confirmation failed");
+		const passphrase = params.passphrase === void 0 ? void 0 : slip39Passphrase(params.passphrase);
+		const taken = ctx.session.takeDraft(params.draft, "slip39-create");
+		try {
+			const ems = taken.ems.use((bytes) => new Uint8Array(bytes));
+			try {
+				const material = await slip39Material(ctx, ems, passphrase !== null && passphrase !== void 0 ? passphrase : /* @__PURE__ */ new Uint8Array(0), taken.iterationExponent, taken.identifier, taken.extendable);
+				try {
+					ensureNewWallet(ctx, material.walletId);
+					const createdAt = ctx.platform.now();
+					const { pendingFactor } = taken;
+					const info = () => slip39WalletInfo(slip39HeaderOf(material.walletId, taken.words, passphrase, createdAt));
+					if (pendingFactor !== void 0) {
+						const dek = Secret.take(ctx.platform.random(32));
+						try {
+							const session = await establishVault(ctx, dek, async () => storedFactorsForPending(ctx, pendingFactor, dek), [buildSlip39Record(ctx, dek, material, ems, taken.iterationExponent, taken.identifier, taken.extendable, taken.words, passphrase, createdAt)]);
+							return {
+								wallet: info(),
+								session
+							};
+						} catch (error) {
+							dek.wipe();
+							throw error;
+						}
+					}
+					const session = ctx.session.current();
+					const record = buildSlip39Record(ctx, session.dek, material, ems, taken.iterationExponent, taken.identifier, taken.extendable, taken.words, passphrase, createdAt);
+					await ctx.commit([{
+						op: "put-record",
+						record
+					}]);
+					return {
+						wallet: info(),
+						session: session.id
+					};
+				} finally {
+					wipe$1(material.ms);
+				}
+			} finally {
+				wipe$1(ems);
+			}
+		} finally {
+			taken.ems.wipe();
+			for (const shareWords of taken.expected) for (const word of shareWords) wipe$1(word);
+			if (taken.pendingFactor !== void 0) wipePendingFactor(taken.pendingFactor);
+			if (passphrase !== void 0) wipe$1(passphrase);
+		}
+	}
+	function addSlip39Share(ctx, params, requestSession) {
+		if (ctx.image.meta !== void 0) ctx.session.require(requestSession);
+		try {
+			let id = params.draft;
+			if (id === void 0) {
+				id = bytesToHex$5(ctx.platform.random(16));
+				ctx.session.putDraft(id, {
+					kind: "slip39-import",
+					state: new RecoveryState()
+				});
+			}
+			const state = recoveryStateOf(ctx.session.getDraft(id, "slip39-import").state);
+			const decoded = decode$4(decodeUtf8Secret(params.share));
+			if (decoded.status !== "ok") {
+				const progress = state.progress();
+				return {
+					draft: id,
+					outcome: _objectSpread2(_objectSpread2({
+						status: "rejected",
+						reason: decoded.reason
+					}, "position" in decoded ? { position: decoded.position } : {}), progress === void 0 ? {} : { progress })
+				};
+			}
+			const outcome = state.add(decoded);
+			wipe$1(decoded.value);
+			if (outcome.status === "accepted") return {
+				draft: id,
+				outcome: {
+					status: "accepted",
+					progress: outcome.progress
+				}
+			};
+			return {
+				draft: id,
+				outcome: _objectSpread2({
+					status: "rejected",
+					reason: outcome.reason
+				}, outcome.progress === void 0 ? {} : { progress: outcome.progress })
+			};
+		} catch (error) {
+			wipe$1(params.share);
+			throw error;
+		}
+	}
+	async function importSlip39(ctx, params, requestSession) {
+		return gated(ctx, params.factor, requestSession, [params.passphrase], async (gate) => {
+			const passphrase = params.passphrase === void 0 ? void 0 : slip39Passphrase(params.passphrase);
+			try {
+				const state = recoveryStateOf(ctx.session.getDraft(params.draft, "slip39-import").state);
+				const recovered = state.ems();
+				if (recovered === void 0) throw new KernelError("invalid-input", "insufficient shares");
+				const { ems } = recovered;
+				try {
+					const material = await slip39Material(ctx, ems, passphrase !== null && passphrase !== void 0 ? passphrase : /* @__PURE__ */ new Uint8Array(0), recovered.iterationExponent, recovered.identifier, recovered.extendable);
+					try {
+						var _state$progress;
+						ensureNewWallet(ctx, material.walletId);
+						const createdAt = ctx.platform.now();
+						const words = (_state$progress = state.progress()) === null || _state$progress === void 0 ? void 0 : _state$progress.words;
+						if (words === void 0) throw new KernelError("integrity", "completed recovery has no progress");
+						const record = buildSlip39Record(ctx, gate.dek, material, ems, recovered.iterationExponent, recovered.identifier, recovered.extendable, words, passphrase, createdAt);
+						const session = await commitRecords(ctx, gate, params.factor, [record]);
+						ctx.session.dropDraft(params.draft);
+						return {
+							wallet: slip39WalletInfo(slip39HeaderOf(material.walletId, words, passphrase, createdAt)),
+							session
+						};
+					} finally {
+						wipe$1(material.ms);
+					}
+				} finally {
+					wipe$1(ems);
+				}
+			} finally {
+				if (passphrase !== void 0) wipe$1(passphrase);
+			}
+		});
+	}
 	// packages/wallet-kernel/src/commands/index.ts
 	/**
 	* One typed entry per core protocol method; `ParamsOf`/`ResultOf` come from the METHODS validators,
@@ -38717,7 +39985,11 @@ zoo`.split("\n"));
 		"wallet.restoreWithPasskey": async (ctx, params, session) => createWithPasskey(ctx, params, session),
 		"wallet.createMnemonic": async (ctx, params, session) => createMnemonic(ctx, params, session),
 		"wallet.confirmMnemonic": async (ctx, params) => confirmMnemonic(ctx, params),
-		"wallet.discardMnemonic": (ctx, params) => discardMnemonic(ctx, params),
+		"wallet.createSlip39": async (ctx, params, session) => createSlip39(ctx, params, session),
+		"wallet.confirmSlip39": async (ctx, params) => confirmSlip39(ctx, params),
+		"wallet.addSlip39Share": (ctx, params, session) => addSlip39Share(ctx, params, session),
+		"wallet.importSlip39": async (ctx, params, session) => importSlip39(ctx, params, session),
+		"wallet.discardDraft": (ctx, params) => discardDraft(ctx, params),
 		"backup.enable": async (ctx, params, session) => enableBackup(ctx, params, session),
 		"backup.update": (ctx, params, session) => updateBackup(ctx, params, session),
 		"backup.disable": async (ctx, params, session) => disableBackup(ctx, params, session),
@@ -44549,7 +45821,7 @@ zoo`.split("\n"));
 			seen.add(nodeId(node));
 		}
 		const unconfirmed = [];
-		if (record.kind !== "entropy") {
+		if (!isSeedWalletKind(record.kind)) {
 			const material = ctx.externalMaterial(record);
 			for (const node of params.nodes) {
 				const path = nodePath(node, params.groupIndex);
@@ -44562,7 +45834,7 @@ zoo`.split("\n"));
 		if ((host === "ios" || host === "android") && !promptFits(prompt, PROMPT_BOUNDS[host])) throw new KernelError("invalid-input", "the export prompt does not fit the verification dialog");
 		await verifyFactor(ctx, params.verify, dek, () => prompt);
 		ctx.session.require(session);
-		if (record.kind !== "entropy") return result$1(ctx.externalMaterial(record), params);
+		if (!isSeedWalletKind(record.kind)) return result$1(ctx.externalMaterial(record), params);
 		return withWalletSeed(ctx.platform.pbkdf2, dek, record, async (seed) => {
 			const keys = seedKeys(seed, ctx.platform.random);
 			try {
@@ -44891,13 +46163,13 @@ zoo`.split("\n"));
 		const key = `${String(params.groupIndex)}/${params.template}/${params.network}`;
 		const known = (_cache$get = cache.get(record)) === null || _cache$get === void 0 ? void 0 : _cache$get.get(key);
 		if (known !== void 0) {
-			const confirmed = record.kind === "entropy" ? true : await ctx.externalMaterial(record).confirmed(params.template === "solana.bip44-change" ? "ed25519" : "secp256k1", accountPath(params.template, params.network, params.groupIndex));
+			const confirmed = isSeedWalletKind(record.kind) ? true : await ctx.externalMaterial(record).confirmed(params.template === "solana.bip44-change" ? "ed25519" : "secp256k1", accountPath(params.template, params.network, params.groupIndex));
 			return "xpub" in known ? _objectSpread2(_objectSpread2({}, known), {}, {
 				changeMark: mark,
 				confirmed
 			}) : _objectSpread2(_objectSpread2({}, known), {}, { confirmed });
 		}
-		const account = record.kind === "entropy" ? await withWalletSeed(ctx.platform.pbkdf2, dek, record, async (seed) => {
+		const account = isSeedWalletKind(record.kind) ? await withWalletSeed(ctx.platform.pbkdf2, dek, record, async (seed) => {
 			const keys = seedKeys(seed, ctx.platform.random);
 			try {
 				return await accountFor(keys.material, params.template, params.network, params.groupIndex, mark);
@@ -44950,7 +46222,7 @@ zoo`.split("\n"));
 		if (account.kind === "imported") throw new KernelError("integrity", "unreachable: hd path with an imported account");
 		const record = findWalletRecord(ctx.image, account.walletId);
 		if (record === void 0) throw new KernelError("not-found", "no such wallet");
-		if (record.kind !== "entropy") {
+		if (!isSeedWalletKind(record.kind)) {
 			ctx.externalMaterial(record);
 			throw new KernelError("device-required", "this wallet signs on its device");
 		}
@@ -49147,6 +50419,7 @@ zoo`.split("\n"));
 				const sourceId = op.source.walletId;
 				const source = findWalletRecord(ctx.image, sourceId);
 				if (source === void 0) throw new KernelError("not-found", "no such source wallet");
+				if (source.kind === "slip39") throw new KernelError("unsupported", "a SLIP-39 wallet cannot move to a card");
 				if (source.kind !== "entropy") throw new KernelError("invalid-input", "the source is not a vault HD wallet");
 				break;
 			}
@@ -74729,6 +76002,7 @@ zoo`.split("\n"));
 		}
 		for (const record of image.records) try {
 			if (record.kind === "entropy") wallets.push(walletInfo$1(parseEntropyHeader(record.header)));
+			else if (record.kind === "slip39") wallets.push(slip39WalletInfo(parseSlip39Header(record.header)));
 			else if (record.kind === "data-key") parseDataKeyHeader(record.header);
 			else if (record.kind === "key") {
 				const header = parseKeyHeader(record.header);
@@ -74831,6 +76105,14 @@ zoo`.split("\n"));
 			const { entropy, passphrase } = splitWalletSecret(parseEntropyHeader(record.header), plaintext);
 			wipe$1(entropy);
 			if (passphrase !== void 0) wipe$1(passphrase);
+		} catch (error) {
+			wipe$1(plaintext);
+			throw error;
+		}
+		if (record.kind === "slip39") try {
+			const { ms, ems } = splitSlip39Secret(parseSlip39Header(record.header), plaintext);
+			wipe$1(ms);
+			wipe$1(ems);
 		} catch (error) {
 			wipe$1(plaintext);
 			throw error;

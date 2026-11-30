@@ -1,0 +1,169 @@
+{
+  "comment": "SLIP-39 interop vectors. Deterministic RANDOM_BYTES tape: SHA-256 counter stream of 'qntx slip39 interop case <i>' (u32be counter); consumed in reference order \u2014 2 identifier bytes first, then per split T-2 random shares of n bytes then the n-4 digest random part, group split before member splits. Regenerate: pip install shamir-mnemonic==0.3.0 && python3 scripts/vectors/slip39-interop.py",
+  "generator": "shamir-mnemonic 0.3.0",
+  "cases": [
+    {
+      "description": "1-of-1 single group, 128-bit, extendable, no passphrase",
+      "groupThreshold": 1,
+      "groups": [
+        [
+          1,
+          1
+        ]
+      ],
+      "masterSecret": "00000000000000000000000000000000",
+      "passphrase": "",
+      "extendable": true,
+      "iterationExponent": 1,
+      "identifier": 27444,
+      "ems": "697bf3c665659edd8d59ef9ad4901ab7",
+      "tape": "eb34",
+      "mnemonics": [
+        [
+          "square penalty academic academic building kernel smear grin fluff owner inside spit kernel object family actress priority tendency military wine"
+        ]
+      ]
+    },
+    {
+      "description": "single group 2-of-3, 128-bit, extendable, e=1, no passphrase",
+      "groupThreshold": 1,
+      "groups": [
+        [
+          2,
+          3
+        ]
+      ],
+      "masterSecret": "6751e6cfa101971521f288c42b6f5b74",
+      "passphrase": "",
+      "extendable": true,
+      "iterationExponent": 1,
+      "identifier": 29550,
+      "ems": "a3f9100a72077e9daabecda621aa64b6",
+      "tape": "f36ebb5701337d2cf8fe75a0d484",
+      "mnemonics": [
+        [
+          "together industry academic acid angel vegan upstairs dance racism amazing pacific clock sprinkle shaped often health render upstairs railroad withdraw",
+          "together industry academic agency blanket devote arcade miracle taxi invasion clay frequent forward mild simple round reaction maximum thunder rhythm",
+          "together industry academic always detect genuine greatest endless survive vocal legend intend arcade join downtown crunch glasses priest graduate black"
+        ]
+      ]
+    },
+    {
+      "description": "single group 3-of-5, 256-bit, not extendable, e=0, passphrase",
+      "groupThreshold": 1,
+      "groups": [
+        [
+          3,
+          5
+        ]
+      ],
+      "masterSecret": "66ec1a3f871766edfdf3e6a5539df0ea3ffd22d5cc617ed75937efe7d871e15b",
+      "passphrase": "qntx interop",
+      "extendable": false,
+      "iterationExponent": 0,
+      "identifier": 16025,
+      "ems": "1a7a4b4819330102db1029a61864fb4ba3305047bfc3f4f43e2b9713f6d940a9",
+      "tape": "be9993ce3d97d365ccd750b2106aeeecd35ca6a52f8b2a2b9cd5292241d0f26054a6d611523d9566db04c8c39fdd03f9ede7f6bc78252d86601687ce4fd9",
+      "mnemonics": [
+        [
+          "knife senior academic acne amount verify drug galaxy diagnose include standard elegant ceramic bulb universe quarter device cradle perfect rhyme purple making orange fiber minister merit snapshot shelter airline cradle location library smug",
+          "knife senior academic agree acne finger analysis aquatic scared tracks traffic junk execute pupal duke dance kind legend herald envelope rapids spine away beam pitch undergo spit artwork inmate violence anatomy remove literary",
+          "knife senior academic amazing acquire crucial change forward dramatic deadline switch chest midst miracle counter shaft ending kernel antenna impact smug trip alive broken crazy knife analysis desire jury race founder ancestor veteran",
+          "knife senior academic arcade amuse material blimp always slim require tension bundle wrist domestic walnut filter aviation spelling safari lips spill random mansion friendly beam acquire arena usher antenna guest spill decent papa",
+          "knife senior academic axle again artwork slim segment bucket fiction always bucket friar image multiple verdict pants paces ladybug task mandate receiver tracks human actress making brave display blessing lyrics satisfy yield diet"
+        ]
+      ]
+    },
+    {
+      "description": "multi-group GT=2 of [(1,1),(2,3),(3,5)], 128-bit, extendable, e=2, passphrase",
+      "groupThreshold": 2,
+      "groups": [
+        [
+          1,
+          1
+        ],
+        [
+          2,
+          3
+        ],
+        [
+          3,
+          5
+        ]
+      ],
+      "masterSecret": "8d12e0c2b3f138dd168d70c532a1c76f",
+      "passphrase": "qntx interop",
+      "extendable": true,
+      "iterationExponent": 2,
+      "identifier": 11071,
+      "ems": "38f3b2a10c8833f9478f712294732b4e",
+      "tape": "2b3f35cd9754d2d1a97983d5b6ce5ac81011cc6dab01d0b8f455cbbb621f4cb35e3369c3d4de9893802a105d2a55d58f582b3c413ee8",
+      "mnemonics": [
+        [
+          "firm wits acrobat leader acid window width average endless finger greatest friendly cards fitness surface animal angry intend webcam radar"
+        ],
+        [
+          "firm wits beard leaf client threaten fantasy impact garlic alarm sweater desire endorse ocean yield drug bedroom admit pacific superior",
+          "firm wits beard lily curious tidy index mama science total entrance width lips multiple dish smoking hormone fiction nervous together",
+          "firm wits beard lungs dilemma tofu behavior mineral prepare taste vintage remove admit legal brave energy guest mule exotic belong"
+        ],
+        [
+          "firm wits ceramic learn deny rescue lungs video cubic frozen sled olympic view tackle gesture disaster angel scout gather amazing",
+          "firm wits ceramic lips angel pecan database sympathy talent impulse wine length born bishop vampire fancy wits cowboy provide decent",
+          "firm wits ceramic luxury daisy dramatic march single ivory domestic swimming camera damage spine diet glad task inmate aviation leaves",
+          "firm wits ceramic march blue cinema crowd thunder mama blue trouble advance skin careful permit always cradle nuclear taste regular",
+          "firm wits ceramic method curious kind hearing wine stilt grocery river hesitate charity universe royal scout black valid march nervous"
+        ]
+      ]
+    },
+    {
+      "description": "multi-group GT=3 of [(2,2),(1,1),(2,4),(3,3)], 256-bit, not extendable, e=1, passphrase",
+      "groupThreshold": 3,
+      "groups": [
+        [
+          2,
+          2
+        ],
+        [
+          1,
+          1
+        ],
+        [
+          2,
+          4
+        ],
+        [
+          3,
+          3
+        ]
+      ],
+      "masterSecret": "83c2eccd4bef43b03a08f8cedc668260b41b0b2f4d2fc33595bbeb7c5fad9206",
+      "passphrase": "qntx interop",
+      "extendable": false,
+      "iterationExponent": 1,
+      "identifier": 30922,
+      "ems": "b68ac4dfd7e8b5e2bf6ad820054b6b3e239126677d4be185e2688d33b680334e",
+      "tape": "78ca188d1cd0ca5e39362106dd8e35dd19ac36870854ffe366e27eab176e80ea412bb703d28dc1b2f98c58afe3da8836ccb208efbeacb3aedfcc7395300f624b88022f099bd03ade2bbc146e7533615b1c625c6e01780e5262f5c40035f57363a7f8220193094372ec05dfade42f58a448dc5f97d4d0ad36652b7cafcd12f6317efb4ea1da686fcef1d5f7f2b9a58eea74caf6d711e6481654497dd334b4ca730eadd41396a81f37422347386f27c1045b75",
+      "mnemonics": [
+        [
+          "valuable extra adequate roster ajar theory wolf mobile educate ending freshman puny emphasis raisin enjoy camera kidney echo shelter hunting company papa duration camera much source depend party step emphasis dwarf machine patrol",
+          "valuable extra adequate scared agree priority mixture magazine royal credit guitar maiden pulse chew envy bedroom friendly envy center oasis frozen average else canyon remind music closet network forget python excuse taxi rapids"
+        ],
+        [
+          "valuable extra behavior romp apart health romantic lamp prayer flash fluff laser unwrap amazing guest ting bishop coding center mailman breathe mineral dive crystal vocal failure mild bracelet veteran obesity holiday faint moisture"
+        ],
+        [
+          "valuable extra check roster arena include trouble engage vocal dough aide painting vegan counter finance space island aquatic sympathy manager cause simple axle birthday fiction trust sprinkle dream recall fishing dress thank amount",
+          "valuable extra check scared alto modify remind daughter phantom patent toxic metric smug terminal ting blessing aide invasion ancient airline ending stay prevent demand together answer havoc goat impulse bulge bedroom liberty steady",
+          "valuable extra check shadow animal desktop evoke nail eyebrow amuse story rumor rebuild reunion corner focus charity response guitar yelp friar typical idle debris learn holiday rainbow trust marvel smart revenue recall identify",
+          "valuable extra check sister academic spew careful yoga advocate merit divorce valid move island observe ounce fancy secret river idea domain yoga single body density material analysis railroad entrance liberty merchant square painting"
+        ],
+        [
+          "valuable extra deliver round angry exclude gravity priority sidewalk verdict belong stick bracelet rival exhaust loyalty phrase burning smart secret galaxy wits remind mule union orbit sidewalk sunlight idea join wireless lamp kitchen",
+          "valuable extra deliver scatter alive explain building have firefly crucial chew cradle rhyme single enlarge breathe legend humidity taste amazing purchase pants woman clinic relate taxi impact trouble sweater arcade angry teacher disease",
+          "valuable extra deliver shaft analysis plunge blanket club item trend timber arcade taxi fiscal craft expand manager dwarf legal column mixed evening include terminal wildlife library angel argue lily alive together network daughter"
+        ]
+      ]
+    }
+  ]
+}

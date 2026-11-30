@@ -84,7 +84,7 @@ export async function walletMaterial(
 
 export function walletInfoOf(
   material: WalletMaterial,
-  backup: VaultWalletInfo["backup"],
+  backup: "none" | "passkey" | "mnemonic",
   createdAt: number,
 ): VaultWalletInfo {
   return walletInfo({
@@ -110,7 +110,7 @@ export function walletRecord(
   ctx: KernelContext,
   dek: Secret,
   material: WalletMaterial,
-  backup: VaultWalletInfo["backup"],
+  backup: "none" | "passkey" | "mnemonic",
   createdAt: number,
 ): StoredRecord {
   const header = encodeHeader({
@@ -160,7 +160,7 @@ export function gate(
  * wipes the wire secret `inputs` (decoders wipe them on consumption, so a second wipe is harmless)
  * and a DEK the gate minted for a fresh vault; a live session DEK is never wiped.
  */
-async function gated<T>(
+export async function gated<T>(
   ctx: KernelContext,
   factor: Factor | undefined,
   requestSession: string | undefined,
@@ -219,7 +219,7 @@ export async function commitRecords(
  * cleared before the new key is sealed — and again if the commit that seals it fails. A later
  * failure (the anchor floor write) leaves the keys: the vault exists and stays openable.
  */
-async function establishVault(
+export async function establishVault(
   ctx: KernelContext,
   dek: Secret,
   factorRowsFor: () => Promise<StoredFactor[]>,
@@ -260,8 +260,8 @@ async function establishVault(
   return openSession(ctx, dek, keyId);
 }
 
-function ensureNewWallet(ctx: KernelContext, material: WalletMaterial): void {
-  if (findWalletRecord(ctx.image, material.walletId) !== undefined) {
+export function ensureNewWallet(ctx: KernelContext, walletId: string): void {
+  if (findWalletRecord(ctx.image, walletId) !== undefined) {
     throw new KernelError("already-exists", "wallet already exists");
   }
 }
@@ -288,7 +288,7 @@ function quizPositions(random: KernelPlatform["random"], count: number): [number
  * must not run twice) and held in the draft until confirm/discard/lock. The password policy applies
  * inside `newFactorKek` because the factor is being created.
  */
-async function pendingFactorOf(ctx: KernelContext, factor: Factor): Promise<PendingFactor> {
+export async function pendingFactorOf(ctx: KernelContext, factor: Factor): Promise<PendingFactor> {
   assertInitialFactor(ctx.platform, factor);
   if (factor.kind === "device") {
     return { kind: "device" };
@@ -326,13 +326,19 @@ export async function createMnemonic(
   const quiz = quizPositions(ctx.platform.random, wordList.length);
   const expected = quiz.map((position) => Uint8Array.from(wordList[position] ?? []));
   const id = bytesToHex(ctx.platform.random(16));
-  ctx.session.putDraft(id, {
-    entropy: Secret.take(entropy),
-    words: params.words,
-    quiz,
-    expected,
-    pendingFactor,
-  });
+  try {
+    ctx.session.putDraft(id, {
+      kind: "mnemonic",
+      entropy: Secret.take(entropy),
+      words: params.words,
+      quiz,
+      expected,
+      pendingFactor,
+    });
+  } catch (error) {
+    wipe(mnemonic);
+    throw error;
+  }
   return { draft: id, words: mnemonic, quiz };
 }
 
@@ -341,7 +347,7 @@ export async function createMnemonic(
  * header gets the public key derived from the held KEK, and the DEK wraps to that key. A `device`
  * pending factor builds the full keystore row set (device plus hardware when supported).
  */
-async function storedFactorsForPending(
+export async function storedFactorsForPending(
   ctx: KernelContext,
   pending: PendingFactor,
   dek: Secret,
@@ -376,7 +382,7 @@ async function confirmWithPassphrase(
   params: { draft: string; answers: ReadonlyArray<Uint8Array> },
   passphrase: Uint8Array | undefined,
 ): Promise<{ wallet: VaultWalletInfo; session: string }> {
-  const draft = ctx.session.getDraft(params.draft);
+  const draft = ctx.session.getDraft(params.draft, "mnemonic");
   const allMatch = draft.expected.every((expected, i) => {
     const answer = params.answers[i];
     return (
@@ -390,7 +396,7 @@ async function confirmWithPassphrase(
     // Wrong answers keep the draft so the user can try again.
     throw new KernelError("invalid-input", "backup confirmation failed");
   }
-  const taken = ctx.session.takeDraft(params.draft);
+  const taken = ctx.session.takeDraft(params.draft, "mnemonic");
   try {
     const entropy = taken.entropy.use((bytes) => new Uint8Array(bytes));
     const material = await walletMaterial(
@@ -401,7 +407,7 @@ async function confirmWithPassphrase(
       taken.words,
     );
     try {
-      ensureNewWallet(ctx, material);
+      ensureNewWallet(ctx, material.walletId);
       const createdAt = ctx.platform.now();
       // The quiz just proved the user wrote the words down.
       const { pendingFactor } = taken;
@@ -440,7 +446,7 @@ async function confirmWithPassphrase(
   }
 }
 
-export function discardMnemonic(ctx: KernelContext, params: { draft: string }): NullValue {
+export function discardDraft(ctx: KernelContext, params: { draft: string }): NullValue {
   ctx.session.dropDraft(params.draft);
   return null;
 }
@@ -478,7 +484,7 @@ export async function importMnemonic(
           "mnemonic",
           mnemonicWords(entropy),
         );
-        ensureNewWallet(ctx, material);
+        ensureNewWallet(ctx, material.walletId);
         const createdAt = ctx.platform.now();
         // An imported mnemonic is already written down somewhere: backup is "mnemonic".
         const record = walletRecord(ctx, gated.dek, material, "mnemonic", createdAt);
@@ -583,7 +589,7 @@ export async function createWithPasskey(
       const entropy = entropyFromPrf(prf.prfWallet);
       try {
         const material = await walletMaterial(ctx.platform, entropy, undefined, "passkey", 12);
-        ensureNewWallet(ctx, material);
+        ensureNewWallet(ctx, material.walletId);
         const createdAt = ctx.platform.now();
         // Only a synced passkey backs the wallet up; a device-bound credential dies with the device.
         const backup = prf.synced ? "passkey" : "none";

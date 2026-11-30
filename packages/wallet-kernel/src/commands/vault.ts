@@ -16,8 +16,10 @@ import type { StoredRecord, VaultImage } from "../vault/store.ts";
 import {
   factorInfo,
   factorRow,
+  SLIP39_KIND,
   makeFactor,
   newKeystoreKek,
+  openSlip39Secret,
   openWalletSecret,
   rotateVault,
   unlock,
@@ -36,6 +38,16 @@ export async function withWalletSeed<R>(
   record: StoredRecord,
   use: (seed: Uint8Array) => R | Promise<R>,
 ): Promise<R> {
+  if (record.kind === SLIP39_KIND) {
+    // A SLIP-39 master secret IS the seed — no pbkdf2 stretch.
+    const { ms, ems } = openSlip39Secret(dek, record);
+    try {
+      return await use(ms);
+    } finally {
+      wipe(ms);
+      wipe(ems);
+    }
+  }
   const { entropy, passphrase } = openWalletSecret(dek, record);
   try {
     return await withSeed(pbkdf2, entropy, passphraseText(passphrase), use);

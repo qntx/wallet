@@ -8,7 +8,7 @@ import type { CardOperation } from "@qntx/wallet/protocol";
 import type { KernelContext } from "../../../commands/context.ts";
 import { KernelError } from "../../../errors.ts";
 import { CARD_WALLET_KIND } from "../../../vault/store.ts";
-import { findWalletRecord } from "../../../vault/vault.ts";
+import { findWalletRecord, SLIP39_KIND } from "../../../vault/vault.ts";
 import { parseCardWalletHeader } from "../record.ts";
 import type { CardOp } from "../tap.ts";
 import { accountsOp } from "./accounts.ts";
@@ -89,6 +89,9 @@ export const checkOperation = (ctx: KernelContext, op: CardOperation): void => {
       const source = findWalletRecord(ctx.image, sourceId);
       if (source === undefined) {
         throw new KernelError("not-found", "no such source wallet");
+      }
+      if (source.kind === SLIP39_KIND) {
+        throw new KernelError("unsupported", "a SLIP-39 wallet cannot move to a card");
       }
       if (source.kind !== "entropy") {
         throw new KernelError("invalid-input", "the source is not a vault HD wallet");

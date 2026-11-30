@@ -51,6 +51,29 @@
       "text": "{\"walletId\":\"0011223344556677\",\"origin\":\"passkey\",\"words\":12,\"backup\":\"none\",\"createdAt\":1767225600000}"
     },
     {
+      "name": "slip39-shares",
+      "kind": "slip39",
+      "input": {
+        "walletId": "0011223344556677",
+        "words": 20,
+        "backup": "shares",
+        "createdAt": 1767225600000
+      },
+      "text": "{\"walletId\":\"0011223344556677\",\"words\":20,\"backup\":\"shares\",\"createdAt\":1767225600000}"
+    },
+    {
+      "name": "slip39-passphrase",
+      "kind": "slip39",
+      "input": {
+        "walletId": "a8a96711dff685cb",
+        "words": 33,
+        "passphrase": true,
+        "backup": "none",
+        "createdAt": 1767225600000
+      },
+      "text": "{\"walletId\":\"a8a96711dff685cb\",\"words\":33,\"passphrase\":true,\"backup\":\"none\",\"createdAt\":1767225600000}"
+    },
+    {
       "name": "data-key",
       "kind": "data-key",
       "input": {

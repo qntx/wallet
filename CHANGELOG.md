@@ -11,6 +11,10 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ### Breaking changes
 
+- `@qntx/wallet`: SLIP-39 wallets are a new vault-wallet origin. `VaultWalletInfo` is now a union
+  keyed by `origin` (`words` is `20 | 33` and `backup` is `"none" | "shares"` for `slip39`), the
+  backup envelope is version 4 — a version-3 envelope is `unsupported`/`older` — and the kernel
+  wire method `wallet.discardMnemonic` is `wallet.discardDraft` (MIGRATION §53).
 - `@qntx/wallet-engine`: `DappOrigin`, `RequestOrigin` and `ConnectionOrigin` gain the `miniapp`
   kind (`MiniAppOrigin`) — exhaustive switches over an origin kind must handle it (MIGRATION §43).
   The page↔host bridge wire is the versioned envelope of
@@ -77,6 +81,15 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ### Added
 
+- `@qntx/wallet`: SLIP-39 wallet creation and import. `wallets.createSlip39` creates a 20- or
+  33-word extendable backup for one or more groups (single T-of-N included) and quizzes three
+  words of every share; `wallets.importSlip39` accepts shares incrementally with typed progress
+  and rejection reasons. The kernel implements RS1024, the Feistel passphrase cipher and GF(256)
+  Shamir arithmetic from the specification; official valid/invalid vectors and deterministic
+  `python-shamir-mnemonic` interoperability vectors live in `vectors/slip39*.json`. A SLIP-39
+  master secret is the BIP-32 seed directly — never a BIP-39 mnemonic — so the same shares and
+  passphrase derive the same addresses as Trezor. Cloud backup carries only the passphrase-
+  protected encrypted master secret; mnemonic export and card import refuse the kind explicitly.
 - `@qntx/wallet-engine` and the gateway: an opt-in transaction risk scan. Hosts enable it with
   `EngineOptions.gateway.riskScan`; scannable EVM and Solana transaction requests then POST only
   their minimum public content to `POST /v1/risk/transaction/:caip2`. Gateway verdicts normalize
@@ -198,6 +211,9 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   `{ kind: "approval-required" }` (exact-amount approval, or the zero reset a short non-zero
   allowance forces first) — so a USDC.e/USDC deposit surfaces its approval step explicitly.
   (MIGRATION §47)
+- `@qntx/wallet-kernel`: the kernel holds at most eight open drafts (mnemonic creation, SLIP-39
+  creation and SLIP-39 import together); opening another is refused `invalid-input` and evicts
+  none, so discard or finish a ceremony before starting a new one.
 
 ### Fixed
 

@@ -609,7 +609,7 @@ describe("mnemonic draft", () => {
       }),
     );
     const draft = strField(created, "draft");
-    expect(ok(await h.call("wallet.discardMnemonic", { draft }))).toBeNull();
+    expect(ok(await h.call("wallet.discardDraft", { draft }))).toBeNull();
     expect(
       errCode(
         await h.call("wallet.confirmMnemonic", {

@@ -148,7 +148,7 @@
     ]
   },
   "backup": {
-    "current": 3,
+    "current": 4,
     "cases": [
       {
         "name": "v1-pbkdf2",
@@ -159,21 +159,21 @@
         }
       },
       {
-        "name": "v2",
-        "envelope": "{\"createdAt\":1700000000000,\"header\":\"{\\\"wallets\\\":[{\\\"walletId\\\":\\\"95fea534ed0f2996\\\",\\\"origin\\\":\\\"mnemonic\\\",\\\"words\\\":24}]}\",\"payload\":\"cGF5bG9hZA\",\"version\":2,\"factors\":[{\"kind\":\"password\",\"kdf\":\"argon2id\",\"memoryKiB\":65536,\"passes\":3,\"lanes\":4,\"salt\":\"AAAA\",\"sealedBek\":\"BBBB\"}]}",
+        "name": "v3",
+        "envelope": "{\"createdAt\":1700000000000,\"header\":\"{\\\"wallets\\\":[{\\\"walletId\\\":\\\"95fea534ed0f2996\\\",\\\"origin\\\":\\\"mnemonic\\\",\\\"words\\\":24}]}\",\"payload\":\"cGF5bG9hZA\",\"version\":3,\"factors\":[{\"kind\":\"password\",\"kdf\":\"argon2id\",\"memoryKiB\":65536,\"passes\":3,\"lanes\":4,\"salt\":\"AAAA\",\"sealedBek\":\"BBBB\"}]}",
         "expect": {
           "status": "unsupported",
           "reason": "older"
         }
       },
       {
-        "name": "v3-valid",
-        "envelope": "{\"version\":3,\"createdAt\":1700000000000,\"header\":\"{\\\"wallets\\\":[{\\\"walletId\\\":\\\"fa4079dcc186aab5\\\",\\\"origin\\\":\\\"passkey\\\",\\\"words\\\":12}]}\",\"factors\":[{\"kind\":\"password\",\"kdf\":\"argon2id\",\"memoryKiB\":65536,\"passes\":3,\"lanes\":4,\"salt\":\"EhISEhISEhISEhISEhISEg\",\"sealedBek\":\"ARMTExMTExMTExMTExMTExMTExMTExMTE1snXfScvBmn9oCWhX5xWIet-MQiC3hZbWl7H-U9f3tYEFr3KXg5dzUCeNVBoJ-0Pg\"},{\"kind\":\"passkey\",\"credentialId\":\"YmFja3VwLXZlY3Rvci1jcmVkZW50aWFs\",\"sealedBek\":\"ARQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFLOHVYRZnl7yiWlsTU2nogoUL8aJdKNFZdPHh7hAzhKuffizCJgOosi0TdCiVXcN6w\"}],\"payload\":\"ARYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhMhLHw7eGi9ieeh94KN-h93C6RAJtwKJeLYzBroeryM9ct93Q\"}",
+        "name": "v4-valid",
+        "envelope": "{\"version\":4,\"createdAt\":1700000000000,\"header\":\"{\\\"wallets\\\":[{\\\"walletId\\\":\\\"fa4079dcc186aab5\\\",\\\"origin\\\":\\\"passkey\\\",\\\"words\\\":12}]}\",\"factors\":[{\"kind\":\"password\",\"kdf\":\"argon2id\",\"memoryKiB\":65536,\"passes\":3,\"lanes\":4,\"salt\":\"EhISEhISEhISEhISEhISEg\",\"sealedBek\":\"ARMTExMTExMTExMTExMTExMTExMTExMTE1snXfScvBmn9oCWhX5xWIet-MQiC3hZbWl7H-U9f3tYEFr3KXg5dzUCeNVBoJ-0Pg\"},{\"kind\":\"passkey\",\"credentialId\":\"YmFja3VwLXZlY3Rvci1jcmVkZW50aWFs\",\"sealedBek\":\"ARQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFLOHVYRZnl7yiWlsTU2nogoUL8aJdKNFZdPHh7hAzhKuffizCJgOosi0TdCiVXcN6w\"}],\"payload\":\"ARYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhMhLHw7eGi9ieeh94KN-h93C6RAJtwKJeLYzBroeryM9ct93Q\"}",
         "expect": "ok"
       },
       {
-        "name": "v4",
-        "envelope": "{\"createdAt\":1700000000000,\"header\":\"{\\\"wallets\\\":[{\\\"walletId\\\":\\\"95fea534ed0f2996\\\",\\\"origin\\\":\\\"mnemonic\\\",\\\"words\\\":24}]}\",\"payload\":\"cGF5bG9hZA\",\"version\":4,\"factors\":[{\"kind\":\"password\",\"kdf\":\"argon2id\",\"memoryKiB\":65536,\"passes\":3,\"lanes\":4,\"salt\":\"AAAA\",\"sealedBek\":\"BBBB\"}]}",
+        "name": "v5",
+        "envelope": "{\"createdAt\":1700000000000,\"header\":\"{\\\"wallets\\\":[{\\\"walletId\\\":\\\"95fea534ed0f2996\\\",\\\"origin\\\":\\\"mnemonic\\\",\\\"words\\\":24}]}\",\"payload\":\"cGF5bG9hZA\",\"version\":5,\"factors\":[{\"kind\":\"password\",\"kdf\":\"argon2id\",\"memoryKiB\":65536,\"passes\":3,\"lanes\":4,\"salt\":\"AAAA\",\"sealedBek\":\"BBBB\"}]}",
         "expect": {
           "status": "unsupported",
           "reason": "newer"
@@ -181,7 +181,7 @@
       },
       {
         "name": "version-string",
-        "envelope": "{\"createdAt\":1700000000000,\"header\":\"{\\\"wallets\\\":[{\\\"walletId\\\":\\\"95fea534ed0f2996\\\",\\\"origin\\\":\\\"mnemonic\\\",\\\"words\\\":24}]}\",\"payload\":\"cGF5bG9hZA\",\"version\":\"3\",\"factors\":[{\"kind\":\"password\",\"kdf\":\"argon2id\",\"memoryKiB\":65536,\"passes\":3,\"lanes\":4,\"salt\":\"AAAA\",\"sealedBek\":\"BBBB\"}]}",
+        "envelope": "{\"createdAt\":1700000000000,\"header\":\"{\\\"wallets\\\":[{\\\"walletId\\\":\\\"95fea534ed0f2996\\\",\\\"origin\\\":\\\"mnemonic\\\",\\\"words\\\":24}]}\",\"payload\":\"cGF5bG9hZA\",\"version\":\"4\",\"factors\":[{\"kind\":\"password\",\"kdf\":\"argon2id\",\"memoryKiB\":65536,\"passes\":3,\"lanes\":4,\"salt\":\"AAAA\",\"sealedBek\":\"BBBB\"}]}",
         "expect": "integrity"
       },
       {

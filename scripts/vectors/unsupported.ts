@@ -9,7 +9,7 @@
  *   has no reader for — a record kind no module owns). A non-integer format is `integrity`.
  * - `vaultDb` / `engineDb` / `publicDb`: IndexedDB database versions — below current `older`, above
  *   `newer`. There is no older vault or public database (both are at their first schema).
- * - `backup`: envelope JSON texts. `version` alone decides: below BACKUP_ENVELOPE_VERSION 3 `older`
+ * - `backup`: envelope JSON texts. `version` alone decides: below BACKUP_ENVELOPE_VERSION 4 `older`
  *   (v1 carried a PBKDF2 `iterations` password factor), above `newer`; a missing or non-integer
  *   version stays `integrity`.
  *
@@ -126,8 +126,8 @@ const argon2idFactor = {
 /** A v1 factor: the PBKDF2 password shape this build no longer reads. */
 const pbkdf2Factor = { kind: "password", iterations: 600_000, salt: "AAAA", sealedBek: "BBBB" };
 
-/** A structurally valid v3 envelope — the fixed one from vectors/backup.json. */
-const validV3 = (() => {
+/** A structurally valid v4 envelope — the fixed one from vectors/backup.json. */
+const validV4 = (() => {
   const parsed: unknown = JSON.parse(
     readFileSync(resolve(import.meta.dirname, "../../vectors/backup.json"), "utf8"),
   );
@@ -141,16 +141,16 @@ const validV3 = (() => {
   const text = envelopes.find((entry): entry is string => typeof entry === "string");
   const envelope: unknown = text === undefined ? undefined : JSON.parse(text);
   if (typeof envelope !== "object" || envelope === null || !("version" in envelope)) {
-    throw new Error("vectors/backup.json envelopes[0] is not a version-3 envelope");
+    throw new Error("vectors/backup.json envelopes[0] is not a version-4 envelope");
   }
-  if (envelope.version !== 3 || typeof text !== "string") {
-    throw new Error("vectors/backup.json envelopes[0] is not a version-3 envelope");
+  if (envelope.version !== 4 || typeof text !== "string") {
+    throw new Error("vectors/backup.json envelopes[0] is not a version-4 envelope");
   }
   return text;
 })();
 
 const backup = {
-  current: 3,
+  current: 4,
   cases: [
     {
       name: "v1-pbkdf2",
@@ -158,23 +158,23 @@ const backup = {
       expect: unsupported("older"),
     },
     {
-      name: "v2",
-      envelope: envelope({ version: 2, factors: [argon2idFactor] }),
+      name: "v3",
+      envelope: envelope({ version: 3, factors: [argon2idFactor] }),
       expect: unsupported("older"),
     },
     {
-      name: "v3-valid",
-      envelope: validV3,
+      name: "v4-valid",
+      envelope: validV4,
       expect: "ok",
     },
     {
-      name: "v4",
-      envelope: envelope({ version: 4, factors: [argon2idFactor] }),
+      name: "v5",
+      envelope: envelope({ version: 5, factors: [argon2idFactor] }),
       expect: unsupported("newer"),
     },
     {
       name: "version-string",
-      envelope: envelope({ version: "3", factors: [argon2idFactor] }),
+      envelope: envelope({ version: "4", factors: [argon2idFactor] }),
       expect: "integrity",
     },
     {

@@ -1014,6 +1014,15 @@ const PASSPHRASE_WALLET = {
   createdAt: 1,
 } as const;
 const SESSION_ID = "ab".repeat(16);
+const SLIP39_WALLET = {
+  custody: "vault",
+  walletId: "1234567890abcdef",
+  origin: "slip39",
+  words: 20,
+  backup: "shares",
+  passphrase: true,
+  createdAt: 1,
+} as const;
 
 /** Narrows a wallet info to the vault arm for assertions on vault-only fields. */
 const vaultOf = (info: WalletInfo): Extract<WalletInfo, { custody: "vault" }> => {
@@ -1097,6 +1106,97 @@ describe("BIP-39 passphrase wire", () => {
     const sent = restoreParams["passphrases"] as Array<{ walletId: string; passphrase: unknown }>;
     expect(sent[0]?.walletId).toBe("0123456789abcdef");
     expect(text(sent[0]?.passphrase)).toBe("secret");
+  });
+});
+
+describe("SLIP-39 host API", () => {
+  const text = (bytes: unknown): string => new TextDecoder().decode(bytes as Uint8Array);
+
+  it("createSlip39 wires the group config, share secrets and nested quiz answers", async () => {
+    const { wallet, kernel } = await connectFake(unlockedStatus());
+    let createParams: Record<string, unknown> = {};
+    let confirmParams: Record<string, unknown> = {};
+    kernel.handlers.set("wallet.createSlip39", (request) => {
+      createParams = request.params as Record<string, unknown>;
+      return {
+        ok: {
+          draft: "cd".repeat(16),
+          shares: [
+            {
+              group: 0,
+              member: 0,
+              words: utf8ToBytes("duckling enlarge academic"),
+              quiz: [4, 5, 6],
+            },
+          ],
+        },
+      };
+    });
+    kernel.handlers.set("wallet.confirmSlip39", (request) => {
+      confirmParams = request.params as Record<string, unknown>;
+      return { ok: { wallet: SLIP39_WALLET, session: SESSION_ID } };
+    });
+
+    const draft = await wallet.wallets.createSlip39({
+      words: 20,
+      groupThreshold: 1,
+      groups: [{ threshold: 2, count: 3 }],
+    });
+    expect(createParams["words"]).toBe(20);
+    expect(createParams["groupThreshold"]).toBe(1);
+    expect(createParams["groups"]).toStrictEqual([{ threshold: 2, count: 3 }]);
+    expect(draft.shares).toHaveLength(1);
+    expect(draft.shares[0]?.group).toBe(0);
+    expect(text(draft.shares[0]?.words.read())).toBe("duckling enlarge academic");
+
+    const confirmed = await draft.confirm([["duckling", "enlarge", "academic"]], {
+      passphrase: "TREZOR",
+    });
+    expect(confirmed).toStrictEqual(SLIP39_WALLET);
+    expect(confirmParams["draft"]).toBe("cd".repeat(16));
+    expect(text(confirmParams["passphrase"])).toBe("TREZOR");
+    const answers = confirmParams["answers"] as unknown[][];
+    expect(text(answers[0]?.[0])).toBe("duckling");
+    expect(text(answers[0]?.[1])).toBe("enlarge");
+    expect(text(answers[0]?.[2])).toBe("academic");
+  });
+
+  it("importSlip39 threads the draft through add and finish", async () => {
+    const { wallet, kernel } = await connectFake(unlockedStatus());
+    const seen: Array<Record<string, unknown>> = [];
+    kernel.handlers.set("wallet.addSlip39Share", (request) => {
+      seen.push(request.params as Record<string, unknown>);
+      return {
+        ok: {
+          draft: "ef".repeat(16),
+          outcome: {
+            status: "accepted",
+            progress: {
+              words: 20,
+              groupThreshold: 1,
+              groupCount: 1,
+              groups: [{ index: 0, threshold: 1, collected: 1 }],
+              complete: true,
+            },
+          },
+        },
+      };
+    });
+    let finishParams: Record<string, unknown> = {};
+    kernel.handlers.set("wallet.importSlip39", (request) => {
+      finishParams = request.params as Record<string, unknown>;
+      return { ok: { wallet: SLIP39_WALLET, session: SESSION_ID } };
+    });
+
+    const flow = wallet.wallets.importSlip39();
+    await expect(flow.finish()).rejects.toSatisfy((e) => walletError(e).code === "invalid-input");
+    const outcome = await flow.add("duckling enlarge academic");
+    expect(outcome.status).toBe("accepted");
+    expect(text(seen[0]?.["share"])).toBe("duckling enlarge academic");
+    const finished = await flow.finish({ passphrase: "TREZOR" });
+    expect(finished).toStrictEqual(SLIP39_WALLET);
+    expect(finishParams["draft"]).toBe("ef".repeat(16));
+    expect(text(finishParams["passphrase"])).toBe("TREZOR");
   });
 });
 
@@ -1250,7 +1350,7 @@ describe("passkey restore purpose", () => {
     }));
     const envelopeCredentialId = utf8ToBytes("envelope-credential");
     const envelope = JSON.stringify({
-      version: 3,
+      version: 4,
       createdAt: 1_700_000_000_000,
       header: JSON.stringify({
         wallets: [{ walletId: "95fea534ed0f2996", origin: "mnemonic", words: 24 }],

@@ -40,6 +40,7 @@ const ENTRIES = [
   { entry: "ledger", marker: "HERMES_LEDGER_OK" },
   { entry: "keystone", marker: "HERMES_KEYSTONE_OK" },
   { entry: "onekey", marker: "HERMES_ONEKEY_OK" },
+  { entry: "slip39", marker: "HERMES_SLIP39_OK" },
 ] as const;
 
 async function main(): Promise<number> {

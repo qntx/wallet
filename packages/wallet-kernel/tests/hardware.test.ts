@@ -123,7 +123,7 @@ describe("hardware factor: establish and unlock", () => {
     await h.settle();
     const draft = ok(await h.call("wallet.createMnemonic", { words: 12, factor: DEVICE }));
     expect(fake.calls).toStrictEqual([]);
-    ok(await h.call("wallet.discardMnemonic", { draft: str(draft, "draft") }));
+    ok(await h.call("wallet.discardDraft", { draft: str(draft, "draft") }));
     expect(fake.calls).toStrictEqual([]);
 
     const next = ok(await h.call("wallet.createMnemonic", { words: 12, factor: DEVICE }));

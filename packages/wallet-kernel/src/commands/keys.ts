@@ -19,6 +19,7 @@ import { wipe } from "../secret/secret.ts";
 import { encodeHeader, parseKeyHeader } from "../vault/headers.ts";
 import type { StoredRecord } from "../vault/store.ts";
 import {
+  isSeedWalletKind,
   EXTERNAL_CUSTODY_KINDS,
   findRecord,
   openRecord,
@@ -167,7 +168,7 @@ async function ownAddresses(ctx: KernelContext, dek: Secret) {
       .filter((r) => EXTERNAL_CUSTODY_KINDS.has(r.kind))
       .map(async (record) => externalAddresses(record)),
   );
-  const entropyRecords = ctx.image.records.filter((r) => r.kind === "entropy");
+  const entropyRecords = ctx.image.records.filter((r) => isSeedWalletKind(r.kind));
   await Promise.all(
     entropyRecords.map(async (record) =>
       withWalletSeed(ctx.platform.pbkdf2, dek, record, (seed) => {
