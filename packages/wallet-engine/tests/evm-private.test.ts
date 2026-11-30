@@ -420,6 +420,26 @@ describe("private EVM broadcast", () => {
     expect(rowOf(kb.ctl, tx.id).private).toStrictEqual({ status: "offered", relay: "flashbots" });
   });
 
+  it("a native max send resolves the balance and hits only the private relay", async () => {
+    const w = world({ gateway: true });
+    w.primary.balance = 1_000_000n;
+    w.independent.balance = 1_000_000n;
+    const { ctl } = await w.boot();
+
+    const tx = await send(ctl, { ...SEND, amount: "max" });
+
+    expect(tx.state).toBe("submitted");
+    expect(rowOf(ctl, tx.id).private?.status).toBe("offered");
+    expect(w.relay.sent).toHaveLength(1);
+    expect(w.primary.sent).toHaveLength(0);
+    const [request] = w.signed;
+    if (request?.kind !== "evm.transaction" || request.tx.type !== "eip1559") {
+      throw new Error("expected an eip1559 transaction");
+    }
+    const fee = BigInt(request.tx.gas) * BigInt(request.tx.maxFeePerGas);
+    expect(BigInt(request.tx.value ?? "0x0") + fee).toBe(1_000_000n);
+  });
+
   it("replacements default private and hit the private relay, not the public node", async () => {
     const w = world({ gateway: true });
     const { ctl } = await w.boot();
@@ -431,6 +451,29 @@ describe("private EVM broadcast", () => {
     expect(rowOf(ctl, replacement.id).private?.status).toBe("offered");
     expect(w.relay.sent).toHaveLength(relaySends + 1);
     expect(w.primary.sent).toHaveLength(0);
+  });
+
+  it("a private speed-up with a custom fee signs that fee and hits only the relay", async () => {
+    const w = world({ gateway: true });
+    const { ctl } = await w.boot();
+    const original = await send(ctl, SEND);
+    const relaySends = w.relay.sent.length;
+    const fee = { maxFeePerGas: 100n, maxPriorityFeePerGas: 10n };
+
+    const replacement = await replaceVia(ctl, original.id, "speed-up", VERIFY, {
+      fee,
+      broadcast: "private",
+    });
+
+    expect(rowOf(ctl, replacement.id).private?.status).toBe("offered");
+    expect(w.relay.sent).toHaveLength(relaySends + 1);
+    expect(w.primary.sent).toHaveLength(0);
+    const [, request] = w.signed;
+    if (request?.kind !== "evm.transaction" || request.tx.type !== "eip1559") {
+      throw new Error("expected an eip1559 transaction");
+    }
+    expect(BigInt(request.tx.maxFeePerGas)).toBe(fee.maxFeePerGas);
+    expect(BigInt(request.tx.maxPriorityFeePerGas)).toBe(fee.maxPriorityFeePerGas);
   });
 
   it("a cancel defaults private while an explicit public cancel uses the public node", async () => {

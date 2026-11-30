@@ -26,6 +26,8 @@ const ADDR = "0x9858EfFD232B4033E47d90003D41EC34EcaEda94";
 type Node = {
   latest: number;
   pending: number;
+  /** `eth_getBalance` at latest, in wei. */
+  balance: bigint;
   known: Set<string>;
   receipts: Map<string, unknown>;
   /** Every raw the node's eth_sendRawTransaction processed, rebroadcasts included. */
@@ -43,6 +45,7 @@ type Node = {
 const newNode = (): Node => ({
   latest: 0,
   pending: 0,
+  balance: 0n,
   known: new Set(),
   receipts: new Map(),
   sent: [],
@@ -75,7 +78,7 @@ const answer = (node: Node, method: string, params: unknown[]): unknown => {
     case "eth_getBlockByNumber":
       return { number: "0x2" };
     case "eth_getBalance":
-      return "0x0";
+      return `0x${node.balance.toString(16)}`;
     case "eth_simulateV1":
       return { result: simulateV1Result(params) };
     case "eth_sendRawTransaction": {
