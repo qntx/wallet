@@ -26,9 +26,8 @@ import {
 } from "@qntx/spark/signer";
 import type { ProtocolValue } from "@qntx/wallet/protocol";
 
-import { CATALOGS } from "../src/modules/chains/prompt.ts";
 import type { KeystorePrompt } from "../src/platform.ts";
-import { codePoints, PROMPT_BOUNDS } from "../src/prompts.ts";
+import { codePoints, PROMPT_BOUNDS, PROMPT_TABLES } from "../src/prompts.ts";
 import { createHarness } from "./harness.ts";
 import type { Harness, KernelResponse } from "./harness.ts";
 import { fakeKeystore } from "./keystore.ts";
@@ -913,11 +912,11 @@ describe("oversize approval prompts", () => {
     ok(await t.h.call("vault.setBlindSigning", { enabled: true, verify: HARDWARE }, t.session));
     ok(await approve(t, crowdedIntent()));
     const prompt = lastPrompt(keystore);
-    expect(prompt?.title).toBe(CATALOGS.en.blindTitle);
+    expect(prompt?.title).toBe(PROMPT_TABLES.en.chain.blindTitle);
     const lines = String(prompt?.description).split("\n");
     expect(lines.length).toBeLessThanOrEqual(PROMPT_BOUNDS.ios.lines);
     expect(codePoints(lines.join("\n"))).toBeLessThanOrEqual(PROMPT_BOUNDS.ios.characters);
-    expect(lines.at(-1)).toBe(CATALOGS.en.moreLines(21 - lines.length));
+    expect(lines.at(-1)).toBe(PROMPT_TABLES.en.chain.moreLines(21 - lines.length));
   });
 
   it("leaves a fitting approval prompt untouched", async () => {

@@ -746,7 +746,7 @@
         ],
         "prompt": {
           "en": "Confirm approval\nThere may be other outflows\nThe Fiat24 card contract can take up to this allowance at any time, without asking you, whenever the issuer authorises a card payment\nDanger: an unlimited allowance lets the Fiat24 card contract take your entire balance of this token\nNetwork: Arbitrum One\nAllow 0xe2e3B88B9893e18D0867c08f9cA93f8aB5935b14 to spend unlimited USD24 (Fiat24 card)\nMax fee 0.000196608 ETH",
-          "zh-Hans": "确认授权\n可能还有其他转出\nFiat24 卡合约可以在发行方授权卡支付时随时按此额度扣款，无需再询问你\n危险：无限额度授权允许 Fiat24 卡合约转走你此代币的全部余额\n网络：Arbitrum One\n授权 0xe2e3B88B9893e18D0867c08f9cA93f8aB5935b14 使用 全部 USD24（Fiat24 卡）\n最高手续费 0.000196608 ETH"
+          "zh-Hans": "确认授权\n可能还有其他转出\nFiat24 卡合约可以在发行方授权卡支付时随时按此额度扣款，无需再询问你\n危险：无限额度授权允许 Fiat24 卡合约转走你此代币的全部余额\n网络：Arbitrum One\n授权 0xe2e3B88B9893e18D0867c08f9cA93f8aB5935b14 使用 无限额度的 USD24（Fiat24 卡）\n最高手续费 0.000196608 ETH"
         }
       }
     },
