@@ -71,6 +71,7 @@ export type PromptIntent = Pick<
   | "blind"
   | "programs"
   | "programAuthority"
+  | "solana"
   | "tron"
 > & {
   /** Decoders always set it; a message without a chain of its own omits it. */
@@ -196,9 +197,9 @@ type Catalog = {
     operations?: ReadonlyArray<string>,
   ) => string;
   readonly tronPermissionId: (id: number) => string;
-  readonly tronMemoHeading: string;
-  readonly tronMemoData: (hex: string) => string;
-  readonly tronMemoLength: (n: number) => string;
+  readonly memoHeading: string;
+  readonly memoData: (hex: string) => string;
+  readonly memoLength: (n: number) => string;
   readonly tronExpires: (datetime: string) => string;
   readonly tronFeeLimit: (fee: string) => string;
   readonly tronBandwidthFee: string;
@@ -551,9 +552,9 @@ const zh: Catalog = {
   tronPermission: (kind, name, threshold, keys, operations) =>
     `${kind}权限「${name}」：阈值 ${threshold}；密钥 ${keys.map((k) => `${k.address}（权重 ${k.weight}）`).join("、")}${operations === undefined ? "" : operations.length === 0 ? "；不允许任何交易" : `；允许 ${operations.join("、")}`}`,
   tronPermissionId: (id) => `以本账户的权限 ${id} 签署`,
-  tronMemoHeading: "备注：",
-  tronMemoData: (hex) => `备注数据 ${hex}`,
-  tronMemoLength: (n) => `备注 ${n} 字节`,
+  memoHeading: "备注：",
+  memoData: (hex) => `备注数据 ${hex}`,
+  memoLength: (n) => `备注 ${n} 字节`,
   tronExpires: (datetime) => `${datetime}（UTC）后失效`,
   tronFeeLimit: (fee) => `能量费上限 ${fee}；另可能扣除带宽费`,
   tronBandwidthFee: "可能扣除带宽费或账户激活费",
@@ -894,9 +895,9 @@ const en: Catalog = {
   tronPermission: (kind, name, threshold, keys, operations) =>
     `${kind} permission "${name}": threshold ${threshold}; keys ${keys.map((k) => `${k.address} (weight ${k.weight})`).join(", ")}${operations === undefined ? "" : operations.length === 0 ? "; allows no transactions" : `; allows ${operations.join(", ")}`}`,
   tronPermissionId: (id) => `Signs under permission ${id} of this account`,
-  tronMemoHeading: "Memo:",
-  tronMemoData: (hex) => `Memo data ${hex}`,
-  tronMemoLength: (n) => `Memo of ${n} bytes`,
+  memoHeading: "Memo:",
+  memoData: (hex) => `Memo data ${hex}`,
+  memoLength: (n) => `Memo of ${n} bytes`,
   tronExpires: (datetime) => `Expires ${datetime} (UTC)`,
   tronFeeLimit: (fee) => `Max fee ${fee} for energy; bandwidth fees may be charged in addition`,
   tronBandwidthFee: "Bandwidth or account-activation fees may be charged",
@@ -1275,14 +1276,18 @@ function transactionPrompt(catalog: Catalog, intent: PromptIntent): RenderedProm
             : [tronPermissionLine(catalog, tron.permissionUpdate.witness)]),
           ...tron.permissionUpdate.actives.map((p) => tronPermissionLine(catalog, p)),
         ];
-  const memo =
-    tron?.memo === undefined
-      ? []
-      : tron.memo.kind === "text"
-        ? [catalog.tronMemoHeading, ...requesterText(catalog, tron.memo.text)]
-        : tron.memo.hex.length - "0x".length <= 128
-          ? [catalog.tronMemoData(tron.memo.hex)]
-          : [catalog.tronMemoLength((tron.memo.hex.length - "0x".length) / 2)];
+  const memoLines = (
+    memo:
+      | { readonly kind: "text"; readonly text: string }
+      | { readonly kind: "bytes"; readonly hex: string },
+  ): ReadonlyArray<string> =>
+    memo.kind === "text"
+      ? [catalog.memoHeading, ...requesterText(catalog, memo.text)]
+      : memo.hex.length - "0x".length <= 128
+        ? [catalog.memoData(memo.hex)]
+        : [catalog.memoLength((memo.hex.length - "0x".length) / 2)];
+  const memo = tron?.memo === undefined ? [] : memoLines(tron.memo);
+  const solanaMemos = (intent.solana?.memos ?? []).flatMap((m) => memoLines(m));
   return {
     title: intent.blind === undefined ? catalog.titles[intent.summary] : catalog.blindTitle,
     lead: [
@@ -1298,6 +1303,7 @@ function transactionPrompt(catalog: Catalog, intent: PromptIntent): RenderedProm
       ...effectLines(catalog, intent),
       ...permissions,
       ...(tron?.permissionId === undefined ? [] : [catalog.tronPermissionId(tron.permissionId)]),
+      ...solanaMemos,
       ...memo,
       ...(tron === undefined
         ? []

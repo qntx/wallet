@@ -185,6 +185,15 @@ const solSgn = (a: string) => ({
   role: AccountRole.READONLY_SIGNER,
   signer: createNoopSigner(address(a)),
 });
+const solWSgn = (a: string) => ({
+  address: address(a),
+  role: AccountRole.WRITABLE_SIGNER,
+  signer: createNoopSigner(address(a)),
+});
+const SOL_MEMO_V2 = "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr";
+const SOL_ATA_PROG = "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL";
+const SOL_SYSTEM = "11111111111111111111111111111111";
+const SOL_USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 const solU64 = (n: bigint): Uint8Array => {
   const b = new Uint8Array(8);
   new DataView(b.buffer).setBigUint64(0, n, true);
@@ -2210,6 +2219,60 @@ const cases: VectorCase[] = [
       "确认合约调用",
       `Network: Solana\nRevoke the delegate of token account ${SOL_SRC}\nRevoke the delegate of token account ${SOL_DEST}\nMax fee 0.000005 SOL`,
       `网络：Solana\n撤销代币账户 ${SOL_SRC} 的代理授权\n撤销代币账户 ${SOL_DEST} 的代理授权\n最高手续费 0.000005 SOL`,
+    ),
+  },
+  {
+    name: "solana Solana Pay SOL transfer with memo and references",
+    request: solanaTx(
+      solMessage([
+        solIx(SOL_MEMO_V2, [], utf8("order 1")),
+        solIx(
+          SOL_SYSTEM,
+          [solWSgn(SOL_SIGNER), solW(SOL_DEST), solRo(SOL_SRC), solRo(SOL_MINT)],
+          solCat(solU32(2), solU64(1000000000n)),
+        ),
+      ]),
+    ),
+    verifiability: "full",
+    blind: null,
+    prompt: p(
+      "Confirm transfer",
+      "确认转账",
+      `Network: Solana\nSend 1 SOL to ${SOL_DEST}\nMemo:\n· order 1\nMax fee 0.000005 SOL`,
+      `网络：Solana\n发送 1 SOL 到 ${SOL_DEST}\n备注：\n· order 1\n最高手续费 0.000005 SOL`,
+    ),
+  },
+  {
+    name: "solana Solana Pay SPL transfer with ATA create, memo and reference",
+    request: solanaTx(
+      solMessage([
+        solIx(
+          SOL_ATA_PROG,
+          [
+            solWSgn(SOL_SIGNER),
+            solW(SOL_DEST),
+            solRo(SOL_SIGNER),
+            solRo(SOL_USDC),
+            solRo(SOL_SYSTEM),
+            solRo(SOL_TOKEN),
+          ],
+          new Uint8Array([1]),
+        ),
+        solIx(SOL_MEMO_V2, [], utf8("invoice 42")),
+        solIx(
+          SOL_TOKEN,
+          [solW(SOL_SRC), solRo(SOL_USDC), solW(SOL_DEST), solSgn(SOL_SIGNER), solRo(SOL_MINT)],
+          solCat(new Uint8Array([12]), solU64(1500000n), new Uint8Array([6])),
+        ),
+      ]),
+    ),
+    verifiability: "full",
+    blind: null,
+    prompt: p(
+      "Confirm transfer",
+      "确认转账",
+      `Network: Solana\nSend 1.5 USDC to ${SOL_DEST}\nMemo:\n· invoice 42\nMax fee 0.000005 SOL`,
+      `网络：Solana\n发送 1.5 USDC 到 ${SOL_DEST}\n备注：\n· invoice 42\n最高手续费 0.000005 SOL`,
     ),
   },
   {

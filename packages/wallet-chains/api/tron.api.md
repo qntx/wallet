@@ -185,6 +185,15 @@ type DisplayIntent = {
     };
     readonly programs?: ReadonlyArray<string>;
     readonly programAuthority?: ReadonlyArray<ProgramAuthority>;
+    readonly solana?: {
+        readonly memos: ReadonlyArray<{
+            readonly kind: "text";
+            readonly text: string;
+        } | {
+            readonly kind: "bytes";
+            readonly hex: string;
+        }>;
+    };
     readonly tron?: {
         readonly contractType: string;
         readonly expiration: number;
@@ -757,9 +766,6 @@ export const TRON_CONTRACT_TYPES: ReadonlyArray<{
     readonly treatment: TronContractTreatment;
 }>;
 
-// @public
-export const TRON_MEMO_MAX_BYTES = 256;
-
 // @public (undocumented)
 export const TRON_MESSAGE_PREFIX = "TRON Signed Message:\n";
 
@@ -883,9 +889,6 @@ export const tronContractType: (id: number) => {
     readonly name: string;
     readonly treatment: TronContractTreatment;
 } | undefined;
-
-// @public
-export const tronMemoBytes: (memo: string) => Uint8Array;
 
 // @public (undocumented)
 export const tronMessageDigest: (message: Uint8Array) => Uint8Array;
