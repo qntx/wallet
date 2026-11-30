@@ -9,6 +9,25 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ## [Unreleased]
 
+Display market history and staking yields: the engine reads gateway price series and Lido's stETH
+SMA APR, and derives Solana validator APYs from consensus inflation, supply and stake data (#487,
+#496, #501).
+
+### Added
+
+- `@qntx/wallet-engine`: `engine.prices.history` and `PriceHistory`; `LidoPosition.apr`;
+  `StakeValidator.commissionBps` and optional `apy`; the gateway contract `priceHistory`,
+  `lidoYield`, `yieldPercent`, `YIELD_MAX_AGE_MS` and `MAX_PRICE_HISTORY_POINTS`; Solana RPC
+  allow-list entries `getInflationRate` and `getSupply`.
+- Gateway: `POST /v1/prices/:family/history`, `GET /v1/yields/lido` and the keyless `lido` provider
+  account.
+
+### Changed
+
+- Gateway browser origins are the reviewed `src/config/cors.ts` constant — production serves
+  `https://meowl.xyz` — enforced at startup, in the deploy gate and in smoke; the `CORS_ORIGINS`
+  wrangler variable is removed (#496).
+
 ## [0.15.0] - 2026-11-30
 
 An unreadable vault, backup or engine store now says which way it is out of date — `older`

@@ -83,7 +83,10 @@ the package root.
   freezes are not part of the balance (a frozen coin still counts in `native`).
 - `engine.prices` — fiat spot prices and valuations, display-only.
   `setVisible` gates polling on app visibility; `setCurrency` switches the persisted quote
-  currency and refetches.
+  currency and refetches. `history({ asset, currency, range })` reads one asset's series for
+  range `1d`, `1w`, `1m` or `1y` and resolves `PriceHistory`: `points` or `unavailable` with
+  reason `unsupported`, `unpriced`, `no-gateway`, `unavailable`, `rate-limited` or
+  `invalid-response`. History is display-only.
 - `engine.portfolio` — `portfolio.group({ walletId, groupIndex })` values one account group:
   a `Valuation` with an exact decimal `total`, a `stale` flag and the `unpriced` holding count.
 - `engine.transactions` — tracked transactions (`store`, `txById`) and coin control; it builds,
@@ -186,8 +189,14 @@ the package root.
 - `engine.keys` — imported single private keys held in the vault; passthrough to `wallet.keys`.
 - `engine.swaps` — gateway swap quotes (0x on EVM, Jupiter on Solana), display-only.
 - `engine.lido` — Lido liquid staking on Ethereum mainnet: stETH position and withdrawal
-  requests.
-- `engine.staking` — Solana stake positions and the current validator set.
+  requests. `position` carries `apr` when Lido's seven-day SMA is available through the gateway
+  and fresh (never older than 72 h); unavailable or stale input leaves it absent, never zero.
+- `engine.staking` — Solana stake positions and the current validator set. Validators carry
+  `commissionBps` and optional `apy`: the chain-derived inflation yield net of commission,
+  excluding validator performance, MEV/Jito tips and block fees. Vote credits are not used
+  because post-Alpenglow `epochCredits` records reward lamports with changed/split semantics and
+  SIMD-0701 renames it. A real 100% commission yields `apy.percent` `"0.00"`; missing or guarded
+  inputs leave `apy` absent.
 - `engine.payments` — `parse` (pure, never throws), `resolve` (LNURL lookups) and
   `withdrawLnurl`.
 - `engine.unsubscribe` — stops listening to the wallet and the phishing-list refresh.
