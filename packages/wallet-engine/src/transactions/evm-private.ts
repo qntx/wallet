@@ -6,6 +6,7 @@
 import {
   PROVIDERS_HEADER,
   accepts,
+  gatewayError,
   hash32,
   jsonRpcResponse,
   parseWith,
@@ -13,7 +14,7 @@ import {
   privateStatusPath,
   privateStatusResponse,
 } from "../gateway/contract/index.ts";
-import type { RelayStatus } from "../gateway/contract/index.ts";
+import type { GatewayErrorCode, RelayStatus } from "../gateway/contract/index.ts";
 import { timeoutSignal } from "../timer.ts";
 import type { SetTimer } from "../timer.ts";
 
@@ -42,13 +43,23 @@ export class RelayRpcError extends Error {
   }
 }
 
-/** The gateway proved no relay received the bytes (503/429/413): the nonce was never offered. */
+/** The gateway's own typed refusal proved no relay received the bytes: the nonce was never offered. */
 export class RelayUnavailableError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "RelayUnavailableError";
   }
 }
+
+/**
+ * The gateway's own refusals before any relay call: only these, with their typed body, prove
+ * non-delivery.
+ */
+const UNDELIVERED: ReadonlyMap<number, ReadonlyArray<GatewayErrorCode>> = new Map([
+  [503, ["unavailable"]],
+  [429, ["rate-limited"]],
+  [413, ["too-costly", "invalid-request"]],
+]);
 
 export type PrivateRelay = {
   /** Sends raw signed bytes; resolves only with the relay-reported hash and the answering relay id. */
@@ -81,8 +92,20 @@ export const createPrivateRelay = (options: {
           signal: bound.signal,
         });
         const relay = response.headers.get(PROVIDERS_HEADER) ?? undefined;
-        if (response.status === 503 || response.status === 429 || response.status === 413) {
-          throw new RelayUnavailableError(`private broadcast unavailable: HTTP ${response.status}`);
+        const undelivered = UNDELIVERED.get(response.status);
+        if (undelivered !== undefined) {
+          let body: unknown;
+          try {
+            body = await response.json();
+          } catch {
+            body = undefined;
+          }
+          const parsed = parseWith(gatewayError, body);
+          if (parsed !== undefined && undelivered.includes(parsed.error)) {
+            throw new RelayUnavailableError(
+              `private broadcast unavailable: HTTP ${response.status}`,
+            );
+          }
         }
         if (!response.ok) {
           throw new Error(`private broadcast failed: HTTP ${response.status}`);

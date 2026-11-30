@@ -116,6 +116,7 @@ type RelayWorld = {
   statusBody: string | undefined;
   statusHang: boolean;
   statusFor: ((hash: string) => string) | undefined;
+  sendResponse: (() => Response) | undefined;
 };
 
 type PrivateWorld = {
@@ -125,6 +126,7 @@ type PrivateWorld = {
   readonly clock: { t: number };
   readonly backing: Backing;
   readonly signed: SignRequest[];
+  readonly warnings: string[];
   readonly boot: (defaultBroadcast?: () => "private" | "public") => Promise<{
     ctl: TransactionController;
     timers: ManualTimers;
@@ -149,8 +151,10 @@ export const world = (options: { gateway?: boolean; private?: boolean } = {}): P
     statusBody: undefined as string | undefined,
     statusHang: false,
     statusFor: undefined as ((hash: string) => string) | undefined,
+    sendResponse: undefined as (() => Response) | undefined,
   };
   const signed: SignRequest[] = [];
+  const warnings: string[] = [];
   let tag = 0;
   /** Armed per test: every sendRawTransaction waits on this gate. */
   let sendGate: { promise: Promise<void>; open: () => void } | undefined;
@@ -177,6 +181,9 @@ export const world = (options: { gateway?: boolean; private?: boolean } = {}): P
     if (url === `${GATEWAY}/v1/private/eip155:1/send`) {
       const raw = String(params[0]);
       relay.sent.push(raw);
+      if (relay.sendResponse !== undefined) {
+        return relay.sendResponse();
+      }
       const hash = keccak256(hexOfRaw(raw));
       const gate = sendGate;
       if (gate !== undefined) {
@@ -187,6 +194,12 @@ export const world = (options: { gateway?: boolean; private?: boolean } = {}): P
       }
       if (relay.send === "http503") {
         return Response.json({ error: "unavailable" }, { status: 503 });
+      }
+      if (relay.send === "other-hash") {
+        return Response.json(
+          { jsonrpc: "2.0", id: 1, result: `0x${"cd".repeat(32)}` },
+          { headers: { "x-gateway-providers": "flashbots" } },
+        );
       }
       if (relay.send === "nonce-low" || relay.send === "already-known") {
         const message = relay.send === "nonce-low" ? "nonce too low" : "already known";
@@ -304,7 +317,11 @@ export const world = (options: { gateway?: boolean; private?: boolean } = {}): P
       },
       setTimer: timers.setTimer,
       now: () => clock.t,
-      logger: { warn: () => undefined },
+      logger: {
+        warn: (message) => {
+          warnings.push(message);
+        },
+      },
       pollMs: POLL_MS,
       chains: apis,
       ...(defaultBroadcast === undefined ? {} : { defaultBroadcast }),
@@ -320,6 +337,7 @@ export const world = (options: { gateway?: boolean; private?: boolean } = {}): P
     clock,
     backing,
     signed,
+    warnings,
     boot,
     armSendGate: () => {
       let open!: () => void;

@@ -1,5 +1,7 @@
 // oxlint-disable vitest/no-conditional-in-test -- relay simulator answers vary per scripted hash and recovery rows need narrowing
 
+import { keccak256 } from "viem";
+import type { Hex } from "viem";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -73,6 +75,32 @@ describe("private EVM broadcast", () => {
     expect(w.primary.sent).toHaveLength(0);
 
     w.primary.receipts.set(hashOf(tx), RECEIPT);
+    w.primary.latest = 1;
+    await timers.fire(POLL);
+    expect(rowOf(ctl, tx.id).state).toBe("confirmed");
+    expect(w.primary.sent).toHaveLength(0);
+  });
+
+  it("a relay reporting a different hash is tracked by the local hash, with a warning", async () => {
+    const w = world({ gateway: true });
+    const { ctl, timers } = await w.boot();
+    w.relay.send = "other-hash";
+    const reported = `0x${"cd".repeat(32)}`;
+
+    const tx = await send(ctl, SEND);
+
+    const localHash = keccak256(w.relay.sent[0] as Hex);
+    expect(tx.state).toBe("submitted");
+    expect(hashOf(tx)).toBe(localHash);
+    expect(localHash).not.toBe(reported);
+    expect(rowOf(ctl, tx.id).private).toStrictEqual({ status: "offered", relay: "flashbots" });
+    expect(w.warnings.some((message) => message.includes("broadcast outcome unknown"))).toBe(true);
+
+    await timers.fire(POLL);
+    expect(w.relay.statuses.length).toBeGreaterThan(0);
+    expect(w.relay.statuses.every(({ hash }) => hash === localHash)).toBe(true);
+
+    w.primary.receipts.set(localHash, RECEIPT);
     w.primary.latest = 1;
     await timers.fire(POLL);
     expect(rowOf(ctl, tx.id).state).toBe("confirmed");
@@ -296,6 +324,72 @@ describe("private EVM broadcast", () => {
     expect(next.nonce).toBe(row?.nonce);
     expect(w.primary.sent).toHaveLength(0);
   });
+
+  it.each([
+    [503, "unavailable"],
+    [429, "rate-limited"],
+    [413, "too-costly"],
+    [413, "invalid-request"],
+  ] as const)(
+    "the gateway's typed HTTP %s %s refusal is undelivered and frees the nonce",
+    async (status, error) => {
+      const w = world({ gateway: true });
+      const { ctl } = await w.boot();
+      w.relay.sendResponse = () => Response.json({ error }, { status });
+
+      await expect(send(ctl, SEND)).rejects.toBeInstanceOf(PrivateBroadcastUndeliveredError);
+
+      const [row] = Object.values(ctl.getState().txs);
+      expect(row?.private).toStrictEqual({ status: "undelivered" });
+      w.relay.sendResponse = undefined;
+      const next = await send(ctl, { ...SEND, amount: 2n });
+      expect(next.nonce).toBe(row?.nonce);
+      expect(w.primary.sent).toHaveLength(0);
+    },
+  );
+
+  it.each([
+    [
+      "an HTML 503",
+      () =>
+        new Response("<html>error code: 1102</html>", {
+          status: 503,
+          headers: { "content-type": "text/html" },
+        }),
+    ],
+    [
+      "a 503 outcome-unknown body",
+      () => Response.json({ error: "outcome-unknown" }, { status: 503 }),
+    ],
+    [
+      "a 503 JSON-RPC error body",
+      () =>
+        Response.json(
+          { jsonrpc: "2.0", id: 1, error: { code: -32000, message: "x" } },
+          { status: 503 },
+        ),
+    ],
+    ["an empty 429", () => new Response(null, { status: 429 })],
+    ["a plain-text 413", () => new Response("too large", { status: 413 })],
+    ["a 503 internal body", () => Response.json({ error: "internal" }, { status: 503 })],
+  ] as const)(
+    "a bare intermediary refusal (%s) stays offered and holds the nonce",
+    async (_label, response) => {
+      const w = world({ gateway: true });
+      const { ctl } = await w.boot();
+      w.relay.sendResponse = response;
+
+      const first = await send(ctl, SEND);
+
+      expect(first.state).toBe("submitted");
+      expect(rowOf(ctl, first.id).private).toStrictEqual({ status: "offered" });
+      expect(w.relay.sent).toHaveLength(1);
+      const next = await send(ctl, { ...SEND, amount: 2n });
+      expect(next.nonce).toBe(first.nonce + 1);
+      expect(w.relay.sent).toHaveLength(2);
+      expect(w.primary.sent).toHaveLength(0);
+    },
+  );
 
   it("502 is offered without a relay and status asks every relay", async () => {
     const w = world({ gateway: true });
