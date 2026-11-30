@@ -747,6 +747,32 @@ describe("chain prompts via the real decoders", () => {
     );
   });
 
+  it("a custom-fee eip1559 request shows gas times its maxFeePerGas as the max fee", () => {
+    // Custom fees reach the kernel only as the signed bytes: 2 gwei x 21000 gas = 0.000042 ETH.
+    const custom = evmReq("eip155:1", {});
+    const intent = decodeEvm(
+      {
+        ...custom,
+        tx: { ...custom.tx, maxFeePerGas: "0x77359400", maxPriorityFeePerGas: "0x3b9aca00" },
+      },
+      TO,
+    );
+    expect(chainPrompt("en", intent).description).toContain("Max fee 0.000042 ETH");
+  });
+
+  it("a custom-fee legacy request shows gas times its gasPrice as the max fee", () => {
+    const custom = evmReq("eip155:1", {});
+    const { maxFeePerGas: _m, maxPriorityFeePerGas: _p, ...rest } = custom.tx;
+    const intent = decodeEvm(
+      {
+        ...custom,
+        tx: { ...rest, type: "legacy", gasPrice: "0x77359400" },
+      },
+      TO,
+    );
+    expect(chainPrompt("en", intent).description).toContain("Max fee 0.000042 ETH");
+  });
+
   const SOL_PAYER = base58.encode(new Uint8Array(32).fill(0x11));
   const solTransfer = (): Uint8Array => {
     const payer = new Uint8Array(32).fill(0x11);
@@ -843,6 +869,8 @@ describe("chain prompts via the real decoders", () => {
 
   it("a Bitcoin send shows BTC amounts and the max fee", () => {
     const intent = decodeBitcoinPsbt(btcReq(btcPsbt(undefined)));
+    // The fee row is exactly the signed psbt's inputs minus outputs: 100000 - 90000 sats.
+    expect(intent.fee?.max.amount).toBe("10000");
     const text = chainPrompt("en", intent).description;
     expect(text).toContain("Network: Bitcoin");
     expect(text).toContain("Send 0.0009 BTC to bc1q");

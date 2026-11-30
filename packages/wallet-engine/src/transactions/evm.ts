@@ -44,6 +44,8 @@ import {
 import type { EvmUnsignedTransaction, L1FeeRead } from "../chains/evm.ts";
 import { evmNftBalances, evmNftOwner, evmNftStandard } from "../chains/nfts.ts";
 import { NftTransferError } from "../errors.ts";
+import { UINT256_MAX, evmCustomFeeCap, isCustomFeeInput, validateEvmCustomFee } from "../fees.ts";
+import type { BitcoinCustomFee, EvmCustomFee } from "../fees.ts";
 import { LIDO_CHUNK_MAX, LIDO_CHUNK_MIN, LIDO_QUEUE_ABI, LIDO_STETH_ABI } from "../lido/index.ts";
 import {
   collectChecks,
@@ -236,6 +238,7 @@ export type EvmRoute = {
     ctx: RouteContext,
     old: TrackedTransaction,
     mode: "speed-up" | "cancel",
+    fee?: EvmCustomFee | BitcoinCustomFee,
   ) => Promise<PreparedRequest>;
   /**
    * Re-anchors the nonces of a transaction reloaded at unlock: held for a live one, recorded
@@ -1138,6 +1141,90 @@ const l1Quote = async (
   };
 };
 
+/**
+ * The network-reference checks of a custom fee, signed exactly as given: `fee-below-network` when
+ * the fee cannot enter a block now — a 1559 `maxFeePerGas` under the next base fee (the higher of
+ * the two endpoints) or a legacy `gasPrice` under the lower `eth_gasPrice` — and
+ * `fee-above-network` past {@link FEE_CAP_MULTIPLIER} times the independent endpoint's `fast` quote
+ * (the primary's when no independent endpoint is configured). A failed reference read degrades to
+ * `reads-unverified`.
+ */
+const customEvmFeeChecks = async (
+  ctx: RouteContext,
+  network: string,
+  pricing: "eip1559" | "legacy",
+  custom: EvmCustomFee,
+  flags: Array<RequestCheckCode | undefined>,
+  adapter: EvmChainAdapter,
+): Promise<void> => {
+  const { networks } = ctx.options;
+  const client = networks.client(network);
+  const independent = networks.independentClient(network);
+  const is1559 = "maxFeePerGas" in custom;
+  const readFloor = async (c: PublicClient): Promise<bigint> => {
+    if (is1559) {
+      return adapter.nextBaseFee(c);
+    }
+    const quotes = await adapter.estimateFee(c, "legacy");
+    return quotes[0]?.maxFeePerGas ?? 0n;
+  };
+  let floor: bigint | undefined;
+  try {
+    floor = await readFloor(client);
+  } catch {
+    flags.push("reads-unverified");
+  }
+  if (independent.kind === "available") {
+    try {
+      const other = await readFloor(independent.client);
+      floor = floor === undefined || (is1559 ? other > floor : other < floor) ? other : floor;
+    } catch {
+      flags.push("reads-unverified");
+    }
+  }
+  if (floor !== undefined && evmCustomFeeCap(custom) < floor) {
+    flags.push("fee-below-network");
+  }
+  const reference = independent.kind === "available" ? independent.client : client;
+  try {
+    const quotes = await adapter.estimateFee(reference, pricing);
+    const fast = quotes.find((q) => q.tier === "fast") ?? quotes[1];
+    if (fast !== undefined && exceedsNetworkCap(evmCustomFeeCap(custom), fast.maxFeePerGas)) {
+      flags.push("fee-above-network");
+    }
+  } catch {
+    flags.push("reads-unverified");
+  }
+};
+
+/** The replacement floor: each custom field must reach `bump` of the original's field. */
+const assertReplacementFloor = (original: EvmUnsignedTransaction, custom: EvmCustomFee): void => {
+  if ("gasPrice" in custom) {
+    const floor = bump(original.gasPrice ?? 0n);
+    if (custom.gasPrice < floor) {
+      throw new ChainError(
+        "invalid-request",
+        `gasPrice is below the replacement floor of ${floor.toString(10)} wei`,
+      );
+    }
+    return;
+  }
+  const maxFloor = bump(original.maxFeePerGas ?? 0n);
+  if (custom.maxFeePerGas < maxFloor) {
+    throw new ChainError(
+      "invalid-request",
+      `maxFeePerGas is below the replacement floor of ${maxFloor.toString(10)} wei`,
+    );
+  }
+  const priorityFloor = bump(original.maxPriorityFeePerGas ?? 0n);
+  if (custom.maxPriorityFeePerGas < priorityFloor) {
+    throw new ChainError(
+      "invalid-request",
+      `maxPriorityFeePerGas is below the replacement floor of ${priorityFloor.toString(10)} wei`,
+    );
+  }
+};
+
 /** Per-controller route — nonce ownership and the per-tx poll state are engine state. */
 export const createEvmRoute = (): EvmRoute => {
   const evm = new EvmChainAdapter();
@@ -1188,6 +1275,10 @@ export const createEvmRoute = (): EvmRoute => {
     const client = networks.client(network);
     const independent = networks.independentClient(network);
     const apis = evmApis(ctx);
+    const pricing = info.feeModel?.pricing ?? "eip1559";
+    /* A custom fee is validated before any network read: shape against the network's pricing,
+       bounds against the uint256 range. */
+    const custom = isCustomFeeInput(fee) ? validateEvmCustomFee(fee, pricing) : undefined;
     const flags: Array<RequestCheckCode | undefined> = [
       independent.kind === "unavailable" ? "reads-unverified" : undefined,
     ];
@@ -1208,33 +1299,42 @@ export const createEvmRoute = (): EvmRoute => {
       throw new NonceConflictError(spec.expectedNonce, nonce);
     }
     const unsigned = await evm.build(client, network, from, spec.intent, nonce);
-    const pricing = info.feeModel?.pricing ?? "eip1559";
-    const quotes = await evm.estimateFee(client, pricing);
-    let quote = quotes.find((q) => q.tier === fee) ?? quotes[1];
-    if (quote === undefined) {
-      throw new Error("no fee quote");
-    }
-    if (independent.kind === "available") {
-      try {
-        const others = await evm.estimateFee(independent.client, pricing);
-        const other = others.find((q) => q.tier === quote?.tier);
-        if (other === undefined) {
-          flags.push("reads-unverified");
-        } else {
-          const merged = mergeEvmQuote(quote, other);
-          ({ quote } = merged);
-          flags.push(
-            merged.mismatch ? "fee-mismatch" : undefined,
-            exceedsNetworkCap(quote.maxFeePerGas, other.maxFeePerGas)
-              ? "fee-above-network"
-              : undefined,
-          );
-        }
-      } catch {
-        flags.push("reads-unverified");
+    let feed: EvmUnsignedTransaction;
+    if (custom === undefined) {
+      const quotes = await evm.estimateFee(client, pricing);
+      let quote = quotes.find((q) => q.tier === fee) ?? quotes[1];
+      if (quote === undefined) {
+        throw new Error("no fee quote");
       }
+      if (independent.kind === "available") {
+        try {
+          const others = await evm.estimateFee(independent.client, pricing);
+          const other = others.find((q) => q.tier === quote?.tier);
+          if (other === undefined) {
+            flags.push("reads-unverified");
+          } else {
+            const merged = mergeEvmQuote(quote, other);
+            ({ quote } = merged);
+            flags.push(
+              merged.mismatch ? "fee-mismatch" : undefined,
+              exceedsNetworkCap(quote.maxFeePerGas, other.maxFeePerGas)
+                ? "fee-above-network"
+                : undefined,
+            );
+          }
+        } catch {
+          flags.push("reads-unverified");
+        }
+      }
+      feed = evm.applyFee(unsigned, quote);
+    } else {
+      /* Signed exactly as given: no merge with quotes, no fee-mismatch. */
+      if (unsigned.gas * evmCustomFeeCap(custom) > UINT256_MAX) {
+        throw new ChainError("invalid-request", "gas times the fee exceeds 2^256-1");
+      }
+      feed = evm.applyFee(unsigned, custom);
+      await customEvmFeeChecks(ctx, network, pricing, custom, flags, evm);
     }
-    const feed = evm.applyFee(unsigned, quote);
     const l1 = await beyondGasFee(ctx, network, feed, flags);
     if (
       spec.nativeValue !== undefined &&
@@ -2210,6 +2310,7 @@ export const createEvmRoute = (): EvmRoute => {
     ctx: RouteContext,
     old: TrackedTransaction,
     mode: "speed-up" | "cancel",
+    fee?: EvmCustomFee | BitcoinCustomFee,
   ): Promise<PreparedRequest> => {
     const record = old.evm;
     if (record === undefined || old.raw === undefined) {
@@ -2223,50 +2324,72 @@ export const createEvmRoute = (): EvmRoute => {
     const original = rebuild(old, record.from, old.raw, chainId);
     const { account } = record;
     const pricing = feeModel?.pricing ?? "eip1559";
-    const estimates = await evm.estimateFee(client, pricing);
-    let estimate = estimates.find((q) => q.tier === "fast") ?? estimates[1];
-    if (estimate === undefined) {
-      throw new Error("no fee quote");
+    /* A custom replacement fee is validated before any network read: its shape follows the
+       original transaction's type, and each field must reach the replacement floor — a node
+       refuses an underpriced replacement. */
+    const custom = isCustomFeeInput(fee)
+      ? validateEvmCustomFee(fee, original.gasPrice === undefined ? "eip1559" : "legacy")
+      : undefined;
+    if (custom !== undefined) {
+      assertReplacementFloor(original, custom);
+      if (original.gas * evmCustomFeeCap(custom) > UINT256_MAX) {
+        throw new ChainError("invalid-request", "gas times the fee exceeds 2^256-1");
+      }
     }
     const flags: Array<RequestCheckCode | undefined> = [
       independent.kind === "unavailable" ? "reads-unverified" : undefined,
     ];
-    let independentCap: bigint | undefined;
-    if (independent.kind === "available") {
-      try {
-        const others = await evm.estimateFee(independent.client, pricing);
-        const other = others.find((q) => q.tier === estimate?.tier);
-        if (other === undefined) {
-          flags.push("reads-unverified");
-        } else {
-          const merged = mergeEvmQuote(estimate, other);
-          ({ quote: estimate } = merged);
-          independentCap = other.maxFeePerGas;
-          flags.push(merged.mismatch ? "fee-mismatch" : undefined);
-        }
-      } catch {
-        flags.push("reads-unverified");
+    let feeFields:
+      | { readonly maxFeePerGas: bigint; readonly maxPriorityFeePerGas?: bigint }
+      | { readonly gasPrice: bigint };
+    if (custom === undefined) {
+      const estimates = await evm.estimateFee(client, pricing);
+      let estimate = estimates.find((q) => q.tier === "fast") ?? estimates[1];
+      if (estimate === undefined) {
+        throw new Error("no fee quote");
       }
-    }
-    const oldFee = original;
-    const bumpedFee = bump(oldFee.maxFeePerGas ?? oldFee.gasPrice ?? 0n);
-    const maxFeePerGas = bumpedFee > estimate.maxFeePerGas ? bumpedFee : estimate.maxFeePerGas;
-    const priorityBump =
-      oldFee.maxPriorityFeePerGas === undefined && estimate.maxPriorityFeePerGas === undefined
-        ? undefined
-        : bump(oldFee.maxPriorityFeePerGas ?? 0n) > (estimate.maxPriorityFeePerGas ?? 0n)
-          ? bump(oldFee.maxPriorityFeePerGas ?? 0n)
-          : (estimate.maxPriorityFeePerGas ?? 0n);
-    // A legacy original stays legacy: its replacement fee is the single bumped gasPrice, not a
-    // 1559 cap pair.
-    const feeFields =
-      original.gasPrice === undefined
-        ? priorityBump === undefined
-          ? { maxFeePerGas }
-          : { maxFeePerGas, maxPriorityFeePerGas: priorityBump }
-        : { gasPrice: maxFeePerGas };
-    if (independentCap !== undefined) {
-      flags.push(exceedsNetworkCap(maxFeePerGas, independentCap) ? "fee-above-network" : undefined);
+      let independentCap: bigint | undefined;
+      if (independent.kind === "available") {
+        try {
+          const others = await evm.estimateFee(independent.client, pricing);
+          const other = others.find((q) => q.tier === estimate?.tier);
+          if (other === undefined) {
+            flags.push("reads-unverified");
+          } else {
+            const merged = mergeEvmQuote(estimate, other);
+            ({ quote: estimate } = merged);
+            independentCap = other.maxFeePerGas;
+            flags.push(merged.mismatch ? "fee-mismatch" : undefined);
+          }
+        } catch {
+          flags.push("reads-unverified");
+        }
+      }
+      const oldFee = original;
+      const bumpedFee = bump(oldFee.maxFeePerGas ?? oldFee.gasPrice ?? 0n);
+      const maxFeePerGas = bumpedFee > estimate.maxFeePerGas ? bumpedFee : estimate.maxFeePerGas;
+      const priorityBump =
+        oldFee.maxPriorityFeePerGas === undefined && estimate.maxPriorityFeePerGas === undefined
+          ? undefined
+          : bump(oldFee.maxPriorityFeePerGas ?? 0n) > (estimate.maxPriorityFeePerGas ?? 0n)
+            ? bump(oldFee.maxPriorityFeePerGas ?? 0n)
+            : (estimate.maxPriorityFeePerGas ?? 0n);
+      // A legacy original stays legacy: its replacement fee is the single bumped gasPrice, not a
+      // 1559 cap pair.
+      feeFields =
+        original.gasPrice === undefined
+          ? priorityBump === undefined
+            ? { maxFeePerGas }
+            : { maxFeePerGas, maxPriorityFeePerGas: priorityBump }
+          : { gasPrice: maxFeePerGas };
+      if (independentCap !== undefined) {
+        flags.push(
+          exceedsNetworkCap(maxFeePerGas, independentCap) ? "fee-above-network" : undefined,
+        );
+      }
+    } else {
+      feeFields = { ...custom };
+      await customEvmFeeChecks(ctx, old.network, pricing, custom, flags, evm);
     }
     const unsigned =
       mode === "cancel"

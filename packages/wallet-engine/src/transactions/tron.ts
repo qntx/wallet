@@ -333,6 +333,9 @@ export const prepareTron = async (
   params: PrepareParams,
 ): Promise<PreparedRequest> => {
   const { account: ref, network, to, amount } = params;
+  if (typeof params.fee === "object") {
+    throw new ChainError("invalid-request", "custom fees are EVM and Bitcoin only");
+  }
   const token = classify(params.token);
   const memo = params.memo === undefined ? undefined : tronMemoBytes(params.memo);
   const independent = ctx.options.networks.independentTronApi(network);

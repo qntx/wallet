@@ -532,7 +532,16 @@ export class EvmChainAdapter {
     }
   }
 
-  applyFee(tx: EvmUnsignedTransaction, fee: EvmFeeQuote): EvmUnsignedTransaction {
+  applyFee(
+    tx: EvmUnsignedTransaction,
+    fee:
+      | EvmFeeQuote
+      | { readonly maxFeePerGas: bigint; readonly maxPriorityFeePerGas: bigint }
+      | { readonly gasPrice: bigint },
+  ): EvmUnsignedTransaction {
+    if ("gasPrice" in fee) {
+      return { ...tx, gasPrice: fee.gasPrice };
+    }
     if (fee.maxPriorityFeePerGas === undefined) {
       return { ...tx, gasPrice: fee.maxFeePerGas };
     }
@@ -541,6 +550,22 @@ export class EvmChainAdapter {
       maxFeePerGas: fee.maxFeePerGas,
       maxPriorityFeePerGas: fee.maxPriorityFeePerGas,
     };
+  }
+
+  /** The next block's base fee: `eth_feeHistory(1, latest, [])`'s last `baseFeePerGas`. */
+  async nextBaseFee(client: PublicClient): Promise<bigint> {
+    const history: unknown = await evmRpc(client, "eth_feeHistory", ["0x1", "latest", []]);
+    if (
+      typeof history !== "object" ||
+      history === null ||
+      !("baseFeePerGas" in history) ||
+      !Array.isArray(history.baseFeePerGas) ||
+      history.baseFeePerGas.length === 0 ||
+      !history.baseFeePerGas.every((v) => typeof v === "string")
+    ) {
+      throw new TypeError("eth_feeHistory returned a malformed result");
+    }
+    return BigInt(history.baseFeePerGas.at(-1) ?? "0x0");
   }
 
   toSignRequest<A extends AccountRef>(

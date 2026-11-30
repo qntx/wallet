@@ -384,6 +384,9 @@ export const finishPrepared = async (
   },
 ): Promise<PreparedRequest> => {
   const { account, network, from, fee, unsigned, rpc, independent, apis, intentOf } = args;
+  if (typeof fee === "object") {
+    throw new ChainError("invalid-request", "custom fees are EVM and Bitcoin only");
+  }
   const info = ctx.options.networks.info(network);
   await bindBlockhashToCluster(info, rpc, independent, unsigned.blockhash);
   const quotes = await solana.estimateFee(rpc, unsigned.writable);

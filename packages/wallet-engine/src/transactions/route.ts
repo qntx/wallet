@@ -9,11 +9,11 @@ import type { BitcoinAccountTemplate } from "@qntx/wallet-chains/bitcoin";
 import type { decodeEvm } from "@qntx/wallet-chains/evm";
 import type { chains, ChainsApi } from "@qntx/wallet/chains";
 
-import type { EvmFeeTier } from "../chains/evm.ts";
 import type { SolanaFeeTier } from "../chains/solana.ts";
 import type { TronFeeQuote } from "../chains/tron.ts";
 import { errorMessage } from "../errors.ts";
 import type { EngineLogger } from "../events.ts";
+import type { BitcoinCustomFee, BitcoinFee, EvmCustomFee, EvmFee, FeeTier } from "../fees.ts";
 import type { NetworkController } from "../networks/controller.ts";
 import type { NetworkInfo } from "../networks/registry.ts";
 import type { RequestCheckCode } from "../requests/checks.ts";
@@ -210,7 +210,7 @@ export type TrackedTransaction = {
     /** The account shape the transaction was built from — needed to rebuild it after a restart. */
     readonly template: BitcoinAccountTemplate;
     readonly groupIndex: number;
-    readonly tier: "fast" | "normal" | "slow";
+    readonly tier: FeeTier | "custom";
   };
   readonly submittedAt: number;
   readonly error: string | undefined;
@@ -223,7 +223,7 @@ export type SendParams = {
   readonly amount: bigint;
   /** ERC-20 contract — when set, `to`/`amount` are the transfer recipient/units and value is 0. */
   readonly token?: string;
-  readonly fee: EvmFeeTier | SolanaFeeTier;
+  readonly fee: EvmFee | SolanaFeeTier | BitcoinFee;
   /** SPL mint decimals — required when `token` is a Solana mint. */
   readonly decimals?: number;
   /**
@@ -250,7 +250,11 @@ export type EvmRevokeTarget =
 /** What a request asks for; replacements and CPFP name the original transaction. */
 export type ChainRequestInput =
   | ({ readonly method: "send"; readonly origin?: DappOrigin } & PrepareParams)
-  | { readonly method: "speed-up" | "cancel"; readonly txId: string }
+  | {
+      readonly method: "speed-up" | "cancel";
+      readonly txId: string;
+      readonly fee?: EvmCustomFee | BitcoinCustomFee;
+    }
   | { readonly method: "cpfp"; readonly txId: string; readonly feeRate: number }
   | {
       readonly method: "evm-delegation";

@@ -14,7 +14,7 @@
 import { toHex } from "viem";
 
 import { RequestEndedError } from "../spi.ts";
-import type { AppGroup, AppRequests, EvmFeeTier, SetTimer } from "../spi.ts";
+import type { AppGroup, AppRequests, EvmFee, SetTimer } from "../spi.ts";
 import type { PolymarketAccountReads } from "./account.ts";
 import { PUSD } from "./constants.ts";
 import { PolymarketError } from "./errors.ts";
@@ -37,7 +37,7 @@ export type PolymarketFunding = {
    */
   readonly deposit: (
     group: AppGroup,
-    params: { readonly amount: bigint; readonly fee: EvmFeeTier },
+    params: { readonly amount: bigint; readonly fee: EvmFee },
   ) => Promise<{ readonly requestId: string; readonly outcome: Promise<PolymarketFundingOutcome> }>;
   /**
    * Move `amount` pUSD from the deposit wallet back to the owner's EOA — a relayer `Batch` of one
