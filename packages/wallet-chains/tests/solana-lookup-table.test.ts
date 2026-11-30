@@ -96,7 +96,7 @@ const routeData = (): Uint8Array => {
 };
 
 /**
- * Route_v2 accounts: authority, pool, destATA, sourceMint, destinationMint, pool,
+ * Route_v2 accounts: authority, pool, destATA, sourceMint, destinationMint, sourceTokenProgram,
  * destinationTokenProgram, optionalDest, pool, pool.
  */
 const jupiterIx = (loaded: {
@@ -114,7 +114,7 @@ const jupiterIx = (loaded: {
         meta(DST_TOKEN, AccountRole.WRITABLE),
         meta(MINT, AccountRole.READONLY),
         meta(DEST, AccountRole.READONLY),
-        meta(POOL, AccountRole.READONLY),
+        meta(PROGRAM_IDS.token, AccountRole.READONLY),
         meta(PROGRAM_IDS.token, AccountRole.READONLY),
         meta(JUPITER_PROGRAM, AccountRole.READONLY),
         meta(POOL, AccountRole.READONLY),

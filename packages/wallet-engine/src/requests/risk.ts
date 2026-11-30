@@ -174,7 +174,6 @@ export function mergeRisk(
  * The finding a decoder's {@link IntentWarning} maps to — one entry for every `IntentWarningKind`,
  * `undefined` where the prompt rows already carry the fact and no request-level risk exists:
  *
- * - `platform-fee` — the fee is a prompt row.
  * - `stake-lockup` — the lockup window is a prompt row.
  * - `sighash-single-anyonecanpay` — already `bitcoin-sighash-single` via assessBitcoinPsbts.
  * - `permit2-witness` — the bound message is a prompt row.
@@ -191,7 +190,6 @@ export const WARNING_RISK: Readonly<
     { readonly code: RiskFinding["code"]; readonly level: RiskFinding["level"] } | undefined
   >
 > = {
-  "platform-fee": undefined,
   "stake-lockup": undefined,
   "sighash-single-anyonecanpay": undefined,
   "permit2-witness": undefined,

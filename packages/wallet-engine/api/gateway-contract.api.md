@@ -615,6 +615,9 @@ export const LOGS_TOPIC_ALTERNATIVES_MAX = 20;
 export function logsFilterViolation(params: unknown): string | undefined;
 
 // @public
+export const MAX_JUPITER_FEE_BPS = 1000;
+
+// @public
 export const MAX_PRICE_ASSETS = 100;
 
 // @public
@@ -1936,6 +1939,8 @@ export const swapQuoteSolana: Endpoint<z$1.ZodMiniObject<{
     amount: z$1.ZodMiniString<string>;
     taker: z$1.ZodMiniString<string>;
     slippageBps: z$1.ZodMiniNumber<unknown>;
+    platformFeeBps: z$1.ZodMiniOptional<z$1.ZodMiniNumber<unknown>>;
+    feeAccount: z$1.ZodMiniOptional<z$1.ZodMiniString<string>>;
 }, z$1.core.$strip>, z$1.ZodMiniUnion<readonly [z$1.ZodMiniObject<{
     liquidity: z$1.ZodMiniLiteral<true>;
     provider: z$1.ZodMiniLiteral<"jupiter">;
@@ -1988,6 +1993,8 @@ export const swapQuoteSolanaRequest: z$1.ZodMiniObject<{
     amount: z$1.ZodMiniString<string>;
     taker: z$1.ZodMiniString<string>;
     slippageBps: z$1.ZodMiniNumber<unknown>;
+    platformFeeBps: z$1.ZodMiniOptional<z$1.ZodMiniNumber<unknown>>;
+    feeAccount: z$1.ZodMiniOptional<z$1.ZodMiniString<string>>;
 }, z$1.core.$strip>;
 
 // @public (undocumented)

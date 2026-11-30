@@ -1583,7 +1583,7 @@ export const prepareSolanaSwap = async (
     apis,
     intentOf: (request) => {
       const intent = decodeSolana(request, from);
-      assertJupiterIntent(quote, intent, from);
+      assertJupiterIntent(quote, intent, from, ctx.options.jupiterFee);
       return intent;
     },
     flags,

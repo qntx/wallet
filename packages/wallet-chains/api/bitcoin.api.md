@@ -244,6 +244,10 @@ type DisplayIntent = {
         readonly maxFee: AssetAmount;
     };
     readonly fiat24?: Fiat24Action;
+    readonly platformFees?: ReadonlyArray<{
+        readonly bps: number;
+        readonly account: string;
+    }>;
     readonly polymarket?: PolymarketCall;
     readonly warnings: ReadonlyArray<IntentWarning>;
     readonly message?: MessageContent;
@@ -451,7 +455,7 @@ type IntentWarning = {
 };
 
 // @public
-type IntentWarningKind = "platform-fee" | "stake-lockup" | "sighash-single-anyonecanpay" | "permit2-witness" | "delegation-replaced" | "token-2022-transfer-fee" | "token-2022-extension" | "fiat24-internal-account" | "fiat24-card-pull" | "fiat24-unlimited-approval" | "fiat24-issuer-rate" | "fiat24-exact-out-unbounded" | "fiat24-payee-offchain" | "fiat24-swap-quote" | "fiat24-account-link" | "fiat24-account-move" | "fiat24-account-burn" | "unusual-own-output" | "unconfirmed-signer-output";
+type IntentWarningKind = "stake-lockup" | "sighash-single-anyonecanpay" | "permit2-witness" | "delegation-replaced" | "token-2022-transfer-fee" | "token-2022-extension" | "fiat24-internal-account" | "fiat24-card-pull" | "fiat24-unlimited-approval" | "fiat24-issuer-rate" | "fiat24-exact-out-unbounded" | "fiat24-payee-offchain" | "fiat24-swap-quote" | "fiat24-account-link" | "fiat24-account-move" | "fiat24-account-burn" | "unusual-own-output" | "unconfirmed-signer-output";
 
 // @public
 export const isDiscoverableChange: (output: BitcoinPathTail, signed: ReadonlyArray<BitcoinPathTail>, mark: number) => boolean;

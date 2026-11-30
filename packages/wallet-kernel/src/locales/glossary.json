@@ -537,6 +537,27 @@
       }
     },
     {
+      "concept": "token account",
+      "en": "\\btoken account\\b",
+      "locales": {
+        "zh-Hans": {
+          "match": "代币账户"
+        },
+        "zh-Hant": {
+          "match": "代幣帳戶"
+        },
+        "ja": {
+          "match": "トークンアカウント"
+        },
+        "ko": {
+          "match": "토큰 계정"
+        },
+        "es": {
+          "match": "cuenta de token"
+        }
+      }
+    },
+    {
       "concept": "hash",
       "en": "\\bhash",
       "locales": {

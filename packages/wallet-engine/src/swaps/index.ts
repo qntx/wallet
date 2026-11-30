@@ -84,6 +84,21 @@ export type JupiterSwapQuote = {
   readonly cleanup: JupiterInstruction | undefined;
   /** Address lookup table addresses — contents are read from chain, never the gateway. */
   readonly lookupTables: ReadonlyArray<string>;
+  readonly fees: {
+    /**
+     * The host's Jupiter platform fee decoded from the swap instruction: `token` is the engine
+     * asset id of the fee mint (`lamports` for wSOL), `amount` display-only at the quoted price,
+     * `account` the token account it is paid into. `undefined` when the swap carries no fee.
+     */
+    readonly platform:
+      | {
+          readonly token: string;
+          readonly amount: bigint;
+          readonly bps: number;
+          readonly account: string;
+        }
+      | undefined;
+  };
   readonly fetchedAt: number;
 };
 
