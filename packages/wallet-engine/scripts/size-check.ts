@@ -81,8 +81,10 @@ const ENTRIES: ReadonlyArray<Entry> = [
     /* Measured 192 546 B with the Spark recovery lane: static-deposit refunds and the
        unilateral-exit planner, package broadcaster, watcher and sweeper on top of the merged
        tree's signers controller, shared dApp lanes, QR-signer surface, approvals, NFT,
-       notifications, backup and hardware-wallet custody handling. */
-    budget: 190 * 1024,
+       notifications, backup and hardware-wallet custody handling. Raised to 200 KiB by owner
+       decision of 2026-11-30: price history, staking yields and the mini-app origin measured
+       194 595 B together. */
+    budget: 200 * 1024,
     external: true,
     forbidden: [
       "@nktkas/hyperliquid",
