@@ -897,12 +897,12 @@ export async function restoreBackup(
   },
   requestSession: string | undefined,
 ): Promise<{ wallets: VaultWalletInfo[]; passphraseRequired: string[]; session: string }> {
-  const passphrases = new Map<string, Uint8Array>();
+  const passphrases = new Map<string, { bytes: Uint8Array; printableAscii: boolean }>();
   try {
     return await restoreWithPassphrases(ctx, params, requestSession, passphrases);
   } finally {
     for (const passphrase of passphrases.values()) {
-      passphrase.fill(0);
+      passphrase.bytes.fill(0);
     }
     for (const entry of params.passphrases ?? []) {
       entry.passphrase.fill(0);
@@ -920,13 +920,17 @@ async function restoreWithPassphrases(
     factor?: Factor;
   },
   requestSession: string | undefined,
-  passphrases: Map<string, Uint8Array>,
+  passphrases: Map<string, { bytes: Uint8Array; printableAscii: boolean }>,
 ): Promise<{ wallets: VaultWalletInfo[]; passphraseRequired: string[]; session: string }> {
   for (const entry of params.passphrases ?? []) {
     if (passphrases.has(entry.walletId)) {
       throw new KernelError("invalid-input", `duplicate passphrase for wallet ${entry.walletId}`);
     }
-    passphrases.set(entry.walletId, normalizePassphrase(entry.passphrase));
+    const printableAscii = [...entry.passphrase].every((b) => b >= 0x20 && b <= 0x7e);
+    passphrases.set(entry.walletId, {
+      bytes: normalizePassphrase(entry.passphrase),
+      printableAscii,
+    });
   }
   const envelope = parseEnvelope(params.envelope);
   // The gate runs before any decryption: every check that needs no plaintext (the initial
@@ -996,20 +1000,16 @@ async function restoreWithPassphrases(
                 (r) =>
                   (r.kind === "entropy" || r.kind === SLIP39_KIND) && r.id === expected.walletId,
               );
-              const passphrase = passphrases.get(expected.walletId);
+              const supplied = passphrases.get(expected.walletId);
+              const passphrase = supplied?.bytes;
               if (passphrase === undefined && expected.passphrase === true) {
                 if (!alreadyPresent) {
                   passphraseRequired.push(expected.walletId);
                 }
                 continue;
               }
-              if (passphrase !== undefined) {
-                // NFKD of printable ASCII is the identity, so the normalized bytes either are
-                // printable ASCII or the input was never a valid SLIP-39 passphrase.
-                const printable = [...passphrase].every((b) => b >= 0x20 && b <= 0x7e);
-                if (!printable || passphrase.length === 0) {
-                  throw new KernelError("invalid-input", "passphrase must be printable ASCII");
-                }
+              if (passphrase !== undefined && supplied?.printableAscii !== true) {
+                throw new KernelError("invalid-input", "passphrase must be printable ASCII");
               }
               // oxlint-disable-next-line no-await-in-loop -- wallets re-derive serially; order matches the header
               const ms = await decrypt(
@@ -1088,7 +1088,7 @@ async function restoreWithPassphrases(
             if (words !== expected.words) {
               throw new KernelError("integrity", "backup: entropy length does not match header");
             }
-            const passphrase = passphrases.get(expected.walletId);
+            const passphrase = passphrases.get(expected.walletId)?.bytes;
             if (passphrase === undefined && expected.passphrase === true) {
               if (
                 !ctx.image.records.some(

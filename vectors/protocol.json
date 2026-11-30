@@ -306,12 +306,12 @@
       }
     },
     {
-      "name": "request-wallet.discardMnemonic",
+      "name": "request-wallet.discardDraft",
       "check": "request",
       "message": {
         "v": 3,
         "id": 10,
-        "method": "wallet.discardMnemonic",
+        "method": "wallet.discardDraft",
         "params": {
           "draft": "ffeeddccbbaa99887766554433221100"
         }

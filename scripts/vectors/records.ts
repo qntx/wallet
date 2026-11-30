@@ -7,6 +7,7 @@
  * Key orders (must match the encoders):
  *
  * - Entropy: walletId, origin, words, [passphrase: true,] backup, createdAt
+ * - SLIP-39: walletId, words, [passphrase: true,] backup, createdAt
  * - Data-key: purpose, createdAt
  * - Imported key: family, address, createdAt
  * - Session key: scheme, walletId, groupIndex, owner, scope, name, validUntil, createdAt, [limits,]
@@ -38,6 +39,14 @@ function textOf(kind: string, input: Input): string {
       return JSON.stringify({
         walletId: i["walletId"],
         origin: i["origin"],
+        words: i["words"],
+        ...(i["passphrase"] === undefined ? {} : { passphrase: i["passphrase"] }),
+        backup: i["backup"],
+        createdAt: i["createdAt"],
+      });
+    case "slip39":
+      return JSON.stringify({
+        walletId: i["walletId"],
         words: i["words"],
         ...(i["passphrase"] === undefined ? {} : { passphrase: i["passphrase"] }),
         backup: i["backup"],
@@ -163,6 +172,27 @@ const cases: Array<{ name: string; kind: string; input: Input }> = [
       walletId: WALLET_ID,
       origin: "passkey",
       words: 12,
+      backup: "none",
+      createdAt: CREATED_AT,
+    },
+  },
+  {
+    name: "slip39-shares",
+    kind: "slip39",
+    input: {
+      walletId: WALLET_ID,
+      words: 20,
+      backup: "shares",
+      createdAt: CREATED_AT,
+    },
+  },
+  {
+    name: "slip39-passphrase",
+    kind: "slip39",
+    input: {
+      walletId: "a8a96711dff685cb",
+      words: 33,
+      passphrase: true,
       backup: "none",
       createdAt: CREATED_AT,
     },

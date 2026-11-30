@@ -209,6 +209,13 @@ Summary, per platform — details in the sections below:
 - On **React Native**, kernel secrets additionally sit behind the platform
   keystore; the password and passkey PRF output never cross to the main
   runtime. On **Web** the boundary is weaker by construction — see below.
+- **SLIP-39 shares are user exports under exactly the BIP-39 mnemonic rule.**
+  Creation returns them once for display and import accepts them from the main
+  runtime; the master secret never crosses. Cloud backup carries only the
+  passphrase-protected encrypted master secret. A SLIP-39 passphrase has no
+  wrong-passphrase detection — every passphrase derives a valid different
+  wallet — so the UI must bind restoration to the resulting wallet id or
+  address, never to acceptance alone.
 
 ### Malicious or foreign external signer (Ledger, OneKey, Keystone)
 

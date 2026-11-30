@@ -22,6 +22,7 @@ import {
   parseKeyHeader,
   parsePasskeyFactorHeader,
   parsePasswordFactorHeader,
+  parseSlip39Header,
 } from "../src/vault/headers.ts";
 import { createMemoryStore } from "../src/vault/memory.ts";
 import type { StoreOp, StoredFactor } from "../src/vault/store.ts";
@@ -40,6 +41,12 @@ const byKind = (kind: string): VectorCase[] => vectors.filter((v) => v.kind === 
 describe("record and factor header vectors", () => {
   it.each(byKind("entropy"))("$name encodes and parses byte-for-byte", (vector) => {
     const parsed = parseEntropyHeader(vector.text);
+    expect(parsed).toStrictEqual(vector.input);
+    expect(encodeHeader(parsed)).toBe(vector.text);
+  });
+
+  it.each(byKind("slip39"))("$name encodes and parses byte-for-byte", (vector) => {
+    const parsed = parseSlip39Header(vector.text);
     expect(parsed).toStrictEqual(vector.input);
     expect(encodeHeader(parsed)).toBe(vector.text);
   });

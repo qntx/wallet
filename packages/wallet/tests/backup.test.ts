@@ -49,7 +49,7 @@ const header = JSON.stringify({
 });
 
 const envelope = JSON.stringify({
-  version: 3,
+  version: 4,
   createdAt: 1_700_000_000_000,
   header,
   factors: [

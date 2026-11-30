@@ -605,5 +605,21 @@ describe("slip39 vault interactions", () => {
       ),
     );
     expect(wrong).toBe("invalid-input");
+
+    const compatibilityCharacters = errCode(
+      await h2.call(
+        "backup.restore",
+        {
+          envelope,
+          backupFactor: {
+            kind: "password",
+            password: new Uint8Array(utf8ToBytes("backup password")),
+          },
+          passphrases: [{ walletId, passphrase: shareBytes("ＴＲＥＺＯＲ") }],
+        },
+        strField(partial, "session"),
+      ),
+    );
+    expect(compatibilityCharacters).toBe("invalid-input");
   });
 });

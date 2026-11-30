@@ -64,10 +64,14 @@ export type BackupHeaderWallet = BackupHeaderWire["wallets"][number];
 // @public (undocumented)
 type BackupHeaderWallet_2 = {
     readonly walletId: string;
+    readonly passphrase?: true;
+} & ({
     readonly origin: "mnemonic" | "passkey";
     readonly words: 12 | 15 | 18 | 21 | 24;
-    readonly passphrase?: true;
-};
+} | {
+    readonly origin: "slip39";
+    readonly words: 20 | 33;
+});
 
 // @public (undocumented)
 type BackupHeaderWire = {
@@ -253,6 +257,54 @@ export type SignerTask<Step, Result> = {
     readonly result: Promise<Result>;
 };
 
+// @public (undocumented)
+export type Slip39Draft = {
+    readonly shares: ReadonlyArray<{
+        readonly group: number;
+        readonly member: number;
+        readonly words: ExportedSecret;
+        readonly quiz: ReadonlyArray<number>;
+    }>;
+    readonly confirm: (answers: ReadonlyArray<ReadonlyArray<string>>, options?: {
+        readonly passphrase?: string;
+    }) => Promise<VaultWalletInfo>;
+    readonly discard: () => Promise<void>;
+};
+
+// @public (undocumented)
+export type Slip39Import = {
+    readonly add: (share: string) => Promise<Slip39ShareOutcome>;
+    readonly finish: (options?: {
+        readonly passphrase?: string;
+        readonly factor?: InitialFactor;
+    }) => Promise<VaultWalletInfo>;
+    readonly discard: () => Promise<void>;
+};
+
+// @public (undocumented)
+export type Slip39RecoveryProgress = {
+    readonly words: 20 | 33;
+    readonly groupThreshold: number;
+    readonly groupCount: number;
+    readonly groups: ReadonlyArray<{
+        readonly index: number;
+        readonly threshold: number;
+        readonly collected: number;
+    }>;
+    readonly complete: boolean;
+};
+
+// @public (undocumented)
+export type Slip39ShareOutcome = {
+    readonly status: "accepted";
+    readonly progress: Slip39RecoveryProgress;
+} | {
+    readonly status: "rejected";
+    readonly reason: "length" | "unknown-word" | "checksum" | "invalid-share" | "mismatch" | "duplicate" | "conflict" | "surplus" | "digest";
+    readonly position?: number;
+    readonly progress?: Slip39RecoveryProgress;
+};
+
 // @public
 export type StatusPayload = {
     readonly protocol: 3;
@@ -311,12 +363,17 @@ export type VaultState = {
 export type VaultWalletInfo = {
     readonly custody: "vault";
     readonly walletId: string;
+    readonly passphrase: boolean;
+    readonly createdAt: number;
+} & ({
     readonly origin: "passkey" | "mnemonic";
     readonly words: 12 | 15 | 18 | 21 | 24;
     readonly backup: "none" | "passkey" | "mnemonic";
-    readonly passphrase: boolean;
-    readonly createdAt: number;
-};
+} | {
+    readonly origin: "slip39";
+    readonly words: 20 | 33;
+    readonly backup: "none" | "shares";
+});
 
 // @public
 export type VerifyFactor = Exclude<UnlockFactor, {
@@ -376,6 +433,16 @@ export type WalletsApi = {
         readonly passphrase?: string;
         readonly factor?: InitialFactor;
     }) => Promise<VaultWalletInfo>;
+    readonly createSlip39: (options: {
+        readonly words: 20 | 33;
+        readonly groupThreshold: number;
+        readonly groups: ReadonlyArray<{
+            readonly threshold: number;
+            readonly count: number;
+        }>;
+        readonly factor?: InitialFactor;
+    }) => Promise<Slip39Draft>;
+    readonly importSlip39: () => Slip39Import;
     readonly exportMnemonic: (walletId: string, verify: VerifyFactor) => Promise<ExportedMnemonic>;
     readonly delete: (walletId: string, verify: VerifyFactor) => Promise<void>;
 };

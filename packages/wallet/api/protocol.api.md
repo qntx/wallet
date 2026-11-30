@@ -28,7 +28,7 @@ export function arr<T>(item: Validator<T>, max: number, min?: number): Validator
 type AssertNever<T extends never> = T;
 
 // @public
-export const BACKUP_ENVELOPE_VERSION = 3;
+export const BACKUP_ENVELOPE_VERSION = 4;
 
 // @public (undocumented)
 export const backupEnvelope: Validator<BackupEnvelopeWire>;
@@ -87,10 +87,14 @@ export type BackupHeaderKey = {
 // @public (undocumented)
 export type BackupHeaderWallet = {
     readonly walletId: string;
+    readonly passphrase?: true;
+} & ({
     readonly origin: "mnemonic" | "passkey";
     readonly words: 12 | 15 | 18 | 21 | 24;
-    readonly passphrase?: true;
-};
+} | {
+    readonly origin: "slip39";
+    readonly words: 20 | 33;
+});
 
 // @public (undocumented)
 export type BackupHeaderWire = {
@@ -517,7 +521,41 @@ export const CORE_METHODS: {
         readonly answers: ReadonlyArray<Uint8Array>;
         readonly passphrase?: Uint8Array;
     }, CreatedResult>;
-    readonly "wallet.discardMnemonic": MethodSpec<{
+    readonly "wallet.createSlip39": MethodSpec<{
+        readonly words: 20 | 33;
+        readonly groupThreshold: number;
+        readonly groups: ReadonlyArray<{
+            readonly threshold: number;
+            readonly count: number;
+        }>;
+        readonly factor?: Factor;
+    }, {
+        readonly draft: string;
+        readonly shares: ReadonlyArray<{
+            readonly group: number;
+            readonly member: number;
+            readonly words: Uint8Array;
+            readonly quiz: ReadonlyArray<number>;
+        }>;
+    }>;
+    readonly "wallet.confirmSlip39": MethodSpec<{
+        readonly draft: string;
+        readonly answers: ReadonlyArray<ReadonlyArray<Uint8Array>>;
+        readonly passphrase?: Uint8Array;
+    }, CreatedResult>;
+    readonly "wallet.addSlip39Share": MethodSpec<{
+        readonly draft?: string;
+        readonly share: Uint8Array;
+    }, {
+        readonly draft: string;
+        readonly outcome: Slip39ShareOutcome;
+    }>;
+    readonly "wallet.importSlip39": MethodSpec<{
+        readonly draft: string;
+        readonly passphrase?: Uint8Array;
+        readonly factor?: Factor;
+    }, CreatedResult>;
+    readonly "wallet.discardDraft": MethodSpec<{
         readonly draft: string;
     }, NullValue>;
     readonly "backup.enable": MethodSpec<{
@@ -1271,7 +1309,7 @@ export type Rumor = {
 };
 
 // @public
-export const SECRET_FIELDS: readonly ["password", "prf", "prfWallet", "prfBackup", "mnemonic", "passphrase", "secret", "answers"];
+export const SECRET_FIELDS: readonly ["password", "prf", "prfWallet", "prfBackup", "mnemonic", "passphrase", "secret", "share", "answers"];
 
 // @public (undocumented)
 export type SessionInfo = {
@@ -1366,6 +1404,30 @@ export type SigningTarget = {
         script: Uint8Array;
         amount: number;
     }>;
+};
+
+// @public (undocumented)
+export type Slip39RecoveryProgress = {
+    readonly words: 20 | 33;
+    readonly groupThreshold: number;
+    readonly groupCount: number;
+    readonly groups: ReadonlyArray<{
+        readonly index: number;
+        readonly threshold: number;
+        readonly collected: number;
+    }>;
+    readonly complete: boolean;
+};
+
+// @public (undocumented)
+export type Slip39ShareOutcome = {
+    readonly status: "accepted";
+    readonly progress: Slip39RecoveryProgress;
+} | {
+    readonly status: "rejected";
+    readonly reason: "length" | "unknown-word" | "checksum" | "invalid-share" | "mismatch" | "duplicate" | "conflict" | "surplus" | "digest";
+    readonly position?: number;
+    readonly progress?: Slip39RecoveryProgress;
 };
 
 // @public (undocumented)
@@ -1594,12 +1656,17 @@ type VaultState = {
 type VaultWalletInfo = {
     readonly custody: "vault";
     readonly walletId: string;
+    readonly passphrase: boolean;
+    readonly createdAt: number;
+} & ({
     readonly origin: "passkey" | "mnemonic";
     readonly words: 12 | 15 | 18 | 21 | 24;
     readonly backup: "none" | "passkey" | "mnemonic";
-    readonly passphrase: boolean;
-    readonly createdAt: number;
-};
+} | {
+    readonly origin: "slip39";
+    readonly words: 20 | 33;
+    readonly backup: "none" | "shares";
+});
 
 // @public (undocumented)
 export const verifier: Validator<VerifyFactor>;

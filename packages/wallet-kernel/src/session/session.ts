@@ -6,7 +6,6 @@ import { KernelError } from "../errors.ts";
 import type { KernelPlatform } from "../platform.ts";
 import type { Secret } from "../secret/secret.ts";
 import { wipe } from "../secret/secret.ts";
-import type { RecoveryState } from "../seed/slip39/recovery.ts";
 
 /**
  * Factor material resolved while creating a wallet on an uninitialized vault. A software KEK is
@@ -43,10 +42,15 @@ export type Slip39CreateDraft = {
   readonly pendingFactor: PendingFactor | undefined;
 };
 
+/** A secret-bearing state object the session may destroy without knowing its seed-layer type. */
+export type WipeableState = {
+  readonly wipe: () => void;
+};
+
 /** An in-flight SLIP-39 import: the incremental recovery state the shares feed. */
 export type Slip39ImportDraft = {
   readonly kind: "slip39-import";
-  readonly state: RecoveryState;
+  readonly state: WipeableState;
 };
 
 export type Draft = MnemonicDraft | Slip39CreateDraft | Slip39ImportDraft;

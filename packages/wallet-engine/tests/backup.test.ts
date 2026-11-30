@@ -333,7 +333,7 @@ describe("BackupController", () => {
 
   it.each([
     ["an older build's (v1)", 1, "older"],
-    ["a newer build's (v4)", 4, "newer"],
+    ["a newer build's (v5)", 5, "newer"],
   ] as const)(
     "a backup file written by %s is listed with its direction and refused on restore",
     async (_label, version, reason) => {

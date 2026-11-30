@@ -14,7 +14,7 @@ import type { GroupConfig } from "../seed/slip39/generate.ts";
 import { RecoveryState } from "../seed/slip39/recovery.ts";
 import { decode, encode } from "../seed/slip39/share.ts";
 import { wipePendingFactor } from "../session/session.ts";
-import type { PendingFactor } from "../session/session.ts";
+import type { PendingFactor, WipeableState } from "../session/session.ts";
 import { encodeHeader } from "../vault/headers.ts";
 import type { Slip39Header } from "../vault/headers.ts";
 import type { StoredRecord } from "../vault/store.ts";
@@ -71,6 +71,13 @@ export type Slip39ShareWire = {
   readonly words: Uint8Array;
   readonly quiz: ReadonlyArray<number>;
 };
+
+function recoveryStateOf(state: WipeableState): RecoveryState {
+  if (!(state instanceof RecoveryState)) {
+    throw new KernelError("integrity", "slip39 import draft holds foreign state");
+  }
+  return state;
+}
 
 function slip39Record(
   ctx: KernelContext,
@@ -402,10 +409,11 @@ export function addSlip39Share(
       ctx.session.putDraft(id, { kind: "slip39-import", state: new RecoveryState() });
     }
     const draft = ctx.session.getDraft(id, "slip39-import");
+    const state = recoveryStateOf(draft.state);
     const text = decodeUtf8Secret(params.share); // wipes `params.share`
     const decoded = decode(text);
     if (decoded.status !== "ok") {
-      const progress = draft.state.progress();
+      const progress = state.progress();
       return {
         draft: id,
         outcome: {
@@ -416,7 +424,7 @@ export function addSlip39Share(
         },
       };
     }
-    const outcome = draft.state.add(decoded);
+    const outcome = state.add(decoded);
     wipe(decoded.value);
     if (outcome.status === "accepted") {
       return { draft: id, outcome: { status: "accepted", progress: outcome.progress } };
@@ -445,7 +453,8 @@ export async function importSlip39(
       params.passphrase === undefined ? undefined : slip39Passphrase(params.passphrase);
     try {
       const draft = ctx.session.getDraft(params.draft, "slip39-import");
-      const recovered = draft.state.ems();
+      const state = recoveryStateOf(draft.state);
+      const recovered = state.ems();
       if (recovered === undefined) {
         throw new KernelError("invalid-input", "insufficient shares");
       }
@@ -463,7 +472,7 @@ export async function importSlip39(
           // A wallet the vault already has keeps the draft: the user may be mid-ceremony on it.
           ensureNewWallet(ctx, material.walletId);
           const createdAt = ctx.platform.now();
-          const words = draft.state.progress()?.words;
+          const words = state.progress()?.words;
           if (words === undefined) {
             throw new KernelError("integrity", "completed recovery has no progress");
           }

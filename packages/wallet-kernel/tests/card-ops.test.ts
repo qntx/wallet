@@ -284,6 +284,33 @@ describe("card operations (fake card)", () => {
     expect(c2.every((b) => b === 0)).toBe(true);
   });
 
+  it("create refuses a SLIP-39 source before any tap", async () => {
+    const r = await rig();
+    const share =
+      "duckling enlarge academic academic agency result length solution fridge kidney coal piece deal husband erode duke ajar critical decision keyboard";
+    const added = ok(
+      await r.h.call("wallet.addSlip39Share", { share: utf8ToBytes(share) }, r.session),
+    );
+    const imported = ok(
+      await r.h.call(
+        "wallet.importSlip39",
+        { draft: strField(added, "draft"), passphrase: utf8ToBytes("TREZOR") },
+        r.session,
+      ),
+    );
+    const walletId = strField(field(imported, "wallet"), "walletId");
+    await expect(
+      errCode(
+        r.h.call(
+          "card.begin",
+          { op: { kind: "create", cards: 1, source: { kind: "wallet", walletId } } },
+          r.session,
+        ),
+      ),
+    ).resolves.toBe("unsupported");
+    expect(r.reader.prompts).toHaveLength(0);
+  });
+
   it("create keeps the source wallet's change-marks record — the walletId never changed", async () => {
     /* The card import moves the software secret onto the card under the same walletId — every
        address and change index is unchanged — so the sealed marks stay valid: a "card-import"

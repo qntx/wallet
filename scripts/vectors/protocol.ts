@@ -273,8 +273,8 @@ const requests: Array<{ name: string; message: Record<string, unknown> }> = [
     },
   },
   {
-    name: "wallet.discardMnemonic",
-    message: { v: 3, id: 10, method: "wallet.discardMnemonic", params: { draft: DRAFT } },
+    name: "wallet.discardDraft",
+    message: { v: 3, id: 10, method: "wallet.discardDraft", params: { draft: DRAFT } },
   },
   {
     name: "wallet.importMnemonic-passphrase",

@@ -38565,7 +38565,7 @@ zoo`.split("\n"));
 			return await restoreWithPassphrases(ctx, params, requestSession, passphrases);
 		} finally {
 			var _params$passphrases;
-			for (const passphrase of passphrases.values()) passphrase.fill(0);
+			for (const passphrase of passphrases.values()) passphrase.bytes.fill(0);
 			for (const entry of (_params$passphrases = params.passphrases) !== null && _params$passphrases !== void 0 ? _params$passphrases : []) entry.passphrase.fill(0);
 			wipeBackupSecret(params.backupFactor);
 		}
@@ -38574,7 +38574,11 @@ zoo`.split("\n"));
 		var _params$passphrases2;
 		for (const entry of (_params$passphrases2 = params.passphrases) !== null && _params$passphrases2 !== void 0 ? _params$passphrases2 : []) {
 			if (passphrases.has(entry.walletId)) throw new KernelError("invalid-input", `duplicate passphrase for wallet ${entry.walletId}`);
-			passphrases.set(entry.walletId, normalizePassphrase(entry.passphrase));
+			const printableAscii = [...entry.passphrase].every((b) => b >= 32 && b <= 126);
+			passphrases.set(entry.walletId, {
+				bytes: normalizePassphrase(entry.passphrase),
+				printableAscii
+			});
 		}
 		const envelope = parseEnvelope(params.envelope);
 		const gated = gate(ctx, params.factor, requestSession);
@@ -38607,6 +38611,7 @@ zoo`.split("\n"));
 						const passphraseRequired = [];
 						const now = ctx.platform.now();
 						for (const [index, wallet] of decoded.wallets.entries()) {
+							var _passphrases$get;
 							const expected = header.wallets[index];
 							if (expected === void 0) throw new KernelError("integrity", "backup: wallet count mismatch");
 							if (wallet.origin === "slip39") {
@@ -38614,14 +38619,13 @@ zoo`.split("\n"));
 								const slip39Words = wallet.ems.length === 16 ? 20 : 33;
 								if (expected.words !== slip39Words) throw new KernelError("integrity", "backup: EMS length does not match header");
 								const alreadyPresent = ctx.image.records.some((r) => (r.kind === "entropy" || r.kind === "slip39") && r.id === expected.walletId);
-								const passphrase = passphrases.get(expected.walletId);
+								const supplied = passphrases.get(expected.walletId);
+								const passphrase = supplied === null || supplied === void 0 ? void 0 : supplied.bytes;
 								if (passphrase === void 0 && expected.passphrase === true) {
 									if (!alreadyPresent) passphraseRequired.push(expected.walletId);
 									continue;
 								}
-								if (passphrase !== void 0) {
-									if (![...passphrase].every((b) => b >= 32 && b <= 126) || passphrase.length === 0) throw new KernelError("invalid-input", "passphrase must be printable ASCII");
-								}
+								if (passphrase !== void 0 && (supplied === null || supplied === void 0 ? void 0 : supplied.printableAscii) !== true) throw new KernelError("invalid-input", "passphrase must be printable ASCII");
 								const ms = await decrypt$3(wallet.ems, passphrase !== null && passphrase !== void 0 ? passphrase : /* @__PURE__ */ new Uint8Array(0), wallet.iterationExponent, wallet.identifier, wallet.extendable, ctx.platform.pbkdf2);
 								try {
 									const master = masterKey(ms);
@@ -38664,7 +38668,7 @@ zoo`.split("\n"));
 							if (expected.origin === "slip39") throw new KernelError("integrity", "backup: payload does not match header");
 							const words = mnemonicWords(wallet.entropy);
 							if (words !== expected.words) throw new KernelError("integrity", "backup: entropy length does not match header");
-							const passphrase = passphrases.get(expected.walletId);
+							const passphrase = (_passphrases$get = passphrases.get(expected.walletId)) === null || _passphrases$get === void 0 ? void 0 : _passphrases$get.bytes;
 							if (passphrase === void 0 && expected.passphrase === true) {
 								if (!ctx.image.records.some((r) => (r.kind === "entropy" || r.kind === "slip39") && r.id === expected.walletId)) passphraseRequired.push(expected.walletId);
 								continue;
@@ -39356,6 +39360,10 @@ zoo`.split("\n"));
 		}
 		return [...picked];
 	}
+	function recoveryStateOf(state) {
+		if (!(state instanceof RecoveryState)) throw new KernelError("integrity", "slip39 import draft holds foreign state");
+		return state;
+	}
 	function slip39Record(ctx, dek, header, plaintext) {
 		return sealRecord(ctx.platform, dek, SLIP39_KIND, header.walletId, encodeHeader(header), plaintext);
 	}
@@ -39543,10 +39551,10 @@ zoo`.split("\n"));
 					state: new RecoveryState()
 				});
 			}
-			const draft = ctx.session.getDraft(id, "slip39-import");
+			const state = recoveryStateOf(ctx.session.getDraft(id, "slip39-import").state);
 			const decoded = decode$4(decodeUtf8Secret(params.share));
 			if (decoded.status !== "ok") {
-				const progress = draft.state.progress();
+				const progress = state.progress();
 				return {
 					draft: id,
 					outcome: _objectSpread2(_objectSpread2({
@@ -39555,7 +39563,7 @@ zoo`.split("\n"));
 					}, "position" in decoded ? { position: decoded.position } : {}), progress === void 0 ? {} : { progress })
 				};
 			}
-			const outcome = draft.state.add(decoded);
+			const outcome = state.add(decoded);
 			wipe$1(decoded.value);
 			if (outcome.status === "accepted") return {
 				draft: id,
@@ -39580,17 +39588,17 @@ zoo`.split("\n"));
 		return gated(ctx, params.factor, requestSession, [params.passphrase], async (gate) => {
 			const passphrase = params.passphrase === void 0 ? void 0 : slip39Passphrase(params.passphrase);
 			try {
-				const draft = ctx.session.getDraft(params.draft, "slip39-import");
-				const recovered = draft.state.ems();
+				const state = recoveryStateOf(ctx.session.getDraft(params.draft, "slip39-import").state);
+				const recovered = state.ems();
 				if (recovered === void 0) throw new KernelError("invalid-input", "insufficient shares");
 				const { ems } = recovered;
 				try {
 					const material = await slip39Material(ctx, ems, passphrase !== null && passphrase !== void 0 ? passphrase : /* @__PURE__ */ new Uint8Array(0), recovered.iterationExponent, recovered.identifier, recovered.extendable);
 					try {
-						var _draft$state$progress;
+						var _state$progress;
 						ensureNewWallet(ctx, material.walletId);
 						const createdAt = ctx.platform.now();
-						const words = (_draft$state$progress = draft.state.progress()) === null || _draft$state$progress === void 0 ? void 0 : _draft$state$progress.words;
+						const words = (_state$progress = state.progress()) === null || _state$progress === void 0 ? void 0 : _state$progress.words;
 						if (words === void 0) throw new KernelError("integrity", "completed recovery has no progress");
 						const record = buildSlip39Record(ctx, gate.dek, material, ems, recovered.iterationExponent, recovered.identifier, recovered.extendable, words, passphrase, createdAt);
 						const session = await commitRecords(ctx, gate, params.factor, [record]);

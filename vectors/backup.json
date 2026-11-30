@@ -128,5 +128,14 @@
     "family": "solana",
     "header": "{\"wallets\":[{\"walletId\":\"fa4079dcc186aab5\",\"origin\":\"passkey\",\"words\":12}],\"keys\":[{\"keyId\":\"3d2718a5a66188a7\",\"family\":\"solana\"}]}",
     "envelope": "{\"version\":4,\"createdAt\":1700000000000,\"header\":\"{\\\"wallets\\\":[{\\\"walletId\\\":\\\"fa4079dcc186aab5\\\",\\\"origin\\\":\\\"passkey\\\",\\\"words\\\":12}],\\\"keys\\\":[{\\\"keyId\\\":\\\"3d2718a5a66188a7\\\",\\\"family\\\":\\\"solana\\\"}]}\",\"factors\":[{\"kind\":\"password\",\"kdf\":\"argon2id\",\"memoryKiB\":65536,\"passes\":3,\"lanes\":4,\"salt\":\"EhISEhISEhISEhISEhISEg\",\"sealedBek\":\"ARMTExMTExMTExMTExMTExMTExMTExMTE1snXfScvBmn9oCWhX5xWIet-MQiC3hZbWl7H-U9f3tYEFr3KXg5dzUCeNVBoJ-0Pg\"},{\"kind\":\"passkey\",\"credentialId\":\"YmFja3VwLXZlY3Rvci1jcmVkZW50aWFs\",\"sealedBek\":\"ARQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFLOHVYRZnl7yiWlsTU2nogoUL8aJdKNFZdPHh7hAzhKuffizCJgOosi0TdCiVXcN6w\"}],\"payload\":\"ARkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGUamlS14fLPmXjxMsKPG7CoF-nA_3GyRwa8hDmIwJtJX0M6gqtbbkALeyjVwBewE5qssU36q9kkK8nmyGd0UVTL3a5s3MPSh\"}"
+  },
+  "slip39": {
+    "passphrase": "TREZOR",
+    "identifier": 4660,
+    "ems": "51515151515151515151515151515151",
+    "ms": "b84367899e21658d262c5e901e2f838d",
+    "walletId": "3afb76d82d42f83c",
+    "header": "{\"wallets\":[{\"walletId\":\"3afb76d82d42f83c\",\"origin\":\"slip39\",\"words\":20,\"passphrase\":true}]}",
+    "envelope": "{\"version\":4,\"createdAt\":1700000000000,\"header\":\"{\\\"wallets\\\":[{\\\"walletId\\\":\\\"3afb76d82d42f83c\\\",\\\"origin\\\":\\\"slip39\\\",\\\"words\\\":20,\\\"passphrase\\\":true}]}\",\"factors\":[{\"kind\":\"password\",\"kdf\":\"argon2id\",\"memoryKiB\":65536,\"passes\":3,\"lanes\":4,\"salt\":\"EhISEhISEhISEhISEhISEg\",\"sealedBek\":\"ARMTExMTExMTExMTExMTExMTExMTExMTE1snXfScvBmn9oCWhX5xWIet-MQiC3hZbWl7H-U9f3tYEFr3KXg5dzUCeNVBoJ-0Pg\"},{\"kind\":\"passkey\",\"credentialId\":\"YmFja3VwLXZlY3Rvci1jcmVkZW50aWFs\",\"sealedBek\":\"ARQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFLOHVYRZnl7yiWlsTU2nogoUL8aJdKNFZdPHh7hAzhKuffizCJgOosi0TdCiVXcN6w\"}],\"payload\":\"ARsbGxsbGxsbGxsbGxsbGxsbGxsbGxsbG6zCBc6M25z2jXwSACGeuZ7zVF3HfO9gJ4oRJU1gRNsC3F00joOwgJ0\"}"
   }
 }

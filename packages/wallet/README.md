@@ -58,6 +58,29 @@ const event = await signer.signEvent({
 });
 ```
 
+### SLIP-39 wallets
+
+`wallets.createSlip39` creates a SLIP-39 backup directly in the enclave: 20 words for a 128-bit
+master secret or 33 for 256 bits, one group T-of-N or several groups behind a group threshold.
+The draft returns every share once as a user export and quizzes three words of every share;
+`confirm(..., { passphrase? })` commits the wallet. `wallets.importSlip39()` accepts shares one at
+a time and returns typed progress (`groups`, `complete`) or a typed rejection (`checksum`,
+`unknown-word`, `mismatch`, `duplicate`, `conflict`, `surplus`, `digest`, …).
+
+SLIP-39 is not a re-encoding of BIP-39: the recovered master secret is the BIP-32 seed itself.
+A SLIP-39 wallet therefore has no BIP-39 mnemonic, is never shown as one, and `exportMnemonic`
+refuses it with `unsupported`; the same shares plus the same passphrase derive the same addresses
+as Trezor. Creation uses the reference defaults (extendable backup, iteration exponent 1). The
+passphrase is printable ASCII only, and there is no wrong-passphrase error — every passphrase
+derives a valid different wallet, so the UI must show the resulting wallet id or first address
+for comparison before use.
+
+Shares follow the same trust rule as mnemonic words: they cross the main runtime only as the
+user's explicit export/input, while the master secret never does. On React Native the host must
+protect those screens just as it protects BIP-39 screens; on Web the hot-wallet model applies.
+Cloud backup stores only the passphrase-protected encrypted master secret, never the master
+secret or passphrase.
+
 `@qntx/wallet/sessions` manages the kernel-held session keys: `sessions(wallet).create` derives a
 secp256k1 key inside the enclave for one HD account under a named scheme and returns its address,
 `list`/`delete` manage the set, and `sign` produces the key's signature over the document its
@@ -218,8 +241,10 @@ React Native the device owner proves presence before anything is erased.
   Node every successful request counts.
 - `WalletInfo.backup` tells the UI whether the wallet survives losing this device: `"mnemonic"`
   (the user passed the quiz, imported a phrase, or exported it at least once — `exportMnemonic`
-  upgrades the record), `"passkey"` (a synced passkey — still lost with the password-manager
-  account, so prompt to export), or `"none"` (a device-bound passkey — lost with the device).
+  upgrades the record), `"shares"` (a SLIP-39 backup the user passed the quiz for or imported),
+  `"passkey"` (a synced passkey — still lost with the password-manager account, so prompt to
+  export), or `"none"` (a device-bound passkey or a cloud-restored wallet — lost with the device
+  unless its own backup exists).
 - Blind signing is a vault setting, off by default. A request is blind only when the chain
   decoder marks it so: a raw-byte or digest-shaped message (exactly 32 bytes, hidden or
   deceptive characters, or text that encodes raw bytes), typed data too large or misformed
