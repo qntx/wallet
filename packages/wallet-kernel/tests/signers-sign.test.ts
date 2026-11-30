@@ -24,11 +24,10 @@ import {
 import { EVM_DELEGATOR, normalizeEvm } from "@qntx/wallet-chains/evm";
 import type { ProtocolValue } from "@qntx/wallet/protocol";
 
-import { CATALOGS } from "../src/modules/chains/prompt.ts";
 import type { ChainPlan } from "../src/modules/chains/run.ts";
 import { ONEKEY_DRIVER } from "../src/modules/signers/onekey/driver.ts";
 import { devicePromptLine } from "../src/modules/signers/prompt.ts";
-import { promptFits, PROMPT_BOUNDS } from "../src/prompts.ts";
+import { PROMPT_TABLES, promptFits, PROMPT_BOUNDS } from "../src/prompts.ts";
 import type { Harness, KernelResponse } from "./harness.ts";
 import { createHarness } from "./harness.ts";
 import { fakeKeystore } from "./keystore.ts";
@@ -1151,7 +1150,7 @@ describe("hardware sign refusals", () => {
       const { description } = prompt;
       expect(description.startsWith(devicePromptLine("en", "clear", device))).toBe(true);
       // Lead rows survive the bound in order, right behind the device line.
-      expect(description).toContain(CATALOGS.en.otherOutflows);
+      expect(description).toContain(PROMPT_TABLES.en.chain.otherOutflows);
       expect(description).toContain(SIGHASH_WARNING);
       expect(description).toContain(UNUSUAL_WARNING);
       // …and detail rows were the ones dropped.

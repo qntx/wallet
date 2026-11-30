@@ -1,0 +1,758 @@
+{
+  "terms": [
+    {
+      "concept": "recovery phrase",
+      "en": "recovery phrase",
+      "locales": {
+        "zh-Hans": {
+          "match": "助记词"
+        },
+        "zh-Hant": {
+          "match": "助記詞"
+        },
+        "ja": {
+          "match": "リカバリーフレーズ",
+          "reject": ["シードフレーズ"]
+        },
+        "ko": {
+          "match": "복구 문구",
+          "reject": ["시드 구문"]
+        },
+        "es": {
+          "match": "frase de recuperación",
+          "reject": ["frase semilla"]
+        }
+      }
+    },
+    {
+      "concept": "private key",
+      "en": "private key",
+      "locales": {
+        "zh-Hans": {
+          "match": "私钥"
+        },
+        "zh-Hant": {
+          "match": "私鑰"
+        },
+        "ja": {
+          "match": "秘密鍵",
+          "reject": ["プライベートキー"]
+        },
+        "ko": {
+          "match": "개인 키",
+          "reject": ["비공개 키"]
+        },
+        "es": {
+          "match": "clave privada"
+        }
+      }
+    },
+    {
+      "concept": "public key",
+      "en": "public key",
+      "locales": {
+        "zh-Hans": {
+          "match": "公开密钥"
+        },
+        "zh-Hant": {
+          "match": "公鑰"
+        },
+        "ja": {
+          "match": "公開鍵"
+        },
+        "ko": {
+          "match": "공개 키"
+        },
+        "es": {
+          "match": "claves? públicas?"
+        }
+      }
+    },
+    {
+      "concept": "blind signing",
+      "en": "\\bblind",
+      "locales": {
+        "zh-Hans": {
+          "match": "盲签"
+        },
+        "zh-Hant": {
+          "match": "盲簽"
+        },
+        "ja": {
+          "match": "ブラインド署名"
+        },
+        "ko": {
+          "match": "블라인드 서명"
+        },
+        "es": {
+          "match": "firma ciega|es ciega"
+        }
+      }
+    },
+    {
+      "concept": "sign / signature",
+      "en": "\\bsign(?!-in|\\s+in\\b)",
+      "locales": {
+        "zh-Hans": {
+          "match": "签"
+        },
+        "zh-Hant": {
+          "match": "簽"
+        },
+        "ja": {
+          "match": "署名"
+        },
+        "ko": {
+          "match": "서명"
+        },
+        "es": {
+          "match": "firm"
+        }
+      }
+    },
+    {
+      "concept": "approve / approval",
+      "en": "\\bapprov",
+      "locales": {
+        "zh-Hans": {
+          "match": "授权|批准"
+        },
+        "zh-Hant": {
+          "match": "授權|核准"
+        },
+        "ja": {
+          "match": "承認"
+        },
+        "ko": {
+          "match": "승인"
+        },
+        "es": {
+          "match": "aprob"
+        }
+      }
+    },
+    {
+      "concept": "allowance",
+      "en": "(?<!borrowing )\\ballowance(?!holder)",
+      "locales": {
+        "zh-Hans": {
+          "match": "额度|授权"
+        },
+        "zh-Hant": {
+          "match": "額度|授權"
+        },
+        "ja": {
+          "match": "使用上限"
+        },
+        "ko": {
+          "match": "지출 한도"
+        },
+        "es": {
+          "match": "límite de gasto"
+        }
+      }
+    },
+    {
+      "concept": "revoke",
+      "en": "\\brevok",
+      "locales": {
+        "zh-Hans": {
+          "match": "撤销"
+        },
+        "zh-Hant": {
+          "match": "撤銷"
+        },
+        "ja": {
+          "match": "取り消"
+        },
+        "ko": {
+          "match": "철회"
+        },
+        "es": {
+          "match": "revoc"
+        }
+      }
+    },
+    {
+      "concept": "unlimited",
+      "en": "\\bunlimited",
+      "locales": {
+        "zh-Hans": {
+          "match": "无限"
+        },
+        "zh-Hant": {
+          "match": "無限"
+        },
+        "ja": {
+          "match": "無制限"
+        },
+        "ko": {
+          "match": "무제한"
+        },
+        "es": {
+          "match": "ilimitad"
+        }
+      }
+    },
+    {
+      "concept": "fee",
+      "en": "\\bfees?\\b",
+      "locales": {
+        "zh-Hans": {
+          "match": "费"
+        },
+        "zh-Hant": {
+          "match": "費"
+        },
+        "ja": {
+          "match": "手数料"
+        },
+        "ko": {
+          "match": "수수료"
+        },
+        "es": {
+          "match": "comisi",
+          "reject": ["tarifa"]
+        }
+      }
+    },
+    {
+      "concept": "contract",
+      "en": "\\bcontract",
+      "locales": {
+        "zh-Hans": {
+          "match": "合约"
+        },
+        "zh-Hant": {
+          "match": "合約"
+        },
+        "ja": {
+          "match": "コントラクト",
+          "reject": ["契約"]
+        },
+        "ko": {
+          "match": "계약"
+        },
+        "es": {
+          "match": "contrat"
+        }
+      }
+    },
+    {
+      "concept": "address",
+      "en": "\\baddress",
+      "locales": {
+        "zh-Hans": {
+          "match": "地址"
+        },
+        "zh-Hant": {
+          "match": "位址",
+          "reject": ["地址"]
+        },
+        "ja": {
+          "match": "アドレス"
+        },
+        "ko": {
+          "match": "주소"
+        },
+        "es": {
+          "match": "direcci"
+        }
+      }
+    },
+    {
+      "concept": "account",
+      "en": "(?<!bank )\\baccounts?\\b",
+      "locales": {
+        "zh-Hans": {
+          "match": "账户"
+        },
+        "zh-Hant": {
+          "match": "帳戶"
+        },
+        "ja": {
+          "match": "アカウント"
+        },
+        "ko": {
+          "match": "계정"
+        },
+        "es": {
+          "match": "cuenta"
+        }
+      }
+    },
+    {
+      "concept": "wallet",
+      "en": "\\bwallets?\\b",
+      "locales": {
+        "zh-Hans": {
+          "match": "钱包"
+        },
+        "zh-Hant": {
+          "match": "錢包"
+        },
+        "ja": {
+          "match": "ウォレット"
+        },
+        "ko": {
+          "match": "지갑"
+        },
+        "es": {
+          "match": "billetera",
+          "reject": ["cartera", "monedero"]
+        }
+      }
+    },
+    {
+      "concept": "device",
+      "en": "\\bdevice\\b",
+      "locales": {
+        "zh-Hans": {
+          "match": "设备"
+        },
+        "zh-Hant": {
+          "match": "裝置",
+          "reject": ["設備"]
+        },
+        "ja": {
+          "match": "デバイス"
+        },
+        "ko": {
+          "match": "기기"
+        },
+        "es": {
+          "match": "dispositivo"
+        }
+      }
+    },
+    {
+      "concept": "transaction",
+      "en": "\\btransactions?\\b",
+      "locales": {
+        "zh-Hans": {
+          "match": "交易"
+        },
+        "zh-Hant": {
+          "match": "交易"
+        },
+        "ja": {
+          "match": "トランザクション"
+        },
+        "ko": {
+          "match": "거래"
+        },
+        "es": {
+          "match": "transacci"
+        }
+      }
+    },
+    {
+      "concept": "network",
+      "en": "\\bnetwork",
+      "locales": {
+        "zh-Hans": {
+          "match": "网络"
+        },
+        "zh-Hant": {
+          "match": "網路",
+          "reject": ["網絡"]
+        },
+        "ja": {
+          "match": "ネットワーク"
+        },
+        "ko": {
+          "match": "네트워크"
+        },
+        "es": {
+          "match": "\\bred\\b"
+        }
+      }
+    },
+    {
+      "concept": "swap",
+      "en": "\\bswap",
+      "locales": {
+        "zh-Hans": {
+          "match": "兑换"
+        },
+        "zh-Hant": {
+          "match": "兌換"
+        },
+        "ja": {
+          "match": "スワップ"
+        },
+        "ko": {
+          "match": "스왑"
+        },
+        "es": {
+          "match": "intercambi"
+        }
+      }
+    },
+    {
+      "concept": "bridge",
+      "en": "\\bbridge",
+      "locales": {
+        "zh-Hans": {
+          "match": "跨链"
+        },
+        "zh-Hant": {
+          "match": "跨鏈"
+        },
+        "ja": {
+          "match": "ブリッジ"
+        },
+        "ko": {
+          "match": "브리지"
+        },
+        "es": {
+          "match": "puente"
+        }
+      }
+    },
+    {
+      "concept": "stake / staking",
+      "en": "\\b(un)?stak",
+      "locales": {
+        "zh-Hans": {
+          "match": "质押"
+        },
+        "zh-Hant": {
+          "match": "質押"
+        },
+        "ja": {
+          "match": "ステーク|ステーキング|ステーカー"
+        },
+        "ko": {
+          "match": "스테이크|스테이킹|스테이커"
+        },
+        "es": {
+          "match": "staking"
+        }
+      }
+    },
+    {
+      "concept": "validator",
+      "en": "validator",
+      "locales": {
+        "zh-Hans": {
+          "match": "验证者"
+        },
+        "zh-Hant": {
+          "match": "驗證者"
+        },
+        "ja": {
+          "match": "バリデーター"
+        },
+        "ko": {
+          "match": "검증자"
+        },
+        "es": {
+          "match": "validador"
+        }
+      }
+    },
+    {
+      "concept": "delegate",
+      "en": "\\bdelegat(?!ecall)",
+      "locales": {
+        "zh-Hans": {
+          "match": "委托|代理"
+        },
+        "zh-Hant": {
+          "match": "委託|代理"
+        },
+        "ja": {
+          "match": "委任"
+        },
+        "ko": {
+          "match": "위임"
+        },
+        "es": {
+          "match": "delega"
+        }
+      }
+    },
+    {
+      "concept": "danger",
+      "en": "\\bdanger\\b",
+      "locales": {
+        "zh-Hans": {
+          "match": "危险"
+        },
+        "zh-Hant": {
+          "match": "危險"
+        },
+        "ja": {
+          "match": "危険"
+        },
+        "ko": {
+          "match": "위험"
+        },
+        "es": {
+          "match": "peligro"
+        }
+      }
+    },
+    {
+      "concept": "sign-in",
+      "en": "\\bsign[- ]in\\b",
+      "locales": {
+        "zh-Hans": {
+          "match": "登录"
+        },
+        "zh-Hant": {
+          "match": "登入"
+        },
+        "ja": {
+          "match": "サインイン"
+        },
+        "ko": {
+          "match": "로그인"
+        },
+        "es": {
+          "match": "inicio de sesión|iniciar sesión"
+        }
+      }
+    },
+    {
+      "concept": "token",
+      "en": "\\btokens?\\b",
+      "locales": {
+        "zh-Hans": {
+          "match": "代币"
+        },
+        "zh-Hant": {
+          "match": "代幣"
+        },
+        "ja": {
+          "match": "トークン"
+        },
+        "ko": {
+          "match": "토큰"
+        },
+        "es": {
+          "match": "token"
+        }
+      }
+    },
+    {
+      "concept": "hash",
+      "en": "\\bhash",
+      "locales": {
+        "zh-Hans": {
+          "match": "哈希"
+        },
+        "zh-Hant": {
+          "match": "雜湊"
+        },
+        "ja": {
+          "match": "ハッシュ"
+        },
+        "ko": {
+          "match": "해시"
+        },
+        "es": {
+          "match": "hash"
+        }
+      }
+    },
+    {
+      "concept": "nonce",
+      "en": "\\bnonce\\b",
+      "locales": {
+        "zh-Hans": {
+          "match": "序号"
+        },
+        "zh-Hant": {
+          "match": "序號"
+        },
+        "ja": {
+          "match": "ナンス"
+        },
+        "ko": {
+          "match": "논스"
+        },
+        "es": {
+          "match": "nonce"
+        }
+      }
+    },
+    {
+      "concept": "memo",
+      "en": "\\bmemo\\b",
+      "locales": {
+        "zh-Hans": {
+          "match": "备注"
+        },
+        "zh-Hant": {
+          "match": "備註"
+        },
+        "ja": {
+          "match": "メモ"
+        },
+        "ko": {
+          "match": "메모"
+        },
+        "es": {
+          "match": "memo"
+        }
+      }
+    },
+    {
+      "concept": "TRON energy",
+      "en": "\\benergy\\b",
+      "locales": {
+        "zh-Hans": {
+          "match": "能量"
+        },
+        "zh-Hant": {
+          "match": "能量"
+        },
+        "ja": {
+          "match": "エネルギー"
+        },
+        "ko": {
+          "match": "에너지"
+        },
+        "es": {
+          "match": "energía"
+        }
+      }
+    },
+    {
+      "concept": "TRON bandwidth",
+      "en": "\\bbandwidth\\b",
+      "locales": {
+        "zh-Hans": {
+          "match": "带宽"
+        },
+        "zh-Hant": {
+          "match": "頻寬",
+          "reject": ["帶寬"]
+        },
+        "ja": {
+          "match": "バンド幅"
+        },
+        "ko": {
+          "match": "대역폭"
+        },
+        "es": {
+          "match": "ancho de banda"
+        }
+      }
+    },
+    {
+      "concept": "super representative",
+      "en": "super representative",
+      "locales": {
+        "zh-Hans": {
+          "match": "超级代表"
+        },
+        "zh-Hant": {
+          "match": "超級代表"
+        },
+        "ja": {
+          "match": "スーパー代表"
+        },
+        "ko": {
+          "match": "슈퍼 대표"
+        },
+        "es": {
+          "match": "superrepresentante"
+        }
+      }
+    },
+    {
+      "concept": "perps",
+      "en": "\\bperps?\\b",
+      "locales": {
+        "zh-Hans": {
+          "match": "永续"
+        },
+        "zh-Hant": {
+          "match": "永續"
+        },
+        "ja": {
+          "match": "無期限先物"
+        },
+        "ko": {
+          "match": "무기한 선물"
+        },
+        "es": {
+          "match": "perp"
+        }
+      }
+    },
+    {
+      "concept": "spot",
+      "en": "\\bspot\\b",
+      "locales": {
+        "zh-Hans": {
+          "match": "现货"
+        },
+        "zh-Hant": {
+          "match": "現貨"
+        },
+        "ja": {
+          "match": "現物"
+        },
+        "ko": {
+          "match": "현물"
+        },
+        "es": {
+          "match": "spot"
+        }
+      }
+    },
+    {
+      "concept": "leverage",
+      "en": "\\bleverage",
+      "locales": {
+        "zh-Hans": {
+          "match": "杠杆"
+        },
+        "zh-Hant": {
+          "match": "槓桿"
+        },
+        "ja": {
+          "match": "レバレッジ"
+        },
+        "ko": {
+          "match": "레버리지"
+        },
+        "es": {
+          "match": "apalancamiento"
+        }
+      }
+    },
+    {
+      "concept": "script integrity",
+      "en": "[\\s\\S]",
+      "locales": {
+        "zh-Hans": {
+          "match": "[\\s\\S]",
+          "reject": [
+            "[們這說沒為對時會發來經過現還進關開讓問長書與點無應該帳戶網絡錢簽碼設備刪顯驗證據務]"
+          ]
+        },
+        "zh-Hant": {
+          "match": "[\\s\\S]",
+          "reject": [
+            "[们这说没为对时会发来经过现还进关开着让问长书与点无应该账户网络钱签码设备删显验证据务]"
+          ]
+        }
+      }
+    },
+    {
+      "concept": "Spanish tuteo",
+      "en": "[\\s\\S]",
+      "locales": {
+        "es": {
+          "match": "[\\s\\S]",
+          "reject": ["\\busted\\b", "\\bverifique\\b", "\\bintroduzca\\b", "\\bsu billetera\\b"]
+        }
+      }
+    }
+  ]
+}

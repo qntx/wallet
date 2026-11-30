@@ -21,8 +21,18 @@ import { normalizeSolana } from "@qntx/wallet-chains/solana";
 
 import { accessHash } from "../src/modules/card/protocol/access.ts";
 import { shortId } from "../src/modules/card/protocol/identity.ts";
-import { signCardLine } from "../src/modules/card/text.ts";
+import { PROMPT_LIMIT } from "../src/modules/card/tap.ts";
+import {
+  accessCodeLabel,
+  confirmAccessCodeLabel,
+  newAccessCodeLabel,
+  shortIdLabel,
+  signCardLine,
+  tapPrompt,
+} from "../src/modules/card/text.ts";
+import type { CardOpName } from "../src/modules/card/text.ts";
 import { chainPrompt } from "../src/modules/chains/prompt.ts";
+import { PROMPT_LOCALES } from "../src/prompts.ts";
 import { entropyFromMnemonic } from "../src/seed/mnemonic.ts";
 import { seedFromEntropy } from "../src/seed/seed.ts";
 import { createFakeCard } from "./card/fake-card.ts";
@@ -856,5 +866,48 @@ describe("card text purity", () => {
     // The chain's display name — the registry name networkLabel resolves for eip155:1.
     expect(expected).toContain("网络：Ethereum");
     expect(expected).not.toContain(payload);
+  });
+});
+
+describe("card text fits the reader byte cap in every locale", () => {
+  /* The cap measures UTF-8 bytes — CJK is 3 B per code point — with the longest short id the
+     card prints (23 characters). */
+  const CARD = "ABCD-EFGH-JKLM-NPQRS-TU";
+  const OPS: ReadonlyArray<CardOpName> = [
+    "status",
+    "add",
+    "accounts",
+    "health",
+    "change-access",
+    "erase",
+    "create",
+    "transfer",
+    "reseal",
+    "sign",
+  ];
+
+  it.each(PROMPT_LOCALES)("reader prompts and secure-input labels in %s", (locale) => {
+    expect(CARD).toHaveLength(23);
+    const fits = (text: string): void => {
+      expect(utf8ToBytes(text).length).toBeLessThanOrEqual(PROMPT_LIMIT);
+    };
+    for (const op of OPS) {
+      for (const reason of ["any", "retry"] as const) {
+        for (const card of [undefined, CARD] as const) {
+          fits(tapPrompt(locale, op, reason, card));
+        }
+      }
+    }
+    for (const card of [undefined, CARD] as const) {
+      for (const remaining of [undefined, 1, 5] as const) {
+        fits(accessCodeLabel(locale, card, remaining));
+      }
+      fits(newAccessCodeLabel(locale, card));
+      fits(confirmAccessCodeLabel(locale, card, true));
+      fits(confirmAccessCodeLabel(locale, card, false));
+    }
+    fits(shortIdLabel(locale));
+    fits(signCardLine(locale, []));
+    fits(signCardLine(locale, [CARD]));
   });
 });

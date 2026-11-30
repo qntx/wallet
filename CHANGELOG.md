@@ -20,10 +20,16 @@ BIP-21 carries its on-chain leg as one (`PaymentRequest.onchain`, or the whole p
 Spark), `buildPaymentUri` builds all four formats, and `engine.payments.transfer` validates a
 parsed request against the network rails and pre-fills a `send`. Solana sends carry a Solana Pay
 memo and up to eight references (SPL Memo v2 immediately before the transfer, references as
-read-only accounts), decoded into the kernel prompt in English and Chinese.
+read-only accounts), decoded into the kernel prompt in every prompt locale.
 
 ### Breaking changes
 
+- Kernel prompts: a `zh-TW`, `zh-HK`, `zh-MO` or `zh-Hant` device now gets Traditional-Chinese
+  prompts instead of English, and `ja`, `ko`, `es` devices get their language. zh-Hans wording
+  changes: an unlimited approval reads `无限额度的 <asset>` (was `全部 <asset>`), the Hyperliquid
+  perps deposit says 永续, a bridge deadline carries （UTC）, the TRON unstake row names the
+  network waiting period, the generic card tap names the qntx card, and the `create` verification
+  reads 验证身份以用本设备保护钱包.
 - `@qntx/wallet-engine`: Spark moves behind a module. `createWalletEngine` takes
   `spark?: SparkModule` — build one with `createSparkModule({ network, depositMaxFee,
   lightningMaxFee, weblnAlias, apis? })` from `@qntx/wallet-engine/spark` — and the
@@ -43,6 +49,15 @@ read-only accounts), decoded into the kernel prompt in English and Chinese.
 
 ### Added
 
+- Kernel prompts in Traditional Chinese (`zh-Hant`), Japanese (`ja`), Korean (`ko`) and Spanish
+  (`es`) alongside `en` and `zh-Hans`: every verification prompt, signing prompt row, card reader
+  text, secure-input label and session approval. The host's BCP-47 tag negotiates kernel-side —
+  Chinese by script (`Hans`/`Hant`) or, without one, by region (TW/HK/MO → `zh-Hant`), every other
+  tag by its primary language (`es-MX` → `es`), anything else `en`. Each locale is one table in
+  `packages/wallet-kernel/src/locales/` typed against the same `PromptTable`, so every key exists
+  in every locale; tests assert placeholder parity, protected tickers/units, row parity and
+  platform bounds for every locale and the per-locale glossary (`locales/glossary.json`).
+  `vectors/prompts/locales.json` snapshots every prompt in every locale.
 - `@qntx/wallet-engine`: `parsePayment` decodes EIP-681 transfer URIs (strict EIP-55 on mixed-case
   hex targets, ENS names left for the send pipeline, scientific-notation values as exact integers,
   function calls refused `unsupported`/`ethereum-call`), Solana Pay transfer URIs (exact-decimal

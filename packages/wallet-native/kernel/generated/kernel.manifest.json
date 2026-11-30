@@ -89,7 +89,7 @@
   "bundles": [
     {
       "file": "kernel-entry.js",
-      "sha256": "3ff594de8baa7e204827fc7a61f417fdbfe251035156dba461b7e7595eec35d5"
+      "sha256": "f63c32480abfaef7f36459a806ad9cf1afc28713e9628802d23b4213e497c3c2"
     }
   ]
 }
