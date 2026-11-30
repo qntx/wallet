@@ -4,7 +4,7 @@
  * kernel's signature before anything is broadcast, and tracks the transaction until the solidified
  * node proves it included or expired.
  */
-import { ChainError } from "@qntx/wallet-chains";
+import { ChainError, memoBytes } from "@qntx/wallet-chains";
 import {
   buildTronRawData,
   decodeTron,
@@ -17,7 +17,6 @@ import {
   trc20TransferContract,
   tronAddressFromHex,
   tronAddressToEvm,
-  tronMemoBytes,
   tronTokenTable,
   tronTransactionId,
   verifyTronTransactionSignature,
@@ -334,7 +333,7 @@ export const prepareTron = async (
 ): Promise<PreparedRequest> => {
   const { account: ref, network, to, amount } = params;
   const token = classify(params.token);
-  const memo = params.memo === undefined ? undefined : tronMemoBytes(params.memo);
+  const memo = params.memo === undefined ? undefined : memoBytes(params.memo);
   const independent = ctx.options.networks.independentTronApi(network);
   const from = await accountAddressOf(ctx, ref, "tron.bip44", network);
   if (!isTronAddress(to)) {
