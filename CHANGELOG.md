@@ -164,7 +164,6 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 - `@qntx/wallet-engine`: `engine.swaps.quote` on Solana resolved the taker with the EVM template —
   it now uses the account's Solana address.
 
-
 ## [0.15.0] - 2026-11-30
 
 An unreadable vault, backup or engine store now says which way it is out of date — `older`
