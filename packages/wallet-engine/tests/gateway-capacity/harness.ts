@@ -502,6 +502,7 @@ export const createWorld = async (opts: {
     risk,
     tokens,
     nfts: { cache: priceCache },
+    yields: { cache: priceCache },
     prices: { cache: priceCache, coingecko: { apiKey: "stub" } },
     budget,
     auth: {

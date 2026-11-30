@@ -55,6 +55,7 @@ const WALLET = "packages/wallet/src";
 const GATEWAY = "apps/gateway";
 const CONTRACT = `${ENGINE}/gateway/contract`;
 const PRICES = `${ENGINE}/prices`;
+const YIELDS = `${ENGINE}/yields`;
 const NFTS = `${ENGINE}/nfts`;
 const NODE_HOST = [
   "packages/wallet-worker/src/node",
@@ -358,6 +359,7 @@ const displayOnlyViolations = (
   dir: string,
   rule: string,
   message: string,
+  allowTypeImports = false,
 ): Violation[] => {
   const valueTargets = new Map<string, string[]>();
   for (const edge of edges) {
@@ -388,7 +390,7 @@ const displayOnlyViolations = (
     ) {
       return [];
     }
-    const direct = within(target, dir);
+    const direct = within(target, dir) && !(allowTypeImports && edge.typeOnly);
     const viaRoot = !edge.typeOnly && isEngineRoot(target) && reachesDir(target);
     return direct || viaRoot ? [{ edge, rule, message }] : [];
   });
@@ -1073,6 +1075,13 @@ export async function boundaryViolations(root: string = ROOT): Promise<Violation
       PRICES,
       "prices-display-only",
       "prices are display-only — only the engine composition root (src/*.ts) may reach src/prices",
+    ),
+    ...displayOnlyViolations(
+      edges,
+      YIELDS,
+      "yields-display-only",
+      "yields are display-only — only the engine composition root (src/*.ts) may reach src/yields",
+      true,
     ),
     ...displayOnlyViolations(
       edges,

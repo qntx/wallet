@@ -25,10 +25,7 @@
       "workers_dev": false,
       "preview_urls": false,
       "routes": [{ "pattern": "wallet-gateway-staging.qntx.org", "custom_domain": true }],
-      "vars": {
-        "CORS_ORIGINS": "http://localhost:5173,http://localhost:8081",
-        "NETWORKS": "staging",
-      },
+      "vars": { "NETWORKS": "staging" },
       "triggers": { "crons": ["0 * * * *"] },
       "secrets": { "required": ["ZEROX_API_KEY"] },
       "kv_namespaces": [
@@ -83,7 +80,7 @@
       "workers_dev": false,
       "preview_urls": false,
       "routes": [{ "pattern": "gateway.meowl.xyz", "custom_domain": true }],
-      "vars": { "CORS_ORIGINS": "", "NETWORKS": "production" },
+      "vars": { "NETWORKS": "production" },
       "triggers": { "crons": ["0 * * * *"] },
       "secrets": {
         "required": [
