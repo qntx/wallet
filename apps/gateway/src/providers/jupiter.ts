@@ -87,6 +87,8 @@ export async function jupiterQuote(
     readonly amount: string;
     readonly taker: string;
     readonly slippageBps: number;
+    readonly platformFeeBps?: number;
+    readonly feeAccount?: string;
   },
 ): Promise<JupiterQuote> {
   const url = new URL(`${JUP_API_BASE}/swap/v2/build`);
@@ -95,6 +97,10 @@ export async function jupiterQuote(
   url.searchParams.set("amount", query.amount);
   url.searchParams.set("taker", query.taker);
   url.searchParams.set("slippageBps", String(query.slippageBps));
+  if (query.platformFeeBps !== undefined && query.feeAccount !== undefined) {
+    url.searchParams.set("platformFeeBps", String(query.platformFeeBps));
+    url.searchParams.set("feeAccount", query.feeAccount);
+  }
   const { value } = await forwarder.run(
     [provider],
     async (send) => {

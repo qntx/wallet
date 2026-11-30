@@ -157,7 +157,7 @@ export const es: PromptTable = {
     solanaProgramsWarning:
       "Estos programas pueden mover activos de las cuentas de esta transacción",
     solanaLookupTable:
-      "Una cuenta que este aviso nombraría se carga desde una tabla de búsqueda de direcciones que el dispositivo no puede verificar",
+      "Una cuenta se carga de una tabla de direcciones no verificable por el dispositivo",
     programAuthority: (program, sol) =>
       sol
         ? `El programa ${program} recibe la firma de esta cuenta: puede mover TODO el SOL de esta cuenta`
@@ -228,6 +228,8 @@ export const es: PromptTable = {
     viaPermit2: " mediante Permit2",
     viaAllowanceHolder: " mediante AllowanceHolder",
     receiveMin: (amount, to) => `Recibir al menos ${amount} en ${to}`,
+    platformFee: (bps, account) =>
+      `Comisión de plataforma de Jupiter: ${bps} bps a cuenta de token ${account}`,
     receiveMinTokenAccount: (amount, tokenAccount) =>
       `Recibir al menos ${amount} unidades base del token de la cuenta ${tokenAccount}`,
     hyperliquidDeposit: (amount, dex, recipient) =>
@@ -243,7 +245,6 @@ export const es: PromptTable = {
     unknownEvmChain: (chainId) => `Cadena EVM ${chainId}`,
     unverifiedToken: (amount, asset) => `${amount} unidades base de token no verificado ${asset}`,
     warnings: {
-      "platform-fee": (message) => `Comisión de plataforma de Jupiter: ${message}`,
       "stake-lockup": () =>
         "La cuenta de staking está bloqueada: sus fondos no pueden moverse hasta que venza el bloqueo",
       "sighash-single-anyonecanpay": () =>

@@ -159,6 +159,7 @@ export type ChainText = {
   readonly viaPermit2: string;
   readonly viaAllowanceHolder: string;
   readonly receiveMin: (amount: string, to: string) => string;
+  readonly platformFee: (bps: number, account: string) => string;
   readonly receiveMinTokenAccount: (amount: string, tokenAccount: string) => string;
   readonly hyperliquidDeposit: (amount: string, dex: string, recipient: string) => string;
   readonly hyperliquidFee: (amount: string) => string;

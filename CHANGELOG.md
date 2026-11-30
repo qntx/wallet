@@ -49,16 +49,29 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   `"max"` case; the resolved amount is what the prepared request's intent shows. `approve` of a
   `"max"` request can throw `AmountChangedError`: the request is rebuilt under the same id, back
   at `awaiting-approval` with the new amount in its display, and the host confirms and approves it
-  again. (MIGRATION §48)
+  again. (MIGRATION §49)
 - `@qntx/wallet-engine`: `SendParams.fee` widens from the tier union to
   `EvmFee | SolanaFeeTier | BitcoinFee`; speed-up/cancel inputs gain an optional custom `fee`.
   `RequestCheckCode` gains `fee-below-network` — a host that maps check codes must render it,
   because approval requires acknowledging it. Solana and TRON refuse a custom fee object.
-  (MIGRATION §49)
+  (MIGRATION §50)
 - `@qntx/wallet-engine`: `TrackedTransaction.btc.tier` gains `"custom"` and the record gains an
   optional `sweep: true`. This build reads both; an older build drops such a record's rebuild data
   on decode — pre-1.0 the engine store format can change incompatibly, so a user must not
-  downgrade with an unconfirmed custom-fee send or sweep in flight. (MIGRATION §49)
+  downgrade with an unconfirmed custom-fee send or sweep in flight. (MIGRATION §50)
+
+- `@qntx/wallet-chains`: the `"platform-fee"` intent warning kind is removed. Jupiter platform
+  fees are first-class display data instead: `DisplayIntent.platformFees` lists each charged fee
+  (`bps` and the receiving token account, `""` when it resolves through a lookup table), and the
+  prompt renders it. `JupiterSwap` gains `sourceTokenProgram` and `platformFeeAccount`.
+  A Jupiter `route_v2`/`shared_accounts_route_v2` instruction with `positive_slippage_bps > 0` is
+  no longer recognised (it decodes to no intent rather than a wrong one). (MIGRATION §48)
+- `@qntx/wallet-engine`: `JupiterSwapQuote` requires `fees` — hosts building or persisting the
+  quote shape add `fees: { platform: undefined }` for a fee-less quote.
+  (MIGRATION §48)
+- Deployment: the gateway forwards `platformFeeBps`/`feeAccount` verbatim; deploy it before
+  engines that configure `jupiterFee` — an old gateway silently strips the unknown query keys,
+  Jupiter builds without the fee, and the engine refuses every quote. (MIGRATION §48)
 
 ### Added
 
@@ -137,6 +150,19 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   prices, with the same custom value accepted on speed-up/cancel at or above the replacement
   floor.
 
+- `@qntx/wallet-engine`: `EngineOptions.jupiterFee` — `{ bps, owner }`, bps 1–1000 — makes every
+  Jupiter quote carry the platform fee, paid into the owner's token account of the sell or buy
+  mint. When neither side's associated token account exists on chain the swap is quoted without a
+  fee (never created implicitly). `JupiterSwapQuote.fees.platform` reports the charged fee: the
+  asset id of the fee mint, the display-only quoted amount (exact at the quoted price), the bps
+  and the account. A Jupiter answer whose fee deviates from what was requested or configured is
+  refused at fetch time; a tampered quote is refused again when the transaction is prepared.
+- Gateway: `GET /v1/quotes/swap/solana` accepts optional `platformFeeBps` (integer 1–1000) and
+  `feeAccount` (both-or-neither), forwarded to Jupiter's `/build` verbatim — the gateway holds no
+  fee configuration of its own; the engine is the trust anchor.
+- Vectors: `vectors/chains/solana-jupiter-fee.json` — six landed mainnet Jupiter swaps (route_v2
+  and shared_accounts_route_v2, buy-side, sell-side and Token-2022 fees, and a no-fee route).
+
 ### Changed
 
 - Gateway browser origins are the reviewed `src/config/cors.ts` constant — production serves
@@ -163,6 +189,8 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   A 429 pauses the whole client with a 1–8 s exponential cooldown, honouring Retry-After.
 - `@qntx/wallet-engine`: `planUnilateralExit` reads each L1 transaction once per call instead of
   once per leaf when exit chains share ancestors.
+- `@qntx/wallet-engine`: `engine.swaps.quote` on Solana resolved the taker with the EVM template —
+  it now uses the account's Solana address.
 
 ## [0.15.0] - 2026-11-30
 

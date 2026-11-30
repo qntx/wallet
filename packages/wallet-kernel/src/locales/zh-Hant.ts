@@ -182,6 +182,7 @@ export const zhHant: PromptTable = {
     viaPermit2: " 經 Permit2",
     viaAllowanceHolder: " 經 AllowanceHolder",
     receiveMin: (amount, to) => `至少收到 ${amount}，收款位址 ${to}`,
+    platformFee: (bps, account) => `Jupiter 平台費 ${bps} bps，付至代幣帳戶 ${account}`,
     receiveMinTokenAccount: (amount, tokenAccount) =>
       `至少收到 ${amount} 個代幣帳戶 ${tokenAccount} 所持代幣的最小單位`,
     hyperliquidDeposit: (amount, dex, recipient) =>
@@ -196,7 +197,6 @@ export const zhHant: PromptTable = {
     unknownEvmChain: (chainId) => `EVM 鏈 ${chainId}`,
     unverifiedToken: (amount, asset) => `${amount} 個最小單位（未驗證代幣 ${asset}）`,
     warnings: {
-      "platform-fee": (message) => `Jupiter 收取平台費 ${message}`,
       "stake-lockup": () => "此質押帳戶已鎖定：鎖定期結束前資金無法轉出",
       "sighash-single-anyonecanpay": () => "已簽署的輸入只綁定同序號的輸出，交易其餘部分可被更改",
       "permit2-witness": () => "此許可附帶其他條款（witness）",
