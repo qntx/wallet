@@ -164,8 +164,8 @@ export async function engineSmoke(): Promise<void> {
   });
 
   await step("payments-parse", async () => {
-    const ln = engine.payments.parse(LIGHTNING_INVOICE, "regtest");
-    const sp = engine.payments.parse(SPARK_ADDRESS, "regtest");
+    const ln = engine.payments.parse(LIGHTNING_INVOICE);
+    const sp = engine.payments.parse(SPARK_ADDRESS);
     const kinds = [ln, sp].map((p) =>
       p.kind === "request" ? p.request.options.map((o) => o.kind).join("+") : p.kind,
     );
