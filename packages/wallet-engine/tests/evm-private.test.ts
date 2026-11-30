@@ -442,7 +442,7 @@ describe("private EVM broadcast", () => {
     expect(w.primary.sent).toHaveLength(0);
 
     const forPublic = await send(ctl, { ...SEND, amount: 2n });
-    const pub = await replaceVia(ctl, forPublic.id, "cancel", VERIFY, "public");
+    const pub = await replaceVia(ctl, forPublic.id, "cancel", VERIFY, { broadcast: "public" });
     expect(rowOf(ctl, pub.id).private).toBeUndefined();
     expect(w.primary.sent).toHaveLength(1);
   });

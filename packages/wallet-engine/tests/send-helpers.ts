@@ -6,6 +6,7 @@ import type { SignRequest } from "@qntx/wallet-chains";
 
 import { AddressBookController } from "../src/addresses/controller.ts";
 import type { EsploraDeps } from "../src/chains/bitcoin.ts";
+import type { BitcoinCustomFee, EvmCustomFee } from "../src/fees.ts";
 import { RequestController } from "../src/requests/controller.ts";
 import type { SparkController } from "../src/spark/controller.ts";
 import { createMemoryEngineStore } from "../src/store/memory.ts";
@@ -121,13 +122,17 @@ export const replaceVia = async (
   txId: string,
   mode: "speed-up" | "cancel",
   verify: SendParams["verify"],
-  broadcast?: "private" | "public",
+  options: {
+    readonly fee?: EvmCustomFee | BitcoinCustomFee;
+    readonly broadcast?: "private" | "public";
+  } = {},
 ): Promise<TrackedTransaction> => {
   const requests = await requestsFor(transactions);
   const request = await requests.prepare({
     method: mode,
     txId,
-    ...(broadcast === undefined ? {} : { broadcast }),
+    ...(options.fee === undefined ? {} : { fee: options.fee }),
+    ...(options.broadcast === undefined ? {} : { broadcast: options.broadcast }),
   });
   return requests.approve(request.id, mode, approval(request, verify));
 };
@@ -165,9 +170,10 @@ export const routeReplace = async (
   old: TrackedTransaction,
   mode: "speed-up" | "cancel",
   verify: SendParams["verify"],
+  fee?: { readonly satPerVbyte: number },
 ): Promise<TrackedTransaction> => {
   routeCounter += 1;
-  const prepared = await route.prepareReplace(ctx, old, mode, `req-replace-${routeCounter}`);
+  const prepared = await route.prepareReplace(ctx, old, mode, `req-replace-${routeCounter}`, fee);
   return prepared.submit(verify, () => undefined);
 };
 

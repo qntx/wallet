@@ -99,6 +99,11 @@ export type PreparedSparkAction = {
   /** Why the action can no longer be paid at `now` (an expiring invoice), if so. */
   readonly staleReason: (now: number) => string | undefined | Promise<string | undefined>;
   /**
+   * Present only on a `"max"` build: re-reads the balance and recomputes the amount — `true` when
+   * it differs from the built one (or a refusal condition such as an open payment now applies).
+   */
+  readonly maxChanged?: () => Promise<boolean>;
+  /**
    * Runs the controller's approve-first payment call. `commit` is the request's point of no return
    * — the controller calls it immediately before the client call that sends, and a throw there
    * means nothing may be sent.

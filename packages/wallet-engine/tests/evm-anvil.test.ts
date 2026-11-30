@@ -510,6 +510,124 @@ describe.runIf(RUN)("anvil e2e: engine.transactions replace", () => {
   }, 60_000);
 });
 
+describe.runIf(RUN)("anvil e2e: custom fees", () => {
+  it("a custom-fee send lands with an effective gas price at most the custom maxFeePerGas", async () => {
+    const port = 18560;
+    const proc = execFile(anvil(), ["--port", String(port), "--chain-id", "1", "--silent"]);
+    await sleep(1500);
+    const timers = manualTimers();
+    try {
+      const url = `http://127.0.0.1:${port}`;
+      const { ctl, acct } = await rig(url, timers);
+      const maxFeePerGas = 2n * 10n ** 9n;
+      const tx = await send(ctl, {
+        account: acct,
+        network: "eip155:1",
+        to: RECIPIENT,
+        amount: 10n ** 15n,
+        fee: { maxFeePerGas, maxPriorityFeePerGas: 10n ** 8n },
+        verify: VERIFY,
+      });
+      expect(tx.state).toBe("submitted");
+      await rpcCall(url, "evm_mine", [{ blocks: 1 }]);
+      await timers.fire();
+      expect(ctl.getState().txs[tx.id]?.state).toBe("confirmed");
+      const receipt = (await rpcCall(url, "eth_getTransactionReceipt", [String(tx.hash)])) as {
+        effectiveGasPrice: string;
+      };
+      expect(BigInt(receipt.effectiveGasPrice)).toBeLessThanOrEqual(maxFeePerGas);
+      const balance = BigInt(
+        (await rpcCall(url, "eth_getBalance", [RECIPIENT, "latest"])) as string,
+      );
+      expect(balance).toBe(10n ** 15n);
+    } finally {
+      proc.kill();
+    }
+  }, 60_000);
+
+  it("a native max send lands and leaves exactly the refunded headroom", async () => {
+    const port = 18562;
+    const proc = execFile(anvil(), ["--port", String(port), "--chain-id", "1", "--silent"]);
+    await sleep(1500);
+    const timers = manualTimers();
+    try {
+      const url = `http://127.0.0.1:${port}`;
+      const { ctl, acct, from } = await rig(url, timers);
+      const before = BigInt((await rpcCall(url, "eth_getBalance", [from, "latest"])) as string);
+      const maxFeePerGas = 2n * 10n ** 9n;
+      const tx = await send(ctl, {
+        account: acct,
+        network: "eip155:1",
+        to: RECIPIENT,
+        amount: "max",
+        fee: { maxFeePerGas, maxPriorityFeePerGas: 10n ** 8n },
+        verify: VERIFY,
+      });
+      expect(tx.state).toBe("submitted");
+      await rpcCall(url, "evm_mine", [{ blocks: 1 }]);
+      await timers.fire();
+      expect(ctl.getState().txs[tx.id]?.state).toBe("confirmed");
+      const receipt = (await rpcCall(url, "eth_getTransactionReceipt", [String(tx.hash)])) as {
+        effectiveGasPrice: string;
+        gasUsed: string;
+      };
+      const after = BigInt((await rpcCall(url, "eth_getBalance", [from, "latest"])) as string);
+      /* The build prices the transaction's gas limit at maxFeePerGas; what comes back is that
+         worst-case fee minus what the mined transaction actually burned. */
+      const txRow = (await rpcCall(url, "eth_getTransactionByHash", [String(tx.hash)])) as {
+        gas: string;
+      };
+      const expected =
+        BigInt(txRow.gas) * maxFeePerGas -
+        BigInt(receipt.gasUsed) * BigInt(receipt.effectiveGasPrice);
+      expect(after).toBe(expected);
+      // The recipient gets exactly the resolved value: the balance minus the worst-case fee.
+      const recipient = BigInt(
+        (await rpcCall(url, "eth_getBalance", [RECIPIENT, "latest"])) as string,
+      );
+      expect(recipient).toBe(before - BigInt(txRow.gas) * maxFeePerGas);
+    } finally {
+      proc.kill();
+    }
+  }, 60_000);
+
+  it("a speed-up with a custom fee lands the replacement", async () => {
+    const port = 18561;
+    const proc = execFile(anvil(), ["--port", String(port), "--chain-id", "1", "--silent"]);
+    await sleep(1500);
+    const timers = manualTimers();
+    try {
+      const url = `http://127.0.0.1:${port}`;
+      const { ctl, acct } = await rig(url, timers);
+      const original = await send(ctl, {
+        account: acct,
+        network: "eip155:1",
+        to: RECIPIENT,
+        amount: 10n ** 15n,
+        fee: "slow",
+        verify: VERIFY,
+      });
+      expect(original.state).toBe("submitted");
+      const bumped = await replaceVia(ctl, original.id, "speed-up", VERIFY, {
+        fee: { maxFeePerGas: 4n * 10n ** 9n, maxPriorityFeePerGas: 10n ** 9n },
+      });
+      expect(bumped.state).toBe("submitted");
+      expect(bumped.nonce).toBe(original.nonce);
+      await rpcCall(url, "evm_mine", [{ blocks: 1 }]);
+      await timers.fire();
+      const { txs } = ctl.getState();
+      expect(txs[bumped.id]?.state).toBe("confirmed");
+      expect(txs[original.id]?.state).toBe("replaced");
+      const receipt = (await rpcCall(url, "eth_getTransactionReceipt", [String(bumped.hash)])) as {
+        effectiveGasPrice: string;
+      };
+      expect(BigInt(receipt.effectiveGasPrice)).toBeLessThanOrEqual(4n * 10n ** 9n);
+    } finally {
+      proc.kill();
+    }
+  }, 60_000);
+});
+
 describe.runIf(RUN)("anvil e2e: reorg and finality", () => {
   it("a reorged send returns to submitted, rebroadcasts, re-mines and finalizes", async () => {
     const port = 18554;

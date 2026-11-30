@@ -171,7 +171,8 @@ const isBtcRecord = (v: unknown): v is BtcRecord => {
     ) &&
     typeof groupIndex === "number" &&
     Number.isSafeInteger(groupIndex) &&
-    (tier === "fast" || tier === "normal" || tier === "slow") &&
+    (tier === "fast" || tier === "normal" || tier === "slow" || tier === "custom") &&
+    (v["sweep"] === undefined || v["sweep"] === true) &&
     inputs.every(
       (i) =>
         isObject(i) &&
@@ -1045,10 +1046,13 @@ export class TransactionController extends Controller<TransactionControllerState
       return this.bitcoinRoute.prepareCpfp(ctx, old, input.feeRate, requestId);
     }
     if (old.family === "bitcoin") {
-      return this.bitcoinRoute.prepareReplace(ctx, old, input.method, requestId);
+      return this.bitcoinRoute.prepareReplace(ctx, old, input.method, requestId, input.fee);
     }
     if (old.family === "evm") {
-      return this.evmRoute.prepareReplace(ctx, old, input.method, input.broadcast);
+      return this.evmRoute.prepareReplace(ctx, old, input.method, {
+        ...(input.fee === undefined ? {} : { fee: input.fee }),
+        ...(input.broadcast === undefined ? {} : { broadcast: input.broadcast }),
+      });
     }
     throw new Error(`${input.method} is EVM and Bitcoin only`);
   }

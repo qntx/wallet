@@ -9,12 +9,12 @@ import type { BitcoinAccountTemplate } from "@qntx/wallet-chains/bitcoin";
 import type { decodeEvm } from "@qntx/wallet-chains/evm";
 import type { chains, ChainsApi } from "@qntx/wallet/chains";
 
-import type { EvmFeeTier } from "../chains/evm.ts";
 import type { SolanaFeeTier } from "../chains/solana.ts";
 import type { TronFeeQuote } from "../chains/tron.ts";
 import { errorMessage } from "../errors.ts";
 import type { EngineLogger } from "../events.ts";
-import type { NetworkController } from "../networks/controller.ts";
+import type { BitcoinCustomFee, BitcoinFee, EvmCustomFee, EvmFee, FeeTier } from "../fees.ts";
+import type { Independent, NetworkController } from "../networks/controller.ts";
 import type { NetworkInfo } from "../networks/registry.ts";
 import type { RequestCheckCode } from "../requests/checks.ts";
 import type { RiskFinding } from "../requests/risk.ts";
@@ -224,20 +224,51 @@ export type TrackedTransaction = {
     /** The account shape the transaction was built from — needed to rebuild it after a restart. */
     readonly template: BitcoinAccountTemplate;
     readonly groupIndex: number;
-    readonly tier: "fast" | "normal" | "slow";
+    readonly tier: FeeTier | "custom";
+    /** A sweep (`amount: "max"`): no change output — its speed-up lowers the single payee output. */
+    readonly sweep?: true;
   };
   readonly submittedAt: number;
   readonly error: string | undefined;
+};
+
+/** The shared refusal of a `"max"` build while the account has an unconfirmed outgoing transaction. */
+export const MAX_IN_FLIGHT_MESSAGE =
+  "an earlier transaction from this account is still pending — send the maximum after it confirms";
+
+/**
+ * The lower of the two endpoints' answers to one balance-like read — a lying endpoint can only make
+ * the user send less. A failing independent endpoint leaves the primary value and reports through
+ * `onIndependentFail` (the prepare path pushes `reads-unverified`; a `"max"` re-read at approval
+ * stays silent).
+ */
+export const minOverEndpoints = async <C>(
+  independent: Independent<C>,
+  primary: C,
+  read: (client: C) => Promise<bigint>,
+  onIndependentFail?: () => void,
+): Promise<bigint> => {
+  const primaryValue = await read(primary);
+  if (independent.kind !== "available") {
+    return primaryValue;
+  }
+  try {
+    const other = await read(independent.client);
+    return other < primaryValue ? other : primaryValue;
+  } catch {
+    onIndependentFail?.();
+    return primaryValue;
+  }
 };
 
 export type SendParams = {
   readonly account: AccountRef;
   readonly network: string;
   readonly to: string;
-  readonly amount: bigint;
+  readonly amount: bigint | "max";
   /** ERC-20 contract — when set, `to`/`amount` are the transfer recipient/units and value is 0. */
   readonly token?: string;
-  readonly fee: EvmFeeTier | SolanaFeeTier;
+  readonly fee: EvmFee | SolanaFeeTier | BitcoinFee;
   /** SPL mint decimals — required when `token` is a Solana mint. */
   readonly decimals?: number;
   /**
@@ -271,7 +302,11 @@ export type EvmRevokeTarget =
 /** What a request asks for; replacements and CPFP name the original transaction. */
 type ChainRequestInputBase =
   | ({ readonly method: "send"; readonly origin?: DappOrigin } & PrepareParams)
-  | { readonly method: "speed-up" | "cancel"; readonly txId: string }
+  | {
+      readonly method: "speed-up" | "cancel";
+      readonly txId: string;
+      readonly fee?: EvmCustomFee | BitcoinCustomFee;
+    }
   | { readonly method: "cpfp"; readonly txId: string; readonly feeRate: number }
   | {
       readonly method: "evm-delegation";
@@ -496,6 +531,12 @@ export type PreparedRequest = {
   readonly resimulate?: () => Promise<SimulationOutcome>;
   /** Why the build can no longer be signed (nonce taken, blockhash expired), if so. */
   readonly staleReason: () => string | undefined | Promise<string | undefined>;
+  /**
+   * Present only on a `"max"` build: re-reads the decisive values and recomputes the amount against
+   * the build's fixed fee — `true` when the recomputed amount differs from the built one (or a
+   * refusal condition such as an in-flight transaction now applies).
+   */
+  readonly maxChanged?: () => Promise<boolean>;
   /**
    * Signs, finalizes, broadcasts and hands the transaction to tracking. `commit` must run
    * immediately (no await in between) before the network send; a throw there means nothing may be

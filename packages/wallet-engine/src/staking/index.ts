@@ -4,8 +4,57 @@ import { address, createAddressWithSeed } from "@solana/kit";
 import { PROGRAM_IDS } from "@qntx/wallet-chains/solana";
 
 import type { SolanaRpc } from "../networks/controller.ts";
-import { parseStakeAccount, STAKE_SEED_PREFIX } from "../transactions/solana.ts";
 import type { DisplayYield } from "../yields/index.ts";
+
+const u64 = (v: unknown): bigint | undefined => {
+  const s =
+    typeof v === "string" || typeof v === "number" || typeof v === "bigint" ? String(v) : "";
+  return /^[0-9]+$/.test(s) ? BigInt(s) : undefined;
+};
+
+export const STAKE_SEED_PREFIX = "stake:";
+
+export type ParsedStakeAccount = {
+  readonly type: string;
+  readonly staker: string | undefined;
+  readonly withdrawer: string | undefined;
+  readonly delegation:
+    | {
+        readonly voter: string;
+        readonly activationEpoch: bigint;
+        readonly deactivationEpoch: bigint;
+      }
+    | undefined;
+};
+
+/** A `getAccountInfo`/`getMultipleAccounts` (jsonParsed) value decoded for the Stake program. */
+export const parseStakeAccount = (value: unknown): ParsedStakeAccount | undefined => {
+  const parsed = obj(obj(obj(value)?.["data"])?.["parsed"]);
+  const info = obj(parsed?.["info"]);
+  const meta = obj(info?.["meta"]);
+  const authorized = obj(meta?.["authorized"]);
+  const type = parsed?.["type"];
+  if (typeof type !== "string" || info === undefined) {
+    return undefined;
+  }
+  const delegation = obj(obj(info["stake"])?.["delegation"]);
+  const activationEpoch = u64(delegation?.["activationEpoch"]);
+  const deactivationEpoch = u64(delegation?.["deactivationEpoch"]);
+  const voter = delegation?.["voter"];
+  return {
+    type,
+    staker: typeof authorized?.["staker"] === "string" ? authorized["staker"] : undefined,
+    withdrawer:
+      typeof authorized?.["withdrawer"] === "string" ? authorized["withdrawer"] : undefined,
+    delegation:
+      delegation === undefined ||
+      activationEpoch === undefined ||
+      deactivationEpoch === undefined ||
+      typeof voter !== "string"
+        ? undefined
+        : { voter, activationEpoch, deactivationEpoch },
+  };
+};
 
 export type StakePosition = {
   readonly address: string;

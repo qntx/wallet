@@ -287,6 +287,109 @@ const taprootFlow = async (): Promise<void> => {
   }
 };
 
+describe.runIf(RUN)("bitcoin e2e: max sweep", () => {
+  it("sweeps every spendable utxo into a single output", { timeout: 300_000 }, async () => {
+    expect.hasAssertions();
+    await sweepFlow();
+  });
+});
+
+const sweepFlow = async (): Promise<void> => {
+  const base = startEsplora(`${NAME}-sweep`);
+  const timers = manualTimers();
+  const container = `${NAME}-sweep`;
+  try {
+    await waitFor(nodeReady(container), 3000, Date.now() + 120_000, () => {
+      throw new Error(`bitcoind never warmed up\n${logsOf(container)}`);
+    });
+    try {
+      rpc(container, "createwallet", ["e2e-sweep"]);
+    } catch {
+      // wallet exists
+    }
+    const { ctl, walletId, xpub } = await ctlRig(base, timers, "btc.bip84");
+    const recv = bitcoinAddressFromXpub(xpub, "btc.bip84", NETWORK, 0, 0);
+    const walletAddr = rpc(container, "getnewaddress") as string;
+    rpc(container, "generatetoaddress", [101, walletAddr]);
+    await waitFor(esploraUp(base), 3000, Date.now() + 120_000, () => {
+      throw new Error(`esplora never came up\n${logsOf(container)}`);
+    });
+    // Two funding outputs — a sweep must collect them both into one output.
+    rpc(container, "sendtoaddress", [recv, "0.00050000"]);
+    rpc(container, "sendtoaddress", [recv, "0.00030000"]);
+    rpc(container, "generatetoaddress", [1, walletAddr]);
+    let scanned: ReadonlyArray<ScanAddress> = [];
+    await waitFor(
+      async () => {
+        const es = esploraClient(base);
+        scanned = await scanChain(
+          es,
+          xpub,
+          "btc.bip84",
+          NETWORK,
+          bitcoinNetwork(NETWORK).params,
+          0,
+          -1,
+        );
+        return scanned.some((s) => s.address === recv && s.used);
+      },
+      3000,
+      Date.now() + 120_000,
+      () => {
+        throw new Error("scan never saw the funded sweep address");
+      },
+    );
+    const funded = await scanUtxos(esploraClient(base), scanned, bitcoinNetwork(NETWORK).params);
+    const gross = funded.reduce((sum, u) => sum + u.value, 0);
+    expect(gross).toBe(80_000);
+
+    const external = addrOf("wpkh", HD.derive("m/84'/1'/9'"), 0, 0);
+    const tx = await send(ctl, {
+      account: { kind: "hd", walletId, groupIndex: 0, template: "btc.bip84" },
+      network: NETWORK,
+      to: external,
+      amount: "max",
+      fee: "normal",
+      verify: BVERIFY,
+    });
+    expect(tx.state).toBe("submitted");
+    expect(tx.hash).toBeDefined();
+
+    const txResponse = await trackedFetch(`${base}/tx/${tx.hash ?? ""}`);
+    const detail = (await txResponse.json()) as {
+      vin: ReadonlyArray<unknown>;
+      vout: ReadonlyArray<{ value: number; scriptpubkey_address?: string }>;
+      fee: number;
+    };
+    expect(detail.vin).toHaveLength(2);
+    expect(detail.vout).toHaveLength(1);
+    const [out] = detail.vout;
+    expect(out?.scriptpubkey_address).toBe(external);
+    expect(out?.value).toBe(gross - detail.fee);
+
+    rpc(container, "generatetoaddress", [1, walletAddr]);
+    await waitFor(
+      async () => {
+        await timers.fire();
+        return ctl.getState().txs[tx.id]?.state === "confirmed";
+      },
+      3000,
+      Date.now() + 120_000,
+      () => {
+        throw new Error("sweep never confirmed");
+      },
+    );
+    const tip = Number(rpc(container, "getblockcount"));
+    await waitFor(tipSynced(base, tip), 2000, Date.now() + 60_000, () => {
+      throw new Error("electrs tip never caught up after the sweep");
+    });
+    const after = await scanUtxos(esploraClient(base), scanned, bitcoinNetwork(NETWORK).params);
+    expect(after).toStrictEqual([]);
+  } finally {
+    spawnSync("docker", ["rm", "-f", container]);
+  }
+};
+
 const KERNEL_URL = new URL("../../wallet-worker/dist/kernel.node.js", import.meta.url);
 const BPASSWORD = "correct horse battery staple";
 const BVERIFY = { kind: "password" as const, password: BPASSWORD };

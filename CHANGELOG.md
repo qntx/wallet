@@ -19,7 +19,7 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   retired document, and the 128 KiB request cap is measured in UTF-8 bytes. EIP-2255
   `wallet_getPermissions` answers carry `invoker` = `dappUrl(caller)`. (MIGRATION §43)
 - Gateway `/v1/networks` now requires a `private` array alongside `networks`; deploy the gateway
-  and engine together. (MIGRATION §49)
+  and engine together. (MIGRATION §51)
 - Kernel prompts: a `zh-TW`, `zh-HK`, `zh-MO` or `zh-Hant` device now gets Traditional-Chinese
   prompts instead of English, and `ja`, `ko`, `es` devices get their language. zh-Hans wording
   changes: an unlimited approval reads `无限额度的 <asset>` (was `全部 <asset>`), the Hyperliquid
@@ -45,6 +45,22 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 - `@qntx/wallet-engine`: `PolymarketFundingOutcome` is renamed `PolymarketActionOutcome` and
   `fund.deposit`'s return is the `PolymarketDeposit` union above — narrow on `kind` before reading
   `requestId`/`outcome`. (MIGRATION §47)
+- `@qntx/wallet-engine`: `SendParams.amount`/`PrepareParams.amount` are `bigint | "max"`,
+  `PayParams.amountSats` is `number | "max"`, `PayParams.token.amount` is `bigint | "max"` and
+  `SparkDepositInput.amountSats` is `number | "max"` — a host reading these fields must narrow the
+  `"max"` case; the resolved amount is what the prepared request's intent shows. `approve` of a
+  `"max"` request can throw `AmountChangedError`: the request is rebuilt under the same id, back
+  at `awaiting-approval` with the new amount in its display, and the host confirms and approves it
+  again. (MIGRATION §49)
+- `@qntx/wallet-engine`: `SendParams.fee` widens from the tier union to
+  `EvmFee | SolanaFeeTier | BitcoinFee`; speed-up/cancel inputs gain an optional custom `fee`.
+  `RequestCheckCode` gains `fee-below-network` — a host that maps check codes must render it,
+  because approval requires acknowledging it. Solana and TRON refuse a custom fee object.
+  (MIGRATION §50)
+- `@qntx/wallet-engine`: `TrackedTransaction.btc.tier` gains `"custom"` and the record gains an
+  optional `sweep: true`. This build reads both; an older build drops such a record's rebuild data
+  on decode — pre-1.0 the engine store format can change incompatibly, so a user must not
+  downgrade with an unconfirmed custom-fee send or sweep in flight. (MIGRATION §50)
 
 - `@qntx/wallet-chains`: the `"platform-fee"` intent warning kind is removed. Jupiter platform
   fees are first-class display data instead: `DisplayIntent.platformFees` lists each charged fee
@@ -129,6 +145,18 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   intent on `DisplayIntent`, kernel prompts in every prompt locale, the `polymarket-function` blind
   reason for off-shape calls of the pinned contracts, and a new kernel-budget unit (`polymarket call
   decoder`).
+- `@qntx/wallet-engine`: `amount: "max"` on `send`, the `spark`/`bitcoin` pay options and
+  `spark-deposit` — refused for a dApp origin and while an earlier transaction from the same
+  account is unconfirmed. EVM sends the balance minus the exact fee ceiling and L1-data bound
+  (the refunded headroom comes back by protocol), Bitcoin sweeps every free spendable output into
+  a single output with no change, Solana drains the fee payer to zero unless token or stake
+  accounts depend on it (then it keeps the rent-exempt minimum plus one signature fee), TRON sends
+  the liquid balance minus the expected burn, and Spark sends the balance or the balance minus the
+  converged exit quote. A Bitcoin sweep's speed-up lowers the single payee output.
+- `@qntx/wallet-engine`: custom fees on EVM and Bitcoin sends — signed exactly as given, never
+  merged with quotes, checked `fee-below-network`/`fee-above-network` against the network's own
+  prices, with the same custom value accepted on speed-up/cancel at or above the replacement
+  floor.
 
 - `@qntx/wallet-engine`: `EngineOptions.jupiterFee` — `{ bps, owner }`, bps 1–1000 — makes every
   Jupiter quote carry the platform fee, paid into the owner's token account of the sell or buy

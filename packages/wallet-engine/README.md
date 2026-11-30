@@ -131,6 +131,26 @@ the package root.
   `AcknowledgementRequiredError`. If a re-simulation changes the outcome at approval it throws
   `SimulationChangedError` and the request stays approvable. A blind request throws
   `BlindSigningDisabledError` — enable `wallet.vault.setBlindSigning` and approve it again.
+  Sends take `amount: "max"` (so do the `spark`/`bitcoin` pay options and `spark-deposit`; a dApp
+  origin is refused), and approval re-reads the balance behind a maximum: when it moved, the
+  request is rebuilt under the same id back at `awaiting-approval` with the new amount in its
+  display and `approve` throws `AmountChangedError` — confirm the new amount and approve again.
+  Per chain: EVM sends the balance minus the exact fee ceiling and L1-data bound (the unused
+  ceiling is refunded after inclusion — the EVM cannot send "everything"); Bitcoin sweeps the
+  free spendable outputs — or the named `inputs`, coin control as with a fixed send — into one
+  output with no change, refused under the recipient's dust limit; Solana drains the fee payer to
+  zero unless a token or stake account depends on it, then keeps the rent-exempt minimum plus one
+  signature fee, and refuses a nonexistent recipient below its rent-exempt minimum; TRON sends
+  the liquid balance minus the expected burn; Spark sends the balance, or the balance minus the
+  converged exit quote on the `bitcoin` option. Lightning, LNURL and spark-invoice payments
+  refuse `"max"`, and an account-model chain refuses while an earlier transaction from the same
+  account is unconfirmed. EVM and Bitcoin sends also take a custom `fee` instead of a tier —
+  `{ maxFeePerGas, maxPriorityFeePerGas }` on eip1559 networks, `{ gasPrice }` on legacy ones
+  (`1 … 2²⁵⁶−1` wei, priority at most the cap), `{ satPerVbyte }` (an integer `1 … 10 000`) on
+  Bitcoin — signed exactly as given, checked `fee-below-network` (under the next base fee, the
+  node's `eth_gasPrice` or the economy estimate) and `fee-above-network` (past twice the `fast`
+  quote); a speed-up/cancel takes the same custom value at or above the replacement floor, an
+  underpriced one refused. Solana and TRON refuse a custom fee object.
   Every recipient a decoded intent names — outflows, the settlement terms
   (`minimumReceived`, bridge refunds, Hyperliquid deposits, staking withdrawals and
   delegations), typed-data order/consideration/Safe/Hyperliquid destinations and any
