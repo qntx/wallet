@@ -13,6 +13,7 @@ import {
   SOLANA_NATIVE_ASSET,
   JUPITER_PROGRAM,
   WSOL_MINT,
+  associatedTokenAddress,
 } from "@qntx/wallet-chains/solana";
 
 import type { SimulationOutcome } from "../requests/simulation.ts";
@@ -56,6 +57,7 @@ export const assertJupiterIntent = (
   quote: JupiterSwapQuote,
   intent: DisplayIntent,
   account: string,
+  jupiterFee: JupiterFeeConfig | undefined,
 ): void => {
   if (intent.summary !== "swap") {
     throw new ChainError("invalid-request", "the built transaction is not a Jupiter swap");
@@ -82,6 +84,65 @@ export const assertJupiterIntent = (
     BigInt(minimum.amount.amount) !== quote.minBuyAmount
   ) {
     throw new ChainError("invalid-request", "the quoted minimum does not match the call");
+  }
+  assertJupiterFee(quote, intent.platformFees ?? [], jupiterFee);
+};
+
+/** The host's configured Jupiter platform fee — see `EngineOptions.jupiterFee`. */
+export type JupiterFeeConfig = { readonly bps: number; readonly owner: string };
+
+/**
+ * Binds a quote's platform fee to the decoded fee rows and the host configuration: at most one
+ * fee-bearing swap; no quote fee means no decoded fee; a quote fee is decoded exactly, is the
+ * configured `bps`, and is paid into the owner's associated token account of the sell or buy mint
+ * under the token program its `token` asset implies. Every violation throws — the decoded rows and
+ * the quote are untrusted input.
+ */
+export const assertJupiterFee = (
+  quote: JupiterSwapQuote,
+  decoded: ReadonlyArray<{ readonly bps: number; readonly account: string }>,
+  config: JupiterFeeConfig | undefined,
+): void => {
+  if (decoded.length > 1) {
+    throw new ChainError("invalid-request", "the swap charges more than one platform fee");
+  }
+  const { platform } = quote.fees;
+  const [fee] = decoded;
+  if (platform === undefined) {
+    if (fee !== undefined) {
+      throw new ChainError("invalid-request", "the swap charges a platform fee none was quoted");
+    }
+    return;
+  }
+  if (fee === undefined) {
+    throw new ChainError("invalid-request", "the swap drops the quoted platform fee");
+  }
+  if (fee.bps !== platform.bps || fee.account !== platform.account) {
+    throw new ChainError("invalid-request", "the swap's platform fee does not match the quote");
+  }
+  if (config === undefined) {
+    throw new ChainError("invalid-request", "a platform fee is quoted but none is configured");
+  }
+  if (platform.bps !== config.bps) {
+    throw new ChainError("invalid-request", "the quoted platform fee is not the configured bps");
+  }
+  /* The account must be the owner's ATA of the sell or buy mint — under whichever token program
+     the mint lives; the mint it derives with fixes the fee token's asset id. */
+  const mints = [fromAsset(quote.sell), fromAsset(quote.buy)];
+  const programs = [PROGRAM_IDS.token, PROGRAM_IDS.token2022];
+  const match = mints.find((mint) =>
+    programs.some(
+      (program) => associatedTokenAddress(config.owner, mint, program) === platform.account,
+    ),
+  );
+  if (match === undefined) {
+    throw new ChainError(
+      "invalid-request",
+      "the platform fee account is not the owner's token account of a swapped mint",
+    );
+  }
+  if (platform.token !== toAsset(match)) {
+    throw new ChainError("invalid-request", "the platform fee token does not match its mint");
   }
 };
 

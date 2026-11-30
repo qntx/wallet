@@ -3,8 +3,8 @@
 This guide covers every change a host of `@qntx/wallet`, `@qntx/wallet-engine`,
 `@qntx/wallet-native` and `@qntx/wallet-worker` has to act on between the 0.13.0 release and the
 release after 0.15.0: §1–§35 cover 0.13.0 → 0.14.0, §36–§37 cover 0.14.0 → 0.14.1, §38–§42 cover
-0.14.1 → 0.15.0, and §43–§47 cover 0.15.0 → the next release. A 0.15.0 host acts on §43–§47 only,
-a 0.14.1 host on §38–§47, a 0.14.0 host on §36–§47, and a 0.13.0 host on every section.
+0.14.1 → 0.15.0, and §43–§48 cover 0.15.0 → the next release. A 0.15.0 host acts on §43–§48 only,
+a 0.14.1 host on §38–§48, a 0.14.0 host on §36–§48, and a 0.13.0 host on every section.
 [CHANGELOG.md](CHANGELOG.md) lists every change; this file only lists what needs host work,
 grouped by task.
 
@@ -3772,3 +3772,66 @@ For a host upgrading from 0.15.0:
    demonstrates) names it there.
 
 [`tests/migration/polymarket-funding.ts`](tests/migration/polymarket-funding.ts):
+
+## 48. Jupiter platform fees
+
+For a host upgrading from 0.15.0 to the next release:
+
+1. **The `"platform-fee"` warning kind is removed.** An intent warning-switch that handled it no
+   longer compiles; read the fee off the intent instead — `DisplayIntent.platformFees` lists each
+   Jupiter swap's charged fee as `{ bps, account }` (the account is `""` when it resolves through a
+   lookup table). The kernel prompt renders the row itself; host UIs that mirror the prompt do the
+   same.
+2. **Opt in with `EngineOptions.jupiterFee`.** Hosts that charge a Jupiter platform fee configure
+   `{ bps, owner }` (bps 1–1000, owner a Solana address) at engine construction — invalid values
+   throw. The fee lands in the owner's associated token account of the sell or buy mint, whichever
+   exists on chain; when neither exists the swap is quoted without a fee (the engine never creates
+   the account), so the owner should hold a token account of the mints the host expects to swap.
+   Deploy the gateway first: it forwards `platformFeeBps`/`feeAccount` to Jupiter verbatim — an old
+   gateway strips the unknown query keys, Jupiter builds without the fee, and the engine refuses
+   every quote because the decoded instruction charges less than requested.
+3. **`JupiterSwapQuote.fees` is required.** Hosts constructing or persisting the quote shape add
+   `fees: { platform: undefined }` for a fee-less quote — or better, drop stored quotes: they are
+   display data fetched again at use time. `fees.platform` reports the charged fee (the asset id of
+   the fee mint, the quoted amount — exact for a sell-mint fee, back-computed from the post-fee
+   output for a buy-mint fee — the bps and the account). A quote
+   whose fee deviates from the configuration is refused when the transaction is prepared, so a
+   host never needs to re-check it.
+4. **`JupiterSwap` decoder consumers** (hosts decoding Solana instructions through
+   `@qntx/wallet-chains/solana`) read the new `sourceTokenProgram` and `platformFeeAccount`
+   fields, and treat an unrecognised Jupiter instruction as opaque: a route with
+   `positive_slippage_bps > 0` no longer decodes to an intent at all.
+
+[`tests/migration/jupiter-fee.ts`](tests/migration/jupiter-fee.ts):
+
+```ts
+import type { DisplayIntent } from "@qntx/wallet-chains";
+import type { EngineOptions, JupiterSwapQuote } from "@qntx/wallet-engine";
+
+/** The `"platform-fee"` warning kind is gone: read the charged fee off the intent. */
+export function platformFeeRows(
+  intent: DisplayIntent,
+): ReadonlyArray<{ bps: number; account: string }> {
+  return intent.platformFees ?? [];
+}
+
+/**
+ * Opting the host's engine into the Jupiter platform fee: the fee is paid into `owner`'s associated
+ * token account of the sell or buy mint (whichever exists on chain), at `bps` of the sell amount or
+ * of the route output. When neither exists the swap is quoted without a fee.
+ */
+export const jupiterFee: EngineOptions["jupiterFee"] = {
+  bps: 50,
+  owner: "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM",
+};
+
+/**
+ * `JupiterSwapQuote.fees` is required — a fee-less quote spells it out. Hosts persisting quotes
+ * across upgrades drop stored shapes instead of patching them: a quote is display data fetched
+ * again at use time.
+ */
+export function feeOf(quote: JupiterSwapQuote): { amount: bigint; token: string } | undefined {
+  const { platform } = quote.fees;
+  return platform === undefined ? undefined : { amount: platform.amount, token: platform.token };
+}
+```
