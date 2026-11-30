@@ -1,7 +1,6 @@
 // oxlint-disable vitest/no-conditional-in-test -- hosted polling and union narrowing are inherently conditional
 import { describe, expect, it } from "vite-plus/test";
 
-import { createSparkModule } from "../src/spark/module.ts";
 /**
  * Hosted regtest end to end for static-deposit refunds — opt-in (ENGINE_E2E_SPARK=1,
  * SPARK_REGTEST_MNEMONIC). A zero deposit claim cap makes the automatic claim impossible; the
@@ -11,6 +10,7 @@ import { createSparkModule } from "../src/spark/module.ts";
 import { createMemorySparkStore, createSparkClient } from "@qntx/spark";
 import { spark } from "@qntx/wallet/spark";
 
+import { createSparkModule } from "../src/spark/module.ts";
 import { approval } from "./approval.ts";
 import {
   HOSTED,
