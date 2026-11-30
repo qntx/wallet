@@ -37459,6 +37459,8 @@ zoo`.split("\n"));
 	init_utils$2();
 	init_defineProperty();
 	init_objectSpread2();
+	/** Bounds the secret-bearing ceremonies the main runtime can hold open. */
+	var MAX_DRAFTS = 8;
 	function wipePendingFactor(pending) {
 		if (pending.kind === "device") return;
 		pending.kek.wipe();
@@ -37576,8 +37578,16 @@ zoo`.split("\n"));
 				keyId: state.keyId
 			};
 		}
+		/**
+		* Stores a draft, replacing and wiping any draft with the same id. A new id beyond the bound is
+		* wiped and refused; no existing draft is evicted.
+		*/
 		putDraft(id, draft) {
 			const existing = this.drafts.get(id);
+			if (existing === void 0 && this.drafts.size >= MAX_DRAFTS) {
+				wipeDraft(draft);
+				throw new KernelError("invalid-input", "too many open drafts");
+			}
 			if (existing !== void 0) wipeDraft(existing);
 			this.drafts.set(id, draft);
 		}
@@ -37828,14 +37838,19 @@ zoo`.split("\n"));
 			return Uint8Array.from((_wordList$position = wordList[position]) !== null && _wordList$position !== void 0 ? _wordList$position : []);
 		});
 		const id = bytesToHex$5(ctx.platform.random(16));
-		ctx.session.putDraft(id, {
-			kind: "mnemonic",
-			entropy: Secret.take(entropy),
-			words: params.words,
-			quiz,
-			expected,
-			pendingFactor
-		});
+		try {
+			ctx.session.putDraft(id, {
+				kind: "mnemonic",
+				entropy: Secret.take(entropy),
+				words: params.words,
+				quiz,
+				expected,
+				pendingFactor
+			});
+		} catch (error) {
+			wipe$1(mnemonic);
+			throw error;
+		}
 		return {
 			draft: id,
 			words: mnemonic,
@@ -38993,19 +39008,18 @@ zoo`.split("\n"));
 			_defineProperty(this, "recoveredEms", void 0);
 		}
 		/**
-		* Adds one decoded share. The input value is copied; ownership stays with the caller. A share
-		* whose completion of a group or of the set fails the SLIP-39 digest is not added — the state is
-		* unchanged.
+		* Adds one decoded share. The input value is copied; ownership stays with the caller. The state
+		* is unchanged on every rejection.
 		*/
 		add(fields) {
 			var _this$params;
-			const { params } = this;
-			if (params !== void 0 && (fields.identifier !== params.identifier || fields.extendable !== params.extendable || fields.iterationExponent !== params.iterationExponent || fields.groupThreshold !== params.groupThreshold || fields.groupCount !== params.groupCount || fields.value.length !== params.length)) return {
+			const priorParams = this.params;
+			if (priorParams !== void 0 && (fields.identifier !== priorParams.identifier || fields.extendable !== priorParams.extendable || fields.iterationExponent !== priorParams.iterationExponent || fields.groupThreshold !== priorParams.groupThreshold || fields.groupCount !== priorParams.groupCount || fields.value.length !== priorParams.length)) return {
 				status: "rejected",
 				reason: "mismatch",
 				progress: this.progress()
 			};
-			let group = this.groups.get(fields.groupIndex);
+			const group = this.groups.get(fields.groupIndex);
 			if (group !== void 0 && fields.memberThreshold !== group.threshold) return {
 				status: "rejected",
 				reason: "mismatch",
@@ -39027,52 +39041,52 @@ zoo`.split("\n"));
 				reason: "surplus",
 				progress: this.progress()
 			};
-			if (group === void 0 && params !== void 0 && this.completeCount() >= params.groupThreshold) return {
+			if (group === void 0 && priorParams !== void 0 && this.completeCount() >= priorParams.groupThreshold) return {
 				status: "rejected",
 				reason: "surplus",
 				progress: this.progress()
 			};
-			if (group === void 0) {
-				group = {
-					threshold: fields.memberThreshold,
-					members: /* @__PURE__ */ new Map(),
-					secret: void 0,
-					complete: false,
-					collected: 0
-				};
-				this.groups.set(fields.groupIndex, group);
-			}
-			(_this$params = this.params) !== null && _this$params !== void 0 || (this.params = {
+			const params = (_this$params = this.params) !== null && _this$params !== void 0 ? _this$params : {
 				identifier: fields.identifier,
 				extendable: fields.extendable,
 				iterationExponent: fields.iterationExponent,
 				groupThreshold: fields.groupThreshold,
 				groupCount: fields.groupCount,
 				length: fields.value.length
-			});
+			};
+			const created = group === void 0;
+			const targetGroup = group !== null && group !== void 0 ? group : {
+				threshold: fields.memberThreshold,
+				members: /* @__PURE__ */ new Map(),
+				secret: void 0,
+				complete: false,
+				collected: 0
+			};
+			if (created) this.groups.set(fields.groupIndex, targetGroup);
 			const copy = new Uint8Array(fields.value);
-			group.members.set(fields.memberIndex, copy);
-			group.collected += 1;
-			if (group.members.size >= group.threshold && !group.complete) {
-				var _this$params$groupThr, _this$params2;
-				if (!this.completeGroup(group)) {
-					group.members.delete(fields.memberIndex);
-					group.collected -= 1;
-					copy.fill(0);
+			targetGroup.members.set(fields.memberIndex, copy);
+			targetGroup.collected += 1;
+			const rollbackDigest = () => {
+				var _targetGroup$secret;
+				targetGroup.members.delete(fields.memberIndex);
+				targetGroup.collected -= 1;
+				copy.fill(0);
+				(_targetGroup$secret = targetGroup.secret) === null || _targetGroup$secret === void 0 || _targetGroup$secret.fill(0);
+				targetGroup.secret = void 0;
+				targetGroup.complete = false;
+				if (created) this.groups.delete(fields.groupIndex);
+			};
+			if (targetGroup.members.size >= targetGroup.threshold && !targetGroup.complete) {
+				if (!this.completeGroup(targetGroup)) {
+					rollbackDigest();
 					return {
 						status: "rejected",
 						reason: "digest",
 						progress: this.progress()
 					};
 				}
-				if (this.completeCount() >= ((_this$params$groupThr = (_this$params2 = this.params) === null || _this$params2 === void 0 ? void 0 : _this$params2.groupThreshold) !== null && _this$params$groupThr !== void 0 ? _this$params$groupThr : 0) && !this.completeSet()) {
-					var _group$secret2;
-					group.members.delete(fields.memberIndex);
-					group.collected -= 1;
-					copy.fill(0);
-					(_group$secret2 = group.secret) === null || _group$secret2 === void 0 || _group$secret2.fill(0);
-					group.secret = void 0;
-					group.complete = false;
+				if (this.completeCount() >= params.groupThreshold && !this.completeSet(params.groupThreshold)) {
+					rollbackDigest();
 					return {
 						status: "rejected",
 						reason: "digest",
@@ -39080,6 +39094,7 @@ zoo`.split("\n"));
 					};
 				}
 			}
+			this.params = params;
 			const progress = this.progress();
 			if (progress === void 0) throw new KernelError("integrity", "accepted share without recovery parameters");
 			return {
@@ -39105,16 +39120,14 @@ zoo`.split("\n"));
 			return true;
 		}
 		/** Runs the group-level recovery once GT groups are complete; false when the digest fails. */
-		completeSet() {
-			var _this$params$groupThr2, _this$params3, _this$params$groupThr3, _this$params4;
-			const shares = [...this.groups.entries()].filter(([, group]) => group.complete).sort(([a], [b]) => a - b).slice(0, (_this$params$groupThr2 = (_this$params3 = this.params) === null || _this$params3 === void 0 ? void 0 : _this$params3.groupThreshold) !== null && _this$params$groupThr2 !== void 0 ? _this$params$groupThr2 : 0).map(([x, group]) => {
+		completeSet(groupThreshold) {
+			const ems = recoverSecret(groupThreshold, [...this.groups.entries()].filter(([, group]) => group.complete).sort(([a], [b]) => a - b).slice(0, groupThreshold).map(([x, group]) => {
 				if (group.secret === void 0) throw new KernelError("integrity", "complete group without a recovered secret");
 				return {
 					x,
 					y: group.secret
 				};
-			});
-			const ems = recoverSecret((_this$params$groupThr3 = (_this$params4 = this.params) === null || _this$params4 === void 0 ? void 0 : _this$params4.groupThreshold) !== null && _this$params$groupThr3 !== void 0 ? _this$params$groupThr3 : 0, shares);
+			}));
 			if (ems === void 0) return false;
 			this.recoveredEms = ems;
 			for (const group of this.groups.values()) wipeGroup(group);
@@ -39441,17 +39454,22 @@ zoo`.split("\n"));
 					expected.push(quizWords);
 				}
 				const id = bytesToHex$5(ctx.platform.random(16));
-				ctx.session.putDraft(id, {
-					kind: "slip39-create",
-					ems: Secret.take(emsCopy),
-					identifier,
-					extendable: true,
-					iterationExponent: 1,
-					words: params.words,
-					shareCount,
-					expected,
-					pendingFactor
-				});
+				try {
+					ctx.session.putDraft(id, {
+						kind: "slip39-create",
+						ems: Secret.take(emsCopy),
+						identifier,
+						extendable: true,
+						iterationExponent: 1,
+						words: params.words,
+						shareCount,
+						expected,
+						pendingFactor
+					});
+				} catch (error) {
+					for (const share of shares) wipe$1(share.words);
+					throw error;
+				}
 				return {
 					draft: id,
 					shares
