@@ -1,5 +1,4 @@
-import { sha256 } from "@noble/hashes/sha2.js";
-import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
 import { hex } from "@scure/base";
 import { Transaction } from "@scure/btc-signer";
 
@@ -13,7 +12,6 @@ import {
   SparkInputError,
   SparkRequestError,
   SparkTokenBroadcastError,
-  uuidv7,
 } from "@qntx/spark";
 import type {
   CooperativeExitResult,
@@ -47,6 +45,7 @@ import {
   putExitRecord,
 } from "./exit.ts";
 import type { SparkExitPlan, SparkExitRecord, SparkExitState } from "./exit.ts";
+import { sparkAccountKey } from "./keys.ts";
 import { encodePaymentNote, parsePaymentNote } from "./notes.ts";
 import type { PaymentNote, SparkActivity } from "./notes.ts";
 import { SparkPaymentLedger } from "./payments.ts";
@@ -111,9 +110,6 @@ export type SparkControllerOptions = {
   readonly depositMaxFee: (amountSats: number) => number;
 };
 
-/** The `SparkControllerState.accounts` key of an account. */
-export const sparkAccountKey = (ref: SparkAccountRef): string =>
-  `${ref.walletId}:${ref.groupIndex}:${ref.network}`;
 const key = sparkAccountKey;
 
 /** A commit whose outcome the retries could not settle; `recorded` reports it as unknown. */
@@ -139,17 +135,6 @@ const assertExitAddress = (address: string, network: SparkNetwork): void => {
     throw new SparkControllerError("rejected", "withdrawal address is not on this network");
   }
 };
-
-/**
- * A request's idempotent transfer id: a UUIDv7 — the shape the SO expects — whose random bits are
- * keyed by the request id, so a retry after a lost response resumes the same payment instead of
- * paying twice.
- */
-export const sparkTransferId = (requestId: string, createdAt: number): string =>
-  uuidv7(
-    () => sha256(utf8ToBytes(`qntx/spark/transfer-id\0${requestId}`)).subarray(0, 10),
-    () => createdAt,
-  );
 
 /** Catch-up sync for one pass: claim every pending transfer, then read balance and identity. */
 async function resync(

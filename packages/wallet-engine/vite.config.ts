@@ -7,6 +7,7 @@ const config: UserConfig = defineConfig({
     {
       entry: {
         index: "src/index.ts",
+        spark: "src/spark/index.ts",
         connect: "src/connect/index.ts",
         "gateway-contract": "src/gateway/contract/index.ts",
         apps: "src/apps/index.ts",

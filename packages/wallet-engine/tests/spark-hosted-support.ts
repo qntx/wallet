@@ -21,6 +21,7 @@ import { spark } from "@qntx/wallet/spark";
 import { createWalletEngine } from "../src/engine.ts";
 import type { EngineOptions, WalletEngine } from "../src/engine.ts";
 import { SPARK_L1_NETWORK } from "../src/spark/l1.ts";
+import { createSparkModule } from "../src/spark/module.ts";
 import { createMemoryEngineStore, createMemoryPublicStore } from "../src/store/memory.ts";
 import type { EngineStore } from "../src/store/port.ts";
 import { approval } from "./approval.ts";
@@ -214,11 +215,13 @@ export function createHostedEngine(
   return createWalletEngine({
     publicStore: createMemoryPublicStore(),
     verifyEvent,
-    weblnAlias: "test",
-    lightningMaxFee: () => 0,
-    depositMaxFee: () => 5000,
     wallet,
-    sparkNetwork: "regtest",
+    spark: createSparkModule({
+      network: "regtest",
+      depositMaxFee: () => 5000,
+      lightningMaxFee: () => 0,
+      weblnAlias: "test",
+    }),
     fetch: hostedFetch(),
     random: (length) => randomBytes(length),
     now: () => Date.now(),

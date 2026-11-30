@@ -278,10 +278,12 @@ const make = (options: {
       },
     },
     spark: {
-      history: async () => Promise.resolve({ items: [], nextOffset: undefined }),
-      store: { getState: () => ({ accounts: {} }), subscribe: () => () => {} },
+      controller: {
+        history: async () => Promise.resolve({ items: [], nextOffset: undefined }),
+        store: { getState: () => ({ accounts: {} }), subscribe: () => () => {} },
+      },
+      network: "regtest",
     },
-    sparkNetwork: "regtest",
     signers: { store: signersStore },
     transactions: { store: txStore },
     addressBook: { store: bookStore },

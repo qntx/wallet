@@ -138,8 +138,10 @@ class AccountTreeController extends Controller<AccountTreeState> {
 type AccountTreeControllerOptions = {
     readonly wallet: Wallet;
     readonly setTimer: (ms: number, fn: () => void) => () => void;
-    readonly spark: SparkController;
-    readonly sparkNetwork: SparkNetwork;
+    readonly spark?: {
+        readonly controller: SparkController;
+        readonly network: SparkNetwork;
+    };
     readonly networks?: DiscoveryNetworks;
     readonly chains: {
         readonly account: (params: ChainAccountsParams) => Promise<{
@@ -1272,8 +1274,10 @@ type HistoryControllerOptions = {
             readonly confirmed: boolean;
         }>;
     };
-    readonly spark: Pick<SparkController, "history" | "store">;
-    readonly sparkNetwork: SparkNetwork_2;
+    readonly spark?: {
+        readonly controller: Pick<SparkController, "history" | "store">;
+        readonly network: SparkNetwork_2;
+    };
     readonly signers: Pick<SignersController, "store">;
     readonly transactions: Pick<TransactionController, "store">;
     readonly addressBook: Pick<AddressBookController, "store">;
@@ -1981,7 +1985,7 @@ type PaymentParse = {
     readonly address?: string;
 } | {
     readonly kind: "unsupported";
-    readonly format: "bolt12" | "silent-payment" | "lnurl-auth" | "spark-token-invoice" | "nostr-wallet-connect";
+    readonly format: "bolt12" | "silent-payment" | "lnurl-auth" | "spark-token-invoice" | "nostr-wallet-connect" | "lightning" | "spark" | "lnurl";
 } | {
     readonly kind: "invalid";
     readonly reason: "network" | "expired" | "amount-mismatch" | "malformed";
@@ -2304,7 +2308,7 @@ class RequestController extends Controller<RequestControllerState> {
 // @public (undocumented)
 type RequestControllerOptions = {
     readonly transactions: TransactionController;
-    readonly spark: SparkController;
+    readonly spark?: SparkController;
     readonly addressBook: AddressBookController;
     readonly openStore: () => Promise<EngineStore>;
     readonly fetch: typeof globalThis.fetch;
@@ -4050,8 +4054,8 @@ type WalletEngine = {
         readonly validators: (network: string) => Promise<ReadonlyArray<StakeValidator>>;
     };
     readonly payments: {
-        readonly parse: (input: string, network: SparkNetwork) => PaymentParse;
-        readonly resolve: (input: string, network: SparkNetwork) => Promise<PaymentParse>;
+        readonly parse: (input: string) => PaymentParse;
+        readonly resolve: (input: string) => Promise<PaymentParse>;
         readonly withdrawLnurl: (params: WithdrawLnurlParams) => Promise<{
             readonly kind: "lnurl-withdraw";
             readonly invoice: LightningInvoice;
@@ -4094,11 +4098,13 @@ class WeblnHandler {
 type WeblnHandlerOptions = {
     readonly connections: Pick<ConnectionController, "checkOrigin" | "authorize" | "session" | "sessionAccounts" | "lightningPolicy" | "request" | "touch">;
     readonly requests: Pick<RequestController, "prepare" | "outcome">;
-    readonly spark: Pick<SparkController, "accountBalance" | "paymentStatus">;
-    readonly sparkNetwork: SparkNetwork_2;
+    readonly lightning?: {
+        readonly spark: Pick<SparkController, "accountBalance" | "paymentStatus">;
+        readonly network: SparkNetwork_2;
+        readonly alias: string;
+        readonly maxFee: (amountSats: number) => number;
+    };
     readonly now: () => number;
-    readonly alias: string;
-    readonly lightningMaxFee: (amountSats: number) => number;
     readonly sleep: (ms: number) => Promise<void>;
 };
 

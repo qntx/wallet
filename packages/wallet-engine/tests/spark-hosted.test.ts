@@ -110,7 +110,7 @@ describe.skipIf(!HOSTED)("hosted engine e2e", () => {
         const paid = await engine.requests.prepare({
           method: "pay",
           account: refB,
-          option: lightningOptionOf(engine.payments.parse(createdInvoice.invoice, "regtest")),
+          option: lightningOptionOf(engine.payments.parse(createdInvoice.invoice)),
           maxFeeSats: 100,
         });
         await engine.requests.approve(paid.id, "pay", approval(paid, VERIFY));

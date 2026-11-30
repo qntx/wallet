@@ -1352,7 +1352,7 @@ class RequestController extends Controller<RequestControllerState> {
 // @public (undocumented)
 type RequestControllerOptions = {
     readonly transactions: TransactionController;
-    readonly spark: SparkController;
+    readonly spark?: SparkController;
     readonly addressBook: AddressBookController;
     readonly openStore: () => Promise<EngineStore>;
     readonly fetch: typeof globalThis.fetch;

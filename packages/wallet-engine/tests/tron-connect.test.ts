@@ -20,6 +20,7 @@ import type { TronInstallContext } from "../src/connect/inject/tron.ts";
 import type { TronProviderState } from "../src/connect/tron.ts";
 import { TronWalletHandler } from "../src/connect/tron.ts";
 import { createWalletEngine } from "../src/engine.ts";
+import { createSparkModule } from "../src/spark/module.ts";
 import { createMemoryEngineStore, createMemoryPublicStore } from "../src/store/memory.ts";
 import { BroadcastRefusedError } from "../src/transactions/broadcast.ts";
 
@@ -793,11 +794,13 @@ describe("WalletEngine facade", () => {
     const engine = createWalletEngine({
       publicStore: createMemoryPublicStore(),
       verifyEvent,
-      weblnAlias: "test",
-      lightningMaxFee: () => 0,
-      depositMaxFee: () => 5000,
       wallet,
-      sparkNetwork: "regtest",
+      spark: createSparkModule({
+        network: "regtest",
+        depositMaxFee: () => 5000,
+        lightningMaxFee: () => 0,
+        weblnAlias: "test",
+      }),
       fetch: async () => Promise.reject(new Error("offline")),
       random: (n) => randomBytes(n),
       now: () => Date.now(),

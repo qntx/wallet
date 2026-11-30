@@ -1,7 +1,7 @@
 import type { SparkAccountRef, SparkNetwork } from "@qntx/wallet/protocol";
 
-import { sparkAccountKey } from "../spark/controller.ts";
 import type { SparkControllerState } from "../spark/controller.ts";
+import { sparkAccountKey } from "../spark/keys.ts";
 import type { SparkActivity } from "../spark/notes.ts";
 import type { SparkPaymentRecord, SparkPaymentState } from "../spark/payments.ts";
 import type { Stream } from "./merge.ts";

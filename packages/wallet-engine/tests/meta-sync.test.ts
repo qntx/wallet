@@ -114,8 +114,7 @@ async function rig(
     setTimer: realTimer,
     wallet,
     chains: { account: async (params) => chains(wallet).account(params) },
-    spark,
-    sparkNetwork: NETWORK,
+    spark: { controller: spark, network: NETWORK },
     logger: LOGGER,
     now: () => t,
   });

@@ -4,6 +4,7 @@
  * prints one `smoke-engine-<step>` line through the V1 report channel with its duration; the first
  * failing step stops the run so the failure is the one to look at.
  */
+import { createSparkModule } from "@qntx/wallet-engine/spark";
 import { randomBytes } from "react-native-quick-crypto";
 
 import { report } from "@qntx/v1-probe";
@@ -88,13 +89,15 @@ export async function engineSmoke(): Promise<void> {
     engine = createWalletEngine({
   verifyEvent,
       wallet,
-      sparkNetwork: "regtest",
+      spark: createSparkModule({
+        network: "regtest",
+        depositMaxFee: () => 5000,
+        lightningMaxFee: () => 0,
+        weblnAlias: "qntx-smoke",
+      }),
       fetch: globalThis.fetch,
       random: (n) => new Uint8Array(randomBytes(n)),
       now: () => Date.now(),
-      weblnAlias: "qntx-smoke",
-      lightningMaxFee: () => 0,
-      depositMaxFee: () => 5000,
       logger: { warn: (message) => warnings.push(message) },
       publicStore: createMemoryPublicStore(),
       openStore: async () => Promise.resolve(createMemoryEngineStore()),

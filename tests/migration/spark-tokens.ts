@@ -98,6 +98,8 @@ export function sparkErrorMessage(error: unknown): string {
       return "the payment was rejected";
     case "unknown":
       return "the payment's outcome is unknown";
+    case "unsupported":
+      return "Spark is not enabled on this engine";
     case "internal":
       return "an internal error";
   }

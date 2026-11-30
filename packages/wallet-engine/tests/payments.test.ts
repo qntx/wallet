@@ -14,9 +14,10 @@ import { parsePayment } from "../src/payments/parse.ts";
 import type { PaymentOption, PaymentParse } from "../src/payments/parse.ts";
 import { preparePay, withdrawLnurl } from "../src/payments/pay.ts";
 import type { PayContext, PayParams } from "../src/payments/pay.ts";
-import { sparkTransferId } from "../src/spark/controller.ts";
 import type { SparkController } from "../src/spark/controller.ts";
 import { SparkControllerError } from "../src/spark/errors.ts";
+import { sparkTransferId } from "../src/spark/keys.ts";
+import { SPARK_L1_NETWORK } from "../src/spark/l1.ts";
 import { encodeTestBolt11 } from "./support/bolt11.ts";
 import { mulberry32 } from "./support/mulberry32.ts";
 
@@ -37,8 +38,16 @@ const SECRET = new Uint8Array(32).fill(7);
 const PUBKEY = secp256k1.getPublicKey(new Uint8Array(32).fill(9), true);
 const PAYMENT_HASH = new Uint8Array(32).fill(3);
 
-const REGTEST = { network: "regtest" as SparkNetwork, now: NOW };
-const MAINNET = { network: "mainnet" as SparkNetwork, now: NOW };
+const REGTEST = {
+  spark: "regtest" as SparkNetwork,
+  bitcoin: SPARK_L1_NETWORK["regtest" as SparkNetwork] ?? "",
+  now: NOW,
+};
+const MAINNET = {
+  spark: "mainnet" as SparkNetwork,
+  bitcoin: SPARK_L1_NETWORK["mainnet" as SparkNetwork] ?? "",
+  now: NOW,
+};
 
 const REGTEST_SPARK_ADDRESS = encodeSparkAddress({
   network: "regtest",

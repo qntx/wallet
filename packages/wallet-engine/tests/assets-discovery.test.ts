@@ -1260,11 +1260,9 @@ describe("AssetsController visibility and prices", () => {
         `${SOL_NET}/token:${SOL_USDT}`,
         ...extra,
       ].toSorted();
-    expect(heldAssets({ [key]: entry }, {}, "mainnet")).toStrictEqual(wanted());
+    expect(heldAssets({ [key]: entry })).toStrictEqual(wanted());
     const groups = groupHoldings({
       balances: { [key]: entry },
-      spark: {},
-      sparkNetwork: "mainnet",
       group: { walletId: "w", groupIndex: 0 },
       addresses: [{ network: SOL_NET, address: SOL_OWNER }],
       bitcoin: [],
@@ -1273,9 +1271,7 @@ describe("AssetsController visibility and prices", () => {
     await assets.setTokenHidden(SOL_NET, PYUSD, false);
     entry = await refresh();
     expect(entry.tokens.find((t) => t.address === PYUSD)?.hidden).toBe(false);
-    expect(heldAssets({ [key]: entry }, {}, "mainnet")).toStrictEqual(
-      wanted([`${SOL_NET}/token:${PYUSD}`]),
-    );
+    expect(heldAssets({ [key]: entry })).toStrictEqual(wanted([`${SOL_NET}/token:${PYUSD}`]));
   });
 
   it("setTokenHidden rejects malformed addresses and tokenless networks", async () => {

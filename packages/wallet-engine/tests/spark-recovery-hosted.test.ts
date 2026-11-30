@@ -105,7 +105,7 @@ async function proxyClient(wallet: Parameters<typeof spark>[0], ref: never): Pro
 }
 
 function lightningOption(invoice: string, engine: Engine) {
-  const parsed = engine.payments.parse(invoice, "regtest");
+  const parsed = engine.payments.parse(invoice);
   if (parsed.kind !== "request") {
     throw new Error("invoice did not parse as a request");
   }

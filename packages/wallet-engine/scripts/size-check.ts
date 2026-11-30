@@ -78,11 +78,11 @@ const ENTRIES: ReadonlyArray<Entry> = [
   {
     name: "index",
     source: "src/index.ts",
-    /* Measured 192 546 B with the Spark recovery lane: static-deposit refunds and the
-       unilateral-exit planner, package broadcaster, watcher and sweeper on top of the merged
-       tree's signers controller, shared dApp lanes, QR-signer surface, approvals, NFT,
-       notifications, backup and hardware-wallet custody handling. */
-    budget: 190 * 1024,
+    /* Measured 180 074 B with the Spark lane behind the optional module: static-deposit refunds
+       and the unilateral-exit planner moved out with it, leaving the merged tree's signers
+       controller, shared dApp lanes, QR-signer surface, approvals, NFT, notifications, backup
+       and hardware-wallet custody handling. */
+    budget: 178 * 1024,
     external: true,
     forbidden: [
       "@nktkas/hyperliquid",
@@ -93,7 +93,19 @@ const ENTRIES: ReadonlyArray<Entry> = [
       "@walletconnect/",
       "@reown/",
       "relay.walletconnect",
+      "createsparkclient",
+      "@qntx/wallet/spark",
     ],
+  },
+  {
+    name: "spark",
+    source: "src/spark/index.ts",
+    /* Measured 15 281 B with every package external: the SparkController with its deposits,
+       exits, payment ledger and store, plus the createSparkClient wiring — the Spark lane a host
+       pays for only when it imports @qntx/wallet-engine/spark. */
+    budget: 16 * 1024,
+    external: true,
+    forbidden: [],
   },
   {
     name: "apps",

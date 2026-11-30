@@ -21,6 +21,7 @@ import { createWalletEngine } from "@qntx/wallet-engine";
 // in-app-browser provider injection and the WebView bridge:
 import { injectedScript, createBrowserBridge } from "@qntx/wallet-engine/connect";
 import { openIndexedDbEngineStore, openIndexedDbPublicStore } from "@qntx/wallet-engine/idb";
+import { createSparkModule } from "@qntx/wallet-engine/spark";
 
 // From your wallet setup — createWebWallet / createNodeWallet / createNativeWallet.
 declare const wallet: Wallet;
@@ -30,13 +31,16 @@ const random = (n: number) => crypto.getRandomValues(new Uint8Array(n));
 const engine = createWalletEngine({
   wallet, // from createWebWallet / createNodeWallet / createNativeWallet
   verifyEvent, // the host's native verifier, the same one given to the wallet
-  sparkNetwork: "mainnet",
+  // Omit `spark` for an engine without lightning: no Spark client is ever constructed.
+  spark: createSparkModule({
+    network: "mainnet",
+    weblnAlias: "Example",
+    lightningMaxFee: (amountSats) => Math.max(10, Math.floor(amountSats / 100)),
+    depositMaxFee: (amountSats) => Math.max(100, Math.floor(amountSats / 50)),
+  }),
   fetch: globalThis.fetch.bind(globalThis),
   random,
   now: () => Date.now(),
-  weblnAlias: "Example",
-  lightningMaxFee: (amountSats) => Math.max(10, Math.floor(amountSats / 100)),
-  depositMaxFee: (amountSats) => Math.max(100, Math.floor(amountSats / 50)),
   logger: { warn: (message, error) => console.warn(message, error) },
   openStore: async () =>
     openIndexedDbEngineStore({

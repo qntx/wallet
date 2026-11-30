@@ -13,6 +13,7 @@
       "@qntx/wallet-chains": ["../../packages/wallet-chains/src/index.ts"],
       "@qntx/wallet-chains/*": ["../../packages/wallet-chains/src/*/index.ts"],
       "@qntx/wallet-engine": ["../../packages/wallet-engine/src/index.ts"],
+      "@qntx/wallet-engine/spark": ["../../packages/wallet-engine/src/spark/index.ts"],
       "@qntx/wallet-engine/idb": ["../../packages/wallet-engine/src/idb/indexeddb.ts"],
       "@qntx/wallet-engine/push": ["../../packages/wallet-engine/src/push/index.ts"],
       "@qntx/wallet-engine/connect": ["../../packages/wallet-engine/src/connect/index.ts"],

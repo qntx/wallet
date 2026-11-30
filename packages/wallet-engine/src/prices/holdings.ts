@@ -93,13 +93,15 @@ export function sparkHolding(
 /** Every priceable asset held anywhere in state, each once, sorted. */
 export function heldAssets(
   balances: Readonly<Record<string, AccountBalances>>,
-  spark: Readonly<Record<string, SparkAccountState>>,
-  sparkNetwork: SparkNetwork,
+  spark?: {
+    readonly accounts: Readonly<Record<string, SparkAccountState>>;
+    readonly network: SparkNetwork;
+  },
 ): ReadonlyArray<string> {
   const holdings = [
     ...Object.entries(balances).flatMap(([key, entry]) => balanceHoldings(key, entry)),
-    ...Object.entries(spark).flatMap(
-      ([key, account]) => sparkHolding(key, account, sparkNetwork) ?? [],
+    ...Object.entries(spark?.accounts ?? {}).flatMap(
+      ([key, account]) => sparkHolding(key, account, spark?.network ?? "mainnet") ?? [],
     ),
   ];
   return [...new Set(holdings.flatMap((h) => (h.asset === undefined ? [] : [h.asset])))].sort();
@@ -111,8 +113,10 @@ export function heldAssets(
  */
 export function groupHoldings(input: {
   readonly balances: Readonly<Record<string, AccountBalances>>;
-  readonly spark: Readonly<Record<string, SparkAccountState>>;
-  readonly sparkNetwork: SparkNetwork;
+  readonly spark?: {
+    readonly accounts: Readonly<Record<string, SparkAccountState>>;
+    readonly network: SparkNetwork;
+  };
   readonly group: { readonly walletId: string; readonly groupIndex: number };
   readonly addresses: ReadonlyArray<{ readonly network: string; readonly address: string }>;
   readonly bitcoin: ReadonlyArray<string>;
@@ -122,12 +126,13 @@ export function groupHoldings(input: {
     ...input.addresses.map(({ network, address }) => `${network}:${address}`),
     ...input.bitcoin.map((network) => `${network}:${walletId}:${groupIndex}`),
   ];
-  const sparkKey = `${walletId}:${groupIndex}:${input.sparkNetwork}`;
-  const sparkAccount = input.spark[sparkKey];
+  const sparkKey =
+    input.spark === undefined ? undefined : `${walletId}:${groupIndex}:${input.spark.network}`;
+  const sparkAccount = sparkKey === undefined ? undefined : input.spark?.accounts[sparkKey];
   const spark =
-    sparkAccount === undefined
+    sparkAccount === undefined || input.spark === undefined || sparkKey === undefined
       ? undefined
-      : sparkHolding(sparkKey, sparkAccount, input.sparkNetwork);
+      : sparkHolding(sparkKey, sparkAccount, input.spark.network);
   return [
     ...keys.flatMap((key) => {
       const entry = input.balances[key];

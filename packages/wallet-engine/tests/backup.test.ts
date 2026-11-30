@@ -21,6 +21,7 @@ import type { CloudStore } from "../src/backup/port.ts";
 import { backupPasswordStrength } from "../src/backup/strength.ts";
 import { createWalletEngine } from "../src/engine.ts";
 import type { EngineLogger } from "../src/events.ts";
+import { createSparkModule } from "../src/spark/module.ts";
 import { createMemoryEngineStore, createMemoryPublicStore } from "../src/store/memory.ts";
 import type { EngineStore } from "../src/store/port.ts";
 
@@ -173,11 +174,13 @@ async function rig(opts: { cloud?: boolean } = {}): Promise<Rig> {
   const engine = createWalletEngine({
     publicStore: createMemoryPublicStore(),
     verifyEvent,
-    weblnAlias: "test",
-    lightningMaxFee: () => 0,
-    depositMaxFee: () => 5000,
     wallet,
-    sparkNetwork: "regtest",
+    spark: createSparkModule({
+      network: "regtest",
+      depositMaxFee: () => 5000,
+      lightningMaxFee: () => 0,
+      weblnAlias: "test",
+    }),
     fetch: async () => Promise.reject(new Error("offline")),
     random: (n) => randomBytes(n),
     now: () => Date.now(),
@@ -491,11 +494,13 @@ describe("BackupController", () => {
       const engine2 = createWalletEngine({
         publicStore: createMemoryPublicStore(),
         verifyEvent,
-        weblnAlias: "test",
-        lightningMaxFee: () => 0,
-        depositMaxFee: () => 5000,
         wallet: wallet2,
-        sparkNetwork: "regtest",
+        spark: createSparkModule({
+          network: "regtest",
+          depositMaxFee: () => 5000,
+          lightningMaxFee: () => 0,
+          weblnAlias: "test",
+        }),
         fetch: async () => Promise.reject(new Error("offline")),
         random: (n) => randomBytes(n),
         now: () => Date.now(),
@@ -784,11 +789,13 @@ describe("BackupController", () => {
       const engine2 = createWalletEngine({
         publicStore: createMemoryPublicStore(),
         verifyEvent,
-        weblnAlias: "test",
-        lightningMaxFee: () => 0,
-        depositMaxFee: () => 5000,
         wallet: wallet2,
-        sparkNetwork: "regtest",
+        spark: createSparkModule({
+          network: "regtest",
+          depositMaxFee: () => 5000,
+          lightningMaxFee: () => 0,
+          weblnAlias: "test",
+        }),
         fetch: async () => Promise.reject(new Error("offline")),
         random: (n) => randomBytes(n),
         now: () => Date.now(),

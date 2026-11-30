@@ -231,7 +231,6 @@ export {
   checkCloudText,
 } from "./backup/port.ts";
 export type { CloudStore, CloudStoreErrorCode } from "./backup/port.ts";
-export { SparkController } from "./spark/controller.ts";
 export type {
   SparkAccountState,
   SparkClientFactory,
@@ -275,10 +274,9 @@ export type {
 } from "./payments/parse.ts";
 export type { ResolveOptions } from "./payments/resolve.ts";
 export type { SparkErrorCategory } from "./spark/errors.ts";
+export type { SparkModule, SparkModuleDeps } from "./spark/module.ts";
 export type { SparkPaymentKind, SparkPaymentRecord, SparkPaymentState } from "./spark/payments.ts";
-export { sparkStore } from "./spark/store.ts";
 export type { PaymentNote, SparkActivity } from "./spark/notes.ts";
-export { decodeExitChain, encodeExitChain } from "./spark/exit-chain-codec.ts";
 export { prepareZap } from "./payments/zap.ts";
 export type {
   PrepareZapContext,

@@ -2,6 +2,7 @@
 import { hex } from "@scure/base";
 import { describe, expect, it } from "vite-plus/test";
 
+import { createSparkModule } from "../src/spark/module.ts";
 /**
  * Hosted regtest end to end for static-deposit refunds — opt-in (ENGINE_E2E_SPARK=1,
  * SPARK_REGTEST_MNEMONIC). A zero deposit claim cap makes the automatic claim impossible; the
@@ -43,7 +44,14 @@ describe.skipIf(!HOSTED)("hosted spark static deposit refund", () => {
       const startedAt = Date.now();
       const funder = await funderClient(regtestSeed(), 0);
       const { wallet, walletId } = await createHostedWallet();
-      const engine = createHostedEngine(wallet, { depositMaxFee: () => 0 });
+      const engine = createHostedEngine(wallet, {
+        spark: createSparkModule({
+          network: "regtest",
+          depositMaxFee: () => 0,
+          lightningMaxFee: () => 0,
+          weblnAlias: "test",
+        }),
+      });
       const ref = sparkRef(walletId, 0);
       const key = sparkKey(walletId, 0);
       let refundTxid: string | undefined;

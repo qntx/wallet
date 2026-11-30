@@ -1,3 +1,4 @@
+import { createSparkModule } from "@qntx/wallet-engine/spark";
 import { verifyEvent } from "@qntx/nostr";
 import type { UnlockFactor, VerifyFactor } from "@qntx/wallet";
 import { createWalletEngine, requiredAcknowledgement } from "@qntx/wallet-engine";
@@ -472,13 +473,15 @@ try {
     createWalletEngine({
       verifyEvent,
       wallet,
-      sparkNetwork: "regtest",
+      spark: createSparkModule({
+        network: "regtest",
+        depositMaxFee: () => 5000,
+        lightningMaxFee: (amountSats) => Math.max(1, Math.ceil(amountSats / 50)),
+        weblnAlias: "qntx",
+      }),
       fetch: globalThis.fetch.bind(globalThis),
       random,
       now: () => Date.now(),
-      weblnAlias: "qntx",
-      lightningMaxFee: (amountSats) => Math.max(1, Math.ceil(amountSats / 50)),
-      depositMaxFee: () => 5000,
       showCallsStatus: () => undefined,
       logger: { warn: (m: string, e?: unknown) => void [m, e] },
       publicStore: await openIndexedDbPublicStore({ name: "playground-public" }),
