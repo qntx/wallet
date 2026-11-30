@@ -10,6 +10,7 @@ export * from "./esplora.ts";
 export * from "./networks.ts";
 export * from "./served.ts";
 export * from "./risk.ts";
+export * from "./risk-scan.ts";
 export * from "./hash-list.ts";
 export * from "./quotes.ts";
 export * from "./history.ts";

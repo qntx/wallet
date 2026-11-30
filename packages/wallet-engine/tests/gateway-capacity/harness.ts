@@ -523,6 +523,18 @@ export const createWorld = async (opts: {
     },
     jupiter: { apiKey: "stub" },
     zeroEx: { apiKey: "stub" },
+    riskScan: {
+      cache: {
+        get: async () => {
+          await Promise.resolve();
+          return undefined;
+        },
+        put: async () => {
+          await Promise.resolve();
+        },
+      },
+      scanners: [],
+    },
     log: () => undefined,
   });
 

@@ -1,0 +1,22 @@
+{
+  "code": 1,
+  "message": "ok",
+  "result": {
+    "logs": [],
+    "flagged": [],
+    "used_gas": 36165,
+    "is_revert": true,
+    "revert_reason": "execution reverted: ERC20: transfer amount exceeds balance",
+    "is_simulated": true,
+    "simulate_failed_reason": "",
+    "suspicious_url": false,
+    "native_balance_changes": [],
+    "erc20_balance_changes": [],
+    "erc721_balance_changes": [],
+    "erc1155_balance_changes": [],
+    "erc20_allowance_changes": [],
+    "erc721_allowance_changes": [],
+    "erc1155_allowance_changes": [],
+    "suspicious_addresses": []
+  }
+}

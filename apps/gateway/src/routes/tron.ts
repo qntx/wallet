@@ -20,7 +20,7 @@ import { GatewayHttpError } from "../middleware/errors.ts";
 import { resolveNetwork } from "../middleware/network.ts";
 import type { NetworkVariables, ResolvedNetwork } from "../middleware/network.ts";
 import type { RateLimitVariables } from "../middleware/rate-limit.ts";
-import type { Forwarder, UpstreamResponse } from "../providers/forward.ts";
+import type { Forwarder } from "../providers/forward.ts";
 import {
   ProviderFailure,
   REFUSED_STATUSES,
@@ -28,6 +28,7 @@ import {
   UNAVAILABLE_RETRY_AFTER_SECONDS,
 } from "../providers/forward.ts";
 import { tronIndexerProviders, tronIndexerUrl } from "../providers/tron.ts";
+import type { UpstreamResponse } from "../types.ts";
 
 /** A broadcasthex body can carry the node's 500 KiB transaction cap as hex. */
 const MAX_BODY_BYTES = 1024 * 1024;

@@ -23,6 +23,7 @@ import {
   pricesPath,
   privateSendPath,
   privateStatusPath,
+  riskScanPath,
   rpcPath,
   servedNetworks,
   lidoYield,
@@ -35,6 +36,7 @@ import { UPSTREAM_TIMEOUT_MS } from "../src/providers/forward.ts";
 import { COINGECKO_API } from "../src/providers/prices-coingecko.ts";
 import { DEFILLAMA_API } from "../src/providers/prices-defillama.ts";
 import { FLASHBOTS_PRIVATE, MEVBLOCKER_PRIVATE } from "../src/providers/private.ts";
+import { GOPLUS_API, goplusScanner } from "../src/providers/risk-goplus.ts";
 import { LIDO_API } from "../src/providers/yields-lido.ts";
 import type { GatewayNetwork } from "../src/types.ts";
 import {
@@ -48,6 +50,7 @@ import {
   post,
   recordingLimiter,
   rpcOk,
+  testProvider,
 } from "./helpers.ts";
 import type { Upstream, UpstreamCall } from "./helpers.ts";
 
@@ -212,6 +215,13 @@ const ROUTES: Readonly<Record<string, Forwarded | null>> = {
     request: [`/v1/tron/${NILE}/wallet/getchainparameters`, post({})],
     upstreams: ["https://a.test/tron", "https://b.test/tron"],
   },
+  "POST /v1/risk/transaction/:caip2": {
+    request: [
+      riskScanPath(ETH),
+      post({ kind: "evm", from: OWNER, to: TAKER, value: "1", data: "0x" }),
+    ],
+    upstreams: [`${GOPLUS_API}/api/v1/transaction_simulation`],
+  },
 };
 
 /** A cache that never hits, so every request reaches the price upstreams. */
@@ -236,6 +246,7 @@ const appWith = (answer: Upstream, now: () => number = Date.now) => {
       coingecko: { apiKey: "k" },
     },
     nfts: { cache: noCache },
+    riskScan: { cache: noCache, scanners: [goplusScanner(testProvider("goplus"))] },
   });
   return { app, up };
 };
@@ -276,6 +287,23 @@ const isProbe = (call: UpstreamCall): boolean =>
   call.url.endsWith("/wallet/getnowblock") ||
   call.body.includes('"method":"eth_chainId"') ||
   call.body.includes('"method":"getHealth"');
+
+/**
+ * Settles a request under fake timers. Fake time moves only while a timer is armed and stops once
+ * the request settles: real async work before the walk (the risk scan hashes its cache key with
+ * WebCrypto) arms no fake timer, so a fixed fake-time budget can run out before the walk starts.
+ */
+const settleUnderFakeTime = async (pending: Response | Promise<Response>): Promise<Response> => {
+  const state = { settled: false };
+  const settled = Promise.resolve(pending).finally(() => {
+    state.settled = true;
+  });
+  while (!state.settled) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- advancing fake time step by step
+    await vi.advanceTimersByTimeAsync(vi.getTimerCount() === 0 ? 0 : 1000);
+  }
+  return settled;
+};
 
 /** Hangs every real call; probe-shaped calls get the given answer instead. */
 const hangBut =
@@ -415,12 +443,11 @@ describe("shared upstream breakers", () => {
       vi.useFakeTimers();
       try {
         const { app, up } = appWith(hangBut(() => new Response("{}")));
-        // Just past the walk's timeouts; under the breaker's half-open window, so a call after
-        // the last request proves the breaker stayed closed, not that a trial ran.
+        // Each request advances the clock just past the walk's timeouts — under the breaker's
+        // half-open window, so a call after the last request proves the breaker stayed closed, not
+        // that a trial ran.
         const once = async () => {
-          const pending = app.request(...request);
-          await vi.advanceTimersByTimeAsync(UPSTREAM_TIMEOUT_MS * upstreams.length + 5000);
-          await pending;
+          await settleUnderFakeTime(app.request(...request));
         };
         // Every request must reach the provider: one flat request is the breaker skipping it —
         // a count check only at the end cannot tell that apart from a half-open trial.

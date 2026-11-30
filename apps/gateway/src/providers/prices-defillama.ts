@@ -4,9 +4,8 @@ import { parseWith } from "@qntx/wallet-engine/gateway/contract";
 import type { FiatCurrency, PriceHistoryRange } from "@qntx/wallet-engine/gateway/contract";
 
 import { requestCost } from "../budget/costs.ts";
-import type { ResolvedProvider } from "../types.ts";
+import type { ResolvedProvider, UpstreamResponse } from "../types.ts";
 import { ProviderFailure } from "./forward.ts";
-import type { UpstreamResponse } from "./forward.ts";
 import { PRICE_HISTORY_RANGE, providerHistoryJson } from "./price-history.ts";
 import type { PriceHistorySource, RawSeries } from "./price-history.ts";
 import type { PriceTarget } from "./prices-assets.ts";

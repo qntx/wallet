@@ -18,6 +18,8 @@ type OptionalEnv = {
   readonly FCM_SERVICE_ACCOUNT?: string;
   readonly ALCHEMY_NOTIFY_TOKEN?: string;
   readonly ALCHEMY_WEBHOOKS?: string;
+  readonly GOPLUS_APP_KEY?: string;
+  readonly GOPLUS_APP_SECRET?: string;
 };
 
 export type WorkerEnv = (Cloudflare.StagingEnv | Cloudflare.ProductionEnv) & OptionalEnv;

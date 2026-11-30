@@ -19,7 +19,7 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   retired document, and the 128 KiB request cap is measured in UTF-8 bytes. EIP-2255
   `wallet_getPermissions` answers carry `invoker` = `dappUrl(caller)`. (MIGRATION §43)
 - Gateway `/v1/networks` now requires a `private` array alongside `networks`; deploy the gateway
-  and engine together. (MIGRATION §51)
+  and engine together. (MIGRATION §52)
 - Kernel prompts: a `zh-TW`, `zh-HK`, `zh-MO` or `zh-Hant` device now gets Traditional-Chinese
   prompts instead of English, and `ja`, `ko`, `es` devices get their language. zh-Hans wording
   changes: an unlimited approval reads `无限额度的 <asset>` (was `全部 <asset>`), the Hyperliquid
@@ -76,6 +76,21 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   Jupiter builds without the fee, and the engine refuses every quote. (MIGRATION §48)
 
 ### Added
+
+- `@qntx/wallet-engine` and the gateway: an opt-in transaction risk scan. Hosts enable it with
+  `EngineOptions.gateway.riskScan`; scannable EVM and Solana transaction requests then POST only
+  their minimum public content to `POST /v1/risk/transaction/:caip2`. Gateway verdicts normalize
+  into the closed `risk-service-malicious`/`risk-service-flagged-address`/`risk-service-suspicious`
+  finding codes with the vendor classification kept for display, and can only add findings — never
+  clear, downgrade or reorder local risk, change what is signed, or gate signing by themselves.
+  Unavailable, malformed or timed-out scans add the visible `risk-unchecked` warning; a request the
+  service does not cover adds no finding and is reported only as
+  `PendingRequest.riskScan: { status: "unchecked", reason: "unsupported" }`. The engine bounds the
+  added prompt delay at 5 s and scans a `"max"` send rebuilt at approval again. The gateway
+  ships the scan disabled unless the optional GoPlus key pair is configured, forwards no client
+  identifiers or IP headers upstream, caches successful verdicts per client for 60 s, and meters
+  scans through the capped `goplus` provider account. Typed-data and message signatures are not
+  scanned. (MIGRATION §51)
 
 - `@qntx/wallet-engine/connect/protocol`: the public versioned bridge envelope —
   `parseRequest`/`parseReply`/`encodeMessage`/`reviveBytes`, `PROTOCOL_VERSION`,

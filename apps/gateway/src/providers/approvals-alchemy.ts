@@ -10,8 +10,8 @@ import type { ApprovalCandidate, ApprovalsResponse } from "@qntx/wallet-engine/g
 import { rpcCost } from "../budget/costs.ts";
 import { GatewayHttpError } from "../middleware/errors.ts";
 import type { ResolvedNetwork } from "../middleware/network.ts";
-import type { ResolvedProvider } from "../types.ts";
-import type { Forwarded, Forwarder, Meter, Send } from "./forward.ts";
+import type { ResolvedProvider, Send } from "../types.ts";
+import type { Forwarded, Forwarder, Meter } from "./forward.ts";
 import { ProviderFailure, REFUSED_STATUSES, REQUEST_ERROR_STATUSES } from "./forward.ts";
 
 /**

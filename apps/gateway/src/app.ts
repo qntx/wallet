@@ -42,6 +42,7 @@ import { pricesRoutes } from "./routes/prices.ts";
 import { privateRoutes } from "./routes/private.ts";
 import { pushRoutes } from "./routes/push.ts";
 import { quotesRoutes } from "./routes/quotes.ts";
+import { riskScanRoutes } from "./routes/risk-scan.ts";
 import { riskRoutes } from "./routes/risk.ts";
 import { rpcRoutes } from "./routes/rpc.ts";
 import { tokensRoutes } from "./routes/tokens.ts";
@@ -157,6 +158,16 @@ export function createGateway(
     }),
   );
   app.route("/", riskRoutes(options.risk));
+  app.route(
+    "/",
+    riskScanRoutes({
+      forwarder,
+      served,
+      cache: options.riskScan.cache,
+      scanners: options.riskScan.scanners,
+      log,
+    }),
+  );
   app.route("/", pushRoutes(options.push));
   app.route("/", hooksRoutes(options.push, log));
   app.route(

@@ -158,6 +158,13 @@ describe.skipIf(!RUN)("0x swap on a mainnet fork", () => {
         },
         auth: {},
         zeroEx: { apiKey: KEY ?? "" },
+        riskScan: {
+          cache: {
+            get: async () => Promise.resolve(undefined),
+            put: async () => Promise.resolve(),
+          },
+          scanners: [],
+        },
         log: () => undefined,
       });
       server = createServer((req, res) => {

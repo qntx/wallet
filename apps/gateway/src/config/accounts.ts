@@ -76,6 +76,18 @@ const ACROSS: Account = {
   source: "https://docs.across.to/api-reference",
 };
 
+// Free plan: 150 CU/min, 30K CU/day, 150K CU/month. POLICY: the per-call CU price is published
+// only to an account (GET /v1/get_api_price); 25 is its documented example, and this row is sized
+// for the Free plan — re-derive it for a paid package. Rate: r = 100 CU/min, 50 + 100 = 150 ≤ 150
+// per 60 s. Cap: 0.8 x 150K/month, a tenth per day.
+const GOPLUS: Account = {
+  costs: request(25, "https://docs.gopluslabs.io/reference/get-available-apis"),
+  rate: [{ units: 50, seconds: 30 }],
+  cap: { day: 12_000, month: 120_000 },
+  clientShare: 0.5,
+  source: "https://gopluslabs.io/en/security-api",
+};
+
 /**
  * One account per shared credential or public endpoint the gateway can spend: keyed providers are
  * named by their auth id, keyless ones by their provider id — the same egress IP makes them one
@@ -188,6 +200,8 @@ export const PRODUCTION_ACCOUNTS: Readonly<Record<string, Account>> = {
     clientShare: 0.1,
     source: "https://docs.mevblocker.io/reference/api/transaction-endpoints",
   },
+  // Free plan — derivation on the shared const.
+  goplus: GOPLUS,
   // Keyless SMA API, no published limit. POLICY.
   lido: LIDO,
 };
@@ -259,5 +273,6 @@ export const STAGING_ACCOUNTS: Readonly<Record<string, Account>> = {
     source: "https://developers.jup.ag/docs/portal/rate-limits",
   },
   across: ACROSS,
+  goplus: GOPLUS,
   lido: LIDO,
 };

@@ -68,6 +68,7 @@ import type { Holding } from "./prices/holdings.ts";
 import { valueHoldings } from "./prices/valuation.ts";
 import type { Valuation } from "./prices/valuation.ts";
 import { RequestController } from "./requests/controller.ts";
+import { gatewayRiskScan } from "./requests/risk-scan-gateway.ts";
 import { knownAddresses } from "./requests/risk.ts";
 import { SignersController } from "./signers/controller.ts";
 import { SparkControllerError } from "./spark/errors.ts";
@@ -134,7 +135,16 @@ export type EngineOptions = {
    * network has custom endpoints. The engine draws per-session, per-scope client ids — sent only to
    * the gateway's origin — so requests cannot be joined across families or installs.
    */
-  readonly gateway?: { readonly url: string };
+  readonly gateway?: {
+    readonly url: string;
+    /**
+     * Opt in to the gateway's transaction risk scan: every scannable transaction request discloses
+     * its minimum public content (the transaction kind, the parties and the call data or wire bytes
+     * — never the nonce, gas, fees or any identifier) to the scan service, under the family scope's
+     * client id. The verdict is add-only: it can add findings, never remove or gate.
+     */
+    readonly riskScan?: boolean;
+  };
   /**
    * Read at prepare: the broadcast channel an `eip155:1` request naming no channel uses, dApp and
    * WalletConnect transactions included. Absent means `public`; it never applies off mainnet.
@@ -805,6 +815,14 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
     ...(controller === undefined ? {} : { spark: controller }),
     nostrSign: async (ref, event) => nostr(options.wallet).signer(ref).signEvent(event),
     ...dappLanes({ signers, networks, transactions }),
+    ...(gateway !== undefined && options.gateway?.riskScan === true
+      ? {
+          riskScan: gatewayRiskScan({
+            gateway: { url: gateway.url, fetch: gatewayFetch(options.fetch, gateway) },
+            setTimer,
+          }),
+        }
+      : {}),
     fetch: options.fetch,
     random: options.random,
     now: options.now,

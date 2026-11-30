@@ -1,4 +1,5 @@
 import { bytesToHex } from "@noble/hashes/utils.js";
+import { base58 } from "@scure/base";
 import { Transaction } from "@scure/btc-signer";
 
 /**
@@ -19,6 +20,7 @@ import {
   decodeSolana,
   decodeSolanaTransaction,
   normalizeSolana,
+  parseCompiledMessage,
   SOLANA_NATIVE_ASSET,
 } from "@qntx/wallet-chains/solana";
 import { isTronAddress, lookupTronToken, tronTokenTable } from "@qntx/wallet-chains/tron";
@@ -26,6 +28,7 @@ import type { SparkAccountRef } from "@qntx/wallet/protocol";
 
 import type { AddressBookController } from "../addresses/controller.ts";
 import { normalizeAddress } from "../addresses/normalize.ts";
+import { unsignedSolanaWire } from "../chains/solana-wire.ts";
 import type { TronFeeQuote } from "../chains/tron.ts";
 import type { SignInFields } from "../connect/siws.ts";
 import { utf8Text } from "../connect/text.ts";
@@ -33,6 +36,7 @@ import { Controller } from "../controller.ts";
 import { TOKEN_SYMBOL_MAX, isAscii, safeDecimals, safeDisplayText } from "../display.ts";
 import { errorMessage } from "../errors.ts";
 import type { EngineLogger } from "../events.ts";
+import { RISK_SCAN_TRANSACTION_MAX_BYTES } from "../gateway/contract/risk-scan-limits.ts";
 import { networkById } from "../networks/registry.ts";
 import { feeCheck } from "../payments/action.ts";
 import type { PreparedSparkAction, SparkDisplay, SparkResult } from "../payments/action.ts";
@@ -62,6 +66,8 @@ import type {
 import { newRequestId } from "../transactions/route.ts";
 import { collectChecks, feeReachesAmount } from "./checks.ts";
 import type { RequestCheckCode } from "./checks.ts";
+import { addServiceRisk, scanRisk } from "./risk-scan.ts";
+import type { RiskScanOutcome, RiskScanSubject } from "./risk-scan.ts";
 import {
   assessApprovals,
   assessBitcoinPsbts,
@@ -552,6 +558,8 @@ export type PendingRequest = {
   readonly risk: ReadonlyArray<RiskFinding>;
   /** Present for simulated requests: sends and dApp transactions; absent otherwise. */
   readonly simulation?: SimulationOutcome;
+  /** The risk scan's outcome — present iff scanning is enabled and the request is scannable. */
+  readonly riskScan?: RiskScanOutcome;
   /** The TRON fee quote a tron send built — bandwidth, activation and energy detail. */
   readonly tronFee?: TronFeeQuote;
   /** When `simulation` was produced (ms); one older than {@link RESIMULATE_AFTER_MS} re-runs. */
@@ -604,6 +612,11 @@ export type RequestControllerOptions = {
    * request while it is off, and the kernel enforces it again.
    */
   readonly blindSigning: () => boolean;
+  /**
+   * The optional transaction risk scan — a scan never throws and never gates: its outcome only adds
+   * findings. Absent, no request is scanned.
+   */
+  readonly riskScan?: (network: string, subject: RiskScanSubject) => Promise<RiskScanOutcome>;
   /** Simulates one `solana-sign` transaction for display; failures are the caller's `unavailable`. */
   readonly simulateSolana: (
     account: SolanaAccount,
@@ -718,6 +731,8 @@ type Built = {
   readonly risk: ReadonlyArray<RiskFinding>;
   readonly simulation?: SimulationOutcome;
   readonly broadcast?: BroadcastChannel;
+  /** The scan subject a built transaction offers the risk service; `"unsupported"` scans as such. */
+  readonly scan?: RiskScanSubject | "unsupported";
   /** The TRON fee quote — set only by a tron send build. */
   readonly tronFee?: TronFeeQuote;
   /** Present when `simulation` can be re-run at approval. */
@@ -824,6 +839,15 @@ const feeExceedsLamports = (intent: DisplayIntent): boolean => {
 const OPAQUE_INTENT: Pick<DisplayIntent, "outflows" | "verifiability"> = {
   outflows: [],
   verifiability: "opaque",
+};
+
+/** A single Solana message as the scan subject; a wire the contract cannot carry is unsupported. */
+const solanaScanSubject = (message: Uint8Array): RiskScanSubject | "unsupported" => {
+  const wire = unsignedSolanaWire(message);
+  const [feePayer] = parseCompiledMessage(message).staticAccounts;
+  return wire.length > RISK_SCAN_TRANSACTION_MAX_BYTES || feePayer === undefined
+    ? "unsupported"
+    : { kind: "solana", from: feePayer, transaction: base58.encode(wire) };
 };
 
 /**
@@ -1059,8 +1083,11 @@ export class RequestController extends Controller<RequestControllerState> {
     };
     this.preparing.set(id, preparing);
     let built: Built;
+    let scanOutcome: RiskScanOutcome | undefined;
     try {
       built = await this.build(input, id, app);
+      /* The scan runs inside the try so an invalidation during it still voids the request. */
+      scanOutcome = await this.scan(built);
     } catch (error) {
       this.unclaim(id);
       throw error;
@@ -1077,7 +1104,7 @@ export class RequestController extends Controller<RequestControllerState> {
       );
     }
     const createdAt = this.options.now();
-    const assembled = this.assemble(built, origin, originStatus);
+    const assembled = this.assemble(built, origin, originStatus, scanOutcome);
     const { checks } = assembled;
     const request: PendingRequest = {
       id,
@@ -1091,6 +1118,7 @@ export class RequestController extends Controller<RequestControllerState> {
       verification: assembled.verification,
       checks,
       risk: assembled.risk,
+      ...(scanOutcome === undefined ? {} : { riskScan: scanOutcome }),
       ...(built.simulation === undefined
         ? {}
         : { simulation: built.simulation, simulatedAt: createdAt }),
@@ -1218,6 +1246,7 @@ export class RequestController extends Controller<RequestControllerState> {
     built: Built,
     origin: DappOrigin | QrOrigin | undefined,
     originStatus: PhishingStatus,
+    scanOutcome: RiskScanOutcome | undefined,
   ): {
     readonly verification: "verified" | "unverifiable";
     readonly checks: ReadonlyArray<RequestCheckCode>;
@@ -1228,20 +1257,44 @@ export class RequestController extends Controller<RequestControllerState> {
       origin === undefined || origin.kind === "qr" ? [] : originFindings(origin, originStatus);
     /* Decoder warnings become risk findings for every origin — internal, dApp and app alike. */
     const warningFindings = assessWarnings(displayIntents(built.display));
+    const service = scanOutcome === undefined ? [] : scanRisk(scanOutcome);
     const { checks } = built;
     return {
       verification: checks.length > 0 ? "unverifiable" : "verified",
       checks,
-      risk: mergeRisk(mergeRisk(built.risk, findings), warningFindings),
+      risk: addServiceRisk(mergeRisk(mergeRisk(built.risk, findings), warningFindings), service),
       ...(built.resimulation === undefined
         ? {}
         : {
             resimulation: {
               ...built.resimulation,
-              risk: mergeRisk(mergeRisk(built.resimulation.risk, findings), warningFindings),
+              risk: addServiceRisk(
+                mergeRisk(mergeRisk(built.resimulation.risk, findings), warningFindings),
+                service,
+              ),
             },
           }),
     };
+  }
+
+  /**
+   * The opt-in service scan of one build, `undefined` when scanning is off or the build offers no
+   * subject. It never throws and never gates — its outcome only adds findings.
+   */
+  private async scan(built: Built): Promise<RiskScanOutcome | undefined> {
+    if (this.options.riskScan === undefined || built.scan === undefined) {
+      return undefined;
+    }
+    if (built.scan === "unsupported") {
+      return { status: "unchecked", reason: "unsupported" };
+    }
+    try {
+      return await this.options.riskScan(built.network, built.scan);
+    } catch {
+      /* The scan option is contractually total, but the add-only invariant cannot depend on one
+         injected implementation never throwing. */
+      return { status: "unchecked", reason: "unavailable" };
+    }
   }
 
   private async build(input: RequestInput, id: string, app?: AppOrigin): Promise<Built> {
@@ -1583,6 +1636,7 @@ export class RequestController extends Controller<RequestControllerState> {
         ...("broadcast" in prepared && prepared.broadcast !== undefined
           ? { broadcast: prepared.broadcast }
           : {}),
+        ...(isTransaction && prepared.scan !== undefined ? { scan: prepared.scan } : {}),
       };
       return isTransaction
         ? withSimulation(built, prepared.intent, prepared.simulation, prepared.resimulate)
@@ -1667,6 +1721,12 @@ export class RequestController extends Controller<RequestControllerState> {
           ? messageContent(input.request.message, signIn)
           : undefined;
       const messageBlind = message === undefined ? undefined : messageBlindReason(message);
+      const scan =
+        input.request.kind === "transactions"
+          ? txs.length === 1 && only !== undefined
+            ? solanaScanSubject(only)
+            : "unsupported"
+          : undefined;
       const built: Built = {
         account: input.account,
         network: input.network,
@@ -1709,6 +1769,7 @@ export class RequestController extends Controller<RequestControllerState> {
             this.options.solanaSign(input.account, input.network, input.request, verify, commit),
           release: () => undefined,
         },
+        ...(scan === undefined ? {} : { scan }),
       };
       if (only === undefined) {
         return built;
@@ -1949,6 +2010,7 @@ export class RequestController extends Controller<RequestControllerState> {
           : this.blindRisk(prepared.intent),
       run: { ...prepared, factor: "required" },
       ...(prepared.broadcast === undefined ? {} : { broadcast: prepared.broadcast }),
+      ...(prepared.scan === undefined ? {} : { scan: prepared.scan }),
       ...(prepared.tronFee === undefined ? {} : { tronFee: prepared.tronFee }),
     };
     return input.method === "send" || internal
@@ -2062,8 +2124,11 @@ export class RequestController extends Controller<RequestControllerState> {
            would free the new build's inputs. */
         entry.prepared.release();
         let rebuilt: Built;
+        let rescanned: RiskScanOutcome | undefined;
         try {
           rebuilt = await this.build(entry.input, id, entry.app);
+          /* A verdict covers the bytes it scanned: the rebuilt transaction is scanned afresh. */
+          rescanned = await this.scan(rebuilt);
         } catch (error) {
           const message = errorMessage(error);
           this.end(id, "fail", message);
@@ -2080,7 +2145,7 @@ export class RequestController extends Controller<RequestControllerState> {
           origin === undefined || origin.kind === "qr"
             ? "clear"
             : this.options.phishing.check(dappUrl(origin));
-        const assembled = this.assemble(rebuilt, origin, originStatus);
+        const assembled = this.assemble(rebuilt, origin, originStatus, rescanned);
         const now = this.options.now();
         this.entries.set(id, {
           prepared: rebuilt.run,
@@ -2094,6 +2159,7 @@ export class RequestController extends Controller<RequestControllerState> {
           simulation: _simulation,
           simulatedAt: _simulatedAt,
           tronFee: _tronFee,
+          riskScan: _riskScan,
           ...rest
         } = current;
         this.put({
@@ -2104,6 +2170,7 @@ export class RequestController extends Controller<RequestControllerState> {
           verification: assembled.verification,
           checks: assembled.checks,
           risk: assembled.risk,
+          ...(rescanned === undefined ? {} : { riskScan: rescanned }),
           ...(rebuilt.simulation === undefined
             ? {}
             : { simulation: rebuilt.simulation, simulatedAt: now }),

@@ -21,6 +21,13 @@ const SHARE_FLOOR_PRODUCTION: Readonly<Record<string, number>> = {
   // Priced at the dearest path (200 credits): 7 calls/min per prefix — a real cold start's
   // mostly-80-credit paths admit 18.
   trongrid: 7,
+  /* A scan is a once-per-approval call, not cold-start chatter: the account's whole minute is
+     6 scans at 25 CU, and the per-prefix share admits 2. */
+  goplus: 2,
+};
+/** Floors intrinsic to rows the two environments share unchanged. */
+const SHARE_FLOOR_STAGING: Readonly<Record<string, number>> = {
+  goplus: 2,
 };
 const SHARE_FLOOR_DEFAULT = 10;
 
@@ -36,7 +43,7 @@ describe.each([
           ? 5
           : env === "production"
             ? (SHARE_FLOOR_PRODUCTION[id] ?? SHARE_FLOOR_DEFAULT)
-            : SHARE_FLOOR_DEFAULT;
+            : (SHARE_FLOOR_STAGING[id] ?? SHARE_FLOOR_DEFAULT);
       // oxlint-enable vitest/no-conditional-in-test
       const delta = shareDelta(account, perCallUnits(account));
       expect(delta).toBeLessThanOrEqual(SHARE_LIMIT);
