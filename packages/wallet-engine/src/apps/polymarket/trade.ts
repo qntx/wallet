@@ -216,7 +216,7 @@ export type PolymarketTrading = {
   /**
    * Redeem a resolved binary position into pUSD — chain reads only decide the system, the
    * resolution and the payout preview (see `positions.ts`); the signature does not bind the payout.
-   * Refused while eligibility is blocked or unknown.
+   * Never eligibility-gated — an exit of the user's own funds, like SELL.
    */
   readonly redeem: PolymarketPositions["redeem"];
   /** Merge a matched outcome pair back into pUSD — same chain-only discipline as `redeem`. */

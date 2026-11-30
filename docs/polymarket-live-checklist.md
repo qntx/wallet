@@ -55,8 +55,8 @@ transaction hash. Any row that fails stops the run; file the evidence with the r
        `NegRiskCtfCollateralAdapter 0xadA2…eAab`; pUSD credited equals the amount. After resolution,
        redeem any remainder (row 6 again, neg-risk adapter).
 9. [ ] In a `close-only` jurisdiction (or with the gateway eligibility forced to `close-only` on a
-       staging gateway): redeem and merge are allowed; with `blocked` both refuse `blocked` before any
-       prompt.
+       staging gateway): redeem and merge are allowed; they are also allowed with `blocked`, since
+       exits of the user's own funds are never eligibility-gated.
 
 ## Idempotency and restart
 

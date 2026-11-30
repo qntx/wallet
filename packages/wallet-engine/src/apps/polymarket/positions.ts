@@ -13,15 +13,14 @@
  * than one is `unavailable` (refuse rather than guess). Redeem needs the on-chain resolution (CTF
  * denominator > 0; V2 a binary `getResult`); merge needs `min(b0, b1) > 0` and the amount within
  * it. ERC-1155 operator approvals are bracketed in the same batch — but only when the chain shows
- * no standing approval (invariant 3). Jurisdiction fails closed (invariant 6): redeem/merge run
- * when availability is `available` or `close-only`, everything else refuses `blocked` before any
- * read — stricter than SELL.
+ * no standing approval (invariant 3). Redeem and merge are exits of the user's own funds and are
+ * never eligibility-gated — the same jurisdiction rule as SELL.
  *
  * The signature does not bind the redeem payout: the CTF adapter takes the whole balance at the
  * oracle's resolution; the kernel prompt says so, and the returned `preview` carries the
  * chain-computed figures the host shows beside it.
  */
-import type { AppAvailability, AppGroup } from "../spi.ts";
+import type { AppGroup } from "../spi.ts";
 import {
   mergePositionsData,
   mergeV2Data,
@@ -280,18 +279,12 @@ export function createPolymarketPositions(options: {
   readonly chain: PolymarketChain;
   readonly relay: PolymarketRelay;
   readonly hasBuilder: boolean;
-  readonly availability: () => AppAvailability | undefined;
 }): PolymarketPositions {
   const run = async (
     group: AppGroup,
     kind: "redeem" | "merge",
     params: { readonly conditionId: string; readonly amount?: bigint },
   ): Promise<PolymarketPendingAction & { preview: PolymarketPositionPreview }> => {
-    /* Jurisdiction first — before any read (invariant 6). */
-    const availability = options.availability();
-    if (availability !== "available" && availability !== "close-only") {
-      throw new PolymarketError("blocked", "eligibility is blocked or unknown");
-    }
     if (!options.hasBuilder) {
       throw new PolymarketError(
         "builder-required",

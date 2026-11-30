@@ -793,9 +793,8 @@ never that nothing filled. Cancels
 
 BUY orders — and BUY quotes — are refused (`close-only`) when the gateway reports the app
 `close-only`/`blocked`, when eligibility is unknown, or when the account's own `closed_only` flag
-is set (a failed check fails closed). SELLs, cancels and withdrawals are always allowed. Redeem
-and merge are stricter than SELL: they run under `close-only`, but refuse `blocked` when
-eligibility is blocked **or unknown** — see "Redeem and merge".
+is set (a failed check fails closed). SELLs, cancels, withdrawals, redeem and merge are always
+allowed — exits of the user's own funds are never eligibility-gated.
 
 ### Funding
 
@@ -839,9 +838,9 @@ shows beside it. The ERC-1155 operator approval the adapters/Router need is brac
 same batch (`setApprovalForAll(true)` … ops … `setApprovalForAll(false)`) — but only when the
 chain shows no standing approval; a standing one is left untouched.
 
-Jurisdiction is stricter than SELL: redeem and merge run when availability is `available` or
-`close-only`, and refuse `PolymarketError("blocked")` when blocked **or unknown** — before any
-read.
+Redeem and merge are never eligibility-gated: they are exits of the user's own funds and follow
+the same jurisdiction rule as SELL — they proceed under `close-only`, under `blocked`, and while
+eligibility is unknown.
 
 ### Relayer operations and restart
 

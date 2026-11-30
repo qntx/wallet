@@ -168,7 +168,6 @@ export function createPolymarketProvider(options: PolymarketProviderOptions): Po
     chain,
     relay: relayerOps,
     hasBuilder: options.builder !== undefined,
-    availability: options.availability,
   });
   const tradeBase = createPolymarketTrade({
     l2,

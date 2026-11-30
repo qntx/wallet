@@ -1,10 +1,22 @@
 /**
  * `positions.ts` unit tests over a stubbed typed chain and relay: system detection from balances
- * alone, the resolution gates, merge amount rules, the operator bracket, availability and builder
- * refusals, and the byte shape of the encoded ops.
+ * alone, the resolution gates, merge amount rules, the operator bracket, builder refusals, the byte
+ * shape of the encoded ops, and provider-level proof that exits ignore availability.
  */
+import { mnemonicToAccount } from "viem/accounts";
 import { describe, expect, it } from "vite-plus/test";
 
+import {
+  NONCE_DATA,
+  balanceOfBatchData,
+  collectionIdData,
+  isApprovedForAllData,
+  pausedData,
+  payoutDenominatorData,
+  payoutNumeratorData,
+  positionIdData,
+  word,
+} from "../src/apps/polymarket/abi.ts";
 import type { PolymarketChain } from "../src/apps/polymarket/chain.ts";
 import {
   CONDITIONAL_TOKENS,
@@ -12,10 +24,14 @@ import {
   NEG_RISK_CTF_COLLATERAL_ADAPTER,
   POSITION_MANAGER,
   ROUTER,
+  USDC_E,
 } from "../src/apps/polymarket/constants.ts";
 import { createPolymarketPositions } from "../src/apps/polymarket/positions.ts";
 import type { RelayerCall } from "../src/apps/polymarket/relayer.ts";
+import { derivePolymarketWallets } from "../src/apps/polymarket/wallets.ts";
 import type { AppAvailability, AppGroup } from "../src/apps/spi.ts";
+import { MNEMONIC, pmChainCode, pumpUntil, world } from "./apps-helpers.ts";
+import type { World } from "./apps-helpers.ts";
 
 /** A value that must exist — throws a plain Error, failing the test. */
 const required = <T>(value: T | undefined): T => {
@@ -100,7 +116,6 @@ type Run = { calls: ReadonlyArray<RelayerCall>; kind: string; metadata: string }
 const rig = (
   script: ChainScript,
   opts: {
-    availability?: AppAvailability | undefined;
     builder?: boolean;
   } = {},
 ) => {
@@ -125,9 +140,143 @@ const rig = (
       },
     },
     hasBuilder: opts.builder ?? true,
-    availability: () => ("availability" in opts ? opts.availability : "available"),
   });
   return { positions, runs };
+};
+
+const ZERO32: `0x${string}` = `0x${"0".repeat(64)}`;
+const COLLECTION0: `0x${string}` = `0x${word(11n)}`;
+const COLLECTION1: `0x${string}` = `0x${word(12n)}`;
+const answerWord = (value: bigint): string => `0x${word(value)}`;
+const answerArray = (values: ReadonlyArray<bigint>): string =>
+  `0x${word(32n)}${word(BigInt(values.length))}${values.map(word).join("")}`;
+
+/**
+ * The exact typed-chain calldata of a resolved CTF-standard position: collections 11/12, position
+ * ids 101/102, balances 3 and 5, resolution 1/0, a standing operator approval and wallet nonce 7.
+ */
+const resolvedCtfRpc =
+  (wallet: `0x${string}`) =>
+  (to: string, data: string): string | undefined => {
+    void to;
+    const calldata = data.toLowerCase();
+    if (calldata === NONCE_DATA) {
+      return answerWord(7n);
+    }
+    if (calldata === collectionIdData(ZERO32, CID, 1n)) {
+      return answerWord(11n);
+    }
+    if (calldata === collectionIdData(ZERO32, CID, 2n)) {
+      return answerWord(12n);
+    }
+    if (calldata === positionIdData(USDC_E, COLLECTION0)) {
+      return answerWord(101n);
+    }
+    if (calldata === positionIdData(USDC_E, COLLECTION1)) {
+      return answerWord(102n);
+    }
+    if (calldata === balanceOfBatchData([wallet, wallet], [101n, 102n])) {
+      return answerArray([3_000_000n, 5_000_000n]);
+    }
+    if (calldata.startsWith("0x4e1273f4")) {
+      return answerArray([0n, 0n]);
+    }
+    if (calldata === pausedData(USDC_E)) {
+      return answerWord(0n);
+    }
+    if (calldata === payoutDenominatorData(CID)) {
+      return answerWord(1n);
+    }
+    if (calldata === payoutNumeratorData(CID, 0n)) {
+      return answerWord(1n);
+    }
+    if (calldata === payoutNumeratorData(CID, 1n)) {
+      return answerWord(0n);
+    }
+    if (calldata === isApprovedForAllData(wallet, CTF_COLLATERAL_ADAPTER)) {
+      return answerWord(1n);
+    }
+    return undefined;
+  };
+
+const settledOutcome = async (w: World, outcome: Promise<unknown>): Promise<void> => {
+  let value: unknown;
+  void outcome.then((resolved) => {
+    value = resolved;
+    return undefined;
+  });
+  await pumpUntil(w.timers, () => value !== undefined, 30);
+  expect(value).toStrictEqual({ kind: "ok" });
+};
+
+/**
+ * A provider-level world whose gateway reports `availability` for `polymarket` (omitted entirely
+ * for unknown). The batch must still be built and submitted: redeem and merge are never gated.
+ */
+const availabilityWorld = async (availability: AppAvailability | undefined) => {
+  const signer = mnemonicToAccount(MNEMONIC).address;
+  const { beacon } = derivePolymarketWallets(signer);
+  const deployed = (address: string, type: string): boolean =>
+    type === "WALLET" && address.toLowerCase() === beacon.toLowerCase();
+  const submissions: Array<Record<string, unknown>> = [];
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    await Promise.resolve();
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    if (url.endsWith("/v1/eligibility")) {
+      return Response.json({
+        country: "US",
+        region: null,
+        apps: {
+          hyperliquid: "available",
+          ...(availability === undefined ? {} : { polymarket: availability }),
+        },
+      });
+    }
+    if (url.includes("/deployed")) {
+      const parsed = new URL(url);
+      return Response.json({
+        deployed: deployed(
+          parsed.searchParams.get("address") ?? "",
+          parsed.searchParams.get("type") ?? "",
+        ),
+      });
+    }
+    if (url.endsWith("/submit")) {
+      const body: unknown = JSON.parse(typeof init?.body === "string" ? init.body : "{}");
+      if (typeof body === "object" && body !== null && !Array.isArray(body)) {
+        submissions.push(body as Record<string, unknown>);
+      }
+      return Response.json({
+        transactionID: `relay-tx-${submissions.length}`,
+        state: "STATE_NEW",
+      });
+    }
+    if (url.includes("/transaction")) {
+      const id = new URL(url).searchParams.get("id") ?? "";
+      return Response.json([{ transactionID: id, state: "STATE_CONFIRMED" }]);
+    }
+    return Response.json({}, { status: 404 });
+  };
+  const w = await world(0, {
+    hyperliquid: false,
+    polymarket: {
+      builder: {
+        sign: async () => {
+          await Promise.resolve();
+          return {
+            POLY_BUILDER_API_KEY: "builder-key",
+            POLY_BUILDER_PASSPHRASE: "builder-passphrase",
+            POLY_BUILDER_SIGNATURE: "builder-signature",
+            POLY_BUILDER_TIMESTAMP: "1796003929",
+          };
+        },
+      },
+    },
+    fetch,
+    polyCode: pmChainCode(deployed, signer),
+  });
+  w.poly.call = resolvedCtfRpc(beacon);
+  return { world: w, submissions };
 };
 
 describe("polymarket positions", () => {
@@ -251,20 +400,33 @@ describe("polymarket positions", () => {
     ).rejects.toMatchObject({ category: "invalid-input" });
   });
 
-  it("close-only availability allows redeem; blocked and unknown refuse before any read", async () => {
-    const close = rig(
-      { stdBalances: [1n, 0n], denominator: 1n, numerators: [1n, 0n] },
-      { availability: "close-only" },
-    );
-    await expect(close.positions.redeem(GROUP, { conditionId: CID })).resolves.toBeDefined();
-    const blocked = rig({ stdBalances: [1n, 0n] }, { availability: "blocked" });
-    await expect(blocked.positions.redeem(GROUP, { conditionId: CID })).rejects.toMatchObject({
-      category: "blocked",
-    });
-    const unknown = rig({ stdBalances: [1n, 0n] }, { availability: undefined });
-    await expect(unknown.positions.redeem(GROUP, { conditionId: CID })).rejects.toMatchObject({
-      category: "blocked",
-    });
+  it.each([
+    { availability: "close-only" as const, label: "close-only" },
+    { availability: "blocked" as const, label: "blocked" },
+    { availability: undefined, label: "unknown" },
+  ])("redeem and merge reach the relayer when availability is $label", async ({ availability }) => {
+    const harness = await availabilityWorld(availability);
+    try {
+      const redeem = await harness.world.pm?.trade.redeem(harness.world.group, {
+        conditionId: CID,
+      });
+      expect(redeem?.preview.system).toBe("ctf");
+      await harness.world.approve(required(redeem).requestId);
+      await pumpUntil(harness.world.timers, () => harness.submissions.length === 1, 10);
+      expect(harness.submissions[0]?.["metadata"]).toBe("Redeem positions");
+      await settledOutcome(harness.world, required(redeem).outcome);
+
+      const merge = await harness.world.pm?.trade.merge(harness.world.group, {
+        conditionId: CID,
+      });
+      expect(merge?.preview.shares).toStrictEqual([3_000_000n, 3_000_000n]);
+      await harness.world.approve(required(merge).requestId);
+      await pumpUntil(harness.world.timers, () => harness.submissions.length === 2, 10);
+      expect(harness.submissions[1]?.["metadata"]).toBe("Merge positions");
+      await settledOutcome(harness.world, required(merge).outcome);
+    } finally {
+      await harness.world.destroy();
+    }
   });
 
   it("a missing builder refuses before any read", async () => {

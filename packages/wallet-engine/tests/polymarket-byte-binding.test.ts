@@ -223,7 +223,6 @@ const rig = (script: ChainScript) => {
     chain,
     relay,
     hasBuilder: true,
-    availability: () => "available",
   });
   return { funding, positions, prepared };
 };
