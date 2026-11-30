@@ -27,6 +27,7 @@ import {
   BitcoinChainAdapter,
   EsploraError,
   estimateVsize,
+  dustLimit,
   feeTiers,
   esploraTransactionStatus,
   INPUT_VBYTES,
@@ -34,7 +35,9 @@ import {
 } from "../chains/bitcoin.ts";
 import type { BtcUtxo, Esplora } from "../chains/bitcoin.ts";
 import type { EngineLogger } from "../events.ts";
-import type { NetworkController } from "../networks/controller.ts";
+import { isCustomFeeInput, validateBitcoinCustomFee } from "../fees.ts";
+import type { BitcoinCustomFee, EvmCustomFee } from "../fees.ts";
+import type { Independent, NetworkController } from "../networks/controller.ts";
 import {
   collectChecks,
   exceedsNetworkCap,
@@ -520,6 +523,41 @@ const recheck = async (
 };
 
 /** Per-controller route — the UTXO store is engine state. */
+/**
+ * The custom-rate references: `fee-below-network` against the higher economy estimate of the
+ * endpoints, and the independent `fast` estimate (the primary's when none) for the cap above.
+ */
+const customRateReferences = async (
+  independent: Independent<Esplora>,
+  tiers: ReadonlyArray<{ readonly tier: string; readonly satPerByte: number }>,
+  rate: number,
+  flags: Array<RequestCheckCode | undefined>,
+): Promise<number | undefined> => {
+  let economy = tiers.find((q) => q.tier === "economy")?.satPerByte ?? 1;
+  let independentFast: number | undefined;
+  if (independent.kind === "available") {
+    try {
+      const others = await feeTiers(independent.client);
+      const otherEconomy = others.find((q) => q.tier === "economy")?.satPerByte;
+      if (otherEconomy === undefined) {
+        flags.push("reads-unverified");
+      } else {
+        economy = Math.max(economy, otherEconomy);
+      }
+      independentFast = others.find((q) => q.tier === "fast")?.satPerByte;
+      if (independentFast === undefined) {
+        flags.push("reads-unverified");
+      }
+    } catch {
+      flags.push("reads-unverified");
+    }
+  }
+  if (rate < economy) {
+    flags.push("fee-below-network");
+  }
+  return independentFast ?? tiers.find((q) => q.tier === "fast")?.satPerByte;
+};
+
 export const createBitcoinRoute = (): BitcoinRoute => {
   const bitcoin = new BitcoinChainAdapter();
   const bitcoinUtxos = new BtcUtxoStore();
@@ -683,6 +721,8 @@ export const createBitcoinRoute = (): BitcoinRoute => {
     if (account.kind !== "hd") {
       throw new ChainError("unsupported", "imported keys cannot sign bitcoin transactions");
     }
+    /* A custom fee rate is validated before any network read. */
+    const custom = isCustomFeeInput(fee) ? validateBitcoinCustomFee(fee) : undefined;
     const es = ctx.options.networks.esplora(network);
     const independent = ctx.options.networks.independentEsplora(network);
     const apis = ctx.options.chains;
@@ -731,33 +771,42 @@ export const createBitcoinRoute = (): BitcoinRoute => {
       template === "btc.bip44" ? rawTxOf : undefined,
     );
     const quotes = await feeTiers(es);
-    const quote =
-      quotes.find(
-        (q: { tier: string }) =>
-          q.tier === (fee === "fast" ? "fast" : fee === "slow" ? "slow" : "normal"),
-      ) ?? quotes[1];
-    if (quote === undefined) {
-      throw new Error("no fee quote");
-    }
     const flags: Array<RequestCheckCode | undefined> = [
       independent.kind === "unavailable" ? "reads-unverified" : undefined,
     ];
-    let rate = quote.satPerByte;
+    let rate: number;
     let independentRate: number | undefined;
-    if (independent.kind === "available") {
-      try {
-        const others = await feeTiers(independent.client);
-        independentRate = others.find((q) => q.tier === quote.tier)?.satPerByte;
-        if (independentRate === undefined) {
-          flags.push("reads-unverified");
-        } else {
-          const merged = mergeSatPerByte(quote.satPerByte, independentRate);
-          ({ rate } = merged);
-          flags.push(merged.mismatch ? "fee-mismatch" : undefined);
-        }
-      } catch {
-        flags.push("reads-unverified");
+    if (custom === undefined) {
+      const quote =
+        quotes.find(
+          (q: { tier: string }) =>
+            q.tier === (fee === "fast" ? "fast" : fee === "slow" ? "slow" : "normal"),
+        ) ?? quotes[1];
+      if (quote === undefined) {
+        throw new Error("no fee quote");
       }
+      rate = quote.satPerByte;
+      if (independent.kind === "available") {
+        try {
+          const others = await feeTiers(independent.client);
+          independentRate = others.find((q) => q.tier === quote.tier)?.satPerByte;
+          if (independentRate === undefined) {
+            flags.push("reads-unverified");
+          } else {
+            const merged = mergeSatPerByte(quote.satPerByte, independentRate);
+            ({ rate } = merged);
+            flags.push(merged.mismatch ? "fee-mismatch" : undefined);
+          }
+        } catch {
+          flags.push("reads-unverified");
+        }
+      }
+    } else {
+      /* The custom rate is signed exactly as given: no merge, no fee-mismatch. The references are
+         the higher of the endpoints' economy (144-block) estimates below and the independent
+         `fast` estimate (the primary's when none) above. */
+      rate = custom.satPerVbyte;
+      independentRate = await customRateReferences(independent, quotes, rate, flags);
     }
     // The change pick, the selection and both reservations run with no await between them, so
     // concurrent prepares can take neither the same output nor the same change index. The change
@@ -766,23 +815,76 @@ export const createBitcoinRoute = (): BitcoinRoute => {
     const free = inputs.filter((i) => !isHeld(`${String(i.txid ?? "")}:${String(i.index ?? 0)}`));
     const utxoPolicy = named === undefined ? "default" : "all";
     const chosen = changeAddressOf(built.changeChain, built.mark, changeTaken(ctx));
-    reservedChange.set(requestId, chosen.address);
+    const sweep = amount === "max";
+    /* A sweep takes no change pick: nothing comes back. */
+    if (!sweep) {
+      reservedChange.set(requestId, chosen.address);
+    }
     try {
-      const { psbt: unsigned, inputs: selected } = bitcoin.buildPsbt(
-        free,
-        to,
-        amount,
-        BigInt(rate),
-        chosen.address,
-        net.params,
-        utxoPolicy,
-      );
-      const selectedKeys = new Set(
-        selected.map((i) => `${String(i.txid ?? "")}:${String(i.index ?? 0)}`),
-      );
-      const selectedUtxos = source.filter((u) => selectedKeys.has(`${u.txid}:${u.vout}`));
-      for (const key of selectedKeys) {
-        reserved.set(key, requestId);
+      let unsigned: Uint8Array;
+      let selectedUtxos: BtcUtxo[];
+      let spentInputs: Array<{ nonWitnessUtxo?: unknown }> = [];
+      let sweepAmount = 0;
+      if (sweep) {
+        /* Every free spendable output (or the named coins) in, nothing back: the amount is what
+           the fixed fee leaves. Held outputs stay out — an in-flight spend already owns them. */
+        const swept = source.filter((u) => !isHeld(`${u.txid}:${u.vout}`));
+        if (swept.length === 0) {
+          throw new ChainError("invalid-request", "no spendable output can be swept");
+        }
+        const sweepInputs = bitcoin.toInputs(
+          swept,
+          built.fp,
+          built.pathOf,
+          built.pubkeyOf,
+          built.scriptOf,
+          template,
+          template === "btc.bip44" ? rawTxOf : undefined,
+        );
+        const sweepVsize = estimateVsize(
+          swept.map(() => template),
+          [to],
+          net.params,
+        );
+        const inTotal0 = swept.reduce((a, u) => a + u.value, 0);
+        const sweepFee = Math.ceil(rate * sweepVsize);
+        sweepAmount = inTotal0 - sweepFee;
+        if (sweepAmount < dustLimit(scriptPubKey(to, net.params))) {
+          throw new ChainError(
+            "invalid-request",
+            "the inputs do not cover the fee and the recipient dust limit",
+          );
+        }
+        ({ psbt: unsigned } = bitcoin.buildExactPsbt(
+          sweepInputs,
+          [{ address: to, amount: BigInt(sweepAmount) }],
+          net.params,
+          template,
+        ));
+        spentInputs = [...sweepInputs];
+        selectedUtxos = swept;
+        for (const u of swept) {
+          reserved.set(`${u.txid}:${u.vout}`, requestId);
+        }
+      } else {
+        const built0 = bitcoin.buildPsbt(
+          free,
+          to,
+          amount,
+          BigInt(rate),
+          chosen.address,
+          net.params,
+          utxoPolicy,
+        );
+        unsigned = built0.psbt;
+        spentInputs = [...built0.inputs];
+        const selectedKeys = new Set(
+          built0.inputs.map((i) => `${String(i.txid ?? "")}:${String(i.index ?? 0)}`),
+        );
+        selectedUtxos = source.filter((u) => selectedKeys.has(`${u.txid}:${u.vout}`));
+        for (const key of selectedKeys) {
+          reserved.set(key, requestId);
+        }
       }
       // Segwit v0 inputs prove their amounts through the full previous transaction (bip44 carried
       // it already for selection). Fetch it only for the inputs actually spent and attach it.
@@ -797,23 +899,32 @@ export const createBitcoinRoute = (): BitcoinRoute => {
             throw new Error(`no raw transaction for input ${String(i)}`);
           }
           parsed.updateInput(i, { nonWitnessUtxo: raw });
-          const chosen = selected[i];
-          if (chosen !== undefined) {
-            chosen.nonWitnessUtxo = raw;
+          const spent = spentInputs[i];
+          if (spent !== undefined) {
+            spent.nonWitnessUtxo = raw;
           }
         }
         psbt = parsed.toPSBT(0);
       }
-      psbt = bindChange(psbt, built, chosen.address);
+      if (!sweep) {
+        psbt = bindChange(psbt, built, chosen.address);
+      }
       const txP = Transaction.fromPSBT(psbt);
       /* A change address a never-confirmed entry serves is not own: it decodes as a plain send
-         with the danger warning instead of hiding, and signing demands the acknowledgement. */
+         with the danger warning instead of hiding, and signing demands the acknowledgement. A
+         sweep has no change output at all. */
       const changeScript = hex.encode(scriptPubKey(chosen.address, net.params));
-      const own: BitcoinOwn = {
-        change: new Set(built.confirmed ? [changeScript] : []),
-        unusual: new Map<string, string>(),
-        unconfirmed: new Set(built.confirmed ? [] : [changeScript]),
-      };
+      const own: BitcoinOwn = sweep
+        ? {
+            change: new Set<string>(),
+            unusual: new Map<string, string>(),
+            unconfirmed: new Set<string>(),
+          }
+        : {
+            change: new Set(built.confirmed ? [changeScript] : []),
+            unusual: new Map<string, string>(),
+            unconfirmed: new Set(built.confirmed ? [] : [changeScript]),
+          };
       const request = {
         kind: "bitcoin.psbt" as const,
         network,
@@ -848,8 +959,14 @@ export const createBitcoinRoute = (): BitcoinRoute => {
       const inTotal = selectedUtxos.reduce((a, u) => a + u.value, 0);
       const outTotal = outValues.reduce((a, o) => a + o.value, 0);
       const id0 = newId(ctx.options.random);
-      const tier: "fast" | "normal" | "slow" =
-        fee === "fast" ? "fast" : fee === "slow" ? "slow" : "normal";
+      const tier: "fast" | "normal" | "slow" | "custom" =
+        custom === undefined
+          ? fee === "fast"
+            ? "fast"
+            : fee === "slow"
+              ? "slow"
+              : "normal"
+          : "custom";
       const record = {
         inputs: selectedUtxos.map((u) => ({
           txid: u.txid,
@@ -864,6 +981,7 @@ export const createBitcoinRoute = (): BitcoinRoute => {
         template,
         groupIndex: account.groupIndex,
         tier,
+        ...(sweep ? { sweep: true as const } : {}),
       };
       if (independentRate !== undefined) {
         flags.push(
@@ -872,7 +990,11 @@ export const createBitcoinRoute = (): BitcoinRoute => {
             : undefined,
         );
       }
-      flags.push(feeReachesAmount(BigInt(record.fee), amount) ? "fee-exceeds-amount" : undefined);
+      flags.push(
+        feeReachesAmount(BigInt(record.fee), sweep ? BigInt(sweepAmount) : amount)
+          ? "fee-exceeds-amount"
+          : undefined,
+      );
 
       const submit = async (
         verify: SendParams["verify"],
@@ -929,6 +1051,44 @@ export const createBitcoinRoute = (): BitcoinRoute => {
         intent,
         checks: collectChecks(flags),
         staleReason: () => undefined,
+        ...(sweep
+          ? {
+              maxChanged: async (): Promise<boolean> => {
+                /* The sweep's amount is fixed by its input set and the fixed rate — what can move
+                   is the set itself: a new output reaching the account, one spent or frozen since,
+                   or a named input no longer available. Outputs this request itself holds count
+                   as free — they are the swept ones. */
+                const fresh = await accountContext(
+                  ctx,
+                  { walletId: account.walletId, groupIndex: account.groupIndex, template },
+                  network,
+                  new Set(bitcoinFrozen.frozenOf(accountKey)),
+                );
+                // oxlint-disable-next-line unicorn/consistent-function-scoping -- it closes over the build's reservations and request id
+                const freeNow = (u: { readonly txid: string; readonly vout: number }): boolean => {
+                  const key = `${u.txid}:${u.vout}`;
+                  const holder = reserved.get(key);
+                  if (holder === requestId) {
+                    return true;
+                  }
+                  return !isHeld(key);
+                };
+                if (named !== undefined) {
+                  return source.some(
+                    (u) =>
+                      !fresh.candidates.some((c) => c.txid === u.txid && c.vout === u.vout) ||
+                      !freeNow(u),
+                  );
+                }
+                const now = fresh.spendable
+                  .filter(freeNow)
+                  .map((u) => `${u.txid}:${u.vout}`)
+                  .sort();
+                const then = selectedUtxos.map((u) => `${u.txid}:${u.vout}`).sort();
+                return now.length !== then.length || now.some((key, i) => key !== then[i]);
+              },
+            }
+          : {}),
         submit,
         release: () => {
           releaseReservation(requestId);
@@ -1069,11 +1229,14 @@ export const createBitcoinRoute = (): BitcoinRoute => {
     old: TrackedTransaction,
     mode: "speed-up" | "cancel",
     requestId: string,
+    fee?: BitcoinCustomFee | EvmCustomFee,
   ): Promise<PreparedRequest> => {
     const { btc } = old;
     if (btc === undefined) {
       throw new Error("this transaction carries no build record");
     }
+    /* A custom replacement rate is validated before any network read. */
+    const custom = isCustomFeeInput(fee) ? validateBitcoinCustomFee(fee) : undefined;
     const es = ctx.options.networks.esplora(old.network);
     const independent = ctx.options.networks.independentEsplora(old.network);
     const account = {
@@ -1087,13 +1250,23 @@ export const createBitcoinRoute = (): BitcoinRoute => {
     );
     const built = await accountContext(ctx, account, old.network, frozen);
     const tiers = await feeTiers(es);
-    const tierQuote = tiers.find((t) => t.tier === btc.tier) ?? tiers[1];
+    // A custom-fee original carries no tier: its replacement without a fee quotes `fast`.
+    const tierQuote =
+      btc.tier === "custom"
+        ? (tiers.find((t) => t.tier === "fast") ?? tiers[1])
+        : (tiers.find((t) => t.tier === btc.tier) ?? tiers[1]);
     let rate = tierQuote === undefined ? 1 : tierQuote.satPerByte;
     const flags: Array<RequestCheckCode | undefined> = [
       independent.kind === "unavailable" ? "reads-unverified" : undefined,
     ];
     let independentRate: number | undefined;
-    if (independent.kind === "available") {
+    if (custom !== undefined) {
+      /* Signed exactly as given: no merge, no fee-mismatch. The references are the higher of the
+         endpoints' economy estimates below and the independent `fast` estimate (the primary's when
+         none) above — the same checks the custom send path runs. */
+      rate = custom.satPerVbyte;
+      independentRate = await customRateReferences(independent, tiers, rate, flags);
+    } else if (independent.kind === "available") {
       try {
         const others = await feeTiers(independent.client);
         independentRate = others.find((q) => q.tier === tierQuote?.tier)?.satPerByte;
@@ -1111,6 +1284,7 @@ export const createBitcoinRoute = (): BitcoinRoute => {
     const net = bitcoinNetwork(old.network);
     // BIP-125 rule 4 prices the replacement's own estimated size — every extra input raises the
     // floor — applied after the quote merge so a low quote cannot push the replacement under it.
+    // A custom rate under the floor is refused instead of silently raised.
     const feeFor = (
       numInputs: number,
       outs: ReadonlyArray<{ readonly address: string }>,
@@ -1120,7 +1294,15 @@ export const createBitcoinRoute = (): BitcoinRoute => {
         outs.map((o) => o.address),
         net.params,
       );
-      return Math.max(btc.fee + vsize, Math.ceil(vsize * rate));
+      const floor = btc.fee + vsize;
+      const priced = Math.ceil(vsize * rate);
+      if (custom !== undefined && floor > priced) {
+        throw new ChainError(
+          "invalid-request",
+          `the custom rate is below the replacement floor of ${String(Math.ceil(floor / vsize))} sat/vB`,
+        );
+      }
+      return Math.max(floor, priced);
     };
     // The replacement pays its change back to the parent's own output, or — a parent with none —
     // to a fresh pick under the change rule, held for the request's life like the extra inputs it
@@ -1157,6 +1339,23 @@ export const createBitcoinRoute = (): BitcoinRoute => {
           throw new Error("the inputs cannot pay the cancel fee");
         }
         outputs = [{ address: changeAddr, amount: BigInt(inTotal - newFee) }];
+      } else if (btc.sweep === true) {
+        /* A sweep speed-up cannot add inputs or a change output — it has neither — so the single
+           payee output absorbs the fee rise: what the inputs leave after the new fee, refused
+           when that drops below dust. */
+        const [target] = payee;
+        if (target === undefined) {
+          throw new Error("a sweep carries exactly one payee output");
+        }
+        newFee = feeFor(btc.inputs.length, [target]);
+        const payeeValue = inTotal - newFee;
+        if (payeeValue < dust) {
+          throw new ChainError(
+            "invalid-request",
+            "the speed-up fee leaves the payee output below dust",
+          );
+        }
+        outputs = [{ address: target.address, amount: BigInt(payeeValue) }];
       } else {
         for (;;) {
           const numInputs = btc.inputs.length + extraUtxos.length;
@@ -1229,6 +1428,8 @@ export const createBitcoinRoute = (): BitcoinRoute => {
         btc.template,
       );
       const psbt = bindChange(exact, built, changeAddr);
+      const recordTier: NonNullable<TrackedTransaction["btc"]>["tier"] =
+        custom === undefined ? (btc.tier === "custom" ? "fast" : btc.tier) : "custom";
       const record = {
         inputs: [
           ...btc.inputs,
@@ -1249,7 +1450,7 @@ export const createBitcoinRoute = (): BitcoinRoute => {
         feeRate: Math.ceil(newFee / vsize),
         template: btc.template,
         groupIndex: btc.groupIndex,
-        tier: btc.tier,
+        tier: recordTier,
       };
       if (independentRate !== undefined) {
         flags.push(
@@ -1926,6 +2127,7 @@ export type BitcoinRoute = {
     old: TrackedTransaction,
     mode: "speed-up" | "cancel",
     requestId: string,
+    fee?: BitcoinCustomFee | EvmCustomFee,
   ) => Promise<PreparedRequest>;
   readonly unlock: (store: EngineStore, logger: EngineLogger) => Promise<void>;
   readonly lock: () => void;

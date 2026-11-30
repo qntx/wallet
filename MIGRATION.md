@@ -3,8 +3,8 @@
 This guide covers every change a host of `@qntx/wallet`, `@qntx/wallet-engine`,
 `@qntx/wallet-native` and `@qntx/wallet-worker` has to act on between the 0.13.0 release and the
 release after 0.15.0: §1–§35 cover 0.13.0 → 0.14.0, §36–§37 cover 0.14.0 → 0.14.1, §38–§42 cover
-0.14.1 → 0.15.0, and §43–§49 cover 0.15.0 → the next release. A 0.15.0 host acts on §43–§49 only,
-a 0.14.1 host on §38–§49, a 0.14.0 host on §36–§49, and a 0.13.0 host on every section.
+0.14.1 → 0.15.0, and §43–§51 cover 0.15.0 → the next release. A 0.15.0 host acts on §43–§51 only,
+a 0.14.1 host on §38–§51, a 0.14.0 host on §36–§51, and a 0.13.0 host on every section.
 [CHANGELOG.md](CHANGELOG.md) lists every change; this file only lists what needs host work,
 grouped by task.
 
@@ -3836,7 +3836,177 @@ export function feeOf(quote: JupiterSwapQuote): { amount: bigint; token: string 
 }
 ```
 
-## 49. SLIP-39 wallets and backup envelope v4
+## 49. Maximum amounts and `AmountChangedError`
+
+For a host upgrading from 0.15.0:
+
+1. **`amount` widens to `bigint | "max"`.** `SendParams.amount`/`PrepareParams.amount` are
+   `bigint | "max"`, `PayParams.amountSats` is `number | "max"`, `PayParams.token.amount` is
+   `bigint | "max"` and `SparkDepositInput.amountSats` is `number | "max"`. Nothing changes for a
+   host that only ever passes amounts in; a host that reads these fields back — a confirmation
+   screen rendering the input, a spending-limit tally — must narrow the `"max"` case. The resolved
+   amount is what the prepared request's intent shows (`display.outflows`), never the input.
+   `"max"` is refused at `prepare` when the input carries a dApp origin, so no dApp-facing input
+   validation of the host's own can produce one.
+2. **Approval can throw `AmountChangedError`.** Approving a `"max"` request re-reads the balance
+   behind it; when the maximum moved since the review, the request is rebuilt under the same id,
+   returns to `awaiting-approval` with the new amount in its display and `approve` throws
+   `AmountChangedError`. Handle it exactly like a changed simulation: re-read the request, confirm
+   the new amount and approve again — the user has never approved the rebuilt bytes. A rebuild
+   that fails ends the request `failed` with its reason.
+3. **What a maximum means per chain.** EVM keeps the refunded headroom of the fee ceiling by
+   protocol; Bitcoin sweeps every free spendable output into a single output (no change), coin
+   control through `inputs` as with a fixed send; Solana drains the fee payer to zero unless token
+   or stake accounts depend on it — then it keeps the rent-exempt minimum plus one signature fee —
+   and refuses a recipient whose account does not exist below its rent-exempt minimum; TRON sends
+   the liquid balance minus the expected burn; Spark sends the balance, or the balance minus the
+   converged exit quote on the `bitcoin` option. Lightning, LNURL and spark-invoice payments
+   refuse `"max"`, and every account-model chain refuses while an earlier transaction from the
+   same account is unconfirmed.
+
+[`tests/migration/send-max-custom-fee.ts`](tests/migration/send-max-custom-fee.ts):
+
+```ts
+import type { VerifyFactor } from "@qntx/wallet";
+import type {
+  PendingRequest,
+  PrepareParams,
+  RequestAcknowledgement,
+  SendParams,
+  TrackedTransaction,
+  WalletEngine,
+} from "@qntx/wallet-engine";
+import { AmountChangedError, requiredAcknowledgement } from "@qntx/wallet-engine";
+
+/**
+ * `amount` is `bigint | "max"` on a send (`PayParams.amountSats`, `PayParams.token.amount` and
+ * `SparkDepositInput.amountSats` widen the same way). Host arithmetic on the input must narrow
+ * first — the resolved amount of a `"max"` build is what the prepared request's intent shows, never
+ * the input.
+ */
+export const inputAmountBefore = (params: PrepareParams): void => {
+  // oxlint-disable typescript/no-unsafe-assignment -- demonstrates the 0.15.0 narrowing
+  // @ts-expect-error -- `amount` is `bigint | "max"`; narrow it before arithmetic
+  const total: bigint = params.amount + 1n;
+  // oxlint-enable typescript/no-unsafe-assignment
+  void total;
+};
+
+/** The exact upper bound a `"max"` input resolves against, or `undefined` for a fixed amount. */
+export const amountCeiling = (params: PrepareParams): bigint | "max" => params.amount;
+
+/** A wallet-origin send may sweep everything; a dApp-origin one is refused at `prepare`. */
+export const sweepInput = (params: Omit<SendParams, "amount" | "verify">): PrepareParams => ({
+  ...params,
+  amount: "max",
+});
+
+/**
+ * Custom fees: `{ maxFeePerGas, maxPriorityFeePerGas }` on eip1559 networks, `{ gasPrice }` on
+ * legacy ones (the wrong shape is refused), `{ satPerVbyte }` on Bitcoin. The custom value signs
+ * exactly as given, so `fee-below-network` and `fee-above-network` are checks the approval screen
+ * must show and the user must acknowledge — they are part of `requiredAcknowledgement(request)`.
+ */
+export const customFeeInput = (
+  params: Omit<SendParams, "amount" | "fee" | "verify">,
+  amount: bigint,
+): PrepareParams => ({
+  ...params,
+  amount,
+  fee: { maxFeePerGas: 30_000_000_000n, maxPriorityFeePerGas: 1_500_000_000n },
+});
+
+/** The same send with a Bitcoin custom fee rate, an integer 1 … 10 000 sat/vB. */
+export const customRateInput = (
+  params: Omit<SendParams, "amount" | "fee" | "verify">,
+  amount: bigint,
+): PrepareParams => ({
+  ...params,
+  amount,
+  fee: { satPerVbyte: 5 },
+});
+
+/**
+ * Approving a `"max"` request re-reads the balance behind it: when the maximum moved since the
+ * review, `approve` rebuilds the request under the same id, puts it back at `awaiting-approval`
+ * with the new amount in its display and throws `AmountChangedError`. The host treats it exactly
+ * like a changed simulation — re-read the request, confirm the new amount and approve again.
+ */
+export async function approveSend(
+  engine: WalletEngine,
+  request: PendingRequest,
+  verify: VerifyFactor,
+  confirm: (request: PendingRequest, shown: RequestAcknowledgement) => Promise<boolean>,
+): Promise<string | undefined> {
+  let current: PendingRequest | undefined = request;
+  for (;;) {
+    if (current === undefined) {
+      return undefined;
+    }
+    const shown = requiredAcknowledgement(current);
+    // oxlint-disable-next-line eslint/no-await-in-loop -- one confirmation per rebuilt review
+    if (!(await confirm(current, shown))) {
+      engine.requests.reject(current.id);
+      return undefined;
+    }
+    try {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- retried only after a new confirmation
+      const tx = await engine.requests.approve(current.id, "send", {
+        verify,
+        acknowledged: shown,
+      });
+      return tx.id;
+    } catch (error) {
+      if (error instanceof AmountChangedError) {
+        current = engine.requests.getState().requests[current.id];
+        continue;
+      }
+      throw error;
+    }
+  }
+}
+
+/**
+ * A tracked Bitcoin send of a custom fee records `tier: "custom"` (a speed-up without `fee` quotes
+ * the `fast` tier for it), and a sweep records `sweep: true` — its speed-up lowers the single payee
+ * output instead of the change. Hosts decoding rows of the engine store must narrow both before
+ * rendering fee or change details.
+ */
+export const bitcoinFeeLabel = (tx: TrackedTransaction): string | undefined => {
+  const { btc } = tx;
+  if (btc === undefined) {
+    return undefined;
+  }
+  if (btc.tier === "custom") {
+    return btc.sweep === true ? "custom sweep" : "custom";
+  }
+  return btc.tier;
+};
+```
+
+## 50. Custom fees
+
+For a host upgrading from 0.15.0:
+
+1. **`SendParams.fee` widens** from the tier union to `EvmFee | SolanaFeeTier | BitcoinFee`:
+   `{ maxFeePerGas, maxPriorityFeePerGas }` on eip1559 networks, `{ gasPrice }` on legacy ones
+   (`1 … 2²⁵⁶−1` wei, priority at most the cap), `{ satPerVbyte }` (an integer `1 … 10 000`) on
+   Bitcoin. The wrong shape for the network, a fraction and every out-of-range value are refused
+   `invalid-request` before any network read. Solana and TRON refuse a custom fee object — their
+   inputs still take the tier alone. Speed-up/cancel accept an optional custom `fee`: each field
+   must reach the replacement floor of the original transaction or the request is refused.
+2. **Two new checks the approval screen must render.** `fee-below-network` fires when the custom
+   price cannot be mined now (under the next base fee on eip1559, under the node's `eth_gasPrice`
+   on legacy, under the economy estimate on Bitcoin) and `fee-above-network` when it passes twice
+   the independent `fast` quote. Both are checks, so they join `requiredAcknowledgement(request)`:
+   a host that maps check codes to user-facing text must add `fee-below-network` or approval is
+   impossible — `approve` throws `AcknowledgementRequiredError` for the unacknowledged code.
+3. **The Bitcoin record changes shape.** A custom-fee send records `tier: "custom"` and a sweep
+   records `sweep: true` on `TrackedTransaction.btc`. This build reads both; an older build drops
+   such a record's rebuild data on decode — pre-1.0 the engine store format can change incompatibly
+   — so a user must not downgrade with an unconfirmed custom-fee send or sweep in flight.
+
+## 51. SLIP-39 wallets and backup envelope v4
 
 For a host upgrading from 0.15.0 to the next release:
 
