@@ -39,8 +39,8 @@ import {
 import { STAKE_ACCOUNT_BYTES, SolanaChainAdapter } from "../chains/solana.ts";
 import type { SolanaIntent, SolanaUnsignedTransaction } from "../chains/solana.ts";
 import { NftTransferError } from "../errors.ts";
-import { RISK_SCAN_TRANSACTION_MAX_BYTES } from "../gateway/contract/index.ts";
 import { SOLANA_MAINNET } from "../gateway/contract/quotes.ts";
+import { RISK_SCAN_TRANSACTION_MAX_BYTES } from "../gateway/contract/risk-scan-limits.ts";
 import type { Independent, PinnedSolanaRpc, SolanaRpc } from "../networks/controller.ts";
 import type { NetworkInfo } from "../networks/registry.ts";
 import {

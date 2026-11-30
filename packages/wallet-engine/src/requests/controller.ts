@@ -28,7 +28,7 @@ import type { SparkAccountRef } from "@qntx/wallet/protocol";
 
 import type { AddressBookController } from "../addresses/controller.ts";
 import { normalizeAddress } from "../addresses/normalize.ts";
-import { SolanaChainAdapter } from "../chains/solana.ts";
+import { unsignedSolanaWire } from "../chains/solana-wire.ts";
 import type { TronFeeQuote } from "../chains/tron.ts";
 import type { SignInFields } from "../connect/siws.ts";
 import { utf8Text } from "../connect/text.ts";
@@ -36,7 +36,7 @@ import { Controller } from "../controller.ts";
 import { TOKEN_SYMBOL_MAX, isAscii, safeDecimals, safeDisplayText } from "../display.ts";
 import { errorMessage } from "../errors.ts";
 import type { EngineLogger } from "../events.ts";
-import { RISK_SCAN_TRANSACTION_MAX_BYTES } from "../gateway/contract/index.ts";
+import { RISK_SCAN_TRANSACTION_MAX_BYTES } from "../gateway/contract/risk-scan-limits.ts";
 import { networkById } from "../networks/registry.ts";
 import { feeCheck } from "../payments/action.ts";
 import type { PreparedSparkAction, SparkDisplay, SparkResult } from "../payments/action.ts";
@@ -810,11 +810,9 @@ const OPAQUE_INTENT: Pick<DisplayIntent, "outflows" | "verifiability"> = {
   verifiability: "opaque",
 };
 
-const solanaScanAdapter = new SolanaChainAdapter();
-
 /** A single Solana message as the scan subject; a wire the contract cannot carry is unsupported. */
 const solanaScanSubject = (message: Uint8Array): RiskScanSubject | "unsupported" => {
-  const wire = solanaScanAdapter.wireBytes(message);
+  const wire = unsignedSolanaWire(message);
   const [feePayer] = parseCompiledMessage(message).staticAccounts;
   return wire.length > RISK_SCAN_TRANSACTION_MAX_BYTES || feePayer === undefined
     ? "unsupported"

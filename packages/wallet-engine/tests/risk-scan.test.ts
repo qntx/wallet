@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { addServiceRisk, gatewayRiskScan, scanRisk } from "../src/requests/risk-scan.ts";
+import { gatewayRiskScan } from "../src/requests/risk-scan-gateway.ts";
+import { addServiceRisk, scanRisk } from "../src/requests/risk-scan.ts";
 import type { RiskScanOutcome } from "../src/requests/risk-scan.ts";
 import type { RiskFinding } from "../src/requests/risk.ts";
 

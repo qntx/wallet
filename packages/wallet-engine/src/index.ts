@@ -161,12 +161,8 @@ export type {
 } from "./requests/controller.ts";
 export { dappUrl, miniAppKey, walletConnectKey } from "./requests/types.ts";
 export type { AssetChange, SimulationOutcome } from "./requests/simulation.ts";
-export {
-  scanRisk,
-  addServiceRisk,
-  gatewayRiskScan,
-  RISK_SCAN_TIMEOUT_MS,
-} from "./requests/risk-scan.ts";
+export { scanRisk, addServiceRisk } from "./requests/risk-scan.ts";
+export { gatewayRiskScan, RISK_SCAN_TIMEOUT_MS } from "./requests/risk-scan-gateway.ts";
 export type { RiskScanOutcome, RiskScanSubject } from "./requests/risk-scan.ts";
 export type {
   AccountRef,

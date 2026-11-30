@@ -28,7 +28,7 @@ import {
   REQUEST_TTL_MS,
   RequestController,
 } from "../src/requests/controller.ts";
-import { gatewayRiskScan } from "../src/requests/risk-scan.ts";
+import { gatewayRiskScan } from "../src/requests/risk-scan-gateway.ts";
 import type { RiskScanSubject } from "../src/requests/risk-scan.ts";
 import { isRequestOrigin, OriginBusyError, SignInOriginError } from "../src/requests/types.ts";
 import type { SparkController } from "../src/spark/controller.ts";

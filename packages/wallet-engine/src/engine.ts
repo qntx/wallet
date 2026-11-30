@@ -66,7 +66,7 @@ import type { Holding } from "./prices/holdings.ts";
 import { valueHoldings } from "./prices/valuation.ts";
 import type { Valuation } from "./prices/valuation.ts";
 import { RequestController } from "./requests/controller.ts";
-import { gatewayRiskScan } from "./requests/risk-scan.ts";
+import { gatewayRiskScan } from "./requests/risk-scan-gateway.ts";
 import { knownAddresses } from "./requests/risk.ts";
 import { SignersController } from "./signers/controller.ts";
 import { SparkController } from "./spark/controller.ts";
