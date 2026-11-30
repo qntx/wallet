@@ -30,6 +30,17 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   platform bounds for every locale and the per-locale glossary (`locales/glossary.json`).
   `vectors/prompts/locales.json` snapshots every prompt in every locale.
 
+### Fixed
+
+- `@qntx/wallet-engine`: incoming Spark transfers that arrive during a stream reconnect or between
+  the catch-up and the subscription are now claimed; failed catch-up claims retry with capped
+  backoff, and the balance is re-read every 60 seconds while the stream is open.
+- `@qntx/wallet-engine`: Esplora GETs retry transient failures with bounded backoff across the
+  endpoint pass; broadcasts are never retried because their outcome may already be committed.
+  A 429 pauses the whole client with a 1–8 s exponential cooldown, honouring Retry-After.
+- `@qntx/wallet-engine`: `planUnilateralExit` reads each L1 transaction once per call instead of
+  once per leaf when exit chains share ancestors.
+
 ## [0.15.0] - 2026-11-30
 
 An unreadable vault, backup or engine store now says which way it is out of date — `older`
