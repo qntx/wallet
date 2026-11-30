@@ -87,7 +87,7 @@ type AssetFlow = {
 };
 
 // @public
-type BlindReason = "message-bytes" | "typed-data-commitment" | "typed-data-variant" | "typed-data-oversize" | "token-function" | "account-code" | "safe-delegatecall" | "safe-refund-unbounded" | "core-instruction" | "program-authority" | "lookup-table-account" | "tron-contract" | "tron-field" | "tron-permission-update" | "cctp-destination" | "fiat24-function" | "fiat24-session-grant";
+type BlindReason = "message-bytes" | "typed-data-commitment" | "typed-data-variant" | "typed-data-oversize" | "token-function" | "account-code" | "safe-delegatecall" | "safe-refund-unbounded" | "core-instruction" | "program-authority" | "lookup-table-account" | "tron-contract" | "tron-field" | "tron-permission-update" | "cctp-destination" | "fiat24-function" | "fiat24-session-grant" | "polymarket-function";
 
 // @public (undocumented)
 export const BUILT_IN_NETWORKS: ReadonlyArray<NetworkMeta>;
@@ -123,6 +123,7 @@ type DisplayIntent = {
         readonly maxFee: AssetAmount;
     };
     readonly fiat24?: Fiat24Action;
+    readonly polymarket?: PolymarketCall;
     readonly warnings: ReadonlyArray<IntentWarning>;
     readonly message?: MessageContent;
     readonly verifiability: Verifiability;
@@ -332,6 +333,27 @@ type OffchainOrder = {
     readonly partialFill: boolean;
     readonly allowedSender?: string;
     readonly exclusiveFiller?: string;
+};
+
+// @public
+type PolymarketCall = {
+    readonly kind: "wrap" | "unwrap";
+    readonly receive: AssetAmount;
+    readonly to: string;
+    readonly recipient: "self" | "signer" | "other";
+} | {
+    readonly kind: "redeem";
+    readonly system: "ctf" | "v2";
+    readonly negRisk: boolean;
+    readonly conditionId: string;
+    readonly outcomes: ReadonlyArray<0 | 1>;
+    readonly shares?: string;
+} | {
+    readonly kind: "merge";
+    readonly system: "ctf" | "v2";
+    readonly negRisk: boolean;
+    readonly conditionId: string;
+    readonly amount: string;
 };
 
 // @public

@@ -3080,8 +3080,8 @@
     },
     {
       "en": {
-        "codePoints": 389,
-        "description": "Network: Polygon\nPolymarket deposit wallet 0x3000000000000000000000000000000000000003, batch 7, valid until 2027-01-15 08:00 (UTC)\nAllow 0xE111180000d2663C0091e4f400237545B87B996B to spend 25000000 base units of unverified token 0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB\nAllow 0xE111180000d2663C0091e4f400237545B87B996B to transfer all tokens of 0x4D97DCd97eC945f40cF65F87097ACe5EA0476045",
+        "codePoints": 314,
+        "description": "Network: Polygon\nPolymarket deposit wallet 0x3000000000000000000000000000000000000003, batch 7, valid until 2027-01-15 08:00 (UTC)\nAllow 0xE111180000d2663C0091e4f400237545B87B996B to spend 25 pUSD\nAllow 0xE111180000d2663C0091e4f400237545B87B996B to transfer all tokens of 0x4D97DCd97eC945f40cF65F87097ACe5EA0476045",
         "fits": {
           "android": true,
           "ios": true
@@ -3089,8 +3089,8 @@
         "title": "Confirm batch"
       },
       "es": {
-        "codePoints": 400,
-        "description": "Red: Polygon\nBilletera de depósito Polymarket 0x3000000000000000000000000000000000000003: lote 7, vence 2027-01-15 08:00 (UTC)\nPermitir que 0xE111180000d2663C0091e4f400237545B87B996B gaste 25000000 unidades base de token no verificado 0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB\nPermitir a 0xE111180000d2663C0091e4f400237545B87B996B mover todos los tokens de 0x4D97DCd97eC945f40cF65F87097ACe5EA0476045",
+        "codePoints": 319,
+        "description": "Red: Polygon\nBilletera de depósito Polymarket 0x3000000000000000000000000000000000000003: lote 7, vence 2027-01-15 08:00 (UTC)\nPermitir que 0xE111180000d2663C0091e4f400237545B87B996B gaste 25 pUSD\nPermitir a 0xE111180000d2663C0091e4f400237545B87B996B mover todos los tokens de 0x4D97DCd97eC945f40cF65F87097ACe5EA0476045",
         "fits": {
           "android": true,
           "ios": true
@@ -3098,8 +3098,8 @@
         "title": "Confirmar lote"
       },
       "ja": {
-        "codePoints": 328,
-        "description": "ネットワーク：Polygon\nPolymarket 入金ウォレット 0x3000000000000000000000000000000000000003、バッチ 7、2027-01-15 08:00（UTC）まで有効\n0xE111180000d2663C0091e4f400237545B87B996B に 未検証トークン 0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB の 25000000 基本単位 の使用を承認\n0xE111180000d2663C0091e4f400237545B87B996B に 0x4D97DCd97eC945f40cF65F87097ACe5EA0476045 の全トークンの移動を承認",
+        "codePoints": 269,
+        "description": "ネットワーク：Polygon\nPolymarket 入金ウォレット 0x3000000000000000000000000000000000000003、バッチ 7、2027-01-15 08:00（UTC）まで有効\n0xE111180000d2663C0091e4f400237545B87B996B に 25 pUSD の使用を承認\n0xE111180000d2663C0091e4f400237545B87B996B に 0x4D97DCd97eC945f40cF65F87097ACe5EA0476045 の全トークンの移動を承認",
         "fits": {
           "android": true,
           "ios": true
@@ -3107,8 +3107,8 @@
         "title": "一括トランザクションの確認"
       },
       "ko": {
-        "codePoints": 329,
-        "description": "네트워크: Polygon\nPolymarket 입금 지갑 0x3000000000000000000000000000000000000003, 배치 7, 2027-01-15 08:00(UTC)까지 유효\n0xE111180000d2663C0091e4f400237545B87B996B에게 검증되지 않은 토큰 0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB의 25000000 기본 단위 지출 승인\n0xE111180000d2663C0091e4f400237545B87B996B에게 0x4D97DCd97eC945f40cF65F87097ACe5EA0476045의 모든 토큰 이동 승인",
+        "codePoints": 267,
+        "description": "네트워크: Polygon\nPolymarket 입금 지갑 0x3000000000000000000000000000000000000003, 배치 7, 2027-01-15 08:00(UTC)까지 유효\n0xE111180000d2663C0091e4f400237545B87B996B에게 25 pUSD 지출 승인\n0xE111180000d2663C0091e4f400237545B87B996B에게 0x4D97DCd97eC945f40cF65F87097ACe5EA0476045의 모든 토큰 이동 승인",
         "fits": {
           "android": true,
           "ios": true
@@ -3117,8 +3117,8 @@
       },
       "source": "signing-classes.json#Polymarket deposit-wallet batch approvals (EIP-712)",
       "zh-Hans": {
-        "codePoints": 317,
-        "description": "网络：Polygon\nPolymarket 存款钱包 0x3000000000000000000000000000000000000003 的第 7 批调用，有效期至 2027-01-15 08:00（UTC）\n授权 0xE111180000d2663C0091e4f400237545B87B996B 使用 25000000 个最小单位（未验证代币 0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB）\n授权 0xE111180000d2663C0091e4f400237545B87B996B 转走 0x4D97DCd97eC945f40cF65F87097ACe5EA0476045 的全部代币",
+        "codePoints": 260,
+        "description": "网络：Polygon\nPolymarket 存款钱包 0x3000000000000000000000000000000000000003 的第 7 批调用，有效期至 2027-01-15 08:00（UTC）\n授权 0xE111180000d2663C0091e4f400237545B87B996B 使用 25 pUSD\n授权 0xE111180000d2663C0091e4f400237545B87B996B 转走 0x4D97DCd97eC945f40cF65F87097ACe5EA0476045 的全部代币",
         "fits": {
           "android": true,
           "ios": true
@@ -3126,8 +3126,8 @@
         "title": "确认批量交易"
       },
       "zh-Hant": {
-        "codePoints": 317,
-        "description": "網路：Polygon\nPolymarket 存款錢包 0x3000000000000000000000000000000000000003 的第 7 批呼叫，有效期至 2027-01-15 08:00（UTC）\n授權 0xE111180000d2663C0091e4f400237545B87B996B 使用 25000000 個最小單位（未驗證代幣 0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB）\n授權 0xE111180000d2663C0091e4f400237545B87B996B 轉走 0x4D97DCd97eC945f40cF65F87097ACe5EA0476045 的全部代幣",
+        "codePoints": 260,
+        "description": "網路：Polygon\nPolymarket 存款錢包 0x3000000000000000000000000000000000000003 的第 7 批呼叫，有效期至 2027-01-15 08:00（UTC）\n授權 0xE111180000d2663C0091e4f400237545B87B996B 使用 25 pUSD\n授權 0xE111180000d2663C0091e4f400237545B87B996B 轉走 0x4D97DCd97eC945f40cF65F87097ACe5EA0476045 的全部代幣",
         "fits": {
           "android": true,
           "ios": true
@@ -10316,6 +10316,519 @@
         },
         "title": "授權存取 Fiat24 帳戶"
       }
+    },
+    {
+      "en": {
+        "codePoints": 189,
+        "description": "Network: Polygon\nPolymarket deposit wallet 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50, batch 7, valid until 2026-11-30 02:08 (UTC)\nSend 25 pUSD to 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "Confirm batch"
+      },
+      "es": {
+        "codePoints": 186,
+        "description": "Red: Polygon\nBilletera de depósito Polymarket 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50: lote 7, vence 2026-11-30 02:08 (UTC)\nEnviar 25 pUSD a 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "Confirmar lote"
+      },
+      "ja": {
+        "codePoints": 165,
+        "description": "ネットワーク：Polygon\nPolymarket 入金ウォレット 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50、バッチ 7、2026-11-30 02:08（UTC）まで有効\n25 pUSD を 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266 に送金",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "一括トランザクションの確認"
+      },
+      "ko": {
+        "codePoints": 162,
+        "description": "네트워크: Polygon\nPolymarket 입금 지갑 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50, 배치 7, 2026-11-30 02:08(UTC)까지 유효\n0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266에 25 pUSD 전송",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "일괄 거래 확인"
+      },
+      "source": "polymarket-calls.json#withdraw-pusd",
+      "zh-Hans": {
+        "codePoints": 161,
+        "description": "网络：Polygon\nPolymarket 存款钱包 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50 的第 7 批调用，有效期至 2026-11-30 02:08（UTC）\n发送 25 pUSD 到 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "确认批量交易"
+      },
+      "zh-Hant": {
+        "codePoints": 161,
+        "description": "網路：Polygon\nPolymarket 存款錢包 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50 的第 7 批呼叫，有效期至 2026-11-30 02:08（UTC）\n傳送 25 pUSD 到 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "確認批次交易"
+      }
+    },
+    {
+      "en": {
+        "codePoints": 334,
+        "description": "Network: Polygon\nPolymarket deposit wallet 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50, batch 7, valid until 2026-11-30 02:08 (UTC)\nAllow 0x2957922Eb93258b93368531d39fAcCA3B4dC5854 to spend 25 pUSD\nSend 25 pUSD to 0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB\nReceive 25 USDC.e at 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266 (your account)",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "Confirm batch"
+      },
+      "es": {
+        "codePoints": 332,
+        "description": "Red: Polygon\nBilletera de depósito Polymarket 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50: lote 7, vence 2026-11-30 02:08 (UTC)\nPermitir que 0x2957922Eb93258b93368531d39fAcCA3B4dC5854 gaste 25 pUSD\nEnviar 25 pUSD a 0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB\nRecibir 25 USDC.e en 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266 (tu cuenta)",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "Confirmar lote"
+      },
+      "ja": {
+        "codePoints": 297,
+        "description": "ネットワーク：Polygon\nPolymarket 入金ウォレット 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50、バッチ 7、2026-11-30 02:08（UTC）まで有効\n0x2957922Eb93258b93368531d39fAcCA3B4dC5854 に 25 pUSD の使用を承認\n25 pUSD を 0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB に送金\n0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266（あなたのアカウント） で 25 USDC.e を受け取る",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "一括トランザクションの確認"
+      },
+      "ko": {
+        "codePoints": 285,
+        "description": "네트워크: Polygon\nPolymarket 입금 지갑 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50, 배치 7, 2026-11-30 02:08(UTC)까지 유효\n0x2957922Eb93258b93368531d39fAcCA3B4dC5854에게 25 pUSD 지출 승인\n0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB에 25 pUSD 전송\n0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266(내 계정)에서 25 USDC.e 수령",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "일괄 거래 확인"
+      },
+      "source": "polymarket-calls.json#withdraw-usdce",
+      "zh-Hans": {
+        "codePoints": 281,
+        "description": "网络：Polygon\nPolymarket 存款钱包 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50 的第 7 批调用，有效期至 2026-11-30 02:08（UTC）\n授权 0x2957922Eb93258b93368531d39fAcCA3B4dC5854 使用 25 pUSD\n发送 25 pUSD 到 0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB\n在 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266（你的账户）收到 25 USDC.e",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "确认批量交易"
+      },
+      "zh-Hant": {
+        "codePoints": 281,
+        "description": "網路：Polygon\nPolymarket 存款錢包 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50 的第 7 批呼叫，有效期至 2026-11-30 02:08（UTC）\n授權 0x2957922Eb93258b93368531d39fAcCA3B4dC5854 使用 25 pUSD\n傳送 25 pUSD 到 0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB\n在 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266（您的帳戶）收到 25 USDC.e",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "確認批次交易"
+      }
+    },
+    {
+      "en": {
+        "codePoints": 635,
+        "description": "Network: Polygon\nPolymarket deposit wallet 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50, batch 7, valid until 2026-11-30 02:08 (UTC)\nAllow 0xAdA100Db00Ca00073811820692005400218FcE1f to transfer all tokens of 0x4D97DCd97eC945f40cF65F87097ACe5EA0476045\nRedeem your whole outcome 0 and outcome 1 balance of Polymarket CTF condition 0x0cd0bd801eeff10e3f329874b298e4b4d277a843eee3a5c8512185534eece2a0\nThe pUSD payout is set by the market's on-chain resolution and paid to this wallet; this signature does not fix its amount\nRevoke 0xAdA100Db00Ca00073811820692005400218FcE1f's access to all tokens of 0x4D97DCd97eC945f40cF65F87097ACe5EA0476045",
+        "fits": {
+          "android": true,
+          "ios": false
+        },
+        "title": "Confirm batch"
+      },
+      "es": {
+        "codePoints": 632,
+        "description": "Red: Polygon\nBilletera de depósito Polymarket 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50: lote 7, vence 2026-11-30 02:08 (UTC)\nPermitir a 0xAdA100Db00Ca00073811820692005400218FcE1f mover todos los tokens de 0x4D97DCd97eC945f40cF65F87097ACe5EA0476045\nCanjear todo tu saldo de los resultados 0 y 1 de Polymarket CTF, condición 0x0cd0bd801eeff10e3f329874b298e4b4d277a843eee3a5c8512185534eece2a0\nEl pago en pUSD lo fija la resolución on-chain del mercado y va a esta billetera; esta firma no fija su importe\nRevocar el acceso de 0xAdA100Db00Ca00073811820692005400218FcE1f a todos los tokens de 0x4D97DCd97eC945f40cF65F87097ACe5EA0476045",
+        "fits": {
+          "android": true,
+          "ios": false
+        },
+        "title": "Confirmar lote"
+      },
+      "ja": {
+        "codePoints": 480,
+        "description": "ネットワーク：Polygon\nPolymarket 入金ウォレット 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50、バッチ 7、2026-11-30 02:08（UTC）まで有効\n0xAdA100Db00Ca00073811820692005400218FcE1f に 0x4D97DCd97eC945f40cF65F87097ACe5EA0476045 の全トークンの移動を承認\nPolymarket CTF の条件 0x0cd0bd801eeff10e3f329874b298e4b4d277a843eee3a5c8512185534eece2a0 の結果 0 と結果 1 の残高をすべて償還\npUSD の支払額は市場のオンチェーンの決着で決まり、このウォレットに支払われます。この署名は金額を固定しません\n0xAdA100Db00Ca00073811820692005400218FcE1f の 0x4D97DCd97eC945f40cF65F87097ACe5EA0476045 の全トークンへのアクセスを取り消し",
+        "fits": {
+          "android": true,
+          "ios": false
+        },
+        "title": "一括トランザクションの確認"
+      },
+      "ko": {
+        "codePoints": 482,
+        "description": "네트워크: Polygon\nPolymarket 입금 지갑 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50, 배치 7, 2026-11-30 02:08(UTC)까지 유효\n0xAdA100Db00Ca00073811820692005400218FcE1f에게 0x4D97DCd97eC945f40cF65F87097ACe5EA0476045의 모든 토큰 이동 승인\nPolymarket CTF 조건 0x0cd0bd801eeff10e3f329874b298e4b4d277a843eee3a5c8512185534eece2a0의 결과 0 및 결과 1 잔액 전부 상환\npUSD 지급액은 마켓의 온체인 결과 확정으로 정해지며 이 지갑으로 지급됩니다. 이 서명은 금액을 고정하지 않습니다\n0xAdA100Db00Ca00073811820692005400218FcE1f의 0x4D97DCd97eC945f40cF65F87097ACe5EA0476045 모든 토큰 접근 권한 철회",
+        "fits": {
+          "android": true,
+          "ios": false
+        },
+        "title": "일괄 거래 확인"
+      },
+      "source": "polymarket-calls.json#redeem-ctf-standard-bracketed",
+      "zh-Hans": {
+        "codePoints": 449,
+        "description": "网络：Polygon\nPolymarket 存款钱包 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50 的第 7 批调用，有效期至 2026-11-30 02:08（UTC）\n授权 0xAdA100Db00Ca00073811820692005400218FcE1f 转走 0x4D97DCd97eC945f40cF65F87097ACe5EA0476045 的全部代币\n赎回你在 Polymarket CTF 条件市场 0x0cd0bd801eeff10e3f329874b298e4b4d277a843eee3a5c8512185534eece2a0 的结果 0 与结果 1 的全部余额\npUSD 赔付金额由市场的链上决议决定，支付到本钱包；此签名不固定其金额\n撤销 0xAdA100Db00Ca00073811820692005400218FcE1f 对 0x4D97DCd97eC945f40cF65F87097ACe5EA0476045 全部代币的授权",
+        "fits": {
+          "android": true,
+          "ios": false
+        },
+        "title": "确认批量交易"
+      },
+      "zh-Hant": {
+        "codePoints": 449,
+        "description": "網路：Polygon\nPolymarket 存款錢包 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50 的第 7 批呼叫，有效期至 2026-11-30 02:08（UTC）\n授權 0xAdA100Db00Ca00073811820692005400218FcE1f 轉走 0x4D97DCd97eC945f40cF65F87097ACe5EA0476045 的全部代幣\n贖回您在 Polymarket CTF 條件市場 0x0cd0bd801eeff10e3f329874b298e4b4d277a843eee3a5c8512185534eece2a0 的結果 0 與結果 1 的全部餘額\npUSD 賠付金額由市場的鏈上決議決定，支付到本錢包；此簽名不固定其金額\n撤銷 0xAdA100Db00Ca00073811820692005400218FcE1f 對 0x4D97DCd97eC945f40cF65F87097ACe5EA0476045 全部代幣的授權",
+        "fits": {
+          "android": true,
+          "ios": false
+        },
+        "title": "確認批次交易"
+      }
+    },
+    {
+      "en": {
+        "codePoints": 407,
+        "description": "Network: Polygon\nPolymarket deposit wallet 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50, batch 7, valid until 2026-11-30 02:08 (UTC)\nRedeem your whole outcome 0 and outcome 1 balance of Polymarket CTF neg-risk condition 0x8eb19c67278157b771052c79531c6f8a4665b35abd368016799a4f43d21d74ec\nThe pUSD payout is set by the market's on-chain resolution and paid to this wallet; this signature does not fix its amount",
+        "fits": {
+          "android": true,
+          "ios": false
+        },
+        "title": "Confirm batch"
+      },
+      "es": {
+        "codePoints": 389,
+        "description": "Red: Polygon\nBilletera de depósito Polymarket 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50: lote 7, vence 2026-11-30 02:08 (UTC)\nCanjear todo tu saldo de los resultados 0 y 1 de Polymarket CTF neg-risk, condición 0x8eb19c67278157b771052c79531c6f8a4665b35abd368016799a4f43d21d74ec\nEl pago en pUSD lo fija la resolución on-chain del mercado y va a esta billetera; esta firma no fija su importe",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "Confirmar lote"
+      },
+      "ja": {
+        "codePoints": 282,
+        "description": "ネットワーク：Polygon\nPolymarket 入金ウォレット 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50、バッチ 7、2026-11-30 02:08（UTC）まで有効\nPolymarket CTF neg-risk の条件 0x8eb19c67278157b771052c79531c6f8a4665b35abd368016799a4f43d21d74ec の結果 0 と結果 1 の残高をすべて償還\npUSD の支払額は市場のオンチェーンの決着で決まり、このウォレットに支払われます。この署名は金額を固定しません",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "一括トランザクションの確認"
+      },
+      "ko": {
+        "codePoints": 288,
+        "description": "네트워크: Polygon\nPolymarket 입금 지갑 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50, 배치 7, 2026-11-30 02:08(UTC)까지 유효\nPolymarket CTF neg-risk 조건 0x8eb19c67278157b771052c79531c6f8a4665b35abd368016799a4f43d21d74ec의 결과 0 및 결과 1 잔액 전부 상환\npUSD 지급액은 마켓의 온체인 결과 확정으로 정해지며 이 지갑으로 지급됩니다. 이 서명은 금액을 고정하지 않습니다",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "일괄 거래 확인"
+      },
+      "source": "polymarket-calls.json#redeem-ctf-negrisk",
+      "zh-Hans": {
+        "codePoints": 261,
+        "description": "网络：Polygon\nPolymarket 存款钱包 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50 的第 7 批调用，有效期至 2026-11-30 02:08（UTC）\n赎回你在 Polymarket CTF neg-risk 条件市场 0x8eb19c67278157b771052c79531c6f8a4665b35abd368016799a4f43d21d74ec 的结果 0 与结果 1 的全部余额\npUSD 赔付金额由市场的链上决议决定，支付到本钱包；此签名不固定其金额",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "确认批量交易"
+      },
+      "zh-Hant": {
+        "codePoints": 261,
+        "description": "網路：Polygon\nPolymarket 存款錢包 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50 的第 7 批呼叫，有效期至 2026-11-30 02:08（UTC）\n贖回您在 Polymarket CTF neg-risk 條件市場 0x8eb19c67278157b771052c79531c6f8a4665b35abd368016799a4f43d21d74ec 的結果 0 與結果 1 的全部餘額\npUSD 賠付金額由市場的鏈上決議決定，支付到本錢包；此簽名不固定其金額",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "確認批次交易"
+      }
+    },
+    {
+      "en": {
+        "codePoints": 855,
+        "description": "Network: Polygon\nPolymarket deposit wallet 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50, batch 7, valid until 2026-11-30 02:08 (UTC)\nAllow 0x12121212006e4CD160D18e3f00711DA5c3372600 to transfer all tokens of 0x006F54F7f9A22e0000CC2AB60031000000ae9fEF\nRedeem 3 shares of outcome 0 of Polymarket V2 condition 0x01b8af8b3df85c502497390fac122c2aca0000000000000000000000000000\nThe pUSD payout is set by the market's on-chain resolution and paid to this wallet; this signature does not fix its amount\nRedeem 5 shares of outcome 1 of Polymarket V2 condition 0x01b8af8b3df85c502497390fac122c2aca0000000000000000000000000000\nThe pUSD payout is set by the market's on-chain resolution and paid to this wallet; this signature does not fix its amount\nRevoke 0x12121212006e4CD160D18e3f00711DA5c3372600's access to all tokens of 0x006F54F7f9A22e0000CC2AB60031000000ae9fEF",
+        "fits": {
+          "android": false,
+          "ios": false
+        },
+        "title": "Confirm batch"
+      },
+      "es": {
+        "codePoints": 872,
+        "description": "Red: Polygon\nBilletera de depósito Polymarket 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50: lote 7, vence 2026-11-30 02:08 (UTC)\nPermitir a 0x12121212006e4CD160D18e3f00711DA5c3372600 mover todos los tokens de 0x006F54F7f9A22e0000CC2AB60031000000ae9fEF\nCanjear 3 participaciones del resultado 0 de Polymarket V2, condición 0x01b8af8b3df85c502497390fac122c2aca0000000000000000000000000000\nEl pago en pUSD lo fija la resolución on-chain del mercado y va a esta billetera; esta firma no fija su importe\nCanjear 5 participaciones del resultado 1 de Polymarket V2, condición 0x01b8af8b3df85c502497390fac122c2aca0000000000000000000000000000\nEl pago en pUSD lo fija la resolución on-chain del mercado y va a esta billetera; esta firma no fija su importe\nRevocar el acceso de 0x12121212006e4CD160D18e3f00711DA5c3372600 a todos los tokens de 0x006F54F7f9A22e0000CC2AB60031000000ae9fEF",
+        "fits": {
+          "android": false,
+          "ios": false
+        },
+        "title": "Confirmar lote"
+      },
+      "ja": {
+        "codePoints": 627,
+        "description": "ネットワーク：Polygon\nPolymarket 入金ウォレット 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50、バッチ 7、2026-11-30 02:08（UTC）まで有効\n0x12121212006e4CD160D18e3f00711DA5c3372600 に 0x006F54F7f9A22e0000CC2AB60031000000ae9fEF の全トークンの移動を承認\nPolymarket V2 の条件 0x01b8af8b3df85c502497390fac122c2aca0000000000000000000000000000 の結果 0 を 3 シェア償還\npUSD の支払額は市場のオンチェーンの決着で決まり、このウォレットに支払われます。この署名は金額を固定しません\nPolymarket V2 の条件 0x01b8af8b3df85c502497390fac122c2aca0000000000000000000000000000 の結果 1 を 5 シェア償還\npUSD の支払額は市場のオンチェーンの決着で決まり、このウォレットに支払われます。この署名は金額を固定しません\n0x12121212006e4CD160D18e3f00711DA5c3372600 の 0x006F54F7f9A22e0000CC2AB60031000000ae9fEF の全トークンへのアクセスを取り消し",
+        "fits": {
+          "android": true,
+          "ios": false
+        },
+        "title": "一括トランザクションの確認"
+      },
+      "ko": {
+        "codePoints": 628,
+        "description": "네트워크: Polygon\nPolymarket 입금 지갑 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50, 배치 7, 2026-11-30 02:08(UTC)까지 유효\n0x12121212006e4CD160D18e3f00711DA5c3372600에게 0x006F54F7f9A22e0000CC2AB60031000000ae9fEF의 모든 토큰 이동 승인\nPolymarket V2 조건 0x01b8af8b3df85c502497390fac122c2aca0000000000000000000000000000의 결과 0 3주 상환\npUSD 지급액은 마켓의 온체인 결과 확정으로 정해지며 이 지갑으로 지급됩니다. 이 서명은 금액을 고정하지 않습니다\nPolymarket V2 조건 0x01b8af8b3df85c502497390fac122c2aca0000000000000000000000000000의 결과 1 5주 상환\npUSD 지급액은 마켓의 온체인 결과 확정으로 정해지며 이 지갑으로 지급됩니다. 이 서명은 금액을 고정하지 않습니다\n0x12121212006e4CD160D18e3f00711DA5c3372600의 0x006F54F7f9A22e0000CC2AB60031000000ae9fEF 모든 토큰 접근 권한 철회",
+        "fits": {
+          "android": true,
+          "ios": false
+        },
+        "title": "일괄 거래 확인"
+      },
+      "source": "polymarket-calls.json#redeem-v2-bracketed",
+      "zh-Hans": {
+        "codePoints": 572,
+        "description": "网络：Polygon\nPolymarket 存款钱包 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50 的第 7 批调用，有效期至 2026-11-30 02:08（UTC）\n授权 0x12121212006e4CD160D18e3f00711DA5c3372600 转走 0x006F54F7f9A22e0000CC2AB60031000000ae9fEF 的全部代币\n赎回 Polymarket V2 条件市场 0x01b8af8b3df85c502497390fac122c2aca0000000000000000000000000000 结果 0 的 3 份\npUSD 赔付金额由市场的链上决议决定，支付到本钱包；此签名不固定其金额\n赎回 Polymarket V2 条件市场 0x01b8af8b3df85c502497390fac122c2aca0000000000000000000000000000 结果 1 的 5 份\npUSD 赔付金额由市场的链上决议决定，支付到本钱包；此签名不固定其金额\n撤销 0x12121212006e4CD160D18e3f00711DA5c3372600 对 0x006F54F7f9A22e0000CC2AB60031000000ae9fEF 全部代币的授权",
+        "fits": {
+          "android": true,
+          "ios": false
+        },
+        "title": "确认批量交易"
+      },
+      "zh-Hant": {
+        "codePoints": 572,
+        "description": "網路：Polygon\nPolymarket 存款錢包 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50 的第 7 批呼叫，有效期至 2026-11-30 02:08（UTC）\n授權 0x12121212006e4CD160D18e3f00711DA5c3372600 轉走 0x006F54F7f9A22e0000CC2AB60031000000ae9fEF 的全部代幣\n贖回 Polymarket V2 條件市場 0x01b8af8b3df85c502497390fac122c2aca0000000000000000000000000000 結果 0 的 3 份\npUSD 賠付金額由市場的鏈上決議決定，支付到本錢包；此簽名不固定其金額\n贖回 Polymarket V2 條件市場 0x01b8af8b3df85c502497390fac122c2aca0000000000000000000000000000 結果 1 的 5 份\npUSD 賠付金額由市場的鏈上決議決定，支付到本錢包；此簽名不固定其金額\n撤銷 0x12121212006e4CD160D18e3f00711DA5c3372600 對 0x006F54F7f9A22e0000CC2AB60031000000ae9fEF 全部代幣的授權",
+        "fits": {
+          "android": true,
+          "ios": false
+        },
+        "title": "確認批次交易"
+      }
+    },
+    {
+      "en": {
+        "codePoints": 305,
+        "description": "Network: Polygon\nPolymarket deposit wallet 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50, batch 7, valid until 2026-11-30 02:08 (UTC)\nMerge 4 shares each of outcome 0 and outcome 1 of Polymarket CTF condition 0x0cd0bd801eeff10e3f329874b298e4b4d277a843eee3a5c8512185534eece2a0 into 4 pUSD, paid to this wallet",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "Confirm batch"
+      },
+      "es": {
+        "codePoints": 310,
+        "description": "Red: Polygon\nBilletera de depósito Polymarket 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50: lote 7, vence 2026-11-30 02:08 (UTC)\nFusionar 4 participaciones de cada resultado 0 y 1 de Polymarket CTF, condición 0x0cd0bd801eeff10e3f329874b298e4b4d277a843eee3a5c8512185534eece2a0, en 4 pUSD, pagados a esta billetera",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "Confirmar lote"
+      },
+      "ja": {
+        "codePoints": 240,
+        "description": "ネットワーク：Polygon\nPolymarket 入金ウォレット 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50、バッチ 7、2026-11-30 02:08（UTC）まで有効\nPolymarket CTF の条件 0x0cd0bd801eeff10e3f329874b298e4b4d277a843eee3a5c8512185534eece2a0 の結果 0 と結果 1 を各 4 シェア統合し、4 pUSD としてこのウォレットに支払う",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "一括トランザクションの確認"
+      },
+      "ko": {
+        "codePoints": 233,
+        "description": "네트워크: Polygon\nPolymarket 입금 지갑 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50, 배치 7, 2026-11-30 02:08(UTC)까지 유효\nPolymarket CTF 조건 0x0cd0bd801eeff10e3f329874b298e4b4d277a843eee3a5c8512185534eece2a0의 결과 0과 결과 1 각 4주를 4 pUSD로 병합하여 이 지갑으로 지급",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "일괄 거래 확인"
+      },
+      "source": "polymarket-calls.json#merge-ctf",
+      "zh-Hans": {
+        "codePoints": 229,
+        "description": "网络：Polygon\nPolymarket 存款钱包 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50 的第 7 批调用，有效期至 2026-11-30 02:08（UTC）\n将 Polymarket CTF 条件市场 0x0cd0bd801eeff10e3f329874b298e4b4d277a843eee3a5c8512185534eece2a0 的结果 0 与结果 1 各 4 份合并为 4 pUSD，支付到本钱包",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "确认批量交易"
+      },
+      "zh-Hant": {
+        "codePoints": 229,
+        "description": "網路：Polygon\nPolymarket 存款錢包 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50 的第 7 批呼叫，有效期至 2026-11-30 02:08（UTC）\n將 Polymarket CTF 條件市場 0x0cd0bd801eeff10e3f329874b298e4b4d277a843eee3a5c8512185534eece2a0 的結果 0 與結果 1 各 4 份合併為 4 pUSD，支付到本錢包",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "確認批次交易"
+      }
+    },
+    {
+      "en": {
+        "codePoints": 311,
+        "description": "Network: Polygon\nPolymarket deposit wallet 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50, batch 7, valid until 2026-11-30 02:08 (UTC)\nMerge 2 shares each of outcome 0 and outcome 1 of Polymarket V2 neg-risk condition 0x02aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa into 2 pUSD, paid to this wallet",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "Confirm batch"
+      },
+      "es": {
+        "codePoints": 316,
+        "description": "Red: Polygon\nBilletera de depósito Polymarket 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50: lote 7, vence 2026-11-30 02:08 (UTC)\nFusionar 2 participaciones de cada resultado 0 y 1 de Polymarket V2 neg-risk, condición 0x02aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, en 2 pUSD, pagados a esta billetera",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "Confirmar lote"
+      },
+      "ja": {
+        "codePoints": 246,
+        "description": "ネットワーク：Polygon\nPolymarket 入金ウォレット 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50、バッチ 7、2026-11-30 02:08（UTC）まで有効\nPolymarket V2 neg-risk の条件 0x02aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa の結果 0 と結果 1 を各 2 シェア統合し、2 pUSD としてこのウォレットに支払う",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "一括トランザクションの確認"
+      },
+      "ko": {
+        "codePoints": 239,
+        "description": "네트워크: Polygon\nPolymarket 입금 지갑 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50, 배치 7, 2026-11-30 02:08(UTC)까지 유효\nPolymarket V2 neg-risk 조건 0x02aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa의 결과 0과 결과 1 각 2주를 2 pUSD로 병합하여 이 지갑으로 지급",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "일괄 거래 확인"
+      },
+      "source": "polymarket-calls.json#merge-v2-negrisk",
+      "zh-Hans": {
+        "codePoints": 235,
+        "description": "网络：Polygon\nPolymarket 存款钱包 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50 的第 7 批调用，有效期至 2026-11-30 02:08（UTC）\n将 Polymarket V2 neg-risk 条件市场 0x02aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 的结果 0 与结果 1 各 2 份合并为 2 pUSD，支付到本钱包",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "确认批量交易"
+      },
+      "zh-Hant": {
+        "codePoints": 235,
+        "description": "網路：Polygon\nPolymarket 存款錢包 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50 的第 7 批呼叫，有效期至 2026-11-30 02:08（UTC）\n將 Polymarket V2 neg-risk 條件市場 0x02aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 的結果 0 與結果 1 各 2 份合併為 2 pUSD，支付到本錢包",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "確認批次交易"
+      }
+    },
+    {
+      "en": {
+        "codePoints": 157,
+        "description": "Network: Polygon\nSend 25 USDC.e to 0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB\nReceive 25 pUSD at 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50\nMax fee 0.001 POL",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "Confirm swap"
+      },
+      "es": {
+        "codePoints": 160,
+        "description": "Red: Polygon\nEnviar 25 USDC.e a 0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB\nRecibir 25 pUSD en 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50\nComisión máx. 0.001 POL",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "Confirmar intercambio"
+      },
+      "ja": {
+        "codePoints": 148,
+        "description": "ネットワーク：Polygon\n25 USDC.e を 0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB に送金\n0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50 で 25 pUSD を受け取る\n最大手数料 0.001 POL",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "スワップの確認"
+      },
+      "ko": {
+        "codePoints": 143,
+        "description": "네트워크: Polygon\n0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB에 25 USDC.e 전송\n0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50에서 25 pUSD 수령\n최대 수수료 0.001 POL",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "스왑 확인"
+      },
+      "source": "polymarket-calls.json#deposit-wrap-eoa",
+      "zh-Hans": {
+        "codePoints": 139,
+        "description": "网络：Polygon\n发送 25 USDC.e 到 0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB\n在 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50收到 25 pUSD\n最高手续费 0.001 POL",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "确认兑换"
+      },
+      "zh-Hant": {
+        "codePoints": 139,
+        "description": "網路：Polygon\n傳送 25 USDC.e 到 0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB\n在 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50收到 25 pUSD\n最高手續費 0.001 POL",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "確認兌換"
+      }
+    },
+    {
+      "en": {
+        "codePoints": 130,
+        "description": "There may be other outflows\nNetwork: Polygon\nAllow 0x93070a847efEf7F70739046A929D47a521F5B8ee to spend 25 USDC.e\nMax fee 0.001 POL",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "Confirm approval"
+      },
+      "es": {
+        "codePoints": 134,
+        "description": "Puede haber otras salidas\nRed: Polygon\nPermitir que 0x93070a847efEf7F70739046A929D47a521F5B8ee gaste 25 USDC.e\nComisión máx. 0.001 POL",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "Confirmar aprobación"
+      },
+      "ja": {
+        "codePoints": 112,
+        "description": "他にも資産の流出がある可能性があります\nネットワーク：Polygon\n0x93070a847efEf7F70739046A929D47a521F5B8ee に 25 USDC.e の使用を承認\n最大手数料 0.001 POL",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "承認の確認"
+      },
+      "ko": {
+        "codePoints": 108,
+        "description": "다른 유출이 있을 수 있습니다\n네트워크: Polygon\n0x93070a847efEf7F70739046A929D47a521F5B8ee에게 25 USDC.e 지출 승인\n최대 수수료 0.001 POL",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "승인 확인"
+      },
+      "source": "polymarket-calls.json#deposit-approve-usdce",
+      "zh-Hans": {
+        "codePoints": 94,
+        "description": "可能还有其他转出\n网络：Polygon\n授权 0x93070a847efEf7F70739046A929D47a521F5B8ee 使用 25 USDC.e\n最高手续费 0.001 POL",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "确认授权"
+      },
+      "zh-Hant": {
+        "codePoints": 94,
+        "description": "可能還有其他轉出\n網路：Polygon\n授權 0x93070a847efEf7F70739046A929D47a521F5B8ee 使用 25 USDC.e\n最高手續費 0.001 POL",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "確認授權"
+      }
     }
   ],
   "fixed": {
@@ -14165,6 +14678,46 @@
       },
       {
         "args": 0,
+        "key": "chain.pmReceiveAt",
+        "text": "Receive ⟦pmr.amount⟧ at ⟦pmr.to⟧ (this wallet)"
+      },
+      {
+        "args": 1,
+        "key": "chain.pmReceiveAt",
+        "text": "Receive ⟦pmr.amount2⟧ at ⟦pmr.to2⟧ (your account)"
+      },
+      {
+        "args": 2,
+        "key": "chain.pmReceiveAt",
+        "text": "Receive ⟦pmr.amount3⟧ at ⟦pmr.to3⟧"
+      },
+      {
+        "args": 0,
+        "key": "chain.pmRedeemWhole",
+        "text": "Redeem your whole outcome 0 and outcome 1 balance of Polymarket ⟦pmw.system⟧ condition ⟦pmw.condition⟧"
+      },
+      {
+        "args": 0,
+        "key": "chain.pmRedeemShares",
+        "text": "Redeem ⟦pms.shares⟧ shares of outcome ⟦pms.outcome⟧ of Polymarket ⟦pms.system⟧ condition ⟦pms.condition⟧"
+      },
+      {
+        "args": 0,
+        "key": "chain.pmRedeemPayout",
+        "text": "The pUSD payout is set by the market's on-chain resolution and paid to this wallet; this signature does not fix its amount"
+      },
+      {
+        "args": 0,
+        "key": "chain.pmMergeShares",
+        "text": "Merge ⟦pmm.amount⟧ shares each of outcome 0 and outcome 1 of Polymarket ⟦pmm.system⟧ condition ⟦pmm.condition⟧ into ⟦pmm.amount⟧ pUSD, paid to this wallet"
+      },
+      {
+        "args": 0,
+        "key": "chain.polymarketFunction",
+        "text": "The wallet cannot describe this Polymarket call: an unrecognised function or off-shape arguments of a pinned Polymarket collateral ramp, adapter or V2 Router"
+      },
+      {
+        "args": 0,
         "key": "chain.stakeCreate",
         "text": "Create stake account ⟦sc.account⟧ with ⟦sc.amount⟧"
       },
@@ -15859,6 +16412,46 @@
         "args": 0,
         "key": "chain.pmBatchHeader",
         "text": "Billetera de depósito Polymarket ⟦pm.wallet⟧: lote ⟦pm.nonce⟧, vence ⟦pm.deadline⟧ (UTC)"
+      },
+      {
+        "args": 0,
+        "key": "chain.pmReceiveAt",
+        "text": "Recibir ⟦pmr.amount⟧ en ⟦pmr.to⟧ (esta billetera)"
+      },
+      {
+        "args": 1,
+        "key": "chain.pmReceiveAt",
+        "text": "Recibir ⟦pmr.amount2⟧ en ⟦pmr.to2⟧ (tu cuenta)"
+      },
+      {
+        "args": 2,
+        "key": "chain.pmReceiveAt",
+        "text": "Recibir ⟦pmr.amount3⟧ en ⟦pmr.to3⟧"
+      },
+      {
+        "args": 0,
+        "key": "chain.pmRedeemWhole",
+        "text": "Canjear todo tu saldo de los resultados 0 y 1 de Polymarket ⟦pmw.system⟧, condición ⟦pmw.condition⟧"
+      },
+      {
+        "args": 0,
+        "key": "chain.pmRedeemShares",
+        "text": "Canjear ⟦pms.shares⟧ participaciones del resultado ⟦pms.outcome⟧ de Polymarket ⟦pms.system⟧, condición ⟦pms.condition⟧"
+      },
+      {
+        "args": 0,
+        "key": "chain.pmRedeemPayout",
+        "text": "El pago en pUSD lo fija la resolución on-chain del mercado y va a esta billetera; esta firma no fija su importe"
+      },
+      {
+        "args": 0,
+        "key": "chain.pmMergeShares",
+        "text": "Fusionar ⟦pmm.amount⟧ participaciones de cada resultado 0 y 1 de Polymarket ⟦pmm.system⟧, condición ⟦pmm.condition⟧, en ⟦pmm.amount⟧ pUSD, pagados a esta billetera"
+      },
+      {
+        "args": 0,
+        "key": "chain.polymarketFunction",
+        "text": "La billetera no puede describir esta llamada de Polymarket: una función no reconocida o argumentos fuera de forma de una rampa de colateral, adaptador o V2 Router fijados de Polymarket"
       },
       {
         "args": 0,
@@ -17559,6 +18152,46 @@
       },
       {
         "args": 0,
+        "key": "chain.pmReceiveAt",
+        "text": "⟦pmr.to⟧（このウォレット） で ⟦pmr.amount⟧ を受け取る"
+      },
+      {
+        "args": 1,
+        "key": "chain.pmReceiveAt",
+        "text": "⟦pmr.to2⟧（あなたのアカウント） で ⟦pmr.amount2⟧ を受け取る"
+      },
+      {
+        "args": 2,
+        "key": "chain.pmReceiveAt",
+        "text": "⟦pmr.to3⟧ で ⟦pmr.amount3⟧ を受け取る"
+      },
+      {
+        "args": 0,
+        "key": "chain.pmRedeemWhole",
+        "text": "Polymarket ⟦pmw.system⟧ の条件 ⟦pmw.condition⟧ の結果 0 と結果 1 の残高をすべて償還"
+      },
+      {
+        "args": 0,
+        "key": "chain.pmRedeemShares",
+        "text": "Polymarket ⟦pms.system⟧ の条件 ⟦pms.condition⟧ の結果 ⟦pms.outcome⟧ を ⟦pms.shares⟧ シェア償還"
+      },
+      {
+        "args": 0,
+        "key": "chain.pmRedeemPayout",
+        "text": "pUSD の支払額は市場のオンチェーンの決着で決まり、このウォレットに支払われます。この署名は金額を固定しません"
+      },
+      {
+        "args": 0,
+        "key": "chain.pmMergeShares",
+        "text": "Polymarket ⟦pmm.system⟧ の条件 ⟦pmm.condition⟧ の結果 0 と結果 1 を各 ⟦pmm.amount⟧ シェア統合し、⟦pmm.amount⟧ pUSD としてこのウォレットに支払う"
+      },
+      {
+        "args": 0,
+        "key": "chain.polymarketFunction",
+        "text": "ウォレットはこの Polymarket 呼び出しを説明できません：固定された Polymarket の担保ランプ、アダプター、V2 Router の未知の関数か、形式外の引数です"
+      },
+      {
+        "args": 0,
         "key": "chain.stakeCreate",
         "text": "ステークアカウント ⟦sc.account⟧ を ⟦sc.amount⟧ で作成"
       },
@@ -19253,6 +19886,46 @@
         "args": 0,
         "key": "chain.pmBatchHeader",
         "text": "Polymarket 입금 지갑 ⟦pm.wallet⟧, 배치 ⟦pm.nonce⟧, ⟦pm.deadline⟧(UTC)까지 유효"
+      },
+      {
+        "args": 0,
+        "key": "chain.pmReceiveAt",
+        "text": "⟦pmr.to⟧(이 지갑)에서 ⟦pmr.amount⟧ 수령"
+      },
+      {
+        "args": 1,
+        "key": "chain.pmReceiveAt",
+        "text": "⟦pmr.to2⟧(내 계정)에서 ⟦pmr.amount2⟧ 수령"
+      },
+      {
+        "args": 2,
+        "key": "chain.pmReceiveAt",
+        "text": "⟦pmr.to3⟧에서 ⟦pmr.amount3⟧ 수령"
+      },
+      {
+        "args": 0,
+        "key": "chain.pmRedeemWhole",
+        "text": "Polymarket ⟦pmw.system⟧ 조건 ⟦pmw.condition⟧의 결과 0 및 결과 1 잔액 전부 상환"
+      },
+      {
+        "args": 0,
+        "key": "chain.pmRedeemShares",
+        "text": "Polymarket ⟦pms.system⟧ 조건 ⟦pms.condition⟧의 결과 ⟦pms.outcome⟧ ⟦pms.shares⟧주 상환"
+      },
+      {
+        "args": 0,
+        "key": "chain.pmRedeemPayout",
+        "text": "pUSD 지급액은 마켓의 온체인 결과 확정으로 정해지며 이 지갑으로 지급됩니다. 이 서명은 금액을 고정하지 않습니다"
+      },
+      {
+        "args": 0,
+        "key": "chain.pmMergeShares",
+        "text": "Polymarket ⟦pmm.system⟧ 조건 ⟦pmm.condition⟧의 결과 0과 결과 1 각 ⟦pmm.amount⟧주를 ⟦pmm.amount⟧ pUSD로 병합하여 이 지갑으로 지급"
+      },
+      {
+        "args": 0,
+        "key": "chain.polymarketFunction",
+        "text": "지갑이 이 Polymarket 호출을 설명할 수 없습니다: 고정된 Polymarket 담보 램프, 어댑터 또는 V2 Router의 알 수 없는 함수이거나 형식에 맞지 않는 인수입니다"
       },
       {
         "args": 0,
@@ -20953,6 +21626,46 @@
       },
       {
         "args": 0,
+        "key": "chain.pmReceiveAt",
+        "text": "在 ⟦pmr.to⟧（本钱包）收到 ⟦pmr.amount⟧"
+      },
+      {
+        "args": 1,
+        "key": "chain.pmReceiveAt",
+        "text": "在 ⟦pmr.to2⟧（你的账户）收到 ⟦pmr.amount2⟧"
+      },
+      {
+        "args": 2,
+        "key": "chain.pmReceiveAt",
+        "text": "在 ⟦pmr.to3⟧收到 ⟦pmr.amount3⟧"
+      },
+      {
+        "args": 0,
+        "key": "chain.pmRedeemWhole",
+        "text": "赎回你在 Polymarket ⟦pmw.system⟧ 条件市场 ⟦pmw.condition⟧ 的结果 0 与结果 1 的全部余额"
+      },
+      {
+        "args": 0,
+        "key": "chain.pmRedeemShares",
+        "text": "赎回 Polymarket ⟦pms.system⟧ 条件市场 ⟦pms.condition⟧ 结果 ⟦pms.outcome⟧ 的 ⟦pms.shares⟧ 份"
+      },
+      {
+        "args": 0,
+        "key": "chain.pmRedeemPayout",
+        "text": "pUSD 赔付金额由市场的链上决议决定，支付到本钱包；此签名不固定其金额"
+      },
+      {
+        "args": 0,
+        "key": "chain.pmMergeShares",
+        "text": "将 Polymarket ⟦pmm.system⟧ 条件市场 ⟦pmm.condition⟧ 的结果 0 与结果 1 各 ⟦pmm.amount⟧ 份合并为 ⟦pmm.amount⟧ pUSD，支付到本钱包"
+      },
+      {
+        "args": 0,
+        "key": "chain.polymarketFunction",
+        "text": "钱包无法描述此 Polymarket 调用：Polymarket 抵押通道、抵押适配器或 V2 Router 的未识别函数或不合规参数"
+      },
+      {
+        "args": 0,
         "key": "chain.stakeCreate",
         "text": "创建质押账户 ⟦sc.account⟧，存入 ⟦sc.amount⟧"
       },
@@ -22647,6 +23360,46 @@
         "args": 0,
         "key": "chain.pmBatchHeader",
         "text": "Polymarket 存款錢包 ⟦pm.wallet⟧ 的第 ⟦pm.nonce⟧ 批呼叫，有效期至 ⟦pm.deadline⟧（UTC）"
+      },
+      {
+        "args": 0,
+        "key": "chain.pmReceiveAt",
+        "text": "在 ⟦pmr.to⟧（本錢包）收到 ⟦pmr.amount⟧"
+      },
+      {
+        "args": 1,
+        "key": "chain.pmReceiveAt",
+        "text": "在 ⟦pmr.to2⟧（您的帳戶）收到 ⟦pmr.amount2⟧"
+      },
+      {
+        "args": 2,
+        "key": "chain.pmReceiveAt",
+        "text": "在 ⟦pmr.to3⟧收到 ⟦pmr.amount3⟧"
+      },
+      {
+        "args": 0,
+        "key": "chain.pmRedeemWhole",
+        "text": "贖回您在 Polymarket ⟦pmw.system⟧ 條件市場 ⟦pmw.condition⟧ 的結果 0 與結果 1 的全部餘額"
+      },
+      {
+        "args": 0,
+        "key": "chain.pmRedeemShares",
+        "text": "贖回 Polymarket ⟦pms.system⟧ 條件市場 ⟦pms.condition⟧ 結果 ⟦pms.outcome⟧ 的 ⟦pms.shares⟧ 份"
+      },
+      {
+        "args": 0,
+        "key": "chain.pmRedeemPayout",
+        "text": "pUSD 賠付金額由市場的鏈上決議決定，支付到本錢包；此簽名不固定其金額"
+      },
+      {
+        "args": 0,
+        "key": "chain.pmMergeShares",
+        "text": "將 Polymarket ⟦pmm.system⟧ 條件市場 ⟦pmm.condition⟧ 的結果 0 與結果 1 各 ⟦pmm.amount⟧ 份合併為 ⟦pmm.amount⟧ pUSD，支付到本錢包"
+      },
+      {
+        "args": 0,
+        "key": "chain.polymarketFunction",
+        "text": "錢包無法描述此 Polymarket 呼叫：Polymarket 抵押通道、抵押轉接器或 V2 Router 的未知函式或不合規參數"
       },
       {
         "args": 0,

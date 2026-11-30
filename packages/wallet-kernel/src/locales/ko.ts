@@ -329,6 +329,18 @@ export const ko: PromptTable = {
       "이 자격 증명은 주문 취소 같은 계정 요청을 인증합니다. 모든 주문에는 여전히 내 서명이 필요합니다",
     pmBatchHeader: (wallet, nonce, deadline) =>
       `Polymarket 입금 지갑 ${wallet}, 배치 ${nonce}, ${deadline}(UTC)까지 유효`,
+    pmReceiveAt: (amount, to, recipient) =>
+      `${to}${recipient === "self" ? "(이 지갑)" : recipient === "signer" ? "(내 계정)" : ""}에서 ${amount} 수령`,
+    pmRedeemWhole: (system, conditionId) =>
+      `Polymarket ${system} 조건 ${conditionId}의 결과 0 및 결과 1 잔액 전부 상환`,
+    pmRedeemShares: (shares, outcome, system, conditionId) =>
+      `Polymarket ${system} 조건 ${conditionId}의 결과 ${outcome} ${shares}주 상환`,
+    pmRedeemPayout:
+      "pUSD 지급액은 마켓의 온체인 결과 확정으로 정해지며 이 지갑으로 지급됩니다. 이 서명은 금액을 고정하지 않습니다",
+    pmMergeShares: (amount, system, conditionId) =>
+      `Polymarket ${system} 조건 ${conditionId}의 결과 0과 결과 1 각 ${amount}주를 ${amount} pUSD로 병합하여 이 지갑으로 지급`,
+    polymarketFunction:
+      "지갑이 이 Polymarket 호출을 설명할 수 없습니다: 고정된 Polymarket 담보 램프, 어댑터 또는 V2 Router의 알 수 없는 함수이거나 형식에 맞지 않는 인수입니다",
     stakeCreate: (account, amount) => `${amount}(으)로 스테이크 계정 ${account} 생성`,
     stakeDelegate: (account, validator) =>
       `스테이크 계정 ${account}을(를) 검증자 ${validator}에게 위임`,

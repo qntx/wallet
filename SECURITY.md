@@ -178,7 +178,22 @@ Summary, per platform — details in the sections below:
     (`packages/wallet-engine/src/apps/polymarket/trade.ts`
     `createPolymarketTrade`,
     `packages/wallet-engine/src/apps/polymarket/account.ts`
-    `createPolymarketAccount`).
+    `createPolymarketAccount`). Collateral moves through the deposit
+    wallet's relayer `Batch` the same pipeline describes: the redeem payout
+    is set by the market's on-chain resolution and **not bound by the
+    signature** — the batch pays whatever the oracle implies at execution,
+    and only ever to the deposit wallet itself (the kernel prompt says so,
+    and the engine's `preview` is a chain read, not a guarantee). Operator
+    approvals the collateral adapters/Router need are bracketed inside the
+    same batch (`setApprovalForAll(true)` … ops … `false`) unless a standing
+    approval already exists, and every ERC-20 approval the engine builds is
+    exact-amount — the unwrap approval is consumed by the unwrap inside the
+    same batch. Withdraw always pays the owner's own EOA, so a lost submit
+    (`unknown`, never auto-resubmitted; `relay.reconcile` decides it from
+    the on-chain nonce) cannot strand funds elsewhere. The relayer's
+    acceptance of these targets (offramp, adapters, Router, the brackets)
+    is unverified until the live checklist
+    (`docs/polymarket-live-checklist.md`) runs.
   - **Fiat24** holds no session key: the grant text is signed via
     `chain.sign` per request with a kernel-enforced deadline ≤ 20 minutes
     (`FIAT24_SESSION_WINDOW` in

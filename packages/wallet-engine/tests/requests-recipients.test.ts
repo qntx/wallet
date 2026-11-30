@@ -817,6 +817,7 @@ const INTENT_SLOTS = {
   staking: "recipient",
   bridge: "recipient",
   hyperliquidDeposit: "recipient",
+  polymarket: "recipient",
   fiat24: "none",
   warnings: "none",
   message: "recipient",
@@ -1136,6 +1137,17 @@ const INTENT_FIXTURES: Record<RecipientSlots<typeof INTENT_SLOTS>, SlotFixture> 
     build: (to) => ({
       ...baseIntent("evm", SEPOLIA),
       hyperliquidDeposit: { recipient: to, dex: "perps", maxFee: AMT },
+    }),
+  },
+  polymarket: {
+    build: (to) => ({
+      ...baseIntent("evm", SEPOLIA),
+      polymarket: {
+        kind: "wrap",
+        receive: { ...AMT, decimals: 6, symbol: "pUSD" },
+        to,
+        recipient: "other",
+      },
     }),
   },
   staking: {

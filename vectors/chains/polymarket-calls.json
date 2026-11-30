@@ -1,0 +1,1293 @@
+{
+ "schema": 1,
+ "capability": {
+  "kind": "reference",
+  "name": "polymarket-client+cast+viem",
+  "version": "1.0.0",
+  "evidence": "calldata via @polymarket/client 0.20.1 encoders; wrap/unwrap via viem encodeFunctionData asserted byte-equal to `cast calldata`; Batch digests viem hashTypedData cross-checked @metamask/eth-sig-util; signatures by the fixed test key of vectors/chains/polymarket.json; deposit wallet is the owner's beacon CREATE2 derivation; expected intents and prompts written by hand in the generator",
+  "generator": "scripts/vectors/polymarket-calls.ts"
+ },
+ "privateKey": "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80",
+ "owner": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+ "wallet": "0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50",
+ "calldata": {
+  "wrap": {
+   "to": "0x93070a847efEf7F70739046A929D47a521F5B8ee",
+   "data": "0x623556380000000000000000000000002791bca1f2de4661ed88a30c99a7a9449aa84174000000000000000000000000bc0ff067b7740eff76c1ca93c875ba6b890d6b5000000000000000000000000000000000000000000000000000000000017d7840"
+  },
+  "unwrap": {
+   "to": "0x2957922Eb93258b93368531d39fAcCA3B4dC5854",
+   "data": "0x8cc7104f0000000000000000000000002791bca1f2de4661ed88a30c99a7a9449aa84174000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb9226600000000000000000000000000000000000000000000000000000000017d7840"
+  },
+  "ctf-redeem": {
+   "to": "0xAdA100Db00Ca00073811820692005400218FcE1f",
+   "data": "0x01b7037c000000000000000000000000c011a7e12a19f7b1f670d46f03b03f3342e82dfb00000000000000000000000000000000000000000000000000000000000000000cd0bd801eeff10e3f329874b298e4b4d277a843eee3a5c8512185534eece2a00000000000000000000000000000000000000000000000000000000000000080000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000002"
+  },
+  "ctf-merge": {
+   "to": "0xAdA100Db00Ca00073811820692005400218FcE1f",
+   "data": "0x9e7212ad000000000000000000000000c011a7e12a19f7b1f670d46f03b03f3342e82dfb00000000000000000000000000000000000000000000000000000000000000000cd0bd801eeff10e3f329874b298e4b4d277a843eee3a5c8512185534eece2a000000000000000000000000000000000000000000000000000000000000000a000000000000000000000000000000000000000000000000000000000003d0900000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000002"
+  },
+  "ctf-redeem-negrisk": {
+   "to": "0xadA2005600Dec949baf300f4C6120000bDB6eAab",
+   "data": "0x01b7037c000000000000000000000000c011a7e12a19f7b1f670d46f03b03f3342e82dfb00000000000000000000000000000000000000000000000000000000000000008eb19c67278157b771052c79531c6f8a4665b35abd368016799a4f43d21d74ec0000000000000000000000000000000000000000000000000000000000000080000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000002"
+  },
+  "router-redeem-0": {
+   "to": "0x12121212006e4CD160D18e3f00711DA5c3372600",
+   "data": "0xd217a3cc01b8af8b3df85c502497390fac122c2aca000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002dc6c0"
+  },
+  "router-redeem-1": {
+   "to": "0x12121212006e4CD160D18e3f00711DA5c3372600",
+   "data": "0xd217a3cc01b8af8b3df85c502497390fac122c2aca000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000004c4b40"
+  },
+  "router-merge-negrisk": {
+   "to": "0x12121212006e4CD160D18e3f00711DA5c3372600",
+   "data": "0x5b63685e02aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0000000000000000000000000000000000000000000000000000000000001e8480"
+  },
+  "pusd-approve-offramp": {
+   "to": "0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB",
+   "data": "0x095ea7b30000000000000000000000002957922eb93258b93368531d39facca3b4dc585400000000000000000000000000000000000000000000000000000000017d7840"
+  },
+  "usdce-approve-onramp": {
+   "to": "0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174",
+   "data": "0x095ea7b300000000000000000000000093070a847efef7f70739046a929d47a521f5b8ee00000000000000000000000000000000000000000000000000000000017d7840"
+  },
+  "pusd-transfer-owner": {
+   "to": "0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB",
+   "data": "0xa9059cbb000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb9226600000000000000000000000000000000000000000000000000000000017d7840"
+  },
+  "ctf-operator-true": {
+   "to": "0x4D97DCd97eC945f40cF65F87097ACe5EA0476045",
+   "data": "0xa22cb465000000000000000000000000ada100db00ca00073811820692005400218fce1f0000000000000000000000000000000000000000000000000000000000000001"
+  },
+  "ctf-operator-false": {
+   "to": "0x4D97DCd97eC945f40cF65F87097ACe5EA0476045",
+   "data": "0xa22cb465000000000000000000000000ada100db00ca00073811820692005400218fce1f0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "pm-operator-true": {
+   "to": "0x006F54F7f9A22e0000CC2AB60031000000ae9fEF",
+   "data": "0xa22cb46500000000000000000000000012121212006e4cd160d18e3f00711da5c33726000000000000000000000000000000000000000000000000000000000000000001"
+  },
+  "pm-operator-false": {
+   "to": "0x006F54F7f9A22e0000CC2AB60031000000ae9fEF",
+   "data": "0xa22cb46500000000000000000000000012121212006e4cd160d18e3f00711da5c33726000000000000000000000000000000000000000000000000000000000000000000"
+  }
+ },
+ "batches": [
+  {
+   "name": "withdraw-pusd",
+   "typedData": {
+    "types": {
+     "EIP712Domain": [
+      {
+       "name": "name",
+       "type": "string"
+      },
+      {
+       "name": "version",
+       "type": "string"
+      },
+      {
+       "name": "chainId",
+       "type": "uint256"
+      },
+      {
+       "name": "verifyingContract",
+       "type": "address"
+      }
+     ],
+     "Batch": [
+      {
+       "name": "wallet",
+       "type": "address"
+      },
+      {
+       "name": "nonce",
+       "type": "uint256"
+      },
+      {
+       "name": "deadline",
+       "type": "uint256"
+      },
+      {
+       "name": "calls",
+       "type": "Call[]"
+      }
+     ],
+     "Call": [
+      {
+       "name": "target",
+       "type": "address"
+      },
+      {
+       "name": "value",
+       "type": "uint256"
+      },
+      {
+       "name": "data",
+       "type": "bytes"
+      }
+     ]
+    },
+    "primaryType": "Batch",
+    "domain": {
+     "name": "DepositWallet",
+     "version": "1",
+     "chainId": 137,
+     "verifyingContract": "0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50"
+    },
+    "message": {
+     "wallet": "0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50",
+     "nonce": 7,
+     "deadline": 1796004529,
+     "calls": [
+      {
+       "target": "0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB",
+       "value": 0,
+       "data": "0xa9059cbb000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb9226600000000000000000000000000000000000000000000000000000000017d7840"
+      }
+     ]
+    }
+   },
+   "digest": "0x9e320ad55693a9e300366010224fffaa9287658a211f46f8cbb448aab502118e",
+   "expected": {
+    "kind": "batch",
+    "wallet": "0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50",
+    "nonce": "7",
+    "deadline": 1796004529,
+    "calls": [
+     {
+      "family": "evm",
+      "network": "eip155:137",
+      "summary": "transfer",
+      "outflows": [
+       {
+        "to": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+        "amount": {
+         "asset": "0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB",
+         "amount": "25000000",
+         "decimals": 6,
+         "symbol": "pUSD"
+        },
+        "verified": true
+       }
+      ],
+      "approvals": [],
+      "warnings": [],
+      "verifiability": "full",
+      "contract": {
+       "address": "0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB",
+       "created": false,
+       "selector": "0xa9059cbb",
+       "symbol": "pUSD"
+      }
+     }
+    ]
+   },
+   "verifiability": "full",
+   "blind": null,
+   "prompt": {
+    "en": "Confirm batch\nNetwork: Polygon\nPolymarket deposit wallet 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50, batch 7, valid until 2026-11-30 02:08 (UTC)\nSend 25 pUSD to 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+    "zh-Hans": "确认批量交易\n网络：Polygon\nPolymarket 存款钱包 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50 的第 7 批调用，有效期至 2026-11-30 02:08（UTC）\n发送 25 pUSD 到 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"
+   },
+   "signature": "0xd42ad8d594085630ee19e765b267a7fe3176366e59bc9f708e6ff06567fd4322064a7e6f50ad9bb0dc984ec62bc9a1729ab50615e0a757da93ec0c43ebc56f381c"
+  },
+  {
+   "name": "withdraw-usdce",
+   "typedData": {
+    "types": {
+     "EIP712Domain": [
+      {
+       "name": "name",
+       "type": "string"
+      },
+      {
+       "name": "version",
+       "type": "string"
+      },
+      {
+       "name": "chainId",
+       "type": "uint256"
+      },
+      {
+       "name": "verifyingContract",
+       "type": "address"
+      }
+     ],
+     "Batch": [
+      {
+       "name": "wallet",
+       "type": "address"
+      },
+      {
+       "name": "nonce",
+       "type": "uint256"
+      },
+      {
+       "name": "deadline",
+       "type": "uint256"
+      },
+      {
+       "name": "calls",
+       "type": "Call[]"
+      }
+     ],
+     "Call": [
+      {
+       "name": "target",
+       "type": "address"
+      },
+      {
+       "name": "value",
+       "type": "uint256"
+      },
+      {
+       "name": "data",
+       "type": "bytes"
+      }
+     ]
+    },
+    "primaryType": "Batch",
+    "domain": {
+     "name": "DepositWallet",
+     "version": "1",
+     "chainId": 137,
+     "verifyingContract": "0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50"
+    },
+    "message": {
+     "wallet": "0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50",
+     "nonce": 7,
+     "deadline": 1796004529,
+     "calls": [
+      {
+       "target": "0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB",
+       "value": 0,
+       "data": "0x095ea7b30000000000000000000000002957922eb93258b93368531d39facca3b4dc585400000000000000000000000000000000000000000000000000000000017d7840"
+      },
+      {
+       "target": "0x2957922Eb93258b93368531d39fAcCA3B4dC5854",
+       "value": 0,
+       "data": "0x8cc7104f0000000000000000000000002791bca1f2de4661ed88a30c99a7a9449aa84174000000000000000000000000f39fd6e51aad88f6f4ce6ab8827279cfffb9226600000000000000000000000000000000000000000000000000000000017d7840"
+      }
+     ]
+    }
+   },
+   "digest": "0x236124d93bd4eef3e8363c9b80185aaa8788bb6eb888e8289f5d75f5da8ffa41",
+   "expected": {
+    "kind": "batch",
+    "wallet": "0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50",
+    "nonce": "7",
+    "deadline": 1796004529,
+    "calls": [
+     {
+      "family": "evm",
+      "network": "eip155:137",
+      "summary": "approve",
+      "outflows": [],
+      "approvals": [
+       {
+        "kind": "allowance",
+        "spender": "0x2957922Eb93258b93368531d39fAcCA3B4dC5854",
+        "amount": {
+         "asset": "0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB",
+         "amount": "25000000",
+         "decimals": 6,
+         "symbol": "pUSD"
+        },
+        "change": "set",
+        "unlimited": false,
+        "verified": true
+       }
+      ],
+      "warnings": [],
+      "verifiability": "partial",
+      "contract": {
+       "address": "0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB",
+       "created": false,
+       "selector": "0x095ea7b3",
+       "symbol": "pUSD"
+      }
+     },
+     {
+      "family": "evm",
+      "network": "eip155:137",
+      "summary": "swap",
+      "outflows": [
+       {
+        "to": "0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB",
+        "amount": {
+         "asset": "0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB",
+         "amount": "25000000",
+         "decimals": 6,
+         "symbol": "pUSD"
+        },
+        "verified": true
+       }
+      ],
+      "approvals": [],
+      "warnings": [],
+      "polymarket": {
+       "kind": "unwrap",
+       "receive": {
+        "asset": "0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174",
+        "amount": "25000000",
+        "decimals": 6,
+        "symbol": "USDC.e"
+       },
+       "to": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+       "recipient": "signer"
+      },
+      "verifiability": "full",
+      "contract": {
+       "address": "0x2957922Eb93258b93368531d39fAcCA3B4dC5854",
+       "created": false,
+       "selector": "0x8cc7104f"
+      }
+     }
+    ]
+   },
+   "verifiability": "partial",
+   "blind": null,
+   "prompt": {
+    "en": "Confirm batch\nNetwork: Polygon\nPolymarket deposit wallet 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50, batch 7, valid until 2026-11-30 02:08 (UTC)\nAllow 0x2957922Eb93258b93368531d39fAcCA3B4dC5854 to spend 25 pUSD\nSend 25 pUSD to 0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB\nReceive 25 USDC.e at 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266 (your account)",
+    "zh-Hans": "确认批量交易\n网络：Polygon\nPolymarket 存款钱包 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50 的第 7 批调用，有效期至 2026-11-30 02:08（UTC）\n授权 0x2957922Eb93258b93368531d39fAcCA3B4dC5854 使用 25 pUSD\n发送 25 pUSD 到 0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB\n在 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266（你的账户）收到 25 USDC.e"
+   },
+   "signature": "0xd49223fc5c90dd0f535a31119d25210b2d74713beaf19759209dd9675fe6813f78da50912160d5dc366a5cd0af386b09e29bdb7ba0e1583c3821c63686ef053f1c"
+  },
+  {
+   "name": "redeem-ctf-standard-bracketed",
+   "typedData": {
+    "types": {
+     "EIP712Domain": [
+      {
+       "name": "name",
+       "type": "string"
+      },
+      {
+       "name": "version",
+       "type": "string"
+      },
+      {
+       "name": "chainId",
+       "type": "uint256"
+      },
+      {
+       "name": "verifyingContract",
+       "type": "address"
+      }
+     ],
+     "Batch": [
+      {
+       "name": "wallet",
+       "type": "address"
+      },
+      {
+       "name": "nonce",
+       "type": "uint256"
+      },
+      {
+       "name": "deadline",
+       "type": "uint256"
+      },
+      {
+       "name": "calls",
+       "type": "Call[]"
+      }
+     ],
+     "Call": [
+      {
+       "name": "target",
+       "type": "address"
+      },
+      {
+       "name": "value",
+       "type": "uint256"
+      },
+      {
+       "name": "data",
+       "type": "bytes"
+      }
+     ]
+    },
+    "primaryType": "Batch",
+    "domain": {
+     "name": "DepositWallet",
+     "version": "1",
+     "chainId": 137,
+     "verifyingContract": "0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50"
+    },
+    "message": {
+     "wallet": "0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50",
+     "nonce": 7,
+     "deadline": 1796004529,
+     "calls": [
+      {
+       "target": "0x4D97DCd97eC945f40cF65F87097ACe5EA0476045",
+       "value": 0,
+       "data": "0xa22cb465000000000000000000000000ada100db00ca00073811820692005400218fce1f0000000000000000000000000000000000000000000000000000000000000001"
+      },
+      {
+       "target": "0xAdA100Db00Ca00073811820692005400218FcE1f",
+       "value": 0,
+       "data": "0x01b7037c000000000000000000000000c011a7e12a19f7b1f670d46f03b03f3342e82dfb00000000000000000000000000000000000000000000000000000000000000000cd0bd801eeff10e3f329874b298e4b4d277a843eee3a5c8512185534eece2a00000000000000000000000000000000000000000000000000000000000000080000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000002"
+      },
+      {
+       "target": "0x4D97DCd97eC945f40cF65F87097ACe5EA0476045",
+       "value": 0,
+       "data": "0xa22cb465000000000000000000000000ada100db00ca00073811820692005400218fce1f0000000000000000000000000000000000000000000000000000000000000000"
+      }
+     ]
+    }
+   },
+   "digest": "0x1181910ef78791958439cc9492ba228c1723fbee25d5c9eca0c156d3cf0f420d",
+   "expected": {
+    "kind": "batch",
+    "wallet": "0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50",
+    "nonce": "7",
+    "deadline": 1796004529,
+    "calls": [
+     {
+      "family": "evm",
+      "network": "eip155:137",
+      "summary": "approve",
+      "outflows": [],
+      "approvals": [
+       {
+        "kind": "operator",
+        "asset": "0x4D97DCd97eC945f40cF65F87097ACe5EA0476045",
+        "spender": "0xAdA100Db00Ca00073811820692005400218FcE1f",
+        "approved": true,
+        "verified": false
+       }
+      ],
+      "warnings": [],
+      "verifiability": "partial",
+      "contract": {
+       "address": "0x4D97DCd97eC945f40cF65F87097ACe5EA0476045",
+       "created": false,
+       "selector": "0xa22cb465"
+      }
+     },
+     {
+      "family": "evm",
+      "network": "eip155:137",
+      "summary": "swap",
+      "outflows": [],
+      "approvals": [],
+      "warnings": [],
+      "polymarket": {
+       "kind": "redeem",
+       "system": "ctf",
+       "negRisk": false,
+       "conditionId": "0x0cd0bd801eeff10e3f329874b298e4b4d277a843eee3a5c8512185534eece2a0",
+       "outcomes": [
+        0,
+        1
+       ]
+      },
+      "verifiability": "partial",
+      "contract": {
+       "address": "0xAdA100Db00Ca00073811820692005400218FcE1f",
+       "created": false,
+       "selector": "0x01b7037c"
+      }
+     },
+     {
+      "family": "evm",
+      "network": "eip155:137",
+      "summary": "approve",
+      "outflows": [],
+      "approvals": [
+       {
+        "kind": "operator",
+        "asset": "0x4D97DCd97eC945f40cF65F87097ACe5EA0476045",
+        "spender": "0xAdA100Db00Ca00073811820692005400218FcE1f",
+        "approved": false,
+        "verified": false
+       }
+      ],
+      "warnings": [],
+      "verifiability": "partial",
+      "contract": {
+       "address": "0x4D97DCd97eC945f40cF65F87097ACe5EA0476045",
+       "created": false,
+       "selector": "0xa22cb465"
+      }
+     }
+    ]
+   },
+   "verifiability": "partial",
+   "blind": null,
+   "prompt": {
+    "en": "Confirm batch\nNetwork: Polygon\nPolymarket deposit wallet 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50, batch 7, valid until 2026-11-30 02:08 (UTC)\nAllow 0xAdA100Db00Ca00073811820692005400218FcE1f to transfer all tokens of 0x4D97DCd97eC945f40cF65F87097ACe5EA0476045\nRedeem your whole outcome 0 and outcome 1 balance of Polymarket CTF condition 0x0cd0bd801eeff10e3f329874b298e4b4d277a843eee3a5c8512185534eece2a0\nThe pUSD payout is set by the market's on-chain resolution and paid to this wallet; this signature does not fix its amount\nRevoke 0xAdA100Db00Ca00073811820692005400218FcE1f's access to all tokens of 0x4D97DCd97eC945f40cF65F87097ACe5EA0476045",
+    "zh-Hans": "确认批量交易\n网络：Polygon\nPolymarket 存款钱包 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50 的第 7 批调用，有效期至 2026-11-30 02:08（UTC）\n授权 0xAdA100Db00Ca00073811820692005400218FcE1f 转走 0x4D97DCd97eC945f40cF65F87097ACe5EA0476045 的全部代币\n赎回你在 Polymarket CTF 条件市场 0x0cd0bd801eeff10e3f329874b298e4b4d277a843eee3a5c8512185534eece2a0 的结果 0 与结果 1 的全部余额\npUSD 赔付金额由市场的链上决议决定，支付到本钱包；此签名不固定其金额\n撤销 0xAdA100Db00Ca00073811820692005400218FcE1f 对 0x4D97DCd97eC945f40cF65F87097ACe5EA0476045 全部代币的授权"
+   },
+   "signature": "0x79443eb57254a451f57dd18f1888a4f7b9a6635215632ed884b1f8c09706a024290ba6315535e1717c8814c3011bdf9a82eb6c2d8851b699f0c94ee72fc6c0411b"
+  },
+  {
+   "name": "redeem-ctf-negrisk",
+   "typedData": {
+    "types": {
+     "EIP712Domain": [
+      {
+       "name": "name",
+       "type": "string"
+      },
+      {
+       "name": "version",
+       "type": "string"
+      },
+      {
+       "name": "chainId",
+       "type": "uint256"
+      },
+      {
+       "name": "verifyingContract",
+       "type": "address"
+      }
+     ],
+     "Batch": [
+      {
+       "name": "wallet",
+       "type": "address"
+      },
+      {
+       "name": "nonce",
+       "type": "uint256"
+      },
+      {
+       "name": "deadline",
+       "type": "uint256"
+      },
+      {
+       "name": "calls",
+       "type": "Call[]"
+      }
+     ],
+     "Call": [
+      {
+       "name": "target",
+       "type": "address"
+      },
+      {
+       "name": "value",
+       "type": "uint256"
+      },
+      {
+       "name": "data",
+       "type": "bytes"
+      }
+     ]
+    },
+    "primaryType": "Batch",
+    "domain": {
+     "name": "DepositWallet",
+     "version": "1",
+     "chainId": 137,
+     "verifyingContract": "0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50"
+    },
+    "message": {
+     "wallet": "0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50",
+     "nonce": 7,
+     "deadline": 1796004529,
+     "calls": [
+      {
+       "target": "0xadA2005600Dec949baf300f4C6120000bDB6eAab",
+       "value": 0,
+       "data": "0x01b7037c000000000000000000000000c011a7e12a19f7b1f670d46f03b03f3342e82dfb00000000000000000000000000000000000000000000000000000000000000008eb19c67278157b771052c79531c6f8a4665b35abd368016799a4f43d21d74ec0000000000000000000000000000000000000000000000000000000000000080000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000002"
+      }
+     ]
+    }
+   },
+   "digest": "0xe76203419c2fb2babd2598bc940bf4317d8d6fb42f62f751058023dcff1d5a31",
+   "expected": {
+    "kind": "batch",
+    "wallet": "0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50",
+    "nonce": "7",
+    "deadline": 1796004529,
+    "calls": [
+     {
+      "family": "evm",
+      "network": "eip155:137",
+      "summary": "swap",
+      "outflows": [],
+      "approvals": [],
+      "warnings": [],
+      "polymarket": {
+       "kind": "redeem",
+       "system": "ctf",
+       "negRisk": true,
+       "conditionId": "0x8eb19c67278157b771052c79531c6f8a4665b35abd368016799a4f43d21d74ec",
+       "outcomes": [
+        0,
+        1
+       ]
+      },
+      "verifiability": "partial",
+      "contract": {
+       "address": "0xadA2005600Dec949baf300f4C6120000bDB6eAab",
+       "created": false,
+       "selector": "0x01b7037c"
+      }
+     }
+    ]
+   },
+   "verifiability": "partial",
+   "blind": null,
+   "prompt": {
+    "en": "Confirm batch\nNetwork: Polygon\nPolymarket deposit wallet 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50, batch 7, valid until 2026-11-30 02:08 (UTC)\nRedeem your whole outcome 0 and outcome 1 balance of Polymarket CTF neg-risk condition 0x8eb19c67278157b771052c79531c6f8a4665b35abd368016799a4f43d21d74ec\nThe pUSD payout is set by the market's on-chain resolution and paid to this wallet; this signature does not fix its amount",
+    "zh-Hans": "确认批量交易\n网络：Polygon\nPolymarket 存款钱包 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50 的第 7 批调用，有效期至 2026-11-30 02:08（UTC）\n赎回你在 Polymarket CTF neg-risk 条件市场 0x8eb19c67278157b771052c79531c6f8a4665b35abd368016799a4f43d21d74ec 的结果 0 与结果 1 的全部余额\npUSD 赔付金额由市场的链上决议决定，支付到本钱包；此签名不固定其金额"
+   },
+   "signature": "0xed6b44915a1feec42ece1cd1e4849b41ef35b7a35c8a78c0356d7de76073560002129664aa8cedf611598b1ef5ffb89b52366f93d306117c8ae6eafd144208b11c"
+  },
+  {
+   "name": "redeem-v2-bracketed",
+   "typedData": {
+    "types": {
+     "EIP712Domain": [
+      {
+       "name": "name",
+       "type": "string"
+      },
+      {
+       "name": "version",
+       "type": "string"
+      },
+      {
+       "name": "chainId",
+       "type": "uint256"
+      },
+      {
+       "name": "verifyingContract",
+       "type": "address"
+      }
+     ],
+     "Batch": [
+      {
+       "name": "wallet",
+       "type": "address"
+      },
+      {
+       "name": "nonce",
+       "type": "uint256"
+      },
+      {
+       "name": "deadline",
+       "type": "uint256"
+      },
+      {
+       "name": "calls",
+       "type": "Call[]"
+      }
+     ],
+     "Call": [
+      {
+       "name": "target",
+       "type": "address"
+      },
+      {
+       "name": "value",
+       "type": "uint256"
+      },
+      {
+       "name": "data",
+       "type": "bytes"
+      }
+     ]
+    },
+    "primaryType": "Batch",
+    "domain": {
+     "name": "DepositWallet",
+     "version": "1",
+     "chainId": 137,
+     "verifyingContract": "0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50"
+    },
+    "message": {
+     "wallet": "0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50",
+     "nonce": 7,
+     "deadline": 1796004529,
+     "calls": [
+      {
+       "target": "0x006F54F7f9A22e0000CC2AB60031000000ae9fEF",
+       "value": 0,
+       "data": "0xa22cb46500000000000000000000000012121212006e4cd160d18e3f00711da5c33726000000000000000000000000000000000000000000000000000000000000000001"
+      },
+      {
+       "target": "0x12121212006e4CD160D18e3f00711DA5c3372600",
+       "value": 0,
+       "data": "0xd217a3cc01b8af8b3df85c502497390fac122c2aca000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000002dc6c0"
+      },
+      {
+       "target": "0x12121212006e4CD160D18e3f00711DA5c3372600",
+       "value": 0,
+       "data": "0xd217a3cc01b8af8b3df85c502497390fac122c2aca000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000004c4b40"
+      },
+      {
+       "target": "0x006F54F7f9A22e0000CC2AB60031000000ae9fEF",
+       "value": 0,
+       "data": "0xa22cb46500000000000000000000000012121212006e4cd160d18e3f00711da5c33726000000000000000000000000000000000000000000000000000000000000000000"
+      }
+     ]
+    }
+   },
+   "digest": "0x76798c43785a8561586ddf6ad63545a7a6ab9616e3041481a319e615177126db",
+   "expected": {
+    "kind": "batch",
+    "wallet": "0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50",
+    "nonce": "7",
+    "deadline": 1796004529,
+    "calls": [
+     {
+      "family": "evm",
+      "network": "eip155:137",
+      "summary": "approve",
+      "outflows": [],
+      "approvals": [
+       {
+        "kind": "operator",
+        "asset": "0x006F54F7f9A22e0000CC2AB60031000000ae9fEF",
+        "spender": "0x12121212006e4CD160D18e3f00711DA5c3372600",
+        "approved": true,
+        "verified": false
+       }
+      ],
+      "warnings": [],
+      "verifiability": "partial",
+      "contract": {
+       "address": "0x006F54F7f9A22e0000CC2AB60031000000ae9fEF",
+       "created": false,
+       "selector": "0xa22cb465"
+      }
+     },
+     {
+      "family": "evm",
+      "network": "eip155:137",
+      "summary": "swap",
+      "outflows": [],
+      "approvals": [],
+      "warnings": [],
+      "polymarket": {
+       "kind": "redeem",
+       "system": "v2",
+       "negRisk": false,
+       "conditionId": "0x01b8af8b3df85c502497390fac122c2aca0000000000000000000000000000",
+       "outcomes": [
+        0
+       ],
+       "shares": "3000000"
+      },
+      "verifiability": "partial",
+      "contract": {
+       "address": "0x12121212006e4CD160D18e3f00711DA5c3372600",
+       "created": false,
+       "selector": "0xd217a3cc"
+      }
+     },
+     {
+      "family": "evm",
+      "network": "eip155:137",
+      "summary": "swap",
+      "outflows": [],
+      "approvals": [],
+      "warnings": [],
+      "polymarket": {
+       "kind": "redeem",
+       "system": "v2",
+       "negRisk": false,
+       "conditionId": "0x01b8af8b3df85c502497390fac122c2aca0000000000000000000000000000",
+       "outcomes": [
+        1
+       ],
+       "shares": "5000000"
+      },
+      "verifiability": "partial",
+      "contract": {
+       "address": "0x12121212006e4CD160D18e3f00711DA5c3372600",
+       "created": false,
+       "selector": "0xd217a3cc"
+      }
+     },
+     {
+      "family": "evm",
+      "network": "eip155:137",
+      "summary": "approve",
+      "outflows": [],
+      "approvals": [
+       {
+        "kind": "operator",
+        "asset": "0x006F54F7f9A22e0000CC2AB60031000000ae9fEF",
+        "spender": "0x12121212006e4CD160D18e3f00711DA5c3372600",
+        "approved": false,
+        "verified": false
+       }
+      ],
+      "warnings": [],
+      "verifiability": "partial",
+      "contract": {
+       "address": "0x006F54F7f9A22e0000CC2AB60031000000ae9fEF",
+       "created": false,
+       "selector": "0xa22cb465"
+      }
+     }
+    ]
+   },
+   "verifiability": "partial",
+   "blind": null,
+   "prompt": {
+    "en": "Confirm batch\nNetwork: Polygon\nPolymarket deposit wallet 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50, batch 7, valid until 2026-11-30 02:08 (UTC)\nAllow 0x12121212006e4CD160D18e3f00711DA5c3372600 to transfer all tokens of 0x006F54F7f9A22e0000CC2AB60031000000ae9fEF\nRedeem 3 shares of outcome 0 of Polymarket V2 condition 0x01b8af8b3df85c502497390fac122c2aca0000000000000000000000000000\nThe pUSD payout is set by the market's on-chain resolution and paid to this wallet; this signature does not fix its amount\nRedeem 5 shares of outcome 1 of Polymarket V2 condition 0x01b8af8b3df85c502497390fac122c2aca0000000000000000000000000000\nThe pUSD payout is set by the market's on-chain resolution and paid to this wallet; this signature does not fix its amount\nRevoke 0x12121212006e4CD160D18e3f00711DA5c3372600's access to all tokens of 0x006F54F7f9A22e0000CC2AB60031000000ae9fEF",
+    "zh-Hans": "确认批量交易\n网络：Polygon\nPolymarket 存款钱包 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50 的第 7 批调用，有效期至 2026-11-30 02:08（UTC）\n授权 0x12121212006e4CD160D18e3f00711DA5c3372600 转走 0x006F54F7f9A22e0000CC2AB60031000000ae9fEF 的全部代币\n赎回 Polymarket V2 条件市场 0x01b8af8b3df85c502497390fac122c2aca0000000000000000000000000000 结果 0 的 3 份\npUSD 赔付金额由市场的链上决议决定，支付到本钱包；此签名不固定其金额\n赎回 Polymarket V2 条件市场 0x01b8af8b3df85c502497390fac122c2aca0000000000000000000000000000 结果 1 的 5 份\npUSD 赔付金额由市场的链上决议决定，支付到本钱包；此签名不固定其金额\n撤销 0x12121212006e4CD160D18e3f00711DA5c3372600 对 0x006F54F7f9A22e0000CC2AB60031000000ae9fEF 全部代币的授权"
+   },
+   "signature": "0x803e862f27e2375f6026b98eec23b16f64d7c8a593109e8b2b4eedf3126905b4198a9908b1212fa273b51ed0853eeb8b3752221ba67fbbdf631f4b5032418c931b"
+  },
+  {
+   "name": "merge-ctf",
+   "typedData": {
+    "types": {
+     "EIP712Domain": [
+      {
+       "name": "name",
+       "type": "string"
+      },
+      {
+       "name": "version",
+       "type": "string"
+      },
+      {
+       "name": "chainId",
+       "type": "uint256"
+      },
+      {
+       "name": "verifyingContract",
+       "type": "address"
+      }
+     ],
+     "Batch": [
+      {
+       "name": "wallet",
+       "type": "address"
+      },
+      {
+       "name": "nonce",
+       "type": "uint256"
+      },
+      {
+       "name": "deadline",
+       "type": "uint256"
+      },
+      {
+       "name": "calls",
+       "type": "Call[]"
+      }
+     ],
+     "Call": [
+      {
+       "name": "target",
+       "type": "address"
+      },
+      {
+       "name": "value",
+       "type": "uint256"
+      },
+      {
+       "name": "data",
+       "type": "bytes"
+      }
+     ]
+    },
+    "primaryType": "Batch",
+    "domain": {
+     "name": "DepositWallet",
+     "version": "1",
+     "chainId": 137,
+     "verifyingContract": "0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50"
+    },
+    "message": {
+     "wallet": "0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50",
+     "nonce": 7,
+     "deadline": 1796004529,
+     "calls": [
+      {
+       "target": "0xAdA100Db00Ca00073811820692005400218FcE1f",
+       "value": 0,
+       "data": "0x9e7212ad000000000000000000000000c011a7e12a19f7b1f670d46f03b03f3342e82dfb00000000000000000000000000000000000000000000000000000000000000000cd0bd801eeff10e3f329874b298e4b4d277a843eee3a5c8512185534eece2a000000000000000000000000000000000000000000000000000000000000000a000000000000000000000000000000000000000000000000000000000003d0900000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000002"
+      }
+     ]
+    }
+   },
+   "digest": "0xa27857bee2daf61e96d6781fb4cb7ad9a6522a9f6f614cba2c3baeb0401f7148",
+   "expected": {
+    "kind": "batch",
+    "wallet": "0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50",
+    "nonce": "7",
+    "deadline": 1796004529,
+    "calls": [
+     {
+      "family": "evm",
+      "network": "eip155:137",
+      "summary": "swap",
+      "outflows": [],
+      "approvals": [],
+      "warnings": [],
+      "polymarket": {
+       "kind": "merge",
+       "system": "ctf",
+       "negRisk": false,
+       "conditionId": "0x0cd0bd801eeff10e3f329874b298e4b4d277a843eee3a5c8512185534eece2a0",
+       "amount": "4000000"
+      },
+      "verifiability": "full",
+      "contract": {
+       "address": "0xAdA100Db00Ca00073811820692005400218FcE1f",
+       "created": false,
+       "selector": "0x9e7212ad"
+      }
+     }
+    ]
+   },
+   "verifiability": "full",
+   "blind": null,
+   "prompt": {
+    "en": "Confirm batch\nNetwork: Polygon\nPolymarket deposit wallet 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50, batch 7, valid until 2026-11-30 02:08 (UTC)\nMerge 4 shares each of outcome 0 and outcome 1 of Polymarket CTF condition 0x0cd0bd801eeff10e3f329874b298e4b4d277a843eee3a5c8512185534eece2a0 into 4 pUSD, paid to this wallet",
+    "zh-Hans": "确认批量交易\n网络：Polygon\nPolymarket 存款钱包 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50 的第 7 批调用，有效期至 2026-11-30 02:08（UTC）\n将 Polymarket CTF 条件市场 0x0cd0bd801eeff10e3f329874b298e4b4d277a843eee3a5c8512185534eece2a0 的结果 0 与结果 1 各 4 份合并为 4 pUSD，支付到本钱包"
+   },
+   "signature": "0xcfca01ee1b85fa9c194e4c1a23613b04afd4c0e472c5d8443f972057a7823c5f6e43fbc35e9305b928231915d07383dcaa1d1679546eb0941996dd1e4d437a121b"
+  },
+  {
+   "name": "merge-v2-negrisk",
+   "typedData": {
+    "types": {
+     "EIP712Domain": [
+      {
+       "name": "name",
+       "type": "string"
+      },
+      {
+       "name": "version",
+       "type": "string"
+      },
+      {
+       "name": "chainId",
+       "type": "uint256"
+      },
+      {
+       "name": "verifyingContract",
+       "type": "address"
+      }
+     ],
+     "Batch": [
+      {
+       "name": "wallet",
+       "type": "address"
+      },
+      {
+       "name": "nonce",
+       "type": "uint256"
+      },
+      {
+       "name": "deadline",
+       "type": "uint256"
+      },
+      {
+       "name": "calls",
+       "type": "Call[]"
+      }
+     ],
+     "Call": [
+      {
+       "name": "target",
+       "type": "address"
+      },
+      {
+       "name": "value",
+       "type": "uint256"
+      },
+      {
+       "name": "data",
+       "type": "bytes"
+      }
+     ]
+    },
+    "primaryType": "Batch",
+    "domain": {
+     "name": "DepositWallet",
+     "version": "1",
+     "chainId": 137,
+     "verifyingContract": "0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50"
+    },
+    "message": {
+     "wallet": "0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50",
+     "nonce": 7,
+     "deadline": 1796004529,
+     "calls": [
+      {
+       "target": "0x12121212006e4CD160D18e3f00711DA5c3372600",
+       "value": 0,
+       "data": "0x5b63685e02aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0000000000000000000000000000000000000000000000000000000000001e8480"
+      }
+     ]
+    }
+   },
+   "digest": "0x77a5772fb1ea7d02decffd938ff50682e5043330d4c38110c3f5515ac6b125fd",
+   "expected": {
+    "kind": "batch",
+    "wallet": "0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50",
+    "nonce": "7",
+    "deadline": 1796004529,
+    "calls": [
+     {
+      "family": "evm",
+      "network": "eip155:137",
+      "summary": "swap",
+      "outflows": [],
+      "approvals": [],
+      "warnings": [],
+      "polymarket": {
+       "kind": "merge",
+       "system": "v2",
+       "negRisk": true,
+       "conditionId": "0x02aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "amount": "2000000"
+      },
+      "verifiability": "full",
+      "contract": {
+       "address": "0x12121212006e4CD160D18e3f00711DA5c3372600",
+       "created": false,
+       "selector": "0x5b63685e"
+      }
+     }
+    ]
+   },
+   "verifiability": "full",
+   "blind": null,
+   "prompt": {
+    "en": "Confirm batch\nNetwork: Polygon\nPolymarket deposit wallet 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50, batch 7, valid until 2026-11-30 02:08 (UTC)\nMerge 2 shares each of outcome 0 and outcome 1 of Polymarket V2 neg-risk condition 0x02aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa into 2 pUSD, paid to this wallet",
+    "zh-Hans": "确认批量交易\n网络：Polygon\nPolymarket 存款钱包 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50 的第 7 批调用，有效期至 2026-11-30 02:08（UTC）\n将 Polymarket V2 neg-risk 条件市场 0x02aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 的结果 0 与结果 1 各 2 份合并为 2 pUSD，支付到本钱包"
+   },
+   "signature": "0xe2ddd099394d49b0401d5cc500d9d1e67d6c04ad4f1d7156d364232f2a0ca82111223011b716926068382589a61b0eed34b84d613ecef2382a4ad049ca5f02b01c"
+  }
+ ],
+ "transactions": [
+  {
+   "name": "deposit-wrap-eoa",
+   "signer": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+   "request": {
+    "kind": "evm.transaction",
+    "network": "eip155:137",
+    "account": {
+     "kind": "hd",
+     "walletId": "w",
+     "groupIndex": 0,
+     "template": "evm.bip44"
+    },
+    "tx": {
+     "type": "eip1559",
+     "chainId": 137,
+     "nonce": 0,
+     "gas": "0xc350",
+     "to": "0x93070a847efEf7F70739046A929D47a521F5B8ee",
+     "value": "0x0",
+     "data": "0x623556380000000000000000000000002791bca1f2de4661ed88a30c99a7a9449aa84174000000000000000000000000bc0ff067b7740eff76c1ca93c875ba6b890d6b5000000000000000000000000000000000000000000000000000000000017d7840",
+     "accessList": [],
+     "maxFeePerGas": "0x4a817c800",
+     "maxPriorityFeePerGas": "0x1"
+    }
+   },
+   "expected": {
+    "family": "evm",
+    "network": "eip155:137",
+    "summary": "swap",
+    "outflows": [
+     {
+      "to": "0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB",
+      "amount": {
+       "asset": "0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174",
+       "amount": "25000000",
+       "decimals": 6,
+       "symbol": "USDC.e"
+      },
+      "verified": true
+     }
+    ],
+    "approvals": [],
+    "warnings": [],
+    "polymarket": {
+     "kind": "wrap",
+     "receive": {
+      "asset": "0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB",
+      "amount": "25000000",
+      "decimals": 6,
+      "symbol": "pUSD"
+     },
+     "to": "0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50",
+     "recipient": "other"
+    },
+    "fee": {
+     "max": {
+      "asset": "native",
+      "amount": "1000000000000000",
+      "decimals": 18,
+      "symbol": "POL"
+     }
+    },
+    "verifiability": "full",
+    "contract": {
+     "address": "0x93070a847efEf7F70739046A929D47a521F5B8ee",
+     "created": false,
+     "selector": "0x62355638"
+    }
+   },
+   "verifiability": "full",
+   "blind": null,
+   "prompt": {
+    "en": "Confirm swap\nNetwork: Polygon\nSend 25 USDC.e to 0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB\nReceive 25 pUSD at 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50\nMax fee 0.001 POL",
+    "zh-Hans": "确认兑换\n网络：Polygon\n发送 25 USDC.e 到 0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB\n在 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50收到 25 pUSD\n最高手续费 0.001 POL"
+   }
+  },
+  {
+   "name": "deposit-approve-usdce",
+   "signer": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+   "request": {
+    "kind": "evm.transaction",
+    "network": "eip155:137",
+    "account": {
+     "kind": "hd",
+     "walletId": "w",
+     "groupIndex": 0,
+     "template": "evm.bip44"
+    },
+    "tx": {
+     "type": "eip1559",
+     "chainId": 137,
+     "nonce": 0,
+     "gas": "0xc350",
+     "to": "0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174",
+     "value": "0x0",
+     "data": "0x095ea7b300000000000000000000000093070a847efef7f70739046a929d47a521f5b8ee00000000000000000000000000000000000000000000000000000000017d7840",
+     "accessList": [],
+     "maxFeePerGas": "0x4a817c800",
+     "maxPriorityFeePerGas": "0x1"
+    }
+   },
+   "expected": {
+    "family": "evm",
+    "network": "eip155:137",
+    "summary": "approve",
+    "outflows": [],
+    "approvals": [
+     {
+      "kind": "allowance",
+      "spender": "0x93070a847efEf7F70739046A929D47a521F5B8ee",
+      "amount": {
+       "asset": "0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174",
+       "amount": "25000000",
+       "decimals": 6,
+       "symbol": "USDC.e"
+      },
+      "change": "set",
+      "unlimited": false,
+      "verified": true
+     }
+    ],
+    "warnings": [],
+    "fee": {
+     "max": {
+      "asset": "native",
+      "amount": "1000000000000000",
+      "decimals": 18,
+      "symbol": "POL"
+     }
+    },
+    "verifiability": "partial",
+    "contract": {
+     "address": "0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174",
+     "created": false,
+     "selector": "0x095ea7b3",
+     "symbol": "USDC.e"
+    }
+   },
+   "verifiability": "partial",
+   "blind": null,
+   "prompt": {
+    "en": "Confirm approval\nThere may be other outflows\nNetwork: Polygon\nAllow 0x93070a847efEf7F70739046A929D47a521F5B8ee to spend 25 USDC.e\nMax fee 0.001 POL",
+    "zh-Hans": "确认授权\n可能还有其他转出\n网络：Polygon\n授权 0x93070a847efEf7F70739046A929D47a521F5B8ee 使用 25 USDC.e\n最高手续费 0.001 POL"
+   }
+  }
+ ],
+ "nearMisses": [
+  {
+   "name": "unknown-selector-93070a",
+   "to": "0x93070a847efEf7F70739046A929D47a521F5B8ee",
+   "data": "0xdeadbeef"
+  },
+  {
+   "name": "unknown-selector-295792",
+   "to": "0x2957922Eb93258b93368531d39fAcCA3B4dC5854",
+   "data": "0xdeadbeef"
+  },
+  {
+   "name": "unknown-selector-ada100",
+   "to": "0xAdA100Db00Ca00073811820692005400218FcE1f",
+   "data": "0xdeadbeef"
+  },
+  {
+   "name": "unknown-selector-ada200",
+   "to": "0xadA2005600Dec949baf300f4C6120000bDB6eAab",
+   "data": "0xdeadbeef"
+  },
+  {
+   "name": "unknown-selector-121212",
+   "to": "0x12121212006e4CD160D18e3f00711DA5c3372600",
+   "data": "0xdeadbeef"
+  },
+  {
+   "name": "wrap-non-usdc-asset",
+   "to": "0x93070a847efEf7F70739046A929D47a521F5B8ee",
+   "data": "0x623556380000000000000000000000008f3cf7ad23cd3cadbd9735aff958023239c6a063000000000000000000000000bc0ff067b7740eff76c1ca93c875ba6b890d6b5000000000000000000000000000000000000000000000000000000000017d7840"
+  },
+  {
+   "name": "redeem-collateral-not-pusd",
+   "to": "0xAdA100Db00Ca00073811820692005400218FcE1f",
+   "data": "0x01b7037c0000000000000000000000002791bca1f2de4661ed88a30c99a7a9449aa8417400000000000000000000000000000000000000000000000000000000000000000cd0bd801eeff10e3f329874b298e4b4d277a843eee3a5c8512185534eece2a00000000000000000000000000000000000000000000000000000000000000080000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000002"
+  },
+  {
+   "name": "redeem-indexsets-one",
+   "to": "0xAdA100Db00Ca00073811820692005400218FcE1f",
+   "data": "0x01b7037c000000000000000000000000c011a7e12a19f7b1f670d46f03b03f3342e82dfb00000000000000000000000000000000000000000000000000000000000000000cd0bd801eeff10e3f329874b298e4b4d277a843eee3a5c8512185534eece2a0000000000000000000000000000000000000000000000000000000000000008000000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000001"
+  },
+  {
+   "name": "merge-partition-reversed",
+   "to": "0xAdA100Db00Ca00073811820692005400218FcE1f",
+   "data": "0x9e7212ad000000000000000000000000c011a7e12a19f7b1f670d46f03b03f3342e82dfb00000000000000000000000000000000000000000000000000000000000000000cd0bd801eeff10e3f329874b298e4b4d277a843eee3a5c8512185534eece2a000000000000000000000000000000000000000000000000000000000000000a000000000000000000000000000000000000000000000000000000000003d0900000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000001"
+  },
+  {
+   "name": "redeem-parent-nonzero",
+   "to": "0xAdA100Db00Ca00073811820692005400218FcE1f",
+   "data": "0x01b7037c000000000000000000000000c011a7e12a19f7b1f670d46f03b03f3342e82dfb00000000000000000000000000000000000000000000000000000000000000010cd0bd801eeff10e3f329874b298e4b4d277a843eee3a5c8512185534eece2a00000000000000000000000000000000000000000000000000000000000000080000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000010000000000000000000000000000000000000000000000000000000000000002"
+  },
+  {
+   "name": "router-redeem-outcome-2",
+   "to": "0x12121212006e4CD160D18e3f00711DA5c3372600",
+   "data": "0xd217a3cc01b8af8b3df85c502497390fac122c2aca000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000002dc6c0"
+  },
+  {
+   "name": "router-merge-module-3",
+   "to": "0x12121212006e4CD160D18e3f00711DA5c3372600",
+   "data": "0x5b63685e03aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0000000000000000000000000000000000000000000000000000000000001e8480"
+  },
+  {
+   "name": "wrap-zero-amount",
+   "to": "0x93070a847efEf7F70739046A929D47a521F5B8ee",
+   "data": "0x623556380000000000000000000000002791bca1f2de4661ed88a30c99a7a9449aa84174000000000000000000000000bc0ff067b7740eff76c1ca93c875ba6b890d6b500000000000000000000000000000000000000000000000000000000000000000"
+  },
+  {
+   "name": "nonzero-value",
+   "to": "0x93070a847efEf7F70739046A929D47a521F5B8ee",
+   "data": "0x623556380000000000000000000000002791bca1f2de4661ed88a30c99a7a9449aa84174000000000000000000000000bc0ff067b7740eff76c1ca93c875ba6b890d6b5000000000000000000000000000000000000000000000000000000000017d7840",
+   "value": "0x1"
+  },
+  {
+   "name": "trailing-bytes",
+   "to": "0x93070a847efEf7F70739046A929D47a521F5B8ee",
+   "data": "0x623556380000000000000000000000002791bca1f2de4661ed88a30c99a7a9449aa84174000000000000000000000000bc0ff067b7740eff76c1ca93c875ba6b890d6b5000000000000000000000000000000000000000000000000000000000017d784000"
+  }
+ ]
+}
