@@ -26,6 +26,8 @@ import type { MintExtensionSummary, ParsedSolanaMessage } from "@qntx/wallet-cha
 /** Solana route: SOL/SPL send → sign → broadcast, plus status poll with rebroadcast/drop. */
 import type { chains } from "@qntx/wallet/chains";
 
+import type { RiskScanSubject } from "../requests/risk-scan.ts";
+
 import {
   CORE_KEY_ASSET_V1,
   CORE_UPDATE_AUTHORITY_COLLECTION,
@@ -40,6 +42,7 @@ import { STAKE_ACCOUNT_BYTES, SolanaChainAdapter } from "../chains/solana.ts";
 import type { SolanaIntent, SolanaUnsignedTransaction } from "../chains/solana.ts";
 import { NftTransferError } from "../errors.ts";
 import { SOLANA_MAINNET } from "../gateway/contract/quotes.ts";
+import { RISK_SCAN_TRANSACTION_MAX_BYTES } from "../gateway/contract/index.ts";
 import type { Independent, PinnedSolanaRpc, SolanaRpc } from "../networks/controller.ts";
 import type { NetworkInfo } from "../networks/registry.ts";
 import {
@@ -432,6 +435,15 @@ export const finishPrepared = async (
   const intent = intentOf(request);
   const id = newId(ctx.options.random);
   const simulation = await solana.simulate(rpc, network, from, messageBytes, ctx.options.setTimer);
+  const scanWire = solana.wireBytes(new Uint8Array(messageBytes));
+  const scan =
+    scanWire.length > RISK_SCAN_TRANSACTION_MAX_BYTES
+      ? ("unsupported" as const)
+      : ({
+          kind: "solana" as const,
+          from,
+          transaction: base58.encode(scanWire),
+        } satisfies RiskScanSubject);
 
   const submit = async (
     verify: SendParams["verify"],
@@ -490,6 +502,7 @@ export const finishPrepared = async (
     signer: from,
     checks: collectChecks(flags),
     simulation,
+    scan,
     resimulate: async () => solana.simulate(rpc, network, from, messageBytes, ctx.options.setTimer),
     staleReason: async () =>
       (await solana.blockHeight(rpc, "confirmed")) > unsigned.lastValidBlockHeight

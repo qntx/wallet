@@ -20,6 +20,18 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ### Added
 
+- `@qntx/wallet-engine` and the gateway: an opt-in transaction risk scan. Hosts enable it with
+  `EngineOptions.gateway.riskScan`; scannable EVM and Solana transaction requests then POST only
+  their minimum public content to `POST /v1/risk/transaction/:caip2`. Gateway verdicts normalize
+  into the closed `risk-service-malicious`/`risk-service-flagged-address`/`risk-service-suspicious`
+  finding codes with the vendor classification kept for display, and can only add findings — never
+  clear, downgrade or reorder local risk, change what is signed, or gate signing by themselves.
+  Unsupported, unavailable, malformed or timed-out scans add the visible `risk-unchecked` warning;
+  the engine bounds the added prompt delay at 5 s. The gateway ships the scan disabled unless the
+  optional GoPlus key pair is configured, forwards no client identifiers or IP headers upstream,
+  caches successful verdicts per client for 60 s, and meters scans through the capped `goplus`
+  provider account. Typed-data and message signatures are not scanned.
+
 - Kernel prompts in Traditional Chinese (`zh-Hant`), Japanese (`ja`), Korean (`ko`) and Spanish
   (`es`) alongside `en` and `zh-Hans`: every verification prompt, signing prompt row, card reader
   text, secure-input label and session approval. The host's BCP-47 tag negotiates kernel-side —

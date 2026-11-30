@@ -107,8 +107,22 @@ export function riskScanRoutes({
         throw new GatewayHttpError(404, "unsupported");
       }
       // The client id keys the cache, never the upstream: nothing client-identifying is forwarded.
+      const canonical =
+        body.kind === "evm"
+          ? JSON.stringify({
+              kind: body.kind,
+              from: body.from,
+              ...(body.to === undefined ? {} : { to: body.to }),
+              value: body.value,
+              data: body.data,
+            })
+          : JSON.stringify({
+              kind: body.kind,
+              from: body.from,
+              transaction: body.transaction,
+            });
       const key = await hexSha256(
-        `${c.get("clientId")}\n${scanner.provider.id}\n${network.id}\n${JSON.stringify(body)}`,
+        `${c.get("clientId")}\n${scanner.provider.id}\n${network.id}\n${canonical}`,
       );
       const hit = await readCached(cache, key, log);
       if (hit !== undefined) {

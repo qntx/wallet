@@ -915,6 +915,47 @@ const capScenario = async (a: string, b: string): Promise<void> => {
   expect(leaseRefusals > 0, "cap: the budget object never refused a lease");
 };
 
+
+const risk = async (base: string): Promise<void> => {
+  await reset(base);
+  const scan = {
+    kind: "evm",
+    from: "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045",
+    to: "0x000000000000000000000000000000000000dEaD",
+    value: "1",
+    data: "0x",
+  };
+  const postScan = (client: string) =>
+    fetch(`${base}/v1/risk/transaction/eip155:1`, {
+      method: "POST",
+      headers: headers("203.0.113.70", client),
+      body: JSON.stringify(scan),
+    });
+  const first = await postScan(CLIENT_ID);
+  const firstBody: unknown = await first.json();
+  expect(first.status === 200, `risk: first scan got ${String(first.status)}`);
+  expect(
+    JSON.stringify(firstBody) === JSON.stringify({ provider: "goplus", findings: [] }),
+    `risk: unexpected first body ${JSON.stringify(firstBody)}`,
+  );
+  const second = await postScan(CLIENT_ID);
+  await second.text();
+  const afterSame = await stats(base);
+  expect(
+    afterSame.upstream["goplus"]?.calls === 1,
+    `risk: same-client cache missed (${String(afterSame.upstream["goplus"]?.calls ?? 0)} upstream calls)`,
+  );
+  const other = await postScan(CLIENT_ID_B);
+  await other.text();
+  const afterOther = await stats(base);
+  expect(
+    afterOther.upstream["goplus"]?.calls === 2,
+    "risk: another client received the first client's cached scan",
+  );
+  expect((afterOther.leases["goplus"]?.granted ?? 0) >= 25, "risk: goplus budget was not metered");
+  console.log(`RISK: upstream goplus calls=${String(afterOther.upstream["goplus"]?.calls ?? 0)}`);
+};
+
 const main = async (): Promise<void> => {
   const [scenario, a, b] = process.argv.slice(2);
   const needsB = scenario === "s2" || scenario === "storm" || scenario === "cap";
@@ -952,6 +993,9 @@ const main = async (): Promise<void> => {
       break;
     case "push":
       await push(a);
+      break;
+    case "risk":
+      await risk(a);
       break;
     case "storm":
       await storm(a, b ?? a);

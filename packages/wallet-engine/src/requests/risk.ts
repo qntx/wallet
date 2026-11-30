@@ -75,6 +75,10 @@ export type RiskFinding = {
     | "fiat24-account-move"
     | "fiat24-account-burn"
     | "qr-sign-in-unverified"
+    | "risk-service-malicious"
+    | "risk-service-flagged-address"
+    | "risk-service-suspicious"
+    | "risk-unchecked"
     | "name-unicode"
     | "name-mixed-script";
   readonly level: "warning" | "danger";

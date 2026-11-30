@@ -1406,6 +1406,91 @@ export const pushWatch: Endpoint<z$1.ZodMiniObject<{
 }, z$1.core.$strict>, z$1.ZodMiniObject<{}, z$1.core.$strict>>;
 
 // @public (undocumented)
+export const RISK_SCAN_CODES: readonly ["malicious", "suspicious", "flagged-address"];
+
+// @public (undocumented)
+export const RISK_SCAN_FINDINGS_MAX = 16;
+
+// @public (undocumented)
+export const RISK_SCAN_TEXT_MAX = 200;
+
+// @public
+export const RISK_SCAN_TRANSACTION_MAX_BYTES = 1232;
+
+// @public
+export const RISK_SCAN_TRANSACTION_MAX_CHARS = 1700;
+
+// @public (undocumented)
+export const riskScan: Endpoint<z$1.ZodMiniDiscriminatedUnion<[z$1.ZodMiniObject<{
+    kind: z$1.ZodMiniLiteral<"evm">;
+    from: z$1.ZodMiniString<string>;
+    to: z$1.ZodMiniOptional<z$1.ZodMiniString<string>>;
+    value: z$1.ZodMiniString<string>;
+    data: z$1.ZodMiniString<string>;
+}, z$1.core.$strict>, z$1.ZodMiniObject<{
+    kind: z$1.ZodMiniLiteral<"solana">;
+    from: z$1.ZodMiniString<string>;
+    transaction: z$1.ZodMiniString<string>;
+}, z$1.core.$strict>], "kind">, z$1.ZodMiniObject<{
+    provider: z$1.ZodMiniString<string>;
+    findings: z$1.ZodMiniArray<z$1.ZodMiniObject<{
+        code: z$1.ZodMiniEnum<{
+            "flagged-address": "flagged-address";
+            malicious: "malicious";
+            suspicious: "suspicious";
+        }>;
+        classification: z$1.ZodMiniString<string>;
+        address: z$1.ZodMiniOptional<z$1.ZodMiniString<string>>;
+    }, z$1.core.$strict>>;
+}, z$1.core.$strict>>;
+
+// @public (undocumented)
+export type RiskScanCode = z$1.infer<typeof riskScanCode>;
+
+// @public (undocumented)
+export const riskScanCode: z$1.ZodMiniEnum<{
+    "flagged-address": "flagged-address";
+    malicious: "malicious";
+    suspicious: "suspicious";
+}>;
+
+// @public
+export const riskScanPath: (caip2: string) => string;
+
+// @public (undocumented)
+export type RiskScanRequest = z$1.infer<typeof riskScanRequest>;
+
+// @public
+export const riskScanRequest: z$1.ZodMiniDiscriminatedUnion<[z$1.ZodMiniObject<{
+    kind: z$1.ZodMiniLiteral<"evm">;
+    from: z$1.ZodMiniString<string>;
+    to: z$1.ZodMiniOptional<z$1.ZodMiniString<string>>;
+    value: z$1.ZodMiniString<string>;
+    data: z$1.ZodMiniString<string>;
+}, z$1.core.$strict>, z$1.ZodMiniObject<{
+    kind: z$1.ZodMiniLiteral<"solana">;
+    from: z$1.ZodMiniString<string>;
+    transaction: z$1.ZodMiniString<string>;
+}, z$1.core.$strict>], "kind">;
+
+// @public (undocumented)
+export type RiskScanResponse = z$1.infer<typeof riskScanResponse>;
+
+// @public (undocumented)
+export const riskScanResponse: z$1.ZodMiniObject<{
+    provider: z$1.ZodMiniString<string>;
+    findings: z$1.ZodMiniArray<z$1.ZodMiniObject<{
+        code: z$1.ZodMiniEnum<{
+            "flagged-address": "flagged-address";
+            malicious: "malicious";
+            suspicious: "suspicious";
+        }>;
+        classification: z$1.ZodMiniString<string>;
+        address: z$1.ZodMiniOptional<z$1.ZodMiniString<string>>;
+    }, z$1.core.$strict>>;
+}, z$1.core.$strict>;
+
+// @public (undocumented)
 export const rpc: Endpoint<z$1.ZodMiniUnion<readonly [z$1.ZodMiniObject<{
     jsonrpc: z$1.ZodMiniLiteral<"2.0">;
     id: z$1.ZodMiniUnion<readonly [z$1.ZodMiniInt, z$1.ZodMiniString<string>]>;

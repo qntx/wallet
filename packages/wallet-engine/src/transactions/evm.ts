@@ -54,6 +54,7 @@ import {
 } from "../requests/checks.ts";
 import type { RequestCheckCode } from "../requests/checks.ts";
 import { mergeRisk } from "../requests/risk.ts";
+import type { RiskScanSubject } from "../requests/risk-scan.ts";
 import type { RiskFinding } from "../requests/risk.ts";
 import { NonceConflictError } from "../requests/types.ts";
 import { assertBridgeSimulation } from "../swaps/bridge.ts";
@@ -1159,6 +1160,8 @@ export const createEvmRoute = (): EvmRoute => {
      * transaction the caller cannot reconcile.
      */
     readonly expectedNonce?: number;
+    /** True when the transaction's execution depends on delegation the service cannot be trusted to model. */
+    readonly scanUnsupported?: boolean;
   };
 
   /** What the network's fee model charges beyond `gasUsed × effectiveGasPrice`, if anything. */
@@ -1261,6 +1264,19 @@ export const createEvmRoute = (): EvmRoute => {
       ctx.options.setTimer,
       delegatedCode,
     );
+    /* The scan carries exactly the simulation's subject — the minimum public content. A 7702
+       authorization or a delegated-code simulation override scans as nothing the service can
+       read, so it is declared unsupported rather than mis-scanned. */
+    const scan =
+      spec.scanUnsupported !== true && feed.authorization === undefined && delegatedCode === undefined
+        ? ({
+            kind: "evm" as const,
+            from,
+            ...(simulated.to === undefined ? {} : { to: simulated.to }),
+            value: simulated.value.toString(),
+            data: simulated.data,
+          } satisfies RiskScanSubject)
+        : ("unsupported" as const);
 
     const submit = async (
       verify: SendParams["verify"],
@@ -1308,6 +1324,7 @@ export const createEvmRoute = (): EvmRoute => {
       signer: from,
       checks: collectChecks(flags),
       simulation,
+      scan,
       resimulate: async () =>
         evm.simulate(client, info.chainId, from, simulated, ctx.options.setTimer, delegatedCode),
       staleReason: async () => {
@@ -1456,6 +1473,13 @@ export const createEvmRoute = (): EvmRoute => {
       simulated,
       ctx.options.setTimer,
     );
+    const scan = {
+      kind: "evm" as const,
+      from,
+      ...(simulated.to === undefined ? {} : { to: simulated.to }),
+      value: simulated.value.toString(),
+      data: simulated.data,
+    } satisfies RiskScanSubject;
 
     const submit = async (
       verify: SendParams["verify"],
@@ -1476,6 +1500,7 @@ export const createEvmRoute = (): EvmRoute => {
       signer: from,
       checks: collectChecks(flags),
       simulation,
+      scan,
       resimulate: async () =>
         evm.simulate(client, info.chainId, from, simulated, ctx.options.setTimer),
       /* The L1 fee is re-read at approval: a rise the shown maximum cannot cover ends the
@@ -2096,6 +2121,7 @@ export const createEvmRoute = (): EvmRoute => {
       fee,
       intent,
       nativeValue: undefined,
+      scanUnsupported: input.method === "evm-delegation" || input.method === "evm-batch",
     });
     if (input.method === "evm-lido") {
       assertLidoIntent(input.action, prepared.intent);

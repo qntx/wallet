@@ -465,6 +465,14 @@ export type PreparedRequest = {
   readonly changeAddress?: string;
   /** Absent when the request is not simulated (replacements, Bitcoin). */
   readonly simulation?: SimulationOutcome;
+  /**
+   * The minimum public content a risk scan may disclose — the transaction kind, the parties and
+   * the call data or wire bytes, never the nonce, gas, fees or any identifier. `"unsupported"`
+   * marks a transaction the service cannot scan (a 7702-carrying or delegated EVM transaction,
+   * a Solana batch); absent where scanning does not apply at all (messages, replacements, TRON,
+   * Bitcoin, Spark).
+   */
+  readonly scan?: import("../requests/risk-scan.ts").RiskScanSubject | "unsupported";
   /** Re-runs the same simulated call at approval; absent when there is nothing to re-run. */
   readonly resimulate?: () => Promise<SimulationOutcome>;
   /** Why the build can no longer be signed (nonce taken, blockhash expired), if so. */

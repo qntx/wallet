@@ -53,6 +53,19 @@ const engine = createWalletEngine({
 networks it serves, and the only source of prices, swap and bridge quotes and EVM history. The
 engine sends it a fresh `x-client-id` per session and per scope.
 
+`EngineOptions.gateway.riskScan` is off by default. Setting it to `true` opts every scannable
+transaction request into the gateway's vendor risk scan before the approval prompt. The scan is
+display-only and add-only: a verdict can add `risk-service-malicious`,
+`risk-service-flagged-address` or `risk-service-suspicious` findings, never remove or reorder a
+local finding, never change the bytes to sign, and never approve or refuse by itself. A scan that
+is unsupported, unavailable, malformed or does not answer inside 5 s adds the visible
+`risk-unchecked` warning instead; a clean scan adds nothing. Enabling it discloses the minimum
+transaction content needed for the scan — EVM `from`/`to`/`value`/`data`, Solana the fee payer and
+zero-signature wire — to the scan provider through the gateway. It never sends typed data, messages,
+nonce, gas, fees, page origin or a user identifier upstream; the gateway request itself travels
+under the same per-session family client id as that family's RPC traffic. Typed-data and message
+signatures are not scanned.
+
 `EngineOptions.ledgerDescriptors` is the Ledger clear-signing descriptor source. The default asks
 Ledger's CAL through the engine's `fetch` — without an origin token that covers only ERC-20
 transfer/approve (`/tokens` is public); typed-data and generic-calldata descriptors need a CAL

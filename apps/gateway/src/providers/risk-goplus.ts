@@ -236,7 +236,7 @@ export function goplusScanner(provider: ResolvedProvider): RiskScanner {
           ...body.result.flagged.map(evmFlag),
           ...body.result.suspicious_addresses.map((entry) => ({
             code: "flagged-address" as const,
-            classification: (entry.labels ?? []).join(", "),
+            classification: (entry.labels ?? []).join(", ") || "flagged address",
             address: entry.address,
           })),
         ]);

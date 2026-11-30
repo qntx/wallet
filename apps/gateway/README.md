@@ -21,6 +21,7 @@ quote API keys — never wallet secrets — and signs — wallet data from it is
 | `POST /v1/nfts/floor/:caip2`      | Marketplace floor quotes `{collection}`; Alchemy `getFloorPrice`, EVM only and on the chains it serves — every other network answers `404 unsupported`                                                                                                                   |
 | `GET /v1/tokens/:caip2`           | The published token list for the network, ETag + `if-none-match`; `404 unsupported` when no configured source covers it, `503 unavailable` until the first build lands                                                                                                   |
 | `GET /v1/risk/lists/phishing`     | The hashed phishing list: a snapshot, a net diff since `?since=<version>`, or `current`; `503 unavailable` before the first build                                                                                                                                        |
+| `POST /v1/risk/transaction/:caip2` | Optional transaction risk scan through GoPlus (Ethereum/BSC/Base and Solana mainnet), normalized to a closed finding enum; `404 unsupported` when no scanner is configured or covers the network; `private, no-store`                                                                                         |
 | `POST /v1/prices/:family`         | Spot price and 24 h change of up to 100 CAIP-19 assets of one chain family in one fiat currency; display-only (see "Prices")                                                                                                                                             |
 | `GET /v1/quotes/swap`             | EVM swap quote through 0x; `503 unavailable` without `ZEROX_API_KEY`                                                                                                                                                                                                     |
 | `GET /v1/quotes/swap/solana`      | Solana swap quote through Jupiter (keyless; `JUPITER_API_KEY` only sets the upstream header)                                                                                                                                                                             |
@@ -69,6 +70,26 @@ It never reports an amount or a live flag: the engine confirms each candidate on
 request costs one `eth_blockNumber` plus four `eth_getLogs` at 60 CU each, served only on chains
 where Alchemy accepts an unbounded log range (`src/providers/approvals-alchemy.ts`); anywhere else
 the scan could silently truncate, so the route answers `404 unsupported` without an upstream call.
+
+## Transaction risk scan
+
+`POST /v1/risk/transaction/:caip2` is the display-only vendor scan behind the engine's opt-in.
+It accepts exactly the minimum public content of one transaction — EVM `from`, optional `to`,
+decimal `value` and calldata, or Solana `from` and the zero-signature wire — never nonce, gas,
+fees, typed data, messages, page origin or client metadata. The forwarder sends none of the inbound
+IP, user-agent, `x-client-id` or other client headers upstream; the vendor sees only the scan body
+from the gateway's egress. Answers are validated against the contract, normalized into
+`malicious`/`suspicious`/`flagged-address` findings with the vendor's raw classification as display
+text, and capped at 16 entries. Scanning is disabled unless both `GOPLUS_APP_KEY` and
+`GOPLUS_APP_SECRET` are set; the pair is optional and absent from `secrets.required`, so default
+deploys answer `404 unsupported` without contacting GoPlus.
+
+Successful verdicts are cached for 60 s under SHA-256 of the caller's per-session family client id,
+provider, network and canonical request. Because client ids are per session and family, one user's
+scan is never served to another; failures are never cached and responses are `private, no-store`.
+GoPlus scans are billed 25 CU each through the `goplus` account row, with rate, day and month caps
+like every other provider. Malformed, oversized, slow, 4xx/5xx or transport-failing vendor answers
+are `503 unavailable`, never fabricated clean scans.
 
 ## Rate limiting
 

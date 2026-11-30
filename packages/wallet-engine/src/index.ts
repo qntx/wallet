@@ -159,6 +159,8 @@ export type {
 } from "./requests/controller.ts";
 export { dappUrl, walletConnectKey } from "./requests/types.ts";
 export type { AssetChange, SimulationOutcome } from "./requests/simulation.ts";
+export { scanRisk, addServiceRisk, gatewayRiskScan, RISK_SCAN_TIMEOUT_MS } from "./requests/risk-scan.ts";
+export type { RiskScanOutcome, RiskScanSubject } from "./requests/risk-scan.ts";
 export type {
   AccountRef,
   ChainRequestInput,

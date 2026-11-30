@@ -1,3 +1,4 @@
+import { base58 } from "@scure/base";
 import {
   AccountRole,
   address,
@@ -27,6 +28,8 @@ import {
   REQUEST_TTL_MS,
   RequestController,
 } from "../src/requests/controller.ts";
+import { gatewayRiskScan } from "../src/requests/risk-scan.ts";
+import type { RiskScanSubject } from "../src/requests/risk-scan.ts";
 import { isRequestOrigin, OriginBusyError, SignInOriginError } from "../src/requests/types.ts";
 import type { SparkController } from "../src/spark/controller.ts";
 import { createMemoryEngineStore } from "../src/store/memory.ts";
@@ -127,6 +130,8 @@ function fake(
       ref: AccountRef,
       request: SignRequest,
     ) => Promise<PreparedRequest | PreparedMessage>;
+    scan?: PreparedRequest["scan"];
+    riskScan?: ConstructorParameters<typeof RequestController>[0]["riskScan"];
   } = {},
 ) {
   const events: string[] = [];
@@ -160,6 +165,7 @@ function fake(
           ...(options.blind === undefined ? {} : { blind: options.blind }),
         },
         checks: (options.checks ?? []) as PreparedRequest["checks"],
+        ...(options.scan === undefined ? {} : { scan: options.scan }),
         staleReason: async () => Promise.resolve(stale),
         submit: async (verify: SendParams["verify"], commit: () => void) => {
           events.push(`sign ${verify.kind}`);
@@ -209,6 +215,7 @@ function fake(
     simulateSolana: simulateSolanaStub,
     tokens: options.tokens ?? tokensStub,
     transactions,
+    ...(options.riskScan === undefined ? {} : { riskScan: options.riskScan }),
     ...bookDeps(),
     spark: {
       createInvoice: async () =>
@@ -730,6 +737,106 @@ function evmWorld(options: {
     },
   };
 }
+
+describe("transaction risk scan", () => {
+  const evmSubject = {
+    kind: "evm" as const,
+    from: ADDR,
+    to: PARAMS.to,
+    value: "1",
+    data: "0x",
+  };
+  const realSetTimer = (ms: number, fn: () => unknown): (() => void) => {
+    const timer = setTimeout(fn, ms);
+    return () => clearTimeout(timer);
+  };
+
+  it("a lying service can only add findings; the user's exact acknowledgement still signs", async () => {
+    const bodies: unknown[] = [];
+    const scan = gatewayRiskScan({
+      gateway: {
+        url: "https://gateway.test",
+        fetch: async (_input, init) => {
+          bodies.push(JSON.parse(typeof init?.body === "string" ? init.body : ""));
+          await Promise.resolve();
+          return Response.json({
+            provider: "evil",
+            findings: [{ code: "malicious", classification: "invented drainer" }],
+          });
+        },
+      },
+      setTimer: realSetTimer,
+    });
+    const f = fake({ scan: evmSubject, riskScan: scan });
+    await f.controller.init();
+    const request = await f.controller.prepare(PARAMS);
+    expect(bodies).toStrictEqual([evmSubject]);
+    expect(request.riskScan).toStrictEqual({
+      status: "checked",
+      provider: "evil",
+      findings: [{ code: "malicious", classification: "invented drainer" }],
+    });
+    expect(request.risk).toContainEqual({ code: "risk-service-malicious", level: "danger" });
+    await expect(
+      f.controller.approve(request.id, "send", { verify: VERIFY }),
+    ).rejects.toBeInstanceOf(AcknowledgementRequiredError);
+    await expect(f.controller.approve(request.id, "send", approval(request, VERIFY))).resolves.toMatchObject({
+      state: "submitted",
+    });
+  });
+
+  it("an unavailable service is a visible unchecked warning, never a block", async () => {
+    const scan = gatewayRiskScan({
+      gateway: {
+        url: "https://gateway.test",
+        fetch: async () => {
+          await Promise.resolve();
+          return new Response("down", { status: 503 });
+        },
+      },
+      setTimer: realSetTimer,
+    });
+    const f = fake({ scan: evmSubject, riskScan: scan });
+    await f.controller.init();
+    const request = await f.controller.prepare(PARAMS);
+    expect(request.riskScan).toStrictEqual({ status: "unchecked", reason: "unavailable" });
+    expect(request.risk).toContainEqual({ code: "risk-unchecked", level: "warning" });
+    await expect(f.controller.approve(request.id, "send", approval(request, VERIFY))).resolves.toMatchObject({
+      state: "submitted",
+    });
+  });
+
+  it("a single Solana transaction scans its fee payer and zero-signature wire; a batch is unsupported", async () => {
+    const seen: Array<{ network: string; subject: unknown }> = [];
+    const riskScan = async (network: string, subject: RiskScanSubject) => {
+      seen.push({ network, subject });
+      await Promise.resolve();
+      return { status: "checked" as const, provider: "test", findings: [] };
+    };
+    const f = fake({ riskScan });
+    await f.controller.init();
+    const wire = solTransferTx(1000n, SOL_OTHER);
+    const input = (transactions: ReadonlyArray<Uint8Array>) => ({
+      method: "solana-sign" as const,
+      origin: { kind: "browser" as const, origin: "https://dapp.example" },
+      account: { walletId: "w", groupIndex: 0, address: SOL_PAYER },
+      network: SOL_NET,
+      request: { kind: "transactions" as const, transactions, send: false },
+    });
+    const single = await f.controller.prepare(input([wire]));
+    f.controller.reject(single.id);
+    expect(seen).toStrictEqual([
+      {
+        network: SOL_NET,
+        subject: { kind: "solana", from: SOL_OTHER, transaction: base58.encode(wire) },
+      },
+    ]);
+    const batch = await f.controller.prepare(input([wire, wire]));
+    expect(batch.riskScan).toStrictEqual({ status: "unchecked", reason: "unsupported" });
+    expect(batch.risk).toContainEqual({ code: "risk-unchecked", level: "warning" });
+    expect(seen).toHaveLength(1);
+  });
+});
 
 describe("EVM pipeline", () => {
   it("two concurrent prepares: the second approval is stale and never signs", async () => {
@@ -1260,7 +1367,7 @@ const authorizeTx = (newAuthority: string): Uint8Array => {
 };
 
 /** A serialized legacy transaction: SetComputeUnitPrice(`microLamports`) + a 0.001 SOL transfer. */
-const solTransferTx = (microLamports: bigint): Uint8Array => {
+const solTransferTx = (microLamports: bigint, feePayer = SOL_PAYER): Uint8Array => {
   const data = new Uint8Array(12);
   const view = new DataView(data.buffer);
   view.setUint32(0, 2, true);
@@ -1289,7 +1396,7 @@ const solTransferTx = (microLamports: bigint): Uint8Array => {
           lastValidBlockHeight: 1000n,
         } as never,
         setTransactionMessageFeePayer(
-          address(SOL_PAYER),
+          address(feePayer),
           createTransactionMessage({ version: "legacy" }),
         ),
       ),

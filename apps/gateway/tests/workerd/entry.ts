@@ -24,6 +24,7 @@ import type { WorkerEnv } from "../../src/env.ts";
 import { PushObject as PushObjectBase } from "../../src/push/object.ts";
 import { pushRuntimeFor } from "../../src/push/runtime.ts";
 import type { EdgeCache, UpstreamAuthId } from "../../src/types.ts";
+import { GOPLUS_PROVIDER, goplusScanner } from "../../src/providers/risk-goplus.ts";
 import { pushServiceFor } from "../../src/worker.ts";
 import { upstreamAnswer } from "../upstream-stub.ts";
 
@@ -223,6 +224,8 @@ const accountOf = (host: string): string | undefined => {
       return "across";
     case "api.0x.org":
       return "0x";
+    case "api.gopluslabs.io":
+      return "goplus";
     // Staging EVM providers (request-priced): the push verifier's batches reach them.
     case "ethereum-sepolia-rpc.publicnode.com":
       return "publicnode";
@@ -341,6 +344,9 @@ const upstream = (delayMs: number): typeof globalThis.fetch => {
     // across / 0x are not network providers — the shared stub has no answer for them.
     if (account === "across" || account === "0x") {
       return json({});
+    }
+    if (account === "goplus") {
+      return json({ code: 1, result: { is_simulated: true, flagged: [], suspicious_addresses: [] } });
     }
     // blockstream (genesis hash text) and the price providers — the smoke stub answers them.
     return upstreamAnswer({ url: raw, body });
@@ -475,7 +481,16 @@ const gatewayFor = async (env: HarnessEnv): Promise<Gateway> => {
         coingecko: { apiKey: "harness-stub" },
       },
       nfts: { cache: mapCache() },
-      riskScan: { cache: mapCache(), scanners: [] },
+      riskScan: {
+        cache: mapCache(),
+        scanners: [
+          goplusScanner({
+            ...GOPLUS_PROVIDER,
+            account: "goplus",
+            costs: accounts["goplus"]!.costs,
+          }),
+        ],
+      },
       jupiter: { apiKey: "harness-stub" },
       clientAddress: "required",
       // Same service the production worker builds; `undefined` when the push vars are absent.

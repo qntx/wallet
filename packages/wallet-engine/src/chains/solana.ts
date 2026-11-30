@@ -401,8 +401,8 @@ export class SolanaChainAdapter {
     return [...out];
   }
 
-  /** Unsigned wire bytes: one zeroed signature per required signer, then the message. */
-  private wireBytes(messageBytes: Uint8Array): Uint8Array {
+  /** The unsigned wire: the message behind zeroed signature slots — what a scan may disclose. */
+  wireBytes(messageBytes: Uint8Array): Uint8Array {
     const { numRequiredSignatures } = parseCompiledMessage(messageBytes);
     return this.finalize(
       messageBytes,
