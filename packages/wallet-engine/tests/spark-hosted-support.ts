@@ -9,7 +9,12 @@ import { mnemonicToSeedSync, validateMnemonic } from "@scure/bip39";
 import { wordlist } from "@scure/bip39/wordlists/english.js";
 
 import { verifyEvent } from "@qntx/nostr";
-import { createMemorySparkStore, createSparkClient, encodeSparkAddress } from "@qntx/spark";
+import {
+  SparkRequestError,
+  createMemorySparkStore,
+  createSparkClient,
+  encodeSparkAddress,
+} from "@qntx/spark";
 import type { SparkClient } from "@qntx/spark";
 import { loadSparkWasm } from "@qntx/spark-wasm/browser";
 import type { SparkCrypto } from "@qntx/spark/crypto";
@@ -163,6 +168,21 @@ export type FunderClient = {
   readonly identity: Uint8Array;
 };
 
+/** Retries an idempotent operator read up to four times, 2/4/8 s apart, on request failures. */
+async function withOperatorRetry<T>(read: () => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await read();
+    } catch (error) {
+      if (!(error instanceof SparkRequestError) || attempt === 3) {
+        throw error;
+      }
+      console.log("funder operator read retried:", { attempt, error: error.message });
+    }
+    await sleep(2000 * 2 ** attempt);
+  }
+}
+
 /** Raw signer + client for one account of the dedicated regtest funder mnemonic. */
 export async function funderClient(seed: Uint8Array, account = 0): Promise<FunderClient> {
   const signer = createSparkSigner({
@@ -178,7 +198,10 @@ export async function funderClient(seed: Uint8Array, account = 0): Promise<Funde
     store: createMemorySparkStore(),
   });
   try {
-    await client.transfers.claimPending();
+    // Opening reads authenticate with every operator; an operator answering a fresh session
+    // with a refusal (seen on runners as HTTP 403 at verify_challenge) is retried, bounded.
+    await withOperatorRetry(async () => client.transfers.claimPending());
+    await withOperatorRetry(async () => client.balance());
     return { signer, client, identity: await signer.identityPublicKey() };
   } catch (error) {
     client.close();
