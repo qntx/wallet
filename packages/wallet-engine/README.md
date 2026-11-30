@@ -294,7 +294,7 @@ totals are preserved byte-for-byte for a later engine that has the module. The b
 is measurable: size-check (dependencies external) measures the root entry at 184 146 B gzip and
 the `/spark` entry at 15 281 B; a host bundle of `createWalletEngine` with every dependency
 bundled (Bun minify, measured on this branch) drops from 2 569 456 B / 884 624 B gzip with
-`createSparkModule` to 2 250 611 B / 800 027 B gzip without it. See MIGRATION §43.
+`createSparkModule` to 2 250 611 B / 800 027 B gzip without it. See MIGRATION §44.
 
 ## Driving `@qntx/spark` directly
 

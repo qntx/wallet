@@ -973,7 +973,8 @@ export async function prepareExit(
   const request = await engine.requests.prepare({
     method: "pay",
     account,
-    option: { kind: "bitcoin", address },
+    // The option carries the CAIP-2 the address was validated against — the Spark network's L1.
+    option: { kind: "bitcoin", address, network: "bip122:000000000019d6689c085ae165831e93" },
     amountSats,
     maxFeeSats,
   });
@@ -1000,6 +1001,8 @@ export function sparkErrorMessage(error: unknown): string {
       return "the payment was rejected";
     case "unknown":
       return "the payment's outcome is unknown";
+    case "unsupported":
+      return "Spark is not enabled on this engine";
     case "internal":
       return "an internal error";
   }
@@ -1158,6 +1161,7 @@ export const SPARK_ERROR_IS_NEW: Readonly<Record<SparkErrorCategory, boolean>> =
   network: false,
   "approval-required": false,
   "insufficient-funds": false,
+  unsupported: true,
   rejected: false,
   unknown: true,
   duplicate: true,
@@ -3363,11 +3367,11 @@ For a host upgrading from 0.14.1 to 0.15.0:
 [`tests/migration/static-deposits.ts`](tests/migration/static-deposits.ts):
 
 ```ts
-import type { EngineOptions, SparkDeposit, WalletEngine } from "@qntx/wallet-engine";
+import type { SparkDeposit, WalletEngine } from "@qntx/wallet-engine";
 import type { SparkAccountRef } from "@qntx/wallet/spark";
 
 /** The host caps the SSP fee for automatic static-deposit claims. */
-export const depositFeeCap: EngineOptions["depositMaxFee"] = (amountSats) =>
+export const depositFeeCap: (amountSats: number) => number = (amountSats) =>
   Math.max(100, Math.floor(amountSats / 50));
 
 /** L1 receives use the account's reusable static deposit address. */
