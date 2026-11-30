@@ -3804,7 +3804,7 @@ For a host upgrading from 0.15.0 to the next release:
 
 [`tests/migration/jupiter-fee.ts`](tests/migration/jupiter-fee.ts):
 
-````ts
+```ts
 import type { DisplayIntent } from "@qntx/wallet-chains";
 import type { EngineOptions, JupiterSwapQuote } from "@qntx/wallet-engine";
 
@@ -3833,6 +3833,8 @@ export const jupiterFee: EngineOptions["jupiterFee"] = {
 export function feeOf(quote: JupiterSwapQuote): { amount: bigint; token: string } | undefined {
   const { platform } = quote.fees;
   return platform === undefined ? undefined : { amount: platform.amount, token: platform.token };
+}
+```
 
 ## 49. Optional transaction risk scan
 
@@ -3891,4 +3893,4 @@ export function riskScanNote(request: PendingRequest): string | undefined {
   }
   return scan.reason === "unsupported" ? "Not covered by the risk service" : undefined;
 }
-````
+```
