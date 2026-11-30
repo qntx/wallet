@@ -55,6 +55,9 @@ export type Slip39ImportDraft = {
 
 export type Draft = MnemonicDraft | Slip39CreateDraft | Slip39ImportDraft;
 
+/** Bounds the secret-bearing ceremonies the main runtime can hold open. */
+const MAX_DRAFTS = 8;
+
 type State =
   | { readonly status: "uninitialized" }
   | { readonly status: "locked" }
@@ -218,8 +221,16 @@ export class Session {
     return { id: state.id, dek: state.dek, keyId: state.keyId };
   }
 
+  /**
+   * Stores a draft, replacing and wiping any draft with the same id. A new id beyond the bound is
+   * wiped and refused; no existing draft is evicted.
+   */
   putDraft(id: string, draft: Draft): void {
     const existing = this.drafts.get(id);
+    if (existing === undefined && this.drafts.size >= MAX_DRAFTS) {
+      wipeDraft(draft);
+      throw new KernelError("invalid-input", "too many open drafts");
+    }
     if (existing !== undefined) {
       wipeDraft(existing);
     }

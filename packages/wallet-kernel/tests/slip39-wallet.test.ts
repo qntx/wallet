@@ -236,6 +236,20 @@ describe("slip39 import", () => {
   }
   const [description, mnemonics, msHex] = vector;
 
+  async function openImportDrafts(
+    h: ReturnType<typeof createHarness>,
+    count: number,
+  ): Promise<string[]> {
+    const drafts: string[] = [];
+    for (let i = 0; i < count; i++) {
+      const res = ok(
+        await h.call("wallet.addSlip39Share", { share: shareBytes(mnemonics[0] ?? "") }),
+      );
+      drafts.push(strField(res, "draft"));
+    }
+    return drafts;
+  }
+
   it("imports official vector shares incrementally with progress, to the vector's walletId", async () => {
     const h = createHarness();
     await h.settle();
@@ -331,6 +345,45 @@ describe("slip39 import", () => {
       await h.call("wallet.addSlip39Share", { draft, share: shareBytes(mnemonics[0] ?? "") }),
     );
     expect(strField(field(dup, "outcome"), "reason")).toBe("duplicate");
+  });
+
+  it("bounds open import drafts at eight without evicting them", async () => {
+    const h = createHarness();
+    await h.settle();
+    const drafts = await openImportDrafts(h, 8);
+    expect(new Set(drafts).size).toBe(8);
+    expect(
+      errCode(await h.call("wallet.addSlip39Share", { share: shareBytes(mnemonics[0] ?? "") })),
+    ).toBe("invalid-input");
+    for (const draft of drafts) {
+      const duplicate = ok(
+        await h.call("wallet.addSlip39Share", {
+          draft,
+          share: shareBytes(mnemonics[0] ?? ""),
+        }),
+      );
+      expect(strField(field(duplicate, "outcome"), "reason")).toBe("duplicate");
+    }
+    expect(ok(await h.call("wallet.discardDraft", { draft: drafts[0] }))).toBeNull();
+    const reopened = ok(
+      await h.call("wallet.addSlip39Share", { share: shareBytes(mnemonics[0] ?? "") }),
+    );
+    expect(strField(reopened, "draft")).toMatch(/^[0-9a-f]{32}$/);
+    expect(strField(field(reopened, "outcome"), "status")).toBe("accepted");
+  });
+
+  it("bounds drafts across kinds", async () => {
+    const h = createHarness();
+    await h.settle();
+    await openImportDrafts(h, 8);
+    expect(
+      errCode(
+        await h.call("wallet.createMnemonic", {
+          words: 12,
+          factor: { kind: "password", password: new Uint8Array(PASSWORD) },
+        }),
+      ),
+    ).toBe("invalid-input");
   });
 
   it("a wrong passphrase derives a different wallet — already-exists on re-import", async () => {

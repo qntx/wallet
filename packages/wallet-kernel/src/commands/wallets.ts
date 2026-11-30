@@ -326,14 +326,19 @@ export async function createMnemonic(
   const quiz = quizPositions(ctx.platform.random, wordList.length);
   const expected = quiz.map((position) => Uint8Array.from(wordList[position] ?? []));
   const id = bytesToHex(ctx.platform.random(16));
-  ctx.session.putDraft(id, {
-    kind: "mnemonic",
-    entropy: Secret.take(entropy),
-    words: params.words,
-    quiz,
-    expected,
-    pendingFactor,
-  });
+  try {
+    ctx.session.putDraft(id, {
+      kind: "mnemonic",
+      entropy: Secret.take(entropy),
+      words: params.words,
+      quiz,
+      expected,
+      pendingFactor,
+    });
+  } catch (error) {
+    wipe(mnemonic);
+    throw error;
+  }
   return { draft: id, words: mnemonic, quiz };
 }
 

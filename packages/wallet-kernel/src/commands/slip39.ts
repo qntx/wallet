@@ -182,17 +182,24 @@ export async function createSlip39(
         }
       }
       const id = bytesToHex(ctx.platform.random(16));
-      ctx.session.putDraft(id, {
-        kind: "slip39-create",
-        ems: Secret.take(emsCopy),
-        identifier,
-        extendable: true,
-        iterationExponent: 1,
-        words: params.words,
-        shareCount,
-        expected,
-        pendingFactor,
-      });
+      try {
+        ctx.session.putDraft(id, {
+          kind: "slip39-create",
+          ems: Secret.take(emsCopy),
+          identifier,
+          extendable: true,
+          iterationExponent: 1,
+          words: params.words,
+          shareCount,
+          expected,
+          pendingFactor,
+        });
+      } catch (error) {
+        for (const share of shares) {
+          wipe(share.words);
+        }
+        throw error;
+      }
       return { draft: id, shares };
     } finally {
       for (const group of grouped) {
