@@ -19,7 +19,7 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   retired document, and the 128 KiB request cap is measured in UTF-8 bytes. EIP-2255
   `wallet_getPermissions` answers carry `invoker` = `dappUrl(caller)`. (MIGRATION §43)
 - Gateway `/v1/networks` now requires a `private` array alongside `networks`; deploy the gateway
-  and engine together. (MIGRATION §44)
+  and engine together. (MIGRATION §47)
 - Kernel prompts: a `zh-TW`, `zh-HK`, `zh-MO` or `zh-Hant` device now gets Traditional-Chinese
   prompts instead of English, and `ja`, `ko`, `es` devices get their language. zh-Hans wording
   changes: an unlimited approval reads `无限额度的 <asset>` (was `全部 <asset>`), the Hyperliquid
