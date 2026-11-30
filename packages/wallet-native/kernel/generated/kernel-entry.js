@@ -4738,9 +4738,9 @@
 			},
 			tronPermission: (kind, name, threshold, keys, operations) => `${kind} permission "${name}": threshold ${threshold}; keys ${keys.map((k) => `${k.address} (weight ${k.weight})`).join(", ")}${operations === void 0 ? "" : operations.length === 0 ? "; allows no transactions" : `; allows ${operations.join(", ")}`}`,
 			tronPermissionId: (id) => `Signs under permission ${id} of this account`,
-			tronMemoHeading: "Memo:",
-			tronMemoData: (hex) => `Memo data ${hex}`,
-			tronMemoLength: (n) => `Memo of ${n} bytes`,
+			memoHeading: "Memo:",
+			memoData: (hex) => `Memo data ${hex}`,
+			memoLength: (n) => `Memo of ${n} bytes`,
 			tronExpires: (datetime) => `Expires ${datetime} (UTC)`,
 			tronFeeLimit: (fee) => `Max fee ${fee} for energy; bandwidth fees may be charged in addition`,
 			tronBandwidthFee: "Bandwidth or account-activation fees may be charged",
@@ -5156,9 +5156,9 @@
 			},
 			tronPermission: (kind, name, threshold, keys, operations) => `Permiso ${kind} "${name}": umbral ${threshold}; claves ${keys.map((k) => `${k.address} (peso ${k.weight})`).join(", ")}${operations === void 0 ? "" : operations.length === 0 ? "; no permite ninguna transacción" : `; permite ${operations.join(", ")}`}`,
 			tronPermissionId: (id) => `Firma con el permiso ${id} de esta cuenta`,
-			tronMemoHeading: "Memo:",
-			tronMemoData: (hex) => `Datos del memo ${hex}`,
-			tronMemoLength: (n) => `Memo de ${n} bytes`,
+			memoHeading: "Memo:",
+			memoData: (hex) => `Datos del memo ${hex}`,
+			memoLength: (n) => `Memo de ${n} bytes`,
 			tronExpires: (datetime) => `Vence el ${datetime} (UTC)`,
 			tronFeeLimit: (fee) => `Comisión máx. ${fee} por energía; además pueden cobrarse comisiones de ancho de banda`,
 			tronBandwidthFee: "Pueden cobrarse comisiones de ancho de banda o de activación de cuenta",
@@ -5574,9 +5574,9 @@
 			},
 			tronPermission: (kind, name, threshold, keys, operations) => `${kind}権限「${name}」：しきい値 ${threshold}、鍵 ${keys.map((k) => `${k.address}（重み ${k.weight}）`).join("、")}${operations === void 0 ? "" : operations.length === 0 ? "、許可するトランザクションなし" : `、許可：${operations.join("、")}`}`,
 			tronPermissionId: (id) => `このアカウントの権限 ${id} で署名`,
-			tronMemoHeading: "メモ：",
-			tronMemoData: (hex) => `メモデータ ${hex}`,
-			tronMemoLength: (n) => `${n} バイトのメモ`,
+			memoHeading: "メモ：",
+			memoData: (hex) => `メモデータ ${hex}`,
+			memoLength: (n) => `${n} バイトのメモ`,
 			tronExpires: (datetime) => `${datetime}（UTC）に失効`,
 			tronFeeLimit: (fee) => `エネルギーの最大手数料 ${fee}。さらにバンド幅手数料がかかる場合があります`,
 			tronBandwidthFee: "バンド幅手数料またはアカウント有効化手数料がかかる場合があります",
@@ -5992,9 +5992,9 @@
 			},
 			tronPermission: (kind, name, threshold, keys, operations) => `${kind} 권한 "${name}": 임계값 ${threshold}; 키 ${keys.map((k) => `${k.address}(가중치 ${k.weight})`).join(", ")}${operations === void 0 ? "" : operations.length === 0 ? "; 허용된 거래 없음" : `; 허용: ${operations.join(", ")}`}`,
 			tronPermissionId: (id) => `이 계정의 권한 ${id}(으)로 서명`,
-			tronMemoHeading: "메모:",
-			tronMemoData: (hex) => `메모 데이터 ${hex}`,
-			tronMemoLength: (n) => `${n}바이트 메모`,
+			memoHeading: "메모:",
+			memoData: (hex) => `메모 데이터 ${hex}`,
+			memoLength: (n) => `${n}바이트 메모`,
 			tronExpires: (datetime) => `${datetime}(UTC)에 만료`,
 			tronFeeLimit: (fee) => `에너지 최대 수수료 ${fee}. 대역폭 수수료가 추가로 부과될 수 있습니다`,
 			tronBandwidthFee: "대역폭 수수료 또는 계정 활성화 수수료가 부과될 수 있습니다",
@@ -6410,9 +6410,9 @@
 			},
 			tronPermission: (kind, name, threshold, keys, operations) => `${kind}权限「${name}」：阈值 ${threshold}；密钥 ${keys.map((k) => `${k.address}（权重 ${k.weight}）`).join("、")}${operations === void 0 ? "" : operations.length === 0 ? "；不允许任何交易" : `；允许 ${operations.join("、")}`}`,
 			tronPermissionId: (id) => `以本账户的权限 ${id} 签署`,
-			tronMemoHeading: "备注：",
-			tronMemoData: (hex) => `备注数据 ${hex}`,
-			tronMemoLength: (n) => `备注 ${n} 字节`,
+			memoHeading: "备注：",
+			memoData: (hex) => `备注数据 ${hex}`,
+			memoLength: (n) => `备注 ${n} 字节`,
 			tronExpires: (datetime) => `${datetime}（UTC）后失效`,
 			tronFeeLimit: (fee) => `能量费上限 ${fee}；另可能扣除带宽费`,
 			tronBandwidthFee: "可能扣除带宽费或账户激活费",
@@ -6828,9 +6828,9 @@
 			},
 			tronPermission: (kind, name, threshold, keys, operations) => `${kind}權限「${name}」：門檻 ${threshold}；金鑰 ${keys.map((k) => `${k.address}（權重 ${k.weight}）`).join("、")}${operations === void 0 ? "" : operations.length === 0 ? "；不允許任何交易" : `；允許 ${operations.join("、")}`}`,
 			tronPermissionId: (id) => `以本帳戶的權限 ${id} 簽署`,
-			tronMemoHeading: "備註：",
-			tronMemoData: (hex) => `備註資料 ${hex}`,
-			tronMemoLength: (n) => `備註 ${n} 位元組`,
+			memoHeading: "備註：",
+			memoData: (hex) => `備註資料 ${hex}`,
+			memoLength: (n) => `備註 ${n} 位元組`,
 			tronExpires: (datetime) => `${datetime}（UTC）後失效`,
 			tronFeeLimit: (fee) => `能量費上限 ${fee}；另可能扣除頻寬費`,
 			tronBandwidthFee: "可能扣除頻寬費或帳戶啟用費",
@@ -16450,7 +16450,8 @@
 		return parse$1(text);
 	}
 	new Uint8Array([255, ...utf8Encode$2("solana offchain")]);
-	// packages/wallet-chains/dist/src-CHB_z45M.mjs
+	// packages/wallet-chains/dist/src-CNtNXB4P.mjs
+	init_utils$2();
 	init_defineProperty();
 	/**
 	* GENERATED FILE — do not edit. Produced by packages/wallet-chains/scripts/unicode-tables.ts from
@@ -16694,6 +16695,27 @@
 			omitted
 		};
 	}
+	var memoUtf8 = new TextDecoder("utf-8", {
+		fatal: true,
+		ignoreBOM: true
+	});
+	/**
+	* Memo bytes for the prompt: UTF-8 text without hidden characters shows as text, anything else as
+	* hex — the same rule on TRON (`raw_data.data`) and Solana (SPL Memo).
+	*/
+	var memoDisplay = (memo) => {
+		try {
+			const text = memoUtf8.decode(memo);
+			if (!hasHiddenCharacters(text)) return {
+				kind: "text",
+				text
+			};
+		} catch (_unused) {}
+		return {
+			kind: "bytes",
+			hex: `0x${bytesToHex$5(memo)}`
+		};
+	};
 	var PREAMBLE = " wants you to sign in with your ";
 	var CLAIM$1 = new RegExp("^(?:(?<scheme>[A-Za-z][A-Za-z0-9+.-]*):\\/\\/)?(?<domain>.*?) wants you to sign in with your (?:Ethereum|Solana) account:$", "");
 	var claims = (text) => text.split("\n").flatMap((line) => {
@@ -16755,13 +16777,22 @@
 				status: "valid",
 				fields: parseValid(text, family)
 			};
-		} catch (_unused) {
+		} catch (_unused2) {
 			return text.includes(PREAMBLE) ? {
 				status: "malformed",
 				claims: claims(text)
 			} : void 0;
 		}
 	}
+	var ChainError = class extends Error {
+		constructor(code, message) {
+			super(message);
+			_defineProperty(this, "code", void 0);
+			this.name = "ChainError";
+			this.code = code;
+		}
+	};
+	new TextEncoder();
 	/**
 	* @qntx/wallet-chains — shared chain semantics for the wallet.
 	* Types here are wire-safe: values crossing the main↔kernel protocol are
@@ -16773,7 +16804,7 @@
 		fatal: true,
 		ignoreBOM: true
 	});
-	var utf8Encode$1 = new TextEncoder();
+	var utf8Encode = new TextEncoder();
 	var bytesContent = (bytes) => ({
 		kind: "bytes",
 		hex: `0x${[...bytes].map((b) => b.toString(16).padStart(2, "0")).join("")}`
@@ -16787,7 +16818,7 @@
 		let text;
 		try {
 			text = utf8$7.decode(bytes);
-		} catch (_unused2) {
+		} catch (_unused3) {
 			return bytesContent(bytes);
 		}
 		const signIn = parseSignIn(text, family);
@@ -16817,7 +16848,7 @@
 	* rendering shows the encoding, not the bytes it encodes.
 	*/
 	var messageTextHazard = (text) => {
-		if (utf8Encode$1.encode(text).length === 32) return "digest-length";
+		if (utf8Encode.encode(text).length === 32) return "digest-length";
 		if (hasHiddenCharacters(text)) return "hidden-characters";
 		if (isEncodedBytes(text)) return "encoded-bytes";
 	};
@@ -16827,15 +16858,7 @@
 	* "text" }` themselves the same verdict.
 	*/
 	var messageBlindReason = (message) => message.kind === "bytes" ? "message-bytes" : message.kind === "text" && messageTextHazard(message.text) !== void 0 ? "message-bytes" : void 0;
-	var ChainError = class extends Error {
-		constructor(code, message) {
-			super(message);
-			_defineProperty(this, "code", void 0);
-			this.name = "ChainError";
-			this.code = code;
-		}
-	};
-	// packages/wallet-chains/dist/account-ref-BFTeEyHt.mjs
+	// packages/wallet-chains/dist/account-ref-DkqCxFhZ.mjs
 	var isRecord$4 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 	var isAccountRef = (value) => {
 		if (!isRecord$4(value) || typeof value["kind"] !== "string") return false;
@@ -21779,7 +21802,7 @@
 	function validateReference(type) {
 		if (type === "address" || type === "bool" || type === "string" || type.startsWith("bytes") || type.startsWith("uint") || type.startsWith("int")) throw new InvalidStructTypeError({ type });
 	}
-	// packages/wallet-chains/dist/typed-data-CCUwQ1nt.mjs
+	// packages/wallet-chains/dist/typed-data-BiRMHU4D.mjs
 	init_utils$2();
 	init_secp256k1();
 	init_sha2();
@@ -22256,7 +22279,7 @@
 		if (!Number.isSafeInteger(numeric) || numeric < 0) throw new ChainError("invalid-typed-data", "typed-data domain.chainId is malformed");
 		return numeric;
 	};
-	// packages/wallet-chains/dist/token-call-DelBGfaL.mjs
+	// packages/wallet-chains/dist/token-call-C0WeGu7M.mjs
 	init_utils$2();
 	init_objectSpread2();
 	var MAX_UINT256 = 2n ** 256n - 1n;
@@ -23126,7 +23149,7 @@
 			}
 		}
 	};
-	// packages/wallet-chains/dist/tasks-7AFv3PQn.mjs
+	// packages/wallet-chains/dist/tasks-C1UiayKd.mjs
 	init_secp256k1();
 	/**
 	* Signing tasks — the serialisable middle of the `plan → backend → assemble` split. A plan is plain
@@ -25144,7 +25167,7 @@
 			...signature ? toTuple$1(signature) : []
 		]));
 	}
-	// packages/wallet-chains/dist/assemble-C4h9O7lo.mjs
+	// packages/wallet-chains/dist/assemble-CedGFd6P.mjs
 	init_utils$2();
 	init_objectSpread2();
 	/**
@@ -31252,7 +31275,7 @@ zoo`.split("\n"));
 		}
 		throw new ChainError("unsupported", `unsupported sign request kind: ${request["kind"]}`);
 	};
-	// packages/wallet-chains/dist/assemble-BdiPo0ZX.mjs
+	// packages/wallet-chains/dist/assemble-C0Kl0u5B.mjs
 	/**
 	* /solana/plan — the serialisable signing plan of a normalized request: the compiled transaction
 	* message or the raw offchain bytes are signed as-is by Ed25519. No key material.
@@ -32867,6 +32890,8 @@ zoo`.split("\n"));
 		associatedToken: "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
 		token: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
 		token2022: "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+		memo1: "Memo1UhkJRfHyvLMcVucJwxXeuD728EqVDDwQDxFMNo",
+		memo2: "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
 		stake: "Stake11111111111111111111111111111111111111",
 		ed25519: "Ed25519SigVerify111111111111111111111111111",
 		secp256k1: "KeccakSecp256k11111111111111111111111111111",
@@ -33788,6 +33813,10 @@ zoo`.split("\n"));
 			};
 			return { kind: "other" };
 		}
+		if (program === PROGRAM_IDS.memo1 || program === PROGRAM_IDS.memo2) return {
+			kind: "memo",
+			memoData: data
+		};
 		if (program === "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4") {
 			const jupiter = decodeJupiterIx(ix, named);
 			return jupiter !== void 0 && jupiter.authority === signer ? {
@@ -33831,7 +33860,8 @@ zoo`.split("\n"));
 		"token-sync-native",
 		"token-close-account",
 		"token-initialize-account",
-		"token-revoke"
+		"token-revoke",
+		"memo"
 	]);
 	var classify$1 = (parsed, calls, network, table) => {
 		let allFull = true;
@@ -34230,7 +34260,11 @@ zoo`.split("\n"));
 				};
 			})
 		}));
-		return _objectSpread2(_objectSpread2(_objectSpread2(_objectSpread2(_objectSpread2({
+		const memos = calls.filter((call) => call.kind === "memo" && call.memoData !== void 0).map((call) => {
+			var _call$memoData;
+			return memoDisplay((_call$memoData = call.memoData) !== null && _call$memoData !== void 0 ? _call$memoData : /* @__PURE__ */ new Uint8Array());
+		});
+		return _objectSpread2(_objectSpread2(_objectSpread2(_objectSpread2(_objectSpread2(_objectSpread2({
 			family: "solana",
 			network: request.network,
 			summary,
@@ -34240,7 +34274,7 @@ zoo`.split("\n"));
 				asset: SOLANA_NATIVE_ASSET,
 				amount: fee.toString(10)
 			} }
-		}, staking.length === 0 ? {} : { staking }), minimumReceived.length === 0 ? {} : { minimumReceived }), programs.length === 0 ? {} : { programs }), programAuthority.length === 0 ? {} : { programAuthority }), {}, {
+		}, memos.length === 0 ? {} : { solana: { memos } }), staking.length === 0 ? {} : { staking }), minimumReceived.length === 0 ? {} : { minimumReceived }), programs.length === 0 ? {} : { programs }), programAuthority.length === 0 ? {} : { programAuthority }), {}, {
 			warnings,
 			verifiability
 		}, blind === void 0 ? {} : { blind });
@@ -34311,7 +34345,7 @@ zoo`.split("\n"));
 		}
 		throw new ChainError("unsupported", `unsupported sign request kind: ${request["kind"]}`);
 	};
-	// packages/wallet-chains/dist/plan-CWaFPfXm.mjs
+	// packages/wallet-chains/dist/plan-KpwYwKCc.mjs
 	init_utils$2();
 	init_secp256k1();
 	init_sha2();
@@ -35593,7 +35627,7 @@ zoo`.split("\n"));
 		if (f.wire !== 2 || f.data === void 0) malformed$1("bytes field has the wrong wire type");
 		return f.data;
 	};
-	var utf8$2$1 = new TextDecoder("utf-8", {
+	var utf8$1$1 = new TextDecoder("utf-8", {
 		fatal: true,
 		ignoreBOM: true
 	});
@@ -35601,7 +35635,7 @@ zoo`.split("\n"));
 		if (f === void 0) return "";
 		const data = bytesOf$3(f);
 		try {
-			return utf8$2$1.decode(data);
+			return utf8$1$1.decode(data);
 		} catch (_unused) {
 			return malformed$1(`${what} is not UTF-8`);
 		}
@@ -35989,7 +36023,6 @@ zoo`.split("\n"));
 		var _decoders$typeId;
 		return (_decoders$typeId = decoders[typeId]) === null || _decoders$typeId === void 0 ? void 0 : _decoders$typeId.call(decoders, value);
 	};
-	new TextEncoder();
 	Object.fromEntries(TRON_CONTRACT_TYPES.map((t) => [t.name, t.id]));
 	from$2("function transfer(address to, uint256 amount)");
 	from$2("function approve(address spender, uint256 amount)");
@@ -36106,10 +36139,6 @@ zoo`.split("\n"));
 	var refuse = (what) => {
 		throw new ChainError("invalid-request", what);
 	};
-	var utf8$3 = new TextDecoder("utf-8", {
-		fatal: true,
-		ignoreBOM: true
-	});
 	/** All TRX amounts carry the native asset id, 6 decimals and the network's symbol. */
 	var sun = (amount, symbol) => ({
 		asset: "sun",
@@ -36156,19 +36185,6 @@ zoo`.split("\n"));
 		address: k.address,
 		weight: k.weight.toString(10)
 	})) });
-	var memoDisplay = (memo) => {
-		try {
-			const text = utf8$3.decode(memo);
-			if (!hasHiddenCharacters(text)) return {
-				kind: "text",
-				text
-			};
-		} catch (_unused3) {}
-		return {
-			kind: "bytes",
-			hex: `0x${bytesToHex$5(memo)}`
-		};
-	};
 	var stakeEffects = (staking) => ({
 		summary: "stake",
 		outflows: [],
@@ -42227,7 +42243,7 @@ zoo`.split("\n"));
 			}
 		};
 	}));
-	// packages/wallet-chains/dist/assemble-8GvNDony.mjs
+	// packages/wallet-chains/dist/assemble-aJPeW5Ur.mjs
 	init_secp256k1();
 	init_sha2();
 	init_payment();
@@ -43400,7 +43416,7 @@ zoo`.split("\n"));
 		description: joinLines([...rendered.lead, ...rendered.detail])
 	});
 	function transactionPrompt(catalog, intent) {
-		var _intent$programs, _intent$warnings;
+		var _intent$programs, _intent$warnings, _intent$solana$memos, _intent$solana;
 		const { tron } = intent;
 		const network = intent.network === void 0 ? [] : [catalog.networkLine(networkLabel(catalog, intent.network))];
 		const caveat = intent.blind === "tron-contract" && tron !== void 0 ? [catalog.tronContract(tron.contractType)] : intent.blind === "tron-field" ? [catalog.tronField] : intent.blind === void 0 ? intent.verifiability === "opaque" ? intent.family === "solana" ? [catalog.solanaPrograms(((_intent$programs = intent.programs) !== null && _intent$programs !== void 0 ? _intent$programs : []).join(", ")), catalog.solanaProgramsWarning] : intent.family === "bitcoin" ? [catalog.externalInputs] : [catalog.unverifiedEffects] : intent.verifiability === "partial" ? [catalog.otherOutflows] : [] : intent.family === "solana" && intent.verifiability === "opaque" ? [...intent.blind === "lookup-table-account" ? [catalog.solanaLookupTable] : [], ...intent.programs === void 0 || intent.programs.length === 0 ? [] : [catalog.solanaPrograms(intent.programs.join(", ")), catalog.solanaProgramsWarning]] : [];
@@ -43410,7 +43426,9 @@ zoo`.split("\n"));
 			...tron.permissionUpdate.witness === void 0 ? [] : [tronPermissionLine(catalog, tron.permissionUpdate.witness)],
 			...tron.permissionUpdate.actives.map((p) => tronPermissionLine(catalog, p))
 		];
-		const memo = (tron === null || tron === void 0 ? void 0 : tron.memo) === void 0 ? [] : tron.memo.kind === "text" ? [catalog.tronMemoHeading, ...requesterText(catalog, tron.memo.text)] : tron.memo.hex.length - 2 <= 128 ? [catalog.tronMemoData(tron.memo.hex)] : [catalog.tronMemoLength((tron.memo.hex.length - 2) / 2)];
+		const memoLines = (memo) => memo.kind === "text" ? [catalog.memoHeading, ...requesterText(catalog, memo.text)] : memo.hex.length - 2 <= 128 ? [catalog.memoData(memo.hex)] : [catalog.memoLength((memo.hex.length - 2) / 2)];
+		const memo = (tron === null || tron === void 0 ? void 0 : tron.memo) === void 0 ? [] : memoLines(tron.memo);
+		const solanaMemos = ((_intent$solana$memos = (_intent$solana = intent.solana) === null || _intent$solana === void 0 ? void 0 : _intent$solana.memos) !== null && _intent$solana$memos !== void 0 ? _intent$solana$memos : []).flatMap((m) => memoLines(m));
 		return {
 			title: intent.blind === void 0 ? catalog.titles[intent.summary] : catalog.blindTitle,
 			lead: [
@@ -43424,6 +43442,7 @@ zoo`.split("\n"));
 				...effectLines(catalog, intent),
 				...permissions,
 				...(tron === null || tron === void 0 ? void 0 : tron.permissionId) === void 0 ? [] : [catalog.tronPermissionId(tron.permissionId)],
+				...solanaMemos,
 				...memo,
 				...tron === void 0 ? [] : [catalog.tronExpires(utcDateTime(Math.floor(tron.expiration / 1e3)))],
 				intent.family === "tron" ? intent.fee === void 0 ? catalog.tronBandwidthFee : catalog.tronFeeLimit(formatAmount(catalog, intent.fee.max)) : intent.fee === void 0 ? catalog.feeUnknown : catalog.maxFee(formatAmount(catalog, intent.fee.max))

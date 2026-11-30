@@ -47,6 +47,7 @@ import type { PreparedZap } from "../payments/zap.ts";
 import type { PhishingController } from "../phishing/controller.ts";
 import { PHISHING_BLOCKED_MESSAGE } from "../phishing/status.ts";
 import type { SparkController } from "../spark/controller.ts";
+import { SparkControllerError } from "../spark/errors.ts";
 import { SPARK_L1_NETWORK } from "../spark/l1.ts";
 import type { EngineStore } from "../store/port.ts";
 import type { TransactionController } from "../transactions/controller.ts";
@@ -563,7 +564,12 @@ export type RequestControllerState = {
 export type RequestControllerOptions = {
   readonly transactions: TransactionController;
   /** The full controller: its payment methods are reachable only through this pipeline. */
-  readonly spark: SparkController;
+  /**
+   * The Spark controller; absent → every Spark method (`pay`, `zap`, `webln-invoice`,
+   * `spark-deposit`, `spark-exit`, `spark-deposit-refund`, `spark-unilateral-exit`) is refused at
+   * prepare, before any I/O.
+   */
+  readonly spark?: SparkController;
   readonly addressBook: AddressBookController;
   /** The session EngineStore — the engine opens it once per unlock and closes it on lock. */
   readonly openStore: () => Promise<EngineStore>;
@@ -1161,6 +1167,15 @@ export class RequestController extends Controller<RequestControllerState> {
     }
   }
 
+  /** The Spark controller, or a prepare-time refusal on a Spark-less engine. */
+  private mustSpark(): SparkController {
+    const { spark } = this.options;
+    if (spark === undefined) {
+      throw new SparkControllerError("unsupported", "Spark is not enabled on this engine");
+    }
+    return spark;
+  }
+
   /** The bitcoin network `account`'s Spark network settles on; any other pairing is refused. */
   private l1Network(account: SparkAccountRef): string {
     const network = SPARK_L1_NETWORK[account.network] as string | undefined;
@@ -1170,7 +1185,12 @@ export class RequestController extends Controller<RequestControllerState> {
     return network;
   }
 
-  private sparkBuilt(account: SparkAccountRef, action: PreparedSparkAction, self?: string): Built {
+  private sparkBuilt(
+    spark: SparkController,
+    account: SparkAccountRef,
+    action: PreparedSparkAction,
+    self?: string,
+  ): Built {
     return {
       account,
       network: action.display.network,
@@ -1181,7 +1201,7 @@ export class RequestController extends Controller<RequestControllerState> {
         factor: "required",
         staleReason: (): string | undefined | Promise<string | undefined> =>
           action.staleReason(this.options.now()),
-        submit: async (verify, commit) => action.execute(this.options.spark, verify, commit),
+        submit: async (verify, commit) => action.execute(spark, verify, commit),
         release: () => undefined,
       },
     };
@@ -1201,6 +1221,7 @@ export class RequestController extends Controller<RequestControllerState> {
 
   private async build(input: RequestInput, id: string, app?: AppOrigin): Promise<Built> {
     if (input.method === "pay" || input.method === "zap") {
+      const spark = this.mustSpark();
       const action: PreparedSparkAction =
         input.method === "pay"
           ? await preparePay(
@@ -1208,7 +1229,7 @@ export class RequestController extends Controller<RequestControllerState> {
                 fetch: this.options.fetch,
                 now: this.options.now,
                 requestId: id,
-                spark: this.options.spark,
+                spark,
               },
               input,
             )
@@ -1217,14 +1238,15 @@ export class RequestController extends Controller<RequestControllerState> {
               now: this.options.now,
               requestId: id,
             });
-      return this.sparkBuilt(input.account, action);
+      return this.sparkBuilt(spark, input.account, action);
     }
     if (input.method === "spark-deposit") {
+      const spark = this.mustSpark();
       const l1 = this.l1Network(input.account);
       if (input.from.kind !== "hd" || input.from.walletId !== input.account.walletId) {
         throw new Error("a Spark deposit must come from the same wallet");
       }
-      const to = await this.options.spark.depositAddress(input.account);
+      const to = await spark.depositAddress(input.account);
       const prepared = await this.options.transactions.prepareSend(
         {
           account: input.from,
@@ -1254,6 +1276,7 @@ export class RequestController extends Controller<RequestControllerState> {
       };
     }
     if (input.method === "spark-exit") {
+      const spark = this.mustSpark();
       const l1 = this.l1Network(input.account);
       const { address } = await this.options.transactions.nextReceiveAddress(
         input.account.walletId,
@@ -1265,20 +1288,21 @@ export class RequestController extends Controller<RequestControllerState> {
           fetch: this.options.fetch,
           now: this.options.now,
           requestId: id,
-          spark: this.options.spark,
+          spark,
         },
         {
           account: input.account,
-          option: { kind: "bitcoin", address },
+          option: { kind: "bitcoin", address, network: l1 },
           amountSats: input.amountSats,
           maxFeeSats: input.maxFeeSats,
           ...(input.speed === undefined ? {} : { speed: input.speed }),
         },
       );
-      return this.sparkBuilt(input.account, action, address);
+      return this.sparkBuilt(spark, input.account, action, address);
     }
     if (input.method === "spark-deposit-refund") {
-      const quote = await this.options.spark.quoteDepositRefund(input.account, {
+      const spark = this.mustSpark();
+      const quote = await spark.quoteDepositRefund(input.account, {
         txid: input.txid,
         vout: input.vout,
         address: input.address,
@@ -1311,12 +1335,13 @@ export class RequestController extends Controller<RequestControllerState> {
           return { kind: "deposit-refund", txid: refund.txid };
         },
       };
-      return this.sparkBuilt(input.account, action);
+      return this.sparkBuilt(spark, input.account, action);
     }
     if (input.method === "spark-unilateral-exit") {
+      const spark = this.mustSpark();
       const l1 = this.l1Network(input.account);
-      const step = await this.options.spark.unilateralExitStep(input.account, input.leafId);
-      const plans = await this.options.spark.planUnilateralExit(input.account, {
+      const step = await spark.unilateralExitStep(input.account, input.leafId);
+      const plans = await spark.planUnilateralExit(input.account, {
         leafIds: [input.leafId],
         ...(input.fee === undefined ? {} : { fee: input.fee }),
       });
@@ -1324,10 +1349,7 @@ export class RequestController extends Controller<RequestControllerState> {
       if (plan === undefined) {
         throw new Error("unilateral exit plan is missing");
       }
-      const rate = await this.options.spark.unilateralExitFeeRate(
-        input.account,
-        input.fee ?? "normal",
-      );
+      const rate = await spark.unilateralExitFeeRate(input.account, input.fee ?? "normal");
       if (step.kind === "broadcast") {
         const live = Object.values(this.options.transactions.getState().txs).find(
           (tx) =>
@@ -1391,7 +1413,7 @@ export class RequestController extends Controller<RequestControllerState> {
               if (routeStale !== undefined) {
                 return routeStale;
               }
-              const now = await this.options.spark
+              const now = await spark
                 .unilateralExitStep(input.account, input.leafId)
                 .catch(() => undefined);
               return now?.kind === "broadcast" && now.txid === step.txid
@@ -1399,9 +1421,9 @@ export class RequestController extends Controller<RequestControllerState> {
                 : "the unilateral exit advanced — start over";
             },
             submit: async (verify, commit) => {
-              await this.options.spark.ensureUnilateralExitRecord(input.account, input.leafId);
+              await spark.ensureUnilateralExitRecord(input.account, input.leafId);
               const sent = await prepared.submit(verify, commit);
-              void this.options.spark.tickUnilateralExits(input.account);
+              void spark.tickUnilateralExits(input.account);
               return {
                 kind: "unilateral-exit",
                 step: live === undefined ? "broadcast" : "bump",
@@ -1417,7 +1439,7 @@ export class RequestController extends Controller<RequestControllerState> {
         input.account.groupIndex,
         l1,
       );
-      const quote = await this.options.spark.quoteExitSweep(input.account, input.leafId, {
+      const quote = await spark.quoteExitSweep(input.account, input.leafId, {
         address: fresh.address,
         ...(input.fee === undefined ? {} : { fee: input.fee }),
       });
@@ -1442,7 +1464,7 @@ export class RequestController extends Controller<RequestControllerState> {
         display,
         checks: feeCheck(amountSats, feeSats),
         staleReason: async () => {
-          const now = await this.options.spark
+          const now = await spark
             .unilateralExitStep(input.account, input.leafId)
             .catch(() => undefined);
           return now?.kind === "sweep" && now.refundTxid === step.refundTxid
@@ -1463,7 +1485,7 @@ export class RequestController extends Controller<RequestControllerState> {
           return { kind: "unilateral-exit", step: "sweep", txid: swept.txid };
         },
       };
-      return this.sparkBuilt(input.account, action, address);
+      return this.sparkBuilt(spark, input.account, action, address);
     }
     if (input.method === "evm-sign") {
       const { kind } = input.request;
@@ -1739,6 +1761,7 @@ export class RequestController extends Controller<RequestControllerState> {
       };
     }
     if (input.method === "webln-invoice") {
+      const spark = this.mustSpark();
       return {
         account: input.ref,
         network: "",
@@ -1753,7 +1776,7 @@ export class RequestController extends Controller<RequestControllerState> {
           factor: "none",
           staleReason: () => undefined,
           submit: async () => {
-            const invoice = await this.options.spark.createInvoice(input.ref, {
+            const invoice = await spark.createInvoice(input.ref, {
               amountSats: input.amountSats,
               ...(input.memo === undefined ? {} : { memo: input.memo }),
             });

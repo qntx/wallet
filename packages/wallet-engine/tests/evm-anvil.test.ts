@@ -615,8 +615,7 @@ describe.runIf(RUN)("anvil e2e: account discovery", () => {
         setTimer: () => () => undefined,
         wallet,
         chains: { account: async (params) => chains(wallet).account(params) },
-        spark,
-        sparkNetwork: "regtest",
+        spark: { controller: spark, network: "regtest" },
         networks: new NetworkController({
           ...idleNetworkDeps,
           fetch: globalThis.fetch.bind(globalThis),

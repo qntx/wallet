@@ -138,8 +138,10 @@ class AccountTreeController extends Controller<AccountTreeState> {
 type AccountTreeControllerOptions = {
     readonly wallet: Wallet;
     readonly setTimer: (ms: number, fn: () => void) => () => void;
-    readonly spark: SparkController;
-    readonly sparkNetwork: SparkNetwork;
+    readonly spark?: {
+        readonly controller: SparkController;
+        readonly network: SparkNetwork;
+    };
     readonly networks?: DiscoveryNetworks;
     readonly chains: {
         readonly account: (params: ChainAccountsParams) => Promise<{
@@ -453,6 +455,7 @@ class AssetsController extends Controller<AssetsControllerState> {
     destroy(): Promise<void>;
     // (undocumented)
     init(): Promise<void>;
+    isListed(network: string, address: string): Promise<boolean>;
     isTracked(network: string, address: string): boolean;
     // (undocumented)
     lock(): void;
@@ -1278,8 +1281,10 @@ type HistoryControllerOptions = {
             readonly confirmed: boolean;
         }>;
     };
-    readonly spark: Pick<SparkController, "history" | "store">;
-    readonly sparkNetwork: SparkNetwork_2;
+    readonly spark?: {
+        readonly controller: Pick<SparkController, "history" | "store">;
+        readonly network: SparkNetwork_2;
+    };
     readonly signers: Pick<SignersController, "store">;
     readonly transactions: Pick<TransactionController, "store">;
     readonly addressBook: Pick<AddressBookController, "store">;
@@ -1982,6 +1987,7 @@ type PaymentOption = {
 } | {
     readonly kind: "bitcoin";
     readonly address: string;
+    readonly network: string;
 };
 
 // @public (undocumented)
@@ -1992,12 +1998,15 @@ type PaymentParse = {
     readonly kind: "request";
     readonly request: PaymentRequest_2;
 } | {
+    readonly kind: "transfer";
+    readonly transfer: TransferRequest;
+} | {
     readonly kind: "lnurl";
     readonly url: string;
     readonly address?: string;
 } | {
     readonly kind: "unsupported";
-    readonly format: "bolt12" | "silent-payment" | "lnurl-auth" | "spark-token-invoice" | "nostr-wallet-connect";
+    readonly format: "bolt12" | "silent-payment" | "lnurl-auth" | "spark-token-invoice" | "nostr-wallet-connect" | "lightning" | "spark" | "lnurl" | "solana-transaction-request" | "ethereum-call";
 } | {
     readonly kind: "invalid";
     readonly reason: "network" | "expired" | "amount-mismatch" | "malformed";
@@ -2011,6 +2020,7 @@ type PaymentRequest_2 = {
     readonly amountSats?: number;
     readonly label?: string;
     readonly message?: string;
+    readonly onchain?: TransferRequest;
 };
 
 // @public (undocumented)
@@ -2351,7 +2361,7 @@ class RequestController extends Controller<RequestControllerState> {
 // @public (undocumented)
 type RequestControllerOptions = {
     readonly transactions: TransactionController;
-    readonly spark: SparkController;
+    readonly spark?: SparkController;
     readonly addressBook: AddressBookController;
     readonly openStore: () => Promise<EngineStore>;
     readonly fetch: typeof globalThis.fetch;
@@ -2487,6 +2497,7 @@ type SendParams = {
     readonly decimals?: number;
     readonly inputs?: ReadonlyArray<string>;
     readonly memo?: string;
+    readonly references?: ReadonlyArray<string>;
     readonly verify: SignParams["verify"];
 };
 
@@ -3152,6 +3163,9 @@ type SparkExitTag = {
     readonly parent: string;
 };
 
+// @public (undocumented)
+type SparkFacade = HostController<SparkController, "history" | "accountBalance" | "archivePayment" | "receiveAddress" | "createInvoice" | "depositAddress" | "claimDeposit" | "quoteDepositRefund" | "quoteExitSweep" | "planUnilateralExit" | "paymentStatus" | "quoteExit" | "registerLightningAddress" | "unregisterLightningAddress">;
+
 // @public
 type SparkPaymentKind = "transfer" | "lightning" | "exit" | "token";
 
@@ -3416,6 +3430,69 @@ class TransactionController extends Controller<TransactionControllerState> {
 // @public (undocumented)
 type TransactionControllerState = {
     readonly txs: Record<string, TrackedTransaction>;
+};
+
+// @public (undocumented)
+type TransferFinding = {
+    readonly code: "token-unlisted";
+    readonly level: "warning";
+};
+
+// @public (undocumented)
+type TransferOptions = {
+    readonly account: AccountRef;
+    readonly network: string;
+    readonly token?: string;
+};
+
+// @public (undocumented)
+type TransferPrefill = {
+    readonly send: {
+        readonly method: "send";
+        readonly account: AccountRef;
+        readonly network: string;
+        readonly to: string;
+        readonly amount?: bigint;
+        readonly token?: string;
+        readonly decimals?: number;
+        readonly memo?: string;
+        readonly references?: ReadonlyArray<string>;
+    };
+    readonly asset: {
+        readonly symbol?: string;
+        readonly decimals: number;
+        readonly listed: boolean;
+    };
+    readonly findings: ReadonlyArray<TransferFinding>;
+    readonly label?: string;
+    readonly message?: string;
+};
+
+// @public
+type TransferRequest = {
+    readonly format: "bip21" | "eip681" | "solana-pay" | "tron";
+    readonly family: "bitcoin" | "evm" | "solana" | "tron";
+    readonly network?: string;
+    readonly to: string;
+    readonly asset: {
+        readonly kind: "native";
+    } | {
+        readonly kind: "token";
+        readonly address: string;
+    } | {
+        readonly kind: "unspecified";
+    };
+    readonly amount?: {
+        readonly kind: "base";
+        readonly value: bigint;
+    } | {
+        readonly kind: "decimal";
+        readonly value: string;
+    };
+    readonly label?: string;
+    readonly message?: string;
+    readonly memo?: string;
+    readonly references?: ReadonlyArray<string>;
 };
 
 // @public
@@ -4081,7 +4158,7 @@ type WalletEngine = {
     readonly bitcoinWallet: Pick<BitcoinWalletHandler, "handle" | "subscribe">;
     readonly tronWallet: Pick<TronWalletHandler, "handle" | "subscribe">;
     readonly phishing: HostController<PhishingController, "check" | "sync" | "trust" | "untrust">;
-    readonly spark: HostController<SparkController, "history" | "accountBalance" | "archivePayment" | "receiveAddress" | "createInvoice" | "depositAddress" | "claimDeposit" | "quoteDepositRefund" | "quoteExitSweep" | "planUnilateralExit" | "paymentStatus" | "quoteExit" | "registerLightningAddress" | "unregisterLightningAddress">;
+    readonly spark: SparkFacade;
     readonly accounts: HostController<AccountTreeController, "imported" | "addGroup" | "addGroups" | "renameWallet" | "renameGroup" | "setHidden" | "select" | "bind" | "unbind" | "bindingOf" | "discoverSpark" | "discoverGroups" | "refreshTotals">;
     readonly watch: {
         readonly add: (input: {
@@ -4143,12 +4220,13 @@ type WalletEngine = {
         readonly validators: (network: string) => Promise<ReadonlyArray<StakeValidator>>;
     };
     readonly payments: {
-        readonly parse: (input: string, network: SparkNetwork) => PaymentParse;
-        readonly resolve: (input: string, network: SparkNetwork) => Promise<PaymentParse>;
+        readonly parse: (input: string) => PaymentParse;
+        readonly resolve: (input: string) => Promise<PaymentParse>;
         readonly withdrawLnurl: (params: WithdrawLnurlParams) => Promise<{
             readonly kind: "lnurl-withdraw";
             readonly invoice: LightningInvoice;
         }>;
+        readonly transfer: (request: TransferRequest, options: TransferOptions) => Promise<TransferPrefill>;
     };
     readonly unsubscribe: () => void;
 };
@@ -4187,11 +4265,13 @@ class WeblnHandler {
 type WeblnHandlerOptions = {
     readonly connections: Pick<ConnectionController, "checkOrigin" | "authorize" | "session" | "sessionAccounts" | "lightningPolicy" | "request" | "touch">;
     readonly requests: Pick<RequestController, "prepare" | "outcome">;
-    readonly spark: Pick<SparkController, "accountBalance" | "paymentStatus">;
-    readonly sparkNetwork: SparkNetwork_2;
+    readonly lightning?: {
+        readonly spark: Pick<SparkController, "accountBalance" | "paymentStatus">;
+        readonly network: SparkNetwork_2;
+        readonly alias: string;
+        readonly maxFee: (amountSats: number) => number;
+    };
     readonly now: () => number;
-    readonly alias: string;
-    readonly lightningMaxFee: (amountSats: number) => number;
     readonly sleep: (ms: number) => Promise<void>;
 };
 

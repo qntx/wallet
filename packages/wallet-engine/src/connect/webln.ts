@@ -17,6 +17,7 @@ import { parsePayment } from "../payments/parse.ts";
 import type { RequestController } from "../requests/controller.ts";
 import type { MiniAppOrigin } from "../requests/types.ts";
 import type { SparkController } from "../spark/controller.ts";
+import { SPARK_L1_NETWORK } from "../spark/l1.ts";
 import type { ConnectionController, ConnectionOrigin } from "./controller.ts";
 import { LIGHTNING_METHODS } from "./controller.ts";
 import {
@@ -45,14 +46,21 @@ export type WeblnHandlerOptions = {
     | "touch"
   >;
   readonly requests: Pick<RequestController, "prepare" | "outcome">;
-  readonly spark: Pick<SparkController, "accountBalance" | "paymentStatus">;
-  /** The Spark network the account's signer runs on. */
-  readonly sparkNetwork: SparkNetwork;
+  /**
+   * The lightning lane — everything the module carries; absent → every method, `enable` included,
+   * throws `ProviderError(4200)` and no connection prompt opens. Persisted lightning sessions are
+   * untouched: a later engine with the module serves them again.
+   */
+  readonly lightning?: {
+    readonly spark: Pick<SparkController, "accountBalance" | "paymentStatus">;
+    /** The Spark network the account's signer runs on. */
+    readonly network: SparkNetwork;
+    /** The node's display alias — host-configured, never a pubkey. */
+    readonly alias: string;
+    /** The host's lightning fee cap — `pay`'s `maxFeeSats` comes from here. */
+    readonly maxFee: (amountSats: number) => number;
+  };
   readonly now: () => number;
-  /** The node's display alias — host-configured, never a pubkey. */
-  readonly alias: string;
-  /** The host's lightning fee cap — `pay`'s `maxFeeSats` comes from here. */
-  readonly lightningMaxFee: (amountSats: number) => number;
   /** The injected wait for the preimage poll. */
   readonly sleep: (ms: number) => Promise<void>;
 };
@@ -124,16 +132,29 @@ export class WeblnHandler {
     this.options = options;
   }
 
+  /** The lightning lane, or the 4200 every method reports on a Spark-less engine. */
+  private mustLane(): NonNullable<WeblnHandlerOptions["lightning"]> {
+    const lane = this.options.lightning;
+    if (lane === undefined) {
+      throw new ProviderError(4200, "lightning is not available");
+    }
+    return lane;
+  }
+
   /** The session's `lightning` binding as a Spark ref — the group the session authorized. */
-  private ref(origin: string): SparkAccountRef {
+  private ref(
+    origin: string,
+    lane: NonNullable<WeblnHandlerOptions["lightning"]>,
+  ): SparkAccountRef {
     const group = this.options.connections.sessionAccounts(origin, "lightning")?.group;
     if (group === undefined) {
       throw unauthorized("no lightning account is bound to the session");
     }
-    return { ...group, network: this.options.sparkNetwork };
+    return { ...group, network: lane.network };
   }
 
   async handle(origin: string | MiniAppOrigin, request: WeblnRequest): Promise<unknown> {
+    const lane = this.mustLane();
     const caller = this.options.connections.checkOrigin(origin);
     if (request.method === "enable") {
       if (this.options.connections.lightningPolicy(caller.origin) === undefined) {
@@ -144,18 +165,18 @@ export class WeblnHandler {
     }
     this.options.connections.authorize(caller.origin, "lightning", request.method);
     await this.options.connections.touch(caller.origin);
-    const ref = this.ref(caller.origin);
+    const ref = this.ref(caller.origin, lane);
     switch (request.method) {
       case "getInfo":
-        return { node: { alias: this.options.alias }, methods: [...LIGHTNING_METHODS] };
+        return { node: { alias: lane.alias }, methods: [...LIGHTNING_METHODS] };
       case "sendPayment":
-        return this.sendPayment(caller, ref, request.params);
+        return this.sendPayment(caller, ref, request.params, lane);
       case "makeInvoice":
         return this.makeInvoice(caller, ref, request.params);
       case "lnurl":
-        return this.lnurl(caller, ref, request.params);
+        return this.lnurl(caller, ref, request.params, lane);
       case "getBalance":
-        return this.getBalance(caller.origin);
+        return this.getBalance(caller.origin, lane);
       default:
         throw unsupportedMethod(request.method);
     }
@@ -165,13 +186,14 @@ export class WeblnHandler {
     caller: ConnectionOrigin,
     ref: SparkAccountRef,
     params: unknown,
+    lane: NonNullable<WeblnHandlerOptions["lightning"]>,
   ): Promise<unknown> {
     const invoice = checkString(params, "sendPayment invoice");
     const option = this.lightningOption(ref, invoice);
     if (option.amountSats === undefined) {
       throw invalidParams("sendPayment needs a fixed-amount invoice");
     }
-    const maxFeeSats = checkMaxFee(this.options.lightningMaxFee, option.amountSats);
+    const maxFeeSats = checkMaxFee(lane.maxFee, option.amountSats);
     const pending = await this.options.requests.prepare({
       method: "pay",
       origin: caller,
@@ -186,7 +208,7 @@ export class WeblnHandler {
       }
       throw new ProviderError(-32603, "the lightning payment settled unexpectedly");
     }
-    return this.preimage(ref, outcome.payment);
+    return this.preimage(ref, outcome.payment, lane);
   }
 
   private async makeInvoice(
@@ -213,9 +235,14 @@ export class WeblnHandler {
     caller: ConnectionOrigin,
     ref: SparkAccountRef,
     params: unknown,
+    lane: NonNullable<WeblnHandlerOptions["lightning"]>,
   ): Promise<unknown> {
     const text = checkString(params, "lnurl");
-    const parsed = parsePayment(text, { network: ref.network, now: this.options.now() });
+    const parsed = parsePayment(text, {
+      spark: ref.network,
+      bitcoin: SPARK_L1_NETWORK[ref.network] ?? "",
+      now: this.options.now(),
+    });
     if (parsed.kind !== "request") {
       throw invalidParams("lnurl is not an LNURL-pay request");
     }
@@ -227,7 +254,7 @@ export class WeblnHandler {
       throw invalidParams("lnurl is not an LNURL-pay request");
     }
     const amountSats = Math.ceil(option.request.minSendableMsat / 1000);
-    const maxFeeSats = checkMaxFee(this.options.lightningMaxFee, amountSats);
+    const maxFeeSats = checkMaxFee(lane.maxFee, amountSats);
     const pending = await this.options.requests.prepare({
       method: "pay",
       origin: caller,
@@ -244,10 +271,14 @@ export class WeblnHandler {
       }
       throw new ProviderError(-32603, "the lnurl payment settled unexpectedly");
     }
-    return this.preimage(ref, outcome.payment);
+    return this.preimage(ref, outcome.payment, lane);
   }
 
-  private async preimage(ref: SparkAccountRef, payment: LightningPayment): Promise<unknown> {
+  private async preimage(
+    ref: SparkAccountRef,
+    payment: LightningPayment,
+    lane: NonNullable<WeblnHandlerOptions["lightning"]>,
+  ): Promise<unknown> {
     let delay = PREIMAGE_POLL_START_MS;
     let waited = 0;
     // The payment is already committed: a status read failure, an exhausted budget or a settled
@@ -256,7 +287,7 @@ export class WeblnHandler {
       let status: Awaited<ReturnType<SparkController["paymentStatus"]>>;
       try {
         // oxlint-disable-next-line eslint/no-await-in-loop -- the preimage poll serially polls
-        status = await this.options.spark.paymentStatus(ref, {
+        status = await lane.spark.paymentStatus(ref, {
           requestId: payment.requestId,
           paymentHash: payment.paymentHash,
         });
@@ -289,7 +320,11 @@ export class WeblnHandler {
     ref: SparkAccountRef,
     invoice: string,
   ): Extract<PaymentOption, { readonly kind: "lightning" }> {
-    const parsed = parsePayment(invoice, { network: ref.network, now: this.options.now() });
+    const parsed = parsePayment(invoice, {
+      spark: ref.network,
+      bitcoin: SPARK_L1_NETWORK[ref.network] ?? "",
+      now: this.options.now(),
+    });
     if (parsed.kind !== "request") {
       throw invalidParams("sendPayment invoice is not a BOLT11 invoice");
     }
@@ -300,12 +335,12 @@ export class WeblnHandler {
     return option;
   }
 
-  private getBalance(origin: string): unknown {
+  private getBalance(origin: string, lane: NonNullable<WeblnHandlerOptions["lightning"]>): unknown {
     const policy = this.options.connections.lightningPolicy(origin);
     if (policy?.balance !== true) {
       throw unauthorized("balance access is not granted");
     }
-    const balance = this.options.spark.accountBalance(this.ref(origin));
+    const balance = lane.spark.accountBalance(this.ref(origin, lane));
     if (balance === undefined) {
       throw new ProviderError(-32603, "no cached balance for the active spark account");
     }

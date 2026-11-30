@@ -23,6 +23,11 @@
       "default": "./dist/index.mjs"
     },
     "./package.json": "./package.json",
+    "./spark": {
+      "types": "./dist/spark.d.mts",
+      "import": "./dist/spark.mjs",
+      "default": "./dist/spark.mjs"
+    },
     "./gateway/contract": {
       "types": "./dist/gateway-contract.d.mts",
       "import": "./dist/gateway-contract.mjs",

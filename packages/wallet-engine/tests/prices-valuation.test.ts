@@ -260,8 +260,10 @@ describe("heldAssets", () => {
         [`${MAINNET}:0x00000000000000000000000000000000deadbeef`]: balances({ native: "2" }),
         [`${SEPOLIA}:${ADDR}`]: balances({ native: "3" }),
       },
-      { "w:0:mainnet": { status: "ready", balanceSats: 10 } },
-      "mainnet",
+      {
+        accounts: { "w:0:mainnet": { status: "ready", balanceSats: 10 } },
+        network: "mainnet",
+      },
     );
     expect(assets).toStrictEqual([BTC, ETH]);
   });
@@ -277,10 +279,12 @@ describe("groupHoldings", () => {
         [`${BTC_MAINNET}:w:1`]: balances({ native: "4" }),
       },
       spark: {
-        "w:0:mainnet": { status: "ready", balanceSats: 5 },
-        "w:1:mainnet": { status: "ready", balanceSats: 6 },
+        accounts: {
+          "w:0:mainnet": { status: "ready", balanceSats: 5 },
+          "w:1:mainnet": { status: "ready", balanceSats: 6 },
+        },
+        network: "mainnet",
       },
-      sparkNetwork: "mainnet",
       group: { walletId: "w", groupIndex: 0 },
       addresses: [{ network: MAINNET, address: ADDR }],
       bitcoin: [BTC_MAINNET],
@@ -297,8 +301,6 @@ describe("groupHoldings", () => {
     expect(
       groupHoldings({
         balances: {},
-        spark: {},
-        sparkNetwork: "mainnet",
         group: { walletId: "w", groupIndex: 0 },
         addresses: [{ network: MAINNET, address: ADDR }],
         bitcoin: [BTC_MAINNET],

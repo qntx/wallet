@@ -3,8 +3,10 @@
  * through its own module (`evm.ts`, `solana.ts`, `bitcoin.ts`). A rejected signature (wrong
  * password, cancelled presence) never broadcasts.
  */
+import { isAddress as isSolanaAddress } from "@solana/kit";
+
 import type { SignRequest } from "@qntx/wallet-chains";
-import { ChainError } from "@qntx/wallet-chains";
+import { ChainError, memoBytes } from "@qntx/wallet-chains";
 import { decodeEvm, normalizeEvm } from "@qntx/wallet-chains/evm";
 import { decodeTron, normalizeTron } from "@qntx/wallet-chains/tron";
 
@@ -629,12 +631,49 @@ export class TransactionController extends Controller<TransactionControllerState
     const { network } = params;
     const info = this.options.networks.info(network);
     const ctx = this.routeCtx();
-    if (params.memo !== undefined && info.family !== "tron") {
-      throw new ChainError("invalid-request", "memo is only supported on TRON");
+    if (params.memo !== undefined && info.family !== "tron" && info.family !== "solana") {
+      throw new ChainError("invalid-request", "memo is only supported on TRON and Solana");
+    }
+    if (params.memo !== undefined && info.family === "solana") {
+      memoBytes(params.memo);
+    }
+    if (params.references !== undefined) {
+      if (info.family !== "solana") {
+        throw new ChainError("invalid-request", "references are only supported on Solana");
+      }
+      const refs = params.references;
+      if (
+        refs.length === 0 ||
+        refs.length > 8 ||
+        new Set(refs).size !== refs.length ||
+        !refs.every((ref) => isSolanaAddress(ref))
+      ) {
+        throw new ChainError("invalid-request", "references are 1 to 8 distinct base58 addresses");
+      }
     }
     return withNamedRecipient(this.options.networks, network, params.to, async (address) => {
       const send = { ...params, to: address };
       if (info.family === "solana") {
+        /* A reference duplicating the signer, the recipient or the mint would merge into that
+           account's role at compile time — refuse it as invalid input. */
+        if (params.references !== undefined) {
+          const signer = await accountAddressOf(
+            ctx,
+            params.account,
+            "solana.bip44-change",
+            network,
+          );
+          const roles = new Set(
+            params.token === undefined ? [signer, address] : [signer, address, params.token],
+          );
+          const hit = params.references.find((ref) => roles.has(ref));
+          if (hit !== undefined) {
+            throw new ChainError(
+              "invalid-request",
+              `reference ${hit} duplicates the signer, the recipient or the mint`,
+            );
+          }
+        }
         return prepareSolana(ctx, send);
       }
       if (info.family === "tron") {

@@ -1,11 +1,3 @@
-/**
- * Engine-store rows live in the one session EngineStore and are keyed to live accounts:
- * notification rows under `wallet:<walletId>`/`sub:<walletId>:<family>`, approvals and NFT rows
- * under account keys, app rows in their own `apps.<id>` collections. Across a lock/unlock cycle the
- * reopened store reads every row back; after `vault.reset()` a new vault's wallets leave the old
- * rows unreachable — the engine's state only ever surfaces live walletIds and account keys.
- */
-/* oxlint-disable vitest/no-conditional-in-test -- the respawn retry is inherently conditional */
 import { randomBytes } from "node:crypto";
 
 import { describe, expect, it } from "vite-plus/test";
@@ -18,6 +10,15 @@ import { createWalletEngine } from "../src/engine.ts";
 import { qrSignRequest, readQrExport } from "../src/qr/counterpart.ts";
 import { readQrRequest } from "../src/qr/request.ts";
 import { qrSigner } from "../src/qr/signer.ts";
+/**
+ * Engine-store rows live in the one session EngineStore and are keyed to live accounts:
+ * notification rows under `wallet:<walletId>`/`sub:<walletId>:<family>`, approvals and NFT rows
+ * under account keys, app rows in their own `apps.<id>` collections. Across a lock/unlock cycle the
+ * reopened store reads every row back; after `vault.reset()` a new vault's wallets leave the old
+ * rows unreachable — the engine's state only ever surfaces live walletIds and account keys.
+ */
+/* oxlint-disable vitest/no-conditional-in-test -- the respawn retry is inherently conditional */
+import { createSparkModule } from "../src/spark/module.ts";
 import { createMemoryPublicStore } from "../src/store/memory.ts";
 import type { EngineCollection, EngineStore } from "../src/store/port.ts";
 import { keystoneIo, pairKeystone } from "./keystone-io.ts";
@@ -112,11 +113,13 @@ describe("engine collections across lock, unlock and reset", () => {
     const engine = createWalletEngine({
       publicStore: createMemoryPublicStore(),
       verifyEvent,
-      weblnAlias: "test",
-      lightningMaxFee: () => 0,
-      depositMaxFee: () => 5000,
       wallet,
-      sparkNetwork: "regtest",
+      spark: createSparkModule({
+        network: "regtest",
+        depositMaxFee: () => 5000,
+        lightningMaxFee: () => 0,
+        weblnAlias: "test",
+      }),
       fetch: async () => Promise.reject(new Error("offline")),
       random: (n) => randomBytes(n),
       now: () => Date.now(),
@@ -242,11 +245,13 @@ describe("engine collections across lock, unlock and reset", () => {
     const engine = createWalletEngine({
       publicStore: createMemoryPublicStore(),
       verifyEvent,
-      weblnAlias: "test",
-      lightningMaxFee: () => 0,
-      depositMaxFee: () => 5000,
       wallet,
-      sparkNetwork: "regtest",
+      spark: createSparkModule({
+        network: "regtest",
+        depositMaxFee: () => 5000,
+        lightningMaxFee: () => 0,
+        weblnAlias: "test",
+      }),
       fetch: async () => Promise.reject(new Error("offline")),
       random: (n) => randomBytes(n),
       now: () => Date.now(),
@@ -335,11 +340,13 @@ describe("engine collections across lock, unlock and reset", () => {
     const engine = createWalletEngine({
       publicStore: createMemoryPublicStore(),
       verifyEvent,
-      weblnAlias: "test",
-      lightningMaxFee: () => 0,
-      depositMaxFee: () => 5000,
       wallet,
-      sparkNetwork: "regtest",
+      spark: createSparkModule({
+        network: "regtest",
+        depositMaxFee: () => 5000,
+        lightningMaxFee: () => 0,
+        weblnAlias: "test",
+      }),
       fetch: async () => Promise.reject(new Error("offline")),
       random: (n) => randomBytes(n),
       now: () => Date.now(),

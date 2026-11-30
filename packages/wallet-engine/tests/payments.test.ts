@@ -14,9 +14,10 @@ import { parsePayment } from "../src/payments/parse.ts";
 import type { PaymentOption, PaymentParse } from "../src/payments/parse.ts";
 import { preparePay, withdrawLnurl } from "../src/payments/pay.ts";
 import type { PayContext, PayParams } from "../src/payments/pay.ts";
-import { sparkTransferId } from "../src/spark/controller.ts";
 import type { SparkController } from "../src/spark/controller.ts";
 import { SparkControllerError } from "../src/spark/errors.ts";
+import { sparkTransferId } from "../src/spark/keys.ts";
+import { SPARK_L1_NETWORK } from "../src/spark/l1.ts";
 import { encodeTestBolt11 } from "./support/bolt11.ts";
 import { mulberry32 } from "./support/mulberry32.ts";
 
@@ -37,8 +38,16 @@ const SECRET = new Uint8Array(32).fill(7);
 const PUBKEY = secp256k1.getPublicKey(new Uint8Array(32).fill(9), true);
 const PAYMENT_HASH = new Uint8Array(32).fill(3);
 
-const REGTEST = { network: "regtest" as SparkNetwork, now: NOW };
-const MAINNET = { network: "mainnet" as SparkNetwork, now: NOW };
+const REGTEST = {
+  spark: "regtest" as SparkNetwork,
+  bitcoin: SPARK_L1_NETWORK["regtest" as SparkNetwork] ?? "",
+  now: NOW,
+};
+const MAINNET = {
+  spark: "mainnet" as SparkNetwork,
+  bitcoin: SPARK_L1_NETWORK["mainnet" as SparkNetwork] ?? "",
+  now: NOW,
+};
 
 const REGTEST_SPARK_ADDRESS = encodeSparkAddress({
   network: "regtest",
@@ -130,7 +139,13 @@ describe("parsePayment", () => {
 
   it("parses a bare bitcoin address", () => {
     const result = parsePayment(REGTEST_P2TR, REGTEST);
-    expect(options(result)).toStrictEqual([{ kind: "bitcoin", address: REGTEST_P2TR }]);
+    expect(options(result)).toStrictEqual([
+      {
+        kind: "bitcoin",
+        address: REGTEST_P2TR,
+        network: "bip122:0f9188f13cb7b2c71f2a335e3a4fc328",
+      },
+    ]);
   });
 
   it("rejects a bitcoin address on the wrong network", () => {
@@ -157,6 +172,7 @@ describe("parsePayment", () => {
     expect(request.options.at(-1)).toStrictEqual({
       kind: "bitcoin",
       address: REGTEST_P2TR,
+      network: "bip122:0f9188f13cb7b2c71f2a335e3a4fc328",
     });
   });
 
@@ -549,7 +565,11 @@ describe("payments.pay", () => {
     [
       "a non-spark option",
       {
-        option: { kind: "bitcoin", address: REGTEST_P2TR },
+        option: {
+          kind: "bitcoin",
+          address: REGTEST_P2TR,
+          network: "bip122:0f9188f13cb7b2c71f2a335e3a4fc328",
+        },
         token: { identifier: "btknrt1t", amount: 5n },
       },
     ],
@@ -766,7 +786,11 @@ describe("payments.pay", () => {
       name: "bitcoin",
       method: "withdraw",
       params: {
-        option: { kind: "bitcoin", address: REGTEST_P2TR },
+        option: {
+          kind: "bitcoin",
+          address: REGTEST_P2TR,
+          network: "bip122:0f9188f13cb7b2c71f2a335e3a4fc328",
+        },
         amountSats: 10,
         maxFeeSats: 1,
       },
@@ -811,7 +835,11 @@ describe("payments.pay", () => {
     await expect(
       pay(ctx, {
         account: REF,
-        option: { kind: "bitcoin", address: REGTEST_P2TR },
+        option: {
+          kind: "bitcoin",
+          address: REGTEST_P2TR,
+          network: "bip122:0f9188f13cb7b2c71f2a335e3a4fc328",
+        },
         amountSats: 10,
         verify: VERIFY,
       }),
@@ -825,7 +853,11 @@ describe("payments.pay", () => {
     await expect(
       pay(ctx, {
         account: REF,
-        option: { kind: "bitcoin", address: REGTEST_P2TR },
+        option: {
+          kind: "bitcoin",
+          address: REGTEST_P2TR,
+          network: "bip122:0f9188f13cb7b2c71f2a335e3a4fc328",
+        },
         amountSats: 100_000,
         maxFeeSats: 1000,
         verify: VERIFY,
@@ -838,7 +870,11 @@ describe("payments.pay", () => {
     const { ctx } = context();
     const action = await preparePay(ctx, {
       account: REF,
-      option: { kind: "bitcoin", address: REGTEST_P2TR },
+      option: {
+        kind: "bitcoin",
+        address: REGTEST_P2TR,
+        network: "bip122:0f9188f13cb7b2c71f2a335e3a4fc328",
+      },
       amountSats: 10,
       maxFeeSats: 2,
     });
@@ -858,7 +894,11 @@ describe("payments.pay", () => {
     const { ctx, calls } = context();
     await pay(ctx, {
       account: REF,
-      option: { kind: "bitcoin", address: REGTEST_P2TR },
+      option: {
+        kind: "bitcoin",
+        address: REGTEST_P2TR,
+        network: "bip122:0f9188f13cb7b2c71f2a335e3a4fc328",
+      },
       amountSats: 10,
       maxFeeSats: 1,
       verify: VERIFY,
@@ -1052,7 +1092,11 @@ describe("review fixes", () => {
     await expect(
       pay(ctx, {
         account: REF,
-        option: { kind: "bitcoin", address: REGTEST_P2TR },
+        option: {
+          kind: "bitcoin",
+          address: REGTEST_P2TR,
+          network: "bip122:0f9188f13cb7b2c71f2a335e3a4fc328",
+        },
         verify: VERIFY,
       }),
     ).rejects.toThrow(/amountSats is required/);

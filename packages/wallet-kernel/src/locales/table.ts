@@ -211,9 +211,9 @@ export type ChainText = {
     operations?: ReadonlyArray<string>,
   ) => string;
   readonly tronPermissionId: (id: number) => string;
-  readonly tronMemoHeading: string;
-  readonly tronMemoData: (hex: string) => string;
-  readonly tronMemoLength: (n: number) => string;
+  readonly memoHeading: string;
+  readonly memoData: (hex: string) => string;
+  readonly memoLength: (n: number) => string;
   readonly tronExpires: (datetime: string) => string;
   readonly tronFeeLimit: (fee: string) => string;
   readonly tronBandwidthFee: string;

@@ -19,8 +19,9 @@ import { WeblnHandler } from "../src/connect/webln.ts";
 import { HistoryController } from "../src/history/controller.ts";
 import { RequestController } from "../src/requests/controller.ts";
 import type { WalletConnectOrigin } from "../src/requests/types.ts";
-import { SparkController, sparkTransferId } from "../src/spark/controller.ts";
+import { SparkController } from "../src/spark/controller.ts";
 import { SparkControllerError } from "../src/spark/errors.ts";
+import { sparkTransferId } from "../src/spark/keys.ts";
 import {
   decodePaymentRecord,
   encodePaymentRecord,
@@ -1146,11 +1147,8 @@ describe("WebLN payments past the preimage poll budget", () => {
         touch: async () => Promise.resolve(),
       },
       requests,
-      spark: r.c,
-      sparkNetwork: "regtest",
+      lightning: { spark: r.c, network: "regtest", alias: "qntx", maxFee: () => 5 },
       now: () => NOW,
-      alias: "qntx",
-      lightningMaxFee: () => 5,
       sleep: async () => Promise.resolve(),
     });
     const paid = failure(webln.handle(SITE, { method: "sendPayment", params: INVOICE }));
@@ -1185,10 +1183,12 @@ describe("Spark payment records in history", () => {
       },
       chains: { account: async () => Promise.resolve({}) },
       spark: {
-        history: async () => Promise.resolve({ items: page(), nextOffset: undefined }),
-        store: spark.store,
+        controller: {
+          history: async () => Promise.resolve({ items: page(), nextOffset: undefined }),
+          store: spark.store,
+        },
+        network: "regtest",
       },
-      sparkNetwork: "regtest",
       signers: { store: createStore(() => ({ active: null, confirmations: 0 })) },
       transactions: { store: createStore(() => ({ txs: {} })) },
       addressBook: { store: createStore(() => ({ entries: {} })) },

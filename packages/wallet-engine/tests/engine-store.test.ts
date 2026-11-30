@@ -1,8 +1,3 @@
-/**
- * Engine store lifecycle: every controller reads the one session EngineStore the engine opens at
- * unlock, so each unlock/lock round trip performs exactly one open and one close — nothing leaks
- * subkeys or connections per cycle.
- */
 import { randomBytes } from "node:crypto";
 
 import { describe, expect, it } from "vite-plus/test";
@@ -11,6 +6,12 @@ import { verifyEvent } from "@qntx/nostr";
 import { createNodeWallet, createSoftwarePasskey } from "@qntx/wallet-worker/node";
 
 import { createWalletEngine } from "../src/engine.ts";
+/**
+ * Engine store lifecycle: every controller reads the one session EngineStore the engine opens at
+ * unlock, so each unlock/lock round trip performs exactly one open and one close — nothing leaks
+ * subkeys or connections per cycle.
+ */
+import { createSparkModule } from "../src/spark/module.ts";
 import { createMemoryEngineStore, createMemoryPublicStore } from "../src/store/memory.ts";
 
 const KERNEL_URL = new URL("../../wallet-worker/dist/kernel.node.js", import.meta.url);
@@ -52,11 +53,13 @@ describe("WalletEngine session store", () => {
     const engine = createWalletEngine({
       publicStore: createMemoryPublicStore(),
       verifyEvent,
-      weblnAlias: "test",
-      lightningMaxFee: () => 0,
-      depositMaxFee: () => 5000,
       wallet,
-      sparkNetwork: "regtest",
+      spark: createSparkModule({
+        network: "regtest",
+        depositMaxFee: () => 5000,
+        lightningMaxFee: () => 0,
+        weblnAlias: "test",
+      }),
       fetch: async () => Promise.reject(new Error("offline")),
       random: (n) => randomBytes(n),
       now: () => Date.now(),

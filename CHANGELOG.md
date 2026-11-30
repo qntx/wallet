@@ -24,6 +24,22 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   perps deposit says 永续, a bridge deadline carries （UTC）, the TRON unstake row names the
   network waiting period, the generic card tap names the qntx card, and the `create` verification
   reads 验证身份以用本设备保护钱包.
+- `@qntx/wallet-engine`: Spark moves behind a module. `createWalletEngine` takes
+  `spark?: SparkModule` — build one with `createSparkModule({ network, depositMaxFee,
+  lightningMaxFee, weblnAlias, apis? })` from `@qntx/wallet-engine/spark` — and the
+  `sparkNetwork`, `weblnAlias`, `lightningMaxFee`, `depositMaxFee` and `sparkApis` options are
+  removed. `SparkController`, `sparkStore`, `encodeExitChain` and `decodeExitChain` are exported
+  only from `@qntx/wallet-engine/spark`; the root entry no longer reaches the Spark client, so an
+  engine without Spark does not bundle it. (MIGRATION §44)
+- `@qntx/wallet-engine`: `payments.parse` and `payments.resolve` take only the input — the engine
+  supplies the Spark network and the bitcoin network itself. `PaymentParse` gains
+  `{ kind: "transfer", transfer: TransferRequest }`, `PaymentRequest` gains `onchain`, the bitcoin
+  `PaymentOption` gains `network`, and the unsupported formats gain `solana-transaction-request`
+  and `ethereum-call`. Without Spark a BIP-21 URI or bare address with an on-chain leg parses as a
+  `transfer` rather than a `request`. (MIGRATION §45)
+- `@qntx/wallet-engine`: `SendParams.memo` is now supported on Solana as well as TRON, and
+  `SendParams.references` is supported on Solana; both remain refused on every other family.
+  (MIGRATION §46)
 
 ### Added
 
@@ -64,6 +80,23 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   in every locale; tests assert placeholder parity, protected tickers/units, row parity and
   platform bounds for every locale and the per-locale glossary (`locales/glossary.json`).
   `vectors/prompts/locales.json` snapshots every prompt in every locale.
+- `@qntx/wallet-engine`: `parsePayment` decodes EIP-681 transfer URIs (strict EIP-55 on mixed-case
+  hex targets, ENS names left for the send pipeline, scientific-notation values as exact integers,
+  function calls refused `unsupported`/`ethereum-call`), Solana Pay transfer URIs (exact-decimal
+  amounts, references, label/message/memo, transaction requests refused
+  `unsupported`/`solana-transaction-request`) and the de-facto `tron:` form Edge popularised —
+  each into a `TransferRequest`; inputs over 2048 characters are malformed. `buildPaymentUri`
+  builds all four formats so every output round-trips through the parser.
+- `@qntx/wallet-engine`: `engine.payments.transfer(request, { account, network, token? })`
+  validates a parsed transfer against the family, network and enabled rails, reads token metadata
+  on-chain (ERC-20/TRC-20 contracts, SPL mints owned by the Token or Token-2022 program), scales
+  exact-decimal amounts and pre-fills `send` — failing with a `PaymentTransferError` reason
+  (`family-mismatch`, `network-mismatch`, `network-disabled`, `token-not-allowed`,
+  `token-unreadable`, `amount-precision`) and warning on unlisted tokens.
+- `@qntx/wallet-engine`: `vectors/payments/uris.json` pins the parser's verdicts on the EIP-681,
+  Solana Pay and BIP-21 specification examples, the eth-url-parser and bip21 suites and Edge's
+  `tron:` encoder outputs — including where strict rules reject an example the source suite
+  accepts.
 
 ### Changed
 
@@ -76,9 +109,6 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 - `@qntx/wallet-engine`: nip07 and webln requests no longer attribute themselves to a hand-built
   browser origin — `webln.handle` now checks the caller origin like every other handler, and both
   pass the checked caller into the pipeline.
-  Display market history and staking yields: the engine reads gateway price series and Lido's stETH
-  SMA APR, and derives Solana validator APYs from consensus inflation, supply and stake data (#487,
-  #496, #501).
 - `@qntx/wallet-engine`: incoming Spark transfers that arrive during a stream reconnect or between
   the catch-up and the subscription are now claimed; failed catch-up claims retry with capped
   backoff, and the balance is re-read every 60 seconds while the stream is open.
