@@ -881,7 +881,7 @@ const main = async () => {
       prompt: approvePrompt(
         [
           `Allow ${CARD} to spend unlimited USD24 (Fiat24 card)`,
-          `授权 ${CARD} 使用 全部 USD24（Fiat24 卡）`,
+          `授权 ${CARD} 使用 无限额度的 USD24（Fiat24 卡）`,
         ],
         [
           [CARD_PULL_EN, CARD_PULL_ZH],

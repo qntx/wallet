@@ -20,10 +20,12 @@ import {
   VERIFY,
   createHostedEngine,
   createHostedWallet,
+  returnSpark,
+  esploraTraffic,
+  bestEffort,
   funderClient,
   memoryBacking,
   regtestSeed,
-  sweepApprovedClient,
   waitForTreeReady,
 } from "./spark-hosted-support.ts";
 
@@ -155,19 +157,19 @@ describe.skipIf(!HOSTED)("hosted engine e2e", () => {
         expect(engine.spark.getState().accounts[keyB]?.balanceSats).toBe(realBalance);
         expect(engine.spark.getState().accounts[keyB]?.recent?.length).toBeGreaterThan(0);
       } finally {
-        try {
-          await wallet.vault.unlock(VERIFY);
-        } catch {
-          // already unlocked, or the lock never engaged
-        }
-        try {
-          await sweepApprovedClient(wallet, refB, clientB, funderIdentity);
-        } catch {
-          // leftover sweep is best-effort
-        }
-        engine.unsubscribe();
-        await wallet.destroy();
-        funder.close();
+        await bestEffort("wallet unlock", async () => wallet.vault.unlock(VERIFY));
+        await bestEffort("close direct client A", () => clientA.close());
+        await bestEffort("close direct client B", () => clientB.close());
+        await bestEffort("return group 0 spark", async () =>
+          returnSpark(wallet, refA, funderIdentity),
+        );
+        await bestEffort("return group 1 spark", async () =>
+          returnSpark(wallet, refB, funderIdentity),
+        );
+        console.log("esplora traffic:", esploraTraffic());
+        await bestEffort("engine unsubscribe", () => engine.unsubscribe());
+        await bestEffort("wallet destroy", async () => wallet.destroy());
+        await bestEffort("funder close", () => funder.close());
       }
     },
     DEADLINE_MS * 2,

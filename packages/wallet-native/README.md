@@ -222,8 +222,8 @@ if ("onAccountChange" in cloud) {
   `hardware` (one prompt) while it is true. After an auto-lock, one `vault.unlock()` call reopens
   the vault silently.
 - Every guarded call takes `verify: { kind: "hardware" }` and opens a platform authentication
-  ceremony with kernel-owned prompt text (Simplified Chinese under a `zh*` locale, English
-  otherwise). `{ kind: "device" }` is rejected (`invalid-input`) by the client, the wire validator
+  ceremony with kernel-owned prompt text in the device language — English, Simplified or
+  Traditional Chinese, Japanese, Korean or Spanish, English for any other language). `{ kind: "device" }` is rejected (`invalid-input`) by the client, the wire validator
   and the kernel. Without a `hardware` factor (no lock screen) guarded calls fail with
   `verification-unavailable` and show nothing — `snapshot.verification` says so up front; send
   the user to system settings, then call `vault.enrolVerification()`.

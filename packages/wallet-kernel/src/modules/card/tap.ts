@@ -11,7 +11,7 @@ import type { CardInputPurpose, CardOpResult, CardTapReason } from "@qntx/wallet
 
 import type { KernelContext } from "../../commands/context.ts";
 import { KernelError } from "../../errors.ts";
-import { promptLocale } from "../../prompts.ts";
+import { PROMPT_TABLES, promptLocale } from "../../prompts.ts";
 import type { StoreOp } from "../../vault/store.ts";
 import { CARD_WALLET_KIND } from "../../vault/store.ts";
 import { sealRecord } from "../../vault/vault.ts";
@@ -181,9 +181,7 @@ export async function runTap(
   const locale = promptLocale(ctx.platform.keystore?.locale ?? "en");
   const closedText = (error: unknown): string => {
     if (error instanceof KernelError && error.code === "card-tampered") {
-      return locale === "zh-Hans"
-        ? "这张卡上有人在别处试过访问码"
-        : "Someone else tried codes on this card";
+      return PROMPT_TABLES[locale].cardText.tampered;
     }
     return "";
   };
