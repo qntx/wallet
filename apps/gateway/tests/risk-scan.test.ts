@@ -57,7 +57,7 @@ type ScanBody = {
 };
 
 const fixture = (name: string): string =>
-  readFileSync(new URL(`fixtures/risk-goplus/${name}`, import.meta.url).pathname, "utf8");
+  readFileSync(new URL(`fixtures/risk-goplus/${name}.json`, import.meta.url).pathname, "utf8");
 
 const fixtureJson = (name: string): unknown => JSON.parse(fixture(name));
 
@@ -70,7 +70,9 @@ const firstCall = (calls: ReadonlyArray<UpstreamCall>): UpstreamCall => {
   return call;
 };
 
-const SOLANA_TRANSACTION = fixture("solana-transfer-request.b58.txt").trim();
+const SOLANA_TRANSACTION = (
+  fixtureJson("solana-transfer-request") as { readonly transaction: string }
+).transaction;
 
 const evmScan = {
   kind: "evm",
@@ -134,7 +136,7 @@ describe("POST /v1/risk/transaction/:caip2", () => {
   it("normalizes a clean EVM transfer to no findings", async () => {
     const { app } = appWith({
       [`${GOPLUS_API}/api/v1/transaction_simulation`]: () =>
-        Response.json(fixtureJson("goplus-evm-native-transfer.json")),
+        Response.json(fixtureJson("goplus-evm-native-transfer")),
     });
     const res = await scanEvm(app);
     expect(res.status).toBe(200);
@@ -146,7 +148,7 @@ describe("POST /v1/risk/transaction/:caip2", () => {
   it("sends the hex chain_id and value, omitting nothing the contract carries", async () => {
     const { app, up } = appWith({
       [`${GOPLUS_API}/api/v1/transaction_simulation`]: () =>
-        Response.json(fixtureJson("goplus-evm-native-transfer.json")),
+        Response.json(fixtureJson("goplus-evm-native-transfer")),
     });
     await scanEvm(app);
     const call = firstCall(up.callsTo(`${GOPLUS_API}/api/v1/transaction_simulation`));
@@ -162,7 +164,7 @@ describe("POST /v1/risk/transaction/:caip2", () => {
   it("omits `to` when the scan subject has none", async () => {
     const { app, up } = appWith({
       [`${GOPLUS_API}/api/v1/transaction_simulation`]: () =>
-        Response.json(fixtureJson("goplus-evm-native-transfer.json")),
+        Response.json(fixtureJson("goplus-evm-native-transfer")),
     });
     const { to: _to, ...noTo } = evmScan;
     await app.request(riskScanPath(ETH), post(noTo));
@@ -170,7 +172,7 @@ describe("POST /v1/risk/transaction/:caip2", () => {
     expect(JSON.parse(call.body)).not.toHaveProperty("to");
   });
 
-  it.each(["goplus-evm-flagged-approval.json", "goplus-evm-flagged-recipient.json"])(
+  it.each(["goplus-evm-flagged-approval", "goplus-evm-flagged-recipient"])(
     "normalizes the flagged fixture %s",
     async (name) => {
       const { app } = appWith({
@@ -201,7 +203,7 @@ describe("POST /v1/risk/transaction/:caip2", () => {
   );
 
   it("maps a high_risk flag to malicious, ordered first", async () => {
-    const answer = fixtureJson("goplus-evm-flagged-recipient.json") as {
+    const answer = fixtureJson("goplus-evm-flagged-recipient") as {
       result: { flagged: Array<{ type: string; message: string }> };
     };
     answer.result.flagged[0] = { type: "high_risk", message: "drainer contract interaction" };
@@ -219,7 +221,7 @@ describe("POST /v1/risk/transaction/:caip2", () => {
   it("a revert is a valid clean answer", async () => {
     const { app } = appWith({
       [`${GOPLUS_API}/api/v1/transaction_simulation`]: () =>
-        Response.json(fixtureJson("goplus-evm-revert.json")),
+        Response.json(fixtureJson("goplus-evm-revert")),
     });
     const res = await scanEvm(app);
     expect(res.status).toBe(200);
@@ -229,7 +231,7 @@ describe("POST /v1/risk/transaction/:caip2", () => {
   it("normalizes a clean Solana transfer to no findings", async () => {
     const { app, up } = appWith({
       [`${GOPLUS_API}/pis/api/v1/solana/pre_execution`]: () =>
-        Response.json(fixtureJson("goplus-solana-transfer.json")),
+        Response.json(fixtureJson("goplus-solana-transfer")),
     });
     const res = await app.request(riskScanPath(SOLANA), post(solanaScan));
     expect(res.status).toBe(200);
@@ -239,7 +241,7 @@ describe("POST /v1/risk/transaction/:caip2", () => {
   });
 
   it("maps Solana risk types 6 and 7 to malicious, others to suspicious, and flags risky parties", async () => {
-    const answer = fixtureJson("goplus-solana-transfer.json") as {
+    const answer = fixtureJson("goplus-solana-transfer") as {
       result: Record<string, unknown>;
     };
     answer.result = {
@@ -290,7 +292,7 @@ describe("POST /v1/risk/transaction/:caip2", () => {
   });
 
   it("a numeric risky_txn scans the same as its string form", async () => {
-    const answer = fixtureJson("goplus-solana-transfer.json") as {
+    const answer = fixtureJson("goplus-solana-transfer") as {
       result: Record<string, unknown>;
     };
     answer.result = { ...answer.result, risky_txn: 1, risk_type: [2], risk_detail: [] };
@@ -305,15 +307,15 @@ describe("POST /v1/risk/transaction/:caip2", () => {
   it.each([
     [
       "the unsupported-chain answer",
-      () => Response.json(fixtureJson("goplus-evm-unsupported-chain.json")),
+      () => Response.json(fixtureJson("goplus-evm-unsupported-chain")),
     ],
-    ["a system error", () => Response.json(fixtureJson("goplus-solana-system-error.json"))],
+    ["a system error", () => Response.json(fixtureJson("goplus-solana-system-error"))],
     ["junk", () => new Response("<html>not json")],
     ["a malformed 200", () => Response.json({ code: 1, result: { unexpected: true } })],
     [
       "is_simulated false",
       () => {
-        const answer = fixtureJson("goplus-evm-native-transfer.json") as {
+        const answer = fixtureJson("goplus-evm-native-transfer") as {
           result: { is_simulated: boolean };
         };
         answer.result.is_simulated = false;
@@ -336,7 +338,7 @@ describe("POST /v1/risk/transaction/:caip2", () => {
   });
 
   it("a Solana error field is a failure, not a clean scan", async () => {
-    const answer = fixtureJson("goplus-solana-transfer.json") as {
+    const answer = fixtureJson("goplus-solana-transfer") as {
       result: { error: string | null };
     };
     answer.result.error = "execution failed";
@@ -448,7 +450,7 @@ describe("POST /v1/risk/transaction/:caip2", () => {
     const { app } = appWith(
       {
         [`${GOPLUS_API}/api/v1/transaction_simulation`]: () =>
-          Response.json(fixtureJson("goplus-evm-native-transfer.json")),
+          Response.json(fixtureJson("goplus-evm-native-transfer")),
       },
       { budget },
     );
@@ -474,7 +476,7 @@ describe("POST /v1/risk/transaction/:caip2", () => {
     const { app, up } = appWith(
       {
         [`${GOPLUS_API}/api/v1/transaction_simulation`]: () =>
-          Response.json(fixtureJson("goplus-evm-flagged-recipient.json")),
+          Response.json(fixtureJson("goplus-evm-flagged-recipient")),
       },
       { cache },
     );
@@ -501,7 +503,7 @@ describe("POST /v1/risk/transaction/:caip2", () => {
     const { app, up } = appWith(
       {
         [`${GOPLUS_API}/api/v1/transaction_simulation`]: () =>
-          Response.json(fixtureJson("goplus-evm-native-transfer.json")),
+          Response.json(fixtureJson("goplus-evm-native-transfer")),
       },
       { cache },
     );
@@ -533,7 +535,7 @@ describe("POST /v1/risk/transaction/:caip2", () => {
     expect(failed.status).toBe(503);
     expect(cache.data.size).toBe(0);
     upstream[`${GOPLUS_API}/api/v1/transaction_simulation`] = () =>
-      Response.json(fixtureJson("goplus-evm-native-transfer.json"));
+      Response.json(fixtureJson("goplus-evm-native-transfer"));
     const res = await scanEvm(app);
     expect(res.status).toBe(200);
     expect(up.callsTo(`${GOPLUS_API}/api/v1/transaction_simulation`)).toHaveLength(2);
@@ -542,7 +544,7 @@ describe("POST /v1/risk/transaction/:caip2", () => {
   it("forwards no client identifier, address or origin upstream", async () => {
     const { app, up } = appWith({
       [`${GOPLUS_API}/api/v1/transaction_simulation`]: () =>
-        Response.json(fixtureJson("goplus-evm-native-transfer.json")),
+        Response.json(fixtureJson("goplus-evm-native-transfer")),
     });
     await app.request(riskScanPath(ETH), {
       method: "POST",
@@ -577,7 +579,7 @@ describe("POST /v1/risk/transaction/:caip2", () => {
     const { app, up } = appWith(
       {
         [`${GOPLUS_API}/api/v1/transaction_simulation`]: () =>
-          Response.json(fixtureJson("goplus-evm-native-transfer.json")),
+          Response.json(fixtureJson("goplus-evm-native-transfer")),
       },
       { scanners: [scanner(authed)] },
     );
