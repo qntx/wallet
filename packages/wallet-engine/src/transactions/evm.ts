@@ -2620,9 +2620,7 @@ export const createEvmRoute = (): EvmRoute => {
       const replacerLive = sameNonce(ctx, tx, record.from).some(
         (t) => t.replaces === tx.id && (t.state === "submitted" || t.state === "pending"),
       );
-      return replacerLive
-        ? waiting(false)
-        : waiting(now - tx.submittedAt >= STUCK_AFTER_MS);
+      return replacerLive ? waiting(false) : waiting(now - tx.submittedAt >= STUCK_AFTER_MS);
     }
 
     const replacerLive = sameNonce(ctx, tx, record.from).some(
