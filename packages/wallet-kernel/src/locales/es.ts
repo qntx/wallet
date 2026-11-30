@@ -346,6 +346,18 @@ export const es: PromptTable = {
       "Las credenciales autentican solicitudes de la cuenta, como cancelar órdenes; cada orden sigue necesitando tu firma",
     pmBatchHeader: (wallet, nonce, deadline) =>
       `Billetera de depósito Polymarket ${wallet}: lote ${nonce}, vence ${deadline} (UTC)`,
+    pmReceiveAt: (amount, to, recipient) =>
+      `Recibir ${amount} en ${to}${recipient === "self" ? " (esta billetera)" : recipient === "signer" ? " (tu cuenta)" : ""}`,
+    pmRedeemWhole: (system, conditionId) =>
+      `Canjear todo tu saldo de los resultados 0 y 1 de Polymarket ${system}, condición ${conditionId}`,
+    pmRedeemShares: (shares, outcome, system, conditionId) =>
+      `Canjear ${shares} participaciones del resultado ${outcome} de Polymarket ${system}, condición ${conditionId}`,
+    pmRedeemPayout:
+      "El pago en pUSD lo fija la resolución on-chain del mercado y va a esta billetera; esta firma no fija su importe",
+    pmMergeShares: (amount, system, conditionId) =>
+      `Fusionar ${amount} participaciones de cada resultado 0 y 1 de Polymarket ${system}, condición ${conditionId}, en ${amount} pUSD, pagados a esta billetera`,
+    polymarketFunction:
+      "La billetera no puede describir esta llamada de Polymarket: una función no reconocida o argumentos fuera de forma de una rampa de colateral, adaptador o V2 Router fijados de Polymarket",
     stakeCreate: (account, amount) => `Crear la cuenta de staking ${account} con ${amount}`,
     stakeDelegate: (account, validator) =>
       `Delegar la cuenta de staking ${account} al validador ${validator}`,

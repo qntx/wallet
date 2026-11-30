@@ -313,6 +313,16 @@ export const PROBES: Probes<PromptTable> = {
     pmAuthNonce: [["⟦pm.nonce⟧"]],
     pmAuthScope: null,
     pmBatchHeader: [["⟦pm.wallet⟧", "⟦pm.nonce⟧", "⟦pm.deadline⟧"]],
+    pmReceiveAt: [
+      ["⟦pmr.amount⟧", "⟦pmr.to⟧", "self"],
+      ["⟦pmr.amount2⟧", "⟦pmr.to2⟧", "signer"],
+      ["⟦pmr.amount3⟧", "⟦pmr.to3⟧", "other"],
+    ],
+    pmRedeemWhole: [["⟦pmw.system⟧", "⟦pmw.condition⟧"]],
+    pmRedeemShares: [["⟦pms.shares⟧", "⟦pms.outcome⟧", "⟦pms.system⟧", "⟦pms.condition⟧"]],
+    pmRedeemPayout: null,
+    pmMergeShares: [["⟦pmm.amount⟧", "⟦pmm.system⟧", "⟦pmm.condition⟧"]],
+    polymarketFunction: null,
     authAnyone: null,
     authOnlyRecipient: [["⟦auth.to⟧"]],
     authWindow: [

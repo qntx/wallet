@@ -619,6 +619,9 @@ export const intentRecipients = (intent: DisplayIntent): ReadonlyArray<string> =
     if (inner.hyperliquidDeposit !== undefined) {
       recipients.push(inner.hyperliquidDeposit.recipient);
     }
+    if (inner.polymarket?.kind === "wrap" || inner.polymarket?.kind === "unwrap") {
+      recipients.push(inner.polymarket.to);
+    }
     for (const action of inner.staking ?? []) {
       /* A withdraw's destination, the claim NFT's owner and a delegate's receiver take value off
          the signer; a split's `to` is the stake account the same call creates, and an

@@ -81,6 +81,7 @@ describe.runIf(RUN)("polymarket e2e: mainnet reads + live book", () => {
           storage: createAppStorage("polymarket", () => undefined),
           logger,
         }),
+        storage: createAppStorage("polymarket", () => undefined),
         requests: Object.create(null),
         random,
         availability: () => "available",

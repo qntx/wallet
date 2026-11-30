@@ -17,12 +17,15 @@ import type {
   AppAuthority,
   AppFlow,
   AppGroup,
+  AppNetworks,
   AppProvider,
   AppRequests,
   EngineLogger,
   SetTimer,
 } from "../spi.ts";
+import { approveData, setApprovalForAllData } from "./abi.ts";
 import type { PolymarketAccountReads } from "./account.ts";
+import { createPolymarketChain } from "./chain.ts";
 import {
   CONDITIONAL_TOKENS,
   CLOB_HOST,
@@ -38,7 +41,7 @@ import { PolymarketError } from "./errors.ts";
 import type { PolymarketErrorCategory } from "./errors.ts";
 import { createPolymarketHttp } from "./http.ts";
 import type { PolymarketBuilder } from "./provider.ts";
-import { createPolymarketRelayer, batchTypedData } from "./relayer.ts";
+import { accountRef, createPolymarketRelayer, batchTypedData } from "./relayer.ts";
 import type { PolymarketRelayer, RelayerCall } from "./relayer.ts";
 import { clobApiKeyResponse } from "./schemas.ts";
 import type { PolymarketAccountState, PolymarketDetail } from "./state.ts";
@@ -58,21 +61,20 @@ const MAX_SKEW_MS = 30_000;
  * this table — never from API data — so a hostile `/v2/approvals` cannot inject a call.
  */
 const UINT256_MAX = 2n ** 256n - 1n;
-const pad32 = (hex: `0x${string}`): string => hex.slice(2).toLowerCase().padStart(64, "0");
-const approveData = (spender: `0x${string}`): `0x${string}` =>
-  `0x095ea7b3${pad32(spender)}${UINT256_MAX.toString(16).padStart(64, "0")}`;
+const unlimitedApproval = (spender: `0x${string}`): `0x${string}` =>
+  approveData(spender, UINT256_MAX);
 const approveAllData = (operator: `0x${string}`): `0x${string}` =>
-  `0xa22cb465${pad32(operator)}${"1".padStart(64, "0")}`;
+  setApprovalForAllData(operator, true);
 
 const APPROVALS: ReadonlyArray<{
   readonly token: `0x${string}`;
   readonly spender: `0x${string}`;
   readonly data: `0x${string}`;
 }> = [
-  { token: PUSD, spender: CTF_EXCHANGE_V3, data: approveData(CTF_EXCHANGE_V3) },
-  { token: PUSD, spender: CTF_EXCHANGE_V2, data: approveData(CTF_EXCHANGE_V2) },
-  { token: PUSD, spender: NEG_RISK_EXCHANGE_V2, data: approveData(NEG_RISK_EXCHANGE_V2) },
-  { token: PUSD, spender: NEG_RISK_ADAPTER, data: approveData(NEG_RISK_ADAPTER) },
+  { token: PUSD, spender: CTF_EXCHANGE_V3, data: unlimitedApproval(CTF_EXCHANGE_V3) },
+  { token: PUSD, spender: CTF_EXCHANGE_V2, data: unlimitedApproval(CTF_EXCHANGE_V2) },
+  { token: PUSD, spender: NEG_RISK_EXCHANGE_V2, data: unlimitedApproval(NEG_RISK_EXCHANGE_V2) },
+  { token: PUSD, spender: NEG_RISK_ADAPTER, data: unlimitedApproval(NEG_RISK_ADAPTER) },
   {
     token: POSITION_MANAGER,
     spender: CTF_EXCHANGE_V3,
@@ -134,13 +136,6 @@ const missingApprovals = (
   return APPROVALS.filter((row) => !have.has(`${row.token}/${row.spender}`.toLowerCase()));
 };
 
-const accountRef = (group: AppGroup) => ({
-  kind: "hd" as const,
-  walletId: group.walletId,
-  groupIndex: group.groupIndex,
-  template: "evm.bip44" as const,
-});
-
 /** The state's `account` view of a locate result — positions reads scope to `wallet`. */
 const stateAccount = (account: PolymarketAccount): PolymarketAccountState => ({
   wallet: account.wallet,
@@ -186,6 +181,8 @@ export type PolymarketEnableOptions = {
   readonly fetch: typeof globalThis.fetch;
   readonly setTimer: SetTimer;
   readonly now: () => number;
+  /** The Polygon RPC seam — the approvals batch nonce is the chain `nonce()`, never the relayer's. */
+  readonly networks: AppNetworks;
   /** The host's Remote Builder Signing oracle — deploy/approvals refuse without it. */
   readonly builder?: PolymarketBuilder;
   readonly logger: EngineLogger;
@@ -205,6 +202,7 @@ export function createPolymarketEnable(
     now: options.now,
     setTimer: options.setTimer,
   });
+  const chain = createPolymarketChain(options.networks);
 
   /** The group's stored credential set — the engine's own fact for the credentials step. */
   const hasCredentials = async (group: AppGroup): Promise<boolean> =>
@@ -360,7 +358,7 @@ export function createPolymarketEnable(
           "approving the trading contracts submits through the relayer, which needs the host's builder signer",
         );
       }
-      const nonce = await relayer.nonce(account.signer);
+      const nonce = await chain.walletNonce(account.wallet);
       const deadline = Math.floor(options.now() / 1000) + BATCH_DEADLINE_SECONDS;
       const signature = await signTypedData(
         group,

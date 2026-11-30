@@ -272,6 +272,21 @@ export type ChainText = {
   readonly pmAuthNonce: (nonce: string) => string;
   readonly pmAuthScope: string;
   readonly pmBatchHeader: (wallet: string, nonce: string, deadline: string) => string;
+  readonly pmReceiveAt: (
+    amount: string,
+    to: string,
+    recipient: "self" | "signer" | "other",
+  ) => string;
+  readonly pmRedeemWhole: (system: string, conditionId: string) => string;
+  readonly pmRedeemShares: (
+    shares: string,
+    outcome: string,
+    system: string,
+    conditionId: string,
+  ) => string;
+  readonly pmRedeemPayout: string;
+  readonly pmMergeShares: (amount: string, system: string, conditionId: string) => string;
+  readonly polymarketFunction: string;
   readonly authAnyone: string;
   readonly authOnlyRecipient: (to: string) => string;
   readonly authWindow: (after?: string, before?: string) => string;

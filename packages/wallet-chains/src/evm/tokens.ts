@@ -97,6 +97,21 @@ export const evmTokenTable: EvmTokenTable = Object.freeze({
   }),
   "137": Object.freeze({
     "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359": USDC,
+    // Bridged USDC on Polygon PoS — Circle's native-USDC announcement
+    // (https://www.circle.com/blog/native-usdc-now-available-on-polygon-pos) and
+    // https://docs.polygon.technology/payment-services/stablecoins/available-stablecoins list it as
+    // USDC.e; its on-chain symbol() is "USDC".
+    "0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174": Object.freeze({
+      symbol: "USDC.e",
+      decimals: 6,
+      name: "USD Coin (PoS bridged)",
+    }),
+    // https://docs.polymarket.com/resources/contracts — on-chain symbol "pUSD", name "Polymarket USD".
+    "0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB": Object.freeze({
+      symbol: "pUSD",
+      decimals: 6,
+      name: "Polymarket USD",
+    }),
     // https://docs.uniswap.org/contracts/v3/reference/deployments/polygon-deployments
     "0x0d500B1d8E8eF31E21C99d1Db9A6444d3ADf1270": Object.freeze({
       symbol: "WPOL",
