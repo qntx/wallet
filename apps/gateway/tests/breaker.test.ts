@@ -270,6 +270,23 @@ const isProbe = (call: UpstreamCall): boolean =>
   call.body.includes('"method":"eth_chainId"') ||
   call.body.includes('"method":"getHealth"');
 
+/**
+ * Settles a request under fake timers. Fake time moves only while a timer is armed and stops once
+ * the request settles: real async work before the walk (the risk scan hashes its cache key with
+ * WebCrypto) arms no fake timer, so a fixed fake-time budget can run out before the walk starts.
+ */
+const settleUnderFakeTime = async (pending: Response | Promise<Response>): Promise<Response> => {
+  const state = { settled: false };
+  const settled = Promise.resolve(pending).finally(() => {
+    state.settled = true;
+  });
+  while (!state.settled) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- advancing fake time step by step
+    await vi.advanceTimersByTimeAsync(vi.getTimerCount() === 0 ? 0 : 1000);
+  }
+  return settled;
+};
+
 /** Hangs every real call; probe-shaped calls get the given answer instead. */
 const hangBut =
   (probe: Upstream): Upstream =>
@@ -406,18 +423,11 @@ describe("shared upstream breakers", () => {
       vi.useFakeTimers();
       try {
         const { app, up } = appWith(hangBut(() => new Response("{}")));
-        // Just past the walk's timeouts; under the breaker's half-open window, so a call after
-        // the last request proves the breaker stayed closed, not that a trial ran. Fake time
-        // advances in steps: a route that awaits before its walk (the risk scan hashes its cache
-        // key first) arms the timeout timer only part-way into the jump.
+        // Each request advances the clock just past the walk's timeouts — under the breaker's
+        // half-open window, so a call after the last request proves the breaker stayed closed, not
+        // that a trial ran.
         const once = async () => {
-          const pending = app.request(...request);
-          const total = UPSTREAM_TIMEOUT_MS * upstreams.length + 5000;
-          for (let step = 0; step < total / 1000; step += 1) {
-            // oxlint-disable-next-line eslint/no-await-in-loop -- advancing fake time step by step
-            await vi.advanceTimersByTimeAsync(1000);
-          }
-          await pending;
+          await settleUnderFakeTime(app.request(...request));
         };
         // Every request must reach the provider: one flat request is the breaker skipping it —
         // a count check only at the end cannot tell that apart from a half-open trial.
