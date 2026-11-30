@@ -1,3 +1,5 @@
+// oxlint-disable vitest/no-conditional-in-test -- relay simulator answers vary per scripted hash and recovery rows need narrowing
+
 import { describe, expect, it } from "vite-plus/test";
 
 import {
