@@ -31171,8 +31171,12 @@ zoo`.split("\n"));
 	var u64$3 = getU64Decoder();
 	var startsWith = (data, prefix) => data.length >= prefix.length && prefix.every((b, i) => data[i] === b);
 	var MAX_BPS = 1e4;
-	/** A slippage above 100% has no "minimum received" — such a route is not recognised. */
-	var withinSlippage = (swap) => swap.slippageBps > MAX_BPS ? void 0 : swap;
+	/**
+	* A slippage above 100% has no "minimum received" — such a route is not recognised. A positive
+	* `positiveSlippageBps` skims surplus into the fee account; its effect is not decoded, so such a
+	* route is not recognised either.
+	*/
+	var withinTerms = (swap, positiveSlippageBps) => swap.slippageBps > MAX_BPS || positiveSlippageBps > 0 ? void 0 : swap;
 	/**
 	* `route_v2` / `shared_accounts_route_v2`: the fixed scalar prefix must be exact and the trailing
 	* `route_plan` vector must declare enough remaining bytes (each step is ≥ 5 bytes on the wire). The
@@ -31197,28 +31201,46 @@ zoo`.split("\n"));
 			inAmount: u64$3.decode(data, o),
 			quotedOut: u64$3.decode(data, o + 8),
 			slippageBps: u16$1$1.decode(data, o + 16),
-			platformFeeBps: u16$1$1.decode(data, o + 18)
+			platformFeeBps: u16$1$1.decode(data, o + 18),
+			positiveSlippageBps: u16$1$1.decode(data, o + 20)
 		});
+		const feeAccount = (i, bps) => bps === 0 ? void 0 : accountAt(i);
 		if (startsWith(data, ROUTE_V2)) {
 			if (ix.accountIndices.length < 10 || !planWellFormed(30)) return;
 			const optionalDest = accountAt(7);
-			return withinSlippage(_objectSpread2({
+			const terms = scalars(8);
+			if (terms.platformFeeBps > 0 && ix.accountIndices.length < 11) return;
+			return withinTerms({
 				authority: accountAt(0),
 				sourceMint: accountAt(3),
 				destinationMint: accountAt(4),
+				sourceTokenProgram: accountAt(5),
 				destinationTokenProgram: accountAt(6),
-				destinationAccount: optionalDest === "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4" ? accountAt(2) : optionalDest
-			}, scalars(8)));
+				destinationAccount: optionalDest === "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4" ? accountAt(2) : optionalDest,
+				inAmount: terms.inAmount,
+				quotedOut: terms.quotedOut,
+				slippageBps: terms.slippageBps,
+				platformFeeBps: terms.platformFeeBps,
+				platformFeeAccount: feeAccount(10, terms.platformFeeBps)
+			}, terms.positiveSlippageBps);
 		}
 		if (startsWith(data, SHARED_ROUTE_V2)) {
 			if (ix.accountIndices.length < 12 || !planWellFormed(31)) return;
-			return withinSlippage(_objectSpread2({
+			const terms = scalars(9);
+			if (terms.platformFeeBps > 0 && ix.accountIndices.length < 13) return;
+			return withinTerms({
 				authority: accountAt(1),
 				sourceMint: accountAt(6),
 				destinationMint: accountAt(7),
+				sourceTokenProgram: accountAt(8),
 				destinationTokenProgram: accountAt(9),
-				destinationAccount: accountAt(5)
-			}, scalars(9)));
+				destinationAccount: accountAt(5),
+				inAmount: terms.inAmount,
+				quotedOut: terms.quotedOut,
+				slippageBps: terms.slippageBps,
+				platformFeeBps: terms.platformFeeBps,
+				platformFeeAccount: feeAccount(12, terms.platformFeeBps)
+			}, terms.positiveSlippageBps);
 		}
 	};
 	/** Sysvars the legacy stake account lists carry; post-SIMD-0490 forms omit them. */
@@ -31614,6 +31636,7 @@ zoo`.split("\n"));
 		const staking = [];
 		const warnings = [];
 		const minimumReceived = [];
+		const platformFees = [];
 		const wsolAtas = /* @__PURE__ */ new Set([associatedTokenAddress(signer, WSOL_MINT, PROGRAM_IDS.token), associatedTokenAddress(signer, WSOL_MINT, PROGRAM_IDS.token2022)]);
 		const atas = /* @__PURE__ */ new Map();
 		for (const [mint, token] of Object.entries((_table$request$networ = table[request.network]) !== null && _table$request$networ !== void 0 ? _table$request$networ : {})) for (const tokenProgram of [PROGRAM_IDS.token, PROGRAM_IDS.token2022]) atas.set(associatedTokenAddress(signer, mint, tokenProgram), {
@@ -31648,6 +31671,7 @@ zoo`.split("\n"));
 				});
 			}
 			if (call.kind === "jupiter" && call.jupiter !== void 0) {
+				var _swap$platformFeeAcco;
 				const swap = call.jupiter;
 				hasSwap = true;
 				otherTransfer = true;
@@ -31682,9 +31706,9 @@ zoo`.split("\n"));
 						decimals: buy.decimals
 					})
 				});
-				if (swap.platformFeeBps > 0) warnings.push({
-					kind: "platform-fee",
-					message: `${swap.platformFeeBps} bps`
+				if (swap.platformFeeBps > 0) platformFees.push({
+					bps: swap.platformFeeBps,
+					account: (_swap$platformFeeAcco = swap.platformFeeAccount) !== null && _swap$platformFeeAcco !== void 0 ? _swap$platformFeeAcco : ""
 				});
 			}
 			if (call.kind === "amm-swap" && call.amm !== void 0) {
@@ -31948,7 +31972,7 @@ zoo`.split("\n"));
 				};
 			})
 		}));
-		return _objectSpread2(_objectSpread2(_objectSpread2(_objectSpread2(_objectSpread2({
+		return _objectSpread2(_objectSpread2(_objectSpread2(_objectSpread2(_objectSpread2(_objectSpread2({
 			family: "solana",
 			network: request.network,
 			summary,
@@ -31958,7 +31982,7 @@ zoo`.split("\n"));
 				asset: SOLANA_NATIVE_ASSET,
 				amount: fee.toString(10)
 			} }
-		}, staking.length === 0 ? {} : { staking }), minimumReceived.length === 0 ? {} : { minimumReceived }), programs.length === 0 ? {} : { programs }), programAuthority.length === 0 ? {} : { programAuthority }), {}, {
+		}, staking.length === 0 ? {} : { staking }), minimumReceived.length === 0 ? {} : { minimumReceived }), platformFees.length === 0 ? {} : { platformFees }), programs.length === 0 ? {} : { programs }), programAuthority.length === 0 ? {} : { programAuthority }), {}, {
 			warnings,
 			verifiability
 		}, blind === void 0 ? {} : { blind });
@@ -41033,6 +41057,7 @@ zoo`.split("\n"));
 		viaPermit2: " 经 Permit2",
 		viaAllowanceHolder: " 经 AllowanceHolder",
 		receiveMin: (amount, to) => `至少收到 ${amount}，收款地址 ${to}`,
+		platformFee: (bps, account) => `Jupiter 平台费 ${bps} bps，付至代币账户 ${account}`,
 		receiveMinTokenAccount: (amount, tokenAccount) => `至少收到 ${amount} 个代币账户 ${tokenAccount} 所持代币的基本单位`,
 		hyperliquidDeposit: (amount, dex, recipient) => `向你的 Hyperliquid ${dex === "perps" ? "合约" : "现货"}账户 ${recipient} 存入 ${amount}`,
 		hyperliquidFee: (amount) => `Circle 手续费至多 ${amount}`,
@@ -41045,7 +41070,6 @@ zoo`.split("\n"));
 		unknownEvmChain: (chainId) => `EVM 链 ${chainId}`,
 		unverifiedToken: (amount, asset) => `${amount} 个最小单位（未验证代币 ${asset}）`,
 		warnings: {
-			"platform-fee": (message) => `Jupiter 收取平台费 ${message}`,
 			"stake-lockup": () => "该质押账户已锁定：锁定期结束前资金无法转出",
 			"sighash-single-anyonecanpay": () => "已签输入只绑定同序号输出，交易其余部分可被改动",
 			"permit2-witness": () => "此许可附带附加条款（witness）",
@@ -41275,6 +41299,7 @@ zoo`.split("\n"));
 		viaPermit2: " via Permit2",
 		viaAllowanceHolder: " via AllowanceHolder",
 		receiveMin: (amount, to) => `Receive at least ${amount} at ${to}`,
+		platformFee: (bps, account) => `Jupiter platform fee: ${bps} bps to token account ${account}`,
 		receiveMinTokenAccount: (amount, tokenAccount) => `Receive at least ${amount} base units of the token in account ${tokenAccount}`,
 		hyperliquidDeposit: (amount, dex, recipient) => `Deposit ${amount} to your Hyperliquid ${dex} account ${recipient}`,
 		hyperliquidFee: (amount) => `Circle fee at most ${amount}`,
@@ -41287,7 +41312,6 @@ zoo`.split("\n"));
 		unknownEvmChain: (chainId) => `EVM chain ${chainId}`,
 		unverifiedToken: (amount, asset) => `${amount} base units of unverified token ${asset}`,
 		warnings: {
-			"platform-fee": (message) => `Jupiter platform fee: ${message}`,
 			"stake-lockup": () => "The stake account is locked: its funds cannot move until the lockup expires",
 			"sighash-single-anyonecanpay": () => "Signed inputs bind only their same-index outputs; the rest of the transaction can change",
 			"permit2-witness": () => "This permit carries further terms (a witness)",
@@ -41583,7 +41607,7 @@ zoo`.split("\n"));
 		description: joinLines([...rendered.lead, ...rendered.detail])
 	});
 	function transactionPrompt(catalog, intent) {
-		var _intent$programs, _intent$warnings;
+		var _intent$programs, _intent$warnings, _intent$platformFees;
 		const { tron } = intent;
 		const network = intent.network === void 0 ? [] : [catalog.networkLine(networkLabel(catalog, intent.network))];
 		const caveat = intent.blind === "tron-contract" && tron !== void 0 ? [catalog.tronContract(tron.contractType)] : intent.blind === "tron-field" ? [catalog.tronField] : intent.blind === void 0 ? intent.verifiability === "opaque" ? intent.family === "solana" ? [catalog.solanaPrograms(((_intent$programs = intent.programs) !== null && _intent$programs !== void 0 ? _intent$programs : []).join(", ")), catalog.solanaProgramsWarning] : intent.family === "bitcoin" ? [catalog.externalInputs] : [catalog.unverifiedEffects] : intent.verifiability === "partial" ? [catalog.otherOutflows] : [] : intent.family === "solana" && intent.verifiability === "opaque" ? [...intent.blind === "lookup-table-account" ? [catalog.solanaLookupTable] : [], ...intent.programs === void 0 || intent.programs.length === 0 ? [] : [catalog.solanaPrograms(intent.programs.join(", ")), catalog.solanaProgramsWarning]] : [];
@@ -41600,6 +41624,7 @@ zoo`.split("\n"));
 				...(tron === null || tron === void 0 ? void 0 : tron.permissionUpdate) === void 0 ? [] : [catalog.tronTakeover(tronNewKeyAddresses(tron.permissionUpdate))],
 				...programAuthorityLines(catalog, intent),
 				...caveat,
+				...((_intent$platformFees = intent.platformFees) !== null && _intent$platformFees !== void 0 ? _intent$platformFees : []).map((fee) => catalog.platformFee(fee.bps, fee.account === "" ? "?" : fee.account)),
 				...warningLines(catalog, warnings)
 			],
 			detail: [

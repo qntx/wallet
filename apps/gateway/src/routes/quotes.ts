@@ -80,7 +80,8 @@ export function quotesRoutes(deps: {
       async (c) => {
         /* Jupiter serves keyless — the route is always available; a configured key only sets
            the upstream header. */
-        const { inputMint, outputMint, amount, taker, slippageBps } = c.req.valid("query");
+        const { inputMint, outputMint, amount, taker, slippageBps, platformFeeBps, feeAccount } =
+          c.req.valid("query");
         const result: JupiterQuote = await jupiterQuote(
           deps.forwarder,
           deps.jupiter,
@@ -92,6 +93,8 @@ export function quotesRoutes(deps: {
             amount,
             taker,
             slippageBps,
+            ...(platformFeeBps === undefined ? {} : { platformFeeBps }),
+            ...(feeAccount === undefined ? {} : { feeAccount }),
           },
         );
         if ("badRequest" in result) {

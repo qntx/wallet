@@ -818,6 +818,7 @@ const INTENT_SLOTS = {
   bridge: "recipient",
   hyperliquidDeposit: "recipient",
   fiat24: "none",
+  platformFees: "none",
   warnings: "none",
   message: "recipient",
   verifiability: "none",

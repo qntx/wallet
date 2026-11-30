@@ -940,10 +940,22 @@ describe("a bounded prompt keeps every warning row", () => {
     },
   );
 
+  it("an oversize bounded prompt keeps the platform fee row in the lead", () => {
+    const intent = bigIntent({ platformFees: [{ bps: 50, account: "FEEACCT" }] });
+    const { prompt, oversize } = boundChainPrompt("en", intent, TIGHT);
+    expect(oversize).toBe(true);
+    const lines = prompt.description.split("\n");
+    expect(lines).toContain("Jupiter platform fee: 50 bps to token account FEEACCT");
+    /* The row is a lead row: it sits ahead of every detail row, before the closing count line. */
+    expect(lines.indexOf("Jupiter platform fee: 50 bps to token account FEEACCT")).toBeLessThan(
+      lines.length - 1,
+    );
+  });
+
   it("lead rows alone over the line bound throw unsupported, whatever the intent's blind reason", () => {
-    const warnings = Array.from({ length: TIGHT.lines }, (_, i) => ({
-      kind: "platform-fee" as const,
-      message: `${i} bps`,
+    const warnings = Array.from({ length: TIGHT.lines }, () => ({
+      kind: "stake-lockup" as const,
+      message: "m",
     }));
     const err = (() => {
       try {

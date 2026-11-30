@@ -405,6 +405,7 @@ const decodeTransaction = (
     amount: AssetFlow["amount"];
     tokenAccount?: string;
   }> = [];
+  const platformFees: Array<{ readonly bps: number; readonly account: string }> = [];
   const wsolAtas = new Set([
     associatedTokenAddress(signer, WSOL_MINT, PROGRAM_IDS.token),
     associatedTokenAddress(signer, WSOL_MINT, PROGRAM_IDS.token2022),
@@ -489,7 +490,7 @@ const decodeTransaction = (
               },
       });
       if (swap.platformFeeBps > 0) {
-        warnings.push({ kind: "platform-fee", message: `${swap.platformFeeBps} bps` });
+        platformFees.push({ bps: swap.platformFeeBps, account: swap.platformFeeAccount ?? "" });
       }
     }
     if (call.kind === "amm-swap" && call.amm !== undefined) {
@@ -824,6 +825,7 @@ const decodeTransaction = (
     fee: { max: { asset: SOLANA_NATIVE_ASSET, amount: fee.toString(10) } },
     ...(staking.length === 0 ? {} : { staking }),
     ...(minimumReceived.length === 0 ? {} : { minimumReceived }),
+    ...(platformFees.length === 0 ? {} : { platformFees }),
     ...(programs.length === 0 ? {} : { programs }),
     ...(programAuthority.length === 0 ? {} : { programAuthority }),
     warnings,

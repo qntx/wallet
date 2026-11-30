@@ -273,6 +273,64 @@ describe("GET /v1/quotes/swap/solana", () => {
     expect(call?.headers).toMatchObject({ "x-api-key": "secret-key" });
   });
 
+  it("forwards platformFeeBps and feeAccount verbatim when both are present", async () => {
+    const upstream = fakeFetch({
+      [`${JAPI}/swap/v2/build`]: () => Response.json(jupBuild()),
+    });
+    const app = gateway({ fetch: upstream.fetch });
+    const feeAccount = "FGETo8T8wMcN2wCjav8VK6eh3dLk63evNDPxzLSJra8B";
+    const res = await app.request(
+      `${swapQuoteSolana.path}?${SOL_QUERY}&platformFeeBps=50&feeAccount=${feeAccount}`,
+      {
+        headers: headers(),
+      },
+    );
+    expect(res.status).toBe(200);
+    const [call] = upstream.callsTo(`${JAPI}/swap/v2/build`);
+    expect(call?.url).toContain("platformFeeBps=50");
+    expect(call?.url).toContain(`feeAccount=${feeAccount}`);
+  });
+
+  it("sends neither fee param when absent", async () => {
+    const upstream = fakeFetch({
+      [`${JAPI}/swap/v2/build`]: () => Response.json(jupBuild()),
+    });
+    const app = gateway({ fetch: upstream.fetch });
+    await app.request(`${swapQuoteSolana.path}?${SOL_QUERY}`, { headers: headers() });
+    const [call] = upstream.callsTo(`${JAPI}/swap/v2/build`);
+    expect(call?.url).not.toContain("platformFeeBps");
+    expect(call?.url).not.toContain("feeAccount");
+  });
+
+  it.each([
+    `platformFeeBps=50`,
+    `feeAccount=FGETo8T8wMcN2wCjav8VK6eh3dLk63evNDPxzLSJra8B`,
+    `platformFeeBps=0&feeAccount=FGETo8T8wMcN2wCjav8VK6eh3dLk63evNDPxzLSJra8B`,
+    `platformFeeBps=1001&feeAccount=FGETo8T8wMcN2wCjav8VK6eh3dLk63evNDPxzLSJra8B`,
+  ])("rejects %s with 400", async (extra) => {
+    const upstream = fakeFetch({
+      [`${JAPI}/swap/v2/build`]: () => Response.json(jupBuild()),
+    });
+    const app = gateway({ fetch: upstream.fetch });
+    const res = await app.request(`${swapQuoteSolana.path}?${SOL_QUERY}&${extra}`, {
+      headers: headers(),
+    });
+    expect(res.status).toBe(400);
+    expect(upstream.callsTo(`${JAPI}/swap/v2/build`)).toHaveLength(0);
+  });
+
+  it.each([1, 1000])("accepts the boundary platformFeeBps %i", async (bps) => {
+    const upstream = fakeFetch({
+      [`${JAPI}/swap/v2/build`]: () => Response.json(jupBuild()),
+    });
+    const app = gateway({ fetch: upstream.fetch });
+    const res = await app.request(
+      `${swapQuoteSolana.path}?${SOL_QUERY}&platformFeeBps=${bps}&feeAccount=FGETo8T8wMcN2wCjav8VK6eh3dLk63evNDPxzLSJra8B`,
+      { headers: headers() },
+    );
+    expect(res.status).toBe(200);
+  });
+
   it('maps a 400 "No routes found" to { liquidity: false }', async () => {
     const upstream = fakeFetch({
       [`${JAPI}/swap/v2/build`]: () => Response.json({ error: "No routes found" }, { status: 400 }),

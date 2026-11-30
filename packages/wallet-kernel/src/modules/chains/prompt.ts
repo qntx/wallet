@@ -63,6 +63,7 @@ export type PromptIntent = Pick<
   | "message"
   | "delegation"
   | "minimumReceived"
+  | "platformFees"
   | "bridge"
   | "hyperliquidDeposit"
   | "fiat24"
@@ -170,6 +171,7 @@ type Catalog = {
   readonly viaPermit2: string;
   readonly viaAllowanceHolder: string;
   readonly receiveMin: (amount: string, to: string) => string;
+  readonly platformFee: (bps: number, account: string) => string;
   readonly receiveMinTokenAccount: (amount: string, tokenAccount: string) => string;
   readonly hyperliquidDeposit: (amount: string, dex: string, recipient: string) => string;
   readonly hyperliquidFee: (amount: string) => string;
@@ -381,6 +383,7 @@ const zh: Catalog = {
   viaPermit2: " 经 Permit2",
   viaAllowanceHolder: " 经 AllowanceHolder",
   receiveMin: (amount, to) => `至少收到 ${amount}，收款地址 ${to}`,
+  platformFee: (bps, account) => `Jupiter 平台费 ${bps} bps，付至代币账户 ${account}`,
   receiveMinTokenAccount: (amount, tokenAccount) =>
     `至少收到 ${amount} 个代币账户 ${tokenAccount} 所持代币的基本单位`,
   hyperliquidDeposit: (amount, dex, recipient) =>
@@ -395,7 +398,6 @@ const zh: Catalog = {
   unknownEvmChain: (chainId) => `EVM 链 ${chainId}`,
   unverifiedToken: (amount, asset) => `${amount} 个最小单位（未验证代币 ${asset}）`,
   warnings: {
-    "platform-fee": (message) => `Jupiter 收取平台费 ${message}`,
     "stake-lockup": () => "该质押账户已锁定：锁定期结束前资金无法转出",
     "sighash-single-anyonecanpay": () => "已签输入只绑定同序号输出，交易其余部分可被改动",
     "permit2-witness": () => "此许可附带附加条款（witness）",
@@ -703,6 +705,7 @@ const en: Catalog = {
   viaPermit2: " via Permit2",
   viaAllowanceHolder: " via AllowanceHolder",
   receiveMin: (amount, to) => `Receive at least ${amount} at ${to}`,
+  platformFee: (bps, account) => `Jupiter platform fee: ${bps} bps to token account ${account}`,
   receiveMinTokenAccount: (amount, tokenAccount) =>
     `Receive at least ${amount} base units of the token in account ${tokenAccount}`,
   hyperliquidDeposit: (amount, dex, recipient) =>
@@ -717,7 +720,6 @@ const en: Catalog = {
   unknownEvmChain: (chainId) => `EVM chain ${chainId}`,
   unverifiedToken: (amount, asset) => `${amount} base units of unverified token ${asset}`,
   warnings: {
-    "platform-fee": (message) => `Jupiter platform fee: ${message}`,
     "stake-lockup": () =>
       "The stake account is locked: its funds cannot move until the lockup expires",
     "sighash-single-anyonecanpay": () =>
@@ -1291,6 +1293,9 @@ function transactionPrompt(catalog: Catalog, intent: PromptIntent): RenderedProm
         : [catalog.tronTakeover(tronNewKeyAddresses(tron.permissionUpdate))]),
       ...programAuthorityLines(catalog, intent),
       ...caveat,
+      ...(intent.platformFees ?? []).map((fee) =>
+        catalog.platformFee(fee.bps, fee.account === "" ? "?" : fee.account),
+      ),
       ...warningLines(catalog, warnings),
     ],
     detail: [

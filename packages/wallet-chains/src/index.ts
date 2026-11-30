@@ -449,7 +449,6 @@ export type StakeAction =
 
 /** The closed set of warnings the prompt knows how to render. */
 export type IntentWarningKind =
-  | "platform-fee"
   | "stake-lockup"
   | "sighash-single-anyonecanpay"
   | "permit2-witness"
@@ -868,6 +867,13 @@ export type DisplayIntent = {
   };
   /** A recognized Fiat24 action the generic lines cannot describe (exchange, payout, …). */
   readonly fiat24?: Fiat24Action;
+  /**
+   * Jupiter platform fees the decoded swap instructions charge: `bps` of the sell amount or of the
+   * route output, paid into `account`, a token account of one of the pair's mints (the program
+   * picks the side by that account's mint); "" when the account resolves through a lookup table.
+   * Present only when non-empty.
+   */
+  readonly platformFees?: ReadonlyArray<{ readonly bps: number; readonly account: string }>;
   readonly warnings: ReadonlyArray<IntentWarning>;
   /** What a message request signs; absent for transactions. */
   readonly message?: MessageContent;

@@ -145,6 +145,12 @@ export const decodeCoreIx: (ix: {
     readonly data: Uint8Array;
 }, named: NamedAccounts) => CoreTransfer | undefined;
 
+// @public
+export const decodeJupiterIx: (ix: {
+    readonly accountIndices: ReadonlyArray<number>;
+    readonly data: Uint8Array;
+}, named: NamedAccounts) => JupiterSwap | undefined;
+
 // @public (undocumented)
 export const decodeSolana: (request: Extract<SignRequest, {
     kind: "solana.transaction";
@@ -181,6 +187,10 @@ type DisplayIntent = {
         readonly maxFee: AssetAmount;
     };
     readonly fiat24?: Fiat24Action;
+    readonly platformFees?: ReadonlyArray<{
+        readonly bps: number;
+        readonly account: string;
+    }>;
     readonly warnings: ReadonlyArray<IntentWarning>;
     readonly message?: MessageContent;
     readonly verifiability: Verifiability;
@@ -388,7 +398,7 @@ type IntentWarning = {
 };
 
 // @public
-type IntentWarningKind = "platform-fee" | "stake-lockup" | "sighash-single-anyonecanpay" | "permit2-witness" | "delegation-replaced" | "token-2022-transfer-fee" | "token-2022-extension" | "fiat24-internal-account" | "fiat24-card-pull" | "fiat24-unlimited-approval" | "fiat24-issuer-rate" | "fiat24-exact-out-unbounded" | "fiat24-payee-offchain" | "fiat24-swap-quote" | "fiat24-account-link" | "fiat24-account-move" | "fiat24-account-burn" | "unusual-own-output" | "unconfirmed-signer-output";
+type IntentWarningKind = "stake-lockup" | "sighash-single-anyonecanpay" | "permit2-witness" | "delegation-replaced" | "token-2022-transfer-fee" | "token-2022-extension" | "fiat24-internal-account" | "fiat24-card-pull" | "fiat24-unlimited-approval" | "fiat24-issuer-rate" | "fiat24-exact-out-unbounded" | "fiat24-payee-offchain" | "fiat24-swap-quote" | "fiat24-account-link" | "fiat24-account-move" | "fiat24-account-burn" | "unusual-own-output" | "unconfirmed-signer-output";
 
 // @public (undocumented)
 export const isSolanaAddress: (value: string) => boolean;
@@ -398,6 +408,21 @@ export const isWritableIndex: (parsed: ParsedSolanaMessage, index: number) => bo
 
 // @public
 export const JUPITER_PROGRAM = "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4";
+
+// @public (undocumented)
+export type JupiterSwap = {
+    readonly authority: string;
+    readonly sourceMint: string;
+    readonly destinationMint: string;
+    readonly destinationTokenProgram: string;
+    readonly destinationAccount: string;
+    readonly inAmount: bigint;
+    readonly quotedOut: bigint;
+    readonly slippageBps: number;
+    readonly platformFeeBps: number;
+    readonly platformFeeAccount: string | undefined;
+    readonly sourceTokenProgram: string;
+};
 
 // @public
 type KeyPath = ReadonlyArray<number>;
