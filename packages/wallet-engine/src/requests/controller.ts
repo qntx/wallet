@@ -76,8 +76,7 @@ import {
   impersonatesTronToken,
   knownAddresses,
   mergeRisk,
-  originRisk,
-  verifyRisk,
+  originFindings,
 } from "./risk.ts";
 import type { RiskFinding } from "./risk.ts";
 import { createSignLog } from "./sign-log.ts";
@@ -122,6 +121,7 @@ export type {
   BitcoinGroup,
   BrowserOrigin,
   DappOrigin,
+  MiniAppOrigin,
   QrOrigin,
   RequestMethod,
   RequestOrigin,
@@ -1044,10 +1044,8 @@ export class RequestController extends Controller<RequestControllerState> {
     }
     const { checks } = built;
     const createdAt = this.options.now();
-    const originFindings =
-      origin?.kind === "walletconnect"
-        ? [...originRisk(originStatus), ...verifyRisk(origin.verify)]
-        : originRisk(originStatus);
+    const findings =
+      origin !== undefined && origin.kind !== "qr" ? originFindings(origin, originStatus) : [];
     /* Decoder warnings become risk findings for every origin — internal, dApp and app alike. */
     const warningFindings = assessWarnings(displayIntents(built.display));
     const request: PendingRequest = {
@@ -1061,7 +1059,7 @@ export class RequestController extends Controller<RequestControllerState> {
       display: built.display,
       verification: checks.length > 0 ? "unverifiable" : "verified",
       checks,
-      risk: mergeRisk(mergeRisk(built.risk, originFindings), warningFindings),
+      risk: mergeRisk(mergeRisk(built.risk, findings), warningFindings),
       ...(built.simulation === undefined
         ? {}
         : { simulation: built.simulation, simulatedAt: createdAt }),
@@ -1080,7 +1078,7 @@ export class RequestController extends Controller<RequestControllerState> {
         ? undefined
         : {
             ...built.resimulation,
-            risk: mergeRisk(mergeRisk(built.resimulation.risk, originFindings), warningFindings),
+            risk: mergeRisk(mergeRisk(built.resimulation.risk, findings), warningFindings),
           };
     this.entries.set(id, {
       prepared: built.run,

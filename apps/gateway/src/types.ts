@@ -155,6 +155,10 @@ export type GatewayOptions = {
   readonly nfts: {
     readonly cache: EdgeCache;
   };
+  /** Yield reads: the shared edge cache of upstream answers. */
+  readonly yields: {
+    readonly cache: EdgeCache;
+  };
   /**
    * Private broadcast relays by network, in failover order. Required: construction rejects a key
    * outside the contract's private networks or one the gateway does not serve.

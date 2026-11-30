@@ -35,6 +35,13 @@ import {
   phishingKey,
   phishingList,
   phishingListResponse,
+  priceHistory,
+  priceHistoryPath,
+  priceHistoryRequest,
+  priceHistoryResponse,
+  lidoYield,
+  lidoYieldResponse,
+  yieldPercent,
   rpc,
   rpcPath,
   rpcRequest,
@@ -188,6 +195,7 @@ const SOLANA_ACCEPTED: ReadonlyArray<readonly [string, unknown[]]> = [
   ["getFeeForMessage", ["AQID"]],
   ["getFirstAvailableBlock", []],
   ["getGenesisHash", []],
+  ["getInflationRate", []],
   ["getLatestBlockhash", [{ commitment: "confirmed" }]],
   ["getMinimumBalanceForRentExemption", [250]],
   ["getMultipleAccounts", [[PUBKEY, PUBKEY2], { encoding: "base64", commitment: "confirmed" }]],
@@ -200,6 +208,7 @@ const SOLANA_ACCEPTED: ReadonlyArray<readonly [string, unknown[]]> = [
   ["getSlot", []],
   ["getSlot", [{ commitment: "confirmed" }]],
   ["getStakeMinimumDelegation", [{ commitment: "confirmed" }]],
+  ["getSupply", [{ excludeNonCirculatingAccountsList: true }]],
   ["getTokenAccountBalance", [PUBKEY]],
   ["getTokenAccountsByOwner", [PUBKEY, { mint: PUBKEY2 }, { encoding: "jsonParsed" }]],
   ["getTokenAccountsByOwner", [PUBKEY, { programId: PUBKEY2 }, { encoding: "jsonParsed" }]],
@@ -291,6 +300,87 @@ describe("health", () => {
     expect(health.method).toBe("GET");
     expect(ok(health.response, { status: "ok" })).toBe(true);
     expect(ok(health.response, { status: "down" })).toBe(false);
+  });
+});
+
+describe("price history", () => {
+  const asset = "eip155:1/slip44:60";
+  const point = (at: number, price = "1700.5") => ({ at, price });
+  const okBody = {
+    asset,
+    currency: "usd",
+    range: "1d",
+    status: "ok",
+    points: [point(1000), point(2000, "1701")],
+  };
+
+  it("accepts the request and every range", () => {
+    for (const range of ["1d", "1w", "1m", "1y"]) {
+      expect(ok(priceHistoryRequest, { asset, currency: "usd", range })).toBe(true);
+    }
+    expect(priceHistory.method).toBe("POST");
+    expect(priceHistoryPath("evm")).toBe("/v1/prices/evm/history");
+    expect(ok(priceHistoryRequest, { asset, currency: "usd", range: "max" })).toBe(false);
+    expect(ok(priceHistoryRequest, { asset, currency: "usd", range: "1d", extra: 1 })).toBe(false);
+  });
+
+  it("accepts ok, missing and unsupported answers", () => {
+    expect(ok(priceHistoryResponse, okBody)).toBe(true);
+    expect(
+      ok(priceHistoryResponse, { asset, currency: "usd", range: "1d", status: "missing" }),
+    ).toBe(true);
+    expect(
+      ok(priceHistoryResponse, { asset, currency: "usd", range: "1d", status: "unsupported" }),
+    ).toBe(true);
+  });
+
+  it("requires strictly increasing points", () => {
+    expect(
+      ok(priceHistoryResponse, { ...okBody, points: [point(1000), point(1000), point(2000)] }),
+    ).toBe(false);
+    expect(ok(priceHistoryResponse, { ...okBody, points: [point(2000), point(1000)] })).toBe(false);
+  });
+
+  it("bounds a series at 2 through 1000 points", () => {
+    expect(ok(priceHistoryResponse, { ...okBody, points: [point(1000)] })).toBe(false);
+    expect(
+      ok(priceHistoryResponse, {
+        ...okBody,
+        points: Array.from({ length: 1000 }, (_v, index) => point(index + 1)),
+      }),
+    ).toBe(true);
+    expect(
+      ok(priceHistoryResponse, {
+        ...okBody,
+        points: Array.from({ length: 1001 }, (_v, index) => point(index + 1)),
+      }),
+    ).toBe(false);
+  });
+
+  it("rejects malformed points and loose answer objects", () => {
+    expect(ok(priceHistoryResponse, { ...okBody, points: [point(0), point(1)] })).toBe(false);
+    expect(ok(priceHistoryResponse, { ...okBody, points: [point(1, "0"), point(2)] })).toBe(false);
+    expect(ok(priceHistoryResponse, { ...okBody, extra: true })).toBe(false);
+    expect(ok(priceHistoryResponse, { ...okBody, status: "unavailable" })).toBe(false);
+  });
+});
+
+describe("lido yield", () => {
+  it("bounds yieldPercent to 0.00 through 99.99 with exactly two decimals", () => {
+    for (const value of ["0.00", "0.01", "2.31", "99.99"]) {
+      expect(ok(yieldPercent, value)).toBe(true);
+    }
+    for (const value of ["100.00", "2.3", "2.312", "00.10", "-1.00", 2.31]) {
+      expect(ok(yieldPercent, value)).toBe(false);
+    }
+  });
+
+  it("rejects a zero Lido APR and accepts the service endpoint answer", () => {
+    expect(lidoYield.method).toBe("GET");
+    expect(lidoYield.path).toBe("/v1/yields/lido");
+    expect(ok(lidoYieldResponse, { apr: "2.31", at: 1795954919000 })).toBe(true);
+    expect(ok(lidoYieldResponse, { apr: "0.00", at: 1795954919000 })).toBe(false);
+    expect(ok(lidoYieldResponse, { apr: "2.31", at: 1795954919000, extra: 1 })).toBe(false);
   });
 });
 

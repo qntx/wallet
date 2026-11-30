@@ -10,7 +10,8 @@ import type { SignRequest } from "@qntx/wallet-chains";
 import { EVM_RPC_METHODS, logsFilterViolation } from "../gateway/contract/rpc.ts";
 import type { NetworkController } from "../networks/controller.ts";
 import type { RequestController } from "../requests/controller.ts";
-import type { WalletConnectOrigin } from "../requests/types.ts";
+import { dappUrl } from "../requests/types.ts";
+import type { MiniAppOrigin, WalletConnectOrigin } from "../requests/types.ts";
 import type {
   AccountRef,
   BatchRecord,
@@ -151,7 +152,10 @@ export class Eip1193Handler {
     return this.events.subscribe(listener);
   }
 
-  async handle(origin: string | WalletConnectOrigin, request: Eip1193Request): Promise<unknown> {
+  async handle(
+    origin: string | WalletConnectOrigin | MiniAppOrigin,
+    request: Eip1193Request,
+  ): Promise<unknown> {
     const { connections } = this.options;
     const caller = connections.checkOrigin(origin);
     const { method } = request;
@@ -170,19 +174,19 @@ export class Eip1193Handler {
           connections.session(caller.origin)?.currentNetwork ?? this.options.defaultNetwork(),
         );
       case "eth_requestAccounts":
-        return this.requestAccounts(caller.origin);
+        return this.requestAccounts(caller);
       case "wallet_requestPermissions":
-        await this.requestAccounts(caller.origin);
-        return this.permissions(caller.origin);
+        await this.requestAccounts(caller);
+        return this.permissions(caller);
       case "wallet_getPermissions":
-        return this.permissions(caller.origin);
+        return this.permissions(caller);
       case "wallet_revokePermissions":
         await connections.revoke(caller.origin);
         return null;
       case "wallet_switchEthereumChain":
-        return this.switchChain(caller.origin, params[0]);
+        return this.switchChain(caller, params[0]);
       case "wallet_addEthereumChain":
-        return this.addChain(caller.origin, params[0]);
+        return this.addChain(caller, params[0]);
       case "personal_sign":
         return this.personalSign(caller, request.network, params);
       case "eth_signTypedData_v4":
@@ -219,30 +223,31 @@ export class Eip1193Handler {
     return connections.sessionAccounts(origin, session?.currentNetwork ?? "")?.addresses ?? [];
   }
 
-  private async requestAccounts(origin: string): Promise<ReadonlyArray<string>> {
+  private async requestAccounts(caller: ConnectionOrigin): Promise<ReadonlyArray<string>> {
     const { connections } = this.options;
-    if (this.accounts(origin).length === 0) {
-      await connections.request(origin, { kind: "connect" });
+    if (this.accounts(caller.origin).length === 0) {
+      await connections.request(caller, { kind: "connect" });
     }
-    await connections.touch(origin);
-    return this.accounts(origin);
+    await connections.touch(caller.origin);
+    return this.accounts(caller.origin);
   }
 
-  private permissions(origin: string): ReadonlyArray<unknown> {
-    const accounts = this.accounts(origin);
+  private permissions(caller: ConnectionOrigin): ReadonlyArray<unknown> {
+    const accounts = this.accounts(caller.origin);
     if (accounts.length === 0) {
       return [];
     }
     return [
       {
         parentCapability: "eth_accounts",
-        invoker: origin,
+        invoker: dappUrl(caller),
         caveats: [{ type: "restrictReturnedAccounts", value: accounts }],
       },
     ];
   }
 
-  private async switchChain(origin: string, arg: unknown): Promise<unknown> {
+  private async switchChain(caller: ConnectionOrigin, arg: unknown): Promise<unknown> {
+    const { origin } = caller;
     const { connections } = this.options;
     const chainId = isObject(arg) ? arg["chainId"] : undefined;
     if (typeof chainId !== "string" || !/^0x[0-9a-fA-F]+$/.test(chainId)) {
@@ -257,7 +262,7 @@ export class Eip1193Handler {
       throw unauthorized();
     }
     if (session.scopes[network] === undefined) {
-      await connections.request(origin, { kind: "network", network });
+      await connections.request(caller, { kind: "network", network });
     } else if (session.currentNetwork !== network) {
       await connections.setCurrentNetwork(origin, network);
     }
@@ -268,7 +273,8 @@ export class Eip1193Handler {
    * EIP-3085. The chain must already be a network the wallet enables; the page's `rpcUrls` are
    * validated for shape and never read or used — custom endpoints are the user's setting.
    */
-  private async addChain(origin: string, arg: unknown): Promise<unknown> {
+  private async addChain(caller: ConnectionOrigin, arg: unknown): Promise<unknown> {
+    const { origin } = caller;
     const { connections } = this.options;
     if (!isObject(arg)) {
       throw invalidParams("the chain parameter must be an object");
@@ -304,7 +310,7 @@ export class Eip1193Handler {
     }
     const session = connections.session(origin);
     if (session !== undefined && session.scopes[network] === undefined) {
-      await connections.request(origin, { kind: "network", network, activate: false });
+      await connections.request(caller, { kind: "network", network, activate: false });
     }
     return null;
   }

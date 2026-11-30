@@ -178,6 +178,71 @@ export const priceAssetFamily = (asset: string): PriceFamily | undefined => {
   }
 };
 
+/** The time windows a price-history request may name. */
+export const PRICE_HISTORY_RANGES = ["1d", "1w", "1m", "1y"] as const;
+
+export const priceHistoryRange = z.enum(PRICE_HISTORY_RANGES);
+
+export type PriceHistoryRange = z.infer<typeof priceHistoryRange>;
+
+/** The most points one history series may carry — every range's provider granularity fits. */
+export const MAX_PRICE_HISTORY_POINTS = 1000;
+
+/** One point of a price series: when it was true, Unix ms, and the fiat price then. */
+export const pricePoint = z.strictObject({
+  at: z.number().check(z.int(), z.positive()),
+  price: fiatPrice,
+});
+
+/** The `prices.history` request: one asset's series over one range in one fiat currency. */
+export const priceHistoryRequest = z.strictObject({
+  asset: priceAssetId,
+  currency: fiatCurrency,
+  range: priceHistoryRange,
+});
+
+/**
+ * The series, or why there is none: `missing` means the providers had no series now (a later
+ * request may find one), `unsupported` that the gateway has no price coverage for the asset at all.
+ * Points are strictly time-ordered and never partial.
+ */
+export const priceHistoryResponse = z.union([
+  z.strictObject({
+    asset: priceAssetId,
+    currency: fiatCurrency,
+    range: priceHistoryRange,
+    status: z.literal("ok"),
+    points: z.array(pricePoint).check(
+      z.minLength(2),
+      z.maxLength(MAX_PRICE_HISTORY_POINTS),
+      z.refine((points) =>
+        points.every((point, index) => index === 0 || point.at > (points[index - 1]?.at ?? 0)),
+      ),
+    ),
+  }),
+  z.strictObject({
+    asset: priceAssetId,
+    currency: fiatCurrency,
+    range: priceHistoryRange,
+    status: z.enum(["missing", "unsupported"]),
+  }),
+]);
+
+/**
+ * `POST /v1/prices/:family/history` — one asset's price series. Like spot prices it travels in the
+ * body and per family scope: the family's traffic already carries that family's assets.
+ */
+export const priceHistory = endpoint(
+  "POST",
+  "/v1/prices/:family/history",
+  priceHistoryRequest,
+  priceHistoryResponse,
+);
+
+/** The price-history path for one family scope. */
+export const priceHistoryPath = (family: PriceFamily): string =>
+  priceHistory.path.replace(":family", family);
+
 /**
  * `POST /v1/prices/:family` — no address is sent, but the asset set describes a portfolio, so it
  * travels in the body and per family scope: a request never names another family's assets, so the
@@ -191,3 +256,6 @@ export const pricesPath = (family: PriceFamily): string => prices.path.replace("
 export type PriceQuote = z.infer<typeof priceQuote>;
 export type PricesRequest = z.infer<typeof pricesRequest>;
 export type PricesResponse = z.infer<typeof pricesResponse>;
+export type PricePoint = z.infer<typeof pricePoint>;
+export type PriceHistoryRequest = z.infer<typeof priceHistoryRequest>;
+export type PriceHistoryResponse = z.infer<typeof priceHistoryResponse>;

@@ -1,12 +1,14 @@
 import * as z from "zod/mini";
 
 import { parseWith } from "@qntx/wallet-engine/gateway/contract";
-import type { FiatCurrency } from "@qntx/wallet-engine/gateway/contract";
+import type { FiatCurrency, PriceHistoryRange } from "@qntx/wallet-engine/gateway/contract";
 
 import { requestCost } from "../budget/costs.ts";
 import { GatewayHttpError } from "../middleware/errors.ts";
 import type { ResolvedProvider } from "../types.ts";
 import { ProviderFailure } from "./forward.ts";
+import { PRICE_HISTORY_RANGE, providerHistoryJson } from "./price-history.ts";
+import type { PriceHistorySource, RawSeries } from "./price-history.ts";
 import type { PriceTarget } from "./prices-assets.ts";
 import { providerJson } from "./prices.ts";
 import type { PriceSource, RawQuote } from "./prices.ts";
@@ -114,6 +116,49 @@ export function coingeckoSource(provider: ResolvedProvider, apiKey: string): Pri
       return new Map(
         settled.flatMap((result) => (result.status === "fulfilled" ? result.value : [])),
       );
+    },
+  };
+}
+
+const marketChart = z.object({
+  prices: z.array(z.tuple([z.number(), z.number()])),
+});
+
+/** CoinGecko's market-chart endpoint: one call per asset, key in the header, never the URL. */
+export function coingeckoHistorySource(
+  provider: ResolvedProvider,
+  apiKey: string,
+): PriceHistorySource {
+  return {
+    provider,
+    serves: () => true,
+    history: async (
+      send,
+      currency: FiatCurrency,
+      target: PriceTarget,
+      range: PriceHistoryRange,
+    ): Promise<RawSeries | undefined> => {
+      const { coingecko } = target;
+      const base =
+        coingecko.kind === "coin"
+          ? `/coins/${coingecko.id}/market_chart`
+          : `/coins/${coingecko.platform}/contract/${coingecko.address}/market_chart`;
+      const days = PRICE_HISTORY_RANGE[range].coingeckoDays;
+      const response = await send({
+        url: `${COINGECKO_API}${base}?vs_currency=${currency}&days=${days}&precision=full`,
+        headers: { "x-cg-pro-api-key": apiKey },
+        cost: requestCost(provider.costs),
+      });
+      // An unknown coin or contract is an answer — no series — not a provider failure.
+      if (response.status === 404) {
+        await response.body?.cancel().catch(() => undefined);
+        return undefined;
+      }
+      const body = parseWith(marketChart, await providerHistoryJson(response));
+      if (body === undefined) {
+        throw new ProviderFailure("malformed", false);
+      }
+      return body.prices.map(([at, price]) => ({ at, price }));
     },
   };
 }

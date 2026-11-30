@@ -14,7 +14,7 @@ import type { Wallet } from "@qntx/wallet";
 
 import type { ConnectionScope, ConnectionSession, ConnectionState } from "../connect/controller.ts";
 import { evmChainId } from "../connect/controller.ts";
-import { MAX_MESSAGE_BYTES } from "../connect/index.ts";
+import { MAX_MESSAGE_BYTES } from "../connect/protocol.ts";
 import { Controller } from "../controller.ts";
 import type { DeepReadonly, ReadonlyStore } from "../engine.ts";
 import type { EngineLogger } from "../events.ts";

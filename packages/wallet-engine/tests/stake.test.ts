@@ -495,10 +495,12 @@ describe("staking reads", () => {
       voteEntry("v-big", 9_000_000_000, 0),
       voteEntry(VOTE, 5_000_000_000, 5),
     ];
-    const validators = await stakeValidators(
+    const { validators, totalStake } = await stakeValidators(
       stub({ votes, delinquent: [voteEntry("v-delinquent")] }, []),
     );
     expect(validators.map((v) => v.vote)).toStrictEqual(["v-big", VOTE, "v-small"]);
     expect(validators[0]?.commission).toBe(0);
+    expect(validators[0]?.commissionBps).toBe(0);
+    expect(totalStake).toBeGreaterThan(0n);
   });
 });

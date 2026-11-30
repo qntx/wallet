@@ -15,8 +15,9 @@ import { feeCap } from "../fee-cap.ts";
 import type { PaymentOption } from "../payments/parse.ts";
 import { parsePayment } from "../payments/parse.ts";
 import type { RequestController } from "../requests/controller.ts";
+import type { MiniAppOrigin } from "../requests/types.ts";
 import type { SparkController } from "../spark/controller.ts";
-import type { ConnectionController } from "./controller.ts";
+import type { ConnectionController, ConnectionOrigin } from "./controller.ts";
 import { LIGHTNING_METHODS } from "./controller.ts";
 import {
   invalidParams,
@@ -132,35 +133,36 @@ export class WeblnHandler {
     return { ...group, network: this.options.sparkNetwork };
   }
 
-  async handle(origin: string, request: WeblnRequest): Promise<unknown> {
+  async handle(origin: string | MiniAppOrigin, request: WeblnRequest): Promise<unknown> {
+    const caller = this.options.connections.checkOrigin(origin);
     if (request.method === "enable") {
-      if (this.options.connections.lightningPolicy(origin) === undefined) {
-        await this.options.connections.request(origin, { kind: "connect", namespace: "lightning" });
+      if (this.options.connections.lightningPolicy(caller.origin) === undefined) {
+        await this.options.connections.request(caller, { kind: "connect", namespace: "lightning" });
       }
-      await this.options.connections.touch(origin);
+      await this.options.connections.touch(caller.origin);
       return true;
     }
-    this.options.connections.authorize(origin, "lightning", request.method);
-    await this.options.connections.touch(origin);
-    const ref = this.ref(origin);
+    this.options.connections.authorize(caller.origin, "lightning", request.method);
+    await this.options.connections.touch(caller.origin);
+    const ref = this.ref(caller.origin);
     switch (request.method) {
       case "getInfo":
         return { node: { alias: this.options.alias }, methods: [...LIGHTNING_METHODS] };
       case "sendPayment":
-        return this.sendPayment(origin, ref, request.params);
+        return this.sendPayment(caller, ref, request.params);
       case "makeInvoice":
-        return this.makeInvoice(origin, ref, request.params);
+        return this.makeInvoice(caller, ref, request.params);
       case "lnurl":
-        return this.lnurl(origin, ref, request.params);
+        return this.lnurl(caller, ref, request.params);
       case "getBalance":
-        return this.getBalance(origin);
+        return this.getBalance(caller.origin);
       default:
         throw unsupportedMethod(request.method);
     }
   }
 
   private async sendPayment(
-    origin: string,
+    caller: ConnectionOrigin,
     ref: SparkAccountRef,
     params: unknown,
   ): Promise<unknown> {
@@ -172,7 +174,7 @@ export class WeblnHandler {
     const maxFeeSats = checkMaxFee(this.options.lightningMaxFee, option.amountSats);
     const pending = await this.options.requests.prepare({
       method: "pay",
-      origin: { kind: "browser", origin },
+      origin: caller,
       account: ref,
       option,
       maxFeeSats,
@@ -188,14 +190,14 @@ export class WeblnHandler {
   }
 
   private async makeInvoice(
-    origin: string,
+    caller: ConnectionOrigin,
     ref: SparkAccountRef,
     params: unknown,
   ): Promise<unknown> {
     const { amountSats, memo } = checkInvoiceArgs(params);
     const pending = await this.options.requests.prepare({
       method: "webln-invoice",
-      origin: { kind: "browser", origin },
+      origin: caller,
       ref,
       amountSats,
       ...(memo === undefined ? {} : { memo }),
@@ -207,7 +209,11 @@ export class WeblnHandler {
     return { paymentRequest: outcome.paymentRequest };
   }
 
-  private async lnurl(origin: string, ref: SparkAccountRef, params: unknown): Promise<unknown> {
+  private async lnurl(
+    caller: ConnectionOrigin,
+    ref: SparkAccountRef,
+    params: unknown,
+  ): Promise<unknown> {
     const text = checkString(params, "lnurl");
     const parsed = parsePayment(text, { network: ref.network, now: this.options.now() });
     if (parsed.kind !== "request") {
@@ -224,7 +230,7 @@ export class WeblnHandler {
     const maxFeeSats = checkMaxFee(this.options.lightningMaxFee, amountSats);
     const pending = await this.options.requests.prepare({
       method: "pay",
-      origin: { kind: "browser", origin },
+      origin: caller,
       account: ref,
       option,
       amountSats,

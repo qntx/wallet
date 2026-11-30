@@ -66,7 +66,6 @@ const productionEnv = (): WorkerEnv => ({
     idFromName: (name: string) => name,
     get: () => ({}),
   } as unknown as WorkerEnv["PUSH"],
-  CORS_ORIGINS: "",
   NETWORKS: "production",
   ZEROX_API_KEY: "z",
   JUPITER_API_KEY: "j",
@@ -99,6 +98,7 @@ describe("upstream auth", () => {
       tokens: memoryRiskStore(),
       tokenNetworks: new Set(),
       nfts,
+      yields: { cache: memoryEdgeCache() },
       prices,
       auth: { alchemy: bearer("k1"), blockstream: header("X-Auth", "k2") },
     });
@@ -137,6 +137,7 @@ describe("upstream auth", () => {
       tokens: memoryRiskStore(),
       tokenNetworks: new Set(),
       nfts,
+      yields: { cache: memoryEdgeCache() },
       prices,
       auth: {
         alchemy: async () => {
@@ -188,6 +189,7 @@ describe("upstream auth", () => {
       tokens: memoryRiskStore(),
       tokenNetworks: new Set(),
       nfts,
+      yields: { cache: memoryEdgeCache() },
       prices,
       auth: { alchemy: authDown, blockstream: authDown },
     });
@@ -232,6 +234,7 @@ describe("upstream auth", () => {
         tokens: memoryRiskStore(),
         tokenNetworks: new Set(),
         nfts,
+        yields: { cache: memoryEdgeCache() },
         prices,
         auth: { alchemy: bearer("k1"), drpc: header("Drpc-Key", "d") },
       }),

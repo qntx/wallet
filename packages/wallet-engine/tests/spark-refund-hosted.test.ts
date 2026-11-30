@@ -1,5 +1,4 @@
 // oxlint-disable vitest/no-conditional-in-test -- hosted polling and union narrowing are inherently conditional
-import { hex } from "@scure/base";
 import { describe, expect, it } from "vite-plus/test";
 
 /**
@@ -8,13 +7,19 @@ import { describe, expect, it } from "vite-plus/test";
  * refund then goes through the request pipeline back to the funder's own static deposit address.
  * The funder finally claims that refunded UTXO, so the seed loses only network/SSP fees.
  */
+import { createMemorySparkStore, createSparkClient } from "@qntx/spark";
+import { spark } from "@qntx/wallet/spark";
+
 import { approval } from "./approval.ts";
 import {
-  ESPLORA_URL,
   HOSTED,
   VERIFY,
   createHostedEngine,
   createHostedWallet,
+  returnSpark,
+  esploraTraffic,
+  esploraRawTx,
+  bestEffort,
   esploraTx,
   funderClient,
   hostedFetch,
@@ -27,15 +32,6 @@ import {
 
 const DEADLINE_MS = 30 * 60_000;
 
-async function esploraRawTx(txid: string): Promise<Uint8Array> {
-  const response = await hostedFetch()(`${ESPLORA_URL}/tx/${txid}/hex`);
-  if (!response.ok) {
-    throw new Error(`esplora raw tx: HTTP ${response.status}`);
-  }
-  const text = await response.text();
-  return hex.decode(text.trim());
-}
-
 describe.skipIf(!HOSTED)("hosted spark static deposit refund", () => {
   it(
     "refunds an unclaimable static deposit through the request pipeline",
@@ -47,8 +43,15 @@ describe.skipIf(!HOSTED)("hosted spark static deposit refund", () => {
       const ref = sparkRef(walletId, 0);
       const key = sparkKey(walletId, 0);
       let refundTxid: string | undefined;
+      let operatorView: ReturnType<typeof createSparkClient> | undefined;
       try {
         await waitForTreeReady(engine, Date.now() + 30_000);
+        operatorView = createSparkClient({
+          network: "regtest",
+          signer: spark(wallet).signer(ref),
+          fetch: hostedFetch(),
+          store: createMemorySparkStore(),
+        });
         const depositAddress = await engine.spark.depositAddress(ref);
         const destination = await funder.client.deposits.staticAddress();
         const funding = await funder.client.withdrawals.cooperativeExit({
@@ -65,18 +68,33 @@ describe.skipIf(!HOSTED)("hosted spark static deposit refund", () => {
         });
 
         const listedDeadline = Date.now() + DEADLINE_MS;
+        let nextDump = Date.now() + 120_000;
         let deposit:
           | { txid: string; vout: number; amountSats?: number; errorCategory?: string }
           | undefined;
         await expect(
           until(
-            () => {
-              deposit = engine.spark
-                .getState()
-                .accounts[key]?.deposits?.find(
-                  (entry) =>
-                    entry.txid === funding.coopExitTxid && entry.errorCategory !== undefined,
+            async () => {
+              const account = engine.spark.getState().accounts[key];
+              deposit = account?.deposits?.find(
+                (entry) => entry.txid === funding.coopExitTxid && entry.errorCategory !== undefined,
+              );
+              if (deposit === undefined && Date.now() >= nextDump) {
+                nextDump = Date.now() + 60_000;
+                // Tells an operator that has not listed the UTXO apart from an engine that has
+                // not scanned or claimed it.
+                const operatorUtxos = await operatorView?.deposits.staticUtxos().then(
+                  (utxos) => (utxos ?? []).map((utxo) => `${utxo.txid}:${String(utxo.vout)}`),
+                  (error: unknown) => (error instanceof Error ? error.message : String(error)),
                 );
+                console.log("refund test waiting for the claim error:", {
+                  status: account?.status,
+                  errorCategory: account?.errorCategory,
+                  deposits: account?.deposits,
+                  operatorUtxos,
+                  at: new Date().toISOString(),
+                });
+              }
               return deposit !== undefined;
             },
             listedDeadline,
@@ -186,10 +204,13 @@ describe.skipIf(!HOSTED)("hosted spark static deposit refund", () => {
           at: new Date().toISOString(),
         });
       } finally {
-        engine.unsubscribe();
-        funder.client.close();
-        funder.signer.dispose();
-        await wallet.destroy();
+        await bestEffort("return spark", async () => returnSpark(wallet, ref, funder.identity));
+        console.log("esplora traffic:", esploraTraffic());
+        await bestEffort("operator view close", () => operatorView?.close());
+        await bestEffort("engine unsubscribe", () => engine.unsubscribe());
+        await bestEffort("funder close", () => funder.client.close());
+        await bestEffort("funder signer dispose", () => funder.signer.dispose());
+        await bestEffort("wallet destroy", async () => wallet.destroy());
       }
     },
     40 * 60_000,

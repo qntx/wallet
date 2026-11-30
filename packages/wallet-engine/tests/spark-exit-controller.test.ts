@@ -68,10 +68,12 @@ function rig() {
   const statuses = new Map<string, { confirmed: boolean; block_height?: number }>();
   const spends = new Map<string, string>();
   const posts: string[] = [];
+  const gets: string[] = [];
   let tip = 5000;
   let postError: EsploraError | undefined;
   const l1 = {
     get: async (url: string) => {
+      gets.push(url);
       await Promise.resolve();
       if (url === "/blocks/tip/height") {
         return tip;
@@ -188,6 +190,7 @@ function rig() {
     statuses,
     spends,
     posts,
+    gets,
     approvals,
     sweepCalls,
     timers,
@@ -210,6 +213,42 @@ const start = async (r: ReturnType<typeof rig>): Promise<void> => {
 };
 
 describe("SparkController unilateral exits", () => {
+  it("shares L1 reads across every stored chain within one plan call", async () => {
+    const first = chainFromPackage(at(PACKAGES, 0));
+    const second = chainFromPackage(at(PACKAGES, 1));
+    const firstRecord = buildExitRecord(first, 0);
+    const secondRecord = buildExitRecord(second, 0);
+    const sharedTxids = firstRecord.transactions
+      .map((tx) => tx.txid)
+      .filter((txid) => secondRecord.transactions.some((tx) => tx.txid === txid));
+    expect(sharedTxids.length).toBeGreaterThan(0);
+    const r = rig();
+    await sparkStore(r.store.collection(`spark-exit-chains:${KEY}`)).putExitChains([first, second]);
+    const [root] = firstRecord.transactions;
+    if (root === undefined) {
+      throw new Error("missing root fixture");
+    }
+    r.statuses.set(root.txid, { confirmed: true, block_height: 10 });
+    await start(r);
+
+    const plans = await r.controller.planUnilateralExit(REF);
+    expect(plans.map((plan) => plan.leafId)).toStrictEqual([first.leafId, second.leafId]);
+    expect(plans.map((plan) => plan.transactions[0]?.status)).toStrictEqual([
+      { state: "confirmed", height: 10 },
+      { state: "confirmed", height: 10 },
+    ]);
+    expect(
+      plans.every((plan) => plan.transactions.length === firstRecord.transactions.length),
+    ).toBe(true);
+    expect(r.gets.filter((url) => url === "/fee-estimates")).toHaveLength(1);
+    for (const txid of sharedTxids) {
+      expect(r.gets.filter((url) => url === `/tx/${txid}`)).toHaveLength(1);
+    }
+    const txReads = r.gets.filter((url) => /^\/tx\/[0-9a-f]{64}$/.test(url));
+    expect(new Set(txReads).size).toBe(txReads.length);
+    await r.controller.lockAll();
+  });
+
   it("chooses the root for a fresh ready chain and rejects while the deposit is unconfirmed", async () => {
     const pkg = at(PACKAGES, 0);
     const r = rig();
