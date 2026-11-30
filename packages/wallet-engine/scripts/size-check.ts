@@ -78,12 +78,12 @@ const ENTRIES: ReadonlyArray<Entry> = [
   {
     name: "index",
     source: "src/index.ts",
-    /* Measured 185 966 B with the mini-app origin lane, the payment-request URI parsers
-       (EIP-681, Solana Pay, tron) and `payments.transfer`: static-deposit refunds and the
+    /* Measured 192 341 B with maximum sends and custom EVM/Bitcoin fees merged into the
+       mini-app origin, payment-request URI and Jupiter platform-fee tree: static-deposit refunds and the
        unilateral-exit planner moved out with the module, leaving the merged tree's signers
        controller, shared dApp lanes, QR-signer surface, approvals, NFT, notifications, backup
-       and hardware-wallet custody handling. */
-    budget: 186 * 1024,
+       and hardware-wallet custody handling. 188 KiB by owner decision of 2026-11-30. */
+    budget: 188 * 1024,
     external: true,
     forbidden: [
       "@nktkas/hyperliquid",

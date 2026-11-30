@@ -15,7 +15,7 @@
  * Neither is eligibility-gated — a deposit or withdraw opens nothing on the exchange.
  */
 import { RequestEndedError } from "../spi.ts";
-import type { AppGroup, AppRequests, EvmFeeTier } from "../spi.ts";
+import type { AppGroup, AppRequests, EvmFee } from "../spi.ts";
 import { approveData, transferData, unwrapData, wrapData } from "./abi.ts";
 import type { PolymarketAccountReads } from "./account.ts";
 import type { PolymarketChain } from "./chain.ts";
@@ -48,7 +48,7 @@ export type PolymarketFunding = {
     group: AppGroup,
     params: {
       readonly amount: bigint;
-      readonly fee: EvmFeeTier;
+      readonly fee: EvmFee;
       readonly asset?: "pUSD" | PolymarketStablecoin;
     },
   ) => Promise<PolymarketDeposit>;

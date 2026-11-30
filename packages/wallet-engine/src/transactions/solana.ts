@@ -53,6 +53,8 @@ import type { RequestCheckCode } from "../requests/checks.ts";
 import type { RiskScanSubject } from "../requests/risk-scan.ts";
 import { mergeRisk } from "../requests/risk.ts";
 import type { RiskFinding } from "../requests/risk.ts";
+import { parseStakeAccount, STAKE_SEED_PREFIX, stakePositions } from "../staking/index.ts";
+import type { ParsedStakeAccount } from "../staking/index.ts";
 import { QUOTE_MAX_AGE_MS } from "../swaps/index.ts";
 import {
   assertJupiterIntent,
@@ -82,6 +84,8 @@ import {
   errorMessage,
   gatewayOnlyBindingMessage,
   includedPoll,
+  MAX_IN_FLIGHT_MESSAGE,
+  minOverEndpoints,
   newId,
   failTx,
 } from "./route.ts";
@@ -321,6 +325,60 @@ export const prepareSolana = async (
       }
     }
   }
+  if (amount === "max" && solanaInFlight(ctx, network, account)) {
+    throw new ChainError("invalid-request", MAX_IN_FLIGHT_MESSAGE);
+  }
+  const maxFlags: Array<RequestCheckCode | undefined> = [];
+  const flagUnverified = (): void => {
+    maxFlags.push("reads-unverified");
+  };
+  let splMax: { readonly fullAmount: bigint } | undefined;
+  let solMax:
+    | {
+        readonly balance: bigint;
+        readonly reserve: bigint;
+        readonly rentMin: bigint;
+        readonly recipientExists: boolean;
+        fixedFee: bigint | undefined;
+        resolved: bigint | undefined;
+      }
+    | undefined;
+  if (amount === "max") {
+    if (params.token === undefined) {
+      const balance = await minOverEndpoints(
+        independent,
+        rpc,
+        async (c) => solana.balance(c, from),
+        flagUnverified,
+      );
+      const [ownsToken, positions, rentMin, recipientExists] = await Promise.all([
+        solana.ownsTokenAccount(rpc, from),
+        stakePositions(rpc, from),
+        solana.rentExemptMinimum(rpc),
+        solana.accountExists(rpc, to),
+      ]);
+      solMax = {
+        balance,
+        reserve: ownsToken || positions.length > 0 ? rentMin + 5000n : 0n,
+        rentMin,
+        recipientExists,
+        fixedFee: undefined,
+        resolved: undefined,
+      };
+    } else {
+      splMax = {
+        fullAmount: await minOverEndpoints(
+          independent,
+          rpc,
+          async (c) => solana.tokenBalance(c, from, params.token ?? "", tokenProgram),
+          flagUnverified,
+        ),
+      };
+      if (splMax.fullAmount === 0n) {
+        throw new ChainError("invalid-request", "the token balance is zero — nothing to send");
+      }
+    }
+  }
   const unsigned = await solana.build(
     rpc,
     network,
@@ -329,7 +387,7 @@ export const prepareSolana = async (
       ? {
           kind: "sol",
           to,
-          lamports: amount,
+          lamports: amount === "max" ? 0n : amount,
           ...(params.memo === undefined ? {} : { memo: params.memo }),
           ...(params.references === undefined ? {} : { references: params.references }),
         }
@@ -337,14 +395,35 @@ export const prepareSolana = async (
           kind: "spl",
           mint: params.token,
           to,
-          amount,
+          amount: amount === "max" ? (splMax?.fullAmount ?? 0n) : amount,
           decimals: params.decimals ?? 0,
           ...(tokenProgram === undefined ? {} : { tokenProgram }),
           ...(params.memo === undefined ? {} : { memo: params.memo }),
           ...(params.references === undefined ? {} : { references: params.references }),
         },
   );
-  return finishPrepared(ctx, {
+  const resolveSolMax =
+    solMax === undefined
+      ? undefined
+      : (maxFee: bigint): bigint => {
+          const resolved = solMax.balance - maxFee - solMax.reserve;
+          solMax.fixedFee = maxFee;
+          solMax.resolved = resolved;
+          if (resolved <= 0n) {
+            throw new ChainError(
+              "invalid-request",
+              "the balance does not cover the fee — nothing is left to send",
+            );
+          }
+          if (!solMax.recipientExists && resolved < solMax.rentMin) {
+            throw new ChainError(
+              "invalid-request",
+              "the recipient account does not exist and the maximum amount falls below its rent-exempt minimum",
+            );
+          }
+          return resolved;
+        };
+  const prepared = await finishPrepared(ctx, {
     account,
     network,
     from,
@@ -353,10 +432,14 @@ export const prepareSolana = async (
     rpc,
     independent,
     apis,
+    ...(resolveSolMax === undefined ? {} : { resolveSolMax }),
+    flags: maxFlags,
     extraFlags: (maxFee) =>
-      params.token === undefined
+      params.token === undefined && amount !== "max"
         ? [feeReachesAmount(maxFee, amount) ? "fee-exceeds-amount" : undefined]
-        : [],
+        : solMax?.resolved !== undefined && feeReachesAmount(maxFee, solMax.resolved)
+          ? ["fee-exceeds-amount"]
+          : [],
     intentOf: (request) => {
       const decoded = decodeSolana(request, from);
       /* The memo the host asked for must be exactly what the signer will show — a memo that
@@ -374,9 +457,59 @@ export const prepareSolana = async (
       }
       return ext === undefined || params.token === undefined
         ? decoded
-        : token2022Intent(decoded, ext, params.token, amount);
+        : token2022Intent(
+            decoded,
+            ext,
+            params.token,
+            amount === "max" ? (splMax?.fullAmount ?? 0n) : amount,
+          );
     },
   });
+  if (amount !== "max") {
+    return prepared;
+  }
+  return {
+    ...prepared,
+    maxChanged: async () => {
+      if (solanaInFlight(ctx, network, account)) {
+        return true;
+      }
+      if (splMax !== undefined) {
+        return (
+          (await minOverEndpoints(independent, rpc, async (c) =>
+            solana.tokenBalance(c, from, params.token ?? "", tokenProgram),
+          )) !== splMax.fullAmount
+        );
+      }
+      if (solMax === undefined) {
+        return false;
+      }
+      const [balance, ownsToken, positions] = await Promise.all([
+        minOverEndpoints(independent, rpc, async (c) => solana.balance(c, from)),
+        solana.ownsTokenAccount(rpc, from),
+        stakePositions(rpc, from),
+      ]);
+      const reserve = ownsToken || positions.length > 0 ? solMax.rentMin + 5000n : 0n;
+      const resolved = balance - (solMax.fixedFee ?? 0n) - reserve;
+      return (
+        resolved !== solMax.resolved ||
+        resolved <= 0n ||
+        (!solMax.recipientExists && resolved < solMax.rentMin)
+      );
+    },
+  };
+};
+
+/** An unconfirmed solana transaction from this account blocks a `"max"` send. */
+const solanaInFlight = (ctx: RouteContext, network: string, account: AccountRef): boolean => {
+  const label = account.kind === "hd" ? account.walletId : account.keyId;
+  return Object.values(ctx.txs()).some(
+    (tx) =>
+      tx.family === "solana" &&
+      tx.network === network &&
+      tx.account === label &&
+      (tx.state === "signed" || tx.state === "submitted" || tx.state === "pending"),
+  );
 };
 
 export type SolanaSignRequest = {
@@ -399,6 +532,8 @@ export const finishPrepared = async (
     readonly independent: Independent<SolanaRpc>;
     readonly apis: Pick<ReturnType<typeof chains>, "sign">;
     readonly intentOf: (request: SolanaSignRequest) => DisplayIntent;
+    /** Resolves the SOL-transfer lamports from the exact final fee of a `"max"` send. */
+    readonly resolveSolMax?: (maxFee: bigint) => bigint;
     readonly flags?: ReadonlyArray<RequestCheckCode | undefined>;
     readonly extraFlags?: (maxFee: bigint) => Array<RequestCheckCode | undefined>;
     readonly verify?: (maxFee: bigint) => void;
@@ -409,6 +544,9 @@ export const finishPrepared = async (
   },
 ): Promise<PreparedRequest> => {
   const { account, network, from, fee, unsigned, rpc, independent, apis, intentOf } = args;
+  if (typeof fee === "object") {
+    throw new ChainError("invalid-request", "custom fees are EVM and Bitcoin only");
+  }
   const info = ctx.options.networks.info(network);
   await bindBlockhashToCluster(info, rpc, independent, unsigned.blockhash);
   const quotes = await solana.estimateFee(rpc, unsigned.writable);
@@ -445,8 +583,12 @@ export const finishPrepared = async (
   );
   const maxFee = BASE_FEE_LAMPORTS + (units * quote.microLamportsPerCu + 999_999n) / 1_000_000n;
   args.verify?.(maxFee);
+  const priced =
+    args.resolveSolMax === undefined
+      ? unsigned
+      : solana.withSolLamports(unsigned, args.resolveSolMax(maxFee));
   flags.push(...(args.extraFlags?.(maxFee) ?? []));
-  const messageBytes = solana.applyFee(unsigned, quote);
+  const messageBytes = solana.applyFee(priced, quote);
   const request: SolanaSignRequest = {
     kind: "solana.transaction",
     network,
@@ -536,55 +678,12 @@ export const finishPrepared = async (
 };
 
 const U64_MAX = 18446744073709551615n;
-export const STAKE_SEED_PREFIX = "stake:";
 const SEED_SCAN_BATCH = 10;
 const SEED_SCAN_LIMIT = 100;
 
 const u64 = (v: unknown): bigint | undefined => {
   const s = str(v, "");
   return /^[0-9]+$/.test(s) ? BigInt(s) : undefined;
-};
-
-type ParsedStakeAccount = {
-  readonly type: string;
-  readonly staker: string | undefined;
-  readonly withdrawer: string | undefined;
-  readonly delegation:
-    | {
-        readonly voter: string;
-        readonly activationEpoch: bigint;
-        readonly deactivationEpoch: bigint;
-      }
-    | undefined;
-};
-
-/** A `getAccountInfo`/`getMultipleAccounts` (jsonParsed) value decoded for the Stake program. */
-export const parseStakeAccount = (value: unknown): ParsedStakeAccount | undefined => {
-  const parsed = obj(obj(obj(value)?.["data"])?.["parsed"]);
-  const info = obj(parsed?.["info"]);
-  const meta = obj(info?.["meta"]);
-  const authorized = obj(meta?.["authorized"]);
-  const type = parsed?.["type"];
-  if (typeof type !== "string" || info === undefined) {
-    return undefined;
-  }
-  const delegation = obj(obj(info["stake"])?.["delegation"]);
-  const activationEpoch = u64(delegation?.["activationEpoch"]);
-  const deactivationEpoch = u64(delegation?.["deactivationEpoch"]);
-  const voter = delegation?.["voter"];
-  return {
-    type,
-    staker: typeof authorized?.["staker"] === "string" ? authorized["staker"] : undefined,
-    withdrawer:
-      typeof authorized?.["withdrawer"] === "string" ? authorized["withdrawer"] : undefined,
-    delegation:
-      delegation === undefined ||
-      activationEpoch === undefined ||
-      deactivationEpoch === undefined ||
-      typeof voter !== "string"
-        ? undefined
-        : { voter, activationEpoch, deactivationEpoch },
-  };
 };
 
 const stakeAccountInfo = async (

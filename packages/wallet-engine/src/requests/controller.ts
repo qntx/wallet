@@ -46,6 +46,7 @@ import { prepareZapAction } from "../payments/zap.ts";
 import type { PreparedZap } from "../payments/zap.ts";
 import type { PhishingController } from "../phishing/controller.ts";
 import { PHISHING_BLOCKED_MESSAGE } from "../phishing/status.ts";
+import type { PhishingStatus } from "../phishing/status.ts";
 import type { SparkController } from "../spark/controller.ts";
 import { SparkControllerError } from "../spark/errors.ts";
 import { SPARK_L1_NETWORK } from "../spark/l1.ts";
@@ -195,7 +196,7 @@ export type SparkDepositInput = {
   readonly method: "spark-deposit";
   readonly account: SparkAccountRef;
   readonly from: AccountRef;
-  readonly amountSats: number;
+  readonly amountSats: number | "max";
   readonly fee: PrepareParams["fee"];
   /** Bitcoin outpoints this deposit explicitly spends — the opt-in for inscription-protected coins. */
   readonly inputs?: ReadonlyArray<string>;
@@ -434,6 +435,18 @@ export class BlindSigningDisabledError extends Error {
 }
 
 /**
+ * The max recomputed at approval differs from what the prepared request carries: the request was
+ * rebuilt under the same id and is back at `awaiting-approval` — review the new amount and approve
+ * again.
+ */
+export class AmountChangedError extends Error {
+  constructor() {
+    super("the maximum amount changed while the request waited — review it again");
+    this.name = "AmountChangedError";
+  }
+}
+
+/**
  * The approval-time re-simulation differs from the prepared outcome; the request went back to
  * `awaiting-approval` with the fresh result and stays approvable.
  */
@@ -651,6 +664,8 @@ type Run =
       /** The tracked transaction `submit` creates (chain requests only). */
       readonly txId?: string;
       readonly staleReason: () => string | undefined | Promise<string | undefined>;
+      /** Present on a `"max"` build — see `PreparedRequest.maxChanged`. */
+      readonly maxChanged?: () => Promise<boolean>;
       /**
        * `commit` moves the request to `signed` — the point of no return. Call it immediately (no
        * await in between) before anything is broadcast or sent; it throws when the request was
@@ -674,6 +689,7 @@ type Run =
       readonly factor: "none";
       readonly txId?: string;
       readonly staleReason: () => string | undefined | Promise<string | undefined>;
+      readonly maxChanged?: () => Promise<boolean>;
       readonly submit: () => Promise<NostrSignResult | WeblnInvoiceResult | TokenWatchResult>;
       readonly release: () => void;
     };
@@ -740,6 +756,9 @@ type Entry = {
   readonly prepared: Run;
   readonly stopTimer: () => void;
   readonly resimulation?: Resimulation;
+  /** The input and app the request was built from — a `"max"` rebuild re-runs `build` with them. */
+  readonly input: RequestInput;
+  readonly app?: AppOrigin;
 };
 
 const originKey = (origin: DappOrigin): string => `origin:${origin.origin}`;
@@ -999,6 +1018,15 @@ export class RequestController extends Controller<RequestControllerState> {
     if (app !== undefined && origin !== undefined) {
       throw new Error("an app request cannot carry a dApp origin");
     }
+    if (
+      origin !== undefined &&
+      origin.kind !== "qr" &&
+      ((input.method === "send" && input.amount === "max") ||
+        (input.method === "pay" && (input.amountSats === "max" || input.token?.amount === "max")) ||
+        (input.method === "spark-deposit" && input.amountSats === "max"))
+    ) {
+      throw new Error("a dApp request cannot ask for the maximum amount");
+    }
     /* A pinned nonce only makes sense on an app's transaction: it pins what its signer must
        broadcast — refusing before any claim keeps a dApp or internal caller from pinning one. */
     if ("nonce" in input && input.nonce !== undefined) {
@@ -1045,20 +1073,8 @@ export class RequestController extends Controller<RequestControllerState> {
     let scanOutcome: RiskScanOutcome | undefined;
     try {
       built = await this.build(input, id, app);
-      /* The scan runs inside the try so an invalidation during it still voids the request; it
-         never throws and never gates — its outcome only adds findings. */
-      if (this.options.riskScan !== undefined && built.scan !== undefined) {
-        try {
-          scanOutcome =
-            built.scan === "unsupported"
-              ? { status: "unchecked", reason: "unsupported" }
-              : await this.options.riskScan(built.network, built.scan);
-        } catch {
-          /* The scan option is contractually total, but the add-only invariant cannot depend on
-             one injected implementation never throwing. */
-          scanOutcome = { status: "unchecked", reason: "unavailable" };
-        }
-      }
+      /* The scan runs inside the try so an invalidation during it still voids the request. */
+      scanOutcome = await this.scan(built);
     } catch (error) {
       this.unclaim(id);
       throw error;
@@ -1074,12 +1090,9 @@ export class RequestController extends Controller<RequestControllerState> {
         false,
       );
     }
-    const { checks } = built;
     const createdAt = this.options.now();
-    const findings =
-      origin !== undefined && origin.kind !== "qr" ? originFindings(origin, originStatus) : [];
-    /* Decoder warnings become risk findings for every origin — internal, dApp and app alike. */
-    const warningFindings = assessWarnings(displayIntents(built.display));
+    const assembled = this.assemble(built, origin, originStatus, scanOutcome);
+    const { checks } = assembled;
     const request: PendingRequest = {
       id,
       origin: origin ?? app ?? { kind: "internal" },
@@ -1089,12 +1102,9 @@ export class RequestController extends Controller<RequestControllerState> {
       ...(target === undefined ? {} : { target }),
       stage: "awaiting-approval",
       display: built.display,
-      verification: checks.length > 0 ? "unverifiable" : "verified",
+      verification: assembled.verification,
       checks,
-      risk: addServiceRisk(
-        mergeRisk(mergeRisk(built.risk, findings), warningFindings),
-        scanOutcome === undefined ? [] : scanRisk(scanOutcome),
-      ),
+      risk: assembled.risk,
       ...(scanOutcome === undefined ? {} : { riskScan: scanOutcome }),
       ...(built.simulation === undefined
         ? {}
@@ -1108,20 +1118,13 @@ export class RequestController extends Controller<RequestControllerState> {
         this.end(id, "expire");
       }
     });
-    const resimulation =
-      built.resimulation === undefined
-        ? undefined
-        : {
-            ...built.resimulation,
-            risk: addServiceRisk(
-              mergeRisk(mergeRisk(built.resimulation.risk, findings), warningFindings),
-              scanOutcome === undefined ? [] : scanRisk(scanOutcome),
-            ),
-          };
+    const { resimulation } = assembled;
     this.entries.set(id, {
       prepared: built.run,
       stopTimer,
       ...(resimulation === undefined ? {} : { resimulation }),
+      input,
+      ...(app === undefined ? {} : { app }),
     });
     this.put(request);
     this.openSettler(id);
@@ -1201,6 +1204,7 @@ export class RequestController extends Controller<RequestControllerState> {
         factor: "required",
         staleReason: (): string | undefined | Promise<string | undefined> =>
           action.staleReason(this.options.now()),
+        ...(action.maxChanged === undefined ? {} : { maxChanged: action.maxChanged }),
         submit: async (verify, commit) => action.execute(spark, verify, commit),
         release: () => undefined,
       },
@@ -1216,6 +1220,66 @@ export class RequestController extends Controller<RequestControllerState> {
       return await this.options.simulateSolana(account, network, message);
     } catch (error) {
       return { status: "unavailable", error: errorMessage(error) };
+    }
+  }
+
+  /**
+   * The checks/risk assembly a build produces — shared by `prepare` and the approval-time `"max"`
+   * rebuild so both assess the same way: the origin's phishing/verify findings and the decoder
+   * warnings of the display merge over the build's own.
+   */
+  private assemble(
+    built: Built,
+    origin: DappOrigin | QrOrigin | undefined,
+    originStatus: PhishingStatus,
+    scanOutcome: RiskScanOutcome | undefined,
+  ): {
+    readonly verification: "verified" | "unverifiable";
+    readonly checks: ReadonlyArray<RequestCheckCode>;
+    readonly risk: ReadonlyArray<RiskFinding>;
+    readonly resimulation?: Resimulation;
+  } {
+    const findings =
+      origin === undefined || origin.kind === "qr" ? [] : originFindings(origin, originStatus);
+    /* Decoder warnings become risk findings for every origin — internal, dApp and app alike. */
+    const warningFindings = assessWarnings(displayIntents(built.display));
+    const service = scanOutcome === undefined ? [] : scanRisk(scanOutcome);
+    const { checks } = built;
+    return {
+      verification: checks.length > 0 ? "unverifiable" : "verified",
+      checks,
+      risk: addServiceRisk(mergeRisk(mergeRisk(built.risk, findings), warningFindings), service),
+      ...(built.resimulation === undefined
+        ? {}
+        : {
+            resimulation: {
+              ...built.resimulation,
+              risk: addServiceRisk(
+                mergeRisk(mergeRisk(built.resimulation.risk, findings), warningFindings),
+                service,
+              ),
+            },
+          }),
+    };
+  }
+
+  /**
+   * The opt-in service scan of one build, `undefined` when scanning is off or the build offers no
+   * subject. It never throws and never gates — its outcome only adds findings.
+   */
+  private async scan(built: Built): Promise<RiskScanOutcome | undefined> {
+    if (this.options.riskScan === undefined || built.scan === undefined) {
+      return undefined;
+    }
+    if (built.scan === "unsupported") {
+      return { status: "unchecked", reason: "unsupported" };
+    }
+    try {
+      return await this.options.riskScan(built.network, built.scan);
+    } catch {
+      /* The scan option is contractually total, but the add-only invariant cannot depend on one
+         injected implementation never throwing. */
+      return { status: "unchecked", reason: "unavailable" };
     }
   }
 
@@ -1252,7 +1316,7 @@ export class RequestController extends Controller<RequestControllerState> {
           account: input.from,
           network: l1,
           to,
-          amount: BigInt(input.amountSats),
+          amount: input.amountSats === "max" ? "max" : BigInt(input.amountSats),
           fee: input.fee,
           ...(input.inputs === undefined ? {} : { inputs: input.inputs }),
         },
@@ -2008,6 +2072,78 @@ export class RequestController extends Controller<RequestControllerState> {
     if (stale !== undefined) {
       this.end(id, "fail", stale);
       throw new Error(stale);
+    }
+    if (entry.prepared.maxChanged !== undefined) {
+      let changed: boolean;
+      try {
+        changed = await entry.prepared.maxChanged();
+      } catch (error) {
+        const message = errorMessage(error);
+        this.end(id, "fail", message);
+        throw error;
+      }
+      this.assertSigning(id);
+      if (changed) {
+        /* The max moved: rebuild the request as a whole under the same id. The release comes
+           first — Bitcoin reservations key on the request id, so releasing after the rebuild
+           would free the new build's inputs. */
+        entry.prepared.release();
+        let rebuilt: Built;
+        let rescanned: RiskScanOutcome | undefined;
+        try {
+          rebuilt = await this.build(entry.input, id, entry.app);
+          /* A verdict covers the bytes it scanned: the rebuilt transaction is scanned afresh. */
+          rescanned = await this.scan(rebuilt);
+        } catch (error) {
+          const message = errorMessage(error);
+          this.end(id, "fail", message);
+          throw error;
+        }
+        try {
+          this.assertSigning(id);
+        } catch (error) {
+          rebuilt.run.release();
+          throw error;
+        }
+        const origin = signOriginOf(entry.input);
+        const originStatus =
+          origin === undefined || origin.kind === "qr"
+            ? "clear"
+            : this.options.phishing.check(dappUrl(origin));
+        const assembled = this.assemble(rebuilt, origin, originStatus, rescanned);
+        const now = this.options.now();
+        this.entries.set(id, {
+          prepared: rebuilt.run,
+          stopTimer: entry.stopTimer,
+          input: entry.input,
+          ...(entry.app === undefined ? {} : { app: entry.app }),
+          ...(assembled.resimulation === undefined ? {} : { resimulation: assembled.resimulation }),
+        });
+        const current = this.requireRequest(id);
+        const {
+          simulation: _simulation,
+          simulatedAt: _simulatedAt,
+          tronFee: _tronFee,
+          riskScan: _riskScan,
+          ...rest
+        } = current;
+        this.put({
+          ...rest,
+          account: rebuilt.account,
+          network: rebuilt.network,
+          display: rebuilt.display,
+          verification: assembled.verification,
+          checks: assembled.checks,
+          risk: assembled.risk,
+          ...(rescanned === undefined ? {} : { riskScan: rescanned }),
+          ...(rebuilt.simulation === undefined
+            ? {}
+            : { simulation: rebuilt.simulation, simulatedAt: now }),
+          ...(rebuilt.tronFee === undefined ? {} : { tronFee: rebuilt.tronFee }),
+        });
+        this.transition(id, "review");
+        throw new AmountChangedError();
+      }
     }
     const { resimulation } = entry;
     if (

@@ -6,7 +6,7 @@ import type { ChainsApi } from "@qntx/wallet/chains";
 import { sessions } from "@qntx/wallet/sessions";
 
 import { RequestEndedError } from "../spi.ts";
-import type { AppRequests, EngineLogger, EvmFeeTier } from "../spi.ts";
+import type { AppRequests, EngineLogger, EvmFee } from "../spi.ts";
 import { createHyperliquidAccount } from "./account.ts";
 import type { HyperliquidAccount } from "./account.ts";
 import { createHyperliquidActions } from "./actions.ts";
@@ -287,7 +287,7 @@ export type HyperliquidFund = {
     group: HyperliquidGroup,
     params: {
       readonly amount: bigint;
-      readonly fee: EvmFeeTier;
+      readonly fee: EvmFee;
       /** Which Hyperliquid account the deposit funds — `depositInfo.dex` when omitted. */
       readonly dex?: "perps" | "spot";
     },

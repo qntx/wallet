@@ -26,6 +26,7 @@ export type {
 export { createAppSocketCore } from "./socket.ts";
 export type { AppSocket, AppSocketCore, AppSocketStatus } from "./socket.ts";
 export type { EvmFeeTier } from "../chains/evm.ts";
+export type { EvmFee } from "../fees.ts";
 export { formatDecimal, parseDecimal } from "../decimal.ts";
 export type { Decimal } from "../decimal.ts";
 export { EngineStoreError } from "../errors.ts";
