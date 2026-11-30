@@ -78,12 +78,13 @@ const ENTRIES: ReadonlyArray<Entry> = [
   {
     name: "index",
     source: "src/index.ts",
-    /* Measured 192 341 B with maximum sends and custom EVM/Bitcoin fees merged into the
-       mini-app origin, payment-request URI and Jupiter platform-fee tree: static-deposit refunds and the
-       unilateral-exit planner moved out with the module, leaving the merged tree's signers
-       controller, shared dApp lanes, QR-signer surface, approvals, NFT, notifications, backup
-       and hardware-wallet custody handling. 188 KiB by owner decision of 2026-11-30. */
-    budget: 188 * 1024,
+    /* Measured 194 568 B with the Ethereum mainnet private-broadcast channel merged into the
+       maximum-send, custom EVM/Bitcoin fee, mini-app origin, payment-request URI and Jupiter
+       platform-fee tree: static-deposit refunds and the unilateral-exit planner moved out with
+       the Spark module, leaving the merged tree's signers controller, shared dApp lanes,
+       QR-signer surface, approvals, NFT, notifications, backup and hardware-wallet custody
+       handling. 200 KiB by owner decision of 2026-12-01. */
+    budget: 200 * 1024,
     external: true,
     forbidden: [
       "@nktkas/hyperliquid",
