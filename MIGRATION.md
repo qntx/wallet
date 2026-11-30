@@ -3,8 +3,8 @@
 This guide covers every change a host of `@qntx/wallet`, `@qntx/wallet-engine`,
 `@qntx/wallet-native` and `@qntx/wallet-worker` has to act on between the 0.13.0 release and the
 release after 0.15.0: §1–§35 cover 0.13.0 → 0.14.0, §36–§37 cover 0.14.0 → 0.14.1, §38–§42 cover
-0.14.1 → 0.15.0, and §43–§46 cover 0.15.0 → the next release. A 0.15.0 host acts on §43–§46 only,
-a 0.14.1 host on §38–§46, a 0.14.0 host on §36–§46, and a 0.13.0 host on every section.
+0.14.1 → 0.15.0, and §43–§47 cover 0.15.0 → the next release. A 0.15.0 host acts on §43–§47 only,
+a 0.14.1 host on §38–§47, a 0.14.0 host on §36–§47, and a 0.13.0 host on every section.
 [CHANGELOG.md](CHANGELOG.md) lists every change; this file only lists what needs host work,
 grouped by task.
 
@@ -3743,4 +3743,63 @@ export const solanaSend = (
   memo: string,
   references: ReadonlyArray<string>,
 ): SendParams => ({ ...base, memo, references });
+```
+
+## 47. Optional transaction risk scan
+
+`EngineOptions.gateway.riskScan: true` opts scannable EVM and Solana transaction requests into the
+gateway's vendor scan (`POST /v1/risk/transaction/:caip2`) before the prompt; it is off by default
+and nothing changes for a host that leaves it unset. Enabling it discloses the user's address and
+the transaction's minimum public content to the scan vendor through the gateway — see
+[SECURITY.md](SECURITY.md) before turning it on.
+
+`RiskFinding.code` gains `risk-service-malicious`, `risk-service-flagged-address` (danger) and
+`risk-service-suspicious`, `risk-unchecked` (warning), so an exhaustive `switch` over
+`RiskFinding["code"]` needs these cases. Service findings only append after the local ones; the
+dangers join `requiredAcknowledgement` like any other danger. `risk-unchecked` appears only when an
+enabled scan failed — `unavailable`, `timeout` or `malformed`. A request the service does not cover
+(`unsupported`: an uncovered network, a Solana batch, an EIP-7702 delegation) adds no finding;
+`PendingRequest.riskScan` still carries `{ status: "unchecked", reason }` for every outcome, so a
+host that wants to label it reads that field.
+
+[`tests/migration/risk-scan.ts`](tests/migration/risk-scan.ts):
+
+```ts
+import type { EngineOptions, PendingRequest, RiskFinding } from "@qntx/wallet-engine";
+
+/** The scan is opt-in host configuration; leaving `riskScan` unset sends nothing to a vendor. */
+export const scannedGateway = (url: string): NonNullable<EngineOptions["gateway"]> => ({
+  url,
+  riskScan: true,
+});
+
+/** The four service codes an exhaustive `switch` over `RiskFinding["code"]` now needs. */
+// oxlint-disable-next-line typescript/consistent-return -- exhaustive switch, no fall-off
+export function serviceRiskLabel(code: Extract<RiskFinding["code"], `risk-${string}`>): string {
+  switch (code) {
+    case "risk-service-malicious":
+      return "The risk service flags this transaction as malicious";
+    case "risk-service-flagged-address":
+      return "The risk service flags an address in this transaction";
+    case "risk-service-suspicious":
+      return "The risk service finds this transaction suspicious";
+    case "risk-unchecked":
+      return "The risk service could not check this transaction";
+  }
+}
+
+/**
+ * The scan outcome for display. An `unsupported` subject adds no finding — the service does not
+ * cover that network or request shape — so a host that wants to say so reads `riskScan` itself.
+ */
+export function riskScanNote(request: PendingRequest): string | undefined {
+  const scan = request.riskScan;
+  if (scan === undefined) {
+    return undefined;
+  }
+  if (scan.status === "checked") {
+    return `Checked by ${scan.provider}`;
+  }
+  return scan.reason === "unsupported" ? "Not covered by the risk service" : undefined;
+}
 ```

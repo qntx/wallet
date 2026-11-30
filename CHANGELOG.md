@@ -49,11 +49,13 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   into the closed `risk-service-malicious`/`risk-service-flagged-address`/`risk-service-suspicious`
   finding codes with the vendor classification kept for display, and can only add findings — never
   clear, downgrade or reorder local risk, change what is signed, or gate signing by themselves.
-  Unsupported, unavailable, malformed or timed-out scans add the visible `risk-unchecked` warning;
-  the engine bounds the added prompt delay at 5 s. The gateway ships the scan disabled unless the
+  Unavailable, malformed or timed-out scans add the visible `risk-unchecked` warning; a request the
+  service does not cover adds no finding and is reported only as
+  `PendingRequest.riskScan: { status: "unchecked", reason: "unsupported" }`. The engine bounds the
+  added prompt delay at 5 s. The gateway ships the scan disabled unless the
   optional GoPlus key pair is configured, forwards no client identifiers or IP headers upstream,
   caches successful verdicts per client for 60 s, and meters scans through the capped `goplus`
-  provider account. Typed-data and message signatures are not scanned.
+  provider account. Typed-data and message signatures are not scanned. (MIGRATION §47)
 
 - `@qntx/wallet-engine/connect/protocol`: the public versioned bridge envelope —
   `parseRequest`/`parseReply`/`encodeMessage`/`reviveBytes`, `PROTOCOL_VERSION`,
