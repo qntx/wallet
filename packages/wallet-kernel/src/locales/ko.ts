@@ -363,9 +363,9 @@ export const ko: PromptTable = {
     tronPermission: (kind, name, threshold, keys, operations) =>
       `${kind} 권한 "${name}": 임계값 ${threshold}; 키 ${keys.map((k) => `${k.address}(가중치 ${k.weight})`).join(", ")}${operations === undefined ? "" : operations.length === 0 ? "; 허용된 거래 없음" : `; 허용: ${operations.join(", ")}`}`,
     tronPermissionId: (id) => `이 계정의 권한 ${id}(으)로 서명`,
-    tronMemoHeading: "메모:",
-    tronMemoData: (hex) => `메모 데이터 ${hex}`,
-    tronMemoLength: (n) => `${n}바이트 메모`,
+    memoHeading: "메모:",
+    memoData: (hex) => `메모 데이터 ${hex}`,
+    memoLength: (n) => `${n}바이트 메모`,
     tronExpires: (datetime) => `${datetime}(UTC)에 만료`,
     tronFeeLimit: (fee) => `에너지 최대 수수료 ${fee}. 대역폭 수수료가 추가로 부과될 수 있습니다`,
     tronBandwidthFee: "대역폭 수수료 또는 계정 활성화 수수료가 부과될 수 있습니다",

@@ -10,6 +10,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { createMemorySparkStore, createSparkClient } from "@qntx/spark";
 import { spark } from "@qntx/wallet/spark";
 
+import { createSparkModule } from "../src/spark/module.ts";
 import { approval } from "./approval.ts";
 import {
   HOSTED,
@@ -39,7 +40,14 @@ describe.skipIf(!HOSTED)("hosted spark static deposit refund", () => {
       const startedAt = Date.now();
       const funder = await funderClient(regtestSeed(), 0);
       const { wallet, walletId } = await createHostedWallet();
-      const engine = createHostedEngine(wallet, { depositMaxFee: () => 0 });
+      const engine = createHostedEngine(wallet, {
+        spark: createSparkModule({
+          network: "regtest",
+          depositMaxFee: () => 0,
+          lightningMaxFee: () => 0,
+          weblnAlias: "test",
+        }),
+      });
       const ref = sparkRef(walletId, 0);
       const key = sparkKey(walletId, 0);
       let refundTxid: string | undefined;

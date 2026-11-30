@@ -1083,6 +1083,7 @@ type PaymentOption = {
 } | {
     readonly kind: "bitcoin";
     readonly address: string;
+    readonly network: string;
 };
 
 // @public (undocumented)
@@ -1319,7 +1320,7 @@ class RequestController extends Controller<RequestControllerState> {
 // @public (undocumented)
 type RequestControllerOptions = {
     readonly transactions: TransactionController;
-    readonly spark: SparkController;
+    readonly spark?: SparkController;
     readonly addressBook: AddressBookController;
     readonly openStore: () => Promise<EngineStore>;
     readonly fetch: typeof globalThis.fetch;
@@ -1390,6 +1391,7 @@ type SendParams = {
     readonly decimals?: number;
     readonly inputs?: ReadonlyArray<string>;
     readonly memo?: string;
+    readonly references?: ReadonlyArray<string>;
     readonly verify: SignParams["verify"];
 };
 
@@ -2709,11 +2711,13 @@ export class WeblnHandler {
 type WeblnHandlerOptions = {
     readonly connections: Pick<ConnectionController, "checkOrigin" | "authorize" | "session" | "sessionAccounts" | "lightningPolicy" | "request" | "touch">;
     readonly requests: Pick<RequestController, "prepare" | "outcome">;
-    readonly spark: Pick<SparkController, "accountBalance" | "paymentStatus">;
-    readonly sparkNetwork: SparkNetwork_2;
+    readonly lightning?: {
+        readonly spark: Pick<SparkController, "accountBalance" | "paymentStatus">;
+        readonly network: SparkNetwork_2;
+        readonly alias: string;
+        readonly maxFee: (amountSats: number) => number;
+    };
     readonly now: () => number;
-    readonly alias: string;
-    readonly lightningMaxFee: (amountSats: number) => number;
     readonly sleep: (ms: number) => Promise<void>;
 };
 

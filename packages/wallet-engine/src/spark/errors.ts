@@ -12,6 +12,8 @@ export type SparkErrorCategory =
   | "unknown"
   /** An open `unknown` record already holds this payment's intent — resending risks a double pay. */
   | "duplicate"
+  /** The engine has no Spark module: nothing Spark-shaped can run on it. */
+  | "unsupported"
   | "internal";
 
 export class SparkControllerError extends Error {

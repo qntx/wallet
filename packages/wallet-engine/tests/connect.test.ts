@@ -2254,13 +2254,15 @@ describe("mini-app origins", () => {
       connections: r.connections,
       requests: r.requests,
       now: () => 1000,
-      spark: {
-        accountBalance: () => 42000,
-        paymentStatus: async () => Promise.reject(new Error("no payment in this test")),
+      lightning: {
+        spark: {
+          accountBalance: () => 42000,
+          paymentStatus: async () => Promise.reject(new Error("no payment in this test")),
+        },
+        network: "mainnet",
+        alias: "qntx-test",
+        maxFee: () => 10,
       },
-      sparkNetwork: "mainnet",
-      alias: "qntx-test",
-      lightningMaxFee: () => 10,
       sleep: async () => {
         await Promise.resolve();
       },

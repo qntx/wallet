@@ -74,8 +74,11 @@ export type HistoryControllerOptions = {
       | { readonly xpub: string; readonly changeMark: number; readonly confirmed: boolean }
     >;
   };
-  readonly spark: Pick<SparkController, "history" | "store">;
-  readonly sparkNetwork: SparkNetwork;
+  /** The Spark lane; absent → no Spark source, subscription or record entries. */
+  readonly spark?: {
+    readonly controller: Pick<SparkController, "history" | "store">;
+    readonly network: SparkNetwork;
+  };
   /** A confirmation bump reloads every loaded group — its fresh `own` re-derives the known sets. */
   readonly signers: Pick<SignersController, "store">;
   readonly transactions: Pick<TransactionController, "store">;
@@ -221,14 +224,19 @@ export class HistoryController extends Controller<HistoryState> {
     }
     this.engineStore = await this.options.openStore();
     const recompose = (): void => this.recomposeAll();
+    const { spark } = this.options;
     this.unsubscribes = [
       this.options.transactions.store.subscribe(recompose),
       this.options.addressBook.store.subscribe(recompose),
-      this.options.spark.store.subscribe((next, previous) => {
-        if (sparkRecordsChanged(next, previous)) {
-          recompose();
-        }
-      }),
+      ...(spark === undefined
+        ? []
+        : [
+            spark.controller.store.subscribe((next, previous) => {
+              if (sparkRecordsChanged(next, previous)) {
+                recompose();
+              }
+            }),
+          ]),
       this.options.signers.store.subscribe((next, previous) => {
         if (next.confirmations !== previous.confirmations) {
           void this.reloadLoaded();
@@ -306,7 +314,13 @@ export class HistoryController extends Controller<HistoryState> {
         const entry = localEntry(tx, group, own);
         return entry === undefined ? [] : [entry];
       }),
-      ...sparkRecordEntries(this.options.spark.store.getState(), this.options.sparkNetwork, group),
+      ...(this.options.spark === undefined
+        ? []
+        : sparkRecordEntries(
+            this.options.spark.controller.store.getState(),
+            this.options.spark.network,
+            group,
+          )),
     ];
   }
 
@@ -578,13 +592,16 @@ export class HistoryController extends Controller<HistoryState> {
         ),
       );
     }
-    streams.push(
-      sparkHistoryStream(
-        async (ref, page) => this.options.spark.history(ref, page),
-        this.options.sparkNetwork,
-        group,
-      ),
-    );
+    if (this.options.spark !== undefined) {
+      const { spark } = this.options;
+      streams.push(
+        sparkHistoryStream(
+          async (ref, page) => spark.controller.history(ref, page),
+          spark.network,
+          group,
+        ),
+      );
+    }
     return streams;
   }
 

@@ -5,18 +5,15 @@
  * so an unlock→lock flip can never overlap a still-opening store.
  */
 import { base58 } from "@scure/base";
-import type { StoreApi } from "zustand/vanilla";
 
 import type { Event } from "@qntx/nostr";
-import { createSparkClient } from "@qntx/spark";
-import type { LightningInvoice, SparkNetwork } from "@qntx/spark";
+import type { LightningInvoice } from "@qntx/spark";
 import { WalletError } from "@qntx/wallet";
 import type { KeysApi, Wallet, HardwareDevice } from "@qntx/wallet";
 import { bitcoinAddressFromXpub, bitcoinPubkeyFromXpub } from "@qntx/wallet-chains/bitcoin";
 import type { DeviceIo, LedgerDescriptorSource } from "@qntx/wallet/hardware";
 import { nostr } from "@qntx/wallet/nostr";
 import { sessions } from "@qntx/wallet/sessions";
-import { spark } from "@qntx/wallet/spark";
 
 import { AccountTreeController } from "./accounts/controller.ts";
 import { WatchController } from "./accounts/watch.ts";
@@ -36,12 +33,12 @@ import { Nip07Handler } from "./connect/nip07.ts";
 import { SolanaWalletHandler, SOLANA_CHAIN_IDS } from "./connect/solana.ts";
 import { TronWalletHandler } from "./connect/tron.ts";
 import { WeblnHandler } from "./connect/webln.ts";
-import type { Controller } from "./controller.ts";
 import type { EngineLogger } from "./events.ts";
 import { gatewayFetch, gatewaySession } from "./gateway/client.ts";
 import { tokenAssetId } from "./gateway/contract/index.ts";
 import type { PushFamily } from "./gateway/contract/push.ts";
 import { HistoryController } from "./history/controller.ts";
+import type { HostController } from "./host.ts";
 import { lidoPosition } from "./lido/index.ts";
 import type { LidoPosition } from "./lido/index.ts";
 import { MetaSyncController } from "./meta/controller.ts";
@@ -57,6 +54,9 @@ import type { PaymentParse } from "./payments/parse.ts";
 import { withdrawLnurl } from "./payments/pay.ts";
 import type { WithdrawLnurlParams } from "./payments/pay.ts";
 import { resolvePayment } from "./payments/resolve.ts";
+import { transferPrefill } from "./payments/transfer.ts";
+import type { TransferOptions, TransferPrefill } from "./payments/transfer.ts";
+import type { TransferRequest } from "./payments/uri/types.ts";
 import { prepareZap } from "./payments/zap.ts";
 import type { PrepareZapParams, PreparedZap } from "./payments/zap.ts";
 import { PhishingController } from "./phishing/controller.ts";
@@ -68,9 +68,11 @@ import type { Valuation } from "./prices/valuation.ts";
 import { RequestController } from "./requests/controller.ts";
 import { knownAddresses } from "./requests/risk.ts";
 import { SignersController } from "./signers/controller.ts";
-import { SparkController } from "./spark/controller.ts";
-import type { SparkControllerOptions } from "./spark/controller.ts";
+import { SparkControllerError } from "./spark/errors.ts";
+import type { SparkFacade } from "./spark/facade.ts";
 import { SPARK_L1_NETWORK } from "./spark/l1.ts";
+import type { SparkModule } from "./spark/module.ts";
+import { unsupportedSpark } from "./spark/unsupported.ts";
 import { stakePositions, stakeValidators } from "./staking/index.ts";
 import type { StakePosition, StakeValidator } from "./staking/index.ts";
 import type { EngineStore, PublicStore } from "./store/port.ts";
@@ -96,17 +98,15 @@ export type EngineOptions = {
    * pure-JS noble backend — pass the host's native verifier, the same one given to the wallet.
    */
   readonly verifyEvent: (event: Event) => boolean;
-  /** Every Spark account the engine touches lives on this network. */
-  readonly sparkNetwork: SparkNetwork;
+  /**
+   * The Spark module from `@qntx/wallet-engine/spark`; absent → lightning, spark and lnurl inputs
+   * parse as unsupported, every Spark request method is refused at prepare, WebLN reports 4200, and
+   * nothing Spark persisted is read, written or deleted.
+   */
+  readonly spark?: SparkModule;
   readonly fetch: typeof globalThis.fetch;
   readonly random: (length: number) => Uint8Array;
   readonly now: () => number;
-  /** The WebLN node's display alias — `getInfo` never exposes a pubkey. */
-  readonly weblnAlias: string;
-  /** The host's lightning fee cap for WebLN sends — validated to a non-negative safe integer. */
-  readonly lightningMaxFee: (amountSats: number) => number;
-  /** The host's cap on the SSP fee for claiming a static deposit automatically. */
-  readonly depositMaxFee: (amountSats: number) => number;
   readonly logger: EngineLogger;
   readonly openStore: () => Promise<EngineStore>;
   /** The host surfaces a call bundle's status page — `wallet_showCallsStatus` triggers it. */
@@ -147,8 +147,6 @@ export type EngineOptions = {
    * `notifications.receive` still works.
    */
   readonly pushKeys?: PushKeyStore;
-  /** Test seam — defaults to the wallet's real spark proxy. */
-  readonly sparkApis?: SparkControllerOptions["spark"];
   /**
    * The host's transport for a paired hardware device (Ledger APDUs, a Keystone QR channel). Absent
    * → hardware wallets cannot sign, verify addresses or fetch accounts here.
@@ -162,54 +160,7 @@ export type EngineOptions = {
   readonly ledgerDescriptors?: LedgerDescriptorSource;
 };
 
-/** A controller's store without `setState`: hosts read and subscribe, only the engine writes. */
-export type ReadonlyStore<S> = Pick<StoreApi<S>, "getState" | "getInitialState" | "subscribe">;
-
-/**
- * Read-only view all the way down: primitives and functions pass through, `Uint8Array` and the
- * other ArrayBuffer views stay as-is (they are runtime-frozen only as objects, and their contents
- * are engine inputs anyway — the runtime freeze cannot cover them), arrays become ReadonlyArray,
- * Map/Set their readonly twins, and every other object is mapped readonly recursively.
- */
-export type DeepReadonly<T> = T extends (...args: never[]) => unknown
-  ? T
-  : T extends
-        | Uint8Array
-        | Uint8ClampedArray
-        | Int8Array
-        | Int16Array
-        | Int32Array
-        | Uint16Array
-        | Uint32Array
-        | Float16Array
-        | Float32Array
-        | Float64Array
-        | BigInt64Array
-        | BigUint64Array
-        | DataView
-    ? T
-    : T extends ReadonlyArray<infer E>
-      ? ReadonlyArray<DeepReadonly<E>>
-      : T extends ReadonlyMap<infer K, infer V>
-        ? ReadonlyMap<DeepReadonly<K>, DeepReadonly<V>>
-        : T extends ReadonlySet<infer E>
-          ? ReadonlySet<DeepReadonly<E>>
-          : T extends Record<PropertyKey, unknown>
-            ? { readonly [K in keyof T]: DeepReadonly<T[K]> }
-            : T;
-
-/**
- * A controller as hosts hold it: its state, deeply read-only, and the methods named in `K`.
- * Lifecycle and the wiring between controllers stay with the engine, and a method added to a
- * controller is not host API until it is listed here.
- */
-export type HostController<
-  C extends Controller<Record<string, unknown>>,
-  K extends Exclude<keyof C, "store">,
-> = Pick<C, Exclude<K, "getState">> & {
-  readonly getState: () => DeepReadonly<ReturnType<C["getState"]>>;
-  readonly store: ReadonlyStore<DeepReadonly<ReturnType<C["getState"]>>>;
-};
+export type { DeepReadonly, HostController, ReadonlyStore } from "./host.ts";
 
 export type WalletEngine = {
   readonly networks: HostController<
@@ -330,23 +281,7 @@ export type WalletEngine = {
   /** The phishing list: lifecycle is independent of the lock state. */
   readonly phishing: HostController<PhishingController, "check" | "sync" | "trust" | "untrust">;
   /** Read and receive surface; every payment goes through `requests`. */
-  readonly spark: HostController<
-    SparkController,
-    | "history"
-    | "accountBalance"
-    | "archivePayment"
-    | "receiveAddress"
-    | "createInvoice"
-    | "depositAddress"
-    | "claimDeposit"
-    | "quoteDepositRefund"
-    | "quoteExitSweep"
-    | "planUnilateralExit"
-    | "paymentStatus"
-    | "quoteExit"
-    | "registerLightningAddress"
-    | "unregisterLightningAddress"
-  >;
+  readonly spark: SparkFacade;
   readonly accounts: HostController<
     AccountTreeController,
     | "imported"
@@ -444,12 +379,21 @@ export type WalletEngine = {
     readonly validators: (network: string) => Promise<ReadonlyArray<StakeValidator>>;
   };
   readonly payments: {
-    readonly parse: (input: string, network: SparkNetwork) => PaymentParse;
-    readonly resolve: (input: string, network: SparkNetwork) => Promise<PaymentParse>;
+    readonly parse: (input: string) => PaymentParse;
+    readonly resolve: (input: string) => Promise<PaymentParse>;
     /** Receives funds from an LNURL-withdraw service; needs no verification factor. */
     readonly withdrawLnurl: (
       params: WithdrawLnurlParams,
     ) => Promise<{ readonly kind: "lnurl-withdraw"; readonly invoice: LightningInvoice }>;
+    /**
+     * Validates a parsed transfer request against the network rails and returns a `send` pre-fill —
+     * the host adds the fee (and the amount when the URI did not declare one) and calls
+     * `requests.prepare`. Reads the chain only for token metadata.
+     */
+    readonly transfer: (
+      request: TransferRequest,
+      options: TransferOptions,
+    ) => Promise<TransferPrefill>;
   };
   /** Stops listening to the wallet and stops the phishing list refresh. */
   readonly unsubscribe: () => void;
@@ -561,23 +505,6 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
     logger: options.logger,
   });
 
-  const controller = new SparkController({
-    spark: options.sparkApis ?? spark(options.wallet),
-    fetch: options.fetch,
-    now: options.now,
-    logger: options.logger,
-    setTimer,
-    createClient: ({ ref, store, signer, fetch }) =>
-      createSparkClient({
-        network: ref.network,
-        signer,
-        store,
-        fetch,
-      }),
-    l1: (network) => networks.esplora(SPARK_L1_NETWORK[network]),
-    depositMaxFee: options.depositMaxFee,
-  });
-
   const networks = new NetworkController({
     fetch: options.fetch,
     rpc: options.rpc ?? {},
@@ -588,6 +515,24 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
     random: options.random,
     now: options.now,
   });
+
+  const sparkLane =
+    options.spark === undefined
+      ? undefined
+      : {
+          controller: options.spark.controller({
+            wallet: options.wallet,
+            fetch: options.fetch,
+            now: options.now,
+            logger: options.logger,
+            setTimer,
+            l1: (network) => networks.esplora(SPARK_L1_NETWORK[network] ?? ""),
+          }),
+          network: options.spark.network,
+          weblnAlias: options.spark.weblnAlias,
+          lightningMaxFee: options.spark.lightningMaxFee,
+        };
+  const controller = sparkLane?.controller;
 
   const assets = new AssetsController({
     networks,
@@ -613,13 +558,18 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
     now: options.now,
     logger: options.logger,
     held: () =>
-      heldAssets(assets.getState().balances, controller.getState().accounts, options.sparkNetwork),
+      heldAssets(
+        assets.getState().balances,
+        sparkLane === undefined
+          ? undefined
+          : { accounts: sparkLane.controller.getState().accounts, network: sparkLane.network },
+      ),
     onHeldChange: (listener) => {
       const offAssets = assets.store.subscribe(listener);
-      const offSpark = controller.store.subscribe(listener);
+      const offSpark = sparkLane?.controller.store.subscribe(listener);
       return () => {
         offAssets();
-        offSpark();
+        offSpark?.();
       };
     },
   });
@@ -668,8 +618,7 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
     chains: {
       account: async (params) => signers.apis.account(params),
     },
-    spark: controller,
-    sparkNetwork: options.sparkNetwork,
+    ...(sparkLane === undefined ? {} : { spark: sparkLane }),
     signers,
     transactions,
     addressBook,
@@ -754,8 +703,7 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
 
   const accounts = new AccountTreeController({
     wallet: options.wallet,
-    spark: controller,
-    sparkNetwork: options.sparkNetwork,
+    ...(sparkLane === undefined ? {} : { spark: sparkLane }),
     networks,
     // Deferred like every other account seam here — resolving the api at construction would
     // validate the wallet before any discovery check needs it.
@@ -826,7 +774,7 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
     transactions,
     addressBook,
     openStore: sessionStore,
-    spark: controller,
+    ...(controller === undefined ? {} : { spark: controller }),
     nostrSign: async (ref, event) => nostr(options.wallet).signer(ref).signEvent(event),
     ...dappLanes({ signers, networks, transactions }),
     fetch: options.fetch,
@@ -948,6 +896,18 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
       }
       return [];
     }
+  };
+  /**
+   * The bitcoin network payment parsing validates against: the Spark L1 network with the module,
+   * else mainnet when enabled, else the first enabled bitcoin network, else mainnet.
+   */
+  const parseBitcoinNetwork = (): string => {
+    if (options.spark !== undefined) {
+      return SPARK_L1_NETWORK[options.spark.network] ?? "bip122:000000000019d6689c085ae165831e93";
+    }
+    const mainnet = "bip122:000000000019d6689c085ae165831e93";
+    const enabled = networks.enabled("bitcoin");
+    return enabled.includes(mainnet) ? mainnet : (enabled[0] ?? mainnet);
   };
   const notifications = new NotificationsController({
     gateway:
@@ -1073,11 +1033,17 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
   const webln = new WeblnHandler({
     connections,
     requests,
-    spark: controller,
-    sparkNetwork: options.sparkNetwork,
+    ...(sparkLane === undefined
+      ? {}
+      : {
+          lightning: {
+            spark: sparkLane.controller,
+            network: sparkLane.network,
+            alias: sparkLane.weblnAlias,
+            maxFee: sparkLane.lightningMaxFee,
+          },
+        }),
     now: options.now,
-    alias: options.weblnAlias,
-    lightningMaxFee: options.lightningMaxFee,
     sleep: async (ms) => {
       await new Promise<void>((resolve) => {
         setTimer(ms, resolve);
@@ -1150,8 +1116,8 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
     // Lock: cancel sync write-backs, tree → locked, spark.setAccounts([]), totals flush.
     await metaSync.lock();
     await accounts.lock();
-    await controller.lockAll();
-    controller.setStore(undefined);
+    await controller?.lockAll();
+    controller?.setStore(undefined);
     const s = store;
     store = undefined;
     await s?.close();
@@ -1171,7 +1137,7 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
         return;
       }
       try {
-        controller.setStore(store);
+        controller?.setStore(store);
         backup.setStore(store);
         accounts.setStore(store);
         watch.setStore(store);
@@ -1179,7 +1145,7 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
         // Load + reconcile + drive the selected account through spark.setAccounts.
         await accounts.init();
         await watch.init();
-        await controller.init();
+        await controller?.init();
         // Pull → merge → maybe publish for every wallet with a group-0 identity.
         await addressBook.init();
         // Relay pulls are unbounded: meta sync starts in the background so a slow relay cannot
@@ -1252,8 +1218,14 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
         ]);
         const holdings = groupHoldings({
           balances: assets.getState().balances,
-          spark: controller.getState().accounts,
-          sparkNetwork: options.sparkNetwork,
+          ...(sparkLane === undefined
+            ? {}
+            : {
+                spark: {
+                  accounts: sparkLane.controller.getState().accounts,
+                  network: sparkLane.network,
+                },
+              }),
           group,
           addresses: [...evm, ...solana, ...tron],
           bitcoin: networks.enabled("bitcoin"),
@@ -1327,24 +1299,44 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
     solanaWallet,
     bitcoinWallet,
     tronWallet,
-    spark: controller,
+    spark: controller ?? unsupportedSpark(),
     accounts,
     metaSync,
     backup,
     zaps: {
-      prepare: async (params) =>
-        prepareZap(params, {
+      prepare: async (params) => {
+        if (options.spark === undefined) {
+          throw new SparkControllerError("unsupported", "Spark is not enabled on this engine");
+        }
+        return prepareZap(params, {
           fetch: options.fetch,
           now: options.now,
           verifyEvent: options.verifyEvent,
-        }),
+        });
+      },
     },
     payments: {
-      parse: (input, network) => parsePayment(input, { network, now: options.now() }),
-      resolve: async (input, network) =>
-        resolvePayment(input, { network, now: options.now(), fetch: options.fetch }),
-      withdrawLnurl: async (params) =>
-        withdrawLnurl({ spark: controller, fetch: options.fetch }, params),
+      parse: (input) =>
+        parsePayment(input, {
+          ...(options.spark === undefined ? {} : { spark: options.spark.network }),
+          bitcoin: parseBitcoinNetwork(),
+          now: options.now(),
+        }),
+      resolve: async (input) =>
+        resolvePayment(input, {
+          ...(options.spark === undefined ? {} : { spark: options.spark.network }),
+          bitcoin: parseBitcoinNetwork(),
+          now: options.now(),
+          fetch: options.fetch,
+        }),
+      withdrawLnurl: async (params) => {
+        if (controller === undefined) {
+          throw new SparkControllerError("unsupported", "Spark is not enabled on this engine");
+        }
+        return withdrawLnurl({ spark: controller, fetch: options.fetch }, params);
+      },
+      transfer: async (request, transferOptions) =>
+        transferPrefill({ networks, assets }, request, transferOptions),
     },
     names: {
       resolve: async (name, network) => resolveName(networks, name, network),

@@ -71,7 +71,8 @@ export async function prepareExit(
   const request = await engine.requests.prepare({
     method: "pay",
     account,
-    option: { kind: "bitcoin", address },
+    // The option carries the CAIP-2 the address was validated against — the Spark network's L1.
+    option: { kind: "bitcoin", address, network: "bip122:000000000019d6689c085ae165831e93" },
     amountSats,
     maxFeeSats,
   });
@@ -98,6 +99,8 @@ export function sparkErrorMessage(error: unknown): string {
       return "the payment was rejected";
     case "unknown":
       return "the payment's outcome is unknown";
+    case "unsupported":
+      return "Spark is not enabled on this engine";
     case "internal":
       return "an internal error";
   }

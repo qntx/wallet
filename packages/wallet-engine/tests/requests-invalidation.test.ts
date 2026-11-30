@@ -30,6 +30,7 @@ import type { PhishingStatus } from "../src/phishing/status.ts";
 import { RequestController } from "../src/requests/controller.ts";
 import type { PendingRequest } from "../src/requests/controller.ts";
 import type { SparkController } from "../src/spark/controller.ts";
+import { createSparkModule } from "../src/spark/module.ts";
 import { createMemoryEngineStore, createMemoryPublicStore } from "../src/store/memory.ts";
 import { TransactionController } from "../src/transactions/controller.ts";
 import { approval } from "./approval.ts";
@@ -564,14 +565,16 @@ describe("engine solana-sign send", () => {
     const engine = createWalletEngine({
       wallet,
       verifyEvent,
-      weblnAlias: "test",
-      lightningMaxFee: () => 0,
-      depositMaxFee: () => 5000,
-      sparkNetwork: "regtest",
-      sparkApis: {
-        signer: () => null as never,
-        approve: async () => Promise.resolve({}),
-      },
+      spark: createSparkModule({
+        network: "regtest",
+        depositMaxFee: () => 5000,
+        lightningMaxFee: () => 0,
+        weblnAlias: "test",
+        apis: {
+          signer: () => null as never,
+          approve: async () => Promise.resolve({}),
+        },
+      }),
       fetch: fetchImpl,
       random: (n) => new Uint8Array(n).fill(7),
       now: () => 0,

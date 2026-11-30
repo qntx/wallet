@@ -307,9 +307,9 @@ export const zhHans: PromptTable = {
     tronPermission: (kind, name, threshold, keys, operations) =>
       `${kind}权限「${name}」：阈值 ${threshold}；密钥 ${keys.map((k) => `${k.address}（权重 ${k.weight}）`).join("、")}${operations === undefined ? "" : operations.length === 0 ? "；不允许任何交易" : `；允许 ${operations.join("、")}`}`,
     tronPermissionId: (id) => `以本账户的权限 ${id} 签署`,
-    tronMemoHeading: "备注：",
-    tronMemoData: (hex) => `备注数据 ${hex}`,
-    tronMemoLength: (n) => `备注 ${n} 字节`,
+    memoHeading: "备注：",
+    memoData: (hex) => `备注数据 ${hex}`,
+    memoLength: (n) => `备注 ${n} 字节`,
     tronExpires: (datetime) => `${datetime}（UTC）后失效`,
     tronFeeLimit: (fee) => `能量费上限 ${fee}；另可能扣除带宽费`,
     tronBandwidthFee: "可能扣除带宽费或账户激活费",

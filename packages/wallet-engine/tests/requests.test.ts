@@ -1213,7 +1213,11 @@ describe("webln-invoice and browser-origin pay", () => {
       method: "pay",
       origin,
       account: { walletId: "w", groupIndex: 0, network: "mainnet" },
-      option: { kind: "bitcoin", address: "bc1qexampleaddress0000" },
+      option: {
+        kind: "bitcoin",
+        address: "bc1qexampleaddress0000",
+        network: "bip122:0f9188f13cb7b2c71f2a335e3a4fc328",
+      },
       amountSats: 100,
       maxFeeSats: 10,
     });

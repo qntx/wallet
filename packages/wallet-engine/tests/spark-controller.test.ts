@@ -16,9 +16,11 @@ import type { SparkAccountRef } from "@qntx/wallet/protocol";
 import { createWalletEngine } from "../src/engine.ts";
 import type { EngineLogger } from "../src/events.ts";
 import { PHISHING_REFRESH_MS } from "../src/phishing/controller.ts";
-import { SparkController, sparkTransferId } from "../src/spark/controller.ts";
+import { SparkController } from "../src/spark/controller.ts";
 import { SparkControllerError, categorize } from "../src/spark/errors.ts";
 import { decodeExitChain, encodeExitChain } from "../src/spark/exit-chain-codec.ts";
+import { sparkTransferId } from "../src/spark/keys.ts";
+import { createSparkModule } from "../src/spark/module.ts";
 import { encodePaymentNote } from "../src/spark/notes.ts";
 import type { PaymentNote } from "../src/spark/notes.ts";
 import { RECONCILE_BASE_MS } from "../src/spark/payments.ts";
@@ -1219,15 +1221,17 @@ describe("lock transition serialization", () => {
     const engine = createWalletEngine({
       publicStore: createMemoryPublicStore(),
       verifyEvent,
-      weblnAlias: "test",
-      lightningMaxFee: () => 0,
-      depositMaxFee: () => 5000,
       wallet: w as never,
-      sparkNetwork: "regtest",
-      sparkApis: {
-        signer: () => null as never,
-        approve: async () => Promise.resolve({}),
-      },
+      spark: createSparkModule({
+        network: "regtest",
+        depositMaxFee: () => 5000,
+        lightningMaxFee: () => 0,
+        weblnAlias: "test",
+        apis: {
+          signer: () => null as never,
+          approve: async () => Promise.resolve({}),
+        },
+      }),
       fetch: async () => Promise.reject(new Error("nf")),
       random: (n) => new Uint8Array(n),
       now: () => 0,
@@ -1256,15 +1260,17 @@ describe("lock transition serialization", () => {
       publicStore: createMemoryPublicStore(),
       gateway: { url: "https://gateway.test" },
       verifyEvent,
-      weblnAlias: "test",
-      lightningMaxFee: () => 0,
-      depositMaxFee: () => 5000,
       wallet: w as never,
-      sparkNetwork: "regtest",
-      sparkApis: {
-        signer: () => null as never,
-        approve: async () => Promise.resolve({}),
-      },
+      spark: createSparkModule({
+        network: "regtest",
+        depositMaxFee: () => 5000,
+        lightningMaxFee: () => 0,
+        weblnAlias: "test",
+        apis: {
+          signer: () => null as never,
+          approve: async () => Promise.resolve({}),
+        },
+      }),
       fetch: async () =>
         Promise.resolve(
           Response.json({ kind: "snapshot", version: 1, deny: b64(["evil.com"]), allow: "" }),
@@ -1297,15 +1303,17 @@ describe("lock transition serialization", () => {
     const engine = createWalletEngine({
       publicStore: createMemoryPublicStore(),
       verifyEvent,
-      weblnAlias: "test",
-      lightningMaxFee: () => 0,
-      depositMaxFee: () => 5000,
       wallet: w as never,
-      sparkNetwork: "regtest",
-      sparkApis: {
-        signer: () => null as never,
-        approve: async () => Promise.resolve({}),
-      },
+      spark: createSparkModule({
+        network: "regtest",
+        depositMaxFee: () => 5000,
+        lightningMaxFee: () => 0,
+        weblnAlias: "test",
+        apis: {
+          signer: () => null as never,
+          approve: async () => Promise.resolve({}),
+        },
+      }),
       fetch: async () => Promise.reject(new Error("nf")),
       random: (n) => new Uint8Array(n),
       now: () => 0,
@@ -1357,15 +1365,17 @@ describe("lock transition serialization", () => {
     const engine = createWalletEngine({
       publicStore: createMemoryPublicStore(),
       verifyEvent,
-      weblnAlias: "test",
-      lightningMaxFee: () => 0,
-      depositMaxFee: () => 5000,
       wallet: w as never,
-      sparkNetwork: "regtest",
-      sparkApis: {
-        signer: () => null as never,
-        approve: async () => Promise.resolve({}),
-      },
+      spark: createSparkModule({
+        network: "regtest",
+        depositMaxFee: () => 5000,
+        lightningMaxFee: () => 0,
+        weblnAlias: "test",
+        apis: {
+          signer: () => null as never,
+          approve: async () => Promise.resolve({}),
+        },
+      }),
       fetch: async () => Promise.reject(new Error("nf")),
       random: (n) => new Uint8Array(n),
       now: () => 0,
@@ -1407,15 +1417,17 @@ describe("createWalletEngine lifecycle", () => {
     const engine = createWalletEngine({
       publicStore: createMemoryPublicStore(),
       verifyEvent,
-      weblnAlias: "test",
-      lightningMaxFee: () => 0,
-      depositMaxFee: () => 5000,
       wallet: wallet as never,
-      sparkNetwork: "regtest",
-      sparkApis: {
-        signer: () => null as never,
-        approve: async () => Promise.resolve({}),
-      },
+      spark: createSparkModule({
+        network: "regtest",
+        depositMaxFee: () => 5000,
+        lightningMaxFee: () => 0,
+        weblnAlias: "test",
+        apis: {
+          signer: () => null as never,
+          approve: async () => Promise.resolve({}),
+        },
+      }),
       fetch: async () => Promise.reject(new Error("nf")),
       random: (n) => new Uint8Array(n),
       now: () => 0,
