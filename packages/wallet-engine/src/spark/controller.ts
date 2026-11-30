@@ -1276,6 +1276,30 @@ export class SparkController extends Controller<SparkControllerState> {
     return state?.sparkAddress;
   }
 
+  /** The operator's fresh balance — a max resolves against this, never the cached snapshot. */
+  async availableSats(ref: SparkAccountRef): Promise<number> {
+    return this.guarded(async () => this.clientFor(ref).balance());
+  }
+
+  /** The fresh token balance in base units; a token the wallet does not hold reads as 0. */
+  async tokenAmount(ref: SparkAccountRef, tokenIdentifier: string): Promise<bigint> {
+    return this.guarded(async () => {
+      const balances = await this.clientFor(ref).tokens.balances();
+      const row = balances.find((b) => b.tokenIdentifier === tokenIdentifier);
+      return row === undefined ? 0n : row.amount;
+    });
+  }
+
+  /** An open reconcilable sats payment blocks a `"max"` resolution of the same asset. */
+  holdsOpenSats(ref: SparkAccountRef): boolean {
+    return this.connection(ref).ledger.holdsSats();
+  }
+
+  /** An open reconcilable payment of this token blocks a `"max"` resolution of it. */
+  holdsOpenToken(ref: SparkAccountRef, tokenIdentifier: string): boolean {
+    return this.connection(ref).ledger.holdsToken(tokenIdentifier);
+  }
+
   /**
    * The SSP's converged cooperative-exit quote for paying `amountSats` to an L1 address: the fee
    * depends on the gross amount, so the quote is re-taken on `amountSats + fee` until it settles.

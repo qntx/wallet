@@ -17,7 +17,7 @@ export type PayParams = {
   readonly account: SparkAccountRef;
   readonly option: PaymentOption;
   /** Caller-supplied amount — required by open invoices, the `spark` option, and LNURL flows. */
-  readonly amountSats?: number;
+  readonly amountSats?: number | "max";
   readonly comment?: string;
   readonly maxFeeSats?: number;
   readonly speed?: "FAST" | "MEDIUM" | "SLOW";
@@ -28,7 +28,7 @@ export type PayParams = {
     /** Bech32m token identifier (`btkn`/`btknrt`). */
     readonly identifier: string;
     /** Base units. */
-    readonly amount: bigint;
+    readonly amount: bigint | "max";
   };
 };
 
@@ -38,7 +38,10 @@ export type PayContext = {
   /** The request this payment is prepared for — keys its idempotent transfer id. */
   readonly requestId: string;
   /** Quotes cooperative exits at prepare, so the approval display carries a bound fee. */
-  readonly spark: Pick<SparkController, "quoteExit">;
+  readonly spark: Pick<
+    SparkController,
+    "quoteExit" | "availableSats" | "tokenAmount" | "holdsOpenSats" | "holdsOpenToken"
+  >;
 };
 
 const lightningDetails = (
@@ -77,6 +80,19 @@ export async function preparePay(
       throw new PaymentError("invalid-input", "token payment: use the spark payment option");
     }
   }
+  if (
+    (params.amountSats === "max" || params.token?.amount === "max") &&
+    params.option.kind !== "spark" &&
+    params.option.kind !== "bitcoin"
+  ) {
+    throw new PaymentError(
+      "invalid-input",
+      `"max" is a spark or bitcoin payment — a ${params.option.kind} amount is fixed by the invoice`,
+    );
+  }
+  /* The fixed-amount options refused "max" above — this narrowing is the proof for the compiler. */
+  const fixedAmountSats: number | undefined =
+    typeof params.amountSats === "number" ? params.amountSats : undefined;
   // Fixed at prepare: every execute pays under the request's idempotent transfer id, so a retry
   // after a lost response resumes the same payment.
   const transferId = sparkTransferId(context.requestId, context.now());
@@ -85,24 +101,47 @@ export async function preparePay(
       const { address } = params.option;
       if (params.token !== undefined) {
         const { token } = params;
+        let resolved = token.amount;
+        let maxChanged;
+        if (resolved === "max") {
+          if (context.spark.holdsOpenToken(ref, token.identifier)) {
+            throw new PaymentError(
+              "rejected",
+              "an earlier payment of this token is still open — send the maximum after it resolves",
+            );
+          }
+          resolved = await context.spark.tokenAmount(ref, token.identifier);
+          if (resolved === 0n) {
+            throw new PaymentError("invalid-input", "the token balance is zero — nothing to send");
+          }
+          const built = resolved;
+          maxChanged = async (): Promise<boolean> => {
+            if (context.spark.holdsOpenToken(ref, token.identifier)) {
+              return true;
+            }
+            return (await context.spark.tokenAmount(ref, token.identifier)) !== built;
+          };
+        }
+        const amount = resolved;
         return {
           display: {
             family: "spark",
             network,
             kind: "token",
             tokenIdentifier: token.identifier,
-            amount: token.amount.toString(),
+            amount: amount.toString(),
             receiver: address,
           },
           checks: [],
           staleReason: () => undefined,
+          ...(maxChanged === undefined ? {} : { maxChanged }),
           execute: async (spark, verify, commit) =>
             pendingOnUnknown(async () => ({
               kind: "token",
               transactionHash: await spark.sendToken(ref, {
                 receiver: address,
                 tokenIdentifier: token.identifier,
-                amount: token.amount,
+                amount,
                 transferId,
                 verify,
                 commit,
@@ -113,11 +152,32 @@ export async function preparePay(
       if (params.amountSats === undefined) {
         throw new PaymentError("invalid-input", "spark payment: amountSats is required");
       }
-      const { amountSats } = params;
+      let { amountSats } = params;
+      let satsMaxChanged;
+      if (amountSats === "max") {
+        if (context.spark.holdsOpenSats(ref)) {
+          throw new PaymentError(
+            "rejected",
+            "an earlier payment is still open — send the maximum after it resolves",
+          );
+        }
+        amountSats = await context.spark.availableSats(ref);
+        if (amountSats === 0) {
+          throw new PaymentError("invalid-input", "the balance is zero — nothing to send");
+        }
+        const built = amountSats;
+        satsMaxChanged = async (): Promise<boolean> => {
+          if (context.spark.holdsOpenSats(ref)) {
+            return true;
+          }
+          return (await context.spark.availableSats(ref)) !== built;
+        };
+      }
       return {
         display: { family: "spark", network, kind: "transfer", amountSats, receiver: address },
         checks: [],
         staleReason: () => undefined,
+        ...(satsMaxChanged === undefined ? {} : { maxChanged: satsMaxChanged }),
         execute: async (spark, verify, commit) =>
           pendingOnUnknown(async () => ({
             kind: "spark",
@@ -138,15 +198,15 @@ export async function preparePay(
       }
       if (
         option.amountSats !== undefined &&
-        params.amountSats !== undefined &&
-        params.amountSats !== option.amountSats
+        fixedAmountSats !== undefined &&
+        fixedAmountSats !== option.amountSats
       ) {
         throw new PaymentError(
           "invalid-input",
           "spark invoice: amountSats conflicts with the invoice amount",
         );
       }
-      const amountSats = option.amountSats ?? params.amountSats;
+      const amountSats = option.amountSats ?? fixedAmountSats;
       if (amountSats === undefined) {
         throw new PaymentError(
           "invalid-input",
@@ -154,7 +214,7 @@ export async function preparePay(
         );
       }
       // A fixed-amount invoice derives the amount itself — only an open one takes the caller's.
-      const openAmount = option.amountSats === undefined ? params.amountSats : undefined;
+      const openAmount = option.amountSats === undefined ? fixedAmountSats : undefined;
       const parsed = parseSparkInvoice(option.invoice, { network, now: context.now() });
       const { expiresAt } = option;
       return {
@@ -198,15 +258,15 @@ export async function preparePay(
       }
       if (
         option.amountSats !== undefined &&
-        params.amountSats !== undefined &&
-        params.amountSats !== option.amountSats
+        fixedAmountSats !== undefined &&
+        fixedAmountSats !== option.amountSats
       ) {
         throw new PaymentError("invalid-input", "amountSats conflicts with the invoice amount");
       }
       const { maxFeeSats } = params;
       // amountSats is only for amountless invoices — a fixed-amount invoice must not carry it.
-      const openAmount = option.amountSats === undefined ? params.amountSats : undefined;
-      const amountSats = option.amountSats ?? params.amountSats ?? 0;
+      const openAmount = option.amountSats === undefined ? fixedAmountSats : undefined;
+      const amountSats = option.amountSats ?? fixedAmountSats ?? 0;
       const { payee } = lightningDetails(option.invoice);
       const { expiresAt } = option;
       return {
@@ -245,7 +305,8 @@ export async function preparePay(
       if (params.maxFeeSats === undefined) {
         throw new PaymentError("invalid-input", "lnurl-pay: maxFeeSats is required");
       }
-      const { amountSats, maxFeeSats } = params;
+      const { maxFeeSats } = params;
+      const amountSats = fixedAmountSats ?? 0;
       const amountMsat = amountSats * 1000;
       if (amountMsat < request.minSendableMsat || amountMsat > request.maxSendableMsat) {
         throw new PaymentError("rejected", "lnurl-pay: amount outside the service's range");
@@ -307,13 +368,25 @@ export async function preparePay(
         throw new PaymentError("invalid-input", "bitcoin payment: maxFeeSats is required");
       }
       const { address } = params.option;
-      const { amountSats, maxFeeSats } = params;
+      const { maxFeeSats } = params;
       const speed = params.speed ?? "MEDIUM";
+      /* A max exit spends the whole balance: the payout is the balance minus the SSP's converged
+         quote for an exit of the full balance. */
+      let gross = params.amountSats;
+      if (gross === "max") {
+        if (context.spark.holdsOpenSats(ref)) {
+          throw new PaymentError(
+            "rejected",
+            "an earlier payment is still open — send the maximum after it resolves",
+          );
+        }
+        gross = await context.spark.availableSats(ref);
+      }
       // Quote at prepare: `amountSats` arrives at the address, the exit debits it plus the
       // converged SSP fee — which the caller's cap bounds before any approval.
       let feeSats: number;
       try {
-        ({ feeSats } = await context.spark.quoteExit(ref, { address, amountSats, speed }));
+        ({ feeSats } = await context.spark.quoteExit(ref, { address, amountSats: gross, speed }));
       } catch (error) {
         if (error instanceof PaymentError || error instanceof SparkControllerError) {
           throw error;
@@ -323,6 +396,35 @@ export async function preparePay(
       if (feeSats > maxFeeSats) {
         throw new PaymentError("rejected", "quoted exit fee exceeds maxFeeSats");
       }
+      const amountSats = params.amountSats === "max" ? gross - feeSats : gross;
+      if (params.amountSats === "max" && amountSats <= 0) {
+        throw new PaymentError(
+          "invalid-input",
+          "the balance does not cover the exit fee — nothing is left to send",
+        );
+      }
+      const exitMaxChanged =
+        params.amountSats === "max"
+          ? async (): Promise<boolean> => {
+              if (context.spark.holdsOpenSats(ref)) {
+                return true;
+              }
+              const balance = await context.spark.availableSats(ref);
+              if (balance !== gross) {
+                return true;
+              }
+              try {
+                const again = await context.spark.quoteExit(ref, {
+                  address,
+                  amountSats: balance,
+                  speed,
+                });
+                return balance - again.feeSats !== amountSats || balance - again.feeSats <= 0;
+              } catch {
+                return true;
+              }
+            }
+          : undefined;
       return {
         display: {
           family: "spark",
@@ -335,6 +437,7 @@ export async function preparePay(
         },
         checks: feeCheck(amountSats, maxFeeSats),
         staleReason: () => undefined,
+        ...(exitMaxChanged === undefined ? {} : { maxChanged: exitMaxChanged }),
         execute: async (spark, verify, commit) =>
           pendingOnUnknown(async () => ({
             kind: "withdraw",

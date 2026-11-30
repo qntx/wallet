@@ -211,6 +211,8 @@ export type TrackedTransaction = {
     readonly template: BitcoinAccountTemplate;
     readonly groupIndex: number;
     readonly tier: FeeTier | "custom";
+    /** A sweep (`amount: "max"`): no change output — its speed-up lowers the single payee output. */
+    readonly sweep?: true;
   };
   readonly submittedAt: number;
   readonly error: string | undefined;
@@ -220,7 +222,7 @@ export type SendParams = {
   readonly account: AccountRef;
   readonly network: string;
   readonly to: string;
-  readonly amount: bigint;
+  readonly amount: bigint | "max";
   /** ERC-20 contract — when set, `to`/`amount` are the transfer recipient/units and value is 0. */
   readonly token?: string;
   readonly fee: EvmFee | SolanaFeeTier | BitcoinFee;
@@ -473,6 +475,12 @@ export type PreparedRequest = {
   readonly resimulate?: () => Promise<SimulationOutcome>;
   /** Why the build can no longer be signed (nonce taken, blockhash expired), if so. */
   readonly staleReason: () => string | undefined | Promise<string | undefined>;
+  /**
+   * Present only on a `"max"` build: re-reads the decisive values and recomputes the amount against
+   * the build's fixed fee — `true` when the recomputed amount differs from the built one (or a
+   * refusal condition such as an in-flight transaction now applies).
+   */
+  readonly maxChanged?: () => Promise<boolean>;
   /**
    * Signs, finalizes, broadcasts and hands the transaction to tracking. `commit` must run
    * immediately (no await in between) before the network send; a throw there means nothing may be

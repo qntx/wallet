@@ -341,6 +341,43 @@ describe("bitcoin custom fees", () => {
     });
     expect(btcOf(bumped).tier).toBe("custom");
   });
+
+  it("a replacement flags fee-below-network under the higher endpoint economy, none at it", async () => {
+    independentMode = { kind: "available", source: "host", client: independentStub };
+    independentEstimates = { "1": 20, "3": 10, "6": 5, "144": 30 };
+    const c = ctx();
+    const original = await send(c, { satPerVbyte: 5 });
+    id += 1;
+    const prepared = await route.prepareReplace(c, original, "speed-up", `req-below-${id}`, {
+      satPerVbyte: 8,
+    });
+    expect(prepared.checks).toContain("fee-below-network");
+    prepared.release();
+    id += 1;
+    const exact = await route.prepareReplace(c, original, "speed-up", `req-exact-${id}`, {
+      satPerVbyte: 30,
+    });
+    expect(exact.checks).not.toContain("fee-below-network");
+    exact.release();
+  });
+
+  it("a replacement flags fee-above-network past twice the primary fast, none at twice", async () => {
+    // fast is 20 — twice is 40.
+    const c = ctx();
+    const original = await send(c, { satPerVbyte: 5 });
+    id += 1;
+    const prepared = await route.prepareReplace(c, original, "speed-up", `req-above-${id}`, {
+      satPerVbyte: 50,
+    });
+    expect(prepared.checks).toContain("fee-above-network");
+    prepared.release();
+    id += 1;
+    const exact = await route.prepareReplace(c, original, "speed-up", `req-at-${id}`, {
+      satPerVbyte: 39,
+    });
+    expect(exact.checks).not.toContain("fee-above-network");
+    exact.release();
+  });
 });
 
 describe("the custom-tier build record through the controller store", () => {

@@ -168,6 +168,7 @@ const isBtcRecord = (v: unknown): v is BtcRecord => {
     typeof groupIndex === "number" &&
     Number.isSafeInteger(groupIndex) &&
     (tier === "fast" || tier === "normal" || tier === "slow" || tier === "custom") &&
+    (v["sweep"] === undefined || v["sweep"] === true) &&
     inputs.every(
       (i) =>
         isObject(i) &&

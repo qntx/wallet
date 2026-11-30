@@ -235,7 +235,7 @@ describe("EVM custom fees", () => {
     const w = world();
     const ctl = await w.boot();
     await expect(ctl.prepareSend(params(ETHEREUM, { gasPrice: 8n }), "req-1")).rejects.toThrow(
-      "maxFeePerGas and maxPriorityFeePerGas",
+      "takes a custom fee as { maxFeePerGas, maxPriorityFeePerGas }",
     );
   });
 
@@ -244,7 +244,7 @@ describe("EVM custom fees", () => {
     const ctl = await w.boot();
     await expect(
       ctl.prepareSend(params(FRAXTAL, { maxFeePerGas: 8n, maxPriorityFeePerGas: 2n }), "req-1"),
-    ).rejects.toThrow("not maxFeePerGas and maxPriorityFeePerGas");
+    ).rejects.toThrow("takes a custom fee as { gasPrice }");
   });
 
   it.each([
@@ -505,7 +505,7 @@ describe("EVM custom fees", () => {
           { method: "speed-up", txId: original.id, fee: { gasPrice: 10n } },
           "req-2",
         ),
-      ).rejects.toThrow("maxFeePerGas and maxPriorityFeePerGas");
+      ).rejects.toThrow("takes a custom fee as { maxFeePerGas, maxPriorityFeePerGas }");
     });
 
     it("a legacy original takes a custom gasPrice at the floor and refuses the pair", async () => {
@@ -528,7 +528,7 @@ describe("EVM custom fees", () => {
           },
           "req-2",
         ),
-      ).rejects.toThrow("gasPrice");
+      ).rejects.toThrow("takes a custom fee as { gasPrice }");
       const replacement = await ctl.prepareReplacement(
         { method: "cancel", txId: original.id, fee: { gasPrice: 8n } },
         "req-3",

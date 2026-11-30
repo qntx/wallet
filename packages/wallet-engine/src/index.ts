@@ -102,6 +102,7 @@ export {
   InvalidTokenError,
   NonceConflictError,
   OriginBusyError,
+  AmountChangedError,
   REQUEST_TTL_MS,
   RESIMULATE_AFTER_MS,
   RequestController,

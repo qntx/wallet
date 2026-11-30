@@ -512,6 +512,117 @@ export class SolanaChainAdapter {
     ];
   }
 
+  /** Confirmed SOL balance of `owner` in lamports. */
+  async balance(rpc: SolanaRpc, owner: string): Promise<bigint> {
+    const result = await this.rpc(rpc, "getBalance", [owner, { commitment: "confirmed" }]);
+    const value = obj(result)?.["value"];
+    if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
+      throw new TypeError("getBalance: malformed value");
+    }
+    return BigInt(value);
+  }
+
+  /** The associated token account's raw amount for `owner`/`mint`; a missing account reads as 0. */
+  async tokenBalance(
+    rpc: SolanaRpc,
+    owner: string,
+    mint: string,
+    tokenProgram?: string,
+  ): Promise<bigint> {
+    const [ata] = await findAssociatedTokenPda({
+      mint: address(mint),
+      owner: address(owner),
+      tokenProgram: address(tokenProgram ?? TOKEN_PROGRAM_ADDRESS),
+    });
+    const result = await this.rpc(rpc, "getAccountInfo", [
+      ata,
+      { encoding: "base64", commitment: "confirmed" },
+    ]);
+    const value = obj(obj(result)?.["value"]);
+    if (value === undefined) {
+      return 0n;
+    }
+    const raw = arr(value["data"])?.[0];
+    if (typeof raw !== "string") {
+      throw new TypeError("getAccountInfo: token account data is not decodable");
+    }
+    const bytes = base64.decode(raw);
+    if (bytes.length < 72) {
+      throw new TypeError("getAccountInfo: token account data is truncated");
+    }
+    return new DataView(bytes.buffer, bytes.byteOffset + 64, 8).getBigUint64(0, true);
+  }
+
+  /** Whether `owner` holds any token account on either SPL token program. */
+  async ownsTokenAccount(rpc: SolanaRpc, owner: string): Promise<boolean> {
+    const answers = await Promise.all(
+      [TOKEN_PROGRAM_ADDRESS, PROGRAM_IDS.token2022].map(async (programId) =>
+        this.rpc(rpc, "getTokenAccountsByOwner", [
+          owner,
+          { programId },
+          { encoding: "base64", commitment: "confirmed" },
+        ]),
+      ),
+    );
+    return answers.some((result) => {
+      const value = obj(result)?.["value"];
+      if (!Array.isArray(value)) {
+        throw new TypeError("getTokenAccountsByOwner: malformed value");
+      }
+      return value.length > 0;
+    });
+  }
+
+  /** Rent-exempt minimum balance for a zero-data account. */
+  async rentExemptMinimum(rpc: SolanaRpc): Promise<bigint> {
+    const result = await this.rpc(rpc, "getMinimumBalanceForRentExemption", [0]);
+    if (typeof result !== "number" || !Number.isSafeInteger(result) || result < 0) {
+      throw new TypeError("getMinimumBalanceForRentExemption: malformed value");
+    }
+    return BigInt(result);
+  }
+
+  /** Whether `account` exists on chain at confirmed. */
+  async accountExists(rpc: SolanaRpc, account: string): Promise<boolean> {
+    const result = await this.rpc(rpc, "getAccountInfo", [
+      account,
+      { encoding: "base64", commitment: "confirmed" },
+    ]);
+    return obj(obj(result)?.["value"]) !== undefined;
+  }
+
+  /**
+   * The same unsigned transaction with the System-transfer lamports rewritten. Compute units do not
+   * depend on the amount, so the probe's simulation and blockhash carry over unchanged.
+   */
+  withSolLamports(tx: SolanaUnsignedTransaction, lamports: bigint): SolanaUnsignedTransaction {
+    const data = new Uint8Array(12);
+    new DataView(data.buffer).setUint32(0, 2, true);
+    new DataView(data.buffer).setBigUint64(4, lamports, true);
+    let replaced = false;
+    const instructions = tx.instructions.map((ix) => {
+      const ixData = obj(ix)?.["data"];
+      if (
+        obj(ix)?.["programAddress"] === SYSTEM_PROGRAM_ADDRESS &&
+        ixData instanceof Uint8Array &&
+        ixData.length === 12 &&
+        ixData[0] === 2 &&
+        ixData[1] === 0 &&
+        ixData[2] === 0 &&
+        ixData[3] === 0 &&
+        !replaced
+      ) {
+        replaced = true;
+        return { ...ix, data };
+      }
+      return ix;
+    });
+    if (!replaced) {
+      throw new Error("no system transfer instruction to reprice");
+    }
+    return { ...tx, instructions };
+  }
+
   /** Prepend CU-limit + CU-price budget instructions; returns message bytes for the sign request. */
   applyFee(tx: SolanaUnsignedTransaction, fee: SolanaFeeQuote): Uint8Array {
     const units = Math.ceil((tx.unitsConsumed === 0 ? CU_SIMULATE_LIMIT : tx.unitsConsumed) * 1.1);

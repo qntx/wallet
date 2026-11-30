@@ -43,7 +43,7 @@ export const validateEvmCustomFee = (
     if (!isEvm1559CustomFee(fee)) {
       throw new ChainError(
         "invalid-request",
-        "this network prices fees as maxFeePerGas and maxPriorityFeePerGas, not gasPrice",
+        "this network takes a custom fee as { maxFeePerGas, maxPriorityFeePerGas }",
       );
     }
     const { maxFeePerGas, maxPriorityFeePerGas } = fee;
@@ -64,10 +64,7 @@ export const validateEvmCustomFee = (
     return { maxFeePerGas, maxPriorityFeePerGas };
   }
   if (isEvm1559CustomFee(fee) || !("gasPrice" in fee)) {
-    throw new ChainError(
-      "invalid-request",
-      "this network prices fees as gasPrice, not maxFeePerGas and maxPriorityFeePerGas",
-    );
+    throw new ChainError("invalid-request", "this network takes a custom fee as { gasPrice }");
   }
   const gasPrice: unknown = fee.gasPrice;
   if (typeof gasPrice !== "bigint" || gasPrice < 1n || gasPrice > UINT256_MAX) {

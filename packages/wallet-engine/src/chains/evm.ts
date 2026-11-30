@@ -323,6 +323,21 @@ export class EvmChainAdapter {
     return transactionCount(client, from, "latest");
   }
 
+  /** The endpoint's native balance of `from` at the latest block. */
+  async balance(client: PublicClient, from: string): Promise<bigint> {
+    return hexQuantity(await evmRpc(client, "eth_getBalance", [from, "latest"]), "eth_getBalance");
+  }
+
+  /** The endpoint's ERC-20 `balanceOf` for `owner` at the latest block. */
+  async tokenBalance(client: PublicClient, token: string, owner: string): Promise<bigint> {
+    return readContract(client, {
+      address: checkedAddress(token),
+      abi: ERC20_ABI,
+      functionName: "balanceOf",
+      args: [checkedAddress(owner)],
+    });
+  }
+
   /** True when the endpoint knows the transaction, mined or in its pool. */
   async known(client: PublicClient, hash: string): Promise<boolean> {
     const found: unknown = await evmRpc(client, "eth_getTransactionByHash", [hash]);

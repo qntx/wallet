@@ -1246,6 +1246,12 @@ export const createEvmRoute = (): EvmRoute => {
      * transaction the caller cannot reconcile.
      */
     readonly expectedNonce?: number;
+    /**
+     * `"max"`: the amount is resolved from the chain at build time — the native balance less the
+     * fixed fee and L1 bound (`native`), or the full token balance (`token`). The intent's value is
+     * a placeholder the build replaces.
+     */
+    readonly max?: "native" | "token";
   };
 
   /** What the network's fee model charges beyond `gasUsed × effectiveGasPrice`, if anything. */
@@ -1285,9 +1291,11 @@ export const createEvmRoute = (): EvmRoute => {
 
     const primary = await evm.pendingCount(client, from);
     let chain = primary;
+    let independentPending: number | undefined;
     if (independent.kind === "available") {
       try {
         const other = await evm.pendingCount(independent.client, from);
+        independentPending = other;
         chain = Math.max(primary, other);
         flags.push(primary === other ? undefined : "nonce-mismatch");
       } catch {
@@ -1298,7 +1306,63 @@ export const createEvmRoute = (): EvmRoute => {
     if (spec.expectedNonce !== undefined && nonce !== spec.expectedNonce) {
       throw new NonceConflictError(spec.expectedNonce, nonce);
     }
-    const unsigned = await evm.build(client, network, from, spec.intent, nonce);
+    /* A `"max"` build resolves its amount from the chain: the in-flight refusal comes first —
+       the maximum computed against a balance a pending transaction is about to shrink would
+       fail — then the decisive balance, the lower of the two endpoints (a lying endpoint can only
+       make the user send less). */
+    let maxBalance: bigint | undefined;
+    if (spec.max !== undefined) {
+      const confirmed = await evm.confirmedCount(client, from);
+      let inFlight = nonce !== confirmed || primary !== confirmed;
+      if (independent.kind === "available") {
+        try {
+          const otherConfirmed = await evm.confirmedCount(independent.client, from);
+          if (nonce !== otherConfirmed || independentPending !== otherConfirmed) {
+            inFlight = true;
+          }
+        } catch {
+          flags.push("reads-unverified");
+        }
+      }
+      if (inFlight) {
+        throw new ChainError(
+          "invalid-request",
+          "an earlier transaction from this account is still pending — send the maximum after it confirms",
+        );
+      }
+      if (spec.max === "native") {
+        maxBalance = await evm.balance(client, from);
+        if (independent.kind === "available") {
+          try {
+            const other = await evm.balance(independent.client, from);
+            maxBalance = other < maxBalance ? other : maxBalance;
+          } catch {
+            flags.push("reads-unverified");
+          }
+        }
+      } else {
+        if (spec.intent.kind !== "erc20") {
+          throw new Error("a token max needs an erc20 intent");
+        }
+        maxBalance = await evm.tokenBalance(client, spec.intent.token, from);
+        if (independent.kind === "available") {
+          try {
+            const other = await evm.tokenBalance(independent.client, spec.intent.token, from);
+            maxBalance = other < maxBalance ? other : maxBalance;
+          } catch {
+            flags.push("reads-unverified");
+          }
+        }
+        if (maxBalance === 0n) {
+          throw new ChainError("invalid-request", "the token balance is zero — nothing to send");
+        }
+      }
+    }
+    const buildIntent =
+      maxBalance !== undefined && (spec.intent.kind === "native" || spec.intent.kind === "erc20")
+        ? { ...spec.intent, value: maxBalance }
+        : spec.intent;
+    const unsigned = await evm.build(client, network, from, buildIntent, nonce);
     let feed: EvmUnsignedTransaction;
     if (custom === undefined) {
       const quotes = await evm.estimateFee(client, pricing);
@@ -1336,11 +1400,31 @@ export const createEvmRoute = (): EvmRoute => {
       await customEvmFeeChecks(ctx, network, pricing, custom, flags, evm);
     }
     const l1 = await beyondGasFee(ctx, network, feed, flags);
+    /* The probe carries the whole balance — the largest value the transaction can take — so its
+       L1 bound covers the final build; the amount is what the balance leaves after the fixed fee
+       and that bound, and the probe's `stale`/`beforeBroadcast` re-reads are kept with it. */
+    let maxResolved: bigint | undefined;
+    if (spec.max === "native" && maxBalance !== undefined) {
+      const worstFee = feed.gas * (feed.maxFeePerGas ?? feed.gasPrice ?? 0n) + (l1?.shown ?? 0n);
+      const value = maxBalance - worstFee;
+      if (value <= 0n) {
+        throw new ChainError(
+          "invalid-request",
+          "the balance does not cover the fee — nothing left to send",
+        );
+      }
+      feed = { ...feed, value };
+      maxResolved = value;
+    }
+    if (spec.max === "token" && maxBalance !== undefined) {
+      maxResolved = maxBalance;
+    }
+    const nativeValue = spec.max === "native" ? feed.value : spec.nativeValue;
     if (
-      spec.nativeValue !== undefined &&
+      nativeValue !== undefined &&
       feeReachesAmount(
         feed.gas * (feed.maxFeePerGas ?? feed.gasPrice ?? 0n) + (l1?.shown ?? 0n),
-        spec.nativeValue,
+        nativeValue,
       )
     ) {
       flags.push("fee-exceeds-amount");
@@ -1410,6 +1494,60 @@ export const createEvmRoute = (): EvmRoute => {
       simulation,
       resimulate: async () =>
         evm.simulate(client, info.chainId, from, simulated, ctx.options.setTimer, delegatedCode),
+      ...(spec.max === undefined || maxResolved === undefined
+        ? {}
+        : {
+            maxChanged: async (): Promise<boolean> => {
+              /* The build's fee is fixed; what can move is the balance and the counts. An
+                 in-flight transaction appearing since the build is a refusal condition — the
+                 rebuild refuses it. */
+              const confirmedNow = await evm.confirmedCount(client, from);
+              const pendingNow = await evm.pendingCount(client, from);
+              let settled = nonce === confirmedNow && pendingNow === confirmedNow;
+              if (independent.kind === "available") {
+                try {
+                  const otherConfirmed = await evm.confirmedCount(independent.client, from);
+                  const otherPending = await evm.pendingCount(independent.client, from);
+                  if (nonce !== otherConfirmed || otherPending !== otherConfirmed) {
+                    settled = false;
+                  }
+                } catch {
+                  /* An unreachable independent endpoint cannot confirm the counts — unchanged. */
+                }
+              }
+              if (!settled) {
+                return true;
+              }
+              if (spec.max === "token" && spec.intent.kind === "erc20") {
+                let balance = await evm.tokenBalance(client, spec.intent.token, from);
+                if (independent.kind === "available") {
+                  try {
+                    const other = await evm.tokenBalance(
+                      independent.client,
+                      spec.intent.token,
+                      from,
+                    );
+                    balance = other < balance ? other : balance;
+                  } catch {
+                    /* As at build time. */
+                  }
+                }
+                return balance !== maxResolved;
+              }
+              let balance = await evm.balance(client, from);
+              if (independent.kind === "available") {
+                try {
+                  const other = await evm.balance(independent.client, from);
+                  balance = other < balance ? other : balance;
+                } catch {
+                  /* As at build time. */
+                }
+              }
+              const worstFee =
+                feed.gas * (feed.maxFeePerGas ?? feed.gasPrice ?? 0n) + (l1?.shown ?? 0n);
+              return balance - worstFee !== maxResolved;
+            },
+          }),
       staleReason: async () => {
         for (const held of heldNonces(feed)) {
           if (nonces.taken(network, from, held)) {
@@ -2245,6 +2383,7 @@ export const createEvmRoute = (): EvmRoute => {
 
   const prepare = async (ctx: RouteContext, params: PrepareParams): Promise<PreparedRequest> => {
     const { to } = params;
+    const max = params.amount === "max";
     return prepareSpec(ctx, {
       account: params.account,
       network: params.network,
@@ -2252,9 +2391,12 @@ export const createEvmRoute = (): EvmRoute => {
       fee: params.fee,
       intent:
         params.token === undefined
-          ? { kind: "native", to, value: params.amount }
-          : { kind: "erc20", token: params.token, to, value: params.amount },
-      nativeValue: params.token === undefined ? params.amount : undefined,
+          ? { kind: "native", to, value: max ? 0n : params.amount }
+          : { kind: "erc20", token: params.token, to, value: max ? 0n : params.amount },
+      nativeValue: max || params.token !== undefined ? undefined : params.amount,
+      ...(max
+        ? { max: params.token === undefined ? ("native" as const) : ("token" as const) }
+        : {}),
     });
   };
 
