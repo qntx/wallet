@@ -202,6 +202,15 @@ type DisplayIntent = {
     };
     readonly programs?: ReadonlyArray<string>;
     readonly programAuthority?: ReadonlyArray<ProgramAuthority>;
+    readonly solana?: {
+        readonly memos: ReadonlyArray<{
+            readonly kind: "text";
+            readonly text: string;
+        } | {
+            readonly kind: "bytes";
+            readonly hex: string;
+        }>;
+    };
     readonly tron?: {
         readonly contractType: string;
         readonly expiration: number;
@@ -585,6 +594,8 @@ export const PROGRAM_IDS: Readonly<{
     associatedToken: string;
     token: string;
     token2022: string;
+    memo1: string;
+    memo2: string;
     stake: string;
     ed25519: string;
     secp256k1: string;

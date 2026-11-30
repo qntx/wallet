@@ -71,6 +71,7 @@ export type PromptIntent = Pick<
   | "blind"
   | "programs"
   | "programAuthority"
+  | "solana"
   | "tron"
 > & {
   /** Decoders always set it; a message without a chain of its own omits it. */
@@ -512,14 +513,18 @@ function transactionPrompt(catalog: ChainText, intent: PromptIntent): RenderedPr
             : [tronPermissionLine(catalog, tron.permissionUpdate.witness)]),
           ...tron.permissionUpdate.actives.map((p) => tronPermissionLine(catalog, p)),
         ];
-  const memo =
-    tron?.memo === undefined
-      ? []
-      : tron.memo.kind === "text"
-        ? [catalog.tronMemoHeading, ...requesterText(catalog, tron.memo.text)]
-        : tron.memo.hex.length - "0x".length <= 128
-          ? [catalog.tronMemoData(tron.memo.hex)]
-          : [catalog.tronMemoLength((tron.memo.hex.length - "0x".length) / 2)];
+  const memoLines = (
+    memo:
+      | { readonly kind: "text"; readonly text: string }
+      | { readonly kind: "bytes"; readonly hex: string },
+  ): ReadonlyArray<string> =>
+    memo.kind === "text"
+      ? [catalog.memoHeading, ...requesterText(catalog, memo.text)]
+      : memo.hex.length - "0x".length <= 128
+        ? [catalog.memoData(memo.hex)]
+        : [catalog.memoLength((memo.hex.length - "0x".length) / 2)];
+  const memo = tron?.memo === undefined ? [] : memoLines(tron.memo);
+  const solanaMemos = (intent.solana?.memos ?? []).flatMap((m) => memoLines(m));
   return {
     title: intent.blind === undefined ? catalog.titles[intent.summary] : catalog.blindTitle,
     lead: [
@@ -535,6 +540,7 @@ function transactionPrompt(catalog: ChainText, intent: PromptIntent): RenderedPr
       ...effectLines(catalog, intent),
       ...permissions,
       ...(tron?.permissionId === undefined ? [] : [catalog.tronPermissionId(tron.permissionId)]),
+      ...solanaMemos,
       ...memo,
       ...(tron === undefined
         ? []

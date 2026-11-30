@@ -26,10 +26,12 @@ import type { Eip1193Event } from "../src/connect/eip1193.ts";
 import { ProviderError } from "../src/connect/errors.ts";
 import { Nip07Handler } from "../src/connect/nip07.ts";
 import { SOLANA_CHAIN_IDS, SolanaWalletHandler } from "../src/connect/solana.ts";
+import { WeblnHandler } from "../src/connect/webln.ts";
 import { NetworkController } from "../src/networks/controller.ts";
 import type { PhishingStatus } from "../src/phishing/status.ts";
 import { BlindSigningDisabledError, RequestController } from "../src/requests/controller.ts";
-import { walletConnectKey } from "../src/requests/types.ts";
+import { miniAppKey, walletConnectKey } from "../src/requests/types.ts";
+import type { MiniAppOrigin } from "../src/requests/types.ts";
 import type { SparkController } from "../src/spark/controller.ts";
 import { createMemoryEngineStore } from "../src/store/memory.ts";
 import { TransactionController } from "../src/transactions/controller.ts";
@@ -563,7 +565,10 @@ describe("session binding", () => {
   it("a silent solana connect returns the session's account after an unobserved selection change", async () => {
     const r = await rig();
     const solana = solanaHandler(r);
-    const pending = r.connections.request(SITE, { kind: "connect", namespace: "solana" });
+    const pending = r.connections.request(
+      { kind: "browser", origin: SITE },
+      { kind: "connect", namespace: "solana" },
+    );
     await vi.waitFor(() => {
       expect(r.connections.pending()).toHaveLength(1);
     });
@@ -608,7 +613,7 @@ describe("session binding", () => {
     const r = await rig();
     await r.connect();
     const release = r.gateEvm();
-    const grant = r.connections.request(SITE, { kind: "connect" });
+    const grant = r.connections.request({ kind: "browser", origin: SITE }, { kind: "connect" });
     await vi.waitFor(() => {
       expect(r.connections.pending()).toHaveLength(1);
     });
@@ -637,7 +642,7 @@ describe("session binding", () => {
     const [first] = await r.connect();
     /* The selection moved unobserved — the session still binds group 0. */
     r.select({ walletId: r.walletId, groupIndex: 1 }, false);
-    const grant = r.connections.request(SITE, { kind: "connect" });
+    const grant = r.connections.request({ kind: "browser", origin: SITE }, { kind: "connect" });
     await vi.waitFor(() => {
       expect(r.connections.pending()).toHaveLength(1);
     });
@@ -663,7 +668,10 @@ describe("session binding", () => {
   it("a later grant keeps the session's nostr and lightning policies", async () => {
     const r = await rig();
     await r.connections.setActiveIdentity({ kind: "derived", walletId: r.walletId, index: 0 });
-    const nostrGrant = r.connections.request(SITE, { kind: "connect", namespace: "nostr" });
+    const nostrGrant = r.connections.request(
+      { kind: "browser", origin: SITE },
+      { kind: "connect", namespace: "nostr" },
+    );
     await vi.waitFor(() => {
       expect(r.connections.pending()).toHaveLength(1);
     });
@@ -673,10 +681,13 @@ describe("session binding", () => {
       nostr: { pubkey: NOSTR_PUBKEYS[0], policy: { signing: "always", decrypt: true } },
     });
     await nostrGrant;
-    const lightningGrant = r.connections.request(SITE, {
-      kind: "connect",
-      namespace: "lightning",
-    });
+    const lightningGrant = r.connections.request(
+      { kind: "browser", origin: SITE },
+      {
+        kind: "connect",
+        namespace: "lightning",
+      },
+    );
     await vi.waitFor(() => {
       expect(r.connections.pending()).toHaveLength(1);
     });
@@ -807,7 +818,10 @@ describe("nostr connections", () => {
     policy: NostrPolicy,
     origin = SITE,
   ): Promise<void> => {
-    const pending = r.connections.request(origin, { kind: "connect", namespace: "nostr" });
+    const pending = r.connections.request(
+      { kind: "browser", origin },
+      { kind: "connect", namespace: "nostr" },
+    );
     await vi.waitFor(() => {
       expect(r.connections.pending().some((p) => p.origin.origin === origin)).toBe(true);
     });
@@ -838,7 +852,10 @@ describe("nostr connections", () => {
   it("approving a pubkey other than the active identity's is rejected", async () => {
     const r = await rig();
     await r.connections.setActiveIdentity({ kind: "derived", walletId: r.walletId, index: 0 });
-    const pending = r.connections.request(SITE, { kind: "connect", namespace: "nostr" });
+    const pending = r.connections.request(
+      { kind: "browser", origin: SITE },
+      { kind: "connect", namespace: "nostr" },
+    );
     await vi.waitFor(() => {
       expect(r.connections.pending().length).toBeGreaterThan(0);
     });
@@ -1337,7 +1354,10 @@ describe("lightning connections", () => {
     policy: LightningPolicy,
     origin = SITE,
   ): Promise<void> => {
-    const pending = r.connections.request(origin, { kind: "connect", namespace: "lightning" });
+    const pending = r.connections.request(
+      { kind: "browser", origin },
+      { kind: "connect", namespace: "lightning" },
+    );
     await vi.waitFor(() => {
       expect(r.connections.pending().some((p) => p.origin.origin === origin)).toBe(true);
     });
@@ -1898,11 +1918,16 @@ describe("pending connection limits", () => {
   it("caps pending requests at 64 across distinct origins", async () => {
     const r = await rig();
     const requests = Array.from({ length: MAX_PENDING_CONNECTIONS }, async (_, n) =>
-      settle(r.connections.request(origin(n), { kind: "connect" })),
+      settle(r.connections.request({ kind: "browser", origin: origin(n) }, { kind: "connect" })),
     );
     expect(r.connections.pending()).toHaveLength(MAX_PENDING_CONNECTIONS);
     await expect(
-      settle(r.connections.request(origin(MAX_PENDING_CONNECTIONS), { kind: "connect" })),
+      settle(
+        r.connections.request(
+          { kind: "browser", origin: origin(MAX_PENDING_CONNECTIONS) },
+          { kind: "connect" },
+        ),
+      ),
     ).resolves.toBe(-32_002);
     expect(r.connections.pending()).toHaveLength(MAX_PENDING_CONNECTIONS);
     r.connections.lock();
@@ -1914,8 +1939,12 @@ describe("pending connection limits", () => {
 
   it("still dedupes by origin", async () => {
     const r = await rig();
-    const first = settle(r.connections.request(SITE, { kind: "connect" }));
-    await expect(settle(r.connections.request(SITE, { kind: "connect" }))).resolves.toBe(-32_002);
+    const first = settle(
+      r.connections.request({ kind: "browser", origin: SITE }, { kind: "connect" }),
+    );
+    await expect(
+      settle(r.connections.request({ kind: "browser", origin: SITE }, { kind: "connect" })),
+    ).resolves.toBe(-32_002);
     expect(r.connections.pending()).toHaveLength(1);
     r.connections.lock();
     await first;
@@ -1924,7 +1953,9 @@ describe("pending connection limits", () => {
 
   it("expires an unanswered request: rejects with 4001 and clears the entry", async () => {
     const r = await rig();
-    const pending = settle(r.connections.request(SITE, { kind: "connect" }));
+    const pending = settle(
+      r.connections.request({ kind: "browser", origin: SITE }, { kind: "connect" }),
+    );
     const timer = r.connectionTimers.find((t) => t.ms === CONNECTION_REQUEST_TTL_MS);
     expect(timer).toBeDefined();
     timer?.fn();
@@ -1936,17 +1967,23 @@ describe("pending connection limits", () => {
   it("cancels the timer on approve, reject, navigation and lock", async () => {
     const r = await rig();
     const cancelled = (): number => r.connectionTimers.filter((t) => t.cancelled).length;
-    const rejected = settle(r.connections.request(origin(1), { kind: "connect" }));
+    const rejected = settle(
+      r.connections.request({ kind: "browser", origin: origin(1) }, { kind: "connect" }),
+    );
     r.connections.rejectConnection(idOf(r.connections.pending()[0]));
     await rejected;
     expect(cancelled()).toBe(1);
 
-    const navigated = settle(r.connections.request(origin(2), { kind: "connect" }));
+    const navigated = settle(
+      r.connections.request({ kind: "browser", origin: origin(2) }, { kind: "connect" }),
+    );
     r.connections.invalidateOrigin(origin(2));
     await navigated;
     expect(cancelled()).toBe(2);
 
-    const approving = settle(r.connections.request(origin(3), { kind: "connect" }));
+    const approving = settle(
+      r.connections.request({ kind: "browser", origin: origin(3) }, { kind: "connect" }),
+    );
     await r.connections.approveConnection(idOf(r.connections.pending()[0]), {
       accounts: [await r.addressAt(0)],
       network: MAINNET,
@@ -1954,11 +1991,346 @@ describe("pending connection limits", () => {
     await approving;
     expect(cancelled()).toBe(3);
 
-    const locked = settle(r.connections.request(origin(4), { kind: "connect" }));
+    const locked = settle(
+      r.connections.request({ kind: "browser", origin: origin(4) }, { kind: "connect" }),
+    );
     r.connections.lock();
     await locked;
     expect(cancelled()).toBe(4);
     expect(r.connections.pending()).toHaveLength(0);
+    await r.destroy();
+  });
+});
+
+describe("mini-app origins", () => {
+  const HELLO = `0x${Buffer.from("hello dapp", "utf8").toString("hex")}`;
+  const firstPendingId = (r: Awaited<ReturnType<typeof rig>>): string =>
+    r.connections.pending()[0]?.id ?? "";
+  const firstRequest = (r: Awaited<ReturnType<typeof rig>>) =>
+    Object.values(r.requests.getState().requests)[0];
+  const firstRequestId = (r: Awaited<ReturnType<typeof rig>>): string => firstRequest(r)?.id ?? "";
+  const riskCodes = (risk: ReadonlyArray<{ readonly code: string }> | undefined): string[] =>
+    risk?.map((x) => x.code) ?? [];
+  const firstStoredRow = (
+    r: Awaited<ReturnType<typeof rig>>,
+  ): { id: string; origin: Record<string, unknown> } => {
+    const [row] = [...(r.backing.collections.get("connections")?.values() ?? [])];
+    return JSON.parse(new TextDecoder().decode(row ?? new Uint8Array())) as {
+      id: string;
+      origin: Record<string, unknown>;
+    };
+  };
+  const miniapp = (url: string, listed = true, developer?: string): MiniAppOrigin => ({
+    kind: "miniapp",
+    origin: miniAppKey(url),
+    url,
+    ...(developer === undefined ? {} : { developer }),
+    listed,
+  });
+
+  const connectMiniapp = async (
+    r: Awaited<ReturnType<typeof rig>>,
+    app: MiniAppOrigin,
+    network = MAINNET,
+  ): Promise<ReadonlyArray<string>> => {
+    const accounts = r.handler.handle(app, { method: "eth_requestAccounts" });
+    await vi.waitFor(() => {
+      expect(r.connections.pending().some((p) => p.origin.origin === app.origin)).toBe(true);
+    });
+    const pending = r.connections.pending().find((p) => p.origin.origin === app.origin);
+    await r.connections.approveConnection(pending?.id ?? "", {
+      accounts: [await r.addressAt(0, network)],
+      network,
+    });
+    return (await accounts) as ReadonlyArray<string>;
+  };
+
+  it("checkOrigin accepts a well-formed mini-app object and rejects a miniapp: string", async () => {
+    const r = await rig();
+    const app = miniapp(SITE);
+    expect(r.connections.checkOrigin(app)).toBe(app);
+    expect(() => r.connections.checkOrigin(miniAppKey(SITE))).toThrow(ProviderError);
+    expect(() => r.connections.checkOrigin({ ...app, url: "http://insecure.example" })).toThrow(
+      ProviderError,
+    );
+    expect(() => r.connections.checkOrigin({ ...app, origin: SITE })).toThrow(ProviderError);
+    await r.destroy();
+  });
+
+  it("grants are isolated per embedding context: browser and mini-app keys are independent", async () => {
+    const r = await rig();
+    await r.connect();
+    const app = miniapp(SITE);
+    /* The browser grant does not extend to the same site as a mini-app. */
+    await expect(r.handler.handle(app, { method: "eth_accounts" })).resolves.toStrictEqual([]);
+    const accounts = await connectMiniapp(r, app);
+    expect(accounts).toHaveLength(1);
+    expect(r.connections.session(SITE)).toBeDefined();
+    expect(r.connections.session(miniAppKey(SITE))).toBeDefined();
+    /* And the mini-app grant does not extend back to the browser… but both share the URL key
+       space of their own kind only. */
+    const other = await rig();
+    await connectMiniapp(other, app);
+    await expect(other.handler.handle(SITE, { method: "eth_accounts" })).resolves.toStrictEqual([]);
+    /* Revoking the browser grant leaves the mini-app session untouched. */
+    await r.connections.revoke(SITE);
+    expect(r.connections.session(SITE)).toBeUndefined();
+    expect(r.connections.session(miniAppKey(SITE))).toBeDefined();
+    await expect(r.handler.handle(app, { method: "eth_accounts" })).resolves.toStrictEqual(
+      accounts,
+    );
+    await r.destroy();
+    await other.destroy();
+  });
+
+  it("PendingConnection.origin is the live MiniAppOrigin and risk carries miniapp-unlisted iff unlisted", async () => {
+    const r = await rig();
+    const unlisted = miniapp(SITE, false, "Example Inc");
+    void r.handler.handle(unlisted, { method: "eth_requestAccounts" }).catch(() => undefined);
+    await vi.waitFor(() => {
+      expect(r.connections.pending()).toHaveLength(1);
+    });
+    const [entry] = r.connections.pending();
+    expect(entry?.origin).toStrictEqual(unlisted);
+    expect(entry?.risk).toStrictEqual([{ code: "miniapp-unlisted", level: "warning" }]);
+    r.connections.rejectConnection(firstPendingId(r));
+    await vi.waitFor(() => {
+      expect(r.connections.pending()).toHaveLength(0);
+    });
+
+    const listed = miniapp(SITE, true);
+    void r.handler.handle(listed, { method: "eth_requestAccounts" }).catch(() => undefined);
+    await vi.waitFor(() => {
+      expect(r.connections.pending()).toHaveLength(1);
+    });
+    expect(r.connections.pending()[0]?.risk).toStrictEqual([]);
+    r.connections.rejectConnection(firstPendingId(r));
+    await r.destroy();
+  });
+
+  it("a trusted phishing status adds phishing-origin next to the unlisted warning", async () => {
+    const r = await rig();
+    r.setPhishing("trusted");
+    const unlisted = miniapp(SITE, false);
+    void r.handler.handle(unlisted, { method: "eth_requestAccounts" }).catch(() => undefined);
+    await vi.waitFor(() => {
+      expect(r.connections.pending()).toHaveLength(1);
+    });
+    expect(r.connections.pending()[0]?.risk).toStrictEqual([
+      { code: "phishing-origin", level: "danger" },
+      { code: "miniapp-unlisted", level: "warning" },
+    ]);
+    await r.destroy();
+  });
+
+  it("a sign request of an unlisted mini-app carries the finding, a listed one does not", async () => {
+    const r = await rig();
+    const unlisted = miniapp(SITE, false);
+    await connectMiniapp(r, unlisted);
+    const address = await r.addressAt(0);
+    void r.handler
+      .handle(unlisted, { method: "personal_sign", params: [HELLO, address] })
+      .catch(() => undefined);
+    await vi.waitFor(() => {
+      expect(Object.values(r.requests.getState().requests)).toHaveLength(1);
+    });
+    const [pending] = Object.values(r.requests.getState().requests);
+    expect(pending?.origin).toStrictEqual(unlisted);
+    expect(riskCodes(pending?.risk)).toContain("miniapp-unlisted");
+    expect(pending?.risk.some((x) => x.code.includes("verified"))).toBe(false);
+    r.requests.reject(firstRequestId(r));
+
+    const listed = miniapp("https://listed.example", true);
+    await connectMiniapp(r, listed);
+    void r.handler
+      .handle(listed, { method: "personal_sign", params: [HELLO, address] })
+      .catch(() => undefined);
+    const awaiting = () =>
+      Object.values(r.requests.getState().requests).filter((x) => x.stage === "awaiting-approval");
+    await vi.waitFor(() => {
+      expect(awaiting()).toHaveLength(1);
+    });
+    const [listedPending] = awaiting();
+    expect(riskCodes(listedPending?.risk)).not.toContain("miniapp-unlisted");
+    await r.destroy();
+  });
+
+  it("the busy-origin slot is per key: browser and mini-app requests pend together", async () => {
+    const r = await rig();
+    await r.connect();
+    const app = miniapp(SITE);
+    await connectMiniapp(r, app);
+    const address = await r.addressAt(0);
+    void r.handler
+      .handle(SITE, { method: "personal_sign", params: [HELLO, address] })
+      .catch(() => undefined);
+    await vi.waitFor(() => {
+      expect(Object.values(r.requests.getState().requests)).toHaveLength(1);
+    });
+    /* The same URL as a mini-app has its own slot. */
+    void r.handler
+      .handle(app, { method: "personal_sign", params: [HELLO, address] })
+      .catch(() => undefined);
+    await vi.waitFor(() => {
+      expect(Object.values(r.requests.getState().requests)).toHaveLength(2);
+    });
+    /* But a second mini-app request meets the busy slot, as a browser one would. */
+    await expect(
+      codeOf(r.handler.handle(app, { method: "personal_sign", params: [HELLO, address] })),
+    ).resolves.toBe(4001);
+    await r.destroy();
+  });
+
+  it("a phishing-blocked mini-app is refused at checkOrigin and at approveConnection", async () => {
+    const r = await rig();
+    r.setPhishing("blocked");
+    const app = miniapp(SITE);
+    await expect(codeOf(r.handler.handle(app, { method: "eth_requestAccounts" }))).resolves.toBe(
+      4100,
+    );
+    /* Approved while clear, blocked before the grant: the approval itself refuses. */
+    r.setPhishing("clear");
+    void r.handler.handle(app, { method: "eth_requestAccounts" }).catch(() => undefined);
+    await vi.waitFor(() => {
+      expect(r.connections.pending()).toHaveLength(1);
+    });
+    r.setPhishing("blocked");
+    await expect(
+      r.connections.approveConnection(firstPendingId(r), {
+        accounts: [await r.addressAt(0)],
+        network: MAINNET,
+      }),
+    ).rejects.toBeInstanceOf(ProviderError);
+    await r.destroy();
+  });
+
+  it("nip07 signEvent carries the mini-app origin into the pipeline", async () => {
+    const r = await rig();
+    await r.connections.setActiveIdentity({ kind: "derived", walletId: r.walletId, index: 0 });
+    const app = miniapp(SITE);
+    const pending = r.connections.request(app, { kind: "connect", namespace: "nostr" });
+    await vi.waitFor(() => {
+      expect(r.connections.pending()).toHaveLength(1);
+    });
+    await r.connections.approveConnection(firstPendingId(r), {
+      accounts: [await r.addressAt(0)],
+      network: MAINNET,
+      nostr: { pubkey: NOSTR_PUBKEYS[0], policy: { signing: "ask", decrypt: false } },
+    });
+    await pending;
+    const nip07 = new Nip07Handler({
+      connections: r.connections,
+      requests: r.requests,
+      signerFor: (ref) => nostr(r.wallet).signer(ref),
+    });
+    void nip07
+      .handle(app, {
+        method: "signEvent",
+        params: { kind: 1, content: "hi", created_at: 1, tags: [] },
+      })
+      .catch(() => undefined);
+    await vi.waitFor(() => {
+      expect(Object.values(r.requests.getState().requests)).toHaveLength(1);
+    });
+    const [signRequest] = Object.values(r.requests.getState().requests);
+    expect(signRequest?.origin).toStrictEqual(app);
+    await r.destroy();
+  });
+
+  it("webln makeInvoice carries the mini-app origin and the unlisted finding into the pipeline", async () => {
+    const r = await rig();
+    const app = miniapp(SITE, false);
+    const pending = r.connections.request(app, { kind: "connect", namespace: "lightning" });
+    await vi.waitFor(() => {
+      expect(r.connections.pending()).toHaveLength(1);
+    });
+    await r.connections.approveConnection(firstPendingId(r), {
+      accounts: [],
+      network: "",
+      lightning: { policy: { balance: false } },
+    });
+    await pending;
+    const webln = new WeblnHandler({
+      connections: r.connections,
+      requests: r.requests,
+      now: () => 1000,
+      lightning: {
+        spark: {
+          accountBalance: () => 42000,
+          paymentStatus: async () => Promise.reject(new Error("no payment in this test")),
+        },
+        network: "mainnet",
+        alias: "qntx-test",
+        maxFee: () => 10,
+      },
+      sleep: async () => {
+        await Promise.resolve();
+      },
+    });
+    void webln
+      .handle(app, { method: "makeInvoice", params: { amount: 1000 } })
+      .catch(() => undefined);
+    await vi.waitFor(() => {
+      expect(Object.values(r.requests.getState().requests)).toHaveLength(1);
+    });
+    const [invoice] = Object.values(r.requests.getState().requests);
+    expect(invoice?.origin).toStrictEqual(app);
+    expect(riskCodes(invoice?.risk)).toContain("miniapp-unlisted");
+    await r.destroy();
+  });
+
+  it("a sign log entry round-trips a mini-app origin", async () => {
+    const r = await rig();
+    const app = miniapp(SITE, false, "Example Inc");
+    await connectMiniapp(r, app);
+    const address = await r.addressAt(0);
+    const signature = r.handler.handle(app, {
+      method: "personal_sign",
+      params: [`0x${Buffer.from("hello miniapp").toString("hex")}`, address],
+    });
+    await vi.waitFor(() => {
+      expect(Object.values(r.requests.getState().requests)).toHaveLength(1);
+    });
+    const [pending] = Object.values(r.requests.getState().requests);
+    await r.requests.approve(firstRequestId(r), "evm-sign", approval(pending, VERIFY));
+    await signature;
+    await vi.waitFor(async () => {
+      await expect(r.requests.signLog()).resolves.toHaveLength(1);
+    });
+    const [entry] = await r.requests.signLog();
+    expect(entry?.origin).toStrictEqual(app);
+    await r.destroy();
+  });
+
+  it("a persisted session whose mini-app origin is malformed is skipped at init", async () => {
+    const r = await rig();
+    const app = miniapp(SITE);
+    await connectMiniapp(r, app);
+    expect(r.connections.session(miniAppKey(SITE))).toBeDefined();
+    const collection = r.backing.collections.get("connections");
+    expect(collection?.size).toBe(1);
+    const stored = firstStoredRow(r);
+
+    const rewrite = async (origin: Record<string, unknown>): Promise<ConnectionController> => {
+      collection?.clear();
+      collection?.set(stored.id, new TextEncoder().encode(JSON.stringify({ ...stored, origin })));
+      const reopened = new ConnectionController(r.connectionOptions);
+      await reopened.init();
+      return reopened;
+    };
+
+    /* A session key that is not miniAppKey(url) is skipped. */
+    const wrongKey = await rewrite({ ...app, origin: "miniapp:https://evil.example" });
+    expect(wrongKey.session(miniAppKey(SITE))).toBeUndefined();
+    /* An extra key on the origin object is skipped. */
+    const extraKey = await rewrite({ ...app, network: MAINNET });
+    expect(extraKey.session(miniAppKey(SITE))).toBeUndefined();
+    /* An unsafe developer string is skipped. */
+    const unsafe = await rewrite({ ...app, developer: "evil\u200Ename" });
+    expect(unsafe.session(miniAppKey(SITE))).toBeUndefined();
+    /* The well-formed origin survives. */
+    const good = await rewrite({ ...app });
+    expect(good.session(miniAppKey(SITE))).toBeDefined();
     await r.destroy();
   });
 });

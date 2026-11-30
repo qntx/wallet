@@ -841,7 +841,7 @@ const upstreamResponder = (
       for (const c of batch.calls) {
         record(`rpc:${c.method}`);
       }
-      const solana = url.hostname.includes("solana");
+      const solana = url.hostname.includes("solana") || url.pathname.split("/").includes("solana");
       return rpcReply(batch, (m, p) => (solana ? solanaCall(model, m, p) : evmCall(model, m, p)));
     }
     // TRON node + indexer.

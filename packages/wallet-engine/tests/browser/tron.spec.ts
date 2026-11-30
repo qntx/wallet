@@ -373,16 +373,22 @@ async function engineRig() {
     connections,
     requests,
     now: () => 1000,
-    spark: {
-      accountBalance: () => 42000,
-      paymentStatus: async () => {
-        await Promise.resolve();
-        return { status: "succeeded", outcome: "succeeded", preimage: new Uint8Array(32).fill(1) };
+    lightning: {
+      spark: {
+        accountBalance: () => 42000,
+        paymentStatus: async () => {
+          await Promise.resolve();
+          return {
+            status: "succeeded",
+            outcome: "succeeded",
+            preimage: new Uint8Array(32).fill(1),
+          };
+        },
       },
+      network: "regtest",
+      alias: "qntx-test",
+      maxFee: () => 10,
     },
-    sparkNetwork: "regtest",
-    alias: "qntx-test",
-    lightningMaxFee: () => 10,
     sleep: async () => {
       await Promise.resolve();
     },

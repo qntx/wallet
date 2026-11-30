@@ -1,10 +1,3 @@
-// oxlint-disable vitest/no-conditional-in-test -- fork e2e is inherently conditional
-/**
- * Manual 0x fork check — NOT run in CI. `ENGINE_E2E_FORK_RPC=<mainnet rpc>` plus
- * `ZEROX_API_KEY=<key>` runs anvil on a mainnet fork and a local gateway holding the real 0x key,
- * then drives quote → prepare → approve for a native sell and an ERC-20 sell through the request
- * pipeline. The key never touches a file or a log line.
- */
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
@@ -23,6 +16,14 @@ import type { Limiters } from "../../../apps/gateway/src/limits.ts";
 import type { RiskStore } from "../../../apps/gateway/src/risk/phishing.ts";
 import type { EdgeCache } from "../../../apps/gateway/src/types.ts";
 import { createWalletEngine } from "../src/engine.ts";
+// oxlint-disable vitest/no-conditional-in-test -- fork e2e is inherently conditional
+/**
+ * Manual 0x fork check — NOT run in CI. `ENGINE_E2E_FORK_RPC=<mainnet rpc>` plus
+ * `ZEROX_API_KEY=<key>` runs anvil on a mainnet fork and a local gateway holding the real 0x key,
+ * then drives quote → prepare → approve for a native sell and an ERC-20 sell through the request
+ * pipeline. The key never touches a file or a log line.
+ */
+import { createSparkModule } from "../src/spark/module.ts";
 import { createMemoryEngineStore, createMemoryPublicStore } from "../src/store/memory.ts";
 import type { ZeroExSwapQuote } from "../src/swaps/index.ts";
 import { approval } from "./approval.ts";
@@ -133,6 +134,12 @@ describe.skipIf(!RUN)("0x swap on a mainnet fork", () => {
             clientShare: 0.05,
             source: "https://test.invalid",
           },
+          lido: {
+            costs: { kind: "request", request: { units: 1, source: "https://test.invalid" } },
+            rate: [{ units: 1_000_000, seconds: 60 }],
+            clientShare: 0.05,
+            source: "https://test.invalid",
+          },
         },
         limiters,
         clientAddress: "optional",
@@ -140,6 +147,7 @@ describe.skipIf(!RUN)("0x swap on a mainnet fork", () => {
         risk,
         tokens: risk,
         nfts: { cache: priceCache },
+        yields: { cache: priceCache },
         prices: { cache: priceCache },
         budget: {
           take: async () => {
@@ -213,11 +221,13 @@ describe.skipIf(!RUN)("0x swap on a mainnet fork", () => {
       const engine = createWalletEngine({
         publicStore: createMemoryPublicStore(),
         verifyEvent,
-        weblnAlias: "test",
-        lightningMaxFee: () => 0,
-        depositMaxFee: () => 5000,
         wallet,
-        sparkNetwork: "regtest",
+        spark: createSparkModule({
+          network: "regtest",
+          depositMaxFee: () => 5000,
+          lightningMaxFee: () => 0,
+          weblnAlias: "test",
+        }),
         fetch: globalThis.fetch.bind(globalThis),
         random: (n) => randomBytes(n),
         now: () => Date.now(),

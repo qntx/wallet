@@ -827,6 +827,7 @@ const INTENT_SLOTS = {
   contract: "none",
   programs: "none",
   programAuthority: "none",
+  solana: "none",
   tron: "recipient",
   blind: "none",
 } satisfies Record<keyof DisplayIntent, Slot>;
@@ -1588,7 +1589,11 @@ describe("spark displays are assessed on their receiver's family", () => {
       method: "pay",
       origin: ORIGIN,
       account: SPARK_ACCOUNT,
-      option: { kind: "bitcoin", address: BTC_LOOKALIKE },
+      option: {
+        kind: "bitcoin",
+        address: BTC_LOOKALIKE,
+        network: "bip122:0f9188f13cb7b2c71f2a335e3a4fc328",
+      },
       amountSats: 10_000,
       maxFeeSats: 50,
     });

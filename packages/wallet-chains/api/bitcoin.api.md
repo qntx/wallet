@@ -265,6 +265,15 @@ type DisplayIntent = {
     };
     readonly programs?: ReadonlyArray<string>;
     readonly programAuthority?: ReadonlyArray<ProgramAuthority>;
+    readonly solana?: {
+        readonly memos: ReadonlyArray<{
+            readonly kind: "text";
+            readonly text: string;
+        } | {
+            readonly kind: "bytes";
+            readonly hex: string;
+        }>;
+    };
     readonly tron?: {
         readonly contractType: string;
         readonly expiration: number;

@@ -395,9 +395,9 @@ export const es: PromptTable = {
     tronPermission: (kind, name, threshold, keys, operations) =>
       `Permiso ${kind} "${name}": umbral ${threshold}; claves ${keys.map((k) => `${k.address} (peso ${k.weight})`).join(", ")}${operations === undefined ? "" : operations.length === 0 ? "; no permite ninguna transacción" : `; permite ${operations.join(", ")}`}`,
     tronPermissionId: (id) => `Firma con el permiso ${id} de esta cuenta`,
-    tronMemoHeading: "Memo:",
-    tronMemoData: (hex) => `Datos del memo ${hex}`,
-    tronMemoLength: (n) => `Memo de ${n} bytes`,
+    memoHeading: "Memo:",
+    memoData: (hex) => `Datos del memo ${hex}`,
+    memoLength: (n) => `Memo de ${n} bytes`,
     tronExpires: (datetime) => `Vence el ${datetime} (UTC)`,
     tronFeeLimit: (fee) =>
       `Comisión máx. ${fee} por energía; además pueden cobrarse comisiones de ancho de banda`,

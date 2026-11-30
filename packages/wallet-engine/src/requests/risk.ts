@@ -19,7 +19,7 @@ import type { PhishingStatus } from "../phishing/status.ts";
 import type { RequestCheckCode } from "./checks.ts";
 import { sameAsset } from "./simulation.ts";
 import type { SimulationOutcome } from "./simulation.ts";
-import type { WalletConnectVerify } from "./types.ts";
+import type { DappOrigin, WalletConnectVerify } from "./types.ts";
 
 /**
  * Request risk, pure. A recipient the wallet has never paid or saved is a `warning`; one that looks
@@ -27,7 +27,9 @@ import type { WalletConnectVerify } from "./types.ts";
  * shape of an address-poisoning lookalike. Both can apply to one recipient. A page the user trusts
  * despite the phishing list is a `danger`; one that could not be checked is a `warning`. A sign-in
  * over QR carries no verifiable domain at all — a `danger` the user must acknowledge, since a dApp
- * claiming a domain it does not own is refused outright.
+ * claiming a domain it does not own is refused outright. A mini-app the host's registry does not
+ * list is a `warning` on every request and connection prompt of that app — `listed: true` only
+ * removes it; there is no "verified" finding for any mini-app.
  */
 export type RiskFinding = {
   readonly code:
@@ -67,6 +69,7 @@ export type RiskFinding = {
     | "fee-limit-below-estimate"
     | "verify-mismatch"
     | "verify-threat"
+    | "miniapp-unlisted"
     | "fiat24-internal-account"
     | "fiat24-card-pull"
     | "fiat24-unlimited-approval"
@@ -102,6 +105,24 @@ export function verifyRisk(verify: WalletConnectVerify): ReadonlyArray<RiskFindi
   }
   if (verify.validation === "INVALID") {
     found.push({ code: "verify-mismatch", level: "danger" });
+  }
+  return found;
+}
+
+/**
+ * Every finding an origin carries on its own: the phishing status, a WalletConnect peer's Verify
+ * verdict, and a mini-app the host's registry does not list.
+ */
+export function originFindings(
+  origin: DappOrigin,
+  status: PhishingStatus,
+): ReadonlyArray<RiskFinding> {
+  const found: RiskFinding[] = [...originRisk(status)];
+  if (origin.kind === "walletconnect") {
+    found.push(...verifyRisk(origin.verify));
+  }
+  if (origin.kind === "miniapp" && !origin.listed) {
+    found.push({ code: "miniapp-unlisted", level: "warning" });
   }
   return found;
 }

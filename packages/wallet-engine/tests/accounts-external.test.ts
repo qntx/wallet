@@ -63,8 +63,7 @@ const tree = (
   new AccountTreeController({
     setTimer: () => () => undefined,
     wallet,
-    spark: sparkStub,
-    sparkNetwork: "regtest",
+    spark: { controller: sparkStub, network: "regtest" },
     chains: chains ?? {
       account: async () =>
         Promise.reject(new WalletError("device-required", "material lives on the device")),

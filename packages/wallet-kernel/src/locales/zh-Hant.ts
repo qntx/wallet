@@ -319,9 +319,9 @@ export const zhHant: PromptTable = {
     tronPermission: (kind, name, threshold, keys, operations) =>
       `${kind}權限「${name}」：門檻 ${threshold}；金鑰 ${keys.map((k) => `${k.address}（權重 ${k.weight}）`).join("、")}${operations === undefined ? "" : operations.length === 0 ? "；不允許任何交易" : `；允許 ${operations.join("、")}`}`,
     tronPermissionId: (id) => `以本帳戶的權限 ${id} 簽署`,
-    tronMemoHeading: "備註：",
-    tronMemoData: (hex) => `備註資料 ${hex}`,
-    tronMemoLength: (n) => `備註 ${n} 位元組`,
+    memoHeading: "備註：",
+    memoData: (hex) => `備註資料 ${hex}`,
+    memoLength: (n) => `備註 ${n} 位元組`,
     tronExpires: (datetime) => `${datetime}（UTC）後失效`,
     tronFeeLimit: (fee) => `能量費上限 ${fee}；另可能扣除頻寬費`,
     tronBandwidthFee: "可能扣除頻寬費或帳戶啟用費",

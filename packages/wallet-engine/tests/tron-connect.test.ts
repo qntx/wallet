@@ -20,6 +20,7 @@ import type { TronInstallContext } from "../src/connect/inject/tron.ts";
 import type { TronProviderState } from "../src/connect/tron.ts";
 import { TronWalletHandler } from "../src/connect/tron.ts";
 import { createWalletEngine } from "../src/engine.ts";
+import { createSparkModule } from "../src/spark/module.ts";
 import { createMemoryEngineStore, createMemoryPublicStore } from "../src/store/memory.ts";
 import { BroadcastRefusedError } from "../src/transactions/broadcast.ts";
 
@@ -604,7 +605,10 @@ describe("ConnectionController tron namespace", () => {
     });
     await connections.init();
     const grant = async (): Promise<ConnectionSession> => {
-      const pending = connections.request(ORIGIN, { kind: "connect", namespace: "tron" });
+      const pending = connections.request(
+        { kind: "browser", origin: ORIGIN },
+        { kind: "connect", namespace: "tron" },
+      );
       const [entry] = connections.pending();
       const session = await connections.approveConnection(entry!.id, {
         accounts: [],
@@ -637,7 +641,10 @@ describe("ConnectionController tron namespace", () => {
 
   test("a tron grant on a non-TRON network is invalidParams", async () => {
     const { connections } = await connectionRig();
-    void connections.request(ORIGIN, { kind: "connect", namespace: "tron" });
+    void connections.request(
+      { kind: "browser", origin: ORIGIN },
+      { kind: "connect", namespace: "tron" },
+    );
     const [entry] = connections.pending();
     await expect(
       connections.approveConnection(entry!.id, { accounts: [], network: "eip155:1" }),
@@ -793,11 +800,13 @@ describe("WalletEngine facade", () => {
     const engine = createWalletEngine({
       publicStore: createMemoryPublicStore(),
       verifyEvent,
-      weblnAlias: "test",
-      lightningMaxFee: () => 0,
-      depositMaxFee: () => 5000,
       wallet,
-      sparkNetwork: "regtest",
+      spark: createSparkModule({
+        network: "regtest",
+        depositMaxFee: () => 5000,
+        lightningMaxFee: () => 0,
+        weblnAlias: "test",
+      }),
       fetch: async () => Promise.reject(new Error("offline")),
       random: (n) => randomBytes(n),
       now: () => Date.now(),

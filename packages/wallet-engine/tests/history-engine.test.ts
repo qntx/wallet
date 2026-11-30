@@ -1,7 +1,3 @@
-/**
- * Engine wiring: `WalletEngine.history` exists, initializes with the unlock transition and clears
- * on vault lock.
- */
 import { randomBytes } from "node:crypto";
 
 import { describe, expect, it } from "vite-plus/test";
@@ -11,6 +7,11 @@ import { createNodeWallet, createSoftwarePasskey } from "@qntx/wallet-worker/nod
 
 import { createWalletEngine } from "../src/engine.ts";
 import { HistoryController } from "../src/history/controller.ts";
+/**
+ * Engine wiring: `WalletEngine.history` exists, initializes with the unlock transition and clears
+ * on vault lock.
+ */
+import { createSparkModule } from "../src/spark/module.ts";
 import { createMemoryEngineStore, createMemoryPublicStore } from "../src/store/memory.ts";
 
 const KERNEL_URL = new URL("../../wallet-worker/dist/kernel.node.js", import.meta.url);
@@ -40,11 +41,13 @@ describe("WalletEngine.history", () => {
       const engine = createWalletEngine({
         publicStore: createMemoryPublicStore(),
         verifyEvent,
-        weblnAlias: "test",
-        lightningMaxFee: () => 0,
-        depositMaxFee: () => 5000,
         wallet,
-        sparkNetwork: "regtest",
+        spark: createSparkModule({
+          network: "regtest",
+          depositMaxFee: () => 5000,
+          lightningMaxFee: () => 0,
+          weblnAlias: "test",
+        }),
         fetch: async () => Promise.reject(new Error("offline")),
         random: (n) => randomBytes(n),
         now: () => Date.now(),

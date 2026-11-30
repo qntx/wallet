@@ -382,9 +382,9 @@ export const ja: PromptTable = {
     tronPermission: (kind, name, threshold, keys, operations) =>
       `${kind}権限「${name}」：しきい値 ${threshold}、鍵 ${keys.map((k) => `${k.address}（重み ${k.weight}）`).join("、")}${operations === undefined ? "" : operations.length === 0 ? "、許可するトランザクションなし" : `、許可：${operations.join("、")}`}`,
     tronPermissionId: (id) => `このアカウントの権限 ${id} で署名`,
-    tronMemoHeading: "メモ：",
-    tronMemoData: (hex) => `メモデータ ${hex}`,
-    tronMemoLength: (n) => `${n} バイトのメモ`,
+    memoHeading: "メモ：",
+    memoData: (hex) => `メモデータ ${hex}`,
+    memoLength: (n) => `${n} バイトのメモ`,
     tronExpires: (datetime) => `${datetime}（UTC）に失効`,
     tronFeeLimit: (fee) =>
       `エネルギーの最大手数料 ${fee}。さらにバンド幅手数料がかかる場合があります`,

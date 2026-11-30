@@ -35,6 +35,8 @@ export function originBadge(origin: RequestOrigin): string {
       return origin.id;
     case "qr":
       return origin.declared ?? "scanned QR request";
+    case "miniapp":
+      return origin.url;
   }
 }
 

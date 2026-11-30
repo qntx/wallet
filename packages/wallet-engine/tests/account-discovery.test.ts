@@ -160,8 +160,7 @@ const rig = (over: Partial<Rig> = {}): Rig => {
   const ctl = new AccountTreeController({
     setTimer: () => () => undefined,
     wallet: walletStub(r.custody),
-    spark,
-    sparkNetwork: "regtest",
+    spark: { controller: spark, network: "regtest" },
     chains,
     networks,
     logger: LOGGER,
@@ -289,12 +288,14 @@ describe("discovery and the per-group sync stamp", () => {
       setTimer: () => () => undefined,
       wallet: walletStub(),
       spark: {
-        store: { subscribe: () => () => {} },
-        inspect: async () => Promise.resolve({ balanceSats: 0, used: false }),
-        setAccounts: () => {},
-        setStore: () => {},
-      } as unknown as SparkController,
-      sparkNetwork: "regtest",
+        controller: {
+          store: { subscribe: () => () => {} },
+          inspect: async () => Promise.resolve({ balanceSats: 0, used: false }),
+          setAccounts: () => {},
+          setStore: () => {},
+        } as unknown as SparkController,
+        network: "regtest",
+      },
       chains: {
         account: async () =>
           Promise.resolve({ address: "0x0000000000000000000000000000000000000000" }),

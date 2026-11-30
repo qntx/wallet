@@ -1,9 +1,3 @@
-/**
- * Host composition for `@qntx/wallet-engine/apps`: the complete Polymarket flow — engine and apps
- * creation with a Remote Builder Signing oracle, terms acknowledgement, enable (locate → deploy →
- * credentials → approvals → verify), a quoted limit order, a cancel, a live book and a revoke
- * disable. Compiled only; the engine README's Polymarket section describes the same surface.
- */
 import type { VerifyFactor, Wallet } from "@qntx/wallet";
 import type { EngineOptions, EngineStore, PublicStore, WalletEngine } from "@qntx/wallet-engine";
 import { createWalletEngine } from "@qntx/wallet-engine";
@@ -11,6 +5,13 @@ import type { AppGroup, AppsController, AppSocket } from "@qntx/wallet-engine/ap
 import { createApps } from "@qntx/wallet-engine/apps";
 import type { PolymarketBuilder, PolymarketProvider } from "@qntx/wallet-engine/apps/polymarket";
 import { polymarket } from "@qntx/wallet-engine/apps/polymarket";
+/**
+ * Host composition for `@qntx/wallet-engine/apps`: the complete Polymarket flow — engine and apps
+ * creation with a Remote Builder Signing oracle, terms acknowledgement, enable (locate → deploy →
+ * credentials → approvals → verify), a quoted limit order, a cancel, a live book and a revoke
+ * disable. Compiled only; the engine README's Polymarket section describes the same surface.
+ */
+import { createSparkModule } from "@qntx/wallet-engine/spark";
 
 const random = (n: number): Uint8Array => crypto.getRandomValues(new Uint8Array(n));
 const setTimer = (ms: number, fn: () => void): (() => void) => {
@@ -68,13 +69,15 @@ export function createHost(params: {
   const engine = createWalletEngine({
     wallet,
     verifyEvent,
-    sparkNetwork: "mainnet",
+    spark: createSparkModule({
+      network: "mainnet",
+      depositMaxFee: () => 5000,
+      lightningMaxFee: (amountSats) => Math.max(10, Math.floor(amountSats / 100)),
+      weblnAlias: "Example",
+    }),
     fetch: globalThis.fetch.bind(globalThis),
     random,
     now: () => Date.now(),
-    weblnAlias: "Example",
-    lightningMaxFee: (amountSats) => Math.max(10, Math.floor(amountSats / 100)),
-    depositMaxFee: () => 5000,
     // oxlint-disable-next-line eslint/no-console -- the example logs to the console.
     logger: { warn: (message, error) => console.warn(message, error) },
     openStore: params.openStore,

@@ -1,4 +1,3 @@
-// oxlint-disable vitest/no-conditional-in-test -- regtest orchestration and union narrowing are inherently conditional
 import { randomBytes } from "node:crypto";
 
 import { secp256k1 } from "@noble/curves/secp256k1.js";
@@ -24,6 +23,8 @@ import { createWalletEngine } from "../src/engine.ts";
 import type { EngineOptions, WalletEngine } from "../src/engine.ts";
 import { encodeExitChain } from "../src/spark/exit-chain-codec.ts";
 import { SPARK_L1_NETWORK } from "../src/spark/l1.ts";
+// oxlint-disable vitest/no-conditional-in-test -- regtest orchestration and union narrowing are inherently conditional
+import { createSparkModule } from "../src/spark/module.ts";
 import { createMemoryEngineStore, createMemoryPublicStore } from "../src/store/memory.ts";
 import { approval } from "./approval.ts";
 import {
@@ -236,11 +237,13 @@ const createEngine = (
   createWalletEngine({
     publicStore: createMemoryPublicStore(),
     verifyEvent,
-    weblnAlias: "test",
-    lightningMaxFee: () => 0,
-    depositMaxFee: () => 5000,
     wallet,
-    sparkNetwork: "regtest",
+    spark: createSparkModule({
+      network: "regtest",
+      depositMaxFee: () => 5000,
+      lightningMaxFee: () => 0,
+      weblnAlias: "test",
+    }),
     fetch: localOnlyFetch(base, packages),
     random: (length) => randomBytes(length),
     now: () => Date.now(),
