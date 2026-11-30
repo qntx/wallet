@@ -10,7 +10,7 @@ import {
 } from "cockatiel";
 
 import { GatewayHttpError } from "../middleware/errors.ts";
-import type { ProviderBudget, ResolvedProvider, UpstreamRequest } from "../types.ts";
+import type { ProviderBudget, ResolvedProvider, Send } from "../types.ts";
 import { ResponseTooLarge, readCapped } from "./body.ts";
 
 export const UPSTREAM_TIMEOUT_MS = 10_000;
@@ -83,29 +83,6 @@ class ProviderOutage extends Error {
     this.refused = refused;
   }
 }
-
-/** A provider's answer to one request, for the attempt to interpret. */
-export type UpstreamResponse = {
-  readonly status: number;
-  readonly ok: boolean;
-  readonly headers: Headers;
-  /**
-   * The body as text: over `maxBytes` throws {@link ResponseTooLarge} (the request's own answer), a
-   * read that breaks mid-body is a transport outage.
-   */
-  readonly text: (maxBytes: number) => Promise<string>;
-  /** The raw body for pass-through; the caller bounds it. */
-  // oxlint-disable-next-line typescript/no-restricted-types -- fetch's own shape: null when bodiless
-  readonly body: ReadableStream<Uint8Array> | null;
-};
-
-/**
- * Sends one request to the attempt's provider. Every status below 500 except 429 comes back for the
- * attempt to interpret; transport errors and 5xx throw the outage the breaker counts, while a 429
- * throws a refusal that parks the account and a parked account or a spent budget throws without a
- * byte being sent.
- */
-export type Send = (request: UpstreamRequest) => Promise<UpstreamResponse>;
 
 export type Forwarded<T> = { readonly value: T; readonly providerId: string };
 

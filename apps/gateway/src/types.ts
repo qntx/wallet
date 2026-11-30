@@ -1,3 +1,9 @@
+import type {
+  NetworkInfo,
+  RiskScanRequest,
+  RiskScanResponse,
+} from "@qntx/wallet-engine/gateway/contract";
+
 import type { CostModel } from "./budget/costs.ts";
 import type { Account } from "./config/accounts.ts";
 import type { Limiters } from "./limits.ts";
@@ -35,6 +41,51 @@ export type UpstreamProvider = {
 
 /** Request headers authenticating one provider account, resolved per request. */
 export type UpstreamAuth = () => Promise<Readonly<Record<string, string>>>;
+
+/** A provider's answer to one request, for the attempt to interpret. */
+export type UpstreamResponse = {
+  readonly status: number;
+  readonly ok: boolean;
+  readonly headers: Headers;
+  /**
+   * The body as text: over `maxBytes` throws {@link ResponseTooLarge} (the request's own answer), a
+   * read that breaks mid-body is a transport outage.
+   */
+  readonly text: (maxBytes: number) => Promise<string>;
+  /** The raw body for pass-through; the caller bounds it. */
+  // oxlint-disable-next-line typescript/no-restricted-types -- fetch's own shape: null when bodiless
+  readonly body: ReadableStream<Uint8Array> | null;
+};
+
+/**
+ * Sends one request to the attempt's provider. Every status below 500 except 429 comes back for the
+ * attempt to interpret; transport errors and 5xx throw the outage the breaker counts, while a 429
+ * throws a refusal that parks the account and a parked account or a spent budget throws without a
+ * byte being sent.
+ */
+export type Send = (request: UpstreamRequest) => Promise<UpstreamResponse>;
+
+/** The slice of a resolved network a risk scanner judges coverage on and scans for. */
+export type ScannerNetwork = {
+  readonly id: string;
+  readonly family: NetworkInfo["family"];
+};
+
+/**
+ * A transaction risk-scanning vendor. `covers` decides coverage per network; `scan` returns the
+ * normalized findings of the contract's closed enum. Failures are `ProviderFailure`s — a vendor's
+ * refusal or junk is never a dead provider, so nothing here probes or counts against the breaker;
+ * 5xx and transport stay outages through `send` itself.
+ */
+export type RiskScanner = {
+  readonly provider: ResolvedProvider;
+  readonly covers: (network: ScannerNetwork) => boolean;
+  readonly scan: (
+    send: Send,
+    network: ScannerNetwork,
+    request: RiskScanRequest,
+  ) => Promise<RiskScanResponse["findings"]>;
+};
 
 /** A provider whose auth name and billing account were resolved at construction. */
 export type ResolvedProvider = Omit<UpstreamProvider, "auth"> & {
@@ -77,9 +128,10 @@ export type ProviderBudget = {
 };
 
 /**
- * A read-path cache shared by every client: keys never carry client identity. `get` answers
- * `undefined` on a miss; entries live at most `ttlSeconds` (the reader also checks the embedded
- * expiry, so a store that keeps entries longer cannot serve them stale).
+ * A read-path cache. `get` answers `undefined` on a miss; entries live at most `ttlSeconds` (the
+ * reader also checks the embedded expiry, so a store that keeps entries longer cannot serve them
+ * stale). Whether keys may carry client identity is the route's decision: shared read-path caches
+ * never do; the risk-scan verdict cache is per client by design.
  */
 export type EdgeCache = {
   readonly get: (key: string) => Promise<string | undefined>;
@@ -148,6 +200,14 @@ export type GatewayOptions = {
   /** NFT reads: the shared per-route cache of upstream answers. */
   readonly nfts: {
     readonly cache: EdgeCache;
+  };
+  /**
+   * Transaction risk scan: the per-client verdict cache and the configured scanners. Empty scanners
+   * — no vendor key — make the route answer `unsupported` without an upstream call.
+   */
+  readonly riskScan: {
+    readonly cache: EdgeCache;
+    readonly scanners: ReadonlyArray<RiskScanner>;
   };
   /** Yield reads: the shared edge cache of upstream answers. */
   readonly yields: {

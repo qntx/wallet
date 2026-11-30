@@ -622,6 +622,19 @@ pins. The response to a compromised release is in
   page's main thread because WebAuthn is main-thread only. The Web wallet
   resists passive leaks, not active in-page script — reports needing that
   attacker are in scope only where they defeat the Worker boundary.
+- **Optional transaction risk scan:** `EngineOptions.gateway.riskScan` is off
+  by default. Enabling it sends each scannable transaction's minimum public
+  content — EVM `from`/`to`/`value`/`data`, or Solana's fee payer and
+  zero-signature wire — through the gateway to the scan vendor before the
+  prompt. The vendor receives no typed data, message signatures, page origin,
+  client id or forwarded IP, and EVM nonce/gas/fee fields are outside the scan
+  subject; a Solana wire necessarily carries the blockhash and compute-budget
+  instructions that are part of the exact transaction. The user's address and
+  transaction content are inherently disclosed, so hosts must enable the scan
+  only deliberately. Verdicts are display-only and add-only: they never change
+  the signed bytes or gate signing by themselves. A failed scan is a visible
+  `risk-unchecked` warning; a request the service does not cover adds no
+  finding, so the absence of a service finding is never a clean verdict.
 - **RN app lock:** leaving it off stores a `device` factor and disables
   presence enforcement for session create/open (`app-lock-required`); a
   wallet holding value-moving sessions should require the app lock.

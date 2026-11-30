@@ -32,8 +32,8 @@ import { nftCost } from "../budget/costs.ts";
 import type { NftMethod } from "../budget/costs.ts";
 import { GatewayHttpError } from "../middleware/errors.ts";
 import type { ResolvedNetwork } from "../middleware/network.ts";
-import type { ResolvedProvider } from "../types.ts";
-import type { Forwarded, Forwarder, Meter, Send, UpstreamResponse } from "./forward.ts";
+import type { ResolvedProvider, Send, UpstreamResponse } from "../types.ts";
+import type { Forwarded, Forwarder, Meter } from "./forward.ts";
 import { ProviderFailure, REFUSED_STATUSES, REQUEST_ERROR_STATUSES } from "./forward.ts";
 import { plainDecimal } from "./prices.ts";
 

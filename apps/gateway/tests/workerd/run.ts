@@ -53,6 +53,7 @@ const GROUPS: Record<string, { readonly workers: ReadonlyArray<Worker>; readonly
     s7: { workers: [WORKER_A], scale: "production" },
     pin: { workers: [WORKER_A], scale: "production" },
     push: { workers: [WORKER_A], scale: "production" },
+    risk: { workers: [WORKER_A], scale: "production" },
     s2: { workers: [WORKER_A, WORKER_B], scale: "small" },
     storm: { workers: [WORKER_A, WORKER_B], scale: "small" },
     cap: { workers: [WORKER_A, WORKER_B], scale: "cap" },
@@ -73,6 +74,7 @@ const DEFAULT_SUITE = [
   "s4",
   "pin",
   "push",
+  "risk",
 ];
 
 type Running = { readonly exited: Promise<number>; kill: () => void };

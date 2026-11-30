@@ -44,7 +44,6 @@ import {
   createTransactionMessage,
   getAddressDecoder,
   getCompiledTransactionMessageEncoder,
-  getTransactionEncoder,
   getU64Decoder,
   setTransactionMessageFeePayer,
   setTransactionMessageLifetimeUsingBlockhash,
@@ -63,6 +62,7 @@ import {
 import type { SolanaRpc } from "../networks/controller.ts";
 import { boundedSimulation } from "../requests/simulation.ts";
 import type { AssetChange, SimulationOutcome } from "../requests/simulation.ts";
+import { finalizeSolanaWire, unsignedSolanaWire } from "./solana-wire.ts";
 
 /** Token-2022 program id — the mint's owner for extension mints. */
 export const TOKEN_2022_PROGRAM: string = PROGRAM_IDS.token2022;
@@ -446,13 +446,9 @@ export class SolanaChainAdapter {
     return [...out];
   }
 
-  /** Unsigned wire bytes: one zeroed signature per required signer, then the message. */
-  private wireBytes(messageBytes: Uint8Array): Uint8Array {
-    const { numRequiredSignatures } = parseCompiledMessage(messageBytes);
-    return this.finalize(
-      messageBytes,
-      Array.from({ length: numRequiredSignatures }, () => new Uint8Array(64)),
-    );
+  /** The unsigned wire: the message behind zeroed signature slots — what a scan may disclose. */
+  wireBytes(messageBytes: Uint8Array): Uint8Array {
+    return unsignedSolanaWire(messageBytes);
   }
 
   private async simulateUnits(rpc: SolanaRpc, messageBytes: Uint8Array): Promise<number> {
@@ -806,31 +802,9 @@ export class SolanaChainAdapter {
     return { status: "success", changes };
   }
 
-  /**
-   * Wire transaction bytes: kit's encoder lays the envelope out for the message version — legacy/v0
-   * put a sig-count shortvec and the slots first, a SIMD-0385 v1 wire is the message followed by
-   * the slots. Slots are keyed by the message's static accounts in order; object keys that look
-   * like array indices iterate in numeric order, but a base58 address is never a canonical integer
-   * key, so entry order is insertion order here.
-   */
+  /** Wire transaction bytes, laid out for the message version by the shared encoder. */
   finalize(messageBytes: Uint8Array, signatures: ReadonlyArray<Uint8Array>): Uint8Array {
-    const { staticAccounts } = parseCompiledMessage(messageBytes);
-    const slots: Record<string, Uint8Array> = {};
-    for (const [i, sig] of signatures.entries()) {
-      if (sig.length !== 64) {
-        throw new Error(`solana signature must be 64 bytes, got ${sig.length}`);
-      }
-      const account = staticAccounts[i];
-      if (account === undefined) {
-        throw new Error("solana wire has more signatures than the message has accounts");
-      }
-      slots[account] = sig;
-    }
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- kit brands the wire parts (TransactionMessageBytes/SignatureBytes); the encoder reads plain bytes
-    const tx = { messageBytes, signatures: slots } as unknown as Parameters<
-      ReturnType<typeof getTransactionEncoder>["encode"]
-    >[0];
-    return new Uint8Array(getTransactionEncoder().encode(tx));
+    return finalizeSolanaWire(messageBytes, signatures);
   }
 
   async broadcast(rpc: SolanaRpc, wireBytes: Uint8Array): Promise<string> {

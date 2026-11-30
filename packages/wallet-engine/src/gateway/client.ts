@@ -15,6 +15,7 @@ import {
   priceFamily,
   prices,
   pushSubscribe,
+  riskScan,
   rpc,
   swapQuote,
   swapQuoteSolana,
@@ -36,6 +37,7 @@ const HISTORY_PREFIX = `${routePrefix(history.path)}/`;
 const TOKENS_PREFIX = `${routePrefix(tokenList.path)}/`;
 const PRICES_PREFIX = `${routePrefix(prices.path)}/`;
 const APPROVALS_PREFIX = `${routePrefix(approvals.path)}/`;
+const RISK_SCAN_PREFIX = `${routePrefix(riskScan.path)}/`;
 const PUSH_PREFIX = `${routePrefix(pushSubscribe.path)}/`;
 /** Every `/v1/nfts/*` route puts the network last, so one lookup covers all four. */
 const NFTS_PREFIXES: ReadonlyArray<string> = [nftItems, nftItem, nftCollection, nftFloor].map(
@@ -90,6 +92,9 @@ export function gatewayScope(url: URL, basePath = ""): GatewayScope {
   }
   if (pathname.startsWith(APPROVALS_PREFIX)) {
     return networkById(pathname.slice(APPROVALS_PREFIX.length))?.family ?? "service";
+  }
+  if (pathname.startsWith(RISK_SCAN_PREFIX)) {
+    return networkById(pathname.slice(RISK_SCAN_PREFIX.length))?.family ?? "service";
   }
   const nftsPrefix = NFTS_PREFIXES.find((prefix) => pathname.startsWith(prefix));
   if (nftsPrefix !== undefined) {
