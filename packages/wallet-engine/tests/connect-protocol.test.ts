@@ -94,7 +94,8 @@ const methodArb = fc.string({
   unit: fc.integer({ min: 0x21, max: 0x7e }).map((code) => String.fromCodePoint(code)),
 });
 
-const jsonArb = fc.jsonValue();
+/* Values as they read back from JSON text — `-0` never survives the wire, so it is not generated. */
+const jsonArb = fc.json().map((text): unknown => JSON.parse(text));
 
 const requestArb: fc.Arbitrary<BridgeRequest> = fc
   .record({
