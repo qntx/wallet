@@ -136,18 +136,23 @@ const assertExitAddress = (address: string, network: SparkNetwork): void => {
   }
 };
 
-/** Catch-up sync for one pass: claim every pending transfer, then read balance and identity. */
+/** Catch-up sync: claim every pending transfer, then read balance and identity. */
 async function resync(
   client: SparkClient,
   log: (transferId: string, error: unknown) => void,
-): Promise<{ balance: number; identity: Uint8Array }> {
+): Promise<{ balance: number; identity: Uint8Array; claimFailures: number }> {
   const { failures } = await client.transfers.claimPending();
   for (const failure of failures) {
     log(failure.transferId, failure.error);
   }
   const [balance, identity] = await Promise.all([client.balance(), client.identityPublicKey()]);
-  return { balance, identity };
+  return { balance, identity, claimFailures: failures.length };
 }
+
+export const SPARK_CATCH_UP_INTERVAL_MS = 60_000;
+
+/** Capped exponential backoff shared by stream resubscription and catch-up retries. */
+export const backoffMs = (failures: number): number => Math.min(2 ** failures, 30) * 1000;
 
 /** Abortable backoff — resolves early when the signal aborts; removes its listener. */
 export async function eventsBackoff(
@@ -156,7 +161,7 @@ export async function eventsBackoff(
   setTimer: (ms: number, fn: () => void) => () => void,
 ): Promise<void> {
   await new Promise<void>((resolve) => {
-    const cancel = setTimer(Math.min(2 ** failures, 30) * 1000, () => {
+    const cancel = setTimer(backoffMs(failures), () => {
       signal.removeEventListener("abort", onAbort);
       resolve();
     });
@@ -375,39 +380,56 @@ export class SparkController extends Controller<SparkControllerState> {
     signal: AbortSignal,
     network: SparkAccountRef["network"],
   ): void {
-    // Every pass resyncs before streaming: the catch-up claim retries anything a previous
-    // pass failed on and covers events missed while disconnected — a failed claim is never
-    // lost, only deferred one pass. Any throw or a clean stream end backs off (exponential,
-    // abortable) and starts a new pass.
+    // Every pass resyncs before streaming, then again whenever the SDK reports a (re)connection:
+    // its internal resubscribe can span the gap in which a transfer became claimable. A healthy
+    // stream re-reads the balance every minute on the heartbeat cadence, and a catch-up whose
+    // per-transfer claims failed retries with capped backoff. Any throw or a clean stream end
+    // backs off (exponential, abortable) and starts a new pass.
     const loop = async (): Promise<void> => {
       let failures = 0;
       while (!signal.aborted) {
         try {
-          // Catch-up: claim pending transfers and refresh the balance snapshot. Per-transfer
-          // failures are logged, not fatal — one poisoned transfer must not fail the pass.
-          // oxlint-disable-next-line no-await-in-loop -- catch-up sync must precede streaming
-          const { balance, identity } = await resync(client, (transferId, error) => {
-            this.options.logger.warn(
-              `spark catch-up claim failed for ${transferId} (${categorize(error)})`,
+          let retries = 0;
+          const catchUp = async (): Promise<number> => {
+            // Per-transfer failures are logged, not fatal — one poisoned transfer must not fail
+            // the pass, and the retry is due on the stream cadence instead.
+            const { balance, identity, claimFailures } = await resync(
+              client,
+              (transferId, error) => {
+                this.options.logger.warn(
+                  `spark catch-up claim failed for ${transferId} (${categorize(error)})`,
+                );
+              },
             );
-          });
+            if (signal.aborted) {
+              return this.options.now() + SPARK_CATCH_UP_INTERVAL_MS;
+            }
+            this.patch(k, {
+              balanceSats: balance,
+              status: "ready",
+              identityPublicKey: [...identity].map((b) => b.toString(16).padStart(2, "0")).join(""),
+              sparkAddress: encodeSparkAddress({
+                network,
+                identityPublicKey: identity,
+              }),
+            });
+            void this.refreshRecent(k, client);
+            void this.refreshTokens(k, client);
+            // Every catch-up also asks the operator about open payments and unclaimed deposits.
+            void this.ledgers.get(k)?.reconcile();
+            void this.depositServices.get(k)?.scan();
+            if (claimFailures > 0) {
+              retries += 1;
+              return this.options.now() + backoffMs(retries);
+            }
+            retries = 0;
+            return this.options.now() + SPARK_CATCH_UP_INTERVAL_MS;
+          };
+          // oxlint-disable-next-line no-await-in-loop -- catch-up sync must precede streaming
+          let due = await catchUp();
           if (signal.aborted) {
             return;
           }
-          this.patch(k, {
-            balanceSats: balance,
-            status: "ready",
-            identityPublicKey: [...identity].map((b) => b.toString(16).padStart(2, "0")).join(""),
-            sparkAddress: encodeSparkAddress({
-              network,
-              identityPublicKey: identity,
-            }),
-          });
-          void this.refreshRecent(k, client);
-          void this.refreshTokens(k, client);
-          // Every catch-up also asks the operator about open payments and unclaimed deposits.
-          void this.ledgers.get(k)?.reconcile();
-          void this.depositServices.get(k)?.scan();
           const iterator = client.events(signal)[Symbol.asyncIterator]();
           let open = true;
           while (open) {
@@ -433,6 +455,10 @@ export class SparkController extends Controller<SparkControllerState> {
                   );
                   failures = 0;
                 }
+              }
+              if (event.type === "connected" || this.options.now() >= due) {
+                // oxlint-disable-next-line no-await-in-loop -- catch-up is serial with claims
+                due = await catchUp();
               }
             }
           }
@@ -1438,12 +1464,24 @@ export class SparkController extends Controller<SparkControllerState> {
           `no stored exit chain for leaf ${missing[0] ?? ""}`,
         );
       }
-      const tiers = await feeTiers(this.options.l1(ref.network));
+      const baseEs = this.options.l1(ref.network);
+      const reads = new Map<string, Promise<unknown>>();
+      const es = {
+        async get(path: string): Promise<unknown> {
+          let read = reads.get(path);
+          if (read === undefined) {
+            read = baseEs.get(path);
+            reads.set(path, read);
+          }
+          return read;
+        },
+        post: async (path: string, body: string): Promise<unknown> => baseEs.post(path, body),
+      };
+      const tiers = await feeTiers(es);
       const tier = tiers.find((q) => q.tier === (params?.fee ?? "normal")) ?? tiers[1];
       if (tier === undefined) {
         throw new SparkControllerError("internal", "no fee quote");
       }
-      const es = this.options.l1(ref.network);
       return Promise.all(
         chains.map(async (chain) =>
           planExitRecord(buildExitRecord(chain, this.options.now()), es, tier.satPerByte),

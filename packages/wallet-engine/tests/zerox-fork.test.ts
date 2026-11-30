@@ -134,6 +134,12 @@ describe.skipIf(!RUN)("0x swap on a mainnet fork", () => {
             clientShare: 0.05,
             source: "https://test.invalid",
           },
+          lido: {
+            costs: { kind: "request", request: { units: 1, source: "https://test.invalid" } },
+            rate: [{ units: 1_000_000, seconds: 60 }],
+            clientShare: 0.05,
+            source: "https://test.invalid",
+          },
         },
         limiters,
         clientAddress: "optional",
@@ -141,6 +147,7 @@ describe.skipIf(!RUN)("0x swap on a mainnet fork", () => {
         risk,
         tokens: risk,
         nfts: { cache: priceCache },
+        yields: { cache: priceCache },
         prices: { cache: priceCache },
         budget: {
           take: async () => {

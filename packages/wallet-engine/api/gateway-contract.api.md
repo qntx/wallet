@@ -587,6 +587,21 @@ export const jsonRpcResponse: z$1.ZodMiniUnion<readonly [z$1.ZodMiniObject<{
     }, z$1.core.$strip>;
 }, z$1.core.$strip>]>;
 
+// @public
+export const lidoYield: Endpoint<z$1.ZodMiniUndefined, z$1.ZodMiniObject<{
+    apr: z$1.ZodMiniString<string>;
+    at: z$1.ZodMiniNumber<number>;
+}, z$1.core.$strict>>;
+
+// @public (undocumented)
+export type LidoYieldResponse = z$1.infer<typeof lidoYieldResponse>;
+
+// @public
+export const lidoYieldResponse: z$1.ZodMiniObject<{
+    apr: z$1.ZodMiniString<string>;
+    at: z$1.ZodMiniNumber<number>;
+}, z$1.core.$strict>;
+
 // @public (undocumented)
 export const LOGS_ADDRESS_MAX = 20;
 
@@ -601,6 +616,9 @@ export function logsFilterViolation(params: unknown): string | undefined;
 
 // @public
 export const MAX_PRICE_ASSETS = 100;
+
+// @public
+export const MAX_PRICE_HISTORY_POINTS = 1000;
 
 // @public
 export const NATIVE_SLIP44: Readonly<Record<string, number>>;
@@ -1109,6 +1127,9 @@ export const phishingListResponse: z$1.ZodMiniDiscriminatedUnion<[z$1.ZodMiniObj
 export const PRICE_FAMILIES: readonly ["evm", "solana", "bitcoin", "tron"];
 
 // @public
+export const PRICE_HISTORY_RANGES: readonly ["1d", "1w", "1m", "1y"];
+
+// @public
 export const priceAssetFamily: (asset: string) => PriceFamily | undefined;
 
 // @public
@@ -1124,6 +1145,188 @@ export const priceFamily: z$1.ZodMiniEnum<{
     solana: "solana";
     tron: "tron";
 }>;
+
+// @public
+export const priceHistory: Endpoint<z$1.ZodMiniObject<{
+    asset: z$1.ZodMiniString<string>;
+    currency: z$1.ZodMiniEnum<{
+        aud: "aud";
+        cad: "cad";
+        chf: "chf";
+        cny: "cny";
+        eur: "eur";
+        gbp: "gbp";
+        hkd: "hkd";
+        jpy: "jpy";
+        krw: "krw";
+        sgd: "sgd";
+        usd: "usd";
+    }>;
+    range: z$1.ZodMiniEnum<{
+        "1d": "1d";
+        "1m": "1m";
+        "1w": "1w";
+        "1y": "1y";
+    }>;
+}, z$1.core.$strict>, z$1.ZodMiniUnion<readonly [z$1.ZodMiniObject<{
+    asset: z$1.ZodMiniString<string>;
+    currency: z$1.ZodMiniEnum<{
+        aud: "aud";
+        cad: "cad";
+        chf: "chf";
+        cny: "cny";
+        eur: "eur";
+        gbp: "gbp";
+        hkd: "hkd";
+        jpy: "jpy";
+        krw: "krw";
+        sgd: "sgd";
+        usd: "usd";
+    }>;
+    range: z$1.ZodMiniEnum<{
+        "1d": "1d";
+        "1m": "1m";
+        "1w": "1w";
+        "1y": "1y";
+    }>;
+    status: z$1.ZodMiniLiteral<"ok">;
+    points: z$1.ZodMiniArray<z$1.ZodMiniObject<{
+        at: z$1.ZodMiniNumber<number>;
+        price: z$1.ZodMiniString<string>;
+    }, z$1.core.$strict>>;
+}, z$1.core.$strict>, z$1.ZodMiniObject<{
+    asset: z$1.ZodMiniString<string>;
+    currency: z$1.ZodMiniEnum<{
+        aud: "aud";
+        cad: "cad";
+        chf: "chf";
+        cny: "cny";
+        eur: "eur";
+        gbp: "gbp";
+        hkd: "hkd";
+        jpy: "jpy";
+        krw: "krw";
+        sgd: "sgd";
+        usd: "usd";
+    }>;
+    range: z$1.ZodMiniEnum<{
+        "1d": "1d";
+        "1m": "1m";
+        "1w": "1w";
+        "1y": "1y";
+    }>;
+    status: z$1.ZodMiniEnum<{
+        missing: "missing";
+        unsupported: "unsupported";
+    }>;
+}, z$1.core.$strict>]>>;
+
+// @public
+export const priceHistoryPath: (family: PriceFamily) => string;
+
+// @public (undocumented)
+export type PriceHistoryRange = z$1.infer<typeof priceHistoryRange>;
+
+// @public (undocumented)
+export const priceHistoryRange: z$1.ZodMiniEnum<{
+    "1d": "1d";
+    "1m": "1m";
+    "1w": "1w";
+    "1y": "1y";
+}>;
+
+// @public (undocumented)
+export type PriceHistoryRequest = z$1.infer<typeof priceHistoryRequest>;
+
+// @public
+export const priceHistoryRequest: z$1.ZodMiniObject<{
+    asset: z$1.ZodMiniString<string>;
+    currency: z$1.ZodMiniEnum<{
+        aud: "aud";
+        cad: "cad";
+        chf: "chf";
+        cny: "cny";
+        eur: "eur";
+        gbp: "gbp";
+        hkd: "hkd";
+        jpy: "jpy";
+        krw: "krw";
+        sgd: "sgd";
+        usd: "usd";
+    }>;
+    range: z$1.ZodMiniEnum<{
+        "1d": "1d";
+        "1m": "1m";
+        "1w": "1w";
+        "1y": "1y";
+    }>;
+}, z$1.core.$strict>;
+
+// @public (undocumented)
+export type PriceHistoryResponse = z$1.infer<typeof priceHistoryResponse>;
+
+// @public
+export const priceHistoryResponse: z$1.ZodMiniUnion<readonly [z$1.ZodMiniObject<{
+    asset: z$1.ZodMiniString<string>;
+    currency: z$1.ZodMiniEnum<{
+        aud: "aud";
+        cad: "cad";
+        chf: "chf";
+        cny: "cny";
+        eur: "eur";
+        gbp: "gbp";
+        hkd: "hkd";
+        jpy: "jpy";
+        krw: "krw";
+        sgd: "sgd";
+        usd: "usd";
+    }>;
+    range: z$1.ZodMiniEnum<{
+        "1d": "1d";
+        "1m": "1m";
+        "1w": "1w";
+        "1y": "1y";
+    }>;
+    status: z$1.ZodMiniLiteral<"ok">;
+    points: z$1.ZodMiniArray<z$1.ZodMiniObject<{
+        at: z$1.ZodMiniNumber<number>;
+        price: z$1.ZodMiniString<string>;
+    }, z$1.core.$strict>>;
+}, z$1.core.$strict>, z$1.ZodMiniObject<{
+    asset: z$1.ZodMiniString<string>;
+    currency: z$1.ZodMiniEnum<{
+        aud: "aud";
+        cad: "cad";
+        chf: "chf";
+        cny: "cny";
+        eur: "eur";
+        gbp: "gbp";
+        hkd: "hkd";
+        jpy: "jpy";
+        krw: "krw";
+        sgd: "sgd";
+        usd: "usd";
+    }>;
+    range: z$1.ZodMiniEnum<{
+        "1d": "1d";
+        "1m": "1m";
+        "1w": "1w";
+        "1y": "1y";
+    }>;
+    status: z$1.ZodMiniEnum<{
+        missing: "missing";
+        unsupported: "unsupported";
+    }>;
+}, z$1.core.$strict>]>;
+
+// @public (undocumented)
+export type PricePoint = z$1.infer<typeof pricePoint>;
+
+// @public
+export const pricePoint: z$1.ZodMiniObject<{
+    at: z$1.ZodMiniNumber<number>;
+    price: z$1.ZodMiniString<string>;
+}, z$1.core.$strict>;
 
 // @public (undocumented)
 export type PriceQuote = z$1.infer<typeof priceQuote>;
@@ -1526,7 +1729,7 @@ export const SOLANA_MAINNET = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
 export const SOLANA_NETWORKS: ReadonlyArray<NetworkInfo>;
 
 // @public
-export const SOLANA_RPC_METHODS: readonly ["getAccountInfo", "getBalance", "getBlockHeight", "getBlockTime", "getEpochInfo", "getFeeForMessage", "getFirstAvailableBlock", "getGenesisHash", "getLatestBlockhash", "getMinimumBalanceForRentExemption", "getMultipleAccounts", "getRecentPrioritizationFees", "getSignatureStatuses", "getSignaturesForAddress", "getSlot", "getStakeMinimumDelegation", "getTokenAccountBalance", "getTokenAccountsByOwner", "getTokenSupply", "getTransaction", "getVersion", "getVoteAccounts", "isBlockhashValid", "sendTransaction", "simulateTransaction"];
+export const SOLANA_RPC_METHODS: readonly ["getAccountInfo", "getBalance", "getBlockHeight", "getBlockTime", "getEpochInfo", "getFeeForMessage", "getFirstAvailableBlock", "getGenesisHash", "getInflationRate", "getLatestBlockhash", "getMinimumBalanceForRentExemption", "getMultipleAccounts", "getRecentPrioritizationFees", "getSignatureStatuses", "getSignaturesForAddress", "getSlot", "getStakeMinimumDelegation", "getSupply", "getTokenAccountBalance", "getTokenAccountsByOwner", "getTokenSupply", "getTransaction", "getVersion", "getVoteAccounts", "isBlockhashValid", "sendTransaction", "simulateTransaction"];
 
 // @public
 export const solanaInstruction: z$1.ZodMiniObject<{
@@ -1546,12 +1749,12 @@ export type SolanaRpcMethod = (typeof SOLANA_RPC_METHODS)[number];
 export const solanaRpcRequest: z$1.ZodMiniUnion<readonly [z$1.ZodMiniUnion<z$1.ZodMiniObject<{
     jsonrpc: z$1.ZodMiniLiteral<"2.0">;
     id: z$1.ZodMiniUnion<readonly [z$1.ZodMiniInt, z$1.ZodMiniString<string>]>;
-    method: z$1.ZodMiniLiteral<"getAccountInfo" | "getBalance" | "getBlockHeight" | "getBlockTime" | "getEpochInfo" | "getFeeForMessage" | "getFirstAvailableBlock" | "getGenesisHash" | "getLatestBlockhash" | "getMinimumBalanceForRentExemption" | "getMultipleAccounts" | "getRecentPrioritizationFees" | "getSignatureStatuses" | "getSignaturesForAddress" | "getSlot" | "getStakeMinimumDelegation" | "getTokenAccountBalance" | "getTokenAccountsByOwner" | "getTokenSupply" | "getTransaction" | "getVersion" | "getVoteAccounts" | "isBlockhashValid" | "sendTransaction" | "simulateTransaction">;
+    method: z$1.ZodMiniLiteral<"getAccountInfo" | "getBalance" | "getBlockHeight" | "getBlockTime" | "getEpochInfo" | "getFeeForMessage" | "getFirstAvailableBlock" | "getGenesisHash" | "getInflationRate" | "getLatestBlockhash" | "getMinimumBalanceForRentExemption" | "getMultipleAccounts" | "getRecentPrioritizationFees" | "getSignatureStatuses" | "getSignaturesForAddress" | "getSlot" | "getStakeMinimumDelegation" | "getSupply" | "getTokenAccountBalance" | "getTokenAccountsByOwner" | "getTokenSupply" | "getTransaction" | "getVersion" | "getVoteAccounts" | "isBlockhashValid" | "sendTransaction" | "simulateTransaction">;
     params: z$1.ZodMiniType<unknown, unknown, z$1.core.$ZodTypeInternals<unknown, unknown>>;
 }, z$1.core.$strip>[]>, z$1.ZodMiniArray<z$1.ZodMiniUnion<z$1.ZodMiniObject<{
     jsonrpc: z$1.ZodMiniLiteral<"2.0">;
     id: z$1.ZodMiniUnion<readonly [z$1.ZodMiniInt, z$1.ZodMiniString<string>]>;
-    method: z$1.ZodMiniLiteral<"getAccountInfo" | "getBalance" | "getBlockHeight" | "getBlockTime" | "getEpochInfo" | "getFeeForMessage" | "getFirstAvailableBlock" | "getGenesisHash" | "getLatestBlockhash" | "getMinimumBalanceForRentExemption" | "getMultipleAccounts" | "getRecentPrioritizationFees" | "getSignatureStatuses" | "getSignaturesForAddress" | "getSlot" | "getStakeMinimumDelegation" | "getTokenAccountBalance" | "getTokenAccountsByOwner" | "getTokenSupply" | "getTransaction" | "getVersion" | "getVoteAccounts" | "isBlockhashValid" | "sendTransaction" | "simulateTransaction">;
+    method: z$1.ZodMiniLiteral<"getAccountInfo" | "getBalance" | "getBlockHeight" | "getBlockTime" | "getEpochInfo" | "getFeeForMessage" | "getFirstAvailableBlock" | "getGenesisHash" | "getInflationRate" | "getLatestBlockhash" | "getMinimumBalanceForRentExemption" | "getMultipleAccounts" | "getRecentPrioritizationFees" | "getSignatureStatuses" | "getSignaturesForAddress" | "getSlot" | "getStakeMinimumDelegation" | "getSupply" | "getTokenAccountBalance" | "getTokenAccountsByOwner" | "getTokenSupply" | "getTransaction" | "getVersion" | "getVoteAccounts" | "isBlockhashValid" | "sendTransaction" | "simulateTransaction">;
     params: z$1.ZodMiniType<unknown, unknown, z$1.core.$ZodTypeInternals<unknown, unknown>>;
 }, z$1.core.$strip>[]>>]>;
 
@@ -2654,6 +2857,12 @@ export const tronWitnessListResponse: z$1.ZodMiniObject<{
 
 // @public (undocumented)
 export const union: (a: HashList, b: HashList) => HashList;
+
+// @public
+export const YIELD_MAX_AGE_MS: number;
+
+// @public
+export const yieldPercent: z$1.ZodMiniString<string>;
 
 // @public
 export const ZEROX_NATIVE_TOKEN = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE";

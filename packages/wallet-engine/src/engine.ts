@@ -88,6 +88,7 @@ import { ownBitcoinTxids } from "./transactions/bitcoin.ts";
 import { TransactionController } from "./transactions/controller.ts";
 import { accountAddress } from "./transactions/route.ts";
 import type { AccountRef, DelegationStatus } from "./transactions/route.ts";
+import { fetchLidoYield, readSolanaInflation, solanaValidatorApy } from "./yields/index.ts";
 
 export type EngineOptions = {
   readonly wallet: Wallet;
@@ -184,7 +185,10 @@ export type WalletEngine = {
     | "setTokenHidden"
   >;
   /** Spot prices of the held assets — display-only; nothing that builds or signs reads them. */
-  readonly prices: HostController<PricesController, "setVisible" | "setCurrency" | "refresh">;
+  readonly prices: HostController<
+    PricesController,
+    "setVisible" | "setCurrency" | "refresh" | "history"
+  >;
   /**
    * Fiat valuation of the balances already in state, at the current quotes — exact decimals,
    * display-only. `group` covers the group's EVM and Solana addresses on every enabled network, its
@@ -1374,11 +1378,36 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
     staking: {
       positions: async (account, network) =>
         stakePositions(networks.solanaRpc(network), await solanaAddressOf(account, network)),
-      validators: async (network) => stakeValidators(networks.solanaRpc(network)),
+      validators: async (network) => {
+        const rpc = networks.solanaRpc(network);
+        const [stakes, inflation] = await Promise.all([
+          stakeValidators(rpc),
+          readSolanaInflation(rpc, options.now),
+        ]);
+        // oxlint-disable-next-line oxc/no-map-spread -- validator rows stay immutable; attach copy-on-write
+        return stakes.validators.map((validator) => {
+          const apy =
+            inflation === undefined
+              ? undefined
+              : solanaValidatorApy(inflation, Number(stakes.totalStake), validator.commissionBps);
+          return apy === undefined ? validator : { ...validator, apy };
+        });
+      },
     },
     lido: {
-      position: async (account) =>
-        lidoPosition(networks.client("eip155:1"), await evmAddressOf(account, "eip155:1")),
+      position: async (account) => {
+        const [position, apr] = await Promise.all([
+          lidoPosition(networks.client("eip155:1"), await evmAddressOf(account, "eip155:1")),
+          fetchLidoYield({
+            gateway,
+            fetch: options.fetch,
+            setTimer,
+            now: options.now,
+            logger: options.logger,
+          }),
+        ]);
+        return apr === undefined ? position : { ...position, apr };
+      },
     },
     phishing,
     unsubscribe: () => {

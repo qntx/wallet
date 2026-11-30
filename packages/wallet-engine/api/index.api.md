@@ -1152,6 +1152,12 @@ type DiscoveryNetworks = {
 // @public (undocumented)
 export type DisplayIntent = ReturnType<typeof decodeEvm>;
 
+// @public
+export type DisplayYield = {
+    readonly percent: string;
+    readonly at: number;
+};
+
 // @public (undocumented)
 export type Eip1193Event = {
     readonly name: "connect";
@@ -1557,6 +1563,7 @@ export type JupiterSwapQuote = {
 export type LidoPosition = {
     readonly stETH: bigint;
     readonly requests: ReadonlyArray<LidoWithdrawalRequest>;
+    readonly apr?: DisplayYield;
 };
 
 // @public (undocumented)
@@ -2481,6 +2488,29 @@ export type PrepareZapParams = {
 export const PRICE_STALE_MS: number;
 
 // @public (undocumented)
+export type PriceHistory = {
+    readonly kind: "points";
+    readonly points: ReadonlyArray<{
+        readonly at: number;
+        readonly price: string;
+    }>;
+} | {
+    readonly kind: "unavailable";
+    readonly reason: "unsupported" | "unpriced" | PricesFailure;
+};
+
+// @public (undocumented)
+type PriceHistoryRange = z$1.infer<typeof priceHistoryRange>;
+
+// @public (undocumented)
+const priceHistoryRange: z$1.ZodMiniEnum<{
+    "1d": "1d";
+    "1m": "1m";
+    "1w": "1w";
+    "1y": "1y";
+}>;
+
+// @public (undocumented)
 export type PriceQuoteState = {
     readonly price: string;
     readonly change24h: string | null;
@@ -2495,6 +2525,11 @@ export class PricesController extends Controller<PricesState> {
     constructor(options: PricesControllerOptions);
     // (undocumented)
     destroy(): Promise<void>;
+    history(params: {
+        readonly asset: string;
+        readonly currency: FiatCurrency;
+        readonly range: PriceHistoryRange;
+    }): Promise<PriceHistory>;
     // (undocumented)
     init(): Promise<void>;
     // (undocumented)
@@ -3562,6 +3597,8 @@ export type StakeValidator = {
     readonly node: string;
     readonly commission: number;
     readonly activatedStake: bigint;
+    readonly commissionBps: number;
+    readonly apy?: DisplayYield;
 };
 
 // @public
@@ -4368,7 +4405,7 @@ export type WalletConnectVerify = {
 export type WalletEngine = {
     readonly networks: HostController<NetworkController, "endpoints" | "info" | "enabled" | "client" | "independentClient" | "solanaRpc" | "esplora" | "addRpc">;
     readonly assets: HostController<AssetsController, "setVisible" | "refresh" | "refreshBitcoinGroup" | "isTracked" | "tokenMetadata" | "addToken" | "setTokenHidden">;
-    readonly prices: HostController<PricesController, "setVisible" | "setCurrency" | "refresh">;
+    readonly prices: HostController<PricesController, "setVisible" | "setCurrency" | "refresh" | "history">;
     readonly portfolio: {
         readonly group: (group: {
             readonly walletId: string;

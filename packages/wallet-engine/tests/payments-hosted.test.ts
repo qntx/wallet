@@ -31,6 +31,9 @@ import {
   VERIFY,
   createHostedEngine,
   createHostedWallet,
+  returnSpark,
+  esploraTraffic,
+  bestEffort,
   funderClient,
   hostedFetch,
   lightningAddressFetch,
@@ -39,7 +42,6 @@ import {
   sparkKey,
   sparkRef,
   sweepClient,
-  sweepEngineAccount,
   until,
   waitForTreeReady,
 } from "./spark-hosted-support.ts";
@@ -277,10 +279,24 @@ describe.skipIf(!HOSTED)("hosted payments e2e", () => {
         ).resolves.toBe(true);
         expect(approvals).toHaveLength(approvalsBefore);
       } finally {
-        await sweepEngineAccount(engine, refA, funderIdentity);
-        await sweepEngineAccount(engine, refB, funderIdentity);
-        await sweepClient(serverClient, funderIdentity);
-        await sweepClient(withdrawPayerClient, funderIdentity);
+        await bestEffort("return group 0 spark", async () =>
+          returnSpark(wallet, refA, funderIdentity),
+        );
+        await bestEffort("return group 1 spark", async () =>
+          returnSpark(wallet, refB, funderIdentity),
+        );
+        await bestEffort("sweep lightning-address server", async () =>
+          sweepClient(serverClient, funderIdentity),
+        );
+        await bestEffort("sweep withdraw payer", async () =>
+          sweepClient(withdrawPayerClient, funderIdentity),
+        );
+        console.log("esplora traffic:", esploraTraffic());
+        await bestEffort("engine unsubscribe", () => engine.unsubscribe());
+        await bestEffort("funder close", () => funder.close());
+        await bestEffort("lightning-address server close", () => serverClient.close());
+        await bestEffort("withdraw payer close", () => withdrawPayerClient.close());
+        await bestEffort("wallet destroy", async () => wallet.destroy());
       }
     },
     10 * 60_000,

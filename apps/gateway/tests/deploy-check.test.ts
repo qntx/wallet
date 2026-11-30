@@ -17,6 +17,7 @@ import {
   workerNotFound,
 } from "../scripts/deploy-check.ts";
 import { parseJsonc } from "../scripts/jsonc.ts";
+import { CORS_ORIGINS, corsProblems } from "../src/config/cors.ts";
 
 describe("parseSecretNames", () => {
   it("reads the secret list's name rows", () => {
@@ -483,5 +484,44 @@ describe("tokenProblem", () => {
 
   it("reports a non-object body", () => {
     expect(tokenProblem(200, "not json")).toContain("200");
+  });
+});
+
+describe("corsProblems", () => {
+  it("accepts the committed staging and production origins", () => {
+    expect(corsProblems("staging", CORS_ORIGINS.staging)).toStrictEqual([]);
+    expect(corsProblems("production", CORS_ORIGINS.production)).toStrictEqual([]);
+  });
+
+  it.each([
+    ["*", ["*"]],
+    ["a wildcard host", ["https://*.meowl.xyz"]],
+    ["http", ["http://meowl.xyz"]],
+    ["a trailing slash", ["https://meowl.xyz/"]],
+    ["a path", ["https://meowl.xyz/app"]],
+    ["an uppercase host", ["https://MEOWL.XYZ"]],
+    ["userinfo", ["https://user@meowl.xyz"]],
+    ["localhost", ["https://localhost"]],
+    ["an IPv4 literal", ["https://127.0.0.1"]],
+    ["an IPv6 literal", ["https://[::1]"]],
+  ])("rejects %s in production", (_name, origins) => {
+    expect(corsProblems("production", origins)).not.toStrictEqual([]);
+  });
+
+  it("rejects an empty production list", () => {
+    expect(corsProblems("production", [])).toStrictEqual([
+      "production CORS origins must not be empty",
+    ]);
+  });
+
+  it("accepts localhost http development servers in staging", () => {
+    expect(corsProblems("staging", ["http://localhost:5173"])).toStrictEqual([]);
+    expect(corsProblems("staging", ["http://localhost:8081"])).toStrictEqual([]);
+    expect(corsProblems("staging", ["http://127.0.0.1:5173"])).toStrictEqual([]);
+    expect(corsProblems("staging", ["https://meowl.xyz"])).toStrictEqual([]);
+  });
+
+  it("rejects non-localhost http in staging", () => {
+    expect(corsProblems("staging", ["http://meowl.xyz"])).not.toStrictEqual([]);
   });
 });

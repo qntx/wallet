@@ -4,6 +4,8 @@ import { readContract } from "viem/actions";
 
 import { LIDO_QUEUE, LIDO_STETH } from "@qntx/wallet-chains/evm";
 
+import type { DisplayYield } from "../yields/index.ts";
+
 export const LIDO_QUEUE_ABI = parseAbi([
   "function isPaused() view returns (bool)",
   "function getLastCheckpointIndex() view returns (uint256)",
@@ -37,6 +39,7 @@ export type LidoWithdrawalRequest = {
 export type LidoPosition = {
   readonly stETH: bigint;
   readonly requests: ReadonlyArray<LidoWithdrawalRequest>;
+  readonly apr?: DisplayYield;
 };
 
 /**

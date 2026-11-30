@@ -31,10 +31,18 @@ import {
   percentChange,
   priceAssetFamily,
   priceAssetId,
+  priceHistory,
+  priceHistoryPath,
+  priceHistoryRequest,
   prices,
   pricesPath,
 } from "../gateway/contract/index.ts";
-import type { FiatCurrency, PriceFamily, PricesResponse } from "../gateway/contract/index.ts";
+import type {
+  FiatCurrency,
+  PriceFamily,
+  PriceHistoryRange,
+  PricesResponse,
+} from "../gateway/contract/index.ts";
 import { readJson } from "../store/json.ts";
 import type { EngineStore } from "../store/port.ts";
 import { repeat, timeoutSignal } from "../timer.ts";
@@ -54,6 +62,16 @@ export type PriceQuoteState = {
 
 /** Why the last fetch failed: no gateway configured, it failed or refused, or it answered junk. */
 export type PricesFailure = "no-gateway" | "unavailable" | "rate-limited" | "invalid-response";
+
+export type PriceHistory =
+  | {
+      readonly kind: "points";
+      readonly points: ReadonlyArray<{ readonly at: number; readonly price: string }>;
+    }
+  | {
+      readonly kind: "unavailable";
+      readonly reason: "unsupported" | "unpriced" | PricesFailure;
+    };
 
 export type PricesState = {
   readonly currency: FiatCurrency;
@@ -215,6 +233,74 @@ export class PricesController extends Controller<PricesState> {
     this.update(() => emptyState(currency));
     await this.persist();
     await this.refresh();
+  }
+
+  /** One asset's price series through the gateway, stateless and display-only. */
+  async history(params: {
+    readonly asset: string;
+    readonly currency: FiatCurrency;
+    readonly range: PriceHistoryRange;
+  }): Promise<PriceHistory> {
+    const request = parseWith(priceHistoryRequest, params);
+    const family = request === undefined ? undefined : priceAssetFamily(request.asset);
+    if (request === undefined || family === undefined) {
+      return { kind: "unavailable", reason: "unsupported" };
+    }
+    const { gateway } = this.options;
+    if (gateway === undefined) {
+      return { kind: "unavailable", reason: "no-gateway" };
+    }
+    const bound = timeoutSignal(FETCH_TIMEOUT_MS, this.options.setTimer);
+    this.aborts.add(bound.abort);
+    try {
+      const response = await this.fetchGateway(
+        `${gateway.url.replace(/\/+$/, "")}${priceHistoryPath(family)}`,
+        {
+          method: priceHistory.method,
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(request),
+          signal: bound.signal,
+        },
+      );
+      if (response.status === 429) {
+        return { kind: "unavailable", reason: "rate-limited" };
+      }
+      if (!response.ok) {
+        return { kind: "unavailable", reason: "unavailable" };
+      }
+      let raw: unknown;
+      try {
+        raw = await response.json();
+      } catch {
+        return { kind: "unavailable", reason: "invalid-response" };
+      }
+      const answer = parseWith(priceHistory.response, raw);
+      if (
+        answer === undefined ||
+        answer.asset !== request.asset ||
+        answer.currency !== request.currency ||
+        answer.range !== request.range
+      ) {
+        return { kind: "unavailable", reason: "invalid-response" };
+      }
+      if (answer.status !== "ok") {
+        return {
+          kind: "unavailable",
+          reason: answer.status === "unsupported" ? "unsupported" : "unpriced",
+        };
+      }
+      const last = answer.points.at(-1)?.at;
+      if (last === undefined || last > this.options.now() + 5 * 60 * 1000) {
+        return { kind: "unavailable", reason: "invalid-response" };
+      }
+      return { kind: "points", points: answer.points };
+    } catch (error) {
+      this.options.logger.warn("price history request failed", error);
+      return { kind: "unavailable", reason: "unavailable" };
+    } finally {
+      bound.cancel();
+      this.aborts.delete(bound.abort);
+    }
   }
 
   /** Fetches quotes for every held asset; resolves once the state reflects the answer. */
