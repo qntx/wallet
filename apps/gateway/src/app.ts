@@ -17,8 +17,17 @@ import { requestLog } from "./middleware/request-log.ts";
 import { ACROSS_PROVIDER } from "./providers/across.ts";
 import { createForwarder } from "./providers/forward.ts";
 import { JUPITER_PROVIDER } from "./providers/jupiter.ts";
-import { COINGECKO_API, coingeckoSource } from "./providers/prices-coingecko.ts";
-import { DEFILLAMA_API, defillamaSource } from "./providers/prices-defillama.ts";
+import {
+  COINGECKO_API,
+  coingeckoHistorySource,
+  coingeckoSource,
+} from "./providers/prices-coingecko.ts";
+import {
+  DEFILLAMA_API,
+  defillamaHistorySource,
+  defillamaSource,
+} from "./providers/prices-defillama.ts";
+import { LIDO_PROVIDER } from "./providers/yields-lido.ts";
 import { ZEROX_PROVIDER } from "./providers/zerox.ts";
 import { approvalsRoutes } from "./routes/approvals.ts";
 import { eligibilityRoutes } from "./routes/eligibility.ts";
@@ -35,6 +44,7 @@ import { riskRoutes } from "./routes/risk.ts";
 import { rpcRoutes } from "./routes/rpc.ts";
 import { tokensRoutes } from "./routes/tokens.ts";
 import { tronRoutes } from "./routes/tron.ts";
+import { yieldsRoutes } from "./routes/yields.ts";
 import type { GatewayOptions, ResolvedProvider } from "./types.ts";
 
 export type { GatewayOptions } from "./types.ts";
@@ -75,6 +85,7 @@ export function createGateway(
     ...(options.now === undefined ? {} : { now: options.now }),
   });
   const deps = { forwarder, served };
+  const priceClock = options.now ?? (() => Date.now());
   const allowedOrigins = new Set(options.corsOrigins);
 
   const app = new Hono<{ Variables: ClientIdVariables & RateLimitVariables }>();
@@ -118,6 +129,16 @@ export function createGateway(
       },
     }),
   );
+  app.route(
+    "/",
+    yieldsRoutes({
+      forwarder,
+      provider: priced(LIDO_PROVIDER),
+      cache: options.yields.cache,
+      now: priceClock,
+      log,
+    }),
+  );
   app.route("/", riskRoutes(options.risk));
   app.route("/", pushRoutes(options.push));
   app.route("/", hooksRoutes(options.push, log));
@@ -125,32 +146,50 @@ export function createGateway(
     "/",
     tokensRoutes({ served, store: options.tokens, tokenNetworks: options.tokenNetworks }),
   );
+  const coingeckoKey = options.prices.coingecko?.apiKey;
+  const coingecko =
+    coingeckoKey === undefined
+      ? undefined
+      : {
+          apiKey: coingeckoKey,
+          provider: {
+            ...priced({ id: "coingecko", url: COINGECKO_API }),
+            probe: {
+              url: `${COINGECKO_API}/ping`,
+              headers: { "x-cg-pro-api-key": coingeckoKey },
+              cost: 1,
+            },
+          },
+        };
+  const defillama = priced({ id: "defillama", url: DEFILLAMA_API });
   app.route(
     "/",
-    pricesRoutes({
-      forwarder,
-      cache: options.prices.cache,
-      sources: [
-        ...(options.prices.coingecko === undefined
-          ? []
-          : [
-              coingeckoSource(
-                {
-                  ...priced({ id: "coingecko", url: COINGECKO_API }),
-                  probe: {
-                    url: `${COINGECKO_API}/ping`,
-                    headers: { "x-cg-pro-api-key": options.prices.coingecko.apiKey },
-                    cost: 1,
-                  },
-                },
-                options.prices.coingecko.apiKey,
-              ),
-            ]),
-        defillamaSource(priced({ id: "defillama", url: DEFILLAMA_API })),
-      ],
-      now: options.now ?? (() => Date.now()),
-      log,
-    }),
+    pricesRoutes(
+      {
+        forwarder,
+        cache: options.prices.cache,
+        sources: [
+          ...(coingecko === undefined
+            ? []
+            : [coingeckoSource(coingecko.provider, coingecko.apiKey)]),
+          defillamaSource(defillama),
+        ],
+        now: priceClock,
+        log,
+      },
+      {
+        forwarder,
+        cache: options.prices.cache,
+        sources: [
+          ...(coingecko === undefined
+            ? []
+            : [coingeckoHistorySource(coingecko.provider, coingecko.apiKey)]),
+          defillamaHistorySource(defillama),
+        ],
+        now: priceClock,
+        log,
+      },
+    ),
   );
   app.onError(mapError(log));
   app.notFound(notFound);

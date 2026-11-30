@@ -1,11 +1,15 @@
 import * as z from "zod/mini";
 
 import { parseWith } from "@qntx/wallet-engine/gateway/contract";
+import type { FiatCurrency, PriceHistoryRange } from "@qntx/wallet-engine/gateway/contract";
 
 import { requestCost } from "../budget/costs.ts";
 import type { ResolvedProvider } from "../types.ts";
 import { ProviderFailure } from "./forward.ts";
 import type { UpstreamResponse } from "./forward.ts";
+import { PRICE_HISTORY_RANGE, providerHistoryJson } from "./price-history.ts";
+import type { PriceHistorySource, RawSeries } from "./price-history.ts";
+import type { PriceTarget } from "./prices-assets.ts";
 import { providerJson } from "./prices.ts";
 import type { PriceSource, RawQuote } from "./prices.ts";
 
@@ -76,5 +80,48 @@ export const defillamaSource = (provider: ResolvedProvider): PriceSource => ({
         ];
       }),
     );
+  },
+});
+
+const chart = z.object({
+  coins: z.record(
+    z.string(),
+    z.object({
+      confidence: z.optional(z.number()),
+      prices: z.array(z.object({ timestamp: z.number(), price: z.number() })),
+    }),
+  ),
+});
+
+/**
+ * DefiLlama's keyless chart endpoint, the USD-only fallback. `end` is the gateway clock, the
+ * span/period rows the provider's ≤500-point shape for each range.
+ */
+export const defillamaHistorySource = (provider: ResolvedProvider): PriceHistorySource => ({
+  provider,
+  serves: (currency) => currency === "usd",
+  history: async (
+    send,
+    _currency: FiatCurrency,
+    target: PriceTarget,
+    range: PriceHistoryRange,
+    now: number,
+  ): Promise<RawSeries | undefined> => {
+    const bounds = PRICE_HISTORY_RANGE[range];
+    const key = target.defillama;
+    const end = Math.floor(now / 1000);
+    const response = await send({
+      url: `${DEFILLAMA_API}/chart/${key}?end=${end}&span=${bounds.defillamaSpan}&period=${bounds.defillamaPeriod}`,
+      cost: requestCost(provider.costs),
+    });
+    const body = parseWith(chart, await providerHistoryJson(response));
+    if (body === undefined) {
+      throw new ProviderFailure("malformed", false);
+    }
+    const entry = body.coins[key];
+    if (entry === undefined || (entry.confidence ?? 0) < MIN_DEFILLAMA_CONFIDENCE) {
+      return undefined;
+    }
+    return entry.prices.map((point) => ({ at: point.timestamp * 1000, price: point.price }));
   },
 });

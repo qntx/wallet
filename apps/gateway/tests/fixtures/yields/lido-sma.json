@@ -1,0 +1,6 @@
+{
+  "url": "https://eth-api.lido.fi/v1/protocol/steth/apr/sma",
+  "fetchedAt": "2026-11-30T02:09:26.837537Z",
+  "status": 200,
+  "body": "{\"data\":{\"aprs\":[{\"timeUnix\":1795436519,\"apr\":2.267},{\"timeUnix\":1795522919,\"apr\":2.393},{\"timeUnix\":1795609307,\"apr\":2.254},{\"timeUnix\":1795695695,\"apr\":2.291},{\"timeUnix\":1795782119,\"apr\":2.264},{\"timeUnix\":1795868519,\"apr\":2.468},{\"timeUnix\":1795954919,\"apr\":2.249}],\"smaApr\":2.3122857142857143},\"meta\":{\"symbol\":\"stETH\",\"address\":\"0xae7ab96520DE3A18E5e111B5EaAb095312D7fE84\",\"chainId\":1}}"
+}

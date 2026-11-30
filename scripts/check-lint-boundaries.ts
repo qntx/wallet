@@ -370,6 +370,46 @@ const PROBES: Probe[] = [
     expect: "clean",
   },
 
+  // Yields are display-only like prices: only the composition root at src/ may reach yields/.
+  ...[
+    "transactions",
+    "requests",
+    "connect",
+    "chains",
+    "swaps",
+    "payments",
+    "spark",
+    "lido",
+    "staking",
+    "assets",
+    "apps",
+  ].map((dir): Probe => ({
+    file: `packages/wallet-engine/src/${dir}/__lint_probe_y__.ts`,
+    source: importing("../yields/index.ts", "../yields/solana.ts"),
+    expect: fires(2),
+  })),
+  {
+    file: "packages/wallet-engine/src/connect/inject/__lint_probe_y__.ts",
+    source: importing("../../yields/index.ts"),
+    expect: fires(),
+  },
+  {
+    file: "packages/wallet-engine/src/transactions/__lint_probe_y_spelled__.ts",
+    source: importing("./../yields/index.ts", "../index.ts", "../engine.ts", "@qntx/wallet-engine"),
+    expect: fires(4),
+  },
+  {
+    file: "packages/wallet-engine/src/__lint_probe_y_control__.ts",
+    source: importing("./yields/index.ts"),
+    expect: "clean",
+  },
+  {
+    file: "packages/wallet-engine/src/staking/__lint_probe_y_type__.ts",
+    source:
+      'import type { DisplayYield } from "../yields/index.ts";\nvoid (0 as unknown as DisplayYield | undefined);\n',
+    expect: "clean",
+  },
+
   // NFT gateway data is display-only like prices: only the composition root at src/ may reach
   // nfts/, directly or through a root file.
   ...[

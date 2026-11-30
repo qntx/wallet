@@ -9,6 +9,10 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ## [Unreleased]
 
+Display market history and staking yields: the engine reads gateway price series and Lido's stETH
+SMA APR, and derives Solana validator APYs from consensus inflation, supply and stake data (#487,
+#496, #501).
+
 ### Breaking changes
 
 - Kernel prompts: a `zh-TW`, `zh-HK`, `zh-MO` or `zh-Hant` device now gets Traditional-Chinese
@@ -20,6 +24,12 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ### Added
 
+- `@qntx/wallet-engine`: `engine.prices.history` and `PriceHistory`; `LidoPosition.apr`;
+  `StakeValidator.commissionBps` and optional `apy`; the gateway contract `priceHistory`,
+  `lidoYield`, `yieldPercent`, `YIELD_MAX_AGE_MS` and `MAX_PRICE_HISTORY_POINTS`; Solana RPC
+  allow-list entries `getInflationRate` and `getSupply`.
+- Gateway: `POST /v1/prices/:family/history`, `GET /v1/yields/lido` and the keyless `lido` provider
+  account.
 - Kernel prompts in Traditional Chinese (`zh-Hant`), Japanese (`ja`), Korean (`ko`) and Spanish
   (`es`) alongside `en` and `zh-Hans`: every verification prompt, signing prompt row, card reader
   text, secure-input label and session approval. The host's BCP-47 tag negotiates kernel-side —
@@ -29,6 +39,12 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   in every locale; tests assert placeholder parity, protected tickers/units, row parity and
   platform bounds for every locale and the per-locale glossary (`locales/glossary.json`).
   `vectors/prompts/locales.json` snapshots every prompt in every locale.
+
+### Changed
+
+- Gateway browser origins are the reviewed `src/config/cors.ts` constant — production serves
+  `https://meowl.xyz` — enforced at startup, in the deploy gate and in smoke; the `CORS_ORIGINS`
+  wrangler variable is removed (#496).
 
 ### Fixed
 
