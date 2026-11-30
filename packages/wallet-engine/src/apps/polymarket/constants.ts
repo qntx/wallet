@@ -81,3 +81,61 @@ export const CONDITIONAL_TOKENS: `0x${string}` = "0x4D97DCd97eC945f40cF65F87097A
 
 /** Neg Risk Adapter — converts/merges neg-risk positions (trading/wallets-auth.md; contracts.md). */
 export const NEG_RISK_ADAPTER: `0x${string}` = "0xd91E80cF2E7be2e162c6513ceD06f1dD0dA35296";
+
+/**
+ * USDC.e — bridged USDC on Polygon PoS, the standard CTF markets' underlying collateral
+ * (resources/contracts.md; read on chain at block 98198965).
+ */
+export const USDC_E: `0x${string}` = "0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174";
+
+/** Native USDC on Polygon PoS (resources/contracts.md; read on chain at block 98198965). */
+export const USDC: `0x${string}` = "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359";
+
+/**
+ * CollateralOnramp — wraps USDC/USDC.e into pUSD 1:1 (resources/contracts.md; read on chain at
+ * block 98198965).
+ */
+export const COLLATERAL_ONRAMP: `0x${string}` = "0x93070a847efEf7F70739046A929D47a521F5B8ee";
+
+/**
+ * CollateralOfframp — unwraps pUSD back to USDC/USDC.e 1:1 (resources/contracts.md; read on chain
+ * at block 98198965).
+ */
+export const COLLATERAL_OFFRAMP: `0x${string}` = "0x2957922Eb93258b93368531d39fAcCA3B4dC5854";
+
+/**
+ * CtfCollateralAdapter — pUSD-collateralized redeem/merge for standard CTF positions
+ * (resources/contracts.md; read on chain at block 98198965).
+ */
+export const CTF_COLLATERAL_ADAPTER: `0x${string}` = "0xAdA100Db00Ca00073811820692005400218FcE1f";
+
+/**
+ * NegRiskCtfCollateralAdapter — the same for neg-risk CTF positions (resources/contracts.md; read
+ * on chain at block 98198965).
+ */
+export const NEG_RISK_CTF_COLLATERAL_ADAPTER: `0x${string}` =
+  "0xadA2005600Dec949baf300f4C6120000bDB6eAab";
+
+/**
+ * The V2 Router — redeem/merge for `version: "v2"` positions (resources/contracts.md; read on chain
+ * at block 98198965).
+ */
+export const ROUTER: `0x${string}` = "0x12121212006e4CD160D18e3f00711DA5c3372600";
+
+/**
+ * The V2 binary module — `getResult` oracle for module-1 conditions (resources/contracts.md; read
+ * on chain at block 98198965).
+ */
+export const BINARY_MODULE: `0x${string}` = "0x1000008dD9001B968442c1000017eaE6E0dA00Ba";
+
+/**
+ * The V2 neg-risk module — `getResult` oracle for module-2 conditions (resources/contracts.md; read
+ * on chain at block 98198965).
+ */
+export const NEG_RISK_MODULE: `0x${string}` = "0x200000900045e3B6259600682756002200028933";
+
+/**
+ * Wrapped collateral — the neg-risk CTF positions' underlying collateral token
+ * (resources/contracts.md; read on chain at block 98198965).
+ */
+export const WRAPPED_COLLATERAL: `0x${string}` = "0x3A3BD7bb9528E159577F7C2e685CC81A765002E2";

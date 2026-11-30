@@ -1,10 +1,10 @@
-# Migrating from 0.13.0, 0.14.0 or 0.14.1
+# Migrating from 0.13.0, 0.14.0, 0.14.1 or 0.15.0
 
 This guide covers every change a host of `@qntx/wallet`, `@qntx/wallet-engine`,
 `@qntx/wallet-native` and `@qntx/wallet-worker` has to act on between the 0.13.0 release and
-0.15.0: §1–§35 cover 0.13.0 → 0.14.0, §36–§37 cover 0.14.0 → 0.14.1, and §38–§42 cover
-0.14.1 → 0.15.0. A 0.14.1 host acts on §38–§42 only, a 0.14.0 host on §36–§42, and a 0.13.0 host
-on every section. [CHANGELOG.md](CHANGELOG.md) lists every change; this file only lists what needs
+the release after 0.15.0: §1–§35 cover 0.13.0 → 0.14.0, §36–§37 cover 0.14.0 → 0.14.1, §38–§42
+cover 0.14.1 → 0.15.0, and §43 covers 0.15.0 → next. A 0.15.0 host acts on §43 only, a 0.14.1 host
+on §38–§43, a 0.14.0 host on §36–§43, and a 0.13.0 host on every section. [CHANGELOG.md](CHANGELOG.md) lists every change; this file only lists what needs
 host work, grouped by task.
 
 Every snippet below is a file under [`tests/migration/`](tests/migration), compiled by
@@ -3570,3 +3570,31 @@ export const offlineDescriptors = (
 // oxlint-disable-next-line typescript/require-await -- the source contract is async even without descriptors
 export const noDescriptors: LedgerDescriptorSource = async () => undefined;
 ```
+
+## 43. Polymarket collateral and positions
+
+For a host upgrading from 0.15.0:
+
+1. **`fund.deposit` answers a union.** The 0.15.0 call returned the pending action directly; now
+   pUSD deposits return `{ kind: "deposit" }` and USDC.e/USDC deposits either `{ kind: "deposit" }`
+   (the wrap transaction, when the owner's allowance already covers the amount) or
+   `{ kind: "approval-required" }` (an exact-amount approval — or the zero reset a short non-zero
+   allowance forces first). Confirm the approval, then call `deposit` again. Narrow on `kind`
+   before reading `requestId`/`outcome`.
+2. **The outcome type was renamed.** `PolymarketFundingOutcome` is gone; the shared action outcome
+   is `PolymarketActionOutcome` (`{ kind: "ok" } | { kind: "unknown" }`) and the pending action is
+   `PolymarketPendingAction` — the same names withdraw, redeem and merge use.
+3. **Withdraw can pay out unwrapped.** `fund.withdraw(group, { amount, asset })` accepts
+   `"USDC.e"`/`"USDC"` besides the default `"pUSD"`; the batch then carries the exact approval and
+   the CollateralOfframp unwrap, and the destination is still always the owner's own address.
+4. **Redeem and merge are new** — `trade.redeem(group, { conditionId })` and `trade.merge(group,
+   { conditionId, amount? })`, with a chain-computed `preview` the host shows beside the prompt,
+   and `relay.reconcile(group)` reports a persisted relayer batch (`none`/`pending`/`settled`/
+   `expired`); a new operation while one is `pending` is refused `busy`. Nothing a 0.15.0 host did
+   conflicts with them; surface them where positions are shown.
+5. **`BlindReason` gains `polymarket-function`** — an undecoded or off-shape call of a pinned
+   Polymarket ramp, collateral adapter or V2 Router. A host that switches exhaustively over the
+   blind reasons (the pattern [`tests/migration/fiat24.ts`](tests/migration/fiat24.ts)
+   demonstrates) names it there.
+
+[`tests/migration/polymarket-funding.ts`](tests/migration/polymarket-funding.ts):

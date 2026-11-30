@@ -14,6 +14,7 @@ import { mnemonicToAccount } from "viem/accounts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { PUSD } from "../src/apps/polymarket/constants.ts";
+import type { PolymarketDeposit } from "../src/apps/polymarket/funding.ts";
 import type { PolymarketBuilder } from "../src/apps/polymarket/provider.ts";
 import { derivePolymarketWallets } from "../src/apps/polymarket/wallets.ts";
 import type { EligibilityResponse } from "../src/gateway/contract/eligibility.ts";
@@ -121,10 +122,35 @@ const approveById = async (w: Awaited<ReturnType<typeof world>>, id: string): Pr
   await w.approve(id);
 };
 
+/* The typed chain reads funding makes — pUSD `balanceOf` answers a large holding, `nonce()` the
+   batch nonce 7, everything else (paused/allowance) the default zero. */
+const seedChain = (w: Awaited<ReturnType<typeof world>>): void => {
+  w.poly.call = (_to, data) => {
+    if (data.startsWith("0x70a08231")) {
+      return `0x${1_000_000_000_000n.toString(16).padStart(64, "0")}`;
+    }
+    if (data.startsWith("0xaffed0e0")) {
+      return `0x${"00".repeat(31)}07`;
+    }
+    return undefined;
+  };
+};
+
+/** Narrow the deposit union to the direct deposit — the tests here never take the approval path. */
+const directDeposit = async (pending: Promise<PolymarketDeposit>) => {
+  const result = await pending;
+  if (result.kind !== "deposit") {
+    throw new Error("expected a direct deposit");
+  }
+  return result.deposit;
+};
+
 describe("polymarket funding", () => {
   it("deposit prepares a described pUSD send to the located deposit wallet", async () => {
     const w = await funded({ transactions: [] });
-    const pending = await w.pm!.fund.deposit(w.group, { amount: 2_500_000n, fee: "normal" });
+    const pending = await directDeposit(
+      w.pm!.fund.deposit(w.group, { amount: 2_500_000n, fee: "normal" }),
+    );
     const request = w.requests.getState().requests[pending.requestId] as
       | {
           display?: {
@@ -147,7 +173,9 @@ describe("polymarket funding", () => {
       deployed: (address, type) =>
         type === "WALLET" && address.toLowerCase() === WALLETS.uups.toLowerCase(),
     });
-    const pending = await w.pm!.fund.deposit(w.group, { amount: 2_500_000n, fee: "normal" });
+    const pending = await directDeposit(
+      w.pm!.fund.deposit(w.group, { amount: 2_500_000n, fee: "normal" }),
+    );
     const request = w.requests.getState().requests[pending.requestId] as
       | { display?: { outflows?: Array<{ to?: string }> } }
       | undefined;
@@ -215,6 +243,7 @@ describe("polymarket funding", () => {
     const builder = builderFor();
     const feed: Feed = { nonce: "7", transactions: [{ state: "STATE_CONFIRMED" }] };
     const w = await funded(feed, { builder });
+    seedChain(w);
     const { requestId, outcome } = await w.pm!.fund.withdraw(w.group, { amount: 3_000_000n });
     const request = w.requests.getState().requests[requestId];
     expect(request).toBeDefined();
@@ -282,6 +311,7 @@ describe("polymarket funding", () => {
     });
     feed.deployed = (address, type) =>
       type === "WALLET" && address.toLowerCase() === WALLETS.beacon.toLowerCase();
+    seedChain(w);
     const { requestId, outcome } = await w.pm!.fund.withdraw(w.group, { amount: 1_000_000n });
     await approveById(w, requestId);
     await expect(outcome).resolves.toStrictEqual({ kind: "unknown" });

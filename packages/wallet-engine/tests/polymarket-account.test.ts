@@ -38,6 +38,7 @@ import {
   relayerDeployed,
 } from "../src/apps/polymarket/schemas.ts";
 import { derivePolymarketWallets } from "../src/apps/polymarket/wallets.ts";
+import { createAppStorage } from "../src/apps/storage.ts";
 import type { AppGroup } from "../src/apps/types.ts";
 import { createMemoryEngineStore } from "../src/store/memory.ts";
 import type { EngineStore } from "../src/store/port.ts";
@@ -228,6 +229,7 @@ const provider = (
     now,
     wallet,
     credentials,
+    storage: createAppStorage("polymarket", () => createMemoryEngineStore()),
     /* The account seam resolves the group's Polygon address through the kernel — the same
        evm.bip44 derivation the viem oracle accounts mirror. */
     account: async (params: Parameters<ChainsApi["account"]>[0]) => chains(wallet).account(params),

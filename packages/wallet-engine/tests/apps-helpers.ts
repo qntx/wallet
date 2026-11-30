@@ -251,7 +251,14 @@ const rpcString = (value: string): string => {
 };
 
 /** The Polygon chain-evidence a world's `locate` reads — set to mirror the relayer feed's claims. */
-export type PolyChain = { code?: (address: string) => string | undefined };
+export type PolyChain = {
+  code?: (address: string) => string | undefined;
+  /**
+   * Typed `eth_call` answers (the chain reads of `chain.ts` — keyed on calldata selector or full
+   * calldata); absent keys fall through to the token-metadata/default zero answers.
+   */
+  call?: (to: string, data: string) => string | undefined;
+};
 
 /**
  * The `eth_getCode` a consistent chain would hold for `signer`'s account candidates given the
@@ -333,17 +340,24 @@ const polyRpc = async (init: RequestInit | undefined, poly: PolyChain): Promise<
             ? rpcString("pUSD")
             : body["method"] === "eth_call" && callData.startsWith("0x06fdde03")
               ? rpcString("Polymarket USD")
-              : body["method"] === "eth_call"
-                ? `0x${"00".repeat(32)}`
-                : body["method"] === "eth_getCode"
-                  ? (poly.code?.(typeof firstParam === "string" ? firstParam : "") ?? "0x")
-                  : body["method"] === "eth_getTransactionCount"
-                    ? "0x0"
-                    : body["method"] === "eth_estimateGas"
-                      ? "0x5208"
-                      : body["method"] === "eth_feeHistory"
-                        ? { baseFeePerGas: ["0x1"], gasUsedRatio: [0.1], oldestBlock: "0x1" }
-                        : "0x0";
+              : body["method"] === "eth_call" && poly.call !== undefined
+                ? (poly.call(
+                    typeof firstParam === "object" && firstParam !== null && "to" in firstParam
+                      ? String(firstParam.to)
+                      : "",
+                    callData,
+                  ) ?? `0x${"00".repeat(32)}`)
+                : body["method"] === "eth_call"
+                  ? `0x${"00".repeat(32)}`
+                  : body["method"] === "eth_getCode"
+                    ? (poly.code?.(typeof firstParam === "string" ? firstParam : "") ?? "0x")
+                    : body["method"] === "eth_getTransactionCount"
+                      ? "0x0"
+                      : body["method"] === "eth_estimateGas"
+                        ? "0x5208"
+                        : body["method"] === "eth_feeHistory"
+                          ? { baseFeePerGas: ["0x1"], gasUsedRatio: [0.1], oldestBlock: "0x1" }
+                          : "0x0";
   return Response.json({ jsonrpc: "2.0", id: 1, result });
 };
 

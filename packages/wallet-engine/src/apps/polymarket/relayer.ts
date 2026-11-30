@@ -13,7 +13,7 @@ import type { SetTimer } from "../spi.ts";
 import { DEPOSIT_WALLET_FACTORY, RELAYER_HOST } from "./constants.ts";
 import { PolymarketError } from "./errors.ts";
 import type { PolymarketHttp } from "./http.ts";
-import { relayerNonce, relayerSubmitResponse, relayerTransactions } from "./schemas.ts";
+import { relayerSubmitResponse, relayerTransactions } from "./schemas.ts";
 
 /** `/transaction` is polled every 2 s for up to 120 s (docs trading/wallets-auth.md §Deploy). */
 const POLL_MS = 2000;
@@ -30,6 +30,22 @@ export type PolymarketBuilderHeaders = {
   readonly POLY_BUILDER_TIMESTAMP: string;
 };
 
+/** The `evm.bip44` account reference every Polymarket request signs for. */
+export const accountRef = (group: {
+  readonly walletId: string;
+  readonly groupIndex: number;
+}): {
+  readonly kind: "hd";
+  readonly walletId: string;
+  readonly groupIndex: number;
+  readonly template: "evm.bip44";
+} => ({
+  kind: "hd",
+  walletId: group.walletId,
+  groupIndex: group.groupIndex,
+  template: "evm.bip44",
+});
+
 export type RelayerCall = {
   readonly target: `0x${string}`;
   readonly value: string;
@@ -37,8 +53,8 @@ export type RelayerCall = {
 };
 
 export type PolymarketRelayer = {
-  /** `GET /nonce?type=WALLET` — the deposit wallet's batch nonce (unauthenticated). */
-  readonly nonce: (signer: `0x${string}`) => Promise<bigint>;
+  /* No nonce read: the batch nonce is a chain fact (`chain.ts` `walletNonce`), never an
+     unauthenticated relayer answer. */
   /**
    * `WALLET-CREATE` then poll until `STATE_CONFIRMED` — the confirmed `proxyAddress` must equal
    * `expected` (our beacon derivation) or the answer is refused.
@@ -187,19 +203,6 @@ export function createPolymarketRelayer(options: {
   };
 
   return {
-    nonce: async (signer) => {
-      const answer = await options.http.request(
-        {
-          host: RELAYER_HOST,
-          method: "GET",
-          path: "/nonce",
-          query: { address: signer, type: "WALLET" },
-        },
-        relayerNonce,
-      );
-      return BigInt(answer.nonce);
-    },
-
     deploy: async (signer, expected) => {
       /* Serialized once — the builder HMACs this exact string (docs trading/wallets-auth.md
          §Deploy a Deposit Wallet). */

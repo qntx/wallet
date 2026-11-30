@@ -1011,6 +1011,13 @@ export type PolymarketAccountState = {
 };
 
 // @public (undocumented)
+export type PolymarketActionOutcome = {
+    readonly kind: "ok";
+} | {
+    readonly kind: "unknown";
+};
+
+// @public (undocumented)
 export type PolymarketActivity = {
     readonly type: string;
     readonly timestamp: number;
@@ -1158,6 +1165,15 @@ export type PolymarketClobMarket = {
     };
 };
 
+// @public (undocumented)
+export type PolymarketDeposit = {
+    readonly kind: "approval-required";
+    readonly approval: PolymarketPendingAction;
+} | {
+    readonly kind: "deposit";
+    readonly deposit: PolymarketPendingAction;
+};
+
 // @public
 export type PolymarketDetail = {
     readonly step?: PolymarketStep;
@@ -1246,23 +1262,12 @@ export type PolymarketFunding = {
     readonly deposit: (group: AppGroup, params: {
         readonly amount: bigint;
         readonly fee: EvmFeeTier;
-    }) => Promise<{
-        readonly requestId: string;
-        readonly outcome: Promise<PolymarketFundingOutcome>;
-    }>;
+        readonly asset?: "pUSD" | PolymarketStablecoin;
+    }) => Promise<PolymarketDeposit>;
     readonly withdraw: (group: AppGroup, params: {
         readonly amount: bigint;
-    }) => Promise<{
-        readonly requestId: string;
-        readonly outcome: Promise<PolymarketFundingOutcome>;
-    }>;
-};
-
-// @public (undocumented)
-export type PolymarketFundingOutcome = {
-    readonly kind: "ok";
-} | {
-    readonly kind: "unknown";
+        readonly asset?: "pUSD" | PolymarketStablecoin;
+    }) => Promise<PolymarketPendingAction>;
 };
 
 // @public
@@ -1481,6 +1486,12 @@ export type PolymarketPage<T> = {
 };
 
 // @public (undocumented)
+export type PolymarketPendingAction = {
+    readonly requestId: string;
+    readonly outcome: Promise<PolymarketActionOutcome>;
+};
+
+// @public (undocumented)
 export type PolymarketPlacedOrder = {
     readonly requestId: string;
     readonly orderId: string;
@@ -1547,6 +1558,30 @@ export type PolymarketPosition = {
 };
 
 // @public (undocumented)
+export type PolymarketPositionPreview = {
+    readonly system: "ctf" | "v2";
+    readonly negRisk: boolean;
+    readonly conditionId: string;
+    readonly shares: readonly [bigint, bigint];
+    readonly payout: bigint;
+};
+
+// @public (undocumented)
+export type PolymarketPositions = {
+    readonly redeem: (group: AppGroup, params: {
+        readonly conditionId: string;
+    }) => Promise<PolymarketPendingAction & {
+        readonly preview: PolymarketPositionPreview;
+    }>;
+    readonly merge: (group: AppGroup, params: {
+        readonly conditionId: string;
+        readonly amount?: bigint;
+    }) => Promise<PolymarketPendingAction & {
+        readonly preview: PolymarketPositionPreview;
+    }>;
+};
+
+// @public (undocumented)
 export type PolymarketPositionsParams = {
     readonly cursor?: string;
     readonly limit?: number;
@@ -1565,6 +1600,9 @@ export type PolymarketProvider = {
     readonly trade: PolymarketTrading;
     readonly live: PolymarketLive;
     readonly fund: PolymarketFunding;
+    readonly relay: {
+        readonly reconcile: (group: AppGroup) => Promise<PolymarketRelayStatus>;
+    };
 };
 
 // @public (undocumented)
@@ -1595,6 +1633,23 @@ export type PolymarketQuoteFees = {
 export type PolymarketRejectReason = "balance-or-allowance" | "tick" | "min-size" | "market-closed" | "post-only-cross" | "fok-unfilled" | "invalid-signature" | "rate-limited" | "close-only" | "other";
 
 // @public (undocumented)
+export type PolymarketRelayRecord = {
+    readonly kind: "withdraw" | "redeem" | "merge";
+    readonly wallet: `0x${string}`;
+    readonly nonce: string;
+    readonly deadline: number;
+    readonly createdAt: number;
+};
+
+// @public (undocumented)
+export type PolymarketRelayStatus = {
+    readonly kind: "none";
+} | {
+    readonly kind: "pending" | "settled" | "expired";
+    readonly record: PolymarketRelayRecord;
+};
+
+// @public (undocumented)
 export type PolymarketResolution = {
     readonly conditionId?: string;
     readonly questionId?: string;
@@ -1617,6 +1672,9 @@ type PolymarketServerTime = {
 
 // @public (undocumented)
 export type PolymarketSide = "BUY" | "SELL";
+
+// @public (undocumented)
+export type PolymarketStablecoin = "USDC.e" | "USDC";
 
 // @public
 export type PolymarketStep = "locate-wallet" | "deploy-wallet" | "credentials" | "approvals" | "verify";
@@ -1665,6 +1723,8 @@ export type PolymarketTrading = {
     readonly corrections: {
         readonly subscribe: (listener: (correction: PolymarketOutcomeCorrection) => void) => () => void;
     };
+    readonly redeem: PolymarketPositions["redeem"];
+    readonly merge: PolymarketPositions["merge"];
 };
 
 // @public (undocumented)
@@ -1753,6 +1813,13 @@ type PublicStore = {
 type QrOrigin = {
     readonly kind: "qr";
     readonly declared?: string;
+};
+
+// @public (undocumented)
+export type RelayerCall = {
+    readonly target: `0x${string}`;
+    readonly value: string;
+    readonly data: `0x${string}`;
 };
 
 // @public

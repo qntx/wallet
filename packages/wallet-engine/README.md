@@ -720,7 +720,7 @@ deposit — or any trading path — therefore never targets a wallet the chain d
 | Locating an existing deposit wallet (derivations + `eth_getCode`, relayer as hint)   | works                                                | public reads                                                                      |
 | Deploying the deposit wallet                                                         | `builder-required`                                   | relayer `WALLET-CREATE` only accepts builder credentials                          |
 | `ClobAuth` → L2 credentials                                                          | works                                                | the CLOB does not require a builder                                               |
-| The 8-call approvals batch, withdraw, future redeems                                 | `builder-required`                                   | all are relayer `WALLET` transactions                                             |
+| The 8-call approvals batch, withdraw, redeem, merge                                  | `builder-required`                                   | all are relayer `WALLET` transactions                                             |
 | Placing/cancelling orders                                                            | works when the wallet is already deployed + approved | the CLOB needs only L2 + the order signature; `builder` field zero = unattributed |
 | Deposit (EOA → deposit-wallet pUSD)                                                  | works                                                | an ordinary Polygon transaction, user pays POL gas                                |
 
@@ -793,17 +793,81 @@ never that nothing filled. Cancels
 
 BUY orders — and BUY quotes — are refused (`close-only`) when the gateway reports the app
 `close-only`/`blocked`, when eligibility is unknown, or when the account's own `closed_only` flag
-is set (a failed check fails closed). SELLs, cancels and withdrawals are always allowed.
+is set (a failed check fails closed). SELLs, cancels and withdrawals are always allowed. Redeem
+and merge are stricter than SELL: they run under `close-only`, but refuse `blocked` when
+eligibility is blocked **or unknown** — see "Redeem and merge".
 
 ### Funding
 
-`fund.deposit(group, { amount, fee })` prepares a pUSD `send` from the owner EOA to the located
-**deployed** deposit wallet — it is not eligibility-gated (a deposit opens nothing).
-`fund.withdraw(group, { amount })` submits a one-call relayer `Batch`, `pUSD.transfer(owner)`, so
-the destination is always the owner's own address; a lost submit resolves `unknown` and is never
-auto-resubmitted. Only pUSD moves through this lane this round: USDC/USDC.e wrapping and
-cross-chain bridging are not offered because Polymarket's collateral is pUSD on Polygon and
-wrapping paths belong to the swap/bridge lanes, not this app.
+`fund.deposit(group, { amount, fee, asset? })` moves collateral into the located **deployed**
+deposit wallet; it is not eligibility-gated (a deposit opens nothing). The asset defaults to
+`"pUSD"` — an ordinary described `send` of pUSD from the owner EOA, the owner paying POL gas. For
+`"USDC.e"`/`"USDC"` the deposit wraps through the CollateralOnramp 1:1: the engine reads the
+onramp's per-asset `paused` flag on chain (`unavailable` while paused — native USDC is paused as
+of block 98 198 965; USDC.e is the live asset) and the owner's allowance. A sufficient allowance
+returns `{ kind: "deposit" }` carrying the `wrap(asset, depositWallet, amount)` transaction; a
+zero allowance returns `{ kind: "approval-required" }` with an exact-amount approval, and a short
+non-zero allowance returns the zero-reset approval first (the pipeline refuses a non-zero
+overwrite) — the host calls `deposit` again once the approval confirms.
+
+`fund.withdraw(group, { amount, asset? })` moves collateral back out through the relayer — builder
+required, amount bounded by the wallet's on-chain pUSD balance. pUSD is a one-call `Batch`,
+`pUSD.transfer(owner)`; `"USDC.e"`/`"USDC"` pay out unwrapped as `[pUSD.approve(CollateralOfframp,
+amount), Offramp.unwrap(asset, owner, amount)]` — the exact approval is consumed inside the same
+batch, so no allowance outlives it. Either way **the destination is always the owner's own EOA**,
+so a lost submit (outcome `unknown`) can never strand funds anywhere else, and a user retry is
+safe. Cross-chain bridging is out of scope for this lane.
+
+### Redeem and merge
+
+`trade.redeem(group, { conditionId })` and `trade.merge(group, { conditionId, amount? })` close
+positions out into pUSD — one market per call, binary outcomes only. Everything is decided from
+chain reads, never the Gamma/CLOB APIs: the position system itself comes from balances — CTF
+standard (position ids keyed on USDC.e collateral), CTF neg-risk (keyed on the wrapped collateral
+token), or V2 (only when the condition id is V2-shaped: trailing byte zero, first byte the module
+id 1 binary / 2 neg-risk). Exactly one system may hold a non-zero balance — none is
+`invalid-input` ("nothing held"), more than one is `unavailable` rather than a guess.
+
+Redeem requires the on-chain resolution (CTF `payoutDenominator` non-zero; V2 a binary
+`getResult`); merge requires `min(outcome0, outcome1)` non-zero and the amount within it
+(defaulting to the full matched pair). The returned `preview` carries the system, neg-risk flag,
+per-outcome shares and the chain-computed pUSD `payout` — CTF per-position integer division at the
+current resolution, V2 the PositionManager's own `getPayout` per outcome. **The signature does not
+bind the redeem payout**: the adapter pays whatever the oracle resolution implies at execution
+time (always to the deposit wallet), and the kernel prompt says so — the preview is what the host
+shows beside it. The ERC-1155 operator approval the adapters/Router need is bracketed inside the
+same batch (`setApprovalForAll(true)` … ops … `setApprovalForAll(false)`) — but only when the
+chain shows no standing approval; a standing one is left untouched.
+
+Jurisdiction is stricter than SELL: redeem and merge run when availability is `available` or
+`close-only`, and refuse `PolymarketError("blocked")` when blocked **or unknown** — before any
+read.
+
+### Relayer operations and restart
+
+Withdraw, redeem and merge share one relayer lane (`relay.ts`). A batch's idempotency key is the
+deposit wallet's on-chain `nonce()` — read from chain, never from the relayer — so a retry before
+the batch lands reuses the same nonce and at most one execution exists. Before any batch submits,
+the engine persists `{ kind, wallet, nonce, deadline, createdAt }` in the app's encrypted storage;
+`relay.reconcile(group)` decides that record from chain facts alone:
+
+- no record → `none`;
+- the wallet nonce moved past the record's → `settled` (the batch executed), dropped;
+- the 600-second deadline passed with the nonce unchanged → `expired` (it can never execute),
+  dropped;
+- otherwise `pending` — and any new withdraw/redeem/merge is refused `PolymarketError("busy")`
+  until reconcile settles it.
+
+A lost submit is never auto-resubmitted: the outcome resolves `unknown` and the record stays for
+the next reconcile. A relayer `rejected` answer is definitive — the record is dropped and the
+error rethrown.
+
+### What the live checklist still owes
+
+The relayer's acceptance of these new targets (the CollateralOfframp, the collateral adapters, the
+V2 Router and the operator brackets) is unverified until the live run in
+`docs/polymarket-live-checklist.md` completes — the engine's batches are byte-exact against the
+official SDK vectors, but the relayer's target policy is server-side.
 
 ### Live views
 

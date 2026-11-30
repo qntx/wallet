@@ -9,6 +9,45 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ## [Unreleased]
 
+### Added
+
+- `@qntx/wallet-engine`: Polymarket collateral ramps and position close-out. `fund.deposit`
+  accepts `asset: "USDC.e" | "USDC"` besides the default `"pUSD"` and wraps through the
+  CollateralOnramp; `fund.withdraw` accepts the same assets and pays out unwrapped through the
+  CollateralOfframp (destination always the owner's own address). `trade.redeem` and `trade.merge`
+  close out binary CTF (standard and neg-risk) and V2 positions into pUSD, with the position
+  system, resolution and payout preview all read from chain, operator approvals bracketed per
+  batch, and a `preview` carrying the chain-computed payout — the signature does not bind it.
+  `relay.reconcile` reports a persisted relayer batch (`none`/`pending`/`settled`/`expired`) from
+  chain facts; a second operation while one is pending is `busy`, and a lost submit is `unknown`,
+  never auto-resubmitted. (MIGRATION §43)
+- `@qntx/wallet-chains`: the built-in Polygon token table gains USDC.e
+  (`0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174`) and pUSD
+  (`0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB`), so transfers and approvals of Polymarket's
+  collateral decode verified with symbol and decimals; both are now read as built-in Polygon
+  balances like every listed token.
+- `@qntx/wallet-chains`: a protocol-family decoder for the Polymarket collateral ramps, CTF
+  collateral adapters and V2 Router — wrap/unwrap/redeem/merge calls decode with a `polymarket`
+  intent on `DisplayIntent`, kernel prompts in en/zh-Hans, the `polymarket-function` blind reason
+  for off-shape calls of the pinned contracts, and a new kernel-budget unit
+  (`polymarket call decoder`).
+
+### Changed
+
+- `@qntx/wallet-engine`: the Polymarket relayer batch nonce is read from chain
+  (`DepositWallet.nonce()`, cross-checked against the host endpoint) instead of the relayer's
+  unauthenticated `GET /nonce`; the `relayer.nonce` path is removed.
+- `@qntx/wallet-engine`: Polymarket `fund.deposit` returns a union — `{ kind: "deposit" }` or
+  `{ kind: "approval-required" }` (exact-amount approval, or the zero reset a short non-zero
+  allowance forces first) — so a USDC.e/USDC deposit surfaces its approval step explicitly.
+  (MIGRATION §43)
+
+### Breaking changes
+
+- `@qntx/wallet-engine`: `PolymarketFundingOutcome` is renamed `PolymarketActionOutcome` and
+  `fund.deposit`'s return is the `PolymarketDeposit` union above — narrow on `kind` before reading
+  `requestId`/`outcome`. (MIGRATION §43)
+
 ## [0.15.0] - 2026-11-30
 
 An unreadable vault, backup or engine store now says which way it is out of date — `older`
