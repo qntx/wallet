@@ -37,7 +37,11 @@ jobs:
       - run: bunx vp run @qntx/wallet-engine#build
       # Prints the funder's sats; fails below the minimum with the address to top up.
       - name: Funder balance (before)
-        run: bun scripts/spark-regtest-balance.ts
+        id: funder-before
+        run: |
+          sats=$(bun scripts/spark-regtest-balance.ts)
+          echo "funder balance before: $sats sats"
+          echo "sats=$sats" >> "$GITHUB_OUTPUT"
       - name: Hosted e2e
         env:
           ENGINE_E2E_SPARK: "1"
@@ -56,4 +60,11 @@ jobs:
           jq -e '.numTotalTests > 0 and .numPendingTests == 0 and .numTodoTests == 0' /tmp/e2e.json
       - name: Funder balance (after)
         if: always() && !cancelled()
-        run: bun scripts/spark-regtest-balance.ts
+        env:
+          BEFORE: ${{ steps.funder-before.outputs.sats }}
+        run: |
+          sats=$(bun scripts/spark-regtest-balance.ts)
+          echo "funder balance after: $sats sats"
+          if [ -n "${BEFORE:-}" ]; then
+            echo "spent: $((BEFORE - sats)) sats"
+          fi

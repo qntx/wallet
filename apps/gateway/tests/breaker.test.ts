@@ -17,11 +17,14 @@ import {
   nftItems,
   nftItemsPath,
   phishingListPath,
+  priceHistory,
+  priceHistoryPath,
   prices,
   pricesPath,
   riskScanPath,
   rpcPath,
   servedNetworks,
+  lidoYield,
   swapQuote,
   swapQuoteSolana,
 } from "@qntx/wallet-engine/gateway/contract";
@@ -31,6 +34,7 @@ import { UPSTREAM_TIMEOUT_MS } from "../src/providers/forward.ts";
 import { GOPLUS_API, goplusScanner } from "../src/providers/risk-goplus.ts";
 import { COINGECKO_API } from "../src/providers/prices-coingecko.ts";
 import { DEFILLAMA_API } from "../src/providers/prices-defillama.ts";
+import { LIDO_API } from "../src/providers/yields-lido.ts";
 import type { GatewayNetwork } from "../src/types.ts";
 import {
   SEPOLIA,
@@ -179,6 +183,17 @@ const ROUTES: Readonly<Record<string, Forwarded | null>> = {
     request: [pricesPath("evm"), post({ currency: "usd", assets: [`${ETH}/slip44:60`] })],
     upstreams: [COINGECKO_API, DEFILLAMA_API],
   },
+  [`POST ${priceHistory.path}`]: {
+    request: [
+      priceHistoryPath("evm"),
+      post({ asset: `${ETH}/slip44:60`, currency: "usd", range: "1d" }),
+    ],
+    upstreams: [COINGECKO_API, DEFILLAMA_API],
+  },
+  [`GET ${lidoYield.path}`]: {
+    request: get(lidoYield.path),
+    upstreams: [LIDO_API],
+  },
   "POST /v1/tron/:caip2/*": {
     request: [`/v1/tron/${NILE}/wallet/getchainparameters`, post({})],
     upstreams: ["https://a.test/tron", "https://b.test/tron"],
@@ -292,6 +307,7 @@ const PROBED = new Set([
   "POST /v1/esplora/:caip2/*",
   "POST /v1/tron/:caip2/*",
   `POST ${prices.path}`,
+  `POST ${priceHistory.path}`,
 ]);
 
 const forwardedRoutes = Object.entries(ROUTES).filter(
@@ -535,6 +551,7 @@ describe("upstream cost metering", () => {
     ["https://app.across.to", "across"],
     [COINGECKO_API, "coingecko"],
     [DEFILLAMA_API, "defillama"],
+    [LIDO_API, "lido"],
   ];
   const accountOf = (url: string): string => {
     const found = ACCOUNTS.find(([prefix]) => url.startsWith(prefix));

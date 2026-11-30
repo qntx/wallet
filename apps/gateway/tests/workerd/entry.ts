@@ -19,6 +19,7 @@ import type { BudgetNamespace } from "../../src/budget/leased.ts";
 import { durableBudget } from "../../src/budget/leased.ts";
 import type { Account } from "../../src/config/accounts.ts";
 import { PRODUCTION_ACCOUNTS } from "../../src/config/accounts.ts";
+import { CORS_ORIGINS } from "../../src/config/cors.ts";
 import { PRODUCTION_NETWORKS } from "../../src/config/networks.ts";
 import type { WorkerEnv } from "../../src/env.ts";
 import { PushObject as PushObjectBase } from "../../src/push/object.ts";
@@ -216,6 +217,8 @@ const accountOf = (host: string): string | undefined => {
       return "blockstream";
     case "pro-api.coingecko.com":
       return "coingecko";
+    case "eth-api.lido.fi":
+      return "lido";
     case "coins.llama.fi":
       return "defillama";
     case "api.jup.ag":
@@ -437,7 +440,7 @@ const gatewayFor = async (env: HarnessEnv): Promise<Gateway> => {
         default: env.DEFAULT_LIMITER,
         share: env.SHARE_LIMITER,
       },
-      corsOrigins: [],
+      corsOrigins: CORS_ORIGINS.production,
       risk: {
         get: async () => {
           await Promise.resolve();
@@ -491,6 +494,7 @@ const gatewayFor = async (env: HarnessEnv): Promise<Gateway> => {
           }),
         ],
       },
+      yields: { cache: mapCache() },
       jupiter: { apiKey: "harness-stub" },
       clientAddress: "required",
       // Same service the production worker builds; `undefined` when the push vars are absent.

@@ -20,6 +20,9 @@ import {
   VERIFY,
   createHostedEngine,
   createHostedWallet,
+  returnSpark,
+  esploraTraffic,
+  bestEffort,
   createReopenableMemoryEngineStore,
   funderClient,
   hostedFetch,
@@ -27,7 +30,6 @@ import {
   regtestSeed,
   sparkKey,
   sparkRef,
-  sweepEngineAccount,
   until,
   waitForTreeReady,
 } from "./spark-hosted-support.ts";
@@ -261,10 +263,6 @@ async function resolveLockFinalState(
   return paymentStateOf(engine, key, id) ?? "missing";
 }
 
-function activeEngine(first: Engine, second: Engine | undefined): Engine {
-  return second ?? first;
-}
-
 describe.skipIf(!HOSTED)("hosted spark recovery", () => {
   it(
     "reconciles a lost commit response, refuses duplicates and survives a lock in flight",
@@ -291,33 +289,41 @@ describe.skipIf(!HOSTED)("hosted spark recovery", () => {
           failedQueries += 1;
         },
       );
-      const engine1 = createHostedEngine(wallet, {
-        fetch: testFetch,
-        openStore: async () => Promise.resolve(createReopenableMemoryEngineStore(backing)),
-      });
       const client = await proxyClient(wallet, ref as never);
       let recordId = "";
+      let engine1: Engine | undefined;
       let engine2: Engine | undefined;
 
-      await waitForTreeReady(engine1, Date.now() + 30_000);
       try {
         await funder.transfers.send({
           receiver: sparkAddressOf(await spark(wallet).signer(ref).identityPublicKey()),
           amountSats: 10_000,
         });
         await expect(
-          until(() => balanceOf(engine1, key) >= 10_000, Date.now() + DEADLINE_MS),
+          until(async () => {
+            await client.transfers.claimPending();
+            return (await client.balance()) >= 10_000;
+          }, Date.now() + DEADLINE_MS),
         ).resolves.toBe(true);
         await client.optimizeLeaves({ multiplicity: 2 });
+        engine1 = createHostedEngine(wallet, {
+          fetch: testFetch,
+          openStore: async () => Promise.resolve(createReopenableMemoryEngineStore(backing)),
+        });
+        const engine = engine1;
+        await waitForTreeReady(engine, Date.now() + 30_000);
+        await expect(
+          until(() => balanceOf(engine, key) >= 10_000, Date.now() + DEADLINE_MS),
+        ).resolves.toBe(true);
 
         dropCommits = true;
-        const first = await engine1.requests.prepare({
+        const first = await engine.requests.prepare({
           method: "pay",
           account: ref,
           option: { kind: "spark", address: sparkAddressOf(funderIdentity) },
           amountSats: 1000,
         });
-        const recoveredResult = await engine1.requests
+        const recoveredResult = await engine.requests
           .approve(first.id, "pay", approval(first, VERIFY))
           .finally(() => {
             dropCommits = false;
@@ -343,13 +349,13 @@ describe.skipIf(!HOSTED)("hosted spark recovery", () => {
         dropCommits = true;
         outage = true;
         const dropsBeforeOutage = droppedCommits;
-        const second = await engine1.requests.prepare({
+        const second = await engine.requests.prepare({
           method: "pay",
           account: ref,
           option: { kind: "spark", address: sparkAddressOf(funderIdentity) },
           amountSats: 1000,
         });
-        const lostResult = await engine1.requests.approve(
+        const lostResult = await engine.requests.approve(
           second.id,
           "pay",
           approval(second, VERIFY),
@@ -361,7 +367,7 @@ describe.skipIf(!HOSTED)("hosted spark recovery", () => {
         recordId = lost.id;
         expect(lost.state).toBe("unknown");
         const duplicateProbeResult = await duplicateProbe(
-          engine1,
+          engine,
           ref,
           sparkAddressOf(funderIdentity),
         );
@@ -382,12 +388,12 @@ describe.skipIf(!HOSTED)("hosted spark recovery", () => {
         await wallet.vault.lock();
         await expect(
           until(
-            () => engine1.spark.getState().accounts[key] === undefined,
+            () => engine.spark.getState().accounts[key] === undefined,
             Date.now() + 30_000,
             250,
           ),
         ).resolves.toBe(true);
-        engine1.unsubscribe();
+        engine.unsubscribe();
         await wallet.vault.unlock(VERIFY);
         engine2 = createHostedEngine(wallet, {
           fetch: preimageCommitObservingFetch(inner, () => {
@@ -471,22 +477,14 @@ describe.skipIf(!HOSTED)("hosted spark recovery", () => {
         });
         expect(consistency.consistent).toBe(true);
       } finally {
-        try {
-          await wallet.vault.unlock(VERIFY);
-        } catch {
-          // already unlocked, or the lock never engaged
-        }
-        await sweepEngineAccount(
-          activeEngine(engine1, engine2),
-          ref,
-          funderIdentity,
-          await client.balance(),
-        );
-        engine1.unsubscribe();
-        engine2?.unsubscribe();
-        client.close();
-        funder.close();
-        await wallet.destroy();
+        await bestEffort("wallet unlock", async () => wallet.vault.unlock(VERIFY));
+        await bestEffort("return spark", async () => returnSpark(wallet, ref, funderIdentity));
+        console.log("esplora traffic:", esploraTraffic());
+        await bestEffort("engine1 unsubscribe", () => engine1?.unsubscribe());
+        await bestEffort("engine2 unsubscribe", () => engine2?.unsubscribe());
+        await bestEffort("client close", () => client.close());
+        await bestEffort("funder close", () => funder.close());
+        await bestEffort("wallet destroy", async () => wallet.destroy());
       }
     },
     25 * 60_000,

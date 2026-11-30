@@ -639,7 +639,7 @@ type ControllerOptions<S> = {
 };
 
 // @public (undocumented)
-type DappOrigin = BrowserOrigin | WalletConnectOrigin;
+type DappOrigin = BrowserOrigin | WalletConnectOrigin | MiniAppOrigin;
 
 // @public
 type DelegationStatus = {
@@ -1204,6 +1204,15 @@ export { MaxBuilderFeeResponse }
 
 export { MetaAndAssetCtxsResponse }
 
+// @public
+type MiniAppOrigin = {
+    readonly kind: "miniapp";
+    readonly origin: string;
+    readonly url: string;
+    readonly developer?: string;
+    readonly listed: boolean;
+};
+
 // @public (undocumented)
 class NetworkController extends Controller<NetworkControllerState> {
     constructor(options: Options$1);
@@ -1376,7 +1385,6 @@ type PendingRequest = {
     readonly checks: ReadonlyArray<RequestCheckCode>;
     readonly risk: ReadonlyArray<RiskFinding>;
     readonly simulation?: SimulationOutcome;
-    readonly riskScan?: RiskScanOutcome;
     readonly tronFee?: TronFeeQuote;
     readonly simulatedAt?: number;
     readonly createdAt: number;
@@ -1476,7 +1484,6 @@ type PreparedRequest = {
     readonly tronFee?: TronFeeQuote;
     readonly changeAddress?: string;
     readonly simulation?: SimulationOutcome;
-    readonly scan?: RiskScanSubject | "unsupported";
     readonly resimulate?: () => Promise<SimulationOutcome>;
     readonly staleReason: () => string | undefined | Promise<string | undefined>;
     readonly submit: (verify: SendParams["verify"], commit: () => void) => Promise<TrackedTransaction>;
@@ -1579,7 +1586,6 @@ type RequestControllerOptions = {
         readonly add: (network: string, address: string) => Promise<void>;
     };
     readonly blindSigning: () => boolean;
-    readonly riskScan?: (network: string, subject: RiskScanSubject) => Promise<RiskScanOutcome>;
     readonly simulateSolana: (account: SolanaAccount, network: string, message: Uint8Array) => Promise<SimulationOutcome>;
     readonly solanaSign: (account: {
         readonly walletId: string;
@@ -1618,52 +1624,9 @@ type RequestStage = "awaiting-approval" | "signing" | "signed" | "submitted" | "
 
 // @public
 type RiskFinding = {
-    readonly code: "first-recipient" | "address-poisoning" | "phishing-origin" | "phishing-unchecked" | "token-impersonation" | "token-symbol-unicode" | "simulation-reverted" | "simulation-mismatch" | "collection-approval" | "unlimited-approval" | "sign-in-malformed" | "sign-in-domain-mismatch" | "sign-in-port-mismatch" | "sign-in-address-mismatch" | "sign-in-expired" | "sign-in-not-yet-valid" | "permit-approval" | "permit-unlimited" | "permit-long-lived" | "order-receives-nothing" | "order-offerer-mismatch" | "safe-delegatecall" | "safe-gas-refund" | "bitcoin-sighash-single" | "bitcoin-inscription-input" | "bitcoin-frozen-input" | "bitcoin-unusual-output" | "bitcoin-unconfirmed-output" | "stake-authority" | "blind-signing" | "contract-recipient" | "token-contract-recipient" | "token-recipient-empty" | "fee-limit-below-estimate" | "verify-mismatch" | "verify-threat" | "fiat24-internal-account" | "fiat24-card-pull" | "fiat24-unlimited-approval" | "fiat24-exact-out-unbounded" | "fiat24-payee-offchain" | "fiat24-account-move" | "fiat24-account-burn" | "qr-sign-in-unverified" | "risk-service-malicious" | "risk-service-flagged-address" | "risk-service-suspicious" | "risk-unchecked" | "name-unicode" | "name-mixed-script";
+    readonly code: "first-recipient" | "address-poisoning" | "phishing-origin" | "phishing-unchecked" | "token-impersonation" | "token-symbol-unicode" | "simulation-reverted" | "simulation-mismatch" | "collection-approval" | "unlimited-approval" | "sign-in-malformed" | "sign-in-domain-mismatch" | "sign-in-port-mismatch" | "sign-in-address-mismatch" | "sign-in-expired" | "sign-in-not-yet-valid" | "permit-approval" | "permit-unlimited" | "permit-long-lived" | "order-receives-nothing" | "order-offerer-mismatch" | "safe-delegatecall" | "safe-gas-refund" | "bitcoin-sighash-single" | "bitcoin-inscription-input" | "bitcoin-frozen-input" | "bitcoin-unusual-output" | "bitcoin-unconfirmed-output" | "stake-authority" | "blind-signing" | "contract-recipient" | "token-contract-recipient" | "token-recipient-empty" | "fee-limit-below-estimate" | "verify-mismatch" | "verify-threat" | "miniapp-unlisted" | "fiat24-internal-account" | "fiat24-card-pull" | "fiat24-unlimited-approval" | "fiat24-exact-out-unbounded" | "fiat24-payee-offchain" | "fiat24-account-move" | "fiat24-account-burn" | "qr-sign-in-unverified" | "name-unicode" | "name-mixed-script";
     readonly level: "warning" | "danger";
 };
-
-// @public (undocumented)
-type RiskScanCode = z$1.infer<typeof riskScanCode>;
-
-// @public (undocumented)
-const riskScanCode: z$1.ZodMiniEnum<{
-    "flagged-address": "flagged-address";
-    malicious: "malicious";
-    suspicious: "suspicious";
-}>;
-
-// @public
-type RiskScanOutcome = {
-    readonly status: "checked";
-    readonly provider: string;
-    readonly findings: ReadonlyArray<{
-        readonly code: RiskScanCode;
-        readonly classification: string;
-        readonly address?: string;
-    }>;
-} | {
-    readonly status: "unchecked";
-    readonly reason: "unsupported" | "unavailable" | "timeout" | "malformed";
-};
-
-// @public (undocumented)
-type RiskScanRequest = z$1.infer<typeof riskScanRequest>;
-
-// @public
-const riskScanRequest: z$1.ZodMiniDiscriminatedUnion<[z$1.ZodMiniObject<{
-    kind: z$1.ZodMiniLiteral<"evm">;
-    from: z$1.ZodMiniString<string>;
-    to: z$1.ZodMiniOptional<z$1.ZodMiniString<string>>;
-    value: z$1.ZodMiniString<string>;
-    data: z$1.ZodMiniString<string>;
-}, z$1.core.$strict>, z$1.ZodMiniObject<{
-    kind: z$1.ZodMiniLiteral<"solana">;
-    from: z$1.ZodMiniString<string>;
-    transaction: z$1.ZodMiniString<string>;
-}, z$1.core.$strict>], "kind">;
-
-// @public
-type RiskScanSubject = RiskScanRequest;
 
 // @public (undocumented)
 export type RoundDirection = "down" | "up";

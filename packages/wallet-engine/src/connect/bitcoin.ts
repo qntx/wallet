@@ -7,6 +7,7 @@ import type {
   BitcoinAccount,
   BitcoinPsbtInput,
   BitcoinSigHash,
+  MiniAppOrigin,
   WalletConnectOrigin,
 } from "../requests/types.ts";
 import type {
@@ -43,7 +44,7 @@ export type BitcoinRequest = {
 
 export type BitcoinHandler = {
   readonly handle: (
-    origin: string | WalletConnectOrigin,
+    origin: string | WalletConnectOrigin | MiniAppOrigin,
     request: BitcoinRequest,
   ) => Promise<unknown>;
   readonly subscribe: (listener: (event: BitcoinEvent) => void) => () => void;
@@ -145,7 +146,10 @@ export class BitcoinWalletHandler implements BitcoinHandler {
     return this.events.subscribe(listener);
   }
 
-  async handle(origin: string | WalletConnectOrigin, request: BitcoinRequest): Promise<unknown> {
+  async handle(
+    origin: string | WalletConnectOrigin | MiniAppOrigin,
+    request: BitcoinRequest,
+  ): Promise<unknown> {
     const caller = this.options.connections.checkOrigin(origin);
     if (request.method === "bitcoin:connect") {
       return this.connect(caller, request);
@@ -174,7 +178,7 @@ export class BitcoinWalletHandler implements BitcoinHandler {
     const network = request.network ?? this.options.bitcoinNetwork();
     let binding = this.options.connections.sessionAccounts(caller.origin, network);
     await (binding === undefined
-      ? this.options.connections.request(caller.origin, { kind: "connect", namespace: "bip122" })
+      ? this.options.connections.request(caller, { kind: "connect", namespace: "bip122" })
       : this.options.connections.touch(caller.origin));
     binding = this.options.connections.sessionAccounts(caller.origin, network);
     if (binding === undefined) {

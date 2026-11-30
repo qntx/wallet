@@ -11,7 +11,8 @@ import type { NostrKeyRef } from "@qntx/wallet";
 import type { WalletSigner } from "@qntx/wallet/nostr";
 
 import type { RequestController } from "../requests/controller.ts";
-import type { ConnectionController } from "./controller.ts";
+import type { MiniAppOrigin } from "../requests/types.ts";
+import type { ConnectionController, ConnectionOrigin } from "./controller.ts";
 import { invalidParams, unauthorized } from "./errors.ts";
 
 /** A NIP-07 method call from the page. */
@@ -113,21 +114,21 @@ export class Nip07Handler {
     this.options = options;
   }
 
-  async handle(origin: string, request: Nip07Request): Promise<unknown> {
+  async handle(origin: string | MiniAppOrigin, request: Nip07Request): Promise<unknown> {
     const { connections } = this.options;
-    connections.checkOrigin(origin);
+    const caller = connections.checkOrigin(origin);
     switch (request.method) {
       case "getPublicKey":
-        return this.publicKey(origin);
+        return this.publicKey(caller);
       case "signEvent":
-        return this.signEvent(origin, request.params);
+        return this.signEvent(caller, request.params);
       case "nip04.encrypt":
       case "nip04.decrypt":
       case "nip44.encrypt":
       case "nip44.decrypt": {
-        connections.authorize(origin, "nostr", request.method);
+        connections.authorize(caller.origin, "nostr", request.method);
         const { peer, text } = peerText(request.params);
-        return this.crypt(origin, request.method, peer, text);
+        return this.crypt(caller.origin, request.method, peer, text);
       }
       default:
         throw unauthorized();
@@ -135,10 +136,11 @@ export class Nip07Handler {
   }
 
   /** The session's bound identity pubkey — a `nostr` connection approval when none yet. */
-  private async publicKey(origin: string): Promise<string> {
+  private async publicKey(caller: ConnectionOrigin): Promise<string> {
     const { connections } = this.options;
+    const { origin } = caller;
     if (connections.nostrIdentity(origin) === undefined) {
-      await connections.request(origin, { kind: "connect", namespace: "nostr" });
+      await connections.request(caller, { kind: "connect", namespace: "nostr" });
     }
     await connections.touch(origin);
     const granted = connections.nostrIdentity(origin);
@@ -148,7 +150,8 @@ export class Nip07Handler {
     return granted.pubkey;
   }
 
-  private async signEvent(origin: string, params: unknown): Promise<Event> {
+  private async signEvent(caller: ConnectionOrigin, params: unknown): Promise<Event> {
+    const { origin } = caller;
     const { connections, requests, signerFor } = this.options;
     const session = connections.authorize(origin, "nostr", "signEvent");
     const bound = connections.nostrIdentity(origin);
@@ -172,7 +175,7 @@ export class Nip07Handler {
     }
     const pending = await requests.prepare({
       method: "nostr-sign",
-      origin: { kind: "browser", origin },
+      origin: caller,
       ref: bound.ref,
       event: signing,
     });

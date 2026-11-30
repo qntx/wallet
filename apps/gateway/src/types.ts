@@ -209,6 +209,10 @@ export type GatewayOptions = {
     readonly cache: EdgeCache;
     readonly scanners: ReadonlyArray<RiskScanner>;
   };
+  /** Yield reads: the shared edge cache of upstream answers. */
+  readonly yields: {
+    readonly cache: EdgeCache;
+  };
   /** The wall clock, Unix ms; defaults to `Date.now`. */
   readonly now?: () => number;
   /** One JSON line per request; defaults to `console.log`. */

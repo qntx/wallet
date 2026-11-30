@@ -6,6 +6,7 @@ import { createGateway } from "../src/app.ts";
 import { ALCHEMY_COSTS } from "../src/budget/costs.ts";
 import type { Account } from "../src/config/accounts.ts";
 import { PRODUCTION_ACCOUNTS } from "../src/config/accounts.ts";
+import { CORS_ORIGINS } from "../src/config/cors.ts";
 import { PRODUCTION_NETWORKS } from "../src/config/networks.ts";
 import type { Limiters, RateLimiter } from "../src/limits.ts";
 import type { RiskStore } from "../src/risk/phishing.ts";
@@ -61,6 +62,7 @@ export const TEST_ACCOUNTS: Readonly<Record<string, Account>> = {
       "0x",
       "jupiter",
       "across",
+      "lido",
       "trongrid",
       "ankr",
       "tatum",
@@ -264,8 +266,10 @@ export function gateway(options: {
   readonly log?: (line: string) => void;
   readonly prices?: Parameters<typeof createGateway>[0]["prices"];
   readonly nfts?: Parameters<typeof createGateway>[0]["nfts"];
+  readonly yields?: Parameters<typeof createGateway>[0]["yields"];
   readonly push?: Parameters<typeof createGateway>[0]["push"];
   readonly riskScan?: Parameters<typeof createGateway>[0]["riskScan"];
+  readonly corsOrigins?: ReadonlyArray<string>;
   readonly now?: () => number;
 }): ReturnType<typeof createGateway> {
   return createGateway({
@@ -280,7 +284,7 @@ export function gateway(options: {
     accounts: options.accounts ?? TEST_ACCOUNTS,
     budget: options.budget ?? openBudget,
     clientAddress: options.clientAddress ?? "optional",
-    corsOrigins: [ORIGIN],
+    corsOrigins: options.corsOrigins ?? [ORIGIN],
     risk: options.risk ?? memoryRiskStore(),
     tokens: options.tokens ?? memoryRiskStore(),
     tokenNetworks:
@@ -289,6 +293,7 @@ export function gateway(options: {
     prices: options.prices ?? { cache: memoryEdgeCache() },
     nfts: options.nfts ?? { cache: memoryEdgeCache() },
     riskScan: options.riskScan ?? { cache: memoryEdgeCache(), scanners: [] },
+    yields: options.yields ?? { cache: memoryEdgeCache() },
     ...(options.now === undefined ? {} : { now: options.now }),
     ...(options.zeroEx === undefined ? {} : { zeroEx: options.zeroEx }),
     ...(options.jupiter === undefined ? {} : { jupiter: options.jupiter }),
@@ -350,6 +355,7 @@ export const productionGateway = (options: ProductionGatewayOptions): ReturnType
       default: allowAll,
       share: options.share ?? countBefore(1000),
     },
+    corsOrigins: CORS_ORIGINS.production,
     jupiter: { apiKey: "gateway-test" },
     prices: {
       cache: memoryEdgeCache(),
@@ -357,6 +363,8 @@ export const productionGateway = (options: ProductionGatewayOptions): ReturnType
       coingecko: { apiKey: "gateway-test" },
     },
     nfts: { cache: memoryEdgeCache() },
+    yields: { cache: memoryEdgeCache() },
+    riskScan: { cache: memoryEdgeCache(), scanners: [] },
     ...(options.budget === undefined ? {} : { budget: options.budget }),
     ...(options.now === undefined ? {} : { now: options.now }),
   });

@@ -1159,10 +1159,13 @@ export const dappConnect = async (
   family: MatrixFamily,
 ): Promise<void> => {
   e2e.dapp.select({ walletId: account.walletId, groupIndex: account.groupIndex });
-  const granted = e2e.dapp.connections.request(SITE, {
-    kind: "connect",
-    namespace: FAMILY_NAMESPACE[family],
-  });
+  const granted = e2e.dapp.connections.request(
+    { kind: "browser", origin: SITE },
+    {
+      kind: "connect",
+      namespace: FAMILY_NAMESPACE[family],
+    },
+  );
   const [entry] = e2e.dapp.connections.pending();
   if (entry === undefined) {
     throw new Error("no pending connection");

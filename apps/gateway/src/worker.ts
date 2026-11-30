@@ -1,5 +1,6 @@
 import { PUSH_FAMILIES, PUSH_PLATFORMS } from "@qntx/wallet-engine/gateway/contract";
 
+import { CORS_ORIGINS, corsProblems } from "./config/cors.ts";
 import type { WorkerEnv } from "./env.ts";
 import { goplusAuth } from "./providers/auth.ts";
 import { GOPLUS_PROVIDER, goplusConfig, goplusScanner } from "./providers/risk-goplus.ts";
@@ -30,6 +31,7 @@ export const riskStoreOf = (kv: KVNamespace): RiskStore => ({
 const PRICE_CACHE_ORIGIN = "https://prices.cache.invalid";
 const NFT_CACHE_ORIGIN = "https://nfts.cache.invalid";
 const RISK_SCAN_CACHE_ORIGIN = "https://risk-scan.cache.invalid";
+const YIELD_CACHE_ORIGIN = "https://yields.cache.invalid";
 
 /**
  * A read-path cache on the Workers Cache API: free and per data centre, each entry expiring by its
@@ -124,6 +126,11 @@ const goplusScanners = (
 
 /** Maps the worker's env bindings into gateway options; called once per isolate. */
 export function gatewayFor(env: WorkerEnv): GatewayOptions {
+  const corsOrigins = CORS_ORIGINS[env.NETWORKS];
+  const invalidCors = corsProblems(env.NETWORKS, corsOrigins);
+  if (invalidCors.length > 0) {
+    throw new Error(`invalid ${env.NETWORKS} CORS origins: ${invalidCors.join("; ")}`);
+  }
   const zeroEx = zeroExConfig(env);
   const base = {
     fetch: async (input: RequestInfo | URL, init?: RequestInit) => fetch(input, init),
@@ -133,9 +140,7 @@ export function gatewayFor(env: WorkerEnv): GatewayOptions {
       default: env.DEFAULT_LIMITER,
       share: env.SHARE_LIMITER,
     },
-    corsOrigins: env.CORS_ORIGINS.split(",")
-      .map((origin) => origin.trim())
-      .filter((origin) => origin !== ""),
+    corsOrigins,
     risk: riskStoreOf(env.RISK),
     tokens: riskStoreOf(env.RISK),
     tokenNetworks: new Set(tokenSourcesFor(env).flatMap((source) => source.networks)),
@@ -145,6 +150,7 @@ export function gatewayFor(env: WorkerEnv): GatewayOptions {
     prices: edgeCacheOf(PRICE_CACHE_ORIGIN, () => caches.default),
     nfts: edgeCacheOf(NFT_CACHE_ORIGIN, () => caches.default),
     riskScan: edgeCacheOf(RISK_SCAN_CACHE_ORIGIN, () => caches.default),
+    yields: edgeCacheOf(YIELD_CACHE_ORIGIN, () => caches.default),
   };
   const upstream = upstreamFor(env, fetch, (line) => console.log(line));
   if (env.NETWORKS === "production") {
@@ -160,6 +166,7 @@ export function gatewayFor(env: WorkerEnv): GatewayOptions {
       prices: { cache: cache.prices, coingecko: { apiKey: env.COINGECKO_API_KEY } },
       nfts: { cache: cache.nfts },
       riskScan: { cache: cache.riskScan, scanners: goplusScanners(env, upstream.accounts, fetch) },
+      yields: { cache: cache.yields },
     };
   }
   return {
@@ -178,6 +185,7 @@ export function gatewayFor(env: WorkerEnv): GatewayOptions {
     },
     nfts: { cache: cache.nfts },
     riskScan: { cache: cache.riskScan, scanners: goplusScanners(env, upstream.accounts, fetch) },
+    yields: { cache: cache.yields },
     ...(env.JUPITER_API_KEY === undefined ? {} : { jupiter: { apiKey: env.JUPITER_API_KEY } }),
   };
 }

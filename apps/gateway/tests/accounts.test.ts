@@ -39,9 +39,11 @@ describe.each([
     it("admits at least the per-prefix floor inside the share window", () => {
       // oxlint-disable vitest/no-conditional-in-test -- the floor table is per-env
       const floor =
-        env === "production"
-          ? (SHARE_FLOOR_PRODUCTION[id] ?? SHARE_FLOOR_DEFAULT)
-          : (SHARE_FLOOR_STAGING[id] ?? SHARE_FLOOR_DEFAULT);
+        id === "lido"
+          ? 5
+          : env === "production"
+            ? (SHARE_FLOOR_PRODUCTION[id] ?? SHARE_FLOOR_DEFAULT)
+            : (SHARE_FLOOR_STAGING[id] ?? SHARE_FLOOR_DEFAULT);
       // oxlint-enable vitest/no-conditional-in-test
       const delta = shareDelta(account, perCallUnits(account));
       expect(delta).toBeLessThanOrEqual(SHARE_LIMIT);
@@ -111,5 +113,19 @@ describe("share window validation", () => {
         accounts: { ...TEST_ACCOUNTS, broken: dayOnly },
       }),
     ).toThrow(/broken/);
+  });
+});
+
+describe("lido account", () => {
+  it("exists in both account tables as a keyless request-priced POLICY row", () => {
+    for (const accounts of [PRODUCTION_ACCOUNTS, STAGING_ACCOUNTS]) {
+      const account = accounts["lido"];
+      expect(account).toBeDefined();
+      expect(account?.costs.kind).toBe("request");
+      expect(account?.rate).toStrictEqual([{ units: 10, seconds: 60 }]);
+      expect(account?.clientShare).toBe(0.5);
+      expect(account?.cap).toBeUndefined();
+      expect(account?.source).toBe("https://docs.lido.fi/integrations/api");
+    }
   });
 });

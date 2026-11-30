@@ -604,7 +604,10 @@ describe("ConnectionController tron namespace", () => {
     });
     await connections.init();
     const grant = async (): Promise<ConnectionSession> => {
-      const pending = connections.request(ORIGIN, { kind: "connect", namespace: "tron" });
+      const pending = connections.request(
+        { kind: "browser", origin: ORIGIN },
+        { kind: "connect", namespace: "tron" },
+      );
       const [entry] = connections.pending();
       const session = await connections.approveConnection(entry!.id, {
         accounts: [],
@@ -637,7 +640,10 @@ describe("ConnectionController tron namespace", () => {
 
   test("a tron grant on a non-TRON network is invalidParams", async () => {
     const { connections } = await connectionRig();
-    void connections.request(ORIGIN, { kind: "connect", namespace: "tron" });
+    void connections.request(
+      { kind: "browser", origin: ORIGIN },
+      { kind: "connect", namespace: "tron" },
+    );
     const [entry] = connections.pending();
     await expect(
       connections.approveConnection(entry!.id, { accounts: [], network: "eip155:1" }),

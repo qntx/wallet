@@ -23,6 +23,8 @@ quote API keys — never wallet secrets — and signs — wallet data from it is
 | `GET /v1/risk/lists/phishing`     | The hashed phishing list: a snapshot, a net diff since `?since=<version>`, or `current`; `503 unavailable` before the first build                                                                                                                                        |
 | `POST /v1/risk/transaction/:caip2` | Optional transaction risk scan through GoPlus (Ethereum/BSC/Base and Solana mainnet), normalized to a closed finding enum; `404 unsupported` when no scanner is configured or covers the network; `private, no-store`                                                                                         |
 | `POST /v1/prices/:family`         | Spot price and 24 h change of up to 100 CAIP-19 assets of one chain family in one fiat currency; display-only (see "Prices")                                                                                                                                             |
+| `POST /v1/prices/:family/history` | One asset's price series over `1d`/`1w`/`1m`/`1y`, CoinGecko then DefiLlama; display-only (see "Prices")                                                                                                                                                                 |
+| `GET /v1/yields/lido`             | Lido stETH seven-day SMA APR `{ apr, at }`; display-only, service-scoped, keyless upstream (see "Yields")                                                                                                                                                                |
 | `GET /v1/quotes/swap`             | EVM swap quote through 0x; `503 unavailable` without `ZEROX_API_KEY`                                                                                                                                                                                                     |
 | `GET /v1/quotes/swap/solana`      | Solana swap quote through Jupiter (keyless; `JUPITER_API_KEY` only sets the upstream header)                                                                                                                                                                             |
 | `GET /v1/quotes/bridge`           | Across bridge quote between two networks (keyless)                                                                                                                                                                                                                       |
@@ -141,7 +143,8 @@ published inputs, their source URL and the derivation — review it when a plan 
 TRON providers are priced in TronGrid Credits per path (`TRONGRID_COSTS` in `src/budget/costs.ts`,
 transcribed from trongrid.io's credit-cost table — 80 credits for most node paths, 200 for the
 dearest indexer rows); Tatum has no published credit schedule, so its POLICY price is 5 credits a
-call.
+call. Solana yields also allow `getInflationRate` (20 CU) and `getSupply` (800 CU) so the engine
+can derive validator APYs.
 
 The global budgets are sized for ≥ 20 concurrently active all-family wallets each
 foreground-refreshing once per minute, plus 10 fresh all-family cold starts per minute (numbers
@@ -197,6 +200,63 @@ every provider answered — a failed or uncharged source might know it. When no 
 and a provider failed, the route answers 503; when the only failures were refused charges, it
 rethrows the 429. Without a CoinGecko key (staging by default) only DefiLlama serves, so non-USD
 requests come back `missing`.
+
+### Price history
+
+`POST /v1/prices/:family/history` takes `{ asset, currency, range }` for one asset and answers
+`{ asset, currency, range, status, points? }`: `ok` with 2–1000 strictly time-ordered points,
+`missing` when every serving provider answered without a series, or `unsupported` when no price
+provider maps the asset. Unsupported assets are never fetched or cached. The family rules are the
+spot route's: unknown family 404, an asset of another family 400, the family's client id on the
+wire, and `cache-control: no-store` on the answer.
+
+CoinGecko Basic serves two years of history. Its 5-minute/hourly `interval` parameter is
+Enterprise-only, so the route uses auto granularity and offers no range above `1y`:
+
+| Range | CoinGecko `days` | DefiLlama span / period | Cache TTL | Newest point max age |
+| ----- | ---------------- | ----------------------- | --------- | -------------------- |
+| `1d`  | 1                | 96 / 15m                | 300 s     | 1 h                  |
+| `1w`  | 7                | 168 / 1h                | 900 s     | 3 h                  |
+| `1m`  | 30               | 180 / 4h                | 3600 s    | 6 h                  |
+| `1y`  | 365              | 365 / 1d                | 3600 s    | 2 d                  |
+
+CoinGecko is tried first (`/coins/{id}/market_chart` or the platform contract URL, `precision=full`,
+key only in `x-cg-pro-api-key`); DefiLlama `/chart` is the USD-only fallback and must report
+confidence at least 0.9. A CoinGecko 404, an absent DefiLlama key and low confidence mean "no
+series", never a provider failure or breaker trip. A series is accepted only as a whole: safe,
+strictly increasing Unix-ms timestamps — the first inside the requested window and the newest
+neither stale nor future — and finite positive prices that survive the same canonical decimal check
+as spot. Any violation is malformed provider data and the next source is tried; series are never
+spliced. Cache entries live under `history/<currency>/<range>/<asset>` in the shared price cache
+and are schema-checked on read.
+`missing` is cached only when every source serving the currency answered without one; a failure
+without any series answers 503 `unavailable`, while a refused share charge keeps its 429/413.
+
+## Yields
+
+`GET /v1/yields/lido` reads `https://eth-api.lido.fi/v1/protocol/steth/apr/sma` and answers
+`{ apr: "x.xx", at }`, where `apr` is `smaApr` rounded to two decimals and `at` is the newest daily
+row in Unix ms. The upstream answer is trusted only when it is mainnet stETH (`chainId` 1 and the
+canonical stETH address), has 1–31 strictly increasing rows with every APR finite and inside
+(0, 100), and has a finite `smaApr` inside those rows' min/max. The newest row may be at most five
+minutes in the future and at most 72 h old. Anything else, or an upstream failure, answers 503
+`unavailable` and is not cached; a share-charge refusal keeps its status. A valid answer is cached
+for one hour in the yields edge cache and revalidated for schema and staleness on every read. The
+`lido` account is keyless and POLICY-priced: Lido publishes no hard limit, recommends roughly
+hourly caching, and was observed returning `x-ratelimit-limit: 100` (2026-11-30); the row is
+10 calls/60 s with `clientShare` 0.5 and no cap.
+
+## CORS
+
+Browser origins are the reviewed constant `CORS_ORIGINS` in `src/config/cors.ts`, not deployment
+configuration: staging serves `http://localhost:5173` and `http://localhost:8081`, and
+production serves exactly `https://meowl.xyz`. Every entry must be exactly `new URL(origin).origin`
+— no wildcard, userinfo, trailing slash or path; production requires a non-empty HTTPS list
+without localhost or IP literals, while staging allows HTTP only for localhost/127.0.0.1.
+`scripts/deploy-check.ts environments` checks both lists before deploy, `gatewayFor` throws at isolate startup on any problem, and the
+post-deploy smoke sends a preflight from each configured origin and requires its echo. Adding an
+origin is therefore a reviewed code change in a pull request, never a wrangler var edit. The RN app
+sends no `Origin` and is unaffected.
 
 ## Eligibility
 
@@ -359,7 +419,8 @@ dRPC second where Alchemy serves the chain, dRPC then Ankr otherwise (provider a
 TRON mainnet through TronGrid first and Tatum second (`TRON-PRO-API-KEY` and `x-api-key`
 headers), and
 Bitcoin mainnet through Blockstream Enterprise's Esplora (client-credentials token, cached per
-isolate). The RN app sends no `Origin`, so `CORS_ORIGINS` is empty.
+isolate). Browser origins are the reviewed constant in `src/config/cors.ts` — production echoes only
+`https://meowl.xyz`; the RN app sends no `Origin` and is unaffected.
 
 Required secrets — set them **before** the first deploy, `wrangler deploy` refuses otherwise:
 

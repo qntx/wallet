@@ -79,8 +79,7 @@ import {
   impersonatesTronToken,
   knownAddresses,
   mergeRisk,
-  originRisk,
-  verifyRisk,
+  originFindings,
 } from "./risk.ts";
 import { addServiceRisk, scanRisk } from "./risk-scan.ts";
 import type { RiskScanOutcome, RiskScanSubject } from "./risk-scan.ts";
@@ -127,6 +126,7 @@ export type {
   BitcoinGroup,
   BrowserOrigin,
   DappOrigin,
+  MiniAppOrigin,
   QrOrigin,
   RequestMethod,
   RequestOrigin,
@@ -1072,10 +1072,8 @@ export class RequestController extends Controller<RequestControllerState> {
     }
     const { checks } = built;
     const createdAt = this.options.now();
-    const originFindings =
-      origin?.kind === "walletconnect"
-        ? [...originRisk(originStatus), ...verifyRisk(origin.verify)]
-        : originRisk(originStatus);
+    const findings =
+      origin !== undefined && origin.kind !== "qr" ? originFindings(origin, originStatus) : [];
     /* Decoder warnings become risk findings for every origin — internal, dApp and app alike. */
     const warningFindings = assessWarnings(displayIntents(built.display));
     const request: PendingRequest = {
@@ -1090,7 +1088,7 @@ export class RequestController extends Controller<RequestControllerState> {
       verification: checks.length > 0 ? "unverifiable" : "verified",
       checks,
       risk: addServiceRisk(
-        mergeRisk(mergeRisk(built.risk, originFindings), warningFindings),
+        mergeRisk(mergeRisk(built.risk, findings), warningFindings),
         scanOutcome === undefined ? [] : scanRisk(scanOutcome),
       ),
       ...(scanOutcome === undefined ? {} : { riskScan: scanOutcome }),
@@ -1112,7 +1110,7 @@ export class RequestController extends Controller<RequestControllerState> {
         : {
             ...built.resimulation,
             risk: addServiceRisk(
-              mergeRisk(mergeRisk(built.resimulation.risk, originFindings), warningFindings),
+              mergeRisk(mergeRisk(built.resimulation.risk, findings), warningFindings),
               scanOutcome === undefined ? [] : scanRisk(scanOutcome),
             ),
           };
