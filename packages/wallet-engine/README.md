@@ -138,10 +138,11 @@ the package root.
   transaction in a block carries `block` (hash and height — EVM block number, Bitcoin height,
   Solana slot) and stays tracked at a low frequency until `final` — EVM `finalized` tag, six
   Bitcoin confirmations, Solana `finalized` commitment. A reorg returns it to `submitted`
-  (polling and rebroadcast resume) and a `final` transaction is never polled again. Coin
-  control: `setUtxosFrozen` / `frozenUtxos` persist per-account freezes, and `inputs` on a
-  send picks the outpoints (naming a UTXO protected as a possible inscription carrier is the
-  opt-in to spend it).
+  (polling and rebroadcast resume) and a `final` transaction is never polled again. An Ethereum
+  mainnet row sent through a private relay carries `private` (`offered`, `undelivered` or
+  `expired`); it is never rebroadcast publicly. Coin control: `setUtxosFrozen` / `frozenUtxos`
+  persist per-account freezes, and `inputs` on a send picks the outpoints (naming a UTXO protected
+  as a possible inscription carrier is the opt-in to spend it).
 - `engine.requests` — every wallet-owned outflow becomes a request here (`prepare`, `approve`,
   `reject`, `outcome`, the sign log).
   `approve(id, method, { verify, acknowledged })` — `requiredAcknowledgement(request)` returns
@@ -283,6 +284,35 @@ a durable-nonce transaction only when the nonce account has provably moved past 
 nonce (a status bank behind the nonce read proves nothing) and the account's signature
 history covers the window since submission without listing the transaction — a trimmed
 ledger can make a landed send read absent.
+
+Private broadcast (Ethereum mainnet): a mainnet EVM request can use `broadcast: "private"` to send
+through the gateway's MEV-protected relays instead of a public node. The signed transaction does
+not enter the public mempool before inclusion. It is not hidden from the parties carrying it: the
+gateway, the answering relay — Flashbots Protect first, MEV Blocker as backup — and the builders
+the relay shares it with can see it, and Flashbots' fast mode shares the full transaction without
+its signature with TEE searchers. Both relay endpoints are never-revert endpoints: a transaction
+that would revert is not included and costs nothing.
+
+The host chooses the channel per request with `broadcast`; `EngineOptions.defaultBroadcast` can
+make mainnet requests that name no channel private by default, and `PendingRequest.broadcast`
+shows what was resolved. Speed-ups and cancels inherit the original's channel unless the host
+overrides them. Private broadcast is Ethereum mainnet only, needs a gateway that advertised the
+network in `/v1/networks`, and never degrades to a public broadcast by itself: without that
+channel preparation throws `PrivateBroadcastUnavailableError` before any chain read.
+
+A private row's `private.status` is the relay lifecycle, not the chain outcome. `offered` means a
+relay accepted the bytes or the gateway could not prove they were not accepted. `undelivered`
+means every relay provably refused them: approval throws `PrivateBroadcastUndeliveredError`, the
+nonce is free immediately, and the submitted row stays watched because only the chain can settle
+those exact bytes. `expired` means the relay no longer offers the transaction and it was not
+included — the nonce is free and the next send reuses it — while the row stays watched for a late
+receipt or a consumed nonce. Neither status is a public-mempool verdict, and a private row is
+never rebroadcast to a public node.
+
+A public speed-up of a private transaction publishes the replacement transaction — including the
+trade or interaction it carries — to the public mempool. A public cancel is the usual zero-value
+self-transfer at the same nonce: it publishes no original calldata, but once included it consumes
+the nonce and the original can never land.
 
 Chain binding on the gateway path: when the gateway serves a TRON or Solana network, the value
 that binds the signed bytes to the chain — TRON's reference block, Solana's recent blockhash —

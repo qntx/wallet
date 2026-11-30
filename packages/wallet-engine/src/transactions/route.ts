@@ -39,6 +39,9 @@ export type SignResult = Awaited<ReturnType<ChainApis["sign"]>>;
 export type AccountRef = Exclude<SignParams["request"], { kind: "bitcoin.psbt" }>["account"];
 export type DisplayIntent = ReturnType<typeof decodeEvm>;
 
+/** How a transaction reaches the network: the public mempool, or a private relay walk. */
+export type BroadcastChannel = "private" | "public";
+
 export type TxState =
   | "draft"
   | "signed"
@@ -76,6 +79,7 @@ export type TxPoll =
     }
   | { readonly kind: "reorged" }
   | { readonly kind: "ended"; readonly state: "failed" | "dropped" | "replaced" }
+  | { readonly kind: "expired"; readonly error: string }
   | {
       readonly kind: "waiting";
       readonly error: string | undefined;
@@ -164,6 +168,15 @@ export type TrackedTransaction = {
     readonly expiration: number;
     readonly from: string;
     readonly dappSignature?: string;
+  };
+  /**
+   * EVM private broadcast record. Present, the row is private forever: it is never sent to a public
+   * node, and a relay expiry or non-delivery frees the nonce without forgetting the signed bytes —
+   * the row stays watched until its own receipt or a consumed nonce settles it.
+   */
+  readonly private?: {
+    readonly status: "offered" | "undelivered" | "expired";
+    readonly relay?: string;
   };
   /** EVM replacement — the earlier transaction this one bumps or cancels. */
   readonly replaces?: string;
@@ -266,6 +279,8 @@ export type SendParams = {
   readonly inputs?: ReadonlyArray<string>;
   /** TRON (`raw_data.data`) and Solana (SPL Memo) only; refused on every other family. */
   readonly memo?: string;
+  /** Broadcast channel for EVM networks; `private` is Ethereum mainnet only. */
+  readonly broadcast?: BroadcastChannel;
   /**
    * Solana Pay only — 1 to 8 distinct reference addresses appended to the transfer as read-only
    * non-signer accounts; refused on every other family.
@@ -286,7 +301,7 @@ export type EvmRevokeTarget =
   | { readonly kind: "nft"; readonly contract: string; readonly tokenId: bigint };
 
 /** What a request asks for; replacements and CPFP name the original transaction. */
-export type ChainRequestInput =
+type ChainRequestInputBase =
   | ({ readonly method: "send"; readonly origin?: DappOrigin } & PrepareParams)
   | {
       readonly method: "speed-up" | "cancel";
@@ -460,6 +475,10 @@ export type ChainRequestInput =
       readonly amount: bigint;
     };
 
+export type ChainRequestInput = ChainRequestInputBase & {
+  readonly broadcast?: BroadcastChannel;
+};
+
 /** At most this many calls per batch — one approval stays reviewable. */
 export const EVM_BATCH_LIMIT = 10;
 
@@ -501,6 +520,8 @@ export type PreparedRequest = {
   readonly checks: ReadonlyArray<RequestCheckCode>;
   /** Findings a route can only see on-chain (contract recipient, empty token balance). */
   readonly risk?: ReadonlyArray<RiskFinding>;
+  /** The resolved broadcast channel of every EVM request that broadcasts. */
+  readonly broadcast?: BroadcastChannel;
   /** The TRON fee quote — the intent's fee field carries only `fee_limit`. */
   readonly tronFee?: TronFeeQuote;
   /** Bitcoin anchor-child builds: the exact reserved change address their output pays. */
@@ -583,6 +604,11 @@ export type Options = {
   readonly setTimer: (ms: number, fn: () => unknown) => () => void;
   readonly now: () => number;
   readonly logger: EngineLogger;
+  /**
+   * Read at prepare: the channel an `eip155:1` request naming no channel uses, dApp and
+   * WalletConnect transactions included. Absent means `public`; never applies off mainnet.
+   */
+  readonly defaultBroadcast?: () => BroadcastChannel;
   readonly pollMs?: number;
   /** The engine's signing path — `signers.apis`: custody dispatch lives in the signers module. */
   readonly chains: ReturnType<typeof chains>;
@@ -730,8 +756,10 @@ export const submitTx = async (
   ctx: RouteContext,
   tx: TrackedTransaction,
   hash: string,
+  extra?: Partial<TrackedTransaction>,
 ): Promise<TrackedTransaction> => {
   const tracked = await ctx.transition(tx, {
+    ...extra,
     state: "submitted",
     hash,
     submittedAt: ctx.options.now(),

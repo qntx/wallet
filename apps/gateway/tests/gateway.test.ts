@@ -114,6 +114,7 @@ describe("served networks", () => {
     expect(res.status).toBe(200);
     await expect(expectContract(res, servedNetworksResponse)).resolves.toStrictEqual({
       networks: [SEPOLIA, DEVNET, SIGNET],
+      private: [],
     });
   });
 

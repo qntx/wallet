@@ -359,7 +359,7 @@ describe("a custom endpoint is never its own corroborator", () => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
       const base = url.endsWith("/") ? url.slice(0, -1) : url;
       if (url === `${GATEWAY}/v1/networks`) {
-        return Response.json({ networks: options.served });
+        return Response.json({ networks: options.served, private: [] });
       }
       const body =
         init?.body === undefined

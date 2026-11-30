@@ -8,10 +8,12 @@ quote API keys — never wallet secrets — and signs — wallet data from it is
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `GET /v1/health`                   | `{ "status": "ok" }`; needs no client id                                                                                                                                                                                                                                 |
 | `POST /v1/rpc/:caip2`              | EVM and Solana JSON-RPC 2.0, single or batch (max 20); read-only methods plus `eth_sendRawTransaction`/`sendTransaction`                                                                                                                                                 |
+| `POST /v1/private/:caip2/send`     | Ethereum mainnet private broadcast: exactly one `eth_sendRawTransaction`, through Flashbots Protect then MEV Blocker `/noreverts`; the broadcast failover rule below applies                                                                                             |
+| `POST /v1/private/:caip2/status`   | Ethereum mainnet private relay status for `{hash}` (and optional `relay`), merged across the configured relays when none is named                                                                                                                                        |
 | ↳ `eth_getLogs`                    | Bounded: one block by `blockHash`, a numbered range of at most 500 blocks, or tags that match or both name the head (`latest`/`pending`); at most 20 addresses and 20 alternatives per topic                                                                             |
 | `GET\|POST /v1/esplora/:caip2/*`   | Bitcoin Esplora: the engine's read paths plus `POST /tx`; bodies and content types pass through                                                                                                                                                                          |
 | `POST /v1/tron/:caip2/*`           | TRON node API: an allow-list of `/wallet/*` and `/walletsolidity/*` paths plus the TronGrid `/v1/accounts` indexer feeds (TronGrid providers only); request bodies are schema-checked, `broadcasthex` follows the broadcast rule below                                   |
-| `GET /v1/networks`                 | The served network ids, in configured order                                                                                                                                                                                                                              |
+| `GET /v1/networks`                 | `{networks, private}` — the served network ids in configured order, and the served networks with private broadcast relays                                                                                                                                                |
 | `GET /v1/eligibility`              | Per-app availability for the caller's edge-resolved jurisdiction (`{ country, region, apps: { hyperliquid, polymarket } }` — `available`/`close-only`/`blocked`); `private, no-store`                                                                                    |
 | `POST /v1/history/:caip2`          | EVM transfers in and out of `{address}` (body), newest first, `cursor` pages backwards, `truncated` marks a page that dropped transfers it could not fit; Alchemy Transfers; `404 unsupported` on served networks without it                                             |
 | `POST /v1/approvals/:caip2`        | EVM approval candidates for `{address}` (body): token, spender and block keys from the owner's Approval/ApprovalForAll and Permit2 events — display-only, the engine confirms each on chain; Alchemy `eth_getLogs`; `404 unsupported` on chains with a bounded log range |
@@ -64,6 +66,15 @@ an open breaker, a 401/403/429 refusal, or a rejected auth lookup. Any other fai
 transport error, 5xx, malformed body) is ambiguous: the provider may have relayed the transaction,
 so the request is answered 502 `outcome-unknown` rather than retried on a provider that could
 double-broadcast it.
+
+Private broadcast on Ethereum mainnet uses Flashbots Protect first and MEV Blocker second, both at
+never-revert endpoints: a reverting transaction is not included, and the backup endpoint keeps the
+same property so failover never changes what the user was promised. The broadcast rule above is
+the whole failover rule — a provably undelivered attempt moves to the next relay, while an
+uncertain answer is `502 outcome-unknown` and no other provider is called. No public RPC provider
+is in the walk. `POST /v1/private/:caip2/status` passes the transaction hash in the request body
+to the relay status endpoints and strictly merges their answers; it keeps no per-user or
+per-transaction state. Relay calls are metered by the POLICY budgets in `src/config/accounts.ts`.
 
 `POST /v1/approvals/:caip2` reports approval _candidates_ — the keys of every approval-shaped
 event `{address}` emitted (`Approval` on ERC-20/721, `ApprovalForAll`, and Permit2's `Approval`

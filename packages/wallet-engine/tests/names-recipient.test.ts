@@ -68,7 +68,7 @@ const evmWorld = (options: EvmOptions = {}) => {
     await Promise.resolve();
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     if (url === `${GATEWAY}/v1/networks`) {
-      return Response.json({ networks: [EVM_NET] });
+      return Response.json({ networks: [EVM_NET], private: [] });
     }
     const body = JSON.parse(typeof init?.body === "string" ? init.body : "{}") as {
       method?: string;
@@ -326,7 +326,7 @@ const solanaWorld = (accounts: Map<string, Uint8Array>) => {
     await Promise.resolve();
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     if (url === `${GATEWAY}/v1/networks`) {
-      return Response.json({ networks: [SOL_NET] });
+      return Response.json({ networks: [SOL_NET], private: [] });
     }
     const body = JSON.parse(typeof init?.body === "string" ? init.body : "{}") as {
       method?: string;

@@ -113,10 +113,10 @@ export const FEE_HISTORY_BLOCKS_MAX = 1024;
 export const FEE_HISTORY_PERCENTILES_MAX = 100;
 
 const quantity = z.string().check(z.regex(/^0x[0-9a-fA-F]{1,64}$/));
-const hash32 = z.string().check(z.regex(/^0x[0-9a-fA-F]{64}$/));
+export const hash32 = z.string().check(z.regex(/^0x[0-9a-fA-F]{64}$/));
 const evmAddress = z.string().check(z.regex(/^0x[0-9a-fA-F]{40}$/));
 /** Even-length hex calldata; `0x` alone is legal (an empty payload). */
-const hexData = z.string().check(z.regex(/^0x([0-9a-fA-F]{2})*$/));
+export const hexData = z.string().check(z.regex(/^0x([0-9a-fA-F]{2})*$/));
 /** The tags that name a recent block; `earliest` would make a range unbounded. */
 const recentBlock = z.enum(["latest", "safe", "finalized", "pending"]);
 const blockTag = z.enum(["latest", "earliest", "pending", "safe", "finalized"]);

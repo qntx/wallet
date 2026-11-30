@@ -2,7 +2,12 @@ export { Controller } from "./controller.ts";
 export type { ControllerOptions } from "./controller.ts";
 export { createEventBus } from "./events.ts";
 export type { EngineLogger, EventBus } from "./events.ts";
-export { EngineStoreError, NftTransferError } from "./errors.ts";
+export {
+  EngineStoreError,
+  NftTransferError,
+  PrivateBroadcastUnavailableError,
+  PrivateBroadcastUndeliveredError,
+} from "./errors.ts";
 export type { EngineErrorCode, NftRefusal } from "./errors.ts";
 export type { EngineCollection, EngineStore, PublicStore } from "./store/port.ts";
 export { createMemoryEngineStore, createMemoryPublicStore } from "./store/memory.ts";
@@ -167,6 +172,7 @@ export { gatewayRiskScan, RISK_SCAN_TIMEOUT_MS } from "./requests/risk-scan-gate
 export type { RiskScanOutcome, RiskScanSubject } from "./requests/risk-scan.ts";
 export type {
   AccountRef,
+  BroadcastChannel,
   ChainRequestInput,
   ChainRequestMethod,
   PrepareParams,

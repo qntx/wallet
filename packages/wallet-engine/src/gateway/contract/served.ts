@@ -4,8 +4,11 @@ import { endpoint } from "./endpoint.ts";
 import { caip2 } from "./primitives.ts";
 
 export const servedNetworksRequest = z.undefined();
-/** The networks the gateway actually serves, in its configured order. */
-export const servedNetworksResponse = z.object({ networks: z.array(caip2) });
+/** The networks the gateway actually serves, in configured order, and the private-broadcast ones. */
+export const servedNetworksResponse = z.object({
+  networks: z.array(caip2),
+  private: z.array(caip2),
+});
 
 export const servedNetworks = endpoint(
   "GET",

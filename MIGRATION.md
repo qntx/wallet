@@ -3,8 +3,8 @@
 This guide covers every change a host of `@qntx/wallet`, `@qntx/wallet-engine`,
 `@qntx/wallet-native` and `@qntx/wallet-worker` has to act on between the 0.13.0 release and the
 release after 0.15.0: §1–§35 cover 0.13.0 → 0.14.0, §36–§37 cover 0.14.0 → 0.14.1, §38–§42 cover
-0.14.1 → 0.15.0, and §43–§52 cover 0.15.0 → the next release. A 0.15.0 host acts on §43–§52 only,
-a 0.14.1 host on §38–§52, a 0.14.0 host on §36–§52, and a 0.13.0 host on every section.
+0.14.1 → 0.15.0, and §43–§53 cover 0.15.0 → the next release. A 0.15.0 host acts on §43–§53 only,
+a 0.14.1 host on §38–§53, a 0.14.0 host on §36–§53, and a 0.13.0 host on every section.
 [CHANGELOG.md](CHANGELOG.md) lists every change; this file only lists what needs host work,
 grouped by task.
 
@@ -4065,7 +4065,77 @@ export function riskScanNote(request: PendingRequest): string | undefined {
 }
 ```
 
-## 52. SLIP-39 wallets and backup envelope v4
+## 52. Private broadcast on Ethereum mainnet
+
+For a host upgrading from 0.15.0 to the next release:
+
+1. **Deploy the gateway and engine together.** `/v1/networks` now answers `{networks, private}` —
+   both fields required — and the engine refuses a response without `private`. A split deploy
+   leaves gateway-backed networks unavailable until both sides run the new version.
+2. **Choose the channel deliberately.** An Ethereum mainnet send or dApp transaction can carry
+   `broadcast: "private"`; `EngineOptions.defaultBroadcast` applies only to mainnet requests that
+   name no channel, and `PendingRequest.broadcast` is the resolved channel to show at approval.
+   Private broadcast needs a gateway that advertised mainnet private service. Without one,
+   preparation throws `PrivateBroadcastUnavailableError` before any chain read; it never falls
+   back to a public node by itself.
+3. **Surface non-delivery and expiry as relay states, not chain outcomes.** If every relay
+   provably refused the bytes, approval throws `PrivateBroadcastUndeliveredError`; the nonce is
+   free and the row is `private.status: "undelivered"`. When the relay no longer offers the bytes
+   and no receipt landed, the row becomes `private.status: "expired"`, the next send reuses the
+   nonce, and the row remains watched for a late receipt or a consumed nonce.
+4. **Replacements inherit the channel.** A private speed-up or cancel goes back through the
+   private relay unless the host explicitly chooses `public`; a public speed-up publishes the
+   replacement's intent to the public mempool, while a public cancel is only the nonce-consuming
+   self-transfer.
+
+[`tests/migration/private-broadcast.ts`](tests/migration/private-broadcast.ts):
+
+```ts
+import {
+  PrivateBroadcastUnavailableError,
+  PrivateBroadcastUndeliveredError,
+} from "@qntx/wallet-engine";
+import type {
+  BroadcastChannel,
+  EngineOptions,
+  PendingRequest,
+  SendParams,
+  TrackedTransaction,
+} from "@qntx/wallet-engine";
+
+/** Make every Ethereum mainnet transaction that does not name a channel private by default. */
+export const privateByDefault: EngineOptions["defaultBroadcast"] = () => "private";
+
+/** A host choice on one send: omit the field for the engine default, never a compatibility value. */
+export const broadcastChoice = (
+  channel: BroadcastChannel | undefined,
+): Pick<SendParams, "broadcast"> => (channel === undefined ? {} : { broadcast: channel });
+
+/** The channel the engine resolved; show it before the user approves a mainnet transaction. */
+export const resolvedChannel = (request: PendingRequest): BroadcastChannel | undefined =>
+  request.broadcast;
+
+/** Preparation and approval failures the host must distinguish from an ordinary broadcast error. */
+export const privateBroadcastError = (error: unknown): "unavailable" | "undelivered" | "other" => {
+  if (error instanceof PrivateBroadcastUnavailableError) {
+    return "unavailable";
+  }
+  if (error instanceof PrivateBroadcastUndeliveredError) {
+    return "undelivered";
+  }
+  return "other";
+};
+
+/**
+ * `undelivered` and `expired` both free the nonce for the next send; neither forgets the signed
+ * bytes. Keep showing the row until its receipt or a consumed nonce settles it.
+ */
+export const relayStatus = (
+  tx: TrackedTransaction,
+): "offered" | "undelivered" | "expired" | undefined => tx.private?.status;
+```
+
+## 53. SLIP-39 wallets and backup envelope v4
 
 For a host upgrading from 0.15.0 to the next release:
 

@@ -99,7 +99,7 @@ function world(o: LidoWorld = {}) {
     await Promise.resolve();
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     if (url === `${GW}/v1/networks`) {
-      return Response.json({ networks: [N1] });
+      return Response.json({ networks: [N1], private: [] });
     }
     const body = JSON.parse(typeof init?.body === "string" ? init.body : "{}") as {
       method: string;

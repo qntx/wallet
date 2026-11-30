@@ -1,0 +1,17 @@
+{
+  "status": "UNKNOWN",
+  "hash": "",
+  "maxBlockNumber": 0,
+  "transaction": {
+    "from": "0x0000000000000000000000000000000000000000",
+    "to": "0x0000000000000000000000000000000000000000",
+    "gasLimit": "0",
+    "maxFeePerGas": "",
+    "maxPriorityFeePerGas": "",
+    "nonce": "0",
+    "value": ""
+  },
+  "fastMode": false,
+  "seenInMempool": false,
+  "isRevert": false
+}

@@ -149,7 +149,7 @@ const world = (options: { code?: (address: string) => string; realRaw?: boolean 
   const fetchImpl: typeof fetch = async (input, init) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     if (url === `${GATEWAY}/v1/networks`) {
-      return Promise.resolve(Response.json({ networks: ["eip155:1"] }));
+      return Promise.resolve(Response.json({ networks: ["eip155:1"], private: [] }));
     }
     const body = JSON.parse(typeof init?.body === "string" ? init.body : "{}") as {
       method: string;

@@ -131,7 +131,7 @@ async function rig(options: RigOptions = {}) {
       return Response.json({ kind: "snapshot", version: 1, deny, allow: b64([]) });
     }
     if (url === `${GATEWAY}/v1/networks`) {
-      return Response.json({ networks: [] });
+      return Response.json({ networks: [], private: [] });
     }
     const base = url.endsWith("/") ? url.slice(0, -1) : url;
     if (base === "https://evm1.invalid" || base === "https://evm2.invalid") {

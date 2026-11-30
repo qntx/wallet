@@ -445,6 +445,7 @@ const gatewayFor = async (env: HarnessEnv): Promise<Gateway> => {
     gateway = createGateway({
       fetch: stubFetch,
       networks: PRODUCTION_NETWORKS,
+      privateRelays: {},
       limiters: {
         ip: env.IP_LIMITER,
         rpc: env.RPC_LIMITER,

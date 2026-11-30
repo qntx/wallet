@@ -286,7 +286,7 @@ const world = (o: SwapWorld = {}, f: JupiterFixture = fixture, jupiterFee?: type
   ): Promise<Response> => {
     const target = typeof url === "string" ? url : url instanceof URL ? url.href : url.url;
     if (target === `${GW}/v1/networks`) {
-      return Response.json({ networks: [SOL_NET] });
+      return Response.json({ networks: [SOL_NET], private: [] });
     }
     const body = JSON.parse(init?.body ?? "{}") as {
       method?: string;

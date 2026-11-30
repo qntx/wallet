@@ -159,6 +159,7 @@ export function gatewayFor(env: WorkerEnv): GatewayOptions {
       networks: upstream.networks,
       accounts: upstream.accounts,
       budget: upstream.budget,
+      privateRelays: upstream.privateRelays,
       // Both environments run behind Cloudflare, which always sets cf-connecting-ip.
       clientAddress: "required",
       auth: upstream.auth,
@@ -174,6 +175,7 @@ export function gatewayFor(env: WorkerEnv): GatewayOptions {
     networks: upstream.networks,
     accounts: upstream.accounts,
     budget: upstream.budget,
+    privateRelays: upstream.privateRelays,
     // Both environments run behind Cloudflare, which always sets cf-connecting-ip.
     clientAddress: "required",
     auth: upstream.auth,

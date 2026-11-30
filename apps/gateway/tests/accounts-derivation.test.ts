@@ -126,6 +126,19 @@ const DERIVATIONS: Readonly<Record<string, Derivation>> = {
     bills: false,
     rate: [{ units: 1, seconds: 0.25 }],
   },
+  flashbots: {
+    evidence: "https://docs.flashbots.net/flashbots-protect/ratelimiting",
+    limit: 600,
+    windowSeconds: 300,
+    bills: false,
+    rate: [{ units: 54, seconds: 30 }],
+  },
+  // POLICY row: MEV Blocker publishes no limit.
+  mevblocker: {
+    evidence: "https://docs.mevblocker.io/reference/api/transaction-endpoints",
+    bills: false,
+    rate: [{ units: 54, seconds: 30 }],
+  },
   goplus: {
     // Free: 150 CU per minute, 150k CU per calendar month. The per-scan 25 CU price is POLICY —
     // GoPlus publishes per-package monthly quotas, not per-call prices.

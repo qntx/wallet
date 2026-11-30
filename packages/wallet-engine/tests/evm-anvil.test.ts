@@ -609,8 +609,7 @@ describe.runIf(RUN)("anvil e2e: custom fees", () => {
       });
       expect(original.state).toBe("submitted");
       const bumped = await replaceVia(ctl, original.id, "speed-up", VERIFY, {
-        maxFeePerGas: 4n * 10n ** 9n,
-        maxPriorityFeePerGas: 10n ** 9n,
+        fee: { maxFeePerGas: 4n * 10n ** 9n, maxPriorityFeePerGas: 10n ** 9n },
       });
       expect(bumped.state).toBe("submitted");
       expect(bumped.nonce).toBe(original.nonce);

@@ -3,6 +3,7 @@ import { cors } from "hono/cors";
 
 import {
   CLIENT_ID_HEADER,
+  PRIVATE_NETWORKS,
   PROVIDERS_HEADER,
   PROVIDER_PIN_HEADER,
 } from "@qntx/wallet-engine/gateway/contract";
@@ -38,6 +39,7 @@ import { hooksRoutes } from "./routes/hooks.ts";
 import { networksRoutes } from "./routes/networks.ts";
 import { nftRoutes } from "./routes/nfts.ts";
 import { pricesRoutes } from "./routes/prices.ts";
+import { privateRoutes } from "./routes/private.ts";
 import { pushRoutes } from "./routes/push.ts";
 import { quotesRoutes } from "./routes/quotes.ts";
 import { riskScanRoutes } from "./routes/risk-scan.ts";
@@ -69,6 +71,14 @@ export function createGateway(
     }
   }
   const served = indexNetworks(options.networks, options.auth, options.accounts);
+  for (const network of Object.keys(options.privateRelays)) {
+    if (!(PRIVATE_NETWORKS as ReadonlyArray<string>).includes(network)) {
+      throw new Error(`private relays configured for unsupported network ${network}`);
+    }
+    if (!served.has(network)) {
+      throw new Error(`private relays configured for unserved network ${network}`);
+    }
+  }
   /** Resolves a code-built provider's billing account (`provider.id`) into the provider itself. */
   const priced = (provider: { readonly id: string; readonly url: string }): ResolvedProvider => {
     const account = options.accounts[provider.id];
@@ -80,6 +90,12 @@ export function createGateway(
     }
     return { ...provider, account: provider.id, costs: account.costs };
   };
+  const privateRelays = new Map(
+    Object.entries(options.privateRelays).map(([network, relays]) => [
+      network,
+      relays.map((relay) => ({ ...priced(relay), statusUrl: relay.statusUrl })),
+    ]),
+  );
   const log = options.log ?? ((line) => console.log(line));
   const forwarder = createForwarder(options.fetch, log, {
     budget: options.budget,
@@ -110,8 +126,9 @@ export function createGateway(
   app.use("/v1/*", rateLimit(options.limiters, options.accounts, options.clientAddress));
   app.route("/", healthRoutes);
   app.route("/", eligibilityRoutes);
-  app.route("/", networksRoutes(served));
+  app.route("/", networksRoutes(served, privateRelays));
   app.route("/", rpcRoutes(deps));
+  app.route("/", privateRoutes({ ...deps, relays: privateRelays }));
   app.route("/", historyRoutes({ ...deps, log }));
   app.route("/", approvalsRoutes({ ...deps, log }));
   app.route("/", nftRoutes({ ...deps, cache: options.nfts.cache, log }));
