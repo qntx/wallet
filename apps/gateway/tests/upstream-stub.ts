@@ -9,6 +9,7 @@ import { networkById } from "@qntx/wallet-engine/gateway/contract";
 import { PRODUCTION_NETWORKS } from "../src/config/networks.ts";
 import { COINGECKO_API } from "../src/providers/prices-coingecko.ts";
 import { DEFILLAMA_API } from "../src/providers/prices-defillama.ts";
+import { LIDO_API } from "../src/providers/yields-lido.ts";
 
 export type UpstreamStubCall = {
   readonly url: string;
@@ -24,9 +25,18 @@ const NETWORK_BY_PREFIX: ReadonlyArray<readonly [string, string]> = PRODUCTION_N
   (network) => network.providers.map((provider) => [provider.url, network.id] as const),
 );
 
-/** CoinGecko's `/simple` wire shape: every requested id priced in the requested currency. */
+/** CoinGecko's `/simple` and `/market_chart` wire shapes for every requested id. */
 const coingeckoPrices = (call: UpstreamStubCall): Response => {
   const url = new URL(call.url);
+  if (url.pathname.endsWith("/market_chart")) {
+    const now = Date.now();
+    return Response.json({
+      prices: Array.from({ length: 96 }, (_v, index) => [
+        now - (95 - index) * 15 * 60 * 1000,
+        3000 + index / 100,
+      ]),
+    });
+  }
   const currency = url.searchParams.get("vs_currencies") ?? "usd";
   const ids = (url.searchParams.get("ids") ?? url.searchParams.get("contract_addresses") ?? "")
     .split(",")
@@ -56,6 +66,44 @@ const defillamaPrices = (call: UpstreamStubCall): Response =>
     ),
   });
 
+/** DefiLlama's `/chart` wire shape: 96 fresh quarter-hour points per requested key. */
+const defillamaChart = (call: UpstreamStubCall): Response => {
+  const now = Math.floor(Date.now() / 1000);
+  return Response.json({
+    coins: Object.fromEntries(
+      defillamaKeys(call).map((key) => [
+        key,
+        {
+          confidence: 1,
+          prices: Array.from({ length: 96 }, (_v, index) => ({
+            timestamp: now - (95 - index) * 15 * 60,
+            price: 3000 + index / 100,
+          })),
+        },
+      ]),
+    ),
+  });
+};
+
+/** Lido's SMA wire shape: seven daily rows ending inside the freshness window. */
+const lidoApr = (): Response => {
+  const last = Math.floor(Date.now() / 1000) - 3600;
+  return Response.json({
+    data: {
+      aprs: Array.from({ length: 7 }, (_v, index) => ({
+        timeUnix: last - (6 - index) * 86400,
+        apr: 2.2 + index / 100,
+      })),
+      smaApr: 2.25,
+    },
+    meta: {
+      symbol: "stETH",
+      address: "0xae7ab96520DE3A18E5e111B5EaAb095312D7fE84",
+      chainId: 1,
+    },
+  });
+};
+
 /** DefiLlama's `/percentage` wire shape: a 24 h change per requested key. */
 const defillamaChange = (call: UpstreamStubCall): Response =>
   Response.json({
@@ -67,8 +115,14 @@ export const upstreamAnswer = (call: UpstreamStubCall): Response => {
   if (call.url.startsWith(COINGECKO_API)) {
     return coingeckoPrices(call);
   }
+  if (call.url.startsWith(`${DEFILLAMA_API}/chart/`)) {
+    return defillamaChart(call);
+  }
   if (call.url.startsWith(`${DEFILLAMA_API}/percentage/`)) {
     return defillamaChange(call);
+  }
+  if (call.url.startsWith(LIDO_API)) {
+    return lidoApr();
   }
   if (call.url.startsWith(DEFILLAMA_API)) {
     return defillamaPrices(call);

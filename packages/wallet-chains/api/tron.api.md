@@ -114,7 +114,7 @@ type AssetFlow = {
 type BitcoinTemplate = "btc.bip44" | "btc.bip49" | "btc.bip84" | "btc.bip86";
 
 // @public
-type BlindReason = "message-bytes" | "typed-data-commitment" | "typed-data-variant" | "typed-data-oversize" | "token-function" | "account-code" | "safe-delegatecall" | "safe-refund-unbounded" | "core-instruction" | "program-authority" | "lookup-table-account" | "tron-contract" | "tron-field" | "tron-permission-update" | "cctp-destination" | "fiat24-function" | "fiat24-session-grant";
+type BlindReason = "message-bytes" | "typed-data-commitment" | "typed-data-variant" | "typed-data-oversize" | "token-function" | "account-code" | "safe-delegatecall" | "safe-refund-unbounded" | "core-instruction" | "program-authority" | "lookup-table-account" | "tron-contract" | "tron-field" | "tron-permission-update" | "cctp-destination" | "fiat24-function" | "fiat24-session-grant" | "polymarket-function";
 
 // @public (undocumented)
 export const buildTronRawData: (header: TronTransactionHeader, contract: TronContract) => Uint8Array;
@@ -165,10 +165,7 @@ type DisplayIntent = {
         readonly maxFee: AssetAmount;
     };
     readonly fiat24?: Fiat24Action;
-    readonly platformFees?: ReadonlyArray<{
-        readonly bps: number;
-        readonly account: string;
-    }>;
+    readonly polymarket?: PolymarketCall;
     readonly warnings: ReadonlyArray<IntentWarning>;
     readonly message?: MessageContent;
     readonly verifiability: Verifiability;
@@ -189,6 +186,15 @@ type DisplayIntent = {
     };
     readonly programs?: ReadonlyArray<string>;
     readonly programAuthority?: ReadonlyArray<ProgramAuthority>;
+    readonly solana?: {
+        readonly memos: ReadonlyArray<{
+            readonly kind: "text";
+            readonly text: string;
+        } | {
+            readonly kind: "bytes";
+            readonly hex: string;
+        }>;
+    };
     readonly tron?: {
         readonly contractType: string;
         readonly expiration: number;
@@ -372,7 +378,7 @@ type IntentWarning = {
 };
 
 // @public
-type IntentWarningKind = "stake-lockup" | "sighash-single-anyonecanpay" | "permit2-witness" | "delegation-replaced" | "token-2022-transfer-fee" | "token-2022-extension" | "fiat24-internal-account" | "fiat24-card-pull" | "fiat24-unlimited-approval" | "fiat24-issuer-rate" | "fiat24-exact-out-unbounded" | "fiat24-payee-offchain" | "fiat24-swap-quote" | "fiat24-account-link" | "fiat24-account-move" | "fiat24-account-burn" | "unusual-own-output" | "unconfirmed-signer-output";
+type IntentWarningKind = "platform-fee" | "stake-lockup" | "sighash-single-anyonecanpay" | "permit2-witness" | "delegation-replaced" | "token-2022-transfer-fee" | "token-2022-extension" | "fiat24-internal-account" | "fiat24-card-pull" | "fiat24-unlimited-approval" | "fiat24-issuer-rate" | "fiat24-exact-out-unbounded" | "fiat24-payee-offchain" | "fiat24-swap-quote" | "fiat24-account-link" | "fiat24-account-move" | "fiat24-account-burn" | "unusual-own-output" | "unconfirmed-signer-output";
 
 // @public
 export const isTronAddress: (value: string) => boolean;
@@ -440,6 +446,27 @@ export const parseTronTypedData: (typedData: string) => ParsedTypedData;
 export const planTron: (request: Extract<SignRequest, {
     kind: "tron.transaction" | "tron.message" | "tron.typed-data";
 }>, key: TaskKey) => TronSignPlan;
+
+// @public
+type PolymarketCall = {
+    readonly kind: "wrap" | "unwrap";
+    readonly receive: AssetAmount;
+    readonly to: string;
+    readonly recipient: "self" | "signer" | "other";
+} | {
+    readonly kind: "redeem";
+    readonly system: "ctf" | "v2";
+    readonly negRisk: boolean;
+    readonly conditionId: string;
+    readonly outcomes: ReadonlyArray<0 | 1>;
+    readonly shares?: string;
+} | {
+    readonly kind: "merge";
+    readonly system: "ctf" | "v2";
+    readonly negRisk: boolean;
+    readonly conditionId: string;
+    readonly amount: string;
+};
 
 // @public
 type PolymarketContent = {
@@ -761,9 +788,6 @@ export const TRON_CONTRACT_TYPES: ReadonlyArray<{
     readonly treatment: TronContractTreatment;
 }>;
 
-// @public
-export const TRON_MEMO_MAX_BYTES = 256;
-
 // @public (undocumented)
 export const TRON_MESSAGE_PREFIX = "TRON Signed Message:\n";
 
@@ -887,9 +911,6 @@ export const tronContractType: (id: number) => {
     readonly name: string;
     readonly treatment: TronContractTreatment;
 } | undefined;
-
-// @public
-export const tronMemoBytes: (memo: string) => Uint8Array;
 
 // @public (undocumented)
 export const tronMessageDigest: (message: Uint8Array) => Uint8Array;

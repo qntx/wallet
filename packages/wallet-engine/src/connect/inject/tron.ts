@@ -19,7 +19,7 @@ type Listener = (payload: unknown) => void;
 
 /** The machinery `install()` shares with this module. */
 export type TronInstallContext = {
-  readonly request: (provider: string, args: RequestArguments) => Promise<unknown>;
+  readonly request: (provider: "tron", args: RequestArguments) => Promise<unknown>;
   readonly on: (name: string, listener: Listener) => void;
   readonly removeListener: (name: string, listener: Listener) => void;
   readonly emit: (name: string, payload: unknown) => void;

@@ -26,6 +26,9 @@ export function originLabel(origin: RequestOrigin | ConnectionOrigin): string {
   if (origin.kind === "qr") {
     return origin.declared ?? "scanned request";
   }
+  if (origin.kind === "miniapp") {
+    return `mini-app: ${origin.url}`;
+  }
   // kind === "walletconnect" — a future origin kind stops compiling here until it is rendered.
   return `${origin.name} <${origin.url}> — verify ${origin.verify.validation}${
     origin.verify.isScam ? ", reported scam" : ""
@@ -40,9 +43,8 @@ export async function handleScanned(
   engine: WalletEngine,
   walletConnect: WalletConnect,
   text: string,
-  network: "mainnet" | "regtest",
 ): Promise<void> {
-  const parsed = engine.payments.parse(text, network);
+  const parsed = engine.payments.parse(text);
   switch (parsed.kind) {
     case "walletconnect":
       await walletConnect.pair(parsed.uri);

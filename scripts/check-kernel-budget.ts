@@ -94,6 +94,13 @@ const UNITS: ReadonlyArray<Unit> = [
     note: "Polymarket CLOB typed-data decoder for intent display",
   },
   {
+    name: "polymarket call decoder",
+    match: /^packages\/wallet-chains\/src\/evm\/polymarket-calls\.ts$/,
+    // measured 10978 B; budget from measurement with ≥ 5 % headroom (new unit, pending owner acknowledgement)
+    budget: 11_776,
+    note: "Polymarket collateral ramp, adapter and V2 Router calldata decoder",
+  },
+  {
     name: "fiat24 decoder",
     match: /^packages\/wallet-chains\/src\/evm\/fiat24\.ts$/,
     // measured 15297 B; budget from measurement with ≥ 5 % headroom (owner decision 2026-11-22),
@@ -119,6 +126,8 @@ const UNITS: ReadonlyArray<Unit> = [
 /** Application entry points and the runtime exports their importers actually use. */
 const STUBS: Readonly<Record<string, string>> = {
   "packages/wallet-chains/src/evm/apps.ts": "export const recognizeApp = () => undefined;",
+  "packages/wallet-chains/src/evm/polymarket-calls.ts":
+    "export const POLYMARKET_CHAIN = 137; export const isPolymarketContract = () => false; export const decodePolymarketCalls = () => undefined;",
   "packages/wallet-chains/src/evm/fiat24.ts":
     "export const FIAT24_CHAIN = 42161; export const isFiat24Contract = () => false; export const hasFiat24Selector = () => false; export const fiat24Spender = () => undefined; export const fiat24SessionMessage = () => ''; export const decodeFiat24 = () => undefined;",
   "packages/wallet-kernel/src/modules/sessions/schemes/index.ts":
@@ -311,6 +320,19 @@ for (const group of [
     continue;
   }
   console.log(`    ${group.padEnd(24)} ${String(bytes).padStart(7)} B`);
+}
+const LOCALES_MODULE = "packages/wallet-kernel/src/locales/";
+for (const file of readdirSync(resolve(ROOT, LOCALES_MODULE)).toSorted()) {
+  if (!file.endsWith(".ts")) {
+    continue;
+  }
+  let bytes = 0;
+  for (const [id, renderedLength] of full.rendered) {
+    if (id === `${LOCALES_MODULE}${file}`) {
+      bytes += renderedLength;
+    }
+  }
+  console.log(`  locale ${file.padEnd(20)} ${String(bytes).padStart(7)} B`);
 }
 console.log(
   "note: prompt rows for hyperliquid/polymarket inside modules/chains/prompt.ts share a file with core rows and are not attributed.",

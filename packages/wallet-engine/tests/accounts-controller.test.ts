@@ -139,8 +139,7 @@ async function rig(opts: { inspects?: Rig["inspects"] } = {}): Promise<Rig> {
     setTimer: () => () => undefined,
     wallet,
     chains: { account: async (params) => chains(wallet).account(params) },
-    spark,
-    sparkNetwork: NETWORK,
+    spark: { controller: spark, network: NETWORK },
     logger: LOGGER,
     now: () => Date.now(),
   });
@@ -266,8 +265,7 @@ describe("AccountTreeController", () => {
       setTimer: () => () => undefined,
       wallet,
       chains: { account: async (params) => chains(wallet).account(params) },
-      spark,
-      sparkNetwork: NETWORK,
+      spark: { controller: spark, network: NETWORK },
       logger: LOGGER,
       now: () => t,
     });
@@ -451,8 +449,7 @@ describe("AccountTreeController", () => {
       setTimer: () => () => undefined,
       wallet: r.wallet,
       chains: { account: async (params) => chains(r.wallet).account(params) },
-      spark: r.spark,
-      sparkNetwork: NETWORK,
+      spark: { controller: r.spark, network: NETWORK },
       logger: LOGGER,
       now: () => Date.now(),
     });
@@ -493,8 +490,7 @@ describe("AccountTreeController", () => {
       setTimer: () => () => undefined,
       wallet: r.wallet,
       chains: { account: async (params) => chains(r.wallet).account(params) },
-      spark: r.spark,
-      sparkNetwork: NETWORK,
+      spark: { controller: r.spark, network: NETWORK },
       logger: {
         warn: () => {
           warned = true;
@@ -527,8 +523,7 @@ describe("AccountTreeController", () => {
       setTimer: () => () => undefined,
       wallet: r.wallet,
       chains: { account: async (params) => chains(r.wallet).account(params) },
-      spark: r.spark,
-      sparkNetwork: NETWORK,
+      spark: { controller: r.spark, network: NETWORK },
       logger: { warn: () => {} },
       now: () => Date.now(),
     });
@@ -584,8 +579,7 @@ describe("AccountTreeController", () => {
       setTimer: () => () => undefined,
       wallet: r.wallet,
       chains: { account: async (params) => chains(r.wallet).account(params) },
-      spark: r.spark,
-      sparkNetwork: NETWORK,
+      spark: { controller: r.spark, network: NETWORK },
       logger: LOGGER,
       now: () => Date.now(),
     });
@@ -630,8 +624,7 @@ describe("AccountTreeController", () => {
       setTimer: () => () => undefined,
       wallet,
       chains: { account: async (params) => chains(wallet).account(params) },
-      spark,
-      sparkNetwork: NETWORK,
+      spark: { controller: spark, network: NETWORK },
       logger: LOGGER,
       now: () => Date.now(),
     });

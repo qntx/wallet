@@ -7,54 +7,12 @@ import { bytesToHex } from "@noble/hashes/utils.js";
 
 import type { SparkApprovalSummary } from "@qntx/wallet/protocol";
 
+import type { SparkText } from "../../locales/table.ts";
 import type { KeystorePrompt } from "../../platform.ts";
-import { joinLines } from "../../prompts.ts";
+import { joinLines, PROMPT_TABLES } from "../../prompts.ts";
 import type { PromptLocale } from "../../prompts.ts";
 
-type Catalog = {
-  readonly titles: Readonly<Record<SparkApprovalSummary["kind"], string>>;
-  readonly send: (sats: number, to: string) => string;
-  readonly pay: (sats: number, hash: string) => string;
-  readonly payOpen: (hash: string) => string;
-  readonly withdraw: (sats: number, address: string) => string;
-  readonly maxFee: (maxFee: number) => string;
-  readonly sendToken: (amount: string, token: string, to: string) => string;
-};
-
-const CATALOGS: Readonly<Record<PromptLocale, Catalog>> = {
-  "zh-Hans": {
-    titles: {
-      transfer: "确认 Spark 转账",
-      lightning: "确认闪电付款",
-      exit: "确认提取到链上",
-      onchain: "确认链上发送",
-      token: "确认代币转账",
-    },
-    send: (sats, to) => `发送 ${sats} sats 到 ${to}`,
-    pay: (sats, hash) => `支付 ${sats} sats，付款哈希 ${hash}`,
-    payOpen: (hash) => `支付闪电发票，付款哈希 ${hash}`,
-    withdraw: (sats, address) => `提取 ${sats} sats 到 ${address}`,
-    maxFee: (maxFee) => `最高手续费 ${maxFee} sats`,
-    sendToken: (amount, token, to) => `发送 ${amount} 个代币 ${token} 到 ${to}`,
-  },
-  en: {
-    titles: {
-      transfer: "Confirm Spark transfer",
-      lightning: "Confirm Lightning payment",
-      exit: "Confirm withdrawal",
-      onchain: "Confirm on-chain send",
-      token: "Confirm token transfer",
-    },
-    send: (sats, to) => `Send ${sats} sats to ${to}`,
-    pay: (sats, hash) => `Pay ${sats} sats, payment hash ${hash}`,
-    payOpen: (hash) => `Pay a Lightning invoice, payment hash ${hash}`,
-    withdraw: (sats, address) => `Withdraw ${sats} sats to ${address}`,
-    maxFee: (maxFee) => `Max fee ${maxFee} sats`,
-    sendToken: (amount, token, to) => `Send ${amount} of token ${token} to ${to}`,
-  },
-};
-
-function lines(catalog: Catalog, summary: SparkApprovalSummary): string[] {
+function lines(catalog: SparkText, summary: SparkApprovalSummary): string[] {
   if (summary.kind === "transfer") {
     return summary.receivers.map((receiver) =>
       catalog.send(receiver.amountSats, bytesToHex(receiver.identityPublicKey)),
@@ -85,6 +43,6 @@ function lines(catalog: Catalog, summary: SparkApprovalSummary): string[] {
 }
 
 export function sparkPrompt(locale: PromptLocale, summary: SparkApprovalSummary): KeystorePrompt {
-  const catalog = CATALOGS[locale];
+  const catalog = PROMPT_TABLES[locale].spark;
   return { title: catalog.titles[summary.kind], description: joinLines(lines(catalog, summary)) };
 }

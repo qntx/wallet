@@ -6,11 +6,16 @@ import {
   nativeAssetId,
   networkById,
   priceAssetFamily,
+  priceHistoryPath,
+  priceHistoryResponse,
   pricesPath,
   pricesResponse,
+  lidoYield,
+  lidoYieldResponse,
 } from "@qntx/wallet-engine/gateway/contract";
 import type { PriceFamily } from "@qntx/wallet-engine/gateway/contract";
 
+import { CORS_ORIGINS } from "../src/config/cors.ts";
 import { PRODUCTION_NETWORKS, STAGING_NETWORKS } from "../src/config/networks.ts";
 import type { GatewayNetwork } from "../src/types.ts";
 
@@ -128,6 +133,50 @@ export async function runSmoke(options: SmokeOptions): Promise<SmokeResult> {
         }
       });
     }
+  }
+  for (const [family, assets] of priceAssets) {
+    const [asset] = assets;
+    if (asset === undefined) {
+      throw new Error(`${family} has no smoke price asset`);
+    }
+    await check(`price history ${family}`, async () => {
+      const r = await post(priceHistoryPath(family), { asset, currency: "usd", range: "1d" });
+      const body: unknown = await r.json();
+      if (!accepts(priceHistoryResponse, body)) {
+        throw new Error(`status ${r.status}: ${JSON.stringify(body).slice(0, 120)}`);
+      }
+      const { status } = body as { status: string };
+      if (status !== "ok") {
+        throw new Error(`history ${status} via ${String(r.headers.get("x-gateway-providers"))}`);
+      }
+    });
+  }
+  await check("lido yield", async () => {
+    const r = await get(lidoYield.path);
+    const body: unknown = await r.json();
+    if (r.status === 200 && accepts(lidoYieldResponse, body)) {
+      return;
+    }
+    if (
+      r.status === 503 &&
+      typeof body === "object" &&
+      body !== null &&
+      (body as { error?: unknown }).error === "unavailable"
+    ) {
+      return;
+    }
+    throw new Error(`status ${r.status}: ${JSON.stringify(body).slice(0, 120)}`);
+  });
+  for (const origin of CORS_ORIGINS[options.env]) {
+    await check(`cors ${origin}`, async () => {
+      const r = await options.fetch(`${options.baseUrl}${health.path}`, {
+        method: "OPTIONS",
+        headers: { origin, "access-control-request-method": "GET" },
+      });
+      if (r.headers.get("access-control-allow-origin") !== origin) {
+        throw new Error(`preflight did not echo ${origin}`);
+      }
+    });
   }
   for (const { caip2, family } of plan) {
     if (family === "evm") {

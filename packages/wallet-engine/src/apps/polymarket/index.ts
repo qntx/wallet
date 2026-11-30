@@ -74,7 +74,16 @@ export type {
   PolymarketLiveView,
   PolymarketMarketData,
 } from "./live.ts";
-export type { PolymarketFunding, PolymarketFundingOutcome } from "./funding.ts";
+export type {
+  PolymarketActionOutcome,
+  PolymarketDeposit,
+  PolymarketFunding,
+  PolymarketPendingAction,
+  PolymarketStablecoin,
+} from "./funding.ts";
+export type { PolymarketPositionPreview, PolymarketPositions } from "./positions.ts";
+export type { PolymarketRelayRecord, PolymarketRelayStatus } from "./relay.ts";
+export type { RelayerCall } from "./relayer.ts";
 export type {
   PolymarketAccountState,
   PolymarketDetail,

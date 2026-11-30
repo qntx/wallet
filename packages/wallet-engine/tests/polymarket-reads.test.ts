@@ -16,6 +16,7 @@ import { PolymarketError } from "../src/apps/polymarket/errors.ts";
 import { createPolymarketHttp } from "../src/apps/polymarket/http.ts";
 import { createPolymarketMarkets } from "../src/apps/polymarket/markets.ts";
 import { createPolymarketProvider } from "../src/apps/polymarket/provider.ts";
+import { createAppStorage } from "../src/apps/storage.ts";
 import { createMemoryEngineStore } from "../src/store/memory.ts";
 import { credentialsStore, networksStub } from "./apps-helpers.ts";
 import { manualTimers } from "./support/timers.ts";
@@ -102,6 +103,7 @@ const provider = () =>
     now: () => 1_800_000_000_000,
     wallet: NO_WALLET,
     credentials: NO_CREDENTIALS,
+    storage: createAppStorage("polymarket", () => createMemoryEngineStore()),
     /* Reads never locate — an always-empty chain read is enough. */
     networks: networksStub(() => "0x"),
     requests: NO_REQUESTS,

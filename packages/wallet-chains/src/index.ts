@@ -11,6 +11,7 @@ import { parseSignIn } from "./sign-in.ts";
 import type { SignInParse } from "./sign-in.ts";
 
 export { displayExcerpt, hasHiddenCharacters, isEncodedBytes } from "./display.ts";
+export { MEMO_MAX_BYTES, memoBytes } from "./memo.ts";
 export type { DisplayExcerpt } from "./display.ts";
 export { parseSignIn } from "./sign-in.ts";
 export type { SignInClaim, SignInParse } from "./sign-in.ts";
@@ -253,7 +254,9 @@ export type BlindReason =
   | "fiat24-function"
   // a Fiat24 account access grant presented as a raw personal message — the wallet signs
   // grants only from the structured request it builds itself
-  | "fiat24-session-grant";
+  | "fiat24-session-grant"
+  // an undecoded or off-shape call of a pinned Polymarket ramp, collateral adapter or V2 Router
+  | "polymarket-function";
 
 /** One leaf of an unrecognised typed-data document, as a display line. */
 export type TypedDataLeaf = { readonly path: string; readonly value: string };
@@ -501,6 +504,39 @@ export type Fiat24Action =
       readonly burn?: Fiat24Token;
     }
   | { readonly kind: "session-grant"; readonly account: string; readonly deadline: number };
+
+/**
+ * A recognized Polymarket collateral or position call on Polygon (evm/polymarket-calls.ts): a
+ * ramp's exact 1:1 conversion between USDC.e/USDC and pUSD, or a redeem/merge of a CTF or V2 binary
+ * position. Amounts are base-unit decimal strings; addresses EIP-55.
+ */
+export type PolymarketCall =
+  | {
+      readonly kind: "wrap" | "unwrap";
+      /** What `_to` receives: pUSD for a wrap, the unwrapped asset for an unwrap. */
+      readonly receive: AssetAmount;
+      readonly to: string;
+      /** `self` — the executing wallet; `signer` — the signing account; `other` — anything else. */
+      readonly recipient: "self" | "signer" | "other";
+    }
+  | {
+      readonly kind: "redeem";
+      readonly system: "ctf" | "v2";
+      readonly negRisk: boolean;
+      /** Lowercase hex: bytes32 for CTF, bytes31 for V2. */
+      readonly conditionId: string;
+      readonly outcomes: ReadonlyArray<0 | 1>;
+      /** V2 only, base units; a CTF redeem always takes the whole balance, so it carries none. */
+      readonly shares?: string;
+    }
+  | {
+      readonly kind: "merge";
+      readonly system: "ctf" | "v2";
+      readonly negRisk: boolean;
+      readonly conditionId: string;
+      /** Base units burned of each outcome — the exact pUSD amount minted to the caller. */
+      readonly amount: string;
+    };
 
 /** One item a Seaport order offers or requests; recognized from EIP-712 `itemType` 0–5. */
 export type SeaportItem = {
@@ -874,6 +910,8 @@ export type DisplayIntent = {
    * Present only when non-empty.
    */
   readonly platformFees?: ReadonlyArray<{ readonly bps: number; readonly account: string }>;
+  /** A recognized Polymarket collateral/position call (wrap/unwrap, redeem, merge). */
+  readonly polymarket?: PolymarketCall;
   readonly warnings: ReadonlyArray<IntentWarning>;
   /** What a message request signs; absent for transactions. */
   readonly message?: MessageContent;
@@ -908,6 +946,17 @@ export type DisplayIntent = {
    * each can move with its authority; present iff non-empty.
    */
   readonly programAuthority?: ReadonlyArray<ProgramAuthority>;
+  /**
+   * Solana only: the transaction's SPL Memos in instruction order, text when the bytes are UTF-8
+   * without hidden characters and hex otherwise (the same rule as TRON's memo); present iff the
+   * transaction carries at least one memo.
+   */
+  readonly solana?: {
+    readonly memos: ReadonlyArray<
+      | { readonly kind: "text"; readonly text: string }
+      | { readonly kind: "bytes"; readonly hex: string }
+    >;
+  };
   /** TRON transaction fields the prompt shows on every request. */
   readonly tron?: {
     readonly contractType: string;
@@ -990,21 +1039,5 @@ export type ProgramAuthority = {
   }>;
 };
 
-export type ChainErrorCode =
-  | "unknown-field"
-  | "chain-id-mismatch"
-  | "invalid-quantity"
-  | "invalid-address"
-  | "invalid-typed-data"
-  | "invalid-request"
-  | "invalid-signature"
-  | "unsupported";
-
-export class ChainError extends Error {
-  readonly code: ChainErrorCode;
-  constructor(code: ChainErrorCode, message: string) {
-    super(message);
-    this.name = "ChainError";
-    this.code = code;
-  }
-}
+export { ChainError } from "./errors.ts";
+export type { ChainErrorCode } from "./errors.ts";

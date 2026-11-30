@@ -185,6 +185,15 @@ const solSgn = (a: string) => ({
   role: AccountRole.READONLY_SIGNER,
   signer: createNoopSigner(address(a)),
 });
+const solWSgn = (a: string) => ({
+  address: address(a),
+  role: AccountRole.WRITABLE_SIGNER,
+  signer: createNoopSigner(address(a)),
+});
+const SOL_MEMO_V2 = "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr";
+const SOL_ATA_PROG = "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL";
+const SOL_SYSTEM = "11111111111111111111111111111111";
+const SOL_USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 const solU64 = (n: bigint): Uint8Array => {
   const b = new Uint8Array(8);
   new DataView(b.buffer).setBigUint64(0, n, true);
@@ -352,7 +361,6 @@ const HL_AGENT_POWERS_ZH =
 /* Polymarket prompt literals: the allow-listed exchanges and the generated order leaves. */
 const PM_CTF_EXCHANGE = "0xE111180000d2663C0091e4f400237545B87B996B";
 const PM_V3 = "0xe3333700cA9d93003F00f0F71f8515005F6c00Aa";
-const PM_PUSD = "0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB";
 const PM_CTF = "0x4D97DCd97eC945f40cF65F87097ACe5EA0476045";
 const PM_WALLET = "0x3000000000000000000000000000000000000003";
 const PM_UNKNOWN = "0x00000000000000000000000000000000c0ffee00";
@@ -1250,7 +1258,7 @@ const cases: VectorCase[] = [
       "Confirm account authorization",
       "确认账户授权",
       `App: Aave Ethereum Variable Debt USDC\n${net}\nVerifying contract ${AAVE_USDC_DEBT}\nType: DelegationWithSig\nLet ${OTHER} borrow up to unlimited USDC on your Aave credit: you owe the debt and your collateral backs it\nThis signature can be used until 2030-03-17 17:46 (UTC)`,
-      `应用：Aave Ethereum Variable Debt USDC\n${netZh}\n验证合约 ${AAVE_USDC_DEBT}\n类型：DelegationWithSig\n允许 ${OTHER} 以你的 Aave 信用借入最多 全部 USDC：债务由你承担，以你的抵押品担保\n此签名在 2030-03-17 17:46（UTC）前可被使用`,
+      `应用：Aave Ethereum Variable Debt USDC\n${netZh}\n验证合约 ${AAVE_USDC_DEBT}\n类型：DelegationWithSig\n允许 ${OTHER} 以你的 Aave 信用借入最多 无限额度的 USDC：债务由你承担，以你的抵押品担保\n此签名在 2030-03-17 17:46（UTC）前可被使用`,
     ),
   },
   {
@@ -1761,8 +1769,8 @@ const cases: VectorCase[] = [
     prompt: p(
       "Confirm batch",
       "确认批量交易",
-      `Network: Polygon\nPolymarket deposit wallet ${PM_WALLET}, batch 7, valid until 2027-01-15 08:00 (UTC)\nAllow ${PM_CTF_EXCHANGE} to spend 25000000 base units of unverified token ${PM_PUSD}\nAllow ${PM_CTF_EXCHANGE} to transfer all tokens of ${PM_CTF}`,
-      `网络：Polygon\nPolymarket 存款钱包 ${PM_WALLET} 的第 7 批调用，有效期至 2027-01-15 08:00（UTC）\n授权 ${PM_CTF_EXCHANGE} 使用 25000000 个最小单位（未验证代币 ${PM_PUSD}）\n授权 ${PM_CTF_EXCHANGE} 转走 ${PM_CTF} 的全部代币`,
+      `Network: Polygon\nPolymarket deposit wallet ${PM_WALLET}, batch 7, valid until 2027-01-15 08:00 (UTC)\nAllow ${PM_CTF_EXCHANGE} to spend 25 pUSD\nAllow ${PM_CTF_EXCHANGE} to transfer all tokens of ${PM_CTF}`,
+      `网络：Polygon\nPolymarket 存款钱包 ${PM_WALLET} 的第 7 批调用，有效期至 2027-01-15 08:00（UTC）\n授权 ${PM_CTF_EXCHANGE} 使用 25 pUSD\n授权 ${PM_CTF_EXCHANGE} 转走 ${PM_CTF} 的全部代币`,
     ),
   },
   {
@@ -2213,6 +2221,60 @@ const cases: VectorCase[] = [
     ),
   },
   {
+    name: "solana Solana Pay SOL transfer with memo and references",
+    request: solanaTx(
+      solMessage([
+        solIx(SOL_MEMO_V2, [], utf8("order 1")),
+        solIx(
+          SOL_SYSTEM,
+          [solWSgn(SOL_SIGNER), solW(SOL_DEST), solRo(SOL_SRC), solRo(SOL_MINT)],
+          solCat(solU32(2), solU64(1000000000n)),
+        ),
+      ]),
+    ),
+    verifiability: "full",
+    blind: null,
+    prompt: p(
+      "Confirm transfer",
+      "确认转账",
+      `Network: Solana\nSend 1 SOL to ${SOL_DEST}\nMemo:\n· order 1\nMax fee 0.000005 SOL`,
+      `网络：Solana\n发送 1 SOL 到 ${SOL_DEST}\n备注：\n· order 1\n最高手续费 0.000005 SOL`,
+    ),
+  },
+  {
+    name: "solana Solana Pay SPL transfer with ATA create, memo and reference",
+    request: solanaTx(
+      solMessage([
+        solIx(
+          SOL_ATA_PROG,
+          [
+            solWSgn(SOL_SIGNER),
+            solW(SOL_DEST),
+            solRo(SOL_SIGNER),
+            solRo(SOL_USDC),
+            solRo(SOL_SYSTEM),
+            solRo(SOL_TOKEN),
+          ],
+          new Uint8Array([1]),
+        ),
+        solIx(SOL_MEMO_V2, [], utf8("invoice 42")),
+        solIx(
+          SOL_TOKEN,
+          [solW(SOL_SRC), solRo(SOL_USDC), solW(SOL_DEST), solSgn(SOL_SIGNER), solRo(SOL_MINT)],
+          solCat(new Uint8Array([12]), solU64(1500000n), new Uint8Array([6])),
+        ),
+      ]),
+    ),
+    verifiability: "full",
+    blind: null,
+    prompt: p(
+      "Confirm transfer",
+      "确认转账",
+      `Network: Solana\nSend 1.5 USDC to ${SOL_DEST}\nMemo:\n· invoice 42\nMax fee 0.000005 SOL`,
+      `网络：Solana\n发送 1.5 USDC 到 ${SOL_DEST}\n备注：\n· invoice 42\n最高手续费 0.000005 SOL`,
+    ),
+  },
+  {
     name: "solana Stake Split",
     request: solanaTx(
       solMessage([
@@ -2345,7 +2407,7 @@ const cases: VectorCase[] = [
       "Confirm transfer",
       "确认转账",
       `There may be other outflows\n${netArb}\nSend 5 USDC to ${CCTP_MESSENGER}\nDeposit 5 USDC to your Hyperliquid perps account ${SIGNER}\nCircle fee at most 0.2 USDC\n${fee}`,
-      `可能还有其他转出\n${netArbZh}\n发送 5 USDC 到 ${CCTP_MESSENGER}\n向你的 Hyperliquid 合约账户 ${SIGNER} 存入 5 USDC\nCircle 手续费至多 0.2 USDC\n${feeZh}`,
+      `可能还有其他转出\n${netArbZh}\n发送 5 USDC 到 ${CCTP_MESSENGER}\n向你的 Hyperliquid 永续账户 ${SIGNER} 存入 5 USDC\nCircle 手续费至多 0.2 USDC\n${feeZh}`,
     ),
   },
   {
@@ -2494,7 +2556,7 @@ const TRON_TX_EXPECTED: Readonly<
       "zh-Hans": {
         title: "确认授权",
         description:
-          "可能还有其他转出\n网络：TRON\n授权 THRF3GuPnvvPzKoaT8pJex5XHmo8NNbCb3 使用 全部 USDT\n2026-01-01 00:01（UTC）后失效\n能量费上限 30 TRX；另可能扣除带宽费",
+          "可能还有其他转出\n网络：TRON\n授权 THRF3GuPnvvPzKoaT8pJex5XHmo8NNbCb3 使用 无限额度的 USDT\n2026-01-01 00:01（UTC）后失效\n能量费上限 30 TRX；另可能扣除带宽费",
       },
     },
   },
@@ -2574,7 +2636,7 @@ const TRON_TX_EXPECTED: Readonly<
       "zh-Hans": {
         title: "确认质押",
         description:
-          "网络：TRON\n解除质押能量的 1 TRX，等待期结束后可提取\n2026-01-01 00:01（UTC）后失效\n可能扣除带宽费或账户激活费",
+          "网络：TRON\n解除质押能量的 1 TRX，网络等待期结束后可提取\n2026-01-01 00:01（UTC）后失效\n可能扣除带宽费或账户激活费",
       },
     },
   },

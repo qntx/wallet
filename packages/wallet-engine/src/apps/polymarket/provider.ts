@@ -15,11 +15,13 @@ import type {
   AppNetworks,
   AppRequests,
   AppSocket,
+  AppStorage,
   EngineLogger,
   SetTimer,
 } from "../spi.ts";
 import { createPolymarketAccount } from "./account.ts";
 import type { PolymarketAccountReads } from "./account.ts";
+import { createPolymarketChain } from "./chain.ts";
 import type { PolymarketCredentialStore } from "./credentials.ts";
 import { PolymarketError } from "./errors.ts";
 import { createPolymarketFunding } from "./funding.ts";
@@ -30,6 +32,9 @@ import { createPolymarketLive } from "./live.ts";
 import type { PolymarketLive } from "./live.ts";
 import { createPolymarketMarkets } from "./markets.ts";
 import type { PolymarketMarkets } from "./markets.ts";
+import { createPolymarketPositions } from "./positions.ts";
+import { createPolymarketRelay } from "./relay.ts";
+import type { PolymarketRelayStatus } from "./relay.ts";
 import { createPolymarketRelayer } from "./relayer.ts";
 import type { PolymarketBuilderHeaders } from "./relayer.ts";
 import { createPolymarketTrade } from "./trade.ts";
@@ -64,6 +69,8 @@ export type PolymarketProviderOptions = {
   readonly account?: ChainsApi["account"];
   /** The group's stored CLOB credentials — built from `context.storage` by the app definition. */
   readonly credentials: PolymarketCredentialStore;
+  /** The encrypted apps store — the relay record lives here, scoped per group. */
+  readonly storage: AppStorage;
   /** The approval pipeline orders are signed through. */
   readonly requests: Pick<AppRequests, "prepare" | "outcome">;
   /** Order salts come from this — 8 bytes → 53-bit. */
@@ -85,6 +92,10 @@ export type PolymarketProvider = {
   readonly trade: PolymarketTrading;
   readonly live: PolymarketLive;
   readonly fund: PolymarketFunding;
+  /** The relayer operations record — `reconcile` a persisted batch from chain facts. */
+  readonly relay: {
+    readonly reconcile: (group: AppGroup) => Promise<PolymarketRelayStatus>;
+  };
 };
 
 const isEvmAddress = (address: string): address is `0x${string}` =>
@@ -138,7 +149,27 @@ export function createPolymarketProvider(options: PolymarketProviderOptions): Po
     signerOf,
   });
   const markets = createPolymarketMarkets(http);
-  const trade = createPolymarketTrade({
+  const chain = createPolymarketChain(options.networks);
+  const relayerOps = createPolymarketRelay({
+    chain,
+    relayer: createPolymarketRelayer({
+      http,
+      setTimer: options.setTimer,
+      now: options.now,
+      ...(options.builder === undefined ? {} : { builder: options.builder }),
+    }),
+    storage: options.storage,
+    requests: options.requests,
+    logger: options.logger,
+    now: options.now,
+  });
+  const positions = createPolymarketPositions({
+    account,
+    chain,
+    relay: relayerOps,
+    hasBuilder: options.builder !== undefined,
+  });
+  const tradeBase = createPolymarketTrade({
     l2,
     account,
     markets,
@@ -150,12 +181,12 @@ export function createPolymarketProvider(options: PolymarketProviderOptions): Po
     availability: options.availability,
     ...(options.builder === undefined ? {} : { builder: options.builder }),
   });
-  const relayer = createPolymarketRelayer({
-    http,
-    setTimer: options.setTimer,
-    now: options.now,
-    ...(options.builder === undefined ? {} : { builder: options.builder }),
-  });
+  /* Redeem/merge sit on the trading surface — they close positions out, never open them. */
+  const trade: PolymarketTrading = {
+    ...tradeBase,
+    redeem: positions.redeem,
+    merge: positions.merge,
+  };
   const live = createPolymarketLive({
     account,
     credentials: options.credentials,
@@ -168,11 +199,10 @@ export function createPolymarketProvider(options: PolymarketProviderOptions): Po
   });
   const fund = createPolymarketFunding({
     account,
-    relayer,
-    requests: options.requests,
+    chain,
+    relay: relayerOps,
     hasBuilder: options.builder !== undefined,
-    now: options.now,
-    setTimer: options.setTimer,
+    requests: options.requests,
   });
   return {
     markets,
@@ -180,5 +210,6 @@ export function createPolymarketProvider(options: PolymarketProviderOptions): Po
     trade,
     live,
     fund,
+    relay: { reconcile: relayerOps.reconcile },
   };
 }

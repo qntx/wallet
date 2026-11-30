@@ -1,5 +1,6 @@
 import { getU32Decoder, getU64Decoder } from "@solana/codecs";
 
+import { memoDisplay } from "../display.ts";
 import { RECOGNISED_FAMILIES } from "../families.ts";
 import type {
   ApprovalChange,
@@ -67,7 +68,10 @@ type IxCall = {
     | "jupiter"
     | "amm-swap"
     | "core-transfer"
+    | "memo"
     | "other";
+  /** An SPL Memo instruction's raw bytes — v1 or v2, any length. */
+  readonly memoData?: Uint8Array | undefined;
   readonly to?: string | undefined;
   readonly amount?: bigint | undefined;
   readonly decimals?: number | undefined;
@@ -217,6 +221,10 @@ const classifyIx = (
     }
     return { kind: "other" };
   }
+  if (program === PROGRAM_IDS.memo1 || program === PROGRAM_IDS.memo2) {
+    /* A memo moves nothing — but it must surface verbatim in the prompt. */
+    return { kind: "memo", memoData: data };
+  }
   if (program === JUPITER_PROGRAM) {
     const jupiter = decodeJupiterIx(ix, named);
     return jupiter !== undefined && jupiter.authority === signer
@@ -265,6 +273,7 @@ const FULL_KINDS = new Set([
   "token-close-account",
   "token-initialize-account",
   "token-revoke",
+  "memo",
 ]);
 
 const classify = (
@@ -816,6 +825,9 @@ const decodeTransaction = (
       return token === undefined ? { address: a } : { address: a, token };
     }),
   }));
+  const memos = calls
+    .filter((call) => call.kind === "memo" && call.memoData !== undefined)
+    .map((call) => memoDisplay(call.memoData ?? new Uint8Array()));
   return {
     family: "solana",
     network: request.network,
@@ -823,6 +835,7 @@ const decodeTransaction = (
     outflows,
     approvals,
     fee: { max: { asset: SOLANA_NATIVE_ASSET, amount: fee.toString(10) } },
+    ...(memos.length === 0 ? {} : { solana: { memos } }),
     ...(staking.length === 0 ? {} : { staking }),
     ...(minimumReceived.length === 0 ? {} : { minimumReceived }),
     ...(platformFees.length === 0 ? {} : { platformFees }),

@@ -21,6 +21,7 @@ import { createWalletEngine } from "@qntx/wallet-engine";
 // in-app-browser provider injection and the WebView bridge:
 import { injectedScript, createBrowserBridge } from "@qntx/wallet-engine/connect";
 import { openIndexedDbEngineStore, openIndexedDbPublicStore } from "@qntx/wallet-engine/idb";
+import { createSparkModule } from "@qntx/wallet-engine/spark";
 
 // From your wallet setup — createWebWallet / createNodeWallet / createNativeWallet.
 declare const wallet: Wallet;
@@ -30,13 +31,16 @@ const random = (n: number) => crypto.getRandomValues(new Uint8Array(n));
 const engine = createWalletEngine({
   wallet, // from createWebWallet / createNodeWallet / createNativeWallet
   verifyEvent, // the host's native verifier, the same one given to the wallet
-  sparkNetwork: "mainnet",
+  // Omit `spark` for an engine without lightning: no Spark client is ever constructed.
+  spark: createSparkModule({
+    network: "mainnet",
+    weblnAlias: "Example",
+    lightningMaxFee: (amountSats) => Math.max(10, Math.floor(amountSats / 100)),
+    depositMaxFee: (amountSats) => Math.max(100, Math.floor(amountSats / 50)),
+  }),
   fetch: globalThis.fetch.bind(globalThis),
   random,
   now: () => Date.now(),
-  weblnAlias: "Example",
-  lightningMaxFee: (amountSats) => Math.max(10, Math.floor(amountSats / 100)),
-  depositMaxFee: (amountSats) => Math.max(100, Math.floor(amountSats / 50)),
   logger: { warn: (message, error) => console.warn(message, error) },
   openStore: async () =>
     openIndexedDbEngineStore({
@@ -102,7 +106,10 @@ the package root.
   freezes are not part of the balance (a frozen coin still counts in `native`).
 - `engine.prices` — fiat spot prices and valuations, display-only.
   `setVisible` gates polling on app visibility; `setCurrency` switches the persisted quote
-  currency and refetches.
+  currency and refetches. `history({ asset, currency, range })` reads one asset's series for
+  range `1d`, `1w`, `1m` or `1y` and resolves `PriceHistory`: `points` or `unavailable` with
+  reason `unsupported`, `unpriced`, `no-gateway`, `unavailable`, `rate-limited` or
+  `invalid-response`. History is display-only.
 - `engine.portfolio` — `portfolio.group({ walletId, groupIndex })` values one account group:
   a `Valuation` with an exact decimal `total`, a `stale` flag and the `unpriced` holding count.
 - `engine.transactions` — tracked transactions (`store`, `txById`) and coin control; it builds,
@@ -150,8 +157,8 @@ the package root.
   re-reads ownership from chain and a refusal throws `NftTransferError` with a `reason`
   (`not-nft`, `not-owned`, `insufficient-balance`, `programmable`, `frozen`, `not-found`).
 - `engine.addressBook` — contacts, synced through `metaSync`.
-- `engine.connections` — dApp sessions and trusted origins; pass it to `createBrowserBridge`
-  (`checkOrigin`, `invalidateOrigin`).
+- `engine.connections` — dApp sessions and trusted origins; pass it to `createBrowserBridge` and
+  `createMiniAppBridge` (`checkOrigin`, `invalidateOrigin`).
 - `engine.eip1193`, `engine.nip07`, `engine.webln`, `engine.solanaWallet`,
   `engine.bitcoinWallet`, `engine.tronWallet` — the injected provider handlers for each wallet
   standard (`handle`, and `subscribe` where the standard has events).
@@ -205,10 +212,17 @@ the package root.
 - `engine.keys` — imported single private keys held in the vault; passthrough to `wallet.keys`.
 - `engine.swaps` — gateway swap quotes (0x on EVM, Jupiter on Solana), display-only.
 - `engine.lido` — Lido liquid staking on Ethereum mainnet: stETH position and withdrawal
-  requests.
-- `engine.staking` — Solana stake positions and the current validator set.
-- `engine.payments` — `parse` (pure, never throws), `resolve` (LNURL lookups) and
-  `withdrawLnurl`.
+  requests. `position` carries `apr` when Lido's seven-day SMA is available through the gateway
+  and fresh (never older than 72 h); unavailable or stale input leaves it absent, never zero.
+- `engine.staking` — Solana stake positions and the current validator set. Validators carry
+  `commissionBps` and optional `apy`: the chain-derived inflation yield net of commission,
+  excluding validator performance, MEV/Jito tips and block fees. Vote credits are not used
+  because post-Alpenglow `epochCredits` records reward lamports with changed/split semantics and
+  SIMD-0701 renames it. A real 100% commission yields `apy.percent` `"0.00"`; missing or guarded
+  inputs leave `apy` absent.
+- `engine.payments` — `parse` (pure, never throws), `resolve` (LNURL lookups), `transfer` (a
+  parsed URI → a validated `send` pre-fill), `withdrawLnurl`; `buildPaymentUri` builds the
+  inverse of `parse`. See [Payment-request URIs](#payment-request-uris).
 - `engine.unsubscribe` — stops listening to the wallet and the phishing-list refresh.
 
 Transaction tracking: a send whose outcome is unknown is never declared `dropped` by a timer.
@@ -249,6 +263,57 @@ before signing, and broadcast re-reads it again whenever the signature took long
 The engine store from `@qntx/wallet-engine/idb` names rows by a keyed hash of the collection and
 key, authenticates every value it reads back (a row that fails authentication reads as absent),
 and rebuilds a database keyed by another data key empty.
+
+## Payment-request URIs
+
+A scanned or pasted payment URI is **untrusted input**: always go through
+`engine.payments.parse` (pure — it never throws and never touches the network; anything over
+2048 characters is malformed) and never build a send from the string yourself. What the parser
+returns:
+
+| Input                                                  | Result                                                                                                                                                                                                    |
+| ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bitcoin:` BIP-21, bare bitcoin address                | with Spark a `request` (its on-chain leg on `PaymentRequest.onchain`); without Spark a `transfer`                                                                                                         |
+| `ethereum:` EIP-681                                    | `transfer` (native or token `/transfer`); a function call — anything but `pay-`/`transfer` — is `unsupported`/`ethereum-call`                                                                             |
+| `solana:` Solana Pay transfer                          | `transfer` — amount, spl-token, references, label/message/memo; a transaction request is `unsupported`/`solana-transaction-request`                                                                       |
+| `tron:`                                                | `transfer` — the de-facto form Edge popularised (`tron:<address>?amount&label&message`); **there is no TRON URI standard** — this follows `edge-currency-accountbased/src/tron/TronTools.ts` (`310a7626`) |
+| bolt11 / `lightning:`, LNURL, lightning address, Spark | `request`/lightning kinds with Spark, `unsupported` without                                                                                                                                               |
+
+EIP-681 strictness, by design: a hex target must be exactly 40 hex digits and mixed-case hex must
+match EIP-55 (uniform-case is accepted and output checksummed — note both spec examples fail this
+as written); values are exact integers even in scientific notation (`2.014e18`); gas parameters
+are validated and dropped; ENS names parse but resolve in the send pipeline, never in the parser.
+Solana Pay strictness: recipients/references/mints must be base58 addresses, native amounts carry
+at most 9 fraction digits, duplicates and decode errors are malformed, unknown keys are ignored —
+the reference implementation's own rules.
+
+`engine.payments.transfer(request, { account, network, token? })` validates a parsed transfer
+against the family/network rails (a chainless request accepts any enabled network of its family),
+reads token metadata on-chain — ERC-20/TRC-20 contracts, SPL mints owned by the Token or
+Token-2022 program — scales exact-decimal amounts and returns the `send` pre-fill plus
+`{ symbol, decimals, listed }` and findings (`token-unlisted` warns). It fails with a
+`PaymentTransferError` reason: `family-mismatch`, `network-mismatch`, `network-disabled`,
+`token-not-allowed` (a token override only applies to a `tron:` URI's unspecified asset),
+`token-unreadable`, `amount-precision`. Nothing prepares or signs — the host adds the fee (and
+the amount when the URI declared none) and calls `requests.prepare`. Solana sends carry the
+URI's memo (SPL Memo v2 immediately before the transfer, shown verbatim in the approval prompt)
+and up to eight references. `buildPaymentUri(spec)` builds each format so its output round-trips
+through the parser, throwing `PaymentError`/`invalid-input` on bad input.
+
+## Running without Spark
+
+`createWalletEngine` takes no Spark wiring of its own: the lane is one
+`spark?: SparkModule` built by `createSparkModule({ network, depositMaxFee, lightningMaxFee,
+weblnAlias, apis? })` from `@qntx/wallet-engine/spark` — the only entry that bundles the Spark
+client. An engine constructed without it simply has no lightning: bolt11/LNURL/Spark inputs parse
+as `unsupported`, every Spark request method refuses with `SparkControllerError`/`unsupported`
+before any I/O, `engine.spark`'s members throw the same, WebLN answers `ProviderError` 4200, and
+no operator or SSP host is ever contacted — while any persisted Spark records and account-tree
+totals are preserved byte-for-byte for a later engine that has the module. The bundle difference
+is measurable: size-check (dependencies external) measures the root entry at 185 966 B gzip and
+the `/spark` entry at 15 424 B; a host bundle of `createWalletEngine` with every dependency
+bundled (Bun minify, measured on this branch) drops from 2 574 623 B / 882 991 B gzip with
+`createSparkModule` to 2 255 379 B / 798 818 B gzip without it. See MIGRATION §44.
 
 ## Driving `@qntx/spark` directly
 
@@ -739,7 +804,7 @@ deposit — or any trading path — therefore never targets a wallet the chain d
 | Locating an existing deposit wallet (derivations + `eth_getCode`, relayer as hint)   | works                                                | public reads                                                                      |
 | Deploying the deposit wallet                                                         | `builder-required`                                   | relayer `WALLET-CREATE` only accepts builder credentials                          |
 | `ClobAuth` → L2 credentials                                                          | works                                                | the CLOB does not require a builder                                               |
-| The 8-call approvals batch, withdraw, future redeems                                 | `builder-required`                                   | all are relayer `WALLET` transactions                                             |
+| The 8-call approvals batch, withdraw, redeem, merge                                  | `builder-required`                                   | all are relayer `WALLET` transactions                                             |
 | Placing/cancelling orders                                                            | works when the wallet is already deployed + approved | the CLOB needs only L2 + the order signature; `builder` field zero = unattributed |
 | Deposit (EOA → deposit-wallet pUSD)                                                  | works                                                | an ordinary Polygon transaction, user pays POL gas                                |
 
@@ -812,17 +877,80 @@ never that nothing filled. Cancels
 
 BUY orders — and BUY quotes — are refused (`close-only`) when the gateway reports the app
 `close-only`/`blocked`, when eligibility is unknown, or when the account's own `closed_only` flag
-is set (a failed check fails closed). SELLs, cancels and withdrawals are always allowed.
+is set (a failed check fails closed). SELLs, cancels, withdrawals, redeem and merge are always
+allowed — exits of the user's own funds are never eligibility-gated.
 
 ### Funding
 
-`fund.deposit(group, { amount, fee })` prepares a pUSD `send` from the owner EOA to the located
-**deployed** deposit wallet — it is not eligibility-gated (a deposit opens nothing).
-`fund.withdraw(group, { amount })` submits a one-call relayer `Batch`, `pUSD.transfer(owner)`, so
-the destination is always the owner's own address; a lost submit resolves `unknown` and is never
-auto-resubmitted. Only pUSD moves through this lane this round: USDC/USDC.e wrapping and
-cross-chain bridging are not offered because Polymarket's collateral is pUSD on Polygon and
-wrapping paths belong to the swap/bridge lanes, not this app.
+`fund.deposit(group, { amount, fee, asset? })` moves collateral into the located **deployed**
+deposit wallet; it is not eligibility-gated (a deposit opens nothing). The asset defaults to
+`"pUSD"` — an ordinary described `send` of pUSD from the owner EOA, the owner paying POL gas. For
+`"USDC.e"`/`"USDC"` the deposit wraps through the CollateralOnramp 1:1: the engine reads the
+onramp's per-asset `paused` flag on chain (`unavailable` while paused — native USDC is paused as
+of block 98 198 965; USDC.e is the live asset) and the owner's allowance. A sufficient allowance
+returns `{ kind: "deposit" }` carrying the `wrap(asset, depositWallet, amount)` transaction; a
+zero allowance returns `{ kind: "approval-required" }` with an exact-amount approval, and a short
+non-zero allowance returns the zero-reset approval first (the pipeline refuses a non-zero
+overwrite) — the host calls `deposit` again once the approval confirms.
+
+`fund.withdraw(group, { amount, asset? })` moves collateral back out through the relayer — builder
+required, amount bounded by the wallet's on-chain pUSD balance. pUSD is a one-call `Batch`,
+`pUSD.transfer(owner)`; `"USDC.e"`/`"USDC"` pay out unwrapped as `[pUSD.approve(CollateralOfframp,
+amount), Offramp.unwrap(asset, owner, amount)]` — the exact approval is consumed inside the same
+batch, so no allowance outlives it. Either way **the destination is always the owner's own EOA**,
+so a lost submit (outcome `unknown`) can never strand funds anywhere else, and a user retry is
+safe. Cross-chain bridging is out of scope for this lane.
+
+### Redeem and merge
+
+`trade.redeem(group, { conditionId })` and `trade.merge(group, { conditionId, amount? })` close
+positions out into pUSD — one market per call, binary outcomes only. Everything is decided from
+chain reads, never the Gamma/CLOB APIs: the position system itself comes from balances — CTF
+standard (position ids keyed on USDC.e collateral), CTF neg-risk (keyed on the wrapped collateral
+token), or V2 (only when the condition id is V2-shaped: trailing byte zero, first byte the module
+id 1 binary / 2 neg-risk). Exactly one system may hold a non-zero balance — none is
+`invalid-input` ("nothing held"), more than one is `unavailable` rather than a guess.
+
+Redeem requires the on-chain resolution (CTF `payoutDenominator` non-zero; V2 a binary
+`getResult`); merge requires `min(outcome0, outcome1)` non-zero and the amount within it
+(defaulting to the full matched pair). The returned `preview` carries the system, neg-risk flag,
+per-outcome shares and the chain-computed pUSD `payout` — CTF per-position integer division at the
+current resolution, V2 the PositionManager's own `getPayout` per outcome. **The signature does not
+bind the redeem payout**: the adapter pays whatever the oracle resolution implies at execution
+time (always to the deposit wallet), and the kernel prompt says so — the preview is what the host
+shows beside it. The ERC-1155 operator approval the adapters/Router need is bracketed inside the
+same batch (`setApprovalForAll(true)` … ops … `setApprovalForAll(false)`) — but only when the
+chain shows no standing approval; a standing one is left untouched.
+
+Redeem and merge are never eligibility-gated: they are exits of the user's own funds and follow
+the same jurisdiction rule as SELL — they proceed under `close-only`, under `blocked`, and while
+eligibility is unknown.
+
+### Relayer operations and restart
+
+Withdraw, redeem and merge share one relayer lane (`relay.ts`). A batch's idempotency key is the
+deposit wallet's on-chain `nonce()` — read from chain, never from the relayer — so a retry before
+the batch lands reuses the same nonce and at most one execution exists. Before any batch submits,
+the engine persists `{ kind, wallet, nonce, deadline, createdAt }` in the app's encrypted storage;
+`relay.reconcile(group)` decides that record from chain facts alone:
+
+- no record → `none`;
+- the wallet nonce moved past the record's → `settled` (the batch executed), dropped;
+- the 600-second deadline passed with the nonce unchanged → `expired` (it can never execute),
+  dropped;
+- otherwise `pending` — and any new withdraw/redeem/merge is refused `PolymarketError("busy")`
+  until reconcile settles it.
+
+A lost submit is never auto-resubmitted: the outcome resolves `unknown` and the record stays for
+the next reconcile. A relayer `rejected` answer is definitive — the record is dropped and the
+error rethrown.
+
+### What the live checklist still owes
+
+The relayer's acceptance of these new targets (the CollateralOfframp, the collateral adapters, the
+V2 Router and the operator brackets) is unverified until the live run in
+`docs/polymarket-live-checklist.md` completes — the engine's batches are byte-exact against the
+official SDK vectors, but the relayer's target policy is server-side.
 
 ### Live views
 
@@ -1191,6 +1319,86 @@ Android). On an Android system WebView without `WEB_MESSAGE_LISTENER`, react-nat
 back to `addJavascriptInterface`, which reaches every frame and reports the top-level URL; the
 in-app browser is not safe there. The injected provider installs itself only in the top-level
 document.
+
+### Mini-apps
+
+A mini-app is a third-party web origin the host embeds directly — an iframe on the web, a WebView
+on React Native — outside the in-app browser. `createMiniAppBridge` binds one mounted app for its
+lifetime: the app's identity is the origin the host observed at mount (`app.url`, a serialized
+http(s) origin), never anything inside the app's messages, and its session is keyed
+`miniapp:<origin>` — completely separate from the browser grant for the same origin, so a mini-app
+starts with no accounts and its grant does not extend to the browser. `developer` and `listed` are
+the host registry's statements: display-only facts, never verified by the wallet and never sent to
+the kernel. Render the developer as "per <host> registry", never render a verified badge — the
+only mark the engine adds is the `miniapp-unlisted` warning finding on the connection prompt and
+every request of an unlisted app. `PendingConnection.risk` and each pipeline request's `risk`
+carry it.
+
+Never call `injectedScript` for a mini-app — the bridge delivers messages itself. On the web:
+
+```ts
+import { createMiniAppBridge } from "@qntx/wallet-engine/connect";
+import type { BrowserBridgeOptions, MiniAppBridge } from "@qntx/wallet-engine/connect";
+
+declare const handlers: Omit<BrowserBridgeOptions, "inject" | "now">;
+declare const iframe: HTMLIFrameElement;
+
+const bridge: MiniAppBridge = createMiniAppBridge({
+  ...handlers,
+  app: { url: "https://miniapp.example", developer: "Example Inc", listed: true },
+  now: () => Date.now(),
+  post: (data, targetOrigin) => iframe.contentWindow?.postMessage(data, targetOrigin),
+});
+
+window.addEventListener("message", (event) => {
+  // Route by the frame that sent the message, pass the observed origin, and pass only strings.
+  if (event.source === iframe.contentWindow && typeof event.data === "string") {
+    bridge.message(event.origin, event.data);
+  }
+});
+```
+
+On React Native the host drives `react-native-webview` (13.13.5 or later): `onMessage` passes the
+sending frame's `nativeEvent.url` and the string data, `onLoadStart` reports navigation, and
+delivery is an injected `postMessage` call:
+
+```ts
+import { createMiniAppBridge, miniAppDeliveryScript } from "@qntx/wallet-engine/connect";
+import type { BrowserBridgeOptions, MiniAppBridge } from "@qntx/wallet-engine/connect";
+
+declare const handlers: Omit<BrowserBridgeOptions, "inject" | "now">;
+declare const webview: { injectJavaScript(script: string): void } | undefined;
+
+const bridge: MiniAppBridge = createMiniAppBridge({
+  ...handlers,
+  app: { url: "https://miniapp.example", listed: false },
+  now: () => Date.now(),
+  post: (data, targetOrigin) => {
+    webview?.injectJavaScript(miniAppDeliveryScript(data, targetOrigin));
+  },
+});
+
+// <WebView onMessage={(event) => bridge.message(event.nativeEvent.url, event.nativeEvent.data)}
+//          onLoadStart={(event) => bridge.navigated(event.nativeEvent.url)} … />
+// and on unmount: bridge.dispose()
+```
+
+`navigated` voids the app's pending connection and pipeline requests and retires its document
+when the frame leaves the mounted origin (the grant itself survives, as for a browser reload),
+and every reply is posted with `targetOrigin` set to the mounted origin, so a navigated-away
+document receives nothing further. On the web a cross-origin navigation inside the
+iframe is not observable — the browser gives no event for it — so the residual there is the
+departed document's pending requests lingering until answered or expired.
+
+The wire between a mini-app and the bridge is the public protocol of
+`@qntx/wallet-engine/connect/protocol`: version-1 envelopes (`qntx: 1`) carrying strictly
+increasing ids per document, byte-exact vectors in `vectors/connect-protocol.json`. The
+compatibility rule: within a version the envelope is frozen — field set, types, provider and
+event sets; any change to them is a new version, and messages of a version the host does not
+accept are dropped without reply. A mini-app SDK must accept replies only from its host
+(`window.parent` with the expected host origin on the web,
+`event.source === window && event.origin === location.origin` in a WebView), validate them with
+`parseReply`, and match the `doc` it sent its requests under.
 
 ## License
 

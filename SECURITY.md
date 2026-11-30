@@ -178,7 +178,22 @@ Summary, per platform — details in the sections below:
     (`packages/wallet-engine/src/apps/polymarket/trade.ts`
     `createPolymarketTrade`,
     `packages/wallet-engine/src/apps/polymarket/account.ts`
-    `createPolymarketAccount`).
+    `createPolymarketAccount`). Collateral moves through the deposit
+    wallet's relayer `Batch` the same pipeline describes: the redeem payout
+    is set by the market's on-chain resolution and **not bound by the
+    signature** — the batch pays whatever the oracle implies at execution,
+    and only ever to the deposit wallet itself (the kernel prompt says so,
+    and the engine's `preview` is a chain read, not a guarantee). Operator
+    approvals the collateral adapters/Router need are bracketed inside the
+    same batch (`setApprovalForAll(true)` … ops … `false`) unless a standing
+    approval already exists, and every ERC-20 approval the engine builds is
+    exact-amount — the unwrap approval is consumed by the unwrap inside the
+    same batch. Withdraw always pays the owner's own EOA, so a lost submit
+    (`unknown`, never auto-resubmitted; `relay.reconcile` decides it from
+    the on-chain nonce) cannot strand funds elsewhere. The relayer's
+    acceptance of these targets (offramp, adapters, Router, the brackets)
+    is unverified until the live checklist
+    (`docs/polymarket-live-checklist.md`) runs.
   - **Fiat24** holds no session key: the grant text is signed via
     `chain.sign` per request with a kernel-enforced deadline ≤ 20 minutes
     (`FIAT24_SESSION_WINDOW` in
@@ -366,6 +381,40 @@ Summary, per platform — details in the sections below:
   `packages/wallet-kernel/src/modules/chains/prompt.ts`).
   On Face ID / WebAuthn flows the user sees no kernel text at all, so
   approval there proves presence only.
+
+### Mini-app (embedded third-party origin)
+
+A mini-app is a dApp the host embeds directly — an iframe or a WebView — behind
+`createMiniAppBridge` in `packages/wallet-engine/src/connect/bridge.ts`. Its
+identity is the origin the host observed at mount; nothing inside the app's
+messages is ever trusted.
+
+- **Cannot** claim another origin or registry facts: the bridge attributes
+  every message to the mounted `MiniAppOrigin` object it built, and a body
+  carrying `origin`, `developer`, `listed` or any other non-envelope key fails
+  `parseRequest` in `packages/wallet-engine/src/connect/protocol.ts`.
+- **Cannot** reuse a browser grant: the session key is `miniapp:<origin>`
+  (`miniAppKey` in `packages/wallet-engine/src/requests/types.ts`), separate
+  from the browser grant for the same origin, so the mini-app starts with no
+  accounts and its own grant extends nowhere else.
+- **Cannot** get a verified mark: `developer`/`listed` are the host registry's
+  display-only statements, never verified and never sent to the kernel; the
+  only finding the engine adds is the `miniapp-unlisted` warning
+  (`originFindings` in `packages/wallet-engine/src/requests/risk.ts`).
+- **Cannot** receive replies after navigating away: every delivery is posted
+  with `targetOrigin` set to the mounted origin, `navigated` off-origin voids
+  the app's pending requests and retires the document (the grant survives, as
+  for a browser reload), and a late reply of a retired document is never posted (`miniAppDeliveryScript`/`navigated` in
+  `packages/wallet-engine/src/connect/bridge.ts`).
+- **Cannot** replay or flood the pipeline: request ids strictly increase per
+  document, retired documents are dropped, and the 121st request in a minute
+  is answered `4900` disconnected.
+- **Can** do everything a malicious dApp can within its own grant — the dApp
+  attacker model above applies unchanged once the user approves its
+  connection.
+- **Residual:** on the web a cross-origin navigation inside the iframe is not
+  observable, so the departed document's pending requests linger until answered
+  or expired — they cannot be answered to it, only wait out.
 
 ### QR counterpart (desktop coordinator or watch-only wallet)
 

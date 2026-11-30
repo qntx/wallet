@@ -15,6 +15,7 @@ import { Controller } from "../controller.ts";
 import type { EngineLogger } from "../events.ts";
 import type { MetaDocGroup, MetaDocTree } from "../meta/doc.ts";
 import type { SparkController } from "../spark/controller.ts";
+import { SparkControllerError } from "../spark/errors.ts";
 import type { EngineCollection, EngineStore } from "../store/port.ts";
 import { errorMessage } from "../transactions/route.ts";
 import { AccountTreeError } from "./errors.ts";
@@ -71,8 +72,14 @@ export type AccountTreeControllerOptions = {
   readonly wallet: Wallet;
   readonly setTimer: (ms: number, fn: () => void) => () => void;
 
-  readonly spark: SparkController;
-  readonly sparkNetwork: SparkNetwork;
+  /**
+   * The Spark lane; absent → `driveSpark`/totals are inert, discovery omits the spark family and
+   * the persisted Spark totals are preserved byte-identical rather than surfaced.
+   */
+  readonly spark?: {
+    readonly controller: SparkController;
+    readonly network: SparkNetwork;
+  };
   readonly networks?: DiscoveryNetworks;
   readonly chains: {
     readonly account: (
@@ -306,6 +313,11 @@ export class AccountTreeController extends Controller<AccountTreeState> {
   private sparkUnsubscribe: (() => void) | undefined;
   private cancelTotals: (() => void) | undefined;
   private persistChain: Promise<void> = Promise.resolve();
+  /**
+   * The persisted `tree.totals` of a Spark-less engine, kept aside on load and written back
+   * unchanged by every persist — a later engine with Spark finds exactly what it left.
+   */
+  private preservedTotals: Readonly<Record<string, number>> = {};
 
   /** Every imported private key in the vault — a separate list, never a group member. */
   imported = async (): Promise<ReadonlyArray<KeyInfo>> => {
@@ -334,13 +346,24 @@ export class AccountTreeController extends Controller<AccountTreeState> {
   /** Load persisted state, reconcile with the snapshot, start driving Spark. */
   async init(): Promise<void> {
     const persisted = await this.load();
-    this.update(() => ({ status: "ready", ...persistedToState(persisted) }));
+    const state = persistedToState(persisted);
+    if (this.options.spark === undefined) {
+      // Totals are Spark balances only: without the module they stay out of state and are
+      // preserved through the persisted tree instead.
+      this.preservedTotals = persisted.totals;
+      this.update(() => ({ status: "ready", ...state, totals: {} }));
+    } else {
+      this.update(() => ({ status: "ready", ...state }));
+    }
     this.reconcile();
     // First drive: the reconciled selection always starts a client for it.
     this.driveSpark(this.getState().selected);
-    this.sparkUnsubscribe = this.options.spark.store.subscribe((state) => {
-      this.onSparkState(state.accounts);
-    });
+    const { spark } = this.options;
+    if (spark !== undefined) {
+      this.sparkUnsubscribe = spark.controller.store.subscribe((sparkState) => {
+        this.onSparkState(sparkState.accounts);
+      });
+    }
   }
 
   async destroy(): Promise<void> {
@@ -353,7 +376,7 @@ export class AccountTreeController extends Controller<AccountTreeState> {
   async lock(): Promise<void> {
     this.sparkUnsubscribe?.();
     this.sparkUnsubscribe = undefined;
-    this.options.spark.setAccounts([]);
+    this.options.spark?.controller.setAccounts([]);
     // Flush while the real state is still visible — updating first would persist empties over
     // names, groups, hidden flags and the selection.
     await this.flushTotals();
@@ -713,6 +736,10 @@ export class AccountTreeController extends Controller<AccountTreeState> {
   /** Sequential inspect from 0 upward; index 0 always included; stop after 2 consecutive unused. */
   async discoverSpark(walletId: string): Promise<number[]> {
     this.mustWallet(walletId);
+    const { spark } = this.options;
+    if (spark === undefined) {
+      throw new SparkControllerError("unsupported", "Spark is not enabled on this engine");
+    }
     // Only vault wallets carry a seed spark can sign with — nothing to inspect elsewhere.
     if (!this.isVault(walletId)) {
       return [0];
@@ -721,9 +748,9 @@ export class AccountTreeController extends Controller<AccountTreeState> {
     let index = 0;
     let unused = 0;
     while (found.length < 65) {
-      const ref = { walletId, groupIndex: index, network: this.options.sparkNetwork } as const;
+      const ref = { walletId, groupIndex: index, network: spark.network } as const;
       // oxlint-disable-next-line eslint/no-await-in-loop -- discovery is sequential per spec
-      const { used } = await this.options.spark.inspect(ref);
+      const { used } = await spark.controller.inspect(ref);
       if (used) {
         if (index !== 0) {
           found.push(index);
@@ -850,25 +877,29 @@ export class AccountTreeController extends Controller<AccountTreeState> {
       );
       return seen.some(Boolean);
     };
-    const spark = async (): Promise<boolean> => {
-      if (!vaultWallet) {
+    const sparkLane = async (): Promise<boolean> => {
+      if (!vaultWallet || this.options.spark === undefined) {
         return false;
       }
       const ref = {
         walletId,
         groupIndex,
-        network: this.options.sparkNetwork,
+        network: this.options.spark.network,
       } as const;
-      const { used } = await this.options.spark.inspect(ref);
+      const { used } = await this.options.spark.controller.inspect(ref);
       return used;
     };
-    return [
-      ["spark", spark],
+    const checks: Array<readonly [string, () => Promise<boolean>]> = [
       ["evm", evm],
       ["solana", solana],
       ["bitcoin", bitcoin],
       ["tron", tron],
     ];
+    // The spark family is part of discovery only when the engine has the module.
+    if (this.options.spark !== undefined) {
+      checks.unshift(["spark", sparkLane]);
+    }
+    return checks;
   }
 
   /**
@@ -977,6 +1008,10 @@ export class AccountTreeController extends Controller<AccountTreeState> {
 
   /** Refresh `totals` for every other visible group; per-group failures are logged and skipped. */
   async refreshTotals(): Promise<void> {
+    const { spark } = this.options;
+    if (spark === undefined) {
+      return;
+    }
     const state = this.getState();
     const sel = state.selected;
     const targets = this.visibleGroups(state).filter(
@@ -996,10 +1031,10 @@ export class AccountTreeController extends Controller<AccountTreeState> {
           const ref = {
             walletId: group.walletId,
             groupIndex: group.index,
-            network: this.options.sparkNetwork,
+            network: spark.network,
           } as const;
           // oxlint-disable-next-line eslint/no-await-in-loop -- workers drain a shared cursor
-          const { balanceSats } = await this.options.spark.inspect(ref);
+          const { balanceSats } = await spark.controller.inspect(ref);
           this.setTotal(group.walletId, group.index, balanceSats);
         } catch (error) {
           this.options.logger.warn(
@@ -1019,7 +1054,11 @@ export class AccountTreeController extends Controller<AccountTreeState> {
     if (sel === null) {
       return;
     }
-    const accountKey = `${sel.walletId}:${sel.groupIndex}:${this.options.sparkNetwork}`;
+    const network = this.options.spark?.network;
+    if (network === undefined) {
+      return;
+    }
+    const accountKey = `${sel.walletId}:${sel.groupIndex}:${network}`;
     const balance = accounts[accountKey]?.balanceSats;
     if (balance !== undefined) {
       this.setTotal(sel.walletId, sel.groupIndex, balance);
@@ -1036,10 +1075,14 @@ export class AccountTreeController extends Controller<AccountTreeState> {
   }
 
   private driveSpark(selected: AccountTreeState["selected"]): void {
-    this.options.spark.setAccounts(
+    const { spark } = this.options;
+    if (spark === undefined) {
+      return;
+    }
+    spark.controller.setAccounts(
       selected === null || !this.isVault(selected.walletId)
         ? []
-        : [{ ...selected, network: this.options.sparkNetwork }],
+        : [{ ...selected, network: spark.network }],
     );
   }
 
@@ -1177,7 +1220,7 @@ export class AccountTreeController extends Controller<AccountTreeState> {
           ),
           groups: s.groups,
           selected: s.selected,
-          totals: s.totals,
+          totals: this.options.spark === undefined ? this.preservedTotals : s.totals,
         };
         await col.put("tree", encodeTree(tree));
       } catch (error) {

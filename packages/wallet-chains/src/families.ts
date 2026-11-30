@@ -15,7 +15,7 @@ import type { BlindReason } from "./index.ts";
 import type { PROGRAM_IDS } from "./solana/ids.ts";
 
 export type FamilyClaim =
-  | { readonly surface: "evm.call"; readonly callee: "token-table" | "fiat24" }
+  | { readonly surface: "evm.call"; readonly callee: "token-table" | "fiat24" | "polymarket" }
   | { readonly surface: "tron.call"; readonly callee: "token-table" }
   | { readonly surface: "evm.typed-data"; readonly primaryType: RegExp }
   | {
@@ -103,6 +103,14 @@ export const RECOGNISED_FAMILIES: ReadonlyArray<RecognisedFamily> = [
       prefixes: ["I agree to access my profile.", "I agree to access my Fiat24 profile."],
     },
     nearMiss: "fiat24-session-grant",
+  },
+  /* An undecoded or off-shape call of a pinned Polymarket collateral ramp, CTF collateral
+     adapter or V2 Router on Polygon (vectors/chains/polymarket-calls.json) — wrap/unwrap and
+     redeem/merge are the only functions the decoder describes. */
+  {
+    family: "Polymarket collateral and positions",
+    claim: { surface: "evm.call", callee: "polymarket" },
+    nearMiss: "polymarket-function",
   },
   /* ERC-20/721/1155 transfer, approve and setApprovalForAll selectors to a listed token. */
   {

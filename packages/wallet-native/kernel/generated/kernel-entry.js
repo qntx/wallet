@@ -4425,71 +4425,9 @@
 		if (platform.keystore === void 0) throw new KernelError("unsupported", "this platform has no hardware keystore");
 		return platform.keystore;
 	}
-	// packages/wallet-kernel/src/prompts.ts
-	function promptLocale(tag) {
-		const [language, ...subtags] = tag.toLowerCase().split("-");
-		if (language !== "zh") return "en";
-		const script = subtags.find((s) => /^[a-z]{4}$/.test(s));
-		if (script !== void 0) return script === "hans" ? "zh-Hans" : "en";
-		const region = subtags.find((s) => /^[a-z]{2}$/.test(s) || /^[0-9]{3}$/.test(s));
-		return region === "tw" || region === "hk" || region === "mo" ? "en" : "zh-Hans";
-	}
-	var CORE = {
-		"zh-Hans": {
-			unlock: {
-				title: "解锁钱包",
-				description: "验证身份以解锁钱包"
-			},
-			create: {
-				title: "保护钱包",
-				description: "验证身份以启用本设备的硬件保护"
-			},
-			"export-mnemonic": {
-				title: "导出助记词",
-				description: "验证身份以显示助记词"
-			},
-			"export-private-key": {
-				title: "导出私钥",
-				description: "验证身份以导出私钥"
-			},
-			"delete-wallet": {
-				title: "删除钱包",
-				description: "验证身份以从本设备删除此钱包"
-			},
-			"remove-private-key": {
-				title: "删除密钥",
-				description: "验证身份以删除此密钥"
-			},
-			backup: {
-				title: "开启云备份",
-				description: "验证身份以开启云备份"
-			},
-			"disable-backup": {
-				title: "关闭云备份",
-				description: "验证身份以关闭云备份"
-			},
-			"manage-factors": {
-				title: "管理解锁方式",
-				description: "验证身份以更改钱包的解锁方式"
-			},
-			"app-lock": {
-				title: "应用锁",
-				description: "验证身份以更改应用锁"
-			},
-			"enable-blind-signing": {
-				title: "允许盲签",
-				description: "验证身份以允许签署钱包无法显示内容的请求"
-			},
-			"disable-blind-signing": {
-				title: "关闭盲签",
-				description: "验证身份以停止签署钱包无法显示内容的请求"
-			},
-			reset: {
-				title: "重置钱包",
-				description: "验证设备所有者身份以删除本设备上的全部钱包数据"
-			}
-		},
-		en: {
+	// packages/wallet-kernel/src/locales/en.ts
+	var en = {
+		core: {
 			unlock: {
 				title: "Unlock wallet",
 				description: "Verify your identity to unlock the wallet"
@@ -4542,13 +4480,1704 @@
 				title: "Reset wallet",
 				description: "Verify you own this device to erase all wallet data on it"
 			}
+		},
+		card: {
+			"card-change-access": (cards) => ({
+				title: "Change card access code",
+				description: `Verify your identity to change the access code on ${cards}`
+			}),
+			"card-erase": (cards) => ({
+				title: "Erase the card's wallet",
+				description: `Verify your identity to erase the wallet on ${cards}`
+			}),
+			"card-create": (cards) => ({
+				title: "Create card wallet",
+				description: `Verify your identity to move the wallet onto ${cards}`
+			}),
+			"card-transfer": (cards) => ({
+				title: "Provision member card",
+				description: `Verify your identity to write the wallet onto ${cards}`
+			}),
+			"card-reseal": (cards) => ({
+				title: "Reseal card",
+				description: `Verify your identity to set a new access code on ${cards}`
+			}),
+			"card-forget-access": (cards) => ({
+				title: "Forget card access code",
+				description: `Verify your identity to delete the saved access code for ${cards}`
+			}),
+			"card-add": () => ({
+				title: "Add card wallet",
+				description: "Verify your identity to add the wallet on a card to this device"
+			})
+		},
+		hardware: {
+			"hardware-pair": (device) => ({
+				title: `Pair ${device}`,
+				description: `Verify your identity to pair this ${device} — its public keys get pinned`
+			}),
+			"hardware-accounts": (device, g) => ({
+				title: `Fetch ${device} keys`,
+				description: `Verify your identity to fetch the public keys of account ${g} from this ${device}`
+			})
+		},
+		exportAccount: {
+			title: "Connect watch-only wallet",
+			share: (g) => `Share public keys of account ${g} — never a private key`,
+			unconfirmed: (path) => `⚠ Not confirmed on the device — check an address of this account on the device first: ${path}`,
+			evmAccount: (path) => `EVM: the addresses of every account of this wallet (${path})`,
+			leaf: (family, g, path) => `${family} address of account ${g} (${path})`,
+			btcAccount: (template, network, g, path) => `Bitcoin ${template} on ${network}: every address of account ${g} (${path})`,
+			btcTemplate: {
+				"btc.bip44": "Legacy (BIP-44)",
+				"btc.bip49": "Wrapped SegWit (BIP-49)",
+				"btc.bip84": "Native SegWit (BIP-84)",
+				"btc.bip86": "Taproot (BIP-86)"
+			}
+		},
+		backupPassword: {
+			choose: "Choose a cloud backup password",
+			again: "Enter the password again",
+			mismatch: "The passwords did not match — choose a cloud backup password",
+			short: "Use at least 12 characters — choose a cloud backup password",
+			enter: "Enter the cloud backup password"
+		},
+		backupCredentialName: "Cloud backup key",
+		sessionApprovalCode: (code) => `Type ${code} below to approve these limits`,
+		chain: {
+			titles: {
+				transfer: "Confirm transfer",
+				approve: "Confirm approval",
+				"contract-call": "Confirm contract call",
+				swap: "Confirm swap",
+				message: "Confirm signature",
+				authorization: "Confirm account authorization",
+				batch: "Confirm batch",
+				stake: "Confirm staking",
+				bridge: "Confirm bridge",
+				payout: "Confirm payout"
+			},
+			blindTitle: "Confirm blind signing",
+			blindBytes: "The wallet cannot show what this signs. Sign only if you fully trust the app.",
+			textHazard: {
+				"digest-length": "This 32-byte message could be a hash: signing it may authorise whatever the hash commits to",
+				"hidden-characters": "This text contains hidden or reordering characters (shown as �); what you read may differ from what is signed",
+				"encoded-bytes": "This text encodes raw bytes; the wallet cannot see what they authorise"
+			},
+			bytesData: (hex) => `Data ${hex}`,
+			bytesLength: (bytes) => `${bytes} bytes`,
+			otherOutflows: "There may be other outflows",
+			unverifiedEffects: "The wallet cannot verify what this call does",
+			externalInputs: "Includes inputs from other signers; the fee cannot be verified",
+			solanaPrograms: (ids) => `Program calls the wallet cannot decode: ${ids}`,
+			solanaProgramsWarning: "These programs can move assets from the accounts in this transaction",
+			solanaLookupTable: "An account this prompt would name is loaded from an address lookup table the device cannot verify",
+			programAuthority: (program, sol) => sol ? `Program ${program} receives this account's signature: it can move ALL SOL in this account` : `Program ${program} receives this account's signature`,
+			programAuthorityAccounts: (program, items) => `Program ${program} can act with this account's authority on: ${items.join("; ")}`,
+			programAuthorityYours: (symbol, address) => `your ${symbol} account ${address}`,
+			programAuthorityMaybeYours: (address) => `${address} (may be yours)`,
+			programAuthorityUnbounded: (program) => `Program ${program} receives this account's signature and can reach accounts the wallet cannot list`,
+			tokenFunction: (symbol, address) => `An unrecognised function of token ${symbol} ${address} can move this token`,
+			accountCode: "Runs this account's own code with full authority",
+			callContract: (address, selector) => `Call contract ${address}, function ${selector}`,
+			deployContract: (address) => `Deploy contract ${address}`,
+			signInTitle: "Confirm sign-in",
+			signInTo: (domain) => `Sign in to ${domain}`,
+			signInAccount: (address) => `Account ${address}`,
+			signInUri: (uri) => `URI ${uri}`,
+			signInMalformed: "This looks like a sign-in request but is not a valid one",
+			messageHeading: "Message:",
+			omitted: (count) => `… ${count} more characters not shown`,
+			typedApp: (name) => `App: ${name}`,
+			typedContract: (address) => `Verifying contract ${address}`,
+			typedType: (name) => `Type: ${name}`,
+			typedUnverified: "The wallet cannot verify what this signature authorises",
+			typedField: (path, value) => `${path} = ${value}`,
+			typedCommitment: "It signs a hash or raw bytes; the wallet cannot see what they commit to",
+			typedVariant: "The wallet recognises this kind of signature but not this form of it; it may authorise moving assets",
+			typedOversize: "This typed data is too large to show in full",
+			orderGive: (amount) => `Give ${amount}`,
+			orderReceive: (recipient, amount) => `${recipient} receives ${amount}`,
+			anyTokenOf: (token) => `any token of ${token}`,
+			tokenInSet: (token, root) => `a token of ${token} from the set with Merkle root ${root}`,
+			zoneRestriction: (zone) => `Zone ${zone} can restrict or cancel this order`,
+			moreItems: (count) => `… ${count} more items not shown`,
+			moreLines: (count) => `… ${count} more lines not shown`,
+			orderHeader: (name, maker) => `${name} order by ${maker}`,
+			orderGiveAtMost: (amount) => `Give at most ${amount}`,
+			orderReceiveAtLeast: (recipient, amount) => `${recipient} receives at least ${amount}`,
+			orderExpiry: (date) => `Valid until ${date} (UTC)`,
+			orderNoExpiry: "No expiry",
+			orderPartialFill: "Can be filled in parts at the same rate",
+			orderAllowedSender: (suffix) => `Only a taker whose address ends in ${suffix} can fill it`,
+			orderExclusiveFiller: (filler) => `${filler} has the exclusive right to fill it first`,
+			safeTransaction: (safe, nonce) => `Safe ${safe}, transaction ${nonce}`,
+			safeDelegatecall: (target) => `Runs the code of ${target} with the Safe's full authority (delegatecall)`,
+			safeRefund: (receiver, amount, price) => `Pays ${receiver !== null && receiver !== void 0 ? receiver : "whoever executes it"} a gas refund of up to ${amount}, plus ${price} per gas of call overhead`,
+			send: (amount, to) => `Send ${amount} to ${to}`,
+			sendTokenAccount: (amount, tokenAccount, to) => `Send ${amount} base units of the token in account ${tokenAccount} to ${to}`,
+			sendOwnUnusual: (amount, to, path) => `Send ${amount} to your own address ${to} at unusual path ${path}`,
+			burn: (amount) => `Burn ${amount}: it goes to an unspendable output and is lost`,
+			burnTokenAccount: (amount, account) => `Burn ${amount} from token account ${account}; it is destroyed`,
+			allow: (spender, amount) => `Allow ${spender} to spend ${amount}`,
+			unlimited: (asset) => `unlimited ${asset}`,
+			revoke: (spender, asset) => `Revoke ${spender}'s allowance for ${asset}`,
+			increase: (spender, amount) => `Allow ${spender} to spend ${amount} more`,
+			decrease: (spender, amount) => `Reduce ${spender}'s allowance by ${amount}`,
+			takeOnce: (spender, amount) => `Allow ${spender} to take ${amount} once`,
+			viaPermit2: " via Permit2",
+			viaAllowanceHolder: " via AllowanceHolder",
+			receiveMin: (amount, to) => `Receive at least ${amount} at ${to}`,
+			receiveMinTokenAccount: (amount, tokenAccount) => `Receive at least ${amount} base units of the token in account ${tokenAccount}`,
+			hyperliquidDeposit: (amount, dex, recipient) => `Deposit ${amount} to your Hyperliquid ${dex} account ${recipient}`,
+			hyperliquidFee: (amount) => `Circle fee at most ${amount}`,
+			until: (date) => ` until ${date} (UTC)`,
+			operatorAllow: (spender, asset) => `Allow ${spender} to transfer all tokens of ${asset}`,
+			operatorRevoke: (spender, asset) => `Revoke ${spender}'s access to all tokens of ${asset}`,
+			maxFee: (fee) => `Max fee ${fee}`,
+			feeUnknown: "Fee unknown",
+			networkLine: (label) => `Network: ${label}`,
+			unknownEvmChain: (chainId) => `EVM chain ${chainId}`,
+			unverifiedToken: (amount, asset) => `${amount} base units of unverified token ${asset}`,
+			warnings: {
+				"platform-fee": (message) => `Jupiter platform fee: ${message}`,
+				"stake-lockup": () => "The stake account is locked: its funds cannot move until the lockup expires",
+				"sighash-single-anyonecanpay": () => "Signed inputs bind only their same-index outputs; the rest of the transaction can change",
+				"permit2-witness": () => "This permit carries further terms (a witness)",
+				"delegation-replaced": (message) => message,
+				"token-2022-transfer-fee": (message) => message,
+				"token-2022-extension": (message) => message,
+				"fiat24-internal-account": (message) => `Fiat24 account #${message} is an issuer-only account (first digit 9), not a client account — this is not a payment to a person`,
+				"fiat24-card-pull": () => "The Fiat24 card contract can take up to this allowance at any time, without asking you, whenever the issuer authorises a card payment",
+				"fiat24-unlimited-approval": (role) => `Danger: an unlimited allowance lets the Fiat24 ${role === "card" ? "card" : "top-up and exchange"} contract take your entire balance of this token`,
+				"fiat24-issuer-rate": () => "Fiat24 sets the rate when the transaction runs; there is no minimum you will receive",
+				"fiat24-exact-out-unbounded": () => "What you pay is bounded only by your allowance for the Fiat24 top-up and exchange contract",
+				"fiat24-payee-offchain": () => "Fiat24 picks the receiving bank account off-chain from this payee; the wallet cannot verify who receives the payout",
+				"fiat24-swap-quote": () => "The swap to USDC is priced inside the transaction itself; you set no slippage limit",
+				"fiat24-account-link": () => "Opening the account permanently links this address to the identity you verify with Fiat24",
+				"fiat24-account-move": (message) => `Danger: this moves control of Fiat24 account ${message} — its money and the identity verified for it`,
+				"fiat24-account-burn": () => "Opening the account burns F24 at the price Fiat24 sets for this account number — up to your F24 allowance for the Fiat24 account contract",
+				"unusual-own-output": () => "Funds sent to your own address at an unusual path may not appear in this wallet",
+				"unconfirmed-signer-output": (message) => `Danger: the device never confirmed the key behind ${message} — it may not be yours. Check an address of this account on the device before sending to it`
+			},
+			bridgeLine: (network, amount, to, deadline, refundTo) => `Bridge to ${network}: receive at least ${amount} at ${to}; refunded to ${refundTo} if not filled by ${deadline} (UTC)`,
+			delegateTo: (name, version) => `Delegate this account to ${name} v${version}; the contract can execute calls on its behalf`,
+			revokeDelegation: "Revoke this account's contract delegation",
+			stakeRole: {
+				staker: "staker",
+				withdrawer: "withdrawer"
+			},
+			stakeAuthority: (account, role, authority) => `Give ${authority} the ${role} authority over stake account ${account}`,
+			hlChain: {
+				Mainnet: "Hyperliquid Mainnet",
+				Testnet: "Hyperliquid Testnet"
+			},
+			hlUsdSend: (amount, destination) => `Send ${amount} USDC to ${destination} on Hyperliquid`,
+			hlWithdraw: (amount, destination) => `Withdraw ${amount} USDC from Hyperliquid to ${destination} through the Hyperliquid bridge`,
+			hlWithdrawFee: "Hyperliquid charges a withdrawal fee",
+			hlSpotSend: (amount, token, destination) => `Send ${amount} of token ${token} to ${destination} on Hyperliquid`,
+			hlTokenId: "The wallet cannot verify the token's name; check its id",
+			hlClassTransfer: (amount, toPerp) => toPerp ? `Move ${amount} USDC from your Hyperliquid spot balance to perps` : `Move ${amount} USDC from your Hyperliquid perps balance to spot`,
+			hlDex: (dex) => dex === "" ? "perps" : dex === "spot" ? "spot" : `DEX ${dex}`,
+			hlSendAsset: (amount, token, sourceDex, destination, destinationDex) => `Send ${amount} of token ${token} from ${sourceDex} to ${destinationDex} of ${destination}`,
+			hlSubAccount: (address) => `From sub-account ${address}`,
+			hlStakeDeposit: (hype) => `Move ${hype} HYPE from your spot balance into staking`,
+			hlStakeWithdraw: (hype) => `Move ${hype} HYPE from staking to your spot balance; it arrives after Hyperliquid's 7-day unstaking queue`,
+			hlDelegate: (hype, validator) => `Delegate ${hype} HYPE to validator ${validator}`,
+			hlUndelegate: (hype, validator) => `Undelegate ${hype} HYPE from validator ${validator}`,
+			hlApproveAgent: (agent, name) => name === void 0 ? `Approve agent ${agent} (unnamed)` : `Approve agent ${agent} named "${name}"`,
+			hlAgentExpiry: (date) => `Valid until ${date} (UTC)`,
+			hlAgentNoExpiry: "No expiry in the name: Hyperliquid's default applies",
+			hlAgentHeld: "The agent key is held by this wallet",
+			hlAgentNotHeld: "The agent key is not held by this wallet: whoever holds it can trade this account",
+			hlAgentPowers: "The agent can trade for this account and its sub-accounts and move funds inside Hyperliquid, including into vaults, without asking you. It cannot withdraw or send funds to other accounts.",
+			hlBuilderFee: (builder, rate) => `Allow builder ${builder} to charge up to ${rate} of each order's value`,
+			pmOrderTitle: "Confirm order",
+			pmExchange: (name, address) => `Polymarket ${name} ${address}`,
+			pmProxyFunds: (maker) => `Funds from your Polymarket proxy wallet ${maker}`,
+			pmSafeFunds: (maker) => `Funds from your Polymarket Safe ${maker}`,
+			pmDepositFunds: (maker) => `Funds from deposit wallet ${maker}; only its owner's signature makes this order valid`,
+			pmBuyShares: (shares, tokenId) => `Buy at least ${shares} shares of outcome token ${tokenId}`,
+			pmPayMax: (pusd, price) => `Pay at most ${pusd} pUSD (price ${price} pUSD per share)`,
+			pmSellShares: (shares, tokenId) => `Sell ${shares} shares of outcome token ${tokenId}`,
+			pmReceiveMin: (pusd, price) => `Receive at least ${pusd} pUSD before fees (price ${price} pUSD per share)`,
+			pmFeeSetAtMatch: "Polymarket sets the trading fee when the order is matched; this signature does not cap it",
+			pmBuilder: (hex) => `Builder code ${hex}`,
+			pmMetadata: (hex) => `Order metadata ${hex}`,
+			pmAuthFor: (address) => `Create or derive Polymarket API credentials for ${address}`,
+			pmAuthTime: (date) => `Time ${date} (UTC)`,
+			pmAuthNonce: (nonce) => `Credential nonce ${nonce}`,
+			pmAuthScope: "The credentials authenticate account requests such as cancelling orders; every order still needs your signature",
+			pmBatchHeader: (wallet, nonce, deadline) => `Polymarket deposit wallet ${wallet}, batch ${nonce}, valid until ${deadline} (UTC)`,
+			pmReceiveAt: (amount, to, recipient) => `Receive ${amount} at ${to}${recipient === "self" ? " (this wallet)" : recipient === "signer" ? " (your account)" : ""}`,
+			pmRedeemWhole: (system, conditionId) => `Redeem your whole outcome 0 and outcome 1 balance of Polymarket ${system} condition ${conditionId}`,
+			pmRedeemShares: (shares, outcome, system, conditionId) => `Redeem ${shares} shares of outcome ${outcome} of Polymarket ${system} condition ${conditionId}`,
+			pmRedeemPayout: "The pUSD payout is set by the market's on-chain resolution and paid to this wallet; this signature does not fix its amount",
+			pmMergeShares: (amount, system, conditionId) => `Merge ${amount} shares each of outcome 0 and outcome 1 of Polymarket ${system} condition ${conditionId} into ${amount} pUSD, paid to this wallet`,
+			polymarketFunction: "The wallet cannot describe this Polymarket call: an unrecognised function or off-shape arguments of a pinned Polymarket collateral ramp, adapter or V2 Router",
+			stakeCreate: (account, amount) => `Create stake account ${account} with ${amount}`,
+			stakeDelegate: (account, validator) => `Delegate stake account ${account} to validator ${validator}`,
+			stakeDeactivate: (account) => `Deactivate stake ${account}`,
+			stakeWithdraw: (amount, account, to) => `Withdraw ${amount} from ${account} to ${to}`,
+			stakeSplit: (amount, account, to) => `Split ${amount} from stake account ${account} into ${to}`,
+			lidoSubmit: (amount, receive) => `Stake ${amount} with Lido, receive about ${receive}`,
+			lidoRequest: (amount, owner) => `Request withdrawal of ${amount}; the claim NFT goes to ${owner}`,
+			lidoClaim: (ids) => `Claim Lido withdrawals ${ids}`,
+			tronFreeze: (amount, resource) => `Stake ${amount} for ${resource}`,
+			tronUnfreeze: (amount, resource) => `Unstake ${amount} of ${resource}; it can be withdrawn after the network's waiting period`,
+			tronDelegateResource: (resource, amount, receiver, lock) => `Delegate the ${resource} of ${amount} staked to ${receiver}${lock}`,
+			tronLockDefault: ", locked for the default 86400 blocks (about 72 h)",
+			tronLock: (blocks, hours) => `, locked for ${blocks} blocks (about ${hours} h)`,
+			tronUndelegateResource: (resource, amount, receiver) => `Reclaim the ${resource} of ${amount} staked from ${receiver}`,
+			tronWithdrawUnfrozen: "Withdraw all unstaked TRX whose waiting period has ended",
+			tronCancelUnfreeze: "Cancel all pending unstakes, re-staking them, and withdraw those already expired",
+			tronClaimRewards: "Claim voting rewards to this account",
+			tronVoteHeader: "Replace all current votes of this account with:",
+			tronVote: (count, witness) => `${count} votes for super representative ${witness}`,
+			tronTakeover: (addresses) => `Account takeover: this gives control of this account to ${addresses.join(", ")}. Whoever holds these keys can move all of its assets.`,
+			tronContract: (name) => `The wallet does not support the TRON contract ${name} and cannot show what it does`,
+			tronField: "This transaction carries fields the wallet cannot show",
+			tronPermissionKind: {
+				owner: "Owner",
+				witness: "Witness",
+				active: "Active"
+			},
+			tronPermission: (kind, name, threshold, keys, operations) => `${kind} permission "${name}": threshold ${threshold}; keys ${keys.map((k) => `${k.address} (weight ${k.weight})`).join(", ")}${operations === void 0 ? "" : operations.length === 0 ? "; allows no transactions" : `; allows ${operations.join(", ")}`}`,
+			tronPermissionId: (id) => `Signs under permission ${id} of this account`,
+			memoHeading: "Memo:",
+			memoData: (hex) => `Memo data ${hex}`,
+			memoLength: (n) => `Memo of ${n} bytes`,
+			tronExpires: (datetime) => `Expires ${datetime} (UTC)`,
+			tronFeeLimit: (fee) => `Max fee ${fee} for energy; bandwidth fees may be charged in addition`,
+			tronBandwidthFee: "Bandwidth or account-activation fees may be charged",
+			tronResource: {
+				bandwidth: "Bandwidth",
+				energy: "Energy",
+				"tron-power": "TRON Power"
+			},
+			authAnyone: "Anyone holding this signature can submit the transfer",
+			authOnlyRecipient: (to) => `Only ${to} can submit the transfer`,
+			authWindow: (after, before) => after !== void 0 && before !== void 0 ? `Valid after ${after} and before ${before} (UTC)` : before === void 0 ? after === void 0 ? "No expiry" : `Valid after ${after} (UTC); no expiry` : `Valid before ${before} (UTC)`,
+			authCancel: (nonce) => `Cancel the unused transfer authorization ${nonce}; no funds move`,
+			morphoGrant: (x) => `Let ${x} manage your Morpho positions: it can withdraw your supplied assets and collateral and borrow against your collateral, sending the funds anywhere`,
+			morphoRevoke: (x) => `Revoke ${x}'s authority over your Morpho positions`,
+			aaveCredit: (x, amount) => `Let ${x} borrow up to ${amount} on your Aave credit: you owe the debt and your collateral backs it`,
+			aaveRevoke: (x, asset) => `Revoke ${x}'s Aave borrowing allowance for ${asset}`,
+			authorityUnverified: (c) => `The wallet does not know contract ${c}; it may grant other powers`,
+			snapshotAlias: (x) => `Let ${x} vote, create proposals and act on Snapshot as you`,
+			signatureDeadline: (date) => `This signature can be used until ${date} (UTC)`,
+			fcAddKey: (key, fid) => `Add signer key ${key} to your Farcaster account, requested by app fid ${fid}; until you remove it, it can publish posts, reactions and follows as you`,
+			fcKeyRequest: (fid, key) => `As app fid ${fid}, request signer key ${key} for a Farcaster user`,
+			fiat24SendToAccount: (amount, account) => `Send ${amount} to Fiat24 account #${account} (whoever holds it when the transaction runs)`,
+			fiat24Spender: {
+				card: " (Fiat24 card)",
+				deposit: " (Fiat24 top-up and exchange)"
+			},
+			fiat24Function: "The wallet cannot describe this Fiat24 call: an unrecognised function of a Fiat24 contract, or a Fiat24 function sent to another contract or network",
+			fiat24ReceiveAtRate: (symbol) => `Receive ${symbol} at the rate Fiat24 sets when the transaction runs — no minimum`,
+			fiat24ExactOut: (amount, pay) => `Receive ${amount}; pay ${pay} at the rate Fiat24 sets`,
+			fiat24Payout: (amount) => `Pay out ${amount} by bank transfer to a Fiat24 payee`,
+			fiat24PayoutPayee: (payee) => `Fiat24 payee ${payee}`,
+			fiat24PayoutPurpose: (purposeId) => `Purpose ${purposeId}`,
+			fiat24PayoutReference: (ref) => `Fiat24 reference ${ref}`,
+			fiat24OpenAccount: (account) => `Open Fiat24 account #${account} for this address`,
+			fiat24Grant: "This is a Fiat24 account access grant: until it expires, anyone holding the signature can read your profile and card details and change cards, payees and your email. The wallet signs Fiat24 grants only when it builds them itself.",
+			fiat24SessionTitle: "Allow Fiat24 account access",
+			fiat24SessionBearer: (date) => `A bearer grant for the Fiat24 account of the signing address, valid until ${date} (UTC)`,
+			fiat24SessionPower: "Until then, the holder can read your Fiat24 profile, contact data and card details, and create or change cards, payees and your email — the card one-time-password channel",
+			fiat24SessionSigns: (message) => `Signs: ${message}`,
+			clearApproval: (asset, id) => `Clear the approval on ${asset} #${id}`,
+			delegateRevoked: (account) => `Revoke the delegate of token account ${account}`
+		},
+		spark: {
+			titles: {
+				transfer: "Confirm Spark transfer",
+				lightning: "Confirm Lightning payment",
+				exit: "Confirm withdrawal",
+				onchain: "Confirm on-chain send",
+				token: "Confirm token transfer"
+			},
+			send: (sats, to) => `Send ${sats} sats to ${to}`,
+			pay: (sats, hash) => `Pay ${sats} sats, payment hash ${hash}`,
+			payOpen: (hash) => `Pay a Lightning invoice, payment hash ${hash}`,
+			withdraw: (sats, address) => `Withdraw ${sats} sats to ${address}`,
+			maxFee: (maxFee) => `Max fee ${maxFee} sats`,
+			sendToken: (amount, token, to) => `Send ${amount} of token ${token} to ${to}`
+		},
+		device: {
+			clear: "the device shows the full request — check it on the device",
+			blind: "the device cannot show this request in full — signing is blind"
+		},
+		cardText: {
+			opName: {
+				status: "Card status",
+				add: "Add card",
+				accounts: "Load accounts",
+				health: "Card check",
+				"change-access": "Change access code",
+				erase: "Erase card",
+				create: "Create card wallet",
+				transfer: "Provision card",
+				reseal: "Reseal card",
+				sign: "Sign"
+			},
+			tapRetry: (name) => `${name} — tap the card again to continue`,
+			tapRetryCard: (name, card) => `${name} — tap card ${card} again to continue`,
+			tapHold: (name) => `${name} — hold a qntx card to the reader`,
+			tapHoldCard: (name, card) => `${name} — hold card ${card} to the reader`,
+			accessCode: "Enter this card's access code",
+			accessCodeCard: (card) => `Enter the access code for card ${card}`,
+			lastAttempt: (base) => `${base} — last attempt, a wrong code erases this card`,
+			attemptsLeft: (base, remaining) => `${base} — ${remaining} left`,
+			newAccessCode: "Choose a new access code (8–64 printable characters; 6–7 needs a second entry)",
+			confirmShort: "The code is short — enter it again to confirm",
+			confirmAgain: "Enter the new access code again",
+			shortId: "Enter the short ID printed on the card",
+			signAny: "Tap a qntx card to sign",
+			signCard: (card) => `Tap card ${card} to sign`,
+			tampered: "Someone else tried codes on this card"
+		},
+		hyperliquidAgent: {
+			title: "Approve Hyperliquid agent",
+			agent: (name, scope) => `Hyperliquid trading agent "${name}" on ${scope}`,
+			validUntil: (day) => `Valid until ${day}`,
+			budget: (notional) => `Buy budget: ${notional} (sum of price × size of buys, quote currency)`,
+			leverage: (max) => `Max leverage: ${max}x`,
+			capPerp: "Max size, buys and sells — perp: ",
+			capSpot: "Max size, buys and sells — spot: ",
+			sells: "Sells may fill at any price the exchange accepts",
+			remaining: (left) => `Remaining buy budget: ${left}`
 		}
 	};
-	function corePrompt(locale, kind) {
-		return CORE[locale][kind];
-	}
-	var CARD = {
-		"zh-Hans": {
+	// packages/wallet-kernel/src/locales/es.ts
+	var es = {
+		core: {
+			unlock: {
+				title: "Desbloquear billetera",
+				description: "Verifica tu identidad para desbloquear la billetera"
+			},
+			create: {
+				title: "Proteger billetera",
+				description: "Verifica tu identidad para proteger la billetera con este dispositivo"
+			},
+			"export-mnemonic": {
+				title: "Exportar frase de recuperación",
+				description: "Verifica tu identidad para mostrar la frase de recuperación"
+			},
+			"export-private-key": {
+				title: "Exportar clave privada",
+				description: "Verifica tu identidad para exportar la clave privada"
+			},
+			"delete-wallet": {
+				title: "Eliminar billetera",
+				description: "Verifica tu identidad para eliminar esta billetera de este dispositivo"
+			},
+			"remove-private-key": {
+				title: "Eliminar clave",
+				description: "Verifica tu identidad para eliminar esta clave"
+			},
+			backup: {
+				title: "Activar copia de seguridad en la nube",
+				description: "Verifica tu identidad para activar la copia de seguridad en la nube"
+			},
+			"disable-backup": {
+				title: "Desactivar copia de seguridad en la nube",
+				description: "Verifica tu identidad para desactivar la copia de seguridad en la nube"
+			},
+			"manage-factors": {
+				title: "Administrar métodos de desbloqueo",
+				description: "Verifica tu identidad para cambiar cómo se desbloquea la billetera"
+			},
+			"app-lock": {
+				title: "Bloqueo de la app",
+				description: "Verifica tu identidad para cambiar el bloqueo de la app"
+			},
+			"enable-blind-signing": {
+				title: "Permitir firma ciega",
+				description: "Verifica tu identidad para permitir firmar solicitudes cuyo contenido la billetera no puede mostrar"
+			},
+			"disable-blind-signing": {
+				title: "Desactivar firma ciega",
+				description: "Verifica tu identidad para dejar de firmar solicitudes que la billetera no puede mostrar"
+			},
+			reset: {
+				title: "Restablecer billetera",
+				description: "Verifica que eres el dueño de este dispositivo para borrar todos los datos de la billetera en él"
+			}
+		},
+		card: {
+			"card-change-access": (cards) => ({
+				title: "Cambiar código de acceso de la tarjeta",
+				description: `Verifica tu identidad para cambiar el código de acceso de ${cards}`
+			}),
+			"card-erase": (cards) => ({
+				title: "Borrar la billetera de la tarjeta",
+				description: `Verifica tu identidad para borrar la billetera de ${cards}`
+			}),
+			"card-create": (cards) => ({
+				title: "Crear billetera en tarjeta",
+				description: `Verifica tu identidad para mover la billetera a ${cards}`
+			}),
+			"card-transfer": (cards) => ({
+				title: "Preparar tarjeta de miembro",
+				description: `Verifica tu identidad para escribir la billetera en ${cards}`
+			}),
+			"card-reseal": (cards) => ({
+				title: "Resellar tarjeta",
+				description: `Verifica tu identidad para establecer un nuevo código de acceso en ${cards}`
+			}),
+			"card-forget-access": (cards) => ({
+				title: "Olvidar código de acceso de la tarjeta",
+				description: `Verifica tu identidad para eliminar el código de acceso guardado de ${cards}`
+			}),
+			"card-add": () => ({
+				title: "Añadir billetera de tarjeta",
+				description: "Verifica tu identidad para añadir a este dispositivo la billetera de una tarjeta"
+			})
+		},
+		hardware: {
+			"hardware-pair": (device) => ({
+				title: `Vincular ${device}`,
+				description: `Verifica tu identidad para vincular este ${device}: sus claves públicas quedan fijadas`
+			}),
+			"hardware-accounts": (device, g) => ({
+				title: `Obtener claves de ${device}`,
+				description: `Verifica tu identidad para obtener de este ${device} las claves públicas de la cuenta ${g}`
+			})
+		},
+		exportAccount: {
+			title: "Conectar billetera de solo lectura",
+			share: (g) => `Compartir las claves públicas de la cuenta ${g}; nunca una clave privada`,
+			unconfirmed: (path) => `⚠ Sin confirmar en el dispositivo: primero comprueba en el dispositivo una dirección de esta cuenta: ${path}`,
+			evmAccount: (path) => `EVM: las direcciones de todas las cuentas de esta billetera (${path})`,
+			leaf: (family, g, path) => `Dirección ${family} de la cuenta ${g} (${path})`,
+			btcAccount: (template, network, g, path) => `Bitcoin ${template} en ${network}: todas las direcciones de la cuenta ${g} (${path})`,
+			btcTemplate: {
+				"btc.bip44": "Legacy (BIP-44)",
+				"btc.bip49": "SegWit anidado (BIP-49)",
+				"btc.bip84": "SegWit nativo (BIP-84)",
+				"btc.bip86": "Taproot (BIP-86)"
+			}
+		},
+		backupPassword: {
+			choose: "Elige una contraseña para la copia en la nube",
+			again: "Vuelve a introducir la contraseña",
+			mismatch: "Las contraseñas no coinciden: elige una contraseña para la copia en la nube",
+			short: "Usa al menos 12 caracteres: elige una contraseña para la copia en la nube",
+			enter: "Introduce la contraseña de la copia en la nube"
+		},
+		backupCredentialName: "Clave de copia en la nube",
+		sessionApprovalCode: (code) => `Escribe ${code} abajo para aprobar estos límites`,
+		chain: {
+			titles: {
+				transfer: "Confirmar transferencia",
+				approve: "Confirmar aprobación",
+				"contract-call": "Confirmar llamada al contrato",
+				swap: "Confirmar intercambio",
+				message: "Confirmar firma",
+				authorization: "Confirmar autorización de la cuenta",
+				batch: "Confirmar lote",
+				stake: "Confirmar staking",
+				bridge: "Confirmar puente",
+				payout: "Confirmar pago"
+			},
+			blindTitle: "Confirmar firma ciega",
+			blindBytes: "La billetera no puede mostrar lo que firmas. Firma solo si confías plenamente en la app.",
+			textHazard: {
+				"digest-length": "Este mensaje de 32 bytes podría ser un hash: firmarlo puede autorizar cualquier cosa que el hash comprometa",
+				"hidden-characters": "Este texto contiene caracteres ocultos o que alteran el orden (se muestran como �); lo que lees puede no ser lo que se firma",
+				"encoded-bytes": "Este texto codifica bytes sin procesar; la billetera no puede ver qué autorizan"
+			},
+			bytesData: (hex) => `Datos ${hex}`,
+			bytesLength: (bytes) => `${bytes} bytes`,
+			otherOutflows: "Puede haber otras salidas",
+			unverifiedEffects: "La billetera no puede verificar qué hace esta llamada",
+			externalInputs: "Incluye entradas de otros firmantes; la comisión no se puede verificar",
+			solanaPrograms: (ids) => `Llamadas a programas que la billetera no puede decodificar: ${ids}`,
+			solanaProgramsWarning: "Estos programas pueden mover activos de las cuentas de esta transacción",
+			solanaLookupTable: "Una cuenta que este aviso nombraría se carga desde una tabla de búsqueda de direcciones que el dispositivo no puede verificar",
+			programAuthority: (program, sol) => sol ? `El programa ${program} recibe la firma de esta cuenta: puede mover TODO el SOL de esta cuenta` : `El programa ${program} recibe la firma de esta cuenta`,
+			programAuthorityAccounts: (program, items) => `El programa ${program} puede actuar con la autoridad de esta cuenta sobre: ${items.join("; ")}`,
+			programAuthorityYours: (symbol, address) => `tu cuenta de ${symbol} ${address}`,
+			programAuthorityMaybeYours: (address) => `${address} (puede ser tuya)`,
+			programAuthorityUnbounded: (program) => `El programa ${program} recibe la firma de esta cuenta y puede llegar a cuentas que la billetera no puede enumerar`,
+			tokenFunction: (symbol, address) => `Una función no reconocida del token ${symbol} ${address} puede mover este token`,
+			accountCode: "Ejecuta el código propio de esta cuenta con plena autoridad",
+			callContract: (address, selector) => `Llamar al contrato ${address}, función ${selector}`,
+			deployContract: (address) => `Desplegar el contrato ${address}`,
+			signInTitle: "Confirmar inicio de sesión",
+			signInTo: (domain) => `Iniciar sesión en ${domain}`,
+			signInAccount: (address) => `Cuenta ${address}`,
+			signInUri: (uri) => `URI ${uri}`,
+			signInMalformed: "Parece una solicitud de inicio de sesión, pero no es válida",
+			messageHeading: "Mensaje:",
+			omitted: (count) => `… ${count} caracteres más no se muestran`,
+			typedApp: (name) => `App: ${name}`,
+			typedContract: (address) => `Contrato verificador ${address}`,
+			typedType: (name) => `Tipo: ${name}`,
+			typedUnverified: "La billetera no puede verificar qué autoriza esta firma",
+			typedField: (path, value) => `${path} = ${value}`,
+			typedCommitment: "Firma un hash o bytes sin procesar; la billetera no puede ver qué comprometen",
+			typedVariant: "La billetera reconoce este tipo de firma, pero no esta forma; puede autorizar el movimiento de activos",
+			typedOversize: "Estos datos tipados son demasiado grandes para mostrarlos completos",
+			orderGive: (amount) => `Entregar ${amount}`,
+			orderReceive: (recipient, amount) => `${recipient} recibe ${amount}`,
+			anyTokenOf: (token) => `cualquier token de ${token}`,
+			tokenInSet: (token, root) => `un token de ${token} del conjunto con raíz Merkle ${root}`,
+			zoneRestriction: (zone) => `La zona ${zone} puede restringir o cancelar esta orden`,
+			moreItems: (count) => `… ${count} elementos más no se muestran`,
+			moreLines: (count) => `… ${count} líneas más no se muestran`,
+			orderHeader: (name, maker) => `Orden de ${name} de ${maker}`,
+			orderGiveAtMost: (amount) => `Entregar como máximo ${amount}`,
+			orderReceiveAtLeast: (recipient, amount) => `${recipient} recibe al menos ${amount}`,
+			orderExpiry: (date) => `Válida hasta ${date} (UTC)`,
+			orderNoExpiry: "Sin vencimiento",
+			orderPartialFill: "Puede ejecutarse por partes al mismo precio",
+			orderAllowedSender: (suffix) => `Solo un tomador cuya dirección termine en ${suffix} puede ejecutarla`,
+			orderExclusiveFiller: (filler) => `${filler} tiene el derecho exclusivo de ejecutarla primero`,
+			safeTransaction: (safe, nonce) => `Safe ${safe}, transacción ${nonce}`,
+			safeDelegatecall: (target) => `Ejecuta el código de ${target} con la plena autoridad del Safe (delegatecall)`,
+			safeRefund: (receiver, amount, price) => `Paga a ${receiver !== null && receiver !== void 0 ? receiver : "quien la ejecute"} un reembolso de gas de hasta ${amount}, más ${price} por unidad de gas de sobrecoste de la llamada`,
+			send: (amount, to) => `Enviar ${amount} a ${to}`,
+			sendTokenAccount: (amount, tokenAccount, to) => `Enviar ${amount} unidades base del token de la cuenta ${tokenAccount} a ${to}`,
+			sendOwnUnusual: (amount, to, path) => `Enviar ${amount} a tu propia dirección ${to} en la ruta inusual ${path}`,
+			burn: (amount) => `Quemar ${amount}: va a una salida que no se puede gastar y se pierde`,
+			burnTokenAccount: (amount, account) => `Quemar ${amount} de la cuenta de token ${account}; se destruye`,
+			allow: (spender, amount) => `Permitir que ${spender} gaste ${amount}`,
+			unlimited: (asset) => `${asset} ilimitado`,
+			revoke: (spender, asset) => `Revocar el límite de gasto de ${spender} para ${asset}`,
+			increase: (spender, amount) => `Permitir que ${spender} gaste ${amount} más`,
+			decrease: (spender, amount) => `Reducir en ${amount} el límite de gasto de ${spender}`,
+			takeOnce: (spender, amount) => `Permitir que ${spender} tome ${amount} una sola vez`,
+			viaPermit2: " mediante Permit2",
+			viaAllowanceHolder: " mediante AllowanceHolder",
+			receiveMin: (amount, to) => `Recibir al menos ${amount} en ${to}`,
+			receiveMinTokenAccount: (amount, tokenAccount) => `Recibir al menos ${amount} unidades base del token de la cuenta ${tokenAccount}`,
+			hyperliquidDeposit: (amount, dex, recipient) => `Depositar ${amount} en tu cuenta ${dex} de Hyperliquid ${recipient}`,
+			hyperliquidFee: (amount) => `Comisión de Circle de como máximo ${amount}`,
+			until: (date) => ` hasta ${date} (UTC)`,
+			operatorAllow: (spender, asset) => `Permitir a ${spender} mover todos los tokens de ${asset}`,
+			operatorRevoke: (spender, asset) => `Revocar el acceso de ${spender} a todos los tokens de ${asset}`,
+			maxFee: (fee) => `Comisión máx. ${fee}`,
+			feeUnknown: "Comisión desconocida",
+			networkLine: (label) => `Red: ${label}`,
+			unknownEvmChain: (chainId) => `Cadena EVM ${chainId}`,
+			unverifiedToken: (amount, asset) => `${amount} unidades base de token no verificado ${asset}`,
+			warnings: {
+				"platform-fee": (message) => `Comisión de plataforma de Jupiter: ${message}`,
+				"stake-lockup": () => "La cuenta de staking está bloqueada: sus fondos no pueden moverse hasta que venza el bloqueo",
+				"sighash-single-anyonecanpay": () => "Las entradas firmadas solo comprometen sus salidas del mismo índice; el resto de la transacción puede cambiar",
+				"permit2-witness": () => "Este permiso incluye condiciones adicionales (un witness)",
+				"delegation-replaced": (message) => message,
+				"token-2022-transfer-fee": (message) => message,
+				"token-2022-extension": (message) => message,
+				"fiat24-internal-account": (message) => `La cuenta Fiat24 #${message} es una cuenta exclusiva del emisor (primer dígito 9), no de un cliente: esto no es un pago a una persona`,
+				"fiat24-card-pull": () => "El contrato de tarjeta Fiat24 puede cobrar hasta este límite de gasto, sin preguntarte, en cada pago que autorice el emisor",
+				"fiat24-unlimited-approval": (role) => `Peligro: un límite de gasto ilimitado permite al contrato de ${role === "card" ? "tarjeta" : "recarga y cambio"} Fiat24 vaciar tu saldo de este token`,
+				"fiat24-issuer-rate": () => "Fiat24 fija el tipo de cambio al ejecutarse la transacción; no hay mínimo garantizado",
+				"fiat24-exact-out-unbounded": () => "Lo que pagas solo está limitado por tu límite de gasto para el contrato de recarga y cambio de Fiat24",
+				"fiat24-payee-offchain": () => "Fiat24 elige fuera de la cadena la cuenta bancaria de este beneficiario; la billetera no puede verificar quién recibe el pago",
+				"fiat24-swap-quote": () => "El intercambio a USDC se cotiza en la propia transacción; sin límite de deslizamiento",
+				"fiat24-account-link": () => "Abrir la cuenta vincula permanentemente esta dirección a la identidad que verifiques con Fiat24",
+				"fiat24-account-move": (message) => `Peligro: esto transfiere el control de la cuenta Fiat24 ${message}, con su dinero y la identidad verificada para ella`,
+				"fiat24-account-burn": () => "Abrir la cuenta quema F24 al precio que Fiat24 fija para este número de cuenta, hasta tu límite de gasto de F24 para el contrato de cuentas de Fiat24",
+				"unusual-own-output": () => "Los fondos enviados a tu propia dirección en una ruta inusual pueden no aparecer en esta billetera",
+				"unconfirmed-signer-output": (message) => `Peligro: el dispositivo nunca confirmó la clave detrás de ${message}; puede no ser tuya. Comprueba en el dispositivo una dirección de esta cuenta antes de enviarle fondos`
+			},
+			bridgeLine: (network, amount, to, deadline, refundTo) => `Puente a ${network}: recibir al menos ${amount} en ${to}; se reembolsa a ${refundTo} si no se ejecuta antes de ${deadline} (UTC)`,
+			delegateTo: (name, version) => `Delegar esta cuenta a ${name} v${version}; el contrato puede ejecutar llamadas en su nombre`,
+			revokeDelegation: "Revocar la delegación de contrato de esta cuenta",
+			stakeRole: {
+				staker: "de staking",
+				withdrawer: "de retiro"
+			},
+			stakeAuthority: (account, role, authority) => `Dar a ${authority} la autoridad ${role} sobre la cuenta de staking ${account}`,
+			hlChain: {
+				Mainnet: "Hyperliquid Mainnet",
+				Testnet: "Hyperliquid Testnet"
+			},
+			hlUsdSend: (amount, destination) => `Enviar ${amount} USDC a ${destination} en Hyperliquid`,
+			hlWithdraw: (amount, destination) => `Retirar ${amount} USDC de Hyperliquid a ${destination} mediante el puente de Hyperliquid`,
+			hlWithdrawFee: "Hyperliquid cobra una comisión de retiro",
+			hlSpotSend: (amount, token, destination) => `Enviar ${amount} del token ${token} a ${destination} en Hyperliquid`,
+			hlTokenId: "La billetera no puede verificar el nombre del token; comprueba su id",
+			hlClassTransfer: (amount, toPerp) => toPerp ? `Mover ${amount} USDC de tu saldo spot de Hyperliquid a perps` : `Mover ${amount} USDC de tu saldo de perps de Hyperliquid a spot`,
+			hlDex: (dex) => dex === "" ? "perps" : dex === "spot" ? "spot" : `DEX ${dex}`,
+			hlSendAsset: (amount, token, sourceDex, destination, destinationDex) => `Enviar ${amount} del token ${token} de ${sourceDex} a ${destinationDex} de ${destination}`,
+			hlSubAccount: (address) => `Desde la subcuenta ${address}`,
+			hlStakeDeposit: (hype) => `Mover ${hype} HYPE de tu saldo spot al staking`,
+			hlStakeWithdraw: (hype) => `Mover ${hype} HYPE del staking a tu saldo spot; llega tras la cola de 7 días para salir del staking de Hyperliquid`,
+			hlDelegate: (hype, validator) => `Delegar ${hype} HYPE al validador ${validator}`,
+			hlUndelegate: (hype, validator) => `Retirar la delegación de ${hype} HYPE del validador ${validator}`,
+			hlApproveAgent: (agent, name) => name === void 0 ? `Aprobar el agente ${agent} (sin nombre)` : `Aprobar el agente ${agent} llamado "${name}"`,
+			hlAgentExpiry: (date) => `Válido hasta ${date} (UTC)`,
+			hlAgentNoExpiry: "El nombre no indica vencimiento: se aplica el plazo predeterminado de Hyperliquid",
+			hlAgentHeld: "Esta billetera guarda la clave del agente",
+			hlAgentNotHeld: "Esta billetera no guarda la clave del agente: quien la tenga puede operar con esta cuenta",
+			hlAgentPowers: "El agente puede operar para esta cuenta y sus subcuentas y mover fondos dentro de Hyperliquid, incluso a bóvedas, sin preguntarte. No puede retirar ni enviar fondos a otras cuentas.",
+			hlBuilderFee: (builder, rate) => `Permitir que el builder ${builder} cobre hasta ${rate} del valor de cada orden`,
+			pmOrderTitle: "Confirmar orden",
+			pmExchange: (name, address) => `Polymarket ${name} ${address}`,
+			pmProxyFunds: (maker) => `Fondos de tu billetera proxy de Polymarket ${maker}`,
+			pmSafeFunds: (maker) => `Fondos de tu Safe de Polymarket ${maker}`,
+			pmDepositFunds: (maker) => `Fondos de la billetera de depósito ${maker}; solo la firma de su dueño hace válida esta orden`,
+			pmBuyShares: (shares, tokenId) => `Comprar al menos ${shares} participaciones del token de resultado ${tokenId}`,
+			pmPayMax: (pusd, price) => `Pagar como máximo ${pusd} pUSD (precio ${price} pUSD por participación)`,
+			pmSellShares: (shares, tokenId) => `Vender ${shares} participaciones del token de resultado ${tokenId}`,
+			pmReceiveMin: (pusd, price) => `Recibir al menos ${pusd} pUSD antes de comisiones (precio ${price} pUSD por participación)`,
+			pmFeeSetAtMatch: "Polymarket fija la comisión de negociación al casar la orden; esta firma no la limita",
+			pmBuilder: (hex) => `Código de builder ${hex}`,
+			pmMetadata: (hex) => `Metadatos de la orden ${hex}`,
+			pmAuthFor: (address) => `Crear o derivar credenciales de API de Polymarket para ${address}`,
+			pmAuthTime: (date) => `Hora ${date} (UTC)`,
+			pmAuthNonce: (nonce) => `Nonce de la credencial ${nonce}`,
+			pmAuthScope: "Las credenciales autentican solicitudes de la cuenta, como cancelar órdenes; cada orden sigue necesitando tu firma",
+			pmBatchHeader: (wallet, nonce, deadline) => `Billetera de depósito Polymarket ${wallet}: lote ${nonce}, vence ${deadline} (UTC)`,
+			pmReceiveAt: (amount, to, recipient) => `Recibir ${amount} en ${to}${recipient === "self" ? " (esta billetera)" : recipient === "signer" ? " (tu cuenta)" : ""}`,
+			pmRedeemWhole: (system, conditionId) => `Canjear todo tu saldo de los resultados 0 y 1 de Polymarket ${system}, condición ${conditionId}`,
+			pmRedeemShares: (shares, outcome, system, conditionId) => `Canjear ${shares} participaciones del resultado ${outcome} de Polymarket ${system}, condición ${conditionId}`,
+			pmRedeemPayout: "El pago en pUSD lo fija la resolución on-chain del mercado y va a esta billetera; esta firma no fija su importe",
+			pmMergeShares: (amount, system, conditionId) => `Fusionar ${amount} participaciones de cada resultado 0 y 1 de Polymarket ${system}, condición ${conditionId}, en ${amount} pUSD, pagados a esta billetera`,
+			polymarketFunction: "La billetera no puede describir esta llamada de Polymarket: una función no reconocida o argumentos fuera de forma de una rampa de colateral, adaptador o V2 Router fijados de Polymarket",
+			stakeCreate: (account, amount) => `Crear la cuenta de staking ${account} con ${amount}`,
+			stakeDelegate: (account, validator) => `Delegar la cuenta de staking ${account} al validador ${validator}`,
+			stakeDeactivate: (account) => `Desactivar el staking ${account}`,
+			stakeWithdraw: (amount, account, to) => `Retirar ${amount} de ${account} a ${to}`,
+			stakeSplit: (amount, account, to) => `Dividir ${amount} de la cuenta de staking ${account} en ${to}`,
+			lidoSubmit: (amount, receive) => `Hacer staking de ${amount} con Lido y recibir unos ${receive}`,
+			lidoRequest: (amount, owner) => `Solicitar el retiro de ${amount}; el NFT de reclamación va a ${owner}`,
+			lidoClaim: (ids) => `Reclamar los retiros de Lido ${ids}`,
+			tronFreeze: (amount, resource) => `Hacer staking de ${amount} para obtener ${resource}`,
+			tronUnfreeze: (amount, resource) => `Sacar del staking ${amount} de ${resource}; podrá retirarse tras el periodo de espera de la red`,
+			tronDelegateResource: (resource, amount, receiver, lock) => `Delegar a ${receiver} el ${resource} de ${amount} en staking${lock}`,
+			tronLockDefault: ", bloqueado los 86400 bloques predeterminados (unas 72 h)",
+			tronLock: (blocks, hours) => `, bloqueado ${blocks} bloques (unas ${hours} h)`,
+			tronUndelegateResource: (resource, amount, receiver) => `Recuperar de ${receiver} el ${resource} de ${amount} en staking`,
+			tronWithdrawUnfrozen: "Retirar todo el TRX sacado del staking cuyo periodo de espera ha terminado",
+			tronCancelUnfreeze: "Cancelar todas las salidas de staking pendientes, volviéndolas a poner en staking, y retirar las ya vencidas",
+			tronClaimRewards: "Reclamar las recompensas de votación a esta cuenta",
+			tronVoteHeader: "Sustituir todos los votos actuales de esta cuenta por:",
+			tronVote: (count, witness) => `${count} votos para el superrepresentante ${witness}`,
+			tronTakeover: (addresses) => `Toma de control de la cuenta: esto da el control de esta cuenta a ${addresses.join(", ")}. Quien tenga estas claves puede mover todos sus activos.`,
+			tronContract: (name) => `La billetera no admite el contrato TRON ${name} y no puede mostrar lo que hace`,
+			tronField: "Esta transacción contiene campos que la billetera no puede mostrar",
+			tronPermissionKind: {
+				owner: "Propietario",
+				witness: "Testigo",
+				active: "Activo"
+			},
+			tronPermission: (kind, name, threshold, keys, operations) => `Permiso ${kind} "${name}": umbral ${threshold}; claves ${keys.map((k) => `${k.address} (peso ${k.weight})`).join(", ")}${operations === void 0 ? "" : operations.length === 0 ? "; no permite ninguna transacción" : `; permite ${operations.join(", ")}`}`,
+			tronPermissionId: (id) => `Firma con el permiso ${id} de esta cuenta`,
+			memoHeading: "Memo:",
+			memoData: (hex) => `Datos del memo ${hex}`,
+			memoLength: (n) => `Memo de ${n} bytes`,
+			tronExpires: (datetime) => `Vence el ${datetime} (UTC)`,
+			tronFeeLimit: (fee) => `Comisión máx. ${fee} por energía; además pueden cobrarse comisiones de ancho de banda`,
+			tronBandwidthFee: "Pueden cobrarse comisiones de ancho de banda o de activación de cuenta",
+			tronResource: {
+				bandwidth: "ancho de banda",
+				energy: "energía",
+				"tron-power": "TRON Power"
+			},
+			authAnyone: "Cualquiera que tenga esta firma puede enviar la transferencia",
+			authOnlyRecipient: (to) => `Solo ${to} puede enviar la transferencia`,
+			authWindow: (after, before) => after !== void 0 && before !== void 0 ? `Válida después de ${after} y antes de ${before} (UTC)` : before === void 0 ? after === void 0 ? "Sin vencimiento" : `Válida después de ${after} (UTC); sin vencimiento` : `Válida antes de ${before} (UTC)`,
+			authCancel: (nonce) => `Cancelar la autorización de transferencia no usada ${nonce}; no se mueven fondos`,
+			morphoGrant: (x) => `Permitir que ${x} gestione tus posiciones en Morpho: puede retirar tus activos depositados y tu colateral y pedir préstamos con tu colateral, enviando los fondos a cualquier lugar`,
+			morphoRevoke: (x) => `Revocar la autoridad de ${x} sobre tus posiciones en Morpho`,
+			aaveCredit: (x, amount) => `Permitir que ${x} pida prestado hasta ${amount} con tu crédito de Aave: la deuda es tuya y tu colateral la respalda`,
+			aaveRevoke: (x, asset) => `Revocar el límite de préstamo de ${x} en Aave para ${asset}`,
+			authorityUnverified: (c) => `La billetera no conoce el contrato ${c}; puede otorgar otros poderes`,
+			snapshotAlias: (x) => `Permitir que ${x} vote, cree propuestas y actúe en Snapshot en tu nombre`,
+			signatureDeadline: (date) => `Esta firma puede usarse hasta ${date} (UTC)`,
+			fcAddKey: (key, fid) => `Añadir la clave de firma ${key} a tu cuenta de Farcaster, a petición de la app fid ${fid}; hasta que la quites, puede publicar, reaccionar y seguir en tu nombre`,
+			fcKeyRequest: (fid, key) => `Como app fid ${fid}, solicitar la clave de firma ${key} para un usuario de Farcaster`,
+			fiat24SendToAccount: (amount, account) => `Enviar ${amount} a la cuenta Fiat24 #${account} (a quien la tenga cuando se ejecute la transacción)`,
+			fiat24Spender: {
+				card: " (tarjeta Fiat24)",
+				deposit: " (recarga y cambio de Fiat24)"
+			},
+			fiat24Function: "La billetera no puede describir esta llamada de Fiat24: una función no reconocida de un contrato de Fiat24, o una función de Fiat24 enviada a otro contrato o red",
+			fiat24ReceiveAtRate: (symbol) => `Recibir ${symbol} al cambio que fije Fiat24 al ejecutar la transacción; sin mínimo`,
+			fiat24ExactOut: (amount, pay) => `Recibir ${amount}; pagar ${pay} al tipo de cambio que fija Fiat24`,
+			fiat24Payout: (amount) => `Pagar ${amount} por transferencia bancaria a un beneficiario de Fiat24`,
+			fiat24PayoutPayee: (payee) => `Beneficiario Fiat24 ${payee}`,
+			fiat24PayoutPurpose: (purposeId) => `Finalidad ${purposeId}`,
+			fiat24PayoutReference: (ref) => `Referencia Fiat24 ${ref}`,
+			fiat24OpenAccount: (account) => `Abrir la cuenta Fiat24 #${account} para esta dirección`,
+			fiat24Grant: "Esto es una autorización de acceso a una cuenta Fiat24: hasta que venza, cualquiera que tenga la firma puede leer tu perfil y los datos de tu tarjeta y cambiar tarjetas, beneficiarios y tu correo. La billetera solo firma autorizaciones de Fiat24 que construye ella misma.",
+			fiat24SessionTitle: "Permitir acceso a la cuenta Fiat24",
+			fiat24SessionBearer: (date) => `Autorización al portador de la cuenta Fiat24 de la dirección firmante, válida hasta ${date} (UTC)`,
+			fiat24SessionPower: "Hasta entonces, quien la tenga puede ver tu perfil Fiat24, contacto y datos de tarjeta, y crear o cambiar tarjetas, beneficiarios y tu correo (canal del código de un solo uso de tarjeta)",
+			fiat24SessionSigns: (message) => `Firma: ${message}`,
+			clearApproval: (asset, id) => `Borrar la aprobación de ${asset} #${id}`,
+			delegateRevoked: (account) => `Revocar el delegado de la cuenta de token ${account}`
+		},
+		spark: {
+			titles: {
+				transfer: "Confirmar transferencia de Spark",
+				lightning: "Confirmar pago Lightning",
+				exit: "Confirmar retiro",
+				onchain: "Confirmar envío en cadena",
+				token: "Confirmar transferencia de token"
+			},
+			send: (sats, to) => `Enviar ${sats} sats a ${to}`,
+			pay: (sats, hash) => `Pagar ${sats} sats, hash de pago ${hash}`,
+			payOpen: (hash) => `Pagar una factura Lightning, hash de pago ${hash}`,
+			withdraw: (sats, address) => `Retirar ${sats} sats a ${address}`,
+			maxFee: (maxFee) => `Comisión máx. ${maxFee} sats`,
+			sendToken: (amount, token, to) => `Enviar ${amount} del token ${token} a ${to}`
+		},
+		device: {
+			clear: "el dispositivo muestra la solicitud completa; compruébala en el dispositivo",
+			blind: "el dispositivo no puede mostrar esta solicitud completa; la firma es ciega"
+		},
+		cardText: {
+			opName: {
+				status: "Estado de la tarjeta",
+				add: "Añadir tarjeta",
+				accounts: "Cargar cuentas",
+				health: "Revisión de la tarjeta",
+				"change-access": "Cambiar código de acceso",
+				erase: "Borrar tarjeta",
+				create: "Crear billetera en tarjeta",
+				transfer: "Preparar tarjeta",
+				reseal: "Resellar tarjeta",
+				sign: "Firmar"
+			},
+			tapRetry: (name) => `${name}: acerca de nuevo la tarjeta para continuar`,
+			tapRetryCard: (name, card) => `${name}: acerca de nuevo la tarjeta ${card} para continuar`,
+			tapHold: (name) => `${name}: acerca una tarjeta qntx al lector`,
+			tapHoldCard: (name, card) => `${name}: acerca la tarjeta ${card} al lector`,
+			accessCode: "Introduce el código de acceso de esta tarjeta",
+			accessCodeCard: (card) => `Introduce el código de acceso de la tarjeta ${card}`,
+			lastAttempt: (base) => `${base}: último intento, un código erróneo borra esta tarjeta`,
+			attemptsLeft: (base, remaining) => `${base}: quedan ${remaining}`,
+			newAccessCode: "Elige un nuevo código de acceso (8–64 caracteres imprimibles; 6–7 requiere repetirlo)",
+			confirmShort: "El código es corto: vuelve a introducirlo para confirmar",
+			confirmAgain: "Vuelve a introducir el nuevo código de acceso",
+			shortId: "Introduce el ID corto impreso en la tarjeta",
+			signAny: "Acerca una tarjeta qntx para firmar",
+			signCard: (card) => `Acerca la tarjeta ${card} para firmar`,
+			tampered: "Alguien probó códigos en esta tarjeta desde otro lugar"
+		},
+		hyperliquidAgent: {
+			title: "Aprobar agente de Hyperliquid",
+			agent: (name, scope) => `Agente de trading Hyperliquid "${name}" en ${scope}`,
+			validUntil: (day) => `Válido hasta ${day}`,
+			budget: (notional) => `Presupuesto de compra: ${notional} (suma de precio × tamaño; moneda de cotización)`,
+			leverage: (max) => `Apalancamiento máx.: ${max}x`,
+			capPerp: "Tamaño máx. compra/venta — perp: ",
+			capSpot: "Tamaño máx. compra/venta — spot: ",
+			sells: "Las ventas pueden ejecutarse a cualquier precio que acepte el exchange",
+			remaining: (left) => `Presupuesto restante: ${left}`
+		}
+	};
+	// packages/wallet-kernel/src/locales/ja.ts
+	var ja = {
+		core: {
+			unlock: {
+				title: "ウォレットのロック解除",
+				description: "本人確認してウォレットのロックを解除します"
+			},
+			create: {
+				title: "ウォレットの保護",
+				description: "本人確認して、このデバイスでウォレットを保護します"
+			},
+			"export-mnemonic": {
+				title: "リカバリーフレーズのエクスポート",
+				description: "本人確認してリカバリーフレーズを表示します"
+			},
+			"export-private-key": {
+				title: "秘密鍵のエクスポート",
+				description: "本人確認して秘密鍵をエクスポートします"
+			},
+			"delete-wallet": {
+				title: "ウォレットの削除",
+				description: "本人確認して、このデバイスからこのウォレットを削除します"
+			},
+			"remove-private-key": {
+				title: "鍵の削除",
+				description: "本人確認してこの鍵を削除します"
+			},
+			backup: {
+				title: "クラウドバックアップをオン",
+				description: "本人確認してクラウドバックアップをオンにします"
+			},
+			"disable-backup": {
+				title: "クラウドバックアップをオフ",
+				description: "本人確認してクラウドバックアップをオフにします"
+			},
+			"manage-factors": {
+				title: "ロック解除方法の管理",
+				description: "本人確認してウォレットのロック解除方法を変更します"
+			},
+			"app-lock": {
+				title: "アプリロック",
+				description: "本人確認してアプリロックを変更します"
+			},
+			"enable-blind-signing": {
+				title: "ブラインド署名を許可",
+				description: "本人確認して、ウォレットが内容を表示できないリクエストへの署名を許可します"
+			},
+			"disable-blind-signing": {
+				title: "ブラインド署名をオフ",
+				description: "本人確認して、ウォレットが表示できないリクエストへの署名を停止します"
+			},
+			reset: {
+				title: "ウォレットのリセット",
+				description: "このデバイスの所有者であることを確認し、デバイス上のウォレットデータをすべて消去します"
+			}
+		},
+		card: {
+			"card-change-access": (cards) => ({
+				title: "カードのアクセスコードを変更",
+				description: `本人確認して ${cards} のアクセスコードを変更します`
+			}),
+			"card-erase": (cards) => ({
+				title: "カードのウォレットを消去",
+				description: `本人確認して ${cards} のウォレットを消去します`
+			}),
+			"card-create": (cards) => ({
+				title: "カードウォレットの作成",
+				description: `本人確認してウォレットを ${cards} に移します`
+			}),
+			"card-transfer": (cards) => ({
+				title: "メンバーカードへの書き込み",
+				description: `本人確認してウォレットを ${cards} に書き込みます`
+			}),
+			"card-reseal": (cards) => ({
+				title: "カードの再封印",
+				description: `本人確認して ${cards} に新しいアクセスコードを設定します`
+			}),
+			"card-forget-access": (cards) => ({
+				title: "カードのアクセスコードを削除",
+				description: `本人確認して、保存済みの ${cards} のアクセスコードを削除します`
+			}),
+			"card-add": () => ({
+				title: "カードウォレットの追加",
+				description: "本人確認して、カードのウォレットをこのデバイスに追加します"
+			})
+		},
+		hardware: {
+			"hardware-pair": (device) => ({
+				title: `${device} のペアリング`,
+				description: `本人確認してこの ${device} とペアリングします — 公開鍵がこのデバイスに固定されます`
+			}),
+			"hardware-accounts": (device, g) => ({
+				title: `${device} の鍵を取得`,
+				description: `本人確認して、この ${device} からアカウント ${g} の公開鍵を取得します`
+			})
+		},
+		exportAccount: {
+			title: "閲覧専用ウォレットの接続",
+			share: (g) => `アカウント ${g} の公開鍵を共有 — 秘密鍵は決して含まれません`,
+			unconfirmed: (path) => `⚠ デバイスで未確認 — 先にデバイスでこのアカウントのアドレスを確認してください：${path}`,
+			evmAccount: (path) => `EVM：このウォレットの全アカウントのアドレス（${path}）`,
+			leaf: (family, g, path) => `アカウント ${g} の ${family} アドレス（${path}）`,
+			btcAccount: (template, network, g, path) => `${network} の Bitcoin ${template}：アカウント ${g} のすべてのアドレス（${path}）`,
+			btcTemplate: {
+				"btc.bip44": "レガシー（BIP-44）",
+				"btc.bip49": "ラップド SegWit（BIP-49）",
+				"btc.bip84": "ネイティブ SegWit（BIP-84）",
+				"btc.bip86": "Taproot（BIP-86）"
+			}
+		},
+		backupPassword: {
+			choose: "クラウドバックアップのパスワードを設定",
+			again: "パスワードをもう一度入力",
+			mismatch: "パスワードが一致しません — クラウドバックアップのパスワードを設定",
+			short: "12 文字以上にしてください — クラウドバックアップのパスワードを設定",
+			enter: "クラウドバックアップのパスワードを入力"
+		},
+		backupCredentialName: "クラウドバックアップキー",
+		sessionApprovalCode: (code) => `これらの上限を承認するには、下に ${code} を入力してください`,
+		chain: {
+			titles: {
+				transfer: "送金の確認",
+				approve: "承認の確認",
+				"contract-call": "コントラクト呼び出しの確認",
+				swap: "スワップの確認",
+				message: "署名の確認",
+				authorization: "アカウント権限付与の確認",
+				batch: "一括トランザクションの確認",
+				stake: "ステーキングの確認",
+				bridge: "ブリッジの確認",
+				payout: "支払いの確認"
+			},
+			blindTitle: "ブラインド署名の確認",
+			blindBytes: "ウォレットは署名内容を表示できません。アプリを完全に信頼できる場合にのみ署名してください。",
+			textHazard: {
+				"digest-length": "この 32 バイトのメッセージはハッシュの可能性があります。署名すると、そのハッシュが示す内容を何でも承認するおそれがあります",
+				"hidden-characters": "このテキストには非表示文字や表示順序を変える文字（� と表示）が含まれています。表示内容と署名内容が異なる可能性があります",
+				"encoded-bytes": "このテキストは生のバイト列をエンコードしたものです。ウォレットはそれが何を承認するか確認できません"
+			},
+			bytesData: (hex) => `データ ${hex}`,
+			bytesLength: (bytes) => `${bytes} バイト`,
+			otherOutflows: "他にも資産の流出がある可能性があります",
+			unverifiedEffects: "ウォレットはこの呼び出しの動作を検証できません",
+			externalInputs: "他の署名者の入力を含みます。手数料は検証できません",
+			solanaPrograms: (ids) => `ウォレットが解読できないプログラム呼び出し：${ids}`,
+			solanaProgramsWarning: "これらのプログラムは、このトランザクションのアカウントから資産を移動できます",
+			solanaLookupTable: "このプロンプトに表示されるアカウントは、デバイスが検証できないアドレスルックアップテーブルから読み込まれます",
+			programAuthority: (program, sol) => sol ? `プログラム ${program} がこのアカウントの署名を受け取ります：このアカウントの SOL をすべて移動できます` : `プログラム ${program} がこのアカウントの署名を受け取ります`,
+			programAuthorityAccounts: (program, items) => `プログラム ${program} はこのアカウントの権限で次を操作できます：${items.join("；")}`,
+			programAuthorityYours: (symbol, address) => `あなたの ${symbol} アカウント ${address}`,
+			programAuthorityMaybeYours: (address) => `${address}（あなたのものの可能性あり）`,
+			programAuthorityUnbounded: (program) => `プログラム ${program} がこのアカウントの署名を受け取り、ウォレットが列挙できないアカウントにも作用できます`,
+			tokenFunction: (symbol, address) => `トークン ${symbol} ${address} の未知の関数がこのトークンを移動できます`,
+			accountCode: "このアカウント自身のコードを全権限で実行します",
+			callContract: (address, selector) => `コントラクト ${address} の関数 ${selector} を呼び出し`,
+			deployContract: (address) => `コントラクト ${address} をデプロイ`,
+			signInTitle: "サインインの確認",
+			signInTo: (domain) => `${domain} にサインイン`,
+			signInAccount: (address) => `アカウント ${address}`,
+			signInUri: (uri) => `URI ${uri}`,
+			signInMalformed: "サインイン要求に見えますが、有効な形式ではありません",
+			messageHeading: "メッセージ：",
+			omitted: (count) => `… 残り ${count} 文字は表示されていません`,
+			typedApp: (name) => `アプリ：${name}`,
+			typedContract: (address) => `検証コントラクト ${address}`,
+			typedType: (name) => `タイプ：${name}`,
+			typedUnverified: "ウォレットはこの署名が何を承認するか検証できません",
+			typedField: (path, value) => `${path} = ${value}`,
+			typedCommitment: "ハッシュまたは生のバイト列に署名します。ウォレットはそれが何を確約するか確認できません",
+			typedVariant: "ウォレットはこの種類の署名を認識していますが、この形式は認識していません。資産の移動を承認するおそれがあります",
+			typedOversize: "この型付きデータは大きすぎて全体を表示できません",
+			orderGive: (amount) => `${amount} を渡す`,
+			orderReceive: (recipient, amount) => `${recipient} が ${amount} を受け取る`,
+			anyTokenOf: (token) => `${token} の任意のトークン`,
+			tokenInSet: (token, root) => `Merkle ルート ${root} の集合に含まれる ${token} のトークン`,
+			zoneRestriction: (zone) => `ゾーン ${zone} はこの注文を制限またはキャンセルできます`,
+			moreItems: (count) => `… 残り ${count} 項目は表示されていません`,
+			moreLines: (count) => `… 残り ${count} 行は表示されていません`,
+			orderHeader: (name, maker) => `${maker} による ${name} 注文`,
+			orderGiveAtMost: (amount) => `最大 ${amount} を渡す`,
+			orderReceiveAtLeast: (recipient, amount) => `${recipient} が最低 ${amount} を受け取る`,
+			orderExpiry: (date) => `${date}（UTC）まで有効`,
+			orderNoExpiry: "有効期限なし",
+			orderPartialFill: "同じレートで分割して約定できます",
+			orderAllowedSender: (suffix) => `アドレスが ${suffix} で終わるテイカーのみが約定できます`,
+			orderExclusiveFiller: (filler) => `${filler} が最初に約定する独占権を持ちます`,
+			safeTransaction: (safe, nonce) => `Safe ${safe}、トランザクション ${nonce}`,
+			safeDelegatecall: (target) => `${target} のコードを Safe の全権限で実行します（delegatecall）`,
+			safeRefund: (receiver, amount, price) => `${receiver !== null && receiver !== void 0 ? receiver : "実行者"} に最大 ${amount} のガス代を払い戻し、さらに呼び出しのオーバーヘッド 1 ガスあたり ${price} を支払います`,
+			send: (amount, to) => `${amount} を ${to} に送金`,
+			sendTokenAccount: (amount, tokenAccount, to) => `アカウント ${tokenAccount} のトークン ${amount} 基本単位を ${to} に送金`,
+			sendOwnUnusual: (amount, to, path) => `${amount} を通常と異なるパス ${path} のあなた自身のアドレス ${to} に送金`,
+			burn: (amount) => `${amount} をバーン：使用不能な出力に送られ、失われます`,
+			burnTokenAccount: (amount, account) => `トークンアカウント ${account} から ${amount} をバーン：破棄されます`,
+			allow: (spender, amount) => `${spender} に ${amount} の使用を承認`,
+			unlimited: (asset) => `無制限の ${asset}`,
+			revoke: (spender, asset) => `${spender} の ${asset} の使用上限を取り消し`,
+			increase: (spender, amount) => `${spender} に ${amount} の追加使用を承認`,
+			decrease: (spender, amount) => `${spender} の使用上限を ${amount} 減らす`,
+			takeOnce: (spender, amount) => `${spender} に ${amount} の 1 回限りの引き出しを承認`,
+			viaPermit2: "（Permit2 経由）",
+			viaAllowanceHolder: "（AllowanceHolder 経由）",
+			receiveMin: (amount, to) => `${to} で最低 ${amount} を受け取る`,
+			receiveMinTokenAccount: (amount, tokenAccount) => `アカウント ${tokenAccount} のトークンを最低 ${amount} 基本単位受け取る`,
+			hyperliquidDeposit: (amount, dex, recipient) => `${amount} をあなたの Hyperliquid ${dex === "perps" ? "無期限先物" : "現物"}アカウント ${recipient} に入金`,
+			hyperliquidFee: (amount) => `Circle 手数料は最大 ${amount}`,
+			until: (date) => `（期限 ${date} UTC）`,
+			operatorAllow: (spender, asset) => `${spender} に ${asset} の全トークンの移動を承認`,
+			operatorRevoke: (spender, asset) => `${spender} の ${asset} の全トークンへのアクセスを取り消し`,
+			maxFee: (fee) => `最大手数料 ${fee}`,
+			feeUnknown: "手数料不明",
+			networkLine: (label) => `ネットワーク：${label}`,
+			unknownEvmChain: (chainId) => `EVM チェーン ${chainId}`,
+			unverifiedToken: (amount, asset) => `未検証トークン ${asset} の ${amount} 基本単位`,
+			warnings: {
+				"platform-fee": (message) => `Jupiter のプラットフォーム手数料：${message}`,
+				"stake-lockup": () => "このステークアカウントはロックされています。ロックアップ終了まで資金を移動できません",
+				"sighash-single-anyonecanpay": () => "署名した入力は同じ番号の出力にのみ拘束されます。トランザクションの残りは変更される可能性があります",
+				"permit2-witness": () => "この許可には追加の条件（witness）が付いています",
+				"delegation-replaced": (message) => message,
+				"token-2022-transfer-fee": (message) => message,
+				"token-2022-extension": (message) => message,
+				"fiat24-internal-account": (message) => `Fiat24 アカウント #${message} は発行体専用アカウント（先頭の数字が 9）で、顧客アカウントではありません — 個人への支払いではありません`,
+				"fiat24-card-pull": () => "Fiat24 カードコントラクトは、発行体がカード決済を承認するたびに、あなたに確認することなく、いつでもこの使用上限まで引き出せます",
+				"fiat24-unlimited-approval": (role) => `危険：無制限の使用上限により、Fiat24 ${role === "card" ? "カード" : "チャージ・両替"}コントラクトがこのトークンの残高をすべて引き出せます`,
+				"fiat24-issuer-rate": () => "レートはトランザクション実行時に Fiat24 が決めます。受取額の最低保証はありません",
+				"fiat24-exact-out-unbounded": () => "支払額の上限は、Fiat24 チャージ・両替コントラクトに対するあなたの使用上限だけです",
+				"fiat24-payee-offchain": () => "受取先の銀行口座は Fiat24 がこの受取人からオフチェーンで選びます。ウォレットは誰が支払いを受け取るか検証できません",
+				"fiat24-swap-quote": () => "USDC へのスワップはトランザクション内で価格が決まります。スリッページ上限は設定されていません",
+				"fiat24-account-link": () => "アカウントを開設すると、このアドレスは Fiat24 で確認した本人情報と恒久的に結び付けられます",
+				"fiat24-account-move": (message) => `危険：Fiat24 アカウント ${message} の管理権を移転します — その資金と確認済みの本人情報も含まれます`,
+				"fiat24-account-burn": () => "アカウントを開設すると、Fiat24 がこのアカウント番号に設定した価格で F24 がバーンされます — 上限は Fiat24 アカウントコントラクトに対するあなたの F24 使用上限です",
+				"unusual-own-output": () => "通常と異なるパスのあなた自身のアドレスに送った資金は、このウォレットに表示されない可能性があります",
+				"unconfirmed-signer-output": (message) => `危険：${message} の鍵はデバイスで一度も確認されていません — あなたのものではない可能性があります。送金する前に、デバイスでこのアカウントのアドレスを確認してください`
+			},
+			bridgeLine: (network, amount, to, deadline, refundTo) => `${network} へブリッジ：${to} で最低 ${amount} を受け取る。${deadline}（UTC）までに約定しない場合は ${refundTo} に返金`,
+			delegateTo: (name, version) => `このアカウントを ${name} v${version} に委任：コントラクトがこのアカウントに代わって呼び出しを実行できます`,
+			revokeDelegation: "このアカウントのコントラクト委任を取り消し",
+			stakeRole: {
+				staker: "ステーカー",
+				withdrawer: "引き出し"
+			},
+			stakeAuthority: (account, role, authority) => `ステークアカウント ${account} の${role}権限を ${authority} に付与`,
+			hlChain: {
+				Mainnet: "Hyperliquid メインネット",
+				Testnet: "Hyperliquid テストネット"
+			},
+			hlUsdSend: (amount, destination) => `Hyperliquid 上で ${amount} USDC を ${destination} に送金`,
+			hlWithdraw: (amount, destination) => `Hyperliquid ブリッジ経由で Hyperliquid から ${amount} USDC を ${destination} に出金`,
+			hlWithdrawFee: "Hyperliquid は出金手数料を請求します",
+			hlSpotSend: (amount, token, destination) => `Hyperliquid 上でトークン ${token} の ${amount} を ${destination} に送金`,
+			hlTokenId: "ウォレットはトークン名を検証できません。ID を確認してください",
+			hlClassTransfer: (amount, toPerp) => toPerp ? `${amount} USDC を Hyperliquid の現物残高から無期限先物へ移動` : `${amount} USDC を Hyperliquid の無期限先物残高から現物へ移動`,
+			hlDex: (dex) => dex === "" ? "無期限先物" : dex === "spot" ? "現物" : `DEX ${dex}`,
+			hlSendAsset: (amount, token, sourceDex, destination, destinationDex) => `トークン ${token} の ${amount} を${sourceDex}から ${destination} の${destinationDex}へ送金`,
+			hlSubAccount: (address) => `サブアカウント ${address} から`,
+			hlStakeDeposit: (hype) => `${hype} HYPE を現物残高からステーキングへ移動`,
+			hlStakeWithdraw: (hype) => `${hype} HYPE をステーキングから現物残高へ移動：Hyperliquid の 7 日間のステーキング解除待ちの後に反映されます`,
+			hlDelegate: (hype, validator) => `${hype} HYPE をバリデーター ${validator} に委任`,
+			hlUndelegate: (hype, validator) => `バリデーター ${validator} から ${hype} HYPE の委任を解除`,
+			hlApproveAgent: (agent, name) => name === void 0 ? `エージェント ${agent}（名前なし）を承認` : `エージェント ${agent}（名前「${name}」）を承認`,
+			hlAgentExpiry: (date) => `${date}（UTC）まで有効`,
+			hlAgentNoExpiry: "名前に有効期限がありません：Hyperliquid の既定の期限が適用されます",
+			hlAgentHeld: "エージェントの鍵はこのウォレットが保持しています",
+			hlAgentNotHeld: "エージェントの鍵はこのウォレットにありません：鍵の保持者がこのアカウントで取引できます",
+			hlAgentPowers: "エージェントは、あなたに確認することなく、このアカウントとサブアカウントで取引し、Hyperliquid 内で資金を移動できます（ボールトへの移動を含む）。出金や他のアカウントへの送金はできません。",
+			hlBuilderFee: (builder, rate) => `ビルダー ${builder} が各注文額の最大 ${rate} を手数料として請求することを承認`,
+			pmOrderTitle: "注文の確認",
+			pmExchange: (name, address) => `Polymarket ${name} ${address}`,
+			pmProxyFunds: (maker) => `資金元：あなたの Polymarket プロキシウォレット ${maker}`,
+			pmSafeFunds: (maker) => `資金元：あなたの Polymarket Safe ${maker}`,
+			pmDepositFunds: (maker) => `資金元：入金ウォレット ${maker}。この注文はその所有者の署名がある場合のみ有効です`,
+			pmBuyShares: (shares, tokenId) => `結果トークン ${tokenId} を最低 ${shares} シェア購入`,
+			pmPayMax: (pusd, price) => `最大 ${pusd} pUSD を支払う（価格 1 シェアあたり ${price} pUSD）`,
+			pmSellShares: (shares, tokenId) => `結果トークン ${tokenId} を ${shares} シェア売却`,
+			pmReceiveMin: (pusd, price) => `手数料差し引き前に最低 ${pusd} pUSD を受け取る（価格 1 シェアあたり ${price} pUSD）`,
+			pmFeeSetAtMatch: "取引手数料は注文のマッチング時に Polymarket が決めます。この署名は手数料に上限を設けません",
+			pmBuilder: (hex) => `ビルダーコード ${hex}`,
+			pmMetadata: (hex) => `注文メタデータ ${hex}`,
+			pmAuthFor: (address) => `${address} の Polymarket API 認証情報を作成または導出`,
+			pmAuthTime: (date) => `時刻 ${date}（UTC）`,
+			pmAuthNonce: (nonce) => `認証情報のナンス ${nonce}`,
+			pmAuthScope: "この認証情報は注文のキャンセルなどのアカウントリクエストを認証します。各注文には引き続きあなたの署名が必要です",
+			pmBatchHeader: (wallet, nonce, deadline) => `Polymarket 入金ウォレット ${wallet}、バッチ ${nonce}、${deadline}（UTC）まで有効`,
+			pmReceiveAt: (amount, to, recipient) => `${to}${recipient === "self" ? "（このウォレット）" : recipient === "signer" ? "（あなたのアカウント）" : ""} で ${amount} を受け取る`,
+			pmRedeemWhole: (system, conditionId) => `Polymarket ${system} の条件 ${conditionId} の結果 0 と結果 1 の残高をすべて償還`,
+			pmRedeemShares: (shares, outcome, system, conditionId) => `Polymarket ${system} の条件 ${conditionId} の結果 ${outcome} を ${shares} シェア償還`,
+			pmRedeemPayout: "pUSD の支払額は市場のオンチェーンの決着で決まり、このウォレットに支払われます。この署名は金額を固定しません",
+			pmMergeShares: (amount, system, conditionId) => `Polymarket ${system} の条件 ${conditionId} の結果 0 と結果 1 を各 ${amount} シェア統合し、${amount} pUSD としてこのウォレットに支払う`,
+			polymarketFunction: "ウォレットはこの Polymarket 呼び出しを説明できません：固定された Polymarket の担保ランプ、アダプター、V2 Router の未知の関数か、形式外の引数です",
+			stakeCreate: (account, amount) => `ステークアカウント ${account} を ${amount} で作成`,
+			stakeDelegate: (account, validator) => `ステークアカウント ${account} をバリデーター ${validator} に委任`,
+			stakeDeactivate: (account) => `ステーク ${account} を無効化`,
+			stakeWithdraw: (amount, account, to) => `${account} から ${amount} を ${to} に引き出し`,
+			stakeSplit: (amount, account, to) => `ステークアカウント ${account} から ${amount} を ${to} に分割`,
+			lidoSubmit: (amount, receive) => `Lido で ${amount} をステーキングし、約 ${receive} を受け取る`,
+			lidoRequest: (amount, owner) => `${amount} の出金をリクエスト：請求用 NFT は ${owner} に送られます`,
+			lidoClaim: (ids) => `Lido の出金 ${ids} を請求`,
+			tronFreeze: (amount, resource) => `${amount} をステーキングして${resource}を取得`,
+			tronUnfreeze: (amount, resource) => `${resource}の ${amount} のステーキングを解除：ネットワークの待機期間後に引き出せます`,
+			tronDelegateResource: (resource, amount, receiver, lock) => `ステーキングした ${amount} の${resource}を ${receiver} に委任${lock}`,
+			tronLockDefault: "（既定の 86400 ブロック、約 72 時間ロック）",
+			tronLock: (blocks, hours) => `（${blocks} ブロック、約 ${hours} 時間ロック）`,
+			tronUndelegateResource: (resource, amount, receiver) => `${receiver} に委任した、ステーキング ${amount} の${resource}を回収`,
+			tronWithdrawUnfrozen: "待機期間が終了したステーキング解除済み TRX をすべて引き出し",
+			tronCancelUnfreeze: "保留中のステーキング解除をすべて取り消して再ステーキングし、期限切れ分を引き出し",
+			tronClaimRewards: "投票報酬をこのアカウントに請求",
+			tronVoteHeader: "このアカウントの現在の投票をすべて次の内容に置き換え：",
+			tronVote: (count, witness) => `スーパー代表 ${witness} に ${count} 票`,
+			tronTakeover: (addresses) => `アカウント乗っ取り：このアカウントの管理権を ${addresses.join("、")} に渡します。これらの鍵を持つ人は、このアカウントの資産をすべて移動できます。`,
+			tronContract: (name) => `ウォレットは TRON コントラクト ${name} に対応しておらず、その動作を表示できません`,
+			tronField: "このトランザクションにはウォレットが表示できないフィールドが含まれています",
+			tronPermissionKind: {
+				owner: "オーナー",
+				witness: "ウィットネス",
+				active: "アクティブ"
+			},
+			tronPermission: (kind, name, threshold, keys, operations) => `${kind}権限「${name}」：しきい値 ${threshold}、鍵 ${keys.map((k) => `${k.address}（重み ${k.weight}）`).join("、")}${operations === void 0 ? "" : operations.length === 0 ? "、許可するトランザクションなし" : `、許可：${operations.join("、")}`}`,
+			tronPermissionId: (id) => `このアカウントの権限 ${id} で署名`,
+			memoHeading: "メモ：",
+			memoData: (hex) => `メモデータ ${hex}`,
+			memoLength: (n) => `${n} バイトのメモ`,
+			tronExpires: (datetime) => `${datetime}（UTC）に失効`,
+			tronFeeLimit: (fee) => `エネルギーの最大手数料 ${fee}。さらにバンド幅手数料がかかる場合があります`,
+			tronBandwidthFee: "バンド幅手数料またはアカウント有効化手数料がかかる場合があります",
+			tronResource: {
+				bandwidth: "バンド幅",
+				energy: "エネルギー",
+				"tron-power": "TRON Power"
+			},
+			authAnyone: "この署名を持っている人は誰でもこの送金を送信できます",
+			authOnlyRecipient: (to) => `${to} のみがこの送金を送信できます`,
+			authWindow: (after, before) => after !== void 0 && before !== void 0 ? `${after} 以降 ${before} まで有効（UTC）` : before === void 0 ? after === void 0 ? "有効期限なし" : `${after}（UTC）以降有効、有効期限なし` : `${before}（UTC）まで有効`,
+			authCancel: (nonce) => `未使用の送金承認 ${nonce} を取り消し：資金は移動しません`,
+			morphoGrant: (x) => `${x} にあなたの Morpho ポジションの管理を許可：供給した資産と担保を引き出し、担保を使って借り入れ、資金をどこにでも送れます`,
+			morphoRevoke: (x) => `${x} のあなたの Morpho ポジションに対する権限を取り消し`,
+			aaveCredit: (x, amount) => `${x} にあなたの Aave 信用枠で最大 ${amount} の借り入れを許可：債務はあなたが負い、あなたの担保で担保されます`,
+			aaveRevoke: (x, asset) => `${x} の Aave での ${asset} の借入上限を取り消し`,
+			authorityUnverified: (c) => `ウォレットはコントラクト ${c} を認識していません。他の権限を付与するおそれがあります`,
+			snapshotAlias: (x) => `${x} があなたとして Snapshot で投票、提案の作成、その他の操作を行うことを許可`,
+			signatureDeadline: (date) => `この署名は ${date}（UTC）まで使用できます`,
+			fcAddKey: (key, fid) => `アプリ fid ${fid} の要求により、あなたの Farcaster アカウントに署名鍵 ${key} を追加：削除するまで、あなたとして投稿、リアクション、フォローができます`,
+			fcKeyRequest: (fid, key) => `アプリ fid ${fid} として、Farcaster ユーザーの署名鍵 ${key} をリクエスト`,
+			fiat24SendToAccount: (amount, account) => `${amount} を Fiat24 アカウント #${account} に送金（トランザクション実行時点の保有者が受取人）`,
+			fiat24Spender: {
+				card: "（Fiat24 カード）",
+				deposit: "（Fiat24 チャージ・両替）"
+			},
+			fiat24Function: "ウォレットはこの Fiat24 呼び出しを説明できません：Fiat24 コントラクトの未知の関数か、他のコントラクトやネットワークに送られた Fiat24 関数です",
+			fiat24ReceiveAtRate: (symbol) => `トランザクション実行時に Fiat24 が決めるレートで ${symbol} を受け取る — 最低保証なし`,
+			fiat24ExactOut: (amount, pay) => `${amount} を受け取る。Fiat24 が決めるレートで ${pay} を支払う`,
+			fiat24Payout: (amount) => `Fiat24 の受取人に ${amount} を銀行振込で支払い`,
+			fiat24PayoutPayee: (payee) => `Fiat24 受取人 ${payee}`,
+			fiat24PayoutPurpose: (purposeId) => `目的 ${purposeId}`,
+			fiat24PayoutReference: (ref) => `Fiat24 参照番号 ${ref}`,
+			fiat24OpenAccount: (account) => `このアドレスで Fiat24 アカウント #${account} を開設`,
+			fiat24Grant: "これは Fiat24 アカウントへのアクセス許可です。有効期限まで、この署名を持つ人は誰でもあなたのプロフィールとカード情報を読み取り、カード、受取人、メールアドレスを変更できます。ウォレットは自ら作成した Fiat24 の許可にのみ署名します。",
+			fiat24SessionTitle: "Fiat24 アカウントへのアクセスを許可",
+			fiat24SessionBearer: (date) => `署名アドレスの Fiat24 アカウントに対する持参人型の許可、${date}（UTC）まで有効`,
+			fiat24SessionPower: "それまで、保持者はあなたの Fiat24 プロフィール、連絡先、カード情報を読み取り、カード、受取人、メールアドレスを作成・変更できます — メールはカードのワンタイムパスワードの送信先です",
+			fiat24SessionSigns: (message) => `署名内容：${message}`,
+			clearApproval: (asset, id) => `${asset} #${id} の承認をクリア`,
+			delegateRevoked: (account) => `トークンアカウント ${account} の委任先を取り消し`
+		},
+		spark: {
+			titles: {
+				transfer: "Spark 送金の確認",
+				lightning: "Lightning 支払いの確認",
+				exit: "出金の確認",
+				onchain: "オンチェーン送金の確認",
+				token: "トークン送金の確認"
+			},
+			send: (sats, to) => `${sats} sats を ${to} に送金`,
+			pay: (sats, hash) => `${sats} sats を支払い、ペイメントハッシュ ${hash}`,
+			payOpen: (hash) => `Lightning インボイスを支払い、ペイメントハッシュ ${hash}`,
+			withdraw: (sats, address) => `${sats} sats を ${address} に出金`,
+			maxFee: (maxFee) => `最大手数料 ${maxFee} sats`,
+			sendToken: (amount, token, to) => `トークン ${token} の ${amount} を ${to} に送金`
+		},
+		device: {
+			clear: "デバイスにリクエスト全体が表示されます — デバイスで確認してください",
+			blind: "デバイスはこのリクエストを完全には表示できません — ブラインド署名です"
+		},
+		cardText: {
+			opName: {
+				status: "カードの状態",
+				add: "カードの追加",
+				accounts: "アカウントの読み込み",
+				health: "カードのチェック",
+				"change-access": "アクセスコードの変更",
+				erase: "カードの消去",
+				create: "カードウォレットの作成",
+				transfer: "カードへの書き込み",
+				reseal: "カードの再封印",
+				sign: "署名"
+			},
+			tapRetry: (name) => `${name} — 続けるにはもう一度カードをタッチしてください`,
+			tapRetryCard: (name, card) => `${name} — 続けるにはもう一度カード ${card} をタッチしてください`,
+			tapHold: (name) => `${name} — qntx カードをリーダーにかざしてください`,
+			tapHoldCard: (name, card) => `${name} — カード ${card} をリーダーにかざしてください`,
+			accessCode: "このカードのアクセスコードを入力",
+			accessCodeCard: (card) => `カード ${card} のアクセスコードを入力`,
+			lastAttempt: (base) => `${base} — 最後の試行です。間違えるとこのカードは消去されます`,
+			attemptsLeft: (base, remaining) => `${base} — 残り ${remaining} 回`,
+			newAccessCode: "新しいアクセスコードを設定（印字可能文字 8–64 文字。6–7 文字の場合は再入力が必要）",
+			confirmShort: "コードが短めです — 確認のためもう一度入力してください",
+			confirmAgain: "新しいアクセスコードをもう一度入力",
+			shortId: "カードに印刷された短い ID を入力",
+			signAny: "署名するには qntx カードをタッチしてください",
+			signCard: (card) => `署名するにはカード ${card} をタッチしてください`,
+			tampered: "このカードでは他の場所でコードが試されています"
+		},
+		hyperliquidAgent: {
+			title: "Hyperliquid エージェントの承認",
+			agent: (name, scope) => `${scope} の Hyperliquid 取引エージェント「${name}」`,
+			validUntil: (day) => `${day} まで有効`,
+			budget: (notional) => `買い予算：${notional}（買い注文の価格 × 数量の合計、建値通貨）`,
+			leverage: (max) => `最大レバレッジ：${max}x`,
+			capPerp: "最大数量、買いと売り — 無期限先物：",
+			capSpot: "最大数量、買いと売り — 現物：",
+			sells: "売り注文は取引所が受け付けるどの価格でも約定する可能性があります",
+			remaining: (left) => `残りの買い予算：${left}`
+		}
+	};
+	// packages/wallet-kernel/src/locales/ko.ts
+	var ko = {
+		core: {
+			unlock: {
+				title: "지갑 잠금 해제",
+				description: "지갑 잠금을 해제하려면 본인 인증을 하세요"
+			},
+			create: {
+				title: "지갑 보호",
+				description: "이 기기로 지갑을 보호하려면 본인 인증을 하세요"
+			},
+			"export-mnemonic": {
+				title: "복구 문구 내보내기",
+				description: "복구 문구를 표시하려면 본인 인증을 하세요"
+			},
+			"export-private-key": {
+				title: "개인 키 내보내기",
+				description: "개인 키를 내보내려면 본인 인증을 하세요"
+			},
+			"delete-wallet": {
+				title: "지갑 삭제",
+				description: "이 기기에서 이 지갑을 삭제하려면 본인 인증을 하세요"
+			},
+			"remove-private-key": {
+				title: "키 삭제",
+				description: "이 키를 삭제하려면 본인 인증을 하세요"
+			},
+			backup: {
+				title: "클라우드 백업 켜기",
+				description: "클라우드 백업을 켜려면 본인 인증을 하세요"
+			},
+			"disable-backup": {
+				title: "클라우드 백업 끄기",
+				description: "클라우드 백업을 끄려면 본인 인증을 하세요"
+			},
+			"manage-factors": {
+				title: "잠금 해제 방법 관리",
+				description: "지갑 잠금 해제 방법을 변경하려면 본인 인증을 하세요"
+			},
+			"app-lock": {
+				title: "앱 잠금",
+				description: "앱 잠금을 변경하려면 본인 인증을 하세요"
+			},
+			"enable-blind-signing": {
+				title: "블라인드 서명 허용",
+				description: "지갑이 내용을 표시할 수 없는 요청의 서명을 허용하려면 본인 인증을 하세요"
+			},
+			"disable-blind-signing": {
+				title: "블라인드 서명 끄기",
+				description: "지갑이 표시할 수 없는 요청의 서명을 중지하려면 본인 인증을 하세요"
+			},
+			reset: {
+				title: "지갑 초기화",
+				description: "이 기기의 지갑 데이터를 모두 지우려면 기기 소유자임을 인증하세요"
+			}
+		},
+		card: {
+			"card-change-access": (cards) => ({
+				title: "카드 액세스 코드 변경",
+				description: `${cards}의 액세스 코드를 변경하려면 본인 인증을 하세요`
+			}),
+			"card-erase": (cards) => ({
+				title: "카드의 지갑 지우기",
+				description: `${cards}의 지갑을 지우려면 본인 인증을 하세요`
+			}),
+			"card-create": (cards) => ({
+				title: "카드 지갑 만들기",
+				description: `지갑을 ${cards}에 옮기려면 본인 인증을 하세요`
+			}),
+			"card-transfer": (cards) => ({
+				title: "멤버 카드 쓰기",
+				description: `지갑을 ${cards}에 쓰려면 본인 인증을 하세요`
+			}),
+			"card-reseal": (cards) => ({
+				title: "카드 재봉인",
+				description: `${cards}에 새 액세스 코드를 설정하려면 본인 인증을 하세요`
+			}),
+			"card-forget-access": (cards) => ({
+				title: "카드 액세스 코드 삭제",
+				description: `저장된 ${cards}의 액세스 코드를 삭제하려면 본인 인증을 하세요`
+			}),
+			"card-add": () => ({
+				title: "카드 지갑 추가",
+				description: "카드의 지갑을 이 기기에 추가하려면 본인 인증을 하세요"
+			})
+		},
+		hardware: {
+			"hardware-pair": (device) => ({
+				title: `${device} 페어링`,
+				description: `이 ${device}와(과) 페어링하려면 본인 인증을 하세요 — 공개 키가 이 기기에 고정됩니다`
+			}),
+			"hardware-accounts": (device, g) => ({
+				title: `${device} 키 가져오기`,
+				description: `이 ${device}에서 계정 ${g}의 공개 키를 가져오려면 본인 인증을 하세요`
+			})
+		},
+		exportAccount: {
+			title: "보기 전용 지갑 연결",
+			share: (g) => `계정 ${g}의 공개 키 공유 — 개인 키는 절대 포함되지 않습니다`,
+			unconfirmed: (path) => `⚠ 기기에서 확인되지 않음 — 먼저 기기에서 이 계정의 주소를 확인하세요: ${path}`,
+			evmAccount: (path) => `EVM: 이 지갑의 모든 계정 주소(${path})`,
+			leaf: (family, g, path) => `계정 ${g}의 ${family} 주소(${path})`,
+			btcAccount: (template, network, g, path) => `${network}의 Bitcoin ${template}: 계정 ${g}의 모든 주소(${path})`,
+			btcTemplate: {
+				"btc.bip44": "레거시(BIP-44)",
+				"btc.bip49": "래핑된 SegWit(BIP-49)",
+				"btc.bip84": "네이티브 SegWit(BIP-84)",
+				"btc.bip86": "Taproot(BIP-86)"
+			}
+		},
+		backupPassword: {
+			choose: "클라우드 백업 비밀번호 설정",
+			again: "비밀번호 다시 입력",
+			mismatch: "비밀번호가 일치하지 않습니다 — 클라우드 백업 비밀번호 설정",
+			short: "12자 이상 입력하세요 — 클라우드 백업 비밀번호 설정",
+			enter: "클라우드 백업 비밀번호 입력"
+		},
+		backupCredentialName: "클라우드 백업 키",
+		sessionApprovalCode: (code) => `이 한도를 승인하려면 아래에 ${code} 입력`,
+		chain: {
+			titles: {
+				transfer: "전송 확인",
+				approve: "승인 확인",
+				"contract-call": "계약 호출 확인",
+				swap: "스왑 확인",
+				message: "서명 확인",
+				authorization: "계정 권한 부여 확인",
+				batch: "일괄 거래 확인",
+				stake: "스테이킹 확인",
+				bridge: "브리지 확인",
+				payout: "지급 확인"
+			},
+			blindTitle: "블라인드 서명 확인",
+			blindBytes: "지갑이 서명 내용을 표시할 수 없습니다. 앱을 완전히 신뢰할 때만 서명하세요.",
+			textHazard: {
+				"digest-length": "이 32바이트 메시지는 해시일 수 있습니다. 서명하면 그 해시가 약속하는 모든 것을 승인할 수 있습니다",
+				"hidden-characters": "이 텍스트에는 숨겨진 문자나 표시 순서를 바꾸는 문자(�로 표시)가 있습니다. 보이는 내용과 서명되는 내용이 다를 수 있습니다",
+				"encoded-bytes": "이 텍스트는 원시 바이트를 인코딩한 것입니다. 지갑은 그것이 무엇을 승인하는지 볼 수 없습니다"
+			},
+			bytesData: (hex) => `데이터 ${hex}`,
+			bytesLength: (bytes) => `${bytes}바이트`,
+			otherOutflows: "다른 유출이 있을 수 있습니다",
+			unverifiedEffects: "지갑은 이 호출이 무엇을 하는지 검증할 수 없습니다",
+			externalInputs: "다른 서명자의 입력이 포함되어 있어 수수료를 검증할 수 없습니다",
+			solanaPrograms: (ids) => `지갑이 해석할 수 없는 프로그램 호출: ${ids}`,
+			solanaProgramsWarning: "이 프로그램들은 이 거래에 포함된 계정의 자산을 옮길 수 있습니다",
+			solanaLookupTable: "이 프롬프트에 표시될 계정은 기기가 검증할 수 없는 주소 조회 테이블에서 불러온 것입니다",
+			programAuthority: (program, sol) => sol ? `프로그램 ${program}이(가) 이 계정의 서명을 받습니다: 이 계정의 SOL을 모두 옮길 수 있습니다` : `프로그램 ${program}이(가) 이 계정의 서명을 받습니다`,
+			programAuthorityAccounts: (program, items) => `프로그램 ${program}이(가) 이 계정의 권한으로 다음을 조작할 수 있습니다: ${items.join("; ")}`,
+			programAuthorityYours: (symbol, address) => `내 ${symbol} 계정 ${address}`,
+			programAuthorityMaybeYours: (address) => `${address}(내 계정일 수 있음)`,
+			programAuthorityUnbounded: (program) => `프로그램 ${program}이(가) 이 계정의 서명을 받으며, 지갑이 나열할 수 없는 계정에도 접근할 수 있습니다`,
+			tokenFunction: (symbol, address) => `토큰 ${symbol} ${address}의 알 수 없는 함수가 이 토큰을 옮길 수 있습니다`,
+			accountCode: "이 계정 자체의 코드를 전체 권한으로 실행합니다",
+			callContract: (address, selector) => `계약 ${address}의 함수 ${selector} 호출`,
+			deployContract: (address) => `계약 ${address} 배포`,
+			signInTitle: "로그인 확인",
+			signInTo: (domain) => `${domain}에 로그인`,
+			signInAccount: (address) => `계정 ${address}`,
+			signInUri: (uri) => `URI ${uri}`,
+			signInMalformed: "로그인 요청처럼 보이지만 유효한 형식이 아닙니다",
+			messageHeading: "메시지:",
+			omitted: (count) => `… 표시되지 않은 문자 ${count}개 더 있음`,
+			typedApp: (name) => `앱: ${name}`,
+			typedContract: (address) => `검증 계약 ${address}`,
+			typedType: (name) => `유형: ${name}`,
+			typedUnverified: "지갑은 이 서명이 무엇을 승인하는지 검증할 수 없습니다",
+			typedField: (path, value) => `${path} = ${value}`,
+			typedCommitment: "해시나 원시 바이트에 서명합니다. 지갑은 그것이 무엇을 약속하는지 볼 수 없습니다",
+			typedVariant: "지갑이 이 종류의 서명은 알지만 이 형태는 알지 못합니다. 자산 이동을 승인할 수 있습니다",
+			typedOversize: "이 타입 데이터는 너무 커서 전체를 표시할 수 없습니다",
+			orderGive: (amount) => `${amount} 제공`,
+			orderReceive: (recipient, amount) => `${recipient}이(가) ${amount} 수령`,
+			anyTokenOf: (token) => `${token}의 임의 토큰`,
+			tokenInSet: (token, root) => `Merkle 루트 ${root} 집합에 속한 ${token}의 토큰`,
+			zoneRestriction: (zone) => `존 ${zone}은(는) 이 주문을 제한하거나 취소할 수 있습니다`,
+			moreItems: (count) => `… 표시되지 않은 항목 ${count}개 더 있음`,
+			moreLines: (count) => `… 표시되지 않은 줄 ${count}개 더 있음`,
+			orderHeader: (name, maker) => `${maker}의 ${name} 주문`,
+			orderGiveAtMost: (amount) => `최대 ${amount} 제공`,
+			orderReceiveAtLeast: (recipient, amount) => `${recipient}이(가) 최소 ${amount} 수령`,
+			orderExpiry: (date) => `${date}(UTC)까지 유효`,
+			orderNoExpiry: "만료 없음",
+			orderPartialFill: "같은 비율로 나누어 체결될 수 있습니다",
+			orderAllowedSender: (suffix) => `주소가 ${suffix}(으)로 끝나는 테이커만 체결할 수 있습니다`,
+			orderExclusiveFiller: (filler) => `${filler}에게 먼저 체결할 독점권이 있습니다`,
+			safeTransaction: (safe, nonce) => `Safe ${safe}, 거래 ${nonce}`,
+			safeDelegatecall: (target) => `${target}의 코드를 Safe의 전체 권한으로 실행합니다(delegatecall)`,
+			safeRefund: (receiver, amount, price) => `${receiver !== null && receiver !== void 0 ? receiver : "실행하는 사람"}에게 최대 ${amount}의 가스비 환급과 호출 오버헤드 가스당 ${price}를 지급합니다`,
+			send: (amount, to) => `${to}에 ${amount} 전송`,
+			sendTokenAccount: (amount, tokenAccount, to) => `계정 ${tokenAccount}의 토큰 ${amount} 기본 단위를 ${to}에 전송`,
+			sendOwnUnusual: (amount, to, path) => `일반적이지 않은 경로 ${path}의 내 주소 ${to}에 ${amount} 전송`,
+			burn: (amount) => `${amount} 소각: 사용할 수 없는 출력으로 보내져 사라집니다`,
+			burnTokenAccount: (amount, account) => `토큰 계정 ${account}에서 ${amount} 소각: 파기됩니다`,
+			allow: (spender, amount) => `${spender}에게 ${amount} 지출 승인`,
+			unlimited: (asset) => `무제한 ${asset}`,
+			revoke: (spender, asset) => `${spender}의 ${asset} 지출 한도 철회`,
+			increase: (spender, amount) => `${spender}에게 ${amount} 추가 지출 승인`,
+			decrease: (spender, amount) => `${spender}의 지출 한도를 ${amount}만큼 감소`,
+			takeOnce: (spender, amount) => `${spender}에게 ${amount} 1회 인출 승인`,
+			viaPermit2: " (Permit2 경유)",
+			viaAllowanceHolder: " (AllowanceHolder 경유)",
+			receiveMin: (amount, to) => `${to}에서 최소 ${amount} 수령`,
+			receiveMinTokenAccount: (amount, tokenAccount) => `계정 ${tokenAccount}의 토큰을 최소 ${amount} 기본 단위 수령`,
+			hyperliquidDeposit: (amount, dex, recipient) => `내 Hyperliquid ${dex === "perps" ? "무기한 선물" : "현물"} 계정 ${recipient}에 ${amount} 입금`,
+			hyperliquidFee: (amount) => `Circle 수수료 최대 ${amount}`,
+			until: (date) => ` (${date}(UTC)까지)`,
+			operatorAllow: (spender, asset) => `${spender}에게 ${asset}의 모든 토큰 이동 승인`,
+			operatorRevoke: (spender, asset) => `${spender}의 ${asset} 모든 토큰 접근 권한 철회`,
+			maxFee: (fee) => `최대 수수료 ${fee}`,
+			feeUnknown: "수수료 알 수 없음",
+			networkLine: (label) => `네트워크: ${label}`,
+			unknownEvmChain: (chainId) => `EVM 체인 ${chainId}`,
+			unverifiedToken: (amount, asset) => `검증되지 않은 토큰 ${asset}의 ${amount} 기본 단위`,
+			warnings: {
+				"platform-fee": (message) => `Jupiter 플랫폼 수수료: ${message}`,
+				"stake-lockup": () => "이 스테이크 계정은 잠겨 있습니다. 잠금이 끝날 때까지 자금을 옮길 수 없습니다",
+				"sighash-single-anyonecanpay": () => "서명한 입력은 같은 번호의 출력에만 묶입니다. 거래의 나머지는 바뀔 수 있습니다",
+				"permit2-witness": () => "이 허가에는 추가 조건(witness)이 있습니다",
+				"delegation-replaced": (message) => message,
+				"token-2022-transfer-fee": (message) => message,
+				"token-2022-extension": (message) => message,
+				"fiat24-internal-account": (message) => `Fiat24 계정 #${message}은(는) 발행사 전용 계정(첫 자리 9)이며 고객 계정이 아닙니다 — 개인에게 보내는 지급이 아닙니다`,
+				"fiat24-card-pull": () => "Fiat24 카드 계약은 발행사가 카드 결제를 승인할 때마다 언제든 묻지 않고 이 지출 한도까지 가져갈 수 있습니다",
+				"fiat24-unlimited-approval": (role) => `위험: 무제한 지출 한도로 Fiat24 ${role === "card" ? "카드" : "충전 및 환전"} 계약이 이 토큰의 잔액 전부를 가져갈 수 있습니다`,
+				"fiat24-issuer-rate": () => "환율은 거래 실행 시 Fiat24가 정합니다. 받을 최소 금액은 보장되지 않습니다",
+				"fiat24-exact-out-unbounded": () => "지불 금액의 상한은 Fiat24 충전 및 환전 계약에 대한 내 지출 한도뿐입니다",
+				"fiat24-payee-offchain": () => "Fiat24가 이 수취인을 기준으로 받을 은행 계좌를 오프체인에서 선택합니다. 지갑은 누가 지급을 받는지 검증할 수 없습니다",
+				"fiat24-swap-quote": () => "USDC로의 스왑 가격은 거래 안에서 정해집니다. 슬리피지 한도를 설정하지 않았습니다",
+				"fiat24-account-link": () => "계정을 개설하면 이 주소가 Fiat24에서 인증한 신원과 영구적으로 연결됩니다",
+				"fiat24-account-move": (message) => `위험: Fiat24 계정 ${message}의 통제권을 이전합니다 — 그 자금과 인증된 신원도 포함됩니다`,
+				"fiat24-account-burn": () => "계정을 개설하면 Fiat24가 이 계좌 번호에 정한 가격으로 F24가 소각됩니다 — Fiat24 계정 계약에 대한 내 F24 지출 한도까지입니다",
+				"unusual-own-output": () => "일반적이지 않은 경로의 내 주소로 보낸 자금은 이 지갑에 표시되지 않을 수 있습니다",
+				"unconfirmed-signer-output": (message) => `위험: 기기가 ${message}의 키를 확인한 적이 없습니다 — 내 것이 아닐 수 있습니다. 보내기 전에 기기에서 이 계정의 주소를 확인하세요`
+			},
+			bridgeLine: (network, amount, to, deadline, refundTo) => `${network}(으)로 브리지: ${to}에서 최소 ${amount} 수령. ${deadline}(UTC)까지 체결되지 않으면 ${refundTo}에 환불`,
+			delegateTo: (name, version) => `이 계정을 ${name} v${version}에 위임: 계약이 이 계정을 대신해 호출을 실행할 수 있습니다`,
+			revokeDelegation: "이 계정의 계약 위임 철회",
+			stakeRole: {
+				staker: "스테이커",
+				withdrawer: "인출"
+			},
+			stakeAuthority: (account, role, authority) => `${authority}에게 스테이크 계정 ${account}의 ${role} 권한 부여`,
+			hlChain: {
+				Mainnet: "Hyperliquid 메인넷",
+				Testnet: "Hyperliquid 테스트넷"
+			},
+			hlUsdSend: (amount, destination) => `Hyperliquid에서 ${destination}에 ${amount} USDC 전송`,
+			hlWithdraw: (amount, destination) => `Hyperliquid 브리지를 통해 Hyperliquid에서 ${destination}(으)로 ${amount} USDC 출금`,
+			hlWithdrawFee: "Hyperliquid는 출금 수수료를 부과합니다",
+			hlSpotSend: (amount, token, destination) => `Hyperliquid에서 ${destination}에 토큰 ${token} ${amount} 전송`,
+			hlTokenId: "지갑은 토큰 이름을 검증할 수 없습니다. ID를 확인하세요",
+			hlClassTransfer: (amount, toPerp) => toPerp ? `${amount} USDC를 Hyperliquid 현물 잔액에서 무기한 선물로 이동` : `${amount} USDC를 Hyperliquid 무기한 선물 잔액에서 현물로 이동`,
+			hlDex: (dex) => dex === "" ? "무기한 선물" : dex === "spot" ? "현물" : `DEX ${dex}`,
+			hlSendAsset: (amount, token, sourceDex, destination, destinationDex) => `토큰 ${token} ${amount} 전송: ${sourceDex}에서 ${destination}의 ${destinationDex}(으)로`,
+			hlSubAccount: (address) => `하위 계정 ${address}에서`,
+			hlStakeDeposit: (hype) => `${hype} HYPE를 현물 잔액에서 스테이킹으로 이동`,
+			hlStakeWithdraw: (hype) => `${hype} HYPE를 스테이킹에서 현물 잔액으로 이동: Hyperliquid의 7일 언스테이킹 대기열 이후 도착합니다`,
+			hlDelegate: (hype, validator) => `검증자 ${validator}에게 ${hype} HYPE 위임`,
+			hlUndelegate: (hype, validator) => `검증자 ${validator}에게서 ${hype} HYPE 위임 해제`,
+			hlApproveAgent: (agent, name) => name === void 0 ? `에이전트 ${agent}(이름 없음) 승인` : `에이전트 ${agent}(이름 "${name}") 승인`,
+			hlAgentExpiry: (date) => `${date}(UTC)까지 유효`,
+			hlAgentNoExpiry: "이름에 만료일이 없습니다: Hyperliquid 기본 기한이 적용됩니다",
+			hlAgentHeld: "에이전트 키를 이 지갑이 보유하고 있습니다",
+			hlAgentNotHeld: "에이전트 키가 이 지갑에 없습니다: 키를 가진 사람이 이 계정으로 거래할 수 있습니다",
+			hlAgentPowers: "에이전트는 묻지 않고 이 계정과 하위 계정으로 거래하고, 볼트 입금을 포함해 Hyperliquid 안에서 자금을 옮길 수 있습니다. 출금하거나 다른 계정으로 자금을 보낼 수는 없습니다.",
+			hlBuilderFee: (builder, rate) => `빌더 ${builder}에게 각 주문 금액의 최대 ${rate} 수수료 부과 승인`,
+			pmOrderTitle: "주문 확인",
+			pmExchange: (name, address) => `Polymarket ${name} ${address}`,
+			pmProxyFunds: (maker) => `자금 출처: 내 Polymarket 프록시 지갑 ${maker}`,
+			pmSafeFunds: (maker) => `자금 출처: 내 Polymarket Safe ${maker}`,
+			pmDepositFunds: (maker) => `자금 출처: 입금 지갑 ${maker}. 그 소유자의 서명이 있어야만 이 주문이 유효합니다`,
+			pmBuyShares: (shares, tokenId) => `결과 토큰 ${tokenId} 최소 ${shares}주 매수`,
+			pmPayMax: (pusd, price) => `최대 ${pusd} pUSD 지불(가격: 주당 ${price} pUSD)`,
+			pmSellShares: (shares, tokenId) => `결과 토큰 ${tokenId} ${shares}주 매도`,
+			pmReceiveMin: (pusd, price) => `수수료 차감 전 최소 ${pusd} pUSD 수령(가격: 주당 ${price} pUSD)`,
+			pmFeeSetAtMatch: "거래 수수료는 주문 매칭 시 Polymarket이 정합니다. 이 서명은 수수료 상한을 두지 않습니다",
+			pmBuilder: (hex) => `빌더 코드 ${hex}`,
+			pmMetadata: (hex) => `주문 메타데이터 ${hex}`,
+			pmAuthFor: (address) => `${address}의 Polymarket API 자격 증명 생성 또는 파생`,
+			pmAuthTime: (date) => `시각 ${date}(UTC)`,
+			pmAuthNonce: (nonce) => `자격 증명 논스 ${nonce}`,
+			pmAuthScope: "이 자격 증명은 주문 취소 같은 계정 요청을 인증합니다. 모든 주문에는 여전히 내 서명이 필요합니다",
+			pmBatchHeader: (wallet, nonce, deadline) => `Polymarket 입금 지갑 ${wallet}, 배치 ${nonce}, ${deadline}(UTC)까지 유효`,
+			pmReceiveAt: (amount, to, recipient) => `${to}${recipient === "self" ? "(이 지갑)" : recipient === "signer" ? "(내 계정)" : ""}에서 ${amount} 수령`,
+			pmRedeemWhole: (system, conditionId) => `Polymarket ${system} 조건 ${conditionId}의 결과 0 및 결과 1 잔액 전부 상환`,
+			pmRedeemShares: (shares, outcome, system, conditionId) => `Polymarket ${system} 조건 ${conditionId}의 결과 ${outcome} ${shares}주 상환`,
+			pmRedeemPayout: "pUSD 지급액은 마켓의 온체인 결과 확정으로 정해지며 이 지갑으로 지급됩니다. 이 서명은 금액을 고정하지 않습니다",
+			pmMergeShares: (amount, system, conditionId) => `Polymarket ${system} 조건 ${conditionId}의 결과 0과 결과 1 각 ${amount}주를 ${amount} pUSD로 병합하여 이 지갑으로 지급`,
+			polymarketFunction: "지갑이 이 Polymarket 호출을 설명할 수 없습니다: 고정된 Polymarket 담보 램프, 어댑터 또는 V2 Router의 알 수 없는 함수이거나 형식에 맞지 않는 인수입니다",
+			stakeCreate: (account, amount) => `${amount}(으)로 스테이크 계정 ${account} 생성`,
+			stakeDelegate: (account, validator) => `스테이크 계정 ${account}을(를) 검증자 ${validator}에게 위임`,
+			stakeDeactivate: (account) => `스테이크 ${account} 비활성화`,
+			stakeWithdraw: (amount, account, to) => `${account}에서 ${to}(으)로 ${amount} 인출`,
+			stakeSplit: (amount, account, to) => `스테이크 계정 ${account}에서 ${amount}을(를) ${to}(으)로 분할`,
+			lidoSubmit: (amount, receive) => `Lido에 ${amount} 스테이킹, 약 ${receive} 수령`,
+			lidoRequest: (amount, owner) => `${amount} 출금 요청: 청구 NFT는 ${owner}에게 갑니다`,
+			lidoClaim: (ids) => `Lido 출금 ${ids} 청구`,
+			tronFreeze: (amount, resource) => `${resource} 확보를 위해 ${amount} 스테이킹`,
+			tronUnfreeze: (amount, resource) => `${resource}의 ${amount} 언스테이킹: 네트워크 대기 기간 후 인출할 수 있습니다`,
+			tronDelegateResource: (resource, amount, receiver, lock) => `스테이킹한 ${amount}의 ${resource}을(를) ${receiver}에게 위임${lock}`,
+			tronLockDefault: ", 기본 86400블록(약 72시간) 잠금",
+			tronLock: (blocks, hours) => `, ${blocks}블록(약 ${hours}시간) 잠금`,
+			tronUndelegateResource: (resource, amount, receiver) => `${receiver}에게 위임한, 스테이킹 ${amount}의 ${resource} 회수`,
+			tronWithdrawUnfrozen: "대기 기간이 끝난 언스테이킹 TRX 전부 인출",
+			tronCancelUnfreeze: "대기 중인 언스테이킹을 모두 취소해 다시 스테이킹하고, 이미 만료된 분은 인출",
+			tronClaimRewards: "투표 보상을 이 계정으로 청구",
+			tronVoteHeader: "이 계정의 현재 투표를 모두 다음으로 교체:",
+			tronVote: (count, witness) => `슈퍼 대표 ${witness}에게 ${count}표`,
+			tronTakeover: (addresses) => `계정 탈취: 이 거래는 이 계정의 통제권을 ${addresses.join(", ")}에 넘깁니다. 이 키를 가진 사람은 계정의 자산을 모두 옮길 수 있습니다.`,
+			tronContract: (name) => `지갑은 TRON 계약 ${name}을(를) 지원하지 않아 그 동작을 표시할 수 없습니다`,
+			tronField: "이 거래에는 지갑이 표시할 수 없는 필드가 있습니다",
+			tronPermissionKind: {
+				owner: "소유자",
+				witness: "증인",
+				active: "활성"
+			},
+			tronPermission: (kind, name, threshold, keys, operations) => `${kind} 권한 "${name}": 임계값 ${threshold}; 키 ${keys.map((k) => `${k.address}(가중치 ${k.weight})`).join(", ")}${operations === void 0 ? "" : operations.length === 0 ? "; 허용된 거래 없음" : `; 허용: ${operations.join(", ")}`}`,
+			tronPermissionId: (id) => `이 계정의 권한 ${id}(으)로 서명`,
+			memoHeading: "메모:",
+			memoData: (hex) => `메모 데이터 ${hex}`,
+			memoLength: (n) => `${n}바이트 메모`,
+			tronExpires: (datetime) => `${datetime}(UTC)에 만료`,
+			tronFeeLimit: (fee) => `에너지 최대 수수료 ${fee}. 대역폭 수수료가 추가로 부과될 수 있습니다`,
+			tronBandwidthFee: "대역폭 수수료 또는 계정 활성화 수수료가 부과될 수 있습니다",
+			tronResource: {
+				bandwidth: "대역폭",
+				energy: "에너지",
+				"tron-power": "TRON Power"
+			},
+			authAnyone: "이 서명을 가진 사람은 누구나 이 전송을 제출할 수 있습니다",
+			authOnlyRecipient: (to) => `${to}만 이 전송을 제출할 수 있습니다`,
+			authWindow: (after, before) => after !== void 0 && before !== void 0 ? `${after} 이후 ${before} 이전에 유효(UTC)` : before === void 0 ? after === void 0 ? "만료 없음" : `${after}(UTC) 이후 유효, 만료 없음` : `${before}(UTC) 이전에 유효`,
+			authCancel: (nonce) => `사용하지 않은 전송 승인 ${nonce} 취소: 자금은 이동하지 않습니다`,
+			morphoGrant: (x) => `${x}에게 내 Morpho 포지션 관리를 허용: 공급한 자산과 담보를 인출하고, 담보로 차입해 자금을 어디로든 보낼 수 있습니다`,
+			morphoRevoke: (x) => `${x}의 내 Morpho 포지션에 대한 권한 철회`,
+			aaveCredit: (x, amount) => `${x}에게 내 Aave 신용으로 최대 ${amount} 차입 허용: 부채는 내가 지고 내 담보가 이를 보증합니다`,
+			aaveRevoke: (x, asset) => `${x}의 Aave ${asset} 차입 한도 철회`,
+			authorityUnverified: (c) => `지갑이 계약 ${c}을(를) 알지 못합니다. 다른 권한을 부여할 수 있습니다`,
+			snapshotAlias: (x) => `${x}이(가) 나를 대신해 Snapshot에서 투표, 제안 생성 및 기타 작업을 하도록 허용`,
+			signatureDeadline: (date) => `이 서명은 ${date}(UTC)까지 사용할 수 있습니다`,
+			fcAddKey: (key, fid) => `앱 fid ${fid}의 요청으로 내 Farcaster 계정에 서명 키 ${key} 추가: 삭제할 때까지 나를 대신해 게시물, 반응, 팔로우를 올릴 수 있습니다`,
+			fcKeyRequest: (fid, key) => `앱 fid ${fid}(으)로서 Farcaster 사용자의 서명 키 ${key} 요청`,
+			fiat24SendToAccount: (amount, account) => `Fiat24 계정 #${account}에 ${amount} 전송(거래 실행 시점의 계정 보유자가 수취인)`,
+			fiat24Spender: {
+				card: " (Fiat24 카드)",
+				deposit: " (Fiat24 충전 및 환전)"
+			},
+			fiat24Function: "지갑이 이 Fiat24 호출을 설명할 수 없습니다: Fiat24 계약의 알 수 없는 함수이거나, 다른 계약 또는 네트워크로 보낸 Fiat24 함수입니다",
+			fiat24ReceiveAtRate: (symbol) => `거래 실행 시 Fiat24가 정하는 환율로 ${symbol} 수령 — 최소 금액 없음`,
+			fiat24ExactOut: (amount, pay) => `${amount} 수령. Fiat24가 정하는 환율로 ${pay} 지불`,
+			fiat24Payout: (amount) => `Fiat24 수취인에게 은행 송금으로 ${amount} 지급`,
+			fiat24PayoutPayee: (payee) => `Fiat24 수취인 ${payee}`,
+			fiat24PayoutPurpose: (purposeId) => `목적 ${purposeId}`,
+			fiat24PayoutReference: (ref) => `Fiat24 참조 ${ref}`,
+			fiat24OpenAccount: (account) => `이 주소로 Fiat24 계정 #${account} 개설`,
+			fiat24Grant: "이것은 Fiat24 계정 접근 허가입니다. 만료될 때까지 이 서명을 가진 사람은 누구나 내 프로필과 카드 정보를 읽고 카드, 수취인, 이메일을 변경할 수 있습니다. 지갑은 직접 만든 Fiat24 허가에만 서명합니다.",
+			fiat24SessionTitle: "Fiat24 계정 접근 허용",
+			fiat24SessionBearer: (date) => `서명 주소의 Fiat24 계정에 대한 소지자 허가, ${date}(UTC)까지 유효`,
+			fiat24SessionPower: "그때까지 보유자는 내 Fiat24 프로필, 연락처, 카드 정보를 읽고 카드, 수취인, 이메일을 만들거나 변경할 수 있습니다 — 이메일은 카드 일회용 비밀번호를 받는 경로입니다",
+			fiat24SessionSigns: (message) => `서명 내용: ${message}`,
+			clearApproval: (asset, id) => `${asset} #${id}의 승인 해제`,
+			delegateRevoked: (account) => `토큰 계정 ${account}의 위임자 철회`
+		},
+		spark: {
+			titles: {
+				transfer: "Spark 전송 확인",
+				lightning: "라이트닝 결제 확인",
+				exit: "출금 확인",
+				onchain: "온체인 전송 확인",
+				token: "토큰 전송 확인"
+			},
+			send: (sats, to) => `${to}에 ${sats} sats 전송`,
+			pay: (sats, hash) => `${sats} sats 결제, 결제 해시 ${hash}`,
+			payOpen: (hash) => `라이트닝 인보이스 결제, 결제 해시 ${hash}`,
+			withdraw: (sats, address) => `${address}(으)로 ${sats} sats 출금`,
+			maxFee: (maxFee) => `최대 수수료 ${maxFee} sats`,
+			sendToken: (amount, token, to) => `${to}에 토큰 ${token} ${amount} 전송`
+		},
+		device: {
+			clear: "기기에 요청 전체가 표시됩니다 — 기기에서 확인하세요",
+			blind: "기기가 이 요청을 전부 표시할 수 없습니다 — 블라인드 서명입니다"
+		},
+		cardText: {
+			opName: {
+				status: "카드 상태",
+				add: "카드 추가",
+				accounts: "계정 불러오기",
+				health: "카드 점검",
+				"change-access": "액세스 코드 변경",
+				erase: "카드 지우기",
+				create: "카드 지갑 만들기",
+				transfer: "카드 쓰기",
+				reseal: "카드 재봉인",
+				sign: "서명"
+			},
+			tapRetry: (name) => `${name} — 계속하려면 카드를 다시 대세요`,
+			tapRetryCard: (name, card) => `${name} — 계속하려면 카드 ${card}을(를) 다시 대세요`,
+			tapHold: (name) => `${name} — qntx 카드를 리더기에 대세요`,
+			tapHoldCard: (name, card) => `${name} — 카드 ${card}을(를) 리더기에 대세요`,
+			accessCode: "이 카드의 액세스 코드 입력",
+			accessCodeCard: (card) => `카드 ${card}의 액세스 코드 입력`,
+			lastAttempt: (base) => `${base} — 마지막 시도입니다. 틀리면 이 카드가 지워집니다`,
+			attemptsLeft: (base, remaining) => `${base} — ${remaining}회 남음`,
+			newAccessCode: "새 액세스 코드 설정(인쇄 가능한 문자 8–64자, 6–7자는 한 번 더 입력 필요)",
+			confirmShort: "코드가 짧습니다 — 확인을 위해 다시 입력하세요",
+			confirmAgain: "새 액세스 코드 다시 입력",
+			shortId: "카드에 인쇄된 짧은 ID 입력",
+			signAny: "서명하려면 qntx 카드를 대세요",
+			signCard: (card) => `서명하려면 카드 ${card}을(를) 대세요`,
+			tampered: "누군가 다른 곳에서 이 카드에 코드를 시도했습니다"
+		},
+		hyperliquidAgent: {
+			title: "Hyperliquid 에이전트 승인",
+			agent: (name, scope) => `${scope}의 Hyperliquid 거래 에이전트 "${name}"`,
+			validUntil: (day) => `${day}까지 유효`,
+			budget: (notional) => `매수 예산: ${notional}(매수 가격 × 수량의 합계, 호가 통화 기준)`,
+			leverage: (max) => `최대 레버리지: ${max}x`,
+			capPerp: "최대 수량, 매수 및 매도 — 무기한 선물: ",
+			capSpot: "최대 수량, 매수 및 매도 — 현물: ",
+			sells: "매도 주문은 거래소가 받아들이는 어떤 가격에도 체결될 수 있습니다",
+			remaining: (left) => `남은 매수 예산: ${left}`
+		}
+	};
+	// packages/wallet-kernel/src/locales/zh-Hans.ts
+	var zhHans = {
+		core: {
+			unlock: {
+				title: "解锁钱包",
+				description: "验证身份以解锁钱包"
+			},
+			create: {
+				title: "保护钱包",
+				description: "验证身份以用本设备保护钱包"
+			},
+			"export-mnemonic": {
+				title: "导出助记词",
+				description: "验证身份以显示助记词"
+			},
+			"export-private-key": {
+				title: "导出私钥",
+				description: "验证身份以导出私钥"
+			},
+			"delete-wallet": {
+				title: "删除钱包",
+				description: "验证身份以从本设备删除此钱包"
+			},
+			"remove-private-key": {
+				title: "删除密钥",
+				description: "验证身份以删除此密钥"
+			},
+			backup: {
+				title: "开启云备份",
+				description: "验证身份以开启云备份"
+			},
+			"disable-backup": {
+				title: "关闭云备份",
+				description: "验证身份以关闭云备份"
+			},
+			"manage-factors": {
+				title: "管理解锁方式",
+				description: "验证身份以更改钱包的解锁方式"
+			},
+			"app-lock": {
+				title: "应用锁",
+				description: "验证身份以更改应用锁"
+			},
+			"enable-blind-signing": {
+				title: "允许盲签",
+				description: "验证身份以允许签署钱包无法显示内容的请求"
+			},
+			"disable-blind-signing": {
+				title: "关闭盲签",
+				description: "验证身份以停止签署钱包无法显示内容的请求"
+			},
+			reset: {
+				title: "重置钱包",
+				description: "验证设备所有者身份以删除本设备上的全部钱包数据"
+			}
+		},
+		card: {
 			"card-change-access": (cards) => ({
 				title: "更改卡片访问码",
 				description: `验证身份以更改卡 ${cards} 的访问码`
@@ -4578,48 +6207,7 @@
 				description: "验证身份以将卡上的钱包添加到此设备"
 			})
 		},
-		en: {
-			"card-change-access": (cards) => ({
-				title: "Change card access code",
-				description: `Verify your identity to change the access code on ${cards}`
-			}),
-			"card-erase": (cards) => ({
-				title: "Erase the card's wallet",
-				description: `Verify your identity to erase the wallet on ${cards}`
-			}),
-			"card-create": (cards) => ({
-				title: "Create card wallet",
-				description: `Verify your identity to move the wallet onto ${cards}`
-			}),
-			"card-transfer": (cards) => ({
-				title: "Provision member card",
-				description: `Verify your identity to write the wallet onto ${cards}`
-			}),
-			"card-reseal": (cards) => ({
-				title: "Reseal card",
-				description: `Verify your identity to set a new access code on ${cards}`
-			}),
-			"card-forget-access": (cards) => ({
-				title: "Forget card access code",
-				description: `Verify your identity to delete the saved access code for ${cards}`
-			}),
-			"card-add": () => ({
-				title: "Add card wallet",
-				description: "Verify your identity to add the wallet on a card to this device"
-			})
-		}
-	};
-	function cardPrompt(locale, kind, cards) {
-		return CARD[locale][kind](cards.join(", "));
-	}
-	/** The display name of a hardware device kind — the user-facing word in device prompts. */
-	var HARDWARE_DEVICE_NAME = {
-		keystone: "Keystone",
-		ledger: "Ledger",
-		onekey: "OneKey"
-	};
-	var HARDWARE = {
-		"zh-Hans": {
+		hardware: {
 			"hardware-pair": (device) => ({
 				title: `配对 ${device}`,
 				description: `验证身份以配对这台 ${device}——其公开密钥将记录在此设备上`
@@ -4629,44 +6217,10 @@
 				description: `验证身份以从这台 ${device} 获取账户 ${g} 的公开密钥`
 			})
 		},
-		en: {
-			"hardware-pair": (device) => ({
-				title: `Pair ${device}`,
-				description: `Verify your identity to pair this ${device} — its public keys get pinned`
-			}),
-			"hardware-accounts": (device, g) => ({
-				title: `Fetch ${device} keys`,
-				description: `Verify your identity to fetch the public keys of account ${g} from this ${device}`
-			})
-		}
-	};
-	function hardwarePrompt(locale, kind, device, groupIndex = 0) {
-		return HARDWARE[locale][kind](HARDWARE_DEVICE_NAME[device], groupIndex);
-	}
-	/** A prompt thunk for a card operation — locale and the card list resolve only when it runs. */
-	var cardPromptFor = (keystore, kind, cards) => () => {
-		var _keystore$locale;
-		return cardPrompt(promptLocale((_keystore$locale = keystore === null || keystore === void 0 ? void 0 : keystore.locale) !== null && _keystore$locale !== void 0 ? _keystore$locale : "en"), kind, cards());
-	};
-	var EXPORT_ACCOUNT = {
-		en: {
-			title: "Connect watch-only wallet",
-			share: (g) => `Share public keys of account ${g} — never a private key`,
-			unconfirmed: (path) => `\u26A0 Not confirmed on the device — check an address of this account on the device first: ${path}`,
-			evmAccount: (path) => `EVM: the addresses of every account of this wallet (${path})`,
-			leaf: (family, g, path) => `${family} address of account ${g} (${path})`,
-			btcAccount: (template, network, g, path) => `Bitcoin ${template} on ${network}: every address of account ${g} (${path})`,
-			btcTemplate: {
-				"btc.bip44": "Legacy (BIP-44)",
-				"btc.bip49": "Wrapped SegWit (BIP-49)",
-				"btc.bip84": "Native SegWit (BIP-84)",
-				"btc.bip86": "Taproot (BIP-86)"
-			}
-		},
-		"zh-Hans": {
+		exportAccount: {
 			title: "连接观察钱包",
 			share: (g) => `共享账户 ${g} 的公开密钥——绝不包含私钥`,
-			unconfirmed: (path) => `\u26A0 未在设备上确认——请先在设备上核对该账户的地址：${path}`,
+			unconfirmed: (path) => `⚠ 未在设备上确认——请先在设备上核对该账户的地址：${path}`,
 			evmAccount: (path) => `EVM：本钱包所有账户的地址（${path}）`,
 			leaf: (family, g, path) => `${family} 账户 ${g} 的地址（${path}）`,
 			btcAccount: (template, network, g, path) => `${network} ${template}：账户 ${g} 的全部地址（${path}）`,
@@ -4676,56 +6230,820 @@
 				"btc.bip84": "原生隔离见证（BIP-84）",
 				"btc.bip86": "Taproot（BIP-86）"
 			}
-		}
-	};
-	function exportAccountText(locale) {
-		return EXPORT_ACCOUNT[locale];
-	}
-	/**
-	* The secure-input labels for the kernel's backup-password ceremony: enable asks for the new
-	* password, then a repeat; a mismatch or a too-short entry is re-asked with the reason in the
-	* title; restore asks once.
-	*/
-	var BACKUP_PASSWORD_LABELS = {
-		"zh-Hans": {
+		},
+		backupPassword: {
 			choose: "选择云备份密码",
 			again: "再次输入密码",
 			mismatch: "两次输入的密码不一致——选择云备份密码",
 			short: "密码至少 12 个字符——选择云备份密码",
 			enter: "输入云备份密码"
 		},
-		en: {
-			choose: "Choose a cloud backup password",
-			again: "Enter the password again",
-			mismatch: "The passwords did not match — choose a cloud backup password",
-			short: "Use at least 12 characters — choose a cloud backup password",
-			enter: "Enter the cloud backup password"
+		backupCredentialName: "云备份密钥",
+		sessionApprovalCode: (code) => `在下方输入 ${code} 以批准以上限额`,
+		chain: {
+			titles: {
+				transfer: "确认转账",
+				approve: "确认授权",
+				"contract-call": "确认合约调用",
+				swap: "确认兑换",
+				message: "确认签名",
+				authorization: "确认账户授权",
+				batch: "确认批量交易",
+				stake: "确认质押",
+				bridge: "确认跨链",
+				payout: "确认出金"
+			},
+			blindTitle: "确认盲签",
+			blindBytes: "钱包无法显示签署的内容。仅在完全信任该应用时签署。",
+			textHazard: {
+				"digest-length": "这条 32 字节的消息可能是哈希：签署它可能授权该哈希所承诺的任何内容",
+				"hidden-characters": "文本含有隐藏或改变显示顺序的字符（显示为 �）；你看到的可能与签署的内容不同",
+				"encoded-bytes": "文本是原始字节的编码；钱包无法看到它们授权的内容"
+			},
+			bytesData: (hex) => `数据 ${hex}`,
+			bytesLength: (bytes) => `${bytes} 字节`,
+			otherOutflows: "可能还有其他转出",
+			unverifiedEffects: "钱包无法核实此调用会做什么",
+			externalInputs: "包含其他签名者的输入；无法核实手续费",
+			solanaPrograms: (ids) => `钱包无法解码的程序调用：${ids}`,
+			solanaProgramsWarning: "这些程序可以转移本交易涉及账户中的资产",
+			solanaLookupTable: "提示点名的账户来自地址查找表，本设备无法核实其身份",
+			programAuthority: (program, sol) => sol ? `程序 ${program} 获得本账户的签名：可以转走本账户的全部 SOL` : `程序 ${program} 获得本账户的签名`,
+			programAuthorityAccounts: (program, items) => `程序 ${program} 可以以本账户的权限操作：${items.join("；")}`,
+			programAuthorityYours: (symbol, address) => `你的 ${symbol} 账户 ${address}`,
+			programAuthorityMaybeYours: (address) => `${address}（可能属于你）`,
+			programAuthorityUnbounded: (program) => `程序 ${program} 获得本账户的签名，并可操作钱包无法列出的账户`,
+			tokenFunction: (symbol, address) => `代币 ${symbol} ${address} 的未知函数，可能转走该代币`,
+			accountCode: "以本账户的全部权限执行其自身代码",
+			callContract: (address, selector) => `调用合约 ${address}，函数 ${selector}`,
+			deployContract: (address) => `部署合约 ${address}`,
+			signInTitle: "确认登录",
+			signInTo: (domain) => `登录 ${domain}`,
+			signInAccount: (address) => `账户 ${address}`,
+			signInUri: (uri) => `地址 ${uri}`,
+			signInMalformed: "内容像登录请求，但格式不合规",
+			messageHeading: "消息：",
+			omitted: (count) => `… 还有 ${count} 个字符未显示`,
+			typedApp: (name) => `应用：${name}`,
+			typedContract: (address) => `验证合约 ${address}`,
+			typedType: (name) => `类型：${name}`,
+			typedUnverified: "钱包无法核实此签名授权的内容",
+			typedField: (path, value) => `${path} = ${value}`,
+			typedCommitment: "它签署了哈希或原始字节；钱包无法看到它们所承诺的内容",
+			typedVariant: "钱包认识这类签名，但不认识这种形式；它可能授权转移资产",
+			typedOversize: "此类型数据过大，无法完整显示",
+			orderGive: (amount) => `付出 ${amount}`,
+			orderReceive: (recipient, amount) => `${recipient} 收到 ${amount}`,
+			anyTokenOf: (token) => `${token} 中的任意代币`,
+			tokenInSet: (token, root) => `${token} 中 Merkle 根 ${root} 所列的代币`,
+			zoneRestriction: (zone) => `区域合约 ${zone} 可限制或取消此订单`,
+			moreItems: (count) => `… 还有 ${count} 项未显示`,
+			moreLines: (count) => `… 还有 ${count} 行未显示`,
+			orderHeader: (name, maker) => `${name} 订单，挂单方 ${maker}`,
+			orderGiveAtMost: (amount) => `最多付出 ${amount}`,
+			orderReceiveAtLeast: (recipient, amount) => `${recipient} 至少收到 ${amount}`,
+			orderExpiry: (date) => `有效期至 ${date}（UTC）`,
+			orderNoExpiry: "无到期时间",
+			orderPartialFill: "可按同一价格分批成交",
+			orderAllowedSender: (suffix) => `只有地址以 ${suffix} 结尾的吃单方可以成交`,
+			orderExclusiveFiller: (filler) => `${filler} 拥有优先成交的独占权`,
+			safeTransaction: (safe, nonce) => `Safe ${safe} 的第 ${nonce} 笔交易`,
+			safeDelegatecall: (target) => `以 Safe 的全部权限执行 ${target} 的代码（delegatecall）`,
+			safeRefund: (receiver, amount, price) => `向 ${receiver !== null && receiver !== void 0 ? receiver : "执行者"} 支付 gas 退款：最多 ${amount}，另按每单位 gas ${price} 支付调用开销`,
+			send: (amount, to) => `发送 ${amount} 到 ${to}`,
+			sendTokenAccount: (amount, tokenAccount, to) => `从代币账户 ${tokenAccount} 发送 ${amount} 个最小单位到 ${to}`,
+			sendOwnUnusual: (amount, to, path) => `发送 ${amount} 到非常规路径 ${path} 上你自己的地址 ${to}`,
+			burn: (amount) => `销毁 ${amount}：转入无法花费的输出，永久丢失`,
+			burnTokenAccount: (amount, account) => `从代币账户 ${account} 销毁 ${amount}，永久消失`,
+			allow: (spender, amount) => `授权 ${spender} 使用 ${amount}`,
+			unlimited: (asset) => `无限额度的 ${asset}`,
+			revoke: (spender, asset) => `撤销 ${spender} 对 ${asset} 的授权`,
+			increase: (spender, amount) => `授权 ${spender} 再使用 ${amount}`,
+			decrease: (spender, amount) => `减少 ${spender} 的授权额度 ${amount}`,
+			takeOnce: (spender, amount) => `授权 ${spender} 一次性转走 ${amount}`,
+			viaPermit2: " 经 Permit2",
+			viaAllowanceHolder: " 经 AllowanceHolder",
+			receiveMin: (amount, to) => `至少收到 ${amount}，收款地址 ${to}`,
+			receiveMinTokenAccount: (amount, tokenAccount) => `至少收到 ${amount} 个代币账户 ${tokenAccount} 所持代币的基本单位`,
+			hyperliquidDeposit: (amount, dex, recipient) => `向你的 Hyperliquid ${dex === "perps" ? "永续" : "现货"}账户 ${recipient} 存入 ${amount}`,
+			hyperliquidFee: (amount) => `Circle 手续费至多 ${amount}`,
+			until: (date) => ` 至 ${date}（UTC）`,
+			operatorAllow: (spender, asset) => `授权 ${spender} 转走 ${asset} 的全部代币`,
+			operatorRevoke: (spender, asset) => `撤销 ${spender} 对 ${asset} 全部代币的授权`,
+			maxFee: (fee) => `最高手续费 ${fee}`,
+			feeUnknown: "手续费未知",
+			networkLine: (label) => `网络：${label}`,
+			unknownEvmChain: (chainId) => `EVM 链 ${chainId}`,
+			unverifiedToken: (amount, asset) => `${amount} 个最小单位（未验证代币 ${asset}）`,
+			warnings: {
+				"platform-fee": (message) => `Jupiter 收取平台费 ${message}`,
+				"stake-lockup": () => "该质押账户已锁定：锁定期结束前资金无法转出",
+				"sighash-single-anyonecanpay": () => "已签输入只绑定同序号输出，交易其余部分可被改动",
+				"permit2-witness": () => "此许可附带附加条款（witness）",
+				"delegation-replaced": (message) => message,
+				"token-2022-transfer-fee": (message) => message,
+				"token-2022-extension": (message) => message,
+				"fiat24-internal-account": (message) => `Fiat24 账户 #${message} 是只有发行方能开设的账户（首位为 9），不是客户账户——这不是向个人付款`,
+				"fiat24-card-pull": () => "Fiat24 卡合约可以在发行方授权卡支付时随时按此额度扣款，无需再询问你",
+				"fiat24-unlimited-approval": (role) => `危险：无限额度授权允许 Fiat24 ${role === "card" ? "卡" : "充值与兑换"}合约转走你此代币的全部余额`,
+				"fiat24-issuer-rate": () => "交易执行时由 Fiat24 设定汇率；没有保证你会收到的最低额度",
+				"fiat24-exact-out-unbounded": () => "你的支付仅以你对 Fiat24 充值与兑换合约的授权额度为上限",
+				"fiat24-payee-offchain": () => "Fiat24 在链下为该收款人选择收款银行账户；钱包无法核实谁收到出金",
+				"fiat24-swap-quote": () => "到 USDC 的兑换在交易内部定价；你没有设置滑点上限",
+				"fiat24-account-link": () => "开通账户会将此地址与你向 Fiat24 验证的身份永久关联",
+				"fiat24-account-move": (message) => `危险：这将转移 Fiat24 账户 ${message} 的控制权——包括其中的资金与已验证身份`,
+				"fiat24-account-burn": () => "开通账户会按 Fiat24 为此账号设定的价格燃烧 F24——最多为你对 Fiat24 账户合约的 F24 授权额度",
+				"unusual-own-output": () => "转入非常规路径上你自己的地址的资金可能不会显示在此钱包中",
+				"unconfirmed-signer-output": (message) => `危险：设备从未确认 ${message} 背后的密钥——它可能不属于你。向它发送前，请先在设备上核对该账户的地址`
+			},
+			bridgeLine: (network, amount, to, deadline, refundTo) => `跨链到 ${network}：至少收到 ${amount}，收款地址 ${to}；${deadline}（UTC）前未成交则退回 ${refundTo}`,
+			delegateTo: (name, version) => `将此账户委托给 ${name} v${version}；该合约可代其执行调用`,
+			revokeDelegation: "撤销此账户的合约委托",
+			stakeRole: {
+				staker: "质押",
+				withdrawer: "提取"
+			},
+			stakeAuthority: (account, role, authority) => `将质押账户 ${account} 的${role}权限交给 ${authority}`,
+			hlChain: {
+				Mainnet: "Hyperliquid 主网",
+				Testnet: "Hyperliquid 测试网"
+			},
+			hlUsdSend: (amount, destination) => `在 Hyperliquid 上发送 ${amount} USDC 到 ${destination}`,
+			hlWithdraw: (amount, destination) => `经 Hyperliquid 跨链桥提现 ${amount} USDC 到 ${destination}`,
+			hlWithdrawFee: "Hyperliquid 会收取提现手续费",
+			hlSpotSend: (amount, token, destination) => `在 Hyperliquid 上发送 ${amount} 代币 ${token} 到 ${destination}`,
+			hlTokenId: "钱包无法核实代币名称，请核对其 id",
+			hlClassTransfer: (amount, toPerp) => toPerp ? `将 ${amount} USDC 从 Hyperliquid 现货账户转入永续账户` : `将 ${amount} USDC 从 Hyperliquid 永续账户转入现货账户`,
+			hlDex: (dex) => dex === "" ? "永续账户" : dex === "spot" ? "现货账户" : `DEX ${dex}`,
+			hlSendAsset: (amount, token, sourceDex, destination, destinationDex) => `发送 ${amount} 代币 ${token}：从${sourceDex}到 ${destination} 的${destinationDex}`,
+			hlSubAccount: (address) => `来自子账户 ${address}`,
+			hlStakeDeposit: (hype) => `将 ${hype} HYPE 从现货账户转入质押账户`,
+			hlStakeWithdraw: (hype) => `将 ${hype} HYPE 从质押账户转回现货账户，经 Hyperliquid 的 7 天解除质押队列后到账`,
+			hlDelegate: (hype, validator) => `将 ${hype} HYPE 委托给验证者 ${validator}`,
+			hlUndelegate: (hype, validator) => `从验证者 ${validator} 取消委托 ${hype} HYPE`,
+			hlApproveAgent: (agent, name) => name === void 0 ? `授权代理 ${agent}（未命名）` : `授权代理 ${agent}，名称“${name}”`,
+			hlAgentExpiry: (date) => `有效期至 ${date}（UTC）`,
+			hlAgentNoExpiry: "名称中没有有效期：适用 Hyperliquid 的默认期限",
+			hlAgentHeld: "代理密钥由本钱包持有",
+			hlAgentNotHeld: "代理密钥不在本钱包中：持有者可以替此账户交易",
+			hlAgentPowers: "该代理无需你确认即可替此账户及其子账户交易，并在 Hyperliquid 内转移资金（包括存入金库）；它不能提现或向其他账户转账。",
+			hlBuilderFee: (builder, rate) => `允许 builder ${builder} 对每笔订单收取最多 ${rate} 的费用`,
+			pmOrderTitle: "确认订单",
+			pmExchange: (name, address) => `Polymarket ${name} ${address}`,
+			pmProxyFunds: (maker) => `资金来自你的 Polymarket 代理钱包 ${maker}`,
+			pmSafeFunds: (maker) => `资金来自你的 Polymarket Safe ${maker}`,
+			pmDepositFunds: (maker) => `资金来自存款钱包 ${maker}；只有其所有者的签名才能使此订单生效`,
+			pmBuyShares: (shares, tokenId) => `买入至少 ${shares} 份结果代币 ${tokenId}`,
+			pmPayMax: (pusd, price) => `最多支付 ${pusd} pUSD（价格 ${price} pUSD/份）`,
+			pmSellShares: (shares, tokenId) => `卖出 ${shares} 份结果代币 ${tokenId}`,
+			pmReceiveMin: (pusd, price) => `扣费前至少收到 ${pusd} pUSD（价格 ${price} pUSD/份）`,
+			pmFeeSetAtMatch: "交易手续费由 Polymarket 在撮合时设定；此签名不限制其金额",
+			pmBuilder: (hex) => `Builder 代码 ${hex}`,
+			pmMetadata: (hex) => `订单元数据 ${hex}`,
+			pmAuthFor: (address) => `为 ${address} 创建或派生 Polymarket API 凭证`,
+			pmAuthTime: (date) => `时间 ${date}（UTC）`,
+			pmAuthNonce: (nonce) => `凭证序号 ${nonce}`,
+			pmAuthScope: "凭证用于验证撤单等账户请求；每笔订单仍需你的签名",
+			pmBatchHeader: (wallet, nonce, deadline) => `Polymarket 存款钱包 ${wallet} 的第 ${nonce} 批调用，有效期至 ${deadline}（UTC）`,
+			pmReceiveAt: (amount, to, recipient) => `在 ${to}${recipient === "self" ? "（本钱包）" : recipient === "signer" ? "（你的账户）" : ""}收到 ${amount}`,
+			pmRedeemWhole: (system, conditionId) => `赎回你在 Polymarket ${system} 条件市场 ${conditionId} 的结果 0 与结果 1 的全部余额`,
+			pmRedeemShares: (shares, outcome, system, conditionId) => `赎回 Polymarket ${system} 条件市场 ${conditionId} 结果 ${outcome} 的 ${shares} 份`,
+			pmRedeemPayout: "pUSD 赔付金额由市场的链上决议决定，支付到本钱包；此签名不固定其金额",
+			pmMergeShares: (amount, system, conditionId) => `将 Polymarket ${system} 条件市场 ${conditionId} 的结果 0 与结果 1 各 ${amount} 份合并为 ${amount} pUSD，支付到本钱包`,
+			polymarketFunction: "钱包无法描述此 Polymarket 调用：Polymarket 抵押通道、抵押适配器或 V2 Router 的未识别函数或不合规参数",
+			stakeCreate: (account, amount) => `创建质押账户 ${account}，存入 ${amount}`,
+			stakeDelegate: (account, validator) => `委托质押账户 ${account} 给验证者 ${validator}`,
+			stakeDeactivate: (account) => `解除质押 ${account}`,
+			stakeWithdraw: (amount, account, to) => `从 ${account} 提取 ${amount} 到 ${to}`,
+			stakeSplit: (amount, account, to) => `从质押账户 ${account} 拆分 ${amount} 到 ${to}`,
+			lidoSubmit: (amount, receive) => `通过 Lido 质押 ${amount}，收到约 ${receive}`,
+			lidoRequest: (amount, owner) => `申请提取 ${amount}，提款凭证归 ${owner}`,
+			lidoClaim: (ids) => `领取 Lido 提款 ${ids}`,
+			tronFreeze: (amount, resource) => `质押 ${amount} 获取${resource}`,
+			tronUnfreeze: (amount, resource) => `解除质押${resource}的 ${amount}，网络等待期结束后可提取`,
+			tronDelegateResource: (resource, amount, receiver, lock) => `将 ${amount} 质押产生的${resource}代理给 ${receiver}${lock}`,
+			tronLockDefault: "，锁定默认的 86400 个区块（约 72 小时）",
+			tronLock: (blocks, hours) => `，锁定 ${blocks} 个区块（约 ${hours} 小时）`,
+			tronUndelegateResource: (resource, amount, receiver) => `收回代理给 ${receiver} 的 ${amount} 质押所产生的${resource}`,
+			tronWithdrawUnfrozen: "提取所有等待期已结束的解除质押 TRX",
+			tronCancelUnfreeze: "取消所有未完成的解除质押（重新质押），并提取已到期的部分",
+			tronClaimRewards: "领取投票奖励到本账户",
+			tronVoteHeader: "以下列投票替换本账户当前的全部投票：",
+			tronVote: (count, witness) => `为超级代表 ${witness} 投 ${count} 票`,
+			tronTakeover: (addresses) => `账户接管：此交易把本账户的控制权交给 ${addresses.join("、")}，持有这些密钥的人可以转走全部资产。`,
+			tronContract: (name) => `钱包不支持 TRON 合约类型 ${name}，无法显示它的作用`,
+			tronField: "交易含有钱包无法显示的字段",
+			tronPermissionKind: {
+				owner: "所有者",
+				witness: "见证人",
+				active: "活跃"
+			},
+			tronPermission: (kind, name, threshold, keys, operations) => `${kind}权限「${name}」：阈值 ${threshold}；密钥 ${keys.map((k) => `${k.address}（权重 ${k.weight}）`).join("、")}${operations === void 0 ? "" : operations.length === 0 ? "；不允许任何交易" : `；允许 ${operations.join("、")}`}`,
+			tronPermissionId: (id) => `以本账户的权限 ${id} 签署`,
+			memoHeading: "备注：",
+			memoData: (hex) => `备注数据 ${hex}`,
+			memoLength: (n) => `备注 ${n} 字节`,
+			tronExpires: (datetime) => `${datetime}（UTC）后失效`,
+			tronFeeLimit: (fee) => `能量费上限 ${fee}；另可能扣除带宽费`,
+			tronBandwidthFee: "可能扣除带宽费或账户激活费",
+			tronResource: {
+				bandwidth: "带宽",
+				energy: "能量",
+				"tron-power": "TRON Power"
+			},
+			authAnyone: "任何持有此签名的人都可以提交这笔转账",
+			authOnlyRecipient: (to) => `只有 ${to} 可以提交这笔转账`,
+			authWindow: (after, before) => after !== void 0 && before !== void 0 ? `${after} 之后、${before} 之前有效（UTC）` : before === void 0 ? after === void 0 ? "无到期时间" : `${after} 之后有效（UTC），无到期时间` : `${before} 之前有效（UTC）`,
+			authCancel: (nonce) => `取消未使用的转账授权 ${nonce}；不转移资金`,
+			morphoGrant: (x) => `允许 ${x} 管理你在 Morpho 的仓位：它可以提走你存入的资产和抵押品，并以你的抵押品借款，资金可转到任何地址`,
+			morphoRevoke: (x) => `撤销 ${x} 管理你 Morpho 仓位的权限`,
+			aaveCredit: (x, amount) => `允许 ${x} 以你的 Aave 信用借入最多 ${amount}：债务由你承担，以你的抵押品担保`,
+			aaveRevoke: (x, asset) => `撤销 ${x} 在 Aave 借入 ${asset} 的额度`,
+			authorityUnverified: (c) => `钱包不认识合约 ${c}；它可能授予其他权限`,
+			snapshotAlias: (x) => `允许 ${x} 以你的身份在 Snapshot 投票、发起提案和执行其他操作`,
+			signatureDeadline: (date) => `此签名在 ${date}（UTC）前可被使用`,
+			fcAddKey: (key, fid) => `向你的 Farcaster 账户添加签名密钥 ${key}（应用 fid ${fid} 请求）；在你移除前，它可以以你的身份发帖、点赞和关注`,
+			fcKeyRequest: (fid, key) => `以应用 fid ${fid} 的身份为 Farcaster 用户请求签名密钥 ${key}`,
+			fiat24SendToAccount: (amount, account) => `发送 ${amount} 到 Fiat24 账户 #${account}（收款人是交易执行时该账户的持有者）`,
+			fiat24Spender: {
+				card: "（Fiat24 卡）",
+				deposit: "（Fiat24 充值与兑换）"
+			},
+			fiat24Function: "钱包无法描述此 Fiat24 调用：Fiat24 合约的未识别函数，或发送到其他合约或网络的 Fiat24 函数",
+			fiat24ReceiveAtRate: (symbol) => `按交易执行时 Fiat24 设定的汇率收到 ${symbol}——没有最低到手额`,
+			fiat24ExactOut: (amount, pay) => `收到 ${amount}；按 Fiat24 设定的汇率支付 ${pay}`,
+			fiat24Payout: (amount) => `以银行转账出金 ${amount} 给 Fiat24 收款人`,
+			fiat24PayoutPayee: (payee) => `Fiat24 收款人 ${payee}`,
+			fiat24PayoutPurpose: (purposeId) => `用途 ${purposeId}`,
+			fiat24PayoutReference: (ref) => `Fiat24 参考 ${ref}`,
+			fiat24OpenAccount: (account) => `为此地址开通 Fiat24 账户 #${account}`,
+			fiat24Grant: "这是一条 Fiat24 账户访问授权：过期前，任何持有此签名的人都能读取你的资料和卡信息，并修改卡、收款人和你的邮箱。钱包只对自行构造的授权签名。",
+			fiat24SessionTitle: "授权访问 Fiat24 账户",
+			fiat24SessionBearer: (date) => `对签名地址的 Fiat24 账户的持有人授权，有效期至 ${date}（UTC）`,
+			fiat24SessionPower: "在此之前，任何持有此签名的人都能读取你的 Fiat24 资料和联系方式、查看你的卡信息、创建和修改卡与收款人，以及修改你的邮箱——银行卡一次性验证码的送达渠道",
+			fiat24SessionSigns: (message) => `签名消息：${message}`,
+			clearApproval: (asset, id) => `清除 ${asset} #${id} 的单个授权`,
+			delegateRevoked: (account) => `撤销代币账户 ${account} 的代理授权`
+		},
+		spark: {
+			titles: {
+				transfer: "确认 Spark 转账",
+				lightning: "确认闪电付款",
+				exit: "确认提取到链上",
+				onchain: "确认链上发送",
+				token: "确认代币转账"
+			},
+			send: (sats, to) => `发送 ${sats} sats 到 ${to}`,
+			pay: (sats, hash) => `支付 ${sats} sats，付款哈希 ${hash}`,
+			payOpen: (hash) => `支付闪电发票，付款哈希 ${hash}`,
+			withdraw: (sats, address) => `提取 ${sats} sats 到 ${address}`,
+			maxFee: (maxFee) => `最高手续费 ${maxFee} sats`,
+			sendToken: (amount, token, to) => `发送 ${amount} 个代币 ${token} 到 ${to}`
+		},
+		device: {
+			clear: "设备将完整显示请求内容，请在设备上核对",
+			blind: "设备无法显示此请求的完整内容，属于盲签"
+		},
+		cardText: {
+			opName: {
+				status: "卡片状态",
+				add: "添加卡片",
+				accounts: "读取账户",
+				health: "卡片检查",
+				"change-access": "修改访问码",
+				erase: "抹掉卡片",
+				create: "创建卡钱包",
+				transfer: "迁入卡钱包",
+				reseal: "重写访问码",
+				sign: "签名"
+			},
+			tapRetry: (name) => `${name} — 再次贴卡以继续`,
+			tapRetryCard: (name, card) => `${name} — 再次贴卡片 ${card} 以继续`,
+			tapHold: (name) => `${name} — 将 qntx 卡片贴近读卡器`,
+			tapHoldCard: (name, card) => `${name} — 将卡片 ${card} 贴近读卡器`,
+			accessCode: "输入这张卡的访问码",
+			accessCodeCard: (card) => `输入卡片 ${card} 的访问码`,
+			lastAttempt: (base) => `${base} — 最后一次机会，输错会抹掉这张卡`,
+			attemptsLeft: (base, remaining) => `${base} — 还剩 ${remaining} 次`,
+			newAccessCode: "设置新的访问码（8–64 个可打印字符；6–7 位需要再次输入确认）",
+			confirmShort: "访问码较短 — 再次输入以确认",
+			confirmAgain: "再次输入新的访问码",
+			shortId: "输入卡片上印的短 ID",
+			signAny: "贴一张 qntx 卡以签名",
+			signCard: (card) => `贴卡片 ${card} 以签名`,
+			tampered: "这张卡上有人在别处试过访问码"
+		},
+		hyperliquidAgent: {
+			title: "批准 Hyperliquid 代理",
+			agent: (name, scope) => `Hyperliquid 交易代理 "${name}"（${scope}）`,
+			validUntil: (day) => `有效期至 ${day}`,
+			budget: (notional) => `买入预算：${notional}（买单价格 × 数量之和，按各市场报价币计）`,
+			leverage: (max) => `最大杠杆：${max}x`,
+			capPerp: "最大数量，买与卖——永续：",
+			capSpot: "最大数量，买与卖——现货：",
+			sells: "卖单可按交易所接受的任意价格成交",
+			remaining: (left) => `剩余买入预算：${left}`
 		}
 	};
+	// packages/wallet-kernel/src/locales/zh-Hant.ts
+	var zhHant = {
+		core: {
+			unlock: {
+				title: "解鎖錢包",
+				description: "驗證身分以解鎖錢包"
+			},
+			create: {
+				title: "保護錢包",
+				description: "驗證身分以用本裝置保護錢包"
+			},
+			"export-mnemonic": {
+				title: "匯出助記詞",
+				description: "驗證身分以顯示助記詞"
+			},
+			"export-private-key": {
+				title: "匯出私鑰",
+				description: "驗證身分以匯出私鑰"
+			},
+			"delete-wallet": {
+				title: "刪除錢包",
+				description: "驗證身分以從本裝置刪除此錢包"
+			},
+			"remove-private-key": {
+				title: "刪除金鑰",
+				description: "驗證身分以刪除此金鑰"
+			},
+			backup: {
+				title: "開啟雲端備份",
+				description: "驗證身分以開啟雲端備份"
+			},
+			"disable-backup": {
+				title: "關閉雲端備份",
+				description: "驗證身分以關閉雲端備份"
+			},
+			"manage-factors": {
+				title: "管理解鎖方式",
+				description: "驗證身分以變更錢包的解鎖方式"
+			},
+			"app-lock": {
+				title: "應用程式鎖",
+				description: "驗證身分以變更應用程式鎖"
+			},
+			"enable-blind-signing": {
+				title: "允許盲簽",
+				description: "驗證身分以允許簽署錢包無法顯示內容的請求"
+			},
+			"disable-blind-signing": {
+				title: "關閉盲簽",
+				description: "驗證身分以停止簽署錢包無法顯示內容的請求"
+			},
+			reset: {
+				title: "重設錢包",
+				description: "驗證裝置擁有者身分以清除本裝置上的全部錢包資料"
+			}
+		},
+		card: {
+			"card-change-access": (cards) => ({
+				title: "變更卡片存取碼",
+				description: `驗證身分以變更卡片 ${cards} 的存取碼`
+			}),
+			"card-erase": (cards) => ({
+				title: "清除卡片上的錢包",
+				description: `驗證身分以清除卡片 ${cards} 上的錢包`
+			}),
+			"card-create": (cards) => ({
+				title: "建立卡片錢包",
+				description: `驗證身分以將錢包移入卡片 ${cards}`
+			}),
+			"card-transfer": (cards) => ({
+				title: "寫入成員卡",
+				description: `驗證身分以將錢包寫入卡片 ${cards}`
+			}),
+			"card-reseal": (cards) => ({
+				title: "重設卡片存取碼",
+				description: `驗證身分以為卡片 ${cards} 設定新的存取碼`
+			}),
+			"card-forget-access": (cards) => ({
+				title: "忘記卡片存取碼",
+				description: `驗證身分以刪除卡片 ${cards} 已儲存的存取碼`
+			}),
+			"card-add": () => ({
+				title: "新增卡片錢包",
+				description: "驗證身分以將卡片上的錢包新增到此裝置"
+			})
+		},
+		hardware: {
+			"hardware-pair": (device) => ({
+				title: `配對 ${device}`,
+				description: `驗證身分以配對這台 ${device}——其公鑰將記錄在此裝置上`
+			}),
+			"hardware-accounts": (device, g) => ({
+				title: `取得 ${device} 金鑰`,
+				description: `驗證身分以從這台 ${device} 取得帳戶 ${g} 的公鑰`
+			})
+		},
+		exportAccount: {
+			title: "連接觀察錢包",
+			share: (g) => `分享帳戶 ${g} 的公鑰——絕不包含私鑰`,
+			unconfirmed: (path) => `⚠ 未在裝置上確認——請先在裝置上核對此帳戶的位址：${path}`,
+			evmAccount: (path) => `EVM：本錢包所有帳戶的位址（${path}）`,
+			leaf: (family, g, path) => `${family} 帳戶 ${g} 的位址（${path}）`,
+			btcAccount: (template, network, g, path) => `${network} ${template}：帳戶 ${g} 的全部位址（${path}）`,
+			btcTemplate: {
+				"btc.bip44": "傳統（BIP-44）",
+				"btc.bip49": "相容隔離見證（BIP-49）",
+				"btc.bip84": "原生隔離見證（BIP-84）",
+				"btc.bip86": "Taproot（BIP-86）"
+			}
+		},
+		backupPassword: {
+			choose: "設定雲端備份密碼",
+			again: "再次輸入密碼",
+			mismatch: "兩次輸入的密碼不一致——設定雲端備份密碼",
+			short: "密碼至少 12 個字元——設定雲端備份密碼",
+			enter: "輸入雲端備份密碼"
+		},
+		backupCredentialName: "雲端備份金鑰",
+		sessionApprovalCode: (code) => `在下方輸入 ${code} 以核准以上限額`,
+		chain: {
+			titles: {
+				transfer: "確認轉帳",
+				approve: "確認授權",
+				"contract-call": "確認合約呼叫",
+				swap: "確認兌換",
+				message: "確認簽名",
+				authorization: "確認帳戶授權",
+				batch: "確認批次交易",
+				stake: "確認質押",
+				bridge: "確認跨鏈",
+				payout: "確認出金"
+			},
+			blindTitle: "確認盲簽",
+			blindBytes: "錢包無法顯示簽署的內容。僅在完全信任該應用程式時簽署。",
+			textHazard: {
+				"digest-length": "這則 32 位元組的訊息可能是雜湊：簽署它可能授權該雜湊所承諾的任何內容",
+				"hidden-characters": "文字含有隱藏或改變顯示順序的字元（顯示為 �）；您看到的可能與簽署的內容不同",
+				"encoded-bytes": "文字是原始位元組的編碼；錢包無法看出它們授權的內容"
+			},
+			bytesData: (hex) => `資料 ${hex}`,
+			bytesLength: (bytes) => `${bytes} 位元組`,
+			otherOutflows: "可能還有其他轉出",
+			unverifiedEffects: "錢包無法核實此呼叫會做什麼",
+			externalInputs: "包含其他簽署者的輸入；無法核實手續費",
+			solanaPrograms: (ids) => `錢包無法解碼的程式呼叫：${ids}`,
+			solanaProgramsWarning: "這些程式可以轉移本交易涉及帳戶中的資產",
+			solanaLookupTable: "提示列出的帳戶來自位址查詢表，本裝置無法核實其身分",
+			programAuthority: (program, sol) => sol ? `程式 ${program} 取得本帳戶的簽名：可以轉走本帳戶的全部 SOL` : `程式 ${program} 取得本帳戶的簽名`,
+			programAuthorityAccounts: (program, items) => `程式 ${program} 可以用本帳戶的權限操作：${items.join("；")}`,
+			programAuthorityYours: (symbol, address) => `您的 ${symbol} 帳戶 ${address}`,
+			programAuthorityMaybeYours: (address) => `${address}（可能屬於您）`,
+			programAuthorityUnbounded: (program) => `程式 ${program} 取得本帳戶的簽名，並可操作錢包無法列出的帳戶`,
+			tokenFunction: (symbol, address) => `代幣 ${symbol} ${address} 的未知函式，可能轉走該代幣`,
+			accountCode: "以本帳戶的全部權限執行其自身程式碼",
+			callContract: (address, selector) => `呼叫合約 ${address}，函式 ${selector}`,
+			deployContract: (address) => `部署合約 ${address}`,
+			signInTitle: "確認登入",
+			signInTo: (domain) => `登入 ${domain}`,
+			signInAccount: (address) => `帳戶 ${address}`,
+			signInUri: (uri) => `網址 ${uri}`,
+			signInMalformed: "內容看似登入請求，但格式不符規範",
+			messageHeading: "訊息：",
+			omitted: (count) => `… 還有 ${count} 個字元未顯示`,
+			typedApp: (name) => `應用程式：${name}`,
+			typedContract: (address) => `驗證合約 ${address}`,
+			typedType: (name) => `類型：${name}`,
+			typedUnverified: "錢包無法核實此簽名授權的內容",
+			typedField: (path, value) => `${path} = ${value}`,
+			typedCommitment: "它簽署的是雜湊或原始位元組；錢包無法看出它們所承諾的內容",
+			typedVariant: "錢包認得這類簽名，但不認得這種形式；它可能授權轉移資產",
+			typedOversize: "此類型資料過大，無法完整顯示",
+			orderGive: (amount) => `付出 ${amount}`,
+			orderReceive: (recipient, amount) => `${recipient} 收到 ${amount}`,
+			anyTokenOf: (token) => `${token} 中的任一代幣`,
+			tokenInSet: (token, root) => `${token} 中 Merkle 根 ${root} 所列的代幣`,
+			zoneRestriction: (zone) => `區域合約 ${zone} 可限制或取消此訂單`,
+			moreItems: (count) => `… 還有 ${count} 項未顯示`,
+			moreLines: (count) => `… 還有 ${count} 行未顯示`,
+			orderHeader: (name, maker) => `${name} 訂單，掛單方 ${maker}`,
+			orderGiveAtMost: (amount) => `最多付出 ${amount}`,
+			orderReceiveAtLeast: (recipient, amount) => `${recipient} 至少收到 ${amount}`,
+			orderExpiry: (date) => `有效期至 ${date}（UTC）`,
+			orderNoExpiry: "無到期時間",
+			orderPartialFill: "可按同一價格分批成交",
+			orderAllowedSender: (suffix) => `只有位址以 ${suffix} 結尾的吃單方可以成交`,
+			orderExclusiveFiller: (filler) => `${filler} 擁有優先成交的獨占權`,
+			safeTransaction: (safe, nonce) => `Safe ${safe} 的第 ${nonce} 筆交易`,
+			safeDelegatecall: (target) => `以 Safe 的全部權限執行 ${target} 的程式碼（delegatecall）`,
+			safeRefund: (receiver, amount, price) => `向 ${receiver !== null && receiver !== void 0 ? receiver : "執行者"} 支付 gas 退款：最多 ${amount}，另按每單位 gas ${price} 支付呼叫開銷`,
+			send: (amount, to) => `傳送 ${amount} 到 ${to}`,
+			sendTokenAccount: (amount, tokenAccount, to) => `從代幣帳戶 ${tokenAccount} 傳送 ${amount} 個最小單位到 ${to}`,
+			sendOwnUnusual: (amount, to, path) => `傳送 ${amount} 到非常規路徑 ${path} 上您自己的位址 ${to}`,
+			burn: (amount) => `銷毀 ${amount}：轉入無法花費的輸出，永久遺失`,
+			burnTokenAccount: (amount, account) => `從代幣帳戶 ${account} 銷毀 ${amount}，永久消失`,
+			allow: (spender, amount) => `授權 ${spender} 使用 ${amount}`,
+			unlimited: (asset) => `無限額度的 ${asset}`,
+			revoke: (spender, asset) => `撤銷 ${spender} 對 ${asset} 的授權`,
+			increase: (spender, amount) => `授權 ${spender} 再使用 ${amount}`,
+			decrease: (spender, amount) => `將 ${spender} 的授權額度減少 ${amount}`,
+			takeOnce: (spender, amount) => `授權 ${spender} 一次性轉走 ${amount}`,
+			viaPermit2: " 經 Permit2",
+			viaAllowanceHolder: " 經 AllowanceHolder",
+			receiveMin: (amount, to) => `至少收到 ${amount}，收款位址 ${to}`,
+			receiveMinTokenAccount: (amount, tokenAccount) => `至少收到 ${amount} 個代幣帳戶 ${tokenAccount} 所持代幣的最小單位`,
+			hyperliquidDeposit: (amount, dex, recipient) => `向您的 Hyperliquid ${dex === "perps" ? "永續" : "現貨"}帳戶 ${recipient} 存入 ${amount}`,
+			hyperliquidFee: (amount) => `Circle 手續費最多 ${amount}`,
+			until: (date) => ` 至 ${date}（UTC）`,
+			operatorAllow: (spender, asset) => `授權 ${spender} 轉走 ${asset} 的全部代幣`,
+			operatorRevoke: (spender, asset) => `撤銷 ${spender} 對 ${asset} 全部代幣的授權`,
+			maxFee: (fee) => `最高手續費 ${fee}`,
+			feeUnknown: "手續費未知",
+			networkLine: (label) => `網路：${label}`,
+			unknownEvmChain: (chainId) => `EVM 鏈 ${chainId}`,
+			unverifiedToken: (amount, asset) => `${amount} 個最小單位（未驗證代幣 ${asset}）`,
+			warnings: {
+				"platform-fee": (message) => `Jupiter 收取平台費 ${message}`,
+				"stake-lockup": () => "此質押帳戶已鎖定：鎖定期結束前資金無法轉出",
+				"sighash-single-anyonecanpay": () => "已簽署的輸入只綁定同序號的輸出，交易其餘部分可被更改",
+				"permit2-witness": () => "此許可附帶其他條款（witness）",
+				"delegation-replaced": (message) => message,
+				"token-2022-transfer-fee": (message) => message,
+				"token-2022-extension": (message) => message,
+				"fiat24-internal-account": (message) => `Fiat24 帳戶 #${message} 是僅限發行方的帳戶（首位為 9），不是客戶帳戶——這不是付款給個人`,
+				"fiat24-card-pull": () => "Fiat24 卡片合約可在發行方授權刷卡付款時，隨時在此額度內扣款，無需再詢問您",
+				"fiat24-unlimited-approval": (role) => `危險：無限額度授權允許 Fiat24 ${role === "card" ? "卡片" : "儲值與兌換"}合約轉走您此代幣的全部餘額`,
+				"fiat24-issuer-rate": () => "交易執行時由 Fiat24 設定匯率；沒有保證您會收到的最低金額",
+				"fiat24-exact-out-unbounded": () => "您支付的金額僅以您對 Fiat24 儲值與兌換合約的授權額度為上限",
+				"fiat24-payee-offchain": () => "Fiat24 在鏈下依此收款人選擇收款銀行帳戶；錢包無法核實誰會收到出金",
+				"fiat24-swap-quote": () => "兌換為 USDC 的價格在交易內部決定；您沒有設定滑價上限",
+				"fiat24-account-link": () => "開立帳戶會將此位址與您向 Fiat24 驗證的身分永久綁定",
+				"fiat24-account-move": (message) => `危險：這將轉移 Fiat24 帳戶 ${message} 的控制權——包括其中的資金與已驗證的身分`,
+				"fiat24-account-burn": () => "開立帳戶會按 Fiat24 為此帳號設定的價格銷毀 F24——最多為您對 Fiat24 帳戶合約的 F24 授權額度",
+				"unusual-own-output": () => "轉入非常規路徑上您自己位址的資金可能不會顯示在此錢包中",
+				"unconfirmed-signer-output": (message) => `危險：裝置從未確認 ${message} 背後的金鑰——它可能不屬於您。傳送前，請先在裝置上核對此帳戶的位址`
+			},
+			bridgeLine: (network, amount, to, deadline, refundTo) => `跨鏈到 ${network}：至少收到 ${amount}，收款位址 ${to}；${deadline}（UTC）前未成交則退回 ${refundTo}`,
+			delegateTo: (name, version) => `將此帳戶委託給 ${name} v${version}；該合約可代其執行呼叫`,
+			revokeDelegation: "撤銷此帳戶的合約委託",
+			stakeRole: {
+				staker: "質押",
+				withdrawer: "提取"
+			},
+			stakeAuthority: (account, role, authority) => `將質押帳戶 ${account} 的${role}權限交給 ${authority}`,
+			hlChain: {
+				Mainnet: "Hyperliquid 主網",
+				Testnet: "Hyperliquid 測試網"
+			},
+			hlUsdSend: (amount, destination) => `在 Hyperliquid 上傳送 ${amount} USDC 到 ${destination}`,
+			hlWithdraw: (amount, destination) => `經 Hyperliquid 跨鏈橋從 Hyperliquid 提領 ${amount} USDC 到 ${destination}`,
+			hlWithdrawFee: "Hyperliquid 會收取提領手續費",
+			hlSpotSend: (amount, token, destination) => `在 Hyperliquid 上傳送 ${amount} 代幣 ${token} 到 ${destination}`,
+			hlTokenId: "錢包無法核實代幣名稱，請核對其 id",
+			hlClassTransfer: (amount, toPerp) => toPerp ? `將 ${amount} USDC 從 Hyperliquid 現貨帳戶轉入永續帳戶` : `將 ${amount} USDC 從 Hyperliquid 永續帳戶轉入現貨帳戶`,
+			hlDex: (dex) => dex === "" ? "永續帳戶" : dex === "spot" ? "現貨帳戶" : `DEX ${dex}`,
+			hlSendAsset: (amount, token, sourceDex, destination, destinationDex) => `傳送 ${amount} 代幣 ${token}：從${sourceDex}到 ${destination} 的${destinationDex}`,
+			hlSubAccount: (address) => `來自子帳戶 ${address}`,
+			hlStakeDeposit: (hype) => `將 ${hype} HYPE 從現貨帳戶轉入質押`,
+			hlStakeWithdraw: (hype) => `將 ${hype} HYPE 從質押轉回現貨帳戶，經 Hyperliquid 的 7 天解除質押佇列後到帳`,
+			hlDelegate: (hype, validator) => `將 ${hype} HYPE 委託給驗證者 ${validator}`,
+			hlUndelegate: (hype, validator) => `從驗證者 ${validator} 取消委託 ${hype} HYPE`,
+			hlApproveAgent: (agent, name) => name === void 0 ? `授權代理 ${agent}（未命名）` : `授權代理 ${agent}，名稱「${name}」`,
+			hlAgentExpiry: (date) => `有效期至 ${date}（UTC）`,
+			hlAgentNoExpiry: "名稱中沒有有效期：適用 Hyperliquid 的預設期限",
+			hlAgentHeld: "代理金鑰由本錢包持有",
+			hlAgentNotHeld: "代理金鑰不在本錢包中：持有者可以替此帳戶交易",
+			hlAgentPowers: "該代理無需您確認即可替此帳戶及其子帳戶交易，並在 Hyperliquid 內轉移資金（包括存入金庫）；它不能提領或轉帳給其他帳戶。",
+			hlBuilderFee: (builder, rate) => `允許 builder ${builder} 對每筆訂單收取最多 ${rate} 的費用`,
+			pmOrderTitle: "確認訂單",
+			pmExchange: (name, address) => `Polymarket ${name} ${address}`,
+			pmProxyFunds: (maker) => `資金來自您的 Polymarket 代理錢包 ${maker}`,
+			pmSafeFunds: (maker) => `資金來自您的 Polymarket Safe ${maker}`,
+			pmDepositFunds: (maker) => `資金來自存款錢包 ${maker}；只有其擁有者的簽名才能使此訂單生效`,
+			pmBuyShares: (shares, tokenId) => `買入至少 ${shares} 份結果代幣 ${tokenId}`,
+			pmPayMax: (pusd, price) => `最多支付 ${pusd} pUSD（價格 ${price} pUSD/份）`,
+			pmSellShares: (shares, tokenId) => `賣出 ${shares} 份結果代幣 ${tokenId}`,
+			pmReceiveMin: (pusd, price) => `扣除費用前至少收到 ${pusd} pUSD（價格 ${price} pUSD/份）`,
+			pmFeeSetAtMatch: "交易手續費由 Polymarket 在撮合時設定；此簽名不限制其金額",
+			pmBuilder: (hex) => `Builder 代碼 ${hex}`,
+			pmMetadata: (hex) => `訂單中繼資料 ${hex}`,
+			pmAuthFor: (address) => `為 ${address} 建立或衍生 Polymarket API 憑證`,
+			pmAuthTime: (date) => `時間 ${date}（UTC）`,
+			pmAuthNonce: (nonce) => `憑證序號 ${nonce}`,
+			pmAuthScope: "憑證用於驗證撤單等帳戶請求；每筆訂單仍需您的簽名",
+			pmBatchHeader: (wallet, nonce, deadline) => `Polymarket 存款錢包 ${wallet} 的第 ${nonce} 批呼叫，有效期至 ${deadline}（UTC）`,
+			pmReceiveAt: (amount, to, recipient) => `在 ${to}${recipient === "self" ? "（本錢包）" : recipient === "signer" ? "（您的帳戶）" : ""}收到 ${amount}`,
+			pmRedeemWhole: (system, conditionId) => `贖回您在 Polymarket ${system} 條件市場 ${conditionId} 的結果 0 與結果 1 的全部餘額`,
+			pmRedeemShares: (shares, outcome, system, conditionId) => `贖回 Polymarket ${system} 條件市場 ${conditionId} 結果 ${outcome} 的 ${shares} 份`,
+			pmRedeemPayout: "pUSD 賠付金額由市場的鏈上決議決定，支付到本錢包；此簽名不固定其金額",
+			pmMergeShares: (amount, system, conditionId) => `將 Polymarket ${system} 條件市場 ${conditionId} 的結果 0 與結果 1 各 ${amount} 份合併為 ${amount} pUSD，支付到本錢包`,
+			polymarketFunction: "錢包無法描述此 Polymarket 呼叫：Polymarket 抵押通道、抵押轉接器或 V2 Router 的未知函式或不合規參數",
+			stakeCreate: (account, amount) => `建立質押帳戶 ${account}，存入 ${amount}`,
+			stakeDelegate: (account, validator) => `將質押帳戶 ${account} 委託給驗證者 ${validator}`,
+			stakeDeactivate: (account) => `解除質押 ${account}`,
+			stakeWithdraw: (amount, account, to) => `從 ${account} 提取 ${amount} 到 ${to}`,
+			stakeSplit: (amount, account, to) => `從質押帳戶 ${account} 拆分 ${amount} 到 ${to}`,
+			lidoSubmit: (amount, receive) => `透過 Lido 質押 ${amount}，收到約 ${receive}`,
+			lidoRequest: (amount, owner) => `申請提取 ${amount}，提款憑證 NFT 歸 ${owner}`,
+			lidoClaim: (ids) => `領取 Lido 提款 ${ids}`,
+			tronFreeze: (amount, resource) => `質押 ${amount} 以取得${resource}`,
+			tronUnfreeze: (amount, resource) => `解除質押${resource}的 ${amount}，網路等待期結束後可提取`,
+			tronDelegateResource: (resource, amount, receiver, lock) => `將 ${amount} 質押產生的${resource}代理給 ${receiver}${lock}`,
+			tronLockDefault: "，鎖定預設的 86400 個區塊（約 72 小時）",
+			tronLock: (blocks, hours) => `，鎖定 ${blocks} 個區塊（約 ${hours} 小時）`,
+			tronUndelegateResource: (resource, amount, receiver) => `收回代理給 ${receiver} 的 ${amount} 質押所產生的${resource}`,
+			tronWithdrawUnfrozen: "提取所有等待期已結束的解除質押 TRX",
+			tronCancelUnfreeze: "取消所有未完成的解除質押（重新質押），並提取已到期的部分",
+			tronClaimRewards: "領取投票獎勵到本帳戶",
+			tronVoteHeader: "以下列投票取代本帳戶目前的全部投票：",
+			tronVote: (count, witness) => `為超級代表 ${witness} 投 ${count} 票`,
+			tronTakeover: (addresses) => `帳戶接管：此交易將本帳戶的控制權交給 ${addresses.join("、")}，持有這些金鑰的人可以轉走全部資產。`,
+			tronContract: (name) => `錢包不支援 TRON 合約類型 ${name}，無法顯示它的作用`,
+			tronField: "交易含有錢包無法顯示的欄位",
+			tronPermissionKind: {
+				owner: "擁有者",
+				witness: "見證人",
+				active: "活躍"
+			},
+			tronPermission: (kind, name, threshold, keys, operations) => `${kind}權限「${name}」：門檻 ${threshold}；金鑰 ${keys.map((k) => `${k.address}（權重 ${k.weight}）`).join("、")}${operations === void 0 ? "" : operations.length === 0 ? "；不允許任何交易" : `；允許 ${operations.join("、")}`}`,
+			tronPermissionId: (id) => `以本帳戶的權限 ${id} 簽署`,
+			memoHeading: "備註：",
+			memoData: (hex) => `備註資料 ${hex}`,
+			memoLength: (n) => `備註 ${n} 位元組`,
+			tronExpires: (datetime) => `${datetime}（UTC）後失效`,
+			tronFeeLimit: (fee) => `能量費上限 ${fee}；另可能扣除頻寬費`,
+			tronBandwidthFee: "可能扣除頻寬費或帳戶啟用費",
+			tronResource: {
+				bandwidth: "頻寬",
+				energy: "能量",
+				"tron-power": "TRON Power"
+			},
+			authAnyone: "任何持有此簽名的人都可以提交這筆轉帳",
+			authOnlyRecipient: (to) => `只有 ${to} 可以提交這筆轉帳`,
+			authWindow: (after, before) => after !== void 0 && before !== void 0 ? `${after} 之後、${before} 之前有效（UTC）` : before === void 0 ? after === void 0 ? "無到期時間" : `${after} 之後有效（UTC），無到期時間` : `${before} 之前有效（UTC）`,
+			authCancel: (nonce) => `取消未使用的轉帳授權 ${nonce}；不轉移資金`,
+			morphoGrant: (x) => `允許 ${x} 管理您在 Morpho 的部位：它可以提走您存入的資產和抵押品，並以您的抵押品借款，資金可轉到任何位址`,
+			morphoRevoke: (x) => `撤銷 ${x} 管理您 Morpho 部位的權限`,
+			aaveCredit: (x, amount) => `允許 ${x} 以您的 Aave 信用借入最多 ${amount}：債務由您承擔，以您的抵押品擔保`,
+			aaveRevoke: (x, asset) => `撤銷 ${x} 在 Aave 借入 ${asset} 的額度`,
+			authorityUnverified: (c) => `錢包不認得合約 ${c}；它可能授予其他權限`,
+			snapshotAlias: (x) => `允許 ${x} 以您的身分在 Snapshot 投票、發起提案和執行其他操作`,
+			signatureDeadline: (date) => `此簽名在 ${date}（UTC）前可被使用`,
+			fcAddKey: (key, fid) => `向您的 Farcaster 帳戶新增簽署金鑰 ${key}（應用程式 fid ${fid} 請求）；在您移除前，它可以用您的身分發文、按讚和追蹤`,
+			fcKeyRequest: (fid, key) => `以應用程式 fid ${fid} 的身分為 Farcaster 使用者請求簽署金鑰 ${key}`,
+			fiat24SendToAccount: (amount, account) => `傳送 ${amount} 到 Fiat24 帳戶 #${account}（收款人是交易執行時該帳戶的持有者）`,
+			fiat24Spender: {
+				card: "（Fiat24 卡片）",
+				deposit: "（Fiat24 儲值與兌換）"
+			},
+			fiat24Function: "錢包無法描述此 Fiat24 呼叫：Fiat24 合約的未知函式，或傳送到其他合約或網路的 Fiat24 函式",
+			fiat24ReceiveAtRate: (symbol) => `按交易執行時 Fiat24 設定的匯率收到 ${symbol}——沒有最低金額`,
+			fiat24ExactOut: (amount, pay) => `收到 ${amount}；按 Fiat24 設定的匯率支付 ${pay}`,
+			fiat24Payout: (amount) => `以銀行轉帳出金 ${amount} 給 Fiat24 收款人`,
+			fiat24PayoutPayee: (payee) => `Fiat24 收款人 ${payee}`,
+			fiat24PayoutPurpose: (purposeId) => `用途 ${purposeId}`,
+			fiat24PayoutReference: (ref) => `Fiat24 參考 ${ref}`,
+			fiat24OpenAccount: (account) => `為此位址開立 Fiat24 帳戶 #${account}`,
+			fiat24Grant: "這是一則 Fiat24 帳戶存取授權：到期前，任何持有此簽名的人都能讀取您的資料和卡片資訊，並修改卡片、收款人和您的電子郵件。錢包只簽署自行建構的 Fiat24 授權。",
+			fiat24SessionTitle: "授權存取 Fiat24 帳戶",
+			fiat24SessionBearer: (date) => `對簽署位址的 Fiat24 帳戶的持有人授權，有效期至 ${date}（UTC）`,
+			fiat24SessionPower: "在此之前，持有者能讀取您的 Fiat24 資料、聯絡資訊和卡片資訊，並建立或修改卡片、收款人和您的電子郵件——也就是卡片一次性密碼的送達管道",
+			fiat24SessionSigns: (message) => `簽署訊息：${message}`,
+			clearApproval: (asset, id) => `清除 ${asset} #${id} 的單一授權`,
+			delegateRevoked: (account) => `撤銷代幣帳戶 ${account} 的代理授權`
+		},
+		spark: {
+			titles: {
+				transfer: "確認 Spark 轉帳",
+				lightning: "確認閃電付款",
+				exit: "確認提取到鏈上",
+				onchain: "確認鏈上傳送",
+				token: "確認代幣轉帳"
+			},
+			send: (sats, to) => `傳送 ${sats} sats 到 ${to}`,
+			pay: (sats, hash) => `支付 ${sats} sats，付款雜湊 ${hash}`,
+			payOpen: (hash) => `支付閃電發票，付款雜湊 ${hash}`,
+			withdraw: (sats, address) => `提取 ${sats} sats 到 ${address}`,
+			maxFee: (maxFee) => `最高手續費 ${maxFee} sats`,
+			sendToken: (amount, token, to) => `傳送 ${amount} 個代幣 ${token} 到 ${to}`
+		},
+		device: {
+			clear: "裝置將完整顯示請求內容，請在裝置上核對",
+			blind: "裝置無法完整顯示此請求，屬於盲簽"
+		},
+		cardText: {
+			opName: {
+				status: "卡片狀態",
+				add: "新增卡片",
+				accounts: "讀取帳戶",
+				health: "卡片檢查",
+				"change-access": "變更存取碼",
+				erase: "清除卡片",
+				create: "建立卡片錢包",
+				transfer: "寫入卡片錢包",
+				reseal: "重設存取碼",
+				sign: "簽署"
+			},
+			tapRetry: (name) => `${name} — 再次感應卡片以繼續`,
+			tapRetryCard: (name, card) => `${name} — 再次感應卡片 ${card} 以繼續`,
+			tapHold: (name) => `${name} — 將 qntx 卡片靠近讀卡機`,
+			tapHoldCard: (name, card) => `${name} — 將卡片 ${card} 靠近讀卡機`,
+			accessCode: "輸入這張卡片的存取碼",
+			accessCodeCard: (card) => `輸入卡片 ${card} 的存取碼`,
+			lastAttempt: (base) => `${base} — 最後一次機會，輸入錯誤會清除這張卡片`,
+			attemptsLeft: (base, remaining) => `${base} — 還剩 ${remaining} 次`,
+			newAccessCode: "設定新的存取碼（8–64 個可列印字元；6–7 個需要再次輸入確認）",
+			confirmShort: "存取碼較短 — 再次輸入以確認",
+			confirmAgain: "再次輸入新的存取碼",
+			shortId: "輸入卡片上印的短 ID",
+			signAny: "感應一張 qntx 卡片以簽署",
+			signCard: (card) => `感應卡片 ${card} 以簽署`,
+			tampered: "有人曾在別處對這張卡片嘗試存取碼"
+		},
+		hyperliquidAgent: {
+			title: "核准 Hyperliquid 代理",
+			agent: (name, scope) => `Hyperliquid 交易代理「${name}」（${scope}）`,
+			validUntil: (day) => `有效期至 ${day}`,
+			budget: (notional) => `買入預算：${notional}（買單價格 × 數量之和，以各市場的報價幣計）`,
+			leverage: (max) => `最大槓桿：${max}x`,
+			capPerp: "最大數量，買與賣——永續：",
+			capSpot: "最大數量，買與賣——現貨：",
+			sells: "賣單可能以交易所接受的任何價格成交",
+			remaining: (left) => `剩餘買入預算：${left}`
+		}
+	};
+	// packages/wallet-kernel/src/prompts.ts
+	/** Every locale the kernel ships a prompt table for — adding one entry is the whole wiring. */
+	var PROMPT_LOCALES = [
+		"en",
+		"zh-Hans",
+		"zh-Hant",
+		"ja",
+		"ko",
+		"es"
+	];
+	var PROMPT_TABLES = {
+		en,
+		"zh-Hans": zhHans,
+		"zh-Hant": zhHant,
+		ja,
+		ko,
+		es
+	};
+	function promptLocale(tag) {
+		var _PROMPT_LOCALES$find;
+		const [language = "", ...subtags] = tag.toLowerCase().split("-");
+		let candidate;
+		if (language === "zh") {
+			const script = subtags.find((s) => /^[a-z]{4}$/.test(s));
+			if (script === void 0) {
+				const region = subtags.find((s) => /^[a-z]{2}$/.test(s) || /^[0-9]{3}$/.test(s));
+				candidate = region === "tw" || region === "hk" || region === "mo" ? "zh-Hant" : "zh-Hans";
+			} else candidate = script === "hans" ? "zh-Hans" : script === "hant" ? "zh-Hant" : "en";
+		} else candidate = PROMPT_LOCALES.includes(language) ? language : "en";
+		return (_PROMPT_LOCALES$find = PROMPT_LOCALES.find((locale) => locale === candidate)) !== null && _PROMPT_LOCALES$find !== void 0 ? _PROMPT_LOCALES$find : "en";
+	}
+	function corePrompt(locale, kind) {
+		return PROMPT_TABLES[locale].core[kind];
+	}
+	function cardPrompt(locale, kind, cards) {
+		return PROMPT_TABLES[locale].card[kind](cards.join(", "));
+	}
+	/** The display name of a hardware device kind — the user-facing word in device prompts. */
+	var HARDWARE_DEVICE_NAME = {
+		keystone: "Keystone",
+		ledger: "Ledger",
+		onekey: "OneKey"
+	};
+	function hardwarePrompt(locale, kind, device, groupIndex = 0) {
+		return PROMPT_TABLES[locale].hardware[kind](HARDWARE_DEVICE_NAME[device], groupIndex);
+	}
+	/** A prompt thunk for a card operation — locale and the card list resolve only when it runs. */
+	var cardPromptFor = (keystore, kind, cards) => () => {
+		var _keystore$locale;
+		return cardPrompt(promptLocale((_keystore$locale = keystore === null || keystore === void 0 ? void 0 : keystore.locale) !== null && _keystore$locale !== void 0 ? _keystore$locale : "en"), kind, cards());
+	};
+	function exportAccountText(locale) {
+		return PROMPT_TABLES[locale].exportAccount;
+	}
+	/**
+	* The secure-input labels of the kernel's backup-password ceremony: enable asks for the new
+	* password, then a repeat; a mismatch or a too-short entry is re-asked with the reason in the
+	* title; restore asks once.
+	*/
 	function backupPasswordLabel(locale, kind) {
-		return BACKUP_PASSWORD_LABELS[locale][kind];
+		return PROMPT_TABLES[locale].backupPassword[kind];
 	}
 	/**
 	* The display name of a backup protection credential, chosen by the kernel so password managers
 	* list it apart from the user's wallet passkeys (the RP and app name are shown next to it).
 	*/
 	function backupCredentialName(locale) {
-		return BACKUP_CREDENTIAL_NAME[locale];
+		return PROMPT_TABLES[locale].backupCredentialName;
 	}
-	var BACKUP_CREDENTIAL_NAME = {
-		"zh-Hans": "云备份密钥",
-		en: "Cloud backup key"
-	};
-	var SESSION_APPROVAL_CODE = {
-		"zh-Hans": (code) => `在下方输入 ${code} 以批准以上限额`,
-		en: (code) => `Type ${code} below to approve these limits`
-	};
 	/**
 	* The last line of a `session-approval` label — always last, so a clipped label drops the code line
 	* first and a submitted code proves the lines above it were on screen.
 	*/
 	function sessionApprovalCode(locale, code) {
-		return SESSION_APPROVAL_CODE[locale](code);
+		return PROMPT_TABLES[locale].sessionApprovalCode(code);
 	}
 	/** A prompt thunk for a core operation — the keystore locale is read only when it runs. */
 	var corePromptFor = (keystore, kind) => () => {
@@ -14168,7 +16486,8 @@
 		return parse$1(text);
 	}
 	new Uint8Array([255, ...utf8Encode$2("solana offchain")]);
-	// packages/wallet-chains/dist/src-CHB_z45M.mjs
+	// packages/wallet-chains/dist/src-CNtNXB4P.mjs
+	init_utils$2();
 	init_defineProperty();
 	/**
 	* GENERATED FILE — do not edit. Produced by packages/wallet-chains/scripts/unicode-tables.ts from
@@ -14412,6 +16731,27 @@
 			omitted
 		};
 	}
+	var memoUtf8 = new TextDecoder("utf-8", {
+		fatal: true,
+		ignoreBOM: true
+	});
+	/**
+	* Memo bytes for the prompt: UTF-8 text without hidden characters shows as text, anything else as
+	* hex — the same rule on TRON (`raw_data.data`) and Solana (SPL Memo).
+	*/
+	var memoDisplay = (memo) => {
+		try {
+			const text = memoUtf8.decode(memo);
+			if (!hasHiddenCharacters(text)) return {
+				kind: "text",
+				text
+			};
+		} catch (_unused) {}
+		return {
+			kind: "bytes",
+			hex: `0x${bytesToHex$5(memo)}`
+		};
+	};
 	var PREAMBLE = " wants you to sign in with your ";
 	var CLAIM$1 = new RegExp("^(?:(?<scheme>[A-Za-z][A-Za-z0-9+.-]*):\\/\\/)?(?<domain>.*?) wants you to sign in with your (?:Ethereum|Solana) account:$", "");
 	var claims = (text) => text.split("\n").flatMap((line) => {
@@ -14473,13 +16813,22 @@
 				status: "valid",
 				fields: parseValid(text, family)
 			};
-		} catch (_unused) {
+		} catch (_unused2) {
 			return text.includes(PREAMBLE) ? {
 				status: "malformed",
 				claims: claims(text)
 			} : void 0;
 		}
 	}
+	var ChainError = class extends Error {
+		constructor(code, message) {
+			super(message);
+			_defineProperty(this, "code", void 0);
+			this.name = "ChainError";
+			this.code = code;
+		}
+	};
+	new TextEncoder();
 	/**
 	* @qntx/wallet-chains — shared chain semantics for the wallet.
 	* Types here are wire-safe: values crossing the main↔kernel protocol are
@@ -14491,7 +16840,7 @@
 		fatal: true,
 		ignoreBOM: true
 	});
-	var utf8Encode$1 = new TextEncoder();
+	var utf8Encode = new TextEncoder();
 	var bytesContent = (bytes) => ({
 		kind: "bytes",
 		hex: `0x${[...bytes].map((b) => b.toString(16).padStart(2, "0")).join("")}`
@@ -14505,7 +16854,7 @@
 		let text;
 		try {
 			text = utf8$7.decode(bytes);
-		} catch (_unused2) {
+		} catch (_unused3) {
 			return bytesContent(bytes);
 		}
 		const signIn = parseSignIn(text, family);
@@ -14535,7 +16884,7 @@
 	* rendering shows the encoding, not the bytes it encodes.
 	*/
 	var messageTextHazard = (text) => {
-		if (utf8Encode$1.encode(text).length === 32) return "digest-length";
+		if (utf8Encode.encode(text).length === 32) return "digest-length";
 		if (hasHiddenCharacters(text)) return "hidden-characters";
 		if (isEncodedBytes(text)) return "encoded-bytes";
 	};
@@ -14545,15 +16894,7 @@
 	* "text" }` themselves the same verdict.
 	*/
 	var messageBlindReason = (message) => message.kind === "bytes" ? "message-bytes" : message.kind === "text" && messageTextHazard(message.text) !== void 0 ? "message-bytes" : void 0;
-	var ChainError = class extends Error {
-		constructor(code, message) {
-			super(message);
-			_defineProperty(this, "code", void 0);
-			this.name = "ChainError";
-			this.code = code;
-		}
-	};
-	// packages/wallet-chains/dist/account-ref-BFTeEyHt.mjs
+	// packages/wallet-chains/dist/account-ref-DkqCxFhZ.mjs
 	var isRecord$4 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 	var isAccountRef = (value) => {
 		if (!isRecord$4(value) || typeof value["kind"] !== "string") return false;
@@ -14571,7 +16912,7 @@
 			account
 		};
 	};
-	// packages/wallet-chains/dist/assets-sg2_Z3nZ.mjs
+	// packages/wallet-chains/dist/assets-BJGNB0a7.mjs
 	var USDC$1 = Object.freeze({
 		symbol: "USDC",
 		decimals: 6,
@@ -14633,6 +16974,16 @@
 		}),
 		"137": Object.freeze({
 			"0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359": USDC$1,
+			"0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174": Object.freeze({
+				symbol: "USDC.e",
+				decimals: 6,
+				name: "USD Coin (PoS bridged)"
+			}),
+			"0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB": Object.freeze({
+				symbol: "pUSD",
+				decimals: 6,
+				name: "Polymarket USD"
+			}),
 			"0x0d500B1d8E8eF31E21C99d1Db9A6444d3ADf1270": Object.freeze({
 				symbol: "WPOL",
 				decimals: 18,
@@ -19497,7 +21848,7 @@
 	function validateReference(type) {
 		if (type === "address" || type === "bool" || type === "string" || type.startsWith("bytes") || type.startsWith("uint") || type.startsWith("int")) throw new InvalidStructTypeError({ type });
 	}
-	// packages/wallet-chains/dist/typed-data-CCUwQ1nt.mjs
+	// packages/wallet-chains/dist/typed-data-BiRMHU4D.mjs
 	init_utils$2();
 	init_secp256k1();
 	init_sha2();
@@ -19974,7 +22325,7 @@
 		if (!Number.isSafeInteger(numeric) || numeric < 0) throw new ChainError("invalid-typed-data", "typed-data domain.chainId is malformed");
 		return numeric;
 	};
-	// packages/wallet-chains/dist/token-call-DelBGfaL.mjs
+	// packages/wallet-chains/dist/token-call-C4PG61LU.mjs
 	init_utils$2();
 	init_objectSpread2();
 	var MAX_UINT256 = 2n ** 256n - 1n;
@@ -20672,12 +23023,12 @@
 	function assertHex$2(data) {
 		if (!/^0x[0-9a-fA-F]*$/.test(data)) throw new ChainError("invalid-request", "call data is not 0x-prefixed hex");
 	}
-	var argAddress$4 = (args, index) => {
+	var argAddress$5 = (args, index) => {
 		const value = args[index];
 		if (typeof value !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(value)) throw new ChainError("invalid-request", "decoded argument is not an address");
 		return checksumEvmAddress(value);
 	};
-	var argUint$4 = (args, index) => {
+	var argUint$5 = (args, index) => {
 		const value = args[index];
 		if (typeof value !== "bigint") throw new ChainError("invalid-request", "decoded argument is not a uint256");
 		return value;
@@ -20687,7 +23038,7 @@
 	* reproduces the input byte-for-byte). Returns undefined on selector mismatch, decode failure or a
 	* non-canonical encoding — the caller falls through to the next candidate or the opaque class.
 	*/
-	var tryCall$6 = (fn, data) => {
+	var tryCall$7 = (fn, data) => {
 		const selector = getSelector(fn);
 		if (!data.toLowerCase().startsWith(selector)) return;
 		try {
@@ -20742,9 +23093,9 @@
 	* safeTransferFrom forms, then ERC-1155 single and batch. `token` is the callee, `data` 0x hex.
 	*/
 	var decodeTokenCall = (token, data, chainId, table) => {
-		const transferArgs = tryCall$6(ERC20_TRANSFER, data);
+		const transferArgs = tryCall$7(ERC20_TRANSFER, data);
 		if (transferArgs !== void 0) {
-			const { flows, verified } = tokenFlow$1(token, argAddress$4(transferArgs, 0), argUint$4(transferArgs, 1), chainId, table);
+			const { flows, verified } = tokenFlow$1(token, argAddress$5(transferArgs, 0), argUint$5(transferArgs, 1), chainId, table);
 			return {
 				summary: "transfer",
 				outflows: flows,
@@ -20757,10 +23108,10 @@
 			[ERC20_INCREASE, "increase"],
 			[ERC20_DECREASE, "decrease"]
 		]) {
-			const args = tryCall$6(fn, data);
+			const args = tryCall$7(fn, data);
 			if (args !== void 0) {
-				const spender = argAddress$4(args, 0);
-				const amount = argUint$4(args, 1);
+				const spender = argAddress$5(args, 0);
+				const amount = argUint$5(args, 1);
 				if (change === "set" && spender === ZERO_ADDRESS$3) return {
 					summary: "approve",
 					outflows: [],
@@ -20780,23 +23131,23 @@
 				};
 			}
 		}
-		const operatorArgs = tryCall$6(SET_APPROVAL_FOR_ALL, data);
+		const operatorArgs = tryCall$7(SET_APPROVAL_FOR_ALL, data);
 		if (operatorArgs !== void 0) return {
 			summary: "approve",
 			outflows: [],
 			approvals: [{
 				kind: "operator",
 				asset: token,
-				spender: argAddress$4(operatorArgs, 0),
+				spender: argAddress$5(operatorArgs, 0),
 				approved: argBool(operatorArgs, 1),
 				verified: false
 			}],
 			verifiability: "partial"
 		};
-		const transferFromArgs = tryCall$6(ERC721_TRANSFER_FROM, data);
+		const transferFromArgs = tryCall$7(ERC721_TRANSFER_FROM, data);
 		if (transferFromArgs !== void 0) {
-			const to = argAddress$4(transferFromArgs, 1);
-			const id = argUint$4(transferFromArgs, 2);
+			const to = argAddress$5(transferFromArgs, 1);
+			const id = argUint$5(transferFromArgs, 2);
 			if (lookupEvmToken(table, chainId, token) !== void 0) return {
 				summary: "transfer",
 				outflows: tokenFlow$1(token, to, id, chainId, table).flows,
@@ -20811,32 +23162,32 @@
 			};
 		}
 		for (const fn of [ERC721_SAFE_FROM, ERC721_SAFE_FROM_DATA]) {
-			const args = tryCall$6(fn, data);
+			const args = tryCall$7(fn, data);
 			if (args !== void 0) return {
 				summary: "transfer",
-				outflows: nftFlow(token, argAddress$4(args, 1), argUint$4(args, 2)),
+				outflows: nftFlow(token, argAddress$5(args, 1), argUint$5(args, 2)),
 				approvals: [],
 				verifiability: "partial"
 			};
 		}
-		const erc1155Args = tryCall$6(ERC1155_SAFE_FROM, data);
+		const erc1155Args = tryCall$7(ERC1155_SAFE_FROM, data);
 		if (erc1155Args !== void 0) return {
 			summary: "transfer",
-			outflows: nftFlow(token, argAddress$4(erc1155Args, 1), argUint$4(erc1155Args, 2), argUint$4(erc1155Args, 3)),
+			outflows: nftFlow(token, argAddress$5(erc1155Args, 1), argUint$5(erc1155Args, 2), argUint$5(erc1155Args, 3)),
 			approvals: [],
 			verifiability: "partial"
 		};
-		const batchArgs = tryCall$6(ERC1155_SAFE_BATCH_FROM, data);
+		const batchArgs = tryCall$7(ERC1155_SAFE_BATCH_FROM, data);
 		if (batchArgs !== void 0) {
 			const ids = argList$2(batchArgs, 2);
 			const values = argList$2(batchArgs, 3);
 			if (ids.length > 0 && ids.length === values.length) {
-				const to = argAddress$4(batchArgs, 1);
+				const to = argAddress$5(batchArgs, 1);
 				return {
 					summary: "transfer",
 					outflows: ids.flatMap((id, i) => {
 						var _values$i;
-						return nftFlow(token, to, argUint$4([id], 0), argUint$4([(_values$i = values[i]) !== null && _values$i !== void 0 ? _values$i : 0n], 0));
+						return nftFlow(token, to, argUint$5([id], 0), argUint$5([(_values$i = values[i]) !== null && _values$i !== void 0 ? _values$i : 0n], 0));
 					}),
 					approvals: [],
 					verifiability: "partial"
@@ -20844,7 +23195,7 @@
 			}
 		}
 	};
-	// packages/wallet-chains/dist/tasks-7AFv3PQn.mjs
+	// packages/wallet-chains/dist/tasks-C1UiayKd.mjs
 	init_secp256k1();
 	/**
 	* Signing tasks — the serialisable middle of the `plan → backend → assemble` split. A plan is plain
@@ -22862,7 +25213,7 @@
 			...signature ? toTuple$1(signature) : []
 		]));
 	}
-	// packages/wallet-chains/dist/assemble-C4h9O7lo.mjs
+	// packages/wallet-chains/dist/assemble-BTqpPmxQ.mjs
 	init_utils$2();
 	init_objectSpread2();
 	/**
@@ -22963,7 +25314,7 @@
 		return address === "0xe2e3B88B9893e18D0867c08f9cA93f8aB5935b14".toLowerCase() ? "card" : address === "0x4582f67698843Dfb6A9F195C0dDee05B0A8C973F".toLowerCase() ? "deposit" : void 0;
 	};
 	/** Canonical-encoding decode like `tryCall` in decode.ts — undefined on any mismatch. */
-	var tryCall$5 = (fn, data) => {
+	var tryCall$6 = (fn, data) => {
 		const selector = getSelector(fn);
 		if (!data.toLowerCase().startsWith(selector)) return;
 		try {
@@ -22975,12 +25326,12 @@
 			return;
 		}
 	};
-	var argUint$3 = (args, index) => {
+	var argUint$4 = (args, index) => {
 		const value = args[index];
 		if (typeof value !== "bigint") throw new ChainError("invalid-request", "decoded argument is not a uint256");
 		return value;
 	};
-	var argAddress$3 = (args, index) => {
+	var argAddress$4 = (args, index) => {
 		const value = args[index];
 		if (typeof value !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(value)) throw new ChainError("invalid-request", "decoded argument is not an address");
 		return checksumEvmAddress(value);
@@ -22990,9 +25341,9 @@
 		if (typeof value !== "string") throw new ChainError("invalid-request", "decoded argument is not a string");
 		return value;
 	};
-	var runCases = (cases, call) => {
+	var runCases$1 = (cases, call) => {
 		for (const c of cases) {
-			const args = tryCall$5(c.fn, call.data);
+			const args = tryCall$6(c.fn, call.data);
 			if (args === void 0) continue;
 			if (c.payable === true ? call.value === 0n : call.value > 0n) return "claimed";
 			const decoded = c.run(args, call);
@@ -23041,7 +25392,7 @@
 		const contactId = argString(args, 1);
 		return {
 			summary: "payout",
-			outflows: [cashFlow(token, argUint$3(args, 0), chainId, table, { payee: contactId })],
+			outflows: [cashFlow(token, argUint$4(args, 0), chainId, table, { payee: contactId })],
 			warnings: [{
 				kind: "fiat24-payee-offchain",
 				message: ""
@@ -23051,8 +25402,8 @@
 	};
 	/** Both exchange sides need two different cash tokens — anything else is a near miss. */
 	var exchangePair = (args) => {
-		const input = cashToken(argAddress$3(args, 0));
-		const output = cashToken(argAddress$3(args, 1));
+		const input = cashToken(argAddress$4(args, 0));
+		const output = cashToken(argAddress$4(args, 1));
 		return input === void 0 || output === void 0 || input.address === output.address ? void 0 : {
 			input,
 			output
@@ -23065,7 +25416,7 @@
 			summary: "swap",
 			outflows: [{
 				to: FIAT24_DEPOSIT,
-				amount: tokenAmount$2(pair.input.address, argUint$3(args, 2), chainId, table),
+				amount: tokenAmount$2(pair.input.address, argUint$4(args, 2), chainId, table),
 				verified: true
 			}],
 			warnings: [{
@@ -23096,7 +25447,7 @@
 				kind: "exchange",
 				side: "exact-out",
 				pay: fiat24Token(pair.input),
-				receive: tokenAmount$2(pair.output.address, argUint$3(args, 2), chainId, table)
+				receive: tokenAmount$2(pair.output.address, argUint$4(args, 2), chainId, table)
 			}
 		};
 	};
@@ -23117,10 +25468,10 @@
 		}
 	});
 	var topUpToken = (args, swapsInTx, chainId, table) => {
-		const input = argAddress$3(args, 0);
-		const output = cashToken(argAddress$3(args, 1));
+		const input = argAddress$4(args, 0);
+		const output = cashToken(argAddress$4(args, 1));
 		if (output === void 0) return "claimed";
-		return topUp([topUpFlow(input, argUint$3(args, 2), chainId, table)], output, swapsInTx(input));
+		return topUp([topUpFlow(input, argUint$4(args, 2), chainId, table)], output, swapsInTx(input));
 	};
 	/** Minting an account permanently links the address to the identity Fiat24 verifies. */
 	var openAccount = (id, outflows, burn) => ({
@@ -23139,8 +25490,8 @@
 		}, burn === void 0 ? {} : { burn })
 	});
 	var moveAccount = (args) => {
-		const to = argAddress$3(args, 1);
-		const id = argUint$3(args, 2);
+		const to = argAddress$4(args, 1);
+		const id = argUint$4(args, 2);
 		return {
 			summary: "transfer",
 			outflows: [{
@@ -23160,14 +25511,14 @@
 		};
 	};
 	var decodeFiat24Token = (token, call, chainId, table) => {
-		const hit = runCases([
+		const hit = runCases$1([
 			{
 				fn: TRANSFER_BY_ACCOUNT_ID,
 				run: (args) => {
-					const account = argUint$3(args, 0);
+					const account = argUint$4(args, 0);
 					return {
 						summary: "transfer",
-						outflows: [cashFlow(token, argUint$3(args, 1), chainId, table, { account: account.toString(10) })],
+						outflows: [cashFlow(token, argUint$4(args, 1), chainId, table, { account: account.toString(10) })],
 						warnings: isInternalAccount(account) ? [{
 							kind: "fiat24-internal-account",
 							message: account.toString(10)
@@ -23187,7 +25538,7 @@
 				run: (args) => payout(token, args, (contactId) => ({
 					kind: "payout",
 					contactId,
-					purposeId: argUint$3(args, 2).toString(10),
+					purposeId: argUint$4(args, 2).toString(10),
 					ref: argString(args, 3)
 				}), chainId, table)
 			}
@@ -23198,7 +25549,7 @@
 	};
 	var decodeFiat24Deposit = (call, chainId, table) => {
 		var _runCases;
-		return (_runCases = runCases([
+		return (_runCases = runCases$1([
 			{
 				fn: MONEY_EXCHANGE_EXACT_IN,
 				run: (args) => exchangeIn(args, chainId, table)
@@ -23215,7 +25566,7 @@
 				fn: DEPOSIT_ETH,
 				payable: true,
 				run: (args, call) => {
-					const output = cashToken(argAddress$3(args, 0));
+					const output = cashToken(argAddress$4(args, 0));
 					return output === void 0 ? "claimed" : topUp([ethFlow("0x4582f67698843Dfb6A9F195C0dDee05B0A8C973F", call.value)], output, true);
 				}
 			},
@@ -23227,15 +25578,15 @@
 	};
 	var decodeFiat24Account = (call) => {
 		var _runCases2;
-		return (_runCases2 = runCases([
+		return (_runCases2 = runCases$1([
 			{
 				fn: MINT_BY_CLIENT,
-				run: (args) => openAccount(argUint$3(args, 0), [], F24_BURN)
+				run: (args) => openAccount(argUint$4(args, 0), [], F24_BURN)
 			},
 			{
 				fn: MINT_BY_CLIENT_WITH_ETH,
 				payable: true,
-				run: (args, call) => openAccount(argUint$3(args, 0), [ethFlow("0x133CAEecA096cA54889db71956c7f75862Ead7A0", call.value)])
+				run: (args, call) => openAccount(argUint$4(args, 0), [ethFlow("0x133CAEecA096cA54889db71956c7f75862Ead7A0", call.value)])
 			},
 			{
 				fn: ACCOUNT_SAFE_TRANSFER_DATA,
@@ -23667,7 +26018,7 @@
 		}) }) }) });
 		return decorate(intent);
 	};
-	// packages/wallet-chains/dist/families-BlgplKAJ.mjs
+	// packages/wallet-chains/dist/families-DEgWYBem.mjs
 	var RECOGNISED_FAMILIES = [
 		{
 			family: "Hyperliquid L1",
@@ -23725,6 +26076,14 @@
 				prefixes: ["I agree to access my profile.", "I agree to access my Fiat24 profile."]
 			},
 			nearMiss: "fiat24-session-grant"
+		},
+		{
+			family: "Polymarket collateral and positions",
+			claim: {
+				surface: "evm.call",
+				callee: "polymarket"
+			},
+			nearMiss: "polymarket-function"
 		},
 		{
 			family: "built-in token",
@@ -26409,7 +28768,7 @@ zoo`.split("\n"));
 	var DEPOSIT$1 = from$2("function deposit(bytes32 depositor, bytes32 recipient, bytes32 inputToken, bytes32 outputToken, uint256 inputAmount, uint256 outputAmount, uint256 destinationChainId, bytes32 exclusiveRelayer, uint32 quoteTimestamp, uint32 fillDeadline, uint32 exclusivityParameter, bytes message)");
 	var DEPOSIT_V3 = from$2("function depositV3(address depositor, address recipient, address inputToken, address outputToken, uint256 inputAmount, uint256 outputAmount, uint256 destinationChainId, address exclusiveRelayer, uint32 quoteTimestamp, uint32 fillDeadline, uint32 exclusivityDeadline, bytes message)");
 	/** Canonical-encoding decode like `tryCall` in decode.ts — undefined on any mismatch. */
-	var tryCall$4 = (fn, data) => {
+	var tryCall$5 = (fn, data) => {
 		const selector = getSelector(fn);
 		if (!data.toLowerCase().startsWith(selector)) return;
 		try {
@@ -26440,11 +28799,11 @@ zoo`.split("\n"));
 			symbol: meta.symbol
 		};
 	};
-	var argUint$2 = (args, index) => {
+	var argUint$3 = (args, index) => {
 		const v = args[index];
 		return typeof v === "bigint" ? v : typeof v === "number" ? BigInt(v) : void 0;
 	};
-	var argAddress$2 = (args, index) => {
+	var argAddress$3 = (args, index) => {
 		const v = args[index];
 		return typeof v === "string" && /^0x[0-9a-fA-F]{40}$/.test(v) ? checksumEvmAddress(v) : void 0;
 	};
@@ -26458,8 +28817,8 @@ zoo`.split("\n"));
 		var _ref, _ACROSS_WRAPPED_NATIV;
 		const pool = ACROSS_SPOKEPOOLS[chainId];
 		if (pool === void 0 || call.to === void 0 || call.to.toLowerCase() !== pool.toLowerCase()) return;
-		const v4 = tryCall$4(DEPOSIT$1, call.data);
-		const v3 = v4 === void 0 ? tryCall$4(DEPOSIT_V3, call.data) : void 0;
+		const v4 = tryCall$5(DEPOSIT$1, call.data);
+		const v3 = v4 === void 0 ? tryCall$5(DEPOSIT_V3, call.data) : void 0;
 		if (v4 === void 0 && v3 === void 0) return;
 		const args = (_ref = v4 !== null && v4 !== void 0 ? v4 : v3) !== null && _ref !== void 0 ? _ref : [];
 		const [depositor, recipient, inputToken, outputToken] = [
@@ -26467,12 +28826,12 @@ zoo`.split("\n"));
 			1,
 			2,
 			3
-		].map((i) => v4 === void 0 ? argAddress$2(args, i) : paddedAddress$1(args[i]));
+		].map((i) => v4 === void 0 ? argAddress$3(args, i) : paddedAddress$1(args[i]));
 		if (depositor === void 0 || recipient === void 0 || inputToken === void 0 || outputToken === void 0) return;
-		const inputAmount = argUint$2(args, 4);
-		const outputAmount = argUint$2(args, 5);
-		const destinationChainId = argUint$2(args, 6);
-		const fillDeadline = argUint$2(args, 9);
+		const inputAmount = argUint$3(args, 4);
+		const outputAmount = argUint$3(args, 5);
+		const destinationChainId = argUint$3(args, 6);
+		const fillDeadline = argUint$3(args, 9);
 		const message = args.at(11);
 		if (inputAmount === void 0 || outputAmount === void 0 || destinationChainId === void 0 || fillDeadline === void 0 || message !== "0x") return;
 		const native = call.value > 0n && inputToken.toLowerCase() === ((_ACROSS_WRAPPED_NATIV = ACROSS_WRAPPED_NATIVE[chainId]) !== null && _ACROSS_WRAPPED_NATIV !== void 0 ? _ACROSS_WRAPPED_NATIV : "").toLowerCase();
@@ -26798,7 +29157,7 @@ zoo`.split("\n"));
 		};
 	}
 	var MAX_UINT256$1 = 2n ** 256n - 1n;
-	var ZERO_BYTES32 = `0x${"0".repeat(64)}`;
+	var ZERO_BYTES32$1 = `0x${"0".repeat(64)}`;
 	var EXCHANGES = [
 		{
 			chainId: 137,
@@ -26837,7 +29196,7 @@ zoo`.split("\n"));
 		}
 	];
 	var PUSD = "0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB";
-	var DECIMALS = 6;
+	var DECIMALS$1 = 6;
 	var EIP712_DOMAIN = [
 		"string name",
 		"string version",
@@ -26891,7 +29250,7 @@ zoo`.split("\n"));
 	var BATCH_CALLS_MAX = 8;
 	var BYTES32 = /^0x[0-9a-fA-F]{64}$/;
 	var bytes32 = (value) => typeof value === "string" && BYTES32.test(value) ? value.toLowerCase() : void 0;
-	var nonZero = (hex) => hex === ZERO_BYTES32 ? void 0 : hex;
+	var nonZero = (hex) => hex === ZERO_BYTES32$1 ? void 0 : hex;
 	var uint = (value) => typedDataUint(value, MAX_UINT256$1);
 	var sameAddress = (a, b) => a !== void 0 && b !== void 0 && a.toLowerCase() === b.toLowerCase();
 	/** The strict parse both `Order` and `TypedDataSign.contents` share. */
@@ -26922,19 +29281,19 @@ zoo`.split("\n"));
 		const buy = order.side === "buy";
 		const pusd = {
 			asset: PUSD,
-			decimals: DECIMALS,
+			decimals: DECIMALS$1,
 			symbol: "pUSD"
 		};
 		const shares = {
 			asset: exchange.outcomeToken,
-			decimals: DECIMALS,
+			decimals: DECIMALS$1,
 			tokenId: order.tokenId
 		};
 		const give = buy ? _objectSpread2(_objectSpread2({}, pusd), {}, { amount: order.makerAmount.toString(10) }) : _objectSpread2(_objectSpread2({}, shares), {}, { amount: order.makerAmount.toString(10) });
 		const receive = buy ? _objectSpread2(_objectSpread2({}, shares), {}, { amount: order.takerAmount.toString(10) }) : _objectSpread2(_objectSpread2({}, pusd), {}, { amount: order.takerAmount.toString(10) });
 		const collateral = buy ? order.makerAmount : order.takerAmount;
 		const amount = buy ? order.takerAmount : order.makerAmount;
-		const price = collateral * 10n ** BigInt(DECIMALS) / amount;
+		const price = collateral * 10n ** BigInt(DECIMALS$1) / amount;
 		return _objectSpread2(_objectSpread2({
 			kind: "order",
 			exchange: {
@@ -26951,7 +29310,7 @@ zoo`.split("\n"));
 			receive,
 			price: {
 				amount: price.toString(10),
-				exact: price * amount === collateral * 10n ** BigInt(DECIMALS)
+				exact: price * amount === collateral * 10n ** BigInt(DECIMALS$1)
 			}
 		}, order.builder === void 0 ? {} : { builder: order.builder }), order.metadata === void 0 ? {} : { metadata: order.metadata });
 	};
@@ -26990,7 +29349,7 @@ zoo`.split("\n"));
 		const { message } = json;
 		const wallet = typedDataAddress(message["verifyingContract"]);
 		const { contents } = message;
-		if (message["name"] !== "DepositWallet" || message["version"] !== "1" || wallet === void 0 || message["salt"] !== ZERO_BYTES32 || uint(message["chainId"]) !== BigInt(exchange.chainId) || !isTypedDataMessage(contents)) return;
+		if (message["name"] !== "DepositWallet" || message["version"] !== "1" || wallet === void 0 || message["salt"] !== ZERO_BYTES32$1 || uint(message["chainId"]) !== BigInt(exchange.chainId) || !isTypedDataMessage(contents)) return;
 		const order = orderValues(contents);
 		if (order === void 0 || order.signatureType !== 3n || !sameAddress(order.signer, wallet) || !sameAddress(order.maker, wallet)) return;
 		const content = orderContent(order, exchange, "deposit-wallet");
@@ -27318,7 +29677,7 @@ zoo`.split("\n"));
 		return to !== void 0 && to.toLowerCase() === ((_CCTP_MESSENGERS$chai = CCTP_MESSENGERS[chainId]) === null || _CCTP_MESSENGERS$chai === void 0 ? void 0 : _CCTP_MESSENGERS$chai.toLowerCase());
 	};
 	/** Strict canonical decode — unlike Across, no calldata suffix is tolerated. */
-	var tryCall$3 = (fn, data) => {
+	var tryCall$4 = (fn, data) => {
 		if (!data.toLowerCase().startsWith(getSelector(fn))) return;
 		try {
 			assertHex$1(data, "data");
@@ -27362,7 +29721,7 @@ zoo`.split("\n"));
 		const usdc = CCTP_USDC[chainId];
 		const forwarder = CCTP_FORWARDERS[chainId];
 		if (messenger === void 0 || usdc === void 0 || forwarder === void 0 || !isCctpMessenger(chainId, call.to) || call.value !== 0n) return;
-		const args = tryCall$3(DEPOSIT_WITH_HOOK, call.data);
+		const args = tryCall$4(DEPOSIT_WITH_HOOK, call.data);
 		if (args === void 0) return;
 		const [amount, domain, mintRecipient, burnToken, destinationCaller, maxFee] = args;
 		const burn = typeof burnToken === "string" && /^0x[0-9a-fA-F]{40}$/.test(burnToken) ? checksumEvmAddress(burnToken) : void 0;
@@ -27553,6 +29912,215 @@ zoo`.split("\n"));
 			};
 		}
 	}
+	/** The pUSD collateral token (UUPS proxy). */
+	var POLYMARKET_PUSD = "0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB";
+	var POLYMARKET_ONRAMP = "0x93070a847efEf7F70739046A929D47a521F5B8ee";
+	var POLYMARKET_OFFRAMP = "0x2957922Eb93258b93368531d39fAcCA3B4dC5854";
+	/** The CTF collateral adapters: standard markets and neg-risk markets. */
+	var POLYMARKET_CTF_ADAPTER = "0xAdA100Db00Ca00073811820692005400218FcE1f";
+	var POLYMARKET_NEGRISK_ADAPTER = "0xadA2005600Dec949baf300f4C6120000bDB6eAab";
+	var PINNED = new Set([
+		POLYMARKET_ONRAMP,
+		POLYMARKET_OFFRAMP,
+		POLYMARKET_CTF_ADAPTER,
+		POLYMARKET_NEGRISK_ADAPTER,
+		"0x12121212006e4CD160D18e3f00711DA5c3372600"
+	].map((address) => address.toLowerCase()));
+	/** `to` is one of the five pinned Polymarket collateral/position contracts on Polygon. */
+	var isPolymarketContract = (chainId, to) => chainId === 137 && PINNED.has(to.toLowerCase());
+	var WRAP = from$2("function wrap(address _asset, address _to, uint256 _amount)");
+	var UNWRAP = from$2("function unwrap(address _asset, address _to, uint256 _amount)");
+	var REDEEM_POSITIONS = from$2("function redeemPositions(address collateralToken, bytes32 parentCollectionId, bytes32 conditionId, uint256[] indexSets)");
+	var MERGE_POSITIONS = from$2("function mergePositions(address collateralToken, bytes32 parentCollectionId, bytes32 conditionId, uint256[] partition, uint256 amount)");
+	var ROUTER_REDEEM = from$2("function redeem(bytes31 conditionId, uint256 outcomeIndex, uint256 amount)");
+	var ROUTER_MERGE = from$2("function merge(bytes31 conditionId, uint256 amount)");
+	var ZERO_BYTES32 = `0x${"0".repeat(64)}`;
+	var DECIMALS = 6;
+	/** Canonical-encoding decode like `tryCall` in decode.ts — undefined on any mismatch. */
+	var tryCall$3 = (fn, data) => {
+		const selector = getSelector(fn);
+		if (!data.toLowerCase().startsWith(selector)) return;
+		try {
+			assertHex$1(data, "data");
+			const args = decodeData(fn, data);
+			if (!Array.isArray(args)) return;
+			return encodeData$1(fn, args).toLowerCase() === data.toLowerCase() ? args : void 0;
+		} catch (_unused3) {
+			return;
+		}
+	};
+	var argAddress$2 = (args, index) => {
+		const value = args[index];
+		if (typeof value !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(value)) throw new ChainError("invalid-request", "decoded argument is not an address");
+		return checksumEvmAddress(value);
+	};
+	var argUint$2 = (args, index) => {
+		const value = args[index];
+		if (typeof value !== "bigint") throw new ChainError("invalid-request", "decoded argument is not a uint256");
+		return value;
+	};
+	var argBytes = (args, index) => {
+		const value = args[index];
+		if (typeof value !== "string" || !/^0x[0-9a-fA-F]+$/.test(value)) throw new ChainError("invalid-request", "decoded argument is not bytes");
+		return value.toLowerCase();
+	};
+	var isBinaryPartition = (value) => Array.isArray(value) && value.length === 2 && value[0] === 1n && value[1] === 2n;
+	var recipientOf = (to, { signer, self }) => to.toLowerCase() === self.toLowerCase() ? "self" : to.toLowerCase() === signer.toLowerCase() ? "signer" : "other";
+	/**
+	* The ramp asset guard and its display symbol: the asset must be one of the two pinned collaterals;
+	* the symbol is the token table's — both are listed.
+	*/
+	var rampSymbol = (asset, chainId, table) => {
+		var _lookupEvmToken;
+		const lower = asset.toLowerCase();
+		if (lower !== "0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174".toLowerCase() && lower !== "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359".toLowerCase()) return;
+		return (_lookupEvmToken = lookupEvmToken(table, chainId, asset)) === null || _lookupEvmToken === void 0 ? void 0 : _lookupEvmToken.symbol;
+	};
+	var assetAmount = (asset, amount, symbol) => ({
+		asset,
+		amount: amount.toString(10),
+		decimals: DECIMALS,
+		symbol
+	});
+	var pusdAmount = (amount) => ({
+		asset: POLYMARKET_PUSD,
+		amount: amount.toString(10),
+		decimals: DECIMALS,
+		symbol: "pUSD"
+	});
+	var ramp = (args, kind, context, chainId, table) => {
+		const asset = argAddress$2(args, 0);
+		const to = argAddress$2(args, 1);
+		const amount = argUint$2(args, 2);
+		const symbol = rampSymbol(asset, chainId, table);
+		if (symbol === void 0 || amount === 0n) return "claimed";
+		return {
+			summary: "swap",
+			outflows: [{
+				to: POLYMARKET_PUSD,
+				amount: kind === "wrap" ? assetAmount(asset, amount, symbol) : pusdAmount(amount),
+				verified: true
+			}],
+			polymarket: {
+				kind,
+				receive: kind === "wrap" ? pusdAmount(amount) : assetAmount(asset, amount, symbol),
+				to,
+				recipient: recipientOf(to, context)
+			},
+			verifiability: "full"
+		};
+	};
+	var adapterArgs = (args, merge) => {
+		const collateral = argAddress$2(args, 0);
+		const parent = argBytes(args, 1);
+		const conditionId = argBytes(args, 2);
+		if (collateral.toLowerCase() !== "0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB".toLowerCase() || parent !== ZERO_BYTES32 || !isBinaryPartition(args[3])) return "claimed";
+		if (!merge) return { conditionId };
+		const amount = argUint$2(args, 4);
+		return amount === 0n ? "claimed" : {
+			conditionId,
+			amount
+		};
+	};
+	var adapter = (args, kind, negRisk) => {
+		var _parsed$amount;
+		const parsed = adapterArgs(args, kind === "merge");
+		if (parsed === "claimed") return "claimed";
+		const base = {
+			system: "ctf",
+			negRisk,
+			conditionId: parsed.conditionId
+		};
+		return {
+			summary: "swap",
+			outflows: [],
+			polymarket: kind === "redeem" ? _objectSpread2(_objectSpread2({ kind }, base), {}, { outcomes: [0, 1] }) : _objectSpread2(_objectSpread2({ kind }, base), {}, { amount: ((_parsed$amount = parsed.amount) !== null && _parsed$amount !== void 0 ? _parsed$amount : 0n).toString(10) }),
+			verifiability: kind === "redeem" ? "partial" : "full"
+		};
+	};
+	var routerModule = (conditionId) => {
+		const module = Number.parseInt(conditionId.slice(2, 4), 16);
+		return module === 1 ? { negRisk: false } : module === 2 ? { negRisk: true } : "claimed";
+	};
+	var router = (args, kind) => {
+		const conditionId = argBytes(args, 0);
+		const module = routerModule(conditionId);
+		if (module === "claimed") return "claimed";
+		const base = {
+			system: "v2",
+			negRisk: module.negRisk,
+			conditionId
+		};
+		if (kind === "redeem") {
+			const outcomeIndex = argUint$2(args, 1);
+			const amount = argUint$2(args, 2);
+			if (outcomeIndex > 1n || amount === 0n) return "claimed";
+			return {
+				summary: "swap",
+				outflows: [],
+				polymarket: _objectSpread2(_objectSpread2({ kind }, base), {}, {
+					outcomes: [outcomeIndex === 0n ? 0 : 1],
+					shares: amount.toString(10)
+				}),
+				verifiability: "partial"
+			};
+		}
+		const amount = argUint$2(args, 1);
+		if (amount === 0n) return "claimed";
+		return {
+			summary: "swap",
+			outflows: [],
+			polymarket: _objectSpread2(_objectSpread2({ kind }, base), {}, { amount: amount.toString(10) }),
+			verifiability: "full"
+		};
+	};
+	/** First matching selector wins; no match is `"claimed"` — the callee is always pinned here. */
+	var runCases = (call, cases) => {
+		for (const c of cases) {
+			const args = tryCall$3(c.fn, call.data);
+			if (args === void 0) continue;
+			const decoded = c.run(args);
+			return decoded === "claimed" ? "claimed" : { decoded };
+		}
+		return "claimed";
+	};
+	/**
+	* Decodes a call to one of the five pinned Polymarket collateral/position contracts: `{ decoded }`
+	* for the calls the rules above describe, `"claimed"` for every other call into a pinned contract
+	* (the family's near-miss reason applies), `undefined` when the callee is not Polymarket's or the
+	* chain is not Polygon.
+	*/
+	var decodePolymarketCalls = (chainId, call, context, table) => {
+		var _call$to, _call$to2;
+		if (!isPolymarketContract(chainId, (_call$to = call.to) !== null && _call$to !== void 0 ? _call$to : "")) return;
+		if (call.value > 0n) return "claimed";
+		const to = ((_call$to2 = call.to) !== null && _call$to2 !== void 0 ? _call$to2 : "").toLowerCase();
+		if (to === "0x93070a847efEf7F70739046A929D47a521F5B8ee".toLowerCase()) return runCases(call, [{
+			fn: WRAP,
+			run: (args) => ramp(args, "wrap", context, chainId, table)
+		}]);
+		if (to === "0x2957922Eb93258b93368531d39fAcCA3B4dC5854".toLowerCase()) return runCases(call, [{
+			fn: UNWRAP,
+			run: (args) => ramp(args, "unwrap", context, chainId, table)
+		}]);
+		if (to === "0xAdA100Db00Ca00073811820692005400218FcE1f".toLowerCase() || to === "0xadA2005600Dec949baf300f4C6120000bDB6eAab".toLowerCase()) {
+			const negRisk = to === POLYMARKET_NEGRISK_ADAPTER.toLowerCase();
+			return runCases(call, [{
+				fn: REDEEM_POSITIONS,
+				run: (args) => adapter(args, "redeem", negRisk)
+			}, {
+				fn: MERGE_POSITIONS,
+				run: (args) => adapter(args, "merge", negRisk)
+			}]);
+		}
+		return runCases(call, [{
+			fn: ROUTER_REDEEM,
+			run: (args) => router(args, "redeem")
+		}, {
+			fn: ROUTER_MERGE,
+			run: (args) => router(args, "merge")
+		}]);
+	};
 	/** Seaport 1.5 and 1.6 deployments, lowercase for a checksum-insensitive compare. */
 	var SEAPORT_CONTRACTS = /* @__PURE__ */ new Set(["0x0000000000000068f116a894984e2db1123eb395", "0x00000000000000adc04c56bf30ac9d3c0aaf14dc"]);
 	/** Seaport `itemType` values 0–5; an item type outside the list is not recognized. */
@@ -27664,13 +30232,15 @@ zoo`.split("\n"));
 	*/
 	/**
 	* The claim an undecoded call into `to` makes on `chainId`: the Fiat24 row's callee is a pinned
-	* contract or a Fiat24-specific selector in `data`; a listed token's claim is the token table.
+	* contract or a Fiat24-specific selector in `data`; the Polymarket row's a pinned contract on
+	* Polygon; a listed token's claim is the token table.
 	*/
 	var callNearMiss = (to, chainId, table, data) => {
 		var _RECOGNISED_FAMILIES$;
 		return (_RECOGNISED_FAMILIES$ = RECOGNISED_FAMILIES.find((row) => {
 			if (row.claim.surface !== "evm.call") return false;
-			return row.claim.callee === "fiat24" ? isFiat24Contract(chainId, to) || hasFiat24Selector(data) : lookupEvmToken(table, chainId, to) !== void 0;
+			if (row.claim.callee === "fiat24") return isFiat24Contract(chainId, to) || hasFiat24Selector(data);
+			return row.claim.callee === "polymarket" ? isPolymarketContract(chainId, to) : lookupEvmToken(table, chainId, to) !== void 0;
 		})) === null || _RECOGNISED_FAMILIES$ === void 0 ? void 0 : _RECOGNISED_FAMILIES$.nearMiss;
 	};
 	/**
@@ -27758,7 +30328,7 @@ zoo`.split("\n"));
 			const tuple = Array.isArray(decoded) ? decoded[0] : void 0;
 			if (!isKeyMetadata(tuple) || encode$3(KEY_METADATA, [tuple]).toLowerCase() !== bytes.toLowerCase()) return;
 			return tuple;
-		} catch (_unused3) {
+		} catch (_unused4) {
 			return;
 		}
 	};
@@ -27838,7 +30408,7 @@ zoo`.split("\n"));
 			const args = decodeData(fn, data);
 			if (!Array.isArray(args)) return;
 			return encodeData$1(fn, args).toLowerCase() === data.toLowerCase() ? args : void 0;
-		} catch (_unused4) {
+		} catch (_unused5) {
 			return;
 		}
 	};
@@ -28067,7 +30637,7 @@ zoo`.split("\n"));
 			const first = Array.isArray(decoded) ? decoded[0] : void 0;
 			if (typeof first !== "string") return;
 			packed = first;
-		} catch (_unused5) {
+		} catch (_unused6) {
 			return;
 		}
 		if (!packed.startsWith("0x")) return;
@@ -28226,7 +30796,7 @@ zoo`.split("\n"));
 			const args = decodeData(fn, data);
 			if (!Array.isArray(args)) return;
 			return encodeData$1(fn, args).toLowerCase() === data.toLowerCase() ? args : void 0;
-		} catch (_unused6) {
+		} catch (_unused7) {
 			return;
 		}
 	};
@@ -28310,7 +30880,7 @@ zoo`.split("\n"));
 			const args = decodeData(fn, data);
 			if (!Array.isArray(args)) return;
 			return encodeData$1(fn, args).toLowerCase() === data.toLowerCase() ? args : void 0;
-		} catch (_unused7) {
+		} catch (_unused8) {
 			return;
 		}
 	};
@@ -28351,11 +30921,11 @@ zoo`.split("\n"));
 		const fiat24 = decodeFiat24(chainId, call, table);
 		if (fiat24 !== void 0) {
 			if (fiat24 === "claimed") {
-				var _call$to, _call$to2;
-				const reason = callNearMiss((_call$to = call.to) !== null && _call$to !== void 0 ? _call$to : "", chainId, table, call.data);
+				var _call$to3, _call$to4;
+				const reason = callNearMiss((_call$to3 = call.to) !== null && _call$to3 !== void 0 ? _call$to3 : "", chainId, table, call.data);
 				return _objectSpread2(_objectSpread2({}, base), {}, {
 					summary: "contract-call",
-					outflows: call.value > 0n ? nativeOutflow(call.value, (_call$to2 = call.to) !== null && _call$to2 !== void 0 ? _call$to2 : "") : [],
+					outflows: call.value > 0n ? nativeOutflow(call.value, (_call$to4 = call.to) !== null && _call$to4 !== void 0 ? _call$to4 : "") : [],
 					fee,
 					verifiability: "opaque"
 				}, reason === void 0 ? {} : { blind: reason });
@@ -28368,6 +30938,28 @@ zoo`.split("\n"));
 			}, decoded.fiat24 === void 0 ? {} : { fiat24: decoded.fiat24 }), {}, {
 				fee,
 				verifiability: "partial"
+			});
+		}
+		const polymarket = decodePolymarketCalls(chainId, call, {
+			signer,
+			self
+		}, table);
+		if (polymarket !== void 0) {
+			var _call$to5;
+			if (polymarket === "claimed") return _objectSpread2(_objectSpread2({}, base), {}, {
+				summary: "contract-call",
+				outflows: call.value > 0n ? nativeOutflow(call.value, (_call$to5 = call.to) !== null && _call$to5 !== void 0 ? _call$to5 : "") : [],
+				fee,
+				verifiability: "opaque",
+				blind: "polymarket-function"
+			});
+			const { decoded } = polymarket;
+			return _objectSpread2(_objectSpread2({}, base), {}, {
+				summary: decoded.summary,
+				outflows: decoded.outflows,
+				polymarket: decoded.polymarket,
+				fee,
+				verifiability: decoded.verifiability
 			});
 		}
 		const zeroX = decodeZeroX(chainId, call, table);
@@ -28392,7 +30984,7 @@ zoo`.split("\n"));
 			verifiability: "partial"
 		});
 		if (isCctpMessenger(chainId, call.to)) {
-			var _call$to3;
+			var _call$to6;
 			const cctp = decodeCctp(chainId, call, signer, table);
 			if (cctp !== void 0) return _objectSpread2(_objectSpread2({}, base), {}, {
 				summary: "transfer",
@@ -28403,7 +30995,7 @@ zoo`.split("\n"));
 			});
 			return _objectSpread2(_objectSpread2({}, base), {}, {
 				summary: "contract-call",
-				outflows: call.value > 0n ? nativeOutflow(call.value, (_call$to3 = call.to) !== null && _call$to3 !== void 0 ? _call$to3 : "") : [],
+				outflows: call.value > 0n ? nativeOutflow(call.value, (_call$to6 = call.to) !== null && _call$to6 !== void 0 ? _call$to6 : "") : [],
 				fee,
 				verifiability: "opaque",
 				blind: "cctp-destination"
@@ -28429,7 +31021,7 @@ zoo`.split("\n"));
 	};
 	/** The token-standard selectors, else an opaque call. None of them accounts for native value. */
 	var standardIntent = (call, { network, fee, table }) => {
-		var _call$to4;
+		var _call$to7;
 		const chainId = networkChainId(network);
 		const data = call.data.toLowerCase();
 		const base = {
@@ -28445,7 +31037,7 @@ zoo`.split("\n"));
 			fee,
 			verifiability: "partial"
 		});
-		const token = (_call$to4 = call.to) !== null && _call$to4 !== void 0 ? _call$to4 : "";
+		const token = (_call$to7 = call.to) !== null && _call$to7 !== void 0 ? _call$to7 : "";
 		if (token.toLowerCase() === "0x000000000022D473030F116dDEE9F6B43aC78BA3".toLowerCase()) {
 			const permitArgs = tryCall(PERMIT2_APPROVE, data);
 			if (permitArgs !== void 0) {
@@ -28508,7 +31100,7 @@ zoo`.split("\n"));
 	* value sent along with calldata is always an outflow to the contract that receives it.
 	*/
 	var decodeCall = (call, context) => {
-		var _call$to5, _call$to6;
+		var _call$to8, _call$to9;
 		if (call.data === "0x" && call.to !== void 0) return {
 			family: "evm",
 			network: context.network,
@@ -28519,7 +31111,7 @@ zoo`.split("\n"));
 			warnings: [],
 			verifiability: "full"
 		};
-		const address = (_call$to5 = call.to) !== null && _call$to5 !== void 0 ? _call$to5 : call.created;
+		const address = (_call$to8 = call.to) !== null && _call$to8 !== void 0 ? _call$to8 : call.created;
 		const token = call.to === void 0 ? void 0 : lookupEvmToken(context.table, networkChainId(context.network), call.to);
 		const contract = address === void 0 ? {} : { contract: _objectSpread2(_objectSpread2({
 			address,
@@ -28529,7 +31121,7 @@ zoo`.split("\n"));
 			family: "evm",
 			network: context.network,
 			summary: "contract-call",
-			outflows: call.value > 0n ? nativeOutflow(call.value, (_call$to6 = call.to) !== null && _call$to6 !== void 0 ? _call$to6 : "") : [],
+			outflows: call.value > 0n ? nativeOutflow(call.value, (_call$to9 = call.to) !== null && _call$to9 !== void 0 ? _call$to9 : "") : [],
 			approvals: [],
 			fee: context.fee,
 			warnings: [],
@@ -28970,7 +31562,7 @@ zoo`.split("\n"));
 		}
 		throw new ChainError("unsupported", `unsupported sign request kind: ${request["kind"]}`);
 	};
-	// packages/wallet-chains/dist/assemble-BdiPo0ZX.mjs
+	// packages/wallet-chains/dist/assemble-C0Kl0u5B.mjs
 	/**
 	* /solana/plan — the serialisable signing plan of a normalized request: the compiled transaction
 	* message or the raw offchain bytes are signed as-is by Ed25519. No key material.
@@ -30585,6 +33177,8 @@ zoo`.split("\n"));
 		associatedToken: "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
 		token: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
 		token2022: "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+		memo1: "Memo1UhkJRfHyvLMcVucJwxXeuD728EqVDDwQDxFMNo",
+		memo2: "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr",
 		stake: "Stake11111111111111111111111111111111111111",
 		ed25519: "Ed25519SigVerify111111111111111111111111111",
 		secp256k1: "KeccakSecp256k11111111111111111111111111111",
@@ -31171,12 +33765,8 @@ zoo`.split("\n"));
 	var u64$3 = getU64Decoder();
 	var startsWith = (data, prefix) => data.length >= prefix.length && prefix.every((b, i) => data[i] === b);
 	var MAX_BPS = 1e4;
-	/**
-	* A slippage above 100% has no "minimum received" — such a route is not recognised. A positive
-	* `positiveSlippageBps` skims surplus into the fee account; its effect is not decoded, so such a
-	* route is not recognised either.
-	*/
-	var withinTerms = (swap, positiveSlippageBps) => swap.slippageBps > MAX_BPS || positiveSlippageBps > 0 ? void 0 : swap;
+	/** A slippage above 100% has no "minimum received" — such a route is not recognised. */
+	var withinSlippage = (swap) => swap.slippageBps > MAX_BPS ? void 0 : swap;
 	/**
 	* `route_v2` / `shared_accounts_route_v2`: the fixed scalar prefix must be exact and the trailing
 	* `route_plan` vector must declare enough remaining bytes (each step is ≥ 5 bytes on the wire). The
@@ -31201,46 +33791,28 @@ zoo`.split("\n"));
 			inAmount: u64$3.decode(data, o),
 			quotedOut: u64$3.decode(data, o + 8),
 			slippageBps: u16$1$1.decode(data, o + 16),
-			platformFeeBps: u16$1$1.decode(data, o + 18),
-			positiveSlippageBps: u16$1$1.decode(data, o + 20)
+			platformFeeBps: u16$1$1.decode(data, o + 18)
 		});
-		const feeAccount = (i, bps) => bps === 0 ? void 0 : accountAt(i);
 		if (startsWith(data, ROUTE_V2)) {
 			if (ix.accountIndices.length < 10 || !planWellFormed(30)) return;
 			const optionalDest = accountAt(7);
-			const terms = scalars(8);
-			if (terms.platformFeeBps > 0 && ix.accountIndices.length < 11) return;
-			return withinTerms({
+			return withinSlippage(_objectSpread2({
 				authority: accountAt(0),
 				sourceMint: accountAt(3),
 				destinationMint: accountAt(4),
-				sourceTokenProgram: accountAt(5),
 				destinationTokenProgram: accountAt(6),
-				destinationAccount: optionalDest === "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4" ? accountAt(2) : optionalDest,
-				inAmount: terms.inAmount,
-				quotedOut: terms.quotedOut,
-				slippageBps: terms.slippageBps,
-				platformFeeBps: terms.platformFeeBps,
-				platformFeeAccount: feeAccount(10, terms.platformFeeBps)
-			}, terms.positiveSlippageBps);
+				destinationAccount: optionalDest === "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4" ? accountAt(2) : optionalDest
+			}, scalars(8)));
 		}
 		if (startsWith(data, SHARED_ROUTE_V2)) {
 			if (ix.accountIndices.length < 12 || !planWellFormed(31)) return;
-			const terms = scalars(9);
-			if (terms.platformFeeBps > 0 && ix.accountIndices.length < 13) return;
-			return withinTerms({
+			return withinSlippage(_objectSpread2({
 				authority: accountAt(1),
 				sourceMint: accountAt(6),
 				destinationMint: accountAt(7),
-				sourceTokenProgram: accountAt(8),
 				destinationTokenProgram: accountAt(9),
-				destinationAccount: accountAt(5),
-				inAmount: terms.inAmount,
-				quotedOut: terms.quotedOut,
-				slippageBps: terms.slippageBps,
-				platformFeeBps: terms.platformFeeBps,
-				platformFeeAccount: feeAccount(12, terms.platformFeeBps)
-			}, terms.positiveSlippageBps);
+				destinationAccount: accountAt(5)
+			}, scalars(9)));
 		}
 	};
 	/** Sysvars the legacy stake account lists carry; post-SIMD-0490 forms omit them. */
@@ -31528,6 +34100,10 @@ zoo`.split("\n"));
 			};
 			return { kind: "other" };
 		}
+		if (program === PROGRAM_IDS.memo1 || program === PROGRAM_IDS.memo2) return {
+			kind: "memo",
+			memoData: data
+		};
 		if (program === "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4") {
 			const jupiter = decodeJupiterIx(ix, named);
 			return jupiter !== void 0 && jupiter.authority === signer ? {
@@ -31571,7 +34147,8 @@ zoo`.split("\n"));
 		"token-sync-native",
 		"token-close-account",
 		"token-initialize-account",
-		"token-revoke"
+		"token-revoke",
+		"memo"
 	]);
 	var classify$1 = (parsed, calls, network, table) => {
 		let allFull = true;
@@ -31636,7 +34213,6 @@ zoo`.split("\n"));
 		const staking = [];
 		const warnings = [];
 		const minimumReceived = [];
-		const platformFees = [];
 		const wsolAtas = /* @__PURE__ */ new Set([associatedTokenAddress(signer, WSOL_MINT, PROGRAM_IDS.token), associatedTokenAddress(signer, WSOL_MINT, PROGRAM_IDS.token2022)]);
 		const atas = /* @__PURE__ */ new Map();
 		for (const [mint, token] of Object.entries((_table$request$networ = table[request.network]) !== null && _table$request$networ !== void 0 ? _table$request$networ : {})) for (const tokenProgram of [PROGRAM_IDS.token, PROGRAM_IDS.token2022]) atas.set(associatedTokenAddress(signer, mint, tokenProgram), {
@@ -31671,7 +34247,6 @@ zoo`.split("\n"));
 				});
 			}
 			if (call.kind === "jupiter" && call.jupiter !== void 0) {
-				var _swap$platformFeeAcco;
 				const swap = call.jupiter;
 				hasSwap = true;
 				otherTransfer = true;
@@ -31706,9 +34281,9 @@ zoo`.split("\n"));
 						decimals: buy.decimals
 					})
 				});
-				if (swap.platformFeeBps > 0) platformFees.push({
-					bps: swap.platformFeeBps,
-					account: (_swap$platformFeeAcco = swap.platformFeeAccount) !== null && _swap$platformFeeAcco !== void 0 ? _swap$platformFeeAcco : ""
+				if (swap.platformFeeBps > 0) warnings.push({
+					kind: "platform-fee",
+					message: `${swap.platformFeeBps} bps`
 				});
 			}
 			if (call.kind === "amm-swap" && call.amm !== void 0) {
@@ -31972,6 +34547,10 @@ zoo`.split("\n"));
 				};
 			})
 		}));
+		const memos = calls.filter((call) => call.kind === "memo" && call.memoData !== void 0).map((call) => {
+			var _call$memoData;
+			return memoDisplay((_call$memoData = call.memoData) !== null && _call$memoData !== void 0 ? _call$memoData : /* @__PURE__ */ new Uint8Array());
+		});
 		return _objectSpread2(_objectSpread2(_objectSpread2(_objectSpread2(_objectSpread2(_objectSpread2({
 			family: "solana",
 			network: request.network,
@@ -31982,7 +34561,7 @@ zoo`.split("\n"));
 				asset: SOLANA_NATIVE_ASSET,
 				amount: fee.toString(10)
 			} }
-		}, staking.length === 0 ? {} : { staking }), minimumReceived.length === 0 ? {} : { minimumReceived }), platformFees.length === 0 ? {} : { platformFees }), programs.length === 0 ? {} : { programs }), programAuthority.length === 0 ? {} : { programAuthority }), {}, {
+		}, memos.length === 0 ? {} : { solana: { memos } }), staking.length === 0 ? {} : { staking }), minimumReceived.length === 0 ? {} : { minimumReceived }), programs.length === 0 ? {} : { programs }), programAuthority.length === 0 ? {} : { programAuthority }), {}, {
 			warnings,
 			verifiability
 		}, blind === void 0 ? {} : { blind });
@@ -32053,7 +34632,7 @@ zoo`.split("\n"));
 		}
 		throw new ChainError("unsupported", `unsupported sign request kind: ${request["kind"]}`);
 	};
-	// packages/wallet-chains/dist/plan-CWaFPfXm.mjs
+	// packages/wallet-chains/dist/plan-KpwYwKCc.mjs
 	init_utils$2();
 	init_secp256k1();
 	init_sha2();
@@ -33335,7 +35914,7 @@ zoo`.split("\n"));
 		if (f.wire !== 2 || f.data === void 0) malformed$1("bytes field has the wrong wire type");
 		return f.data;
 	};
-	var utf8$2$1 = new TextDecoder("utf-8", {
+	var utf8$1$1 = new TextDecoder("utf-8", {
 		fatal: true,
 		ignoreBOM: true
 	});
@@ -33343,7 +35922,7 @@ zoo`.split("\n"));
 		if (f === void 0) return "";
 		const data = bytesOf$3(f);
 		try {
-			return utf8$2$1.decode(data);
+			return utf8$1$1.decode(data);
 		} catch (_unused) {
 			return malformed$1(`${what} is not UTF-8`);
 		}
@@ -33731,7 +36310,6 @@ zoo`.split("\n"));
 		var _decoders$typeId;
 		return (_decoders$typeId = decoders[typeId]) === null || _decoders$typeId === void 0 ? void 0 : _decoders$typeId.call(decoders, value);
 	};
-	new TextEncoder();
 	Object.fromEntries(TRON_CONTRACT_TYPES.map((t) => [t.name, t.id]));
 	from$2("function transfer(address to, uint256 amount)");
 	from$2("function approve(address spender, uint256 amount)");
@@ -33848,10 +36426,6 @@ zoo`.split("\n"));
 	var refuse = (what) => {
 		throw new ChainError("invalid-request", what);
 	};
-	var utf8$3 = new TextDecoder("utf-8", {
-		fatal: true,
-		ignoreBOM: true
-	});
 	/** All TRX amounts carry the native asset id, 6 decimals and the network's symbol. */
 	var sun = (amount, symbol) => ({
 		asset: "sun",
@@ -33898,19 +36472,6 @@ zoo`.split("\n"));
 		address: k.address,
 		weight: k.weight.toString(10)
 	})) });
-	var memoDisplay = (memo) => {
-		try {
-			const text = utf8$3.decode(memo);
-			if (!hasHiddenCharacters(text)) return {
-				kind: "text",
-				text
-			};
-		} catch (_unused3) {}
-		return {
-			kind: "bytes",
-			hex: `0x${bytesToHex$5(memo)}`
-		};
-	};
 	var stakeEffects = (staking) => ({
 		summary: "stake",
 		outflows: [],
@@ -39969,7 +42530,7 @@ zoo`.split("\n"));
 			}
 		};
 	}));
-	// packages/wallet-chains/dist/assemble-8GvNDony.mjs
+	// packages/wallet-chains/dist/assemble-aJPeW5Ur.mjs
 	init_secp256k1();
 	init_sha2();
 	init_payment();
@@ -40973,494 +43534,6 @@ zoo`.split("\n"));
 	var MESSAGE_LINES = 6;
 	var MESSAGE_CODE_POINTS = 320;
 	var FIELD_CODE_POINTS = 96;
-	var zh = {
-		titles: {
-			transfer: "确认转账",
-			approve: "确认授权",
-			"contract-call": "确认合约调用",
-			swap: "确认兑换",
-			message: "确认签名",
-			authorization: "确认账户授权",
-			batch: "确认批量交易",
-			stake: "确认质押",
-			bridge: "确认跨链",
-			payout: "确认出金"
-		},
-		blindTitle: "确认盲签",
-		blindBytes: "钱包无法显示签署的内容。仅在完全信任该应用时签署。",
-		textHazard: {
-			"digest-length": "这条 32 字节的消息可能是哈希：签署它可能授权该哈希所承诺的任何内容",
-			"hidden-characters": "文本含有隐藏或改变显示顺序的字符（显示为 �）；你看到的可能与签署的内容不同",
-			"encoded-bytes": "文本是原始字节的编码；钱包无法看到它们授权的内容"
-		},
-		bytesData: (hex) => `数据 ${hex}`,
-		bytesLength: (bytes) => `${bytes} 字节`,
-		otherOutflows: "可能还有其他转出",
-		unverifiedEffects: "钱包无法核实此调用会做什么",
-		externalInputs: "包含其他签名者的输入；无法核实手续费",
-		solanaPrograms: (ids) => `钱包无法解码的程序调用：${ids}`,
-		solanaProgramsWarning: "这些程序可以转移本交易涉及账户中的资产",
-		solanaLookupTable: "提示点名的账户来自地址查找表，本设备无法核实其身份",
-		programAuthority: (program, sol) => sol ? `程序 ${program} 获得本账户的签名：可以转走本账户的全部 SOL` : `程序 ${program} 获得本账户的签名`,
-		programAuthorityAccounts: (program, items) => `程序 ${program} 可以以本账户的权限操作：${items.join("；")}`,
-		programAuthorityYours: (symbol, address) => `你的 ${symbol} 账户 ${address}`,
-		programAuthorityMaybeYours: (address) => `${address}（可能属于你）`,
-		programAuthorityUnbounded: (program) => `程序 ${program} 获得本账户的签名，并可操作钱包无法列出的账户`,
-		tokenFunction: (symbol, address) => `代币 ${symbol} ${address} 的未知函数，可能转走该代币`,
-		accountCode: "以本账户的全部权限执行其自身代码",
-		callContract: (address, selector) => `调用合约 ${address}，函数 ${selector}`,
-		deployContract: (address) => `部署合约 ${address}`,
-		signInTitle: "确认登录",
-		signInTo: (domain) => `登录 ${domain}`,
-		signInAccount: (address) => `账户 ${address}`,
-		signInUri: (uri) => `地址 ${uri}`,
-		signInMalformed: "内容像登录请求，但格式不合规",
-		messageHeading: "消息：",
-		omitted: (count) => `… 还有 ${count} 个字符未显示`,
-		typedApp: (name) => `应用：${name}`,
-		typedContract: (address) => `验证合约 ${address}`,
-		typedType: (name) => `类型：${name}`,
-		typedUnverified: "钱包无法核实此签名授权的内容",
-		typedField: (path, value) => `${path} = ${value}`,
-		typedCommitment: "它签署了哈希或原始字节；钱包无法看到它们所承诺的内容",
-		typedVariant: "钱包认识这类签名，但不认识这种形式；它可能授权转移资产",
-		typedOversize: "此类型数据过大，无法完整显示",
-		orderGive: (amount) => `付出 ${amount}`,
-		orderReceive: (recipient, amount) => `${recipient} 收到 ${amount}`,
-		anyTokenOf: (token) => `${token} 中的任意代币`,
-		tokenInSet: (token, root) => `${token} 中 Merkle 根 ${root} 所列的代币`,
-		zoneRestriction: (zone) => `区域合约 ${zone} 可限制或取消此订单`,
-		moreItems: (count) => `… 还有 ${count} 项未显示`,
-		moreLines: (count) => `… 还有 ${count} 行未显示`,
-		orderHeader: (name, maker) => `${name} 订单，挂单方 ${maker}`,
-		orderGiveAtMost: (amount) => `最多付出 ${amount}`,
-		orderReceiveAtLeast: (recipient, amount) => `${recipient} 至少收到 ${amount}`,
-		orderExpiry: (date) => `有效期至 ${date}（UTC）`,
-		orderNoExpiry: "无到期时间",
-		orderPartialFill: "可按同一价格分批成交",
-		orderAllowedSender: (suffix) => `只有地址以 ${suffix} 结尾的吃单方可以成交`,
-		orderExclusiveFiller: (filler) => `${filler} 拥有优先成交的独占权`,
-		safeTransaction: (safe, nonce) => `Safe ${safe} 的第 ${nonce} 笔交易`,
-		safeDelegatecall: (target) => `以 Safe 的全部权限执行 ${target} 的代码（delegatecall）`,
-		safeRefund: (receiver, amount, price) => `向 ${receiver !== null && receiver !== void 0 ? receiver : "执行者"} 支付 gas 退款：最多 ${amount}，另按每单位 gas ${price} 支付调用开销`,
-		send: (amount, to) => `发送 ${amount} 到 ${to}`,
-		sendTokenAccount: (amount, tokenAccount, to) => `从代币账户 ${tokenAccount} 发送 ${amount} 个最小单位到 ${to}`,
-		sendOwnUnusual: (amount, to, path) => `发送 ${amount} 到非常规路径 ${path} 上你自己的地址 ${to}`,
-		burn: (amount) => `销毁 ${amount}：转入无法花费的输出，永久丢失`,
-		burnTokenAccount: (amount, account) => `从代币账户 ${account} 销毁 ${amount}，永久消失`,
-		allow: (spender, amount) => `授权 ${spender} 使用 ${amount}`,
-		unlimited: (asset) => `全部 ${asset}`,
-		revoke: (spender, asset) => `撤销 ${spender} 对 ${asset} 的授权`,
-		increase: (spender, amount) => `授权 ${spender} 再使用 ${amount}`,
-		decrease: (spender, amount) => `减少 ${spender} 的授权额度 ${amount}`,
-		takeOnce: (spender, amount) => `授权 ${spender} 一次性转走 ${amount}`,
-		viaPermit2: " 经 Permit2",
-		viaAllowanceHolder: " 经 AllowanceHolder",
-		receiveMin: (amount, to) => `至少收到 ${amount}，收款地址 ${to}`,
-		platformFee: (bps, account) => `Jupiter 平台费 ${bps} bps，付至代币账户 ${account}`,
-		receiveMinTokenAccount: (amount, tokenAccount) => `至少收到 ${amount} 个代币账户 ${tokenAccount} 所持代币的基本单位`,
-		hyperliquidDeposit: (amount, dex, recipient) => `向你的 Hyperliquid ${dex === "perps" ? "合约" : "现货"}账户 ${recipient} 存入 ${amount}`,
-		hyperliquidFee: (amount) => `Circle 手续费至多 ${amount}`,
-		until: (date) => ` 至 ${date}（UTC）`,
-		operatorAllow: (spender, asset) => `授权 ${spender} 转走 ${asset} 的全部代币`,
-		operatorRevoke: (spender, asset) => `撤销 ${spender} 对 ${asset} 全部代币的授权`,
-		maxFee: (fee) => `最高手续费 ${fee}`,
-		feeUnknown: "手续费未知",
-		networkLine: (label) => `网络：${label}`,
-		unknownEvmChain: (chainId) => `EVM 链 ${chainId}`,
-		unverifiedToken: (amount, asset) => `${amount} 个最小单位（未验证代币 ${asset}）`,
-		warnings: {
-			"stake-lockup": () => "该质押账户已锁定：锁定期结束前资金无法转出",
-			"sighash-single-anyonecanpay": () => "已签输入只绑定同序号输出，交易其余部分可被改动",
-			"permit2-witness": () => "此许可附带附加条款（witness）",
-			"delegation-replaced": (message) => message,
-			"token-2022-transfer-fee": (message) => message,
-			"token-2022-extension": (message) => message,
-			"fiat24-internal-account": (message) => `Fiat24 账户 #${message} 是只有发行方能开设的账户（首位为 9），不是客户账户——这不是向个人付款`,
-			"fiat24-card-pull": () => "Fiat24 卡合约可以在发行方授权卡支付时随时按此额度扣款，无需再询问你",
-			"fiat24-unlimited-approval": (role) => `危险：无限额度授权允许 Fiat24 ${role === "card" ? "卡" : "充值与兑换"}合约转走你此代币的全部余额`,
-			"fiat24-issuer-rate": () => "交易执行时由 Fiat24 设定汇率；没有保证你会收到的最低额度",
-			"fiat24-exact-out-unbounded": () => "你的支付仅以你对 Fiat24 充值与兑换合约的授权额度为上限",
-			"fiat24-payee-offchain": () => "Fiat24 在链下为该收款人选择收款银行账户；钱包无法核实谁收到出金",
-			"fiat24-swap-quote": () => "到 USDC 的兑换在交易内部定价；你没有设置滑点上限",
-			"fiat24-account-link": () => "开通账户会将此地址与你向 Fiat24 验证的身份永久关联",
-			"fiat24-account-move": (message) => `危险：这将转移 Fiat24 账户 ${message} 的控制权——包括其中的资金与已验证身份`,
-			"fiat24-account-burn": () => "开通账户会按 Fiat24 为此账号设定的价格燃烧 F24——最多为你对 Fiat24 账户合约的 F24 授权额度",
-			"unusual-own-output": () => "转入非常规路径上你自己的地址的资金可能不会显示在此钱包中",
-			"unconfirmed-signer-output": (message) => `危险：设备从未确认 ${message} 背后的密钥——它可能不属于你。向它发送前，请先在设备上核对该账户的地址`
-		},
-		bridgeLine: (network, amount, to, deadline, refundTo) => `跨链到 ${network}：至少收到 ${amount}，收款地址 ${to}；${deadline} 前未成交则退回 ${refundTo}`,
-		delegateTo: (name, version) => `将此账户委托给 ${name} v${version}；该合约可代其执行调用`,
-		revokeDelegation: "撤销此账户的合约委托",
-		stakeRole: {
-			staker: "质押",
-			withdrawer: "提取"
-		},
-		stakeAuthority: (account, role, authority) => `将质押账户 ${account} 的${role}权限交给 ${authority}`,
-		hlChain: {
-			Mainnet: "Hyperliquid 主网",
-			Testnet: "Hyperliquid 测试网"
-		},
-		hlUsdSend: (amount, destination) => `在 Hyperliquid 上发送 ${amount} USDC 到 ${destination}`,
-		hlWithdraw: (amount, destination) => `经 Hyperliquid 跨链桥提现 ${amount} USDC 到 ${destination}`,
-		hlWithdrawFee: "Hyperliquid 会收取提现手续费",
-		hlSpotSend: (amount, token, destination) => `在 Hyperliquid 上发送 ${amount} 代币 ${token} 到 ${destination}`,
-		hlTokenId: "钱包无法核实代币名称，请核对其 id",
-		hlClassTransfer: (amount, toPerp) => toPerp ? `将 ${amount} USDC 从 Hyperliquid 现货账户转入永续账户` : `将 ${amount} USDC 从 Hyperliquid 永续账户转入现货账户`,
-		hlDex: (dex) => dex === "" ? "永续账户" : dex === "spot" ? "现货账户" : `DEX ${dex}`,
-		hlSendAsset: (amount, token, sourceDex, destination, destinationDex) => `发送 ${amount} 代币 ${token}：从${sourceDex}到 ${destination} 的${destinationDex}`,
-		hlSubAccount: (address) => `来自子账户 ${address}`,
-		hlStakeDeposit: (hype) => `将 ${hype} HYPE 从现货账户转入质押账户`,
-		hlStakeWithdraw: (hype) => `将 ${hype} HYPE 从质押账户转回现货账户，经 Hyperliquid 的 7 天解除质押队列后到账`,
-		hlDelegate: (hype, validator) => `将 ${hype} HYPE 委托给验证者 ${validator}`,
-		hlUndelegate: (hype, validator) => `从验证者 ${validator} 取消委托 ${hype} HYPE`,
-		hlApproveAgent: (agent, name) => name === void 0 ? `授权代理 ${agent}（未命名）` : `授权代理 ${agent}，名称“${name}”`,
-		hlAgentExpiry: (date) => `有效期至 ${date}（UTC）`,
-		hlAgentNoExpiry: "名称中没有有效期：适用 Hyperliquid 的默认期限",
-		hlAgentHeld: "代理密钥由本钱包持有",
-		hlAgentNotHeld: "代理密钥不在本钱包中：持有者可以替此账户交易",
-		hlAgentPowers: "该代理无需你确认即可替此账户及其子账户交易，并在 Hyperliquid 内转移资金（包括存入金库）；它不能提现或向其他账户转账。",
-		hlBuilderFee: (builder, rate) => `允许 builder ${builder} 对每笔订单收取最多 ${rate} 的费用`,
-		pmOrderTitle: "确认订单",
-		pmExchange: (name, address) => `Polymarket ${name} ${address}`,
-		pmProxyFunds: (maker) => `资金来自你的 Polymarket 代理钱包 ${maker}`,
-		pmSafeFunds: (maker) => `资金来自你的 Polymarket Safe ${maker}`,
-		pmDepositFunds: (maker) => `资金来自存款钱包 ${maker}；只有其所有者的签名才能使此订单生效`,
-		pmBuyShares: (shares, tokenId) => `买入至少 ${shares} 份结果代币 ${tokenId}`,
-		pmPayMax: (pusd, price) => `最多支付 ${pusd} pUSD（价格 ${price} pUSD/份）`,
-		pmSellShares: (shares, tokenId) => `卖出 ${shares} 份结果代币 ${tokenId}`,
-		pmReceiveMin: (pusd, price) => `扣费前至少收到 ${pusd} pUSD（价格 ${price} pUSD/份）`,
-		pmFeeSetAtMatch: "交易手续费由 Polymarket 在撮合时设定；此签名不限制其金额",
-		pmBuilder: (hex) => `Builder 代码 ${hex}`,
-		pmMetadata: (hex) => `订单元数据 ${hex}`,
-		pmAuthFor: (address) => `为 ${address} 创建或派生 Polymarket API 凭证`,
-		pmAuthTime: (date) => `时间 ${date}（UTC）`,
-		pmAuthNonce: (nonce) => `凭证序号 ${nonce}`,
-		pmAuthScope: "凭证用于验证撤单等账户请求；每笔订单仍需你的签名",
-		pmBatchHeader: (wallet, nonce, deadline) => `Polymarket 存款钱包 ${wallet} 的第 ${nonce} 批调用，有效期至 ${deadline}（UTC）`,
-		stakeLines: (a, sol) => {
-			if (a.kind === "create") return [`创建质押账户 ${a.account}，存入 ${sol(a.lamports)}`];
-			if (a.kind === "delegate") return [`委托质押账户 ${a.account} 给验证者 ${a.validator}`];
-			if (a.kind === "deactivate") return [`解除质押 ${a.account}`];
-			if (a.kind === "withdraw") return [`从 ${a.account} 提取 ${sol(a.lamports)} 到 ${a.to}`];
-			if (a.kind === "split") return [`从质押账户 ${a.account} 拆分 ${sol(a.lamports)} 到 ${a.to}`];
-			if (a.kind === "lido-submit") return [`通过 Lido 质押 ${formatAmount(zh, a.amount)}，收到约 ${formatAmount(zh, a.receive)}`];
-			if (a.kind === "lido-request") return [`申请提取 ${formatAmount(zh, a.amount)}，提款凭证归 ${a.owner}`];
-			if (a.kind === "lido-claim") return [`领取 Lido 提款 ${a.requestIds.join(", ")}`];
-			if (a.kind === "tron-freeze") return [`质押 ${formatAmount(zh, a.amount)} 获取${zh.tronResource[a.resource]}`];
-			if (a.kind === "tron-unfreeze") return [`解除质押${zh.tronResource[a.resource]}的 ${formatAmount(zh, a.amount)}，等待期结束后可提取`];
-			if (a.kind === "tron-delegate") {
-				const lock = a.lock === void 0 ? "" : a.lock.blocks === "0" ? "，锁定默认的 86400 个区块（约 72 小时）" : `，锁定 ${a.lock.blocks} 个区块（约 ${BigInt(a.lock.blocks) * 3n / 3600n} 小时）`;
-				return [`将 ${formatAmount(zh, a.amount)} 质押产生的${zh.tronResource[a.resource]}代理给 ${a.receiver}${lock}`];
-			}
-			if (a.kind === "tron-undelegate") return [`收回代理给 ${a.receiver} 的 ${formatAmount(zh, a.amount)} 质押所产生的${zh.tronResource[a.resource]}`];
-			if (a.kind === "tron-withdraw-unfrozen") return ["提取所有等待期已结束的解除质押 TRX"];
-			if (a.kind === "tron-cancel-unfreeze") return ["取消所有未完成的解除质押（重新质押），并提取已到期的部分"];
-			if (a.kind === "tron-claim-rewards") return ["领取投票奖励到本账户"];
-			if (a.kind === "tron-vote") return ["以下列投票替换本账户当前的全部投票：", ...a.votes.map((vote) => `为超级代表 ${vote.witness} 投 ${vote.count} 票`)];
-			throw new KernelError("integrity", "unreachable stake action");
-		},
-		tronTakeover: (addresses) => `账户接管：此交易把本账户的控制权交给 ${addresses.join("、")}，持有这些密钥的人可以转走全部资产。`,
-		tronContract: (name) => `钱包不支持 TRON 合约类型 ${name}，无法显示它的作用`,
-		tronField: "交易含有钱包无法显示的字段",
-		tronPermissionKind: {
-			owner: "所有者",
-			witness: "见证人",
-			active: "活跃"
-		},
-		tronPermission: (kind, name, threshold, keys, operations) => `${kind}权限「${name}」：阈值 ${threshold}；密钥 ${keys.map((k) => `${k.address}（权重 ${k.weight}）`).join("、")}${operations === void 0 ? "" : operations.length === 0 ? "；不允许任何交易" : `；允许 ${operations.join("、")}`}`,
-		tronPermissionId: (id) => `以本账户的权限 ${id} 签署`,
-		tronMemoHeading: "备注：",
-		tronMemoData: (hex) => `备注数据 ${hex}`,
-		tronMemoLength: (n) => `备注 ${n} 字节`,
-		tronExpires: (datetime) => `${datetime}（UTC）后失效`,
-		tronFeeLimit: (fee) => `能量费上限 ${fee}；另可能扣除带宽费`,
-		tronBandwidthFee: "可能扣除带宽费或账户激活费",
-		tronResource: {
-			bandwidth: "带宽",
-			energy: "能量",
-			"tron-power": "TRON Power"
-		},
-		authAnyone: "任何持有此签名的人都可以提交这笔转账",
-		authOnlyRecipient: (to) => `只有 ${to} 可以提交这笔转账`,
-		authWindow: (after, before) => after !== void 0 && before !== void 0 ? `${after} 之后、${before} 之前有效（UTC）` : before === void 0 ? after === void 0 ? "无到期时间" : `${after} 之后有效（UTC），无到期时间` : `${before} 之前有效（UTC）`,
-		authCancel: (nonce) => `取消未使用的转账授权 ${nonce}；不转移资金`,
-		morphoGrant: (x) => `允许 ${x} 管理你在 Morpho 的仓位：它可以提走你存入的资产和抵押品，并以你的抵押品借款，资金可转到任何地址`,
-		morphoRevoke: (x) => `撤销 ${x} 管理你 Morpho 仓位的权限`,
-		aaveCredit: (x, amount) => `允许 ${x} 以你的 Aave 信用借入最多 ${amount}：债务由你承担，以你的抵押品担保`,
-		aaveRevoke: (x, asset) => `撤销 ${x} 在 Aave 借入 ${asset} 的额度`,
-		authorityUnverified: (c) => `钱包不认识合约 ${c}；它可能授予其他权限`,
-		snapshotAlias: (x) => `允许 ${x} 以你的身份在 Snapshot 投票、发起提案和执行其他操作`,
-		signatureDeadline: (date) => `此签名在 ${date}（UTC）前可被使用`,
-		fcAddKey: (key, fid) => `向你的 Farcaster 账户添加签名密钥 ${key}（应用 fid ${fid} 请求）；在你移除前，它可以以你的身份发帖、点赞和关注`,
-		fcKeyRequest: (fid, key) => `以应用 fid ${fid} 的身份为 Farcaster 用户请求签名密钥 ${key}`,
-		fiat24SendToAccount: (amount, account) => `发送 ${amount} 到 Fiat24 账户 #${account}（收款人是交易执行时该账户的持有者）`,
-		fiat24Spender: {
-			card: "（Fiat24 卡）",
-			deposit: "（Fiat24 充值与兑换）"
-		},
-		fiat24Function: "钱包无法描述此 Fiat24 调用：Fiat24 合约的未识别函数，或发送到其他合约或网络的 Fiat24 函数",
-		fiat24ReceiveAtRate: (symbol) => `按交易执行时 Fiat24 设定的汇率收到 ${symbol}——没有最低到手额`,
-		fiat24ExactOut: (amount, pay) => `收到 ${amount}；按 Fiat24 设定的汇率支付 ${pay}`,
-		fiat24Payout: (amount) => `以银行转账出金 ${amount} 给 Fiat24 收款人`,
-		fiat24PayoutPayee: (payee) => `Fiat24 收款人 ${payee}`,
-		fiat24PayoutPurpose: (purposeId) => `用途 ${purposeId}`,
-		fiat24PayoutReference: (ref) => `Fiat24 参考 ${ref}`,
-		fiat24OpenAccount: (account) => `为此地址开通 Fiat24 账户 #${account}`,
-		fiat24Grant: "这是一条 Fiat24 账户访问授权：过期前，任何持有此签名的人都能读取你的资料和卡信息，并修改卡、收款人和你的邮箱。钱包只对自行构造的授权签名。",
-		fiat24SessionTitle: "授权访问 Fiat24 账户",
-		fiat24SessionBearer: (date) => `对签名地址的 Fiat24 账户的持有人授权，有效期至 ${date}（UTC）`,
-		fiat24SessionPower: "在此之前，任何持有此签名的人都能读取你的 Fiat24 资料和联系方式、查看你的卡信息、创建和修改卡与收款人，以及修改你的邮箱——银行卡一次性验证码的送达渠道",
-		fiat24SessionSigns: (message) => `签名消息：${message}`,
-		clearApproval: (asset, id) => `清除 ${asset} #${id} 的单个授权`,
-		delegateRevoked: (account) => `撤销代币账户 ${account} 的代理授权`
-	};
-	var en = {
-		titles: {
-			transfer: "Confirm transfer",
-			approve: "Confirm approval",
-			"contract-call": "Confirm contract call",
-			swap: "Confirm swap",
-			message: "Confirm signature",
-			authorization: "Confirm account authorization",
-			batch: "Confirm batch",
-			stake: "Confirm staking",
-			bridge: "Confirm bridge",
-			payout: "Confirm payout"
-		},
-		blindTitle: "Confirm blind signing",
-		blindBytes: "The wallet cannot show what this signs. Sign only if you fully trust the app.",
-		textHazard: {
-			"digest-length": "This 32-byte message could be a hash: signing it may authorise whatever the hash commits to",
-			"hidden-characters": "This text contains hidden or reordering characters (shown as �); what you read may differ from what is signed",
-			"encoded-bytes": "This text encodes raw bytes; the wallet cannot see what they authorise"
-		},
-		bytesData: (hex) => `Data ${hex}`,
-		bytesLength: (bytes) => `${bytes} bytes`,
-		otherOutflows: "There may be other outflows",
-		unverifiedEffects: "The wallet cannot verify what this call does",
-		externalInputs: "Includes inputs from other signers; the fee cannot be verified",
-		solanaPrograms: (ids) => `Program calls the wallet cannot decode: ${ids}`,
-		solanaProgramsWarning: "These programs can move assets from the accounts in this transaction",
-		solanaLookupTable: "An account this prompt would name is loaded from an address lookup table the device cannot verify",
-		programAuthority: (program, sol) => sol ? `Program ${program} receives this account's signature: it can move ALL SOL in this account` : `Program ${program} receives this account's signature`,
-		programAuthorityAccounts: (program, items) => `Program ${program} can act with this account's authority on: ${items.join("; ")}`,
-		programAuthorityYours: (symbol, address) => `your ${symbol} account ${address}`,
-		programAuthorityMaybeYours: (address) => `${address} (may be yours)`,
-		programAuthorityUnbounded: (program) => `Program ${program} receives this account's signature and can reach accounts the wallet cannot list`,
-		tokenFunction: (symbol, address) => `An unrecognised function of token ${symbol} ${address} can move this token`,
-		accountCode: "Runs this account's own code with full authority",
-		callContract: (address, selector) => `Call contract ${address}, function ${selector}`,
-		deployContract: (address) => `Deploy contract ${address}`,
-		signInTitle: "Confirm sign-in",
-		signInTo: (domain) => `Sign in to ${domain}`,
-		signInAccount: (address) => `Account ${address}`,
-		signInUri: (uri) => `URI ${uri}`,
-		signInMalformed: "This looks like a sign-in request but is not a valid one",
-		messageHeading: "Message:",
-		omitted: (count) => `… ${count} more characters not shown`,
-		typedApp: (name) => `App: ${name}`,
-		typedContract: (address) => `Verifying contract ${address}`,
-		typedType: (name) => `Type: ${name}`,
-		typedUnverified: "The wallet cannot verify what this signature authorises",
-		typedField: (path, value) => `${path} = ${value}`,
-		typedCommitment: "It signs a hash or raw bytes; the wallet cannot see what they commit to",
-		typedVariant: "The wallet recognises this kind of signature but not this form of it; it may authorise moving assets",
-		typedOversize: "This typed data is too large to show in full",
-		orderGive: (amount) => `Give ${amount}`,
-		orderReceive: (recipient, amount) => `${recipient} receives ${amount}`,
-		anyTokenOf: (token) => `any token of ${token}`,
-		tokenInSet: (token, root) => `a token of ${token} from the set with Merkle root ${root}`,
-		zoneRestriction: (zone) => `Zone ${zone} can restrict or cancel this order`,
-		moreItems: (count) => `… ${count} more items not shown`,
-		moreLines: (count) => `… ${count} more lines not shown`,
-		orderHeader: (name, maker) => `${name} order by ${maker}`,
-		orderGiveAtMost: (amount) => `Give at most ${amount}`,
-		orderReceiveAtLeast: (recipient, amount) => `${recipient} receives at least ${amount}`,
-		orderExpiry: (date) => `Valid until ${date} (UTC)`,
-		orderNoExpiry: "No expiry",
-		orderPartialFill: "Can be filled in parts at the same rate",
-		orderAllowedSender: (suffix) => `Only a taker whose address ends in ${suffix} can fill it`,
-		orderExclusiveFiller: (filler) => `${filler} has the exclusive right to fill it first`,
-		safeTransaction: (safe, nonce) => `Safe ${safe}, transaction ${nonce}`,
-		safeDelegatecall: (target) => `Runs the code of ${target} with the Safe's full authority (delegatecall)`,
-		safeRefund: (receiver, amount, price) => `Pays ${receiver !== null && receiver !== void 0 ? receiver : "whoever executes it"} a gas refund of up to ${amount}, plus ${price} per gas of call overhead`,
-		send: (amount, to) => `Send ${amount} to ${to}`,
-		sendTokenAccount: (amount, tokenAccount, to) => `Send ${amount} base units of the token in account ${tokenAccount} to ${to}`,
-		sendOwnUnusual: (amount, to, path) => `Send ${amount} to your own address ${to} at unusual path ${path}`,
-		burn: (amount) => `Burn ${amount}: it goes to an unspendable output and is lost`,
-		burnTokenAccount: (amount, account) => `Burn ${amount} from token account ${account}; it is destroyed`,
-		allow: (spender, amount) => `Allow ${spender} to spend ${amount}`,
-		unlimited: (asset) => `unlimited ${asset}`,
-		revoke: (spender, asset) => `Revoke ${spender}'s allowance for ${asset}`,
-		increase: (spender, amount) => `Allow ${spender} to spend ${amount} more`,
-		decrease: (spender, amount) => `Reduce ${spender}'s allowance by ${amount}`,
-		takeOnce: (spender, amount) => `Allow ${spender} to take ${amount} once`,
-		viaPermit2: " via Permit2",
-		viaAllowanceHolder: " via AllowanceHolder",
-		receiveMin: (amount, to) => `Receive at least ${amount} at ${to}`,
-		platformFee: (bps, account) => `Jupiter platform fee: ${bps} bps to token account ${account}`,
-		receiveMinTokenAccount: (amount, tokenAccount) => `Receive at least ${amount} base units of the token in account ${tokenAccount}`,
-		hyperliquidDeposit: (amount, dex, recipient) => `Deposit ${amount} to your Hyperliquid ${dex} account ${recipient}`,
-		hyperliquidFee: (amount) => `Circle fee at most ${amount}`,
-		until: (date) => ` until ${date} (UTC)`,
-		operatorAllow: (spender, asset) => `Allow ${spender} to transfer all tokens of ${asset}`,
-		operatorRevoke: (spender, asset) => `Revoke ${spender}'s access to all tokens of ${asset}`,
-		maxFee: (fee) => `Max fee ${fee}`,
-		feeUnknown: "Fee unknown",
-		networkLine: (label) => `Network: ${label}`,
-		unknownEvmChain: (chainId) => `EVM chain ${chainId}`,
-		unverifiedToken: (amount, asset) => `${amount} base units of unverified token ${asset}`,
-		warnings: {
-			"stake-lockup": () => "The stake account is locked: its funds cannot move until the lockup expires",
-			"sighash-single-anyonecanpay": () => "Signed inputs bind only their same-index outputs; the rest of the transaction can change",
-			"permit2-witness": () => "This permit carries further terms (a witness)",
-			"delegation-replaced": (message) => message,
-			"token-2022-transfer-fee": (message) => message,
-			"token-2022-extension": (message) => message,
-			"fiat24-internal-account": (message) => `Fiat24 account #${message} is an issuer-only account (first digit 9), not a client account — this is not a payment to a person`,
-			"fiat24-card-pull": () => "The Fiat24 card contract can take up to this allowance at any time, without asking you, whenever the issuer authorises a card payment",
-			"fiat24-unlimited-approval": (role) => `Danger: an unlimited allowance lets the Fiat24 ${role === "card" ? "card" : "top-up and exchange"} contract take your entire balance of this token`,
-			"fiat24-issuer-rate": () => "Fiat24 sets the rate when the transaction runs; there is no minimum you will receive",
-			"fiat24-exact-out-unbounded": () => "What you pay is bounded only by your allowance for the Fiat24 top-up and exchange contract",
-			"fiat24-payee-offchain": () => "Fiat24 picks the receiving bank account off-chain from this payee; the wallet cannot verify who receives the payout",
-			"fiat24-swap-quote": () => "The swap to USDC is priced inside the transaction itself; you set no slippage limit",
-			"fiat24-account-link": () => "Opening the account permanently links this address to the identity you verify with Fiat24",
-			"fiat24-account-move": (message) => `Danger: this moves control of Fiat24 account ${message} — its money and the identity verified for it`,
-			"fiat24-account-burn": () => "Opening the account burns F24 at the price Fiat24 sets for this account number — up to your F24 allowance for the Fiat24 account contract",
-			"unusual-own-output": () => "Funds sent to your own address at an unusual path may not appear in this wallet",
-			"unconfirmed-signer-output": (message) => `Danger: the device never confirmed the key behind ${message} — it may not be yours. Check an address of this account on the device before sending to it`
-		},
-		bridgeLine: (network, amount, to, deadline, refundTo) => `Bridge to ${network}: receive at least ${amount} at ${to}; refunded to ${refundTo} if not filled by ${deadline} (UTC)`,
-		delegateTo: (name, version) => `Delegate this account to ${name} v${version}; the contract can execute calls on its behalf`,
-		revokeDelegation: "Revoke this account's contract delegation",
-		stakeRole: {
-			staker: "staker",
-			withdrawer: "withdrawer"
-		},
-		stakeAuthority: (account, role, authority) => `Give ${authority} the ${role} authority over stake account ${account}`,
-		hlChain: {
-			Mainnet: "Hyperliquid Mainnet",
-			Testnet: "Hyperliquid Testnet"
-		},
-		hlUsdSend: (amount, destination) => `Send ${amount} USDC to ${destination} on Hyperliquid`,
-		hlWithdraw: (amount, destination) => `Withdraw ${amount} USDC from Hyperliquid to ${destination} through the Hyperliquid bridge`,
-		hlWithdrawFee: "Hyperliquid charges a withdrawal fee",
-		hlSpotSend: (amount, token, destination) => `Send ${amount} of token ${token} to ${destination} on Hyperliquid`,
-		hlTokenId: "The wallet cannot verify the token's name; check its id",
-		hlClassTransfer: (amount, toPerp) => toPerp ? `Move ${amount} USDC from your Hyperliquid spot balance to perps` : `Move ${amount} USDC from your Hyperliquid perps balance to spot`,
-		hlDex: (dex) => dex === "" ? "perps" : dex === "spot" ? "spot" : `DEX ${dex}`,
-		hlSendAsset: (amount, token, sourceDex, destination, destinationDex) => `Send ${amount} of token ${token} from ${sourceDex} to ${destinationDex} of ${destination}`,
-		hlSubAccount: (address) => `From sub-account ${address}`,
-		hlStakeDeposit: (hype) => `Move ${hype} HYPE from your spot balance into staking`,
-		hlStakeWithdraw: (hype) => `Move ${hype} HYPE from staking to your spot balance; it arrives after Hyperliquid's 7-day unstaking queue`,
-		hlDelegate: (hype, validator) => `Delegate ${hype} HYPE to validator ${validator}`,
-		hlUndelegate: (hype, validator) => `Undelegate ${hype} HYPE from validator ${validator}`,
-		hlApproveAgent: (agent, name) => name === void 0 ? `Approve agent ${agent} (unnamed)` : `Approve agent ${agent} named "${name}"`,
-		hlAgentExpiry: (date) => `Valid until ${date} (UTC)`,
-		hlAgentNoExpiry: "No expiry in the name: Hyperliquid's default applies",
-		hlAgentHeld: "The agent key is held by this wallet",
-		hlAgentNotHeld: "The agent key is not held by this wallet: whoever holds it can trade this account",
-		hlAgentPowers: "The agent can trade for this account and its sub-accounts and move funds inside Hyperliquid, including into vaults, without asking you. It cannot withdraw or send funds to other accounts.",
-		hlBuilderFee: (builder, rate) => `Allow builder ${builder} to charge up to ${rate} of each order's value`,
-		pmOrderTitle: "Confirm order",
-		pmExchange: (name, address) => `Polymarket ${name} ${address}`,
-		pmProxyFunds: (maker) => `Funds from your Polymarket proxy wallet ${maker}`,
-		pmSafeFunds: (maker) => `Funds from your Polymarket Safe ${maker}`,
-		pmDepositFunds: (maker) => `Funds from deposit wallet ${maker}; only its owner's signature makes this order valid`,
-		pmBuyShares: (shares, tokenId) => `Buy at least ${shares} shares of outcome token ${tokenId}`,
-		pmPayMax: (pusd, price) => `Pay at most ${pusd} pUSD (price ${price} pUSD per share)`,
-		pmSellShares: (shares, tokenId) => `Sell ${shares} shares of outcome token ${tokenId}`,
-		pmReceiveMin: (pusd, price) => `Receive at least ${pusd} pUSD before fees (price ${price} pUSD per share)`,
-		pmFeeSetAtMatch: "Polymarket sets the trading fee when the order is matched; this signature does not cap it",
-		pmBuilder: (hex) => `Builder code ${hex}`,
-		pmMetadata: (hex) => `Order metadata ${hex}`,
-		pmAuthFor: (address) => `Create or derive Polymarket API credentials for ${address}`,
-		pmAuthTime: (date) => `Time ${date} (UTC)`,
-		pmAuthNonce: (nonce) => `Credential nonce ${nonce}`,
-		pmAuthScope: "The credentials authenticate account requests such as cancelling orders; every order still needs your signature",
-		pmBatchHeader: (wallet, nonce, deadline) => `Polymarket deposit wallet ${wallet}, batch ${nonce}, valid until ${deadline} (UTC)`,
-		stakeLines: (a, sol) => {
-			if (a.kind === "create") return [`Create stake account ${a.account} with ${sol(a.lamports)}`];
-			if (a.kind === "delegate") return [`Delegate stake account ${a.account} to validator ${a.validator}`];
-			if (a.kind === "deactivate") return [`Deactivate stake ${a.account}`];
-			if (a.kind === "withdraw") return [`Withdraw ${sol(a.lamports)} from ${a.account} to ${a.to}`];
-			if (a.kind === "split") return [`Split ${sol(a.lamports)} from stake account ${a.account} into ${a.to}`];
-			if (a.kind === "lido-submit") return [`Stake ${formatAmount(en, a.amount)} with Lido, receive about ${formatAmount(en, a.receive)}`];
-			if (a.kind === "lido-request") return [`Request withdrawal of ${formatAmount(en, a.amount)}; the claim NFT goes to ${a.owner}`];
-			if (a.kind === "lido-claim") return [`Claim Lido withdrawals ${a.requestIds.join(", ")}`];
-			if (a.kind === "tron-freeze") return [`Stake ${formatAmount(en, a.amount)} for ${en.tronResource[a.resource]}`];
-			if (a.kind === "tron-unfreeze") return [`Unstake ${formatAmount(en, a.amount)} of ${en.tronResource[a.resource]}; it can be withdrawn after the network's waiting period`];
-			if (a.kind === "tron-delegate") {
-				const lock = a.lock === void 0 ? "" : a.lock.blocks === "0" ? ", locked for the default 86400 blocks (about 72 h)" : `, locked for ${a.lock.blocks} blocks (about ${BigInt(a.lock.blocks) * 3n / 3600n} h)`;
-				return [`Delegate the ${en.tronResource[a.resource]} of ${formatAmount(en, a.amount)} staked to ${a.receiver}${lock}`];
-			}
-			if (a.kind === "tron-undelegate") return [`Reclaim the ${en.tronResource[a.resource]} of ${formatAmount(en, a.amount)} staked from ${a.receiver}`];
-			if (a.kind === "tron-withdraw-unfrozen") return ["Withdraw all unstaked TRX whose waiting period has ended"];
-			if (a.kind === "tron-cancel-unfreeze") return ["Cancel all pending unstakes, re-staking them, and withdraw those already expired"];
-			if (a.kind === "tron-claim-rewards") return ["Claim voting rewards to this account"];
-			if (a.kind === "tron-vote") return ["Replace all current votes of this account with:", ...a.votes.map((vote) => `${vote.count} votes for super representative ${vote.witness}`)];
-			throw new KernelError("integrity", "unreachable stake action");
-		},
-		tronTakeover: (addresses) => `Account takeover: this gives control of this account to ${addresses.join(", ")}. Whoever holds these keys can move all of its assets.`,
-		tronContract: (name) => `The wallet does not support the TRON contract ${name} and cannot show what it does`,
-		tronField: "This transaction carries fields the wallet cannot show",
-		tronPermissionKind: {
-			owner: "Owner",
-			witness: "Witness",
-			active: "Active"
-		},
-		tronPermission: (kind, name, threshold, keys, operations) => `${kind} permission "${name}": threshold ${threshold}; keys ${keys.map((k) => `${k.address} (weight ${k.weight})`).join(", ")}${operations === void 0 ? "" : operations.length === 0 ? "; allows no transactions" : `; allows ${operations.join(", ")}`}`,
-		tronPermissionId: (id) => `Signs under permission ${id} of this account`,
-		tronMemoHeading: "Memo:",
-		tronMemoData: (hex) => `Memo data ${hex}`,
-		tronMemoLength: (n) => `Memo of ${n} bytes`,
-		tronExpires: (datetime) => `Expires ${datetime} (UTC)`,
-		tronFeeLimit: (fee) => `Max fee ${fee} for energy; bandwidth fees may be charged in addition`,
-		tronBandwidthFee: "Bandwidth or account-activation fees may be charged",
-		tronResource: {
-			bandwidth: "Bandwidth",
-			energy: "Energy",
-			"tron-power": "TRON Power"
-		},
-		authAnyone: "Anyone holding this signature can submit the transfer",
-		authOnlyRecipient: (to) => `Only ${to} can submit the transfer`,
-		authWindow: (after, before) => after !== void 0 && before !== void 0 ? `Valid after ${after} and before ${before} (UTC)` : before === void 0 ? after === void 0 ? "No expiry" : `Valid after ${after} (UTC); no expiry` : `Valid before ${before} (UTC)`,
-		authCancel: (nonce) => `Cancel the unused transfer authorization ${nonce}; no funds move`,
-		morphoGrant: (x) => `Let ${x} manage your Morpho positions: it can withdraw your supplied assets and collateral and borrow against your collateral, sending the funds anywhere`,
-		morphoRevoke: (x) => `Revoke ${x}'s authority over your Morpho positions`,
-		aaveCredit: (x, amount) => `Let ${x} borrow up to ${amount} on your Aave credit: you owe the debt and your collateral backs it`,
-		aaveRevoke: (x, asset) => `Revoke ${x}'s Aave borrowing allowance for ${asset}`,
-		authorityUnverified: (c) => `The wallet does not know contract ${c}; it may grant other powers`,
-		snapshotAlias: (x) => `Let ${x} vote, create proposals and act on Snapshot as you`,
-		signatureDeadline: (date) => `This signature can be used until ${date} (UTC)`,
-		fcAddKey: (key, fid) => `Add signer key ${key} to your Farcaster account, requested by app fid ${fid}; until you remove it, it can publish posts, reactions and follows as you`,
-		fcKeyRequest: (fid, key) => `As app fid ${fid}, request signer key ${key} for a Farcaster user`,
-		fiat24SendToAccount: (amount, account) => `Send ${amount} to Fiat24 account #${account} (whoever holds it when the transaction runs)`,
-		fiat24Spender: {
-			card: " (Fiat24 card)",
-			deposit: " (Fiat24 top-up and exchange)"
-		},
-		fiat24Function: "The wallet cannot describe this Fiat24 call: an unrecognised function of a Fiat24 contract, or a Fiat24 function sent to another contract or network",
-		fiat24ReceiveAtRate: (symbol) => `Receive ${symbol} at the rate Fiat24 sets when the transaction runs — no minimum`,
-		fiat24ExactOut: (amount, pay) => `Receive ${amount}; pay ${pay} at the rate Fiat24 sets`,
-		fiat24Payout: (amount) => `Pay out ${amount} by bank transfer to a Fiat24 payee`,
-		fiat24PayoutPayee: (payee) => `Fiat24 payee ${payee}`,
-		fiat24PayoutPurpose: (purposeId) => `Purpose ${purposeId}`,
-		fiat24PayoutReference: (ref) => `Fiat24 reference ${ref}`,
-		fiat24OpenAccount: (account) => `Open Fiat24 account #${account} for this address`,
-		fiat24Grant: "This is a Fiat24 account access grant: until it expires, anyone holding the signature can read your profile and card details and change cards, payees and your email. The wallet signs Fiat24 grants only when it builds them itself.",
-		fiat24SessionTitle: "Allow Fiat24 account access",
-		fiat24SessionBearer: (date) => `A bearer grant for the Fiat24 account of the signing address, valid until ${date} (UTC)`,
-		fiat24SessionPower: "Until then, the holder can read your Fiat24 profile, contact data and card details, and create or change cards, payees and your email — the card one-time-password channel",
-		fiat24SessionSigns: (message) => `Signs: ${message}`,
-		clearApproval: (asset, id) => `Clear the approval on ${asset} #${id}`,
-		delegateRevoked: (account) => `Revoke the delegate of token account ${account}`
-	};
-	var CATALOGS$1 = {
-		"zh-Hans": zh,
-		en
-	};
 	/**
 	* `0.05 ETH` with known decimals (symbol, else the asset id); an amount with no decimals and no
 	* tokenId is a token the table did not review, so the raw units are named unverified.
@@ -41561,6 +43634,7 @@ zoo`.split("\n"));
 				lines.push(catalog.tokenFunction((_contract$symbol = contract.symbol) !== null && _contract$symbol !== void 0 ? _contract$symbol : contract.address, contract.address));
 			}
 			if (blind === "fiat24-function") lines.push(catalog.fiat24Function);
+			if (blind === "polymarket-function") lines.push(catalog.polymarketFunction);
 			if (blind === "account-code") lines.push(catalog.accountCode);
 			lines.push(contract.selector === void 0 ? catalog.deployContract(contract.address) : catalog.callContract(contract.address, contract.selector));
 		}
@@ -41577,8 +43651,31 @@ zoo`.split("\n"));
 			return lines;
 		});
 	};
+	/** One stake action as prompt lines; amounts and the TRON lock window render here, not in the table. */
+	function stakeLines(catalog, a, sol) {
+		if (a.kind === "create") return [catalog.stakeCreate(a.account, sol(a.lamports))];
+		if (a.kind === "delegate") return [catalog.stakeDelegate(a.account, a.validator)];
+		if (a.kind === "deactivate") return [catalog.stakeDeactivate(a.account)];
+		if (a.kind === "withdraw") return [catalog.stakeWithdraw(sol(a.lamports), a.account, a.to)];
+		if (a.kind === "split") return [catalog.stakeSplit(sol(a.lamports), a.account, a.to)];
+		if (a.kind === "lido-submit") return [catalog.lidoSubmit(formatAmount(catalog, a.amount), formatAmount(catalog, a.receive))];
+		if (a.kind === "lido-request") return [catalog.lidoRequest(formatAmount(catalog, a.amount), a.owner)];
+		if (a.kind === "lido-claim") return [catalog.lidoClaim(a.requestIds.join(", "))];
+		if (a.kind === "tron-freeze") return [catalog.tronFreeze(formatAmount(catalog, a.amount), catalog.tronResource[a.resource])];
+		if (a.kind === "tron-unfreeze") return [catalog.tronUnfreeze(formatAmount(catalog, a.amount), catalog.tronResource[a.resource])];
+		if (a.kind === "tron-delegate") {
+			const lock = a.lock === void 0 ? "" : a.lock.blocks === "0" ? catalog.tronLockDefault : catalog.tronLock(a.lock.blocks, (BigInt(a.lock.blocks) * 3n / 3600n).toString());
+			return [catalog.tronDelegateResource(catalog.tronResource[a.resource], formatAmount(catalog, a.amount), a.receiver, lock)];
+		}
+		if (a.kind === "tron-undelegate") return [catalog.tronUndelegateResource(catalog.tronResource[a.resource], formatAmount(catalog, a.amount), a.receiver)];
+		if (a.kind === "tron-withdraw-unfrozen") return [catalog.tronWithdrawUnfrozen];
+		if (a.kind === "tron-cancel-unfreeze") return [catalog.tronCancelUnfreeze];
+		if (a.kind === "tron-claim-rewards") return [catalog.tronClaimRewards];
+		if (a.kind === "tron-vote") return [catalog.tronVoteHeader, ...a.votes.map((vote) => catalog.tronVote(vote.count, vote.witness))];
+		throw new KernelError("integrity", "unreachable stake action");
+	}
 	function effectLines(catalog, intent) {
-		var _intent$minimumReceiv, _intent$minimumReceiv2, _intent$minimumReceiv3, _intent$minimumReceiv4, _intent$calls2, _intent$staking;
+		var _intent$minimumReceiv, _intent$minimumReceiv2, _intent$minimumReceiv3, _intent$minimumReceiv4, _intent$calls2, _intent$calls3, _intent$staking;
 		const sol = (lamports) => {
 			var _networkMeta$symbol, _networkMeta, _intent$network;
 			return `${formatUnits(lamports, 9)} ${(_networkMeta$symbol = (_networkMeta = networkMeta((_intent$network = intent.network) !== null && _intent$network !== void 0 ? _intent$network : "")) === null || _networkMeta === void 0 ? void 0 : _networkMeta.symbol) !== null && _networkMeta$symbol !== void 0 ? _networkMeta$symbol : "SOL"}`;
@@ -41590,7 +43687,8 @@ zoo`.split("\n"));
 			...contractLines(catalog, intent),
 			...intent.outflows.map((flow) => flow.ownPath === void 0 ? flow.fiat24 === void 0 ? flow.tokenAccount === void 0 ? flow.burn === true && intent.family === "solana" ? catalog.burnTokenAccount(formatAmount(catalog, flow.amount), flow.to) : flow.burn === true ? catalog.burn(formatAmount(catalog, flow.amount)) : catalog.send(formatAmount(catalog, flow.amount), flow.to) : catalog.sendTokenAccount(flow.amount.amount, flow.tokenAccount, flow.to) : "account" in flow.fiat24 ? catalog.fiat24SendToAccount(formatAmount(catalog, flow.amount), flow.fiat24.account) : catalog.fiat24Payout(formatAmount(catalog, flow.amount)) : catalog.sendOwnUnusual(formatAmount(catalog, flow.amount), flow.to, flow.ownPath)),
 			...((_intent$calls2 = intent.calls) !== null && _intent$calls2 !== void 0 ? _intent$calls2 : [intent]).flatMap((call) => call.fiat24 === void 0 ? [] : fiat24Lines(catalog, call.fiat24)),
-			...((_intent$staking = intent.staking) !== null && _intent$staking !== void 0 ? _intent$staking : []).flatMap((action) => catalog.stakeLines(action, sol)),
+			...((_intent$calls3 = intent.calls) !== null && _intent$calls3 !== void 0 ? _intent$calls3 : [intent]).flatMap((call) => call.polymarket === void 0 ? [] : polymarketCallLines(catalog, call.polymarket)),
+			...((_intent$staking = intent.staking) !== null && _intent$staking !== void 0 ? _intent$staking : []).flatMap((action) => stakeLines(catalog, action, sol)),
 			...received,
 			...intent.hyperliquidDeposit === void 0 ? [] : [catalog.hyperliquidDeposit(intent.outflows[0] === void 0 ? "?" : formatAmount(catalog, intent.outflows[0].amount), intent.hyperliquidDeposit.dex, intent.hyperliquidDeposit.recipient), catalog.hyperliquidFee(formatAmount(catalog, intent.hyperliquidDeposit.maxFee))],
 			...intent.approvals.map((change) => approvalLine(catalog, change))
@@ -41607,7 +43705,7 @@ zoo`.split("\n"));
 		description: joinLines([...rendered.lead, ...rendered.detail])
 	});
 	function transactionPrompt(catalog, intent) {
-		var _intent$programs, _intent$warnings, _intent$platformFees;
+		var _intent$programs, _intent$warnings, _intent$solana$memos, _intent$solana;
 		const { tron } = intent;
 		const network = intent.network === void 0 ? [] : [catalog.networkLine(networkLabel(catalog, intent.network))];
 		const caveat = intent.blind === "tron-contract" && tron !== void 0 ? [catalog.tronContract(tron.contractType)] : intent.blind === "tron-field" ? [catalog.tronField] : intent.blind === void 0 ? intent.verifiability === "opaque" ? intent.family === "solana" ? [catalog.solanaPrograms(((_intent$programs = intent.programs) !== null && _intent$programs !== void 0 ? _intent$programs : []).join(", ")), catalog.solanaProgramsWarning] : intent.family === "bitcoin" ? [catalog.externalInputs] : [catalog.unverifiedEffects] : intent.verifiability === "partial" ? [catalog.otherOutflows] : [] : intent.family === "solana" && intent.verifiability === "opaque" ? [...intent.blind === "lookup-table-account" ? [catalog.solanaLookupTable] : [], ...intent.programs === void 0 || intent.programs.length === 0 ? [] : [catalog.solanaPrograms(intent.programs.join(", ")), catalog.solanaProgramsWarning]] : [];
@@ -41617,14 +43715,15 @@ zoo`.split("\n"));
 			...tron.permissionUpdate.witness === void 0 ? [] : [tronPermissionLine(catalog, tron.permissionUpdate.witness)],
 			...tron.permissionUpdate.actives.map((p) => tronPermissionLine(catalog, p))
 		];
-		const memo = (tron === null || tron === void 0 ? void 0 : tron.memo) === void 0 ? [] : tron.memo.kind === "text" ? [catalog.tronMemoHeading, ...requesterText(catalog, tron.memo.text)] : tron.memo.hex.length - 2 <= 128 ? [catalog.tronMemoData(tron.memo.hex)] : [catalog.tronMemoLength((tron.memo.hex.length - 2) / 2)];
+		const memoLines = (memo) => memo.kind === "text" ? [catalog.memoHeading, ...requesterText(catalog, memo.text)] : memo.hex.length - 2 <= 128 ? [catalog.memoData(memo.hex)] : [catalog.memoLength((memo.hex.length - 2) / 2)];
+		const memo = (tron === null || tron === void 0 ? void 0 : tron.memo) === void 0 ? [] : memoLines(tron.memo);
+		const solanaMemos = ((_intent$solana$memos = (_intent$solana = intent.solana) === null || _intent$solana === void 0 ? void 0 : _intent$solana.memos) !== null && _intent$solana$memos !== void 0 ? _intent$solana$memos : []).flatMap((m) => memoLines(m));
 		return {
 			title: intent.blind === void 0 ? catalog.titles[intent.summary] : catalog.blindTitle,
 			lead: [
 				...(tron === null || tron === void 0 ? void 0 : tron.permissionUpdate) === void 0 ? [] : [catalog.tronTakeover(tronNewKeyAddresses(tron.permissionUpdate))],
 				...programAuthorityLines(catalog, intent),
 				...caveat,
-				...((_intent$platformFees = intent.platformFees) !== null && _intent$platformFees !== void 0 ? _intent$platformFees : []).map((fee) => catalog.platformFee(fee.bps, fee.account === "" ? "?" : fee.account)),
 				...warningLines(catalog, warnings)
 			],
 			detail: [
@@ -41632,6 +43731,7 @@ zoo`.split("\n"));
 				...effectLines(catalog, intent),
 				...permissions,
 				...(tron === null || tron === void 0 ? void 0 : tron.permissionId) === void 0 ? [] : [catalog.tronPermissionId(tron.permissionId)],
+				...solanaMemos,
 				...memo,
 				...tron === void 0 ? [] : [catalog.tronExpires(utcDateTime(Math.floor(tron.expiration / 1e3)))],
 				intent.family === "tron" ? intent.fee === void 0 ? catalog.tronBandwidthFee : catalog.tronFeeLimit(formatAmount(catalog, intent.fee.max)) : intent.fee === void 0 ? catalog.feeUnknown : catalog.maxFee(formatAmount(catalog, intent.fee.max))
@@ -41650,6 +43750,22 @@ zoo`.split("\n"));
 		if (action.kind === "open-account") return [catalog.fiat24OpenAccount(action.account)];
 		return [];
 	};
+	var pmSystem = (system, negRisk) => `${system === "ctf" ? "CTF" : "V2"}${negRisk ? " neg-risk" : ""}`;
+	/** The lines a recognized Polymarket collateral/position call adds to a call's effects. */
+	function polymarketCallLines(catalog, call) {
+		if (call.kind === "redeem") {
+			const system = pmSystem(call.system, call.negRisk);
+			return [...call.system === "ctf" ? [catalog.pmRedeemWhole(system, call.conditionId)] : call.outcomes.map((outcome) => {
+				var _call$shares;
+				return catalog.pmRedeemShares(pmUnits((_call$shares = call.shares) !== null && _call$shares !== void 0 ? _call$shares : "0"), outcome.toString(10), system, call.conditionId);
+			}), catalog.pmRedeemPayout];
+		}
+		if (call.kind === "merge") {
+			const system = pmSystem(call.system, call.negRisk);
+			return [catalog.pmMergeShares(pmUnits(call.amount), system, call.conditionId)];
+		}
+		return [catalog.pmReceiveAt(formatAmount(catalog, call.receive), call.to, call.recipient)];
+	}
 	/** Every decoder warning line, in the order the decoder raised them. */
 	var warningLines = (catalog, warnings) => (warnings !== null && warnings !== void 0 ? warnings : []).map((w) => catalog.warnings[w.kind](w.message));
 	function signInLines(catalog, signIn) {
@@ -41916,7 +44032,7 @@ zoo`.split("\n"));
 		};
 	}
 	var renderPrompt = (locale, intent) => {
-		const catalog = CATALOGS$1[locale];
+		const catalog = PROMPT_TABLES[locale].chain;
 		return intent.message === void 0 ? transactionPrompt(catalog, intent) : messagePrompt(catalog, intent, intent.message);
 	};
 	function chainPrompt(locale, intent) {
@@ -41937,7 +44053,7 @@ zoo`.split("\n"));
 	* the blind rendering: the chains catalog owns the blind title and the count line).
 	*/
 	function boundPrompt(locale, rendered, bound) {
-		const catalog = CATALOGS$1[locale];
+		const catalog = PROMPT_TABLES[locale].chain;
 		const flat = flatten(rendered);
 		if (promptFits(flat, bound)) return {
 			prompt: flat,
@@ -42927,68 +45043,46 @@ zoo`.split("\n"));
 		};
 	}
 	// packages/wallet-kernel/src/modules/card/text.ts
-	var OP_NAME = {
-		"zh-Hans": {
-			status: "卡片状态",
-			add: "添加卡片",
-			accounts: "读取账户",
-			health: "卡片检查",
-			"change-access": "修改访问码",
-			erase: "抹掉卡片",
-			create: "创建卡钱包",
-			transfer: "迁入卡钱包",
-			reseal: "重写访问码",
-			sign: "签名"
-		},
-		en: {
-			status: "Card status",
-			add: "Add card",
-			accounts: "Load accounts",
-			health: "Card check",
-			"change-access": "Change access code",
-			erase: "Erase card",
-			create: "Create card wallet",
-			transfer: "Provision card",
-			reseal: "Reseal card",
-			sign: "Sign"
-		}
-	};
 	/** Reader sheet text for a tap step: the op name plus the card's short ID when known. */
 	function tapPrompt(locale, op, reason, card) {
-		const name = OP_NAME[locale][op];
-		if (reason === "retry") return card === void 0 ? locale === "zh-Hans" ? `${name} — 再次贴卡以继续` : `${name} — tap the card again to continue` : locale === "zh-Hans" ? `${name} — 再次贴卡片 ${card} 以继续` : `${name} — tap card ${card} again to continue`;
-		if (card === void 0) return locale === "zh-Hans" ? `${name} — 将卡片贴近读卡器` : `${name} — hold a qntx card to the reader`;
-		return locale === "zh-Hans" ? `${name} — 将卡片 ${card} 贴近读卡器` : `${name} — hold card ${card} to the reader`;
+		const text = PROMPT_TABLES[locale].cardText;
+		const name = text.opName[op];
+		if (reason === "retry") return card === void 0 ? text.tapRetry(name) : text.tapRetryCard(name, card);
+		return card === void 0 ? text.tapHold(name) : text.tapHoldCard(name, card);
 	}
-	var codeFor = (locale, card) => card === void 0 ? locale === "zh-Hans" ? "输入这张卡的访问码" : "Enter this card's access code" : locale === "zh-Hans" ? `输入卡片 ${card} 的访问码` : `Enter the access code for card ${card}`;
+	var codeFor = (locale, card) => {
+		const text = PROMPT_TABLES[locale].cardText;
+		return card === void 0 ? text.accessCode : text.accessCodeCard(card);
+	};
 	/** Secure-input label for an access-code ask; `remaining` is the card's attempts left. */
 	function accessCodeLabel(locale, card, remaining) {
+		const text = PROMPT_TABLES[locale].cardText;
 		const base = codeFor(locale, card);
 		if (remaining === void 0) return base;
-		if (remaining === 1) return locale === "zh-Hans" ? `${base} — 最后一次机会，输错会抹掉这张卡` : `${base} — last attempt, a wrong code erases this card`;
-		return locale === "zh-Hans" ? `${base} — 还剩 ${remaining} 次` : `${base} — ${remaining} left`;
+		if (remaining === 1) return text.lastAttempt(base);
+		return text.attemptsLeft(base, remaining);
 	}
 	/** Secure-input label for a new access code. */
 	function newAccessCodeLabel(locale, card) {
-		return locale === "zh-Hans" ? "设置新的访问码（8–64 个可打印字符；6–7 位需要再次输入确认）" : "Choose a new access code (8–64 printable characters; 6–7 needs a second entry)";
+		return PROMPT_TABLES[locale].cardText.newAccessCode;
 	}
 	/** Secure-input label for the confirmation entry of a new access code. */
 	function confirmAccessCodeLabel(locale, card, short) {
-		if (short) return locale === "zh-Hans" ? "访问码较短 — 再次输入以确认" : "The code is short — enter it again to confirm";
-		return locale === "zh-Hans" ? "再次输入新的访问码" : "Enter the new access code again";
+		const text = PROMPT_TABLES[locale].cardText;
+		return short ? text.confirmShort : text.confirmAgain;
 	}
 	/** Secure-input label for the short ID printed on a card. */
 	function shortIdLabel(locale) {
-		return locale === "zh-Hans" ? "输入卡片上印的短 ID" : "Enter the short ID printed on the card";
+		return PROMPT_TABLES[locale].cardText.shortId;
 	}
 	/**
 	* The card line under a rendered signing intent on the reader (design §8): the pinned member's
 	* short ID when the wallet has one, else an untargeted tap ask.
 	*/
 	function signCardLine(locale, cards) {
+		const text = PROMPT_TABLES[locale].cardText;
 		const [card] = cards;
-		if (card === void 0) return locale === "zh-Hans" ? "贴一张 qntx 卡以签名" : "Tap a qntx card to sign";
-		return locale === "zh-Hans" ? `贴卡片 ${card} 以签名` : `Tap card ${card} to sign`;
+		return card === void 0 ? text.signAny : text.signCard(card);
 	}
 	// packages/wallet-kernel/src/modules/card/protocol/access.ts
 	init_utils$2();
@@ -46332,7 +48426,7 @@ zoo`.split("\n"));
 		if (utf8ToBytes$1(pending.prompt).length > 1024) throw new KernelError("card-unsupported", "the reader prompt does not fit the card surface");
 		const locale = promptLocale((_ctx$platform$keystor = (_ctx$platform$keystor2 = ctx.platform.keystore) === null || _ctx$platform$keystor2 === void 0 ? void 0 : _ctx$platform$keystor2.locale) !== null && _ctx$platform$keystor !== void 0 ? _ctx$platform$keystor : "en");
 		const closedText = (error) => {
-			if (error instanceof KernelError && error.code === "card-tampered") return locale === "zh-Hans" ? "这张卡上有人在别处试过访问码" : "Someone else tried codes on this card";
+			if (error instanceof KernelError && error.code === "card-tampered") return PROMPT_TABLES[locale].cardText.tampered;
 			return "";
 		};
 		const recordOf = (walletId) => {
@@ -49017,29 +51111,23 @@ zoo`.split("\n"));
 		return lines;
 	};
 	function hyperliquidApproval(session, open, locale) {
+		const text = PROMPT_TABLES[locale].hyperliquidAgent;
 		const { limits } = session;
 		const day = utcDate(Math.floor(session.validUntil / 1e3));
-		const lines = locale === "zh-Hans" ? [
-			`Hyperliquid 交易代理 "${session.name}"（${session.scope}）`,
-			`有效期至 ${day}`,
-			`买入预算：${limits.notional}（买单价格 × 数量之和，按各市场报价币计）`,
-			`最大杠杆：${limits.maxLeverage}x`,
-			...capLines(limits, "最大数量，买与卖——永续：", "最大数量，买与卖——现货："),
-			"卖单可按交易所接受的任意价格成交"
-		] : [
-			`Hyperliquid trading agent "${session.name}" on ${session.scope}`,
-			`Valid until ${day}`,
-			`Buy budget: ${limits.notional} (sum of price × size of buys, quote currency)`,
-			`Max leverage: ${limits.maxLeverage}x`,
-			...capLines(limits, "Max size, buys and sells — perp: ", "Max size, buys and sells — spot: "),
-			"Sells may fill at any price the exchange accepts"
+		const lines = [
+			text.agent(session.name, session.scope),
+			text.validUntil(day),
+			text.budget(limits.notional),
+			text.leverage(String(limits.maxLeverage)),
+			...capLines(limits, text.capPerp, text.capSpot),
+			text.sells
 		];
 		if (open) {
 			const left = unitsToDecimal(decimalToUnits(limits.notional) - decimalToUnits(session.spent.notional));
-			lines.push(locale === "zh-Hans" ? `剩余买入预算：${left}` : `Remaining buy budget: ${left}`);
+			lines.push(text.remaining(left));
 		}
 		return {
-			title: locale === "zh-Hans" ? "批准 Hyperliquid 代理" : "Approve Hyperliquid agent",
+			title: text.title,
 			description: lines.join("\n")
 		};
 	}
@@ -62130,18 +64218,8 @@ zoo`.split("\n"));
 		};
 	}
 	// packages/wallet-kernel/src/modules/signers/prompt.ts
-	var LINES = {
-		"zh-Hans": {
-			clear: "设备将完整显示请求内容，请在设备上核对",
-			blind: "设备无法显示此请求的完整内容，属于盲签"
-		},
-		en: {
-			clear: "the device shows the full request — check it on the device",
-			blind: "the device cannot show this request in full — signing is blind"
-		}
-	};
 	function devicePromptLine(locale, display, device) {
-		return `${HARDWARE_DEVICE_NAME[device]}: ${LINES[locale][display]}`;
+		return `${HARDWARE_DEVICE_NAME[device]}: ${PROMPT_TABLES[locale].device[display]}`;
 	}
 	// packages/wallet-kernel/src/modules/signers/record.ts
 	init_sha2();
@@ -62727,38 +64805,6 @@ zoo`.split("\n"));
 	}
 	// packages/wallet-kernel/src/modules/spark/prompt.ts
 	init_utils$2();
-	var CATALOGS = {
-		"zh-Hans": {
-			titles: {
-				transfer: "确认 Spark 转账",
-				lightning: "确认闪电付款",
-				exit: "确认提取到链上",
-				onchain: "确认链上发送",
-				token: "确认代币转账"
-			},
-			send: (sats, to) => `发送 ${sats} sats 到 ${to}`,
-			pay: (sats, hash) => `支付 ${sats} sats，付款哈希 ${hash}`,
-			payOpen: (hash) => `支付闪电发票，付款哈希 ${hash}`,
-			withdraw: (sats, address) => `提取 ${sats} sats 到 ${address}`,
-			maxFee: (maxFee) => `最高手续费 ${maxFee} sats`,
-			sendToken: (amount, token, to) => `发送 ${amount} 个代币 ${token} 到 ${to}`
-		},
-		en: {
-			titles: {
-				transfer: "Confirm Spark transfer",
-				lightning: "Confirm Lightning payment",
-				exit: "Confirm withdrawal",
-				onchain: "Confirm on-chain send",
-				token: "Confirm token transfer"
-			},
-			send: (sats, to) => `Send ${sats} sats to ${to}`,
-			pay: (sats, hash) => `Pay ${sats} sats, payment hash ${hash}`,
-			payOpen: (hash) => `Pay a Lightning invoice, payment hash ${hash}`,
-			withdraw: (sats, address) => `Withdraw ${sats} sats to ${address}`,
-			maxFee: (maxFee) => `Max fee ${maxFee} sats`,
-			sendToken: (amount, token, to) => `Send ${amount} of token ${token} to ${to}`
-		}
-	};
 	function lines(catalog, summary) {
 		if (summary.kind === "transfer") return summary.receivers.map((receiver) => catalog.send(receiver.amountSats, bytesToHex$5(receiver.identityPublicKey)));
 		if (summary.kind === "lightning") {
@@ -62771,7 +64817,7 @@ zoo`.split("\n"));
 		return summary.receivers.map((receiver) => catalog.sendToken(receiver.amount, token, bytesToHex$5(receiver.ownerPublicKey)));
 	}
 	function sparkPrompt(locale, summary) {
-		const catalog = CATALOGS[locale];
+		const catalog = PROMPT_TABLES[locale].spark;
 		return {
 			title: catalog.titles[summary.kind],
 			description: joinLines(lines(catalog, summary))

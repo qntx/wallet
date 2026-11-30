@@ -8,7 +8,7 @@
  */
 import { bytesToHex } from "@noble/hashes/utils.js";
 
-import { hasHiddenCharacters } from "../display.ts";
+import { memoDisplay } from "../display.ts";
 import { recognizePermit } from "../evm/permit.ts";
 import { decodeTokenCall } from "../evm/token-call.ts";
 import type { TokenCall } from "../evm/token-call.ts";
@@ -56,8 +56,6 @@ import {
 const refuse = (what: string): never => {
   throw new ChainError("invalid-request", what);
 };
-
-const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 /** All TRX amounts carry the native asset id, 6 decimals and the network's symbol. */
 const sun = (amount: bigint, symbol: string): AssetAmount => ({
@@ -119,22 +117,6 @@ const permissionDisplay = (
   ...(type === "active" ? { operations: `0x${bytesToHex(p.operations)}` } : {}),
   keys: p.keys.map((k) => ({ address: k.address, weight: k.weight.toString(10) })),
 });
-
-const memoDisplay = (
-  memo: Uint8Array,
-):
-  | { readonly kind: "text"; readonly text: string }
-  | { readonly kind: "bytes"; readonly hex: string } => {
-  try {
-    const text = utf8.decode(memo);
-    if (!hasHiddenCharacters(text)) {
-      return { kind: "text", text };
-    }
-  } catch {
-    // not UTF-8
-  }
-  return { kind: "bytes", hex: `0x${bytesToHex(memo)}` };
-};
 
 type Effects = {
   readonly summary: IntentSummary;

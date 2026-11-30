@@ -120,7 +120,7 @@ export const associatedTokenAddress: (owner: string, mint: string, tokenProgram:
 type BitcoinTemplate = "btc.bip44" | "btc.bip49" | "btc.bip84" | "btc.bip86";
 
 // @public
-type BlindReason = "message-bytes" | "typed-data-commitment" | "typed-data-variant" | "typed-data-oversize" | "token-function" | "account-code" | "safe-delegatecall" | "safe-refund-unbounded" | "core-instruction" | "program-authority" | "lookup-table-account" | "tron-contract" | "tron-field" | "tron-permission-update" | "cctp-destination" | "fiat24-function" | "fiat24-session-grant";
+type BlindReason = "message-bytes" | "typed-data-commitment" | "typed-data-variant" | "typed-data-oversize" | "token-function" | "account-code" | "safe-delegatecall" | "safe-refund-unbounded" | "core-instruction" | "program-authority" | "lookup-table-account" | "tron-contract" | "tron-field" | "tron-permission-update" | "cctp-destination" | "fiat24-function" | "fiat24-session-grant" | "polymarket-function";
 
 // @public (undocumented)
 type ChainFamily = "evm" | "solana" | "bitcoin" | "tron";
@@ -144,12 +144,6 @@ export const decodeCoreIx: (ix: {
     readonly accountIndices: ReadonlyArray<number>;
     readonly data: Uint8Array;
 }, named: NamedAccounts) => CoreTransfer | undefined;
-
-// @public
-export const decodeJupiterIx: (ix: {
-    readonly accountIndices: ReadonlyArray<number>;
-    readonly data: Uint8Array;
-}, named: NamedAccounts) => JupiterSwap | undefined;
 
 // @public (undocumented)
 export const decodeSolana: (request: Extract<SignRequest, {
@@ -187,10 +181,7 @@ type DisplayIntent = {
         readonly maxFee: AssetAmount;
     };
     readonly fiat24?: Fiat24Action;
-    readonly platformFees?: ReadonlyArray<{
-        readonly bps: number;
-        readonly account: string;
-    }>;
+    readonly polymarket?: PolymarketCall;
     readonly warnings: ReadonlyArray<IntentWarning>;
     readonly message?: MessageContent;
     readonly verifiability: Verifiability;
@@ -211,6 +202,15 @@ type DisplayIntent = {
     };
     readonly programs?: ReadonlyArray<string>;
     readonly programAuthority?: ReadonlyArray<ProgramAuthority>;
+    readonly solana?: {
+        readonly memos: ReadonlyArray<{
+            readonly kind: "text";
+            readonly text: string;
+        } | {
+            readonly kind: "bytes";
+            readonly hex: string;
+        }>;
+    };
     readonly tron?: {
         readonly contractType: string;
         readonly expiration: number;
@@ -398,7 +398,7 @@ type IntentWarning = {
 };
 
 // @public
-type IntentWarningKind = "stake-lockup" | "sighash-single-anyonecanpay" | "permit2-witness" | "delegation-replaced" | "token-2022-transfer-fee" | "token-2022-extension" | "fiat24-internal-account" | "fiat24-card-pull" | "fiat24-unlimited-approval" | "fiat24-issuer-rate" | "fiat24-exact-out-unbounded" | "fiat24-payee-offchain" | "fiat24-swap-quote" | "fiat24-account-link" | "fiat24-account-move" | "fiat24-account-burn" | "unusual-own-output" | "unconfirmed-signer-output";
+type IntentWarningKind = "platform-fee" | "stake-lockup" | "sighash-single-anyonecanpay" | "permit2-witness" | "delegation-replaced" | "token-2022-transfer-fee" | "token-2022-extension" | "fiat24-internal-account" | "fiat24-card-pull" | "fiat24-unlimited-approval" | "fiat24-issuer-rate" | "fiat24-exact-out-unbounded" | "fiat24-payee-offchain" | "fiat24-swap-quote" | "fiat24-account-link" | "fiat24-account-move" | "fiat24-account-burn" | "unusual-own-output" | "unconfirmed-signer-output";
 
 // @public (undocumented)
 export const isSolanaAddress: (value: string) => boolean;
@@ -408,21 +408,6 @@ export const isWritableIndex: (parsed: ParsedSolanaMessage, index: number) => bo
 
 // @public
 export const JUPITER_PROGRAM = "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4";
-
-// @public (undocumented)
-export type JupiterSwap = {
-    readonly authority: string;
-    readonly sourceMint: string;
-    readonly destinationMint: string;
-    readonly destinationTokenProgram: string;
-    readonly destinationAccount: string;
-    readonly inAmount: bigint;
-    readonly quotedOut: bigint;
-    readonly slippageBps: number;
-    readonly platformFeeBps: number;
-    readonly platformFeeAccount: string | undefined;
-    readonly sourceTokenProgram: string;
-};
 
 // @public
 type KeyPath = ReadonlyArray<number>;
@@ -545,6 +530,27 @@ export const planSolana: (request: Extract<SignRequest, {
 }>, key: TaskKey) => SolanaSignPlan;
 
 // @public
+type PolymarketCall = {
+    readonly kind: "wrap" | "unwrap";
+    readonly receive: AssetAmount;
+    readonly to: string;
+    readonly recipient: "self" | "signer" | "other";
+} | {
+    readonly kind: "redeem";
+    readonly system: "ctf" | "v2";
+    readonly negRisk: boolean;
+    readonly conditionId: string;
+    readonly outcomes: ReadonlyArray<0 | 1>;
+    readonly shares?: string;
+} | {
+    readonly kind: "merge";
+    readonly system: "ctf" | "v2";
+    readonly negRisk: boolean;
+    readonly conditionId: string;
+    readonly amount: string;
+};
+
+// @public
 type PolymarketContent = {
     readonly kind: "order";
     readonly exchange: {
@@ -588,6 +594,8 @@ export const PROGRAM_IDS: Readonly<{
     associatedToken: string;
     token: string;
     token2022: string;
+    memo1: string;
+    memo2: string;
     stake: string;
     ed25519: string;
     secp256k1: string;
