@@ -64,6 +64,7 @@ export type {
   PricesControllerOptions,
   PricesFailure,
   PricesState,
+  PriceHistory,
 } from "./prices/controller.ts";
 export type { Holding } from "./prices/holdings.ts";
 export { PRICE_STALE_MS } from "./prices/valuation.ts";
@@ -122,6 +123,7 @@ export type {
   DappOrigin,
   EvmSignInput,
   LightningInvoiceDisplay,
+  MiniAppOrigin,
   NostrDisplay,
   NostrSignInput,
   NostrSignResult,
@@ -157,7 +159,7 @@ export type {
   WeblnInvoiceResult,
   ZapInput,
 } from "./requests/controller.ts";
-export { dappUrl, walletConnectKey } from "./requests/types.ts";
+export { dappUrl, miniAppKey, walletConnectKey } from "./requests/types.ts";
 export type { AssetChange, SimulationOutcome } from "./requests/simulation.ts";
 export type {
   AccountRef,
@@ -198,6 +200,7 @@ export type { FeeModel, GasPricing, NetworkInfo } from "./networks/registry.ts";
 export type { Esplora } from "./chains/bitcoin.ts";
 export type { NameResolution } from "./names/index.ts";
 export type { LidoPosition, LidoWithdrawalRequest } from "./lido/index.ts";
+export type { DisplayYield } from "./yields/index.ts";
 export type { StakePosition, StakeValidator } from "./staking/index.ts";
 export type {
   JupiterInstruction,

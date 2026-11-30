@@ -138,6 +138,11 @@ const DERIVATIONS: Readonly<Record<string, Derivation>> = {
     bills: false,
     rate: [{ units: 10, seconds: 2 }],
   },
+  lido: {
+    evidence: "https://docs.lido.fi/integrations/api",
+    bills: false,
+    rate: [{ units: 10, seconds: 60 }],
+  },
 };
 
 describe("production account derivations", () => {
@@ -259,6 +264,7 @@ const ALCHEMY_PAGE: Readonly<Record<string, readonly [number, number?]>> = {
   getFeeForMessage: [20],
   getFirstAvailableBlock: [40],
   getGenesisHash: [10],
+  getInflationRate: [20],
   getLatestBlockhash: [20],
   getMinimumBalanceForRentExemption: [10],
   getMultipleAccounts: [20],
@@ -267,6 +273,7 @@ const ALCHEMY_PAGE: Readonly<Record<string, readonly [number, number?]>> = {
   getSignaturesForAddress: [40],
   getSlot: [20],
   getStakeMinimumDelegation: [20],
+  getSupply: [160, 800],
   getTokenAccountBalance: [20],
   getTokenAccountsByOwner: [10],
   getTokenSupply: [20],

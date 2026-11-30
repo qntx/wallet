@@ -83,7 +83,10 @@ the package root.
   freezes are not part of the balance (a frozen coin still counts in `native`).
 - `engine.prices` — fiat spot prices and valuations, display-only.
   `setVisible` gates polling on app visibility; `setCurrency` switches the persisted quote
-  currency and refetches.
+  currency and refetches. `history({ asset, currency, range })` reads one asset's series for
+  range `1d`, `1w`, `1m` or `1y` and resolves `PriceHistory`: `points` or `unavailable` with
+  reason `unsupported`, `unpriced`, `no-gateway`, `unavailable`, `rate-limited` or
+  `invalid-response`. History is display-only.
 - `engine.portfolio` — `portfolio.group({ walletId, groupIndex })` values one account group:
   a `Valuation` with an exact decimal `total`, a `stale` flag and the `unpriced` holding count.
 - `engine.transactions` — tracked transactions (`store`, `txById`) and coin control; it builds,
@@ -131,8 +134,8 @@ the package root.
   re-reads ownership from chain and a refusal throws `NftTransferError` with a `reason`
   (`not-nft`, `not-owned`, `insufficient-balance`, `programmable`, `frozen`, `not-found`).
 - `engine.addressBook` — contacts, synced through `metaSync`.
-- `engine.connections` — dApp sessions and trusted origins; pass it to `createBrowserBridge`
-  (`checkOrigin`, `invalidateOrigin`).
+- `engine.connections` — dApp sessions and trusted origins; pass it to `createBrowserBridge` and
+  `createMiniAppBridge` (`checkOrigin`, `invalidateOrigin`).
 - `engine.eip1193`, `engine.nip07`, `engine.webln`, `engine.solanaWallet`,
   `engine.bitcoinWallet`, `engine.tronWallet` — the injected provider handlers for each wallet
   standard (`handle`, and `subscribe` where the standard has events).
@@ -186,8 +189,14 @@ the package root.
 - `engine.keys` — imported single private keys held in the vault; passthrough to `wallet.keys`.
 - `engine.swaps` — gateway swap quotes (0x on EVM, Jupiter on Solana), display-only.
 - `engine.lido` — Lido liquid staking on Ethereum mainnet: stETH position and withdrawal
-  requests.
-- `engine.staking` — Solana stake positions and the current validator set.
+  requests. `position` carries `apr` when Lido's seven-day SMA is available through the gateway
+  and fresh (never older than 72 h); unavailable or stale input leaves it absent, never zero.
+- `engine.staking` — Solana stake positions and the current validator set. Validators carry
+  `commissionBps` and optional `apy`: the chain-derived inflation yield net of commission,
+  excluding validator performance, MEV/Jito tips and block fees. Vote credits are not used
+  because post-Alpenglow `epochCredits` records reward lamports with changed/split semantics and
+  SIMD-0701 renames it. A real 100% commission yields `apy.percent` `"0.00"`; missing or guarded
+  inputs leave `apy` absent.
 - `engine.payments` — `parse` (pure, never throws), `resolve` (LNURL lookups) and
   `withdrawLnurl`.
 - `engine.unsubscribe` — stops listening to the wallet and the phishing-list refresh.
@@ -1172,6 +1181,86 @@ Android). On an Android system WebView without `WEB_MESSAGE_LISTENER`, react-nat
 back to `addJavascriptInterface`, which reaches every frame and reports the top-level URL; the
 in-app browser is not safe there. The injected provider installs itself only in the top-level
 document.
+
+### Mini-apps
+
+A mini-app is a third-party web origin the host embeds directly — an iframe on the web, a WebView
+on React Native — outside the in-app browser. `createMiniAppBridge` binds one mounted app for its
+lifetime: the app's identity is the origin the host observed at mount (`app.url`, a serialized
+http(s) origin), never anything inside the app's messages, and its session is keyed
+`miniapp:<origin>` — completely separate from the browser grant for the same origin, so a mini-app
+starts with no accounts and its grant does not extend to the browser. `developer` and `listed` are
+the host registry's statements: display-only facts, never verified by the wallet and never sent to
+the kernel. Render the developer as "per <host> registry", never render a verified badge — the
+only mark the engine adds is the `miniapp-unlisted` warning finding on the connection prompt and
+every request of an unlisted app. `PendingConnection.risk` and each pipeline request's `risk`
+carry it.
+
+Never call `injectedScript` for a mini-app — the bridge delivers messages itself. On the web:
+
+```ts
+import { createMiniAppBridge } from "@qntx/wallet-engine/connect";
+import type { BrowserBridgeOptions, MiniAppBridge } from "@qntx/wallet-engine/connect";
+
+declare const handlers: Omit<BrowserBridgeOptions, "inject" | "now">;
+declare const iframe: HTMLIFrameElement;
+
+const bridge: MiniAppBridge = createMiniAppBridge({
+  ...handlers,
+  app: { url: "https://miniapp.example", developer: "Example Inc", listed: true },
+  now: () => Date.now(),
+  post: (data, targetOrigin) => iframe.contentWindow?.postMessage(data, targetOrigin),
+});
+
+window.addEventListener("message", (event) => {
+  // Route by the frame that sent the message, pass the observed origin, and pass only strings.
+  if (event.source === iframe.contentWindow && typeof event.data === "string") {
+    bridge.message(event.origin, event.data);
+  }
+});
+```
+
+On React Native the host drives `react-native-webview` (13.13.5 or later): `onMessage` passes the
+sending frame's `nativeEvent.url` and the string data, `onLoadStart` reports navigation, and
+delivery is an injected `postMessage` call:
+
+```ts
+import { createMiniAppBridge, miniAppDeliveryScript } from "@qntx/wallet-engine/connect";
+import type { BrowserBridgeOptions, MiniAppBridge } from "@qntx/wallet-engine/connect";
+
+declare const handlers: Omit<BrowserBridgeOptions, "inject" | "now">;
+declare const webview: { injectJavaScript(script: string): void } | undefined;
+
+const bridge: MiniAppBridge = createMiniAppBridge({
+  ...handlers,
+  app: { url: "https://miniapp.example", listed: false },
+  now: () => Date.now(),
+  post: (data, targetOrigin) => {
+    webview?.injectJavaScript(miniAppDeliveryScript(data, targetOrigin));
+  },
+});
+
+// <WebView onMessage={(event) => bridge.message(event.nativeEvent.url, event.nativeEvent.data)}
+//          onLoadStart={(event) => bridge.navigated(event.nativeEvent.url)} … />
+// and on unmount: bridge.dispose()
+```
+
+`navigated` voids the app's pending connection and pipeline requests and retires its document
+when the frame leaves the mounted origin (the grant itself survives, as for a browser reload),
+and every reply is posted with `targetOrigin` set to the mounted origin, so a navigated-away
+document receives nothing further. On the web a cross-origin navigation inside the
+iframe is not observable — the browser gives no event for it — so the residual there is the
+departed document's pending requests lingering until answered or expired.
+
+The wire between a mini-app and the bridge is the public protocol of
+`@qntx/wallet-engine/connect/protocol`: version-1 envelopes (`qntx: 1`) carrying strictly
+increasing ids per document, byte-exact vectors in `vectors/connect-protocol.json`. The
+compatibility rule: within a version the envelope is frozen — field set, types, provider and
+event sets; any change to them is a new version, and messages of a version the host does not
+accept are dropped without reply. A mini-app SDK must accept replies only from its host
+(`window.parent` with the expected host origin on the web,
+`event.source === window && event.origin === location.origin` in a WebView), validate them with
+`parseReply`, and match the `doc` it sent its requests under.
 
 ## License
 

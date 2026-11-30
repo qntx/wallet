@@ -36,7 +36,6 @@ const staging = (over: Partial<WorkerEnv> = {}): WorkerEnv =>
     DEFAULT_LIMITER: allowAll,
     SHARE_LIMITER: allowAll,
     PROVIDER_BUDGET: budgetNs(),
-    CORS_ORIGINS: "http://localhost:5173,http://localhost:8081",
     NETWORKS: "staging",
     ZEROX_API_KEY: "z",
     ...over,
@@ -50,7 +49,6 @@ const production = (over: Partial<WorkerEnv> = {}): WorkerEnv =>
     DEFAULT_LIMITER: allowAll,
     SHARE_LIMITER: allowAll,
     PROVIDER_BUDGET: budgetNs(),
-    CORS_ORIGINS: "",
     NETWORKS: "production",
     ZEROX_API_KEY: "z",
     JUPITER_API_KEY: "j",
@@ -75,8 +73,7 @@ describe("gatewayFor", () => {
       "tatum",
       "trongrid",
     ]);
-    expect(options.corsOrigins).toStrictEqual([]);
-    expect(gatewayFor(production({ CORS_ORIGINS: "" })).corsOrigins).toStrictEqual([]);
+    expect(options.corsOrigins).toStrictEqual(["https://meowl.xyz"]);
     expect(options.jupiter).toStrictEqual({ apiKey: "j" });
     expect(options.zeroEx?.apiKey).toBe("z");
     expect(options.prices.coingecko).toStrictEqual({ apiKey: "cg" });

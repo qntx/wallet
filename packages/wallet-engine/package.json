@@ -38,6 +38,11 @@
       "import": "./dist/connect.mjs",
       "default": "./dist/connect.mjs"
     },
+    "./connect/protocol": {
+      "types": "./dist/connect-protocol.d.mts",
+      "import": "./dist/connect-protocol.mjs",
+      "default": "./dist/connect-protocol.mjs"
+    },
     "./apps": {
       "types": "./dist/apps.d.mts",
       "import": "./dist/apps.mjs",

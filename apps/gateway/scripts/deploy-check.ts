@@ -30,6 +30,7 @@ import { spawnSync } from "node:child_process";
  */
 import { appendFileSync, readFileSync } from "node:fs";
 
+import { CORS_ORIGINS, corsProblems } from "../src/config/cors.ts";
 import { parseJsonc } from "./jsonc.ts";
 
 declare const process: {
@@ -660,6 +661,10 @@ const environments = (): number => {
   const problems = [
     ...environmentGate({ staging: staging.record, production: production.record }),
     ...sharedState(wranglerConfig()),
+    ...corsProblems("staging", CORS_ORIGINS.staging).map((problem) => `staging CORS: ${problem}`),
+    ...corsProblems("production", CORS_ORIGINS.production).map(
+      (problem) => `production CORS: ${problem}`,
+    ),
   ];
   for (const problem of problems) {
     console.log(`::error::${problem}`);

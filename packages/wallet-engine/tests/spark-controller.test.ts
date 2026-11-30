@@ -65,7 +65,7 @@ async function until<T>(read: () => T, want: (v: T) => boolean, ms = 5000): Prom
 type FakeClaimOptions = {
   readonly claimErrors?: Error[];
   readonly claimPendingFailures?: Array<{ transferId: string; error: unknown }>;
-  readonly streams?: ReadonlyArray<() => AsyncGenerator<SparkEvent>>;
+  readonly streams?: ReadonlyArray<(signal?: AbortSignal) => AsyncGenerator<SparkEvent>>;
   /** `transfers.history` pages returned in order — a rejected promise exercises the warn path. */
   readonly historyPages?: ReadonlyArray<unknown>;
   /** `transfers.send` results in order — an Error rejects that attempt, else resolves the params. */
@@ -83,6 +83,13 @@ type FakeClaimOptions = {
   readonly quoteFee?: (amountSats: number) => number;
   /** The operator's `balance()` answer — defaults to 42. */
   readonly balanceSats?: number;
+  /** Per-call `balance()` answers; the last one repeats. */
+  readonly balance?: () => number;
+  /** Per-call `claimPending` results; the last one repeats. */
+  readonly claimPendingResults?: ReadonlyArray<{
+    failures?: Array<{ transferId: string; error: unknown }>;
+  }>;
+  readonly now?: () => number;
 };
 
 function fakeClient(
@@ -94,6 +101,7 @@ function fakeClient(
   const aborters: Array<{ aborted: boolean }> = [];
   const claimErrors = [...(opts.claimErrors ?? [])];
   const claimPendingFailures = [...(opts.claimPendingFailures ?? [])];
+  const claimPendingResults = [...(opts.claimPendingResults ?? [])];
   const historyPages = [...(opts.historyPages ?? [])];
   const tokenPages = [...(opts.tokenPages ?? [])];
   const tokenResults = [...(opts.tokenResults ?? [])];
@@ -104,10 +112,15 @@ function fakeClient(
   let streamCalls = 0;
   const client = {
     identityPublicKey: async () => Promise.resolve(PK),
-    balance: async () => Promise.resolve(opts.balanceSats ?? 42),
+    balance: async () => Promise.resolve(opts.balance?.() ?? opts.balanceSats ?? 42),
     transfers: {
       claimPending: async () => {
         calls.push("claimPending");
+        const result =
+          claimPendingResults.length > 1 ? claimPendingResults.shift() : claimPendingResults[0];
+        if (result !== undefined) {
+          return Promise.resolve({ leaves: [], failures: result.failures ?? [] });
+        }
         return Promise.resolve({ leaves: [], failures: [...claimPendingFailures] });
       },
       claim: async (id: unknown, claimOpts: unknown) => {
@@ -212,7 +225,7 @@ function fakeClient(
       ];
       const gen = streams[Math.min(streamCalls, streams.length - 1)];
       streamCalls += 1;
-      return gen!();
+      return gen!(signal);
     },
     close: () => {
       calls.push("close");
@@ -240,7 +253,7 @@ function controller(calls: string[], approvals: unknown[], opts: FakeClaimOption
       },
     },
     fetch: async () => Promise.reject(new Error("no fetch")),
-    now: () => 0,
+    now: opts.now ?? (() => 0),
     logger: LOGGER,
     createClient: () => client,
   });
@@ -883,6 +896,142 @@ function flakyClient(calls: string[], sendArgs: unknown[], aborters: Array<{ abo
   };
   return client as unknown as SparkClient;
 }
+
+describe("catch-up", () => {
+  const start = (opts: FakeClaimOptions): { c: SparkController; calls: string[] } => {
+    const calls: string[] = [];
+    const { c } = controller(calls, [], opts);
+    c.setAccounts([REF]);
+    c.setStore(createMemoryEngineStore());
+    void c.init();
+    return { c, calls };
+  };
+  const parked = (
+    first: ReadonlyArray<SparkEvent>,
+  ): ((signal?: AbortSignal) => AsyncGenerator<SparkEvent>) =>
+    async function* (signal?: AbortSignal) {
+      for (const event of first) {
+        yield event;
+      }
+      await new Promise<void>((resolve) => {
+        if (signal?.aborted) {
+          resolve();
+        } else {
+          signal?.addEventListener("abort", () => resolve(), { once: true });
+        }
+      });
+    };
+
+  it("claims a transfer listed between the pre-stream catch-up and the subscription", async () => {
+    let balanceReads = 0;
+    const { c, calls } = start({
+      balance: () => {
+        balanceReads += 1;
+        return Math.min(balanceReads - 1, 1) * 5000;
+      },
+      claimPendingResults: [{ failures: [] }, { failures: [] }],
+      streams: [parked([{ type: "connected" }])],
+    });
+    await until(
+      () => c.getState().accounts["w1:0:regtest"]?.balanceSats,
+      (v) => v === 5000,
+    );
+    expect(calls.filter((x) => x === "claimPending")).toHaveLength(2);
+    await c.lockAll();
+  });
+
+  it("re-runs the catch-up for every SDK-internal reconnect", async () => {
+    const { c, calls } = start({
+      streams: [parked([{ type: "connected" }, { type: "heartbeat" }, { type: "connected" }])],
+    });
+    await until(
+      () => calls.filter((x) => x === "claimPending").length,
+      (v) => v === 3,
+    );
+    expect(calls.filter((x) => x === "claimPending")).toHaveLength(3);
+    await c.lockAll();
+  });
+
+  it("retries a failed catch-up claim only after its backoff", async () => {
+    let now = 0;
+    const failure = {
+      transferId: "t",
+      error: new SparkRequestError(
+        "transfer t is currently locked by another operation; please retry",
+        { code: "aborted" },
+      ),
+    };
+    async function* heartbeats(signal?: AbortSignal): AsyncGenerator<SparkEvent> {
+      let open = true;
+      signal?.addEventListener("abort", () => {
+        open = false;
+      });
+      // oxlint-disable-next-line eslint/no-unmodified-loop-condition -- the abort listener closes it
+      while (open) {
+        yield { type: "heartbeat" } satisfies SparkEvent;
+        // oxlint-disable-next-line eslint/no-await-in-loop -- heartbeat cadence is deliberate
+        await new Promise<void>((resolve) => setTimeout(resolve, 10));
+      }
+    }
+    const { c, calls } = start({
+      now: () => now,
+      balance: () => Math.min(Math.floor(now / 2000), 1) * 5000,
+      claimPendingResults: [{ failures: [failure] }],
+      streams: [heartbeats],
+    });
+    await until(
+      () => calls.filter((x) => x === "claimPending").length,
+      (v) => v >= 1,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(calls.filter((x) => x === "claimPending")).toHaveLength(1);
+    now = 2000;
+    await until(
+      () => c.getState().accounts["w1:0:regtest"]?.balanceSats,
+      (v) => v === 5000,
+    );
+    expect(calls.filter((x) => x === "claimPending")).toHaveLength(2);
+    await c.lockAll();
+  });
+
+  it("re-reads a stale balance on the periodic catch-up of a healthy stream", async () => {
+    let now = 0;
+    let reads = 0;
+    async function* heartbeats(signal?: AbortSignal): AsyncGenerator<SparkEvent> {
+      let open = true;
+      signal?.addEventListener("abort", () => {
+        open = false;
+      });
+      // oxlint-disable-next-line eslint/no-unmodified-loop-condition -- the abort listener closes it
+      while (open) {
+        yield { type: "heartbeat" } satisfies SparkEvent;
+        // oxlint-disable-next-line eslint/no-await-in-loop -- heartbeat cadence is deliberate
+        await new Promise<void>((resolve) => setTimeout(resolve, 10));
+      }
+    }
+    const { c, calls } = start({
+      now: () => now,
+      balance: () => {
+        reads += 1;
+        return Math.min(reads - 1, 1) * 5000;
+      },
+      streams: [heartbeats],
+    });
+    await until(
+      () => c.getState().accounts["w1:0:regtest"]?.balanceSats,
+      (v) => v === 0,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(calls.filter((x) => x === "claimPending")).toHaveLength(1);
+    now = 60_000;
+    await until(
+      () => c.getState().accounts["w1:0:regtest"]?.balanceSats,
+      (v) => v === 5000,
+    );
+    expect(calls.filter((x) => x === "claimPending")).toHaveLength(2);
+    await c.lockAll();
+  });
+});
 
 describe("event stream resilience", () => {
   it("survives a claimPending failure and a dead stream — keeps refreshing balance", async () => {

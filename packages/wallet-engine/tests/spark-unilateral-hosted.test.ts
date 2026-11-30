@@ -19,13 +19,15 @@ import {
   HOSTED,
   createHostedEngine,
   createHostedWallet,
+  returnSpark,
+  esploraTraffic,
+  bestEffort,
   esploraTx,
   funderClient,
   memoryBacking,
   regtestSeed,
   sparkKey,
   sparkRef,
-  sweepEngineAccount,
   until,
   waitForTreeReady,
 } from "./spark-hosted-support.ts";
@@ -126,10 +128,11 @@ describe.skipIf(!HOSTED)("hosted spark unilateral exit recovery", () => {
         offline.close();
         live.close();
       } finally {
-        await sweepEngineAccount(engine, ref, funderIdentity);
-        engine.unsubscribe();
-        funder.close();
-        await wallet.destroy();
+        await bestEffort("return spark", async () => returnSpark(wallet, ref, funderIdentity));
+        console.log("esplora traffic:", esploraTraffic());
+        await bestEffort("engine unsubscribe", () => engine.unsubscribe());
+        await bestEffort("funder close", () => funder.close());
+        await bestEffort("wallet destroy", async () => wallet.destroy());
       }
     },
     15 * 60_000,
