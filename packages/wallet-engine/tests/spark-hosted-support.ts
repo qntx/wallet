@@ -514,7 +514,8 @@ export async function prepareWholeCoin(
   valueSats: number,
   prepare: (amountSats: number) => Promise<PendingRequest>,
 ): Promise<PendingRequest> {
-  const probe = await prepare(Math.max(1, valueSats - 1000));
+  // Half the coin leaves room for a change output, so the probe's fee is the real one.
+  const probe = await prepare(Math.floor(valueSats / 2));
   const fee = "fee" in probe.display ? Number(probe.display.fee?.max.amount ?? "0") : 0;
   engine.requests.reject(probe.id);
   return prepare(valueSats - fee);

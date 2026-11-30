@@ -338,6 +338,15 @@ describe.skipIf(!HOSTED)("hosted spark static deposits", () => {
         });
 
         const beforeClaims = balanceOf(engine, key);
+        // The claimer lists and claims within one scan pass: observe every state update, not a
+        // poll that can fall between the listing and the claim.
+        let sawListed = false;
+        let listedMax = 0;
+        const stopWatchingDeposits = engine.spark.store.subscribe(() => {
+          const listedCount = depositCount(engine, key);
+          sawListed ||= listedCount > 0;
+          listedMax = Math.max(listedMax, listedCount);
+        });
         console.log("balance before static claims:", beforeClaims);
 
         await expect(
@@ -535,21 +544,8 @@ describe.skipIf(!HOSTED)("hosted spark static deposits", () => {
         );
         console.log("bitcoin static deposit:", { txid: depositTx.hash, sats: depositedSats });
 
-        let sawListed = false;
-        let listedMax = 0;
         const listedDeadline = Date.now() + CLAIM_DEADLINE_MS;
-        await expect(
-          until(
-            () => {
-              const listedCount = depositCount(engine, key);
-              sawListed ||= listedCount > 0;
-              listedMax = Math.max(listedMax, listedCount);
-              return sawListed;
-            },
-            listedDeadline,
-            10_000,
-          ),
-        ).resolves.toBe(true);
+        await expect(until(() => sawListed, listedDeadline, 10_000)).resolves.toBe(true);
         console.log("static outpoints observed in state, maximum listed:", listedMax);
 
         let nextClaimsDump = Date.now();
@@ -576,6 +572,7 @@ describe.skipIf(!HOSTED)("hosted spark static deposits", () => {
         if (!claimsDone) {
           dumpClaims("hosted claims final state:");
         }
+        stopWatchingDeposits();
         expect(claimsDone).toBe(true);
         const afterClaims = balanceOf(engine, key);
         const credited = afterClaims - beforeClaims;
