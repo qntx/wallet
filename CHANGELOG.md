@@ -18,6 +18,12 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   non-envelope fields, ids that do not strictly increase within their document and any id of a
   retired document, and the 128 KiB request cap is measured in UTF-8 bytes. EIP-2255
   `wallet_getPermissions` answers carry `invoker` = `dappUrl(caller)`. (MIGRATION §43)
+- Kernel prompts: a `zh-TW`, `zh-HK`, `zh-MO` or `zh-Hant` device now gets Traditional-Chinese
+  prompts instead of English, and `ja`, `ko`, `es` devices get their language. zh-Hans wording
+  changes: an unlimited approval reads `无限额度的 <asset>` (was `全部 <asset>`), the Hyperliquid
+  perps deposit says 永续, a bridge deadline carries （UTC）, the TRON unstake row names the
+  network waiting period, the generic card tap names the qntx card, and the `create` verification
+  reads 验证身份以用本设备保护钱包.
 
 ### Added
 
@@ -31,12 +37,44 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 - `@qntx/wallet-engine`: `MiniAppOrigin` and `miniAppKey`; the `miniapp-unlisted` risk finding
   (`originFindings`) of an unlisted mini-app; `PendingConnection.risk` — the connection prompt's
   findings at request time.
+- `@qntx/wallet-engine`: `engine.prices.history` and `PriceHistory`; `LidoPosition.apr`;
+  `StakeValidator.commissionBps` and optional `apy`; the gateway contract `priceHistory`,
+  `lidoYield`, `yieldPercent`, `YIELD_MAX_AGE_MS` and `MAX_PRICE_HISTORY_POINTS`; Solana RPC
+  allow-list entries `getInflationRate` and `getSupply`.
+- Gateway: `POST /v1/prices/:family/history`, `GET /v1/yields/lido` and the keyless `lido` provider
+  account.
+- Kernel prompts in Traditional Chinese (`zh-Hant`), Japanese (`ja`), Korean (`ko`) and Spanish
+  (`es`) alongside `en` and `zh-Hans`: every verification prompt, signing prompt row, card reader
+  text, secure-input label and session approval. The host's BCP-47 tag negotiates kernel-side —
+  Chinese by script (`Hans`/`Hant`) or, without one, by region (TW/HK/MO → `zh-Hant`), every other
+  tag by its primary language (`es-MX` → `es`), anything else `en`. Each locale is one table in
+  `packages/wallet-kernel/src/locales/` typed against the same `PromptTable`, so every key exists
+  in every locale; tests assert placeholder parity, protected tickers/units, row parity and
+  platform bounds for every locale and the per-locale glossary (`locales/glossary.json`).
+  `vectors/prompts/locales.json` snapshots every prompt in every locale.
+
+### Changed
+
+- Gateway browser origins are the reviewed `src/config/cors.ts` constant — production serves
+  `https://meowl.xyz` — enforced at startup, in the deploy gate and in smoke; the `CORS_ORIGINS`
+  wrangler variable is removed (#496).
 
 ### Fixed
 
 - `@qntx/wallet-engine`: nip07 and webln requests no longer attribute themselves to a hand-built
   browser origin — `webln.handle` now checks the caller origin like every other handler, and both
   pass the checked caller into the pipeline.
+  Display market history and staking yields: the engine reads gateway price series and Lido's stETH
+  SMA APR, and derives Solana validator APYs from consensus inflation, supply and stake data (#487,
+  #496, #501).
+- `@qntx/wallet-engine`: incoming Spark transfers that arrive during a stream reconnect or between
+  the catch-up and the subscription are now claimed; failed catch-up claims retry with capped
+  backoff, and the balance is re-read every 60 seconds while the stream is open.
+- `@qntx/wallet-engine`: Esplora GETs retry transient failures with bounded backoff across the
+  endpoint pass; broadcasts are never retried because their outcome may already be committed.
+  A 429 pauses the whole client with a 1–8 s exponential cooldown, honouring Retry-After.
+- `@qntx/wallet-engine`: `planUnilateralExit` reads each L1 transaction once per call instead of
+  once per leaf when exit chains share ancestors.
 
 ## [0.15.0] - 2026-11-30
 

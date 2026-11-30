@@ -14,6 +14,7 @@ import {
   servedNetworksResponse,
 } from "@qntx/wallet-engine/gateway/contract";
 
+import { CORS_ORIGINS } from "../src/config/cors.ts";
 import type { RateLimiter } from "../src/limits.ts";
 import type { GatewayNetwork } from "../src/types.ts";
 import {
@@ -1425,6 +1426,24 @@ describe("cors", () => {
       headers: { origin: "https://evil.example" },
     });
     expect(res.headers.get("access-control-allow-origin")).toBeNull();
+  });
+
+  it("echoes the production web origin and no other", async () => {
+    const app = gateway({
+      fetch: fakeFetch({}).fetch,
+      corsOrigins: CORS_ORIGINS.production,
+    });
+    const preflight = await app.request(`/v1/rpc/${SEPOLIA}`, {
+      method: "OPTIONS",
+      headers: { origin: "https://meowl.xyz", "access-control-request-method": "POST" },
+    });
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get("access-control-allow-origin")).toBe("https://meowl.xyz");
+    const other = await app.request(`/v1/rpc/${SEPOLIA}`, {
+      method: "OPTIONS",
+      headers: { origin: "https://www.meowl.xyz", "access-control-request-method": "POST" },
+    });
+    expect(other.headers.get("access-control-allow-origin")).toBeNull();
   });
 });
 

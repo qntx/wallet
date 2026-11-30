@@ -47,6 +47,7 @@ export const SOLANA_RPC_METHODS = [
   "getFeeForMessage",
   "getFirstAvailableBlock",
   "getGenesisHash",
+  "getInflationRate",
   "getLatestBlockhash",
   "getMinimumBalanceForRentExemption",
   "getMultipleAccounts",
@@ -55,6 +56,7 @@ export const SOLANA_RPC_METHODS = [
   "getSignaturesForAddress",
   "getSlot",
   "getStakeMinimumDelegation",
+  "getSupply",
   "getTokenAccountBalance",
   "getTokenAccountsByOwner",
   "getTokenSupply",
@@ -287,6 +289,7 @@ const SOLANA_PARAMS: Record<SolanaRpcMethod, z.ZodMiniType> = {
   getFeeForMessage: z.tuple([z.string().check(z.minLength(1)), optional(solanaConfig)]),
   getFirstAvailableBlock: noParams,
   getGenesisHash: noParams,
+  getInflationRate: noParams,
   getLatestBlockhash: configOnly,
   getMinimumBalanceForRentExemption: z.tuple([
     z.int().check(z.nonnegative()),
@@ -306,6 +309,7 @@ const SOLANA_PARAMS: Record<SolanaRpcMethod, z.ZodMiniType> = {
   getSignaturesForAddress: pubkeyCall,
   getSlot: configOnly,
   getStakeMinimumDelegation: configOnly,
+  getSupply: configOnly,
   getTokenAccountBalance: pubkeyCall,
   getTokenAccountsByOwner: z.tuple([
     solanaPubkey,

@@ -41,7 +41,8 @@ whose vault holds a `device` factor (app lock off), `sessions.create` and
       fitting limits set (several five-digit asset ids with size caps,
       max-length notional, 16-char agent name); confirm the agent name, scope,
       deadline, buy budget, leverage cap, size-cap lines and the sells note are
-      all visible in both locales — a limits set that does not fit is refused
+      all visible in every locale (en, zh-Hans, zh-Hant, ja, ko, es; es is the
+      longest) — a limits set that does not fit is refused
       at create, never clipped.
 - [ ] iOS — Face ID device: confirm no kernel text is shown; approval is
       presence-only.

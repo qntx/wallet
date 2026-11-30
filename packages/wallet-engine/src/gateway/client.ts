@@ -85,7 +85,8 @@ export function gatewayScope(url: URL, basePath = ""): GatewayScope {
     return networkById(pathname.slice(TOKENS_PREFIX.length))?.family ?? "service";
   }
   if (pathname.startsWith(PRICES_PREFIX)) {
-    return parseWith(priceFamily, pathname.slice(PRICES_PREFIX.length)) ?? "service";
+    const family = pathname.slice(PRICES_PREFIX.length).split("/")[0] ?? "";
+    return parseWith(priceFamily, family) ?? "service";
   }
   if (pathname.startsWith(APPROVALS_PREFIX)) {
     return networkById(pathname.slice(APPROVALS_PREFIX.length))?.family ?? "service";

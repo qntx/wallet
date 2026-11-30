@@ -30,10 +30,12 @@ const request = (units: number, source: string): CostModel => ({
   request: { units, source } satisfies CostRow,
 });
 
-// Basic $35/mo: 100k credits per calendar month, 300/min, overage $0.0005/credit (off). Rate: r =
-// 3.5/s = 210/min (70 %), depth 84 ≥ the measured 81-call cold start: 84 + 210 = 294 ≤ 300 per
-// 60 s. Cap: 0.8 × 100k/month ⇒ no overage; a tenth of that per day. clientShare 0.75: the
-// account's whole minute is 210, so one cold start (81) is the floor — 142 calls/min per prefix.
+// Basic $35/mo (read 2026-11-30): 100k call credits per calendar month, 300/min, 1 call = 1
+// credit, overage $0.0005/credit (off). Historical data reaches 2 years; 5-minute/hourly intervals
+// are Enterprise-only, so history uses auto granularity and shares this same cap. Rate: r = 3.5/s =
+// 210/min (70 %), depth 84 ≥ the measured 81-call cold start: 84 + 210 = 294 ≤ 300 per 60 s. Cap:
+// 0.8 × 100k/month ⇒ no overage; a tenth of that per day. clientShare 0.75: the account's whole
+// minute is 210, so one cold start (81) is the floor — 142 calls/min per prefix.
 const COINGECKO: Account = {
   costs: request(1, "https://www.coingecko.com/en/api/pricing"),
   rate: [{ units: 84, seconds: 24 }],
@@ -57,6 +59,15 @@ const ZEROX: Account = {
   clientShare: 0.05,
   source: "https://docs.0x.org/docs/developer-resources/rate-limits",
 };
+// Keyless SMA API. The API answers x-ratelimit-limit: 100 (observed 2026-11-30) but publishes
+// no limit, so this is a POLICY row; Lido recommends caching and refreshing about hourly.
+const LIDO: Account = {
+  costs: request(1, "https://docs.lido.fi/integrations/api"),
+  rate: [{ units: 10, seconds: 60 }],
+  clientShare: 0.5,
+  source: "https://docs.lido.fi/integrations/api",
+};
+
 // No published limit. POLICY.
 const ACROSS: Account = {
   costs: request(1, "https://docs.across.to/api-reference"),
@@ -160,6 +171,8 @@ export const PRODUCTION_ACCOUNTS: Readonly<Record<string, Account>> = {
   },
   // No published limit. POLICY.
   across: ACROSS,
+  // Keyless SMA API, no published limit. POLICY.
+  lido: LIDO,
 };
 
 /**
@@ -229,4 +242,5 @@ export const STAGING_ACCOUNTS: Readonly<Record<string, Account>> = {
     source: "https://developers.jup.ag/docs/portal/rate-limits",
   },
   across: ACROSS,
+  lido: LIDO,
 };

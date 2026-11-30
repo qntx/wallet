@@ -21,6 +21,8 @@ import {
   HOSTED,
   PASSWORD,
   createHostedWallet,
+  esploraTraffic,
+  bestEffort,
   funderClient,
   regtestSeed,
   sweepApprovedClient,
@@ -173,9 +175,10 @@ describe.skipIf(!HOSTED)("hosted regtest e2e", () => {
       } finally {
         // Best-effort sweep back to the funder so a failed run never strands sats.
         await sweepLeftover(wallet, created.walletId, clientA, funder, funderIdentity);
-        clientA.close();
-        funder.close();
-        await wallet.destroy();
+        console.log("esplora traffic:", esploraTraffic());
+        await bestEffort("client close", () => clientA.close());
+        await bestEffort("funder close", () => funder.close());
+        await bestEffort("wallet destroy", async () => wallet.destroy());
       }
     },
     15 * 60_000,
