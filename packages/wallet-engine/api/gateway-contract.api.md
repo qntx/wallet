@@ -1693,6 +1693,8 @@ export const relayId: z$1.ZodMiniString<string>;
 
 // @public (undocumented)
 export type RelayStatus = (typeof RELAY_STATUSES)[number];
+
+// @public (undocumented)
 export const RISK_SCAN_CODES: readonly ["malicious", "suspicious", "flagged-address"];
 
 // @public (undocumented)
