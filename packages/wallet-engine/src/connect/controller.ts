@@ -9,8 +9,10 @@ import { Controller } from "../controller.ts";
 import type { EngineLogger } from "../events.ts";
 import type { PhishingController } from "../phishing/controller.ts";
 import { PHISHING_BLOCKED_MESSAGE } from "../phishing/status.ts";
+import { originFindings } from "../requests/risk.ts";
+import type { RiskFinding } from "../requests/risk.ts";
 import { dappUrl, isDappOrigin, walletConnectKey } from "../requests/types.ts";
-import type { DappOrigin, WalletConnectOrigin } from "../requests/types.ts";
+import type { DappOrigin, MiniAppOrigin, WalletConnectOrigin } from "../requests/types.ts";
 import { readJson } from "../store/json.ts";
 import type { EngineStore } from "../store/port.ts";
 import {
@@ -78,6 +80,8 @@ export type LightningPolicy = {
 export type PendingConnection = {
   readonly id: string;
   readonly origin: ConnectionOrigin;
+  /** The findings the origin itself carries, computed at request time (phishing, verify, unlisted). */
+  readonly risk: ReadonlyArray<RiskFinding>;
   readonly kind: "connect" | "network";
   /**
    * Which namespace the connection is for — `eip155` (EVM), `nostr` (NIP-07) or `lightning`
@@ -434,10 +438,19 @@ export class ConnectionController extends Controller<ConnectionState> {
    * Throws `4100` unless `origin` is `https://host[:port]` (or localhost in development) and not on
    * the phishing list. A WalletConnect peer instead passes its origin object: an established
    * session must carry the same session key and topic, and its unverified peer URL must not be on
-   * the phishing list.
+   * the phishing list. A mini-app passes its origin object — the same https/localhost rule and
+   * phishing check applied to its `url`, no session required; a `miniapp:` string is not an
+   * acceptable origin string.
    */
-  checkOrigin(origin: string | WalletConnectOrigin): ConnectionOrigin {
+  checkOrigin(origin: string | WalletConnectOrigin | MiniAppOrigin): ConnectionOrigin {
     if (typeof origin !== "string") {
+      if (origin.kind === "miniapp") {
+        if (!isDappOrigin(origin)) {
+          throw unauthorized("invalid origin");
+        }
+        this.checkUrl(origin.url);
+        return origin;
+      }
       const session = Object.values(this.getState().sessions).find(
         (s) =>
           s.origin.kind === "walletconnect" &&
@@ -452,6 +465,12 @@ export class ConnectionController extends Controller<ConnectionState> {
       }
       return origin;
     }
+    this.checkUrl(origin);
+    return { kind: "browser", origin };
+  }
+
+  /** The https/localhost and phishing rule every serialized web origin must pass. */
+  private checkUrl(origin: string): void {
     let url: URL;
     try {
       url = new URL(origin);
@@ -468,7 +487,6 @@ export class ConnectionController extends Controller<ConnectionState> {
     if (this.options.phishing.check(origin) === "blocked") {
       throw unauthorized(PHISHING_BLOCKED_MESSAGE);
     }
-    return { kind: "browser", origin };
   }
 
   session(origin: string): ConnectionSession | undefined {
@@ -529,14 +547,14 @@ export class ConnectionController extends Controller<ConnectionState> {
 
   /** Resolves with the session once the host approves; rejects with `4001` when it refuses. */
   async request(
-    origin: string,
+    caller: ConnectionOrigin,
     { kind, namespace = "eip155", network, activate = true }: ConnectionRequest,
   ): Promise<ConnectionSession> {
     const store = this.engineStore;
     if (store === undefined) {
       throw userRejectedRequest("the wallet is locked");
     }
-    if (this.pending().some((p) => p.origin.origin === origin)) {
+    if (this.pending().some((p) => p.origin.origin === caller.origin)) {
       throw requestPending("a connection request is already pending");
     }
     if (this.pending().length >= MAX_PENDING_CONNECTIONS) {
@@ -545,7 +563,8 @@ export class ConnectionController extends Controller<ConnectionState> {
     const id = `conn-${[...this.options.random(8)].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
     const entry: PendingConnection = {
       id,
-      origin: this.session(origin)?.origin ?? { kind: "browser", origin },
+      origin: caller,
+      risk: originFindings(caller, this.options.phishing.check(dappUrl(caller))),
       kind,
       namespace,
       ...(network === undefined ? {} : { network }),

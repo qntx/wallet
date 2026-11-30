@@ -122,6 +122,7 @@ export type {
   DappOrigin,
   EvmSignInput,
   LightningInvoiceDisplay,
+  MiniAppOrigin,
   NostrDisplay,
   NostrSignInput,
   NostrSignResult,
@@ -157,7 +158,7 @@ export type {
   WeblnInvoiceResult,
   ZapInput,
 } from "./requests/controller.ts";
-export { dappUrl, walletConnectKey } from "./requests/types.ts";
+export { dappUrl, miniAppKey, walletConnectKey } from "./requests/types.ts";
 export type { AssetChange, SimulationOutcome } from "./requests/simulation.ts";
 export type {
   AccountRef,

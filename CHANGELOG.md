@@ -9,6 +9,35 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ## [Unreleased]
 
+### Breaking changes
+
+- `@qntx/wallet-engine`: `DappOrigin`, `RequestOrigin` and `ConnectionOrigin` gain the `miniapp`
+  kind (`MiniAppOrigin`) — exhaustive switches over an origin kind must handle it (MIGRATION §43).
+  The page↔host bridge wire is the versioned envelope of
+  `@qntx/wallet-engine/connect/protocol`: replies and events carry `qntx: 1`, the bridges reject
+  non-envelope fields, ids that do not strictly increase within their document and any id of a
+  retired document, and the 128 KiB request cap is measured in UTF-8 bytes. EIP-2255
+  `wallet_getPermissions` answers carry `invoker` = `dappUrl(caller)`. (MIGRATION §43)
+
+### Added
+
+- `@qntx/wallet-engine/connect/protocol`: the public versioned bridge envelope —
+  `parseRequest`/`parseReply`/`encodeMessage`/`reviveBytes`, `PROTOCOL_VERSION`,
+  `MAX_MESSAGE_BYTES`, the provider and event sets — a zero-dependency module a mini-app SDK
+  bundles alone; byte-exact wire vectors in `vectors/connect-protocol.json`.
+- `@qntx/wallet-engine/connect`: `createMiniAppBridge` and `miniAppDeliveryScript` — one bridge
+  per mounted mini-app, identified by the host-observed origin and keyed `miniapp:<url>` apart
+  from the browser grant; `MiniApp`, `MiniAppBridge`, `MiniAppBridgeOptions` types.
+- `@qntx/wallet-engine`: `MiniAppOrigin` and `miniAppKey`; the `miniapp-unlisted` risk finding
+  (`originFindings`) of an unlisted mini-app; `PendingConnection.risk` — the connection prompt's
+  findings at request time.
+
+### Fixed
+
+- `@qntx/wallet-engine`: nip07 and webln requests no longer attribute themselves to a hand-built
+  browser origin — `webln.handle` now checks the caller origin like every other handler, and both
+  pass the checked caller into the pipeline.
+
 ## [0.15.0] - 2026-11-30
 
 An unreadable vault, backup or engine store now says which way it is out of date — `older`

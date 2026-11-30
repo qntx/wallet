@@ -378,7 +378,7 @@ describe("session store readiness and re-pointing", () => {
     await r.connections.init();
     const origin = peer();
     await r.connections.establishWalletConnect({ [MAINNET]: SCOPE }, settle(origin));
-    const waiting = r.connections.request(origin.origin, {
+    const waiting = r.connections.request(origin, {
       kind: "network",
       namespace: "eip155",
       network: "eip155:11155111",

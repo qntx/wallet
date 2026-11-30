@@ -198,6 +198,15 @@ const ENTRIES: ReadonlyArray<Entry> = [
     ],
   },
   {
+    name: "connect-protocol",
+    source: "src/connect/protocol.ts",
+    /* Measured 1349 B: the version-1 envelope parser/encoder and byte revival — zero imports,
+       so the number is what a mini-app SDK pays for the protocol alone. */
+    budget: 1536,
+    external: [],
+    forbidden: ["zod", "@noble", "@scure", "viem", "ox/", "@qntx/", "zustand"],
+  },
+  {
     name: "connect",
     source: "src/connect/index.ts",
     /* Measured 135596 B: the injected provider script and the message bridge with its EVM,
