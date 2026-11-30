@@ -120,7 +120,7 @@ export const associatedTokenAddress: (owner: string, mint: string, tokenProgram:
 type BitcoinTemplate = "btc.bip44" | "btc.bip49" | "btc.bip84" | "btc.bip86";
 
 // @public
-type BlindReason = "message-bytes" | "typed-data-commitment" | "typed-data-variant" | "typed-data-oversize" | "token-function" | "account-code" | "safe-delegatecall" | "safe-refund-unbounded" | "core-instruction" | "program-authority" | "lookup-table-account" | "tron-contract" | "tron-field" | "tron-permission-update" | "cctp-destination" | "fiat24-function" | "fiat24-session-grant";
+type BlindReason = "message-bytes" | "typed-data-commitment" | "typed-data-variant" | "typed-data-oversize" | "token-function" | "account-code" | "safe-delegatecall" | "safe-refund-unbounded" | "core-instruction" | "program-authority" | "lookup-table-account" | "tron-contract" | "tron-field" | "tron-permission-update" | "cctp-destination" | "fiat24-function" | "fiat24-session-grant" | "polymarket-function";
 
 // @public (undocumented)
 type ChainFamily = "evm" | "solana" | "bitcoin" | "tron";
@@ -181,6 +181,7 @@ type DisplayIntent = {
         readonly maxFee: AssetAmount;
     };
     readonly fiat24?: Fiat24Action;
+    readonly polymarket?: PolymarketCall;
     readonly warnings: ReadonlyArray<IntentWarning>;
     readonly message?: MessageContent;
     readonly verifiability: Verifiability;
@@ -518,6 +519,27 @@ export const parseMintExtensions: (data: Uint8Array, epoch: bigint) => MintExten
 export const planSolana: (request: Extract<SignRequest, {
     kind: "solana.transaction" | "solana.message";
 }>, key: TaskKey) => SolanaSignPlan;
+
+// @public
+type PolymarketCall = {
+    readonly kind: "wrap" | "unwrap";
+    readonly receive: AssetAmount;
+    readonly to: string;
+    readonly recipient: "self" | "signer" | "other";
+} | {
+    readonly kind: "redeem";
+    readonly system: "ctf" | "v2";
+    readonly negRisk: boolean;
+    readonly conditionId: string;
+    readonly outcomes: ReadonlyArray<0 | 1>;
+    readonly shares?: string;
+} | {
+    readonly kind: "merge";
+    readonly system: "ctf" | "v2";
+    readonly negRisk: boolean;
+    readonly conditionId: string;
+    readonly amount: string;
+};
 
 // @public
 type PolymarketContent = {

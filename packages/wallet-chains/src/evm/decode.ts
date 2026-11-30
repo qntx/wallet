@@ -35,6 +35,7 @@ import { decodeLido } from "./lido.ts";
 import { recognizeOneinch } from "./oneinch.ts";
 import { ORDER_ITEMS } from "./order.ts";
 import { recognizePermit } from "./permit.ts";
+import { decodePolymarketCalls } from "./polymarket-calls.ts";
 import { recognizeSafe } from "./safe.ts";
 import type { SafeRecognition } from "./safe.ts";
 import { recognizeSeaport } from "./seaport.ts";
@@ -200,6 +201,31 @@ const protocolIntent = (
       ...(decoded.fiat24 === undefined ? {} : { fiat24: decoded.fiat24 }),
       fee,
       verifiability: "partial",
+    };
+  }
+
+  /* Pinned Polymarket contracts claim every call into them: an off-shape or unrecognised
+     function is the family's own blind, never a generic opaque call. */
+  const polymarket = decodePolymarketCalls(chainId, call, { signer, self }, table);
+  if (polymarket !== undefined) {
+    if (polymarket === "claimed") {
+      return {
+        ...base,
+        summary: "contract-call",
+        outflows: call.value > 0n ? nativeOutflow(call.value, call.to ?? "") : [],
+        fee,
+        verifiability: "opaque",
+        blind: "polymarket-function",
+      };
+    }
+    const { decoded } = polymarket;
+    return {
+      ...base,
+      summary: decoded.summary,
+      outflows: decoded.outflows,
+      polymarket: decoded.polymarket,
+      fee,
+      verifiability: decoded.verifiability,
     };
   }
 

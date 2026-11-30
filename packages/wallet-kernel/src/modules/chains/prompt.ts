@@ -30,6 +30,7 @@ import type {
   MessageTextHazard,
   SafeTransaction,
   PolymarketContent,
+  PolymarketCall,
   OffchainOrder,
   SeaportOrder,
   SignInParse,
@@ -66,6 +67,7 @@ export type PromptIntent = Pick<
   | "bridge"
   | "hyperliquidDeposit"
   | "fiat24"
+  | "polymarket"
   | "contract"
   | "calls"
   | "blind"
@@ -257,6 +259,21 @@ type Catalog = {
   readonly pmAuthNonce: (nonce: string) => string;
   readonly pmAuthScope: string;
   readonly pmBatchHeader: (wallet: string, nonce: string, deadline: string) => string;
+  readonly pmReceiveAt: (
+    amount: string,
+    to: string,
+    recipient: "self" | "signer" | "other",
+  ) => string;
+  readonly pmRedeemWhole: (system: string, conditionId: string) => string;
+  readonly pmRedeemShares: (
+    shares: string,
+    outcome: string,
+    system: string,
+    conditionId: string,
+  ) => string;
+  readonly pmRedeemPayout: string;
+  readonly pmMergeShares: (amount: string, system: string, conditionId: string) => string;
+  readonly polymarketFunction: string;
   readonly authAnyone: string;
   readonly authOnlyRecipient: (to: string) => string;
   readonly authWindow: (after?: string, before?: string) => string;
@@ -475,6 +492,17 @@ const zh: Catalog = {
   pmAuthScope: "凭证用于验证撤单等账户请求；每笔订单仍需你的签名",
   pmBatchHeader: (wallet, nonce, deadline) =>
     `Polymarket 存款钱包 ${wallet} 的第 ${nonce} 批调用，有效期至 ${deadline}（UTC）`,
+  pmReceiveAt: (amount, to, recipient) =>
+    `在 ${to}${recipient === "self" ? "（本钱包）" : recipient === "signer" ? "（你的账户）" : ""}收到 ${amount}`,
+  pmRedeemWhole: (system, conditionId) =>
+    `赎回你在 Polymarket ${system} 条件市场 ${conditionId} 的结果 0 与结果 1 的全部余额`,
+  pmRedeemShares: (shares, outcome, system, conditionId) =>
+    `赎回 Polymarket ${system} 条件市场 ${conditionId} 结果 ${outcome} 的 ${shares} 份`,
+  pmRedeemPayout: "pUSD 赔付金额由市场的链上决议决定，支付到本钱包；此签名不固定其金额",
+  pmMergeShares: (amount, system, conditionId) =>
+    `将 Polymarket ${system} 条件市场 ${conditionId} 的结果 0 与结果 1 各 ${amount} 份合并为 ${amount} pUSD，支付到本钱包`,
+  polymarketFunction:
+    "钱包无法描述此 Polymarket 调用：Polymarket 抵押通道、抵押适配器或 V2 Router 的未识别函数或不合规参数",
   stakeLines: (a, sol) => {
     if (a.kind === "create") {
       return [`创建质押账户 ${a.account}，存入 ${sol(a.lamports)}`];
@@ -815,6 +843,18 @@ const en: Catalog = {
     "The credentials authenticate account requests such as cancelling orders; every order still needs your signature",
   pmBatchHeader: (wallet, nonce, deadline) =>
     `Polymarket deposit wallet ${wallet}, batch ${nonce}, valid until ${deadline} (UTC)`,
+  pmReceiveAt: (amount, to, recipient) =>
+    `Receive ${amount} at ${to}${recipient === "self" ? " (this wallet)" : recipient === "signer" ? " (your account)" : ""}`,
+  pmRedeemWhole: (system, conditionId) =>
+    `Redeem your whole outcome 0 and outcome 1 balance of Polymarket ${system} condition ${conditionId}`,
+  pmRedeemShares: (shares, outcome, system, conditionId) =>
+    `Redeem ${shares} shares of outcome ${outcome} of Polymarket ${system} condition ${conditionId}`,
+  pmRedeemPayout:
+    "The pUSD payout is set by the market's on-chain resolution and paid to this wallet; this signature does not fix its amount",
+  pmMergeShares: (amount, system, conditionId) =>
+    `Merge ${amount} shares each of outcome 0 and outcome 1 of Polymarket ${system} condition ${conditionId} into ${amount} pUSD, paid to this wallet`,
+  polymarketFunction:
+    "The wallet cannot describe this Polymarket call: an unrecognised function or off-shape arguments of a pinned Polymarket collateral ramp, adapter or V2 Router",
   stakeLines: (a, sol) => {
     if (a.kind === "create") {
       return [`Create stake account ${a.account} with ${sol(a.lamports)}`];
@@ -1103,6 +1143,9 @@ function contractLines(catalog: Catalog, intent: PromptIntent): ReadonlyArray<st
     if (blind === "fiat24-function") {
       lines.push(catalog.fiat24Function);
     }
+    if (blind === "polymarket-function") {
+      lines.push(catalog.polymarketFunction);
+    }
     if (blind === "account-code") {
       lines.push(catalog.accountCode);
     }
@@ -1184,6 +1227,9 @@ function effectLines(catalog: Catalog, intent: PromptIntent): ReadonlyArray<stri
        batch intent's. */
     ...(intent.calls ?? [intent]).flatMap((call) =>
       call.fiat24 === undefined ? [] : fiat24Lines(catalog, call.fiat24),
+    ),
+    ...(intent.calls ?? [intent]).flatMap((call) =>
+      call.polymarket === undefined ? [] : polymarketCallLines(catalog, call.polymarket),
     ),
     ...(intent.staking ?? []).flatMap((action) => catalog.stakeLines(action, sol)),
     ...received,
@@ -1344,6 +1390,34 @@ const fiat24Lines = (catalog: Catalog, action: Fiat24Action): ReadonlyArray<stri
   return [];
 };
 
+/* The market system label shared by the redeem/merge lines: CTF or V2, neg-risk marked. */
+const pmSystem = (system: "ctf" | "v2", negRisk: boolean): string =>
+  `${system === "ctf" ? "CTF" : "V2"}${negRisk ? " neg-risk" : ""}`;
+
+/** The lines a recognized Polymarket collateral/position call adds to a call's effects. */
+function polymarketCallLines(catalog: Catalog, call: PolymarketCall): ReadonlyArray<string> {
+  if (call.kind === "redeem") {
+    const system = pmSystem(call.system, call.negRisk);
+    return [
+      ...(call.system === "ctf"
+        ? [catalog.pmRedeemWhole(system, call.conditionId)]
+        : call.outcomes.map((outcome) =>
+            catalog.pmRedeemShares(
+              pmUnits(call.shares ?? "0"),
+              outcome.toString(10),
+              system,
+              call.conditionId,
+            ),
+          )),
+      catalog.pmRedeemPayout,
+    ];
+  }
+  if (call.kind === "merge") {
+    const system = pmSystem(call.system, call.negRisk);
+    return [catalog.pmMergeShares(pmUnits(call.amount), system, call.conditionId)];
+  }
+  return [catalog.pmReceiveAt(formatAmount(catalog, call.receive), call.to, call.recipient)];
+}
 /** Every decoder warning line, in the order the decoder raised them. */
 const warningLines = (
   catalog: Catalog,

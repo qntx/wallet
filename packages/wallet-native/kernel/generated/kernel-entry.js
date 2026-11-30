@@ -14571,7 +14571,7 @@
 			account
 		};
 	};
-	// packages/wallet-chains/dist/assets-sg2_Z3nZ.mjs
+	// packages/wallet-chains/dist/assets-BJGNB0a7.mjs
 	var USDC$1 = Object.freeze({
 		symbol: "USDC",
 		decimals: 6,
@@ -14633,6 +14633,16 @@
 		}),
 		"137": Object.freeze({
 			"0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359": USDC$1,
+			"0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174": Object.freeze({
+				symbol: "USDC.e",
+				decimals: 6,
+				name: "USD Coin (PoS bridged)"
+			}),
+			"0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB": Object.freeze({
+				symbol: "pUSD",
+				decimals: 6,
+				name: "Polymarket USD"
+			}),
 			"0x0d500B1d8E8eF31E21C99d1Db9A6444d3ADf1270": Object.freeze({
 				symbol: "WPOL",
 				decimals: 18,
@@ -19974,7 +19984,7 @@
 		if (!Number.isSafeInteger(numeric) || numeric < 0) throw new ChainError("invalid-typed-data", "typed-data domain.chainId is malformed");
 		return numeric;
 	};
-	// packages/wallet-chains/dist/token-call-DelBGfaL.mjs
+	// packages/wallet-chains/dist/token-call-CzKnxGXK.mjs
 	init_utils$2();
 	init_objectSpread2();
 	var MAX_UINT256 = 2n ** 256n - 1n;
@@ -20672,12 +20682,12 @@
 	function assertHex$2(data) {
 		if (!/^0x[0-9a-fA-F]*$/.test(data)) throw new ChainError("invalid-request", "call data is not 0x-prefixed hex");
 	}
-	var argAddress$4 = (args, index) => {
+	var argAddress$5 = (args, index) => {
 		const value = args[index];
 		if (typeof value !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(value)) throw new ChainError("invalid-request", "decoded argument is not an address");
 		return checksumEvmAddress(value);
 	};
-	var argUint$4 = (args, index) => {
+	var argUint$5 = (args, index) => {
 		const value = args[index];
 		if (typeof value !== "bigint") throw new ChainError("invalid-request", "decoded argument is not a uint256");
 		return value;
@@ -20687,7 +20697,7 @@
 	* reproduces the input byte-for-byte). Returns undefined on selector mismatch, decode failure or a
 	* non-canonical encoding — the caller falls through to the next candidate or the opaque class.
 	*/
-	var tryCall$6 = (fn, data) => {
+	var tryCall$7 = (fn, data) => {
 		const selector = getSelector(fn);
 		if (!data.toLowerCase().startsWith(selector)) return;
 		try {
@@ -20742,9 +20752,9 @@
 	* safeTransferFrom forms, then ERC-1155 single and batch. `token` is the callee, `data` 0x hex.
 	*/
 	var decodeTokenCall = (token, data, chainId, table) => {
-		const transferArgs = tryCall$6(ERC20_TRANSFER, data);
+		const transferArgs = tryCall$7(ERC20_TRANSFER, data);
 		if (transferArgs !== void 0) {
-			const { flows, verified } = tokenFlow$1(token, argAddress$4(transferArgs, 0), argUint$4(transferArgs, 1), chainId, table);
+			const { flows, verified } = tokenFlow$1(token, argAddress$5(transferArgs, 0), argUint$5(transferArgs, 1), chainId, table);
 			return {
 				summary: "transfer",
 				outflows: flows,
@@ -20757,10 +20767,10 @@
 			[ERC20_INCREASE, "increase"],
 			[ERC20_DECREASE, "decrease"]
 		]) {
-			const args = tryCall$6(fn, data);
+			const args = tryCall$7(fn, data);
 			if (args !== void 0) {
-				const spender = argAddress$4(args, 0);
-				const amount = argUint$4(args, 1);
+				const spender = argAddress$5(args, 0);
+				const amount = argUint$5(args, 1);
 				if (change === "set" && spender === ZERO_ADDRESS$3) return {
 					summary: "approve",
 					outflows: [],
@@ -20780,23 +20790,23 @@
 				};
 			}
 		}
-		const operatorArgs = tryCall$6(SET_APPROVAL_FOR_ALL, data);
+		const operatorArgs = tryCall$7(SET_APPROVAL_FOR_ALL, data);
 		if (operatorArgs !== void 0) return {
 			summary: "approve",
 			outflows: [],
 			approvals: [{
 				kind: "operator",
 				asset: token,
-				spender: argAddress$4(operatorArgs, 0),
+				spender: argAddress$5(operatorArgs, 0),
 				approved: argBool(operatorArgs, 1),
 				verified: false
 			}],
 			verifiability: "partial"
 		};
-		const transferFromArgs = tryCall$6(ERC721_TRANSFER_FROM, data);
+		const transferFromArgs = tryCall$7(ERC721_TRANSFER_FROM, data);
 		if (transferFromArgs !== void 0) {
-			const to = argAddress$4(transferFromArgs, 1);
-			const id = argUint$4(transferFromArgs, 2);
+			const to = argAddress$5(transferFromArgs, 1);
+			const id = argUint$5(transferFromArgs, 2);
 			if (lookupEvmToken(table, chainId, token) !== void 0) return {
 				summary: "transfer",
 				outflows: tokenFlow$1(token, to, id, chainId, table).flows,
@@ -20811,32 +20821,32 @@
 			};
 		}
 		for (const fn of [ERC721_SAFE_FROM, ERC721_SAFE_FROM_DATA]) {
-			const args = tryCall$6(fn, data);
+			const args = tryCall$7(fn, data);
 			if (args !== void 0) return {
 				summary: "transfer",
-				outflows: nftFlow(token, argAddress$4(args, 1), argUint$4(args, 2)),
+				outflows: nftFlow(token, argAddress$5(args, 1), argUint$5(args, 2)),
 				approvals: [],
 				verifiability: "partial"
 			};
 		}
-		const erc1155Args = tryCall$6(ERC1155_SAFE_FROM, data);
+		const erc1155Args = tryCall$7(ERC1155_SAFE_FROM, data);
 		if (erc1155Args !== void 0) return {
 			summary: "transfer",
-			outflows: nftFlow(token, argAddress$4(erc1155Args, 1), argUint$4(erc1155Args, 2), argUint$4(erc1155Args, 3)),
+			outflows: nftFlow(token, argAddress$5(erc1155Args, 1), argUint$5(erc1155Args, 2), argUint$5(erc1155Args, 3)),
 			approvals: [],
 			verifiability: "partial"
 		};
-		const batchArgs = tryCall$6(ERC1155_SAFE_BATCH_FROM, data);
+		const batchArgs = tryCall$7(ERC1155_SAFE_BATCH_FROM, data);
 		if (batchArgs !== void 0) {
 			const ids = argList$2(batchArgs, 2);
 			const values = argList$2(batchArgs, 3);
 			if (ids.length > 0 && ids.length === values.length) {
-				const to = argAddress$4(batchArgs, 1);
+				const to = argAddress$5(batchArgs, 1);
 				return {
 					summary: "transfer",
 					outflows: ids.flatMap((id, i) => {
 						var _values$i;
-						return nftFlow(token, to, argUint$4([id], 0), argUint$4([(_values$i = values[i]) !== null && _values$i !== void 0 ? _values$i : 0n], 0));
+						return nftFlow(token, to, argUint$5([id], 0), argUint$5([(_values$i = values[i]) !== null && _values$i !== void 0 ? _values$i : 0n], 0));
 					}),
 					approvals: [],
 					verifiability: "partial"
@@ -22862,7 +22872,7 @@
 			...signature ? toTuple$1(signature) : []
 		]));
 	}
-	// packages/wallet-chains/dist/assemble-C4h9O7lo.mjs
+	// packages/wallet-chains/dist/assemble-i2SwHudw.mjs
 	init_utils$2();
 	init_objectSpread2();
 	/**
@@ -22963,7 +22973,7 @@
 		return address === "0xe2e3B88B9893e18D0867c08f9cA93f8aB5935b14".toLowerCase() ? "card" : address === "0x4582f67698843Dfb6A9F195C0dDee05B0A8C973F".toLowerCase() ? "deposit" : void 0;
 	};
 	/** Canonical-encoding decode like `tryCall` in decode.ts — undefined on any mismatch. */
-	var tryCall$5 = (fn, data) => {
+	var tryCall$6 = (fn, data) => {
 		const selector = getSelector(fn);
 		if (!data.toLowerCase().startsWith(selector)) return;
 		try {
@@ -22975,12 +22985,12 @@
 			return;
 		}
 	};
-	var argUint$3 = (args, index) => {
+	var argUint$4 = (args, index) => {
 		const value = args[index];
 		if (typeof value !== "bigint") throw new ChainError("invalid-request", "decoded argument is not a uint256");
 		return value;
 	};
-	var argAddress$3 = (args, index) => {
+	var argAddress$4 = (args, index) => {
 		const value = args[index];
 		if (typeof value !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(value)) throw new ChainError("invalid-request", "decoded argument is not an address");
 		return checksumEvmAddress(value);
@@ -22990,9 +23000,9 @@
 		if (typeof value !== "string") throw new ChainError("invalid-request", "decoded argument is not a string");
 		return value;
 	};
-	var runCases = (cases, call) => {
+	var runCases$1 = (cases, call) => {
 		for (const c of cases) {
-			const args = tryCall$5(c.fn, call.data);
+			const args = tryCall$6(c.fn, call.data);
 			if (args === void 0) continue;
 			if (c.payable === true ? call.value === 0n : call.value > 0n) return "claimed";
 			const decoded = c.run(args, call);
@@ -23041,7 +23051,7 @@
 		const contactId = argString(args, 1);
 		return {
 			summary: "payout",
-			outflows: [cashFlow(token, argUint$3(args, 0), chainId, table, { payee: contactId })],
+			outflows: [cashFlow(token, argUint$4(args, 0), chainId, table, { payee: contactId })],
 			warnings: [{
 				kind: "fiat24-payee-offchain",
 				message: ""
@@ -23051,8 +23061,8 @@
 	};
 	/** Both exchange sides need two different cash tokens — anything else is a near miss. */
 	var exchangePair = (args) => {
-		const input = cashToken(argAddress$3(args, 0));
-		const output = cashToken(argAddress$3(args, 1));
+		const input = cashToken(argAddress$4(args, 0));
+		const output = cashToken(argAddress$4(args, 1));
 		return input === void 0 || output === void 0 || input.address === output.address ? void 0 : {
 			input,
 			output
@@ -23065,7 +23075,7 @@
 			summary: "swap",
 			outflows: [{
 				to: FIAT24_DEPOSIT,
-				amount: tokenAmount$2(pair.input.address, argUint$3(args, 2), chainId, table),
+				amount: tokenAmount$2(pair.input.address, argUint$4(args, 2), chainId, table),
 				verified: true
 			}],
 			warnings: [{
@@ -23096,7 +23106,7 @@
 				kind: "exchange",
 				side: "exact-out",
 				pay: fiat24Token(pair.input),
-				receive: tokenAmount$2(pair.output.address, argUint$3(args, 2), chainId, table)
+				receive: tokenAmount$2(pair.output.address, argUint$4(args, 2), chainId, table)
 			}
 		};
 	};
@@ -23117,10 +23127,10 @@
 		}
 	});
 	var topUpToken = (args, swapsInTx, chainId, table) => {
-		const input = argAddress$3(args, 0);
-		const output = cashToken(argAddress$3(args, 1));
+		const input = argAddress$4(args, 0);
+		const output = cashToken(argAddress$4(args, 1));
 		if (output === void 0) return "claimed";
-		return topUp([topUpFlow(input, argUint$3(args, 2), chainId, table)], output, swapsInTx(input));
+		return topUp([topUpFlow(input, argUint$4(args, 2), chainId, table)], output, swapsInTx(input));
 	};
 	/** Minting an account permanently links the address to the identity Fiat24 verifies. */
 	var openAccount = (id, outflows, burn) => ({
@@ -23139,8 +23149,8 @@
 		}, burn === void 0 ? {} : { burn })
 	});
 	var moveAccount = (args) => {
-		const to = argAddress$3(args, 1);
-		const id = argUint$3(args, 2);
+		const to = argAddress$4(args, 1);
+		const id = argUint$4(args, 2);
 		return {
 			summary: "transfer",
 			outflows: [{
@@ -23160,14 +23170,14 @@
 		};
 	};
 	var decodeFiat24Token = (token, call, chainId, table) => {
-		const hit = runCases([
+		const hit = runCases$1([
 			{
 				fn: TRANSFER_BY_ACCOUNT_ID,
 				run: (args) => {
-					const account = argUint$3(args, 0);
+					const account = argUint$4(args, 0);
 					return {
 						summary: "transfer",
-						outflows: [cashFlow(token, argUint$3(args, 1), chainId, table, { account: account.toString(10) })],
+						outflows: [cashFlow(token, argUint$4(args, 1), chainId, table, { account: account.toString(10) })],
 						warnings: isInternalAccount(account) ? [{
 							kind: "fiat24-internal-account",
 							message: account.toString(10)
@@ -23187,7 +23197,7 @@
 				run: (args) => payout(token, args, (contactId) => ({
 					kind: "payout",
 					contactId,
-					purposeId: argUint$3(args, 2).toString(10),
+					purposeId: argUint$4(args, 2).toString(10),
 					ref: argString(args, 3)
 				}), chainId, table)
 			}
@@ -23198,7 +23208,7 @@
 	};
 	var decodeFiat24Deposit = (call, chainId, table) => {
 		var _runCases;
-		return (_runCases = runCases([
+		return (_runCases = runCases$1([
 			{
 				fn: MONEY_EXCHANGE_EXACT_IN,
 				run: (args) => exchangeIn(args, chainId, table)
@@ -23215,7 +23225,7 @@
 				fn: DEPOSIT_ETH,
 				payable: true,
 				run: (args, call) => {
-					const output = cashToken(argAddress$3(args, 0));
+					const output = cashToken(argAddress$4(args, 0));
 					return output === void 0 ? "claimed" : topUp([ethFlow("0x4582f67698843Dfb6A9F195C0dDee05B0A8C973F", call.value)], output, true);
 				}
 			},
@@ -23227,15 +23237,15 @@
 	};
 	var decodeFiat24Account = (call) => {
 		var _runCases2;
-		return (_runCases2 = runCases([
+		return (_runCases2 = runCases$1([
 			{
 				fn: MINT_BY_CLIENT,
-				run: (args) => openAccount(argUint$3(args, 0), [], F24_BURN)
+				run: (args) => openAccount(argUint$4(args, 0), [], F24_BURN)
 			},
 			{
 				fn: MINT_BY_CLIENT_WITH_ETH,
 				payable: true,
-				run: (args, call) => openAccount(argUint$3(args, 0), [ethFlow("0x133CAEecA096cA54889db71956c7f75862Ead7A0", call.value)])
+				run: (args, call) => openAccount(argUint$4(args, 0), [ethFlow("0x133CAEecA096cA54889db71956c7f75862Ead7A0", call.value)])
 			},
 			{
 				fn: ACCOUNT_SAFE_TRANSFER_DATA,
@@ -23667,7 +23677,7 @@
 		}) }) }) });
 		return decorate(intent);
 	};
-	// packages/wallet-chains/dist/families-BlgplKAJ.mjs
+	// packages/wallet-chains/dist/families-DEgWYBem.mjs
 	var RECOGNISED_FAMILIES = [
 		{
 			family: "Hyperliquid L1",
@@ -23725,6 +23735,14 @@
 				prefixes: ["I agree to access my profile.", "I agree to access my Fiat24 profile."]
 			},
 			nearMiss: "fiat24-session-grant"
+		},
+		{
+			family: "Polymarket collateral and positions",
+			claim: {
+				surface: "evm.call",
+				callee: "polymarket"
+			},
+			nearMiss: "polymarket-function"
 		},
 		{
 			family: "built-in token",
@@ -26409,7 +26427,7 @@ zoo`.split("\n"));
 	var DEPOSIT$1 = from$2("function deposit(bytes32 depositor, bytes32 recipient, bytes32 inputToken, bytes32 outputToken, uint256 inputAmount, uint256 outputAmount, uint256 destinationChainId, bytes32 exclusiveRelayer, uint32 quoteTimestamp, uint32 fillDeadline, uint32 exclusivityParameter, bytes message)");
 	var DEPOSIT_V3 = from$2("function depositV3(address depositor, address recipient, address inputToken, address outputToken, uint256 inputAmount, uint256 outputAmount, uint256 destinationChainId, address exclusiveRelayer, uint32 quoteTimestamp, uint32 fillDeadline, uint32 exclusivityDeadline, bytes message)");
 	/** Canonical-encoding decode like `tryCall` in decode.ts — undefined on any mismatch. */
-	var tryCall$4 = (fn, data) => {
+	var tryCall$5 = (fn, data) => {
 		const selector = getSelector(fn);
 		if (!data.toLowerCase().startsWith(selector)) return;
 		try {
@@ -26440,11 +26458,11 @@ zoo`.split("\n"));
 			symbol: meta.symbol
 		};
 	};
-	var argUint$2 = (args, index) => {
+	var argUint$3 = (args, index) => {
 		const v = args[index];
 		return typeof v === "bigint" ? v : typeof v === "number" ? BigInt(v) : void 0;
 	};
-	var argAddress$2 = (args, index) => {
+	var argAddress$3 = (args, index) => {
 		const v = args[index];
 		return typeof v === "string" && /^0x[0-9a-fA-F]{40}$/.test(v) ? checksumEvmAddress(v) : void 0;
 	};
@@ -26458,8 +26476,8 @@ zoo`.split("\n"));
 		var _ref, _ACROSS_WRAPPED_NATIV;
 		const pool = ACROSS_SPOKEPOOLS[chainId];
 		if (pool === void 0 || call.to === void 0 || call.to.toLowerCase() !== pool.toLowerCase()) return;
-		const v4 = tryCall$4(DEPOSIT$1, call.data);
-		const v3 = v4 === void 0 ? tryCall$4(DEPOSIT_V3, call.data) : void 0;
+		const v4 = tryCall$5(DEPOSIT$1, call.data);
+		const v3 = v4 === void 0 ? tryCall$5(DEPOSIT_V3, call.data) : void 0;
 		if (v4 === void 0 && v3 === void 0) return;
 		const args = (_ref = v4 !== null && v4 !== void 0 ? v4 : v3) !== null && _ref !== void 0 ? _ref : [];
 		const [depositor, recipient, inputToken, outputToken] = [
@@ -26467,12 +26485,12 @@ zoo`.split("\n"));
 			1,
 			2,
 			3
-		].map((i) => v4 === void 0 ? argAddress$2(args, i) : paddedAddress$1(args[i]));
+		].map((i) => v4 === void 0 ? argAddress$3(args, i) : paddedAddress$1(args[i]));
 		if (depositor === void 0 || recipient === void 0 || inputToken === void 0 || outputToken === void 0) return;
-		const inputAmount = argUint$2(args, 4);
-		const outputAmount = argUint$2(args, 5);
-		const destinationChainId = argUint$2(args, 6);
-		const fillDeadline = argUint$2(args, 9);
+		const inputAmount = argUint$3(args, 4);
+		const outputAmount = argUint$3(args, 5);
+		const destinationChainId = argUint$3(args, 6);
+		const fillDeadline = argUint$3(args, 9);
 		const message = args.at(11);
 		if (inputAmount === void 0 || outputAmount === void 0 || destinationChainId === void 0 || fillDeadline === void 0 || message !== "0x") return;
 		const native = call.value > 0n && inputToken.toLowerCase() === ((_ACROSS_WRAPPED_NATIV = ACROSS_WRAPPED_NATIVE[chainId]) !== null && _ACROSS_WRAPPED_NATIV !== void 0 ? _ACROSS_WRAPPED_NATIV : "").toLowerCase();
@@ -26798,7 +26816,7 @@ zoo`.split("\n"));
 		};
 	}
 	var MAX_UINT256$1 = 2n ** 256n - 1n;
-	var ZERO_BYTES32 = `0x${"0".repeat(64)}`;
+	var ZERO_BYTES32$1 = `0x${"0".repeat(64)}`;
 	var EXCHANGES = [
 		{
 			chainId: 137,
@@ -26837,7 +26855,7 @@ zoo`.split("\n"));
 		}
 	];
 	var PUSD = "0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB";
-	var DECIMALS = 6;
+	var DECIMALS$1 = 6;
 	var EIP712_DOMAIN = [
 		"string name",
 		"string version",
@@ -26891,7 +26909,7 @@ zoo`.split("\n"));
 	var BATCH_CALLS_MAX = 8;
 	var BYTES32 = /^0x[0-9a-fA-F]{64}$/;
 	var bytes32 = (value) => typeof value === "string" && BYTES32.test(value) ? value.toLowerCase() : void 0;
-	var nonZero = (hex) => hex === ZERO_BYTES32 ? void 0 : hex;
+	var nonZero = (hex) => hex === ZERO_BYTES32$1 ? void 0 : hex;
 	var uint = (value) => typedDataUint(value, MAX_UINT256$1);
 	var sameAddress = (a, b) => a !== void 0 && b !== void 0 && a.toLowerCase() === b.toLowerCase();
 	/** The strict parse both `Order` and `TypedDataSign.contents` share. */
@@ -26922,19 +26940,19 @@ zoo`.split("\n"));
 		const buy = order.side === "buy";
 		const pusd = {
 			asset: PUSD,
-			decimals: DECIMALS,
+			decimals: DECIMALS$1,
 			symbol: "pUSD"
 		};
 		const shares = {
 			asset: exchange.outcomeToken,
-			decimals: DECIMALS,
+			decimals: DECIMALS$1,
 			tokenId: order.tokenId
 		};
 		const give = buy ? _objectSpread2(_objectSpread2({}, pusd), {}, { amount: order.makerAmount.toString(10) }) : _objectSpread2(_objectSpread2({}, shares), {}, { amount: order.makerAmount.toString(10) });
 		const receive = buy ? _objectSpread2(_objectSpread2({}, shares), {}, { amount: order.takerAmount.toString(10) }) : _objectSpread2(_objectSpread2({}, pusd), {}, { amount: order.takerAmount.toString(10) });
 		const collateral = buy ? order.makerAmount : order.takerAmount;
 		const amount = buy ? order.takerAmount : order.makerAmount;
-		const price = collateral * 10n ** BigInt(DECIMALS) / amount;
+		const price = collateral * 10n ** BigInt(DECIMALS$1) / amount;
 		return _objectSpread2(_objectSpread2({
 			kind: "order",
 			exchange: {
@@ -26951,7 +26969,7 @@ zoo`.split("\n"));
 			receive,
 			price: {
 				amount: price.toString(10),
-				exact: price * amount === collateral * 10n ** BigInt(DECIMALS)
+				exact: price * amount === collateral * 10n ** BigInt(DECIMALS$1)
 			}
 		}, order.builder === void 0 ? {} : { builder: order.builder }), order.metadata === void 0 ? {} : { metadata: order.metadata });
 	};
@@ -26990,7 +27008,7 @@ zoo`.split("\n"));
 		const { message } = json;
 		const wallet = typedDataAddress(message["verifyingContract"]);
 		const { contents } = message;
-		if (message["name"] !== "DepositWallet" || message["version"] !== "1" || wallet === void 0 || message["salt"] !== ZERO_BYTES32 || uint(message["chainId"]) !== BigInt(exchange.chainId) || !isTypedDataMessage(contents)) return;
+		if (message["name"] !== "DepositWallet" || message["version"] !== "1" || wallet === void 0 || message["salt"] !== ZERO_BYTES32$1 || uint(message["chainId"]) !== BigInt(exchange.chainId) || !isTypedDataMessage(contents)) return;
 		const order = orderValues(contents);
 		if (order === void 0 || order.signatureType !== 3n || !sameAddress(order.signer, wallet) || !sameAddress(order.maker, wallet)) return;
 		const content = orderContent(order, exchange, "deposit-wallet");
@@ -27318,7 +27336,7 @@ zoo`.split("\n"));
 		return to !== void 0 && to.toLowerCase() === ((_CCTP_MESSENGERS$chai = CCTP_MESSENGERS[chainId]) === null || _CCTP_MESSENGERS$chai === void 0 ? void 0 : _CCTP_MESSENGERS$chai.toLowerCase());
 	};
 	/** Strict canonical decode — unlike Across, no calldata suffix is tolerated. */
-	var tryCall$3 = (fn, data) => {
+	var tryCall$4 = (fn, data) => {
 		if (!data.toLowerCase().startsWith(getSelector(fn))) return;
 		try {
 			assertHex$1(data, "data");
@@ -27362,7 +27380,7 @@ zoo`.split("\n"));
 		const usdc = CCTP_USDC[chainId];
 		const forwarder = CCTP_FORWARDERS[chainId];
 		if (messenger === void 0 || usdc === void 0 || forwarder === void 0 || !isCctpMessenger(chainId, call.to) || call.value !== 0n) return;
-		const args = tryCall$3(DEPOSIT_WITH_HOOK, call.data);
+		const args = tryCall$4(DEPOSIT_WITH_HOOK, call.data);
 		if (args === void 0) return;
 		const [amount, domain, mintRecipient, burnToken, destinationCaller, maxFee] = args;
 		const burn = typeof burnToken === "string" && /^0x[0-9a-fA-F]{40}$/.test(burnToken) ? checksumEvmAddress(burnToken) : void 0;
@@ -27553,6 +27571,215 @@ zoo`.split("\n"));
 			};
 		}
 	}
+	/** The pUSD collateral token (UUPS proxy). */
+	var POLYMARKET_PUSD = "0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB";
+	var POLYMARKET_ONRAMP = "0x93070a847efEf7F70739046A929D47a521F5B8ee";
+	var POLYMARKET_OFFRAMP = "0x2957922Eb93258b93368531d39fAcCA3B4dC5854";
+	/** The CTF collateral adapters: standard markets and neg-risk markets. */
+	var POLYMARKET_CTF_ADAPTER = "0xAdA100Db00Ca00073811820692005400218FcE1f";
+	var POLYMARKET_NEGRISK_ADAPTER = "0xadA2005600Dec949baf300f4C6120000bDB6eAab";
+	var PINNED = new Set([
+		POLYMARKET_ONRAMP,
+		POLYMARKET_OFFRAMP,
+		POLYMARKET_CTF_ADAPTER,
+		POLYMARKET_NEGRISK_ADAPTER,
+		"0x12121212006e4CD160D18e3f00711DA5c3372600"
+	].map((address) => address.toLowerCase()));
+	/** `to` is one of the five pinned Polymarket collateral/position contracts on Polygon. */
+	var isPolymarketContract = (chainId, to) => chainId === 137 && PINNED.has(to.toLowerCase());
+	var WRAP = from$2("function wrap(address _asset, address _to, uint256 _amount)");
+	var UNWRAP = from$2("function unwrap(address _asset, address _to, uint256 _amount)");
+	var REDEEM_POSITIONS = from$2("function redeemPositions(address collateralToken, bytes32 parentCollectionId, bytes32 conditionId, uint256[] indexSets)");
+	var MERGE_POSITIONS = from$2("function mergePositions(address collateralToken, bytes32 parentCollectionId, bytes32 conditionId, uint256[] partition, uint256 amount)");
+	var ROUTER_REDEEM = from$2("function redeem(bytes31 conditionId, uint256 outcomeIndex, uint256 amount)");
+	var ROUTER_MERGE = from$2("function merge(bytes31 conditionId, uint256 amount)");
+	var ZERO_BYTES32 = `0x${"0".repeat(64)}`;
+	var DECIMALS = 6;
+	/** Canonical-encoding decode like `tryCall` in decode.ts — undefined on any mismatch. */
+	var tryCall$3 = (fn, data) => {
+		const selector = getSelector(fn);
+		if (!data.toLowerCase().startsWith(selector)) return;
+		try {
+			assertHex$1(data, "data");
+			const args = decodeData(fn, data);
+			if (!Array.isArray(args)) return;
+			return encodeData$1(fn, args).toLowerCase() === data.toLowerCase() ? args : void 0;
+		} catch (_unused3) {
+			return;
+		}
+	};
+	var argAddress$2 = (args, index) => {
+		const value = args[index];
+		if (typeof value !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(value)) throw new ChainError("invalid-request", "decoded argument is not an address");
+		return checksumEvmAddress(value);
+	};
+	var argUint$2 = (args, index) => {
+		const value = args[index];
+		if (typeof value !== "bigint") throw new ChainError("invalid-request", "decoded argument is not a uint256");
+		return value;
+	};
+	var argBytes = (args, index) => {
+		const value = args[index];
+		if (typeof value !== "string" || !/^0x[0-9a-fA-F]+$/.test(value)) throw new ChainError("invalid-request", "decoded argument is not bytes");
+		return value.toLowerCase();
+	};
+	var isBinaryPartition = (value) => Array.isArray(value) && value.length === 2 && value[0] === 1n && value[1] === 2n;
+	var recipientOf = (to, { signer, self }) => to.toLowerCase() === self.toLowerCase() ? "self" : to.toLowerCase() === signer.toLowerCase() ? "signer" : "other";
+	/**
+	* The ramp asset guard and its display symbol: the asset must be one of the two pinned collaterals;
+	* the symbol is the token table's — both are listed.
+	*/
+	var rampSymbol = (asset, chainId, table) => {
+		var _lookupEvmToken;
+		const lower = asset.toLowerCase();
+		if (lower !== "0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174".toLowerCase() && lower !== "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359".toLowerCase()) return;
+		return (_lookupEvmToken = lookupEvmToken(table, chainId, asset)) === null || _lookupEvmToken === void 0 ? void 0 : _lookupEvmToken.symbol;
+	};
+	var assetAmount = (asset, amount, symbol) => ({
+		asset,
+		amount: amount.toString(10),
+		decimals: DECIMALS,
+		symbol
+	});
+	var pusdAmount = (amount) => ({
+		asset: POLYMARKET_PUSD,
+		amount: amount.toString(10),
+		decimals: DECIMALS,
+		symbol: "pUSD"
+	});
+	var ramp = (args, kind, context, chainId, table) => {
+		const asset = argAddress$2(args, 0);
+		const to = argAddress$2(args, 1);
+		const amount = argUint$2(args, 2);
+		const symbol = rampSymbol(asset, chainId, table);
+		if (symbol === void 0 || amount === 0n) return "claimed";
+		return {
+			summary: "swap",
+			outflows: [{
+				to: POLYMARKET_PUSD,
+				amount: kind === "wrap" ? assetAmount(asset, amount, symbol) : pusdAmount(amount),
+				verified: true
+			}],
+			polymarket: {
+				kind,
+				receive: kind === "wrap" ? pusdAmount(amount) : assetAmount(asset, amount, symbol),
+				to,
+				recipient: recipientOf(to, context)
+			},
+			verifiability: "full"
+		};
+	};
+	var adapterArgs = (args, merge) => {
+		const collateral = argAddress$2(args, 0);
+		const parent = argBytes(args, 1);
+		const conditionId = argBytes(args, 2);
+		if (collateral.toLowerCase() !== "0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB".toLowerCase() || parent !== ZERO_BYTES32 || !isBinaryPartition(args[3])) return "claimed";
+		if (!merge) return { conditionId };
+		const amount = argUint$2(args, 4);
+		return amount === 0n ? "claimed" : {
+			conditionId,
+			amount
+		};
+	};
+	var adapter = (args, kind, negRisk) => {
+		var _parsed$amount;
+		const parsed = adapterArgs(args, kind === "merge");
+		if (parsed === "claimed") return "claimed";
+		const base = {
+			system: "ctf",
+			negRisk,
+			conditionId: parsed.conditionId
+		};
+		return {
+			summary: "swap",
+			outflows: [],
+			polymarket: kind === "redeem" ? _objectSpread2(_objectSpread2({ kind }, base), {}, { outcomes: [0, 1] }) : _objectSpread2(_objectSpread2({ kind }, base), {}, { amount: ((_parsed$amount = parsed.amount) !== null && _parsed$amount !== void 0 ? _parsed$amount : 0n).toString(10) }),
+			verifiability: kind === "redeem" ? "partial" : "full"
+		};
+	};
+	var routerModule = (conditionId) => {
+		const module = Number.parseInt(conditionId.slice(2, 4), 16);
+		return module === 1 ? { negRisk: false } : module === 2 ? { negRisk: true } : "claimed";
+	};
+	var router = (args, kind) => {
+		const conditionId = argBytes(args, 0);
+		const module = routerModule(conditionId);
+		if (module === "claimed") return "claimed";
+		const base = {
+			system: "v2",
+			negRisk: module.negRisk,
+			conditionId
+		};
+		if (kind === "redeem") {
+			const outcomeIndex = argUint$2(args, 1);
+			const amount = argUint$2(args, 2);
+			if (outcomeIndex > 1n || amount === 0n) return "claimed";
+			return {
+				summary: "swap",
+				outflows: [],
+				polymarket: _objectSpread2(_objectSpread2({ kind }, base), {}, {
+					outcomes: [outcomeIndex === 0n ? 0 : 1],
+					shares: amount.toString(10)
+				}),
+				verifiability: "partial"
+			};
+		}
+		const amount = argUint$2(args, 1);
+		if (amount === 0n) return "claimed";
+		return {
+			summary: "swap",
+			outflows: [],
+			polymarket: _objectSpread2(_objectSpread2({ kind }, base), {}, { amount: amount.toString(10) }),
+			verifiability: "full"
+		};
+	};
+	/** First matching selector wins; no match is `"claimed"` — the callee is always pinned here. */
+	var runCases = (call, cases) => {
+		for (const c of cases) {
+			const args = tryCall$3(c.fn, call.data);
+			if (args === void 0) continue;
+			const decoded = c.run(args);
+			return decoded === "claimed" ? "claimed" : { decoded };
+		}
+		return "claimed";
+	};
+	/**
+	* Decodes a call to one of the five pinned Polymarket collateral/position contracts: `{ decoded }`
+	* for the calls the rules above describe, `"claimed"` for every other call into a pinned contract
+	* (the family's near-miss reason applies), `undefined` when the callee is not Polymarket's or the
+	* chain is not Polygon.
+	*/
+	var decodePolymarketCalls = (chainId, call, context, table) => {
+		var _call$to, _call$to2;
+		if (!isPolymarketContract(chainId, (_call$to = call.to) !== null && _call$to !== void 0 ? _call$to : "")) return;
+		if (call.value > 0n) return "claimed";
+		const to = ((_call$to2 = call.to) !== null && _call$to2 !== void 0 ? _call$to2 : "").toLowerCase();
+		if (to === "0x93070a847efEf7F70739046A929D47a521F5B8ee".toLowerCase()) return runCases(call, [{
+			fn: WRAP,
+			run: (args) => ramp(args, "wrap", context, chainId, table)
+		}]);
+		if (to === "0x2957922Eb93258b93368531d39fAcCA3B4dC5854".toLowerCase()) return runCases(call, [{
+			fn: UNWRAP,
+			run: (args) => ramp(args, "unwrap", context, chainId, table)
+		}]);
+		if (to === "0xAdA100Db00Ca00073811820692005400218FcE1f".toLowerCase() || to === "0xadA2005600Dec949baf300f4C6120000bDB6eAab".toLowerCase()) {
+			const negRisk = to === POLYMARKET_NEGRISK_ADAPTER.toLowerCase();
+			return runCases(call, [{
+				fn: REDEEM_POSITIONS,
+				run: (args) => adapter(args, "redeem", negRisk)
+			}, {
+				fn: MERGE_POSITIONS,
+				run: (args) => adapter(args, "merge", negRisk)
+			}]);
+		}
+		return runCases(call, [{
+			fn: ROUTER_REDEEM,
+			run: (args) => router(args, "redeem")
+		}, {
+			fn: ROUTER_MERGE,
+			run: (args) => router(args, "merge")
+		}]);
+	};
 	/** Seaport 1.5 and 1.6 deployments, lowercase for a checksum-insensitive compare. */
 	var SEAPORT_CONTRACTS = /* @__PURE__ */ new Set(["0x0000000000000068f116a894984e2db1123eb395", "0x00000000000000adc04c56bf30ac9d3c0aaf14dc"]);
 	/** Seaport `itemType` values 0–5; an item type outside the list is not recognized. */
@@ -27664,13 +27891,15 @@ zoo`.split("\n"));
 	*/
 	/**
 	* The claim an undecoded call into `to` makes on `chainId`: the Fiat24 row's callee is a pinned
-	* contract or a Fiat24-specific selector in `data`; a listed token's claim is the token table.
+	* contract or a Fiat24-specific selector in `data`; the Polymarket row's a pinned contract on
+	* Polygon; a listed token's claim is the token table.
 	*/
 	var callNearMiss = (to, chainId, table, data) => {
 		var _RECOGNISED_FAMILIES$;
 		return (_RECOGNISED_FAMILIES$ = RECOGNISED_FAMILIES.find((row) => {
 			if (row.claim.surface !== "evm.call") return false;
-			return row.claim.callee === "fiat24" ? isFiat24Contract(chainId, to) || hasFiat24Selector(data) : lookupEvmToken(table, chainId, to) !== void 0;
+			if (row.claim.callee === "fiat24") return isFiat24Contract(chainId, to) || hasFiat24Selector(data);
+			return row.claim.callee === "polymarket" ? isPolymarketContract(chainId, to) : lookupEvmToken(table, chainId, to) !== void 0;
 		})) === null || _RECOGNISED_FAMILIES$ === void 0 ? void 0 : _RECOGNISED_FAMILIES$.nearMiss;
 	};
 	/**
@@ -27758,7 +27987,7 @@ zoo`.split("\n"));
 			const tuple = Array.isArray(decoded) ? decoded[0] : void 0;
 			if (!isKeyMetadata(tuple) || encode$3(KEY_METADATA, [tuple]).toLowerCase() !== bytes.toLowerCase()) return;
 			return tuple;
-		} catch (_unused3) {
+		} catch (_unused4) {
 			return;
 		}
 	};
@@ -27838,7 +28067,7 @@ zoo`.split("\n"));
 			const args = decodeData(fn, data);
 			if (!Array.isArray(args)) return;
 			return encodeData$1(fn, args).toLowerCase() === data.toLowerCase() ? args : void 0;
-		} catch (_unused4) {
+		} catch (_unused5) {
 			return;
 		}
 	};
@@ -28067,7 +28296,7 @@ zoo`.split("\n"));
 			const first = Array.isArray(decoded) ? decoded[0] : void 0;
 			if (typeof first !== "string") return;
 			packed = first;
-		} catch (_unused5) {
+		} catch (_unused6) {
 			return;
 		}
 		if (!packed.startsWith("0x")) return;
@@ -28226,7 +28455,7 @@ zoo`.split("\n"));
 			const args = decodeData(fn, data);
 			if (!Array.isArray(args)) return;
 			return encodeData$1(fn, args).toLowerCase() === data.toLowerCase() ? args : void 0;
-		} catch (_unused6) {
+		} catch (_unused7) {
 			return;
 		}
 	};
@@ -28310,7 +28539,7 @@ zoo`.split("\n"));
 			const args = decodeData(fn, data);
 			if (!Array.isArray(args)) return;
 			return encodeData$1(fn, args).toLowerCase() === data.toLowerCase() ? args : void 0;
-		} catch (_unused7) {
+		} catch (_unused8) {
 			return;
 		}
 	};
@@ -28351,11 +28580,11 @@ zoo`.split("\n"));
 		const fiat24 = decodeFiat24(chainId, call, table);
 		if (fiat24 !== void 0) {
 			if (fiat24 === "claimed") {
-				var _call$to, _call$to2;
-				const reason = callNearMiss((_call$to = call.to) !== null && _call$to !== void 0 ? _call$to : "", chainId, table, call.data);
+				var _call$to3, _call$to4;
+				const reason = callNearMiss((_call$to3 = call.to) !== null && _call$to3 !== void 0 ? _call$to3 : "", chainId, table, call.data);
 				return _objectSpread2(_objectSpread2({}, base), {}, {
 					summary: "contract-call",
-					outflows: call.value > 0n ? nativeOutflow(call.value, (_call$to2 = call.to) !== null && _call$to2 !== void 0 ? _call$to2 : "") : [],
+					outflows: call.value > 0n ? nativeOutflow(call.value, (_call$to4 = call.to) !== null && _call$to4 !== void 0 ? _call$to4 : "") : [],
 					fee,
 					verifiability: "opaque"
 				}, reason === void 0 ? {} : { blind: reason });
@@ -28368,6 +28597,28 @@ zoo`.split("\n"));
 			}, decoded.fiat24 === void 0 ? {} : { fiat24: decoded.fiat24 }), {}, {
 				fee,
 				verifiability: "partial"
+			});
+		}
+		const polymarket = decodePolymarketCalls(chainId, call, {
+			signer,
+			self
+		}, table);
+		if (polymarket !== void 0) {
+			var _call$to5;
+			if (polymarket === "claimed") return _objectSpread2(_objectSpread2({}, base), {}, {
+				summary: "contract-call",
+				outflows: call.value > 0n ? nativeOutflow(call.value, (_call$to5 = call.to) !== null && _call$to5 !== void 0 ? _call$to5 : "") : [],
+				fee,
+				verifiability: "opaque",
+				blind: "polymarket-function"
+			});
+			const { decoded } = polymarket;
+			return _objectSpread2(_objectSpread2({}, base), {}, {
+				summary: decoded.summary,
+				outflows: decoded.outflows,
+				polymarket: decoded.polymarket,
+				fee,
+				verifiability: decoded.verifiability
 			});
 		}
 		const zeroX = decodeZeroX(chainId, call, table);
@@ -28392,7 +28643,7 @@ zoo`.split("\n"));
 			verifiability: "partial"
 		});
 		if (isCctpMessenger(chainId, call.to)) {
-			var _call$to3;
+			var _call$to6;
 			const cctp = decodeCctp(chainId, call, signer, table);
 			if (cctp !== void 0) return _objectSpread2(_objectSpread2({}, base), {}, {
 				summary: "transfer",
@@ -28403,7 +28654,7 @@ zoo`.split("\n"));
 			});
 			return _objectSpread2(_objectSpread2({}, base), {}, {
 				summary: "contract-call",
-				outflows: call.value > 0n ? nativeOutflow(call.value, (_call$to3 = call.to) !== null && _call$to3 !== void 0 ? _call$to3 : "") : [],
+				outflows: call.value > 0n ? nativeOutflow(call.value, (_call$to6 = call.to) !== null && _call$to6 !== void 0 ? _call$to6 : "") : [],
 				fee,
 				verifiability: "opaque",
 				blind: "cctp-destination"
@@ -28429,7 +28680,7 @@ zoo`.split("\n"));
 	};
 	/** The token-standard selectors, else an opaque call. None of them accounts for native value. */
 	var standardIntent = (call, { network, fee, table }) => {
-		var _call$to4;
+		var _call$to7;
 		const chainId = networkChainId(network);
 		const data = call.data.toLowerCase();
 		const base = {
@@ -28445,7 +28696,7 @@ zoo`.split("\n"));
 			fee,
 			verifiability: "partial"
 		});
-		const token = (_call$to4 = call.to) !== null && _call$to4 !== void 0 ? _call$to4 : "";
+		const token = (_call$to7 = call.to) !== null && _call$to7 !== void 0 ? _call$to7 : "";
 		if (token.toLowerCase() === "0x000000000022D473030F116dDEE9F6B43aC78BA3".toLowerCase()) {
 			const permitArgs = tryCall(PERMIT2_APPROVE, data);
 			if (permitArgs !== void 0) {
@@ -28508,7 +28759,7 @@ zoo`.split("\n"));
 	* value sent along with calldata is always an outflow to the contract that receives it.
 	*/
 	var decodeCall = (call, context) => {
-		var _call$to5, _call$to6;
+		var _call$to8, _call$to9;
 		if (call.data === "0x" && call.to !== void 0) return {
 			family: "evm",
 			network: context.network,
@@ -28519,7 +28770,7 @@ zoo`.split("\n"));
 			warnings: [],
 			verifiability: "full"
 		};
-		const address = (_call$to5 = call.to) !== null && _call$to5 !== void 0 ? _call$to5 : call.created;
+		const address = (_call$to8 = call.to) !== null && _call$to8 !== void 0 ? _call$to8 : call.created;
 		const token = call.to === void 0 ? void 0 : lookupEvmToken(context.table, networkChainId(context.network), call.to);
 		const contract = address === void 0 ? {} : { contract: _objectSpread2(_objectSpread2({
 			address,
@@ -28529,7 +28780,7 @@ zoo`.split("\n"));
 			family: "evm",
 			network: context.network,
 			summary: "contract-call",
-			outflows: call.value > 0n ? nativeOutflow(call.value, (_call$to6 = call.to) !== null && _call$to6 !== void 0 ? _call$to6 : "") : [],
+			outflows: call.value > 0n ? nativeOutflow(call.value, (_call$to9 = call.to) !== null && _call$to9 !== void 0 ? _call$to9 : "") : [],
 			approvals: [],
 			fee: context.fee,
 			warnings: [],
@@ -41114,6 +41365,12 @@ zoo`.split("\n"));
 		pmAuthNonce: (nonce) => `凭证序号 ${nonce}`,
 		pmAuthScope: "凭证用于验证撤单等账户请求；每笔订单仍需你的签名",
 		pmBatchHeader: (wallet, nonce, deadline) => `Polymarket 存款钱包 ${wallet} 的第 ${nonce} 批调用，有效期至 ${deadline}（UTC）`,
+		pmReceiveAt: (amount, to, recipient) => `在 ${to}${recipient === "self" ? "（本钱包）" : recipient === "signer" ? "（你的账户）" : ""}收到 ${amount}`,
+		pmRedeemWhole: (system, conditionId) => `赎回你在 Polymarket ${system} 条件市场 ${conditionId} 的结果 0 与结果 1 的全部余额`,
+		pmRedeemShares: (shares, outcome, system, conditionId) => `赎回 Polymarket ${system} 条件市场 ${conditionId} 结果 ${outcome} 的 ${shares} 份`,
+		pmRedeemPayout: "pUSD 赔付金额由市场的链上决议决定，支付到本钱包；此签名不固定其金额",
+		pmMergeShares: (amount, system, conditionId) => `将 Polymarket ${system} 条件市场 ${conditionId} 的结果 0 与结果 1 各 ${amount} 份合并为 ${amount} pUSD，支付到本钱包`,
+		polymarketFunction: "钱包无法描述此 Polymarket 调用：Polymarket 抵押通道、抵押适配器或 V2 Router 的未识别函数或不合规参数",
 		stakeLines: (a, sol) => {
 			if (a.kind === "create") return [`创建质押账户 ${a.account}，存入 ${sol(a.lamports)}`];
 			if (a.kind === "delegate") return [`委托质押账户 ${a.account} 给验证者 ${a.validator}`];
@@ -41356,6 +41613,12 @@ zoo`.split("\n"));
 		pmAuthNonce: (nonce) => `Credential nonce ${nonce}`,
 		pmAuthScope: "The credentials authenticate account requests such as cancelling orders; every order still needs your signature",
 		pmBatchHeader: (wallet, nonce, deadline) => `Polymarket deposit wallet ${wallet}, batch ${nonce}, valid until ${deadline} (UTC)`,
+		pmReceiveAt: (amount, to, recipient) => `Receive ${amount} at ${to}${recipient === "self" ? " (this wallet)" : recipient === "signer" ? " (your account)" : ""}`,
+		pmRedeemWhole: (system, conditionId) => `Redeem your whole outcome 0 and outcome 1 balance of Polymarket ${system} condition ${conditionId}`,
+		pmRedeemShares: (shares, outcome, system, conditionId) => `Redeem ${shares} shares of outcome ${outcome} of Polymarket ${system} condition ${conditionId}`,
+		pmRedeemPayout: "The pUSD payout is set by the market's on-chain resolution and paid to this wallet; this signature does not fix its amount",
+		pmMergeShares: (amount, system, conditionId) => `Merge ${amount} shares each of outcome 0 and outcome 1 of Polymarket ${system} condition ${conditionId} into ${amount} pUSD, paid to this wallet`,
+		polymarketFunction: "The wallet cannot describe this Polymarket call: an unrecognised function or off-shape arguments of a pinned Polymarket collateral ramp, adapter or V2 Router",
 		stakeLines: (a, sol) => {
 			if (a.kind === "create") return [`Create stake account ${a.account} with ${sol(a.lamports)}`];
 			if (a.kind === "delegate") return [`Delegate stake account ${a.account} to validator ${a.validator}`];
@@ -41537,6 +41800,7 @@ zoo`.split("\n"));
 				lines.push(catalog.tokenFunction((_contract$symbol = contract.symbol) !== null && _contract$symbol !== void 0 ? _contract$symbol : contract.address, contract.address));
 			}
 			if (blind === "fiat24-function") lines.push(catalog.fiat24Function);
+			if (blind === "polymarket-function") lines.push(catalog.polymarketFunction);
 			if (blind === "account-code") lines.push(catalog.accountCode);
 			lines.push(contract.selector === void 0 ? catalog.deployContract(contract.address) : catalog.callContract(contract.address, contract.selector));
 		}
@@ -41554,7 +41818,7 @@ zoo`.split("\n"));
 		});
 	};
 	function effectLines(catalog, intent) {
-		var _intent$minimumReceiv, _intent$minimumReceiv2, _intent$minimumReceiv3, _intent$minimumReceiv4, _intent$calls2, _intent$staking;
+		var _intent$minimumReceiv, _intent$minimumReceiv2, _intent$minimumReceiv3, _intent$minimumReceiv4, _intent$calls2, _intent$calls3, _intent$staking;
 		const sol = (lamports) => {
 			var _networkMeta$symbol, _networkMeta, _intent$network;
 			return `${formatUnits(lamports, 9)} ${(_networkMeta$symbol = (_networkMeta = networkMeta((_intent$network = intent.network) !== null && _intent$network !== void 0 ? _intent$network : "")) === null || _networkMeta === void 0 ? void 0 : _networkMeta.symbol) !== null && _networkMeta$symbol !== void 0 ? _networkMeta$symbol : "SOL"}`;
@@ -41566,6 +41830,7 @@ zoo`.split("\n"));
 			...contractLines(catalog, intent),
 			...intent.outflows.map((flow) => flow.ownPath === void 0 ? flow.fiat24 === void 0 ? flow.tokenAccount === void 0 ? flow.burn === true && intent.family === "solana" ? catalog.burnTokenAccount(formatAmount(catalog, flow.amount), flow.to) : flow.burn === true ? catalog.burn(formatAmount(catalog, flow.amount)) : catalog.send(formatAmount(catalog, flow.amount), flow.to) : catalog.sendTokenAccount(flow.amount.amount, flow.tokenAccount, flow.to) : "account" in flow.fiat24 ? catalog.fiat24SendToAccount(formatAmount(catalog, flow.amount), flow.fiat24.account) : catalog.fiat24Payout(formatAmount(catalog, flow.amount)) : catalog.sendOwnUnusual(formatAmount(catalog, flow.amount), flow.to, flow.ownPath)),
 			...((_intent$calls2 = intent.calls) !== null && _intent$calls2 !== void 0 ? _intent$calls2 : [intent]).flatMap((call) => call.fiat24 === void 0 ? [] : fiat24Lines(catalog, call.fiat24)),
+			...((_intent$calls3 = intent.calls) !== null && _intent$calls3 !== void 0 ? _intent$calls3 : [intent]).flatMap((call) => call.polymarket === void 0 ? [] : polymarketCallLines(catalog, call.polymarket)),
 			...((_intent$staking = intent.staking) !== null && _intent$staking !== void 0 ? _intent$staking : []).flatMap((action) => catalog.stakeLines(action, sol)),
 			...received,
 			...intent.hyperliquidDeposit === void 0 ? [] : [catalog.hyperliquidDeposit(intent.outflows[0] === void 0 ? "?" : formatAmount(catalog, intent.outflows[0].amount), intent.hyperliquidDeposit.dex, intent.hyperliquidDeposit.recipient), catalog.hyperliquidFee(formatAmount(catalog, intent.hyperliquidDeposit.maxFee))],
@@ -41625,6 +41890,22 @@ zoo`.split("\n"));
 		if (action.kind === "open-account") return [catalog.fiat24OpenAccount(action.account)];
 		return [];
 	};
+	var pmSystem = (system, negRisk) => `${system === "ctf" ? "CTF" : "V2"}${negRisk ? " neg-risk" : ""}`;
+	/** The lines a recognized Polymarket collateral/position call adds to a call's effects. */
+	function polymarketCallLines(catalog, call) {
+		if (call.kind === "redeem") {
+			const system = pmSystem(call.system, call.negRisk);
+			return [...call.system === "ctf" ? [catalog.pmRedeemWhole(system, call.conditionId)] : call.outcomes.map((outcome) => {
+				var _call$shares;
+				return catalog.pmRedeemShares(pmUnits((_call$shares = call.shares) !== null && _call$shares !== void 0 ? _call$shares : "0"), outcome.toString(10), system, call.conditionId);
+			}), catalog.pmRedeemPayout];
+		}
+		if (call.kind === "merge") {
+			const system = pmSystem(call.system, call.negRisk);
+			return [catalog.pmMergeShares(pmUnits(call.amount), system, call.conditionId)];
+		}
+		return [catalog.pmReceiveAt(formatAmount(catalog, call.receive), call.to, call.recipient)];
+	}
 	/** Every decoder warning line, in the order the decoder raised them. */
 	var warningLines = (catalog, warnings) => (warnings !== null && warnings !== void 0 ? warnings : []).map((w) => catalog.warnings[w.kind](w.message));
 	function signInLines(catalog, signIn) {

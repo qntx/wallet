@@ -352,7 +352,6 @@ const HL_AGENT_POWERS_ZH =
 /* Polymarket prompt literals: the allow-listed exchanges and the generated order leaves. */
 const PM_CTF_EXCHANGE = "0xE111180000d2663C0091e4f400237545B87B996B";
 const PM_V3 = "0xe3333700cA9d93003F00f0F71f8515005F6c00Aa";
-const PM_PUSD = "0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB";
 const PM_CTF = "0x4D97DCd97eC945f40cF65F87097ACe5EA0476045";
 const PM_WALLET = "0x3000000000000000000000000000000000000003";
 const PM_UNKNOWN = "0x00000000000000000000000000000000c0ffee00";
@@ -1761,8 +1760,8 @@ const cases: VectorCase[] = [
     prompt: p(
       "Confirm batch",
       "确认批量交易",
-      `Network: Polygon\nPolymarket deposit wallet ${PM_WALLET}, batch 7, valid until 2027-01-15 08:00 (UTC)\nAllow ${PM_CTF_EXCHANGE} to spend 25000000 base units of unverified token ${PM_PUSD}\nAllow ${PM_CTF_EXCHANGE} to transfer all tokens of ${PM_CTF}`,
-      `网络：Polygon\nPolymarket 存款钱包 ${PM_WALLET} 的第 7 批调用，有效期至 2027-01-15 08:00（UTC）\n授权 ${PM_CTF_EXCHANGE} 使用 25000000 个最小单位（未验证代币 ${PM_PUSD}）\n授权 ${PM_CTF_EXCHANGE} 转走 ${PM_CTF} 的全部代币`,
+      `Network: Polygon\nPolymarket deposit wallet ${PM_WALLET}, batch 7, valid until 2027-01-15 08:00 (UTC)\nAllow ${PM_CTF_EXCHANGE} to spend 25 pUSD\nAllow ${PM_CTF_EXCHANGE} to transfer all tokens of ${PM_CTF}`,
+      `网络：Polygon\nPolymarket 存款钱包 ${PM_WALLET} 的第 7 批调用，有效期至 2027-01-15 08:00（UTC）\n授权 ${PM_CTF_EXCHANGE} 使用 25 pUSD\n授权 ${PM_CTF_EXCHANGE} 转走 ${PM_CTF} 的全部代币`,
     ),
   },
   {
