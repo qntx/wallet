@@ -5,9 +5,9 @@ import type { LightningInvoice } from "@qntx/spark";
 import { requestInvoice, submitWithdraw } from "@qntx/spark/lnurl";
 import type { SparkAccountRef } from "@qntx/wallet/protocol";
 
-import { sparkTransferId } from "../spark/controller.ts";
 import type { SparkController } from "../spark/controller.ts";
 import { SparkControllerError } from "../spark/errors.ts";
+import { sparkTransferId } from "../spark/keys.ts";
 import { INVOICE_EXPIRY_GRACE_MS, feeCheck, pendingOnUnknown } from "./action.ts";
 import type { PreparedSparkAction } from "./action.ts";
 import { PaymentError } from "./errors.ts";

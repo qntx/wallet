@@ -34,6 +34,7 @@ import {
  * wraps the v1 messages Wallet Standard and WalletConnect callers hand us.
  */
 import {
+  AccountRole,
   address,
   appendTransactionMessageInstructions,
   blockhash,
@@ -50,6 +51,7 @@ import {
 } from "@solana/kit";
 import type { Instruction } from "@solana/kit";
 
+import { memoBytes } from "@qntx/wallet-chains";
 import {
   PROGRAM_IDS,
   SOLANA_NATIVE_ASSET,
@@ -140,12 +142,44 @@ const tokenBalances = (
   return balances;
 };
 
+/** The memo instruction: no accounts, the UTF-8 memo as data; the memo rules throw invalid-request. */
+const memoInstruction = (memo: string): Instruction => ({
+  programAddress: address(PROGRAM_IDS.memo2),
+  accounts: [],
+  data: memoBytes(memo),
+});
+
+/** Solana Pay references join the transfer as read-only non-signer accounts. */
+const withReferences = (
+  transfer: Instruction,
+  references: ReadonlyArray<string> | undefined,
+): Instruction => {
+  if (references === undefined || references.length === 0) {
+    return transfer;
+  }
+  return {
+    ...transfer,
+    accounts: [
+      ...(transfer.accounts ?? []),
+      ...references.map((ref) => ({ address: address(ref), role: AccountRole.READONLY })),
+    ],
+  };
+};
+
 const CU_SIMULATE_LIMIT = 1_400_000;
 /** The Stake program's account size — `StakeStateV2` is a fixed 200 bytes. */
 export const STAKE_ACCOUNT_BYTES = 200;
 
 export type SolanaIntent =
-  | { readonly kind: "sol"; readonly to: string; readonly lamports: bigint }
+  | {
+      readonly kind: "sol";
+      readonly to: string;
+      readonly lamports: bigint;
+      /** Solana Pay memo — an SPL Memo v2 instruction immediately before the transfer. */
+      readonly memo?: string;
+      /** Solana Pay references — read-only non-signer accounts appended to the transfer. */
+      readonly references?: ReadonlyArray<string>;
+    }
   | {
       readonly kind: "spl";
       readonly mint: string;
@@ -154,6 +188,8 @@ export type SolanaIntent =
       readonly decimals: number;
       /** Token-2022 mints carry the TokenzQd owner — defaults to the classic SPL program. */
       readonly tokenProgram?: string;
+      readonly memo?: string;
+      readonly references?: ReadonlyArray<string>;
     }
   | {
       readonly kind: "stake-delegate";
@@ -244,13 +280,15 @@ export class SolanaChainAdapter {
       return intent.instructions;
     }
     if (intent.kind === "sol") {
-      return [
+      const transfer = withReferences(
         getTransferSolInstruction({
           source: createNoopSigner(address(from)),
           destination: address(intent.to),
           amount: intent.lamports,
         }),
-      ];
+        intent.references,
+      );
+      return intent.memo === undefined ? [transfer] : [memoInstruction(intent.memo), transfer];
     }
     if (intent.kind === "stake-delegate") {
       const stake = address(intent.stakeAccount);
@@ -324,18 +362,25 @@ export class SolanaChainAdapter {
       );
     }
     ixs.push(
-      getTransferCheckedInstruction(
-        {
-          source: sourceAta,
-          mint: address(intent.mint),
-          destination: destAta,
-          authority: address(from),
-          amount: intent.amount,
-          decimals: intent.decimals,
-        },
-        { programAddress: tokenProgram },
+      withReferences(
+        getTransferCheckedInstruction(
+          {
+            source: sourceAta,
+            mint: address(intent.mint),
+            destination: destAta,
+            authority: address(from),
+            amount: intent.amount,
+            decimals: intent.decimals,
+          },
+          { programAddress: tokenProgram },
+        ),
+        intent.references,
       ),
     );
+    if (intent.memo !== undefined) {
+      // Per the Solana Pay spec the memo sits immediately before the transfer — which stays last.
+      ixs.splice(-1, 0, memoInstruction(intent.memo));
+    }
     return ixs;
   }
 

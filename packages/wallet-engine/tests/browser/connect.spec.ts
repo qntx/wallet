@@ -334,20 +334,22 @@ async function engineRig() {
     connections,
     requests,
     now: () => 1000,
-    spark: {
-      accountBalance: () => 42000,
-      paymentStatus: async () => {
-        await Promise.resolve();
-        return {
-          status: "succeeded",
-          outcome: "succeeded",
-          preimage: new Uint8Array(32).fill(1),
-        };
+    lightning: {
+      spark: {
+        accountBalance: () => 42000,
+        paymentStatus: async () => {
+          await Promise.resolve();
+          return {
+            status: "succeeded",
+            outcome: "succeeded",
+            preimage: new Uint8Array(32).fill(1),
+          };
+        },
       },
+      network: "regtest",
+      alias: "qntx-test",
+      maxFee: () => 10,
     },
-    sparkNetwork: "regtest",
-    alias: "qntx-test",
-    lightningMaxFee: () => 10,
     sleep: async () => {
       await Promise.resolve();
     },
@@ -456,14 +458,14 @@ test("each document announces a different uuid, and a foreign doc's reply settle
     };
     const pending = window.ethereum.request({ method: "eth_requestAccounts" });
     globalThis.__qntxReceive(JSON.stringify({
-      doc: "00000000-0000-4000-8000-000000000000", id: requestId, result: "WRONG",
+      qntx: 1, doc: "00000000-0000-4000-8000-000000000000", id: requestId, result: "WRONG",
     }));
     const afterForeign = await Promise.race([
       pending.then(() => "settled"),
       new Promise((resolve) => setTimeout(() => resolve("pending"), 200)),
     ]);
     globalThis.__qntxReceive(JSON.stringify({
-      doc: ${JSON.stringify(String(uuidA))}, id: requestId, result: "0x1",
+      qntx: 1, doc: ${JSON.stringify(String(uuidA))}, id: requestId, result: "0x1",
     }));
     return [afterForeign, await pending];
   })()`);

@@ -9,14 +9,12 @@ import { keccak_256 } from "@noble/hashes/sha3.js";
 import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
 import { describe, expect, it } from "vite-plus/test";
 
-import { ChainError } from "../src/index.ts";
+import { ChainError, MEMO_MAX_BYTES, memoBytes } from "../src/index.ts";
 import { tronAddressToHex } from "../src/tron/address.ts";
 import {
   buildTronRawData,
   trc20ApproveContract,
   trc20TransferContract,
-  TRON_MEMO_MAX_BYTES,
-  tronMemoBytes,
 } from "../src/tron/builders.ts";
 import { decodeTronContract, encodeTronContract } from "../src/tron/contracts.ts";
 import type { TronPermissionWire } from "../src/tron/contracts.ts";
@@ -249,21 +247,21 @@ describe("buildTronRawData validation", () => {
 
 describe("tronMemoBytes", () => {
   it("returns the exact UTF-8 bytes at the bounds", () => {
-    expect(tronMemoBytes("x")).toStrictEqual(new Uint8Array([0x78]));
-    expect(tronMemoBytes("é")).toStrictEqual(new Uint8Array([0xc3, 0xa9]));
-    expect(tronMemoBytes("m".repeat(TRON_MEMO_MAX_BYTES))).toHaveLength(TRON_MEMO_MAX_BYTES);
+    expect(memoBytes("x")).toStrictEqual(new Uint8Array([0x78]));
+    expect(memoBytes("é")).toStrictEqual(new Uint8Array([0xc3, 0xa9]));
+    expect(memoBytes("m".repeat(MEMO_MAX_BYTES))).toHaveLength(MEMO_MAX_BYTES);
   });
 
   it("refuses empty, oversized, newline and hidden inputs", () => {
     for (const bad of [
       "",
-      "m".repeat(TRON_MEMO_MAX_BYTES + 1),
+      "m".repeat(MEMO_MAX_BYTES + 1),
       "a\nb",
       "a\rb",
       "a\u200Bb",
       "a\u202Eb",
     ]) {
-      expect(() => tronMemoBytes(bad)).toThrow(ChainError);
+      expect(() => memoBytes(bad)).toThrow(ChainError);
     }
   });
 });

@@ -207,7 +207,7 @@ type BitcoinGroup = {
 
 // @public (undocumented)
 type BitcoinHandler = {
-    readonly handle: (origin: string | WalletConnectOrigin, request: BitcoinRequest) => Promise<unknown>;
+    readonly handle: (origin: string | WalletConnectOrigin | MiniAppOrigin, request: BitcoinRequest) => Promise<unknown>;
     readonly subscribe: (listener: (event: BitcoinEvent) => void) => () => void;
 };
 
@@ -284,11 +284,11 @@ export type BitcoinWalletAccount = {
 
 // @public
 export class BitcoinWalletHandler implements BitcoinHandler {
-    constructor(options: Options$2);
+    constructor(options: Options_2);
     // (undocumented)
-    handle(origin: string | WalletConnectOrigin, request: BitcoinRequest): Promise<unknown>;
+    handle(origin: string | WalletConnectOrigin | MiniAppOrigin, request: BitcoinRequest): Promise<unknown>;
     // (undocumented)
-    readonly options: Options$2;
+    readonly options: Options_2;
     // (undocumented)
     subscribe(listener: (event: BitcoinEvent) => void): () => void;
 }
@@ -511,7 +511,7 @@ export class ConnectionController extends Controller<ConnectionState> {
         };
     }): Promise<ConnectionSession>;
     authorize(origin: string, network: string, method: string): ConnectionSession;
-    checkOrigin(origin: string | WalletConnectOrigin): ConnectionOrigin;
+    checkOrigin(origin: string | WalletConnectOrigin | MiniAppOrigin): ConnectionOrigin;
     // (undocumented)
     destroy(): Promise<void>;
     establishWalletConnect(scopes: Readonly<Record<string, Omit<ConnectionScope, "accounts">>>, settle: (scopes: Readonly<Record<string, ConnectionScope>>) => Promise<WalletConnectOrigin>): Promise<ConnectionSession>;
@@ -531,7 +531,7 @@ export class ConnectionController extends Controller<ConnectionState> {
     previewAccounts(network: string): Promise<SessionAccounts | undefined>;
     // (undocumented)
     rejectConnection(id: string): void;
-    request(origin: string, input: ConnectionRequest): Promise<ConnectionSession>;
+    request(caller: ConnectionOrigin, input: ConnectionRequest): Promise<ConnectionSession>;
     revoke(origin: string): Promise<void>;
     // (undocumented)
     session(origin: string): ConnectionSession | undefined;
@@ -630,8 +630,11 @@ type ControllerOptions<S> = {
 // @public (undocumented)
 export function createBrowserBridge(options: BrowserBridgeOptions): BrowserBridge;
 
+// @public
+export function createMiniAppBridge(options: MiniAppBridgeOptions): MiniAppBridge;
+
 // @public (undocumented)
-type DappOrigin = BrowserOrigin | WalletConnectOrigin;
+type DappOrigin = BrowserOrigin | WalletConnectOrigin | MiniAppOrigin;
 
 // @public
 type DelegationStatus = {
@@ -665,7 +668,7 @@ export type Eip1193Event = {
 export class Eip1193Handler {
     constructor(options: Eip1193HandlerOptions);
     // (undocumented)
-    handle(origin: string | WalletConnectOrigin, request: Eip1193Request): Promise<unknown>;
+    handle(origin: string | WalletConnectOrigin | MiniAppOrigin, request: Eip1193Request): Promise<unknown>;
     subscribe(listener: (event: Eip1193Event) => void): () => void;
 }
 
@@ -864,6 +867,39 @@ type LightningPolicy = {
 // @public
 export const MAX_MESSAGE_BYTES: number;
 
+// @public
+export type MiniApp = {
+    readonly url: string;
+    readonly developer?: string;
+    readonly listed: boolean;
+};
+
+// @public (undocumented)
+export type MiniAppBridge = {
+    readonly origin: MiniAppOrigin;
+    readonly message: (sender: string, data: string) => void;
+    readonly navigated: (url: string) => void;
+    readonly dispose: () => void;
+};
+
+// @public (undocumented)
+export type MiniAppBridgeOptions = Omit<BrowserBridgeOptions, "inject"> & {
+    readonly app: MiniApp;
+    readonly post: (data: string, targetOrigin: string) => void;
+};
+
+// @public
+export function miniAppDeliveryScript(data: string, targetOrigin: string): string;
+
+// @public
+export type MiniAppOrigin = {
+    readonly kind: "miniapp";
+    readonly origin: string;
+    readonly url: string;
+    readonly developer?: string;
+    readonly listed: boolean;
+};
+
 // @public (undocumented)
 class NetworkController extends Controller<NetworkControllerState> {
     constructor(options: Options$1);
@@ -915,7 +951,7 @@ type NetworkInfo = Omit<NetworkMeta, "family"> & {
 export class Nip07Handler {
     constructor(options: Nip07HandlerOptions);
     // (undocumented)
-    handle(origin: string, request: Nip07Request): Promise<unknown>;
+    handle(origin: string | MiniAppOrigin, request: Nip07Request): Promise<unknown>;
 }
 
 // @public (undocumented)
@@ -975,6 +1011,16 @@ type Options$1 = {
 
 // @public (undocumented)
 type Options$1_2 = {
+    readonly connections: TronConnections;
+    readonly requests: TronRequests;
+    readonly transactions: Pick<TransactionController, "submitDappTron">;
+    readonly tronNetworks: () => ReadonlyArray<string>;
+    readonly tronNetwork: () => string;
+    readonly isTracked: (network: string, address: string) => boolean;
+};
+
+// @public (undocumented)
+type Options$2 = {
     readonly connections: SolanaConnections;
     readonly requests: SolanaRequests;
     readonly solanaAccount: (group: {
@@ -985,20 +1031,6 @@ type Options$1_2 = {
         readonly publicKey: Uint8Array;
     }>;
     readonly solanaNetwork: () => string;
-};
-
-// @public (undocumented)
-type Options$2 = {
-    readonly connections: BitcoinConnections;
-    readonly requests: BitcoinRequests;
-    readonly bitcoinAccount: (group: {
-        readonly walletId: string;
-        readonly groupIndex: number;
-    }, network: string, purpose: BitcoinPurpose) => Promise<{
-        readonly address: string;
-        readonly publicKey: Uint8Array;
-    }>;
-    readonly bitcoinNetwork: () => string;
 };
 
 // @public (undocumented)
@@ -1017,12 +1049,16 @@ type Options = {
 
 // @public (undocumented)
 type Options_2 = {
-    readonly connections: TronConnections;
-    readonly requests: TronRequests;
-    readonly transactions: Pick<TransactionController, "submitDappTron">;
-    readonly tronNetworks: () => ReadonlyArray<string>;
-    readonly tronNetwork: () => string;
-    readonly isTracked: (network: string, address: string) => boolean;
+    readonly connections: BitcoinConnections;
+    readonly requests: BitcoinRequests;
+    readonly bitcoinAccount: (group: {
+        readonly walletId: string;
+        readonly groupIndex: number;
+    }, network: string, purpose: BitcoinPurpose) => Promise<{
+        readonly address: string;
+        readonly publicKey: Uint8Array;
+    }>;
+    readonly bitcoinNetwork: () => string;
 };
 
 // @public
@@ -1067,6 +1103,7 @@ type PaymentOption = {
 } | {
     readonly kind: "bitcoin";
     readonly address: string;
+    readonly network: string;
 };
 
 // @public (undocumented)
@@ -1088,6 +1125,7 @@ type PayParams = {
 type PendingConnection = {
     readonly id: string;
     readonly origin: ConnectionOrigin;
+    readonly risk: ReadonlyArray<RiskFinding>;
     readonly kind: "connect" | "network";
     readonly namespace: "eip155" | "nostr" | "lightning" | "solana" | "bip122" | "tron";
     readonly network?: string;
@@ -1303,7 +1341,7 @@ class RequestController extends Controller<RequestControllerState> {
 // @public (undocumented)
 type RequestControllerOptions = {
     readonly transactions: TransactionController;
-    readonly spark: SparkController;
+    readonly spark?: SparkController;
     readonly addressBook: AddressBookController;
     readonly openStore: () => Promise<EngineStore>;
     readonly fetch: typeof globalThis.fetch;
@@ -1359,7 +1397,7 @@ type RequestStage = "awaiting-approval" | "signing" | "signed" | "submitted" | "
 
 // @public
 type RiskFinding = {
-    readonly code: "first-recipient" | "address-poisoning" | "phishing-origin" | "phishing-unchecked" | "token-impersonation" | "token-symbol-unicode" | "simulation-reverted" | "simulation-mismatch" | "collection-approval" | "unlimited-approval" | "sign-in-malformed" | "sign-in-domain-mismatch" | "sign-in-port-mismatch" | "sign-in-address-mismatch" | "sign-in-expired" | "sign-in-not-yet-valid" | "permit-approval" | "permit-unlimited" | "permit-long-lived" | "order-receives-nothing" | "order-offerer-mismatch" | "safe-delegatecall" | "safe-gas-refund" | "bitcoin-sighash-single" | "bitcoin-inscription-input" | "bitcoin-frozen-input" | "bitcoin-unusual-output" | "bitcoin-unconfirmed-output" | "stake-authority" | "blind-signing" | "contract-recipient" | "token-contract-recipient" | "token-recipient-empty" | "fee-limit-below-estimate" | "verify-mismatch" | "verify-threat" | "fiat24-internal-account" | "fiat24-card-pull" | "fiat24-unlimited-approval" | "fiat24-exact-out-unbounded" | "fiat24-payee-offchain" | "fiat24-account-move" | "fiat24-account-burn" | "qr-sign-in-unverified" | "name-unicode" | "name-mixed-script";
+    readonly code: "first-recipient" | "address-poisoning" | "phishing-origin" | "phishing-unchecked" | "token-impersonation" | "token-symbol-unicode" | "simulation-reverted" | "simulation-mismatch" | "collection-approval" | "unlimited-approval" | "sign-in-malformed" | "sign-in-domain-mismatch" | "sign-in-port-mismatch" | "sign-in-address-mismatch" | "sign-in-expired" | "sign-in-not-yet-valid" | "permit-approval" | "permit-unlimited" | "permit-long-lived" | "order-receives-nothing" | "order-offerer-mismatch" | "safe-delegatecall" | "safe-gas-refund" | "bitcoin-sighash-single" | "bitcoin-inscription-input" | "bitcoin-frozen-input" | "bitcoin-unusual-output" | "bitcoin-unconfirmed-output" | "stake-authority" | "blind-signing" | "contract-recipient" | "token-contract-recipient" | "token-recipient-empty" | "fee-limit-below-estimate" | "verify-mismatch" | "verify-threat" | "miniapp-unlisted" | "fiat24-internal-account" | "fiat24-card-pull" | "fiat24-unlimited-approval" | "fiat24-exact-out-unbounded" | "fiat24-payee-offchain" | "fiat24-account-move" | "fiat24-account-burn" | "qr-sign-in-unverified" | "name-unicode" | "name-mixed-script";
     readonly level: "warning" | "danger";
 };
 
@@ -1374,6 +1412,7 @@ type SendParams = {
     readonly decimals?: number;
     readonly inputs?: ReadonlyArray<string>;
     readonly memo?: string;
+    readonly references?: ReadonlyArray<string>;
     readonly verify: SignParams["verify"];
 };
 
@@ -1489,7 +1528,7 @@ type SolanaFeeTier = "slow" | "normal" | "fast";
 
 // @public (undocumented)
 type SolanaHandler = {
-    readonly handle: (origin: string | WalletConnectOrigin, request: SolanaRequest) => Promise<unknown>;
+    readonly handle: (origin: string | WalletConnectOrigin | MiniAppOrigin, request: SolanaRequest) => Promise<unknown>;
     readonly subscribe: (listener: (event: SolanaEvent) => void) => () => void;
 };
 
@@ -1553,11 +1592,11 @@ export type SolanaWalletAccount = {
 
 // @public
 export class SolanaWalletHandler implements SolanaHandler {
-    constructor(options: Options$1_2);
+    constructor(options: Options$2);
     // (undocumented)
-    handle(origin: string | WalletConnectOrigin, request: SolanaRequest): Promise<unknown>;
+    handle(origin: string | WalletConnectOrigin | MiniAppOrigin, request: SolanaRequest): Promise<unknown>;
     // (undocumented)
-    readonly options: Options$1_2;
+    readonly options: Options$2;
     subscribe(listener: (event: SolanaEvent) => void): () => void;
 }
 
@@ -2602,7 +2641,7 @@ type TronFeeQuote = {
 
 // @public (undocumented)
 type TronHandler = {
-    readonly handle: (origin: string, request: TronRequest) => Promise<unknown>;
+    readonly handle: (origin: string | MiniAppOrigin, request: TronRequest) => Promise<unknown>;
     readonly subscribe: (listener: (event: TronEvent) => void) => () => void;
 };
 
@@ -2645,11 +2684,11 @@ type TronSignInput = {
 
 // @public
 export class TronWalletHandler implements TronHandler {
-    constructor(options: Options_2);
+    constructor(options: Options$1_2);
     // (undocumented)
-    handle(origin: string, request: TronRequest): Promise<unknown>;
+    handle(origin: string | MiniAppOrigin, request: TronRequest): Promise<unknown>;
     // (undocumented)
-    readonly options: Options_2;
+    readonly options: Options$1_2;
     subscribe(listener: (event: TronEvent) => void): () => void;
 }
 
@@ -2691,18 +2730,20 @@ type WatchAssetInput = {
 export class WeblnHandler {
     constructor(options: WeblnHandlerOptions);
     // (undocumented)
-    handle(origin: string, request: WeblnRequest): Promise<unknown>;
+    handle(origin: string | MiniAppOrigin, request: WeblnRequest): Promise<unknown>;
 }
 
 // @public (undocumented)
 type WeblnHandlerOptions = {
     readonly connections: Pick<ConnectionController, "checkOrigin" | "authorize" | "session" | "sessionAccounts" | "lightningPolicy" | "request" | "touch">;
     readonly requests: Pick<RequestController, "prepare" | "outcome">;
-    readonly spark: Pick<SparkController, "accountBalance" | "paymentStatus">;
-    readonly sparkNetwork: SparkNetwork_2;
+    readonly lightning?: {
+        readonly spark: Pick<SparkController, "accountBalance" | "paymentStatus">;
+        readonly network: SparkNetwork_2;
+        readonly alias: string;
+        readonly maxFee: (amountSats: number) => number;
+    };
     readonly now: () => number;
-    readonly alias: string;
-    readonly lightningMaxFee: (amountSats: number) => number;
     readonly sleep: (ms: number) => Promise<void>;
 };
 

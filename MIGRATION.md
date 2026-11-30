@@ -1,12 +1,12 @@
 # Migrating from 0.13.0, 0.14.0, 0.14.1 or 0.15.0
 
 This guide covers every change a host of `@qntx/wallet`, `@qntx/wallet-engine`,
-`@qntx/wallet-native` and `@qntx/wallet-worker` has to act on between the 0.13.0 release and
-0.15.0: §1–§35 cover 0.13.0 → 0.14.0, §36–§37 cover 0.14.0 → 0.14.1, §38–§42 cover
-0.14.1 → 0.15.0, and §43–§44 cover the change after 0.15.0. A 0.15.0 host acts on §43–§44 only,
-a 0.14.1 host on §38–§44, a 0.14.0 host on §36–§44, and a 0.13.0 host
-on every section. [CHANGELOG.md](CHANGELOG.md) lists every change; this file only lists what needs
-host work, grouped by task.
+`@qntx/wallet-native` and `@qntx/wallet-worker` has to act on between the 0.13.0 release and the
+release after 0.15.0: §1–§35 cover 0.13.0 → 0.14.0, §36–§37 cover 0.14.0 → 0.14.1, §38–§42 cover
+0.14.1 → 0.15.0, and §43–§49 cover 0.15.0 → the next release. A 0.15.0 host acts on §43–§49 only,
+a 0.14.1 host on §38–§49, a 0.14.0 host on §36–§49, and a 0.13.0 host on every section.
+[CHANGELOG.md](CHANGELOG.md) lists every change; this file only lists what needs host work,
+grouped by task.
 
 Every snippet below is a file under [`tests/migration/`](tests/migration), compiled by
 `bun run typecheck` against the current sources. A line marked `@ts-expect-error` is the 0.13.0
@@ -973,7 +973,8 @@ export async function prepareExit(
   const request = await engine.requests.prepare({
     method: "pay",
     account,
-    option: { kind: "bitcoin", address },
+    // The option carries the CAIP-2 the address was validated against — the Spark network's L1.
+    option: { kind: "bitcoin", address, network: "bip122:000000000019d6689c085ae165831e93" },
     amountSats,
     maxFeeSats,
   });
@@ -1000,6 +1001,8 @@ export function sparkErrorMessage(error: unknown): string {
       return "the payment was rejected";
     case "unknown":
       return "the payment's outcome is unknown";
+    case "unsupported":
+      return "Spark is not enabled on this engine";
     case "internal":
       return "an internal error";
   }
@@ -1158,6 +1161,7 @@ export const SPARK_ERROR_IS_NEW: Readonly<Record<SparkErrorCategory, boolean>> =
   network: false,
   "approval-required": false,
   "insufficient-funds": false,
+  unsupported: true,
   rejected: false,
   unknown: true,
   duplicate: true,
@@ -2698,6 +2702,8 @@ export function originBadge(origin: RequestOrigin): string {
       return origin.id;
     case "qr":
       return origin.declared ?? "scanned QR request";
+    case "miniapp":
+      return origin.url;
   }
 }
 
@@ -3361,11 +3367,11 @@ For a host upgrading from 0.14.1 to 0.15.0:
 [`tests/migration/static-deposits.ts`](tests/migration/static-deposits.ts):
 
 ```ts
-import type { EngineOptions, SparkDeposit, WalletEngine } from "@qntx/wallet-engine";
+import type { SparkDeposit, WalletEngine } from "@qntx/wallet-engine";
 import type { SparkAccountRef } from "@qntx/wallet/spark";
 
 /** The host caps the SSP fee for automatic static-deposit claims. */
-export const depositFeeCap: EngineOptions["depositMaxFee"] = (amountSats) =>
+export const depositFeeCap: (amountSats: number) => number = (amountSats) =>
   Math.max(100, Math.floor(amountSats / 50));
 
 /** L1 receives use the account's reusable static deposit address. */
@@ -3572,7 +3578,202 @@ export const offlineDescriptors = (
 export const noDescriptors: LedgerDescriptorSource = async () => undefined;
 ```
 
-## 43. Maximum amounts and `AmountChangedError`
+## 43. Mini-app origins and the bridge envelope
+
+For a host upgrading from 0.15.0 to the next release:
+
+1. **Origin kinds gain `miniapp`.** `DappOrigin`, `RequestOrigin` and `ConnectionOrigin` now
+   include `MiniAppOrigin` (`{ kind: "miniapp", origin, url, developer?, listed }`). Every
+   exhaustive switch over an origin kind must handle it: render the app by its `url`, render
+   `developer` — when present — as the host registry's statement ("per <host> registry"), and
+   never render a verified badge for it: `developer` and `listed` are display-only registry facts
+   the wallet never verifies. `origin` is the session key `miniapp:<url>` (`miniAppKey(url)`),
+   separate from the browser grant for the same URL — a host that keys sessions or caches per
+   origin key needs no change, but one that assumes the key is a bare origin does.
+2. **`PendingConnection.risk` is new.** A connection prompt carries the origin's risk findings,
+   computed at request time; the `miniapp-unlisted` warning of an unlisted mini-app appears there
+   and on every pipeline request of the app. Show the pending entry's `risk` the same way a
+   request's risk is shown — the connection approval is where the user first sees it.
+3. **The bridge wire is the versioned envelope.** If the host parses or produces page↔host
+   messages itself rather than only routing strings: replies and events now carry `qntx: 1`,
+   request ids must strictly increase per document, retired documents are dropped, the 128 KiB
+   request cap is measured in UTF-8 bytes, and an envelope that fails validation is dropped
+   without reply. `@qntx/wallet-engine/connect/protocol` exports `parseRequest`/`parseReply`/
+   `encodeMessage`/`reviveBytes` and the constants; `vectors/connect-protocol.json` pins the wire.
+4. **EIP-2255 `invoker`** is now `dappUrl(caller)` — the mini-app's URL rather than its session
+   key — in `wallet_getPermissions` answers.
+
+## 44. Spark becomes an optional module
+
+For a host upgrading past 0.15.0:
+
+1. **Build the Spark lane with `createSparkModule`** from the new `@qntx/wallet-engine/spark`
+   entry and pass it as `spark` to `createWalletEngine`. The `sparkNetwork`, `weblnAlias`,
+   `lightningMaxFee`, `depositMaxFee` and `sparkApis` engine options are removed — the first four
+   move onto the module unchanged, and the `sparkApis` test seam is the module's `apis`.
+2. **Import the Spark internals from `/spark`.** `SparkController`, `sparkStore`,
+   `encodeExitChain` and `decodeExitChain` are no longer root exports; their types stay in root.
+   The root bundle no longer contains the Spark client — an engine without the module neither
+   bundles nor ever contacts it.
+3. **Handle the refusals of a Spark-less engine** if you make the lane optional: lightning,
+   LNURL and Spark inputs parse as `unsupported`; every Spark request method throws
+   `SparkControllerError` with category `"unsupported"` at prepare; `engine.spark` members throw
+   the same error (as a rejected promise for the async ones); WebLN answers `ProviderError` 4200.
+   Persisted Spark records and account-tree totals are preserved untouched for a later engine that
+   has the module.
+
+[`tests/migration/spark-module.ts`](tests/migration/spark-module.ts):
+
+```ts
+import { createWalletEngine } from "@qntx/wallet-engine";
+import type { SparkModule } from "@qntx/wallet-engine";
+import {
+  createSparkModule,
+  SparkController,
+  decodeExitChain,
+  encodeExitChain,
+  sparkStore,
+} from "@qntx/wallet-engine/spark";
+
+/**
+ * Spark is a module the host builds and hands the engine. Where 0.15.0 took `sparkNetwork`,
+ * `weblnAlias`, `lightningMaxFee`, `depositMaxFee` and `sparkApis` on `createWalletEngine`
+ * directly, the engine now takes one `spark?: SparkModule` — and a host that never enables
+ * lightning simply omits it, which also drops the Spark client from the bundle: `createSparkModule`
+ * only exists in the `@qntx/wallet-engine/spark` entry, the sole importer of `@qntx/spark`.
+ */
+export const moduleFor = (depositMaxFee: number): SparkModule =>
+  createSparkModule({
+    network: "mainnet",
+    depositMaxFee: () => depositMaxFee,
+    lightningMaxFee: (amountSats) => Math.max(1, Math.floor(amountSats / 1000)),
+    weblnAlias: "my-app",
+  });
+
+// The controller class, its store and the exit-chain codecs moved with the module.
+void [SparkController, sparkStore, encodeExitChain, decodeExitChain];
+
+/** An engine without Spark: lightning answers refuse, nothing Spark is ever contacted. */
+export const engineWithoutSpark = (
+  options: Omit<Parameters<typeof createWalletEngine>[0], "spark">,
+): ReturnType<typeof createWalletEngine> => createWalletEngine(options);
+```
+
+## 45. Payment-request URIs parse as transfers
+
+1. **Drop the network argument** from `payments.parse`/`payments.resolve` — both take only the
+   input now; the engine supplies the Spark network and the bitcoin network itself.
+2. **Handle `kind: "transfer"`.** `ethereum:` (EIP-681), `solana:` (Solana Pay) and `tron:` URIs
+   parse into a `TransferRequest`, and so does a BIP-21 URI or bare bitcoin address on an engine
+   without Spark — with Spark the BIP-21 parse stays a `request` whose `onchain` is that transfer.
+   The bitcoin `PaymentOption` gains the `network` it validated against. Feed a transfer to
+   `engine.payments.transfer(request, { account, network, token? })` for a validated `send`
+   pre-fill; EIP-681 ENS names resolve in the send pipeline, not in the parser.
+3. **Expect the new unsupported formats** — `solana-transaction-request` (Solana Pay transaction
+   requests are refused) and `ethereum-call` (function calls, including approvals) — and the
+   strictness notes: mixed-case hex targets must match EIP-55, Solana recipients must be base58,
+   inputs over 2048 characters are malformed.
+
+[`tests/migration/payment-uris.ts`](tests/migration/payment-uris.ts):
+
+```ts
+import type { AccountRef, PaymentParse, TransferRequest, WalletEngine } from "@qntx/wallet-engine";
+
+/**
+ * `payments.parse`/`payments.resolve` take only the input — the engine supplies the Spark and
+ * bitcoin networks itself. Payment-request URIs decode into transfers: `ethereum:` (EIP-681),
+ * `solana:` (Solana Pay) and `tron:` are `{ kind: "transfer", transfer }` — and so is a BIP-21 URI
+ * or bare bitcoin address on an engine without Spark. With Spark a BIP-21 URI stays a `request`,
+ * and its on-chain leg is the same transfer on `PaymentRequest.onchain`.
+ */
+export const describeParse = (parsed: PaymentParse): string => {
+  if (parsed.kind === "transfer") {
+    const transfer: TransferRequest = parsed.transfer;
+    // eip681 | bip21 | solana-pay | tron — feed engine.payments.transfer.
+    return transfer.format;
+  }
+  if (parsed.kind === "request") {
+    // The on-chain leg a host may fall back to when the lightning/Spark rails fail.
+    return parsed.request.onchain === undefined ? "no on-chain leg" : "has on-chain leg";
+  }
+  if (parsed.kind === "unsupported") {
+    // Now also: "solana-transaction-request" | "ethereum-call" — plus Part A's lightning/spark/lnurl.
+    return parsed.format;
+  }
+  return parsed.kind;
+};
+
+/** Pre-fill a send from a parsed transfer: the host adds the fee and calls `requests.prepare`. */
+export const prefill = async (
+  engine: WalletEngine,
+  transfer: TransferRequest,
+  account: AccountRef,
+  network: string,
+): Promise<void> => {
+  const { send, asset, findings, label, message } = await engine.payments.transfer(transfer, {
+    account,
+    network,
+  });
+  void [send, asset.decimals, asset.listed, findings, label, message];
+};
+```
+
+## 46. Solana sends carry a memo and references
+
+`SendParams.memo` is now valid on Solana as well as TRON — one line of 1–256 UTF-8 bytes, no line
+breaks or hidden characters, the same rule on both — and `SendParams.references` takes 1–8
+distinct base58 addresses on Solana. Both remain `invalid-request` on every other family. A host
+passing memo-like data through its own send UI can now offer it on Solana; the kernel prompt shows
+the memo verbatim, so no hashing or truncation in the host.
+
+[`tests/migration/solana-memo.ts`](tests/migration/solana-memo.ts):
+
+```ts
+import type { SendParams } from "@qntx/wallet-engine";
+
+/**
+ * Solana sends accept Solana Pay's memo and references. The memo — one line of 1–256 UTF-8 bytes
+ * under the same rules as TRON's — rides as an SPL Memo v2 instruction immediately before the
+ * transfer; 1–8 distinct reference addresses join the transfer as read-only accounts. Both stay
+ * refused on other families (memo is TRON and Solana only, references Solana only), and the kernel
+ * prompt shows the memo verbatim in every prompt locale.
+ */
+export const solanaSend = (
+  base: Omit<SendParams, "memo" | "references">,
+  memo: string,
+  references: ReadonlyArray<string>,
+): SendParams => ({ ...base, memo, references });
+```
+
+## 47. Polymarket collateral and positions
+
+For a host upgrading from 0.15.0:
+
+1. **`fund.deposit` answers a union.** The 0.15.0 call returned the pending action directly; now
+   pUSD deposits return `{ kind: "deposit" }` and USDC.e/USDC deposits either `{ kind: "deposit" }`
+   (the wrap transaction, when the owner's allowance already covers the amount) or
+   `{ kind: "approval-required" }` (an exact-amount approval — or the zero reset a short non-zero
+   allowance forces first). Confirm the approval, then call `deposit` again. Narrow on `kind`
+   before reading `requestId`/`outcome`.
+2. **The outcome type was renamed.** `PolymarketFundingOutcome` is gone; the shared action outcome
+   is `PolymarketActionOutcome` (`{ kind: "ok" } | { kind: "unknown" }`) and the pending action is
+   `PolymarketPendingAction` — the same names withdraw, redeem and merge use.
+3. **Withdraw can pay out unwrapped.** `fund.withdraw(group, { amount, asset })` accepts
+   `"USDC.e"`/`"USDC"` besides the default `"pUSD"`; the batch then carries the exact approval and
+   the CollateralOfframp unwrap, and the destination is still always the owner's own address.
+4. **Redeem and merge are new** — `trade.redeem(group, { conditionId })` and `trade.merge(group,
+   { conditionId, amount? })`, with a chain-computed `preview` the host shows beside the prompt,
+   and `relay.reconcile(group)` reports a persisted relayer batch (`none`/`pending`/`settled`/
+   `expired`); a new operation while one is `pending` is refused `busy`. Nothing a 0.15.0 host did
+   conflicts with them; surface them where positions are shown.
+5. **`BlindReason` gains `polymarket-function`** — an undecoded or off-shape call of a pinned
+   Polymarket ramp, collateral adapter or V2 Router. A host that switches exhaustively over the
+   blind reasons (the pattern [`tests/migration/fiat24.ts`](tests/migration/fiat24.ts)
+   demonstrates) names it there.
+
+[`tests/migration/polymarket-funding.ts`](tests/migration/polymarket-funding.ts):
+
+## 48. Maximum amounts and `AmountChangedError`
 
 For a host upgrading from 0.15.0:
 
@@ -3720,7 +3921,7 @@ export const bitcoinFeeLabel = (tx: TrackedTransaction): string | undefined => {
 };
 ```
 
-## 44. Custom fees
+## 49. Custom fees
 
 For a host upgrading from 0.15.0:
 

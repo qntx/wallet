@@ -48,6 +48,7 @@ export function polymarket(
         requests: context.requests,
         random: context.random,
         networks: context.networks,
+        storage: context.storage,
         socket: context.socket,
         logger: context.logger,
         /* `undefined` (unknown or failed eligibility) fails BUY orders closed. */
@@ -60,6 +61,7 @@ export function polymarket(
           credentials,
           account: provider.account,
           requests: context.requests,
+          networks: context.networks,
           fetch: context.fetch,
           setTimer: context.setTimer,
           now: context.now,

@@ -356,11 +356,6 @@ const relayerTransaction = z.looseObject({
 
 export const relayerTransactions = z.array(relayerTransaction).check(z.maxLength(16));
 
-/** `GET /nonce?type=WALLET` — the wallet's batch nonce (specs/relayer-openapi.yaml). */
-export const relayerNonce = z.looseObject({
-  nonce: z.string().check(z.maxLength(32)),
-});
-
 /** `OrdersResponse` — `next_cursor` is empty when the page is the last. */
 export const clobOrdersPage = z.looseObject({
   limit: z.number(),

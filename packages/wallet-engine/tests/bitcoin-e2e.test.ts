@@ -665,12 +665,14 @@ const legacyFlow = async (): Promise<void> => {
       setTimer: () => () => undefined,
       wallet,
       spark: {
-        store: { subscribe: () => () => {} },
-        inspect: async () => Promise.resolve({ balanceSats: 0, used: false }),
-        setAccounts: () => {},
-        setStore: () => {},
-      } as never,
-      sparkNetwork: "regtest",
+        controller: {
+          store: { subscribe: () => () => {} },
+          inspect: async () => Promise.resolve({ balanceSats: 0, used: false }),
+          setAccounts: () => {},
+          setStore: () => {},
+        } as never,
+        network: "regtest",
+      },
       networks: new NetworkController({
         ...realDeps,
         now: () => Date.now(),

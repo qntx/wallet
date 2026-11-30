@@ -4,6 +4,7 @@ import { address, createAddressWithSeed } from "@solana/kit";
 import { PROGRAM_IDS } from "@qntx/wallet-chains/solana";
 
 import type { SolanaRpc } from "../networks/controller.ts";
+import type { DisplayYield } from "../yields/index.ts";
 
 const u64 = (v: unknown): bigint | undefined => {
   const s =
@@ -77,6 +78,8 @@ export type StakeValidator = {
   readonly node: string;
   readonly commission: number;
   readonly activatedStake: bigint;
+  readonly commissionBps: number;
+  readonly apy?: DisplayYield;
 };
 
 const POSITION_SCAN_BATCH = 10;
@@ -174,22 +177,41 @@ export const stakePositions = async (
   return positions;
 };
 
-/** Current (not delinquent) vote accounts, most activated stake first. Display only. */
-export const stakeValidators = async (rpc: SolanaRpc): Promise<ReadonlyArray<StakeValidator>> => {
+/**
+ * Current (not delinquent) vote accounts, most activated stake first, plus all activated stake.
+ * Display only.
+ */
+export const stakeValidators = async (
+  rpc: SolanaRpc,
+): Promise<{ readonly validators: ReadonlyArray<StakeValidator>; readonly totalStake: bigint }> => {
   const result = obj(await rpc.call("getVoteAccounts", [{ commitment: "confirmed" }]));
-  return (arr(result?.["current"]) ?? [])
-    .flatMap((v) => {
+  const rows = (key: "current" | "delinquent"): ReadonlyArray<Record<string, unknown>> =>
+    (arr(result?.[key]) ?? []).flatMap((v) => {
       const entry = obj(v);
-      const vote = entry?.["votePubkey"];
-      const node = entry?.["nodePubkey"];
-      if (entry === undefined || typeof vote !== "string" || typeof node !== "string") {
+      return entry === undefined ? [] : [entry];
+    });
+  const totalStake = [...rows("current"), ...rows("delinquent")].reduce(
+    (sum, entry) => sum + BigInt(num(entry["activatedStake"])),
+    0n,
+  );
+  const validators = rows("current")
+    .flatMap((entry) => {
+      const vote = entry["votePubkey"];
+      const node = entry["nodePubkey"];
+      if (typeof vote !== "string" || typeof node !== "string") {
         return [];
       }
+      const bps = entry["inflationRewardsCommissionBps"];
+      const commissionBps =
+        typeof bps === "number" && Number.isInteger(bps) && bps >= 0 && bps <= 10000
+          ? bps
+          : num(entry["commission"]) * 100;
       return [
         {
           vote,
           node,
           commission: num(entry["commission"]),
+          commissionBps,
           activatedStake: BigInt(num(entry["activatedStake"])),
         },
       ];
@@ -197,4 +219,5 @@ export const stakeValidators = async (rpc: SolanaRpc): Promise<ReadonlyArray<Sta
     .sort((a, b) =>
       b.activatedStake > a.activatedStake ? 1 : b.activatedStake < a.activatedStake ? -1 : 0,
     );
+  return { validators, totalStake };
 };

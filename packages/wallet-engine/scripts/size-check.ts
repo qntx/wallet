@@ -78,11 +78,12 @@ const ENTRIES: ReadonlyArray<Entry> = [
   {
     name: "index",
     source: "src/index.ts",
-    /* Measured 192 546 B with the Spark recovery lane: static-deposit refunds and the
-       unilateral-exit planner, package broadcaster, watcher and sweeper on top of the merged
-       tree's signers controller, shared dApp lanes, QR-signer surface, approvals, NFT,
-       notifications, backup and hardware-wallet custody handling. */
-    budget: 190 * 1024,
+    /* Measured 191 168 B with maximum sends and custom EVM/Bitcoin fees merged into the
+       mini-app origin and payment-request URI tree: static-deposit refunds and the
+       unilateral-exit planner moved out with the module, leaving the merged tree's signers
+       controller, shared dApp lanes, QR-signer surface, approvals, NFT, notifications, backup
+       and hardware-wallet custody handling. 187 KiB by owner decision of 2026-11-30. */
+    budget: 187 * 1024,
     external: true,
     forbidden: [
       "@nktkas/hyperliquid",
@@ -93,7 +94,19 @@ const ENTRIES: ReadonlyArray<Entry> = [
       "@walletconnect/",
       "@reown/",
       "relay.walletconnect",
+      "createsparkclient",
+      "@qntx/wallet/spark",
     ],
+  },
+  {
+    name: "spark",
+    source: "src/spark/index.ts",
+    /* Measured 15 424 B with every package external: the SparkController with its deposits,
+       exits, payment ledger and store, plus the createSparkClient wiring — the Spark lane a host
+       pays for only when it imports @qntx/wallet-engine/spark. */
+    budget: 16 * 1024,
+    external: true,
+    forbidden: [],
   },
   {
     name: "apps",
@@ -136,11 +149,13 @@ const ENTRIES: ReadonlyArray<Entry> = [
   {
     name: "apps-polymarket",
     source: "src/apps/polymarket/index.ts",
-    /* Measured 40576 B: the full Polymarket client (markets, account, L2 signing + credential
-       store, orders, relayer, enable, live market + user channels, funding) incl. viem hashing,
-       the order-corrections channel with defensive cancels, and the on-chain deposit-wallet
-       verification. */
-    budget: 42 * 1024,
+    /* Measured 44262 B (40576 before the collateral ramps, redeem/merge, the relay record and
+       the corroborated chain reads — all on a hand-rolled ABI codec, viem's function codec stays
+       out): the full Polymarket client (markets, account, L2 signing + credential store, orders,
+       relayer, enable, live market + user channels, funding, positions) incl. viem hashing, the
+       order-corrections channel with defensive cancels, and the on-chain deposit-wallet
+       verification. 45 KiB by owner decision of 2026-11-30. */
+    budget: 45 * 1024,
     external: ["@qntx/wallet", "@qntx/wallet/chains", "@qntx/wallet/sessions"],
     forbidden: ["@nktkas/hyperliquid", "api.hyperliquid", "@qntx/fiat24", "api.fiat24"],
   },
@@ -198,11 +213,22 @@ const ENTRIES: ReadonlyArray<Entry> = [
     ],
   },
   {
+    name: "connect-protocol",
+    source: "src/connect/protocol.ts",
+    /* Measured 1349 B: the version-1 envelope parser/encoder and byte revival — zero imports,
+       so the number is what a mini-app SDK pays for the protocol alone. */
+    budget: 1536,
+    external: [],
+    forbidden: ["zod", "@noble", "@scure", "viem", "ox/", "@qntx/", "zustand"],
+  },
+  {
     name: "connect",
     source: "src/connect/index.ts",
-    /* Measured 135596 B: the injected provider script and the message bridge with its EVM,
-       Solana, Bitcoin, TRON and Nostr surfaces plus the codecs they pull. */
-    budget: 140 * 1024,
+    /* Measured 169 767 B: the injected provider script and the mini-app/message bridges with
+       their EVM, Solana, Bitcoin, TRON and Nostr surfaces plus the codecs they pull — and, since
+       the payment-request URIs the WebLN surface parses, @adraffy/ens-normalize (~28 kB gzipped),
+       which the EIP-681 parser must run on ENS targets. */
+    budget: 168 * 1024,
     external: ["@qntx/wallet", "@qntx/wallet/chains", "@qntx/wallet/sessions"],
     forbidden: [
       "@nktkas/hyperliquid",

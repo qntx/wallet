@@ -123,11 +123,13 @@ const accountTree = (wallet: Wallet): AccountTreeController =>
     setTimer: () => () => undefined,
     wallet,
     spark: {
-      getState: () => ({ accounts: {} }),
-      store: { subscribe: () => () => {} },
-      setAccounts: () => {},
-    } as unknown as SparkController,
-    sparkNetwork: "regtest",
+      controller: {
+        getState: () => ({ accounts: {} }),
+        store: { subscribe: () => () => {} },
+        setAccounts: () => {},
+      } as unknown as SparkController,
+      network: "regtest",
+    },
     chains: chains(wallet),
     networks: {
       enabled: (family: string) => {

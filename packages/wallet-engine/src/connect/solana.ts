@@ -7,7 +7,7 @@ import { decodeSolanaTransaction } from "@qntx/wallet-chains/solana";
 import { SOLANA_NETWORKS } from "../networks/registry.ts";
 import type { RequestController } from "../requests/controller.ts";
 import { dappUrl } from "../requests/types.ts";
-import type { WalletConnectOrigin } from "../requests/types.ts";
+import type { MiniAppOrigin, WalletConnectOrigin } from "../requests/types.ts";
 import type { ConnectionController, ConnectionOrigin, ConnectionSession } from "./controller.ts";
 import { SOLANA_METHODS, sessionAccounts } from "./controller.ts";
 import { ProviderError, batchStopped, invalidParams, toProviderError } from "./errors.ts";
@@ -31,7 +31,7 @@ export type SolanaRequest = {
 
 export type SolanaHandler = {
   readonly handle: (
-    origin: string | WalletConnectOrigin,
+    origin: string | WalletConnectOrigin | MiniAppOrigin,
     request: SolanaRequest,
   ) => Promise<unknown>;
   readonly subscribe: (listener: (event: SolanaEvent) => void) => () => void;
@@ -127,7 +127,10 @@ export class SolanaWalletHandler implements SolanaHandler {
     return this.events.subscribe(listener);
   }
 
-  async handle(origin: string | WalletConnectOrigin, request: SolanaRequest): Promise<unknown> {
+  async handle(
+    origin: string | WalletConnectOrigin | MiniAppOrigin,
+    request: SolanaRequest,
+  ): Promise<unknown> {
     const caller = this.options.connections.checkOrigin(origin);
     if (request.method === "standard:connect") {
       return this.connect(caller, request);
@@ -164,7 +167,7 @@ export class SolanaWalletHandler implements SolanaHandler {
       if (silent) {
         throw new ProviderError(4100, "the wallet is not connected");
       }
-      await this.options.connections.request(caller.origin, {
+      await this.options.connections.request(caller, {
         kind: "connect",
         namespace: "solana",
       });

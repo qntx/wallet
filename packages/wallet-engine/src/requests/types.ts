@@ -7,6 +7,7 @@
 import type { BitcoinTemplate, SignRequest } from "@qntx/wallet-chains";
 import type { BitcoinOwn } from "@qntx/wallet-chains/bitcoin";
 
+import { safeDisplayText } from "../display.ts";
 import { APP_ID } from "../gateway/contract/eligibility.ts";
 
 export type ChainRequestMethod =
@@ -49,7 +50,24 @@ export type WalletConnectOrigin = {
   readonly verify: WalletConnectVerify;
 };
 
-export type DappOrigin = BrowserOrigin | WalletConnectOrigin;
+/**
+ * A host-embedded third-party web app (an iframe on the web, a WebView on React Native). `origin`
+ * is the session key `miniapp:<url>` — distinct from the browser key `<url>`, so a grant in one
+ * embedding context never applies in the other. `url` is the serialized http(s) origin the host
+ * observed for the sending document. `developer` and `listed` are the host registry's statements
+ * about the app: display only, never verified by the engine, never sent to the kernel.
+ */
+export type MiniAppOrigin = {
+  readonly kind: "miniapp";
+  readonly origin: string;
+  readonly url: string;
+  /** The host registry's developer statement — display only, sanitized text of ≤ 64 code points. */
+  readonly developer?: string;
+  /** Whether the host registry lists the app; `false` adds the `miniapp-unlisted` warning. */
+  readonly listed: boolean;
+};
+
+export type DappOrigin = BrowserOrigin | WalletConnectOrigin | MiniAppOrigin;
 
 /** A request an in-engine application (Hyperliquid, …) opened — core never enumerates app ids. */
 export type AppOrigin = { readonly kind: "app"; readonly id: string };
@@ -68,10 +86,48 @@ export const dappUrl = (origin: DappOrigin): string =>
 
 export const walletConnectKey = (topic: string): string => `walletconnect:${topic}`;
 
+/** The mini-app session key of a serialized origin — `miniapp:<url>`. */
+export const miniAppKey = (url: string): string => `miniapp:${url}`;
+
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
 
 const VERIFY_VALIDATIONS: ReadonlySet<unknown> = new Set(["VALID", "INVALID", "UNKNOWN"]);
+
+/**
+ * The persisted shape of a mini-app origin: exact keys, a serialized http(s) origin and a safe
+ * developer.
+ */
+const isMiniAppOrigin = (value: Record<string, unknown>): boolean => {
+  if (
+    !Object.keys(value).every((key) =>
+      ["kind", "origin", "url", "developer", "listed"].includes(key),
+    )
+  ) {
+    return false;
+  }
+  const { origin, url, developer, listed } = value;
+  if (typeof url !== "string" || typeof origin !== "string" || typeof listed !== "boolean") {
+    return false;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  if (
+    parsed.origin !== url ||
+    (parsed.protocol !== "https:" && parsed.protocol !== "http:") ||
+    origin !== miniAppKey(url)
+  ) {
+    return false;
+  }
+  return (
+    developer === undefined ||
+    (typeof developer === "string" && safeDisplayText(developer, 64) === developer)
+  );
+};
 
 /** The persisted shape of a dApp origin; the sign log and session store read them back with it. */
 export const isDappOrigin = (value: unknown): value is DappOrigin => {
@@ -80,6 +136,9 @@ export const isDappOrigin = (value: unknown): value is DappOrigin => {
   }
   if (value["kind"] === "browser") {
     return typeof value["origin"] === "string";
+  }
+  if (value["kind"] === "miniapp") {
+    return isMiniAppOrigin(value);
   }
   const { verify } = value;
   return (
@@ -96,7 +155,9 @@ export const isDappOrigin = (value: unknown): value is DappOrigin => {
 
 /** The dApp origin a request origin carries, if any — an app origin is never one. */
 export const dappOf = (origin: RequestOrigin): DappOrigin | undefined =>
-  origin.kind === "browser" || origin.kind === "walletconnect" ? origin : undefined;
+  origin.kind === "browser" || origin.kind === "walletconnect" || origin.kind === "miniapp"
+    ? origin
+    : undefined;
 
 /** The exact persisted shape of an app origin; `prepare` also validates an `AppOrigin` with it. */
 export const isAppOrigin = (value: unknown): value is AppOrigin =>

@@ -4,8 +4,10 @@
  * malformed/oversized messages, rate-limits to 120/min/origin, filters events to the current
  * origin, and voids the old origin's pending work on navigation.
  */
+// oxlint-disable vitest/no-conditional-in-test -- the property oracle is inherently conditional
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -25,7 +27,8 @@ import type {
   ProviderInfo,
 } from "../src/connect/index.ts";
 import { PROVIDER_SCRIPT } from "../src/connect/inject.generated.ts";
-import type { WalletConnectOrigin } from "../src/requests/types.ts";
+import { parseRequest } from "../src/connect/protocol.ts";
+import type { MiniAppOrigin, WalletConnectOrigin } from "../src/requests/types.ts";
 
 const SITE = "https://app.example.com";
 const PAGE = `${SITE}/dapp`;
@@ -37,7 +40,10 @@ const INFO: ProviderInfo = {
   rdns: "xyz.meowl",
 };
 
-type Handle = (origin: string | WalletConnectOrigin, request: Eip1193Request) => Promise<unknown>;
+type Handle = (
+  origin: string | WalletConnectOrigin | MiniAppOrigin,
+  request: Eip1193Request,
+) => Promise<unknown>;
 
 const tick = async (): Promise<void> =>
   new Promise((resolve) => {
@@ -58,13 +64,15 @@ function rig(handle: Handle = async () => Promise.resolve("result")) {
   const injections: string[] = [];
   const listeners: Array<(event: Eip1193Event) => void> = [];
   const invalidated: string[] = [];
-  const handled: Array<{ origin: string | WalletConnectOrigin; request: Eip1193Request }> = [];
-  const handledNostr: Array<{ origin: string; request: Nip07Request }> = [];
-  const handledWebln: Array<{ origin: string; request: WeblnRequest }> = [];
-  const handledSolana: Array<{ origin: string | WalletConnectOrigin; request: SolanaRequest }> = [];
-  const handledBitcoin: Array<{ origin: string | WalletConnectOrigin; request: BitcoinRequest }> =
-    [];
-  const handledTron: Array<{ origin: string; request: { method: string; params?: unknown } }> = [];
+  const handled: Array<{
+    origin: string | WalletConnectOrigin | MiniAppOrigin;
+    request: Eip1193Request;
+  }> = [];
+  const handledNostr: Array<{ origin: unknown; request: Nip07Request }> = [];
+  const handledWebln: Array<{ origin: unknown; request: WeblnRequest }> = [];
+  const handledSolana: Array<{ origin: unknown; request: SolanaRequest }> = [];
+  const handledBitcoin: Array<{ origin: unknown; request: BitcoinRequest }> = [];
+  const handledTron: Array<{ origin: unknown; request: { method: string; params?: unknown } }> = [];
   const phishing = new Set<string>();
   let now = 0;
   const options: BrowserBridgeOptions = {
@@ -72,18 +80,28 @@ function rig(handle: Handle = async () => Promise.resolve("result")) {
       injections.push(script);
     },
     now: () => now,
-    eip1193: {
-      handle: async (origin, req) => {
-        handled.push({ origin, request: req });
+    /* A class instance, as the real handlers are: the bridge must dispatch bound, or `this` is
+       undefined and every call throws. */
+    eip1193: new (class {
+      /* Instance state, so an unbound dispatch has no `this` to push into and every test fails. */
+      readonly calls = handled;
+      readonly active = listeners;
+
+      async handle(
+        origin: string | WalletConnectOrigin | MiniAppOrigin,
+        req: Eip1193Request,
+      ): Promise<unknown> {
+        this.calls.push({ origin, request: req });
         return handle(origin, req);
-      },
-      subscribe: (listener) => {
-        listeners.push(listener);
+      }
+
+      subscribe(listener: (event: Eip1193Event) => void): () => void {
+        this.active.push(listener);
         return () => {
-          listeners.splice(listeners.indexOf(listener), 1);
+          this.active.splice(this.active.indexOf(listener), 1);
         };
-      },
-    },
+      }
+    })(),
     nip07: {
       handle: async (origin, req) => {
         handledNostr.push({ origin, request: req });
@@ -119,7 +137,10 @@ function rig(handle: Handle = async () => Promise.resolve("result")) {
     },
     connections: {
       checkOrigin: (origin) => {
-        if (typeof origin !== "string" || !origin.startsWith("https://")) {
+        if (typeof origin !== "string") {
+          throw new ProviderError(4100, "origin not allowed");
+        }
+        if (!origin.startsWith("https://")) {
           throw new ProviderError(4100, "origin not allowed");
         }
         if (phishing.has(origin)) {
@@ -150,6 +171,7 @@ function rig(handle: Handle = async () => Promise.resolve("result")) {
     handledWebln,
     handledSolana,
     handledBitcoin,
+    handledTron,
     phishing,
     emit,
     advance,
@@ -164,12 +186,113 @@ const payloadOf = (script: string | undefined): unknown => {
 };
 
 describe("createBrowserBridge", () => {
-  it("takes the origin from topUrl only — a page-reported origin field is ignored", async () => {
+  it("takes the origin from topUrl only — a message claiming an origin field is dropped", async () => {
     const { bridge, handled } = rig();
     bridge.navigated(PAGE);
     bridge.message(PAGE, request(1, "eth_chainId", "eip1193", { origin: "https://evil.example" }));
     await tick();
+    expect(handled).toHaveLength(0);
+  });
+
+  it("the handler sees the page origin as a string", async () => {
+    const { bridge, handled } = rig();
+    bridge.navigated(PAGE);
+    bridge.message(PAGE, request(1, "eth_chainId"));
+    await tick();
     expect(handled).toStrictEqual([{ origin: SITE, request: { method: "eth_chainId" } }]);
+  });
+
+  it("drops a replayed or out-of-order id and a retired document", async () => {
+    const { bridge, handled, injections } = rig();
+    bridge.navigated(PAGE);
+    bridge.message(PAGE, request(5));
+    await tick();
+    expect(handled).toHaveLength(1);
+    /* The same id again and a lower one are replays. */
+    bridge.message(PAGE, request(5));
+    bridge.message(PAGE, request(4));
+    await tick();
+    expect(handled).toHaveLength(1);
+    bridge.message(PAGE, request(6));
+    await tick();
+    expect(handled).toHaveLength(2);
+    /* A new document retires the old one: its ids are never accepted again. */
+    bridge.message(PAGE, request(1, "eth_chainId", "eip1193", { doc: DOC_B }));
+    await tick();
+    expect(handled).toHaveLength(3);
+    bridge.message(PAGE, request(7));
+    await tick();
+    expect(handled).toHaveLength(3);
+    expect(injections.map(payloadOf)).toStrictEqual([
+      { qntx: 1, doc: DOC_A, id: 5, result: "result" },
+      { qntx: 1, doc: DOC_A, id: 6, result: "result" },
+      { qntx: 1, doc: DOC_B, id: 1, result: "result" },
+    ]);
+  });
+
+  it("the rate limit counts before document handling — a flooded new document does not switch", async () => {
+    const { bridge, injections, advance } = rig();
+    bridge.navigated(PAGE);
+    for (let id = 1; id <= 120; id += 1) {
+      bridge.message(PAGE, request(id));
+    }
+    /* The 121st message carries a new document id: the limit answers it but the current document
+       stays DOC_A — a limited flood must not void the page's pending work. */
+    bridge.message(PAGE, request(1, "eth_chainId", "eip1193", { doc: DOC_B }));
+    await tick();
+    expect(injections.map(payloadOf)).toContainEqual({
+      qntx: 1,
+      doc: DOC_B,
+      id: 1,
+      error: { code: 4900, message: "disconnected" },
+    });
+    advance(60_001);
+    bridge.message(PAGE, request(121));
+    await tick();
+    expect(injections.map(payloadOf)).toContainEqual({
+      qntx: 1,
+      doc: DOC_A,
+      id: 121,
+      result: "result",
+    });
+  });
+
+  it("the handler is called for a message iff parseRequest accepts it", async () => {
+    const docArb = fc.oneof(fc.constant(DOC_A), fc.uuid(), fc.string());
+    const messageArb = fc.record({
+      qntx: fc.oneof(fc.constant(1), fc.integer(), fc.string()),
+      doc: docArb,
+      id: fc.oneof(fc.integer({ min: -5, max: 2 ** 53 + 5 }), fc.double(), fc.string()),
+      provider: fc.oneof(fc.constant("eip1193"), fc.constant("tron"), fc.string()),
+      method: fc.oneof(fc.constant("eth_chainId"), fc.string()),
+    });
+    await fc.assert(
+      fc.asyncProperty(messageArb, async (message) => {
+        const {
+          bridge,
+          handled,
+          handledNostr,
+          handledWebln,
+          handledSolana,
+          handledBitcoin,
+          handledTron,
+        } = rig();
+        bridge.navigated(PAGE);
+        const data = JSON.stringify(message);
+        bridge.message(PAGE, data);
+        await tick();
+        /* One message into a fresh bridge: nothing but the strict parser can drop it. */
+        const total =
+          handled.length +
+          handledNostr.length +
+          handledWebln.length +
+          handledSolana.length +
+          handledBitcoin.length +
+          handledTron.length;
+        expect(total).toBe(parseRequest(data) === undefined ? 0 : 1);
+      }),
+      { numRuns: 100 },
+    );
   });
 
   it("routes provider: nostr to the nip07 handler", async () => {
@@ -182,6 +305,7 @@ describe("createBrowserBridge", () => {
       { origin: SITE, request: { method: "getPublicKey", params: [] } },
     ]);
     expect(payloadOf(injections.at(-1))).toStrictEqual({
+      qntx: 1,
       doc: DOC_A,
       id: 2,
       result: "nostr-result",
@@ -239,7 +363,12 @@ describe("createBrowserBridge", () => {
     bridge.navigated(PAGE);
     bridge.message(PAGE, request(7));
     await tick();
-    expect(payloadOf(injections.at(-1))).toStrictEqual({ doc: DOC_A, id: 7, result: "0x1" });
+    expect(payloadOf(injections.at(-1))).toStrictEqual({
+      qntx: 1,
+      doc: DOC_A,
+      id: 7,
+      result: "0x1",
+    });
   });
 
   it("keeps a provider error's code and message", async () => {
@@ -250,6 +379,7 @@ describe("createBrowserBridge", () => {
     bridge.message(PAGE, request(3));
     await tick();
     expect(payloadOf(injections.at(-1))).toStrictEqual({
+      qntx: 1,
       doc: DOC_A,
       id: 3,
       error: { code: 4001, message: "user rejected" },
@@ -264,6 +394,7 @@ describe("createBrowserBridge", () => {
     bridge.message(PAGE, request(4));
     await tick();
     expect(payloadOf(injections.at(-1))).toStrictEqual({
+      qntx: 1,
       doc: DOC_A,
       id: 4,
       error: { code: -32603, message: "internal error" },
@@ -273,13 +404,14 @@ describe("createBrowserBridge", () => {
   it("rate-limits to 120 requests a minute per origin with 4900", async () => {
     const { bridge, injections } = rig();
     bridge.navigated(PAGE);
-    for (let id = 0; id < 121; id += 1) {
+    for (let id = 1; id <= 121; id += 1) {
       bridge.message(PAGE, request(id));
     }
     await tick();
     expect(injections.map(payloadOf)).toContainEqual({
+      qntx: 1,
       doc: DOC_A,
-      id: 120,
+      id: 121,
       error: { code: 4900, message: "disconnected" },
     });
   });
@@ -293,7 +425,12 @@ describe("createBrowserBridge", () => {
     advance(60_001);
     bridge.message(PAGE, request(500));
     await tick();
-    expect(injections.map(payloadOf)).toContainEqual({ doc: DOC_A, id: 500, result: "result" });
+    expect(injections.map(payloadOf)).toContainEqual({
+      qntx: 1,
+      doc: DOC_A,
+      id: 500,
+      result: "result",
+    });
   });
 
   it("navigation voids the old origin's pending work and drops its late replies", async () => {
@@ -333,10 +470,10 @@ describe("createBrowserBridge", () => {
     emit({ name: "connect", origin: SITE, chainId: "0x1" });
     emit({ name: "disconnect", origin: SITE });
     expect(injections.map(payloadOf)).toStrictEqual([
-      { event: "accountsChanged", data: ["0x2"] },
-      { event: "chainChanged", data: "0x1" },
-      { event: "connect", data: { chainId: "0x1" } },
-      { event: "disconnect", data: { code: 4900, message: "disconnected" } },
+      { qntx: 1, event: "accountsChanged", data: ["0x2"] },
+      { qntx: 1, event: "chainChanged", data: "0x1" },
+      { qntx: 1, event: "connect", data: { chainId: "0x1" } },
+      { qntx: 1, event: "disconnect", data: { code: 4900, message: "disconnected" } },
     ]);
   });
 
@@ -368,7 +505,9 @@ describe("createBrowserBridge", () => {
     expect(injections).toHaveLength(0);
     resolves[1]?.("0xnew");
     await tick();
-    expect(injections.map(payloadOf)).toStrictEqual([{ doc: DOC_B, id: 1, result: "0xnew" }]);
+    expect(injections.map(payloadOf)).toStrictEqual([
+      { qntx: 1, doc: DOC_B, id: 1, result: "0xnew" },
+    ]);
   });
 
   it("a same-origin navigation keeps the document and delivers its replies", async () => {
@@ -382,9 +521,9 @@ describe("createBrowserBridge", () => {
     await tick();
     emit({ name: "accountsChanged", origin: SITE, accounts: ["0x2"] });
     expect(injections.map(payloadOf)).toStrictEqual([
-      { doc: DOC_A, id: 1, result: "result" },
-      { doc: DOC_A, id: 2, result: "result" },
-      { doc: DOC_A, event: "accountsChanged", data: ["0x2"] },
+      { qntx: 1, doc: DOC_A, id: 1, result: "result" },
+      { qntx: 1, doc: DOC_A, id: 2, result: "result" },
+      { qntx: 1, doc: DOC_A, event: "accountsChanged", data: ["0x2"] },
     ]);
   });
 
@@ -399,8 +538,8 @@ describe("createBrowserBridge", () => {
     await tick();
     expect(invalidated).toStrictEqual([SITE]);
     expect(injections.map(payloadOf)).toStrictEqual([
-      { doc: DOC_A, id: 1, result: "result" },
-      { doc: DOC_B, id: 1, result: "result" },
+      { qntx: 1, doc: DOC_A, id: 1, result: "result" },
+      { qntx: 1, doc: DOC_B, id: 1, result: "result" },
     ]);
   });
 });
@@ -442,7 +581,12 @@ it("routes provider: webln to the webln handler", async () => {
   expect(handled).toHaveLength(0);
   expect(handledNostr).toHaveLength(0);
   expect(handledWebln).toStrictEqual([{ origin: SITE, request: { method: "enable", params: [] } }]);
-  expect(payloadOf(injections.at(-1))).toStrictEqual({ doc: DOC_A, id: 3, result: "webln-result" });
+  expect(payloadOf(injections.at(-1))).toStrictEqual({
+    qntx: 1,
+    doc: DOC_A,
+    id: 3,
+    result: "webln-result",
+  });
 });
 
 it("routes provider: solana to the solana handler", async () => {
@@ -457,6 +601,7 @@ it("routes provider: solana to the solana handler", async () => {
     { origin: SITE, request: { method: "solana:signMessage", params: [] } },
   ]);
   expect(payloadOf(injections.at(-1))).toStrictEqual({
+    qntx: 1,
     doc: DOC_A,
     id: 4,
     result: "solana-result",
@@ -474,6 +619,7 @@ it("routes provider: bitcoin to the bitcoin handler", async () => {
     { origin: SITE, request: { method: "bitcoin:signMessage", params: [] } },
   ]);
   expect(payloadOf(injections.at(-1))).toStrictEqual({
+    qntx: 1,
     doc: DOC_A,
     id: 5,
     result: "bitcoin-result",

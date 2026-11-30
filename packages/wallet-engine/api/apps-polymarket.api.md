@@ -310,11 +310,6 @@ type BitcoinAccount = {
     readonly template: "btc.bip84" | "btc.bip86";
 };
 
-// @public (undocumented)
-type BitcoinCustomFee = {
-    readonly satPerVbyte: number;
-};
-
 // @public
 type BitcoinDisplay = {
     readonly kind: "bitcoin.sign";
@@ -322,9 +317,6 @@ type BitcoinDisplay = {
     readonly psbts?: ReadonlyArray<DisplayIntent$1>;
     readonly send?: boolean;
 };
-
-// @public (undocumented)
-type BitcoinFee = FeeTier | BitcoinCustomFee;
 
 // @public
 type BitcoinGroup = {
@@ -402,7 +394,6 @@ type ChainRequestInput = ({
 } & PrepareParams) | {
     readonly method: "speed-up" | "cancel";
     readonly txId: string;
-    readonly fee?: EvmCustomFee | BitcoinCustomFee;
 } | {
     readonly method: "cpfp";
     readonly txId: string;
@@ -591,7 +582,7 @@ type ControllerOptions<S> = {
 };
 
 // @public (undocumented)
-type DappOrigin = BrowserOrigin | WalletConnectOrigin;
+type DappOrigin = BrowserOrigin | WalletConnectOrigin | MiniAppOrigin;
 
 // @public
 type DelegationStatus = {
@@ -632,15 +623,7 @@ type Esplora = {
 };
 
 // @public (undocumented)
-type EvmCustomFee = {
-    readonly maxFeePerGas: bigint;
-    readonly maxPriorityFeePerGas: bigint;
-} | {
-    readonly gasPrice: bigint;
-};
-
-// @public (undocumented)
-type EvmFee = FeeTier | EvmCustomFee;
+type EvmFeeTier = "slow" | "normal" | "fast";
 
 // @public
 type EvmRevokeTarget = {
@@ -690,9 +673,6 @@ type FeeModel =
     readonly kind: "scroll";
     readonly pricing: GasPricing;
 };
-
-// @public (undocumented)
-type FeeTier = "slow" | "normal" | "fast";
 
 // @public
 type GasPricing =
@@ -757,6 +737,15 @@ type LightningInvoiceDisplay = {
     readonly kind: "lightning.invoice";
     readonly amountSats: number;
     readonly memo?: string;
+};
+
+// @public
+type MiniAppOrigin = {
+    readonly kind: "miniapp";
+    readonly origin: string;
+    readonly url: string;
+    readonly developer?: string;
+    readonly listed: boolean;
 };
 
 // @public (undocumented)
@@ -896,20 +885,21 @@ type PaymentOption = {
 } | {
     readonly kind: "bitcoin";
     readonly address: string;
+    readonly network: string;
 };
 
 // @public (undocumented)
 type PayParams = {
     readonly account: SparkAccountRef;
     readonly option: PaymentOption;
-    readonly amountSats?: number | "max";
+    readonly amountSats?: number;
     readonly comment?: string;
     readonly maxFeeSats?: number;
     readonly speed?: "FAST" | "MEDIUM" | "SLOW";
     readonly amountFromServiceMinimum?: boolean;
     readonly token?: {
         readonly identifier: string;
-        readonly amount: bigint | "max";
+        readonly amount: bigint;
     };
 };
 
@@ -1028,6 +1018,13 @@ export type PolymarketAccountState = {
     readonly kind: "deposit-wallet" | "safe";
     readonly deployed: boolean;
     readonly legacySafe?: string;
+};
+
+// @public (undocumented)
+export type PolymarketActionOutcome = {
+    readonly kind: "ok";
+} | {
+    readonly kind: "unknown";
 };
 
 // @public (undocumented)
@@ -1178,6 +1175,15 @@ export type PolymarketClobMarket = {
     };
 };
 
+// @public (undocumented)
+export type PolymarketDeposit = {
+    readonly kind: "approval-required";
+    readonly approval: PolymarketPendingAction;
+} | {
+    readonly kind: "deposit";
+    readonly deposit: PolymarketPendingAction;
+};
+
 // @public
 export type PolymarketDetail = {
     readonly step?: PolymarketStep;
@@ -1265,24 +1271,13 @@ export type PolymarketExchangeDomain = {
 export type PolymarketFunding = {
     readonly deposit: (group: AppGroup, params: {
         readonly amount: bigint;
-        readonly fee: EvmFee;
-    }) => Promise<{
-        readonly requestId: string;
-        readonly outcome: Promise<PolymarketFundingOutcome>;
-    }>;
+        readonly fee: EvmFeeTier;
+        readonly asset?: "pUSD" | PolymarketStablecoin;
+    }) => Promise<PolymarketDeposit>;
     readonly withdraw: (group: AppGroup, params: {
         readonly amount: bigint;
-    }) => Promise<{
-        readonly requestId: string;
-        readonly outcome: Promise<PolymarketFundingOutcome>;
-    }>;
-};
-
-// @public (undocumented)
-export type PolymarketFundingOutcome = {
-    readonly kind: "ok";
-} | {
-    readonly kind: "unknown";
+        readonly asset?: "pUSD" | PolymarketStablecoin;
+    }) => Promise<PolymarketPendingAction>;
 };
 
 // @public
@@ -1501,6 +1496,12 @@ export type PolymarketPage<T> = {
 };
 
 // @public (undocumented)
+export type PolymarketPendingAction = {
+    readonly requestId: string;
+    readonly outcome: Promise<PolymarketActionOutcome>;
+};
+
+// @public (undocumented)
 export type PolymarketPlacedOrder = {
     readonly requestId: string;
     readonly orderId: string;
@@ -1567,6 +1568,30 @@ export type PolymarketPosition = {
 };
 
 // @public (undocumented)
+export type PolymarketPositionPreview = {
+    readonly system: "ctf" | "v2";
+    readonly negRisk: boolean;
+    readonly conditionId: string;
+    readonly shares: readonly [bigint, bigint];
+    readonly payout: bigint;
+};
+
+// @public (undocumented)
+export type PolymarketPositions = {
+    readonly redeem: (group: AppGroup, params: {
+        readonly conditionId: string;
+    }) => Promise<PolymarketPendingAction & {
+        readonly preview: PolymarketPositionPreview;
+    }>;
+    readonly merge: (group: AppGroup, params: {
+        readonly conditionId: string;
+        readonly amount?: bigint;
+    }) => Promise<PolymarketPendingAction & {
+        readonly preview: PolymarketPositionPreview;
+    }>;
+};
+
+// @public (undocumented)
 export type PolymarketPositionsParams = {
     readonly cursor?: string;
     readonly limit?: number;
@@ -1585,6 +1610,9 @@ export type PolymarketProvider = {
     readonly trade: PolymarketTrading;
     readonly live: PolymarketLive;
     readonly fund: PolymarketFunding;
+    readonly relay: {
+        readonly reconcile: (group: AppGroup) => Promise<PolymarketRelayStatus>;
+    };
 };
 
 // @public (undocumented)
@@ -1615,6 +1643,23 @@ export type PolymarketQuoteFees = {
 export type PolymarketRejectReason = "balance-or-allowance" | "tick" | "min-size" | "market-closed" | "post-only-cross" | "fok-unfilled" | "invalid-signature" | "rate-limited" | "close-only" | "other";
 
 // @public (undocumented)
+export type PolymarketRelayRecord = {
+    readonly kind: "withdraw" | "redeem" | "merge";
+    readonly wallet: `0x${string}`;
+    readonly nonce: string;
+    readonly deadline: number;
+    readonly createdAt: number;
+};
+
+// @public (undocumented)
+export type PolymarketRelayStatus = {
+    readonly kind: "none";
+} | {
+    readonly kind: "pending" | "settled" | "expired";
+    readonly record: PolymarketRelayRecord;
+};
+
+// @public (undocumented)
 export type PolymarketResolution = {
     readonly conditionId?: string;
     readonly questionId?: string;
@@ -1637,6 +1682,9 @@ type PolymarketServerTime = {
 
 // @public (undocumented)
 export type PolymarketSide = "BUY" | "SELL";
+
+// @public (undocumented)
+export type PolymarketStablecoin = "USDC.e" | "USDC";
 
 // @public
 export type PolymarketStep = "locate-wallet" | "deploy-wallet" | "credentials" | "approvals" | "verify";
@@ -1685,6 +1733,8 @@ export type PolymarketTrading = {
     readonly corrections: {
         readonly subscribe: (listener: (correction: PolymarketOutcomeCorrection) => void) => () => void;
     };
+    readonly redeem: PolymarketPositions["redeem"];
+    readonly merge: PolymarketPositions["merge"];
 };
 
 // @public (undocumented)
@@ -1742,7 +1792,6 @@ type PreparedRequest = {
     readonly simulation?: SimulationOutcome;
     readonly resimulate?: () => Promise<SimulationOutcome>;
     readonly staleReason: () => string | undefined | Promise<string | undefined>;
-    readonly maxChanged?: () => Promise<boolean>;
     readonly submit: (verify: SendParams["verify"], commit: () => void) => Promise<TrackedTransaction>;
     readonly release: () => void;
 };
@@ -1776,6 +1825,13 @@ type QrOrigin = {
     readonly declared?: string;
 };
 
+// @public (undocumented)
+export type RelayerCall = {
+    readonly target: `0x${string}`;
+    readonly value: string;
+    readonly data: `0x${string}`;
+};
+
 // @public
 type RequestAcknowledgement = {
     readonly risk: ReadonlyArray<RiskFinding["code"]>;
@@ -1783,7 +1839,7 @@ type RequestAcknowledgement = {
 };
 
 // @public (undocumented)
-type RequestCheckCode = "decode-partial" | "nonce-mismatch" | "fee-mismatch" | "reads-unverified" | "fee-above-network" | "fee-below-network" | "fee-exceeds-amount" | "simulation-unavailable";
+type RequestCheckCode = "decode-partial" | "nonce-mismatch" | "fee-mismatch" | "reads-unverified" | "fee-above-network" | "fee-exceeds-amount" | "simulation-unavailable";
 
 // @public (undocumented)
 class RequestController extends Controller<RequestControllerState> {
@@ -1823,7 +1879,7 @@ class RequestController extends Controller<RequestControllerState> {
 // @public (undocumented)
 type RequestControllerOptions = {
     readonly transactions: TransactionController;
-    readonly spark: SparkController;
+    readonly spark?: SparkController;
     readonly addressBook: AddressBookController;
     readonly openStore: () => Promise<EngineStore>;
     readonly fetch: typeof globalThis.fetch;
@@ -1879,7 +1935,7 @@ type RequestStage = "awaiting-approval" | "signing" | "signed" | "submitted" | "
 
 // @public
 type RiskFinding = {
-    readonly code: "first-recipient" | "address-poisoning" | "phishing-origin" | "phishing-unchecked" | "token-impersonation" | "token-symbol-unicode" | "simulation-reverted" | "simulation-mismatch" | "collection-approval" | "unlimited-approval" | "sign-in-malformed" | "sign-in-domain-mismatch" | "sign-in-port-mismatch" | "sign-in-address-mismatch" | "sign-in-expired" | "sign-in-not-yet-valid" | "permit-approval" | "permit-unlimited" | "permit-long-lived" | "order-receives-nothing" | "order-offerer-mismatch" | "safe-delegatecall" | "safe-gas-refund" | "bitcoin-sighash-single" | "bitcoin-inscription-input" | "bitcoin-frozen-input" | "bitcoin-unusual-output" | "bitcoin-unconfirmed-output" | "stake-authority" | "blind-signing" | "contract-recipient" | "token-contract-recipient" | "token-recipient-empty" | "fee-limit-below-estimate" | "verify-mismatch" | "verify-threat" | "fiat24-internal-account" | "fiat24-card-pull" | "fiat24-unlimited-approval" | "fiat24-exact-out-unbounded" | "fiat24-payee-offchain" | "fiat24-account-move" | "fiat24-account-burn" | "qr-sign-in-unverified" | "name-unicode" | "name-mixed-script";
+    readonly code: "first-recipient" | "address-poisoning" | "phishing-origin" | "phishing-unchecked" | "token-impersonation" | "token-symbol-unicode" | "simulation-reverted" | "simulation-mismatch" | "collection-approval" | "unlimited-approval" | "sign-in-malformed" | "sign-in-domain-mismatch" | "sign-in-port-mismatch" | "sign-in-address-mismatch" | "sign-in-expired" | "sign-in-not-yet-valid" | "permit-approval" | "permit-unlimited" | "permit-long-lived" | "order-receives-nothing" | "order-offerer-mismatch" | "safe-delegatecall" | "safe-gas-refund" | "bitcoin-sighash-single" | "bitcoin-inscription-input" | "bitcoin-frozen-input" | "bitcoin-unusual-output" | "bitcoin-unconfirmed-output" | "stake-authority" | "blind-signing" | "contract-recipient" | "token-contract-recipient" | "token-recipient-empty" | "fee-limit-below-estimate" | "verify-mismatch" | "verify-threat" | "miniapp-unlisted" | "fiat24-internal-account" | "fiat24-card-pull" | "fiat24-unlimited-approval" | "fiat24-exact-out-unbounded" | "fiat24-payee-offchain" | "fiat24-account-move" | "fiat24-account-burn" | "qr-sign-in-unverified" | "name-unicode" | "name-mixed-script";
     readonly level: "warning" | "danger";
 };
 
@@ -1888,12 +1944,13 @@ type SendParams = {
     readonly account: AccountRef;
     readonly network: string;
     readonly to: string;
-    readonly amount: bigint | "max";
+    readonly amount: bigint;
     readonly token?: string;
-    readonly fee: EvmFee | SolanaFeeTier | BitcoinFee;
+    readonly fee: EvmFeeTier | SolanaFeeTier;
     readonly decimals?: number;
     readonly inputs?: ReadonlyArray<string>;
     readonly memo?: string;
+    readonly references?: ReadonlyArray<string>;
     readonly verify: SignParams["verify"];
 };
 
@@ -2068,7 +2125,6 @@ class SparkController extends Controller<SparkControllerState> {
     constructor(options: SparkControllerOptions);
     accountBalance(ref: SparkAccountRef): number | undefined;
     archivePayment(ref: SparkAccountRef, id: string): void;
-    availableSats(ref: SparkAccountRef): Promise<number>;
     claimDeposit(ref: SparkAccountRef, params: {
         readonly txid: string;
         readonly vout: number;
@@ -2090,8 +2146,6 @@ class SparkController extends Controller<SparkControllerState> {
         readonly items: ReadonlyArray<SparkActivity>;
         readonly nextOffset: number | undefined;
     }>;
-    holdsOpenSats(ref: SparkAccountRef): boolean;
-    holdsOpenToken(ref: SparkAccountRef, tokenIdentifier: string): boolean;
     // (undocumented)
     init(): Promise<void>;
     inspect(ref: SparkAccountRef): Promise<{
@@ -2212,7 +2266,6 @@ class SparkController extends Controller<SparkControllerState> {
         readonly feeSats: number;
     }>;
     tickUnilateralExits(ref: SparkAccountRef): Promise<void>;
-    tokenAmount(ref: SparkAccountRef, tokenIdentifier: string): Promise<bigint>;
     unilateralExitFeeRate(ref: SparkAccountRef, fee?: "slow" | "normal" | "fast"): Promise<number>;
     unilateralExitStep(ref: SparkAccountRef, leafId: string): Promise<{
         readonly kind: "broadcast";
@@ -2279,7 +2332,7 @@ type SparkDepositInput = {
     readonly method: "spark-deposit";
     readonly account: SparkAccountRef;
     readonly from: AccountRef;
-    readonly amountSats: number | "max";
+    readonly amountSats: number;
     readonly fee: PrepareParams["fee"];
     readonly inputs?: ReadonlyArray<string>;
 };
@@ -2569,8 +2622,7 @@ type TrackedTransaction = {
         readonly feeRate: number;
         readonly template: BitcoinAccountTemplate;
         readonly groupIndex: number;
-        readonly tier: FeeTier | "custom";
-        readonly sweep?: true;
+        readonly tier: "fast" | "normal" | "slow";
     };
     readonly submittedAt: number;
     readonly error: string | undefined;

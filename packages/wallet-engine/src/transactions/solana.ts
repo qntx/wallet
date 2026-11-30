@@ -382,7 +382,13 @@ export const prepareSolana = async (
     network,
     from,
     params.token === undefined
-      ? { kind: "sol", to, lamports: amount === "max" ? 0n : amount }
+      ? {
+          kind: "sol",
+          to,
+          lamports: amount === "max" ? 0n : amount,
+          ...(params.memo === undefined ? {} : { memo: params.memo }),
+          ...(params.references === undefined ? {} : { references: params.references }),
+        }
       : {
           kind: "spl",
           mint: params.token,
@@ -390,6 +396,8 @@ export const prepareSolana = async (
           amount: amount === "max" ? (splMax?.fullAmount ?? 0n) : amount,
           decimals: params.decimals ?? 0,
           ...(tokenProgram === undefined ? {} : { tokenProgram }),
+          ...(params.memo === undefined ? {} : { memo: params.memo }),
+          ...(params.references === undefined ? {} : { references: params.references }),
         },
   );
   const resolveSolMax =
@@ -430,15 +438,30 @@ export const prepareSolana = async (
         : solMax?.resolved !== undefined && feeReachesAmount(maxFee, solMax.resolved)
           ? ["fee-exceeds-amount"]
           : [],
-    intentOf: (request) =>
-      ext === undefined || params.token === undefined
-        ? decodeSolana(request, from)
+    intentOf: (request) => {
+      const decoded = decodeSolana(request, from);
+      /* The memo the host asked for must be exactly what the signer will show — a memo that
+         decoded as bytes, went missing or multiplied means the wire bytes are not the request. */
+      const memos = decoded.solana?.memos ?? [];
+      const memosMatch =
+        params.memo === undefined
+          ? memos.length === 0
+          : memos.length === 1 && memos[0]?.kind === "text" && memos[0].text === params.memo;
+      if (!memosMatch) {
+        throw new ChainError(
+          "invalid-request",
+          "the built transaction does not decode to the requested memo",
+        );
+      }
+      return ext === undefined || params.token === undefined
+        ? decoded
         : token2022Intent(
-            decodeSolana(request, from),
+            decoded,
             ext,
             params.token,
             amount === "max" ? (splMax?.fullAmount ?? 0n) : amount,
-          ),
+          );
+    },
   });
   if (amount !== "max") {
     return prepared;

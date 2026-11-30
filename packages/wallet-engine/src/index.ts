@@ -64,6 +64,7 @@ export type {
   PricesControllerOptions,
   PricesFailure,
   PricesState,
+  PriceHistory,
 } from "./prices/controller.ts";
 export type { Holding } from "./prices/holdings.ts";
 export { PRICE_STALE_MS } from "./prices/valuation.ts";
@@ -123,6 +124,7 @@ export type {
   DappOrigin,
   EvmSignInput,
   LightningInvoiceDisplay,
+  MiniAppOrigin,
   NostrDisplay,
   NostrSignInput,
   NostrSignResult,
@@ -158,7 +160,7 @@ export type {
   WeblnInvoiceResult,
   ZapInput,
 } from "./requests/controller.ts";
-export { dappUrl, walletConnectKey } from "./requests/types.ts";
+export { dappUrl, miniAppKey, walletConnectKey } from "./requests/types.ts";
 export type { AssetChange, SimulationOutcome } from "./requests/simulation.ts";
 export type {
   AccountRef,
@@ -200,6 +202,7 @@ export type { FeeModel, GasPricing, NetworkInfo } from "./networks/registry.ts";
 export type { Esplora } from "./chains/bitcoin.ts";
 export type { NameResolution } from "./names/index.ts";
 export type { LidoPosition, LidoWithdrawalRequest } from "./lido/index.ts";
+export type { DisplayYield } from "./yields/index.ts";
 export type { StakePosition, StakeValidator } from "./staking/index.ts";
 export type {
   JupiterInstruction,
@@ -233,7 +236,6 @@ export {
   checkCloudText,
 } from "./backup/port.ts";
 export type { CloudStore, CloudStoreErrorCode } from "./backup/port.ts";
-export { SparkController } from "./spark/controller.ts";
 export type {
   SparkAccountState,
   SparkClientFactory,
@@ -262,6 +264,14 @@ export type { MetaDoc, MetaDocGroup, MetaDocTree, MetaDocWallet } from "./meta/d
 export { PaymentError } from "./payments/errors.ts";
 export type { PaymentErrorCategory } from "./payments/errors.ts";
 export { parsePayment, resolvePayment } from "./payments/index.ts";
+export { buildPaymentUri } from "./payments/uri/build.ts";
+export { PaymentTransferError } from "./payments/transfer.ts";
+export type { TransferFinding } from "./payments/transfer.ts";
+export type {
+  PaymentTransferReason,
+  TransferOptions,
+  TransferPrefill,
+} from "./payments/transfer.ts";
 export type {
   PayParams,
   PreparedSparkAction,
@@ -274,13 +284,14 @@ export type {
   PaymentOption,
   PaymentParse,
   PaymentRequest,
+  PaymentUriSpec,
+  TransferRequest,
 } from "./payments/parse.ts";
 export type { ResolveOptions } from "./payments/resolve.ts";
 export type { SparkErrorCategory } from "./spark/errors.ts";
+export type { SparkModule, SparkModuleDeps } from "./spark/module.ts";
 export type { SparkPaymentKind, SparkPaymentRecord, SparkPaymentState } from "./spark/payments.ts";
-export { sparkStore } from "./spark/store.ts";
 export type { PaymentNote, SparkActivity } from "./spark/notes.ts";
-export { decodeExitChain, encodeExitChain } from "./spark/exit-chain-codec.ts";
 export { prepareZap } from "./payments/zap.ts";
 export type {
   PrepareZapContext,

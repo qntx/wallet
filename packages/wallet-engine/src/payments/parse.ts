@@ -1,14 +1,16 @@
 import { bytesToHex } from "@noble/hashes/utils.js";
+import { Address } from "@scure/btc-signer";
 
-import {
-  bitcoinAddressScript,
-  decodeBolt11,
-  decodeSparkAddress,
-  parseSparkInvoice,
-} from "@qntx/spark";
+import { decodeBolt11, decodeSparkAddress, parseSparkInvoice } from "@qntx/spark";
 import type { SparkNetwork } from "@qntx/spark";
 import type { LnurlPayRequest, LnurlWithdrawRequest } from "@qntx/spark/lnurl";
 import { decodeLnurl, lightningAddressUrl } from "@qntx/spark/lnurl";
+import { BITCOIN_NETWORKS, bitcoinNetwork } from "@qntx/wallet-chains/bitcoin";
+
+import { eip681Parse } from "./uri/eip681.ts";
+import { solanaPayParse } from "./uri/solana-pay.ts";
+import { tronParse } from "./uri/tron.ts";
+import type { TransferRequest } from "./uri/types.ts";
 
 export type PaymentOption =
   | { readonly kind: "spark"; readonly address: string }
@@ -29,13 +31,20 @@ export type PaymentOption =
     }
   | { readonly kind: "lnurl-pay"; readonly request: LnurlPayRequest; readonly address?: string }
   | { readonly kind: "lnurl-withdraw"; readonly request: LnurlWithdrawRequest }
-  | { readonly kind: "bitcoin"; readonly address: string };
+  | {
+      readonly kind: "bitcoin";
+      readonly address: string;
+      /** The CAIP-2 bitcoin network the address validated against. */
+      readonly network: string;
+    };
 
 export type PaymentRequest = {
   readonly options: ReadonlyArray<PaymentOption>;
   readonly amountSats?: number;
   readonly label?: string;
   readonly message?: string;
+  /** The BIP-21 on-chain leg as a transfer pre-fill, whenever the URI carries an address. */
+  readonly onchain?: TransferRequest;
 };
 
 export type PaymentParse =
@@ -45,6 +54,7 @@ export type PaymentParse =
       readonly uri: string;
     }
   | { readonly kind: "request"; readonly request: PaymentRequest }
+  | { readonly kind: "transfer"; readonly transfer: TransferRequest }
   | { readonly kind: "lnurl"; readonly url: string; readonly address?: string }
   | {
       readonly kind: "unsupported";
@@ -53,7 +63,12 @@ export type PaymentParse =
         | "silent-payment"
         | "lnurl-auth"
         | "spark-token-invoice"
-        | "nostr-wallet-connect";
+        | "nostr-wallet-connect"
+        | "lightning"
+        | "spark"
+        | "lnurl"
+        | "solana-transaction-request"
+        | "ethereum-call";
     }
   | {
       readonly kind: "invalid";
@@ -61,8 +76,13 @@ export type PaymentParse =
     }
   | { readonly kind: "unrecognized" };
 
+export type { PaymentUriSpec, TransferRequest } from "./uri/types.ts";
+
 export type ParseOptions = {
-  readonly network: SparkNetwork;
+  /** The engine's Spark network; absent → lightning, spark and lnurl inputs are unsupported. */
+  readonly spark?: SparkNetwork;
+  /** The CAIP-2 bitcoin network a bare or BIP-21 address must belong to. */
+  readonly bitcoin: string;
   readonly now: number;
 };
 
@@ -103,7 +123,8 @@ type Bolt11Fields = {
  */
 function bolt11Fields(
   text: string,
-  options: ParseOptions,
+  network_: SparkNetwork,
+  now: number,
 ): Bolt11Fields | "network" | "expired" | "malformed" | undefined {
   let decoded;
   try {
@@ -120,11 +141,11 @@ function bolt11Fields(
   if (network === undefined) {
     return "network";
   }
-  if (network !== options.network) {
+  if (network !== network_) {
     return "network";
   }
   const expiresAt = (decoded.timestamp + decoded.expirySeconds) * 1000;
-  if (expiresAt <= options.now + BOLT11_EXPIRY_GRACE_MS) {
+  if (expiresAt <= now + BOLT11_EXPIRY_GRACE_MS) {
     return "expired";
   }
   return {
@@ -140,7 +161,8 @@ function bolt11Fields(
 /** Spark address or sats/token invoice → options. `null` means not a spark input. */
 function sparkOptions(
   text: string,
-  options: ParseOptions,
+  network: SparkNetwork,
+  now: number,
 ): PaymentOption[] | "network" | "expired" | "malformed" | "token" | undefined {
   let decoded;
   try {
@@ -148,7 +170,7 @@ function sparkOptions(
   } catch {
     return undefined;
   }
-  if (decoded.network !== options.network) {
+  if (decoded.network !== network) {
     return "network";
   }
   if (decoded.invoice === undefined) {
@@ -156,7 +178,7 @@ function sparkOptions(
   }
   // Expiry lives in the unsigned fields — check it before validating the signature so an
   // expired invoice reports `expired` rather than `malformed`.
-  if (decoded.invoice.expiresAt !== undefined && decoded.invoice.expiresAt <= options.now) {
+  if (decoded.invoice.expiresAt !== undefined && decoded.invoice.expiresAt <= now) {
     return "expired";
   }
   if (decoded.invoice.payment?.type === "tokens") {
@@ -164,7 +186,7 @@ function sparkOptions(
   }
   let parsed;
   try {
-    parsed = parseSparkInvoice(text, { network: options.network, now: options.now });
+    parsed = parseSparkInvoice(text, { network, now });
   } catch {
     return "malformed";
   }
@@ -182,23 +204,39 @@ function sparkOptions(
   ];
 }
 
-/** Does `address` decode under the other network? Used only to classify a rejection. */
-function decodesOnOtherNetwork(address: string, options: ParseOptions): boolean {
+/**
+ * Bech32/bech32m addresses are lowercase in the canonical form — a QR alphanumeric uppercase
+ * `BITCOIN:BC1Q…` downcases; base58 addresses never match the HRP prefix and pass through.
+ */
+function canonicalBitcoinAddress(address: string): string {
+  return /^(bc1|tb1|bcrt1)/i.test(address) ? address.toLowerCase() : address;
+}
+
+/** Does `address` decode under the CAIP-2 bitcoin network's parameters? */
+function decodesOnBitcoinNetwork(address: string, caip2: string): boolean {
   try {
-    bitcoinAddressScript(address, options.network === "mainnet" ? "regtest" : "mainnet");
+    Address(bitcoinNetwork(caip2).params).decode(address);
     return true;
   } catch {
     return false;
   }
 }
 
+/** Does `address` decode under another known bitcoin network? Used only to classify a rejection. */
+function decodesOnOtherNetwork(address: string, caip2: string): boolean {
+  return Object.keys(BITCOIN_NETWORKS).some(
+    (other) => other !== caip2 && decodesOnBitcoinNetwork(address, other),
+  );
+}
+
 /** BIP-21 URI → request. Only the `spark=` and `lightning=` payment methods are supported. */
 function bip21Parse(text: string, options: ParseOptions): PaymentParse {
   const q = text.indexOf("?");
-  const address = text.slice("bitcoin:".length, q === -1 ? undefined : q);
+  const address = canonicalBitcoinAddress(text.slice("bitcoin:".length, q === -1 ? undefined : q));
   const params = new Map<string, string>();
-  if (q !== -1) {
-    for (const pair of text.slice(q + 1).split("&")) {
+  const queryText = q === -1 ? "" : text.slice(q + 1);
+  if (queryText.length > 0) {
+    for (const pair of queryText.split("&")) {
       const eq = pair.indexOf("=");
       if (eq === -1) {
         return invalid("malformed");
@@ -222,9 +260,11 @@ function bip21Parse(text: string, options: ParseOptions): PaymentParse {
   }
   const options_: PaymentOption[] = [];
   let declaredSats: number | undefined;
-  const spark = params.get("spark");
-  if (spark !== undefined) {
-    const parsed = sparkOptions(spark, options);
+  // Without a Spark module the lightning= and spark= payment methods are ignored entirely —
+  // the on-chain leg is still validated below.
+  const sparkParam = options.spark === undefined ? undefined : params.get("spark");
+  if (sparkParam !== undefined && options.spark !== undefined) {
+    const parsed = sparkOptions(sparkParam, options.spark, options.now);
     if (parsed === undefined || parsed === "malformed") {
       return invalid("malformed");
     }
@@ -243,9 +283,9 @@ function bip21Parse(text: string, options: ParseOptions): PaymentParse {
       declaredSats = sats;
     }
   }
-  const lightning = params.get("lightning");
-  if (lightning !== undefined) {
-    const parsed = bolt11Fields(lightning, options);
+  const lightning = options.spark === undefined ? undefined : params.get("lightning");
+  if (lightning !== undefined && options.spark !== undefined) {
+    const parsed = bolt11Fields(lightning, options.spark, options.now);
     if (parsed === undefined || parsed === "malformed") {
       return invalid("malformed");
     }
@@ -267,13 +307,12 @@ function bip21Parse(text: string, options: ParseOptions): PaymentParse {
       declaredSats = parsed.amountSats;
     }
   }
-  if (address.length > 0) {
-    try {
-      bitcoinAddressScript(address, options.network);
-    } catch {
-      return invalid(decodesOnOtherNetwork(address, options) ? "network" : "malformed");
+  const hasAddress = address.length > 0;
+  if (hasAddress) {
+    if (!decodesOnBitcoinNetwork(address, options.bitcoin)) {
+      return invalid(decodesOnOtherNetwork(address, options.bitcoin) ? "network" : "malformed");
     }
-    options_.push({ kind: "bitcoin", address });
+    options_.push({ kind: "bitcoin", address, network: options.bitcoin });
   }
   const declaredAmount = params.get("amount");
   if (declaredAmount !== undefined) {
@@ -285,6 +324,42 @@ function bip21Parse(text: string, options: ParseOptions): PaymentParse {
       return invalid("amount-mismatch");
     }
     declaredSats = sats;
+  }
+  const label = params.get("label");
+  const message = params.get("message");
+  const onchain: TransferRequest | undefined = hasAddress
+    ? {
+        format: "bip21",
+        family: "bitcoin",
+        network: options.bitcoin,
+        to: address,
+        asset: { kind: "native" },
+        ...(declaredSats === undefined
+          ? {}
+          : { amount: { kind: "base", value: BigInt(declaredSats) } }),
+        ...(label === undefined ? {} : { label }),
+        ...(message === undefined ? {} : { message }),
+      }
+    : undefined;
+  if (options.spark === undefined) {
+    // No Spark module: the on-chain leg is the payment; lightning= and spark= alone have no
+    // rail to pay on.
+    if (onchain !== undefined) {
+      return { kind: "transfer", transfer: onchain };
+    }
+    if (params.has("lightning")) {
+      return { kind: "unsupported", format: "lightning" };
+    }
+    if (params.has("spark")) {
+      return { kind: "unsupported", format: "spark" };
+    }
+    if (params.has("lno")) {
+      return { kind: "unsupported", format: "bolt12" };
+    }
+    if (params.has("sp")) {
+      return { kind: "unsupported", format: "silent-payment" };
+    }
+    return invalid("malformed");
   }
   if (options_.length === 0) {
     if (params.has("lno")) {
@@ -300,8 +375,9 @@ function bip21Parse(text: string, options: ParseOptions): PaymentParse {
     request: {
       options: options_,
       ...(declaredSats === undefined ? {} : { amountSats: declaredSats }),
-      ...(params.get("label") === undefined ? {} : { label: params.get("label") ?? "" }),
-      ...(params.get("message") === undefined ? {} : { message: params.get("message") ?? "" }),
+      ...(label === undefined ? {} : { label }),
+      ...(message === undefined ? {} : { message }),
+      ...(onchain === undefined ? {} : { onchain }),
     },
   };
 }
@@ -324,37 +400,73 @@ export function parsePayment(input: string, options: ParseOptions): PaymentParse
     if (/^bitcoin:/i.test(stripped)) {
       return bip21Parse(`bitcoin:${stripped.slice(stripped.indexOf(":") + 1)}`, options);
     }
-    const bolt11 = bolt11Fields(stripped, options);
-    if (bolt11 === "network" || bolt11 === "expired" || bolt11 === "malformed") {
-      return invalid(bolt11);
+    if (/^ethereum:/i.test(stripped)) {
+      if (stripped.length > 2048) {
+        return invalid("malformed");
+      }
+      return eip681Parse(stripped.slice(stripped.indexOf(":") + 1));
     }
-    if (bolt11 !== undefined) {
-      const option: PaymentOption = {
-        kind: "lightning",
-        invoice: stripped,
-        ...(bolt11.amountSats === undefined ? {} : { amountSats: bolt11.amountSats }),
-        paymentHash: bolt11.paymentHash,
-        ...(bolt11.description === undefined ? {} : { description: bolt11.description }),
-        expiresAt: bolt11.expiresAt,
-      };
-      return {
-        kind: "request",
-        request: {
-          options: [option],
+    if (/^solana:/i.test(stripped)) {
+      if (stripped.length > 2048) {
+        return invalid("malformed");
+      }
+      return solanaPayParse(stripped.slice(stripped.indexOf(":") + 1));
+    }
+    if (/^tron:/i.test(stripped)) {
+      if (stripped.length > 2048) {
+        return invalid("malformed");
+      }
+      return tronParse(stripped.slice(stripped.indexOf(":") + 1));
+    }
+    if (options.spark === undefined) {
+      // No Spark module: lightning, spark and lnurl inputs classify as unsupported — detection
+      // only, nothing is validated against a network and nothing is fetched.
+      try {
+        decodeBolt11(stripped);
+        return { kind: "unsupported", format: "lightning" };
+      } catch {
+        // not a bolt11 invoice
+      }
+      try {
+        decodeSparkAddress(stripped);
+        return { kind: "unsupported", format: "spark" };
+      } catch {
+        // not a spark address or invoice
+      }
+    } else {
+      const bolt11 = bolt11Fields(stripped, options.spark, options.now);
+      if (bolt11 === "network" || bolt11 === "expired" || bolt11 === "malformed") {
+        return invalid(bolt11);
+      }
+      if (bolt11 !== undefined) {
+        const option: PaymentOption = {
+          kind: "lightning",
+          invoice: stripped,
           ...(bolt11.amountSats === undefined ? {} : { amountSats: bolt11.amountSats }),
-        },
-      };
+          paymentHash: bolt11.paymentHash,
+          ...(bolt11.description === undefined ? {} : { description: bolt11.description }),
+          expiresAt: bolt11.expiresAt,
+        };
+        return {
+          kind: "request",
+          request: {
+            options: [option],
+            ...(bolt11.amountSats === undefined ? {} : { amountSats: bolt11.amountSats }),
+          },
+        };
+      }
+      const spark = sparkOptions(stripped, options.spark, options.now);
+      if (spark === "token") {
+        return { kind: "unsupported", format: "spark-token-invoice" };
+      }
+      if (spark === "network" || spark === "expired" || spark === "malformed") {
+        return invalid(spark);
+      }
+      if (spark !== undefined) {
+        return { kind: "request", request: { options: spark } };
+      }
     }
-    const spark = sparkOptions(stripped, options);
-    if (spark === "token") {
-      return { kind: "unsupported", format: "spark-token-invoice" };
-    }
-    if (spark === "network" || spark === "expired" || spark === "malformed") {
-      return invalid(spark);
-    }
-    if (spark !== undefined) {
-      return { kind: "request", request: { options: spark } };
-    }
+    const lnurlUnsupported = options.spark === undefined;
     if (/^(lnurlp|lnurlw):/i.test(stripped)) {
       const rest = stripped.slice(stripped.indexOf("://") + 3);
       const host = rest.split(/[/?#]/, 1)[0] ?? "";
@@ -362,13 +474,15 @@ export function parsePayment(input: string, options: ParseOptions): PaymentParse
       if (new URL(url).searchParams.get("tag") === "login") {
         return { kind: "unsupported", format: "lnurl-auth" };
       }
-      return { kind: "lnurl", url };
+      return lnurlUnsupported ? { kind: "unsupported", format: "lnurl" } : { kind: "lnurl", url };
     }
     if (/^keyauth:/i.test(stripped)) {
       return { kind: "unsupported", format: "lnurl-auth" };
     }
     if (!stripped.includes(":") && stripped.includes("@")) {
-      return { kind: "lnurl", url: lightningAddressUrl(stripped), address: stripped };
+      return lnurlUnsupported
+        ? { kind: "unsupported", format: "lnurl" }
+        : { kind: "lnurl", url: lightningAddressUrl(stripped), address: stripped };
     }
     // BOLT12 offer: bech32 charset, anchored — a lightning address like lnolan@x must not match.
     if (/^lno1[02-9ac-hj-np-z]+$/i.test(stripped)) {
@@ -379,17 +493,32 @@ export function parsePayment(input: string, options: ParseOptions): PaymentParse
       if (new URL(url).searchParams.get("tag") === "login") {
         return { kind: "unsupported", format: "lnurl-auth" };
       }
-      return { kind: "lnurl", url };
+      return lnurlUnsupported ? { kind: "unsupported", format: "lnurl" } : { kind: "lnurl", url };
     } catch {
       // not a bech32 LNURL
     }
-    try {
-      bitcoinAddressScript(stripped, options.network);
-      return { kind: "request", request: { options: [{ kind: "bitcoin", address: stripped }] } };
-    } catch {
-      if (decodesOnOtherNetwork(stripped, options)) {
-        return invalid("network");
+    const canonical = canonicalBitcoinAddress(stripped);
+    if (decodesOnBitcoinNetwork(canonical, options.bitcoin)) {
+      const onchain: TransferRequest = {
+        format: "bip21",
+        family: "bitcoin",
+        network: options.bitcoin,
+        to: canonical,
+        asset: { kind: "native" },
+      };
+      if (options.spark === undefined) {
+        return { kind: "transfer", transfer: onchain };
       }
+      return {
+        kind: "request",
+        request: {
+          options: [{ kind: "bitcoin", address: canonical, network: options.bitcoin }],
+          onchain,
+        },
+      };
+    }
+    if (decodesOnOtherNetwork(canonical, options.bitcoin)) {
+      return invalid("network");
     }
     return { kind: "unrecognized" };
   } catch {

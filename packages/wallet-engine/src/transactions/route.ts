@@ -262,8 +262,13 @@ export type SendParams = {
    * selection. Naming an inscription-protected output opts into spending it.
    */
   readonly inputs?: ReadonlyArray<string>;
-  /** TRON only — the `raw_data.data` memo; refused on every other family. */
+  /** TRON (`raw_data.data`) and Solana (SPL Memo) only; refused on every other family. */
   readonly memo?: string;
+  /**
+   * Solana Pay only — 1 to 8 distinct reference addresses appended to the transfer as read-only
+   * non-signer accounts; refused on every other family.
+   */
+  readonly references?: ReadonlyArray<string>;
   readonly verify: SignParams["verify"];
 };
 

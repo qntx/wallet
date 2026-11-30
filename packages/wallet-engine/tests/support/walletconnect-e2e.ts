@@ -1,11 +1,3 @@
-/* oxlint-disable typescript/require-await -- the storage contract is async; the memory double is synchronous */
-/**
- * Shared rig for the gated WalletConnect e2e (tests/walletconnect-e2e.test.ts): a real Node-kernel
- * engine plus the wallet-side `createWalletConnectClient` handles on one side and a real
- * `@walletconnect/sign-client` dApp on the other — over the real Reown relay, never the in-process
- * relay stub (tests/support/walletconnect-relay.ts must stay out of this file). Chain RPC is the
- * only canned part: eip155:1 is served by a local anvil, every other network by a static table.
- */
 import { execFile, execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -43,6 +35,15 @@ import { createWalletEngine } from "../../src/engine.ts";
 import type { WalletEngine } from "../../src/engine.ts";
 import type { PendingRequest } from "../../src/index.ts";
 import { walletConnectKey } from "../../src/requests/types.ts";
+/* oxlint-disable typescript/require-await -- the storage contract is async; the memory double is synchronous */
+/**
+ * Shared rig for the gated WalletConnect e2e (tests/walletconnect-e2e.test.ts): a real Node-kernel
+ * engine plus the wallet-side `createWalletConnectClient` handles on one side and a real
+ * `@walletconnect/sign-client` dApp on the other — over the real Reown relay, never the in-process
+ * relay stub (tests/support/walletconnect-relay.ts must stay out of this file). Chain RPC is the
+ * only canned part: eip155:1 is served by a local anvil, every other network by a static table.
+ */
+import { createSparkModule } from "../../src/spark/module.ts";
 import { createMemoryEngineStore, createMemoryPublicStore } from "../../src/store/memory.ts";
 import type { EngineStore } from "../../src/store/port.ts";
 import type {
@@ -446,11 +447,13 @@ export async function rig(anvilUrl: string): Promise<Rig> {
     setTimer,
     publicStore: createMemoryPublicStore(),
     verifyEvent,
-    weblnAlias: "test",
-    lightningMaxFee: () => 0,
-    depositMaxFee: () => 5000,
     wallet,
-    sparkNetwork: "regtest",
+    spark: createSparkModule({
+      network: "regtest",
+      depositMaxFee: () => 5000,
+      lightningMaxFee: () => 0,
+      weblnAlias: "test",
+    }),
     fetch: fetchImpl(world),
     random: (n) => randomBytes(n),
     now: () => Date.now(),

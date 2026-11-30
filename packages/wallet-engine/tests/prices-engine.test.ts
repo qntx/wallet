@@ -1,8 +1,3 @@
-/**
- * Fiat prices end to end over a REAL Node kernel: a mainnet balance read goes through the host RPC
- * (the gateway serves no networks), the balance update triggers a `POST /v1/prices/:family` the
- * fake gateway answers, and `portfolio.group` values the group exactly. Lock clears the quotes.
- */
 import { randomBytes } from "node:crypto";
 
 import { decodeFunctionData, encodeAbiParameters, encodeFunctionResult } from "viem";
@@ -25,6 +20,12 @@ import {
   pricesPath,
 } from "../src/gateway/contract/index.ts";
 import type { PricesRequest } from "../src/gateway/contract/index.ts";
+/**
+ * Fiat prices end to end over a REAL Node kernel: a mainnet balance read goes through the host RPC
+ * (the gateway serves no networks), the balance update triggers a `POST /v1/prices/:family` the
+ * fake gateway answers, and `portfolio.group` values the group exactly. Lock clears the quotes.
+ */
+import { createSparkModule } from "../src/spark/module.ts";
 import { createMemoryEngineStore, createMemoryPublicStore } from "../src/store/memory.ts";
 
 const KERNEL_URL = new URL("../../wallet-worker/dist/kernel.node.js", import.meta.url);
@@ -168,11 +169,13 @@ async function rig() {
   const engine = createWalletEngine({
     publicStore: createMemoryPublicStore(),
     verifyEvent,
-    weblnAlias: "test",
-    lightningMaxFee: () => 0,
-    depositMaxFee: () => 5000,
     wallet,
-    sparkNetwork: "regtest",
+    spark: createSparkModule({
+      network: "regtest",
+      depositMaxFee: () => 5000,
+      lightningMaxFee: () => 0,
+      weblnAlias: "test",
+    }),
     fetch: w.fetch,
     random: (n) => randomBytes(n),
     now: () => Date.now(),

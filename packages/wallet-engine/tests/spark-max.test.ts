@@ -10,6 +10,7 @@ import type { SparkController } from "../src/spark/controller.ts";
 const REF: SparkAccountRef = { walletId: "w", groupIndex: 0, network: "regtest" };
 const SPARK_ADDR = "spark1pgssxqz4z8aeym5n7h2d0t4x9a4k5wd0hll4kh3w4c9wzmt9gnyrsvgj2ajxhh";
 const BTC_ADDR = "bcrt1p6rxklt0fj70uncxvx57cup4z9apavkw0p8y0jzvrf6qydr62l9nqd94jkz";
+const REGTEST_L1 = "bip122:0f9188f13cb7b2c71f2a335e3a4fc328";
 const TOKEN = "btknrt1qqq0x8k7v4";
 
 function rig(opts: { balance?: number; token?: bigint; exitFee?: number } = {}) {
@@ -122,7 +123,7 @@ describe("spark max payments", () => {
     const f = rig({ balance: 50_000, exitFee: 300 });
     const action = await preparePay(f.ctx, {
       account: REF,
-      option: { kind: "bitcoin", address: BTC_ADDR },
+      option: { kind: "bitcoin", address: BTC_ADDR, network: REGTEST_L1 },
       amountSats: "max",
       maxFeeSats: 500,
     });
@@ -137,7 +138,7 @@ describe("spark max payments", () => {
     await expect(
       preparePay(f.ctx, {
         account: REF,
-        option: { kind: "bitcoin", address: BTC_ADDR },
+        option: { kind: "bitcoin", address: BTC_ADDR, network: REGTEST_L1 },
         amountSats: "max",
         maxFeeSats: 500,
       }),
@@ -149,7 +150,7 @@ describe("spark max payments", () => {
     await expect(
       preparePay(f.ctx, {
         account: REF,
-        option: { kind: "bitcoin", address: BTC_ADDR },
+        option: { kind: "bitcoin", address: BTC_ADDR, network: REGTEST_L1 },
         amountSats: "max",
         maxFeeSats: 500,
       }),

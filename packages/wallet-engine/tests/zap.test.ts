@@ -8,9 +8,9 @@ import { encodeLnurl } from "@qntx/spark/lnurl";
 
 import { prepareZap, prepareZapAction } from "../src/payments/zap.ts";
 import type { PreparedZap, PrepareZapParams } from "../src/payments/zap.ts";
-import { sparkTransferId } from "../src/spark/controller.ts";
 import type { SparkController } from "../src/spark/controller.ts";
 import { SparkControllerError } from "../src/spark/errors.ts";
+import { sparkTransferId } from "../src/spark/keys.ts";
 import { encodeTestBolt11 } from "./support/bolt11.ts";
 
 const PAY_BODY = {

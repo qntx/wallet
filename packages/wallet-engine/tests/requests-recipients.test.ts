@@ -817,6 +817,7 @@ const INTENT_SLOTS = {
   staking: "recipient",
   bridge: "recipient",
   hyperliquidDeposit: "recipient",
+  polymarket: "recipient",
   fiat24: "none",
   warnings: "none",
   message: "recipient",
@@ -826,6 +827,7 @@ const INTENT_SLOTS = {
   contract: "none",
   programs: "none",
   programAuthority: "none",
+  solana: "none",
   tron: "recipient",
   blind: "none",
 } satisfies Record<keyof DisplayIntent, Slot>;
@@ -1135,6 +1137,17 @@ const INTENT_FIXTURES: Record<RecipientSlots<typeof INTENT_SLOTS>, SlotFixture> 
     build: (to) => ({
       ...baseIntent("evm", SEPOLIA),
       hyperliquidDeposit: { recipient: to, dex: "perps", maxFee: AMT },
+    }),
+  },
+  polymarket: {
+    build: (to) => ({
+      ...baseIntent("evm", SEPOLIA),
+      polymarket: {
+        kind: "wrap",
+        receive: { ...AMT, decimals: 6, symbol: "pUSD" },
+        to,
+        recipient: "other",
+      },
     }),
   },
   staking: {
@@ -1576,7 +1589,11 @@ describe("spark displays are assessed on their receiver's family", () => {
       method: "pay",
       origin: ORIGIN,
       account: SPARK_ACCOUNT,
-      option: { kind: "bitcoin", address: BTC_LOOKALIKE },
+      option: {
+        kind: "bitcoin",
+        address: BTC_LOOKALIKE,
+        network: "bip122:0f9188f13cb7b2c71f2a335e3a4fc328",
+      },
       amountSats: 10_000,
       maxFeeSats: 50,
     });

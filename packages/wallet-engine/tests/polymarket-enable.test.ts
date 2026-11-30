@@ -352,9 +352,24 @@ const pmWorld = async (
     polyCode: pmChainCode((a, t) => feed.deployed?.(a, t) ?? false, SIGNER),
     ...(options.openStore === undefined ? {} : { openStore: options.openStore }),
   });
+  /* The batch nonce and funding balances are chain facts now (design invariant 4) — the
+     relayer's `/nonce` answer is never read; `feed.nonce` drives the chain `nonce()` answer so the
+     tests' existing feed values keep their meaning. */
+  w.poly.call = (_to, data) => {
+    if (data.startsWith("0xaffed0e0")) {
+      return `0x${BigInt(feed.nonce ?? "0")
+        .toString(16)
+        .padStart(64, "0")}`;
+    }
+    if (data.startsWith("0x70a08231")) {
+      return `0x${1_000_000_000_000n.toString(16).padStart(64, "0")}`;
+    }
+    return undefined;
+  };
   /* No `{...w}` — the world's `provider` getter throws for hyperliquid-less worlds. */
   return {
     wallet: w.wallet,
+    poly: w.poly,
     walletId: w.walletId,
     pm: w.pm,
     apps: w.apps,
@@ -1233,9 +1248,14 @@ describe("app-sourced request origins", () => {
     await placed.outcome;
 
     /* The deposit is a described pUSD send; the withdraw a relayer Batch — both app-stamped. */
-    const deposit = await pm.fund.deposit(w.group, { amount: 2_500_000n, fee: "normal" });
-    expect(w.requests.getState().requests[deposit.requestId]?.origin).toStrictEqual(PM_ORIGIN);
-    void deposit.outcome.catch(() => undefined);
+    const deposited = await pm.fund.deposit(w.group, { amount: 2_500_000n, fee: "normal" });
+    if (deposited.kind !== "deposit") {
+      throw new Error("expected a direct deposit");
+    }
+    expect(w.requests.getState().requests[deposited.deposit.requestId]?.origin).toStrictEqual(
+      PM_ORIGIN,
+    );
+    void deposited.deposit.outcome.catch(() => undefined);
 
     const withdraw = await pm.fund.withdraw(w.group, { amount: 3_000_000n });
     expect(w.requests.getState().requests[withdraw.requestId]?.origin).toStrictEqual(PM_ORIGIN);

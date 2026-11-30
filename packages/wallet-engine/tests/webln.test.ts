@@ -61,17 +61,19 @@ function rig(options: {
       },
       outcome: async () => Promise.resolve(options.prepareResult as never),
     },
-    spark: {
-      accountBalance: () => options.balance,
-      paymentStatus: async () =>
-        options.paymentStatus === undefined
-          ? Promise.resolve({ outcome: "pending" } as LightningSendStatus)
-          : options.paymentStatus(),
+    lightning: {
+      spark: {
+        accountBalance: () => options.balance,
+        paymentStatus: async () =>
+          options.paymentStatus === undefined
+            ? Promise.resolve({ outcome: "pending" } as LightningSendStatus)
+            : options.paymentStatus(),
+      },
+      network: REF.network,
+      alias: "qntx",
+      maxFee: () => 10,
     },
-    sparkNetwork: REF.network,
     now: options.now ?? (() => 0),
-    alias: "qntx",
-    lightningMaxFee: () => 10,
     sleep: async (ms) => {
       sleeps.push(ms);
       await Promise.resolve();
