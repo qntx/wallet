@@ -126,6 +126,19 @@ const DERIVATIONS: Readonly<Record<string, Derivation>> = {
     bills: false,
     rate: [{ units: 1, seconds: 0.25 }],
   },
+  flashbots: {
+    evidence: "https://docs.flashbots.net/flashbots-protect/ratelimiting",
+    limit: 600,
+    windowSeconds: 300,
+    bills: false,
+    rate: [{ units: 54, seconds: 30 }],
+  },
+  // POLICY row: MEV Blocker publishes no limit.
+  mevblocker: {
+    evidence: "https://docs.mevblocker.io/reference/api/transaction-endpoints",
+    bills: false,
+    rate: [{ units: 54, seconds: 30 }],
+  },
   // POLICY rows: no published limit, literal equality only.
   defillama: {
     evidence: "https://docs.llama.fi/pro-api",
