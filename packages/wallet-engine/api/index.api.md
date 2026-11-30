@@ -738,6 +738,10 @@ export class BlindSigningDisabledError extends Error {
 }
 
 // @public
+type BroadcastChannel_2 = "private" | "public";
+export { BroadcastChannel_2 as BroadcastChannel }
+
+// @public
 export type BrowserOrigin = {
     readonly kind: "browser";
     readonly origin: string;
@@ -753,8 +757,13 @@ type ChainApis = Omit<ReturnType<typeof chains>, "sign"> & {
     }) => ReturnType<ChainsApi["sign"]>;
 };
 
+// @public (undocumented)
+export type ChainRequestInput = ChainRequestInputBase & {
+    readonly broadcast?: BroadcastChannel_2;
+};
+
 // @public
-export type ChainRequestInput = ({
+type ChainRequestInputBase = ({
     readonly method: "send";
     readonly origin?: DappOrigin;
 } & PrepareParams) | {
@@ -1251,6 +1260,7 @@ export type EngineOptions = {
     readonly gateway?: {
         readonly url: string;
     };
+    readonly defaultBroadcast?: () => BroadcastChannel_2;
     readonly allowLocalhostOrigins?: boolean;
     readonly setTimer?: (ms: number, fn: () => void) => () => void;
     readonly metaSync?: MetaSyncConfig;
@@ -1316,6 +1326,7 @@ export type EvmSignInput = {
     readonly network: string;
     readonly request: SignRequest;
     readonly nonce?: number;
+    readonly broadcast?: BroadcastChannel_2;
 };
 
 // @public
@@ -1723,6 +1734,7 @@ export class NetworkController extends Controller<NetworkControllerState> {
     lock(): void;
     pinnedSolanaRpc(network: string): PinnedSolanaRpc;
     pinnedTronApi(network: string, until?: () => number): PinnedTronApi;
+    privateRelay(network: string): PrivateRelay | undefined;
     solanaRpc(network: string): SolanaRpc;
     tronApi(network: string): TronApi;
 }
@@ -2123,6 +2135,7 @@ type Options = {
     readonly setTimer: (ms: number, fn: () => unknown) => () => void;
     readonly now: () => number;
     readonly logger: EngineLogger;
+    readonly defaultBroadcast?: () => BroadcastChannel_2;
     readonly pollMs?: number;
     readonly chains: ReturnType<typeof chains>;
     readonly isWalletIncomplete?: (walletId: string) => boolean;
@@ -2352,6 +2365,7 @@ export type PendingRequest = {
     readonly simulatedAt?: number;
     readonly createdAt: number;
     readonly expiresAt: number;
+    readonly broadcast?: BroadcastChannel_2;
     readonly target?: string;
     readonly txId?: string;
     readonly error?: string;
@@ -2443,6 +2457,7 @@ type PreparedRequest = {
     readonly signer?: string;
     readonly checks: ReadonlyArray<RequestCheckCode>;
     readonly risk?: ReadonlyArray<RiskFinding>;
+    readonly broadcast?: BroadcastChannel_2;
     readonly tronFee?: TronFeeQuote;
     readonly changeAddress?: string;
     readonly simulation?: SimulationOutcome;
@@ -2585,6 +2600,27 @@ export type PriceView = {
 };
 
 // @public
+export class PrivateBroadcastUnavailableError extends Error {
+    constructor(network: string);
+    // (undocumented)
+    readonly network: string;
+}
+
+// @public
+export class PrivateBroadcastUndeliveredError extends Error {
+    constructor(cause: unknown);
+}
+
+// @public (undocumented)
+type PrivateRelay = {
+    readonly send: (raw: string) => Promise<{
+        readonly hash: string;
+        readonly relay: string;
+    }>;
+    readonly status: (hash: string, relay?: string) => Promise<RelayStatus>;
+};
+
+// @public
 export class ProviderError extends Error {
     constructor(code: number, message: string);
     // (undocumented)
@@ -2633,6 +2669,12 @@ export const readJson: (bytes: Uint8Array) => unknown;
 
 // @public
 export type ReadonlyStore<S> = Pick<StoreApi<S>, "getState" | "getInitialState" | "subscribe">;
+
+// @public (undocumented)
+const RELAY_STATUSES: readonly ["pending", "included", "failed", "cancelled", "unknown"];
+
+// @public (undocumented)
+type RelayStatus = (typeof RELAY_STATUSES)[number];
 
 // @public
 export const REQUEST_TTL_MS: number;
@@ -2798,6 +2840,7 @@ export type SendParams = {
     readonly decimals?: number;
     readonly inputs?: ReadonlyArray<string>;
     readonly memo?: string;
+    readonly broadcast?: BroadcastChannel_2;
     readonly references?: ReadonlyArray<string>;
     readonly verify: SignParams["verify"];
 };
@@ -3681,6 +3724,10 @@ export type TrackedTransaction = {
         readonly from: string;
         readonly dappSignature?: string;
     };
+    readonly private?: {
+        readonly status: "offered" | "undelivered" | "expired";
+        readonly relay?: string;
+    };
     readonly replaces?: string;
     readonly parentId?: string;
     readonly sparkDeposit?: SparkDepositTag;
@@ -3747,6 +3794,7 @@ export class TransactionController extends Controller<TransactionControllerState
     }, requestId: string): Promise<PreparedRequest>;
     prepareDapp(account: AccountRef, request: SignRequest, options?: {
         readonly nonce?: number;
+        readonly broadcast?: BroadcastChannel_2;
     }): Promise<PreparedRequest | PreparedMessage>;
     prepareDappTron(account: AccountRef, request: SignRequest, options?: {
         readonly broadcast: false;
