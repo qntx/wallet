@@ -12,6 +12,7 @@ export type RequestCheckCode =
   | "fee-mismatch"
   | "reads-unverified"
   | "fee-above-network"
+  | "fee-below-network"
   | "fee-exceeds-amount"
   | "simulation-unavailable";
 

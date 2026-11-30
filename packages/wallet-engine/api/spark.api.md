@@ -130,6 +130,7 @@ export class SparkController extends Controller<SparkControllerState> {
     constructor(options: SparkControllerOptions);
     accountBalance(ref: SparkAccountRef): number | undefined;
     archivePayment(ref: SparkAccountRef, id: string): void;
+    availableSats(ref: SparkAccountRef): Promise<number>;
     claimDeposit(ref: SparkAccountRef, params: {
         readonly txid: string;
         readonly vout: number;
@@ -151,6 +152,8 @@ export class SparkController extends Controller<SparkControllerState> {
         readonly items: ReadonlyArray<SparkActivity>;
         readonly nextOffset: number | undefined;
     }>;
+    holdsOpenSats(ref: SparkAccountRef): boolean;
+    holdsOpenToken(ref: SparkAccountRef, tokenIdentifier: string): boolean;
     // (undocumented)
     init(): Promise<void>;
     inspect(ref: SparkAccountRef): Promise<{
@@ -271,6 +274,7 @@ export class SparkController extends Controller<SparkControllerState> {
         readonly feeSats: number;
     }>;
     tickUnilateralExits(ref: SparkAccountRef): Promise<void>;
+    tokenAmount(ref: SparkAccountRef, tokenIdentifier: string): Promise<bigint>;
     unilateralExitFeeRate(ref: SparkAccountRef, fee?: "slow" | "normal" | "fast"): Promise<number>;
     unilateralExitStep(ref: SparkAccountRef, leafId: string): Promise<{
         readonly kind: "broadcast";

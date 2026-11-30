@@ -11,8 +11,7 @@ import { PROGRAM_IDS, solanaTokenTable } from "@qntx/wallet-chains/solana";
 
 import type { NetworkController, SolanaRpc } from "../networks/controller.ts";
 import { mapPool } from "../pool.ts";
-import { stakePositions } from "../staking/index.ts";
-import { parseStakeAccount } from "../transactions/solana.ts";
+import { stakePositions, parseStakeAccount } from "../staking/index.ts";
 import { corroborate } from "./corroborate.ts";
 import type { ReadResult } from "./corroborate.ts";
 import type { ChainResult } from "./evm.ts";

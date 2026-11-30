@@ -346,6 +346,11 @@ type BitcoinAccount = {
     readonly template: "btc.bip84" | "btc.bip86";
 };
 
+// @public (undocumented)
+type BitcoinCustomFee = {
+    readonly satPerVbyte: number;
+};
+
 // @public
 type BitcoinDisplay = {
     readonly kind: "bitcoin.sign";
@@ -353,6 +358,9 @@ type BitcoinDisplay = {
     readonly psbts?: ReadonlyArray<DisplayIntent$1>;
     readonly send?: boolean;
 };
+
+// @public (undocumented)
+type BitcoinFee = FeeTier | BitcoinCustomFee;
 
 // @public
 type BitcoinGroup = {
@@ -438,6 +446,7 @@ type ChainRequestInput = ({
 } & PrepareParams) | {
     readonly method: "speed-up" | "cancel";
     readonly txId: string;
+    readonly fee?: EvmCustomFee | BitcoinCustomFee;
 } | {
     readonly method: "cpfp";
     readonly txId: string;
@@ -673,7 +682,15 @@ type Esplora = {
 };
 
 // @public (undocumented)
-type EvmFeeTier = "slow" | "normal" | "fast";
+type EvmCustomFee = {
+    readonly maxFeePerGas: bigint;
+    readonly maxPriorityFeePerGas: bigint;
+} | {
+    readonly gasPrice: bigint;
+};
+
+// @public (undocumented)
+type EvmFee = FeeTier | EvmCustomFee;
 
 // @public
 type EvmRevokeTarget = {
@@ -725,6 +742,9 @@ type FeeModel =
     readonly kind: "scroll";
     readonly pricing: GasPricing;
 };
+
+// @public (undocumented)
+type FeeTier = "slow" | "normal" | "fast";
 
 // @public (undocumented)
 export function fiat24(config?: Fiat24Config): AppDefinition<"fiat24", Fiat24App>;
@@ -1168,14 +1188,14 @@ export { PayoutTarget }
 type PayParams = {
     readonly account: SparkAccountRef;
     readonly option: PaymentOption;
-    readonly amountSats?: number;
+    readonly amountSats?: number | "max";
     readonly comment?: string;
     readonly maxFeeSats?: number;
     readonly speed?: "FAST" | "MEDIUM" | "SLOW";
     readonly amountFromServiceMinimum?: boolean;
     readonly token?: {
         readonly identifier: string;
-        readonly amount: bigint;
+        readonly amount: bigint | "max";
     };
 };
 
@@ -1289,6 +1309,7 @@ type PreparedRequest = {
     readonly simulation?: SimulationOutcome;
     readonly resimulate?: () => Promise<SimulationOutcome>;
     readonly staleReason: () => string | undefined | Promise<string | undefined>;
+    readonly maxChanged?: () => Promise<boolean>;
     readonly submit: (verify: SendParams["verify"], commit: () => void) => Promise<TrackedTransaction>;
     readonly release: () => void;
 };
@@ -1337,7 +1358,7 @@ type RequestAcknowledgement = {
 };
 
 // @public (undocumented)
-type RequestCheckCode = "decode-partial" | "nonce-mismatch" | "fee-mismatch" | "reads-unverified" | "fee-above-network" | "fee-exceeds-amount" | "simulation-unavailable";
+type RequestCheckCode = "decode-partial" | "nonce-mismatch" | "fee-mismatch" | "reads-unverified" | "fee-above-network" | "fee-below-network" | "fee-exceeds-amount" | "simulation-unavailable";
 
 // @public (undocumented)
 class RequestController extends Controller<RequestControllerState> {
@@ -1442,9 +1463,9 @@ type SendParams = {
     readonly account: AccountRef;
     readonly network: string;
     readonly to: string;
-    readonly amount: bigint;
+    readonly amount: bigint | "max";
     readonly token?: string;
-    readonly fee: EvmFeeTier | SolanaFeeTier;
+    readonly fee: EvmFee | SolanaFeeTier | BitcoinFee;
     readonly decimals?: number;
     readonly inputs?: ReadonlyArray<string>;
     readonly memo?: string;
@@ -1623,6 +1644,7 @@ class SparkController extends Controller<SparkControllerState> {
     constructor(options: SparkControllerOptions);
     accountBalance(ref: SparkAccountRef): number | undefined;
     archivePayment(ref: SparkAccountRef, id: string): void;
+    availableSats(ref: SparkAccountRef): Promise<number>;
     claimDeposit(ref: SparkAccountRef, params: {
         readonly txid: string;
         readonly vout: number;
@@ -1644,6 +1666,8 @@ class SparkController extends Controller<SparkControllerState> {
         readonly items: ReadonlyArray<SparkActivity>;
         readonly nextOffset: number | undefined;
     }>;
+    holdsOpenSats(ref: SparkAccountRef): boolean;
+    holdsOpenToken(ref: SparkAccountRef, tokenIdentifier: string): boolean;
     // (undocumented)
     init(): Promise<void>;
     inspect(ref: SparkAccountRef): Promise<{
@@ -1764,6 +1788,7 @@ class SparkController extends Controller<SparkControllerState> {
         readonly feeSats: number;
     }>;
     tickUnilateralExits(ref: SparkAccountRef): Promise<void>;
+    tokenAmount(ref: SparkAccountRef, tokenIdentifier: string): Promise<bigint>;
     unilateralExitFeeRate(ref: SparkAccountRef, fee?: "slow" | "normal" | "fast"): Promise<number>;
     unilateralExitStep(ref: SparkAccountRef, leafId: string): Promise<{
         readonly kind: "broadcast";
@@ -1830,7 +1855,7 @@ type SparkDepositInput = {
     readonly method: "spark-deposit";
     readonly account: SparkAccountRef;
     readonly from: AccountRef;
-    readonly amountSats: number;
+    readonly amountSats: number | "max";
     readonly fee: PrepareParams["fee"];
     readonly inputs?: ReadonlyArray<string>;
 };
@@ -2122,7 +2147,8 @@ type TrackedTransaction = {
         readonly feeRate: number;
         readonly template: BitcoinAccountTemplate;
         readonly groupIndex: number;
-        readonly tier: "fast" | "normal" | "slow";
+        readonly tier: FeeTier | "custom";
+        readonly sweep?: true;
     };
     readonly submittedAt: number;
     readonly error: string | undefined;

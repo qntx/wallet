@@ -225,6 +225,13 @@ export class SparkPaymentLedger {
     this.stopPoll = undefined;
   }
 
+  /** An open sats payment (no token) still holds value a fresh balance would count. */
+  holdsSats(): boolean {
+    return Object.values(this.records).some(
+      (record) => record.tokenIdentifier === undefined && reconcilable(record),
+    );
+  }
+
   /** An open token send still holds outputs of this token — another send could spend them. */
   holdsToken(tokenIdentifier: string): boolean {
     return Object.values(this.records).some(
