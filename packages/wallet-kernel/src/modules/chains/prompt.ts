@@ -27,6 +27,7 @@ import type {
   MessageContent,
   SafeTransaction,
   PolymarketContent,
+  PolymarketCall,
   OffchainOrder,
   SeaportOrder,
   SignInParse,
@@ -64,6 +65,7 @@ export type PromptIntent = Pick<
   | "bridge"
   | "hyperliquidDeposit"
   | "fiat24"
+  | "polymarket"
   | "contract"
   | "calls"
   | "blind"
@@ -252,6 +254,9 @@ function contractLines(catalog: ChainText, intent: PromptIntent): ReadonlyArray<
     if (blind === "fiat24-function") {
       lines.push(catalog.fiat24Function);
     }
+    if (blind === "polymarket-function") {
+      lines.push(catalog.polymarketFunction);
+    }
     if (blind === "account-code") {
       lines.push(catalog.accountCode);
     }
@@ -414,6 +419,9 @@ function effectLines(catalog: ChainText, intent: PromptIntent): ReadonlyArray<st
        batch intent's. */
     ...(intent.calls ?? [intent]).flatMap((call) =>
       call.fiat24 === undefined ? [] : fiat24Lines(catalog, call.fiat24),
+    ),
+    ...(intent.calls ?? [intent]).flatMap((call) =>
+      call.polymarket === undefined ? [] : polymarketCallLines(catalog, call.polymarket),
     ),
     ...(intent.staking ?? []).flatMap((action) => stakeLines(catalog, action, sol)),
     ...received,
@@ -579,6 +587,34 @@ const fiat24Lines = (catalog: ChainText, action: Fiat24Action): ReadonlyArray<st
   return [];
 };
 
+/* The market system label shared by the redeem/merge lines: CTF or V2, neg-risk marked. */
+const pmSystem = (system: "ctf" | "v2", negRisk: boolean): string =>
+  `${system === "ctf" ? "CTF" : "V2"}${negRisk ? " neg-risk" : ""}`;
+
+/** The lines a recognized Polymarket collateral/position call adds to a call's effects. */
+function polymarketCallLines(catalog: ChainText, call: PolymarketCall): ReadonlyArray<string> {
+  if (call.kind === "redeem") {
+    const system = pmSystem(call.system, call.negRisk);
+    return [
+      ...(call.system === "ctf"
+        ? [catalog.pmRedeemWhole(system, call.conditionId)]
+        : call.outcomes.map((outcome) =>
+            catalog.pmRedeemShares(
+              pmUnits(call.shares ?? "0"),
+              outcome.toString(10),
+              system,
+              call.conditionId,
+            ),
+          )),
+      catalog.pmRedeemPayout,
+    ];
+  }
+  if (call.kind === "merge") {
+    const system = pmSystem(call.system, call.negRisk);
+    return [catalog.pmMergeShares(pmUnits(call.amount), system, call.conditionId)];
+  }
+  return [catalog.pmReceiveAt(formatAmount(catalog, call.receive), call.to, call.recipient)];
+}
 /** Every decoder warning line, in the order the decoder raised them. */
 const warningLines = (
   catalog: ChainText,

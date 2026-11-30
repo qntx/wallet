@@ -2,7 +2,7 @@
 /**
  * The builder behind vectors/prompts/locales.json — shared by the generator script and the
  * staleness test so the committed file is recomputed by exactly the code that checks it. The chains
- * section re-renders every case of the four prompt corpora through the same pipeline its kernel
+ * section re-renders every case of the five prompt corpora through the same pipeline its kernel
  * vector test uses, in every locale.
  */
 import { readFileSync } from "node:fs";
@@ -160,6 +160,24 @@ function corpusIntents(): ReadonlyArray<{ source: string; intent: DisplayIntent 
           } as never)
         : v.request;
     out.push({ source: `fiat24.json#${v.name}`, intent: decodeEvm(req, v.signer) });
+  }
+
+  const pm = load("polymarket-calls.json") as unknown as {
+    owner: string;
+    batches: ReadonlyArray<{ name: string; typedData: Record<string, unknown> }>;
+    transactions: ReadonlyArray<{ name: string; signer: string; request: SignRequest }>;
+  };
+  for (const v of pm.batches) {
+    const request: SignRequest = {
+      kind: "evm.typed-data",
+      network: "eip155:137",
+      account: { kind: "hd", walletId: "w", groupIndex: 0, template: "evm.bip44" },
+      typedData: JSON.stringify(v.typedData),
+    };
+    out.push({ source: `polymarket-calls.json#${v.name}`, intent: decodeEvm(request, pm.owner) });
+  }
+  for (const v of pm.transactions) {
+    out.push({ source: `polymarket-calls.json#${v.name}`, intent: decodeEvm(v.request, v.signer) });
   }
 
   return out;

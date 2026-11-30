@@ -14,7 +14,7 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 - `@qntx/wallet`: SLIP-39 wallets are a new vault-wallet origin. `VaultWalletInfo` is now a union
   keyed by `origin` (`words` is `20 | 33` and `backup` is `"none" | "shares"` for `slip39`), the
   backup envelope is version 4 — a version-3 envelope is `unsupported`/`older` — and the kernel
-  wire method `wallet.discardMnemonic` is `wallet.discardDraft` (MIGRATION §44).
+  wire method `wallet.discardMnemonic` is `wallet.discardDraft` (MIGRATION §48).
 - `@qntx/wallet-engine`: `DappOrigin`, `RequestOrigin` and `ConnectionOrigin` gain the `miniapp`
   kind (`MiniAppOrigin`) — exhaustive switches over an origin kind must handle it (MIGRATION §43).
   The page↔host bridge wire is the versioned envelope of
@@ -44,6 +44,9 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 - `@qntx/wallet-engine`: `SendParams.memo` is now supported on Solana as well as TRON, and
   `SendParams.references` is supported on Solana; both remain refused on every other family.
   (MIGRATION §46)
+- `@qntx/wallet-engine`: `PolymarketFundingOutcome` is renamed `PolymarketActionOutcome` and
+  `fund.deposit`'s return is the `PolymarketDeposit` union above — narrow on `kind` before reading
+  `requestId`/`outcome`. (MIGRATION §47)
 
 ### Added
 
@@ -98,12 +101,39 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   Solana Pay and BIP-21 specification examples, the eth-url-parser and bip21 suites and Edge's
   `tron:` encoder outputs — including where strict rules reject an example the source suite
   accepts.
+- `@qntx/wallet-engine`: Polymarket collateral ramps and position close-out. `fund.deposit`
+  accepts `asset: "USDC.e" | "USDC"` besides the default `"pUSD"` and wraps through the
+  CollateralOnramp; `fund.withdraw` accepts the same assets and pays out unwrapped through the
+  CollateralOfframp (destination always the owner's own address). `trade.redeem` and `trade.merge`
+  close out binary CTF (standard and neg-risk) and V2 positions into pUSD, with the position
+  system, resolution and payout preview all read from chain, operator approvals bracketed per
+  batch, and a `preview` carrying the chain-computed payout — the signature does not bind it.
+  `relay.reconcile` reports a persisted relayer batch (`none`/`pending`/`settled`/`expired`) from
+  chain facts; a second operation while one is pending is `busy`, and a lost submit is `unknown`,
+  never auto-resubmitted. (MIGRATION §47)
+- `@qntx/wallet-chains`: the built-in Polygon token table gains USDC.e
+  (`0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174`) and pUSD
+  (`0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB`), so transfers and approvals of Polymarket's
+  collateral decode verified with symbol and decimals; both are now read as built-in Polygon
+  balances like every listed token.
+- `@qntx/wallet-chains`: a protocol-family decoder for the Polymarket collateral ramps, CTF
+  collateral adapters and V2 Router — wrap/unwrap/redeem/merge calls decode with a `polymarket`
+  intent on `DisplayIntent`, kernel prompts in every prompt locale, the `polymarket-function` blind
+  reason for off-shape calls of the pinned contracts, and a new kernel-budget unit (`polymarket call
+  decoder`).
 
 ### Changed
 
 - Gateway browser origins are the reviewed `src/config/cors.ts` constant — production serves
   `https://meowl.xyz` — enforced at startup, in the deploy gate and in smoke; the `CORS_ORIGINS`
   wrangler variable is removed (#496).
+- `@qntx/wallet-engine`: the Polymarket relayer batch nonce is read from chain
+  (`DepositWallet.nonce()`, cross-checked against the host endpoint) instead of the relayer's
+  unauthenticated `GET /nonce`; the `relayer.nonce` path is removed.
+- `@qntx/wallet-engine`: Polymarket `fund.deposit` returns a union — `{ kind: "deposit" }` or
+  `{ kind: "approval-required" }` (exact-amount approval, or the zero reset a short non-zero
+  allowance forces first) — so a USDC.e/USDC deposit surfaces its approval step explicitly.
+  (MIGRATION §47)
 - `@qntx/wallet-kernel`: the kernel holds at most eight open drafts (mnemonic creation, SLIP-39
   creation and SLIP-39 import together); opening another is refused `invalid-input` and evicts
   none, so discard or finish a ceremony before starting a new one.

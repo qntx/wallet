@@ -7,6 +7,7 @@ import type { BlindReason } from "../index.ts";
 import { PERMIT2_ADDRESS } from "./approval.ts";
 import { isMorphoBlue } from "./authority.ts";
 import { hasFiat24Selector, isFiat24Contract } from "./fiat24.ts";
+import { isPolymarketContract } from "./polymarket-calls.ts";
 import { SEAPORT_CONTRACTS } from "./seaport.ts";
 import { lookupEvmToken } from "./tokens.ts";
 import type { EvmTokenTable } from "./tokens.ts";
@@ -15,7 +16,8 @@ import type { TypedDataInput } from "./typed-data.ts";
 
 /**
  * The claim an undecoded call into `to` makes on `chainId`: the Fiat24 row's callee is a pinned
- * contract or a Fiat24-specific selector in `data`; a listed token's claim is the token table.
+ * contract or a Fiat24-specific selector in `data`; the Polymarket row's a pinned contract on
+ * Polygon; a listed token's claim is the token table.
  */
 export const callNearMiss = (
   to: string,
@@ -27,8 +29,11 @@ export const callNearMiss = (
     if (row.claim.surface !== "evm.call") {
       return false;
     }
-    return row.claim.callee === "fiat24"
-      ? isFiat24Contract(chainId, to) || hasFiat24Selector(data)
+    if (row.claim.callee === "fiat24") {
+      return isFiat24Contract(chainId, to) || hasFiat24Selector(data);
+    }
+    return row.claim.callee === "polymarket"
+      ? isPolymarketContract(chainId, to)
       : lookupEvmToken(table, chainId, to) !== undefined;
   })?.nearMiss;
 

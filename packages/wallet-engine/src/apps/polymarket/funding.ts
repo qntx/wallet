@@ -1,77 +1,79 @@
 /**
- * Polymarket funding — the only two movements this app offers (research.md §4):
+ * Polymarket funding — collateral in and out (design §3 Deposit/Withdraw):
  *
- * - `deposit`: a pUSD `send` request from the owner's EOA to the located **deployed** deposit wallet.
- *   It is not eligibility-gated — a deposit opens nothing on the exchange.
- * - `withdraw`: a one-call relayer `Batch` `pUSD.transfer(owner, amount)` — the destination is always
- *   the owner's own EOA, so a lost submit is `unknown` and a user retry can never move funds out of
- *   the owner's control (the batch is never auto-resubmitted; the kernel-described request makes a
- *   duplicate deliberate, not accidental).
+ * - `deposit`: pUSD moves as the described `send` from the owner's EOA to the located **deployed**
+ *   deposit wallet. USDC.e/USDC wrap through the CollateralOnramp: paused asset → `unavailable`;
+ *   the owner's chain allowance decides `approval-required` (exact amount, or a zero reset when a
+ *   short non-zero allowance stands — the pipeline refuses a non-zero overwrite) vs the
+ *   `evm.transaction` `wrap(asset, depositWallet, amount)` the pipeline rebuilds with fresh fees.
+ * - `withdraw`: a relayer `Batch` — pUSD moves as one `transfer(owner, amount)`; USDC.e/USDC pay out
+ *   unwrapped as `[pUSD.approve(Offramp, amount), Offramp.unwrap(asset, owner, amount)]` — the
+ *   exact approval is consumed inside the same batch. Amount is bounded by the wallet's on-chain
+ *   pUSD balance. The destination is always the owner's own EOA, so a lost submit is `unknown` and
+ *   a user retry can never move funds out of the owner's control (never auto-resubmitted).
  *
- * USDC/USDC.e wrapping and cross-chain bridging are not offered: Polymarket's collateral is pUSD on
- * Polygon, and wrapping paths belong to the swap/bridge flows, not this app.
+ * Neither is eligibility-gated — a deposit or withdraw opens nothing on the exchange.
  */
-import { toHex } from "viem";
-
 import { RequestEndedError } from "../spi.ts";
-import type { AppGroup, AppRequests, EvmFeeTier, SetTimer } from "../spi.ts";
+import type { AppGroup, AppRequests, EvmFeeTier } from "../spi.ts";
+import { approveData, transferData, unwrapData, wrapData } from "./abi.ts";
 import type { PolymarketAccountReads } from "./account.ts";
-import { PUSD } from "./constants.ts";
+import type { PolymarketChain } from "./chain.ts";
+import { COLLATERAL_OFFRAMP, COLLATERAL_ONRAMP, PUSD, USDC, USDC_E } from "./constants.ts";
 import { PolymarketError } from "./errors.ts";
-import { batchTypedData } from "./relayer.ts";
-import type { PolymarketRelayer, RelayerCall } from "./relayer.ts";
+import type { PolymarketRelay } from "./relay.ts";
+import { accountRef } from "./relayer.ts";
+import type { RelayerCall } from "./relayer.ts";
+import { requireDepositWallet } from "./wallets.ts";
 
-const BATCH_DEADLINE_S = 600;
+export type PolymarketActionOutcome = { readonly kind: "ok" } | { readonly kind: "unknown" };
 
-const pad32 = (hex: `0x${string}`): string => hex.slice(2).toLowerCase().padStart(64, "0");
-/** `transfer(address,uint256)` — the withdraw call's only spend. */
-const transferData = (to: `0x${string}`, amount: bigint): `0x${string}` =>
-  `0xa9059cbb${pad32(to)}${amount.toString(16).padStart(64, "0")}`;
+export type PolymarketPendingAction = {
+  readonly requestId: string;
+  readonly outcome: Promise<PolymarketActionOutcome>;
+};
 
-export type PolymarketFundingOutcome = { readonly kind: "ok" } | { readonly kind: "unknown" };
+export type PolymarketStablecoin = "USDC.e" | "USDC";
+
+export type PolymarketDeposit =
+  | { readonly kind: "approval-required"; readonly approval: PolymarketPendingAction }
+  | { readonly kind: "deposit"; readonly deposit: PolymarketPendingAction };
 
 export type PolymarketFunding = {
   /**
-   * Move `amount` pUSD (6-decimal units) from the owner's EOA into the deposit wallet — a described
-   * `send` request. Not eligibility-gated: a deposit opens nothing.
+   * Move `amount` (6-decimal units) into the deposit wallet — pUSD directly, USDC.e/USDC wrapped
+   * through the CollateralOnramp. Not eligibility-gated: a deposit opens nothing.
    */
   readonly deposit: (
     group: AppGroup,
-    params: { readonly amount: bigint; readonly fee: EvmFeeTier },
-  ) => Promise<{ readonly requestId: string; readonly outcome: Promise<PolymarketFundingOutcome> }>;
+    params: {
+      readonly amount: bigint;
+      readonly fee: EvmFeeTier;
+      readonly asset?: "pUSD" | PolymarketStablecoin;
+    },
+  ) => Promise<PolymarketDeposit>;
   /**
-   * Move `amount` pUSD from the deposit wallet back to the owner's EOA — a relayer `Batch` of one
-   * `transfer`. Needs the host's builder signer. `unknown` means the submit was lost; reconcile by
-   * checking the balance, never by blind resubmission.
+   * Move `amount` back to the owner's EOA — pUSD or unwrapped to USDC.e/USDC through the
+   * CollateralOfframp. Needs the host's builder signer. `unknown` means the submit was lost;
+   * `relay.reconcile` decides it from chain facts, never blind resubmission.
    */
   readonly withdraw: (
     group: AppGroup,
-    params: { readonly amount: bigint },
-  ) => Promise<{ readonly requestId: string; readonly outcome: Promise<PolymarketFundingOutcome> }>;
+    params: { readonly amount: bigint; readonly asset?: "pUSD" | PolymarketStablecoin },
+  ) => Promise<PolymarketPendingAction>;
 };
 
 export type PolymarketFundingOptions = {
   readonly account: PolymarketAccountReads;
-  readonly relayer: PolymarketRelayer;
+  readonly chain: PolymarketChain;
+  readonly relay: PolymarketRelay;
   /** Whether the host configured a builder — presence gates `withdraw` before any request. */
   readonly hasBuilder: boolean;
   readonly requests?: Pick<AppRequests, "prepare" | "outcome">;
-  readonly now: () => number;
-  readonly setTimer: SetTimer;
 };
 
-const accountRef = (group: AppGroup) => ({
-  kind: "hd" as const,
-  walletId: group.walletId,
-  groupIndex: group.groupIndex,
-  template: "evm.bip44" as const,
-});
-
-const requireAmount = (amount: bigint): void => {
-  if (amount <= 0n) {
-    throw new PolymarketError("invalid-input", "the amount must be a positive pUSD quantity");
-  }
-};
+const stablecoinAddress = (asset: PolymarketStablecoin): `0x${string}` =>
+  asset === "USDC" ? USDC : USDC_E;
 
 export function createPolymarketFunding(options: PolymarketFundingOptions): PolymarketFunding {
   const requirePipeline = (): Pick<AppRequests, "prepare" | "outcome"> => {
@@ -81,27 +83,14 @@ export function createPolymarketFunding(options: PolymarketFundingOptions): Poly
     return options.requests;
   };
 
-  /** A located, deployed deposit wallet is the only account funding moves for. */
-  const requireWallet = async (group: AppGroup) => {
-    const located = await options.account.locate(group);
-    if (located.kind === "safe") {
-      throw new PolymarketError(
-        "needs-migration",
-        "this account only has a legacy Safe — migrate it to a deposit wallet first",
-      );
-    }
-    if (!located.deployed) {
-      throw new PolymarketError("not-enabled", "the deposit wallet is not deployed yet");
-    }
-    return located;
-  };
-
-  const wrapOutcome = async (requestId: string): Promise<PolymarketFundingOutcome> => {
+  /* A `send`/`evm-approve`/wrap deposit confirms with the request itself — its outcome is the
+     pipeline's, so a resolved request is `ok` and a refusal is `approval-rejected`. */
+  const directOutcome = async (requestId: string): Promise<PolymarketActionOutcome> => {
     const requests = requirePipeline();
     try {
       const result = await requests.outcome(requestId);
       if (!("family" in result) && !("kind" in result)) {
-        throw new PolymarketError("unavailable", "the funding request resolved without a result");
+        throw new PolymarketError("unavailable", "the request resolved without a result");
       }
       return { kind: "ok" };
     } catch (error) {
@@ -113,92 +102,129 @@ export function createPolymarketFunding(options: PolymarketFundingOptions): Poly
   };
 
   return {
-    deposit: async (group, { amount, fee }) => {
+    deposit: async (group, { amount, fee, asset = "pUSD" }) => {
       const requests = requirePipeline();
-      requireAmount(amount);
-      const located = await requireWallet(group);
-      const pending = await requests.prepare({
-        method: "send",
-        account: accountRef(group),
-        network: "eip155:137",
-        to: located.wallet,
-        amount,
-        token: PUSD,
-        fee,
-      });
-      return { requestId: pending.id, outcome: wrapOutcome(pending.id) };
-    },
-
-    withdraw: async (group, { amount }) => {
-      const requests = requirePipeline();
-      requireAmount(amount);
-      /* The batch submits through the builder-signed relayer — refuse before any request. */
-      if (!options.hasBuilder) {
-        throw new PolymarketError(
-          "builder-required",
-          "withdrawing submits through the relayer, which needs the host's builder signer",
-        );
+      if (amount <= 0n) {
+        throw new PolymarketError("invalid-input", "the amount must be positive");
       }
-      const located = await requireWallet(group);
-      const nonce = await options.relayer.nonce(located.signer);
-      const deadline = Math.floor(options.now() / 1000) + BATCH_DEADLINE_S;
-      const calls: ReadonlyArray<RelayerCall> = [
-        { target: PUSD, value: "0", data: transferData(located.signer, amount) },
-      ];
+      const located = requireDepositWallet(await options.account.locate(group));
+      if (asset === "pUSD") {
+        const pending = await requests.prepare({
+          method: "send",
+          account: accountRef(group),
+          network: "eip155:137",
+          to: located.wallet,
+          amount,
+          token: PUSD,
+          fee,
+        });
+        return {
+          kind: "deposit",
+          deposit: { requestId: pending.id, outcome: directOutcome(pending.id) },
+        };
+      }
+      /* USDC.e / USDC wrap through the onramp — its pause flag and the owner's allowance are chain
+         facts. */
+      const token = stablecoinAddress(asset);
+      if (await options.chain.paused(COLLATERAL_ONRAMP, token)) {
+        throw new PolymarketError("unavailable", `the onramp is paused for ${asset}`);
+      }
+      const allowance = await options.chain.allowance(token, located.signer, COLLATERAL_ONRAMP);
+      if (allowance < amount) {
+        /* A short non-zero allowance is reset to zero first — the pipeline refuses a non-zero
+           overwrite; the host calls `deposit` again once the approval confirmed. */
+        const pending = await requests.prepare({
+          method: "evm-approve",
+          account: accountRef(group),
+          network: "eip155:137",
+          token,
+          spender: COLLATERAL_ONRAMP,
+          amount: allowance === 0n ? amount : 0n,
+          fee,
+        });
+        return {
+          kind: "approval-required",
+          approval: { requestId: pending.id, outcome: directOutcome(pending.id) },
+        };
+      }
+      const data = wrapData(token, located.wallet, amount);
       const pending = await requests.prepare({
         method: "evm-sign",
         account: accountRef(group),
         network: "eip155:137",
         request: {
-          kind: "evm.typed-data",
+          kind: "evm.transaction",
           network: "eip155:137",
           account: accountRef(group),
-          typedData: batchTypedData({ wallet: located.wallet, nonce, deadline, calls }),
+          /* The pipeline rebuilds nonce and fees; the skeleton only carries `to`/`data`/`value`. */
+          tx: {
+            type: "eip1559",
+            chainId: 137,
+            nonce: 0,
+            gas: "0x0",
+            to: COLLATERAL_ONRAMP,
+            value: "0x0",
+            data,
+            accessList: [],
+            maxFeePerGas: "0x0",
+            maxPriorityFeePerGas: "0x0",
+          },
         },
       });
-      const outcome = (async (): Promise<PolymarketFundingOutcome> => {
-        let signature: `0x${string}`;
-        try {
-          const result = await requests.outcome(pending.id);
-          if (
-            !("kind" in result) ||
-            result.kind !== "evm.typed-data" ||
-            result.signature.length !== 65
-          ) {
-            throw new PolymarketError(
-              "unavailable",
-              "the request resolved without a typed-data signature",
-            );
-          }
-          signature = toHex(result.signature);
-        } catch (error) {
-          if (error instanceof RequestEndedError) {
-            throw new PolymarketError("approval-rejected", `the request was ${error.stage}`, error);
-          }
-          throw error;
+      return {
+        kind: "deposit",
+        deposit: { requestId: pending.id, outcome: directOutcome(pending.id) },
+      };
+    },
+
+    withdraw: async (group, { amount, asset = "pUSD" }) => {
+      requirePipeline();
+      if (amount <= 0n) {
+        throw new PolymarketError("invalid-input", "the amount must be positive");
+      }
+      /* The batch submits through the builder-signed relayer — refuse before any request. */
+      if (!options.hasBuilder) {
+        throw new PolymarketError(
+          "builder-required",
+          "withdrawing needs the host's builder signer",
+        );
+      }
+      const located = requireDepositWallet(await options.account.locate(group));
+      const balance = await options.chain.erc20Balance(PUSD, located.wallet);
+      if (amount > balance) {
+        throw new PolymarketError(
+          "invalid-input",
+          `the deposit wallet holds ${balance.toString(10)} pUSD base units — cannot withdraw ${amount.toString(10)}`,
+        );
+      }
+      const transfer = transferData(located.signer, amount);
+      let calls: ReadonlyArray<RelayerCall>;
+      let metadata: string;
+      if (asset === "pUSD") {
+        calls = [{ target: PUSD, value: "0", data: transfer }];
+        metadata = "Withdraw pUSD";
+      } else {
+        const token = stablecoinAddress(asset);
+        if (await options.chain.paused(COLLATERAL_OFFRAMP, token)) {
+          throw new PolymarketError("unavailable", `the offramp is paused for ${asset}`);
         }
-        try {
-          await options.relayer.submitBatch({
-            signer: located.signer,
-            wallet: located.wallet,
-            calls,
-            signature,
-            nonce,
-            deadline,
-            metadata: "Withdraw pUSD",
-          });
-          return { kind: "ok" };
-        } catch (error) {
-          if (error instanceof PolymarketError && error.category === "rejected") {
-            throw error;
-          }
-          /* A lost submit (timeout/network/5xx/poll timeout) is `unknown`: the batch may still
-             confirm — the destination is the owner's own address, so a retry is safe and never
-             moves funds out of the owner's control. We never resubmit automatically. */
-          return { kind: "unknown" };
-        }
-      })();
-      return { requestId: pending.id, outcome };
+        /* The exact approval is consumed by the unwrap inside the same batch — no residual
+           allowance. */
+        calls = [
+          {
+            target: PUSD,
+            value: "0",
+            data: approveData(COLLATERAL_OFFRAMP, amount),
+          },
+          {
+            target: COLLATERAL_OFFRAMP,
+            value: "0",
+            data: unwrapData(token, located.signer, amount),
+          },
+        ];
+        metadata = `Withdraw ${asset}`;
+      }
+      return options.relay.run({ group, located, kind: "withdraw", calls, metadata });
     },
   };
 }

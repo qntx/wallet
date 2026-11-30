@@ -23,8 +23,10 @@ import type {
   PolymarketOutcomeCorrection,
 } from "../src/apps/polymarket/trade.ts";
 import { derivePolymarketWallets } from "../src/apps/polymarket/wallets.ts";
+import { createAppStorage } from "../src/apps/storage.ts";
 import type { AppGroup } from "../src/apps/types.ts";
 import type { AppAvailability } from "../src/gateway/contract/eligibility.ts";
+import { createMemoryEngineStore } from "../src/store/memory.ts";
 import {
   MNEMONIC,
   VERIFY,
@@ -180,6 +182,7 @@ const env = (
     account: async (params: Parameters<ChainsApi["account"]>[0]) =>
       chains(w.wallet).account(params),
     credentials: w.credentials,
+    storage: createAppStorage("polymarket", () => createMemoryEngineStore()),
     networks: NETWORKS,
     requests: {
       prepare: async (input) => w.requests.prepare(input),

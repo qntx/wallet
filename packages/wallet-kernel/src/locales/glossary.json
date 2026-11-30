@@ -727,6 +727,69 @@
       }
     },
     {
+      "concept": "Polymarket outcome",
+      "en": "\\boutcome\\b",
+      "locales": {
+        "zh-Hans": {
+          "match": "结果"
+        },
+        "zh-Hant": {
+          "match": "結果"
+        },
+        "ja": {
+          "match": "結果"
+        },
+        "ko": {
+          "match": "결과"
+        },
+        "es": {
+          "match": "resultado"
+        }
+      }
+    },
+    {
+      "concept": "redeem",
+      "en": "\\bredeem",
+      "locales": {
+        "zh-Hans": {
+          "match": "赎回"
+        },
+        "zh-Hant": {
+          "match": "贖回"
+        },
+        "ja": {
+          "match": "償還"
+        },
+        "ko": {
+          "match": "상환"
+        },
+        "es": {
+          "match": "canje"
+        }
+      }
+    },
+    {
+      "concept": "merge (positions)",
+      "en": "\\bmerge",
+      "locales": {
+        "zh-Hans": {
+          "match": "合并"
+        },
+        "zh-Hant": {
+          "match": "合併"
+        },
+        "ja": {
+          "match": "統合"
+        },
+        "ko": {
+          "match": "병합"
+        },
+        "es": {
+          "match": "fusion"
+        }
+      }
+    },
+    {
       "concept": "script integrity",
       "en": "[\\s\\S]",
       "locales": {
