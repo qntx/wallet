@@ -141,7 +141,7 @@ const ENTRIES: ReadonlyArray<Entry> = [
        out): the full Polymarket client (markets, account, L2 signing + credential store, orders,
        relayer, enable, live market + user channels, funding, positions) incl. viem hashing, the
        order-corrections channel with defensive cancels, and the on-chain deposit-wallet
-       verification. Raised from 42 KiB in the collateral/redeem PR — flagged for the owner. */
+       verification. 45 KiB by owner decision of 2026-11-30. */
     budget: 45 * 1024,
     external: ["@qntx/wallet", "@qntx/wallet/chains", "@qntx/wallet/sessions"],
     forbidden: ["@nktkas/hyperliquid", "api.hyperliquid", "@qntx/fiat24", "api.fiat24"],
