@@ -110,7 +110,7 @@ describe("leak check", () => {
     exempt(draftRes);
     const draft = ok(draftRes);
     const draftId = (draft as Record<string, ProtocolValue>)["draft"] as string;
-    await h.call("wallet.discardMnemonic", { draft: draftId }, session);
+    await h.call("wallet.discardDraft", { draft: draftId }, session);
 
     exempt(await h.call("dataKeys.get", { purpose: "leak-test" }, session));
     exempt(

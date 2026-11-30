@@ -451,7 +451,7 @@ export class BackupController extends Controller<BackupControllerState> {
         ? head.coverage.walletIds
         : [];
     const walletIds = snapshot.wallets
-      .filter((w) => w.custody === "vault" && w.backup !== "mnemonic")
+      .filter((w) => w.custody === "vault" && w.backup !== "mnemonic" && w.backup !== "shares")
       .map((w) => w.walletId)
       .filter((id) => !headIds.includes(id));
     return { walletIds: sorted(walletIds) };

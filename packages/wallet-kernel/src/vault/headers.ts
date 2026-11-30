@@ -29,6 +29,16 @@ export type EntropyHeader = {
   readonly createdAt: number; // non-negative safe integer
 };
 
+export type Slip39Header = {
+  readonly walletId: string; // 16 lowercase hex
+  readonly words: 20 | 33;
+  /** A passphrase protects the encrypted master secret. Absent otherwise — never `false`. */
+  readonly passphrase?: true;
+  /** How the wallet survives this device: nothing, or the user holds the shares. */
+  readonly backup: "none" | "shares";
+  readonly createdAt: number; // non-negative safe integer
+};
+
 export type DataKeyHeader = {
   readonly purpose: string; // ^[a-z0-9-]{1,32}$
   readonly createdAt: number;
@@ -69,6 +79,7 @@ export type KeyHeader = {
 
 export type CoreHeader =
   | EntropyHeader
+  | Slip39Header
   | DataKeyHeader
   | KeyHeader
   | PasswordFactorHeader
@@ -115,9 +126,18 @@ export function encodeHeader(header: CoreHeader): string {
       createdAt: header.createdAt,
     });
   }
+  if ("origin" in header) {
+    return JSON.stringify({
+      walletId: header.walletId,
+      origin: header.origin,
+      words: header.words,
+      ...(header.passphrase === true ? { passphrase: true } : {}),
+      backup: header.backup,
+      createdAt: header.createdAt,
+    });
+  }
   return JSON.stringify({
     walletId: header.walletId,
-    origin: header.origin,
     words: header.words,
     ...(header.passphrase === true ? { passphrase: true } : {}),
     backup: header.backup,
@@ -161,6 +181,39 @@ export function parseEntropyHeader(text: string): EntropyHeader {
     walletId: asWalletId(object["walletId"]),
     origin,
     words: asWords(object["words"]),
+    ...(flagged ? { passphrase: true as const } : {}),
+    backup,
+    createdAt: asCreatedAt(object["createdAt"]),
+  };
+}
+
+function asSlip39Words(value: unknown): 20 | 33 {
+  if (value !== 20 && value !== 33) {
+    throw headerFailure();
+  }
+  return value;
+}
+
+export function parseSlip39Header(text: string): Slip39Header {
+  const object = headerObject(text);
+  const flagged = Object.hasOwn(object, "passphrase");
+  expectKeys(
+    object,
+    flagged
+      ? ["walletId", "words", "passphrase", "backup", "createdAt"]
+      : ["walletId", "words", "backup", "createdAt"],
+  );
+  const { backup } = object;
+  if (backup !== "none" && backup !== "shares") {
+    throw headerFailure();
+  }
+  // `passphrase` is only ever `true`.
+  if (flagged && object["passphrase"] !== true) {
+    throw headerFailure();
+  }
+  return {
+    walletId: asWalletId(object["walletId"]),
+    words: asSlip39Words(object["words"]),
     ...(flagged ? { passphrase: true as const } : {}),
     backup,
     createdAt: asCreatedAt(object["createdAt"]),

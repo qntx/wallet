@@ -78,7 +78,7 @@ function fabricateEnvelope(state: FakeVault, createdAt: number): string {
     keys: state.importedKeys.map((k) => ({ keyId: k.keyId, family: k.family })),
   });
   return JSON.stringify({
-    version: 3,
+    version: 4,
     createdAt,
     header,
     factors: [
@@ -122,6 +122,12 @@ function fakeWallet(state: FakeVault, bekId: string): Wallet {
       restoreWithPasskey: unimplemented("wallets.restoreWithPasskey"),
       createMnemonic: unimplemented("wallets.createMnemonic"),
       importMnemonic: unimplemented("wallets.importMnemonic"),
+      createSlip39: unimplemented("wallets.createSlip39"),
+      importSlip39: () => ({
+        add: unimplemented("wallets.importSlip39.add"),
+        finish: unimplemented("wallets.importSlip39.finish"),
+        discard: unimplemented("wallets.importSlip39.discard"),
+      }),
       exportMnemonic: unimplemented("wallets.exportMnemonic"),
       delete: unimplemented("wallets.delete"),
     },
@@ -157,15 +163,21 @@ function fakeWallet(state: FakeVault, bekId: string): Wallet {
             passphraseRequired.push(w.walletId);
             continue;
           }
-          const info: VaultWalletInfo = {
+          const common = {
             walletId: w.walletId,
-            custody: "vault",
-            origin: w.origin,
-            words: w.words,
-            backup: w.origin,
+            custody: "vault" as const,
             passphrase: w.passphrase ?? false,
             createdAt: 1,
           };
+          const info: VaultWalletInfo =
+            w.origin === "slip39"
+              ? { ...common, origin: w.origin, words: w.words, backup: "none" }
+              : {
+                  ...common,
+                  origin: w.origin,
+                  words: w.words,
+                  backup: w.origin === "passkey" ? "passkey" : "none",
+                };
           state.wallets.push(info);
           restored.push(info);
         }

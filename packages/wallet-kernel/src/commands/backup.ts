@@ -32,8 +32,10 @@ import type {
 } from "@qntx/wallet/protocol";
 import type { VaultWalletInfo } from "@qntx/wallet/types";
 
+import { masterKey } from "../derive/hd.ts";
 import { KEY_FAMILY_BYTE, keyIdOf } from "../derive/key-id.ts";
 import type { KeyFamily } from "../derive/key-id.ts";
+import { walletIdOf } from "../derive/wallet-id.ts";
 import { KernelError, UnsupportedFormatError } from "../errors.ts";
 import { requirePasskey } from "../platform.ts";
 import type { KernelPlatform, PasskeyResult, SecureInput } from "../platform.ts";
@@ -46,6 +48,7 @@ import {
 import type { BackupPasswordLabel } from "../prompts.ts";
 import { wipe } from "../secret/secret.ts";
 import type { Secret } from "../secret/secret.ts";
+import { decrypt } from "../seed/slip39/cipher.ts";
 import { open as openEnvelope, seal } from "../vault/envelope.ts";
 import {
   BACKUP_PASSWORD_COST,
@@ -58,9 +61,19 @@ import {
   parseBackupKeyHeader,
   parseEntropyHeader,
   parseKeyHeader,
+  parseSlip39Header,
 } from "../vault/headers.ts";
 import type { StoredRecord } from "../vault/store.ts";
-import { openRecord, openWalletSecret, sealRecord, verifyFactor } from "../vault/vault.ts";
+import {
+  openSlip39Secret,
+  SLIP39_KIND,
+  slip39SecretPlaintext,
+  slip39WalletInfo,
+  openRecord,
+  openWalletSecret,
+  sealRecord,
+  verifyFactor,
+} from "../vault/vault.ts";
 import type { KernelContext } from "./context.ts";
 import { keyMaterial as keyMaterialFor } from "./keys.ts";
 import { normalizePassphrase } from "./passphrase.ts";
@@ -74,14 +87,16 @@ import {
 } from "./wallets.ts";
 
 /** Payload tag byte: wallet entry. */
-const ORIGIN_BYTE: Readonly<Record<"passkey" | "mnemonic", number>> = {
+const ORIGIN_BYTE: Readonly<Record<"passkey" | "mnemonic" | "slip39", number>> = {
   mnemonic: 1,
   passkey: 2,
+  slip39: 3,
 };
-const ORIGIN_NAME: ReadonlyArray<"passkey" | "mnemonic" | undefined> = [
+const ORIGIN_NAME: ReadonlyArray<"passkey" | "mnemonic" | "slip39" | undefined> = [
   undefined,
   "mnemonic",
   "passkey",
+  "slip39",
 ];
 
 const BACKUP_KEY_KIND = "backup-key";
@@ -184,11 +199,22 @@ const KEY_FAMILY_NAME: Readonly<Record<number, KeyFamily>> = {
   0x04: "tron",
 };
 
+type PayloadWallet =
+  | { readonly origin: "passkey" | "mnemonic"; readonly entropy: Uint8Array }
+  | {
+      readonly origin: "slip39";
+      readonly identifier: number;
+      readonly extendable: boolean;
+      readonly iterationExponent: number;
+      readonly ems: Uint8Array;
+    };
+
+function payloadWalletBytes(w: PayloadWallet): number {
+  return w.origin === "slip39" ? 4 + w.ems.length : w.entropy.length;
+}
+
 function encodePayload(
-  wallets: ReadonlyArray<{
-    origin: "passkey" | "mnemonic";
-    entropy: Uint8Array;
-  }>,
+  wallets: ReadonlyArray<PayloadWallet>,
   keys: ReadonlyArray<{
     family: KeyFamily;
     secret: Uint8Array;
@@ -196,7 +222,7 @@ function encodePayload(
 ): Uint8Array {
   const size =
     1 +
-    wallets.reduce((acc, w) => acc + 3 + w.entropy.length, 0) +
+    wallets.reduce((acc, w) => acc + 3 + payloadWalletBytes(w), 0) +
     keys.reduce((acc, k) => acc + 3 + k.secret.length, 0);
   const out = new Uint8Array(size);
   let off = 0;
@@ -204,9 +230,20 @@ function encodePayload(
   for (const w of wallets) {
     out[off++] = PAYLOAD_WALLET;
     out[off++] = ORIGIN_BYTE[w.origin] ?? 0;
-    out[off++] = w.entropy.length;
-    out.set(w.entropy, off);
-    off += w.entropy.length;
+    const len = payloadWalletBytes(w);
+    out[off++] = len;
+    if (w.origin === "slip39") {
+      // oxlint-disable-next-line eslint/no-bitwise
+      out[off] = w.identifier >>> 8;
+      // oxlint-disable-next-line eslint/no-bitwise
+      out[off + 1] = w.identifier & 0xff;
+      out[off + 2] = w.extendable ? 1 : 0;
+      out[off + 3] = w.iterationExponent;
+      out.set(w.ems, off + 4);
+    } else {
+      out.set(w.entropy, off);
+    }
+    off += len;
   }
   for (const k of keys) {
     out[off++] = PAYLOAD_KEY;
@@ -219,13 +256,13 @@ function encodePayload(
 }
 
 function decodePayload(bytes: Uint8Array): {
-  wallets: Array<{ origin: "passkey" | "mnemonic"; entropy: Uint8Array }>;
+  wallets: PayloadWallet[];
   keys: Array<{ family: KeyFamily; secret: Uint8Array }>;
 } {
   if (bytes.length === 0 || bytes[0] !== 2) {
     throw new KernelError("integrity", "backup: bad payload version");
   }
-  const wallets: Array<{ origin: "passkey" | "mnemonic"; entropy: Uint8Array }> = [];
+  const wallets: PayloadWallet[] = [];
   const keys: Array<{ family: KeyFamily; secret: Uint8Array }> = [];
   let off = 1;
   while (off < bytes.length) {
@@ -248,7 +285,31 @@ function decodePayload(bytes: Uint8Array): {
         if (origin === undefined) {
           throw new KernelError("integrity", "backup: unknown origin byte");
         }
-        wallets.push({ origin, entropy: bytes.subarray(off, off + len) });
+        if (origin === "slip39") {
+          if (len !== 20 && len !== 36) {
+            throw new KernelError("integrity", "backup: bad slip39 payload length");
+          }
+          // oxlint-disable-next-line eslint/no-bitwise
+          const identifier = ((bytes[off] ?? 0) << 8) | (bytes[off + 1] ?? 0);
+          const extendableByte = bytes[off + 2] ?? 0;
+          const iterationExponent = bytes[off + 3] ?? 0;
+          if (
+            identifier >= 0x8000 ||
+            (extendableByte !== 0 && extendableByte !== 1) ||
+            iterationExponent > 15
+          ) {
+            throw new KernelError("integrity", "backup: bad slip39 payload fields");
+          }
+          wallets.push({
+            origin,
+            identifier,
+            extendable: extendableByte === 1,
+            iterationExponent,
+            ems: bytes.subarray(off + 4, off + len),
+          });
+        } else {
+          wallets.push({ origin, entropy: bytes.subarray(off, off + len) });
+        }
       }
       off += len;
     } else {
@@ -258,9 +319,21 @@ function decodePayload(bytes: Uint8Array): {
   return { wallets, keys };
 }
 
+type ContentsWallet = BackupHeaderWallet &
+  (
+    | { readonly origin: "passkey" | "mnemonic"; readonly entropy: Uint8Array }
+    | {
+        readonly origin: "slip39";
+        readonly identifier: number;
+        readonly extendable: boolean;
+        readonly iterationExponent: number;
+        readonly ems: Uint8Array;
+      }
+  );
+
 /** The vault's public backup header plus the payload plaintexts — caller wipes via wipeContents. */
 type BackupContents = {
-  readonly wallets: ReadonlyArray<BackupHeaderWallet & { readonly entropy: Uint8Array }>;
+  readonly wallets: ReadonlyArray<ContentsWallet>;
   readonly keys: ReadonlyArray<{
     readonly keyId: string;
     readonly family: KeyFamily;
@@ -270,9 +343,30 @@ type BackupContents = {
 };
 
 function collectContents(ctx: KernelContext, dek: Secret): BackupContents {
-  const wallets: Array<BackupHeaderWallet & { entropy: Uint8Array }> = [];
+  const wallets: ContentsWallet[] = [];
   try {
     for (const record of ctx.image.records) {
+      if (record.kind === SLIP39_KIND) {
+        const header = parseSlip39Header(record.header);
+        // The passphrase and the master secret never leave the vault: only the EMS goes into the
+        // payload.
+        const { ms, ems, identifier, extendable, iterationExponent } = openSlip39Secret(
+          dek,
+          record,
+        );
+        ms.fill(0);
+        wallets.push({
+          walletId: record.id,
+          origin: "slip39",
+          words: header.words,
+          ...(header.passphrase === true ? { passphrase: true as const } : {}),
+          identifier,
+          extendable,
+          iterationExponent,
+          ems,
+        });
+        continue;
+      }
       if (record.kind !== "entropy") {
         continue;
       }
@@ -301,26 +395,43 @@ function collectContents(ctx: KernelContext, dek: Secret): BackupContents {
       keys.push({ keyId: record.id, family, secret: openRecord(dek, record) });
     }
     const header = JSON.stringify({
-      wallets: wallets.map(({ walletId, origin, words, passphrase }) => ({
-        walletId,
-        origin,
-        words,
-        ...(passphrase === true ? { passphrase } : {}),
-      })),
+      wallets: wallets.map((wallet) =>
+        wallet.origin === "slip39"
+          ? {
+              walletId: wallet.walletId,
+              origin: "slip39" as const,
+              words: wallet.words,
+              ...(wallet.passphrase === true ? { passphrase: true as const } : {}),
+            }
+          : {
+              walletId: wallet.walletId,
+              origin: wallet.origin,
+              words: wallet.words,
+              ...(wallet.passphrase === true ? { passphrase: true as const } : {}),
+            },
+      ),
       ...(keys.length === 0 ? {} : { keys: keys.map(({ keyId, family }) => ({ keyId, family })) }),
     } satisfies BackupHeaderWire);
     return { wallets, keys, header };
   } catch (error) {
     for (const wallet of wallets) {
-      wallet.entropy.fill(0);
+      wipeWalletContents(wallet);
     }
     throw error;
   }
 }
 
+function wipeWalletContents(wallet: ContentsWallet): void {
+  if (wallet.origin === "slip39") {
+    wallet.ems.fill(0);
+  } else {
+    wallet.entropy.fill(0);
+  }
+}
+
 function wipeContents(contents: BackupContents): void {
   for (const wallet of contents.wallets) {
-    wallet.entropy.fill(0);
+    wipeWalletContents(wallet);
   }
   for (const key of contents.keys) {
     key.secret.fill(0);
@@ -670,7 +781,7 @@ export function updateBackup(
     );
     try {
       const envelope: BackupEnvelopeWire = {
-        version: 3,
+        version: 4,
         createdAt: ctx.platform.now(),
         header: contents.header,
         factors: keyHeader.factors,
@@ -873,6 +984,106 @@ async function restoreWithPassphrases(
             if (expected === undefined) {
               throw new KernelError("integrity", "backup: wallet count mismatch");
             }
+            if (wallet.origin === "slip39") {
+              if (expected.origin !== "slip39") {
+                throw new KernelError("integrity", "backup: payload does not match header");
+              }
+              const slip39Words: 20 | 33 = wallet.ems.length === 16 ? 20 : 33;
+              if (expected.words !== slip39Words) {
+                throw new KernelError("integrity", "backup: EMS length does not match header");
+              }
+              const alreadyPresent = ctx.image.records.some(
+                (r) =>
+                  (r.kind === "entropy" || r.kind === SLIP39_KIND) && r.id === expected.walletId,
+              );
+              const passphrase = passphrases.get(expected.walletId);
+              if (passphrase === undefined && expected.passphrase === true) {
+                if (!alreadyPresent) {
+                  passphraseRequired.push(expected.walletId);
+                }
+                continue;
+              }
+              if (passphrase !== undefined) {
+                // NFKD of printable ASCII is the identity, so the normalized bytes either are
+                // printable ASCII or the input was never a valid SLIP-39 passphrase.
+                const printable = [...passphrase].every((b) => b >= 0x20 && b <= 0x7e);
+                if (!printable || passphrase.length === 0) {
+                  throw new KernelError("invalid-input", "passphrase must be printable ASCII");
+                }
+              }
+              // oxlint-disable-next-line no-await-in-loop -- wallets re-derive serially; order matches the header
+              const ms = await decrypt(
+                wallet.ems,
+                passphrase ?? new Uint8Array(0),
+                wallet.iterationExponent,
+                wallet.identifier,
+                wallet.extendable,
+                ctx.platform.pbkdf2,
+              );
+              try {
+                const master = masterKey(ms);
+                let derivedId: string;
+                try {
+                  if (master.publicKey === null) {
+                    throw new KernelError("integrity", "master key has no compressed public key");
+                  }
+                  derivedId = walletIdOf(master.publicKey);
+                } finally {
+                  master.wipePrivateData();
+                }
+                if (passphrase !== undefined && derivedId !== expected.walletId) {
+                  throw new KernelError(
+                    "invalid-input",
+                    `passphrase does not match wallet ${expected.walletId}`,
+                  );
+                }
+                if (derivedId !== expected.walletId) {
+                  throw new KernelError(
+                    "integrity",
+                    "backup: derived walletId does not match header",
+                  );
+                }
+                if (!alreadyPresent) {
+                  // Restored from the cloud copy, not from the shares: backup is "none" — the
+                  // backup layer's own state tracks that a cloud copy exists.
+                  const slip39Header = {
+                    walletId: derivedId,
+                    words: slip39Words,
+                    ...(expected.passphrase === true ? { passphrase: true as const } : {}),
+                    backup: "none" as const,
+                    createdAt: now,
+                  };
+                  const slip39Plaintext = slip39SecretPlaintext({
+                    identifier: wallet.identifier,
+                    extendable: wallet.extendable,
+                    iterationExponent: wallet.iterationExponent,
+                    ms,
+                    ems: wallet.ems,
+                  });
+                  try {
+                    records.push(
+                      sealRecord(
+                        ctx.platform,
+                        gated.dek,
+                        SLIP39_KIND,
+                        derivedId,
+                        encodeHeader(slip39Header),
+                        slip39Plaintext,
+                      ),
+                    );
+                  } finally {
+                    wipe(slip39Plaintext);
+                  }
+                  restored.push(slip39WalletInfo(slip39Header));
+                }
+              } finally {
+                wipe(ms);
+              }
+              continue;
+            }
+            if (expected.origin === "slip39") {
+              throw new KernelError("integrity", "backup: payload does not match header");
+            }
             const words = mnemonicWords(wallet.entropy);
             if (words !== expected.words) {
               throw new KernelError("integrity", "backup: entropy length does not match header");
@@ -880,7 +1091,10 @@ async function restoreWithPassphrases(
             const passphrase = passphrases.get(expected.walletId);
             if (passphrase === undefined && expected.passphrase === true) {
               if (
-                !ctx.image.records.some((r) => r.kind === "entropy" && r.id === expected.walletId)
+                !ctx.image.records.some(
+                  (r) =>
+                    (r.kind === "entropy" || r.kind === SLIP39_KIND) && r.id === expected.walletId,
+                )
               ) {
                 passphraseRequired.push(expected.walletId);
               }
@@ -903,7 +1117,12 @@ async function restoreWithPassphrases(
             if (material.walletId !== expected.walletId || material.origin !== expected.origin) {
               throw new KernelError("integrity", "backup: derived walletId does not match header");
             }
-            if (ctx.image.records.some((r) => r.kind === "entropy" && r.id === material.walletId)) {
+            if (
+              ctx.image.records.some(
+                (r) =>
+                  (r.kind === "entropy" || r.kind === SLIP39_KIND) && r.id === material.walletId,
+              )
+            ) {
               continue; // already in the vault
             }
             // `backup` says how the user could recover without the vault: a passkey-origin wallet
@@ -958,7 +1177,11 @@ async function restoreWithPassphrases(
         } finally {
           plaintext.fill(0);
           for (const wallet of decoded.wallets) {
-            wallet.entropy.fill(0);
+            if (wallet.origin === "slip39") {
+              wallet.ems.fill(0);
+            } else {
+              wallet.entropy.fill(0);
+            }
           }
           for (const key of decoded.keys) {
             key.secret.fill(0);

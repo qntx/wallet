@@ -775,6 +775,10 @@ describe("method classification", () => {
       | "wallet.restoreWithPasskey"
       | "wallet.createMnemonic"
       | "wallet.confirmMnemonic"
+      | "wallet.createSlip39"
+      | "wallet.confirmSlip39"
+      | "wallet.addSlip39Share"
+      | "wallet.importSlip39"
       | "wallet.importMnemonic"
       | "wallet.exportMnemonic"
       | "wallet.delete"
@@ -812,6 +816,7 @@ describe("method classification", () => {
       | "mnemonic"
       | "passphrase"
       | "secret"
+      | "share"
       | "answers"
     >();
     expectTypeOf<PublicBytesField>().toEqualTypeOf<
@@ -856,7 +861,9 @@ describe("method classification", () => {
   });
 
   it("sends every method whose params carry an answers field through the secret call", () => {
-    expectTypeOf<ParamsCarrying<"answers">>().toEqualTypeOf<"wallet.confirmMnemonic">();
+    expectTypeOf<ParamsCarrying<"answers">>().toEqualTypeOf<
+      "wallet.confirmMnemonic" | "wallet.confirmSlip39"
+    >();
     expectTypeOf<Extract<ParamsCarrying<"answers">, SecretMethod>>().toEqualTypeOf<
       ParamsCarrying<"answers">
     >();

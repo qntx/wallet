@@ -48,6 +48,9 @@ import type {
   KeysApi,
   LockReason,
   MnemonicDraft,
+  Slip39Draft,
+  Slip39Import,
+  Slip39ShareOutcome,
   PasskeyConfig,
   StatusPayload,
   UnlockFactor,
@@ -602,7 +605,7 @@ export class KernelWallet implements Wallet {
           return confirmed.wallet;
         },
         discard: async (): Promise<void> => {
-          await this.channel.call("wallet.discardMnemonic", { draft: draftId });
+          await this.channel.call("wallet.discardDraft", { draft: draftId });
         },
       };
     },
@@ -621,6 +624,83 @@ export class KernelWallet implements Wallet {
       });
       this.sessionOf(created);
       return created.wallet;
+    },
+    createSlip39: async (options: {
+      readonly words: 20 | 33;
+      readonly groupThreshold: number;
+      readonly groups: ReadonlyArray<{ readonly threshold: number; readonly count: number }>;
+      readonly factor?: InitialFactor;
+    }): Promise<Slip39Draft> => {
+      const created = await this.secretCall("wallet.createSlip39", async (wire) => {
+        const factor = await this.createFactorParam(options.factor, wire);
+        return {
+          words: options.words,
+          groupThreshold: options.groupThreshold,
+          groups: options.groups.map((group) => ({ ...group })),
+          ...(factor === undefined ? {} : { factor }),
+        };
+      });
+      const draftId = created.draft;
+      return {
+        shares: created.shares.map((share) => ({
+          group: share.group,
+          member: share.member,
+          words: new SingleUseSecret(share.words),
+          quiz: share.quiz,
+        })),
+        confirm: async (
+          answers: ReadonlyArray<ReadonlyArray<string>>,
+          confirmOptions?: { readonly passphrase?: string },
+        ): Promise<VaultWalletInfo> => {
+          const confirmed = await this.secretCall("wallet.confirmSlip39", (wire) => ({
+            draft: draftId,
+            answers: answers.map((share) => share.map((word) => wire.text(word))),
+            ...wire.passphrase(confirmOptions?.passphrase),
+          }));
+          this.sessionOf(confirmed);
+          return confirmed.wallet;
+        },
+        discard: async (): Promise<void> => {
+          await this.channel.call("wallet.discardDraft", { draft: draftId });
+        },
+      };
+    },
+    importSlip39: (): Slip39Import => {
+      let draftId: string | undefined;
+      return {
+        add: async (share: string): Promise<Slip39ShareOutcome> => {
+          const added = await this.secretCall("wallet.addSlip39Share", (wire) => ({
+            ...(draftId === undefined ? {} : { draft: draftId }),
+            share: wire.text(share),
+          }));
+          draftId = added.draft;
+          return added.outcome;
+        },
+        finish: async (finishOptions?: {
+          readonly passphrase?: string;
+          readonly factor?: InitialFactor;
+        }): Promise<VaultWalletInfo> => {
+          if (draftId === undefined) {
+            throw new WalletError("invalid-input", "insufficient shares");
+          }
+          const draft = draftId;
+          const created = await this.secretCall("wallet.importSlip39", async (wire) => {
+            const factor = await this.createFactorParam(finishOptions?.factor, wire);
+            return {
+              draft,
+              ...wire.passphrase(finishOptions?.passphrase),
+              ...(factor === undefined ? {} : { factor }),
+            };
+          });
+          this.sessionOf(created);
+          return created.wallet;
+        },
+        discard: async (): Promise<void> => {
+          if (draftId !== undefined) {
+            await this.channel.call("wallet.discardDraft", { draft: draftId });
+          }
+        },
+      };
     },
     exportMnemonic: async (walletId: string, verify: VerifyFactor): Promise<ExportedMnemonic> =>
       this.withVerifying(async () => {

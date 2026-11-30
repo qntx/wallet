@@ -215,7 +215,7 @@ const payloadContext = `qntx-wallet/backup/v1/payload/${bytesToHex(sha256(utf8To
 
 const envelopeOf = (nonce: Uint8Array): string =>
   JSON.stringify({
-    version: 3,
+    version: 4,
     createdAt: START,
     header,
     factors,
@@ -243,7 +243,7 @@ const passphrasePayload = concatBytes(
 );
 const passphraseContext = `qntx-wallet/backup/v1/payload/${bytesToHex(sha256(utf8ToBytes(passphraseHeader)))}/${factorsDigest}`;
 const passphraseEnvelope = JSON.stringify({
-  version: 3,
+  version: 4,
   createdAt: START,
   header: passphraseHeader,
   factors,
@@ -287,7 +287,7 @@ const keysPayload = concatBytes(
 );
 const keysContext = `qntx-wallet/backup/v1/payload/${bytesToHex(sha256(utf8ToBytes(keysHeader)))}/${factorsDigest}`;
 const keysEnvelope = JSON.stringify({
-  version: 3,
+  version: 4,
   createdAt: START,
   header: keysHeader,
   factors,

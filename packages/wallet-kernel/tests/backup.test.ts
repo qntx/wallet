@@ -441,7 +441,7 @@ describe("backup.restore", () => {
   it.each([
     ["v1 (the PBKDF2 envelope)", 1],
     ["v2 (the pre-v3 envelope)", 2],
-    ["v4 (a newer build's)", 4],
+    ["v5 (a newer build's)", 5],
   ])(
     "an envelope version this build cannot read is unsupported either way and writes nothing — %s",
     async (_label, version) => {

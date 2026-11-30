@@ -6,6 +6,7 @@ import { KernelError } from "../errors.ts";
 import type { KernelPlatform } from "../platform.ts";
 import type { Secret } from "../secret/secret.ts";
 import { wipe } from "../secret/secret.ts";
+import type { RecoveryState } from "../seed/slip39/recovery.ts";
 
 /**
  * Factor material resolved while creating a wallet on an uninitialized vault. A software KEK is
@@ -20,12 +21,35 @@ export type PendingFactor =
 
 /** An in-flight mnemonic ceremony: entropy plus the expected quiz answers. Lock discards all. */
 export type MnemonicDraft = {
+  readonly kind: "mnemonic";
   readonly entropy: Secret;
   readonly words: 12 | 24;
   readonly quiz: readonly [number, number, number];
   readonly expected: ReadonlyArray<Uint8Array>;
   readonly pendingFactor: PendingFactor | undefined;
 };
+
+/** An in-flight SLIP-39 creation: the EMS and per-share quiz answers (3 words per share). */
+export type Slip39CreateDraft = {
+  readonly kind: "slip39-create";
+  readonly ems: Secret;
+  readonly identifier: number;
+  readonly extendable: boolean;
+  readonly iterationExponent: number;
+  readonly words: 20 | 33;
+  readonly shareCount: number;
+  /** One entry per share in output order, each the 3 quiz words (copies). */
+  readonly expected: ReadonlyArray<ReadonlyArray<Uint8Array>>;
+  readonly pendingFactor: PendingFactor | undefined;
+};
+
+/** An in-flight SLIP-39 import: the incremental recovery state the shares feed. */
+export type Slip39ImportDraft = {
+  readonly kind: "slip39-import";
+  readonly state: RecoveryState;
+};
+
+export type Draft = MnemonicDraft | Slip39CreateDraft | Slip39ImportDraft;
 
 type State =
   | { readonly status: "uninitialized" }
@@ -52,13 +76,33 @@ export function wipePendingFactor(pending: PendingFactor): void {
   }
 }
 
-export function wipeDraft(draft: MnemonicDraft): void {
-  draft.entropy.wipe();
-  for (const expected of draft.expected) {
-    wipe(expected);
+function wipePendingOf(
+  pendingFactor: PendingFactor | undefined,
+  expected: ReadonlyArray<Uint8Array> | ReadonlyArray<ReadonlyArray<Uint8Array>>,
+): void {
+  for (const entry of expected) {
+    if (entry instanceof Uint8Array) {
+      wipe(entry);
+    } else {
+      for (const word of entry) {
+        wipe(word);
+      }
+    }
   }
-  if (draft.pendingFactor !== undefined) {
-    wipePendingFactor(draft.pendingFactor);
+  if (pendingFactor !== undefined) {
+    wipePendingFactor(pendingFactor);
+  }
+}
+
+export function wipeDraft(draft: Draft): void {
+  if (draft.kind === "mnemonic") {
+    draft.entropy.wipe();
+    wipePendingOf(draft.pendingFactor, draft.expected);
+  } else if (draft.kind === "slip39-create") {
+    draft.ems.wipe();
+    wipePendingOf(draft.pendingFactor, draft.expected);
+  } else {
+    draft.state.wipe();
   }
 }
 
@@ -69,7 +113,7 @@ export function wipeDraft(draft: MnemonicDraft): void {
  */
 export class Session {
   private state: State = { status: "uninitialized" };
-  private readonly drafts = new Map<string, MnemonicDraft>();
+  private readonly drafts = new Map<string, Draft>();
   private cancelTimer: (() => void) | undefined;
   private readonly platform: KernelPlatform;
   private readonly onLock: (reason: LockReason) => void;
@@ -170,7 +214,7 @@ export class Session {
     return { id: state.id, dek: state.dek, keyId: state.keyId };
   }
 
-  putDraft(id: string, draft: MnemonicDraft): void {
+  putDraft(id: string, draft: Draft): void {
     const existing = this.drafts.get(id);
     if (existing !== undefined) {
       wipeDraft(existing);
@@ -178,22 +222,24 @@ export class Session {
     this.drafts.set(id, draft);
   }
 
-  takeDraft(id: string): MnemonicDraft {
+  takeDraft<K extends Draft["kind"]>(id: string, kind: K): Extract<Draft, { readonly kind: K }> {
     const draft = this.drafts.get(id);
-    if (draft === undefined) {
+    if (draft === undefined || draft.kind !== kind) {
       throw new KernelError("not-found", "unknown draft");
     }
     this.drafts.delete(id);
-    return draft;
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- narrowed by the kind check
+    return draft as Extract<Draft, { readonly kind: K }>;
   }
 
   /** Peek without removing: a wrong quiz answer keeps the draft. */
-  getDraft(id: string): MnemonicDraft {
+  getDraft<K extends Draft["kind"]>(id: string, kind: K): Extract<Draft, { readonly kind: K }> {
     const draft = this.drafts.get(id);
-    if (draft === undefined) {
+    if (draft === undefined || draft.kind !== kind) {
       throw new KernelError("not-found", "unknown draft");
     }
-    return draft;
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- narrowed by the kind check
+    return draft as Extract<Draft, { readonly kind: K }>;
   }
 
   dropDraft(id: string): void {

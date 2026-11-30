@@ -1,5 +1,6 @@
 import type { Factor } from "@qntx/wallet/protocol";
 
+import { KernelError } from "../errors.ts";
 import { corePromptFor } from "../prompts.ts";
 import { wipe } from "../secret/secret.ts";
 import { mnemonicBytes } from "../seed/mnemonic.ts";
@@ -9,6 +10,7 @@ import {
   openRecord,
   openWalletSecret,
   sealRecord,
+  SLIP39_KIND,
   verifyFactor,
 } from "../vault/vault.ts";
 import type { KernelContext } from "./context.ts";
@@ -24,6 +26,14 @@ export async function exportMnemonic(
   requestSession: string | undefined,
 ): Promise<{ mnemonic: Uint8Array; passphrase?: Uint8Array }> {
   const { dek } = ctx.session.require(requestSession);
+  // Only the SLIP-39 refusal precedes verification — the user must not be prompted for a ceremony
+  // that cannot succeed; the not-found/external-custody ordering keeps verifying first.
+  const existing = ctx.image.records.find(
+    (r) => r.kind === SLIP39_KIND && r.id === params.walletId,
+  );
+  if (existing !== undefined) {
+    throw new KernelError("unsupported", "a SLIP-39 wallet has no BIP-39 mnemonic");
+  }
   await verifyFactor(
     ctx,
     params.verify,

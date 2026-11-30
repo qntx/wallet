@@ -24,7 +24,7 @@ import {
   promptFits,
   promptLocale,
 } from "../../prompts.ts";
-import { findWalletRecord, verifyFactor } from "../../vault/vault.ts";
+import { isSeedWalletKind, findWalletRecord, verifyFactor } from "../../vault/vault.ts";
 import { accountKey, pathString, seedKeys } from "./keys.ts";
 import { BTC_PURPOSE, checkNetwork, HARDENED, leafPath } from "./shared.ts";
 
@@ -174,7 +174,7 @@ export const exportAccount = (): Handler<"chain.exportAccount"> => async (ctx, p
      acknowledgement, checked before any prompt or verification. Entropy wallets hold their own
      seed — every path is confirmed by construction. */
   const unconfirmed: string[] = [];
-  if (record.kind !== "entropy") {
+  if (!isSeedWalletKind(record.kind)) {
     const material = ctx.externalMaterial(record);
     for (const node of params.nodes) {
       const path = nodePath(node, params.groupIndex);
@@ -209,7 +209,7 @@ export const exportAccount = (): Handler<"chain.exportAccount"> => async (ctx, p
   await verifyFactor(ctx, params.verify, dek, () => prompt);
   // The session may have ended while the prompt was up, exactly as in chain.sign.
   ctx.session.require(session);
-  if (record.kind !== "entropy") {
+  if (!isSeedWalletKind(record.kind)) {
     return result(ctx.externalMaterial(record), params);
   }
   return withWalletSeed(ctx.platform.pbkdf2, dek, record, async (seed) => {

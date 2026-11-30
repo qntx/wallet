@@ -1,6 +1,6 @@
 /**
  * Backup-envelope wire validators (design/backup.mdx): the strict structural shape the kernel and
- * the host-side `parseBackupHeader` share — version 3, bounded fields, `obj` rejects unknown keys.
+ * the host-side `parseBackupHeader` share — version 4, bounded fields, `obj` rejects unknown keys.
  * Cryptographic checks (the payload tag, factor unwrap) stay in the kernel; these rules only shape
  * the JSON.
  */
@@ -15,7 +15,7 @@ const MAX_PAYLOAD_CHARS = 1_400_000; // ~1 MiB of sealed bytes in base64url
 const MAX_ENVELOPE_CHARS = 4_000_000;
 
 /** The only backup-envelope version this build reads and writes. */
-export const BACKUP_ENVELOPE_VERSION = 3;
+export const BACKUP_ENVELOPE_VERSION = 4;
 
 /**
  * The unsupported direction of a parsed envelope: `version` is a safe integer other than
@@ -95,11 +95,18 @@ export const backupEnvelope: Validator<BackupEnvelopeWire> = obj({
 
 export type BackupHeaderWallet = {
   readonly walletId: string;
-  readonly origin: "mnemonic" | "passkey";
-  readonly words: 12 | 15 | 18 | 21 | 24;
-  /** The wallet has a BIP-39 passphrase; it is never part of the payload. */
+  /** The wallet has a passphrase; it is never part of the payload. */
   readonly passphrase?: true;
-};
+} & (
+  | {
+      readonly origin: "mnemonic" | "passkey";
+      readonly words: 12 | 15 | 18 | 21 | 24;
+    }
+  | {
+      readonly origin: "slip39";
+      readonly words: 20 | 33;
+    }
+);
 
 export type BackupHeaderKey = {
   readonly keyId: string;
@@ -112,16 +119,23 @@ export type BackupHeaderWire = {
   readonly keys?: ReadonlyArray<BackupHeaderKey>;
 };
 
+const backupHeaderWallet: Validator<BackupHeaderWallet> = union(
+  obj({
+    walletId: str(128),
+    origin: union(literal("mnemonic"), literal("passkey")),
+    words: union(literal(12), literal(15), literal(18), literal(21), literal(24)),
+    passphrase: opt(literal(true)),
+  }),
+  obj({
+    walletId: str(128),
+    origin: literal("slip39"),
+    words: union(literal(20), literal(33)),
+    passphrase: opt(literal(true)),
+  }),
+);
+
 export const backupHeader: Validator<BackupHeaderWire> = obj({
-  wallets: arr(
-    obj({
-      walletId: str(128),
-      origin: union(literal("mnemonic"), literal("passkey")),
-      words: union(literal(12), literal(15), literal(18), literal(21), literal(24)),
-      passphrase: opt(literal(true)),
-    }),
-    1000,
-  ),
+  wallets: arr(backupHeaderWallet, 1000),
   keys: opt(
     arr(
       obj({

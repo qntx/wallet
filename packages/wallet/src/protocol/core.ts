@@ -12,6 +12,8 @@ import { HARDWARE_DEVICES } from "../types.ts";
 import type {
   FactorInfo,
   HardwareDevice,
+  Slip39RecoveryProgress,
+  Slip39ShareOutcome,
   VaultWalletInfo,
   WalletErrorCode,
   WalletInfo,
@@ -269,15 +271,26 @@ export const hardwareDevice: Validator<HardwareDevice> = union(
 
 const DEVICE_TEXT = /^[\u0020-\u007E]{1,64}$/;
 
-export const vaultWalletInfo: Validator<VaultWalletInfo> = obj({
-  custody: literal("vault"),
-  walletId,
-  origin: union(literal("passkey"), literal("mnemonic")),
-  words: union(literal(12), literal(15), literal(18), literal(21), literal(24)),
-  backup: union(literal("none"), literal("passkey"), literal("mnemonic")),
-  passphrase: bool,
-  createdAt: safeTime,
-});
+export const vaultWalletInfo: Validator<VaultWalletInfo> = union(
+  obj({
+    custody: literal("vault"),
+    walletId,
+    origin: union(literal("passkey"), literal("mnemonic")),
+    words: union(literal(12), literal(15), literal(18), literal(21), literal(24)),
+    backup: union(literal("none"), literal("passkey"), literal("mnemonic")),
+    passphrase: bool,
+    createdAt: safeTime,
+  }),
+  obj({
+    custody: literal("vault"),
+    walletId,
+    origin: literal("slip39"),
+    words: union(literal(20), literal(33)),
+    backup: union(literal("none"), literal("shares")),
+    passphrase: bool,
+    createdAt: safeTime,
+  }),
+);
 
 export const walletInfo: Validator<WalletInfo> = union(
   vaultWalletInfo,
@@ -365,6 +378,34 @@ const createdResult: Validator<CreatedResult> = obj({
   session: sessionId,
 });
 
+const slip39RecoveryProgress: Validator<Slip39RecoveryProgress> = obj({
+  words: union(literal(20), literal(33)),
+  groupThreshold: int(1, 16),
+  groupCount: int(1, 16),
+  groups: arr(obj({ index: int(0, 15), threshold: int(1, 16), collected: int(0, 16) }), 16, 1),
+  complete: bool,
+});
+
+const slip39ShareOutcome: Validator<Slip39ShareOutcome> = union(
+  obj({ status: literal("accepted"), progress: slip39RecoveryProgress }),
+  obj({
+    status: literal("rejected"),
+    reason: union(
+      literal("length"),
+      literal("unknown-word"),
+      literal("checksum"),
+      literal("invalid-share"),
+      literal("mismatch"),
+      literal("duplicate"),
+      literal("conflict"),
+      literal("surplus"),
+      literal("digest"),
+    ),
+    position: opt(int(0, 32)),
+    progress: opt(slip39RecoveryProgress),
+  }),
+);
+
 // `status` itself is a core method, but its result validator composes every module's status
 // section — it is wired in protocol/index.ts, not here.
 export const CORE_METHODS: {
@@ -402,7 +443,40 @@ export const CORE_METHODS: {
     },
     CreatedResult
   >;
-  readonly "wallet.discardMnemonic": MethodSpec<{ readonly draft: string }, NullValue>;
+  readonly "wallet.createSlip39": MethodSpec<
+    {
+      readonly words: 20 | 33;
+      readonly groupThreshold: number;
+      readonly groups: ReadonlyArray<{ readonly threshold: number; readonly count: number }>;
+      readonly factor?: Factor;
+    },
+    {
+      readonly draft: string;
+      readonly shares: ReadonlyArray<{
+        readonly group: number;
+        readonly member: number;
+        readonly words: Uint8Array;
+        readonly quiz: ReadonlyArray<number>;
+      }>;
+    }
+  >;
+  readonly "wallet.confirmSlip39": MethodSpec<
+    {
+      readonly draft: string;
+      readonly answers: ReadonlyArray<ReadonlyArray<Uint8Array>>;
+      readonly passphrase?: Uint8Array;
+    },
+    CreatedResult
+  >;
+  readonly "wallet.addSlip39Share": MethodSpec<
+    { readonly draft?: string; readonly share: Uint8Array },
+    { readonly draft: string; readonly outcome: Slip39ShareOutcome }
+  >;
+  readonly "wallet.importSlip39": MethodSpec<
+    { readonly draft: string; readonly passphrase?: Uint8Array; readonly factor?: Factor },
+    CreatedResult
+  >;
+  readonly "wallet.discardDraft": MethodSpec<{ readonly draft: string }, NullValue>;
   readonly "backup.enable": MethodSpec<
     {
       readonly verify: VerifyFactor;
@@ -543,7 +617,52 @@ export const CORE_METHODS: {
     }),
     result: createdResult,
   },
-  "wallet.discardMnemonic": {
+  "wallet.createSlip39": {
+    session: false,
+    presence: true,
+    params: obj({
+      words: union(literal(20), literal(33)),
+      groupThreshold: int(1, 16),
+      groups: arr(obj({ threshold: int(1, 16), count: int(1, 16) }), 16, 1),
+      factor: opt(factor),
+    }),
+    result: obj({
+      draft: draftId,
+      shares: arr(
+        obj({
+          group: int(0, 15),
+          member: int(0, 15),
+          words: bytes(16, 512),
+          quiz: arr(int(4, 32), 3, 3),
+        }),
+        256,
+        1,
+      ),
+    }),
+  },
+  "wallet.confirmSlip39": {
+    session: false,
+    presence: true,
+    params: obj({
+      draft: draftId,
+      answers: arr(arr(bytes(1, 64), 3, 3), 256, 1),
+      passphrase: opt(passphraseBytes),
+    }),
+    result: createdResult,
+  },
+  "wallet.addSlip39Share": {
+    session: false,
+    presence: true,
+    params: obj({ draft: opt(draftId), share: bytes(1, 1024) }),
+    result: obj({ draft: draftId, outcome: slip39ShareOutcome }),
+  },
+  "wallet.importSlip39": {
+    session: false,
+    presence: true,
+    params: obj({ draft: draftId, passphrase: opt(passphraseBytes), factor: opt(factor) }),
+    result: createdResult,
+  },
+  "wallet.discardDraft": {
     session: false,
     presence: false,
     params: obj({ draft: draftId }),

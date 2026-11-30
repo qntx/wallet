@@ -23,12 +23,13 @@ import {
   parseEntropyHeader,
   parseKeyHeader,
   parsePolicyHeader,
+  parseSlip39Header,
 } from "./vault/headers.ts";
 import { MANIFEST_HEADER, MANIFEST_ID, MANIFEST_KIND } from "./vault/manifest.ts";
 import { BLIND_SIGNING, POLICY_KIND } from "./vault/policy.ts";
 import { formatReason, VAULT_FORMAT } from "./vault/store.ts";
 import type { StoredRecord, VaultImage } from "./vault/store.ts";
-import { factorInfo, walletInfo } from "./vault/vault.ts";
+import { factorInfo, SLIP39_KIND, slip39WalletInfo, walletInfo } from "./vault/vault.ts";
 
 /** The kernel's read on a loaded vault image; `unavailable` never appears here (load threw). */
 export type ImageHealth = "ok" | "corrupted" | "unsupported-older" | "unsupported-newer";
@@ -125,6 +126,8 @@ export function statusContents(
     try {
       if (record.kind === "entropy") {
         wallets.push(walletInfo(parseEntropyHeader(record.header)));
+      } else if (record.kind === SLIP39_KIND) {
+        wallets.push(slip39WalletInfo(parseSlip39Header(record.header)));
       } else if (record.kind === "data-key") {
         parseDataKeyHeader(record.header);
       } else if (record.kind === "key") {

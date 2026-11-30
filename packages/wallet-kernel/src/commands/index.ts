@@ -4,6 +4,7 @@ import * as backupCommands from "./backup.ts";
 import type { Handler } from "./context.ts";
 import * as keysCommands from "./keys.ts";
 import * as secretsCommands from "./secrets.ts";
+import * as slip39Commands from "./slip39.ts";
 import * as vaultCommands from "./vault.ts";
 import * as walletCommands from "./wallets.ts";
 
@@ -37,7 +38,14 @@ export const CORE_HANDLERS: {
   "wallet.createMnemonic": async (ctx, params, session) =>
     walletCommands.createMnemonic(ctx, params, session),
   "wallet.confirmMnemonic": async (ctx, params) => walletCommands.confirmMnemonic(ctx, params),
-  "wallet.discardMnemonic": (ctx, params) => walletCommands.discardMnemonic(ctx, params),
+  "wallet.createSlip39": async (ctx, params, session) =>
+    slip39Commands.createSlip39(ctx, params, session),
+  "wallet.confirmSlip39": async (ctx, params) => slip39Commands.confirmSlip39(ctx, params),
+  "wallet.addSlip39Share": (ctx, params, session) =>
+    slip39Commands.addSlip39Share(ctx, params, session),
+  "wallet.importSlip39": async (ctx, params, session) =>
+    slip39Commands.importSlip39(ctx, params, session),
+  "wallet.discardDraft": (ctx, params) => walletCommands.discardDraft(ctx, params),
   "backup.enable": async (ctx, params, session) =>
     backupCommands.enableBackup(ctx, params, session),
   "backup.update": (ctx, params, session) => backupCommands.updateBackup(ctx, params, session),

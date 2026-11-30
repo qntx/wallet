@@ -55,6 +55,7 @@ export const SECRET_FIELDS = [
   "mnemonic",
   "passphrase",
   "secret",
+  "share",
   "answers",
 ] as const;
 
@@ -379,6 +380,7 @@ export type {
   RestoreWithPasskeyParams,
   VerifyFactor,
 } from "./core.ts";
+export type { Slip39RecoveryProgress, Slip39ShareOutcome } from "../types.ts";
 export { verifier } from "./core.ts";
 export type {
   BackupEnvelopeFactor,
