@@ -1,3 +1,5 @@
+import { readLimitedBody } from "../body.ts";
+import { safeDisplayText } from "../display.ts";
 import {
   RISK_SCAN_TEXT_MAX,
   parseWith,
@@ -5,8 +7,6 @@ import {
   riskScanResponse,
 } from "../gateway/contract/index.ts";
 import type { RiskScanCode, RiskScanRequest } from "../gateway/contract/index.ts";
-import { readLimitedBody } from "../body.ts";
-import { safeDisplayText } from "../display.ts";
 import type { SetTimer } from "../timer.ts";
 import type { RiskFinding } from "./risk.ts";
 
@@ -14,8 +14,8 @@ import type { RiskFinding } from "./risk.ts";
 export type RiskScanSubject = RiskScanRequest;
 
 /**
- * The scan's verdict. `checked` carries the provider's normalized findings; `unchecked` says why
- * no verdict exists — never an error, never a fabricated clean answer.
+ * The scan's verdict. `checked` carries the provider's normalized findings; `unchecked` says why no
+ * verdict exists — never an error, never a fabricated clean answer.
  */
 export type RiskScanOutcome =
   | {
@@ -32,7 +32,7 @@ export type RiskScanOutcome =
       readonly reason: "unsupported" | "unavailable" | "timeout" | "malformed";
     };
 
-export const RISK_SCAN_TIMEOUT_MS = 5_000;
+export const RISK_SCAN_TIMEOUT_MS = 5000;
 /** The scan answer is small — a hostile gateway answering more is malformed, not big. */
 export const RISK_SCAN_RESPONSE_MAX_BYTES = 64 * 1024;
 
@@ -44,9 +44,9 @@ const SERVICE_CODES = new Set<RiskFinding["code"]>([
 ]);
 
 /**
- * The findings one outcome adds, deduplicated by code, danger first. A malicious or flagged
- * verdict is a danger, a suspicion a warning, and an unchecked scan a warning of its own — the
- * user approves without the service input the wallet announced it would have.
+ * The findings one outcome adds, deduplicated by code, danger first. A malicious or flagged verdict
+ * is a danger, a suspicion a warning, and an unchecked scan a warning of its own — the user
+ * approves without the service input the wallet announced it would have.
  */
 export function scanRisk(outcome: RiskScanOutcome): ReadonlyArray<RiskFinding> {
   if (outcome.status === "unchecked") {
@@ -93,9 +93,7 @@ const unsupportedError = async (res: Response): Promise<boolean> => {
   try {
     const parsed: unknown = JSON.parse(await readLimitedBody(res, RISK_SCAN_RESPONSE_MAX_BYTES));
     const code =
-      typeof parsed === "object" && parsed !== null && "error" in parsed
-        ? (parsed as { error: unknown }).error
-        : undefined;
+      typeof parsed === "object" && parsed !== null && "error" in parsed ? parsed.error : undefined;
     return code === "unsupported" || code === "unknown-network";
   } catch {
     return false;
@@ -118,7 +116,7 @@ export function gatewayRiskScan({
 }): (network: string, subject: RiskScanSubject) => Promise<RiskScanOutcome> {
   return async (network, subject) => {
     const controller = new AbortController();
-    let cancel = (): void => undefined;
+    let cancel: (() => void) | undefined;
     const expired = new Promise<"timeout">((resolve) => {
       cancel = setTimer(RISK_SCAN_TIMEOUT_MS, () => {
         controller.abort();
@@ -127,12 +125,15 @@ export function gatewayRiskScan({
     });
     const run = async (): Promise<RiskScanOutcome> => {
       try {
-        const res = await gateway.fetch(`${gateway.url.replace(/\/+$/, "")}${riskScanPath(network)}`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(subject),
-          signal: controller.signal,
-        });
+        const res = await gateway.fetch(
+          `${gateway.url.replace(/\/+$/, "")}${riskScanPath(network)}`,
+          {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(subject),
+            signal: controller.signal,
+          },
+        );
         if (res.status === 404) {
           return (await unsupportedError(res))
             ? { status: "unchecked", reason: "unsupported" }
@@ -161,15 +162,15 @@ export function gatewayRiskScan({
           status: "checked",
           provider: parsed.provider,
           findings: parsed.findings.map((finding) => {
-            const address =
-              finding.address === undefined
-                ? undefined
-                : safeDisplayText(finding.address, 64);
-            return {
-              code: finding.code,
-              classification: safeDisplayText(finding.classification, RISK_SCAN_TEXT_MAX) ?? "",
-              ...(address === undefined ? {} : { address }),
-            };
+            const classification =
+              safeDisplayText(finding.classification, RISK_SCAN_TEXT_MAX) ?? "";
+            if (finding.address === undefined) {
+              return { code: finding.code, classification };
+            }
+            const address = safeDisplayText(finding.address, 64);
+            return address === undefined
+              ? { code: finding.code, classification }
+              : { code: finding.code, classification, address };
           }),
         };
       } catch {
@@ -180,7 +181,7 @@ export function gatewayRiskScan({
       const outcome = await Promise.race([run(), expired]);
       return outcome === "timeout" ? { status: "unchecked", reason: "timeout" } : outcome;
     } finally {
-      cancel();
+      cancel?.();
     }
   };
 }

@@ -29,8 +29,8 @@ export type GoPlusConfig = {
 };
 
 /**
- * The GoPlus bindings: both or neither — one alone is a misconfiguration the worker fails closed
- * on at option build, like the 0x fee pair. Absent both, no scanner exists and the route answers
+ * The GoPlus bindings: both or neither — one alone is a misconfiguration the worker fails closed on
+ * at option build, like the 0x fee pair. Absent both, no scanner exists and the route answers
  * `unsupported` without an upstream call.
  */
 export const goplusConfig = (env: {
@@ -170,9 +170,9 @@ const solanaAddressFindings = (result: z.infer<typeof solanaResult>): RawFinding
 };
 
 /** The vendor's answer past the byte cap is its own junk, never the caller's bad request. */
-const readText = async (
-  http: { readonly text: (maxBytes: number) => Promise<string> },
-): Promise<string> => {
+const readText = async (http: {
+  readonly text: (maxBytes: number) => Promise<string>;
+}): Promise<string> => {
   try {
     return await http.text(GOPLUS_MAX_RESPONSE_BYTES);
   } catch (error) {
@@ -184,10 +184,10 @@ const readText = async (
 };
 
 /**
- * The GoPlus scanner: EVM transaction simulation on Ethereum, BSC and Base, Solana pre-execution
- * on mainnet. Auth headers come from the provider's resolved `auth` — the token flow never bills
- * the scan budget, so it is not a scan. A non-1 `code`, `is_simulated: false`, a Solana `error` or
- * a shape mismatch is the vendor's own answer problem — a `ProviderFailure`, never an outage.
+ * The GoPlus scanner: EVM transaction simulation on Ethereum, BSC and Base, Solana pre-execution on
+ * mainnet. Auth headers come from the provider's resolved `auth` — the token flow never bills the
+ * scan budget, so it is not a scan. A non-1 `code`, `is_simulated: false`, a Solana `error` or a
+ * shape mismatch is the vendor's own answer problem — a `ProviderFailure`, never an outage.
  */
 export function goplusScanner(provider: ResolvedProvider): RiskScanner {
   return {

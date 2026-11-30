@@ -1,1 +1,39 @@
-{"code":1,"message":"ok","result":{"logs":[],"flagged":[],"used_gas":21000,"is_revert":false,"revert_reason":"","is_simulated":true,"simulate_failed_reason":"","suspicious_url":false,"native_balance_changes":[{"address":"0x000000000000000000000000000000000000dead","native_change":{"before":"0x2ad5fbf66622c08dc32","after":"0x2ad5fbf66622c08dc33","change":"0x1"}},{"address":"0xd8da6bf26964af9d7eed9e03e53415d37aa96045","native_change":{"before":"0x5083639f65894ddc","after":"0x5083639f65894ddb","change":"-0x1"}}],"erc20_balance_changes":[],"erc721_balance_changes":[],"erc1155_balance_changes":[],"erc20_allowance_changes":[],"erc721_allowance_changes":[],"erc1155_allowance_changes":[],"suspicious_addresses":[]}}
+{
+  "code": 1,
+  "message": "ok",
+  "result": {
+    "logs": [],
+    "flagged": [],
+    "used_gas": 21000,
+    "is_revert": false,
+    "revert_reason": "",
+    "is_simulated": true,
+    "simulate_failed_reason": "",
+    "suspicious_url": false,
+    "native_balance_changes": [
+      {
+        "address": "0x000000000000000000000000000000000000dead",
+        "native_change": {
+          "before": "0x2ad5fbf66622c08dc32",
+          "after": "0x2ad5fbf66622c08dc33",
+          "change": "0x1"
+        }
+      },
+      {
+        "address": "0xd8da6bf26964af9d7eed9e03e53415d37aa96045",
+        "native_change": {
+          "before": "0x5083639f65894ddc",
+          "after": "0x5083639f65894ddb",
+          "change": "-0x1"
+        }
+      }
+    ],
+    "erc20_balance_changes": [],
+    "erc721_balance_changes": [],
+    "erc1155_balance_changes": [],
+    "erc20_allowance_changes": [],
+    "erc721_allowance_changes": [],
+    "erc1155_allowance_changes": [],
+    "suspicious_addresses": []
+  }
+}

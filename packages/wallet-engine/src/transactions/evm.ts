@@ -53,8 +53,8 @@ import {
   mergeEvmQuote,
 } from "../requests/checks.ts";
 import type { RequestCheckCode } from "../requests/checks.ts";
-import { mergeRisk } from "../requests/risk.ts";
 import type { RiskScanSubject } from "../requests/risk-scan.ts";
+import { mergeRisk } from "../requests/risk.ts";
 import type { RiskFinding } from "../requests/risk.ts";
 import { NonceConflictError } from "../requests/types.ts";
 import { assertBridgeSimulation } from "../swaps/bridge.ts";
@@ -1160,7 +1160,10 @@ export const createEvmRoute = (): EvmRoute => {
      * transaction the caller cannot reconcile.
      */
     readonly expectedNonce?: number;
-    /** True when the transaction's execution depends on delegation the service cannot be trusted to model. */
+    /**
+     * True when the transaction's execution depends on delegation the service cannot be trusted to
+     * model.
+     */
     readonly scanUnsupported?: boolean;
   };
 
@@ -1268,7 +1271,9 @@ export const createEvmRoute = (): EvmRoute => {
        authorization or a delegated-code simulation override scans as nothing the service can
        read, so it is declared unsupported rather than mis-scanned. */
     const scan =
-      spec.scanUnsupported !== true && feed.authorization === undefined && delegatedCode === undefined
+      spec.scanUnsupported !== true &&
+      feed.authorization === undefined &&
+      delegatedCode === undefined
         ? ({
             kind: "evm" as const,
             from,

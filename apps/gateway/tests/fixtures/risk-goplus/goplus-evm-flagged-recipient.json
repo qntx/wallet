@@ -1,1 +1,53 @@
-{"code":1,"message":"ok","result":{"logs":[],"flagged":[{"type":"potential_risk","message":"From/To/Operator address 0x0000db5c8b030ae20308ac975898e09741e70000 is suspected of phishing activities."},{"type":"potential_risk","message":"From/To/Operator address 0x0000db5c8b030ae20308ac975898e09741e70000 is suspected of malicious behavior."}],"used_gas":21000,"is_revert":false,"revert_reason":"","is_simulated":true,"simulate_failed_reason":"","suspicious_url":false,"native_balance_changes":[{"address":"0x0000db5c8b030ae20308ac975898e09741e70000","native_change":{"before":"0x9c03d8a2e83c956","after":"0x9c03d8a2e83c957","change":"0x1"}},{"address":"0xd8da6bf26964af9d7eed9e03e53415d37aa96045","native_change":{"before":"0x5083639f65894ddc","after":"0x5083639f65894ddb","change":"-0x1"}}],"erc20_balance_changes":[],"erc721_balance_changes":[],"erc1155_balance_changes":[],"erc20_allowance_changes":[],"erc721_allowance_changes":[],"erc1155_allowance_changes":[],"suspicious_addresses":[{"address":"0x0000db5c8b030ae20308ac975898e09741e70000","labels":["phishing_activities","blacklist_doubt"]}]}}
+{
+  "code": 1,
+  "message": "ok",
+  "result": {
+    "logs": [],
+    "flagged": [
+      {
+        "type": "potential_risk",
+        "message": "From/To/Operator address 0x0000db5c8b030ae20308ac975898e09741e70000 is suspected of phishing activities."
+      },
+      {
+        "type": "potential_risk",
+        "message": "From/To/Operator address 0x0000db5c8b030ae20308ac975898e09741e70000 is suspected of malicious behavior."
+      }
+    ],
+    "used_gas": 21000,
+    "is_revert": false,
+    "revert_reason": "",
+    "is_simulated": true,
+    "simulate_failed_reason": "",
+    "suspicious_url": false,
+    "native_balance_changes": [
+      {
+        "address": "0x0000db5c8b030ae20308ac975898e09741e70000",
+        "native_change": {
+          "before": "0x9c03d8a2e83c956",
+          "after": "0x9c03d8a2e83c957",
+          "change": "0x1"
+        }
+      },
+      {
+        "address": "0xd8da6bf26964af9d7eed9e03e53415d37aa96045",
+        "native_change": {
+          "before": "0x5083639f65894ddc",
+          "after": "0x5083639f65894ddb",
+          "change": "-0x1"
+        }
+      }
+    ],
+    "erc20_balance_changes": [],
+    "erc721_balance_changes": [],
+    "erc1155_balance_changes": [],
+    "erc20_allowance_changes": [],
+    "erc721_allowance_changes": [],
+    "erc1155_allowance_changes": [],
+    "suspicious_addresses": [
+      {
+        "address": "0x0000db5c8b030ae20308ac975898e09741e70000",
+        "labels": ["phishing_activities", "blacklist_doubt"]
+      }
+    ]
+  }
+}

@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  addServiceRisk,
-  gatewayRiskScan,
-  scanRisk,
-} from "../src/requests/risk-scan.ts";
+import { addServiceRisk, gatewayRiskScan, scanRisk } from "../src/requests/risk-scan.ts";
 import type { RiskScanOutcome } from "../src/requests/risk-scan.ts";
 import type { RiskFinding } from "../src/requests/risk.ts";
 
@@ -122,21 +118,32 @@ describe("gatewayRiskScan", () => {
 
   it.each([
     ["a 503", () => new Response("down", { status: 503 })],
-    ["a transport error", () => {
-      throw new TypeError("reset");
-    }],
+    [
+      "a transport error",
+      () => {
+        throw new TypeError("reset");
+      },
+    ],
     ["a junk body at 200", () => new Response("<html>")],
-    ["an oversized answer", () =>
-      new Response(" ", { headers: { "content-length": String(128 * 1024) } })],
-    ["seventeen findings", () =>
-      Response.json({
-        provider: "goplus",
-        findings: Array.from({ length: 17 }, () => ({ code: "malicious", classification: "x" })),
-      })],
-    ["an unknown finding code", () =>
-      Response.json({ provider: "goplus", findings: [{ code: "evil", classification: "x" }] })],
+    [
+      "an oversized answer",
+      () => new Response(" ", { headers: { "content-length": String(128 * 1024) } }),
+    ],
+    [
+      "seventeen findings",
+      () =>
+        Response.json({
+          provider: "goplus",
+          findings: Array.from({ length: 17 }, () => ({ code: "malicious", classification: "x" })),
+        }),
+    ],
+    [
+      "an unknown finding code",
+      () =>
+        Response.json({ provider: "goplus", findings: [{ code: "evil", classification: "x" }] }),
+    ],
   ])("reports %s without throwing", async (_label, answer) => {
-    const { scan } = scanWith(answer as never);
+    const { scan } = scanWith(answer);
     const outcome = await scan("eip155:1", subject);
     expect(outcome.status).toBe("unchecked");
   });
@@ -182,9 +189,10 @@ describe("gatewayRiskScan", () => {
       }),
     );
     const outcome = await scan("eip155:1", subject);
-    expect(outcome.status).toBe("checked");
-    if (outcome.status === "checked") {
-      expect(outcome.findings[0]?.classification).toBe("");
-    }
+    expect(outcome).toStrictEqual({
+      status: "checked",
+      provider: "goplus",
+      findings: [{ code: "suspicious", classification: "" }],
+    });
   });
 });

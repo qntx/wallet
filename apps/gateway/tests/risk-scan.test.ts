@@ -4,12 +4,13 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { PROVIDERS_HEADER, riskScanPath } from "@qntx/wallet-engine/gateway/contract";
 
+import type { Account } from "../src/config/accounts.ts";
 import { goplusAuth } from "../src/providers/auth.ts";
 import { UPSTREAM_TIMEOUT_MS } from "../src/providers/forward.ts";
 import { GOPLUS_API, goplusScanner } from "../src/providers/risk-goplus.ts";
 import type { RiskScanner } from "../src/providers/risk.ts";
-import type { Account } from "../src/config/accounts.ts";
 import type { GatewayNetwork } from "../src/types.ts";
+import type { Upstream, UpstreamCall } from "./helpers.ts";
 import {
   CLIENT_ID,
   TEST_ACCOUNTS,
@@ -60,6 +61,15 @@ const fixture = (name: string): string =>
 
 const fixtureJson = (name: string): unknown => JSON.parse(fixture(name));
 
+/** A recorded upstream call, failing loudly when the scripted exchange never happened. */
+const firstCall = (calls: ReadonlyArray<UpstreamCall>): UpstreamCall => {
+  const [call] = calls;
+  if (call === undefined) {
+    throw new Error("expected an upstream call");
+  }
+  return call;
+};
+
 const SOLANA_TRANSACTION = fixture("solana-transfer-request.b58.txt").trim();
 
 const evmScan = {
@@ -89,7 +99,9 @@ const appWith = (
       readonly take: (
         account: string,
         units: number,
-      ) => Promise<{ readonly ok: true } | { readonly ok: false; readonly retryAfterSeconds: number }>;
+      ) => Promise<
+        { readonly ok: true } | { readonly ok: false; readonly retryAfterSeconds: number }
+      >;
     };
   } = {},
 ) => {
@@ -105,7 +117,7 @@ const appWith = (
   return { app, up, cache };
 };
 
-const scanEvm = (app: unknown): Promise<Response> =>
+const scanEvm = async (app: unknown): Promise<Response> =>
   (app as { request: (path: string, init: RequestInit) => Promise<Response> }).request(
     riskScanPath(ETH),
     post(evmScan),
@@ -137,8 +149,8 @@ describe("POST /v1/risk/transaction/:caip2", () => {
         Response.json(fixtureJson("goplus-evm-native-transfer.json")),
     });
     await scanEvm(app);
-    const [call] = up.callsTo(`${GOPLUS_API}/api/v1/transaction_simulation`);
-    expect(JSON.parse(call?.body ?? "")).toStrictEqual({
+    const call = firstCall(up.callsTo(`${GOPLUS_API}/api/v1/transaction_simulation`));
+    expect(JSON.parse(call.body)).toStrictEqual({
       chain_id: "0x1",
       from: OWNER,
       to: DEAD,
@@ -154,8 +166,8 @@ describe("POST /v1/risk/transaction/:caip2", () => {
     });
     const { to: _to, ...noTo } = evmScan;
     await app.request(riskScanPath(ETH), post(noTo));
-    const [call] = up.callsTo(`${GOPLUS_API}/api/v1/transaction_simulation`);
-    expect(JSON.parse(call?.body ?? "")).not.toHaveProperty("to");
+    const call = firstCall(up.callsTo(`${GOPLUS_API}/api/v1/transaction_simulation`));
+    expect(JSON.parse(call.body)).not.toHaveProperty("to");
   });
 
   it.each(["goplus-evm-flagged-approval.json", "goplus-evm-flagged-recipient.json"])(
@@ -166,9 +178,12 @@ describe("POST /v1/risk/transaction/:caip2", () => {
       });
       const res = await scanEvm(app);
       expect(res.status).toBe(200);
-      const body = (await res.json()) as ScanBody;
+      const body: ScanBody = await res.json();
       const flagged = fixtureJson(name) as {
-        result: { flagged: { message: string }[]; suspicious_addresses: { address: string; labels: string[] }[] };
+        result: {
+          flagged: Array<{ message: string }>;
+          suspicious_addresses: Array<{ address: string; labels: string[] }>;
+        };
       };
       // `potential_risk` is not `high_risk`: every flag is a suspicion, ordered after the address flag…
       expect(body.findings).toStrictEqual([
@@ -187,15 +202,18 @@ describe("POST /v1/risk/transaction/:caip2", () => {
 
   it("maps a high_risk flag to malicious, ordered first", async () => {
     const answer = fixtureJson("goplus-evm-flagged-recipient.json") as {
-      result: { flagged: { type: string; message: string }[] };
+      result: { flagged: Array<{ type: string; message: string }> };
     };
     answer.result.flagged[0] = { type: "high_risk", message: "drainer contract interaction" };
     const { app } = appWith({
       [`${GOPLUS_API}/api/v1/transaction_simulation`]: () => Response.json(answer),
     });
     const res = await scanEvm(app);
-    const body = (await res.json()) as ScanBody;
-    expect(body.findings[0]).toStrictEqual({ code: "malicious", classification: "drainer contract interaction" });
+    const body: ScanBody = await res.json();
+    expect(body.findings[0]).toStrictEqual({
+      code: "malicious",
+      classification: "drainer contract interaction",
+    });
   });
 
   it("a revert is a valid clean answer", async () => {
@@ -216,8 +234,8 @@ describe("POST /v1/risk/transaction/:caip2", () => {
     const res = await app.request(riskScanPath(SOLANA), post(solanaScan));
     expect(res.status).toBe(200);
     await expect(res.json()).resolves.toStrictEqual({ provider: "goplus", findings: [] });
-    const [call] = up.callsTo(`${GOPLUS_API}/pis/api/v1/solana/pre_execution`);
-    expect(JSON.parse(call?.body ?? "")).toStrictEqual({ encoded_transaction: SOLANA_TRANSACTION });
+    const call = firstCall(up.callsTo(`${GOPLUS_API}/pis/api/v1/solana/pre_execution`));
+    expect(JSON.parse(call.body)).toStrictEqual({ encoded_transaction: SOLANA_TRANSACTION });
   });
 
   it("maps Solana risk types 6 and 7 to malicious, others to suspicious, and flags risky parties", async () => {
@@ -233,16 +251,22 @@ describe("POST /v1/risk/transaction/:caip2", () => {
         { post_owner: "riskyowner11111111111111111111111111111111", risky_post_owner: 1 },
       ],
       allowance_upgrades: [
-        { new_allowances: [{ spender: "riskyspender11111111111111111111111111111", risky_spender: 1 }] },
+        {
+          new_allowances: [
+            { spender: "riskyspender11111111111111111111111111111", risky_spender: 1 },
+          ],
+        },
       ],
     };
-    (answer.result["asset_changes"] as { sol_changes: { risky_address: number }[] }).sol_changes[1]!.risky_address = 1;
+    (
+      answer.result["asset_changes"] as { sol_changes: Array<{ risky_address: number }> }
+    ).sol_changes[1]!.risky_address = 1;
     const { app } = appWith({
       [`${GOPLUS_API}/pis/api/v1/solana/pre_execution`]: () => Response.json(answer),
     });
     const res = await app.request(riskScanPath(SOLANA), post(solanaScan));
     expect(res.status).toBe(200);
-    const body = (await res.json()) as ScanBody;
+    const body: ScanBody = await res.json();
     expect(body.findings).toStrictEqual([
       { code: "malicious", classification: "exact balance sweep" },
       { code: "malicious", classification: "malicious program" },
@@ -266,40 +290,55 @@ describe("POST /v1/risk/transaction/:caip2", () => {
   });
 
   it("a numeric risky_txn scans the same as its string form", async () => {
-    const answer = fixtureJson("goplus-solana-transfer.json") as { result: Record<string, unknown> };
+    const answer = fixtureJson("goplus-solana-transfer.json") as {
+      result: Record<string, unknown>;
+    };
     answer.result = { ...answer.result, risky_txn: 1, risk_type: [2], risk_detail: [] };
     const { app } = appWith({
       [`${GOPLUS_API}/pis/api/v1/solana/pre_execution`]: () => Response.json(answer),
     });
     const res = await app.request(riskScanPath(SOLANA), post(solanaScan));
-    const body = (await res.json()) as ScanBody;
+    const body: ScanBody = await res.json();
     expect(body.findings).toStrictEqual([{ code: "suspicious", classification: "risk type 2" }]);
   });
 
   it.each([
-    ["the unsupported-chain answer", () => Response.json(fixtureJson("goplus-evm-unsupported-chain.json"))],
+    [
+      "the unsupported-chain answer",
+      () => Response.json(fixtureJson("goplus-evm-unsupported-chain.json")),
+    ],
     ["a system error", () => Response.json(fixtureJson("goplus-solana-system-error.json"))],
     ["junk", () => new Response("<html>not json")],
     ["a malformed 200", () => Response.json({ code: 1, result: { unexpected: true } })],
-    ["is_simulated false", () => {
-      const answer = fixtureJson("goplus-evm-native-transfer.json") as { result: { is_simulated: boolean } };
-      answer.result.is_simulated = false;
-      return Response.json(answer);
-    }],
+    [
+      "is_simulated false",
+      () => {
+        const answer = fixtureJson("goplus-evm-native-transfer.json") as {
+          result: { is_simulated: boolean };
+        };
+        answer.result.is_simulated = false;
+        return Response.json(answer);
+      },
+    ],
     ["a client error status", () => new Response("bad", { status: 400 })],
-    ["an answer over the byte cap", () => new Response(" ", { headers: { "content-length": String(2 * 1024 * 1024) } })],
+    [
+      "an answer over the byte cap",
+      () => new Response(" ", { headers: { "content-length": String(2 * 1024 * 1024) } }),
+    ],
   ])("answers 503 on %s — never a fabricated clean 200", async (_label, answer) => {
     const { app } = appWith({
       [`${GOPLUS_API}/api/v1/transaction_simulation`]: answer,
     });
     const res = await scanEvm(app);
     expect(res.status).toBe(503);
-    const body = (await res.json()) as ScanBody;
+    const body = await res.json();
     expect(body).toStrictEqual({ error: "unavailable" });
   });
 
   it("a Solana error field is a failure, not a clean scan", async () => {
-    const answer = fixtureJson("goplus-solana-transfer.json") as { result: { error: string | null } };
+    const answer = fixtureJson("goplus-solana-transfer.json") as {
+      result: { error: string | null };
+    };
     answer.result.error = "execution failed";
     const { app } = appWith({
       [`${GOPLUS_API}/pis/api/v1/solana/pre_execution`]: () => Response.json(answer),
@@ -398,7 +437,7 @@ describe("POST /v1/risk/transaction/:caip2", () => {
   });
 
   it("bills 25 units of the goplus account per scan", async () => {
-    const taken: [string, number][] = [];
+    const taken: Array<[string, number]> = [];
     const budget = {
       take: async (account: string, units: number) => {
         taken.push([account, units]);
@@ -469,7 +508,7 @@ describe("POST /v1/risk/transaction/:caip2", () => {
     await scanEvm(app);
     expect(up.callsTo(`${GOPLUS_API}/api/v1/transaction_simulation`)).toHaveLength(1);
     // Corrupt every entry: the next scan reads them as misses and re-scans upstream.
-    for (const key of [...cache.data.keys()]) {
+    for (const key of cache.data.keys()) {
       cache.data.set(
         key,
         JSON.stringify({
@@ -486,18 +525,15 @@ describe("POST /v1/risk/transaction/:caip2", () => {
 
   it("never caches a failure", async () => {
     const cache = memoryEdgeCache();
-    let junk = true;
-    const { app, up } = appWith(
-      {
-        [`${GOPLUS_API}/api/v1/transaction_simulation`]: () =>
-          junk ? new Response("<html>") : Response.json(fixtureJson("goplus-evm-native-transfer.json")),
-      },
-      { cache },
-    );
+    const upstream: Record<string, Upstream> = {
+      [`${GOPLUS_API}/api/v1/transaction_simulation`]: () => new Response("<html>"),
+    };
+    const { app, up } = appWith(upstream, { cache });
     const failed = await scanEvm(app);
     expect(failed.status).toBe(503);
     expect(cache.data.size).toBe(0);
-    junk = false;
+    upstream[`${GOPLUS_API}/api/v1/transaction_simulation`] = () =>
+      Response.json(fixtureJson("goplus-evm-native-transfer.json"));
     const res = await scanEvm(app);
     expect(res.status).toBe(200);
     expect(up.callsTo(`${GOPLUS_API}/api/v1/transaction_simulation`)).toHaveLength(2);
@@ -520,10 +556,10 @@ describe("POST /v1/risk/transaction/:caip2", () => {
       },
       body: JSON.stringify(evmScan),
     });
-    const [call] = up.callsTo(`${GOPLUS_API}/api/v1/transaction_simulation`);
-    const sent = Object.keys((call?.headers ?? {}) as Record<string, string>);
+    const call = firstCall(up.callsTo(`${GOPLUS_API}/api/v1/transaction_simulation`));
+    const sent = Object.keys(call.headers as Record<string, string>);
     expect(sent).toStrictEqual(["content-type"]);
-    expect(call?.url).not.toContain(CLIENT_ID);
+    expect(call.url).not.toContain(CLIENT_ID);
   });
 
   it("caches the auth token across scans and refreshes it near expiry", async () => {
@@ -549,14 +585,14 @@ describe("POST /v1/risk/transaction/:caip2", () => {
     await scanEvm(app);
     await app.request(riskScanPath(ETH), post({ ...evmScan, value: "2" }));
     expect(tokenFetch.callsTo(`${GOPLUS_API}/api/v1/token`)).toHaveLength(1);
-    const [scan] = up.callsTo(`${GOPLUS_API}/api/v1/transaction_simulation`);
-    expect((scan?.headers as Record<string, string>)["authorization"]).toBe("Bearer tok");
+    const scan = firstCall(up.callsTo(`${GOPLUS_API}/api/v1/transaction_simulation`));
+    expect((scan.headers as Record<string, string>)["authorization"]).toBe("Bearer tok");
     // The token request signs sha1(app_key ‖ time ‖ secret) and never leaks the secret elsewhere.
-    const [token] = tokenFetch.callsTo(`${GOPLUS_API}/api/v1/token`);
-    const signed = JSON.parse(token?.body ?? "") as { app_key: string; sign: string; time: number };
+    const token = firstCall(tokenFetch.callsTo(`${GOPLUS_API}/api/v1/token`));
+    const signed = JSON.parse(token.body) as { app_key: string; sign: string; time: number };
     expect(signed.app_key).toBe("key");
-    expect(signed.sign).toMatch(/^[0-9a-f]{40}$/);
-    expect(token?.body).not.toBe(signed.sign);
+    expect(signed.sign).toBe("9f48e9fc84a269c7dc7bcef7019050b5e30e04be");
+    expect(token.body).not.toBe(signed.sign);
     expect(JSON.stringify(signed)).not.toContain("secret");
 
     // Past expiry minus the 30 s margin: the next scan refreshes the token.

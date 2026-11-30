@@ -31,9 +31,9 @@ import {
 
 import type { RateLimiter } from "../src/limits.ts";
 import { UPSTREAM_TIMEOUT_MS } from "../src/providers/forward.ts";
-import { GOPLUS_API, goplusScanner } from "../src/providers/risk-goplus.ts";
 import { COINGECKO_API } from "../src/providers/prices-coingecko.ts";
 import { DEFILLAMA_API } from "../src/providers/prices-defillama.ts";
+import { GOPLUS_API, goplusScanner } from "../src/providers/risk-goplus.ts";
 import { LIDO_API } from "../src/providers/yields-lido.ts";
 import type { GatewayNetwork } from "../src/types.ts";
 import {

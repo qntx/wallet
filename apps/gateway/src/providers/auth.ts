@@ -104,9 +104,9 @@ const sha1Hex = async (text: string): Promise<string> => {
 
 /**
  * GoPlus access token, cached per isolate until 30 s before its `expires_in` elapses; concurrent
- * callers share one in-flight fetch, and a failed or malformed response clears the slot so the
- * next call retries. `sign` is SHA-1 over `app_key ‖ time ‖ app_secret`, the secret never leaves
- * the signing input. Errors never carry secret or token text.
+ * callers share one in-flight fetch, and a failed or malformed response clears the slot so the next
+ * call retries. `sign` is SHA-1 over `app_key ‖ time ‖ app_secret`, the secret never leaves the
+ * signing input. Errors never carry secret or token text.
  */
 export const goplusAuth = (options: {
   readonly fetch: typeof globalThis.fetch;

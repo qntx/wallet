@@ -915,7 +915,6 @@ const capScenario = async (a: string, b: string): Promise<void> => {
   expect(leaseRefusals > 0, "cap: the budget object never refused a lease");
 };
 
-
 const risk = async (base: string): Promise<void> => {
   await reset(base);
   const scan = {
@@ -925,7 +924,7 @@ const risk = async (base: string): Promise<void> => {
     value: "1",
     data: "0x",
   };
-  const postScan = (client: string) =>
+  const postScan = async (client: string) =>
     fetch(`${base}/v1/risk/transaction/eip155:1`, {
       method: "POST",
       headers: headers("203.0.113.70", client),

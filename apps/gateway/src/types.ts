@@ -128,10 +128,10 @@ export type ProviderBudget = {
 };
 
 /**
- * A read-path cache. `get` answers `undefined` on a miss; entries live at most `ttlSeconds`
- * (the reader also checks the embedded expiry, so a store that keeps entries longer cannot serve
- * them stale). Whether keys may carry client identity is the route's decision: shared read-path
- * caches never do; the risk-scan verdict cache is per client by design.
+ * A read-path cache. `get` answers `undefined` on a miss; entries live at most `ttlSeconds` (the
+ * reader also checks the embedded expiry, so a store that keeps entries longer cannot serve them
+ * stale). Whether keys may carry client identity is the route's decision: shared read-path caches
+ * never do; the risk-scan verdict cache is per client by design.
  */
 export type EdgeCache = {
   readonly get: (key: string) => Promise<string | undefined>;
@@ -202,8 +202,8 @@ export type GatewayOptions = {
     readonly cache: EdgeCache;
   };
   /**
-   * Transaction risk scan: the per-client verdict cache and the configured scanners. Empty
-   * scanners — no vendor key — make the route answer `unsupported` without an upstream call.
+   * Transaction risk scan: the per-client verdict cache and the configured scanners. Empty scanners
+   * — no vendor key — make the route answer `unsupported` without an upstream call.
    */
   readonly riskScan: {
     readonly cache: EdgeCache;

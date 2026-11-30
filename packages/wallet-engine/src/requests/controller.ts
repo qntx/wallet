@@ -63,6 +63,8 @@ import type {
 import { newRequestId } from "../transactions/route.ts";
 import { collectChecks, feeReachesAmount } from "./checks.ts";
 import type { RequestCheckCode } from "./checks.ts";
+import { addServiceRisk, scanRisk } from "./risk-scan.ts";
+import type { RiskScanOutcome, RiskScanSubject } from "./risk-scan.ts";
 import {
   assessApprovals,
   assessBitcoinPsbts,
@@ -81,8 +83,6 @@ import {
   mergeRisk,
   originFindings,
 } from "./risk.ts";
-import { addServiceRisk, scanRisk } from "./risk-scan.ts";
-import type { RiskScanOutcome, RiskScanSubject } from "./risk-scan.ts";
 import type { RiskFinding } from "./risk.ts";
 import { createSignLog } from "./sign-log.ts";
 import type { SignLog, SignLogEntry, SignLogOutcome } from "./sign-log.ts";
@@ -589,8 +589,8 @@ export type RequestControllerOptions = {
    */
   readonly blindSigning: () => boolean;
   /**
-   * The optional transaction risk scan — a scan never throws and never gates: its outcome only
-   * adds findings. Absent, no request is scanned.
+   * The optional transaction risk scan — a scan never throws and never gates: its outcome only adds
+   * findings. Absent, no request is scanned.
    */
   readonly riskScan?: (network: string, subject: RiskScanSubject) => Promise<RiskScanOutcome>;
   /** Simulates one `solana-sign` transaction for display; failures are the caller's `unavailable`. */
@@ -1616,11 +1616,11 @@ export class RequestController extends Controller<RequestControllerState> {
           : undefined;
       const messageBlind = message === undefined ? undefined : messageBlindReason(message);
       const scan =
-        input.request.kind !== "transactions"
-          ? undefined
-          : txs.length === 1 && only !== undefined
+        input.request.kind === "transactions"
+          ? txs.length === 1 && only !== undefined
             ? solanaScanSubject(only)
-            : "unsupported";
+            : "unsupported"
+          : undefined;
       const built: Built = {
         account: input.account,
         network: input.network,

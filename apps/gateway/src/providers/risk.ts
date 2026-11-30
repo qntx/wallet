@@ -1,11 +1,7 @@
-import {
-  RISK_SCAN_FINDINGS_MAX,
-  RISK_SCAN_TEXT_MAX,
-} from "@qntx/wallet-engine/gateway/contract";
+import { RISK_SCAN_FINDINGS_MAX, RISK_SCAN_TEXT_MAX } from "@qntx/wallet-engine/gateway/contract";
 import type { RiskScanCode, RiskScanResponse } from "@qntx/wallet-engine/gateway/contract";
 
 export type { RiskScanner } from "../types.ts";
-
 
 export type RawFinding = {
   readonly code: RiskScanCode;
@@ -25,11 +21,9 @@ const ORDER: Readonly<Record<RiskScanCode, number>> = {
  * finding with no text left is dropped), entries deduplicated on code+address+text, ordered
  * malicious, flagged-address, suspicious, capped at the contract's 16.
  */
-export function normalizeFindings(
-  raw: ReadonlyArray<RawFinding>,
-): RiskScanResponse["findings"] {
+export function normalizeFindings(raw: ReadonlyArray<RawFinding>): RiskScanResponse["findings"] {
   const seen = new Set<string>();
-  const out: RiskScanResponse["findings"][number][] = [];
+  const out: Array<RiskScanResponse["findings"][number]> = [];
   for (const finding of raw) {
     const classification = finding.classification.slice(0, RISK_SCAN_TEXT_MAX);
     if (classification === "") {

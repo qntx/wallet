@@ -1,1 +1,8 @@
-{"timestamp":"2026-11-30T07:05:03.576+00:00","path":"/pis/api/v1/solana/pre_execution","status":503,"error":"Service Unavailable","message":"","requestId":"b98b92d1-23103500"}
+{
+  "timestamp": "2026-11-30T07:05:03.576+00:00",
+  "path": "/pis/api/v1/solana/pre_execution",
+  "status": 503,
+  "error": "Service Unavailable",
+  "message": "",
+  "requestId": "b98b92d1-23103500"
+}

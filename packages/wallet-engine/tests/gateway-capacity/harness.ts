@@ -523,8 +523,13 @@ export const createWorld = async (opts: {
     zeroEx: { apiKey: "stub" },
     riskScan: {
       cache: {
-        get: async () => Promise.resolve(undefined),
-        put: async () => Promise.resolve(),
+        get: async () => {
+          await Promise.resolve();
+          return undefined;
+        },
+        put: async () => {
+          await Promise.resolve();
+        },
       },
       scanners: [],
     },

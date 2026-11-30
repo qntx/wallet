@@ -61,10 +61,12 @@ local finding, never change the bytes to sign, and never approve or refuse by it
 is unsupported, unavailable, malformed or does not answer inside 5 s adds the visible
 `risk-unchecked` warning instead; a clean scan adds nothing. Enabling it discloses the minimum
 transaction content needed for the scan — EVM `from`/`to`/`value`/`data`, Solana the fee payer and
-zero-signature wire — to the scan provider through the gateway. It never sends typed data, messages,
-nonce, gas, fees, page origin or a user identifier upstream; the gateway request itself travels
-under the same per-session family client id as that family's RPC traffic. Typed-data and message
-signatures are not scanned.
+zero-signature wire — to the scan provider through the gateway. It never sends typed data,
+messages, page origin or a user identifier upstream; EVM nonce, gas and fee fields are outside the
+scan subject, while a Solana wire necessarily carries the blockhash and compute-budget instructions
+that are part of the exact transaction. The gateway request itself travels under the same
+per-session family client id as that family's RPC traffic. Typed-data and message signatures are
+not scanned.
 
 `EngineOptions.ledgerDescriptors` is the Ledger clear-signing descriptor source. The default asks
 Ledger's CAL through the engine's `fetch` — without an origin token that covers only ERC-20

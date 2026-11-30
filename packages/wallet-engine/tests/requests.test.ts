@@ -547,6 +547,7 @@ function evmWorld(options: {
   hostEndpoints?: boolean;
   custom?: boolean;
   phishingCheck?: ConstructorParameters<typeof RequestController>[0]["phishing"]["check"];
+  riskScan?: ConstructorParameters<typeof RequestController>[0]["riskScan"];
 }) {
   const base: Rpc = {
     eth_chainId: "0xaa36a7",
@@ -681,6 +682,7 @@ function evmWorld(options: {
     simulateSolana: simulateSolanaStub,
     tokens: tokensStub,
     transactions,
+    ...(options.riskScan === undefined ? {} : { riskScan: options.riskScan }),
     ...bookDeps(),
     spark: {
       createInvoice: async () =>
@@ -757,7 +759,7 @@ describe("transaction risk scan", () => {
       gateway: {
         url: "https://gateway.test",
         fetch: async (_input, init) => {
-          bodies.push(JSON.parse(typeof init?.body === "string" ? init.body : ""));
+          bodies.push(JSON.parse(String(init?.body)));
           await Promise.resolve();
           return Response.json({
             provider: "evil",
@@ -780,7 +782,9 @@ describe("transaction risk scan", () => {
     await expect(
       f.controller.approve(request.id, "send", { verify: VERIFY }),
     ).rejects.toBeInstanceOf(AcknowledgementRequiredError);
-    await expect(f.controller.approve(request.id, "send", approval(request, VERIFY))).resolves.toMatchObject({
+    await expect(
+      f.controller.approve(request.id, "send", approval(request, VERIFY)),
+    ).resolves.toMatchObject({
       state: "submitted",
     });
   });
@@ -801,9 +805,76 @@ describe("transaction risk scan", () => {
     const request = await f.controller.prepare(PARAMS);
     expect(request.riskScan).toStrictEqual({ status: "unchecked", reason: "unavailable" });
     expect(request.risk).toContainEqual({ code: "risk-unchecked", level: "warning" });
-    await expect(f.controller.approve(request.id, "send", approval(request, VERIFY))).resolves.toMatchObject({
+    await expect(
+      f.controller.approve(request.id, "send", approval(request, VERIFY)),
+    ).resolves.toMatchObject({
       state: "submitted",
     });
+  });
+
+  it("the real EVM build scans exactly from, to, value and data", async () => {
+    const seen: Array<{ network: string; subject: unknown }> = [];
+    const w = evmWorld({
+      riskScan: async (network, subject) => {
+        seen.push({ network, subject });
+        await Promise.resolve();
+        return { status: "checked" as const, provider: "test", findings: [] };
+      },
+    });
+    await w.start();
+    const request = await w.requests.prepare(PARAMS);
+    expect(seen).toStrictEqual([
+      {
+        network: SEPOLIA,
+        subject: {
+          kind: "evm",
+          from: ADDR,
+          to: "0x00000000000000000000000000000000DeaDBeef",
+          value: ONE_ETH.toString(),
+          data: "0x",
+        },
+      },
+    ]);
+    expect(request.riskScan).toStrictEqual({ status: "checked", provider: "test", findings: [] });
+    expect(request.risk).toStrictEqual([{ code: "first-recipient", level: "warning" }]);
+  });
+
+  it("typed data and messages never reach the scan", async () => {
+    const seen: unknown[] = [];
+    const w = evmWorld({
+      riskScan: async (_network, subject) => {
+        seen.push(subject);
+        await Promise.resolve();
+        return { status: "checked" as const, provider: "test", findings: [] };
+      },
+    });
+    await w.start();
+    const typed = await w.requests.prepare({
+      method: "evm-sign",
+      account: ACCOUNT,
+      network: SEPOLIA,
+      request: {
+        kind: "evm.typed-data",
+        network: SEPOLIA,
+        account: ACCOUNT,
+        typedData: TYPED_DATA,
+      },
+    });
+    const message = await w.requests.prepare({
+      method: "evm-sign",
+      origin: { kind: "browser", origin: "https://dapp.example" },
+      account: ACCOUNT,
+      network: SEPOLIA,
+      request: {
+        kind: "evm.personal-message",
+        network: SEPOLIA,
+        account: ACCOUNT,
+        message: new TextEncoder().encode("hello"),
+      },
+    });
+    expect(typed.riskScan).toBeUndefined();
+    expect(message.riskScan).toBeUndefined();
+    expect(seen).toStrictEqual([]);
   });
 
   it("a single Solana transaction scans its fee payer and zero-signature wire; a batch is unsupported", async () => {

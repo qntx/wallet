@@ -1,1 +1,5 @@
-{"code":400,"message":"chain_id value must be in list [\"0x38\", \"0x1\", \"0x2105\"]","result":null}
+{
+  "code": 400,
+  "message": "chain_id value must be in list [\"0x38\", \"0x1\", \"0x2105\"]",
+  "result": null
+}

@@ -22,10 +22,10 @@ import { PRODUCTION_ACCOUNTS } from "../../src/config/accounts.ts";
 import { CORS_ORIGINS } from "../../src/config/cors.ts";
 import { PRODUCTION_NETWORKS } from "../../src/config/networks.ts";
 import type { WorkerEnv } from "../../src/env.ts";
+import { GOPLUS_PROVIDER, goplusScanner } from "../../src/providers/risk-goplus.ts";
 import { PushObject as PushObjectBase } from "../../src/push/object.ts";
 import { pushRuntimeFor } from "../../src/push/runtime.ts";
 import type { EdgeCache, UpstreamAuthId } from "../../src/types.ts";
-import { GOPLUS_PROVIDER, goplusScanner } from "../../src/providers/risk-goplus.ts";
 import { pushServiceFor } from "../../src/worker.ts";
 import { upstreamAnswer } from "../upstream-stub.ts";
 
@@ -349,7 +349,10 @@ const upstream = (delayMs: number): typeof globalThis.fetch => {
       return json({});
     }
     if (account === "goplus") {
-      return json({ code: 1, result: { is_simulated: true, flagged: [], suspicious_addresses: [] } });
+      return json({
+        code: 1,
+        result: { is_simulated: true, flagged: [], suspicious_addresses: [] },
+      });
     }
     // blockstream (genesis hash text) and the price providers — the smoke stub answers them.
     return upstreamAnswer({ url: raw, body });
@@ -383,6 +386,14 @@ const cappedAccounts = (): Readonly<Record<string, Account>> =>
       },
     ]),
   );
+
+const costsFor = (accounts: Readonly<Record<string, Account>>, id: string): Account["costs"] => {
+  const account = accounts[id];
+  if (account === undefined) {
+    throw new Error(`missing ${id} account`);
+  }
+  return account.costs;
+};
 
 const accountsFor = (scale: string | undefined): Readonly<Record<string, Account>> => {
   if (scale === "small") {
@@ -490,7 +501,7 @@ const gatewayFor = async (env: HarnessEnv): Promise<Gateway> => {
           goplusScanner({
             ...GOPLUS_PROVIDER,
             account: "goplus",
-            costs: accounts["goplus"]!.costs,
+            costs: costsFor(accounts, "goplus"),
           }),
         ],
       },

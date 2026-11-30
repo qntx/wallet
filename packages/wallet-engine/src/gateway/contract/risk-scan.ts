@@ -6,7 +6,7 @@ import { endpoint } from "./endpoint.ts";
 export const RISK_SCAN_CODES = ["malicious", "suspicious", "flagged-address"] as const;
 export const RISK_SCAN_FINDINGS_MAX = 16;
 export const RISK_SCAN_TEXT_MAX = 200;
-/** Solana's wire transaction size cap. */
+/** The scan's Solana wire cap — legacy/v0's network MTU; larger v1 wires are unsupported. */
 export const RISK_SCAN_TRANSACTION_MAX_BYTES = 1232;
 /** Base58 inflates 1232 bytes to at most ~1688 characters; 1700 bounds the string before decoding. */
 export const RISK_SCAN_TRANSACTION_MAX_CHARS = 1700;
@@ -20,9 +20,7 @@ const uint256 = z.string().check(
 );
 
 /** Even-length hex calldata, at most 64 KiB of bytes. */
-const calldata = z
-  .string()
-  .check(z.regex(/^0x([0-9a-fA-F]{2})*$/), z.maxLength(2 + 2 * 65536));
+const calldata = z.string().check(z.regex(/^0x([0-9a-fA-F]{2})*$/), z.maxLength(2 + 2 * 65536));
 
 const BASE58 = /^[1-9A-HJ-NP-Za-km-z]+$/;
 

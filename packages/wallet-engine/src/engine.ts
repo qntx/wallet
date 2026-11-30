@@ -39,7 +39,6 @@ import { WeblnHandler } from "./connect/webln.ts";
 import type { Controller } from "./controller.ts";
 import type { EngineLogger } from "./events.ts";
 import { gatewayFetch, gatewaySession } from "./gateway/client.ts";
-import { gatewayRiskScan } from "./requests/risk-scan.ts";
 import { tokenAssetId } from "./gateway/contract/index.ts";
 import type { PushFamily } from "./gateway/contract/push.ts";
 import { HistoryController } from "./history/controller.ts";
@@ -67,6 +66,7 @@ import type { Holding } from "./prices/holdings.ts";
 import { valueHoldings } from "./prices/valuation.ts";
 import type { Valuation } from "./prices/valuation.ts";
 import { RequestController } from "./requests/controller.ts";
+import { gatewayRiskScan } from "./requests/risk-scan.ts";
 import { knownAddresses } from "./requests/risk.ts";
 import { SignersController } from "./signers/controller.ts";
 import { SparkController } from "./spark/controller.ts";
@@ -136,9 +136,9 @@ export type EngineOptions = {
     readonly url: string;
     /**
      * Opt in to the gateway's transaction risk scan: every scannable transaction request discloses
-     * its minimum public content (the transaction kind, the parties and the call data or wire
-     * bytes — never the nonce, gas, fees or any identifier) to the scan service, under the family
-     * scope's client id. The verdict is add-only: it can add findings, never remove or gate.
+     * its minimum public content (the transaction kind, the parties and the call data or wire bytes
+     * — never the nonce, gas, fees or any identifier) to the scan service, under the family scope's
+     * client id. The verdict is add-only: it can add findings, never remove or gate.
      */
     readonly riskScan?: boolean;
   };

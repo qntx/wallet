@@ -26,8 +26,6 @@ import type { MintExtensionSummary, ParsedSolanaMessage } from "@qntx/wallet-cha
 /** Solana route: SOL/SPL send → sign → broadcast, plus status poll with rebroadcast/drop. */
 import type { chains } from "@qntx/wallet/chains";
 
-import type { RiskScanSubject } from "../requests/risk-scan.ts";
-
 import {
   CORE_KEY_ASSET_V1,
   CORE_UPDATE_AUTHORITY_COLLECTION,
@@ -41,8 +39,8 @@ import {
 import { STAKE_ACCOUNT_BYTES, SolanaChainAdapter } from "../chains/solana.ts";
 import type { SolanaIntent, SolanaUnsignedTransaction } from "../chains/solana.ts";
 import { NftTransferError } from "../errors.ts";
-import { SOLANA_MAINNET } from "../gateway/contract/quotes.ts";
 import { RISK_SCAN_TRANSACTION_MAX_BYTES } from "../gateway/contract/index.ts";
+import { SOLANA_MAINNET } from "../gateway/contract/quotes.ts";
 import type { Independent, PinnedSolanaRpc, SolanaRpc } from "../networks/controller.ts";
 import type { NetworkInfo } from "../networks/registry.ts";
 import {
@@ -52,6 +50,7 @@ import {
   mergeSolanaQuote,
 } from "../requests/checks.ts";
 import type { RequestCheckCode } from "../requests/checks.ts";
+import type { RiskScanSubject } from "../requests/risk-scan.ts";
 import { mergeRisk } from "../requests/risk.ts";
 import type { RiskFinding } from "../requests/risk.ts";
 import { QUOTE_MAX_AGE_MS } from "../swaps/index.ts";
