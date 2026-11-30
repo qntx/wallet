@@ -10328,10 +10328,10 @@
         "title": "Confirm batch"
       },
       "es": {
-        "codePoints": 642,
-        "description": "Red: Polygon\nBilletera de depósito Polymarket 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50: lote 7, vence 2026-11-30 02:08 (UTC)\nPermitir a 0xAdA100Db00Ca00073811820692005400218FcE1f mover todos los tokens de 0x4D97DCd97eC945f40cF65F87097ACe5EA0476045\nCanjear todo tu saldo de los resultados 0 y 1 de la condición 0x0cd0bd801eeff10e3f329874b298e4b4d277a843eee3a5c8512185534eece2a0 de Polymarket CTF\nEl pago en pUSD lo fija la resolución on-chain del mercado y se paga a esta billetera; esta firma no fija su importe\nRevocar el acceso de 0xAdA100Db00Ca00073811820692005400218FcE1f a todos los tokens de 0x4D97DCd97eC945f40cF65F87097ACe5EA0476045",
+        "codePoints": 632,
+        "description": "Red: Polygon\nBilletera de depósito Polymarket 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50: lote 7, vence 2026-11-30 02:08 (UTC)\nPermitir a 0xAdA100Db00Ca00073811820692005400218FcE1f mover todos los tokens de 0x4D97DCd97eC945f40cF65F87097ACe5EA0476045\nCanjear todo tu saldo de los resultados 0 y 1 de Polymarket CTF, condición 0x0cd0bd801eeff10e3f329874b298e4b4d277a843eee3a5c8512185534eece2a0\nEl pago en pUSD lo fija la resolución on-chain del mercado y va a esta billetera; esta firma no fija su importe\nRevocar el acceso de 0xAdA100Db00Ca00073811820692005400218FcE1f a todos los tokens de 0x4D97DCd97eC945f40cF65F87097ACe5EA0476045",
         "fits": {
-          "android": false,
+          "android": true,
           "ios": false
         },
         "title": "Confirmar lote"
@@ -10385,8 +10385,8 @@
         "title": "Confirm batch"
       },
       "es": {
-        "codePoints": 399,
-        "description": "Red: Polygon\nBilletera de depósito Polymarket 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50: lote 7, vence 2026-11-30 02:08 (UTC)\nCanjear todo tu saldo de los resultados 0 y 1 de la condición 0x8eb19c67278157b771052c79531c6f8a4665b35abd368016799a4f43d21d74ec de Polymarket CTF neg-risk\nEl pago en pUSD lo fija la resolución on-chain del mercado y se paga a esta billetera; esta firma no fija su importe",
+        "codePoints": 389,
+        "description": "Red: Polygon\nBilletera de depósito Polymarket 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50: lote 7, vence 2026-11-30 02:08 (UTC)\nCanjear todo tu saldo de los resultados 0 y 1 de Polymarket CTF neg-risk, condición 0x8eb19c67278157b771052c79531c6f8a4665b35abd368016799a4f43d21d74ec\nEl pago en pUSD lo fija la resolución on-chain del mercado y va a esta billetera; esta firma no fija su importe",
         "fits": {
           "android": true,
           "ios": true
@@ -10442,8 +10442,8 @@
         "title": "Confirm batch"
       },
       "es": {
-        "codePoints": 892,
-        "description": "Red: Polygon\nBilletera de depósito Polymarket 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50: lote 7, vence 2026-11-30 02:08 (UTC)\nPermitir a 0x12121212006e4CD160D18e3f00711DA5c3372600 mover todos los tokens de 0x006F54F7f9A22e0000CC2AB60031000000ae9fEF\nCanjear 3 participaciones del resultado 0 de la condición 0x01b8af8b3df85c502497390fac122c2aca0000000000000000000000000000 de Polymarket V2\nEl pago en pUSD lo fija la resolución on-chain del mercado y se paga a esta billetera; esta firma no fija su importe\nCanjear 5 participaciones del resultado 1 de la condición 0x01b8af8b3df85c502497390fac122c2aca0000000000000000000000000000 de Polymarket V2\nEl pago en pUSD lo fija la resolución on-chain del mercado y se paga a esta billetera; esta firma no fija su importe\nRevocar el acceso de 0x12121212006e4CD160D18e3f00711DA5c3372600 a todos los tokens de 0x006F54F7f9A22e0000CC2AB60031000000ae9fEF",
+        "codePoints": 872,
+        "description": "Red: Polygon\nBilletera de depósito Polymarket 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50: lote 7, vence 2026-11-30 02:08 (UTC)\nPermitir a 0x12121212006e4CD160D18e3f00711DA5c3372600 mover todos los tokens de 0x006F54F7f9A22e0000CC2AB60031000000ae9fEF\nCanjear 3 participaciones del resultado 0 de Polymarket V2, condición 0x01b8af8b3df85c502497390fac122c2aca0000000000000000000000000000\nEl pago en pUSD lo fija la resolución on-chain del mercado y va a esta billetera; esta firma no fija su importe\nCanjear 5 participaciones del resultado 1 de Polymarket V2, condición 0x01b8af8b3df85c502497390fac122c2aca0000000000000000000000000000\nEl pago en pUSD lo fija la resolución on-chain del mercado y va a esta billetera; esta firma no fija su importe\nRevocar el acceso de 0x12121212006e4CD160D18e3f00711DA5c3372600 a todos los tokens de 0x006F54F7f9A22e0000CC2AB60031000000ae9fEF",
         "fits": {
           "android": false,
           "ios": false
@@ -10499,8 +10499,8 @@
         "title": "Confirm batch"
       },
       "es": {
-        "codePoints": 314,
-        "description": "Red: Polygon\nBilletera de depósito Polymarket 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50: lote 7, vence 2026-11-30 02:08 (UTC)\nFusionar 4 participaciones de cada resultado 0 y 1 de la condición 0x0cd0bd801eeff10e3f329874b298e4b4d277a843eee3a5c8512185534eece2a0 de Polymarket CTF en 4 pUSD, pagados a esta billetera",
+        "codePoints": 310,
+        "description": "Red: Polygon\nBilletera de depósito Polymarket 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50: lote 7, vence 2026-11-30 02:08 (UTC)\nFusionar 4 participaciones de cada resultado 0 y 1 de Polymarket CTF, condición 0x0cd0bd801eeff10e3f329874b298e4b4d277a843eee3a5c8512185534eece2a0, en 4 pUSD, pagados a esta billetera",
         "fits": {
           "android": true,
           "ios": true
@@ -10556,8 +10556,8 @@
         "title": "Confirm batch"
       },
       "es": {
-        "codePoints": 320,
-        "description": "Red: Polygon\nBilletera de depósito Polymarket 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50: lote 7, vence 2026-11-30 02:08 (UTC)\nFusionar 2 participaciones de cada resultado 0 y 1 de la condición 0x02aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa de Polymarket V2 neg-risk en 2 pUSD, pagados a esta billetera",
+        "codePoints": 316,
+        "description": "Red: Polygon\nBilletera de depósito Polymarket 0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50: lote 7, vence 2026-11-30 02:08 (UTC)\nFusionar 2 participaciones de cada resultado 0 y 1 de Polymarket V2 neg-risk, condición 0x02aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, en 2 pUSD, pagados a esta billetera",
         "fits": {
           "android": true,
           "ios": true
@@ -16317,22 +16317,22 @@
       {
         "args": 0,
         "key": "chain.pmRedeemWhole",
-        "text": "Canjear todo tu saldo de los resultados 0 y 1 de la condición ⟦pmw.condition⟧ de Polymarket ⟦pmw.system⟧"
+        "text": "Canjear todo tu saldo de los resultados 0 y 1 de Polymarket ⟦pmw.system⟧, condición ⟦pmw.condition⟧"
       },
       {
         "args": 0,
         "key": "chain.pmRedeemShares",
-        "text": "Canjear ⟦pms.shares⟧ participaciones del resultado ⟦pms.outcome⟧ de la condición ⟦pms.condition⟧ de Polymarket ⟦pms.system⟧"
+        "text": "Canjear ⟦pms.shares⟧ participaciones del resultado ⟦pms.outcome⟧ de Polymarket ⟦pms.system⟧, condición ⟦pms.condition⟧"
       },
       {
         "args": 0,
         "key": "chain.pmRedeemPayout",
-        "text": "El pago en pUSD lo fija la resolución on-chain del mercado y se paga a esta billetera; esta firma no fija su importe"
+        "text": "El pago en pUSD lo fija la resolución on-chain del mercado y va a esta billetera; esta firma no fija su importe"
       },
       {
         "args": 0,
         "key": "chain.pmMergeShares",
-        "text": "Fusionar ⟦pmm.amount⟧ participaciones de cada resultado 0 y 1 de la condición ⟦pmm.condition⟧ de Polymarket ⟦pmm.system⟧ en ⟦pmm.amount⟧ pUSD, pagados a esta billetera"
+        "text": "Fusionar ⟦pmm.amount⟧ participaciones de cada resultado 0 y 1 de Polymarket ⟦pmm.system⟧, condición ⟦pmm.condition⟧, en ⟦pmm.amount⟧ pUSD, pagados a esta billetera"
       },
       {
         "args": 0,

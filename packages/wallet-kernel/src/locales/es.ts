@@ -349,13 +349,13 @@ export const es: PromptTable = {
     pmReceiveAt: (amount, to, recipient) =>
       `Recibir ${amount} en ${to}${recipient === "self" ? " (esta billetera)" : recipient === "signer" ? " (tu cuenta)" : ""}`,
     pmRedeemWhole: (system, conditionId) =>
-      `Canjear todo tu saldo de los resultados 0 y 1 de la condición ${conditionId} de Polymarket ${system}`,
+      `Canjear todo tu saldo de los resultados 0 y 1 de Polymarket ${system}, condición ${conditionId}`,
     pmRedeemShares: (shares, outcome, system, conditionId) =>
-      `Canjear ${shares} participaciones del resultado ${outcome} de la condición ${conditionId} de Polymarket ${system}`,
+      `Canjear ${shares} participaciones del resultado ${outcome} de Polymarket ${system}, condición ${conditionId}`,
     pmRedeemPayout:
-      "El pago en pUSD lo fija la resolución on-chain del mercado y se paga a esta billetera; esta firma no fija su importe",
+      "El pago en pUSD lo fija la resolución on-chain del mercado y va a esta billetera; esta firma no fija su importe",
     pmMergeShares: (amount, system, conditionId) =>
-      `Fusionar ${amount} participaciones de cada resultado 0 y 1 de la condición ${conditionId} de Polymarket ${system} en ${amount} pUSD, pagados a esta billetera`,
+      `Fusionar ${amount} participaciones de cada resultado 0 y 1 de Polymarket ${system}, condición ${conditionId}, en ${amount} pUSD, pagados a esta billetera`,
     polymarketFunction:
       "La billetera no puede describir esta llamada de Polymarket: una función no reconocida o argumentos fuera de forma de una rampa de colateral, adaptador o V2 Router fijados de Polymarket",
     stakeCreate: (account, amount) => `Crear la cuenta de staking ${account} con ${amount}`,
