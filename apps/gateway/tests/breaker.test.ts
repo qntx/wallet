@@ -19,6 +19,7 @@ import {
   phishingListPath,
   prices,
   pricesPath,
+  riskScanPath,
   rpcPath,
   servedNetworks,
   swapQuote,
@@ -27,6 +28,7 @@ import {
 
 import type { RateLimiter } from "../src/limits.ts";
 import { UPSTREAM_TIMEOUT_MS } from "../src/providers/forward.ts";
+import { GOPLUS_API, goplusScanner } from "../src/providers/risk-goplus.ts";
 import { COINGECKO_API } from "../src/providers/prices-coingecko.ts";
 import { DEFILLAMA_API } from "../src/providers/prices-defillama.ts";
 import type { GatewayNetwork } from "../src/types.ts";
@@ -41,6 +43,7 @@ import {
   post,
   recordingLimiter,
   rpcOk,
+  testProvider,
 } from "./helpers.ts";
 import type { Upstream, UpstreamCall } from "./helpers.ts";
 
@@ -180,6 +183,13 @@ const ROUTES: Readonly<Record<string, Forwarded | null>> = {
     request: [`/v1/tron/${NILE}/wallet/getchainparameters`, post({})],
     upstreams: ["https://a.test/tron", "https://b.test/tron"],
   },
+  "POST /v1/risk/transaction/:caip2": {
+    request: [
+      riskScanPath(ETH),
+      post({ kind: "evm", from: OWNER, to: TAKER, value: "1", data: "0x" }),
+    ],
+    upstreams: [`${GOPLUS_API}/api/v1/transaction_simulation`],
+  },
 };
 
 /** A cache that never hits, so every request reaches the price upstreams. */
@@ -203,6 +213,7 @@ const appWith = (answer: Upstream, now: () => number = Date.now) => {
       coingecko: { apiKey: "k" },
     },
     nfts: { cache: noCache },
+    riskScan: { cache: noCache, scanners: [goplusScanner(testProvider("goplus"))] },
   });
   return { app, up };
 };
@@ -380,10 +391,16 @@ describe("shared upstream breakers", () => {
       try {
         const { app, up } = appWith(hangBut(() => new Response("{}")));
         // Just past the walk's timeouts; under the breaker's half-open window, so a call after
-        // the last request proves the breaker stayed closed, not that a trial ran.
+        // the last request proves the breaker stayed closed, not that a trial ran. Fake time
+        // advances in steps: a route that awaits before its walk (the risk scan hashes its cache
+        // key first) arms the timeout timer only part-way into the jump.
         const once = async () => {
           const pending = app.request(...request);
-          await vi.advanceTimersByTimeAsync(UPSTREAM_TIMEOUT_MS * upstreams.length + 5000);
+          const total = UPSTREAM_TIMEOUT_MS * upstreams.length + 5000;
+          for (let step = 0; step < total / 1000; step += 1) {
+            // oxlint-disable-next-line eslint/no-await-in-loop -- advancing fake time step by step
+            await vi.advanceTimersByTimeAsync(1000);
+          }
           await pending;
         };
         // Every request must reach the provider: one flat request is the breaker skipping it —

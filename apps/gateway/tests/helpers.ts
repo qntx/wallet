@@ -64,6 +64,7 @@ export const TEST_ACCOUNTS: Readonly<Record<string, Account>> = {
       "trongrid",
       "ankr",
       "tatum",
+      "goplus",
     ].map((id) => [
       id,
       {

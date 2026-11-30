@@ -4,6 +4,7 @@ import { parseWith } from "@qntx/wallet-engine/gateway/contract";
 
 import { requestCost } from "../budget/costs.ts";
 import type { ResolvedProvider, ScannerNetwork } from "../types.ts";
+import { ResponseTooLarge } from "./body.ts";
 import { ProviderFailure } from "./forward.ts";
 import { normalizeFindings } from "./risk.ts";
 import type { RawFinding, RiskScanner } from "./risk.ts";
@@ -168,6 +169,20 @@ const solanaAddressFindings = (result: z.infer<typeof solanaResult>): RawFinding
   return found;
 };
 
+/** The vendor's answer past the byte cap is its own junk, never the caller's bad request. */
+const readText = async (
+  http: { readonly text: (maxBytes: number) => Promise<string> },
+): Promise<string> => {
+  try {
+    return await http.text(GOPLUS_MAX_RESPONSE_BYTES);
+  } catch (error) {
+    if (error instanceof ResponseTooLarge) {
+      throw new ProviderFailure("too-large", false);
+    }
+    throw error;
+  }
+};
+
 /**
  * The GoPlus scanner: EVM transaction simulation on Ethereum, BSC and Base, Solana pre-execution
  * on mainnet. Auth headers come from the provider's resolved `auth` — the token flow never bills
@@ -200,7 +215,7 @@ export function goplusScanner(provider: ResolvedProvider): RiskScanner {
           }),
           cost: requestCost(provider.costs),
         });
-        const text = await http.text(GOPLUS_MAX_RESPONSE_BYTES);
+        const text = await readText(http);
         if (!http.ok) {
           throw new ProviderFailure(`status-${String(http.status)}`, false);
         }
@@ -236,7 +251,7 @@ export function goplusScanner(provider: ResolvedProvider): RiskScanner {
         body: JSON.stringify({ encoded_transaction: request.transaction }),
         cost: requestCost(provider.costs),
       });
-      const text = await http.text(GOPLUS_MAX_RESPONSE_BYTES);
+      const text = await readText(http);
       if (!http.ok) {
         throw new ProviderFailure(`status-${String(http.status)}`, false);
       }
