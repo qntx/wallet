@@ -162,7 +162,7 @@ function corpusIntents(): ReadonlyArray<{ source: string; intent: DisplayIntent 
     out.push({ source: `fiat24.json#${v.name}`, intent: decodeEvm(req, v.signer) });
   }
 
-  const pm = load("polymarket-calls.json") as {
+  const pm = load("polymarket-calls.json") as unknown as {
     owner: string;
     batches: ReadonlyArray<{ name: string; typedData: Record<string, unknown> }>;
     transactions: ReadonlyArray<{ name: string; signer: string; request: SignRequest }>;
