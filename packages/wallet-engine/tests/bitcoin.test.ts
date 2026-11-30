@@ -115,7 +115,12 @@ describe("BitcoinWalletHandler", () => {
       method: "bitcoin:connect",
       params: { purposes: ["ordinals", "payment"] },
     });
-    expect(connectRequests).toStrictEqual([[SITE, { kind: "connect", namespace: "bip122" }]]);
+    expect(connectRequests).toStrictEqual([
+      [
+        { kind: "browser", origin: SITE },
+        { kind: "connect", namespace: "bip122" },
+      ],
+    ]);
     const { accounts } = result as {
       accounts: Array<{ address: string; publicKey: Uint8Array; chains: string[] }>;
     };

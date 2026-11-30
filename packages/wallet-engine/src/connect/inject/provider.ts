@@ -1,14 +1,15 @@
 /**
  * The EIP-1193/EIP-6963 provider injected into an in-app browser WebView. Self-contained ES2020 —
- * no imports, no wallet state. The build wraps this module in an IIFE bound to `qntxProvider`;
- * `injectedScript(info)` appends one `qntxProvider.install(<JSON>)` call. Page to host:
- * `ReactNativeWebView.postMessage` of `{ qntx: 1, doc, id, method, params? }`. Host to page:
- * `__qntxReceive(<JSON>)` carrying `{ doc, id, result }`, `{ doc, id, error: { code, message } }`
- * or `{ event, data }`. `doc` is one random UUIDv4 generated per document at install — the EIP-6963
- * `info.uuid` and the document id in one — so a same-origin reload can never settle a previous
- * document's pending calls, and it is not a cross-site identifier. `__qntxReceive` is defined as a
- * non-writable, non-configurable property so a hostile page cannot replace the host's reply
- * channel.
+ * no wallet state; the versioned envelope comes from `../protocol.ts`, bundled in. The build wraps
+ * this module in an IIFE bound to `qntxProvider`; `injectedScript(info)` appends one
+ * `qntxProvider.install(<JSON>)` call. Page to host: `ReactNativeWebView.postMessage` of a
+ * version-1 request `{ qntx: 1, doc, id, provider, method, params? }`. Host to page:
+ * `__qntxReceive(<JSON>)` carrying `{ qntx: 1, doc, id, result }`, `{ qntx: 1, doc, id, error: {
+ * code, message } }` or `{ qntx: 1, doc?, event, data }`. `doc` is one random UUIDv4 generated per
+ * document at install — the EIP-6963 `info.uuid` and the document id in one — so a same-origin
+ * reload can never settle a previous document's pending calls, and it is not a cross-site
+ * identifier. `__qntxReceive` is defined as a non-writable, non-configurable property so a hostile
+ * page cannot replace the host's reply channel.
  */
 import type {
   SolanaSignAndSendTransactionFeature,
@@ -25,6 +26,8 @@ import type {
 } from "@wallet-standard/features";
 import { registerWallet } from "@wallet-standard/wallet";
 
+import type { BridgeProvider } from "../protocol.ts";
+import { encodeMessage, parseReply, reviveBytes } from "../protocol.ts";
 import { installTron } from "./tron.ts";
 
 /**
@@ -106,23 +109,6 @@ type BitcoinSignAndSendTransactionFeature = {
 const bytesToHex = (bytes: Uint8Array): string =>
   Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 
-const hexToBytes = (hex: string): Uint8Array => {
-  const out = new Uint8Array(hex.length / 2);
-  for (let i = 0; i < out.length; i += 1) {
-    out[i] = Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16);
-  }
-  return out;
-};
-
-const bytesReplacer = (_key: string, value: unknown): unknown =>
-  value instanceof Uint8Array ? { __bytes: bytesToHex(value) } : value;
-
-const isBytesEnvelope = (v: unknown): v is { __bytes: string } =>
-  typeof v === "object" && v !== null && typeof (v as { __bytes?: unknown }).__bytes === "string";
-
-const bytesReviver = (_key: string, value: unknown): unknown =>
-  isBytesEnvelope(value) ? hexToBytes(value.__bytes) : value;
-
 const isWalletIcon = (value: string): value is WalletIcon =>
   /^data:image\/(?:svg\+xml|webp|png|gif);base64,/.test(value);
 
@@ -164,12 +150,6 @@ class ProviderRpcError extends Error {
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
-
-/** The host's `{ code, message }` as a ProviderRpcError; anything else is an internal error. */
-const errorOf = (value: unknown): ProviderRpcError =>
-  isRecord(value) && typeof value["code"] === "number" && typeof value["message"] === "string"
-    ? new ProviderRpcError(value["code"], value["message"])
-    : new ProviderRpcError(-32603, "internal error");
 
 /** The wire shape of Bitcoin sign inputs: accounts travel as their addresses. */
 const btcInputs = (inputs: ReadonlyArray<BitcoinSignInput>): unknown =>
@@ -224,21 +204,32 @@ export function install(info: ProviderInfo): void {
     }
   };
 
-  const request = async (provider: string, args: RequestArguments): Promise<unknown> => {
+  const request = async (provider: BridgeProvider, args: RequestArguments): Promise<unknown> => {
     if (!isRecord(args) || typeof args.method !== "string" || args.method.length === 0) {
       throw new ProviderRpcError(-32602, "request({ method, params? }) requires a method string");
     }
     const id = nextId;
     nextId += 1;
+    let wire: string;
+    try {
+      wire = encodeMessage({
+        qntx: 1,
+        doc,
+        provider,
+        id,
+        method: args.method,
+        params: args.params,
+      });
+    } catch (error: unknown) {
+      throw new ProviderRpcError(
+        -32602,
+        error instanceof Error ? error.message : "the request cannot be encoded",
+      );
+    }
     const reply = new Promise<unknown>((resolve, reject) => {
       pending.set(id, { resolve, reject });
     });
-    page.ReactNativeWebView?.postMessage(
-      JSON.stringify(
-        { qntx: 1, doc, provider, id, method: args.method, params: args.params },
-        bytesReplacer,
-      ),
-    );
+    page.ReactNativeWebView?.postMessage(wire);
     return reply;
   };
 
@@ -341,34 +332,26 @@ export function install(info: ProviderInfo): void {
   });
 
   const receive = (json: string): void => {
-    let message: unknown;
-    try {
-      message = JSON.parse(json, bytesReviver);
-    } catch {
+    const message = parseReply(json);
+    if (message === undefined) {
       return;
     }
-    if (!isRecord(message)) {
-      return;
-    }
-    if (message["doc"] !== undefined && message["doc"] !== doc) {
+    if (message.doc !== undefined && message.doc !== doc) {
       return; // addressed to another document — a stale page from before a same-origin reload
     }
-    const { id, event } = message;
-    if (typeof id === "number") {
-      const settle = pending.get(id);
-      pending.delete(id);
+    if ("id" in message) {
+      const settle = pending.get(message.id);
+      pending.delete(message.id);
       if (settle !== undefined) {
         if ("error" in message) {
-          settle.reject(errorOf(message["error"]));
+          settle.reject(new ProviderRpcError(message.error.code, message.error.message));
         } else {
-          settle.resolve(message["result"]);
+          settle.resolve(reviveBytes(message.result));
         }
       }
       return;
     }
-    if (typeof event === "string") {
-      emit(event, message["data"]);
-    }
+    emit(message.event, reviveBytes(message.data));
   };
 
   // The host's only channel into the page: replies settle by id, events fan out to listeners.

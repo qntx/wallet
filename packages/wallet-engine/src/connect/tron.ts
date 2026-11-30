@@ -17,7 +17,7 @@ import {
   SignInOriginError,
 } from "../requests/controller.ts";
 import type { RequestController } from "../requests/controller.ts";
-import type { DappOrigin } from "../requests/types.ts";
+import type { DappOrigin, MiniAppOrigin } from "../requests/types.ts";
 import { BroadcastRefusedError } from "../transactions/broadcast.ts";
 import type { TransactionController } from "../transactions/controller.ts";
 import type { ConnectionController, ConnectionSession } from "./controller.ts";
@@ -43,7 +43,7 @@ export type TronRequest = {
 };
 
 export type TronHandler = {
-  readonly handle: (origin: string, request: TronRequest) => Promise<unknown>;
+  readonly handle: (origin: string | MiniAppOrigin, request: TronRequest) => Promise<unknown>;
   readonly subscribe: (listener: (event: TronEvent) => void) => () => void;
 };
 
@@ -166,7 +166,7 @@ export class TronWalletHandler implements TronHandler {
     return this.events.subscribe(listener);
   }
 
-  async handle(origin: string, request: TronRequest): Promise<unknown> {
+  async handle(origin: string | MiniAppOrigin, request: TronRequest): Promise<unknown> {
     const checked = this.options.connections.checkOrigin(origin);
     switch (request.method) {
       case "tron_getProviderState":
@@ -223,7 +223,7 @@ export class TronWalletHandler implements TronHandler {
         await this.options.connections.touch(checked.origin);
         return legacy ? { code: 200, message: "wallet authorized" } : [address];
       }
-      await this.options.connections.request(checked.origin, {
+      await this.options.connections.request(checked, {
         kind: "connect",
         namespace: "tron",
       });
