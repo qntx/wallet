@@ -392,6 +392,9 @@ export const gatewayError: z$1.ZodMiniObject<{
 export type GatewayErrorCode = (typeof GATEWAY_ERRORS)[number];
 
 // @public (undocumented)
+export const hash32: z$1.ZodMiniString<string>;
+
+// @public (undocumented)
 export const hashCount: typeof size;
 
 // @public
@@ -412,6 +415,9 @@ export const healthRequest: z$1.ZodMiniUndefined;
 export const healthResponse: z$1.ZodMiniObject<{
     status: z$1.ZodMiniLiteral<"ok">;
 }, z$1.core.$strip>;
+
+// @public
+export const hexData: z$1.ZodMiniString<string>;
 
 // @public (undocumented)
 const history_2: Endpoint<z$1.ZodMiniObject<{
@@ -1435,6 +1441,74 @@ export const pricesResponse: z$1.ZodMiniObject<{
 }, z$1.core.$strip>;
 
 // @public
+export const PRIVATE_NETWORKS: readonly ["eip155:1"];
+
+// @public (undocumented)
+export const privateSend: Endpoint<z$1.ZodMiniObject<{
+    jsonrpc: z$1.ZodMiniLiteral<"2.0">;
+    id: z$1.ZodMiniUnion<readonly [z$1.ZodMiniInt, z$1.ZodMiniString<string>]>;
+    method: z$1.ZodMiniLiteral<"eth_sendRawTransaction">;
+    params: z$1.ZodMiniTuple<readonly [z$1.ZodMiniString<string>], null>;
+}, z$1.core.$strict>, z$1.ZodMiniUnion<readonly [z$1.ZodMiniObject<{
+    jsonrpc: z$1.ZodMiniLiteral<"2.0">;
+    id: z$1.ZodMiniUnion<readonly [z$1.ZodMiniString<string>, z$1.ZodMiniNumber<number>, z$1.ZodMiniNull]>;
+    result: z$1.ZodMiniUnknown;
+}, z$1.core.$strip>, z$1.ZodMiniObject<{
+    jsonrpc: z$1.ZodMiniLiteral<"2.0">;
+    id: z$1.ZodMiniUnion<readonly [z$1.ZodMiniString<string>, z$1.ZodMiniNumber<number>, z$1.ZodMiniNull]>;
+    error: z$1.ZodMiniObject<{
+        code: z$1.ZodMiniInt;
+        message: z$1.ZodMiniString<string>;
+        data: z$1.ZodMiniOptional<z$1.ZodMiniUnknown>;
+    }, z$1.core.$strip>;
+}, z$1.core.$strip>]>>;
+
+// @public
+export const privateSendPath: (caip2: string) => string;
+
+// @public
+export const privateSendRequest: z$1.ZodMiniObject<{
+    jsonrpc: z$1.ZodMiniLiteral<"2.0">;
+    id: z$1.ZodMiniUnion<readonly [z$1.ZodMiniInt, z$1.ZodMiniString<string>]>;
+    method: z$1.ZodMiniLiteral<"eth_sendRawTransaction">;
+    params: z$1.ZodMiniTuple<readonly [z$1.ZodMiniString<string>], null>;
+}, z$1.core.$strict>;
+
+// @public (undocumented)
+export const privateStatus: Endpoint<z$1.ZodMiniObject<{
+    hash: z$1.ZodMiniString<string>;
+    relay: z$1.ZodMiniOptional<z$1.ZodMiniString<string>>;
+}, z$1.core.$strict>, z$1.ZodMiniObject<{
+    status: z$1.ZodMiniEnum<{
+        cancelled: "cancelled";
+        failed: "failed";
+        included: "included";
+        pending: "pending";
+        unknown: "unknown";
+    }>;
+}, z$1.core.$strict>>;
+
+// @public
+export const privateStatusPath: (caip2: string) => string;
+
+// @public
+export const privateStatusRequest: z$1.ZodMiniObject<{
+    hash: z$1.ZodMiniString<string>;
+    relay: z$1.ZodMiniOptional<z$1.ZodMiniString<string>>;
+}, z$1.core.$strict>;
+
+// @public (undocumented)
+export const privateStatusResponse: z$1.ZodMiniObject<{
+    status: z$1.ZodMiniEnum<{
+        cancelled: "cancelled";
+        failed: "failed";
+        included: "included";
+        pending: "pending";
+        unknown: "unknown";
+    }>;
+}, z$1.core.$strict>;
+
+// @public
 export const PROVIDER_PIN_HEADER = "x-gateway-provider";
 
 // @public (undocumented)
@@ -1610,6 +1684,15 @@ export const pushWatch: Endpoint<z$1.ZodMiniObject<{
     network: z$1.ZodMiniString<string>;
     hash: z$1.ZodMiniString<string>;
 }, z$1.core.$strict>, z$1.ZodMiniObject<{}, z$1.core.$strict>>;
+
+// @public (undocumented)
+export const RELAY_STATUSES: readonly ["pending", "included", "failed", "cancelled", "unknown"];
+
+// @public
+export const relayId: z$1.ZodMiniString<string>;
+
+// @public (undocumented)
+export type RelayStatus = (typeof RELAY_STATUSES)[number];
 
 // @public (undocumented)
 export const RISK_SCAN_CODES: readonly ["malicious", "suspicious", "flagged-address"];
@@ -1797,6 +1880,7 @@ export function serializePushPlaintext(p: PushPlaintext): string;
 // @public (undocumented)
 export const servedNetworks: Endpoint<z$1.ZodMiniUndefined, z$1.ZodMiniObject<{
     networks: z$1.ZodMiniArray<z$1.ZodMiniString<string>>;
+    private: z$1.ZodMiniArray<z$1.ZodMiniString<string>>;
 }, z$1.core.$strip>>;
 
 // @public (undocumented)
@@ -1805,6 +1889,7 @@ export const servedNetworksRequest: z$1.ZodMiniUndefined;
 // @public
 export const servedNetworksResponse: z$1.ZodMiniObject<{
     networks: z$1.ZodMiniArray<z$1.ZodMiniString<string>>;
+    private: z$1.ZodMiniArray<z$1.ZodMiniString<string>>;
 }, z$1.core.$strip>;
 
 // @public (undocumented)

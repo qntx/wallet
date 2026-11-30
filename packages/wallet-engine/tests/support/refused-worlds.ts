@@ -205,7 +205,7 @@ export const evmWorld = (): EvmWorld => {
   const fetchImpl: typeof fetch = async (input, init) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     if (url === `${GATEWAY}/v1/networks`) {
-      return Response.json({ networks: ["eip155:1"] });
+      return Response.json({ networks: ["eip155:1"], private: [] });
     }
     const parsed: unknown = JSON.parse(typeof init?.body === "string" ? init.body : "{}");
     const body = isObject(parsed) ? parsed : {};

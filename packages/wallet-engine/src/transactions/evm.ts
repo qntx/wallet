@@ -43,9 +43,10 @@ import {
 } from "../chains/evm.ts";
 import type { EvmUnsignedTransaction, L1FeeRead } from "../chains/evm.ts";
 import { evmNftBalances, evmNftOwner, evmNftStandard } from "../chains/nfts.ts";
-import { NftTransferError } from "../errors.ts";
+import { NftTransferError, PrivateBroadcastUnavailableError } from "../errors.ts";
 import { UINT256_MAX, evmCustomFeeCap, isCustomFeeInput, validateEvmCustomFee } from "../fees.ts";
 import type { BitcoinCustomFee, EvmCustomFee } from "../fees.ts";
+import { PRIVATE_NETWORKS } from "../gateway/contract/index.ts";
 import { LIDO_CHUNK_MAX, LIDO_CHUNK_MIN, LIDO_QUEUE_ABI, LIDO_STETH_ABI } from "../lido/index.ts";
 import {
   collectChecks,
@@ -78,6 +79,15 @@ import {
 } from "./broadcast.ts";
 import type { BroadcastVerdict } from "./broadcast.ts";
 import { EvmNonces } from "./evm-nonces.ts";
+import {
+  PRIVATE_EXPIRED_NOTE,
+  PRIVATE_EXPIRY_MS,
+  PRIVATE_STATUS_MS,
+  PRIVATE_UNDELIVERED_NOTE,
+  RelayRpcError,
+  RelayUnavailableError,
+} from "./evm-private.ts";
+import type { PrivateRelay } from "./evm-private.ts";
 import { prepareRevokeIntent } from "./evm-revoke.ts";
 import {
   accountAddressOf,
@@ -92,6 +102,7 @@ import {
 } from "./route.ts";
 import type {
   AccountRef,
+  BroadcastChannel,
   ChainApis,
   ChainRequestInput,
   DelegationStatus,
@@ -157,6 +168,14 @@ const EVM_REFUSED = new RegExp(
   "i",
 );
 
+/** Pool verdict rules shared by the public node's and a private relay's JSON-RPC errors. */
+const evmVerdictOf = (code: number, details: string): Exclude<BroadcastVerdict, "undelivered"> => {
+  if (EVM_HELD.test(details)) {
+    return "held";
+  }
+  return code === -32003 || EVM_REFUSED.test(details) ? "refused" : undefined;
+};
+
 /**
  * What a failed `eth_sendRawTransaction` says about the bytes. Only a JSON-RPC error the node
  * returned counts (EIP-1474 -32003 is "transaction rejected"); an HTTP failure, timeout or
@@ -164,13 +183,15 @@ const EVM_REFUSED = new RegExp(
  */
 export const evmBroadcastVerdict = (error: unknown): BroadcastVerdict => {
   const found = error instanceof BaseError ? error.walk((e) => e instanceof RpcRequestError) : null;
-  if (!(found instanceof RpcRequestError)) {
-    return undefined;
+  return found instanceof RpcRequestError ? evmVerdictOf(found.code, found.details) : undefined;
+};
+
+/** The private relay's answer classified by the same pool-refusal rules as a public node's. */
+export const privateVerdict = (error: unknown): BroadcastVerdict => {
+  if (error instanceof RelayUnavailableError) {
+    return "undelivered";
   }
-  if (EVM_HELD.test(found.details)) {
-    return "held";
-  }
-  return found.code === -32003 || EVM_REFUSED.test(found.details) ? "refused" : undefined;
+  return error instanceof RelayRpcError ? evmVerdictOf(error.code, error.message) : undefined;
 };
 
 type Watch = {
@@ -178,6 +199,7 @@ type Watch = {
   attempt: number;
   unknownSince: number | undefined;
   nextResubmit: number | undefined;
+  statusAt: number | undefined;
 };
 
 const bump = (v: bigint): bigint => (v * 11n + 9n) / 10n;
@@ -222,7 +244,7 @@ export type EvmRoute = {
         readonly gas: string;
       };
     },
-    expectedNonce?: number,
+    options?: { readonly expectedNonce?: number; readonly broadcast?: BroadcastChannel },
   ) => Promise<PreparedRequest>;
   /**
    * A scanned QR transaction: the request's own nonce and fees are signed unchanged and nothing is
@@ -241,7 +263,10 @@ export type EvmRoute = {
     ctx: RouteContext,
     old: TrackedTransaction,
     mode: "speed-up" | "cancel",
-    fee?: EvmCustomFee | BitcoinCustomFee,
+    options?: {
+      readonly fee?: EvmCustomFee | BitcoinCustomFee;
+      readonly broadcast?: BroadcastChannel;
+    },
   ) => Promise<PreparedRequest>;
   /**
    * Re-anchors the nonces of a transaction reloaded at unlock: held for a live one, recorded
@@ -258,11 +283,15 @@ export type EvmRoute = {
    * anything else may never have reached the network, so the nonce is simply reusable.
    */
   readonly settle: (tx: TrackedTransaction) => void;
+  /** Frees the nonce of a relay-expired row while the tracker keeps watching its bytes. */
+  readonly expire: (tx: TrackedTransaction) => void;
 };
 
 type EvmWire = {
   readonly evm: EvmChainAdapter;
   readonly client: PublicClient;
+  /** Private channel for this submission; absent means the public endpoint broadcasts. */
+  readonly relay?: PrivateRelay;
   readonly finalize: (signed: SignResult) => string;
   /** Nonce ownership shared by every transaction this route signs. */
   readonly nonces: EvmNonces;
@@ -316,21 +345,47 @@ const signSubmit = async (
     throw error;
   }
   const hash = keccak256(checkedHex(raw));
-  const { evm, client } = wire;
+  const { evm, client, relay } = wire;
+  let answeredRelay: string | undefined;
   return submitSigned(ctx, tracked, {
     id: hash,
     raw,
-    record: { evm: account },
+    record:
+      relay === undefined ? { evm: account } : { evm: account, private: { status: "offered" } },
     hold: () => undefined,
     release: () => {
       wire.nonces.release(tx.id);
     },
     send: async () => {
+      if (relay !== undefined) {
+        const sent = await relay.send(raw);
+        answeredRelay = sent.relay;
+        return sent.hash.toLowerCase();
+      }
       const reported = await evm.broadcast(client, raw);
       return reported.toLowerCase();
     },
-    verdict: evmBroadcastVerdict,
+    verdict: (error) => {
+      if (error instanceof RelayRpcError) {
+        answeredRelay ??= error.relay;
+      }
+      return relay === undefined ? evmBroadcastVerdict(error) : privateVerdict(error);
+    },
     known: async () => evm.known(client, hash),
+    ...(relay === undefined
+      ? {}
+      : {
+          settled: () => ({
+            private:
+              answeredRelay === undefined
+                ? { status: "offered" as const }
+                : { status: "offered" as const, relay: answeredRelay },
+          }),
+          undelivered: {
+            private: { status: "undelivered" as const },
+            error: PRIVATE_UNDELIVERED_NOTE,
+          },
+        }),
   });
 };
 
@@ -420,6 +475,28 @@ const heldNoncesOf = (tx: TrackedTransaction): ReadonlyArray<number> => {
     }
   }
   return [tx.nonce];
+};
+
+/** Resolves the channel before any chain read or build; private never degrades to public. */
+const resolveChannel = (
+  ctx: RouteContext,
+  network: string,
+  requested: BroadcastChannel | undefined,
+): { readonly channel: BroadcastChannel; readonly relay?: PrivateRelay } => {
+  const mainnet = (PRIVATE_NETWORKS as ReadonlyArray<string>).includes(network);
+  const channel =
+    requested ?? (mainnet ? (ctx.options.defaultBroadcast?.() ?? "public") : "public");
+  if (channel === "public") {
+    return { channel };
+  }
+  if (!mainnet) {
+    throw new ChainError("invalid-request", "private broadcast is Ethereum mainnet only");
+  }
+  const relay = ctx.options.networks.privateRelay(network);
+  if (relay === undefined) {
+    throw new PrivateBroadcastUnavailableError(network);
+  }
+  return { channel, relay };
 };
 
 const evmApis = (ctx: RouteContext): ChainApis => ctx.options.chains;
@@ -1249,6 +1326,8 @@ export const createEvmRoute = (): EvmRoute => {
      * transaction the caller cannot reconcile.
      */
     readonly expectedNonce?: number;
+    /** The channel the caller asked for; absent resolves through the host default on mainnet. */
+    readonly requested?: BroadcastChannel;
     /**
      * True when the transaction's execution depends on delegation the service cannot be trusted to
      * model.
@@ -1283,6 +1362,7 @@ export const createEvmRoute = (): EvmRoute => {
   };
 
   const prepareSpec = async (ctx: RouteContext, spec: PrepareSpec): Promise<PreparedRequest> => {
+    const channel = resolveChannel(ctx, spec.network, spec.requested);
     const { account, network, fee, from } = spec;
     const { networks } = ctx.options;
     const info = networks.info(network);
@@ -1495,6 +1575,7 @@ export const createEvmRoute = (): EvmRoute => {
           finalize: (signed) => evm.finalize(feed, signed),
           nonces,
           held: heldNonces(feed),
+          ...(channel.relay === undefined ? {} : { relay: channel.relay }),
           shared: false,
           base: chain,
           beforeBroadcast: l1?.beforeBroadcast,
@@ -1509,6 +1590,7 @@ export const createEvmRoute = (): EvmRoute => {
       network,
       intent,
       signer: from,
+      broadcast: channel.channel,
       checks: collectChecks(flags),
       simulation,
       scan,
@@ -2347,6 +2429,7 @@ export const createEvmRoute = (): EvmRoute => {
       fee,
       intent,
       nativeValue: undefined,
+      ...(input.broadcast === undefined ? {} : { requested: input.broadcast }),
       scanUnsupported: input.method === "evm-delegation" || input.method === "evm-batch",
     });
     if (input.method === "evm-lido") {
@@ -2411,6 +2494,7 @@ export const createEvmRoute = (): EvmRoute => {
       ...(max
         ? { max: params.token === undefined ? ("native" as const) : ("token" as const) }
         : {}),
+      ...(params.broadcast === undefined ? {} : { requested: params.broadcast }),
     });
   };
 
@@ -2430,9 +2514,10 @@ export const createEvmRoute = (): EvmRoute => {
         readonly gas: string;
       };
     },
-    expectedNonce?: number,
+    options?: { readonly expectedNonce?: number; readonly broadcast?: BroadcastChannel },
   ): Promise<PreparedRequest> => {
     const { tx } = request;
+    const expectedNonce = options?.expectedNonce;
     if (tx.to === undefined) {
       throw new Error("contract creation is not supported");
     }
@@ -2452,6 +2537,7 @@ export const createEvmRoute = (): EvmRoute => {
       intent: { kind: "call", to: tx.to, value, data: tx.data, minGas: BigInt(tx.gas) },
       nativeValue: value > 0n ? value : undefined,
       ...(expectedNonce === undefined ? {} : { expectedNonce }),
+      ...(options?.broadcast === undefined ? {} : { requested: options.broadcast }),
     });
   };
 
@@ -2466,8 +2552,17 @@ export const createEvmRoute = (): EvmRoute => {
     ctx: RouteContext,
     old: TrackedTransaction,
     mode: "speed-up" | "cancel",
-    fee?: EvmCustomFee | BitcoinCustomFee,
+    options?: {
+      readonly fee?: EvmCustomFee | BitcoinCustomFee;
+      readonly broadcast?: BroadcastChannel;
+    },
   ): Promise<PreparedRequest> => {
+    const fee = options?.fee;
+    const channel = resolveChannel(
+      ctx,
+      old.network,
+      options?.broadcast ?? (old.private === undefined ? "public" : "private"),
+    );
     const record = old.evm;
     if (record === undefined || old.raw === undefined) {
       throw new Error("transaction has no build record — cannot replace");
@@ -2595,6 +2690,7 @@ export const createEvmRoute = (): EvmRoute => {
           finalize: (signed) => evm.finalize(unsigned, signed),
           nonces,
           held: heldNonces(unsigned),
+          ...(channel.relay === undefined ? {} : { relay: channel.relay }),
           shared: true,
           base: old.nonce,
           beforeBroadcast: l1?.beforeBroadcast,
@@ -2609,6 +2705,7 @@ export const createEvmRoute = (): EvmRoute => {
       network: old.network,
       target: old.id,
       intent,
+      broadcast: channel.channel,
       checks: collectChecks(flags),
       staleReason: async () => replacementStaleReason(ctx, old.id) ?? l1?.stale(),
       submit,
@@ -2707,6 +2804,7 @@ export const createEvmRoute = (): EvmRoute => {
       attempt: 0,
       unknownSince: undefined,
       nextResubmit: undefined,
+      statusAt: undefined,
     };
     watching.set(tx.id, watch);
 
@@ -2767,6 +2865,48 @@ export const createEvmRoute = (): EvmRoute => {
         : { kind: "waiting", error, ...(stuck ? { stuck } : {}) };
     };
 
+    const now = ctx.options.now();
+    if (tx.private !== undefined && tx.private.status !== "offered") {
+      /* Undelivered/expired rows keep the note that explains their nonce being free; only a
+         nonce gap explains more. A live replacement must not wipe either — the original still
+         ends only by its receipt or a consumed nonce. */
+      const error = note ?? tx.error;
+      return tx.error === error && tx.stuck === true
+        ? undefined
+        : { kind: "waiting", error, stuck: true };
+    }
+
+    if (tx.private !== undefined) {
+      const relay = ctx.options.networks.privateRelay(tx.network);
+      if (
+        relay !== undefined &&
+        (watch.statusAt === undefined || now - watch.statusAt >= PRIVATE_STATUS_MS)
+      ) {
+        watch.statusAt = now;
+        let status: Awaited<ReturnType<PrivateRelay["status"]>>;
+        try {
+          status = await relay.status(hash, tx.private.relay);
+        } catch {
+          return undefined;
+        }
+        if (
+          status === "failed" ||
+          status === "cancelled" ||
+          (status === "unknown" && now - tx.submittedAt >= PRIVATE_EXPIRY_MS)
+        ) {
+          return { kind: "expired", error: PRIVATE_EXPIRED_NOTE };
+        }
+      }
+      /* A private row never asks a public node whether it knows the hash and never rebroadcasts:
+         inclusion is proven by the receipt, offering by the relay, age by `submittedAt`. A live
+         replacement shares the nonce either way — relay expiry must still release this row's own
+         hold, or a private cancel pair could keep the nonce locked forever. */
+      const replacerLive = sameNonce(ctx, tx, record.from).some(
+        (t) => t.replaces === tx.id && (t.state === "submitted" || t.state === "pending"),
+      );
+      return replacerLive ? waiting(false) : waiting(now - tx.submittedAt >= STUCK_AFTER_MS);
+    }
+
     const replacerLive = sameNonce(ctx, tx, record.from).some(
       (t) => t.replaces === tx.id && (t.state === "submitted" || t.state === "pending"),
     );
@@ -2783,7 +2923,6 @@ export const createEvmRoute = (): EvmRoute => {
       watch.attempt = 0;
       return waiting(false);
     }
-    const now = ctx.options.now();
     // A row persisted stuck resumes already inside the window — restarting never un-marks it.
     watch.unknownSince ??= tx.stuck === true ? now - STUCK_AFTER_MS : now;
     let stuck = false;
@@ -2797,6 +2936,7 @@ export const createEvmRoute = (): EvmRoute => {
       stuck = !elsewhere;
     }
     if (
+      tx.private === undefined &&
       tx.rebroadcast !== false &&
       (watch.nextResubmit === undefined || now >= watch.nextResubmit)
     ) {
@@ -2841,6 +2981,9 @@ export const createEvmRoute = (): EvmRoute => {
         nonces.spend(tx.id, tx.network, record.from, heldNoncesOf(tx));
         return;
       }
+      if (tx.private !== undefined && tx.private.status !== "offered") {
+        return;
+      }
       nonces.reserve(tx.id, tx.network, record.from, heldNoncesOf(tx), true, tx.nonce);
     },
     reopen: (tx) => {
@@ -2857,6 +3000,9 @@ export const createEvmRoute = (): EvmRoute => {
       } else {
         nonces.consume(tx.id);
       }
+    },
+    expire: (tx) => {
+      nonces.release(tx.id);
     },
   };
 };

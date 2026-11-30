@@ -8,6 +8,7 @@ import type { Account } from "../src/config/accounts.ts";
 import { PRODUCTION_ACCOUNTS } from "../src/config/accounts.ts";
 import { CORS_ORIGINS } from "../src/config/cors.ts";
 import { PRODUCTION_NETWORKS } from "../src/config/networks.ts";
+import { PRODUCTION_PRIVATE_RELAYS } from "../src/config/private.ts";
 import type { Limiters, RateLimiter } from "../src/limits.ts";
 import type { RiskStore } from "../src/risk/phishing.ts";
 import type {
@@ -62,6 +63,8 @@ export const TEST_ACCOUNTS: Readonly<Record<string, Account>> = {
       "0x",
       "jupiter",
       "across",
+      "flashbots",
+      "mevblocker",
       "lido",
       "trongrid",
       "ankr",
@@ -268,6 +271,7 @@ export function gateway(options: {
   readonly nfts?: Parameters<typeof createGateway>[0]["nfts"];
   readonly yields?: Parameters<typeof createGateway>[0]["yields"];
   readonly push?: Parameters<typeof createGateway>[0]["push"];
+  readonly privateRelays?: Parameters<typeof createGateway>[0]["privateRelays"];
   readonly riskScan?: Parameters<typeof createGateway>[0]["riskScan"];
   readonly corsOrigins?: ReadonlyArray<string>;
   readonly now?: () => number;
@@ -282,6 +286,7 @@ export function gateway(options: {
       share: allowAll,
     },
     accounts: options.accounts ?? TEST_ACCOUNTS,
+    privateRelays: options.privateRelays ?? {},
     budget: options.budget ?? openBudget,
     clientAddress: options.clientAddress ?? "optional",
     corsOrigins: options.corsOrigins ?? [ORIGIN],
@@ -348,6 +353,7 @@ export const productionGateway = (options: ProductionGatewayOptions): ReturnType
     fetch: options.fetch,
     networks: PRODUCTION_NETWORKS,
     accounts: PRODUCTION_ACCOUNTS,
+    privateRelays: PRODUCTION_PRIVATE_RELAYS,
     auth: noAuth(),
     limiters: {
       ip: allowAll,

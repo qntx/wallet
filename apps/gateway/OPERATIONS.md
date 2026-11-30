@@ -92,6 +92,8 @@ ceiling over the unit price, and the day cap is a tenth of the month.
 | 0x          | Standard free, 5 per fixed 1 s             | request                    | 1 / 0.25 s          | —                        | $0                    |
 | defillama   | keyless public, no published limit         | request                    | 150 / 20 s POLICY   | —                        | $0                    |
 | across      | public endpoints, no published limit       | request                    | 10 / 2 s POLICY     | —                        | $0                    |
+| flashbots   | keyless relay, sends unlimited             | request                    | 54 / 30 s POLICY    | —                        | $0                    |
+| mevblocker  | keyless relay, no published limit          | request                    | 54 / 30 s POLICY    | —                        | $0                    |
 | lido        | keyless SMA API, no published limit        | request                    | 10 / 60 s POLICY    | —                        | $0                    |
 
 Total at the caps: $273/month. A cap refusal fails over to the route's next provider; when every

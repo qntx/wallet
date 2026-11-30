@@ -121,7 +121,10 @@ function world(behavior: Behavior = {}) {
       gatewayCalls.push(call);
       checkGateway(url, call, body);
       if (url.pathname === networksPath) {
-        return behavior.networks?.() ?? Response.json({ networks: [SEPOLIA, DEVNET, SIGNET] });
+        return (
+          behavior.networks?.() ??
+          Response.json({ networks: [SEPOLIA, DEVNET, SIGNET], private: [] })
+        );
       }
       return behavior.upstream?.(url.pathname) ?? defaultAnswer(url, body);
     }
@@ -229,7 +232,7 @@ describe("engine reads through the gateway", () => {
 
   it.each([
     ["a 503", () => new Response("", { status: 503 })],
-    ["a malformed body", () => Response.json({ networks: ["not a caip2"] })],
+    ["a malformed body", () => Response.json({ networks: ["not a caip2"], private: [] })],
     ["a non-JSON body", () => new Response("<html>")],
     ["a network error", async () => Promise.reject(new TypeError("offline"))],
   ])(
@@ -310,7 +313,7 @@ describe("engine reads through the gateway", () => {
 
   it("re-reads /v1/networks on every unlock and forgets it on lock", async () => {
     let served = [SEPOLIA];
-    const w = world({ networks: () => Response.json({ networks: served }) });
+    const w = world({ networks: () => Response.json({ networks: served, private: [] }) });
     const { n } = controller(w);
     await n.init();
     expect(n.endpoints(SEPOLIA)[0]).toBe(`${GATEWAY}${rpcPath(SEPOLIA)}`);
@@ -444,6 +447,9 @@ describe("gatewayScope", () => {
 
   it.each<[string, string]>([
     [rpcPath(SEPOLIA), "evm"],
+    ["/v1/private/eip155:1/send", "evm"],
+    ["/v1/private/eip155:1/status", "evm"],
+    ["/v1/private/nope:0/send", "service"],
     [rpcPath(DEVNET), "solana"],
     [rpcPath(SIGNET), "bitcoin"],
     ["/v1/rpc/nope:0", "service"],

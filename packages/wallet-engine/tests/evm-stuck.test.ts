@@ -150,7 +150,7 @@ const world = (options: { gateway?: boolean } = {}) => {
   const fetchImpl: typeof fetch = async (input, init) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     if (url === `${GATEWAY}/v1/networks`) {
-      return Promise.resolve(Response.json({ networks: ["eip155:1"] }));
+      return Promise.resolve(Response.json({ networks: ["eip155:1"], private: [] }));
     }
     if (options.gateway === true && !url.startsWith(GATEWAY) && failIndependent) {
       return Promise.reject(new TypeError("fetch failed"));

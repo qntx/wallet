@@ -122,13 +122,17 @@ export const replaceVia = async (
   txId: string,
   mode: "speed-up" | "cancel",
   verify: SendParams["verify"],
-  fee?: EvmCustomFee | BitcoinCustomFee,
+  options: {
+    readonly fee?: EvmCustomFee | BitcoinCustomFee;
+    readonly broadcast?: "private" | "public";
+  } = {},
 ): Promise<TrackedTransaction> => {
   const requests = await requestsFor(transactions);
   const request = await requests.prepare({
     method: mode,
     txId,
-    ...(fee === undefined ? {} : { fee }),
+    ...(options.fee === undefined ? {} : { fee: options.fee }),
+    ...(options.broadcast === undefined ? {} : { broadcast: options.broadcast }),
   });
   return requests.approve(request.id, mode, approval(request, verify));
 };

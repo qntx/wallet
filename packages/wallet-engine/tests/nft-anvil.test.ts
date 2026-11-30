@@ -180,7 +180,7 @@ describe.runIf(RUN)("anvil e2e: NFT sends through the request pipeline", () => {
           typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
         if (target.startsWith(GATEWAY)) {
           if (target.endsWith("/v1/networks")) {
-            return Response.json({ networks: [] });
+            return Response.json({ networks: [], private: [] });
           }
           return Response.json({
             items: [

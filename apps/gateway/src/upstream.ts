@@ -8,15 +8,23 @@ import { durableBudget } from "./budget/leased.ts";
 import { PRODUCTION_ACCOUNTS, STAGING_ACCOUNTS } from "./config/accounts.ts";
 import type { Account } from "./config/accounts.ts";
 import { PRODUCTION_NETWORKS, STAGING_NETWORKS } from "./config/networks.ts";
+import { PRODUCTION_PRIVATE_RELAYS, STAGING_PRIVATE_RELAYS } from "./config/private.ts";
 import type { WorkerEnv } from "./env.ts";
 import { bearer, blockstreamAuth, header } from "./providers/auth.ts";
-import type { ProviderBudget, GatewayNetwork, UpstreamAuth, UpstreamAuthId } from "./types.ts";
+import type {
+  ProviderBudget,
+  GatewayNetwork,
+  PrivateRelayProvider,
+  UpstreamAuth,
+  UpstreamAuthId,
+} from "./types.ts";
 
 export type Upstream = {
   readonly networks: ReadonlyArray<GatewayNetwork>;
   readonly accounts: Readonly<Record<string, Account>>;
   readonly auth: Readonly<Partial<Record<UpstreamAuthId, UpstreamAuth>>>;
   readonly budget: ProviderBudget;
+  readonly privateRelays: Readonly<Record<string, ReadonlyArray<PrivateRelayProvider>>>;
 };
 
 export const upstreamFor = (
@@ -46,5 +54,6 @@ export const upstreamFor = (
     accounts,
     auth,
     budget: durableBudget(env.PROVIDER_BUDGET, accounts, () => Date.now(), log),
+    privateRelays: production ? PRODUCTION_PRIVATE_RELAYS : STAGING_PRIVATE_RELAYS,
   };
 };

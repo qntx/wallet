@@ -90,6 +90,7 @@ describe("upstream auth", () => {
       budget: openBudget,
       fetch,
       networks: [NET, BTCNET],
+      privateRelays: {},
       limiters,
       clientAddress: "optional",
       corsOrigins: [],
@@ -129,6 +130,7 @@ describe("upstream auth", () => {
       budget: openBudget,
       fetch,
       networks: [NET],
+      privateRelays: {},
       limiters,
       clientAddress: "optional",
       corsOrigins: [],
@@ -181,6 +183,7 @@ describe("upstream auth", () => {
           ],
         },
       ],
+      privateRelays: {},
       limiters,
       clientAddress: "optional",
       corsOrigins: [],
@@ -226,6 +229,7 @@ describe("upstream auth", () => {
           return new Response();
         },
         networks: [NET, FLARE],
+        privateRelays: {},
         limiters,
         clientAddress: "optional",
         corsOrigins: [],
@@ -246,7 +250,12 @@ describe("upstream auth", () => {
       "https://lb.drpc.live/flare": () => new Response("boom", { status: 502 }),
       "https://rpc.ankr.com/flare": () => Response.json({ jsonrpc: "2.0", id: 1, result: "0xe" }),
     });
-    const app = createGateway({ ...gatewayFor(productionEnv()), fetch, networks: [FLARE] });
+    const app = createGateway({
+      ...gatewayFor(productionEnv()),
+      fetch,
+      networks: [FLARE],
+      privateRelays: {},
+    });
     const r = await app.fetch(
       new Request("https://gw.test/v1/rpc/eip155:11155111", {
         ...post(call("eth_chainId")),
