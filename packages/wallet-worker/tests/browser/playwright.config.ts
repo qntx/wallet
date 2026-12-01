@@ -49,6 +49,9 @@ const config: PlaywrightTestConfig = defineConfig({
           // exits with "Could not find profile folder" when launched by a terminal without Full
           // Disk Access. Redirect the app-data root (microsoft/playwright#42768); harmless on CI.
           env: { ...process.env, MOZ_APP_DATA: join(tmpdir(), "pw-firefox-appdata") },
+          // Firefox honours the OS proxy settings, whose bypass list may cover "localhost" but not
+          // the 127.0.0.1 literal; the suite only navigates loopback, so it connects directly.
+          firefoxUserPrefs: { "network.proxy.type": 0 },
         },
       },
       grepInvert: /@webauthn/,

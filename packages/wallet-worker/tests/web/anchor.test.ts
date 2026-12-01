@@ -44,6 +44,24 @@ describe("Cache Storage vault anchor", () => {
     await expect(second.read()).resolves.toStrictEqual(state(3));
   });
 
+  it("keys the entry by the fixed https URL, whatever the page origin", async () => {
+    // The Vitest page runs on http://localhost and cannot be put on a custom scheme;
+    // tests/browser/extension-origin.spec.ts runs the real worker on chrome-extension://.
+    await createCacheAnchor().replace(state(5), undefined);
+    const cache = await caches.open(CACHE_NAME);
+    const keys = await cache.keys();
+    expect(keys.map((request) => request.url)).toStrictEqual([
+      "https://qntx-wallet.invalid/anchor",
+    ]);
+  });
+
+  it("Cache Storage refuses a non-http(s) request URL — the reason the key is a constant", async () => {
+    const cache = await caches.open(CACHE_NAME);
+    await expect(
+      cache.put("app://meowl/qntx-wallet/anchor", new Response(new Uint8Array(21))),
+    ).rejects.toBeInstanceOf(TypeError);
+  });
+
   it("serializes concurrent replaces through the cross-tab lock", async () => {
     const a = createCacheAnchor();
     const b = createCacheAnchor();

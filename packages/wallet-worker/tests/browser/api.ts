@@ -5,6 +5,15 @@
 import type { Event, UnsignedEvent } from "@qntx/nostr";
 import type { NostrKeyInfo, NostrKeyRef, WalletInfo, WalletSnapshot } from "@qntx/wallet";
 
+export type AnchorCacheStorage = {
+  readonly open: (name: string) => Promise<{
+    readonly keys: () => Promise<ReadonlyArray<{ readonly url: string }>>;
+    readonly match: (
+      key: string,
+    ) => Promise<{ readonly arrayBuffer: () => Promise<ArrayBuffer> } | undefined>;
+  }>;
+};
+
 export type EvalResult<T = unknown> =
   | { readonly ok: true; readonly value: T }
   | {
@@ -56,4 +65,5 @@ export type QntxApi = {
 
 declare global {
   var qntx: QntxApi;
+  var caches: AnchorCacheStorage;
 }
