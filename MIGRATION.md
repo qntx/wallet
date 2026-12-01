@@ -3,8 +3,8 @@
 This guide covers every change a host of `@qntx/wallet`, `@qntx/wallet-engine`,
 `@qntx/wallet-native` and `@qntx/wallet-worker` has to act on between the 0.13.0 release and the
 release after 0.15.0: §1–§35 cover 0.13.0 → 0.14.0, §36–§37 cover 0.14.0 → 0.14.1, §38–§42 cover
-0.14.1 → 0.15.0, and §43–§53 cover 0.15.0 → the next release. A 0.15.0 host acts on §43–§53 only,
-a 0.14.1 host on §38–§53, a 0.14.0 host on §36–§53, and a 0.13.0 host on every section.
+0.14.1 → 0.15.0, and §43–§54 cover 0.15.0 → the next release. A 0.15.0 host acts on §43–§54 only,
+a 0.14.1 host on §38–§54, a 0.14.0 host on §36–§54, and a 0.13.0 host on every section.
 [CHANGELOG.md](CHANGELOG.md) lists every change; this file only lists what needs host work,
 grouped by task.
 
@@ -4200,7 +4200,66 @@ export async function importShares(
 }
 ```
 
-## 54. 0x integrator fees
+## 54. Web vault anchor key and custom-scheme hosts
+
+For a `@qntx/wallet-worker` Web host upgrading from 0.15.0 to the next release:
+
+1. **The vault anchor moves to a fixed key.** The worker keeps the anchor (revision floor and
+   password backoff counters) in the `qntx-wallet-anchor` Cache Storage cache under
+   `https://qntx-wallet.invalid/anchor` — a constant that is never fetched — instead of
+   `<origin>/qntx-wallet/anchor`. Cache Storage is per origin, so the constant does not share
+   state between origins. The old entry is not read or migrated (#515).
+2. **What an existing Web vault does after the upgrade.** It loads `locked` and unlocks with the
+   same factor; nothing is reset. The anchor reads empty until then, which means two things until
+   the first successful unlock after the upgrade: the revision floor is 0, so an older copy of
+   the IndexedDB vault database put back by a writer who can reach only that database is
+   accepted (the first unlock then anchors whatever image it opened), and the password backoff
+   counters start again from zero. The first unlock writes the floor at the open vault's revision
+   and protection is what it was before. A host that wants the window closed early asks the user
+   to unlock once after updating. The 21-byte old entry stays in the cache unused.
+3. **Custom-scheme hosts (Electron `app://`) work.** Register the scheme before `app` is ready
+   with `protocol.registerSchemesAsPrivileged([{ scheme: "app", privileges: { standard: true,
+   secure: true, supportFetchAPI: true } }])`: `standard` gives the page a real origin (an opaque
+   origin has no IndexedDB), `secure` makes it a secure context (Cache Storage, Web Locks and
+   `crypto.subtle` exist only there; without it the vault is `unavailable`), and
+   `supportFetchAPI` lets the worker fetch `spark.wasm` (without it every Spark call is
+   `unavailable`).
+4. **Passkeys do not work on a custom scheme.** Chromium admits WebAuthn callers only from https
+   origins with a valid certificate, http `localhost`/`*.localhost` and extension pages
+   ([origins.md](https://chromium.googlesource.com/chromium/src/+/main/content/browser/webauth/origins.md));
+   `navigator.credentials.create` on `app://` throws `SecurityError`, so `createWithPasskey`,
+   `restoreWithPasskey`, the passkey vault factor and passkey backup factors are unavailable
+   there. Create the vault behind a password factor and hide the passkey paths.
+
+[`tests/migration/custom-scheme-host.ts`](tests/migration/custom-scheme-host.ts):
+
+```ts
+import type { VaultWalletInfo, Wallet } from "@qntx/wallet";
+
+/**
+ * Chromium grants WebAuthn only to https origins, http `localhost`/`*.localhost` and extension
+ * pages; an Electron `app://` shell is none of them, so it never offers passkey factors.
+ */
+export function passkeysAvailable(origin: string): boolean {
+  const { protocol, hostname } = new URL(origin);
+  return (
+    protocol === "https:" ||
+    protocol === "chrome-extension:" ||
+    (protocol === "http:" && (hostname === "localhost" || hostname.endsWith(".localhost")))
+  );
+}
+
+/** On a custom scheme the vault is created behind a password factor. */
+export async function importOnCustomScheme(
+  wallet: Wallet,
+  mnemonic: string,
+  password: string,
+): Promise<VaultWalletInfo> {
+  return wallet.wallets.importMnemonic({ mnemonic, factor: { kind: "password", password } });
+}
+```
+
+## 55. 0x integrator fees
 
 For a host upgrading from the previous release:
 

@@ -13,13 +13,13 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 - Gateway: the 0x fee secrets `ZEROX_FEE_RECIPIENT`/`ZEROX_FEE_BPS` are removed — the gateway only
   forwards the engine's per-request `swapFeeBps`/`swapFeeRecipient`. Deploy the gateway before
-  engines that configure `zeroxFee` (MIGRATION §54).
+  engines that configure `zeroxFee` (MIGRATION §55).
 - `@qntx/wallet-engine`: `ZeroExSwapQuote.fees.integrator` is now
   `{ token, amount, bps, recipient }` with `token` the engine asset id (`fees.zeroEx.token` is the
-  asset id too) (MIGRATION §54).
+  asset id too) (MIGRATION §55).
 - `@qntx/wallet-chains`: a 0x swap through a Settler below the per-chain ppm floor, or with a
   payout inside a SELECT candidate or outside the exact fee shape, no longer decodes as a swap —
-  it falls through to the generic AllowanceHolder contract-call intent (MIGRATION §54).
+  it falls through to the generic AllowanceHolder contract-call intent (MIGRATION §55).
 
 - `@qntx/wallet`: SLIP-39 wallets are a new vault-wallet origin. `VaultWalletInfo` is now a union
   keyed by `origin` (`words` is `20 | 33` and `backup` is `"none" | "shares"` for `slip39`), the
@@ -240,6 +240,14 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ### Fixed
 
+- `@qntx/wallet-worker`: the Web vault anchor is keyed by the fixed, never-fetched
+  `https://qntx-wallet.invalid/anchor` instead of a URL built from the worker's origin. Cache
+  Storage accepts only http(s) request URLs, so on a custom scheme (Electron `app://`) every
+  anchor write failed and no vault could be created (#515). An existing Web vault's old entry is
+  not read: the vault loads and unlocks as before, but until its first unlock after the upgrade
+  the revision floor is 0 and the password backoff counters restart from zero (MIGRATION §54).
+  Passkeys remain unavailable on custom schemes — Chromium admits WebAuthn only on https,
+  `localhost` and extension origins.
 - `@qntx/wallet-engine`: nip07 and webln requests no longer attribute themselves to a hand-built
   browser origin — `webln.handle` now checks the caller origin like every other handler, and both
   pass the checked caller into the pipeline.

@@ -118,6 +118,11 @@ const wallet = await createNodeWallet({
 
   The Playwright suite runs the whole Web host under exactly this CSP and policy.
 
+- Custom schemes (Electron `app://`): register the scheme `standard`, `secure` and
+  `supportFetchAPI` (`protocol.registerSchemesAsPrivileged`) — the vault needs a real origin and
+  a secure context, and Spark needs `fetch` of `spark.wasm`. Passkeys are unavailable there:
+  Chromium admits WebAuthn only on https, `localhost` and extension origins, so create the vault
+  behind a password factor.
 - `dist/kernel.manifest.json` pins the artifacts the package was built from. Consumer bundlers
   re-bundle the worker, so the shipped bytes differ from the manifest's; `spark.wasm` is still
   verified by its integrity constant when the kernel loads it.

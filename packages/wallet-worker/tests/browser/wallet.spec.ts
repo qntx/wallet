@@ -9,7 +9,11 @@ import type { BrowserContext, Page } from "@playwright/test";
 import { npubEncode, verifyEvent } from "@qntx/nostr";
 import type { NostrKeyRef, WalletSnapshot } from "@qntx/wallet";
 
+import { readAnchorBytes } from "./anchor-cache.ts";
+
 const PASSWORD = "correct horse battery staple";
+const MNEMONIC =
+  "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
 
 async function virtualAuthenticator(context: BrowserContext, page: Page): Promise<void> {
   const cdp = await context.newCDPSession(page);
@@ -192,6 +196,45 @@ test.describe("web host", () => {
     snap = await snapshot(page);
     expect(snap.vault.status).toBe("unlocked");
     expect(snap.wallets[0]?.walletId).toBe(created.value.walletId);
+  });
+
+  test("the fixed anchor key is partitioned by origin", async ({ context, page: pageA }) => {
+    await pageA.goto("/");
+    const connectedA = await pageA.evaluate(async () => qntx.create());
+    expect(connectedA.ok).toBe(true);
+    const createdA = await pageA.evaluate(
+      async ([mnemonic, password]) => qntx.importMnemonic(mnemonic, password),
+      [MNEMONIC, PASSWORD] as const,
+    );
+    expect(createdA.ok).toBe(true);
+    const firstA = await readAnchorBytes(pageA);
+    expect(firstA).not.toBeNull();
+
+    const urlB = new URL(pageA.url());
+    urlB.hostname = "127.0.0.1";
+    const pageB = await context.newPage();
+    await pageB.goto(urlB.href);
+    expect(await readAnchorBytes(pageB)).toBeNull();
+
+    const connectedB = await pageB.evaluate(async () => qntx.create());
+    expect(connectedB.ok).toBe(true);
+    const createdB = await pageB.evaluate(
+      async ([mnemonic, password]) => qntx.importMnemonic(mnemonic, password),
+      [MNEMONIC, PASSWORD] as const,
+    );
+    expect(createdB.ok).toBe(true);
+    const firstB = await readAnchorBytes(pageB);
+    expect(firstB).not.toBeNull();
+
+    const locked = await pageB.evaluate(async () => qntx.lock());
+    expect(locked.ok).toBe(true);
+    const wrong = await pageB.evaluate(async () => qntx.unlockPassword("wrong password"));
+    expect(wrong.ok).toBe(false);
+    if (!wrong.ok) {
+      expect(wrong.code).toBe("wrong-password");
+    }
+    expect(await readAnchorBytes(pageB)).not.toStrictEqual(firstB);
+    expect(await readAnchorBytes(pageA)).toStrictEqual(firstA);
   });
 
   test("password vault: mnemonic ceremony, reload, unlock with password", async ({ page }) => {
@@ -441,8 +484,7 @@ test.describe("web host", () => {
     const imported = await page.evaluate(
       async (args) => qntx.importMnemonic(args.mnemonic, args.password),
       {
-        mnemonic:
-          "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
+        mnemonic: MNEMONIC,
         password: PASSWORD,
       },
     );
@@ -471,8 +513,7 @@ test.describe("web host", () => {
     const imported = await page.evaluate(
       async (args) => qntx.importMnemonic(args.mnemonic, args.password),
       {
-        mnemonic:
-          "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
+        mnemonic: MNEMONIC,
         password: PASSWORD,
       },
     );

@@ -6,14 +6,13 @@
  * the built dist, and `new URL("kernel.worker.js", import.meta.url)` must resolve against the
  * emitted bundle.
  */
-import { copyFileSync, existsSync, mkdtempSync } from "node:fs";
-import { createRequire } from "node:module";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { build, createServer, preview } from "vite";
+import { createServer, preview } from "vite";
 
-const require = createRequire(import.meta.url);
+import { buildPage, ensureSparkWasm } from "./build-page.ts";
 
 // Trusted Types enforced: the page's `default` policy (page/trusted-types.ts) must admit the
 // kernel worker, as the README tells consumers.
@@ -21,29 +20,12 @@ const CSP =
   "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; " +
   "require-trusted-types-for 'script'; trusted-types default";
 const root = new URL("page", import.meta.url).pathname;
-const distDir = new URL("../../dist", import.meta.url).pathname;
-// spark.wasm may be absent from dist/ after a cached (output-restoring) build — restore it from
-// @qntx/spark-wasm before serving, the same package copy-spark-wasm.ts reads.
-{
-  const out = join(distDir, "spark.wasm");
-  if (!existsSync(out)) {
-    const wasmPkg = join(require.resolve("@qntx/spark-wasm/package.json"), "..");
-    copyFileSync(join(wasmPkg, "dist", "spark.wasm"), out);
-  }
-}
+ensureSparkWasm();
 const production = process.argv[2] === "build";
 
 if (production) {
   const outDir = mkdtempSync(join(tmpdir(), "qntx-wallet-worker-"));
-  await build({
-    configFile: false,
-    root,
-    build: { outDir },
-    // Same config consumers are told to use: "es" keeps the worker's dynamic imports as lazily
-    // fetched chunks (the default "iife" inlines the spark backend into the initial worker).
-    worker: { format: "es" },
-    logLevel: "warn",
-  });
+  await buildPage(outDir);
   const server = await preview({
     configFile: false,
     root,
