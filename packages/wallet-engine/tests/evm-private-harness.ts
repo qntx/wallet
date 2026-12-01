@@ -130,6 +130,7 @@ type PrivateWorld = {
   readonly backing: Backing;
   readonly signed: SignRequest[];
   readonly warnings: string[];
+  readonly warningErrors: unknown[];
   readonly boot: (defaultBroadcast?: () => "private" | "public") => Promise<{
     ctl: TransactionController;
     timers: ManualTimers;
@@ -158,6 +159,7 @@ export const world = (options: { gateway?: boolean; private?: boolean } = {}): P
   };
   const signed: SignRequest[] = [];
   const warnings: string[] = [];
+  const warningErrors: unknown[] = [];
   let tag = 0;
   /** Armed per test: every sendRawTransaction waits on this gate. */
   let sendGate: { promise: Promise<void>; open: () => void } | undefined;
@@ -321,8 +323,9 @@ export const world = (options: { gateway?: boolean; private?: boolean } = {}): P
       setTimer: timers.setTimer,
       now: () => clock.t,
       logger: {
-        warn: (message) => {
+        warn: (message, error) => {
           warnings.push(message);
+          warningErrors.push(error);
         },
       },
       pollMs: POLL_MS,
@@ -341,6 +344,7 @@ export const world = (options: { gateway?: boolean; private?: boolean } = {}): P
     backing,
     signed,
     warnings,
+    warningErrors,
     boot,
     armSendGate: () => {
       let open!: () => void;

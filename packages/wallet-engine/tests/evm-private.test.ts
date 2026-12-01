@@ -81,6 +81,31 @@ describe("private EVM broadcast", () => {
     expect(w.primary.sent).toHaveLength(0);
   });
 
+  it("a hash-bearing answer without a relay name is outcome-unknown and holds the nonce", async () => {
+    const w = world({ gateway: true });
+    const { ctl } = await w.boot();
+    w.relay.sendResponse = () =>
+      Response.json({
+        jsonrpc: "2.0",
+        id: 1,
+        result: keccak256(w.relay.sent[0] as Hex),
+      });
+
+    const tx = await send(ctl, SEND);
+
+    expect(tx.state).toBe("submitted");
+    expect(rowOf(ctl, tx.id).private).toStrictEqual({ status: "offered" });
+    expect(w.warnings.some((message) => message.includes("broadcast outcome unknown"))).toBe(true);
+    expect(
+      w.warningErrors.some(
+        (error) => error instanceof Error && error.message.includes("did not name its relay"),
+      ),
+    ).toBe(true);
+    const next = await send(ctl, { ...SEND, amount: 2n });
+    expect(next.nonce).toBe(tx.nonce + 1);
+    expect(w.primary.sent).toHaveLength(0);
+  });
+
   it("a relay reporting a different hash is tracked by the local hash, with a warning", async () => {
     const w = world({ gateway: true });
     const { ctl, timers } = await w.boot();
