@@ -9,9 +9,9 @@
  * @scure/bip32 on the fixed seed, the ed25519 entry from micro-key-producer's SLIP-10 +
  * @noble/curves, the wallet id from node:crypto sha256("qntx-wallet/wallet-id/v1" ‖ master)[0..8],
  * and the pinned cert is card1's `verify` entry from vectors/card/cert.json (the second member is
- * left unknown). Texts are spelled out key by key in the encoders' order — header
- * (v, walletId, origin, createdAt, members, cards) and body
- * (master, nodes, ed25519, ephemerals, access) with lexically sorted inner maps.
+ * left unknown). Texts are spelled out key by key in the encoders' order — header (v, walletId,
+ * origin, createdAt, members, cards) and body (master, nodes, ed25519, ephemerals, access) with
+ * lexically sorted inner maps.
  *
  * Run from the repo root: bun scripts/vectors/card-wallet.ts
  */

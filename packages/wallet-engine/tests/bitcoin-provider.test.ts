@@ -159,9 +159,7 @@ async function until(read: () => boolean, ms = 10_000): Promise<void> {
 
 type Rig = Awaited<ReturnType<typeof rig>>;
 
-const firstAddress = (
-  account: Awaited<ReturnType<ReturnType<typeof chains>["account"]>>,
-): string =>
+const firstAddress = (account: Awaited<ReturnType<ReturnType<typeof chains>["account"]>>): string =>
   "xpub" in account ? bitcoinAddressFromXpub(account.xpub ?? "", "btc.bip84", MAINNET, 0, 0) : "";
 
 const accountsOf = (event: BitcoinEvent | undefined): ReadonlyArray<BitcoinWalletAccount> =>
