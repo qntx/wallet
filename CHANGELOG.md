@@ -217,6 +217,14 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ### Fixed
 
+- `@qntx/wallet-worker`: the Web vault anchor is keyed by the fixed, never-fetched
+  `https://qntx-wallet.invalid/anchor` instead of a URL built from the worker's origin. Cache
+  Storage accepts only http(s) request URLs, so on a custom scheme (Electron `app://`) every
+  anchor write failed and no vault could be created (#515). An existing Web vault's old entry is
+  not read: the vault loads and unlocks as before, but until its first unlock after the upgrade
+  the revision floor is 0 and the password backoff counters restart from zero (MIGRATION §54).
+  Passkeys remain unavailable on custom schemes — Chromium admits WebAuthn only on https,
+  `localhost` and extension origins.
 - `@qntx/wallet-engine`: nip07 and webln requests no longer attribute themselves to a hand-built
   browser origin — `webln.handle` now checks the caller origin like every other handler, and both
   pass the checked caller into the pipeline.

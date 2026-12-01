@@ -5,16 +5,18 @@
  * database is detected. It does not resist a same-origin script or extension — they can write both
  * stores — or a whole-profile restore.
  *
- * One entry in `caches.open("qntx-wallet-anchor")`, keyed by a fixed same-origin URL: never
- * relative to the worker script, whose path changes with deploy layouts. Cache Storage has no
- * conditional put, so `replace` runs read-compare-put inside the cross-tab Web Lock of the same
- * name and two tabs' workers serialize the CAS.
+ * One entry in `caches.open("qntx-wallet-anchor")`, keyed by a fixed https URL that is never
+ * fetched: Cache Storage accepts only http(s) request URLs, so a key built from the worker's origin
+ * fails on a custom scheme (Electron `app://`), and the cache map is already per origin, so one
+ * constant key cannot share state across origins. Cache Storage has no conditional put, so
+ * `replace` runs read-compare-put inside the cross-tab Web Lock of the same name and two tabs'
+ * workers serialize the CAS.
  */
 import type { VaultAnchor } from "@qntx/wallet-kernel";
 
 const CACHE_NAME = "qntx-wallet-anchor";
 const LOCK_NAME = "qntx-wallet-anchor";
-const ENTRY_URL = new URL("/qntx-wallet/anchor", self.location.origin).href;
+const ENTRY_URL = "https://qntx-wallet.invalid/anchor";
 
 function equalBytes(a: Uint8Array, b: Uint8Array): boolean {
   return a.length === b.length && a.every((byte, index) => byte === b[index]);

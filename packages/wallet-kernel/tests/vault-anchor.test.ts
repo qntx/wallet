@@ -204,6 +204,48 @@ describe("vault anchor — revision floor", () => {
     expect(errCode(await goodPassword(h))).toBe("integrity");
   });
 
+  it("a vault whose anchor disappeared stays usable and re-anchors on the first unlock", async () => {
+    // Pins the documented no-migration window of #515: a Web anchor key move starts the floor at
+    // zero, so a pre-move store image is not corruption evidence until a successful unlock re-anchors.
+    const h = createHarness({ seed: 90, idleMs: 60_000 });
+    const session = await createPasswordVault(h);
+    const older = await h.store.load();
+    ok(await h.call("vault.setBlindSigning", { enabled: true, verify: verify() }, session));
+    const current = await h.store.load();
+    expect(metaOf(current).revision).toBeGreaterThan(metaOf(older).revision);
+    h.advance(61_000);
+    await h.settle();
+
+    expect(errCode(await badPassword(h))).toBe("wrong-password");
+    expect(errCode(await badPassword(h))).toBe("wrong-password");
+    await expect(readAnchor(h.anchor)).resolves.toMatchObject({ failedAttempts: 2 });
+
+    const movedAnchor = createMemoryAnchor();
+    const fresh = createHarness({ store: h.store, anchor: movedAnchor, seed: 91 });
+    await fresh.settle();
+    await expect(readAnchor(movedAnchor)).resolves.toStrictEqual({
+      revision: 0,
+      failedAttempts: 0,
+      lastFailureAt: 0,
+    });
+    await expect(vaultHealth(fresh)).resolves.toStrictEqual({ status: "locked" });
+
+    await restoreImage(h.store, older);
+    await fresh.settle();
+    await expect(vaultHealth(fresh)).resolves.toStrictEqual({ status: "locked" });
+
+    await restoreImage(h.store, current);
+    await fresh.settle();
+    ok(await goodPassword(fresh));
+    await expect(readAnchor(movedAnchor)).resolves.toMatchObject({
+      revision: metaOf(current).revision,
+    });
+
+    await restoreImage(h.store, older);
+    await fresh.settle();
+    await expect(vaultHealth(fresh)).resolves.toStrictEqual({ status: "corrupted" });
+  });
+
   it("a pre-commit image put back under a live session invalidates it", async () => {
     const h = createHarness({ seed: 61 });
     const session = await createPasswordVault(h);
