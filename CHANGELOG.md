@@ -217,6 +217,8 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   `{ kind: "approval-required" }` (exact-amount approval, or the zero reset a short non-zero
   allowance forces first) — so a USDC.e/USDC deposit surfaces its approval step explicitly.
   (MIGRATION §47)
+- `@qntx/wallet-engine/apps`: the app types default their detail parameter to the exported
+  `NoDetail` (still the keyless `Record<never, never>`), so the default is named once.
 - `@qntx/wallet-kernel`: the kernel holds at most eight open drafts (mnemonic creation, SLIP-39
   creation and SLIP-39 import together); opening another is refused `invalid-input` and evicts
   none, so discard or finish a ceremony before starting a new one.

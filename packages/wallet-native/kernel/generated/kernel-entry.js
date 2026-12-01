@@ -472,7 +472,7 @@
 	function copyBytes$2(bytes) {
 		return Uint8Array.from(abytes$3(bytes));
 	}
-	// \0@oxc-project+runtime@0.155.0/helpers/esm/typeof.js
+	// \0@oxc-project+runtime@0.156.0/helpers/esm/typeof.js
 	function _typeof(o) {
 		"@babel/helpers - typeof";
 		return _typeof = "function" == typeof Symbol && "symbol" == typeof Symbol.iterator ? function(o) {
@@ -482,7 +482,7 @@
 		}, _typeof(o);
 	}
 	var init_typeof = __esmMin((() => {}));
-	// \0@oxc-project+runtime@0.155.0/helpers/esm/toPrimitive.js
+	// \0@oxc-project+runtime@0.156.0/helpers/esm/toPrimitive.js
 	function toPrimitive(t, r) {
 		if ("object" != _typeof(t) || !t) return t;
 		var e = t[Symbol.toPrimitive];
@@ -496,7 +496,7 @@
 	var init_toPrimitive = __esmMin((() => {
 		init_typeof();
 	}));
-	// \0@oxc-project+runtime@0.155.0/helpers/esm/toPropertyKey.js
+	// \0@oxc-project+runtime@0.156.0/helpers/esm/toPropertyKey.js
 	function toPropertyKey(t) {
 		var i = toPrimitive(t, "string");
 		return "symbol" == _typeof(i) ? i : i + "";
@@ -505,7 +505,7 @@
 		init_typeof();
 		init_toPrimitive();
 	}));
-	// \0@oxc-project+runtime@0.155.0/helpers/esm/defineProperty.js
+	// \0@oxc-project+runtime@0.156.0/helpers/esm/defineProperty.js
 	function _defineProperty(e, r, t) {
 		return (r = toPropertyKey(r)) in e ? Object.defineProperty(e, r, {
 			value: t,
@@ -1105,7 +1105,7 @@
 			result: bytes(1, 256)
 		}
 	};
-	// \0@oxc-project+runtime@0.155.0/helpers/esm/objectSpread2.js
+	// \0@oxc-project+runtime@0.156.0/helpers/esm/objectSpread2.js
 	function ownKeys(e, r) {
 		var t = Object.keys(e);
 		if (Object.getOwnPropertySymbols) {
@@ -10508,24 +10508,24 @@
 	}
 	/** `YYYY-MM-DD HH:MM` of a Unix-seconds instant in UTC. */
 	var utcDateTime = (seconds) => `${utcDate(seconds)} ${String(Math.floor(seconds / 3600) % 24).padStart(2, "0")}:${String(Math.floor(seconds / 60) % 60).padStart(2, "0")}`;
-	// \0@oxc-project+runtime@0.155.0/helpers/esm/checkPrivateRedeclaration.js
+	// \0@oxc-project+runtime@0.156.0/helpers/esm/checkPrivateRedeclaration.js
 	function _checkPrivateRedeclaration(e, t) {
 		if (t.has(e)) throw new TypeError("Cannot initialize the same private elements twice on an object");
 	}
-	// \0@oxc-project+runtime@0.155.0/helpers/esm/classPrivateFieldInitSpec.js
+	// \0@oxc-project+runtime@0.156.0/helpers/esm/classPrivateFieldInitSpec.js
 	function _classPrivateFieldInitSpec(e, t, a) {
 		_checkPrivateRedeclaration(e, t), t.set(e, a);
 	}
-	// \0@oxc-project+runtime@0.155.0/helpers/esm/assertClassBrand.js
+	// \0@oxc-project+runtime@0.156.0/helpers/esm/assertClassBrand.js
 	function _assertClassBrand(e, t, n) {
 		if ("function" == typeof e ? e === t : e.has(t)) return arguments.length < 3 ? t : n;
 		throw new TypeError("Private element is not present on this object");
 	}
-	// \0@oxc-project+runtime@0.155.0/helpers/esm/classPrivateFieldSet2.js
+	// \0@oxc-project+runtime@0.156.0/helpers/esm/classPrivateFieldSet2.js
 	function _classPrivateFieldSet2(s, a, r) {
 		return s.set(_assertClassBrand(s, a), r), r;
 	}
-	// \0@oxc-project+runtime@0.155.0/helpers/esm/classPrivateFieldGet2.js
+	// \0@oxc-project+runtime@0.156.0/helpers/esm/classPrivateFieldGet2.js
 	function _classPrivateFieldGet2(s, a) {
 		return s.get(_assertClassBrand(s, a));
 	}
@@ -16759,7 +16759,7 @@
 		return parse$1(text);
 	}
 	new Uint8Array([255, ...utf8Encode$2("solana offchain")]);
-	// packages/wallet-chains/dist/src-CNtNXB4P.mjs
+	// packages/wallet-chains/dist/src-voZOQG4y.mjs
 	init_utils$2();
 	init_defineProperty();
 	/**
@@ -17103,11 +17103,10 @@
 	};
 	new TextEncoder();
 	/**
-	* @qntx/wallet-chains — shared chain semantics for the wallet.
-	* Types here are wire-safe: values crossing the main↔kernel protocol are
-	* Uint8Array, safe integers, strings, booleans, arrays and plain objects.
-	* Quantities are canonical `0x` hex (lowercase, no leading zeros, `0x0` for
-	* zero), token amounts are decimal strings of the smallest unit.
+	* @qntx/wallet-chains — shared chain semantics for the wallet. Types here are wire-safe: values
+	* crossing the main↔kernel protocol are Uint8Array, safe integers, strings, booleans, arrays and
+	* plain objects. Quantities are canonical `0x` hex (lowercase, no leading zeros, `0x0` for zero),
+	* token amounts are decimal strings of the smallest unit.
 	*/
 	var utf8$7 = new TextDecoder("utf-8", {
 		fatal: true,
@@ -17167,7 +17166,7 @@
 	* "text" }` themselves the same verdict.
 	*/
 	var messageBlindReason = (message) => message.kind === "bytes" ? "message-bytes" : message.kind === "text" && messageTextHazard(message.text) !== void 0 ? "message-bytes" : void 0;
-	// packages/wallet-chains/dist/account-ref-DkqCxFhZ.mjs
+	// packages/wallet-chains/dist/account-ref-BeDUfZj7.mjs
 	var isRecord$4 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 	var isAccountRef = (value) => {
 		if (!isRecord$4(value) || typeof value["kind"] !== "string") return false;
@@ -22121,7 +22120,7 @@
 	function validateReference(type) {
 		if (type === "address" || type === "bool" || type === "string" || type.startsWith("bytes") || type.startsWith("uint") || type.startsWith("int")) throw new InvalidStructTypeError({ type });
 	}
-	// packages/wallet-chains/dist/typed-data-BiRMHU4D.mjs
+	// packages/wallet-chains/dist/typed-data-ClKxExqY.mjs
 	init_utils$2();
 	init_secp256k1();
 	init_sha2();
@@ -22598,7 +22597,7 @@
 		if (!Number.isSafeInteger(numeric) || numeric < 0) throw new ChainError("invalid-typed-data", "typed-data domain.chainId is malformed");
 		return numeric;
 	};
-	// packages/wallet-chains/dist/token-call-C4PG61LU.mjs
+	// packages/wallet-chains/dist/token-call-CDXJDZv9.mjs
 	init_utils$2();
 	init_objectSpread2();
 	var MAX_UINT256 = 2n ** 256n - 1n;
@@ -23468,7 +23467,7 @@
 			}
 		}
 	};
-	// packages/wallet-chains/dist/tasks-C1UiayKd.mjs
+	// packages/wallet-chains/dist/tasks-i0rXHefE.mjs
 	init_secp256k1();
 	/**
 	* Signing tasks — the serialisable middle of the `plan → backend → assemble` split. A plan is plain
@@ -24290,7 +24289,7 @@
 			_defineProperty(this, "name", "Signature.InvalidVError");
 		}
 	};
-	// \0@oxc-project+runtime@0.155.0/helpers/esm/objectWithoutPropertiesLoose.js
+	// \0@oxc-project+runtime@0.156.0/helpers/esm/objectWithoutPropertiesLoose.js
 	function _objectWithoutPropertiesLoose(r, e) {
 		if (null == r) return {};
 		var t = {};
@@ -24301,7 +24300,7 @@
 		return t;
 	}
 	var init_objectWithoutPropertiesLoose = __esmMin((() => {}));
-	// \0@oxc-project+runtime@0.155.0/helpers/esm/objectWithoutProperties.js
+	// \0@oxc-project+runtime@0.156.0/helpers/esm/objectWithoutProperties.js
 	function _objectWithoutProperties(e, t) {
 		if (null == e) return {};
 		var o, r, i = _objectWithoutPropertiesLoose(e, t);
@@ -25486,7 +25485,7 @@
 			...signature ? toTuple$1(signature) : []
 		]));
 	}
-	// packages/wallet-chains/dist/assemble-BTqpPmxQ.mjs
+	// packages/wallet-chains/dist/assemble-D3xcEmgc.mjs
 	init_utils$2();
 	init_objectSpread2();
 	/**
@@ -31835,7 +31834,7 @@ zoo`.split("\n"));
 		}
 		throw new ChainError("unsupported", `unsupported sign request kind: ${request["kind"]}`);
 	};
-	// packages/wallet-chains/dist/assemble-C0Kl0u5B.mjs
+	// packages/wallet-chains/dist/assemble-CVlX-JwK.mjs
 	/**
 	* /solana/plan — the serialisable signing plan of a normalized request: the compiled transaction
 	* message or the raw offchain bytes are signed as-is by Ed25519. No key material.
@@ -34929,7 +34928,7 @@ zoo`.split("\n"));
 		}
 		throw new ChainError("unsupported", `unsupported sign request kind: ${request["kind"]}`);
 	};
-	// packages/wallet-chains/dist/plan-KpwYwKCc.mjs
+	// packages/wallet-chains/dist/plan-C0glzjb7.mjs
 	init_utils$2();
 	init_secp256k1();
 	init_sha2();
@@ -43826,7 +43825,7 @@ zoo`.split("\n"));
 			}
 		};
 	}));
-	// packages/wallet-chains/dist/assemble-aJPeW5Ur.mjs
+	// packages/wallet-chains/dist/assemble-qj8u0X9N.mjs
 	init_secp256k1();
 	init_sha2();
 	init_payment();
@@ -46934,7 +46933,7 @@ zoo`.split("\n"));
 		exportHead,
 		exportPayload
 	};
-	// \0@oxc-project+runtime@0.155.0/helpers/esm/asyncIterator.js
+	// \0@oxc-project+runtime@0.156.0/helpers/esm/asyncIterator.js
 	function _asyncIterator(r) {
 		var n, t, o, e = 2;
 		for ("undefined" != typeof Symbol && (t = Symbol.asyncIterator, o = Symbol.iterator); e--;) {
@@ -46971,16 +46970,16 @@ zoo`.split("\n"));
 				}) : AsyncFromSyncIteratorContinuation(n.apply(this.s, arguments));
 			},
 			"throw": function _throw(r) {
-				var n = this.s["return"];
+				var n = this.s["throw"];
 				return void 0 === n ? Promise.reject(r) : AsyncFromSyncIteratorContinuation(n.apply(this.s, arguments));
 			}
 		}, new AsyncFromSyncIterator(r);
 	}
-	// \0@oxc-project+runtime@0.155.0/helpers/esm/OverloadYield.js
+	// \0@oxc-project+runtime@0.156.0/helpers/esm/OverloadYield.js
 	function _OverloadYield(e, d) {
 		this.v = e, this.k = d;
 	}
-	// \0@oxc-project+runtime@0.155.0/helpers/esm/asyncGeneratorDelegate.js
+	// \0@oxc-project+runtime@0.156.0/helpers/esm/asyncGeneratorDelegate.js
 	function _asyncGeneratorDelegate(t) {
 		var e = {}, n = !1;
 		function pump(e, r) {
@@ -47002,7 +47001,7 @@ zoo`.split("\n"));
 			return n ? (n = !1, t) : pump("return", t);
 		}), e;
 	}
-	// \0@oxc-project+runtime@0.155.0/helpers/esm/wrapAsyncGenerator.js
+	// \0@oxc-project+runtime@0.156.0/helpers/esm/wrapAsyncGenerator.js
 	function _wrapAsyncGenerator(e) {
 		return function() {
 			return new AsyncGenerator(e.apply(this, arguments));
@@ -47379,7 +47378,7 @@ zoo`.split("\n"));
 			if (!hashes.has(key)) hashes.set(key, await accessHash(code, id, env.ctx.platform.argon2id));
 		}
 	};
-	// \0@oxc-project+runtime@0.155.0/helpers/esm/awaitAsyncGenerator.js
+	// \0@oxc-project+runtime@0.156.0/helpers/esm/awaitAsyncGenerator.js
 	function _awaitAsyncGenerator(e) {
 		return new _OverloadYield(e, 0);
 	}
@@ -49459,7 +49458,7 @@ zoo`.split("\n"));
 		if (padded[marker] !== 128 || padded.length - 1 - marker > 15) return;
 		return padded.subarray(0, marker);
 	}
-	// \0@oxc-project+runtime@0.155.0/helpers/esm/classPrivateMethodInitSpec.js
+	// \0@oxc-project+runtime@0.156.0/helpers/esm/classPrivateMethodInitSpec.js
 	function _classPrivateMethodInitSpec(e, a) {
 		_checkPrivateRedeclaration(e, a), a.add(e);
 	}

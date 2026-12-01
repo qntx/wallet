@@ -17,6 +17,7 @@
  *   "Create the Batch Typed Data"); digests come from viem `hashTypedData` cross-checked with
  *
  * @metamask/eth-sig-util, signatures from the fixed test key (vectors/chains/polymarket.json).
+ *
  * - The deposit wallet is the owner's beacon derivation (the Solady LibClone formula, copied here
  *   like scripts/vectors/polymarket-wallets.ts — no engine import).
  *

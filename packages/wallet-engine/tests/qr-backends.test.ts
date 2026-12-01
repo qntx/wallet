@@ -1029,6 +1029,7 @@ describe("qr backends — the device hop", () => {
         walletId: f.walletId,
         groupIndex: 0,
       });
+      // oxlint-disable-next-line promise/prefer-catch -- the success throw is the cancellation assertion and must not reach the rejection handler
       const approving = approvePending(w.requests, pending).then(
         () => {
           throw new Error("expected the approval to be cancelled");

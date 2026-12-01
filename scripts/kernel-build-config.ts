@@ -3,11 +3,11 @@
  * artifact with these options and `check-bundles.ts` builds every `enclave` entry under the same
  * resolve conditions so the boundary check judges the same modules the real bundle loads.
  *
- * `KERNEL_BUILD_CONDITIONS` is `defaultClientConditions` from the installed vite-plus-core (1.4.0:
- * `module`, `browser`, `development|production` — the last is the placeholder vite resolves to
- * `production` in build mode) — the conditions the kernel lib build already uses implicitly. They
- * are pinned explicitly so the bundle boundary check can evaluate `exports` exactly the way the
- * real build does.
+ * `KERNEL_BUILD_CONDITIONS` is `defaultClientConditions` from the installed vite-plus-core
+ * (8.3.8001: `module`, `browser`, `development|production` — the last is the placeholder vite
+ * resolves to `production` in build mode) — the conditions the kernel lib build already uses
+ * implicitly. They are pinned explicitly so the bundle boundary check can evaluate `exports`
+ * exactly the way the real build does.
  */
 import type { InlineConfig } from "vite";
 

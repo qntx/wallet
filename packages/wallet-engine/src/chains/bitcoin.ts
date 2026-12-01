@@ -5,10 +5,10 @@ import { p2wpkh } from "@scure/btc-signer/payment.js";
 /**
  * Bitcoin chain adapter — Esplora client, gap-20 address scanning, PSBT construction with
  *
- * @scure/btc-signer selectUTXO (bip69), fee tiers from /fee-estimates (targets 1/3/6/144),
- * dust floors per output type, ord-postage UTXO protection, and POST /tx broadcasting. Custom
- * endpoints are validated by the genesis block hash via /block-height/0. RBF/CPFP are out
- * of scope for this layer.
+ * @scure/btc-signer selectUTXO (bip69), fee tiers from /fee-estimates (targets 1/3/6/144), dust
+ * floors per output type, ord-postage UTXO protection, and POST /tx broadcasting. Custom endpoints
+ * are validated by the genesis block hash via /block-height/0. RBF/CPFP are out of scope for this
+ * layer.
  */
 import type { TransactionInputUpdate } from "@scure/btc-signer/psbt.js";
 import { selectUTXO } from "@scure/btc-signer/utxo.js";

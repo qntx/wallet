@@ -3,10 +3,10 @@
  * Regenerates vectors/chains/export-account.json without importing kernel or wallet code: BIP-32
  * account material is derived with the npm `hdkey` package — independent of the kernel's
  *
- * @scure/bip32 — and SLIP-10 ed25519 with micro-key-producer. Covers the two public test
- * mnemonics: master fingerprint, the MetaMask evm.account node m/44'/60'/0', the evm/tron/solana
- * group-0 and group-1 leaves, and btc.account nodes for bip84+bip86 on mainnet plus bip84 on
- * testnet (coin type 1', tpub versions).
+ * @scure/bip32 — and SLIP-10 ed25519 with micro-key-producer. Covers the two public test mnemonics:
+ * master fingerprint, the MetaMask evm.account node m/44'/60'/0', the evm/tron/solana group-0 and
+ * group-1 leaves, and btc.account nodes for bip84+bip86 on mainnet plus bip84 on testnet (coin type
+ * 1', tpub versions).
  *
  * Run from the repo root: bun scripts/vectors/export-account.ts
  */

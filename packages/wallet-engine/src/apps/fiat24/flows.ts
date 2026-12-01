@@ -491,7 +491,7 @@ export function createFiat24Flows(options: {
   ): Promise<Fiat24FlowEntry> => {
     const key = groupKey(group);
     const tail = queue.get(key) ?? Promise.resolve();
-    // oxlint-disable-next-line promise/prefer-await-to-then -- the tail chain is the serialisation, not an await site
+    // oxlint-disable-next-line promise/prefer-catch, promise/prefer-await-to-then -- then(run, run) runs the advance once whether the tail fulfils or rejects; .catch would rerun a failing advance
     const next = tail.then(run, run);
     queue.set(
       key,

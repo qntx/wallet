@@ -83,7 +83,7 @@ export const ButtonRequest: MessageDef<ButtonRequestFields> = defineMessage(26, 
 });
 
 // firmware-pro/classic1s common/protob/messages-common.proto ButtonAck
-export type ButtonAckFields = Record<never, never>;
+export type ButtonAckFields = Record<string, never>;
 export const ButtonAck: MessageDef<ButtonAckFields> = defineMessage(27, {});
 
 // firmware-pro/classic1s common/protob/messages-common.proto PinMatrixRequest
@@ -95,7 +95,7 @@ export const PinMatrixRequest: MessageDef<PinMatrixRequestFields> = defineMessag
 // firmware-classic1s common/protob/messages-common.proto BixinPinInputOnDevice — exists only in
 // the classic1s schema (messages.proto:438); core devices never see it because they enter the
 // PIN on the device without a PinMatrixRequest.
-export type BixinPinInputOnDeviceFields = Record<never, never>;
+export type BixinPinInputOnDeviceFields = Record<string, never>;
 export const BixinPinInputOnDevice: MessageDef<BixinPinInputOnDeviceFields> = defineMessage(
   10_000,
   {},
@@ -785,7 +785,7 @@ export const TronUnfreezeBalanceV2Contract: MessageDef<TronUnfreezeBalanceV2Cont
   },
 };
 
-export type TronWithdrawExpireUnfreezeContractFields = Record<never, never>;
+export type TronWithdrawExpireUnfreezeContractFields = Record<string, never>;
 export const TronWithdrawExpireUnfreezeContract: MessageDef<TronWithdrawExpireUnfreezeContractFields> =
   {
     typeId: -1,
@@ -824,7 +824,7 @@ export const TronUnDelegateResourceContract: MessageDef<TronUnDelegateResourceCo
   },
 };
 
-export type TronCancelAllUnfreezeV2ContractFields = Record<never, never>;
+export type TronCancelAllUnfreezeV2ContractFields = Record<string, never>;
 export const TronCancelAllUnfreezeV2Contract: MessageDef<TronCancelAllUnfreezeV2ContractFields> = {
   typeId: -1,
   fields: {},

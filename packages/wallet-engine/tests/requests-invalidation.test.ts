@@ -50,10 +50,11 @@ const logger = { warn: () => undefined };
 const settled = async (
   run: Promise<unknown>,
 ): Promise<{ readonly value?: unknown; readonly code?: number | string }> =>
-  run.then(
-    (value) => ({ value }),
-    (error: unknown) => ({ code: error instanceof ProviderError ? error.code : String(error) }),
-  );
+  run
+    .then((value) => ({ value }))
+    .catch((error: unknown) => ({
+      code: error instanceof ProviderError ? error.code : String(error),
+    }));
 
 const awaiting = (r: Awaited<ReturnType<typeof rig>>): PendingRequest | undefined =>
   Object.values(r.requests.getState().requests).find((x) => x.stage === "awaiting-approval");

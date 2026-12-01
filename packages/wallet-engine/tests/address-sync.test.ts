@@ -286,10 +286,11 @@ function book() {
 }
 
 const failure = async (run: Promise<unknown>): Promise<string> =>
-  run.then(
-    () => "ok",
-    (error: unknown) => (error instanceof AddressBookError ? error.category : String(error)),
-  );
+  run
+    .then(() => "ok")
+    .catch((error: unknown) =>
+      error instanceof AddressBookError ? error.category : String(error),
+    );
 
 describe("address book notes, tombstones and limit", () => {
   it("validates, trims and persists the note; an empty one means none", async () => {

@@ -142,27 +142,41 @@ export function checkVersion(packages: PackageEntry[], bunLock: unknown): string
 }
 
 /**
- * Every `vite` spec aliased to @voidzero-dev/vite-plus-core must match the manifest's own
- * `vite-plus` version: vp resolves its vite command through the alias, and drift between the two is
- * what broke CI on the vite-plus 1.4.0 bump.
+ * Every `vite` spec aliased to @voidzero-dev/vite-plus-core must match the `vite` dependency of the
+ * vite-plus version resolved in bun.lock: vp resolves its vite command through the alias. Since
+ * vite-plus 1.7.0 the core package version is independent of the vite-plus version, so vite-plus's
+ * own `vite` dependency in the lockfile is the source of truth.
  */
-export function checkViteAliases(manifests: PackageEntry[]): string[] {
+export function checkViteAliases(manifests: PackageEntry[], bunLock: unknown): string[] {
   const errors: string[] = [];
+  const lockEntry = asRecord(asRecord(bunLock)["packages"])["vite-plus"];
+  const resolvedField: unknown = Array.isArray(lockEntry) ? lockEntry[0] : undefined;
+  const lockMetadata: unknown = Array.isArray(lockEntry) ? lockEntry[2] : undefined;
+  const expectedVite = asRecord(asRecord(lockMetadata)["dependencies"])["vite"];
+  if (typeof resolvedField !== "string" || typeof expectedVite !== "string") {
+    return ['bun.lock: packages["vite-plus"] has no resolved vite dependency'];
+  }
+  const lockVitePlus = resolvedField.slice("vite-plus@".length);
   for (const { path, pkg } of manifests) {
     const manifest = asRecord(pkg);
     const vitePlus = asRecord(manifest["devDependencies"])["vite-plus"];
     if (typeof vitePlus !== "string") {
       continue;
     }
+    if (vitePlus !== lockVitePlus) {
+      errors.push(
+        `${path}: devDependencies["vite-plus"] is ${vitePlus}, bun.lock resolves ${lockVitePlus}`,
+      );
+    }
     for (const section of ["dependencies", "devDependencies", "overrides"] as const) {
       const spec = asRecord(manifest[section])["vite"];
-      const core =
-        typeof spec === "string"
-          ? /^npm:@voidzero-dev\/vite-plus-core@(.+)$/.exec(spec)?.[1]
-          : undefined;
-      if (core !== undefined && core !== vitePlus) {
+      if (
+        typeof spec === "string" &&
+        spec.startsWith("npm:@voidzero-dev/vite-plus-core@") &&
+        spec !== expectedVite
+      ) {
         errors.push(
-          `${path}: ${section}["vite"] resolves vite-plus-core ${core}, expected ${vitePlus} to match vite-plus`,
+          `${path}: ${section}["vite"] is ${spec}, expected ${expectedVite}, the vite dependency of vite-plus ${lockVitePlus}`,
         );
       }
     }
@@ -255,13 +269,14 @@ if (import.meta.main) {
   // Only directories with a package.json are workspaces; bare leftovers may
   // exist under packages/.
   const packages = scanDir("packages");
-  const errors = checkVersion(packages, Bun.JSONC.parse(readFileSync("bun.lock", "utf8")));
+  const bunLock = Bun.JSONC.parse(readFileSync("bun.lock", "utf8"));
+  const errors = checkVersion(packages, bunLock);
   const manifests: PackageEntry[] = [
     { path: "package.json", pkg: JSON.parse(readFileSync("package.json", "utf8")) as unknown },
     ...packages,
     ...scanDir("apps"),
   ];
-  errors.push(...checkViteAliases(manifests), ...checkExactDeps(manifests));
+  errors.push(...checkViteAliases(manifests, bunLock), ...checkExactDeps(manifests));
   const tagFlag = process.argv.indexOf("--release-tag");
   if (tagFlag !== -1) {
     errors.push(...checkReleaseTag(process.argv[tagFlag + 1] ?? "", packages));

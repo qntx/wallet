@@ -110,16 +110,15 @@ type Timers = ReturnType<typeof manualTimer>;
 /** Drive a promise to settlement by pumping manual timers and microtasks. */
 const drive = async <T>(timers: Timers, promise: Promise<T>): Promise<T> => {
   let settled = false;
-  const outcome = promise.then(
-    (v) => {
+  const outcome = promise
+    .then((v) => {
       settled = true;
       return v;
-    },
-    (error_: unknown) => {
+    })
+    .catch((error_: unknown) => {
       settled = true;
       throw error_;
-    },
-  );
+    });
   for (let i = 0; i < 10_000; i += 1) {
     // oxlint-disable-next-line eslint/no-await-in-loop -- the pump must tick between timer steps.
     await new Promise((resolve) => {
@@ -225,7 +224,7 @@ const serve = (
         },
         { once: true },
       );
-      void produce(endpoint, body).then(resolve, reject);
+      void produce(endpoint, body).then(resolve).catch(reject);
     });
   };
   return fetch;

@@ -60,10 +60,9 @@ const settle =
 const SCOPE = { methods: SESSION_METHODS, notifications: [] };
 
 const codeOf = async (run: Promise<unknown>): Promise<number | string> =>
-  run.then(
-    () => "resolved",
-    (error: unknown) => (error instanceof ProviderError ? error.code : String(error)),
-  );
+  run
+    .then(() => "resolved")
+    .catch((error: unknown) => (error instanceof ProviderError ? error.code : String(error)));
 
 const idOf = (entry: { readonly id: string } | undefined): string => entry?.id ?? "";
 

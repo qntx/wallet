@@ -34,10 +34,11 @@ function book(shared?: { collections: Map<string, Map<string, Uint8Array>> }) {
 }
 
 const category = async (run: Promise<unknown>): Promise<string> =>
-  run.then(
-    () => "resolved",
-    (error: unknown) => (error instanceof AddressBookError ? error.category : String(error)),
-  );
+  run
+    .then(() => "resolved")
+    .catch((error: unknown) =>
+      error instanceof AddressBookError ? error.category : String(error),
+    );
 
 describe("AddressBookController", () => {
   it("adds, renames and removes entries", async () => {

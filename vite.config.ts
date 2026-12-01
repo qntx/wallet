@@ -251,7 +251,6 @@ const config: UserConfig = defineConfig({
       "crates/**",
       "target/**",
       ".vite-hooks/**",
-      "bun.lock",
       "**/*.toml",
       // Generated vectors stay byte-frozen.
       "vectors/**",

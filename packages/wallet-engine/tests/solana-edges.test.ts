@@ -116,10 +116,9 @@ const call = async (
   params?: unknown,
 ): Promise<unknown> => r.handler.handle(SITE, { method, params });
 const codeOf = async (p: Promise<unknown>): Promise<unknown> =>
-  p.then(
-    () => "resolved",
-    (error: unknown) => (error instanceof ProviderError ? error.code : String(error)),
-  );
+  p
+    .then(() => "resolved")
+    .catch((error: unknown) => (error instanceof ProviderError ? error.code : String(error)));
 
 describe("SolanaWalletHandler connect and disconnect", () => {
   it("disconnects and rejects unknown methods", async () => {
