@@ -27,6 +27,13 @@ type Vectors = {
     readonly request: SignRequest;
     readonly prompt: Readonly<Record<"en" | "zh-Hans", string>>;
   }>;
+  readonly nearMisses: ReadonlyArray<{
+    readonly name: string;
+    readonly to: string;
+    readonly data: string;
+    readonly value?: string;
+    readonly prompt: Readonly<Record<"en" | "zh-Hans", string>>;
+  }>;
 };
 
 const vectors = JSON.parse(
@@ -40,6 +47,14 @@ const split = (s: string): { title: string; description: string } => {
   const i = s.indexOf("\n");
   return { title: s.slice(0, i), description: s.slice(i + 1) };
 };
+
+const nearMissCases = vectors.nearMisses.map((nearMiss) => ({
+  name: nearMiss.name,
+  to: nearMiss.to,
+  data: nearMiss.data,
+  value: nearMiss.value ?? "0x0",
+  prompt: nearMiss.prompt,
+}));
 
 describe("Polymarket call vectors", () => {
   it.each(vectors.batches)("batch $name", (batch) => {
@@ -58,5 +73,30 @@ describe("Polymarket call vectors", () => {
     const intent = decodeEvm(t.request, t.signer);
     expect(chainPrompt("en", intent)).toStrictEqual(split(t.prompt.en));
     expect(chainPrompt("zh-Hans", intent)).toStrictEqual(split(t.prompt["zh-Hans"]));
+  });
+
+  it.each(nearMissCases)("near miss $name stays blind", (nearMiss) => {
+    const request: SignRequest = {
+      kind: "evm.transaction",
+      network: "eip155:137",
+      account: { kind: "hd", walletId: "w", groupIndex: 0, template: "evm.bip44" },
+      tx: {
+        type: "eip1559",
+        chainId: 137,
+        nonce: 0,
+        gas: "0xc350",
+        to: nearMiss.to,
+        value: nearMiss.value,
+        data: nearMiss.data,
+        accessList: [],
+        maxFeePerGas: "0x4a817c800",
+        maxPriorityFeePerGas: "0x1",
+      },
+    };
+    const intent = decodeEvm(request, vectors.owner);
+    expect(intent.blind).toBe("polymarket-function");
+    expect(intent.verifiability).toBe("opaque");
+    expect(chainPrompt("en", intent)).toStrictEqual(split(nearMiss.prompt.en));
+    expect(chainPrompt("zh-Hans", intent)).toStrictEqual(split(nearMiss.prompt["zh-Hans"]));
   });
 });
