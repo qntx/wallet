@@ -567,7 +567,7 @@ type BackupControllerOptions = {
 
 // @public (undocumented)
 export type BackupControllerState = {
-    readonly status: "locked" | "unavailable" | "off" | "syncing" | "synced" | "conflict" | "error";
+    readonly status: "locked" | "unavailable" | "off" | "syncing" | "synced" | "conflict" | "unsupported" | "error";
     readonly backup: BackupInfo | null;
     readonly uploadedAt: number | undefined;
     readonly unprotected: {

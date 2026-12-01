@@ -12,6 +12,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
  */
 import { verifyEvent } from "@qntx/nostr";
 import type { BackupHeader, VaultWalletInfo, Wallet } from "@qntx/wallet";
+import { parseBackupHeader } from "@qntx/wallet";
 import { createNodeWallet, createSoftwarePasskey } from "@qntx/wallet-worker/node";
 
 import { BackupControllerError } from "../src/backup/errors.ts";
@@ -293,6 +294,45 @@ function remoteName(files: Map<string, string>): string {
   return names[0]!;
 }
 
+function versionedBackupName(backupId: string, text: string): string {
+  return `qntx-wallet-backup-${backupId}-${bytesToHex(sha256(utf8ToBytes(text)))}.json`;
+}
+
+function recordedHeadName(r: Rig): string {
+  const bytes = r.storeBacking.get("backup")?.get("state");
+  if (bytes === undefined) {
+    throw new Error("missing backup record");
+  }
+  const record = JSON.parse(new TextDecoder().decode(bytes)) as { head?: { name?: string } };
+  const name = record.head?.name;
+  if (typeof name !== "string") {
+    throw new TypeError("missing recorded head");
+  }
+  return name;
+}
+
+function rewriteRecordedHead(r: Rig, name: string): void {
+  const table = r.storeBacking.get("backup");
+  const bytes = table?.get("state");
+  if (table === undefined || bytes === undefined) {
+    throw new Error("missing backup record");
+  }
+  const record = JSON.parse(new TextDecoder().decode(bytes)) as { head: { name: string } };
+  record.head.name = name;
+  table.set("state", new TextEncoder().encode(JSON.stringify(record)));
+}
+
+/** Replaces the confirmed v4 head in cloud and record with the supplied envelope text. */
+function installHead(r: Rig, text: string): string {
+  const current = remoteName(r.files);
+  const backupId = current.split("-")[3]!;
+  const name = versionedBackupName(backupId, text);
+  r.files.delete(current);
+  r.files.set(name, text);
+  rewriteRecordedHead(r, name);
+  return name;
+}
+
 // Every backup password here is stretched with the real Argon2id (64 MiB, 3 passes) inside the
 // kernel worker, in pure JS: a test that enables and restores pays for it several times.
 vi.setConfig({ testTimeout: 30_000 });
@@ -366,6 +406,126 @@ describe("BackupController", () => {
       }
     },
   );
+
+  it("supersedes an own v3 head, uploads v4, and leaves a foreign v3 file alone", async () => {
+    const r = await rig();
+    try {
+      await vaultWithMnemonic(r.wallet);
+      await r.engine.backup.enable({ verify: PW, factors: [BPW] });
+
+      const v4text = r.files.get(remoteName(r.files))!;
+      const backupId = remoteName(r.files).split("-")[3]!;
+      const v3 = JSON.parse(v4text) as Record<string, unknown>;
+      v3["version"] = 3;
+      const v3name = installHead(r, JSON.stringify(v3));
+
+      const foreign = { ...v3, createdAt: (v3["createdAt"] as number) + 1 };
+      const foreignText = JSON.stringify(foreign);
+      const foreignName = versionedBackupName(backupId, foreignText);
+      r.files.set(foreignName, foreignText);
+
+      const writesBefore = r.faults.writeCalls;
+      await r.engine.backup.sync();
+      expect(r.engine.backup.getState().status).toBe("synced");
+      expect(r.faults.writeCalls - writesBefore).toBe(1);
+      expect(r.files.has(v3name)).toBe(false);
+      expect(r.files.has(foreignName)).toBe(true);
+
+      const replacement = recordedHeadName(r);
+      expect(replacement).not.toBe(v3name);
+      expect(r.files.has(replacement)).toBe(true);
+      expect(parseBackupHeader(r.files.get(replacement)!).status).toBe("ok");
+
+      const writesAfterFirst = r.faults.writeCalls;
+      await r.engine.backup.sync();
+      expect(r.engine.backup.getState().status).toBe("synced");
+      expect(r.faults.writeCalls).toBe(writesAfterFirst);
+      expect(r.faults.readLog.filter((name) => name === v3name)).toHaveLength(1);
+    } finally {
+      await r.close();
+    }
+  });
+
+  it("re-uploads when a synced head disappears from the cloud", async () => {
+    const r = await rig();
+    try {
+      await vaultWithMnemonic(r.wallet);
+      await r.engine.backup.enable({ verify: PW, factors: [BPW] });
+      const missing = recordedHeadName(r);
+      expect(r.files.has(missing)).toBe(true);
+      r.files.delete(missing);
+
+      const writesBefore = r.faults.writeCalls;
+      await r.engine.backup.sync();
+      expect(r.engine.backup.getState().status).toBe("synced");
+      expect(r.faults.writeCalls - writesBefore).toBe(1);
+      const replacement = recordedHeadName(r);
+      expect(replacement).not.toBe(missing);
+      expect(r.files.has(replacement)).toBe(true);
+      expect(r.files.has(missing)).toBe(false);
+    } finally {
+      await r.close();
+    }
+  });
+
+  it("reports a newer head as unsupported without writing, deleting, or rescanning it", async () => {
+    const r = await rig();
+    try {
+      await vaultWithMnemonic(r.wallet);
+      await r.engine.backup.enable({ verify: PW, factors: [BPW] });
+
+      const newer = JSON.parse(r.files.get(remoteName(r.files))!) as Record<string, unknown>;
+      newer["version"] = 5;
+      const newerText = JSON.stringify(newer);
+      const newerName = installHead(r, newerText);
+      const filesBefore = [...r.files.keys()];
+      const writesBefore = r.faults.writeCalls;
+
+      await r.engine.backup.sync();
+      expect(r.engine.backup.getState().status).toBe("unsupported");
+      expect(r.engine.backup.getState().error).toBeUndefined();
+      await r.engine.backup.sync();
+      expect(r.engine.backup.getState().status).toBe("unsupported");
+      expect(r.faults.writeCalls).toBe(writesBefore);
+      expect([...r.files.keys()]).toStrictEqual(filesBefore);
+      expect(r.files.get(newerName)).toBe(newerText);
+      expect(recordedHeadName(r)).toBe(newerName);
+
+      await r.wallet.wallets.importMnemonic({
+        mnemonic: "zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong",
+      });
+      await r.engine.backup.sync();
+      expect(r.engine.backup.getState().status).toBe("unsupported");
+      expect(r.faults.writeCalls).toBe(writesBefore);
+      expect([...r.files.keys()]).toStrictEqual(filesBefore);
+      expect(r.faults.readLog.filter((name) => name === newerName)).toHaveLength(1);
+    } finally {
+      await r.close();
+    }
+  });
+
+  it("supersedes a digest-intact head whose envelope fails to parse", async () => {
+    const r = await rig();
+    try {
+      await vaultWithMnemonic(r.wallet);
+      await r.engine.backup.enable({ verify: PW, factors: [BPW] });
+
+      const malformed = JSON.parse(r.files.get(remoteName(r.files))!) as Record<string, unknown>;
+      malformed["createdAt"] = "not a timestamp";
+      const malformedName = installHead(r, JSON.stringify(malformed));
+
+      const writesBefore = r.faults.writeCalls;
+      await r.engine.backup.sync();
+      expect(r.engine.backup.getState().status).toBe("synced");
+      expect(r.faults.writeCalls - writesBefore).toBe(1);
+      expect(r.files.has(malformedName)).toBe(false);
+      const replacement = recordedHeadName(r);
+      expect(replacement).not.toBe(malformedName);
+      expect(parseBackupHeader(r.files.get(replacement)!).status).toBe("ok");
+    } finally {
+      await r.close();
+    }
+  });
 
   it("import / delete changes each upload a new version and delete the superseded one", async () => {
     const r = await rig();

@@ -11,6 +11,9 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ### Breaking changes
 
+- `@qntx/wallet-engine`: `BackupControllerState.status` gains `"unsupported"` for a recorded cloud
+  backup head written by a newer build. Hosts must render it as "update the app" and exhaustive
+  switches over the status must handle it (MIGRATION §53).
 - `@qntx/wallet`: SLIP-39 wallets are a new vault-wallet origin. `VaultWalletInfo` is now a union
   keyed by `origin` (`words` is `20 | 33` and `backup` is `"none" | "shares"` for `slip39`), the
   backup envelope is version 4 — a version-3 envelope is `unsupported`/`older` — and the kernel
@@ -219,6 +222,9 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ### Fixed
 
+- `@qntx/wallet-engine`: a backup head this build cannot restore is no longer reported as synced:
+  an older or malformed own head is replaced with a current-version envelope on the first sync,
+  while a newer head is left intact and reported `unsupported` (#519).
 - `@qntx/wallet-worker`: the Web vault anchor is keyed by the fixed, never-fetched
   `https://qntx-wallet.invalid/anchor` instead of a URL built from the worker's origin. Cache
   Storage accepts only http(s) request URLs, so on a custom scheme (Electron `app://`) every
