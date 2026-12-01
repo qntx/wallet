@@ -48,7 +48,21 @@ export type ZeroExSwapQuote = {
     readonly gas: bigint | undefined;
   };
   readonly fees: {
-    readonly integrator: { readonly token: string; readonly amount: bigint } | undefined;
+    /**
+     * The integrator fee decoded from the quote's own calldata: `token` is the engine asset id,
+     * `bps`/`recipient` the terms the bytes fix. `amount` is 0x's display-only estimate — the bytes
+     * fix a share of the Settler's balance, not an amount. `undefined` when the swap charges no
+     * integrator fee.
+     */
+    readonly integrator:
+      | {
+          readonly token: string;
+          readonly amount: bigint;
+          readonly bps: number;
+          readonly recipient: string;
+        }
+      | undefined;
+    /** 0x's own fee — display-only; `token` is the engine asset id. */
     readonly zeroEx: { readonly token: string; readonly amount: bigint } | undefined;
   };
   readonly blockNumber: bigint;

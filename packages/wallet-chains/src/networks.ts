@@ -236,6 +236,11 @@ export const withNativeAmountMeta = (
       : {
           minimumReceived: i.minimumReceived.map((m) => ({ ...m, amount: amount(m.amount) })),
         }),
+    ...(i.settlerFees === undefined || symbol === undefined
+      ? {}
+      : {
+          settlerFees: i.settlerFees.map((f) => (f.asset === asset ? { ...f, symbol } : f)),
+        }),
     ...(i.staking === undefined
       ? {}
       : {

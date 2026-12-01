@@ -478,6 +478,19 @@ export type IntentWarning = {
   readonly level?: "danger";
 };
 
+/**
+ * A fee payout a recognised 0x taker-Settler swap encodes as a BASIC action: `ppm` parts per
+ * million of the Settler's balance of `asset` at that action (1e6 = all), paid to `recipient`.
+ * `asset` is the native asset id or a checksummed ERC-20 address; `symbol` is the built-in token
+ * table's symbol, absent for an unlisted token; `recipient` is checksummed.
+ */
+export type SettlerFee = {
+  readonly asset: string;
+  readonly symbol?: string;
+  readonly ppm: number;
+  readonly recipient: string;
+};
+
 /** A Fiat24 cash token — the four issuers' ERC-20s all carry two decimals. */
 export type Fiat24Token = { readonly asset: string; readonly symbol: string; readonly decimals: 2 };
 
@@ -910,6 +923,13 @@ export type DisplayIntent = {
    * Present only when non-empty.
    */
   readonly platformFees?: ReadonlyArray<{ readonly bps: number; readonly account: string }>;
+  /**
+   * The fee payouts a recognised 0x taker-Settler swap encodes in its actions — the integrator's
+   * and 0x's own, indistinguishable on chain — each a ppm share of the Settler's token balance at
+   * that action, in action order. Present only when non-empty; a batch concatenates its calls'
+   * lists like `minimumReceived`.
+   */
+  readonly settlerFees?: ReadonlyArray<SettlerFee>;
   /** A recognized Polymarket collateral/position call (wrap/unwrap, redeem, merge). */
   readonly polymarket?: PolymarketCall;
   readonly warnings: ReadonlyArray<IntentWarning>;

@@ -221,6 +221,7 @@ export type {
 } from "./swaps/index.ts";
 export type { AcrossBridgeQuote, AcrossBridgeStatus } from "./swaps/bridge.ts";
 export type { JupiterFeeConfig } from "./swaps/jupiter.ts";
+export type { ZeroExFeeConfig } from "./swaps/zerox.ts";
 export type { WatchAccount } from "./accounts/watch.ts";
 export { createWalletEngine } from "./engine.ts";
 export type {

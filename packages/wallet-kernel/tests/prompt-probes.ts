@@ -171,6 +171,7 @@ export const PROBES: Probes<PromptTable> = {
     viaAllowanceHolder: null,
     receiveMin: [["⟦rm.amount⟧", "⟦rm.to⟧"]],
     platformFee: [[7318, "⟦pf.account⟧"]],
+    settlerFee: [["⟦sf.bps⟧", "⟦sf.asset⟧", "⟦sf.recipient⟧"]],
     receiveMinTokenAccount: [["⟦rmt.amount⟧", "⟦rmt.tokenAccount⟧"]],
     hyperliquidDeposit: [
       ["⟦hld.amount⟧", "perps", "⟦hld.recipient⟧"],

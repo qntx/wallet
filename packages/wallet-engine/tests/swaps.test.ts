@@ -7,11 +7,13 @@ import type { SignRequest } from "@qntx/wallet-chains";
 import { ALLOWANCE_HOLDER, EVM_DELEGATOR, EVM_NATIVE_ASSET } from "@qntx/wallet-chains/evm";
 import type { chains } from "@qntx/wallet/chains";
 
+import { createWalletEngine } from "../src/engine.ts";
 import { NetworkController } from "../src/networks/controller.ts";
 import { RequestController } from "../src/requests/controller.ts";
 import type { SparkController } from "../src/spark/controller.ts";
 import { createMemoryEngineStore } from "../src/store/memory.ts";
 import type { ZeroExSwapQuote } from "../src/swaps/index.ts";
+import { assertZeroExFee } from "../src/swaps/zerox.ts";
 import { TransactionController } from "../src/transactions/controller.ts";
 import { approval } from "./approval.ts";
 import { bookDeps, idleNetworkDeps, simulateSolanaStub, tokensStub } from "./send-helpers.ts";
@@ -196,6 +198,7 @@ function world(options: {
   sim?: unknown;
   net?: string;
   chainIdHex?: string;
+  zeroxFee?: { readonly bps: number; readonly recipient: string };
 }) {
   const net = options.net ?? N1;
   const calls: Array<{ url: string; method: string; params?: unknown }> = [];
@@ -330,6 +333,7 @@ function world(options: {
     logger,
     pollMs: 1,
     chains: apis,
+    ...(options.zeroxFee === undefined ? {} : { zeroxFee: options.zeroxFee }),
   });
   const requests = new RequestController({
     phishing: { check: () => "clear" },
@@ -621,5 +625,314 @@ describe("internal requests on a network without EIP-7702", () => {
         fee: "normal",
       }),
     ).rejects.toThrow(/approve AllowanceHolder/);
+  });
+});
+
+/* ---------------------------------------------------------------------------
+ * evm-swap integrator fee: prepare-time binding (zerox-quote-buy.json's real
+ * calldata — a native sell with a 95 bps buy-side integrator payout).
+ * ------------------------------------------------------------------------ */
+
+const BUY_FIXTURE = JSON.parse(
+  readFileSync(new URL("fixtures/zerox-quote-buy.json", import.meta.url).pathname, "utf8"),
+) as {
+  sellAmount: string;
+  buyAmount: string;
+  minBuyAmount: string;
+  blockNumber: string;
+  transaction: { data: string; value: string };
+  fees: { integrator: { token: string; amount: string } };
+};
+const BUY_VECTOR_TAKER = "0xbbf0ffaec66ba2716153cc8b7e82fe656ef0110c";
+const BUY_VECTOR_TOKEN = "0xA1313eb9f3A445606D9583bcAc3ebeB56a858279";
+const BUY_VECTOR_SETTLER = "0xD2666EF1f105e504034cf87af517a121C59f46f4";
+const BUY_FEE_RECIPIENT = "0x5AaFc1f252d544f744d17a4E734afd6efC47edE4";
+const BUY_FEE_CONFIG = { bps: 95, recipient: "0x5aafc1f252d544f744d17a4e734afd6efc47ede4" };
+
+const feeQuote = (overrides: Partial<ZeroExSwapQuote> = {}): ZeroExSwapQuote => ({
+  provider: "0x",
+  network: N1,
+  taker: BUY_VECTOR_TAKER,
+  sell: EVM_NATIVE_ASSET,
+  buy: BUY_VECTOR_TOKEN,
+  sellAmount: BigInt(BUY_FIXTURE.sellAmount),
+  buyAmount: BigInt(BUY_FIXTURE.buyAmount),
+  minBuyAmount: BigInt(BUY_FIXTURE.minBuyAmount),
+  allowanceTarget: undefined,
+  transaction: {
+    to: AH,
+    data: BUY_FIXTURE.transaction.data,
+    value: BigInt(BUY_FIXTURE.transaction.value),
+    gas: undefined,
+  },
+  fees: {
+    integrator: {
+      token: BUY_VECTOR_TOKEN,
+      amount: BigInt(BUY_FIXTURE.fees.integrator.amount),
+      bps: 95,
+      recipient: BUY_FEE_RECIPIENT,
+    },
+    zeroEx: { token: EVM_NATIVE_ASSET, amount: 571153730000000n },
+  },
+  blockNumber: BigInt(BUY_FIXTURE.blockNumber),
+  fetchedAt: 0,
+  ...overrides,
+});
+
+const feeWorld = (zeroxFee?: { readonly bps: number; readonly recipient: string }) =>
+  world({
+    address: BUY_VECTOR_TAKER,
+    settler: BUY_VECTOR_SETTLER,
+    ...(zeroxFee === undefined ? {} : { zeroxFee }),
+    sim: simResult({
+      sell: "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      sellAmount: BigInt(BUY_FIXTURE.sellAmount),
+      buy: BUY_VECTOR_TOKEN,
+      buyAmount: BigInt(BUY_FIXTURE.buyAmount),
+      taker: BUY_VECTOR_TAKER,
+    }),
+  });
+
+describe("evm-swap integrator fee", () => {
+  it("prepares a fee-bearing swap whose quote matches the configured fee", async () => {
+    const w = feeWorld(BUY_FEE_CONFIG);
+    await w.start();
+    const request = await prepareSwap(w, feeQuote());
+    await w.requests.approve(request.id, "evm-swap", approval(request, VERIFY));
+    const tx = signTx(w.signedRequests[0]);
+    expect(tx.to.toLowerCase()).toBe(AH.toLowerCase());
+    expect(tx.data).toBe(BUY_FIXTURE.transaction.data);
+  });
+
+  it("refuses a quote whose integrator bps was tampered with", async () => {
+    const w = feeWorld(BUY_FEE_CONFIG);
+    await w.start();
+    const base = feeQuote();
+    const tampered = {
+      ...base,
+      fees: { ...base.fees, integrator: { ...base.fees.integrator!, bps: 50 } },
+    };
+    await expect(prepareSwap(w, tampered)).rejects.toThrow("does not match the quote");
+  });
+
+  it("refuses a quote whose integrator recipient was tampered with", async () => {
+    const w = feeWorld(BUY_FEE_CONFIG);
+    await w.start();
+    const base = feeQuote();
+    const tampered = {
+      ...base,
+      fees: { ...base.fees, integrator: { ...base.fees.integrator!, recipient: USDC } },
+    };
+    await expect(prepareSwap(w, tampered)).rejects.toThrow("does not match the quote");
+  });
+
+  it("refuses a quote whose integrator fee was removed", async () => {
+    const w = feeWorld(BUY_FEE_CONFIG);
+    await w.start();
+    const base = feeQuote();
+    const tampered = { ...base, fees: { ...base.fees, integrator: undefined } };
+    await expect(prepareSwap(w, tampered)).rejects.toThrow("an integrator fee none was quoted");
+  });
+
+  it("refuses a fee-bearing swap when no fee is configured", async () => {
+    const w = feeWorld(undefined);
+    await w.start();
+    await expect(prepareSwap(w, feeQuote())).rejects.toThrow("none is configured");
+  });
+
+  it("refuses a quote fee that is not the configured one", async () => {
+    const w = feeWorld({ bps: 50, recipient: BUY_FEE_CONFIG.recipient });
+    await w.start();
+    await expect(prepareSwap(w, feeQuote())).rejects.toThrow("not the configured one");
+  });
+
+  it("prepares the 0x-fee-only collector fixture with no configuration", async () => {
+    /* zerox-quote-collector.json — both legs ERC-20, the only payout is 0x's own fee. */
+    const collector = JSON.parse(
+      readFileSync(
+        new URL("fixtures/zerox-quote-collector.json", import.meta.url).pathname,
+        "utf8",
+      ),
+    ) as {
+      sellToken: string;
+      buyToken: string;
+      sellAmount: string;
+      buyAmount: string;
+      minBuyAmount: string;
+      blockNumber: string;
+      transaction: { data: string; value: string };
+      fees: { zeroEx: { token: string; amount: string } };
+    };
+    const taker = "0x0cd7e1660d63a6aebda782a2eb7f2875716ac3e8";
+    const w = world({
+      address: taker,
+      allowance: BigInt(collector.sellAmount),
+      settler: BUY_VECTOR_SETTLER,
+      sim: simResult({
+        sell: collector.sellToken,
+        sellAmount: BigInt(collector.sellAmount),
+        buy: collector.buyToken,
+        buyAmount: BigInt(collector.buyAmount),
+        taker,
+      }),
+    });
+    await w.start();
+    const q: ZeroExSwapQuote = {
+      provider: "0x",
+      network: N1,
+      taker,
+      sell: collector.sellToken,
+      buy: collector.buyToken,
+      sellAmount: BigInt(collector.sellAmount),
+      buyAmount: BigInt(collector.buyAmount),
+      minBuyAmount: BigInt(collector.minBuyAmount),
+      allowanceTarget: AH,
+      transaction: {
+        to: AH,
+        data: collector.transaction.data,
+        value: 0n,
+        gas: undefined,
+      },
+      fees: {
+        integrator: undefined,
+        zeroEx: { token: collector.buyToken, amount: BigInt(collector.fees.zeroEx.amount) },
+      },
+      blockNumber: BigInt(collector.blockNumber),
+      fetchedAt: 0,
+    };
+    const request = await prepareSwap(w, q);
+    await w.requests.approve(request.id, "evm-swap", approval(request, VERIFY));
+    const tx = signTx(w.signedRequests[0]);
+    expect(tx.data).toBe(collector.transaction.data);
+  });
+});
+
+describe("EngineOptions.zeroxFee validation", () => {
+  /* Validation runs first; the stubs only keep the constructor's async starts quiet. */
+  const minimal = (zeroxFee: unknown) =>
+    ({
+      zeroxFee,
+      logger: { warn: () => undefined },
+    }) as never;
+
+  it.each([
+    [{ bps: 0, recipient: BUY_FEE_RECIPIENT }, /bps/],
+    [{ bps: 1001, recipient: BUY_FEE_RECIPIENT }, /bps/],
+    [{ bps: 1.5, recipient: BUY_FEE_RECIPIENT }, /bps/],
+    [{ bps: 50, recipient: "not-an-address" }, /recipient/],
+  ])("throws for %s", (fee, pattern) => {
+    expect(() => createWalletEngine(minimal(fee))).toThrow(pattern);
+  });
+
+  it.each([[1], [1000]])("accepts the boundary bps %i", (bps) => {
+    /* Validation passes — construction may fail later on the missing options, but never with a
+       zeroxFee error. */
+    let thrown: unknown;
+    try {
+      createWalletEngine(minimal({ bps, recipient: BUY_FEE_RECIPIENT }));
+    } catch (error) {
+      thrown = error;
+    }
+    expect(String(thrown)).not.toMatch(/zeroxFee/);
+  });
+});
+
+describe("assertZeroExFee clause isolation", () => {
+  const config = { bps: 95, recipient: BUY_FEE_RECIPIENT };
+  const integrator = { token: BUY_VECTOR_TOKEN, amount: 1n, bps: 95, recipient: BUY_FEE_RECIPIENT };
+  const base = { ...feeQuote(), fees: { integrator, zeroEx: undefined } };
+  const decoded = [{ asset: BUY_VECTOR_TOKEN, ppm: 9500, recipient: BUY_FEE_RECIPIENT }] as const;
+
+  it("refuses two decoded integrator payouts even when one matches", () => {
+    expect(() =>
+      assertZeroExFee(
+        base,
+        [...decoded, { asset: BUY_VECTOR_TOKEN, ppm: 9500, recipient: USDC }],
+        config,
+      ),
+    ).toThrow(/more than one/);
+  });
+
+  it("ignores payouts to the pinned 0x collector", () => {
+    expect(() =>
+      assertZeroExFee(
+        base,
+        [
+          ...decoded,
+          {
+            asset: BUY_VECTOR_TOKEN,
+            ppm: 2500,
+            recipient: "0xaD01C20d5886137e056775af56915de824c8fCe5",
+          },
+        ],
+        config,
+      ),
+    ).not.toThrow();
+  });
+
+  it("refuses a decoded payout at a different ppm", () => {
+    expect(() =>
+      assertZeroExFee(
+        base,
+        [{ asset: BUY_VECTOR_TOKEN, ppm: 9499, recipient: BUY_FEE_RECIPIENT }],
+        config,
+      ),
+    ).toThrow(/does not match the quote/);
+  });
+
+  it("refuses a decoded payout in a different token", () => {
+    expect(() =>
+      assertZeroExFee(base, [{ asset: USDC, ppm: 9500, recipient: BUY_FEE_RECIPIENT }], config),
+    ).toThrow(/does not match the quote/);
+  });
+
+  it("refuses a quoted fee the calldata does not charge", () => {
+    expect(() => assertZeroExFee(base, [], config)).toThrow(/drops the quoted integrator fee/);
+  });
+
+  it("refuses a decoded payout to a different recipient", () => {
+    expect(() =>
+      assertZeroExFee(base, [{ asset: BUY_VECTOR_TOKEN, ppm: 9500, recipient: USDC }], config),
+    ).toThrow(/does not match the quote/);
+  });
+
+  it("refuses a quoted fee when nothing is configured", () => {
+    expect(() => assertZeroExFee(base, decoded, undefined)).toThrow(/none is configured/);
+  });
+
+  it("refuses a fee token that is neither swapped token", () => {
+    const foreign = {
+      ...base,
+      fees: { integrator: { ...integrator, token: USDC }, zeroEx: undefined },
+    };
+    expect(() =>
+      assertZeroExFee(foreign, [{ asset: USDC, ppm: 9500, recipient: BUY_FEE_RECIPIENT }], config),
+    ).toThrow(/neither swapped token/);
+  });
+
+  it("refuses a quote fee that is not the configured recipient", () => {
+    expect(() => assertZeroExFee(base, decoded, { bps: 95, recipient: USDC })).toThrow(
+      /not the configured one/,
+    );
+  });
+
+  it("refuses an unquoted decoded fee", () => {
+    expect(() =>
+      assertZeroExFee(
+        { ...base, fees: { integrator: undefined, zeroEx: undefined } },
+        decoded,
+        config,
+      ),
+    ).toThrow(/none was quoted/);
+  });
+
+  it("refuses a dropped configured fee", () => {
+    expect(() =>
+      assertZeroExFee({ ...base, fees: { integrator: undefined, zeroEx: undefined } }, [], config),
+    ).toThrow(/drops the configured integrator fee/);
+  });
+
+  it("accepts the exact match", () => {
+    expect(() => assertZeroExFee(base, decoded, config)).not.toThrow();
   });
 });

@@ -157,8 +157,23 @@ describe("0x AllowanceHolder decode", () => {
     expect(intent.summary).not.toBe("swap");
   });
 
-  it("a non-canonical trailing byte on the exec or the inner execute is not a swap", () => {
-    for (const data of [`${erc20.tx.data}ff`, erc20.tx.data.replace("1fff991f", "1fff991f00")]) {
+  it("a non-canonical byte inside the inner execute is not a swap", () => {
+    const data = erc20.tx.data.replace("1fff991f", "1fff991f00");
+    const intent = decodeEvm(
+      txReq(
+        mutate((t) => ({ ...t, data })),
+        erc20.network,
+      ),
+      SIGNER,
+      table,
+    );
+    expect(intent.summary).not.toBe("swap");
+  });
+
+  it("trailing bytes beyond the canonical exec encoding do not change the decode", () => {
+    /* AllowanceHolder reads every argument at its fixed offset or length-delimited span and never
+       validates calldatasize, so integrator suffixes real transactions carry are inert. */
+    for (const data of [erc20.tx.data, `${erc20.tx.data}ff`, `${erc20.tx.data}d6bb82cb865d8597`]) {
       const intent = decodeEvm(
         txReq(
           mutate((t) => ({ ...t, data })),
@@ -167,7 +182,7 @@ describe("0x AllowanceHolder decode", () => {
         SIGNER,
         table,
       );
-      expect(intent.summary).not.toBe("swap");
+      expect(intent.summary).toBe("swap");
     }
   });
 

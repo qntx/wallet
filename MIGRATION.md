@@ -4199,3 +4199,69 @@ export async function importShares(
   return draft.finish(passphrase === undefined ? {} : { passphrase });
 }
 ```
+
+## 54. 0x integrator fees
+
+For a host upgrading from the previous release:
+
+1. **The gateway's fee configuration is gone.** `ZEROX_FEE_RECIPIENT`/`ZEROX_FEE_BPS` no longer
+   exist — the gateway only forwards the engine's per-request `swapFeeBps`/`swapFeeRecipient`
+   verbatim. Deploy the gateway first: an old engine against the new gateway is unaffected (it
+   sends no fee keys), but a new engine against an old gateway has its fee keys stripped — the
+   calldata then charges nothing or the old gateway's own env fee — and the engine refuses every
+   quote. Delete the two secrets after the deploy.
+2. **Opt in with `EngineOptions.zeroxFee`.** `{ bps, recipient }` (bps an integer 1–1000, the cap
+   0x documents for `swapFeeBps`; recipient an EVM address) makes every 0x quote carry the
+   integrator fee. The engine reads the fee out of the returned calldata itself — the exact
+   Settler payout actions, at most one integrator payout besides 0x's own — and refuses the answer
+   when the recipient, the share (exactly `bps × 100` ppm) or the token deviates, when a second
+   integrator payout exists, when a configured fee is missing or an unconfigured one appears, and
+   when the fee token is neither swapped token; the same check runs again when the transaction is
+   prepared. A 0x swap whose payouts hide inside a SELECT candidate, or whose Settler predates the
+   ppm switch, no longer decodes as a swap at all — it is the generic AllowanceHolder
+   contract-call, which `evm-swap` refuses.
+3. **`ZeroExSwapQuote.fees.integrator` changed shape** — now `{ token, amount, bps, recipient }`
+   with `token` the engine asset id (a checksummed address or `native`), and `fees.zeroEx.token`
+   is the engine asset id too. `amount` is 0x's display-only estimate: the calldata fixes a share
+   of the Settler's balance, not an amount. Hosts persisting quotes drop stored shapes.
+4. **`DisplayIntent.settlerFees`** lists every fee payout a decoded 0x swap encodes — asset,
+   exact ppm share and recipient — including 0x's own payouts to its collector (display-only), and
+   the kernel prompt renders each row.
+
+[`tests/migration/zerox-fee.ts`](tests/migration/zerox-fee.ts):
+
+```ts
+import type { DisplayIntent } from "@qntx/wallet-chains";
+import type { EngineOptions, ZeroExSwapQuote } from "@qntx/wallet-engine";
+
+/** `DisplayIntent.settlerFees` lists every fee payout a 0x swap's calldata encodes. */
+export function settlerFeeRows(
+  intent: DisplayIntent,
+): ReadonlyArray<{ asset: string; ppm: number; recipient: string }> {
+  return intent.settlerFees ?? [];
+}
+
+/**
+ * Opting the host's engine into the 0x integrator fee: every 0x quote charges `bps` (1–1000) of the
+ * sell or buy token to `recipient`; the engine binds the fee into the transaction end to end and
+ * refuses a quote or a prepared transaction whose calldata deviates.
+ */
+export const zeroxFee: EngineOptions["zeroxFee"] = {
+  bps: 25,
+  recipient: "0xc2D921DA88D3D5E718CF97aA9aFB5B35D821918C",
+};
+
+/**
+ * `ZeroExSwapQuote.fees.integrator` reports the charged fee — the engine asset id of the fee token,
+ * the display-only quoted amount (the calldata fixes a share, not an amount), the bps and the
+ * recipient.
+ */
+export function integratorFeeOf(
+  quote: ZeroExSwapQuote,
+): { amount: bigint; token: string } | undefined {
+  const { integrator } = quote.fees;
+  return integrator === undefined
+    ? undefined
+    : { amount: integrator.amount, token: integrator.token };
+}
+```

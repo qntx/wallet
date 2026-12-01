@@ -8037,6 +8037,7 @@
 			viaAllowanceHolder: " via AllowanceHolder",
 			receiveMin: (amount, to) => `Receive at least ${amount} at ${to}`,
 			platformFee: (bps, account) => `Jupiter platform fee: ${bps} bps to token account ${account}`,
+			settlerFee: (bps, asset, recipient) => `0x fee: ${bps} bps of ${asset} to ${recipient}`,
 			receiveMinTokenAccount: (amount, tokenAccount) => `Receive at least ${amount} base units of the token in account ${tokenAccount}`,
 			hyperliquidDeposit: (amount, dex, recipient) => `Deposit ${amount} to your Hyperliquid ${dex} account ${recipient}`,
 			hyperliquidFee: (amount) => `Circle fee at most ${amount}`,
@@ -8461,6 +8462,7 @@
 			viaAllowanceHolder: " mediante AllowanceHolder",
 			receiveMin: (amount, to) => `Recibir al menos ${amount} en ${to}`,
 			platformFee: (bps, account) => `Comisión de plataforma de Jupiter: ${bps} bps a cuenta de token ${account}`,
+			settlerFee: (bps, asset, recipient) => `Comisión de 0x: ${bps} bps de ${asset} a ${recipient}`,
 			receiveMinTokenAccount: (amount, tokenAccount) => `Recibir al menos ${amount} unidades base del token de la cuenta ${tokenAccount}`,
 			hyperliquidDeposit: (amount, dex, recipient) => `Depositar ${amount} en tu cuenta ${dex} de Hyperliquid ${recipient}`,
 			hyperliquidFee: (amount) => `Comisión de Circle de como máximo ${amount}`,
@@ -8885,6 +8887,7 @@
 			viaAllowanceHolder: "（AllowanceHolder 経由）",
 			receiveMin: (amount, to) => `${to} で最低 ${amount} を受け取る`,
 			platformFee: (bps, account) => `Jupiter プラットフォーム手数料：${bps} bps、トークンアカウント ${account} へ`,
+			settlerFee: (bps, asset, recipient) => `0x 手数料：${asset} の ${bps} bps、${recipient} へ`,
 			receiveMinTokenAccount: (amount, tokenAccount) => `アカウント ${tokenAccount} のトークンを最低 ${amount} 基本単位受け取る`,
 			hyperliquidDeposit: (amount, dex, recipient) => `${amount} をあなたの Hyperliquid ${dex === "perps" ? "無期限先物" : "現物"}アカウント ${recipient} に入金`,
 			hyperliquidFee: (amount) => `Circle 手数料は最大 ${amount}`,
@@ -9309,6 +9312,7 @@
 			viaAllowanceHolder: " (AllowanceHolder 경유)",
 			receiveMin: (amount, to) => `${to}에서 최소 ${amount} 수령`,
 			platformFee: (bps, account) => `Jupiter 플랫폼 수수료: ${bps}bps, 토큰 계정 ${account}(으)로`,
+			settlerFee: (bps, asset, recipient) => `0x 수수료: ${asset}의 ${bps}bps, ${recipient}(으)로`,
 			receiveMinTokenAccount: (amount, tokenAccount) => `계정 ${tokenAccount}의 토큰을 최소 ${amount} 기본 단위 수령`,
 			hyperliquidDeposit: (amount, dex, recipient) => `내 Hyperliquid ${dex === "perps" ? "무기한 선물" : "현물"} 계정 ${recipient}에 ${amount} 입금`,
 			hyperliquidFee: (amount) => `Circle 수수료 최대 ${amount}`,
@@ -9733,6 +9737,7 @@
 			viaAllowanceHolder: " 经 AllowanceHolder",
 			receiveMin: (amount, to) => `至少收到 ${amount}，收款地址 ${to}`,
 			platformFee: (bps, account) => `Jupiter 平台费 ${bps} bps，付至代币账户 ${account}`,
+			settlerFee: (bps, asset, recipient) => `0x 手续费：${asset} 的 ${bps} bps，付至 ${recipient}`,
 			receiveMinTokenAccount: (amount, tokenAccount) => `至少收到 ${amount} 个代币账户 ${tokenAccount} 所持代币的基本单位`,
 			hyperliquidDeposit: (amount, dex, recipient) => `向你的 Hyperliquid ${dex === "perps" ? "永续" : "现货"}账户 ${recipient} 存入 ${amount}`,
 			hyperliquidFee: (amount) => `Circle 手续费至多 ${amount}`,
@@ -10157,6 +10162,7 @@
 			viaAllowanceHolder: " 經 AllowanceHolder",
 			receiveMin: (amount, to) => `至少收到 ${amount}，收款位址 ${to}`,
 			platformFee: (bps, account) => `Jupiter 平台費 ${bps} bps，付至代幣帳戶 ${account}`,
+			settlerFee: (bps, asset, recipient) => `0x 手續費：${asset} 的 ${bps} bps，付至 ${recipient}`,
 			receiveMinTokenAccount: (amount, tokenAccount) => `至少收到 ${amount} 個代幣帳戶 ${tokenAccount} 所持代幣的最小單位`,
 			hyperliquidDeposit: (amount, dex, recipient) => `向您的 Hyperliquid ${dex === "perps" ? "永續" : "現貨"}帳戶 ${recipient} 存入 ${amount}`,
 			hyperliquidFee: (amount) => `Circle 手續費最多 ${amount}`,
@@ -17919,7 +17925,7 @@
 	* @param value - The {@link ox#Bytes.Bytes} value to encode.
 	* @returns The encoded {@link ox#Hex.Hex} value.
 	*/
-	function from$6(value) {
+	function from$7(value) {
 		if (value instanceof Uint8Array) return fromBytes$2(value);
 		if (Array.isArray(value)) return fromBytes$2(new Uint8Array(value));
 		assert$8(value);
@@ -18394,7 +18400,7 @@
 	* @param value - Value to convert.
 	* @returns A {@link ox#Bytes.Bytes} instance.
 	*/
-	function from$5(value) {
+	function from$6(value) {
 		if (value instanceof Uint8Array) return value;
 		if (typeof value === "string") return fromHex$2(value);
 		return fromArray$1(value);
@@ -18821,7 +18827,7 @@
 	function keccak256(value, options = {}) {
 		const isBytes = value instanceof Uint8Array;
 		const { as = isBytes ? "Bytes" : "Hex" } = options;
-		const bytes = keccak256$1(isBytes ? value : from$5(value));
+		const bytes = keccak256$1(isBytes ? value : from$6(value));
 		if (as === "Bytes") return bytes;
 		return fromBytes$2(bytes);
 	}
@@ -18918,6 +18924,15 @@
 		constructor({ type }) {
 			super("Unknown type.", { metaMessages: [`Type "${type}" is not a valid ABI type.`] });
 			_defineProperty(this, "name", "HumanReadableAbi.UnknownSolidityTypeError");
+		}
+	};
+	var InvalidAbiParametersError = class extends BaseError {
+		constructor({ params }) {
+			super("Failed to parse ABI parameters.", {
+				details: `parseAbiParameters(${JSON.stringify(params, null, 2)})`,
+				docsPath: "/api/AbiParameters/from"
+			});
+			_defineProperty(this, "name", "AbiParameters.InvalidAbiParametersError");
 		}
 	};
 	var InvalidParameterError = class extends BaseError {
@@ -19045,6 +19060,12 @@
 	function isReceiveSignature(signature) {
 		return receiveSignatureRegex.test(signature);
 	}
+	var modifiers = /* @__PURE__ */ new Set([
+		"memory",
+		"indexed",
+		"storage",
+		"calldata"
+	]);
 	var eventModifiers = /* @__PURE__ */ new Set(["indexed"]);
 	var functionModifiers = /* @__PURE__ */ new Set([
 		"calldata",
@@ -19681,7 +19702,7 @@
 	* @param options - Conversion options.
 	* @returns The typed Address.
 	*/
-	function from$4(address, options = {}) {
+	function from$5(address, options = {}) {
 		const { checksum: checksumVal = false } = options;
 		assert$7(address);
 		if (checksumVal) return checksum$1(address);
@@ -19750,6 +19771,36 @@
 			_defineProperty(this, "name", "Address.InvalidChecksumError");
 		}
 	};
+	// node_modules/.bun/ox@1.8.12+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/parseAbiParameters.js
+	/**
+	* Parses human-readable ABI parameters into `AbiParameter`s.
+	*
+	* @param params - Human-readable ABI parameters
+	* @returns Parsed `AbiParameter`s.
+	*/
+	function parseAbiParameters(params) {
+		const abiParameters = [];
+		if (typeof params === "string") {
+			const parameters = splitParameters(params);
+			const length = parameters.length;
+			for (let i = 0; i < length; i++) abiParameters.push(parseAbiParameter(parameters[i], { modifiers }));
+		} else {
+			const structs = parseStructs(params);
+			const length = params.length;
+			for (let i = 0; i < length; i++) {
+				const signature = params[i];
+				if (isStructSignature(signature)) continue;
+				const parameters = splitParameters(signature);
+				const length = parameters.length;
+				for (let k = 0; k < length; k++) abiParameters.push(parseAbiParameter(parameters[k], {
+					modifiers,
+					structs
+				}));
+			}
+		}
+		if (abiParameters.length === 0) throw new InvalidAbiParametersError({ params });
+		return abiParameters;
+	}
 	// node_modules/.bun/ox@1.8.12+ff0372d108591aba/node_modules/ox/dist/core/internal/cursor.js
 	init_defineProperty();
 	var staticCursor = {
@@ -20165,6 +20216,119 @@
 		}
 		encodePacked.encode = encode;
 	})(encodePacked || (encodePacked = {}));
+	/**
+	* Parses arbitrary **JSON ABI Parameters** or **Human Readable ABI Parameters** into typed {@link ox#AbiParameters.AbiParameters}.
+	*
+	* @example
+	* ### JSON Parameters
+	*
+	* ```ts twoslash
+	* import { AbiParameters } from 'ox'
+	*
+	* const parameters = AbiParameters.from([
+	*   {
+	*     name: 'spender',
+	*     type: 'address'
+	*   },
+	*   {
+	*     name: 'amount',
+	*     type: 'uint256'
+	*   }
+	* ])
+	*
+	* parameters
+	* //^?
+	* //
+	* //
+	* //
+	* //
+	* //
+	* //
+	* //
+	* //
+	* //
+	* //
+	* //
+	* //
+	* //
+	* //
+	* //
+	* //
+	* ```
+	*
+	* @example
+	* ### Human Readable Parameters
+	*
+	* Human Readable ABI Parameters can be parsed into a typed {@link ox#AbiParameters.AbiParameters}:
+	*
+	* ```ts twoslash
+	* import { AbiParameters } from 'ox'
+	*
+	* const parameters = AbiParameters.from(
+	*   'address spender, uint256 amount'
+	* )
+	*
+	* parameters
+	* //^?
+	* //
+	* //
+	* //
+	* //
+	* //
+	* //
+	* //
+	* //
+	* //
+	* //
+	* //
+	* //
+	* //
+	* //
+	* //
+	* //
+	* ```
+	*
+	* @example
+	* It is possible to specify `struct`s along with your definitions:
+	*
+	* ```ts twoslash
+	* import { AbiParameters } from 'ox'
+	*
+	* const parameters = AbiParameters.from([
+	*   'struct Foo { address spender; uint256 amount; }', // [!code hl]
+	*   'Foo foo, address bar'
+	* ])
+	*
+	* parameters
+	* //^?
+	* //
+	* //
+	* //
+	* //
+	* //
+	* //
+	* //
+	* //
+	* //
+	* //
+	* //
+	* //
+	* //
+	* //
+	* //
+	* //
+	* ```
+	*
+	*
+	*
+	* @param parameters - The ABI Parameters to parse.
+	* @returns The typed ABI Parameters.
+	*/
+	function from$4(parameters) {
+		if (Array.isArray(parameters) && typeof parameters[0] === "string") return parseAbiParameters(parameters);
+		if (typeof parameters === "string") return parseAbiParameters(parameters);
+		return parameters;
+	}
 	/**
 	* Throws when the data size is too small for the given parameters.
 	*
@@ -22598,7 +22762,7 @@
 		if (!Number.isSafeInteger(numeric) || numeric < 0) throw new ChainError("invalid-typed-data", "typed-data domain.chainId is malformed");
 		return numeric;
 	};
-	// packages/wallet-chains/dist/token-call-C4PG61LU.mjs
+	// packages/wallet-chains/dist/token-call-DkkON5rI.mjs
 	init_utils$2();
 	init_objectSpread2();
 	var MAX_UINT256 = 2n ** 256n - 1n;
@@ -22943,7 +23107,7 @@
 	* decades of headroom; the loop runs 512 keccaks and is only reached for an AllowanceHolder `exec`
 	* or a Permit2 `slippageAndActions` witness. Feature 5 (bridge) is deliberately not matched.
 	*/
-	var isZeroExSettler = (chainId, address, feature = FEATURE_TAKER) => {
+	var zeroExSettlerNonce = (chainId, address, feature = FEATURE_TAKER) => {
 		const want = address.toLowerCase();
 		const deployer = addressBytes$1(ZEROX_DEPLOYER);
 		const initHash = hexToBytes$4(SHIM_INIT_CODE_HASH.slice(2));
@@ -22959,18 +23123,44 @@
 				new Uint8Array([214, 148]),
 				shim,
 				new Uint8Array([1])
-			])) === want) return true;
+			])) === want) return nonce;
 		}
-		return false;
 	};
-	/** The canonical-decoded `exec` arguments, or `undefined` (selector mismatch or non-canonical). */
+	var isZeroExSettler = (chainId, address, feature = FEATURE_TAKER) => zeroExSettlerNonce(chainId, address, feature) !== void 0;
+	/**
+	* The first taker Settler nonce per chain whose runtime code dispatches the 5-argument
+	* POSITIVE_SLIPPAGE selector `0x5f80abae` (0x-settler 2026-10-09+), so its proportional arguments
+	* are parts per million (0x-settler switched every proportional argument from bps to ppm on
+	* 2026-09-03; every older nonce carries the 4-argument `0x34ee90ca`), probed with `eth_getCode` on
+	* 2026-12-01. A taker-Settler swap is recognised only when its nonce is at least the floor — below
+	* it the units of the encoded shares are unknown.
+	*/
+	var ZEROX_PPM_SETTLER_NONCE = {
+		1: 20,
+		10: 20,
+		56: 22,
+		137: 19,
+		8453: 21,
+		999: 11,
+		42161: 19,
+		43114: 19,
+		11155111: 19
+	};
+	/**
+	* The canonical-decoded `exec` arguments, or `undefined` (selector mismatch or non-canonical).
+	* Trailing bytes beyond the canonical encoding are tolerated, not interpreted: AllowanceHolder
+	* reads every argument at its fixed offset or length-delimited span and never validates
+	* calldatasize (0x-settler `AllowanceHolderBase`), so real transactions carry inert integrator
+	* suffixes the execution cannot observe.
+	*/
 	var decodeExec = (data) => {
 		if (!data.toLowerCase().startsWith("0x2213bc0b")) return;
 		try {
 			assertHex$1(data, "data");
 			const args = decodeData(EXEC, data);
 			if (!Array.isArray(args) || args.length !== 5) return;
-			if (encodeData$1(EXEC, args).toLowerCase() !== data.toLowerCase()) return;
+			const reencoded = encodeData$1(EXEC, args);
+			if (!data.toLowerCase().startsWith(reencoded.toLowerCase())) return;
 			const [operator, token, amount, target, inner] = args;
 			if (typeof operator !== "string" || typeof token !== "string" || typeof amount !== "bigint" || typeof target !== "string" || typeof inner !== "string") return;
 			return {
@@ -22986,8 +23176,8 @@
 	};
 	var isSlippage = (value) => typeof value === "object" && value !== null && "recipient" in value && typeof value.recipient === "string" && "buyToken" in value && typeof value.buyToken === "string" && "minAmountOut" in value && typeof value.minAmountOut === "bigint";
 	/**
-	* The canonical-decoded `execute` slippage tuple, or `undefined` when the call is not a Settler
-	* execute.
+	* The canonical-decoded `execute` slippage tuple and action bytes, or `undefined` when the call is
+	* not a Settler execute.
 	*/
 	var decodeSettlerExecute = (data) => {
 		if (!data.toLowerCase().startsWith("0x1fff991f")) return;
@@ -22996,12 +23186,126 @@
 			const args = decodeData(SETTLER_EXECUTE, data);
 			if (!Array.isArray(args) || args.length !== 3) return;
 			if (encodeData$1(SETTLER_EXECUTE, args).toLowerCase() !== data.toLowerCase()) return;
-			const [slippage] = args;
-			if (!isSlippage(slippage)) return;
-			return slippage;
+			const [slippage, actions] = args;
+			if (!isSlippage(slippage) || !Array.isArray(actions) || actions.some((action) => typeof action !== "string")) return;
+			return {
+				slippage,
+				actions
+			};
 		} catch (_unused2) {
 			return;
 		}
+	};
+	var BASIC_SELECTOR = "0x38c9c147";
+	var BASIC_PUSH_SELECTOR = "0xa9354553";
+	var SELECT_SELECTOR = "0x42032aef";
+	var TRANSFER_SELECTOR = "0xa9059cbb";
+	var BASIC_PARAMETERS = from$4([
+		{ type: "address" },
+		{ type: "uint256" },
+		{ type: "address" },
+		{ type: "uint256" },
+		{ type: "bytes" }
+	]);
+	var SELECT_PARAMETERS = from$4([
+		{ type: "uint256" },
+		{ type: "address" },
+		{ type: "uint256[]" },
+		{ type: "bytes[][]" }
+	]);
+	/**
+	* The canonically decoded arguments of one action's bytes (4-byte selector + ABI-encoded
+	* arguments), or `undefined` when the bytes are not the selector's canonical encoding.
+	*/
+	var decodeActionArgs = (action, selector, parameters) => {
+		const lower = action.toLowerCase();
+		if (!lower.startsWith(selector)) return;
+		try {
+			assertHex$1(action, "action");
+			const decoded = decode$5(parameters, `0x${lower.slice(10)}`);
+			if (!Array.isArray(decoded)) return;
+			if (`${selector}${encode$4(parameters, decoded).slice(2)}`.toLowerCase() !== lower) return;
+			return decoded.map((v) => v);
+		} catch (_unused3) {
+			return;
+		}
+	};
+	var decodeBasicAction = (action) => {
+		const lower = action.toLowerCase();
+		const selector = lower.startsWith(BASIC_SELECTOR) ? BASIC_SELECTOR : lower.startsWith(BASIC_PUSH_SELECTOR) ? BASIC_PUSH_SELECTOR : void 0;
+		if (selector === void 0) return;
+		const args = decodeActionArgs(action, selector, BASIC_PARAMETERS);
+		if (args === void 0 || args.length !== 5) return "invalid";
+		const [sellToken, ppm, pool, offset, data] = args;
+		if (typeof sellToken !== "string" || typeof ppm !== "bigint" || typeof pool !== "string" || typeof offset !== "bigint" || typeof data !== "string") return "invalid";
+		return {
+			sellToken,
+			ppm,
+			pool,
+			offset,
+			data
+		};
+	};
+	var isTransferPayoutClass = (basic) => basic.sellToken.toLowerCase() === basic.pool.toLowerCase() && basic.data.toLowerCase().startsWith(TRANSFER_SELECTOR);
+	var isNativePayoutClass = (basic) => basic.sellToken.toLowerCase() === NATIVE_SENTINEL && basic.data === "0x";
+	/**
+	* The exact-shape fee a payout-class BASIC action encodes, or `"invalid"`: an ERC-20 payout is
+	* `transfer(recipient, 0)` to the token itself with the amount word written at offset 36 — the data
+	* exactly 68 bytes, the address word's top 12 bytes zero; a native payout sends the share to `pool`
+	* with empty data at offset 0. The share is 1..1e6 ppm.
+	*/
+	var exactFee = (basic, chainId, table) => {
+		if (basic.ppm < 1n || basic.ppm > 1000000n) return "invalid";
+		const ppm = Number(basic.ppm);
+		if (isNativePayoutClass(basic)) {
+			if (basic.offset !== 0n) return "invalid";
+			return {
+				asset: EVM_NATIVE_ASSET,
+				ppm,
+				recipient: checksumEvmAddress(basic.pool)
+			};
+		}
+		if (basic.offset !== 36n) return "invalid";
+		const data = basic.data.toLowerCase();
+		if (data.length !== 138 || data.slice(10, 34) !== "0".repeat(24)) return "invalid";
+		const recipient = checksumEvmAddress(`0x${data.slice(34, 74)}`);
+		const known = lookupEvmToken(table, chainId, basic.sellToken);
+		return _objectSpread2(_objectSpread2({ asset: checksumEvmAddress(basic.sellToken) }, known === void 0 ? {} : { symbol: known.symbol }), {}, {
+			ppm,
+			recipient
+		});
+	};
+	/**
+	* Scans one level of Settler actions: every BASIC/BASIC_PUSH/SELECT must decode canonically (the
+	* Settler accepts non-strict encodings, so what cannot be read exactly must not be skipped), no
+	* SELECT candidate at any depth may hold a payout-class action (which candidate runs is decided on
+	* chain by a gas trial), and a top-level payout-class action must be in the exact fee shape.
+	*/
+	var scanActions = (actions, depth, chainId, table) => {
+		const fees = [];
+		for (const action of actions) {
+			const lower = action.toLowerCase();
+			if (lower.startsWith(BASIC_SELECTOR) || lower.startsWith(BASIC_PUSH_SELECTOR)) {
+				const basic = decodeBasicAction(action);
+				if (basic === "invalid" || basic === void 0) return "invalid";
+				if (!isTransferPayoutClass(basic) && !isNativePayoutClass(basic)) continue;
+				if (depth > 0) return "invalid";
+				const fee = exactFee(basic, chainId, table);
+				if (fee === "invalid") return "invalid";
+				fees.push(fee);
+				continue;
+			}
+			if (lower.startsWith(SELECT_SELECTOR)) {
+				const args = decodeActionArgs(action, SELECT_SELECTOR, SELECT_PARAMETERS);
+				if (args === void 0 || args.length !== 4 || !Array.isArray(args[3])) return "invalid";
+				const candidates = args[3];
+				for (const candidate of candidates) {
+					if (!Array.isArray(candidate) || candidate.some((a) => typeof a !== "string")) return "invalid";
+					if (scanActions(candidate, depth + 1, chainId, table) === "invalid") return "invalid";
+				}
+			}
+		}
+		return { fees };
 	};
 	var isNativeToken = (token) => token.toLowerCase() === NATIVE_SENTINEL || token.toLowerCase() === ZERO_ADDRESS$1$2;
 	var tokenAmount$3 = (token, amount, chainId, table) => {
@@ -23029,8 +23333,12 @@
 		const exec = decodeExec(call.data);
 		if (exec === void 0) return;
 		const { operator, token, amount, target, data: inner } = exec;
-		const slippage = decodeSettlerExecute(inner);
-		if (operator.toLowerCase() === target.toLowerCase() && isZeroExSettler(chainId, target) && slippage !== void 0 && slippage !== void 0) {
+		const execute = decodeSettlerExecute(inner);
+		const nonce = operator.toLowerCase() === target.toLowerCase() ? zeroExSettlerNonce(chainId, target) : void 0;
+		const floor = ZEROX_PPM_SETTLER_NONCE[chainId];
+		const scan = execute === void 0 ? "invalid" : scanActions(execute.actions, 0, chainId, table);
+		if (execute !== void 0 && nonce !== void 0 && floor !== void 0 && nonce >= floor && scan !== "invalid") {
+			const { slippage } = execute;
 			let outflow;
 			if (isNativeToken(token)) {
 				if (amount === call.value && call.value > 0n) outflow = {
@@ -23048,16 +23356,15 @@
 			};
 			if (outflow !== void 0) {
 				const buyNative = isNativeToken(slippage.buyToken);
-				return {
+				return _objectSpread2(_objectSpread2({
 					summary: "swap",
 					outflows: [outflow],
 					approvals: [],
 					minimumReceived: [{
 						to: slippage.recipient,
 						amount: buyNative ? nativeMinimum(slippage.minAmountOut) : tokenAmount$3(slippage.buyToken, slippage.minAmountOut, chainId, table)
-					}],
-					verifiability: "partial"
-				};
+					}]
+				}, scan.fees.length === 0 ? {} : { settlerFees: scan.fees }), {}, { verifiability: "partial" });
 			}
 		}
 		const approvals = isNativeToken(token) ? [] : [allowanceChange(checksumEvmAddress(token), operator, amount, "transfer", MAX_UINT256, chainId, table, { via: "allowance-holder" })];
@@ -23319,7 +23626,7 @@
 			const args = decodeData(fn, data);
 			if (!Array.isArray(args)) return;
 			return encodeData$1(fn, args).toLowerCase() === data.toLowerCase() ? args : void 0;
-		} catch (_unused3) {
+		} catch (_unused4) {
 			return;
 		}
 	};
@@ -24251,7 +24558,7 @@
 	/** Thrown when the serialized signature is of an invalid size. */
 	var InvalidSerializedSizeError = class extends BaseError {
 		constructor({ expectedSize, signature }) {
-			super(`Value \`${signature}\` is an invalid signature size.`, { metaMessages: [typeof expectedSize === "number" ? `Expected: ${expectedSize} bytes.` : "Expected: 64 bytes or 65 bytes.", `Received ${size$1(from$6(signature))} bytes.`] });
+			super(`Value \`${signature}\` is an invalid signature size.`, { metaMessages: [typeof expectedSize === "number" ? `Expected: ${expectedSize} bytes.` : "Expected: 64 bytes or 65 bytes.", `Received ${size$1(from$7(signature))} bytes.`] });
 			_defineProperty(this, "name", "Signature.InvalidSerializedSizeError");
 		}
 	};
@@ -24496,7 +24803,7 @@
 	* @returns The encoded personal sign message.
 	*/
 	function encode$2(data) {
-		const message = from$6(data);
+		const message = from$7(data);
 		return concat$8(erc191PrefixHex, fromString$2(String(size$1(message))), message);
 	}
 	/**
@@ -26270,7 +26577,7 @@
 		var _networkMeta;
 		const symbol = (_networkMeta = networkMeta(network)) === null || _networkMeta === void 0 ? void 0 : _networkMeta.symbol;
 		const amount = (a) => a.asset === asset ? _objectSpread2(_objectSpread2({}, a), {}, { decimals }, symbol === void 0 ? {} : { symbol }) : a;
-		const decorate = (i) => _objectSpread2(_objectSpread2(_objectSpread2(_objectSpread2(_objectSpread2(_objectSpread2({}, i), {}, { outflows: i.outflows.map((f) => _objectSpread2(_objectSpread2({}, f), {}, { amount: amount(f.amount) })) }, i.minimumReceived === void 0 ? {} : { minimumReceived: i.minimumReceived.map((m) => _objectSpread2(_objectSpread2({}, m), {}, { amount: amount(m.amount) })) }), i.staking === void 0 ? {} : { staking: i.staking.map((a) => a.kind === "lido-submit" ? _objectSpread2(_objectSpread2({}, a), {}, {
+		const decorate = (i) => _objectSpread2(_objectSpread2(_objectSpread2(_objectSpread2(_objectSpread2(_objectSpread2(_objectSpread2({}, i), {}, { outflows: i.outflows.map((f) => _objectSpread2(_objectSpread2({}, f), {}, { amount: amount(f.amount) })) }, i.minimumReceived === void 0 ? {} : { minimumReceived: i.minimumReceived.map((m) => _objectSpread2(_objectSpread2({}, m), {}, { amount: amount(m.amount) })) }), i.settlerFees === void 0 || symbol === void 0 ? {} : { settlerFees: i.settlerFees.map((f) => f.asset === asset ? _objectSpread2(_objectSpread2({}, f), {}, { symbol }) : f) }), i.staking === void 0 ? {} : { staking: i.staking.map((a) => a.kind === "lido-submit" ? _objectSpread2(_objectSpread2({}, a), {}, {
 			amount: amount(a.amount),
 			receive: amount(a.receive)
 		}) : a) }), i.fee === void 0 ? {} : { fee: _objectSpread2(_objectSpread2({}, i.fee), {}, { max: amount(i.fee.max) }, i.fee.l1Data === void 0 ? {} : { l1Data: amount(i.fee.l1Data) }) }), i.calls === void 0 ? {} : { calls: i.calls.map(decorate) }), i.message === void 0 || i.message.kind !== "typed-data" ? {} : { message: _objectSpread2(_objectSpread2(_objectSpread2(_objectSpread2({}, i.message), i.message.seaport === void 0 ? {} : { seaport: _objectSpread2(_objectSpread2({}, i.message.seaport), {}, {
@@ -26727,10 +27034,10 @@
 	* @returns Contract Address.
 	*/
 	function fromCreate(options) {
-		const from = fromHex$2(from$4(options.from));
+		const from = fromHex$2(from$5(options.from));
 		let nonce = fromNumber(options.nonce);
 		if (nonce[0] === 0) nonce = new Uint8Array([]);
-		return from$4(`0x${keccak256(fromBytes$1([from, nonce], { as: "Hex" })).slice(26)}`);
+		return from$5(`0x${keccak256(fromBytes$1([from, nonce], { as: "Hex" })).slice(26)}`);
 	}
 	// node_modules/.bun/@noble+hashes@2.4.0/node_modules/@noble/hashes/pbkdf2.js
 	init_hmac();
@@ -31237,12 +31544,12 @@ zoo`.split("\n"));
 		}
 		const zeroX = decodeZeroX(chainId, call, table);
 		if (zeroX !== void 0) {
-			const { summary, outflows, approvals, verifiability, minimumReceived } = zeroX;
-			return _objectSpread2(_objectSpread2(_objectSpread2({}, base), {}, {
+			const { summary, outflows, approvals, verifiability, minimumReceived, settlerFees } = zeroX;
+			return _objectSpread2(_objectSpread2(_objectSpread2(_objectSpread2({}, base), {}, {
 				summary,
 				outflows,
 				approvals
-			}, minimumReceived === void 0 ? {} : { minimumReceived }), {}, {
+			}, minimumReceived === void 0 ? {} : { minimumReceived }), settlerFees === void 0 ? {} : { settlerFees }), {}, {
 				fee,
 				verifiability
 			});
@@ -31454,12 +31761,16 @@ zoo`.split("\n"));
 				var _d$minimumReceived;
 				return (_d$minimumReceived = d.minimumReceived) !== null && _d$minimumReceived !== void 0 ? _d$minimumReceived : [];
 			});
+			const settlerFees = decoded.flatMap((d) => {
+				var _d$settlerFees;
+				return (_d$settlerFees = d.settlerFees) !== null && _d$settlerFees !== void 0 ? _d$settlerFees : [];
+			});
 			const staking = decoded.flatMap((d) => {
 				var _d$staking;
 				return (_d$staking = d.staking) !== null && _d$staking !== void 0 ? _d$staking : [];
 			});
 			const blind = (_decoded$find2 = decoded.find((call) => call.blind !== void 0)) === null || _decoded$find2 === void 0 ? void 0 : _decoded$find2.blind;
-			return _objectSpread2(_objectSpread2(_objectSpread2(_objectSpread2({
+			return _objectSpread2(_objectSpread2(_objectSpread2(_objectSpread2(_objectSpread2({
 				family: "evm",
 				network: request.network,
 				warnings: decoded.flatMap((d) => d.warnings),
@@ -31468,7 +31779,7 @@ zoo`.split("\n"));
 				calls: decoded,
 				outflows: decoded.flatMap((d) => d.outflows),
 				approvals: decoded.flatMap((d) => d.approvals)
-			}, staking.length === 0 ? {} : { staking }), minimumReceived.length === 0 ? {} : { minimumReceived }), {}, { verifiability: weakest(decoded) }, blind === void 0 ? {} : { blind }), delegation === void 0 ? {} : { delegation });
+			}, staking.length === 0 ? {} : { staking }), minimumReceived.length === 0 ? {} : { minimumReceived }), settlerFees.length === 0 ? {} : { settlerFees }), {}, { verifiability: weakest(decoded) }, blind === void 0 ? {} : { blind }), delegation === void 0 ? {} : { delegation });
 		}
 		return _objectSpread2(_objectSpread2({}, decodeCall(_objectSpread2(_objectSpread2({ to: tx.to }, tx.to === void 0 ? { created: createdAddress(signer, tx.nonce) } : {}), {}, {
 			value: quantityBigInt(tx.value, "tx.value"),
@@ -45000,8 +45311,15 @@ zoo`.split("\n"));
 		title: rendered.title,
 		description: joinLines([...rendered.lead, ...rendered.detail])
 	});
+	/** `ppm` as an exact bps decimal string — at most two decimals, no trailing zeros. */
+	var bpsOfPpm = (ppm) => {
+		const whole = Math.floor(ppm / 100);
+		const remainder = ppm % 100;
+		if (remainder === 0) return `${whole}`;
+		return remainder % 10 === 0 ? `${whole}.${remainder / 10}` : `${whole}.${`${remainder}`.padStart(2, "0")}`;
+	};
 	function transactionPrompt(catalog, intent) {
-		var _intent$programs, _intent$warnings, _intent$solana$memos, _intent$solana, _intent$platformFees;
+		var _intent$programs, _intent$warnings, _intent$solana$memos, _intent$solana, _intent$platformFees, _intent$settlerFees;
 		const { tron } = intent;
 		const network = intent.network === void 0 ? [] : [catalog.networkLine(networkLabel(catalog, intent.network))];
 		const caveat = intent.blind === "tron-contract" && tron !== void 0 ? [catalog.tronContract(tron.contractType)] : intent.blind === "tron-field" ? [catalog.tronField] : intent.blind === void 0 ? intent.verifiability === "opaque" ? intent.family === "solana" ? [catalog.solanaPrograms(((_intent$programs = intent.programs) !== null && _intent$programs !== void 0 ? _intent$programs : []).join(", ")), catalog.solanaProgramsWarning] : intent.family === "bitcoin" ? [catalog.externalInputs] : [catalog.unverifiedEffects] : intent.verifiability === "partial" ? [catalog.otherOutflows] : [] : intent.family === "solana" && intent.verifiability === "opaque" ? [...intent.blind === "lookup-table-account" ? [catalog.solanaLookupTable] : [], ...intent.programs === void 0 || intent.programs.length === 0 ? [] : [catalog.solanaPrograms(intent.programs.join(", ")), catalog.solanaProgramsWarning]] : [];
@@ -45021,6 +45339,10 @@ zoo`.split("\n"));
 				...programAuthorityLines(catalog, intent),
 				...caveat,
 				...((_intent$platformFees = intent.platformFees) !== null && _intent$platformFees !== void 0 ? _intent$platformFees : []).map((fee) => catalog.platformFee(fee.bps, fee.account === "" ? "?" : fee.account)),
+				...((_intent$settlerFees = intent.settlerFees) !== null && _intent$settlerFees !== void 0 ? _intent$settlerFees : []).map((fee) => {
+					var _fee$symbol;
+					return catalog.settlerFee(bpsOfPpm(fee.ppm), (_fee$symbol = fee.symbol) !== null && _fee$symbol !== void 0 ? _fee$symbol : fee.asset, fee.recipient);
+				}),
 				...warningLines(catalog, warnings)
 			],
 			detail: [

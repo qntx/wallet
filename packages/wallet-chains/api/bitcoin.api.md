@@ -248,6 +248,7 @@ type DisplayIntent = {
         readonly bps: number;
         readonly account: string;
     }>;
+    readonly settlerFees?: ReadonlyArray<SettlerFee>;
     readonly polymarket?: PolymarketCall;
     readonly warnings: ReadonlyArray<IntentWarning>;
     readonly message?: MessageContent;
@@ -636,6 +637,14 @@ type SeaportOrder = {
     readonly consideration: ReadonlyArray<SeaportItem & {
         readonly recipient: string;
     }>;
+};
+
+// @public
+type SettlerFee = {
+    readonly asset: string;
+    readonly symbol?: string;
+    readonly ppm: number;
+    readonly recipient: string;
 };
 
 // @public

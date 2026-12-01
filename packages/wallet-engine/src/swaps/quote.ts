@@ -1,7 +1,7 @@
 import { base64 } from "@scure/base";
 
 import { ChainError } from "@qntx/wallet-chains";
-import { EVM_NATIVE_ASSET, ZEROX_CHAINS, networkChainId } from "@qntx/wallet-chains/evm";
+import { EVM_NATIVE_ASSET, ZEROX_CHAINS, decodeEvm, networkChainId } from "@qntx/wallet-chains/evm";
 import {
   PROGRAM_IDS,
   WSOL_MINT,
@@ -17,9 +17,11 @@ import { SOLANA_MAINNET, ZEROX_NATIVE_TOKEN } from "../gateway/contract/quotes.t
 import type { SolanaRpc } from "../networks/controller.ts";
 import type { AccountRef } from "../transactions/route.ts";
 import type { AcrossBridgeQuote, AcrossBridgeStatus } from "./bridge.ts";
-import type { JupiterSwapQuote, SwapQuote } from "./index.ts";
+import type { JupiterSwapQuote, SwapQuote, ZeroExSwapQuote } from "./index.ts";
 import { assertJupiterFee, toAsset } from "./jupiter.ts";
 import type { JupiterFeeConfig } from "./jupiter.ts";
+import { ZEROX_FEE_COLLECTOR, assertZeroExFee, zeroExSwapRequest } from "./zerox.ts";
+import type { ZeroExFeeConfig } from "./zerox.ts";
 
 /** `amount` less `bps` basis points, rounded down — the floor a provider's minimum may not go below. */
 const lessBps = (amount: bigint, bps: number): bigint => (amount * BigInt(10_000 - bps)) / 10_000n;
@@ -51,6 +53,8 @@ export const fetchSwapQuote = async (
     /** The account's on-chain address — the same lookup the transaction routes use. */
     readonly address: (account: AccountRef, network: string) => Promise<string>;
     readonly now: () => number;
+    /** The host's configured 0x integrator fee; absent → a fee-bearing swap is refused. */
+    readonly zeroxFee: ZeroExFeeConfig | undefined;
   },
   params: {
     readonly account: AccountRef;
@@ -76,6 +80,10 @@ export const fetchSwapQuote = async (
   url.searchParams.set("sellAmount", amount.toString(10));
   url.searchParams.set("taker", taker);
   url.searchParams.set("slippageBps", String(slippageBps));
+  if (deps.zeroxFee !== undefined) {
+    url.searchParams.set("swapFeeBps", String(deps.zeroxFee.bps));
+    url.searchParams.set("swapFeeRecipient", deps.zeroxFee.recipient);
+  }
   const res = await gatewayFetch(deps.fetch, deps.gateway)(url, {});
   if (!res.ok) {
     throw new Error(`the quote service returned ${res.status}`);
@@ -94,7 +102,45 @@ export const fetchSwapQuote = async (
   bound(fromZeroXToken(body.buyToken).toLowerCase() === buy.toLowerCase(), "buy token");
   bound(sellAmount === amount, "sell amount");
   bound(minBuyAmount >= lessBps(buyAmount, slippageBps), "minimum");
-  return {
+  const transaction = {
+    to: body.transaction.to,
+    data: body.transaction.data,
+    value: BigInt(body.transaction.value),
+    gas: body.transaction.gas === null ? undefined : BigInt(body.transaction.gas),
+  };
+  /* The quote JSON is untrusted: the fee terms come from the calldata itself, decoded exactly the
+     way `evm-swap` re-decodes them at prepare. */
+  const decoded = decodeEvm(zeroExSwapRequest(network, account, transaction), taker);
+  if (decoded.summary !== "swap") {
+    throw new ChainError("invalid-request", "the quote's transaction is not a recognised 0x swap");
+  }
+  const settlerFees = decoded.settlerFees ?? [];
+  const payout = settlerFees.find(
+    (f) => f.recipient.toLowerCase() !== ZEROX_FEE_COLLECTOR.toLowerCase(),
+  );
+  if (body.fees.integrator === null && payout !== undefined) {
+    throw new ChainError(
+      "invalid-request",
+      "the quote hides the integrator fee the calldata charges",
+    );
+  }
+  if (body.fees.integrator !== null && payout === undefined) {
+    throw new ChainError(
+      "invalid-request",
+      "the quote reports an integrator fee the calldata does not charge",
+    );
+  }
+  if (
+    body.fees.integrator !== null &&
+    payout !== undefined &&
+    fromZeroXToken(body.fees.integrator.token).toLowerCase() !== payout.asset.toLowerCase()
+  ) {
+    throw new ChainError(
+      "invalid-request",
+      "the quote's integrator fee token does not match the calldata",
+    );
+  }
+  const quote: ZeroExSwapQuote = {
     provider: "0x",
     network,
     taker,
@@ -104,28 +150,30 @@ export const fetchSwapQuote = async (
     buyAmount,
     minBuyAmount,
     allowanceTarget: body.allowanceTarget ?? undefined,
-    transaction: {
-      to: body.transaction.to,
-      data: body.transaction.data,
-      value: BigInt(body.transaction.value),
-      gas: body.transaction.gas === null ? undefined : BigInt(body.transaction.gas),
-    },
+    transaction,
     fees: {
       integrator:
-        body.fees.integrator === null
+        body.fees.integrator === null || payout === undefined
           ? undefined
           : {
-              token: body.fees.integrator.token,
+              token: payout.asset,
               amount: BigInt(body.fees.integrator.amount),
+              bps: payout.ppm / 100,
+              recipient: payout.recipient,
             },
       zeroEx:
         body.fees.zeroEx === null
           ? undefined
-          : { token: body.fees.zeroEx.token, amount: BigInt(body.fees.zeroEx.amount) },
+          : {
+              token: fromZeroXToken(body.fees.zeroEx.token),
+              amount: BigInt(body.fees.zeroEx.amount),
+            },
     },
     blockNumber: BigInt(body.blockNumber),
     fetchedAt: deps.now(),
   };
+  assertZeroExFee(quote, settlerFees, deps.zeroxFee);
+  return quote;
 };
 
 const toMint = (asset: string): string => (asset === SOLANA_NATIVE_ASSET ? WSOL_MINT : asset);

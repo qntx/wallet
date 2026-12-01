@@ -70,6 +70,7 @@ import {
   assertSwapIntent,
   assertSwapSimulation,
 } from "../swaps/index.ts";
+import { assertZeroExFee, zeroExSwapRequest } from "../swaps/zerox.ts";
 import {
   RESUBMIT_BASE_MS,
   RESUBMIT_MAX_MS,
@@ -1926,25 +1927,10 @@ export const createEvmRoute = (): EvmRoute => {
       }
     }
     /* The call must decode to a swap whose sell and minimum the quote claims. */
-    const request: SignRequest = {
-      kind: "evm.transaction",
-      network: input.network,
-      account: input.account,
-      tx: {
-        type: "eip1559",
-        chainId: networkChainId(input.network),
-        to: tx.to,
-        value: `0x${tx.value.toString(16)}`,
-        nonce: 0,
-        gas: "0x0",
-        data: tx.data,
-        accessList: [],
-        maxFeePerGas: "0x0",
-        maxPriorityFeePerGas: "0x0",
-      },
-    };
+    const request: SignRequest = zeroExSwapRequest(input.network, input.account, tx);
     const intent = decodeEvm(request, from);
     assertSwapIntent(quote, intent, from);
+    assertZeroExFee(quote, intent.settlerFees ?? [], ctx.options.zeroxFee);
     const [outflow] = intent.outflows;
     const settler = outflow?.to ?? "";
     /* The decoded Settler must be the registry's current or previous taker Settler on both
