@@ -76,10 +76,9 @@ const blockedOn =
     url === blocked ? "blocked" : "clear";
 
 const codeOf = async (run: Promise<unknown>): Promise<number | string> =>
-  run.then(
-    () => "resolved",
-    (error: unknown) => (error instanceof ProviderError ? error.code : String(error)),
-  );
+  run
+    .then(() => "resolved")
+    .catch((error: unknown) => (error instanceof ProviderError ? error.code : String(error)));
 
 const testSession = (
   origin: ConnectionOrigin,

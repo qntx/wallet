@@ -129,10 +129,9 @@ const GROUP = { walletId: "w", groupIndex: 0 };
 const run = async (r: ReturnType<typeof rig>, method: string, params?: unknown): Promise<unknown> =>
   r.handler.handle(SITE, { method, params });
 const codeOf = async (p: Promise<unknown>): Promise<unknown> =>
-  p.then(
-    () => "resolved",
-    (error: unknown) => (error instanceof ProviderError ? error.code : String(error)),
-  );
+  p
+    .then(() => "resolved")
+    .catch((error: unknown) => (error instanceof ProviderError ? error.code : String(error)));
 
 describe("Eip1193Handler params and quantities", () => {
   it("rejects non-array params with -32602", async () => {
@@ -279,13 +278,13 @@ describe("Eip1193Handler error conversion", () => {
       // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- a non-Error rejection is the case under test
       prepare: async () => Promise.reject(error),
     });
-    return r.handler.handle(SITE, { method: "personal_sign", params: ["hi", ADDR] }).then(
-      () => ({ code: 0, message: "resolved" }),
-      (error: unknown) => ({
+    return r.handler
+      .handle(SITE, { method: "personal_sign", params: ["hi", ADDR] })
+      .then(() => ({ code: 0, message: "resolved" }))
+      .catch((error: unknown) => ({
         code: (error as ProviderError).code,
         message: (error as Error).message,
-      }),
-    );
+      }));
   };
 
   it.each([

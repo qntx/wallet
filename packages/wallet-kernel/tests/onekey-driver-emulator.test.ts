@@ -161,6 +161,7 @@ const driverReplay = (model: "classic1s" | "pro"): void => {
     it.each(cases.filter(refused))("$name: refuses as unsupported", async (item) => {
       const stage = item.stage();
       const ctx = context(item.request, stage, identity);
+      // oxlint-disable-next-line promise/prefer-catch -- the success throw is the signer-refusal assertion and must not reach the rejection handler
       const error = await ONEKEY_DRIVER.sign(replayLink(session(item.name)), ctx).then(
         () => {
           throw new Error("expected a refusal");

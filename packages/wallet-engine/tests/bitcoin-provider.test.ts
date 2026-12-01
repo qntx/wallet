@@ -205,10 +205,7 @@ async function sign(r: Rig, address: string, text: string) {
     method: "bitcoin:signMessage",
     params: { account: address, message: new TextEncoder().encode(text) },
   });
-  const settled = call.then(
-    (value) => ({ value }),
-    (error: unknown) => ({ error }),
-  );
+  const settled = call.then((value) => ({ value })).catch((error: unknown) => ({ error }));
   const open = () =>
     Object.values(r.engine.requests.getState().requests).filter(
       (entry) => entry.stage === "awaiting-approval",
@@ -384,10 +381,7 @@ type SignedPsbts = { value: Array<{ signedPsbt: Uint8Array }> };
 
 async function signPsbt(r: Rig, inputs: unknown[], method = "bitcoin:signTransaction") {
   const call = r.engine.bitcoinWallet.handle(SITE, { method, params: { inputs } });
-  const settled = call.then(
-    (value) => ({ value }),
-    (error: unknown) => ({ error }),
-  );
+  const settled = call.then((value) => ({ value })).catch((error: unknown) => ({ error }));
   const open = () =>
     Object.values(r.engine.requests.getState().requests).filter(
       (entry) => entry.stage === "awaiting-approval",
@@ -556,10 +550,9 @@ describe("bitcoin dApp PSBTs over a real kernel", () => {
         ],
         "bitcoin:signAndSendTransaction",
       );
-      await approve().then(
-        () => undefined,
-        () => undefined,
-      );
+      await approve()
+        .then(() => undefined)
+        .catch(() => undefined);
       const outcome = await settled;
       // The page is told which input the network refused and which txid already went out.
       expect(broadcasts).toHaveLength(2);
@@ -674,10 +667,9 @@ describe("bitcoin dApp PSBTs over a real kernel", () => {
         ],
         "bitcoin:signAndSendTransaction",
       );
-      await approve().then(
-        () => undefined,
-        () => undefined,
-      );
+      await approve()
+        .then(() => undefined)
+        .catch(() => undefined);
       const outcome = await settled;
       expect(broadcasts).toHaveLength(1); // only item 0 ever left
       const [wire0] = broadcasts;
