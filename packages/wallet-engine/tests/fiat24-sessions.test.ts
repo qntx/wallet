@@ -183,6 +183,7 @@ describe("fiat24 sessions and api reads", () => {
     ];
     for (const hostile of publicCases) {
       const { w, api } = await setup({ routes: { "/rates": hostile.route } });
+      // oxlint-disable-next-line promise/prefer-catch -- the success throw is the refusal assertion and must not reach the rejection handler
       const error = await w.f24.api.rates().then(
         () => {
           throw new Error(`${hostile.name}: expected a refusal`);
@@ -217,6 +218,7 @@ describe("fiat24 sessions and api reads", () => {
       const profile = w.f24.session(w.group).profile();
       profile.catch(() => undefined);
       await approveNext(w);
+      // oxlint-disable-next-line promise/prefer-catch -- the success throw is the refusal assertion and must not reach the rejection handler
       const error = await profile.then(
         () => {
           throw new Error(`${name}: expected a refusal`);

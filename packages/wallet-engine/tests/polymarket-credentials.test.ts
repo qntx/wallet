@@ -275,6 +275,7 @@ describe("polymarket l2 — request order", () => {
     });
     const thrown = await client
       .request(GROUP, { method: "GET", path: "/data/orders" }, z.looseObject({}))
+      // oxlint-disable-next-line promise/prefer-catch -- the success throw is the expected-request-failure assertion and must not reach the rejection handler
       .then(
         () => {
           throw new Error("expected a throw");
@@ -335,6 +336,7 @@ describe("polymarket l2 — request order", () => {
       });
       const thrown = await client
         .request(GROUP, { method: "GET", path: "/data/orders" }, z.looseObject({}))
+        // oxlint-disable-next-line promise/prefer-catch -- the success throw is the expected-request-failure assertion and must not reach the rejection handler
         .then(
           () => {
             throw new Error("expected a throw");

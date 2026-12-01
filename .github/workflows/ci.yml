@@ -60,12 +60,20 @@ jobs:
       # only through @polymarket/clob-client-v2, a root devDependency that scripts/vectors/polymarket.ts
       # uses as the signing oracle. It is never bundled and opens no socket there. Remove when the
       # SDK drops ethers v5.
+      # GHSA-ghv9-86vm-4v8m (cross-spawn 7.0.6, Windows batch-file command injection, published
+      # 2026-12-01; the fixed 7.1.x releases are still inside the bunfig.toml cooldown): reached
+      # only through react-native's development tooling (community-cli-plugin > dev-middleware >
+      # debugger-shell, which launches the DevTools shell from Metro on a developer machine).
+      # react-native is a peer of @qntx/wallet-native; no published package depends on cross-spawn
+      # and nothing bundles it. Remove on or after 2026-12-06 by overriding cross-spawn to the fixed
+      # 7.1.x.
       - run: >-
           bun audit
           --ignore GHSA-fc5q-39xc-vjpf
           --ignore GHSA-848j-6mx2-7j84
           --ignore GHSA-58qx-3vcg-4xpx
           --ignore GHSA-96hv-2xvq-fx4p
+          --ignore GHSA-ghv9-86vm-4v8m
 
   evm-anvil:
     runs-on: ubuntu-latest

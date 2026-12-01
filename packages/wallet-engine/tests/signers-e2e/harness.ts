@@ -810,8 +810,8 @@ export const verifyBtc = (
 };
 
 /**
- * @solana/kit + noble ed25519: verify the fee-payer signature over the message bytes and decode
- * the compiled message's System transfer — source, destination and lamports must match.
+ * @solana/kit + noble ed25519: verify the fee-payer signature over the message bytes and decode the
+ * compiled message's System transfer — source, destination and lamports must match.
  */
 export const verifySol = (
   bytes: Uint8Array,

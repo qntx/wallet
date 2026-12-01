@@ -1,9 +1,8 @@
 /**
- * @qntx/wallet-chains — shared chain semantics for the wallet.
- * Types here are wire-safe: values crossing the main↔kernel protocol are
- * Uint8Array, safe integers, strings, booleans, arrays and plain objects.
- * Quantities are canonical `0x` hex (lowercase, no leading zeros, `0x0` for
- * zero), token amounts are decimal strings of the smallest unit.
+ * @qntx/wallet-chains — shared chain semantics for the wallet. Types here are wire-safe: values
+ * crossing the main↔kernel protocol are Uint8Array, safe integers, strings, booleans, arrays and
+ * plain objects. Quantities are canonical `0x` hex (lowercase, no leading zeros, `0x0` for zero),
+ * token amounts are decimal strings of the smallest unit.
  */
 
 import { hasHiddenCharacters, isEncodedBytes } from "./display.ts";

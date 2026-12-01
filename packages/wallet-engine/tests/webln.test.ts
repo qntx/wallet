@@ -330,6 +330,7 @@ describe("WeblnHandler pending payment outcomes", () => {
       },
       now: () => (TIMESTAMP + 10) * 1000,
     });
+    // oxlint-disable-next-line promise/prefer-catch -- the success throw is the sendPayment refusal assertion and must not reach the rejection handler
     const err = await handler.handle(SITE, { method: "sendPayment", params: invoice }).then(
       () => {
         throw new Error("sendPayment resolved");

@@ -132,10 +132,10 @@ describe("createICloudStore", () => {
         const native = fakeCloudKit();
         native.failWith(message);
         const store = createICloudStore({ container: "iCloud.org.qntx.test", native });
-        const error = await store.list().then(
-          () => undefined,
-          (error_: unknown) => error_,
-        );
+        const error = await store
+          .list()
+          .then(() => undefined)
+          .catch((error_: unknown) => error_);
         expect(error).toBeInstanceOf(CloudStoreError);
         expect(error).toMatchObject({ code: want });
       }),
@@ -244,10 +244,10 @@ describe("createGoogleDriveStore", () => {
         const native = fakeGoogleAuth();
         native.failWith(`[qntx-cloud:${kind}] native detail`);
         const store = createGoogleDriveStore({ native });
-        const error = await store.list().then(
-          () => undefined,
-          (error_: unknown) => error_,
-        );
+        const error = await store
+          .list()
+          .then(() => undefined)
+          .catch((error_: unknown) => error_);
         expect(error).toBeInstanceOf(CloudStoreError);
         expect(error).toMatchObject({ code: kind });
       }),

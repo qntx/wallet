@@ -417,6 +417,7 @@ describe("engine collections across lock, unlock and reset", () => {
       });
       /* `outcome` rejects the moment the lock settles the request; the catch handler attaches
          before the reset so the rejection is never unhandled. */
+      // oxlint-disable-next-line promise/prefer-catch -- the success throw is the invalidation assertion and must not reach the rejection handler
       const ended = engine.requests.outcome(pending.id).then(
         () => {
           throw new Error("the pending QR request settled instead of being invalidated");

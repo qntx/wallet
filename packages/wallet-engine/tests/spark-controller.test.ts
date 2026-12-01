@@ -294,10 +294,10 @@ describe("lightning-address registration errors", () => {
 
   it("a request failure maps to network and keeps the upstream error as cause", async () => {
     const c = withFetch(async () => Promise.resolve(new Response("boom", { status: 500 })));
-    const failure = await c.registerLightningAddress(REF, PARAMS).then(
-      () => undefined,
-      (error: unknown) => error,
-    );
+    const failure = await c
+      .registerLightningAddress(REF, PARAMS)
+      .then(() => undefined)
+      .catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(SparkControllerError);
     const sparkError = failure as SparkControllerError;
     expect(sparkError.category).toBe("network");
@@ -334,10 +334,8 @@ describe("lightning-address registration errors", () => {
         domain: "ln.example",
         username: "alice",
       })
-      .then(
-        () => undefined,
-        (error: unknown) => error,
-      );
+      .then(() => undefined)
+      .catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(SparkControllerError);
     const sparkError = failure as SparkControllerError;
     expect(sparkError.category).toBe("internal");
@@ -597,10 +595,8 @@ describe("SparkController.sendToken", () => {
         verify: VERIFY,
         commit: () => undefined,
       })
-      .then(
-        () => undefined,
-        (error: unknown) => error,
-      );
+      .then(() => undefined)
+      .catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(SparkControllerError);
     const sparkError = failure as SparkControllerError;
     expect(sparkError.category).toBe("unknown");
@@ -2066,10 +2062,9 @@ describe("idempotent commits", () => {
     async ({ method, run }) => {
       const { c, calls, waits, approvals } = retryRig({ [method]: [LOST, LOST, LOST, LOST] });
       await c.init();
-      const failure = await run(c).then(
-        () => undefined,
-        (error: unknown) => error,
-      );
+      const failure = await run(c)
+        .then(() => undefined)
+        .catch((error: unknown) => error);
       expect(failure).toBeInstanceOf(SparkControllerError);
       expect(failure).toMatchObject({
         category: "unknown",
@@ -2085,10 +2080,9 @@ describe("idempotent commits", () => {
   it.each(COMMITS)("$name does not retry a definite failure", async ({ method, run }) => {
     const { c, calls, waits } = retryRig({ [method]: [new SparkInputError("bad input")] });
     await c.init();
-    const failure = await run(c).then(
-      () => undefined,
-      (error: unknown) => error,
-    );
+    const failure = await run(c)
+      .then(() => undefined)
+      .catch((error: unknown) => error);
     /* A definite error is not retried, but sats absence still proves nothing — the operator's
        probe is the only verdict, so the record stays open as unknown. */
     expect(failure).toBeInstanceOf(SparkControllerError);
@@ -2172,10 +2166,9 @@ describe("a sats commit failure asks the operator before failing", () => {
       sendResults: [new SparkInputError("insufficient balance for the send")],
       historyPages: [{ payments: [], nextOffset: undefined }],
     });
-    const failure = await send(c).then(
-      () => undefined,
-      (error: unknown) => error,
-    );
+    const failure = await send(c)
+      .then(() => undefined)
+      .catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(SparkControllerError);
     expect(failure).toMatchObject({ category: "unknown" });
     expect(record(c)).toMatchObject({ state: "unknown" });
@@ -2191,10 +2184,9 @@ describe("a sats commit failure asks the operator before failing", () => {
       // Every history read fails — boot's refresh, the probe, the reconcile pass.
       historyPages: Array.from({ length: 10 }, () => new Error("history unreachable")),
     });
-    const failure = await send(c).then(
-      () => undefined,
-      (error: unknown) => error,
-    );
+    const failure = await send(c)
+      .then(() => undefined)
+      .catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(SparkControllerError);
     expect(failure).toMatchObject({
       category: "unknown",
@@ -2213,10 +2205,9 @@ describe("a sats commit failure asks the operator before failing", () => {
         nextOffset: 1,
       })),
     });
-    const failure = await send(c).then(
-      () => undefined,
-      (error: unknown) => error,
-    );
+    const failure = await send(c)
+      .then(() => undefined)
+      .catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(SparkControllerError);
     expect(failure).toMatchObject({ category: "unknown" });
     expect(record(c)).toMatchObject({ state: "unknown" });
@@ -2233,10 +2224,9 @@ describe("a sats commit failure asks the operator before failing", () => {
         },
       ],
     });
-    const failure = await payInvoice(c).then(
-      () => undefined,
-      (error: unknown) => error,
-    );
+    const failure = await payInvoice(c)
+      .then(() => undefined)
+      .catch((error: unknown) => error);
     // The commit ran and the operator lists the transfer — the caller is told the outcome is
     // unknown, never a plain internal error it might retry.
     expect(failure).toBeInstanceOf(SparkControllerError);
@@ -2256,10 +2246,9 @@ describe("a sats commit failure asks the operator before failing", () => {
         },
       ],
     });
-    const failure = await send(c).then(
-      () => undefined,
-      (error: unknown) => error,
-    );
+    const failure = await send(c)
+      .then(() => undefined)
+      .catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(SparkControllerError);
     expect(failure).toMatchObject({ category: "unknown" });
     expect(record(c)).toMatchObject({ state: "unknown" });
@@ -2276,10 +2265,9 @@ describe("a sats commit failure asks the operator before failing", () => {
         },
       ],
     });
-    const failure = await send(c).then(
-      () => undefined,
-      (error: unknown) => error,
-    );
+    const failure = await send(c)
+      .then(() => undefined)
+      .catch((error: unknown) => error);
     // The operator says the transfer failed — the original error is rethrown, categorized by
     // class, and the record carries the operator's own verdict.
     expect(failure).toBeInstanceOf(SparkControllerError);
@@ -2312,10 +2300,9 @@ describe("a token commit failure is definite before the broadcast", () => {
 
   it("an input error fails — selection runs before the broadcast", async () => {
     const { calls, c } = await boot({ tokenResults: [new SparkInputError("not enough outputs")] });
-    const failure = await sendToken(c).then(
-      () => undefined,
-      (error: unknown) => error,
-    );
+    const failure = await sendToken(c)
+      .then(() => undefined)
+      .catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(SparkControllerError);
     expect(failure).not.toMatchObject({ category: "unknown" });
     expect(record(c)).toMatchObject({ state: "failed" });
@@ -2327,10 +2314,9 @@ describe("a token commit failure is definite before the broadcast", () => {
     const { calls, c } = await boot({
       tokenResults: [new SparkRequestError("metadata lookup failed", { code: "unavailable" })],
     });
-    const failure = await sendToken(c).then(
-      () => undefined,
-      (error: unknown) => error,
-    );
+    const failure = await sendToken(c)
+      .then(() => undefined)
+      .catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(SparkControllerError);
     expect(failure).toMatchObject({ category: "network" });
     expect(record(c)).toMatchObject({ state: "failed" });
@@ -2342,10 +2328,9 @@ describe("a token commit failure is definite before the broadcast", () => {
     const { calls, c } = await boot({
       tokenResults: [new SparkError("broadcast_transaction: unexpected commit status")],
     });
-    const failure = await sendToken(c).then(
-      () => undefined,
-      (error: unknown) => error,
-    );
+    const failure = await sendToken(c)
+      .then(() => undefined)
+      .catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(SparkControllerError);
     expect(failure).toMatchObject({
       category: "unknown",

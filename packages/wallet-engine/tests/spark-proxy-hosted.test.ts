@@ -7,10 +7,10 @@ import { describe, expect, it } from "vite-plus/test";
  *
  * @qntx/wallet/spark proxy signer — every signature below happens inside the enclave.
  *
- * Flow: funder → A 1,000 sats (A claims); A invoices 500 sats, funder pays (A claims); A sends
- * its whole balance back (funder claims). Mirrors the spark repo's hosted wiring
- * (packages/spark/tests/support/hosted.ts). The nightly spark-regtest.yml workflow spends from the dedicated seed and runs
- * serialized.
+ * Flow: funder → A 1,000 sats (A claims); A invoices 500 sats, funder pays (A claims); A sends its
+ * whole balance back (funder claims). Mirrors the spark repo's hosted wiring
+ * (packages/spark/tests/support/hosted.ts). The nightly spark-regtest.yml workflow spends from the
+ * dedicated seed and runs serialized.
  */
 import { createMemorySparkStore, createSparkClient } from "@qntx/spark";
 import type { SparkLeaf } from "@qntx/spark";

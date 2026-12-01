@@ -34,4 +34,5 @@ export type {
   AppsState,
   AppStatus,
   AppStorage,
+  NoDetail,
 } from "./types.ts";

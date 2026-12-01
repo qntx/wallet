@@ -316,7 +316,6 @@ describe("apps hyperliquid enablement on the node host", () => {
       fee: "normal",
     });
     expect(first.kind).toBe("approval-required");
-    // oxlint-disable-next-line vitest/no-conditional-in-test -- union narrowing
     const approval = first.kind === "approval-required" ? first.approval : undefined;
     expect(approval).toBeDefined();
     const methods = Object.values(w.requests.getState().requests).map((r) => r.method);
@@ -328,7 +327,6 @@ describe("apps hyperliquid enablement on the node host", () => {
       fee: "normal",
     });
     expect(result.kind).toBe("deposit");
-    // oxlint-disable-next-line vitest/no-conditional-in-test -- union narrowing
     const depositId = result.kind === "deposit" ? result.deposit.requestId : "";
     const deposit = w.requests.getState().requests[depositId];
     expect(deposit).toBeDefined();
@@ -361,7 +359,6 @@ describe("apps hyperliquid enablement on the node host", () => {
       fee: "normal",
     });
     expect(result.kind).toBe("deposit");
-    // oxlint-disable-next-line vitest/no-conditional-in-test -- union narrowing
     const depositId = result.kind === "deposit" ? result.deposit.requestId : "";
     expect(w.requests.getState().requests[depositId]).toBeDefined();
     await w.destroy();
@@ -450,7 +447,6 @@ describe("apps hyperliquid enablement on the node host", () => {
       amount: 6_000_000n,
       fee: "normal",
     });
-    // oxlint-disable-next-line vitest/no-conditional-in-test -- union narrowing
     const depositId = result.kind === "deposit" ? result.deposit.requestId : "";
     const deposit = w.requests.getState().requests[depositId];
     const { display } = deposit as {

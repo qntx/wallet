@@ -62,10 +62,10 @@ async function duplicateProbe(
     option: { kind: "spark", address: receiver },
     amountSats: 1000,
   });
-  const error = await engine.requests.approve(retry.id, "pay", approval(retry, VERIFY)).then(
-    () => undefined,
-    (error_: unknown) => error_,
-  );
+  const error = await engine.requests
+    .approve(retry.id, "pay", approval(retry, VERIFY))
+    .then(() => undefined)
+    .catch((error_: unknown) => error_);
   return duplicateCategory(error) ?? "uncategorized";
 }
 

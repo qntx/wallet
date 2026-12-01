@@ -8,10 +8,11 @@ import { describe, expect, it } from "vite-plus/test";
  *
  * @qntx/spark/server lightning-address service in-process behind an injected fetch (the https
  * requirement is satisfied by the URL shape; no real listener is needed). Account A registers a
- * lightning address, B zaps it through engine.zap with a real password verify — the approve
- * intent matches the invoice through the real kernel, which the unit tests cannot reach without
- * a valid BOLT11 for a dynamic description hash. The server does not publish a 9735 itself, so
- * the test builds one from the settled zapRequest and runs validateZapReceipt. The nightly spark-regtest.yml workflow spends from the dedicated seed and runs serialized.
+ * lightning address, B zaps it through engine.zap with a real password verify — the approve intent
+ * matches the invoice through the real kernel, which the unit tests cannot reach without a valid
+ * BOLT11 for a dynamic description hash. The server does not publish a 9735 itself, so the test
+ * builds one from the settled zapRequest and runs validateZapReceipt. The nightly spark-regtest.yml
+ * workflow spends from the dedicated seed and runs serialized.
  */
 import { Keys, KeysSigner, finalizeEvent } from "@qntx/nostr";
 import { validateZapReceipt } from "@qntx/nostr/nips/nip57";

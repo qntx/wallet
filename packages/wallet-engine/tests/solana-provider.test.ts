@@ -260,10 +260,10 @@ const call = async (
   method: string,
   params: unknown,
 ): Promise<{ settled: Promise<Settled>; approve: () => Promise<unknown> }> => {
-  const settled = r.engine.solanaWallet.handle(SITE, { method, params }).then(
-    (value) => ({ value }),
-    (error: unknown) => ({ error }),
-  );
+  const settled = r.engine.solanaWallet
+    .handle(SITE, { method, params })
+    .then((value) => ({ value }))
+    .catch((error: unknown) => ({ error }));
   const open = () =>
     Object.values(r.engine.requests.getState().requests).filter(
       (entry) => entry.stage === "awaiting-approval",
@@ -649,10 +649,9 @@ describe("solana provider over a real kernel", () => {
         transactions: [input],
         chains: ["solana:mainnet"],
       });
-      await approve().then(
-        () => undefined,
-        () => undefined,
-      );
+      await approve()
+        .then(() => undefined)
+        .catch(() => undefined);
       const outcome = await settled;
       expect("error" in outcome).toBe(true);
       const [tx] = Object.values(r.engine.transactions.getState().txs);
@@ -679,10 +678,9 @@ describe("solana provider over a real kernel", () => {
         transactions: [first, second],
         chains: ["solana:mainnet", "solana:mainnet"],
       });
-      await approve().then(
-        () => undefined,
-        () => undefined,
-      );
+      await approve()
+        .then(() => undefined)
+        .catch(() => undefined);
       const outcome = await settled;
       // The page is told which input the network refused and which signature already went out.
       const sent = sentWires.map((w) =>
@@ -756,10 +754,9 @@ describe("solana provider over a real kernel", () => {
         transactions: [first, second],
         chains: ["solana:mainnet", "solana:mainnet"],
       });
-      await approve().then(
-        () => undefined,
-        () => undefined,
-      );
+      await approve()
+        .then(() => undefined)
+        .catch(() => undefined);
       const outcome = await settled;
       expect(sentWires).toHaveLength(1); // only item 0 ever left
       const [sig0] = sentWires.map((w) =>
@@ -842,10 +839,7 @@ describe("solana provider over a real kernel", () => {
 describe("a dApp lifetime that is not on this cluster is refused", () => {
   /** A handle() promise for a refused build: settles with invalidParams before the prompt. */
   const refused = async (call: Promise<unknown>, match: RegExp): Promise<void> => {
-    const outcome = await call.then(
-      (v) => ({ value: v }),
-      (error: unknown) => ({ error }),
-    );
+    const outcome = await call.then((v) => ({ value: v })).catch((error: unknown) => ({ error }));
     if (!("error" in outcome)) {
       throw new Error("the unbound transaction was signed");
     }

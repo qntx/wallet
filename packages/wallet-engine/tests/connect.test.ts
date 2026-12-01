@@ -80,10 +80,9 @@ const lower = async (address: Promise<string>): Promise<string> => {
 };
 
 const codeOf = async (run: Promise<unknown>): Promise<number | string> =>
-  run.then(
-    () => "resolved",
-    (error: unknown) => (error instanceof ProviderError ? error.code : String(error)),
-  );
+  run
+    .then(() => "resolved")
+    .catch((error: unknown) => (error instanceof ProviderError ? error.code : String(error)));
 
 async function rig(options: { allowLocalhost?: boolean; blindSigning?: boolean } = {}) {
   const wallet: Wallet = await createNodeWallet({
@@ -910,10 +909,7 @@ describe("nostr connections", () => {
       ).toBe(true);
     });
     await r.connections.setActiveIdentity({ kind: "derived", walletId: r.walletId, index: 1 });
-    const settled = await signing.then(
-      () => undefined,
-      (error: unknown) => error,
-    );
+    const settled = await signing.then(() => undefined).catch((error: unknown) => error);
     expect(settled).toMatchObject({ stage: "invalidated" });
     expect(r.connections.session(SITE)?.identity).toStrictEqual({
       kind: "derived",

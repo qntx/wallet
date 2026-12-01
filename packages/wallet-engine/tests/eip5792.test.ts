@@ -320,10 +320,8 @@ describe("wallet_getCapabilities", () => {
         method: "wallet_getCapabilities",
         params: ["0x0000000000000000000000000000000000000001"],
       })
-      .then(
-        () => -1,
-        (error_: unknown) => code(error_),
-      );
+      .then(() => -1)
+      .catch((error_: unknown) => code(error_));
     expect(error).toBe(4100);
     const caps = (await w.handler.handle(SITE, {
       method: "wallet_getCapabilities",
@@ -340,10 +338,10 @@ describe("wallet_sendCalls", () => {
     await w.start();
     await w.connect();
     const err = async (params: unknown[]) =>
-      w.handler.handle(SITE, { method: "wallet_sendCalls", params }).then(
-        () => -1,
-        (error: unknown) => code(error),
-      );
+      w.handler
+        .handle(SITE, { method: "wallet_sendCalls", params })
+        .then(() => -1)
+        .catch((error: unknown) => code(error));
     await expect(err([{ ...SEND_PARAMS, version: "1.0.0" }])).resolves.toBe(-32602);
     await expect(err([{ ...SEND_PARAMS, chainId: "0xa" }])).resolves.toBe(5710);
     await expect(
@@ -374,10 +372,8 @@ describe("wallet_sendCalls", () => {
         method: "wallet_sendCalls",
         params: [{ ...SEND_PARAMS, id: "bundle-1" }],
       })
-      .then(
-        () => -1,
-        (error_: unknown) => code(error_),
-      );
+      .then(() => -1)
+      .catch((error_: unknown) => code(error_));
     expect(error).toBe(5720);
   });
 
@@ -456,10 +452,8 @@ describe("wallet_sendCalls", () => {
         method: "wallet_sendCalls",
         params: [{ ...SEND_PARAMS, atomicRequired: true }],
       })
-      .then(
-        () => -1,
-        (error_: unknown) => code(error_),
-      );
+      .then(() => -1)
+      .catch((error_: unknown) => code(error_));
     expect(error).toBe(5760);
 
     const sequential = w.handler.handle(SITE, {
@@ -558,17 +552,13 @@ describe("wallet_getCallsStatus and wallet_showCallsStatus", () => {
     await recordBatch(w, ["a"], true, "mine");
     const error = await w.handler
       .handle(OTHER, { method: "wallet_getCallsStatus", params: ["mine"] })
-      .then(
-        () => -1,
-        (error_: unknown) => code(error_),
-      );
+      .then(() => -1)
+      .catch((error_: unknown) => code(error_));
     expect(error).toBe(5730);
     const unknown = await w.handler
       .handle(SITE, { method: "wallet_getCallsStatus", params: ["nope"] })
-      .then(
-        () => -1,
-        (error_: unknown) => code(error_),
-      );
+      .then(() => -1)
+      .catch((error_: unknown) => code(error_));
     expect(unknown).toBe(5730);
     const reply = await w.handler.handle(SITE, {
       method: "wallet_showCallsStatus",

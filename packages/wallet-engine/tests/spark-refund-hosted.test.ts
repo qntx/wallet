@@ -91,10 +91,12 @@ describe.skipIf(!HOSTED)("hosted spark static deposit refund", () => {
                 nextDump = Date.now() + 60_000;
                 // Tells an operator that has not listed the UTXO apart from an engine that has
                 // not scanned or claimed it.
-                const operatorUtxos = await operatorView?.deposits.staticUtxos().then(
-                  (utxos) => (utxos ?? []).map((utxo) => `${utxo.txid}:${String(utxo.vout)}`),
-                  (error: unknown) => (error instanceof Error ? error.message : String(error)),
-                );
+                const operatorUtxos = await operatorView?.deposits
+                  .staticUtxos()
+                  .then((utxos) => (utxos ?? []).map((utxo) => `${utxo.txid}:${String(utxo.vout)}`))
+                  .catch((error: unknown) =>
+                    error instanceof Error ? error.message : String(error),
+                  );
                 console.log("refund test waiting for the claim error:", {
                   status: account?.status,
                   errorCategory: account?.errorCategory,

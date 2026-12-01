@@ -188,10 +188,8 @@ describe("in-flight bound", () => {
       secrets.push(password);
       return channel
         .callWithSecrets("vault.unlock", { factor: { kind: "password", password } }, wire)
-        .then(
-          () => "resolved",
-          (error: unknown) => errorCode(error),
-        );
+        .then(() => "resolved")
+        .catch((error: unknown) => errorCode(error));
     });
     await tick();
     channel.lockNow();
@@ -217,10 +215,8 @@ describe("in-flight bound", () => {
       secrets.push(password);
       return channel
         .callWithSecrets("vault.unlock", { factor: { kind: "password", password } }, wire)
-        .then(
-          () => "resolved",
-          (error: unknown) => errorCode(error),
-        );
+        .then(() => "resolved")
+        .catch((error: unknown) => errorCode(error));
     });
     await tick();
     channel.destroy();

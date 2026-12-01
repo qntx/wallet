@@ -175,7 +175,7 @@ type AppAuthority = {
 type AppAvailability = "available" | "close-only" | "blocked";
 
 // @public
-type AppContext<D extends AppDetail = Record<never, never>> = {
+type AppContext<D extends AppDetail = NoDetail> = {
     readonly wallet: Wallet;
     readonly account: ChainsApi["account"];
     readonly requests: AppRequests;
@@ -193,7 +193,7 @@ type AppContext<D extends AppDetail = Record<never, never>> = {
 };
 
 // @public
-type AppDefinition<Id extends AppId, Api, D extends AppDetail = Record<never, never>> = {
+type AppDefinition<Id extends AppId, Api, D extends AppDetail = NoDetail> = {
     readonly id: Id;
     readonly enableWhen: ReadonlyArray<Exclude<AppAvailability, "blocked">>;
     readonly create: (context: AppContext<D>) => AppInstance<Api, D>;
@@ -209,7 +209,7 @@ type AppError = {
 };
 
 // @public
-type AppFlow<D extends AppDetail = Record<never, never>> = {
+type AppFlow<D extends AppDetail = NoDetail> = {
     readonly current: () => AppGroupState<D>;
     readonly write: (patch: AppGroupPatch<D>) => void;
     readonly stale: () => boolean;
@@ -230,16 +230,16 @@ type AppGroupBase = {
 };
 
 // @public
-type AppGroupPatch<D extends AppDetail = Record<never, never>> = Omit<Clearable<AppGroupBase>, "termsAcknowledged"> & Clearable<D>;
+type AppGroupPatch<D extends AppDetail = NoDetail> = Omit<Clearable<AppGroupBase>, "termsAcknowledged"> & Clearable<D>;
 
 // @public
-type AppGroupState<D extends AppDetail = Record<never, never>> = AppGroupBase & Partial<D>;
+type AppGroupState<D extends AppDetail = NoDetail> = AppGroupBase & Partial<D>;
 
 // @public
 type AppId = string;
 
 // @public
-type AppInstance<Api, D extends AppDetail = Record<never, never>> = {
+type AppInstance<Api, D extends AppDetail = NoDetail> = {
     readonly api: Api;
     readonly provider: AppProvider<D>;
     readonly unlock?: () => Promise<void>;
@@ -257,7 +257,7 @@ type AppOrigin = {
 };
 
 // @public
-type AppProvider<D extends AppDetail = Record<never, never>> = {
+type AppProvider<D extends AppDetail = NoDetail> = {
     readonly error: (category: "busy" | "unlock-required" | "unavailable" | "invalid-input", message: string) => Error;
     readonly groups: () => Promise<ReadonlyArray<AppGroup>>;
     readonly reconcile: (group: AppGroup, flow: AppFlow<D>) => Promise<void>;
@@ -1085,6 +1085,9 @@ type NetworkInfo = Omit<NetworkMeta, "family"> & {
     readonly feeModel?: FeeModel;
     readonly delegatorCodeHash?: string;
 };
+
+// @public
+type NoDetail = Record<never, never>;
 
 // @public
 type NostrDisplay = {
