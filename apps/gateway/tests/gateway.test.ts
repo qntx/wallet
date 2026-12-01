@@ -961,10 +961,10 @@ describe("esplora forwarding", () => {
       });
       expect(res.status).toBe(200);
       expect(deadlines).toStrictEqual([30_000]);
-      const read = res.text().then(
-        () => "completed",
-        () => "aborted",
-      );
+      const read = res
+        .text()
+        .then(() => "completed")
+        .catch(() => "aborted");
       deadline.abort();
       await expect(read).resolves.toBe("aborted");
     },

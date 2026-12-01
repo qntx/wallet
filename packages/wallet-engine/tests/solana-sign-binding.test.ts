@@ -213,6 +213,7 @@ const host = (client: MockRpc): Independent<SolanaRpc> => ({
  * propagates, so a test that names a reason also proves the error's class and code.
  */
 const bindingReason = async (call: Promise<unknown>): Promise<SolanaBindingReason> => {
+  // oxlint-disable-next-line promise/prefer-catch -- the success throw is the unbound-message refusal assertion and must not reach the rejection handler
   const error = await call.then(
     () => {
       throw new Error("the unbound message was not refused");

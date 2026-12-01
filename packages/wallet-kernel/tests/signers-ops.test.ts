@@ -206,10 +206,9 @@ const beginOp = async (
 
 /** The code the driver's exchange promise rejected with, or "resolved". */
 const rejectionOf = async (promise: Promise<unknown>): Promise<string> =>
-  promise.then(
-    () => "resolved",
-    (error: unknown) => (error instanceof KernelError ? error.code : "other"),
-  );
+  promise
+    .then(() => "resolved")
+    .catch((error: unknown) => (error instanceof KernelError ? error.code : "other"));
 
 describe("hardware.begin pair", () => {
   it("commits a hardware-wallet record and status lists it", async () => {

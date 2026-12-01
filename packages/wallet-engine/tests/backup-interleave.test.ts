@@ -290,10 +290,7 @@ class Scheduler {
     const deadline = Date.now() + ms;
     const pending = new Set(promises);
     for (const p of promises) {
-      void p.then(
-        () => pending.delete(p),
-        () => pending.delete(p),
-      );
+      void p.then(() => pending.delete(p)).catch(() => pending.delete(p));
     }
     while (pending.size > 0) {
       if (Date.now() > deadline) {

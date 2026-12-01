@@ -263,10 +263,7 @@ const only = <T>(items: ReadonlyArray<T>): T => {
 };
 
 const failure = async (run: Promise<unknown>): Promise<unknown> =>
-  run.then(
-    () => undefined,
-    (error: unknown) => error,
-  );
+  run.then(() => undefined).catch((error: unknown) => error);
 
 describe("Spark payment records", () => {
   it("persists a submitted record before the commit call", async () => {

@@ -23,8 +23,8 @@
   "devDependencies": {
     "fast-check": "4.10.2",
     "typescript": "7.0.2",
-    "vite": "npm:@voidzero-dev/vite-plus-core@1.4.0",
-    "vite-plus": "1.4.0",
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001",
+    "vite-plus": "1.8.0",
     "wrangler": "4.160.0"
   }
 }

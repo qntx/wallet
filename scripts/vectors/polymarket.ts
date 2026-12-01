@@ -3,7 +3,7 @@
  * Regenerates vectors/chains/polymarket.json — Polymarket typed-data documents as a dApp delivers
  * them for signing, each with its EIP-712 digest and ECDSA signature.
  *
- * Oracles: @polymarket/clob-client-v2 1.2.1 (OrderBuilder.buildOrder / createL1Headers) builds the
+ * Oracles: @polymarket/clob-client-v2 1.3.1 (OrderBuilder.buildOrder / createL1Headers) builds the
  * orders and the ClobAuth signature through a viem `WalletClient` shim whose `signTypedData`
  * captures the exact parameters the SDK asks the wallet to sign and signs them with the fixed test
  * key. The SDK strips `types.EIP712Domain` before calling the signer (its buildOrderSignature

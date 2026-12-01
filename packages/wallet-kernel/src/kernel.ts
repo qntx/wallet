@@ -624,7 +624,7 @@ export function startKernel(
   // never mutate ctx.image concurrently with a handler.
   let queue: Promise<void> = Promise.resolve();
   const enqueue = (task: () => Promise<void>): void => {
-    // oxlint-disable-next-line promise/prefer-await-to-then -- the chain itself is the queue
+    // oxlint-disable-next-line promise/prefer-catch, promise/prefer-await-to-then -- then(task, task) runs the task once whether the queue fulfils or rejects; .catch would rerun a failing task
     queue = queue.then(task, task);
   };
 

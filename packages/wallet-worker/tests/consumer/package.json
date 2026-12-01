@@ -17,6 +17,6 @@
     "@solana/transaction-messages": "8.5.0",
     "@solana/transactions": "8.5.0",
     "ox": "1.8.12",
-    "vite": "npm:@voidzero-dev/vite-plus-core@1.4.0"
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001"
   }
 }

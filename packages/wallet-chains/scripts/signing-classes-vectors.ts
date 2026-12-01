@@ -292,7 +292,7 @@ const hlTyped = (doc: HlDoc) => ({
   typedData: doc,
 });
 
-/* Polymarket documents come from vectors/chains/polymarket.json (oracle: clob-client-v2 1.2.1
+/* Polymarket documents come from vectors/chains/polymarket.json (oracle: clob-client-v2 1.3.1
    plus on-chain hashOrder); documents bound to the signing account are rewritten to SIGNER —
    the signature bytes are irrelevant to decoding. */
 type PmDoc = {
@@ -1710,7 +1710,7 @@ const cases: VectorCase[] = [
     ),
   },
   /* Polymarket: documents come from vectors/chains/polymarket.json (oracle: clob-client-v2
-     1.2.1, on-chain hashOrder); the prompts below are literals. Orders and auth bound to the
+     1.3.1, on-chain hashOrder); the prompts below are literals. Orders and auth bound to the
      signing account are rewritten to SIGNER — decoding never checks the signature bytes. */
   {
     name: "Polymarket CTF Exchange buy (EIP-712)",

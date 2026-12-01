@@ -182,7 +182,8 @@ describe("imported keys in the request pipeline", () => {
         amount: 1n,
         fee: "normal",
       })
-      .then(() => "prepared", String);
+      .then(() => "prepared")
+      .catch(String);
     // the solana path resolves via keys.list — any failure is RPC, never the old hd-refusal
     expect(error).not.toContain("not yet supported");
   });

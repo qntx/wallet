@@ -69,8 +69,16 @@ export type AppDetail = { readonly [K in keyof AppGroupBase]?: never } & Readonl
   Record<string, unknown>
 >;
 
+/**
+ * The detail of an app that keeps no fields of its own. It resolves to `{}`, but only ever as `D`
+ * inside `AppGroupBase & Partial<D>` and `Clearable<D>`, which stay object types holding the
+ * controller fields alone.
+ */
+// oxlint-disable-next-line typescript/no-generated-empty-object-type -- the keyless detail is the identity of the group-state intersection
+export type NoDetail = Record<never, never>;
+
 /** One wallet group's per-app state — every flow step writes this, so a lock can resume. */
-export type AppGroupState<D extends AppDetail = Record<never, never>> = AppGroupBase & Partial<D>;
+export type AppGroupState<D extends AppDetail = NoDetail> = AppGroupBase & Partial<D>;
 
 /** The gateway's per-app availability for this jurisdiction — `unknown`/`error` refuse enables. */
 export type AppsEligibility = {
@@ -93,7 +101,7 @@ type Clearable<T> = { readonly [K in keyof T]?: T[K] | undefined };
  * `Exclude<keyof AppGroupState<D>, "termsAcknowledged">` yields — computed this way so the detail
  * keys stay literal through the generic).
  */
-export type AppGroupPatch<D extends AppDetail = Record<never, never>> = Omit<
+export type AppGroupPatch<D extends AppDetail = NoDetail> = Omit<
   Clearable<AppGroupBase>,
   "termsAcknowledged"
 > &
@@ -104,7 +112,7 @@ export type AppGroupPatch<D extends AppDetail = Record<never, never>> = Omit<
  * flow went stale (a lock or a newer call bumped the generation), and `stale` tells the flow to
  * stop touching state and abort.
  */
-export type AppFlow<D extends AppDetail = Record<never, never>> = {
+export type AppFlow<D extends AppDetail = NoDetail> = {
   readonly current: () => AppGroupState<D>;
   readonly write: (patch: AppGroupPatch<D>) => void;
   readonly stale: () => boolean;
@@ -147,7 +155,7 @@ export type AppAuthority = {
 };
 
 /** What the controller asks a per-app provider for. */
-export type AppProvider<D extends AppDetail = Record<never, never>> = {
+export type AppProvider<D extends AppDetail = NoDetail> = {
   /**
    * The app's own error type for the controller's generic failures: `busy` and `unlock-required`
    * keep their category; `unavailable` is the jurisdiction gate (the app may report it under its
@@ -196,7 +204,7 @@ export type AppNetworks = Pick<NetworkController, "client" | "independentClient"
  * of the controller's state. The controller only exists after every `create` ran, so the state
  * accessors are thunks: providers read them per call, never at construction.
  */
-export type AppContext<D extends AppDetail = Record<never, never>> = {
+export type AppContext<D extends AppDetail = NoDetail> = {
   readonly wallet: Wallet;
   /**
    * The one account seam — the engine's `signers.apis.account`: a vault group derives in the
@@ -249,7 +257,7 @@ export type AppStorage = {
 };
 
 /** What an app definition's `create` hands back: the public api, the provider, lifecycle hooks. */
-export type AppInstance<Api, D extends AppDetail = Record<never, never>> = {
+export type AppInstance<Api, D extends AppDetail = NoDetail> = {
   /** The app surface `createApps` returns under the definition's id. */
   readonly api: Api;
   /** The enablement state machine the controller drives. */
@@ -266,7 +274,7 @@ export type AppInstance<Api, D extends AppDetail = Record<never, never>> = {
  * One app, declared: `createApps` calls `create` with the shared context and registers the instance
  * under `id` — a duplicate `id` throws.
  */
-export type AppDefinition<Id extends AppId, Api, D extends AppDetail = Record<never, never>> = {
+export type AppDefinition<Id extends AppId, Api, D extends AppDetail = NoDetail> = {
   readonly id: Id;
   /**
    * The eligibility answers under which `enable`/`renew` may start; anything else — `unknown`,

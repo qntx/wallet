@@ -2724,10 +2724,10 @@ export const createEvmRoute = (): EvmRoute => {
     kind: "included",
     state: found.failed ? "failed" : "confirmed",
     block: found.block,
-    final: await evm.finalizedHeight(client).then(
-      (height) => found.block.height <= height,
-      () => false,
-    ),
+    final: await evm
+      .finalizedHeight(client)
+      .then((height) => found.block.height <= height)
+      .catch(() => false),
   });
 
   /**

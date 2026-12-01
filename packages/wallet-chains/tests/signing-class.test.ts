@@ -71,9 +71,7 @@ const personal = (bytes: Uint8Array): SignRequest => ({
   message: bytes,
 });
 
-const fieldsOf = (
-  intent: ReturnType<typeof decodeEvm>,
-): ReadonlyArray<TypedDataLeaf> | undefined =>
+const fieldsOf = (intent: ReturnType<typeof decodeEvm>): ReadonlyArray<TypedDataLeaf> | undefined =>
   intent.message?.kind === "typed-data" ? intent.message.fields : undefined;
 
 const orderOf = (intent: ReturnType<typeof decodeEvm>) =>
