@@ -327,7 +327,7 @@ describe("multi-card operations (fake card)", () => {
       verifyPasskey(),
     );
     const codes = [CODE, CODE];
-    const cards = [target, source];
+    const cards = [target, source, source];
     let s = firstStep;
     let targetTaps = 0;
     for (let guard = 0; s.kind !== "done"; guard += 1) {
@@ -513,7 +513,7 @@ describe("multi-card operations (fake card)", () => {
       verifyPasskey(),
     );
     const codes = [CODE, CODE];
-    const queue = [target, source];
+    const queue = [target, source, source];
     let s = firstStep;
     let targetTaps = 0;
     for (let guard = 0; s.kind !== "done"; guard += 1) {
@@ -657,7 +657,7 @@ describe("multi-card operations (fake card)", () => {
       verifyPasskey(),
     );
     const codes = [CODE, CODE];
-    const queue: FakeCard[] = [target, source, target, target];
+    const queue: FakeCard[] = [target, source, source, target, target];
     let s = firstStep;
     let taps = 0;
     for (let guard = 0; s.kind !== "done"; guard += 1) {
@@ -680,10 +680,10 @@ describe("multi-card operations (fake card)", () => {
           throw new Error("no card");
         }
         taps += 1;
-        if (taps === 3) {
+        if (taps === 4) {
           target.knobs.dieAfterCommit = true; // T-INSTALL commits, then the card dies
         }
-        if (taps >= 4) {
+        if (taps >= 5) {
           target.reset();
         }
         r.reader.present(next);
@@ -708,7 +708,7 @@ describe("multi-card operations (fake card)", () => {
       verifyPasskey(),
     );
     const codes = [CODE, CODE];
-    const queue: FakeCard[] = [target, source, target, target];
+    const queue: FakeCard[] = [target, source, source, target, target];
     let s = firstStep;
     let taps = 0;
     for (let guard = 0; s.kind !== "done"; guard += 1) {
@@ -731,10 +731,10 @@ describe("multi-card operations (fake card)", () => {
           throw new Error("no card");
         }
         taps += 1;
-        if (taps === 3) {
+        if (taps === 4) {
           target.tearAt(1); // T-INSTALL's persistent write powers the card off mid-response
         }
-        if (taps >= 4) {
+        if (taps >= 5) {
           target.reset(); // power cycle before the retry session
         }
         r.reader.present(next);
@@ -759,7 +759,7 @@ describe("multi-card operations (fake card)", () => {
       verifyPasskey(),
     );
     const codes = [CODE, CODE];
-    const queue: FakeCard[] = [target, source, target, source, target];
+    const queue: FakeCard[] = [target, source, source, target, source, target];
     let s = firstStep;
     let taps = 0;
     for (let guard = 0; s.kind !== "done"; guard += 1) {
@@ -851,7 +851,7 @@ describe("multi-card operations (fake card)", () => {
         verifyPasskey(),
       );
       const codes = [CODE, CODE];
-      const queue: FakeCard[] = [t1, t1, s1, t1];
+      const queue: FakeCard[] = [t1, t1, s1, s1, t1];
       let st = s0;
       for (let guard = 0; st.kind !== "done"; guard += 1) {
         if (guard > 60) {
@@ -924,7 +924,7 @@ describe("multi-card operations (fake card)", () => {
         verifyPasskey(),
       );
       const codes = ["leak set", "leak set"];
-      const cards_ = [target, source];
+      const cards_ = [target, source, source];
       let s = first.step;
       let targetTaps = 0;
       for (let guard = 0; s.kind !== "done"; guard += 1) {
@@ -1036,7 +1036,7 @@ describe("multi-card operations (fake card)", () => {
         { kind: "create", cards: 2, source: { kind: "generate" } },
         verifyPasskey(),
       );
-      const cards_ = [a, b];
+      const cards_ = [a, b, b];
       const codes = ["leak gen", "leak gen", "leak gen2", "leak gen2"];
       let s = first.step;
       for (let guard = 0; s.kind !== "done"; guard += 1) {
@@ -1149,7 +1149,7 @@ describe("multi-card mutation coverage (fake card)", () => {
       verifyPasskey(),
     );
     const codes = [CODE, CODE];
-    const cards = [target, source];
+    const cards = [target, source, source];
     let s = firstStep;
     let targetTaps = 0;
     for (let guard = 0; s.kind !== "done"; guard += 1) {
@@ -1281,7 +1281,7 @@ describe("multi-card mutation coverage (fake card)", () => {
       verifyPasskey(),
     );
     const codes = [CODE, CODE];
-    const cards = [target, source];
+    const cards = [target, source, source];
     let s = firstStep;
     let targetTaps = 0;
     for (let guard = 0; s.kind !== "done"; guard += 1) {

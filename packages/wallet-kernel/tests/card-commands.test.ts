@@ -266,6 +266,15 @@ describe("cmd encodings", () => {
     expect(bytesToHex(plain(cmd.ed25519Begin([0x8000002c])))).toBe("330000018000002c");
   });
 
+  it("encodes the card's maximum path depth of 7", () => {
+    const secp = Array.from({ length: 7 }, () => 0x8000002c);
+    const ed = Array.from({ length: 7 }, () => 0x8000002c);
+    expect(cmd.publicKey("secp256k1", secp).data[0]).toBe(7);
+    expect(cmd.signEcdsa(h32, secp).data[32]).toBe(7);
+    expect(cmd.signBip340(h32, h32, secp).data[64]).toBe(7);
+    expect(cmd.ed25519Begin(ed).data[0]).toBe(7);
+  });
+
   it("encodes transfer heads and payloads", () => {
     const cert = hex("cc".repeat(97));
     const p65 = hex("dd".repeat(65));
@@ -287,13 +296,46 @@ describe("cmd invalid-input guards", () => {
   const path = [0x8000002c];
 
   it.each([
-    ["empty path", () => cmd.publicKey("secp256k1", [])],
     [
-      "depth 11",
+      "publicKey",
       () =>
         cmd.publicKey(
           "secp256k1",
-          Array.from({ length: 11 }, () => 0),
+          Array.from({ length: 8 }, () => 0),
+        ),
+    ],
+    [
+      "signEcdsa",
+      () =>
+        cmd.signEcdsa(
+          h32,
+          Array.from({ length: 8 }, () => 0),
+        ),
+    ],
+    [
+      "signBip340",
+      () =>
+        cmd.signBip340(
+          h32,
+          h32,
+          Array.from({ length: 8 }, () => 0),
+        ),
+    ],
+    ["ed25519Begin", () => cmd.ed25519Begin(Array.from({ length: 8 }, () => 0x80000000))],
+  ])("depth 8 is invalid-input for %s", (_name, build) => {
+    const error = capture(build);
+    expect(error?.code).toBe("invalid-input");
+    expect(error?.message).toBe("path depth outside 1..7");
+  });
+
+  it.each([
+    ["empty path", () => cmd.publicKey("secp256k1", [])],
+    [
+      "depth 8",
+      () =>
+        cmd.publicKey(
+          "secp256k1",
+          Array.from({ length: 8 }, () => 0),
         ),
     ],
     ["negative index", () => cmd.publicKey("secp256k1", [-1])],

@@ -11,6 +11,12 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ### Breaking changes
 
+- Card wallets target the hardened qntx card applet (`harden4`, qntx/wallet-applet#51): derivation
+  paths sent to the card are bounded to depth 1..7, card tap budgets are re-priced from the applet's
+  §16.6 worst-case timings (including the split Ed25519 begin/update/finish cost model), a
+  card-signed PSBT fits at most 34 ECDSA inputs or 24 BIP-340 inputs in the sign operation's two
+  taps, a multi-card create takes one more source tap, and a card fault-check refusal (`6F00`) ends
+  the operation as `card-fault` without automatic retry. (MIGRATION §55)
 - `@qntx/wallet`: SLIP-39 wallets are a new vault-wallet origin. `VaultWalletInfo` is now a union
   keyed by `origin` (`words` is `20 | 33` and `backup` is `"none" | "shares"` for `slip39`), the
   backup envelope is version 4 — a version-3 envelope is `unsupported`/`older` — and the kernel

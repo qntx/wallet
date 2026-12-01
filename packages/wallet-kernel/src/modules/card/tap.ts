@@ -440,6 +440,13 @@ export async function runTap(
           // committed the failure count before comparing. One attempt is now unaccounted for.
           unaccounted.add(cardIdHex);
         }
+        if (
+          error instanceof CardError &&
+          (error.code === "card-fault" || error.code === "session-broken")
+        ) {
+          // §9.5 step 5 commits the decremented counter before the comparison whose answer faulted.
+          triesNow = (triesNow ?? status.tries) - 1;
+        }
         if (error instanceof CardError && error.code === "wrong-access-code") {
           triesNow = error.remaining;
           return { ok: false, remaining: error.remaining ?? 0 };

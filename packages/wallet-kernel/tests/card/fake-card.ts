@@ -166,6 +166,10 @@ export type FakeKnobs = {
   exportBadSignature?: boolean;
   /** The next persistent write commits and the card loses power before it can respond. */
   dieAfterCommit?: boolean;
+  /** This inner instruction's response record carries 6F00 — the card's own fault check fired. */
+  faultInnerIns?: number;
+  /** This response counter answers a bare outer 6F00 — no response record (§16.2 item 10). */
+  faultOuterAt?: number;
 };
 
 export type FakeCard = {
@@ -926,10 +930,18 @@ export function createFakeCard(opts?: {
       session = undefined;
       return u16(0x6982);
     }
-    const answer = inner(plain[0] ?? 0, plain[1] ?? 0, plain[2] ?? 0, plain.subarray(3));
+    if (knobs.faultOuterAt === ctr) {
+      // §16.2 item 10: the dispatcher gate fails before dispatch — no command state changes.
+      session = undefined;
+      return u16(0x6f00);
+    }
+    let answer = inner(plain[0] ?? 0, plain[1] ?? 0, plain[2] ?? 0, plain.subarray(3));
     if (answer.length === 0) {
       // The command's persistent write was torn.
       return new Uint8Array(0);
+    }
+    if (knobs.faultInnerIns === plain[0]) {
+      answer = sw(0x6f00);
     }
     const failed = answer.length < 2 || !equalBytes(answer.subarray(-2), sw(0x9000));
     const body =

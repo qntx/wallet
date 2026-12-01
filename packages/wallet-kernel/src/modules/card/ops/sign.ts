@@ -77,11 +77,11 @@ const estimateTaps = (prices: ReadonlyArray<number>, waits: number, budget: numb
   for (const price of prices) {
     if (spent === 0) {
       taps += 1;
-      spent = PRICE_OPEN + priceOf("verify") + (taps === 1 ? waits : 0);
+      spent = PRICE_OPEN + priceOf("status") + priceOf("verify") + (taps === 1 ? waits : 0);
     }
     if (spent + price + PLAN_MARGIN_MS > budget) {
       taps += 1;
-      spent = PRICE_OPEN + priceOf("verify");
+      spent = PRICE_OPEN + priceOf("status") + priceOf("verify");
     }
     spent += price;
   }
@@ -122,7 +122,7 @@ export const prepareSign = async (
   }
   const budget = env.planMs;
   const waits = holdDue(header, header.members) ? ACCESS_LIMITS.waits * priceOf("wait") : 0;
-  const base = PRICE_OPEN + priceOf("verify") + waits;
+  const base = PRICE_OPEN + priceOf("status") + priceOf("verify") + waits;
   for (const task of prepared.plan.tasks) {
     if (base + taskPrice(task) + PLAN_MARGIN_MS > budget) {
       throw new KernelError("card-unsupported", "a signing task does not fit one tap");

@@ -18,8 +18,8 @@ import type { TapSession } from "./tap.ts";
 
 /**
  * Estimated card ms of one task's commands — the price of its APDUs, matching the wire the backend
- * sends: a single command for ecdsa/bip340, begin + ceil((64+|M|)/236) chunks for ed25519 (the
- * stream `encode(R)‖encode(A)‖M` of §12.3).
+ * sends: a single command for ecdsa/bip340; begin + (chunks − 1)·update + finish for ed25519,
+ * chunks = ceil((64+|M|)/236) of the stream `encode(R)‖encode(A)‖M` of §12.3.
  */
 // oxlint-disable-next-line typescript/consistent-return -- exhaustive switch, no fall-off
 export const taskPrice = (task: SignTask): number => {
@@ -29,9 +29,12 @@ export const taskPrice = (task: SignTask): number => {
     case "bip340":
       return priceOf("sign-bip340");
     case "ed25519": {
-      // update and finish cost the same; the last chunk is always a finish.
       const chunks = Math.ceil((64 + task.message.length) / 236);
-      return priceOf("ed25519-begin") + chunks * priceOf("ed25519-finish");
+      return (
+        priceOf("ed25519-begin") +
+        (chunks - 1) * priceOf("ed25519-update") +
+        priceOf("ed25519-finish")
+      );
     }
   }
 };
