@@ -116,7 +116,7 @@ describe.runIf(RUN)("anvil e2e: eip7702 delegation", () => {
   };
 
   it("upgrade → batch on the delegated account → revoke → code empty", async () => {
-    const { proc, url, client } = await start(18560);
+    const { proc, url, client } = await start(18590);
     const adapter = new EvmChainAdapter();
     try {
       // (a) upgrade: one eip7702 self-tx installs the designator
@@ -198,7 +198,7 @@ describe.runIf(RUN)("anvil e2e: eip7702 delegation", () => {
   }, 60_000);
 
   it("a batch on a non-delegated account upgrades and executes in one tx", async () => {
-    const { proc, url, client } = await start(18561);
+    const { proc, url, client } = await start(18591);
     const adapter = new EvmChainAdapter();
     try {
       // (d) batch on a non-delegated account: one eip7702 upgrades and executes
@@ -232,11 +232,11 @@ describe.runIf(RUN)("anvil e2e: eip7702 delegation", () => {
   }, 60_000);
 
   it("a foreign designator is 'other'; a tampered delegator fails verification", async () => {
-    const { proc, client } = await start(18562);
+    const { proc, client } = await start(18592);
     const adapter = new EvmChainAdapter();
     try {
       // (e) a designator for another contract is not ours
-      await rpc(`http://127.0.0.1:18562`, "anvil_setCode", [
+      await rpc(`http://127.0.0.1:18592`, "anvil_setCode", [
         account.address,
         `0xef0100${RECIPIENT.slice(2)}`,
       ]);
@@ -245,7 +245,7 @@ describe.runIf(RUN)("anvil e2e: eip7702 delegation", () => {
         address: checksumEvmAddress(RECIPIENT),
       });
       // (f) altered delegator code fails the registry-hash check
-      await rpc(`http://127.0.0.1:18562`, "anvil_setCode", [DELEGATOR, "0xdeadbeef"]);
+      await rpc(`http://127.0.0.1:18592`, "anvil_setCode", [DELEGATOR, "0xdeadbeef"]);
       await expect(adapter.delegatorVerified(client, CODE_HASH)).resolves.toBe(false);
     } finally {
       proc.kill();

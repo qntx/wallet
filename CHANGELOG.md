@@ -222,6 +222,9 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ### Fixed
 
+- `@qntx/wallet-engine`: an EVM native `"max"` send's speed-up now lowers the signed value so
+  value, gas at the bumped cap and the L1 data bound stay inside what the original committed;
+  impossible replacements are refused at prepare time instead of after signing (#520).
 - `@qntx/wallet-engine`: a backup head this build cannot restore is no longer reported as synced:
   an older or malformed own head is replaced with a current-version envelope on the first sync,
   while a newer head is left intact and reported `unsupported` (#519).

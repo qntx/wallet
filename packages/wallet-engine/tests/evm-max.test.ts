@@ -3,8 +3,10 @@ import { numberToHex, toFunctionSelector } from "viem";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { Wallet } from "@qntx/wallet";
+import { decodeEvm } from "@qntx/wallet-chains/evm";
 import type { chains } from "@qntx/wallet/chains";
 
+import { chainPrompt } from "../../wallet-kernel/src/modules/chains/prompt.ts";
 import { NetworkController } from "../src/networks/controller.ts";
 import { createMemoryEngineStore } from "../src/store/memory.ts";
 import { TransactionController } from "../src/transactions/controller.ts";
@@ -181,7 +183,7 @@ const world = (options: { gateway?: boolean } = {}) => {
     await ctl.init();
     return ctl;
   };
-  return { primary, independent, signed, boot };
+  return { primary, independent, backing, signed, boot };
 };
 
 const signedTx = (requests: ReadonlyArray<Parameters<typeof fakeSignedEvm>[0]>, n = 0) => {
@@ -375,5 +377,320 @@ describe("EVM max sends", () => {
     w.primary.tokenBalance = 400n;
     await expect(prepared.maxChanged?.()).resolves.toBe(true);
     prepared.release();
+  });
+
+  it("a native max speed-up lowers the value to what the original committed", async () => {
+    const w = world();
+    w.primary.balance = 1_000_000n;
+    const ctl = await w.boot();
+    const prepared = await ctl.prepareSend(
+      maxParams(ETHEREUM, { maxFeePerGas: 8n, maxPriorityFeePerGas: 2n }),
+      "req-1",
+    );
+    const original = await prepared.submit(VERIFY, () => undefined);
+
+    const replacement = await ctl.prepareReplacement(
+      {
+        method: "speed-up",
+        txId: original.id,
+        fee: { maxFeePerGas: 16n, maxPriorityFeePerGas: 3n },
+      },
+      "req-2",
+    );
+    await replacement.submit(VERIFY, () => undefined);
+
+    const tx = eip1559Of(w.signed, 1);
+    expect(BigInt(tx.maxFeePerGas ?? "0x0")).toBe(16n);
+    expect(BigInt(tx.value ?? "0x0")).toBe(1_000_000n - 25_200n * 16n);
+  });
+
+  it("a tiered speed-up signs committed minus gas times the new cap", async () => {
+    const w = world();
+    w.primary.balance = 1_000_000n;
+    const ctl = await w.boot();
+    const prepared = await ctl.prepareSend(
+      maxParams(ETHEREUM, { maxFeePerGas: 8n, maxPriorityFeePerGas: 2n }),
+      "req-1",
+    );
+    const original = await prepared.submit(VERIFY, () => undefined);
+
+    const replacement = await ctl.prepareReplacement(
+      { method: "speed-up", txId: original.id },
+      "req-2",
+    );
+    await replacement.submit(VERIFY, () => undefined);
+
+    const first = eip1559Of(w.signed, 0);
+    const tx = eip1559Of(w.signed, 1);
+    const gas = BigInt(first.gas ?? "0x0");
+    const committed = BigInt(first.value ?? "0x0") + gas * 8n;
+    expect(BigInt(tx.value ?? "0x0")).toBe(committed - gas * BigInt(tx.maxFeePerGas ?? "0x0"));
+    expect(BigInt(tx.value ?? "0x0")).toBeLessThan(BigInt(first.value ?? "0x0"));
+  });
+
+  it("an op-stack max speed-up keeps value, gas and the L1 bound inside the commitment", async () => {
+    const w = world();
+    w.primary.balance = 1_000_000n;
+    w.primary.l1 = 1000n;
+    const ctl = await w.boot();
+    const prepared = await ctl.prepareSend(
+      maxParams(BASE, { maxFeePerGas: 8n, maxPriorityFeePerGas: 2n }),
+      "req-1",
+    );
+    const original = await prepared.submit(VERIFY, () => undefined);
+    const oldL1 = BigInt(original.intent?.fee?.l1Data?.amount ?? "0");
+    expect(oldL1).toBeGreaterThan(0n);
+
+    w.primary.l1 = 3000n;
+    const replacement = await ctl.prepareReplacement(
+      {
+        method: "speed-up",
+        txId: original.id,
+        fee: { maxFeePerGas: 16n, maxPriorityFeePerGas: 3n },
+      },
+      "req-2",
+    );
+    await replacement.submit(VERIFY, () => undefined);
+
+    const first = eip1559Of(w.signed, 0);
+    const tx = eip1559Of(w.signed, 1);
+    const gas = BigInt(first.gas ?? "0x0");
+    const committed = BigInt(first.value ?? "0x0") + gas * 8n + oldL1;
+    const newL1 = BigInt(replacement.intent.fee?.l1Data?.amount ?? "0");
+    expect(newL1).toBeGreaterThan(oldL1);
+    expect(BigInt(tx.value ?? "0x0") + gas * 16n + newL1).toBeLessThanOrEqual(committed);
+  });
+
+  it("a balance below the original commitment becomes the speed-up budget", async () => {
+    const w = world();
+    w.primary.balance = 1_000_000n;
+    const ctl = await w.boot();
+    const prepared = await ctl.prepareSend(
+      maxParams(ETHEREUM, { maxFeePerGas: 8n, maxPriorityFeePerGas: 2n }),
+      "req-1",
+    );
+    const original = await prepared.submit(VERIFY, () => undefined);
+
+    w.primary.balance = 700_000n;
+    const replacement = await ctl.prepareReplacement(
+      {
+        method: "speed-up",
+        txId: original.id,
+        fee: { maxFeePerGas: 16n, maxPriorityFeePerGas: 3n },
+      },
+      "req-2",
+    );
+    await replacement.submit(VERIFY, () => undefined);
+
+    const tx = eip1559Of(w.signed, 1);
+    expect(BigInt(tx.value ?? "0x0")).toBe(700_000n - 25_200n * 16n);
+  });
+
+  it("the speed-up budget is the lower endpoint balance", async () => {
+    const w = world({ gateway: true });
+    w.primary.balance = 1_000_000n;
+    w.independent.balance = 1_000_000n;
+    const ctl = await w.boot();
+    const prepared = await ctl.prepareSend(
+      maxParams(ETHEREUM, { maxFeePerGas: 8n, maxPriorityFeePerGas: 2n }),
+      "req-1",
+    );
+    const original = await prepared.submit(VERIFY, () => undefined);
+
+    w.primary.balance = 900_000n;
+    w.independent.balance = 700_000n;
+    const replacement = await ctl.prepareReplacement(
+      {
+        method: "speed-up",
+        txId: original.id,
+        fee: { maxFeePerGas: 16n, maxPriorityFeePerGas: 3n },
+      },
+      "req-2",
+    );
+    await replacement.submit(VERIFY, () => undefined);
+
+    const tx = eip1559Of(w.signed, 1);
+    expect(BigInt(tx.value ?? "0x0")).toBe(700_000n - 25_200n * 16n);
+  });
+
+  it("refuses a max speed-up whose fee consumes the commitment before any signing", async () => {
+    const w = world();
+    w.primary.balance = 1_000_000n;
+    const ctl = await w.boot();
+    const prepared = await ctl.prepareSend(
+      maxParams(ETHEREUM, { maxFeePerGas: 8n, maxPriorityFeePerGas: 2n }),
+      "req-1",
+    );
+    const original = await prepared.submit(VERIFY, () => undefined);
+    const signedBefore = w.signed.length;
+
+    await expect(
+      ctl.prepareReplacement(
+        {
+          method: "speed-up",
+          txId: original.id,
+          fee: { maxFeePerGas: 100n, maxPriorityFeePerGas: 3n },
+        },
+        "req-2",
+      ),
+    ).rejects.toMatchObject({ code: "invalid-request" });
+    expect(w.signed).toHaveLength(signedBefore);
+  });
+
+  it("a second speed-up of a max send lowers the value again", async () => {
+    const w = world();
+    w.primary.balance = 1_000_000n;
+    const ctl = await w.boot();
+    const prepared = await ctl.prepareSend(
+      maxParams(ETHEREUM, { maxFeePerGas: 8n, maxPriorityFeePerGas: 2n }),
+      "req-1",
+    );
+    const original = await prepared.submit(VERIFY, () => undefined);
+    const firstReplace = await ctl.prepareReplacement(
+      {
+        method: "speed-up",
+        txId: original.id,
+        fee: { maxFeePerGas: 16n, maxPriorityFeePerGas: 3n },
+      },
+      "req-2",
+    );
+    const first = await firstReplace.submit(VERIFY, () => undefined);
+    expect(first.evm?.max).toBe(true);
+
+    const secondReplace = await ctl.prepareReplacement(
+      {
+        method: "speed-up",
+        txId: first.id,
+        fee: { maxFeePerGas: 32n, maxPriorityFeePerGas: 4n },
+      },
+      "req-3",
+    );
+    await secondReplace.submit(VERIFY, () => undefined);
+
+    const tx = eip1559Of(w.signed, 2);
+    expect(BigInt(tx.value ?? "0x0")).toBe(1_000_000n - 25_200n * 32n);
+  });
+
+  it("marks native max records, keeps replacements max, and drops a malformed max flag", async () => {
+    const w = world();
+    w.primary.balance = 1_000_000n;
+    const ctl = await w.boot();
+    const prepared = await ctl.prepareSend(
+      maxParams(ETHEREUM, { maxFeePerGas: 8n, maxPriorityFeePerGas: 2n }),
+      "req-1",
+    );
+    const original = await prepared.submit(VERIFY, () => undefined);
+    expect(original.evm?.max).toBe(true);
+
+    const rows = w.backing.collections.get("transactions");
+    const raw = rows?.get(original.id);
+    if (raw === undefined || rows === undefined) {
+      throw new Error("missing persisted transaction");
+    }
+    const row = JSON.parse(new TextDecoder().decode(raw)) as { evm: { max: unknown } };
+    row.evm.max = false;
+    rows.set(original.id, new TextEncoder().encode(JSON.stringify(row)));
+
+    const reloaded = await w.boot();
+    expect(reloaded.getState().txs[original.id]?.evm).toBeUndefined();
+  });
+
+  it("a token max speed-up keeps the token amount and carries no max record", async () => {
+    const w = world();
+    w.primary.tokenBalance = 123_456n;
+    const ctl = await w.boot();
+    const prepared = await ctl.prepareSend(maxParams(ETHEREUM, "normal", TOKEN), "req-1");
+    const original = await prepared.submit(VERIFY, () => undefined);
+    expect(original.evm?.max).toBeUndefined();
+
+    const replacement = await ctl.prepareReplacement(
+      {
+        method: "speed-up",
+        txId: original.id,
+        fee: { maxFeePerGas: 16n, maxPriorityFeePerGas: 3n },
+      },
+      "req-2",
+    );
+    const bumped = await replacement.submit(VERIFY, () => undefined);
+
+    const first = eip1559Of(w.signed, 0);
+    const tx = eip1559Of(w.signed, 1);
+    expect(tx.data).toBe(first.data);
+    expect(BigInt(tx.value ?? "0x0")).toBe(0n);
+    expect(bumped.evm?.max).toBeUndefined();
+  });
+
+  it("cancelling a native max stays a zero-value self-transfer with no max record", async () => {
+    const w = world();
+    w.primary.balance = 1_000_000n;
+    const ctl = await w.boot();
+    const prepared = await ctl.prepareSend(
+      maxParams(ETHEREUM, { maxFeePerGas: 8n, maxPriorityFeePerGas: 2n }),
+      "req-1",
+    );
+    const original = await prepared.submit(VERIFY, () => undefined);
+
+    const replacement = await ctl.prepareReplacement(
+      { method: "cancel", txId: original.id },
+      "req-2",
+    );
+    const cancelled = await replacement.submit(VERIFY, () => undefined);
+
+    const tx = eip1559Of(w.signed, 1);
+    expect(tx.to).toBe(ADDR);
+    expect(BigInt(tx.value ?? "0x0")).toBe(0n);
+    expect(tx.data).toBe("0x");
+    expect(cancelled.evm?.max).toBeUndefined();
+  });
+
+  it("a max speed-up's maxChanged follows the balance against the fixed commitment", async () => {
+    const w = world();
+    w.primary.balance = 1_000_000n;
+    const ctl = await w.boot();
+    const prepared = await ctl.prepareSend(
+      maxParams(ETHEREUM, { maxFeePerGas: 8n, maxPriorityFeePerGas: 2n }),
+      "req-1",
+    );
+    const original = await prepared.submit(VERIFY, () => undefined);
+    const replacement = await ctl.prepareReplacement(
+      {
+        method: "speed-up",
+        txId: original.id,
+        fee: { maxFeePerGas: 16n, maxPriorityFeePerGas: 3n },
+      },
+      "req-2",
+    );
+    await expect(replacement.maxChanged?.()).resolves.toBe(false);
+    w.primary.balance = 999_999n;
+    await expect(replacement.maxChanged?.()).resolves.toBe(true);
+    replacement.release();
+  });
+
+  it("the kernel prompt shows the reduced speed-up amount", async () => {
+    const w = world();
+    w.primary.balance = 1_000_000n;
+    const ctl = await w.boot();
+    const prepared = await ctl.prepareSend(
+      maxParams(ETHEREUM, { maxFeePerGas: 8n, maxPriorityFeePerGas: 2n }),
+      "req-1",
+    );
+    const original = await prepared.submit(VERIFY, () => undefined);
+    const replacement = await ctl.prepareReplacement(
+      {
+        method: "speed-up",
+        txId: original.id,
+        fee: { maxFeePerGas: 16n, maxPriorityFeePerGas: 3n },
+      },
+      "req-2",
+    );
+    await replacement.submit(VERIFY, () => undefined);
+
+    const [, request] = w.signed;
+    if (request === undefined) {
+      throw new Error("missing replacement sign request");
+    }
+    const prompt = chainPrompt("en", decodeEvm(request, ADDR));
+    expect(prompt.description).toContain("0.0000000000005968 ETH");
+    expect(prompt.description).not.toContain("0.0000000000007984 ETH");
   });
 });
