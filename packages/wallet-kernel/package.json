@@ -54,7 +54,7 @@
     "tiny-secp256k1": "2.2.5",
     "typescript": "7.0.2",
     "viem": "2.57.12",
-    "vite-plus": "1.4.0"
+    "vite-plus": "1.8.0"
   },
   "engines": {
     "node": ">=20.19.0"

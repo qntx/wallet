@@ -1,7 +1,7 @@
 /**
  * `checkViteAliases` keeps every `vite` alias/override of `@voidzero-dev/vite-plus-core` aligned
- * with the manifest's own `vite-plus` version — the drift this guard rejects is what broke CI on
- * the vite-plus 1.4.0 dependabot bump.
+ * with the `vite` dependency of the vite-plus version resolved in bun.lock. Since vite-plus 1.7.0
+ * the core package version is independent of the vite-plus version.
  */
 import { describe, expect, it } from "vite-plus/test";
 
@@ -12,40 +12,80 @@ const manifest = (pkg: unknown): { path: string; pkg: unknown } => ({
   pkg,
 });
 
+const viteLock = {
+  packages: {
+    "vite-plus": [
+      "vite-plus@1.8.0",
+      "",
+      { dependencies: { vite: "npm:@voidzero-dev/vite-plus-core@8.3.8001" } },
+      "sha512-test",
+    ],
+  },
+};
+
 describe("checkViteAliases", () => {
-  it("passes when the alias matches vite-plus", () => {
-    const errors = checkViteAliases([
-      manifest({
-        dependencies: { vite: "npm:@voidzero-dev/vite-plus-core@1.4.0" },
-        devDependencies: { "vite-plus": "1.4.0" },
-        overrides: { vite: "npm:@voidzero-dev/vite-plus-core@1.4.0" },
-      }),
-    ]);
+  it("passes when the pins and aliases match the lockfile", () => {
+    const errors = checkViteAliases(
+      [
+        manifest({
+          dependencies: { vite: "npm:@voidzero-dev/vite-plus-core@8.3.8001" },
+          devDependencies: { "vite-plus": "1.8.0" },
+          overrides: { vite: "npm:@voidzero-dev/vite-plus-core@8.3.8001" },
+        }),
+      ],
+      viteLock,
+    );
     expect(errors).toStrictEqual([]);
   });
 
-  const stale = "npm:@voidzero-dev/vite-plus-core@1.3.0";
-  const devDeps = { "vite-plus": "1.4.0" };
+  const stale = "npm:@voidzero-dev/vite-plus-core@1.4.0";
+  const devDeps = { "vite-plus": "1.8.0" };
 
   it.each([
     ["dependencies", { dependencies: { vite: stale }, devDependencies: devDeps }],
     ["devDependencies", { devDependencies: { ...devDeps, vite: stale } }],
     ["overrides", { overrides: { vite: stale }, devDependencies: devDeps }],
   ] as const)("fails on %s drift", (section, pkg) => {
-    const errors = checkViteAliases([manifest(pkg)]);
+    const errors = checkViteAliases([manifest(pkg)], viteLock);
     expect(errors).toHaveLength(1);
     expect(errors[0]).toContain(`${section}["vite"]`);
-    expect(errors[0]).toContain("expected 1.4.0");
+    expect(errors[0]).toContain(
+      "expected npm:@voidzero-dev/vite-plus-core@8.3.8001, the vite dependency of vite-plus 1.8.0",
+    );
+  });
+
+  it("fails when the vite-plus pin differs from the lockfile resolution", () => {
+    const errors = checkViteAliases(
+      [manifest({ devDependencies: { "vite-plus": "1.7.0" } })],
+      viteLock,
+    );
+    expect(errors).toStrictEqual([
+      'package.json: devDependencies["vite-plus"] is 1.7.0, bun.lock resolves 1.8.0',
+    ]);
+  });
+
+  it("reports one error when the lockfile has no resolved vite dependency", () => {
+    expect(checkViteAliases([manifest({ devDependencies: devDeps })], {})).toStrictEqual([
+      'bun.lock: packages["vite-plus"] has no resolved vite dependency',
+    ]);
+    expect(
+      checkViteAliases([manifest({ devDependencies: devDeps })], {
+        packages: { "vite-plus": ["vite-plus@1.8.0", "", {}, "sha512-test"] },
+      }),
+    ).toStrictEqual(['bun.lock: packages["vite-plus"] has no resolved vite dependency']);
   });
 
   it("ignores manifests without vite-plus and non-alias vite specs", () => {
-    const errors = checkViteAliases([
-      manifest({ dependencies: { vite: "npm:@voidzero-dev/vite-plus-core@9.9.9" } }),
-      manifest({
-        dependencies: { vite: "^7.0.0" },
-        devDependencies: { "vite-plus": "1.4.0" },
-      }),
-    ]);
+    const errors = checkViteAliases(
+      [
+        manifest({ dependencies: { vite: "npm:@voidzero-dev/vite-plus-core@9.9.9" } }),
+        manifest({
+          dependencies: { vite: "^7.0.0" },
+          devDependencies: { "vite-plus": "1.8.0" },
+        }),
+      ],
+      viteLock,
+    );
     expect(errors).toStrictEqual([]);
   });
 });
@@ -57,7 +97,7 @@ describe("checkExactDeps", () => {
         dependencies: {
           exact: "2.4.0",
           prerelease: "1.0.0-rc.1",
-          alias: "npm:@voidzero-dev/vite-plus-core@1.4.0",
+          alias: "npm:@voidzero-dev/vite-plus-core@8.3.8001",
           ws: "workspace:*",
           cat: "catalog:tools",
           file: "file:../x",
