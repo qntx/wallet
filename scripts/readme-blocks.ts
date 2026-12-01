@@ -2,8 +2,8 @@
 /**
  * README fenced-block typecheck — runs in `bun run typecheck`:
  *
- * Every `ts / `typescript / ```tsx fenced block in README.md, MIGRATION.md and every
- * packages/​_​/README.md and apps/​_​/README.md is extracted into `tests/readme-blocks/` (a
+ * Every `ts`, `typescript` and `tsx` fenced block in README.md, MIGRATION.md and every
+ * packages/<name>/README.md and apps/<name>/README.md is extracted into `tests/readme-blocks/` (a
  * gitignored generated dir, `*.ts`/`*.tsx` entries only) and compiled by `tsc --noEmit -p
  * tests/readme-blocks`. A block that is not meant to compile is re-fenced as `text`/`sh`/`json` in
  * the document rather than skipped.
