@@ -25,6 +25,7 @@ import type { EngineStore } from "../store/port.ts";
 import type { AcrossBridgeQuote } from "../swaps/bridge.ts";
 import type { JupiterSwapQuote, ZeroExSwapQuote } from "../swaps/index.ts";
 import type { JupiterFeeConfig } from "../swaps/jupiter.ts";
+import type { ZeroExFeeConfig } from "../swaps/zerox.ts";
 
 /* The engine's sign widens the wallet API with the hardware acknowledgement: routes pass it once
    the `bitcoin-unconfirmed-output` danger finding was acknowledged at approve. Software wallets
@@ -624,6 +625,8 @@ export type Options = {
   readonly isWalletIncomplete?: (walletId: string) => boolean;
   /** The host's configured Jupiter platform fee — `solana-swap` binds the quote to it. */
   readonly jupiterFee?: JupiterFeeConfig;
+  /** The host's configured 0x integrator fee — `evm-swap` binds the quote and calldata to it. */
+  readonly zeroxFee?: ZeroExFeeConfig;
 };
 
 export type RouteContext = {

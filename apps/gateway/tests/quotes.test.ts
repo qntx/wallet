@@ -65,21 +65,54 @@ describe("GET /v1/quotes/swap", () => {
     expect(call?.url).not.toContain("recipient=");
   });
 
-  it("forwards the integrator fee params only when configured", async () => {
+  it("forwards the integrator fee params verbatim when the query carries them", async () => {
     const upstream = fakeFetch({
       [`${API}/swap/allowance-holder/quote`]: () => Response.json(filled()),
     });
-    const app = gateway({
-      fetch: upstream.fetch,
-      zeroEx: {
-        apiKey: "k",
-        fee: { recipient: "0x00000000000000000000000000000000000000f1", bps: 25 },
+    const app = gateway({ fetch: upstream.fetch, zeroEx: { apiKey: "k" } });
+    const recipient = "0x00000000000000000000000000000000000000f1";
+    const res = await app.request(
+      `${swapQuote.path}?${QUERY}&swapFeeBps=25&swapFeeRecipient=${recipient}`,
+      {
+        headers: headers(),
       },
+    );
+    expect(res.status).toBe(200);
+    const [call] = upstream.callsTo(`${API}/swap/allowance-holder/quote`);
+    expect(call?.url).toContain("swapFeeBps=25");
+    expect(call?.url).toContain(`swapFeeRecipient=${recipient}`);
+  });
+
+  it("sends no fee params without the query keys", async () => {
+    const upstream = fakeFetch({
+      [`${API}/swap/allowance-holder/quote`]: () => Response.json(filled()),
     });
+    const app = gateway({ fetch: upstream.fetch, zeroEx: { apiKey: "k" } });
     await app.request(`${swapQuote.path}?${QUERY}`, { headers: headers() });
     const [call] = upstream.callsTo(`${API}/swap/allowance-holder/quote`);
-    expect(call?.url).toContain("swapFeeRecipient=0x00000000000000000000000000000000000000f1");
-    expect(call?.url).toContain("swapFeeBps=25");
+    expect(call?.url).not.toContain("swapFee");
+  });
+
+  it.each([
+    ["swapFeeBps alone", "&swapFeeBps=25"],
+    ["swapFeeRecipient alone", "&swapFeeRecipient=0x00000000000000000000000000000000000000f1"],
+    ["a zero bps", "&swapFeeBps=0&swapFeeRecipient=0x00000000000000000000000000000000000000f1"],
+    [
+      "a bps over the cap",
+      "&swapFeeBps=1001&swapFeeRecipient=0x00000000000000000000000000000000000000f1",
+    ],
+    [
+      "a fractional bps",
+      "&swapFeeBps=1.5&swapFeeRecipient=0x00000000000000000000000000000000000000f1",
+    ],
+    ["a bad recipient", "&swapFeeBps=25&swapFeeRecipient=0x123"],
+  ])("rejects %s with 400", async (_name, extra) => {
+    const upstream = fakeFetch({
+      [`${API}/swap/allowance-holder/quote`]: () => Response.json(filled()),
+    });
+    const app = gateway({ fetch: upstream.fetch, zeroEx: { apiKey: "k" } });
+    const res = await app.request(`${swapQuote.path}?${QUERY}${extra}`, { headers: headers() });
+    expect(res.status).toBe(400);
   });
 
   it("maps liquidityAvailable:false to { liquidity: false }", async () => {
@@ -144,42 +177,9 @@ describe("GET /v1/quotes/swap", () => {
 });
 
 describe("zeroExConfig", () => {
-  it("is undefined without a key, key-only without fee bindings, and pairs a valid fee", () => {
+  it("is undefined without a key and key-only otherwise", () => {
     expect(zeroExConfig({})).toBeUndefined();
     expect(zeroExConfig({ ZEROX_API_KEY: "k" })).toStrictEqual({ apiKey: "k" });
-    expect(
-      zeroExConfig({
-        ZEROX_API_KEY: "k",
-        ZEROX_FEE_RECIPIENT: "0x00000000000000000000000000000000000000f1",
-        ZEROX_FEE_BPS: "25",
-      }),
-    ).toStrictEqual({
-      apiKey: "k",
-      fee: { recipient: "0x00000000000000000000000000000000000000f1", bps: 25 },
-    });
-  });
-
-  it.each([
-    { ZEROX_API_KEY: "k", ZEROX_FEE_RECIPIENT: "0x123", ZEROX_FEE_BPS: "25" },
-    { ZEROX_API_KEY: "k", ZEROX_FEE_RECIPIENT: "0x00000000000000000000000000000000000000f1" },
-    {
-      ZEROX_API_KEY: "k",
-      ZEROX_FEE_RECIPIENT: "0x00000000000000000000000000000000000000f1",
-      ZEROX_FEE_BPS: "0",
-    },
-    {
-      ZEROX_API_KEY: "k",
-      ZEROX_FEE_RECIPIENT: "0x00000000000000000000000000000000000000f1",
-      ZEROX_FEE_BPS: "1001",
-    },
-    {
-      ZEROX_API_KEY: "k",
-      ZEROX_FEE_RECIPIENT: "0x00000000000000000000000000000000000000f1",
-      ZEROX_FEE_BPS: "1.5",
-    },
-    { ZEROX_API_KEY: "k", ZEROX_FEE_BPS: "25" },
-  ])("rejects %o", (env) => {
-    expect(() => zeroExConfig(env)).toThrow("ZEROX_FEE");
   });
 });
 

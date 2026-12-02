@@ -630,6 +630,9 @@ export const MAX_PRICE_ASSETS = 100;
 export const MAX_PRICE_HISTORY_POINTS = 1000;
 
 // @public
+export const MAX_ZEROX_FEE_BPS = 1000;
+
+// @public
 export const NATIVE_SLIP44: Readonly<Record<string, number>>;
 
 // @public
@@ -1939,6 +1942,8 @@ export const swapQuote: Endpoint<z$1.ZodMiniObject<{
     sellAmount: z$1.ZodMiniString<string>;
     taker: z$1.ZodMiniString<string>;
     slippageBps: z$1.ZodMiniNumber<unknown>;
+    swapFeeBps: z$1.ZodMiniOptional<z$1.ZodMiniNumber<unknown>>;
+    swapFeeRecipient: z$1.ZodMiniOptional<z$1.ZodMiniString<string>>;
 }, z$1.core.$strip>, z$1.ZodMiniUnion<readonly [z$1.ZodMiniObject<{
     liquidity: z$1.ZodMiniLiteral<true>;
     provider: z$1.ZodMiniLiteral<"0x">;
@@ -1980,6 +1985,8 @@ export const swapQuoteRequest: z$1.ZodMiniObject<{
     sellAmount: z$1.ZodMiniString<string>;
     taker: z$1.ZodMiniString<string>;
     slippageBps: z$1.ZodMiniNumber<unknown>;
+    swapFeeBps: z$1.ZodMiniOptional<z$1.ZodMiniNumber<unknown>>;
+    swapFeeRecipient: z$1.ZodMiniOptional<z$1.ZodMiniString<string>>;
 }, z$1.core.$strip>;
 
 // @public (undocumented)

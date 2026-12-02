@@ -2,15 +2,39 @@
  * Gateway quotes are bound to the request: tokens, amounts, destination and the slippage /
  * relay-fee floor are checked before a quote is trusted.
  */
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
+import {
+  decodeAbiParameters,
+  decodeFunctionData,
+  encodeAbiParameters,
+  encodeFunctionData,
+} from "viem";
 import { describe, expect, it } from "vite-plus/test";
 
 import { ChainError } from "@qntx/wallet-chains";
 import { EVM_NATIVE_ASSET } from "@qntx/wallet-chains/evm";
 import { SOLANA_NATIVE_ASSET, WSOL_MINT, associatedTokenAddress } from "@qntx/wallet-chains/solana";
 
-import { ZEROX_NATIVE_TOKEN } from "../src/gateway/contract/quotes.ts";
 import { fetchBridgeQuote, fetchJupiterQuote, fetchSwapQuote } from "../src/swaps/quote.ts";
 import type { AccountRef } from "../src/transactions/route.ts";
+
+type ZeroExFixture = {
+  readonly sellToken: string;
+  readonly buyToken: string;
+  readonly sellAmount: string;
+  readonly buyAmount: string;
+  readonly minBuyAmount: string;
+  readonly transaction: { readonly to: string; readonly data: string; readonly value: string };
+  readonly fees: {
+    readonly integrator: { readonly token: string; readonly amount: string } | null;
+    readonly zeroEx: { readonly token: string; readonly amount: string } | null;
+  };
+};
+
+const loadFixture = (name: string): ZeroExFixture =>
+  JSON.parse(readFileSync(resolve(import.meta.dirname, `fixtures/${name}`), "utf8")) as never;
 
 const JUPITER_PROGRAM = "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4";
 const TOKEN_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
@@ -76,7 +100,11 @@ const ACCOUNT: AccountRef = {
   template: "evm.bip44",
 };
 
-const deps = (body: unknown, calls?: { n: number }) => ({
+const deps = (
+  body: unknown,
+  calls?: { n: number },
+  zeroxFee?: { bps: number; recipient: string },
+) => ({
   fetch: (async () => {
     await Promise.resolve();
     if (calls !== undefined) {
@@ -100,30 +128,32 @@ const deps = (body: unknown, calls?: { n: number }) => ({
     },
   },
   jupiterFee: undefined,
+  zeroxFee,
 });
 
+/* zerox-quote-collector.json — a gateway response reconstructed around the real calldata of
+   vectors/chains/evm-zerox-fee.json's "0x fee only" vector: no integrator payout, so it exercises
+   the plain binding with no fee configuration. */
+const collectorFixture = loadFixture("zerox-quote-collector.json");
+const sellFixture = loadFixture("zerox-quote-sell.json");
+const buyFixture = loadFixture("zerox-quote-buy.json");
+const nativeBuyFixture = loadFixture("zerox-quote-native-buy.json");
+
 const zeroXBody = (over: Record<string, unknown> = {}) => ({
-  liquidity: true,
-  provider: "0x",
-  sellToken: SELL,
-  buyToken: BUY,
-  sellAmount: "1000000",
-  buyAmount: "2000000",
-  minBuyAmount: "1990000",
-  allowanceTarget: null,
-  transaction: { to: BUY, data: "0x", value: "0", gas: null },
-  fees: { integrator: null, zeroEx: null },
-  blockNumber: "1",
+  ...structuredClone(collectorFixture),
   ...over,
 });
+
+const COLLECTOR_SELL = collectorFixture.sellToken;
+const COLLECTOR_BUY = collectorFixture.buyToken;
 
 const swapParams = {
   account: ACCOUNT,
   network: "eip155:1",
-  sell: SELL,
-  buy: BUY,
-  amount: 1_000_000n,
-  slippageBps: 50,
+  sell: COLLECTOR_SELL,
+  buy: COLLECTOR_BUY,
+  amount: BigInt(collectorFixture.sellAmount),
+  slippageBps: 100,
 };
 
 const jupiterBody = (over: Record<string, unknown> = {}) => {
@@ -190,34 +220,426 @@ describe("0x quote binding", () => {
   it("accepts a quote matching the request", async () => {
     const q = await fetchSwapQuote(deps(zeroXBody()), swapParams);
     expect(q?.provider).toBe("0x");
-    expect(q?.sellAmount).toBe(1_000_000n);
-    expect(q?.minBuyAmount).toBe(1_990_000n);
+    expect(q?.sellAmount).toBe(BigInt(collectorFixture.sellAmount));
+    expect(q?.minBuyAmount).toBe(BigInt(collectorFixture.minBuyAmount));
   });
 
   it.each([
     ["sell token", { sellToken: WRONG }],
     ["buy token", { buyToken: WRONG }],
-    ["sell amount", { sellAmount: "1000001" }],
-    ["minimum", { minBuyAmount: "1989999" }],
+    ["sell amount", { sellAmount: "107000000000000000001" }],
+    ["minimum", { minBuyAmount: "1" }],
   ])("rejects a quote whose %s differs", async (_what, over) => {
     await expect(fetchSwapQuote(deps(zeroXBody(over)), swapParams)).rejects.toThrow(ChainError);
   });
 
   it("accepts a minimum exactly at the slippage floor", async () => {
-    const q = await fetchSwapQuote(deps(zeroXBody({ minBuyAmount: "1990000" })), swapParams);
+    const buyAmount = BigInt(collectorFixture.buyAmount);
+    const floor = (buyAmount * 9900n) / 10_000n;
+    const q = await fetchSwapQuote(
+      deps(zeroXBody({ minBuyAmount: floor.toString(10) })),
+      swapParams,
+    );
     expect(q).toBeDefined();
   });
 
   it("maps the native sentinel back to the native asset id", async () => {
-    const q = await fetchSwapQuote(deps(zeroXBody({ sellToken: ZEROX_NATIVE_TOKEN })), {
-      ...swapParams,
-      sell: EVM_NATIVE_ASSET,
-    });
+    /* The buy fixture is a native sell: sellToken is the sentinel, value is the sell amount. */
+    const q = await fetchSwapQuote(
+      deps(structuredClone(buyFixture), undefined, {
+        bps: 95,
+        recipient: "0x5aafc1f252d544f744d17a4e734afd6efc47ede4",
+      }),
+      {
+        ...swapParams,
+        sell: EVM_NATIVE_ASSET,
+        buy: buyFixture.buyToken,
+        amount: BigInt(buyFixture.sellAmount),
+      },
+    );
     expect(q?.sell).toBe(EVM_NATIVE_ASSET);
   });
 
   it("returns undefined when the route has no liquidity", async () => {
     await expect(fetchSwapQuote(deps({ liquidity: false }), swapParams)).resolves.toBeUndefined();
+  });
+});
+
+/* ---------------------------------------------------------------------------
+ * 0x integrator fee: quote-time binding against real re-encoded calldata.
+ * ------------------------------------------------------------------------ */
+
+const EXEC_ABI = [
+  {
+    type: "function",
+    name: "exec",
+    stateMutability: "payable",
+    inputs: [
+      { name: "operator", type: "address" },
+      { name: "token", type: "address" },
+      { name: "amount", type: "uint256" },
+      { name: "target", type: "address" },
+      { name: "data", type: "bytes" },
+    ],
+    outputs: [],
+  },
+] as const;
+const EXECUTE_ABI = [
+  {
+    type: "function",
+    name: "execute",
+    stateMutability: "payable",
+    inputs: [
+      {
+        name: "slippage",
+        type: "tuple",
+        components: [
+          { name: "recipient", type: "address" },
+          { name: "buyToken", type: "address" },
+          { name: "minAmountOut", type: "uint256" },
+        ],
+      },
+      { name: "actions", type: "bytes[]" },
+      { name: "zid", type: "bytes32" },
+    ],
+    outputs: [],
+  },
+] as const;
+const BASIC_PARAMS = [
+  { type: "address" },
+  { type: "uint256" },
+  { type: "address" },
+  { type: "uint256" },
+  { type: "bytes" },
+] as const;
+
+// oxlint-disable vitest/no-conditional-in-test -- the hostile-calldata builders throw on a missing payout, an inherent narrowing guard
+
+/** Disassembles a fixture's exec calldata into its parts for re-encoding (suffix preserved). */
+const dissectExec = (data: string) => {
+  const exec = decodeFunctionData({ abi: EXEC_ABI, data: data as `0x${string}` });
+  const [operator, token, amount, target, inner] = exec.args as any;
+  const execute = decodeFunctionData({ abi: EXECUTE_ABI, data: inner });
+  const [slippage, actions, zid] = execute.args as any;
+  const canonical = encodeFunctionData({
+    abi: EXEC_ABI,
+    args: [
+      operator,
+      token,
+      amount,
+      target,
+      encodeFunctionData({ abi: EXECUTE_ABI, args: [slippage, actions, zid] }),
+    ],
+  });
+  const suffix = data.toLowerCase().startsWith(canonical.toLowerCase())
+    ? data.slice(canonical.length)
+    : "";
+  return { operator, token, amount, target, slippage, actions: [...actions], zid, suffix };
+};
+
+const assembleExec = (parts: ReturnType<typeof dissectExec>): string => {
+  const inner = encodeFunctionData({
+    abi: EXECUTE_ABI,
+    args: [parts.slippage, parts.actions, parts.zid],
+  });
+  return `${encodeFunctionData({
+    abi: EXEC_ABI,
+    args: [parts.operator, parts.token, parts.amount, parts.target, inner],
+  })}${parts.suffix}`;
+};
+
+/** The indices of the exact-shape ERC-20 payout actions (sellToken == pool, transfer calldata). */
+const payoutIndices = (actions: ReadonlyArray<`0x${string}`>): number[] =>
+  actions.flatMap((a, i) => {
+    if (!a.toLowerCase().startsWith("0x38c9c147") && !a.toLowerCase().startsWith("0xa9354553")) {
+      return [];
+    }
+    const [sellToken, , pool, , data] = decodeAbiParameters(
+      BASIC_PARAMS as any,
+      `0x${a.slice(10)}`,
+    ) as any;
+    return (sellToken as string).toLowerCase() === (pool as string).toLowerCase() &&
+      (data as string).toLowerCase().startsWith("0xa9059cbb")
+      ? [i]
+      : [];
+  });
+
+const reencodeBasicAction = (
+  action: `0x${string}`,
+  mutate: (args: [string, bigint, string, bigint, `0x${string}`]) => void,
+): `0x${string}` => {
+  const args = decodeAbiParameters(BASIC_PARAMS as any, `0x${action.slice(10)}`) as any;
+  mutate(args);
+  return `${action.slice(0, 10)}${encodeAbiParameters(BASIC_PARAMS as any, args).slice(2)}` as `0x${string}`;
+};
+
+/** Rebuilds the fixture body with its transaction calldata re-encoded through `mutate`. */
+const mutateCalldata = (
+  fixture: ZeroExFixture,
+  mutate: (parts: ReturnType<typeof dissectExec>) => void,
+): ZeroExFixture => {
+  const body = structuredClone(fixture) as any;
+  const parts = dissectExec(body.transaction.data);
+  mutate(parts);
+  body.transaction.data = assembleExec(parts);
+  return body;
+};
+
+/** A minimal exact-shape payout action (BASIC, token == pool, transfer data). */
+const makePayoutAction = (token: string, recipient: string, ppm: bigint): `0x${string}` => {
+  const transfer = `0xa9059cbb${recipient.slice(2).padStart(64, "0")}${"0".repeat(64)}`;
+  return `0x38c9c147${encodeAbiParameters(BASIC_PARAMS as any, [
+    token,
+    ppm,
+    token,
+    36n,
+    transfer,
+  ]).slice(2)}` as `0x${string}`;
+};
+
+const wrapSelectAction = (actions: Array<`0x${string}`>, token: string): `0x${string}` =>
+  `0x42032aef${encodeAbiParameters(
+    [{ type: "uint256" }, { type: "address" }, { type: "uint256[]" }, { type: "bytes[][]" }] as any,
+    [100000n, token, [1n], [actions]],
+  ).slice(2)}` as `0x${string}`;
+
+const USDT = "0xdAC17F958D2ee523a2206206994597C13D831ec7";
+const INTEGRATOR_SELL = "0xc2d921da88d3d5e718cf97aa9afb5b35d821918c";
+const INTEGRATOR_SELL_CHECKSUMMED = "0xc2D921DA88D3D5E718CF97aA9aFB5B35D821918C";
+const TAKER_SELL = "0x3f46f89b84049781afd353db4584ee4baec2ecbc";
+
+const sellParams = {
+  account: ACCOUNT,
+  network: "eip155:1",
+  sell: USDT,
+  buy: EVM_NATIVE_ASSET,
+  amount: BigInt(sellFixture.sellAmount),
+  slippageBps: 100,
+};
+const sellConfig = { bps: 50, recipient: INTEGRATOR_SELL };
+
+const sellDeps = (
+  body: unknown,
+  config: { bps: number; recipient: string } | undefined,
+  captured?: { url: string },
+) => ({
+  fetch: (async (input: string | Request | URL) => {
+    await Promise.resolve();
+    if (captured !== undefined) {
+      captured.url =
+        typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    }
+    return Response.json(body);
+  }) as typeof globalThis.fetch,
+  gateway: {
+    url: "https://gw.test",
+    clientIds: { evm: "i", solana: "i", bitcoin: "i", tron: "i", service: "i" },
+  },
+  address: async () => {
+    await Promise.resolve();
+    return TAKER_SELL;
+  },
+  now: () => 0,
+  solanaRpc: {
+    call: async () => {
+      await Promise.resolve();
+      return { value: [] };
+    },
+  },
+  jupiterFee: undefined,
+  zeroxFee: config,
+});
+
+describe("0x integrator fee", () => {
+  it("accepts the sell-side fee fixture: fees.integrator carries the decoded terms", async () => {
+    const captured = { url: "" };
+    const q = await fetchSwapQuote(
+      sellDeps(structuredClone(sellFixture), sellConfig, captured),
+      sellParams,
+    );
+    expect(q?.provider).toBe("0x");
+    expect((q as { fees: { integrator?: unknown } } | undefined)?.fees.integrator).toStrictEqual({
+      token: USDT,
+      amount: 12500n,
+      bps: 50,
+      recipient: INTEGRATOR_SELL_CHECKSUMMED,
+    });
+    const url = new URL(captured.url);
+    expect(url.searchParams.get("swapFeeBps")).toBe("50");
+    expect(url.searchParams.get("swapFeeRecipient")).toBe(INTEGRATOR_SELL);
+  });
+
+  it("accepts the buy-side fee fixture (95 bps in the buy token)", async () => {
+    const q = await fetchSwapQuote(
+      sellDeps(structuredClone(buyFixture), {
+        bps: 95,
+        recipient: "0x5aafc1f252d544f744d17a4e734afd6efc47ede4",
+      }),
+      {
+        ...sellParams,
+        sell: EVM_NATIVE_ASSET,
+        buy: buyFixture.buyToken,
+        amount: BigInt(buyFixture.sellAmount),
+      },
+    );
+    const qx = q as { fees: { integrator?: { bps: number; token: string } } } | undefined;
+    expect(qx?.fees.integrator?.bps).toBe(95);
+    expect(qx?.fees.integrator?.token).toBe(buyFixture.buyToken);
+  });
+
+  it("accepts the native buy-side fee fixture: the fee token is the native asset id", async () => {
+    const q = await fetchSwapQuote(
+      sellDeps(structuredClone(nativeBuyFixture), {
+        bps: 85,
+        recipient: "0x7d8eb200c45c273e3bef1bc55c09f76805158e96",
+      }),
+      {
+        ...sellParams,
+        sell: nativeBuyFixture.sellToken,
+        buy: EVM_NATIVE_ASSET,
+        amount: BigInt(nativeBuyFixture.sellAmount),
+      },
+    );
+    const qn = q as { fees: { integrator?: { bps: number; token: string } } } | undefined;
+    expect(qn?.fees.integrator?.token).toBe(EVM_NATIVE_ASSET);
+    expect(qn?.fees.integrator?.bps).toBe(85);
+  });
+
+  it("accepts the 0x-fee-only fixture with no configuration: no integrator fee", async () => {
+    const captured = { url: "" };
+    const q = await fetchSwapQuote(
+      sellDeps(structuredClone(collectorFixture), undefined, captured),
+      {
+        ...sellParams,
+        sell: collectorFixture.sellToken,
+        buy: collectorFixture.buyToken,
+        amount: BigInt(collectorFixture.sellAmount),
+      },
+    );
+    const qc = q as { fees: { integrator?: unknown; zeroEx?: unknown } } | undefined;
+    expect(qc?.fees.integrator).toBeUndefined();
+    expect(qc?.fees.zeroEx).toBeDefined();
+    const url = new URL(captured.url);
+    expect(url.searchParams.get("swapFeeBps")).toBeNull();
+    expect(url.searchParams.get("swapFeeRecipient")).toBeNull();
+  });
+
+  it("refuses a payout to a recipient other than the configured one", async () => {
+    const body = mutateCalldata(sellFixture, (parts) => {
+      const [i] = payoutIndices(parts.actions);
+      if (i === undefined) {
+        throw new Error("no payout");
+      }
+      parts.actions[i] = reencodeBasicAction(parts.actions[i] as `0x${string}`, (args) => {
+        args[4] = `0xa9059cbb${WRONG.slice(2).padStart(64, "0")}${"0".repeat(64)}` as `0x${string}`;
+      });
+    });
+    await expect(fetchSwapQuote(sellDeps(body, sellConfig), sellParams)).rejects.toThrow(
+      /not the configured one/,
+    );
+  });
+
+  it("refuses a payout at a higher ppm than configured", async () => {
+    const body = mutateCalldata(sellFixture, (parts) => {
+      const [i] = payoutIndices(parts.actions);
+      if (i === undefined) {
+        throw new Error("no payout");
+      }
+      parts.actions[i] = reencodeBasicAction(parts.actions[i] as `0x${string}`, (args) => {
+        args[1] = 5100n;
+      });
+    });
+    await expect(fetchSwapQuote(sellDeps(body, sellConfig), sellParams)).rejects.toThrow(
+      /not the configured one/,
+    );
+  });
+
+  it("refuses a second integrator payout", async () => {
+    const body = mutateCalldata(sellFixture, (parts) => {
+      parts.actions.push(makePayoutAction(USDT, WRONG, 100n));
+    });
+    await expect(fetchSwapQuote(sellDeps(body, sellConfig), sellParams)).rejects.toThrow(
+      /more than one integrator fee/,
+    );
+  });
+
+  it("refuses the fee-free collector fixture when a fee is configured", async () => {
+    await expect(
+      fetchSwapQuote(sellDeps(structuredClone(collectorFixture), sellConfig), {
+        ...sellParams,
+        sell: collectorFixture.sellToken,
+        buy: collectorFixture.buyToken,
+        amount: BigInt(collectorFixture.sellAmount),
+      }),
+    ).rejects.toThrow(/drops the configured integrator fee/);
+  });
+
+  it("refuses a fee-bearing calldata when no fee is configured", async () => {
+    await expect(
+      fetchSwapQuote(sellDeps(structuredClone(sellFixture), undefined), sellParams),
+    ).rejects.toThrow(/none is configured/);
+  });
+
+  it("refuses a response whose fees.integrator is null while the calldata charges one", async () => {
+    const body = structuredClone(sellFixture) as any;
+    body.fees.integrator = null;
+    await expect(fetchSwapQuote(sellDeps(body, sellConfig), sellParams)).rejects.toThrow(
+      /hides the integrator fee/,
+    );
+  });
+
+  it("refuses a response whose fees.integrator is set while the calldata charges none", async () => {
+    const body = structuredClone(collectorFixture) as any;
+    body.fees.integrator = { token: collectorFixture.buyToken, amount: "1" };
+    await expect(
+      fetchSwapQuote(sellDeps(body, undefined), {
+        ...sellParams,
+        sell: collectorFixture.sellToken,
+        buy: collectorFixture.buyToken,
+        amount: BigInt(collectorFixture.sellAmount),
+      }),
+    ).rejects.toThrow(/does not charge/);
+  });
+
+  it("refuses a response whose integrator token differs from the calldata's payout token", async () => {
+    const body = structuredClone(sellFixture) as any;
+    body.fees.integrator = { token: sellFixture.buyToken, amount: "12500" };
+    await expect(fetchSwapQuote(sellDeps(body, sellConfig), sellParams)).rejects.toThrow(
+      /token does not match/,
+    );
+  });
+
+  it("refuses a payout in a token that is neither swapped token", async () => {
+    const thirdToken = "0x2222222222222222222222222222222222222222";
+    const body = mutateCalldata(sellFixture, (parts) => {
+      const [i] = payoutIndices(parts.actions);
+      if (i === undefined) {
+        throw new Error("no payout");
+      }
+      parts.actions[i] = reencodeBasicAction(parts.actions[i] as `0x${string}`, (args) => {
+        args[0] = thirdToken;
+        args[2] = thirdToken;
+      });
+    }) as any;
+    body.fees.integrator = { token: thirdToken, amount: "12500" };
+    await expect(fetchSwapQuote(sellDeps(body, sellConfig), sellParams)).rejects.toThrow(
+      /neither swapped token/,
+    );
+  });
+
+  it("refuses a payout moved inside a SELECT candidate", async () => {
+    const body = mutateCalldata(sellFixture, (parts) => {
+      const [i] = payoutIndices(parts.actions);
+      if (i === undefined) {
+        throw new Error("no payout");
+      }
+      const payout = parts.actions[i] as `0x${string}`;
+      parts.actions = parts.actions.filter((_, j) => j !== i);
+      parts.actions.push(wrapSelectAction([payout], USDT));
+    });
+    await expect(fetchSwapQuote(sellDeps(body, sellConfig), sellParams)).rejects.toThrow(
+      /not a recognised 0x swap/,
+    );
   });
 });
 

@@ -104,6 +104,24 @@ buy-mint fee) — and the approval prompt shows the row. Deploy the gateway befo
 `jupiterFee`: an old gateway silently drops the unknown query keys, Jupiter builds without the
 fee, and the engine refuses every quote.
 
+`EngineOptions.zeroxFee: { bps, recipient }` makes the host's 0x swaps carry an integrator fee:
+`bps` (integer 1–1000 — the cap 0x documents for `swapFeeBps` — validated at construction) of the
+Settler's balance of the sell or buy token, paid to `recipient`. Unlike Jupiter's the fee is not a
+separate account the API names: it is a payout action inside the swap calldata itself, so the
+engine reads the terms out of the bytes — every exact-shape payout action, at most one integrator
+payout besides 0x's own (0x's collector payouts are display-only) — and binds them end to end: a
+quote whose calldata charges a different recipient or share (exactly `bps × 100` ppm), charges a
+second integrator, drops a configured fee or adds an unconfigured one, or pays it in a token that
+is neither swapped token is refused when the quote is fetched, and the check runs again against
+the re-decoded calldata when the transaction is prepared. A swap whose payouts hide inside a
+SELECT candidate — which candidate runs is decided on chain — or whose Settler predates the ppm
+switch does not decode as a swap at all. `ZeroExSwapQuote.fees.integrator` reports the charged
+fee — the engine asset id of the fee token, the bps, the recipient, and a display-only `amount`
+(the bytes fix a share, not an amount) — and the approval prompt shows every payout row, 0x's own
+included. Without `zeroxFee` a fee-bearing answer is refused. Deploy the gateway before engines
+that set `zeroxFee`: an old gateway silently drops the unknown query keys, the calldata charges
+nothing, and the engine refuses every quote because the configured fee is missing.
+
 The engine follows the wallet's lock state: unlocking opens the encrypted `EngineStore` and starts
 the selected account group; locking flushes pending writes, closes every Spark client, stops
 polling, and ignores late results from the old session. Transaction and request state stays

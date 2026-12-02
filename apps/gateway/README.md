@@ -27,7 +27,7 @@ quote API keys — never wallet secrets — and signs — wallet data from it is
 | `POST /v1/prices/:family`          | Spot price and 24 h change of up to 100 CAIP-19 assets of one chain family in one fiat currency; display-only (see "Prices")                                                                                                                                             |
 | `POST /v1/prices/:family/history`  | One asset's price series over `1d`/`1w`/`1m`/`1y`, CoinGecko then DefiLlama; display-only (see "Prices")                                                                                                                                                                 |
 | `GET /v1/yields/lido`              | Lido stETH seven-day SMA APR `{ apr, at }`; display-only, service-scoped, keyless upstream (see "Yields")                                                                                                                                                                |
-| `GET /v1/quotes/swap`              | EVM swap quote through 0x; `503 unavailable` without `ZEROX_API_KEY`                                                                                                                                                                                                     |
+| `GET /v1/quotes/swap`              | EVM swap quote through 0x; `503 unavailable` without `ZEROX_API_KEY`; optional `swapFeeBps` (1–1000) and `swapFeeRecipient`, both or neither, forwarded verbatim                                                                                                         |
 | `GET /v1/quotes/swap/solana`       | Solana swap quote through Jupiter (keyless; `JUPITER_API_KEY` only sets the upstream header); optional `platformFeeBps` (1–1000) and `feeAccount`, both or neither, forwarded verbatim                                                                                   |
 | `GET /v1/quotes/bridge`            | Across bridge quote between two networks (keyless)                                                                                                                                                                                                                       |
 
@@ -443,7 +443,7 @@ for NAME in ZEROX_API_KEY JUPITER_API_KEY ALCHEMY_API_KEY DRPC_API_KEY ANKR_API_
 done
 ```
 
-(`ZEROX_FEE_RECIPIENT`/`ZEROX_FEE_BPS` stay optional; staging may set `COINGECKO_API_KEY` too.)
+(Staging may set `COINGECKO_API_KEY` too. The retired `ZEROX_FEE_RECIPIENT`/`ZEROX_FEE_BPS` secrets — the fee is the engine host's configuration now, forwarded per request — can be deleted after the deploy.)
 
 ## Deployment pipeline
 

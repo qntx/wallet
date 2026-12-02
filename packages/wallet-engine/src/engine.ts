@@ -11,6 +11,7 @@ import type { LightningInvoice } from "@qntx/spark";
 import { WalletError } from "@qntx/wallet";
 import type { KeysApi, Wallet, HardwareDevice } from "@qntx/wallet";
 import { bitcoinAddressFromXpub, bitcoinPubkeyFromXpub } from "@qntx/wallet-chains/bitcoin";
+import { checksumEvmAddress, isEvmAddress } from "@qntx/wallet-chains/evm";
 import { isSolanaAddress } from "@qntx/wallet-chains/solana";
 import type { DeviceIo, LedgerDescriptorSource } from "@qntx/wallet/hardware";
 import { nostr } from "@qntx/wallet/nostr";
@@ -38,7 +39,7 @@ import type { EngineLogger } from "./events.ts";
 import { gatewayFetch, gatewaySession } from "./gateway/client.ts";
 import { tokenAssetId } from "./gateway/contract/index.ts";
 import type { PushFamily } from "./gateway/contract/push.ts";
-import { MAX_JUPITER_FEE_BPS } from "./gateway/contract/quotes.ts";
+import { MAX_JUPITER_FEE_BPS, MAX_ZEROX_FEE_BPS } from "./gateway/contract/quotes.ts";
 import { HistoryController } from "./history/controller.ts";
 import type { HostController } from "./host.ts";
 import { lidoPosition } from "./lido/index.ts";
@@ -88,6 +89,7 @@ import {
   fetchJupiterQuote,
   fetchSwapQuote,
 } from "./swaps/quote.ts";
+import type { ZeroExFeeConfig } from "./swaps/zerox.ts";
 import { ownBitcoinTxids } from "./transactions/bitcoin.ts";
 import { TransactionController } from "./transactions/controller.ts";
 import { accountAddress } from "./transactions/route.ts";
@@ -159,6 +161,14 @@ export type EngineOptions = {
    * Jupiter swap is refused.
    */
   readonly jupiterFee?: JupiterFeeConfig;
+  /**
+   * The host's 0x integrator fee: `bps` 1..1000 encoded into the swap's Settler actions as a ppm
+   * share of the sell or buy token, paid to `recipient`. The engine sends both to the gateway,
+   * which forwards them to 0x, and binds the quoted and the signed calldata to them — a quote whose
+   * fee is missing, different or not the configured one is refused. Absent → a fee-bearing 0x swap
+   * is refused.
+   */
+  readonly zeroxFee?: ZeroExFeeConfig;
   /**
    * Injected one-shot timer with `setTimeout` semantics (each call runs `fn` at most once); polling
    * loops re-arm it after every run. Defaults to setTimeout.
@@ -501,6 +511,19 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
       throw new Error("jupiterFee.owner must be a Solana address");
     }
   }
+  if (options.zeroxFee !== undefined) {
+    const { bps, recipient } = options.zeroxFee;
+    if (!Number.isInteger(bps) || bps < 1 || bps > MAX_ZEROX_FEE_BPS) {
+      throw new Error(`zeroxFee.bps must be an integer between 1 and ${MAX_ZEROX_FEE_BPS}`);
+    }
+    if (!isEvmAddress(recipient)) {
+      throw new Error("zeroxFee.recipient must be an EVM address");
+    }
+  }
+  const zeroxFee =
+    options.zeroxFee === undefined
+      ? undefined
+      : { bps: options.zeroxFee.bps, recipient: checksumEvmAddress(options.zeroxFee.recipient) };
   const setTimer = options.setTimer ?? defaultSetTimer;
   const gateway =
     options.gateway === undefined ? undefined : gatewaySession(options.gateway.url, options.random);
@@ -629,6 +652,7 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
     networks,
     chains: signers.apis,
     ...(options.jupiterFee === undefined ? {} : { jupiterFee: options.jupiterFee }),
+    ...(zeroxFee === undefined ? {} : { zeroxFee }),
     /* The tree is constructed below; the check runs at call time. */
     isWalletIncomplete: (walletId) =>
       accounts.getState().wallets.find((w) => w.walletId === walletId)?.state === "incomplete",
@@ -1429,6 +1453,7 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
                 gateway,
                 address: evmAddressOf,
                 now: options.now,
+                zeroxFee,
               },
               params,
             ),

@@ -1281,6 +1281,7 @@ export type EngineOptions = {
     readonly defaultBroadcast?: () => BroadcastChannel_2;
     readonly allowLocalhostOrigins?: boolean;
     readonly jupiterFee?: JupiterFeeConfig;
+    readonly zeroxFee?: ZeroExFeeConfig;
     readonly setTimer?: (ms: number, fn: () => void) => () => void;
     readonly metaSync?: MetaSyncConfig;
     readonly pushKeys?: PushKeyStore;
@@ -2196,6 +2197,7 @@ type Options = {
     readonly chains: ReturnType<typeof chains>;
     readonly isWalletIncomplete?: (walletId: string) => boolean;
     readonly jupiterFee?: JupiterFeeConfig;
+    readonly zeroxFee?: ZeroExFeeConfig;
 };
 
 // @public (undocumented)
@@ -4772,6 +4774,12 @@ export type ZapRecipient = {
     readonly lightning: string;
 };
 
+// @public
+export type ZeroExFeeConfig = {
+    readonly bps: number;
+    readonly recipient: string;
+};
+
 // @public (undocumented)
 export type ZeroExSwapQuote = {
     readonly provider: "0x";
@@ -4793,6 +4801,8 @@ export type ZeroExSwapQuote = {
         readonly integrator: {
             readonly token: string;
             readonly amount: bigint;
+            readonly bps: number;
+            readonly recipient: string;
         } | undefined;
         readonly zeroEx: {
             readonly token: string;

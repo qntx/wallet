@@ -820,6 +820,7 @@ const INTENT_SLOTS = {
   polymarket: "recipient",
   fiat24: "none",
   platformFees: "none",
+  settlerFees: "none",
   warnings: "none",
   message: "recipient",
   verifiability: "none",
