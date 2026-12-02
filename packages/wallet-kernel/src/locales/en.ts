@@ -477,6 +477,7 @@ export const en: PromptTable = {
     signAny: "Tap a qntx card to sign",
     signCard: (card) => `Tap card ${card} to sign`,
     tampered: "Someone else tried codes on this card",
+    unchanged: "Access code not changed — the old code still applies",
   },
   hyperliquidAgent: {
     title: "Approve Hyperliquid agent",

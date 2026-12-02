@@ -491,6 +491,7 @@ export const ja: PromptTable = {
     signAny: "署名するには qntx カードをタッチしてください",
     signCard: (card) => `署名するにはカード ${card} をタッチしてください`,
     tampered: "このカードでは他の場所でコードが試されています",
+    unchanged: "アクセスコードは変更されませんでした — 引き続き古いコードを使用できます",
   },
   hyperliquidAgent: {
     title: "Hyperliquid エージェントの承認",

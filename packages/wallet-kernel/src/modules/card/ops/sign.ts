@@ -27,9 +27,10 @@ import type { PromptIntent } from "../../chains/prompt.ts";
 import { assembleChain } from "../../chains/run.ts";
 import type { ChainPlan } from "../../chains/run.ts";
 import { signTask, taskPrice } from "../backend.ts";
-import { PRICE_OPEN, priceOf } from "../budget.ts";
+import { PRICE_VERIFIED, priceOf } from "../budget.ts";
 import { accessHash } from "../protocol/access.ts";
 import { ACCESS_LIMITS } from "../protocol/status.ts";
+import { withAccess } from "../record.ts";
 import type { CardOp, PendingInput, PendingTap, StepOutcome } from "../tap.ts";
 import { PROMPT_LIMIT } from "../tap.ts";
 import { accessCodeLabel, signCardLine, tapPrompt } from "../text.ts";
@@ -77,11 +78,11 @@ const estimateTaps = (prices: ReadonlyArray<number>, waits: number, budget: numb
   for (const price of prices) {
     if (spent === 0) {
       taps += 1;
-      spent = PRICE_OPEN + priceOf("status") + priceOf("verify") + (taps === 1 ? waits : 0);
+      spent = PRICE_VERIFIED + (taps === 1 ? waits : 0);
     }
     if (spent + price + PLAN_MARGIN_MS > budget) {
       taps += 1;
-      spent = PRICE_OPEN + priceOf("status") + priceOf("verify");
+      spent = PRICE_VERIFIED;
     }
     spent += price;
   }
@@ -122,7 +123,7 @@ export const prepareSign = async (
   }
   const budget = env.planMs;
   const waits = holdDue(header, header.members) ? ACCESS_LIMITS.waits * priceOf("wait") : 0;
-  const base = PRICE_OPEN + priceOf("status") + priceOf("verify") + waits;
+  const base = PRICE_VERIFIED + waits;
   for (const task of prepared.plan.tasks) {
     if (base + taskPrice(task) + PLAN_MARGIN_MS > budget) {
       throw new KernelError("card-unsupported", "a signing task does not fit one tap");
@@ -257,16 +258,7 @@ export const signOp = (
                   // A saved hash that just failed is stale — the record drops it in this commit.
                   tap.update((d) => {
                     if (d.body?.access !== undefined && d.body.access[cardIdHex] !== undefined) {
-                      const access = Object.fromEntries(
-                        Object.entries(d.body.access).filter(([key]) => key !== cardIdHex),
-                      );
-                      d.body = {
-                        master: d.body.master,
-                        nodes: d.body.nodes,
-                        ed25519: d.body.ed25519,
-                        ephemerals: d.body.ephemerals,
-                        ...(Object.keys(access).length === 0 ? {} : { access }),
-                      };
+                      d.body = withAccess(d.body, cardIdHex, undefined);
                     }
                   });
                   return { status: "wrong-code", remaining: verified.remaining };
@@ -275,10 +267,7 @@ export const signOp = (
                   const savedHash = bytesToHex(hash);
                   tap.update((d) => {
                     if (d.body !== undefined) {
-                      d.body = {
-                        ...d.body,
-                        access: { ...d.body.access, [cardIdHex]: savedHash },
-                      };
+                      d.body = withAccess(d.body, cardIdHex, savedHash);
                     }
                   });
                 }

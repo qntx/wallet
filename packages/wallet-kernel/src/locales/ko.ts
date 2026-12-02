@@ -479,6 +479,7 @@ export const ko: PromptTable = {
     signAny: "서명하려면 qntx 카드를 대세요",
     signCard: (card) => `서명하려면 카드 ${card}을(를) 대세요`,
     tampered: "누군가 다른 곳에서 이 카드에 코드를 시도했습니다",
+    unchanged: "액세스 코드가 변경되지 않았습니다 — 기존 코드를 그대로 사용할 수 있습니다",
   },
   hyperliquidAgent: {
     title: "Hyperliquid 에이전트 승인",

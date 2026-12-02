@@ -420,6 +420,7 @@ export const zhHant: PromptTable = {
     signAny: "感應一張 qntx 卡片以簽署",
     signCard: (card) => `感應卡片 ${card} 以簽署`,
     tampered: "有人曾在別處對這張卡片嘗試存取碼",
+    unchanged: "存取碼未變更 — 舊存取碼仍然有效",
   },
   hyperliquidAgent: {
     title: "核准 Hyperliquid 代理",

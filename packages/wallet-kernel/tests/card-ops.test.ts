@@ -25,7 +25,7 @@ import type { ChainTemplate } from "@qntx/wallet/protocol";
 import type { WalletInfo } from "@qntx/wallet/types";
 
 import { walletIdOf } from "../src/derive/wallet-id.ts";
-import { DEFAULT_GROUPS, registrationPaths } from "../src/modules/card/ops/shared.ts";
+import { signTask } from "../src/modules/card/backend.ts";
 import { accessHash } from "../src/modules/card/protocol/access.ts";
 import { shortId } from "../src/modules/card/protocol/identity.ts";
 import { encodeCardWalletBody, encodeCardWalletHeader } from "../src/modules/card/record.ts";
@@ -43,7 +43,7 @@ import { CARD_WALLET_KIND } from "../src/vault/store.ts";
 import type { RecordStore } from "../src/vault/store.ts";
 import { sealRecord } from "../src/vault/vault.ts";
 import { CA1_PRIVATE, createFakeCard, issueCert } from "./card/fake-card.ts";
-import type { FakeCard } from "./card/fake-card.ts";
+import type { FakeCard, FakeKnobs } from "./card/fake-card.ts";
 import { testSecureInput } from "./card/input.ts";
 import { testCardReader } from "./card/reader.ts";
 import { CA1_ANCHOR } from "./card/sim.ts";
@@ -351,7 +351,7 @@ describe("card operations (fake card)", () => {
       {
         codes: [freshCode(), freshCode()],
         // OFFER the target, CREATE+register on the source, export on it, then IMPORT the target.
-        cards: [target, card, card, target],
+        cards: [target, card, card, card, target],
       },
       verifyPasskey(),
     );
@@ -361,7 +361,7 @@ describe("card operations (fake card)", () => {
     expect(records.some((rec) => rec.kind === CHANGE_MARKS_KIND && rec.id === source)).toBe(true);
   }, 120_000);
 
-  it("create registers every public key in one member tap", async () => {
+  it("create registers and confirms every public key over the member taps", async () => {
     // Regression: under Hermes a per-iteration `tap.update` closure captured the last path, so
     // only one node landed per tap — a real phone tapped once per registration path.
     const r = await rig();
@@ -376,12 +376,10 @@ describe("card operations (fake card)", () => {
       verifyPasskey(),
     );
     expect(result["kind"]).toBe("create");
-    // One CREATE tap, then a single member tap that registers all registrationPaths keys.
-    expect(r.reader.prompts).toHaveLength(2);
-    expect(r.reader.sessionLengths).toStrictEqual([
-      4,
-      4 + registrationPaths(DEFAULT_GROUPS).length,
-    ]);
+    // One CREATE tap, then the 21 registration nodes over two member taps: the first reads 17
+    // and reopens, the second confirms those 17, reads the last 4 and reopens again.
+    expect(r.reader.prompts).toHaveLength(3);
+    expect(r.reader.sessionLengths).toStrictEqual([8, 25, 25]);
   });
 
   it("add registers a loaded card that belongs to no record and fetches public keys", async () => {
@@ -451,6 +449,7 @@ describe("card operations (fake card)", () => {
       verifyPasskey(),
     );
     const walletId = strField(added, "walletId");
+    const opensBefore = card.opens;
     const n1 = utf8ToBytes("new code 1234");
     const n2 = utf8ToBytes("new code 1234");
     const result = await drive(
@@ -460,10 +459,516 @@ describe("card operations (fake card)", () => {
       verifyPasskey(),
     );
     expect(result["kind"]).toBe("change-access");
+    const opensAfter = card.opens;
     const status = await drive(r, { kind: "status" }, { cards: [card] });
     expect(status["life"]).toBe("loaded");
     expect(n1.every((b) => b === 0)).toBe(true);
     expect(n2.every((b) => b === 0)).toBe(true);
+    // VERIFY(old), CHANGE, reopen and VERIFY(new) all happen inside one physical tap.
+    expect(opensAfter - opensBefore).toBe(2);
+    expect(card.received.filter((ins) => ins === 0x22)).toHaveLength(6); // 4 enrol + 2 change
+    expect(card.received.filter((ins) => ins === 0x23)).toStrictEqual([0x23]);
+  });
+
+  it("change-access with a no-op CHANGE is card-access-unchanged and keeps the old code", async () => {
+    const r = await rig();
+    const card = await loadedCard();
+    const added = await drive(
+      r,
+      { kind: "add", groups: 1 },
+      { codes: [freshCode()], cards: taps(card, 8) },
+      verifyPasskey(),
+    );
+    const walletId = strField(added, "walletId");
+    card.knobs.changeNoop = true;
+    card.received.length = 0;
+    r.reader.closes.length = 0;
+    const error = await driveErr(
+      r,
+      { kind: "change-access", walletId },
+      {
+        codes: [freshCode(), utf8ToBytes("replacement"), utf8ToBytes("replacement")],
+        cards: taps(card, 3),
+      },
+      verifyPasskey(),
+    );
+    expect(error).toBe("card-access-unchanged");
+    expect(r.reader.closes.at(-1)?.text).toBe(
+      "Access code not changed — the old code still applies",
+    );
+    // VERIFY(old), VERIFY(new) after the reopen, then the VERIFY(old) probe; no state staged.
+    expect(card.received.filter((ins) => ins === 0x22)).toStrictEqual([0x22, 0x22, 0x22]);
+    expect(card.received.filter((ins) => ins === 0x23)).toStrictEqual([0x23]);
+    const healthy = await drive(
+      r,
+      { kind: "health", walletId },
+      { codes: [freshCode()], cards: [card] },
+    );
+    expect(healthy["kind"]).toBe("health");
+  });
+
+  it("change-access does not remember an unconfirmed new code", async () => {
+    const r = await keystoreRig();
+    ok(await r.h.call("vault.setAppLock", { enabled: true, verify: HARDWARE }, r.session));
+    const card = await loadedCard(CODE, seed2);
+    const added = await drive(
+      r,
+      { kind: "add", groups: 1 },
+      { codes: [freshCode()], cards: taps(card, 8) },
+      HARDWARE,
+    );
+    const walletId = strField(added, "walletId");
+    card.knobs.changeNoop = true;
+    const error = await driveErr(
+      r,
+      { kind: "change-access", walletId, remember: true },
+      {
+        codes: [freshCode(), utf8ToBytes("replacement"), utf8ToBytes("replacement")],
+        cards: taps(card, 3),
+      },
+      HARDWARE,
+    );
+    expect(error).toBe("card-access-unchanged");
+    const begun = ok(
+      await r.h.call(
+        "card.begin",
+        {
+          op: {
+            kind: "accounts",
+            walletId,
+            groupIndex: 1,
+            templates: ["btc.bip84"],
+            network: BTC_MAINNET,
+          },
+        },
+        r.session,
+      ),
+    ) as { opId: string; step: Step };
+    try {
+      expect(begun.step.kind).toBe("input");
+    } finally {
+      await r.h.call("card.cancel", { opId: begun.opId }, r.session);
+    }
+  });
+
+  it("PUBLIC_KEY faults and seed-free nodes are card-fault and persist nothing", async () => {
+    const cases: Array<{
+      readonly name: string;
+      readonly fault: (base: number) => NonNullable<FakeKnobs["publicKeyFault"]>;
+      readonly template?: ChainTemplate;
+      readonly network?: string;
+    }> = [
+      {
+        name: "first read only",
+        fault: (base) => (open) => (open === base + 1 ? seed2 : undefined),
+      },
+      {
+        name: "second read only",
+        fault: (base) => (open) => (open === base + 2 ? seed2 : undefined),
+      },
+      {
+        name: "both reads differently",
+        fault: (base) => (open) =>
+          open === base + 1 ? seed2 : open === base + 2 ? new Uint8Array(64).fill(9) : undefined,
+      },
+      {
+        name: "both seed-free",
+        fault: () => () => "empty-seed",
+      },
+      {
+        name: "zero node mid-path",
+        fault: () => () => ({ zeroAt: 1 }),
+      },
+      {
+        name: "zero node at the root",
+        fault: () => () => ({ zeroAt: 0 }),
+      },
+      {
+        name: "ed25519 empty-seed tree",
+        fault: () => () => "empty-seed",
+        template: "solana.bip44-change",
+        network: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+      },
+      {
+        name: "ed25519 zero node",
+        fault: () => () => ({ zeroAt: 1 }),
+        template: "solana.bip44-change",
+        network: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+      },
+      {
+        name: "ed25519 zero node at the leaf",
+        fault: () => () => ({ zeroAt: 4 }),
+        template: "solana.bip44-change",
+        network: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+      },
+    ];
+    for (const kase of cases) {
+      const r = await rig();
+      const card = await loadedCard();
+      const added = await drive(
+        r,
+        { kind: "add", groups: 1 },
+        { codes: [freshCode()], cards: taps(card, 8) },
+        verifyPasskey(),
+      );
+      const walletId = strField(added, "walletId");
+      const base = card.opens;
+      card.knobs.publicKeyFault = kase.fault(base);
+      const error = await driveErr(
+        r,
+        {
+          kind: "accounts",
+          walletId,
+          groupIndex: 1,
+          templates: [kase.template ?? "btc.bip84"],
+          network: kase.network ?? BTC_MAINNET,
+        },
+        { codes: [freshCode()], cards: taps(card, 4) },
+      );
+      expect(error).toBe("card-fault");
+      // Nothing from the faulted tap persisted: once honest, the same request rereads and completes.
+      delete card.knobs.publicKeyFault;
+      const result = await drive(
+        r,
+        {
+          kind: "accounts",
+          walletId,
+          groupIndex: 1,
+          templates: [kase.template ?? "btc.bip84"],
+          network: kase.network ?? BTC_MAINNET,
+        },
+        { codes: [freshCode()], cards: taps(card, 4) },
+      );
+      expect(result["kind"]).toBe("accounts");
+    }
+  });
+
+  it("change-access when the new and old probes both fail is card-fault", async () => {
+    const r = await rig();
+    const card = await loadedCard();
+    const added = await drive(
+      r,
+      { kind: "add", groups: 1 },
+      { codes: [freshCode()], cards: taps(card, 8) },
+      verifyPasskey(),
+    );
+    card.knobs.changeNoop = true;
+    card.knobs.verifyFailFrom = 6;
+    card.knobs.verifyFailureRemaining = 8;
+    const error = await driveErr(
+      r,
+      { kind: "change-access", walletId: strField(added, "walletId") },
+      {
+        codes: [freshCode(), utf8ToBytes("replacement"), utf8ToBytes("replacement")],
+        cards: taps(card, 3),
+      },
+      verifyPasskey(),
+    );
+    expect(error).toBe("card-fault");
+  });
+
+  it("change-access with remaining tries at most seven does not probe the old code", async () => {
+    const r = await rig();
+    const card = await loadedCard();
+    const added = await drive(
+      r,
+      { kind: "add", groups: 1 },
+      { codes: [freshCode()], cards: taps(card, 8) },
+      verifyPasskey(),
+    );
+    card.knobs.changeNoop = true;
+    card.knobs.verifyFailFrom = 6;
+    card.knobs.verifyFailureRemaining = 7;
+    card.received.length = 0;
+    const error = await driveErr(
+      r,
+      { kind: "change-access", walletId: strField(added, "walletId") },
+      {
+        codes: [freshCode(), utf8ToBytes("replacement"), utf8ToBytes("replacement")],
+        cards: taps(card, 3),
+      },
+      verifyPasskey(),
+    );
+    expect(error).toBe("card-fault");
+    expect(card.received.filter((ins) => ins === 0x22)).toStrictEqual([0x22, 0x22]);
+  });
+
+  it("a node too large for an in-tap reopen is confirmed by the next independent tap", async () => {
+    const r = await rig(4000);
+    const card = await loadedCard();
+    const masterKey = HDKey.fromMasterSeed(seed);
+    const walletId = walletIdOf(masterKey.publicKey!);
+    const cardIdHex = bytesToHex(card.cardId);
+    await plantCardWallet(
+      r.h,
+      {
+        v: 1,
+        walletId,
+        origin: "generated",
+        createdAt: 0,
+        members: [cardIdHex],
+        cards: [{ cardId: cardIdHex, state: "ready", cert: bytesToHex(card.cert), tries: 10 }],
+      },
+      {
+        master: bytesToHex(masterKey.publicKey!),
+        nodes: {},
+        ed25519: {},
+        ephemerals: {},
+      },
+    );
+    card.received.length = 0;
+    r.reader.sessionLengths.length = 0;
+    const result = await drive(
+      r,
+      {
+        kind: "accounts",
+        walletId,
+        groupIndex: 0,
+        templates: ["evm.bip44"],
+        network: "eip155:1",
+      },
+      { codes: [freshCode()], cards: taps(card, 3) },
+    );
+    expect(result["kind"]).toBe("accounts");
+    // Two independent verified sessions each read the node; the first tap persists nothing.
+    expect(card.received.filter((ins) => ins === 0x30)).toStrictEqual([0x30, 0x30]);
+    expect(r.reader.sessionLengths).toStrictEqual([5, 5]);
+  });
+
+  it("a node first read on one member is confirmed on another member of the set", async () => {
+    const r = await rig(4000);
+    const first = createFakeCard();
+    const second = createFakeCard();
+    first.load(seed, await accessHash(CODE, first.cardId, quickArgon2id), [second.cardId]);
+    second.load(seed, await accessHash(CODE, second.cardId, quickArgon2id), [first.cardId]);
+    const masterKey = HDKey.fromMasterSeed(seed);
+    const walletId = walletIdOf(masterKey.publicKey!);
+    const firstId = bytesToHex(first.cardId);
+    const secondId = bytesToHex(second.cardId);
+    await plantCardWallet(
+      r.h,
+      {
+        v: 1,
+        walletId,
+        origin: "generated",
+        createdAt: 0,
+        members: [firstId, secondId],
+        cards: [
+          { cardId: firstId, state: "ready", cert: bytesToHex(first.cert), tries: 10 },
+          { cardId: secondId, state: "ready", cert: bytesToHex(second.cert), tries: 10 },
+        ],
+      },
+      {
+        master: bytesToHex(masterKey.publicKey!),
+        nodes: {},
+        ed25519: {},
+        ephemerals: {},
+        access: {
+          [firstId]: bytesToHex(await accessHash(CODE, first.cardId, quickArgon2id)),
+          [secondId]: bytesToHex(await accessHash(CODE, second.cardId, quickArgon2id)),
+        },
+      },
+    );
+    first.received.length = 0;
+    second.received.length = 0;
+    const result = await drive(
+      r,
+      {
+        kind: "accounts",
+        walletId,
+        groupIndex: 0,
+        templates: ["evm.bip44"],
+        network: "eip155:1",
+      },
+      { cards: [first, second, first] },
+    );
+    expect(result["kind"]).toBe("accounts");
+    expect(first.received.filter((ins) => ins === 0x30)).toStrictEqual([0x30]);
+    expect(second.received.filter((ins) => ins === 0x30)).toStrictEqual([0x30]);
+  });
+
+  it("reopen rejects a changed cert, repeated ephemeral, low tries and blank status", async () => {
+    const cases: Array<{
+      readonly name: string;
+      readonly code: string;
+      readonly arm: (card: FakeCard, base: number) => void;
+      readonly received: number[];
+    }> = [
+      {
+        name: "cert",
+        code: "card-not-genuine",
+        arm: (card) => {
+          const other = issueCert(card.identitySecret, CA1_PRIVATE, new Uint8Array(32).fill(8));
+          card.knobs.certForOpen = (open) => (open === 1 ? card.cert : other);
+        },
+        received: [0x20, 0x22],
+      },
+      {
+        name: "ephemeral",
+        code: "card-fault",
+        arm: (card) => {
+          card.knobs.fixedEph = new Uint8Array(32).fill(6);
+        },
+        received: [0x20, 0x22],
+      },
+      {
+        name: "tries",
+        code: "card-fault",
+        arm: (card, base) => {
+          card.knobs.statusTries = (open) => (open === base + 1 ? 10 : 9);
+        },
+        received: [0x20, 0x22, 0x20],
+      },
+      {
+        name: "blank",
+        code: "card-fault",
+        arm: (card, base) => {
+          card.knobs.statusLife = (open) => (open === base + 1 ? 0x02 : 0x01);
+        },
+        received: [0x20, 0x22, 0x20],
+      },
+    ];
+    for (const kase of cases) {
+      const r = await rig();
+      const card = await loadedCard();
+      const base = card.opens;
+      kase.arm(card, base);
+      card.received.length = 0;
+      const error = await driveErr(
+        r,
+        { kind: "add", groups: 1 },
+        { codes: [freshCode()], cards: taps(card, 4) },
+        verifyPasskey(),
+      );
+      expect(error).toBe(kase.code);
+      expect(card.received).toStrictEqual(kase.received);
+    }
+  });
+
+  it("add rejects WalletInfo that changes in the second session and records nothing", async () => {
+    const r = await rig();
+    const card = await loadedCard();
+    const wrong = secp256k1.getPublicKey(new Uint8Array(32).fill(5), true);
+    Object.defineProperty(card.knobs, "walletInfoMaster", {
+      configurable: true,
+      get: () => (card.opens === 1 ? undefined : wrong),
+    });
+    const error = await driveErr(
+      r,
+      { kind: "add", groups: 1 },
+      { codes: [freshCode()], cards: taps(card, 4) },
+      verifyPasskey(),
+    );
+    expect(error).toBe("card-fault");
+    await expect(cardWalletIds(r)).resolves.toStrictEqual([]);
+  });
+
+  it("create k=1 rejects second-session WalletInfo drift and keeps the source entropy", async () => {
+    const r = await rig();
+    const source = await vaultWalletId(r);
+    const card = createFakeCard();
+    const wrong = secp256k1.getPublicKey(new Uint8Array(32).fill(5), true);
+    Object.defineProperty(card.knobs, "walletInfoMaster", {
+      configurable: true,
+      get: () => (card.opens === 1 ? undefined : wrong),
+    });
+    const error = await driveErr(
+      r,
+      { kind: "create", cards: 1, source: { kind: "wallet", walletId: source } },
+      { codes: [freshCode(), freshCode()], cards: taps(card, 6) },
+      verifyPasskey(),
+    );
+    expect(error).toBe("card-fault");
+    const { records } = await r.h.store.load();
+    expect(records.some((rec) => rec.id === source && rec.kind === "entropy")).toBe(true);
+    await expect(cardWalletIds(r)).resolves.toStrictEqual([]);
+  });
+
+  it("a torn create rejects WalletInfo drift in the retry's second session", async () => {
+    const r = await rig();
+    const source = await vaultWalletId(r);
+    const base = createFakeCard();
+    const wrong = secp256k1.getPublicKey(new Uint8Array(32).fill(5), true);
+    Object.defineProperty(base.knobs, "walletInfoMaster", {
+      configurable: true,
+      get: () => (base.opens <= 2 ? undefined : wrong),
+    });
+    base.knobs.dieAfterCommit = true;
+    let torn = false;
+    const card = Object.create(base) as FakeCard;
+    const honestTransmit = base.transmit;
+    Reflect.set(card, "transmit", async (apdu: Uint8Array) => {
+      if (torn) {
+        base.reset();
+        torn = false;
+      }
+      const out = await honestTransmit(apdu);
+      torn ||= out === "torn";
+      return out;
+    });
+    const error = await driveErr(
+      r,
+      { kind: "create", cards: 1, source: { kind: "wallet", walletId: source } },
+      { codes: [freshCode(), freshCode()], cards: taps(card, 8) },
+      verifyPasskey(),
+    );
+    expect(error).toBe("card-fault");
+    const { records } = await r.h.store.load();
+    expect(records.some((rec) => rec.id === source && rec.kind === "entropy")).toBe(true);
+    await expect(cardWalletIds(r)).resolves.toStrictEqual([]);
+  });
+
+  it("a torn committed CHANGE retries by probing the new hash and records it", async () => {
+    const r = await keystoreRig();
+    ok(await r.h.call("vault.setAppLock", { enabled: true, verify: HARDWARE }, r.session));
+    const base = await loadedCard(CODE, seed2);
+    const added = await drive(
+      r,
+      { kind: "add", groups: 1 },
+      { codes: [freshCode()], cards: taps(base, 8) },
+      HARDWARE,
+    );
+    const walletId = strField(added, "walletId");
+    base.knobs.dieAfterCommit = true;
+    let torn = false;
+    const card = Object.create(base) as FakeCard;
+    const honestTransmit = base.transmit;
+    Reflect.set(card, "transmit", async (apdu: Uint8Array) => {
+      if (torn) {
+        base.reset();
+        torn = false;
+      }
+      const out = await honestTransmit(apdu);
+      torn ||= out === "torn";
+      return out;
+    });
+    const rotated = await drive(
+      r,
+      { kind: "change-access", walletId, remember: true },
+      {
+        codes: [freshCode(), utf8ToBytes("probe code"), utf8ToBytes("probe code")],
+        cards: taps(card, 4),
+      },
+      HARDWARE,
+    );
+    expect(rotated["kind"]).toBe("change-access");
+    expect(base.received.filter((ins) => ins === 0x23)).toStrictEqual([0x23]);
+    const accounts = ok(
+      await r.h.call(
+        "card.begin",
+        {
+          op: {
+            kind: "accounts",
+            walletId,
+            groupIndex: 1,
+            templates: ["btc.bip84"],
+            network: BTC_MAINNET,
+          },
+        },
+        r.session,
+      ),
+    ) as { step: Step };
+    expect(accounts.step.kind).toBe("tap");
   });
 
   it("erase removes the card and deletes the emptied imported record", async () => {
@@ -684,26 +1189,59 @@ describe("card operations (fake card)", () => {
     );
   });
 
-  it("a replayed cardEph is card-fault on the second tap", async () => {
+  it("a replayed cardEph is card-fault", async () => {
     const r = await rig();
-    const eph = new Uint8Array(32).fill(3);
-    const card = createFakeCard({ knobs: { fixedEph: eph } });
-    card.load(seed, await accessHash(CODE, card.cardId, quickArgon2id));
-    const first = ok(
-      await r.h.call(
-        "card.begin",
-        { op: { kind: "add", groups: 1 }, verify: verifyPasskey() },
-        r.session,
-      ),
-    ) as { opId: string; step: Step };
-    r.input.push(freshCode());
-    ok(await r.h.call("card.step", { opId: first.opId }, r.session));
-    r.reader.present(card); // phase-1 tap records the ephemeral
-    ok(await r.h.call("card.step", { opId: first.opId }, r.session));
-    r.reader.present(card); // phase-2 tap replays it
-    await expect(errCode(r.h.call("card.step", { opId: first.opId }, r.session))).resolves.toBe(
-      "card-fault",
+    const card = await loadedCard();
+    await drive(
+      r,
+      { kind: "add", groups: 1 },
+      { codes: [freshCode()], cards: taps(card, 8) },
+      verifyPasskey(),
     );
+    // Reopen with the ephemeral secret of the tap that just ended — its tag is in the record.
+    if (card.secrets.eph === undefined) {
+      throw new Error("no ephemeral recorded");
+    }
+    card.knobs.fixedEph = new Uint8Array(card.secrets.eph);
+    const ids = await cardWalletIds(r);
+    const [walletId] = ids;
+    const error = await driveErr(
+      r,
+      { kind: "health", walletId },
+      { codes: [freshCode()], cards: [card] },
+    );
+    expect(error).toBe("card-fault");
+  });
+
+  it("reopen rejects an ephemeral tagged in the record even when the first OPEN is fresh", async () => {
+    const r = await rig();
+    const card = await loadedCard();
+    card.knobs.ephForOpen = (open) => new Uint8Array(32).fill(open);
+    const added = await drive(
+      r,
+      { kind: "add", groups: 1 },
+      { codes: [freshCode()], cards: taps(card, 8) },
+      verifyPasskey(),
+    );
+    const walletId = strField(added, "walletId");
+    const base = card.opens;
+    const historical = new Uint8Array(32).fill(1);
+    card.knobs.ephForOpen = (open) =>
+      open === base + 2 ? historical : new Uint8Array(32).fill(100 + open);
+    card.received.length = 0;
+    const error = await driveErr(
+      r,
+      {
+        kind: "accounts",
+        walletId,
+        groupIndex: 1,
+        templates: ["btc.bip84"],
+        network: BTC_MAINNET,
+      },
+      { codes: [freshCode()], cards: taps(card, 3) },
+    );
+    expect(error).toBe("card-fault");
+    expect(card.received).toStrictEqual([0x20, 0x22, 0x30]);
   });
 
   it("a STATUS lying about tries is card-tampered", async () => {
@@ -1225,7 +1763,7 @@ describe("card tap gates and code policy (fake card)", () => {
     );
     expect(error).toBe("card-fault");
     expect(card.received.at(-1)).toBe(0x30); // PUBLIC_KEY was the last thing the card saw
-    expect(card.received.filter((i) => HASH_INS.has(i))).toStrictEqual([0x22, 0x22]);
+    expect(card.received.filter((i) => HASH_INS.has(i))).toStrictEqual([0x22, 0x22, 0x22]);
   });
 
   it("a STATUS with an unknown life byte is card-fault before any VERIFY", async () => {
@@ -2727,12 +3265,12 @@ describe("card sign (fake card)", () => {
   const plantSignWallet = async (
     r: Rig,
     card: FakeCard,
-    purpose: 44 | 86,
+    purpose: 44 | 84 | 86,
     tries = 10,
   ): Promise<string> => {
     const masterKey = HDKey.fromMasterSeed(seed);
     try {
-      const accountPath = purpose === 44 ? "m/44'/60'/0'" : "m/86'/0'/0'";
+      const accountPath = purpose === 44 ? "m/44'/60'/0'" : `m/${purpose}'/0'/0'`;
       const account = masterKey.derive(accountPath);
       const walletId = walletIdOf(masterKey.publicKey!);
       const cardIdHex = bytesToHex(card.cardId);
@@ -3329,7 +3867,7 @@ describe("card sign (fake card)", () => {
     // SELECT+OPEN+STATUS+VERIFY (766) + margin leaves room for one ECDSA task (932), never two.
     const r = await rig(3000);
     const card = await loadedCard();
-    const walletId = await addWallet(r, card);
+    const walletId = await plantSignWallet(r, card, 84);
     card.received.length = 0;
     const psbt = bip84Psbt(2);
     card.received.length = 0;
@@ -3474,12 +4012,28 @@ describe("card sign (fake card)", () => {
         commands: [0x31],
       },
       {
+        name: "bip340WrongKey",
+        arm: (c) => {
+          c.knobs.bip340WrongKey = true;
+        },
+        request: (walletId) => psbtReq(walletId, bip86Psbt(), ["btc.bip86"]),
+        commands: [0x32],
+      },
+      {
         name: "bip340WrongTweak",
         arm: (c) => {
           c.knobs.bip340WrongTweak = true;
         },
         request: (walletId) => psbtReq(walletId, bip86Psbt(), ["btc.bip86"]),
         commands: [0x32],
+      },
+      {
+        name: "ed25519WrongKey",
+        arm: (c) => {
+          c.knobs.ed25519WrongKey = true;
+        },
+        request: (walletId) => solMsg(walletId, utf8ToBytes("hello")),
+        commands: [0x33, 0x33],
       },
       {
         name: "ed25519BadS",
@@ -3524,6 +4078,35 @@ describe("card sign (fake card)", () => {
         card.received.filter((ins) => ins === 0x31 || ins === 0x32 || ins === 0x33),
       ).toStrictEqual([...kase.commands]);
     }
+  });
+
+  it("the ecdsa backend refuses a task key missing from local material before sending", async () => {
+    const sent: Uint8Array[] = [];
+    const tap = {
+      // oxlint-disable-next-line typescript/require-await -- the backend contract is async; the stub answers synchronously
+      send: async (apdu: Uint8Array) => {
+        sent.push(apdu);
+        return new Uint8Array(64);
+      },
+    };
+    const key = secp256k1.getPublicKey(new Uint8Array(32).fill(3), true);
+    const other = secp256k1.getPublicKey(new Uint8Array(32).fill(4), true);
+    const task = {
+      scheme: "ecdsa-secp256k1" as const,
+      digest: new Uint8Array(32).fill(1),
+      path: [0x8000002c],
+      publicKey: other,
+    };
+    const material = {
+      // oxlint-disable-next-line typescript/require-await -- the material contract is async; the stub answers synchronously
+      secp256k1: async () => key,
+      // oxlint-disable-next-line typescript/require-await -- the material contract is async; the stub answers synchronously
+      ed25519: async () => new Uint8Array(32),
+    };
+    await expect(
+      signTask(tap as never, task as never, material as never, []),
+    ).rejects.toMatchObject({ code: "integrity" });
+    expect(sent).toHaveLength(0);
   });
 
   it("a 63Cx on a remembered hash drops it for sign too", async () => {
@@ -3581,7 +4164,7 @@ describe("card sign (fake card)", () => {
     // Two ECDSA tasks over two taps (see the budget test) — VERIFY runs on both.
     const r = await rig(3000);
     const card = await loadedCard();
-    const walletId = await addWallet(r, card);
+    const walletId = await plantSignWallet(r, card, 84);
     const psbt = bip84Psbt(2);
     const first = ok(
       await r.h.call(
@@ -3696,7 +4279,7 @@ describe("card sign (fake card)", () => {
     // No room for even the session commands plus one task under 1700 ms.
     const tight = await rig(1500);
     const card = await loadedCard();
-    const walletId = await addWallet(tight, card);
+    const walletId = await plantSignWallet(tight, card, 44);
     await expect(
       errCode(
         tight.h.call(
@@ -3709,7 +4292,7 @@ describe("card sign (fake card)", () => {
     // Three inputs at one-task-per-tap would need three taps — over the two-tap limit.
     const small = await rig(3000);
     const smallCard = await loadedCard();
-    const smallWallet = await addWallet(small, smallCard);
+    const smallWallet = await plantSignWallet(small, smallCard, 84);
     await expect(
       errCode(
         small.h.call(

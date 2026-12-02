@@ -14,6 +14,11 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 - `@qntx/wallet-engine`: `BackupControllerState.status` gains `"unsupported"` for a recorded cloud
   backup head written by a newer build. Hosts must render it as "update the app" and exhaustive
   switches over the status must handle it (MIGRATION §53).
+- Card wallets confirm WalletInfo and account-node answers in a second independent card session,
+  reject seed-free nodes even when both sessions agree, and check ECDSA task keys against the
+  persisted material before signing. Enrol `create`/`add` takes three taps instead of two, a
+  multi-card create takes one more source tap, and change-access/install/account flows take longer
+  within a tap; `card-access-unchanged` is a new `WalletError.code`. (MIGRATION §57)
 - Card wallets target the hardened qntx card applet (`harden4`, qntx/wallet-applet#51): derivation
   paths sent to the card are bounded to depth 1..7, card tap budgets are re-priced from the applet's
   §16.6 worst-case timings (including the split Ed25519 begin/update/finish cost model), a
