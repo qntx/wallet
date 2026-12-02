@@ -65,6 +65,10 @@ jobs:
           bun-version-file: package.json
       - name: Require the tag to be every published package's version
         run: bun scripts/check-version.ts --release-tag "$GITHUB_REF_NAME"
+      # An advisory published since the commit passed CI blocks the release too.
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - name: Require a clean audit of bun.lock
+        run: bun scripts/audit.ts
 
   pack:
     needs: verify
