@@ -40,6 +40,8 @@ const KERNEL_URL: URL = new URL("../../wallet-worker/dist/kernel.node.js", impor
 const USDC = "0xa0B86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
 const WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2";
 const SLIPPAGE_BPS = 100;
+/* A fresh nothing-at-stake address — the integrator fee lands here and the test watches it grow. */
+const FEE_RECIPIENT = `0x${randomBytes(20).toString("hex")}`;
 
 const balanceOf = async (token: string, owner: string): Promise<bigint> =>
   BigInt(
@@ -244,6 +246,7 @@ describe.skipIf(!RUN)("0x swap on a mainnet fork", () => {
         openStore: async () => Promise.resolve(createMemoryEngineStore()),
         rpc: { [N1]: [RPC_URL] },
         gateway: { url: `http://127.0.0.1:${gwPort}` },
+        zeroxFee: { bps: 25, recipient: FEE_RECIPIENT },
       });
       // The unlock transition drives accounts.init()…requests.init() — wait for the tree.
       for (let i = 0; i < 100; i++) {
@@ -327,6 +330,17 @@ describe.skipIf(!RUN)("0x swap on a mainnet fork", () => {
       await swap(qErc2);
       const wethAfter = await balanceOf(WETH, from);
       expect(wethAfter - wethBefore).toBeGreaterThanOrEqual(qErc2.minBuyAmount);
+
+      /* The configured integrator fee: the quote carries it and the recipient's balance of the
+         fee token grew on chain. */
+      const { integrator } = qErc2.fees;
+      expect(integrator?.bps).toBe(25);
+      expect(integrator?.recipient.toLowerCase()).toBe(FEE_RECIPIENT.toLowerCase());
+      if (integrator === undefined) {
+        throw new Error("the quote dropped the configured integrator fee");
+      }
+      /* The recipient is a fresh address — anything in it arrived with this swap. */
+      await expect(balanceOf(integrator.token, FEE_RECIPIENT)).resolves.toBeGreaterThan(0n);
     } finally {
       server?.close();
       anvil.kill("SIGKILL");

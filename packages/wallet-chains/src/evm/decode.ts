@@ -231,13 +231,14 @@ const protocolIntent = (
 
   const zeroX = decodeZeroX(chainId, call, table);
   if (zeroX !== undefined) {
-    const { summary, outflows, approvals, verifiability, minimumReceived } = zeroX;
+    const { summary, outflows, approvals, verifiability, minimumReceived, settlerFees } = zeroX;
     return {
       ...base,
       summary,
       outflows,
       approvals,
       ...(minimumReceived === undefined ? {} : { minimumReceived }),
+      ...(settlerFees === undefined ? {} : { settlerFees }),
       fee,
       verifiability,
     };
@@ -544,6 +545,7 @@ const decodeTransaction = (
   if (calls !== undefined && calls.length > 0) {
     const decoded = calls.map((call) => decodeCall(call, { ...context, fee: undefined }));
     const minimumReceived = decoded.flatMap((d) => d.minimumReceived ?? []);
+    const settlerFees = decoded.flatMap((d) => d.settlerFees ?? []);
     const staking = decoded.flatMap((d) => d.staking ?? []);
     const blind = decoded.find((call) => call.blind !== undefined)?.blind;
     return {
@@ -557,6 +559,7 @@ const decodeTransaction = (
       approvals: decoded.flatMap((d) => d.approvals),
       ...(staking.length === 0 ? {} : { staking }),
       ...(minimumReceived.length === 0 ? {} : { minimumReceived }),
+      ...(settlerFees.length === 0 ? {} : { settlerFees }),
       verifiability: weakest(decoded),
       ...(blind === undefined ? {} : { blind }),
       ...(delegation === undefined ? {} : { delegation }),

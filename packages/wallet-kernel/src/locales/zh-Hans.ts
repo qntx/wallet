@@ -183,6 +183,7 @@ export const zhHans: PromptTable = {
     viaAllowanceHolder: " 经 AllowanceHolder",
     receiveMin: (amount, to) => `至少收到 ${amount}，收款地址 ${to}`,
     platformFee: (bps, account) => `Jupiter 平台费 ${bps} bps，付至代币账户 ${account}`,
+    settlerFee: (bps, asset, recipient) => `0x 手续费：${asset} 的 ${bps} bps，付至 ${recipient}`,
     receiveMinTokenAccount: (amount, tokenAccount) =>
       `至少收到 ${amount} 个代币账户 ${tokenAccount} 所持代币的基本单位`,
     hyperliquidDeposit: (amount, dex, recipient) =>

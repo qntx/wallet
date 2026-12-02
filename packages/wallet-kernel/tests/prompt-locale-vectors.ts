@@ -212,6 +212,26 @@ function corpusIntents(): ReadonlyArray<{ source: string; intent: DisplayIntent 
     out.push({ source: `solana-jupiter-fee.json#${v.name}`, intent });
   }
 
+  const zeroxFee = (
+    JSON.parse(readFileSync(resolve(VECTOR_DIR, "evm-zerox-fee.json"), "utf8")) as {
+      readonly "zerox-fee": ReadonlyArray<{
+        name: string;
+        network: string;
+        tx: Record<string, unknown>;
+        trace: { readonly from: string };
+      }>;
+    }
+  )["zerox-fee"];
+  for (const v of zeroxFee) {
+    const request = {
+      kind: "evm.transaction",
+      network: v.network,
+      account: { kind: "hd", walletId: "w", groupIndex: 0, template: "evm.bip44" },
+      tx: v.tx,
+    } as SignRequest;
+    out.push({ source: `evm-zerox-fee.json#${v.name}`, intent: decodeEvm(request, v.trace.from) });
+  }
+
   return out;
 }
 

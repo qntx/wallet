@@ -10,35 +10,15 @@ import { ProviderFailure } from "./forward.ts";
 
 export type ZeroExConfig = {
   readonly apiKey: string;
-  readonly fee?: { readonly recipient: string; readonly bps: number };
 };
 
 /**
- * The 0x relay bindings — the API key alone enables the route; the fee pair is validated once, at
- * option build, so a misconfigured worker fails closed instead of forwarding junk to 0x.
+ * The 0x relay binding — the API key alone enables the route. The integrator fee is the engine
+ * host's configuration, never the gateway's: `swapFeeBps`/`swapFeeRecipient` arrive per request and
+ * are forwarded verbatim.
  */
-export const zeroExConfig = (env: {
-  readonly ZEROX_API_KEY?: string;
-  readonly ZEROX_FEE_RECIPIENT?: string;
-  readonly ZEROX_FEE_BPS?: string;
-}): ZeroExConfig | undefined => {
-  if (env.ZEROX_API_KEY === undefined) {
-    return undefined;
-  }
-  if (env.ZEROX_FEE_RECIPIENT === undefined && env.ZEROX_FEE_BPS === undefined) {
-    return { apiKey: env.ZEROX_API_KEY };
-  }
-  const recipient = env.ZEROX_FEE_RECIPIENT ?? "";
-  const bps = env.ZEROX_FEE_BPS ?? "";
-  if (!/^0x[0-9a-fA-F]{40}$/.test(recipient) || !/^[0-9]+$/.test(bps)) {
-    throw new Error("invalid ZEROX_FEE_RECIPIENT or ZEROX_FEE_BPS");
-  }
-  const bpsN = Number(bps);
-  if (!Number.isInteger(bpsN) || bpsN < 1 || bpsN > 1000) {
-    throw new Error("invalid ZEROX_FEE_RECIPIENT or ZEROX_FEE_BPS");
-  }
-  return { apiKey: env.ZEROX_API_KEY, fee: { recipient, bps: bpsN } };
-};
+export const zeroExConfig = (env: { readonly ZEROX_API_KEY?: string }): ZeroExConfig | undefined =>
+  env.ZEROX_API_KEY === undefined ? undefined : { apiKey: env.ZEROX_API_KEY };
 
 const ZEROX_API_BASE = "https://api.0x.org";
 
@@ -117,6 +97,8 @@ export async function zeroExQuote(
     readonly sellAmount: string;
     readonly taker: string;
     readonly slippageBps: number;
+    readonly swapFeeBps?: number;
+    readonly swapFeeRecipient?: string;
   },
 ): Promise<ZeroExQuote> {
   const url = new URL(`${ZEROX_API_BASE}/swap/allowance-holder/quote`);
@@ -126,9 +108,9 @@ export async function zeroExQuote(
   url.searchParams.set("sellAmount", query.sellAmount);
   url.searchParams.set("taker", query.taker);
   url.searchParams.set("slippageBps", String(query.slippageBps));
-  if (config.fee !== undefined) {
-    url.searchParams.set("swapFeeRecipient", config.fee.recipient);
-    url.searchParams.set("swapFeeBps", String(config.fee.bps));
+  if (query.swapFeeBps !== undefined && query.swapFeeRecipient !== undefined) {
+    url.searchParams.set("swapFeeBps", String(query.swapFeeBps));
+    url.searchParams.set("swapFeeRecipient", query.swapFeeRecipient);
   }
   const { value } = await forwarder.run(
     [provider],

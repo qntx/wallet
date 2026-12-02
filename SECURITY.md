@@ -497,7 +497,13 @@ and the kernel cannot tell the two apart.
   end: a compromised gateway or Jupiter answer cannot raise the bps,
   redirect the fee to another token account, or drop a quoted fee —
   the engine refuses the answer at quote time and again when the
-  transaction is prepared.
+  transaction is prepared. The 0x integrator fee is bound the same
+  way, except the terms are read out of the calldata itself: the
+  engine decodes the Settler's payout actions, caps them at one
+  integrator payout besides 0x's own, and refuses a swap whose fee
+  share, recipient or token deviates from the configured one — or
+  whose payouts hide inside a SELECT candidate or a pre-ppm Settler,
+  which does not decode as a swap at all.
 - **Cannot** move the sealed change mark beyond the wallet's own sends.
   The change index ignores the endpoint's "used" answers and signed inputs
   never raise the mark, so a lying Bitcoin endpoint — the only one or not

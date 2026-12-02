@@ -185,6 +185,7 @@ export const decodeZeroX: (chainId: number, call: {
     readonly data: string;
 }, table: EvmTokenTable) => (Pick<DisplayIntent, "summary" | "outflows" | "approvals" | "verifiability"> & {
     readonly minimumReceived?: DisplayIntent["minimumReceived"];
+    readonly settlerFees?: DisplayIntent["settlerFees"];
 }) | undefined;
 
 // @public
@@ -222,6 +223,7 @@ type DisplayIntent = {
         readonly bps: number;
         readonly account: string;
     }>;
+    readonly settlerFees?: ReadonlyArray<SettlerFee>;
     readonly polymarket?: PolymarketCall;
     readonly warnings: ReadonlyArray<IntentWarning>;
     readonly message?: MessageContent;
@@ -593,7 +595,7 @@ export const isCanonicalHex: (value: string) => boolean;
 // @public
 export const isEvmAddress: (value: string) => boolean;
 
-// @public
+// @public (undocumented)
 export const isZeroExSettler: (chainId: number, address: string, feature?: bigint) => boolean;
 
 // @public
@@ -798,6 +800,14 @@ type SeaportOrder = {
     readonly consideration: ReadonlyArray<SeaportItem & {
         readonly recipient: string;
     }>;
+};
+
+// @public
+type SettlerFee = {
+    readonly asset: string;
+    readonly symbol?: string;
+    readonly ppm: number;
+    readonly recipient: string;
 };
 
 // @public
@@ -1083,6 +1093,9 @@ export const verifiabilityEvm: (request: SignRequest, signer: string) => Verifia
 
 // @public
 export const ZEROX_CHAINS: ReadonlySet<number>;
+
+// @public
+export const ZEROX_PPM_SETTLER_NONCE: Readonly<Record<number, number>>;
 
 // (No @packageDocumentation comment for this package)
 

@@ -230,6 +230,7 @@ export const es: PromptTable = {
     receiveMin: (amount, to) => `Recibir al menos ${amount} en ${to}`,
     platformFee: (bps, account) =>
       `Comisión de plataforma de Jupiter: ${bps} bps a cuenta de token ${account}`,
+    settlerFee: (bps, asset, recipient) => `Comisión de 0x: ${bps} bps de ${asset} a ${recipient}`,
     receiveMinTokenAccount: (amount, tokenAccount) =>
       `Recibir al menos ${amount} unidades base del token de la cuenta ${tokenAccount}`,
     hyperliquidDeposit: (amount, dex, recipient) =>

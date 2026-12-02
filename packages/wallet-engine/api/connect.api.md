@@ -1071,6 +1071,7 @@ type Options = {
     readonly chains: ReturnType<typeof chains>;
     readonly isWalletIncomplete?: (walletId: string) => boolean;
     readonly jupiterFee?: JupiterFeeConfig;
+    readonly zeroxFee?: ZeroExFeeConfig;
 };
 
 // @public (undocumented)
@@ -2871,6 +2872,12 @@ type ZapInput = {
     readonly maxFeeSats: number;
 };
 
+// @public
+type ZeroExFeeConfig = {
+    readonly bps: number;
+    readonly recipient: string;
+};
+
 // @public (undocumented)
 type ZeroExSwapQuote = {
     readonly provider: "0x";
@@ -2892,6 +2899,8 @@ type ZeroExSwapQuote = {
         readonly integrator: {
             readonly token: string;
             readonly amount: bigint;
+            readonly bps: number;
+            readonly recipient: string;
         } | undefined;
         readonly zeroEx: {
             readonly token: string;

@@ -108,14 +108,6 @@ describe("gatewayFor", () => {
     expect(gatewayFor(staging({ JUPITER_API_KEY: "j2" })).jupiter).toStrictEqual({
       apiKey: "j2",
     });
-    expect(
-      gatewayFor(
-        production({
-          ZEROX_FEE_RECIPIENT: "0x0000000000000000000000000000000000000001",
-          ZEROX_FEE_BPS: "10",
-        }),
-      ).zeroEx?.fee,
-    ).toStrictEqual({ recipient: "0x0000000000000000000000000000000000000001", bps: 10 });
   });
 });
 

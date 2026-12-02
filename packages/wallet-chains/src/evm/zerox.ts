@@ -1,6 +1,7 @@
 import { keccak_256 } from "@noble/hashes/sha3.js";
 import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
 import * as AbiFunction from "ox/AbiFunction";
+import * as AbiParameters from "ox/AbiParameters";
 
 import type {
   ApprovalChange,
@@ -8,6 +9,7 @@ import type {
   AssetFlow,
   DisplayIntent,
   OffchainOrder,
+  SettlerFee,
 } from "../index.ts";
 import { checksumEvmAddress } from "./address.ts";
 import { MAX_UINT256, allowanceChange } from "./approval.ts";
@@ -82,11 +84,11 @@ const FEATURE_METATXN = 3n;
  * decades of headroom; the loop runs 512 keccaks and is only reached for an AllowanceHolder `exec`
  * or a Permit2 `slippageAndActions` witness. Feature 5 (bridge) is deliberately not matched.
  */
-export const isZeroExSettler = (
+const zeroExSettlerNonce = (
   chainId: number,
   address: string,
   feature: bigint = FEATURE_TAKER,
-): boolean => {
+): number | undefined => {
   const want = address.toLowerCase();
   const deployer = addressBytes(ZEROX_DEPLOYER);
   const initHash = hexToBytes(SHIM_INIT_CODE_HASH.slice(2));
@@ -97,10 +99,36 @@ export const isZeroExSettler = (
     );
     const settler = last20(keccakHex([new Uint8Array([0xd6, 0x94]), shim, new Uint8Array([0x01])]));
     if (settler === want) {
-      return true;
+      return nonce;
     }
   }
-  return false;
+  return undefined;
+};
+
+export const isZeroExSettler = (
+  chainId: number,
+  address: string,
+  feature: bigint = FEATURE_TAKER,
+): boolean => zeroExSettlerNonce(chainId, address, feature) !== undefined;
+
+/**
+ * The first taker Settler nonce per chain whose runtime code dispatches the 5-argument
+ * POSITIVE_SLIPPAGE selector `0x5f80abae` (0x-settler 2026-10-09+), so its proportional arguments
+ * are parts per million (0x-settler switched every proportional argument from bps to ppm on
+ * 2026-09-03; every older nonce carries the 4-argument `0x34ee90ca`), probed with `eth_getCode` on
+ * 2026-12-01. A taker-Settler swap is recognised only when its nonce is at least the floor — below
+ * it the units of the encoded shares are unknown.
+ */
+export const ZEROX_PPM_SETTLER_NONCE: Readonly<Record<number, number>> = {
+  1: 20,
+  10: 20,
+  56: 22,
+  137: 19,
+  8453: 21,
+  999: 11,
+  42161: 19,
+  43114: 19,
+  11155111: 19,
 };
 
 type ExecArgs = {
@@ -111,7 +139,13 @@ type ExecArgs = {
   readonly data: string;
 };
 
-/** The canonical-decoded `exec` arguments, or `undefined` (selector mismatch or non-canonical). */
+/**
+ * The canonical-decoded `exec` arguments, or `undefined` (selector mismatch or non-canonical).
+ * Trailing bytes beyond the canonical encoding are tolerated, not interpreted: AllowanceHolder
+ * reads every argument at its fixed offset or length-delimited span and never validates
+ * calldatasize (0x-settler `AllowanceHolderBase`), so real transactions carry inert integrator
+ * suffixes the execution cannot observe.
+ */
 const decodeExec = (data: string): ExecArgs | undefined => {
   if (!data.toLowerCase().startsWith("0x2213bc0b")) {
     return undefined;
@@ -123,7 +157,7 @@ const decodeExec = (data: string): ExecArgs | undefined => {
       return undefined;
     }
     const reencoded = AbiFunction.encodeData(EXEC, args);
-    if (reencoded.toLowerCase() !== data.toLowerCase()) {
+    if (!data.toLowerCase().startsWith(reencoded.toLowerCase())) {
       return undefined;
     }
     const list: ReadonlyArray<unknown> = args;
@@ -160,10 +194,12 @@ const isSlippage = (value: unknown): value is SettlerSlippage =>
   typeof value.minAmountOut === "bigint";
 
 /**
- * The canonical-decoded `execute` slippage tuple, or `undefined` when the call is not a Settler
- * execute.
+ * The canonical-decoded `execute` slippage tuple and action bytes, or `undefined` when the call is
+ * not a Settler execute.
  */
-const decodeSettlerExecute = (data: string): SettlerSlippage | undefined => {
+const decodeSettlerExecute = (
+  data: string,
+): { readonly slippage: SettlerSlippage; readonly actions: ReadonlyArray<string> } | undefined => {
   if (!data.toLowerCase().startsWith("0x1fff991f")) {
     return undefined;
   }
@@ -178,14 +214,202 @@ const decodeSettlerExecute = (data: string): SettlerSlippage | undefined => {
       return undefined;
     }
     const list: ReadonlyArray<unknown> = args;
-    const [slippage] = list;
-    if (!isSlippage(slippage)) {
+    const [slippage, actions] = list;
+    if (
+      !isSlippage(slippage) ||
+      !Array.isArray(actions) ||
+      actions.some((action) => typeof action !== "string")
+    ) {
       return undefined;
     }
-    return slippage;
+    return { slippage, actions: actions as ReadonlyArray<string> };
   } catch {
     return undefined;
   }
+};
+
+const BASIC_SELECTOR = "0x38c9c147";
+const BASIC_PUSH_SELECTOR = "0xa9354553";
+const SELECT_SELECTOR = "0x42032aef";
+const TRANSFER_SELECTOR = "0xa9059cbb";
+
+const BASIC_PARAMETERS = AbiParameters.from([
+  { type: "address" },
+  { type: "uint256" },
+  { type: "address" },
+  { type: "uint256" },
+  { type: "bytes" },
+]);
+const SELECT_PARAMETERS = AbiParameters.from([
+  { type: "uint256" },
+  { type: "address" },
+  { type: "uint256[]" },
+  { type: "bytes[][]" },
+]);
+
+type BasicAction = {
+  readonly sellToken: string;
+  readonly ppm: bigint;
+  readonly pool: string;
+  readonly offset: bigint;
+  readonly data: string;
+};
+
+/**
+ * The canonically decoded arguments of one action's bytes (4-byte selector + ABI-encoded
+ * arguments), or `undefined` when the bytes are not the selector's canonical encoding.
+ */
+const decodeActionArgs = (
+  action: string,
+  selector: string,
+  parameters: AbiParameters.AbiParameters,
+): ReadonlyArray<unknown> | undefined => {
+  const lower = action.toLowerCase();
+  if (!lower.startsWith(selector)) {
+    return undefined;
+  }
+  try {
+    assertHex(action, "action");
+    const decoded: unknown = AbiParameters.decode(parameters, `0x${lower.slice(10)}`);
+    if (!Array.isArray(decoded)) {
+      return undefined;
+    }
+    const reencoded = `${selector}${AbiParameters.encode(parameters, decoded).slice(2)}`;
+    if (reencoded.toLowerCase() !== lower) {
+      return undefined;
+    }
+    return decoded.map((v: unknown) => v);
+  } catch {
+    return undefined;
+  }
+};
+
+const decodeBasicAction = (action: string): BasicAction | "invalid" | undefined => {
+  const lower = action.toLowerCase();
+  const selector = lower.startsWith(BASIC_SELECTOR)
+    ? BASIC_SELECTOR
+    : lower.startsWith(BASIC_PUSH_SELECTOR)
+      ? BASIC_PUSH_SELECTOR
+      : undefined;
+  if (selector === undefined) {
+    return undefined;
+  }
+  const args = decodeActionArgs(action, selector, BASIC_PARAMETERS);
+  if (args === undefined || args.length !== 5) {
+    return "invalid";
+  }
+  const [sellToken, ppm, pool, offset, data] = args;
+  if (
+    typeof sellToken !== "string" ||
+    typeof ppm !== "bigint" ||
+    typeof pool !== "string" ||
+    typeof offset !== "bigint" ||
+    typeof data !== "string"
+  ) {
+    return "invalid";
+  }
+  return { sellToken, ppm, pool, offset, data };
+};
+
+const isTransferPayoutClass = (basic: BasicAction): boolean =>
+  basic.sellToken.toLowerCase() === basic.pool.toLowerCase() &&
+  basic.data.toLowerCase().startsWith(TRANSFER_SELECTOR);
+
+const isNativePayoutClass = (basic: BasicAction): boolean =>
+  basic.sellToken.toLowerCase() === NATIVE_SENTINEL && basic.data === "0x";
+
+/**
+ * The exact-shape fee a payout-class BASIC action encodes, or `"invalid"`: an ERC-20 payout is
+ * `transfer(recipient, 0)` to the token itself with the amount word written at offset 36 — the data
+ * exactly 68 bytes, the address word's top 12 bytes zero; a native payout sends the share to `pool`
+ * with empty data at offset 0. The share is 1..1e6 ppm.
+ */
+const exactFee = (
+  basic: BasicAction,
+  chainId: number,
+  table: EvmTokenTable,
+): SettlerFee | "invalid" => {
+  if (basic.ppm < 1n || basic.ppm > 1_000_000n) {
+    return "invalid";
+  }
+  const ppm = Number(basic.ppm);
+  if (isNativePayoutClass(basic)) {
+    if (basic.offset !== 0n) {
+      return "invalid";
+    }
+    return { asset: EVM_NATIVE_ASSET, ppm, recipient: checksumEvmAddress(basic.pool) };
+  }
+  if (basic.offset !== 36n) {
+    return "invalid";
+  }
+  const data = basic.data.toLowerCase();
+  if (data.length !== 2 + 68 * 2 || data.slice(10, 34) !== "0".repeat(24)) {
+    return "invalid";
+  }
+  const recipient = checksumEvmAddress(`0x${data.slice(34, 74)}`);
+  const known = lookupEvmToken(table, chainId, basic.sellToken);
+  return {
+    asset: checksumEvmAddress(basic.sellToken),
+    ...(known === undefined ? {} : { symbol: known.symbol }),
+    ppm,
+    recipient,
+  };
+};
+
+type ScanResult = { readonly fees: ReadonlyArray<SettlerFee> } | "invalid";
+
+/**
+ * Scans one level of Settler actions: every BASIC/BASIC_PUSH/SELECT must decode canonically (the
+ * Settler accepts non-strict encodings, so what cannot be read exactly must not be skipped), no
+ * SELECT candidate at any depth may hold a payout-class action (which candidate runs is decided on
+ * chain by a gas trial), and a top-level payout-class action must be in the exact fee shape.
+ */
+const scanActions = (
+  actions: ReadonlyArray<string>,
+  depth: number,
+  chainId: number,
+  table: EvmTokenTable,
+): ScanResult => {
+  const fees: SettlerFee[] = [];
+  for (const action of actions) {
+    const lower = action.toLowerCase();
+    if (lower.startsWith(BASIC_SELECTOR) || lower.startsWith(BASIC_PUSH_SELECTOR)) {
+      const basic = decodeBasicAction(action);
+      if (basic === "invalid" || basic === undefined) {
+        return "invalid";
+      }
+      if (!isTransferPayoutClass(basic) && !isNativePayoutClass(basic)) {
+        continue;
+      }
+      if (depth > 0) {
+        return "invalid";
+      }
+      const fee = exactFee(basic, chainId, table);
+      if (fee === "invalid") {
+        return "invalid";
+      }
+      fees.push(fee);
+      continue;
+    }
+    if (lower.startsWith(SELECT_SELECTOR)) {
+      const args = decodeActionArgs(action, SELECT_SELECTOR, SELECT_PARAMETERS);
+      if (args === undefined || args.length !== 4 || !Array.isArray(args[3])) {
+        return "invalid";
+      }
+      const candidates: ReadonlyArray<unknown> = args[3];
+      for (const candidate of candidates) {
+        if (!Array.isArray(candidate) || candidate.some((a) => typeof a !== "string")) {
+          return "invalid";
+        }
+        if (
+          scanActions(candidate as ReadonlyArray<string>, depth + 1, chainId, table) === "invalid"
+        ) {
+          return "invalid";
+        }
+      }
+    }
+  }
+  return { fees };
 };
 
 const isNativeToken = (token: string): boolean =>
@@ -223,6 +447,7 @@ export const decodeZeroX = (
 ):
   | (Pick<DisplayIntent, "summary" | "outflows" | "approvals" | "verifiability"> & {
       readonly minimumReceived?: DisplayIntent["minimumReceived"];
+      readonly settlerFees?: DisplayIntent["settlerFees"];
     })
   | undefined => {
   if (
@@ -238,13 +463,22 @@ export const decodeZeroX = (
   }
   const { operator, token, amount, target, data: inner } = exec;
 
-  const slippage = decodeSettlerExecute(inner);
+  const execute = decodeSettlerExecute(inner);
+  const nonce =
+    operator.toLowerCase() === target.toLowerCase()
+      ? zeroExSettlerNonce(chainId, target)
+      : undefined;
+  const floor = ZEROX_PPM_SETTLER_NONCE[chainId];
+  const scan = execute === undefined ? "invalid" : scanActions(execute.actions, 0, chainId, table);
   const isSettlerSwap =
-    operator.toLowerCase() === target.toLowerCase() &&
-    isZeroExSettler(chainId, target) &&
-    slippage !== undefined;
+    execute !== undefined &&
+    nonce !== undefined &&
+    floor !== undefined &&
+    nonce >= floor &&
+    scan !== "invalid";
 
-  if (isSettlerSwap && slippage !== undefined) {
+  if (isSettlerSwap) {
+    const { slippage } = execute;
     let outflow: AssetFlow | undefined;
     if (isNativeToken(token)) {
       /* A native sell must forward exactly `amount` as `msg.value`. */
@@ -276,6 +510,7 @@ export const decodeZeroX = (
               : tokenAmount(slippage.buyToken, slippage.minAmountOut, chainId, table),
           },
         ],
+        ...(scan.fees.length === 0 ? {} : { settlerFees: scan.fees }),
         verifiability: "partial",
       };
     }

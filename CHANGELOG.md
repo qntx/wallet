@@ -11,6 +11,16 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ### Breaking changes
 
+- Gateway: the 0x fee secrets `ZEROX_FEE_RECIPIENT`/`ZEROX_FEE_BPS` are removed — the gateway only
+  forwards the engine's per-request `swapFeeBps`/`swapFeeRecipient`. Deploy the gateway before
+  engines that configure `zeroxFee` (MIGRATION §55).
+- `@qntx/wallet-engine`: `ZeroExSwapQuote.fees.integrator` is now
+  `{ token, amount, bps, recipient }` with `token` the engine asset id (`fees.zeroEx.token` is the
+  asset id too) (MIGRATION §55).
+- `@qntx/wallet-chains`: a 0x swap through a Settler below the per-chain ppm floor, or with a
+  payout inside a SELECT candidate or outside the exact fee shape, no longer decodes as a swap —
+  it falls through to the generic AllowanceHolder contract-call intent (MIGRATION §55).
+
 - `@qntx/wallet`: SLIP-39 wallets are a new vault-wallet origin. `VaultWalletInfo` is now a union
   keyed by `origin` (`words` is `20 | 33` and `backup` is `"none" | "shares"` for `slip39`), the
   backup envelope is version 4 — a version-3 envelope is `unsupported`/`older` — and the kernel
@@ -81,6 +91,19 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ### Added
 
+- `@qntx/wallet-engine`: `EngineOptions.zeroxFee` — `{ bps, recipient }`, bps 1–1000 — makes every
+  0x quote carry the integrator fee. The fee terms are read out of the quote's own calldata (the
+  exact Settler payout actions, 0x's payouts to its pinned collector excluded) and bound end to
+  end: a deviation in recipient, share, token or count — or a tampered quote — is refused at fetch
+  time and again when the transaction is prepared. `ZeroExSwapQuote.fees.integrator` reports the
+  charged fee.
+- `@qntx/wallet-chains`: `DisplayIntent.settlerFees` lists every fee payout a 0x swap's calldata
+  encodes (asset, exact ppm share, recipient), and the kernel prompt renders each row in every
+  locale.
+- Gateway: `GET /v1/quotes/swap` accepts optional `swapFeeBps` (integer 1–1000) and
+  `swapFeeRecipient` (both or neither), forwarded to 0x verbatim.
+- Vectors: `vectors/chains/evm-zerox-fee.json` — eight landed 0x Settler swaps (seven mainnet, one
+  BSC) carrying trace-confirmed integrator and 0x fee payouts.
 - `@qntx/wallet`: SLIP-39 wallet creation and import. `wallets.createSlip39` creates a 20- or
   33-word extendable backup for one or more groups (single T-of-N included) and quizzes three
   words of every share; `wallets.importSlip39` accepts shares incrementally with typed progress

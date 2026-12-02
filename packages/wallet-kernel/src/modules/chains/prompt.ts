@@ -63,6 +63,7 @@ export type PromptIntent = Pick<
   | "delegation"
   | "minimumReceived"
   | "platformFees"
+  | "settlerFees"
   | "bridge"
   | "hyperliquidDeposit"
   | "fiat24"
@@ -466,6 +467,18 @@ const flatten = (rendered: RenderedPrompt): KeystorePrompt => ({
   description: joinLines([...rendered.lead, ...rendered.detail]),
 });
 
+/** `ppm` as an exact bps decimal string — at most two decimals, no trailing zeros. */
+const bpsOfPpm = (ppm: number): string => {
+  const whole = Math.floor(ppm / 100);
+  const remainder = ppm % 100;
+  if (remainder === 0) {
+    return `${whole}`;
+  }
+  return remainder % 10 === 0
+    ? `${whole}.${remainder / 10}`
+    : `${whole}.${`${remainder}`.padStart(2, "0")}`;
+};
+
 function transactionPrompt(catalog: ChainText, intent: PromptIntent): RenderedPrompt {
   const { tron } = intent;
   const network =
@@ -536,6 +549,9 @@ function transactionPrompt(catalog: ChainText, intent: PromptIntent): RenderedPr
       ...caveat,
       ...(intent.platformFees ?? []).map((fee) =>
         catalog.platformFee(fee.bps, fee.account === "" ? "?" : fee.account),
+      ),
+      ...(intent.settlerFees ?? []).map((fee) =>
+        catalog.settlerFee(bpsOfPpm(fee.ppm), fee.symbol ?? fee.asset, fee.recipient),
       ),
       ...warningLines(catalog, warnings),
     ],

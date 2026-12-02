@@ -6,8 +6,6 @@
  * can name the env without closing a cycle through `worker.ts`.
  */
 type OptionalEnv = {
-  readonly ZEROX_FEE_RECIPIENT?: string;
-  readonly ZEROX_FEE_BPS?: string;
   readonly JUPITER_API_KEY?: string;
   readonly COINGECKO_API_KEY?: string;
   readonly PUSH_SEAL_KEY?: string;

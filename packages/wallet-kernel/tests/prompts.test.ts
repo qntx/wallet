@@ -1596,6 +1596,55 @@ describe("solana stake", () => {
     });
   });
 
+  describe("settler fee rows", () => {
+    it("renders in every locale, one row per entry, bps exact from ppm", () => {
+      const intent = {
+        summary: "swap" as const,
+        outflows: [],
+        approvals: [],
+        fee: undefined,
+        verifiability: "partial" as const,
+        settlerFees: [
+          {
+            asset: "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+            symbol: "USDC",
+            ppm: 9500,
+            recipient: "RECIPIENT",
+          },
+          { asset: "native", ppm: 5, recipient: "NATIVE-RECIPIENT" },
+        ],
+      };
+      expect(chainPrompt("en", intent).description).toContain(
+        "0x fee: 95 bps of USDC to RECIPIENT",
+      );
+      expect(chainPrompt("en", intent).description).toContain(
+        "0x fee: 0.05 bps of native to NATIVE-RECIPIENT",
+      );
+      expect(chainPrompt("zh-Hans", intent).description).toContain(
+        "0x 手续费：USDC 的 95 bps，付至 RECIPIENT",
+      );
+    });
+
+    it.each([
+      [9500, "95"],
+      [1556, "15.56"],
+      [5, "0.05"],
+      [1000000, "10000"],
+      [10, "0.1"],
+      [100, "1"],
+    ])("ppm %d renders as %s bps", (ppm, bps) => {
+      const intent = {
+        summary: "swap" as const,
+        outflows: [],
+        approvals: [],
+        fee: undefined,
+        verifiability: "partial" as const,
+        settlerFees: [{ asset: "native", ppm, recipient: "R" }],
+      };
+      expect(chainPrompt("en", intent).description).toContain(`0x fee: ${bps} bps of native to R`);
+    });
+  });
+
   describe("lido prompt lines", () => {
     it.each([
       [
@@ -4000,6 +4049,7 @@ describe("requester text lines cannot imitate kernel lines", () => {
     clearApproval: ["asset", "1"],
     delegateRevoked: ["a"],
     platformFee: [50, "acct"],
+    settlerFee: ["95", "USDC", "acct"],
   };
   const rendered = (value: unknown): ReadonlyArray<string> => {
     if (typeof value === "string") {
