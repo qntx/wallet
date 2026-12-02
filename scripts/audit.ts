@@ -32,5 +32,5 @@ if (import.meta.main) {
   const { status } = spawnSync("bun", ["audit", ...IGNORED.flatMap((id) => ["--ignore", id])], {
     stdio: "inherit",
   });
-  process.exit(status ?? 1);
+  process.exitCode = status ?? 1;
 }

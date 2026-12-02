@@ -27,26 +27,27 @@ export const auditInputs = (paths: ReadonlyArray<string>): string[] =>
   );
 
 if (import.meta.main) {
-  const base = process.argv[2];
+  const { 2: base } = process.argv;
   if (base === undefined) {
     process.stderr.write("usage: bun scripts/audit-scope.ts <base>\n");
-    process.exit(2);
-  }
-  const changed = execFileSync("git", ["diff", "--name-only", "--no-renames", base, "HEAD"], {
-    encoding: "utf8",
-  })
-    .split("\n")
-    .filter((path) => path !== "");
-  const inputs = auditInputs(changed);
-  process.stdout.write(
-    inputs.length > 0
-      ? `Auditing: this change touches ${inputs.join(", ")}.\n`
-      : "Skipping the audit: this change touches no dependency or audit input (bun.lock, " +
-          "package.json, bunfig.toml, the audit scripts and workflows); the daily audit.yml " +
-          "reports new advisories against main.\n",
-  );
-  const output = process.env["GITHUB_OUTPUT"];
-  if (output !== undefined) {
-    appendFileSync(output, `audit=${inputs.length > 0}\n`);
+    process.exitCode = 2;
+  } else {
+    const changed = execFileSync("git", ["diff", "--name-only", "--no-renames", base, "HEAD"], {
+      encoding: "utf8",
+    })
+      .split("\n")
+      .filter((path) => path !== "");
+    const inputs = auditInputs(changed);
+    process.stdout.write(
+      inputs.length > 0
+        ? `Auditing: this change touches ${inputs.join(", ")}.\n`
+        : "Skipping the audit: this change touches no dependency or audit input (bun.lock, " +
+            "package.json, bunfig.toml, the audit scripts and workflows); the daily audit.yml " +
+            "reports new advisories against main.\n",
+    );
+    const output = process.env["GITHUB_OUTPUT"];
+    if (output !== undefined) {
+      appendFileSync(output, `audit=${String(inputs.length > 0)}\n`);
+    }
   }
 }
