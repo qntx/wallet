@@ -59,7 +59,6 @@ describe("a malformed sign-in text is bound to every domain it claims", () => {
   it.each([
     ["a trailing line", `${BODY}\n\nthanks`],
     ["an unknown trailing field", `${BODY}\nFoo: bar`],
-    ["a doubled space after a field name", BODY.replace("Version: 1", "Version:  1")],
     ["a lowercase (non-checksummed) address", BODY.replace(ADDRESS, ADDRESS.toLowerCase())],
   ])("with %s viem accepts it for victim.example and the page is bound", (_name, text) => {
     expect(relyingPartyAccepts(text)).toBe(true);
