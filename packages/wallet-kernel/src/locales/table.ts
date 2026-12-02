@@ -354,6 +354,7 @@ export type CardText = {
   readonly signAny: string;
   readonly signCard: (card: string) => string;
   readonly tampered: string;
+  readonly unchanged: string;
 };
 
 /** The hyperliquid-l1-agent session approval's wording; cap lines keep their assembly logic. */

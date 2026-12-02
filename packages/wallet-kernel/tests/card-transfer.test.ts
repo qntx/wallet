@@ -274,7 +274,104 @@ describe("multi-card operations (fake card)", () => {
     expect(source.state.life).toBe("loaded");
     expect(target.state.life).toBe("loaded");
     expect(source.received).toContain(0x41); // EXPORT happened on the source
-    expect(target.received).toStrictEqual([0x20, 0x40, 0x20, 0x42, 0x42]); // STATUS+OFFER then STATUS+IMPORT pairR, IMPORT 0, IMPORT 1
+    expect(target.received).toStrictEqual([0x20, 0x40, 0x20, 0x42, 0x42, 0x20, 0x22]); // STATUS+OFFER, then STATUS+IMPORT pair and the install-confirmation reopen
+  });
+
+  it("create k=2 rejects source WalletInfo drift in the second session and keeps the entropy", async () => {
+    const r = await rig();
+    const sourceId = await vaultWalletId(r);
+    const source = createFakeCard();
+    const target = createFakeCard();
+    const wrong = new Uint8Array(33).fill(3);
+    Object.defineProperty(source.knobs, "walletInfoMaster", {
+      configurable: true,
+      get: () => (source.opens === 1 ? undefined : wrong),
+    });
+    const out = await drive(
+      r,
+      { kind: "create", cards: 2, source: { kind: "wallet", walletId: sourceId } },
+      { codes: [CODE, CODE], choices: [target, source], deck: [source, target] },
+      verifyPasskey(),
+    );
+    expect(out.error).toBe("card-fault");
+    const { records } = await r.h.store.load();
+    expect(records.some((rec) => rec.id === sourceId && rec.kind === "entropy")).toBe(true);
+    expect(records.some((rec) => rec.kind === "card-wallet")).toBe(false);
+  });
+
+  it("create k=2 generated rejects source WalletInfo drift in the second session", async () => {
+    const r = await rig();
+    const source = createFakeCard();
+    const target = createFakeCard();
+    const wrong = new Uint8Array(33).fill(3);
+    Object.defineProperty(source.knobs, "walletInfoMaster", {
+      configurable: true,
+      get: () => (source.opens === 1 ? undefined : wrong),
+    });
+    const out = await drive(
+      r,
+      { kind: "create", cards: 2, source: { kind: "generate" } },
+      { codes: [CODE, CODE], choices: [target, source], deck: [source, target] },
+      verifyPasskey(),
+    );
+    expect(out.error).toBe("card-fault");
+    const { records } = await r.h.store.load();
+    expect(records.some((rec) => rec.kind === "card-wallet")).toBe(false);
+  });
+
+  it("a torn create k=2 rejects WalletInfo drift in the retry's second session", async () => {
+    const r = await rig();
+    const sourceId = await vaultWalletId(r);
+    const base = createFakeCard();
+    const target = createFakeCard();
+    const wrong = new Uint8Array(33).fill(3);
+    Object.defineProperty(base.knobs, "walletInfoMaster", {
+      configurable: true,
+      get: () => (base.opens <= 2 ? undefined : wrong),
+    });
+    base.knobs.dieAfterCommit = true;
+    let torn = false;
+    const source = Object.create(base) as FakeCard;
+    const honestTransmit = base.transmit;
+    Reflect.set(source, "transmit", async (apdu: Uint8Array) => {
+      if (torn) {
+        base.reset();
+        torn = false;
+      }
+      const out = await honestTransmit(apdu);
+      torn ||= out === "torn";
+      return out;
+    });
+    const out = await drive(
+      r,
+      { kind: "create", cards: 2, source: { kind: "wallet", walletId: sourceId } },
+      { codes: [CODE, CODE], choices: [target, source], deck: [source, target] },
+      verifyPasskey(),
+    );
+    expect(out.error).toBe("card-fault");
+    const { records } = await r.h.store.load();
+    expect(records.some((rec) => rec.id === sourceId && rec.kind === "entropy")).toBe(true);
+    expect(records.some((rec) => rec.kind === "card-wallet")).toBe(false);
+  });
+
+  it("install rejects WalletInfo that changes in the second session and stays pending", async () => {
+    const r = await rig();
+    const source = createFakeCard();
+    const target = createFakeCard();
+    const wrong = new Uint8Array(33).fill(3);
+    Object.defineProperty(target.knobs, "walletInfoMaster", {
+      configurable: true,
+      get: () => (target.opens <= 2 ? undefined : wrong),
+    });
+    const out = await drive(
+      r,
+      { kind: "create", cards: 2, source: { kind: "wallet", walletId: await vaultWalletId(r) } },
+      { codes: [CODE, CODE], choices: [target, source], deck: [target, source] },
+      verifyPasskey(),
+    );
+    expect(out.error).toBe("card-fault");
+    const { cards } = await cardWallet(r);
+    expect(cards?.[1]?.state).toBe("pending");
   });
 
   it("create k=3 imports the wallet onto three cards", async () => {
@@ -327,7 +424,7 @@ describe("multi-card operations (fake card)", () => {
       verifyPasskey(),
     );
     const codes = [CODE, CODE];
-    const cards = [target, source, source];
+    const cards = [target, source, source, source];
     let s = firstStep;
     let targetTaps = 0;
     for (let guard = 0; s.kind !== "done"; guard += 1) {
@@ -513,7 +610,7 @@ describe("multi-card operations (fake card)", () => {
       verifyPasskey(),
     );
     const codes = [CODE, CODE];
-    const queue = [target, source, source];
+    const queue = [target, source, source, source];
     let s = firstStep;
     let targetTaps = 0;
     for (let guard = 0; s.kind !== "done"; guard += 1) {
@@ -657,7 +754,7 @@ describe("multi-card operations (fake card)", () => {
       verifyPasskey(),
     );
     const codes = [CODE, CODE];
-    const queue: FakeCard[] = [target, source, source, target, target];
+    const queue: FakeCard[] = [target, source, source, source, target, target];
     let s = firstStep;
     let taps = 0;
     for (let guard = 0; s.kind !== "done"; guard += 1) {
@@ -680,10 +777,10 @@ describe("multi-card operations (fake card)", () => {
           throw new Error("no card");
         }
         taps += 1;
-        if (taps === 4) {
+        if (taps === 5) {
           target.knobs.dieAfterCommit = true; // T-INSTALL commits, then the card dies
         }
-        if (taps >= 5) {
+        if (taps >= 6) {
           target.reset();
         }
         r.reader.present(next);
@@ -708,7 +805,7 @@ describe("multi-card operations (fake card)", () => {
       verifyPasskey(),
     );
     const codes = [CODE, CODE];
-    const queue: FakeCard[] = [target, source, source, target, target];
+    const queue: FakeCard[] = [target, source, source, source, target, target];
     let s = firstStep;
     let taps = 0;
     for (let guard = 0; s.kind !== "done"; guard += 1) {
@@ -731,10 +828,10 @@ describe("multi-card operations (fake card)", () => {
           throw new Error("no card");
         }
         taps += 1;
-        if (taps === 4) {
+        if (taps === 5) {
           target.tearAt(1); // T-INSTALL's persistent write powers the card off mid-response
         }
-        if (taps >= 5) {
+        if (taps >= 6) {
           target.reset(); // power cycle before the retry session
         }
         r.reader.present(next);
@@ -759,7 +856,7 @@ describe("multi-card operations (fake card)", () => {
       verifyPasskey(),
     );
     const codes = [CODE, CODE];
-    const queue: FakeCard[] = [target, source, source, target, source, target];
+    const queue: FakeCard[] = [target, source, source, source, target, source, target];
     let s = firstStep;
     let taps = 0;
     for (let guard = 0; s.kind !== "done"; guard += 1) {
@@ -851,7 +948,7 @@ describe("multi-card operations (fake card)", () => {
         verifyPasskey(),
       );
       const codes = [CODE, CODE];
-      const queue: FakeCard[] = [t1, t1, s1, s1, t1];
+      const queue: FakeCard[] = [t1, t1, s1, s1, s1, t1];
       let st = s0;
       for (let guard = 0; st.kind !== "done"; guard += 1) {
         if (guard > 60) {
@@ -924,7 +1021,7 @@ describe("multi-card operations (fake card)", () => {
         verifyPasskey(),
       );
       const codes = ["leak set", "leak set"];
-      const cards_ = [target, source, source];
+      const cards_ = [target, source, source, source];
       let s = first.step;
       let targetTaps = 0;
       for (let guard = 0; s.kind !== "done"; guard += 1) {
@@ -1036,7 +1133,7 @@ describe("multi-card operations (fake card)", () => {
         { kind: "create", cards: 2, source: { kind: "generate" } },
         verifyPasskey(),
       );
-      const cards_ = [a, b, b];
+      const cards_ = [a, b, b, b];
       const codes = ["leak gen", "leak gen", "leak gen2", "leak gen2"];
       let s = first.step;
       for (let guard = 0; s.kind !== "done"; guard += 1) {
@@ -1149,7 +1246,7 @@ describe("multi-card mutation coverage (fake card)", () => {
       verifyPasskey(),
     );
     const codes = [CODE, CODE];
-    const cards = [target, source, source];
+    const cards = [target, source, source, source];
     let s = firstStep;
     let targetTaps = 0;
     for (let guard = 0; s.kind !== "done"; guard += 1) {
@@ -1281,7 +1378,7 @@ describe("multi-card mutation coverage (fake card)", () => {
       verifyPasskey(),
     );
     const codes = [CODE, CODE];
-    const cards = [target, source, source];
+    const cards = [target, source, source, source];
     let s = firstStep;
     let targetTaps = 0;
     for (let guard = 0; s.kind !== "done"; guard += 1) {

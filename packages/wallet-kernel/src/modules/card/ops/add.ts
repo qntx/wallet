@@ -10,11 +10,12 @@ import { accessHash } from "../protocol/access.ts";
 import type { WalletInfo } from "../protocol/decode.ts";
 import type { CardOp } from "../tap.ts";
 import { accessCodeLabel, tapPrompt } from "../text.ts";
+import { confirmInfo, fetchNodes } from "./confirm.ts";
+import type { NodeReads } from "./confirm.ts";
 import type { OpEnv, RunOutcome } from "./shared.ts";
 import {
   ask,
   DEFAULT_GROUPS,
-  fetchNodes,
   hashAll,
   missingIn,
   pinnedShortId,
@@ -32,6 +33,7 @@ import {
 export async function* addOp(env: OpEnv, op: { groups?: number }): CardOp {
   const paths = registrationPaths(op.groups ?? DEFAULT_GROUPS);
   const hashes = new Map<string, Uint8Array>();
+  const reads: NodeReads = new Map();
   let code: Uint8Array | undefined;
   let info: WalletInfo | undefined;
   let presented: Uint8Array | undefined;
@@ -78,6 +80,7 @@ export async function* addOp(env: OpEnv, op: { groups?: number }): CardOp {
           if (findWalletRecord(env.ctx.image, walletId) !== undefined) {
             throw new KernelError("already-exists", "this card's wallet is already in the vault");
           }
+          await confirmInfo(tap, hash, verified.info);
           tap.update((d) => {
             const record = recordFrom(env, tap.cardId, verified.info);
             d.header = record.header;
@@ -134,7 +137,13 @@ export async function* addOp(env: OpEnv, op: { groups?: number }): CardOp {
               hashes.delete(id);
               return { status: "wrong-code", remaining: verified.remaining };
             }
-            await fetchNodes(tap, missingIn(env.bodies.get(walletId), paths));
+            await fetchNodes(
+              tap,
+              missingIn(env.bodies.get(walletId), paths),
+              reads,
+              hash,
+              env.planMs,
+            );
             return { status: "done" };
           },
         };

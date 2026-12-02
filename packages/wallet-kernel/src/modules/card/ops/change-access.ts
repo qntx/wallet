@@ -7,6 +7,8 @@ import { wipe } from "../../../secret/secret.ts";
 import { accessHash } from "../protocol/access.ts";
 import { cmd } from "../protocol/commands.ts";
 import { decode } from "../protocol/decode.ts";
+import { ACCESS_LIMITS } from "../protocol/status.ts";
+import { withAccess } from "../record.ts";
 import type { CardOp } from "../tap.ts";
 import { accessCodeLabel, tapPrompt } from "../text.ts";
 import type { OpEnv, RunOutcome } from "./shared.ts";
@@ -21,9 +23,8 @@ import {
 } from "./shared.ts";
 
 /**
- * `change-access` — old + new + confirm inputs, then per member VERIFY(old) → CHANGE(new). A CHANGE
- * response lost mid-tap retries VERIFY(new) first — the code may already be changed, and that probe
- * costs the card one attempt, which the retry label warns about.
+ * `change-access` — VERIFY(old) → CHANGE(new) → reopen → VERIFY(new); only the independent
+ * confirmation records the change.
  */
 export async function* changeAccessOp(
   env: OpEnv,
@@ -105,11 +106,22 @@ export async function* changeAccessOp(
             if (oldHash === undefined || newHash === undefined) {
               throw new KernelError("integrity", "member hash was not derived");
             }
-            // A lost CHANGE may have committed anyway — the card could already take the new
-            // hash. Probe it first; the failed probe costs one attempt, which the label warns.
+            const record = (): void => {
+              tap.update((d) => {
+                if (d.body !== undefined) {
+                  d.body = withAccess(
+                    d.body,
+                    id,
+                    op.remember === true ? bytesToHex(newHash) : undefined,
+                  );
+                }
+              });
+            };
+            // A lost CHANGE may have committed; this fresh VERIFY(new) is itself confirmation.
             if (changeSent.has(id)) {
               const probe = await tap.verify(newHash);
               if (probe.ok) {
+                record();
                 return { status: "done" };
               }
             }
@@ -119,24 +131,22 @@ export async function* changeAccessOp(
             }
             changeSent.add(id);
             decode.empty(await tap.send(cmd.change(newHash)));
-            tap.update((d) => {
-              if (d.body !== undefined) {
-                const access =
-                  op.remember === true
-                    ? { ...d.body.access, [id]: bytesToHex(newHash) }
-                    : Object.fromEntries(
-                        Object.entries(d.body.access ?? {}).filter(([key]) => key !== id),
-                      );
-                d.body = {
-                  master: d.body.master,
-                  nodes: d.body.nodes,
-                  ed25519: d.body.ed25519,
-                  ephemerals: d.body.ephemerals,
-                  ...(Object.keys(access).length === 0 ? {} : { access }),
-                };
+            await tap.reopen();
+            const confirmed = await tap.verify(newHash);
+            if (confirmed.ok) {
+              record();
+              return { status: "done" };
+            }
+            if (confirmed.remaining > ACCESS_LIMITS.failures - ACCESS_LIMITS.free) {
+              const old = await tap.verify(oldHash);
+              if (old.ok) {
+                throw new KernelError(
+                  "card-access-unchanged",
+                  "the access code was not changed — the old code still applies",
+                );
               }
-            });
-            return { status: "done" };
+            }
+            throw new KernelError("card-fault", "neither access code was confirmed after CHANGE");
           },
         };
       });

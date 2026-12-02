@@ -352,6 +352,7 @@ export const walletErrorCode: Validator<WalletErrorCode> = union(
   literal("card-erased"),
   literal("card-locked"),
   literal("card-tampered"),
+  literal("card-access-unchanged"),
   literal("card-fault"),
   literal("card-unsupported"),
   literal("app-lock-required"),

@@ -12,6 +12,7 @@ import { equalBytes } from "@noble/ciphers/utils.js";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { secp256k1, schnorr } from "@noble/curves/secp256k1.js";
 import { bytesToNumberBE, bytesToNumberLE, numberToBytesBE } from "@noble/curves/utils.js";
+import { hmac } from "@noble/hashes/hmac.js";
 import { sha256, sha512 } from "@noble/hashes/sha2.js";
 import { concatBytes, hexToBytes } from "@noble/hashes/utils.js";
 import { HDKey } from "@scure/bip32";
@@ -117,14 +118,16 @@ const ecdsaWithNonce = (digest: Uint8Array, priv: Uint8Array, nonce: Uint8Array)
 
 export type FakeKnobs = {
   /** STATUS reports this instead of the real state (a lying card). */
-  statusLife?: number;
-  statusTries?: number;
+  statusLife?: number | ((open: number) => number);
+  statusTries?: number | ((open: number) => number);
   /** STATUS answers this status word instead of a real one (an impossible word → fault). */
   statusSw?: number;
   /** The OPEN session signature signs garbage instead of the transcript. */
   badSignature?: boolean;
   /** Always this cardEph — replays an ephemeral the host saw before. */
   fixedEph?: Uint8Array;
+  /** Per-OPEN ephemeral secret override (the argument is the 1-based OPEN count). */
+  ephForOpen?: (open: number) => Uint8Array | undefined;
   /** Response-record MACs are corrupted after this many records. */
   badMacAfter?: number;
   /** Response records carry wrong padding (unM2 fails). */
@@ -135,6 +138,19 @@ export type FakeKnobs = {
   walletInfoMembers?: Uint8Array[];
   /** PUBLIC_KEY answers 65 bytes that are not a curve point. */
   badPublicKey?: boolean;
+  /** CHANGE answers 9000 but writes nothing. */
+  changeNoop?: boolean;
+  /** OPEN returns this certificate instead of the personalised one. */
+  certForOpen?: (open: number) => Uint8Array;
+  /** The n-th and later VERIFY commands fail with `63C` + this remaining count. */
+  verifyFailFrom?: number;
+  verifyFailureRemaining?: number;
+  /** Per-OPEN PUBLIC_KEY override: another seed, the empty-seed tree, or a zeroed node. */
+  publicKeyFault?: (open: number) => Uint8Array | "empty-seed" | { zeroAt: number } | undefined;
+  /** SIGN_BIP340 signs under a key derived from a different seed. */
+  bip340WrongKey?: boolean;
+  /** SIGN_ED25519 produces a valid signature under a key derived from a different seed. */
+  ed25519WrongKey?: boolean;
   /** Every failed answer carries a stray data byte before the status word. */
   dataOnFailure?: boolean;
   /** From this response counter on, the card resends the previous record. */
@@ -181,6 +197,8 @@ export type FakeCard = {
   readonly knobs: FakeKnobs;
   /** Every inner instruction byte the session layer let through — VERIFY is `0x22`. */
   readonly received: number[];
+  /** OPEN commands this card has answered. */
+  readonly opens: number;
   /** The host entropy the last generated-mode CREATE carried (bytes 32..64 of the payload). */
   readonly createEntropy: Uint8Array | undefined;
   /** What the last OPEN derived — leak tests assert none of it escapes the kernel. */
@@ -228,6 +246,90 @@ const peerIdentity = (peerCert: Uint8Array): Uint8Array | undefined => {
   return undefined;
 };
 
+const HARDENED_INDEX = 0x80000000;
+const ZERO32 = new Uint8Array(32);
+
+const indexBytes = (index: number): Uint8Array => {
+  const out = new Uint8Array(4);
+  new DataView(out.buffer).setUint32(0, index);
+  return out;
+};
+
+type FaultSeed = Uint8Array | "empty-seed" | { zeroAt: number };
+
+/** The first child of the all-zero BIP-32 node, derived here because HDKey rejects k = 0. */
+const zeroSecpChild = (index: number): HDKey | undefined => {
+  if (index < HARDENED_INDEX) {
+    return undefined; // a zero private key has no point for public derivation
+  }
+  const digest: Uint8Array = hmac(
+    sha512,
+    ZERO32,
+    concatBytes(new Uint8Array([0]), ZERO32, indexBytes(index)),
+  );
+  const { Fn } = secp256k1.Point;
+  const tweak = Fn.fromBytes(digest.subarray(0, 32), true);
+  if (!Fn.isValid(tweak)) {
+    return undefined;
+  }
+  const child = Fn.create(tweak);
+  if (!Fn.isValidNot0(child)) {
+    return undefined;
+  }
+  return new HDKey({ privateKey: Fn.toBytes(child), chainCode: digest.subarray(32, 64) });
+};
+
+/** The fault tree's secp256k1 node at `path`, independent of the kernel's checker. */
+const faultSecpNode = (
+  fault: FaultSeed,
+  path: ReadonlyArray<number>,
+): { publicKey: Uint8Array; chainCode: Uint8Array } | undefined => {
+  let node: HDKey | undefined;
+  let rest = path;
+  if (fault instanceof Uint8Array) {
+    node = HDKey.fromMasterSeed(fault);
+  } else if (fault === "empty-seed") {
+    const root: Uint8Array = hmac(sha512, ascii("Bitcoin seed"), new Uint8Array(0));
+    node = new HDKey({ privateKey: root.subarray(0, 32), chainCode: root.subarray(32, 64) });
+  } else {
+    const first = path[fault.zeroAt];
+    if (first === undefined) {
+      return undefined;
+    }
+    node = zeroSecpChild(first);
+    rest = path.slice(fault.zeroAt + 1);
+  }
+  for (const index of rest) {
+    if (node === undefined) {
+      return undefined;
+    }
+    node = node.deriveChild(index);
+  }
+  if (node === undefined || node.publicKey === null || node.chainCode === null) {
+    return undefined;
+  }
+  return { publicKey: node.publicKey, chainCode: node.chainCode };
+};
+
+/** The fault tree's ed25519 private node at `path`, independent of the kernel's checker. */
+const faultEdNode = (fault: FaultSeed, path: ReadonlyArray<number>): Uint8Array | undefined => {
+  let node: Slip10;
+  let offset = 0;
+  if (fault instanceof Uint8Array) {
+    node = Slip10.fromMasterSeed(fault);
+  } else if (fault === "empty-seed") {
+    const root: Uint8Array = hmac(sha512, ascii("ed25519 seed"), new Uint8Array(0));
+    node = new Slip10({ privateKey: root.subarray(0, 32), chainCode: root.subarray(32, 64) });
+  } else {
+    node = new Slip10({ privateKey: new Uint8Array(ZERO32), chainCode: new Uint8Array(ZERO32) });
+    offset = fault.zeroAt;
+  }
+  for (const index of path.slice(offset)) {
+    node = node.deriveChild(index);
+  }
+  return node.privateKey;
+};
+
 export function createFakeCard(opts?: {
   cert?: Uint8Array;
   identitySecret?: Uint8Array;
@@ -254,10 +356,12 @@ export function createFakeCard(opts?: {
   let pendingExport: { kte: Uint8Array; ktm: Uint8Array } | undefined;
   let pendingImport: { kte: Uint8Array; ktm: Uint8Array; sender: Uint8Array } | undefined;
   let waited = 0;
+  let verifyCount = 0;
   let torn = false;
   let initSteps = 7;
   let tearAt: number | undefined;
-  let edStream: { r: bigint; a: bigint; stream: Uint8Array } | undefined;
+  let openCount = 0;
+  let edStream: { r: bigint; a: bigint; wrongA?: Uint8Array; stream: Uint8Array } | undefined;
 
   const write = (): boolean => {
     // A persistent write consumed an armed tear.
@@ -297,9 +401,15 @@ export function createFakeCard(opts?: {
         if (knobs.statusSw !== undefined) {
           return sw(knobs.statusSw);
         }
-        const life = knobs.statusLife ?? (state.life === "blank" ? 0x01 : 0x02);
+        const life =
+          typeof knobs.statusLife === "function"
+            ? knobs.statusLife(openCount)
+            : (knobs.statusLife ?? (state.life === "blank" ? 0x01 : 0x02));
         const tries =
-          knobs.statusTries ?? (state.life === "blank" ? 0x00 : LIMITS.failures - state.fails);
+          typeof knobs.statusTries === "function"
+            ? knobs.statusTries(openCount)
+            : (knobs.statusTries ??
+              (state.life === "blank" ? 0x00 : LIMITS.failures - state.fails));
         return concatBytes(new Uint8Array([life & 0xff, tries & 0xff]), sw(0x9000));
       }
       case 0x21: {
@@ -368,6 +478,12 @@ export function createFakeCard(opts?: {
         if (data.length !== 32) {
           return sw(0x6700);
         }
+        verifyCount += 1;
+        if (knobs.verifyFailFrom !== undefined && verifyCount >= knobs.verifyFailFrom) {
+          state.fails += 1;
+          const remaining = knobs.verifyFailureRemaining ?? LIMITS.failures - state.fails;
+          return sw(0x63c0 + Math.max(0, remaining));
+        }
         live.verified = false;
         live.seed = undefined;
         if (state.fails >= LIMITS.failures) {
@@ -410,6 +526,9 @@ export function createFakeCard(opts?: {
         }
         if (!verified || wallet === undefined) {
           return sw(0x6982);
+        }
+        if (knobs.changeNoop === true) {
+          return sw(0x9000);
         }
         if (!write()) {
           return new Uint8Array(0);
@@ -468,6 +587,24 @@ export function createFakeCard(opts?: {
         }
         if (knobs.badPublicKey === true) {
           return concatBytes(new Uint8Array(65), sw(0x9000));
+        }
+        const fault = knobs.publicKeyFault?.(openCount);
+        if (fault !== undefined) {
+          if (p1 === 0x00) {
+            const node = faultSecpNode(fault, parsed);
+            if (node === undefined) {
+              return sw(0x6a80);
+            }
+            return concatBytes(node.publicKey, node.chainCode, sw(0x9000));
+          }
+          const key = faultEdNode(fault, parsed);
+          if (key === undefined) {
+            return sw(0x6a80);
+          }
+          return concatBytes(
+            weiEncode(ed25519.Point.fromBytes(ed25519.getPublicKey(key))),
+            sw(0x9000),
+          );
         }
         const { seed } = live;
         if (seed === undefined) {
@@ -553,7 +690,7 @@ export function createFakeCard(opts?: {
         if (seed === undefined) {
           return sw(0x6f00);
         }
-        const privateKey = secpPrivate(parsed, seed);
+        const privateKey = secpPrivate(parsed, knobs.bip340WrongKey === true ? sha256(seed) : seed);
         if (privateKey === undefined) {
           return sw(0x6a80);
         }
@@ -599,14 +736,21 @@ export function createFakeCard(opts?: {
           if (seed === undefined) {
             return sw(0x6f00);
           }
-          let node = Slip10.fromMasterSeed(seed);
+          let node = Slip10.fromMasterSeed(knobs.ed25519WrongKey === true ? sha256(seed) : seed);
           for (const index of parsed) {
             node = node.deriveChild(index);
           }
           const { scalar } = ed25519.utils.getExtendedPublicKey(node.privateKey);
           const { Fn } = ed25519.Point;
           const r = Fn.create(bytesToNumberBE(random(32)));
-          edStream = { r, a: scalar, stream: new Uint8Array(0) };
+          edStream = {
+            r,
+            a: scalar,
+            ...(knobs.ed25519WrongKey === true
+              ? { wrongA: ed25519.getPublicKey(node.privateKey) }
+              : {}),
+            stream: new Uint8Array(0),
+          };
           const nonce = knobs.ed25519WrongR === true ? Fn.create(r + 1n) : r;
           const wei =
             knobs.ed25519BadWei === true
@@ -622,7 +766,20 @@ export function createFakeCard(opts?: {
           return sw(0x9000);
         }
         const { Fn } = ed25519.Point;
-        const challenge = Fn.create(bytesToNumberLE(sha512(edStream.stream)));
+        const challenge =
+          edStream.wrongA === undefined
+            ? Fn.create(bytesToNumberLE(sha512(edStream.stream)))
+            : Fn.create(
+                bytesToNumberLE(
+                  sha512(
+                    concatBytes(
+                      edStream.stream.subarray(0, 32),
+                      edStream.wrongA,
+                      edStream.stream.subarray(64),
+                    ),
+                  ),
+                ),
+              );
         const s =
           knobs.ed25519BadS === true ? Fn.ORDER : Fn.create(edStream.r + challenge * edStream.a);
         edStream = undefined;
@@ -892,7 +1049,7 @@ export function createFakeCard(opts?: {
     if (!validUncompressedPoint(hostEph)) {
       return u16(0x6a80);
     }
-    const ephSecret = knobs.fixedEph ?? random(32);
+    const ephSecret = knobs.ephForOpen?.(openCount + 1) ?? knobs.fixedEph ?? random(32);
     const cardEph = secp256k1.getPublicKey(ephSecret, false);
     const transcriptHash = sha256(concatBytes(LABEL_SESSION, hostEph, cardEph, identity));
     const signed = knobs.badSignature === true ? sha256(ascii("garbage")) : transcriptHash;
@@ -900,10 +1057,11 @@ export function createFakeCard(opts?: {
     const shared = secp256k1.getSharedSecret(ephSecret, hostEph, true);
     const keys = kdf(shared.subarray(1, 33), LABEL_KDF_SESSION, transcriptHash, 64);
     session = { keys, ctr: 0, verified: false, seed: undefined };
+    openCount += 1;
     secrets.eph = new Uint8Array(ephSecret);
     secrets.shared = shared;
     secrets.keys = keys;
-    return concatBytes(cardEph, signature, cert, u16(0x9000));
+    return concatBytes(cardEph, signature, knobs.certForOpen?.(openCount) ?? cert, u16(0x9000));
   };
 
   const exchange = (apdu: Uint8Array): Uint8Array => {
@@ -974,6 +1132,9 @@ export function createFakeCard(opts?: {
     cardId: ownId,
     knobs,
     received,
+    get opens() {
+      return openCount;
+    },
     get createEntropy() {
       return createEntropy;
     },

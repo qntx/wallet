@@ -3,8 +3,9 @@
 This guide covers every change a host of `@qntx/wallet`, `@qntx/wallet-engine`,
 `@qntx/wallet-native` and `@qntx/wallet-worker` has to act on between the 0.13.0 and 0.16.0
 releases: §1–§35 cover 0.13.0 → 0.14.0, §36–§37 cover 0.14.0 → 0.14.1, §38–§42 cover
-0.14.1 → 0.15.0, and §43–§58 cover 0.15.0 → 0.16.0. A 0.15.0 host acts on §43–§58 only, a 0.14.1
-host on §38–§58, a 0.14.0 host on §36–§58, and a 0.13.0 host on every section.
+0.14.1 → 0.15.0, §43–§58 cover 0.15.0 → 0.16.0, and §59 covers 0.16.0 → the next release. A
+0.16.0 host acts on §59 only, a 0.15.0 host on §43–§59, a 0.14.1 host on §38–§59, a 0.14.0 host on
+§36–§59, and a 0.13.0 host on every section.
 [CHANGELOG.md](CHANGELOG.md) lists every change; this file only lists what needs host work,
 grouped by task.
 
@@ -1110,6 +1111,7 @@ export function sparkStateLabel(state: SparkPaymentState): string {
 | gateway                          | `outcome-unknown` (`502`), `too-costly` (`413`), `unsupported` (`404`)                                 | A broadcast whose outcome is unknown, never retried on another provider; one request costing more than a client's share window (split it); no coverage for this network or asset (never retry). |
 | `ChainErrorCode`                 | `invalid-signature`                                                                                    | An assembler refused a signature that does not verify under its task key.                                                                                                                       |
 | engine errors                    | `TronThrottledError` (`retryAfterMs`), `SolanaClusterBindingError` (`reason`)                          | See sections 17 and 20.                                                                                                                                                                         |
+| `WalletError.code`               | `card-access-unchanged`                                                                                | CHANGE reported success but the card still opens under the old access code; the record keeps the old code. Show the reader sheet's unchanged text and let the user retry explicitly (§59).      |
 | `WalletError.code`               | `device-required`, `device-locked`, `device-app-closed`, `device-rejected`, `wrong-device`             | A hardware wallet needs its device (§24): pair/accounts first, unlock it, open the wallet app, approve on device, check the fingerprint.                                                        |
 
 [`tests/migration/error-codes.ts`](tests/migration/error-codes.ts):
@@ -1124,7 +1126,7 @@ import type { BackupErrorCategory, EngineErrorCode, SparkErrorCategory } from "@
  * (`no-device-credential` is gone), the seven `card-*` codes; `weak-password`; `auth-required`;
  * `quota`; `unknown`; `EngineErrorCode` lost `integrity`; `device-required`, `device-locked`,
  * `device-app-closed`, `device-rejected`, `wrong-device`; `app-lock-required`, `limit-exceeded`
- * (session metering).
+ * (session metering); `card-access-unchanged` (card answers confirmed in a second session).
  */
 export const WALLET_ERROR_IS_NEW: Readonly<Record<WalletErrorCode, boolean>> = {
   locked: false,
@@ -1150,6 +1152,7 @@ export const WALLET_ERROR_IS_NEW: Readonly<Record<WalletErrorCode, boolean>> = {
   "card-erased": true,
   "card-locked": true,
   "card-tampered": true,
+  "card-access-unchanged": true,
   "card-fault": true,
   "card-unsupported": true,
   "app-lock-required": true,
@@ -4472,3 +4475,33 @@ For a gateway operator deploying 0.16.0 after 0.15.0:
    `GET /v1/quotes/swap` and `/v1/quotes/swap/solana` accept the optional fee keys
    `swapFeeBps`/`swapFeeRecipient` and `platformFeeBps`/`feeAccount`. `apps/gateway/README.md` is
    the runbook for each.
+
+## 59. Card answers confirmed in a second session
+
+For a host upgrading from 0.16.0 to the next release:
+
+1. **New error code `card-access-unchanged`.** A CHANGE command can answer success without taking
+   effect. The kernel now reopens the card session and proves the new code before recording it;
+   when the new code fails but the old code still verifies, the operation ends with
+   `card-access-unchanged` and the record is unchanged. Show the operation's reader close text —
+   “Access code not changed — the old code still applies” — and let the user retry explicitly;
+   never treat it as a successful change. Any other inconsistent answer is `card-fault`.
+2. **Enrollment takes one more tap.** WalletInfo after CREATE/IMPORT/VERIFY and every account node
+   from PUBLIC_KEY are persisted only after the byte-identical answer arrives in a second,
+   independent card session. The second session is a reopen inside the same tap when the budget
+   fits it; otherwise confirmation finishes on the next tap. Card ECDSA signatures now also check
+   the task key against the persisted local material before anything is sent, and a node equal to
+   a seed-free tree is rejected as `card-fault` even if both sessions answer it.
+
+| Flow                                                    | Taps before → after | Plan ms before → after          |
+| ------------------------------------------------------- | ------------------- | ------------------------------- |
+| enrol `create` k=1 (CREATE tap + registration)          | 2 → 3               | 17 103 → 34 133                 |
+| enrol `add` (adopt a loaded card)                       | 2 → 3               | 17 030 → 34 060                 |
+| enrol `create` k=2 / k=3 (source taps)                  | 2 → 3               | +1 reopen per CREATE, +21 reads |
+| add account (new group, all 7 templates: 5 new nodes)   | 1 → 1               | 4 456 → 8 912                   |
+| add account (one EVM/TRON/Solana node)                  | 1 → 1               | 1 504 → 3 008                   |
+| add network (bitcoin testnet, 4 templates: 8 new nodes) | 1 → 1               | 6 670 → 13 340                  |
+
+`change-access`, installs and adds cost about 766 ms more inside the same tap. An `accounts`
+request whose new nodes number at most 10 stays one tap. Keep the reader sheet visible for the
+reopen: no new tap step appears, but the tap lasts longer.

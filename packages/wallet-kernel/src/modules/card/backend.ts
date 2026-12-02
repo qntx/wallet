@@ -113,6 +113,10 @@ export const signTask = async (
 ): Promise<Uint8Array> => {
   switch (task.scheme) {
     case "ecdsa-secp256k1": {
+      const publicKey = await material.secp256k1(task.path);
+      if (!equalBytes(publicKey, task.publicKey)) {
+        throw new KernelError("integrity", "the card's ecdsa key is not the task's key");
+      }
       const { signature, r } = await signEcdsaTask(tap, task, previousR);
       previousR.push(r);
       return signature;

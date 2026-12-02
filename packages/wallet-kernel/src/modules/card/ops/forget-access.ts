@@ -5,7 +5,7 @@ import type { CardOperation, CardOpResult } from "@qntx/wallet/protocol";
 import { CARD_WALLET_KIND } from "../../../vault/store.ts";
 import { sealRecord } from "../../../vault/vault.ts";
 import type { CardWalletBody } from "../record.ts";
-import { encodeCardWalletBody, encodeCardWalletHeader } from "../record.ts";
+import { encodeCardWalletBody, encodeCardWalletHeader, withAccess } from "../record.ts";
 import type { CardOp } from "../tap.ts";
 import type { OpEnv } from "./shared.ts";
 import { walletOf } from "./shared.ts";
@@ -17,12 +17,7 @@ export async function* forgetAccessOp(
   op: Extract<CardOperation, { kind: "forget-access" }>,
 ): CardOp {
   const { header, body } = walletOf(env, op.walletId);
-  const stripped: CardWalletBody = {
-    master: body.master,
-    nodes: body.nodes,
-    ed25519: body.ed25519,
-    ephemerals: body.ephemerals,
-  };
+  const stripped: CardWalletBody = withAccess(body, undefined, undefined);
   const { dek } = env.ctx.session.current();
   const record = sealRecord(
     env.ctx.platform,
