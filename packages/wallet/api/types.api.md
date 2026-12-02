@@ -350,7 +350,7 @@ export class WalletError extends Error {
 }
 
 // @public (undocumented)
-export type WalletErrorCode = "locked" | "cancelled" | "factor-invalidated" | "verification-unavailable" | "passkey-not-configured" | "passkey-prf-unsupported" | "wrong-password" | "wrong-passkey" | "rate-limited" | "invalid-input" | "not-found" | "already-exists" | "conflict" | "unsupported" | "unavailable" | "integrity" | "blind-signing-disabled" | "approval-required" | "card-not-genuine" | "card-id-mismatch" | "card-erased" | "card-locked" | "card-tampered" | "card-fault" | "card-unsupported" | "app-lock-required" | "limit-exceeded" | "crashed" | "device-required" | "device-locked" | "device-app-closed" | "device-rejected" | "wrong-device";
+export type WalletErrorCode = "locked" | "cancelled" | "factor-invalidated" | "verification-unavailable" | "passkey-not-configured" | "passkey-prf-unsupported" | "wrong-password" | "wrong-passkey" | "rate-limited" | "invalid-input" | "not-found" | "already-exists" | "conflict" | "unsupported" | "unavailable" | "integrity" | "blind-signing-disabled" | "approval-required" | "card-not-genuine" | "card-id-mismatch" | "card-erased" | "card-locked" | "card-tampered" | "card-access-unchanged" | "card-fault" | "card-unsupported" | "app-lock-required" | "limit-exceeded" | "crashed" | "device-required" | "device-locked" | "device-app-closed" | "device-rejected" | "wrong-device";
 
 // @public (undocumented)
 export type WalletInfo = VaultWalletInfo | HardwareWalletInfo | CardWalletInfo;

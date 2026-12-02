@@ -15,12 +15,13 @@ import type { WalletInfo } from "../protocol/decode.ts";
 import { decode } from "../protocol/decode.ts";
 import type { CardOp, PendingInput, PendingTap, StepOutcome, TapSession } from "../tap.ts";
 import { accessCodeLabel, tapPrompt } from "../text.ts";
+import { confirmInfo, fetchNodes } from "./confirm.ts";
+import type { NodeReads } from "./confirm.ts";
 import type { OpEnv, RunOutcome } from "./shared.ts";
 import {
   ask,
   askNewCode,
   DEFAULT_GROUPS,
-  fetchNodes,
   hashAll,
   holdDue,
   missingIn,
@@ -63,6 +64,7 @@ async function* createOne(env: OpEnv, op: CreateOp): CardOp {
   const sourceId = op.source.walletId;
   const paths = registrationPaths(op.groups ?? DEFAULT_GROUPS);
   const hashes = new Map<string, Uint8Array>();
+  const reads: NodeReads = new Map();
   let newCode: Uint8Array | undefined;
   let info: WalletInfo | undefined;
   let presented: Uint8Array | undefined;
@@ -130,6 +132,7 @@ async function* createOne(env: OpEnv, op: CreateOp): CardOp {
               hashes.delete(id);
               return { status: "wrong-code", remaining: confirmed.remaining };
             }
+            await confirmInfo(tap, hash, confirmed.info);
             stage(confirmed.info);
             ({ info } = confirmed);
             ({ cardId: presented } = tap);
@@ -154,12 +157,10 @@ async function* createOne(env: OpEnv, op: CreateOp): CardOp {
                 others: [],
               };
               const data = await tap.send(cmd.create(params));
-              const echoed = decode.created(data, params, tap.cardId);
-              // T-CREATE reset the counter — the record owes the card its fresh tries.
-              tap.installed(echoed);
-              return echoed;
+              return decode.created(data, params, tap.cardId);
             },
           );
+          await confirmInfo(tap, hash, created);
           stage(created);
           info = created;
           ({ cardId: presented } = tap);
@@ -216,7 +217,13 @@ async function* createOne(env: OpEnv, op: CreateOp): CardOp {
             if (!verified.ok) {
               return { status: "wrong-code", remaining: verified.remaining };
             }
-            await fetchNodes(tap, missingIn(env.bodies.get(walletIdFinal), paths));
+            await fetchNodes(
+              tap,
+              missingIn(env.bodies.get(walletIdFinal), paths),
+              reads,
+              hash,
+              env.planMs,
+            );
             return { status: "done" };
           },
         };
@@ -270,6 +277,7 @@ async function* createSet(env: OpEnv, op: CreateOp): CardOp {
   const sourceId = generate ? undefined : op.source.walletId;
   const paths = registrationPaths(op.groups ?? DEFAULT_GROUPS);
   const hashes = new Map<string, Uint8Array>();
+  const reads: NodeReads = new Map();
   const targets: Target[] = [];
   let newCode: Uint8Array | undefined;
   let sourceCert: Uint8Array | undefined;
@@ -345,9 +353,9 @@ async function* createSet(env: OpEnv, op: CreateOp): CardOp {
     };
 
     /** Pending source-side work — exports the plan still affords, after the nodes it affords. */
-    const work = async (tap: TapSession): Promise<void> => {
+    const work = async (tap: TapSession, hash: Uint8Array): Promise<void> => {
       if (walletId !== undefined) {
-        await fetchNodes(tap, missingIn(env.bodies.get(walletId), paths), env.planMs);
+        await fetchNodes(tap, missingIn(env.bodies.get(walletId), paths), reads, hash, env.planMs);
       }
       for (const target of targets) {
         if (target.transfer !== undefined) {
@@ -415,7 +423,7 @@ async function* createSet(env: OpEnv, op: CreateOp): CardOp {
             if (!verified.ok) {
               return { status: "wrong-code", remaining: verified.remaining };
             }
-            await work(tap);
+            await work(tap, hash);
             return { status: "done" };
           }
           if (tap.status.life === "loaded") {
@@ -426,8 +434,8 @@ async function* createSet(env: OpEnv, op: CreateOp): CardOp {
               hashes.delete(id);
               return { status: "wrong-code", remaining: confirmed.remaining };
             }
+            await confirmInfo(tap, hash, confirmed.info);
             stage(tap, confirmed.info);
-            tap.installed(confirmed.info);
           } else if (generate) {
             const params: CreateParams = {
               mode: "generate",
@@ -435,13 +443,14 @@ async function* createSet(env: OpEnv, op: CreateOp): CardOp {
               entropy: env.ctx.platform.random(32),
               others: targets.map((t) => t.cardId),
             };
+            let echoed: WalletInfo;
             try {
-              const echoed = decode.created(await tap.send(cmd.create(params)), params, tap.cardId);
-              tap.installed(echoed);
-              stage(tap, echoed);
+              echoed = decode.created(await tap.send(cmd.create(params)), params, tap.cardId);
             } finally {
               wipe(params.entropy);
             }
+            await confirmInfo(tap, hash, echoed);
+            stage(tap, echoed);
           } else {
             const { dek } = env.ctx.session.current();
             const source = env.ctx.image.records.find(
@@ -461,18 +470,17 @@ async function* createSet(env: OpEnv, op: CreateOp): CardOp {
                   seed,
                   others: targets.map((t) => t.cardId),
                 };
-                const echoed = decode.created(await tap.send(cmd.create(build)), build, tap.cardId);
-                tap.installed(echoed);
-                return echoed;
+                return decode.created(await tap.send(cmd.create(build)), build, tap.cardId);
               },
             );
+            await confirmInfo(tap, hash, created);
             stage(tap, created);
             ({ cardId: sourceCard, cert: sourceCert } = tap);
-            await work(tap);
+            await work(tap, hash);
             return { status: "done" };
           }
           ({ cardId: sourceCard, cert: sourceCert } = tap);
-          await work(tap);
+          await work(tap, hash);
           return { status: "done" };
         },
       }));

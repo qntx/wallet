@@ -248,6 +248,8 @@ describe.skipIf(SIM_LAUNCHER === undefined)("card operations (simulator)", () =>
       verifyPasskey(),
     );
     const walletId = String(created["walletId"]);
+    const sentBefore = r.reader.sent.length;
+    const sessionsBefore = r.reader.sessionLengths.length;
     const result = await drive(
       r,
       { kind: "change-access", walletId },
@@ -258,6 +260,8 @@ describe.skipIf(SIM_LAUNCHER === undefined)("card operations (simulator)", () =>
       verifyPasskey(),
     );
     expect(result["kind"]).toBe("change-access");
+    expect(r.reader.sessionLengths.slice(sessionsBefore)).toStrictEqual([9]);
+    expect(r.reader.sent.slice(sentBefore).filter((apdu) => apdu[1] === 0x10)).toHaveLength(2);
     // The old code now fails on the card (health re-asks with the remaining count).
     const begin = ok(
       await r.h.call("card.begin", { op: { kind: "health", walletId } }, r.session),
@@ -362,6 +366,7 @@ describe.skipIf(SIM_LAUNCHER === undefined)("card operations (simulator)", () =>
       verifyPasskey(),
     );
     const walletId = String(created["walletId"]);
+    expect(r.reader.prompts).toHaveLength(3);
     for (const [template, network] of CASES) {
       for (let g = 0; g <= 2; g += 1) {
         await expect(accounts(walletId, template, network, g)).resolves.toStrictEqual(
@@ -537,6 +542,50 @@ describe.skipIf(SIM_LAUNCHER === undefined)("card operations (simulator)", () =>
     expect(healthy["kind"]).toBe("health");
   });
 
+  it("card.accounts on a new network uses one tap, two OPENs and matches software", async () => {
+    const r = await rig();
+    const imported = ok(
+      await r.h.call("wallet.importMnemonic", { mnemonic: utf8ToBytes(MNEMONIC) }, r.session),
+    );
+    const source = String((imported["wallet"] as Record<string, unknown>)["walletId"]);
+    const software = ok(
+      await r.h.call(
+        "wallet.accounts",
+        { walletId: source, groupIndex: 3, template: "btc.bip84", network: BTC_MAINNET },
+        r.session,
+      ),
+    );
+    const card = await simulator.newCard();
+    const created = await drive(
+      r,
+      { kind: "create", cards: 1, source: { kind: "wallet", walletId: source } },
+      {
+        codes: [utf8ToBytes("sim acct n"), utf8ToBytes("sim acct n")],
+        cards: Array.from({ length: 10 }, () => card),
+      },
+      verifyPasskey(),
+    );
+    const walletId = String(created["walletId"]);
+    const sentBefore = r.reader.sent.length;
+    const sessionsBefore = r.reader.sessionLengths.length;
+    const promptsBefore = r.reader.prompts.length;
+    const result = await drive(
+      r,
+      {
+        kind: "accounts",
+        walletId,
+        groupIndex: 3,
+        templates: ["btc.bip84"],
+        network: BTC_MAINNET,
+      },
+      { codes: [utf8ToBytes("sim acct n")], cards: [card] },
+    );
+    expect((result["accounts"] as unknown[])[0]).toStrictEqual(software);
+    expect(r.reader.prompts.length - promptsBefore).toBe(1);
+    expect(r.reader.sessionLengths.slice(sessionsBefore)).toStrictEqual([10]);
+    expect(r.reader.sent.slice(sentBefore).filter((apdu) => apdu[1] === 0x10)).toHaveLength(2);
+  });
+
   it("tag loss at every transmit index of add still lands one record, once", async () => {
     const maker = await rig();
     const source = await vaultWalletId(maker);
@@ -561,9 +610,7 @@ describe.skipIf(SIM_LAUNCHER === undefined)("card operations (simulator)", () =>
       verifyPasskey(),
     );
     const clean = probe.reader.sent.length - probeSent;
-    const fetchSession = probe.reader.sessionLengths.at(-1) ?? 0;
-
-    const fetches = fetchSession - 4; // SELECT + OPEN + STATUS + VERIFY precede the PUBLIC_KEYs
+    let worst = 0;
     for (let i = 1; i <= clean; i += 1) {
       const r = await altRig();
       r.reader.loseGlobal(i);
@@ -576,17 +623,18 @@ describe.skipIf(SIM_LAUNCHER === undefined)("card operations (simulator)", () =>
       );
       expect(added["walletId"]).toBe(walletId);
       const total = r.reader.sent.length - sent;
-      // Bounded rework: the retry re-OPENs once and fetches only what the loss left unfetched.
-      expect(total).toBeLessThanOrEqual(clean + 5);
+      worst = Math.max(worst, total - clean);
       if (i === clean) {
-        // The last transmit is the last PUBLIC_KEY — its node is the only one refetched.
-        expect(r.reader.sessionLengths.at(-1)).toBe(4 + 1);
+        // The last confirmation read is lost: the retry confirms what survived and reopens.
+        expect(r.reader.sessionLengths.at(-1)).toBe(10);
       }
-      if (i === clean - 2 && fetches >= 3) {
-        // Three fetches back: two landed before the loss, this and the last are refetched.
-        expect(r.reader.sessionLengths.at(-1)).toBe(4 + 3);
+      if (i === clean - 2) {
+        // Three reads back, the retry has two more confirmations to repeat.
+        expect(r.reader.sessionLengths.at(-1)).toBe(12);
       }
     }
+    // Bounded rework: the worst loss adds ten transmits to the clean confirmed layout.
+    expect(worst).toBeLessThanOrEqual(10);
   }, 120_000);
 
   it("tag loss at every transmit index of change-access finishes, CHANGE never re-sends", async () => {
@@ -604,7 +652,7 @@ describe.skipIf(SIM_LAUNCHER === undefined)("card operations (simulator)", () =>
     );
     const walletId = String(created["walletId"]);
     let current = "sim code c0";
-    // Clean run: one member — SELECT + OPEN + STATUS + VERIFY + CHANGE = 5 transmits.
+    // Clean run: VERIFY(old) + CHANGE + reopen + VERIFY(new) = 9 transmits.
     const sent0 = r.reader.sent.length;
     await drive(
       r,
@@ -617,7 +665,7 @@ describe.skipIf(SIM_LAUNCHER === undefined)("card operations (simulator)", () =>
     );
     const clean = r.reader.sent.length - sent0;
 
-    expect(clean).toBe(5);
+    expect(clean).toBe(9);
     current = "sim code c1";
     for (let i = 1; i <= clean; i += 1) {
       const next = `sim code n${i}`;
@@ -633,15 +681,15 @@ describe.skipIf(SIM_LAUNCHER === undefined)("card operations (simulator)", () =>
       );
       expect(rotated["kind"]).toBe("change-access");
       const retrySession = r.reader.sessionLengths.at(-1) ?? 0;
-      if (i === clean) {
-        // The CHANGE transmit was delivered but its response lost — the retry proves the
-        // change with VERIFY(new) alone: 4 transmits, no second CHANGE.
+      if (i === 5 || i === clean) {
+        // CHANGE committed but its response (or the final VERIFY) was lost — the retry proves
+        // the change with VERIFY(new) alone: 4 transmits, no second CHANGE.
         expect(retrySession).toBe(4);
       }
       current = next;
     }
     // The uncommitted-loss branch probes the new code (63Cx), falls back to VERIFY(old),
-    // then re-sends CHANGE: 6 transmits in the retry session.
+    // then re-sends CHANGE and confirms it in a reopen: 10 transmits in the retry session.
     {
       r.reader.loseAfter(4); // the 5th transmit — CHANGE — never reaches the card
       const rotated = await drive(
@@ -654,7 +702,7 @@ describe.skipIf(SIM_LAUNCHER === undefined)("card operations (simulator)", () =>
         verifyPasskey(),
       );
       expect(rotated["kind"]).toBe("change-access");
-      expect(r.reader.sessionLengths.at(-1)).toBe(6);
+      expect(r.reader.sessionLengths.at(-1)).toBe(10);
       current = "sim code last";
     }
     // The final code is the live one.
@@ -672,7 +720,6 @@ describe.skipIf(SIM_LAUNCHER === undefined)("card operations (simulator)", () =>
     const probeSource = await vaultWalletId(probe);
     const probeCard = await simulator.newCard();
     const probeSent = probe.reader.sent.length;
-    const probeSessions = probe.reader.sessionLengths.length;
     await drive(
       probe,
       { kind: "create", cards: 1, source: { kind: "wallet", walletId: probeSource } },
@@ -683,9 +730,7 @@ describe.skipIf(SIM_LAUNCHER === undefined)("card operations (simulator)", () =>
       verifyPasskey(),
     );
     const clean = probe.reader.sent.length - probeSent;
-    const layout = probe.reader.sessionLengths.slice(probeSessions);
-
-    const createAt = layout[0] ?? 0; // the transmit index of CREATE inside session one
+    const createAt = 4; // CREATE is the fourth transmit of the first session
     for (let i = 1; i <= clean; i += 1) {
       const r = await rig();
       const source = await vaultWalletId(r);
@@ -709,8 +754,8 @@ describe.skipIf(SIM_LAUNCHER === undefined)("card operations (simulator)", () =>
       if (i === createAt) {
         // CREATE committed but its response was lost: a LOADED card rejects a second CREATE
         // (6985), so a clean finish proves the retry ran the VERIFY-recovery branch — the
-        // recovery session is SELECT + OPEN + STATUS + VERIFY = 4 transmits.
-        expect(r.reader.sessionLengths[sessions + 1]).toBe(4);
+        // recovery verifies, then confirms WalletInfo in a reopen: 8 transmits.
+        expect(r.reader.sessionLengths[sessions + 1]).toBe(8);
       }
     }
   }, 120_000);
@@ -738,12 +783,12 @@ describe.skipIf(SIM_LAUNCHER === undefined)("card operations (simulator)", () =>
       );
       expect(result["kind"]).toBe("create");
       const tornSessions = r.reader.sessionLengths.slice(sessions);
-      if (tornSessions.length === 2) {
+      if (tornSessions.length === 3) {
         break; // the armed tear never fired: CREATE does k − 1 persistent writes
       }
       // Every torn write rolls T-CREATE back — the card is blank, the retry re-CREATEs. A
       // VERIFY sent to a blank card would fault (6985), so finishing proves the retry.
-      expect(tornSessions).toHaveLength(3);
+      expect(tornSessions).toHaveLength(4);
       const { records } = await r.h.store.load();
       expect(records.some((rec) => rec.id === source && rec.kind === "entropy")).toBe(false);
       const status = await drive(r, { kind: "status" }, { cards: [card] });

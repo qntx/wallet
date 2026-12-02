@@ -524,7 +524,7 @@
 		"ledger",
 		"onekey"
 	];
-	// packages/wallet/dist/core-CgnOtb3G.mjs
+	// packages/wallet/dist/core-C_16_nFv.mjs
 	init_defineProperty();
 	/**
 	* Strict validator combinators for the secret-area protocol. Both sides share them: the kernel
@@ -814,7 +814,7 @@
 	}));
 	/** A BIP-39 passphrase on the wire: raw UTF-8 bytes, never empty (the host omits "none"). */
 	var passphraseBytes = bytes(1, 1024);
-	var walletErrorCode = union(literal("locked"), literal("cancelled"), literal("factor-invalidated"), literal("verification-unavailable"), literal("blind-signing-disabled"), literal("passkey-not-configured"), literal("passkey-prf-unsupported"), literal("wrong-password"), literal("wrong-passkey"), literal("rate-limited"), literal("invalid-input"), literal("not-found"), literal("already-exists"), literal("conflict"), literal("unsupported"), literal("unavailable"), literal("integrity"), literal("approval-required"), literal("card-not-genuine"), literal("card-id-mismatch"), literal("card-erased"), literal("card-locked"), literal("card-tampered"), literal("card-fault"), literal("card-unsupported"), literal("app-lock-required"), literal("limit-exceeded"), literal("crashed"), literal("device-required"), literal("device-locked"), literal("device-app-closed"), literal("device-rejected"), literal("wrong-device"));
+	var walletErrorCode = union(literal("locked"), literal("cancelled"), literal("factor-invalidated"), literal("verification-unavailable"), literal("blind-signing-disabled"), literal("passkey-not-configured"), literal("passkey-prf-unsupported"), literal("wrong-password"), literal("wrong-passkey"), literal("rate-limited"), literal("invalid-input"), literal("not-found"), literal("already-exists"), literal("conflict"), literal("unsupported"), literal("unavailable"), literal("integrity"), literal("approval-required"), literal("card-not-genuine"), literal("card-id-mismatch"), literal("card-erased"), literal("card-locked"), literal("card-tampered"), literal("card-access-unchanged"), literal("card-fault"), literal("card-unsupported"), literal("app-lock-required"), literal("limit-exceeded"), literal("crashed"), literal("device-required"), literal("device-locked"), literal("device-app-closed"), literal("device-rejected"), literal("wrong-device"));
 	var createdResult = obj({
 		wallet: vaultWalletInfo,
 		session: sessionId
@@ -1130,7 +1130,7 @@
 	var init_objectSpread2 = __esmMin((() => {
 		init_defineProperty();
 	}));
-	// packages/wallet/dist/protocol-f5a-2J9g.mjs
+	// packages/wallet/dist/protocol-BfU-oLtI.mjs
 	init_objectSpread2();
 	var MAX_FACTOR_CHARS = 512;
 	var MAX_STRING_BYTES = 64e3;
@@ -8244,7 +8244,8 @@
 			shortId: "Enter the short ID printed on the card",
 			signAny: "Tap a qntx card to sign",
 			signCard: (card) => `Tap card ${card} to sign`,
-			tampered: "Someone else tried codes on this card"
+			tampered: "Someone else tried codes on this card",
+			unchanged: "Access code not changed — the old code still applies"
 		},
 		hyperliquidAgent: {
 			title: "Approve Hyperliquid agent",
@@ -8669,7 +8670,8 @@
 			shortId: "Introduce el ID corto impreso en la tarjeta",
 			signAny: "Acerca una tarjeta qntx para firmar",
 			signCard: (card) => `Acerca la tarjeta ${card} para firmar`,
-			tampered: "Alguien probó códigos en esta tarjeta desde otro lugar"
+			tampered: "Alguien probó códigos en esta tarjeta desde otro lugar",
+			unchanged: "El código de acceso no cambió — el código anterior sigue vigente"
 		},
 		hyperliquidAgent: {
 			title: "Aprobar agente de Hyperliquid",
@@ -9094,7 +9096,8 @@
 			shortId: "カードに印刷された短い ID を入力",
 			signAny: "署名するには qntx カードをタッチしてください",
 			signCard: (card) => `署名するにはカード ${card} をタッチしてください`,
-			tampered: "このカードでは他の場所でコードが試されています"
+			tampered: "このカードでは他の場所でコードが試されています",
+			unchanged: "アクセスコードは変更されませんでした — 引き続き古いコードを使用できます"
 		},
 		hyperliquidAgent: {
 			title: "Hyperliquid エージェントの承認",
@@ -9519,7 +9522,8 @@
 			shortId: "카드에 인쇄된 짧은 ID 입력",
 			signAny: "서명하려면 qntx 카드를 대세요",
 			signCard: (card) => `서명하려면 카드 ${card}을(를) 대세요`,
-			tampered: "누군가 다른 곳에서 이 카드에 코드를 시도했습니다"
+			tampered: "누군가 다른 곳에서 이 카드에 코드를 시도했습니다",
+			unchanged: "액세스 코드가 변경되지 않았습니다 — 기존 코드를 그대로 사용할 수 있습니다"
 		},
 		hyperliquidAgent: {
 			title: "Hyperliquid 에이전트 승인",
@@ -9944,7 +9948,8 @@
 			shortId: "输入卡片上印的短 ID",
 			signAny: "贴一张 qntx 卡以签名",
 			signCard: (card) => `贴卡片 ${card} 以签名`,
-			tampered: "这张卡上有人在别处试过访问码"
+			tampered: "这张卡上有人在别处试过访问码",
+			unchanged: "访问码未更改 — 旧访问码仍然有效"
 		},
 		hyperliquidAgent: {
 			title: "批准 Hyperliquid 代理",
@@ -10369,7 +10374,8 @@
 			shortId: "輸入卡片上印的短 ID",
 			signAny: "感應一張 qntx 卡片以簽署",
 			signCard: (card) => `感應卡片 ${card} 以簽署`,
-			tampered: "有人曾在別處對這張卡片嘗試存取碼"
+			tampered: "有人曾在別處對這張卡片嘗試存取碼",
+			unchanged: "存取碼未變更 — 舊存取碼仍然有效"
 		},
 		hyperliquidAgent: {
 			title: "核准 Hyperliquid 代理",
@@ -12852,7 +12858,7 @@
 	var WRAP_INFO = utf8ToBytes$1("qntx-wallet/vault/v2/wrap");
 	var BINDING_TAG = utf8ToBytes$1("qntx-wallet/vault/v2/binding");
 	var WRAP_VERSION = 2;
-	var ZERO32 = /* @__PURE__ */ new Uint8Array(32);
+	var ZERO32$1 = /* @__PURE__ */ new Uint8Array(32);
 	var WRAPPED_DEK_LENGTH = 138;
 	function decodePassword(password) {
 		let text;
@@ -12965,7 +12971,7 @@
 			const ephPk = x25519.getPublicKey(eph);
 			const shared = x25519.getSharedSecret(eph, factorPk);
 			try {
-				if (equalBytes$10(shared, ZERO32)) throw new KernelError("integrity", "weak factor public key");
+				if (equalBytes$10(shared, ZERO32$1)) throw new KernelError("integrity", "weak factor public key");
 				const wrapKey = hkdf(sha256$1, shared, concatBytes$3(ephPk, factorPk), WRAP_INFO, 32);
 				try {
 					const envelope = dek.use((bytes) => seal(wrapKey, bytes, factorContext(factor.kind, factor.id), factor.header, random));
@@ -13008,7 +13014,7 @@
 				throw corruptError("invalid factor ephemeral key");
 			}
 			try {
-				if (equalBytes$10(shared, ZERO32)) throw corruptError("weak factor ephemeral key");
+				if (equalBytes$10(shared, ZERO32$1)) throw corruptError("weak factor ephemeral key");
 				const wrapKey = hkdf(sha256$1, shared, concatBytes$3(ephPk, factorPk), WRAP_INFO, 32);
 				try {
 					let dekBytes;
@@ -40849,7 +40855,7 @@ zoo`.split("\n"));
 	init_bip32();
 	init_utils();
 	init_objectSpread2();
-	var HARDENED$14 = 2147483648;
+	var HARDENED$15 = 2147483648;
 	var MAX_NODES = 512;
 	var MAX_ED25519 = 256;
 	var HEX$1 = /^[0-9a-f]+$/;
@@ -40868,12 +40874,12 @@ zoo`.split("\n"));
 			if (digits.length > 1 && digits.startsWith("0")) throw failure$2();
 			const index = Number(digits);
 			if (!Number.isSafeInteger(index) || index > 2147483647) throw failure$2();
-			return hardened ? index + HARDENED$14 : index;
+			return hardened ? index + HARDENED$15 : index;
 		});
 	}
 	/** `KeyPath` → `m/…` — the inverse of {@link pathFromString}; the empty path is `m`. */
 	function pathToString(path) {
-		return `m${path.map((i) => i >= HARDENED$14 ? `/${i - HARDENED$14}'` : `/${i}`).join("")}`;
+		return `m${path.map((i) => i >= HARDENED$15 ? `/${i - HARDENED$15}'` : `/${i}`).join("")}`;
 	}
 	var asSecpPoint$1 = (value) => {
 		const bytes = asHexBytes(value, 33);
@@ -40935,7 +40941,7 @@ zoo`.split("\n"));
 	* master and hardened gaps never derive publicly.
 	*/
 	var nodeAt$1 = (pin, path) => {
-		const [ancestor] = pin.keys.nodes.filter((node) => node.path.length <= path.length && samePath(node.path, path.slice(0, node.path.length)) && path.slice(node.path.length).every((index) => index < HARDENED$14)).sort((a, b) => b.path.length - a.path.length);
+		const [ancestor] = pin.keys.nodes.filter((node) => node.path.length <= path.length && samePath(node.path, path.slice(0, node.path.length)) && path.slice(node.path.length).every((index) => index < HARDENED$15)).sort((a, b) => b.path.length - a.path.length);
 		if (ancestor === void 0) return;
 		let node = new HDKey$1({
 			publicKey: ancestor.publicKey,
@@ -40954,7 +40960,7 @@ zoo`.split("\n"));
 			var _pin$keys$ed25519$fin;
 			return (_pin$keys$ed25519$fin = pin.keys.ed25519.find((k) => samePath(k.path, path))) === null || _pin$keys$ed25519$fin === void 0 ? void 0 : _pin$keys$ed25519$fin.path;
 		}
-		const [ancestor] = pin.keys.nodes.filter((node) => node.path.length <= path.length && samePath(node.path, path.slice(0, node.path.length)) && path.slice(node.path.length).every((index) => index < HARDENED$14)).sort((a, b) => b.path.length - a.path.length);
+		const [ancestor] = pin.keys.nodes.filter((node) => node.path.length <= path.length && samePath(node.path, path.slice(0, node.path.length)) && path.slice(node.path.length).every((index) => index < HARDENED$15)).sort((a, b) => b.path.length - a.path.length);
 		return ancestor === null || ancestor === void 0 ? void 0 : ancestor.path;
 	};
 	/** The BIP-32 master/parent fingerprint's first four bytes as the u32 device answers carry. */
@@ -41178,6 +41184,8 @@ zoo`.split("\n"));
 		"import-head": 1173,
 		"import-payload": 349
 	};
+	/** SELECT + OPEN + STATUS + VERIFY — a verified session before its first command. */
+	var PRICE_VERIFIED = 485 + PRICE.status + PRICE.verify;
 	/** Estimated milliseconds one command costs the card-side budget. */
 	var priceOf = (command) => PRICE[command];
 	// packages/wallet-kernel/src/modules/card/protocol/bytes.ts
@@ -41442,6 +41450,15 @@ zoo`.split("\n"));
 		}, access === void 0 ? {} : { access });
 	}
 	var sortedEntries = (record) => Object.entries(record).sort(([a], [b]) => a.localeCompare(b));
+	/** `body` with `id`'s remembered access hash set or removed. */
+	var withAccess = (body, id, hash) => {
+		var _body$access;
+		const access = Object.fromEntries(Object.entries((_body$access = body.access) !== null && _body$access !== void 0 ? _body$access : {}).filter(([key]) => key !== id && id !== void 0));
+		if (hash !== void 0 && id !== void 0) access[id] = hash;
+		const out = _objectSpread2({}, body);
+		delete out.access;
+		return Object.keys(access).length === 0 ? out : _objectSpread2(_objectSpread2({}, out), {}, { access });
+	};
 	function encodeCardWalletBody(body) {
 		return JSON.stringify(_objectSpread2({
 			master: body.master,
@@ -45235,9 +45252,9 @@ zoo`.split("\n"));
 	init_secp256k1();
 	init_bip32();
 	init_utils();
-	var HARDENED$13 = 2147483648;
+	var HARDENED$14 = 2147483648;
 	/** `m/…` notation of a task path — hardened indices print with `'`. */
-	var pathString = (path) => `m${path.map((i) => i >= HARDENED$13 ? `/${i - HARDENED$13}'` : `/${i}`).join("")}`;
+	var pathString = (path) => `m${path.map((i) => i >= HARDENED$14 ? `/${i - HARDENED$14}'` : `/${i}`).join("")}`;
 	var accountKey = async (material, path, versions) => {
 		const parsed = HDKey$1.fromExtendedKey(await material.extendedPublicKey(path, versions), versions);
 		if (parsed.publicKey === null || parsed.chainCode === null) throw new KernelError("integrity", "extended public key carries no node");
@@ -45953,19 +45970,19 @@ zoo`.split("\n"));
 		"btc.bip84": 84,
 		"btc.bip86": 86
 	};
-	var HARDENED$12 = 2147483648;
+	var HARDENED$13 = 2147483648;
 	/** The leaf path of group `g` — `m/44'/{coin}'/0'/0/{g}` or SLIP-10 `m/44'/501'/{g}'/0'`. */
 	var leafPath = (family, groupIndex) => {
 		if (family === "solana") return [
 			2147483692,
 			2147484149,
-			groupIndex + HARDENED$12,
-			HARDENED$12
+			groupIndex + HARDENED$13,
+			HARDENED$13
 		];
 		return [
 			2147483692,
-			(family === "tron" ? 195 : 60) + HARDENED$12,
-			HARDENED$12,
+			(family === "tron" ? 195 : 60) + HARDENED$13,
+			HARDENED$13,
 			0,
 			groupIndex
 		];
@@ -46292,9 +46309,9 @@ zoo`.split("\n"));
 	};
 	// packages/wallet-kernel/src/modules/chains/export.ts
 	var EVM_ACCOUNT$1 = [
-		44 + HARDENED$12,
-		60 + HARDENED$12,
-		HARDENED$12
+		44 + HARDENED$13,
+		60 + HARDENED$13,
+		HARDENED$13
 	];
 	var MAINNET_VERSIONS = {
 		public: 76067358,
@@ -46308,9 +46325,9 @@ zoo`.split("\n"));
 		if (purpose === void 0) throw new KernelError("invalid-input", `unknown template ${node.template}`);
 		const { coinType } = bitcoinNetwork(node.network);
 		return [
-			purpose + HARDENED$12,
-			coinType + HARDENED$12,
-			groupIndex + HARDENED$12
+			purpose + HARDENED$13,
+			coinType + HARDENED$13,
+			groupIndex + HARDENED$13
 		];
 	};
 	/** The curve a node's exported key lives on — Solana's all-hardened leaf is SLIP-10 ed25519. */
@@ -46691,9 +46708,9 @@ zoo`.split("\n"));
 		if (purpose === void 0) throw new KernelError("invalid-input", `unknown template ${template}`);
 		const net = bitcoinNetwork(network);
 		const path = [
-			purpose + HARDENED$12,
-			net.coinType + HARDENED$12,
-			groupIndex + HARDENED$12
+			purpose + HARDENED$13,
+			net.coinType + HARDENED$13,
+			groupIndex + HARDENED$13
 		];
 		const fingerprint = await material.fingerprint();
 		return {
@@ -46714,9 +46731,9 @@ zoo`.split("\n"));
 		const purpose = BTC_PURPOSE[template];
 		if (purpose === void 0) throw new KernelError("invalid-input", `unknown template ${template}`);
 		return [
-			purpose + HARDENED$12,
-			bitcoinNetwork(network).coinType + HARDENED$12,
-			groupIndex + HARDENED$12
+			purpose + HARDENED$13,
+			bitcoinNetwork(network).coinType + HARDENED$13,
+			groupIndex + HARDENED$13
 		];
 	};
 	var walletAccounts = async (ctx, params, session, cache) => {
@@ -46947,30 +46964,6 @@ zoo`.split("\n"));
 		const text = PROMPT_TABLES[locale].cardText;
 		const [card] = cards;
 		return card === void 0 ? text.signAny : text.signCard(card);
-	}
-	// packages/wallet-kernel/src/modules/card/protocol/access.ts
-	init_utils$2();
-	var LABEL_ACCESS = ascii$2("qntx-card/v1/access");
-	var COST = {
-		memoryKiB: 65536,
-		passes: 3,
-		lanes: 4
-	};
-	async function accessHash(code, cardId, argon2id) {
-		if (cardId.length !== 16) throw new CardError("invalid-input", "cardId is not 16 bytes");
-		if (code.length < 6 || code.length > 64) throw new CardError("invalid-input", "access code length outside 6..64");
-		for (const byte of code) if (byte < 32 || byte > 126) throw new CardError("invalid-input", "access code is not printable ASCII");
-		const password = new Uint8Array(code);
-		try {
-			const derived = await argon2id(password, concatBytes$3(LABEL_ACCESS, cardId), COST, 32);
-			if (derived.length !== 32) {
-				wipe(derived);
-				throw new CardError("invalid-input", "argon2id returned a hash that is not 32 bytes");
-			}
-			return derived;
-		} finally {
-			wipe(password);
-		}
 	}
 	// packages/wallet-kernel/src/modules/card/protocol/commands.ts
 	/**
@@ -47501,6 +47494,30 @@ zoo`.split("\n"));
 		exportHead,
 		exportPayload
 	};
+	// packages/wallet-kernel/src/modules/card/protocol/access.ts
+	init_utils$2();
+	var LABEL_ACCESS = ascii$2("qntx-card/v1/access");
+	var COST = {
+		memoryKiB: 65536,
+		passes: 3,
+		lanes: 4
+	};
+	async function accessHash(code, cardId, argon2id) {
+		if (cardId.length !== 16) throw new CardError("invalid-input", "cardId is not 16 bytes");
+		if (code.length < 6 || code.length > 64) throw new CardError("invalid-input", "access code length outside 6..64");
+		for (const byte of code) if (byte < 32 || byte > 126) throw new CardError("invalid-input", "access code is not printable ASCII");
+		const password = new Uint8Array(code);
+		try {
+			const derived = await argon2id(password, concatBytes$3(LABEL_ACCESS, cardId), COST, 32);
+			if (derived.length !== 32) {
+				wipe(derived);
+				throw new CardError("invalid-input", "argon2id returned a hash that is not 32 bytes");
+			}
+			return derived;
+		} finally {
+			wipe(password);
+		}
+	}
 	// \0@oxc-project+runtime@0.156.0/helpers/esm/asyncIterator.js
 	function _asyncIterator(r) {
 		var n, t, o, e = 2;
@@ -47639,11 +47656,11 @@ zoo`.split("\n"));
 	* Shared machinery for the single-card ops (design §7): the step plumbing (`ask`, `tapRetry`, run
 	* outcomes), the access-code policy (`askNewCode`, `validCode`), record readers (`walletOf`,
 	* `pinnedShortId`, `holdDue`, `lowestTries`, `memberIds`), the registration and needed path sets,
-	* the PUBLIC_KEY fetcher, and the record/hash builders every op shares.
+	* and the record/hash builders every op shares.
 	*/
 	init_utils$2();
 	init_objectSpread2();
-	var HARDENED$11 = 2147483648;
+	var HARDENED$12 = 2147483648;
 	/** Headroom kept inside the plan so the tap can still finish its commit and close. */
 	var PLAN_MARGIN_MS = 1e3;
 	/** The input contract: 6–64 printable ASCII bytes (§7.1, enforced again in accessHash). */
@@ -47779,14 +47796,14 @@ zoo`.split("\n"));
 			path: [
 				2147483692,
 				2147483708,
-				HARDENED$11
+				HARDENED$12
 			]
 		}, {
 			curve: "secp256k1",
 			path: [
 				2147483692,
 				2147483843,
-				HARDENED$11
+				HARDENED$12
 			]
 		}];
 		for (const purpose of [
@@ -47797,14 +47814,14 @@ zoo`.split("\n"));
 		]) {
 			paths.push({
 				curve: "secp256k1",
-				path: [purpose + HARDENED$11, HARDENED$11]
+				path: [purpose + HARDENED$12, HARDENED$12]
 			});
 			for (let g = 0; g < groups; g += 1) paths.push({
 				curve: "secp256k1",
 				path: [
-					purpose + HARDENED$11,
-					HARDENED$11,
-					g + HARDENED$11
+					purpose + HARDENED$12,
+					HARDENED$12,
+					g + HARDENED$12
 				]
 			});
 		}
@@ -47813,8 +47830,8 @@ zoo`.split("\n"));
 			path: [
 				2147483692,
 				2147484149,
-				g + HARDENED$11,
-				HARDENED$11
+				g + HARDENED$12,
+				HARDENED$12
 			]
 		});
 		return paths;
@@ -47837,7 +47854,7 @@ zoo`.split("\n"));
 					path: [
 						2147483692,
 						2147483708,
-						HARDENED$11
+						HARDENED$12
 					]
 				});
 				continue;
@@ -47848,7 +47865,7 @@ zoo`.split("\n"));
 					path: [
 						2147483692,
 						2147483843,
-						HARDENED$11
+						HARDENED$12
 					]
 				});
 				continue;
@@ -47859,8 +47876,8 @@ zoo`.split("\n"));
 					path: [
 						2147483692,
 						2147484149,
-						groupIndex + HARDENED$11,
-						HARDENED$11
+						groupIndex + HARDENED$12,
+						HARDENED$12
 					]
 				});
 				continue;
@@ -47870,14 +47887,14 @@ zoo`.split("\n"));
 			const coin = bitcoinNetwork(network).coinType;
 			push({
 				curve: "secp256k1",
-				path: [purpose + HARDENED$11, coin + HARDENED$11]
+				path: [purpose + HARDENED$12, coin + HARDENED$12]
 			});
 			push({
 				curve: "secp256k1",
 				path: [
-					purpose + HARDENED$11,
-					coin + HARDENED$11,
-					groupIndex + HARDENED$11
+					purpose + HARDENED$12,
+					coin + HARDENED$12,
+					groupIndex + HARDENED$12
 				]
 			});
 		}
@@ -47887,37 +47904,6 @@ zoo`.split("\n"));
 	var missingIn = (body, paths) => {
 		if (body === void 0) return [...paths];
 		return paths.filter(({ curve, path }) => curve === "secp256k1" ? body.nodes[pathString(path)] === void 0 : body.ed25519[pathString(path)] === void 0);
-	};
-	/**
-	* Fetches up to the plan budget of `paths` through PUBLIC_KEY and stages every node as it arrives —
-	* a lost session keeps what already landed, so the retry never refetches it. secp256k1 keeps key +
-	* chainCode of the 65-byte response, ed25519 keeps the RFC 8032 encoding.
-	*/
-	var fetchNodes = async (tap, paths, plan = PLAN_MS) => {
-		const room = Math.floor((plan - tap.cost() - PLAN_MARGIN_MS) / priceOf("public-key"));
-		const batch = paths.slice(0, Math.max(0, room));
-		if (batch.length === 0) return;
-		const staged = {
-			nodes: {},
-			ed25519: {}
-		};
-		tap.update((d) => {
-			if (d.body !== void 0) d.body = _objectSpread2(_objectSpread2({}, d.body), {}, {
-				nodes: _objectSpread2(_objectSpread2({}, d.body.nodes), staged.nodes),
-				ed25519: _objectSpread2(_objectSpread2({}, d.body.ed25519), staged.ed25519)
-			});
-		});
-		for (const needed of batch) {
-			const key = pathString(needed.path);
-			const data = await tap.send(cmd.publicKey(needed.curve, needed.path));
-			if (needed.curve === "secp256k1") {
-				const { publicKey, chainCode } = decode$3.publicKey(data);
-				staged.nodes[key] = {
-					key: bytesToHex$5(publicKey),
-					chainCode: bytesToHex$5(chainCode)
-				};
-			} else staged.ed25519[key] = bytesToHex$5(decode$3.weiPoint(data));
-		}
 	};
 	/** A record a `VERIFY`/`CREATE` just proved: members in the card's order, this card ready. */
 	var recordFrom = (env, cardId, info, access) => ({
@@ -47946,13 +47932,164 @@ zoo`.split("\n"));
 			if (!hashes.has(key)) hashes.set(key, await accessHash(code, id, env.ctx.platform.argon2id));
 		}
 	};
+	// packages/wallet-kernel/src/modules/card/ops/confirm.ts
+	/** Two-session confirmation of card answers (design §2, §4). */
+	init_secp256k1();
+	init_utils$1();
+	init_hmac();
+	init_sha2();
+	init_utils$2();
+	init_objectSpread2();
+	var HARDENED$11 = 2147483648;
+	var NODE_PRICE = priceOf("public-key");
+	var ZERO32 = /* @__PURE__ */ new Uint8Array(32);
+	var SECP_ORDER = secp256k1.Point.Fn.ORDER;
+	var keyOf = (needed) => `${needed.curve}:${pathString(needed.path)}`;
+	var ser32 = (index) => {
+		const out = /* @__PURE__ */ new Uint8Array(4);
+		new DataView(out.buffer).setUint32(0, index);
+		return out;
+	};
+	var secpChild = (parent, index) => {
+		if (index < HARDENED$11 && parent.k === 0n) return;
+		const key = index >= HARDENED$11 ? concatBytes$3(new Uint8Array([0]), numberToBytesBE(parent.k, 32), ser32(index)) : concatBytes$3(secp256k1.getPublicKey(numberToBytesBE(parent.k, 32), true), ser32(index));
+		const digest = hmac(sha512, parent.c, key);
+		const il = bytesToNumberBE(digest.subarray(0, 32));
+		const k = (il + parent.k) % SECP_ORDER;
+		return il >= SECP_ORDER || k === 0n ? void 0 : {
+			k,
+			c: new Uint8Array(digest.subarray(32, 64))
+		};
+	};
+	var secpAt = (root, path) => {
+		let node = root;
+		for (const index of path) node = node === void 0 ? void 0 : secpChild(node, index);
+		return node;
+	};
+	var edAt = (root, path) => {
+		let node = root;
+		for (const index of path) {
+			if (node === void 0 || index < HARDENED$11) return;
+			const digest = hmac(sha512, node.c, concatBytes$3(new Uint8Array([0]), node.k, ser32(index)));
+			node = {
+				k: new Uint8Array(digest.subarray(0, 32)),
+				c: new Uint8Array(digest.subarray(32, 64))
+			};
+		}
+		return node;
+	};
+	var hmacRoot = (label) => hmac(sha512, utf8ToBytes$1(label), /* @__PURE__ */ new Uint8Array(0));
+	/** True when `value` is the public node of a tree no seed went into (design §2). */
+	var seedFree = (needed, value) => {
+		const scan = (emptyRoot, zeroRoot, at, hit) => {
+			const empty = at(emptyRoot, needed.path);
+			if (empty !== void 0 && hit(empty)) return true;
+			for (let atZero = 0; atZero <= needed.path.length; atZero += 1) {
+				const zero = at(zeroRoot, needed.path.slice(atZero));
+				if (zero !== void 0 && hit(zero)) return true;
+			}
+			return false;
+		};
+		const empty = hmacRoot(needed.curve === "secp256k1" ? "Bitcoin seed" : "ed25519 seed");
+		if (needed.curve === "secp256k1") return scan({
+			k: bytesToNumberBE(empty.subarray(0, 32)),
+			c: new Uint8Array(empty.subarray(32, 64))
+		}, {
+			k: 0n,
+			c: new Uint8Array(ZERO32)
+		}, secpAt, (node) => bytesToHex$5(node.c) === value.slice(66));
+		return scan({
+			k: new Uint8Array(empty.subarray(0, 32)),
+			c: new Uint8Array(empty.subarray(32, 64))
+		}, {
+			k: new Uint8Array(ZERO32),
+			c: new Uint8Array(ZERO32)
+		}, edAt, (node) => bytesToHex$5(ed25519.getPublicKey(node.k)) === value);
+	};
+	var readNode = async (tap, needed) => {
+		const data = await tap.send(cmd.publicKey(needed.curve, needed.path));
+		if (needed.curve === "secp256k1") {
+			const { publicKey, chainCode } = decode$3.publicKey(data);
+			return bytesToHex$5(publicKey) + bytesToHex$5(chainCode);
+		}
+		return bytesToHex$5(decode$3.weiPoint(data));
+	};
+	/** Fetches and confirms `paths`; a fault invalidates everything this call staged. */
+	var fetchNodes = async (tap, paths, reads, accessHash, plan) => {
+		let faulted = false;
+		const fault = () => {
+			faulted = true;
+			throw new KernelError("card-fault", "card answer unconfirmed");
+		};
+		const confirmed = /* @__PURE__ */ new Set();
+		const staged = {
+			nodes: {},
+			ed25519: {}
+		};
+		tap.update((d) => {
+			if (faulted || d.body === void 0) return;
+			d.body = _objectSpread2(_objectSpread2({}, d.body), {}, {
+				nodes: _objectSpread2(_objectSpread2({}, d.body.nodes), staged.nodes),
+				ed25519: _objectSpread2(_objectSpread2({}, d.body.ed25519), staged.ed25519)
+			});
+		});
+		const room = () => Math.floor((plan - PLAN_MARGIN_MS - tap.cost()) / NODE_PRICE);
+		const stage = (needed, value) => {
+			confirmed.add(keyOf(needed));
+			const key = pathString(needed.path);
+			if (needed.curve === "secp256k1") staged.nodes[key] = {
+				key: value.slice(0, 66),
+				chainCode: value.slice(66)
+			};
+			else staged.ed25519[key] = value;
+		};
+		for (;;) {
+			const confirming = paths.filter((needed) => {
+				const read = reads.get(keyOf(needed));
+				return read !== void 0 && read.session !== tap.session;
+			});
+			const batch = confirming.slice(0, Math.max(0, room()));
+			for (const needed of batch) {
+				const key = keyOf(needed);
+				const first = reads.get(key);
+				reads.delete(key);
+				if (first === void 0) continue;
+				const value = await readNode(tap, needed);
+				if (value !== first.value || seedFree(needed, value)) fault();
+				stage(needed, value);
+			}
+			if (batch.length < confirming.length) return;
+			const fresh = paths.filter((needed) => !reads.has(keyOf(needed)) && !confirmed.has(keyOf(needed)));
+			if (fresh.length === 0) return;
+			const available = room();
+			if (available * NODE_PRICE >= 2 * fresh.length * NODE_PRICE + PRICE_VERIFIED) {
+				for (const needed of fresh) reads.set(keyOf(needed), {
+					value: await readNode(tap, needed),
+					session: tap.session
+				});
+				await tap.reopen();
+				if (!(await tap.verify(accessHash)).ok) fault();
+				continue;
+			}
+			for (const needed of fresh.slice(0, Math.max(0, available))) reads.set(keyOf(needed), {
+				value: await readNode(tap, needed),
+				session: tap.session
+			});
+			return;
+		}
+	};
+	/** Confirms WalletInfo through a reopened verified session. */
+	var confirmInfo = async (tap, accessHash, info) => {
+		await tap.reopen();
+		const again = await tap.verify(accessHash);
+		if (!again.ok || !equalBytes$10(again.info.masterPublicKey, info.masterPublicKey) || again.info.origin !== info.origin || !equalBytes$10(concatBytes$3(...again.info.members), concatBytes$3(...info.members))) throw new KernelError("card-fault", "wallet info unconfirmed");
+	};
 	// \0@oxc-project+runtime@0.156.0/helpers/esm/awaitAsyncGenerator.js
 	function _awaitAsyncGenerator(e) {
 		return new _OverloadYield(e, 0);
 	}
 	// packages/wallet-kernel/src/modules/card/ops/accounts.ts
 	init_utils$2();
-	init_objectSpread2();
 	/** `accounts` — VERIFY on a member, fetch the missing nodes, answer from the fresh cache. */
 	function accountsOp(_x, _x2) {
 		return _accountsOp.apply(this, arguments);
@@ -47962,6 +48099,7 @@ zoo`.split("\n"));
 			const { walletId } = op;
 			const paths = neededPaths$1(op.templates, op.groupIndex, op.network);
 			const hashes = /* @__PURE__ */ new Map();
+			const reads = /* @__PURE__ */ new Map();
 			let code;
 			try {
 				const wallet = walletOf(env, walletId);
@@ -48017,22 +48155,14 @@ zoo`.split("\n"));
 									hashes.delete(id);
 									tap.update((d) => {
 										var _d$body;
-										if (((_d$body = d.body) === null || _d$body === void 0 ? void 0 : _d$body.access) !== void 0 && d.body.access[id] !== void 0) {
-											const access = Object.fromEntries(Object.entries(d.body.access).filter(([key]) => key !== id));
-											d.body = _objectSpread2({
-												master: d.body.master,
-												nodes: d.body.nodes,
-												ed25519: d.body.ed25519,
-												ephemerals: d.body.ephemerals
-											}, Object.keys(access).length === 0 ? {} : { access });
-										}
+										if (((_d$body = d.body) === null || _d$body === void 0 ? void 0 : _d$body.access) !== void 0 && d.body.access[id] !== void 0) d.body = withAccess(d.body, id, void 0);
 									});
 									return {
 										status: "wrong-code",
 										remaining: verified.remaining
 									};
 								}
-								await fetchNodes(tap, missingIn(env.bodies.get(walletId), paths));
+								await fetchNodes(tap, missingIn(env.bodies.get(walletId), paths), reads, hash, env.planMs);
 								return { status: "done" };
 							}
 						};
@@ -48088,6 +48218,7 @@ zoo`.split("\n"));
 			var _op$groups;
 			const paths = registrationPaths((_op$groups = op.groups) !== null && _op$groups !== void 0 ? _op$groups : 3);
 			const hashes = /* @__PURE__ */ new Map();
+			const reads = /* @__PURE__ */ new Map();
 			let code;
 			let info;
 			let presented;
@@ -48130,6 +48261,7 @@ zoo`.split("\n"));
 							}
 							const walletId = walletIdOf(verified.info.masterPublicKey);
 							if (findWalletRecord(env.ctx.image, walletId) !== void 0) throw new KernelError("already-exists", "this card's wallet is already in the vault");
+							await confirmInfo(tap, hash, verified.info);
 							tap.update((d) => {
 								const record = recordFrom(env, tap.cardId, verified.info);
 								d.header = record.header;
@@ -48184,7 +48316,7 @@ zoo`.split("\n"));
 										remaining: verified.remaining
 									};
 								}
-								await fetchNodes(tap, missingIn(env.bodies.get(walletId), paths));
+								await fetchNodes(tap, missingIn(env.bodies.get(walletId), paths), reads, hash, env.planMs);
 								return { status: "done" };
 							}
 						};
@@ -48214,11 +48346,9 @@ zoo`.split("\n"));
 	}
 	// packages/wallet-kernel/src/modules/card/ops/change-access.ts
 	init_utils$2();
-	init_objectSpread2();
 	/**
-	* `change-access` — old + new + confirm inputs, then per member VERIFY(old) → CHANGE(new). A CHANGE
-	* response lost mid-tap retries VERIFY(new) first — the code may already be changed, and that probe
-	* costs the card one attempt, which the retry label warns about.
+	* `change-access` — VERIFY(old) → CHANGE(new) → reopen → VERIFY(new); only the independent
+	* confirmation records the change.
 	*/
 	function changeAccessOp(_x, _x2) {
 		return _changeAccessOp.apply(this, arguments);
@@ -48288,8 +48418,16 @@ zoo`.split("\n"));
 								const oldHash = oldHashes.get(id);
 								const newHash = newHashes.get(id);
 								if (oldHash === void 0 || newHash === void 0) throw new KernelError("integrity", "member hash was not derived");
+								const record = () => {
+									tap.update((d) => {
+										if (d.body !== void 0) d.body = withAccess(d.body, id, op.remember === true ? bytesToHex$5(newHash) : void 0);
+									});
+								};
 								if (changeSent.has(id)) {
-									if ((await tap.verify(newHash)).ok) return { status: "done" };
+									if ((await tap.verify(newHash)).ok) {
+										record();
+										return { status: "done" };
+									}
 								}
 								const verified = await tap.verify(oldHash);
 								if (!verified.ok) return {
@@ -48298,19 +48436,16 @@ zoo`.split("\n"));
 								};
 								changeSent.add(id);
 								decode$3.empty(await tap.send(cmd.change(newHash)));
-								tap.update((d) => {
-									if (d.body !== void 0) {
-										var _d$body$access;
-										const access = op.remember === true ? _objectSpread2(_objectSpread2({}, d.body.access), {}, { [id]: bytesToHex$5(newHash) }) : Object.fromEntries(Object.entries((_d$body$access = d.body.access) !== null && _d$body$access !== void 0 ? _d$body$access : {}).filter(([key]) => key !== id));
-										d.body = _objectSpread2({
-											master: d.body.master,
-											nodes: d.body.nodes,
-											ed25519: d.body.ed25519,
-											ephemerals: d.body.ephemerals
-										}, Object.keys(access).length === 0 ? {} : { access });
-									}
-								});
-								return { status: "done" };
+								await tap.reopen();
+								const confirmed = await tap.verify(newHash);
+								if (confirmed.ok) {
+									record();
+									return { status: "done" };
+								}
+								if (confirmed.remaining > ACCESS_LIMITS.failures - ACCESS_LIMITS.free) {
+									if ((await tap.verify(oldHash)).ok) throw new KernelError("card-access-unchanged", "the access code was not changed — the old code still applies");
+								}
+								throw new KernelError("card-fault", "neither access code was confirmed after CHANGE");
 							}
 						};
 					})));
@@ -48447,7 +48582,12 @@ zoo`.split("\n"));
 			};
 		}
 		checkInfo(opts.entry.header, opts.entry.body, installed);
-		tap.installed(installed);
+		const hash = opts.hashT();
+		if (hash === void 0) return {
+			status: "need-code",
+			card: tap.shortId
+		};
+		await confirmInfo(tap, hash, installed);
 		return { status: "done" };
 	};
 	/** The printed short ID, re-asked until it parses. */
@@ -48507,6 +48647,7 @@ zoo`.split("\n"));
 			const sourceId = op.source.walletId;
 			const paths = registrationPaths((_op$groups = op.groups) !== null && _op$groups !== void 0 ? _op$groups : 3);
 			const hashes = /* @__PURE__ */ new Map();
+			const reads = /* @__PURE__ */ new Map();
 			let newCode;
 			let info;
 			let presented;
@@ -48563,6 +48704,7 @@ zoo`.split("\n"));
 										remaining: confirmed.remaining
 									};
 								}
+								await confirmInfo(tap, hash, confirmed.info);
 								stage(confirmed.info);
 								({info} = confirmed);
 								({cardId: presented} = tap);
@@ -48579,10 +48721,9 @@ zoo`.split("\n"));
 									others: []
 								};
 								const data = await tap.send(cmd.create(params));
-								const echoed = decode$3.created(data, params, tap.cardId);
-								tap.installed(echoed);
-								return echoed;
+								return decode$3.created(data, params, tap.cardId);
 							});
+							await confirmInfo(tap, hash, created);
 							stage(created);
 							info = created;
 							({cardId: presented} = tap);
@@ -48633,7 +48774,7 @@ zoo`.split("\n"));
 									status: "wrong-code",
 									remaining: verified.remaining
 								};
-								await fetchNodes(tap, missingIn(env.bodies.get(walletIdFinal), paths));
+								await fetchNodes(tap, missingIn(env.bodies.get(walletIdFinal), paths), reads, hash, env.planMs);
 								return { status: "done" };
 							}
 						};
@@ -48683,6 +48824,7 @@ zoo`.split("\n"));
 			const sourceId = generate ? void 0 : op.source.walletId;
 			const paths = registrationPaths((_op$groups2 = op.groups) !== null && _op$groups2 !== void 0 ? _op$groups2 : 3);
 			const hashes = /* @__PURE__ */ new Map();
+			const reads = /* @__PURE__ */ new Map();
 			const targets = [];
 			let newCode;
 			let sourceCert;
@@ -48744,8 +48886,8 @@ zoo`.split("\n"));
 					});
 				};
 				/** Pending source-side work — exports the plan still affords, after the nodes it affords. */
-				const work = async (tap) => {
-					if (walletId !== void 0) await fetchNodes(tap, missingIn(env.bodies.get(walletId), paths), env.planMs);
+				const work = async (tap, hash) => {
+					if (walletId !== void 0) await fetchNodes(tap, missingIn(env.bodies.get(walletId), paths), reads, hash, env.planMs);
 					for (const target of targets) {
 						if (target.transfer !== void 0) continue;
 						if (tap.cost() + priceOf("export-head") + priceOf("export-payload") > env.planMs - 1e3) break;
@@ -48791,7 +48933,7 @@ zoo`.split("\n"));
 									status: "wrong-code",
 									remaining: verified.remaining
 								};
-								await work(tap);
+								await work(tap, hash);
 								return { status: "done" };
 							}
 							if (tap.status.life === "loaded") {
@@ -48804,8 +48946,8 @@ zoo`.split("\n"));
 										remaining: confirmed.remaining
 									};
 								}
+								await confirmInfo(tap, hash, confirmed.info);
 								stage(tap, confirmed.info);
-								tap.installed(confirmed.info);
 							} else if (generate) {
 								const params = {
 									mode: "generate",
@@ -48813,13 +48955,14 @@ zoo`.split("\n"));
 									entropy: env.ctx.platform.random(32),
 									others: targets.map((t) => t.cardId)
 								};
+								let echoed;
 								try {
-									const echoed = decode$3.created(await tap.send(cmd.create(params)), params, tap.cardId);
-									tap.installed(echoed);
-									stage(tap, echoed);
+									echoed = decode$3.created(await tap.send(cmd.create(params)), params, tap.cardId);
 								} finally {
 									wipe$1(params.entropy);
 								}
+								await confirmInfo(tap, hash, echoed);
+								stage(tap, echoed);
 							} else {
 								const { dek } = env.ctx.session.current();
 								const source = env.ctx.image.records.find((r) => r.kind === "entropy" && r.id === sourceId);
@@ -48831,17 +48974,16 @@ zoo`.split("\n"));
 										seed,
 										others: targets.map((t) => t.cardId)
 									};
-									const echoed = decode$3.created(await tap.send(cmd.create(build)), build, tap.cardId);
-									tap.installed(echoed);
-									return echoed;
+									return decode$3.created(await tap.send(cmd.create(build)), build, tap.cardId);
 								});
+								await confirmInfo(tap, hash, created);
 								stage(tap, created);
 								({cardId: sourceCard, cert: sourceCert} = tap);
-								await work(tap);
+								await work(tap, hash);
 								return { status: "done" };
 							}
 							({cardId: sourceCard, cert: sourceCert} = tap);
-							await work(tap);
+							await work(tap, hash);
 							return { status: "done" };
 						}
 					}))));
@@ -49098,12 +49240,7 @@ zoo`.split("\n"));
 	function _forgetAccessOp() {
 		_forgetAccessOp = _wrapAsyncGenerator(function* (env, op) {
 			const { header, body } = walletOf(env, op.walletId);
-			const stripped = {
-				master: body.master,
-				nodes: body.nodes,
-				ed25519: body.ed25519,
-				ephemerals: body.ephemerals
-			};
+			const stripped = withAccess(body, void 0, void 0);
 			const { dek } = env.ctx.session.current();
 			const record = sealRecord(env.ctx.platform, dek, CARD_WALLET_KIND, op.walletId, encodeCardWalletHeader(header), utf8ToBytes$1(encodeCardWalletBody(stripped)));
 			yield _awaitAsyncGenerator(env.ctx.commit([{
@@ -49465,6 +49602,7 @@ zoo`.split("\n"));
 	var signTask = async (tap, task, material, previousR) => {
 		switch (task.scheme) {
 			case "ecdsa-secp256k1": {
+				if (!equalBytes$10(await material.secp256k1(task.path), task.publicKey)) throw new KernelError("integrity", "the card's ecdsa key is not the task's key");
 				const { signature, r } = await signEcdsaTask(tap, task, previousR);
 				previousR.push(r);
 				return signature;
@@ -50291,6 +50429,7 @@ zoo`.split("\n"));
 		const locale = promptLocale((_ctx$platform$keystor = (_ctx$platform$keystor2 = ctx.platform.keystore) === null || _ctx$platform$keystor2 === void 0 ? void 0 : _ctx$platform$keystor2.locale) !== null && _ctx$platform$keystor !== void 0 ? _ctx$platform$keystor : "en");
 		const closedText = (error) => {
 			if (error instanceof KernelError && error.code === "card-tampered") return PROMPT_TABLES[locale].cardText.tampered;
+			if (error instanceof KernelError && error.code === "card-access-unchanged") return PROMPT_TABLES[locale].cardText.unchanged;
 			return "";
 		};
 		const recordOf = (walletId) => {
@@ -50333,7 +50472,7 @@ zoo`.split("\n"));
 		let triesNow;
 		let verifyInfo;
 		let certHex;
-		let tagHex;
+		const tags = [];
 		let cardIdHex = "";
 		let own;
 		/** The card self-erased this session — its record entry goes back to `unknown`. */
@@ -50352,7 +50491,7 @@ zoo`.split("\n"));
 					verifiedAt: ctx.platform.now()
 				});
 			});
-			const ephemerals = tagHex === void 0 ? entry.body.ephemerals : _objectSpread2(_objectSpread2({}, entry.body.ephemerals), {}, { [cardIdHex]: [tagHex, ...(_entry$body$ephemeral = entry.body.ephemerals[cardIdHex]) !== null && _entry$body$ephemeral !== void 0 ? _entry$body$ephemeral : []].slice(0, 16) });
+			const ephemerals = tags.length === 0 ? entry.body.ephemerals : _objectSpread2(_objectSpread2({}, entry.body.ephemerals), {}, { [cardIdHex]: [...[...tags].reverse(), ...(_entry$body$ephemeral = entry.body.ephemerals[cardIdHex]) !== null && _entry$body$ephemeral !== void 0 ? _entry$body$ephemeral : []].slice(0, 16) });
 			return {
 				header: _objectSpread2(_objectSpread2({}, entry.header), {}, { cards }),
 				body: _objectSpread2(_objectSpread2({}, entry.body), {}, { ephemerals })
@@ -50369,7 +50508,7 @@ zoo`.split("\n"));
 			for (const update of updates) update(draft);
 			if (!ctx.session.unlocked) return;
 			const seal = (entry) => sealRecord(ctx.platform, ctx.session.current().dek, CARD_WALLET_KIND, entry.header.walletId, encodeCardWalletHeader(entry.header), utf8ToBytes$1(encodeCardWalletBody(entry.body)));
-			const bookkeeping = tagHex !== void 0 || triesNow !== void 0 || verifyInfo !== void 0 || markErased;
+			const bookkeeping = tags.length > 0 || triesNow !== void 0 || verifyInfo !== void 0 || markErased;
 			const inDraft = ((_draft$header = draft.header) === null || _draft$header === void 0 ? void 0 : _draft$header.cards.some((c) => c.cardId === cardIdHex)) === true;
 			const ops = [];
 			if (own !== void 0 && !inDraft && bookkeeping) ops.push({
@@ -50413,22 +50552,27 @@ zoo`.split("\n"));
 				if (!response.ok) throw new LostError(response.failure, response.detail);
 				return response.value;
 			};
-			const selected = await sendRaw(SELECT_APDU);
-			if (selected.length !== 2 || selected[0] !== 144 || selected[1] !== 0) throw new CardError("card-not-genuine", "SELECT did not answer 9000");
-			const request = openRequest(ctx.platform.random);
-			const answered = await sendRaw(request.apdu);
-			const sess = openResponse(request.secret, request.apdu, answered, card.anchors, []);
+			const openCard = async () => {
+				const selected = await sendRaw(SELECT_APDU);
+				if (selected.length !== 2 || selected[0] !== 144 || selected[1] !== 0) throw new CardError("card-not-genuine", "SELECT did not answer 9000");
+				const request = openRequest(ctx.platform.random);
+				const answered = await sendRaw(request.apdu);
+				return openResponse(request.secret, request.apdu, answered, card.anchors, []);
+			};
+			const first = await openCard();
+			let sess = first;
 			session = sess;
-			cardIdHex = bytesToHex$5(sess.cardId);
-			certHex = bytesToHex$5(sess.cert);
+			let sessionMark = Symbol("card-session");
+			cardIdHex = bytesToHex$5(first.cardId);
+			certHex = bytesToHex$5(first.cert);
 			own = recordForCard(cardIdHex);
-			const tag = bytesToHex$5(sess.ephemeralTag);
+			const tag = bytesToHex$5(first.ephemeralTag);
 			if (own !== void 0 && ((_own$body$ephemerals$ = own.body.ephemerals[cardIdHex]) !== null && _own$body$ephemerals$ !== void 0 ? _own$body$ephemerals$ : []).includes(tag)) throw new CardError("card-fault", "cardEph repeats a recently seen value");
-			tagHex = tag;
+			tags.push(tag);
 			const entry = own === null || own === void 0 ? void 0 : own.header.cards.find((c) => c.cardId === cardIdHex);
-			if ((entry === null || entry === void 0 ? void 0 : entry.cert) !== void 0 && !equalBytes$10(hexToBytes$4(entry.cert), sess.cert)) throw new CardError("card-not-genuine", "the card presented a different certificate");
-			if (expect.cards !== void 0 && !expect.cards.some((id) => equalBytes$10(id, sess.cardId)) || expect.exclude !== void 0 && expect.exclude.some((id) => equalBytes$10(id, sess.cardId))) throw new KernelError("card-id-mismatch", "this tap expects a different card");
-			if (expect.shortId !== void 0 && expect.shortId !== shortId(sess.identity)) throw new KernelError("card-id-mismatch", "the card's short ID does not match");
+			if ((entry === null || entry === void 0 ? void 0 : entry.cert) !== void 0 && !equalBytes$10(hexToBytes$4(entry.cert), first.cert)) throw new CardError("card-not-genuine", "the card presented a different certificate");
+			if (expect.cards !== void 0 && !expect.cards.some((id) => equalBytes$10(id, first.cardId)) || expect.exclude !== void 0 && expect.exclude.some((id) => equalBytes$10(id, first.cardId))) throw new KernelError("card-id-mismatch", "this tap expects a different card");
+			if (expect.shortId !== void 0 && expect.shortId !== shortId(first.identity)) throw new KernelError("card-id-mismatch", "the card's short ID does not match");
 			const spent = { ms: 485 };
 			const send = async (inner) => {
 				const response = await reader.transmit(sess.wrap(inner));
@@ -50436,7 +50580,32 @@ zoo`.split("\n"));
 				if (!response.ok) throw new LostError(response.failure, response.detail);
 				return result(inner, sess.unwrap(response.value));
 			};
-			const status = decode$3.status(await send(cmd.status()));
+			let currentStatus;
+			const reopen = async () => {
+				var _own$body$ephemerals$2;
+				spent.ms += 485;
+				sess.close();
+				const next = await openCard();
+				if (!equalBytes$10(next.cardId, first.cardId) || !equalBytes$10(next.cert, first.cert)) {
+					next.close();
+					throw new CardError("card-not-genuine", "the reopened card presented different facts");
+				}
+				const nextTag = bytesToHex$5(next.ephemeralTag);
+				if (tags.includes(nextTag) || ((_own$body$ephemerals$2 = own === null || own === void 0 ? void 0 : own.body.ephemerals[cardIdHex]) !== null && _own$body$ephemerals$2 !== void 0 ? _own$body$ephemerals$2 : []).includes(nextTag)) {
+					next.close();
+					throw new CardError("card-fault", "cardEph repeats a recently seen value");
+				}
+				tags.push(nextTag);
+				sess = next;
+				session = next;
+				sessionMark = Symbol("card-session");
+				const status = decode$3.status(await send(cmd.status()));
+				currentStatus = status;
+				triesNow = status.tries;
+				if (status.life !== "loaded" || status.tries !== ACCESS_LIMITS.failures) throw new CardError("card-fault", "the reopened card does not show a fresh verified state");
+			};
+			currentStatus = decode$3.status(await send(cmd.status()));
+			const status = currentStatus;
 			triesNow = status.tries;
 			const ourMissedAttempt = unaccounted.delete(cardIdHex);
 			const memberOf = (_ctx$image$records$fi = ctx.image.records.find((record) => {
@@ -50452,7 +50621,7 @@ zoo`.split("\n"));
 			if (recorded !== void 0 && status.life === "loaded" && status.tries < recorded && !(ourMissedAttempt && status.tries === recorded - 1)) throw new KernelError("card-tampered", "the card's failure count dropped since the last tap");
 			if (status.life === "loaded" && status.tries === 0) throw new KernelError("card-locked", "the card is locked — the next code would erase it");
 			const verify = async (hash) => {
-				const waits = waitsBeforeVerify(status);
+				const waits = waitsBeforeVerify(currentStatus);
 				for (let i = 0; i < waits; i += 1) await send(cmd.wait());
 				let data;
 				try {
@@ -50461,7 +50630,7 @@ zoo`.split("\n"));
 					if (error instanceof LostError) unaccounted.add(cardIdHex);
 					if (error instanceof CardError && (error.code === "card-fault" || error.code === "session-broken")) {
 						var _triesNow;
-						triesNow = ((_triesNow = triesNow) !== null && _triesNow !== void 0 ? _triesNow : status.tries) - 1;
+						triesNow = ((_triesNow = triesNow) !== null && _triesNow !== void 0 ? _triesNow : currentStatus.tries) - 1;
 					}
 					if (error instanceof CardError && error.code === "wrong-access-code") {
 						var _error$remaining;
@@ -50486,18 +50655,20 @@ zoo`.split("\n"));
 				};
 			};
 			const tap = {
-				identity: sess.identity,
-				cert: sess.cert,
-				cardId: sess.cardId,
-				shortId: shortId(sess.identity),
-				status,
+				identity: first.identity,
+				cert: first.cert,
+				cardId: first.cardId,
+				shortId: shortId(first.identity),
+				get session() {
+					return sessionMark;
+				},
+				get status() {
+					return currentStatus;
+				},
 				memberOf,
 				send,
 				verify,
-				installed: (info) => {
-					triesNow = ACCESS_LIMITS.failures;
-					verifyInfo = info;
-				},
+				reopen,
 				cost: () => spent.ms,
 				update: (fn) => {
 					updates.push(fn);
@@ -50551,11 +50722,11 @@ zoo`.split("\n"));
 		for (const price of prices) {
 			if (spent === 0) {
 				taps += 1;
-				spent = 485 + priceOf("status") + priceOf("verify") + (taps === 1 ? waits : 0);
+				spent = PRICE_VERIFIED + (taps === 1 ? waits : 0);
 			}
 			if (spent + price + 1e3 > budget) {
 				taps += 1;
-				spent = 485 + priceOf("status") + priceOf("verify");
+				spent = PRICE_VERIFIED;
 			}
 			spent += price;
 		}
@@ -50582,7 +50753,7 @@ zoo`.split("\n"));
 		if (utf8ToBytes$1(tapText).length > 1024) throw new KernelError("card-unsupported", "the signing text is too long for the reader");
 		const budget = env.planMs;
 		const waits = holdDue(header, header.members) ? ACCESS_LIMITS.waits * priceOf("wait") : 0;
-		const base = 485 + priceOf("status") + priceOf("verify") + waits;
+		const base = PRICE_VERIFIED + waits;
 		for (const task of prepared.plan.tasks) if (base + taskPrice(task) + 1e3 > budget) throw new KernelError("card-unsupported", "a signing task does not fit one tap");
 		const prices = prepared.plan.tasks.map(taskPrice);
 		if (isTwoStage(prepared.plan)) prices.push(priceOf("sign-ecdsa"));
@@ -50677,15 +50848,7 @@ zoo`.split("\n"));
 									hashes.delete(cardIdHex);
 									tap.update((d) => {
 										var _d$body;
-										if (((_d$body = d.body) === null || _d$body === void 0 ? void 0 : _d$body.access) !== void 0 && d.body.access[cardIdHex] !== void 0) {
-											const access = Object.fromEntries(Object.entries(d.body.access).filter(([key]) => key !== cardIdHex));
-											d.body = _objectSpread2({
-												master: d.body.master,
-												nodes: d.body.nodes,
-												ed25519: d.body.ed25519,
-												ephemerals: d.body.ephemerals
-											}, Object.keys(access).length === 0 ? {} : { access });
-										}
+										if (((_d$body = d.body) === null || _d$body === void 0 ? void 0 : _d$body.access) !== void 0 && d.body.access[cardIdHex] !== void 0) d.body = withAccess(d.body, cardIdHex, void 0);
 									});
 									return {
 										status: "wrong-code",
@@ -50695,7 +50858,7 @@ zoo`.split("\n"));
 								if (op.remember === true) {
 									const savedHash = bytesToHex$5(hash);
 									tap.update((d) => {
-										if (d.body !== void 0) d.body = _objectSpread2(_objectSpread2({}, d.body), {}, { access: _objectSpread2(_objectSpread2({}, d.body.access), {}, { [cardIdHex]: savedHash }) });
+										if (d.body !== void 0) d.body = withAccess(d.body, cardIdHex, savedHash);
 									});
 								}
 								for (;;) {

@@ -19,6 +19,7 @@ import type { ExportHead, Offer } from "../protocol/transfer.ts";
 import type { CardWalletBody, CardWalletHeader } from "../record.ts";
 import type { PendingInput, PendingTap, StepOutcome, TapSession } from "../tap.ts";
 import { shortIdLabel } from "../text.ts";
+import { confirmInfo } from "./confirm.ts";
 import type { RunOutcome } from "./shared.ts";
 import { ask } from "./shared.ts";
 
@@ -168,7 +169,11 @@ export const installRun = async (opts: {
     return { status: "reexport", remaining: 0 };
   }
   checkInfo(opts.entry.header, opts.entry.body, installed);
-  tap.installed(installed);
+  const hash = opts.hashT();
+  if (hash === undefined) {
+    return { status: "need-code", card: tap.shortId };
+  }
+  await confirmInfo(tap, hash, installed);
   return { status: "done" };
 };
 

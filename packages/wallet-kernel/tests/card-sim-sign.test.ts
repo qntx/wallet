@@ -265,7 +265,7 @@ const vectorWallet = async (
   const { result: created } = await drive(
     r,
     { kind: "create", cards: 1, source: { kind: "wallet", walletId: sourceId }, groups },
-    { codes: [code(), code()], cards: taps(card) },
+    { codes: [code(), code()], cards: taps(card, 30) },
     verifyPasskey(),
   );
   const walletId = strField(created, "walletId");
@@ -1069,9 +1069,9 @@ describe.skipIf(SIM_LAUNCHER === undefined)("card sign (simulator)", () => {
       send,
       verify: async (): Promise<VerifyOutcome> =>
         Promise.reject(new Error("verify is not used by the task functions")),
-      installed: () => {
-        throw new Error("installed is not used by the task functions");
-      },
+      session: Symbol("card-session"),
+      reopen: async (): Promise<void> =>
+        Promise.reject(new Error("reopen is not used by the task functions")),
       cost: () => 0,
       update: () => undefined,
     };

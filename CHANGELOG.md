@@ -9,6 +9,14 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ## [Unreleased]
 
+### Breaking changes
+
+- Card wallets confirm WalletInfo and account-node answers in a second independent card session,
+  reject seed-free nodes even when both sessions agree, and check ECDSA task keys against the
+  persisted material before signing. Enrol `create`/`add` takes three taps instead of two, a
+  multi-card create takes one more source tap, and change-access/install/account flows take longer
+  within a tap; `card-access-unchanged` is a new `WalletError.code`. (MIGRATION §59)
+
 ### Changed
 
 - Dependencies: the kernel-bundled protocol libraries move to `ox` 1.8.21, `@solana/addresses`,

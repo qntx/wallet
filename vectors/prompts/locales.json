@@ -16086,6 +16086,11 @@
       },
       {
         "args": 0,
+        "key": "cardText.unchanged",
+        "text": "Access code not changed — the old code still applies"
+      },
+      {
+        "args": 0,
         "key": "hyperliquidAgent.title",
         "text": "Approve Hyperliquid agent"
       },
@@ -17825,6 +17830,11 @@
         "args": 0,
         "key": "cardText.tampered",
         "text": "Alguien probó códigos en esta tarjeta desde otro lugar"
+      },
+      {
+        "args": 0,
+        "key": "cardText.unchanged",
+        "text": "El código de acceso no cambió — el código anterior sigue vigente"
       },
       {
         "args": 0,
@@ -19570,6 +19580,11 @@
       },
       {
         "args": 0,
+        "key": "cardText.unchanged",
+        "text": "アクセスコードは変更されませんでした — 引き続き古いコードを使用できます"
+      },
+      {
+        "args": 0,
         "key": "hyperliquidAgent.title",
         "text": "Hyperliquid エージェントの承認"
       },
@@ -21309,6 +21324,11 @@
         "args": 0,
         "key": "cardText.tampered",
         "text": "누군가 다른 곳에서 이 카드에 코드를 시도했습니다"
+      },
+      {
+        "args": 0,
+        "key": "cardText.unchanged",
+        "text": "액세스 코드가 변경되지 않았습니다 — 기존 코드를 그대로 사용할 수 있습니다"
       },
       {
         "args": 0,
@@ -23054,6 +23074,11 @@
       },
       {
         "args": 0,
+        "key": "cardText.unchanged",
+        "text": "访问码未更改 — 旧访问码仍然有效"
+      },
+      {
+        "args": 0,
         "key": "hyperliquidAgent.title",
         "text": "批准 Hyperliquid 代理"
       },
@@ -24793,6 +24818,11 @@
         "args": 0,
         "key": "cardText.tampered",
         "text": "有人曾在別處對這張卡片嘗試存取碼"
+      },
+      {
+        "args": 0,
+        "key": "cardText.unchanged",
+        "text": "存取碼未變更 — 舊存取碼仍然有效"
       },
       {
         "args": 0,
