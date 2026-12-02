@@ -8,13 +8,16 @@ import type { SparkNetwork } from "@qntx/spark";
 import { parsePayment } from "../src/payments/parse.ts";
 
 type VectorCase = {
+  readonly origin: "generated" | "independent";
   readonly source: string;
+  readonly quote?: string;
   readonly input: string;
   readonly options: {
     readonly spark?: SparkNetwork;
     readonly bitcoin: string;
     readonly now: number;
   };
+  readonly divergence?: { readonly expect: unknown; readonly note: string };
   readonly note?: string;
   readonly expect: unknown;
 };
@@ -44,11 +47,33 @@ const parseOptions = (c: VectorCase): Parameters<typeof parsePayment>[1] => {
     : { spark, bitcoin: c.options.bitcoin, now: c.options.now };
 };
 
+type DivergentCase = VectorCase & {
+  readonly divergence: { readonly expect: unknown; readonly note: string };
+};
+
+const hasDivergence = (c: VectorCase): c is DivergentCase => c.divergence !== undefined;
+const divergent = vectors.filter(hasDivergence);
+const independent = vectors.filter((c) => c.origin === "independent");
+const pinnedExpect = (c: VectorCase): unknown => hydrate(c.divergence?.expect ?? c.expect);
+
 describe("vectors/payments/uris.json", () => {
   it.each(vectors.map((c, i) => [i, c] as const))(
     "case %i parses to the pinned verdict",
     (_i, c) => {
-      expect(parsePayment(c.input, parseOptions(c))).toStrictEqual(hydrate(c.expect));
+      expect(parsePayment(c.input, parseOptions(c))).toStrictEqual(pinnedExpect(c));
     },
   );
+
+  it.each(divergent.map((c) => [c.input, c] as const))(
+    "independent divergence %s differs from the source expectation",
+    (_input, c) => {
+      expect(hydrate(c.divergence.expect)).not.toStrictEqual(hydrate(c.expect));
+    },
+  );
+
+  it.each(independent)("independent case $input carries its source and quote", (c) => {
+    expect(c.source).toMatch(/^https:/);
+    expect(c.quote).toBeTypeOf("string");
+    expect(c.quote).not.toBe("");
+  });
 });

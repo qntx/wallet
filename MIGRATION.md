@@ -4150,11 +4150,17 @@ For a host upgrading from 0.15.0 to the next release:
    checked: any passphrase derives a valid different wallet, so the UI must show the resulting
    wallet id or first address for the user to compare. `exportMnemonic` refuses a SLIP-39 wallet
    `unsupported` by design.
-3. **Cloud backups are envelope v4.** Version-3 envelopes are reported `unsupported`/`older`
-   and are never wiped; users restore from their shares, mnemonic or passkey and enable backup
-   again. Backup payload entries for SLIP-39 carry only the encrypted master secret, so the
-   passphrase still protects the cloud copy.
-4. **Host/kernel wire rename.** The draft-discard kernel method is `wallet.discardDraft` (the
+3. **Cloud backups are envelope v4.** On the first sync after unlock, a version-3 head this
+   device wrote or adopted is superseded: the controller uploads a version-4 envelope and deletes
+   the version-3 file once the new head is confirmed. Another device's version-3 file stays
+   `unsupported`/`older`, never counts as coverage and is never deleted; restore it from its
+   shares, mnemonic or passkey. Backup payload entries for SLIP-39 carry only the encrypted master
+   secret, so the passphrase still protects the cloud copy.
+4. **The backup status gains `unsupported`.** A recorded head written by a newer build reports
+   `BackupControllerState.status === "unsupported"` with `error` undefined. Render "update the
+   app" — never reset, delete or re-enable as a fix — and handle `unsupported` in every exhaustive
+   switch over the backup status.
+5. **Host/kernel wire rename.** The draft-discard kernel method is `wallet.discardDraft` (the
    old `wallet.discardMnemonic` name is gone). Hosts using `@qntx/wallet`'s draft objects need no
    change — `draft.discard()` already calls the right method.
 

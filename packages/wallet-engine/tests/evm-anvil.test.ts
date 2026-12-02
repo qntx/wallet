@@ -443,6 +443,52 @@ describe.runIf(RUN)("anvil e2e: engine.transactions replace", () => {
     }
   }, 60_000);
 
+  it("a max send's speed-up mines at the reduced value and replaces the original", async () => {
+    const port = 18563;
+    const proc = execFile(anvil(), ["--port", String(port), "--chain-id", "1", "--silent"]);
+    await sleep(1500);
+    const timers = manualTimers();
+    try {
+      const url = `http://127.0.0.1:${port}`;
+      const { ctl, acct } = await rig(url, timers);
+      const original = await send(ctl, {
+        account: acct,
+        network: "eip155:1",
+        to: RECIPIENT,
+        amount: "max",
+        fee: { maxFeePerGas: 2n * 10n ** 9n, maxPriorityFeePerGas: 10n ** 8n },
+        verify: VERIFY,
+      });
+      expect(original.state).toBe("submitted");
+      const originalWire = (await rpcCall(url, "eth_getTransactionByHash", [original.hash])) as {
+        readonly value: string;
+      } | null;
+      expect(originalWire).toMatchObject({ value: expect.any(String) });
+
+      const bumped = await replaceVia(ctl, original.id, "speed-up", VERIFY);
+      expect(bumped.state).toBe("submitted");
+      const bumpedWire = (await rpcCall(url, "eth_getTransactionByHash", [bumped.hash])) as {
+        readonly value: string;
+      } | null;
+      expect(bumpedWire).toMatchObject({ value: expect.any(String) });
+      expect(BigInt((bumpedWire as { value: string }).value)).toBeLessThan(
+        BigInt((originalWire as { value: string }).value),
+      );
+
+      await rpcCall(url, "evm_mine", [{ blocks: 1 }]);
+      await timers.fire();
+      const { txs } = ctl.getState();
+      expect(txs[bumped.id]?.state).toBe("confirmed");
+      expect(txs[original.id]?.state).toBe("replaced");
+      const recipient = BigInt(
+        (await rpcCall(url, "eth_getBalance", [RECIPIENT, "latest"])) as string,
+      );
+      expect(recipient).toBe(BigInt((bumpedWire as { value: string }).value));
+    } finally {
+      proc.kill();
+    }
+  }, 60_000);
+
   it("cancel confirms a self-transfer; the original is replaced and the recipient gets nothing", async () => {
     const port = 18552;
     const proc = execFile(anvil(), ["--port", String(port), "--chain-id", "1", "--silent"]);

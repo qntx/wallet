@@ -319,7 +319,7 @@ const signSubmit = async (
   apis: ChainApis,
   request: SignParams["request"],
   verify: SignParams["verify"],
-  account: { readonly from: string; readonly account: AccountRef },
+  account: { readonly from: string; readonly account: AccountRef; readonly max?: true },
   wire: EvmWire,
   commit: () => void,
 ): Promise<TrackedTransaction> => {
@@ -1569,7 +1569,7 @@ export const createEvmRoute = (): EvmRoute => {
         apis,
         request,
         verify,
-        { from, account },
+        { from, account, ...(spec.max === "native" ? { max: true as const } : {}) },
         {
           evm,
           client,
@@ -2628,7 +2628,7 @@ export const createEvmRoute = (): EvmRoute => {
       feeFields = { ...custom };
       await customEvmFeeChecks(ctx, old.network, pricing, custom, flags, evm);
     }
-    const unsigned =
+    let unsigned =
       mode === "cancel"
         ? {
             ...original,
@@ -2640,8 +2640,63 @@ export const createEvmRoute = (): EvmRoute => {
             ...feeFields,
           }
         : { ...original, ...feeFields };
-    const request = evm.toSignRequest(unsigned, account, chainId);
+    /* A native max speed-up stays inside what the original showed: the original value plus its
+       worst-case execution and L1 fees. The probe carries the largest value still possible so the
+       L1 oracle prices the final build's upper bound; the signed value is what the bumped fee
+       leaves inside that commitment. */
+    let maxBase:
+      | { readonly committed: bigint; readonly budget: bigint; readonly cap: bigint }
+      | undefined;
+    if (mode === "speed-up" && record.max === true) {
+      const cap = unsigned.maxFeePerGas ?? unsigned.gasPrice ?? 0n;
+      const oldL1 = BigInt(old.intent?.fee?.l1Data?.amount ?? "0");
+      const committed =
+        original.value + original.gas * (original.maxFeePerGas ?? original.gasPrice ?? 0n) + oldL1;
+      const balance = await minOverEndpoints(
+        independent,
+        client,
+        async (c) => evm.balance(c, original.from),
+        () => {
+          flags.push("reads-unverified");
+        },
+      );
+      maxBase = {
+        committed,
+        budget: committed < balance ? committed : balance,
+        cap,
+      };
+      unsigned = { ...unsigned, value: maxBase.budget };
+    }
     const l1 = await beyondGasFee(ctx, old.network, unsigned, flags);
+    let maxBuild:
+      | {
+          readonly committed: bigint;
+          readonly cap: bigint;
+          readonly l1Shown: bigint;
+          readonly value: bigint;
+        }
+      | undefined;
+    if (maxBase !== undefined) {
+      const l1Shown = l1?.shown ?? 0n;
+      const value = maxBase.budget - unsigned.gas * maxBase.cap - l1Shown;
+      if (value <= 0n) {
+        throw new ChainError(
+          "invalid-request",
+          "the replacement fee consumes what the original max send committed — nothing left to send",
+        );
+      }
+      unsigned = { ...unsigned, value };
+      maxBuild = {
+        committed: maxBase.committed,
+        cap: maxBase.cap,
+        l1Shown,
+        value,
+      };
+      if (feeReachesAmount(unsigned.gas * maxBase.cap + l1Shown, value)) {
+        flags.push("fee-exceeds-amount");
+      }
+    }
+    const request = evm.toSignRequest(unsigned, account, chainId);
     const intent = withL1Fee(decodeEvm(request, original.from), l1?.shown);
     const txId = newId(ctx.options.random);
 
@@ -2669,7 +2724,11 @@ export const createEvmRoute = (): EvmRoute => {
         apis,
         request,
         verify,
-        { from: record.from, account: record.account },
+        {
+          from: record.from,
+          account: record.account,
+          ...(maxBuild === undefined ? {} : { max: true as const }),
+        },
         {
           evm,
           client,
@@ -2693,6 +2752,17 @@ export const createEvmRoute = (): EvmRoute => {
       intent,
       broadcast: channel.channel,
       checks: collectChecks(flags),
+      ...(maxBuild === undefined
+        ? {}
+        : {
+            maxChanged: async (): Promise<boolean> => {
+              const balance = await minOverEndpoints(independent, client, async (c) =>
+                evm.balance(c, original.from),
+              );
+              const budget = maxBuild.committed < balance ? maxBuild.committed : balance;
+              return budget - unsigned.gas * maxBuild.cap - maxBuild.l1Shown !== maxBuild.value;
+            },
+          }),
       staleReason: async () => replacementStaleReason(ctx, old.id) ?? l1?.stale(),
       submit,
       release: () => undefined,

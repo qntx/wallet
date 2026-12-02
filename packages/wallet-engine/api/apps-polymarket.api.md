@@ -2727,6 +2727,7 @@ type TrackedTransaction = {
     readonly evm?: {
         readonly from: string;
         readonly account: AccountRef;
+        readonly max?: true;
     };
     readonly btc?: {
         readonly inputs: ReadonlyArray<{

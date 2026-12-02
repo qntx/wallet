@@ -217,7 +217,10 @@ const isEvmAccountRef = (v: unknown): v is EvmRecord["account"] =>
     typeof v["template"] === "string") ||
     (v["kind"] === "imported" && typeof v["keyId"] === "string" && v["family"] === "evm"));
 const isEvmRecord = (v: unknown): v is EvmRecord =>
-  isObject(v) && typeof v["from"] === "string" && isEvmAccountRef(v["account"]);
+  isObject(v) &&
+  typeof v["from"] === "string" &&
+  isEvmAccountRef(v["account"]) &&
+  (v["max"] === undefined || v["max"] === true);
 
 type PrivateRecord = NonNullable<TrackedTransaction["private"]>;
 const isPrivateRecord = (v: unknown): v is PrivateRecord =>

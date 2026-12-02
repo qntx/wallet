@@ -25,6 +25,14 @@ type Case = {
   readonly options?: { readonly spark?: SparkNetwork };
 };
 
+type IndependentCase = {
+  readonly source: string;
+  readonly quote: string;
+  readonly input: string;
+  readonly expect: unknown;
+  readonly divergence?: { readonly expect: unknown; readonly note: string };
+};
+
 const ERC681 = "ethereum/ERCs@27a9838e ERCS/erc-681.md";
 const ETHURL = "brunobar79/eth-url-parser@d98f12b8 tests/index.js";
 const SOLSPEC = "solana-foundation/pay@a5c1c831 typescript/packages/solana-pay/docs/src/SPEC.md";
@@ -353,6 +361,125 @@ const cases: Case[] = [
   },
 ];
 
+const EIP681_URL = "https://eips.ethereum.org/EIPS/eip-681";
+const SOLANA_SPEC_URL =
+  "https://github.com/solana-foundation/pay/blob/a5c1c831cfa6c67e312313f4fee8f3975fe5f355/typescript/packages/solana-pay/docs/src/SPEC.md";
+const independentOptions = { bitcoin: BTC_MAINNET, now: NOW } as const;
+
+/* Independent cases authored in the post-audit design: the expectation is what the quoted source
+   itself describes, written here by hand rather than captured from parsePayment. */
+const independentCases: ReadonlyArray<IndependentCase> = [
+  {
+    source: EIP681_URL,
+    quote:
+      "requesting 2.014 ETH to address `0xfb6916095ca1df60bb79Ce92ce3ea74c37c5d359` would look as follows",
+    input: "ethereum:0xfb6916095ca1df60bb79Ce92ce3ea74c37c5d359?value=2.014e18",
+    expect: {
+      kind: "transfer",
+      transfer: {
+        format: "eip681",
+        family: "evm",
+        to: "0xfB6916095ca1df60bB79Ce92cE3Ea74c37c5d359",
+        asset: { kind: "native" },
+        amount: { kind: "base", value: { $bigint: "2014000000000000000" } },
+      },
+    },
+    divergence: {
+      expect: { kind: "invalid", reason: "malformed" },
+      note: "the target mixes cases without its EIP-55 checksum (EIP-55 lists 0xfB6916095ca1df60bB79Ce92cE3Ea74c37c5d359); a mistyped mixed-case address is refused, not guessed",
+    },
+  },
+  {
+    source: EIP681_URL,
+    quote:
+      "requesting a Unicorn to address `0x8e23ee67d1332ad560396262c48ffbb01f93d052` looks as follows",
+    input:
+      "ethereum:0x89205a3a3b2a69de6dbf7f01ed13b2108b2c43e7/transfer?address=0x8e23ee67d1332ad560396262c48ffbb01f93d052&uint256=1",
+    expect: {
+      kind: "transfer",
+      transfer: {
+        format: "eip681",
+        family: "evm",
+        to: "0x8e23Ee67d1332aD560396262C48ffbB01F93D052",
+        asset: {
+          kind: "token",
+          address: "0x89205A3A3b2A69De6Dbf7f01ED13B2108B2c43e7",
+        },
+        amount: { kind: "base", value: { $bigint: "1" } },
+      },
+    },
+  },
+  {
+    source: SOLANA_SPEC_URL,
+    quote: "URL describing a transfer request for 1 SOL.",
+    input:
+      "solana:mvines9iiHiQTysrwkJjGf2gb9Ex9jXJX8ns3qwf2kN?amount=1&label=Michael&message=Thanks%20for%20all%20the%20fish&memo=OrderId12345",
+    expect: {
+      kind: "transfer",
+      transfer: {
+        format: "solana-pay",
+        family: "solana",
+        to: "mvines9iiHiQTysrwkJjGf2gb9Ex9jXJX8ns3qwf2kN",
+        asset: { kind: "native" },
+        amount: { kind: "decimal", value: "1" },
+        label: "Michael",
+        message: "Thanks for all the fish",
+        memo: "OrderId12345",
+      },
+    },
+  },
+  {
+    source: SOLANA_SPEC_URL,
+    quote: "URL describing a transfer request for 0.01 USDC.",
+    input:
+      "solana:mvines9iiHiQTysrwkJjGf2gb9Ex9jXJX8ns3qwf2kN?amount=0.01&spl-token=EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+    expect: {
+      kind: "transfer",
+      transfer: {
+        format: "solana-pay",
+        family: "solana",
+        to: "mvines9iiHiQTysrwkJjGf2gb9Ex9jXJX8ns3qwf2kN",
+        asset: {
+          kind: "token",
+          address: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+        },
+        amount: { kind: "decimal", value: "0.01" },
+      },
+    },
+  },
+  {
+    source: SOLANA_SPEC_URL,
+    quote: "URL describing a transfer request for SOL. The user must be prompted for the amount.",
+    input: "solana:mvines9iiHiQTysrwkJjGf2gb9Ex9jXJX8ns3qwf2kN&label=Michael",
+    expect: {
+      kind: "transfer",
+      transfer: {
+        format: "solana-pay",
+        family: "solana",
+        to: "mvines9iiHiQTysrwkJjGf2gb9Ex9jXJX8ns3qwf2kN",
+        asset: { kind: "native" },
+        label: "Michael",
+      },
+    },
+    divergence: {
+      expect: { kind: "invalid", reason: "malformed" },
+      note: "the example has no `?`, so under the URL grammar the recipient path is `mvines…&label=Michael`, not an address",
+    },
+  },
+  {
+    source: SOLANA_SPEC_URL,
+    quote: "URL describing a transaction request.",
+    input: "solana:https://example.com/solana-pay",
+    expect: { kind: "unsupported", format: "solana-transaction-request" },
+  },
+  {
+    source: SOLANA_SPEC_URL,
+    quote: "URL describing a transaction request with query parameters.",
+    input: "solana:https%3A%2F%2Fexample.com%2Fsolana-pay%3Forder%3D12345",
+    expect: { kind: "unsupported", format: "solana-transaction-request" },
+  },
+];
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
@@ -369,7 +496,7 @@ const serialize = (value: unknown): unknown => {
   return value;
 };
 
-const out = cases.map((c) => {
+const generated = cases.map((c) => {
   type Options = { spark?: SparkNetwork; bitcoin: string; now: number };
   const parseOptions: Options = { bitcoin: BTC_MAINNET, now: NOW };
   const spark = c.options?.spark;
@@ -377,12 +504,14 @@ const out = cases.map((c) => {
     parseOptions.spark = spark;
   }
   const entry: {
+    origin: "generated";
     source: string;
     input: string;
     options: Options;
     note?: string;
     expect: unknown;
   } = {
+    origin: "generated",
     source: c.source,
     input: c.input,
     options: parseOptions,
@@ -393,6 +522,18 @@ const out = cases.map((c) => {
   }
   return entry;
 });
+
+const independent = independentCases.map((c) => ({
+  origin: "independent" as const,
+  source: c.source,
+  quote: c.quote,
+  input: c.input,
+  options: independentOptions,
+  divergence: c.divergence,
+  expect: c.expect,
+}));
+
+const out = [...generated, ...independent];
 
 const file = resolve(import.meta.dirname, "../../../vectors/payments/uris.json");
 writeFileSync(file, `${JSON.stringify(out, null, 2)}\n`);

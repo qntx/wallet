@@ -70,41 +70,46 @@ function rig(riskScan?: (network: string, subject: RiskScanSubject) => Promise<R
   const events: string[] = [];
   const signedAmounts: bigint[] = [];
   let failBuilds = false;
+  const buildPrepared = (requestId: string): PreparedRequest => {
+    events.push(`build:${requestId}`);
+    if (failBuilds) {
+      throw new Error("the chain is unreachable");
+    }
+    const resolved = balance - FEE;
+    return {
+      txId: `tx-${requestId}`,
+      account: ACCOUNT,
+      network: SEPOLIA,
+      intent: intentFor(resolved),
+      checks: [],
+      scan: {
+        kind: "evm",
+        from: SIGNER,
+        to: "0x00000000000000000000000000000000deadbeef",
+        value: resolved.toString(),
+        data: "0x",
+      },
+      staleReason: () => undefined,
+      maxChanged: async () => Promise.resolve(balance - FEE !== resolved),
+      submit: async (_verify: SendParams["verify"]) => {
+        signedAmounts.push(resolved);
+        return Promise.resolve(tracked(`tx-${requestId}`));
+      },
+      release: () => {
+        events.push(`release:${requestId}`);
+      },
+    };
+  };
   const transactions = {
     getState: () => ({ txs: {} }),
     prepareSend: async (params: PrepareParams, requestId: string): Promise<PreparedRequest> => {
-      events.push(`build:${requestId}`);
-      if (failBuilds) {
-        throw new Error("the chain is unreachable");
-      }
       if (params.amount !== "max") {
         throw new Error("the rig only builds max sends");
       }
-      const resolved = balance - FEE;
-      return Promise.resolve({
-        txId: `tx-${requestId}`,
-        account: ACCOUNT,
-        network: SEPOLIA,
-        intent: intentFor(resolved),
-        checks: [],
-        scan: {
-          kind: "evm",
-          from: SIGNER,
-          to: "0x00000000000000000000000000000000deadbeef",
-          value: resolved.toString(),
-          data: "0x",
-        },
-        staleReason: () => undefined,
-        maxChanged: async () => Promise.resolve(balance - FEE !== resolved),
-        submit: async (_verify: SendParams["verify"]) => {
-          signedAmounts.push(resolved);
-          return Promise.resolve(tracked(`tx-${requestId}`));
-        },
-        release: () => {
-          events.push(`release:${requestId}`);
-        },
-      });
+      return Promise.resolve(buildPrepared(requestId));
     },
+    prepareReplacement: async (_input: unknown, requestId: string): Promise<PreparedRequest> =>
+      Promise.resolve(buildPrepared(requestId)),
   } as unknown as TransactionController;
   let counter = 0;
   const requests = new RequestController({
@@ -234,6 +239,29 @@ describe("max refresh at approval", () => {
     );
     expect(f.requests.getState().requests[request.id]?.stage).toBe("failed");
     expect(f.signedAmounts).toHaveLength(0);
+  });
+
+  it("a balance move between prepare and approve rebuilds a speed-up under the same id", async () => {
+    const f = rig();
+    await f.requests.init();
+    const request = await f.requests.prepare({ method: "speed-up", txId: "tx-original" });
+    f.setBalance(20_000n);
+    await expect(
+      f.requests.approve(request.id, "speed-up", approval(request, VERIFY)),
+    ).rejects.toBeInstanceOf(AmountChangedError);
+    expect(f.signedAmounts).toHaveLength(0);
+    expect(f.events.filter((e) => e.startsWith("build"))).toHaveLength(2);
+
+    const pending = f.requests.getState().requests[request.id];
+    expect(pending?.stage).toBe("awaiting-approval");
+    const display = pending?.display;
+    if (display === undefined || !("outflows" in display)) {
+      throw new Error("expected an evm display");
+    }
+    expect(display.outflows[0]?.amount.amount).toBe((20_000n - FEE).toString(10));
+    const tx = await f.requests.approve(request.id, "speed-up", approval(pending, VERIFY));
+    expect(tx.state).toBe("submitted");
+    expect(f.signedAmounts).toStrictEqual([20_000n - FEE]);
   });
 
   it("a dApp origin cannot ask for the maximum amount", async () => {

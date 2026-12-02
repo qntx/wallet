@@ -36,7 +36,15 @@ import type { CloudStore } from "./port.ts";
 import { backupPasswordStrength } from "./strength.ts";
 
 export type BackupControllerState = {
-  readonly status: "locked" | "unavailable" | "off" | "syncing" | "synced" | "conflict" | "error";
+  readonly status:
+    | "locked"
+    | "unavailable"
+    | "off"
+    | "syncing"
+    | "synced"
+    | "conflict"
+    | "unsupported"
+    | "error";
   /** The retained backup key's public summary from the wallet snapshot. */
   // oxlint-disable-next-line typescript/no-restricted-types -- the snapshot contract is `null`
   readonly backup: BackupInfo | null;
@@ -52,6 +60,14 @@ type Coverage = {
   readonly walletIds: ReadonlyArray<string>;
   readonly keyIds: ReadonlyArray<string>;
 };
+
+type RemoteInspection =
+  | { readonly kind: "ok"; readonly coverage: Coverage }
+  | {
+      readonly kind: "unsupported";
+      readonly reason: Extract<BackupInspection, { readonly status: "unsupported" }>["reason"];
+    }
+  | { readonly kind: "invalid" };
 
 /** A versioned file the record vouches for. */
 type VersionedFile = {
@@ -209,12 +225,11 @@ export class BackupController extends Controller<BackupControllerState> {
   private current: Promise<void> | undefined;
   private rerun = false;
   /**
-   * Header coverage by file name — a versioned name binds its content, so entries never need
-   * invalidation; the map is cleared on lock() with the rest of the session state.
+   * Verified header inspections by file name — a versioned name binds its content, so entries never
+   * need invalidation; the map is cleared on lock() with the rest of the session state. A vanished
+   * read is not cached: eventual consistency gets another chance next pass.
    */
-  private readonly remoteCoverage = new Map<string, Coverage>();
-  /** Foreign names already seen to hold garbage — never read again this session. */
-  private readonly remoteInvalid = new Set<string>();
+  private readonly inspections = new Map<string, RemoteInspection>();
   /** Set by restore() before the kernel call — applied by the first pass that sees the record. */
   private pendingAdoption: { readonly name: string; readonly coverage: Coverage } | undefined;
 
@@ -244,8 +259,7 @@ export class BackupController extends Controller<BackupControllerState> {
   lock(): void {
     this.generation += 1;
     this.engineStore = undefined;
-    this.remoteCoverage.clear();
-    this.remoteInvalid.clear();
+    this.inspections.clear();
     this.update(() => defaultState());
   }
 
@@ -384,6 +398,7 @@ export class BackupController extends Controller<BackupControllerState> {
     } catch (error) {
       this.logger.warn("backup file header failed to parse", error);
     }
+    this.inspections.set(options.name, this.inspectText(options.name, text));
     const restored = await this.wallet.backup.restore({
       envelope: text,
       backupFactor: options.backupFactor,
@@ -594,6 +609,24 @@ export class BackupController extends Controller<BackupControllerState> {
           dirty = true;
         }
       }
+      // 4b. A head this build cannot restore is not a healthy backup. An older or invalid one
+      // is ours and is replaced below; a newer one belongs to a newer build and is left exactly
+      // where it is — never superseded, overwritten or deleted by this build.
+      let newerHead = false;
+      if (head !== undefined) {
+        const inspection = await this.inspect(cloud, head.name);
+        if (
+          inspection === undefined ||
+          inspection.kind === "invalid" ||
+          (inspection.kind === "unsupported" && inspection.reason === "older")
+        ) {
+          superseded.add(head.name);
+          head = undefined;
+          dirty = true;
+        } else if (inspection.kind === "unsupported") {
+          newerHead = true;
+        }
+      }
       if (dirty) {
         const next: BackupRecord = {
           ...(head === undefined ? {} : { head }),
@@ -606,6 +639,10 @@ export class BackupController extends Controller<BackupControllerState> {
         }
         await this.writeRecord(next);
         record = next;
+      }
+      if (newerHead) {
+        this.setStatus(generation, "unsupported", undefined, record);
+        return;
       }
 
       // 5. Foreign versions: ours by id only — read, verify and parse each (cached by name).
@@ -653,6 +690,7 @@ export class BackupController extends Controller<BackupControllerState> {
           this.setStatus(generation, "error", "cloud", record);
           return;
         }
+        this.inspections.set(name, this.inspectText(name, envelope));
         if (head !== undefined && head.name !== name) {
           superseded.add(head.name);
         }
@@ -721,52 +759,56 @@ export class BackupController extends Controller<BackupControllerState> {
   }
 
   /**
-   * The header coverage of a foreign version — cached by name either way: the name binds the
-   * content, so garbage stays garbage and is never re-read. Read failures propagate for the pass to
-   * map them; only a verified-but-corrupt payload resolves undefined.
+   * The header coverage of a foreign version — a thin mapping over the session inspection cache.
+   * Read failures propagate for the pass to map them; verified-but-unreadable payloads resolve
+   * undefined and are never read again.
    */
   private async remoteCoverageOf(cloud: CloudStore, name: string): Promise<Coverage | undefined> {
-    const cached = this.remoteCoverage.get(name);
+    const inspection = await this.inspect(cloud, name);
+    if (inspection?.kind === "ok") {
+      return inspection.coverage;
+    }
+    if (inspection?.kind === "unsupported") {
+      this.logger.warn(
+        "foreign backup file is unsupported",
+        new Error(`${name} (${inspection.reason})`),
+      );
+    } else if (inspection?.kind === "invalid") {
+      this.logger.warn("foreign backup file failed verification", new Error(name));
+    }
+    return undefined;
+  }
+
+  /** Reads and verifies a versioned file once per session; `undefined` means it vanished. */
+  private async inspect(cloud: CloudStore, name: string): Promise<RemoteInspection | undefined> {
+    const cached = this.inspections.get(name);
     if (cached !== undefined) {
       return cached;
-    }
-    if (this.remoteInvalid.has(name)) {
-      return undefined;
-    }
-    const parsed = parseFileName(name);
-    if (parsed === undefined) {
-      return undefined;
     }
     const text = await cloud.read(name);
     if (text === undefined) {
       return undefined;
     }
-    let coverage: Coverage | undefined;
-    if (digestOf(text) === parsed.digest) {
-      try {
-        const header = parseBackupHeader(text);
-        if (header.status === "ok") {
-          coverage = headerCoverage(header);
-        } else {
-          // A version this build cannot read never counts as coverage — it is never
-          // re-read, and the controller deletes only versions it wrote or merged.
-          this.logger.warn(
-            "foreign backup file is unsupported",
-            new Error(`${name} (${header.reason})`),
-          );
-        }
-      } catch (error) {
-        this.logger.warn("foreign backup file failed to parse", error);
+    const inspection = this.inspectText(name, text);
+    this.inspections.set(name, inspection);
+    return inspection;
+  }
+
+  /** Verifies the name-bound digest, then inspects the envelope header. */
+  private inspectText(name: string, text: string): RemoteInspection {
+    const parsed = parseFileName(name);
+    if (parsed === undefined || digestOf(text) !== parsed.digest) {
+      return { kind: "invalid" };
+    }
+    try {
+      const header = parseBackupHeader(text);
+      if (header.status === "unsupported") {
+        return { kind: "unsupported", reason: header.reason };
       }
-    } else {
-      this.logger.warn("foreign backup file failed digest verification", new Error(name));
+      return { kind: "ok", coverage: headerCoverage(header) };
+    } catch {
+      return { kind: "invalid" };
     }
-    if (coverage === undefined) {
-      this.remoteInvalid.add(name);
-      return undefined;
-    }
-    this.remoteCoverage.set(name, coverage);
-    return coverage;
   }
 
   /** Backup off: delete every recorded file, then the record itself; failures retry next pass. */

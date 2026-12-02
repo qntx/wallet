@@ -1,5 +1,6 @@
 [
   {
+    "origin": "generated",
     "source": "ethereum/ERCs@27a9838e ERCS/erc-681.md",
     "input": "ethereum:0xfb6916095ca1df60bb79Ce92ce3ea74c37c5d359?value=2.014e18",
     "options": {
@@ -13,6 +14,7 @@
     "note": "the spec's target mixes cases without matching its EIP-55 checksum (0xfB6916095ca1df60bB79Ce92cE3Ea74c37c5d359 would) — malformed"
   },
   {
+    "origin": "generated",
     "source": "ethereum/ERCs@27a9838e ERCS/erc-681.md",
     "input": "ethereum:0x89205a3a3b2a69de6dbf7f01ed13b2108b2c43e7/transfer?address=0x8e23ee67d1332ad560396262c48ffbb01f93d052&uint256=1",
     "options": {
@@ -40,6 +42,7 @@
     "note": "all-lowercase hex carries no checksum to enforce — a valid token transfer"
   },
   {
+    "origin": "generated",
     "source": "brunobar79/eth-url-parser@d98f12b8 tests/index.js",
     "input": "ethereum:0x1234DEADBEEF5678ABCD1234DEADBEEF5678ABCD",
     "options": {
@@ -60,6 +63,7 @@
     "note": "all-uppercase hex carries no checksum to enforce — accepted, output checksummed"
   },
   {
+    "origin": "generated",
     "source": "brunobar79/eth-url-parser@d98f12b8 tests/index.js",
     "input": "ethereum:pay-0x1234DEADBEEF5678ABCD1234DEADBEEF5678ABCD",
     "options": {
@@ -79,6 +83,7 @@
     }
   },
   {
+    "origin": "generated",
     "source": "brunobar79/eth-url-parser@d98f12b8 tests/index.js",
     "input": "ethereum:foo-0x1234DEADBEEF5678ABCD1234DEADBEEF5678ABCD",
     "options": {
@@ -92,6 +97,7 @@
     "note": "a non-pay prefix marks a function-call URI — unsupported ethereum-call"
   },
   {
+    "origin": "generated",
     "source": "brunobar79/eth-url-parser@d98f12b8 tests/index.js",
     "input": "ethereum:foo-doge-to-the-moon.eth",
     "options": {
@@ -112,6 +118,7 @@
     "note": "the payload is not `<prefix>-0x…`, so the whole target is one ENS name — a name transfer; the suite parses prefix foo + name doge-to-the-moon.eth instead"
   },
   {
+    "origin": "generated",
     "source": "brunobar79/eth-url-parser@d98f12b8 tests/index.js",
     "input": "ethereum:0x1234DEADBEEF5678ABCD1234DEADBEEF5678ABCD@42",
     "options": {
@@ -132,6 +139,7 @@
     }
   },
   {
+    "origin": "generated",
     "source": "brunobar79/eth-url-parser@d98f12b8 tests/index.js",
     "input": "ethereum:0x1234DEADBEEF5678ABCD1234DEADBEEF5678ABCD/transfer?address=0x12345&uint256=1",
     "options": {
@@ -145,6 +153,7 @@
     "note": "the transfer recipient 0x12345 is not a 40-digit address nor a name — malformed; the suite accepts it"
   },
   {
+    "origin": "generated",
     "source": "brunobar79/eth-url-parser@d98f12b8 tests/index.js",
     "input": "ethereum:0x1234DEADBEEF5678ABCD1234DEADBEEF5678ABCD?value=2.014e18&gas=10&gasLimit=21000&gasPrice=50",
     "options": {
@@ -171,6 +180,7 @@
     "note": "gas keys are validated then ignored — the result carries only the value"
   },
   {
+    "origin": "generated",
     "source": "solana-foundation/pay@a5c1c831 typescript/packages/solana-pay/docs/src/SPEC.md",
     "input": "solana:mvines9iiHiQTysrwkJjGf2gb9Ex9jXJX8ns3qwf2kN?amount=1&label=Michael&message=Thanks%20for%20all%20the%20fish&memo=OrderId12345",
     "options": {
@@ -197,6 +207,7 @@
     }
   },
   {
+    "origin": "generated",
     "source": "solana-foundation/pay@a5c1c831 typescript/packages/solana-pay/docs/src/SPEC.md",
     "input": "solana:mvines9iiHiQTysrwkJjGf2gb9Ex9jXJX8ns3qwf2kN?amount=0.01&spl-token=EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
     "options": {
@@ -221,6 +232,7 @@
     }
   },
   {
+    "origin": "generated",
     "source": "solana-foundation/pay@a5c1c831 typescript/packages/solana-pay/docs/src/SPEC.md",
     "input": "solana:mvines9iiHiQTysrwkJjGf2gb9Ex9jXJX8ns3qwf2kN&label=Michael",
     "options": {
@@ -234,6 +246,7 @@
     "note": "the spec example has no `?`; the path is not an address — malformed"
   },
   {
+    "origin": "generated",
     "source": "solana-foundation/pay@a5c1c831 typescript/packages/solana-pay/docs/src/SPEC.md",
     "input": "solana:https://example.com/solana-pay",
     "options": {
@@ -247,6 +260,7 @@
     "note": "a transaction request — refused; we only pay transfer requests"
   },
   {
+    "origin": "generated",
     "source": "solana-foundation/pay@a5c1c831 typescript/packages/solana-pay/docs/src/SPEC.md",
     "input": "solana:https%3A%2F%2Fexample.com%2Fsolana-pay%3Forder%3D12345",
     "options": {
@@ -260,6 +274,7 @@
     "note": "the percent-encoded transaction-request form — same refusal"
   },
   {
+    "origin": "generated",
     "source": "solana-foundation/pay@a5c1c831 typescript/packages/solana-pay/core/test/parseURL.test.ts",
     "input": "solana:mvines9iiHiQTysrwkJjGf2gb9Ex9jXJX8ns3qwf2kN?amount=0.000000001&reference=82ZJ7nbGpixjeDCmEhUcmwXYfvurzAgGdtSMuHnUgyny&label=Michael&message=Thanks%20for%20all%20the%20fish&memo=OrderId5678",
     "options": {
@@ -289,6 +304,7 @@
     }
   },
   {
+    "origin": "generated",
     "source": "solana-foundation/pay@a5c1c831 typescript/packages/solana-pay/core/test/parseURL.test.ts",
     "input": "solana:mvines9iiHiQTysrwkJjGf2gb9Ex9jXJX8ns3qwf2kN?amount=1.01&spl-token=82ZJ7nbGpixjeDCmEhUcmwXYfvurzAgGdtSMuHnUgyny&label=Michael&message=Thanks%20for%20all%20the%20fish&memo=OrderId5678",
     "options": {
@@ -316,6 +332,7 @@
     }
   },
   {
+    "origin": "generated",
     "source": "solana-foundation/pay@a5c1c831 typescript/packages/solana-pay/core/test/parseURL.test.ts",
     "input": "solana:mvines9iiHiQTysrwkJjGf2gb9Ex9jXJX8ns3qwf2kN?reference=82ZJ7nbGpixjeDCmEhUcmwXYfvurzAgGdtSMuHnUgyny&label=Michael&message=Thanks%20for%20all%20the%20fish&memo=OrderId5678",
     "options": {
@@ -341,6 +358,7 @@
     }
   },
   {
+    "origin": "generated",
     "source": "solana-foundation/pay@a5c1c831 typescript/packages/solana-pay/core/test/parseURL.test.ts",
     "input": "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX",
     "options": {
@@ -353,6 +371,7 @@
     "note": "the suite's length-invalid input carries no scheme we recognise"
   },
   {
+    "origin": "generated",
     "source": "solana-foundation/pay@a5c1c831 typescript/packages/solana-pay/core/test/parseURL.test.ts",
     "input": "eth:0xffff",
     "options": {
@@ -365,6 +384,7 @@
     "note": "not a scheme we parse"
   },
   {
+    "origin": "generated",
     "source": "solana-foundation/pay@a5c1c831 typescript/packages/solana-pay/core/test/parseURL.test.ts",
     "input": "solana:0xffff",
     "options": {
@@ -378,6 +398,7 @@
     "note": "an invalid recipient — malformed"
   },
   {
+    "origin": "generated",
     "source": "solana-foundation/pay@a5c1c831 typescript/packages/solana-pay/core/test/parseURL.test.ts",
     "input": "solana:mvines9iiHiQTysrwkJjGf2gb9Ex9jXJX8ns3qwf2kN?amount=1milliondollars",
     "options": {
@@ -391,6 +412,7 @@
     "note": "not a decimal — malformed"
   },
   {
+    "origin": "generated",
     "source": "solana-foundation/pay@a5c1c831 typescript/packages/solana-pay/core/test/parseURL.test.ts",
     "input": "solana:mvines9iiHiQTysrwkJjGf2gb9Ex9jXJX8ns3qwf2kN?amount=-0.1",
     "options": {
@@ -404,6 +426,7 @@
     "note": "a sign is not part of the amount grammar — malformed"
   },
   {
+    "origin": "generated",
     "source": "solana-foundation/pay@a5c1c831 typescript/packages/solana-pay/core/test/parseURL.test.ts",
     "input": "solana:mvines9iiHiQTysrwkJjGf2gb9Ex9jXJX8ns3qwf2kN?amount=-100",
     "options": {
@@ -417,6 +440,7 @@
     "note": "same sign refusal"
   },
   {
+    "origin": "generated",
     "source": "solana-foundation/pay@a5c1c831 typescript/packages/solana-pay/core/test/parseURL.test.ts",
     "input": "solana:mvines9iiHiQTysrwkJjGf2gb9Ex9jXJX8ns3qwf2kN?amount=1&spl-token=0xffff",
     "options": {
@@ -430,6 +454,7 @@
     "note": "an invalid mint — malformed"
   },
   {
+    "origin": "generated",
     "source": "solana-foundation/pay@a5c1c831 typescript/packages/solana-pay/core/test/parseURL.test.ts",
     "input": "solana:mvines9iiHiQTysrwkJjGf2gb9Ex9jXJX8ns3qwf2kN?amount=1&reference=0xffff",
     "options": {
@@ -443,6 +468,7 @@
     "note": "an invalid reference — malformed"
   },
   {
+    "origin": "generated",
     "source": "solana-foundation/pay@a5c1c831 typescript/packages/solana-pay/core/test/encodeURL.test.ts",
     "input": "solana:FnHyam9w4NZoWR6mKN1CuGBritdsEWZQa4Z4oawLZGxa?amount=0.000000001&spl-token=EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v&reference=9aE476sH92Vz7DMPyq5WLPkrKWivxeuTKEFKd2sZZcde&reference=2jDmYQMRCBnXUQeFRvQABcU6hLcvjVTdG7AoHravxWJX&label=label&message=message&memo=memo",
     "options": {
@@ -474,6 +500,7 @@
     }
   },
   {
+    "origin": "generated",
     "source": "solana-foundation/pay@a5c1c831 typescript/packages/solana-pay/core/test/encodeURL.test.ts",
     "input": "solana:FnHyam9w4NZoWR6mKN1CuGBritdsEWZQa4Z4oawLZGxa",
     "options": {
@@ -493,6 +520,7 @@
     }
   },
   {
+    "origin": "generated",
     "source": "solana-foundation/pay@a5c1c831 typescript/packages/solana-pay/core/test/encodeURL.test.ts",
     "input": "solana:FnHyam9w4NZoWR6mKN1CuGBritdsEWZQa4Z4oawLZGxa?amount=1",
     "options": {
@@ -516,6 +544,7 @@
     }
   },
   {
+    "origin": "generated",
     "source": "solana-foundation/pay@a5c1c831 typescript/packages/solana-pay/core/test/encodeURL.test.ts",
     "input": "solana:FnHyam9w4NZoWR6mKN1CuGBritdsEWZQa4Z4oawLZGxa?amount=1.01&spl-token=EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
     "options": {
@@ -540,6 +569,7 @@
     }
   },
   {
+    "origin": "generated",
     "source": "solana-foundation/pay@a5c1c831 typescript/packages/solana-pay/core/test/encodeURL.test.ts",
     "input": "solana:FnHyam9w4NZoWR6mKN1CuGBritdsEWZQa4Z4oawLZGxa?amount=100000.123456&reference=9aE476sH92Vz7DMPyq5WLPkrKWivxeuTKEFKd2sZZcde",
     "options": {
@@ -566,6 +596,7 @@
     }
   },
   {
+    "origin": "generated",
     "source": "solana-foundation/pay@a5c1c831 typescript/packages/solana-pay/core/test/encodeURL.test.ts",
     "input": "solana:FnHyam9w4NZoWR6mKN1CuGBritdsEWZQa4Z4oawLZGxa?amount=1.99&label=label",
     "options": {
@@ -590,6 +621,7 @@
     }
   },
   {
+    "origin": "generated",
     "source": "solana-foundation/pay@a5c1c831 typescript/packages/solana-pay/core/test/encodeURL.test.ts",
     "input": "solana:FnHyam9w4NZoWR6mKN1CuGBritdsEWZQa4Z4oawLZGxa?amount=1&message=message",
     "options": {
@@ -614,6 +646,7 @@
     }
   },
   {
+    "origin": "generated",
     "source": "solana-foundation/pay@a5c1c831 typescript/packages/solana-pay/core/test/encodeURL.test.ts",
     "input": "solana:FnHyam9w4NZoWR6mKN1CuGBritdsEWZQa4Z4oawLZGxa?amount=100&memo=memo",
     "options": {
@@ -638,6 +671,7 @@
     }
   },
   {
+    "origin": "generated",
     "source": "solana-foundation/pay@a5c1c831 typescript/packages/solana-pay/core/test/encodeURL.test.ts",
     "input": "solana:https://example.com?label=label&message=message",
     "options": {
@@ -651,6 +685,7 @@
     "note": "the transaction-request encoding — refused like the spec's"
   },
   {
+    "origin": "generated",
     "source": "solana-foundation/pay@a5c1c831 typescript/packages/solana-pay/core/test/encodeURL.test.ts",
     "input": "solana:https%3A%2F%2Fexample.com%3Fquery%3Dparam?label=label&message=message",
     "options": {
@@ -664,6 +699,7 @@
     "note": "same refusal"
   },
   {
+    "origin": "generated",
     "source": "bitcoin/bips bip-0021.mediawiki",
     "input": "bitcoin:175tWpb8K1S7NmH4Zx6rewF9WQrcZv245W",
     "options": {
@@ -677,6 +713,7 @@
     "note": "the spec's example address fails base58check — malformed"
   },
   {
+    "origin": "generated",
     "source": "bitcoin/bips bip-0021.mediawiki",
     "input": "bitcoin:175tWpb8K1S7NmH4Zx6rewF9WQrcZv245W?label=Luke-Jr",
     "options": {
@@ -690,6 +727,7 @@
     "note": "same address verdict"
   },
   {
+    "origin": "generated",
     "source": "bitcoin/bips bip-0021.mediawiki",
     "input": "bitcoin:175tWpb8K1S7NmH4Zx6rewF9WQrcZv245W?amount=20.3&label=Luke-Jr",
     "options": {
@@ -703,6 +741,7 @@
     "note": "same address verdict"
   },
   {
+    "origin": "generated",
     "source": "bitcoin/bips bip-0021.mediawiki",
     "input": "bitcoin:175tWpb8K1S7NmH4Zx6rewF9WQrcZv245W?amount=50&label=Luke-Jr&message=Donation%20for%20project%20xyz",
     "options": {
@@ -716,6 +755,7 @@
     "note": "same address verdict"
   },
   {
+    "origin": "generated",
     "source": "bitcoin/bips bip-0021.mediawiki",
     "input": "bitcoin:175tWpb8K1S7NmH4Zx6rewF9WQrcZv245W?req-somethingyoudontunderstand=50&req-somethingelseyoudontget=999",
     "options": {
@@ -729,6 +769,7 @@
     "note": "same address verdict — the unknown req- keys would be a hard refusal per BIP-21 either way"
   },
   {
+    "origin": "generated",
     "source": "bitcoin/bips bip-0021.mediawiki",
     "input": "bitcoin:175tWpb8K1S7NmH4Zx6rewF9WQrcZv245W?somethingyoudontunderstand=50&somethingelseyoudontget=999",
     "options": {
@@ -742,6 +783,7 @@
     "note": "same address verdict"
   },
   {
+    "origin": "generated",
     "source": "bitcoinjs/bip21@96ea0444 test/fixtures.json",
     "input": "bitcoin:1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH",
     "options": {
@@ -762,6 +804,7 @@
     }
   },
   {
+    "origin": "generated",
     "source": "bitcoinjs/bip21@96ea0444 test/fixtures.json",
     "input": "bitcoin:1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH?",
     "options": {
@@ -783,6 +826,7 @@
     "note": "non-compliant per the fixture, accepted — a trailing bare ? is no params, as in EIP-681 and tron"
   },
   {
+    "origin": "generated",
     "source": "bitcoinjs/bip21@96ea0444 test/fixtures.json",
     "input": "bitcoin://1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH",
     "options": {
@@ -796,6 +840,7 @@
     "note": "the fixture accepts the non-compliant bitcoin:// form; we follow the BIP-21 grammar — malformed"
   },
   {
+    "origin": "generated",
     "source": "bitcoinjs/bip21@96ea0444 test/fixtures.json",
     "input": "bitcoin:1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH?label=Luke-Jr",
     "options": {
@@ -817,6 +862,7 @@
     }
   },
   {
+    "origin": "generated",
     "source": "bitcoinjs/bip21@96ea0444 test/fixtures.json",
     "input": "bitcoin:1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH?amount=0",
     "options": {
@@ -843,6 +889,7 @@
     }
   },
   {
+    "origin": "generated",
     "source": "bitcoinjs/bip21@96ea0444 test/fixtures.json",
     "input": "bitcoin://1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH?amount=0",
     "options": {
@@ -856,6 +903,7 @@
     "note": "bitcoin:// non-compliant — malformed"
   },
   {
+    "origin": "generated",
     "source": "bitcoinjs/bip21@96ea0444 test/fixtures.json",
     "input": "bitCOIN:1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH?amount=1",
     "options": {
@@ -883,6 +931,7 @@
     "note": "the scheme is case-insensitive per BIP-21"
   },
   {
+    "origin": "generated",
     "source": "bitcoinjs/bip21@96ea0444 test/fixtures.json",
     "input": "BITcoin:1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH?amount=1.00",
     "options": {
@@ -909,6 +958,7 @@
     }
   },
   {
+    "origin": "generated",
     "source": "bitcoinjs/bip21@96ea0444 test/fixtures.json",
     "input": "bitcoin:1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH?amount=20.3&label=Luke-Jr",
     "options": {
@@ -936,6 +986,7 @@
     }
   },
   {
+    "origin": "generated",
     "source": "bitcoinjs/bip21@96ea0444 test/fixtures.json",
     "input": "bitcoin:1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH?amount=50&label=Luke-Jr&message=Donation%20for%20project%20xyz",
     "options": {
@@ -964,6 +1015,7 @@
     }
   },
   {
+    "origin": "generated",
     "source": "bitcoinjs/bip21@96ea0444 test/fixtures.json",
     "input": "BitCoin:1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH?amount=1&custom=foobar",
     "options": {
@@ -991,6 +1043,7 @@
     "note": "unknown non-req keys are ignored per BIP-21"
   },
   {
+    "origin": "generated",
     "source": "bitcoinjs/bip21@96ea0444 test/fixtures.json",
     "input": "BITCOIN:1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH?amount=0.200000&r=https%3A%2F%2Fbitpay.com%2Fi%2Fxxxxxxxxxxxxxxxxxxxxxx",
     "options": {
@@ -1018,6 +1071,7 @@
     "note": "the BIP-70 r key is an unknown non-req key — ignored"
   },
   {
+    "origin": "generated",
     "source": "bitcoinjs/bip21@96ea0444 test/fixtures.json",
     "input": "bitcoin://1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH?amount=0.200000&r=https%3A%2F%2Fbitpay.com%2Fi%2Fxxxxxxxxxxxxxxxxxxxxxx",
     "options": {
@@ -1031,6 +1085,7 @@
     "note": "bitcoin:// non-compliant — malformed"
   },
   {
+    "origin": "generated",
     "source": "bitcoinjs/bip21@96ea0444 test/fixtures.json",
     "input": "other:1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH",
     "options": {
@@ -1043,6 +1098,7 @@
     "note": "not a scheme we parse — the fixture's valid entry is for the library's own scheme handling"
   },
   {
+    "origin": "generated",
     "source": "bitcoinjs/bip21@96ea0444 test/fixtures.json",
     "input": "satoshi:1BgGZ9tcN4rm9KBzDn7KprQz87SZ26XXXX",
     "options": {
@@ -1055,6 +1111,7 @@
     "note": "the fixture's invalid entry — not a scheme we parse either way"
   },
   {
+    "origin": "generated",
     "source": "bitcoinjs/bip21@96ea0444 test/fixtures.json",
     "input": "bitcoin:1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH?amount=-1",
     "options": {
@@ -1068,6 +1125,7 @@
     "note": "negative amounts are malformed"
   },
   {
+    "origin": "generated",
     "source": "bitcoinjs/bip21@96ea0444 test/fixtures.json",
     "input": "bitcoin:1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH?amount=-1.00",
     "options": {
@@ -1080,6 +1138,7 @@
     }
   },
   {
+    "origin": "generated",
     "source": "bitcoinjs/bip21@96ea0444 test/fixtures.json",
     "input": "bitcoin:1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH?amount=two",
     "options": {
@@ -1092,6 +1151,7 @@
     }
   },
   {
+    "origin": "generated",
     "source": "bitcoinjs/bip21@96ea0444 test/fixtures.json",
     "input": "bitcoin:1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH?amount=NaN",
     "options": {
@@ -1104,6 +1164,7 @@
     }
   },
   {
+    "origin": "generated",
     "source": "bitcoinjs/bip21@96ea0444 test/fixtures.json",
     "input": "bitcoin:1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH?amount=Infinity",
     "options": {
@@ -1116,6 +1177,7 @@
     }
   },
   {
+    "origin": "generated",
     "source": "EdgeApp/edge-currency-accountbased@310a7626 src/tron/TronTools.ts encodeUri",
     "input": "tron:TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t",
     "options": {
@@ -1135,6 +1197,7 @@
     }
   },
   {
+    "origin": "generated",
     "source": "EdgeApp/edge-currency-accountbased@310a7626 src/tron/TronTools.ts encodeUri",
     "input": "tron:TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t?amount=1.5",
     "options": {
@@ -1158,6 +1221,7 @@
     }
   },
   {
+    "origin": "generated",
     "source": "EdgeApp/edge-currency-accountbased@310a7626 src/tron/TronTools.ts encodeUri",
     "input": "tron:TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t?amount=1.5&label=shop&message=thanks%20for%20the%20fish",
     "options": {
@@ -1183,6 +1247,7 @@
     }
   },
   {
+    "origin": "generated",
     "source": "EdgeApp/edge-currency-accountbased@310a7626 src/tron/TronTools.ts encodeUri",
     "input": "tron://TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t",
     "options": {
@@ -1196,6 +1261,7 @@
     "note": "tron:// is not the de-facto form — malformed"
   },
   {
+    "origin": "generated",
     "source": "EdgeApp/edge-currency-accountbased@310a7626 src/tron/TronTools.ts encodeUri",
     "input": "tron:TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t?memo=hi",
     "options": {
@@ -1209,6 +1275,7 @@
     "note": "Edge's encoder only writes amount/label/message — other keys are malformed"
   },
   {
+    "origin": "generated",
     "source": "EdgeApp/edge-currency-accountbased@310a7626 src/tron/TronTools.ts encodeUri",
     "input": "tron:TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t?amount=1&amount=2",
     "options": {
@@ -1222,6 +1289,7 @@
     "note": "duplicate keys are malformed"
   },
   {
+    "origin": "generated",
     "source": "engine — input cap",
     "input": "ethereum:0xfB6916095ca1df60bB79Ce92cE3Ea74c37c5d359?value=1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
     "options": {
@@ -1235,6 +1303,7 @@
     "note": "inputs longer than 2048 characters are malformed before parsing"
   },
   {
+    "origin": "generated",
     "source": "engine — ENS target",
     "input": "ethereum:vitalik.eth",
     "options": {
@@ -1254,6 +1323,7 @@
     }
   },
   {
+    "origin": "generated",
     "source": "engine — BIP-21 with a lightning leg, no Spark",
     "input": "bitcoin:1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH?amount=0.0001&lightning=lnbc1invalid",
     "options": {
@@ -1281,6 +1351,7 @@
     "note": "without Spark the lightning leg is ignored — the on-chain transfer parses"
   },
   {
+    "origin": "generated",
     "source": "engine — BIP-21 with a lightning leg, with Spark",
     "input": "bitcoin:1BgGZ9tcN4rm9KBzDn7KprQz87SZ26SAMH?amount=0.0001&lightning=lnbc1invalid",
     "options": {
@@ -1293,5 +1364,178 @@
       "reason": "malformed"
     },
     "note": "with Spark the lightning invoice is validated — this one is malformed bolt11"
+  },
+  {
+    "origin": "independent",
+    "source": "https://eips.ethereum.org/EIPS/eip-681",
+    "quote": "requesting 2.014 ETH to address `0xfb6916095ca1df60bb79Ce92ce3ea74c37c5d359` would look as follows",
+    "input": "ethereum:0xfb6916095ca1df60bb79Ce92ce3ea74c37c5d359?value=2.014e18",
+    "options": {
+      "bitcoin": "bip122:000000000019d6689c085ae165831e93",
+      "now": 1700000000
+    },
+    "divergence": {
+      "expect": {
+        "kind": "invalid",
+        "reason": "malformed"
+      },
+      "note": "the target mixes cases without its EIP-55 checksum (EIP-55 lists 0xfB6916095ca1df60bB79Ce92cE3Ea74c37c5d359); a mistyped mixed-case address is refused, not guessed"
+    },
+    "expect": {
+      "kind": "transfer",
+      "transfer": {
+        "format": "eip681",
+        "family": "evm",
+        "to": "0xfB6916095ca1df60bB79Ce92cE3Ea74c37c5d359",
+        "asset": {
+          "kind": "native"
+        },
+        "amount": {
+          "kind": "base",
+          "value": {
+            "$bigint": "2014000000000000000"
+          }
+        }
+      }
+    }
+  },
+  {
+    "origin": "independent",
+    "source": "https://eips.ethereum.org/EIPS/eip-681",
+    "quote": "requesting a Unicorn to address `0x8e23ee67d1332ad560396262c48ffbb01f93d052` looks as follows",
+    "input": "ethereum:0x89205a3a3b2a69de6dbf7f01ed13b2108b2c43e7/transfer?address=0x8e23ee67d1332ad560396262c48ffbb01f93d052&uint256=1",
+    "options": {
+      "bitcoin": "bip122:000000000019d6689c085ae165831e93",
+      "now": 1700000000
+    },
+    "expect": {
+      "kind": "transfer",
+      "transfer": {
+        "format": "eip681",
+        "family": "evm",
+        "to": "0x8e23Ee67d1332aD560396262C48ffbB01F93D052",
+        "asset": {
+          "kind": "token",
+          "address": "0x89205A3A3b2A69De6Dbf7f01ED13B2108B2c43e7"
+        },
+        "amount": {
+          "kind": "base",
+          "value": {
+            "$bigint": "1"
+          }
+        }
+      }
+    }
+  },
+  {
+    "origin": "independent",
+    "source": "https://github.com/solana-foundation/pay/blob/a5c1c831cfa6c67e312313f4fee8f3975fe5f355/typescript/packages/solana-pay/docs/src/SPEC.md",
+    "quote": "URL describing a transfer request for 1 SOL.",
+    "input": "solana:mvines9iiHiQTysrwkJjGf2gb9Ex9jXJX8ns3qwf2kN?amount=1&label=Michael&message=Thanks%20for%20all%20the%20fish&memo=OrderId12345",
+    "options": {
+      "bitcoin": "bip122:000000000019d6689c085ae165831e93",
+      "now": 1700000000
+    },
+    "expect": {
+      "kind": "transfer",
+      "transfer": {
+        "format": "solana-pay",
+        "family": "solana",
+        "to": "mvines9iiHiQTysrwkJjGf2gb9Ex9jXJX8ns3qwf2kN",
+        "asset": {
+          "kind": "native"
+        },
+        "amount": {
+          "kind": "decimal",
+          "value": "1"
+        },
+        "label": "Michael",
+        "message": "Thanks for all the fish",
+        "memo": "OrderId12345"
+      }
+    }
+  },
+  {
+    "origin": "independent",
+    "source": "https://github.com/solana-foundation/pay/blob/a5c1c831cfa6c67e312313f4fee8f3975fe5f355/typescript/packages/solana-pay/docs/src/SPEC.md",
+    "quote": "URL describing a transfer request for 0.01 USDC.",
+    "input": "solana:mvines9iiHiQTysrwkJjGf2gb9Ex9jXJX8ns3qwf2kN?amount=0.01&spl-token=EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+    "options": {
+      "bitcoin": "bip122:000000000019d6689c085ae165831e93",
+      "now": 1700000000
+    },
+    "expect": {
+      "kind": "transfer",
+      "transfer": {
+        "format": "solana-pay",
+        "family": "solana",
+        "to": "mvines9iiHiQTysrwkJjGf2gb9Ex9jXJX8ns3qwf2kN",
+        "asset": {
+          "kind": "token",
+          "address": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+        },
+        "amount": {
+          "kind": "decimal",
+          "value": "0.01"
+        }
+      }
+    }
+  },
+  {
+    "origin": "independent",
+    "source": "https://github.com/solana-foundation/pay/blob/a5c1c831cfa6c67e312313f4fee8f3975fe5f355/typescript/packages/solana-pay/docs/src/SPEC.md",
+    "quote": "URL describing a transfer request for SOL. The user must be prompted for the amount.",
+    "input": "solana:mvines9iiHiQTysrwkJjGf2gb9Ex9jXJX8ns3qwf2kN&label=Michael",
+    "options": {
+      "bitcoin": "bip122:000000000019d6689c085ae165831e93",
+      "now": 1700000000
+    },
+    "divergence": {
+      "expect": {
+        "kind": "invalid",
+        "reason": "malformed"
+      },
+      "note": "the example has no `?`, so under the URL grammar the recipient path is `mvines…&label=Michael`, not an address"
+    },
+    "expect": {
+      "kind": "transfer",
+      "transfer": {
+        "format": "solana-pay",
+        "family": "solana",
+        "to": "mvines9iiHiQTysrwkJjGf2gb9Ex9jXJX8ns3qwf2kN",
+        "asset": {
+          "kind": "native"
+        },
+        "label": "Michael"
+      }
+    }
+  },
+  {
+    "origin": "independent",
+    "source": "https://github.com/solana-foundation/pay/blob/a5c1c831cfa6c67e312313f4fee8f3975fe5f355/typescript/packages/solana-pay/docs/src/SPEC.md",
+    "quote": "URL describing a transaction request.",
+    "input": "solana:https://example.com/solana-pay",
+    "options": {
+      "bitcoin": "bip122:000000000019d6689c085ae165831e93",
+      "now": 1700000000
+    },
+    "expect": {
+      "kind": "unsupported",
+      "format": "solana-transaction-request"
+    }
+  },
+  {
+    "origin": "independent",
+    "source": "https://github.com/solana-foundation/pay/blob/a5c1c831cfa6c67e312313f4fee8f3975fe5f355/typescript/packages/solana-pay/docs/src/SPEC.md",
+    "quote": "URL describing a transaction request with query parameters.",
+    "input": "solana:https%3A%2F%2Fexample.com%2Fsolana-pay%3Forder%3D12345",
+    "options": {
+      "bitcoin": "bip122:000000000019d6689c085ae165831e93",
+      "now": 1700000000
+    },
+    "expect": {
+      "kind": "unsupported",
+      "format": "solana-transaction-request"
+    }
   }
 ]

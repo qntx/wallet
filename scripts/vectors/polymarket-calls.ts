@@ -407,6 +407,28 @@ const batchPrompt = (enLines: ReadonlyArray<string>, zhLines: ReadonlyArray<stri
   "zh-Hans": ["确认批量交易", HEADER_ZH, ...zhLines].join("\n"),
 });
 
+const blindPrompt = (to: string, data: string, sendNative: boolean) => {
+  const selector = data.slice(0, 10);
+  return {
+    en: [
+      "Confirm blind signing",
+      "Network: Polygon",
+      "The wallet cannot describe this Polymarket call: an unrecognised function or off-shape arguments of a pinned Polymarket collateral ramp, adapter or V2 Router",
+      `Call contract ${to}, function ${selector}`,
+      ...(sendNative ? [`Send 0.000000000000000001 POL to ${to}`] : []),
+      "Max fee 0.001 POL",
+    ].join("\n"),
+    "zh-Hans": [
+      "确认盲签",
+      "网络：Polygon",
+      "钱包无法描述此 Polymarket 调用：Polymarket 抵押通道、抵押适配器或 V2 Router 的未识别函数或不合规参数",
+      `调用合约 ${to}，函数 ${selector}`,
+      ...(sendNative ? [`发送 0.000000000000000001 POL 到 ${to}`] : []),
+      "最高手续费 0.001 POL",
+    ].join("\n"),
+  };
+};
+
 /* Section 2 — the engine flow batches. */
 const batchCase = (
   name: string,
@@ -426,6 +448,16 @@ const batchCase = (
     prompt,
   };
 };
+
+const nearMiss = (entry: {
+  readonly name: string;
+  readonly to: string;
+  readonly data: string;
+  readonly value?: string;
+}) => ({
+  ...entry,
+  prompt: blindPrompt(entry.to, entry.data, entry.value !== undefined && entry.value !== "0x0"),
+});
 
 const tx = (to: string, data: string) => ({
   type: "eip1559",
@@ -755,12 +787,14 @@ const main = async () => {
   const zero32: `0x${string}` = `0x${"0".repeat(64)}`;
   const DAI = "0x8f3Cf7ad23Cd3CaDbD9735AFf958023239c6A063";
   const nearMisses = [
-    ...[ONRAMP, OFFRAMP, CTF_ADAPTER, NEGRISK_ADAPTER, ROUTER].map((target) => ({
-      name: `unknown-selector-${target.slice(2, 8).toLowerCase()}`,
-      to: target,
-      data: "0xdeadbeef",
-    })),
-    {
+    ...[ONRAMP, OFFRAMP, CTF_ADAPTER, NEGRISK_ADAPTER, ROUTER].map((target) =>
+      nearMiss({
+        name: `unknown-selector-${target.slice(2, 8).toLowerCase()}`,
+        to: target,
+        data: "0xdeadbeef",
+      }),
+    ),
+    nearMiss({
       name: "wrap-non-usdc-asset",
       to: ONRAMP,
       data: encodeFunctionData({
@@ -768,8 +802,8 @@ const main = async () => {
         functionName: "wrap",
         args: [DAI, WALLET, 25_000_000n],
       }),
-    },
-    {
+    }),
+    nearMiss({
       name: "redeem-collateral-not-pusd",
       to: CTF_ADAPTER,
       data: encodeFunctionData({
@@ -777,8 +811,8 @@ const main = async () => {
         functionName: "redeemPositions",
         args: [USDCE, zero32, COND_CTF as `0x${string}`, [1n, 2n]],
       }),
-    },
-    {
+    }),
+    nearMiss({
       name: "redeem-indexsets-one",
       to: CTF_ADAPTER,
       data: encodeFunctionData({
@@ -786,8 +820,8 @@ const main = async () => {
         functionName: "redeemPositions",
         args: [PUSD, zero32, COND_CTF as `0x${string}`, [1n]],
       }),
-    },
-    {
+    }),
+    nearMiss({
       name: "merge-partition-reversed",
       to: CTF_ADAPTER,
       data: encodeFunctionData({
@@ -795,8 +829,8 @@ const main = async () => {
         functionName: "mergePositions",
         args: [PUSD, zero32, COND_CTF as `0x${string}`, [2n, 1n], 4_000_000n],
       }),
-    },
-    {
+    }),
+    nearMiss({
       name: "redeem-parent-nonzero",
       to: CTF_ADAPTER,
       data: encodeFunctionData({
@@ -804,8 +838,8 @@ const main = async () => {
         functionName: "redeemPositions",
         args: [PUSD, `0x${"0".repeat(63)}1` as `0x${string}`, COND_CTF as `0x${string}`, [1n, 2n]],
       }),
-    },
-    {
+    }),
+    nearMiss({
       name: "router-redeem-outcome-2",
       to: ROUTER,
       data: encodeFunctionData({
@@ -814,8 +848,8 @@ const main = async () => {
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the slice is 31 bytes of hex
         args: [COND_V2_31 as `0x${string}`, 2n, 3_000_000n],
       }),
-    },
-    {
+    }),
+    nearMiss({
       name: "router-merge-module-3",
       to: ROUTER,
       data: encodeFunctionData({
@@ -823,8 +857,13 @@ const main = async () => {
         functionName: "merge",
         args: [`0x03${"aa".repeat(30)}` as `0x${string}`, 2_000_000n],
       }),
-    },
-    {
+    }),
+    nearMiss({
+      name: "dirty-address-word",
+      to: ONRAMP,
+      data: `${wrapData.slice(0, 10)}01${wrapData.slice(12)}`,
+    }),
+    nearMiss({
       name: "wrap-zero-amount",
       to: ONRAMP,
       data: encodeFunctionData({
@@ -832,18 +871,18 @@ const main = async () => {
         functionName: "wrap",
         args: [USDCE, WALLET, 0n],
       }),
-    },
-    {
+    }),
+    nearMiss({
       name: "nonzero-value",
       to: ONRAMP,
       data: wrapData,
       value: "0x1",
-    },
-    {
+    }),
+    nearMiss({
       name: "trailing-bytes",
       to: ONRAMP,
       data: `${wrapData}00`,
-    },
+    }),
   ];
 
   const file = {

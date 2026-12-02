@@ -206,7 +206,15 @@ export type TrackedTransaction = {
    */
   readonly raw?: string | undefined;
   /** EVM build record persisted with `raw`, for drop detection and replacement. */
-  readonly evm?: { readonly from: string; readonly account: AccountRef };
+  readonly evm?: {
+    readonly from: string;
+    readonly account: AccountRef;
+    /**
+     * A native `amount: "max"` build — its speed-up lowers the value inside the original
+     * commitment.
+     */
+    readonly max?: true;
+  };
   /** Bitcoin build record persisted at send for RBF/CPFP rebuilds. */
   readonly btc?: {
     readonly inputs: ReadonlyArray<{

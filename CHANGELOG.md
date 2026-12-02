@@ -11,6 +11,9 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ### Breaking changes
 
+- `@qntx/wallet-engine`: `BackupControllerState.status` gains `"unsupported"` for a recorded cloud
+  backup head written by a newer build. Hosts must render it as "update the app" and exhaustive
+  switches over the status must handle it (MIGRATION §53).
 - Card wallets target the hardened qntx card applet (`harden4`, qntx/wallet-applet#51): derivation
   paths sent to the card are bounded to depth 1..7, card tap budgets are re-priced from the applet's
   §16.6 worst-case timings (including the split Ed25519 begin/update/finish cost model), a
@@ -253,6 +256,12 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ### Fixed
 
+- `@qntx/wallet-engine`: an EVM native `"max"` send's speed-up now lowers the signed value so
+  value, gas at the bumped cap and the L1 data bound stay inside what the original committed;
+  impossible replacements are refused at prepare time instead of after signing (#520).
+- `@qntx/wallet-engine`: a backup head this build cannot restore is no longer reported as synced:
+  an older or malformed own head is replaced with a current-version envelope on the first sync,
+  while a newer head is left intact and reported `unsupported` (#519).
 - Dependencies: `ws` GHSA-37g9-w4hg-h9qr is fixed in the lockfile — the 8.x copies are overridden
   to 8.23.0 (also clearing GHSA-58qx-3vcg-4xpx and GHSA-96hv-2xvq-fx4p on ethers v5's 8.18.0) and
   the 7.x copies move to 7.5.14; `terser` moves to 5.51.4 (GHSA-6jpm-p5cq-9q44) and the
