@@ -893,13 +893,13 @@ describe.skipIf(SIM_LAUNCHER === undefined)("multi-card operations (simulator)",
       };
     };
 
-    // The clean layout names each transmit: [OFFER tap, source tap, IMPORT tap].
+    // The clean layout names each transmit: [OFFER tap, CREATE tap, EXPORT tap, IMPORT tap].
     const clean = await rig();
     const cleanCards = [await simulator.newCard(), await simulator.newCard()];
     const cleanSessionsAt = clean.reader.sessionLengths.length;
     await createSet(clean, cleanCards);
     const cleanSessions = clean.reader.sessionLengths.slice(cleanSessionsAt);
-    expect(cleanSessions).toHaveLength(3);
+    expect(cleanSessions).toStrictEqual([4, 25, 6, 5]);
 
     /**
      * EXPORT is unreachable by the create sweep — CREATE's eleven writes always burn the lower k
