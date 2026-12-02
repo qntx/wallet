@@ -5,7 +5,7 @@
  * a SimCard holding the vector mnemonic; the planned tasks are compared field-for-field against the
  * vector stages and each artefact is verified by the family's independent oracle (viem-style
  * recovery via `recoverEvmSigner`, tron address recovery, `verifySolanaSignature`, the scure-based
- * `verifyBitcoinPsbtSignatures`, and the message verifiers). The 50-input PSBT, the EIP-7702 budget
+ * `verifyBitcoinPsbtSignatures`, and the message verifiers). The 34-input PSBT, the EIP-7702 budget
  * split, tag-loss resume and the BIP-340 backend variants run against the real applet too.
  */
 import { readFileSync } from "node:fs";
@@ -777,8 +777,8 @@ describe.skipIf(SIM_LAUNCHER === undefined)("card sign (simulator)", () => {
     if (c === undefined) {
       throw new Error("vector missing");
     }
-    // OPEN(200)+STATUS+VERIFY+margin leaves < 1 sign per tap; each of the 2 stages gets its own tap.
-    const r = await rig(2000);
+    // SELECT+OPEN+STATUS+VERIFY (766) + margin leaves room for one sign, never two; each stage gets its own tap.
+    const r = await rig(3000);
     const { walletId, card } = await vectorWallet(r, simulator);
     const request = requestFor(c, walletId);
     const { result, taps: n } = await drive(
@@ -934,10 +934,10 @@ describe.skipIf(SIM_LAUNCHER === undefined)("card sign (simulator)", () => {
     }
   });
 
-  it("a 50-input segwit psbt needs exactly two taps and one verify", async () => {
+  it("a 34-input segwit psbt needs exactly two taps", async () => {
     const r = await rig();
     const { walletId, card } = await vectorWallet(r, simulator);
-    const psbt = bip84Psbt(50);
+    const psbt = bip84Psbt(34);
     r.reader.sessionLengths.length = 0;
     const { result, taps: n } = await drive(
       r,
@@ -946,22 +946,21 @@ describe.skipIf(SIM_LAUNCHER === undefined)("card sign (simulator)", () => {
         request: psbtRequest(
           walletId,
           psbt,
-          Array.from({ length: 50 }, () => "btc.bip84"),
+          Array.from({ length: 34 }, () => "btc.bip84"),
         ),
       },
       { codes: [code()], cards: taps(card) },
       verifyPasskey(),
     );
     expect(n).toBe(2);
-    // Each tap's session is SELECT+OPEN+STATUS+VERIFY+k×SIGN; the two sessions sign all 50 once.
+    // Each tap's session is SELECT+OPEN+STATUS+VERIFY+k×SIGN; the two sessions sign all 34 once.
     const sessions = r.reader.sessionLengths;
-    expect(sessions).toHaveLength(2);
-    expect(sessions[0]! + sessions[1]! - 8).toBe(50);
+    expect(sessions).toStrictEqual([21, 21]);
     const xpub = HDKey.fromMasterSeed(SEED).derive("m/84'/0'/0'").publicExtendedKey;
     expect(
       verifyBitcoinPsbtSignatures(
         field(field(result, "result") as Record<string, unknown>, "signedPsbt") as Uint8Array,
-        Array.from({ length: 50 }, (_, i) => i),
+        Array.from({ length: 34 }, (_, i) => i),
         xpub,
         "btc.bip84",
         BTC_MAINNET,
@@ -972,7 +971,7 @@ describe.skipIf(SIM_LAUNCHER === undefined)("card sign (simulator)", () => {
   it("a tag lost in the second tap resends only the pending inputs", async () => {
     const r = await rig();
     const { walletId, card } = await vectorWallet(r, simulator);
-    const psbt = bip84Psbt(50);
+    const psbt = bip84Psbt(34);
     r.reader.sessionLengths.length = 0;
     // First do a clean run to learn the transmit count of tap 1's last SIGN…
     const clean = await drive(
@@ -982,7 +981,7 @@ describe.skipIf(SIM_LAUNCHER === undefined)("card sign (simulator)", () => {
         request: psbtRequest(
           walletId,
           psbt,
-          Array.from({ length: 50 }, () => "btc.bip84"),
+          Array.from({ length: 34 }, () => "btc.bip84"),
         ),
       },
       { codes: [code()], cards: taps(card) },
@@ -1000,26 +999,24 @@ describe.skipIf(SIM_LAUNCHER === undefined)("card sign (simulator)", () => {
         request: psbtRequest(
           walletId,
           psbt,
-          Array.from({ length: 50 }, () => "btc.bip84"),
+          Array.from({ length: 34 }, () => "btc.bip84"),
         ),
       },
       { codes: [code()], cards: taps(card) },
       verifyPasskey(),
     );
-    // The lost tap is retried: three taps total, the first tap's inputs are never re-signed —
-    // session 1 (clean) signed `firstSession - 4` of them, sessions 2+3 sign the remaining ones.
+    // The lost tap is retried: three taps total, the first tap's inputs are never re-signed.
     expect(n).toBe(3);
     const sessions = r.reader.sessionLengths;
     expect(sessions[0]).toBe(firstSession);
     // Tap 2's session died at its first SIGN (4 framing + 1); the retry re-verifies and signs only
-    // the inputs tap 1 never saw — the first tap's 36 are not re-signed.
-    expect(sessions[1]).toBe(5);
-    expect(sessions[2]).toBe(4 + (50 - (firstSession - 4)));
+    // the inputs tap 1 never saw — its 17 are not re-signed.
+    expect(sessions).toStrictEqual([firstSession, 5, 21]);
     expect(field(result, "result")).toBeDefined();
   }, 120_000);
 
   it("a plan over the per-approval limit is refused before any verify", async () => {
-    const r = await rig(2000);
+    const r = await rig(3000);
     const { walletId, card } = await vectorWallet(r, simulator);
     const psbt = bip84Psbt(4);
     r.reader.sessionLengths.length = 0;

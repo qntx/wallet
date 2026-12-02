@@ -2198,7 +2198,8 @@ The vault gains a `card-wallet` record kind; existing vault wallets are unchange
    anchor, or the card never finished personalisation — never offer to continue), `card-id-mismatch` (another card than the step asked for;
    nothing was sent), `wrong-device` (a card of another wallet), `card-erased`, `card-locked`,
    `card-tampered` (the card's failure counter moved without this wallet — offer `reseal` from
-   another member), `card-fault` (the card answered outside the protocol), `card-unsupported` (the
+   another member), `card-fault` (the card refused on its own fault check or answered outside the
+   protocol, §56), `card-unsupported` (the
    request does not fit the card's limits; split it) and `device-required`. A wrong access code is
    not an error: the next `input` step carries `remaining`.
 7. **Android: the library manifest is empty.** `@qntx/wallet-native` merges no permissions.
@@ -4330,3 +4331,23 @@ export function integratorFeeOf(
     : { amount: integrator.amount, token: integrator.token };
 }
 ```
+
+## 56. Hardened card applet (harden4)
+
+For a host upgrading from 0.15.0 to the next release:
+
+1. **The wallet targets the applet at the pinned commit.** Nothing the kernel sends changed on
+   the wire except that the card now refuses paths deeper than 7, and the kernel sends depth ≤ 5
+   only, from no host input — development cards personalised from an earlier applet commit keep
+   working but lack its fault hardening; re-personalise them.
+2. **Card operations are slower.** OPEN is about 392 ms and SIGN_BIP340 can take about 1.33 s;
+   a WAIT-gated access attempt is about 15 s of contact, and an operation can need more taps than
+   before. A card-signed PSBT fits at most 34 ECDSA inputs (24 BIP-340 inputs) in the sign
+   operation's two taps, where it previously fit more, and a multi-card create takes one more
+   source tap; split larger PSBTs. Keep the `hold` UI visible for the whole tap whenever a step
+   carries `hold: true`. The Android IsoDep timeout stays 5000 ms.
+3. **`card-fault` has a wider meaning.** It now also means the card refused on its own fault check
+   (`6F00`): the operation did not complete and nothing was signed, exported or changed. The one
+   exception is that a VERIFY refusal may already have counted a failed attempt (the kernel records
+   it) or erased the card — the next tap's STATUS reports an erase as `card-erased`. Never retry
+   `card-fault` automatically; let the user start the operation again.

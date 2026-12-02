@@ -350,8 +350,8 @@ describe("card operations (fake card)", () => {
       { kind: "create", cards: 2, source: { kind: "wallet", walletId: source } },
       {
         codes: [freshCode(), freshCode()],
-        // OFFER the target, CREATE+export on the source, IMPORT on the target again.
-        cards: [target, card, target, target],
+        // OFFER the target, CREATE+register on the source, export on it, then IMPORT the target.
+        cards: [target, card, card, target],
       },
       verifyPasskey(),
     );
@@ -2723,6 +2723,71 @@ describe("card sign (fake card)", () => {
     return tx.toPSBT(0);
   };
 
+  /** Plants a one-card signing wallet with the account node `purpose` needs; `tries` is recorded. */
+  const plantSignWallet = async (
+    r: Rig,
+    card: FakeCard,
+    purpose: 44 | 86,
+    tries = 10,
+  ): Promise<string> => {
+    const masterKey = HDKey.fromMasterSeed(seed);
+    try {
+      const accountPath = purpose === 44 ? "m/44'/60'/0'" : "m/86'/0'/0'";
+      const account = masterKey.derive(accountPath);
+      const walletId = walletIdOf(masterKey.publicKey!);
+      const cardIdHex = bytesToHex(card.cardId);
+      await plantCardWallet(
+        r.h,
+        {
+          v: 1,
+          walletId,
+          origin: "generated",
+          createdAt: 0,
+          members: [cardIdHex],
+          cards: [{ cardId: cardIdHex, state: "ready", cert: bytesToHex(card.cert), tries }],
+        },
+        {
+          master: bytesToHex(masterKey.publicKey!),
+          nodes: {
+            [accountPath]: {
+              key: bytesToHex(account.publicKey!),
+              chainCode: bytesToHex(account.chainCode!),
+            },
+          },
+          ed25519: {},
+          ephemerals: {},
+        },
+      );
+      card.state.fails = 10 - tries;
+      return walletId;
+    } finally {
+      masterKey.wipePrivateData();
+    }
+  };
+
+  /** Drives the first held sign tap manually so the test sees its `hold` marker. */
+  const driveHeldSign = async (purpose: 44 | 86, request: (walletId: string) => unknown) => {
+    const r = await rig();
+    const card = await loadedCard();
+    const walletId = await plantSignWallet(r, card, purpose, 1);
+    const first = ok(
+      await r.h.call(
+        "card.begin",
+        { op: { kind: "sign", request: request(walletId) }, verify: verifyPasskey() },
+        r.session,
+      ),
+    ) as { opId: string; step: Step };
+    expect(first.step.kind).toBe("input");
+    r.input.push(freshCode());
+    const tap = ok(await r.h.call("card.step", { opId: first.opId }, r.session)) as Step;
+    expect(tap).toMatchObject({ kind: "tap", hold: true });
+    r.reader.present(card);
+    const done = ok(await r.h.call("card.step", { opId: first.opId }, r.session)) as Step;
+    expect(done.kind).toBe("done");
+    expect(card.received.filter((ins) => ins === 0x25)).toHaveLength(15);
+    return { r, card, done };
+  };
+
   const signResult = (result: Record<string, unknown>): Record<string, unknown> => {
     expect(field(result, "kind")).toBe("sign");
     return field(result, "result") as Record<string, unknown>;
@@ -3012,6 +3077,28 @@ describe("card sign (fake card)", () => {
     expect(card.received).toStrictEqual([0x20, 0x22, 0x32]);
   });
 
+  it("a WAIT-gated ECDSA sign still fits one tap at the default plan", async () => {
+    const { card } = await driveHeldSign(44, evmMsg);
+    expect(card.received).toStrictEqual([
+      0x20,
+      ...Array.from({ length: 15 }, () => 0x25),
+      0x22,
+      0x31,
+    ]);
+  });
+
+  it("a WAIT-gated BIP-340 sign still fits one tap at the default plan", async () => {
+    const { card } = await driveHeldSign(86, (walletId) =>
+      psbtReq(walletId, bip86Psbt(), ["btc.bip86"]),
+    );
+    expect(card.received).toStrictEqual([
+      0x20,
+      ...Array.from({ length: 15 }, () => 0x25),
+      0x22,
+      0x32,
+    ]);
+  });
+
   it("the mark commit lands at begin — before the first tap", async () => {
     const r = await rig();
     const card = await loadedCard();
@@ -3239,8 +3326,8 @@ describe("card sign (fake card)", () => {
   });
 
   it("a small per-tap budget spreads tasks over taps and a lost tag resends only pending work", async () => {
-    // OPEN(300) + VERIFY(400) + margin(1000) leaves 550 ms — one ECDSA task (451) per tap.
-    const r = await rig(2250);
+    // SELECT+OPEN+STATUS+VERIFY (766) + margin leaves room for one ECDSA task (932), never two.
+    const r = await rig(3000);
     const card = await loadedCard();
     const walletId = await addWallet(r, card);
     card.received.length = 0;
@@ -3259,6 +3346,73 @@ describe("card sign (fake card)", () => {
     expect(r.reader.sessionLengths).toStrictEqual([5, 5, 5]);
     // Task 1's signature survived the lost tap — the card saw it exactly once.
     expect(card.received.filter((i) => i === 0x31)).toStrictEqual([0x31, 0x31, 0x31]);
+  });
+
+  it("an inner 6F00 answer to SIGN is card-fault after one transmit and is never retried", async () => {
+    const r = await rig();
+    const card = await loadedCard();
+    const walletId = await plantSignWallet(r, card, 44);
+    card.knobs.faultInnerIns = 0x31;
+    const error = await driveErr(
+      r,
+      { kind: "sign", request: evmMsg(walletId) },
+      { codes: [freshCode()], cards: taps(card) },
+      verifyPasskey(),
+    );
+    expect(error).toBe("card-fault");
+    expect(card.received.filter((ins) => ins === 0x31)).toStrictEqual([0x31]);
+    expect(r.reader.sent).toHaveLength(5); // SELECT, OPEN, STATUS, VERIFY, SIGN
+    expect(r.reader.sessionLengths).toStrictEqual([5]);
+    expect(r.reader.closes).toHaveLength(1);
+    expect(r.reader.closes[0]?.outcome).toBe("failure");
+  });
+
+  it("a bare outer 6F00 to a SESSION command is card-fault with no further transmit", async () => {
+    const r = await rig();
+    const card = await loadedCard();
+    const walletId = await plantSignWallet(r, card, 44);
+    card.knobs.faultOuterAt = 2; // STATUS and VERIFY answered; SIGN's record is refused wholesale
+    const error = await driveErr(
+      r,
+      { kind: "sign", request: evmMsg(walletId) },
+      { codes: [freshCode()], cards: taps(card) },
+      verifyPasskey(),
+    );
+    expect(error).toBe("card-fault");
+    expect(card.received.filter((ins) => ins === 0x31)).toStrictEqual([]); // the gate fails before dispatch
+    expect(r.reader.sent).toHaveLength(5); // SELECT, OPEN and exactly three session records
+    expect(r.reader.sessionLengths).toStrictEqual([5]);
+    expect(r.reader.closes).toHaveLength(1);
+    expect(r.reader.closes[0]?.outcome).toBe("failure");
+  });
+
+  it("a faulted VERIFY records the attempt it committed, so the next op is not card-tampered", async () => {
+    const r = await rig();
+    const card = await loadedCard();
+    const walletId = await plantSignWallet(r, card, 44);
+    card.knobs.faultInnerIns = 0x22;
+    const error = await driveErr(
+      r,
+      { kind: "sign", request: evmMsg(walletId) },
+      { codes: [utf8ToBytes("wrong code")], cards: taps(card, 2) },
+      verifyPasskey(),
+    );
+    expect(error).toBe("card-fault");
+    expect(card.state.fails).toBe(1);
+    const status = ok(await r.h.call("status", null, r.session)) as { wallets: WalletInfo[] };
+    const wallet = status.wallets.find((w) => w.walletId === walletId);
+    if (wallet?.custody !== "card") {
+      throw new Error("missing card wallet");
+    }
+    expect(wallet.cards[0]?.tries).toBe(9);
+
+    delete card.knobs.faultInnerIns;
+    const healthy = await drive(
+      r,
+      { kind: "health", walletId },
+      { codes: [freshCode()], cards: taps(card, 2) },
+    );
+    expect(healthy["kind"]).toBe("health");
   });
 
   it("rejects a non-member genuine card before any SIGN is sent", async () => {
@@ -3425,7 +3579,7 @@ describe("card sign (fake card)", () => {
 
   it("the torn-VERIFY allowance is spent once per op — a second tear is card-tampered", async () => {
     // Two ECDSA tasks over two taps (see the budget test) — VERIFY runs on both.
-    const r = await rig(2250);
+    const r = await rig(3000);
     const card = await loadedCard();
     const walletId = await addWallet(r, card);
     const psbt = bip84Psbt(2);
@@ -3553,7 +3707,7 @@ describe("card sign (fake card)", () => {
       ),
     ).resolves.toBe("card-unsupported");
     // Three inputs at one-task-per-tap would need three taps — over the two-tap limit.
-    const small = await rig(2250);
+    const small = await rig(3000);
     const smallCard = await loadedCard();
     const smallWallet = await addWallet(small, smallCard);
     await expect(
@@ -3832,7 +3986,7 @@ describe("card sign (fake card)", () => {
   it("the first VERIFY binds a sign to that card — the other member is card-id-mismatch", async () => {
     // Two ECDSA tasks over two taps; after tap 1 the op is bound to that card, so the
     // second member presented for tap 2 is refused before any command goes out.
-    const r = await rig(2250);
+    const r = await rig(3000);
     const a = createFakeCard();
     const b = createFakeCard();
     a.load(seed, await accessHash(CODE, a.cardId, quickArgon2id), [b.cardId]);

@@ -39,7 +39,7 @@ export type Inner = {
   readonly data: Uint8Array;
 };
 
-/** A BIP-32 derivation path: 1–10 component indices (§9.2). */
+/** A BIP-32 derivation path: 1–7 component indices (§9.2). */
 export type CardPath = ReadonlyArray<number>;
 
 export type CreateParams =
@@ -90,10 +90,10 @@ function exact(what: string, value: Uint8Array, length: number): Uint8Array {
   return value;
 }
 
-/** `path = depth ‖ u32(index)…`, depth 1–10 (§9.2); ed25519 paths must be all-hardened. */
+/** `path = depth ‖ u32(index)…`, depth 1–7 (§9.2); ed25519 paths must be all-hardened. */
 function encodePath(path: CardPath, hardenedOnly: boolean): Uint8Array {
-  if (path.length === 0 || path.length > 10) {
-    throw new CardError("invalid-input", "path depth outside 1..10");
+  if (path.length === 0 || path.length > 7) {
+    throw new CardError("invalid-input", "path depth outside 1..7");
   }
   const out = new Uint8Array(1 + 4 * path.length);
   out[0] = path.length;

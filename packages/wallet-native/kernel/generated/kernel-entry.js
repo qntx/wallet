@@ -40912,25 +40912,25 @@ zoo`.split("\n"));
 	// packages/wallet-kernel/src/modules/card/budget.ts
 	/** The plan one tap may spend, in milliseconds. */
 	var PLAN_MS = 18e3;
-	/** Conservative per-command milliseconds (§16.6, each including its 40 ms transit). */
+	/** Conservative per-command milliseconds: ⌈protocol.md §16.6 max⌉. */
 	var PRICE = {
-		status: 40,
-		create: 146,
-		verify: 164,
-		change: 164,
-		erase: 164,
-		wait: 1005,
-		"public-key": 340,
-		"sign-ecdsa": 451,
-		"sign-bip340": 764,
-		"ed25519-begin": 470,
-		"ed25519-update": 61,
-		"ed25519-finish": 526,
-		offer: 177,
-		"export-head": 464,
-		"export-payload": 40,
-		"import-head": 511,
-		"import-payload": 40
+		status: 49,
+		create: 305,
+		verify: 232,
+		change: 182,
+		erase: 65,
+		wait: 986,
+		"public-key": 738,
+		"sign-ecdsa": 932,
+		"sign-bip340": 1327,
+		"ed25519-begin": 612,
+		"ed25519-update": 63,
+		"ed25519-finish": 679,
+		offer: 233,
+		"export-head": 1137,
+		"export-payload": 114,
+		"import-head": 1173,
+		"import-payload": 349
 	};
 	/** Estimated milliseconds one command costs the card-side budget. */
 	var priceOf = (command) => PRICE[command];
@@ -46770,9 +46770,9 @@ zoo`.split("\n"));
 		if (value.length !== length) throw new CardError("invalid-input", `${what} must be ${length} bytes`);
 		return value;
 	}
-	/** `path = depth ‖ u32(index)…`, depth 1–10 (§9.2); ed25519 paths must be all-hardened. */
+	/** `path = depth ‖ u32(index)…`, depth 1–7 (§9.2); ed25519 paths must be all-hardened. */
 	function encodePath$1(path, hardenedOnly) {
-		if (path.length === 0 || path.length > 10) throw new CardError("invalid-input", "path depth outside 1..10");
+		if (path.length === 0 || path.length > 7) throw new CardError("invalid-input", "path depth outside 1..7");
 		const out = new Uint8Array(1 + 4 * path.length);
 		out[0] = path.length;
 		const view = new DataView(out.buffer);
@@ -49165,8 +49165,8 @@ zoo`.split("\n"));
 	*/
 	/**
 	* Estimated card ms of one task's commands — the price of its APDUs, matching the wire the backend
-	* sends: a single command for ecdsa/bip340, begin + ceil((64+|M|)/236) chunks for ed25519 (the
-	* stream `encode(R)‖encode(A)‖M` of §12.3).
+	* sends: a single command for ecdsa/bip340; begin + (chunks − 1)·update + finish for ed25519,
+	* chunks = ceil((64+|M|)/236) of the stream `encode(R)‖encode(A)‖M` of §12.3.
 	*/
 	var taskPrice = (task) => {
 		switch (task.scheme) {
@@ -49174,7 +49174,7 @@ zoo`.split("\n"));
 			case "bip340": return priceOf("sign-bip340");
 			case "ed25519": {
 				const chunks = Math.ceil((64 + task.message.length) / 236);
-				return priceOf("ed25519-begin") + chunks * priceOf("ed25519-finish");
+				return priceOf("ed25519-begin") + (chunks - 1) * priceOf("ed25519-update") + priceOf("ed25519-finish");
 			}
 		}
 	};
@@ -50183,7 +50183,7 @@ zoo`.split("\n"));
 			if ((entry === null || entry === void 0 ? void 0 : entry.cert) !== void 0 && !equalBytes$10(hexToBytes$4(entry.cert), sess.cert)) throw new CardError("card-not-genuine", "the card presented a different certificate");
 			if (expect.cards !== void 0 && !expect.cards.some((id) => equalBytes$10(id, sess.cardId)) || expect.exclude !== void 0 && expect.exclude.some((id) => equalBytes$10(id, sess.cardId))) throw new KernelError("card-id-mismatch", "this tap expects a different card");
 			if (expect.shortId !== void 0 && expect.shortId !== shortId(sess.identity)) throw new KernelError("card-id-mismatch", "the card's short ID does not match");
-			const spent = { ms: 200 };
+			const spent = { ms: 485 };
 			const send = async (inner) => {
 				const response = await reader.transmit(sess.wrap(inner));
 				spent.ms += priceOf(inner.name);
@@ -50213,6 +50213,10 @@ zoo`.split("\n"));
 					data = await send(cmd.verify(hash));
 				} catch (error) {
 					if (error instanceof LostError) unaccounted.add(cardIdHex);
+					if (error instanceof CardError && (error.code === "card-fault" || error.code === "session-broken")) {
+						var _triesNow;
+						triesNow = ((_triesNow = triesNow) !== null && _triesNow !== void 0 ? _triesNow : status.tries) - 1;
+					}
 					if (error instanceof CardError && error.code === "wrong-access-code") {
 						var _error$remaining;
 						triesNow = error.remaining;
@@ -50301,11 +50305,11 @@ zoo`.split("\n"));
 		for (const price of prices) {
 			if (spent === 0) {
 				taps += 1;
-				spent = 200 + priceOf("verify") + (taps === 1 ? waits : 0);
+				spent = 485 + priceOf("status") + priceOf("verify") + (taps === 1 ? waits : 0);
 			}
 			if (spent + price + 1e3 > budget) {
 				taps += 1;
-				spent = 200 + priceOf("verify");
+				spent = 485 + priceOf("status") + priceOf("verify");
 			}
 			spent += price;
 		}
@@ -50332,7 +50336,7 @@ zoo`.split("\n"));
 		if (utf8ToBytes$1(tapText).length > 1024) throw new KernelError("card-unsupported", "the signing text is too long for the reader");
 		const budget = env.planMs;
 		const waits = holdDue(header, header.members) ? ACCESS_LIMITS.waits * priceOf("wait") : 0;
-		const base = 200 + priceOf("verify") + waits;
+		const base = 485 + priceOf("status") + priceOf("verify") + waits;
 		for (const task of prepared.plan.tasks) if (base + taskPrice(task) + 1e3 > budget) throw new KernelError("card-unsupported", "a signing task does not fit one tap");
 		const prices = prepared.plan.tasks.map(taskPrice);
 		if (isTwoStage(prepared.plan)) prices.push(priceOf("sign-ecdsa"));
@@ -51017,7 +51021,7 @@ zoo`.split("\n"));
 			interrupt
 		};
 	}
-	// node_modules/.bun/@qntx+nostr@0.16.0+cb72dcd9952e90a1/node_modules/@qntx/nostr/dist/util-D8wUYmm0.mjs
+	// node_modules/.bun/@qntx+nostr@0.16.0+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/util-D8wUYmm0.mjs
 	init_utils$2();
 	init_defineProperty();
 	/** Base error for all @qntx/nostr failures. */
@@ -51115,7 +51119,7 @@ zoo`.split("\n"));
 		}
 		return false;
 	}
-	// node_modules/.bun/@qntx+nostr@0.16.0+cb72dcd9952e90a1/node_modules/@qntx/nostr/dist/kind-BAnfDHdg.mjs
+	// node_modules/.bun/@qntx+nostr@0.16.0+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/kind-BAnfDHdg.mjs
 	/** Kind numbers used by this package. */
 	var Kind = {
 		Metadata: 0,
@@ -51147,7 +51151,7 @@ zoo`.split("\n"));
 		EmojiSet: 30030,
 		StarterPack: 39089
 	};
-	// node_modules/.bun/@qntx+nostr@0.16.0+cb72dcd9952e90a1/node_modules/@qntx/nostr/dist/event-B__SmruU.mjs
+	// node_modules/.bun/@qntx+nostr@0.16.0+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/event-B__SmruU.mjs
 	init_sha2();
 	/** Type guard: a non-empty array of strings. */
 	function isTag(value) {
@@ -51227,7 +51231,7 @@ zoo`.split("\n"));
 		const serialized = serializeEvent(event);
 		return bytesToHex$1(sha256$1(utf8Encoder.encode(serialized)));
 	}
-	// node_modules/.bun/@qntx+nostr@0.16.0+cb72dcd9952e90a1/node_modules/@qntx/nostr/dist/key-BxwA02Gx.mjs
+	// node_modules/.bun/@qntx+nostr@0.16.0+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/key-BxwA02Gx.mjs
 	init_utils$2();
 	init_sha2();
 	init_secp256k1();
@@ -51374,7 +51378,7 @@ zoo`.split("\n"));
 		markVerified(event);
 		return event;
 	}
-	// node_modules/.bun/@qntx+nostr@0.16.0+cb72dcd9952e90a1/node_modules/@qntx/nostr/dist/verifier-iQR5ivRF.mjs
+	// node_modules/.bun/@qntx+nostr@0.16.0+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/verifier-iQR5ivRF.mjs
 	/**
 	* Build an event verifier with exactly the semantics of {@link verifyEvent}, delegating the hash and
 	* signature check to `backend`. Verified/failed results share `verifyEvent`'s WeakSet caches, so
@@ -51396,7 +51400,7 @@ zoo`.split("\n"));
 	}
 	/** Verify event id and BIP-340 signature. Uses WeakSet cache (does not mutate the event). */
 	var verifyEvent = createEventVerifier(nobleBackend);
-	// node_modules/.bun/@qntx+nostr@0.16.0+cb72dcd9952e90a1/node_modules/@qntx/nostr/dist/error-Cord_cbw.mjs
+	// node_modules/.bun/@qntx+nostr@0.16.0+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/error-Cord_cbw.mjs
 	init_defineProperty();
 	/** Thrown when a method is called on a signer after {@link NostrSigner dispose}. */
 	var SignerDisposedError = class extends NostrError {
@@ -51405,7 +51409,7 @@ zoo`.split("\n"));
 			_defineProperty(this, "name", "SignerDisposedError");
 		}
 	};
-	// node_modules/.bun/@qntx+nostr@0.16.0+cb72dcd9952e90a1/node_modules/@qntx/nostr/dist/nips/nip04.mjs
+	// node_modules/.bun/@qntx+nostr@0.16.0+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/nips/nip04.mjs
 	init_utils$2();
 	init_base();
 	/** NIP-04 legacy encrypted direct messages. Prefer NIP-44 for new applications. */
@@ -51466,7 +51470,7 @@ zoo`.split("\n"));
 		if (parts.length !== 2 || ciphertext === void 0 || ciphertext === "" || iv === void 0 || iv === "") throw new CryptoError("invalid NIP-04 payload: missing iv");
 		return [ciphertext, iv];
 	}
-	// node_modules/.bun/@qntx+nostr@0.16.0+cb72dcd9952e90a1/node_modules/@qntx/nostr/dist/nips/nip44.mjs
+	// node_modules/.bun/@qntx+nostr@0.16.0+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/nips/nip44.mjs
 	init_utils$2();
 	init_sha2();
 	init_base();
@@ -51588,7 +51592,7 @@ zoo`.split("\n"));
 		if (!equalBytes$10(hmacAad(hmac_key, ciphertext, nonce), mac)) throw new CryptoError("invalid MAC");
 		return unpad(chacha20(chacha_key, chacha_nonce, ciphertext));
 	}
-	// node_modules/.bun/@qntx+nostr@0.16.0+cb72dcd9952e90a1/node_modules/@qntx/nostr/dist/nips/nip59.mjs
+	// node_modules/.bun/@qntx+nostr@0.16.0+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/nips/nip59.mjs
 	init_defineProperty();
 	init_objectSpread2();
 	/**
@@ -51656,9 +51660,9 @@ zoo`.split("\n"));
 		if (sealRaw.pubkey !== rumor.pubkey) throw new Nip59Error("seal pubkey does not match rumor pubkey");
 		return rumor;
 	}
-	// node_modules/.bun/@qntx+nostr@0.16.0+cb72dcd9952e90a1/node_modules/@qntx/nostr/dist/nips/nip46.mjs
+	// node_modules/.bun/@qntx+nostr@0.16.0+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/nips/nip46.mjs
 	init_defineProperty();
-	// node_modules/.bun/@qntx+nostr@0.16.0+cb72dcd9952e90a1/node_modules/@qntx/nostr/dist/signer-Y3gcghwd.mjs
+	// node_modules/.bun/@qntx+nostr@0.16.0+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/signer-Y3gcghwd.mjs
 	init_utils$2();
 	init_objectSpread2();
 	var _keys;
@@ -51755,7 +51759,7 @@ zoo`.split("\n"));
 		}
 		return key;
 	}
-	// node_modules/.bun/@qntx+nostr@0.16.0+cb72dcd9952e90a1/node_modules/@qntx/nostr/dist/nips/nip19.mjs
+	// node_modules/.bun/@qntx+nostr@0.16.0+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/nips/nip19.mjs
 	init_base();
 	/** Maximum bech32 string length accepted by {@link decode} (NIP-19). */
 	var Bech32MaxSize = 5e3;
@@ -51991,7 +51995,7 @@ zoo`.split("\n"));
 		swap32IfBE(B32);
 		return scryptOutput(password, dkLen, B, V, tmp);
 	}
-	// node_modules/.bun/@qntx+nostr@0.16.0+cb72dcd9952e90a1/node_modules/@qntx/nostr/dist/nips/nip49.mjs
+	// node_modules/.bun/@qntx+nostr@0.16.0+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/nips/nip49.mjs
 	init_utils$2();
 	init_defineProperty();
 	init_objectSpread2();
