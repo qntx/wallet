@@ -7,7 +7,7 @@ import type { BackupErrorCategory, EngineErrorCode, SparkErrorCategory } from "@
  * (`no-device-credential` is gone), the seven `card-*` codes; `weak-password`; `auth-required`;
  * `quota`; `unknown`; `EngineErrorCode` lost `integrity`; `device-required`, `device-locked`,
  * `device-app-closed`, `device-rejected`, `wrong-device`; `app-lock-required`, `limit-exceeded`
- * (session metering).
+ * (session metering); `card-access-unchanged` (card answers confirmed in a second session).
  */
 export const WALLET_ERROR_IS_NEW: Readonly<Record<WalletErrorCode, boolean>> = {
   locked: false,
@@ -33,6 +33,7 @@ export const WALLET_ERROR_IS_NEW: Readonly<Record<WalletErrorCode, boolean>> = {
   "card-erased": true,
   "card-locked": true,
   "card-tampered": true,
+  "card-access-unchanged": true,
   "card-fault": true,
   "card-unsupported": true,
   "app-lock-required": true,

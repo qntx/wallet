@@ -34,5 +34,8 @@ const PRICE: Readonly<Record<CommandName, number>> = {
 /** SELECT + OPEN — every tap pays it. */
 export const PRICE_OPEN = 485;
 
+/** SELECT + OPEN + STATUS + VERIFY — a verified session before its first command. */
+export const PRICE_VERIFIED: number = PRICE_OPEN + PRICE.status + PRICE.verify;
+
 /** Estimated milliseconds one command costs the card-side budget. */
 export const priceOf = (command: CommandName): number => PRICE[command];

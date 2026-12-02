@@ -138,6 +138,7 @@ export type WalletErrorCode =
   | "card-erased"
   | "card-locked"
   | "card-tampered"
+  | "card-access-unchanged"
   | "card-fault"
   | "card-unsupported"
   | "app-lock-required"

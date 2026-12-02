@@ -407,6 +407,7 @@ export const PROBES: Probes<PromptTable> = {
     signAny: null,
     signCard: [["⟦ct.card⟧"]],
     tampered: null,
+    unchanged: null,
   },
   hyperliquidAgent: {
     title: null,

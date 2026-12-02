@@ -2,7 +2,7 @@
  * Shared machinery for the single-card ops (design §7): the step plumbing (`ask`, `tapRetry`, run
  * outcomes), the access-code policy (`askNewCode`, `validCode`), record readers (`walletOf`,
  * `pinnedShortId`, `holdDue`, `lowestTries`, `memberIds`), the registration and needed path sets,
- * the PUBLIC_KEY fetcher, and the record/hash builders every op shares.
+ * and the record/hash builders every op shares.
  */
 import { equalBytes } from "@noble/ciphers/utils.js";
 import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
@@ -19,17 +19,14 @@ import { CARD_WALLET_KIND } from "../../../vault/store.ts";
 import type { StoredRecord } from "../../../vault/store.ts";
 import { pathString } from "../../chains/keys.ts";
 import { BTC_PURPOSE } from "../../chains/shared.ts";
-import { PLAN_MS, priceOf } from "../budget.ts";
 import { accessHash } from "../protocol/access.ts";
 import type { CardPath } from "../protocol/commands.ts";
-import { cmd } from "../protocol/commands.ts";
 import type { WalletInfo } from "../protocol/decode.ts";
-import { decode } from "../protocol/decode.ts";
 import { shortId } from "../protocol/identity.ts";
 import { ACCESS_LIMITS } from "../protocol/status.ts";
-import type { CardWalletBody, CardWalletHeader, CardWalletNode } from "../record.ts";
+import type { CardWalletBody, CardWalletHeader } from "../record.ts";
 import { parseCardWalletHeader } from "../record.ts";
-import type { PendingInput, PendingTap, StepOutcome, TapSession } from "../tap.ts";
+import type { PendingInput, PendingTap, StepOutcome } from "../tap.ts";
 // oxlint-disable typescript/require-await -- op bodies are async generators whose own code
 // only `yield*`s; the awaits live in the `run` callbacks and the hash helpers.
 import { confirmAccessCodeLabel, newAccessCodeLabel } from "../text.ts";
@@ -300,49 +297,6 @@ export const missingIn = (
       ? body.nodes[pathString(path)] === undefined
       : body.ed25519[pathString(path)] === undefined,
   );
-};
-
-/**
- * Fetches up to the plan budget of `paths` through PUBLIC_KEY and stages every node as it arrives —
- * a lost session keeps what already landed, so the retry never refetches it. secp256k1 keeps key +
- * chainCode of the 65-byte response, ed25519 keeps the RFC 8032 encoding.
- */
-export const fetchNodes = async (
-  tap: TapSession,
-  paths: ReadonlyArray<Needed>,
-  plan: number = PLAN_MS,
-): Promise<void> => {
-  const room = Math.floor((plan - tap.cost() - PLAN_MARGIN_MS) / priceOf("public-key"));
-  const batch = paths.slice(0, Math.max(0, room));
-  if (batch.length === 0) {
-    return;
-  }
-  const staged = {
-    nodes: {} as Record<string, CardWalletNode>,
-    ed25519: {} as Record<string, string>,
-  };
-  // One stage for the whole batch: the commit lands every node fetched before the tap ended,
-  // so a torn tap keeps the partial work it already did on the card.
-  tap.update((d) => {
-    if (d.body !== undefined) {
-      d.body = {
-        ...d.body,
-        nodes: { ...d.body.nodes, ...staged.nodes },
-        ed25519: { ...d.body.ed25519, ...staged.ed25519 },
-      };
-    }
-  });
-  for (const needed of batch) {
-    const key = pathString(needed.path);
-    // oxlint-disable-next-line eslint/no-await-in-loop -- PUBLIC_KEYs are strictly sequential
-    const data = await tap.send(cmd.publicKey(needed.curve, needed.path));
-    if (needed.curve === "secp256k1") {
-      const { publicKey, chainCode } = decode.publicKey(data);
-      staged.nodes[key] = { key: bytesToHex(publicKey), chainCode: bytesToHex(chainCode) };
-    } else {
-      staged.ed25519[key] = bytesToHex(decode.weiPoint(data));
-    }
-  }
 };
 
 /** A record a `VERIFY`/`CREATE` just proved: members in the card's order, this card ready. */

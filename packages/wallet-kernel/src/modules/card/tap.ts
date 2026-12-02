@@ -94,6 +94,9 @@ export type TapSession = {
   readonly cert: Uint8Array;
   readonly cardId: Uint8Array;
   readonly shortId: string;
+  /** A fresh symbol per OPEN. */
+  readonly session: symbol;
+  /** The current STATUS. */
   readonly status: CardStatus;
   /** The wallet whose record lists this card as a member, when one does. */
   readonly memberOf: string | undefined;
@@ -101,11 +104,8 @@ export type TapSession = {
   readonly send: (inner: Inner) => Promise<Uint8Array>;
   /** The §7.3 gate: WAITs the counter demands, then VERIFY; `wrong-device` on a record mismatch. */
   readonly verify: (accessHash: Uint8Array) => Promise<VerifyOutcome>;
-  /**
-   * T-INSTALL just ran (§9.14): the card holds the wallet with a fresh failure count — the tap's
-   * bookkeeping records it ready with full tries, the same way a VERIFY would.
-   */
-  readonly installed: (info: WalletInfo) => void;
+  /** SELECT/OPENs the same physical card again on this reader connection, then reads STATUS. */
+  readonly reopen: () => Promise<void>;
   /** Estimated milliseconds this session has spent so far (budget.ts). */
   readonly cost: () => number;
   /** Stages record work applied in this tap's single commit (new nodes, saved hash, …). */
@@ -183,6 +183,9 @@ export async function runTap(
     if (error instanceof KernelError && error.code === "card-tampered") {
       return PROMPT_TABLES[locale].cardText.tampered;
     }
+    if (error instanceof KernelError && error.code === "card-access-unchanged") {
+      return PROMPT_TABLES[locale].cardText.unchanged;
+    }
     return "";
   };
 
@@ -228,7 +231,7 @@ export async function runTap(
   let triesNow: number | undefined;
   let verifyInfo: WalletInfo | undefined;
   let certHex: string | undefined;
-  let tagHex: string | undefined;
+  const tags: string[] = [];
   let cardIdHex = "";
   let own: CardEntry | undefined;
   /** The card self-erased this session — its record entry goes back to `unknown`. */
@@ -253,11 +256,14 @@ export async function runTap(
       };
     });
     const ephemerals =
-      tagHex === undefined
+      tags.length === 0
         ? entry.body.ephemerals
         : {
             ...entry.body.ephemerals,
-            [cardIdHex]: [tagHex, ...(entry.body.ephemerals[cardIdHex] ?? [])].slice(0, 16),
+            [cardIdHex]: [
+              ...[...tags].reverse(),
+              ...(entry.body.ephemerals[cardIdHex] ?? []),
+            ].slice(0, 16),
           };
     return { header: { ...entry.header, cards }, body: { ...entry.body, ephemerals } };
   };
@@ -285,7 +291,7 @@ export async function runTap(
         utf8ToBytes(encodeCardWalletBody(entry.body)),
       );
     const bookkeeping =
-      tagHex !== undefined || triesNow !== undefined || verifyInfo !== undefined || markErased;
+      tags.length > 0 || triesNow !== undefined || verifyInfo !== undefined || markErased;
     const inDraft = draft.header?.cards.some((c) => c.cardId === cardIdHex) === true;
     const ops: StoreOp[] = [];
     if (own !== undefined && !inDraft && bookkeeping) {
@@ -340,38 +346,43 @@ export async function runTap(
     };
 
     // Step 2: SELECT + OPEN — a genuine card or nothing at all.
-    const selected = await sendRaw(SELECT_APDU);
-    if (selected.length !== 2 || selected[0] !== 0x90 || selected[1] !== 0x00) {
-      throw new CardError("card-not-genuine", "SELECT did not answer 9000");
-    }
-    const request = openRequest(ctx.platform.random);
-    const answered = await sendRaw(request.apdu);
-    const sess = openResponse(request.secret, request.apdu, answered, card.anchors, []);
+    const openCard = async (): Promise<Session> => {
+      const selected = await sendRaw(SELECT_APDU);
+      if (selected.length !== 2 || selected[0] !== 0x90 || selected[1] !== 0x00) {
+        throw new CardError("card-not-genuine", "SELECT did not answer 9000");
+      }
+      const request = openRequest(ctx.platform.random);
+      const answered = await sendRaw(request.apdu);
+      return openResponse(request.secret, request.apdu, answered, card.anchors, []);
+    };
+    const first = await openCard();
+    let sess = first;
     session = sess;
-    cardIdHex = bytesToHex(sess.cardId);
-    certHex = bytesToHex(sess.cert);
+    let sessionMark = Symbol("card-session");
+    cardIdHex = bytesToHex(first.cardId);
+    certHex = bytesToHex(first.cert);
     own = recordForCard(cardIdHex);
 
-    // Step 3: a replayed cardEph is a protocol fault — a fresh tag is recorded on every exit.
-    const tag = bytesToHex(sess.ephemeralTag);
+    // Step 3: a replayed cardEph is a protocol fault.
+    const tag = bytesToHex(first.ephemeralTag);
     if (own !== undefined && (own.body.ephemerals[cardIdHex] ?? []).includes(tag)) {
       throw new CardError("card-fault", "cardEph repeats a recently seen value");
     }
-    tagHex = tag;
+    tags.push(tag);
     // Step 4: a pinned certificate must match byte-exactly.
     const entry = own?.header.cards.find((c) => c.cardId === cardIdHex);
-    if (entry?.cert !== undefined && !equalBytes(hexToBytes(entry.cert), sess.cert)) {
+    if (entry?.cert !== undefined && !equalBytes(hexToBytes(entry.cert), first.cert)) {
       throw new CardError("card-not-genuine", "the card presented a different certificate");
     }
     // Step 5: the card-ID gate runs before any further command.
     if (
-      (expect.cards !== undefined && !expect.cards.some((id) => equalBytes(id, sess.cardId))) ||
-      (expect.exclude !== undefined && expect.exclude.some((id) => equalBytes(id, sess.cardId)))
+      (expect.cards !== undefined && !expect.cards.some((id) => equalBytes(id, first.cardId))) ||
+      (expect.exclude !== undefined && expect.exclude.some((id) => equalBytes(id, first.cardId)))
     ) {
       throw new KernelError("card-id-mismatch", "this tap expects a different card");
     }
     // Step 6: the typed short ID confirms the physical card (create/reseal/transfer).
-    if (expect.shortId !== undefined && expect.shortId !== shortId(sess.identity)) {
+    if (expect.shortId !== undefined && expect.shortId !== shortId(first.identity)) {
       throw new KernelError("card-id-mismatch", "the card's short ID does not match");
     }
 
@@ -385,9 +396,36 @@ export async function runTap(
       return result(inner, sess.unwrap(response.value));
     };
 
+    let currentStatus: CardStatus;
+    const reopen = async (): Promise<void> => {
+      spent.ms += PRICE_OPEN;
+      sess.close();
+      const next = await openCard();
+      if (!equalBytes(next.cardId, first.cardId) || !equalBytes(next.cert, first.cert)) {
+        next.close();
+        throw new CardError("card-not-genuine", "the reopened card presented different facts");
+      }
+      const nextTag = bytesToHex(next.ephemeralTag);
+      if (tags.includes(nextTag) || (own?.body.ephemerals[cardIdHex] ?? []).includes(nextTag)) {
+        next.close();
+        throw new CardError("card-fault", "cardEph repeats a recently seen value");
+      }
+      tags.push(nextTag);
+      sess = next;
+      session = next;
+      sessionMark = Symbol("card-session");
+      const status = decode.status(await send(cmd.status()));
+      currentStatus = status;
+      triesNow = status.tries;
+      if (status.life !== "loaded" || status.tries !== ACCESS_LIMITS.failures) {
+        throw new CardError("card-fault", "the reopened card does not show a fresh verified state");
+      }
+    };
+
     // Step 7: STATUS and the life/tries gates — the read tries are owed to the record
     // on every exit from here on.
-    const status = decode.status(await send(cmd.status()));
+    currentStatus = decode.status(await send(cmd.status()));
+    const status = currentStatus;
     triesNow = status.tries;
     // A previously torn VERIFY owed this card one unaccounted attempt — consumed by the first
     // STATUS that reads it back, whether or not the counter actually moved.
@@ -426,7 +464,7 @@ export async function runTap(
 
     const verify = async (hash: Uint8Array): Promise<VerifyOutcome> => {
       // Step 8: the §7.3 gate — waits first, then VERIFY.
-      const waits = waitsBeforeVerify(status);
+      const waits = waitsBeforeVerify(currentStatus);
       for (let i = 0; i < waits; i += 1) {
         // oxlint-disable-next-line eslint/no-await-in-loop -- the card counts each WAIT in order
         await send(cmd.wait());
@@ -445,7 +483,7 @@ export async function runTap(
           (error.code === "card-fault" || error.code === "session-broken")
         ) {
           // §9.5 step 5 commits the decremented counter before the comparison whose answer faulted.
-          triesNow = (triesNow ?? status.tries) - 1;
+          triesNow = (triesNow ?? currentStatus.tries) - 1;
         }
         if (error instanceof CardError && error.code === "wrong-access-code") {
           triesNow = error.remaining;
@@ -474,19 +512,20 @@ export async function runTap(
     // Step 9: the op's commands. A reader failure ends the session — the single commit below
     // still lands the bookkeeping and whatever the op staged; partial progress is kept.
     const tap: TapSession = {
-      identity: sess.identity,
-      cert: sess.cert,
-      cardId: sess.cardId,
-      shortId: shortId(sess.identity),
-      status,
+      identity: first.identity,
+      cert: first.cert,
+      cardId: first.cardId,
+      shortId: shortId(first.identity),
+      get session() {
+        return sessionMark;
+      },
+      get status() {
+        return currentStatus;
+      },
       memberOf,
       send,
       verify,
-      installed: (info) => {
-        // T-INSTALL resets the counter and lands the wallet — same record effect as VERIFY.
-        triesNow = ACCESS_LIMITS.failures;
-        verifyInfo = info;
-      },
+      reopen,
       cost: () => spent.ms,
       update: (fn) => {
         updates.push(fn);

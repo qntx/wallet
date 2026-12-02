@@ -506,6 +506,7 @@ export const es: PromptTable = {
     signAny: "Acerca una tarjeta qntx para firmar",
     signCard: (card) => `Acerca la tarjeta ${card} para firmar`,
     tampered: "Alguien probó códigos en esta tarjeta desde otro lugar",
+    unchanged: "El código de acceso no cambió — el código anterior sigue vigente",
   },
   hyperliquidAgent: {
     title: "Aprobar agente de Hyperliquid",

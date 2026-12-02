@@ -296,6 +296,23 @@ export function parseCardWalletBody(text: string, walletId: string): CardWalletB
 const sortedEntries = <T>(record: Readonly<Record<string, T>>): Array<[string, T]> =>
   Object.entries(record).sort(([a], [b]) => a.localeCompare(b));
 
+/** `body` with `id`'s remembered access hash set or removed. */
+export const withAccess = (
+  body: CardWalletBody,
+  id: string | undefined,
+  hash: string | undefined,
+): CardWalletBody => {
+  const access = Object.fromEntries(
+    Object.entries(body.access ?? {}).filter(([key]) => key !== id && id !== undefined),
+  );
+  if (hash !== undefined && id !== undefined) {
+    access[id] = hash;
+  }
+  const out = { ...body };
+  delete out.access;
+  return Object.keys(access).length === 0 ? out : { ...out, access };
+};
+
 export function encodeCardWalletBody(body: CardWalletBody): string {
   return JSON.stringify({
     master: body.master,

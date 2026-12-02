@@ -418,6 +418,7 @@ export const zhHans: PromptTable = {
     signAny: "贴一张 qntx 卡以签名",
     signCard: (card) => `贴卡片 ${card} 以签名`,
     tampered: "这张卡上有人在别处试过访问码",
+    unchanged: "访问码未更改 — 旧访问码仍然有效",
   },
   hyperliquidAgent: {
     title: "批准 Hyperliquid 代理",

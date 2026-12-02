@@ -6,12 +6,14 @@ import { wipe } from "../../../secret/secret.ts";
 import { accountFor } from "../../chains/index.ts";
 import { changeMark } from "../../chains/marks.ts";
 import { BTC_PURPOSE } from "../../chains/shared.ts";
+import { withAccess } from "../record.ts";
 import type { CardOp } from "../tap.ts";
 import { accessCodeLabel, tapPrompt } from "../text.ts";
+import { fetchNodes } from "./confirm.ts";
+import type { NodeReads } from "./confirm.ts";
 import type { OpEnv, RunOutcome } from "./shared.ts";
 import {
   ask,
-  fetchNodes,
   hashAll,
   holdDue,
   lowestTries,
@@ -30,6 +32,7 @@ export async function* accountsOp(
   const { walletId } = op;
   const paths = neededPaths(op.templates, op.groupIndex, op.network);
   const hashes = new Map<string, Uint8Array>();
+  const reads: NodeReads = new Map();
   let code: Uint8Array | undefined;
   try {
     const wallet = walletOf(env, walletId);
@@ -86,21 +89,18 @@ export async function* accountsOp(
               // A saved hash that just failed is stale — the record drops it in this commit.
               tap.update((d) => {
                 if (d.body?.access !== undefined && d.body.access[id] !== undefined) {
-                  const access = Object.fromEntries(
-                    Object.entries(d.body.access).filter(([key]) => key !== id),
-                  );
-                  d.body = {
-                    master: d.body.master,
-                    nodes: d.body.nodes,
-                    ed25519: d.body.ed25519,
-                    ephemerals: d.body.ephemerals,
-                    ...(Object.keys(access).length === 0 ? {} : { access }),
-                  };
+                  d.body = withAccess(d.body, id, undefined);
                 }
               });
               return { status: "wrong-code", remaining: verified.remaining };
             }
-            await fetchNodes(tap, missingIn(env.bodies.get(walletId), paths));
+            await fetchNodes(
+              tap,
+              missingIn(env.bodies.get(walletId), paths),
+              reads,
+              hash,
+              env.planMs,
+            );
             return { status: "done" };
           },
         };

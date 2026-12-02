@@ -899,7 +899,7 @@ describe.skipIf(SIM_LAUNCHER === undefined)("multi-card operations (simulator)",
     const cleanSessionsAt = clean.reader.sessionLengths.length;
     await createSet(clean, cleanCards);
     const cleanSessions = clean.reader.sessionLengths.slice(cleanSessionsAt);
-    expect(cleanSessions).toStrictEqual([4, 25, 6, 5]);
+    expect(cleanSessions).toStrictEqual([4, 28, 25, 7, 9]);
 
     /**
      * EXPORT is unreachable by the create sweep — CREATE's eleven writes always burn the lower k
@@ -1100,7 +1100,7 @@ describe.skipIf(SIM_LAUNCHER === undefined)("multi-card operations (simulator)",
     const sentAt = layout.reader.sent.length;
     await createSet(layout, layoutCards);
     const lastIndex = layout.reader.sent.length - sentAt;
-    expect(layout.reader.sessionLengths.at(-1)).toBe(5); // SELECT,OPEN,STATUS,IMPORT0,IMPORT1
+    expect(layout.reader.sessionLengths.at(-1)).toBe(9); // install plus the confirmation reopen
 
     // BLANK branch: loseAfter drops the whole transmit — the card never ran IMPORT P1=1.
     {
@@ -1144,7 +1144,7 @@ describe.skipIf(SIM_LAUNCHER === undefined)("multi-card operations (simulator)",
       const { cards } = await cardWallet(r);
       expect(cards.every((c) => c.state === "ready")).toBe(true);
       // The retry session is SELECT+OPEN+STATUS+IMPORT0(6985)+VERIFY = 5 transmits — the
-      // committed install was confirmed by VERIFY, not re-sent.
+      // committed install was confirmed by VERIFY in that fresh tap, not re-sent.
       const sessions = r.reader.sessionLengths;
       expect(sessions.at(-1)).toBe(5);
     }
