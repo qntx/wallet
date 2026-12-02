@@ -246,14 +246,15 @@ describe.skipIf(SIM_LAUNCHER === undefined)("card(wallet) facade end to end", ()
       choices: Array.from({ length: 10 }, () => sim),
     });
     await expect(created.result).resolves.toMatchObject({ kind: "create" });
-    expect(createSteps.map((step) => step.kind)).toStrictEqual([
-      "input",
-      "input",
-      "input",
-      "tap",
-      "tap",
-      "done",
+    expect(createSteps.slice(0, -1)).toStrictEqual([
+      { kind: "input", purpose: "short-id" },
+      { kind: "input", purpose: "new-access-code" },
+      { kind: "input", purpose: "confirm-access-code" },
+      { kind: "tap", reason: "source" },
+      { kind: "tap", reason: "member", card: shortId(sim.identity) },
+      { kind: "tap", reason: "member", card: shortId(sim.identity) },
     ]);
+    expect(createSteps.at(-1)?.kind).toBe("done");
     const { walletId } = (await created.result) as { kind: "create"; walletId: string };
 
     const status = api.start({ kind: "status" });
