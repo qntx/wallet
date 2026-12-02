@@ -50,16 +50,10 @@ describe("slip39 decode fuzz", () => {
         fc.array(fc.integer({ min: 0, max: WORDS.length - 1 }), { minLength: 3, maxLength: 3 }),
         (count, positions, replacements) => {
           const mutated = [...words];
-          let changed = 0;
           for (let i = 0; i < count; i++) {
-            const position = positions[i]!;
-            const word = WORDS[replacements[i]!]!;
-            if (mutated[position] !== word) {
-              mutated[position] = word;
-              changed += 1;
-            }
+            mutated[positions[i]!] = WORDS[replacements[i]!]!;
           }
-          if (changed === 0) {
+          if (mutated.every((word, i) => word === words[i])) {
             return;
           }
           // Up to 3 changed words: inside the MDS detection radius, decode must never accept.
