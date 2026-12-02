@@ -1,10 +1,11 @@
 # Migrating from 0.13.0, 0.14.0, 0.14.1 or 0.15.0
 
 This guide covers every change a host of `@qntx/wallet`, `@qntx/wallet-engine`,
-`@qntx/wallet-native` and `@qntx/wallet-worker` has to act on between the 0.13.0 release and the
-release after 0.15.0: §1–§35 cover 0.13.0 → 0.14.0, §36–§37 cover 0.14.0 → 0.14.1, §38–§42 cover
-0.14.1 → 0.15.0, and §43–§54 cover 0.15.0 → the next release. A 0.15.0 host acts on §43–§54 only,
-a 0.14.1 host on §38–§54, a 0.14.0 host on §36–§54, and a 0.13.0 host on every section.
+`@qntx/wallet-native` and `@qntx/wallet-worker` has to act on between the 0.13.0 and 0.16.0
+releases: §1–§35 cover 0.13.0 → 0.14.0, §36–§37 cover 0.14.0 → 0.14.1, §38–§42 cover
+0.14.1 → 0.15.0, §43–§58 cover 0.15.0 → 0.16.0, and §59 covers 0.16.0 → the next release. A
+0.16.0 host acts on §59 only, a 0.15.0 host on §43–§59, a 0.14.1 host on §38–§59, a 0.14.0 host on
+§36–§59, and a 0.13.0 host on every section.
 [CHANGELOG.md](CHANGELOG.md) lists every change; this file only lists what needs host work,
 grouped by task.
 
@@ -19,7 +20,15 @@ release their kernel was built for. `@qntx/wallet`'s root declarations now refer
 
 ## What users lose on upgrade
 
-The 0.14.1 → 0.15.0 upgrade keeps every vault, backup and engine store as it is (the vault stays
+The 0.15.0 → 0.16.0 upgrade keeps every vault and engine store as it is (the vault stays at format
+6, the engine database at its schema), but the backup envelope moves to version 4: on the first
+sync after unlock, a version-3 head this device wrote or adopted is replaced by a version-4
+envelope, while a version-3 file only another device wrote stays `unsupported`/`older` and must be
+restored from its mnemonic, shares or passkey (§53). An existing Web vault does not read its old
+anchor entry, so until its first unlock after the upgrade the revision floor is 0 and the password
+backoff counters restart (§54). A downgrade back to 0.15.0 is unsafe once a SLIP-39 wallet exists
+(the vault reads `unsupported`/`newer` there) or while a custom-fee or swept Bitcoin send is
+unconfirmed (an older build drops its rebuild data, §50). The 0.14.1 → 0.15.0 upgrade keeps every vault, backup and engine store as it is (the vault stays
 at format 6, the backup envelope at version 3, the engine database at its schema); what it drops is
 the claim of a Spark deposit a 0.14.1 build sent to a single-use deposit address and never claimed
 (§40). The 0.14.0 → 0.14.1 upgrade keeps every vault, backup and engine store as it is (the vault
@@ -1079,6 +1088,12 @@ export function sparkStateLabel(state: SparkPaymentState): string {
 | `trade.twap` (Hyperliquid TWAP order placement)                                                                        | nothing — a TWAP's slices carry no price the kernel can meter; `trade.twapCancel` stays |
 | `engine.spark.newDepositAddress`                                                                                       | `engine.spark.depositAddress`                                                           |
 | `engine.transactions.markDepositClaimed`, `SparkDepositTag.claimed`                                                    | nothing — the operator's unclaimed-UTXO listing is the source of truth                  |
+| `SparkController`, `sparkStore`, `encodeExitChain`, `decodeExitChain` from the `@qntx/wallet-engine` root              | the same names from `@qntx/wallet-engine/spark` (§44)                                   |
+| `EngineOptions.sparkNetwork`, `weblnAlias`, `lightningMaxFee`, `depositMaxFee`, `sparkApis`                            | `EngineOptions.spark: createSparkModule({ network, … })` (§44)                          |
+| `PolymarketFundingOutcome`                                                                                             | `PolymarketActionOutcome` (§47)                                                         |
+| `IntentWarning` kind `"platform-fee"`                                                                                  | `DisplayIntent.platformFees` (§48)                                                      |
+| `TRON_MEMO_MAX_BYTES`, `tronMemoBytes` (`@qntx/wallet-chains/tron`)                                                    | `MEMO_MAX_BYTES`, `memoBytes` (`@qntx/wallet-chains`)                                   |
+| kernel wire method `wallet.discardMnemonic`                                                                            | `wallet.discardDraft` (§53)                                                             |
 
 ## 14. New error codes
 
@@ -1096,7 +1111,7 @@ export function sparkStateLabel(state: SparkPaymentState): string {
 | gateway                          | `outcome-unknown` (`502`), `too-costly` (`413`), `unsupported` (`404`)                                 | A broadcast whose outcome is unknown, never retried on another provider; one request costing more than a client's share window (split it); no coverage for this network or asset (never retry). |
 | `ChainErrorCode`                 | `invalid-signature`                                                                                    | An assembler refused a signature that does not verify under its task key.                                                                                                                       |
 | engine errors                    | `TronThrottledError` (`retryAfterMs`), `SolanaClusterBindingError` (`reason`)                          | See sections 17 and 20.                                                                                                                                                                         |
-| `WalletError.code`               | `card-access-unchanged`                                                                                | CHANGE reported success but the card still opens under the old access code; the record keeps the old code. Show the reader sheet's unchanged text and let the user retry explicitly (§57).      |
+| `WalletError.code`               | `card-access-unchanged`                                                                                | CHANGE reported success but the card still opens under the old access code; the record keeps the old code. Show the reader sheet's unchanged text and let the user retry explicitly (§59).      |
 | `WalletError.code`               | `device-required`, `device-locked`, `device-app-closed`, `device-rejected`, `wrong-device`             | A hardware wallet needs its device (§24): pair/accounts first, unlock it, open the wallet app, approve on device, check the fingerprint.                                                        |
 
 [`tests/migration/error-codes.ts`](tests/migration/error-codes.ts):
@@ -2193,7 +2208,7 @@ The vault gains a `card-wallet` record kind; existing vault wallets are unchange
    `wallets.exportMnemonic` answer `unsupported` for a card wallet. Hide them for
    `custody: "card"`.
 5. **Platforms.** Only `@qntx/wallet-native` has a card platform. Web and Node answer every
-   `card.*` call `unsupported`. **No release up to 0.15.0 pins a production card certificate
+   `card.*` call `unsupported`. **No release up to 0.16.0 pins a production card certificate
    anchor**, so every card — genuine or not — answers `card-not-genuine` until a later release ships
    the production anchor. Ship the card UI behind a flag, or not at all, until then.
 6. **New error codes** (§14): `card-not-genuine` (the certificate does not chain to a pinned
@@ -3583,7 +3598,7 @@ export const noDescriptors: LedgerDescriptorSource = async () => undefined;
 
 ## 43. Mini-app origins and the bridge envelope
 
-For a host upgrading from 0.15.0 to the next release:
+For a host upgrading from 0.15.0 to 0.16.0:
 
 1. **Origin kinds gain `miniapp`.** `DappOrigin`, `RequestOrigin` and `ConnectionOrigin` now
    include `MiniAppOrigin` (`{ kind: "miniapp", origin, url, developer?, listed }`). Every
@@ -3608,7 +3623,7 @@ For a host upgrading from 0.15.0 to the next release:
 
 ## 44. Spark becomes an optional module
 
-For a host upgrading past 0.15.0:
+For a host upgrading from 0.15.0 to 0.16.0:
 
 1. **Build the Spark lane with `createSparkModule`** from the new `@qntx/wallet-engine/spark`
    entry and pass it as `spark` to `createWalletEngine`. The `sparkNetwork`, `weblnAlias`,
@@ -3663,6 +3678,8 @@ export const engineWithoutSpark = (
 ```
 
 ## 45. Payment-request URIs parse as transfers
+
+For a host upgrading from 0.15.0 to 0.16.0:
 
 1. **Drop the network argument** from `payments.parse`/`payments.resolve` — both take only the
    input now; the engine supplies the Spark network and the bitcoin network itself.
@@ -3750,7 +3767,7 @@ export const solanaSend = (
 
 ## 47. Polymarket collateral and positions
 
-For a host upgrading from 0.15.0:
+For a host upgrading from 0.15.0 to 0.16.0:
 
 1. **`fund.deposit` answers a union.** The 0.15.0 call returned the pending action directly; now
    pUSD deposits return `{ kind: "deposit" }` and USDC.e/USDC deposits either `{ kind: "deposit" }`
@@ -3776,9 +3793,67 @@ For a host upgrading from 0.15.0:
 
 [`tests/migration/polymarket-funding.ts`](tests/migration/polymarket-funding.ts):
 
+```ts
+/**
+ * Polymarket funding: `deposit` answers a union — a direct deposit or an exact-amount approval the
+ * host confirms before calling again — and the outcome type is `PolymarketActionOutcome` (the
+ * 0.15.0 `PolymarketFundingOutcome` is gone). Withdraw pays out pUSD or unwrapped USDC.e/USDC, and
+ * redeem/merge share the relayer lane's `unknown` outcome contract.
+ */
+import type { AppGroup } from "@qntx/wallet-engine/apps";
+import type {
+  PolymarketActionOutcome,
+  PolymarketDeposit,
+  PolymarketProvider,
+} from "@qntx/wallet-engine/apps/polymarket";
+
+declare const provider: PolymarketProvider;
+declare const group: AppGroup;
+
+/** The 0.15.0 shape — the deposit was itself the pending action. */
+export async function deposit015(): Promise<string> {
+  const pending = await provider.fund.deposit(group, { amount: 2_500_000n, fee: "normal" });
+  // oxlint-disable typescript/no-unsafe-return -- demonstrates the removed 0.15.0 shape
+  // @ts-expect-error — the union has no direct requestId; narrow on kind first
+  return pending.requestId;
+  // oxlint-enable typescript/no-unsafe-return
+}
+
+/** Narrow the union: an approval must confirm before `deposit` is called again. */
+export async function depositUsdce(): Promise<{
+  readonly step: string;
+  readonly requestId: string;
+}> {
+  const result: PolymarketDeposit = await provider.fund.deposit(group, {
+    amount: 25_000_000n,
+    fee: "normal",
+    asset: "USDC.e",
+  });
+  if (result.kind === "approval-required") {
+    /* Exact-amount approval — or the zero reset when a short non-zero allowance stands. Confirm
+       it, then call `deposit` again for the wrap itself. */
+    return { step: "approval", requestId: result.approval.requestId };
+  }
+  return { step: "deposit", requestId: result.deposit.requestId };
+}
+
+/** Every funding/position action shares the outcome contract — `unknown` never means retry. */
+export function describeAction(outcome: PolymarketActionOutcome): string {
+  return outcome.kind === "ok"
+    ? "confirmed"
+    : "the submit was lost — reconcile from chain facts, never resubmit blindly";
+}
+
+/** The 0.15.0 outcome type name is gone. */
+// oxlint-disable typescript/consistent-type-imports -- the removed name cannot be a type import
+// @ts-expect-error — renamed to PolymarketActionOutcome
+export type OldOutcome = import("@qntx/wallet-engine/apps/polymarket").PolymarketFundingOutcome;
+// oxlint-enable typescript/consistent-type-imports
+```
+
 ## 48. Jupiter platform fees
 
-For a host upgrading from 0.15.0 to the next release:
+For a host upgrading from 0.15.0 to 0.16.0:
 
 1. **The `"platform-fee"` warning kind is removed.** An intent warning-switch that handled it no
    longer compiles; read the fee off the intent instead — `DisplayIntent.platformFees` lists each
@@ -3841,7 +3916,7 @@ export function feeOf(quote: JupiterSwapQuote): { amount: bigint; token: string 
 
 ## 49. Maximum amounts and `AmountChangedError`
 
-For a host upgrading from 0.15.0:
+For a host upgrading from 0.15.0 to 0.16.0:
 
 1. **`amount` widens to `bigint | "max"`.** `SendParams.amount`/`PrepareParams.amount` are
    `bigint | "max"`, `PayParams.amountSats` is `number | "max"`, `PayParams.token.amount` is
@@ -3989,7 +4064,7 @@ export const bitcoinFeeLabel = (tx: TrackedTransaction): string | undefined => {
 
 ## 50. Custom fees
 
-For a host upgrading from 0.15.0:
+For a host upgrading from 0.15.0 to 0.16.0:
 
 1. **`SendParams.fee` widens** from the tier union to `EvmFee | SolanaFeeTier | BitcoinFee`:
    `{ maxFeePerGas, maxPriorityFeePerGas }` on eip1559 networks, `{ gasPrice }` on legacy ones
@@ -4070,7 +4145,7 @@ export function riskScanNote(request: PendingRequest): string | undefined {
 
 ## 52. Private broadcast on Ethereum mainnet
 
-For a host upgrading from 0.15.0 to the next release:
+For a host upgrading from 0.15.0 to 0.16.0:
 
 1. **Deploy the gateway and engine together.** `/v1/networks` now answers `{networks, private}` —
    both fields required — and the engine refuses a response without `private`. A split deploy
@@ -4140,7 +4215,7 @@ export const relayStatus = (
 
 ## 53. SLIP-39 wallets and backup envelope v4
 
-For a host upgrading from 0.15.0 to the next release:
+For a host upgrading from 0.15.0 to 0.16.0:
 
 1. **`VaultWalletInfo` is origin-specific.** `origin: "slip39"` carries `words: 20 | 33` and
    `backup: "none" | "shares"`; the BIP-39/passkey branch keeps `words: 12 | 15 | 18 | 21 | 24`
@@ -4165,6 +4240,10 @@ For a host upgrading from 0.15.0 to the next release:
 5. **Host/kernel wire rename.** The draft-discard kernel method is `wallet.discardDraft` (the
    old `wallet.discardMnemonic` name is gone). Hosts using `@qntx/wallet`'s draft objects need no
    change — `draft.discard()` already calls the right method.
+6. **At most eight open drafts.** Mnemonic creation, SLIP-39 creation and SLIP-39 import drafts
+   share one limit of eight in the kernel; opening a ninth is refused `invalid-input` and evicts
+   none. Call `draft.discard()` when the user leaves a ceremony (back, cancel, unmount) instead of
+   leaving the draft to the kernel.
 
 [`tests/migration/slip39.ts`](tests/migration/slip39.ts):
 
@@ -4211,7 +4290,7 @@ export async function importShares(
 
 ## 54. Web vault anchor key and custom-scheme hosts
 
-For a `@qntx/wallet-worker` Web host upgrading from 0.15.0 to the next release:
+For a `@qntx/wallet-worker` Web host upgrading from 0.15.0 to 0.16.0:
 
 1. **The vault anchor moves to a fixed key.** The worker keeps the anchor (revision floor and
    password backoff counters) in the `qntx-wallet-anchor` Cache Storage cache under
@@ -4270,7 +4349,7 @@ export async function importOnCustomScheme(
 
 ## 55. 0x integrator fees
 
-For a host upgrading from the previous release:
+For a host upgrading from 0.15.0 to 0.16.0:
 
 1. **The gateway's fee configuration is gone.** `ZEROX_FEE_RECIPIENT`/`ZEROX_FEE_BPS` no longer
    exist — the gateway only forwards the engine's per-request `swapFeeBps`/`swapFeeRecipient`
@@ -4336,7 +4415,7 @@ export function integratorFeeOf(
 
 ## 56. Hardened card applet (harden4)
 
-For a host upgrading from 0.15.0 to the next release:
+For a host upgrading from 0.15.0 to 0.16.0:
 
 1. **The wallet targets the applet at the pinned commit.** Nothing the kernel sends changed on
    the wire except that the card now refuses paths deeper than 7, and the kernel sends depth ≤ 5
@@ -4354,9 +4433,52 @@ For a host upgrading from 0.15.0 to the next release:
    it) or erased the card — the next tap's STATUS reports an erase as `card-erased`. Never retry
    `card-fault` automatically; let the user start the operation again.
 
-## 57. Card answers confirmed in a second session
+## 57. Kernel prompt languages
 
-For a host upgrading from 0.15.0 to the next release:
+For a host upgrading from 0.15.0 to 0.16.0:
+
+1. **The kernel picks more languages.** Kernel prompts — verification prompts, signing rows, card
+   reader text, secure-input labels and session approvals — are no longer English-only outside
+   Simplified Chinese. The kernel reads the platform's preferred locale natively and negotiates it
+   itself: a Chinese tag picks its script (`Hans`/`Hant`) or, without one, its region (TW/HK/MO →
+   `zh-Hant`), every other tag its primary language (`ja`, `ko`, `es`), anything else `en`. The
+   host has no option to choose or override it.
+2. **zh-Hans wording changed.** An unlimited approval reads `无限额度的 <asset>` (was
+   `全部 <asset>`), the Hyperliquid perps deposit says 永续, a bridge deadline carries （UTC）, the
+   TRON unstake row names the network waiting period, the generic card tap names the qntx card,
+   and the `create` verification reads 验证身份以用本设备保护钱包.
+3. **What to update.** Nothing compiles differently. Update host copy that quotes or anticipates
+   a kernel prompt (onboarding text, help pages, screenshots, UI tests that match prompt strings),
+   and keep the host's own language list in step if it tells users which language the system
+   prompt will use. `vectors/prompts/locales.json` lists every prompt in every locale.
+
+## 58. Gateway operators
+
+For a gateway operator deploying 0.16.0 after 0.15.0:
+
+1. **Deploy the gateway before the engines.** A 0.15.0 engine accepts the new gateway — it reads
+   `/v1/networks` leniently and sends no fee keys — but a 0.16.0 engine refuses a `/v1/networks`
+   answer without `private` (§52) and, with `jupiterFee` or `zeroxFee` configured, refuses every
+   quote an old gateway built without the forwarded fee keys (§48, §55). Ship the host apps only
+   after the gateway deploy has passed its smoke.
+2. **Secrets and variables.** Delete `ZEROX_FEE_RECIPIENT` and `ZEROX_FEE_BPS` after the deploy —
+   the fee is the engine host's configuration now (§55). The `CORS_ORIGINS` wrangler variable is
+   gone: browser origins are the reviewed constant in `apps/gateway/src/config/cors.ts`
+   (production serves exactly `https://meowl.xyz`), so adding an origin is a code change, and a
+   leftover variable is ignored. `GOPLUS_APP_KEY`/`GOPLUS_APP_SECRET` are optional: set both only
+   to serve the risk scan (§51); without them `POST /v1/risk/transaction/:caip2` answers
+   `404 unsupported`.
+3. **New routes.** `POST /v1/private/:caip2/send` and `/status` (Ethereum mainnet private
+   broadcast through Flashbots Protect, then MEV Blocker `/noreverts`; no keys),
+   `POST /v1/risk/transaction/:caip2` (GoPlus, metered on the capped `goplus` account),
+   `POST /v1/prices/:family/history` and `GET /v1/yields/lido` (the keyless `lido` account).
+   `GET /v1/quotes/swap` and `/v1/quotes/swap/solana` accept the optional fee keys
+   `swapFeeBps`/`swapFeeRecipient` and `platformFeeBps`/`feeAccount`. `apps/gateway/README.md` is
+   the runbook for each.
+
+## 59. Card answers confirmed in a second session
+
+For a host upgrading from 0.16.0 to the next release:
 
 1. **New error code `card-access-unchanged`.** A CHANGE command can answer success without taking
    effect. The kernel now reopens the card session and proves the new code before recording it;

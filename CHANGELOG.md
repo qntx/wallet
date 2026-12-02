@@ -11,49 +11,31 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ### Breaking changes
 
-- `@qntx/wallet-engine`: `BackupControllerState.status` gains `"unsupported"` for a recorded cloud
-  backup head written by a newer build. Hosts must render it as "update the app" and exhaustive
-  switches over the status must handle it (MIGRATION §53).
 - Card wallets confirm WalletInfo and account-node answers in a second independent card session,
   reject seed-free nodes even when both sessions agree, and check ECDSA task keys against the
   persisted material before signing. Enrol `create`/`add` takes three taps instead of two, a
   multi-card create takes one more source tap, and change-access/install/account flows take longer
-  within a tap; `card-access-unchanged` is a new `WalletError.code`. (MIGRATION §57)
-- Card wallets target the hardened qntx card applet (`harden4`, qntx/wallet-applet#51): derivation
-  paths sent to the card are bounded to depth 1..7, card tap budgets are re-priced from the applet's
-  §16.6 worst-case timings (including the split Ed25519 begin/update/finish cost model), a
-  card-signed PSBT fits at most 34 ECDSA inputs or 24 BIP-340 inputs in the sign operation's two
-  taps, a multi-card create takes one more source tap, and a card fault-check refusal (`6F00`) ends
-  the operation as `card-fault` without automatic retry. (MIGRATION §56)
-- Gateway: the 0x fee secrets `ZEROX_FEE_RECIPIENT`/`ZEROX_FEE_BPS` are removed — the gateway only
-  forwards the engine's per-request `swapFeeBps`/`swapFeeRecipient`. Deploy the gateway before
-  engines that configure `zeroxFee` (MIGRATION §55).
-- `@qntx/wallet-engine`: `ZeroExSwapQuote.fees.integrator` is now
-  `{ token, amount, bps, recipient }` with `token` the engine asset id (`fees.zeroEx.token` is the
-  asset id too) (MIGRATION §55).
-- `@qntx/wallet-chains`: a 0x swap through a Settler below the per-chain ppm floor, or with a
-  payout inside a SELECT candidate or outside the exact fee shape, no longer decodes as a swap —
-  it falls through to the generic AllowanceHolder contract-call intent (MIGRATION §55).
+  within a tap; `card-access-unchanged` is a new `WalletError.code`. (MIGRATION §59)
 
-- `@qntx/wallet`: SLIP-39 wallets are a new vault-wallet origin. `VaultWalletInfo` is now a union
-  keyed by `origin` (`words` is `20 | 33` and `backup` is `"none" | "shares"` for `slip39`), the
-  backup envelope is version 4 — a version-3 envelope is `unsupported`/`older` — and the kernel
-  wire method `wallet.discardMnemonic` is `wallet.discardDraft` (MIGRATION §53).
-- `@qntx/wallet-engine`: `DappOrigin`, `RequestOrigin` and `ConnectionOrigin` gain the `miniapp`
-  kind (`MiniAppOrigin`) — exhaustive switches over an origin kind must handle it (MIGRATION §43).
-  The page↔host bridge wire is the versioned envelope of
-  `@qntx/wallet-engine/connect/protocol`: replies and events carry `qntx: 1`, the bridges reject
-  non-envelope fields, ids that do not strictly increase within their document and any id of a
-  retired document, and the 128 KiB request cap is measured in UTF-8 bytes. EIP-2255
-  `wallet_getPermissions` answers carry `invoker` = `dappUrl(caller)`. (MIGRATION §43)
-- Gateway `/v1/networks` now requires a `private` array alongside `networks`; deploy the gateway
-  and engine together. (MIGRATION §52)
-- Kernel prompts: a `zh-TW`, `zh-HK`, `zh-MO` or `zh-Hant` device now gets Traditional-Chinese
-  prompts instead of English, and `ja`, `ko`, `es` devices get their language. zh-Hans wording
-  changes: an unlimited approval reads `无限额度的 <asset>` (was `全部 <asset>`), the Hyperliquid
-  perps deposit says 永续, a bridge deadline carries （UTC）, the TRON unstake row names the
-  network waiting period, the generic card tap names the qntx card, and the `create` verification
-  reads 验证身份以用本设备保护钱包.
+## [0.16.0] - 2026-12-02
+
+Spark becomes an optional engine module, so an engine without it neither bundles nor contacts the
+Spark client, and payment-request URIs (EIP-681, Solana Pay, `tron:`, BIP-21) parse into validated
+transfers. Sends can move the whole balance (`amount: "max"`) on every chain family and carry
+custom EVM and Bitcoin fees; Ethereum mainnet transactions can go out through MEV-protected private
+relays, and an opt-in gateway risk scan can add findings to EVM and Solana requests. SLIP-39 wallets
+can be created and imported, mini-apps get their own origin kind and a versioned bridge envelope,
+and Jupiter and 0x swaps can carry a host-configured fee the engine and kernel bind end to end.
+Polymarket gains USDC.e/USDC collateral ramps, redeem and merge; kernel prompts speak Traditional
+Chinese, Japanese, Korean and Spanish; card wallets target the hardened card applet; and the Web
+vault works on custom schemes such as Electron `app://`. The vault stays at format 6 and the engine
+store at its schema; the backup envelope moves to version 4 — a version-3 head this device wrote is
+superseded on its first sync, another device's version-3 file stays unreadable (MIGRATION §53) —
+and an existing Web vault's revision floor and password backoff restart until its first unlock
+(MIGRATION §54). Card wallets remain unusable: no production card certificate anchor is pinned.
+
+### Breaking changes
+
 - `@qntx/wallet-engine`: Spark moves behind a module. `createWalletEngine` takes
   `spark?: SparkModule` — build one with `createSparkModule({ network, depositMaxFee,
   lightningMaxFee, weblnAlias, apis? })` from `@qntx/wallet-engine/spark` — and the
@@ -67,12 +49,6 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   `PaymentOption` gains `network`, and the unsupported formats gain `solana-transaction-request`
   and `ethereum-call`. Without Spark a BIP-21 URI or bare address with an on-chain leg parses as a
   `transfer` rather than a `request`. (MIGRATION §45)
-- `@qntx/wallet-engine`: `SendParams.memo` is now supported on Solana as well as TRON, and
-  `SendParams.references` is supported on Solana; both remain refused on every other family.
-  (MIGRATION §46)
-- `@qntx/wallet-engine`: `PolymarketFundingOutcome` is renamed `PolymarketActionOutcome` and
-  `fund.deposit`'s return is the `PolymarketDeposit` union above — narrow on `kind` before reading
-  `requestId`/`outcome`. (MIGRATION §47)
 - `@qntx/wallet-engine`: `SendParams.amount`/`PrepareParams.amount` are `bigint | "max"`,
   `PayParams.amountSats` is `number | "max"`, `PayParams.token.amount` is `bigint | "max"` and
   `SparkDepositInput.amountSats` is `number | "max"` — a host reading these fields must narrow the
@@ -84,95 +60,77 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   `EvmFee | SolanaFeeTier | BitcoinFee`; speed-up/cancel inputs gain an optional custom `fee`.
   `RequestCheckCode` gains `fee-below-network` — a host that maps check codes must render it,
   because approval requires acknowledging it. Solana and TRON refuse a custom fee object.
-  (MIGRATION §50)
-- `@qntx/wallet-engine`: `TrackedTransaction.btc.tier` gains `"custom"` and the record gains an
-  optional `sweep: true`. This build reads both; an older build drops such a record's rebuild data
-  on decode — pre-1.0 the engine store format can change incompatibly, so a user must not
-  downgrade with an unconfirmed custom-fee send or sweep in flight. (MIGRATION §50)
-
+  `TrackedTransaction.btc.tier` gains `"custom"` and the record gains an optional `sweep: true`;
+  this build reads both, an older build drops such a record's rebuild data on decode, so a user
+  must not downgrade with an unconfirmed custom-fee send or sweep in flight. (MIGRATION §50)
+- `@qntx/wallet-chains`: `TRON_MEMO_MAX_BYTES` and `tronMemoBytes` are removed from
+  `@qntx/wallet-chains/tron`; the memo rule TRON and Solana share is `MEMO_MAX_BYTES` and
+  `memoBytes` from the root entry. (MIGRATION §13)
+- `@qntx/wallet-engine`: `RiskFinding.code` gains `risk-service-malicious`,
+  `risk-service-flagged-address`, `risk-service-suspicious` and `risk-unchecked` (the risk scan,
+  MIGRATION §51) and `miniapp-unlisted` (MIGRATION §43) — exhaustive switches over the finding
+  code must handle them.
+- `@qntx/wallet-engine`: `DappOrigin`, `RequestOrigin` and `ConnectionOrigin` gain the `miniapp`
+  kind (`MiniAppOrigin`) — exhaustive switches over an origin kind must handle it. The page↔host
+  bridge wire is the versioned envelope of `@qntx/wallet-engine/connect/protocol`: replies and
+  events carry `qntx: 1`, the bridges reject non-envelope fields, ids that do not strictly
+  increase within their document and any id of a retired document, and the 128 KiB request cap is
+  measured in UTF-8 bytes. EIP-2255 `wallet_getPermissions` answers carry `invoker` =
+  `dappUrl(caller)`. (MIGRATION §43)
+- `@qntx/wallet`: SLIP-39 wallets are a new vault-wallet origin. `VaultWalletInfo` is now a union
+  keyed by `origin` (`words` is `20 | 33` and `backup` is `"none" | "shares"` for `slip39`), the
+  backup envelope is version 4, and the kernel wire method `wallet.discardMnemonic` is
+  `wallet.discardDraft`. The kernel holds at most eight open drafts (mnemonic creation, SLIP-39
+  creation and SLIP-39 import together); opening another is refused `invalid-input` and evicts
+  none. (MIGRATION §53)
+- `@qntx/wallet-engine`: `BackupControllerState.status` gains `"unsupported"` for a recorded cloud
+  backup head written by a newer build — render it as "update the app"; exhaustive switches over
+  the status must handle it. A version-3 head this device wrote or adopted is replaced by a
+  version-4 envelope on the first sync after unlock (an older or malformed own head is never
+  reported as synced, #519); another device's version-3 file is `unsupported`/`older`.
+  (MIGRATION §53)
+- `@qntx/wallet-engine`: `PolymarketFundingOutcome` is renamed `PolymarketActionOutcome`, and
+  `fund.deposit` returns a union — `{ kind: "deposit" }` or `{ kind: "approval-required" }`
+  (exact-amount approval, or the zero reset a short non-zero allowance forces first) — so narrow
+  on `kind` before reading `requestId`/`outcome`. `BlindReason` gains `polymarket-function`.
+  (MIGRATION §47)
 - `@qntx/wallet-chains`: the `"platform-fee"` intent warning kind is removed. Jupiter platform
   fees are first-class display data instead: `DisplayIntent.platformFees` lists each charged fee
   (`bps` and the receiving token account, `""` when it resolves through a lookup table), and the
-  prompt renders it. `JupiterSwap` gains `sourceTokenProgram` and `platformFeeAccount`.
-  A Jupiter `route_v2`/`shared_accounts_route_v2` instruction with `positive_slippage_bps > 0` is
-  no longer recognised (it decodes to no intent rather than a wrong one). (MIGRATION §48)
+  prompt renders it. `JupiterSwap` gains `sourceTokenProgram` and `platformFeeAccount`. A Jupiter
+  `route_v2`/`shared_accounts_route_v2` instruction with `positive_slippage_bps > 0` is no longer
+  recognised (it decodes to no intent rather than a wrong one). (MIGRATION §48)
 - `@qntx/wallet-engine`: `JupiterSwapQuote` requires `fees` — hosts building or persisting the
-  quote shape add `fees: { platform: undefined }` for a fee-less quote.
-  (MIGRATION §48)
-- Deployment: the gateway forwards `platformFeeBps`/`feeAccount` verbatim; deploy it before
-  engines that configure `jupiterFee` — an old gateway silently strips the unknown query keys,
-  Jupiter builds without the fee, and the engine refuses every quote. (MIGRATION §48)
+  quote shape add `fees: { platform: undefined }` for a fee-less quote. (MIGRATION §48)
+- `@qntx/wallet-engine`: `ZeroExSwapQuote.fees.integrator` is now
+  `{ token, amount, bps, recipient }` with `token` the engine asset id (`fees.zeroEx.token` is the
+  asset id too). (MIGRATION §55)
+- `@qntx/wallet-chains`: a 0x swap through a Settler below the per-chain ppm floor, or with a
+  payout inside a SELECT candidate or outside the exact fee shape, no longer decodes as a swap —
+  it falls through to the generic AllowanceHolder contract-call intent. (MIGRATION §55)
+- Card wallets target the hardened qntx card applet (`harden4`, qntx/wallet-applet#51): derivation
+  paths sent to the card are bounded to depth 1..7, card tap budgets are re-priced from the
+  applet's §16.6 worst-case timings (including the split Ed25519 begin/update/finish cost model), a
+  card-signed PSBT fits at most 34 ECDSA inputs or 24 BIP-340 inputs in the sign operation's two
+  taps, a multi-card create takes one more source tap, and a card fault-check refusal (`6F00`)
+  ends the operation as `card-fault` without automatic retry. (MIGRATION §56)
+- Kernel prompts: a `zh-TW`, `zh-HK`, `zh-MO` or `zh-Hant` device now gets Traditional-Chinese
+  prompts instead of English, and `ja`, `ko`, `es` devices get their language. zh-Hans wording
+  changes: an unlimited approval reads `无限额度的 <asset>` (was `全部 <asset>`), the Hyperliquid
+  perps deposit says 永续, a bridge deadline carries （UTC）, the TRON unstake row names the
+  network waiting period, the generic card tap names the qntx card, and the `create` verification
+  reads 验证身份以用本设备保护钱包. (MIGRATION §57)
+- Gateway and deployment: deploy the gateway before the engine. `/v1/networks` now answers
+  `{ networks, private }` and the engine refuses a response without `private` (MIGRATION §52); the
+  gateway forwards Jupiter's `platformFeeBps`/`feeAccount` and 0x's `swapFeeBps`/`swapFeeRecipient`
+  verbatim, so an old gateway strips them and the engine refuses every fee-configured quote
+  (MIGRATION §48, §55). The 0x fee secrets `ZEROX_FEE_RECIPIENT`/`ZEROX_FEE_BPS` are removed, and
+  browser origins are the reviewed `src/config/cors.ts` constant — production serves
+  `https://meowl.xyz` — enforced at startup, in the deploy gate and in smoke; the `CORS_ORIGINS`
+  wrangler variable is removed (#496). (MIGRATION §58)
 
 ### Added
 
-- `@qntx/wallet-engine`: `EngineOptions.zeroxFee` — `{ bps, recipient }`, bps 1–1000 — makes every
-  0x quote carry the integrator fee. The fee terms are read out of the quote's own calldata (the
-  exact Settler payout actions, 0x's payouts to its pinned collector excluded) and bound end to
-  end: a deviation in recipient, share, token or count — or a tampered quote — is refused at fetch
-  time and again when the transaction is prepared. `ZeroExSwapQuote.fees.integrator` reports the
-  charged fee.
-- `@qntx/wallet-chains`: `DisplayIntent.settlerFees` lists every fee payout a 0x swap's calldata
-  encodes (asset, exact ppm share, recipient), and the kernel prompt renders each row in every
-  locale.
-- Gateway: `GET /v1/quotes/swap` accepts optional `swapFeeBps` (integer 1–1000) and
-  `swapFeeRecipient` (both or neither), forwarded to 0x verbatim.
-- Vectors: `vectors/chains/evm-zerox-fee.json` — eight landed 0x Settler swaps (seven mainnet, one
-  BSC) carrying trace-confirmed integrator and 0x fee payouts.
-- `@qntx/wallet`: SLIP-39 wallet creation and import. `wallets.createSlip39` creates a 20- or
-  33-word extendable backup for one or more groups (single T-of-N included) and quizzes three
-  words of every share; `wallets.importSlip39` accepts shares incrementally with typed progress
-  and rejection reasons. The kernel implements RS1024, the Feistel passphrase cipher and GF(256)
-  Shamir arithmetic from the specification; official valid/invalid vectors and deterministic
-  `python-shamir-mnemonic` interoperability vectors live in `vectors/slip39*.json`. A SLIP-39
-  master secret is the BIP-32 seed directly — never a BIP-39 mnemonic — so the same shares and
-  passphrase derive the same addresses as Trezor. Cloud backup carries only the passphrase-
-  protected encrypted master secret; mnemonic export and card import refuse the kind explicitly.
-- `@qntx/wallet-engine` and the gateway: an opt-in transaction risk scan. Hosts enable it with
-  `EngineOptions.gateway.riskScan`; scannable EVM and Solana transaction requests then POST only
-  their minimum public content to `POST /v1/risk/transaction/:caip2`. Gateway verdicts normalize
-  into the closed `risk-service-malicious`/`risk-service-flagged-address`/`risk-service-suspicious`
-  finding codes with the vendor classification kept for display, and can only add findings — never
-  clear, downgrade or reorder local risk, change what is signed, or gate signing by themselves.
-  Unavailable, malformed or timed-out scans add the visible `risk-unchecked` warning; a request the
-  service does not cover adds no finding and is reported only as
-  `PendingRequest.riskScan: { status: "unchecked", reason: "unsupported" }`. The engine bounds the
-  added prompt delay at 5 s and scans a `"max"` send rebuilt at approval again. The gateway
-  ships the scan disabled unless the optional GoPlus key pair is configured, forwards no client
-  identifiers or IP headers upstream, caches successful verdicts per client for 60 s, and meters
-  scans through the capped `goplus` provider account. Typed-data and message signatures are not
-  scanned. (MIGRATION §51)
-
-- `@qntx/wallet-engine/connect/protocol`: the public versioned bridge envelope —
-  `parseRequest`/`parseReply`/`encodeMessage`/`reviveBytes`, `PROTOCOL_VERSION`,
-  `MAX_MESSAGE_BYTES`, the provider and event sets — a zero-dependency module a mini-app SDK
-  bundles alone; byte-exact wire vectors in `vectors/connect-protocol.json`.
-- `@qntx/wallet-engine/connect`: `createMiniAppBridge` and `miniAppDeliveryScript` — one bridge
-  per mounted mini-app, identified by the host-observed origin and keyed `miniapp:<url>` apart
-  from the browser grant; `MiniApp`, `MiniAppBridge`, `MiniAppBridgeOptions` types.
-- `@qntx/wallet-engine`: `MiniAppOrigin` and `miniAppKey`; the `miniapp-unlisted` risk finding
-  (`originFindings`) of an unlisted mini-app; `PendingConnection.risk` — the connection prompt's
-  findings at request time.
-- `@qntx/wallet-engine`: `engine.prices.history` and `PriceHistory`; `LidoPosition.apr`;
-  `StakeValidator.commissionBps` and optional `apy`; the gateway contract `priceHistory`,
-  `lidoYield`, `yieldPercent`, `YIELD_MAX_AGE_MS` and `MAX_PRICE_HISTORY_POINTS`; Solana RPC
-  allow-list entries `getInflationRate` and `getSupply`.
-- Gateway: `POST /v1/prices/:family/history`, `GET /v1/yields/lido` and the keyless `lido` provider
-  account.
-- MEV-protected private broadcast on Ethereum mainnet: a host chooses `broadcast` per request or
-  sets `EngineOptions.defaultBroadcast`; `PendingRequest.broadcast` shows the resolved channel,
-  `TrackedTransaction.private` follows relay offer, non-delivery and expiry, and the two typed
-  refusals are `PrivateBroadcastUnavailableError` and `PrivateBroadcastUndeliveredError`. The
-  gateway gains `/v1/private/:caip2/send` and `/v1/private/:caip2/status` backed by Flashbots
-  Protect then MEV Blocker `/noreverts`, never the public mempool.
-- Kernel prompts in Traditional Chinese (`zh-Hant`), Japanese (`ja`), Korean (`ko`) and Spanish
-  (`es`) alongside `en` and `zh-Hans`: every verification prompt, signing prompt row, card reader
-  text, secure-input label and session approval. The host's BCP-47 tag negotiates kernel-side —
-  Chinese by script (`Hans`/`Hant`) or, without one, by region (TW/HK/MO → `zh-Hant`), every other
-  tag by its primary language (`es-MX` → `es`), anything else `en`. Each locale is one table in
-  `packages/wallet-kernel/src/locales/` typed against the same `PromptTable`, so every key exists
-  in every locale; tests assert placeholder parity, protected tickers/units, row parity and
-  platform bounds for every locale and the per-locale glossary (`locales/glossary.json`).
-  `vectors/prompts/locales.json` snapshots every prompt in every locale.
 - `@qntx/wallet-engine`: `parsePayment` decodes EIP-681 transfer URIs (strict EIP-55 on mixed-case
   hex targets, ENS names left for the send pipeline, scientific-notation values as exact integers,
   function calls refused `unsupported`/`ethereum-call`), Solana Pay transfer URIs (exact-decimal
@@ -190,6 +148,79 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   Solana Pay and BIP-21 specification examples, the eth-url-parser and bip21 suites and Edge's
   `tron:` encoder outputs — including where strict rules reject an example the source suite
   accepts.
+- `@qntx/wallet-engine`: `SendParams.memo` is supported on Solana as well as TRON (an SPL Memo v2
+  instruction immediately before the transfer), and `SendParams.references` takes 1–8 distinct
+  base58 addresses on Solana; both remain refused on every other family. (MIGRATION §46)
+- `@qntx/wallet-engine`: `amount: "max"` on `send`, the `spark`/`bitcoin` pay options and
+  `spark-deposit` — refused for a dApp origin and while an earlier transaction from the same
+  account is unconfirmed. EVM sends the balance minus the exact fee ceiling and L1-data bound
+  (the refunded headroom comes back by protocol), Bitcoin sweeps every free spendable output into
+  a single output with no change, Solana drains the fee payer to zero unless token or stake
+  accounts depend on it (then it keeps the rent-exempt minimum plus one signature fee), TRON sends
+  the liquid balance minus the expected burn, and Spark sends the balance or the balance minus the
+  converged exit quote. A Bitcoin sweep's speed-up lowers the single payee output, and an EVM
+  native maximum's speed-up lowers the signed value so value, gas at the bumped cap and the L1 data
+  bound stay inside what the original committed — an impossible replacement is refused at prepare
+  time (#520). (MIGRATION §49)
+- `@qntx/wallet-engine`: custom fees on EVM and Bitcoin sends — signed exactly as given, never
+  merged with quotes, checked `fee-below-network`/`fee-above-network` against the network's own
+  prices, with the same custom value accepted on speed-up/cancel at or above the replacement
+  floor. (MIGRATION §50)
+- MEV-protected private broadcast on Ethereum mainnet: a host chooses `broadcast` per request or
+  sets `EngineOptions.defaultBroadcast`; `PendingRequest.broadcast` shows the resolved channel,
+  `TrackedTransaction.private` follows relay offer, non-delivery and expiry, and the two typed
+  refusals are `PrivateBroadcastUnavailableError` and `PrivateBroadcastUndeliveredError`. The
+  gateway gains `/v1/private/:caip2/send` and `/v1/private/:caip2/status` backed by Flashbots
+  Protect then MEV Blocker `/noreverts`, never the public mempool. (MIGRATION §52)
+- `@qntx/wallet-engine` and the gateway: an opt-in transaction risk scan. Hosts enable it with
+  `EngineOptions.gateway.riskScan`; scannable EVM and Solana transaction requests then POST only
+  their minimum public content to `POST /v1/risk/transaction/:caip2`. Gateway verdicts normalize
+  into the closed `risk-service-malicious`/`risk-service-flagged-address`/`risk-service-suspicious`
+  finding codes with the vendor classification kept for display, and can only add findings — never
+  clear, downgrade or reorder local risk, change what is signed, or gate signing by themselves.
+  Unavailable, malformed or timed-out scans add the visible `risk-unchecked` warning; a request the
+  service does not cover adds no finding and is reported only as
+  `PendingRequest.riskScan: { status: "unchecked", reason: "unsupported" }`. The engine bounds the
+  added prompt delay at 5 s and scans a `"max"` send rebuilt at approval again. The gateway
+  ships the scan disabled unless the optional GoPlus key pair is configured, forwards no client
+  identifiers or IP headers upstream, caches successful verdicts per client for 60 s, and meters
+  scans through the capped `goplus` provider account. Typed-data and message signatures are not
+  scanned. (MIGRATION §51)
+- `@qntx/wallet`: SLIP-39 wallet creation and import. `wallets.createSlip39` creates a 20- or
+  33-word extendable backup for one or more groups (single T-of-N included) and quizzes three
+  words of every share; `wallets.importSlip39` accepts shares incrementally with typed progress
+  and rejection reasons. The kernel implements RS1024, the Feistel passphrase cipher and GF(256)
+  Shamir arithmetic from the specification; official valid/invalid vectors and deterministic
+  `python-shamir-mnemonic` interoperability vectors live in `vectors/slip39*.json`. A SLIP-39
+  master secret is the BIP-32 seed directly — never a BIP-39 mnemonic — so the same shares and
+  passphrase derive the same addresses as Trezor. Cloud backup carries only the passphrase-
+  protected encrypted master secret; mnemonic export and card import refuse the kind explicitly.
+  (MIGRATION §53)
+- `@qntx/wallet-engine/connect/protocol`: the public versioned bridge envelope —
+  `parseRequest`/`parseReply`/`encodeMessage`/`reviveBytes`, `PROTOCOL_VERSION`,
+  `MAX_MESSAGE_BYTES`, the provider and event sets — a zero-dependency module a mini-app SDK
+  bundles alone; byte-exact wire vectors in `vectors/connect-protocol.json`.
+- `@qntx/wallet-engine/connect`: `createMiniAppBridge` and `miniAppDeliveryScript` — one bridge
+  per mounted mini-app, identified by the host-observed origin and keyed `miniapp:<url>` apart
+  from the browser grant; `MiniApp`, `MiniAppBridge`, `MiniAppBridgeOptions` types.
+- `@qntx/wallet-engine`: `MiniAppOrigin` and `miniAppKey`; the `miniapp-unlisted` risk finding
+  (`originFindings`) of an unlisted mini-app; `PendingConnection.risk` — the connection prompt's
+  findings at request time. (MIGRATION §43)
+- `@qntx/wallet-engine`: `engine.prices.history` and `PriceHistory`; `LidoPosition.apr`;
+  `StakeValidator.commissionBps` and optional `apy`; the gateway contract `priceHistory`,
+  `lidoYield`, `yieldPercent`, `YIELD_MAX_AGE_MS` and `MAX_PRICE_HISTORY_POINTS`; Solana RPC
+  allow-list entries `getInflationRate` and `getSupply`.
+- Gateway: `POST /v1/prices/:family/history`, `GET /v1/yields/lido` and the keyless `lido` provider
+  account.
+- Kernel prompts in Traditional Chinese (`zh-Hant`), Japanese (`ja`), Korean (`ko`) and Spanish
+  (`es`) alongside `en` and `zh-Hans`: every verification prompt, signing prompt row, card reader
+  text, secure-input label and session approval. The host's BCP-47 tag negotiates kernel-side —
+  Chinese by script (`Hans`/`Hant`) or, without one, by region (TW/HK/MO → `zh-Hant`), every other
+  tag by its primary language (`es-MX` → `es`), anything else `en`. Each locale is one table in
+  `packages/wallet-kernel/src/locales/` typed against the same `PromptTable`, so every key exists
+  in every locale; tests assert placeholder parity, protected tickers/units, row parity and
+  platform bounds for every locale and the per-locale glossary (`locales/glossary.json`).
+  `vectors/prompts/locales.json` snapshots every prompt in every locale.
 - `@qntx/wallet-engine`: Polymarket collateral ramps and position close-out. `fund.deposit`
   accepts `asset: "USDC.e" | "USDC"` besides the default `"pUSD"` and wraps through the
   CollateralOnramp; `fund.withdraw` accepts the same assets and pays out unwrapped through the
@@ -210,19 +241,6 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   intent on `DisplayIntent`, kernel prompts in every prompt locale, the `polymarket-function` blind
   reason for off-shape calls of the pinned contracts, and a new kernel-budget unit (`polymarket call
   decoder`).
-- `@qntx/wallet-engine`: `amount: "max"` on `send`, the `spark`/`bitcoin` pay options and
-  `spark-deposit` — refused for a dApp origin and while an earlier transaction from the same
-  account is unconfirmed. EVM sends the balance minus the exact fee ceiling and L1-data bound
-  (the refunded headroom comes back by protocol), Bitcoin sweeps every free spendable output into
-  a single output with no change, Solana drains the fee payer to zero unless token or stake
-  accounts depend on it (then it keeps the rent-exempt minimum plus one signature fee), TRON sends
-  the liquid balance minus the expected burn, and Spark sends the balance or the balance minus the
-  converged exit quote. A Bitcoin sweep's speed-up lowers the single payee output.
-- `@qntx/wallet-engine`: custom fees on EVM and Bitcoin sends — signed exactly as given, never
-  merged with quotes, checked `fee-below-network`/`fee-above-network` against the network's own
-  prices, with the same custom value accepted on speed-up/cancel at or above the replacement
-  floor.
-
 - `@qntx/wallet-engine`: `EngineOptions.jupiterFee` — `{ bps, owner }`, bps 1–1000 — makes every
   Jupiter quote carry the platform fee, paid into the owner's token account of the sell or buy
   mint. When neither side's associated token account exists on chain the swap is quoted without a
@@ -230,43 +248,41 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   asset id of the fee mint, the display-only quoted amount (exact at the quoted price), the bps
   and the account. A Jupiter answer whose fee deviates from what was requested or configured is
   refused at fetch time; a tampered quote is refused again when the transaction is prepared.
+  (MIGRATION §48)
 - Gateway: `GET /v1/quotes/swap/solana` accepts optional `platformFeeBps` (integer 1–1000) and
   `feeAccount` (both-or-neither), forwarded to Jupiter's `/build` verbatim — the gateway holds no
   fee configuration of its own; the engine is the trust anchor.
 - Vectors: `vectors/chains/solana-jupiter-fee.json` — six landed mainnet Jupiter swaps (route_v2
   and shared_accounts_route_v2, buy-side, sell-side and Token-2022 fees, and a no-fee route).
+- `@qntx/wallet-engine`: `EngineOptions.zeroxFee` — `{ bps, recipient }`, bps 1–1000 — makes every
+  0x quote carry the integrator fee. The fee terms are read out of the quote's own calldata (the
+  exact Settler payout actions, 0x's payouts to its pinned collector excluded) and bound end to
+  end: a deviation in recipient, share, token or count — or a tampered quote — is refused at fetch
+  time and again when the transaction is prepared. `ZeroExSwapQuote.fees.integrator` reports the
+  charged fee. (MIGRATION §55)
+- `@qntx/wallet-chains`: `DisplayIntent.settlerFees` lists every fee payout a 0x swap's calldata
+  encodes (asset, exact ppm share, recipient), and the kernel prompt renders each row in every
+  locale.
+- Gateway: `GET /v1/quotes/swap` accepts optional `swapFeeBps` (integer 1–1000) and
+  `swapFeeRecipient` (both or neither), forwarded to 0x verbatim.
+- Vectors: `vectors/chains/evm-zerox-fee.json` — eight landed 0x Settler swaps (seven mainnet, one
+  BSC) carrying trace-confirmed integrator and 0x fee payouts.
 
 ### Changed
 
+- `@qntx/wallet-engine`: the Polymarket relayer batch nonce is read from chain
+  (`DepositWallet.nonce()`, cross-checked against the host endpoint) instead of the relayer's
+  unauthenticated `GET /nonce`, which the engine no longer calls.
+- `@qntx/wallet-engine/apps`: the app types default their detail parameter to the exported
+  `NoDetail` (still the keyless `Record<never, never>`), so the default is named once.
 - CI: the `audit` check audits a pull request only when it changes `bun.lock`, a `package.json`,
   `bunfig.toml` or the audit itself, and always audits pushes to main; a daily `audit.yml` run
   against main opens (or refreshes) the issue "Security advisories against bun.lock" and closes it
   when clean, and a release tag is published only on a clean audit. The accepted advisories live
   in `scripts/audit.ts`.
-- Gateway browser origins are the reviewed `src/config/cors.ts` constant — production serves
-  `https://meowl.xyz` — enforced at startup, in the deploy gate and in smoke; the `CORS_ORIGINS`
-  wrangler variable is removed (#496).
-- `@qntx/wallet-engine`: the Polymarket relayer batch nonce is read from chain
-  (`DepositWallet.nonce()`, cross-checked against the host endpoint) instead of the relayer's
-  unauthenticated `GET /nonce`; the `relayer.nonce` path is removed.
-- `@qntx/wallet-engine`: Polymarket `fund.deposit` returns a union — `{ kind: "deposit" }` or
-  `{ kind: "approval-required" }` (exact-amount approval, or the zero reset a short non-zero
-  allowance forces first) — so a USDC.e/USDC deposit surfaces its approval step explicitly.
-  (MIGRATION §47)
-- `@qntx/wallet-engine/apps`: the app types default their detail parameter to the exported
-  `NoDetail` (still the keyless `Record<never, never>`), so the default is named once.
-- `@qntx/wallet-kernel`: the kernel holds at most eight open drafts (mnemonic creation, SLIP-39
-  creation and SLIP-39 import together); opening another is refused `invalid-input` and evicts
-  none, so discard or finish a ceremony before starting a new one.
 
 ### Fixed
 
-- `@qntx/wallet-engine`: an EVM native `"max"` send's speed-up now lowers the signed value so
-  value, gas at the bumped cap and the L1 data bound stay inside what the original committed;
-  impossible replacements are refused at prepare time instead of after signing (#520).
-- `@qntx/wallet-engine`: a backup head this build cannot restore is no longer reported as synced:
-  an older or malformed own head is replaced with a current-version envelope on the first sync,
-  while a newer head is left intact and reported `unsupported` (#519).
 - Dependencies: `ws` GHSA-37g9-w4hg-h9qr is fixed in the lockfile — the 8.x copies are overridden
   to 8.23.0 (also clearing GHSA-58qx-3vcg-4xpx and GHSA-96hv-2xvq-fx4p on ethers v5's 8.18.0) and
   the 7.x copies move to 7.5.14; `terser` moves to 5.51.4 (GHSA-6jpm-p5cq-9q44) and the
@@ -3079,7 +3095,8 @@ engine is in this repository but not yet published to npm.
 - `@qntx/wallet-worker/node`: `createNodeWallet` runs the same kernel in `worker_threads`, with the test-only `createSoftwarePasskey`.
 - The kernel: BIP-39 (random with a backup quiz, import, export), passkey wallets (PRF output as BIP-39 entropy), BIP-32 and NIP-06 derivation, `walletId`, an XChaCha20-Poly1305 vault whose public headers are authenticated and record-kind agnostic (an unknown kind reports `corrupted` rather than silently dropping data), password and passkey factors with online rate limiting, sessions with idle and absolute limits, a statically composed Nostr module (derived keys, nsec, ncryptsec, generated, NIP-46 client; NIP-04, NIP-44 and batched NIP-59 unwrapping).
 
-[Unreleased]: https://github.com/qntx/wallet/compare/v0.15.0...HEAD
+[Unreleased]: https://github.com/qntx/wallet/compare/v0.16.0...HEAD
+[0.16.0]: https://github.com/qntx/wallet/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/qntx/wallet/compare/v0.14.1...v0.15.0
 [0.14.1]: https://github.com/qntx/wallet/compare/v0.14.0...v0.14.1
 [0.14.0]: https://github.com/qntx/wallet/compare/v0.13.0...v0.14.0
