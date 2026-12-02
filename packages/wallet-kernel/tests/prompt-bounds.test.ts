@@ -982,6 +982,18 @@ describe("a bounded prompt keeps every warning row", () => {
     );
   });
 
+  it("an oversize bounded prompt keeps the settler fee row in the lead", () => {
+    const intent = bigIntent({
+      settlerFees: [{ asset: "native", symbol: "ETH", ppm: 9500, recipient: "FEERCP" }],
+    });
+    const { prompt, oversize } = boundChainPrompt("en", intent, TIGHT);
+    expect(oversize).toBe(true);
+    const lines = prompt.description.split("\n");
+    expect(lines).toContain("0x fee: 95 bps of ETH to FEERCP");
+    /* The row is a lead row: it sits ahead of every detail row, before the closing count line. */
+    expect(lines.indexOf("0x fee: 95 bps of ETH to FEERCP")).toBeLessThan(lines.length - 1);
+  });
+
   it("lead rows alone over the line bound throw unsupported, whatever the intent's blind reason", () => {
     const warnings = Array.from({ length: TIGHT.lines }, () => ({
       kind: "stake-lockup" as const,

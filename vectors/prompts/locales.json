@@ -11171,6 +11171,462 @@
         },
         "title": "確認盲簽"
       }
+    },
+    {
+      "en": {
+        "codePoints": 349,
+        "description": "There may be other outflows\n0x fee: 50 bps of USDT to 0xc2D921DA88D3D5E718CF97aA9aFB5B35D821918C\n0x fee: 3 bps of USDT to 0xaD01C20d5886137e056775af56915de824c8fCe5\nNetwork: Ethereum\nSend 2.500178 USDT to 0xD2666EF1f105e504034cf87af517a121C59f46f4\nReceive at least 0.001478857587513491 ETH at 0x3F46f89B84049781AFD353dB4584ee4BAEC2ecbC\nMax fee 0 ETH",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "Confirm swap"
+      },
+      "es": {
+        "codePoints": 364,
+        "description": "Puede haber otras salidas\nComisión de 0x: 50 bps de USDT a 0xc2D921DA88D3D5E718CF97aA9aFB5B35D821918C\nComisión de 0x: 3 bps de USDT a 0xaD01C20d5886137e056775af56915de824c8fCe5\nRed: Ethereum\nEnviar 2.500178 USDT a 0xD2666EF1f105e504034cf87af517a121C59f46f4\nRecibir al menos 0.001478857587513491 ETH en 0x3F46f89B84049781AFD353dB4584ee4BAEC2ecbC\nComisión máx. 0 ETH",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "Confirmar intercambio"
+      },
+      "ja": {
+        "codePoints": 319,
+        "description": "他にも資産の流出がある可能性があります\n0x 手数料：USDT の 50 bps、0xc2D921DA88D3D5E718CF97aA9aFB5B35D821918C へ\n0x 手数料：USDT の 3 bps、0xaD01C20d5886137e056775af56915de824c8fCe5 へ\nネットワーク：Ethereum\n2.500178 USDT を 0xD2666EF1f105e504034cf87af517a121C59f46f4 に送金\n0x3F46f89B84049781AFD353dB4584ee4BAEC2ecbC で最低 0.001478857587513491 ETH を受け取る\n最大手数料 0 ETH",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "スワップの確認"
+      },
+      "ko": {
+        "codePoints": 316,
+        "description": "다른 유출이 있을 수 있습니다\n0x 수수료: USDT의 50bps, 0xc2D921DA88D3D5E718CF97aA9aFB5B35D821918C(으)로\n0x 수수료: USDT의 3bps, 0xaD01C20d5886137e056775af56915de824c8fCe5(으)로\n네트워크: Ethereum\n0xD2666EF1f105e504034cf87af517a121C59f46f4에 2.500178 USDT 전송\n0x3F46f89B84049781AFD353dB4584ee4BAEC2ecbC에서 최소 0.001478857587513491 ETH 수령\n최대 수수료 0 ETH",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "스왑 확인"
+      },
+      "source": "evm-zerox-fee.json#erc20 sell, sell-side integrator 5000ppm and 0x fee",
+      "zh-Hans": {
+        "codePoints": 305,
+        "description": "可能还有其他转出\n0x 手续费：USDT 的 50 bps，付至 0xc2D921DA88D3D5E718CF97aA9aFB5B35D821918C\n0x 手续费：USDT 的 3 bps，付至 0xaD01C20d5886137e056775af56915de824c8fCe5\n网络：Ethereum\n发送 2.500178 USDT 到 0xD2666EF1f105e504034cf87af517a121C59f46f4\n至少收到 0.001478857587513491 ETH，收款地址 0x3F46f89B84049781AFD353dB4584ee4BAEC2ecbC\n最高手续费 0 ETH",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "确认兑换"
+      },
+      "zh-Hant": {
+        "codePoints": 305,
+        "description": "可能還有其他轉出\n0x 手續費：USDT 的 50 bps，付至 0xc2D921DA88D3D5E718CF97aA9aFB5B35D821918C\n0x 手續費：USDT 的 3 bps，付至 0xaD01C20d5886137e056775af56915de824c8fCe5\n網路：Ethereum\n傳送 2.500178 USDT 到 0xD2666EF1f105e504034cf87af517a121C59f46f4\n至少收到 0.001478857587513491 ETH，收款位址 0x3F46f89B84049781AFD353dB4584ee4BAEC2ecbC\n最高手續費 0 ETH",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "確認兌換"
+      }
+    },
+    {
+      "en": {
+        "codePoints": 459,
+        "description": "There may be other outflows\n0x fee: 5 bps of ETH to 0xaD01C20d5886137e056775af56915de824c8fCe5\n0x fee: 95 bps of 0xA1313eb9f3A445606D9583bcAc3ebeB56a858279 to 0x5AaFc1f252d544f744d17a4E734afd6efC47edE4\nNetwork: Ethereum\nSend 1.14230746 ETH to 0xD2666EF1f105e504034cf87af517a121C59f46f4\nReceive at least 1519245208903653560774 base units of unverified token 0xA1313eb9f3A445606D9583bcAc3ebeB56a858279 at 0xBbF0fFaec66BA2716153cc8B7E82FE656Ef0110C\nMax fee 0 ETH",
+        "fits": {
+          "android": true,
+          "ios": false
+        },
+        "title": "Confirm swap"
+      },
+      "es": {
+        "codePoints": 480,
+        "description": "Puede haber otras salidas\nComisión de 0x: 5 bps de ETH a 0xaD01C20d5886137e056775af56915de824c8fCe5\nComisión de 0x: 95 bps de 0xA1313eb9f3A445606D9583bcAc3ebeB56a858279 a 0x5AaFc1f252d544f744d17a4E734afd6efC47edE4\nRed: Ethereum\nEnviar 1.14230746 ETH a 0xD2666EF1f105e504034cf87af517a121C59f46f4\nRecibir al menos 1519245208903653560774 unidades base de token no verificado 0xA1313eb9f3A445606D9583bcAc3ebeB56a858279 en 0xBbF0fFaec66BA2716153cc8B7E82FE656Ef0110C\nComisión máx. 0 ETH",
+        "fits": {
+          "android": true,
+          "ios": false
+        },
+        "title": "Confirmar intercambio"
+      },
+      "ja": {
+        "codePoints": 413,
+        "description": "他にも資産の流出がある可能性があります\n0x 手数料：ETH の 5 bps、0xaD01C20d5886137e056775af56915de824c8fCe5 へ\n0x 手数料：0xA1313eb9f3A445606D9583bcAc3ebeB56a858279 の 95 bps、0x5AaFc1f252d544f744d17a4E734afd6efC47edE4 へ\nネットワーク：Ethereum\n1.14230746 ETH を 0xD2666EF1f105e504034cf87af517a121C59f46f4 に送金\n0xBbF0fFaec66BA2716153cc8B7E82FE656Ef0110C で最低 未検証トークン 0xA1313eb9f3A445606D9583bcAc3ebeB56a858279 の 1519245208903653560774 基本単位 を受け取る\n最大手数料 0 ETH",
+        "fits": {
+          "android": true,
+          "ios": false
+        },
+        "title": "スワップの確認"
+      },
+      "ko": {
+        "codePoints": 413,
+        "description": "다른 유출이 있을 수 있습니다\n0x 수수료: ETH의 5bps, 0xaD01C20d5886137e056775af56915de824c8fCe5(으)로\n0x 수수료: 0xA1313eb9f3A445606D9583bcAc3ebeB56a858279의 95bps, 0x5AaFc1f252d544f744d17a4E734afd6efC47edE4(으)로\n네트워크: Ethereum\n0xD2666EF1f105e504034cf87af517a121C59f46f4에 1.14230746 ETH 전송\n0xBbF0fFaec66BA2716153cc8B7E82FE656Ef0110C에서 최소 검증되지 않은 토큰 0xA1313eb9f3A445606D9583bcAc3ebeB56a858279의 1519245208903653560774 기본 단위 수령\n최대 수수료 0 ETH",
+        "fits": {
+          "android": true,
+          "ios": false
+        },
+        "title": "스왑 확인"
+      },
+      "source": "evm-zerox-fee.json#native sell, sell-side 0x fee and buy-side integrator 9500ppm",
+      "zh-Hans": {
+        "codePoints": 397,
+        "description": "可能还有其他转出\n0x 手续费：ETH 的 5 bps，付至 0xaD01C20d5886137e056775af56915de824c8fCe5\n0x 手续费：0xA1313eb9f3A445606D9583bcAc3ebeB56a858279 的 95 bps，付至 0x5AaFc1f252d544f744d17a4E734afd6efC47edE4\n网络：Ethereum\n发送 1.14230746 ETH 到 0xD2666EF1f105e504034cf87af517a121C59f46f4\n至少收到 1519245208903653560774 个最小单位（未验证代币 0xA1313eb9f3A445606D9583bcAc3ebeB56a858279），收款地址 0xBbF0fFaec66BA2716153cc8B7E82FE656Ef0110C\n最高手续费 0 ETH",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "确认兑换"
+      },
+      "zh-Hant": {
+        "codePoints": 397,
+        "description": "可能還有其他轉出\n0x 手續費：ETH 的 5 bps，付至 0xaD01C20d5886137e056775af56915de824c8fCe5\n0x 手續費：0xA1313eb9f3A445606D9583bcAc3ebeB56a858279 的 95 bps，付至 0x5AaFc1f252d544f744d17a4E734afd6efC47edE4\n網路：Ethereum\n傳送 1.14230746 ETH 到 0xD2666EF1f105e504034cf87af517a121C59f46f4\n至少收到 1519245208903653560774 個最小單位（未驗證代幣 0xA1313eb9f3A445606D9583bcAc3ebeB56a858279），收款位址 0xBbF0fFaec66BA2716153cc8B7E82FE656Ef0110C\n最高手續費 0 ETH",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "確認兌換"
+      }
+    },
+    {
+      "en": {
+        "codePoints": 367,
+        "description": "There may be other outflows\n0x fee: 85 bps of ETH to 0x7d8Eb200C45c273E3bEf1bC55C09f76805158e96\nNetwork: Ethereum\nSend 40418974575582327359932559 base units of unverified token 0x660ef3737cA6Bf60A192b6561b1d246a98Fbe587 to 0xD2666EF1f105e504034cf87af517a121C59f46f4\nReceive at least 0.007081403732013695 ETH at 0xc5dA97B7d2573404914c054B81254C17f398826a\nMax fee 0 ETH",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "Confirm swap"
+      },
+      "es": {
+        "codePoints": 381,
+        "description": "Puede haber otras salidas\nComisión de 0x: 85 bps de ETH a 0x7d8Eb200C45c273E3bEf1bC55C09f76805158e96\nRed: Ethereum\nEnviar 40418974575582327359932559 unidades base de token no verificado 0x660ef3737cA6Bf60A192b6561b1d246a98Fbe587 a 0xD2666EF1f105e504034cf87af517a121C59f46f4\nRecibir al menos 0.007081403732013695 ETH en 0xc5dA97B7d2573404914c054B81254C17f398826a\nComisión máx. 0 ETH",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "Confirmar intercambio"
+      },
+      "ja": {
+        "codePoints": 324,
+        "description": "他にも資産の流出がある可能性があります\n0x 手数料：ETH の 85 bps、0x7d8Eb200C45c273E3bEf1bC55C09f76805158e96 へ\nネットワーク：Ethereum\n未検証トークン 0x660ef3737cA6Bf60A192b6561b1d246a98Fbe587 の 40418974575582327359932559 基本単位 を 0xD2666EF1f105e504034cf87af517a121C59f46f4 に送金\n0xc5dA97B7d2573404914c054B81254C17f398826a で最低 0.007081403732013695 ETH を受け取る\n最大手数料 0 ETH",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "スワップの確認"
+      },
+      "ko": {
+        "codePoints": 322,
+        "description": "다른 유출이 있을 수 있습니다\n0x 수수료: ETH의 85bps, 0x7d8Eb200C45c273E3bEf1bC55C09f76805158e96(으)로\n네트워크: Ethereum\n0xD2666EF1f105e504034cf87af517a121C59f46f4에 검증되지 않은 토큰 0x660ef3737cA6Bf60A192b6561b1d246a98Fbe587의 40418974575582327359932559 기본 단위 전송\n0xc5dA97B7d2573404914c054B81254C17f398826a에서 최소 0.007081403732013695 ETH 수령\n최대 수수료 0 ETH",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "스왑 확인"
+      },
+      "source": "evm-zerox-fee.json#erc20 sell, native buy-side integrator 8500ppm",
+      "zh-Hans": {
+        "codePoints": 307,
+        "description": "可能还有其他转出\n0x 手续费：ETH 的 85 bps，付至 0x7d8Eb200C45c273E3bEf1bC55C09f76805158e96\n网络：Ethereum\n发送 40418974575582327359932559 个最小单位（未验证代币 0x660ef3737cA6Bf60A192b6561b1d246a98Fbe587） 到 0xD2666EF1f105e504034cf87af517a121C59f46f4\n至少收到 0.007081403732013695 ETH，收款地址 0xc5dA97B7d2573404914c054B81254C17f398826a\n最高手续费 0 ETH",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "确认兑换"
+      },
+      "zh-Hant": {
+        "codePoints": 307,
+        "description": "可能還有其他轉出\n0x 手續費：ETH 的 85 bps，付至 0x7d8Eb200C45c273E3bEf1bC55C09f76805158e96\n網路：Ethereum\n傳送 40418974575582327359932559 個最小單位（未驗證代幣 0x660ef3737cA6Bf60A192b6561b1d246a98Fbe587） 到 0xD2666EF1f105e504034cf87af517a121C59f46f4\n至少收到 0.007081403732013695 ETH，收款位址 0xc5dA97B7d2573404914c054B81254C17f398826a\n最高手續費 0 ETH",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "確認兌換"
+      }
+    },
+    {
+      "en": {
+        "codePoints": 344,
+        "description": "There may be other outflows\n0x fee: 50 bps of USDC to 0xc2D921DA88D3D5E718CF97aA9aFB5B35D821918C\n0x fee: 3 bps of USDC to 0xaD01C20d5886137e056775af56915de824c8fCe5\nNetwork: Ethereum\nSend 475 USDC to 0xD2666EF1f105e504034cf87af517a121C59f46f4\nReceive at least 0.281186851895506073 ETH at 0xedE0DF61313246a214A90707014cE77C36AC252d\nMax fee 0 ETH",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "Confirm swap"
+      },
+      "es": {
+        "codePoints": 359,
+        "description": "Puede haber otras salidas\nComisión de 0x: 50 bps de USDC a 0xc2D921DA88D3D5E718CF97aA9aFB5B35D821918C\nComisión de 0x: 3 bps de USDC a 0xaD01C20d5886137e056775af56915de824c8fCe5\nRed: Ethereum\nEnviar 475 USDC a 0xD2666EF1f105e504034cf87af517a121C59f46f4\nRecibir al menos 0.281186851895506073 ETH en 0xedE0DF61313246a214A90707014cE77C36AC252d\nComisión máx. 0 ETH",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "Confirmar intercambio"
+      },
+      "ja": {
+        "codePoints": 314,
+        "description": "他にも資産の流出がある可能性があります\n0x 手数料：USDC の 50 bps、0xc2D921DA88D3D5E718CF97aA9aFB5B35D821918C へ\n0x 手数料：USDC の 3 bps、0xaD01C20d5886137e056775af56915de824c8fCe5 へ\nネットワーク：Ethereum\n475 USDC を 0xD2666EF1f105e504034cf87af517a121C59f46f4 に送金\n0xedE0DF61313246a214A90707014cE77C36AC252d で最低 0.281186851895506073 ETH を受け取る\n最大手数料 0 ETH",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "スワップの確認"
+      },
+      "ko": {
+        "codePoints": 311,
+        "description": "다른 유출이 있을 수 있습니다\n0x 수수료: USDC의 50bps, 0xc2D921DA88D3D5E718CF97aA9aFB5B35D821918C(으)로\n0x 수수료: USDC의 3bps, 0xaD01C20d5886137e056775af56915de824c8fCe5(으)로\n네트워크: Ethereum\n0xD2666EF1f105e504034cf87af517a121C59f46f4에 475 USDC 전송\n0xedE0DF61313246a214A90707014cE77C36AC252d에서 최소 0.281186851895506073 ETH 수령\n최대 수수료 0 ETH",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "스왑 확인"
+      },
+      "source": "evm-zerox-fee.json#SELECT route, sell-side fees outside SELECT",
+      "zh-Hans": {
+        "codePoints": 300,
+        "description": "可能还有其他转出\n0x 手续费：USDC 的 50 bps，付至 0xc2D921DA88D3D5E718CF97aA9aFB5B35D821918C\n0x 手续费：USDC 的 3 bps，付至 0xaD01C20d5886137e056775af56915de824c8fCe5\n网络：Ethereum\n发送 475 USDC 到 0xD2666EF1f105e504034cf87af517a121C59f46f4\n至少收到 0.281186851895506073 ETH，收款地址 0xedE0DF61313246a214A90707014cE77C36AC252d\n最高手续费 0 ETH",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "确认兑换"
+      },
+      "zh-Hant": {
+        "codePoints": 300,
+        "description": "可能還有其他轉出\n0x 手續費：USDC 的 50 bps，付至 0xc2D921DA88D3D5E718CF97aA9aFB5B35D821918C\n0x 手續費：USDC 的 3 bps，付至 0xaD01C20d5886137e056775af56915de824c8fCe5\n網路：Ethereum\n傳送 475 USDC 到 0xD2666EF1f105e504034cf87af517a121C59f46f4\n至少收到 0.281186851895506073 ETH，收款位址 0xedE0DF61313246a214A90707014cE77C36AC252d\n最高手續費 0 ETH",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "確認兌換"
+      }
+    },
+    {
+      "en": {
+        "codePoints": 349,
+        "description": "There may be other outflows\n0x fee: 50 bps of ETH to 0xd74f4a16e1070873aDaF71063762Fb0C59f797aF\n0x fee: 15 bps of USDC to 0xaD01C20d5886137e056775af56915de824c8fCe5\nNetwork: Ethereum\nSend 0.003805353636228485 ETH to 0xD2666EF1f105e504034cf87af517a121C59f46f4\nReceive at least 6.228268 USDC at 0x2Bf82158B9CBc27C82Da20Ba6De2f76bC371fb5E\nMax fee 0 ETH",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "Confirm swap"
+      },
+      "es": {
+        "codePoints": 364,
+        "description": "Puede haber otras salidas\nComisión de 0x: 50 bps de ETH a 0xd74f4a16e1070873aDaF71063762Fb0C59f797aF\nComisión de 0x: 15 bps de USDC a 0xaD01C20d5886137e056775af56915de824c8fCe5\nRed: Ethereum\nEnviar 0.003805353636228485 ETH a 0xD2666EF1f105e504034cf87af517a121C59f46f4\nRecibir al menos 6.228268 USDC en 0x2Bf82158B9CBc27C82Da20Ba6De2f76bC371fb5E\nComisión máx. 0 ETH",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "Confirmar intercambio"
+      },
+      "ja": {
+        "codePoints": 319,
+        "description": "他にも資産の流出がある可能性があります\n0x 手数料：ETH の 50 bps、0xd74f4a16e1070873aDaF71063762Fb0C59f797aF へ\n0x 手数料：USDC の 15 bps、0xaD01C20d5886137e056775af56915de824c8fCe5 へ\nネットワーク：Ethereum\n0.003805353636228485 ETH を 0xD2666EF1f105e504034cf87af517a121C59f46f4 に送金\n0x2Bf82158B9CBc27C82Da20Ba6De2f76bC371fb5E で最低 6.228268 USDC を受け取る\n最大手数料 0 ETH",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "スワップの確認"
+      },
+      "ko": {
+        "codePoints": 316,
+        "description": "다른 유출이 있을 수 있습니다\n0x 수수료: ETH의 50bps, 0xd74f4a16e1070873aDaF71063762Fb0C59f797aF(으)로\n0x 수수료: USDC의 15bps, 0xaD01C20d5886137e056775af56915de824c8fCe5(으)로\n네트워크: Ethereum\n0xD2666EF1f105e504034cf87af517a121C59f46f4에 0.003805353636228485 ETH 전송\n0x2Bf82158B9CBc27C82Da20Ba6De2f76bC371fb5E에서 최소 6.228268 USDC 수령\n최대 수수료 0 ETH",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "스왑 확인"
+      },
+      "source": "evm-zerox-fee.json#native sell-side integrator and buy-side 0x fee",
+      "zh-Hans": {
+        "codePoints": 305,
+        "description": "可能还有其他转出\n0x 手续费：ETH 的 50 bps，付至 0xd74f4a16e1070873aDaF71063762Fb0C59f797aF\n0x 手续费：USDC 的 15 bps，付至 0xaD01C20d5886137e056775af56915de824c8fCe5\n网络：Ethereum\n发送 0.003805353636228485 ETH 到 0xD2666EF1f105e504034cf87af517a121C59f46f4\n至少收到 6.228268 USDC，收款地址 0x2Bf82158B9CBc27C82Da20Ba6De2f76bC371fb5E\n最高手续费 0 ETH",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "确认兑换"
+      },
+      "zh-Hant": {
+        "codePoints": 305,
+        "description": "可能還有其他轉出\n0x 手續費：ETH 的 50 bps，付至 0xd74f4a16e1070873aDaF71063762Fb0C59f797aF\n0x 手續費：USDC 的 15 bps，付至 0xaD01C20d5886137e056775af56915de824c8fCe5\n網路：Ethereum\n傳送 0.003805353636228485 ETH 到 0xD2666EF1f105e504034cf87af517a121C59f46f4\n至少收到 6.228268 USDC，收款位址 0x2Bf82158B9CBc27C82Da20Ba6De2f76bC371fb5E\n最高手續費 0 ETH",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "確認兌換"
+      }
+    },
+    {
+      "en": {
+        "codePoints": 472,
+        "description": "There may be other outflows\n0x fee: 25 bps of 0xf939E0A03FB07F59A73314E73794Be0E57ac1b4E to 0xaD01C20d5886137e056775af56915de824c8fCe5\nNetwork: Ethereum\nSend 107000000000000000000 base units of unverified token 0x9Cf12ccd6020b6888e4D4C4e4c7AcA33c1eB91f8 to 0xD2666EF1f105e504034cf87af517a121C59f46f4\nReceive at least 105243787063585820559 base units of unverified token 0xf939E0A03FB07F59A73314E73794Be0E57ac1b4E at 0x0cd7E1660D63a6aEbDA782a2Eb7f2875716aC3E8\nMax fee 0 ETH",
+        "fits": {
+          "android": true,
+          "ios": false
+        },
+        "title": "Confirm swap"
+      },
+      "es": {
+        "codePoints": 492,
+        "description": "Puede haber otras salidas\nComisión de 0x: 25 bps de 0xf939E0A03FB07F59A73314E73794Be0E57ac1b4E a 0xaD01C20d5886137e056775af56915de824c8fCe5\nRed: Ethereum\nEnviar 107000000000000000000 unidades base de token no verificado 0x9Cf12ccd6020b6888e4D4C4e4c7AcA33c1eB91f8 a 0xD2666EF1f105e504034cf87af517a121C59f46f4\nRecibir al menos 105243787063585820559 unidades base de token no verificado 0xf939E0A03FB07F59A73314E73794Be0E57ac1b4E en 0x0cd7E1660D63a6aEbDA782a2Eb7f2875716aC3E8\nComisión máx. 0 ETH",
+        "fits": {
+          "android": true,
+          "ios": false
+        },
+        "title": "Confirmar intercambio"
+      },
+      "ja": {
+        "codePoints": 413,
+        "description": "他にも資産の流出がある可能性があります\n0x 手数料：0xf939E0A03FB07F59A73314E73794Be0E57ac1b4E の 25 bps、0xaD01C20d5886137e056775af56915de824c8fCe5 へ\nネットワーク：Ethereum\n未検証トークン 0x9Cf12ccd6020b6888e4D4C4e4c7AcA33c1eB91f8 の 107000000000000000000 基本単位 を 0xD2666EF1f105e504034cf87af517a121C59f46f4 に送金\n0x0cd7E1660D63a6aEbDA782a2Eb7f2875716aC3E8 で最低 未検証トークン 0xf939E0A03FB07F59A73314E73794Be0E57ac1b4E の 105243787063585820559 基本単位 を受け取る\n最大手数料 0 ETH",
+        "fits": {
+          "android": true,
+          "ios": false
+        },
+        "title": "スワップの確認"
+      },
+      "ko": {
+        "codePoints": 414,
+        "description": "다른 유출이 있을 수 있습니다\n0x 수수료: 0xf939E0A03FB07F59A73314E73794Be0E57ac1b4E의 25bps, 0xaD01C20d5886137e056775af56915de824c8fCe5(으)로\n네트워크: Ethereum\n0xD2666EF1f105e504034cf87af517a121C59f46f4에 검증되지 않은 토큰 0x9Cf12ccd6020b6888e4D4C4e4c7AcA33c1eB91f8의 107000000000000000000 기본 단위 전송\n0x0cd7E1660D63a6aEbDA782a2Eb7f2875716aC3E8에서 최소 검증되지 않은 토큰 0xf939E0A03FB07F59A73314E73794Be0E57ac1b4E의 105243787063585820559 기본 단위 수령\n최대 수수료 0 ETH",
+        "fits": {
+          "android": true,
+          "ios": false
+        },
+        "title": "스왑 확인"
+      },
+      "source": "evm-zerox-fee.json#0x fee only",
+      "zh-Hans": {
+        "codePoints": 394,
+        "description": "可能还有其他转出\n0x 手续费：0xf939E0A03FB07F59A73314E73794Be0E57ac1b4E 的 25 bps，付至 0xaD01C20d5886137e056775af56915de824c8fCe5\n网络：Ethereum\n发送 107000000000000000000 个最小单位（未验证代币 0x9Cf12ccd6020b6888e4D4C4e4c7AcA33c1eB91f8） 到 0xD2666EF1f105e504034cf87af517a121C59f46f4\n至少收到 105243787063585820559 个最小单位（未验证代币 0xf939E0A03FB07F59A73314E73794Be0E57ac1b4E），收款地址 0x0cd7E1660D63a6aEbDA782a2Eb7f2875716aC3E8\n最高手续费 0 ETH",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "确认兑换"
+      },
+      "zh-Hant": {
+        "codePoints": 394,
+        "description": "可能還有其他轉出\n0x 手續費：0xf939E0A03FB07F59A73314E73794Be0E57ac1b4E 的 25 bps，付至 0xaD01C20d5886137e056775af56915de824c8fCe5\n網路：Ethereum\n傳送 107000000000000000000 個最小單位（未驗證代幣 0x9Cf12ccd6020b6888e4D4C4e4c7AcA33c1eB91f8） 到 0xD2666EF1f105e504034cf87af517a121C59f46f4\n至少收到 105243787063585820559 個最小單位（未驗證代幣 0xf939E0A03FB07F59A73314E73794Be0E57ac1b4E），收款位址 0x0cd7E1660D63a6aEbDA782a2Eb7f2875716aC3E8\n最高手續費 0 ETH",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "確認兌換"
+      }
+    },
+    {
+      "en": {
+        "codePoints": 371,
+        "description": "There may be other outflows\nNetwork: Ethereum\nSend 507258862398666372675326 base units of unverified token 0x57e114B691Db790C35207b2e685D4A43181e6061 to 0xD2666EF1f105e504034cf87af517a121C59f46f4\nReceive at least 498417488168583577678942 base units of unverified token 0x8bE3460A480c80728a8C4D7a5D5303c85ba7B3b9 at 0x5b11f988f1B78D991a328Fc60dCe76f726dDF5E9\nMax fee 0 ETH",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "Confirm swap"
+      },
+      "es": {
+        "codePoints": 384,
+        "description": "Puede haber otras salidas\nRed: Ethereum\nEnviar 507258862398666372675326 unidades base de token no verificado 0x57e114B691Db790C35207b2e685D4A43181e6061 a 0xD2666EF1f105e504034cf87af517a121C59f46f4\nRecibir al menos 498417488168583577678942 unidades base de token no verificado 0x8bE3460A480c80728a8C4D7a5D5303c85ba7B3b9 en 0x5b11f988f1B78D991a328Fc60dCe76f726dDF5E9\nComisión máx. 0 ETH",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "Confirmar intercambio"
+      },
+      "ja": {
+        "codePoints": 315,
+        "description": "他にも資産の流出がある可能性があります\nネットワーク：Ethereum\n未検証トークン 0x57e114B691Db790C35207b2e685D4A43181e6061 の 507258862398666372675326 基本単位 を 0xD2666EF1f105e504034cf87af517a121C59f46f4 に送金\n0x5b11f988f1B78D991a328Fc60dCe76f726dDF5E9 で最低 未検証トークン 0x8bE3460A480c80728a8C4D7a5D5303c85ba7B3b9 の 498417488168583577678942 基本単位 を受け取る\n最大手数料 0 ETH",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "スワップの確認"
+      },
+      "ko": {
+        "codePoints": 314,
+        "description": "다른 유출이 있을 수 있습니다\n네트워크: Ethereum\n0xD2666EF1f105e504034cf87af517a121C59f46f4에 검증되지 않은 토큰 0x57e114B691Db790C35207b2e685D4A43181e6061의 507258862398666372675326 기본 단위 전송\n0x5b11f988f1B78D991a328Fc60dCe76f726dDF5E9에서 최소 검증되지 않은 토큰 0x8bE3460A480c80728a8C4D7a5D5303c85ba7B3b9의 498417488168583577678942 기본 단위 수령\n최대 수수료 0 ETH",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "스왑 확인"
+      },
+      "source": "evm-zerox-fee.json#no payout",
+      "zh-Hans": {
+        "codePoints": 295,
+        "description": "可能还有其他转出\n网络：Ethereum\n发送 507258862398666372675326 个最小单位（未验证代币 0x57e114B691Db790C35207b2e685D4A43181e6061） 到 0xD2666EF1f105e504034cf87af517a121C59f46f4\n至少收到 498417488168583577678942 个最小单位（未验证代币 0x8bE3460A480c80728a8C4D7a5D5303c85ba7B3b9），收款地址 0x5b11f988f1B78D991a328Fc60dCe76f726dDF5E9\n最高手续费 0 ETH",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "确认兑换"
+      },
+      "zh-Hant": {
+        "codePoints": 295,
+        "description": "可能還有其他轉出\n網路：Ethereum\n傳送 507258862398666372675326 個最小單位（未驗證代幣 0x57e114B691Db790C35207b2e685D4A43181e6061） 到 0xD2666EF1f105e504034cf87af517a121C59f46f4\n至少收到 498417488168583577678942 個最小單位（未驗證代幣 0x8bE3460A480c80728a8C4D7a5D5303c85ba7B3b9），收款位址 0x5b11f988f1B78D991a328Fc60dCe76f726dDF5E9\n最高手續費 0 ETH",
+        "fits": {
+          "android": true,
+          "ios": true
+        },
+        "title": "確認兌換"
+      }
+    },
+    {
+      "en": {
+        "codePoints": 799,
+        "description": "There may be other outflows\n0x fee: 7.5 bps of 0x55d398326f99059fF775485246999027B3197955 to 0xEa416BaBf0668e6012fc241a79B05769CF71D956\n0x fee: 5 bps of 0x55d398326f99059fF775485246999027B3197955 to 0xaBc9cA52EA9f4F3D35503F6Af60ca9a97a42905d\n0x fee: 37.5 bps of 0x55d398326f99059fF775485246999027B3197955 to 0x163dC2b4a8fE274f9A34d79FE79Ea8616EB74b6F\n0x fee: 15 bps of 0x55d398326f99059fF775485246999027B3197955 to 0xaD01C20d5886137e056775af56915de824c8fCe5\nNetwork: BNB Smart Chain\nSend 1000000000000000000 base units of unverified token 0x55d398326f99059fF775485246999027B3197955 to 0xd52E8e422A352ac1AfDC2bd6EC533D41B20ACB7b\nReceive at least 34162765763148570983 base units of unverified token 0x848e2b1cB00DC439a15b03B8C3194e7D08917777 at 0x050e463a3027449BE1Ba7457D49D3e20BfF1E728\nMax fee 0 BNB",
+        "fits": {
+          "android": false,
+          "ios": false
+        },
+        "title": "Confirm swap"
+      },
+      "es": {
+        "codePoints": 840,
+        "description": "Puede haber otras salidas\nComisión de 0x: 7.5 bps de 0x55d398326f99059fF775485246999027B3197955 a 0xEa416BaBf0668e6012fc241a79B05769CF71D956\nComisión de 0x: 5 bps de 0x55d398326f99059fF775485246999027B3197955 a 0xaBc9cA52EA9f4F3D35503F6Af60ca9a97a42905d\nComisión de 0x: 37.5 bps de 0x55d398326f99059fF775485246999027B3197955 a 0x163dC2b4a8fE274f9A34d79FE79Ea8616EB74b6F\nComisión de 0x: 15 bps de 0x55d398326f99059fF775485246999027B3197955 a 0xaD01C20d5886137e056775af56915de824c8fCe5\nRed: BNB Smart Chain\nEnviar 1000000000000000000 unidades base de token no verificado 0x55d398326f99059fF775485246999027B3197955 a 0xd52E8e422A352ac1AfDC2bd6EC533D41B20ACB7b\nRecibir al menos 34162765763148570983 unidades base de token no verificado 0x848e2b1cB00DC439a15b03B8C3194e7D08917777 en 0x050e463a3027449BE1Ba7457D49D3e20BfF1E728\nComisión máx. 0 BNB",
+        "fits": {
+          "android": false,
+          "ios": false
+        },
+        "title": "Confirmar intercambio"
+      },
+      "ja": {
+        "codePoints": 731,
+        "description": "他にも資産の流出がある可能性があります\n0x 手数料：0x55d398326f99059fF775485246999027B3197955 の 7.5 bps、0xEa416BaBf0668e6012fc241a79B05769CF71D956 へ\n0x 手数料：0x55d398326f99059fF775485246999027B3197955 の 5 bps、0xaBc9cA52EA9f4F3D35503F6Af60ca9a97a42905d へ\n0x 手数料：0x55d398326f99059fF775485246999027B3197955 の 37.5 bps、0x163dC2b4a8fE274f9A34d79FE79Ea8616EB74b6F へ\n0x 手数料：0x55d398326f99059fF775485246999027B3197955 の 15 bps、0xaD01C20d5886137e056775af56915de824c8fCe5 へ\nネットワーク：BNB Smart Chain\n未検証トークン 0x55d398326f99059fF775485246999027B3197955 の 1000000000000000000 基本単位 を 0xd52E8e422A352ac1AfDC2bd6EC533D41B20ACB7b に送金\n0x050e463a3027449BE1Ba7457D49D3e20BfF1E728 で最低 未検証トークン 0x848e2b1cB00DC439a15b03B8C3194e7D08917777 の 34162765763148570983 基本単位 を受け取る\n最大手数料 0 BNB",
+        "fits": {
+          "android": false,
+          "ios": false
+        },
+        "title": "スワップの確認"
+      },
+      "ko": {
+        "codePoints": 738,
+        "description": "다른 유출이 있을 수 있습니다\n0x 수수료: 0x55d398326f99059fF775485246999027B3197955의 7.5bps, 0xEa416BaBf0668e6012fc241a79B05769CF71D956(으)로\n0x 수수료: 0x55d398326f99059fF775485246999027B3197955의 5bps, 0xaBc9cA52EA9f4F3D35503F6Af60ca9a97a42905d(으)로\n0x 수수료: 0x55d398326f99059fF775485246999027B3197955의 37.5bps, 0x163dC2b4a8fE274f9A34d79FE79Ea8616EB74b6F(으)로\n0x 수수료: 0x55d398326f99059fF775485246999027B3197955의 15bps, 0xaD01C20d5886137e056775af56915de824c8fCe5(으)로\n네트워크: BNB Smart Chain\n0xd52E8e422A352ac1AfDC2bd6EC533D41B20ACB7b에 검증되지 않은 토큰 0x55d398326f99059fF775485246999027B3197955의 1000000000000000000 기본 단위 전송\n0x050e463a3027449BE1Ba7457D49D3e20BfF1E728에서 최소 검증되지 않은 토큰 0x848e2b1cB00DC439a15b03B8C3194e7D08917777의 34162765763148570983 기본 단위 수령\n최대 수수료 0 BNB",
+        "fits": {
+          "android": false,
+          "ios": false
+        },
+        "title": "스왑 확인"
+      },
+      "source": "evm-zerox-fee.json#bsc three integrator fees 750/500/3750ppm",
+      "zh-Hans": {
+        "codePoints": 715,
+        "description": "可能还有其他转出\n0x 手续费：0x55d398326f99059fF775485246999027B3197955 的 7.5 bps，付至 0xEa416BaBf0668e6012fc241a79B05769CF71D956\n0x 手续费：0x55d398326f99059fF775485246999027B3197955 的 5 bps，付至 0xaBc9cA52EA9f4F3D35503F6Af60ca9a97a42905d\n0x 手续费：0x55d398326f99059fF775485246999027B3197955 的 37.5 bps，付至 0x163dC2b4a8fE274f9A34d79FE79Ea8616EB74b6F\n0x 手续费：0x55d398326f99059fF775485246999027B3197955 的 15 bps，付至 0xaD01C20d5886137e056775af56915de824c8fCe5\n网络：BNB Smart Chain\n发送 1000000000000000000 个最小单位（未验证代币 0x55d398326f99059fF775485246999027B3197955） 到 0xd52E8e422A352ac1AfDC2bd6EC533D41B20ACB7b\n至少收到 34162765763148570983 个最小单位（未验证代币 0x848e2b1cB00DC439a15b03B8C3194e7D08917777），收款地址 0x050e463a3027449BE1Ba7457D49D3e20BfF1E728\n最高手续费 0 BNB",
+        "fits": {
+          "android": false,
+          "ios": false
+        },
+        "title": "确认兑换"
+      },
+      "zh-Hant": {
+        "codePoints": 715,
+        "description": "可能還有其他轉出\n0x 手續費：0x55d398326f99059fF775485246999027B3197955 的 7.5 bps，付至 0xEa416BaBf0668e6012fc241a79B05769CF71D956\n0x 手續費：0x55d398326f99059fF775485246999027B3197955 的 5 bps，付至 0xaBc9cA52EA9f4F3D35503F6Af60ca9a97a42905d\n0x 手續費：0x55d398326f99059fF775485246999027B3197955 的 37.5 bps，付至 0x163dC2b4a8fE274f9A34d79FE79Ea8616EB74b6F\n0x 手續費：0x55d398326f99059fF775485246999027B3197955 的 15 bps，付至 0xaD01C20d5886137e056775af56915de824c8fCe5\n網路：BNB Smart Chain\n傳送 1000000000000000000 個最小單位（未驗證代幣 0x55d398326f99059fF775485246999027B3197955） 到 0xd52E8e422A352ac1AfDC2bd6EC533D41B20ACB7b\n至少收到 34162765763148570983 個最小單位（未驗證代幣 0x848e2b1cB00DC439a15b03B8C3194e7D08917777），收款位址 0x050e463a3027449BE1Ba7457D49D3e20BfF1E728\n最高手續費 0 BNB",
+        "fits": {
+          "android": false,
+          "ios": false
+        },
+        "title": "確認兌換"
+      }
     }
   ],
   "fixed": {
@@ -14620,6 +15076,11 @@
       },
       {
         "args": 0,
+        "key": "chain.settlerFee",
+        "text": "0x fee: ⟦sf.bps⟧ bps of ⟦sf.asset⟧ to ⟦sf.recipient⟧"
+      },
+      {
+        "args": 0,
         "key": "chain.receiveMinTokenAccount",
         "text": "Receive at least ⟦rmt.amount⟧ base units of the token in account ⟦rmt.tokenAccount⟧"
       },
@@ -16354,6 +16815,11 @@
         "args": 0,
         "key": "chain.platformFee",
         "text": "Comisión de plataforma de Jupiter: 7318 bps a cuenta de token ⟦pf.account⟧"
+      },
+      {
+        "args": 0,
+        "key": "chain.settlerFee",
+        "text": "Comisión de 0x: ⟦sf.bps⟧ bps de ⟦sf.asset⟧ a ⟦sf.recipient⟧"
       },
       {
         "args": 0,
@@ -18094,6 +18560,11 @@
       },
       {
         "args": 0,
+        "key": "chain.settlerFee",
+        "text": "0x 手数料：⟦sf.asset⟧ の ⟦sf.bps⟧ bps、⟦sf.recipient⟧ へ"
+      },
+      {
+        "args": 0,
         "key": "chain.receiveMinTokenAccount",
         "text": "アカウント ⟦rmt.tokenAccount⟧ のトークンを最低 ⟦rmt.amount⟧ 基本単位受け取る"
       },
@@ -19828,6 +20299,11 @@
         "args": 0,
         "key": "chain.platformFee",
         "text": "Jupiter 플랫폼 수수료: 7318bps, 토큰 계정 ⟦pf.account⟧(으)로"
+      },
+      {
+        "args": 0,
+        "key": "chain.settlerFee",
+        "text": "0x 수수료: ⟦sf.asset⟧의 ⟦sf.bps⟧bps, ⟦sf.recipient⟧(으)로"
       },
       {
         "args": 0,
@@ -21568,6 +22044,11 @@
       },
       {
         "args": 0,
+        "key": "chain.settlerFee",
+        "text": "0x 手续费：⟦sf.asset⟧ 的 ⟦sf.bps⟧ bps，付至 ⟦sf.recipient⟧"
+      },
+      {
+        "args": 0,
         "key": "chain.receiveMinTokenAccount",
         "text": "至少收到 ⟦rmt.amount⟧ 个代币账户 ⟦rmt.tokenAccount⟧ 所持代币的基本单位"
       },
@@ -23302,6 +23783,11 @@
         "args": 0,
         "key": "chain.platformFee",
         "text": "Jupiter 平台費 7318 bps，付至代幣帳戶 ⟦pf.account⟧"
+      },
+      {
+        "args": 0,
+        "key": "chain.settlerFee",
+        "text": "0x 手續費：⟦sf.asset⟧ 的 ⟦sf.bps⟧ bps，付至 ⟦sf.recipient⟧"
       },
       {
         "args": 0,

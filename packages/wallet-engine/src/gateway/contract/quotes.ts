@@ -22,21 +22,44 @@ const U64_MAX = 2n ** 64n - 1n;
 const positiveAmount = (max: bigint) =>
   z.string().check(z.refine((value) => /^[1-9][0-9]*$/.test(value) && BigInt(value) <= max));
 
+/**
+ * The hard cap on a 0x integrator fee in basis points — the smaller of 0x's documented default
+ * `swapFeeBps` limit ("For security, this field has a default limit of 1000 Bps",
+ * https://docs.0x.org/api-reference/evm-ap-is/swap/allowanceholder-getquote) and
+ * `MAX_JUPITER_FEE_BPS`.
+ */
+export const MAX_ZEROX_FEE_BPS = 1000;
+
 /** The `swapQuote` request: which exact-in sell on which chain, for which taker, at what slippage. */
-export const swapQuoteRequest = z.object({
-  /** `eip155:<n>` — the only namespace a 0x swap supports. */
-  network: caip2.check(z.regex(/^eip155:[0-9]+$/)),
-  /** The token sold — an ERC-20 address, or `0xEeeee…` for native. */
-  sellToken: evmAddress,
-  /** The token bought — an ERC-20 address, or `0xEeeee…` for native. */
-  buyToken: evmAddress,
-  /** Exact base-unit sell amount, a positive uint256 as decimal. */
-  sellAmount: positiveAmount(UINT256_MAX),
-  /** The address the settlement contract pays out for. */
-  taker: evmAddress,
-  /** Worst-case slippage in basis points, 1–5000 (a query string, coerced). */
-  slippageBps: z.coerce.number().check(z.int(), z.minimum(1), z.maximum(5000)),
-});
+export const swapQuoteRequest = z
+  .object({
+    /** `eip155:<n>` — the only namespace a 0x swap supports. */
+    network: caip2.check(z.regex(/^eip155:[0-9]+$/)),
+    /** The token sold — an ERC-20 address, or `0xEeeee…` for native. */
+    sellToken: evmAddress,
+    /** The token bought — an ERC-20 address, or `0xEeeee…` for native. */
+    buyToken: evmAddress,
+    /** Exact base-unit sell amount, a positive uint256 as decimal. */
+    sellAmount: positiveAmount(UINT256_MAX),
+    /** The address the settlement contract pays out for. */
+    taker: evmAddress,
+    /** Worst-case slippage in basis points, 1–5000 (a query string, coerced). */
+    slippageBps: z.coerce.number().check(z.int(), z.minimum(1), z.maximum(5000)),
+    /**
+     * The integrator fee in basis points, 1–1000 (a query string, coerced) — requires
+     * `swapFeeRecipient`; the engine binds both into the transaction it signs.
+     */
+    swapFeeBps: z.optional(
+      z.coerce.number().check(z.int(), z.minimum(1), z.maximum(MAX_ZEROX_FEE_BPS)),
+    ),
+    /** The address the integrator fee is paid to — required iff `swapFeeBps` is set. */
+    swapFeeRecipient: z.optional(evmAddress),
+  })
+  .check(
+    z.refine((q) => (q.swapFeeBps === undefined) === (q.swapFeeRecipient === undefined), {
+      error: "swapFeeBps and swapFeeRecipient come together",
+    }),
+  );
 
 const fee = z.object({
   /** The token the fee is charged in (sell or buy token). */
@@ -84,8 +107,8 @@ export type SwapQuoteResponse = z.infer<typeof swapQuoteResponse>;
 const base58 = z.string().check(z.regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/));
 
 /**
- * The hard cap on a Jupiter platform fee in basis points — the same ceiling the gateway applies to
- * its 0x `swapFeeBps`.
+ * The hard cap on a Jupiter platform fee in basis points — the same ceiling `MAX_ZEROX_FEE_BPS`
+ * applies to a 0x integrator fee.
  */
 export const MAX_JUPITER_FEE_BPS = 1000;
 

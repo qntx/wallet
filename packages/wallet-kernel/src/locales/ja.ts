@@ -225,6 +225,7 @@ export const ja: PromptTable = {
     receiveMin: (amount, to) => `${to} で最低 ${amount} を受け取る`,
     platformFee: (bps, account) =>
       `Jupiter プラットフォーム手数料：${bps} bps、トークンアカウント ${account} へ`,
+    settlerFee: (bps, asset, recipient) => `0x 手数料：${asset} の ${bps} bps、${recipient} へ`,
     receiveMinTokenAccount: (amount, tokenAccount) =>
       `アカウント ${tokenAccount} のトークンを最低 ${amount} 基本単位受け取る`,
     hyperliquidDeposit: (amount, dex, recipient) =>

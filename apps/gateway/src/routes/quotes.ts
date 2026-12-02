@@ -47,8 +47,16 @@ export function quotesRoutes(deps: {
         if (deps.zeroEx === undefined) {
           throw new GatewayHttpError(503, "unavailable");
         }
-        const { network, sellToken, buyToken, sellAmount, taker, slippageBps } =
-          c.req.valid("query");
+        const {
+          network,
+          sellToken,
+          buyToken,
+          sellAmount,
+          taker,
+          slippageBps,
+          swapFeeBps,
+          swapFeeRecipient,
+        } = c.req.valid("query");
         const chainId = Number(network.split(":")[1]);
         const result: ZeroExQuote = await zeroExQuote(
           deps.forwarder,
@@ -62,6 +70,8 @@ export function quotesRoutes(deps: {
             sellAmount,
             taker,
             slippageBps,
+            ...(swapFeeBps === undefined ? {} : { swapFeeBps }),
+            ...(swapFeeRecipient === undefined ? {} : { swapFeeRecipient }),
           },
         );
         if ("badRequest" in result) {

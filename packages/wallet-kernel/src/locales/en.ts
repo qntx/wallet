@@ -218,6 +218,7 @@ export const en: PromptTable = {
     viaAllowanceHolder: " via AllowanceHolder",
     receiveMin: (amount, to) => `Receive at least ${amount} at ${to}`,
     platformFee: (bps, account) => `Jupiter platform fee: ${bps} bps to token account ${account}`,
+    settlerFee: (bps, asset, recipient) => `0x fee: ${bps} bps of ${asset} to ${recipient}`,
     receiveMinTokenAccount: (amount, tokenAccount) =>
       `Receive at least ${amount} base units of the token in account ${tokenAccount}`,
     hyperliquidDeposit: (amount, dex, recipient) =>
