@@ -352,15 +352,22 @@ describe("POST /v1/risk/transaction/:caip2", () => {
   it("answers 503 when the scan attempt times out", async () => {
     vi.useFakeTimers();
     try {
+      let reach = (): void => {};
+      const reached = new Promise<void>((resolve) => {
+        reach = resolve;
+      });
       const { app } = appWith({
         // oxlint-disable-next-line typescript/promise-function-async -- hangs by design
-        [`${GOPLUS_API}/api/v1/transaction_simulation`]: () => new Promise<Response>(() => {}),
+        [`${GOPLUS_API}/api/v1/transaction_simulation`]: () => {
+          reach();
+          return new Promise<Response>(() => {});
+        },
       });
       const pending = scanEvm(app);
-      for (let step = 0; step < UPSTREAM_TIMEOUT_MS / 1000 + 5; step += 1) {
-        // oxlint-disable-next-line eslint/no-await-in-loop -- advancing fake time step by step
-        await vi.advanceTimersByTimeAsync(1000);
-      }
+      // The attempt's timer is armed before the upstream is called; advancing earlier would
+      // run the clock out while the request is still being read and leave the timer unfired.
+      await reached;
+      await vi.advanceTimersByTimeAsync(UPSTREAM_TIMEOUT_MS);
       const res = await pending;
       expect(res.status).toBe(503);
     } finally {
