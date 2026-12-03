@@ -119,7 +119,7 @@
     "@solana/kit": "8.6.0",
     "@zxcvbn-ts/core": "4.3.0",
     "@zxcvbn-ts/language-common": "4.2.0",
-    "ox": "1.8.21",
+    "ox": "1.9.0",
     "viem": "2.58.6",
     "zod": "4.6.7",
     "zustand": "5.1.0"
