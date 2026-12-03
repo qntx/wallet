@@ -20,10 +20,14 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 ### Changed
 
 - Dependencies: the kernel-bundled protocol libraries move to `ox` 1.8.21, `@solana/addresses`,
-  `@solana/codecs`, `@solana/transaction-messages` and `@solana/transactions` 8.6.0 and `cborg`
-  6.2.1, with `viem` 2.58.6, `@solana/kit` 8.6.0 and `@solana-program/token-2022` 0.20.1 in the
-  engine. The native kernel bundle is regenerated; every fixed vector is unchanged. viem 2.58.6
-  still pins `ws` 8.21.0, so the `ws` override advice under 0.16.0 still applies.
+  `@solana/codecs`, `@solana/transaction-messages` and `@solana/transactions` 8.6.0, with `viem`
+  2.58.6, `@solana/kit` 8.6.0 and `@solana-program/token-2022` 0.20.1 in the engine. The native
+  kernel bundle is regenerated; every fixed vector is unchanged. viem 2.58.6 still pins `ws`
+  8.21.0, so the `ws` override advice under 0.16.0 still applies.
+- Dependencies: `@qntx/wallet-native` moves to `cborg` 7.0.0 for kernel channel frames and passkey
+  attestation decoding. The bytes it emits and the inputs it accepts are unchanged (floats, `Map`
+  and boxed values never reach the encoder); the native kernel bundle is regenerated and the frame
+  and vault-image vectors are unchanged.
 
 ## [0.16.0] - 2026-12-02
 
