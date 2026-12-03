@@ -5132,7 +5132,7 @@
 	* const Fp = validateField(Field(17n));
 	* ```
 	*/
-	function validateField(field) {
+	function validateField$1(field) {
 		aobject(field, "field");
 		if (typeof field.ORDER !== "bigint") throw new TypeError("param \"ORDER\" is invalid: expected bigint, got " + typeof field.ORDER);
 		asafenumber(field.BYTES, "BYTES");
@@ -5143,7 +5143,7 @@
 		return field;
 	}
 	function FpInvertBatch(Fp, nums, passZero = false) {
-		validateField(Fp);
+		validateField$1(Fp);
 		aarray$1(nums, "nums");
 		abool(passZero, "passZero");
 		const F = Fp;
@@ -5183,7 +5183,7 @@
 	* ```
 	*/
 	function FpLegendre(Fp, n) {
-		validateField(Fp);
+		validateField$1(Fp);
 		const F = Fp;
 		aoddModulus(F.ORDER, "FpLegendre");
 		const p1mod2 = (F.ORDER - _1n$10) / _2n$9;
@@ -5502,8 +5502,8 @@
 		afunction(pc.fromHex, "Point.fromHex");
 		aobject(pc.BASE, "Point.BASE");
 		aobject(pc.ZERO, "Point.ZERO");
-		validateField(pc.Fp);
-		validateField(pc.Fn);
+		validateField$1(pc.Fp);
+		validateField$1(pc.Fn);
 	}
 	/**
 	* Takes a bunch of Projective Points but executes only one
@@ -5699,7 +5699,7 @@
 	function createField(order, field, isLE) {
 		if (field) {
 			if (field.ORDER !== order) throw new Error("Field.ORDER must match order: Fp == p, Fn == n");
-			validateField(field);
+			validateField$1(field);
 			return field;
 		} else return Field(order, { isLE });
 	}
@@ -15858,7 +15858,7 @@
 	//! truncated sequences — so `fatal: true` is used (which follows the
 	//! WHATWG fatal algorithm and rejects all of those).
 	var encoder$2 = new TextEncoder();
-	var fatalDecoder = new TextDecoder("utf-8", { fatal: true });
+	var fatalDecoder$1 = new TextDecoder("utf-8", { fatal: true });
 	/** Encode `text` as UTF-8 bytes. */
 	function utf8Encode$2(text) {
 		return encoder$2.encode(text);
@@ -15866,7 +15866,7 @@
 	/** Decode `bytes` as strict UTF-8; `undefined` on any invalid sequence. */
 	function utf8Decode(bytes) {
 		try {
-			return fatalDecoder.decode(bytes);
+			return fatalDecoder$1.decode(bytes);
 		} catch (_unused2) {
 			return;
 		}
@@ -15958,7 +15958,7 @@
 		return line.slice(tag.length);
 	}
 	/** Render `message` as an ERC-4361 signing text under `label`. */
-	function format$2(label, message) {
+	function format$3(label, message) {
 		let out = "";
 		if (message.scheme !== void 0) out += `${message.scheme}://`;
 		out += `${message.domain + MID + label + SUFFIX}\n`;
@@ -16564,7 +16564,7 @@
 			account: evmAccount,
 			format(message) {
 				evmAccount(message);
-				return format$2(CHAIN_NAME, message);
+				return format$3(CHAIN_NAME, message);
 			},
 			parse(signed) {
 				return parseLabeled(CHAIN_NAME, signed);
@@ -16638,7 +16638,7 @@
 	ed25519.Point;
 	/** SIWS (Sign-In-With-Solana) text layout — Phantom ABNF, LF only. */
 	var siws_exports = /* @__PURE__ */ __exportAll({
-		format: () => format$1,
+		format: () => format$2,
 		parse: () => parse$1,
 		parseBytes: () => parseBytes
 	});
@@ -16648,7 +16648,7 @@
 	*
 	* @throws {SiwxError} `InvalidField` `scheme` (SIWS has none) or `statement` (empty).
 	*/
-	function format$1(message) {
+	function format$2(message) {
 		if (message.scheme !== void 0) throw new SiwxError({
 			code: "InvalidField",
 			field: "scheme",
@@ -17405,15 +17405,15 @@
 	};
 	/** The native asset id in `AssetFlow` and simulated asset changes. */
 	var EVM_NATIVE_ASSET = "native";
-	// node_modules/.bun/ox@1.8.12+ff0372d108591aba/node_modules/ox/dist/core/version.js
+	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/version.js
 	/** @internal */
 	var version = "0.1.1";
-	// node_modules/.bun/ox@1.8.12+ff0372d108591aba/node_modules/ox/dist/core/internal/errors.js
+	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/internal/errors.js
 	/** @internal */
 	function getVersion() {
 		return version;
 	}
-	// node_modules/.bun/ox@1.8.12+ff0372d108591aba/node_modules/ox/dist/core/Errors.js
+	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/Errors.js
 	init_defineProperty();
 	var _BaseError;
 	/**
@@ -17497,28 +17497,12 @@
 		if (err && typeof err === "object" && "cause" in err && err.cause) return walk(err.cause, fn);
 		return fn ? null : err;
 	}
-	// node_modules/.bun/ox@1.8.12+ff0372d108591aba/node_modules/ox/dist/core/internal/bytes.js
+	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/internal/bytes.js
 	/** @internal */
 	function assertSize$1(bytes, size_) {
 		if (size(bytes) > size_) throw new SizeOverflowError({
 			givenSize: size(bytes),
 			maxSize: size_
-		});
-	}
-	/** @internal */
-	function assertStartOffset$1(value, start) {
-		if (typeof start === "number" && start > 0 && start > size(value) - 1) throw new SliceOffsetOutOfBoundsError({
-			offset: start,
-			position: "start",
-			size: size(value)
-		});
-	}
-	/** @internal */
-	function assertEndOffset$1(value, start, end) {
-		if (typeof start === "number" && typeof end === "number" && size(value) !== end - start) throw new SliceOffsetOutOfBoundsError({
-			offset: end,
-			position: "end",
-			size: size(value)
 		});
 	}
 	/** @internal */
@@ -17558,10 +17542,15 @@
 		else while (end > start && value[end - 1] === 0) end--;
 		return start === 0 && end === value.length ? value : value.slice(start, end);
 	}
-	// node_modules/.bun/ox@1.8.12+ff0372d108591aba/node_modules/ox/dist/core/internal/codec/hex.js
+	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/internal/codec/hex.js
 	init_defineProperty();
 	/** @internal */
 	var hexes$1 = /*#__PURE__*/ Array.from({ length: 256 }, (_v, i) => i.toString(16).padStart(2, "0"));
+	/**
+	* Char-code → 4-bit nibble lookup table. Sentinel `0xff` = invalid.
+	*
+	* @internal
+	*/
 	var nibbleTable = /*#__PURE__*/ (() => {
 		const table = (/* @__PURE__ */ new Uint8Array(256)).fill(255);
 		for (let i = 0; i < 10; i++) table[48 + i] = i;
@@ -17697,8 +17686,16 @@
 			_defineProperty(this, "name", "Hex.InvalidLengthError");
 		}
 	};
-	// node_modules/.bun/ox@1.8.12+ff0372d108591aba/node_modules/ox/dist/core/internal/codec/int.js
+	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/internal/codec/int.js
 	init_defineProperty();
+	/**
+	* Significant byte count up to which {@link bytesToBigInt} shifts 8-byte chunks
+	* into the result. Each shift copies the result so far, so the loop is
+	* quadratic, and parsing hex overtakes it past 64 bytes on Node 24 and Bun.
+	*
+	* @internal
+	*/
+	var shiftMaxBytes = 64;
 	/**
 	* Decodes a big-endian unsigned `Uint8Array` into a `bigint`. When `signed` is
 	* true, applies twos-complement on the high bit.
@@ -17708,28 +17705,29 @@
 	function bytesToBigInt(value, signed) {
 		const len = value.length;
 		if (len === 0) return 0n;
-		if (!signed) {
-			let val = 0n;
-			let i = 0;
-			if (len >= 8) {
-				const view = new DataView(value.buffer, value.byteOffset, len);
-				const fullEnd = len - (len & 7);
-				while (i < fullEnd) {
-					val = val << 64n | view.getBigUint64(i, false);
-					i += 8;
-				}
-			}
-			while (i < len) {
-				val = val << 8n | BigInt(value[i]);
-				i++;
-			}
-			return val;
+		if (signed) return BigInt.asIntN(len * 8, bytesToBigInt(value));
+		let i = 0;
+		while (i < len && value[i] === 0) i++;
+		if (len - i <= 6) {
+			let n = 0;
+			for (; i < len; i++) n = n * 256 + value[i];
+			return BigInt(n);
 		}
-		const hex = bytesToHex$3(value);
-		const n = hex === "0x" ? 0n : BigInt(hex);
-		const max_unsigned = 1n << BigInt(len) * 8n;
-		if (n < max_unsigned >> 1n) return n;
-		return n - max_unsigned;
+		if (len - i > shiftMaxBytes) return BigInt(bytesToHex$3(value));
+		let val = 0n;
+		const fullEnd = len - (len - i & 7);
+		if (i < fullEnd) {
+			const view = new DataView(value.buffer, value.byteOffset, len);
+			while (i < fullEnd) {
+				val = val << 64n | view.getBigUint64(i, false);
+				i += 8;
+			}
+		}
+		while (i < len) {
+			val = val << 8n | BigInt(value[i]);
+			i++;
+		}
+		return val;
 	}
 	/**
 	* Decodes a big-endian unsigned `Uint8Array` into a number, throwing if the
@@ -17738,10 +17736,15 @@
 	* @internal
 	*/
 	function bytesToSafeNumber(value, signed) {
-		if (!signed && value.length <= 6) {
-			let n = 0;
-			for (let i = 0; i < value.length; i++) n = n * 256 + value[i];
-			return n;
+		if (!signed) {
+			const length = value.length;
+			let i = 0;
+			while (i < length && value[i] === 0) i++;
+			if (length - i <= 6) {
+				let n = 0;
+				for (; i < length; i++) n = n * 256 + value[i];
+				return n;
+			}
 		}
 		const big = bytesToBigInt(value, signed);
 		const num = Number(big);
@@ -17811,7 +17814,7 @@
 			_defineProperty(this, "name", "Hex.IntegerOutOfRangeError");
 		}
 	};
-	// node_modules/.bun/ox@1.8.12+ff0372d108591aba/node_modules/ox/dist/core/internal/codec/utf8.js
+	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/internal/codec/utf8.js
 	/**
 	* Shared `TextEncoder` / `TextDecoder` singletons used by primitive and codec
 	* modules. Centralizing them avoids constructing redundant instances per
@@ -17822,7 +17825,7 @@
 	var encoder$1 = /*#__PURE__*/ new TextEncoder();
 	/** @internal */
 	var decoder$3 = /*#__PURE__*/ new TextDecoder();
-	// node_modules/.bun/ox@1.8.12+ff0372d108591aba/node_modules/ox/dist/core/Json.js
+	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/Json.js
 	var bigIntSuffix = "#__bigint";
 	/**
 	* Stringifies a value to its JSON representation, with support for `bigint`.
@@ -17850,8 +17853,9 @@
 			return value;
 		}, space);
 	}
-	// node_modules/.bun/ox@1.8.12+ff0372d108591aba/node_modules/ox/dist/core/Hex.js
+	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/Hex.js
 	init_defineProperty();
+	var hexRegex = /^0x[0-9a-fA-F]*$/;
 	/**
 	* Asserts if the given value is {@link ox#Hex.Hex}.
 	*
@@ -17872,7 +17876,7 @@
 		const { even = false, strict = false } = options;
 		if (typeof value !== "string") throw new InvalidHexTypeError(value);
 		if (strict) {
-			if (!/^0x[0-9a-fA-F]*$/.test(value)) throw new InvalidHexValueError(value);
+			if (!hexRegex.test(value)) throw new InvalidHexValueError(value);
 		}
 		if (!value.startsWith("0x")) throw new InvalidHexValueError(value);
 		if (even && value.length % 2 !== 0) throw new InvalidLengthError(value);
@@ -17894,8 +17898,9 @@
 	function concat$8(...values) {
 		if (values.length === 0) return "0x";
 		if (values.length === 1) return values[0];
-		if (values.length === 2) return `0x${values[0].slice(2)}${values[1].slice(2)}`;
-		return `0x${values.reduce((hex, value) => hex + value.replace("0x", ""), "")}`;
+		let hex = "0x";
+		for (let i = 0; i < values.length; i++) hex += values[i].slice(2);
+		return hex;
 	}
 	/**
 	* Instantiates a {@link ox#Hex.Hex} value from a hex string or {@link ox#Bytes.Bytes} value.
@@ -18012,19 +18017,20 @@
 	*/
 	function fromNumber$1(value, options = {}) {
 		const { signed, size } = options;
-		if (!signed && typeof value === "number" && value >= 0 && Number.isSafeInteger(value)) {
-			if (size) {
-				const maxValue = 2n ** (BigInt(size) * 8n) - 1n;
-				if (BigInt(value) > maxValue) throw new IntegerOutOfRangeError({
-					max: `${maxValue}`,
-					min: "0",
-					signed: false,
+		if (!signed && (typeof value === "bigint" ? value >= 0n : value >= 0 && Number.isSafeInteger(value)) && (!size || Number.isInteger(size))) {
+			const hex = value.toString(16);
+			if (!size) return `0x${hex}`;
+			if (hex.length > size * 2) {
+				const suffix = typeof value === "bigint" ? "n" : "";
+				throw new IntegerOutOfRangeError({
+					max: `${2n ** (BigInt(size) * 8n) - 1n}${suffix}`,
+					min: `0${suffix}`,
+					signed,
 					size,
-					value: `${value}`
+					value: `${value}${suffix}`
 				});
-				return padLeft(`0x${value.toString(16)}`, size);
 			}
-			return `0x${value.toString(16)}`;
+			return `0x${hex.padStart(size * 2, "0")}`;
 		}
 		const value_ = BigInt(value);
 		let maxValue;
@@ -18032,7 +18038,7 @@
 			if (signed) maxValue = (1n << BigInt(size) * 8n - 1n) - 1n;
 			else maxValue = 2n ** (BigInt(size) * 8n) - 1n;
 		} else if (typeof value === "number") maxValue = BigInt(Number.MAX_SAFE_INTEGER);
-		const minValue = typeof maxValue === "bigint" && signed ? -maxValue - 1n : 0;
+		const minValue = size && typeof maxValue === "bigint" && signed ? -maxValue - 1n : 0;
 		if (maxValue && value_ > maxValue || value_ < minValue) {
 			const suffix = typeof value === "bigint" ? "n" : "";
 			throw new IntegerOutOfRangeError({
@@ -18126,7 +18132,7 @@
 	* @param options - Options.
 	* @returns The sliced {@link ox#Hex.Hex} value.
 	*/
-	function slice$2(value, start, end, options = {}) {
+	function slice$1(value, start, end, options = {}) {
 		const { strict } = options;
 		assertStartOffset(value, start);
 		let value_;
@@ -18196,6 +18202,7 @@
 		let value = hex;
 		if (typeof size === "number") {
 			assertSize(value, size);
+			if (value.length % 2) value = `0x0${value.slice(2)}`;
 			value = padRight$1(value, size);
 		}
 		return hexToBytes$2(value);
@@ -18220,15 +18227,11 @@
 	*/
 	function validate$3(value, options = {}) {
 		const { even = false, strict = false } = options;
-		try {
-			assert$8(value, {
-				even,
-				strict
-			});
-			return true;
-		} catch (_unused) {
-			return false;
-		}
+		if (typeof value !== "string") return false;
+		if (strict && !hexRegex.test(value)) return false;
+		if (!value.startsWith("0x")) return false;
+		if (even && value.length % 2 !== 0) return false;
+		return true;
 	}
 	/**
 	* Thrown when the provided integer is out of range, and cannot be represented as a hex value.
@@ -18319,7 +18322,7 @@
 			_defineProperty(this, "name", "Hex.SizeExceedsPaddingSizeError");
 		}
 	};
-	// node_modules/.bun/ox@1.8.12+ff0372d108591aba/node_modules/ox/dist/core/internal/hex.js
+	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/internal/hex.js
 	/** @internal */
 	function assertSize(hex, size_) {
 		const size = hex.length - 2 + 1 >> 1;
@@ -18373,7 +18376,7 @@
 		if (dir === "right" && (end - start) % 2 === 1) return `0x${data.slice(start, end)}0`;
 		return `0x${data.slice(start, end)}`;
 	}
-	// node_modules/.bun/ox@1.8.12+ff0372d108591aba/node_modules/ox/dist/core/Bytes.js
+	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/Bytes.js
 	init_defineProperty();
 	/**
 	* Instantiates a {@link ox#Bytes.Bytes} value from a `Uint8Array`, a hex string, or an array of unsigned 8-bit integers.
@@ -18456,7 +18459,7 @@
 		const { size } = options;
 		if (typeof size === "number") {
 			assertSize(value, size);
-			return hexToBytes$2(pad$1(value, {
+			return hexToBytes$2(pad$1(value.length % 2 ? `0x0${value.slice(2)}` : value, {
 				dir: "right",
 				size
 			}));
@@ -18558,30 +18561,6 @@
 	*/
 	function size(value) {
 		return value.length;
-	}
-	/**
-	* Returns a section of a {@link ox#Bytes.Bytes} value given a start/end bytes offset.
-	*
-	* @example
-	* ```ts twoslash
-	* import { Bytes } from 'ox'
-	*
-	* Bytes.slice(Bytes.from([1, 2, 3, 4, 5, 6, 7, 8, 9]), 1, 4)
-	* // @log: Uint8Array([2, 3, 4])
-	* ```
-	*
-	* @param value - The {@link ox#Bytes.Bytes} value.
-	* @param start - Start offset.
-	* @param end - End offset.
-	* @param options - Slice options.
-	* @returns Sliced {@link ox#Bytes.Bytes} value.
-	*/
-	function slice$1(value, start, end, options = {}) {
-		const { strict } = options;
-		assertStartOffset$1(value, start);
-		const value_ = value.slice(start, end);
-		if (strict) assertEndOffset$1(value_, start, end);
-		return value_;
 	}
 	/**
 	* Decodes a {@link ox#Bytes.Bytes} into a bigint.
@@ -18742,23 +18721,6 @@
 		}
 	};
 	/**
-	* Thrown when a slice offset is out-of-bounds.
-	*
-	* @example
-	* ```ts twoslash
-	* import { Bytes } from 'ox'
-	*
-	* Bytes.slice(Bytes.from([1, 2, 3]), 4)
-	* // @error: Bytes.SliceOffsetOutOfBoundsError: Slice starting at offset `4` is out-of-bounds (size: `3`).
-	* ```
-	*/
-	var SliceOffsetOutOfBoundsError = class extends BaseError {
-		constructor({ offset, position, size }) {
-			super(`Slice ${position === "start" ? "starting" : "ending"} at offset \`${offset}\` is out-of-bounds (size: \`${size}\`).`);
-			_defineProperty(this, "name", "Bytes.SliceOffsetOutOfBoundsError");
-		}
-	};
-	/**
 	* Thrown when a the padding size exceeds the maximum allowed size.
 	*
 	* @example
@@ -18775,7 +18737,7 @@
 			_defineProperty(this, "name", "Bytes.SizeExceedsPaddingSizeError");
 		}
 	};
-	// node_modules/.bun/ox@1.8.12+ff0372d108591aba/node_modules/ox/dist/core/internal/engine.js
+	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/internal/engine.js
 	/**
 	* The installed overrides. Empty by default -- a bare object literal, so
 	* bundlers treat it as side-effect free.
@@ -18783,14 +18745,14 @@
 	* @internal
 	*/
 	var overrides = {};
-	// node_modules/.bun/ox@1.8.12+ff0372d108591aba/node_modules/ox/dist/core/internal/hash.js
+	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/internal/hash.js
 	var keccak256Default = (input) => keccak_256(input);
 	/** @internal */
 	var keccak256$1 = (input) => {
 		var _overrides$Hash$kecca, _overrides$Hash8;
 		return ((_overrides$Hash$kecca = (_overrides$Hash8 = overrides.Hash) === null || _overrides$Hash8 === void 0 ? void 0 : _overrides$Hash8.keccak256) !== null && _overrides$Hash$kecca !== void 0 ? _overrides$Hash$kecca : keccak256Default)(input);
 	};
-	// node_modules/.bun/ox@1.8.12+ff0372d108591aba/node_modules/ox/dist/core/Hash.js
+	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/Hash.js
 	init_defineProperty();
 	/**
 	* Calculates the [Keccak256](https://en.wikipedia.org/wiki/SHA-3) hash of a {@link ox#Bytes.Bytes} or {@link ox#Hex.Hex} value.
@@ -18812,7 +18774,7 @@
 	* import { Hash, Hex } from 'ox'
 	*
 	* Hash.keccak256(Hex.fromString('hello world'))
-	* // @log: '0x3ea2f1d0abf3fc66cf29eebb70cbd4e7fe762ef8a09bcc06c8edf641230afec0'
+	* // @log: '0x47173285a8d7341e5e972fc677286384f802f8ef42a5ec5f03bbfa254cb01fad'
 	* ```
 	*
 	* @example
@@ -18836,7 +18798,61 @@
 		if (as === "Bytes") return bytes;
 		return fromBytes$2(bytes);
 	}
-	// node_modules/.bun/ox@1.8.12+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/regex.js
+	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/internal/lru.js
+	init_defineProperty();
+	/**
+	* Map with a bounded FIFO eviction policy. Reads do not reorder entries; only
+	* writes touch the eviction queue.
+	*
+	* @internal
+	*/
+	var BoundedMap = class extends Map {
+		constructor(size) {
+			super();
+			_defineProperty(this, "maxSize", void 0);
+			this.maxSize = size;
+		}
+		set(key, value) {
+			if (!super.has(key) && this.maxSize && this.size >= this.maxSize) {
+				const firstKey = this.keys().next().value;
+				if (firstKey !== void 0) this.delete(firstKey);
+			}
+			return super.set(key, value);
+		}
+	};
+	/**
+	* Cache keyed by object identity. Entries live as long as their key, and
+	* `clear` drops them all by swapping in a new `WeakMap`, which has no `clear`
+	* of its own.
+	*
+	* @internal
+	*/
+	function weakCache() {
+		let map = /* @__PURE__ */ new WeakMap();
+		return {
+			clear() {
+				map = /* @__PURE__ */ new WeakMap();
+			},
+			get(key) {
+				return map.get(key);
+			},
+			set(key, value) {
+				map.set(key, value);
+			}
+		};
+	}
+	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/internal/caches.js
+	/**
+	* Global caches, cleared together by `Caches.clear` and on every engine change.
+	* Only `checksum` is public (`Caches.checksum`).
+	*/
+	var caches = {
+		checksum: /*#__PURE__*/ new BoundedMap(32768),
+		signatureHash: /*#__PURE__*/ new BoundedMap(8192),
+		typeHash: /*#__PURE__*/ new BoundedMap(1024),
+		signatureHashByItem: /*#__PURE__*/ weakCache()
+	};
+	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/regex.js
 	/** @internal */
 	function execTyped(regex, string) {
 		const match = regex.exec(string);
@@ -18848,7 +18864,7 @@
 	var integerRegex$1 = /^u?int(8|16|24|32|40|48|56|64|72|80|88|96|104|112|120|128|136|144|152|160|168|176|184|192|200|208|216|224|232|240|248|256)?$/;
 	/** @internal */
 	var isTupleRegex = /^\(.+?\).*?$/;
-	// node_modules/.bun/ox@1.8.12+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/formatAbiParameter.js
+	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/formatAbiParameter.js
 	init_objectSpread2();
 	var tupleRegex = new RegExp("^tuple(?<array>(\\[(\\d*)\\])*)$", "");
 	/**
@@ -18875,7 +18891,7 @@
 		if (abiParameter.name) return `${type} ${abiParameter.name}`;
 		return type;
 	}
-	// node_modules/.bun/ox@1.8.12+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/formatAbiParameters.js
+	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/formatAbiParameters.js
 	/**
 	* Formats `AbiParameter`s to human-readable ABI parameters.
 	*
@@ -18892,7 +18908,7 @@
 		}
 		return params;
 	}
-	// node_modules/.bun/ox@1.8.12+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/formatAbiItem.js
+	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/formatAbiItem.js
 	/**
 	* Formats ABI item (e.g. error, event, function) into human-readable ABI item
 	*
@@ -18908,7 +18924,7 @@
 		if (abiItem.type === "fallback") return `fallback() external${abiItem.stateMutability === "payable" ? " payable" : ""}`;
 		return "receive() external payable";
 	}
-	// node_modules/.bun/ox@1.8.12+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/errors.js
+	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/errors.js
 	init_defineProperty();
 	var InvalidAbiItemError = class extends BaseError {
 		constructor({ signature }) {
@@ -19018,7 +19034,7 @@
 			_defineProperty(this, "name", "Abi.CircularReferenceError");
 		}
 	};
-	// node_modules/.bun/ox@1.8.12+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/runtime/signatures.js
+	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/runtime/signatures.js
 	var errorSignatureRegex = new RegExp("^error (?<name>[a-zA-Z$_][a-zA-Z0-9$_]*)\\((?<parameters>.*?)\\)$", "");
 	function isErrorSignature(signature) {
 		return errorSignatureRegex.test(signature);
@@ -19077,7 +19093,7 @@
 		"memory",
 		"storage"
 	]);
-	// node_modules/.bun/ox@1.8.12+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/runtime/cache.js
+	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/runtime/cache.js
 	/**
 	* Gets the parameter cache key namespaced by `type` and `structs`. This prevents
 	* parameters from being accessible to types that don't allow them (e.g.
@@ -19216,7 +19232,7 @@
 			indexed: true
 		}]
 	]);
-	// node_modules/.bun/ox@1.8.12+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/runtime/utils.js
+	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/runtime/utils.js
 	init_objectSpread2();
 	function parseSignature(signature, structs = {}) {
 		if (isFunctionSignature(signature)) return parseFunctionSignature(signature, structs);
@@ -19367,7 +19383,7 @@
 		else if (match.type === "address payable") type = "address";
 		else {
 			type = match.type;
-			if (!((options === null || options === void 0 ? void 0 : options.type) === "struct") && !isSolidityType(type)) throw new UnknownSolidityTypeError({ type });
+			if (!((options === null || options === void 0 ? void 0 : options.type) === "struct") && !isSolidityType$1(type)) throw new UnknownSolidityTypeError({ type });
 		}
 		if (match.modifier) {
 			var _options$modifiers, _options$modifiers$ha;
@@ -19406,7 +19422,7 @@
 		result.push(current.trim());
 		return result;
 	}
-	function isSolidityType(type) {
+	function isSolidityType$1(type) {
 		return type === "address" || type === "bool" || type === "function" || type === "string" || bytesRegex$1.test(type) || integerRegex$1.test(type);
 	}
 	var protectedKeywordsRegex = /^(?:after|alias|anonymous|apply|auto|byte|calldata|case|catch|constant|copyof|default|defined|error|event|external|false|final|function|immutable|implements|in|indexed|inline|internal|let|mapping|match|memory|mutable|null|of|override|partial|private|promise|public|pure|reference|relocatable|return|returns|sizeof|static|storage|struct|super|supports|switch|this|true|try|typedef|typeof|var|view|virtual)$/;
@@ -19418,7 +19434,7 @@
 	function isValidDataLocation(type, isArray) {
 		return isArray || type === "bytes" || type === "string" || type === "tuple";
 	}
-	// node_modules/.bun/ox@1.8.12+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/runtime/structs.js
+	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/runtime/structs.js
 	init_objectSpread2();
 	function parseStructs(signatures) {
 		const shallowStructs = {};
@@ -19469,13 +19485,13 @@
 						type: `tuple${array !== null && array !== void 0 ? array : ""}`,
 						components: resolveStructs(structs[type], structs, /* @__PURE__ */ new Set([...ancestors, type]))
 					}));
-				} else if (isSolidityType(type)) components.push(abiParameter);
+				} else if (isSolidityType$1(type)) components.push(abiParameter);
 				else throw new UnknownTypeError({ type });
 			}
 		}
 		return components;
 	}
-	// node_modules/.bun/ox@1.8.12+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/parseAbiItem.js
+	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/parseAbiItem.js
 	/**
 	* Parses human-readable ABI item (e.g. error, event, function) into `Abi` item.
 	*
@@ -19498,30 +19514,8 @@
 		if (!abiItem) throw new InvalidAbiItemError({ signature });
 		return abiItem;
 	}
-	// node_modules/.bun/ox@1.8.12+ff0372d108591aba/node_modules/ox/dist/core/internal/lru.js
-	init_defineProperty();
-	/**
-	* Map with a bounded FIFO eviction policy. Cheaper than {@link LruMap} on hot
-	* `get` paths because reads do not reorder entries; only writes touch the
-	* eviction queue.
-	*
-	* @internal
-	*/
-	var BoundedMap = class extends Map {
-		constructor(size) {
-			super();
-			_defineProperty(this, "maxSize", void 0);
-			this.maxSize = size;
-		}
-		set(key, value) {
-			if (!super.has(key) && this.maxSize && this.size >= this.maxSize) {
-				const firstKey = this.keys().next().value;
-				if (firstKey !== void 0) this.delete(firstKey);
-			}
-			return super.set(key, value);
-		}
-	};
-	var checksum$2 = { checksum: /*#__PURE__*/ new BoundedMap(32768) }.checksum;
+	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/Caches.js
+	var checksum$2 = caches.checksum;
 	var ZERO$4 = 48;
 	var NINE = 57;
 	var A_UPPER = 65;
@@ -19594,7 +19588,7 @@
 		}
 		return String.fromCharCode.apply(null, out);
 	}
-	// node_modules/.bun/ox@1.8.12+ff0372d108591aba/node_modules/ox/dist/core/Address.js
+	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/Address.js
 	init_defineProperty();
 	/**
 	* Asserts that the given value is a valid {@link ox#Address.Address}.
@@ -19776,7 +19770,7 @@
 			_defineProperty(this, "name", "Address.InvalidChecksumError");
 		}
 	};
-	// node_modules/.bun/ox@1.8.12+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/parseAbiParameters.js
+	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/parseAbiParameters.js
 	/**
 	* Parses human-readable ABI parameters into `AbiParameter`s.
 	*
@@ -19806,19 +19800,33 @@
 		if (abiParameters.length === 0) throw new InvalidAbiParametersError({ params });
 		return abiParameters;
 	}
-	// node_modules/.bun/ox@1.8.12+ff0372d108591aba/node_modules/ox/dist/core/internal/cursor.js
+	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/internal/cursor.js
 	init_defineProperty();
 	var staticCursor = {
 		bytes: /* @__PURE__ */ new Uint8Array(),
-		dataView: /* @__PURE__ */ new DataView(/* @__PURE__ */ new ArrayBuffer(0)),
+		get dataView() {
+			var _this$_dataView;
+			return (_this$_dataView = this._dataView) !== null && _this$_dataView !== void 0 ? _this$_dataView : this._dataView = new DataView(this.bytes.buffer, this.bytes.byteOffset, this.bytes.byteLength);
+		},
+		_dataView: void 0,
 		position: 0,
-		positionReadCount: void 0,
+		alignedReads: void 0,
+		unalignedReads: void 0,
+		readSize: 0,
+		readSizeLimit: Number.POSITIVE_INFINITY,
 		recursiveReadCount: 0,
 		recursiveReadLimit: Number.POSITIVE_INFINITY,
 		assertReadLimit() {
 			if (this.recursiveReadCount >= this.recursiveReadLimit) throw new RecursiveReadLimitExceededError({
 				count: this.recursiveReadCount + 1,
 				limit: this.recursiveReadLimit
+			});
+		},
+		assertReadSize(length) {
+			this.readSize += length;
+			if (this.readSize > this.readSizeLimit) throw new ReadSizeLimitExceededError({
+				limit: this.readSizeLimit,
+				size: this.readSize
 			});
 		},
 		assertPosition(position) {
@@ -19832,10 +19840,6 @@
 			const position = this.position - offset;
 			this.assertPosition(position);
 			this.position = position;
-		},
-		getReadCount(position) {
-			var _this$positionReadCou;
-			return ((_this$positionReadCou = this.positionReadCount) === null || _this$positionReadCou === void 0 ? void 0 : _this$positionReadCou.get(position || this.position)) || 0;
 		},
 		incrementPosition(offset) {
 			if (offset < 0) throw new NegativeOffsetError({ offset });
@@ -19908,6 +19912,7 @@
 			this.assertReadLimit();
 			this._touch();
 			const value = this.inspectByte();
+			this.assertReadSize(1);
 			this.position++;
 			return value;
 		},
@@ -19915,6 +19920,7 @@
 			this.assertReadLimit();
 			this._touch();
 			const value = this.inspectBytes(length);
+			this.assertReadSize(length);
 			this.position += size !== null && size !== void 0 ? size : length;
 			return value;
 		},
@@ -19922,6 +19928,7 @@
 			this.assertReadLimit();
 			this._touch();
 			const value = this.inspectUint8();
+			this.assertReadSize(1);
 			this.position += 1;
 			return value;
 		},
@@ -19929,6 +19936,7 @@
 			this.assertReadLimit();
 			this._touch();
 			const value = this.inspectUint16();
+			this.assertReadSize(2);
 			this.position += 2;
 			return value;
 		},
@@ -19936,6 +19944,7 @@
 			this.assertReadLimit();
 			this._touch();
 			const value = this.inspectUint24();
+			this.assertReadSize(3);
 			this.position += 3;
 			return value;
 		},
@@ -19943,6 +19952,7 @@
 			this.assertReadLimit();
 			this._touch();
 			const value = this.inspectUint32();
+			this.assertReadSize(4);
 			this.position += 4;
 			return value;
 		},
@@ -19956,21 +19966,37 @@
 			return () => this.position = oldPosition;
 		},
 		_touch() {
-			var _this$positionReadCou2;
 			if (this.recursiveReadLimit === Number.POSITIVE_INFINITY) return;
-			const map = (_this$positionReadCou2 = this.positionReadCount) !== null && _this$positionReadCou2 !== void 0 ? _this$positionReadCou2 : this.positionReadCount = /* @__PURE__ */ new Map();
-			const count = map.get(this.position) || 0;
-			map.set(this.position, count + 1);
-			if (count > 0) this.recursiveReadCount++;
+			const { position } = this;
+			if (position % 32 !== 0 || position > this.bytes.length) {
+				var _this$unalignedReads;
+				const reads = (_this$unalignedReads = this.unalignedReads) !== null && _this$unalignedReads !== void 0 ? _this$unalignedReads : this.unalignedReads = /* @__PURE__ */ new Set();
+				if (reads.has(position)) this.recursiveReadCount++;
+				else reads.add(position);
+				return;
+			}
+			const word = position / 32;
+			const index = Math.floor(word / 8);
+			let reads = this.alignedReads;
+			if (!reads || index >= reads.length) {
+				const grown = new Uint8Array(Math.max(Math.floor(this.bytes.length / 256) + 1, index + 1));
+				if (reads) grown.set(reads);
+				reads = this.alignedReads = grown;
+			}
+			const bit = 1 << (word & 7);
+			if (reads[index] & bit) this.recursiveReadCount++;
+			else reads[index] |= bit;
 		}
 	};
 	/** @internal */
 	function create$1(bytes, { recursiveReadLimit = 8192 } = {}) {
 		const cursor = Object.create(staticCursor);
 		cursor.bytes = bytes;
-		cursor.dataView = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-		cursor.positionReadCount = void 0;
+		cursor._dataView = void 0;
+		cursor.alignedReads = void 0;
+		cursor.unalignedReads = void 0;
 		cursor.recursiveReadLimit = recursiveReadLimit;
+		cursor.readSizeLimit = 2 * bytes.length + 32 * recursiveReadLimit;
 		return cursor;
 	}
 	/** @internal */
@@ -19988,13 +20014,20 @@
 		}
 	};
 	/** @internal */
+	var ReadSizeLimitExceededError = class extends BaseError {
+		constructor({ limit, size }) {
+			super(`Read size limit of \`${limit}\` bytes exceeded (read size: \`${size}\` bytes).`);
+			_defineProperty(this, "name", "Cursor.ReadSizeLimitExceededError");
+		}
+	};
+	/** @internal */
 	var RecursiveReadLimitExceededError = class extends BaseError {
 		constructor({ count, limit }) {
 			super(`Recursive read limit of \`${limit}\` exceeded (recursive read count: \`${count}\`).`);
 			_defineProperty(this, "name", "Cursor.RecursiveReadLimitExceededError");
 		}
 	};
-	// node_modules/.bun/ox@1.8.12+ff0372d108591aba/node_modules/ox/dist/core/Solidity.js
+	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/Solidity.js
 	var arrayRegex = /^(.*)\[([0-9]*)\]$/;
 	var bytesRegex = /^bytes([1-9]|1[0-9]|2[0-9]|3[0-2])?$/;
 	var integerRegex = /^(u?int)(8|16|24|32|40|48|56|64|72|80|88|96|104|112|120|128|136|144|152|160|168|176|184|192|200|208|216|224|232|240|248|256)?$/;
@@ -20063,7 +20096,7 @@
 	-(2n ** (248n - 1n));
 	-(2n ** (256n - 1n));
 	var maxUint256 = 2n ** 256n - 1n;
-	// node_modules/.bun/ox@1.8.12+ff0372d108591aba/node_modules/ox/dist/core/AbiParameters.js
+	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/AbiParameters.js
 	init_defineProperty();
 	function decode$5(parameters, data, options = {}) {
 		const { as = "Array", checksumAddress = true } = options;
@@ -20181,7 +20214,11 @@
 				return padLeft(address.toLowerCase(), isArray ? 32 : 0);
 			}
 			if (type === "string") return fromString$2(value);
-			if (type === "bytes") return value;
+			if (type === "bytes") {
+				const hex = value;
+				if (hex.length % 2 !== 0) throw new InvalidLengthError(hex);
+				return hex;
+			}
 			if (type === "bool") return padLeft(fromBoolean(value), isArray ? 32 : 1);
 			const intMatch = type.match(integerRegex);
 			if (intMatch) {
@@ -20217,7 +20254,7 @@
 				if (data.length === 0) return "0x";
 				return concat$8(...data);
 			}
-			throw new InvalidTypeError$1(type);
+			throw new InvalidTypeError$2(type);
 		}
 		encodePacked.encode = encode;
 	})(encodePacked || (encodePacked = {}));
@@ -20550,13 +20587,13 @@
 	* // @error: AbiParameters.InvalidTypeError: Type `lol` is not a valid ABI Type.
 	* ```
 	*/
-	var InvalidTypeError$1 = class extends BaseError {
+	var InvalidTypeError$2 = class extends BaseError {
 		constructor(type) {
 			super(`Type \`${type}\` is not a valid ABI Type.`);
 			_defineProperty(this, "name", "AbiParameters.InvalidTypeError");
 		}
 	};
-	// node_modules/.bun/ox@1.8.12+ff0372d108591aba/node_modules/ox/dist/core/internal/abiParameters.js
+	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/internal/abiParameters.js
 	init_objectSpread2();
 	/** @internal */
 	function decodeParameter(cursor, param, options) {
@@ -20579,7 +20616,7 @@
 		if (param.type.startsWith("bytes")) return decodeBytes(cursor, param, { staticPosition });
 		if (param.type.startsWith("uint") || param.type.startsWith("int")) return decodeNumber(cursor, param);
 		if (param.type === "string") return decodeString(cursor, { staticPosition });
-		throw new InvalidTypeError$1(param.type);
+		throw new InvalidTypeError$2(param.type);
 	}
 	var sizeOfLength = 32;
 	var sizeOfOffset = 32;
@@ -20590,13 +20627,17 @@
 	*
 	* @internal
 	*/
-	var arraySuffixRegex = /^(.*)\[(\d+)?\]$/;
+	var arraySuffixRegex$1 = /^(.*)\[(\d+)?\]$/;
 	/** @internal */
 	function decodeAddress$1(cursor, options = {}) {
 		const { checksum = false } = options;
 		const value = cursor.readBytes(32);
+		for (let i = 0; i < 12; i++) if (value[i] !== 0) throw new InvalidAddressError({
+			address: fromBytes$2(value),
+			cause: new InvalidInputError()
+		});
 		const wrap = (address) => checksum ? checksum$1(address) : address;
-		return [wrap(fromBytes$2(slice$1(value, -20))), 32];
+		return [wrap(fromBytes$2(value.subarray(12))), 32];
 	}
 	/** @internal */
 	function decodeArray(cursor, param, options) {
@@ -20607,14 +20648,12 @@
 			cursor.setPosition(start);
 			const length = toNumber(cursor.readBytes(sizeOfLength));
 			const dynamicChild = hasDynamicChild(param);
+			const decode = getDecoder(param, checksumAddress);
 			let consumed = 0;
 			const value = [];
 			for (let i = 0; i < length; ++i) {
 				cursor.setPosition(startOfData + (dynamicChild ? i * 32 : consumed));
-				const [data, consumed_] = decodeParameter(cursor, param, {
-					checksumAddress,
-					staticPosition: startOfData
-				});
+				const [data, consumed_] = decode(cursor, startOfData);
 				consumed += consumed_;
 				value.push(data);
 				if (consumed_ === 0) {
@@ -20627,25 +20666,21 @@
 		}
 		if (hasDynamicChild(param)) {
 			const start = staticPosition + toNumber(cursor.readBytes(sizeOfOffset));
+			const decode = getDecoder(param, checksumAddress);
 			const value = [];
 			for (let i = 0; i < length; ++i) {
 				cursor.setPosition(start + i * 32);
-				const [data] = decodeParameter(cursor, param, {
-					checksumAddress,
-					staticPosition: start
-				});
+				const [data] = decode(cursor, start);
 				value.push(data);
 			}
 			if (staticPosition + 32 < cursor.bytes.length) cursor.setPosition(staticPosition + 32);
 			return [value, 32];
 		}
+		const decode = getDecoder(param, checksumAddress);
 		let consumed = 0;
 		const value = [];
 		for (let i = 0; i < length; ++i) {
-			const [data, consumed_] = decodeParameter(cursor, param, {
-				checksumAddress,
-				staticPosition: staticPosition + consumed
-			});
+			const [data, consumed_] = decode(cursor, staticPosition + consumed);
 			consumed += consumed_;
 			value.push(data);
 			if (consumed_ === 0) {
@@ -20674,14 +20709,65 @@
 			cursor.setPosition(staticPosition + 32);
 			return [fromBytes$2(data), 32];
 		}
-		return [fromBytes$2(cursor.readBytes(Number.parseInt(size, 10), 32)), 32];
+		const word = cursor.readBytes(32);
+		const size_ = Number.parseInt(size, 10);
+		for (let i = size_; i < 32; i++) if (word[i] !== 0) throw new BytesSizeMismatchError$1({
+			expectedSize: size_,
+			value: fromBytes$2(word)
+		});
+		return [fromBytes$2(word.subarray(0, size_)), 32];
 	}
 	/** @internal */
 	function decodeNumber(cursor, param) {
-		const signed = param.type.startsWith("int");
-		const size = Number.parseInt(param.type.split("int")[1] || "256", 10);
-		const value = cursor.readBytes(32);
-		return [size > 48 ? toBigInt$2(value, { signed }) : toNumber(value, { signed }), 32];
+		return decodeInteger(cursor, getInteger(param.type));
+	}
+	/** Parses an integer type and its bounds, once per type rather than per value. */
+	function getInteger(type) {
+		const signed = type.startsWith("int");
+		const size = Number.parseInt(type.split("int")[1] || "256", 10);
+		if (!(size < 256)) return {
+			max: 0n,
+			min: 0n,
+			signed,
+			size
+		};
+		const max = (1n << BigInt(signed ? size - 1 : size)) - 1n;
+		return {
+			max,
+			min: signed ? -max - 1n : 0n,
+			signed,
+			size
+		};
+	}
+	function decodeInteger(cursor, integer) {
+		const { max, min, signed, size } = integer;
+		const value = toBigInt$2(cursor.readBytes(32), { signed });
+		if (size < 256 && (value > max || value < min)) throw new IntegerOutOfRangeError({
+			max: max.toString(),
+			min: min.toString(),
+			signed,
+			size: size / 8,
+			value: value.toString()
+		});
+		return [size > 48 ? value : Number(value), 32];
+	}
+	/**
+	* Resolves how to decode a parameter once, so that the elements of an array
+	* do not each re-parse its type. Types other than `address`, `bool` and
+	* integers go through `decodeParameter`.
+	*/
+	function getDecoder(param, checksumAddress) {
+		const { type } = param;
+		if (type === "address") return (cursor) => decodeAddress$1(cursor, { checksum: checksumAddress });
+		if (type === "bool") return decodeBool;
+		if ((type.startsWith("uint") || type.startsWith("int")) && !getArrayComponents(type)) {
+			const integer = getInteger(type);
+			return (cursor) => decodeInteger(cursor, integer);
+		}
+		return (cursor, staticPosition) => decodeParameter(cursor, param, {
+			checksumAddress,
+			staticPosition
+		});
 	}
 	/** @internal */
 	function decodeTuple(cursor, param, options) {
@@ -20741,18 +20827,11 @@
 		const bytes = new Uint8Array(prefixSize + size);
 		const writer = {
 			bytes,
-			patches: [],
 			view: new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
 		};
 		if (prefix) writeHex(writer, 0, prefix);
 		writeParameters(writer, prefixSize, compiled, values);
-		let data = fromBytes$2(bytes);
-		for (let i = 0; i < writer.patches.length; i++) {
-			const patch = writer.patches[i];
-			const start = 2 + patch.offset * 2;
-			data = `${data.slice(0, start)}${patch.value}${data.slice(start + patch.value.length)}`;
-		}
-		return data;
+		return fromBytes$2(bytes);
 	}
 	function compileParameters(parameters) {
 		const compiled = [];
@@ -20823,7 +20902,7 @@
 			};
 		}
 		if (parameter.type.startsWith("bytes")) {
-			if (!bytesRegex.test(parameter.type)) throw new InvalidTypeError$1(parameter.type);
+			if (!bytesRegex.test(parameter.type)) throw new InvalidTypeError$2(parameter.type);
 			const [, size] = parameter.type.split("bytes");
 			return {
 				dynamic: !size,
@@ -20900,6 +20979,7 @@
 				expectedSize: parameter.size,
 				value: value_
 			});
+			if (value_.length % 2 !== 0) throw new InvalidLengthError(value_);
 			if (parameter.size !== null) return 32;
 			return 32 + Math.ceil(size / 32) * 32;
 		}
@@ -20907,7 +20987,7 @@
 			const size = getUtf8Size(normalizeString(value));
 			return 32 + Math.ceil(size / 32) * 32;
 		}
-		throw new InvalidTypeError$1(parameter.type);
+		throw new InvalidTypeError$2(parameter.type);
 	}
 	function getHeadSize(parameters) {
 		let size = 0;
@@ -20937,11 +21017,6 @@
 	function normalizeString(value) {
 		if (value === void 0) return "";
 		return `${value}`;
-	}
-	function isWritableHex(value) {
-		if (typeof value !== "string" || value.charCodeAt(0) !== 48 || value.charCodeAt(1) !== 120) return false;
-		for (let i = 2; i < value.length; i++) if (toNibble(value.charCodeAt(i)) === -1) return false;
-		return true;
 	}
 	function writeParameters(context, offset, parameters, values) {
 		let head = offset;
@@ -21008,17 +21083,26 @@
 		return offset;
 	}
 	function writeHex(context, offset, value) {
-		if (!isWritableHex(value)) {
-			const patch = value.slice(2);
-			context.patches.push({
-				offset,
-				value: patch
-			});
-			return offset + Math.ceil(patch.length / 2);
-		}
+		if (typeof value !== "string" || value.charCodeAt(0) !== 48 || value.charCodeAt(1) !== 120) throw new InvalidHexValueError(value);
+		const { bytes } = context;
+		const table = nibbleTable;
+		const length = value.length;
+		let invalid = 0;
 		let i = 2;
-		for (; i + 1 < value.length; i += 2) context.bytes[offset++] = toNibble(value.charCodeAt(i)) << 4 | toNibble(value.charCodeAt(i + 1));
-		if (i < value.length) context.bytes[offset++] = toNibble(value.charCodeAt(i)) << 4;
+		for (; i + 1 < length; i += 2) {
+			var _table$value$charCode, _table$value$charCode2;
+			const hi = (_table$value$charCode = table[value.charCodeAt(i)]) !== null && _table$value$charCode !== void 0 ? _table$value$charCode : 255;
+			const lo = (_table$value$charCode2 = table[value.charCodeAt(i + 1)]) !== null && _table$value$charCode2 !== void 0 ? _table$value$charCode2 : 255;
+			invalid |= hi | lo;
+			bytes[offset++] = hi << 4 | lo;
+		}
+		if (i < length) {
+			var _table$value$charCode3;
+			const hi = (_table$value$charCode3 = table[value.charCodeAt(i)]) !== null && _table$value$charCode3 !== void 0 ? _table$value$charCode3 : 255;
+			invalid |= hi;
+			bytes[offset++] = hi << 4;
+		}
+		if (invalid & 128) throw new InvalidHexValueError(value);
 		return offset;
 	}
 	function writeWord(context, offset, value) {
@@ -21029,20 +21113,16 @@
 			return;
 		}
 		const hex = value_.toString(16);
+		const table = nibbleTable;
 		let cursor = offset + 32 - Math.ceil(hex.length / 2);
 		let i = hex.length % 2;
-		if (i === 1) context.bytes[cursor++] = toNibble(hex.charCodeAt(0));
-		for (; i < hex.length; i += 2) context.bytes[cursor++] = toNibble(hex.charCodeAt(i)) << 4 | toNibble(hex.charCodeAt(i + 1));
-	}
-	function toNibble(code) {
-		if (code >= 48 && code <= 57) return code - 48;
-		if (code >= 65 && code <= 70) return code - 55;
-		if (code >= 97 && code <= 102) return code - 87;
-		return -1;
+		if (i === 1) context.bytes[cursor++] = table[hex.charCodeAt(0)];
+		for (; i < hex.length; i += 2) context.bytes[cursor++] = table[hex.charCodeAt(i)] << 4 | table[hex.charCodeAt(i + 1)];
 	}
 	/** @internal */
 	function getArrayComponents(type) {
-		const matches = arraySuffixRegex.exec(type);
+		if (type.charCodeAt(type.length - 1) !== 93) return void 0;
+		const matches = arraySuffixRegex$1.exec(type);
 		return matches ? [matches[2] ? Number(matches[2]) : null, matches[1]] : void 0;
 	}
 	/** @internal */
@@ -21057,7 +21137,7 @@
 		if (arrayComponents && hasDynamicChild(_objectSpread2(_objectSpread2({}, param), {}, { type: arrayComponents[1] }))) return true;
 		return false;
 	}
-	// node_modules/.bun/ox@1.8.12+ff0372d108591aba/node_modules/ox/dist/core/internal/abiItem.js
+	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/internal/abiItem.js
 	init_objectSpread2();
 	/** @internal */
 	function normalizeSignature(signature) {
@@ -21132,8 +21212,24 @@
 				if (abiParameterType === "tuple" && "components" in abiParameter) return Object.values(abiParameter.components).every((component, index) => {
 					return argType === "object" && isArgOfType(getComponentValue(arg, component, index), component);
 				});
-				if (integerTypeRegex.test(abiParameterType)) return argType === "number" || argType === "bigint";
-				if (fixedBytesTypeRegex.test(abiParameterType)) return argType === "string" || arg instanceof Uint8Array;
+				const integerMatch = integerTypeRegex.exec(abiParameterType);
+				if (integerMatch) {
+					var _integerMatch$;
+					if (typeof arg !== "bigint" && typeof arg !== "number") return false;
+					if (typeof arg === "number" && !Number.isInteger(arg)) return false;
+					const signed = abiParameterType.startsWith("int");
+					const bits = Number.parseInt((_integerMatch$ = integerMatch[1]) !== null && _integerMatch$ !== void 0 ? _integerMatch$ : "256", 10);
+					const max = 2n ** (BigInt(bits) - (signed ? 1n : 0n)) - 1n;
+					return arg >= (signed ? -max - 1n : 0n) && arg <= max;
+				}
+				if (fixedBytesTypeRegex.test(abiParameterType)) {
+					if (typeof arg !== "string" && !(arg instanceof Uint8Array)) return false;
+					const bytes = abiParameterType.slice(5);
+					if (!bytes) return arg instanceof Uint8Array || validate$3(arg);
+					if (arg instanceof Uint8Array) return arg.length === Number.parseInt(bytes, 10);
+					if (!validate$3(arg)) return false;
+					return size$1(arg) === Number.parseInt(bytes, 10);
+				}
 				const arrayComponents = getArrayComponents(abiParameterType);
 				if (arrayComponents) {
 					const [length, type] = arrayComponents;
@@ -21161,22 +21257,23 @@
 				var _args$parameterIndex;
 				const types = getAmbiguousTypes([_objectSpread2(_objectSpread2({}, sourceParameter), {}, { type: sourceArray[1] })], [_objectSpread2(_objectSpread2({}, targetParameter), {}, { type: targetArray[1] })], [(_args$parameterIndex = args[parameterIndex]) === null || _args$parameterIndex === void 0 ? void 0 : _args$parameterIndex[0]]);
 				if (types) return types;
+				if (sourceArray[1] === targetArray[1] && sourceParameter.type !== targetParameter.type) return [sourceParameter.type, targetParameter.type];
 				continue;
 			}
 			const sourceType = sourceParameter.type;
 			const targetType = targetParameter.type;
 			const arg = args[parameterIndex];
-			let ambiguous = false;
-			if (sourceType === "address" && targetType === "bytes20" || sourceType === "bytes20" && targetType === "address") ambiguous = true;
-			else if (sourceType === "address" && targetType === "string" || sourceType === "string" && targetType === "address" || sourceType === "address" && targetType === "bytes" || sourceType === "bytes" && targetType === "address") ambiguous = arg === void 0 || validate$2(arg, { strict: false });
-			if (ambiguous) return [sourceType, targetType];
+			if ((() => {
+				if (sourceType === "address" && targetType === "string" || sourceType === "string" && targetType === "address" || sourceType === "address" && targetType === "bytes" || sourceType === "bytes" && targetType === "address") return arg === void 0 || validate$2(arg, { strict: false });
+				return sourceType !== targetType;
+			})()) return [sourceType, targetType];
 		}
 	}
 	function getComponentValue(arg, component, index) {
 		if (Array.isArray(arg)) return arg[index];
 		return arg === null || arg === void 0 ? void 0 : arg[component.name];
 	}
-	// node_modules/.bun/ox@1.8.12+ff0372d108591aba/node_modules/ox/dist/core/AbiItem.js
+	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/AbiItem.js
 	init_objectSpread2();
 	init_defineProperty();
 	/**
@@ -21305,7 +21402,7 @@
 	function fromAbi$1(abi, name, options) {
 		const { args = [], prepare = true } = options !== null && options !== void 0 ? options : {};
 		if (validate$3(name, { strict: false })) {
-			const selector = slice$2(name, 0, 4);
+			const selector = slice$1(name, 0, 4);
 			const abiItem = abi.find((abiItem) => {
 				if (abiItem.type === "function" || abiItem.type === "error") return getSelector$1(abiItem) === selector;
 				if (abiItem.type === "event") return getSignatureHash(abiItem) === name;
@@ -21318,10 +21415,11 @@
 		if (abiItems.length === 0) throw new NotFoundError({ name });
 		if (abiItems.length === 1) return _objectSpread2(_objectSpread2({}, abiItems[0]), prepare ? { hash: getSignatureHash(abiItems[0]) } : {});
 		let matchedAbiItem;
+		let zeroArgAbiItem;
 		for (const abiItem of abiItems) {
 			if (!("inputs" in abiItem)) continue;
 			if (!args || args.length === 0) {
-				if (!abiItem.inputs || abiItem.inputs.length === 0) return _objectSpread2(_objectSpread2({}, abiItem), prepare ? { hash: getSignatureHash(abiItem) } : {});
+				if (!zeroArgAbiItem && (!abiItem.inputs || abiItem.inputs.length === 0)) zeroArgAbiItem = abiItem;
 				continue;
 			}
 			if (!abiItem.inputs) continue;
@@ -21346,15 +21444,17 @@
 			}
 		}
 		const abiItem = (() => {
+			var _zeroArgAbiItem;
 			if (matchedAbiItem) return matchedAbiItem;
-			const [abiItem, ...overloads] = abiItems;
-			return _objectSpread2(_objectSpread2({}, abiItem), {}, { overloads });
+			const chosen = (_zeroArgAbiItem = zeroArgAbiItem) !== null && _zeroArgAbiItem !== void 0 ? _zeroArgAbiItem : abiItems[0];
+			const overloads = abiItems.filter((item) => item !== chosen);
+			return _objectSpread2(_objectSpread2({}, chosen), {}, { overloads });
 		})();
 		if (!abiItem) throw new NotFoundError({ name });
 		return _objectSpread2(_objectSpread2({}, abiItem), prepare ? { hash: getSignatureHash(abiItem) } : {});
 	}
 	function getSelector$1(...parameters) {
-		return slice$2(getSignatureHash((() => {
+		return slice$1(getSignatureHash((() => {
 			if (Array.isArray(parameters[0])) {
 				const [abi, name] = parameters;
 				return fromAbi$1(abi, name);
@@ -21384,7 +21484,18 @@
 			return parameters[0];
 		})();
 		if (typeof abiItem !== "string" && "hash" in abiItem && abiItem.hash) return abiItem.hash;
-		return keccak256(fromString$2(getSignature(abiItem)));
+		if (typeof abiItem === "object") {
+			const cached = caches.signatureHashByItem.get(abiItem);
+			if (cached) return cached;
+		}
+		const signature = getSignature(abiItem);
+		let hash = caches.signatureHash.get(signature);
+		if (!hash) {
+			hash = keccak256(fromString$2(signature));
+			caches.signatureHash.set(signature, hash);
+		}
+		if (typeof abiItem === "object") caches.signatureHashByItem.set(abiItem, hash);
+		return hash;
 	}
 	/**
 	* Throws when ambiguous types are found on overloaded ABI items.
@@ -21519,9 +21630,9 @@
 			_defineProperty(this, "name", "AbiItem.InvalidSelectorSizeError");
 		}
 	};
-	// node_modules/.bun/ox@1.8.12+ff0372d108591aba/node_modules/ox/dist/core/AbiFunction.js
+	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/AbiFunction.js
+	init_defineProperty();
 	function decodeData(...parameters) {
-		var _abiFunction$inputs;
 		const [abiFunction, data, options] = (() => {
 			if (Array.isArray(parameters[0])) {
 				if (typeof parameters[2] !== "string") {
@@ -21543,15 +21654,20 @@
 		})();
 		const { overloads } = abiFunction;
 		if (size$1(data) < 4) throw new InvalidSelectorSizeError({ data });
-		if (((_abiFunction$inputs = abiFunction.inputs) === null || _abiFunction$inputs === void 0 ? void 0 : _abiFunction$inputs.length) === 0) return void 0;
-		const item = overloads ? fromAbi([abiFunction, ...overloads], data) : abiFunction;
-		if (item.inputs.length > 0 && size$1(data) <= 4) throw new DataSizeTooSmallError({
+		const selector = slice$1(data, 0, 4).toLowerCase();
+		const item = [abiFunction, ...overloads !== null && overloads !== void 0 ? overloads : []].find((item) => getSelector(item) === selector);
+		if (!item) throw new SelectorMismatchError({
+			abiFunction,
+			actual: selector,
+			expected: getSelector(abiFunction)
+		});
+		if (item.inputs.length === 0) return void 0;
+		if (size$1(data) <= 4) throw new DataSizeTooSmallError({
 			data,
 			parameters: item.inputs,
 			size: Math.max(0, size$1(data) - 4)
 		});
-		if (size$1(data) <= 4) return void 0;
-		return decode$5(item.inputs, slice$2(data, 4), options);
+		return decode$5(item.inputs, slice$1(data, 4), options);
 	}
 	function encodeData$1(...parameters) {
 		const [abiFunction, args] = (() => {
@@ -21567,6 +21683,40 @@
 		const selector = getSelector(item);
 		if (args.length === 0) return selector;
 		return encodeParameters(item.inputs, args, { prefix: selector });
+	}
+	/**
+	* Formats an {@link ox#AbiFunction.AbiFunction} into a **Human Readable ABI Function**.
+	*
+	* @example
+	* ```ts twoslash
+	* import { AbiFunction } from 'ox'
+	*
+	* const formatted = AbiFunction.format({
+	*   type: 'function',
+	*   name: 'approve',
+	*   stateMutability: 'nonpayable',
+	*   inputs: [
+	*     {
+	*       name: 'spender',
+	*       type: 'address'
+	*     },
+	*     {
+	*       name: 'amount',
+	*       type: 'uint256'
+	*     }
+	*   ],
+	*   outputs: [{ type: 'bool' }]
+	* })
+	*
+	* formatted
+	* //    ^?
+	* ```
+	*
+	* @param abiFunction - The ABI Function to format.
+	* @returns The formatted ABI Function.
+	*/
+	function format$1(abiFunction) {
+		return formatAbiItem(abiFunction);
 	}
 	/**
 	* Parses an arbitrary **JSON ABI Function** or **Human Readable ABI Function** into a typed {@link ox#AbiFunction.AbiFunction}.
@@ -21730,7 +21880,51 @@
 	function getSelector(abiItem) {
 		return getSelector$1(abiItem);
 	}
-	// node_modules/.bun/ox@1.8.12+ff0372d108591aba/node_modules/ox/dist/core/TypedData.js
+	/**
+	* Thrown when the selector of the provided data does not match the selector of the function, or of one of its overloads.
+	*
+	* @example
+	* ```ts twoslash
+	* // @noErrors
+	* import { AbiFunction } from 'ox'
+	*
+	* const transfer = AbiFunction.from(
+	*   'function transfer(address to, uint256 amount)'
+	* )
+	*
+	* AbiFunction.decodeData(
+	*   transfer,
+	*   '0x095ea7b3000000000000000000000000d8da6bf26964af9d7eed9e03e53415d37aa960450000000000000000000000000000000000000000000000000000000000000001'
+	* )
+	* // @error: AbiFunction.SelectorMismatchError: Selector "0x095ea7b3" does not match the expected selector "0xa9059cbb".
+	* // @error: Function: function transfer(address to, uint256 amount)
+	* // @error: Selector: 0xa9059cbb
+	* ```
+	*
+	* ### Solution
+	*
+	* Ensure that the data was encoded for the function.
+	*
+	* ```ts twoslash
+	* import { AbiFunction } from 'ox'
+	*
+	* const transfer = AbiFunction.from(
+	*   'function transfer(address to, uint256 amount)'
+	* )
+	*
+	* AbiFunction.decodeData(
+	*   transfer,
+	*   '0xa9059cbb000000000000000000000000d8da6bf26964af9d7eed9e03e53415d37aa960450000000000000000000000000000000000000000000000000000000000000001'
+	* )
+	* ```
+	*/
+	var SelectorMismatchError = class extends BaseError {
+		constructor({ abiFunction, actual, expected }) {
+			super(`Selector "${actual}" does not match the expected selector "${expected}".`, { metaMessages: [`Function: ${format$1(abiFunction)}`, `Selector: ${expected}`] });
+			_defineProperty(this, "name", "AbiFunction.SelectorMismatchError");
+		}
+	};
+	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/TypedData.js
 	init_objectSpread2();
 	init_defineProperty();
 	/**
@@ -21808,12 +22002,9 @@
 					expectedSize: Number.parseInt(size, 10),
 					givenSize: size$1(value)
 				});
+				if (size && value.length % 2 !== 0) throw new InvalidLengthError(value);
 			}
-			const struct = types[type];
-			if (struct) {
-				validateReference(type);
-				validateData(struct, value);
-			}
+			if (Object.hasOwn(types, type)) validateData(types[type], value);
 		};
 		const validateData = (struct, data) => {
 			for (const param of struct) {
@@ -21821,6 +22012,8 @@
 				validateValue(type, data[name], name);
 			}
 		};
+		for (const type of Object.keys(types)) validateReference(type);
+		for (const struct of Object.values(types)) for (const field of struct !== null && struct !== void 0 ? struct : []) validateField(field.type, types);
 		if (types.EIP712Domain && domain) {
 			if (typeof domain !== "object") throw new InvalidDomainError({ domain });
 			validateData(types.EIP712Domain, domain);
@@ -21947,6 +22140,8 @@
 	/**
 	* Gets [EIP-712 Typed Data](https://eips.ethereum.org/EIPS/eip-712) schema for EIP-721 domain.
 	*
+	* A field is part of the schema when it is present on the domain (not `undefined` or `null`).
+	*
 	* @example
 	* ```ts twoslash
 	* import { TypedData } from 'ox'
@@ -21971,23 +22166,23 @@
 	*/
 	function extractEip712DomainTypes(domain) {
 		return [
-			typeof (domain === null || domain === void 0 ? void 0 : domain.name) === "string" && {
+			(domain === null || domain === void 0 ? void 0 : domain.name) != null && {
 				name: "name",
 				type: "string"
 			},
-			typeof (domain === null || domain === void 0 ? void 0 : domain.version) === "string" && {
+			(domain === null || domain === void 0 ? void 0 : domain.version) != null && {
 				name: "version",
 				type: "string"
 			},
-			(typeof (domain === null || domain === void 0 ? void 0 : domain.chainId) === "number" || typeof (domain === null || domain === void 0 ? void 0 : domain.chainId) === "bigint") && {
+			(domain === null || domain === void 0 ? void 0 : domain.chainId) != null && {
 				name: "chainId",
 				type: "uint256"
 			},
-			(domain === null || domain === void 0 ? void 0 : domain.verifyingContract) && {
+			(domain === null || domain === void 0 ? void 0 : domain.verifyingContract) != null && {
 				name: "verifyingContract",
 				type: "address"
 			},
-			(domain === null || domain === void 0 ? void 0 : domain.salt) && {
+			(domain === null || domain === void 0 ? void 0 : domain.salt) != null && {
 				name: "salt",
 				type: "bytes32"
 			}
@@ -22062,7 +22257,7 @@
 	*       '0x0000000000000000000000000000000000000000'
 	*   }
 	* })
-	* // @log: '0x6192106f129ce05c9075d319c1fa6ea9b3ae37cbd0c1ef92e2be7137bb07baa1'
+	* // @log: '0x2fdf3441fcaf4f30c7e16292b258a5d7054a4e2e00dbd7b7d2f467f2b8fb9413'
 	* ```
 	*
 	* @param value - The Typed Data domain and types.
@@ -22099,7 +22294,7 @@
 	*     foo: '0xb9CAB4F0E46F7F6b1024b5A7463734fa68E633f9'
 	*   }
 	* })
-	* // @log: '0x996fb3b6d48c50312d69abdd4c1b6fb02057c85aa86bb8d04c6f023326a168ce'
+	* // @log: '0x4305429dd165189369e3373e404dac11fa3bc66d93d5231b00198cb578d402e0'
 	* ```
 	*
 	* @param value - The Typed Data struct to hash.
@@ -22180,8 +22375,16 @@
 	/** Thrown when the struct type is not a valid type. */
 	var InvalidStructTypeError = class extends BaseError {
 		constructor({ type }) {
-			super(`Struct type "${type}" is invalid.`, { metaMessages: ["Struct type must not be a Solidity type."] });
+			super(`Struct type "${type}" is invalid.`, { metaMessages: ["Struct type must contain only letters, digits, \"_\", \"$\" and \":\", and must not be a Solidity type."] });
 			_defineProperty(this, "name", "TypedData.InvalidStructTypeError");
+		}
+	};
+	/** Thrown when a field type is not a valid EIP-712 type. */
+	var InvalidTypeError$1 = class extends BaseError {
+		constructor({ type }) {
+			const isAlias = /^u?int(\[[0-9]*\])*$/.test(type);
+			super(`Type "${type}" is not a valid EIP-712 type.`, { metaMessages: isAlias ? [`Use "${type.replace(/^(u?int)/, "$&256")}" instead.`] : void 0 });
+			_defineProperty(this, "name", "TypedData.InvalidTypeError");
 		}
 	};
 	/** Thrown when an array-typed value is not an array. */
@@ -22222,15 +22425,22 @@
 		}
 		return encode$4(encodedTypes, encodedValues);
 	}
+	/** Longest encoded type, in characters, whose hash is kept in the cache. */
+	var maxCachedTypeLength = 4096;
 	/** @internal */
 	function hashType(value) {
 		const { primaryType, types, typeHashes } = value;
 		const cached = typeHashes === null || typeHashes === void 0 ? void 0 : typeHashes.get(primaryType);
 		if (cached) return cached;
-		const hash = keccak256(fromString$2(encodeType({
+		const type = encodeType({
 			primaryType,
 			types
-		})));
+		});
+		let hash = caches.typeHash.get(type);
+		if (!hash) {
+			hash = keccak256(fromString$2(type));
+			if (type.length <= maxCachedTypeLength) caches.typeHash.set(type, hash);
+		}
 		typeHashes === null || typeHashes === void 0 || typeHashes.set(primaryType, hash);
 		return hash;
 	}
@@ -22274,10 +22484,13 @@
 		}
 		return [{ type }, value];
 	}
+	var arraySuffixRegex = /(\[[0-9]*\])+$/;
+	var structNameRegex = /^[A-Za-z0-9_$:]+$/;
+	var solidityTypeNameRegex = /^(u?int|bytes)[0-9]*$/;
 	/** @internal */
 	function findTypeDependencies(value, results = /* @__PURE__ */ new Set()) {
 		const { primaryType: primaryType_, types } = value;
-		const primaryType = primaryType_.match(/^\w*/u)[0];
+		const primaryType = primaryType_.replace(arraySuffixRegex, "");
 		if (results.has(primaryType) || types[primaryType] === void 0) return results;
 		results.add(primaryType);
 		for (const field of types[primaryType]) findTypeDependencies({
@@ -22287,8 +22500,18 @@
 		return results;
 	}
 	/** @internal */
+	function validateField(type, types) {
+		const baseType = type.replace(arraySuffixRegex, "");
+		if (baseType === "int" || baseType === "uint") throw new InvalidTypeError$1({ type });
+		if (!Object.hasOwn(types, baseType) && !isSolidityType(baseType)) throw new InvalidTypeError$1({ type });
+	}
+	/** @internal */
+	function isSolidityType(type) {
+		return type === "address" || type === "bool" || type === "string" || bytesRegex.test(type) || integerRegex.test(type);
+	}
+	/** @internal */
 	function validateReference(type) {
-		if (type === "address" || type === "bool" || type === "string" || type.startsWith("bytes") || type.startsWith("uint") || type.startsWith("int")) throw new InvalidStructTypeError({ type });
+		if (!structNameRegex.test(type) || type === "address" || type === "bool" || type === "string" || solidityTypeNameRegex.test(type)) throw new InvalidStructTypeError({ type });
 	}
 	// packages/wallet-chains/dist/typed-data-ClKxExqY.mjs
 	init_utils$2();
@@ -23861,7 +24084,7 @@
 			current = result.plan;
 		}
 	};
-	// node_modules/.bun/ox@1.8.12+ff0372d108591aba/node_modules/ox/dist/core/Rlp.js
+	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/Rlp.js
 	init_defineProperty();
 	/**
 	* Encodes a {@link ox#Bytes.Bytes} or {@link ox#Hex.Hex} value into a Recursive-Length Prefix (RLP) value.
@@ -24193,7 +24416,7 @@
 	function invalidNibble(hex) {
 		return new BaseError(`Invalid hex string \`${hex}\`.`);
 	}
-	// node_modules/.bun/ox@1.8.12+ff0372d108591aba/node_modules/ox/dist/core/Signature.js
+	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/Signature.js
 	init_objectSpread2();
 	init_defineProperty();
 	/**
@@ -24220,7 +24443,7 @@
 		const { recovered } = options;
 		if (typeof signature.r === "undefined") throw new MissingPropertiesError({ signature });
 		if (typeof signature.s === "undefined") throw new MissingPropertiesError({ signature });
-		if (recovered && typeof signature.yParity === "undefined") throw new MissingPropertiesError({ signature });
+		if (recovered && (signature.yParity === void 0 || signature.yParity === null)) throw new MissingPropertiesError({ signature });
 		try {
 			const r = BigInt(signature.r);
 			if (r < 0n || r > maxUint256) throw new InvalidRError({ value: signature.r });
@@ -24233,7 +24456,7 @@
 		} catch (_unused2) {
 			throw new InvalidSError({ value: signature.s });
 		}
-		if (typeof signature.yParity === "number" && signature.yParity !== 0 && signature.yParity !== 1) throw new InvalidYParityError({ value: signature.yParity });
+		if (signature.yParity !== void 0 && signature.yParity !== 0 && signature.yParity !== 1) throw new InvalidYParityError({ value: signature.yParity });
 	}
 	/**
 	* Deserializes a {@link ox#Bytes.Bytes} signature into a structured {@link ox#Signature.Signature}.
@@ -24271,8 +24494,8 @@
 	*/
 	function fromHex(signature) {
 		if (signature.length !== 130 && signature.length !== 132) throw new InvalidSerializedSizeError({ signature });
-		const r = slice$2(signature, 0, 32);
-		const s = slice$2(signature, 32, 64);
+		const r = slice$1(signature, 0, 32);
+		const s = slice$1(signature, 32, 64);
 		const yParity = (() => {
 			const yParity = Number(`0x${signature.slice(130)}`);
 			if (Number.isNaN(yParity)) return void 0;
@@ -24514,6 +24737,7 @@
 	* @returns The {@link ox#Signature.Tuple}.
 	*/
 	function toTuple$1(signature) {
+		assert$5(signature, { recovered: true });
 		const { r, s, yParity } = signature;
 		return [
 			yParity ? "0x01" : "0x",
@@ -24602,31 +24826,8 @@
 			_defineProperty(this, "name", "Signature.InvalidVError");
 		}
 	};
-	// \0@oxc-project+runtime@0.156.0/helpers/esm/objectWithoutPropertiesLoose.js
-	function _objectWithoutPropertiesLoose(r, e) {
-		if (null == r) return {};
-		var t = {};
-		for (var n in r) if ({}.hasOwnProperty.call(r, n)) {
-			if (e.includes(n)) continue;
-			t[n] = r[n];
-		}
-		return t;
-	}
-	var init_objectWithoutPropertiesLoose = __esmMin((() => {}));
-	// \0@oxc-project+runtime@0.156.0/helpers/esm/objectWithoutProperties.js
-	function _objectWithoutProperties(e, t) {
-		if (null == e) return {};
-		var o, r, i = _objectWithoutPropertiesLoose(e, t);
-		if (Object.getOwnPropertySymbols) {
-			var s = Object.getOwnPropertySymbols(e);
-			for (r = 0; r < s.length; r++) o = s[r], t.includes(o) || {}.propertyIsEnumerable.call(e, o) && (i[o] = e[o]);
-		}
-		return i;
-	}
-	var init_objectWithoutProperties = __esmMin((() => {
-		init_objectWithoutPropertiesLoose();
-	}));
-	// node_modules/.bun/ox@1.8.12+ff0372d108591aba/node_modules/ox/dist/core/Authorization.js
+	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/Authorization.js
+	init_defineProperty();
 	/**
 	* Computes the sign payload for an {@link ox#Authorization.Authorization} in [EIP-7702 format](https://eips.ethereum.org/EIPS/eip-7702): `keccak256('0x05' || rlp([chain_id, address, nonce]))`.
 	*
@@ -24781,7 +24982,7 @@
 			value: `${yParity}`
 		});
 	}
-	// node_modules/.bun/ox@1.8.12+ff0372d108591aba/node_modules/ox/dist/core/PersonalMessage.js
+	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/PersonalMessage.js
 	/**
 	* Precomputed `0x19 ‖ "Ethereum Signed Message:\n"` prefix (the invariant part
 	* of the ERC-191 v0x45 envelope). Concatenated with the per-message
@@ -24834,7 +25035,7 @@
 	function getSignPayload$4(data) {
 		return keccak256(encode$2(data));
 	}
-	// node_modules/.bun/ox@1.8.12+ff0372d108591aba/node_modules/ox/dist/core/AccessList.js
+	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/AccessList.js
 	init_defineProperty();
 	/**
 	* Converts a structured Access List into a list of tuples.
@@ -24883,7 +25084,7 @@
 			_defineProperty(this, "name", "AccessList.InvalidStorageKeySizeError");
 		}
 	};
-	// node_modules/.bun/ox@1.8.12+ff0372d108591aba/node_modules/ox/dist/core/internal/tx.js
+	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/internal/tx.js
 	/**
 	* Encodes a transaction quantity (`bigint` or `number`) as an RLP scalar Hex.
 	* Returns `'0x'` (RLP empty bytes) for `undefined`, `null`, or zero values.
@@ -24897,7 +25098,7 @@
 		if (typeof value === "bigint" ? value === 0n : value === 0) return "0x";
 		return fromNumber$1(value);
 	}
-	// node_modules/.bun/ox@1.8.12+ff0372d108591aba/node_modules/ox/dist/core/TxEnvelopeEip2930.js
+	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/TxEnvelopeEip2930.js
 	init_objectSpread2();
 	/**
 	* Asserts a {@link ox#TxEnvelopeEip2930.TxEnvelopeEip2930} is valid.
@@ -24921,7 +25122,7 @@
 	*/
 	function assert$4(envelope) {
 		const { chainId, gasPrice, to } = envelope;
-		if (chainId <= 0) throw new InvalidChainIdError({ chainId });
+		if (typeof chainId !== "undefined" && (!Number.isSafeInteger(chainId) || chainId <= 0)) throw new InvalidChainIdError({ chainId });
 		if (to) assert$7(to, { strict: false });
 		if (gasPrice && BigInt(gasPrice) > 2n ** 256n - 1n) throw new GasPriceTooHighError({ gasPrice });
 	}
@@ -25067,7 +25268,7 @@
 			...signature ? toTuple$1(signature) : []
 		]));
 	}
-	// node_modules/.bun/ox@1.8.12+ff0372d108591aba/node_modules/ox/dist/core/TxEnvelopeEip7702.js
+	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/TxEnvelopeEip7702.js
 	init_objectSpread2();
 	var serializedType$1 = "0x04";
 	/**
@@ -25266,7 +25467,7 @@
 			...signature ? toTuple$1(signature) : []
 		]));
 	}
-	// node_modules/.bun/ox@1.8.12+ff0372d108591aba/node_modules/ox/dist/core/TxEnvelopeLegacy.js
+	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/TxEnvelopeLegacy.js
 	init_objectSpread2();
 	/**
 	* Asserts a {@link ox#TxEnvelopeLegacy.TxEnvelopeLegacy} is valid.
@@ -25291,7 +25492,7 @@
 	function assert$2(envelope) {
 		const { chainId, gasPrice, to } = envelope;
 		if (to) assert$7(to, { strict: false });
-		if (typeof chainId !== "undefined" && chainId <= 0) throw new InvalidChainIdError({ chainId });
+		if (typeof chainId !== "undefined" && (!Number.isSafeInteger(chainId) || chainId <= 0)) throw new InvalidChainIdError({ chainId });
 		if (gasPrice && BigInt(gasPrice) > 2n ** 256n - 1n) throw new GasPriceTooHighError({ gasPrice });
 	}
 	/**
@@ -25362,7 +25563,9 @@
 	*/
 	function hash$1(envelope, options = {}) {
 		const { presign } = options;
+		const { chainId, v } = envelope;
 		return keccak256(serialize$1(_objectSpread2(_objectSpread2({}, envelope), presign ? {
+			chainId: chainId !== null && chainId !== void 0 ? chainId : typeof v === "number" && v >= 37 ? Math.floor((v - 35) / 2) : void 0,
 			r: void 0,
 			s: void 0,
 			yParity: void 0,
@@ -25447,11 +25650,17 @@
 		})();
 		if (signature) {
 			const v = (() => {
+				if (chainId > 0) {
+					if (signature.v >= 35) {
+						if (Math.floor((signature.v - 35) / 2) !== chainId) throw new InvalidChainIdError({ chainId });
+						return signature.v;
+					}
+					return chainId * 2 + 35 + vToYParity(signature.v);
+				}
 				if (signature.v >= 35) {
 					if (Math.floor((signature.v - 35) / 2) > 0) return signature.v;
 					return 27 + (signature.v === 35 ? 0 : 1);
 				}
-				if (chainId > 0) return chainId * 2 + 35 + signature.v - 27;
 				const v = 27 + (signature.v === 27 ? 0 : 1);
 				if (signature.v !== v) throw new InvalidVError({ value: signature.v });
 				return v;
@@ -25470,7 +25679,7 @@
 		];
 		return fromHex$1(serialized);
 	}
-	// node_modules/.bun/ox@1.8.12+ff0372d108591aba/node_modules/ox/dist/core/Value.js
+	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/Value.js
 	init_defineProperty();
 	/** @see https://ethereum.github.io/yellowpaper/paper.pdf */
 	var exponents = {
@@ -25502,7 +25711,7 @@
 		if (negative) display = display.slice(1);
 		display = display.padStart(decimals, "0");
 		let [integer, fraction] = [display.slice(0, display.length - decimals), display.slice(display.length - decimals)];
-		fraction = fraction.replace(/(0+)$/, "");
+		fraction = trimTrailingZeros(fraction);
 		return `${negative ? "-" : ""}${integer || "0"}${fraction ? `.${fraction}` : ""}`;
 	}
 	/**
@@ -25524,6 +25733,17 @@
 		return format(wei, exponents.gwei - exponents[unit]);
 	}
 	/**
+	* Removes trailing zeros with a backward scan, which stays linear in the
+	* length of the value.
+	*
+	* @internal
+	*/
+	function trimTrailingZeros(value) {
+		let end = value.length;
+		while (end > 0 && value.charCodeAt(end - 1) === 48) end--;
+		return value.slice(0, end);
+	}
+	/**
 	* Thrown when the `decimals` argument is not a non-negative integer.
 	*
 	* @example
@@ -25540,7 +25760,31 @@
 			_defineProperty(this, "name", "Value.InvalidDecimalsError");
 		}
 	};
-	// node_modules/.bun/ox@1.8.12+ff0372d108591aba/node_modules/ox/dist/core/TxEnvelope.js
+	// \0@oxc-project+runtime@0.156.0/helpers/esm/objectWithoutPropertiesLoose.js
+	function _objectWithoutPropertiesLoose(r, e) {
+		if (null == r) return {};
+		var t = {};
+		for (var n in r) if ({}.hasOwnProperty.call(r, n)) {
+			if (e.includes(n)) continue;
+			t[n] = r[n];
+		}
+		return t;
+	}
+	var init_objectWithoutPropertiesLoose = __esmMin((() => {}));
+	// \0@oxc-project+runtime@0.156.0/helpers/esm/objectWithoutProperties.js
+	function _objectWithoutProperties(e, t) {
+		if (null == e) return {};
+		var o, r, i = _objectWithoutPropertiesLoose(e, t);
+		if (Object.getOwnPropertySymbols) {
+			var s = Object.getOwnPropertySymbols(e);
+			for (r = 0; r < s.length; r++) o = s[r], t.includes(o) || {}.propertyIsEnumerable.call(e, o) && (i[o] = e[o]);
+		}
+		return i;
+	}
+	var init_objectWithoutProperties = __esmMin((() => {
+		init_objectWithoutPropertiesLoose();
+	}));
+	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/TxEnvelope.js
 	init_defineProperty();
 	/**
 	* Thrown when a fee cap is too high.
@@ -25558,7 +25802,7 @@
 	*/
 	var FeeCapTooHighError = class extends BaseError {
 		constructor({ feeCap } = {}) {
-			super(`The fee cap (\`maxFeePerGas\`/\`maxPriorityFeePerGas\`${feeCap ? ` = ${formatGwei(feeCap)} gwei` : ""}) cannot be higher than the maximum allowed value (2^256-1).`);
+			super(`The fee cap (\`maxFeePerGas\`/\`maxPriorityFeePerGas\`${typeof feeCap === "bigint" ? ` = ${formatGwei(feeCap)} gwei` : ""}) cannot be higher than the maximum allowed value (2^256-1).`);
 			_defineProperty(this, "name", "TransactionEnvelope.FeeCapTooHighError");
 		}
 	};
@@ -25616,11 +25860,11 @@
 	*/
 	var TipAboveFeeCapError = class extends BaseError {
 		constructor({ maxPriorityFeePerGas, maxFeePerGas } = {}) {
-			super([`The provided tip (\`maxPriorityFeePerGas\`${maxPriorityFeePerGas ? ` = ${formatGwei(maxPriorityFeePerGas)} gwei` : ""}) cannot be higher than the fee cap (\`maxFeePerGas\`${maxFeePerGas ? ` = ${formatGwei(maxFeePerGas)} gwei` : ""}).`].join("\n"));
+			super([`The provided tip (\`maxPriorityFeePerGas\`${typeof maxPriorityFeePerGas === "bigint" ? ` = ${formatGwei(maxPriorityFeePerGas)} gwei` : ""}) cannot be higher than the fee cap (\`maxFeePerGas\`${typeof maxFeePerGas === "bigint" ? ` = ${formatGwei(maxFeePerGas)} gwei` : ""}).`].join("\n"));
 			_defineProperty(this, "name", "TransactionEnvelope.TipAboveFeeCapError");
 		}
 	};
-	// node_modules/.bun/ox@1.8.12+ff0372d108591aba/node_modules/ox/dist/core/TxEnvelopeEip1559.js
+	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/TxEnvelopeEip1559.js
 	init_objectSpread2();
 	var serializedType = "0x02";
 	/**
@@ -25645,10 +25889,10 @@
 	*/
 	function assert$1(envelope) {
 		const { chainId, maxPriorityFeePerGas, maxFeePerGas, to } = envelope;
-		if (chainId <= 0) throw new InvalidChainIdError({ chainId });
+		if (typeof chainId !== "undefined" && (!Number.isSafeInteger(chainId) || chainId <= 0)) throw new InvalidChainIdError({ chainId });
 		if (to) assert$7(to, { strict: false });
 		if (maxFeePerGas && BigInt(maxFeePerGas) > 2n ** 256n - 1n) throw new FeeCapTooHighError({ feeCap: maxFeePerGas });
-		if (maxPriorityFeePerGas && maxFeePerGas && maxPriorityFeePerGas > maxFeePerGas) throw new TipAboveFeeCapError({
+		if (typeof maxPriorityFeePerGas === "bigint" && typeof maxFeePerGas === "bigint" && maxPriorityFeePerGas > maxFeePerGas) throw new TipAboveFeeCapError({
 			maxFeePerGas,
 			maxPriorityFeePerGas
 		});
@@ -27020,7 +27264,7 @@
 			nearMiss: "core-instruction"
 		}
 	];
-	// node_modules/.bun/ox@1.8.12+ff0372d108591aba/node_modules/ox/dist/core/ContractAddress.js
+	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/ContractAddress.js
 	/**
 	* Computes contract address via [CREATE](https://ethereum.stackexchange.com/questions/68943/create-opcode-what-does-it-really-do/68945#68945) opcode.
 	*
@@ -32178,7 +32422,7 @@ zoo`.split("\n"));
 			artefact: acceptEd25519(plan.tasks[0], (_signatures$ = signatures[0]) !== null && _signatures$ !== void 0 ? _signatures$ : /* @__PURE__ */ new Uint8Array())
 		};
 	};
-	// node_modules/.bun/@solana+errors@8.5.0+ff0372d108591aba/node_modules/@solana/errors/dist/index.browser.mjs
+	// node_modules/.bun/@solana+errors@8.6.0+ff0372d108591aba/node_modules/@solana/errors/dist/index.browser.mjs
 	init_objectSpread2();
 	init_defineProperty();
 	var SOLANA_ERROR__JSON_RPC__PARSE_ERROR = -32700;
@@ -32496,6 +32740,7 @@ zoo`.split("\n"));
 	var SOLANA_ERROR__WALLET__INVALID_MESSAGE_SIGNATURE = 8900004;
 	var SOLANA_ERROR__WALLET__INVALID_SIGN_IN_OUTPUT = 8900005;
 	var SOLANA_ERROR__WALLET__INVALID_NUMBER_OF_OUTPUTS = 8900006;
+	var SOLANA_ERROR__WALLET__FEATURE_VERSION_UNSUPPORTED = 8900007;
 	var SOLANA_ERROR__REACT__MISSING_PROVIDER = 9e6;
 	var SOLANA_ERROR__REACT__MISSING_CAPABILITY = 9000001;
 	var SOLANA_ERROR__REACT__SUBSCRIPTION_CLOSED_WITHOUT_ERROR = 9000002;
@@ -32855,6 +33100,7 @@ zoo`.split("\n"));
 		[SOLANA_ERROR__WALLET__NO_SIGNER_CONNECTED]: "No signing wallet connected (status: $status)",
 		[SOLANA_ERROR__WALLET__SIGNER_NOT_AVAILABLE]: "Connected wallet does not support signing",
 		[SOLANA_ERROR__WALLET__ACCOUNT_NOT_AVAILABLE]: "Account $address is not available in wallet \"$walletName\"",
+		[SOLANA_ERROR__WALLET__FEATURE_VERSION_UNSUPPORTED]: "Wallet \"$walletName\" supports version $actualVersion of `$featureName`, but version $requiredVersion or newer is required",
 		[SOLANA_ERROR__WALLET__INVALID_MESSAGE_SIGNATURE]: "Wallet \"$walletName\" did not return a valid signature of the requested message for account $address",
 		[SOLANA_ERROR__WALLET__INVALID_NUMBER_OF_OUTPUTS]: "Wallet \"$walletName\" returned $actual outputs from `$featureName`, but $expected were requested",
 		[SOLANA_ERROR__WALLET__INVALID_SIGN_IN_OUTPUT]: "Wallet \"$walletName\" returned an invalid sign-in output for account $address"
@@ -32966,7 +33212,7 @@ zoo`.split("\n"));
 			this.name = "SolanaError";
 		}
 	};
-	// node_modules/.bun/@solana+codecs-core@8.5.0+ff0372d108591aba/node_modules/@solana/codecs-core/dist/index.browser.mjs
+	// node_modules/.bun/@solana+codecs-core@8.6.0+ff0372d108591aba/node_modules/@solana/codecs-core/dist/index.browser.mjs
 	init_objectSpread2();
 	function padBytes(bytes, length) {
 		if (bytes.length >= length) return bytes;
@@ -33120,7 +33366,7 @@ zoo`.split("\n"));
 			return [map(value, bytes, offset), newOffset];
 		} }));
 	}
-	// node_modules/.bun/@solana+codecs-strings@8.5.0+ff0372d108591aba/node_modules/@solana/codecs-strings/dist/index.browser.mjs
+	// node_modules/.bun/@solana+codecs-strings@8.6.0+ff0372d108591aba/node_modules/@solana/codecs-strings/dist/index.browser.mjs
 	function assertValidBaseString(alphabet4, testValue, givenValue = testValue) {
 		if (!testValue.match(new RegExp(`^[${alphabet4}]*$`))) throw new SolanaError(SOLANA_ERROR__CODECS__INVALID_STRING_FOR_BASE, {
 			alphabet: alphabet4,
@@ -33194,7 +33440,7 @@ zoo`.split("\n"));
 	var getBase58Decoder$1 = () => getBaseXDecoder$1(alphabet2$1);
 	globalThis.TextDecoder;
 	globalThis.TextEncoder;
-	// node_modules/.bun/@solana+addresses@8.5.0+ff0372d108591aba/node_modules/@solana/addresses/dist/index.browser.mjs
+	// node_modules/.bun/@solana+addresses@8.6.0+ff0372d108591aba/node_modules/@solana/addresses/dist/index.browser.mjs
 	var memoizedBase58Encoder;
 	var memoizedBase58Decoder;
 	function getMemoizedBase58Encoder() {
@@ -33220,7 +33466,7 @@ zoo`.split("\n"));
 	function getAddressDecoder() {
 		return fixDecoderSize(getMemoizedBase58Decoder(), 32);
 	}
-	// node_modules/.bun/@solana+codecs-numbers@8.5.0+ff0372d108591aba/node_modules/@solana/codecs-numbers/dist/index.browser.mjs
+	// node_modules/.bun/@solana+codecs-numbers@8.6.0+ff0372d108591aba/node_modules/@solana/codecs-numbers/dist/index.browser.mjs
 	function assertNumberIsBetweenForCodec(codecDescription, min, max, value) {
 		if (value < min || value > max) throw new SolanaError(SOLANA_ERROR__CODECS__NUMBER_OUT_OF_RANGE, {
 			codecDescription,
@@ -33296,7 +33542,7 @@ zoo`.split("\n"));
 		name: "u8",
 		size: 1
 	});
-	// node_modules/.bun/@solana+codecs-data-structures@8.5.0+ff0372d108591aba/node_modules/@solana/codecs-data-structures/dist/index.browser.mjs
+	// node_modules/.bun/@solana+codecs-data-structures@8.6.0+ff0372d108591aba/node_modules/@solana/codecs-data-structures/dist/index.browser.mjs
 	init_objectSpread2();
 	function maxCodecSizes(sizes) {
 		return sizes.reduce((all, size) => all === null || size === null ? null : Math.max(all, size), 0);
@@ -33469,7 +33715,7 @@ zoo`.split("\n"));
 			return [struct, offset];
 		} }));
 	}
-	// node_modules/.bun/@solana+transaction-messages@8.5.0+ff0372d108591aba/node_modules/@solana/transaction-messages/dist/index.browser.mjs
+	// node_modules/.bun/@solana+transaction-messages@8.6.0+ff0372d108591aba/node_modules/@solana/transaction-messages/dist/index.browser.mjs
 	init_objectSpread2();
 	init_objectWithoutProperties();
 	var _excluded$1 = ["accountIndices", "data"];
@@ -33668,7 +33914,7 @@ zoo`.split("\n"));
 			]).read(bytes, offset);
 		} });
 	}
-	// node_modules/.bun/@solana+transactions@8.5.0+ff0372d108591aba/node_modules/@solana/transactions/dist/index.browser.mjs
+	// node_modules/.bun/@solana+transactions@8.6.0+ff0372d108591aba/node_modules/@solana/transactions/dist/index.browser.mjs
 	var SIGNATURE_COUNT_FLAG_MASK = 128;
 	var VERSION_FLAG_MASK = 127;
 	function getEnvelopeShapeFromTransactionBytes(transactionBytes) {
@@ -77085,9 +77331,10 @@ zoo`.split("\n"));
 			ecdhX: (secretKey, publicKeyX) => call$1(() => raw.ecdhX(secretKey, publicKeyX))
 		};
 	}
-	// node_modules/.bun/cborg@6.1.5/node_modules/cborg/lib/is.js
+	// node_modules/.bun/cborg@6.2.1/node_modules/cborg/lib/is.js
 	var objectTypeNames = [
 		"Object",
+		"Uint8Array",
 		"RegExp",
 		"Date",
 		"Error",
@@ -77139,7 +77386,7 @@ zoo`.split("\n"));
 		const objectTypeName = Object.prototype.toString.call(value).slice(8, -1);
 		if (objectTypeNames.includes(objectTypeName)) return objectTypeName;
 	}
-	// node_modules/.bun/cborg@6.1.5/node_modules/cborg/lib/token.js
+	// node_modules/.bun/cborg@6.2.1/node_modules/cborg/lib/token.js
 	var Type = class {
 		/**
 		* @param {number} major
@@ -77206,7 +77453,7 @@ zoo`.split("\n"));
 			return `Token[${this.type}].${this.value}`;
 		}
 	};
-	// node_modules/.bun/cborg@6.1.5/node_modules/cborg/lib/byte-utils.js
+	// node_modules/.bun/cborg@6.2.1/node_modules/cborg/lib/byte-utils.js
 	var useBuffer = globalThis.process && !globalThis.process.browser && globalThis.Buffer && typeof globalThis.Buffer.isBuffer === "function";
 	var textEncoder = new TextEncoder();
 	/**
@@ -77329,7 +77576,7 @@ zoo`.split("\n"));
 		}
 		return out;
 	}
-	// node_modules/.bun/cborg@6.1.5/node_modules/cborg/lib/bl.js
+	// node_modules/.bun/cborg@6.2.1/node_modules/cborg/lib/bl.js
 	/**
 	* Bl is a list of byte chunks, similar to https://github.com/rvagg/bl but for
 	* writing rather than reading.
@@ -77481,7 +77728,7 @@ zoo`.split("\n"));
 			return byts;
 		}
 	};
-	// node_modules/.bun/cborg@6.1.5/node_modules/cborg/lib/common.js
+	// node_modules/.bun/cborg@6.2.1/node_modules/cborg/lib/common.js
 	var decodeErrPrefix = "CBOR decode error:";
 	var encodeErrPrefix = "CBOR encode error:";
 	var uintMinorPrefixBytes = [];
@@ -77498,7 +77745,7 @@ zoo`.split("\n"));
 	function assertEnoughData(data, pos, need) {
 		if (data.length - pos < need) throw new Error(`${decodeErrPrefix} not enough data for type`);
 	}
-	// node_modules/.bun/cborg@6.1.5/node_modules/cborg/lib/0uint.js
+	// node_modules/.bun/cborg@6.2.1/node_modules/cborg/lib/0uint.js
 	var uintBoundaries = [
 		24,
 		256,
@@ -77696,7 +77943,7 @@ zoo`.split("\n"));
 	encodeUint.compareTokens = function compareTokens(tok1, tok2) {
 		return tok1.value < tok2.value ? -1 : tok1.value > tok2.value ? 1 : 0;
 	};
-	// node_modules/.bun/cborg@6.1.5/node_modules/cborg/lib/1negint.js
+	// node_modules/.bun/cborg@6.2.1/node_modules/cborg/lib/1negint.js
 	/**
 	* @typedef {import('../interface.js').ByteWriter} ByteWriter
 	* @typedef {import('../interface.js').DecodeOptions} DecodeOptions
@@ -77779,7 +78026,7 @@ zoo`.split("\n"));
 	encodeNegint.compareTokens = function compareTokens(tok1, tok2) {
 		return tok1.value < tok2.value ? 1 : tok1.value > tok2.value ? -1 : 0;
 	};
-	// node_modules/.bun/cborg@6.1.5/node_modules/cborg/lib/2bytes.js
+	// node_modules/.bun/cborg@6.2.1/node_modules/cborg/lib/2bytes.js
 	/**
 	* @typedef {import('../interface.js').ByteWriter} ByteWriter
 	* @typedef {import('../interface.js').DecodeOptions} DecodeOptions
@@ -77891,8 +78138,12 @@ zoo`.split("\n"));
 	function compareBytes(b1, b2) {
 		return b1.length < b2.length ? -1 : b1.length > b2.length ? 1 : compare(b1, b2);
 	}
-	// node_modules/.bun/cborg@6.1.5/node_modules/cborg/lib/3string.js
-	var textDecoder = new TextDecoder();
+	// node_modules/.bun/cborg@6.2.1/node_modules/cborg/lib/3string.js
+	var textDecoder = new TextDecoder("utf-8", { ignoreBOM: true });
+	var fatalDecoder = new TextDecoder("utf-8", {
+		ignoreBOM: true,
+		fatal: true
+	});
 	var ASCII_THRESHOLD = 32;
 	/**
 	* @typedef {import('../interface.js').ByteWriter} ByteWriter
@@ -77904,19 +78155,35 @@ zoo`.split("\n"));
 	* @param {Uint8Array} bytes
 	* @param {number} start
 	* @param {number} end
+	* @param {DecodeOptions} options
 	* @returns {string}
 	*/
-	function toStr(bytes, start, end) {
+	function toStr(bytes, start, end, options) {
 		if (end - start < ASCII_THRESHOLD) {
 			let str = "";
 			for (let i = start; i < end; i++) {
 				const c = bytes[i];
-				if (c & 128) return textDecoder.decode(bytes.subarray(start, end));
+				if (c & 128) return options.strictUtf8 === true ? decodeStrict(bytes, start, end) : textDecoder.decode(bytes.subarray(start, end));
 				str += String.fromCharCode(c);
 			}
 			return str;
 		}
-		return textDecoder.decode(bytes.subarray(start, end));
+		return options.strictUtf8 === true ? decodeStrict(bytes, start, end) : textDecoder.decode(bytes.subarray(start, end));
+	}
+	/**
+	* Strict decode of text that is non-ASCII or long. Throws a decode error on
+	* invalid UTF-8 (RFC 8949 section 3.1).
+	* @param {Uint8Array} bytes
+	* @param {number} start
+	* @param {number} end
+	* @returns {string}
+	*/
+	function decodeStrict(bytes, start, end) {
+		try {
+			return fatalDecoder.decode(bytes.subarray(start, end));
+		} catch (_unused) {
+			throw new Error(`${decodeErrPrefix} invalid UTF-8 in text string`);
+		}
 	}
 	/**
 	* @param {Uint8Array} data
@@ -77929,7 +78196,7 @@ zoo`.split("\n"));
 	function toToken$2(data, pos, prefix, length, options) {
 		const totLength = prefix + length;
 		assertEnoughData(data, pos, totLength);
-		const tok = new Token(Type.string, toStr(data, pos + prefix, pos + totLength), totLength);
+		const tok = new Token(Type.string, toStr(data, pos + prefix, pos + totLength, options), totLength);
 		if (options.retainStringBytes === true) tok.byteValue = data.slice(pos + prefix, pos + totLength);
 		return tok;
 	}
@@ -77986,7 +78253,7 @@ zoo`.split("\n"));
 		return toToken$2(data, pos, 9, l, options);
 	}
 	var encodeString = encodeBytes;
-	// node_modules/.bun/cborg@6.1.5/node_modules/cborg/lib/4array.js
+	// node_modules/.bun/cborg@6.2.1/node_modules/cborg/lib/4array.js
 	/**
 	* @typedef {import('../interface.js').ByteWriter} ByteWriter
 	* @typedef {import('../interface.js').DecodeOptions} DecodeOptions
@@ -78079,7 +78346,7 @@ zoo`.split("\n"));
 	encodeArray.encodedSize = function encodedSize(token) {
 		return encodeUintValue.encodedSize(token.value);
 	};
-	// node_modules/.bun/cborg@6.1.5/node_modules/cborg/lib/5map.js
+	// node_modules/.bun/cborg@6.2.1/node_modules/cborg/lib/5map.js
 	/**
 	* @typedef {import('../interface.js').ByteWriter} ByteWriter
 	* @typedef {import('../interface.js').DecodeOptions} DecodeOptions
@@ -78172,7 +78439,7 @@ zoo`.split("\n"));
 	encodeMap.encodedSize = function encodedSize(token) {
 		return encodeUintValue.encodedSize(token.value);
 	};
-	// node_modules/.bun/cborg@6.1.5/node_modules/cborg/lib/6tag.js
+	// node_modules/.bun/cborg@6.2.1/node_modules/cborg/lib/6tag.js
 	/**
 	* @typedef {import('../interface.js').ByteWriter} ByteWriter
 	* @typedef {import('../interface.js').DecodeOptions} DecodeOptions
@@ -78513,7 +78780,7 @@ zoo`.split("\n"));
 		if (b1.length !== b2.length) return b1.length < b2.length ? -1 : 1;
 		return compare(b1, b2);
 	};
-	// node_modules/.bun/cborg@6.1.5/node_modules/cborg/lib/jump.js
+	// node_modules/.bun/cborg@6.2.1/node_modules/cborg/lib/jump.js
 	/**
 	* @typedef {import('../interface.js').DecodeOptions} DecodeOptions
 	* @typedef {import('../interface.js').AllocatedByteView} AllocatedByteView
@@ -78651,7 +78918,7 @@ zoo`.split("\n"));
 			case Type.negint: if (token.value >= -24) return fromArray([31 - Number(token.value)]);
 		}
 	}
-	// node_modules/.bun/cborg@6.1.5/node_modules/cborg/lib/encode.js
+	// node_modules/.bun/cborg@6.2.1/node_modules/cborg/lib/encode.js
 	/**
 	* @typedef {import('../interface.js').EncodeOptions} EncodeOptions
 	* @typedef {import('../interface.js').OptionalTypeEncoder} OptionalTypeEncoder
@@ -78689,6 +78956,7 @@ zoo`.split("\n"));
 	}
 	var cborEncoders$1 = makeCborEncoders();
 	var defaultWriter = new Bl();
+	var defaultWriterBusy = false;
 	/** @implements {Reference} */
 	var Ref = class Ref {
 		/**
@@ -79137,7 +79405,7 @@ zoo`.split("\n"));
 	*/
 	function encodeCustom(data, encoders, options, destination) {
 		const hasDest = destination instanceof Uint8Array;
-		let writeTo = hasDest ? new U8Bl(destination) : defaultWriter;
+		let writeTo = hasDest ? new U8Bl(destination) : defaultWriterBusy ? new Bl() : defaultWriter;
 		const tokens = objectToTokens(data, options);
 		if (!Array.isArray(tokens) && options.quickEncodeToken) {
 			const quickBytes = options.quickEncodeToken(tokens);
@@ -79177,7 +79445,7 @@ zoo`.split("\n"));
 		}
 		return { written: encodeCustom(data, cborEncoders$1, options, destination).length };
 	}
-	// node_modules/.bun/cborg@6.1.5/node_modules/cborg/lib/decode.js
+	// node_modules/.bun/cborg@6.2.1/node_modules/cborg/lib/decode.js
 	/**
 	* @typedef {import('./token.js').Token} Token
 	* @typedef {import('../interface.js').DecodeOptions} DecodeOptions
@@ -79214,7 +79482,10 @@ zoo`.split("\n"));
 			let token = quick[byt];
 			if (token === void 0) {
 				const decoder = jump[byt];
-				if (!decoder) throw new Error(`${decodeErrPrefix} no decoder for major type ${byt >>> 5} (byte 0x${byt.toString(16).padStart(2, "0")})`);
+				if (!decoder) {
+					if (byt === void 0) throw new Error(`${decodeErrPrefix} not enough data`);
+					throw new Error(`${decodeErrPrefix} no decoder for major type ${byt >>> 5} (byte 0x${byt.toString(16).padStart(2, "0")})`);
+				}
 				const minor = byt & 31;
 				token = decoder(this.data, this._pos, minor, this.options);
 			}
@@ -79267,6 +79538,7 @@ zoo`.split("\n"));
 			}
 			const value = tokensToObject(tokeniser, options);
 			if (value === DONE) throw new Error(`${decodeErrPrefix} found map but not enough entries (got ${i} [no value], expected ${token.value})`);
+			if (value === BREAK) throw new Error(`${decodeErrPrefix} got unexpected break to map value`);
 			if (useMaps) m.set(key, value);
 			else if (key === "__proto__") Object.defineProperty(obj, key, {
 				value,
@@ -79296,6 +79568,7 @@ zoo`.split("\n"));
 			if (key === DONE) throw new Error(`${decodeErrPrefix} found map but not enough entries (got ${i} [no key], expected ${token.value})`);
 			const value = tokensToObject(tokeniser, options);
 			if (value === DONE) throw new Error(`${decodeErrPrefix} found map but not enough entries (got ${i} [no value], expected ${token.value})`);
+			if (value === BREAK) throw new Error(`${decodeErrPrefix} got unexpected break to map value`);
 			yield [key, value];
 		}
 	}
@@ -79318,6 +79591,7 @@ zoo`.split("\n"));
 		decode.entries = function() {
 			if (decode._called) throw new Error(`${decodeErrPrefix} tag decode() may only be called once`);
 			decode._called = true;
+			if (tokeniser.done()) throw new Error(`${decodeErrPrefix} tag content missing`);
 			const token = tokeniser.next();
 			if (!Type.equals(token.type, Type.map)) throw new Error(`${decodeErrPrefix} entries() requires map content, got ${token.type.name}`);
 			const entries = [];
@@ -79790,7 +80064,7 @@ zoo`.split("\n"));
 		return image;
 	}
 	/** The idle-timeout choices a host may request; the worker maps them to milliseconds. */
-	// node_modules/.bun/cborg@6.1.5/node_modules/cborg/lib/length.js
+	// node_modules/.bun/cborg@6.2.1/node_modules/cborg/lib/length.js
 	/**
 	* @typedef {import('../interface.js').EncodeOptions} EncodeOptions
 	* @typedef {import('../interface.js').TokenTypeEncoder} TokenTypeEncoder
