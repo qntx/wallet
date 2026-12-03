@@ -19,7 +19,7 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ### Changed
 
-- Dependencies: the kernel-bundled protocol libraries move to `ox` 1.8.21, `@solana/addresses`,
+- Dependencies: the kernel-bundled protocol libraries move to `ox` 1.9.0, `@solana/addresses`,
   `@solana/codecs`, `@solana/transaction-messages` and `@solana/transactions` 8.6.0 and `cborg`
   6.2.1, with `viem` 2.58.6, `@solana/kit` 8.6.0 and `@solana-program/token-2022` 0.20.1 in the
   engine. The native kernel bundle is regenerated; every fixed vector is unchanged. viem 2.58.6

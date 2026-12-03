@@ -2626,7 +2626,7 @@
 		abytes$2(bytes);
 		if (hasHexBuiltin$1) return bytes.toHex();
 		let hex = "";
-		for (let i = 0; i < bytes.length; i++) hex += hexes$2[bytes[i]];
+		for (let i = 0; i < bytes.length; i++) hex += hexes$1[bytes[i]];
 		return hex;
 	}
 	function asciiToBase16(ch) {
@@ -2853,7 +2853,7 @@
 		if (bytesLength > 65536) throw new RangeError(`"bytesLength" expected <= 65536, got ${bytesLength}`);
 		return cr.getRandomValues(new Uint8Array(bytesLength));
 	}
-	var atitle$1, aobject$1, aopts, isLE, swap32IfBE, hasHexBuiltin$1, hexes$2, oidNist;
+	var atitle$1, aobject$1, aopts, isLE, swap32IfBE, hasHexBuiltin$1, hexes$1, oidNist;
 	var init_utils$2 = __esmMin((() => {
 		atitle$1 = (title) => title ? `"${title}" ` : "";
 		aobject$1 = (value, label) => {
@@ -2868,7 +2868,7 @@
 		isLE = /* @__PURE__ */ (() => new Uint8Array(new Uint32Array([287454020]).buffer)[0] === 68)();
 		swap32IfBE = isLE ? (u) => u : byteSwap32;
 		hasHexBuiltin$1 = /* @__PURE__ */ (() => typeof Uint8Array.from([]).toHex === "function" && typeof Uint8Array.fromHex === "function")();
-		hexes$2 = /* @__PURE__ */ Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, "0"));
+		hexes$1 = /* @__PURE__ */ Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, "0"));
 		oidNist = (suffix) => ({ oid: Uint8Array.from([
 			6,
 			9,
@@ -17405,17 +17405,16 @@
 	};
 	/** The native asset id in `AssetFlow` and simulated asset changes. */
 	var EVM_NATIVE_ASSET = "native";
-	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/version.js
+	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/version.js
 	/** @internal */
 	var version = "0.1.1";
-	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/internal/errors.js
+	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/internal/errors.js
 	/** @internal */
 	function getVersion() {
 		return version;
 	}
-	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/Errors.js
+	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/Errors.js
 	init_defineProperty();
-	var _BaseError;
 	/**
 	* Base error class inherited by all errors thrown by ox.
 	*
@@ -17426,13 +17425,20 @@
 	* ```
 	*/
 	var BaseError = class BaseError extends Error {
+		static get defaultStaticOptions() {
+			return {
+				docsOrigin: "https://oxlib.sh",
+				showVersion: false,
+				version: `ox@${getVersion()}`
+			};
+		}
 		static setStaticOptions(options) {
 			BaseError.prototype.docsOrigin = options.docsOrigin;
 			BaseError.prototype.showVersion = options.showVersion;
 			BaseError.prototype.version = options.version;
 		}
 		constructor(shortMessage, options = {}) {
-			var _options$docsOrigin, _options$version, _options$version2;
+			var _ref, _options$docsOrigin, _options$version, _ref2, _options$version2;
 			const details = (() => {
 				var _options$cause;
 				if (options.cause instanceof BaseError) {
@@ -17447,10 +17453,10 @@
 				if (options.cause instanceof BaseError) return options.cause.docsPath || options.docsPath;
 				return options.docsPath;
 			})();
-			const docsBaseUrl = (_options$docsOrigin = options.docsOrigin) !== null && _options$docsOrigin !== void 0 ? _options$docsOrigin : BaseError.prototype.docsOrigin;
+			const docsBaseUrl = (_ref = (_options$docsOrigin = options.docsOrigin) !== null && _options$docsOrigin !== void 0 ? _options$docsOrigin : BaseError.prototype.docsOrigin) !== null && _ref !== void 0 ? _ref : "https://oxlib.sh";
 			const docs = `${docsBaseUrl}${docsPath !== null && docsPath !== void 0 ? docsPath : ""}`;
 			const showVersion = Boolean((_options$version = options.version) !== null && _options$version !== void 0 ? _options$version : BaseError.prototype.showVersion);
-			const version = (_options$version2 = options.version) !== null && _options$version2 !== void 0 ? _options$version2 : BaseError.prototype.version;
+			const version = (_ref2 = (_options$version2 = options.version) !== null && _options$version2 !== void 0 ? _options$version2 : BaseError.prototype.version) !== null && _ref2 !== void 0 ? _ref2 : `ox@${getVersion()}`;
 			const message = [
 				shortMessage || "An error occurred.",
 				...options.metaMessages ? ["", ...options.metaMessages] : [],
@@ -17484,20 +17490,13 @@
 			return walk(this, fn);
 		}
 	};
-	_BaseError = BaseError;
-	_defineProperty(BaseError, "defaultStaticOptions", {
-		docsOrigin: "https://oxlib.sh",
-		showVersion: false,
-		version: `ox@${getVersion()}`
-	});
-	_BaseError.setStaticOptions(_BaseError.defaultStaticOptions);
 	/** @internal */
 	function walk(err, fn) {
 		if (fn === null || fn === void 0 ? void 0 : fn(err)) return err;
 		if (err && typeof err === "object" && "cause" in err && err.cause) return walk(err.cause, fn);
 		return fn ? null : err;
 	}
-	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/internal/bytes.js
+	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/internal/bytes.js
 	/** @internal */
 	function assertSize$1(bytes, size_) {
 		if (size(bytes) > size_) throw new SizeOverflowError({
@@ -17542,10 +17541,10 @@
 		else while (end > start && value[end - 1] === 0) end--;
 		return start === 0 && end === value.length ? value : value.slice(start, end);
 	}
-	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/internal/codec/hex.js
+	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/internal/codec/hex.js
 	init_defineProperty();
 	/** @internal */
-	var hexes$1 = /*#__PURE__*/ Array.from({ length: 256 }, (_v, i) => i.toString(16).padStart(2, "0"));
+	var hexes = /*#__PURE__*/ Array.from({ length: 256 }, (_v, i) => i.toString(16).padStart(2, "0"));
 	/**
 	* Char-code → 4-bit nibble lookup table. Sentinel `0xff` = invalid.
 	*
@@ -17615,7 +17614,7 @@
 	function bytesToHexLoop(value) {
 		const length = value.length;
 		let hex = "0x";
-		for (let i = 0; i < length; i++) hex += hexes$1[value[i]];
+		for (let i = 0; i < length; i++) hex += hexes[value[i]];
 		return hex;
 	}
 	/**
@@ -17686,7 +17685,7 @@
 			_defineProperty(this, "name", "Hex.InvalidLengthError");
 		}
 	};
-	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/internal/codec/int.js
+	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/internal/codec/int.js
 	init_defineProperty();
 	/**
 	* Significant byte count up to which {@link bytesToBigInt} shifts 8-byte chunks
@@ -17714,6 +17713,15 @@
 			return BigInt(n);
 		}
 		if (len - i > shiftMaxBytes) return BigInt(bytesToHex$3(value));
+		if (len <= 64 && value.byteOffset === 0 && len - i <= 32) {
+			let val = 0n;
+			for (let end = i + ((len - i) % 6 || 6); i < len; end += 6) {
+				let chunk = 0;
+				for (; i < end; i++) chunk = chunk * 256 + value[i];
+				val = val << 48n | BigInt(chunk);
+			}
+			return val;
+		}
 		let val = 0n;
 		const fullEnd = len - (len - i & 7);
 		if (i < fullEnd) {
@@ -17764,6 +17772,18 @@
 	*/
 	function bigIntToBytes(value, options = {}) {
 		const { signed, size } = options;
+		const small = typeof value === "number" ? value : typeof value === "bigint" && value >= -9007199254740991n && value <= 9007199254740991n ? Number(value) : NaN;
+		if (Number.isSafeInteger(small) && (size === void 0 || Number.isInteger(size) && size > 0) && (small >= 0 ? !size || size >= 7 || small < 2 ** (size * 8 - (signed ? 1 : 0)) : signed && size <= 6 && small >= -(2 ** (size * 8 - 1)))) {
+			let length = size;
+			if (length === void 0) {
+				length = 1;
+				for (let v = small; v >= 256; v = Math.floor(v / 256)) length++;
+			}
+			const out = new Uint8Array(length);
+			if (small < 0) for (let i = length - 1, v = small + 2 ** (length * 8); i >= 0; i--, v = Math.floor(v / 256)) out[i] = v % 256;
+			else for (let i = length - 1, v = small; v > 0 && i >= 0; i--, v = Math.floor(v / 256)) out[i] = v % 256;
+			return out;
+		}
 		let value_;
 		if (typeof value === "bigint") value_ = value;
 		else if (Number.isSafeInteger(value)) value_ = BigInt(value);
@@ -17785,27 +17805,28 @@
 			});
 		}
 		const n = signed && value_ < 0 ? BigInt.asUintN((size !== null && size !== void 0 ? size : bigIntByteLength(-value_) + 1) * 8, value_) : value_;
+		if (n >> 512n) {
+			const hex = n.toString(16);
+			const out = new Uint8Array(size !== null && size !== void 0 ? size : hex.length + 1 >> 1);
+			for (let i = hex.length, j = out.length - 1; i > 0; i -= 2, j--) out[j] = Number.parseInt(hex.slice(Math.max(i - 2, 0), i), 16);
+			return out;
+		}
 		const minBytes = bigIntByteLength(n);
 		const length = size !== null && size !== void 0 ? size : Math.max(minBytes, 1);
 		const out = new Uint8Array(length);
 		let i = length - 1;
 		let rem = n;
 		while (rem > 0n && i >= 0) {
-			out[i--] = Number(rem & 255n);
-			rem >>= 8n;
+			let word = Number(rem & 4294967295n);
+			rem >>= 32n;
+			for (let k = 0; k < 4 && i >= 0; k++, word >>>= 8) out[i--] = word & 255;
 		}
 		return out;
 	}
 	/** @internal */
 	function bigIntByteLength(n) {
 		if (n === 0n) return 0;
-		let len = 0;
-		let v = n < 0n ? -n : n;
-		while (v > 0n) {
-			len++;
-			v >>= 8n;
-		}
-		return len;
+		return (n < 0n ? -n : n).toString(16).length + 1 >> 1;
 	}
 	/** Thrown when a value cannot be represented as a safe integer. */
 	var IntegerOutOfRangeError$1 = class extends BaseError {
@@ -17814,7 +17835,7 @@
 			_defineProperty(this, "name", "Hex.IntegerOutOfRangeError");
 		}
 	};
-	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/internal/codec/utf8.js
+	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/internal/codec/utf8.js
 	/**
 	* Shared `TextEncoder` / `TextDecoder` singletons used by primitive and codec
 	* modules. Centralizing them avoids constructing redundant instances per
@@ -17825,7 +17846,65 @@
 	var encoder$1 = /*#__PURE__*/ new TextEncoder();
 	/** @internal */
 	var decoder$3 = /*#__PURE__*/ new TextDecoder();
-	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/Json.js
+	var scratch = /*#__PURE__*/ new Uint8Array(/*#__PURE__*/ new ArrayBuffer(64));
+	/** Views of the first `n` bytes of `scratch`, by `n`. */
+	var scratchViews = [];
+	/**
+	* Decodes UTF-8 bytes as `decoder.decode` does. V8 keeps typed arrays of up to
+	* 64 bytes on its heap, and `TextDecoder` would first move one to an
+	* `ArrayBuffer` of its own, which costs more than the decoding; a short value
+	* is copied to `scratch`, which has one, and decoded from there.
+	*
+	* @internal
+	*/
+	function decode$6(bytes) {
+		var _bytes$length, _scratchViews$_bytes$;
+		if (!(bytes instanceof Uint8Array) || bytes.length > 64) return decoder$3.decode(bytes);
+		scratch.set(bytes);
+		return decoder$3.decode((_scratchViews$_bytes$ = scratchViews[_bytes$length = bytes.length]) !== null && _scratchViews$_bytes$ !== void 0 ? _scratchViews$_bytes$ : scratchViews[_bytes$length] = scratch.subarray(0, bytes.length));
+	}
+	/**
+	* Encodes a string as UTF-8, as `encoder.encode` does (a lone surrogate
+	* becomes U+FFFD). A short string is encoded in a loop, which is several times
+	* faster than a call to `TextEncoder`.
+	*
+	* @internal
+	*/
+	function encode$5(value) {
+		if (typeof value !== "string" || value.length > 64) return encoder$1.encode(value);
+		const length = value.length;
+		let size = length;
+		for (let i = 0; i < length; i++) {
+			const code = value.charCodeAt(i);
+			if (code < 128) continue;
+			size += code < 2048 ? 1 : 2;
+			if ((code & 64512) === 55296 && (value.charCodeAt(i + 1) & 64512) === 56320) i++;
+		}
+		const bytes = new Uint8Array(size);
+		for (let i = 0, j = 0; i < length; i++) {
+			let code = value.charCodeAt(i);
+			if (code < 128) bytes[j++] = code;
+			else if (code < 2048) {
+				bytes[j++] = 192 | code >> 6;
+				bytes[j++] = 128 | code & 63;
+			} else {
+				if ((code & 63488) === 55296) {
+					const low = value.charCodeAt(i + 1);
+					if (code < 56320 && (low & 64512) === 56320) {
+						code = 65536 + ((code & 1023) << 10) + (low & 1023);
+						i++;
+						bytes[j++] = 240 | code >> 18;
+						bytes[j++] = 128 | code >> 12 & 63;
+					} else code = 65533;
+				}
+				if (code < 65536) bytes[j++] = 224 | code >> 12;
+				bytes[j++] = 128 | code >> 6 & 63;
+				bytes[j++] = 128 | code & 63;
+			}
+		}
+		return bytes;
+	}
+	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/Json.js
 	var bigIntSuffix = "#__bigint";
 	/**
 	* Stringifies a value to its JSON representation, with support for `bigint`.
@@ -17853,9 +17932,9 @@
 			return value;
 		}, space);
 	}
-	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/Hex.js
+	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/Hex.js
 	init_defineProperty();
-	var hexRegex = /^0x[0-9a-fA-F]*$/;
+	var hexRegex$1 = /^0x[0-9a-fA-F]*$/;
 	/**
 	* Asserts if the given value is {@link ox#Hex.Hex}.
 	*
@@ -17876,7 +17955,7 @@
 		const { even = false, strict = false } = options;
 		if (typeof value !== "string") throw new InvalidHexTypeError(value);
 		if (strict) {
-			if (!hexRegex.test(value)) throw new InvalidHexValueError(value);
+			if (!hexRegex$1.test(value)) throw new InvalidHexValueError(value);
 		}
 		if (!value.startsWith("0x")) throw new InvalidHexValueError(value);
 		if (even && value.length % 2 !== 0) throw new InvalidLengthError(value);
@@ -17942,35 +18021,6 @@
 		return value;
 	}
 	/**
-	* Encodes a boolean into a {@link ox#Hex.Hex} value.
-	*
-	* @example
-	* ```ts twoslash
-	* import { Hex } from 'ox'
-	*
-	* Hex.fromBoolean(true)
-	* // @log: '0x1'
-	*
-	* Hex.fromBoolean(false)
-	* // @log: '0x0'
-	*
-	* Hex.fromBoolean(true, { size: 32 })
-	* // @log: '0x0000000000000000000000000000000000000000000000000000000000000001'
-	* ```
-	*
-	* @param value - The boolean value to encode.
-	* @param options - Options.
-	* @returns The encoded {@link ox#Hex.Hex} value.
-	*/
-	function fromBoolean(value, options = {}) {
-		const hex = `0x${Number(value)}`;
-		if (typeof options.size === "number") {
-			assertSize(hex, options.size);
-			return padLeft(hex, options.size);
-		}
-		return hex;
-	}
-	/**
 	* Encodes a {@link ox#Bytes.Bytes} value into a {@link ox#Hex.Hex} value.
 	*
 	* @example
@@ -17993,7 +18043,7 @@
 		const hex = bytesToHex$3(value);
 		if (typeof options.size === "number") {
 			assertSize(hex, options.size);
-			return padRight$1(hex, options.size);
+			return padRight$2(hex, options.size);
 		}
 		return hex;
 	}
@@ -18071,7 +18121,7 @@
 	* @returns The encoded {@link ox#Hex.Hex} value.
 	*/
 	function fromString$2(value, options = {}) {
-		return fromBytes$2(encoder$1.encode(value), options);
+		return fromBytes$2(encode$5(value), options);
 	}
 	/**
 	* Pads a {@link ox#Hex.Hex} value to the left with zero bytes until it reaches the given `size` (default: 32 bytes).
@@ -18109,7 +18159,7 @@
 	* @param size - The size (in bytes) of the output hex value.
 	* @returns The padded {@link ox#Hex.Hex} value.
 	*/
-	function padRight$1(value, size) {
+	function padRight$2(value, size) {
 		return pad$1(value, {
 			dir: "right",
 			size
@@ -18203,7 +18253,7 @@
 		if (typeof size === "number") {
 			assertSize(value, size);
 			if (value.length % 2) value = `0x0${value.slice(2)}`;
-			value = padRight$1(value, size);
+			value = padRight$2(value, size);
 		}
 		return hexToBytes$2(value);
 	}
@@ -18228,7 +18278,7 @@
 	function validate$3(value, options = {}) {
 		const { even = false, strict = false } = options;
 		if (typeof value !== "string") return false;
-		if (strict && !hexRegex.test(value)) return false;
+		if (strict && !hexRegex$1.test(value)) return false;
 		if (!value.startsWith("0x")) return false;
 		if (even && value.length % 2 !== 0) return false;
 		return true;
@@ -18322,7 +18372,7 @@
 			_defineProperty(this, "name", "Hex.SizeExceedsPaddingSizeError");
 		}
 	};
-	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/internal/hex.js
+	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/internal/hex.js
 	/** @internal */
 	function assertSize(hex, size_) {
 		const size = hex.length - 2 + 1 >> 1;
@@ -18355,8 +18405,19 @@
 	function pad$1(hex_, options = {}) {
 		const { dir, size = 32 } = options;
 		if (size === 0) return hex_;
-		const hex = hex_.slice(2);
 		const target = size * 2;
+		if (typeof hex_ === "string") {
+			const prefixed = hex_.charCodeAt(0) === 48 && hex_.charCodeAt(1) === 120;
+			if (prefixed && hex_.length === target + 2) return hex_;
+			const length = Math.max(0, hex_.length - 2);
+			const missing = target - length;
+			if (length <= target && missing <= zeros$1.length) {
+				const padding = zeros$1.slice(0, missing);
+				if (dir !== "right") return `0x${padding}${hex_.slice(2)}`;
+				return prefixed ? `${hex_}${padding}` : `0x${hex_.slice(2)}${padding}`;
+			}
+		}
+		const hex = hex_.slice(2);
 		if (hex.length > target) throw new SizeExceedsPaddingSizeError$1({
 			size: hex.length + 1 >> 1,
 			targetSize: size,
@@ -18364,6 +18425,7 @@
 		});
 		return `0x${dir === "right" ? hex.padEnd(target, "0") : hex.padStart(target, "0")}`;
 	}
+	var zeros$1 = "0000000000000000000000000000000000000000000000000000000000000000";
 	/** @internal */
 	function trim(value, options = {}) {
 		const { dir = "left" } = options;
@@ -18376,7 +18438,7 @@
 		if (dir === "right" && (end - start) % 2 === 1) return `0x${data.slice(start, end)}0`;
 		return `0x${data.slice(start, end)}`;
 	}
-	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/Bytes.js
+	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/Bytes.js
 	init_defineProperty();
 	/**
 	* Instantiates a {@link ox#Bytes.Bytes} value from a `Uint8Array`, a hex string, or an array of unsigned 8-bit integers.
@@ -18517,10 +18579,10 @@
 	*/
 	function fromString$1(value, options = {}) {
 		const { size } = options;
-		const bytes = encoder$1.encode(value);
+		const bytes = encode$5(value);
 		if (typeof size === "number") {
 			assertSize$1(bytes, size);
-			return padRight(bytes, size);
+			return padRight$1(bytes, size);
 		}
 		return bytes;
 	}
@@ -18539,7 +18601,7 @@
 	* @param size - Size to pad the {@link ox#Bytes.Bytes} value to.
 	* @returns Padded {@link ox#Bytes.Bytes} value.
 	*/
-	function padRight(value, size) {
+	function padRight$1(value, size) {
 		return pad$2(value, {
 			dir: "right",
 			size
@@ -18649,7 +18711,7 @@
 			assertSize$1(bytes_, size);
 			bytes_ = trimRight(bytes_);
 		}
-		return decoder$3.decode(bytes_);
+		return decode$6(bytes_);
 	}
 	/**
 	* Trims leading zeros from a {@link ox#Bytes.Bytes} value.
@@ -18737,7 +18799,7 @@
 			_defineProperty(this, "name", "Bytes.SizeExceedsPaddingSizeError");
 		}
 	};
-	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/internal/engine.js
+	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/internal/engine.js
 	/**
 	* The installed overrides. Empty by default -- a bare object literal, so
 	* bundlers treat it as side-effect free.
@@ -18745,14 +18807,14 @@
 	* @internal
 	*/
 	var overrides = {};
-	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/internal/hash.js
+	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/internal/hash.js
 	var keccak256Default = (input) => keccak_256(input);
 	/** @internal */
 	var keccak256$1 = (input) => {
 		var _overrides$Hash$kecca, _overrides$Hash8;
 		return ((_overrides$Hash$kecca = (_overrides$Hash8 = overrides.Hash) === null || _overrides$Hash8 === void 0 ? void 0 : _overrides$Hash8.keccak256) !== null && _overrides$Hash$kecca !== void 0 ? _overrides$Hash$kecca : keccak256Default)(input);
 	};
-	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/Hash.js
+	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/Hash.js
 	init_defineProperty();
 	/**
 	* Calculates the [Keccak256](https://en.wikipedia.org/wiki/SHA-3) hash of a {@link ox#Bytes.Bytes} or {@link ox#Hex.Hex} value.
@@ -18798,7 +18860,7 @@
 		if (as === "Bytes") return bytes;
 		return fromBytes$2(bytes);
 	}
-	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/internal/lru.js
+	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/internal/lru.js
 	init_defineProperty();
 	/**
 	* Map with a bounded FIFO eviction policy. Reads do not reorder entries; only
@@ -18841,7 +18903,7 @@
 			}
 		};
 	}
-	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/internal/caches.js
+	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/internal/caches.js
 	/**
 	* Global caches, cleared together by `Caches.clear` and on every engine change.
 	* Only `checksum` is public (`Caches.checksum`).
@@ -18852,7 +18914,7 @@
 		typeHash: /*#__PURE__*/ new BoundedMap(1024),
 		signatureHashByItem: /*#__PURE__*/ weakCache()
 	};
-	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/regex.js
+	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/regex.js
 	/** @internal */
 	function execTyped(regex, string) {
 		const match = regex.exec(string);
@@ -18864,7 +18926,7 @@
 	var integerRegex$1 = /^u?int(8|16|24|32|40|48|56|64|72|80|88|96|104|112|120|128|136|144|152|160|168|176|184|192|200|208|216|224|232|240|248|256)?$/;
 	/** @internal */
 	var isTupleRegex = /^\(.+?\).*?$/;
-	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/formatAbiParameter.js
+	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/formatAbiParameter.js
 	init_objectSpread2();
 	var tupleRegex = new RegExp("^tuple(?<array>(\\[(\\d*)\\])*)$", "");
 	/**
@@ -18891,7 +18953,7 @@
 		if (abiParameter.name) return `${type} ${abiParameter.name}`;
 		return type;
 	}
-	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/formatAbiParameters.js
+	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/formatAbiParameters.js
 	/**
 	* Formats `AbiParameter`s to human-readable ABI parameters.
 	*
@@ -18908,7 +18970,7 @@
 		}
 		return params;
 	}
-	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/formatAbiItem.js
+	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/formatAbiItem.js
 	/**
 	* Formats ABI item (e.g. error, event, function) into human-readable ABI item
 	*
@@ -18924,7 +18986,7 @@
 		if (abiItem.type === "fallback") return `fallback() external${abiItem.stateMutability === "payable" ? " payable" : ""}`;
 		return "receive() external payable";
 	}
-	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/errors.js
+	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/errors.js
 	init_defineProperty();
 	var InvalidAbiItemError = class extends BaseError {
 		constructor({ signature }) {
@@ -19034,7 +19096,7 @@
 			_defineProperty(this, "name", "Abi.CircularReferenceError");
 		}
 	};
-	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/runtime/signatures.js
+	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/runtime/signatures.js
 	var errorSignatureRegex = new RegExp("^error (?<name>[a-zA-Z$_][a-zA-Z0-9$_]*)\\((?<parameters>.*?)\\)$", "");
 	function isErrorSignature(signature) {
 		return errorSignatureRegex.test(signature);
@@ -19093,7 +19155,7 @@
 		"memory",
 		"storage"
 	]);
-	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/runtime/cache.js
+	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/runtime/cache.js
 	/**
 	* Gets the parameter cache key namespaced by `type` and `structs`. This prevents
 	* parameters from being accessible to types that don't allow them (e.g.
@@ -19232,7 +19294,7 @@
 			indexed: true
 		}]
 	]);
-	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/runtime/utils.js
+	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/runtime/utils.js
 	init_objectSpread2();
 	function parseSignature(signature, structs = {}) {
 		if (isFunctionSignature(signature)) return parseFunctionSignature(signature, structs);
@@ -19434,7 +19496,7 @@
 	function isValidDataLocation(type, isArray) {
 		return isArray || type === "bytes" || type === "string" || type === "tuple";
 	}
-	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/runtime/structs.js
+	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/runtime/structs.js
 	init_objectSpread2();
 	function parseStructs(signatures) {
 		const shallowStructs = {};
@@ -19491,7 +19553,7 @@
 		}
 		return components;
 	}
-	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/parseAbiItem.js
+	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/parseAbiItem.js
 	/**
 	* Parses human-readable ABI item (e.g. error, event, function) into `Abi` item.
 	*
@@ -19514,7 +19576,7 @@
 		if (!abiItem) throw new InvalidAbiItemError({ signature });
 		return abiItem;
 	}
-	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/Caches.js
+	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/Caches.js
 	var checksum$2 = caches.checksum;
 	var ZERO$4 = 48;
 	var NINE = 57;
@@ -19561,34 +19623,7 @@
 	function hasShape(value) {
 		return classify$2(value) !== 0;
 	}
-	/**
-	* Returns the canonical lowercase form of a shape-validated address, or the
-	* input unchanged when it is already all-lowercase. Pre-condition: caller has
-	* already verified the string is shape-valid via {@link hasShape} or
-	* {@link classify}.
-	*
-	* @internal
-	*/
-	function lowercase(value) {
-		let hasUpper = false;
-		for (let i = 2; i < 42; i++) {
-			const code = value.charCodeAt(i);
-			if (code >= A_UPPER && code <= F_UPPER) {
-				hasUpper = true;
-				break;
-			}
-		}
-		if (!hasUpper) return value;
-		const out = /* @__PURE__ */ new Uint16Array(42);
-		out[0] = ZERO$4;
-		out[1] = X_LOWER;
-		for (let i = 2; i < 42; i++) {
-			const code = value.charCodeAt(i);
-			out[i] = code >= A_UPPER && code <= F_UPPER ? code + 32 : code;
-		}
-		return String.fromCharCode.apply(null, out);
-	}
-	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/Address.js
+	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/Address.js
 	init_defineProperty();
 	/**
 	* Asserts that the given value is a valid {@link ox#Address.Address}.
@@ -19646,7 +19681,7 @@
 			address,
 			cause: new InvalidInputError()
 		});
-		const key = lowercase(address);
+		const key = address.toLowerCase();
 		if (key !== address) {
 			const cached = checksum$2.get(key);
 			if (cached !== void 0) {
@@ -19654,7 +19689,9 @@
 				return cached;
 			}
 		}
-		const hash = keccak256(fromString$1(key.slice(2)), { as: "Bytes" });
+		const bytes = /* @__PURE__ */ new Uint8Array(40);
+		for (let i = 0; i < 40; i++) bytes[i] = key.charCodeAt(i + 2);
+		const hash = keccak256(bytes, { as: "Bytes" });
 		const out = /* @__PURE__ */ new Uint16Array(42);
 		out[0] = 48;
 		out[1] = 120;
@@ -19770,7 +19807,7 @@
 			_defineProperty(this, "name", "Address.InvalidChecksumError");
 		}
 	};
-	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/parseAbiParameters.js
+	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/parseAbiParameters.js
 	/**
 	* Parses human-readable ABI parameters into `AbiParameter`s.
 	*
@@ -19800,7 +19837,7 @@
 		if (abiParameters.length === 0) throw new InvalidAbiParametersError({ params });
 		return abiParameters;
 	}
-	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/internal/cursor.js
+	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/internal/cursor.js
 	init_defineProperty();
 	var staticCursor = {
 		bytes: /* @__PURE__ */ new Uint8Array(),
@@ -19855,7 +19892,7 @@
 		inspectBytes(length, position_) {
 			const position = position_ !== null && position_ !== void 0 ? position_ : this.position;
 			this.assertPosition(position + length - 1);
-			return this.bytes.subarray(position, position + length);
+			return this.bytes.length <= 64 ? this.bytes.slice(position, position + length) : this.bytes.subarray(position, position + length);
 		},
 		inspectUint8(position_) {
 			const position = position_ !== null && position_ !== void 0 ? position_ : this.position;
@@ -20027,76 +20064,13 @@
 			_defineProperty(this, "name", "Cursor.RecursiveReadLimitExceededError");
 		}
 	};
-	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/Solidity.js
+	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/Solidity.js
 	var arrayRegex = /^(.*)\[([0-9]*)\]$/;
 	var bytesRegex = /^bytes([1-9]|1[0-9]|2[0-9]|3[0-2])?$/;
 	var integerRegex = /^(u?int)(8|16|24|32|40|48|56|64|72|80|88|96|104|112|120|128|136|144|152|160|168|176|184|192|200|208|216|224|232|240|248|256)?$/;
-	2n ** (8n - 1n) - 1n;
-	2n ** (16n - 1n) - 1n;
-	2n ** (24n - 1n) - 1n;
-	2n ** (32n - 1n) - 1n;
-	2n ** (40n - 1n) - 1n;
-	2n ** (48n - 1n) - 1n;
-	2n ** (56n - 1n) - 1n;
-	2n ** (64n - 1n) - 1n;
-	2n ** (72n - 1n) - 1n;
-	2n ** (80n - 1n) - 1n;
-	2n ** (88n - 1n) - 1n;
-	2n ** (96n - 1n) - 1n;
-	2n ** (104n - 1n) - 1n;
-	2n ** (112n - 1n) - 1n;
-	2n ** (120n - 1n) - 1n;
-	2n ** (128n - 1n) - 1n;
-	2n ** (136n - 1n) - 1n;
-	2n ** (144n - 1n) - 1n;
-	2n ** (152n - 1n) - 1n;
-	2n ** (160n - 1n) - 1n;
-	2n ** (168n - 1n) - 1n;
-	2n ** (176n - 1n) - 1n;
-	2n ** (184n - 1n) - 1n;
-	2n ** (192n - 1n) - 1n;
-	2n ** (200n - 1n) - 1n;
-	2n ** (208n - 1n) - 1n;
-	2n ** (216n - 1n) - 1n;
-	2n ** (224n - 1n) - 1n;
-	2n ** (232n - 1n) - 1n;
-	2n ** (240n - 1n) - 1n;
-	2n ** (248n - 1n) - 1n;
-	2n ** (256n - 1n) - 1n;
-	-(2n ** (8n - 1n));
-	-(2n ** (16n - 1n));
-	-(2n ** (24n - 1n));
-	-(2n ** (32n - 1n));
-	-(2n ** (40n - 1n));
-	-(2n ** (48n - 1n));
-	-(2n ** (56n - 1n));
-	-(2n ** (64n - 1n));
-	-(2n ** (72n - 1n));
-	-(2n ** (80n - 1n));
-	-(2n ** (88n - 1n));
-	-(2n ** (96n - 1n));
-	-(2n ** (104n - 1n));
-	-(2n ** (112n - 1n));
-	-(2n ** (120n - 1n));
-	-(2n ** (128n - 1n));
-	-(2n ** (136n - 1n));
-	-(2n ** (144n - 1n));
-	-(2n ** (152n - 1n));
-	-(2n ** (160n - 1n));
-	-(2n ** (168n - 1n));
-	-(2n ** (176n - 1n));
-	-(2n ** (184n - 1n));
-	-(2n ** (192n - 1n));
-	-(2n ** (200n - 1n));
-	-(2n ** (208n - 1n));
-	-(2n ** (216n - 1n));
-	-(2n ** (224n - 1n));
-	-(2n ** (232n - 1n));
-	-(2n ** (240n - 1n));
-	-(2n ** (248n - 1n));
-	-(2n ** (256n - 1n));
-	var maxUint256 = 2n ** 256n - 1n;
-	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/AbiParameters.js
+	var maxInt256 = 57896044618658097711785492504343953926634992332820282019728792003956564819967n;
+	var maxUint256 = 115792089237316195423570985008687907853269984665640564039457584007913129639935n;
+	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/AbiParameters.js
 	init_defineProperty();
 	function decode$5(parameters, data, options = {}) {
 		const { as = "Array", checksumAddress = true } = options;
@@ -20172,92 +20146,6 @@
 		const { checksumAddress = false } = options !== null && options !== void 0 ? options : {};
 		return encodeParameters(parameters, values, { checksumAddress });
 	}
-	/**
-	* Encodes an array of primitive values to a [packed ABI encoding](https://docs.soliditylang.org/en/latest/abi-spec.html#non-standard-packed-mode).
-	*
-	* @example
-	* ```ts twoslash
-	* import { AbiParameters } from 'ox'
-	*
-	* const encoded = AbiParameters.encodePacked(
-	*   ['address', 'string'],
-	*   [
-	*     '0xd8da6bf26964af9d7eed9e03e53415d37aa96045',
-	*     'hello world'
-	*   ]
-	* )
-	* // @log: '0xd8da6bf26964af9d7eed9e03e53415d37aa9604568656c6c6f20776f726c64'
-	* ```
-	*
-	* @param types - Set of ABI types to pack encode.
-	* @param values - The set of primitive values that correspond to the ABI types defined in `types`.
-	* @returns The encoded packed data.
-	*/
-	function encodePacked(types, values) {
-		if (types.length !== values.length) throw new LengthMismatchError({
-			expectedLength: types.length,
-			givenLength: values.length
-		});
-		const data = [];
-		for (let i = 0; i < types.length; i++) {
-			const type = types[i];
-			const value = values[i];
-			data.push(encodePacked.encode(type, value));
-		}
-		return concat$8(...data);
-	}
-	(function(encodePacked) {
-		function encode(type, value, isArray = false) {
-			if (type === "address") {
-				const address = value;
-				assert$7(address);
-				return padLeft(address.toLowerCase(), isArray ? 32 : 0);
-			}
-			if (type === "string") return fromString$2(value);
-			if (type === "bytes") {
-				const hex = value;
-				if (hex.length % 2 !== 0) throw new InvalidLengthError(hex);
-				return hex;
-			}
-			if (type === "bool") return padLeft(fromBoolean(value), isArray ? 32 : 1);
-			const intMatch = type.match(integerRegex);
-			if (intMatch) {
-				const [_type, baseType, bits = "256"] = intMatch;
-				const size = Number.parseInt(bits, 10) / 8;
-				return fromNumber$1(value, {
-					size: isArray ? 32 : size,
-					signed: baseType === "int"
-				});
-			}
-			const bytesMatch = type.match(bytesRegex);
-			if (bytesMatch) {
-				const [_type, size] = bytesMatch;
-				if (Number.parseInt(size, 10) !== (value.length - 2) / 2) throw new BytesSizeMismatchError$1({
-					expectedSize: Number.parseInt(size, 10),
-					value
-				});
-				return padRight$1(value, isArray ? 32 : 0);
-			}
-			const arrayMatch = type.match(arrayRegex);
-			if (arrayMatch && Array.isArray(value)) {
-				const [_type, childType, lengthMatch] = arrayMatch;
-				if (lengthMatch) {
-					const declaredLength = Number.parseInt(lengthMatch, 10);
-					if (value.length !== declaredLength) throw new ArrayLengthMismatchError({
-						expectedLength: declaredLength,
-						givenLength: value.length,
-						type
-					});
-				}
-				const data = [];
-				for (let i = 0; i < value.length; i++) data.push(encode(childType, value[i], true));
-				if (data.length === 0) return "0x";
-				return concat$8(...data);
-			}
-			throw new InvalidTypeError$2(type);
-		}
-		encodePacked.encode = encode;
-	})(encodePacked || (encodePacked = {}));
 	/**
 	* Parses arbitrary **JSON ABI Parameters** or **Human Readable ABI Parameters** into typed {@link ox#AbiParameters.AbiParameters}.
 	*
@@ -20593,7 +20481,7 @@
 			_defineProperty(this, "name", "AbiParameters.InvalidTypeError");
 		}
 	};
-	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/internal/abiParameters.js
+	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/internal/abiParameters.js
 	init_objectSpread2();
 	/** @internal */
 	function decodeParameter(cursor, param, options) {
@@ -20636,8 +20524,8 @@
 			address: fromBytes$2(value),
 			cause: new InvalidInputError()
 		});
-		const wrap = (address) => checksum ? checksum$1(address) : address;
-		return [wrap(fromBytes$2(value.subarray(12))), 32];
+		const address = `0x${fromBytes$2(value).slice(26)}`;
+		return [checksum ? checksum$1(address) : address, 32];
 	}
 	/** @internal */
 	function decodeArray(cursor, param, options) {
@@ -20822,20 +20710,12 @@
 			givenLength: values.length
 		});
 		const compiled = compileParameters(parameters);
-		const size = measureParameters(compiled, values, { checksumAddress });
-		const prefixSize = prefix ? size$1(prefix) : 0;
-		const bytes = new Uint8Array(prefixSize + size);
-		const writer = {
-			bytes,
-			view: new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-		};
-		if (prefix) writeHex(writer, 0, prefix);
-		writeParameters(writer, prefixSize, compiled, values);
-		return fromBytes$2(bytes);
+		measureParameters(compiled, values, checksumAddress);
+		return `${prefix !== null && prefix !== void 0 ? prefix : "0x"}${encodeList(compiled, values)}`;
 	}
 	function compileParameters(parameters) {
-		const compiled = [];
-		for (let i = 0; i < parameters.length; i++) compiled.push(compileParameter(parameters[i]));
+		const compiled = new Array(parameters.length);
+		for (let i = 0; i < parameters.length; i++) compiled[i] = compileParameter(parameters[i]);
 		return compiled;
 	}
 	function compileParameter(parameter) {
@@ -20885,11 +20765,10 @@
 			staticSize: 32
 		};
 		if (parameter.type.startsWith("uint") || parameter.type.startsWith("int")) {
-			var _integerRegex$exec;
+			var _2, _integerRegex$exec;
 			const signed = parameter.type.startsWith("int");
-			const [, , size = "256"] = (_integerRegex$exec = integerRegex.exec(parameter.type)) !== null && _integerRegex$exec !== void 0 ? _integerRegex$exec : [];
-			const size_ = Number(size);
-			const max = 2n ** (BigInt(size_) - (signed ? 1n : 0n)) - 1n;
+			const size_ = parameter.type === "uint256" || parameter.type === "int256" ? 256 : Number((_2 = ((_integerRegex$exec = integerRegex.exec(parameter.type)) !== null && _integerRegex$exec !== void 0 ? _integerRegex$exec : [])[2]) !== null && _2 !== void 0 ? _2 : 256);
+			const max = size_ === 256 ? signed ? maxInt256 : maxUint256 : (1n << BigInt(signed ? size_ - 1 : size_)) - 1n;
 			return {
 				dynamic: false,
 				kind: "integer",
@@ -20926,16 +20805,16 @@
 			type: parameter.type
 		};
 	}
-	function measureParameters(parameters, values, context) {
+	function measureParameters(parameters, values, checksumAddress) {
 		let size = getHeadSize(parameters);
 		for (let i = 0; i < parameters.length; i++) {
 			const parameter = parameters[i];
-			const parameterSize = measureParameter(parameter, getParameterValue(parameter, values, i), context);
+			const parameterSize = measureParameter(parameter, getParameterValue(parameter, values, i), checksumAddress);
 			if (parameter.dynamic) size += parameterSize;
 		}
 		return size;
 	}
-	function measureParameter(parameter, value, context) {
+	function measureParameter(parameter, value, checksumAddress) {
 		if (parameter.kind === "array") {
 			if (!Array.isArray(value)) throw new InvalidArrayError$1(value);
 			if (parameter.length !== null && value.length !== parameter.length) throw new ArrayLengthMismatchError({
@@ -20946,14 +20825,14 @@
 			let size = parameter.length === null ? 32 : 0;
 			size += value.length * (parameter.child.dynamic ? 32 : parameter.child.staticSize);
 			for (let i = 0; i < value.length; i++) {
-				const childSize = measureParameter(parameter.child, value[i], context);
+				const childSize = measureParameter(parameter.child, value[i], checksumAddress);
 				if (parameter.child.dynamic) size += childSize;
 			}
 			return size;
 		}
-		if (parameter.kind === "tuple") return measureParameters(parameter.children, value, context);
+		if (parameter.kind === "tuple") return measureParameters(parameter.children, value, checksumAddress);
 		if (parameter.kind === "address") {
-			assert$7(value, { strict: context.checksumAddress });
+			assert$7(value, { strict: checksumAddress });
 			return 32;
 		}
 		if (parameter.kind === "boolean") {
@@ -21018,106 +20897,80 @@
 		if (value === void 0) return "";
 		return `${value}`;
 	}
-	function writeParameters(context, offset, parameters, values) {
-		let head = offset;
-		let tail = offset + getHeadSize(parameters);
+	function encodeList(parameters, values) {
+		const headSize = getHeadSize(parameters);
+		let head = "";
+		let tail = "";
 		for (let i = 0; i < parameters.length; i++) {
 			const parameter = parameters[i];
 			const value = getParameterValue(parameter, values, i);
 			if (parameter.dynamic) {
-				writeWord(context, head, tail - offset);
-				head += 32;
-				tail = writeParameter(context, tail, parameter, value);
-			} else head = writeParameter(context, head, parameter, value);
+				head += word$1(headSize + tail.length / 2);
+				tail += encodeParameter(parameter, value);
+			} else head += encodeParameter(parameter, value);
 		}
-		return Math.max(head, tail);
+		return head + tail;
 	}
-	function writeParameter(context, offset, parameter, value) {
+	function encodeParameter(parameter, value) {
 		if (parameter.kind === "array") {
 			const values = value;
-			let head = offset;
-			if (parameter.length === null) {
-				writeWord(context, head, values.length);
-				head += 32;
-			}
-			let tail = head + values.length * (parameter.child.dynamic ? 32 : parameter.child.staticSize);
-			for (let i = 0; i < values.length; i++) if (parameter.child.dynamic) {
-				writeWord(context, head, tail - (parameter.length === null ? offset + 32 : offset));
-				head += 32;
-				tail = writeParameter(context, tail, parameter.child, values[i]);
-			} else head = writeParameter(context, head, parameter.child, values[i]);
-			return Math.max(head, tail);
+			const { child } = parameter;
+			const headSize = values.length * (child.dynamic ? 32 : child.staticSize);
+			let head = parameter.length === null ? word$1(values.length) : "";
+			let tail = "";
+			for (let i = 0; i < values.length; i++) if (child.dynamic) {
+				head += word$1(headSize + tail.length / 2);
+				tail += encodeParameter(child, values[i]);
+			} else head += encodeParameter(child, values[i]);
+			return head + tail;
 		}
-		if (parameter.kind === "tuple") return writeParameters(context, offset, parameter.children, value);
-		if (parameter.kind === "address") {
-			writeHex(context, offset + 12, value);
-			return offset + 32;
-		}
-		if (parameter.kind === "boolean") {
-			context.bytes[offset + 31] = value ? 1 : 0;
-			return offset + 32;
-		}
+		if (parameter.kind === "tuple") return encodeList(parameter.children, value);
+		if (parameter.kind === "address") return `000000000000000000000000${value.toLowerCase().slice(2)}`;
+		if (parameter.kind === "boolean") return value ? word$1(1) : word$1(0);
 		if (parameter.kind === "integer") {
-			writeWord(context, offset, value);
-			return offset + 32;
+			let value_ = typeof value === "number" ? value : BigInt(value);
+			if (value_ < 0) value_ = BigInt.asUintN(256, BigInt(value_));
+			return word$1(value_);
 		}
 		if (parameter.kind === "bytes") {
-			const value_ = value;
-			if (parameter.size === null) {
-				const size = size$1(value_);
-				writeWord(context, offset, size);
-				writeHex(context, offset + 32, value_);
-				return offset + 32 + Math.ceil(size / 32) * 32;
-			}
-			writeHex(context, offset, value_);
-			return offset + 32;
+			const digits_ = digits(value);
+			if (parameter.size === null) return word$1(digits_.length / 2) + padRight(digits_);
+			return padRight(digits_);
 		}
 		if (parameter.kind === "string") {
-			const value_ = normalizeString(value);
-			const size = getUtf8Size(value_);
-			writeWord(context, offset, size);
-			const { written } = encoder$1.encodeInto(value_, context.bytes.subarray(offset + 32, offset + 32 + size));
-			if (written !== size) throw new Error("Failed to encode string.");
-			return offset + 32 + Math.ceil(size / 32) * 32;
+			const bytes = encode$5(normalizeString(value));
+			return word$1(bytes.length) + padRight(fromBytes$2(bytes).slice(2));
 		}
-		return offset;
+		return "";
 	}
-	function writeHex(context, offset, value) {
+	/**
+	* The lowercase hex digits of a hex string, without `0x`, as `Hex.fromBytes`
+	* would print its bytes.
+	*/
+	function digits(value) {
 		if (typeof value !== "string" || value.charCodeAt(0) !== 48 || value.charCodeAt(1) !== 120) throw new InvalidHexValueError(value);
-		const { bytes } = context;
 		const table = nibbleTable;
-		const length = value.length;
 		let invalid = 0;
-		let i = 2;
-		for (; i + 1 < length; i += 2) {
-			var _table$value$charCode, _table$value$charCode2;
-			const hi = (_table$value$charCode = table[value.charCodeAt(i)]) !== null && _table$value$charCode !== void 0 ? _table$value$charCode : 255;
-			const lo = (_table$value$charCode2 = table[value.charCodeAt(i + 1)]) !== null && _table$value$charCode2 !== void 0 ? _table$value$charCode2 : 255;
-			invalid |= hi | lo;
-			bytes[offset++] = hi << 4 | lo;
-		}
-		if (i < length) {
-			var _table$value$charCode3;
-			const hi = (_table$value$charCode3 = table[value.charCodeAt(i)]) !== null && _table$value$charCode3 !== void 0 ? _table$value$charCode3 : 255;
-			invalid |= hi;
-			bytes[offset++] = hi << 4;
+		let upper = false;
+		for (let i = 2; i < value.length; i++) {
+			var _table$code;
+			const code = value.charCodeAt(i);
+			invalid |= (_table$code = table[code]) !== null && _table$code !== void 0 ? _table$code : 255;
+			if (code < 97) upper || (upper = code > 64);
 		}
 		if (invalid & 128) throw new InvalidHexValueError(value);
-		return offset;
+		return upper ? value.slice(2).toLowerCase() : value.slice(2);
 	}
-	function writeWord(context, offset, value) {
-		let value_ = BigInt(value);
-		if (value_ < 0n) value_ = BigInt.asUintN(256, value_);
-		if (value_ <= 18446744073709551615n) {
-			context.view.setBigUint64(offset + 24, value_);
-			return;
-		}
-		const hex = value_.toString(16);
-		const table = nibbleTable;
-		let cursor = offset + 32 - Math.ceil(hex.length / 2);
-		let i = hex.length % 2;
-		if (i === 1) context.bytes[cursor++] = table[hex.charCodeAt(0)];
-		for (; i < hex.length; i += 2) context.bytes[cursor++] = table[hex.charCodeAt(i)] << 4 | table[hex.charCodeAt(i + 1)];
+	var zeros = "0000000000000000000000000000000000000000000000000000000000000000";
+	/** A 32-byte word holding an unsigned integer, as 64 hex digits. */
+	function word$1(value) {
+		const digits_ = value.toString(16);
+		return zeros.slice(digits_.length) + digits_;
+	}
+	/** Pads hex digits on the right to a whole number of 32-byte words. */
+	function padRight(digits_) {
+		const remainder = digits_.length % 64;
+		return remainder === 0 ? digits_ : digits_ + zeros.slice(remainder);
 	}
 	/** @internal */
 	function getArrayComponents(type) {
@@ -21137,7 +20990,7 @@
 		if (arrayComponents && hasDynamicChild(_objectSpread2(_objectSpread2({}, param), {}, { type: arrayComponents[1] }))) return true;
 		return false;
 	}
-	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/internal/abiItem.js
+	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/internal/abiItem.js
 	init_objectSpread2();
 	/** @internal */
 	function normalizeSignature(signature) {
@@ -21273,7 +21126,7 @@
 		if (Array.isArray(arg)) return arg[index];
 		return arg === null || arg === void 0 ? void 0 : arg[component.name];
 	}
-	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/AbiItem.js
+	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/AbiItem.js
 	init_objectSpread2();
 	init_defineProperty();
 	/**
@@ -21401,7 +21254,7 @@
 	*/
 	function fromAbi$1(abi, name, options) {
 		const { args = [], prepare = true } = options !== null && options !== void 0 ? options : {};
-		if (validate$3(name, { strict: false })) {
+		if (typeof name === "string" && name.startsWith("0x")) {
 			const selector = slice$1(name, 0, 4);
 			const abiItem = abi.find((abiItem) => {
 				if (abiItem.type === "function" || abiItem.type === "error") return getSelector$1(abiItem) === selector;
@@ -21409,11 +21262,18 @@
 				return false;
 			});
 			if (!abiItem) throw new NotFoundError({ name });
-			return _objectSpread2(_objectSpread2({}, abiItem), prepare ? { hash: getSignatureHash(abiItem) } : {});
+			return prepare ? _objectSpread2(_objectSpread2({}, abiItem), {}, { hash: getSignatureHash(abiItem) }) : _objectSpread2({}, abiItem);
 		}
-		const abiItems = abi.filter((abiItem) => "name" in abiItem && abiItem.name === name);
-		if (abiItems.length === 0) throw new NotFoundError({ name });
-		if (abiItems.length === 1) return _objectSpread2(_objectSpread2({}, abiItems[0]), prepare ? { hash: getSignatureHash(abiItems[0]) } : {});
+		let first;
+		let abiItems;
+		for (const abiItem of abi) {
+			var _abiItems;
+			if (!("name" in abiItem) || abiItem.name !== name) continue;
+			if (!first) first = abiItem;
+			else ((_abiItems = abiItems) !== null && _abiItems !== void 0 ? _abiItems : abiItems = [first]).push(abiItem);
+		}
+		if (!first) throw new NotFoundError({ name });
+		if (!abiItems) return prepare ? _objectSpread2(_objectSpread2({}, first), {}, { hash: getSignatureHash(first) }) : _objectSpread2({}, first);
 		let matchedAbiItem;
 		let zeroArgAbiItem;
 		for (const abiItem of abiItems) {
@@ -21451,38 +21311,21 @@
 			return _objectSpread2(_objectSpread2({}, chosen), {}, { overloads });
 		})();
 		if (!abiItem) throw new NotFoundError({ name });
-		return _objectSpread2(_objectSpread2({}, abiItem), prepare ? { hash: getSignatureHash(abiItem) } : {});
+		return prepare ? _objectSpread2(_objectSpread2({}, abiItem), {}, { hash: getSignatureHash(abiItem) }) : _objectSpread2({}, abiItem);
 	}
-	function getSelector$1(...parameters) {
-		return slice$1(getSignatureHash((() => {
-			if (Array.isArray(parameters[0])) {
-				const [abi, name] = parameters;
-				return fromAbi$1(abi, name);
-			}
-			return parameters[0];
-		})()), 0, 4);
+	function getSelector$1(abiOrItem, name) {
+		const hash = getSignatureHash(Array.isArray(abiOrItem) ? fromAbi$1(abiOrItem, name) : abiOrItem);
+		return hash.length >= 10 && hash.startsWith("0x") ? hash.slice(0, 10) : slice$1(hash, 0, 4);
 	}
-	function getSignature(...parameters) {
-		const abiItem = (() => {
-			if (Array.isArray(parameters[0])) {
-				const [abi, name] = parameters;
-				return fromAbi$1(abi, name);
-			}
-			return parameters[0];
-		})();
+	function getSignature(abiOrItem, name) {
+		const abiItem = Array.isArray(abiOrItem) ? fromAbi$1(abiOrItem, name) : abiOrItem;
 		return normalizeSignature((() => {
 			if (typeof abiItem === "string") return abiItem;
 			return formatAbiItem(abiItem);
 		})());
 	}
-	function getSignatureHash(...parameters) {
-		const abiItem = (() => {
-			if (Array.isArray(parameters[0])) {
-				const [abi, name] = parameters;
-				return fromAbi$1(abi, name);
-			}
-			return parameters[0];
-		})();
+	function getSignatureHash(abiOrItem, name) {
+		const abiItem = Array.isArray(abiOrItem) ? fromAbi$1(abiOrItem, name) : abiOrItem;
 		if (typeof abiItem !== "string" && "hash" in abiItem && abiItem.hash) return abiItem.hash;
 		if (typeof abiItem === "object") {
 			const cached = caches.signatureHashByItem.get(abiItem);
@@ -21630,7 +21473,7 @@
 			_defineProperty(this, "name", "AbiItem.InvalidSelectorSizeError");
 		}
 	};
-	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/AbiFunction.js
+	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/AbiFunction.js
 	init_defineProperty();
 	function decodeData(...parameters) {
 		const [abiFunction, data, options] = (() => {
@@ -21669,15 +21512,11 @@
 		});
 		return decode$5(item.inputs, slice$1(data, 4), options);
 	}
-	function encodeData$1(...parameters) {
-		const [abiFunction, args] = (() => {
-			if (Array.isArray(parameters[0])) {
-				const [abi, name, args = []] = parameters;
-				return [fromAbi(abi, name, { args }), args];
-			}
-			const [abiFunction, args = []] = parameters;
-			return [abiFunction, args];
-		})();
+	function encodeData$1(abiOrFunction, nameOrArgs, abiArgs) {
+		const isAbi = Array.isArray(abiOrFunction);
+		const args_ = isAbi ? abiArgs : nameOrArgs;
+		const args = args_ === void 0 ? [] : args_;
+		const abiFunction = isAbi ? fromAbi(abiOrFunction, nameOrArgs, { args }) : abiOrFunction;
 		const { overloads } = abiFunction;
 		const item = overloads ? fromAbi([abiFunction, ...overloads], abiFunction.name, { args }) : abiFunction;
 		const selector = getSelector(item);
@@ -21924,7 +21763,7 @@
 			_defineProperty(this, "name", "AbiFunction.SelectorMismatchError");
 		}
 	};
-	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/TypedData.js
+	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/TypedData.js
 	init_objectSpread2();
 	init_defineProperty();
 	/**
@@ -24084,7 +23923,7 @@
 			current = result.plan;
 		}
 	};
-	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/Rlp.js
+	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/Rlp.js
 	init_defineProperty();
 	/**
 	* Encodes a {@link ox#Bytes.Bytes} or {@link ox#Hex.Hex} value into a Recursive-Length Prefix (RLP) value.
@@ -24118,12 +23957,14 @@
 		};
 		const totalLength = measure(value, ctx);
 		if (as === "Hex" && isAllHex(value)) {
-			const parts = [];
+			const parts = ["0x"];
 			writeEncodedHex(parts, value, {
 				lengths: ctx.lengths,
 				cursor: 0
 			});
-			return `0x${parts.join("")}`;
+			const hex = parts.join("");
+			if (!hexRegex.test(hex)) throw invalidNibble(findInvalidLeaf(value));
+			return hex;
 		}
 		const bytes = new Uint8Array(totalLength);
 		writeEncoded(bytes, 0, value, {
@@ -24257,6 +24098,7 @@
 	* @internal
 	*/
 	function writeHexLeaf(bytes, offset, hex) {
+		if (hex.charCodeAt(0) !== 48 || hex.charCodeAt(1) !== 120) throw invalidNibble(hex);
 		const dataStart = 2;
 		let byteLen = hex.length - 2 >> 1;
 		let highNibbleFromOddPad = false;
@@ -24269,16 +24111,10 @@
 			return offset + 1;
 		}
 		if (byteLen === 1) {
-			let byte;
-			if (highNibbleFromOddPad) {
-				var _internal_bytes$charC3;
-				byte = (_internal_bytes$charC3 = charCodeToBase16(hex.charCodeAt(dataStart))) !== null && _internal_bytes$charC3 !== void 0 ? _internal_bytes$charC3 : 0;
-			} else {
-				var _internal_bytes$charC4, _internal_bytes$charC5;
-				const high = (_internal_bytes$charC4 = charCodeToBase16(hex.charCodeAt(dataStart))) !== null && _internal_bytes$charC4 !== void 0 ? _internal_bytes$charC4 : 0;
-				const low = (_internal_bytes$charC5 = charCodeToBase16(hex.charCodeAt(3))) !== null && _internal_bytes$charC5 !== void 0 ? _internal_bytes$charC5 : 0;
-				byte = high << 4 | low;
-			}
+			const high = highNibbleFromOddPad ? 0 : charCodeToBase16(hex.charCodeAt(dataStart));
+			const low = charCodeToBase16(hex.charCodeAt(highNibbleFromOddPad ? dataStart : 3));
+			if (high === void 0 || low === void 0) throw invalidNibble(hex);
+			const byte = high << 4 | low;
 			if (byte < 128) {
 				bytes[offset] = byte;
 				return offset + 1;
@@ -24360,6 +24196,10 @@
 			return;
 		}
 		const hex = value;
+		if (hex.charCodeAt(0) !== 48 || hex.charCodeAt(1) !== 120) {
+			parts.push("x");
+			return;
+		}
 		const body = (hex.length & 1) === 1 ? `0${hex.slice(2)}` : hex.slice(2);
 		const byteLen = body.length >> 1;
 		if (byteLen === 0) {
@@ -24384,7 +24224,22 @@
 		parts.push(bigEndianHex(byteLen, sizeOfBytesLength));
 		parts.push(body);
 	}
-	var hexes = /*#__PURE__*/ Array.from({ length: 256 }, (_v, i) => i.toString(16).padStart(2, "0"));
+	/**
+	* Returns the first leaf, in encoding order, that is not a valid hex string.
+	*
+	* @internal
+	*/
+	function findInvalidLeaf(value) {
+		if (Array.isArray(value)) {
+			for (const item of value) {
+				const leaf = findInvalidLeaf(item);
+				if (leaf !== void 0) return leaf;
+			}
+			return;
+		}
+		if (typeof value === "string" && !hexRegex.test(value)) return value;
+	}
+	var hexRegex = /^0x[0-9a-fA-F]*$/;
 	/**
 	* Returns the big-endian hex encoding of `value` in `size` bytes.
 	*
@@ -24414,10 +24269,9 @@
 		return offset + size;
 	}
 	function invalidNibble(hex) {
-		return new BaseError(`Invalid hex string \`${hex}\`.`);
+		return new InvalidHexValueError(hex);
 	}
-	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/Signature.js
-	init_objectSpread2();
+	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/Signature.js
 	init_defineProperty();
 	/**
 	* Asserts that a Signature is valid.
@@ -24439,25 +24293,29 @@
 	*
 	* @param signature - The signature object to assert.
 	*/
-	function assert$5(signature, options = {}) {
-		const { recovered } = options;
+	function assert$5(signature, options) {
+		const recovered = options === null || options === void 0 ? void 0 : options.recovered;
 		if (typeof signature.r === "undefined") throw new MissingPropertiesError({ signature });
 		if (typeof signature.s === "undefined") throw new MissingPropertiesError({ signature });
 		if (recovered && (signature.yParity === void 0 || signature.yParity === null)) throw new MissingPropertiesError({ signature });
-		try {
+		if (!isShortHex(signature.r)) try {
 			const r = BigInt(signature.r);
-			if (r < 0n || r > maxUint256) throw new InvalidRError({ value: signature.r });
+			if (r < 0n || r > 115792089237316195423570985008687907853269984665640564039457584007913129639935n) throw new InvalidRError({ value: signature.r });
 		} catch (_unused) {
 			throw new InvalidRError({ value: signature.r });
 		}
-		try {
+		if (!isShortHex(signature.s)) try {
 			const s = BigInt(signature.s);
-			if (s < 0n || s > maxUint256) throw new InvalidSError({ value: signature.s });
+			if (s < 0n || s > 115792089237316195423570985008687907853269984665640564039457584007913129639935n) throw new InvalidSError({ value: signature.s });
 		} catch (_unused2) {
 			throw new InvalidSError({ value: signature.s });
 		}
 		if (signature.yParity !== void 0 && signature.yParity !== 0 && signature.yParity !== 1) throw new InvalidYParityError({ value: signature.yParity });
 	}
+	function isShortHex(value) {
+		return typeof value === "string" && value.length > 2 && value.length <= 66 && shortHexRegex.test(value);
+	}
+	var shortHexRegex = /^0x[0-9a-fA-F]*$/;
 	/**
 	* Deserializes a {@link ox#Bytes.Bytes} signature into a structured {@link ox#Signature.Signature}.
 	*
@@ -24603,17 +24461,24 @@
 	* @returns The instantiated {@link ox#Signature.Signature}.
 	*/
 	function from(signature) {
-		const signature_ = (() => {
-			if (typeof signature === "string") return fromHex(signature);
-			if (signature instanceof Uint8Array) return fromBytes(signature);
+		let signature_;
+		if (typeof signature === "string") signature_ = fromHex(signature);
+		else if (signature instanceof Uint8Array) signature_ = fromBytes(signature);
+		else {
 			const sig = signature;
-			if (typeof sig.v !== "undefined") return fromLegacy(sig);
-			if (typeof sig.yParity === "string") return fromRpc(sig);
-			return _objectSpread2({
-				r: sig.r,
-				s: sig.s
-			}, typeof sig.yParity !== "undefined" ? { yParity: sig.yParity } : {});
-		})();
+			const { r, s, yParity } = sig;
+			if (typeof sig.v !== "undefined") signature_ = fromLegacy(sig);
+			else if (typeof yParity === "string") signature_ = fromRpc(sig);
+			else if (typeof yParity === "undefined") signature_ = {
+				r,
+				s
+			};
+			else signature_ = {
+				r,
+				s,
+				yParity
+			};
+		}
 		assert$5(signature_);
 		signature_.r = padLeft(signature_.r, 32);
 		signature_.s = padLeft(signature_.s, 32);
@@ -24662,13 +24527,10 @@
 	* @returns The converted {@link ox#Signature.Signature}.
 	*/
 	function fromRpc(signature) {
-		const yParity = (() => {
-			const v = signature.v ? Number(signature.v) : void 0;
-			let yParity = signature.yParity ? Number(signature.yParity) : void 0;
-			if (typeof v === "number" && typeof yParity !== "number") yParity = vToYParity(v);
-			if (typeof yParity !== "number") throw new InvalidYParityError({ value: signature.yParity });
-			return yParity;
-		})();
+		const v = signature.v ? Number(signature.v) : void 0;
+		let yParity = signature.yParity ? Number(signature.yParity) : void 0;
+		if (typeof v === "number" && typeof yParity !== "number") yParity = vToYParity(v);
+		if (typeof yParity !== "number") throw new InvalidYParityError({ value: signature.yParity });
 		return {
 			r: padLeft(signature.r, 32),
 			s: padLeft(signature.s, 32),
@@ -24826,7 +24688,7 @@
 			_defineProperty(this, "name", "Signature.InvalidVError");
 		}
 	};
-	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/Authorization.js
+	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/Authorization.js
 	init_defineProperty();
 	/**
 	* Computes the sign payload for an {@link ox#Authorization.Authorization} in [EIP-7702 format](https://eips.ethereum.org/EIPS/eip-7702): `keccak256('0x05' || rlp([chain_id, address, nonce]))`.
@@ -24982,7 +24844,7 @@
 			value: `${yParity}`
 		});
 	}
-	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/PersonalMessage.js
+	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/PersonalMessage.js
 	/**
 	* Precomputed `0x19 ‖ "Ethereum Signed Message:\n"` prefix (the invariant part
 	* of the ERC-191 v0x45 envelope). Concatenated with the per-message
@@ -24990,7 +24852,7 @@
 	*
 	* @internal
 	*/
-	var erc191PrefixHex = "0x19" + fromString$2("Ethereum Signed Message:\n").slice(2);
+	var erc191PrefixHex = "0x19457468657265756d205369676e6564204d6573736167653a0a";
 	/**
 	* Encodes a personal sign message in [ERC-191 format](https://eips.ethereum.org/EIPS/eip-191#version-0x45-e): `0x19 ‖ "Ethereum Signed Message:\n" + message.length ‖ message`.
 	*
@@ -25035,7 +24897,7 @@
 	function getSignPayload$4(data) {
 		return keccak256(encode$2(data));
 	}
-	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/AccessList.js
+	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/AccessList.js
 	init_defineProperty();
 	/**
 	* Converts a structured Access List into a list of tuples.
@@ -25084,7 +24946,7 @@
 			_defineProperty(this, "name", "AccessList.InvalidStorageKeySizeError");
 		}
 	};
-	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/internal/tx.js
+	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/internal/tx.js
 	/**
 	* Encodes a transaction quantity (`bigint` or `number`) as an RLP scalar Hex.
 	* Returns `'0x'` (RLP empty bytes) for `undefined`, `null`, or zero values.
@@ -25098,7 +24960,7 @@
 		if (typeof value === "bigint" ? value === 0n : value === 0) return "0x";
 		return fromNumber$1(value);
 	}
-	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/TxEnvelopeEip2930.js
+	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/TxEnvelopeEip2930.js
 	init_objectSpread2();
 	/**
 	* Asserts a {@link ox#TxEnvelopeEip2930.TxEnvelopeEip2930} is valid.
@@ -25268,7 +25130,7 @@
 			...signature ? toTuple$1(signature) : []
 		]));
 	}
-	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/TxEnvelopeEip7702.js
+	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/TxEnvelopeEip7702.js
 	init_objectSpread2();
 	var serializedType$1 = "0x04";
 	/**
@@ -25467,7 +25329,7 @@
 			...signature ? toTuple$1(signature) : []
 		]));
 	}
-	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/TxEnvelopeLegacy.js
+	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/TxEnvelopeLegacy.js
 	init_objectSpread2();
 	/**
 	* Asserts a {@link ox#TxEnvelopeLegacy.TxEnvelopeLegacy} is valid.
@@ -25679,7 +25541,7 @@
 		];
 		return fromHex$1(serialized);
 	}
-	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/Value.js
+	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/Value.js
 	init_defineProperty();
 	/** @see https://ethereum.github.io/yellowpaper/paper.pdf */
 	var exponents = {
@@ -25784,7 +25646,7 @@
 	var init_objectWithoutProperties = __esmMin((() => {
 		init_objectWithoutPropertiesLoose();
 	}));
-	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/TxEnvelope.js
+	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/TxEnvelope.js
 	init_defineProperty();
 	/**
 	* Thrown when a fee cap is too high.
@@ -25864,7 +25726,7 @@
 			_defineProperty(this, "name", "TransactionEnvelope.TipAboveFeeCapError");
 		}
 	};
-	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/TxEnvelopeEip1559.js
+	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/TxEnvelopeEip1559.js
 	init_objectSpread2();
 	var serializedType = "0x02";
 	/**
@@ -27264,7 +27126,7 @@
 			nearMiss: "core-instruction"
 		}
 	];
-	// node_modules/.bun/ox@1.8.21+ff0372d108591aba/node_modules/ox/dist/core/ContractAddress.js
+	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/ContractAddress.js
 	/**
 	* Computes contract address via [CREATE](https://ethereum.stackexchange.com/questions/68943/create-opcode-what-does-it-really-do/68945#68945) opcode.
 	*

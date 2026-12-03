@@ -83,7 +83,7 @@
     "@solana/codecs": "8.6.0",
     "@solana/transaction-messages": "8.6.0",
     "@solana/transactions": "8.6.0",
-    "ox": "1.8.21"
+    "ox": "1.9.0"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "0.18.5",

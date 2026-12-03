@@ -269,8 +269,7 @@ const evmDigests = (request: Extract<QrRequest, { family: "evm" }>): ReadonlyArr
         value: TypedData.hashStruct({
           data: json.message,
           primaryType: json.primaryType,
-          // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- parseTypedData validated the shape
-          types: json.types as TypedData.TypedData,
+          types: json.types,
         }),
         // Same app-ethereum ≥ 1.18.0 source as the domain hash above.
         shownBy: ["ledger-ethereum"],
