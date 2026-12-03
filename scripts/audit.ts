@@ -1,11 +1,11 @@
 /// <reference types="node" />
 /**
- * `bun audit` against bun.lock and apps/harness/bun.lock, minus the accepted advisories below —
- * the one command the `audit` job in `ci.yml`, the daily `audit.yml` and the publish workflow's
- * `verify` job run. apps/harness is outside the root workspace and Dependabot's bun updater
- * cannot install it (its `link:` dependencies need bun >= 1.4.4, the updater ships 1.4.2 —
- * issue #534), so it is bumped by hand together with packages/wallet-native and this audit is
- * what reports its advisories. Exits with a failure status when either audit fails.
+ * `bun audit` against bun.lock and apps/harness/bun.lock, minus the accepted advisories below — the
+ * one command the `audit` job in `ci.yml`, the daily `audit.yml` and the publish workflow's
+ * `verify` job run. apps/harness is outside the root workspace and Dependabot's bun updater cannot
+ * install it (its `link:` dependencies need bun >= 1.4.4, the updater ships 1.4.2 — issue #534), so
+ * it is bumped by hand together with packages/wallet-native and this audit is what reports its
+ * advisories. Exits with a failure status when either audit fails.
  *
  * An advisory is accepted only when no fixed release is outside the bunfig.toml cooldown (or none
  * exists) and the package is reached only through development tooling — never from a published

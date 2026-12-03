@@ -2,8 +2,9 @@
 /**
  * Decides whether the `audit` job in `ci.yml` audits a pull request. A newly published advisory
  * must not fail a pull request that does not touch dependencies — the daily `audit.yml` reports it
- * against main instead — so the job audits only a change to an audit input: the root and
- * harness lockfiles, any package.json, bunfig.toml, or the audit itself (its scripts and the workflows that run them).
+ * against main instead — so the job audits only a change to an audit input: the root and harness
+ * lockfiles, any package.json, bunfig.toml, or the audit itself (its scripts and the workflows that
+ * run them).
  *
  * `bun scripts/audit-scope.ts <base>` diffs `<base>` against HEAD, logs the decision and writes
  * `audit=true|false` to `$GITHUB_OUTPUT` when it is set.
