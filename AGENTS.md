@@ -71,6 +71,21 @@
   `{ kind: "app", id }`, approved by the user and decoded by the kernel — or through a kernel
   session scheme; it never holds a private key.
 
+### Hardening scope
+
+- Each security property has one owner — the card, the kernel or the host — and is enforced at
+  the layer that alone can guarantee it. A layer does not re-derive what the next layer verifies
+  end to end: the card guarantees secret confidentiality, verified signatures and authorization;
+  the kernel verifies everything the card returns (nodes across independent sessions, signatures
+  against persisted keys, state changes in a fresh session).
+- Countermeasures answer a written, calibrated threat or fault model. A finding outside the model
+  is recorded as residual risk for external review, not fixed in code.
+- Mutation tests and fault sweeps prove the kept guards work (every guard has a killer). A
+  surviving mutant or sweep row outside a guard is not by itself a reason to add one.
+- A hardening change states its cost (bundle bytes, time, code) and stays inside the budgets; one
+  that needs a budget raised, or that is found faulty by the next review, is redesigned
+  structurally instead of patched with a further check.
+
 ### Card wallet
 
 - APDUs do not pass through the main runtime. The kernel hands its APDUs (already record-layer
