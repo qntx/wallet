@@ -28,7 +28,7 @@
         "@types/node": "26.6.10",
         "@vitest/coverage-v8": "5.1.1",
         "bumpp": "12.3.0",
-        "cborg": "6.2.1",
+        "cborg": "7.0.0",
         "hdkey": "2.1.0",
         "madge": "8.0.0",
         "micro-key-producer": "0.10.2",
@@ -269,7 +269,7 @@
       "name": "@qntx/wallet-native",
       "version": "0.16.0",
       "dependencies": {
-        "cborg": "6.2.1",
+        "cborg": "7.0.0",
       },
       "devDependencies": {
         "@arethetypeswrong/cli": "0.18.5",
@@ -1310,7 +1310,7 @@
 
     "cbor-sync": ["cbor-sync@1.0.4", "", {}, "sha512-GWlXN4wiz0vdWWXBU71Dvc1q3aBo0HytqwAZnXF1wOwjqNnDWA1vZ1gDMFLlqohak31VQzmhiYfiCX5QSSfagA=="],
 
-    "cborg": ["cborg@6.2.1", "", { "bin": { "cborg": "lib/bin.js" } }, "sha512-DwiF3Jd5RW6kJuTQMzQb/sdZD03utp15EcQNOMTvE/ZYCdDPzETsGOY5lj8imKxbsEuYvOzcMSiKLiT4C2/2Lw=="],
+    "cborg": ["cborg@7.0.0", "", { "bin": { "cborg": "lib/bin.js" } }, "sha512-YYXJ+ozY26INm46oz2P+iOww/LhrfgPz2CuHaskDcitt0rKyh6LlWhNCfMlxxcdD+k7m0TspkRvcPPXAGYzZ8w=="],
 
     "chai": ["chai@6.3.0", "", {}, "sha512-XWAtwJ6OHO+tj0EKCs0Y2UamnyOxseZWltU4x2U2wh8g4AigdjwvtUjvLP2tqkA/avxHEtzxNaqGq/YGNwckKg=="],
 
