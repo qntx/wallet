@@ -1,13 +1,7 @@
-diff --git a/node_modules/react-native-nitro-modules/.bun-tag-514dcf9de8fced12 b/.bun-tag-514dcf9de8fced12
-new file mode 100644
-index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
-diff --git a/node_modules/react-native-nitro-modules/.bun-tag-e79653232d7e242f b/.bun-tag-e79653232d7e242f
-new file mode 100644
-index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
-diff --git a/cpp/jsi/JSICache.cpp b/cpp/jsi/JSICache.cpp
-index 45739e3e8f084a2e5fb2dcc05801095a85bb5567..ea6792f2328a12daea0d63ba85955a5cf058aaf3 100644
---- a/cpp/jsi/JSICache.cpp
-+++ b/cpp/jsi/JSICache.cpp
+diff --git a/cpp/core/jsi/JSICache.cpp b/cpp/core/jsi/JSICache.cpp
+index 45739e3..ea6792f 100644
+--- a/cpp/core/jsi/JSICache.cpp
++++ b/cpp/core/jsi/JSICache.cpp
 @@ -9,6 +9,7 @@
  #include "CommonGlobals.hpp"
  #include "JSIHelpers.hpp"
@@ -24,10 +18,10 @@ index 45739e3e8f084a2e5fb2dcc05801095a85bb5567..ea6792f2328a12daea0d63ba85955a5c
    auto found = _globalCache.find(&runtime);
    if (found != _globalCache.end()) [[likely]] {
      // Fast path: get weak_ptr to JSICache from our global list.
-diff --git a/cpp/prototype/HybridObjectPrototype.cpp b/cpp/prototype/HybridObjectPrototype.cpp
-index 62ab82a6a9797d374409565fae8834f11cd88bcc..9c0ba5a3d991d66a4de13cd7f1d1a221f213f36a 100644
---- a/cpp/prototype/HybridObjectPrototype.cpp
-+++ b/cpp/prototype/HybridObjectPrototype.cpp
+diff --git a/cpp/core/prototype/HybridObjectPrototype.cpp b/cpp/core/prototype/HybridObjectPrototype.cpp
+index 62ab82a..9c0ba5a 100644
+--- a/cpp/core/prototype/HybridObjectPrototype.cpp
++++ b/cpp/core/prototype/HybridObjectPrototype.cpp
 @@ -10,12 +10,14 @@
  #include "NitroDefines.hpp"
  #include "NitroLogger.hpp"
@@ -43,10 +37,10 @@ index 62ab82a6a9797d374409565fae8834f11cd88bcc..9c0ba5a3d991d66a4de13cd7f1d1a221
    // 0. Check if we're at the highest level of our prototype chain
    if (prototype == nullptr) {
      // There is no prototype - we just have an empty Object base - so `Object.create({})`
-diff --git a/cpp/prototype/Prototype.hpp b/cpp/prototype/Prototype.hpp
-index 4bc81f6ff6378a670941f16f9fedd279ed58d691..abce4c32b49313abb44cfc94198340be2638c616 100644
---- a/cpp/prototype/Prototype.hpp
-+++ b/cpp/prototype/Prototype.hpp
+diff --git a/cpp/core/prototype/Prototype.hpp b/cpp/core/prototype/Prototype.hpp
+index 4bc81f6..abce4c3 100644
+--- a/cpp/core/prototype/Prototype.hpp
++++ b/cpp/core/prototype/Prototype.hpp
 @@ -8,6 +8,7 @@
  #pragma once
  
@@ -63,10 +57,10 @@ index 4bc81f6ff6378a670941f16f9fedd279ed58d691..abce4c32b49313abb44cfc94198340be
  
      auto [it, inserted] = _prototypesCache.try_emplace(typeId);
      if (inserted) {
-diff --git a/cpp/registry/HybridObjectRegistry.cpp b/cpp/registry/HybridObjectRegistry.cpp
-index 1002ae0b98e478067efde13900a6f795aa0bc29d..657161e1452254eb9483bc9c3710b48ffaee995d 100644
---- a/cpp/registry/HybridObjectRegistry.cpp
-+++ b/cpp/registry/HybridObjectRegistry.cpp
+diff --git a/cpp/core/registry/HybridObjectRegistry.cpp b/cpp/core/registry/HybridObjectRegistry.cpp
+index 1002ae0..657161e 100644
+--- a/cpp/core/registry/HybridObjectRegistry.cpp
++++ b/cpp/core/registry/HybridObjectRegistry.cpp
 @@ -8,6 +8,7 @@
  #include "HybridObjectRegistry.hpp"
  #include "NitroDefines.hpp"
@@ -111,10 +105,10 @@ index 1002ae0b98e478067efde13900a6f795aa0bc29d..657161e1452254eb9483bc9c3710b48f
    auto& map = HybridObjectRegistry::getRegistry();
    auto fn = map.find(hybridObjectName);
    if (fn == map.end()) [[unlikely]] {
-diff --git a/cpp/threading/Dispatcher.cpp b/cpp/threading/Dispatcher.cpp
-index 84fc2bb33c40dadd77c030d74c45883c47840247..caf002f72da0c1059d7eecdfda35dd555a4f7807 100644
---- a/cpp/threading/Dispatcher.cpp
-+++ b/cpp/threading/Dispatcher.cpp
+diff --git a/cpp/core/threading/Dispatcher.cpp b/cpp/core/threading/Dispatcher.cpp
+index 84fc2bb..caf002f 100644
+--- a/cpp/core/threading/Dispatcher.cpp
++++ b/cpp/core/threading/Dispatcher.cpp
 @@ -11,6 +11,7 @@
  #include "JSIHelpers.hpp"
  #include "NitroDefines.hpp"
@@ -139,19 +133,19 @@ index 84fc2bb33c40dadd77c030d74c45883c47840247..caf002f72da0c1059d7eecdfda35dd55
    auto found = _globalCache.find(&runtime);
    if (found != _globalCache.end()) [[likely]] {
      // the runtime is known - we have something in cache
-diff --git a/cpp/utils/CommonGlobals.cpp b/cpp/utils/CommonGlobals.cpp
-index 126fe49becd059e4e3986ffbbed01c00dd8c40a0..59afdf5496d1400b1c1028306bb71549c1a92375 100644
---- a/cpp/utils/CommonGlobals.cpp
-+++ b/cpp/utils/CommonGlobals.cpp
+diff --git a/cpp/core/utils/CommonGlobals.cpp b/cpp/core/utils/CommonGlobals.cpp
+index f566b70..d4e51fb 100644
+--- a/cpp/core/utils/CommonGlobals.cpp
++++ b/cpp/core/utils/CommonGlobals.cpp
 @@ -10,6 +10,7 @@
  #include "JSIHelpers.hpp"
  #include "NitroDefines.hpp"
  #include "PropNameIDCache.hpp"
 +#include "RuntimeCacheMutex.hpp"
  
- #if __has_include(<cxxreact/ReactNativeVersion.h>)
- #include <cxxreact/ReactNativeVersion.h>
-@@ -187,6 +188,7 @@ const jsi::PropNameID& CommonGlobals::getKnownGlobalPropertyName(jsi::Runtime& r
+ namespace margelo::nitro {
+ 
+@@ -186,6 +187,7 @@ const jsi::PropNameID& CommonGlobals::getKnownGlobalPropertyName(jsi::Runtime& r
  
  const jsi::Function& CommonGlobals::getGlobalFunction(jsi::Runtime& runtime, const char* key,
                                                        std::function<jsi::Function(jsi::Runtime&)> getFunction) {
@@ -159,10 +153,10 @@ index 126fe49becd059e4e3986ffbbed01c00dd8c40a0..59afdf5496d1400b1c1028306bb71549
    // Let's try to find the function in cache
    FunctionCache& functionCache = _cache[&runtime];
    std::string stringKey = key;
-diff --git a/cpp/utils/NitroTypeInfo.cpp b/cpp/utils/NitroTypeInfo.cpp
-index 85c711a31fd816129a9e25e898abbe8cd4b5d553..178f6bf0474e14f67a04025d8a27d4fc3730a798 100644
---- a/cpp/utils/NitroTypeInfo.cpp
-+++ b/cpp/utils/NitroTypeInfo.cpp
+diff --git a/cpp/core/utils/NitroTypeInfo.cpp b/cpp/core/utils/NitroTypeInfo.cpp
+index 85c711a..178f6bf 100644
+--- a/cpp/core/utils/NitroTypeInfo.cpp
++++ b/cpp/core/utils/NitroTypeInfo.cpp
 @@ -6,6 +6,7 @@
  //
  
@@ -179,10 +173,10 @@ index 85c711a31fd816129a9e25e898abbe8cd4b5d553..178f6bf0474e14f67a04025d8a27d4fc
  
    auto found = cache.find(pattern);
    if (found != cache.end()) {
-diff --git a/cpp/utils/PropNameIDCache.cpp b/cpp/utils/PropNameIDCache.cpp
-index e238bd7e5ad8039a418371685c0646a97c3aa389..8d799eab71224677e9a6beb83fde729d901e1fa4 100644
---- a/cpp/utils/PropNameIDCache.cpp
-+++ b/cpp/utils/PropNameIDCache.cpp
+diff --git a/cpp/core/utils/PropNameIDCache.cpp b/cpp/core/utils/PropNameIDCache.cpp
+index e238bd7..8d799ea 100644
+--- a/cpp/core/utils/PropNameIDCache.cpp
++++ b/cpp/core/utils/PropNameIDCache.cpp
 @@ -7,6 +7,7 @@
  
  #include "PropNameIDCache.hpp"
@@ -199,11 +193,11 @@ index e238bd7e5ad8039a418371685c0646a97c3aa389..8d799eab71224677e9a6beb83fde729d
    CacheMap& cache = _cache[&runtime];
    const auto& cachedName = cache.find(value);
    if (cachedName != cache.end()) {
-diff --git a/node_modules/react-native-nitro-modules/cpp/utils/RuntimeCacheMutex.hpp b/cpp/utils/RuntimeCacheMutex.hpp
+diff --git a/cpp/core/utils/RuntimeCacheMutex.hpp b/cpp/core/utils/RuntimeCacheMutex.hpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..3173fade3e4cd79acfb3ca15dacdfb4f69f21185
+index 0000000..3173fad
 --- /dev/null
-+++ b/cpp/utils/RuntimeCacheMutex.hpp
++++ b/cpp/core/utils/RuntimeCacheMutex.hpp
 @@ -0,0 +1,31 @@
 +//
 +//  RuntimeCacheMutex.hpp
