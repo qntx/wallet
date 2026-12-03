@@ -1,7 +1,11 @@
 # Adopted releases must be at least 7 days old (cooldown). Minor and patch
 # updates are grouped per ecosystem so the open-PR limit never fills up, with
 # kernel protocol libraries split into their own PRs; majors stay individual
-# PRs and are merged by hand.
+# PRs and are merged by hand. apps/harness has no entry: its link: dependencies
+# need bun >= 1.4.4 and Dependabot's bun updater ships 1.4.2, so every run
+# failed (#534); it is bumped by hand together with packages/wallet-native,
+# and scripts/audit.ts audits apps/harness/bun.lock daily and before every
+# release.
 version: 2
 updates:
   - package-ecosystem: "bun"
@@ -33,40 +37,17 @@ updates:
           - "@qntx/siwx"
           - "@qntx/ur"
         update-types: ["minor", "patch"]
+      # @reown/walletkit pins @walletconnect/* exactly: bumping either alone
+      # installs two WalletConnect stacks (#533).
+      walletconnect:
+        patterns: ["@walletconnect/*", "@reown/*"]
+        update-types: ["minor", "patch"]
+      # vite-plus pins the vitest it bundles and rejects a coverage or browser
+      # provider of another version (#533): the @vitest/* add-ons move with it.
+      vite-plus:
+        patterns: ["vite-plus", "vite", "@voidzero-dev/*", "vitest", "@vitest/*"]
+        update-types: ["minor", "patch"]
       bun-minor-patch:
-        patterns: ["*"]
-        update-types: ["minor", "patch"]
-  # apps/harness has its own bun.lock outside the root workspace.
-  - package-ecosystem: "bun"
-    directory: "/apps/harness"
-    schedule:
-      interval: "weekly"
-    cooldown:
-      default-days: 7
-    groups:
-      # Protocol libraries bundled into the kernel (recorded in
-      # packages/wallet-native/kernel/generated/kernel.manifest.json) plus their
-      # lockstep siblings (viem, @solana/kit, @solana-program/*): a bump
-      # regenerates the kernel and re-runs the fixed vectors, so it lands as its
-      # own recorded PR and never blocks tooling updates.
-      harness-kernel-protocol:
-        patterns:
-          - "@noble/*"
-          - "@scure/*"
-          - "micro-*"
-          - "ox"
-          - "viem"
-          - "cborg"
-          - "@blockchaincommons/*"
-          - "@bufbuild/protobuf"
-          - "@solana/*"
-          - "@solana-program/*"
-          - "@qntx/nostr*"
-          - "@qntx/spark*"
-          - "@qntx/siwx"
-          - "@qntx/ur"
-        update-types: ["minor", "patch"]
-      harness-minor-patch:
         patterns: ["*"]
         update-types: ["minor", "patch"]
   - package-ecosystem: "github-actions"

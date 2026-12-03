@@ -56,7 +56,7 @@
     "@scure/base": "2.4.0",
     "@scure/bip32": "2.4.0",
     "@scure/bip39": "2.4.0",
-    "@types/node": "26.6.10",
+    "@types/node": "26.6.11",
     "@vitest/coverage-v8": "5.1.1",
     "bumpp": "12.3.0",
     "cborg": "6.2.1",

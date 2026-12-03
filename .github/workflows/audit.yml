@@ -1,5 +1,6 @@
-# Audits bun.lock on main every day, so an advisory published after a dependency change still
-# surfaces even though pull requests that touch no dependency skip the audit (ci.yml `audit`).
+# Audits bun.lock and apps/harness/bun.lock on main every day, so an advisory published after a
+# dependency change still surfaces even though pull requests that touch no dependency skip the
+# audit (ci.yml `audit`).
 # Findings open — or refresh, when one is already open — the single issue titled below; a clean
 # run closes it. The command and its accepted advisories are scripts/audit.ts.
 name: Audit

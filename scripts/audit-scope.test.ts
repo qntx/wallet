@@ -7,10 +7,12 @@ describe("auditInputs", () => {
   it("selects the lockfile, every manifest, bunfig.toml and the audit itself", () => {
     const inputs = [
       "bun.lock",
+      "apps/harness/bun.lock",
       "package.json",
       "packages/wallet/package.json",
       "packages/wallet-worker/tests/consumer/package.json",
       "bunfig.toml",
+      "apps/harness/bunfig.toml",
       "scripts/audit.ts",
       "scripts/audit-scope.ts",
       ".github/workflows/ci.yml",
