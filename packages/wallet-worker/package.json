@@ -73,7 +73,7 @@
     "@qntx/wallet-kernel": "0.16.0",
     "@scure/base": "2.4.0",
     "@scure/btc-signer": "2.4.1",
-    "@types/node": "26.6.10",
+    "@types/node": "26.6.11",
     "@vitest/browser-playwright": "5.1.1",
     "playwright": "1.65.1",
     "publint": "0.3.25",

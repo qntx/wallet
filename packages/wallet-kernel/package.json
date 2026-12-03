@@ -48,7 +48,7 @@
     "@metamask/eth-sig-util": "9.0.0",
     "@qntx/tsconfig": "1.0.1",
     "@solana/kit": "8.6.0",
-    "@types/node": "26.6.10",
+    "@types/node": "26.6.11",
     "bitcoinjs-lib": "7.0.5",
     "fast-check": "4.11.0",
     "tiny-secp256k1": "2.2.5",
