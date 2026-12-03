@@ -17895,7 +17895,7 @@
 	* @param values - The {@link ox#Hex.Hex} values to concatenate.
 	* @returns The concatenated {@link ox#Hex.Hex} value.
 	*/
-	function concat$8(...values) {
+	function concat$7(...values) {
 		if (values.length === 0) return "0x";
 		if (values.length === 1) return values[0];
 		let hex = "0x";
@@ -18132,7 +18132,7 @@
 	* @param options - Options.
 	* @returns The sliced {@link ox#Hex.Hex} value.
 	*/
-	function slice$1(value, start, end, options = {}) {
+	function slice(value, start, end, options = {}) {
 		const { strict } = options;
 		assertStartOffset(value, start);
 		let value_;
@@ -20204,7 +20204,7 @@
 			const value = values[i];
 			data.push(encodePacked.encode(type, value));
 		}
-		return concat$8(...data);
+		return concat$7(...data);
 	}
 	(function(encodePacked) {
 		function encode(type, value, isArray = false) {
@@ -20252,7 +20252,7 @@
 				const data = [];
 				for (let i = 0; i < value.length; i++) data.push(encode(childType, value[i], true));
 				if (data.length === 0) return "0x";
-				return concat$8(...data);
+				return concat$7(...data);
 			}
 			throw new InvalidTypeError$2(type);
 		}
@@ -21402,7 +21402,7 @@
 	function fromAbi$1(abi, name, options) {
 		const { args = [], prepare = true } = options !== null && options !== void 0 ? options : {};
 		if (validate$3(name, { strict: false })) {
-			const selector = slice$1(name, 0, 4);
+			const selector = slice(name, 0, 4);
 			const abiItem = abi.find((abiItem) => {
 				if (abiItem.type === "function" || abiItem.type === "error") return getSelector$1(abiItem) === selector;
 				if (abiItem.type === "event") return getSignatureHash(abiItem) === name;
@@ -21454,7 +21454,7 @@
 		return _objectSpread2(_objectSpread2({}, abiItem), prepare ? { hash: getSignatureHash(abiItem) } : {});
 	}
 	function getSelector$1(...parameters) {
-		return slice$1(getSignatureHash((() => {
+		return slice(getSignatureHash((() => {
 			if (Array.isArray(parameters[0])) {
 				const [abi, name] = parameters;
 				return fromAbi$1(abi, name);
@@ -21654,7 +21654,7 @@
 		})();
 		const { overloads } = abiFunction;
 		if (size$1(data) < 4) throw new InvalidSelectorSizeError({ data });
-		const selector = slice$1(data, 0, 4).toLowerCase();
+		const selector = slice(data, 0, 4).toLowerCase();
 		const item = [abiFunction, ...overloads !== null && overloads !== void 0 ? overloads : []].find((item) => getSelector(item) === selector);
 		if (!item) throw new SelectorMismatchError({
 			abiFunction,
@@ -21667,7 +21667,7 @@
 			parameters: item.inputs,
 			size: Math.max(0, size$1(data) - 4)
 		});
-		return decode$5(item.inputs, slice$1(data, 4), options);
+		return decode$5(item.inputs, slice(data, 4), options);
 	}
 	function encodeData$1(...parameters) {
 		const [abiFunction, args] = (() => {
@@ -22097,7 +22097,7 @@
 			types,
 			typeHashes
 		}));
-		return concat$8(...parts);
+		return concat$7(...parts);
 	}
 	/**
 	* Encodes [EIP-712 Typed Data](https://eips.ethereum.org/EIPS/eip-712) schema for the provided primaryType.
@@ -24494,8 +24494,8 @@
 	*/
 	function fromHex(signature) {
 		if (signature.length !== 130 && signature.length !== 132) throw new InvalidSerializedSizeError({ signature });
-		const r = slice$1(signature, 0, 32);
-		const s = slice$1(signature, 32, 64);
+		const r = slice(signature, 0, 32);
+		const s = slice(signature, 32, 64);
 		const yParity = (() => {
 			const yParity = Number(`0x${signature.slice(130)}`);
 			if (Number.isNaN(yParity)) return void 0;
@@ -24716,7 +24716,7 @@
 	*/
 	function toHex(signature) {
 		assert$5(signature);
-		return concat$8(padLeft(signature.r, 32), padLeft(signature.s, 32), typeof signature.yParity === "number" ? fromNumber$1(yParityToV(signature.yParity), { size: 1 }) : "0x");
+		return concat$7(padLeft(signature.r, 32), padLeft(signature.s, 32), typeof signature.yParity === "number" ? fromNumber$1(yParityToV(signature.yParity), { size: 1 }) : "0x");
 	}
 	/**
 	* Converts a {@link ox#Signature.Signature} to a serialized {@link ox#Signature.Tuple} to be used for signatures in Transaction Envelopes, EIP-7702 Authorization Lists, etc.
@@ -24879,7 +24879,7 @@
 	*/
 	function hash$4(authorization, options = {}) {
 		const { presign } = options;
-		return keccak256(concat$8("0x05", fromHex$1(toTuple(presign ? {
+		return keccak256(concat$7("0x05", fromHex$1(toTuple(presign ? {
 			address: authorization.address,
 			chainId: authorization.chainId,
 			nonce: authorization.nonce
@@ -25010,7 +25010,7 @@
 	*/
 	function encode$2(data) {
 		const message = from$7(data);
-		return concat$8(erc191PrefixHex, fromString$2(String(size$1(message))), message);
+		return concat$7(erc191PrefixHex, fromString$2(String(size$1(message))), message);
 	}
 	/**
 	* Gets the payload to use for signing an [ERC-191 formatted](https://eips.ethereum.org/EIPS/eip-191#version-0x45-e) personal message.
@@ -25256,7 +25256,7 @@
 		assert$4(envelope);
 		const accessTupleList = toTupleList(accessList);
 		const signature = extract(options.signature || envelope);
-		return concat$8("0x01", fromHex$1([
+		return concat$7("0x01", fromHex$1([
 			fromNumber$1(chainId),
 			quantityToHex(nonce),
 			quantityToHex(gasPrice),
@@ -25453,7 +25453,7 @@
 		const accessTupleList = toTupleList(accessList);
 		const authorizationTupleList = toTupleList$1(authorizationList);
 		const signature = extract(options.signature || envelope);
-		return concat$8(serializedType$1, fromHex$1([
+		return concat$7(serializedType$1, fromHex$1([
 			fromNumber$1(chainId),
 			quantityToHex(nonce),
 			quantityToHex(maxPriorityFeePerGas),
@@ -26029,7 +26029,7 @@
 		assert$1(envelope);
 		const accessTupleList = toTupleList(accessList);
 		const signature = extract(options.signature || envelope);
-		return concat$8(serializedType, fromHex$1([
+		return concat$7(serializedType, fromHex$1([
 			fromNumber$1(chainId),
 			quantityToHex(nonce),
 			quantityToHex(maxPriorityFeePerGas),
@@ -32158,7 +32158,7 @@ zoo`.split("\n"));
 		}, blind === void 0 ? {} : { blind }), request.network, EVM_NATIVE_ASSET, 18);
 	};
 	var utf8$6 = new TextEncoder();
-	function concat$7(...chunks) {
+	function concat$6(...chunks) {
 		let length = 0;
 		for (const chunk of chunks) length += chunk.length;
 		const out = new Uint8Array(length);
@@ -32195,34 +32195,34 @@ zoo`.split("\n"));
 		if (value >= 0) {
 			if (value <= 127) return new Uint8Array([value]);
 			if (value <= 255) return new Uint8Array([204, value]);
-			if (value <= 65535) return concat$7(new Uint8Array([205]), u16be(value));
-			if (value <= 4294967295) return concat$7(new Uint8Array([206]), u32be$1(value));
-			return concat$7(new Uint8Array([207]), u64be(BigInt(value)));
+			if (value <= 65535) return concat$6(new Uint8Array([205]), u16be(value));
+			if (value <= 4294967295) return concat$6(new Uint8Array([206]), u32be$1(value));
+			return concat$6(new Uint8Array([207]), u64be(BigInt(value)));
 		}
 		if (value >= -32) return new Uint8Array([value + 256]);
 		if (value >= -128) return new Uint8Array([208, value + 256]);
-		if (value >= -32768) return concat$7(new Uint8Array([209]), u16be(value + 65536));
-		if (value >= -2147483648) return concat$7(new Uint8Array([210]), u32be$1(value + 4294967296));
-		return concat$7(new Uint8Array([211]), i64be(BigInt(value)));
+		if (value >= -32768) return concat$6(new Uint8Array([209]), u16be(value + 65536));
+		if (value >= -2147483648) return concat$6(new Uint8Array([210]), u32be$1(value + 4294967296));
+		return concat$6(new Uint8Array([211]), i64be(BigInt(value)));
 	}
 	function packStr(value) {
 		const bytes = utf8$6.encode(value);
 		const { length } = bytes;
-		if (length < 32) return concat$7(new Uint8Array([160 | length]), bytes);
-		if (length < 256) return concat$7(new Uint8Array([217, length]), bytes);
-		if (length < 65536) return concat$7(new Uint8Array([218]), u16be(length), bytes);
-		return concat$7(new Uint8Array([219]), u32be$1(length), bytes);
+		if (length < 32) return concat$6(new Uint8Array([160 | length]), bytes);
+		if (length < 256) return concat$6(new Uint8Array([217, length]), bytes);
+		if (length < 65536) return concat$6(new Uint8Array([218]), u16be(length), bytes);
+		return concat$6(new Uint8Array([219]), u32be$1(length), bytes);
 	}
 	function packBool(value) {
 		return new Uint8Array([value ? 195 : 194]);
 	}
 	function packArray(items) {
-		return concat$7(items.length < 16 ? new Uint8Array([144 | items.length]) : items.length < 65536 ? concat$7(new Uint8Array([220]), u16be(items.length)) : (() => {
+		return concat$6(items.length < 16 ? new Uint8Array([144 | items.length]) : items.length < 65536 ? concat$6(new Uint8Array([220]), u16be(items.length)) : (() => {
 			throw new ChainError("invalid-request", "unreachable: msgpack array over 65535 items");
 		})(), ...items);
 	}
 	function packMap(entries) {
-		return concat$7(entries.length < 16 ? new Uint8Array([128 | entries.length]) : entries.length < 65536 ? concat$7(new Uint8Array([222]), u16be(entries.length)) : (() => {
+		return concat$6(entries.length < 16 ? new Uint8Array([128 | entries.length]) : entries.length < 65536 ? concat$6(new Uint8Array([222]), u16be(entries.length)) : (() => {
 			throw new ChainError("invalid-request", "unreachable: msgpack map over 65535 entries");
 		})(), ...entries.flatMap(([key, value]) => [packStr(key), value]));
 	}
@@ -32289,9 +32289,9 @@ zoo`.split("\n"));
 	}
 	function l1ConnectionId(args) {
 		const packed = encodeL1Action(args.action);
-		const vault = args.vaultAddress === void 0 ? new Uint8Array([0]) : concat$7(new Uint8Array([1]), hexToBytes$4(args.vaultAddress.slice(2)));
-		const expiry = args.expiresAfter === void 0 ? /* @__PURE__ */ new Uint8Array(0) : concat$7(new Uint8Array([0]), u64be(BigInt(args.expiresAfter)));
-		return keccak_256(concat$7(packed, u64be(BigInt(args.nonce)), vault, expiry));
+		const vault = args.vaultAddress === void 0 ? new Uint8Array([0]) : concat$6(new Uint8Array([1]), hexToBytes$4(args.vaultAddress.slice(2)));
+		const expiry = args.expiresAfter === void 0 ? /* @__PURE__ */ new Uint8Array(0) : concat$6(new Uint8Array([0]), u64be(BigInt(args.expiresAfter)));
+		return keccak_256(concat$6(packed, u64be(BigInt(args.nonce)), vault, expiry));
 	}
 	function phantomAgentTypedData(connectionId, network) {
 		return JSON.stringify({
@@ -35610,7 +35610,7 @@ zoo`.split("\n"));
 		}
 		return fields;
 	};
-	var concat$6 = (parts) => {
+	var concat$5 = (parts) => {
 		const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
 		let at = 0;
 		for (const p of parts) {
@@ -35624,11 +35624,11 @@ zoo`.split("\n"));
 	* One encoded field, or undefined when its value is a proto3 default (0, false, empty bytes or
 	* string) and canonical encoding omits it entirely.
 	*/
-	var varintField = (field, value) => BigInt(value) === 0n ? void 0 : concat$6([tag(field, 0), writeVarint(BigInt(value))]);
+	var varintField = (field, value) => BigInt(value) === 0n ? void 0 : concat$5([tag(field, 0), writeVarint(BigInt(value))]);
 	/** A varint field that is emitted even when 0 — required presence, e.g. `lock = false`. */
-	var requiredVarintField = (field, value) => concat$6([tag(field, 0), writeVarint(BigInt(value))]);
+	var requiredVarintField = (field, value) => concat$5([tag(field, 0), writeVarint(BigInt(value))]);
 	var bytesField = (field, data) => data.length === 0 ? void 0 : requiredBytesField(field, data);
-	var requiredBytesField = (field, data) => concat$6([
+	var requiredBytesField = (field, data) => concat$5([
 		tag(field, 2),
 		writeVarint(BigInt(data.length)),
 		data
@@ -35642,7 +35642,7 @@ zoo`.split("\n"));
 	var encodeMessage$1 = (fields) => {
 		const present = fields.filter((f) => f.bytes !== void 0);
 		present.sort((a, b) => a.field - b.field);
-		return concat$6(present.map((f) => f.bytes));
+		return concat$5(present.map((f) => f.bytes));
 	};
 	/**
 	* Split a read field list into the decoder's own consumption plus captured unknowns: fields not in
@@ -44463,7 +44463,7 @@ zoo`.split("\n"));
 	var utf8$2 = (s) => new TextEncoder().encode(s);
 	var BIP322_TAG = "BIP0322-signed-message";
 	var LEGACY_MAGIC = utf8$2("Bitcoin Signed Message:\n");
-	var concat$5 = (...parts) => {
+	var concat$4 = (...parts) => {
 		const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
 		let o = 0;
 		for (const p of parts) {
@@ -44478,7 +44478,7 @@ zoo`.split("\n"));
 	/** A length-prefixed push; longer data would need a multi-byte CompactSize this code never emits. */
 	var pushData = (data) => {
 		if (data.length > COMPACT_SIZE_ONE_BYTE_MAX) throw new ChainError("invalid-request", "BIP-322 script data exceeds 252 bytes");
-		return concat$5(varint$1(data.length), data);
+		return concat$4(varint$1(data.length), data);
 	};
 	var u32le = (n) => Uint8Array.of(n % 256, Math.floor(n / 256) % 256, Math.floor(n / 65536) % 256, Math.floor(n / 16777216) % 256);
 	var u64le = (n) => {
@@ -44493,7 +44493,7 @@ zoo`.split("\n"));
 	/** BIP340 tagged hash: sha256(sha256(tag) || sha256(tag) || m). */
 	var bip322MessageHash = (message) => {
 		const tag = sha256$1(utf8$2(BIP322_TAG));
-		return sha256$1(concat$5(tag, tag, utf8$2(message)));
+		return sha256$1(concat$4(tag, tag, utf8$2(message)));
 	};
 	/**
 	* Serialized to_spend tx per BIP-322: version 0, one input spending the zero prevout with the
@@ -44501,8 +44501,8 @@ zoo`.split("\n"));
 	* digest — internal byte order, the reverse of the displayed hex.
 	*/
 	var toSpend = (scriptPubKey, messageHash) => {
-		const scriptSig = concat$5(Uint8Array.of(0), pushData(messageHash));
-		const raw = concat$5(u32le(0), varint$1(1), /* @__PURE__ */ new Uint8Array(32), u32le(4294967295), pushData(scriptSig), u32le(0), varint$1(1), u64le(0n), pushData(scriptPubKey), u32le(0));
+		const scriptSig = concat$4(Uint8Array.of(0), pushData(messageHash));
+		const raw = concat$4(u32le(0), varint$1(1), /* @__PURE__ */ new Uint8Array(32), u32le(4294967295), pushData(scriptSig), u32le(0), varint$1(1), u64le(0n), pushData(scriptPubKey), u32le(0));
 		return {
 			txid: sha256$1(sha256$1(raw)),
 			raw
@@ -44563,15 +44563,15 @@ zoo`.split("\n"));
 	* each stack item as a pushData — the finalized P2WPKH `[DER‖sighash, pubkey]` or P2TR `[sig]`.
 	*/
 	var encodeBip322Simple = (witness) => {
-		return `smp${base64(concat$5(varint$1(witness.length), ...witness.map(pushData)))}`;
+		return `smp${base64(concat$4(varint$1(witness.length), ...witness.map(pushData)))}`;
 	};
 	/** The double-SHA256 digest a legacy "Bitcoin Signed Message" signature commits to. */
-	var legacyMessageHash = (message) => sha256$1(sha256$1(concat$5(pushData(LEGACY_MAGIC), pushData(utf8$2(message)))));
+	var legacyMessageHash = (message) => sha256$1(sha256$1(concat$4(pushData(LEGACY_MAGIC), pushData(utf8$2(message)))));
 	/**
 	* The legacy "Bitcoin Signed Message" compact signature for P2PKH addresses: base64(1-byte header +
 	* 64-byte compact ECDSA sig), header = 27 + yParity + 4 (compressed pubkey).
 	*/
-	var encodeLegacySignature = (yParity, compact) => base64(concat$5(Uint8Array.of(27 + yParity + 4), compact));
+	var encodeLegacySignature = (yParity, compact) => base64(concat$4(Uint8Array.of(27 + yParity + 4), compact));
 	/**
 	* /bitcoin/plan — the serialisable signing plan of a normalized request. A PSBT plans one task per
 	* listed input (key-path P2TR → BIP-340 over the tweaked output key; P2WPKH/P2SH-P2WPKH/P2PKH →
@@ -60503,7 +60503,7 @@ zoo`.split("\n"));
 		for (const tree of known.trees.values()) cost += tree.length * tree.length;
 		return 8 + 6 * (known.preimages.size + cost);
 	};
-	var concat$4 = (...parts) => {
+	var concat$3 = (...parts) => {
 		const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
 		let offset = 0;
 		for (const part of parts) {
@@ -60528,7 +60528,7 @@ zoo`.split("\n"));
 		const count = varint(preimage.length);
 		const payload = Math.min(255 - count.length - 1, preimage.length);
 		for (let i = payload; i < preimage.length; i += 1) state.queue.push(preimage.subarray(i, i + 1));
-		return concat$4(count, Uint8Array.of(payload), preimage.subarray(0, payload));
+		return concat$3(count, Uint8Array.of(payload), preimage.subarray(0, payload));
 	};
 	var leafProofCommand = (state, request) => {
 		const reader = new Reader(request);
@@ -60543,7 +60543,7 @@ zoo`.split("\n"));
 		const proof = merkleProof(tree, index);
 		const answer = Math.min(Math.floor(221 / 32), proof.length);
 		for (const hash of proof.slice(answer)) state.queue.push(hash);
-		return concat$4(...tree.slice(index, index + 1), Uint8Array.of(proof.length), Uint8Array.of(answer), ...proof.slice(0, answer));
+		return concat$3(...tree.slice(index, index + 1), Uint8Array.of(proof.length), Uint8Array.of(answer), ...proof.slice(0, answer));
 	};
 	var leafIndexCommand = (state, request) => {
 		const reader = new Reader(request);
@@ -60554,7 +60554,7 @@ zoo`.split("\n"));
 		if (tree === void 0) throw invalidResponse("GET_MERKLE_LEAF_INDEX asked for an unknown root");
 		if (state.queue.length > 0) throw invalidResponse("GET_MERKLE_LEAF_INDEX arrived with a pending queue");
 		const index = tree.findIndex((hash) => equalBytes$3(hash, leaf));
-		return concat$4(Uint8Array.of(index === -1 ? 0 : 1), varint(Math.max(index, 0)));
+		return concat$3(Uint8Array.of(index === -1 ? 0 : 1), varint(Math.max(index, 0)));
 	};
 	var moreElementsCommand = (state, request) => {
 		if (request.length > 0) throw invalidResponse("GET_MORE_ELEMENTS carries trailing bytes");
@@ -60562,7 +60562,7 @@ zoo`.split("\n"));
 		if (first === void 0) throw invalidResponse("GET_MORE_ELEMENTS has an empty queue");
 		const count = Math.min(Math.floor(253 / first.length), state.queue.length);
 		const returned = state.queue.splice(0, count);
-		return concat$4(Uint8Array.of(count), Uint8Array.of(first.length), ...returned);
+		return concat$3(Uint8Array.of(count), Uint8Array.of(first.length), ...returned);
 	};
 	var dispatch$1 = (state, request) => {
 		const [code] = request;
@@ -60725,7 +60725,7 @@ zoo`.split("\n"));
 			outputs: maps.slice(1 + inputCount).map(sortMap)
 		};
 	}
-	var concat$3 = (...parts) => {
+	var concat$2 = (...parts) => {
 		const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
 		let offset = 0;
 		for (const part of parts) {
@@ -60735,9 +60735,9 @@ zoo`.split("\n"));
 		return out;
 	};
 	/** One map's wire form: `varint keyLen ‖ key ‖ varint valLen ‖ value` records, then `0x00`. */
-	var encodeMap$1 = (kvs) => concat$3(...kvs.map((kv) => concat$3(varint(kv.key.length), kv.key, varint(kv.value.length), kv.value)), Uint8Array.of(0));
+	var encodeMap$1 = (kvs) => concat$2(...kvs.map((kv) => concat$2(varint(kv.key.length), kv.key, varint(kv.value.length), kv.value)), Uint8Array.of(0));
 	/** The v2 wire form back: `MAGIC ‖ (map ‖ 0x00)×` — the inverse of what psbtV2Maps reads. */
-	var encodePsbtV2 = (maps) => concat$3(MAGIC, encodeMap$1(maps.global), ...maps.inputs.map(encodeMap$1), ...maps.outputs.map(encodeMap$1));
+	var encodePsbtV2 = (maps) => concat$2(MAGIC, encodeMap$1(maps.global), ...maps.inputs.map(encodeMap$1), ...maps.outputs.map(encodeMap$1));
 	var derivationFingerprint = (kv) => {
 		if (kv.key[0] === OUT_BIP32_DERIVATION) return kv.value.subarray(0, 4);
 		if (kv.key[0] === OUT_TAP_BIP32_DERIVATION) {
@@ -60809,7 +60809,7 @@ zoo`.split("\n"));
 		"wpkh(@0/**)": "btc.bip84",
 		"tr(@0/**)": "btc.bip86"
 	};
-	var concat$2 = (...parts) => {
+	var concat$1 = (...parts) => {
 		const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
 		let offset = 0;
 		for (const part of parts) {
@@ -60845,7 +60845,7 @@ zoo`.split("\n"));
 	async function btcExtendedPublicKey(exchange, path, display) {
 		const last = path.at(-1);
 		if (last === void 0) throw input("the derivation path is empty");
-		const xpub = asciiReply(await transmit(exchange, "bitcoin", command$2(INS_GET_EXTENDED_PUBKEY, concat$2(Uint8Array.of(display ? 1 : 0), encodePath(path, MAX_PATH_DEPTH$3)))));
+		const xpub = asciiReply(await transmit(exchange, "bitcoin", command$2(INS_GET_EXTENDED_PUBKEY, concat$1(Uint8Array.of(display ? 1 : 0), encodePath(path, MAX_PATH_DEPTH$3)))));
 		const key = (() => {
 			try {
 				return HDKey$1.fromExtendedKey(xpub, MAINNET_BIP32);
@@ -60872,7 +60872,7 @@ zoo`.split("\n"));
 		const expected = expectedAddress(policy, change, index);
 		const known = newKnown();
 		knownWalletPolicy(known, policy);
-		const { data } = await interact$1(exchange, command$2(INS_GET_WALLET_ADDRESS, concat$2(Uint8Array.of(display ? 1 : 0), policyId(policy), /* @__PURE__ */ new Uint8Array(32), Uint8Array.of(change), u32(index))), known, maxRounds(known));
+		const { data } = await interact$1(exchange, command$2(INS_GET_WALLET_ADDRESS, concat$1(Uint8Array.of(display ? 1 : 0), policyId(policy), /* @__PURE__ */ new Uint8Array(32), Uint8Array.of(change), u32(index))), known, maxRounds(known));
 		const address = asciiReply(data);
 		if (address !== expected) throw invalidResponse("the device address does not match the policy key");
 		return address;
@@ -60999,7 +60999,7 @@ zoo`.split("\n"));
 		for (const map of maps.outputs) knownMapping(known, map);
 		knownList(known, inputCommitments);
 		knownList(known, outputCommitments);
-		const { yielded } = await interact$1(exchange, command$2(INS_SIGN_PSBT, concat$2(mapCommitment(maps.global), varint(maps.inputs.length), merkleRoot(inputCommitments.map((c) => leafHash(c))), varint(maps.outputs.length), merkleRoot(outputCommitments.map((c) => leafHash(c))), policyId(policy), /* @__PURE__ */ new Uint8Array(32))), known, maxRounds(known));
+		const { yielded } = await interact$1(exchange, command$2(INS_SIGN_PSBT, concat$1(mapCommitment(maps.global), varint(maps.inputs.length), merkleRoot(inputCommitments.map((c) => leafHash(c))), varint(maps.outputs.length), merkleRoot(outputCommitments.map((c) => leafHash(c))), policyId(policy), /* @__PURE__ */ new Uint8Array(32))), known, maxRounds(known));
 		const seen = /* @__PURE__ */ new Set();
 		const out = [];
 		for (const item of yielded) {
@@ -61026,7 +61026,7 @@ zoo`.split("\n"));
 		for (let offset = 0; offset < message.length; offset += MESSAGE_CHUNK) chunks.push(message.subarray(offset, offset + MESSAGE_CHUNK));
 		const known = newKnown();
 		knownList(known, chunks);
-		const { data } = await interact$1(exchange, command$2(INS_SIGN_MESSAGE$1, concat$2(encodePath(path, MAX_PATH_DEPTH$3), varint(message.length), merkleRoot(chunks.map((c) => leafHash(c))))), known, maxRounds(known));
+		const { data } = await interact$1(exchange, command$2(INS_SIGN_MESSAGE$1, concat$1(encodePath(path, MAX_PATH_DEPTH$3), varint(message.length), merkleRoot(chunks.map((c) => leafHash(c))))), known, maxRounds(known));
 		if (data.length !== 65) throw invalidResponse("the message signature is not 65 bytes");
 		const [header] = data;
 		if (header !== 31 && header !== 32) throw invalidResponse("the message signature header is invalid");
@@ -64598,7 +64598,7 @@ zoo`.split("\n"));
 				if (auth.yParity !== 0 && auth.yParity !== 1) throw fault$4("authorization yParity is not 0 or 1");
 				if (auth.r.length !== 32 || auth.s.length !== 32) throw fault$4("authorization r/s are not 32 bytes");
 				return {
-					signature: concat$1(signatureR, signatureS),
+					signature: concat(signatureR, signatureS),
 					authorization: {
 						yParity: auth.yParity,
 						r: auth.r,
@@ -64607,7 +64607,7 @@ zoo`.split("\n"));
 				};
 			}
 			if (signatures.length > 0) throw fault$4("unexpected authorization signatures");
-			return { signature: concat$1(signatureR, signatureS) };
+			return { signature: concat(signatureR, signatureS) };
 		}
 		if (want > data.length - sent || want > CHUNK) throw fault$4("device requested more payload than remains");
 		return finishTransaction(exchange, await call$3(exchange, {
@@ -64615,7 +64615,7 @@ zoo`.split("\n"));
 			value: { dataChunk: data.subarray(sent, sent + want) }
 		}, EthereumTxRequestOneKey), data, sent + want, expectAuthorization);
 	}
-	var concat$1 = (a, b) => {
+	var concat = (a, b) => {
 		const out = new Uint8Array(a.length + b.length);
 		out.set(a, 0);
 		out.set(b, a.length);
@@ -77331,7 +77331,7 @@ zoo`.split("\n"));
 			ecdhX: (secretKey, publicKeyX) => call$1(() => raw.ecdhX(secretKey, publicKeyX))
 		};
 	}
-	// node_modules/.bun/cborg@6.2.1/node_modules/cborg/lib/is.js
+	// node_modules/.bun/cborg@7.0.0/node_modules/cborg/lib/is.js
 	var objectTypeNames = [
 		"Object",
 		"Uint8Array",
@@ -77358,7 +77358,12 @@ zoo`.split("\n"));
 		"Float64Array",
 		"BigInt64Array",
 		"BigUint64Array",
-		"Tagged"
+		"Tagged",
+		"Number",
+		"String",
+		"Boolean",
+		"BigInt",
+		"Symbol"
 	];
 	/**
 	* @param {any} value
@@ -77386,7 +77391,7 @@ zoo`.split("\n"));
 		const objectTypeName = Object.prototype.toString.call(value).slice(8, -1);
 		if (objectTypeNames.includes(objectTypeName)) return objectTypeName;
 	}
-	// node_modules/.bun/cborg@6.2.1/node_modules/cborg/lib/token.js
+	// node_modules/.bun/cborg@7.0.0/node_modules/cborg/lib/token.js
 	var Type = class {
 		/**
 		* @param {number} major
@@ -77453,243 +77458,153 @@ zoo`.split("\n"));
 			return `Token[${this.type}].${this.value}`;
 		}
 	};
-	// node_modules/.bun/cborg@6.2.1/node_modules/cborg/lib/byte-utils.js
-	var useBuffer = globalThis.process && !globalThis.process.browser && globalThis.Buffer && typeof globalThis.Buffer.isBuffer === "function";
-	var textEncoder = new TextEncoder();
+	// node_modules/.bun/cborg@7.0.0/node_modules/cborg/lib/writer.js
 	/**
-	* @typedef {import('../interface.js').ByteView} ByteView
-	* @typedef {import('../interface.js').AllocatedByteView} AllocatedByteView
-	*/
-	/**
-	* @param {Uint8Array} buf
-	* @returns {boolean}
-	*/
-	function isBuffer(buf) {
-		return useBuffer && globalThis.Buffer.isBuffer(buf);
-	}
-	/**
-	* @param {ByteView|number[]} buf
-	* @returns {ByteView}
-	*/
-	function asU8A(buf) {
-		if (!(buf instanceof Uint8Array)) return Uint8Array.from(buf);
-		return isBuffer(buf) ? new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength) : buf;
-	}
-	var FROM_STRING_THRESHOLD_BUFFER = 24;
-	var FROM_STRING_THRESHOLD_TEXTENCODER = 200;
-	var fromString = useBuffer ? (string) => {
-		return string.length >= FROM_STRING_THRESHOLD_BUFFER ? globalThis.Buffer.from(string) : utf8ToBytes(string);
-	} : 
-	/**
-	* @param {string} string
-	*/
-	(string) => {
-		return string.length >= FROM_STRING_THRESHOLD_TEXTENCODER ? textEncoder.encode(string) : utf8ToBytes(string);
-	};
-	/**
-	* Buffer variant not fast enough for what we need
-	* @param {number[]} arr
-	* @returns {AllocatedByteView}
-	*/
-	var fromArray = (arr) => {
-		return Uint8Array.from(arr);
-	};
-	var slice = useBuffer ? (bytes, start, end) => {
-		if (isBuffer(bytes)) return new Uint8Array(bytes.subarray(start, end));
-		return bytes.slice(start, end);
-	} : 
-	/**
-	* @param {Uint8Array} bytes
-	* @param {number} start
-	* @param {number} end
-	*/
-	(bytes, start, end) => {
-		return bytes.slice(start, end);
-	};
-	var concat = useBuffer ? (chunks, length) => {
-		chunks = chunks.map((c) => c instanceof Uint8Array ? c : globalThis.Buffer.from(c));
-		return asU8A(globalThis.Buffer.concat(chunks, length));
-	} : 
-	/**
-	* @param {ByteView[]} chunks
-	* @param {number} length
-	* @returns {AllocatedByteView}
-	*/
-	(chunks, length) => {
-		const out = new Uint8Array(length);
-		let off = 0;
-		for (let b of chunks) {
-			if (off + b.length > out.length) b = b.subarray(0, out.length - off);
-			out.set(b, off);
-			off += b.length;
-		}
-		return out;
-	};
-	var alloc = useBuffer ? (size) => {
-		return globalThis.Buffer.allocUnsafe(size);
-	} : 
-	/**
-	* @param {number} size
-	* @returns {AllocatedByteView}
-	*/
-	(size) => {
-		return new Uint8Array(size);
-	};
-	/**
-	* @param {Uint8Array} b1
-	* @param {Uint8Array} b2
-	* @returns {number}
-	*/
-	function compare(b1, b2) {
-		if (isBuffer(b1) && isBuffer(b2)) return b1.compare(b2);
-		for (let i = 0; i < b1.length; i++) {
-			if (b1[i] === b2[i]) continue;
-			return b1[i] < b2[i] ? -1 : 1;
-		}
-		return 0;
-	}
-	/**
-	* @param {string} str
-	* @returns {number[]}
-	*/
-	function utf8ToBytes(str) {
-		const out = [];
-		let p = 0;
-		for (let i = 0; i < str.length; i++) {
-			let c = str.charCodeAt(i);
-			if (c < 128) out[p++] = c;
-			else if (c < 2048) {
-				out[p++] = c >> 6 | 192;
-				out[p++] = c & 63 | 128;
-			} else if ((c & 64512) === 55296 && i + 1 < str.length && (str.charCodeAt(i + 1) & 64512) === 56320) {
-				c = 65536 + ((c & 1023) << 10) + (str.charCodeAt(++i) & 1023);
-				out[p++] = c >> 18 | 240;
-				out[p++] = c >> 12 & 63 | 128;
-				out[p++] = c >> 6 & 63 | 128;
-				out[p++] = c & 63 | 128;
-			} else {
-				if (c >= 55296 && c <= 57343) c = 65533;
-				out[p++] = c >> 12 | 224;
-				out[p++] = c >> 6 & 63 | 128;
-				out[p++] = c & 63 | 128;
-			}
-		}
-		return out;
-	}
-	// node_modules/.bun/cborg@6.2.1/node_modules/cborg/lib/bl.js
-	/**
-	* Bl is a list of byte chunks, similar to https://github.com/rvagg/bl but for
-	* writing rather than reading.
-	* A Bl object accepts set() operations for individual bytes and copyTo() for
-	* inserting byte arrays. These write operations don't automatically increment
-	* the internal cursor so its "length" won't be changed. Instead, increment()
-	* must be called to extend its length to cover the inserted data.
-	* The toBytes() call will convert all internal memory to a single Uint8Array of
-	* the correct length, truncating any data that is stored but hasn't been
-	* included by an increment().
-	* get() can retrieve a single byte.
-	* All operations (except toBytes()) take an "offset" argument that will perform
-	* the write at the offset _from the current cursor_. For most operations this
-	* will be `0` to write at the current cursor position but it can be ahead of
-	* the current cursor. Negative offsets probably work but are untested.
+	* Byte writers for encoding: FlatWriter, the default, and U8Writer, which writes into a
+	* caller-provided Uint8Array.
 	*/
 	/**
 	* @typedef {import('../interface.js').ByteView} ByteView
 	* @typedef {import('../interface.js').AllocatedByteView} AllocatedByteView
 	*/
-	var defaultChunkSize = 256;
-	var Bl = class {
-		/**
-		* @param {number} [chunkSize]
-		*/
-		constructor(chunkSize = defaultChunkSize) {
-			this.chunkSize = chunkSize;
+	var FLAT_INIT = 2048;
+	var FLAT_LIMIT = 262144;
+	var FLAT_LARGE = 1024;
+	var FLAT_RETAIN = 65536;
+	/**
+	* FlatWriter is the default encode writer. It appends to one growing Uint8Array
+	* rather than a list of chunks. Large byte arrays are held by reference as
+	* separate segments and are copied once, by toBytes().
+	* toBytes() always returns a new, exact-size Uint8Array, so the result never
+	* aliases the writer, its inputs or a Node.js Buffer pool.
+	*
+	* `pushArr()` takes a `number[]` and `pushBytes()` a `Uint8Array`. Hot call
+	* sites use these directly so each stays monomorphic; `push()` dispatches for
+	* everyone else.
+	*/
+	var FlatWriter = class {
+		constructor() {
+			this.home = new Uint8Array(FLAT_INIT);
+			this.buf = this.home;
 			/** @type {number} */
-			this.cursor = 0;
+			this.pos = 0;
 			/** @type {number} */
-			this.maxCursor = -1;
-			/** @type {(ByteView|number[])[]} */
-			this.chunks = [];
-			/** @type {ByteView|number[]|null} */
-			this._initReuseChunk = null;
+			this.start = 0;
+			/** @type {Uint8Array[]} */
+			this.segs = [];
+			/** @type {number} */
+			this.segLen = 0;
 		}
 		reset() {
-			this.cursor = 0;
-			this.maxCursor = -1;
-			if (this.chunks.length) this.chunks = [];
-			if (this._initReuseChunk !== null) {
-				this.chunks.push(this._initReuseChunk);
-				this.maxCursor = this._initReuseChunk.length - 1;
+			if (this.buf.length > this.home.length && this.buf.length <= FLAT_RETAIN) this.home = this.buf;
+			this.buf = this.home;
+			this.pos = 0;
+			this.start = 0;
+			if (this.segs.length > 0) {
+				this.segs = [];
+				this.segLen = 0;
+			}
+		}
+		/**
+		* Make room for `need` more bytes.
+		* @param {number} need
+		*/
+		grow(need) {
+			const open = this.pos - this.start;
+			if (this.buf.length >= FLAT_LIMIT) {
+				if (open > 0) {
+					this.segs.push(this.buf.subarray(this.start, this.pos));
+					this.segLen += open;
+				}
+				this.buf = new Uint8Array(need > FLAT_LIMIT ? need : FLAT_LIMIT);
+				this.pos = 0;
+				this.start = 0;
+			} else {
+				let size = this.buf.length * 2;
+				while (size < open + need) size *= 2;
+				const nb = new Uint8Array(size);
+				nb.set(this.buf.subarray(this.start, this.pos));
+				this.buf = nb;
+				this.pos = open;
+				this.start = 0;
 			}
 		}
 		/**
 		* @param {number} byte
 		*/
 		pushByte(byte) {
-			let topChunk = this.chunks[this.chunks.length - 1];
-			if (this.cursor > this.maxCursor) {
-				topChunk = alloc(this.chunkSize);
-				this.chunks.push(topChunk);
-				this.maxCursor += topChunk.length;
-				if (this._initReuseChunk === null) this._initReuseChunk = topChunk;
+			if (this.pos >= this.buf.length) this.grow(1);
+			this.buf[this.pos++] = byte;
+		}
+		/**
+		* @param {number[]} arr
+		*/
+		pushArr(arr) {
+			const n = arr.length;
+			if (this.pos + n > this.buf.length) this.grow(n);
+			const b = this.buf;
+			let c = this.pos;
+			for (let i = 0; i < n; i++) b[c++] = arr[i];
+			this.pos = c;
+		}
+		/**
+		* @param {ByteView} bytes
+		*/
+		pushBytes(bytes) {
+			const n = bytes.length;
+			if (n >= FLAT_LARGE) {
+				if (this.pos > this.start) {
+					this.segs.push(this.buf.subarray(this.start, this.pos));
+					this.segLen += this.pos - this.start;
+				}
+				this.segs.push(bytes);
+				this.segLen += n;
+				this.start = this.pos;
+				return;
 			}
-			const chunkPos = topChunk.length - (this.maxCursor - this.cursor) - 1;
-			topChunk[chunkPos] = byte;
-			this.cursor++;
+			if (this.pos + n > this.buf.length) this.grow(n);
+			const b = this.buf;
+			let c = this.pos;
+			if (n < 16) for (let i = 0; i < n; i++) b[c++] = bytes[i];
+			else {
+				b.set(bytes, c);
+				c += n;
+			}
+			this.pos = c;
 		}
 		/**
 		* @param {ByteView|number[]} bytes
 		*/
 		push(bytes) {
-			let topChunk = this.chunks[this.chunks.length - 1];
-			if (this.cursor + bytes.length <= this.maxCursor + 1) {
-				const chunkPos = topChunk.length - (this.maxCursor - this.cursor) - 1;
-				topChunk.set(bytes, chunkPos);
-			} else {
-				if (topChunk) {
-					const chunkPos = topChunk.length - (this.maxCursor - this.cursor) - 1;
-					if (chunkPos < topChunk.length) {
-						this.chunks[this.chunks.length - 1] = topChunk.subarray(0, chunkPos);
-						this.maxCursor = this.cursor - 1;
-					}
-				}
-				if (bytes.length < 64 && bytes.length < this.chunkSize) {
-					topChunk = alloc(this.chunkSize);
-					this.chunks.push(topChunk);
-					this.maxCursor += topChunk.length;
-					if (this._initReuseChunk === null) this._initReuseChunk = topChunk;
-					topChunk.set(bytes, 0);
-				} else {
-					this.chunks.push(bytes);
-					this.maxCursor += bytes.length;
-				}
-			}
-			this.cursor += bytes.length;
+			if (Array.isArray(bytes)) this.pushArr(bytes);
+			else this.pushBytes(bytes);
 		}
 		/**
 		* @param {boolean} [reset]
 		* @returns {AllocatedByteView}
 		*/
 		toBytes(reset = false) {
-			let byts;
-			if (this.chunks.length === 1) {
-				const chunk = this.chunks[0];
-				if (reset && this.cursor > chunk.length / 2) {
-					byts = this.cursor === chunk.length ? chunk : chunk.subarray(0, this.cursor);
-					this._initReuseChunk = null;
-					this.chunks = [];
-				} else byts = slice(chunk, 0, this.cursor);
-			} else byts = concat(this.chunks, this.cursor);
+			let out;
+			if (this.segs.length === 0) out = new Uint8Array(this.buf.subarray(this.start, this.pos));
+			else {
+				out = new Uint8Array(this.segLen + (this.pos - this.start));
+				let off = 0;
+				for (const seg of this.segs) {
+					out.set(seg, off);
+					off += seg.length;
+				}
+				out.set(this.buf.subarray(this.start, this.pos), off);
+			}
 			if (reset) this.reset();
-			return byts;
+			return out;
 		}
 	};
 	/**
-	* U8Bl is a buffer list that writes directly to a user-provided Uint8Array.
-	* It provides the same interface as Bl but writes to a fixed destination.
+	* U8Writer writes directly to a user-provided Uint8Array. It has the same
+	* interface as FlatWriter but writes to a fixed destination and throws on overflow.
 	* @template {ArrayBufferLike} T
 	*/
-	var U8Bl = class {
+	var U8Writer = class {
 		/**
 		* @param {Uint8Array<T>} dest
 		*/
@@ -77697,8 +77612,6 @@ zoo`.split("\n"));
 			this.dest = dest;
 			/** @type {number} */
 			this.cursor = 0;
-			/** @type {Array<Uint8Array<T>>} */
-			this.chunks = [dest];
 		}
 		reset() {
 			this.cursor = 0;
@@ -77719,6 +77632,23 @@ zoo`.split("\n"));
 			this.cursor += bytes.length;
 		}
 		/**
+		* @param {number[]} bytes
+		*/
+		pushArr(bytes) {
+			const n = bytes.length;
+			if (this.cursor + n > this.dest.length) throw new Error("write out of bounds, destination buffer is too small");
+			const dest = this.dest;
+			let c = this.cursor;
+			for (let i = 0; i < n; i++) dest[c++] = bytes[i];
+			this.cursor = c;
+		}
+		/**
+		* @param {ByteView} bytes
+		*/
+		pushBytes(bytes) {
+			this.push(bytes);
+		}
+		/**
 		* @param {boolean} [reset]
 		* @returns {Uint8Array<T>}
 		*/
@@ -77728,7 +77658,7 @@ zoo`.split("\n"));
 			return byts;
 		}
 	};
-	// node_modules/.bun/cborg@6.2.1/node_modules/cborg/lib/common.js
+	// node_modules/.bun/cborg@7.0.0/node_modules/cborg/lib/common.js
 	var decodeErrPrefix = "CBOR decode error:";
 	var encodeErrPrefix = "CBOR encode error:";
 	var uintMinorPrefixBytes = [];
@@ -77745,7 +77675,7 @@ zoo`.split("\n"));
 	function assertEnoughData(data, pos, need) {
 		if (data.length - pos < need) throw new Error(`${decodeErrPrefix} not enough data for type`);
 	}
-	// node_modules/.bun/cborg@6.2.1/node_modules/cborg/lib/0uint.js
+	// node_modules/.bun/cborg@7.0.0/node_modules/cborg/lib/0uint.js
 	var uintBoundaries = [
 		24,
 		256,
@@ -77867,17 +77797,17 @@ zoo`.split("\n"));
 			writer.pushByte(major | nuint);
 		} else if (uint < uintBoundaries[1]) {
 			const nuint = Number(uint);
-			writer.push([major | 24, nuint]);
+			writer.pushArr([major | 24, nuint]);
 		} else if (uint < uintBoundaries[2]) {
 			const nuint = Number(uint);
-			writer.push([
+			writer.pushArr([
 				major | 25,
 				nuint >>> 8,
 				nuint & 255
 			]);
 		} else if (uint < uintBoundaries[3]) {
 			const nuint = Number(uint);
-			writer.push([
+			writer.pushArr([
 				major | 26,
 				nuint >>> 24 & 255,
 				nuint >>> 16 & 255,
@@ -77913,8 +77843,8 @@ zoo`.split("\n"));
 				set[2] = hi & 255;
 				hi = hi >> 8;
 				set[1] = hi & 255;
-				writer.push(set);
-			} else throw new Error(`${decodeErrPrefix} encountered BigInt larger than allowable range`);
+				writer.pushArr(set);
+			} else throw new Error(`${encodeErrPrefix} encountered BigInt larger than allowable range`);
 		}
 	}
 	/**
@@ -77933,6 +77863,7 @@ zoo`.split("\n"));
 		if (uint < uintBoundaries[1]) return 2;
 		if (uint < uintBoundaries[2]) return 3;
 		if (uint < uintBoundaries[3]) return 5;
+		if (uint >= uintBoundaries[4]) throw new Error(`${encodeErrPrefix} encountered BigInt larger than allowable range`);
 		return 9;
 	};
 	/**
@@ -77943,7 +77874,7 @@ zoo`.split("\n"));
 	encodeUint.compareTokens = function compareTokens(tok1, tok2) {
 		return tok1.value < tok2.value ? -1 : tok1.value > tok2.value ? 1 : 0;
 	};
-	// node_modules/.bun/cborg@6.2.1/node_modules/cborg/lib/1negint.js
+	// node_modules/.bun/cborg@7.0.0/node_modules/cborg/lib/1negint.js
 	/**
 	* @typedef {import('../interface.js').ByteWriter} ByteWriter
 	* @typedef {import('../interface.js').DecodeOptions} DecodeOptions
@@ -78016,6 +77947,7 @@ zoo`.split("\n"));
 		if (unsigned < uintBoundaries[1]) return 2;
 		if (unsigned < uintBoundaries[2]) return 3;
 		if (unsigned < uintBoundaries[3]) return 5;
+		if (unsigned >= uintBoundaries[4]) throw new Error(`${encodeErrPrefix} encountered BigInt larger than allowable range`);
 		return 9;
 	};
 	/**
@@ -78026,7 +77958,89 @@ zoo`.split("\n"));
 	encodeNegint.compareTokens = function compareTokens(tok1, tok2) {
 		return tok1.value < tok2.value ? 1 : tok1.value > tok2.value ? -1 : 0;
 	};
-	// node_modules/.bun/cborg@6.2.1/node_modules/cborg/lib/2bytes.js
+	// node_modules/.bun/cborg@7.0.0/node_modules/cborg/lib/byte-utils.js
+	var useBuffer = globalThis.process && !globalThis.process.browser && globalThis.Buffer && typeof globalThis.Buffer.isBuffer === "function";
+	var textEncoder = new TextEncoder();
+	/**
+	* @typedef {import('../interface.js').ByteView} ByteView
+	* @typedef {import('../interface.js').AllocatedByteView} AllocatedByteView
+	*/
+	/**
+	* @param {Uint8Array} buf
+	* @returns {boolean}
+	*/
+	function isBuffer(buf) {
+		return useBuffer && globalThis.Buffer.isBuffer(buf);
+	}
+	/**
+	* @param {ByteView|number[]} buf
+	* @returns {ByteView}
+	*/
+	function asU8A(buf) {
+		if (!(buf instanceof Uint8Array)) return Uint8Array.from(buf);
+		return isBuffer(buf) ? new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength) : buf;
+	}
+	var FROM_STRING_THRESHOLD_BUFFER = 24;
+	var FROM_STRING_THRESHOLD_TEXTENCODER = 200;
+	var fromString = useBuffer ? (string) => {
+		return string.length >= FROM_STRING_THRESHOLD_BUFFER ? globalThis.Buffer.from(string) : utf8ToBytes(string);
+	} : 
+	/**
+	* @param {string} string
+	*/
+	(string) => {
+		return string.length >= FROM_STRING_THRESHOLD_TEXTENCODER ? textEncoder.encode(string) : utf8ToBytes(string);
+	};
+	/**
+	* Buffer variant not fast enough for what we need
+	* @param {number[]} arr
+	* @returns {AllocatedByteView}
+	*/
+	var fromArray = (arr) => {
+		return Uint8Array.from(arr);
+	};
+	/**
+	* @param {Uint8Array} b1
+	* @param {Uint8Array} b2
+	* @returns {number}
+	*/
+	function compare(b1, b2) {
+		if (isBuffer(b1) && isBuffer(b2)) return b1.compare(b2);
+		for (let i = 0; i < b1.length; i++) {
+			if (b1[i] === b2[i]) continue;
+			return b1[i] < b2[i] ? -1 : 1;
+		}
+		return 0;
+	}
+	/**
+	* @param {string} str
+	* @returns {number[]}
+	*/
+	function utf8ToBytes(str) {
+		const out = [];
+		let p = 0;
+		for (let i = 0; i < str.length; i++) {
+			let c = str.charCodeAt(i);
+			if (c < 128) out[p++] = c;
+			else if (c < 2048) {
+				out[p++] = c >> 6 | 192;
+				out[p++] = c & 63 | 128;
+			} else if ((c & 64512) === 55296 && i + 1 < str.length && (str.charCodeAt(i + 1) & 64512) === 56320) {
+				c = 65536 + ((c & 1023) << 10) + (str.charCodeAt(++i) & 1023);
+				out[p++] = c >> 18 | 240;
+				out[p++] = c >> 12 & 63 | 128;
+				out[p++] = c >> 6 & 63 | 128;
+				out[p++] = c & 63 | 128;
+			} else {
+				if (c >= 55296 && c <= 57343) c = 65533;
+				out[p++] = c >> 12 | 224;
+				out[p++] = c >> 6 & 63 | 128;
+				out[p++] = c & 63 | 128;
+			}
+		}
+		return out;
+	}
+	// node_modules/.bun/cborg@7.0.0/node_modules/cborg/lib/2bytes.js
 	/**
 	* @typedef {import('../interface.js').ByteWriter} ByteWriter
 	* @typedef {import('../interface.js').DecodeOptions} DecodeOptions
@@ -78138,7 +78152,7 @@ zoo`.split("\n"));
 	function compareBytes(b1, b2) {
 		return b1.length < b2.length ? -1 : b1.length > b2.length ? 1 : compare(b1, b2);
 	}
-	// node_modules/.bun/cborg@6.2.1/node_modules/cborg/lib/3string.js
+	// node_modules/.bun/cborg@7.0.0/node_modules/cborg/lib/3string.js
 	var textDecoder = new TextDecoder("utf-8", { ignoreBOM: true });
 	var fatalDecoder = new TextDecoder("utf-8", {
 		ignoreBOM: true,
@@ -78163,12 +78177,12 @@ zoo`.split("\n"));
 			let str = "";
 			for (let i = start; i < end; i++) {
 				const c = bytes[i];
-				if (c & 128) return options.strictUtf8 === true ? decodeStrict(bytes, start, end) : textDecoder.decode(bytes.subarray(start, end));
+				if (c & 128) return options.rejectInvalidUtf8 === true ? decodeStrict(bytes, start, end) : textDecoder.decode(bytes.subarray(start, end));
 				str += String.fromCharCode(c);
 			}
 			return str;
 		}
-		return options.strictUtf8 === true ? decodeStrict(bytes, start, end) : textDecoder.decode(bytes.subarray(start, end));
+		return options.rejectInvalidUtf8 === true ? decodeStrict(bytes, start, end) : textDecoder.decode(bytes.subarray(start, end));
 	}
 	/**
 	* Strict decode of text that is non-ASCII or long. Throws a decode error on
@@ -78253,7 +78267,7 @@ zoo`.split("\n"));
 		return toToken$2(data, pos, 9, l, options);
 	}
 	var encodeString = encodeBytes;
-	// node_modules/.bun/cborg@6.2.1/node_modules/cborg/lib/4array.js
+	// node_modules/.bun/cborg@7.0.0/node_modules/cborg/lib/4array.js
 	/**
 	* @typedef {import('../interface.js').ByteWriter} ByteWriter
 	* @typedef {import('../interface.js').DecodeOptions} DecodeOptions
@@ -78346,7 +78360,7 @@ zoo`.split("\n"));
 	encodeArray.encodedSize = function encodedSize(token) {
 		return encodeUintValue.encodedSize(token.value);
 	};
-	// node_modules/.bun/cborg@6.2.1/node_modules/cborg/lib/5map.js
+	// node_modules/.bun/cborg@7.0.0/node_modules/cborg/lib/5map.js
 	/**
 	* @typedef {import('../interface.js').ByteWriter} ByteWriter
 	* @typedef {import('../interface.js').DecodeOptions} DecodeOptions
@@ -78439,7 +78453,7 @@ zoo`.split("\n"));
 	encodeMap.encodedSize = function encodedSize(token) {
 		return encodeUintValue.encodedSize(token.value);
 	};
-	// node_modules/.bun/cborg@6.2.1/node_modules/cborg/lib/6tag.js
+	// node_modules/.bun/cborg@7.0.0/node_modules/cborg/lib/6tag.js
 	/**
 	* @typedef {import('../interface.js').ByteWriter} ByteWriter
 	* @typedef {import('../interface.js').DecodeOptions} DecodeOptions
@@ -78585,8 +78599,9 @@ zoo`.split("\n"));
 		if (float === false) writer.pushByte(Type.float.majorEncoded | 20);
 		else if (float === true) writer.pushByte(Type.float.majorEncoded | 21);
 		else if (float === null) writer.pushByte(Type.float.majorEncoded | 22);
-		else if (float === void 0) writer.pushByte(Type.float.majorEncoded | 23);
-		else {
+		else if (float === void 0) {
+			if (!Type.equals(token.type, Type.break)) writer.pushByte(Type.float.majorEncoded | 23);
+		} else {
 			let decoded;
 			let success = false;
 			if (!options || options.float64 !== true) {
@@ -78594,14 +78609,14 @@ zoo`.split("\n"));
 				decoded = readFloat16(ui8a, 1);
 				if (float === decoded || Number.isNaN(float)) {
 					ui8a[0] = 249;
-					writer.push(ui8a.slice(0, 3));
+					writer.pushBytes(ui8a.slice(0, 3));
 					success = true;
 				} else {
 					encodeFloat32(float);
 					decoded = readFloat32(ui8a, 1);
 					if (float === decoded) {
 						ui8a[0] = 250;
-						writer.push(ui8a.slice(0, 5));
+						writer.pushBytes(ui8a.slice(0, 5));
 						success = true;
 					}
 				}
@@ -78610,7 +78625,7 @@ zoo`.split("\n"));
 				encodeFloat64(float);
 				decoded = readFloat64(ui8a, 1);
 				ui8a[0] = 251;
-				writer.push(ui8a.slice(0, 9));
+				writer.pushBytes(ui8a.slice(0, 9));
 			}
 		}
 	}
@@ -78621,7 +78636,8 @@ zoo`.split("\n"));
 	*/
 	encodeFloat.encodedSize = function encodedSize(token, options) {
 		const float = token.value;
-		if (float === false || float === true || float === null || float === void 0) return 1;
+		if (float === void 0) return Type.equals(token.type, Type.break) ? 0 : 1;
+		if (float === false || float === true || float === null) return 1;
 		if (!options || options.float64 !== true) {
 			encodeFloat16(float);
 			let decoded = readFloat16(ui8a, 1);
@@ -78652,7 +78668,7 @@ zoo`.split("\n"));
 			else {
 				const logicalExponent = exponent - 127;
 				if (logicalExponent < -24) dataView.setUint16(0, 0);
-				else if (logicalExponent < -14) dataView.setUint16(0, (valu32 & 2147483648) >> 16 | 1 << 24 + logicalExponent, false);
+				else if (logicalExponent < -14) dataView.setUint16(0, (valu32 & 2147483648) >> 16 | (8388608 | mantissa) >> -1 - logicalExponent, false);
 				else dataView.setUint16(0, (valu32 & 2147483648) >> 16 | logicalExponent + 15 << 10 | mantissa >> 13, false);
 			}
 		}
@@ -78780,7 +78796,7 @@ zoo`.split("\n"));
 		if (b1.length !== b2.length) return b1.length < b2.length ? -1 : 1;
 		return compare(b1, b2);
 	};
-	// node_modules/.bun/cborg@6.2.1/node_modules/cborg/lib/jump.js
+	// node_modules/.bun/cborg@7.0.0/node_modules/cborg/lib/jump.js
 	/**
 	* @typedef {import('../interface.js').DecodeOptions} DecodeOptions
 	* @typedef {import('../interface.js').AllocatedByteView} AllocatedByteView
@@ -78918,7 +78934,7 @@ zoo`.split("\n"));
 			case Type.negint: if (token.value >= -24) return fromArray([31 - Number(token.value)]);
 		}
 	}
-	// node_modules/.bun/cborg@6.2.1/node_modules/cborg/lib/encode.js
+	// node_modules/.bun/cborg@7.0.0/node_modules/cborg/lib/encode.js
 	/**
 	* @typedef {import('../interface.js').EncodeOptions} EncodeOptions
 	* @typedef {import('../interface.js').OptionalTypeEncoder} OptionalTypeEncoder
@@ -78955,7 +78971,7 @@ zoo`.split("\n"));
 		return encoders;
 	}
 	var cborEncoders$1 = makeCborEncoders();
-	var defaultWriter = new Bl();
+	var defaultWriter = new FlatWriter();
 	var defaultWriterBusy = false;
 	/** @implements {Reference} */
 	var Ref = class Ref {
@@ -79168,6 +79184,31 @@ zoo`.split("\n"));
 		}
 	};
 	typeEncoders.Map = typeEncoders.Object;
+	/**
+	* Build an encoder for a boxed primitive (`new Number(1)`, `Object(1n)`)
+	* that encodes the wrapped primitive through `objectToTokens()`, so any
+	* registered primitive `typeEncoders` apply. The intrinsic `valueOf` reads the
+	* internal slot, which also works across realms and throws for an object that
+	* only claims the tag through `Symbol.toStringTag`.
+	*
+	* @param {(this: any) => any} valueOf
+	* @returns {StrictTypeEncoder}
+	*/
+	function boxedEncoder(valueOf) {
+		return (obj, typ, options, refStack) => {
+			let primitive;
+			try {
+				primitive = valueOf.call(obj);
+			} catch (_unused) {
+				throw new Error(`${encodeErrPrefix} unsupported type: ${typ} (object only claims the tag via Symbol.toStringTag)`);
+			}
+			return objectToTokens(primitive, options, refStack);
+		};
+	}
+	typeEncoders.Number = boxedEncoder(Number.prototype.valueOf);
+	typeEncoders.String = boxedEncoder(String.prototype.valueOf);
+	typeEncoders.Boolean = boxedEncoder(Boolean.prototype.valueOf);
+	typeEncoders.BigInt = boxedEncoder(BigInt.prototype.valueOf);
 	typeEncoders.Buffer = typeEncoders.Uint8Array;
 	for (const typ of "Uint8Clamped Uint16 Uint32 Int8 Int16 Int32 BigUint64 BigInt64 Float32 Float64".split(" ")) typeEncoders[`${typ}Array`] = typeEncoders.DataView;
 	/**
@@ -79195,6 +79236,7 @@ zoo`.split("\n"));
 		const mapSorter = options.mapSorter;
 		if (mapSorter) entries.sort((e1, e2) => mapSorter(e1, e2, options));
 	}
+	var warnedComplexKeys = false;
 	/**
 	* @param {(Token|Token[])[]} e1
 	* @param {(Token|Token[])[]} e2
@@ -79205,8 +79247,15 @@ zoo`.split("\n"));
 		const keyToken1 = Array.isArray(e1[0]) ? e1[0][0] : e1[0];
 		const keyToken2 = Array.isArray(e2[0]) ? e2[0][0] : e2[0];
 		if (keyToken1.type.major !== keyToken2.type.major) return keyToken1.type.compare(keyToken2.type);
-		const tcmp = cborEncoders$1[keyToken1.type.major].compareTokens(keyToken1, keyToken2, options);
-		if (tcmp === 0) console.warn("WARNING: complex key types used, CBOR key sorting guarantees are gone");
+		const major = keyToken1.type.major;
+		const tcmp = cborEncoders$1[major].compareTokens(keyToken1, keyToken2, options);
+		if (tcmp === 0) {
+			if (major <= Type.string.major) throw new Error(`${encodeErrPrefix} duplicate map key`);
+			if (!warnedComplexKeys) {
+				warnedComplexKeys = true;
+				console.warn("WARNING: complex key types used, CBOR key sorting guarantees are gone");
+			}
+		}
 		return tcmp;
 	}
 	/**
@@ -79222,7 +79271,9 @@ zoo`.split("\n"));
 			const t2 = e2[0];
 			if (!t1._keyBytes) t1._keyBytes = encodeRfc8949(t1.value);
 			if (!t2._keyBytes) t2._keyBytes = encodeRfc8949(t2.value);
-			return compare(t1._keyBytes, t2._keyBytes);
+			const cmp = compare(t1._keyBytes, t2._keyBytes);
+			if (cmp === 0) throw new Error(`${encodeErrPrefix} duplicate map key`);
+			return cmp;
 		}
 		throw new Error("rfc8949MapSorter: complex key types are not supported yet");
 	}
@@ -79275,6 +79326,108 @@ zoo`.split("\n"));
 		return options.addBreakTokens !== true;
 	}
 	/**
+	* Length-first then code unit order. For ASCII this equals the byte order of
+	* the default map sorter.
+	* @param {string} a
+	* @param {string} b
+	* @returns {number}
+	*/
+	function asciiKeyCompare(a, b) {
+		return a.length - b.length || (a < b ? -1 : a > b ? 1 : 0);
+	}
+	/**
+	* @param {[string, any]} a
+	* @param {[string, any]} b
+	* @returns {number}
+	*/
+	function asciiEntryCompare(a, b) {
+		return asciiKeyCompare(a[0], b[0]);
+	}
+	var ASCII_KEY_MAX = 256;
+	var ASCII_INSERTION_MAX = 16;
+	/**
+	* Write one key and its value to a map whose header is already written.
+	* @param {ByteWriter} writer
+	* @param {string} key
+	* @param {any} value
+	* @param {EncodeOptions} options
+	* @param {Reference|undefined} refStack
+	*/
+	function directEncodeAsciiEntry(writer, key, value, options, refStack) {
+		const bytes = fromString(key);
+		directEncodeUintValue(writer, MAJOR_STRING, bytes.length);
+		if (Array.isArray(bytes)) writer.pushArr(bytes);
+		else writer.pushBytes(bytes);
+		directEncode(writer, value, options, refStack);
+	}
+	/**
+	* Encode a plain object whose keys are all short ASCII without creating key
+	* tokens. Returns false, having read no property values, if any key does not
+	* qualify, leaving the caller to take the general path.
+	* @param {ByteWriter} writer
+	* @param {any} data
+	* @param {string[]} keys own enumerable keys of `data`
+	* @param {EncodeOptions} options
+	* @param {Reference|undefined} refStack
+	* @returns {boolean}
+	*/
+	function directEncodeAsciiObject(writer, data, keys, options, refStack) {
+		const n = keys.length;
+		for (let i = 0; i < n; i++) {
+			const key = keys[i];
+			if (key.length > ASCII_KEY_MAX) return false;
+			for (let j = 0; j < key.length; j++) if (key.charCodeAt(j) > 127) return false;
+		}
+		if (n === 0) {
+			writer.pushByte(MAJOR_MAP);
+			return true;
+		}
+		refStack = Ref.createCheck(refStack, data);
+		const skipUndefined = options.ignoreUndefinedProperties;
+		let length = 0;
+		if (n <= ASCII_INSERTION_MAX) {
+			const ks = new Array(n);
+			const vs = new Array(n);
+			for (let i = 0; i < n; i++) {
+				const key = keys[i];
+				const value = data[key];
+				if (skipUndefined && value === void 0) continue;
+				let j = length++;
+				while (j > 0 && asciiKeyCompare(ks[j - 1], key) > 0) {
+					ks[j] = ks[j - 1];
+					vs[j] = vs[j - 1];
+					j--;
+				}
+				ks[j] = key;
+				vs[j] = value;
+			}
+			if (length === 0) {
+				writer.pushByte(MAJOR_MAP);
+				return true;
+			}
+			directEncodeUintValue(writer, MAJOR_MAP, length);
+			for (let i = 0; i < length; i++) directEncodeAsciiEntry(writer, ks[i], vs[i], options, refStack);
+		} else {
+			/** @type {[string, any][]} */
+			const entries = [];
+			for (let i = 0; i < n; i++) {
+				const key = keys[i];
+				const value = data[key];
+				if (skipUndefined && value === void 0) continue;
+				entries.push([key, value]);
+			}
+			entries.sort(asciiEntryCompare);
+			length = entries.length;
+			if (length === 0) {
+				writer.pushByte(MAJOR_MAP);
+				return true;
+			}
+			directEncodeUintValue(writer, MAJOR_MAP, length);
+			for (let i = 0; i < length; i++) directEncodeAsciiEntry(writer, entries[i][0], entries[i][1], options, refStack);
+		}
+		return true;
+	}
+	/**
 	* Encode a map through the default deterministic sorter while keeping values
 	* on the direct path. Only keys need tokens for comparison.
 	* @param {ByteWriter} writer
@@ -79282,10 +79435,11 @@ zoo`.split("\n"));
 	* @param {string} typ
 	* @param {EncodeOptions} options
 	* @param {Reference|undefined} refStack
+	* @param {string[]} [objectKeys] keys already read from a plain object
 	*/
-	function directEncodeMap(writer, data, typ, options, refStack) {
+	function directEncodeMap(writer, data, typ, options, refStack, objectKeys) {
 		const isMap = typ === "Map";
-		const keys = isMap ? data.keys() : Object.keys(data);
+		const keys = isMap ? data.keys() : objectKeys || Object.keys(data);
 		const maxLength = isMap ? data.size : keys.length;
 		if (!maxLength) {
 			writer.pushByte(MAJOR_MAP);
@@ -79352,12 +79506,13 @@ zoo`.split("\n"));
 			case "string": {
 				const bytes = fromString(data);
 				directEncodeUintValue(writer, MAJOR_STRING, bytes.length);
-				writer.push(bytes);
+				if (Array.isArray(bytes)) writer.pushArr(bytes);
+				else writer.pushBytes(bytes);
 				return;
 			}
 			case "Uint8Array":
 				directEncodeUintValue(writer, MAJOR_BYTES, data.length);
-				writer.push(data);
+				writer.pushBytes(data);
 				return;
 			case "Array":
 				if (!data.length) {
@@ -79370,8 +79525,11 @@ zoo`.split("\n"));
 				return;
 			case "Object":
 			case "Map":
-				if (options.mapSorter === mapSorter) directEncodeMap(writer, data, typ, options, refStack);
-				else tokensToEncoded(writer, typeEncoders.Object(data, typ, options, refStack), cborEncoders$1, options);
+				if (options.mapSorter === mapSorter) {
+					const keys = typ === "Object" ? Object.keys(data) : void 0;
+					if (keys !== void 0 && !(options.typeEncoders && options.typeEncoders.string) && directEncodeAsciiObject(writer, data, keys, options, refStack)) return;
+					directEncodeMap(writer, data, typ, options, refStack, keys);
+				} else tokensToEncoded(writer, typeEncoders.Object(data, typ, options, refStack), cborEncoders$1, options);
 				return;
 			default: {
 				const typeEncoder = typeEncoders[typ];
@@ -79404,14 +79562,14 @@ zoo`.split("\n"));
 	* @returns {ByteView}
 	*/
 	function encodeCustom(data, encoders, options, destination) {
-		const hasDest = destination instanceof Uint8Array;
-		let writeTo = hasDest ? new U8Bl(destination) : defaultWriterBusy ? new Bl() : defaultWriter;
+		const hasDest = destination !== void 0;
 		const tokens = objectToTokens(data, options);
 		if (!Array.isArray(tokens) && options.quickEncodeToken) {
 			const quickBytes = options.quickEncodeToken(tokens);
 			if (quickBytes) {
 				if (hasDest) {
-					writeTo.push(quickBytes);
+					const writeTo = new U8Writer(destination);
+					writeTo.pushBytes(quickBytes);
 					return writeTo.toBytes();
 				}
 				return quickBytes;
@@ -79419,12 +79577,19 @@ zoo`.split("\n"));
 			const encoder = encoders[tokens.type.major];
 			if (encoder.encodedSize) {
 				const size = encoder.encodedSize(tokens, options);
-				if (!hasDest) writeTo = new Bl(size);
-				encoder(writeTo, tokens, options);
-				if (writeTo.chunks.length !== 1) throw new Error(`Unexpected error: pre-calculated length for ${tokens} was wrong`);
-				return hasDest ? writeTo.toBytes() : asU8A(writeTo.chunks[0]);
+				if (hasDest) {
+					const writeTo = new U8Writer(destination);
+					encoder(writeTo, tokens, options);
+					return writeTo.toBytes();
+				}
+				const out = new Uint8Array(size);
+				const sized = new U8Writer(out);
+				encoder(sized, tokens, options);
+				if (sized.cursor !== size) throw new Error(`Unexpected error: pre-calculated length for ${tokens} was wrong`);
+				return out;
 			}
 		}
+		const writeTo = hasDest ? new U8Writer(destination) : defaultWriterBusy ? new FlatWriter() : defaultWriter;
 		writeTo.reset();
 		tokensToEncoded(writeTo, tokens, encoders, options);
 		return writeTo.toBytes(true);
@@ -79437,15 +79602,16 @@ zoo`.split("\n"));
 	* @returns {{ written: number }}
 	*/
 	function encodeInto(data, destination, options) {
+		if (!(destination instanceof Uint8Array) && is(destination) !== "Uint8Array") throw new TypeError(`${encodeErrPrefix} destination must be a Uint8Array`);
 		options = Object.assign({}, defaultEncodeOptions$1, options);
 		if (canDirectEncode(options)) {
-			const writer = new U8Bl(destination);
+			const writer = new U8Writer(destination);
 			directEncode(writer, data, options, void 0);
 			return { written: writer.toBytes().length };
 		}
 		return { written: encodeCustom(data, cborEncoders$1, options, destination).length };
 	}
-	// node_modules/.bun/cborg@6.2.1/node_modules/cborg/lib/decode.js
+	// node_modules/.bun/cborg@7.0.0/node_modules/cborg/lib/decode.js
 	/**
 	* @typedef {import('./token.js').Token} Token
 	* @typedef {import('../interface.js').DecodeOptions} DecodeOptions
@@ -79559,6 +79725,7 @@ zoo`.split("\n"));
 	* @returns {Generator<[any, any], void, unknown>}
 	*/
 	function* tokenToMapEntries(token, tokeniser, options) {
+		const seen = token.value > 1 && options.rejectDuplicateMapKeys === true ? /* @__PURE__ */ new Set() : void 0;
 		for (let i = 0; i < token.value; i++) {
 			const key = tokensToObject(tokeniser, options);
 			if (key === BREAK) {
@@ -79566,6 +79733,7 @@ zoo`.split("\n"));
 				throw new Error(`${decodeErrPrefix} got unexpected break to lengthed map`);
 			}
 			if (key === DONE) throw new Error(`${decodeErrPrefix} found map but not enough entries (got ${i} [no key], expected ${token.value})`);
+			if (seen && seen.add(key).size !== i + 1) throw new Error(`${decodeErrPrefix} found repeat map key`);
 			const value = tokensToObject(tokeniser, options);
 			if (value === DONE) throw new Error(`${decodeErrPrefix} found map but not enough entries (got ${i} [no value], expected ${token.value})`);
 			if (value === BREAK) throw new Error(`${decodeErrPrefix} got unexpected break to map value`);
@@ -80064,7 +80232,7 @@ zoo`.split("\n"));
 		return image;
 	}
 	/** The idle-timeout choices a host may request; the worker maps them to milliseconds. */
-	// node_modules/.bun/cborg@6.2.1/node_modules/cborg/lib/length.js
+	// node_modules/.bun/cborg@7.0.0/node_modules/cborg/lib/length.js
 	/**
 	* @typedef {import('../interface.js').EncodeOptions} EncodeOptions
 	* @typedef {import('../interface.js').TokenTypeEncoder} TokenTypeEncoder
