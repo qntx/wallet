@@ -65,7 +65,7 @@
     "micro-key-producer": "0.10.2",
     "tronweb": "6.5.2",
     "typescript": "7.0.2",
-    "viem": "2.58.6",
+    "viem": "2.58.7",
     "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001",
     "vite-plus": "1.8.0",
     "yaml": "2.9.1"
