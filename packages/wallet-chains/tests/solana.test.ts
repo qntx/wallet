@@ -6,6 +6,7 @@ import { resolve } from "node:path";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { hmac } from "@noble/hashes/hmac.js";
 import { sha256, sha512 } from "@noble/hashes/sha2.js";
+import { base58 } from "@scure/base";
 import { mnemonicToSeedSync } from "@scure/bip39";
 import {
   getSetComputeUnitLimitInstruction,
@@ -250,6 +251,10 @@ describe("derivation + addresses", () => {
   it("validates base58 addresses", () => {
     expect(isSolanaAddress(FEE_PAYER)).toBe(true);
     expect(isSolanaAddress("0x1234")).toBe(false);
+    // Base58 of the right length that decodes to 31 and to 33 bytes.
+    expect(isSolanaAddress(base58.encode(new Uint8Array(31).fill(0xff)))).toBe(false);
+    expect(isSolanaAddress(base58.encode(new Uint8Array(33).fill(1)))).toBe(false);
+    expect(isSolanaAddress(base58.encode(new Uint8Array(32).fill(0xff)))).toBe(true);
   });
 });
 

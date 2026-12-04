@@ -1,4 +1,4 @@
-import { getAddressDecoder } from "@solana/addresses";
+import { getAddressDecoder, isAddress } from "@solana/addresses";
 
 import { ChainError } from "../index.ts";
 
@@ -40,9 +40,8 @@ export const SOLANA_NETWORKS: ReadonlyArray<string> = Object.freeze([
   "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1",
 ] as const);
 
-const BASE58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
-
-export const isSolanaAddress = (value: string): boolean => BASE58.test(value);
+/** True when `value` is base58 that decodes to exactly 32 bytes. */
+export const isSolanaAddress = (value: string): boolean => isAddress(value);
 
 const decoder = getAddressDecoder();
 
