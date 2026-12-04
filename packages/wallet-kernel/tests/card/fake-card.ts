@@ -140,6 +140,8 @@ export type FakeKnobs = {
   badPublicKey?: boolean;
   /** CHANGE answers 9000 but writes nothing. */
   changeNoop?: boolean;
+  /** ERASE answers `9000` without erasing. */
+  eraseNoop?: boolean;
   /** OPEN returns this certificate instead of the personalised one. */
   certForOpen?: (open: number) => Uint8Array;
   /** The n-th and later VERIFY commands fail with `63C` + this remaining count. */
@@ -478,6 +480,11 @@ export function createFakeCard(opts?: {
         if (data.length !== 32) {
           return sw(0x6700);
         }
+        if (verified) {
+          // The applet's threat model (T-F6) relies on the host never sending VERIFY or WAIT in
+          // an already verified session; the fake faults so any op that does fails its test.
+          return sw(0x6f00);
+        }
         verifyCount += 1;
         if (knobs.verifyFailFrom !== undefined && verifyCount >= knobs.verifyFailFrom) {
           state.fails += 1;
@@ -550,6 +557,9 @@ export function createFakeCard(opts?: {
         if (!verified) {
           return sw(0x6982);
         }
+        if (knobs.eraseNoop === true) {
+          return sw(0x9000);
+        }
         if (!write()) {
           return new Uint8Array(0);
         }
@@ -566,6 +576,9 @@ export function createFakeCard(opts?: {
         }
         if (data.length > 0) {
           return sw(0x6700);
+        }
+        if (verified) {
+          return sw(0x6f00); // T-F6: see VERIFY
         }
         waited += 1;
         return sw(0x9000);

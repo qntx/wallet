@@ -15,8 +15,8 @@ const edTask = (bytes: number): Ed25519Task => ({
 describe("card signing prices", () => {
   it("prices an ed25519 task as begin + (chunks − 1)·update + finish", () => {
     expect(taskPrice(edTask(0))).toBe(priceOf("ed25519-begin") + priceOf("ed25519-finish"));
-    expect(taskPrice(edTask(172))).toBe(612 + 679);
-    expect(taskPrice(edTask(173))).toBe(612 + 63 + 679);
-    expect(taskPrice(edTask(409))).toBe(612 + 2 * 63 + 679);
+    expect(taskPrice(edTask(172))).toBe(592 + 693);
+    expect(taskPrice(edTask(173))).toBe(592 + 64 + 693);
+    expect(taskPrice(edTask(409))).toBe(592 + 2 * 64 + 693);
   });
 });

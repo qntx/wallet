@@ -899,7 +899,7 @@ describe.skipIf(SIM_LAUNCHER === undefined)("multi-card operations (simulator)",
     const cleanSessionsAt = clean.reader.sessionLengths.length;
     await createSet(clean, cleanCards);
     const cleanSessions = clean.reader.sessionLengths.slice(cleanSessionsAt);
-    expect(cleanSessions).toStrictEqual([4, 28, 25, 7, 9]);
+    expect(cleanSessions).toStrictEqual([4, 31, 25, 9]);
 
     /**
      * EXPORT is unreachable by the create sweep — CREATE's eleven writes always burn the lower k

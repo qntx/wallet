@@ -41028,26 +41028,26 @@ zoo`.split("\n"));
 	var PLAN_MS = 18e3;
 	/** Conservative per-command milliseconds: ⌈protocol.md §16.6 max⌉. */
 	var PRICE = {
-		status: 49,
-		create: 305,
-		verify: 232,
-		change: 182,
-		erase: 65,
-		wait: 986,
-		"public-key": 738,
-		"sign-ecdsa": 932,
-		"sign-bip340": 1327,
-		"ed25519-begin": 612,
-		"ed25519-update": 63,
-		"ed25519-finish": 679,
-		offer: 233,
-		"export-head": 1137,
-		"export-payload": 114,
-		"import-head": 1173,
-		"import-payload": 349
+		status: 50,
+		create: 314,
+		verify: 235,
+		change: 181,
+		erase: 71,
+		wait: 987,
+		"public-key": 655,
+		"sign-ecdsa": 842,
+		"sign-bip340": 1269,
+		"ed25519-begin": 592,
+		"ed25519-update": 64,
+		"ed25519-finish": 693,
+		offer: 234,
+		"export-head": 1144,
+		"export-payload": 115,
+		"import-head": 1209,
+		"import-payload": 355
 	};
 	/** SELECT + OPEN + STATUS + VERIFY — a verified session before its first command. */
-	var PRICE_VERIFIED = 485 + PRICE.status + PRICE.verify;
+	var PRICE_VERIFIED = 489 + PRICE.status + PRICE.verify;
 	/** Estimated milliseconds one command costs the card-side budget. */
 	var priceOf = (command) => PRICE[command];
 	// packages/wallet-kernel/src/modules/card/protocol/bytes.ts
@@ -46871,9 +46871,9 @@ zoo`.split("\n"));
 		if (value.length !== length) throw new CardError("invalid-input", `${what} must be ${length} bytes`);
 		return value;
 	}
-	/** `path = depth ‖ u32(index)…`, depth 1–7 (§9.2); ed25519 paths must be all-hardened. */
+	/** `path = depth ‖ u32(index)…`, depth 1–6 (§9.2); ed25519 paths must be all-hardened. */
 	function encodePath$1(path, hardenedOnly) {
-		if (path.length === 0 || path.length > 7) throw new CardError("invalid-input", "path depth outside 1..7");
+		if (path.length === 0 || path.length > 6) throw new CardError("invalid-input", "path depth outside 1..6");
 		const out = new Uint8Array(1 + 4 * path.length);
 		out[0] = path.length;
 		const view = new DataView(out.buffer);
@@ -48987,7 +48987,10 @@ zoo`.split("\n"));
 	// packages/wallet-kernel/src/modules/card/ops/erase.ts
 	init_utils$2();
 	init_objectSpread2();
-	/** `erase` — VERIFY then ERASE; drops the card entry, and deletes a now card-less record. */
+	/**
+	* `erase` — VERIFY → ERASE → reopen → STATUS = BLANK; only the independent confirmation drops the
+	* card entry, and deletes a now card-less record.
+	*/
 	function eraseOp(_x, _x2) {
 		return _eraseOp.apply(this, arguments);
 	}
@@ -49045,6 +49048,7 @@ zoo`.split("\n"));
 									};
 								}
 								decode$3.empty(await tap.send(cmd.erase()));
+								await tap.reopen("blank");
 								tap.update((d) => {
 									if (d.header === void 0 || d.body === void 0) return;
 									const cards = d.header.cards.filter((c) => c.cardId !== target);
@@ -50435,7 +50439,7 @@ zoo`.split("\n"));
 			if ((entry === null || entry === void 0 ? void 0 : entry.cert) !== void 0 && !equalBytes$10(hexToBytes$4(entry.cert), first.cert)) throw new CardError("card-not-genuine", "the card presented a different certificate");
 			if (expect.cards !== void 0 && !expect.cards.some((id) => equalBytes$10(id, first.cardId)) || expect.exclude !== void 0 && expect.exclude.some((id) => equalBytes$10(id, first.cardId))) throw new KernelError("card-id-mismatch", "this tap expects a different card");
 			if (expect.shortId !== void 0 && expect.shortId !== shortId(first.identity)) throw new KernelError("card-id-mismatch", "the card's short ID does not match");
-			const spent = { ms: 485 };
+			const spent = { ms: 489 };
 			const send = async (inner) => {
 				const response = await reader.transmit(sess.wrap(inner));
 				spent.ms += priceOf(inner.name);
@@ -50443,9 +50447,9 @@ zoo`.split("\n"));
 				return result(inner, sess.unwrap(response.value));
 			};
 			let currentStatus;
-			const reopen = async () => {
+			const reopen = async (life = "loaded") => {
 				var _own$body$ephemerals$2;
-				spent.ms += 485;
+				spent.ms += 489;
 				sess.close();
 				const next = await openCard();
 				if (!equalBytes$10(next.cardId, first.cardId) || !equalBytes$10(next.cert, first.cert)) {
@@ -50464,7 +50468,7 @@ zoo`.split("\n"));
 				const status = decode$3.status(await send(cmd.status()));
 				currentStatus = status;
 				triesNow = status.tries;
-				if (status.life !== "loaded" || status.tries !== ACCESS_LIMITS.failures) throw new CardError("card-fault", "the reopened card does not show a fresh verified state");
+				if (status.life !== life || status.life === "loaded" && status.tries !== ACCESS_LIMITS.failures) throw new CardError("card-fault", "the reopened card is in the wrong state");
 			};
 			currentStatus = decode$3.status(await send(cmd.status()));
 			const status = currentStatus;

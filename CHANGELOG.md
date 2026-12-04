@@ -13,9 +13,14 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 - Card wallets confirm WalletInfo and account-node answers in a second independent card session,
   reject seed-free nodes even when both sessions agree, and check ECDSA task keys against the
-  persisted material before signing. Enrol `create`/`add` takes three taps instead of two, a
-  multi-card create takes one more source tap, and change-access/install/account flows take longer
-  within a tap; `card-access-unchanged` is a new `WalletError.code`. (MIGRATION §59)
+  persisted material before signing. Enrol `create`/`add` takes three taps instead of two, and
+  change-access/install/account flows take longer within a tap; `card-access-unchanged` is a new
+  `WalletError.code`. (MIGRATION §59)
+- The card wallet targets qntx/wallet-applet at `26acbf5` (the minimal fault hardening): the card
+  refuses derivation paths deeper than 6 (the kernel sends depth ≤ 5), the tap budget is re-priced
+  from the applet's measurements (a card-signed PSBT fits at most 38 ECDSA or 24 BIP-340 inputs),
+  and `erase` drops the card from the record only after a fresh session shows STATUS = BLANK —
+  otherwise `card-fault`. (MIGRATION §59)
 
 ### Changed
 

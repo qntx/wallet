@@ -754,7 +754,7 @@ describe("multi-card operations (fake card)", () => {
       verifyPasskey(),
     );
     const codes = [CODE, CODE];
-    const queue: FakeCard[] = [target, source, source, source, target, target];
+    const queue: FakeCard[] = [target, source, source, target, target];
     let s = firstStep;
     let taps = 0;
     for (let guard = 0; s.kind !== "done"; guard += 1) {
@@ -777,10 +777,10 @@ describe("multi-card operations (fake card)", () => {
           throw new Error("no card");
         }
         taps += 1;
-        if (taps === 5) {
+        if (taps === 4) {
           target.knobs.dieAfterCommit = true; // T-INSTALL commits, then the card dies
         }
-        if (taps >= 6) {
+        if (taps >= 5) {
           target.reset();
         }
         r.reader.present(next);
@@ -805,7 +805,7 @@ describe("multi-card operations (fake card)", () => {
       verifyPasskey(),
     );
     const codes = [CODE, CODE];
-    const queue: FakeCard[] = [target, source, source, source, target, target];
+    const queue: FakeCard[] = [target, source, source, target, target];
     let s = firstStep;
     let taps = 0;
     for (let guard = 0; s.kind !== "done"; guard += 1) {
@@ -828,10 +828,10 @@ describe("multi-card operations (fake card)", () => {
           throw new Error("no card");
         }
         taps += 1;
-        if (taps === 5) {
+        if (taps === 4) {
           target.tearAt(1); // T-INSTALL's persistent write powers the card off mid-response
         }
-        if (taps >= 6) {
+        if (taps >= 5) {
           target.reset(); // power cycle before the retry session
         }
         r.reader.present(next);
@@ -856,7 +856,7 @@ describe("multi-card operations (fake card)", () => {
       verifyPasskey(),
     );
     const codes = [CODE, CODE];
-    const queue: FakeCard[] = [target, source, source, source, target, source, target];
+    const queue: FakeCard[] = [target, source, source, target, source, target];
     let s = firstStep;
     let taps = 0;
     for (let guard = 0; s.kind !== "done"; guard += 1) {
@@ -948,7 +948,7 @@ describe("multi-card operations (fake card)", () => {
         verifyPasskey(),
       );
       const codes = [CODE, CODE];
-      const queue: FakeCard[] = [t1, t1, s1, s1, s1, t1];
+      const queue: FakeCard[] = [t1, t1, s1, s1, t1];
       let st = s0;
       for (let guard = 0; st.kind !== "done"; guard += 1) {
         if (guard > 60) {

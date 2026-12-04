@@ -351,7 +351,7 @@ describe("card operations (fake card)", () => {
       {
         codes: [freshCode(), freshCode()],
         // OFFER the target, CREATE+register on the source, export on it, then IMPORT the target.
-        cards: [target, card, card, card, target],
+        cards: [target, card, card, target],
       },
       verifyPasskey(),
     );
@@ -990,6 +990,31 @@ describe("card operations (fake card)", () => {
     expect(result["kind"]).toBe("erase");
     await expect(cardWalletIds(r)).resolves.not.toContain(walletId);
     expect(card.state.life).toBe("blank");
+  });
+
+  it("erase keeps the card in the record when a fresh session still shows a wallet", async () => {
+    const r = await rig();
+    const card = await loadedCard();
+    const added = await drive(
+      r,
+      { kind: "add", groups: 1 },
+      { codes: [freshCode()], cards: Array.from({ length: 8 }, () => card) },
+      verifyPasskey(),
+    );
+    const walletId = strField(added, "walletId");
+    card.knobs.eraseNoop = true;
+    card.received.length = 0;
+    const error = await driveErr(
+      r,
+      { kind: "erase", walletId, card: bytesToHex(card.cardId) },
+      { codes: [freshCode()], cards: Array.from({ length: 4 }, () => card) },
+      verifyPasskey(),
+    );
+    expect(error).toBe("card-fault");
+    // STATUS, VERIFY, ERASE, then the STATUS of the reopened session — and nothing after it.
+    expect(card.received).toStrictEqual([0x20, 0x22, 0x24, 0x20]);
+    await expect(cardWalletIds(r)).resolves.toContain(walletId);
+    expect(card.state.life).toBe("loaded");
   });
 
   it("erasing a generated wallet's only card needs last: true — then the record is gone", async () => {

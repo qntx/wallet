@@ -4495,13 +4495,24 @@ For a host upgrading from 0.16.0 to the next release:
 
 | Flow                                                    | Taps before → after | Plan ms before → after          |
 | ------------------------------------------------------- | ------------------- | ------------------------------- |
-| enrol `create` k=1 (CREATE tap + registration)          | 2 → 3               | 17 103 → 34 133                 |
-| enrol `add` (adopt a loaded card)                       | 2 → 3               | 17 030 → 34 060                 |
-| enrol `create` k=2 / k=3 (source taps)                  | 2 → 3               | +1 reopen per CREATE, +21 reads |
-| add account (new group, all 7 templates: 5 new nodes)   | 1 → 1               | 4 456 → 8 912                   |
-| add account (one EVM/TRON/Solana node)                  | 1 → 1               | 1 504 → 3 008                   |
-| add network (bitcoin testnet, 4 templates: 8 new nodes) | 1 → 1               | 6 670 → 13 340                  |
+| enrol `create` k=1 (CREATE tap + registration)          | 2 → 3               | 17 103 → 30 685                 |
+| enrol `add` (adopt a loaded card, 21 nodes)             | 2 → 3               | 17 030 → 30 606                 |
+| enrol `create` k=2 / k=3 (source taps)                  | 2 → 2               | +1 reopen per CREATE, +21 reads |
+| add account (new group, all 7 templates: 5 new nodes)   | 1 → 1               | 4 456 → 8 098                   |
+| add account (one EVM/TRON/Solana node)                  | 1 → 1               | 1 504 → 2 858                   |
+| add network (bitcoin testnet, 4 templates: 8 new nodes) | 1 → 1               | 6 670 → 12 028                  |
 
-`change-access`, installs and adds cost about 766 ms more inside the same tap. An `accounts`
-request whose new nodes number at most 10 stays one tap. Keep the reader sheet visible for the
-reopen: no new tap step appears, but the tap lasts longer.
+`change-access`, installs and adds cost about 774 ms more inside the same tap. An `accounts`
+request or an `add` whose new nodes number at most 11 stays one tap. Keep the reader sheet visible
+for the reopen: no new tap step appears, but the tap lasts longer. The "after" column is priced
+with the applet of item 3.
+
+3. **The wallet targets the applet at the pinned commit (`vectors/card/SOURCE`).** The card now
+   refuses paths deeper than 6 (it was 7); the kernel sends depth ≤ 5 only, from no host input, so
+   nothing a host does changes. The tap budget is re-priced from the applet's new measurements:
+   a card-signed PSBT fits at most 38 ECDSA inputs (24 BIP-340 inputs) in the sign operation's two
+   taps. Re-personalise development cards from the pinned commit.
+4. **`erase` is confirmed in a fresh session.** After ERASE the kernel reopens the card in the
+   same tap and requires STATUS = BLANK before the record forgets the card. A card that still
+   holds a wallet ends the operation with `card-fault` and the record is unchanged; the tap lasts
+   about 0.5 s longer.
