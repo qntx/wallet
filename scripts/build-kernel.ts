@@ -17,16 +17,19 @@ import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { build } from "vite";
+import type { OutputChunk, RolldownOutput } from "vite/rolldown";
 
 import { VAULT_FORMAT } from "../packages/wallet-kernel/src/vault/store.ts";
 import { PROTOCOL_VERSION } from "../packages/wallet/src/protocol/index.ts";
 import { kernelBuildConfig } from "./kernel-build-config.ts";
 import {
+  bundledPackages,
   isRecord,
   lockPackages,
   manifestBundles,
   manifestLibraries,
   parseLockfile,
+  readPackageVersion,
   stringMap,
 } from "./kernel-manifest.ts";
 
@@ -39,7 +42,24 @@ mkdirSync(outDir, { recursive: true });
 // One iife classic-script bundle — the shared config pins the resolve conditions and keeps
 // nothing external: Hermes has no module loader, so deps+peers are inlined, not left as IIFE
 // parameters.
-await build(kernelBuildConfig(entry, outDir));
+const built = await build(kernelBuildConfig(entry, outDir));
+const isRolldownOutput = (value: unknown): value is RolldownOutput =>
+  isRecord(value) && Array.isArray(value["output"]);
+const builtOutputs: ReadonlyArray<unknown> = Array.isArray(built) ? built : [built];
+const outputs = builtOutputs.flatMap((output) => {
+  if (!isRolldownOutput(output)) {
+    throw new Error("kernel build returned a watcher, not bundle output");
+  }
+  return output.output;
+});
+const chunks = outputs.filter((output): output is OutputChunk => output.type === "chunk");
+const entryChunk = chunks.find((output) => output.fileName === "kernel-entry.js");
+if (entryChunk === undefined) {
+  throw new Error("kernel build produced no kernel-entry.js chunk");
+}
+const moduleIds = Object.entries(entryChunk.modules)
+  .filter(([, module]) => module.renderedLength > 0)
+  .map(([id]) => id);
 const generated = resolve(outDir, "kernel-entry.js");
 const bytes = readFileSync(generated);
 const head = bytes.toString("utf8").slice(0, 2000);
@@ -54,9 +74,10 @@ console.log(
 
 // Manifest: the exact-pinned registry libraries the kernel package inlines
 // (workspace sources are bundled source, not libraries — same rule as the
-// wallet-worker manifest), the injected backends' ABI pins, plus the bundle's
-// SHA-256. `@qntx/spark` resolves through the kernel package — the ABI version
-// recorded is the one the bundle was built against.
+// wallet-worker manifest), every registry package with rendered code in the
+// bundle derived from rolldown's module graph, the injected backends' ABI pins,
+// plus the bundle's SHA-256. `@qntx/spark` resolves through the kernel package
+// — the ABI version recorded is the one the bundle was built against.
 const kernelPkg: unknown = JSON.parse(
   readFileSync(resolve(root, "packages/wallet-kernel/package.json"), "utf8"),
 );
@@ -98,8 +119,11 @@ const manifest = {
     },
     lockPackages: lockPackages(parseLockfile(readFileSync(resolve(root, "bun.lock"), "utf8"))),
   }),
+  bundled: bundledPackages(moduleIds, readPackageVersion),
   bundles: manifestBundles([{ file: "kernel-entry.js", bytes }]),
 };
 const manifestPath = resolve(outDir, "kernel.manifest.json");
 writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
-console.log(`kernel.manifest.json: ${manifest.libraries.length} libraries, 1 bundle`);
+console.log(
+  `kernel.manifest.json: ${manifest.libraries.length} libraries, ${Object.keys(manifest.bundled).length} bundled packages, 1 bundle`,
+);

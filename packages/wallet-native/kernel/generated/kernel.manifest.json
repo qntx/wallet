@@ -86,6 +86,33 @@
       "integrity": "sha512-ApVEYeOhHwC4fsf54Jdt3Cf21eYfib/9GANrZCjlMCl1Sa71cXncS4J6wQ3IlbchBCvulOjQa2UoWf6/aE9XgA=="
     }
   ],
+  "bundled": {
+    "@blockchaincommons/dcbor": "1.0.0-beta.5",
+    "@bufbuild/protobuf": "2.16.0",
+    "@noble/ciphers": "2.4.0",
+    "@noble/curves": "2.4.0",
+    "@noble/hashes": "2.4.0",
+    "@qntx/nostr": "0.16.0",
+    "@qntx/siwx": "0.8.0",
+    "@qntx/spark": "0.5.2",
+    "@qntx/ur": "4.1.0",
+    "@scure/base": "2.4.0",
+    "@scure/bip32": "2.4.0",
+    "@scure/bip39": "2.4.0",
+    "@scure/btc-signer": "2.4.1",
+    "@solana/addresses": "8.6.0",
+    "@solana/codecs-core": "8.6.0",
+    "@solana/codecs-data-structures": "8.6.0",
+    "@solana/codecs-numbers": "8.6.0",
+    "@solana/codecs-strings": "8.6.0",
+    "@solana/errors": "8.6.0",
+    "@solana/transaction-messages": "8.6.0",
+    "@solana/transactions": "8.6.0",
+    "cborg": "7.0.0",
+    "micro-key-producer": "0.10.2",
+    "micro-packed": "0.11.1",
+    "ox": "1.9.0"
+  },
   "bundles": [
     {
       "file": "kernel-entry.js",

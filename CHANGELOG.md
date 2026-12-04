@@ -19,6 +19,10 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ### Changed
 
+- `@qntx/wallet-native`: the kernel manifest gains `bundled`, the name -> version of every
+  third-party package whose code is in `kernel-entry.js`, derived from rolldown's module graph;
+  generation fails on a package bundled in two versions. Dependabot no longer proposes
+  `vitest`/`@vitest/*`; they are bumped with vite-plus.
 - Dependencies: the kernel-bundled protocol libraries move to `ox` 1.9.0, `@solana/addresses`,
   `@solana/codecs`, `@solana/transaction-messages` and `@solana/transactions` 8.6.0, with `viem`
   2.58.6, `@solana/kit` 8.6.0 and `@solana-program/token-2022` 0.20.1 in the engine. The native

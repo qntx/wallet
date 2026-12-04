@@ -273,9 +273,10 @@ if ("onAccountChange" in cloud) {
   the host's to protect. On Android set `FLAG_SECURE` on the window; on iOS cover the screen with
   a privacy overlay when the app resigns active — the app-switcher snapshot is written to disk.
 - `kernel/generated/kernel.manifest.json` inside the package records the kernel bundle's
-  SHA-256 and every pinned protocol dependency; `scripts/compile-kernel.mjs` verifies it when
-  the host is natively built and fails the build on a mismatch. At kernel start the host
-  checks each backend's `abiVersion`.
+  SHA-256 and every pinned protocol dependency; it also lists in `bundled` the exact version of
+  every third-party package inlined in the bundle, derived from the bundler's module graph.
+  `scripts/compile-kernel.mjs` verifies it when the host is natively built and fails the build
+  on a mismatch. At kernel start the host checks each backend's `abiVersion`.
 - On the iOS simulator the Secure Enclave token and the `.privateKeyUsage` flag are compiled
   out, so ceremonies run on software keys through the same code path. The app must be
   code-signed (the default ad-hoc "Sign to Run Locally" identity suffices) — an unsigned

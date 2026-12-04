@@ -5,6 +5,8 @@
  * own manifest shape on top.
  */
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 export type ManifestLibrary = {
   readonly name: string;
@@ -44,6 +46,56 @@ export function stringMap(value: unknown): Record<string, string> {
 }
 
 const EXACT_VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
+
+/** Reads `<packageDir>/package.json`; throws TypeError when its version is not a string. */
+export function readPackageVersion(packageDir: string): string {
+  const pkg: unknown = JSON.parse(readFileSync(join(packageDir, "package.json"), "utf8"));
+  const version = isRecord(pkg) ? pkg["version"] : undefined;
+  if (typeof version !== "string") {
+    throw new TypeError(`${packageDir}/package.json: version is not a string`);
+  }
+  return version;
+}
+
+/**
+ * Name -> version of every registry package with code in a bundle, from the bundler's module ids.
+ * Ids outside node_modules (workspace source) and bundler virtual modules (`\0`) are skipped; the
+ * version is the package root's package.json. Throws when one package is bundled in two versions,
+ * naming both package dirs.
+ */
+export function bundledPackages(
+  moduleIds: Iterable<string>,
+  versionOf: (packageDir: string) => string,
+): Record<string, string> {
+  const marker = "/node_modules/";
+  const seen = new Map<string, { readonly dir: string; readonly version: string }>();
+  for (const id of moduleIds) {
+    const markerAt = id.lastIndexOf(marker);
+    if (id.startsWith("\0") || markerAt === -1) {
+      continue;
+    }
+    const start = markerAt + marker.length;
+    const segments = id.slice(start).split("/");
+    const name = segments.slice(0, segments[0]?.startsWith("@") === true ? 2 : 1).join("/");
+    const dir = id.slice(0, start + name.length);
+    const first = seen.get(name);
+    if (first?.dir === dir) {
+      continue;
+    }
+    const version = versionOf(dir);
+    if (first !== undefined && first.version !== version) {
+      throw new Error(
+        `${name} is bundled in two versions: ${first.version} (${first.dir}) and ${version} (${dir})`,
+      );
+    }
+    seen.set(name, first ?? { dir, version });
+  }
+  return Object.fromEntries(
+    [...seen]
+      .map(([name, { version }]) => [name, version] as const)
+      .toSorted(([a], [b]) => a.localeCompare(b)),
+  );
+}
 
 /**
  * `dependencies` is the kernel package's dependency table, `backendDependencies` any host-side
