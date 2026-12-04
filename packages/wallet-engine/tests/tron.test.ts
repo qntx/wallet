@@ -153,6 +153,20 @@ describe("tronCaller", () => {
     ]);
   });
 
+  it("joins an endpoint that ends in a slash without doubling it", async () => {
+    const seen: Array<{ url: string; body: string }> = [];
+    const fetchFn = recordingFetch(seen);
+    await tronCaller([new URL("https://a.test").href], fetchFn).post("/wallet/getnowblock", {});
+    await pinnedTronCaller([new URL("https://b.test/v1/").href], fetchFn).post(
+      "/wallet/getnowblock",
+      {},
+    );
+    expect(seen.map((s) => s.url)).toStrictEqual([
+      "https://a.test/wallet/getnowblock",
+      "https://b.test/v1/wallet/getnowblock",
+    ]);
+  });
+
   it("fails over on a transport error, a non-2xx, non-JSON, and a non-object body", async () => {
     const cases: ReadonlyArray<Response | (() => never)> = [
       () => {

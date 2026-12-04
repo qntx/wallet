@@ -76,6 +76,7 @@ export type EsploraFetch = (
     headers?: Record<string, string>;
     body?: string;
     signal?: AbortSignal;
+    cache?: "no-store";
   },
 ) => Promise<EsploraResponse>;
 
@@ -219,6 +220,9 @@ export const esplora = (
             ? { method: "GET" }
             : { method: "POST", headers: { "content-type": "text/plain" }, body }),
           signal: bound.signal,
+          // Esplora answers dynamic routes with `cache-control: public, max-age=…`; a browser
+          // would serve the tracker, the scan and send building a stale chain state.
+          cache: "no-store",
         });
       } catch (error) {
         throw new EsploraError(

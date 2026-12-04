@@ -294,6 +294,21 @@ describe("esplora client timeout", () => {
     });
   });
 
+  it("asks the HTTP cache to stay out of every read and broadcast", async () => {
+    const modes: Array<string | undefined> = [];
+    const es = esploraClient(
+      ["http://electrs.test"],
+      async (_url, init) => {
+        modes.push(init?.cache);
+        return Promise.resolve(resp(200));
+      },
+      esploraDeps(),
+    );
+    await es.get("/blocks/tip/height");
+    await es.post("/tx", "00");
+    expect(modes).toStrictEqual(["no-store", "no-store"]);
+  });
+
   it("maps a 5xx to transient and a 4xx to permanent", async () => {
     let fiveHundreds = 0;
     const statuses = [500, 200];
