@@ -34,6 +34,10 @@ const AUDITS: ReadonlyArray<{ readonly dir: string; readonly ignore: ReadonlyArr
       // and nothing bundles it. Remove on or after 2026-12-06 by overriding cross-spawn to the fixed
       // 7.1.x.
       "GHSA-ghv9-86vm-4v8m",
+      // GHSA-m6qr-m48x-3xhh (cross-spawn 7.0.6, Windows argument injection, published 2026-12-04;
+      // accepted 2026-12-04): the same package, path and fixed release as the entry above, and
+      // removed with it.
+      "GHSA-m6qr-m48x-3xhh",
     ],
   },
   {
@@ -47,6 +51,10 @@ const AUDITS: ReadonlyArray<{ readonly dir: string; readonly ignore: ReadonlyArr
       // ships it. Remove on or after 2026-12-06 together with the root entry by overriding
       // cross-spawn to the fixed 7.1.x.
       "GHSA-ghv9-86vm-4v8m",
+      // GHSA-m6qr-m48x-3xhh (cross-spawn 7.0.6, Windows argument injection, published 2026-12-04;
+      // accepted 2026-12-04): the same package, paths and fixed release as the entry above, and
+      // removed with it.
+      "GHSA-m6qr-m48x-3xhh",
       // GHSA-mrhx-c7xc-m3w5 (zod 3.25.76; accepted 2026-12-03): reached only through expo >
       // @expo/cli, which declares zod ^3.25.76; the only fixed releases are zod >= 4.6.6, a new
       // major with a changed API, so an override would change @expo/cli's validation behaviour;
