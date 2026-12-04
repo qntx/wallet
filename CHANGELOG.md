@@ -38,6 +38,18 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   and boxed values never reach the encoder); the native kernel bundle is regenerated and the frame
   and vault-image vectors are unchanged.
 
+### Fixed
+
+- `@qntx/wallet-engine`: a TRON endpoint that ends in `/` (as `URL#href` writes it) no longer
+  requests `//wallet/…`, which java-tron and TronGrid answer with 404. (#553)
+- `@qntx/wallet-engine`: Bitcoin history changes carry the network's own symbol (`tBTC`, `sBTC`,
+  `rBTC`) instead of `BTC` on test networks. (#558)
+- `@qntx/wallet-engine`: Esplora requests are sent with `cache: "no-store"`, so a browser no longer
+  serves the tracker, the scan and send building a chain state up to the server's `max-age` old.
+  JSON-RPC and TRON reads are POSTs, which HTTP caches do not store. (#559)
+- `@qntx/wallet-chains`: `isSolanaAddress` is true only for base58 that decodes to exactly 32
+  bytes; 31- and 33-byte strings of a valid length no longer pass. (#563)
+
 ## [0.16.0] - 2026-12-02
 
 Spark becomes an optional engine module, so an engine without it neither bundles nor contacts the

@@ -33313,6 +33313,15 @@ zoo`.split("\n"));
 		if (!memoizedBase58Decoder) memoizedBase58Decoder = getBase58Decoder$1();
 		return memoizedBase58Decoder;
 	}
+	function isAddress(putativeAddress) {
+		if (putativeAddress.length < 32 || putativeAddress.length > 44) return false;
+		const base58Encoder = getMemoizedBase58Encoder();
+		try {
+			return base58Encoder.encode(putativeAddress).byteLength === 32;
+		} catch (_unused) {
+			return false;
+		}
+	}
 	function assertIsAddress(putativeAddress) {
 		if (putativeAddress.length < 32 || putativeAddress.length > 44) throw new SolanaError(SOLANA_ERROR__ADDRESSES__STRING_LENGTH_OUT_OF_RANGE, { actualLength: putativeAddress.length });
 		const numBytes = getMemoizedBase58Encoder().encode(putativeAddress).byteLength;
@@ -33886,8 +33895,8 @@ zoo`.split("\n"));
 	* only declaration and cannot be proven from the bytes.
 	*/
 	var SOLANA_NETWORKS = Object.freeze(["solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1"]);
-	var BASE58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
-	var isSolanaAddress = (value) => BASE58.test(value);
+	/** True when `value` is base58 that decodes to exactly 32 bytes. */
+	var isSolanaAddress = (value) => isAddress(value);
 	var decoder$2 = getAddressDecoder();
 	/** Base58-encoded address for a 32-byte ed25519 public key. */
 	function solanaAddressFromPublicKey(pubkey) {

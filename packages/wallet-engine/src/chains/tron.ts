@@ -116,7 +116,8 @@ const postOnce = async (
   body: unknown,
   pin: string | undefined,
 ): Promise<{ readonly parsed: unknown; readonly provider: string | undefined }> => {
-  const res = await fetchFn(`${url}${path}`, {
+  // An endpoint normalised by `URL#href` ends in "/"; java-tron answers `//wallet/…` with 404.
+  const res = await fetchFn(`${url.replace(/\/$/, "")}${path}`, {
     method: "POST",
     headers: {
       "content-type": "application/json",

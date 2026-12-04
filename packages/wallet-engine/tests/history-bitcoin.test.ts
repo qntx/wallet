@@ -45,6 +45,12 @@ const OWN_IN = "bc1q8pmuc2v0cku2ty0rfxp2jyvrhv6lpsjzq9y6s8";
 const OWN_OUT = "bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh";
 
 describe("bitcoinEntry", () => {
+  it("labels the change with the network's own symbol", () => {
+    const testnet = "bip122:00000000da84f2bafbbc53dee25a72ae";
+    const e = bitcoinEntry(testnet, [new Set([OWN_OUT])], TX, true);
+    expect(e.changes.map((c) => c.symbol)).toStrictEqual(["tBTC"]);
+  });
+
   it("reads the fixture tx as incoming when only the receiving address is ours", () => {
     const e = bitcoinEntry(BTC_NET, [new Set([OWN_OUT])], TX, true);
     expect(e.direction).toBe("in");
