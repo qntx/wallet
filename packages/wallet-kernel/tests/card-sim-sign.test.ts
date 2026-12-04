@@ -955,7 +955,7 @@ describe.skipIf(SIM_LAUNCHER === undefined)("card sign (simulator)", () => {
     expect(n).toBe(2);
     // Each tap's session is SELECT+OPEN+STATUS+VERIFY+k×SIGN; the two sessions sign all 34 once.
     const sessions = r.reader.sessionLengths;
-    expect(sessions).toStrictEqual([21, 21]);
+    expect(sessions).toStrictEqual([23, 19]);
     const xpub = HDKey.fromMasterSeed(SEED).derive("m/84'/0'/0'").publicExtendedKey;
     expect(
       verifyBitcoinPsbtSignatures(
@@ -1010,8 +1010,8 @@ describe.skipIf(SIM_LAUNCHER === undefined)("card sign (simulator)", () => {
     const sessions = r.reader.sessionLengths;
     expect(sessions[0]).toBe(firstSession);
     // Tap 2's session died at its first SIGN (4 framing + 1); the retry re-verifies and signs only
-    // the inputs tap 1 never saw — its 17 are not re-signed.
-    expect(sessions).toStrictEqual([firstSession, 5, 21]);
+    // the inputs tap 1 never saw — its 19 are not re-signed.
+    expect(sessions).toStrictEqual([firstSession, 5, 19]);
     expect(field(result, "result")).toBeDefined();
   }, 120_000);
 

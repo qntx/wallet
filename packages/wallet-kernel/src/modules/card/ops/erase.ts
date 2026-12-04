@@ -14,7 +14,10 @@ import { accessCodeLabel, tapPrompt } from "../text.ts";
 import type { OpEnv, RunOutcome } from "./shared.ts";
 import { ask, holdDue, lowestTries, pinnedShortId, tapRetry, walletOf } from "./shared.ts";
 
-/** `erase` — VERIFY then ERASE; drops the card entry, and deletes a now card-less record. */
+/**
+ * `erase` — VERIFY → ERASE → reopen → STATUS = BLANK; only the independent confirmation drops the
+ * card entry, and deletes a now card-less record.
+ */
 export async function* eraseOp(env: OpEnv, op: Extract<CardOperation, { kind: "erase" }>): CardOp {
   const { walletId } = op;
   const target = op.card;
@@ -61,6 +64,9 @@ export async function* eraseOp(env: OpEnv, op: Extract<CardOperation, { kind: "e
               return { status: "wrong-code", remaining: verified.remaining };
             }
             decode.empty(await tap.send(cmd.erase()));
+            // The card's answer is not the evidence: a fresh session must show a blank card
+            // before the record forgets it.
+            await tap.reopen("blank");
             tap.update((d) => {
               if (d.header === undefined || d.body === undefined) {
                 return;

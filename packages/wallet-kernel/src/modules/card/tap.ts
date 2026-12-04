@@ -104,8 +104,12 @@ export type TapSession = {
   readonly send: (inner: Inner) => Promise<Uint8Array>;
   /** The §7.3 gate: WAITs the counter demands, then VERIFY; `wrong-device` on a record mismatch. */
   readonly verify: (accessHash: Uint8Array) => Promise<VerifyOutcome>;
-  /** SELECT/OPENs the same physical card again on this reader connection, then reads STATUS. */
-  readonly reopen: () => Promise<void>;
+  /**
+   * SELECT/OPENs the same physical card again on this reader connection, then reads STATUS:
+   * `loaded` requires a wallet with a full try counter (the state a right VERIFY leaves), `blank`
+   * requires no wallet (the state ERASE leaves).
+   */
+  readonly reopen: (life?: CardStatus["life"]) => Promise<void>;
   /** Estimated milliseconds this session has spent so far (budget.ts). */
   readonly cost: () => number;
   /** Stages record work applied in this tap's single commit (new nodes, saved hash, …). */
@@ -397,7 +401,7 @@ export async function runTap(
     };
 
     let currentStatus: CardStatus;
-    const reopen = async (): Promise<void> => {
+    const reopen = async (life: CardStatus["life"] = "loaded"): Promise<void> => {
       spent.ms += PRICE_OPEN;
       sess.close();
       const next = await openCard();
@@ -417,8 +421,11 @@ export async function runTap(
       const status = decode.status(await send(cmd.status()));
       currentStatus = status;
       triesNow = status.tries;
-      if (status.life !== "loaded" || status.tries !== ACCESS_LIMITS.failures) {
-        throw new CardError("card-fault", "the reopened card does not show a fresh verified state");
+      if (
+        status.life !== life ||
+        (status.life === "loaded" && status.tries !== ACCESS_LIMITS.failures)
+      ) {
+        throw new CardError("card-fault", "the reopened card is in the wrong state");
       }
     };
 
