@@ -2,6 +2,7 @@ import * as z from "zod/mini";
 
 import { bitcoinNetwork } from "@qntx/wallet-chains/bitcoin";
 import type { BitcoinAccountTemplate } from "@qntx/wallet-chains/bitcoin";
+import { networkMeta } from "@qntx/wallet-chains/networks";
 
 import { BITCOIN_TEMPLATES, scanSource, scripthash } from "../chains/bitcoin-scan.ts";
 import type { BitcoinSource } from "../chains/bitcoin-scan.ts";
@@ -140,7 +141,7 @@ export const bitcoinEntry = (
               asset: "sats",
               amount: amount.toString(10),
               decimals: 8,
-              symbol: "BTC",
+              symbol: networkMeta(network)?.symbol ?? "BTC",
               listed: true,
             },
           ],
