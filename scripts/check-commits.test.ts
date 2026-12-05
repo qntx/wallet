@@ -1,7 +1,7 @@
 /// <reference types="node" />
 import { describe, expect, it } from "vite-plus/test";
 
-import { commitFindings } from "./check-commits.ts";
+import { commitFindings, draftMessage } from "./check-commits.ts";
 
 const commit = (message: string, author = "Jinhao Xu") => ({
   sha: "0123456789abcdef",
@@ -37,5 +37,19 @@ describe("commitFindings", () => {
     const long = "build(deps): Bump the kernel-protocol group across 1 directory with 4 updates";
     expect(commitFindings(commit(long, "dependabot[bot]"))).toStrictEqual([]);
     expect(commitFindings(commit("Bump hono", "dependabot[bot]"))).toHaveLength(1);
+  });
+});
+
+describe("draftMessage", () => {
+  it("drops comment lines and the diff below the scissors line", () => {
+    const text = [
+      "fix(engine): stop the engine",
+      "",
+      "Body.",
+      "# Please enter the commit message",
+      "# ------------------------ >8 ------------------------",
+      "diff --git a/x b/x",
+    ].join("\n");
+    expect(draftMessage(text)).toBe("fix(engine): stop the engine\n\nBody.");
   });
 });

@@ -1,7 +1,8 @@
 /// <reference types="node" />
 /**
- * Commit subjects of a pull request — `bun scripts/check-commits.ts <base>` judges every non-merge
- * commit in `<base>..HEAD` (CI's `commits` job passes the pull request's base):
+ * Commit messages. `bun scripts/check-commits.ts <base>` judges every non-merge commit in
+ * `<base>..HEAD` (CI's `commits` job passes the pull request's base); `--message <file>` judges one
+ * message before it is committed (the `commit-msg` hook in `.vite-hooks/`):
  *
  * - `type(scope): subject` with a Conventional Commits type; the scope is optional, `!` marks a
  *   breaking change;
@@ -12,6 +13,7 @@
  * the type prefix.
  */
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 
 const TYPES = [
   "feat",
@@ -66,18 +68,35 @@ const commitsSince = (base: string): Commit[] =>
       return { sha, author, message };
     });
 
+/** The message git will commit: comment lines and everything below the scissors line dropped. */
+export const draftMessage = (text: string): string => {
+  const [body = ""] = text.split(/^# -+ >8 -+$/m);
+  return body
+    .split("\n")
+    .filter((line) => !line.startsWith("#"))
+    .join("\n")
+    .trim();
+};
+
 if (import.meta.main) {
-  const base = process.argv.at(2);
-  if (base === undefined) {
-    throw new Error("usage: bun scripts/check-commits.ts <base>");
+  const args = process.argv.slice(2);
+  const [first, second] = args;
+  if (first === undefined || (first === "--message" && second === undefined)) {
+    throw new Error("usage: bun scripts/check-commits.ts <base> | --message <file>");
   }
-  const findings = commitsSince(base).flatMap((commit) => commitFindings(commit));
+  const commits =
+    first === "--message" && second !== undefined
+      ? [{ sha: "(draft)", author: "", message: draftMessage(readFileSync(second, "utf8")) }]
+      : commitsSince(first);
+  const findings = commits
+    .filter((commit) => !/^(?:Merge|Revert|fixup!|squash!) /.test(commit.message))
+    .flatMap((commit) => commitFindings(commit));
   for (const finding of findings) {
     console.error(finding);
   }
   if (findings.length > 0) {
     process.exitCode = 1;
-  } else {
+  } else if (first !== "--message") {
     console.log("commits: ok");
   }
 }
