@@ -210,6 +210,8 @@ const rpcAnswer = (o: SwapWorld, f: JupiterFixture) => {
           }),
         };
       }
+      case "getMinimumBalanceForRentExemption":
+        return 2039280;
       case "getLatestBlockhash":
         return { value: { blockhash: BLOCKHASH, lastValidBlockHeight: 100_000 } };
       case "getGenesisHash":

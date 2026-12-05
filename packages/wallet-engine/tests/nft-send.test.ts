@@ -590,6 +590,8 @@ const solanaWorld = (o: {
           ),
         });
       }
+      case "getMinimumBalanceForRentExemption":
+        return reply(2039280);
       case "getLatestBlockhash":
         return reply({
           value: { blockhash: "11111111111111111111111111111111", lastValidBlockHeight: 100_000 },
@@ -760,7 +762,8 @@ describe("solana-nft-send (SPL)", () => {
     expect(prepared.intent.outflows).toStrictEqual([
       {
         to: associatedTokenAddress(NEW_OWNER, ACCOUNTS.plain.mint.address, TOKEN_PROGRAM),
-        amount: { asset: ACCOUNTS.plain.mint.address, amount: "1" },
+        owner: NEW_OWNER,
+        amount: { asset: ACCOUNTS.plain.mint.address, amount: "1", decimals: 0 },
         verified: false,
       },
     ]);
