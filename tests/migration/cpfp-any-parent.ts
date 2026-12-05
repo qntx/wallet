@@ -10,6 +10,7 @@ export async function bumpWithCpfp(
   network: string,
   txid: string,
   password: string,
+  inputs?: ReadonlyArray<string>,
 ): Promise<void> {
   // before: { method: "cpfp", txId: trackedTransactionId, feeRate: 50 }
   const request = await engine.requests.prepare({
@@ -18,6 +19,8 @@ export async function bumpWithCpfp(
     network,
     txid,
     fee: { satPerVbyte: 50 },
+    // Naming an output is the opt-in for spending one that may carry an inscription.
+    ...(inputs === undefined ? {} : { inputs }),
   });
   // A child of an untracked parent carries no `target`; the build summary is still there.
   const spends = request.bitcoin?.inputs.map((input) => input.outpoint) ?? [];

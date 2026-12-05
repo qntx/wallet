@@ -152,6 +152,8 @@ export type BtcWorld = {
   readonly boot: (backing?: Backing) => Promise<Booted>;
   readonly send: (booted: Booted, amount: bigint, requestId: string) => Promise<TrackedTransaction>;
   readonly fund: (seed: number, value: number, confirmed?: boolean) => FakeUtxo;
+  /** Funds receive-address 0 with one transaction carrying one output per value. */
+  readonly fundMany: (seed: number, values: ReadonlyArray<number>, confirmed?: boolean) => string;
   /** Funds the account's change-chain address at `index` — a deep own-change coin. */
   readonly fundChange: (
     chainIndex: number,
@@ -393,6 +395,23 @@ export const world = (
   /** A real transaction paying receive-address 0 — its txid survives the prevout checks. */
   const fund = (seed: number, value: number, confirmed = true): FakeUtxo =>
     fundAt(ownAddr, seed, value, confirmed);
+
+  /** One real transaction paying receive-address 0 once per value. */
+  const fundMany = (seed: number, values: ReadonlyArray<number>, confirmed = true): string => {
+    const prev = new Transaction({ version: 2 });
+    prev.addInput({ txid: SEED_TXID(seed), index: 0, sequence: 0xffffffff });
+    for (const value of values) {
+      prev.addOutput({ script: scriptPubKey(ownAddr, NETWORK), amount: BigInt(value) });
+    }
+    raws.set(prev.id, prev.toBytes(true, false));
+    const list = utxos.get(ownHash) ?? [];
+    for (const [vout, value] of values.entries()) {
+      list.push({ txid: prev.id, vout, value, confirmed });
+    }
+    utxos.set(ownHash, list);
+    markUsed(ownHash, prev.id);
+    return prev.id;
+  };
 
   /** A real transaction paying the change-chain address at `index`. */
   const fundChange = (
@@ -693,6 +712,7 @@ export const world = (
       return prepared.submit(VERIFY, () => undefined);
     },
     fund,
+    fundMany,
     fundChange,
     spend,
     expose,

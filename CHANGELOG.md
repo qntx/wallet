@@ -16,7 +16,9 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   one request bumps the wallet's own send (pass its hash) or an incoming unconfirmed payment
   whose output the account owns; `fee` is the target package (parent + child) rate as a tier or
   `{ satPerVbyte }`. A child of an untracked parent carries no `parentId` and its request no
-  `target`. (MIGRATION §71) (#556)
+  `target`. For a parent that is not a tracked own send the child skips inscription-protected
+  outputs unless they are named in the new optional `inputs` list — the explicit opt-in — and
+  refuses `input-frozen` when every owned output is protected. (MIGRATION §71) (#556, #585)
 - `@qntx/wallet-engine`: `engine.unsubscribe()` is replaced by `await engine.destroy()` — async,
   idempotent and final. Destroy detaches the wallet listener, waits for an in-flight start, closes
   the session store and stops the phishing-list refresh while the wallet itself may stay unlocked.

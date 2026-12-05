@@ -514,6 +514,7 @@ type ChainRequestInputBase = ({
     readonly network: string;
     readonly txid: string;
     readonly fee: BitcoinFee;
+    readonly inputs?: ReadonlyArray<string>;
 } | {
     readonly method: "evm-delegation";
     readonly account: AccountRef;

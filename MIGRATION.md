@@ -4852,6 +4852,13 @@ For a host upgrading from 0.16.0 to the next release:
    `PrepareRefusedError` reasons `input-unknown` (the account owns no output of the txid),
    `input-frozen` and `input-held`, or a `ChainError` `invalid-request` for a confirmed parent,
    a malformed txid or endpoints disagreeing on the parent's fee or weight.
+2. **CPFP of an incoming payment protects inscription-bearing outputs.** When the parent is not
+   a tracked own send and `inputs` is omitted, the child spends only the parent's own outputs
+   automatic selection may pick — neither taproot outputs nor outputs of at most 20_000 sats —
+   and refuses `input-frozen` when all of them are protected. Pass the optional `inputs` list of
+   exact parent outpoints (`txid:vout`) to spend protected outputs explicitly; every named output
+   must be an output of `txid` the account owns, unfrozen and unheld, and an empty or duplicated
+   list is `invalid-request`.
 
 [`tests/migration/cpfp-any-parent.ts`](tests/migration/cpfp-any-parent.ts):
 
@@ -4868,6 +4875,7 @@ export async function bumpWithCpfp(
   network: string,
   txid: string,
   password: string,
+  inputs?: ReadonlyArray<string>,
 ): Promise<void> {
   // before: { method: "cpfp", txId: trackedTransactionId, feeRate: 50 }
   const request = await engine.requests.prepare({
@@ -4876,6 +4884,8 @@ export async function bumpWithCpfp(
     network,
     txid,
     fee: { satPerVbyte: 50 },
+    // Naming an output is the opt-in for spending one that may carry an inscription.
+    ...(inputs === undefined ? {} : { inputs }),
   });
   // A child of an untracked parent carries no `target`; the build summary is still there.
   const spends = request.bitcoin?.inputs.map((input) => input.outpoint) ?? [];
