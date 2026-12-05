@@ -17405,15 +17405,15 @@
 	};
 	/** The native asset id in `AssetFlow` and simulated asset changes. */
 	var EVM_NATIVE_ASSET = "native";
-	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/version.js
+	// node_modules/.bun/ox@1.9.1+ff0372d108591aba/node_modules/ox/dist/core/version.js
 	/** @internal */
 	var version = "0.1.1";
-	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/internal/errors.js
+	// node_modules/.bun/ox@1.9.1+ff0372d108591aba/node_modules/ox/dist/core/internal/errors.js
 	/** @internal */
 	function getVersion() {
 		return version;
 	}
-	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/Errors.js
+	// node_modules/.bun/ox@1.9.1+ff0372d108591aba/node_modules/ox/dist/core/Errors.js
 	init_defineProperty();
 	/**
 	* Base error class inherited by all errors thrown by ox.
@@ -17496,7 +17496,7 @@
 		if (err && typeof err === "object" && "cause" in err && err.cause) return walk(err.cause, fn);
 		return fn ? null : err;
 	}
-	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/internal/bytes.js
+	// node_modules/.bun/ox@1.9.1+ff0372d108591aba/node_modules/ox/dist/core/internal/bytes.js
 	/** @internal */
 	function assertSize$1(bytes, size_) {
 		if (size(bytes) > size_) throw new SizeOverflowError({
@@ -17541,7 +17541,7 @@
 		else while (end > start && value[end - 1] === 0) end--;
 		return start === 0 && end === value.length ? value : value.slice(start, end);
 	}
-	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/internal/codec/hex.js
+	// node_modules/.bun/ox@1.9.1+ff0372d108591aba/node_modules/ox/dist/core/internal/codec/hex.js
 	init_defineProperty();
 	/** @internal */
 	var hexes = /*#__PURE__*/ Array.from({ length: 256 }, (_v, i) => i.toString(16).padStart(2, "0"));
@@ -17685,7 +17685,7 @@
 			_defineProperty(this, "name", "Hex.InvalidLengthError");
 		}
 	};
-	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/internal/codec/int.js
+	// node_modules/.bun/ox@1.9.1+ff0372d108591aba/node_modules/ox/dist/core/internal/codec/int.js
 	init_defineProperty();
 	/**
 	* Significant byte count up to which {@link bytesToBigInt} shifts 8-byte chunks
@@ -17835,7 +17835,7 @@
 			_defineProperty(this, "name", "Hex.IntegerOutOfRangeError");
 		}
 	};
-	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/internal/codec/utf8.js
+	// node_modules/.bun/ox@1.9.1+ff0372d108591aba/node_modules/ox/dist/core/internal/codec/utf8.js
 	/**
 	* Shared `TextEncoder` / `TextDecoder` singletons used by primitive and codec
 	* modules. Centralizing them avoids constructing redundant instances per
@@ -17844,8 +17844,13 @@
 	* @internal
 	*/
 	var encoder$1 = /*#__PURE__*/ new TextEncoder();
-	/** @internal */
-	var decoder$3 = /*#__PURE__*/ new TextDecoder();
+	/**
+	* Keeps a leading U+FEFF, which is part of the decoded string rather than a
+	* byte order mark.
+	*
+	* @internal
+	*/
+	var decoder$3 = /*#__PURE__*/ new TextDecoder("utf-8", { ignoreBOM: true });
 	var scratch = /*#__PURE__*/ new Uint8Array(/*#__PURE__*/ new ArrayBuffer(64));
 	/** Views of the first `n` bytes of `scratch`, by `n`. */
 	var scratchViews = [];
@@ -17904,7 +17909,7 @@
 		}
 		return bytes;
 	}
-	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/Json.js
+	// node_modules/.bun/ox@1.9.1+ff0372d108591aba/node_modules/ox/dist/core/Json.js
 	var bigIntSuffix = "#__bigint";
 	/**
 	* Stringifies a value to its JSON representation, with support for `bigint`.
@@ -17932,7 +17937,7 @@
 			return value;
 		}, space);
 	}
-	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/Hex.js
+	// node_modules/.bun/ox@1.9.1+ff0372d108591aba/node_modules/ox/dist/core/Hex.js
 	init_defineProperty();
 	var hexRegex$1 = /^0x[0-9a-fA-F]*$/;
 	/**
@@ -18372,7 +18377,7 @@
 			_defineProperty(this, "name", "Hex.SizeExceedsPaddingSizeError");
 		}
 	};
-	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/internal/hex.js
+	// node_modules/.bun/ox@1.9.1+ff0372d108591aba/node_modules/ox/dist/core/internal/hex.js
 	/** @internal */
 	function assertSize(hex, size_) {
 		const size = hex.length - 2 + 1 >> 1;
@@ -18438,7 +18443,7 @@
 		if (dir === "right" && (end - start) % 2 === 1) return `0x${data.slice(start, end)}0`;
 		return `0x${data.slice(start, end)}`;
 	}
-	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/Bytes.js
+	// node_modules/.bun/ox@1.9.1+ff0372d108591aba/node_modules/ox/dist/core/Bytes.js
 	init_defineProperty();
 	/**
 	* Instantiates a {@link ox#Bytes.Bytes} value from a `Uint8Array`, a hex string, or an array of unsigned 8-bit integers.
@@ -18799,7 +18804,7 @@
 			_defineProperty(this, "name", "Bytes.SizeExceedsPaddingSizeError");
 		}
 	};
-	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/internal/engine.js
+	// node_modules/.bun/ox@1.9.1+ff0372d108591aba/node_modules/ox/dist/core/internal/engine.js
 	/**
 	* The installed overrides. Empty by default -- a bare object literal, so
 	* bundlers treat it as side-effect free.
@@ -18807,14 +18812,14 @@
 	* @internal
 	*/
 	var overrides = {};
-	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/internal/hash.js
+	// node_modules/.bun/ox@1.9.1+ff0372d108591aba/node_modules/ox/dist/core/internal/hash.js
 	var keccak256Default = (input) => keccak_256(input);
 	/** @internal */
 	var keccak256$1 = (input) => {
 		var _overrides$Hash$kecca, _overrides$Hash8;
 		return ((_overrides$Hash$kecca = (_overrides$Hash8 = overrides.Hash) === null || _overrides$Hash8 === void 0 ? void 0 : _overrides$Hash8.keccak256) !== null && _overrides$Hash$kecca !== void 0 ? _overrides$Hash$kecca : keccak256Default)(input);
 	};
-	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/Hash.js
+	// node_modules/.bun/ox@1.9.1+ff0372d108591aba/node_modules/ox/dist/core/Hash.js
 	init_defineProperty();
 	/**
 	* Calculates the [Keccak256](https://en.wikipedia.org/wiki/SHA-3) hash of a {@link ox#Bytes.Bytes} or {@link ox#Hex.Hex} value.
@@ -18860,7 +18865,7 @@
 		if (as === "Bytes") return bytes;
 		return fromBytes$2(bytes);
 	}
-	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/internal/lru.js
+	// node_modules/.bun/ox@1.9.1+ff0372d108591aba/node_modules/ox/dist/core/internal/lru.js
 	init_defineProperty();
 	/**
 	* Map with a bounded FIFO eviction policy. Reads do not reorder entries; only
@@ -18903,7 +18908,7 @@
 			}
 		};
 	}
-	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/internal/caches.js
+	// node_modules/.bun/ox@1.9.1+ff0372d108591aba/node_modules/ox/dist/core/internal/caches.js
 	/**
 	* Global caches, cleared together by `Caches.clear` and on every engine change.
 	* Only `checksum` is public (`Caches.checksum`).
@@ -18914,7 +18919,7 @@
 		typeHash: /*#__PURE__*/ new BoundedMap(1024),
 		signatureHashByItem: /*#__PURE__*/ weakCache()
 	};
-	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/regex.js
+	// node_modules/.bun/ox@1.9.1+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/regex.js
 	/** @internal */
 	function execTyped(regex, string) {
 		const match = regex.exec(string);
@@ -18926,7 +18931,7 @@
 	var integerRegex$1 = /^u?int(8|16|24|32|40|48|56|64|72|80|88|96|104|112|120|128|136|144|152|160|168|176|184|192|200|208|216|224|232|240|248|256)?$/;
 	/** @internal */
 	var isTupleRegex = /^\(.+?\).*?$/;
-	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/formatAbiParameter.js
+	// node_modules/.bun/ox@1.9.1+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/formatAbiParameter.js
 	init_objectSpread2();
 	var tupleRegex = new RegExp("^tuple(?<array>(\\[(\\d*)\\])*)$", "");
 	/**
@@ -18953,7 +18958,7 @@
 		if (abiParameter.name) return `${type} ${abiParameter.name}`;
 		return type;
 	}
-	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/formatAbiParameters.js
+	// node_modules/.bun/ox@1.9.1+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/formatAbiParameters.js
 	/**
 	* Formats `AbiParameter`s to human-readable ABI parameters.
 	*
@@ -18970,7 +18975,7 @@
 		}
 		return params;
 	}
-	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/formatAbiItem.js
+	// node_modules/.bun/ox@1.9.1+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/formatAbiItem.js
 	/**
 	* Formats ABI item (e.g. error, event, function) into human-readable ABI item
 	*
@@ -18986,7 +18991,7 @@
 		if (abiItem.type === "fallback") return `fallback() external${abiItem.stateMutability === "payable" ? " payable" : ""}`;
 		return "receive() external payable";
 	}
-	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/errors.js
+	// node_modules/.bun/ox@1.9.1+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/errors.js
 	init_defineProperty();
 	var InvalidAbiItemError = class extends BaseError {
 		constructor({ signature }) {
@@ -19096,7 +19101,7 @@
 			_defineProperty(this, "name", "Abi.CircularReferenceError");
 		}
 	};
-	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/runtime/signatures.js
+	// node_modules/.bun/ox@1.9.1+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/runtime/signatures.js
 	var errorSignatureRegex = new RegExp("^error (?<name>[a-zA-Z$_][a-zA-Z0-9$_]*)\\((?<parameters>.*?)\\)$", "");
 	function isErrorSignature(signature) {
 		return errorSignatureRegex.test(signature);
@@ -19155,7 +19160,7 @@
 		"memory",
 		"storage"
 	]);
-	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/runtime/cache.js
+	// node_modules/.bun/ox@1.9.1+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/runtime/cache.js
 	/**
 	* Gets the parameter cache key namespaced by `type` and `structs`. This prevents
 	* parameters from being accessible to types that don't allow them (e.g.
@@ -19294,7 +19299,7 @@
 			indexed: true
 		}]
 	]);
-	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/runtime/utils.js
+	// node_modules/.bun/ox@1.9.1+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/runtime/utils.js
 	init_objectSpread2();
 	function parseSignature(signature, structs = {}) {
 		if (isFunctionSignature(signature)) return parseFunctionSignature(signature, structs);
@@ -19496,7 +19501,7 @@
 	function isValidDataLocation(type, isArray) {
 		return isArray || type === "bytes" || type === "string" || type === "tuple";
 	}
-	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/runtime/structs.js
+	// node_modules/.bun/ox@1.9.1+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/runtime/structs.js
 	init_objectSpread2();
 	function parseStructs(signatures) {
 		const shallowStructs = {};
@@ -19553,7 +19558,7 @@
 		}
 		return components;
 	}
-	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/parseAbiItem.js
+	// node_modules/.bun/ox@1.9.1+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/parseAbiItem.js
 	/**
 	* Parses human-readable ABI item (e.g. error, event, function) into `Abi` item.
 	*
@@ -19576,7 +19581,7 @@
 		if (!abiItem) throw new InvalidAbiItemError({ signature });
 		return abiItem;
 	}
-	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/Caches.js
+	// node_modules/.bun/ox@1.9.1+ff0372d108591aba/node_modules/ox/dist/core/Caches.js
 	var checksum$2 = caches.checksum;
 	var ZERO$4 = 48;
 	var NINE = 57;
@@ -19623,7 +19628,7 @@
 	function hasShape(value) {
 		return classify$2(value) !== 0;
 	}
-	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/Address.js
+	// node_modules/.bun/ox@1.9.1+ff0372d108591aba/node_modules/ox/dist/core/Address.js
 	init_defineProperty();
 	/**
 	* Asserts that the given value is a valid {@link ox#Address.Address}.
@@ -19807,7 +19812,7 @@
 			_defineProperty(this, "name", "Address.InvalidChecksumError");
 		}
 	};
-	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/parseAbiParameters.js
+	// node_modules/.bun/ox@1.9.1+ff0372d108591aba/node_modules/ox/dist/core/internal/human-readable/parseAbiParameters.js
 	/**
 	* Parses human-readable ABI parameters into `AbiParameter`s.
 	*
@@ -19837,7 +19842,7 @@
 		if (abiParameters.length === 0) throw new InvalidAbiParametersError({ params });
 		return abiParameters;
 	}
-	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/internal/cursor.js
+	// node_modules/.bun/ox@1.9.1+ff0372d108591aba/node_modules/ox/dist/core/internal/cursor.js
 	init_defineProperty();
 	var staticCursor = {
 		bytes: /* @__PURE__ */ new Uint8Array(),
@@ -20064,13 +20069,13 @@
 			_defineProperty(this, "name", "Cursor.RecursiveReadLimitExceededError");
 		}
 	};
-	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/Solidity.js
+	// node_modules/.bun/ox@1.9.1+ff0372d108591aba/node_modules/ox/dist/core/Solidity.js
 	var arrayRegex = /^(.*)\[([0-9]*)\]$/;
 	var bytesRegex = /^bytes([1-9]|1[0-9]|2[0-9]|3[0-2])?$/;
 	var integerRegex = /^(u?int)(8|16|24|32|40|48|56|64|72|80|88|96|104|112|120|128|136|144|152|160|168|176|184|192|200|208|216|224|232|240|248|256)?$/;
 	var maxInt256 = 57896044618658097711785492504343953926634992332820282019728792003956564819967n;
 	var maxUint256 = 115792089237316195423570985008687907853269984665640564039457584007913129639935n;
-	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/AbiParameters.js
+	// node_modules/.bun/ox@1.9.1+ff0372d108591aba/node_modules/ox/dist/core/AbiParameters.js
 	init_defineProperty();
 	function decode$5(parameters, data, options = {}) {
 		const { as = "Array", checksumAddress = true } = options;
@@ -20088,7 +20093,7 @@
 			const param = parameters[i];
 			try {
 				var _param$name;
-				if (consumed < bytes.length) cursor.setPosition(consumed);
+				cursor.position = consumed;
 				const [data_, consumed_] = decodeParameter(cursor, param, {
 					checksumAddress,
 					staticPosition: 0
@@ -20481,7 +20486,7 @@
 			_defineProperty(this, "name", "AbiParameters.InvalidTypeError");
 		}
 	};
-	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/internal/abiParameters.js
+	// node_modules/.bun/ox@1.9.1+ff0372d108591aba/node_modules/ox/dist/core/internal/abiParameters.js
 	init_objectSpread2();
 	/** @internal */
 	function decodeParameter(cursor, param, options) {
@@ -20990,7 +20995,7 @@
 		if (arrayComponents && hasDynamicChild(_objectSpread2(_objectSpread2({}, param), {}, { type: arrayComponents[1] }))) return true;
 		return false;
 	}
-	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/internal/abiItem.js
+	// node_modules/.bun/ox@1.9.1+ff0372d108591aba/node_modules/ox/dist/core/internal/abiItem.js
 	init_objectSpread2();
 	/** @internal */
 	function normalizeSignature(signature) {
@@ -21126,7 +21131,7 @@
 		if (Array.isArray(arg)) return arg[index];
 		return arg === null || arg === void 0 ? void 0 : arg[component.name];
 	}
-	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/AbiItem.js
+	// node_modules/.bun/ox@1.9.1+ff0372d108591aba/node_modules/ox/dist/core/AbiItem.js
 	init_objectSpread2();
 	init_defineProperty();
 	/**
@@ -21473,7 +21478,7 @@
 			_defineProperty(this, "name", "AbiItem.InvalidSelectorSizeError");
 		}
 	};
-	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/AbiFunction.js
+	// node_modules/.bun/ox@1.9.1+ff0372d108591aba/node_modules/ox/dist/core/AbiFunction.js
 	init_defineProperty();
 	function decodeData(...parameters) {
 		const [abiFunction, data, options] = (() => {
@@ -21763,7 +21768,7 @@
 			_defineProperty(this, "name", "AbiFunction.SelectorMismatchError");
 		}
 	};
-	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/TypedData.js
+	// node_modules/.bun/ox@1.9.1+ff0372d108591aba/node_modules/ox/dist/core/TypedData.js
 	init_objectSpread2();
 	init_defineProperty();
 	/**
@@ -23923,7 +23928,7 @@
 			current = result.plan;
 		}
 	};
-	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/Rlp.js
+	// node_modules/.bun/ox@1.9.1+ff0372d108591aba/node_modules/ox/dist/core/Rlp.js
 	init_defineProperty();
 	/**
 	* Encodes a {@link ox#Bytes.Bytes} or {@link ox#Hex.Hex} value into a Recursive-Length Prefix (RLP) value.
@@ -24271,7 +24276,7 @@
 	function invalidNibble(hex) {
 		return new InvalidHexValueError(hex);
 	}
-	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/Signature.js
+	// node_modules/.bun/ox@1.9.1+ff0372d108591aba/node_modules/ox/dist/core/Signature.js
 	init_defineProperty();
 	/**
 	* Asserts that a Signature is valid.
@@ -24688,7 +24693,7 @@
 			_defineProperty(this, "name", "Signature.InvalidVError");
 		}
 	};
-	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/Authorization.js
+	// node_modules/.bun/ox@1.9.1+ff0372d108591aba/node_modules/ox/dist/core/Authorization.js
 	init_defineProperty();
 	/**
 	* Computes the sign payload for an {@link ox#Authorization.Authorization} in [EIP-7702 format](https://eips.ethereum.org/EIPS/eip-7702): `keccak256('0x05' || rlp([chain_id, address, nonce]))`.
@@ -24844,7 +24849,7 @@
 			value: `${yParity}`
 		});
 	}
-	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/PersonalMessage.js
+	// node_modules/.bun/ox@1.9.1+ff0372d108591aba/node_modules/ox/dist/core/PersonalMessage.js
 	/**
 	* Precomputed `0x19 ‖ "Ethereum Signed Message:\n"` prefix (the invariant part
 	* of the ERC-191 v0x45 envelope). Concatenated with the per-message
@@ -24871,6 +24876,7 @@
 	* @returns The encoded personal sign message.
 	*/
 	function encode$2(data) {
+		if (typeof data === "string" && data.length % 2) throw new InvalidLengthError(data);
 		const message = from$7(data);
 		return concat$7(erc191PrefixHex, fromString$2(String(size$1(message))), message);
 	}
@@ -24897,7 +24903,7 @@
 	function getSignPayload$4(data) {
 		return keccak256(encode$2(data));
 	}
-	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/AccessList.js
+	// node_modules/.bun/ox@1.9.1+ff0372d108591aba/node_modules/ox/dist/core/AccessList.js
 	init_defineProperty();
 	/**
 	* Converts a structured Access List into a list of tuples.
@@ -24946,7 +24952,7 @@
 			_defineProperty(this, "name", "AccessList.InvalidStorageKeySizeError");
 		}
 	};
-	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/internal/tx.js
+	// node_modules/.bun/ox@1.9.1+ff0372d108591aba/node_modules/ox/dist/core/internal/tx.js
 	/**
 	* Encodes a transaction quantity (`bigint` or `number`) as an RLP scalar Hex.
 	* Returns `'0x'` (RLP empty bytes) for `undefined`, `null`, or zero values.
@@ -24960,7 +24966,7 @@
 		if (typeof value === "bigint" ? value === 0n : value === 0) return "0x";
 		return fromNumber$1(value);
 	}
-	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/TxEnvelopeEip2930.js
+	// node_modules/.bun/ox@1.9.1+ff0372d108591aba/node_modules/ox/dist/core/TxEnvelopeEip2930.js
 	init_objectSpread2();
 	/**
 	* Asserts a {@link ox#TxEnvelopeEip2930.TxEnvelopeEip2930} is valid.
@@ -25130,7 +25136,7 @@
 			...signature ? toTuple$1(signature) : []
 		]));
 	}
-	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/TxEnvelopeEip7702.js
+	// node_modules/.bun/ox@1.9.1+ff0372d108591aba/node_modules/ox/dist/core/TxEnvelopeEip7702.js
 	init_objectSpread2();
 	var serializedType$1 = "0x04";
 	/**
@@ -25329,7 +25335,7 @@
 			...signature ? toTuple$1(signature) : []
 		]));
 	}
-	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/TxEnvelopeLegacy.js
+	// node_modules/.bun/ox@1.9.1+ff0372d108591aba/node_modules/ox/dist/core/TxEnvelopeLegacy.js
 	init_objectSpread2();
 	/**
 	* Asserts a {@link ox#TxEnvelopeLegacy.TxEnvelopeLegacy} is valid.
@@ -25541,7 +25547,7 @@
 		];
 		return fromHex$1(serialized);
 	}
-	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/Value.js
+	// node_modules/.bun/ox@1.9.1+ff0372d108591aba/node_modules/ox/dist/core/Value.js
 	init_defineProperty();
 	/** @see https://ethereum.github.io/yellowpaper/paper.pdf */
 	var exponents = {
@@ -25646,7 +25652,7 @@
 	var init_objectWithoutProperties = __esmMin((() => {
 		init_objectWithoutPropertiesLoose();
 	}));
-	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/TxEnvelope.js
+	// node_modules/.bun/ox@1.9.1+ff0372d108591aba/node_modules/ox/dist/core/TxEnvelope.js
 	init_defineProperty();
 	/**
 	* Thrown when a fee cap is too high.
@@ -25726,7 +25732,7 @@
 			_defineProperty(this, "name", "TransactionEnvelope.TipAboveFeeCapError");
 		}
 	};
-	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/TxEnvelopeEip1559.js
+	// node_modules/.bun/ox@1.9.1+ff0372d108591aba/node_modules/ox/dist/core/TxEnvelopeEip1559.js
 	init_objectSpread2();
 	var serializedType = "0x02";
 	/**
@@ -27126,7 +27132,7 @@
 			nearMiss: "core-instruction"
 		}
 	];
-	// node_modules/.bun/ox@1.9.0+ff0372d108591aba/node_modules/ox/dist/core/ContractAddress.js
+	// node_modules/.bun/ox@1.9.1+ff0372d108591aba/node_modules/ox/dist/core/ContractAddress.js
 	/**
 	* Computes contract address via [CREATE](https://ethereum.stackexchange.com/questions/68943/create-opcode-what-does-it-really-do/68945#68945) opcode.
 	*
@@ -51305,7 +51311,7 @@ zoo`.split("\n"));
 			interrupt
 		};
 	}
-	// node_modules/.bun/@qntx+nostr@0.16.0+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/util-D8wUYmm0.mjs
+	// node_modules/.bun/@qntx+nostr@0.18.0+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/util-D8wUYmm0.mjs
 	init_utils$2();
 	init_defineProperty();
 	/** Base error for all @qntx/nostr failures. */
@@ -51403,7 +51409,7 @@ zoo`.split("\n"));
 		}
 		return false;
 	}
-	// node_modules/.bun/@qntx+nostr@0.16.0+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/kind-BAnfDHdg.mjs
+	// node_modules/.bun/@qntx+nostr@0.18.0+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/kind-BAnfDHdg.mjs
 	/** Kind numbers used by this package. */
 	var Kind = {
 		Metadata: 0,
@@ -51435,7 +51441,7 @@ zoo`.split("\n"));
 		EmojiSet: 30030,
 		StarterPack: 39089
 	};
-	// node_modules/.bun/@qntx+nostr@0.16.0+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/event-B__SmruU.mjs
+	// node_modules/.bun/@qntx+nostr@0.18.0+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/event-B__SmruU.mjs
 	init_sha2();
 	/** Type guard: a non-empty array of strings. */
 	function isTag(value) {
@@ -51515,7 +51521,7 @@ zoo`.split("\n"));
 		const serialized = serializeEvent(event);
 		return bytesToHex$1(sha256$1(utf8Encoder.encode(serialized)));
 	}
-	// node_modules/.bun/@qntx+nostr@0.16.0+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/key-BxwA02Gx.mjs
+	// node_modules/.bun/@qntx+nostr@0.18.0+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/key-BxwA02Gx.mjs
 	init_utils$2();
 	init_sha2();
 	init_secp256k1();
@@ -51662,7 +51668,7 @@ zoo`.split("\n"));
 		markVerified(event);
 		return event;
 	}
-	// node_modules/.bun/@qntx+nostr@0.16.0+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/verifier-iQR5ivRF.mjs
+	// node_modules/.bun/@qntx+nostr@0.18.0+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/verifier-yS84517j.mjs
 	/**
 	* Build an event verifier with exactly the semantics of {@link verifyEvent}, delegating the hash and
 	* signature check to `backend`. Verified/failed results share `verifyEvent`'s WeakSet caches, so
@@ -51684,7 +51690,7 @@ zoo`.split("\n"));
 	}
 	/** Verify event id and BIP-340 signature. Uses WeakSet cache (does not mutate the event). */
 	var verifyEvent = createEventVerifier(nobleBackend);
-	// node_modules/.bun/@qntx+nostr@0.16.0+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/error-Cord_cbw.mjs
+	// node_modules/.bun/@qntx+nostr@0.18.0+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/error-Cord_cbw.mjs
 	init_defineProperty();
 	/** Thrown when a method is called on a signer after {@link NostrSigner dispose}. */
 	var SignerDisposedError = class extends NostrError {
@@ -51693,7 +51699,7 @@ zoo`.split("\n"));
 			_defineProperty(this, "name", "SignerDisposedError");
 		}
 	};
-	// node_modules/.bun/@qntx+nostr@0.16.0+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/nips/nip04.mjs
+	// node_modules/.bun/@qntx+nostr@0.18.0+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/nips/nip04.mjs
 	init_utils$2();
 	init_base();
 	/** NIP-04 legacy encrypted direct messages. Prefer NIP-44 for new applications. */
@@ -51754,7 +51760,7 @@ zoo`.split("\n"));
 		if (parts.length !== 2 || ciphertext === void 0 || ciphertext === "" || iv === void 0 || iv === "") throw new CryptoError("invalid NIP-04 payload: missing iv");
 		return [ciphertext, iv];
 	}
-	// node_modules/.bun/@qntx+nostr@0.16.0+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/nips/nip44.mjs
+	// node_modules/.bun/@qntx+nostr@0.18.0+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/nips/nip44.mjs
 	init_utils$2();
 	init_sha2();
 	init_base();
@@ -51876,7 +51882,7 @@ zoo`.split("\n"));
 		if (!equalBytes$10(hmacAad(hmac_key, ciphertext, nonce), mac)) throw new CryptoError("invalid MAC");
 		return unpad(chacha20(chacha_key, chacha_nonce, ciphertext));
 	}
-	// node_modules/.bun/@qntx+nostr@0.16.0+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/nips/nip59.mjs
+	// node_modules/.bun/@qntx+nostr@0.18.0+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/nips/nip59.mjs
 	init_defineProperty();
 	init_objectSpread2();
 	/**
@@ -51944,9 +51950,9 @@ zoo`.split("\n"));
 		if (sealRaw.pubkey !== rumor.pubkey) throw new Nip59Error("seal pubkey does not match rumor pubkey");
 		return rumor;
 	}
-	// node_modules/.bun/@qntx+nostr@0.16.0+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/nips/nip46.mjs
+	// node_modules/.bun/@qntx+nostr@0.18.0+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/nips/nip46.mjs
 	init_defineProperty();
-	// node_modules/.bun/@qntx+nostr@0.16.0+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/signer-Y3gcghwd.mjs
+	// node_modules/.bun/@qntx+nostr@0.18.0+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/signer-BtbejSzR.mjs
 	init_utils$2();
 	init_objectSpread2();
 	var _keys;
@@ -52043,7 +52049,7 @@ zoo`.split("\n"));
 		}
 		return key;
 	}
-	// node_modules/.bun/@qntx+nostr@0.16.0+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/nips/nip19.mjs
+	// node_modules/.bun/@qntx+nostr@0.18.0+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/nips/nip19.mjs
 	init_base();
 	/** Maximum bech32 string length accepted by {@link decode} (NIP-19). */
 	var Bech32MaxSize = 5e3;
@@ -52279,7 +52285,7 @@ zoo`.split("\n"));
 		swap32IfBE(B32);
 		return scryptOutput(password, dkLen, B, V, tmp);
 	}
-	// node_modules/.bun/@qntx+nostr@0.16.0+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/nips/nip49.mjs
+	// node_modules/.bun/@qntx+nostr@0.18.0+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/nips/nip49.mjs
 	init_utils$2();
 	init_defineProperty();
 	init_objectSpread2();
@@ -53389,7 +53395,7 @@ zoo`.split("\n"));
 			}
 		};
 	}
-	// node_modules/.bun/@qntx+ur@4.1.0+ca6ba813fa93f2e6/node_modules/@qntx/ur/dist/ur-ChGW72hQ.mjs
+	// node_modules/.bun/@qntx+ur@4.2.0+ca6ba813fa93f2e6/node_modules/@qntx/ur/dist/ur-ChGW72hQ.mjs
 	init_sha2();
 	init_defineProperty();
 	init_objectSpread2();
@@ -57548,8 +57554,55 @@ zoo`.split("\n"));
 		if (value === void 0) throw CborError$1.wrongType();
 		return value;
 	};
-	// node_modules/.bun/@qntx+ur@4.1.0+ca6ba813fa93f2e6/node_modules/@qntx/ur/dist/typed-C8j8iVYT.mjs
+	// node_modules/.bun/@qntx+ur@4.2.0+ca6ba813fa93f2e6/node_modules/@qntx/ur/dist/typed-BHaSnizw.mjs
 	init_defineProperty();
+	var OPEN$1 = /* @__PURE__ */ new Float64Array(64);
+	/**
+	* Whether `data` opens more than {@link CBOR_MAX_DEPTH} nested containers. Walks CBOR heads
+	* iteratively, in the decoder's order, and stops at the end of the first item, the end of input, or
+	* the first head the decoder rejects (reserved or indefinite additional info). Everything else is
+	* left to the decoder, which never reads past the point where this walk stopped. Arguments above
+	* 2^53 lose precision but stay larger than any input, so the outcome is unchanged.
+	*/
+	function exceedsCborDepth(data) {
+		let depth = 0;
+		let pos = 0;
+		for (;;) {
+			var _data;
+			const initial = data[pos];
+			if (initial === void 0) return false;
+			const major = initial >> 5;
+			const info = initial & 31;
+			if (info > 27) return false;
+			const argLength = info < 24 ? 0 : 1 << info - 24;
+			if (pos + 1 + argLength > data.length) return false;
+			let arg = info < 24 ? info : 0;
+			for (let i = 1; i <= argLength; i++) arg = arg * 256 + ((_data = data[pos + i]) !== null && _data !== void 0 ? _data : 0);
+			pos += 1 + argLength;
+			if (major === 2 || major === 3) {
+				if (arg > data.length - pos) return false;
+				pos += arg;
+			} else if (major >= 4 && major <= 6) {
+				if (depth === 64) return true;
+				const items = major === 4 ? arg : major === 5 ? arg * 2 : 1;
+				if (items > 0) {
+					OPEN$1[depth] = items;
+					depth += 1;
+					continue;
+				}
+			}
+			for (;;) {
+				var _OPEN;
+				if (depth === 0) return false;
+				const remaining = ((_OPEN = OPEN$1[depth - 1]) !== null && _OPEN !== void 0 ? _OPEN : 0) - 1;
+				if (remaining > 0) {
+					OPEN$1[depth - 1] = remaining;
+					break;
+				}
+				depth -= 1;
+			}
+		}
+	}
 	function mapCborDecode(run) {
 		try {
 			return run();
@@ -57578,9 +57631,16 @@ zoo`.split("\n"));
 			const prepared = input instanceof Uint8Array ? new Uint8Array(input) : input;
 			return new Ur(parseUrType(type), mapCborType(() => cbor(prepared)));
 		}
-		/** Wrap already-encoded dCBOR bytes. */
+		/**
+		* Wrap already-encoded dCBOR bytes. Nesting deeper than `CBOR_MAX_DEPTH` (64) is `ResourceLimit`
+		* (`cborDepth`), checked before decoding; non-dCBOR is `CborDecode`.
+		*/
 		static fromCborData(type, data) {
 			const bytes = new Uint8Array(data);
+			if (exceedsCborDepth(bytes)) fail$3({
+				code: "ResourceLimit",
+				limit: "cborDepth"
+			});
 			const value = mapCborDecode(() => decodeCbor(bytes));
 			return new Ur(parseUrType(type), value);
 		}
@@ -57645,7 +57705,7 @@ zoo`.split("\n"));
 			return codec.decode(extractTaggedContent(cbor));
 		});
 	}
-	// node_modules/.bun/@qntx+ur@4.1.0+ca6ba813fa93f2e6/node_modules/@qntx/ur/dist/registry-BGnkPqkV.mjs
+	// node_modules/.bun/@qntx+ur@4.2.0+ca6ba813fa93f2e6/node_modules/@qntx/ur/dist/registry-alnBN2v1.mjs
 	init_objectSpread2();
 	function copyBuf(bytes) {
 		return new Uint8Array(bytes);
@@ -58136,7 +58196,7 @@ zoo`.split("\n"));
 	TAGS["crypto-account"], TAGS["account-descriptor"];
 	TAGS.sskr, TAGS["crypto-sskr"];
 	TAGS.envelope;
-	// node_modules/.bun/@qntx+ur@4.1.0+ca6ba813fa93f2e6/node_modules/@qntx/ur/dist/interop.mjs
+	// node_modules/.bun/@qntx+ur@4.2.0+ca6ba813fa93f2e6/node_modules/@qntx/ur/dist/interop.mjs
 	init_objectSpread2();
 	init_objectWithoutProperties();
 	var _excluded = ["isPrivate"];
