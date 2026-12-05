@@ -331,6 +331,12 @@ type ChainRequestInputBase =
       readonly txid: string;
       /** The target package (parent + child) fee rate — a tier, or an exact custom rate. */
       readonly fee: BitcoinFee;
+      /**
+       * The exact outpoints (`txid:vout`) of the parent the child spends; omit to spend the
+       * parent's own outputs — for a parent that is not a tracked own send, only those automatic
+       * selection would pick. Naming an inscription-protected output opts into spending it.
+       */
+      readonly inputs?: ReadonlyArray<string>;
     }
   | {
       readonly method: "evm-delegation";

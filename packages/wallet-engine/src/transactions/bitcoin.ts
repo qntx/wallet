@@ -732,6 +732,30 @@ export const createBitcoinRoute = (): BitcoinRoute => {
     const [txid = "", vout = "0"] = key.split(":");
     return reserved.has(key) || bitcoinUtxos.isLocked({ txid, vout: Number(vout) });
   };
+  /**
+   * Named inputs are the exact coins a build spends — each must be among the candidates, unfrozen
+   * and unheld. Naming an inscription-protected coin is the explicit opt-in that automatic
+   * selection never grants.
+   */
+  const namedUtxos = <U extends { readonly txid: string; readonly vout: number }>(
+    named: ReadonlyArray<string>,
+    candidates: ReadonlyArray<U>,
+    frozen: ReadonlySet<string>,
+    unknown: string,
+  ): U[] =>
+    named.map((outpoint) => {
+      const utxo = candidates.find((u) => `${u.txid}:${String(u.vout)}` === outpoint);
+      if (utxo === undefined) {
+        throw new PrepareRefusedError("input-unknown", `${outpoint} is not ${unknown}`);
+      }
+      if (frozen.has(outpoint)) {
+        throw new PrepareRefusedError("input-frozen", `${outpoint} is frozen`);
+      }
+      if (isHeld(outpoint)) {
+        throw new PrepareRefusedError("input-held", `${outpoint} is held by another transaction`);
+      }
+      return utxo;
+    });
   const releaseReservation = (requestId: string): void => {
     reservedChange.delete(requestId);
     for (const [key, holder] of reserved) {
@@ -892,31 +916,15 @@ export const createBitcoinRoute = (): BitcoinRoute => {
       network,
       frozen,
     );
-    // Named inputs are the exact coins this send spends — each must be an account candidate,
-    // unfrozen and unheld. Naming an inscription-protected coin is the explicit opt-in that
-    // automatic selection never grants.
     const source =
       named === undefined
         ? built.spendable
-        : [...new Set(named)].map((outpoint) => {
-            const utxo = built.candidates.find((u) => `${u.txid}:${String(u.vout)}` === outpoint);
-            if (utxo === undefined) {
-              throw new PrepareRefusedError(
-                "input-unknown",
-                `${outpoint} is not a spendable output of this account`,
-              );
-            }
-            if (frozen.has(outpoint)) {
-              throw new PrepareRefusedError("input-frozen", `${outpoint} is frozen`);
-            }
-            if (isHeld(outpoint)) {
-              throw new PrepareRefusedError(
-                "input-held",
-                `${outpoint} is held by another transaction`,
-              );
-            }
-            return utxo;
-          });
+        : namedUtxos(
+            [...new Set(named)],
+            built.candidates,
+            frozen,
+            "a spendable output of this account",
+          );
     const net = bitcoinNetwork(network);
     const rawTxes =
       template === "btc.bip44" ? await fetchRawTxes(es, source) : new Map<string, Uint8Array>();
@@ -1593,7 +1601,7 @@ export const createBitcoinRoute = (): BitcoinRoute => {
     parent: TrackedTransaction | undefined,
     requestId: string,
   ): Promise<PreparedRequest> => {
-    const { account, network, txid, fee } = input;
+    const { account, network, txid, fee, inputs: named } = input;
     if (account.kind !== "hd") {
       throw new ChainError("unsupported", "imported keys cannot sign bitcoin transactions");
     }
@@ -1602,6 +1610,13 @@ export const createBitcoinRoute = (): BitcoinRoute => {
     if (!/^[0-9a-f]{64}$/.test(txid)) {
       throw new ChainError("invalid-request", "the parent txid is not a lowercase transaction id");
     }
+    if (named !== undefined && (named.length === 0 || new Set(named).size !== named.length)) {
+      throw new ChainError(
+        "invalid-request",
+        "the cpfp inputs must be a non-empty list of distinct outpoints",
+      );
+    }
+    const net = bitcoinNetwork(network);
     const template =
       (["btc.bip44", "btc.bip49", "btc.bip84", "btc.bip86"] as const).find(
         (x) => x === account.template,
@@ -1629,16 +1644,29 @@ export const createBitcoinRoute = (): BitcoinRoute => {
     if (ofParent.length === 0) {
       throw new PrepareRefusedError("input-unknown", `the account owns no output of ${txid}`);
     }
-    const unfrozen = ofParent.filter((u) => !frozen.has(`${u.txid}:${u.vout}`));
-    if (unfrozen.length === 0) {
-      throw new PrepareRefusedError("input-frozen", "the parent's own outputs are frozen");
-    }
-    const spendable = unfrozen.filter((u) => !isHeld(`${u.txid}:${u.vout}`));
-    if (spendable.length === 0) {
-      throw new PrepareRefusedError(
-        "input-held",
-        "the parent's outputs are already reserved by another request",
-      );
+    let spendable: ReadonlyArray<BtcUtxo>;
+    if (named === undefined) {
+      const unfrozen = ofParent.filter((u) => !frozen.has(`${u.txid}:${u.vout}`));
+      if (unfrozen.length === 0) {
+        throw new PrepareRefusedError("input-frozen", "the parent's own outputs are frozen");
+      }
+      const eligible =
+        parent?.btc === undefined ? selectableUtxos(unfrozen, net.params, frozen) : unfrozen;
+      if (eligible.length === 0) {
+        throw new PrepareRefusedError(
+          "input-frozen",
+          "the parent's own outputs may carry an inscription; name them in inputs to spend them",
+        );
+      }
+      spendable = eligible.filter((u) => !isHeld(`${u.txid}:${u.vout}`));
+      if (spendable.length === 0) {
+        throw new PrepareRefusedError(
+          "input-held",
+          "the parent's outputs are already reserved by another request",
+        );
+      }
+    } else {
+      spendable = namedUtxos(named, ofParent, frozen, `an output of ${txid} this account owns`);
     }
     /* The spent keys and the change pick are reserved with no await between the checks above and
        the reservations, so two concurrent children of one parent cannot both pass; a failure
@@ -1737,7 +1765,6 @@ export const createBitcoinRoute = (): BitcoinRoute => {
         template,
         (u) => parentRaws.get(u.txid),
       );
-      const net = bitcoinNetwork(network);
       const inTotal = spendable.reduce((a, u) => a + u.value, 0);
       const probe = bitcoin.buildExactPsbt(
         childInputs,

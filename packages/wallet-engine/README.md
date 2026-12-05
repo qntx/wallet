@@ -313,13 +313,19 @@ ledger can make a landed send read absent.
 
 A `cpfp` request bumps any unconfirmed Bitcoin transaction whose outputs the account owns —
 the wallet's own send, named by its hash exactly like an incoming payment somebody else sent —
-with a child spending every owned output of the parent back to the account's change. `txid` is
-the parent's on-chain id; `fee` is the target _package_ rate (parent + child) as a tier or a
-custom `{ satPerVbyte }`, and the child's own fee is what the package rate minus the parent's
-fee leaves. A tracked parent's fee and vsize come from its build record; an untracked one is
-read off both endpoints, which must agree exactly or the build is refused — a child of an
-incoming payment therefore carries no `parentId` and its request no `target`. A confirmed
-parent, an output the scan never saw (`input-unknown`), an all-frozen (`input-frozen`) or an
+with a child spending owned outputs of the parent back to the account's change. For a parent
+that is not a tracked own send, automatic selection skips inscription-protected outputs (the
+same rule as a send: taproot, or at most 20_000 sats) and the build refuses `input-frozen` when
+all owned outputs are protected; the optional `inputs` names the exact parent outpoints to spend
+and is the explicit opt-in for protected outputs, like a send's `inputs`. Named outputs must be
+outputs of `txid` the account owns, unfrozen and unheld, and an empty or duplicated list is
+`invalid-request`; a tracked own send still spends all its own outputs. `txid` is the parent's
+on-chain id; `fee` is the target _package_ rate (parent + child) as a tier or a custom
+`{ satPerVbyte }`, and the child's own fee is what the package rate minus the parent's fee
+leaves. A tracked parent's fee and vsize come from its build record; an untracked one is read
+off both endpoints, which must agree exactly or the build is refused — a child of an incoming
+payment therefore carries no `parentId` and its request no `target`. A confirmed parent, an
+output the scan never saw (`input-unknown`), an all-frozen (`input-frozen`) or an
 already-reserved parent output (`input-held`, as a second concurrent child of the same parent)
 refuse before any build, and a child fee that would leave the change output below the dust
 limit is `insufficient-funds`.

@@ -16,7 +16,10 @@ import { scriptPubKey, scripthash } from "../src/chains/bitcoin-scan.ts";
 import { assessBitcoinPsbts } from "../src/requests/risk.ts";
 import { createBitcoinRoute } from "../src/transactions/bitcoin.ts";
 import type { RouteContext, SignParams } from "../src/transactions/route.ts";
+import { expectPrepareRefusal } from "./prepare-refusal.ts";
 import { routeCpfp, routeSend } from "./send-helpers.ts";
+import { ACCOUNT, world } from "./support/btc-world.ts";
+import type { Booted } from "./support/btc-world.ts";
 
 const SEED = new Uint8Array(64).fill(1);
 const HD84 = HDKey.fromMasterSeed(SEED).derive("m/84'/0'/0'");
@@ -347,6 +350,83 @@ describe("cpfp still spends the parent's own small outputs", () => {
       { kind: "password", password: "pw" },
     );
     expect(child.parentId).toBe(parent.id);
+  });
+});
+
+describe("cpfp of an untracked incoming payment protects inscriptions", () => {
+  const prepareCpfp = async (booted: Booted, txid: string, inputs?: ReadonlyArray<string>) =>
+    booted.ctl.prepareCpfp(
+      {
+        method: "cpfp",
+        account: ACCOUNT,
+        network: NET,
+        txid,
+        fee: { satPerVbyte: 20 },
+        ...(inputs === undefined ? {} : { inputs }),
+      },
+      "req-cpfp",
+    );
+
+  const incoming = (w: ReturnType<typeof world>, txid: string): void => {
+    w.setStatus(txid, { confirmed: false });
+    w.setTxMeta(txid, { fee: 560, weight: 560 });
+  };
+
+  it("refuses a protected-only parent without inputs and builds when it is named", async () => {
+    const w = world();
+    const parent = w.fund(1, 10_000, false);
+    incoming(w, parent.txid);
+    const booted = await w.boot();
+
+    await expectPrepareRefusal(
+      prepareCpfp(booted, parent.txid),
+      "input-frozen",
+      "may carry an inscription",
+    );
+
+    const child = await prepareCpfp(booted, parent.txid, [`${parent.txid}:0`]);
+    expect(child.bitcoin?.inputs.map((input) => input.outpoint)).toStrictEqual([
+      `${parent.txid}:0`,
+    ]);
+    child.release();
+  });
+
+  it("spends only the unprotected own output when the parent has one of each", async () => {
+    const w = world();
+    const txid = w.fundMany(1, [10_000, 50_000], false);
+    incoming(w, txid);
+    const booted = await w.boot();
+
+    const child = await prepareCpfp(booted, txid);
+    expect(child.bitcoin?.inputs.map((input) => input.outpoint)).toStrictEqual([`${txid}:1`]);
+    child.release();
+  });
+
+  it("refuses a named outpoint of another transaction as input-unknown", async () => {
+    const w = world();
+    const funding = w.fund(1, 100_000);
+    const parent = w.fund(2, 50_000, false);
+    incoming(w, parent.txid);
+    const booted = await w.boot();
+
+    await expect(prepareCpfp(booted, parent.txid, [`${funding.txid}:0`])).rejects.toMatchObject({
+      reason: "input-unknown",
+    });
+  });
+
+  it("rejects empty or duplicated inputs as invalid-request", async () => {
+    const w = world();
+    const parent = w.fund(1, 50_000, false);
+    incoming(w, parent.txid);
+    const booted = await w.boot();
+    const outpoint = `${parent.txid}:0`;
+
+    await expect(prepareCpfp(booted, parent.txid, [])).rejects.toMatchObject({
+      code: "invalid-request",
+    });
+    await expect(prepareCpfp(booted, parent.txid, [outpoint, outpoint])).rejects.toMatchObject({
+      code: "invalid-request",
+    });
   });
 });
 

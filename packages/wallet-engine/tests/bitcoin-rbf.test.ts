@@ -876,7 +876,7 @@ describe("bitcoin rbf", () => {
 
     it("the child spends every own output of the parent", async () => {
       const c = ctx();
-      const txid = incoming(8, [30_000, 20_000], { fee: 560, weight: 560 });
+      const txid = incoming(8, [30_000, 25_000], { fee: 560, weight: 560 });
       const prepared = await route.prepareCpfp(c, inputOf(txid, 20), undefined, "req-in2");
       expect(prepared.bitcoin?.inputs).toHaveLength(2);
       const child = await prepared.submit(verify, () => undefined);

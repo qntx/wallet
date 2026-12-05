@@ -6,6 +6,7 @@ import type { PrepareRefusal } from "../src/errors.ts";
 export const expectPrepareRefusal = async (
   prepared: Promise<unknown>,
   reason: PrepareRefusal,
+  message?: string,
 ): Promise<void> => {
   let error: unknown;
   try {
@@ -18,4 +19,7 @@ export const expectPrepareRefusal = async (
     throw new TypeError("expected a PrepareRefusedError");
   }
   expect(error.reason).toBe(reason);
+  if (message !== undefined) {
+    expect(error.message).toContain(message);
+  }
 };
