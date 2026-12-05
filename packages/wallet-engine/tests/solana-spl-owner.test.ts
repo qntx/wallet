@@ -99,9 +99,10 @@ describe("solana spl send — the outflow owner", () => {
     expect(outflow?.to).not.toBe(TO);
   });
 
-  it("an existing destination ATA carries no owner", async () => {
+  it("an existing destination ATA is named the same way: the create is always in the message", async () => {
     const outflow = await outflowOf(true);
-    expect(outflow?.owner).toBeUndefined();
+    expect(outflow?.owner).toBe(TO);
+    expect(outflow?.to).not.toBe(TO);
   });
 });
 
@@ -165,7 +166,13 @@ const sendRpc = (
                   owner: TOKEN2022,
                   data: [base64.encode(new Uint8Array(82)), "base64"],
                 }
-              : null,
+              : ataExists
+                ? {
+                    lamports: 2074080,
+                    owner: TOKEN2022,
+                    data: [base64.encode(new Uint8Array(170)), "base64"],
+                  }
+                : null,
           ),
         };
       }
@@ -241,7 +248,7 @@ describe("solana spl send — account creations on the prepared request", () => 
     prepared.release();
   });
 
-  it("an existing destination ATA names no creations", async () => {
+  it("an existing destination ATA names no creations: the idempotent create pays no rent", async () => {
     const prepared = await prepareSolana(sendCtx(sendRpc(true)), splParams);
     expect(prepared.solana).toBeUndefined();
     prepared.release();

@@ -371,7 +371,6 @@ export class SolanaChainAdapter {
   }
 
   private async instructions(
-    rpc: SolanaRpc,
     from: string,
     intent: SolanaIntent,
   ): Promise<ReadonlyArray<Instruction>> {
@@ -444,23 +443,18 @@ export class SolanaChainAdapter {
       owner: address(intent.to),
       tokenProgram,
     });
-    const ixs: Instruction[] = [];
-    const destInfo = await this.rpc(rpc, "getAccountInfo", [
-      destAta,
-      { encoding: "base64", commitment: "confirmed" },
-    ]);
-    if (obj(obj(destInfo)?.["value"]) === undefined) {
-      ixs.push(
-        getCreateAssociatedTokenIdempotentInstruction({
-          ata: destAta,
-          mint: address(intent.mint),
-          owner: address(intent.to),
-          payer: createNoopSigner(address(from)),
-          tokenProgram,
-        }),
-      );
-    }
-    ixs.push(
+    /* The idempotent create is always part of the message, existing account or not: it is the
+       in-message proof that the destination is the recipient's associated token account, which
+       lets the kernel prompt name the recipient instead of a token account. It costs no rent
+       when the account exists. */
+    const ixs: Instruction[] = [
+      getCreateAssociatedTokenIdempotentInstruction({
+        ata: destAta,
+        mint: address(intent.mint),
+        owner: address(intent.to),
+        payer: createNoopSigner(address(from)),
+        tokenProgram,
+      }),
       withReferences(
         getTransferCheckedInstruction(
           {
@@ -475,7 +469,7 @@ export class SolanaChainAdapter {
         ),
         intent.references,
       ),
-    );
+    ];
     if (intent.memo !== undefined) {
       // Per the Solana Pay spec the memo sits immediately before the transfer — which stays last.
       ixs.splice(-1, 0, memoInstruction(intent.memo));
@@ -490,7 +484,7 @@ export class SolanaChainAdapter {
     from: string,
     intent: SolanaIntent,
   ): Promise<SolanaUnsignedTransaction> {
-    const instructions = await this.instructions(rpc, from, intent);
+    const instructions = await this.instructions(from, intent);
     const hashResult = obj(
       await this.rpc(rpc, "getLatestBlockhash", [{ commitment: "confirmed" }]),
     );
