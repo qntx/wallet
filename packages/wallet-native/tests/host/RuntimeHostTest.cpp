@@ -662,9 +662,9 @@ __send(JSON.stringify({
   return g_failures;
 }
 
-// ── W2b/W3: file primitive, queue cap, kernel bytecode, __qntx inventory ────
+// W2b/W3: file primitive, queue cap, kernel bytecode, __qntx inventory
 
-// ── W7: background-lock lifecycle ──────────────────────────────────────────
+// W7: background-lock lifecycle
 
 int lifecycleBoundaries() {
   // backgroundExpired(bgAt, now, seconds): expired once now >= bgAt + seconds.

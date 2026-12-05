@@ -845,10 +845,8 @@ export function transferCallTable(
   return table;
 }
 
-/* ------------------------------------------------------------------------- */
 /* The remaining flow tables — ported from the SDK's tests/flows/*.test.ts     */
 /* (exchange / top-up / onboarding / payout / card) onto this file's helpers.  */
-/* ------------------------------------------------------------------------- */
 
 const EUR24 = C.tokens.EUR24.proxy;
 const USD24 = C.tokens.USD24.proxy;

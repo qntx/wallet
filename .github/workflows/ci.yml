@@ -65,6 +65,22 @@ jobs:
       - if: github.event_name != 'pull_request' || steps.scope.outputs.audit == 'true'
         run: bun scripts/audit.ts
 
+  commits:
+    # A required check, so it always runs and reports; it judges commits only on a pull request.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - if: github.event_name == 'pull_request'
+        # HEAD is the pull_request merge commit and its first parent the base, so the range is
+        # exactly the commits the pull request adds.
+        run: bun scripts/check-commits.ts HEAD^1
+
   evm-anvil:
     runs-on: ubuntu-latest
     steps:

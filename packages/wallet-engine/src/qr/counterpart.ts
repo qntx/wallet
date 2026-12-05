@@ -132,7 +132,7 @@ const pathString = (components: Keypath["components"]): string =>
 
 const fingerprintHex = (n: number): string => n.toString(16).padStart(8, "0");
 
-/* --- readQrExport -------------------------------------------------------- */
+/* readQrExport */
 
 /** An exported key as the link its family shape makes it, or `unsupported`. */
 const keyLink = (key: MultiAccountsKey, mfp: number): QrLink => {
@@ -242,7 +242,7 @@ export const readQrExport = (payload: QrPayload): ReadonlyArray<QrLink> => {
   return links;
 };
 
-/* --- qrSignRequest ------------------------------------------------------- */
+/* qrSignRequest */
 
 const requestKeypath = (link: QrLink): Keypath =>
   keypath(link.path, Number.parseInt(link.fingerprint, 16));
@@ -391,7 +391,7 @@ export const qrSignRequest = (
   return { link, input, requestId, payload };
 };
 
-/* --- readQrSignature ----------------------------------------------------- */
+/* readQrSignature */
 
 const decode = <T>(payload: QrPayload, codec: UrCodec<T>): T =>
   qrGuard("result-mismatch", () => fromUr(Ur.fromCborData(payload.type, payload.cbor), codec));

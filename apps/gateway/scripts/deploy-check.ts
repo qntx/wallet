@@ -44,7 +44,7 @@ declare const process: {
   exit: (code: number) => never;
 };
 
-// ---------------------------------------------------------------- pure logic
+// pure logic
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
 
@@ -464,7 +464,7 @@ export function tokenProblem(status: number, body: unknown): string | undefined 
   return parts.join(", ");
 }
 
-// ------------------------------------------------------------------- IO layer
+// IO layer
 
 const GATEWAY = new URL("../", import.meta.url).pathname;
 const WRANGLER = new URL("../node_modules/.bin/wrangler", import.meta.url).pathname;

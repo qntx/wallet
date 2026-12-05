@@ -155,7 +155,6 @@ RUN for f in \
         ! head -c 40 "/src/core/src/trezor/lvglui/res/${f}" | grep -q "git-lfs" || exit 1; \
     done
 
-# ---------------------------------------------------------------------------
 
 FROM python:3.10-slim-bookworm@sha256:5be5aaecb962a41567bc8041f1e9e3432cb085b037fe057f9a562630b2e4b370
 

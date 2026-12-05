@@ -628,10 +628,10 @@ describe("internal requests on a network without EIP-7702", () => {
   });
 });
 
-/* ---------------------------------------------------------------------------
+/*
  * evm-swap integrator fee: prepare-time binding (zerox-quote-buy.json's real
  * calldata — a native sell with a 95 bps buy-side integrator payout).
- * ------------------------------------------------------------------------ */
+ */
 
 const BUY_FIXTURE = JSON.parse(
   readFileSync(new URL("fixtures/zerox-quote-buy.json", import.meta.url).pathname, "utf8"),

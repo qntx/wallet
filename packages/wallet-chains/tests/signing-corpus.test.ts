@@ -49,7 +49,7 @@ import { ChainError } from "../src/index.ts";
 import type { EvmTransaction, SignRequest } from "../src/index.ts";
 import { decodeSolana } from "../src/solana/index.ts";
 
-/* ------------------------------------------------------------------ constants */
+/* constants */
 
 const EVM_SIGNER = "0x2222222222222222222222222222222222222222";
 const SOL_SIGNER = "11111111111111111111111111111112";
@@ -97,7 +97,7 @@ const MEMO_PROG = "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr";
 const CANDY_GUARD = "Guard1JwRhJkVH6XZhzoYxeBVQe872VH6QggF4BWmS9g";
 const CANDY_MACHINE = "CndyV3LdqHUfDLmE5naZjVN8rBZz4tqhdefbAnjHG3JR";
 
-/* ------------------------------------------------------------------ helpers (mirroring signing-class.test.ts / solana.test.ts) */
+/* helpers (mirroring signing-class.test.ts / solana.test.ts) */
 
 const tx = (
   to: string | undefined,
@@ -377,7 +377,7 @@ const multiSend = (packed: string): string =>
     args: [`0x${packed}`],
   });
 
-/* ------------------------------------------------------------------ corpus */
+/* corpus */
 
 type CorpusEntry = {
   readonly id: string;
@@ -456,7 +456,7 @@ const polymarketVector = (
 ).cases.find((c) => c.name === "CTF Exchange buy (EOA)")!;
 
 const corpus: CorpusEntry[] = [
-  /* ------------------------------------------------ EVM personal_sign */
+  /* EVM personal_sign */
   evm(
     "emsg-siwe",
     "SIWE login — EIP-4361 spec example",
@@ -563,7 +563,7 @@ const corpus: CorpusEntry[] = [
     personal(utf8("Sign in\u00A0to Example")),
   ),
 
-  /* ------------------------------------------------ EVM typed data */
+  /* EVM typed data */
   evm(
     "etd-permit-usdc",
     "EIP-2612 Permit on USDC (domain 'USD Coin' v2)",
@@ -1137,7 +1137,7 @@ const corpus: CorpusEntry[] = [
     ),
   ),
 
-  /* ------------------------------------------------ EVM transactions */
+  /* EVM transactions */
   evm(
     "etx-weth-deposit",
     "WETH deposit() wrap 1 ETH",
@@ -1319,7 +1319,7 @@ const corpus: CorpusEntry[] = [
     ),
   ),
 
-  /* ------------------------------------------------ Solana */
+  /* Solana */
   sol(
     "sol-transfer",
     "SOL transfer (signer = fee payer)",
@@ -1602,7 +1602,7 @@ const corpus: CorpusEntry[] = [
   ),
 ];
 
-/* ------------------------------------------------------------------ review attack rows */
+/* review attack rows */
 
 const HASH32 = `0x${"ab".repeat(32)}`;
 const DOMAIN_MIN = {
@@ -1828,7 +1828,7 @@ corpus.push(
   ),
 );
 
-/* ------------------------------------------------------------------ run + record */
+/* run + record */
 
 type CorpusResult = {
   id: string;

@@ -915,7 +915,7 @@ describe("qr counterpart — phone ↔ watch-only web through frames", () => {
   );
 });
 
-/* --- hostile exports ------------------------------------------------------- */
+/* hostile exports */
 
 const mfp = 0x73c5da0a;
 
@@ -1084,7 +1084,7 @@ describe("qr counterpart — readQrExport refuses hostile exports", () => {
   });
 });
 
-/* --- qrSignRequest / readQrSignature refusals ------------------------------- */
+/* qrSignRequest / readQrSignature refusals */
 
 const OTHER_SOLANA = base58.encode(new Uint8Array(32).fill(2));
 
@@ -1372,7 +1372,7 @@ describe("qr counterpart — request and signature guards", () => {
   });
 });
 
-/* --- watch qr accounts ----------------------------------------------------- */
+/* watch qr accounts */
 
 describe("qr counterpart — watch qr accounts", () => {
   const QR = { fingerprint: "73c5da0a", path: "m/44'/60'/0'/0/0" };

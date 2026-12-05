@@ -302,7 +302,7 @@ describe("generated vectors", () => {
   });
 });
 
-// -- byte-level malformed and blind variants -----------------------------------
+// byte-level malformed and blind variants
 
 const RAW_TRANSFER = hex(vector("trx-transfer").rawDataHex);
 const raw = decodeTronRawData(RAW_TRANSFER);
