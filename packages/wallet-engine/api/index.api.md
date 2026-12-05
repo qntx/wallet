@@ -1985,9 +1985,6 @@ export type NftMedia = {
     readonly active: boolean;
 };
 
-// @public
-export type NftRefusal = "not-nft" | "not-owned" | "insufficient-balance" | "programmable" | "frozen" | "not-found";
-
 // @public (undocumented)
 export type NftResult<A> = {
     readonly ok: true;
@@ -2007,13 +2004,6 @@ type NftStandard = (typeof NFT_STANDARDS)[number];
 export type NftState = {
     readonly inventories: Readonly<Record<string, NftInventory>>;
 };
-
-// @public
-export class NftTransferError extends ChainError {
-    constructor(reason: NftRefusal, message: string);
-    // (undocumented)
-    readonly reason: NftRefusal;
-}
 
 // @public
 export type NftTransferSupport = "supported" | "programmable" | "compressed";
@@ -2559,6 +2549,16 @@ export type PreparedZap = {
 
 // @public (undocumented)
 export type PrepareParams = Omit<SendParams, "verify">;
+
+// @public (undocumented)
+export type PrepareRefusal = "insufficient-funds" | "insufficient-token-balance" | "sender-not-activated" | "self-send" | "memo-invalid" | "input-unknown" | "input-frozen" | "input-held" | "no-fee-quote" | "replacement-unfundable" | "not-nft" | "not-owned" | "programmable" | "frozen" | "not-found";
+
+// @public
+export class PrepareRefusedError extends ChainError {
+    constructor(reason: PrepareRefusal, message: string);
+    // (undocumented)
+    readonly reason: PrepareRefusal;
+}
 
 // @public
 export function prepareZap(params: PrepareZapParams, context: PrepareZapContext): Promise<PreparedZap>;

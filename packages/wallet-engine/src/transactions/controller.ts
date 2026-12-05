@@ -6,12 +6,13 @@
 import { isAddress as isSolanaAddress } from "@solana/kit";
 
 import type { SignRequest } from "@qntx/wallet-chains";
-import { ChainError, memoBytes } from "@qntx/wallet-chains";
+import { ChainError } from "@qntx/wallet-chains";
 import { decodeEvm, normalizeEvm } from "@qntx/wallet-chains/evm";
 import { decodeTron, normalizeTron } from "@qntx/wallet-chains/tron";
 
 import { BITCOIN_TEMPLATES } from "../chains/bitcoin-scan.ts";
 import { Controller } from "../controller.ts";
+import { sendMemoBytes } from "../errors.ts";
 import { withNamedRecipient } from "../names/recipient.ts";
 import type { RequestCheckCode } from "../requests/checks.ts";
 import type { PreparedBitcoinPsbt } from "../requests/types.ts";
@@ -656,7 +657,7 @@ export class TransactionController extends Controller<TransactionControllerState
       throw new ChainError("invalid-request", "memo is only supported on TRON and Solana");
     }
     if (params.memo !== undefined && info.family === "solana") {
-      memoBytes(params.memo);
+      sendMemoBytes(params.memo);
     }
     if (params.references !== undefined) {
       if (info.family !== "solana") {

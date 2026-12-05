@@ -3,9 +3,9 @@
 This guide covers every change a host of `@qntx/wallet`, `@qntx/wallet-engine`,
 `@qntx/wallet-native` and `@qntx/wallet-worker` has to act on between the 0.13.0 and 0.16.0
 releases: §1–§35 cover 0.13.0 → 0.14.0, §36–§37 cover 0.14.0 → 0.14.1, §38–§42 cover
-0.14.1 → 0.15.0, §43–§58 cover 0.15.0 → 0.16.0, and §59 covers 0.16.0 → the next release. A
-0.16.0 host acts on §59 only, a 0.15.0 host on §43–§59, a 0.14.1 host on §38–§59, a 0.14.0 host on
-§36–§59, and a 0.13.0 host on every section.
+0.14.1 → 0.15.0, §43–§58 cover 0.15.0 → 0.16.0, and §59–§63 cover 0.16.0 → the next release. A
+0.16.0 host acts on §59–§63 only, a 0.15.0 host on §43–§63, a 0.14.1 host on §38–§63, a 0.14.0 host
+on §36–§63, and a 0.13.0 host on every section.
 [CHANGELOG.md](CHANGELOG.md) lists every change; this file only lists what needs host work,
 grouped by task.
 
@@ -1775,12 +1775,12 @@ override. Media are descriptors: render `https`, `ipfs` (rewrite to your IPFS ga
 
 `evm-nft-send` now takes `items` (one entry for ERC-721; up to 10 distinct ERC-1155 ids, sent as
 one batch). `solana-core-send` is gone: `solana-nft-send` takes a Core asset or an SPL NFT mint.
-A refused transfer throws `NftTransferError` with a `reason`.
+A refused transfer throws `PrepareRefusedError` with a `reason`.
 
 [`tests/migration/nfts.ts`](tests/migration/nfts.ts):
 
 ```ts
-import { NftTransferError } from "@qntx/wallet-engine";
+import { PrepareRefusedError } from "@qntx/wallet-engine";
 import type {
   AccountRef,
   NftInventory,
@@ -1871,20 +1871,20 @@ export async function prepareSolana(
   });
 }
 
-/** A refused NFT send throws `NftTransferError`; branch on `reason`, never on the message. */
+/** A refused NFT send throws `PrepareRefusedError`; branch on `reason`, never on the message. */
 export async function sendOrExplain(
   prepare: () => Promise<PendingRequest>,
 ): Promise<PendingRequest | string> {
   try {
     return await prepare();
   } catch (error) {
-    if (error instanceof NftTransferError) {
+    if (error instanceof PrepareRefusedError) {
       switch (error.reason) {
         case "not-nft":
           return "not an NFT";
         case "not-owned":
           return "the wallet does not hold it";
-        case "insufficient-balance":
+        case "insufficient-token-balance":
           return "not enough units";
         case "programmable":
           return "programmable NFTs cannot be sent";
@@ -1892,6 +1892,8 @@ export async function sendOrExplain(
           return "the token is frozen";
         case "not-found":
           return "the asset was not found on chain";
+        default:
+          return "the send cannot be built";
       }
     }
     throw error;
@@ -4587,4 +4589,49 @@ export const watchEngineStatus = (engine: WalletEngine, showWalletData: () => vo
       showWalletData();
     }
   });
+```
+
+## 63. Typed prepare refusals
+
+For a host upgrading from 0.16.0 to the next release:
+
+1. **`NftTransferError` and `NftRefusal` are replaced by `PrepareRefusedError`.** Every refusal a
+   send prepare can raise — on EVM, Solana, TRON and Bitcoin, including the Bitcoin replacement and
+   CPFP prepares — is a `PrepareRefusedError`, still a `ChainError` with code `invalid-request`,
+   whose `reason: PrepareRefusal` names the guard that fired: `insufficient-funds`,
+   `insufficient-token-balance`, `sender-not-activated`, `self-send`, `memo-invalid`,
+   `input-unknown`, `input-frozen`, `input-held`, `no-fee-quote`, `replacement-unfundable`,
+   `not-nft`, `not-owned`, `programmable`, `frozen` or `not-found`. The NFT reasons carry over
+   unchanged except `insufficient-balance`, which is now `insufficient-token-balance`. Branch on
+   `reason`, never on the message:
+
+[`tests/migration/prepare-refusals.ts`](tests/migration/prepare-refusals.ts):
+
+```ts
+import { PrepareRefusedError } from "@qntx/wallet-engine";
+import type { PendingRequest } from "@qntx/wallet-engine";
+
+/** Every send-prepare refusal is a `PrepareRefusedError`; branch on `reason`, never the message. */
+export async function sendOrExplainRefusal(
+  prepare: () => Promise<PendingRequest>,
+): Promise<PendingRequest | string> {
+  try {
+    return await prepare();
+  } catch (error) {
+    // before: error instanceof NftTransferError — the class is removed with NftRefusal
+    if (error instanceof PrepareRefusedError) {
+      switch (error.reason) {
+        case "insufficient-funds":
+          return "the balance does not cover the send and the fee";
+        case "no-fee-quote":
+          return "no fee quote — try again";
+        case "input-frozen":
+          return "a named input is frozen";
+        default:
+          return "the send cannot be prepared";
+      }
+    }
+    throw error;
+  }
+}
 ```

@@ -1,4 +1,4 @@
-import { NftTransferError } from "@qntx/wallet-engine";
+import { PrepareRefusedError } from "@qntx/wallet-engine";
 import type {
   AccountRef,
   NftInventory,
@@ -89,20 +89,20 @@ export async function prepareSolana(
   });
 }
 
-/** A refused NFT send throws `NftTransferError`; branch on `reason`, never on the message. */
+/** A refused NFT send throws `PrepareRefusedError`; branch on `reason`, never on the message. */
 export async function sendOrExplain(
   prepare: () => Promise<PendingRequest>,
 ): Promise<PendingRequest | string> {
   try {
     return await prepare();
   } catch (error) {
-    if (error instanceof NftTransferError) {
+    if (error instanceof PrepareRefusedError) {
       switch (error.reason) {
         case "not-nft":
           return "not an NFT";
         case "not-owned":
           return "the wallet does not hold it";
-        case "insufficient-balance":
+        case "insufficient-token-balance":
           return "not enough units";
         case "programmable":
           return "programmable NFTs cannot be sent";
@@ -110,6 +110,8 @@ export async function sendOrExplain(
           return "the token is frozen";
         case "not-found":
           return "the asset was not found on chain";
+        default:
+          return "the send cannot be built";
       }
     }
     throw error;

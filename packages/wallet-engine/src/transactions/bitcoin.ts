@@ -34,6 +34,7 @@ import {
   selectableUtxos,
 } from "../chains/bitcoin.ts";
 import type { BtcUtxo, Esplora } from "../chains/bitcoin.ts";
+import { PrepareRefusedError } from "../errors.ts";
 import type { EngineLogger } from "../events.ts";
 import { isCustomFeeInput, validateBitcoinCustomFee } from "../fees.ts";
 import type { BitcoinCustomFee, EvmCustomFee } from "../fees.ts";
@@ -747,13 +748,19 @@ export const createBitcoinRoute = (): BitcoinRoute => {
         : [...new Set(named)].map((outpoint) => {
             const utxo = built.candidates.find((u) => `${u.txid}:${String(u.vout)}` === outpoint);
             if (utxo === undefined) {
-              throw new Error(`${outpoint} is not a spendable output of this account`);
+              throw new PrepareRefusedError(
+                "input-unknown",
+                `${outpoint} is not a spendable output of this account`,
+              );
             }
             if (frozen.has(outpoint)) {
-              throw new Error(`${outpoint} is frozen`);
+              throw new PrepareRefusedError("input-frozen", `${outpoint} is frozen`);
             }
             if (isHeld(outpoint)) {
-              throw new Error(`${outpoint} is held by another transaction`);
+              throw new PrepareRefusedError(
+                "input-held",
+                `${outpoint} is held by another transaction`,
+              );
             }
             return utxo;
           });
@@ -783,7 +790,7 @@ export const createBitcoinRoute = (): BitcoinRoute => {
             q.tier === (fee === "fast" ? "fast" : fee === "slow" ? "slow" : "normal"),
         ) ?? quotes[1];
       if (quote === undefined) {
-        throw new Error("no fee quote");
+        throw new PrepareRefusedError("no-fee-quote", "no fee quote");
       }
       rate = quote.satPerByte;
       if (independent.kind === "available") {
@@ -830,7 +837,7 @@ export const createBitcoinRoute = (): BitcoinRoute => {
            the fixed fee leaves. Held outputs stay out — an in-flight spend already owns them. */
         const swept = source.filter((u) => !isHeld(`${u.txid}:${u.vout}`));
         if (swept.length === 0) {
-          throw new ChainError("invalid-request", "no spendable output can be swept");
+          throw new PrepareRefusedError("insufficient-funds", "no spendable output can be swept");
         }
         const sweepInputs = bitcoin.toInputs(
           swept,
@@ -850,8 +857,8 @@ export const createBitcoinRoute = (): BitcoinRoute => {
         const sweepFee = Math.ceil(rate * sweepVsize);
         sweepAmount = inTotal0 - sweepFee;
         if (sweepAmount < dustLimit(scriptPubKey(to, net.params))) {
-          throw new ChainError(
-            "invalid-request",
+          throw new PrepareRefusedError(
+            "insufficient-funds",
             "the inputs do not cover the fee and the recipient dust limit",
           );
         }
@@ -1336,7 +1343,10 @@ export const createBitcoinRoute = (): BitcoinRoute => {
         // A cancel sweeps the inputs back to us; refuse rather than emit a negative or
         // sub-dust change output.
         if (inTotal - newFee < dust) {
-          throw new Error("the inputs cannot pay the cancel fee");
+          throw new PrepareRefusedError(
+            "replacement-unfundable",
+            "the inputs cannot pay the cancel fee",
+          );
         }
         outputs = [{ address: changeAddr, amount: BigInt(inTotal - newFee) }];
       } else if (btc.sweep === true) {
@@ -1350,8 +1360,8 @@ export const createBitcoinRoute = (): BitcoinRoute => {
         newFee = feeFor(btc.inputs.length, [target]);
         const payeeValue = inTotal - newFee;
         if (payeeValue < dust) {
-          throw new ChainError(
-            "invalid-request",
+          throw new PrepareRefusedError(
+            "replacement-unfundable",
             "the speed-up fee leaves the payee output below dust",
           );
         }
@@ -1376,7 +1386,10 @@ export const createBitcoinRoute = (): BitcoinRoute => {
           }
           const next = spare[extraUtxos.length];
           if (next === undefined) {
-            throw new Error("insufficient confirmed utxo to fund the replacement fee");
+            throw new PrepareRefusedError(
+              "replacement-unfundable",
+              "insufficient confirmed utxo to fund the replacement fee",
+            );
           }
           const key = `${next.txid}:${next.vout}`;
           extraUtxos.push(next);
@@ -1506,11 +1519,14 @@ export const createBitcoinRoute = (): BitcoinRoute => {
     }
     const bumpable = own.filter((o) => !frozen.has(`${old.hash ?? ""}:${String(o.vout)}`));
     if (bumpable.length === 0) {
-      throw new Error("the parent's own outputs are frozen");
+      throw new PrepareRefusedError("input-frozen", "the parent's own outputs are frozen");
     }
     const parentKeys = bumpable.map((o) => `${old.hash ?? ""}:${o.vout}`);
     if (parentKeys.some((key) => isHeld(key))) {
-      throw new Error("the parent's outputs are already reserved by another request");
+      throw new PrepareRefusedError(
+        "input-held",
+        "the parent's outputs are already reserved by another request",
+      );
     }
     const flags: Array<RequestCheckCode | undefined> = [
       independent.kind === "unavailable" ? "reads-unverified" : undefined,
@@ -1575,6 +1591,12 @@ export const createBitcoinRoute = (): BitcoinRoute => {
         Math.ceil(targetRate * (btc.vsize + probe.vsize)) - btc.fee,
         probe.vsize,
       );
+      if (inTotal - childFee < dustLimit(scriptPubKey(changeAddr, net.params))) {
+        throw new PrepareRefusedError(
+          "insufficient-funds",
+          "the inputs do not cover the child fee and the change output dust limit",
+        );
+      }
       const { psbt: exact, vsize } = bitcoin.buildExactPsbt(
         childInputs,
         [{ address: changeAddr, amount: BigInt(inTotal - childFee) }],

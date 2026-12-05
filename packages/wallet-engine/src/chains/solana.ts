@@ -50,7 +50,6 @@ import {
 } from "@solana/kit";
 import type { Instruction } from "@solana/kit";
 
-import { memoBytes } from "@qntx/wallet-chains";
 import {
   PROGRAM_IDS,
   SOLANA_NATIVE_ASSET,
@@ -59,6 +58,7 @@ import {
   solanaTokenTable,
 } from "@qntx/wallet-chains/solana";
 
+import { sendMemoBytes } from "../errors.ts";
 import type { SolanaRpc } from "../networks/controller.ts";
 import { boundedSimulation } from "../requests/simulation.ts";
 import type { AssetChange, SimulationOutcome } from "../requests/simulation.ts";
@@ -146,7 +146,7 @@ const tokenBalances = (
 const memoInstruction = (memo: string): Instruction => ({
   programAddress: address(PROGRAM_IDS.memo2),
   accounts: [],
-  data: memoBytes(memo),
+  data: sendMemoBytes(memo),
 });
 
 /** Solana Pay references join the transfer as read-only non-signer accounts. */

@@ -38,7 +38,7 @@ import {
 } from "../chains/nfts.ts";
 import { STAKE_ACCOUNT_BYTES, SolanaChainAdapter } from "../chains/solana.ts";
 import type { SolanaIntent, SolanaUnsignedTransaction } from "../chains/solana.ts";
-import { NftTransferError } from "../errors.ts";
+import { PrepareRefusedError } from "../errors.ts";
 import { SOLANA_MAINNET } from "../gateway/contract/quotes.ts";
 import { RISK_SCAN_TRANSACTION_MAX_BYTES } from "../gateway/contract/risk-scan-limits.ts";
 import type { Independent, PinnedSolanaRpc, SolanaRpc } from "../networks/controller.ts";
@@ -375,7 +375,10 @@ export const prepareSolana = async (
         ),
       };
       if (splMax.fullAmount === 0n) {
-        throw new ChainError("invalid-request", "the token balance is zero — nothing to send");
+        throw new PrepareRefusedError(
+          "insufficient-token-balance",
+          "the token balance is zero — nothing to send",
+        );
       }
     }
   }
@@ -410,14 +413,14 @@ export const prepareSolana = async (
           solMax.fixedFee = maxFee;
           solMax.resolved = resolved;
           if (resolved <= 0n) {
-            throw new ChainError(
-              "invalid-request",
+            throw new PrepareRefusedError(
+              "insufficient-funds",
               "the balance does not cover the fee — nothing is left to send",
             );
           }
           if (!solMax.recipientExists && resolved < solMax.rentMin) {
-            throw new ChainError(
-              "invalid-request",
+            throw new PrepareRefusedError(
+              "insufficient-funds",
               "the recipient account does not exist and the maximum amount falls below its rent-exempt minimum",
             );
           }
@@ -552,7 +555,7 @@ export const finishPrepared = async (
   const quotes = await solana.estimateFee(rpc, unsigned.writable);
   let quote = quotes.find((q) => q.tier === fee) ?? quotes[1];
   if (quote === undefined) {
-    throw new Error("no fee quote");
+    throw new PrepareRefusedError("no-fee-quote", "no fee quote");
   }
   const flags: Array<RequestCheckCode | undefined> = [
     independent.kind === "unavailable" ? "reads-unverified" : undefined,
@@ -980,7 +983,7 @@ export const prepareSolanaNftSend = async (
   }
   const found = await nftAccount(rpc, independent, asset, "asset account", flags);
   if (found === undefined) {
-    throw new NftTransferError(
+    throw new PrepareRefusedError(
       "not-found",
       "the asset has no account — compressed NFTs keep no account and cannot be transferred here",
     );
@@ -992,10 +995,10 @@ export const prepareSolanaNftSend = async (
   const { data } = found;
   /* AssetV1 layout: key u8 at 0, owner pubkey at 1-32, updateAuthority enum at 33. */
   if (data.length < 66 || data[0] !== CORE_KEY_ASSET_V1) {
-    throw new NftTransferError("not-nft", "the account is not an mpl-core asset");
+    throw new PrepareRefusedError("not-nft", "the account is not an mpl-core asset");
   }
   if (base58.encode(data.slice(1, 33)) !== from) {
-    throw new NftTransferError("not-owned", "the account does not own the asset");
+    throw new PrepareRefusedError("not-owned", "the account does not own the asset");
   }
   const collection =
     data[33] === CORE_UPDATE_AUTHORITY_COLLECTION
@@ -1063,7 +1066,7 @@ const prepareSplNft = async (
 ): Promise<PreparedRequest> => {
   const { account, network, asset, to, fee } = input;
   if (mint.owner !== PROGRAM_IDS.token && mint.owner !== PROGRAM_IDS.token2022) {
-    throw new NftTransferError("not-nft", "the account is not a token mint");
+    throw new PrepareRefusedError("not-nft", "the account is not a token mint");
   }
   /* Token-2022 mints carry extensions past the shared 82-byte base layout; the Token
      program's must be exactly 82. */
@@ -1074,7 +1077,7 @@ const prepareSplNft = async (
     parsed.decimals !== 0 ||
     parsed.supply !== 1n
   ) {
-    throw new NftTransferError(
+    throw new PrepareRefusedError(
       "not-nft",
       "the mint does not look like an NFT (decimals 0, supply 1)",
     );
@@ -1088,10 +1091,10 @@ const prepareSplNft = async (
   if (meta !== undefined && meta.owner === METAPLEX_METADATA_PROGRAM) {
     const standard = metaplexTokenStandard(meta.data, asset);
     if (standard === undefined) {
-      throw new NftTransferError("not-nft", "the metadata account does not parse");
+      throw new PrepareRefusedError("not-nft", "the metadata account does not parse");
     }
     if (standard === 4 || standard === 5) {
-      throw new NftTransferError(
+      throw new PrepareRefusedError(
         "programmable",
         "programmable NFTs need their rule set and token record and are not supported",
       );
@@ -1104,10 +1107,10 @@ const prepareSplNft = async (
       ? parseTokenAccount(holding.data, holding.owner)
       : undefined;
   if (held === undefined || held.mint !== asset || held.owner !== from || held.amount !== 1n) {
-    throw new NftTransferError("not-owned", "the account does not hold the NFT");
+    throw new PrepareRefusedError("not-owned", "the account does not hold the NFT");
   }
   if (held.state === "frozen") {
-    throw new NftTransferError("frozen", "the token account is frozen");
+    throw new PrepareRefusedError("frozen", "the token account is frozen");
   }
   const unsigned = await solana.build(rpc, network, from, {
     kind: "spl",

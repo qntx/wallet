@@ -212,8 +212,8 @@ the package root.
   takes `{ contract, items: [{ tokenId, amount? }], to }` — one entry for ERC-721, up to
   `EVM_BATCH_LIMIT` distinct ids for one ERC-1155 batch — and `solana-nft-send` takes
   `{ asset, to }` where `asset` is a Metaplex Core asset or an SPL NFT mint. Preparation
-  re-reads ownership from chain and a refusal throws `NftTransferError` with a `reason`
-  (`not-nft`, `not-owned`, `insufficient-balance`, `programmable`, `frozen`, `not-found`).
+  re-reads ownership from chain and a refusal throws `PrepareRefusedError` with a `reason`
+  (`not-nft`, `not-owned`, `insufficient-token-balance`, `programmable`, `frozen`, `not-found`).
 - `engine.addressBook` — contacts, synced through `metaSync`.
 - `engine.connections` — dApp sessions and trusted origins; pass it to `createBrowserBridge` and
   `createMiniAppBridge` (`checkOrigin`, `invalidateOrigin`).

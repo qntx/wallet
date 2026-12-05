@@ -1,3 +1,4 @@
+// oxlint-disable vitest/expect-expect -- asserts through expectPrepareRefusal
 /**
  * `TransactionController.prepareSend` input validation for Solana sends: the memo rules run before
  * any I/O, and a reference duplicating the signer, the recipient or the mint is invalid input — the
@@ -11,6 +12,7 @@ import type { chains } from "@qntx/wallet/chains";
 import { NetworkController } from "../src/networks/controller.ts";
 import { createMemoryEngineStore } from "../src/store/memory.ts";
 import { TransactionController } from "../src/transactions/controller.ts";
+import { expectPrepareRefusal } from "./prepare-refusal.ts";
 import { idleNetworkDeps } from "./send-helpers.ts";
 
 const NET = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
@@ -66,9 +68,10 @@ const SEND = {
 describe("prepareSend solana input validation", () => {
   it("refuses a memo with a line break before any I/O", async () => {
     const ctl = await boot();
-    await expect(ctl.prepareSend({ ...SEND, memo: "two\nlines" }, "r1")).rejects.toMatchObject({
-      code: "invalid-request",
-    });
+    await expectPrepareRefusal(
+      ctl.prepareSend({ ...SEND, memo: "two\nlines" }, "r1"),
+      "memo-invalid",
+    );
   });
 
   it("accepts a valid memo shape at validation time (fails later only on the missing network)", async () => {

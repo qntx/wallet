@@ -15,6 +15,7 @@ import { selectUTXO } from "@scure/btc-signer/utxo.js";
 
 import type { BitcoinAccountTemplate } from "@qntx/wallet-chains/bitcoin";
 
+import { PrepareRefusedError } from "../errors.ts";
 import { timeoutSignal } from "../timer.ts";
 import type { SetTimer } from "../timer.ts";
 
@@ -497,7 +498,10 @@ export class BitcoinChainAdapter {
       createTx: true,
     });
     if (selection === undefined || selection.tx === undefined) {
-      throw new Error("insufficient confirmed utxo for the amount + fee");
+      throw new PrepareRefusedError(
+        "insufficient-funds",
+        "insufficient confirmed utxo for the amount + fee",
+      );
     }
     const wanted = new Set(
       (selection.inputs ?? []).flatMap((sel) => {

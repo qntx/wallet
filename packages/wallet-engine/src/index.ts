@@ -4,11 +4,11 @@ export { createEventBus } from "./events.ts";
 export type { EngineLogger, EventBus } from "./events.ts";
 export {
   EngineStoreError,
-  NftTransferError,
+  PrepareRefusedError,
   PrivateBroadcastUnavailableError,
   PrivateBroadcastUndeliveredError,
 } from "./errors.ts";
-export type { EngineErrorCode, NftRefusal } from "./errors.ts";
+export type { EngineErrorCode, PrepareRefusal } from "./errors.ts";
 export type { EngineCollection, EngineStore, PublicStore } from "./store/port.ts";
 export { createMemoryEngineStore, createMemoryPublicStore } from "./store/memory.ts";
 export { formatDecimal, parseDecimal } from "./decimal.ts";

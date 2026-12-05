@@ -26,6 +26,14 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   from the applet's measurements (a card-signed PSBT fits at most 38 ECDSA or 24 BIP-340 inputs),
   and `erase` drops the card from the record only after a fresh session shows STATUS = BLANK —
   otherwise `card-fault`. (MIGRATION §59)
+- `@qntx/wallet-engine`: `NftTransferError`/`NftRefusal` are replaced by `PrepareRefusedError` —
+  still a `ChainError` with code `invalid-request` — whose `reason: PrepareRefusal` names the
+  refusal for every family's send prepare and the Bitcoin replace/CPFP prepares:
+  `insufficient-funds`, `insufficient-token-balance`, `sender-not-activated`, `self-send`,
+  `memo-invalid`, `input-unknown`, `input-frozen`, `input-held`, `no-fee-quote`,
+  `replacement-unfundable`, `not-nft`, `not-owned`, `programmable`, `frozen` or `not-found`; the
+  NFT `insufficient-balance` is now `insufficient-token-balance`. Hosts branch on `reason`, never
+  on the message. (MIGRATION §63) (#552)
 
 ### Added
 
@@ -67,6 +75,8 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   JSON-RPC and TRON reads are POSTs, which HTTP caches do not store. (#559)
 - `@qntx/wallet-chains`: `isSolanaAddress` is true only for base58 that decodes to exactly 32
   bytes; 31- and 33-byte strings of a valid length no longer pass. (#563)
+- `@qntx/wallet-engine`: a Bitcoin CPFP whose fee would leave the change output below the dust
+  limit is refused before the build instead of constructing an unbroadcastable child. (#552)
 
 ## [0.16.0] - 2026-12-02
 

@@ -12,6 +12,7 @@ import type {
   TrackedTransaction,
   TxState,
 } from "../src/transactions/route.ts";
+import { expectPrepareRefusal } from "./prepare-refusal.ts";
 import { routeCpfp, routeReplace, routeSend } from "./send-helpers.ts";
 
 const HD = HDKey.fromMasterSeed(new Uint8Array(64).fill(1)).derive("m/84'/0'/0'");
@@ -712,8 +713,9 @@ describe("bitcoin rbf", () => {
          after the change pick is already reserved — the pick must come back for the next send. */
       const c = ctx();
       const parent = await send(c);
-      await expect(route.prepareCpfp(c, parent, 1_000_000, "req-cpfp")).rejects.toThrow(
-        "expected non-negative bigint",
+      await expectPrepareRefusal(
+        route.prepareCpfp(c, parent, 1_000_000, "req-cpfp"),
+        "insufficient-funds",
       );
       const prepared = await route.prepare(c, params, "req-send");
       const sent = await prepared.submit(verify, () => undefined);
