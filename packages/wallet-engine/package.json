@@ -140,7 +140,7 @@
     "@qntx/wallet": "0.16.0",
     "@qntx/wallet-chains": "0.16.0",
     "@qntx/wallet-worker": "0.16.0",
-    "@reown/walletkit": "1.6.0",
+    "@reown/walletkit": "1.7.0",
     "@scure/bip32": "2.4.0",
     "@scure/bip39": "2.4.0",
     "@solana/wallet-standard-features": "1.5.0",
@@ -150,10 +150,10 @@
     "@wallet-standard/base": "1.1.1",
     "@wallet-standard/features": "1.1.1",
     "@wallet-standard/wallet": "1.1.1",
-    "@walletconnect/core": "2.25.0",
-    "@walletconnect/sign-client": "2.25.0",
-    "@walletconnect/types": "2.25.0",
-    "@walletconnect/utils": "2.25.0",
+    "@walletconnect/core": "2.26.1",
+    "@walletconnect/sign-client": "2.26.1",
+    "@walletconnect/types": "2.26.1",
+    "@walletconnect/utils": "2.26.1",
     "fake-indexeddb": "6.2.8",
     "fast-check": "4.11.0",
     "micro-key-producer": "0.10.2",
@@ -165,10 +165,10 @@
     "@qntx/spark": "~0.5.2",
     "@qntx/wallet": "0.16.0",
     "@qntx/wallet-chains": "0.16.0",
-    "@reown/walletkit": "1.6.0",
-    "@walletconnect/core": "2.25.0",
-    "@walletconnect/types": "2.25.0",
-    "@walletconnect/utils": "2.25.0"
+    "@reown/walletkit": "1.7.0",
+    "@walletconnect/core": "2.26.1",
+    "@walletconnect/types": "2.26.1",
+    "@walletconnect/utils": "2.26.1"
   },
   "peerDependenciesMeta": {
     "@reown/walletkit": {
