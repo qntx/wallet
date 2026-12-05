@@ -11,7 +11,7 @@ import type {
   PreparedRequest,
   TrackedTransaction,
 } from "../src/transactions/route.ts";
-import { simulateSolanaStub, tokensStub, bookDeps } from "./send-helpers.ts";
+import { simulateSolanaStub, tokensStub, bookDeps, requestsFor } from "./send-helpers.ts";
 import { ACCOUNT, CHANGE_ADDR, NET, RECIP, VERIFY, hashOf, world } from "./support/btc-world.ts";
 
 const SEND = (amount: bigint | "max", fee: "slow" | "normal" | "fast" = "normal") => ({
@@ -203,8 +203,15 @@ describe("bitcoin build summary", () => {
     const prepared = await booted.ctl.prepareSend(SEND(10_000n), "req-1");
     const parent = await prepared.submit(VERIFY, () => undefined);
 
-    const child = await booted.ctl.prepareReplacement(
-      { method: "cpfp", txId: parent.id, feeRate: 50 },
+    w.expose(parent);
+    const child = await booted.ctl.prepareCpfp(
+      {
+        method: "cpfp",
+        account: ACCOUNT,
+        network: NET,
+        txid: hashOf(parent),
+        fee: { satPerVbyte: 50 },
+      },
       "req-2",
     );
     expect(child.bitcoin).toBeDefined();
@@ -214,6 +221,31 @@ describe("bitcoin build summary", () => {
     expect(allFromParentOrOwn(childSummary, parentHash)).toBe(true);
     expect(someFromParent(childSummary, parentHash)).toBe(true);
     child.release();
+  });
+
+  it("a cpfp of an incoming unconfirmed payment: no target, no parentId, summary present", async () => {
+    const w = world();
+    const incoming = w.fund(1, 50_000, false);
+    w.setStatus(incoming.txid, { confirmed: false });
+    w.setTxMeta(incoming.txid, { fee: 560, weight: 560 });
+    const booted = await w.boot();
+    const requests = await requestsFor(booted.ctl);
+    const request = await requests.prepare({
+      method: "cpfp",
+      account: ACCOUNT,
+      network: NET,
+      txid: incoming.txid,
+      fee: { satPerVbyte: 20 },
+    });
+    expect(request.target).toBeUndefined();
+    expect(request.bitcoin).toBeDefined();
+    expect(request.bitcoin?.inputs).toHaveLength(1);
+    expect(request.bitcoin?.inputs[0]?.outpoint).toBe(`${incoming.txid}:0`);
+    const child = await requests.approve(request.id, "cpfp", {
+      verify: VERIFY,
+      acknowledged: { risk: [], checks: [] },
+    });
+    expect(child.parentId).toBeUndefined();
   });
 
   it("requests.prepare plumbs the same summary onto the PendingRequest", async () => {

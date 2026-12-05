@@ -469,10 +469,20 @@ describe("bitcoin coin control", () => {
     w.fund(1, 50_000);
     const booted = await w.boot();
     const txA = await send(booted, 10_000n, "req-a");
+    w.expose(txA);
     const change = ownOutput(txA);
     await booted.ctl.setUtxosFrozen(account, NET, [KEY(hashOf(txA), change.vout)], true);
     await expectPrepareRefusal(
-      booted.ctl.prepareReplacement({ method: "cpfp", txId: txA.id, feeRate: 50 }, "req-b"),
+      booted.ctl.prepareCpfp(
+        {
+          method: "cpfp",
+          account: { kind: "hd", walletId: "w", groupIndex: 0, template: "btc.bip84" },
+          network: NET,
+          txid: hashOf(txA),
+          fee: { satPerVbyte: 50 },
+        },
+        "req-b",
+      ),
       "input-frozen",
     );
   });
@@ -482,8 +492,18 @@ describe("bitcoin coin control", () => {
     w.fund(1, 50_000);
     const booted = await w.boot();
     const txA = await send(booted, 10_000n, "req-a");
+    w.expose(txA);
     await expectPrepareRefusal(
-      booted.ctl.prepareReplacement({ method: "cpfp", txId: txA.id, feeRate: 1_000_000 }, "req-b"),
+      booted.ctl.prepareCpfp(
+        {
+          method: "cpfp",
+          account: { kind: "hd", walletId: "w", groupIndex: 0, template: "btc.bip84" },
+          network: NET,
+          txid: hashOf(txA),
+          fee: { satPerVbyte: 10_000 },
+        },
+        "req-b",
+      ),
       "insufficient-funds",
     );
   });
