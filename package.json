@@ -42,7 +42,7 @@
     "@keystonehq/bc-ur-registry-eth": "0.23.2",
     "@keystonehq/bc-ur-registry-sol": "0.9.5",
     "@keystonehq/bc-ur-registry-tron": "0.5.0",
-    "@metamask/eth-sig-util": "9.0.0",
+    "@metamask/eth-sig-util": "10.0.1",
     "@microsoft/api-extractor": "7.60.1",
     "@nktkas/hyperliquid": "0.33.3",
     "@noble/ciphers": "2.4.0",
@@ -65,7 +65,7 @@
     "micro-key-producer": "0.10.2",
     "tronweb": "6.5.2",
     "typescript": "7.0.2",
-    "viem": "2.58.6",
+    "viem": "2.58.8",
     "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001",
     "vite-plus": "1.8.0",
     "yaml": "2.9.1"

@@ -1,6 +1,6 @@
 import { SignTypedDataVersion, TypedDataUtils } from "@metamask/eth-sig-util";
 import type { MessageTypes, TypedMessage } from "@metamask/eth-sig-util";
-import { hashTypedData } from "viem";
+import { bytesToHex, hashTypedData } from "viem";
 import { describe, expect, it } from "vite-plus/test";
 
 import { EVM_NATIVE_ASSET } from "../src/evm/assets.ts";
@@ -183,12 +183,12 @@ describe("decodeEvm: CoW GPv2 orders", () => {
 
   it("the canonical document hashes identically under two independent EIP-712 hashers", () => {
     const d = doc();
-    const reference = `0x${Buffer.from(
+    const reference = bytesToHex(
       TypedDataUtils.eip712Hash(
         d as unknown as TypedMessage<MessageTypes>,
         SignTypedDataVersion.V4,
       ),
-    ).toString("hex")}`;
+    );
     const ours = hashTypedData({
       domain: {
         ...d.domain,

@@ -5,7 +5,7 @@
  *
  * Oracles: @nktkas/hyperliquid 0.33.3 builds every document (the `…Types` constants,
  * `canonicalize(<X>Request.entries.action)` and `createL1ActionHash`/`signL1Action`/
- * `signUserSignedAction` from /signing); @metamask/eth-sig-util 9.0.0 signs inside the wallet shim
+ * `signUserSignedAction` from /signing); @metamask/eth-sig-util 10.0.1 signs inside the wallet shim
  * and produces digests — an independent EIP-712 implementation (viem's hashTypedData rejects the
  * "HyperliquidTransaction:" type names; for the L1 `Agent` documents viem's hashTypedData is
  * additionally asserted equal). Published values are asserted verbatim: refs/hyperliquid
@@ -51,7 +51,7 @@ import {
   signL1Action,
   signUserSignedAction,
 } from "@nktkas/hyperliquid/signing";
-import { getAddress, hashTypedData, hexToBytes } from "viem";
+import { bytesToHex, getAddress, hashTypedData, hexToBytes } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 
 type Field = { readonly name: string; readonly type: string };
@@ -138,7 +138,7 @@ const walletFor = (key: `0x${string}`) => ({
 });
 
 const digestOf = (doc: Doc): `0x${string}` =>
-  `0x${TypedDataUtils.eip712Hash(asMessage(doc), SignTypedDataVersion.V4).toString("hex")}`;
+  bytesToHex(TypedDataUtils.eip712Hash(asMessage(doc), SignTypedDataVersion.V4));
 
 const rsv = (signature: Rsv): string =>
   `${signature.r}${signature.s.slice(2)}${signature.v.toString(16).padStart(2, "0")}`;

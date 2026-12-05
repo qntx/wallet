@@ -71,6 +71,21 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   attestation decoding. The bytes it emits and the inputs it accepts are unchanged (floats, `Map`
   and boxed values never reach the encoder); the native kernel bundle is regenerated and the frame
   and vault-image vectors are unchanged.
+- Dependencies: development/test dependencies only — `@reown/walletkit` 1.7.0 with
+  `@walletconnect/core`, `sign-client`, `types` and `utils` 2.26.1 (`@qntx/wallet-engine`'s
+  WalletConnect peer ranges move with them, so hosts that install the WalletConnect module must
+  install that set) and `@metamask/eth-sig-util` 10.0.1 as the EIP-712 test oracle. The oracle now
+  returns `Uint8Array` hashes, so the vector generators and oracle comparisons convert with
+  `bytesToHex` instead of `Buffer#toString("hex")`; every fixed vector is byte-identical.
+- Dependencies: the kernel-protocol libraries move to `@qntx/nostr` 0.18.0, `@qntx/ur` 4.2.0, `ox`
+  1.9.1 and `viem` 2.58.8. `@qntx/wallet` and `@qntx/wallet-engine` now peer `@qntx/nostr` `~0.18.0`,
+  `@qntx/wallet-native` peers `@qntx/nostr-native` 0.18.0 and `@qntx/wallet` peers `@qntx/ur` 4.2.0,
+  so hosts must move with them. The native kernel bundle is regenerated (3,176,806 -> 3,178,922
+  bytes: `@qntx/ur` +1,928 for the typed-entry CBOR depth check, `ox` +188, the rest of the bundle
+  byte-identical); every budget is unchanged and every fixed vector is unchanged. Scanned URs whose
+  CBOR nests deeper than 64 levels now fail as `ResourceLimit` (`cborDepth`) instead of decoding —
+  a malformed-input rejection, not a format change. A fresh consumer pinning `@qntx/nostr` and
+  `@qntx/nostr-native` 0.18.0 installs without peer warnings. (#566)
 
 ### Fixed
 

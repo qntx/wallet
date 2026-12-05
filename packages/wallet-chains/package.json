@@ -83,11 +83,11 @@
     "@solana/codecs": "8.6.0",
     "@solana/transaction-messages": "8.6.0",
     "@solana/transactions": "8.6.0",
-    "ox": "1.9.0"
+    "ox": "1.9.1"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "0.18.5",
-    "@metamask/eth-sig-util": "9.0.0",
+    "@metamask/eth-sig-util": "10.0.1",
     "@qntx/tsconfig": "1.0.1",
     "@scure/bip39": "2.4.0",
     "@solana-program/compute-budget": "0.20.0",
@@ -103,7 +103,7 @@
     "publint": "0.3.25",
     "tiny-secp256k1": "2.2.5",
     "typescript": "7.0.2",
-    "viem": "2.58.6",
+    "viem": "2.58.8",
     "vite-plus": "1.8.0"
   },
   "engines": {

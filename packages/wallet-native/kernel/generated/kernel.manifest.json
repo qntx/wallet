@@ -32,13 +32,13 @@
     },
     {
       "name": "@qntx/nostr",
-      "version": "0.16.0",
-      "integrity": "sha512-52tWXXYutmDisBRVJ2+b5mgIHlKufXzV4zBQ1LlKKPmUsHeSVr214R25GKh9QF2bNfOnkik10j3SZjEZ8O2ytA=="
+      "version": "0.18.0",
+      "integrity": "sha512-phYlnoGhz5wZUNWnN45pWQMfnIo+P3U8k3T7ehP+knnQWXbd2b3BWY3TtH4vlUL+U54wLB5J15RrIaacJ9Tqtw=="
     },
     {
       "name": "@qntx/nostr-native",
-      "version": "0.16.0",
-      "integrity": "sha512-qJsZpSeCyywolLSgbFD/62XTbugR6FgGJLIl5PpGZedv8kFrZxBT4Oneg9fcDTW7KZehk19Ti6Wf/SVc3qM19g=="
+      "version": "0.18.0",
+      "integrity": "sha512-AN0zvcs7lWl+7oPYmGAfQCUubzW/ubSWuxoQYovxY54vyxCtG7wcma0BIxLmFvV8pJYTbdTjvWE9uBavaIVdwQ=="
     },
     {
       "name": "@qntx/siwx",
@@ -57,8 +57,8 @@
     },
     {
       "name": "@qntx/ur",
-      "version": "4.1.0",
-      "integrity": "sha512-eOJJLek5tKn3Ts/8wo3yt6/VVwhAKjv7l5l8k7SGLSXLxz2OggXzm7RUURIlpSgyBbGAAQqf5ecCGt81iZGoGw=="
+      "version": "4.2.0",
+      "integrity": "sha512-nUdPaDHJSX/OPrCA2H5jO0OcxieaIhHwXhVWiXtBuNKHfG9l8s6Wl1qF3lASbMNURBX60mfOtifVDDwHI2Pl8w=="
     },
     {
       "name": "@scure/base",
@@ -92,10 +92,10 @@
     "@noble/ciphers": "2.4.0",
     "@noble/curves": "2.4.0",
     "@noble/hashes": "2.4.0",
-    "@qntx/nostr": "0.16.0",
+    "@qntx/nostr": "0.18.0",
     "@qntx/siwx": "0.8.0",
     "@qntx/spark": "0.5.2",
-    "@qntx/ur": "4.1.0",
+    "@qntx/ur": "4.2.0",
     "@scure/base": "2.4.0",
     "@scure/bip32": "2.4.0",
     "@scure/bip39": "2.4.0",
@@ -111,12 +111,12 @@
     "cborg": "7.0.0",
     "micro-key-producer": "0.10.2",
     "micro-packed": "0.11.1",
-    "ox": "1.9.0"
+    "ox": "1.9.1"
   },
   "bundles": [
     {
       "file": "kernel-entry.js",
-      "sha256": "168e7390978d22ed305f4a2d7c417ed3b5e3ae7a0b44136a46d76d6e05f28d5d"
+      "sha256": "12d52f25b6753843c43242ea01ea5e4ef21b749872bcbd6460f5a2752d223d93"
     }
   ]
 }
