@@ -3,9 +3,9 @@
 This guide covers every change a host of `@qntx/wallet`, `@qntx/wallet-engine`,
 `@qntx/wallet-native` and `@qntx/wallet-worker` has to act on between the 0.13.0 and 0.16.0
 releases: §1–§35 cover 0.13.0 → 0.14.0, §36–§37 cover 0.14.0 → 0.14.1, §38–§42 cover
-0.14.1 → 0.15.0, §43–§58 cover 0.15.0 → 0.16.0, and §59–§63 cover 0.16.0 → the next release. A
-0.16.0 host acts on §59–§63 only, a 0.15.0 host on §43–§63, a 0.14.1 host on §38–§63, a 0.14.0 host
-on §36–§63, and a 0.13.0 host on every section.
+0.14.1 → 0.15.0, §43–§58 cover 0.15.0 → 0.16.0, and §59–§64 cover 0.16.0 → the next release. A
+0.16.0 host acts on §59–§64 only, a 0.15.0 host on §43–§64, a 0.14.1 host on §38–§64, a 0.14.0 host
+on §36–§64, and a 0.13.0 host on every section.
 [CHANGELOG.md](CHANGELOG.md) lists every change; this file only lists what needs host work,
 grouped by task.
 
@@ -4633,5 +4633,35 @@ export async function sendOrExplainRefusal(
     }
     throw error;
   }
+}
+```
+
+## 64. Bitcoin fee tier rates
+
+For a host upgrading from 0.16.0 to the next release:
+
+1. **`engine.transactions.bitcoinFeeRates(network)` answers the exact cross-checked
+   `slow`/`normal`/`fast` sat/vB rates a send prepare with that tier builds at.** A fee UI no
+   longer needs its own `/fee-estimates` read or estimator — and must not keep one: the engine's
+   rates are already merged against the independent endpoint (the lower of the two, exactly what
+   the user pays). The read is display-only; a send still quotes for itself at prepare time. A
+   non-bitcoin network and a locked vault throw; a missing or non-numeric quote is a
+   `PrepareRefusedError` with reason `no-fee-quote` (MIGRATION §63).
+
+[`tests/migration/bitcoin-fee-rates.ts`](tests/migration/bitcoin-fee-rates.ts):
+
+```ts
+import type { WalletEngine } from "@qntx/wallet-engine";
+
+/** The fee UI renders the exact rates a send prepare builds at — never a second estimator. */
+export async function feeTierRows(
+  engine: WalletEngine,
+  network: string,
+): Promise<ReadonlyArray<{ readonly tier: string; readonly label: string }>> {
+  const rates = await engine.transactions.bitcoinFeeRates(network);
+  return rates.map(({ tier, satPerVbyte }) => ({
+    tier,
+    label: `${tier}: ~${String(satPerVbyte)} sat/vB`,
+  }));
 }
 ```

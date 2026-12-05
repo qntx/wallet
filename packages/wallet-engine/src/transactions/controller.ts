@@ -20,6 +20,7 @@ import { readJson } from "../store/json.ts";
 import type { EngineStore } from "../store/port.ts";
 import { repeat } from "../timer.ts";
 import { createBitcoinRoute } from "./bitcoin.ts";
+import type { BitcoinFeeRate } from "./bitcoin.ts";
 import type { DropEvidence } from "./drop-evidence.ts";
 import { createEvmRoute } from "./evm.ts";
 import type {
@@ -796,6 +797,21 @@ export class TransactionController extends Controller<TransactionControllerState
     return this.bitcoinRoute.frozenUtxos(
       `${account.walletId}:${String(account.groupIndex)}:${network}`,
     );
+  }
+
+  /**
+   * The exact cross-checked rates a `send` prepare with that tier uses now — a display-only
+   * reference for host fee UIs.
+   */
+  async bitcoinFeeRates(network: string): Promise<ReadonlyArray<BitcoinFeeRate>> {
+    if (this.locked) {
+      throw new Error("transactions require an unlocked vault");
+    }
+    const info = this.options.networks.info(network);
+    if (info.family !== "bitcoin") {
+      throw new ChainError("invalid-request", `${network} is not a bitcoin network`);
+    }
+    return this.bitcoinRoute.bitcoinFeeRates(this.routeCtx(), network);
   }
 
   /**

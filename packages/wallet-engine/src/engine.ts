@@ -245,7 +245,7 @@ export type WalletEngine = {
   /** Tracked transactions and coin control; every send, replacement and dApp signature is a request. */
   readonly transactions: HostController<
     TransactionController,
-    "txById" | "nextReceiveAddress" | "setUtxosFrozen" | "frozenUtxos"
+    "txById" | "nextReceiveAddress" | "setUtxosFrozen" | "frozenUtxos" | "bitcoinFeeRates"
   >;
   readonly requests: HostController<
     RequestController,

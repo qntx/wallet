@@ -160,7 +160,9 @@ the package root.
   mainnet row sent through a private relay carries `private` (`offered`, `undelivered` or
   `expired`); it is never rebroadcast publicly. Coin control: `setUtxosFrozen` / `frozenUtxos`
   persist per-account freezes, and `inputs` on a send picks the outpoints (naming a UTXO protected
-  as a possible inscription carrier is the opt-in to spend it).
+  as a possible inscription carrier is the opt-in to spend it). `bitcoinFeeRates(network)`
+  returns the cross-checked `slow`/`normal`/`fast` sat/vB rates a Bitcoin send prepare builds at —
+  a display-only reference for fee UIs.
 - `engine.requests` — every wallet-owned outflow becomes a request here (`prepare`, `approve`,
   `reject`, `outcome`, the sign log).
   `approve(id, method, { verify, acknowledged })` — `requiredAcknowledgement(request)` returns

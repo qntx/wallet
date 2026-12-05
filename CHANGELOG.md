@@ -41,6 +41,9 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   `started`); `history` and `addressBook` are usable once it is `started`. (MIGRATION §62)
 - `@qntx/wallet-engine`: `payments.resolve` accepts an optional `AbortSignal`; aborting rejects
   with the signal's reason, including before any LNURL fetch starts. (MIGRATION §60)
+- `@qntx/wallet-engine`: `transactions.bitcoinFeeRates(network)` returns the exact
+  cross-checked `slow`/`normal`/`fast` sat/vB rates a Bitcoin send prepare builds at — a
+  display-only reference for host fee UIs. (MIGRATION §64) (#554)
 
 ### Changed
 

@@ -326,6 +326,15 @@ type BitcoinDisplay = {
 // @public (undocumented)
 type BitcoinFee = FeeTier | BitcoinCustomFee;
 
+// @public (undocumented)
+type BitcoinFeeRate = {
+    readonly tier: BitcoinFeeTier;
+    readonly satPerVbyte: number;
+};
+
+// @public (undocumented)
+type BitcoinFeeTier = "slow" | "normal" | "fast";
+
 // @public
 type BitcoinGroup = {
     readonly walletId: string;
@@ -2759,6 +2768,7 @@ class TransactionController extends Controller<TransactionControllerState> {
     addressOf(account: AccountRef, network: string): Promise<string>;
     batchById(origin: string, id: string): BatchRecord | undefined;
     bindDappSolana(network: string, messages: ReadonlyArray<Uint8Array>): Promise<ReadonlyArray<RequestCheckCode>>;
+    bitcoinFeeRates(network: string): Promise<ReadonlyArray<BitcoinFeeRate>>;
     delegationState(account: AccountRef, network: string): Promise<DelegationStatus>;
     // (undocumented)
     destroy(): Promise<void>;

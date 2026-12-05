@@ -633,6 +633,15 @@ export type BitcoinEvent = {
 // @public (undocumented)
 export type BitcoinFee = FeeTier | BitcoinCustomFee;
 
+// @public (undocumented)
+export type BitcoinFeeRate = {
+    readonly tier: BitcoinFeeTier;
+    readonly satPerVbyte: number;
+};
+
+// @public (undocumented)
+export type BitcoinFeeTier = "slow" | "normal" | "fast";
+
 // @public
 export type BitcoinGroup = {
     readonly walletId: string;
@@ -3893,6 +3902,7 @@ export class TransactionController extends Controller<TransactionControllerState
     addressOf(account: AccountRef, network: string): Promise<string>;
     batchById(origin: string, id: string): BatchRecord | undefined;
     bindDappSolana(network: string, messages: ReadonlyArray<Uint8Array>): Promise<ReadonlyArray<RequestCheckCode>>;
+    bitcoinFeeRates(network: string): Promise<ReadonlyArray<BitcoinFeeRate>>;
     delegationState(account: AccountRef, network: string): Promise<DelegationStatus>;
     // (undocumented)
     destroy(): Promise<void>;
@@ -4599,7 +4609,7 @@ export type WalletEngine = {
             readonly groupIndex: number;
         }) => Promise<Valuation>;
     };
-    readonly transactions: HostController<TransactionController, "txById" | "nextReceiveAddress" | "setUtxosFrozen" | "frozenUtxos">;
+    readonly transactions: HostController<TransactionController, "txById" | "nextReceiveAddress" | "setUtxosFrozen" | "frozenUtxos" | "bitcoinFeeRates">;
     readonly requests: HostController<RequestController, "prepare" | "approve" | "reject" | "outcome" | "signLog" | "clearSignLog">;
     readonly signers: HostController<SignersController, "apis" | "cancel" | "verifyAddress" | "fetchAccounts">;
     readonly addressBook: HostController<AddressBookController, "add" | "rename" | "setNote" | "remove">;

@@ -188,6 +188,10 @@ export type BtcWorld = {
     confirmed: boolean,
   ) => void;
   readonly setPost: (mode: PostMode) => void;
+  /** Overrides the primary endpoint's `/fee-estimates` answer — an Error throws the read. */
+  readonly setFeeEstimates: (estimates: unknown) => void;
+  /** Overrides the independent endpoint's `/fee-estimates` answer — an Error throws the read. */
+  readonly setIndependentFeeEstimates: (estimates: unknown) => void;
   /** When set, matching engine-store `put`s throw — a test-only persistence bomb. */
   readonly bomb: {
     fail: ((collection: string, key: string, bytes: Uint8Array) => boolean) | undefined;
@@ -347,6 +351,10 @@ export const world = (
   const signedCalls: SignParams[] = [];
   const warnings: string[] = [];
   let postMode: PostMode = { kind: "ok" };
+  /** The primary endpoint's `/fee-estimates` answer — mutable per test. */
+  let feeEstimates: unknown = { "1": 20, "3": 10, "6": 5, "144": 1 };
+  /** The independent endpoint's `/fee-estimates` answer — an Error throws the read. */
+  let independentEstimates: unknown = { "1": 20, "3": 10, "6": 5, "144": 1 };
   /** When set, every `/tx/:txid` read throws like a dropped connection. */
   let statusFail = false;
 
@@ -416,7 +424,10 @@ export const world = (
       }));
     }
     if (url === "/fee-estimates") {
-      return { "1": 20, "3": 10, "6": 5, "144": 1 };
+      if (feeEstimates instanceof Error) {
+        throw feeEstimates;
+      }
+      return feeEstimates;
     }
     if (url === "/blocks/tip/height") {
       if (tip.h instanceof Error) {
@@ -531,6 +542,12 @@ export const world = (
         }
         return { status: s };
       }
+      if (u === "/fee-estimates") {
+        if (independentEstimates instanceof Error) {
+          throw independentEstimates;
+        }
+        return independentEstimates;
+      }
       throw new Error(`unmocked independent esplora get ${u}`);
     },
     post: async () => {
@@ -587,7 +604,9 @@ export const world = (
       wallet: stub({}, isWallet),
       networks: stub(
         {
-          info: () => ({ family: "bitcoin" }),
+          info: (network: string) => ({
+            family: network.startsWith("eip155") ? "evm" : "bitcoin",
+          }),
           esplora: () => esploraStub,
           independentEsplora: () =>
             typeof options.independent === "function"
@@ -692,6 +711,12 @@ export const world = (
     },
     setPost: (mode: PostMode) => {
       postMode = mode;
+    },
+    setFeeEstimates: (estimates: unknown) => {
+      feeEstimates = estimates;
+    },
+    setIndependentFeeEstimates: (estimates: unknown) => {
+      independentEstimates = estimates;
     },
     bomb,
     statuses,
