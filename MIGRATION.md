@@ -4762,3 +4762,52 @@ export const networkRows = (
   }));
 };
 ```
+
+## 67. One `cpfp` request for own sends and incoming payments
+
+For a host upgrading from 0.16.0 to the next release:
+
+1. **The `cpfp` request input is `{ method: "cpfp", account, network, txid, fee }`** — the
+   `{ txId, feeRate }` shape is gone. `txid` is the unconfirmed parent transaction's on-chain id:
+   pass the wallet's own send's hash to bump it exactly as before, or the txid of an incoming
+   unconfirmed payment whose output the account owns. `fee` is the target _package_ rate
+   (parent + child) as a `slow`/`normal`/`fast` tier or a custom `{ satPerVbyte }` — the numeric
+   `feeRate` field is gone. A CPFP whose parent is not a transaction this wallet tracks carries
+   no `parentId` on the child and no `target` on the pending request; refusals are the typed
+   `PrepareRefusedError` reasons `input-unknown` (the account owns no output of the txid),
+   `input-frozen` and `input-held`, or a `ChainError` `invalid-request` for a confirmed parent,
+   a malformed txid or endpoints disagreeing on the parent's fee or weight.
+
+[`tests/migration/cpfp-any-parent.ts`](tests/migration/cpfp-any-parent.ts):
+
+```ts
+import type { WalletEngine } from "@qntx/wallet-engine";
+
+/**
+ * Bump an unconfirmed Bitcoin transaction — the wallet's own send, or an incoming payment whose
+ * output the account owns — with one CPFP child paying up to the target package fee rate.
+ */
+export async function bumpWithCpfp(
+  engine: WalletEngine,
+  account: { kind: "hd"; walletId: string; groupIndex: number; template: "btc.bip84" },
+  network: string,
+  txid: string,
+  password: string,
+): Promise<void> {
+  // before: { method: "cpfp", txId: trackedTransactionId, feeRate: 50 }
+  const request = await engine.requests.prepare({
+    method: "cpfp",
+    account,
+    network,
+    txid,
+    fee: { satPerVbyte: 50 },
+  });
+  // A child of an untracked parent carries no `target`; the build summary is still there.
+  const spends = request.bitcoin?.inputs.map((input) => input.outpoint) ?? [];
+  // oxlint-disable-next-line eslint/no-console -- the example logs to the console.
+  console.log("cpfp child spends", spends);
+  await engine.requests.approve(request.id, "cpfp", {
+    verify: { kind: "password", password },
+  });
+}
+```

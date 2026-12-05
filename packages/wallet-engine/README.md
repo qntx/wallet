@@ -311,6 +311,19 @@ nonce (a status bank behind the nonce read proves nothing) and the account's sig
 history covers the window since submission without listing the transaction — a trimmed
 ledger can make a landed send read absent.
 
+A `cpfp` request bumps any unconfirmed Bitcoin transaction whose outputs the account owns —
+the wallet's own send, named by its hash exactly like an incoming payment somebody else sent —
+with a child spending every owned output of the parent back to the account's change. `txid` is
+the parent's on-chain id; `fee` is the target _package_ rate (parent + child) as a tier or a
+custom `{ satPerVbyte }`, and the child's own fee is what the package rate minus the parent's
+fee leaves. A tracked parent's fee and vsize come from its build record; an untracked one is
+read off both endpoints, which must agree exactly or the build is refused — a child of an
+incoming payment therefore carries no `parentId` and its request no `target`. A confirmed
+parent, an output the scan never saw (`input-unknown`), an all-frozen (`input-frozen`) or an
+already-reserved parent output (`input-held`, as a second concurrent child of the same parent)
+refuse before any build, and a child fee that would leave the change output below the dust
+limit is `insufficient-funds`.
+
 Private broadcast (Ethereum mainnet): a mainnet EVM request can use `broadcast: "private"` to send
 through the gateway's MEV-protected relays instead of a public node. The signed transaction does
 not enter the public mempool before inclusion. It is not hidden from the parties carrying it: the

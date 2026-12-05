@@ -5,6 +5,7 @@
  * sibling transition or restart-time decode). Polling runs on `manualTimers` — faithful one-shot
  * `setTimeout` semantics — so a loop that forgets to re-arm stops, exactly as in production.
  */
+import { sha256 } from "@noble/hashes/sha2.js";
 import { HDKey } from "@scure/bip32";
 import { NETWORK, p2wpkh, Transaction } from "@scure/btc-signer";
 
@@ -120,6 +121,10 @@ export const VERIFY = { kind: "password" as const, password: "pw" };
 
 const SEED_TXID = (n: number): string => n.toString(16).padStart(2, "0").repeat(32);
 
+/** Esplora scripthash of a raw output script — sha256 hex, as `scripthash` computes per address. */
+const hexOf = (script: Uint8Array): string =>
+  [...sha256(script)].map((b) => b.toString(16).padStart(2, "0")).join("");
+
 export type FakeUtxo = {
   readonly txid: string;
   readonly vout: number;
@@ -155,9 +160,13 @@ export type BtcWorld = {
     confirmed?: boolean,
   ) => FakeUtxo;
   readonly spend: (txid: string, vout: number) => void;
+  /** Exposes a broadcast transaction's outputs to the scan as unconfirmed outputs. */
+  readonly expose: (tx: TrackedTransaction) => void;
   readonly markUsed: (hash: string, txid: string) => void;
   readonly setStatus: (txid: string, s: unknown) => void;
   readonly setIndependentStatus: (txid: string, s: unknown) => void;
+  /** The fee/weight pair `/tx/:txid` serves for an untracked parent read, on both endpoints. */
+  readonly setTxMeta: (txid: string, meta: { fee: number; weight: number } | undefined) => void;
   /** The independent endpoint's `/tx/:txid/hex` — hex string, or an Error for a failed read. */
   readonly setIndependentHex: (txid: string, s: string | Error) => void;
   /** The primary's raw bytes for `txid`, hex-encoded — what an honest second endpoint serves. */
@@ -332,6 +341,8 @@ export const world = (
   const statuses = new Map<string, unknown>();
   /** A second endpoint's statuses, when `options.independent` asks for one. */
   const independentStatuses = new Map<string, unknown>();
+  /** Txid → the fee/weight `/tx/:txid` answers with; undefined-meta entries serve neither field. */
+  const txMetas = new Map<string, { fee: number; weight: number } | undefined>();
   /** The second endpoint's `/tx/:txid/hex` answers — hex or an Error; absent means a 404. */
   const independentHexes = new Map<string, string | Error>();
   /** Txid → scripted `/outspends` answer; unset falls back to "no output spent". */
@@ -396,6 +407,30 @@ export const world = (
       value,
       confirmed,
     );
+
+  /**
+   * A broadcast transaction's outputs join the scan as unconfirmed, exactly as production's scan
+   * sees them — the CPFP path draws the parent's own outputs from here.
+   */
+  const expose = (tx: TrackedTransaction): void => {
+    if (tx.raw === undefined) {
+      throw new Error("tracked transaction carries no raw bytes");
+    }
+    const parsed = Transaction.fromRaw(Uint8Array.from(Buffer.from(tx.raw, "hex")), {
+      allowUnknownInputs: true,
+    });
+    for (let vout = 0; vout < parsed.outputsLength; vout += 1) {
+      const output = parsed.getOutput(vout);
+      if (output.script === undefined || output.amount === undefined) {
+        continue;
+      }
+      const key = hexOf(output.script);
+      const list = utxos.get(key) ?? [];
+      list.push({ txid: parsed.id, vout, value: Number(output.amount), confirmed: false });
+      utxos.set(key, list);
+      markUsed(key, parsed.id);
+    }
+  };
 
   /** Removes an outpoint from the unspent set — what confirmation of its spender does. */
   const spend = (txid: string, vout: number): void => {
@@ -477,7 +512,7 @@ export const world = (
       if (s === undefined || s === "404") {
         throw new EsploraError(`esplora ${url}: 404`, false);
       }
-      return { status: s };
+      return { status: s, ...txMetas.get(sm[1] ?? "") };
     }
     throw new Error(`unmocked esplora get ${url}`);
   };
@@ -540,7 +575,7 @@ export const world = (
         if (s === undefined) {
           throw new EsploraError(`esplora ${u}: 404`, false);
         }
-        return { status: s };
+        return { status: s, ...txMetas.get(sm[1] ?? "") };
       }
       if (u === "/fee-estimates") {
         if (independentEstimates instanceof Error) {
@@ -659,12 +694,16 @@ export const world = (
     fund,
     fundChange,
     spend,
+    expose,
     markUsed,
     setStatus: (txid: string, s: unknown) => {
       statuses.set(txid, s);
     },
     setIndependentStatus: (txid: string, s: unknown) => {
       independentStatuses.set(txid, s);
+    },
+    setTxMeta: (txid, meta) => {
+      txMetas.set(txid, meta);
     },
     setIndependentHex: (txid: string, s: string | Error) => {
       independentHexes.set(txid, s);

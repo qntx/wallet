@@ -23,6 +23,7 @@ import {
   hashOf,
   inputTxidsOf,
   stateOf,
+  ACCOUNT,
   NET,
   OUR_ADDR,
   POLL_MS,
@@ -541,14 +542,45 @@ describe("a Bitcoin replacement after a restart", () => {
     expect(outpointsOf(txC)).toStrictEqual(outpointsOf(txA));
 
     const fourth = await w.boot(first.backing);
-    const child = await fourth.ctl.prepareReplacement(
-      { method: "cpfp", txId: txC.id, feeRate: 50 },
+    w.expose(txC);
+    const child = await fourth.ctl.prepareCpfp(
+      {
+        method: "cpfp",
+        account: ACCOUNT,
+        network: NET,
+        txid: hashOf(txC),
+        fee: { satPerVbyte: 50 },
+      },
       "req-d",
     );
     const txD = await child.submit(VERIFY, () => undefined);
     expect(txD.state).toBe("submitted");
     // The child spends the parent's own change output.
     expect(inputTxidsOf(txD)).toStrictEqual([hashOf(txC)]);
+  });
+
+  it("cpfp of a confirmed parent is invalid-request", async () => {
+    const w = world();
+    w.fund(1, 50_000);
+    const first = await w.boot();
+    const txA = await w.send(first, 10_000n, "req-a");
+    expect(txA.state).toBe("submitted");
+    w.setStatus(hashOf(txA), { confirmed: true, block_height: 100, block_hash: "aa".repeat(32) });
+    w.setBlockHash(100, "aa".repeat(32));
+    await first.polls(1);
+    expect(stateOf(first.ctl, txA)).toBe("confirmed");
+    await expect(
+      first.ctl.prepareCpfp(
+        {
+          method: "cpfp",
+          account: ACCOUNT,
+          network: NET,
+          txid: hashOf(txA),
+          fee: { satPerVbyte: 50 },
+        },
+        "req-c",
+      ),
+    ).rejects.toThrow("cannot cpfp a confirmed transaction");
   });
 
   it("a persisted record without the build fields refuses replacement cleanly", async () => {
@@ -573,9 +605,6 @@ describe("a Bitcoin replacement after a restart", () => {
     expect(loaded?.btc).toBeUndefined();
     await expect(
       second.ctl.prepareReplacement({ method: "speed-up", txId: txA.id }, "req-b"),
-    ).rejects.toThrow(/build record/);
-    await expect(
-      second.ctl.prepareReplacement({ method: "cpfp", txId: txA.id, feeRate: 50 }, "req-c"),
     ).rejects.toThrow(/build record/);
   });
 
@@ -611,7 +640,16 @@ describe("a Bitcoin replacement after a restart", () => {
       second.ctl.prepareReplacement({ method: "cancel", txId: txA.id }, "req-c"),
     ).rejects.toThrow("bump it through spark-unilateral-exit");
     await expect(
-      second.ctl.prepareReplacement({ method: "cpfp", txId: txA.id, feeRate: 50 }, "req-d"),
+      second.ctl.prepareCpfp(
+        {
+          method: "cpfp",
+          account: ACCOUNT,
+          network: NET,
+          txid: hashOf(txA),
+          fee: { satPerVbyte: 50 },
+        },
+        "req-d",
+      ),
     ).rejects.toThrow("bump it through spark-unilateral-exit");
   });
 
@@ -647,8 +685,15 @@ describe("a CPFP child of a legacy parent", () => {
       const txA = await w.send(booted, 100_000n, "req-a");
       expect(txA.state).toBe("submitted");
 
-      const child = await booted.ctl.prepareReplacement(
-        { method: "cpfp", txId: txA.id, feeRate: 50 },
+      w.expose(txA);
+      const child = await booted.ctl.prepareCpfp(
+        {
+          method: "cpfp",
+          account: { ...ACCOUNT, template },
+          network: NET,
+          txid: hashOf(txA),
+          fee: { satPerVbyte: 50 },
+        },
         "req-c",
       );
       const txB = await child.submit(VERIFY, () => undefined);
@@ -885,7 +930,10 @@ describe("a dApp-signed Bitcoin broadcast", () => {
     await expect(w.send(first, 10_000n, "req-c")).rejects.toThrow(/insufficient/);
   });
 
-  it("a tracked dApp transaction refuses speed-up and CPFP", async () => {
+  it("a tracked dApp transaction refuses speed-up; CPFP only wants an owned output", async () => {
+    /* The dApp row carries no build record, so a replacement cannot be rebuilt. CPFP needs no
+       record — but this dApp transaction pays everything to the recipient, so the account owns
+       no output of it and there is nothing to bump with. */
     const w = world();
     const u = w.fund(1, 50_000);
     const first = await w.boot();
@@ -895,9 +943,19 @@ describe("a dApp-signed Bitcoin broadcast", () => {
     await expect(
       first.ctl.prepareReplacement({ method: "speed-up", txId: tx.id }, "req-b"),
     ).rejects.toThrow(/build record/);
+    w.expose(tx);
     await expect(
-      first.ctl.prepareReplacement({ method: "cpfp", txId: tx.id, feeRate: 50 }, "req-c"),
-    ).rejects.toThrow(/build record/);
+      first.ctl.prepareCpfp(
+        {
+          method: "cpfp",
+          account: ACCOUNT,
+          network: NET,
+          txid: hashOf(tx),
+          fee: { satPerVbyte: 10 },
+        },
+        "req-c",
+      ),
+    ).rejects.toThrow(/owns no output/);
   });
 
   it("a refused second broadcast leaves the first transaction tracked", async () => {

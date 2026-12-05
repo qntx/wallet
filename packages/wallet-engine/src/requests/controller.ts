@@ -574,7 +574,10 @@ export type PendingRequest = {
   readonly expiresAt: number;
   /** The resolved broadcast channel of an EVM transaction request. */
   readonly broadcast?: BroadcastChannel;
-  /** The transaction being replaced or accelerated; absent for a plain send. */
+  /**
+   * The transaction being replaced or accelerated; absent for a plain send and for a CPFP whose
+   * parent is untracked.
+   */
   readonly target?: string;
   /** The tracked transaction once submitted. */
   readonly txId?: string;
@@ -1027,7 +1030,12 @@ export class RequestController extends Controller<RequestControllerState> {
     const id = newRequestId(this.options.random);
     // A transaction can have one unfinished replacement at a time; claimed synchronously so two
     // concurrent prepares cannot both pass.
-    const target = "txId" in input ? input.txId : undefined;
+    const target =
+      "txId" in input
+        ? input.txId
+        : input.method === "cpfp"
+          ? this.options.transactions.txByHash(input.network, input.txid)?.id
+          : undefined;
     const origin = signOriginOf(input);
     if (app !== undefined && origin !== undefined) {
       throw new Error("an app request cannot carry a dApp origin");
@@ -2005,7 +2013,9 @@ export class RequestController extends Controller<RequestControllerState> {
                     ? await this.options.transactions.prepareSolanaNftSend(input, id)
                     : internal
                       ? await this.options.transactions.prepareEvmInternal(input, id)
-                      : await this.options.transactions.prepareReplacement(input, id);
+                      : input.method === "cpfp"
+                        ? await this.options.transactions.prepareCpfp(input, id)
+                        : await this.options.transactions.prepareReplacement(input, id);
     const built: Built = {
       account: prepared.account,
       network: prepared.network,

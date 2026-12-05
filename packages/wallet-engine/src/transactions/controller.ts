@@ -495,6 +495,13 @@ export class TransactionController extends Controller<TransactionControllerState
     return this.getState().txs[id];
   }
 
+  /** The first tracked transaction on `network` with on-chain id `hash`, if any. */
+  txByHash(network: string, hash: string): TrackedTransaction | undefined {
+    return Object.values(this.getState().txs).find(
+      (tx) => tx.network === network && tx.hash === hash,
+    );
+  }
+
   lock(): void {
     this.locked = true;
     this.generation += 1;
@@ -1039,7 +1046,7 @@ export class TransactionController extends Controller<TransactionControllerState
    * replacement needs without signing it. The original must be `submitted` or `pending`.
    */
   async prepareReplacement(
-    input: Extract<ChainRequestInput, { method: "speed-up" | "cancel" | "cpfp" }>,
+    input: Extract<ChainRequestInput, { method: "speed-up" | "cancel" }>,
     requestId: string,
   ): Promise<PreparedRequest> {
     if (this.locked) {
@@ -1059,12 +1066,6 @@ export class TransactionController extends Controller<TransactionControllerState
     if (input.broadcast === "private" && old.family !== "evm") {
       throw new ChainError("invalid-request", "private broadcast is Ethereum mainnet only");
     }
-    if (input.method === "cpfp") {
-      if (old.family !== "bitcoin") {
-        throw new Error("cpfp is Bitcoin-only");
-      }
-      return this.bitcoinRoute.prepareCpfp(ctx, old, input.feeRate, requestId);
-    }
     if (old.family === "bitcoin") {
       return this.bitcoinRoute.prepareReplace(ctx, old, input.method, requestId, input.fee);
     }
@@ -1075,6 +1076,35 @@ export class TransactionController extends Controller<TransactionControllerState
       });
     }
     throw new Error(`${input.method} is EVM and Bitcoin only`);
+  }
+
+  /**
+   * Internal entry for CPFP: bumps an unconfirmed parent — the wallet's own send or an incoming
+   * payment whose output the account owns — with a child paying up to the target package rate.
+   */
+  async prepareCpfp(
+    input: Extract<ChainRequestInput, { method: "cpfp" }>,
+    requestId: string,
+  ): Promise<PreparedRequest> {
+    if (this.locked) {
+      throw new Error("transactions require an unlocked vault");
+    }
+    if (this.options.networks.info(input.network).family !== "bitcoin") {
+      throw new Error("cpfp is Bitcoin-only");
+    }
+    if (input.broadcast === "private") {
+      throw new ChainError("invalid-request", "private broadcast is Ethereum mainnet only");
+    }
+    const parent = this.txByHash(input.network, input.txid);
+    if (parent !== undefined) {
+      if (parent.sparkExit !== undefined) {
+        throw new Error("bump it through spark-unilateral-exit");
+      }
+      if (parent.state !== "pending" && parent.state !== "submitted") {
+        throw new ChainError("invalid-request", `cannot cpfp a ${parent.state} transaction`);
+      }
+    }
+    return this.bitcoinRoute.prepareCpfp(this.routeCtx(), input, parent, requestId);
   }
 
   /**

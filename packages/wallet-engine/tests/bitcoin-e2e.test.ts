@@ -514,7 +514,16 @@ const rbfFlow = async (mode: "speed-up" | "cancel" | "cpfp"): Promise<void> => {
     expect(original.state).toBe("submitted");
 
     if (mode === "cpfp") {
-      const child = await cpfpVia(ctl, original.id, 10, BVERIFY);
+      const child = await cpfpVia(
+        ctl,
+        {
+          account: { kind: "hd", walletId, groupIndex: 0, template: "btc.bip84" },
+          network: NETWORK,
+          txid: original.hash ?? "",
+          fee: { satPerVbyte: 10 },
+        },
+        BVERIFY,
+      );
       expect(child.state).toBe("submitted");
       rpc(`${NAME}-rbf`, "generatetoaddress", [1, walletAddr]);
       await waitFor(

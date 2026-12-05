@@ -303,8 +303,10 @@ type ChainRequestInputBase = ({
     readonly fee?: EvmCustomFee | BitcoinCustomFee;
 } | {
     readonly method: "cpfp";
-    readonly txId: string;
-    readonly feeRate: number;
+    readonly account: AccountRef;
+    readonly network: string;
+    readonly txid: string;
+    readonly fee: BitcoinFee;
 } | {
     readonly method: "evm-delegation";
     readonly account: AccountRef;
@@ -2178,6 +2180,9 @@ class TransactionController extends Controller<TransactionControllerState> {
         readonly replaces?: string;
         readonly sparkExit: SparkExitTag;
     }, requestId: string): Promise<PreparedRequest>;
+    prepareCpfp(input: Extract<ChainRequestInput, {
+        method: "cpfp";
+    }>, requestId: string): Promise<PreparedRequest>;
     prepareDapp(account: AccountRef, request: SignRequest, options?: {
         readonly nonce?: number;
         readonly broadcast?: BroadcastChannel_2;
@@ -2190,7 +2195,7 @@ class TransactionController extends Controller<TransactionControllerState> {
     }>, _requestId: string): Promise<PreparedRequest>;
     prepareQrEvm(account: AccountRef, request: SignRequest): Promise<PreparedQrSign>;
     prepareReplacement(input: Extract<ChainRequestInput, {
-        method: "speed-up" | "cancel" | "cpfp";
+        method: "speed-up" | "cancel";
     }>, requestId: string): Promise<PreparedRequest>;
     prepareSend(params: PrepareParams, requestId: string, sparkDeposit?: SparkDepositTag): Promise<PreparedRequest>;
     // (undocumented)
@@ -2221,6 +2226,7 @@ class TransactionController extends Controller<TransactionControllerState> {
     submitDappBitcoin(network: string, walletId: string, prepared: PreparedBitcoinPsbt, result: SignResult): Promise<string>;
     submitDappSolana(network: string, walletId: string, wire: Uint8Array, lastValidBlockHeight: bigint, intent: DisplayIntent$1): Promise<string>;
     submitDappTron(network: string, rawData: Uint8Array, signature: Uint8Array): Promise<TrackedTransaction>;
+    txByHash(network: string, hash: string): TrackedTransaction | undefined;
     txById(id: string): TrackedTransaction | undefined;
 }
 
