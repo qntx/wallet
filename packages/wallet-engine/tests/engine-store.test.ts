@@ -221,6 +221,7 @@ describe("WalletEngine session store", () => {
 
       expect(opens).toBe(1);
       expect(closes).toBe(1);
+      expect(engine.status.getState().status).toBe("stopped");
       expect(engine.spark.getState().accounts).toStrictEqual({});
       expect(timers.every(timerInactive)).toBe(true);
 
@@ -229,6 +230,7 @@ describe("WalletEngine session store", () => {
       await new Promise((resolve) => setTimeout(resolve, 25));
       expect(opens).toBe(1);
       expect(closes).toBe(1);
+      expect(engine.status.getState().status).toBe("stopped");
     } finally {
       await engine.destroy();
       await wallet.destroy();
@@ -284,6 +286,88 @@ describe("WalletEngine session store", () => {
       expect(events.indexOf("open")).toBeLessThan(events.indexOf("close"));
     } finally {
       releaseOpen();
+      await engine.destroy();
+      await wallet.destroy();
+    }
+  }, 60_000);
+
+  it("exposes stopped, starting and started across unlock and lock", async () => {
+    let starts = 0;
+    const backing = new Map<string, Map<string, Uint8Array>>();
+    const wallet = await createTestWallet();
+    const engine = createWalletEngine(
+      testEngineOptions(wallet, async () => {
+        const s = createMemoryEngineStore({ collections: backing });
+        return Promise.resolve({
+          ...s,
+          collection: (name: string) => {
+            // oxlint-disable-next-line vitest/no-conditional-in-test -- start-sequence probe
+            if (name === "connections") {
+              starts += 1;
+            }
+            return s.collection(name);
+          },
+        });
+      }),
+    );
+    const sequence = [engine.status.getState().status];
+    const unsubscribe = engine.status.subscribe((state) => {
+      sequence.push(state.status);
+    });
+    try {
+      const info = await wallet.wallets.importMnemonic({
+        mnemonic: MNEMONIC,
+        factor: { kind: "password", password: PASSWORD },
+      });
+      await until(() => engine.status.getState().status === "started");
+      expect(sequence).toStrictEqual(["stopped", "starting", "started"]);
+      await expect(
+        engine.history.load({ walletId: info.walletId, groupIndex: 0 }),
+      ).resolves.toBeUndefined();
+
+      await wallet.vault.lock();
+      await until(() => engine.status.getState().status === "stopped");
+      expect(sequence).toStrictEqual(["stopped", "starting", "started", "stopped"]);
+    } finally {
+      unsubscribe();
+      await engine.destroy();
+      await wallet.destroy();
+    }
+  }, 60_000);
+
+  it("ends stopped when a start fails mid-sequence", async () => {
+    let opens = 0;
+    let closes = 0;
+    const wallet = await createTestWallet();
+    const engine = createWalletEngine(
+      testEngineOptions(wallet, async () => {
+        opens += 1;
+        const s = createMemoryEngineStore();
+        return Promise.resolve({
+          ...s,
+          collection: (name: string) => {
+            // oxlint-disable-next-line vitest/no-conditional-in-test -- injected start failure
+            if (name === "connections") {
+              throw new Error("collection failed");
+            }
+            return s.collection(name);
+          },
+          close: async () => {
+            closes += 1;
+            await s.close();
+          },
+        });
+      }),
+    );
+    try {
+      await wallet.wallets.importMnemonic({
+        mnemonic: MNEMONIC,
+        factor: { kind: "password", password: PASSWORD },
+      });
+      await until(() => closes === 1);
+      expect(opens).toBe(1);
+      expect(engine.status.getState().status).toBe("stopped");
+    } finally {
       await engine.destroy();
       await wallet.destroy();
     }

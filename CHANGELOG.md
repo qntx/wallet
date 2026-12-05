@@ -28,6 +28,8 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ### Added
 
+- `@qntx/wallet-engine`: `engine.status` exposes the start state (`stopped`, `starting`,
+  `started`); `history` and `addressBook` are usable once it is `started`. (MIGRATION §62)
 - `@qntx/wallet-engine`: `payments.resolve` accepts an optional `AbortSignal`; aborting rejects
   with the signal's reason, including before any LNURL fetch starts. (MIGRATION §60)
 

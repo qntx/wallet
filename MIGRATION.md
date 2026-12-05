@@ -4567,3 +4567,24 @@ export const destroyEngine = async (engine: WalletEngine): Promise<void> => {
   await engine.destroy();
 };
 ```
+
+## 62. Engine start state
+
+For a host upgrading from 0.16.0 to the next release:
+
+1. **`engine.status` reports when the engine is usable.** The read-only store starts at
+   `stopped`, moves through `starting` on unlock and reaches `started` only after the whole
+   controller start sequence has succeeded. `history` and `addressBook` are usable once it is
+   `started`; a failed start and every lock end `stopped`, and a destroyed engine never leaves
+   `stopped`. Subscribe instead of inferring readiness from the wallet's vault state:
+
+```ts
+import type { WalletEngine } from "@qntx/wallet-engine";
+
+export const watchEngineStatus = (engine: WalletEngine, showWalletData: () => void): (() => void) =>
+  engine.status.subscribe(({ status }) => {
+    if (status === "started") {
+      showWalletData();
+    }
+  });
+```

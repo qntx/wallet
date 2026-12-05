@@ -1290,6 +1290,11 @@ export type EngineOptions = {
 };
 
 // @public (undocumented)
+export type EngineStatus = {
+    readonly status: "stopped" | "starting" | "started";
+};
+
+// @public (undocumented)
 export type EngineStore = {
     readonly collection: (name: string) => EngineCollection;
     readonly close: () => Promise<void>;
@@ -4584,6 +4589,7 @@ export type WalletConnectVerify = {
 
 // @public (undocumented)
 export type WalletEngine = {
+    readonly status: ReadonlyStore<EngineStatus>;
     readonly networks: HostController<NetworkController, "endpoints" | "info" | "enabled" | "client" | "independentClient" | "solanaRpc" | "esplora" | "addRpc">;
     readonly assets: HostController<AssetsController, "setVisible" | "refresh" | "refreshBitcoinGroup" | "isTracked" | "tokenMetadata" | "addToken" | "setTokenHidden">;
     readonly prices: HostController<PricesController, "setVisible" | "setCurrency" | "refresh" | "history">;

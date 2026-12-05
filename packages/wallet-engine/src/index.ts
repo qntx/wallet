@@ -227,6 +227,7 @@ export { createWalletEngine } from "./engine.ts";
 export type {
   DeepReadonly,
   EngineOptions,
+  EngineStatus,
   HostController,
   ReadonlyStore,
   WalletEngine,
