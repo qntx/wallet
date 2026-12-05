@@ -4588,3 +4588,19 @@ export const watchEngineStatus = (engine: WalletEngine, showWalletData: () => vo
     }
   });
 ```
+
+## 63. Block explorer URL templates
+
+For a host upgrading from 0.16.0 to the next release:
+
+1. **`NETWORK_EXPLORERS` links transactions and addresses to a block explorer.** The record is
+   keyed by the CAIP-2 id of every built-in network with an official or canonical explorer
+   (testnets included; Bitcoin Regtest has none); each template is an https URL with exactly one
+   `{id}` placeholder, and `token` is present only where the explorer has a token page:
+
+```ts
+import { NETWORK_EXPLORERS } from "@qntx/wallet-chains";
+
+export const explorerTxUrl = (network: string, txHash: string): string | undefined =>
+  NETWORK_EXPLORERS[network]?.tx.replace("{id}", txHash);
+```

@@ -446,6 +446,17 @@ export type MessageTextHazard = "digest-length" | "hidden-characters" | "encoded
 export const messageTextHazard: (text: string) => MessageTextHazard | undefined;
 
 // @public
+export const NETWORK_EXPLORERS: Readonly<Record<string, NetworkExplorer>>;
+
+// @public
+export type NetworkExplorer = {
+    readonly name: string;
+    readonly tx: string;
+    readonly address: string;
+    readonly token?: string;
+};
+
+// @public
 export type OffchainOrder = {
     readonly protocol: "1inch" | "uniswapx" | "cow" | "0x";
     readonly maker: string;

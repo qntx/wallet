@@ -14,6 +14,7 @@ const config: UserConfig = defineConfig({
       "tron-sign": "src/tron/sign.ts",
       tron: "src/tron/index.ts",
       networks: "src/networks.ts",
+      explorers: "src/explorers.ts",
     },
     deps: {
       // Every third-party import must resolve as an external dependency; a src import that

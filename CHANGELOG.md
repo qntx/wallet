@@ -29,6 +29,9 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ### Added
 
+- `@qntx/wallet-chains`: `NETWORK_EXPLORERS` maps each built-in network's CAIP-2 id to its block
+  explorer URL templates (`tx`, `address`, `token` where the explorer has a token page), verified
+  against the chains' official documentation. (MIGRATION §63)
 - `@qntx/wallet-engine`: `engine.status` exposes the start state (`stopped`, `starting`,
   `started`); `history` and `addressBook` are usable once it is `started`. (MIGRATION §62)
 - `@qntx/wallet-engine`: `payments.resolve` accepts an optional `AbortSignal`; aborting rejects
