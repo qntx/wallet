@@ -630,10 +630,8 @@ export class HistoryController extends Controller<HistoryState> {
       }
       /* Every load resolves `own` into a fresh GroupAddresses — an entry confirmed since the last
          load re-enters the exempt set, and `own.bitcoin` never accumulates duplicate parties across
-         loads. The runtime adopts it when this load's first page lands; until then a mid-load
-         recompose keeps computing against the previous own, and a `resolveOwn` failure keeps it
-         entirely. The catch below can only run after that adoption — `merge.take` reports stream
-         failures through the errors channel rather than rejecting — so it never re-adopts. */
+         loads. The runtime adopts it as soon as it resolves and recomposes the view, so a tracked
+         send shows before the first merged page; a `resolveOwn` failure keeps the previous own. */
       const nextOwn: GroupAddresses = { bitcoin: [], unconfirmed: new Set() };
       try {
         await this.resolveOwn(group, nextOwn);
@@ -648,6 +646,13 @@ export class HistoryController extends Controller<HistoryState> {
         }
         return;
       }
+      if (alive()) {
+        runtime.own = nextOwn;
+        this.writeGroup(key, {
+          status: this.getState().groups[key]?.status ?? "loading",
+          entries: this.entries(runtime, group),
+        });
+      }
       const persisted = new Map(runtime.emitted.map((entry) => [entry.id, entry]));
       runtime.errors = {};
       runtime.truncated.clear();
@@ -660,15 +665,13 @@ export class HistoryController extends Controller<HistoryState> {
           runtime.errors[id] = errorMessage(error);
         },
       );
-      // `emitted` keeps the cached view until the fresh page lands — a mid-load recompose must
-      // not blank the list.
-      runtime.mergeDone = false;
+      // `mergeDone` describes `emitted`, and `emitted` keeps the previous view until the fresh
+      // page lands.
       try {
         const page = await runtime.merge.take(PAGE);
         if (!alive()) {
           return;
         }
-        runtime.own = nextOwn;
         runtime.emitted = [...page.items];
         runtime.mergeDone = page.done;
         this.writeGroup(key, {

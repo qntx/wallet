@@ -51,6 +51,9 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ### Fixed
 
+- `@qntx/wallet-engine`: a tracked send now enters `history` as soon as the group's own addresses
+  resolve, before the first merged source page; reloading a fully loaded group no longer hides an
+  old confirmed local send while that page is in flight. (#572)
 - `@qntx/wallet-engine`: a TRON endpoint that ends in `/` (as `URL#href` writes it) no longer
   requests `//wallet/…`, which java-tron and TronGrid answer with 404. (#553)
 - `@qntx/wallet-engine`: Bitcoin history changes carry the network's own symbol (`tBTC`, `sBTC`,

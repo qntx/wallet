@@ -190,6 +190,14 @@ describe("compose", () => {
     expect(closed.map((e) => e.id)).toStrictEqual(["a", "b"]);
   });
 
+  it("shows every local-only entry when emitted is empty", () => {
+    const local = [
+      entry({ id: "old", timestamp: 50, origin: "local", verified: false }),
+      entry({ id: "new", timestamp: 200, origin: "local", verified: false }),
+    ];
+    expect(compose([], local, NO_KNOWN_SETS, false).map((e) => e.id)).toStrictEqual(["new", "old"]);
+  });
+
   it("keeps a pending local-only entry on top regardless of the window", () => {
     const emitted = [entry({ id: "a", timestamp: 100 })];
     const local = [

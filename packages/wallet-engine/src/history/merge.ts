@@ -136,7 +136,8 @@ export class OrderedMerge<T> {
  * The emitted chain/provider entries merged with the group's local tracked sends: a local entry
  * whose id a source also produced folds into the source entry (plus `localTxId`); a local-only
  * entry shows while it is pending, once the merge drained, or while it is newer than the oldest
- * emitted entry. `lookalike-counterparty` is (re)computed here — the known sets move with the
+ * emitted entry. An empty `emitted` has no frontier, so every local-only entry shows.
+ * `lookalike-counterparty` is (re)computed here — the known sets move with the
  * address book and tracked sends, and history counterparties never feed them.
  */
 export const compose = (
@@ -159,7 +160,7 @@ export const compose = (
       local?.localTxId === undefined ? entry : { ...entry, localTxId: local.localTxId },
     );
   }
-  let oldest = Number.POSITIVE_INFINITY;
+  let oldest = emitted.length === 0 ? Number.NEGATIVE_INFINITY : Number.POSITIVE_INFINITY;
   for (const e of emitted) {
     oldest = Math.min(oldest, entryKey(e));
   }

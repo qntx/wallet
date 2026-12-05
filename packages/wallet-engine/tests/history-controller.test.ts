@@ -479,6 +479,61 @@ describe("HistoryController", () => {
     controller.lock();
   });
 
+  it.each([
+    ["confirmed", "confirmed"],
+    ["submitted", "pending"],
+  ] as const)("lists a %s tracked send before the first merged page", async (state, expected) => {
+    const txHash = hash("cd");
+    const { controller, respond, waitForPending } = make({
+      deferredAddresses: [OWNER],
+      txs: {
+        local1: tracked({ id: "local1", hash: txHash, state, submittedAt: 9_000_000 }),
+      },
+    });
+    await controller.init();
+    const loading = controller.load(GROUP);
+    await waitForPending();
+    const group = controller.getState().groups["w:0"];
+    expect(group?.status).toBe("loading");
+    expect(group?.entries.find((e) => e.id === `eip155:1:${txHash}`)).toMatchObject({
+      origin: "local",
+      status: expected,
+      localTxId: "local1",
+    });
+    respond();
+    await loading;
+    controller.lock();
+  });
+
+  it("keeps an old confirmed local while a loaded group's reload waits for its first page", async () => {
+    const txHash = hash("cd");
+    const { controller, respond, waitForPending } = make({
+      pages: [CHAIN_PAGE, CHAIN_PAGE],
+      deferredAddresses: [OWNER],
+      txs: {
+        local1: tracked({
+          id: "local1",
+          hash: txHash,
+          state: "confirmed",
+          submittedAt: 1000,
+        }),
+      },
+    });
+    await controller.init();
+    const first = controller.load(GROUP);
+    await waitForPending();
+    respond();
+    await first;
+    expect(entriesOf(controller).map((e) => e.id)).toContain(`eip155:1:${txHash}`);
+
+    const reloading = controller.load(GROUP);
+    await waitForPending();
+    expect(entriesOf(controller).map((e) => e.id)).toContain(`eip155:1:${txHash}`);
+    respond();
+    await reloading;
+    controller.lock();
+  });
+
   it("folds a tracked send into the matching chain entry with its localTxId", async () => {
     const { controller } = make({
       page: CHAIN_PAGE,
@@ -796,9 +851,11 @@ describe("HistoryController", () => {
     const loading = controller.load(GROUP);
     await until(controller, "w:0", "loading");
     await waitForPending();
-    // A transactions-store emission mid-load recomposes the group — the cached row must stay.
+    // A transactions-store emission mid-load recomposes against the already adopted own set —
+    // the cached row stays and the tracked send is visible before the first merged page.
     setTxs({ local1: tracked({ id: "local1", hash: hash("cd"), submittedAt: 9_000_000 }) });
     expect(entriesOf(controller).map((e) => e.id)).toContain(`eip155:1:${hash("ee")}`);
+    expect(entriesOf(controller).map((e) => e.id)).toContain(`eip155:1:${hash("cd")}`);
     respond();
     await loading;
     expect(controller.getState().groups["w:0"]?.status).toBe("ready");
@@ -1349,9 +1406,9 @@ describe("device-unconfirmed own addresses — the known set's two roles", () =>
   });
 
   it("a reload whose first page fails on a stream still adopts the fresh own set", async () => {
-    /* `OrderedMerge.take` reports a stream failure into `errors` and resolves — a failed source
-       cannot pin the previous own in place: the runtime still adopts the freshly resolved set
-       once the page settles, so the recompose reads U confirmed. */
+    /* `OrderedMerge.take` reports a stream failure into `errors` and resolves. The runtime has
+       already adopted the freshly resolved own set, so the recompose reads U confirmed even
+       when that first page carries a stream failure. */
     const U = btcAddress("btc.bip86", 0, 0);
     const C = btcAddress("btc.bip84", 0, 0);
     const tx = btcTx("dd".repeat(32), U, C);
