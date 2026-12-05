@@ -49,6 +49,12 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   attestation decoding. The bytes it emits and the inputs it accepts are unchanged (floats, `Map`
   and boxed values never reach the encoder); the native kernel bundle is regenerated and the frame
   and vault-image vectors are unchanged.
+- Dependencies: development/test dependencies only — `@reown/walletkit` 1.7.0 with
+  `@walletconnect/core`, `sign-client`, `types` and `utils` 2.26.1 (`@qntx/wallet-engine`'s
+  WalletConnect peer ranges move with them, so hosts that install the WalletConnect module must
+  install that set) and `@metamask/eth-sig-util` 10.0.1 as the EIP-712 test oracle. The oracle now
+  returns `Uint8Array` hashes, so the vector generators and oracle comparisons convert with
+  `bytesToHex` instead of `Buffer#toString("hex")`; every fixed vector is byte-identical.
 
 ### Fixed
 
