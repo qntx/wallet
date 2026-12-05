@@ -22,6 +22,11 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   and `erase` drops the card from the record only after a fresh session shows STATUS = BLANK —
   otherwise `card-fault`. (MIGRATION §59)
 
+### Added
+
+- `@qntx/wallet-engine`: `payments.resolve` accepts an optional `AbortSignal`; aborting rejects
+  with the signal's reason, including before any LNURL fetch starts. (MIGRATION §60)
+
 ### Changed
 
 - `@qntx/wallet-native`: the kernel manifest gains `bundled`, the name -> version of every

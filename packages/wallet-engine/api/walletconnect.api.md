@@ -4298,7 +4298,9 @@ type WalletEngine = {
     };
     readonly payments: {
         readonly parse: (input: string) => PaymentParse;
-        readonly resolve: (input: string) => Promise<PaymentParse>;
+        readonly resolve: (input: string, options?: {
+            readonly signal?: AbortSignal;
+        }) => Promise<PaymentParse>;
         readonly withdrawLnurl: (params: WithdrawLnurlParams) => Promise<{
             readonly kind: "lnurl-withdraw";
             readonly invoice: LightningInvoice;

@@ -2861,6 +2861,7 @@ export const RESIMULATE_AFTER_MS = 60000;
 // @public (undocumented)
 export type ResolveOptions = ParseOptions & {
     readonly fetch: typeof globalThis.fetch;
+    readonly signal?: AbortSignal;
 };
 
 // @public
@@ -4673,7 +4674,9 @@ export type WalletEngine = {
     };
     readonly payments: {
         readonly parse: (input: string) => PaymentParse;
-        readonly resolve: (input: string) => Promise<PaymentParse>;
+        readonly resolve: (input: string, options?: {
+            readonly signal?: AbortSignal;
+        }) => Promise<PaymentParse>;
         readonly withdrawLnurl: (params: WithdrawLnurlParams) => Promise<{
             readonly kind: "lnurl-withdraw";
             readonly invoice: LightningInvoice;

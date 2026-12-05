@@ -415,7 +415,10 @@ export type WalletEngine = {
   };
   readonly payments: {
     readonly parse: (input: string) => PaymentParse;
-    readonly resolve: (input: string) => Promise<PaymentParse>;
+    readonly resolve: (
+      input: string,
+      options?: { readonly signal?: AbortSignal },
+    ) => Promise<PaymentParse>;
     /** Receives funds from an LNURL-withdraw service; needs no verification factor. */
     readonly withdrawLnurl: (
       params: WithdrawLnurlParams,
@@ -1392,12 +1395,13 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
           bitcoin: parseBitcoinNetwork(),
           now: options.now(),
         }),
-      resolve: async (input) =>
+      resolve: async (input, resolveOptions) =>
         resolvePayment(input, {
           ...(options.spark === undefined ? {} : { spark: options.spark.network }),
           bitcoin: parseBitcoinNetwork(),
           now: options.now(),
           fetch: options.fetch,
+          ...(resolveOptions?.signal === undefined ? {} : { signal: resolveOptions.signal }),
         }),
       withdrawLnurl: async (params) => {
         if (controller === undefined) {

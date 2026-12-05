@@ -4516,3 +4516,34 @@ with the applet of item 3.
    same tap and requires STATUS = BLANK before the record forgets the card. A card that still
    holds a wallet ends the operation with `card-fault` and the record is unchanged; the tap lasts
    about 0.5 s longer.
+
+## 60. Aborting payment resolution
+
+For a host upgrading from 0.16.0 to the next release:
+
+1. **`engine.payments.resolve` can be cancelled.** Pass `{ signal }` as its second argument when
+   the user closes the payment sheet or another input supersedes the resolution. An already
+   aborted signal rejects before any network fetch, and an abort while the LNURL fetch is in flight
+   rejects with the signal's reason rather than `PaymentError("network")`. The LNURL endpoint's own
+   30-second bound still applies when no caller signal is passed.
+
+```ts
+import type { PaymentParse, WalletEngine } from "@qntx/wallet-engine";
+
+export const resolvePayment = async (
+  engine: WalletEngine,
+  input: string,
+  showPayment: (resolved: PaymentParse) => void,
+  showResolutionError: (error: unknown) => void,
+): Promise<void> => {
+  const controller = new AbortController();
+  try {
+    const resolved = await engine.payments.resolve(input, { signal: controller.signal });
+    showPayment(resolved);
+  } catch (error) {
+    if (!controller.signal.aborted) {
+      showResolutionError(error);
+    }
+  }
+};
+```
