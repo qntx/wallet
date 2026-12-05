@@ -1244,12 +1244,12 @@ describe("lock transition serialization", () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
     // After serialization the final unlock leaves exactly one connected client set.
     expect(calls.filter((x) => x === "close").length).toBeLessThanOrEqual(1);
-    engine.unsubscribe();
+    await engine.destroy();
     void client;
     void clientCount;
   });
 
-  it("loads the phishing list while locked and stops refreshing on unsubscribe", async () => {
+  it("loads the phishing list while locked and stops refreshing on destroy", async () => {
     const w = wallet("locked");
     const timers: Array<{ ms: number; cancelled: boolean }> = [];
     const engine = createWalletEngine({
@@ -1287,7 +1287,7 @@ describe("lock transition serialization", () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(engine.phishing.check("https://evil.com/")).toBe("blocked");
     expect(armedRefreshes(timers)).toBe(1);
-    engine.unsubscribe();
+    await engine.destroy();
     expect(armedRefreshes(timers)).toBe(0);
   });
 
@@ -1334,7 +1334,7 @@ describe("lock transition serialization", () => {
     w.set("unlocked");
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(opens).toBeGreaterThan(openedAfterFailure);
-    engine.unsubscribe();
+    await engine.destroy();
   });
 
   it("a failure mid-start tears down and the next status event retries", async () => {
@@ -1395,12 +1395,12 @@ describe("lock transition serialization", () => {
       },
       { timeout: 10_000, interval: 10 },
     );
-    engine.unsubscribe();
+    await engine.destroy();
   });
 });
 
 describe("createWalletEngine lifecycle", () => {
-  it("subscribes to wallet state and builds the controller", () => {
+  it("subscribes to wallet state and builds the controller", async () => {
     expect.hasAssertions();
     const listeners = new Set<() => void>();
     const wallet = {
@@ -1433,7 +1433,7 @@ describe("createWalletEngine lifecycle", () => {
     });
     expect(listeners.size).toBe(1);
     expect(engine.spark.getState().accounts).toStrictEqual({});
-    engine.unsubscribe();
+    await engine.destroy();
   });
 });
 

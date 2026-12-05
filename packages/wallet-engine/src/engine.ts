@@ -433,8 +433,11 @@ export type WalletEngine = {
       options: TransferOptions,
     ) => Promise<TransferPrefill>;
   };
-  /** Stops listening to the wallet and stops the phishing list refresh. */
-  readonly unsubscribe: () => void;
+  /**
+   * Stops the engine while the wallet may stay unlocked. Idempotent and final: the engine never
+   * starts again and its controllers answer as locked.
+   */
+  readonly destroy: () => Promise<void>;
 };
 
 const defaultSetTimer = (ms: number, fn: () => void): (() => void) => {
@@ -1170,6 +1173,8 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
   // always observes the snapshot left by a settled unlock (and vice versa).
   let chain: Promise<void> = Promise.resolve();
   let started = false;
+  let destroyed = false;
+  let destroyPromise: Promise<void> | undefined;
 
   const stop = async (): Promise<void> => {
     started = false;
@@ -1197,6 +1202,9 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
   };
 
   const transition = async (): Promise<void> => {
+    if (destroyed) {
+      return;
+    }
     const unlocked = options.wallet.getSnapshot().vault.status === "unlocked";
     if (unlocked && !started) {
       started = true;
@@ -1251,6 +1259,9 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
   };
 
   const snapshotListener = (): void => {
+    if (destroyed) {
+      return;
+    }
     // Every snapshot change while unlocked nudges the reconcile; the lock transition is
     // handled inside transition() and bumps the backup generation.
     if (options.wallet.getSnapshot().vault.status === "unlocked") {
@@ -1273,10 +1284,32 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
       }
     })();
   };
-  const unsubscribe = options.wallet.subscribe(() => {
+  const detachWallet = options.wallet.subscribe(() => {
     schedule();
     snapshotListener();
   });
+  // oxlint-disable-next-line typescript/promise-function-async -- every call returns the same memoized promise.
+  const destroy = (): Promise<void> => {
+    destroyPromise ??= (async () => {
+      destroyed = true;
+      detachWallet();
+      backup.lock();
+      const previous = chain;
+      chain = (async () => {
+        try {
+          await previous;
+          if (started) {
+            await stop();
+          }
+        } catch (error) {
+          options.logger.warn("engine destroy failed", error);
+        }
+      })();
+      await chain;
+      await phishing.destroy();
+    })();
+    return destroyPromise;
+  };
   schedule();
   return {
     networks,
@@ -1497,9 +1530,6 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
       },
     },
     phishing,
-    unsubscribe: () => {
-      unsubscribe();
-      void phishing.destroy();
-    },
+    destroy,
   };
 }

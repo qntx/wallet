@@ -436,7 +436,7 @@ describe("solana provider over a real kernel", () => {
       );
       expect(account.chains).toStrictEqual(["solana:mainnet"]);
     } finally {
-      r.engine.unsubscribe();
+      await r.engine.destroy();
       await r.wallet.destroy();
     }
   });
@@ -464,7 +464,7 @@ describe("solana provider over a real kernel", () => {
         expect(verifySlot(signed, account.address)).toBe(true);
       }
     } finally {
-      r.engine.unsubscribe();
+      await r.engine.destroy();
       await r.wallet.destroy();
     }
   });
@@ -487,7 +487,7 @@ describe("solana provider over a real kernel", () => {
       expect(slotSignature(signed, COSIGNER)).toStrictEqual(slotSignature(input, COSIGNER));
       expect(verifySlot(signed, account.address)).toBe(true);
     } finally {
-      r.engine.unsubscribe();
+      await r.engine.destroy();
       await r.wallet.destroy();
     }
   });
@@ -516,7 +516,7 @@ describe("solana provider over a real kernel", () => {
         expect(verifySlot(signed, account.address)).toBe(true);
       }
     } finally {
-      r.engine.unsubscribe();
+      await r.engine.destroy();
       await r.wallet.destroy();
     }
   });
@@ -552,7 +552,7 @@ describe("solana provider over a real kernel", () => {
       expect(tx?.hash).toBe(local);
       expect(tx?.raw).toBe(Buffer.from(sent).toString("base64"));
     } finally {
-      r.engine.unsubscribe();
+      await r.engine.destroy();
       await r.wallet.destroy();
     }
   });
@@ -589,7 +589,7 @@ describe("solana provider over a real kernel", () => {
       expect(requestStage(r)).toBe("submitted");
     } finally {
       resetMock();
-      r.engine.unsubscribe();
+      await r.engine.destroy();
       await r.wallet.destroy();
     }
   });
@@ -611,7 +611,7 @@ describe("solana provider over a real kernel", () => {
       expect(tx?.lastValidBlockHeight).toBe(height + 40 + 150);
     } finally {
       resetMock();
-      r.engine.unsubscribe();
+      await r.engine.destroy();
       await r.wallet.destroy();
     }
   });
@@ -633,7 +633,7 @@ describe("solana provider over a real kernel", () => {
       expect(r.engine.transactions.getState().txs).toStrictEqual({});
     } finally {
       resetMock();
-      r.engine.unsubscribe();
+      await r.engine.destroy();
       await r.wallet.destroy();
     }
   });
@@ -661,7 +661,7 @@ describe("solana provider over a real kernel", () => {
       expect(requestStage(r)).toBe("failed");
     } finally {
       resetMock();
-      r.engine.unsubscribe();
+      await r.engine.destroy();
       await r.wallet.destroy();
     }
   });
@@ -701,7 +701,7 @@ describe("solana provider over a real kernel", () => {
       expect(requestStage(r)).toBe("submitted");
     } finally {
       resetMock();
-      r.engine.unsubscribe();
+      await r.engine.destroy();
       await r.wallet.destroy();
     }
   });
@@ -736,7 +736,7 @@ describe("solana provider over a real kernel", () => {
       await batch(2);
     } finally {
       resetMock();
-      r.engine.unsubscribe();
+      await r.engine.destroy();
       await r.wallet.destroy();
     }
   });
@@ -776,7 +776,7 @@ describe("solana provider over a real kernel", () => {
       expect(tx?.state).toBe("submitted");
     } finally {
       resetMock();
-      r.engine.unsubscribe();
+      await r.engine.destroy();
       await r.wallet.destroy();
     }
   });
@@ -802,7 +802,7 @@ describe("solana provider over a real kernel", () => {
       expect(tx?.state).toBe("confirmed");
     } finally {
       resetMock();
-      r.engine.unsubscribe();
+      await r.engine.destroy();
       await r.wallet.destroy();
     }
   });
@@ -825,7 +825,7 @@ describe("solana provider over a real kernel", () => {
       expect(slotSignature(signed, SPONSOR)).toStrictEqual(slotSignature(input, SPONSOR));
       expect(verifySlot(signed, account.address)).toBe(true);
     } finally {
-      r.engine.unsubscribe();
+      await r.engine.destroy();
       await r.wallet.destroy();
     }
   });
@@ -869,7 +869,7 @@ describe("a dApp lifetime that is not on this cluster is refused", () => {
       expect(sentWires).toHaveLength(0);
     } finally {
       resetMock();
-      r.engine.unsubscribe();
+      await r.engine.destroy();
       await r.wallet.destroy();
     }
   });
@@ -898,7 +898,7 @@ describe("a dApp lifetime that is not on this cluster is refused", () => {
       expect(requestStage(r)).toBeUndefined();
     } finally {
       resetMock();
-      r.engine.unsubscribe();
+      await r.engine.destroy();
       await r.wallet.destroy();
     }
   });
@@ -923,7 +923,7 @@ describe("a dApp lifetime that is not on this cluster is refused", () => {
       expect(sentWires).toHaveLength(0);
     } finally {
       resetMock();
-      r.engine.unsubscribe();
+      await r.engine.destroy();
       await r.wallet.destroy();
     }
   });
@@ -944,7 +944,7 @@ describe("a dApp lifetime that is not on this cluster is refused", () => {
       expect(requestStage(r)).toBeUndefined();
     } finally {
       resetMock();
-      r.engine.unsubscribe();
+      await r.engine.destroy();
       await r.wallet.destroy();
     }
   });
@@ -964,7 +964,7 @@ describe("a dApp lifetime that is not on this cluster is refused", () => {
       expect(verifySlot(signedAt(await settled, 0), account.address)).toBe(true);
     } finally {
       resetMock();
-      r.engine.unsubscribe();
+      await r.engine.destroy();
       await r.wallet.destroy();
     }
   });
@@ -982,7 +982,7 @@ describe("a dApp lifetime that is not on this cluster is refused", () => {
       expect(verifySlot(signedAt(await settled, 0), account.address)).toBe(true);
     } finally {
       resetMock();
-      r.engine.unsubscribe();
+      await r.engine.destroy();
       await r.wallet.destroy();
     }
   });

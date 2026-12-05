@@ -199,7 +199,7 @@ async function rig(opts: { cloud?: boolean } = {}): Promise<Rig> {
     faults,
     engine,
     close: async () => {
-      engine.unsubscribe();
+      await engine.destroy();
       await wallet.destroy();
     },
   };
@@ -690,7 +690,7 @@ describe("BackupController", () => {
         expect(r.files.size).toBe(2);
         expect(r.files.get(name)).toBe(original);
       } finally {
-        engine2.unsubscribe();
+        await engine2.destroy();
         await wallet2.destroy();
       }
     } finally {
@@ -977,7 +977,7 @@ describe("BackupController", () => {
         un();
         expect(seen).toContain("error");
       } finally {
-        engine2.unsubscribe();
+        await engine2.destroy();
         await wallet2.destroy();
       }
     } finally {

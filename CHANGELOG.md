@@ -11,6 +11,10 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ### Breaking changes
 
+- `@qntx/wallet-engine`: `engine.unsubscribe()` is replaced by `await engine.destroy()` — async,
+  idempotent and final. Destroy detaches the wallet listener, waits for an in-flight start, closes
+  the session store and stops the phishing-list refresh while the wallet itself may stay unlocked.
+  (MIGRATION §61)
 - Card wallets confirm WalletInfo and account-node answers in a second independent card session,
   reject seed-free nodes even when both sessions agree, and check ECDSA task keys against the
   persisted material before signing. Enrol `create`/`add` takes three taps instead of two, and

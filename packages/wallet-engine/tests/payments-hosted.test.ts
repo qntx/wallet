@@ -292,7 +292,7 @@ describe.skipIf(!HOSTED)("hosted payments e2e", () => {
           sweepClient(withdrawPayerClient, funderIdentity),
         );
         console.log("esplora traffic:", esploraTraffic());
-        await bestEffort("engine unsubscribe", () => engine.unsubscribe());
+        await bestEffort("engine destroy", async () => engine.destroy());
         await bestEffort("funder close", () => funder.close());
         await bestEffort("lightning-address server close", () => serverClient.close());
         await bestEffort("withdraw payer close", () => withdrawPayerClient.close());

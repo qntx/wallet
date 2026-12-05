@@ -4547,3 +4547,23 @@ export const resolvePayment = async (
   }
 };
 ```
+
+## 61. Engine shutdown is `destroy`
+
+For a host upgrading from 0.16.0 to the next release:
+
+1. **Replace the synchronous unsubscribe with the asynchronous final shutdown.** `engine.destroy()`
+   detaches the wallet listener, waits for any start already in flight, closes the session store
+   and stops the phishing-list refresh. It is idempotent — every call returns the same promise —
+   and final: later lock, unlock or snapshot changes never start the engine again, while the wallet
+   itself may remain unlocked. Controller reads answer as they do on lock; there are no per-method
+   destroyed errors to handle.
+
+```ts
+import type { WalletEngine } from "@qntx/wallet-engine";
+
+export const destroyEngine = async (engine: WalletEngine): Promise<void> => {
+  // before: engine.unsubscribe();
+  await engine.destroy();
+};
+```

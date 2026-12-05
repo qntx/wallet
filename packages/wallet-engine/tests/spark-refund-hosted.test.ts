@@ -217,7 +217,7 @@ describe.skipIf(!HOSTED)("hosted spark static deposit refund", () => {
         await bestEffort("return spark", async () => returnSpark(wallet, ref, funder.identity));
         console.log("esplora traffic:", esploraTraffic());
         await bestEffort("operator view close", () => operatorView?.close());
-        await bestEffort("engine unsubscribe", () => engine.unsubscribe());
+        await bestEffort("engine destroy", async () => engine.destroy());
         await bestEffort("funder close", () => funder.client.close());
         await bestEffort("funder signer dispose", () => funder.signer.dispose());
         await bestEffort("wallet destroy", async () => wallet.destroy());

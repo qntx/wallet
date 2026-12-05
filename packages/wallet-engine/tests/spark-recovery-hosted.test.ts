@@ -393,7 +393,7 @@ describe.skipIf(!HOSTED)("hosted spark recovery", () => {
             250,
           ),
         ).resolves.toBe(true);
-        engine.unsubscribe();
+        await engine.destroy();
         await wallet.vault.unlock(VERIFY);
         engine2 = createHostedEngine(wallet, {
           fetch: preimageCommitObservingFetch(inner, () => {
@@ -480,8 +480,8 @@ describe.skipIf(!HOSTED)("hosted spark recovery", () => {
         await bestEffort("wallet unlock", async () => wallet.vault.unlock(VERIFY));
         await bestEffort("return spark", async () => returnSpark(wallet, ref, funderIdentity));
         console.log("esplora traffic:", esploraTraffic());
-        await bestEffort("engine1 unsubscribe", () => engine1?.unsubscribe());
-        await bestEffort("engine2 unsubscribe", () => engine2?.unsubscribe());
+        await bestEffort("engine1 destroy", async () => engine1?.destroy());
+        await bestEffort("engine2 destroy", async () => engine2?.destroy());
         await bestEffort("client close", () => client.close());
         await bestEffort("funder close", () => funder.close());
         await bestEffort("wallet destroy", async () => wallet.destroy());

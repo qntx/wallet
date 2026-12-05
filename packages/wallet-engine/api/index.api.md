@@ -4683,7 +4683,7 @@ export type WalletEngine = {
         }>;
         readonly transfer: (request: TransferRequest, options: TransferOptions) => Promise<TransferPrefill>;
     };
-    readonly unsubscribe: () => void;
+    readonly destroy: () => Promise<void>;
 };
 
 // @public

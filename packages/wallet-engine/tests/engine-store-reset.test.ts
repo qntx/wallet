@@ -217,7 +217,7 @@ describe("engine collections across lock, unlock and reset", () => {
       ).resolves.toBeUndefined();
       await expect(opened!.collection("approvals").get("eip155:1:0xbbbb")).resolves.toBeUndefined();
     } finally {
-      engine.unsubscribe();
+      await engine.destroy();
       await wallet.destroy();
     }
   }, 60_000);
@@ -314,7 +314,7 @@ describe("engine collections across lock, unlock and reset", () => {
       ).toBe(true);
     } finally {
       release();
-      engine.unsubscribe();
+      await engine.destroy();
       await wallet.destroy();
     }
   }, 60_000);
@@ -473,7 +473,7 @@ describe("engine collections across lock, unlock and reset", () => {
       expect(engine.watch.list().some((a) => a.id === qrWatch.id)).toBe(false);
       await expect(opened!.collection("watch").list()).resolves.toStrictEqual([]);
     } finally {
-      engine.unsubscribe();
+      await engine.destroy();
       await wallet.destroy();
     }
   }, 60_000);

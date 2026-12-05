@@ -268,7 +268,7 @@ describe("prices over a real kernel", () => {
         fetchedAt: null,
       });
     } finally {
-      r.engine.unsubscribe();
+      await r.engine.destroy();
       await r.wallet.destroy();
     }
   });
