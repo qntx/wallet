@@ -317,7 +317,7 @@ export const quoteMarket = (
   };
 };
 
-/* ------------------------------------------------------------------ wire --- */
+/* wire */
 
 /**
  * The exchange the order commits to — selected from the book's own version/negRisk, refetched for

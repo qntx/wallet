@@ -18,29 +18,10 @@ const incomingAborted = (signal: AbortSignal | undefined): boolean => signal?.ab
 const combinedSignal = (
   timeout: ReturnType<typeof timeoutSignal>,
   incoming: AbortSignal | undefined,
-): { readonly signal: AbortSignal; readonly cancel: () => void } => {
-  if (incoming === undefined) {
-    return { signal: timeout.signal, cancel: timeout.cancel };
-  }
-  const controller = new AbortController();
-  const abort = (): void => {
-    controller.abort();
-  };
-  if (incoming.aborted) {
-    abort();
-  } else {
-    incoming.addEventListener("abort", abort, { once: true });
-  }
-  timeout.signal.addEventListener("abort", abort, { once: true });
-  return {
-    signal: controller.signal,
-    cancel: () => {
-      incoming.removeEventListener("abort", abort);
-      timeout.signal.removeEventListener("abort", abort);
-      timeout.cancel();
-    },
-  };
-};
+): { readonly signal: AbortSignal; readonly cancel: () => void } => ({
+  signal: incoming === undefined ? timeout.signal : AbortSignal.any([timeout.signal, incoming]),
+  cancel: timeout.cancel,
+});
 
 /**
  * EIP-3668 gateway lookup over the injected plain fetch. Gateway answers remain untrusted input for

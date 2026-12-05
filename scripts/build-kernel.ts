@@ -9,11 +9,16 @@
  * with its own hermesc at build time (`packages/wallet-native/scripts/compile-kernel.mjs`). The
  * runtime SHA-256 check was removed with the runtime integrity story — the manifest SHA pins the
  * bundle, and `KernelRuntime` still verifies the bytecode magic/version.
+ *
+ * `--check` builds into a temporary directory instead and exits 1 when the committed files differ
+ * from what the sources produce — `bun run check:pkg` runs it, so a change to bundled code that was
+ * not followed by `bun run native:kernel` fails the local gate, not only CI.
  */
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { build } from "vite";
@@ -35,7 +40,9 @@ import {
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const entry = resolve(root, "packages/wallet-native/kernel/kernel-entry.ts");
-const outDir = resolve(root, "packages/wallet-native/kernel/generated");
+const committedDir = resolve(root, "packages/wallet-native/kernel/generated");
+const check = process.argv.includes("--check");
+const outDir = check ? mkdtempSync(join(tmpdir(), "qntx-kernel-")) : committedDir;
 
 mkdirSync(outDir, { recursive: true });
 
@@ -127,3 +134,21 @@ writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
 console.log(
   `kernel.manifest.json: ${manifest.libraries.length} libraries, ${Object.keys(manifest.bundled).length} bundled packages, 1 bundle`,
 );
+
+if (check) {
+  const stale = ["kernel-entry.js", "kernel.manifest.json"].filter((file) => {
+    const committed = resolve(committedDir, file);
+    return (
+      !existsSync(committed) || !readFileSync(committed).equals(readFileSync(resolve(outDir, file)))
+    );
+  });
+  rmSync(outDir, { recursive: true, force: true });
+  if (stale.length > 0) {
+    console.error(
+      `packages/wallet-native/kernel/generated is stale (${stale.join(", ")}): run \`bun run native:kernel\` and commit the regenerated files`,
+    );
+    process.exitCode = 1;
+  } else {
+    console.log("kernel bundle: committed files match the sources");
+  }
+}

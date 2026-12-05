@@ -344,7 +344,7 @@ const vectors = {
 writeFileSync("vectors/keystone/sync.json", `${JSON.stringify(vectors, null, 2)}\n`);
 console.log(`wrote vectors/keystone/sync.json (sync cbor ${vectors.sync.cbor.length / 2} bytes)`);
 
-// ── Sign-request vectors (vectors/keystone/sign.json) ────────────────────────
+// Sign-request vectors (vectors/keystone/sign.json)
 
 /** Build a keypath with the _package's own_ classes — each family package vendors its registry. */
 const keypath = (

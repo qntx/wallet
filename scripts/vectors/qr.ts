@@ -663,10 +663,10 @@ const exportsVector = {
   ],
 };
 
-/* ---------------------------------------------------------------------------
+/*
  * Definite-length CBOR walker for byte surgery on the hostile cases. Each node
  * keeps its byte span; a tag keeps the inner node under `item`.
- * ------------------------------------------------------------------------- */
+ */
 type CborNode = {
   readonly start: number;
   readonly end: number;

@@ -29,7 +29,7 @@ const TO86 = p2tr(
 ).address;
 const TXID = (n: number) => n.toString(16).padStart(2, "0").repeat(32);
 
-// -- readBitcoin surface -----------------------------------------------------
+// readBitcoin surface
 
 type UtxoJson = {
   readonly txid: string;
@@ -105,7 +105,7 @@ describe("protected balances (ord postage rule)", () => {
   });
 });
 
-// -- route surface -----------------------------------------------------------
+// route surface
 
 const PREVS = new Map<string, Uint8Array>();
 const { script: script84 } = p2wpkh(HD84.deriveChild(0).deriveChild(0).publicKey!, NETWORK);

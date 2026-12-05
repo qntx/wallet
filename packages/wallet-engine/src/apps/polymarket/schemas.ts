@@ -31,7 +31,7 @@ const wireDecimalOrNull = z.union([wireDecimal, z.null()]);
 const boolOrNull = z.union([z.boolean(), z.null()]);
 const textOrNull = z.union([z.string().check(z.maxLength(MAX_TEXT)), z.null()]);
 
-/* ---------------------------------------------------------------- Gamma --- */
+/* Gamma */
 
 /** Specs/gamma-openapi.yaml `Market` — the fields we read, nullable per the spec where noted. */
 export const gammaMarket = z.looseObject({
@@ -83,7 +83,7 @@ export const gammaSearch = z.looseObject({
   events: z.optional(z.union([gammaEventList, z.null()])),
 });
 
-/* ----------------------------------------------------------------- CLOB --- */
+/* CLOB */
 
 const orderSummary = z.looseObject({
   price: z.string().check(z.maxLength(32)),
@@ -152,7 +152,7 @@ export const clobMarketDetails = z.looseObject({
   v: z.optional(textOrNull),
 });
 
-/* ----------------------------------------------------------------- Data --- */
+/* Data */
 
 /** `/v2/resolutions` rows — UMA/V2 lifecycle fields; `payouts` in micro-USDC per share. */
 const resolutionRow = z.looseObject({
@@ -172,7 +172,7 @@ export const dataResolutions = z.looseObject({
   data: z.array(resolutionRow).check(z.maxLength(64)),
 });
 
-/* ------------------------------------------------------------- account --- */
+/* account */
 
 /** `0x` + 40 hex — an EVM address; the output keeps the template type. */
 export const evmAddress = z.custom<`0x${string}`>(
@@ -299,7 +299,7 @@ export const dataApprovals = z.looseObject({
   }),
 });
 
-/* ----------------------------------------------------------- CLOB (L2) --- */
+/* CLOB (L2) */
 
 const clobBoundedText = z.string().check(z.maxLength(128));
 
@@ -338,7 +338,7 @@ export const clobApiKeyResponse = z.looseObject({
   passphrase: z.string().check(z.maxLength(128)),
 });
 
-/* ------------------------------------------------------------- relayer --- */
+/* relayer */
 
 /** `POST /submit` — the immediate `{transactionID, state}` (specs/relayer-openapi.yaml). */
 export const relayerSubmitResponse = z.looseObject({

@@ -1,4 +1,4 @@
-// Enforces the AGENTS.md package and layer boundaries on resolved module paths — the fast,
+// Enforces the package and layer boundaries (the rule table below) on resolved module paths — the fast,
 // source-first of two layers (check-bundles.ts judges what the bundles actually load, catching
 // spellings a source scan cannot see: require(), .js/.cts payloads, symlinks, package.json
 // `imports`, tsconfig `paths`, absolute imports, import.meta.glob). Every import, re-export and
@@ -221,7 +221,7 @@ export const RULES: ReadonlyArray<Rule> = [
         return `${fromLayer} may not import the kernel's composition root ${toLayer}`;
       }
       return toLayer in KERNEL_LAYERS && toLayer !== fromLayer && !allowed.includes(toLayer)
-        ? `${fromLayer} may only import ${allowed.length > 0 ? allowed.join(", ") : "itself (the leaf layer)"} (AGENTS.md layering)`
+        ? `${fromLayer} may only import ${allowed.length > 0 ? allowed.join(", ") : "itself (the leaf layer)"}`
         : undefined;
     },
   },

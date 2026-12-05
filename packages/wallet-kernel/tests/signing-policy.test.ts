@@ -171,10 +171,10 @@ const transferData = `0xa9059cbb${TO.slice(2).toLowerCase().padStart(64, "0")}${
   .toString(16)
   .padStart(64, "0")}`;
 
-/* ---------------------------------------------------------------------------
+/*
  * Minimal RLP reader/writer — enough to split a signed EIP-1559 payload into
  * its fields and re-encode the unsigned prefix for the sighash.
- * ------------------------------------------------------------------------ */
+ */
 type Rlp = Uint8Array | Rlp[];
 const uint = (b: Uint8Array): bigint => BigInt(`0x${bytesToHex(b) || "00"}`);
 
@@ -257,8 +257,6 @@ const recover1559 = (signed: Uint8Array): string => {
   ).recoverPublicKey(sighash);
   return `0x${bytesToHex(keccak_256(point.toBytes(false).subarray(1)).subarray(12))}`;
 };
-
-/* ------------------------------------------------------------------------ */
 
 describe("blind signing policy", () => {
   const TOKEN_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";

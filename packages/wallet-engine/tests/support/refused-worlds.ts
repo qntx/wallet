@@ -99,7 +99,7 @@ const persistedRow = async (
   return isObject(parsed) ? parsed : undefined;
 };
 
-/* ------------------------------------------------------------------ EVM */
+/* EVM */
 
 const EVM_ADDR = "0x9858EfFD232B4033E47d90003D41EC34EcaEda94";
 const EVM_ACCOUNT = {
@@ -421,7 +421,7 @@ export const evmWorld = (): EvmWorld => {
   };
 };
 
-/* ---------------------------------------------------------------- Solana */
+/* Solana */
 
 const SOL_NET = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
 const SOL_PAYER = "11111111111111111111111111111112";
@@ -644,7 +644,7 @@ export const solanaWorld = (): SolanaWorld => {
   };
 };
 
-/* ------------------------------------------------------------------ TRON */
+/* TRON */
 
 const TRON_NET = "tron:3448148188";
 const TRON_PRIV = new Uint8Array(32).fill(0x11);
@@ -893,7 +893,7 @@ export const tronWorld = (): TronWorld => {
   };
 };
 
-/* ------------------------------------------------------------ rig facade */
+/* rig facade */
 
 /** `fc` picks a family by name; each entry builds that family's uniform rig. */
 export const refusedRigs: Record<"evm" | "bitcoin" | "solana" | "tron", () => RefusedRig> = {

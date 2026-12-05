@@ -1,9 +1,22 @@
 /**
- * The kernel's application budget, run by `bun run lint` (AGENTS.md: the application share of the
- * native kernel bundle stays within these budgets). The architecture study's ablation probe made
- * runnable: build `packages/wallet-native/kernel/kernel-entry.ts` the way `build-kernel.ts` ships
- * it (rolldown via vite, iife, es2017, no minify, nothing external) but with workspace specifiers
- * resolved to their src files like check-bundles.ts, so it needs no prior package build. Then:
+ * The kernel's application budget, run by `bun run lint`: the application share of the native
+ * kernel bundle stays within these budgets, and raising one needs a recorded owner decision next to
+ * the number.
+ *
+ * Kernel code grows for an application only as a unit listed here: a protocol-family decoder in
+ * `@qntx/wallet-chains` with its prompt rows, or a session scheme under
+ * `packages/wallet-kernel/src/modules/sessions/schemes/` that builds the exact signed document from
+ * strictly validated params. Applications add no vault record kinds and no kernel command
+ * namespaces; material that cannot move value (API keys, bearer tokens) stays out of the vault. A
+ * session scheme ships with the worst case of a stolen key argued from the protocol's source, a
+ * strict params validator that is the allow-list, time-window and TTL caps, byte-exact signing
+ * vectors from the protocol's official SDK and mutation tests that kill every guard; one that can
+ * move value is kernel-metered (budget, caps and allow-list bound into the record and the prompt,
+ * `spent` committed before each signature) and presence-bound. The architecture study's ablation
+ * probe made runnable: build `packages/wallet-native/kernel/kernel-entry.ts` the way
+ * `build-kernel.ts` ships it (rolldown via vite, iife, es2017, no minify, nothing external) but
+ * with workspace specifiers resolved to their src files like check-bundles.ts, so it needs no prior
+ * package build. Then:
  *
  * - Full: attribute each module's renderedLength to its application unit;
  * - Ablated: the application entry points replaced by minimal stubs — the delta is the whole

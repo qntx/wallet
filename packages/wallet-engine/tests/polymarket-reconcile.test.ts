@@ -592,7 +592,7 @@ describe("corrections — the late reconcile of unknown outcomes", () => {
   });
 });
 
-/* ---------------------------------------------------------------------------
+/*
  * The pending-entry machinery at unit level — 65 unknowns would need 65 kernel
  * roundtrips through the real pipeline, so these stub every option of
  * createPolymarketTrade but the reconcile path itself.

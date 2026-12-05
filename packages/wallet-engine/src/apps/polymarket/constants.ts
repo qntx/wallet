@@ -21,7 +21,7 @@ export const MARKET_WS_URL = "wss://ws-subscriptions-clob.polymarket.com/ws/mark
 /** User-channel WebSocket (`/ws/user`) — authenticated order/trade events (asyncapi user.json). */
 export const USER_WS_URL = "wss://ws-subscriptions-clob.polymarket.com/ws/user";
 
-/* ----------------------------------------------------- account derivation --- */
+/* account derivation */
 
 /**
  * Deposit-wallet CREATE2 factory — every deposit wallet is `CREATE2(factory, keccak256(
@@ -51,7 +51,7 @@ export const SAFE_FACTORY: `0x${string}` = "0xaacFeEa03eb1561C4e67d661e40682Bd20
 export const SAFE_INIT_CODE_HASH: `0x${string}` =
   "0x2bce2127ff07fb632d16c8347c4ebf501f4841168bed00d9e6ef715ddb6fcecf";
 
-/* ------------------------------------------------------------ exchanges --- */
+/* exchanges */
 
 /** The signature chain every Polymarket exchange domain commits to (docs §Order Domain). */
 export const EXCHANGE_CHAIN_ID = 137;
@@ -68,7 +68,7 @@ export const NEG_RISK_EXCHANGE_V2: `0x${string}` = "0xe2222d279d744050d28e005200
 /** CTF Exchange v3 — `version: "v2"` markets (docs §Order Domain; contracts.md). */
 export const CTF_EXCHANGE_V3: `0x${string}` = "0xe3333700cA9d93003F00f0F71f8515005F6c00Aa";
 
-/* ------------------------------------------------------ token contracts --- */
+/* token contracts */
 
 /** PUSD — the 6-decimal collateral every approval batch approves first (concepts/pusd.md). */
 export const PUSD: `0x${string}` = "0xC011a7E12a19f7B1f670d46F03B03f3342E82DFB";
