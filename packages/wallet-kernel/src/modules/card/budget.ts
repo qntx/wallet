@@ -1,7 +1,7 @@
 /**
  * Per-tap plan budget (host.md §8: one iOS connection plans for 18 s). Command prices are the
  * ceiling of protocol.md §16.6's max column — host-side round trips that already include transport,
- * measured at the slowest case (depth 6, cold, non-hardened; `SIGN_BIP340` at the 1 268.2 ms of the
+ * measured at the slowest case (depth 6, cold, non-hardened; `SIGN_BIP340` at the 1 273.5 ms of the
  * depth sweep the section cites) — so no separate transit is added. `tap.cost()` sums the executed
  * commands so an op can decide how much work one tap may still carry. Only this table changes with
  * real-device measurements.
@@ -21,7 +21,7 @@ const PRICE: Readonly<Record<CommandName, number>> = {
   wait: 987,
   "public-key": 655,
   "sign-ecdsa": 842,
-  "sign-bip340": 1269,
+  "sign-bip340": 1274,
   "ed25519-begin": 592,
   "ed25519-update": 64,
   "ed25519-finish": 693,

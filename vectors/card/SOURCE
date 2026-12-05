@@ -1,5 +1,5 @@
 repository https://github.com/qntx/wallet-applet
-commit 26acbf5a78df98929fa7d537cddfcdec78aad336
+commit d31e6aaef4bb01d01ede40815901e04809cf6450
 path spec/vectors
 licence MIT OR Apache-2.0
 708e2e5ca8c1885240dab51f288efe962b7426aa90601d65656390216747c44e  access.json

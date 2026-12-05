@@ -20,7 +20,8 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   persisted material before signing. Enrol `create`/`add` takes three taps instead of two, and
   change-access/install/account flows take longer within a tap; `card-access-unchanged` is a new
   `WalletError.code`. (MIGRATION §59)
-- The card wallet targets qntx/wallet-applet at `26acbf5` (the minimal fault hardening): the card
+- The card wallet targets qntx/wallet-applet at `d31e6aa` (the minimal fault hardening, with the
+  public wallet info stored outside the seal array; same wire format and vectors): the card
   refuses derivation paths deeper than 6 (the kernel sends depth ≤ 5), the tap budget is re-priced
   from the applet's measurements (a card-signed PSBT fits at most 38 ECDSA or 24 BIP-340 inputs),
   and `erase` drops the card from the record only after a fresh session shows STATUS = BLANK —
