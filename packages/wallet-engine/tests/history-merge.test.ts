@@ -181,6 +181,42 @@ describe("compose", () => {
     expect(entries[0]?.origin).toBe("chain");
   });
 
+  it("lets a terminal local status override a stale pending source entry", () => {
+    const untimed = ({ timestamp: _timestamp, ...rest }: HistoryEntry): HistoryEntry => rest;
+    for (const status of ["confirmed", "failed", "dropped", "replaced"] as const) {
+      const emitted = [untimed({ ...entry({ id: "e1" }), status: "pending" })];
+      const local = [
+        entry({
+          id: "e1",
+          status,
+          timestamp: 20,
+          origin: "local",
+          verified: false,
+          localTxId: "tx-1",
+        }),
+      ];
+      const entries = compose(emitted, local, NO_KNOWN_SETS, true);
+      expect(entries[0]?.status).toBe(status);
+      expect(entries[0]?.timestamp).toBe(20);
+      expect(entries[0]?.localTxId).toBe("tx-1");
+    }
+  });
+
+  it("keeps the source entry's own timestamp when a terminal local status wins", () => {
+    const emitted = [{ ...entry({ id: "e1", timestamp: 10 }), status: "pending" as const }];
+    const local = [entry({ id: "e1", status: "confirmed", timestamp: 20, origin: "local" })];
+    const entries = compose(emitted, local, NO_KNOWN_SETS, true);
+    expect(entries[0]?.status).toBe("confirmed");
+    expect(entries[0]?.timestamp).toBe(10);
+  });
+
+  it("never overrides a non-pending source entry", () => {
+    const source = entry({ id: "e1", status: "confirmed", timestamp: 10 });
+    const local = [entry({ id: "e1", status: "pending", timestamp: 20, origin: "local" })];
+    const entries = compose([source], local, NO_KNOWN_SETS, true);
+    expect(entries[0]).toBe(source);
+  });
+
   it("hides local-only entries older than the emitted window until the merge is done", () => {
     const emitted = [entry({ id: "a", timestamp: 100 })];
     const local = [entry({ id: "b", timestamp: 50, origin: "local", verified: false })];

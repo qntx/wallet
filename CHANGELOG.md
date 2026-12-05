@@ -51,6 +51,9 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ### Fixed
 
+- `@qntx/wallet-engine`: when a source still lists a tracked send as pending after the wallet's
+  transaction tracker reached a terminal state, history shows the tracker's terminal status (and
+  its timestamp when the source entry has none). (#557)
 - `@qntx/wallet-engine`: a tracked send now enters `history` as soon as the group's own addresses
   resolve, before the first merged source page; reloading a fully loaded group no longer hides an
   old confirmed local send while that page is in flight. (#572)

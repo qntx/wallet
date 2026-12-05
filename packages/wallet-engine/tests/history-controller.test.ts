@@ -1405,6 +1405,48 @@ describe("device-unconfirmed own addresses — the known set's two roles", () =>
     controller.lock();
   });
 
+  it("a transactions-store update flips a tracked send folded into a stale pending source entry", async () => {
+    const U = btcAddress("btc.bip86", 0, 0);
+    const external = "tb1qexternal";
+    const txid = "ee".repeat(32);
+    const sourceTx = { ...btcTx(txid, U, external), status: { confirmed: false } };
+    const submittedAt = 1_700_000_000_000;
+    const trackedTx = {
+      id: "tx-1",
+      family: "bitcoin",
+      network: BTC_NET,
+      account: GROUP.walletId,
+      hash: txid,
+      state: "submitted",
+      intent: {
+        outflows: [{ to: external, amount: { asset: "sats", amount: "9000" }, verified: true }],
+        warnings: [],
+      },
+      btc: { inputs: [{ address: U }], fee: 1000 },
+      submittedAt,
+    };
+    const { controller, setTxs } = make({
+      bitcoin: {
+        account: btcAccountFor(new Map()),
+        esplora: esploraOf(new Map([[scripthash(U, NETWORK), [sourceTx]]])),
+      },
+      txs: { "tx-1": trackedTx },
+    });
+    await controller.init();
+    await controller.load(GROUP);
+    const before = entriesOf(controller).find((e) => e.family === "bitcoin");
+    expect(before?.status).toBe("pending");
+    expect(before?.timestamp).toBeUndefined();
+    expect(before?.localTxId).toBe("tx-1");
+
+    setTxs({ "tx-1": { ...trackedTx, state: "confirmed" } });
+    const after = entriesOf(controller).find((e) => e.family === "bitcoin");
+    expect(after?.status).toBe("confirmed");
+    expect(after?.timestamp).toBe(submittedAt);
+    expect(after?.localTxId).toBe("tx-1");
+    controller.lock();
+  });
+
   it("a reload whose first page fails on a stream still adopts the fresh own set", async () => {
     /* `OrderedMerge.take` reports a stream failure into `errors` and resolves. The runtime has
        already adopted the freshly resolved own set, so the recompose reads U confirmed even
