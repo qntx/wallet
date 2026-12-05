@@ -4834,6 +4834,7 @@ export const rentLines = (request: PendingRequest): ReadonlyArray<string> =>
   (request.solana?.accountCreations ?? []).map(
     (creation) => `${creation.rent.amount} lamports → ${creation.account}`,
   );
+```
 
 ## 71. One `cpfp` request for own sends and incoming payments
 
