@@ -572,6 +572,98 @@ describe("verifiability + decode", () => {
     );
   });
 
+  const ataTransferIx = (mint: string = MINT, destination: string = ATA) =>
+    getTransferCheckedInstruction({
+      source: SRC_TOKEN as never,
+      mint: mint as never,
+      destination: destination as never,
+      authority: feePayerSigner,
+      amount: 50n,
+      decimals: 6,
+    });
+
+  const ataCreate = (create: typeof getCreateAssociatedTokenInstruction, over: object = {}) =>
+    create({ payer: feePayerSigner, ata: ATA, owner: DEST, mint: MINT, ...over });
+
+  it("transferChecked names the owner when the message creates the destination ATA", () => {
+    for (const create of [
+      getCreateAssociatedTokenInstruction,
+      getCreateAssociatedTokenIdempotentInstruction,
+    ]) {
+      for (const ixs of [
+        [ataCreate(create), ataTransferIx()],
+        [ataTransferIx(), ataCreate(create)],
+      ]) {
+        const intent = decodeSolana(req(compile(ixs)) as never, FEE_PAYER, table);
+        expect(intent.outflows[0]?.to).toBe(ATA);
+        expect(intent.outflows[0]?.owner).toBe(DEST);
+      }
+    }
+  });
+
+  it("transferChecked without a matching create carries no owner", () => {
+    const alone = decodeSolana(req(compile([ataTransferIx()])) as never, FEE_PAYER, table);
+    expect(alone.outflows[0]?.owner).toBeUndefined();
+    const wrongMint = decodeSolana(
+      req(
+        compile([
+          ataCreate(getCreateAssociatedTokenIdempotentInstruction, { mint: UNLISTED_MINT }),
+          ataTransferIx(),
+        ]),
+      ) as never,
+      FEE_PAYER,
+      table,
+    );
+    expect(wrongMint.outflows[0]?.owner).toBeUndefined();
+    const wrongAccount = decodeSolana(
+      req(
+        compile([
+          ataCreate(getCreateAssociatedTokenIdempotentInstruction, { ata: DST_TOKEN }),
+          ataTransferIx(),
+        ]),
+      ) as never,
+      FEE_PAYER,
+      table,
+    );
+    expect(wrongAccount.outflows[0]?.owner).toBeUndefined();
+    const wrongProgram = decodeSolana(
+      req(
+        compile([
+          ataCreate(getCreateAssociatedTokenIdempotentInstruction, {
+            tokenProgram: PROGRAM_IDS.token2022,
+          }),
+          ataTransferIx(),
+        ]),
+      ) as never,
+      FEE_PAYER,
+      table,
+    );
+    expect(wrongProgram.outflows[0]?.owner).toBeUndefined();
+  });
+
+  it("a v0 create resolved through a lookup table gives no owner and adds no blindness", () => {
+    const lookups = { [LOOKUP_TABLE]: [ATA, DEST, MINT] };
+    const withCreate = decodeSolana(
+      req(
+        compile(
+          [ataCreate(getCreateAssociatedTokenIdempotentInstruction), ataTransferIx()],
+          0,
+          lookups,
+        ),
+      ) as never,
+      FEE_PAYER,
+      table,
+    );
+    const withoutCreate = decodeSolana(
+      req(compile([ataTransferIx()], 0, lookups)) as never,
+      FEE_PAYER,
+      table,
+    );
+    expect(withCreate.outflows[0]?.owner).toBeUndefined();
+    expect(withCreate.verifiability).toBe(withoutCreate.verifiability);
+    expect(withCreate.blind).toStrictEqual(withoutCreate.blind);
+  });
+
   it("an unchecked token transfer still carries no decimals", () => {
     const ix = getTransferInstruction({
       source: SRC_TOKEN as never,

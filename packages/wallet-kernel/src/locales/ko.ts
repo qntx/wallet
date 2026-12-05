@@ -204,6 +204,8 @@ export const ko: PromptTable = {
     send: (amount, to) => `${to}에 ${amount} 전송`,
     sendTokenAccount: (amount, tokenAccount, to) =>
       `계정 ${tokenAccount}의 토큰 ${amount} 기본 단위를 ${to}에 전송`,
+    sendToOwner: (amount, owner, tokenAccount) =>
+      `${owner}에 ${amount} 전송 (토큰 계정 ${tokenAccount})`,
     sendOwnUnusual: (amount, to, path) =>
       `일반적이지 않은 경로 ${path}의 내 주소 ${to}에 ${amount} 전송`,
     burn: (amount) => `${amount} 소각: 사용할 수 없는 출력으로 보내져 사라집니다`,

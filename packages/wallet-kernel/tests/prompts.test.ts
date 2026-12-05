@@ -830,6 +830,103 @@ describe("chain prompts via the real decoders", () => {
     };
   };
 
+  const solTransferCheckedWithCreate = (): {
+    message: Uint8Array;
+    mint: string;
+    ata: string;
+    owner: string;
+  } => {
+    const payer = new Uint8Array(32).fill(0x11);
+    const source = new Uint8Array(32).fill(0x42);
+    const ata = new Uint8Array(32).fill(0x45);
+    const mint = new Uint8Array(32).fill(0x44);
+    const owner = new Uint8Array(32).fill(0x46);
+    const tokenProgram = base58.decode("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
+    const systemProgram = new Uint8Array(32);
+    const ataProgram = base58.decode("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
+    const data = new Uint8Array(10);
+    data[0] = 12;
+    new DataView(data.buffer).setBigUint64(1, 1_500_000n, true);
+    data[9] = 6;
+    const message = new Uint8Array([
+      1,
+      0,
+      5,
+      8,
+      ...payer,
+      ...source,
+      ...ata,
+      ...mint,
+      ...owner,
+      ...tokenProgram,
+      ...systemProgram,
+      ...ataProgram,
+      ...new Uint8Array(32).fill(0x33),
+      2,
+      7,
+      6,
+      0,
+      2,
+      4,
+      3,
+      6,
+      5,
+      1,
+      1,
+      5,
+      4,
+      1,
+      3,
+      2,
+      0,
+      10,
+      ...data,
+    ]);
+    return {
+      message,
+      mint: base58.encode(mint),
+      ata: base58.encode(ata),
+      owner: base58.encode(owner),
+    };
+  };
+
+  it("a transferChecked with an in-message ATA create names the owner as recipient", () => {
+    const { message, mint, ata, owner } = solTransferCheckedWithCreate();
+    const req = normalizeSolana(
+      {
+        kind: "solana.transaction",
+        network: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+        account: { kind: "hd", walletId: "w", groupIndex: 0, template: "solana.bip44-change" },
+        message,
+      },
+      SOL_PAYER,
+    ) as never;
+    const intent = decodeSolana(req, SOL_PAYER);
+    expect(intent.outflows[0]?.owner).toBe(owner);
+    expect(chainPrompt("en", intent).description).toContain(
+      `Send 1.5 ${mint} to ${owner} (token account ${ata})`,
+    );
+    expect(chainPrompt("zh-Hans", intent).description).toContain(
+      `发送 1.5 ${mint} 到 ${owner}（代币账户 ${ata}）`,
+    );
+  });
+
+  it("a transferChecked without a create keeps the token account as recipient", () => {
+    const { message, mint, dest } = solTransferChecked();
+    const req = normalizeSolana(
+      {
+        kind: "solana.transaction",
+        network: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+        account: { kind: "hd", walletId: "w", groupIndex: 0, template: "solana.bip44-change" },
+        message,
+      },
+      SOL_PAYER,
+    ) as never;
+    const intent = decodeSolana(req, SOL_PAYER);
+    expect(chainPrompt("en", intent).description).toContain(`Send 1.5 ${mint} to ${dest}`);
+    expect(chainPrompt("en", intent).description).not.toContain("token account");
+  });
+
   it("an unlisted transferChecked mint renders decimal units, not raw base units", () => {
     const { message, mint, dest } = solTransferChecked();
     const req = normalizeSolana(
@@ -3969,6 +4066,7 @@ describe("requester text lines cannot imitate kernel lines", () => {
     send: ["1", "to"],
     sendOwnUnusual: ["1", "to", "m/84'/0'/0'/1/999"],
     sendTokenAccount: ["1", "ta", "to"],
+    sendToOwner: ["1", "owner", "ta"],
     burn: ["1"],
     burnTokenAccount: ["1", "a"],
     allow: ["s", "1"],

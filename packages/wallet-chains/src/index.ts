@@ -304,6 +304,12 @@ export type AssetFlow = {
    */
   readonly fiat24?: { readonly account: string } | { readonly payee: string };
   /**
+   * A Solana `transferChecked` whose destination token account (`to`) the same signed message
+   * creates through the Associated Token Account program for this mint and token program: the
+   * program enforces the derivation, so `to` is provably the associated token account of `owner`.
+   */
+  readonly owner?: string;
+  /**
    * The output is provably on one of the account's own keys but at a path the wallet does not
    * discover (e.g. `m/84'/0'/0'/1/2147483646`): the funds are the user's, yet this wallet may never
    * display them — `to` is the decoded address and `ownPath` the derivation path text.

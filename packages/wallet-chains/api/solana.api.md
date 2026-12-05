@@ -109,6 +109,7 @@ type AssetFlow = {
     } | {
         readonly payee: string;
     };
+    readonly owner?: string;
     readonly ownPath?: string;
     readonly name?: string;
 };
@@ -495,6 +496,7 @@ export const MPL_CORE_PROGRAM = "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d";
 // @public
 export type NamedAccounts = {
     readonly at: (index: number) => string | undefined;
+    readonly staticAt: (index: number) => string | undefined;
     readonly fromTable: ReadonlySet<string>;
 };
 

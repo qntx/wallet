@@ -8024,6 +8024,7 @@
 			safeRefund: (receiver, amount, price) => `Pays ${receiver !== null && receiver !== void 0 ? receiver : "whoever executes it"} a gas refund of up to ${amount}, plus ${price} per gas of call overhead`,
 			send: (amount, to) => `Send ${amount} to ${to}`,
 			sendTokenAccount: (amount, tokenAccount, to) => `Send ${amount} base units of the token in account ${tokenAccount} to ${to}`,
+			sendToOwner: (amount, owner, tokenAccount) => `Send ${amount} to ${owner} (token account ${tokenAccount})`,
 			sendOwnUnusual: (amount, to, path) => `Send ${amount} to your own address ${to} at unusual path ${path}`,
 			burn: (amount) => `Burn ${amount}: it goes to an unspendable output and is lost`,
 			burnTokenAccount: (amount, account) => `Burn ${amount} from token account ${account}; it is destroyed`,
@@ -8450,6 +8451,7 @@
 			safeRefund: (receiver, amount, price) => `Paga a ${receiver !== null && receiver !== void 0 ? receiver : "quien la ejecute"} un reembolso de gas de hasta ${amount}, más ${price} por unidad de gas de sobrecoste de la llamada`,
 			send: (amount, to) => `Enviar ${amount} a ${to}`,
 			sendTokenAccount: (amount, tokenAccount, to) => `Enviar ${amount} unidades base del token de la cuenta ${tokenAccount} a ${to}`,
+			sendToOwner: (amount, owner, tokenAccount) => `Enviar ${amount} a ${owner} (cuenta de token ${tokenAccount})`,
 			sendOwnUnusual: (amount, to, path) => `Enviar ${amount} a tu propia dirección ${to} en la ruta inusual ${path}`,
 			burn: (amount) => `Quemar ${amount}: va a una salida que no se puede gastar y se pierde`,
 			burnTokenAccount: (amount, account) => `Quemar ${amount} de la cuenta de token ${account}; se destruye`,
@@ -8876,6 +8878,7 @@
 			safeRefund: (receiver, amount, price) => `${receiver !== null && receiver !== void 0 ? receiver : "実行者"} に最大 ${amount} のガス代を払い戻し、さらに呼び出しのオーバーヘッド 1 ガスあたり ${price} を支払います`,
 			send: (amount, to) => `${amount} を ${to} に送金`,
 			sendTokenAccount: (amount, tokenAccount, to) => `アカウント ${tokenAccount} のトークン ${amount} 基本単位を ${to} に送金`,
+			sendToOwner: (amount, owner, tokenAccount) => `${amount} を ${owner} に送金（トークンアカウント ${tokenAccount}）`,
 			sendOwnUnusual: (amount, to, path) => `${amount} を通常と異なるパス ${path} のあなた自身のアドレス ${to} に送金`,
 			burn: (amount) => `${amount} をバーン：使用不能な出力に送られ、失われます`,
 			burnTokenAccount: (amount, account) => `トークンアカウント ${account} から ${amount} をバーン：破棄されます`,
@@ -9302,6 +9305,7 @@
 			safeRefund: (receiver, amount, price) => `${receiver !== null && receiver !== void 0 ? receiver : "실행하는 사람"}에게 최대 ${amount}의 가스비 환급과 호출 오버헤드 가스당 ${price}를 지급합니다`,
 			send: (amount, to) => `${to}에 ${amount} 전송`,
 			sendTokenAccount: (amount, tokenAccount, to) => `계정 ${tokenAccount}의 토큰 ${amount} 기본 단위를 ${to}에 전송`,
+			sendToOwner: (amount, owner, tokenAccount) => `${owner}에 ${amount} 전송 (토큰 계정 ${tokenAccount})`,
 			sendOwnUnusual: (amount, to, path) => `일반적이지 않은 경로 ${path}의 내 주소 ${to}에 ${amount} 전송`,
 			burn: (amount) => `${amount} 소각: 사용할 수 없는 출력으로 보내져 사라집니다`,
 			burnTokenAccount: (amount, account) => `토큰 계정 ${account}에서 ${amount} 소각: 파기됩니다`,
@@ -9728,6 +9732,7 @@
 			safeRefund: (receiver, amount, price) => `向 ${receiver !== null && receiver !== void 0 ? receiver : "执行者"} 支付 gas 退款：最多 ${amount}，另按每单位 gas ${price} 支付调用开销`,
 			send: (amount, to) => `发送 ${amount} 到 ${to}`,
 			sendTokenAccount: (amount, tokenAccount, to) => `从代币账户 ${tokenAccount} 发送 ${amount} 个最小单位到 ${to}`,
+			sendToOwner: (amount, owner, tokenAccount) => `发送 ${amount} 到 ${owner}（代币账户 ${tokenAccount}）`,
 			sendOwnUnusual: (amount, to, path) => `发送 ${amount} 到非常规路径 ${path} 上你自己的地址 ${to}`,
 			burn: (amount) => `销毁 ${amount}：转入无法花费的输出，永久丢失`,
 			burnTokenAccount: (amount, account) => `从代币账户 ${account} 销毁 ${amount}，永久消失`,
@@ -10154,6 +10159,7 @@
 			safeRefund: (receiver, amount, price) => `向 ${receiver !== null && receiver !== void 0 ? receiver : "執行者"} 支付 gas 退款：最多 ${amount}，另按每單位 gas ${price} 支付呼叫開銷`,
 			send: (amount, to) => `傳送 ${amount} 到 ${to}`,
 			sendTokenAccount: (amount, tokenAccount, to) => `從代幣帳戶 ${tokenAccount} 傳送 ${amount} 個最小單位到 ${to}`,
+			sendToOwner: (amount, owner, tokenAccount) => `傳送 ${amount} 到 ${owner}（代幣帳戶 ${tokenAccount}）`,
 			sendOwnUnusual: (amount, to, path) => `傳送 ${amount} 到非常規路徑 ${path} 上您自己的位址 ${to}`,
 			burn: (amount) => `銷毀 ${amount}：轉入無法花費的輸出，永久遺失`,
 			burnTokenAccount: (amount, account) => `從代幣帳戶 ${account} 銷毀 ${amount}，永久消失`,
@@ -34164,6 +34170,7 @@ zoo`.split("\n"));
 		const fromTable = /* @__PURE__ */ new Set();
 		return {
 			fromTable,
+			staticAt: (index) => index < parsed.staticAccounts.length ? parsed.staticAccounts[index] : void 0,
 			at: (index) => {
 				if (index < parsed.staticAccounts.length) return parsed.staticAccounts[index];
 				const resolved = resolveAccountIndex(parsed, index, lookups);
@@ -34795,8 +34802,29 @@ zoo`.split("\n"));
 			return { kind: "other" };
 		}
 		if (program === PROGRAM_IDS.associatedToken) {
-			if (data.length === 1 && data[0] === 0) return { kind: "ata-create" };
-			if (data.length === 1 && data[0] === 1) return { kind: "ata-create-idempotent" };
+			const [account, owner, mint, tokenProgram] = ix.accountIndices.length >= 6 ? [
+				1,
+				2,
+				3,
+				5
+			].map((i) => {
+				var _ix$accountIndices$i;
+				return named.staticAt((_ix$accountIndices$i = ix.accountIndices[i]) !== null && _ix$accountIndices$i !== void 0 ? _ix$accountIndices$i : 0);
+			}) : [];
+			const ata = account !== void 0 && owner !== void 0 && mint !== void 0 && tokenProgram !== void 0 ? {
+				account,
+				owner,
+				mint,
+				tokenProgram
+			} : void 0;
+			if (data.length === 1 && data[0] === 0) return {
+				kind: "ata-create",
+				ata
+			};
+			if (data.length === 1 && data[0] === 1) return {
+				kind: "ata-create-idempotent",
+				ata
+			};
 			return { kind: "other" };
 		}
 		if (program === PROGRAM_IDS.token || program === PROGRAM_IDS.token2022) {
@@ -34806,7 +34834,8 @@ zoo`.split("\n"));
 				amount: u64le$2(data, 1),
 				decimals: data[9],
 				to: named.at((_ix$accountIndices$3 = ix.accountIndices[2]) !== null && _ix$accountIndices$3 !== void 0 ? _ix$accountIndices$3 : 0),
-				mint: named.at((_ix$accountIndices$4 = ix.accountIndices[1]) !== null && _ix$accountIndices$4 !== void 0 ? _ix$accountIndices$4 : 0)
+				mint: named.at((_ix$accountIndices$4 = ix.accountIndices[1]) !== null && _ix$accountIndices$4 !== void 0 ? _ix$accountIndices$4 : 0),
+				tokenProgram: program
 			};
 			if (data.length === 9 && data[0] === 3 && ix.accountIndices.length === 3) return named.at((_ix$accountIndices$5 = ix.accountIndices[2]) !== null && _ix$accountIndices$5 !== void 0 ? _ix$accountIndices$5 : 0) === signer ? {
 				kind: "token-transfer",
@@ -34942,6 +34971,7 @@ zoo`.split("\n"));
 		const calls = parsed.instructions.map((ix) => classifyIx(ix, named, signer));
 		if (calls.filter((c) => c.kind === "cu-limit").length > 1 || calls.filter((c) => c.kind === "cu-price").length > 1) throw new ChainError("invalid-request", "duplicate compute-budget instruction");
 		const verifiability = named.fromTable.size === 0 ? classify$1(parsed, calls, request.network, table) : "opaque";
+		const createdAtas = calls.map((c) => c.ata);
 		const outflows = [];
 		const approvals = [];
 		const staking = [];
@@ -35087,18 +35117,19 @@ zoo`.split("\n"));
 				});
 			}
 			if (call.kind === "token-transfer-checked") {
-				var _call$mint2, _call$to, _call$mint3, _call$amount2;
+				var _call$mint2, _createdAtas$find, _call$to, _call$mint3, _call$amount2;
 				otherTransfer = true;
 				const token = lookupSolanaToken(table, request.network, (_call$mint2 = call.mint) !== null && _call$mint2 !== void 0 ? _call$mint2 : "");
 				if (token !== void 0 && call.decimals !== void 0 && token.decimals !== call.decimals) throw new ChainError("invalid-request", "transferChecked decimals differ from the listed token");
-				outflows.push({
+				const owner = (_createdAtas$find = createdAtas.find((ata) => ata !== void 0 && ata.account === call.to && ata.mint === call.mint && ata.tokenProgram === call.tokenProgram)) === null || _createdAtas$find === void 0 ? void 0 : _createdAtas$find.owner;
+				outflows.push(_objectSpread2({
 					to: (_call$to = call.to) !== null && _call$to !== void 0 ? _call$to : "",
 					amount: _objectSpread2(_objectSpread2({
 						asset: (_call$mint3 = call.mint) !== null && _call$mint3 !== void 0 ? _call$mint3 : "",
 						amount: ((_call$amount2 = call.amount) !== null && _call$amount2 !== void 0 ? _call$amount2 : 0n).toString(10)
 					}, call.decimals === void 0 ? {} : { decimals: call.decimals }), token === void 0 ? {} : { symbol: token.symbol }),
 					verified: token !== void 0
-				});
+				}, owner === void 0 ? {} : { owner }));
 			}
 			if (call.kind === "token-transfer" && call.tokenAccount !== void 0) {
 				var _call$to2, _call$amount3;
@@ -45429,7 +45460,7 @@ zoo`.split("\n"));
 		return [
 			...delegation,
 			...contractLines(catalog, intent),
-			...intent.outflows.map((flow) => flow.ownPath === void 0 ? flow.fiat24 === void 0 ? flow.tokenAccount === void 0 ? flow.burn === true && intent.family === "solana" ? catalog.burnTokenAccount(formatAmount(catalog, flow.amount), flow.to) : flow.burn === true ? catalog.burn(formatAmount(catalog, flow.amount)) : catalog.send(formatAmount(catalog, flow.amount), flow.to) : catalog.sendTokenAccount(flow.amount.amount, flow.tokenAccount, flow.to) : "account" in flow.fiat24 ? catalog.fiat24SendToAccount(formatAmount(catalog, flow.amount), flow.fiat24.account) : catalog.fiat24Payout(formatAmount(catalog, flow.amount)) : catalog.sendOwnUnusual(formatAmount(catalog, flow.amount), flow.to, flow.ownPath)),
+			...intent.outflows.map((flow) => flow.ownPath === void 0 ? flow.fiat24 === void 0 ? flow.tokenAccount === void 0 ? flow.burn === true && intent.family === "solana" ? catalog.burnTokenAccount(formatAmount(catalog, flow.amount), flow.to) : flow.burn === true ? catalog.burn(formatAmount(catalog, flow.amount)) : flow.owner === void 0 ? catalog.send(formatAmount(catalog, flow.amount), flow.to) : catalog.sendToOwner(formatAmount(catalog, flow.amount), flow.owner, flow.to) : catalog.sendTokenAccount(flow.amount.amount, flow.tokenAccount, flow.to) : "account" in flow.fiat24 ? catalog.fiat24SendToAccount(formatAmount(catalog, flow.amount), flow.fiat24.account) : catalog.fiat24Payout(formatAmount(catalog, flow.amount)) : catalog.sendOwnUnusual(formatAmount(catalog, flow.amount), flow.to, flow.ownPath)),
 			...((_intent$calls2 = intent.calls) !== null && _intent$calls2 !== void 0 ? _intent$calls2 : [intent]).flatMap((call) => call.fiat24 === void 0 ? [] : fiat24Lines(catalog, call.fiat24)),
 			...((_intent$calls3 = intent.calls) !== null && _intent$calls3 !== void 0 ? _intent$calls3 : [intent]).flatMap((call) => call.polymarket === void 0 ? [] : polymarketCallLines(catalog, call.polymarket)),
 			...((_intent$staking = intent.staking) !== null && _intent$staking !== void 0 ? _intent$staking : []).flatMap((action) => stakeLines(catalog, action, sol)),

@@ -410,7 +410,9 @@ function effectLines(catalog: ChainText, intent: PromptIntent): ReadonlyArray<st
               ? catalog.burnTokenAccount(formatAmount(catalog, flow.amount), flow.to)
               : flow.burn === true
                 ? catalog.burn(formatAmount(catalog, flow.amount))
-                : catalog.send(formatAmount(catalog, flow.amount), flow.to)
+                : flow.owner === undefined
+                  ? catalog.send(formatAmount(catalog, flow.amount), flow.to)
+                  : catalog.sendToOwner(formatAmount(catalog, flow.amount), flow.owner, flow.to)
             : catalog.sendTokenAccount(flow.amount.amount, flow.tokenAccount, flow.to)
           : "account" in flow.fiat24
             ? catalog.fiat24SendToAccount(formatAmount(catalog, flow.amount), flow.fiat24.account)

@@ -4621,3 +4621,23 @@ import type { AssetFlow } from "@qntx/wallet-chains";
 
 export const isListedToken = (flow: AssetFlow): boolean => flow.verified;
 ```
+
+## 65. Solana transferChecked outflows may name the ATA owner
+
+For a host upgrading from 0.16.0 to the next release:
+
+1. **Show `owner` as the recipient when an outflow carries it.** A Solana `transferChecked`
+   whose destination token account the same signed message creates through the Associated Token
+   Account program is provably that owner's ATA — the program enforces the derivation — so the
+   outflow's `owner` is the recipient a user means; `to` stays the token account. An existing
+   ATA gives no in-message proof and the field is absent; recipient risk in the engine already
+   runs on `owner ?? to`:
+
+```ts
+import type { AssetFlow } from "@qntx/wallet-chains";
+
+export const recipientOf = (flow: AssetFlow): { recipient: string; tokenAccount?: string } =>
+  flow.owner === undefined
+    ? { recipient: flow.to }
+    : { recipient: flow.owner, tokenAccount: flow.to };
+```

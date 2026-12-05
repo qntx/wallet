@@ -158,6 +158,7 @@ export const PROBES: Probes<PromptTable> = {
     ],
     send: [["⟦send.amount⟧", "⟦send.to⟧"]],
     sendTokenAccount: [["⟦sta.amount⟧", "⟦sta.tokenAccount⟧", "⟦sta.to⟧"]],
+    sendToOwner: [["⟦sto.amount⟧", "⟦sto.owner⟧", "⟦sto.tokenAccount⟧"]],
     sendOwnUnusual: [["⟦sou.amount⟧", "⟦sou.to⟧", "⟦sou.path⟧"]],
     burn: [["⟦burn.amount⟧"]],
     burnTokenAccount: [["⟦bta.amount⟧", "⟦bta.account⟧"]],

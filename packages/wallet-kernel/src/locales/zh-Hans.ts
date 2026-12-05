@@ -169,6 +169,8 @@ export const zhHans: PromptTable = {
     send: (amount, to) => `发送 ${amount} 到 ${to}`,
     sendTokenAccount: (amount, tokenAccount, to) =>
       `从代币账户 ${tokenAccount} 发送 ${amount} 个最小单位到 ${to}`,
+    sendToOwner: (amount, owner, tokenAccount) =>
+      `发送 ${amount} 到 ${owner}（代币账户 ${tokenAccount}）`,
     sendOwnUnusual: (amount, to, path) =>
       `发送 ${amount} 到非常规路径 ${path} 上你自己的地址 ${to}`,
     burn: (amount) => `销毁 ${amount}：转入无法花费的输出，永久丢失`,

@@ -3992,8 +3992,8 @@
     },
     {
       "en": {
-        "codePoints": 116,
-        "description": "Network: Solana\nSend 1.5 USDC to 8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR\nMemo:\n· invoice 42\nMax fee 0.000005 SOL",
+        "codePoints": 165,
+        "description": "Network: Solana\nSend 1.5 USDC to 11111111111111111111111111111112 (token account 8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR)\nMemo:\n· invoice 42\nMax fee 0.000005 SOL",
         "fits": {
           "android": true,
           "ios": true
@@ -4001,8 +4001,8 @@
         "title": "Confirm transfer"
       },
       "es": {
-        "codePoints": 119,
-        "description": "Red: Solana\nEnviar 1.5 USDC a 8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR\nMemo:\n· invoice 42\nComisión máx. 0.000005 SOL",
+        "codePoints": 170,
+        "description": "Red: Solana\nEnviar 1.5 USDC a 11111111111111111111111111111112 (cuenta de token 8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR)\nMemo:\n· invoice 42\nComisión máx. 0.000005 SOL",
         "fits": {
           "android": true,
           "ios": true
@@ -4010,8 +4010,8 @@
         "title": "Confirmar transferencia"
       },
       "ja": {
-        "codePoints": 108,
-        "description": "ネットワーク：Solana\n1.5 USDC を 8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR に送金\nメモ：\n· invoice 42\n最大手数料 0.000005 SOL",
+        "codePoints": 152,
+        "description": "ネットワーク：Solana\n1.5 USDC を 11111111111111111111111111111112 に送金（トークンアカウント 8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR）\nメモ：\n· invoice 42\n最大手数料 0.000005 SOL",
         "fits": {
           "android": true,
           "ios": true
@@ -4019,8 +4019,8 @@
         "title": "送金の確認"
       },
       "ko": {
-        "codePoints": 106,
-        "description": "네트워크: Solana\n8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR에 1.5 USDC 전송\n메모:\n· invoice 42\n최대 수수료 0.000005 SOL",
+        "codePoints": 147,
+        "description": "네트워크: Solana\n11111111111111111111111111111112에 1.5 USDC 전송 (토큰 계정 8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR)\n메모:\n· invoice 42\n최대 수수료 0.000005 SOL",
         "fits": {
           "android": true,
           "ios": true
@@ -4029,8 +4029,8 @@
       },
       "source": "signing-classes.json#solana Solana Pay SPL transfer with ATA create, memo and reference",
       "zh-Hans": {
-        "codePoints": 103,
-        "description": "网络：Solana\n发送 1.5 USDC 到 8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR\n备注：\n· invoice 42\n最高手续费 0.000005 SOL",
+        "codePoints": 142,
+        "description": "网络：Solana\n发送 1.5 USDC 到 11111111111111111111111111111112（代币账户 8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR）\n备注：\n· invoice 42\n最高手续费 0.000005 SOL",
         "fits": {
           "android": true,
           "ios": true
@@ -4038,8 +4038,8 @@
         "title": "确认转账"
       },
       "zh-Hant": {
-        "codePoints": 103,
-        "description": "網路：Solana\n傳送 1.5 USDC 到 8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR\n備註：\n· invoice 42\n最高手續費 0.000005 SOL",
+        "codePoints": 142,
+        "description": "網路：Solana\n傳送 1.5 USDC 到 11111111111111111111111111111112（代幣帳戶 8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR）\n備註：\n· invoice 42\n最高手續費 0.000005 SOL",
         "fits": {
           "android": true,
           "ios": true
@@ -15011,6 +15011,11 @@
       },
       {
         "args": 0,
+        "key": "chain.sendToOwner",
+        "text": "Send ⟦sto.amount⟧ to ⟦sto.owner⟧ (token account ⟦sto.tokenAccount⟧)"
+      },
+      {
+        "args": 0,
         "key": "chain.sendOwnUnusual",
         "text": "Send ⟦sou.amount⟧ to your own address ⟦sou.to⟧ at unusual path ⟦sou.path⟧"
       },
@@ -16755,6 +16760,11 @@
         "args": 0,
         "key": "chain.sendTokenAccount",
         "text": "Enviar ⟦sta.amount⟧ unidades base del token de la cuenta ⟦sta.tokenAccount⟧ a ⟦sta.to⟧"
+      },
+      {
+        "args": 0,
+        "key": "chain.sendToOwner",
+        "text": "Enviar ⟦sto.amount⟧ a ⟦sto.owner⟧ (cuenta de token ⟦sto.tokenAccount⟧)"
       },
       {
         "args": 0,
@@ -18505,6 +18515,11 @@
       },
       {
         "args": 0,
+        "key": "chain.sendToOwner",
+        "text": "⟦sto.amount⟧ を ⟦sto.owner⟧ に送金（トークンアカウント ⟦sto.tokenAccount⟧）"
+      },
+      {
+        "args": 0,
         "key": "chain.sendOwnUnusual",
         "text": "⟦sou.amount⟧ を通常と異なるパス ⟦sou.path⟧ のあなた自身のアドレス ⟦sou.to⟧ に送金"
       },
@@ -20249,6 +20264,11 @@
         "args": 0,
         "key": "chain.sendTokenAccount",
         "text": "계정 ⟦sta.tokenAccount⟧의 토큰 ⟦sta.amount⟧ 기본 단위를 ⟦sta.to⟧에 전송"
+      },
+      {
+        "args": 0,
+        "key": "chain.sendToOwner",
+        "text": "⟦sto.owner⟧에 ⟦sto.amount⟧ 전송 (토큰 계정 ⟦sto.tokenAccount⟧)"
       },
       {
         "args": 0,
@@ -21999,6 +22019,11 @@
       },
       {
         "args": 0,
+        "key": "chain.sendToOwner",
+        "text": "发送 ⟦sto.amount⟧ 到 ⟦sto.owner⟧（代币账户 ⟦sto.tokenAccount⟧）"
+      },
+      {
+        "args": 0,
         "key": "chain.sendOwnUnusual",
         "text": "发送 ⟦sou.amount⟧ 到非常规路径 ⟦sou.path⟧ 上你自己的地址 ⟦sou.to⟧"
       },
@@ -23743,6 +23768,11 @@
         "args": 0,
         "key": "chain.sendTokenAccount",
         "text": "從代幣帳戶 ⟦sta.tokenAccount⟧ 傳送 ⟦sta.amount⟧ 個最小單位到 ⟦sta.to⟧"
+      },
+      {
+        "args": 0,
+        "key": "chain.sendToOwner",
+        "text": "傳送 ⟦sto.amount⟧ 到 ⟦sto.owner⟧（代幣帳戶 ⟦sto.tokenAccount⟧）"
       },
       {
         "args": 0,

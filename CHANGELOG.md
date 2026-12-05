@@ -32,6 +32,12 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 - `@qntx/wallet-chains`: `NETWORK_EXPLORERS` maps each built-in network's CAIP-2 id to its block
   explorer URL templates (`tx`, `address`, `token` where the explorer has a token page), verified
   against the chains' official documentation. (MIGRATION §63)
+- `@qntx/wallet-chains` / `@qntx/wallet-engine`: a Solana `transferChecked` outflow whose
+  destination token account the same signed message creates through the Associated Token Account
+  program gains `owner` — the provable ATA owner. The confirm prompt names the owner as the
+  recipient (`Send <amount> to <owner> (token account <to>)`), and recipient risk
+  (first-recipient, address-poisoning, known addresses, history counterparties) runs on the
+  owner. (MIGRATION §65)
 - `@qntx/wallet-engine`: `engine.status` exposes the start state (`stopped`, `starting`,
   `started`); `history` and `addressBook` are usable once it is `started`. (MIGRATION §62)
 - `@qntx/wallet-engine`: `payments.resolve` accepts an optional `AbortSignal`; aborting rejects
