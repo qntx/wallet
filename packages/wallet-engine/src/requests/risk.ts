@@ -526,11 +526,12 @@ export const knownAddresses = (
 
 /**
  * Who a flow pays. A Fiat24 ledger transfer or payout names its recipient in the calldata — `to` is
- * the cash-token contract all of them share — so the account or payee is the recipient compared.
+ * the cash-token contract all of them share — so the account or payee is the recipient compared. A
+ * Solana transferChecked whose destination the same message proves to be an ATA pays its owner.
  */
-export const recipientOf = (flow: Pick<AssetFlow, "to" | "fiat24">): string =>
+export const recipientOf = (flow: Pick<AssetFlow, "to" | "owner" | "fiat24">): string =>
   flow.fiat24 === undefined
-    ? flow.to
+    ? (flow.owner ?? flow.to)
     : "account" in flow.fiat24
       ? `fiat24:account:${flow.fiat24.account}`
       : `fiat24:payee:${flow.fiat24.payee}`;
@@ -548,7 +549,8 @@ const looksLike = (a: string, b: string): boolean =>
 
 /**
  * Findings for every recipient of one request, deduplicated, `danger` first. Recipients come from
- * {@link recipientOf}: a Fiat24 flow's recipient is the account or payee it names.
+ * {@link recipientOf}: a Fiat24 flow's recipient is the account or payee it names, an owner-bearing
+ * Solana transferChecked's the proven ATA owner.
  *
  * `known` is the exempt set — a recipient in it vouches for itself and is skipped outright.
  * `references` (default `known`) only feeds `address-poisoning`: the candidate is compared against

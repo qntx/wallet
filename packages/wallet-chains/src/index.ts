@@ -14,6 +14,8 @@ export { MEMO_MAX_BYTES, memoBytes } from "./memo.ts";
 export type { DisplayExcerpt } from "./display.ts";
 export { parseSignIn } from "./sign-in.ts";
 export type { SignInClaim, SignInParse } from "./sign-in.ts";
+export { NETWORK_EXPLORERS } from "./explorers.ts";
+export type { NetworkExplorer } from "./explorers.ts";
 
 export type ChainFamily = "evm" | "solana" | "bitcoin" | "tron";
 
@@ -301,6 +303,12 @@ export type AssetFlow = {
    * id whose bank account Fiat24 picks off-chain.
    */
   readonly fiat24?: { readonly account: string } | { readonly payee: string };
+  /**
+   * A Solana `transferChecked` whose destination token account (`to`) the same signed message
+   * creates through the Associated Token Account program for this mint and token program: the
+   * program enforces the derivation, so `to` is provably the associated token account of `owner`.
+   */
+  readonly owner?: string;
   /**
    * The output is provably on one of the account's own keys but at a path the wallet does not
    * discover (e.g. `m/84'/0'/0'/1/2147483646`): the funds are the user's, yet this wallet may never

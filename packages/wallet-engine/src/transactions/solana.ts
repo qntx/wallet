@@ -37,7 +37,11 @@ import {
   solanaAccountBytes,
 } from "../chains/nfts.ts";
 import { STAKE_ACCOUNT_BYTES, SolanaChainAdapter } from "../chains/solana.ts";
-import type { SolanaIntent, SolanaUnsignedTransaction } from "../chains/solana.ts";
+import type {
+  SolanaAccountCreation,
+  SolanaIntent,
+  SolanaUnsignedTransaction,
+} from "../chains/solana.ts";
 import { PrepareRefusedError } from "../errors.ts";
 import { SOLANA_MAINNET } from "../gateway/contract/quotes.ts";
 import { RISK_SCAN_TRANSACTION_MAX_BYTES } from "../gateway/contract/risk-scan-limits.ts";
@@ -661,6 +665,7 @@ export const finishPrepared = async (
     });
   };
 
+  const accountCreations = await solana.accountCreations(rpc, network, from, messageBytes);
   return {
     txId: id,
     account,
@@ -670,6 +675,7 @@ export const finishPrepared = async (
     checks: collectChecks(flags),
     simulation,
     scan,
+    ...(accountCreations.length === 0 ? {} : { solana: { accountCreations } }),
     resimulate: async () => solana.simulate(rpc, network, from, messageBytes, ctx.options.setTimer),
     staleReason: async () =>
       (await solana.blockHeight(rpc, "confirmed")) > unsigned.lastValidBlockHeight
@@ -1199,6 +1205,24 @@ export const submitDappSolana = async (
     known: async () => signatureSeen(rpc, signature),
   });
   return signature;
+};
+
+/**
+ * The flattened account creations of every message a dApp `solana-sign` request carries, for the
+ * signer — host-side display data read at prepare, like the wallet-built sends get in
+ * {@link finishPrepared}.
+ */
+export const dappSolanaAccountCreations = async (
+  ctx: RouteContext,
+  network: string,
+  signer: string,
+  messages: ReadonlyArray<Uint8Array>,
+): Promise<ReadonlyArray<SolanaAccountCreation>> => {
+  const rpc = ctx.options.networks.solanaRpc(network);
+  const perMessage = await Promise.all(
+    messages.map(async (message) => solana.accountCreations(rpc, network, signer, message)),
+  );
+  return perMessage.flat();
 };
 
 /* A dApp `solana-sign` message's lifetime — a recent blockhash or durable nonce the dApp chose —

@@ -55,6 +55,8 @@ const resolving = (
   lookups: ReadonlyArray<{ address: string; addresses: ReadonlyArray<string> }>,
 ): NamedAccounts => ({
   fromTable: new Set<string>(),
+  staticAt: (index) =>
+    index < parsed.staticAccounts.length ? parsed.staticAccounts[index] : undefined,
   at: (index) => resolveAccountIndex(parsed, index, lookups),
 });
 

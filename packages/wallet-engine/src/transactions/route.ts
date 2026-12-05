@@ -9,7 +9,7 @@ import type { BitcoinAccountTemplate } from "@qntx/wallet-chains/bitcoin";
 import type { decodeEvm } from "@qntx/wallet-chains/evm";
 import type { chains, ChainsApi } from "@qntx/wallet/chains";
 
-import type { SolanaFeeTier } from "../chains/solana.ts";
+import type { SolanaFeeTier, SolanaAccountCreation } from "../chains/solana.ts";
 import type { TronFeeQuote } from "../chains/tron.ts";
 import { errorMessage } from "../errors.ts";
 import type { EngineLogger } from "../events.ts";
@@ -562,6 +562,8 @@ export type PreparedRequest = {
   readonly broadcast?: BroadcastChannel;
   /** The TRON fee quote — the intent's fee field carries only `fee_limit`. */
   readonly tronFee?: TronFeeQuote;
+  /** Solana account creations the signer pays rent for — present only when non-empty. */
+  readonly solana?: { readonly accountCreations: ReadonlyArray<SolanaAccountCreation> };
   /** The Bitcoin build summary — inputs, change and the effective fee rate. */
   readonly bitcoin?: BitcoinBuildSummary;
   /** Bitcoin anchor-child builds: the exact reserved change address their output pays. */

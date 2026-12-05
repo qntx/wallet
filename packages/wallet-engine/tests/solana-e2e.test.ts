@@ -347,7 +347,7 @@ describe.runIf(RUN)("solana e2e: local validator", () => {
         status: "success",
         changes: [
           { asset: "lamports", amount: "-2044280", verified: true },
-          { asset: mint.address, amount: "-500000", verified: false },
+          { asset: mint.address, amount: "-500000", decimals: 6, verified: false },
         ],
       });
       const splHash = await send(a, r, payer, splUnsigned);

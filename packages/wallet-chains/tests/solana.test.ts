@@ -34,6 +34,7 @@ import {
   getCreateAssociatedTokenInstruction,
   getRevokeInstruction,
   getTransferCheckedInstruction,
+  getTransferInstruction,
 } from "@solana-program/token";
 import {
   getRevokeInstruction as getRevokeInstruction2022,
@@ -169,6 +170,7 @@ const FEE_PAYER = address("11111111111111111111111111111112");
 const DEST = address("8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR");
 const ATA = address("CktRuQ2mttgRGkXJtyksdKHjUdc2C4TgDzyB98oEzy8");
 const MINT = address("GgBaCs3NCBuZN12kCJgAW63ydqohFkHEdfdEXBPzLHq");
+const UNLISTED_MINT = base58.encode(new Uint8Array(32).fill(7));
 const SRC_TOKEN = address("LbUiWL3xVV8hTFYBVdbTNrpDo41NKS6o3LHHuDzjfcY");
 const DST_TOKEN = address("QWmroo4YnnMqYW3cnxWkFdaTxGD3P7vMSzwMHGbUzwF");
 const DELEGATE = address("US517G5965aydkZ46HS38QLi7UQiSojurfbQfKCELFx");
@@ -516,6 +518,162 @@ describe("verifiability + decode", () => {
       expect(intent.outflows[0]?.to).toBe(DST_TOKEN);
       expect(verifiabilitySolana(req(compile([ix])) as never, FEE_PAYER, {})).toBe("partial");
     }
+  });
+
+  it("transferChecked carries the instruction decimals for an unlisted mint, unverified", () => {
+    const ix = getTransferCheckedInstruction({
+      source: SRC_TOKEN as never,
+      mint: UNLISTED_MINT as never,
+      destination: DST_TOKEN,
+      authority: feePayerSigner,
+      amount: 1_500_000n,
+      decimals: 6,
+    });
+    const intent = decodeSolana(req(compile([ix])) as never, FEE_PAYER, table);
+    expect(intent.outflows[0]?.amount).toStrictEqual({
+      asset: UNLISTED_MINT,
+      amount: "1500000",
+      decimals: 6,
+    });
+    expect(intent.outflows[0]?.verified).toBe(false);
+  });
+
+  it("transferChecked keeps the table symbol and decimals for a listed mint", () => {
+    const ix = getTransferCheckedInstruction({
+      source: SRC_TOKEN as never,
+      mint: MINT,
+      destination: DST_TOKEN,
+      authority: feePayerSigner,
+      amount: 50n,
+      decimals: 6,
+    });
+    const intent = decodeSolana(req(compile([ix])) as never, FEE_PAYER, table);
+    expect(intent.outflows[0]?.amount).toStrictEqual({
+      asset: MINT,
+      amount: "50",
+      decimals: 6,
+      symbol: "USDC",
+    });
+    expect(intent.outflows[0]?.verified).toBe(true);
+  });
+
+  it("transferChecked refuses a decimals byte differing from the listed token", () => {
+    const ix = getTransferCheckedInstruction({
+      source: SRC_TOKEN as never,
+      mint: MINT,
+      destination: DST_TOKEN,
+      authority: feePayerSigner,
+      amount: 50n,
+      decimals: 9,
+    });
+    expect(() => decodeSolana(req(compile([ix])) as never, FEE_PAYER, table)).toThrow(ChainError);
+    expect(() => decodeSolana(req(compile([ix])) as never, FEE_PAYER, table)).toThrow(
+      "transferChecked decimals differ from the listed token",
+    );
+  });
+
+  const ataTransferIx = (mint: string = MINT, destination: string = ATA) =>
+    getTransferCheckedInstruction({
+      source: SRC_TOKEN as never,
+      mint: mint as never,
+      destination: destination as never,
+      authority: feePayerSigner,
+      amount: 50n,
+      decimals: 6,
+    });
+
+  const ataCreate = (create: typeof getCreateAssociatedTokenInstruction, over: object = {}) =>
+    create({ payer: feePayerSigner, ata: ATA, owner: DEST, mint: MINT, ...over });
+
+  it("transferChecked names the owner when the message creates the destination ATA", () => {
+    for (const create of [
+      getCreateAssociatedTokenInstruction,
+      getCreateAssociatedTokenIdempotentInstruction,
+    ]) {
+      for (const ixs of [
+        [ataCreate(create), ataTransferIx()],
+        [ataTransferIx(), ataCreate(create)],
+      ]) {
+        const intent = decodeSolana(req(compile(ixs)) as never, FEE_PAYER, table);
+        expect(intent.outflows[0]?.to).toBe(ATA);
+        expect(intent.outflows[0]?.owner).toBe(DEST);
+      }
+    }
+  });
+
+  it("transferChecked without a matching create carries no owner", () => {
+    const alone = decodeSolana(req(compile([ataTransferIx()])) as never, FEE_PAYER, table);
+    expect(alone.outflows[0]?.owner).toBeUndefined();
+    const wrongMint = decodeSolana(
+      req(
+        compile([
+          ataCreate(getCreateAssociatedTokenIdempotentInstruction, { mint: UNLISTED_MINT }),
+          ataTransferIx(),
+        ]),
+      ) as never,
+      FEE_PAYER,
+      table,
+    );
+    expect(wrongMint.outflows[0]?.owner).toBeUndefined();
+    const wrongAccount = decodeSolana(
+      req(
+        compile([
+          ataCreate(getCreateAssociatedTokenIdempotentInstruction, { ata: DST_TOKEN }),
+          ataTransferIx(),
+        ]),
+      ) as never,
+      FEE_PAYER,
+      table,
+    );
+    expect(wrongAccount.outflows[0]?.owner).toBeUndefined();
+    const wrongProgram = decodeSolana(
+      req(
+        compile([
+          ataCreate(getCreateAssociatedTokenIdempotentInstruction, {
+            tokenProgram: PROGRAM_IDS.token2022,
+          }),
+          ataTransferIx(),
+        ]),
+      ) as never,
+      FEE_PAYER,
+      table,
+    );
+    expect(wrongProgram.outflows[0]?.owner).toBeUndefined();
+  });
+
+  it("a v0 create resolved through a lookup table gives no owner and adds no blindness", () => {
+    const lookups = { [LOOKUP_TABLE]: [ATA, DEST, MINT] };
+    const withCreate = decodeSolana(
+      req(
+        compile(
+          [ataCreate(getCreateAssociatedTokenIdempotentInstruction), ataTransferIx()],
+          0,
+          lookups,
+        ),
+      ) as never,
+      FEE_PAYER,
+      table,
+    );
+    const withoutCreate = decodeSolana(
+      req(compile([ataTransferIx()], 0, lookups)) as never,
+      FEE_PAYER,
+      table,
+    );
+    expect(withCreate.outflows[0]?.owner).toBeUndefined();
+    expect(withCreate.verifiability).toBe(withoutCreate.verifiability);
+    expect(withCreate.blind).toStrictEqual(withoutCreate.blind);
+  });
+
+  it("an unchecked token transfer still carries no decimals", () => {
+    const ix = getTransferInstruction({
+      source: SRC_TOKEN as never,
+      destination: DST_TOKEN,
+      authority: feePayerSigner,
+      amount: 1_500_000n,
+    });
+    const intent = decodeSolana(req(compile([ix])) as never, FEE_PAYER, table);
+    expect(intent.outflows[0]?.amount.decimals).toBeUndefined();
+    expect(intent.outflows[0]?.verified).toBe(false);
   });
 
   it("Token approve → partial with the delegate as spender", () => {

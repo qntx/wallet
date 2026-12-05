@@ -581,6 +581,11 @@ export const resolveAccountIndex = (
  */
 export type NamedAccounts = {
   readonly at: (index: number) => string | undefined;
+  /**
+   * The static account at `index` without any lookup-table resolution — and therefore without
+   * recording into `fromTable` — for evidence that only a static key can provide.
+   */
+  readonly staticAt: (index: number) => string | undefined;
   readonly fromTable: ReadonlySet<string>;
 };
 
@@ -591,6 +596,8 @@ export const namedAccounts = (
   const fromTable = new Set<string>();
   return {
     fromTable,
+    staticAt: (index) =>
+      index < parsed.staticAccounts.length ? parsed.staticAccounts[index] : undefined,
     at: (index) => {
       if (index < parsed.staticAccounts.length) {
         return parsed.staticAccounts[index];

@@ -268,6 +268,7 @@ const world = async (options: { clusterError?: boolean } = {}): Promise<World> =
       }
       return Promise.resolve([]);
     },
+    dappSolanaAccountCreations: async () => Promise.resolve([]),
     prepareQrEvm: async (_a: never, request: SignRequest) => {
       await Promise.resolve();
       if (request.kind !== "evm.transaction") {

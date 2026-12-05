@@ -92,6 +92,17 @@ type IxCall = {
   readonly amm?: AmmSwap | undefined;
   /** A recognised Metaplex Core transfer: the asset leaves for `newOwner`. */
   readonly core?: { readonly asset: string; readonly newOwner: string } | undefined;
+  /** An ATA creation's static accounts: [payer, ata, wallet, mint, system, token program]. */
+  readonly ata?:
+    | {
+        readonly account: string;
+        readonly owner: string;
+        readonly mint: string;
+        readonly tokenProgram: string;
+      }
+    | undefined;
+  /** The Token or Token-2022 program a transferChecked was classified under. */
+  readonly tokenProgram?: string | undefined;
 };
 
 /**
@@ -144,11 +155,26 @@ const classifyIx = (
     return { kind: "other" };
   }
   if (program === PROGRAM_IDS.associatedToken) {
+    /* The create is proof of the ATA's owner only while its accounts are static keys: a
+       lookup-table-resolved account is caller-declared, so it gives no evidence — and must not be
+       recorded through `named.at`, which would blind the decode on the table. */
+    const slots =
+      ix.accountIndices.length >= 6
+        ? ([1, 2, 3, 5] as const).map((i) => named.staticAt(ix.accountIndices[i] ?? 0))
+        : [];
+    const [account, owner, mint, tokenProgram] = slots;
+    const ata =
+      account !== undefined &&
+      owner !== undefined &&
+      mint !== undefined &&
+      tokenProgram !== undefined
+        ? { account, owner, mint, tokenProgram }
+        : undefined;
     if (data.length === 1 && data[0] === 0) {
-      return { kind: "ata-create" };
+      return { kind: "ata-create", ata };
     }
     if (data.length === 1 && data[0] === 1) {
-      return { kind: "ata-create-idempotent" };
+      return { kind: "ata-create-idempotent", ata };
     }
     return { kind: "other" };
   }
@@ -160,6 +186,7 @@ const classifyIx = (
         decimals: data[9],
         to: named.at(ix.accountIndices[2] ?? 0),
         mint: named.at(ix.accountIndices[1] ?? 0),
+        tokenProgram: program,
       };
     }
     if (data.length === 9 && data[0] === 3 && ix.accountIndices.length === 3) {
@@ -405,6 +432,7 @@ const decodeTransaction = (
   }
   const verifiability =
     named.fromTable.size === 0 ? classify(parsed, calls, request.network, table) : "opaque";
+  const createdAtas = calls.map((c) => c.ata);
   const outflows: AssetFlow[] = [];
   const approvals: ApprovalChange[] = [];
   const staking: StakeAction[] = [];
@@ -589,14 +617,33 @@ const decodeTransaction = (
     if (call.kind === "token-transfer-checked") {
       otherTransfer = true;
       const token = lookupSolanaToken(table, request.network, call.mint ?? "");
+      /* The checked decimals byte is the mint's own decimals, so the Token programs reject a
+         mismatch on chain — a byte differing from the table is a crafted request. */
+      if (token !== undefined && call.decimals !== undefined && token.decimals !== call.decimals) {
+        throw new ChainError(
+          "invalid-request",
+          "transferChecked decimals differ from the listed token",
+        );
+      }
+      /* A create in the same signed message proves the destination is the owner's ATA — the
+         program enforces the derivation, and a failed create fails the whole transaction. */
+      const owner = createdAtas.find(
+        (ata) =>
+          ata !== undefined &&
+          ata.account === call.to &&
+          ata.mint === call.mint &&
+          ata.tokenProgram === call.tokenProgram,
+      )?.owner;
       outflows.push({
         to: call.to ?? "",
         amount: {
           asset: call.mint ?? "",
           amount: (call.amount ?? 0n).toString(10),
-          ...(token === undefined ? {} : { symbol: token.symbol, decimals: token.decimals }),
+          ...(call.decimals === undefined ? {} : { decimals: call.decimals }),
+          ...(token === undefined ? {} : { symbol: token.symbol }),
         },
         verified: token !== undefined,
+        ...(owner === undefined ? {} : { owner }),
       });
     }
     if (call.kind === "token-transfer" && call.tokenAccount !== undefined) {

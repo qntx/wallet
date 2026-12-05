@@ -358,11 +358,11 @@ export class HistoryController extends Controller<HistoryState> {
     for (const tx of Object.values(this.options.transactions.store.getState().txs)) {
       if (RECIPIENT_STATES.has(tx.state) && tx.intent !== undefined) {
         for (const flow of tx.intent.outflows) {
-          references[tx.family].add(flow.to);
+          references[tx.family].add(flow.owner ?? flow.to);
         }
         // An outflow a device-unconfirmed entry serves never vouches for its recipient.
         for (const flow of vouchingOutflows(tx.intent)) {
-          exempt[tx.family].add(flow.to);
+          exempt[tx.family].add(flow.owner ?? flow.to);
         }
       }
     }

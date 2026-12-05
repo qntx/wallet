@@ -214,6 +214,8 @@ export const es: PromptTable = {
     send: (amount, to) => `Enviar ${amount} a ${to}`,
     sendTokenAccount: (amount, tokenAccount, to) =>
       `Enviar ${amount} unidades base del token de la cuenta ${tokenAccount} a ${to}`,
+    sendToOwner: (amount, owner, tokenAccount) =>
+      `Enviar ${amount} a ${owner} (cuenta de token ${tokenAccount})`,
     sendOwnUnusual: (amount, to, path) =>
       `Enviar ${amount} a tu propia dirección ${to} en la ruta inusual ${path}`,
     burn: (amount) => `Quemar ${amount}: va a una salida que no se puede gastar y se pierde`,

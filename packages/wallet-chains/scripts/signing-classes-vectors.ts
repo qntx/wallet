@@ -2270,8 +2270,8 @@ const cases: VectorCase[] = [
     prompt: p(
       "Confirm transfer",
       "确认转账",
-      `Network: Solana\nSend 1.5 USDC to ${SOL_DEST}\nMemo:\n· invoice 42\nMax fee 0.000005 SOL`,
-      `网络：Solana\n发送 1.5 USDC 到 ${SOL_DEST}\n备注：\n· invoice 42\n最高手续费 0.000005 SOL`,
+      `Network: Solana\nSend 1.5 USDC to ${SOL_SIGNER} (token account ${SOL_DEST})\nMemo:\n· invoice 42\nMax fee 0.000005 SOL`,
+      `网络：Solana\n发送 1.5 USDC 到 ${SOL_SIGNER}（代币账户 ${SOL_DEST}）\n备注：\n· invoice 42\n最高手续费 0.000005 SOL`,
     ),
   },
   {

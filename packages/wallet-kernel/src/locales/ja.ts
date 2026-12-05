@@ -209,6 +209,8 @@ export const ja: PromptTable = {
     send: (amount, to) => `${amount} を ${to} に送金`,
     sendTokenAccount: (amount, tokenAccount, to) =>
       `アカウント ${tokenAccount} のトークン ${amount} 基本単位を ${to} に送金`,
+    sendToOwner: (amount, owner, tokenAccount) =>
+      `${amount} を ${owner} に送金（トークンアカウント ${tokenAccount}）`,
     sendOwnUnusual: (amount, to, path) =>
       `${amount} を通常と異なるパス ${path} のあなた自身のアドレス ${to} に送金`,
     burn: (amount) => `${amount} をバーン：使用不能な出力に送られ、失われます`,

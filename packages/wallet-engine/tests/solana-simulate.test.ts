@@ -254,6 +254,69 @@ describe("SolanaChainAdapter.simulate", () => {
     });
   });
 
+  const mintAccount = (decimals: number, length = 82): Uint8Array => {
+    const data = new Uint8Array(length);
+    data[44] = decimals;
+    data[45] = 1;
+    return data;
+  };
+
+  const mintTransfer = async (
+    mint: string,
+    mintOwner: string,
+    mintData: Uint8Array | undefined,
+  ) => {
+    const pre: Record<string, Account | undefined> = {
+      [ATA_A]: { lamports: 1, owner: mintOwner, data: tokenAccount(mint, OWNER, 1000n) },
+    };
+    const post: Record<string, Account | undefined> = {
+      [ATA_A]: { lamports: 1, owner: mintOwner, data: tokenAccount(mint, OWNER, 0n) },
+    };
+    if (mintData !== undefined) {
+      pre[mint] = { lamports: 1, owner: mintOwner, data: mintData };
+      post[mint] = { lamports: 1, owner: mintOwner, data: mintData };
+    }
+    const fake = fakeRpc({ pre, post });
+    const outcome = await simulate(
+      fake,
+      message([
+        { address: ATA_A, role: AccountRole.WRITABLE },
+        ...(mintData === undefined
+          ? []
+          : [{ address: mint as Address, role: AccountRole.READONLY }]),
+      ]),
+    );
+    return outcome;
+  };
+
+  it("an unlisted classic mint in watch lends its decimals to the change", async () => {
+    const mint = addr(40);
+    const outcome = await mintTransfer(mint, PROGRAM_IDS.token, mintAccount(6));
+    expect(outcome).toStrictEqual({
+      status: "success",
+      changes: [{ asset: mint, amount: "-1000", decimals: 6, verified: false }],
+    });
+  });
+
+  it("an unlisted Token-2022 mint with an extension region lends its decimals", async () => {
+    const mint = addr(41);
+    const data = mintAccount(9, 200);
+    data[165] = 1;
+    const outcome = await mintTransfer(mint, PROGRAM_IDS.token2022, data);
+    expect(outcome).toStrictEqual({
+      status: "success",
+      changes: [{ asset: mint, amount: "-1000", decimals: 9, verified: false }],
+    });
+  });
+
+  it("a mint the message never names keeps no decimals", async () => {
+    const outcome = await mintTransfer(addr(42), PROGRAM_IDS.token, undefined);
+    expect(outcome).toStrictEqual({
+      status: "success",
+      changes: [{ asset: addr(42), amount: "-1000", verified: false }],
+    });
+  });
+
   it("watches the writable addresses of a lookup table, not the readonly ones", async () => {
     const tableData = new Uint8Array(56 + 3 * 32);
     tableData.set(decoderBytes(addr(30)), 56);

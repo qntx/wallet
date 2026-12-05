@@ -316,6 +316,10 @@ const world = async (): Promise<World> => {
       await Promise.resolve();
       return [];
     },
+    dappSolanaAccountCreations: async () => {
+      await Promise.resolve();
+      return [];
+    },
     // oxlint-disable-next-line typescript/require-await -- the seam's signature is a promise
     prepareQrEvm: async (_a: never, request: ChainSignRequest): Promise<PreparedQrSign> => {
       if (request.kind !== "evm.transaction") {
