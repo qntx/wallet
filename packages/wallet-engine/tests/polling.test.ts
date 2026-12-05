@@ -163,14 +163,21 @@ const evmWorld = () => {
     },
   } as unknown as ReturnType<typeof chains>;
 
-  const networks = () =>
-    new NetworkController({
+  const warns: string[] = [];
+  const warn = (message: unknown) => {
+    warns.push(String(message));
+  };
+  let instance: NetworkController | undefined;
+  const networks = () => {
+    instance ??= new NetworkController({
       ...idleNetworkDeps,
       fetch: fetchImpl,
       rpc: { "eip155:1": [HOST] },
       openStore: async () => Promise.resolve(createMemoryEngineStore()),
-      logger: { warn: () => {} },
+      logger: { warn },
     });
+    return instance;
+  };
 
   const persistedTx = async (id: string): Promise<Record<string, unknown> | undefined> => {
     const raw = await createMemoryEngineStore(backing).collection("transactions").get(id);
@@ -191,12 +198,12 @@ const evmWorld = () => {
       },
       setTimer: defaultSetTimer,
       now: () => Date.now(),
-      logger: { warn: () => {} },
+      logger: { warn },
       pollMs: POLL_MS,
       chains: apis,
     });
 
-  return { node, counts, calls, apis, networks, transactions, persistedTx };
+  return { node, counts, calls, apis, networks, transactions, persistedTx, warns };
 };
 
 const SOL_NET = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
@@ -420,6 +427,37 @@ describe("transaction polling on the one-shot timer", () => {
 
     await booted.polls(5);
     expect(statusCalls()).toBe(3);
+  });
+
+  it("a transaction on a disabled network is not polled until the network is re-enabled", async () => {
+    vi.useFakeTimers();
+    const w = evmWorld();
+    const ctl = w.transactions();
+    await ctl.init();
+
+    const tx = await send(ctl, SEND);
+    const hash = hashOf(tx);
+    await vi.advanceTimersByTimeAsync(POLL_MS);
+    expect(w.counts.getReceipt).toBe(1);
+
+    // Disabled: ticks pass with no read, no warning, no state change.
+    await w.networks().setEnabled("eip155:1", false);
+    const warnsBefore = w.warns.length;
+    await vi.advanceTimersByTimeAsync(3 * POLL_MS);
+    expect(w.counts.getReceipt).toBe(1);
+    expect(w.warns).toHaveLength(warnsBefore);
+    expect(ctl.getState().txs[tx.id]?.state).toBe("submitted");
+
+    // Re-enabled: the next tick polls again and confirms the transaction.
+    await w.networks().setEnabled("eip155:1", true);
+    w.node.receipts.set(hash, {
+      status: "0x1",
+      blockNumber: "0x2",
+      blockHash: `0x${"11".repeat(32)}`,
+    });
+    await vi.advanceTimersByTimeAsync(POLL_MS);
+    expect(w.counts.getReceipt).toBe(2);
+    expect(ctl.getState().txs[tx.id]?.state).toBe("confirmed");
   });
 
   it("locking the vault stops transaction polling", async () => {

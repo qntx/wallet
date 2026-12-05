@@ -59,6 +59,7 @@ import type { BroadcastVerdict, SignedBroadcast } from "./broadcast.ts";
 import { failTx, includedPoll, newId, replacementStaleReason } from "./route.ts";
 import type {
   BitcoinBuildSummary,
+  ChainRequestInput,
   PrepareParams,
   SparkExitTag,
   PreparedRequest,
@@ -107,7 +108,12 @@ type SpendContext = {
   readonly confirmed: boolean;
   /** The template's own change chain scan — the pool the change pick draws from. */
   readonly changeChain: ReadonlyArray<ScanAddress>;
-  /** The scan's account outputs — confirmed, or the wallet's own unconfirmed change. */
+  /**
+   * Every unspent output the scan found on the account's addresses, any height — unconfirmed
+   * outputs paid by others included. What a CPFP child draws from.
+   */
+  readonly unspent: ReadonlyArray<BtcUtxo>;
+  /** `unspent` filtered to the spendable rule: confirmed, or the wallet's own unconfirmed change. */
   readonly candidates: ReadonlyArray<BtcUtxo>;
   /** `candidates` minus user-frozen and inscription-protected outpoints — the automatic picks. */
   readonly spendable: ReadonlyArray<BtcUtxo>;
@@ -344,20 +350,15 @@ const accountContext = async (
   // A height-0 output pays through an unconfirmed transaction its sender can still revoke or
   // replace — spendable only when this wallet built that transaction (own unconfirmed change).
   const ownTxids = ownBitcoinTxids(ctx.txs());
-  const utxos = scannedUtxos.flatMap((u): BtcUtxo[] =>
-    u.height > 0 || ownTxids.has(u.txid)
-      ? [
-          {
-            txid: u.txid,
-            vout: u.vout,
-            value: u.value,
-            address: u.address,
-            status: u.height > 0 ? "confirmed" : "unconfirmed",
-            height: u.height,
-          },
-        ]
-      : [],
-  );
+  const unspent: BtcUtxo[] = scannedUtxos.map((u) => ({
+    txid: u.txid,
+    vout: u.vout,
+    value: u.value,
+    address: u.address,
+    status: u.height > 0 ? "confirmed" : "unconfirmed",
+    height: u.height,
+  }));
+  const utxos = unspent.filter((u) => u.height > 0 || ownTxids.has(u.txid));
   const byAddr = new Map(addresses.map((a) => [a.address, a]));
   const base = accountPath(path);
   return {
@@ -368,6 +369,7 @@ const accountContext = async (
     mark: changeMark,
     confirmed,
     changeChain: change,
+    unspent,
     candidates: utxos,
     spendable: selectableUtxos(utxos, net.params, frozen),
     pathOf: (u) => {
@@ -681,6 +683,35 @@ const customRateReferences = async (
   return independentFast ?? tiers.find((q) => q.tier === "fast")?.satPerByte;
 };
 
+/**
+ * The rate a build prices with. Without a custom fee the tier's cross-checked quote: the primary
+ * quote missing or non-finite refuses with `no-fee-quote`, an agreeing independent read merges into
+ * the lower rate, a disagreement is `fee-mismatch`, an unreadable or incomplete one is
+ * `reads-unverified`. A custom rate is signed exactly as given: no merge, no fee-mismatch — the
+ * references are the higher of the endpoints' economy estimates below and the independent `fast`
+ * estimate (the primary's when none) above. `independentRate` is what the `fee-above-network` cap
+ * compares against.
+ */
+const quotedRate = async (
+  es: Esplora,
+  independent: Independent<Esplora>,
+  tier: BitcoinFeeTier,
+  custom: { readonly satPerVbyte: number } | undefined,
+  flags: Array<RequestCheckCode | undefined>,
+): Promise<{ readonly rate: number; readonly independentRate: number | undefined }> => {
+  if (custom === undefined) {
+    const tiers = await crossCheckedTiers(es, independent);
+    const picked = tiers[tier];
+    flags.push(...picked.checks);
+    return { rate: picked.satPerVbyte, independentRate: picked.independent };
+  }
+  const quotes = await feeTiers(es);
+  return {
+    rate: custom.satPerVbyte,
+    independentRate: await customRateReferences(independent, quotes, custom.satPerVbyte, flags),
+  };
+};
+
 export const createBitcoinRoute = (): BitcoinRoute => {
   const bitcoin = new BitcoinChainAdapter();
   const bitcoinUtxos = new BtcUtxoStore();
@@ -902,23 +933,8 @@ export const createBitcoinRoute = (): BitcoinRoute => {
     const flags: Array<RequestCheckCode | undefined> = [
       independent.kind === "unavailable" ? "reads-unverified" : undefined,
     ];
-    let rate: number;
-    let independentRate: number | undefined;
-    if (custom === undefined) {
-      const tierName = fee === "fast" ? "fast" : fee === "slow" ? "slow" : "normal";
-      const tiers = await crossCheckedTiers(es, independent);
-      const picked = tiers[tierName];
-      rate = picked.satPerVbyte;
-      independentRate = picked.independent;
-      flags.push(...picked.checks);
-    } else {
-      /* The custom rate is signed exactly as given: no merge, no fee-mismatch. The references are
-         the higher of the endpoints' economy (144-block) estimates below and the independent
-         `fast` estimate (the primary's when none) above. */
-      const quotes = await feeTiers(es);
-      rate = custom.satPerVbyte;
-      independentRate = await customRateReferences(independent, quotes, rate, flags);
-    }
+    const tierName = fee === "fast" ? "fast" : fee === "slow" ? "slow" : "normal";
+    const { rate, independentRate } = await quotedRate(es, independent, tierName, custom, flags);
     // The change pick, the selection and both reservations run with no await between them, so
     // concurrent prepares can take neither the same output nor the same change index. The change
     // index does not depend on the selected inputs, so the psbt builds once with it. A failure
@@ -1224,10 +1240,9 @@ export const createBitcoinRoute = (): BitcoinRoute => {
     built: SpendContext,
     es: ReturnType<NetworkController["esplora"]>,
     account: AccountRef,
-    old: TrackedTransaction,
     psbt: Uint8Array,
     record: NonNullable<TrackedTransaction["btc"]>,
-    link: { readonly replaces?: string; readonly parentId?: string },
+    link: { readonly replaces?: TrackedTransaction; readonly parentId?: string },
     requestId: string,
     held: ReadonlyArray<string>,
     flags: ReadonlyArray<RequestCheckCode | undefined>,
@@ -1239,7 +1254,7 @@ export const createBitcoinRoute = (): BitcoinRoute => {
     }
     const request = {
       kind: "bitcoin.psbt" as const,
-      network: old.network,
+      network: built.network,
       account: { kind: "hd" as const, walletId: account.walletId, groupIndex: account.groupIndex },
       origin: "internal" as const,
       psbt,
@@ -1272,8 +1287,8 @@ export const createBitcoinRoute = (): BitcoinRoute => {
       let tx: TrackedTransaction = {
         id: txId,
         family: "bitcoin",
-        network: old.network,
-        account: old.account,
+        network: built.network,
+        account: account.walletId,
         hash: undefined,
         state: "draft",
         intent,
@@ -1281,7 +1296,8 @@ export const createBitcoinRoute = (): BitcoinRoute => {
         btc: record,
         submittedAt: ctx.options.now(),
         error: undefined,
-        ...link,
+        ...(link.replaces === undefined ? {} : { replaces: link.replaces.id }),
+        ...(link.parentId === undefined ? {} : { parentId: link.parentId }),
       };
       tx = await ctx.transition(tx, {});
       let signed: ReturnType<typeof extractSigned>;
@@ -1312,24 +1328,25 @@ export const createBitcoinRoute = (): BitcoinRoute => {
           // Refused: the original still spends its inputs and keeps them.
           release: () => {
             bitcoinUtxos.endTx(txId, "failed");
-            if (link.replaces !== undefined && old.btc !== undefined) {
-              bitcoinUtxos.lock(asLocked(old.btc.inputs), old.id);
+            if (link.replaces?.btc !== undefined) {
+              bitcoinUtxos.lock(asLocked(link.replaces.btc.inputs), link.replaces.id);
             }
           },
         }),
       );
     };
 
+    const target = link.replaces?.id ?? link.parentId;
     return {
       txId,
       account,
-      network: old.network,
-      target: old.id,
+      network: built.network,
+      ...(target === undefined ? {} : { target }),
       intent,
       checks: collectChecks(flags),
       bitcoin: buildSummary(psbt, record, net.params),
       staleReason: () =>
-        link.replaces === undefined ? undefined : replacementStaleReason(ctx, old.id),
+        link.replaces === undefined ? undefined : replacementStaleReason(ctx, link.replaces.id),
       submit,
       release: () => {
         releaseReservation(requestId);
@@ -1365,24 +1382,9 @@ export const createBitcoinRoute = (): BitcoinRoute => {
     const flags: Array<RequestCheckCode | undefined> = [
       independent.kind === "unavailable" ? "reads-unverified" : undefined,
     ];
-    let rate: number;
-    let independentRate: number | undefined;
-    if (custom === undefined) {
-      // A custom-fee original carries no tier: its replacement without a fee quotes `fast`.
-      const tierName = btc.tier === "custom" ? "fast" : btc.tier;
-      const tiers = await crossCheckedTiers(es, independent);
-      const picked = tiers[tierName];
-      rate = picked.satPerVbyte;
-      independentRate = picked.independent;
-      flags.push(...picked.checks);
-    } else {
-      /* Signed exactly as given: no merge, no fee-mismatch. The references are the higher of the
-         endpoints' economy estimates below and the independent `fast` estimate (the primary's when
-         none) above — the same checks the custom send path runs. */
-      const tiers = await feeTiers(es);
-      rate = custom.satPerVbyte;
-      independentRate = await customRateReferences(independent, tiers, rate, flags);
-    }
+    // A custom-fee original carries no tier: its replacement without a fee quotes `fast`.
+    const tierName = btc.tier === "custom" ? "fast" : btc.tier;
+    const { rate, independentRate } = await quotedRate(es, independent, tierName, custom, flags);
     const net = bitcoinNetwork(old.network);
     // BIP-125 rule 4 prices the replacement's own estimated size — every extra input raises the
     // floor — applied after the quote merge so a low quote cannot push the replacement under it.
@@ -1572,10 +1574,9 @@ export const createBitcoinRoute = (): BitcoinRoute => {
         built,
         es,
         account,
-        old,
         psbt,
         record,
-        { replaces: old.id },
+        { replaces: old },
         requestId,
         extraUtxos.map((u) => `${u.txid}:${u.vout}`),
         flags,
@@ -1588,102 +1589,164 @@ export const createBitcoinRoute = (): BitcoinRoute => {
 
   const prepareCpfp = async (
     ctx: RouteContext,
-    old: TrackedTransaction,
-    targetRate: number,
+    input: Extract<ChainRequestInput, { method: "cpfp" }>,
+    parent: TrackedTransaction | undefined,
     requestId: string,
   ): Promise<PreparedRequest> => {
-    const { btc } = old;
-    if (btc === undefined) {
-      throw new Error("this transaction carries no build record");
+    const { account, network, txid, fee } = input;
+    if (account.kind !== "hd") {
+      throw new ChainError("unsupported", "imported keys cannot sign bitcoin transactions");
     }
-    const es = ctx.options.networks.esplora(old.network);
-    const independent = ctx.options.networks.independentEsplora(old.network);
-    const account = {
-      kind: "hd" as const,
-      walletId: old.account,
-      groupIndex: btc.groupIndex,
-      template: btc.template,
-    };
+    /* A custom fee rate is validated before any network read. */
+    const custom = isCustomFeeInput(fee) ? validateBitcoinCustomFee(fee) : undefined;
+    if (!/^[0-9a-f]{64}$/.test(txid)) {
+      throw new ChainError("invalid-request", "the parent txid is not a lowercase transaction id");
+    }
+    const template =
+      (["btc.bip44", "btc.bip49", "btc.bip84", "btc.bip86"] as const).find(
+        (x) => x === account.template,
+      ) ?? "btc.bip84";
+    const es = ctx.options.networks.esplora(network);
+    const independent = ctx.options.networks.independentEsplora(network);
     const frozen = new Set(
-      bitcoinFrozen.frozenOf(`${old.account}:${String(btc.groupIndex)}:${old.network}`),
+      bitcoinFrozen.frozenOf(`${account.walletId}:${String(account.groupIndex)}:${network}`),
     );
-    const built = await accountContext(ctx, account, old.network, frozen);
-    const own = btc.outputs.flatMap((o, vout) => (o.own ? [{ ...o, vout }] : []));
-    if (own.length === 0) {
-      throw new Error("parent has no own outputs to bump");
+    const built = await accountContext(
+      ctx,
+      { walletId: account.walletId, groupIndex: account.groupIndex, template },
+      network,
+      frozen,
+    );
+    const flags: Array<RequestCheckCode | undefined> = [
+      independent.kind === "unavailable" ? "reads-unverified" : undefined,
+    ];
+    // The child spends the parent's unconfirmed outputs the account owns — that is what CPFP is
+    // for; a confirmed parent needs no push and an output the scan never saw is not ours.
+    const ofParent = built.unspent.filter((u) => u.txid === txid);
+    if (ofParent.some((u) => u.height > 0)) {
+      throw new ChainError("invalid-request", "the parent transaction is confirmed");
     }
-    const bumpable = own.filter((o) => !frozen.has(`${old.hash ?? ""}:${String(o.vout)}`));
-    if (bumpable.length === 0) {
+    if (ofParent.length === 0) {
+      throw new PrepareRefusedError("input-unknown", `the account owns no output of ${txid}`);
+    }
+    const unfrozen = ofParent.filter((u) => !frozen.has(`${u.txid}:${u.vout}`));
+    if (unfrozen.length === 0) {
       throw new PrepareRefusedError("input-frozen", "the parent's own outputs are frozen");
     }
-    const parentKeys = bumpable.map((o) => `${old.hash ?? ""}:${o.vout}`);
-    if (parentKeys.some((key) => isHeld(key))) {
+    const spendable = unfrozen.filter((u) => !isHeld(`${u.txid}:${u.vout}`));
+    if (spendable.length === 0) {
       throw new PrepareRefusedError(
         "input-held",
         "the parent's outputs are already reserved by another request",
       );
     }
-    const flags: Array<RequestCheckCode | undefined> = [
-      independent.kind === "unavailable" ? "reads-unverified" : undefined,
-    ];
-    if (independent.kind === "available") {
-      try {
-        const others = await feeTiers(independent.client);
-        const fastest = others.find((q) => q.tier === "fast");
-        flags.push(
-          fastest === undefined
-            ? "reads-unverified"
-            : exceedsNetworkCap(
-                  BigInt(Math.ceil(targetRate)),
-                  BigInt(Math.ceil(fastest.satPerByte)),
-                )
-              ? "fee-above-network"
-              : undefined,
-        );
-      } catch {
-        flags.push("reads-unverified");
-      }
-    }
-    if (old.hash === undefined) {
-      throw new Error("the parent transaction has no broadcast hash");
-    }
-    const parentTxid = old.hash;
-    const parentRaws =
-      btc.template === "btc.bip86"
-        ? new Map<string, Uint8Array>()
-        : await fetchRawTxes(es, [{ txid: parentTxid }]);
-    // The child spends the parent's own unconfirmed outputs — that is what CPFP is for.
-    const childInputs = bitcoin.toInputs(
-      bumpable.map((o) => ({
-        txid: parentTxid,
-        vout: o.vout,
-        value: o.value,
-        address: o.address,
-        status: "unconfirmed" as const,
-        height: 0,
-      })),
-      built.fp,
-      built.pathOf,
-      built.pubkeyOf,
-      built.scriptOf,
-      btc.template,
-      (u) => parentRaws.get(u.txid),
-    );
+    /* The spent keys and the change pick are reserved with no await between the checks above and
+       the reservations, so two concurrent children of one parent cannot both pass; a failure
+       anywhere below hands the reservations back before the error propagates. */
+    const spentKeys = spendable.map((u) => `${u.txid}:${u.vout}`);
     const changeAddr = changeAddressOf(built.changeChain, built.mark, changeTaken(ctx)).address;
-    // The pick is reserved before the build below: a failure hands it back like the held
-    // outpoints `prepareFinish` releases on the outer callers' behalf.
+    for (const key of spentKeys) {
+      reserved.set(key, requestId);
+    }
     reservedChange.set(requestId, changeAddr);
     try {
-      const net = bitcoinNetwork(old.network);
-      const inTotal = bumpable.reduce((a, o) => a + o.value, 0);
+      // The parent's fee and vsize price the package: a tracked parent carries its build record;
+      // an untracked one is read off both endpoints, which must agree exactly — the child fee
+      // pays for what the parent actually is.
+      let parentFee: number;
+      let parentVsize: number;
+      if (parent?.btc === undefined) {
+        const readParent = async (
+          client: Esplora,
+        ): Promise<{
+          readonly fee: number;
+          readonly weight: number;
+          readonly confirmed: boolean;
+        }> => {
+          const answer: unknown = await client.get(`/tx/${txid}`);
+          if (!isObject(answer)) {
+            throw new TypeError(`esplora /tx/${txid}: not an object`);
+          }
+          const { fee: parentFeeAnswer, weight, status } = answer;
+          if (
+            typeof parentFeeAnswer !== "number" ||
+            !Number.isSafeInteger(parentFeeAnswer) ||
+            parentFeeAnswer < 0 ||
+            typeof weight !== "number" ||
+            !Number.isSafeInteger(weight) ||
+            weight < 0
+          ) {
+            throw new TypeError(`esplora /tx/${txid}: malformed fee or weight`);
+          }
+          return {
+            fee: parentFeeAnswer,
+            weight,
+            confirmed: isObject(status) && status["confirmed"] === true,
+          };
+        };
+        const primary = await readParent(es);
+        if (primary.confirmed) {
+          throw new ChainError("invalid-request", "the parent transaction is confirmed");
+        }
+        if (independent.kind === "available") {
+          try {
+            const other = await readParent(independent.client);
+            if (other.confirmed) {
+              throw new ChainError("invalid-request", "the parent transaction is confirmed");
+            }
+            if (other.fee !== primary.fee || other.weight !== primary.weight) {
+              throw new ChainError(
+                "invalid-request",
+                "the endpoints disagree on the parent transaction's fee or weight",
+              );
+            }
+          } catch (error) {
+            if (error instanceof ChainError) {
+              throw error;
+            }
+            flags.push("reads-unverified");
+          }
+        }
+        parentFee = primary.fee;
+        parentVsize = Math.ceil(primary.weight / 4);
+      } else {
+        parentFee = parent.btc.fee;
+        parentVsize = parent.btc.vsize;
+      }
+      const tierName = typeof fee === "string" ? fee : "normal";
+      const { rate, independentRate } = await quotedRate(es, independent, tierName, custom, flags);
+      // The cap prices the target package rate, not the child's own — a child's own rate is
+      // legitimately far above the network's.
+      if (independentRate !== undefined) {
+        flags.push(
+          exceedsNetworkCap(BigInt(Math.ceil(rate)), BigInt(Math.ceil(independentRate)))
+            ? "fee-above-network"
+            : undefined,
+        );
+      }
+      const parentRaws =
+        template === "btc.bip86"
+          ? new Map<string, Uint8Array>()
+          : await fetchRawTxes(es, [{ txid }]);
+      const childInputs = bitcoin.toInputs(
+        spendable,
+        built.fp,
+        built.pathOf,
+        built.pubkeyOf,
+        built.scriptOf,
+        template,
+        (u) => parentRaws.get(u.txid),
+      );
+      const net = bitcoinNetwork(network);
+      const inTotal = spendable.reduce((a, u) => a + u.value, 0);
       const probe = bitcoin.buildExactPsbt(
         childInputs,
         [{ address: changeAddr, amount: BigInt(inTotal) }],
         net.params,
-        btc.template,
+        template,
       );
       const childFee = Math.max(
-        Math.ceil(targetRate * (btc.vsize + probe.vsize)) - btc.fee,
+        Math.ceil(rate * (parentVsize + probe.vsize)) - parentFee,
         probe.vsize,
       );
       if (inTotal - childFee < dustLimit(scriptPubKey(changeAddr, net.params))) {
@@ -1696,35 +1759,34 @@ export const createBitcoinRoute = (): BitcoinRoute => {
         childInputs,
         [{ address: changeAddr, amount: BigInt(inTotal - childFee) }],
         net.params,
-        btc.template,
+        template,
       );
       const psbt = bindChange(exact, built, changeAddr);
       const record = {
-        inputs: bumpable.map((o) => ({
-          txid: old.hash ?? "",
-          vout: o.vout,
-          value: o.value,
-          address: o.address,
+        inputs: spendable.map((u) => ({
+          txid: u.txid,
+          vout: u.vout,
+          value: u.value,
+          address: u.address,
         })),
         outputs: [{ address: changeAddr, value: inTotal - childFee, own: true }],
         vsize,
         fee: childFee,
         feeRate: Math.ceil(childFee / vsize),
-        template: btc.template,
-        groupIndex: btc.groupIndex,
-        tier: btc.tier,
+        template,
+        groupIndex: account.groupIndex,
+        tier: typeof fee === "string" ? fee : ("custom" as const),
       };
       return prepareFinish(
         ctx,
         built,
         es,
         account,
-        old,
         psbt,
         record,
-        { parentId: old.id },
+        parent === undefined ? {} : { parentId: parent.id },
         requestId,
-        parentKeys,
+        spentKeys,
         flags,
       );
     } catch (error) {
@@ -2260,8 +2322,8 @@ export type BitcoinRoute = {
   readonly lock: () => void;
   readonly prepareCpfp: (
     ctx: RouteContext,
-    old: TrackedTransaction,
-    targetRate: number,
+    input: Extract<ChainRequestInput, { method: "cpfp" }>,
+    parent: TrackedTransaction | undefined,
     requestId: string,
   ) => Promise<PreparedRequest>;
   /** Builds, signs and package-broadcasts the anchor child of a Spark unilateral-exit transaction. */

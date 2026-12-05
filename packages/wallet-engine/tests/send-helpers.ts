@@ -13,7 +13,12 @@ import { createMemoryEngineStore } from "../src/store/memory.ts";
 import type { EngineStore } from "../src/store/port.ts";
 import type { BitcoinRoute } from "../src/transactions/bitcoin.ts";
 import type { TransactionController } from "../src/transactions/controller.ts";
-import type { RouteContext, SendParams, TrackedTransaction } from "../src/transactions/route.ts";
+import type {
+  ChainRequestInput,
+  RouteContext,
+  SendParams,
+  TrackedTransaction,
+} from "../src/transactions/route.ts";
 import { approval } from "./approval.ts";
 
 const isSparkController = (_value: unknown): _value is SparkController => true;
@@ -140,12 +145,11 @@ export const replaceVia = async (
 /** CPFP a bitcoin transaction through the pipeline. */
 export const cpfpVia = async (
   transactions: TransactionController,
-  txId: string,
-  feeRate: number,
+  input: Omit<Extract<ChainRequestInput, { method: "cpfp" }>, "method">,
   verify: SendParams["verify"],
 ): Promise<TrackedTransaction> => {
   const requests = await requestsFor(transactions);
-  const request = await requests.prepare({ method: "cpfp", txId, feeRate });
+  const request = await requests.prepare({ method: "cpfp", ...input });
   return requests.approve(request.id, "cpfp", approval(request, verify));
 };
 
@@ -181,12 +185,17 @@ export const routeReplace = async (
 export const routeCpfp = async (
   route: BitcoinRoute,
   ctx: RouteContext,
-  parent: TrackedTransaction,
-  feeRate: number,
+  input: Omit<Extract<ChainRequestInput, { method: "cpfp" }>, "method">,
+  parent: TrackedTransaction | undefined,
   verify: SendParams["verify"],
 ): Promise<TrackedTransaction> => {
   routeCounter += 1;
-  const prepared = await route.prepareCpfp(ctx, parent, feeRate, `req-cpfp-${routeCounter}`);
+  const prepared = await route.prepareCpfp(
+    ctx,
+    { method: "cpfp", ...input },
+    parent,
+    `req-cpfp-${routeCounter}`,
+  );
   return prepared.submit(verify, () => undefined);
 };
 

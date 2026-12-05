@@ -1,3 +1,5 @@
+// oxlint-disable vitest/expect-expect -- asserts through expectPrepareRefusal
+import { sha256 } from "@noble/hashes/sha2.js";
 import { hex } from "@scure/base";
 import { HDKey } from "@scure/bip32";
 import { NETWORK, p2wpkh, Transaction } from "@scure/btc-signer";
@@ -7,6 +9,7 @@ import { scripthash } from "../src/chains/bitcoin-scan.ts";
 import { createMemoryEngineStore } from "../src/store/memory.ts";
 import { createBitcoinRoute } from "../src/transactions/bitcoin.ts";
 import type {
+  ChainRequestInput,
   RouteContext,
   SignParams,
   TrackedTransaction,
@@ -40,20 +43,36 @@ const DEFAULT_UTXOS = [
   { txid: funding(1, 50_000).txid, vout: 0, value: 50_000 },
   { txid: funding(2, 30_000).txid, vout: 0, value: 30_000 },
 ];
-let utxoList = [...DEFAULT_UTXOS];
-const setUtxos = (list: ReadonlyArray<{ txid: string; vout: number; value: number }>): void => {
+type RigUtxo = { txid: string; vout: number; value: number; confirmed?: boolean };
+let utxoList: RigUtxo[] = [...DEFAULT_UTXOS];
+const setUtxos = (list: ReadonlyArray<RigUtxo>): void => {
   utxoList = [...list];
 };
 const hexCalls: string[] = [];
+/** Output-script scripthash → unconfirmed outputs of broadcast transactions, as the scan sees them. */
+const pool = new Map<string, Array<{ txid: string; vout: number; value: number }>>();
+const hashOfScript = (script: Uint8Array): string =>
+  [...sha256(script)].map((b) => b.toString(16).padStart(2, "0")).join("");
+const poolTxs: Array<{ txid: string; weight: number; fee: number; confirmed: boolean }> = [];
 const get = (url: string): unknown => {
   const sh = /^\/scripthash\/([0-9a-f]{64})\/(txs|utxo)$/.exec(url);
   if (sh !== null) {
+    const inPool = pool.get(sh[1] ?? "") ?? [];
     if (sh[1] !== OUR_HASH) {
-      return [];
+      return sh[2] === "txs"
+        ? inPool.map((u) => ({ txid: u.txid }))
+        : inPool.map((u) => ({ ...u, status: { confirmed: false } }));
     }
     return sh[2] === "txs"
-      ? utxoList.map((u) => ({ txid: u.txid }))
-      : utxoList.map((u) => ({ ...u, status: { confirmed: true, block_height: 1 } }));
+      ? [...utxoList, ...inPool].map((u) => ({ txid: u.txid }))
+      : [
+          ...utxoList.map((u) => ({
+            ...u,
+            status:
+              u.confirmed === false ? { confirmed: false } : { confirmed: true, block_height: 1 },
+          })),
+          ...inPool.map((u) => ({ ...u, status: { confirmed: false } })),
+        ];
   }
   if (url === "/fee-estimates") {
     return { "1": 20, "3": 10, "6": 5, "144": 1 };
@@ -65,6 +84,14 @@ const get = (url: string): unknown => {
   }
   const m = /^\/tx\/([0-9a-f]{64})$/.exec(url);
   if (m !== null) {
+    const meta = poolTxs.find((t) => t.txid === m[1]);
+    if (meta !== undefined) {
+      return {
+        fee: meta.fee,
+        weight: meta.weight,
+        status: meta.confirmed ? { confirmed: true, block_height: 1 } : { confirmed: false },
+      };
+    }
     const u = utxoList.find((x) => x.txid === m[1]);
     return {
       vin: [{}],
@@ -86,8 +113,19 @@ const esploraStub = {
   post: async (_u: string, body: string) => {
     posted.push(body);
     const raw = new Uint8Array(Buffer.from(body, "hex"));
-    const { id } = Transaction.fromRaw(raw, { allowUnknownInputs: true });
+    const tx = Transaction.fromRaw(raw, { allowUnknownInputs: true });
+    const { id } = tx;
     PREVS.set(id, raw);
+    for (let vout = 0; vout < tx.outputsLength; vout += 1) {
+      const output = tx.getOutput(vout);
+      if (output.script === undefined || output.amount === undefined) {
+        continue;
+      }
+      const key = hashOfScript(output.script);
+      const list = pool.get(key) ?? [];
+      list.push({ txid: id, vout, value: Number(output.amount) });
+      pool.set(key, list);
+    }
     return Promise.resolve(id);
   },
 };
@@ -236,10 +274,24 @@ const send = async (c: RouteContext, amount = 10_000n): Promise<TrackedTransacti
   });
 };
 
+/** The cpfp input bumping `parent` — the account the rig scans, the parent's hash, a custom rate. */
+const cpfpOf = (
+  parent: TrackedTransaction,
+  satPerVbyte: number,
+  groupIndex = 0,
+): Omit<Extract<ChainRequestInput, { method: "cpfp" }>, "method"> => ({
+  account: { kind: "hd", walletId: "w", groupIndex, template: "btc.bip84" },
+  network: "bip122:000000000019d6689c085ae165831e93",
+  txid: parent.hash ?? "",
+  fee: { satPerVbyte },
+});
+
 describe("bitcoin rbf", () => {
   beforeEach(() => {
     independentMode = { kind: "not-needed" };
     accountConfirmed = true;
+    pool.clear();
+    poolTxs.length = 0;
     route = createBitcoinRoute();
   });
 
@@ -381,7 +433,7 @@ describe("bitcoin rbf", () => {
     expect(bumped.intent?.warnings.some((w) => w.kind === "unconfirmed-signer-output")).toBe(true);
     expect(bumped.intent?.outflows.every((o) => o.ownPath === undefined)).toBe(true);
 
-    const child = await routeCpfp(route, c, original, 10, {
+    const child = await routeCpfp(route, c, cpfpOf(original, 10), original, {
       kind: "password",
       password: "pw",
     });
@@ -392,7 +444,10 @@ describe("bitcoin rbf", () => {
   it("bumpChild builds a CPFP child spending our own outputs", async () => {
     const c = ctx();
     const parent = await send(c);
-    const child = await routeCpfp(route, c, parent, 10, { kind: "password", password: "pw" });
+    const child = await routeCpfp(route, c, cpfpOf(parent, 10), parent, {
+      kind: "password",
+      password: "pw",
+    });
     expect(child.parentId).toBe(parent.id);
     const childBtc = btcOf(child);
     const parentBtc = btcOf(parent);
@@ -617,10 +672,20 @@ describe("bitcoin rbf", () => {
       const c = ctx();
       const parent = await send(c);
       independentMode = { kind: "available", source: "host", client: independentFees(5) };
-      const high = await route.prepareCpfp(c, parent, 11, "req-high");
+      const high = await route.prepareCpfp(
+        c,
+        { method: "cpfp", ...cpfpOf(parent, 11) },
+        parent,
+        "req-high",
+      );
       expect(high.checks).toContain("fee-above-network");
       high.release();
-      const ok = await route.prepareCpfp(c, parent, 10, "req-ok");
+      const ok = await route.prepareCpfp(
+        c,
+        { method: "cpfp", ...cpfpOf(parent, 10) },
+        parent,
+        "req-ok",
+      );
       expect(ok.checks).not.toContain("fee-above-network");
       expect(ok.target).toBe(parent.id);
     });
@@ -629,19 +694,33 @@ describe("bitcoin rbf", () => {
       const c = ctx();
       const parent = await send(c);
       independentMode = { kind: "unavailable" };
-      const prepared = await route.prepareCpfp(c, parent, 10, "req-1");
+      const prepared = await route.prepareCpfp(
+        c,
+        { method: "cpfp", ...cpfpOf(parent, 10) },
+        parent,
+        "req-1",
+      );
       expect(prepared.checks).toStrictEqual(["reads-unverified"]);
     });
 
     it("cpfp reserves the parent's outputs until released; a lock clears the reservation", async () => {
       const c = ctx();
       const parent = await send(c);
-      const first = await route.prepareCpfp(c, parent, 10, "req-1");
-      await expect(route.prepareCpfp(c, parent, 10, "req-2")).rejects.toThrow("already reserved");
+      const first = await route.prepareCpfp(
+        c,
+        { method: "cpfp", ...cpfpOf(parent, 10) },
+        parent,
+        "req-1",
+      );
+      await expect(
+        route.prepareCpfp(c, { method: "cpfp", ...cpfpOf(parent, 10) }, parent, "req-2"),
+      ).rejects.toThrow("already reserved");
       first.release();
-      await route.prepareCpfp(c, parent, 10, "req-3");
+      await route.prepareCpfp(c, { method: "cpfp", ...cpfpOf(parent, 10) }, parent, "req-3");
       route.lock();
-      await expect(route.prepareCpfp(c, parent, 10, "req-4")).resolves.toBeDefined();
+      await expect(
+        route.prepareCpfp(c, { method: "cpfp", ...cpfpOf(parent, 10) }, parent, "req-4"),
+      ).resolves.toBeDefined();
     });
 
     it("a replacement reserves its extra inputs in memory; release frees them", async () => {
@@ -696,7 +775,12 @@ describe("bitcoin rbf", () => {
          hands the index back out. */
       const c = ctx();
       const parent = await send(c);
-      const child = await route.prepareCpfp(c, parent, 10, "req-cpfp");
+      const child = await route.prepareCpfp(
+        c,
+        { method: "cpfp", ...cpfpOf(parent, 10) },
+        parent,
+        "req-cpfp",
+      );
       setUtxos([{ txid: funding(3, 50_000).txid, vout: 0, value: 50_000 }]);
       const held = await route.prepare(c, params, "req-held");
       const sent = await held.submit(verify, () => undefined);
@@ -714,12 +798,200 @@ describe("bitcoin rbf", () => {
       const c = ctx();
       const parent = await send(c);
       await expectPrepareRefusal(
-        route.prepareCpfp(c, parent, 1_000_000, "req-cpfp"),
+        route.prepareCpfp(c, { method: "cpfp", ...cpfpOf(parent, 10_000) }, parent, "req-cpfp"),
         "insufficient-funds",
       );
       const prepared = await route.prepare(c, params, "req-send");
       const sent = await prepared.submit(verify, () => undefined);
       expect(btcOf(sent).outputs.find((o) => o.own)?.address).toBe(CHANGE_ADDR);
+    });
+  });
+
+  describe("cpfp of an incoming unconfirmed payment", () => {
+    const verify = { kind: "password" as const, password: "pw" };
+    /** An unconfirmed transaction paying the account `value` per output — untracked by the wallet. */
+    const incoming = (
+      seed: number,
+      values: ReadonlyArray<number>,
+      meta: { fee: number; weight: number },
+    ): string => {
+      const prev = new Transaction({ version: 2 });
+      prev.addInput({ txid: TXID(seed), index: 0, sequence: 0xffffffff });
+      for (const value of values) {
+        prev.addOutput({ script, amount: BigInt(value) });
+      }
+      PREVS.set(prev.id, prev.toBytes(true, false));
+      poolTxs.push({ txid: prev.id, fee: meta.fee, weight: meta.weight, confirmed: false });
+      setUtxos(values.map((value, vout) => ({ txid: prev.id, vout, value, confirmed: false })));
+      return prev.id;
+    };
+    const inputOf = (txid: string, satPerVbyte: number) => ({
+      method: "cpfp" as const,
+      account: {
+        kind: "hd" as const,
+        walletId: "w",
+        groupIndex: 0,
+        template: "btc.bip84" as const,
+      },
+      network: "bip122:000000000019d6689c085ae165831e93",
+      txid,
+      fee: { satPerVbyte },
+    });
+    const independentCpfp = (
+      hash: string,
+      tx: { fee: number; weight: number; status: { confirmed: boolean } } | "fail",
+    ) => ({
+      get: async (u: string) => {
+        if (u === "/fee-estimates") {
+          return Promise.resolve({ "1": 20, "3": 10, "6": 5, "144": 1 });
+        }
+        if (u === `/tx/${hash}`) {
+          return tx === "fail"
+            ? Promise.reject(new TypeError("fetch failed"))
+            : Promise.resolve(tx);
+        }
+        return Promise.resolve([]);
+      },
+      post: async () => Promise.resolve(TXID(9)),
+    });
+    const confirmPoolTx = (hash: string): void => {
+      const meta = poolTxs.find((t) => t.txid === hash);
+      if (meta !== undefined) {
+        meta.confirmed = true;
+      }
+    };
+
+    it("builds a child over one own output — no parentId, no target, a build summary", async () => {
+      const c = ctx();
+      const txid = incoming(7, [50_000], { fee: 560, weight: 560 });
+      const prepared = await route.prepareCpfp(c, inputOf(txid, 20), undefined, "req-in");
+      expect(prepared.target).toBeUndefined();
+      expect(prepared.bitcoin).toBeDefined();
+      expect(prepared.bitcoin?.inputs).toHaveLength(1);
+      const child = await prepared.submit(verify, () => undefined);
+      expect(child.parentId).toBeUndefined();
+      expect(btcOf(child).inputs).toHaveLength(1);
+      expect(btcOf(child).inputs[0]?.txid).toBe(txid);
+    });
+
+    it("the child spends every own output of the parent", async () => {
+      const c = ctx();
+      const txid = incoming(8, [30_000, 20_000], { fee: 560, weight: 560 });
+      const prepared = await route.prepareCpfp(c, inputOf(txid, 20), undefined, "req-in2");
+      expect(prepared.bitcoin?.inputs).toHaveLength(2);
+      const child = await prepared.submit(verify, () => undefined);
+      expect(
+        btcOf(child)
+          .inputs.map((i) => i.vout)
+          .toSorted((a, b) => a - b),
+      ).toStrictEqual([0, 1]);
+    });
+
+    it("the child fee reaches the target package rate over the esplora fee and weight", async () => {
+      const c = ctx();
+      const weight = 560;
+      const parentFee = 1400;
+      const txid = incoming(9, [100_000], { fee: parentFee, weight });
+      const prepared = await route.prepareCpfp(c, inputOf(txid, 20), undefined, "req-rate");
+      const child = await prepared.submit(verify, () => undefined);
+      const record = btcOf(child);
+      const parentVsize = Math.ceil(weight / 4);
+      expect(record.fee).toBe(Math.ceil(20 * (parentVsize + record.vsize)) - parentFee);
+    });
+
+    it("the child fee reaches the target package rate over a tracked parent's record", async () => {
+      const c = ctx();
+      const parent = await send(c);
+      const prepared = await route.prepareCpfp(
+        c,
+        { method: "cpfp", ...cpfpOf(parent, 10) },
+        parent,
+        "req-rate2",
+      );
+      const child = await prepared.submit(verify, () => undefined);
+      const record = btcOf(child);
+      const before = btcOf(parent);
+      expect(record.fee).toBe(Math.ceil(10 * (before.vsize + record.vsize)) - before.fee);
+    });
+
+    it("a disagreement on the parent fee is refused as invalid-request", async () => {
+      const c = ctx();
+      const txid = incoming(10, [50_000], { fee: 560, weight: 560 });
+      independentMode = {
+        kind: "available",
+        source: "host",
+        client: independentCpfp(txid, { fee: 999, weight: 560, status: { confirmed: false } }),
+      };
+      await expect(route.prepareCpfp(c, inputOf(txid, 20), undefined, "req-dis")).rejects.toThrow(
+        "the endpoints disagree on the parent transaction's fee or weight",
+      );
+    });
+
+    it("an unavailable independent endpoint records reads-unverified", async () => {
+      const c = ctx();
+      const txid = incoming(11, [50_000], { fee: 560, weight: 560 });
+      independentMode = { kind: "unavailable" };
+      const prepared = await route.prepareCpfp(c, inputOf(txid, 20), undefined, "req-unav");
+      expect(prepared.checks).toContain("reads-unverified");
+    });
+
+    it("a failing independent read records reads-unverified and builds anyway", async () => {
+      const c = ctx();
+      const txid = incoming(12, [50_000], { fee: 560, weight: 560 });
+      independentMode = {
+        kind: "available",
+        source: "host",
+        client: independentCpfp(txid, "fail"),
+      };
+      const prepared = await route.prepareCpfp(c, inputOf(txid, 20), undefined, "req-fail");
+      expect(prepared.checks).toContain("reads-unverified");
+    });
+
+    it("a confirmed scan output refuses as invalid-request", async () => {
+      const c = ctx();
+      const { txid } = funding(13, 50_000);
+      setUtxos([{ txid, vout: 0, value: 50_000 }]);
+      await expect(route.prepareCpfp(c, inputOf(txid, 20), undefined, "req-conf")).rejects.toThrow(
+        "the parent transaction is confirmed",
+      );
+    });
+
+    it("an untracked parent the endpoint reports confirmed refuses as invalid-request", async () => {
+      const c = ctx();
+      const txid = incoming(14, [50_000], { fee: 560, weight: 560 });
+      confirmPoolTx(txid);
+      await expect(route.prepareCpfp(c, inputOf(txid, 20), undefined, "req-conf2")).rejects.toThrow(
+        "the parent transaction is confirmed",
+      );
+    });
+
+    it("no own output of the parent refuses input-unknown", async () => {
+      const c = ctx();
+      setUtxos(DEFAULT_UTXOS);
+      await expectPrepareRefusal(
+        route.prepareCpfp(c, inputOf(TXID(42), 20), undefined, "req-unknown"),
+        "input-unknown",
+      );
+    });
+
+    it("a concurrent child of the same parent refuses input-held", async () => {
+      const c = ctx();
+      const txid = incoming(15, [50_000], { fee: 560, weight: 560 });
+      const first = await route.prepareCpfp(c, inputOf(txid, 20), undefined, "req-h1");
+      await expectPrepareRefusal(
+        route.prepareCpfp(c, inputOf(txid, 20), undefined, "req-h2"),
+        "input-held",
+      );
+      first.release();
+      const again = await route.prepareCpfp(c, inputOf(txid, 20), undefined, "req-h3");
+      again.release();
+    });
+
+    it("a malformed txid is invalid-request before any network read", async () => {
+      const c = ctx();
+      await expect(
+        route.prepareCpfp(c, inputOf("not-a-txid", 20), undefined, "req-bad"),
+      ).rejects.toThrow(/txid/);
     });
   });
 
@@ -735,7 +1007,12 @@ describe("bitcoin rbf", () => {
     // Raws are fetched only for what a PSBT spends: the send selected one of the two utxos.
     expect(hexCalls).toStrictEqual([DEFAULT_UTXOS[0]!.txid]);
     hexCalls.length = 0;
-    const child = await route.prepareCpfp(c, original, 10, "req-c");
+    const child = await route.prepareCpfp(
+      c,
+      { method: "cpfp", ...cpfpOf(original, 10) },
+      original,
+      "req-c",
+    );
     expect(hexCalls).toStrictEqual([original.hash]);
     await child.submit({ kind: "password", password: "pw" }, () => undefined);
     expect(signedPsbt(1).getInput(0).nonWitnessUtxo).toBeDefined();
@@ -791,7 +1068,12 @@ describe("bitcoin rbf", () => {
     const bumped = await route.prepareReplace(c, original, "speed-up", "req-r");
     await bumped.submit({ kind: "password", password: "pw" }, () => undefined);
     expect(signGroupIndex(1)).toBe(1);
-    const child = await route.prepareCpfp(c, original, 10, "req-c");
+    const child = await route.prepareCpfp(
+      c,
+      { method: "cpfp", ...cpfpOf(original, 10, 1) },
+      original,
+      "req-c",
+    );
     await child.submit({ kind: "password", password: "pw" }, () => undefined);
     expect(signGroupIndex(2)).toBe(1);
   });

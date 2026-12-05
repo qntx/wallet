@@ -5,6 +5,7 @@
  * public surfaces — `readBitcoin`, the route, `assessBitcoinPsbts` — so this file exercises the
  * same code on the pre-policy implementation.
  */
+import { sha256 } from "@noble/hashes/sha2.js";
 import { hex } from "@scure/base";
 import { HDKey } from "@scure/bip32";
 import { NETWORK, p2tr, p2wpkh, Transaction } from "@scure/btc-signer";
@@ -137,15 +138,26 @@ const rig = (template: Template) => {
   const hash = scripthash(address, NETWORK);
   let utxoList: Array<{ txid: string; vout: number; value: number }> = [];
   const signedCalls: SignParams[] = [];
+  /**
+   * Output-script scripthash → unconfirmed outputs of broadcast transactions, as the scan sees
+   * them.
+   */
+  const pool = new Map<string, Array<{ txid: string; vout: number; value: number }>>();
   const get = (url: string): unknown => {
     const sh = /^\/scripthash\/([0-9a-f]{64})\/(txs|utxo)$/.exec(url);
     if (sh !== null) {
+      const inPool = pool.get(sh[1] ?? "") ?? [];
       if (sh[1] !== hash) {
-        return [];
+        return sh[2] === "txs"
+          ? inPool.map((u) => ({ txid: u.txid }))
+          : inPool.map((u) => ({ ...u, status: { confirmed: false } }));
       }
       return sh[2] === "txs"
-        ? utxoList.map((u) => ({ txid: u.txid }))
-        : utxoList.map((u) => ({ ...u, status: { confirmed: true, block_height: 1 } }));
+        ? [...utxoList, ...inPool].map((u) => ({ txid: u.txid }))
+        : [
+            ...utxoList.map((u) => ({ ...u, status: { confirmed: true, block_height: 1 } })),
+            ...inPool.map((u) => ({ ...u, status: { confirmed: false } })),
+          ];
     }
     if (url === "/fee-estimates") {
       return { "1": 20, "3": 10, "6": 5, "144": 1 };
@@ -175,8 +187,19 @@ const rig = (template: Template) => {
     get: async (u: string) => Promise.resolve(get(u)),
     post: async (_u: string, body: string) => {
       const raw = new Uint8Array(Buffer.from(body, "hex"));
-      const { id } = Transaction.fromRaw(raw, { allowUnknownInputs: true });
+      const tx = Transaction.fromRaw(raw, { allowUnknownInputs: true });
+      const { id } = tx;
       PREVS.set(id, raw);
+      for (let vout = 0; vout < tx.outputsLength; vout += 1) {
+        const output = tx.getOutput(vout);
+        if (output.script === undefined || output.amount === undefined) {
+          continue;
+        }
+        const key = hex.encode(sha256(output.script));
+        const list = pool.get(key) ?? [];
+        list.push({ txid: id, vout, value: Number(output.amount) });
+        pool.set(key, list);
+      }
       return Promise.resolve(id);
     },
   };
@@ -311,10 +334,18 @@ describe("cpfp still spends the parent's own small outputs", () => {
     const r = rig("btc.bip84");
     r.fund(1, 25_000);
     const parent = await r.send(5000n);
-    const child = await routeCpfp(r.route, r.ctx(), parent, 10, {
-      kind: "password",
-      password: "pw",
-    });
+    const child = await routeCpfp(
+      r.route,
+      r.ctx(),
+      {
+        account: { kind: "hd", walletId: "w", groupIndex: 0, template: "btc.bip84" },
+        network: NET,
+        txid: parent.hash!,
+        fee: { satPerVbyte: 10 },
+      },
+      parent,
+      { kind: "password", password: "pw" },
+    );
     expect(child.parentId).toBe(parent.id);
   });
 });

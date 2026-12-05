@@ -181,7 +181,10 @@ export type TrackedTransaction = {
   };
   /** EVM replacement — the earlier transaction this one bumps or cancels. */
   readonly replaces?: string;
-  /** CPFP — the unconfirmed parent this child pushes. */
+  /**
+   * CPFP — the tracked parent this child pushes; absent when the parent is not a transaction this
+   * wallet tracks.
+   */
   readonly parentId?: string;
   /** Set on a bitcoin transaction funding the wallet's own Spark account. */
   readonly sparkDeposit?: SparkDepositTag;
@@ -317,7 +320,18 @@ type ChainRequestInputBase =
       readonly txId: string;
       readonly fee?: EvmCustomFee | BitcoinCustomFee;
     }
-  | { readonly method: "cpfp"; readonly txId: string; readonly feeRate: number }
+  | {
+      readonly method: "cpfp";
+      readonly account: AccountRef;
+      readonly network: string;
+      /**
+       * The on-chain id of the unconfirmed parent transaction — the wallet's own send to bump, or
+       * an incoming payment whose output the account owns and wants confirmed sooner.
+       */
+      readonly txid: string;
+      /** The target package (parent + child) fee rate — a tier, or an exact custom rate. */
+      readonly fee: BitcoinFee;
+    }
   | {
       readonly method: "evm-delegation";
       readonly account: AccountRef;
@@ -533,7 +547,10 @@ export type PreparedRequest = {
   readonly txId: string;
   readonly account: AccountRef;
   readonly network: string;
-  /** The transaction being replaced or accelerated; absent for a plain send. */
+  /**
+   * The transaction being replaced or accelerated; absent for a plain send and for a CPFP whose
+   * parent is untracked.
+   */
   readonly target?: string;
   readonly intent: DisplayIntent;
   /** The address the route resolved for `account` — what recipient risk calls self. */

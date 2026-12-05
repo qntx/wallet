@@ -11,6 +11,12 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ### Breaking changes
 
+- `@qntx/wallet-engine`: the `cpfp` request input is now `{ method: "cpfp", account, network,
+  txid, fee }` — `{ txId, feeRate }` is gone. `txid` is the unconfirmed parent's on-chain id, so
+  one request bumps the wallet's own send (pass its hash) or an incoming unconfirmed payment
+  whose output the account owns; `fee` is the target package (parent + child) rate as a tier or
+  `{ satPerVbyte }`. A child of an untracked parent carries no `parentId` and its request no
+  `target`. (MIGRATION §71) (#556)
 - `@qntx/wallet-engine`: `engine.unsubscribe()` is replaced by `await engine.destroy()` — async,
   idempotent and final. Destroy detaches the wallet listener, waits for an in-flight start, closes
   the session store and stops the phishing-list refresh while the wallet itself may stay unlocked.
@@ -125,6 +131,9 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   bytes; 31- and 33-byte strings of a valid length no longer pass. (#563)
 - `@qntx/wallet-engine`: a Bitcoin CPFP whose fee would leave the change output below the dust
   limit is refused before the build instead of constructing an unbroadcastable child. (#552)
+- `@qntx/wallet-engine`: a tracked transaction on a network the user turned off no longer makes
+  the status poll throw and log `tx status poll failed` every tick; the poll skips the network
+  silently and resumes when it is turned back on. (#551)
 
 ## [0.16.0] - 2026-12-02
 
