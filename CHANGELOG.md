@@ -112,6 +112,9 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   bytes; 31- and 33-byte strings of a valid length no longer pass. (#563)
 - `@qntx/wallet-engine`: a Bitcoin CPFP whose fee would leave the change output below the dust
   limit is refused before the build instead of constructing an unbroadcastable child. (#552)
+- `@qntx/wallet-engine`: a tracked transaction on a network the user turned off no longer makes
+  the status poll throw and log `tx status poll failed` every tick; the poll skips the network
+  silently and resumes when it is turned back on. (#551)
 
 ## [0.16.0] - 2026-12-02
 

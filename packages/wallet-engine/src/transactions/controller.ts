@@ -1306,6 +1306,10 @@ export class TransactionController extends Controller<TransactionControllerState
       this.untrack(id);
       return;
     }
+    // A turned-off network has no endpoint: skip silently; the loop resumes once it is re-enabled.
+    if (!this.options.networks.enabled(tx.family).includes(tx.network)) {
+      return;
+    }
     const ctx = this.routeCtx();
     const answer =
       tx.family === "solana"

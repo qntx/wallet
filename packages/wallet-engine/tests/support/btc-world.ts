@@ -642,6 +642,7 @@ export const world = (
           info: (network: string) => ({
             family: network.startsWith("eip155") ? "evm" : "bitcoin",
           }),
+          enabled: (family: string) => (family === "bitcoin" ? [NET] : []),
           esplora: () => esploraStub,
           independentEsplora: () =>
             typeof options.independent === "function"
