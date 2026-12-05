@@ -41045,7 +41045,7 @@ zoo`.split("\n"));
 		wait: 987,
 		"public-key": 655,
 		"sign-ecdsa": 842,
-		"sign-bip340": 1269,
+		"sign-bip340": 1274,
 		"ed25519-begin": 592,
 		"ed25519-update": 64,
 		"ed25519-finish": 693,
