@@ -4803,9 +4803,11 @@ For a host upgrading from 0.16.0 to the next release:
 1. **Show `owner` as the recipient when an outflow carries it.** A Solana `transferChecked`
    whose destination token account the same signed message creates through the Associated Token
    Account program is provably that owner's ATA — the program enforces the derivation — so the
-   outflow's `owner` is the recipient a user means; `to` stays the token account. An existing
-   ATA gives no in-message proof and the field is absent; recipient risk in the engine already
-   runs on `owner ?? to`:
+   outflow's `owner` is the recipient a user means; `to` stays the token account. Every SPL send
+   the engine builds carries the idempotent create, existing account or not, so its outflow
+   always names the owner; a dApp transfer to an existing ATA without a create gives no
+   in-message proof and the field is absent. Recipient risk in the engine already runs on
+   `owner ?? to`:
 
 ```ts
 import type { AssetFlow } from "@qntx/wallet-chains";
