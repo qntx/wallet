@@ -59,6 +59,11 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   recipient (`Send <amount> to <owner> (token account <to>)`), and recipient risk
   (first-recipient, address-poisoning, known addresses, history counterparties) runs on the
   owner. (MIGRATION §69)
+- `@qntx/wallet-engine`: every SPL send the engine builds includes the idempotent associated
+  token account create, existing account or not, so the signing prompt and the outflow always
+  name the recipient (`owner`) rather than only a token account. The create pays no rent when
+  the account exists; the message grows by one instruction (about 106 bytes) and the adapter no
+  longer reads the destination account. (MIGRATION §69)
 - `@qntx/wallet-engine`: `engine.status` exposes the start state (`stopped`, `starting`,
   `started`); `history` and `addressBook` are usable once it is `started`. (MIGRATION §62)
 - `@qntx/wallet-engine`: `payments.resolve` accepts an optional `AbortSignal`; aborting rejects
