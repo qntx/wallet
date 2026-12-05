@@ -1821,6 +1821,8 @@ export class NetworkController extends Controller<NetworkControllerState> {
     pinnedSolanaRpc(network: string): PinnedSolanaRpc;
     pinnedTronApi(network: string, until?: () => number): PinnedTronApi;
     privateRelay(network: string): PrivateRelay | undefined;
+    removeRpc(network: string, url: string): Promise<void>;
+    setEnabled(network: string, enabled: boolean): Promise<void>;
     solanaRpc(network: string): SolanaRpc;
     tronApi(network: string): TronApi;
 }
@@ -1828,6 +1830,7 @@ export class NetworkController extends Controller<NetworkControllerState> {
 // @public (undocumented)
 export type NetworkControllerState = {
     readonly customRpc: Record<string, ReadonlyArray<string>>;
+    readonly disabled: ReadonlyArray<string>;
 };
 
 // @public (undocumented)
@@ -4617,7 +4620,7 @@ export type WalletConnectVerify = {
 // @public (undocumented)
 export type WalletEngine = {
     readonly status: ReadonlyStore<EngineStatus>;
-    readonly networks: HostController<NetworkController, "endpoints" | "info" | "enabled" | "client" | "independentClient" | "solanaRpc" | "esplora" | "addRpc">;
+    readonly networks: HostController<NetworkController, "endpoints" | "info" | "enabled" | "client" | "independentClient" | "solanaRpc" | "esplora" | "addRpc" | "setEnabled" | "removeRpc">;
     readonly assets: HostController<AssetsController, "setVisible" | "refresh" | "refreshBitcoinGroup" | "isTracked" | "tokenMetadata" | "addToken" | "setTokenHidden">;
     readonly prices: HostController<PricesController, "setVisible" | "setCurrency" | "refresh" | "history">;
     readonly portfolio: {

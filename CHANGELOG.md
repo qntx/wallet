@@ -34,6 +34,9 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   `replacement-unfundable`, `not-nft`, `not-owned`, `programmable`, `frozen` or `not-found`; the
   NFT `insufficient-balance` is now `insufficient-token-balance`. Hosts branch on `reason`, never
   on the message. (MIGRATION §63) (#552)
+- `@qntx/wallet-engine`: an unreadable `customRpc`/`disabled` networks store record now fails
+  the engine start as `EngineStoreError` `unsupported`/`newer` and is left untouched, instead of
+  being skipped and later overwritten. (MIGRATION §66) (#551)
 
 ### Added
 
@@ -48,6 +51,10 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   Bitcoin build spends and returns — every input's outpoint, value and ownership, the change
   outputs, the estimated vsize and the exact fee rate — on sends, replacements and CPFP children;
   display-only. (MIGRATION §65) (#555)
+- `@qntx/wallet-engine`: `networks.setEnabled(network, enabled)` turns a built-in network off
+  (persisted in state `disabled`) — a turned-off network has no read client and is refused exactly
+  like an endpoint-less one — and `networks.removeRpc(network, url)` removes a custom endpoint.
+  (MIGRATION §66) (#551)
 
 ### Changed
 

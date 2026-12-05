@@ -3,9 +3,9 @@
 This guide covers every change a host of `@qntx/wallet`, `@qntx/wallet-engine`,
 `@qntx/wallet-native` and `@qntx/wallet-worker` has to act on between the 0.13.0 and 0.16.0
 releases: §1–§35 cover 0.13.0 → 0.14.0, §36–§37 cover 0.14.0 → 0.14.1, §38–§42 cover
-0.14.1 → 0.15.0, §43–§58 cover 0.15.0 → 0.16.0, and §59–§65 cover 0.16.0 → the next release. A
-0.16.0 host acts on §59–§65 only, a 0.15.0 host on §43–§65, a 0.14.1 host on §38–§65, a 0.14.0 host
-on §36–§65, and a 0.13.0 host on every section.
+0.14.1 → 0.15.0, §43–§58 cover 0.15.0 → 0.16.0, and §59–§66 cover 0.16.0 → the next release. A
+0.16.0 host acts on §59–§66 only, a 0.15.0 host on §43–§66, a 0.14.1 host on §38–§66, a 0.14.0 host
+on §36–§66, and a 0.13.0 host on every section.
 [CHANGELOG.md](CHANGELOG.md) lists every change; this file only lists what needs host work,
 grouped by task.
 
@@ -4702,4 +4702,63 @@ export function reviewRows(request: PendingRequest): ReadonlyArray<readonly [str
     ["fee rate", `${bitcoin.feeRate.toFixed(1)} sat/vB over ~${String(bitcoin.vsize)} vbytes`],
   ];
 }
+```
+
+## 66. Turning networks off
+
+For a host upgrading from 0.16.0 to the next release:
+
+1. **`networks.setEnabled(network, enabled)` turns a built-in network off or on.** A turned-off
+   network stays out of `enabled(family)`, has no read client — every read is refused exactly
+   like a network without endpoints, so a `requests.prepare` on it fails the same way — and the
+   choice persists across restarts. Turning a network on without endpoints enables nothing. The
+   toggle state is `networks` state `disabled`; `endpoints(network)` still answers the configured
+   list for the settings UI.
+2. **`networks.removeRpc(network, url)` removes a custom endpoint** the user added with
+   `addRpc`, verified or not. Host and gateway URLs are never removable; removing the last custom
+   endpoint puts the network back on its host or gateway endpoints.
+3. **An unreadable `networks` store record now fails the engine start** instead of being skipped
+   and later overwritten: a `customRpc` or `disabled` record that is not valid JSON of the
+   expected shape throws `EngineStoreError` with code `unsupported` and reason `newer` from
+   unlock, and the record's bytes are left untouched.
+
+[`tests/migration/network-toggles.ts`](tests/migration/network-toggles.ts):
+
+```ts
+import type { WalletEngine } from "@qntx/wallet-engine";
+
+/** Settings renders one toggle per network the host configured; off means no read client. */
+export async function toggleNetwork(
+  engine: WalletEngine,
+  network: string,
+  on: boolean,
+): Promise<void> {
+  await engine.networks.setEnabled(network, on);
+}
+
+/** A custom endpoint the user added can be removed again; host endpoints cannot. */
+export async function removeCustomEndpoint(
+  engine: WalletEngine,
+  network: string,
+  url: string,
+): Promise<void> {
+  await engine.networks.removeRpc(network, url);
+}
+
+/** The toggle state comes from the controller state — a disabled network is out of `enabled`. */
+export const networkRows = (
+  engine: WalletEngine,
+  configured: ReadonlyArray<string>,
+): ReadonlyArray<{
+  readonly network: string;
+  readonly on: boolean;
+  readonly endpoints: ReadonlyArray<string>;
+}> => {
+  const { disabled } = engine.networks.getState();
+  return configured.map((network) => ({
+    network,
+    on: !disabled.includes(network),
+    endpoints: engine.networks.endpoints(network),
+  }));
+};
 ```

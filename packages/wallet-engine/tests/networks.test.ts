@@ -313,7 +313,7 @@ describe("NetworkController", () => {
     expect(n.endpoints(BTC.id)).toStrictEqual(["https://esplora.example/api"]);
   });
 
-  it("unlocks past a non-JSON custom endpoint row", async () => {
+  it("fails the unlock on a non-JSON custom endpoint row and leaves the bytes untouched", async () => {
     const store = createMemoryEngineStore();
     await store.collection("networks").put("customRpc", new TextEncoder().encode("{torn"));
     const n = new NetworkController({
@@ -323,8 +323,13 @@ describe("NetworkController", () => {
       openStore: async () => Promise.resolve(store),
       logger,
     });
-    await n.init();
-    expect(n.endpoints("eip155:1")).toStrictEqual(["https://host.example"]);
+    await expect(n.init()).rejects.toMatchObject({
+      name: "EngineStoreError",
+      code: "unsupported",
+      reason: "newer",
+    });
+    const after = await store.collection("networks").get("customRpc");
+    expect(new TextDecoder().decode(after)).toBe("{torn");
   });
 });
 

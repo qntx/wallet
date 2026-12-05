@@ -137,7 +137,9 @@ as `WalletEngine["spark"]`; every type in these signatures (`AccountRef`, `Track
 the package root.
 
 - `engine.networks` — configured chain networks (`enabled`, `info`, `endpoints`), their read
-  clients (`client`, `solanaRpc`, `esplora`) and custom RPC endpoints (`addRpc`).
+  clients (`client`, `solanaRpc`, `esplora`) and custom RPC endpoints (`addRpc`, `removeRpc`).
+  `setEnabled` turns a built-in network off — persisted in state `disabled`, out of `enabled`,
+  every read refused exactly like a network without endpoints — and back on.
 - `engine.assets` — token and balance reads per account. A Bitcoin balance counts outputs
   protected as possible inscription or rune carriers in `protected`, apart from `native`; user
   freezes are not part of the balance (a frozen coin still counts in `native`).

@@ -215,6 +215,8 @@ export type WalletEngine = {
     | "solanaRpc"
     | "esplora"
     | "addRpc"
+    | "setEnabled"
+    | "removeRpc"
   >;
   readonly assets: HostController<
     AssetsController,
