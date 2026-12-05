@@ -10,6 +10,13 @@
  * Opt-in Hyperliquid testnet e2e. The funded test mnemonic also holds mainnet funds, so every
  * network byte goes through the testnet guard and the suite aborts before signing unless the
  * derived owner is the expected test account.
+ *
+ * Skipped unless `HYPERLIQUID_E2E_MNEMONIC_FILE` names a file holding the mnemonic of a funded
+ * testnet account (CI holds none); edit `OWNER_EXPECTED` for another account. After `bunx vp run
+ * @qntx/wallet-worker#build`, from this package: `HYPERLIQUID_E2E_MNEMONIC_FILE=… bunx vp test
+ * tests/hyperliquid-testnet.test.ts`. `HYPERLIQUID_E2E_LOG` (optional) receives one JSON line per
+ * step and per `/exchange` post, never signatures. About three minutes, a few hundred USDC of perp
+ * collateral for margin, a few cents in fees; the account ends flat with the agent revoked.
  */
 import { randomBytes } from "node:crypto";
 import { appendFileSync, mkdirSync, readFileSync } from "node:fs";

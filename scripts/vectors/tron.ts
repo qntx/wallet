@@ -126,7 +126,7 @@ const invalid = [
   },
 ];
 
-// -- transactions -------------------------------------------------------------
+// transactions
 // Fixed offline inputs: the anvil key signs every case, the block reference and times are
 // constants, and every tronweb builder is driven fully offline (blockHeader supplies all four
 // ref fields so createTransaction never calls a node; txLocal: true on triggerSmartContract).

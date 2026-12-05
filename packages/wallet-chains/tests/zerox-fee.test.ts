@@ -95,9 +95,9 @@ describe("0x settler fee vectors", () => {
   );
 });
 
-/* ---------------------------------------------------------------------------
+/*
  * Synthetic negatives: a real vector's calldata re-encoded with viem.
- * ------------------------------------------------------------------------ */
+ */
 
 const EXEC_ABI = [
   {

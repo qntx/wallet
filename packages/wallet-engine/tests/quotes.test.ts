@@ -265,9 +265,9 @@ describe("0x quote binding", () => {
   });
 });
 
-/* ---------------------------------------------------------------------------
+/*
  * 0x integrator fee: quote-time binding against real re-encoded calldata.
- * ------------------------------------------------------------------------ */
+ */
 
 const EXEC_ABI = [
   {

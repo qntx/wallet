@@ -232,10 +232,10 @@ const digestOf = (doc: Doc): string => {
   return digest;
 };
 
-/* ----------------------------------------------------------------------------------------------
+/*
  * Hand-written expected decode builders — the spec's shapes, literal; nothing here is captured
  * from the decoder.
- * ------------------------------------------------------------------------------------------- */
+ */
 
 const contract = (address: string, selector: string) => ({
   address,
@@ -392,9 +392,9 @@ const batchContent = (calls: ReadonlyArray<unknown>) => ({
   calls,
 });
 
-/* ----------------------------------------------------------------------------------------------
+/*
  * Hand-written prompt lines.
- * ------------------------------------------------------------------------------------------- */
+ */
 
 const HEADER_EN = `Network: Polygon\nPolymarket deposit wallet ${WALLET}, batch ${NONCE}, valid until ${DEADLINE_TEXT} (UTC)`;
 const HEADER_ZH = `网络：Polygon\nPolymarket 存款钱包 ${WALLET} 的第 ${NONCE} 批调用，有效期至 ${DEADLINE_TEXT}（UTC）`;

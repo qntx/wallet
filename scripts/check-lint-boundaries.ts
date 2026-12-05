@@ -5,7 +5,7 @@
 // repo lint on them, and fails unless every violation produced a boundary
 // finding and every control produced none. Import probes spell the same target
 // every way a specifier can (package name, `./`, `..`, a path into another
-// package). The expectations below are written from AGENTS.md, independently of
+// package). The expectations below are written from the architecture, independently of
 // the rule tables in check-boundaries.ts and vite.config.ts: that is what makes
 // this an oracle rather than a restatement of the config.
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";

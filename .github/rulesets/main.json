@@ -27,6 +27,7 @@
           { "context": "ci / ci", "integration_id": 15368 },
           { "context": "smoke / ci", "integration_id": 15368 },
           { "context": "audit", "integration_id": 15368 },
+          { "context": "commits", "integration_id": 15368 },
           { "context": "evm-anvil", "integration_id": 15368 },
           { "context": "solana-e2e", "integration_id": 15368 },
           { "context": "bitcoin-e2e", "integration_id": 15368 },

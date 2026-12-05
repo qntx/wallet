@@ -130,7 +130,7 @@ export type CaughtBroadcast = {
 
 export type E2eWorld = Awaited<ReturnType<typeof e2eWorld>>;
 
-/* ------------------------------------------------------------------ Bitcoin stub state --- */
+/* Bitcoin stub state */
 
 const BTC_GENESIS = "000000000019d6689c085ae165831e934b763f46a2a6c172b3f1b60a8ce26f";
 const BTC_TIP = 800_000;
@@ -189,7 +189,7 @@ const fundBtc = (btc: BtcStub, address: string, value: number): FundedUtxo => {
   return utxo;
 };
 
-/* ------------------------------------------------------------------------- narrowing --- */
+/* narrowing */
 
 const arr = (v: unknown): ReadonlyArray<unknown> => (Array.isArray(v) ? v : []);
 
@@ -203,7 +203,7 @@ const json = (body: unknown): Response => Response.json(body);
 const text = (body: string): Response =>
   new Response(body, { headers: { "content-type": "text/plain" } });
 
-/* --------------------------------------------------------------------- stub upstreams --- */
+/* stub upstreams */
 
 const esploraAnswer = (
   path: string,
@@ -394,7 +394,7 @@ const tronAnswer = (
   }
 };
 
-/* ----------------------------------------------------------------------- EVM answers --- */
+/* EVM answers */
 
 const word = (v: bigint): string => `0x${v.toString(16).padStart(64, "0")}`;
 
@@ -445,9 +445,9 @@ const evmAnswer = (method: string, params: unknown, caught: CaughtBroadcast[]): 
   return base[method];
 };
 
-/* ----------------------------------------------------------------------------- world --- */
+/* world */
 
-/* ------------------------------------------------------------------------- dApp layer --- */
+/* dApp layer */
 
 /** The dApp origin every connect-session and sign call in this harness is attributed to. */
 export const SITE = "https://dapp.example";
@@ -722,7 +722,7 @@ export const watchSignerActivity = (
   return { steps, stop };
 };
 
-/* --------------------------------------------------------------------------- verifiers --- */
+/* verifiers */
 
 const eip1559 = (bytes: Uint8Array): `0x02${string}` => {
   expect(bytes[0]).toBe(0x02);
@@ -876,7 +876,7 @@ const tronAddress = (uncompressed64: Uint8Array): string =>
 
 const tronAddressCheck = (hex21: Uint8Array): string => base58check.encode(hex21);
 
-/* ----------------------------------------------------------------- origin drivers --- */
+/* origin drivers */
 
 export type MatrixFamily = "evm" | "bitcoin" | "solana" | "tron";
 

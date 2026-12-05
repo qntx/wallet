@@ -462,7 +462,7 @@ describe("TokenLists cache", () => {
   });
 });
 
-// --- Solana inspection -----------------------------------------------------
+// Solana inspection
 
 const SOL_NET = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
 const SOL_USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
@@ -710,7 +710,7 @@ describe("AssetsController solana mint inspection", () => {
   });
 });
 
-// --- Custom-as-list, impersonation, chunking, cadence ------------------------
+// Custom-as-list, impersonation, chunking, cadence
 
 const listFetchOnce = (network: string, version: number, tokens: ReadonlyArray<unknown>) =>
   listFetch([{ status: 200, body: listDoc(network, version, tokens) }], []);
@@ -880,7 +880,7 @@ describe("AssetsController EVM discovery cadence", () => {
   });
 });
 
-// --- Solana lists, reasons, batching ---------------------------------------
+// Solana lists, reasons, batching
 
 const T22 = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
 
@@ -1085,7 +1085,7 @@ describe("AssetsController solana lists, reasons and batching", () => {
   });
 });
 
-// --- TokenLists resilience ---------------------------------------------------
+// TokenLists resilience
 
 describe("TokenLists resilience", () => {
   const options = (fetch: typeof globalThis.fetch, now: () => number) => ({
@@ -1234,7 +1234,7 @@ describe("TokenLists resilience", () => {
   });
 });
 
-// --- Visibility verdicts and price holdings -----------------------------------
+// Visibility verdicts and price holdings
 
 describe("AssetsController visibility and prices", () => {
   it("hidden tokens stay out of heldAssets and groupHoldings; a shown verdict restores them", async () => {

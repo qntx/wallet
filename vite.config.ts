@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+
 import { defineConfig } from "vite-plus";
 import type { UserConfig } from "vite-plus";
 
@@ -5,6 +7,18 @@ import { fmt } from "@qntx/oxfmt";
 import { config as lintConfig, merge } from "@qntx/oxlint";
 
 import { ENCLAVE_ZONE } from "./scripts/enclave-zone.ts";
+
+// `vp check` type-checks against the built declarations of the consumed workspace packages. On a
+// tree without them it reports thousands of unresolved-type findings, and `--fix` then rewrites
+// sources against those. Fail before that happens; `bun run lint` builds first.
+if (
+  process.argv.includes("check") &&
+  !existsSync(new URL("packages/wallet-engine/dist", import.meta.url))
+) {
+  throw new Error(
+    "vp check needs the workspace packages built: run `bun run lint` (it builds, then checks)",
+  );
+}
 
 // Import boundaries are enforced on resolved module paths by scripts/check-boundaries.ts; this
 // file holds the ambient-global half. oxlint REPLACES a rule's config for every override that

@@ -608,8 +608,7 @@ and the kernel cannot tell the two apart.
 ### Malicious upstream package
 
 Protocol library versions are pinned exactly and recorded in the kernel
-manifest; backend `abiVersion` is checked at kernel start (AGENTS.md
-invariants). The release-path controls are defined in the repository —
+manifest; backend `abiVersion` is checked at kernel start. The release-path controls are defined in the repository —
 tag-only OIDC publishing in `.github/workflows/publish-npm.yml`, the environment and tag
 rulesets in `.github/rulesets/` — and applied as repository and npm
 settings; `.github/rulesets/README.md` records them and what a single

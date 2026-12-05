@@ -797,12 +797,12 @@ describe("every decoded recipient is assessed", () => {
   });
 });
 
-/* ---------------------------------------------------------------------------
+/*
  * The structural guard: every slot of a decoded intent is classified once —
  * either it can name a recipient of value, or it cannot. Adding a field or
  * action kind without classifying it is a compile error; marking it
  * "recipient" without a fixture below is one too.
- * ------------------------------------------------------------------------ */
+ */
 
 type Slot = "recipient" | "none";
 

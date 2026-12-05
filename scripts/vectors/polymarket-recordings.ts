@@ -326,7 +326,7 @@ await save(
   fetchedAt,
 );
 
-/* ---------------------------------------------------- account + relayer --- */
+/* account + relayer */
 
 /* One active account wallet, picked deterministically from the newest trades page: the first
    `proxy_wallet` holding ≥ 1 position anchors the fixtures; the scan (bounded at 40 candidates)
