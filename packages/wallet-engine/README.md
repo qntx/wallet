@@ -162,7 +162,10 @@ the package root.
   persist per-account freezes, and `inputs` on a send picks the outpoints (naming a UTXO protected
   as a possible inscription carrier is the opt-in to spend it). `bitcoinFeeRates(network)`
   returns the cross-checked `slow`/`normal`/`fast` sat/vB rates a Bitcoin send prepare builds at —
-  a display-only reference for fee UIs.
+  a display-only reference for fee UIs. A Bitcoin pending request (send,
+  speed-up/cancel replacement or CPFP child) carries `bitcoin`, a `BitcoinBuildSummary` — every
+  input's outpoint, value and ownership, the change outputs, the estimated vsize and the exact
+  fee rate — display-only.
 - `engine.requests` — every wallet-owned outflow becomes a request here (`prepare`, `approve`,
   `reject`, `outcome`, the sign log).
   `approve(id, method, { verify, acknowledged })` — `requiredAcknowledgement(request)` returns

@@ -58,6 +58,7 @@ import {
 import type { BroadcastVerdict, SignedBroadcast } from "./broadcast.ts";
 import { failTx, includedPoll, newId, replacementStaleReason } from "./route.ts";
 import type {
+  BitcoinBuildSummary,
   PrepareParams,
   SparkExitTag,
   PreparedRequest,
@@ -584,6 +585,66 @@ const crossCheckedTiers = async (
   return { slow: rateFor("slow"), normal: rateFor("normal"), fast: rateFor("fast") };
 };
 
+/**
+ * What the built PSBT spends and returns: every input in PSBT order (the amount its witnessUtxo
+ * carries, or the nonWitnessUtxo output it spends), the change outputs (the PSBT outputs paying an
+ * own address of the build record) and the effective fee rate — the PSBT's input-minus-output total
+ * over the record's estimated vsize.
+ */
+const buildSummary = (
+  psbt: Uint8Array,
+  record: NonNullable<TrackedTransaction["btc"]>,
+  params: ReturnType<typeof bitcoinNetwork>["params"],
+): BitcoinBuildSummary => {
+  const tx = Transaction.fromPSBT(psbt);
+  const ownKeys = new Set(record.inputs.map((i) => `${i.txid}:${String(i.vout)}`));
+  const changeAddresses = new Set(record.outputs.filter((o) => o.own).map((o) => o.address));
+  const inputs: Array<{
+    readonly outpoint: string;
+    readonly value: number;
+    readonly own: boolean;
+  }> = [];
+  let inTotal = 0n;
+  for (let i = 0; i < tx.inputsLength; i += 1) {
+    const input = tx.getInput(i);
+    if (input.txid === undefined || input.index === undefined) {
+      throw new Error("psbt input carries no outpoint");
+    }
+    const prevOut =
+      input.witnessUtxo === undefined
+        ? input.nonWitnessUtxo?.outputs[input.index]
+        : { amount: input.witnessUtxo.amount };
+    if (prevOut === undefined) {
+      throw new Error("psbt input carries no previous output");
+    }
+    inTotal += prevOut.amount;
+    const outpoint = `${hex.encode(input.txid)}:${String(input.index)}`;
+    inputs.push({ outpoint, value: Number(prevOut.amount), own: ownKeys.has(outpoint) });
+  }
+  let outTotal = 0n;
+  const change: Array<{ readonly address: string; readonly value: number }> = [];
+  for (let i = 0; i < tx.outputsLength; i += 1) {
+    const output = tx.getOutput(i);
+    outTotal += output.amount ?? 0n;
+    const script =
+      "script" in output && output.script instanceof Uint8Array ? output.script : undefined;
+    if (script === undefined) {
+      continue;
+    }
+    const address = Address(params).encode(OutScript.decode(script));
+    if (changeAddresses.has(address)) {
+      change.push({ address, value: Number(output.amount ?? 0n) });
+    }
+  }
+  const fee = inTotal - outTotal;
+  return {
+    feeRate: Number(fee) / record.vsize,
+    vsize: record.vsize,
+    inputs,
+    change,
+  };
+};
+
 /** Per-controller route — the UTXO store is engine state. */
 /**
  * The custom-rate references: `fee-below-network` against the higher economy estimate of the
@@ -1100,6 +1161,7 @@ export const createBitcoinRoute = (): BitcoinRoute => {
         network,
         intent,
         checks: collectChecks(flags),
+        bitcoin: buildSummary(psbt, record, net.params),
         staleReason: () => undefined,
         ...(sweep
           ? {
@@ -1265,6 +1327,7 @@ export const createBitcoinRoute = (): BitcoinRoute => {
       target: old.id,
       intent,
       checks: collectChecks(flags),
+      bitcoin: buildSummary(psbt, record, net.params),
       staleReason: () =>
         link.replaces === undefined ? undefined : replacementStaleReason(ctx, old.id),
       submit,

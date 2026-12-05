@@ -44,6 +44,10 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 - `@qntx/wallet-engine`: `transactions.bitcoinFeeRates(network)` returns the exact
   cross-checked `slow`/`normal`/`fast` sat/vB rates a Bitcoin send prepare builds at — a
   display-only reference for host fee UIs. (MIGRATION §64) (#554)
+- `@qntx/wallet-engine`: `PendingRequest.bitcoin` (`BitcoinBuildSummary`) carries what a
+  Bitcoin build spends and returns — every input's outpoint, value and ownership, the change
+  outputs, the estimated vsize and the exact fee rate — on sends, replacements and CPFP children;
+  display-only. (MIGRATION §65) (#555)
 
 ### Changed
 

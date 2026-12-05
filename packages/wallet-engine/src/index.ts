@@ -197,6 +197,7 @@ export type { SolanaBindingReason } from "./transactions/solana.ts";
 export type { EvmFeeTier } from "./chains/evm.ts";
 export type { BitcoinCustomFee, BitcoinFee, EvmCustomFee, EvmFee, FeeTier } from "./fees.ts";
 export type { BitcoinFeeRate, BitcoinFeeTier } from "./transactions/bitcoin.ts";
+export type { BitcoinBuildSummary } from "./transactions/route.ts";
 export type { SolanaFeeTier } from "./chains/solana.ts";
 export { TronThrottledError } from "./chains/tron.ts";
 export type { TronFeeQuote } from "./chains/tron.ts";

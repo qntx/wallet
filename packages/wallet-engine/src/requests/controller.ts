@@ -54,6 +54,7 @@ import type { EngineStore } from "../store/port.ts";
 import type { TransactionController } from "../transactions/controller.ts";
 import type {
   AccountRef,
+  BitcoinBuildSummary,
   BroadcastChannel,
   ChainRequestInput,
   DisplayIntent,
@@ -562,6 +563,11 @@ export type PendingRequest = {
   readonly riskScan?: RiskScanOutcome;
   /** The TRON fee quote a tron send built — bandwidth, activation and energy detail. */
   readonly tronFee?: TronFeeQuote;
+  /**
+   * The Bitcoin build summary — present on Bitcoin sends, replacements (speed-up/cancel) and CPFP
+   * children; display-only.
+   */
+  readonly bitcoin?: BitcoinBuildSummary;
   /** When `simulation` was produced (ms); one older than {@link RESIMULATE_AFTER_MS} re-runs. */
   readonly simulatedAt?: number;
   readonly createdAt: number;
@@ -735,6 +741,8 @@ type Built = {
   readonly scan?: RiskScanSubject | "unsupported";
   /** The TRON fee quote — set only by a tron send build. */
   readonly tronFee?: TronFeeQuote;
+  /** The Bitcoin build summary — set only by a bitcoin build. */
+  readonly bitcoin?: BitcoinBuildSummary;
   /** Present when `simulation` can be re-run at approval. */
   readonly resimulation?: Resimulation;
   readonly run: Run;
@@ -1123,6 +1131,7 @@ export class RequestController extends Controller<RequestControllerState> {
         ? {}
         : { simulation: built.simulation, simulatedAt: createdAt }),
       ...(built.tronFee === undefined ? {} : { tronFee: built.tronFee }),
+      ...(built.bitcoin === undefined ? {} : { bitcoin: built.bitcoin }),
       ...(built.broadcast === undefined ? {} : { broadcast: built.broadcast }),
       createdAt,
       expiresAt: createdAt + REQUEST_TTL_MS,
@@ -1351,6 +1360,7 @@ export class RequestController extends Controller<RequestControllerState> {
         ]),
         risk: [],
         run: { ...prepared, factor: "required" },
+        ...(prepared.bitcoin === undefined ? {} : { bitcoin: prepared.bitcoin }),
       };
     }
     if (input.method === "spark-exit") {
@@ -2012,6 +2022,7 @@ export class RequestController extends Controller<RequestControllerState> {
       ...(prepared.broadcast === undefined ? {} : { broadcast: prepared.broadcast }),
       ...(prepared.scan === undefined ? {} : { scan: prepared.scan }),
       ...(prepared.tronFee === undefined ? {} : { tronFee: prepared.tronFee }),
+      ...(prepared.bitcoin === undefined ? {} : { bitcoin: prepared.bitcoin }),
     };
     return input.method === "send" || internal
       ? withSimulation(built, prepared.intent, prepared.simulation, prepared.resimulate)
@@ -2159,6 +2170,7 @@ export class RequestController extends Controller<RequestControllerState> {
           simulation: _simulation,
           simulatedAt: _simulatedAt,
           tronFee: _tronFee,
+          bitcoin: _bitcoin,
           riskScan: _riskScan,
           ...rest
         } = current;
@@ -2175,6 +2187,7 @@ export class RequestController extends Controller<RequestControllerState> {
             ? {}
             : { simulation: rebuilt.simulation, simulatedAt: now }),
           ...(rebuilt.tronFee === undefined ? {} : { tronFee: rebuilt.tronFee }),
+          ...(rebuilt.bitcoin === undefined ? {} : { bitcoin: rebuilt.bitcoin }),
         });
         this.transition(id, "review");
         throw new AmountChangedError();

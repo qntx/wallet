@@ -3,9 +3,9 @@
 This guide covers every change a host of `@qntx/wallet`, `@qntx/wallet-engine`,
 `@qntx/wallet-native` and `@qntx/wallet-worker` has to act on between the 0.13.0 and 0.16.0
 releases: §1–§35 cover 0.13.0 → 0.14.0, §36–§37 cover 0.14.0 → 0.14.1, §38–§42 cover
-0.14.1 → 0.15.0, §43–§58 cover 0.15.0 → 0.16.0, and §59–§64 cover 0.16.0 → the next release. A
-0.16.0 host acts on §59–§64 only, a 0.15.0 host on §43–§64, a 0.14.1 host on §38–§64, a 0.14.0 host
-on §36–§64, and a 0.13.0 host on every section.
+0.14.1 → 0.15.0, §43–§58 cover 0.15.0 → 0.16.0, and §59–§65 cover 0.16.0 → the next release. A
+0.16.0 host acts on §59–§65 only, a 0.15.0 host on §43–§65, a 0.14.1 host on §38–§65, a 0.14.0 host
+on §36–§65, and a 0.13.0 host on every section.
 [CHANGELOG.md](CHANGELOG.md) lists every change; this file only lists what needs host work,
 grouped by task.
 
@@ -4663,5 +4663,43 @@ export async function feeTierRows(
     tier,
     label: `${tier}: ~${String(satPerVbyte)} sat/vB`,
   }));
+}
+```
+
+## 65. Bitcoin build summary
+
+For a host upgrading from 0.16.0 to the next release:
+
+1. **`PendingRequest.bitcoin` carries what a Bitcoin build spends and returns.** Sends,
+   replacements (speed-up/cancel) and CPFP children now expose a `BitcoinBuildSummary`: every
+   input's outpoint, value and ownership, the change outputs with their amounts, the estimated
+   vsize and the exact fee rate the builder priced. A signing review can render the inputs, the
+   change and the effective rate without decoding the PSBT itself. The field is display-only —
+   nothing reads it back to build, sign or check — and absent on every other family's requests.
+
+[`tests/migration/bitcoin-build-summary.ts`](tests/migration/bitcoin-build-summary.ts):
+
+```ts
+import type { PendingRequest } from "@qntx/wallet-engine";
+
+/** The signing review shows what the build spends and returns before the user approves. */
+export function reviewRows(request: PendingRequest): ReadonlyArray<readonly [string, string]> {
+  const { bitcoin } = request;
+  if (bitcoin === undefined) {
+    return [];
+  }
+  return [
+    ...bitcoin.inputs.map(
+      (input) =>
+        [
+          input.own ? "spend (own)" : "spend",
+          `${input.outpoint} — ${String(input.value)} sats`,
+        ] as const,
+    ),
+    ...bitcoin.change.map(
+      (output) => ["change back", `${output.address} — ${String(output.value)} sats`] as const,
+    ),
+    ["fee rate", `${bitcoin.feeRate.toFixed(1)} sat/vB over ~${String(bitcoin.vsize)} vbytes`],
+  ];
 }
 ```

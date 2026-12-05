@@ -176,6 +176,21 @@ type BitcoinAccount = {
     readonly template: "btc.bip84" | "btc.bip86";
 };
 
+// @public
+type BitcoinBuildSummary = {
+    readonly feeRate: number;
+    readonly vsize: number;
+    readonly inputs: ReadonlyArray<{
+        readonly outpoint: string;
+        readonly value: number;
+        readonly own: boolean;
+    }>;
+    readonly change: ReadonlyArray<{
+        readonly address: string;
+        readonly value: number;
+    }>;
+};
+
 // @public (undocumented)
 type BitcoinCustomFee = {
     readonly satPerVbyte: number;
@@ -847,6 +862,7 @@ type PendingRequest = {
     readonly simulation?: SimulationOutcome;
     readonly riskScan?: RiskScanOutcome;
     readonly tronFee?: TronFeeQuote;
+    readonly bitcoin?: BitcoinBuildSummary;
     readonly simulatedAt?: number;
     readonly createdAt: number;
     readonly expiresAt: number;
@@ -941,6 +957,7 @@ type PreparedRequest = {
     readonly risk?: ReadonlyArray<RiskFinding>;
     readonly broadcast?: BroadcastChannel_2;
     readonly tronFee?: TronFeeQuote;
+    readonly bitcoin?: BitcoinBuildSummary;
     readonly changeAddress?: string;
     readonly simulation?: SimulationOutcome;
     readonly scan?: RiskScanSubject | "unsupported";
