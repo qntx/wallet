@@ -1290,6 +1290,11 @@ export type EngineOptions = {
 };
 
 // @public (undocumented)
+export type EngineStatus = {
+    readonly status: "stopped" | "starting" | "started";
+};
+
+// @public (undocumented)
 export type EngineStore = {
     readonly collection: (name: string) => EngineCollection;
     readonly close: () => Promise<void>;
@@ -2861,6 +2866,7 @@ export const RESIMULATE_AFTER_MS = 60000;
 // @public (undocumented)
 export type ResolveOptions = ParseOptions & {
     readonly fetch: typeof globalThis.fetch;
+    readonly signal?: AbortSignal;
 };
 
 // @public
@@ -4583,6 +4589,7 @@ export type WalletConnectVerify = {
 
 // @public (undocumented)
 export type WalletEngine = {
+    readonly status: ReadonlyStore<EngineStatus>;
     readonly networks: HostController<NetworkController, "endpoints" | "info" | "enabled" | "client" | "independentClient" | "solanaRpc" | "esplora" | "addRpc">;
     readonly assets: HostController<AssetsController, "setVisible" | "refresh" | "refreshBitcoinGroup" | "isTracked" | "tokenMetadata" | "addToken" | "setTokenHidden">;
     readonly prices: HostController<PricesController, "setVisible" | "setCurrency" | "refresh" | "history">;
@@ -4673,14 +4680,16 @@ export type WalletEngine = {
     };
     readonly payments: {
         readonly parse: (input: string) => PaymentParse;
-        readonly resolve: (input: string) => Promise<PaymentParse>;
+        readonly resolve: (input: string, options?: {
+            readonly signal?: AbortSignal;
+        }) => Promise<PaymentParse>;
         readonly withdrawLnurl: (params: WithdrawLnurlParams) => Promise<{
             readonly kind: "lnurl-withdraw";
             readonly invoice: LightningInvoice;
         }>;
         readonly transfer: (request: TransferRequest, options: TransferOptions) => Promise<TransferPrefill>;
     };
-    readonly unsubscribe: () => void;
+    readonly destroy: () => Promise<void>;
 };
 
 // @public

@@ -281,7 +281,8 @@ the package root.
 - `engine.payments` — `parse` (pure, never throws), `resolve` (LNURL lookups), `transfer` (a
   parsed URI → a validated `send` pre-fill), `withdrawLnurl`; `buildPaymentUri` builds the
   inverse of `parse`. See [Payment-request URIs](#payment-request-uris).
-- `engine.unsubscribe` — stops listening to the wallet and the phishing-list refresh.
+- `engine.destroy` — finally stops listening to the wallet and the phishing-list refresh;
+  idempotent, while the wallet itself may stay unlocked.
 
 Transaction tracking: a send whose outcome is unknown is never declared `dropped` by a timer.
 On EVM a transaction ends on its own receipt, on its nonce being consumed without its receipt

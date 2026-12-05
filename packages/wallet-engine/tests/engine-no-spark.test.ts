@@ -279,7 +279,7 @@ describe("engine without a Spark module", () => {
       expect(counts.walletSpark).toBe(0);
       expect(sparkHosts).toStrictEqual([]);
     } finally {
-      engine.unsubscribe();
+      await engine.destroy();
       await wallet.destroy();
     }
   }, 120_000);
@@ -303,18 +303,17 @@ describe("engine without a Spark module", () => {
 
     // phase 1: persist a tree, then inject spark totals into it as a Spark engine would have
     const first = await fixture(backing);
+    const seededWalletId = first.engine.accounts.getState().wallets[0]!.walletId;
     try {
-      const w = first.engine.accounts.getState().wallets[0]!;
-      first.engine.accounts.select(w.walletId, 0);
-      first.engine.accounts.renameGroup(w.walletId, 0, "seeded");
+      first.engine.accounts.select(seededWalletId, 0);
+      first.engine.accounts.renameGroup(seededWalletId, 0, "seeded");
       await first.wallet.vault.lock();
     } finally {
-      first.engine.unsubscribe();
+      await first.engine.destroy();
       await first.wallet.destroy();
     }
     const treeBytes = backing.get("accounts")?.get("tree");
     expect(treeBytes).toBeDefined();
-    const seededWalletId = first.engine.accounts.getState().wallets[0]!.walletId;
     const seededKey = `${seededWalletId}:0`;
     const tree = JSON.parse(new TextDecoder().decode(treeBytes)) as Record<string, unknown>;
     tree["totals"] = { [seededKey]: 12_345 };
@@ -342,7 +341,7 @@ describe("engine without a Spark module", () => {
       };
       expect(after.totals).toStrictEqual({ [seededKey]: 12_345 });
     } finally {
-      second.engine.unsubscribe();
+      await second.engine.destroy();
       await second.wallet.destroy();
     }
 
@@ -406,7 +405,7 @@ describe("engine without a Spark module", () => {
       expect(engine3.accounts.getState().totals).toStrictEqual({ [seededKey]: 12_345 });
       await wallet3.vault.lock();
     } finally {
-      engine3.unsubscribe();
+      await engine3.destroy();
       await wallet3.destroy();
     }
   }, 120_000);

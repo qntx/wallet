@@ -194,5 +194,5 @@ export async function engineSmoke(): Promise<void> {
     }
     return "invalidated";
   });
-  engine.unsubscribe();
+  await engine.destroy();
 }

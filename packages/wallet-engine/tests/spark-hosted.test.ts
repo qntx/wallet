@@ -167,7 +167,7 @@ describe.skipIf(!HOSTED)("hosted engine e2e", () => {
           returnSpark(wallet, refB, funderIdentity),
         );
         console.log("esplora traffic:", esploraTraffic());
-        await bestEffort("engine unsubscribe", () => engine.unsubscribe());
+        await bestEffort("engine destroy", async () => engine.destroy());
         await bestEffort("wallet destroy", async () => wallet.destroy());
         await bestEffort("funder close", () => funder.close());
       }

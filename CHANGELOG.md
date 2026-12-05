@@ -11,6 +11,10 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ### Breaking changes
 
+- `@qntx/wallet-engine`: `engine.unsubscribe()` is replaced by `await engine.destroy()` — async,
+  idempotent and final. Destroy detaches the wallet listener, waits for an in-flight start, closes
+  the session store and stops the phishing-list refresh while the wallet itself may stay unlocked.
+  (MIGRATION §61)
 - Card wallets confirm WalletInfo and account-node answers in a second independent card session,
   reject seed-free nodes even when both sessions agree, and check ECDSA task keys against the
   persisted material before signing. Enrol `create`/`add` takes three taps instead of two, and
@@ -21,6 +25,13 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   from the applet's measurements (a card-signed PSBT fits at most 38 ECDSA or 24 BIP-340 inputs),
   and `erase` drops the card from the record only after a fresh session shows STATUS = BLANK —
   otherwise `card-fault`. (MIGRATION §59)
+
+### Added
+
+- `@qntx/wallet-engine`: `engine.status` exposes the start state (`stopped`, `starting`,
+  `started`); `history` and `addressBook` are usable once it is `started`. (MIGRATION §62)
+- `@qntx/wallet-engine`: `payments.resolve` accepts an optional `AbortSignal`; aborting rejects
+  with the signal's reason, including before any LNURL fetch starts. (MIGRATION §60)
 
 ### Changed
 
@@ -40,6 +51,12 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ### Fixed
 
+- `@qntx/wallet-engine`: when a source still lists a tracked send as pending after the wallet's
+  transaction tracker reached a terminal state, history shows the tracker's terminal status (and
+  its timestamp when the source entry has none). (#557)
+- `@qntx/wallet-engine`: a tracked send now enters `history` as soon as the group's own addresses
+  resolve, before the first merged source page; reloading a fully loaded group no longer hides an
+  old confirmed local send while that page is in flight. (#572)
 - `@qntx/wallet-engine`: a TRON endpoint that ends in `/` (as `URL#href` writes it) no longer
   requests `//wallet/…`, which java-tron and TronGrid answer with 404. (#553)
 - `@qntx/wallet-engine`: Bitcoin history changes carry the network's own symbol (`tBTC`, `sBTC`,

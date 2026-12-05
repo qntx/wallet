@@ -134,10 +134,13 @@ export class OrderedMerge<T> {
 
 /**
  * The emitted chain/provider entries merged with the group's local tracked sends: a local entry
- * whose id a source also produced folds into the source entry (plus `localTxId`); a local-only
- * entry shows while it is pending, once the merge drained, or while it is newer than the oldest
- * emitted entry. `lookalike-counterparty` is (re)computed here — the known sets move with the
- * address book and tracked sends, and history counterparties never feed them.
+ * whose id a source also produced folds into the source entry (plus `localTxId`); when the source
+ * entry is still pending and the local entry is not, the local entry's terminal status wins, with
+ * its timestamp when the source entry has none. A local-only entry shows while it is pending, once
+ * the merge drained, or while it is newer than the oldest emitted entry. An empty `emitted` has no
+ * frontier, so every local-only entry shows. `lookalike-counterparty` is (re)computed here — the
+ * known sets move with the address book and tracked sends, and history counterparties never feed
+ * them.
  */
 export const compose = (
   emitted: ReadonlyArray<HistoryEntry>,
@@ -154,12 +157,27 @@ export const compose = (
   const merged = new Map<string, HistoryEntry>();
   for (const entry of emitted) {
     const local = locals.find((l) => l.id === entry.id);
+    if (local === undefined) {
+      merged.set(entry.id, entry);
+      continue;
+    }
+    if (entry.status === "pending" && local.status !== "pending") {
+      merged.set(entry.id, {
+        ...entry,
+        status: local.status,
+        ...(entry.timestamp === undefined && local.timestamp !== undefined
+          ? { timestamp: local.timestamp }
+          : {}),
+        ...(local.localTxId === undefined ? {} : { localTxId: local.localTxId }),
+      });
+      continue;
+    }
     merged.set(
       entry.id,
-      local?.localTxId === undefined ? entry : { ...entry, localTxId: local.localTxId },
+      local.localTxId === undefined ? entry : { ...entry, localTxId: local.localTxId },
     );
   }
-  let oldest = Number.POSITIVE_INFINITY;
+  let oldest = emitted.length === 0 ? Number.NEGATIVE_INFINITY : Number.POSITIVE_INFINITY;
   for (const e of emitted) {
     oldest = Math.min(oldest, entryKey(e));
   }

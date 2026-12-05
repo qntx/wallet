@@ -6,12 +6,14 @@ import type { PaymentParse, ParseOptions } from "./parse.ts";
 
 export type ResolveOptions = ParseOptions & {
   readonly fetch: typeof globalThis.fetch;
+  readonly signal?: AbortSignal;
 };
 
 /**
  * `parsePayment` plus LNURL dereferencing: an `lnurl` result is fetched and turned into a concrete
  * `lnurl-pay` / `lnurl-withdraw` request (`tag=login` endpoints report as unsupported). Network
- * failures throw `PaymentError("network")` — remote error bodies never enter the message.
+ * failures throw `PaymentError("network")` — remote error bodies never enter the message. A caller
+ * abort rejects with the signal's reason.
  */
 export async function resolvePayment(
   input: string,
@@ -21,10 +23,21 @@ export async function resolvePayment(
   if (parsed.kind !== "lnurl") {
     return parsed;
   }
+  const { signal } = options;
+  signal?.throwIfAborted();
+  const fetch: typeof globalThis.fetch =
+    signal === undefined
+      ? options.fetch
+      : async (input, init) =>
+          options.fetch(input, {
+            ...init,
+            signal: init?.signal ? AbortSignal.any([init.signal, signal]) : signal,
+          });
   let resolved;
   try {
-    resolved = await resolveLnurl(parsed.url, { fetch: options.fetch });
+    resolved = await resolveLnurl(parsed.url, { fetch });
   } catch {
+    signal?.throwIfAborted();
     throw new PaymentError("network", "lnurl: resolution failed");
   }
   if (resolved.tag === "payRequest") {

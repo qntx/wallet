@@ -14,6 +14,7 @@ import { parsePayment } from "../src/payments/parse.ts";
 import type { PaymentOption, PaymentParse } from "../src/payments/parse.ts";
 import { preparePay, withdrawLnurl } from "../src/payments/pay.ts";
 import type { PayContext, PayParams } from "../src/payments/pay.ts";
+import { resolvePayment } from "../src/payments/resolve.ts";
 import type { SparkController } from "../src/spark/controller.ts";
 import { SparkControllerError } from "../src/spark/errors.ts";
 import { sparkTransferId } from "../src/spark/keys.ts";
@@ -412,6 +413,80 @@ const WITHDRAW_REQUEST: LnurlWithdrawRequest = {
 };
 
 const CTX_ID = "req-test";
+
+describe("resolvePayment", () => {
+  const input = "lnurlp://service.io/api";
+  const body = {
+    tag: "payRequest",
+    callback: "https://service.io/invoice",
+    minSendable: 1000,
+    maxSendable: 100_000,
+    metadata: '[["text/plain","desc"]]',
+  };
+  const resolveOptions = { ...REGTEST, fetch: globalThis.fetch };
+
+  it("resolves an lnurl endpoint without a caller signal", async () => {
+    const fetch = (async () => {
+      await Promise.resolve();
+      return Response.json(body);
+    }) as typeof globalThis.fetch;
+    const resolved = await resolvePayment(input, { ...resolveOptions, fetch });
+    expect(resolved).toMatchObject({
+      kind: "request",
+      request: { options: [{ kind: "lnurl-pay" }] },
+    });
+  });
+
+  it("rejects with the abort reason before fetching when the signal is already aborted", async () => {
+    const reason = new Error("cancelled");
+    let calls = 0;
+    const fetch = (async () => {
+      calls += 1;
+      await Promise.resolve();
+      return Response.json(body);
+    }) as typeof globalThis.fetch;
+    await expect(
+      resolvePayment(input, { ...resolveOptions, fetch, signal: AbortSignal.abort(reason) }),
+    ).rejects.toBe(reason);
+    expect(calls).toBe(0);
+  });
+
+  it("rejects with the abort reason when the caller aborts mid-fetch", async () => {
+    const controller = new AbortController();
+    const reason = new Error("cancelled");
+    let fired = false;
+    const fetch = (async (_input: unknown, init?: RequestInit) => {
+      const signal = init?.signal;
+      // oxlint-disable-next-line vitest/no-conditional-in-test -- the mock asserts the combined signal exists.
+      if (signal === undefined || signal === null) {
+        throw new Error("missing signal");
+      }
+      return new Promise<Response>((_resolve, reject) => {
+        const abort = () => {
+          fired = true;
+          expect(signal.reason).toBe(reason);
+          reject(reason);
+        };
+        signal.addEventListener("abort", abort, { once: true });
+        queueMicrotask(() => controller.abort(reason));
+      });
+    }) as typeof globalThis.fetch;
+    await expect(
+      resolvePayment(input, { ...resolveOptions, fetch, signal: controller.signal }),
+    ).rejects.toBe(reason);
+    expect(fired).toBe(true);
+  });
+
+  it("maps a network failure without a caller signal to PaymentError network", async () => {
+    const fetch = (async () => {
+      await Promise.resolve();
+      throw new Error("offline");
+    }) as typeof globalThis.fetch;
+    await expect(resolvePayment(input, { ...resolveOptions, fetch })).rejects.toMatchObject({
+      category: "network",
+    });
+  });
+});
 
 describe("payments.pay", () => {
   function context(opts: { readonly exitFeeSats?: number } = {}) {

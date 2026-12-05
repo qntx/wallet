@@ -648,7 +648,7 @@ describe("engine solana-sign send", () => {
     });
     expect(engine.requests.getState().requests[request.id]?.stage).toBe("invalidated");
     expect(solanaCalls).not.toContain("sendTransaction");
-    engine.unsubscribe();
+    await engine.destroy();
     await wallet.destroy();
   });
 });

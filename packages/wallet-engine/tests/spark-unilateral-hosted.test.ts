@@ -130,7 +130,7 @@ describe.skipIf(!HOSTED)("hosted spark unilateral exit recovery", () => {
       } finally {
         await bestEffort("return spark", async () => returnSpark(wallet, ref, funderIdentity));
         console.log("esplora traffic:", esploraTraffic());
-        await bestEffort("engine unsubscribe", () => engine.unsubscribe());
+        await bestEffort("engine destroy", async () => engine.destroy());
         await bestEffort("funder close", () => funder.close());
         await bestEffort("wallet destroy", async () => wallet.destroy());
       }

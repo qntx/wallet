@@ -511,7 +511,7 @@ describe.runIf(RUN)("spark unilateral exit local regtest e2e", () => {
         expect(bump.step).toBe("bump");
         expect(bump.txid).not.toBe(leafBroadcast.txid);
 
-        engine.unsubscribe();
+        await engine.destroy();
         engine2 = createEngine(wallet, backing, base, packages);
         engine = engine2;
         const restarted = await until(
@@ -682,9 +682,9 @@ describe.runIf(RUN)("spark unilateral exit local regtest e2e", () => {
           elapsedMs: Date.now() - started,
         });
       } finally {
-        engine?.unsubscribe();
+        await engine?.destroy();
         if (engine2 !== undefined && engine2 !== engine) {
-          engine2.unsubscribe();
+          await engine2.destroy();
         }
         removeContainer(NAME);
       }

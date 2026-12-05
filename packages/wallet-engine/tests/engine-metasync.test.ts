@@ -118,7 +118,7 @@ describe("WalletEngine meta sync start", () => {
 
       await wallet.vault.lock();
     } finally {
-      engine.unsubscribe();
+      await engine.destroy();
       await wallet.destroy();
     }
   }, 60_000);

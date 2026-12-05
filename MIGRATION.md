@@ -4516,3 +4516,75 @@ with the applet of item 3.
    same tap and requires STATUS = BLANK before the record forgets the card. A card that still
    holds a wallet ends the operation with `card-fault` and the record is unchanged; the tap lasts
    about 0.5 s longer.
+
+## 60. Aborting payment resolution
+
+For a host upgrading from 0.16.0 to the next release:
+
+1. **`engine.payments.resolve` can be cancelled.** Pass `{ signal }` as its second argument when
+   the user closes the payment sheet or another input supersedes the resolution. An already
+   aborted signal rejects before any network fetch, and an abort while the LNURL fetch is in flight
+   rejects with the signal's reason rather than `PaymentError("network")`. The LNURL endpoint's own
+   30-second bound still applies when no caller signal is passed.
+
+```ts
+import type { PaymentParse, WalletEngine } from "@qntx/wallet-engine";
+
+export const resolvePayment = async (
+  engine: WalletEngine,
+  input: string,
+  showPayment: (resolved: PaymentParse) => void,
+  showResolutionError: (error: unknown) => void,
+): Promise<void> => {
+  const controller = new AbortController();
+  try {
+    const resolved = await engine.payments.resolve(input, { signal: controller.signal });
+    showPayment(resolved);
+  } catch (error) {
+    if (!controller.signal.aborted) {
+      showResolutionError(error);
+    }
+  }
+};
+```
+
+## 61. Engine shutdown is `destroy`
+
+For a host upgrading from 0.16.0 to the next release:
+
+1. **Replace the synchronous unsubscribe with the asynchronous final shutdown.** `engine.destroy()`
+   detaches the wallet listener, waits for any start already in flight, closes the session store
+   and stops the phishing-list refresh. It is idempotent — every call returns the same promise —
+   and final: later lock, unlock or snapshot changes never start the engine again, while the wallet
+   itself may remain unlocked. Controller reads answer as they do on lock; there are no per-method
+   destroyed errors to handle.
+
+```ts
+import type { WalletEngine } from "@qntx/wallet-engine";
+
+export const destroyEngine = async (engine: WalletEngine): Promise<void> => {
+  // before: engine.unsubscribe();
+  await engine.destroy();
+};
+```
+
+## 62. Engine start state
+
+For a host upgrading from 0.16.0 to the next release:
+
+1. **`engine.status` reports when the engine is usable.** The read-only store starts at
+   `stopped`, moves through `starting` on unlock and reaches `started` only after the whole
+   controller start sequence has succeeded. `history` and `addressBook` are usable once it is
+   `started`; a failed start and every lock end `stopped`, and a destroyed engine never leaves
+   `stopped`. Subscribe instead of inferring readiness from the wallet's vault state:
+
+```ts
+import type { WalletEngine } from "@qntx/wallet-engine";
+
+export const watchEngineStatus = (engine: WalletEngine, showWalletData: () => void): (() => void) =>
+  engine.status.subscribe(({ status }) => {
+    if (status === "started") {
+      showWalletData();
+    }
+  });
+```

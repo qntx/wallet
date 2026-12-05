@@ -247,7 +247,7 @@ describe("bitcoin provider over a real kernel", () => {
       });
       expect(firstAddress(account)).toBe(BIP84_FIRST);
     } finally {
-      r.engine.unsubscribe();
+      await r.engine.destroy();
       await r.wallet.destroy();
     }
   });
@@ -281,7 +281,7 @@ describe("bitcoin provider over a real kernel", () => {
       const log = await signLogOf(r, 2);
       expect(log.map((e) => e.summary)).toStrictEqual(["bitcoin message", "bitcoin message"]);
     } finally {
-      r.engine.unsubscribe();
+      await r.engine.destroy();
       await r.wallet.destroy();
     }
   });
@@ -301,7 +301,7 @@ describe("bitcoin provider over a real kernel", () => {
       expect(payment?.address).not.toBe(BIP84_FIRST);
       expect(ordinals?.address).toMatch(/^bc1p/);
     } finally {
-      r.engine.unsubscribe();
+      await r.engine.destroy();
       await r.wallet.destroy();
     }
   });
@@ -324,7 +324,7 @@ describe("bitcoin provider over a real kernel", () => {
       ).rejects.toMatchObject({ code: 4100 });
       expect(Object.keys(r.engine.requests.getState().requests)).toHaveLength(0);
     } finally {
-      r.engine.unsubscribe();
+      await r.engine.destroy();
       await r.wallet.destroy();
     }
   });
@@ -439,7 +439,7 @@ describe("bitcoin dApp PSBTs over a real kernel", () => {
       );
       expect(Transaction.fromPSBT(signed).getInput(0).sighashType).toBe(0x83);
     } finally {
-      r.engine.unsubscribe();
+      await r.engine.destroy();
       await r.wallet.destroy();
     }
   });
@@ -472,7 +472,7 @@ describe("bitcoin dApp PSBTs over a real kernel", () => {
       const log = await signLogOf(r, 1);
       expect(log[0]?.summary).toBe("bitcoin psbt 1");
     } finally {
-      r.engine.unsubscribe();
+      await r.engine.destroy();
       await r.wallet.destroy();
     }
   });
@@ -512,7 +512,7 @@ describe("bitcoin dApp PSBTs over a real kernel", () => {
       await until(() => true);
       expect(request?.method).toBe("bitcoin-sign");
     } finally {
-      r.engine.unsubscribe();
+      await r.engine.destroy();
       await r.wallet.destroy();
     }
   });
@@ -571,7 +571,7 @@ describe("bitcoin dApp PSBTs over a real kernel", () => {
       expect(r.engine.requests.getState().requests[String(request?.id)]?.stage).toBe("submitted");
     } finally {
       resetBroadcastMock();
-      r.engine.unsubscribe();
+      await r.engine.destroy();
       await r.wallet.destroy();
     }
   });
@@ -628,7 +628,7 @@ describe("bitcoin dApp PSBTs over a real kernel", () => {
       await batch(2);
     } finally {
       resetBroadcastMock();
-      r.engine.unsubscribe();
+      await r.engine.destroy();
       await r.wallet.destroy();
     }
   });
@@ -687,7 +687,7 @@ describe("bitcoin dApp PSBTs over a real kernel", () => {
       expect(submitted.map((tx) => tx.hash)).toStrictEqual([txid0]);
     } finally {
       resetBroadcastMock();
-      r.engine.unsubscribe();
+      await r.engine.destroy();
       await r.wallet.destroy();
     }
   });
@@ -719,7 +719,7 @@ describe("bitcoin dApp PSBTs over a real kernel", () => {
         verifyBitcoinPsbtSignatures(firstSigned(done), [0], xpubOf(account), "btc.bip84", MAINNET),
       ).toBe(true);
     } finally {
-      r.engine.unsubscribe();
+      await r.engine.destroy();
       await r.wallet.destroy();
     }
   });
@@ -772,7 +772,7 @@ describe("bitcoin dApp PSBTs over a real kernel", () => {
         refuse([{ psbt: plain, inputsToSign: [{ address: "bc1qother", signingIndexes: [0] }] }]),
       ).resolves.toMatchObject({ error: { code: 4100 } });
     } finally {
-      r.engine.unsubscribe();
+      await r.engine.destroy();
       await r.wallet.destroy();
     }
   });
@@ -790,7 +790,7 @@ describe("bitcoin dApp PSBTs over a real kernel", () => {
         { code: "bitcoin-unusual-output", level: "warning" },
       ]);
     } finally {
-      r.engine.unsubscribe();
+      await r.engine.destroy();
       await r.wallet.destroy();
     }
   });

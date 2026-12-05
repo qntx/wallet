@@ -5,6 +5,7 @@
  * so an unlock→lock flip can never overlap a still-opening store.
  */
 import { base58 } from "@scure/base";
+import { createStore } from "zustand/vanilla";
 
 import type { Event } from "@qntx/nostr";
 import type { LightningInvoice } from "@qntx/spark";
@@ -41,7 +42,7 @@ import { tokenAssetId } from "./gateway/contract/index.ts";
 import type { PushFamily } from "./gateway/contract/push.ts";
 import { MAX_JUPITER_FEE_BPS, MAX_ZEROX_FEE_BPS } from "./gateway/contract/quotes.ts";
 import { HistoryController } from "./history/controller.ts";
-import type { HostController } from "./host.ts";
+import type { HostController, ReadonlyStore } from "./host.ts";
 import { lidoPosition } from "./lido/index.ts";
 import type { LidoPosition } from "./lido/index.ts";
 import { MetaSyncController } from "./meta/controller.ts";
@@ -197,7 +198,13 @@ export type EngineOptions = {
 
 export type { DeepReadonly, HostController, ReadonlyStore } from "./host.ts";
 
+export type EngineStatus = {
+  readonly status: "stopped" | "starting" | "started";
+};
+
 export type WalletEngine = {
+  /** The engine's start state; `history` and `addressBook` are usable once it is `started`. */
+  readonly status: ReadonlyStore<EngineStatus>;
   readonly networks: HostController<
     NetworkController,
     | "endpoints"
@@ -415,7 +422,10 @@ export type WalletEngine = {
   };
   readonly payments: {
     readonly parse: (input: string) => PaymentParse;
-    readonly resolve: (input: string) => Promise<PaymentParse>;
+    readonly resolve: (
+      input: string,
+      options?: { readonly signal?: AbortSignal },
+    ) => Promise<PaymentParse>;
     /** Receives funds from an LNURL-withdraw service; needs no verification factor. */
     readonly withdrawLnurl: (
       params: WithdrawLnurlParams,
@@ -430,8 +440,11 @@ export type WalletEngine = {
       options: TransferOptions,
     ) => Promise<TransferPrefill>;
   };
-  /** Stops listening to the wallet and stops the phishing list refresh. */
-  readonly unsubscribe: () => void;
+  /**
+   * Stops the engine while the wallet may stay unlocked. Idempotent and final: the engine never
+   * starts again and its controllers answer as locked.
+   */
+  readonly destroy: () => Promise<void>;
 };
 
 const defaultSetTimer = (ms: number, fn: () => void): (() => void) => {
@@ -1167,8 +1180,17 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
   // always observes the snapshot left by a settled unlock (and vice versa).
   let chain: Promise<void> = Promise.resolve();
   let started = false;
+  let destroyed = false;
+  let destroyPromise: Promise<void> | undefined;
+  const status = createStore<EngineStatus>(() => ({ status: "stopped" }));
+  const setStatus = (next: EngineStatus["status"]): void => {
+    if (status.getState().status !== next) {
+      status.setState({ status: next });
+    }
+  };
 
   const stop = async (): Promise<void> => {
+    setStatus("stopped");
     started = false;
     connections.lock();
     requests.lock();
@@ -1194,15 +1216,20 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
   };
 
   const transition = async (): Promise<void> => {
+    if (destroyed) {
+      return;
+    }
     const unlocked = options.wallet.getSnapshot().vault.status === "unlocked";
     if (unlocked && !started) {
       started = true;
+      setStatus("starting");
       try {
         store = await options.openStore();
       } catch (error) {
         // No store, no clients — reset so the next status event retries cleanly.
         started = false;
         store = undefined;
+        setStatus("stopped");
         options.logger.warn("engine store failed to open", error);
         return;
       }
@@ -1236,6 +1263,7 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
         await notifications.init();
         await requests.init();
         await connections.init();
+        setStatus("started");
       } catch (error) {
         // A start that fails mid-sequence leaves the same state as a lock: torn down, store
         // closed, started false — so the next wallet status event retries the whole start.
@@ -1248,6 +1276,9 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
   };
 
   const snapshotListener = (): void => {
+    if (destroyed) {
+      return;
+    }
     // Every snapshot change while unlocked nudges the reconcile; the lock transition is
     // handled inside transition() and bumps the backup generation.
     if (options.wallet.getSnapshot().vault.status === "unlocked") {
@@ -1270,12 +1301,35 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
       }
     })();
   };
-  const unsubscribe = options.wallet.subscribe(() => {
+  const detachWallet = options.wallet.subscribe(() => {
     schedule();
     snapshotListener();
   });
+  // oxlint-disable-next-line typescript/promise-function-async -- every call returns the same memoized promise.
+  const destroy = (): Promise<void> => {
+    destroyPromise ??= (async () => {
+      destroyed = true;
+      detachWallet();
+      backup.lock();
+      const previous = chain;
+      chain = (async () => {
+        try {
+          await previous;
+          if (started) {
+            await stop();
+          }
+        } catch (error) {
+          options.logger.warn("engine destroy failed", error);
+        }
+      })();
+      await chain;
+      await phishing.destroy();
+    })();
+    return destroyPromise;
+  };
   schedule();
   return {
+    status,
     networks,
     assets,
     prices,
@@ -1392,12 +1446,13 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
           bitcoin: parseBitcoinNetwork(),
           now: options.now(),
         }),
-      resolve: async (input) =>
+      resolve: async (input, resolveOptions) =>
         resolvePayment(input, {
           ...(options.spark === undefined ? {} : { spark: options.spark.network }),
           bitcoin: parseBitcoinNetwork(),
           now: options.now(),
           fetch: options.fetch,
+          ...(resolveOptions?.signal === undefined ? {} : { signal: resolveOptions.signal }),
         }),
       withdrawLnurl: async (params) => {
         if (controller === undefined) {
@@ -1493,9 +1548,6 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
       },
     },
     phishing,
-    unsubscribe: () => {
-      unsubscribe();
-      void phishing.destroy();
-    },
+    destroy,
   };
 }
