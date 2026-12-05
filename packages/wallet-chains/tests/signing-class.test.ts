@@ -1,6 +1,6 @@
 import { SignTypedDataVersion, TypedDataUtils } from "@metamask/eth-sig-util";
 import type { MessageTypes, TypedMessage } from "@metamask/eth-sig-util";
-import { hexToBytes } from "@noble/hashes/utils.js";
+import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
 import { base58, base64 } from "@scure/base";
 import * as fc from "fast-check";
 import { encodeFunctionData, parseAbi, toFunctionSelector } from "viem";
@@ -1400,12 +1400,12 @@ describe("typed-data leaves agree with an independent EIP-712 hasher", () => {
   };
 
   const hash = (doc: Doc): string =>
-    Buffer.from(
+    bytesToHex(
       TypedDataUtils.eip712Hash(
         doc as unknown as TypedMessage<MessageTypes>,
         SignTypedDataVersion.V4,
       ),
-    ).toString("hex");
+    );
 
   const checkDifferential = (doc: Doc): void => {
     const intent = decodeEvm(typed(doc), SIGNER);

@@ -40,6 +40,7 @@ import {
   routerRedeemCall,
 } from "@polymarket/client";
 import {
+  bytesToHex,
   concat,
   encodeAbiParameters,
   encodeFunctionData,
@@ -226,7 +227,7 @@ const batchDoc = (calls: ReadonlyArray<Call>): Doc => ({
 const asMessage = (doc: Doc): TypedMessage<MessageTypes> => doc as TypedMessage<MessageTypes>;
 
 const digestOf = (doc: Doc): string => {
-  const digest = `0x${TypedDataUtils.eip712Hash(asMessage(doc), SignTypedDataVersion.V4).toString("hex")}`;
+  const digest = bytesToHex(TypedDataUtils.eip712Hash(asMessage(doc), SignTypedDataVersion.V4));
   const viemDigest = hashTypedData(doc);
   assert(viemDigest === digest, `viem and eth-sig-util disagree on ${doc.primaryType}`);
   return digest;

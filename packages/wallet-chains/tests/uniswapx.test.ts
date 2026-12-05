@@ -1,6 +1,6 @@
 import { SignTypedDataVersion, TypedDataUtils } from "@metamask/eth-sig-util";
 import type { MessageTypes, TypedMessage } from "@metamask/eth-sig-util";
-import { hashTypedData } from "viem";
+import { bytesToHex, hashTypedData } from "viem";
 import { describe, expect, it } from "vite-plus/test";
 
 import { EVM_NATIVE_ASSET } from "../src/evm/assets.ts";
@@ -287,12 +287,12 @@ describe("decodeEvm: UniswapX Permit2 witness orders", () => {
       }),
     ];
     for (const doc of docs) {
-      const reference = `0x${Buffer.from(
+      const reference = bytesToHex(
         TypedDataUtils.eip712Hash(
           doc as unknown as TypedMessage<MessageTypes>,
           SignTypedDataVersion.V4,
         ),
-      ).toString("hex")}`;
+      );
       const ours = hashTypedData({
         domain: {
           ...doc.domain,

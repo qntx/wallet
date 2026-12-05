@@ -34,6 +34,7 @@ import {
 } from "@polymarket/clob-client-v2";
 import type { UserOrderV2 } from "@polymarket/clob-client-v2";
 import {
+  bytesToHex,
   concat,
   createPublicClient,
   getAddress,
@@ -86,8 +87,7 @@ const hx = (value: unknown): `0x${string}` => value as `0x${string}`;
 const str = String;
 
 const digestOf = (doc: Doc): `0x${string}` => {
-  const digest =
-    `0x${TypedDataUtils.eip712Hash(asMessage(doc), SignTypedDataVersion.V4).toString("hex")}` as const;
+  const digest = bytesToHex(TypedDataUtils.eip712Hash(asMessage(doc), SignTypedDataVersion.V4));
   const viem = hashTypedData(doc);
   assert(viem === digest, `viem and eth-sig-util disagree on ${doc.primaryType}`);
   return digest;
@@ -354,12 +354,14 @@ const pushOrder = async (
     assert(innerSig === (await sign(doc)), "1271 blob inner signature mismatch");
     const orderStruct = doc.types["Order"];
     assert(orderStruct !== undefined, "Order type missing");
-    const computedContents = `0x${TypedDataUtils.hashStruct(
-      "Order",
-      message,
-      { Order: [...orderStruct] },
-      SignTypedDataVersion.V4,
-    ).toString("hex")}`;
+    const computedContents = bytesToHex(
+      TypedDataUtils.hashStruct(
+        "Order",
+        message,
+        { Order: [...orderStruct] },
+        SignTypedDataVersion.V4,
+      ),
+    );
     assert(computedContents === contentsHash, "1271 contentsHash mismatch");
     assert(len === ORDER_TYPE_STRING.length.toString(16).padStart(4, "0"), "1271 len suffix");
     assert(hexToString(typeString) === ORDER_TYPE_STRING, "1271 blob type string");
