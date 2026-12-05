@@ -6,6 +6,7 @@
 
 import { AccountStatus } from '@qntx/fiat24/core';
 import { AccountView } from '@qntx/fiat24/flows';
+import { AssetAmount } from '@qntx/wallet-chains';
 import { Bank } from '@qntx/fiat24/api';
 import { Banks } from '@qntx/fiat24/api';
 import { BitcoinAccountTemplate } from '@qntx/wallet-chains/bitcoin';
@@ -1229,6 +1230,9 @@ type PendingRequest = {
     readonly simulation?: SimulationOutcome;
     readonly riskScan?: RiskScanOutcome;
     readonly tronFee?: TronFeeQuote;
+    readonly solana?: {
+        readonly accountCreations: ReadonlyArray<SolanaAccountCreation>;
+    };
     readonly simulatedAt?: number;
     readonly createdAt: number;
     readonly expiresAt: number;
@@ -1323,6 +1327,9 @@ type PreparedRequest = {
     readonly risk?: ReadonlyArray<RiskFinding>;
     readonly broadcast?: BroadcastChannel_2;
     readonly tronFee?: TronFeeQuote;
+    readonly solana?: {
+        readonly accountCreations: ReadonlyArray<SolanaAccountCreation>;
+    };
     readonly changeAddress?: string;
     readonly simulation?: SimulationOutcome;
     readonly scan?: RiskScanSubject | "unsupported";
@@ -1628,6 +1635,15 @@ type SolanaAccount = {
     readonly walletId: string;
     readonly groupIndex: number;
     readonly address: string;
+};
+
+// @public
+type SolanaAccountCreation = {
+    readonly account: string;
+    readonly owner: string;
+    readonly mint?: string;
+    readonly program: string;
+    readonly rent: AssetAmount;
 };
 
 // @public
@@ -2244,6 +2260,7 @@ class TransactionController extends Controller<TransactionControllerState> {
     addressOf(account: AccountRef, network: string): Promise<string>;
     batchById(origin: string, id: string): BatchRecord | undefined;
     bindDappSolana(network: string, messages: ReadonlyArray<Uint8Array>): Promise<ReadonlyArray<RequestCheckCode>>;
+    dappSolanaAccountCreations(network: string, signer: string, messages: ReadonlyArray<Uint8Array>): Promise<ReadonlyArray<SolanaAccountCreation>>;
     delegationState(account: AccountRef, network: string): Promise<DelegationStatus>;
     // (undocumented)
     destroy(): Promise<void>;

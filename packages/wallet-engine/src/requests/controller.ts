@@ -29,6 +29,7 @@ import type { SparkAccountRef } from "@qntx/wallet/protocol";
 import type { AddressBookController } from "../addresses/controller.ts";
 import { normalizeAddress } from "../addresses/normalize.ts";
 import { unsignedSolanaWire } from "../chains/solana-wire.ts";
+import type { SolanaAccountCreation } from "../chains/solana.ts";
 import type { TronFeeQuote } from "../chains/tron.ts";
 import type { SignInFields } from "../connect/siws.ts";
 import { utf8Text } from "../connect/text.ts";
@@ -562,6 +563,11 @@ export type PendingRequest = {
   readonly riskScan?: RiskScanOutcome;
   /** The TRON fee quote a tron send built — bandwidth, activation and energy detail. */
   readonly tronFee?: TronFeeQuote;
+  /**
+   * The accounts a Solana transaction creates with the signer's lamports, with each rent — present
+   * only when the list is non-empty.
+   */
+  readonly solana?: { readonly accountCreations: ReadonlyArray<SolanaAccountCreation> };
   /** When `simulation` was produced (ms); one older than {@link RESIMULATE_AFTER_MS} re-runs. */
   readonly simulatedAt?: number;
   readonly createdAt: number;
@@ -735,6 +741,8 @@ type Built = {
   readonly scan?: RiskScanSubject | "unsupported";
   /** The TRON fee quote — set only by a tron send build. */
   readonly tronFee?: TronFeeQuote;
+  /** Solana account creations — set only by a solana build whose message creates accounts. */
+  readonly solana?: { readonly accountCreations: ReadonlyArray<SolanaAccountCreation> };
   /** Present when `simulation` can be re-run at approval. */
   readonly resimulation?: Resimulation;
   readonly run: Run;
@@ -1123,6 +1131,7 @@ export class RequestController extends Controller<RequestControllerState> {
         ? {}
         : { simulation: built.simulation, simulatedAt: createdAt }),
       ...(built.tronFee === undefined ? {} : { tronFee: built.tronFee }),
+      ...(built.solana === undefined ? {} : { solana: built.solana }),
       ...(built.broadcast === undefined ? {} : { broadcast: built.broadcast }),
       createdAt,
       expiresAt: createdAt + REQUEST_TTL_MS,
@@ -1683,6 +1692,7 @@ export class RequestController extends Controller<RequestControllerState> {
           : mergeRisk(mergeRisk(signInRisk, permitRisk), mergeRisk(recipientRisk, blindRisk)),
         run: { ...prepared, factor: "required" },
         ...(prepared.tronFee === undefined ? {} : { tronFee: prepared.tronFee }),
+        ...(prepared.solana === undefined ? {} : { solana: prepared.solana }),
       };
       return isTransaction
         ? withSimulation(built, prepared.intent, prepared.simulation, prepared.resimulate)
@@ -1708,6 +1718,14 @@ export class RequestController extends Controller<RequestControllerState> {
       const binding =
         input.request.kind === "transactions"
           ? await this.options.transactions.bindDappSolana(input.network, txs)
+          : [];
+      const accountCreations =
+        input.request.kind === "transactions"
+          ? await this.options.transactions.dappSolanaAccountCreations(
+              input.network,
+              input.account.address,
+              txs,
+            )
           : [];
       const [only] = txs;
       const intents = txs.map((tx) => solanaIntent(input.account, input.network, tx));
@@ -1770,6 +1788,7 @@ export class RequestController extends Controller<RequestControllerState> {
           release: () => undefined,
         },
         ...(scan === undefined ? {} : { scan }),
+        ...(accountCreations.length === 0 ? {} : { solana: { accountCreations } }),
       };
       if (only === undefined) {
         return built;
@@ -2012,6 +2031,7 @@ export class RequestController extends Controller<RequestControllerState> {
       ...(prepared.broadcast === undefined ? {} : { broadcast: prepared.broadcast }),
       ...(prepared.scan === undefined ? {} : { scan: prepared.scan }),
       ...(prepared.tronFee === undefined ? {} : { tronFee: prepared.tronFee }),
+      ...(prepared.solana === undefined ? {} : { solana: prepared.solana }),
     };
     return input.method === "send" || internal
       ? withSimulation(built, prepared.intent, prepared.simulation, prepared.resimulate)
@@ -2159,6 +2179,7 @@ export class RequestController extends Controller<RequestControllerState> {
           simulation: _simulation,
           simulatedAt: _simulatedAt,
           tronFee: _tronFee,
+          solana: _solana,
           riskScan: _riskScan,
           ...rest
         } = current;
@@ -2175,6 +2196,7 @@ export class RequestController extends Controller<RequestControllerState> {
             ? {}
             : { simulation: rebuilt.simulation, simulatedAt: now }),
           ...(rebuilt.tronFee === undefined ? {} : { tronFee: rebuilt.tronFee }),
+          ...(rebuilt.solana === undefined ? {} : { solana: rebuilt.solana }),
         });
         this.transition(id, "review");
         throw new AmountChangedError();

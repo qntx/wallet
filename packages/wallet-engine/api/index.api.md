@@ -4,6 +4,7 @@
 
 ```ts
 
+import { AssetAmount } from '@qntx/wallet-chains';
 import { BackupFactorInput } from '@qntx/wallet';
 import { BackupInfo } from '@qntx/wallet';
 import { BackupInspection } from '@qntx/wallet';
@@ -2427,6 +2428,9 @@ export type PendingRequest = {
     readonly simulation?: SimulationOutcome;
     readonly riskScan?: RiskScanOutcome;
     readonly tronFee?: TronFeeQuote;
+    readonly solana?: {
+        readonly accountCreations: ReadonlyArray<SolanaAccountCreation>;
+    };
     readonly simulatedAt?: number;
     readonly createdAt: number;
     readonly expiresAt: number;
@@ -2524,6 +2528,9 @@ type PreparedRequest = {
     readonly risk?: ReadonlyArray<RiskFinding>;
     readonly broadcast?: BroadcastChannel_2;
     readonly tronFee?: TronFeeQuote;
+    readonly solana?: {
+        readonly accountCreations: ReadonlyArray<SolanaAccountCreation>;
+    };
     readonly changeAddress?: string;
     readonly simulation?: SimulationOutcome;
     readonly scan?: RiskScanSubject | "unsupported";
@@ -3129,6 +3136,15 @@ export type SolanaAccount = {
     readonly walletId: string;
     readonly groupIndex: number;
     readonly address: string;
+};
+
+// @public
+export type SolanaAccountCreation = {
+    readonly account: string;
+    readonly owner: string;
+    readonly mint?: string;
+    readonly program: string;
+    readonly rent: AssetAmount;
 };
 
 // @public
@@ -3893,6 +3909,7 @@ export class TransactionController extends Controller<TransactionControllerState
     addressOf(account: AccountRef, network: string): Promise<string>;
     batchById(origin: string, id: string): BatchRecord | undefined;
     bindDappSolana(network: string, messages: ReadonlyArray<Uint8Array>): Promise<ReadonlyArray<RequestCheckCode>>;
+    dappSolanaAccountCreations(network: string, signer: string, messages: ReadonlyArray<Uint8Array>): Promise<ReadonlyArray<SolanaAccountCreation>>;
     delegationState(account: AccountRef, network: string): Promise<DelegationStatus>;
     // (undocumented)
     destroy(): Promise<void>;

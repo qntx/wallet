@@ -32,6 +32,10 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 - `@qntx/wallet-chains`: `NETWORK_EXPLORERS` maps each built-in network's CAIP-2 id to its block
   explorer URL templates (`tx`, `address`, `token` where the explorer has a token page), verified
   against the chains' official documentation. (MIGRATION §63)
+- `@qntx/wallet-engine`: a pending Solana request exposes `solana.accountCreations` — the
+  accounts the transaction creates with the signer's lamports (ATA creations it pays for and
+  System CreateAccounts from it), each with its owner, mint, program and the rent-exempt minimum
+  read at prepare, Token-2022 account extensions included. (MIGRATION §66)
 - `@qntx/wallet-chains` / `@qntx/wallet-engine`: a Solana `transferChecked` outflow whose
   destination token account the same signed message creates through the Associated Token Account
   program gains `owner` — the provable ATA owner. The confirm prompt names the owner as the

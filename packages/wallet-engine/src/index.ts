@@ -199,6 +199,7 @@ export type { BitcoinCustomFee, BitcoinFee, EvmCustomFee, EvmFee, FeeTier } from
 export type { SolanaFeeTier } from "./chains/solana.ts";
 export { TronThrottledError } from "./chains/tron.ts";
 export type { TronFeeQuote } from "./chains/tron.ts";
+export type { SolanaAccountCreation } from "./chains/solana.ts";
 export type { TronAccountView } from "./assets/tron.ts";
 export type { BitcoinPsbtInput, BitcoinSigHash, SolanaAccount } from "./requests/types.ts";
 export type { SignInFields } from "./connect/siws.ts";

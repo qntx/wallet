@@ -287,6 +287,7 @@ const rig = (over: {
     prepareEvmInternal: over.prepareEvmInternal ?? unwired("internal"),
     prepareSolanaSwap: over.prepareSolanaSwap ?? unwired("solana-swap"),
     bindDappSolana: async () => Promise.resolve([]),
+    dappSolanaAccountCreations: async () => Promise.resolve([]),
   } as unknown as TransactionController;
   const addressBook = new AddressBookController({
     openStore,

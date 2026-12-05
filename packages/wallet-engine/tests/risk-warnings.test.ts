@@ -362,6 +362,7 @@ const rig = (
   const transactions = {
     getState: () => ({ txs: {} }),
     bindDappSolana: async () => Promise.resolve([]),
+    dappSolanaAccountCreations: async () => Promise.resolve([]),
     prepareDapp: async () => Promise.resolve(build("dapp")),
     prepareEvmInternal: async (_input: unknown, requestId: string) =>
       Promise.resolve(build(requestId)),

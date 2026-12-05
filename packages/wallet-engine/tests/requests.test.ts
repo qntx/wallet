@@ -19,6 +19,7 @@ import { EVM_DELEGATOR, decodeEvm } from "@qntx/wallet-chains/evm";
 import { decodeTron } from "@qntx/wallet-chains/tron";
 import type { chains } from "@qntx/wallet/chains";
 
+import { SolanaChainAdapter } from "../src/chains/solana.ts";
 import { UNIVERSAL_RESOLVER } from "../src/names/ens.ts";
 import { NetworkController } from "../src/networks/controller.ts";
 import {
@@ -132,6 +133,11 @@ function fake(
     ) => Promise<PreparedRequest | PreparedMessage>;
     scan?: PreparedRequest["scan"];
     riskScan?: ConstructorParameters<typeof RequestController>[0]["riskScan"];
+    solanaCreations?: (
+      network: string,
+      signer: string,
+      messages: ReadonlyArray<Uint8Array>,
+    ) => Promise<ReadonlyArray<unknown>>;
   } = {},
 ) {
   const events: string[] = [];
@@ -143,6 +149,7 @@ function fake(
   const transactions = {
     getState: () => ({ txs }),
     bindDappSolana: async () => Promise.resolve([]),
+    dappSolanaAccountCreations: options.solanaCreations ?? (async () => Promise.resolve([])),
     prepareDappTron: async (
       ref: AccountRef,
       request: SignRequest,
@@ -1524,6 +1531,99 @@ describe("solana-sign fee checks", () => {
   it("an ordinary priority fee raises no fee-exceeds-amount", async () => {
     const pending = await prepareFeeTx(1000n);
     expect(pending.checks).not.toContain("fee-exceeds-amount");
+  });
+});
+
+describe("solana-sign account creations", () => {
+  const SOL_WALLET = "8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR";
+  const SOL_ATA = "CktRuQ2mttgRGkXJtyksdKHjUdc2C4TgDzyB98oEzy8";
+  const SOL_MINT = "GgBaCs3NCBuZN12kCJgAW63ydqohFkHEdfdEXBPzLHq";
+
+  /** A legacy message whose only instruction is an ATA create-idempotent the payer funds. */
+  const ataCreateTx = (): Uint8Array => {
+    const accountMeta = (key: string, role: AccountRole) => ({ address: address(key), role });
+    const message = appendTransactionMessageInstruction(
+      {
+        programAddress: address("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"),
+        accounts: [
+          accountMeta(SOL_PAYER, AccountRole.WRITABLE_SIGNER),
+          accountMeta(SOL_ATA, AccountRole.WRITABLE),
+          accountMeta(SOL_WALLET, AccountRole.READONLY),
+          accountMeta(SOL_MINT, AccountRole.READONLY),
+          accountMeta("11111111111111111111111111111111", AccountRole.READONLY),
+          accountMeta("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", AccountRole.READONLY),
+        ],
+        data: new Uint8Array([1]),
+      },
+      setTransactionMessageLifetimeUsingBlockhash(
+        {
+          blockhash: address("11111111111111111111111111111111"),
+          lastValidBlockHeight: 1000n,
+        } as never,
+        setTransactionMessageFeePayer(
+          address(SOL_PAYER),
+          createTransactionMessage({ version: "legacy" }),
+        ),
+      ),
+    );
+    return new Uint8Array(getTransactionEncoder().encode(compileTransaction(message)));
+  };
+
+  const creationsRpc = {
+    call: async (method: string, params: unknown[]): Promise<unknown> => {
+      await Promise.resolve();
+      if (method === "getMultipleAccounts") {
+        return { value: (params[0] as string[]).map(() => null) };
+      }
+      if (method === "getMinimumBalanceForRentExemption") {
+        return 2039280;
+      }
+      throw new Error(`unmocked ${method}`);
+    },
+  } as never;
+
+  const realCreations = async (
+    network: string,
+    signer: string,
+    messages: ReadonlyArray<Uint8Array>,
+  ): Promise<ReadonlyArray<unknown>> => {
+    const adapter = new SolanaChainAdapter();
+    const out = await Promise.all(
+      messages.map(async (message) =>
+        adapter.accountCreations(creationsRpc, network, signer, message),
+      ),
+    );
+    return out.flat();
+  };
+
+  const prepareTx = async (transactions: ReadonlyArray<Uint8Array>) => {
+    const f = fake({ solanaCreations: realCreations });
+    await f.controller.init();
+    return f.controller.prepare({
+      method: "solana-sign",
+      origin: { kind: "browser", origin: "https://dapp.example" },
+      account: { walletId: "w", groupIndex: 0, address: SOL_PAYER },
+      network: SOL_NET,
+      request: { kind: "transactions", transactions, send: false },
+    });
+  };
+
+  it("a message creating a missing ATA the signer pays for lists the creation", async () => {
+    const pending = await prepareTx([ataCreateTx()]);
+    expect(pending.solana?.accountCreations).toStrictEqual([
+      {
+        account: SOL_ATA,
+        owner: SOL_WALLET,
+        mint: SOL_MINT,
+        program: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+        rent: { asset: "lamports", amount: "2039280", decimals: 9, symbol: "SOL" },
+      },
+    ]);
+  });
+
+  it("a message without creations carries no solana field", async () => {
+    const pending = await prepareTx([solTransferTx(1000n)]);
+    expect(pending.solana).toBeUndefined();
   });
 });
 

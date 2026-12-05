@@ -462,6 +462,12 @@ carries `tronFee`, a `TronFeeQuote` with the expected and maximum burn, the band
 calls, the activation charge for a first send to an absent account, and warnings
 (`recipient-not-activated`, `token-recipient-empty`).
 
+A Solana request whose message creates accounts the signer funds — an associated token account
+creation or a System CreateAccount it pays for — carries `solana.accountCreations`: each created
+account, its owner (the ATA's wallet, or the program a CreateAccount assigns), the mint for token
+accounts, the owning program and the rent-exempt minimum the creation costs, read at prepare;
+creations of accounts that already exist on chain are not listed.
+
 A built TRON request is fresh for 20 seconds before its `expiration`: approve with less left — or
 after the reference block left the solidified chain — and the route rebuilds the same contract on
 a fresh head before signing, never signing stale bytes; a rebuild whose fee bound grows is refused
