@@ -589,12 +589,21 @@ const decodeTransaction = (
     if (call.kind === "token-transfer-checked") {
       otherTransfer = true;
       const token = lookupSolanaToken(table, request.network, call.mint ?? "");
+      /* The checked decimals byte is the mint's own decimals, so the Token programs reject a
+         mismatch on chain — a byte differing from the table is a crafted request. */
+      if (token !== undefined && call.decimals !== undefined && token.decimals !== call.decimals) {
+        throw new ChainError(
+          "invalid-request",
+          "transferChecked decimals differ from the listed token",
+        );
+      }
       outflows.push({
         to: call.to ?? "",
         amount: {
           asset: call.mint ?? "",
           amount: (call.amount ?? 0n).toString(10),
-          ...(token === undefined ? {} : { symbol: token.symbol, decimals: token.decimals }),
+          ...(call.decimals === undefined ? {} : { decimals: call.decimals }),
+          ...(token === undefined ? {} : { symbol: token.symbol }),
         },
         verified: token !== undefined,
       });

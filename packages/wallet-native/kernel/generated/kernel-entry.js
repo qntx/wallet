@@ -35090,15 +35090,13 @@ zoo`.split("\n"));
 				var _call$mint2, _call$to, _call$mint3, _call$amount2;
 				otherTransfer = true;
 				const token = lookupSolanaToken(table, request.network, (_call$mint2 = call.mint) !== null && _call$mint2 !== void 0 ? _call$mint2 : "");
+				if (token !== void 0 && call.decimals !== void 0 && token.decimals !== call.decimals) throw new ChainError("invalid-request", "transferChecked decimals differ from the listed token");
 				outflows.push({
 					to: (_call$to = call.to) !== null && _call$to !== void 0 ? _call$to : "",
-					amount: _objectSpread2({
+					amount: _objectSpread2(_objectSpread2({
 						asset: (_call$mint3 = call.mint) !== null && _call$mint3 !== void 0 ? _call$mint3 : "",
 						amount: ((_call$amount2 = call.amount) !== null && _call$amount2 !== void 0 ? _call$amount2 : 0n).toString(10)
-					}, token === void 0 ? {} : {
-						symbol: token.symbol,
-						decimals: token.decimals
-					}),
+					}, call.decimals === void 0 ? {} : { decimals: call.decimals }), token === void 0 ? {} : { symbol: token.symbol }),
 					verified: token !== void 0
 				});
 			}

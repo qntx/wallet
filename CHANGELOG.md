@@ -39,6 +39,12 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ### Changed
 
+- `@qntx/wallet-chains` / `@qntx/wallet-engine`: an unlisted SPL mint's `transferChecked` outflow
+  and its simulated balance change now carry the mint's decimals (the instruction's checked byte
+  at decode time, the mint account's own byte in simulation), so 1.5 of a 6-decimal token renders
+  `1.5 <mint>` instead of raw base units; `verified` stays false and `symbol` stays table-only. A
+  `transferChecked` whose decimals byte differs from the listed token is refused with
+  `invalid-request`. (MIGRATION §64)
 - `@qntx/wallet-native`: the kernel manifest gains `bundled`, the name -> version of every
   third-party package whose code is in `kernel-entry.js`, derived from rolldown's module graph;
   generation fails on a package bundled in two versions. Dependabot no longer proposes

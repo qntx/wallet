@@ -77,6 +77,11 @@ export const SOLANA_MAX_PROCESSING_AGE = 150n;
 const MAX_MESSAGE_BYTES = 1232;
 const ADDRESS_BYTES = 32;
 const TOKEN_ACCOUNT_MIN_BYTES = 72;
+const MINT_BYTES = 82;
+const MINT_DECIMALS_OFFSET = 44;
+const MINT_INITIALIZED_OFFSET = 45;
+const MINT_ACCOUNT_TYPE_OFFSET = 165;
+const MINT_ACCOUNT_TYPE = 1;
 const TOKEN_ACCOUNT_OWNER_OFFSET = 32;
 const TOKEN_ACCOUNT_AMOUNT_OFFSET = 64;
 
@@ -113,6 +118,37 @@ const accountList = (value: unknown, what: string): ReadonlyArray<RawAccount | u
 
 const u64Decoder = getU64Decoder();
 const readU64 = (data: Uint8Array, offset: number): bigint => u64Decoder.decode(data, offset);
+
+/**
+ * Mint accounts among the watched pre/post accounts: owner the Token or Token-2022 program and
+ * either the classic 82-byte layout or, for Token-2022, the extension region tagging the Mint
+ * account type; `is_initialized` set. Decimals sit at byte 44 of either layout.
+ */
+const mintDecimalsAt = (
+  watch: ReadonlyArray<string>,
+  post: ReadonlyArray<RawAccount | undefined>,
+  pre: ReadonlyArray<RawAccount | undefined>,
+): Map<string, number> => {
+  const decimals = new Map<string, number>();
+  for (const [index, key] of watch.entries()) {
+    const account = post[index] ?? pre[index];
+    if (
+      account === undefined ||
+      (account.owner !== PROGRAM_IDS.token && account.owner !== PROGRAM_IDS.token2022) ||
+      !(
+        account.data.length === MINT_BYTES ||
+        (account.owner === PROGRAM_IDS.token2022 &&
+          account.data.length > MINT_ACCOUNT_TYPE_OFFSET &&
+          account.data[MINT_ACCOUNT_TYPE_OFFSET] === MINT_ACCOUNT_TYPE)
+      ) ||
+      account.data[MINT_INITIALIZED_OFFSET] !== 1
+    ) {
+      continue;
+    }
+    decimals.set(key, account.data[MINT_DECIMALS_OFFSET] ?? 0);
+  }
+  return decimals;
+};
 
 /** Token and Token-2022 accounts owned by `owner`: balance per mint. */
 const tokenBalances = (
@@ -783,6 +819,7 @@ export class SolanaChainAdapter {
         changes.push({ asset: SOLANA_NATIVE_ASSET, amount: delta.toString(10), verified: true });
       }
     }
+    const readMintDecimals = mintDecimalsAt(watch, post, pre);
     const was = tokenBalances(watch, pre, owner);
     const now = tokenBalances(watch, post, owner);
     for (const mint of new Set([...was.keys(), ...now.keys()])) {
@@ -791,11 +828,12 @@ export class SolanaChainAdapter {
         continue;
       }
       const known = solanaTokenTable[network]?.[mint];
+      const mintDecimals = known === undefined ? readMintDecimals.get(mint) : undefined;
       changes.push({
         asset: mint,
         amount: delta.toString(10),
         ...(known === undefined
-          ? { verified: false }
+          ? { ...(mintDecimals === undefined ? {} : { decimals: mintDecimals }), verified: false }
           : { decimals: known.decimals, symbol: known.symbol, verified: true }),
       });
     }

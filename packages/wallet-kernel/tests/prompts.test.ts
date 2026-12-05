@@ -792,6 +792,61 @@ describe("chain prompts via the real decoders", () => {
     ]);
   };
 
+  const solTransferChecked = (): { message: Uint8Array; mint: string; dest: string } => {
+    const payer = new Uint8Array(32).fill(0x11);
+    const source = new Uint8Array(32).fill(0x42);
+    const mint = new Uint8Array(32).fill(0x44);
+    const destination = new Uint8Array(32).fill(0x45);
+    const tokenProgram = base58.decode("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
+    const data = new Uint8Array(10);
+    data[0] = 12;
+    new DataView(data.buffer).setBigUint64(1, 1_500_000n, true);
+    data[9] = 6;
+    const message = new Uint8Array([
+      1,
+      0,
+      2,
+      5,
+      ...payer,
+      ...source,
+      ...destination,
+      ...mint,
+      ...tokenProgram,
+      ...new Uint8Array(32).fill(0x33),
+      1,
+      4,
+      4,
+      1,
+      3,
+      2,
+      0,
+      10,
+      ...data,
+    ]);
+    return {
+      message,
+      mint: base58.encode(mint),
+      dest: base58.encode(destination),
+    };
+  };
+
+  it("an unlisted transferChecked mint renders decimal units, not raw base units", () => {
+    const { message, mint, dest } = solTransferChecked();
+    const req = normalizeSolana(
+      {
+        kind: "solana.transaction",
+        network: "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
+        account: { kind: "hd", walletId: "w", groupIndex: 0, template: "solana.bip44-change" },
+        message,
+      },
+      SOL_PAYER,
+    ) as never;
+    const intent = decodeSolana(req, SOL_PAYER);
+    const text = chainPrompt("en", intent).description;
+    expect(text).toContain(`Send 1.5 ${mint} to ${dest}`);
+    expect(text).not.toContain("base units");
+  });
+
   it("a Solana transfer shows SOL amounts and the max fee", () => {
     const req = normalizeSolana(
       {

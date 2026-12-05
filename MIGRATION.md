@@ -4604,3 +4604,20 @@ import { NETWORK_EXPLORERS } from "@qntx/wallet-chains";
 export const explorerTxUrl = (network: string, txHash: string): string | undefined =>
   NETWORK_EXPLORERS[network]?.tx.replace("{id}", txHash);
 ```
+
+## 64. Unverified amounts may carry decimals
+
+For a host upgrading from 0.16.0 to the next release:
+
+1. **Read `verified`, not `decimals === undefined`, to tell a reviewed token apart.** Solana
+   `transferChecked` outflows now carry the instruction's checked decimals byte for every mint,
+   and a simulated Solana balance change of an unlisted mint carries the decimals read from its
+   mint account — both without a symbol and with `verified: false`. A host that treated the
+   presence of `decimals` as proof of a listed token must switch to the `verified` flag; rendering
+   itself needs no change, since a decimal amount without a symbol already shows `<units> <asset>`:
+
+```ts
+import type { AssetFlow } from "@qntx/wallet-chains";
+
+export const isListedToken = (flow: AssetFlow): boolean => flow.verified;
+```
