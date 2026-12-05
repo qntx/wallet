@@ -87,7 +87,7 @@
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "0.18.5",
-    "@metamask/eth-sig-util": "9.0.0",
+    "@metamask/eth-sig-util": "10.0.1",
     "@qntx/tsconfig": "1.0.1",
     "@scure/bip39": "2.4.0",
     "@solana-program/compute-budget": "0.20.0",
