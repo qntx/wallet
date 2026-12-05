@@ -446,6 +446,57 @@ const solanaRpcOf = () => ({
       : Promise.reject(new Error(`unmocked ${method}`)),
 });
 
+const SOL_RECIPIENT = "8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR";
+const SOL_LOOKALIKE = `8qbH${"9".repeat(36)}VfeR`;
+
+/** A Solana RPC answering one owner's transfer in which the payer is the lookalike. */
+const SOLANA_POISON_ANSWERS: Readonly<Record<string, unknown>> = {
+  getTokenAccountsByOwner: { value: [] },
+  getSignaturesForAddress: [{ signature: "solsig", slot: 1, blockTime: 1700000000, err: null }],
+  getTransaction: {
+    slot: 1,
+    blockTime: 1700000000,
+    meta: {
+      err: null,
+      fee: 5000,
+      preBalances: [1_000_000, 0],
+      postBalances: [995_000, 100],
+      preTokenBalances: [],
+      postTokenBalances: [],
+      innerInstructions: [],
+    },
+    transaction: {
+      message: {
+        accountKeys: [
+          { pubkey: SOL_LOOKALIKE },
+          { pubkey: "SolOwner111111111111111111111111111111111" },
+        ],
+        instructions: [
+          {
+            program: "system",
+            programId: "11111111111111111111111111111111",
+            parsed: {
+              type: "transfer",
+              info: {
+                source: SOL_LOOKALIKE,
+                destination: "SolOwner111111111111111111111111111111111",
+                lamports: 100,
+              },
+            },
+          },
+        ],
+      },
+    },
+  },
+};
+
+const solanaPoisonRpcOf = () => ({
+  call: async (method: string): Promise<unknown> =>
+    method in SOLANA_POISON_ANSWERS
+      ? Promise.resolve(SOLANA_POISON_ANSWERS[method])
+      : Promise.reject(new Error(`unmocked ${method}`)),
+});
+
 describe("HistoryController", () => {
   it("loads the first page, sorted, verified state from the chain", async () => {
     const { controller } = make({ page: CHAIN_PAGE });
@@ -918,6 +969,49 @@ describe("HistoryController", () => {
     expect(getTxs()).toStrictEqual(txsBefore);
     expect(getBook()).toStrictEqual(bookBefore);
     controller.lock();
+  });
+
+  it("solana: a tracked outflow's owner anchors the lookalike check, not its token account", async () => {
+    const trackedSol = (outflow: Record<string, unknown>) => ({
+      id: "sol-tx",
+      family: "solana",
+      network: SOL_NET,
+      account: GROUP.walletId,
+      hash: "solhash",
+      state: "confirmed",
+      intent: { outflows: [outflow], warnings: [] },
+      submittedAt: 0,
+    });
+    const amount = { asset: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", amount: "5" };
+    const ata = "CktRuQ2mttgRGkXJtyksdKHjUdc2C4TgDzyB98oEzy8";
+
+    const ownerBearing = make({
+      solana: true,
+      solanaRpc: solanaPoisonRpcOf(),
+      txs: { "sol-tx": trackedSol({ to: ata, owner: SOL_RECIPIENT, amount, verified: false }) },
+    });
+    await ownerBearing.controller.init();
+    await ownerBearing.controller.load(GROUP);
+    const entry = ownerBearing.controller
+      .getState()
+      .groups["w:0"]?.entries.find((e) => e.family === "solana");
+    expect(entry?.counterparties).toContain(SOL_LOOKALIKE);
+    expect(entry?.flags).toContain("lookalike-counterparty");
+    ownerBearing.controller.lock();
+
+    // Control: the same flow without the owner proof references only the token account — no flag.
+    const bare = make({
+      solana: true,
+      solanaRpc: solanaPoisonRpcOf(),
+      txs: { "sol-tx": trackedSol({ to: ata, amount, verified: false }) },
+    });
+    await bare.controller.init();
+    await bare.controller.load(GROUP);
+    const bareEntry = bare.controller
+      .getState()
+      .groups["w:0"]?.entries.find((e) => e.family === "solana");
+    expect(bareEntry?.flags).not.toContain("lookalike-counterparty");
+    bare.controller.lock();
   });
 
   it("flags a lookalike of an unconfirmed group's address — unconfirmed own stays a reference", async () => {

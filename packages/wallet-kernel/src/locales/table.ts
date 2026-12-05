@@ -147,6 +147,7 @@ export type ChainText = {
   readonly safeRefund: (receiver: string | undefined, amount: string, price: string) => string;
   readonly send: (amount: string, to: string) => string;
   readonly sendTokenAccount: (amount: string, tokenAccount: string, to: string) => string;
+  readonly sendToOwner: (amount: string, owner: string, tokenAccount: string) => string;
   readonly sendOwnUnusual: (amount: string, to: string, path: string) => string;
   readonly burn: (amount: string) => string;
   readonly burnTokenAccount: (amount: string, account: string) => string;

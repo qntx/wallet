@@ -357,6 +357,8 @@ const solanaWorld = (accounts: Map<string, Uint8Array>) => {
         const keys = (body.params?.[0] as string[] | undefined) ?? [];
         return reply({ value: keys.map((key) => rawAccount(key)) });
       }
+      case "getMinimumBalanceForRentExemption":
+        return reply(2039280);
       case "getLatestBlockhash":
         return reply({
           value: { blockhash: "11111111111111111111111111111111", lastValidBlockHeight: 100_000 },

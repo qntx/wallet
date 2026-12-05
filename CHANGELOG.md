@@ -40,6 +40,19 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ### Added
 
+- `@qntx/wallet-chains`: `NETWORK_EXPLORERS` maps each built-in network's CAIP-2 id to its block
+  explorer URL templates (`tx`, `address`, `token` where the explorer has a token page), verified
+  against the chains' official documentation. (MIGRATION §67)
+- `@qntx/wallet-engine`: a pending Solana request exposes `solana.accountCreations` — the
+  accounts the transaction creates with the signer's lamports (ATA creations it pays for and
+  System CreateAccounts from it), each with its owner, mint, program and the rent-exempt minimum
+  read at prepare, Token-2022 account extensions included. (MIGRATION §70)
+- `@qntx/wallet-chains` / `@qntx/wallet-engine`: a Solana `transferChecked` outflow whose
+  destination token account the same signed message creates through the Associated Token Account
+  program gains `owner` — the provable ATA owner. The confirm prompt names the owner as the
+  recipient (`Send <amount> to <owner> (token account <to>)`), and recipient risk
+  (first-recipient, address-poisoning, known addresses, history counterparties) runs on the
+  owner. (MIGRATION §69)
 - `@qntx/wallet-engine`: `engine.status` exposes the start state (`stopped`, `starting`,
   `started`); `history` and `addressBook` are usable once it is `started`. (MIGRATION §62)
 - `@qntx/wallet-engine`: `payments.resolve` accepts an optional `AbortSignal`; aborting rejects
@@ -58,6 +71,12 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ### Changed
 
+- `@qntx/wallet-chains` / `@qntx/wallet-engine`: an unlisted SPL mint's `transferChecked` outflow
+  and its simulated balance change now carry the mint's decimals (the instruction's checked byte
+  at decode time, the mint account's own byte in simulation), so 1.5 of a 6-decimal token renders
+  `1.5 <mint>` instead of raw base units; `verified` stays false and `symbol` stays table-only. A
+  `transferChecked` whose decimals byte differs from the listed token is refused with
+  `invalid-request`. (MIGRATION §68)
 - `@qntx/wallet-native`: the kernel manifest gains `bundled`, the name -> version of every
   third-party package whose code is in `kernel-entry.js`, derived from rolldown's module graph;
   generation fails on a package bundled in two versions. Dependabot no longer proposes

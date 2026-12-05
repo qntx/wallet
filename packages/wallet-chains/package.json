@@ -58,6 +58,10 @@
       "types": "./dist/networks.d.mts",
       "default": "./dist/networks.mjs"
     },
+    "./explorers": {
+      "types": "./dist/explorers.d.mts",
+      "default": "./dist/explorers.mjs"
+    },
     "./package.json": "./package.json"
   },
   "publishConfig": {

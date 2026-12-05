@@ -103,6 +103,7 @@ export type AssetFlow = {
     } | {
         readonly payee: string;
     };
+    readonly owner?: string;
     readonly ownPath?: string;
     readonly name?: string;
 };
@@ -444,6 +445,17 @@ export type MessageTextHazard = "digest-length" | "hidden-characters" | "encoded
 
 // @public
 export const messageTextHazard: (text: string) => MessageTextHazard | undefined;
+
+// @public
+export const NETWORK_EXPLORERS: Readonly<Record<string, NetworkExplorer>>;
+
+// @public
+export type NetworkExplorer = {
+    readonly name: string;
+    readonly tx: string;
+    readonly address: string;
+    readonly token?: string;
+};
 
 // @public
 export type OffchainOrder = {

@@ -11,6 +11,7 @@ import { decodeEvm, normalizeEvm } from "@qntx/wallet-chains/evm";
 import { decodeTron, normalizeTron } from "@qntx/wallet-chains/tron";
 
 import { BITCOIN_TEMPLATES } from "../chains/bitcoin-scan.ts";
+import type { SolanaAccountCreation } from "../chains/solana.ts";
 import { Controller } from "../controller.ts";
 import { sendMemoBytes } from "../errors.ts";
 import { withNamedRecipient } from "../names/recipient.ts";
@@ -48,6 +49,7 @@ import { accountAddressOf, awaitingFinality, newId } from "./route.ts";
 import { prepareSolanaRevoke } from "./solana-revoke.ts";
 import {
   bindDappSolana,
+  dappSolanaAccountCreations,
   pollSolana,
   prepareSolana,
   prepareSolanaNftSend,
@@ -872,6 +874,21 @@ export class TransactionController extends Controller<TransactionControllerState
       throw new Error("transactions require an unlocked vault");
     }
     return bindDappSolana(this.routeCtx(), network, messages);
+  }
+
+  /**
+   * Internal entry for the dApp `solana-sign` path: the flattened account creations of every
+   * message, for display at prepare.
+   */
+  async dappSolanaAccountCreations(
+    network: string,
+    signer: string,
+    messages: ReadonlyArray<Uint8Array>,
+  ): Promise<ReadonlyArray<SolanaAccountCreation>> {
+    if (this.locked) {
+      throw new Error("transactions require an unlocked vault");
+    }
+    return dappSolanaAccountCreations(this.routeCtx(), network, signer, messages);
   }
 
   /**

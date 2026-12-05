@@ -8,7 +8,10 @@ export type AssetChange = {
   readonly amount: string;
   readonly decimals?: number;
   readonly symbol?: string;
-  /** True only when `decimals` and `symbol` come from the built-in token table. */
+  /**
+   * True only when `decimals` and `symbol` come from the built-in token table. An unlisted mint may
+   * still carry `decimals` read from its mint account — without a symbol it stays false.
+   */
   readonly verified: boolean;
 };
 

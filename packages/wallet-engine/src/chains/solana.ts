@@ -44,12 +44,15 @@ import {
   createTransactionMessage,
   getAddressDecoder,
   getCompiledTransactionMessageEncoder,
+  getU32Decoder,
   getU64Decoder,
   setTransactionMessageFeePayer,
   setTransactionMessageLifetimeUsingBlockhash,
 } from "@solana/kit";
 import type { Instruction } from "@solana/kit";
 
+import type { AssetAmount } from "@qntx/wallet-chains";
+import { networkMeta } from "@qntx/wallet-chains/networks";
 import {
   PROGRAM_IDS,
   SOLANA_NATIVE_ASSET,
@@ -77,6 +80,11 @@ export const SOLANA_MAX_PROCESSING_AGE = 150n;
 const MAX_MESSAGE_BYTES = 1232;
 const ADDRESS_BYTES = 32;
 const TOKEN_ACCOUNT_MIN_BYTES = 72;
+const MINT_BYTES = 82;
+const MINT_DECIMALS_OFFSET = 44;
+const MINT_INITIALIZED_OFFSET = 45;
+const MINT_ACCOUNT_TYPE_OFFSET = 165;
+const MINT_ACCOUNT_TYPE = 1;
 const TOKEN_ACCOUNT_OWNER_OFFSET = 32;
 const TOKEN_ACCOUNT_AMOUNT_OFFSET = 64;
 
@@ -113,6 +121,97 @@ const accountList = (value: unknown, what: string): ReadonlyArray<RawAccount | u
 
 const u64Decoder = getU64Decoder();
 const readU64 = (data: Uint8Array, offset: number): bigint => u64Decoder.decode(data, offset);
+const u32Decoder = getU32Decoder();
+const readU32 = (data: Uint8Array, offset: number): number => u32Decoder.decode(data, offset);
+
+/**
+ * An account a Solana transaction creates with the signer's lamports — host-side display data read
+ * at prepare.
+ */
+export type SolanaAccountCreation = {
+  /** The created account. */
+  readonly account: string;
+  /**
+   * Who controls it: the wallet an associated token account belongs to; for a System CreateAccount,
+   * the program it is assigned to.
+   */
+  readonly owner: string;
+  /** The mint of a created token account. */
+  readonly mint?: string;
+  /**
+   * The program that owns the new account: Token or Token-2022 for an ATA, the CreateAccount
+   * `owner` argument otherwise.
+   */
+  readonly program: string;
+  /** The rent-exempt minimum for the account's size (`getMinimumBalanceForRentExemption`). */
+  readonly rent: AssetAmount;
+};
+
+/* spl-token-2022 ExtensionType::get_required_init_account_extensions — the token-account
+   extension each mint extension forces onto every account of the mint, with its init length.
+   Mint extension ids not in the map require nothing on the account. */
+const MINT_REQUIRED_ACCOUNT_EXTENSIONS: Readonly<Record<number, number>> = {
+  1: 8, // TransferFeeConfig → TransferFeeAmount
+  9: 0, // NonTransferable → NonTransferableAccount
+  14: 1, // TransferHook → TransferHookAccount
+  16: 64, // ConfidentialTransferFeeConfig → ConfidentialTransferFeeAmount
+  26: 0, // Pausable → PausableAccount
+};
+
+/** The token-account space a Token-2022 ATA of `mintData` needs, or undefined when unreadable. */
+const token2022AtaSpace = (mintData: Uint8Array): number | undefined => {
+  // 165 base + 1 account-type byte + the 4-byte ImmutableOwner TLV the ATA program always adds.
+  let space = 170;
+  if (mintData.length <= 166 || mintData[165] !== 1) {
+    return space;
+  }
+  const view = new DataView(mintData.buffer, mintData.byteOffset);
+  let cursor = 166;
+  while (cursor + 4 <= mintData.length) {
+    const type = view.getUint16(cursor, true);
+    const length = view.getUint16(cursor + 2, true);
+    if (type === 0) {
+      break;
+    }
+    const required = MINT_REQUIRED_ACCOUNT_EXTENSIONS[type];
+    if (required !== undefined) {
+      space += 4 + required;
+    }
+    cursor += 4 + length;
+  }
+  return space;
+};
+
+/**
+ * Mint accounts among the watched pre/post accounts: owner the Token or Token-2022 program and
+ * either the classic 82-byte layout or, for Token-2022, the extension region tagging the Mint
+ * account type; `is_initialized` set. Decimals sit at byte 44 of either layout.
+ */
+const mintDecimalsAt = (
+  watch: ReadonlyArray<string>,
+  post: ReadonlyArray<RawAccount | undefined>,
+  pre: ReadonlyArray<RawAccount | undefined>,
+): Map<string, number> => {
+  const decimals = new Map<string, number>();
+  for (const [index, key] of watch.entries()) {
+    const account = post[index] ?? pre[index];
+    if (
+      account === undefined ||
+      (account.owner !== PROGRAM_IDS.token && account.owner !== PROGRAM_IDS.token2022) ||
+      !(
+        account.data.length === MINT_BYTES ||
+        (account.owner === PROGRAM_IDS.token2022 &&
+          account.data.length > MINT_ACCOUNT_TYPE_OFFSET &&
+          account.data[MINT_ACCOUNT_TYPE_OFFSET] === MINT_ACCOUNT_TYPE)
+      ) ||
+      account.data[MINT_INITIALIZED_OFFSET] !== 1
+    ) {
+      continue;
+    }
+    decimals.set(key, account.data[MINT_DECIMALS_OFFSET] ?? 0);
+  }
+  return decimals;
+};
 
 /** Token and Token-2022 accounts owned by `owner`: balance per mint. */
 const tokenBalances = (
@@ -614,13 +713,154 @@ export class SolanaChainAdapter {
     });
   }
 
-  /** Rent-exempt minimum balance for a zero-data account. */
-  async rentExemptMinimum(rpc: SolanaRpc): Promise<bigint> {
-    const result = await this.rpc(rpc, "getMinimumBalanceForRentExemption", [0]);
+  /** Rent-exempt minimum balance for an account of `space` data bytes. */
+  async rentExemptMinimum(rpc: SolanaRpc, space = 0): Promise<bigint> {
+    const result = await this.rpc(rpc, "getMinimumBalanceForRentExemption", [space]);
     if (typeof result !== "number" || !Number.isSafeInteger(result) || result < 0) {
       throw new TypeError("getMinimumBalanceForRentExemption: malformed value");
     }
     return BigInt(result);
+  }
+
+  /**
+   * The accounts `message` creates with the signer's lamports — ATA creates the signer pays and
+   * System CreateAccounts from it — with each rent-exempt minimum, for display at prepare. Static
+   * accounts only: an instruction whose evidence resolves into a lookup table is skipped (this is
+   * display data, never a reason to resolve tables here), and a creation whose account already
+   * exists on chain is dropped — no rent is paid for it.
+   */
+  async accountCreations(
+    rpc: SolanaRpc,
+    network: string,
+    signer: string,
+    message: Uint8Array,
+  ): Promise<ReadonlyArray<SolanaAccountCreation>> {
+    const parsed = parseCompiledMessage(message);
+    const staticAt = (index: number | undefined): string | undefined =>
+      index === undefined ? undefined : parsed.staticAccounts[index];
+    type Candidate = {
+      readonly account: string;
+      readonly owner: string;
+      readonly program: string;
+      readonly mint?: string;
+      readonly space?: number;
+    };
+    const candidates: Candidate[] = [];
+    for (const ix of parsed.instructions) {
+      const program = staticAt(ix.programAddressIndex);
+      if (program === PROGRAM_IDS.associatedToken) {
+        const { data } = ix;
+        if (
+          !(data.length === 0 || (data.length === 1 && (data[0] === 0 || data[0] === 1))) ||
+          ix.accountIndices.length < 6
+        ) {
+          continue;
+        }
+        const [payer, ata, wallet, mint, , tokenProgram] = [0, 1, 2, 3, 4, 5].map((i) =>
+          staticAt(ix.accountIndices[i]),
+        );
+        if (
+          payer !== signer ||
+          ata === undefined ||
+          wallet === undefined ||
+          mint === undefined ||
+          (tokenProgram !== PROGRAM_IDS.token && tokenProgram !== PROGRAM_IDS.token2022)
+        ) {
+          continue;
+        }
+        candidates.push({ account: ata, owner: wallet, mint, program: tokenProgram });
+      } else if (program === PROGRAM_IDS.system) {
+        const { data } = ix;
+        if (data.length !== 52 || readU32(data, 0) !== 0 || ix.accountIndices.length !== 2) {
+          continue;
+        }
+        const [from, created] = [staticAt(ix.accountIndices[0]), staticAt(ix.accountIndices[1])];
+        if (from !== signer || created === undefined) {
+          continue;
+        }
+        const owner = addressDecoder.decode(data.slice(20, 52));
+        candidates.push({
+          account: created,
+          owner,
+          program: owner,
+          space: Number(readU64(data, 12)),
+        });
+      }
+    }
+    const seen = new Set<string>();
+    const deduped = candidates.filter((candidate) => {
+      if (seen.has(candidate.account)) {
+        return false;
+      }
+      seen.add(candidate.account);
+      return true;
+    });
+    if (deduped.length === 0) {
+      return [];
+    }
+    const t22mints = [
+      ...new Set(
+        deduped
+          .filter((c) => c.program === PROGRAM_IDS.token2022)
+          .map((c) => c.mint)
+          .filter((mint): mint is string => mint !== undefined),
+      ),
+    ];
+    const keys = [...deduped.map((c) => c.account), ...t22mints];
+    const result = obj(
+      await this.rpc(rpc, "getMultipleAccounts", [
+        keys,
+        { encoding: "base64", commitment: "confirmed" },
+      ]),
+    );
+    const accounts = accountList(result?.["value"], "getMultipleAccounts");
+    const mintAccount = new Map(
+      t22mints.map((mint, i) => [mint, accounts[deduped.length + i]] as const),
+    );
+    const spaced: Array<Candidate & { readonly space: number }> = [];
+    for (const [index, candidate] of deduped.entries()) {
+      if (accounts[index] !== undefined) {
+        continue;
+      }
+      if (candidate.space !== undefined) {
+        spaced.push({ ...candidate, space: candidate.space });
+      } else if (candidate.program === PROGRAM_IDS.token) {
+        spaced.push({ ...candidate, space: 165 });
+      } else {
+        const mint = candidate.mint === undefined ? undefined : mintAccount.get(candidate.mint);
+        if (mint === undefined || mint.owner !== PROGRAM_IDS.token2022) {
+          continue;
+        }
+        const space = token2022AtaSpace(mint.data);
+        if (space === undefined) {
+          continue;
+        }
+        spaced.push({ ...candidate, space });
+      }
+    }
+    const spaces = [...new Set(spaced.map((c) => c.space))];
+    const rents = new Map(
+      await Promise.all(
+        spaces.map(async (space) => [space, await this.rentExemptMinimum(rpc, space)] as const),
+      ),
+    );
+    const symbol = networkMeta(network)?.symbol;
+    const creations: SolanaAccountCreation[] = [];
+    for (const candidate of spaced) {
+      creations.push({
+        account: candidate.account,
+        owner: candidate.owner,
+        ...(candidate.mint === undefined ? {} : { mint: candidate.mint }),
+        program: candidate.program,
+        rent: {
+          asset: SOLANA_NATIVE_ASSET,
+          amount: (rents.get(candidate.space) ?? 0n).toString(10),
+          decimals: 9,
+          ...(symbol === undefined ? {} : { symbol }),
+        },
+      });
+    }
+    return creations;
   }
 
   /** Whether `account` exists on chain at confirmed. */
@@ -783,6 +1023,7 @@ export class SolanaChainAdapter {
         changes.push({ asset: SOLANA_NATIVE_ASSET, amount: delta.toString(10), verified: true });
       }
     }
+    const readMintDecimals = mintDecimalsAt(watch, post, pre);
     const was = tokenBalances(watch, pre, owner);
     const now = tokenBalances(watch, post, owner);
     for (const mint of new Set([...was.keys(), ...now.keys()])) {
@@ -791,11 +1032,12 @@ export class SolanaChainAdapter {
         continue;
       }
       const known = solanaTokenTable[network]?.[mint];
+      const mintDecimals = known === undefined ? readMintDecimals.get(mint) : undefined;
       changes.push({
         asset: mint,
         amount: delta.toString(10),
         ...(known === undefined
-          ? { verified: false }
+          ? { ...(mintDecimals === undefined ? {} : { decimals: mintDecimals }), verified: false }
           : { decimals: known.decimals, symbol: known.symbol, verified: true }),
       });
     }

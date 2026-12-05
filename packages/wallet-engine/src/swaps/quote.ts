@@ -262,7 +262,11 @@ export const fetchJupiterQuote = async (
       accountIndices: wireAccounts.map((_, i) => i),
       data: base64.decode(body.swap.data),
     },
-    { at: (i) => wireAccounts[i]?.address, fromTable: new Set<string>() },
+    {
+      at: (i) => wireAccounts[i]?.address,
+      staticAt: (i) => wireAccounts[i]?.address,
+      fromTable: new Set<string>(),
+    },
   );
   if (decoded === undefined) {
     throw new ChainError("invalid-request", "the quote's swap instruction is not recognised");

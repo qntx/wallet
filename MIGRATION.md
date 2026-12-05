@@ -3,9 +3,9 @@
 This guide covers every change a host of `@qntx/wallet`, `@qntx/wallet-engine`,
 `@qntx/wallet-native` and `@qntx/wallet-worker` has to act on between the 0.13.0 and 0.16.0
 releases: §1–§35 cover 0.13.0 → 0.14.0, §36–§37 cover 0.14.0 → 0.14.1, §38–§42 cover
-0.14.1 → 0.15.0, §43–§58 cover 0.15.0 → 0.16.0, and §59–§66 cover 0.16.0 → the next release. A
-0.16.0 host acts on §59–§66 only, a 0.15.0 host on §43–§66, a 0.14.1 host on §38–§66, a 0.14.0 host
-on §36–§66, and a 0.13.0 host on every section.
+0.14.1 → 0.15.0, §43–§58 cover 0.15.0 → 0.16.0, and §59–§70 cover 0.16.0 → the next release. A
+0.16.0 host acts on §59–§70 only, a 0.15.0 host on §43–§70, a 0.14.1 host on §38–§70, a 0.14.0 host
+on §36–§70, and a 0.13.0 host on every section.
 [CHANGELOG.md](CHANGELOG.md) lists every change; this file only lists what needs host work,
 grouped by task.
 
@@ -4761,4 +4761,77 @@ export const networkRows = (
     endpoints: engine.networks.endpoints(network),
   }));
 };
+```
+
+## 67. Block explorer URL templates
+
+For a host upgrading from 0.16.0 to the next release:
+
+1. **`NETWORK_EXPLORERS` links transactions and addresses to a block explorer.** The record is
+   keyed by the CAIP-2 id of every built-in network with an official or canonical explorer
+   (testnets included; Bitcoin Regtest has none); each template is an https URL with exactly one
+   `{id}` placeholder, and `token` is present only where the explorer has a token page:
+
+```ts
+import { NETWORK_EXPLORERS } from "@qntx/wallet-chains";
+
+export const explorerTxUrl = (network: string, txHash: string): string | undefined =>
+  NETWORK_EXPLORERS[network]?.tx.replace("{id}", txHash);
+```
+
+## 68. Unverified amounts may carry decimals
+
+For a host upgrading from 0.16.0 to the next release:
+
+1. **Read `verified`, not `decimals === undefined`, to tell a reviewed token apart.** Solana
+   `transferChecked` outflows now carry the instruction's checked decimals byte for every mint,
+   and a simulated Solana balance change of an unlisted mint carries the decimals read from its
+   mint account — both without a symbol and with `verified: false`. A host that treated the
+   presence of `decimals` as proof of a listed token must switch to the `verified` flag; rendering
+   itself needs no change, since a decimal amount without a symbol already shows `<units> <asset>`:
+
+```ts
+import type { AssetFlow } from "@qntx/wallet-chains";
+
+export const isListedToken = (flow: AssetFlow): boolean => flow.verified;
+```
+
+## 69. Solana transferChecked outflows may name the ATA owner
+
+For a host upgrading from 0.16.0 to the next release:
+
+1. **Show `owner` as the recipient when an outflow carries it.** A Solana `transferChecked`
+   whose destination token account the same signed message creates through the Associated Token
+   Account program is provably that owner's ATA — the program enforces the derivation — so the
+   outflow's `owner` is the recipient a user means; `to` stays the token account. An existing
+   ATA gives no in-message proof and the field is absent; recipient risk in the engine already
+   runs on `owner ?? to`:
+
+```ts
+import type { AssetFlow } from "@qntx/wallet-chains";
+
+export const recipientOf = (flow: AssetFlow): { recipient: string; tokenAccount?: string } =>
+  flow.owner === undefined
+    ? { recipient: flow.to }
+    : { recipient: flow.owner, tokenAccount: flow.to };
+```
+
+## 70. Solana account creations and their rent
+
+For a host upgrading from 0.16.0 to the next release:
+
+1. **A pending Solana request may carry `solana.accountCreations`.** Each entry is an account the
+   transaction creates with the signer's lamports — an associated token account the signer pays
+   for or a System CreateAccount from it — with its owner, mint, owning program and the
+   rent-exempt minimum as a `lamports` amount. The field is absent when the message creates
+   nothing (or every created account already exists on chain); hosts may surface the rent as a
+   cost line of the review:
+
+```ts
+import type { PendingRequest } from "@qntx/wallet-engine";
+
+export const rentLines = (request: PendingRequest): ReadonlyArray<string> =>
+  (request.solana?.accountCreations ?? []).map(
+    (creation) => `${creation.rent.amount} lamports → ${creation.account}`,
+  );
 ```

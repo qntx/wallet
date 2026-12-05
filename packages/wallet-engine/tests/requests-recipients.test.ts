@@ -287,6 +287,7 @@ const rig = (over: {
     prepareEvmInternal: over.prepareEvmInternal ?? unwired("internal"),
     prepareSolanaSwap: over.prepareSolanaSwap ?? unwired("solana-swap"),
     bindDappSolana: async () => Promise.resolve([]),
+    dappSolanaAccountCreations: async () => Promise.resolve([]),
   } as unknown as TransactionController;
   const addressBook = new AddressBookController({
     openStore,
@@ -955,6 +956,7 @@ const FLOW_SLOTS = {
   burn: "none",
   tokenAccount: "none",
   fiat24: "recipient",
+  owner: "recipient",
   name: "none",
   ownPath: "none",
 } satisfies Record<keyof AssetFlow, Slot>;
@@ -1366,6 +1368,19 @@ const FLOW_FIXTURES: Record<RecipientSlots<typeof FLOW_SLOTS>, SlotFixture> = {
     }),
     poisoning: false,
   },
+  owner: {
+    build: (to) => ({
+      ...baseIntent("solana", SOLANA_NET),
+      outflows: [
+        {
+          to: "8qbHataTokenAccount1111111111111111111111",
+          owner: to,
+          amount: AMT,
+          verified: false,
+        },
+      ],
+    }),
+  },
 };
 
 const ALL_FIXTURES: ReadonlyArray<readonly [string, Record<string, SlotFixture>]> = [
@@ -1438,6 +1453,59 @@ describe("every recipient slot is assessed", () => {
         "tron-stake",
       ].toSorted(),
     );
+  });
+
+  it("an owner-bearing solana outflow's recipient is the owner, not the token account", () => {
+    const intent = {
+      ...baseIntent("solana", SOLANA_NET),
+      outflows: [
+        { to: `${SOL_DEST.slice(0, 4)}ataataata`, owner: SOL_DEST, amount: AMT, verified: false },
+      ],
+    } as DisplayIntent;
+    expect(intentRecipients(intent)).toStrictEqual([SOL_DEST]);
+  });
+
+  it("a known owner exempts the flow even though the token account is unknown", () => {
+    const intent = {
+      ...baseIntent("solana", SOLANA_NET),
+      outflows: [
+        { to: `${SOL_DEST.slice(0, 4)}ataataata`, owner: SOL_DEST, amount: AMT, verified: false },
+      ],
+    } as DisplayIntent;
+    expect(
+      assessIntentRecipients(intent, "BMh1ooYnTSykUnfmfYFjH4SzT1wYVHWymbJnpWSqpAb4", [SOL_DEST]),
+    ).toStrictEqual([]);
+  });
+
+  it("an unknown owner is a first recipient; a lookalike owner is poisoning", () => {
+    const flow = {
+      to: `${SOL_DEST.slice(0, 4)}ataataata`,
+      owner: SOL_DEST,
+      amount: AMT,
+      verified: false,
+    };
+    const intent = { ...baseIntent("solana", SOLANA_NET), outflows: [flow] } as DisplayIntent;
+    const self = "BMh1ooYnTSykUnfmfYFjH4SzT1wYH3SzT1wYVHWymbJnpWSqpAb4";
+    expect(assessIntentRecipients(intent, self, []).map((f) => f.code)).toStrictEqual([
+      "first-recipient",
+    ]);
+    // SOL_KNOWN is a lookalike of SOL_DEST (same first/last four characters).
+    expect(assessIntentRecipients(intent, self, [SOL_KNOWN]).map((f) => f.code)).toStrictEqual([
+      "address-poisoning",
+      "first-recipient",
+    ]);
+  });
+
+  it("knownAddresses takes the owner of a tracked owner-bearing flow", async () => {
+    const { knownAddresses } = await import("../src/requests/risk.ts");
+    const intent = {
+      ...baseIntent("solana", SOLANA_NET),
+      outflows: [
+        { to: `${SOL_DEST.slice(0, 4)}ataataata`, owner: SOL_DEST, amount: AMT, verified: false },
+      ],
+    } as DisplayIntent;
+    const txs = [{ family: "solana", state: "confirmed", intent }];
+    expect(knownAddresses([], txs, "solana")).toStrictEqual([SOL_DEST]);
   });
 
   it("a fiat24 flow's recipient is the account it names, not the token contract", () => {

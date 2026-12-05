@@ -82,6 +82,7 @@ type AssetFlow = {
     } | {
         readonly payee: string;
     };
+    readonly owner?: string;
     readonly ownPath?: string;
     readonly name?: string;
 };

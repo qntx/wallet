@@ -4974,11 +4974,11 @@
       "prompt": {
         "en": {
           "title": "Confirm transfer",
-          "description": "Network: Solana\nSend 1.5 USDC to 8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR\nMemo:\n· invoice 42\nMax fee 0.000005 SOL"
+          "description": "Network: Solana\nSend 1.5 USDC to 11111111111111111111111111111112 (token account 8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR)\nMemo:\n· invoice 42\nMax fee 0.000005 SOL"
         },
         "zh-Hans": {
           "title": "确认转账",
-          "description": "网络：Solana\n发送 1.5 USDC 到 8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR\n备注：\n· invoice 42\n最高手续费 0.000005 SOL"
+          "description": "网络：Solana\n发送 1.5 USDC 到 11111111111111111111111111111112（代币账户 8qbHbw2BbbTHBW1sbeqakYXVKRQM8Ne7pLK7m6CVfeR）\n备注：\n· invoice 42\n最高手续费 0.000005 SOL"
         }
       }
     },
