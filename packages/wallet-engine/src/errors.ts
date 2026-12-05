@@ -1,5 +1,5 @@
 import type { UnsupportedReason } from "@qntx/wallet";
-import { ChainError } from "@qntx/wallet-chains";
+import { ChainError, memoBytes } from "@qntx/wallet-chains";
 
 export type EngineErrorCode = "closed" | "invalid-input" | "unsupported";
 
@@ -23,25 +23,45 @@ export class EngineStoreError extends Error {
 export const errorMessage = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
-/** Why an NFT transfer preparation refused, surfaced for callers that branch on it. */
-export type NftRefusal =
+export type PrepareRefusal =
+  | "insufficient-funds"
+  | "insufficient-token-balance"
+  | "sender-not-activated"
+  | "self-send"
+  | "memo-invalid"
+  | "input-unknown"
+  | "input-frozen"
+  | "input-held"
+  | "no-fee-quote"
+  | "replacement-unfundable"
   | "not-nft"
   | "not-owned"
-  | "insufficient-balance"
   | "programmable"
   | "frozen"
   | "not-found";
 
-/** An NFT send refusal: `code` stays `invalid-request`, `reason` names which guard fired. */
-export class NftTransferError extends ChainError {
-  readonly reason: NftRefusal;
+/** A prepare refusal: `code` stays `invalid-request`, `reason` names which guard fired. */
+export class PrepareRefusedError extends ChainError {
+  readonly reason: PrepareRefusal;
 
-  constructor(reason: NftRefusal, message: string) {
+  constructor(reason: PrepareRefusal, message: string) {
     super("invalid-request", message);
-    this.name = "NftTransferError";
+    this.name = "PrepareRefusedError";
     this.reason = reason;
   }
 }
+
+/** A send memo's bytes; one the memo rules reject is refused as `memo-invalid`. */
+export const sendMemoBytes = (memo: string): Uint8Array => {
+  try {
+    return memoBytes(memo);
+  } catch (error) {
+    if (error instanceof ChainError && error.code === "invalid-request") {
+      throw new PrepareRefusedError("memo-invalid", error.message);
+    }
+    throw error;
+  }
+};
 
 /** Prepare-time refusal: this session has no gateway-advertised private channel for `network`. */
 export class PrivateBroadcastUnavailableError extends Error {

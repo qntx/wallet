@@ -1,3 +1,4 @@
+// oxlint-disable vitest/expect-expect -- asserts through expectPrepareRefusal
 // oxlint-disable vitest/no-conditional-in-test -- sign-request union narrowing and mock dispatch are inherently conditional
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { base58, base64 } from "@scure/base";
@@ -11,6 +12,7 @@ import type {
   TrackedTransaction,
 } from "../src/transactions/route.ts";
 import { prepareSolana } from "../src/transactions/solana.ts";
+import { expectPrepareRefusal } from "./prepare-refusal.ts";
 
 const NET = "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1";
 const GENESIS = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG";
@@ -190,17 +192,13 @@ describe("solana max sends", () => {
 
   it("refuses when the balance does not cover the fee", async () => {
     const w = world({ balance: 4000 });
-    await expect(prepareSolana(ctx(w), params())).rejects.toThrow(
-      "the balance does not cover the fee — nothing is left to send",
-    );
+    await expectPrepareRefusal(prepareSolana(ctx(w), params()), "insufficient-funds");
   });
 
   it("refuses a nonexistent recipient below the rent-exempt minimum", async () => {
     // balance − 5000 = 100_000 < RENT — the transfer would fail on rent.
     const w = world({ balance: 105_000, recipientExists: false });
-    await expect(prepareSolana(ctx(w), params())).rejects.toThrow(
-      "the recipient account does not exist and the maximum amount falls below its rent-exempt minimum",
-    );
+    await expectPrepareRefusal(prepareSolana(ctx(w), params()), "insufficient-funds");
   });
 
   it("a nonexistent recipient at or above the rent minimum is fine", async () => {
@@ -239,8 +237,9 @@ describe("solana max sends", () => {
 
   it("an SPL max with a zero balance is refused", async () => {
     const w = world({ tokenAmount: 0n });
-    await expect(prepareSolana(ctx(w), params({ token: MINT }))).rejects.toThrow(
-      "the token balance is zero — nothing to send",
+    await expectPrepareRefusal(
+      prepareSolana(ctx(w), params({ token: MINT })),
+      "insufficient-token-balance",
     );
   });
 

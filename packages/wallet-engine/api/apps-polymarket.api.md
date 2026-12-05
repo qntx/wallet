@@ -310,6 +310,21 @@ type BitcoinAccount = {
     readonly template: "btc.bip84" | "btc.bip86";
 };
 
+// @public
+type BitcoinBuildSummary = {
+    readonly feeRate: number;
+    readonly vsize: number;
+    readonly inputs: ReadonlyArray<{
+        readonly outpoint: string;
+        readonly value: number;
+        readonly own: boolean;
+    }>;
+    readonly change: ReadonlyArray<{
+        readonly address: string;
+        readonly value: number;
+    }>;
+};
+
 // @public (undocumented)
 type BitcoinCustomFee = {
     readonly satPerVbyte: number;
@@ -325,6 +340,15 @@ type BitcoinDisplay = {
 
 // @public (undocumented)
 type BitcoinFee = FeeTier | BitcoinCustomFee;
+
+// @public (undocumented)
+type BitcoinFeeRate = {
+    readonly tier: BitcoinFeeTier;
+    readonly satPerVbyte: number;
+};
+
+// @public (undocumented)
+type BitcoinFeeTier = "slow" | "normal" | "fast";
 
 // @public
 type BitcoinGroup = {
@@ -822,6 +846,8 @@ class NetworkController extends Controller<NetworkControllerState> {
     pinnedSolanaRpc(network: string): PinnedSolanaRpc;
     pinnedTronApi(network: string, until?: () => number): PinnedTronApi;
     privateRelay(network: string): PrivateRelay | undefined;
+    removeRpc(network: string, url: string): Promise<void>;
+    setEnabled(network: string, enabled: boolean): Promise<void>;
     solanaRpc(network: string): SolanaRpc;
     tronApi(network: string): TronApi;
 }
@@ -829,6 +855,7 @@ class NetworkController extends Controller<NetworkControllerState> {
 // @public (undocumented)
 type NetworkControllerState = {
     readonly customRpc: Record<string, ReadonlyArray<string>>;
+    readonly disabled: ReadonlyArray<string>;
 };
 
 // @public (undocumented)
@@ -968,6 +995,7 @@ type PendingRequest = {
     readonly simulation?: SimulationOutcome;
     readonly riskScan?: RiskScanOutcome;
     readonly tronFee?: TronFeeQuote;
+    readonly bitcoin?: BitcoinBuildSummary;
     readonly simulatedAt?: number;
     readonly createdAt: number;
     readonly expiresAt: number;
@@ -1841,6 +1869,7 @@ type PreparedRequest = {
     readonly risk?: ReadonlyArray<RiskFinding>;
     readonly broadcast?: BroadcastChannel_2;
     readonly tronFee?: TronFeeQuote;
+    readonly bitcoin?: BitcoinBuildSummary;
     readonly changeAddress?: string;
     readonly simulation?: SimulationOutcome;
     readonly scan?: RiskScanSubject | "unsupported";
@@ -2759,6 +2788,7 @@ class TransactionController extends Controller<TransactionControllerState> {
     addressOf(account: AccountRef, network: string): Promise<string>;
     batchById(origin: string, id: string): BatchRecord | undefined;
     bindDappSolana(network: string, messages: ReadonlyArray<Uint8Array>): Promise<ReadonlyArray<RequestCheckCode>>;
+    bitcoinFeeRates(network: string): Promise<ReadonlyArray<BitcoinFeeRate>>;
     delegationState(account: AccountRef, network: string): Promise<DelegationStatus>;
     // (undocumented)
     destroy(): Promise<void>;

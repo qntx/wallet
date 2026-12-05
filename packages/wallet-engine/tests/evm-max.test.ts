@@ -1,3 +1,4 @@
+// oxlint-disable vitest/expect-expect -- asserts through expectPrepareRefusal
 // oxlint-disable vitest/no-conditional-in-test -- sign-request union narrowing and mock dispatch are inherently conditional
 import { numberToHex, toFunctionSelector } from "viem";
 import { describe, expect, it } from "vite-plus/test";
@@ -10,6 +11,7 @@ import { chainPrompt } from "../../wallet-kernel/src/modules/chains/prompt.ts";
 import { NetworkController } from "../src/networks/controller.ts";
 import { createMemoryEngineStore } from "../src/store/memory.ts";
 import { TransactionController } from "../src/transactions/controller.ts";
+import { expectPrepareRefusal } from "./prepare-refusal.ts";
 import { fakeSignedEvm, idleNetworkDeps } from "./send-helpers.ts";
 
 const GATEWAY = "https://gateway.test";
@@ -280,9 +282,10 @@ describe("EVM max sends", () => {
     const w = world();
     w.primary.balance = 100n;
     const ctl = await w.boot();
-    await expect(
+    await expectPrepareRefusal(
       ctl.prepareSend(maxParams(ETHEREUM, { maxFeePerGas: 8n, maxPriorityFeePerGas: 2n }), "req-1"),
-    ).rejects.toThrow("the balance does not cover the fee — nothing left to send");
+      "insufficient-funds",
+    );
   });
 
   it("refuses when the balance exactly equals the fee — a zero amount is not a send", async () => {
@@ -290,9 +293,10 @@ describe("EVM max sends", () => {
     // gas 25 200 × maxFeePerGas 8 = 201 600 — the balance covers the fee and nothing else.
     w.primary.balance = 201_600n;
     const ctl = await w.boot();
-    await expect(
+    await expectPrepareRefusal(
       ctl.prepareSend(maxParams(ETHEREUM, { maxFeePerGas: 8n, maxPriorityFeePerGas: 2n }), "req-1"),
-    ).rejects.toThrow("the balance does not cover the fee — nothing left to send");
+      "insufficient-funds",
+    );
   });
 
   it("refuses while a transaction is in flight (pending count ahead of confirmed)", async () => {
@@ -333,8 +337,9 @@ describe("EVM max sends", () => {
     const w = world();
     w.primary.tokenBalance = 0n;
     const ctl = await w.boot();
-    await expect(ctl.prepareSend(maxParams(ETHEREUM, "normal", TOKEN), "req-1")).rejects.toThrow(
-      "the token balance is zero — nothing to send",
+    await expectPrepareRefusal(
+      ctl.prepareSend(maxParams(ETHEREUM, "normal", TOKEN), "req-1"),
+      "insufficient-token-balance",
     );
   });
 

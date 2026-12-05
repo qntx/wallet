@@ -255,7 +255,7 @@ describe("push engine end to end", () => {
       totals: {},
     };
     const accountsStore = miniStore<AccountTreeState>(tree);
-    const networksStore = miniStore<NetworkControllerState>({ customRpc: {} });
+    const networksStore = miniStore<NetworkControllerState>({ customRpc: {}, disabled: [] });
     const txStore = miniStore<TransactionControllerState>({ txs: {} });
     const controller = new NotificationsController({
       gateway: { url: "https://gw.test", fetch: gatewayFetch(viaApp, session) },

@@ -10,7 +10,7 @@ import { describe, expect, it } from "vite-plus/test";
 import type { Wallet } from "@qntx/wallet";
 import type { chains } from "@qntx/wallet/chains";
 
-import { NftTransferError } from "../src/errors.ts";
+import { PrepareRefusedError } from "../src/errors.ts";
 import { NetworkController } from "../src/networks/controller.ts";
 import { NftController } from "../src/nfts/controller.ts";
 import { RequestController } from "../src/requests/controller.ts";
@@ -228,7 +228,7 @@ describe("a hostile gateway's invented inventory", () => {
         to: TO,
         fee: "normal",
       }),
-    ).rejects.toBeInstanceOf(NftTransferError);
+    ).rejects.toBeInstanceOf(PrepareRefusedError);
     expect(w.signedRequests).toHaveLength(0);
     expect(Object.keys(w.transactions.getState().txs)).toHaveLength(0);
   });
@@ -252,7 +252,7 @@ describe("a hostile gateway's invented inventory", () => {
         to: "5SN2S9fjnSDNFyzFrky2CuiY5bHKYdNkF8rgRwP3YTi8",
         fee: "normal",
       }),
-    ).rejects.toBeInstanceOf(NftTransferError);
+    ).rejects.toBeInstanceOf(PrepareRefusedError);
     expect(w.signedRequests).toHaveLength(0);
     expect(Object.keys(w.transactions.getState().txs)).toHaveLength(0);
   });

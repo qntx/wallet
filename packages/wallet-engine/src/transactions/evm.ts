@@ -43,7 +43,7 @@ import {
 } from "../chains/evm.ts";
 import type { EvmUnsignedTransaction, L1FeeRead } from "../chains/evm.ts";
 import { evmNftBalances, evmNftOwner, evmNftStandard } from "../chains/nfts.ts";
-import { NftTransferError, PrivateBroadcastUnavailableError } from "../errors.ts";
+import { PrepareRefusedError, PrivateBroadcastUnavailableError } from "../errors.ts";
 import { UINT256_MAX, evmCustomFeeCap, isCustomFeeInput, validateEvmCustomFee } from "../fees.ts";
 import type { BitcoinCustomFee, EvmCustomFee } from "../fees.ts";
 import { PRIVATE_NETWORKS } from "../gateway/contract/index.ts";
@@ -1439,7 +1439,10 @@ export const createEvmRoute = (): EvmRoute => {
           },
         );
         if (maxBalance === 0n) {
-          throw new ChainError("invalid-request", "the token balance is zero — nothing to send");
+          throw new PrepareRefusedError(
+            "insufficient-token-balance",
+            "the token balance is zero — nothing to send",
+          );
         }
       }
     }
@@ -1453,7 +1456,7 @@ export const createEvmRoute = (): EvmRoute => {
       const quotes = await evm.estimateFee(client, pricing);
       let quote = quotes.find((q) => q.tier === fee) ?? quotes[1];
       if (quote === undefined) {
-        throw new Error("no fee quote");
+        throw new PrepareRefusedError("no-fee-quote", "no fee quote");
       }
       if (independent.kind === "available") {
         try {
@@ -1493,8 +1496,8 @@ export const createEvmRoute = (): EvmRoute => {
       const worstFee = feed.gas * (feed.maxFeePerGas ?? feed.gasPrice ?? 0n) + (l1?.shown ?? 0n);
       const value = maxBalance - worstFee;
       if (value <= 0n) {
-        throw new ChainError(
-          "invalid-request",
+        throw new PrepareRefusedError(
+          "insufficient-funds",
           "the balance does not cover the fee — nothing left to send",
         );
       }
@@ -2227,7 +2230,7 @@ export const createEvmRoute = (): EvmRoute => {
         flags,
       );
       if (owner === undefined || owner.toLowerCase() !== from.toLowerCase()) {
-        throw new NftTransferError("not-owned", "the account does not own the token");
+        throw new PrepareRefusedError("not-owned", "the account does not own the token");
       }
       return {
         intent: guardNftCall(
@@ -2248,7 +2251,7 @@ export const createEvmRoute = (): EvmRoute => {
       };
     }
     if (standard === undefined) {
-      throw new NftTransferError("not-nft", "the contract is neither ERC-721 nor ERC-1155");
+      throw new PrepareRefusedError("not-nft", "the contract is neither ERC-721 nor ERC-1155");
     }
     const units = items.map((item) => ({
       tokenId: item.tokenId,
@@ -2270,11 +2273,11 @@ export const createEvmRoute = (): EvmRoute => {
     for (const [i, unit] of units.entries()) {
       const balance = balances[i] ?? 0n;
       if (balance === 0n) {
-        throw new NftTransferError("not-owned", `the account does not own id ${unit.tokenId}`);
+        throw new PrepareRefusedError("not-owned", `the account does not own id ${unit.tokenId}`);
       }
       if (balance < unit.amount) {
-        throw new NftTransferError(
-          "insufficient-balance",
+        throw new PrepareRefusedError(
+          "insufficient-token-balance",
           `the account holds ${balance} of id ${unit.tokenId}, not ${unit.amount}`,
         );
       }
@@ -2583,7 +2586,7 @@ export const createEvmRoute = (): EvmRoute => {
       const estimates = await evm.estimateFee(client, pricing);
       let estimate = estimates.find((q) => q.tier === "fast") ?? estimates[1];
       if (estimate === undefined) {
-        throw new Error("no fee quote");
+        throw new PrepareRefusedError("no-fee-quote", "no fee quote");
       }
       let independentCap: bigint | undefined;
       if (independent.kind === "available") {

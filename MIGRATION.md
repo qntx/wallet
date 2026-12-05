@@ -3,9 +3,9 @@
 This guide covers every change a host of `@qntx/wallet`, `@qntx/wallet-engine`,
 `@qntx/wallet-native` and `@qntx/wallet-worker` has to act on between the 0.13.0 and 0.16.0
 releases: §1–§35 cover 0.13.0 → 0.14.0, §36–§37 cover 0.14.0 → 0.14.1, §38–§42 cover
-0.14.1 → 0.15.0, §43–§58 cover 0.15.0 → 0.16.0, and §59 covers 0.16.0 → the next release. A
-0.16.0 host acts on §59 only, a 0.15.0 host on §43–§59, a 0.14.1 host on §38–§59, a 0.14.0 host on
-§36–§59, and a 0.13.0 host on every section.
+0.14.1 → 0.15.0, §43–§58 cover 0.15.0 → 0.16.0, and §59–§66 cover 0.16.0 → the next release. A
+0.16.0 host acts on §59–§66 only, a 0.15.0 host on §43–§66, a 0.14.1 host on §38–§66, a 0.14.0 host
+on §36–§66, and a 0.13.0 host on every section.
 [CHANGELOG.md](CHANGELOG.md) lists every change; this file only lists what needs host work,
 grouped by task.
 
@@ -1775,12 +1775,12 @@ override. Media are descriptors: render `https`, `ipfs` (rewrite to your IPFS ga
 
 `evm-nft-send` now takes `items` (one entry for ERC-721; up to 10 distinct ERC-1155 ids, sent as
 one batch). `solana-core-send` is gone: `solana-nft-send` takes a Core asset or an SPL NFT mint.
-A refused transfer throws `NftTransferError` with a `reason`.
+A refused transfer throws `PrepareRefusedError` with a `reason`.
 
 [`tests/migration/nfts.ts`](tests/migration/nfts.ts):
 
 ```ts
-import { NftTransferError } from "@qntx/wallet-engine";
+import { PrepareRefusedError } from "@qntx/wallet-engine";
 import type {
   AccountRef,
   NftInventory,
@@ -1871,20 +1871,20 @@ export async function prepareSolana(
   });
 }
 
-/** A refused NFT send throws `NftTransferError`; branch on `reason`, never on the message. */
+/** A refused NFT send throws `PrepareRefusedError`; branch on `reason`, never on the message. */
 export async function sendOrExplain(
   prepare: () => Promise<PendingRequest>,
 ): Promise<PendingRequest | string> {
   try {
     return await prepare();
   } catch (error) {
-    if (error instanceof NftTransferError) {
+    if (error instanceof PrepareRefusedError) {
       switch (error.reason) {
         case "not-nft":
           return "not an NFT";
         case "not-owned":
           return "the wallet does not hold it";
-        case "insufficient-balance":
+        case "insufficient-token-balance":
           return "not enough units";
         case "programmable":
           return "programmable NFTs cannot be sent";
@@ -1892,6 +1892,8 @@ export async function sendOrExplain(
           return "the token is frozen";
         case "not-found":
           return "the asset was not found on chain";
+        default:
+          return "the send cannot be built";
       }
     }
     throw error;
@@ -4587,4 +4589,176 @@ export const watchEngineStatus = (engine: WalletEngine, showWalletData: () => vo
       showWalletData();
     }
   });
+```
+
+## 63. Typed prepare refusals
+
+For a host upgrading from 0.16.0 to the next release:
+
+1. **`NftTransferError` and `NftRefusal` are replaced by `PrepareRefusedError`.** Every refusal a
+   send prepare can raise — on EVM, Solana, TRON and Bitcoin, including the Bitcoin replacement and
+   CPFP prepares — is a `PrepareRefusedError`, still a `ChainError` with code `invalid-request`,
+   whose `reason: PrepareRefusal` names the guard that fired: `insufficient-funds`,
+   `insufficient-token-balance`, `sender-not-activated`, `self-send`, `memo-invalid`,
+   `input-unknown`, `input-frozen`, `input-held`, `no-fee-quote`, `replacement-unfundable`,
+   `not-nft`, `not-owned`, `programmable`, `frozen` or `not-found`. The NFT reasons carry over
+   unchanged except `insufficient-balance`, which is now `insufficient-token-balance`. Branch on
+   `reason`, never on the message:
+
+[`tests/migration/prepare-refusals.ts`](tests/migration/prepare-refusals.ts):
+
+```ts
+import { PrepareRefusedError } from "@qntx/wallet-engine";
+import type { PendingRequest } from "@qntx/wallet-engine";
+
+/** Every send-prepare refusal is a `PrepareRefusedError`; branch on `reason`, never the message. */
+export async function sendOrExplainRefusal(
+  prepare: () => Promise<PendingRequest>,
+): Promise<PendingRequest | string> {
+  try {
+    return await prepare();
+  } catch (error) {
+    // before: error instanceof NftTransferError — the class is removed with NftRefusal
+    if (error instanceof PrepareRefusedError) {
+      switch (error.reason) {
+        case "insufficient-funds":
+          return "the balance does not cover the send and the fee";
+        case "no-fee-quote":
+          return "no fee quote — try again";
+        case "input-frozen":
+          return "a named input is frozen";
+        default:
+          return "the send cannot be prepared";
+      }
+    }
+    throw error;
+  }
+}
+```
+
+## 64. Bitcoin fee tier rates
+
+For a host upgrading from 0.16.0 to the next release:
+
+1. **`engine.transactions.bitcoinFeeRates(network)` answers the exact cross-checked
+   `slow`/`normal`/`fast` sat/vB rates a send prepare with that tier builds at.** A fee UI no
+   longer needs its own `/fee-estimates` read or estimator — and must not keep one: the engine's
+   rates are already merged against the independent endpoint (the lower of the two, exactly what
+   the user pays). The read is display-only; a send still quotes for itself at prepare time. A
+   non-bitcoin network and a locked vault throw; a missing or non-numeric quote is a
+   `PrepareRefusedError` with reason `no-fee-quote` (MIGRATION §63).
+
+[`tests/migration/bitcoin-fee-rates.ts`](tests/migration/bitcoin-fee-rates.ts):
+
+```ts
+import type { WalletEngine } from "@qntx/wallet-engine";
+
+/** The fee UI renders the exact rates a send prepare builds at — never a second estimator. */
+export async function feeTierRows(
+  engine: WalletEngine,
+  network: string,
+): Promise<ReadonlyArray<{ readonly tier: string; readonly label: string }>> {
+  const rates = await engine.transactions.bitcoinFeeRates(network);
+  return rates.map(({ tier, satPerVbyte }) => ({
+    tier,
+    label: `${tier}: ~${String(satPerVbyte)} sat/vB`,
+  }));
+}
+```
+
+## 65. Bitcoin build summary
+
+For a host upgrading from 0.16.0 to the next release:
+
+1. **`PendingRequest.bitcoin` carries what a Bitcoin build spends and returns.** Sends,
+   replacements (speed-up/cancel) and CPFP children now expose a `BitcoinBuildSummary`: every
+   input's outpoint, value and ownership, the change outputs with their amounts, the estimated
+   vsize and the exact fee rate the builder priced. A signing review can render the inputs, the
+   change and the effective rate without decoding the PSBT itself. The field is display-only —
+   nothing reads it back to build, sign or check — and absent on every other family's requests.
+
+[`tests/migration/bitcoin-build-summary.ts`](tests/migration/bitcoin-build-summary.ts):
+
+```ts
+import type { PendingRequest } from "@qntx/wallet-engine";
+
+/** The signing review shows what the build spends and returns before the user approves. */
+export function reviewRows(request: PendingRequest): ReadonlyArray<readonly [string, string]> {
+  const { bitcoin } = request;
+  if (bitcoin === undefined) {
+    return [];
+  }
+  return [
+    ...bitcoin.inputs.map(
+      (input) =>
+        [
+          input.own ? "spend (own)" : "spend",
+          `${input.outpoint} — ${String(input.value)} sats`,
+        ] as const,
+    ),
+    ...bitcoin.change.map(
+      (output) => ["change back", `${output.address} — ${String(output.value)} sats`] as const,
+    ),
+    ["fee rate", `${bitcoin.feeRate.toFixed(1)} sat/vB over ~${String(bitcoin.vsize)} vbytes`],
+  ];
+}
+```
+
+## 66. Turning networks off
+
+For a host upgrading from 0.16.0 to the next release:
+
+1. **`networks.setEnabled(network, enabled)` turns a built-in network off or on.** A turned-off
+   network stays out of `enabled(family)`, has no read client — every read is refused exactly
+   like a network without endpoints, so a `requests.prepare` on it fails the same way — and the
+   choice persists across restarts. Turning a network on without endpoints enables nothing. The
+   toggle state is `networks` state `disabled`; `endpoints(network)` still answers the configured
+   list for the settings UI.
+2. **`networks.removeRpc(network, url)` removes a custom endpoint** the user added with
+   `addRpc`, verified or not. Host and gateway URLs are never removable; removing the last custom
+   endpoint puts the network back on its host or gateway endpoints.
+3. **An unreadable `networks` store record now fails the engine start** instead of being skipped
+   and later overwritten: a `customRpc` or `disabled` record that is not valid JSON of the
+   expected shape throws `EngineStoreError` with code `unsupported` and reason `newer` from
+   unlock, and the record's bytes are left untouched.
+
+[`tests/migration/network-toggles.ts`](tests/migration/network-toggles.ts):
+
+```ts
+import type { WalletEngine } from "@qntx/wallet-engine";
+
+/** Settings renders one toggle per network the host configured; off means no read client. */
+export async function toggleNetwork(
+  engine: WalletEngine,
+  network: string,
+  on: boolean,
+): Promise<void> {
+  await engine.networks.setEnabled(network, on);
+}
+
+/** A custom endpoint the user added can be removed again; host endpoints cannot. */
+export async function removeCustomEndpoint(
+  engine: WalletEngine,
+  network: string,
+  url: string,
+): Promise<void> {
+  await engine.networks.removeRpc(network, url);
+}
+
+/** The toggle state comes from the controller state — a disabled network is out of `enabled`. */
+export const networkRows = (
+  engine: WalletEngine,
+  configured: ReadonlyArray<string>,
+): ReadonlyArray<{
+  readonly network: string;
+  readonly on: boolean;
+  readonly endpoints: ReadonlyArray<string>;
+}> => {
+  const { disabled } = engine.networks.getState();
+  return configured.map((network) => ({
+    network,
+    on: !disabled.includes(network),
+    endpoints: engine.networks.endpoints(network),
+  }));
+};
 ```

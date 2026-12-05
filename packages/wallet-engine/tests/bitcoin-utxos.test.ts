@@ -1,3 +1,4 @@
+// oxlint-disable vitest/expect-expect -- asserts through expectPrepareRefusal
 import { NETWORK } from "@scure/btc-signer";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -7,6 +8,7 @@ import type { EngineLogger } from "../src/events.ts";
 import { createMemoryEngineStore } from "../src/store/memory.ts";
 import type { EngineStore } from "../src/store/port.ts";
 import type { TrackedTransaction } from "../src/transactions/route.ts";
+import { expectPrepareRefusal } from "./prepare-refusal.ts";
 import {
   ACCOUNT,
   CHANGE_ADDR,
@@ -19,6 +21,7 @@ import {
   send,
   world,
 } from "./support/btc-world.ts";
+import type { Booted } from "./support/btc-world.ts";
 
 const ownOutput = (tx: TrackedTransaction): { vout: number; value: number } => {
   const outputs = tx.btc?.outputs ?? [];
@@ -226,7 +229,7 @@ describe("unconfirmed UTXO selection", () => {
     // The only coin is an unconfirmed deposit from a foreign transaction.
     w.fund(1, 50_000, false);
     const first = await w.boot();
-    await expect(w.send(first, 10_000n, "req-1")).rejects.toThrow(/insufficient/);
+    await expectPrepareRefusal(w.send(first, 10_000n, "req-1"), "insufficient-funds");
     expect(w.broadcasts).toHaveLength(0);
   });
 
@@ -393,49 +396,50 @@ describe("bitcoin coin control", () => {
     expect(tx.btc?.inputs.map((i) => KEY(i.txid, i.vout))).toStrictEqual([KEY(dust.txid, 0)]);
   });
 
-  it("naming a frozen, held, foreign-unconfirmed or unknown outpoint is refused", async () => {
-    const w = world();
-    const a = w.fund(1, 50_000);
-    const foreign = w.fund(2, 30_000, false);
-    const booted = await w.boot();
-    const params = (
-      inputs: ReadonlyArray<string>,
-    ): Parameters<typeof booted.ctl.prepareSend>[0] => ({
-      account: ACCOUNT,
-      network: NET,
-      to: RECIP,
-      amount: 10_000n,
-      fee: "slow",
-      inputs,
-    });
-
-    await booted.ctl.setUtxosFrozen(account, NET, [KEY(a.txid, 0)], true);
-    await expect(booted.ctl.prepareSend(params([KEY(a.txid, 0)]), "req-1")).rejects.toThrow(
-      `${KEY(a.txid, 0)} is frozen`,
-    );
-    await booted.ctl.setUtxosFrozen(account, NET, [KEY(a.txid, 0)], false);
-
-    // A live prepared send reserves its inputs until it ends.
-    await booted.ctl.prepareSend(
+  const namedInputSend = async (
+    booted: Booted,
+    inputs: ReadonlyArray<string>,
+    requestId: string,
+  ): Promise<unknown> =>
+    booted.ctl.prepareSend(
       {
         account: ACCOUNT,
         network: NET,
         to: RECIP,
-        amount: 40_000n,
+        amount: 10_000n,
         fee: "slow",
-        inputs: [KEY(a.txid, 0)],
+        inputs,
       },
-      "req-held",
+      requestId,
     );
-    await expect(booted.ctl.prepareSend(params([KEY(a.txid, 0)]), "req-2")).rejects.toThrow(
-      `${KEY(a.txid, 0)} is held by another transaction`,
+
+  it("naming a frozen outpoint refuses input-frozen", async () => {
+    const w = world();
+    const a = w.fund(1, 50_000);
+    const booted = await w.boot();
+    await booted.ctl.setUtxosFrozen(account, NET, [KEY(a.txid, 0)], true);
+    await expectPrepareRefusal(namedInputSend(booted, [KEY(a.txid, 0)], "req-1"), "input-frozen");
+  });
+
+  it("naming a held outpoint refuses input-held", async () => {
+    const w = world();
+    const a = w.fund(1, 50_000);
+    const booted = await w.boot();
+    await namedInputSend(booted, [KEY(a.txid, 0)], "req-held");
+    await expectPrepareRefusal(namedInputSend(booted, [KEY(a.txid, 0)], "req-2"), "input-held");
+  });
+
+  it("naming an unknown or foreign-unconfirmed outpoint refuses input-unknown", async () => {
+    const w = world();
+    const foreign = w.fund(2, 30_000, false);
+    const booted = await w.boot();
+    await expectPrepareRefusal(
+      namedInputSend(booted, [KEY(foreign.txid, 0)], "req-3"),
+      "input-unknown",
     );
-    await expect(booted.ctl.prepareSend(params([KEY(foreign.txid, 0)]), "req-3")).rejects.toThrow(
-      `${KEY(foreign.txid, 0)} is not a spendable output of this account`,
-    );
-    const unknown = KEY("ab".repeat(32), 0);
-    await expect(booted.ctl.prepareSend(params([unknown]), "req-4")).rejects.toThrow(
-      `${unknown} is not a spendable output of this account`,
+    await expectPrepareRefusal(
+      namedInputSend(booted, [KEY("ab".repeat(32), 0)], "req-4"),
+      "input-unknown",
     );
   });
 
@@ -447,9 +451,10 @@ describe("bitcoin coin control", () => {
     // Change is dust, so the rule-4 floor needs an extra input — and the only spare is frozen.
     const txA = await send(booted, 49_400n, "req-a");
     await booted.ctl.setUtxosFrozen(account, NET, [KEY(b.txid, 0)], true);
-    await expect(
+    await expectPrepareRefusal(
       booted.ctl.prepareReplacement({ method: "speed-up", txId: txA.id }, "req-b"),
-    ).rejects.toThrow(/insufficient/);
+      "replacement-unfundable",
+    );
     await booted.ctl.setUtxosFrozen(account, NET, [KEY(b.txid, 0)], false);
     const bumped = await booted.ctl.prepareReplacement(
       { method: "speed-up", txId: txA.id },
@@ -466,8 +471,20 @@ describe("bitcoin coin control", () => {
     const txA = await send(booted, 10_000n, "req-a");
     const change = ownOutput(txA);
     await booted.ctl.setUtxosFrozen(account, NET, [KEY(hashOf(txA), change.vout)], true);
-    await expect(
+    await expectPrepareRefusal(
       booted.ctl.prepareReplacement({ method: "cpfp", txId: txA.id, feeRate: 50 }, "req-b"),
-    ).rejects.toThrow("the parent's own outputs are frozen");
+      "input-frozen",
+    );
+  });
+
+  it("cpfp refuses insufficient-funds before building a sub-dust change output", async () => {
+    const w = world();
+    w.fund(1, 50_000);
+    const booted = await w.boot();
+    const txA = await send(booted, 10_000n, "req-a");
+    await expectPrepareRefusal(
+      booted.ctl.prepareReplacement({ method: "cpfp", txId: txA.id, feeRate: 1_000_000 }, "req-b"),
+      "insufficient-funds",
+    );
   });
 });

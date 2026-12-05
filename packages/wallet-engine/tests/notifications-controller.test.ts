@@ -121,7 +121,10 @@ const harness = (options: Options = {}) => {
     totals: {},
   };
   const accountsStore = createStore<AccountTreeState>(() => tree);
-  const networksStore = createStore<NetworkControllerState>(() => ({ customRpc: {} }));
+  const networksStore = createStore<NetworkControllerState>(() => ({
+    customRpc: {},
+    disabled: [],
+  }));
   const txStore = createStore<TransactionControllerState>(() => ({ txs: {} }));
   const signersStore = createStore<SignersState>(() => ({ active: null, confirmations: 0 }));
   // oxlint-disable-next-line typescript/require-await -- the fetch signature requires a promise
