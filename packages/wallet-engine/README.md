@@ -137,7 +137,9 @@ as `WalletEngine["spark"]`; every type in these signatures (`AccountRef`, `Track
 the package root.
 
 - `engine.networks` — configured chain networks (`enabled`, `info`, `endpoints`), their read
-  clients (`client`, `solanaRpc`, `esplora`) and custom RPC endpoints (`addRpc`).
+  clients (`client`, `solanaRpc`, `esplora`) and custom RPC endpoints (`addRpc`, `removeRpc`).
+  `setEnabled` turns a built-in network off — persisted in state `disabled`, out of `enabled`,
+  every read refused exactly like a network without endpoints — and back on.
 - `engine.assets` — token and balance reads per account. A Bitcoin balance counts outputs
   protected as possible inscription or rune carriers in `protected`, apart from `native`; user
   freezes are not part of the balance (a frozen coin still counts in `native`).
@@ -160,7 +162,12 @@ the package root.
   mainnet row sent through a private relay carries `private` (`offered`, `undelivered` or
   `expired`); it is never rebroadcast publicly. Coin control: `setUtxosFrozen` / `frozenUtxos`
   persist per-account freezes, and `inputs` on a send picks the outpoints (naming a UTXO protected
-  as a possible inscription carrier is the opt-in to spend it).
+  as a possible inscription carrier is the opt-in to spend it). `bitcoinFeeRates(network)`
+  returns the cross-checked `slow`/`normal`/`fast` sat/vB rates a Bitcoin send prepare builds at —
+  a display-only reference for fee UIs. A Bitcoin pending request (send,
+  speed-up/cancel replacement or CPFP child) carries `bitcoin`, a `BitcoinBuildSummary` — every
+  input's outpoint, value and ownership, the change outputs, the estimated vsize and the exact
+  fee rate — display-only.
 - `engine.requests` — every wallet-owned outflow becomes a request here (`prepare`, `approve`,
   `reject`, `outcome`, the sign log).
   `approve(id, method, { verify, acknowledged })` — `requiredAcknowledgement(request)` returns
@@ -212,8 +219,8 @@ the package root.
   takes `{ contract, items: [{ tokenId, amount? }], to }` — one entry for ERC-721, up to
   `EVM_BATCH_LIMIT` distinct ids for one ERC-1155 batch — and `solana-nft-send` takes
   `{ asset, to }` where `asset` is a Metaplex Core asset or an SPL NFT mint. Preparation
-  re-reads ownership from chain and a refusal throws `NftTransferError` with a `reason`
-  (`not-nft`, `not-owned`, `insufficient-balance`, `programmable`, `frozen`, `not-found`).
+  re-reads ownership from chain and a refusal throws `PrepareRefusedError` with a `reason`
+  (`not-nft`, `not-owned`, `insufficient-token-balance`, `programmable`, `frozen`, `not-found`).
 - `engine.addressBook` — contacts, synced through `metaSync`.
 - `engine.connections` — dApp sessions and trusted origins; pass it to `createBrowserBridge` and
   `createMiniAppBridge` (`checkOrigin`, `invalidateOrigin`).

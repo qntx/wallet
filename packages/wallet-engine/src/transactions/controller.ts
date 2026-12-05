@@ -6,13 +6,14 @@
 import { isAddress as isSolanaAddress } from "@solana/kit";
 
 import type { SignRequest } from "@qntx/wallet-chains";
-import { ChainError, memoBytes } from "@qntx/wallet-chains";
+import { ChainError } from "@qntx/wallet-chains";
 import { decodeEvm, normalizeEvm } from "@qntx/wallet-chains/evm";
 import { decodeTron, normalizeTron } from "@qntx/wallet-chains/tron";
 
 import { BITCOIN_TEMPLATES } from "../chains/bitcoin-scan.ts";
 import type { SolanaAccountCreation } from "../chains/solana.ts";
 import { Controller } from "../controller.ts";
+import { sendMemoBytes } from "../errors.ts";
 import { withNamedRecipient } from "../names/recipient.ts";
 import type { RequestCheckCode } from "../requests/checks.ts";
 import type { PreparedBitcoinPsbt } from "../requests/types.ts";
@@ -20,6 +21,7 @@ import { readJson } from "../store/json.ts";
 import type { EngineStore } from "../store/port.ts";
 import { repeat } from "../timer.ts";
 import { createBitcoinRoute } from "./bitcoin.ts";
+import type { BitcoinFeeRate } from "./bitcoin.ts";
 import type { DropEvidence } from "./drop-evidence.ts";
 import { createEvmRoute } from "./evm.ts";
 import type {
@@ -658,7 +660,7 @@ export class TransactionController extends Controller<TransactionControllerState
       throw new ChainError("invalid-request", "memo is only supported on TRON and Solana");
     }
     if (params.memo !== undefined && info.family === "solana") {
-      memoBytes(params.memo);
+      sendMemoBytes(params.memo);
     }
     if (params.references !== undefined) {
       if (info.family !== "solana") {
@@ -797,6 +799,21 @@ export class TransactionController extends Controller<TransactionControllerState
     return this.bitcoinRoute.frozenUtxos(
       `${account.walletId}:${String(account.groupIndex)}:${network}`,
     );
+  }
+
+  /**
+   * The exact cross-checked rates a `send` prepare with that tier uses now — a display-only
+   * reference for host fee UIs.
+   */
+  async bitcoinFeeRates(network: string): Promise<ReadonlyArray<BitcoinFeeRate>> {
+    if (this.locked) {
+      throw new Error("transactions require an unlocked vault");
+    }
+    const info = this.options.networks.info(network);
+    if (info.family !== "bitcoin") {
+      throw new ChainError("invalid-request", `${network} is not a bitcoin network`);
+    }
+    return this.bitcoinRoute.bitcoinFeeRates(this.routeCtx(), network);
   }
 
   /**

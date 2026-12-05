@@ -608,6 +608,21 @@ export type BitcoinAccount = {
     readonly template: "btc.bip84" | "btc.bip86";
 };
 
+// @public
+export type BitcoinBuildSummary = {
+    readonly feeRate: number;
+    readonly vsize: number;
+    readonly inputs: ReadonlyArray<{
+        readonly outpoint: string;
+        readonly value: number;
+        readonly own: boolean;
+    }>;
+    readonly change: ReadonlyArray<{
+        readonly address: string;
+        readonly value: number;
+    }>;
+};
+
 // @public (undocumented)
 type BitcoinConnections = Pick<ConnectionController, "checkOrigin" | "session" | "authorize" | "sessionAccounts" | "request" | "touch" | "revoke" | "getState" | "store">;
 
@@ -633,6 +648,15 @@ export type BitcoinEvent = {
 
 // @public (undocumented)
 export type BitcoinFee = FeeTier | BitcoinCustomFee;
+
+// @public (undocumented)
+export type BitcoinFeeRate = {
+    readonly tier: BitcoinFeeTier;
+    readonly satPerVbyte: number;
+};
+
+// @public (undocumented)
+export type BitcoinFeeTier = "slow" | "normal" | "fast";
 
 // @public
 export type BitcoinGroup = {
@@ -1798,6 +1822,8 @@ export class NetworkController extends Controller<NetworkControllerState> {
     pinnedSolanaRpc(network: string): PinnedSolanaRpc;
     pinnedTronApi(network: string, until?: () => number): PinnedTronApi;
     privateRelay(network: string): PrivateRelay | undefined;
+    removeRpc(network: string, url: string): Promise<void>;
+    setEnabled(network: string, enabled: boolean): Promise<void>;
     solanaRpc(network: string): SolanaRpc;
     tronApi(network: string): TronApi;
 }
@@ -1805,6 +1831,7 @@ export class NetworkController extends Controller<NetworkControllerState> {
 // @public (undocumented)
 export type NetworkControllerState = {
     readonly customRpc: Record<string, ReadonlyArray<string>>;
+    readonly disabled: ReadonlyArray<string>;
 };
 
 // @public (undocumented)
@@ -1986,9 +2013,6 @@ export type NftMedia = {
     readonly active: boolean;
 };
 
-// @public
-export type NftRefusal = "not-nft" | "not-owned" | "insufficient-balance" | "programmable" | "frozen" | "not-found";
-
 // @public (undocumented)
 export type NftResult<A> = {
     readonly ok: true;
@@ -2008,13 +2032,6 @@ type NftStandard = (typeof NFT_STANDARDS)[number];
 export type NftState = {
     readonly inventories: Readonly<Record<string, NftInventory>>;
 };
-
-// @public
-export class NftTransferError extends ChainError {
-    constructor(reason: NftRefusal, message: string);
-    // (undocumented)
-    readonly reason: NftRefusal;
-}
 
 // @public
 export type NftTransferSupport = "supported" | "programmable" | "compressed";
@@ -2431,6 +2448,7 @@ export type PendingRequest = {
     readonly solana?: {
         readonly accountCreations: ReadonlyArray<SolanaAccountCreation>;
     };
+    readonly bitcoin?: BitcoinBuildSummary;
     readonly simulatedAt?: number;
     readonly createdAt: number;
     readonly expiresAt: number;
@@ -2531,6 +2549,7 @@ type PreparedRequest = {
     readonly solana?: {
         readonly accountCreations: ReadonlyArray<SolanaAccountCreation>;
     };
+    readonly bitcoin?: BitcoinBuildSummary;
     readonly changeAddress?: string;
     readonly simulation?: SimulationOutcome;
     readonly scan?: RiskScanSubject | "unsupported";
@@ -2566,6 +2585,16 @@ export type PreparedZap = {
 
 // @public (undocumented)
 export type PrepareParams = Omit<SendParams, "verify">;
+
+// @public (undocumented)
+export type PrepareRefusal = "insufficient-funds" | "insufficient-token-balance" | "sender-not-activated" | "self-send" | "memo-invalid" | "input-unknown" | "input-frozen" | "input-held" | "no-fee-quote" | "replacement-unfundable" | "not-nft" | "not-owned" | "programmable" | "frozen" | "not-found";
+
+// @public
+export class PrepareRefusedError extends ChainError {
+    constructor(reason: PrepareRefusal, message: string);
+    // (undocumented)
+    readonly reason: PrepareRefusal;
+}
 
 // @public
 export function prepareZap(params: PrepareZapParams, context: PrepareZapContext): Promise<PreparedZap>;
@@ -3909,6 +3938,7 @@ export class TransactionController extends Controller<TransactionControllerState
     addressOf(account: AccountRef, network: string): Promise<string>;
     batchById(origin: string, id: string): BatchRecord | undefined;
     bindDappSolana(network: string, messages: ReadonlyArray<Uint8Array>): Promise<ReadonlyArray<RequestCheckCode>>;
+    bitcoinFeeRates(network: string): Promise<ReadonlyArray<BitcoinFeeRate>>;
     dappSolanaAccountCreations(network: string, signer: string, messages: ReadonlyArray<Uint8Array>): Promise<ReadonlyArray<SolanaAccountCreation>>;
     delegationState(account: AccountRef, network: string): Promise<DelegationStatus>;
     // (undocumented)
@@ -4607,7 +4637,7 @@ export type WalletConnectVerify = {
 // @public (undocumented)
 export type WalletEngine = {
     readonly status: ReadonlyStore<EngineStatus>;
-    readonly networks: HostController<NetworkController, "endpoints" | "info" | "enabled" | "client" | "independentClient" | "solanaRpc" | "esplora" | "addRpc">;
+    readonly networks: HostController<NetworkController, "endpoints" | "info" | "enabled" | "client" | "independentClient" | "solanaRpc" | "esplora" | "addRpc" | "setEnabled" | "removeRpc">;
     readonly assets: HostController<AssetsController, "setVisible" | "refresh" | "refreshBitcoinGroup" | "isTracked" | "tokenMetadata" | "addToken" | "setTokenHidden">;
     readonly prices: HostController<PricesController, "setVisible" | "setCurrency" | "refresh" | "history">;
     readonly portfolio: {
@@ -4616,7 +4646,7 @@ export type WalletEngine = {
             readonly groupIndex: number;
         }) => Promise<Valuation>;
     };
-    readonly transactions: HostController<TransactionController, "txById" | "nextReceiveAddress" | "setUtxosFrozen" | "frozenUtxos">;
+    readonly transactions: HostController<TransactionController, "txById" | "nextReceiveAddress" | "setUtxosFrozen" | "frozenUtxos" | "bitcoinFeeRates">;
     readonly requests: HostController<RequestController, "prepare" | "approve" | "reject" | "outcome" | "signLog" | "clearSignLog">;
     readonly signers: HostController<SignersController, "apis" | "cancel" | "verifyAddress" | "fetchAccounts">;
     readonly addressBook: HostController<AddressBookController, "add" | "rename" | "setNote" | "remove">;

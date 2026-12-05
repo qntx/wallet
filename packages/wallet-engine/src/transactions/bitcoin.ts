@@ -34,6 +34,7 @@ import {
   selectableUtxos,
 } from "../chains/bitcoin.ts";
 import type { BtcUtxo, Esplora } from "../chains/bitcoin.ts";
+import { PrepareRefusedError } from "../errors.ts";
 import type { EngineLogger } from "../events.ts";
 import { isCustomFeeInput, validateBitcoinCustomFee } from "../fees.ts";
 import type { BitcoinCustomFee, EvmCustomFee } from "../fees.ts";
@@ -57,6 +58,7 @@ import {
 import type { BroadcastVerdict, SignedBroadcast } from "./broadcast.ts";
 import { failTx, includedPoll, newId, replacementStaleReason } from "./route.ts";
 import type {
+  BitcoinBuildSummary,
   PrepareParams,
   SparkExitTag,
   PreparedRequest,
@@ -522,6 +524,127 @@ const recheck = async (
     : undefined;
 };
 
+export type BitcoinFeeTier = "slow" | "normal" | "fast";
+
+export type BitcoinFeeRate = {
+  readonly tier: BitcoinFeeTier;
+  readonly satPerVbyte: number;
+};
+
+type CrossCheckedRate = {
+  readonly satPerVbyte: number;
+  readonly independent: number | undefined;
+  readonly checks: ReadonlyArray<RequestCheckCode | undefined>;
+};
+
+/**
+ * The per-tier rates a send or replacement prepare builds at, cross-checked against the independent
+ * endpoint exactly as the prepare does it: the primary quote missing or non-finite refuses with
+ * `no-fee-quote`; an agreeing independent read merges into the lower rate, a disagreement is
+ * `fee-mismatch`, an unreadable or incomplete one is `reads-unverified` and keeps the primary rate.
+ * `independent` is the independent tier rate itself — what the `fee-above-network` cap compares
+ * against.
+ */
+const crossCheckedTiers = async (
+  es: Esplora,
+  independent: Independent<Esplora>,
+): Promise<Readonly<Record<BitcoinFeeTier, CrossCheckedRate>>> => {
+  const quotes = await feeTiers(es);
+  let others: Awaited<ReturnType<typeof feeTiers>> | undefined;
+  if (independent.kind === "available") {
+    try {
+      others = await feeTiers(independent.client);
+    } catch {
+      others = undefined;
+    }
+  }
+  const rateFor = (tier: BitcoinFeeTier): CrossCheckedRate => {
+    const quote = quotes.find((q) => q.tier === tier);
+    if (quote === undefined || !Number.isFinite(quote.satPerByte)) {
+      throw new PrepareRefusedError("no-fee-quote", "no fee quote");
+    }
+    let rate = quote.satPerByte;
+    let independentRate: number | undefined;
+    const checks: Array<RequestCheckCode | undefined> = [];
+    if (independent.kind === "available") {
+      if (others === undefined) {
+        checks.push("reads-unverified");
+      } else {
+        independentRate = others.find((q) => q.tier === tier)?.satPerByte;
+        if (independentRate === undefined) {
+          checks.push("reads-unverified");
+        } else {
+          const merged = mergeSatPerByte(rate, independentRate);
+          ({ rate } = merged);
+          checks.push(merged.mismatch ? "fee-mismatch" : undefined);
+        }
+      }
+    }
+    return { satPerVbyte: rate, independent: independentRate, checks };
+  };
+  return { slow: rateFor("slow"), normal: rateFor("normal"), fast: rateFor("fast") };
+};
+
+/**
+ * What the built PSBT spends and returns: every input in PSBT order (the amount its witnessUtxo
+ * carries, or the nonWitnessUtxo output it spends), the change outputs (the PSBT outputs paying an
+ * own address of the build record) and the effective fee rate — the PSBT's input-minus-output total
+ * over the record's estimated vsize.
+ */
+const buildSummary = (
+  psbt: Uint8Array,
+  record: NonNullable<TrackedTransaction["btc"]>,
+  params: ReturnType<typeof bitcoinNetwork>["params"],
+): BitcoinBuildSummary => {
+  const tx = Transaction.fromPSBT(psbt);
+  const ownKeys = new Set(record.inputs.map((i) => `${i.txid}:${String(i.vout)}`));
+  const changeAddresses = new Set(record.outputs.filter((o) => o.own).map((o) => o.address));
+  const inputs: Array<{
+    readonly outpoint: string;
+    readonly value: number;
+    readonly own: boolean;
+  }> = [];
+  let inTotal = 0n;
+  for (let i = 0; i < tx.inputsLength; i += 1) {
+    const input = tx.getInput(i);
+    if (input.txid === undefined || input.index === undefined) {
+      throw new Error("psbt input carries no outpoint");
+    }
+    const prevOut =
+      input.witnessUtxo === undefined
+        ? input.nonWitnessUtxo?.outputs[input.index]
+        : { amount: input.witnessUtxo.amount };
+    if (prevOut === undefined) {
+      throw new Error("psbt input carries no previous output");
+    }
+    inTotal += prevOut.amount;
+    const outpoint = `${hex.encode(input.txid)}:${String(input.index)}`;
+    inputs.push({ outpoint, value: Number(prevOut.amount), own: ownKeys.has(outpoint) });
+  }
+  let outTotal = 0n;
+  const change: Array<{ readonly address: string; readonly value: number }> = [];
+  for (let i = 0; i < tx.outputsLength; i += 1) {
+    const output = tx.getOutput(i);
+    outTotal += output.amount ?? 0n;
+    const script =
+      "script" in output && output.script instanceof Uint8Array ? output.script : undefined;
+    if (script === undefined) {
+      continue;
+    }
+    const address = Address(params).encode(OutScript.decode(script));
+    if (changeAddresses.has(address)) {
+      change.push({ address, value: Number(output.amount ?? 0n) });
+    }
+  }
+  const fee = inTotal - outTotal;
+  return {
+    feeRate: Number(fee) / record.vsize,
+    vsize: record.vsize,
+    inputs,
+    change,
+  };
+};
+
 /** Per-controller route — the UTXO store is engine state. */
 /**
  * The custom-rate references: `fee-below-network` against the higher economy estimate of the
@@ -747,13 +870,19 @@ export const createBitcoinRoute = (): BitcoinRoute => {
         : [...new Set(named)].map((outpoint) => {
             const utxo = built.candidates.find((u) => `${u.txid}:${String(u.vout)}` === outpoint);
             if (utxo === undefined) {
-              throw new Error(`${outpoint} is not a spendable output of this account`);
+              throw new PrepareRefusedError(
+                "input-unknown",
+                `${outpoint} is not a spendable output of this account`,
+              );
             }
             if (frozen.has(outpoint)) {
-              throw new Error(`${outpoint} is frozen`);
+              throw new PrepareRefusedError("input-frozen", `${outpoint} is frozen`);
             }
             if (isHeld(outpoint)) {
-              throw new Error(`${outpoint} is held by another transaction`);
+              throw new PrepareRefusedError(
+                "input-held",
+                `${outpoint} is held by another transaction`,
+              );
             }
             return utxo;
           });
@@ -770,41 +899,23 @@ export const createBitcoinRoute = (): BitcoinRoute => {
       template,
       template === "btc.bip44" ? rawTxOf : undefined,
     );
-    const quotes = await feeTiers(es);
     const flags: Array<RequestCheckCode | undefined> = [
       independent.kind === "unavailable" ? "reads-unverified" : undefined,
     ];
     let rate: number;
     let independentRate: number | undefined;
     if (custom === undefined) {
-      const quote =
-        quotes.find(
-          (q: { tier: string }) =>
-            q.tier === (fee === "fast" ? "fast" : fee === "slow" ? "slow" : "normal"),
-        ) ?? quotes[1];
-      if (quote === undefined) {
-        throw new Error("no fee quote");
-      }
-      rate = quote.satPerByte;
-      if (independent.kind === "available") {
-        try {
-          const others = await feeTiers(independent.client);
-          independentRate = others.find((q) => q.tier === quote.tier)?.satPerByte;
-          if (independentRate === undefined) {
-            flags.push("reads-unverified");
-          } else {
-            const merged = mergeSatPerByte(quote.satPerByte, independentRate);
-            ({ rate } = merged);
-            flags.push(merged.mismatch ? "fee-mismatch" : undefined);
-          }
-        } catch {
-          flags.push("reads-unverified");
-        }
-      }
+      const tierName = fee === "fast" ? "fast" : fee === "slow" ? "slow" : "normal";
+      const tiers = await crossCheckedTiers(es, independent);
+      const picked = tiers[tierName];
+      rate = picked.satPerVbyte;
+      independentRate = picked.independent;
+      flags.push(...picked.checks);
     } else {
       /* The custom rate is signed exactly as given: no merge, no fee-mismatch. The references are
          the higher of the endpoints' economy (144-block) estimates below and the independent
          `fast` estimate (the primary's when none) above. */
+      const quotes = await feeTiers(es);
       rate = custom.satPerVbyte;
       independentRate = await customRateReferences(independent, quotes, rate, flags);
     }
@@ -830,7 +941,7 @@ export const createBitcoinRoute = (): BitcoinRoute => {
            the fixed fee leaves. Held outputs stay out — an in-flight spend already owns them. */
         const swept = source.filter((u) => !isHeld(`${u.txid}:${u.vout}`));
         if (swept.length === 0) {
-          throw new ChainError("invalid-request", "no spendable output can be swept");
+          throw new PrepareRefusedError("insufficient-funds", "no spendable output can be swept");
         }
         const sweepInputs = bitcoin.toInputs(
           swept,
@@ -850,8 +961,8 @@ export const createBitcoinRoute = (): BitcoinRoute => {
         const sweepFee = Math.ceil(rate * sweepVsize);
         sweepAmount = inTotal0 - sweepFee;
         if (sweepAmount < dustLimit(scriptPubKey(to, net.params))) {
-          throw new ChainError(
-            "invalid-request",
+          throw new PrepareRefusedError(
+            "insufficient-funds",
             "the inputs do not cover the fee and the recipient dust limit",
           );
         }
@@ -1050,6 +1161,7 @@ export const createBitcoinRoute = (): BitcoinRoute => {
         network,
         intent,
         checks: collectChecks(flags),
+        bitcoin: buildSummary(psbt, record, net.params),
         staleReason: () => undefined,
         ...(sweep
           ? {
@@ -1215,6 +1327,7 @@ export const createBitcoinRoute = (): BitcoinRoute => {
       target: old.id,
       intent,
       checks: collectChecks(flags),
+      bitcoin: buildSummary(psbt, record, net.params),
       staleReason: () =>
         link.replaces === undefined ? undefined : replacementStaleReason(ctx, old.id),
       submit,
@@ -1249,37 +1362,26 @@ export const createBitcoinRoute = (): BitcoinRoute => {
       bitcoinFrozen.frozenOf(`${old.account}:${String(btc.groupIndex)}:${old.network}`),
     );
     const built = await accountContext(ctx, account, old.network, frozen);
-    const tiers = await feeTiers(es);
-    // A custom-fee original carries no tier: its replacement without a fee quotes `fast`.
-    const tierQuote =
-      btc.tier === "custom"
-        ? (tiers.find((t) => t.tier === "fast") ?? tiers[1])
-        : (tiers.find((t) => t.tier === btc.tier) ?? tiers[1]);
-    let rate = tierQuote === undefined ? 1 : tierQuote.satPerByte;
     const flags: Array<RequestCheckCode | undefined> = [
       independent.kind === "unavailable" ? "reads-unverified" : undefined,
     ];
+    let rate: number;
     let independentRate: number | undefined;
-    if (custom !== undefined) {
+    if (custom === undefined) {
+      // A custom-fee original carries no tier: its replacement without a fee quotes `fast`.
+      const tierName = btc.tier === "custom" ? "fast" : btc.tier;
+      const tiers = await crossCheckedTiers(es, independent);
+      const picked = tiers[tierName];
+      rate = picked.satPerVbyte;
+      independentRate = picked.independent;
+      flags.push(...picked.checks);
+    } else {
       /* Signed exactly as given: no merge, no fee-mismatch. The references are the higher of the
          endpoints' economy estimates below and the independent `fast` estimate (the primary's when
          none) above — the same checks the custom send path runs. */
+      const tiers = await feeTiers(es);
       rate = custom.satPerVbyte;
       independentRate = await customRateReferences(independent, tiers, rate, flags);
-    } else if (independent.kind === "available") {
-      try {
-        const others = await feeTiers(independent.client);
-        independentRate = others.find((q) => q.tier === tierQuote?.tier)?.satPerByte;
-        if (independentRate === undefined) {
-          flags.push("reads-unverified");
-        } else {
-          const merged = mergeSatPerByte(rate, independentRate);
-          ({ rate } = merged);
-          flags.push(merged.mismatch ? "fee-mismatch" : undefined);
-        }
-      } catch {
-        flags.push("reads-unverified");
-      }
     }
     const net = bitcoinNetwork(old.network);
     // BIP-125 rule 4 prices the replacement's own estimated size — every extra input raises the
@@ -1336,7 +1438,10 @@ export const createBitcoinRoute = (): BitcoinRoute => {
         // A cancel sweeps the inputs back to us; refuse rather than emit a negative or
         // sub-dust change output.
         if (inTotal - newFee < dust) {
-          throw new Error("the inputs cannot pay the cancel fee");
+          throw new PrepareRefusedError(
+            "replacement-unfundable",
+            "the inputs cannot pay the cancel fee",
+          );
         }
         outputs = [{ address: changeAddr, amount: BigInt(inTotal - newFee) }];
       } else if (btc.sweep === true) {
@@ -1350,8 +1455,8 @@ export const createBitcoinRoute = (): BitcoinRoute => {
         newFee = feeFor(btc.inputs.length, [target]);
         const payeeValue = inTotal - newFee;
         if (payeeValue < dust) {
-          throw new ChainError(
-            "invalid-request",
+          throw new PrepareRefusedError(
+            "replacement-unfundable",
             "the speed-up fee leaves the payee output below dust",
           );
         }
@@ -1376,7 +1481,10 @@ export const createBitcoinRoute = (): BitcoinRoute => {
           }
           const next = spare[extraUtxos.length];
           if (next === undefined) {
-            throw new Error("insufficient confirmed utxo to fund the replacement fee");
+            throw new PrepareRefusedError(
+              "replacement-unfundable",
+              "insufficient confirmed utxo to fund the replacement fee",
+            );
           }
           const key = `${next.txid}:${next.vout}`;
           extraUtxos.push(next);
@@ -1506,11 +1614,14 @@ export const createBitcoinRoute = (): BitcoinRoute => {
     }
     const bumpable = own.filter((o) => !frozen.has(`${old.hash ?? ""}:${String(o.vout)}`));
     if (bumpable.length === 0) {
-      throw new Error("the parent's own outputs are frozen");
+      throw new PrepareRefusedError("input-frozen", "the parent's own outputs are frozen");
     }
     const parentKeys = bumpable.map((o) => `${old.hash ?? ""}:${o.vout}`);
     if (parentKeys.some((key) => isHeld(key))) {
-      throw new Error("the parent's outputs are already reserved by another request");
+      throw new PrepareRefusedError(
+        "input-held",
+        "the parent's outputs are already reserved by another request",
+      );
     }
     const flags: Array<RequestCheckCode | undefined> = [
       independent.kind === "unavailable" ? "reads-unverified" : undefined,
@@ -1575,6 +1686,12 @@ export const createBitcoinRoute = (): BitcoinRoute => {
         Math.ceil(targetRate * (btc.vsize + probe.vsize)) - btc.fee,
         probe.vsize,
       );
+      if (inTotal - childFee < dustLimit(scriptPubKey(changeAddr, net.params))) {
+        throw new PrepareRefusedError(
+          "insufficient-funds",
+          "the inputs do not cover the child fee and the change output dust limit",
+        );
+      }
       const { psbt: exact, vsize } = bitcoin.buildExactPsbt(
         childInputs,
         [{ address: changeAddr, amount: BigInt(inTotal - childFee) }],
@@ -2077,6 +2194,16 @@ export const createBitcoinRoute = (): BitcoinRoute => {
     setUtxosFrozen: async (accountKey, outpoints, frozen) =>
       bitcoinFrozen.setFrozen(accountKey, outpoints, frozen),
     frozenUtxos: (accountKey) => bitcoinFrozen.frozenOf(accountKey),
+    bitcoinFeeRates: async (ctx, network) => {
+      const tiers = await crossCheckedTiers(
+        ctx.options.networks.esplora(network),
+        ctx.options.networks.independentEsplora(network),
+      );
+      return (["slow", "normal", "fast"] as const).map((tier) => ({
+        tier,
+        satPerVbyte: tiers[tier].satPerVbyte,
+      }));
+    },
     unlock: async (store, logger) => {
       await bitcoinUtxos.unlock(store, logger);
       await bitcoinFrozen.unlock(store);
@@ -2172,4 +2299,9 @@ export type BitcoinRoute = {
   ) => Promise<void>;
   /** The outpoints the account froze. */
   readonly frozenUtxos: (accountKey: string) => ReadonlyArray<string>;
+  /** The ordered per-tier rates a send prepare builds at — `slow`, `normal`, `fast`. */
+  readonly bitcoinFeeRates: (
+    ctx: RouteContext,
+    network: string,
+  ) => Promise<ReadonlyArray<BitcoinFeeRate>>;
 };

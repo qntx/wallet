@@ -4,7 +4,7 @@
  * kernel's signature before anything is broadcast, and tracks the transaction until the solidified
  * node proves it included or expired.
  */
-import { ChainError, memoBytes } from "@qntx/wallet-chains";
+import { ChainError } from "@qntx/wallet-chains";
 import {
   buildTronRawData,
   decodeTron,
@@ -52,6 +52,7 @@ import type {
   TronHead,
   TronResources,
 } from "../chains/tron.ts";
+import { PrepareRefusedError, sendMemoBytes } from "../errors.ts";
 import type { TronAccount } from "../gateway/contract/index.ts";
 import type { Independent } from "../networks/controller.ts";
 import type { NetworkInfo } from "../networks/registry.ts";
@@ -393,7 +394,7 @@ export const prepareTron = async (
     throw new ChainError("invalid-request", "custom fees are EVM and Bitcoin only");
   }
   const token = classify(params.token);
-  const memo = params.memo === undefined ? undefined : memoBytes(params.memo);
+  const memo = params.memo === undefined ? undefined : sendMemoBytes(params.memo);
   const independent = ctx.options.networks.independentTronApi(network);
   const from = await accountAddressOf(ctx, ref, "tron.bip44", network);
   if (!isTronAddress(to)) {
@@ -405,7 +406,7 @@ export const prepareTron = async (
   /* Self-transfers are refused by the chain for the system contracts (TransferActuator /
      TransferAssetActuator); a TRC-20 transfer to self is a contract call and stays legal. */
   if (token.kind !== "trc20" && to === from) {
-    throw new ChainError("invalid-request", "cannot send to the sender");
+    throw new PrepareRefusedError("self-send", "cannot send to the sender");
   }
   const flags: Array<RequestCheckCode | undefined> = [];
   const risk: RiskFinding[] = [];
@@ -415,7 +416,7 @@ export const prepareTron = async (
   const params0 = await chainParams(api);
   const fromRow = await account(api, from);
   if (fromRow === undefined) {
-    throw new ChainError("invalid-request", "the sender account is not activated");
+    throw new PrepareRefusedError("sender-not-activated", "the sender account is not activated");
   }
   const res = await resources(api, from);
   const toRow = await account(api, to);
@@ -459,8 +460,8 @@ export const prepareTron = async (
       }
       const resolved = resolveTrxMax(balance, res, { ...maxCtxBase, activates });
       if (resolved <= 0n) {
-        throw new ChainError(
-          "invalid-request",
+        throw new PrepareRefusedError(
+          "insufficient-funds",
           "the balance does not cover the network fee — nothing is left to send",
         );
       }
@@ -476,7 +477,10 @@ export const prepareTron = async (
         },
       );
       if (best === 0n) {
-        throw new ChainError("invalid-request", "the token balance is zero — nothing to send");
+        throw new PrepareRefusedError(
+          "insufficient-token-balance",
+          "the token balance is zero — nothing to send",
+        );
       }
       amount = best;
       tronMax = { kind: "trc20", resolved: best };
@@ -494,7 +498,10 @@ export const prepareTron = async (
         },
       );
       if (best === 0n) {
-        throw new ChainError("invalid-request", "the token balance is zero — nothing to send");
+        throw new PrepareRefusedError(
+          "insufficient-token-balance",
+          "the token balance is zero — nothing to send",
+        );
       }
       amount = best;
       tronMax = { kind: "trc10", resolved: best };
@@ -513,7 +520,10 @@ export const prepareTron = async (
     ]);
     theirs = their;
     if (self < amount) {
-      throw new ChainError("invalid-request", "the token balance does not cover the amount");
+      throw new PrepareRefusedError(
+        "insufficient-token-balance",
+        "the token balance does not cover the amount",
+      );
     }
     if (to === token.token) {
       risk.push({ code: "token-contract-recipient", level: "danger" });
@@ -530,7 +540,10 @@ export const prepareTron = async (
     estimate = { used: call.energyUsed, penalty: call.energyPenalty };
   } else if (token.kind === "trc10") {
     if (trc10Balance(fromRow, token.assetId) < amount) {
-      throw new ChainError("invalid-request", `the account does not hold ${token.assetId}`);
+      throw new PrepareRefusedError(
+        "insufficient-token-balance",
+        `the account does not hold ${token.assetId}`,
+      );
     }
     contract = {
       type: "TransferAssetContract",
@@ -779,8 +792,8 @@ const finishTron = (ctx: RouteContext, input: TronFinish): PreparedRequest => {
   const rawData = buildTronRawData(header, contract);
   const quote = quoteFor(rawData);
   if (input.balance < input.outflow + BigInt(quote.expected)) {
-    throw new ChainError(
-      "invalid-request",
+    throw new PrepareRefusedError(
+      "insufficient-funds",
       `balance ${input.balance.toString(10)} does not cover the operation plus ${quote.expected} sun of fees`,
     );
   }
@@ -1585,8 +1598,8 @@ export async function prepareDappTron(
   });
   const balance = BigInt(fromRow?.balance ?? 0);
   if (balance < outflow + BigInt(quote.expected)) {
-    throw new ChainError(
-      "invalid-request",
+    throw new PrepareRefusedError(
+      "insufficient-funds",
       `balance ${balance.toString(10)} does not cover the operation plus ${quote.expected} sun of fees`,
     );
   }

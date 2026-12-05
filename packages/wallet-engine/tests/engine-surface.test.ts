@@ -104,6 +104,7 @@ describe("engine surface", () => {
     expectTypeOf<WalletEngine["transactions"]>().toHaveProperty("txById");
     expectTypeOf<WalletEngine["transactions"]>().toHaveProperty("setUtxosFrozen");
     expectTypeOf<WalletEngine["transactions"]>().toHaveProperty("frozenUtxos");
+    expectTypeOf<WalletEngine["transactions"]>().toHaveProperty("bitcoinFeeRates");
   });
 
   it("requests are voided by the engine and the connection layer, not by hosts directly", () => {

@@ -1,3 +1,4 @@
+// oxlint-disable vitest/expect-expect -- asserts through expectPrepareRefusal
 import { secp256k1 } from "@noble/curves/secp256k1.js";
 /**
  * TRON send preparation: every decisive read is served by a fake `TronApi` (and, when it matters,
@@ -9,7 +10,6 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { createBase58check } from "@scure/base";
 import { describe, expect, it } from "vite-plus/test";
 
-import { ChainError } from "@qntx/wallet-chains";
 import {
   decodeTronRawData,
   tronAddressFromPublicKey,
@@ -28,6 +28,7 @@ import type {
   TrackedTransaction,
 } from "../src/transactions/route.ts";
 import { prepareTron } from "../src/transactions/tron.ts";
+import { expectPrepareRefusal } from "./prepare-refusal.ts";
 
 const NET = "tron:3448148188";
 const PRIV = new Uint8Array(32).fill(0x11);
@@ -404,24 +405,22 @@ describe("prepareTron", () => {
 
   it("refuses a memo the memo rules reject", async () => {
     const w = world();
-    await expect(prepareTron(ctx(w).ctx, params({ memo: "a\nb" }))).rejects.toBeInstanceOf(
-      ChainError,
-    );
+    await expectPrepareRefusal(prepareTron(ctx(w).ctx, params({ memo: "a\nb" })), "memo-invalid");
   });
 
   it("refuses a self TRX transfer", async () => {
     const w = world();
-    await expect(prepareTron(ctx(w).ctx, params({ to: FROM }))).rejects.toBeInstanceOf(ChainError);
+    await expectPrepareRefusal(prepareTron(ctx(w).ctx, params({ to: FROM })), "self-send");
   });
 
   it("refuses an unactivated sender", async () => {
     const w = world({ accounts: new Map([[TO, { address: TO }]]) });
-    await expect(prepareTron(ctx(w).ctx, params())).rejects.toThrow(/not activated/);
+    await expectPrepareRefusal(prepareTron(ctx(w).ctx, params()), "sender-not-activated");
   });
 
   it("refuses a send the balance cannot cover — before signing", async () => {
     const w = world({ accounts: new Map([[FROM, { address: FROM, balance: 500_000 }]]) });
-    await expect(prepareTron(ctx(w).ctx, params())).rejects.toThrow(/does not cover/);
+    await expectPrepareRefusal(prepareTron(ctx(w).ctx, params()), "insufficient-funds");
     expect(w.signCalls).toHaveLength(0);
   });
 
@@ -470,9 +469,10 @@ describe("prepareTron", () => {
 
   it("refuses a TRC-10 send over the assetV2 balance", async () => {
     const w = world();
-    await expect(
+    await expectPrepareRefusal(
       prepareTron(ctx(w).ctx, params({ token: TRC10, amount: 60_000n })),
-    ).rejects.toThrow(/does not hold/);
+      "insufficient-token-balance",
+    );
   });
 
   it("a TRC-20 send estimates energy, sets fee_limit and simulates the Transfer log", async () => {
@@ -530,8 +530,9 @@ describe("prepareTron", () => {
 
   it("refuses a TRC-20 send the token balance does not cover", async () => {
     const w = world({ balances: new Map([[FROM, 10n]]) });
-    await expect(prepareTron(ctx(w).ctx, params({ token: TOKEN, amount: 100n }))).rejects.toThrow(
-      /token balance/,
+    await expectPrepareRefusal(
+      prepareTron(ctx(w).ctx, params({ token: TOKEN, amount: 100n })),
+      "insufficient-token-balance",
     );
   });
 

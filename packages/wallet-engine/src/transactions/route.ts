@@ -512,6 +512,18 @@ export type DelegationStatus = {
   readonly address?: string;
 };
 
+/** What a Bitcoin build spends and returns — display-only; nothing reads it back to build or sign. */
+export type BitcoinBuildSummary = {
+  readonly feeRate: number;
+  readonly vsize: number;
+  readonly inputs: ReadonlyArray<{
+    readonly outpoint: string;
+    readonly value: number;
+    readonly own: boolean;
+  }>;
+  readonly change: ReadonlyArray<{ readonly address: string; readonly value: number }>;
+};
+
 /**
  * A fully built, estimated and cross-checked send that has not been signed. The unsigned content
  * lives in the closures and cannot change after `prepare` returns.
@@ -535,6 +547,8 @@ export type PreparedRequest = {
   readonly tronFee?: TronFeeQuote;
   /** Solana account creations the signer pays rent for — present only when non-empty. */
   readonly solana?: { readonly accountCreations: ReadonlyArray<SolanaAccountCreation> };
+  /** The Bitcoin build summary — inputs, change and the effective fee rate. */
+  readonly bitcoin?: BitcoinBuildSummary;
   /** Bitcoin anchor-child builds: the exact reserved change address their output pays. */
   readonly changeAddress?: string;
   /** Absent when the request is not simulated (replacements, Bitcoin). */

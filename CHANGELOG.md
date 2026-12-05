@@ -26,26 +26,48 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   from the applet's measurements (a card-signed PSBT fits at most 38 ECDSA or 24 BIP-340 inputs),
   and `erase` drops the card from the record only after a fresh session shows STATUS = BLANK —
   otherwise `card-fault`. (MIGRATION §59)
+- `@qntx/wallet-engine`: `NftTransferError`/`NftRefusal` are replaced by `PrepareRefusedError` —
+  still a `ChainError` with code `invalid-request` — whose `reason: PrepareRefusal` names the
+  refusal for every family's send prepare and the Bitcoin replace/CPFP prepares:
+  `insufficient-funds`, `insufficient-token-balance`, `sender-not-activated`, `self-send`,
+  `memo-invalid`, `input-unknown`, `input-frozen`, `input-held`, `no-fee-quote`,
+  `replacement-unfundable`, `not-nft`, `not-owned`, `programmable`, `frozen` or `not-found`; the
+  NFT `insufficient-balance` is now `insufficient-token-balance`. Hosts branch on `reason`, never
+  on the message. (MIGRATION §63) (#552)
+- `@qntx/wallet-engine`: an unreadable `customRpc`/`disabled` networks store record now fails
+  the engine start as `EngineStoreError` `unsupported`/`newer` and is left untouched, instead of
+  being skipped and later overwritten. (MIGRATION §66) (#551)
 
 ### Added
 
 - `@qntx/wallet-chains`: `NETWORK_EXPLORERS` maps each built-in network's CAIP-2 id to its block
   explorer URL templates (`tx`, `address`, `token` where the explorer has a token page), verified
-  against the chains' official documentation. (MIGRATION §63)
+  against the chains' official documentation. (MIGRATION §67)
 - `@qntx/wallet-engine`: a pending Solana request exposes `solana.accountCreations` — the
   accounts the transaction creates with the signer's lamports (ATA creations it pays for and
   System CreateAccounts from it), each with its owner, mint, program and the rent-exempt minimum
-  read at prepare, Token-2022 account extensions included. (MIGRATION §66)
+  read at prepare, Token-2022 account extensions included. (MIGRATION §70)
 - `@qntx/wallet-chains` / `@qntx/wallet-engine`: a Solana `transferChecked` outflow whose
   destination token account the same signed message creates through the Associated Token Account
   program gains `owner` — the provable ATA owner. The confirm prompt names the owner as the
   recipient (`Send <amount> to <owner> (token account <to>)`), and recipient risk
   (first-recipient, address-poisoning, known addresses, history counterparties) runs on the
-  owner. (MIGRATION §65)
+  owner. (MIGRATION §69)
 - `@qntx/wallet-engine`: `engine.status` exposes the start state (`stopped`, `starting`,
   `started`); `history` and `addressBook` are usable once it is `started`. (MIGRATION §62)
 - `@qntx/wallet-engine`: `payments.resolve` accepts an optional `AbortSignal`; aborting rejects
   with the signal's reason, including before any LNURL fetch starts. (MIGRATION §60)
+- `@qntx/wallet-engine`: `transactions.bitcoinFeeRates(network)` returns the exact
+  cross-checked `slow`/`normal`/`fast` sat/vB rates a Bitcoin send prepare builds at — a
+  display-only reference for host fee UIs. (MIGRATION §64) (#554)
+- `@qntx/wallet-engine`: `PendingRequest.bitcoin` (`BitcoinBuildSummary`) carries what a
+  Bitcoin build spends and returns — every input's outpoint, value and ownership, the change
+  outputs, the estimated vsize and the exact fee rate — on sends, replacements and CPFP children;
+  display-only. (MIGRATION §65) (#555)
+- `@qntx/wallet-engine`: `networks.setEnabled(network, enabled)` turns a built-in network off
+  (persisted in state `disabled`) — a turned-off network has no read client and is refused exactly
+  like an endpoint-less one — and `networks.removeRpc(network, url)` removes a custom endpoint.
+  (MIGRATION §66) (#551)
 
 ### Changed
 
@@ -54,7 +76,7 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   at decode time, the mint account's own byte in simulation), so 1.5 of a 6-decimal token renders
   `1.5 <mint>` instead of raw base units; `verified` stays false and `symbol` stays table-only. A
   `transferChecked` whose decimals byte differs from the listed token is refused with
-  `invalid-request`. (MIGRATION §64)
+  `invalid-request`. (MIGRATION §68)
 - `@qntx/wallet-native`: the kernel manifest gains `bundled`, the name -> version of every
   third-party package whose code is in `kernel-entry.js`, derived from rolldown's module graph;
   generation fails on a package bundled in two versions. Dependabot no longer proposes
@@ -101,6 +123,8 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   JSON-RPC and TRON reads are POSTs, which HTTP caches do not store. (#559)
 - `@qntx/wallet-chains`: `isSolanaAddress` is true only for base58 that decodes to exactly 32
   bytes; 31- and 33-byte strings of a valid length no longer pass. (#563)
+- `@qntx/wallet-engine`: a Bitcoin CPFP whose fee would leave the change output below the dust
+  limit is refused before the build instead of constructing an unbroadcastable child. (#552)
 
 ## [0.16.0] - 2026-12-02
 

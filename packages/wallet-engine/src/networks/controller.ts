@@ -14,6 +14,7 @@ import type { Esplora, EsploraDeps } from "../chains/bitcoin.ts";
 import { pinnedTronCaller, tronCaller } from "../chains/tron.ts";
 import type { PinnedTronApi, TronApi } from "../chains/tron.ts";
 import { Controller } from "../controller.ts";
+import { EngineStoreError } from "../errors.ts";
 import type { EngineLogger } from "../events.ts";
 import { gatewayFetch } from "../gateway/client.ts";
 import type { GatewayConfig } from "../gateway/client.ts";
@@ -41,6 +42,10 @@ import type { NetworkInfo } from "./registry.ts";
 const PROBE_TIMEOUT_MS = 5000;
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
+
+const isStringArrayRecord = (v: unknown): v is Record<string, ReadonlyArray<string>> =>
+  isObject(v) &&
+  Object.values(v).every((urls) => Array.isArray(urls) && urls.every((u) => typeof u === "string"));
 
 export type SolanaRpc = {
   readonly call: (method: string, params: unknown[]) => Promise<unknown>;
@@ -82,6 +87,7 @@ type StoreOrUndefined = EngineStore | undefined;
 
 export type NetworkControllerState = {
   readonly customRpc: Record<string, ReadonlyArray<string>>;
+  readonly disabled: ReadonlyArray<string>;
 };
 
 type Options = {
@@ -262,7 +268,7 @@ export class NetworkController extends Controller<NetworkControllerState> {
   private gatewayPrivate: ReadonlySet<string> = new Set();
 
   constructor(options: Options) {
-    super({ name: "networks", defaultState: () => ({ customRpc: {} }) });
+    super({ name: "networks", defaultState: () => ({ customRpc: {}, disabled: [] }) });
     this.options = options;
     if (options.gateway !== undefined) {
       this.gatewayBase = options.gateway.url.replace(/\/+$/, "");
@@ -272,7 +278,11 @@ export class NetworkController extends Controller<NetworkControllerState> {
 
   async init(): Promise<void> {
     this.engineStore = await this.options.openStore();
-    await Promise.all([this.loadCustomRpc(this.engineStore), this.loadGatewayNetworks()]);
+    await Promise.all([
+      this.loadCustomRpc(this.engineStore),
+      this.loadDisabled(this.engineStore),
+      this.loadGatewayNetworks(),
+    ]);
   }
 
   /**
@@ -283,15 +293,14 @@ export class NetworkController extends Controller<NetworkControllerState> {
   private async loadCustomRpc(store: EngineStore): Promise<void> {
     const raw = await store.collection("networks").get("customRpc");
     const parsed = raw === undefined ? undefined : readJson(raw);
-    if (raw !== undefined && !isObject(parsed)) {
-      this.options.logger.warn("custom rpc endpoints skipped: malformed");
+    if (raw !== undefined && !isStringArrayRecord(parsed)) {
+      throw new EngineStoreError(
+        "unsupported",
+        "networks: the customRpc record is not readable by this build",
+        "newer",
+      );
     }
-    const stored: Record<string, ReadonlyArray<string>> = {};
-    for (const [network, urls] of Object.entries(isObject(parsed) ? parsed : {})) {
-      if (Array.isArray(urls) && urls.every((u) => typeof u === "string")) {
-        stored[network] = urls;
-      }
-    }
+    const stored = isStringArrayRecord(parsed) ? parsed : {};
     this.storedRpc = stored;
     const verified = await Promise.all(
       Object.entries(stored).map(async ([network, urls]) => {
@@ -311,6 +320,21 @@ export class NetworkController extends Controller<NetworkControllerState> {
       ...s,
       customRpc: Object.fromEntries(verified.filter(([, urls]) => urls.length > 0)),
     }));
+  }
+
+  /** Loads the persisted disabled list; unreadable bytes fail the start and stay untouched. */
+  private async loadDisabled(store: EngineStore): Promise<void> {
+    const raw = await store.collection("networks").get("disabled");
+    const parsed = raw === undefined ? undefined : readJson(raw);
+    const valid = Array.isArray(parsed) && parsed.every((id) => typeof id === "string");
+    if (raw !== undefined && !valid) {
+      throw new EngineStoreError(
+        "unsupported",
+        "networks: the disabled record is not readable by this build",
+        "newer",
+      );
+    }
+    this.update((s) => ({ ...s, disabled: valid ? parsed : [] }));
   }
 
   /** Reads the gateway's served networks; any failure leaves the gateway unused until next unlock. */
@@ -350,16 +374,29 @@ export class NetworkController extends Controller<NetworkControllerState> {
 
   lock(): void {
     this.storedRpc = {};
-    this.update((s) => ({ ...s, customRpc: {} }));
+    this.update((s) => ({ ...s, customRpc: {}, disabled: [] }));
     this.gatewayServed = new Set();
     this.gatewayPrivate = new Set();
     this.clients.clear();
     this.engineStore = undefined;
   }
 
+  private isDisabled(network: string): boolean {
+    return this.getState().disabled.includes(network);
+  }
+
+  /** The endpoints a read client may use: none while the network is turned off. */
+  private readUrls(network: string): ReadonlyArray<string> {
+    return this.isDisabled(network) ? [] : this.endpoints(network);
+  }
+
   /** The private broadcast channel the gateway advertised for `network` this session, if any. */
   privateRelay(network: string): PrivateRelay | undefined {
-    if (this.gatewayBase === undefined || !this.gatewayPrivate.has(network)) {
+    if (
+      this.gatewayBase === undefined ||
+      !this.gatewayPrivate.has(network) ||
+      this.isDisabled(network)
+    ) {
       return undefined;
     }
     return createPrivateRelay({
@@ -413,7 +450,7 @@ export class NetworkController extends Controller<NetworkControllerState> {
     if (cached !== undefined) {
       return cached;
     }
-    const urls = this.endpoints(network);
+    const urls = this.readUrls(network);
     if (urls.length === 0) {
       throw new Error(`no rpc endpoint for ${network}`);
     }
@@ -440,6 +477,9 @@ export class NetworkController extends Controller<NetworkControllerState> {
     network: string,
     make: (urls: ReadonlyArray<string>, fetch: typeof globalThis.fetch) => T,
   ): Independent<T> {
+    if (this.isDisabled(network)) {
+      return { kind: "unavailable" };
+    }
     const hosts = this.options.rpc[network] ?? [];
     if ((this.getState().customRpc[network] ?? []).length > 0) {
       if (hosts.length > 0) {
@@ -475,7 +515,7 @@ export class NetworkController extends Controller<NetworkControllerState> {
    * install id.
    */
   ensClient(network: string): PublicClient {
-    const urls = this.endpoints(network);
+    const urls = this.readUrls(network);
     if (urls.length === 0) {
       throw new Error(`no rpc endpoint for ${network}`);
     }
@@ -551,13 +591,18 @@ export class NetworkController extends Controller<NetworkControllerState> {
     ]);
     return [...ids].filter((id) => {
       const info = networkById(id);
-      return info !== undefined && info.family === family;
+      return (
+        info !== undefined &&
+        info.family === family &&
+        !this.isDisabled(id) &&
+        this.endpoints(id).length > 0
+      );
     });
   }
 
   /** Solana JSON-RPC over the ordered endpoint list — kit's transport is single-endpoint. */
   solanaRpc(network: string): SolanaRpc {
-    const urls = this.endpoints(network);
+    const urls = this.readUrls(network);
     if (urls.length === 0) {
       throw new Error(`no rpc endpoint for ${network}`);
     }
@@ -569,7 +614,7 @@ export class NetworkController extends Controller<NetworkControllerState> {
    * reads that must agree with each other.
    */
   pinnedSolanaRpc(network: string): PinnedSolanaRpc {
-    const urls = this.endpoints(network);
+    const urls = this.readUrls(network);
     if (urls.length === 0) {
       throw new Error(`no rpc endpoint for ${network}`);
     }
@@ -578,7 +623,7 @@ export class NetworkController extends Controller<NetworkControllerState> {
 
   /** TRON node API over the ordered endpoint list — plain POSTs fail over like Solana's. */
   tronApi(network: string): TronApi {
-    const urls = this.endpoints(network);
+    const urls = this.readUrls(network);
     if (urls.length === 0) {
       throw new Error(`no rpc endpoint for ${network}`);
     }
@@ -591,7 +636,7 @@ export class NetworkController extends Controller<NetworkControllerState> {
    * transaction's validity window; absent, a 429/503 propagates like every other failure.
    */
   pinnedTronApi(network: string, until?: () => number): PinnedTronApi {
-    const urls = this.endpoints(network);
+    const urls = this.readUrls(network);
     if (urls.length === 0) {
       throw new Error(`no rpc endpoint for ${network}`);
     }
@@ -613,7 +658,7 @@ export class NetworkController extends Controller<NetworkControllerState> {
 
   /** Bounded-concurrency + 429-aware ordered-failover Esplora client. */
   esplora(network: string): Esplora {
-    const urls = this.endpoints(network);
+    const urls = this.readUrls(network);
     if (urls.length === 0) {
       throw new Error(`no esplora endpoint for ${network}`);
     }
@@ -694,6 +739,55 @@ export class NetworkController extends Controller<NetworkControllerState> {
     this.update((s) => ({
       ...s,
       customRpc: { ...s.customRpc, [network]: [url, ...(s.customRpc[network] ?? [])] },
+    }));
+    this.clients.delete(network);
+    await this.engineStore
+      ?.collection("networks")
+      .put("customRpc", new TextEncoder().encode(JSON.stringify(this.storedRpc)));
+  }
+
+  /**
+   * Turns a built-in network on or off. A turned-off network has no read client and stays out of
+   * `enabled` until turned back on; turning on a network without endpoints enables nothing.
+   */
+  async setEnabled(network: string, enabled: boolean): Promise<void> {
+    this.info(network);
+    this.update((s) => {
+      const disabled = enabled
+        ? s.disabled.filter((id) => id !== network)
+        : [...new Set([...s.disabled, network])].sort();
+      return { ...s, disabled };
+    });
+    this.clients.delete(network);
+    await this.engineStore
+      ?.collection("networks")
+      .put("disabled", new TextEncoder().encode(JSON.stringify(this.getState().disabled)));
+  }
+
+  /**
+   * Removes a custom endpoint, persisted or not yet verified. Host and gateway URLs are never in
+   * the custom list, so they cannot be removed; the network keeps its remaining endpoints.
+   */
+  async removeRpc(network: string, url: string): Promise<void> {
+    this.info(network);
+    const stored = this.storedRpc[network] ?? [];
+    if (!stored.includes(url)) {
+      throw new Error(`${url} is not a custom endpoint of ${network}`);
+    }
+    const remaining = stored.filter((u) => u !== url);
+    this.storedRpc = Object.fromEntries(
+      Object.entries({ ...this.storedRpc, [network]: remaining }).filter(
+        ([, urls]) => urls.length > 0,
+      ),
+    );
+    this.update((s) => ({
+      ...s,
+      customRpc: Object.fromEntries(
+        Object.entries({
+          ...s.customRpc,
+          [network]: (s.customRpc[network] ?? []).filter((u) => u !== url),
+        }).filter(([, urls]) => urls.length > 0),
+      ),
     }));
     this.clients.delete(network);
     await this.engineStore

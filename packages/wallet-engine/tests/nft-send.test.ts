@@ -1,3 +1,4 @@
+// oxlint-disable vitest/expect-expect -- asserts through expectPrepareRefusal
 // oxlint-disable vitest/no-conditional-in-test -- the mocked endpoints are inherently conditional
 import { readFileSync } from "node:fs";
 
@@ -27,6 +28,7 @@ import type { SparkController } from "../src/spark/controller.ts";
 import { createMemoryEngineStore } from "../src/store/memory.ts";
 import { TransactionController } from "../src/transactions/controller.ts";
 import type { AccountRef } from "../src/transactions/route.ts";
+import { expectPrepareRefusal } from "./prepare-refusal.ts";
 import { bookDeps, idleNetworkDeps, simulateSolanaStub, tokensStub } from "./send-helpers.ts";
 
 const ACCOUNTS = JSON.parse(
@@ -386,7 +388,7 @@ describe("evm-nft-send", () => {
   it("a contract that is neither ERC-721 nor ERC-1155 refuses not-nft", async () => {
     const w = evmWorld({});
     await w.start();
-    await expect(prepareNft(w)).rejects.toMatchObject({ reason: "not-nft" });
+    await expectPrepareRefusal(prepareNft(w), "not-nft");
   });
 
   it("a token the account does not own refuses not-owned", async () => {
@@ -395,21 +397,22 @@ describe("evm-nft-send", () => {
       owner: "0x9999999999999999999999999999999999999999",
     });
     await w.start();
-    await expect(prepareNft(w)).rejects.toMatchObject({ reason: "not-owned" });
+    await expectPrepareRefusal(prepareNft(w), "not-owned");
   });
 
   it("a zero ERC-1155 balance refuses not-owned", async () => {
     const w = evmWorld({ supports1155: true, balances: [0n] });
     await w.start();
-    await expect(prepareNft(w)).rejects.toMatchObject({ reason: "not-owned" });
+    await expectPrepareRefusal(prepareNft(w), "not-owned");
   });
 
-  it("an ERC-1155 balance below the amount refuses insufficient-balance", async () => {
+  it("an ERC-1155 balance below the amount refuses insufficient-token-balance", async () => {
     const w = evmWorld({ supports1155: true, balances: [2n] });
     await w.start();
-    await expect(prepareNft(w, { items: [item(7n, 3n)] })).rejects.toMatchObject({
-      reason: "insufficient-balance",
-    });
+    await expectPrepareRefusal(
+      prepareNft(w, { items: [item(7n, 3n)] }),
+      "insufficient-token-balance",
+    );
   });
 
   it("an ERC-1155 amount below one refuses as an input error", async () => {
@@ -782,9 +785,7 @@ describe("solana-nft-send (SPL)", () => {
       accounts: await splAccounts("programmable"),
     });
     await w.start();
-    await expect(prepareSpl(w, ACCOUNTS.programmable.mint.address)).rejects.toMatchObject({
-      reason: "programmable",
-    });
+    await expectPrepareRefusal(prepareSpl(w, ACCOUNTS.programmable.mint.address), "programmable");
   });
 
   it("a frozen token account refuses frozen", async () => {
@@ -793,18 +794,13 @@ describe("solana-nft-send (SPL)", () => {
       accounts: await splAccounts("frozen"),
     });
     await w.start();
-    await expect(prepareSpl(w, ACCOUNTS.frozen.mint.address)).rejects.toMatchObject({
-      reason: "frozen",
-    });
+    await expectPrepareRefusal(prepareSpl(w, ACCOUNTS.frozen.mint.address), "frozen");
   });
 
   it("a missing asset account refuses not-found", async () => {
     const w = solanaWorld({ payer: ACCOUNTS.owner, accounts: {} });
     await w.start();
-    await expect(prepareSpl(w, ACCOUNTS.plain.mint.address)).rejects.toMatchObject({
-      reason: "not-found",
-    });
-    await expect(prepareSpl(w, ACCOUNTS.plain.mint.address)).rejects.toThrow("compressed NFTs");
+    await expectPrepareRefusal(prepareSpl(w, ACCOUNTS.plain.mint.address), "not-found");
   });
 
   it("a fungible mint refuses not-nft", async () => {
@@ -815,9 +811,7 @@ describe("solana-nft-send (SPL)", () => {
       },
     });
     await w.start();
-    await expect(prepareSpl(w, ACCOUNTS.plain.mint.address)).rejects.toMatchObject({
-      reason: "not-nft",
-    });
+    await expectPrepareRefusal(prepareSpl(w, ACCOUNTS.plain.mint.address), "not-nft");
   });
 
   it("an ATA owned by someone else refuses not-owned", async () => {
@@ -834,9 +828,7 @@ describe("solana-nft-send (SPL)", () => {
       },
     });
     await w.start();
-    await expect(prepareSpl(w, section.mint.address)).rejects.toMatchObject({
-      reason: "not-owned",
-    });
+    await expectPrepareRefusal(prepareSpl(w, section.mint.address), "not-owned");
   });
 
   it("corrupted metadata bytes refuse not-nft", async () => {
@@ -853,9 +845,7 @@ describe("solana-nft-send (SPL)", () => {
       },
     });
     await w.start();
-    await expect(prepareSpl(w, section.mint.address)).rejects.toMatchObject({
-      reason: "not-nft",
-    });
+    await expectPrepareRefusal(prepareSpl(w, section.mint.address), "not-nft");
   });
 
   it("a mint without a metadata account sends as a plain SPL NFT", async () => {
@@ -913,7 +903,7 @@ describe("solana-nft-send (Core)", () => {
       asset: { owner: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", data: "" },
     });
     await w.start();
-    await expect(prepareCore(w)).rejects.toMatchObject({ reason: "not-nft" });
+    await expectPrepareRefusal(prepareCore(w), "not-nft");
   });
 
   it("an asset the account does not own refuses", async () => {
@@ -921,7 +911,7 @@ describe("solana-nft-send (Core)", () => {
       asset: { owner: MPL_CORE_PROGRAM, data: coreAssetBytes(NEW_OWNER, 2) },
     });
     await w.start();
-    await expect(prepareCore(w)).rejects.toMatchObject({ reason: "not-owned" });
+    await expectPrepareRefusal(prepareCore(w), "not-owned");
   });
 
   it("a non-AssetV1 key refuses", async () => {
@@ -930,7 +920,7 @@ describe("solana-nft-send (Core)", () => {
     bad.set(toBytes(PAYER), 1);
     const w = solanaWorld({ asset: { owner: MPL_CORE_PROGRAM, data: base64.encode(bad) } });
     await w.start();
-    await expect(prepareCore(w)).rejects.toMatchObject({ reason: "not-nft" });
+    await expectPrepareRefusal(prepareCore(w), "not-nft");
   });
 });
 

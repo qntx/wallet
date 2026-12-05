@@ -55,6 +55,7 @@ import type { EngineStore } from "../store/port.ts";
 import type { TransactionController } from "../transactions/controller.ts";
 import type {
   AccountRef,
+  BitcoinBuildSummary,
   BroadcastChannel,
   ChainRequestInput,
   DisplayIntent,
@@ -568,6 +569,11 @@ export type PendingRequest = {
    * only when the list is non-empty.
    */
   readonly solana?: { readonly accountCreations: ReadonlyArray<SolanaAccountCreation> };
+  /**
+   * The Bitcoin build summary — present on Bitcoin sends, replacements (speed-up/cancel) and CPFP
+   * children; display-only.
+   */
+  readonly bitcoin?: BitcoinBuildSummary;
   /** When `simulation` was produced (ms); one older than {@link RESIMULATE_AFTER_MS} re-runs. */
   readonly simulatedAt?: number;
   readonly createdAt: number;
@@ -743,6 +749,8 @@ type Built = {
   readonly tronFee?: TronFeeQuote;
   /** Solana account creations — set only by a solana build whose message creates accounts. */
   readonly solana?: { readonly accountCreations: ReadonlyArray<SolanaAccountCreation> };
+  /** The Bitcoin build summary — set only by a bitcoin build. */
+  readonly bitcoin?: BitcoinBuildSummary;
   /** Present when `simulation` can be re-run at approval. */
   readonly resimulation?: Resimulation;
   readonly run: Run;
@@ -1132,6 +1140,7 @@ export class RequestController extends Controller<RequestControllerState> {
         : { simulation: built.simulation, simulatedAt: createdAt }),
       ...(built.tronFee === undefined ? {} : { tronFee: built.tronFee }),
       ...(built.solana === undefined ? {} : { solana: built.solana }),
+      ...(built.bitcoin === undefined ? {} : { bitcoin: built.bitcoin }),
       ...(built.broadcast === undefined ? {} : { broadcast: built.broadcast }),
       createdAt,
       expiresAt: createdAt + REQUEST_TTL_MS,
@@ -1360,6 +1369,7 @@ export class RequestController extends Controller<RequestControllerState> {
         ]),
         risk: [],
         run: { ...prepared, factor: "required" },
+        ...(prepared.bitcoin === undefined ? {} : { bitcoin: prepared.bitcoin }),
       };
     }
     if (input.method === "spark-exit") {
@@ -2032,6 +2042,7 @@ export class RequestController extends Controller<RequestControllerState> {
       ...(prepared.scan === undefined ? {} : { scan: prepared.scan }),
       ...(prepared.tronFee === undefined ? {} : { tronFee: prepared.tronFee }),
       ...(prepared.solana === undefined ? {} : { solana: prepared.solana }),
+      ...(prepared.bitcoin === undefined ? {} : { bitcoin: prepared.bitcoin }),
     };
     return input.method === "send" || internal
       ? withSimulation(built, prepared.intent, prepared.simulation, prepared.resimulate)
@@ -2180,6 +2191,7 @@ export class RequestController extends Controller<RequestControllerState> {
           simulatedAt: _simulatedAt,
           tronFee: _tronFee,
           solana: _solana,
+          bitcoin: _bitcoin,
           riskScan: _riskScan,
           ...rest
         } = current;
@@ -2197,6 +2209,7 @@ export class RequestController extends Controller<RequestControllerState> {
             : { simulation: rebuilt.simulation, simulatedAt: now }),
           ...(rebuilt.tronFee === undefined ? {} : { tronFee: rebuilt.tronFee }),
           ...(rebuilt.solana === undefined ? {} : { solana: rebuilt.solana }),
+          ...(rebuilt.bitcoin === undefined ? {} : { bitcoin: rebuilt.bitcoin }),
         });
         this.transition(id, "review");
         throw new AmountChangedError();
