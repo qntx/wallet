@@ -16,6 +16,7 @@
     "@solana/codecs": "8.6.0",
     "@solana/transaction-messages": "8.6.0",
     "@solana/transactions": "8.6.0",
+    "cborg": "7.0.0",
     "ox": "1.9.1",
     "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001"
   }
