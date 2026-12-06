@@ -1,0 +1,10 @@
+{
+  // The Electron harness — renderer.ts is DOM code, main.mjs/run.ts are Node code, one program.
+  // The nested tsconfig.json also makes the type-aware lint project service assign these files here.
+  "extends": "../../../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["es2023", "dom", "dom.iterable"],
+    "types": ["node"]
+  },
+  "include": ["."]
+}

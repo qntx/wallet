@@ -109,6 +109,26 @@ const BOUNDARIES: Zone[] = [
         ],
         lift: [browserGlobals],
       },
+      {
+        // The Electron renderer entry is browser code.
+        files: ["packages/wallet-worker/src/electron/index.ts"],
+        lift: [browserGlobals],
+      },
+      {
+        // The Electron preload is renderer code with the preload's Node facades.
+        files: ["packages/wallet-worker/src/electron/preload.ts"],
+        lift: [browserGlobals, nodeGlobals],
+      },
+      {
+        // The Electron main-process host and the utility-process kernel are Node code.
+        files: [
+          "packages/wallet-worker/src/electron/main.ts",
+          "packages/wallet-worker/src/worker/electron.ts",
+          "packages/wallet-worker/src/worker/electron-kernel.ts",
+          "packages/wallet-worker/src/worker/files.ts",
+        ],
+        lift: [nodeGlobals],
+      },
     ],
   },
   {
@@ -165,6 +185,13 @@ const otherOverrides: OxlintOverride[] = [
     },
   },
   {
+    // The Electron harness main reports its JSON-lines log on stdout.
+    files: ["packages/wallet-worker/tests/electron/main.ts"],
+    rules: {
+      "eslint/no-console": "off",
+    },
+  },
+  {
     files: ["packages/*/src/**"],
     rules: {
       // Hermes V1 (what React Native ships) has no ES2023 immutable array
@@ -190,6 +217,17 @@ const otherOverrides: OxlintOverride[] = [
     rules: {
       // Workers capture console output as the log stream.
       "eslint/no-console": "off",
+    },
+  },
+  {
+    // The Electron kernel entry exits the utility process on a transport violation; the
+    // harness driver exits with the harness's own code.
+    files: [
+      "packages/wallet-worker/src/worker/electron.ts",
+      "packages/wallet-worker/tests/electron/run.ts",
+    ],
+    rules: {
+      "unicorn/no-process-exit": "off",
     },
   },
   {

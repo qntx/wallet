@@ -18,13 +18,14 @@ a bad release, a key compromise, user notification — is in
 
 ## Trust boundary
 
-Secrets (seed, private keys, the vault DEK) exist only inside the kernel —
-a Web Worker on web, an isolated Hermes runtime on React Native, a child
-worker on Node. The main runtime carries no signing secrets except user
-exports and the data key. The kernel accepts one serialised command queue
-and validates every message: protocol version, request id, whitelisted
-fields, a 1 MiB cap (`MAX_REQUEST_BYTES`), and only `status`/`vault.reset`
-while the vault is unhealthy — the request path is `handle`/`dispatch` in
+Secrets (seed, private keys, the vault DEK) exist only inside the
+kernel — a Web Worker on web, an isolated Hermes runtime on React
+Native, a child worker on Node, a `utilityProcess` on Electron. The
+main runtime carries no signing secrets except user exports and the
+data key. The kernel accepts one serialised command queue and validates
+every message: protocol version, request id, whitelisted fields, a 1 MiB
+cap (`MAX_REQUEST_BYTES`), and only `status`/`vault.reset` while the
+vault is unhealthy — the request path is `handle`/`dispatch` in
 `packages/wallet-kernel/src/kernel.ts`.
 
 The gated commands run one live user verification per request inside the
@@ -644,6 +645,18 @@ response to a compromised release is in
   page's main thread because WebAuthn is main-thread only. The Web wallet
   resists passive leaks, not active in-page script — reports needing that
   attacker are in scope only where they defeat the Worker boundary.
+- **Electron is the Web hot-wallet model:** the password reaches the
+  kernel through the renderer, so a compromised renderer equals the Web
+  "compromised main runtime". Over the Web host it adds secrets in a separate
+  OS process and locks on suspend/screen lock/quit. It removes the browser
+  sandbox from the kernel (Electron has no sandboxed utility process). A
+  compromised main process can do everything. None of the RN guarantees
+  (kernel-rendered prompt, secure input, system presence prompt) hold. Linux
+  has no screen-lock event (idle lock covers it); the vault and anchor files
+  live under `userData` (a whole-profile restore rolls both back); kernel
+  code integrity is the app's packaging (asar integrity +
+  `onlyLoadAppFromAsar`, `runAsNode`/`nodeOptions`/`nodeCliInspect` fuses
+  off, code signing) — the host cannot check fuses at runtime.
 - **Optional transaction risk scan:** `EngineOptions.gateway.riskScan` is off
   by default. Enabling it sends each scannable transaction's minimum public
   content — EVM `from`/`to`/`value`/`data`, or Solana's fee payer and

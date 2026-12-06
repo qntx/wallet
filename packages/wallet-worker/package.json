@@ -34,6 +34,21 @@
       "import": "./dist/browser.mjs",
       "default": "./dist/browser.mjs"
     },
+    "./electron": {
+      "types": "./dist/electron.d.mts",
+      "import": "./dist/electron.mjs",
+      "default": "./dist/electron.mjs"
+    },
+    "./electron/preload": {
+      "types": "./dist/electron/preload.d.mts",
+      "import": "./dist/electron/preload.mjs",
+      "default": "./dist/electron/preload.mjs"
+    },
+    "./electron/main": {
+      "types": "./dist/electron/main.d.mts",
+      "import": "./dist/electron/main.mjs",
+      "default": "./dist/electron/main.mjs"
+    },
     "./node": {
       "types": "./dist/node.d.mts",
       "import": "./dist/node.mjs",
@@ -45,17 +60,18 @@
     "access": "public"
   },
   "scripts": {
-    "build": "vp run @qntx/wallet#build && vp pack && bun build --target node --splitting --outdir dist --entry-naming \"kernel.[name].js\" src/worker/node.ts && bun build --target browser --splitting --outdir dist --entry-naming \"kernel.[name].js\" src/worker/worker.ts && bun scripts/copy-spark-wasm.ts && bun scripts/kernel-manifest.ts",
+    "build": "vp run @qntx/wallet#build && vp pack && bun build --target node --splitting --outdir dist --entry-naming \"kernel.[name].js\" src/worker/node.ts && bun build --target browser --splitting --outdir dist --entry-naming \"kernel.[name].js\" src/worker/worker.ts && bun build --target node --splitting --outdir dist --entry-naming \"kernel.[name].js\" src/worker/electron.ts && bun scripts/copy-spark-wasm.ts && bun scripts/kernel-manifest.ts",
     "test": "vp test --project node",
     "test:web": "vp test --project web",
     "coverage": "vp test --coverage",
     "test:browser": "playwright test --config tests/browser/playwright.config.ts",
     "smoke:hermes": "vp run @qntx/wallet#build && bun scripts/hermes-smoke.ts",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.src.json && tsc --noEmit -p src/browser/tsconfig.json && tsc --noEmit -p src/worker/tsconfig.json && tsc --noEmit -p tests/browser/page/tsconfig.json && tsc --noEmit -p tests/web/tsconfig.json",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.src.json && tsc --noEmit -p src/browser/tsconfig.json && tsc --noEmit -p src/electron/tsconfig.json && tsc --noEmit -p src/worker/tsconfig.json && tsc --noEmit -p tests/browser/page/tsconfig.json && tsc --noEmit -p tests/web/tsconfig.json",
     "check:pkg": "bun run build && bun ../../scripts/check-api.ts . && publint && attw --pack . --profile esm-only",
     "pack:local": "bun run build && bun pm pack",
     "test:consumer": "bun scripts/consumer-smoke.ts",
-    "consumer:lock": "bun scripts/consumer-lock.ts"
+    "consumer:lock": "bun scripts/consumer-lock.ts",
+    "test:electron": "bun tests/electron/run.ts"
   },
   "dependencies": {
     "@noble/hashes": "2.4.0",
@@ -75,13 +91,20 @@
     "@scure/btc-signer": "2.4.1",
     "@types/node": "26.6.11",
     "@vitest/browser-playwright": "5.1.1",
+    "electron": "45.5.0",
     "playwright": "1.65.1",
     "publint": "0.3.25",
     "typescript": "7.0.2",
     "vite-plus": "1.8.0"
   },
   "peerDependencies": {
-    "@qntx/wallet": "0.17.0"
+    "@qntx/wallet": "0.17.0",
+    "electron": "~45.5.0"
+  },
+  "peerDependenciesMeta": {
+    "electron": {
+      "optional": true
+    }
   },
   "engines": {
     "node": ">=20.19.0"

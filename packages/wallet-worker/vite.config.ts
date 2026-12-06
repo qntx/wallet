@@ -6,6 +6,9 @@ const config: UserConfig = defineConfig({
   pack: {
     entry: {
       browser: "src/browser/index.ts",
+      electron: "src/electron/index.ts",
+      "electron/preload": "src/electron/preload.ts",
+      "electron/main": "src/electron/main.ts",
       node: "src/node/index.ts",
     },
     dts: {
@@ -15,7 +18,7 @@ const config: UserConfig = defineConfig({
       tsconfig: "tsconfig.pack.json",
     },
     deps: {
-      neverBundle: ["@qntx/wallet"],
+      neverBundle: ["@qntx/wallet", "electron"],
       // These entries are the published host wrappers; the kernel's self-contained
       // bundles come from bun build (scripts/build-kernel), not vp pack.
       onlyBundle: [],
@@ -27,10 +30,10 @@ const config: UserConfig = defineConfig({
       provider: "v8",
       reporter: ["text", "text-summary"],
       include: ["src/**/*.ts"],
-      // The two worker entries are one call each into browser-kernel.ts and node-kernel.ts and
+      // The worker entries are one call each into browser-kernel.ts and node-kernel.ts and
       // only run inside a real worker, where V8 coverage is not collected: the Node tests and
       // the Playwright suite exercise them through the built bundles.
-      exclude: ["src/worker/worker.ts", "src/worker/node.ts"],
+      exclude: ["src/worker/worker.ts", "src/worker/node.ts", "src/worker/electron.ts"],
       thresholds: { lines: 90, branches: 79, functions: 89, statements: 90 },
     },
     projects: [

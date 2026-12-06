@@ -61,6 +61,10 @@ const NODE_HOST = [
   "packages/wallet-worker/src/node",
   "packages/wallet-worker/src/worker/node.ts",
   "packages/wallet-worker/src/worker/node-kernel.ts",
+  "packages/wallet-worker/src/worker/electron.ts",
+  "packages/wallet-worker/src/worker/electron-kernel.ts",
+  "packages/wallet-worker/src/worker/files.ts",
+  "packages/wallet-worker/src/electron/main.ts",
 ];
 /** The hosts that bundle the private kernel package. */
 const KERNEL_BUNDLERS = [
@@ -92,7 +96,32 @@ const KERNEL_LAYERS: Readonly<Record<string, ReadonlyArray<string>>> = {
   modules: ["secret", "seed", "derive", "vault", "session", "commands"],
 };
 const KERNEL_COMPOSING_ROOTS: ReadonlySet<string> = new Set(["index.ts", "kernel.ts"]);
-const NODE_HOST_BUILTINS: ReadonlySet<string> = new Set(["worker_threads", "fs/promises"]);
+/** Builtins each Node/Electron host file may use — kept as tight as the file's code needs. */
+const NODE_HOST_BUILTINS: ReadonlyArray<{
+  readonly files: ReadonlyArray<string>;
+  readonly builtins: ReadonlySet<string>;
+}> = [
+  {
+    files: [
+      "packages/wallet-worker/src/node",
+      "packages/wallet-worker/src/worker/node.ts",
+      "packages/wallet-worker/src/worker/node-kernel.ts",
+    ],
+    builtins: new Set(["worker_threads", "fs/promises"]),
+  },
+  {
+    files: [
+      "packages/wallet-worker/src/worker/electron.ts",
+      "packages/wallet-worker/src/worker/electron-kernel.ts",
+      "packages/wallet-worker/src/worker/files.ts",
+    ],
+    builtins: new Set(["fs", "fs/promises", "path"]),
+  },
+  {
+    files: ["packages/wallet-worker/src/electron/main.ts"],
+    builtins: new Set(["fs", "path", "url"]),
+  },
+];
 const CHAIN_SIGNER = /^packages\/wallet-chains\/src\/[^/]+\/sign\.ts$/;
 const BACKEND_PACKAGE = /^@qntx\/[^/]+-(?:wasm|native)$/;
 const NOSTR_TRANSPORT: ReadonlySet<string> = new Set(["./client", "./relay", "./store"]);
@@ -141,23 +170,58 @@ export const RULES: ReadonlyArray<Rule> = [
   },
   {
     id: "resolvable",
-    check: (edge) => (edge.target.kind === "unresolved" ? edge.target.reason : undefined),
+    check: (edge) => {
+      if (edge.target.kind !== "unresolved") {
+        return undefined;
+      }
+      // The worker package's kernel bundles (kernel.node.js, kernel.worker.js,
+      // kernel.electron.js) are dist build artifacts — they never exist in src, so a
+      // module reference to one cannot resolve here. The basename shape is fixed and
+      // the build script is the only producer.
+      if (
+        within(edge.from, "packages/wallet-worker/src") &&
+        /^(?:\.\.\/)*kernel\.[a-z]+\.js$/.test(edge.specifier)
+      ) {
+        return undefined;
+      }
+      return edge.target.reason;
+    },
   },
   {
     id: "platform-neutral",
     check: (edge) => {
-      if (edge.target.kind !== "builtin") {
+      const { target } = edge;
+      if (target.kind !== "builtin") {
         return undefined;
       }
       if (!isLibrarySource(edge.from) && !within(edge.from, NATIVE_KERNEL)) {
         return undefined;
       }
-      if (within(edge.from, ...NODE_HOST) && NODE_HOST_BUILTINS.has(edge.target.name)) {
+      const hostRule = NODE_HOST_BUILTINS.find(
+        (rule) => within(edge.from, ...rule.files) && rule.builtins.has(target.name),
+      );
+      if (hostRule !== undefined) {
         return undefined;
       }
       return within(edge.from, ...NODE_HOST)
-        ? "the Node host may use only node:worker_threads and node:fs/promises"
+        ? "the Node/Electron host files may use only the builtins their code needs (check-boundaries NODE_HOST_BUILTINS)"
         : "Node builtin — library code stays platform-neutral";
+    },
+  },
+  {
+    id: "electron-imports",
+    check: (edge) => {
+      const pkg = packageTarget(edge);
+      if (pkg === undefined || pkg.name !== "electron") {
+        return undefined;
+      }
+      return within(
+        edge.from,
+        "packages/wallet-worker/src/electron/main.ts",
+        "packages/wallet-worker/src/electron/preload.ts",
+      )
+        ? undefined
+        : "electron may be imported only from src/electron/main.ts and src/electron/preload.ts — everything else is structural";
     },
   },
   {

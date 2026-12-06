@@ -6,12 +6,14 @@
   // project the type-aware lint service assigns those files to.
   "exclude": [
     "src/browser",
+    "src/electron",
     "src/worker/worker.ts",
     "src/worker/browser-kernel.ts",
     "src/worker/indexeddb.ts",
     "src/worker/anchor.ts",
     "tests/browser/page",
     "tests/web",
-    "tests/browser-passkey.test.ts"
+    "tests/browser-passkey.test.ts",
+    "tests/electron"
   ]
 }

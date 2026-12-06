@@ -37,8 +37,6 @@ export function encodeImage(image: VaultImage): WireImage {
   return { meta: image.meta, factors: image.factors, records: image.records };
 }
 
-export { assertVaultImage } from "@qntx/wallet-kernel";
-
 export type IdleMinutes = 5 | 15 | 60;
 
 export function isIdleMinutes(value: unknown): value is IdleMinutes {
@@ -99,5 +97,29 @@ export function isNodeWorkerData(
     isIdleMinutes(data["idleMinutes"]) &&
     typeof data["storePort"] === "object" &&
     data["storePort"] !== null
+  );
+}
+
+/**
+ * The first message the Electron utility kernel reads off `process.parentPort`: the session policy
+ * plus the vault directory the main process chose. Strictly validated — anything else must not
+ * start the kernel. `dir` absoluteness is checked in the kernel entry (it may use node:path); this
+ * file stays builtin-free.
+ */
+export type ElectronKernelInit = {
+  readonly t: "init";
+  readonly idleMinutes: IdleMinutes;
+  readonly dir: string;
+};
+
+export function isElectronKernelInit(value: unknown): value is ElectronKernelInit {
+  const init = plainInitObject(value);
+  return (
+    init !== undefined &&
+    Object.keys(init).sort().join(",") === "dir,idleMinutes,t" &&
+    init["t"] === "init" &&
+    isIdleMinutes(init["idleMinutes"]) &&
+    typeof init["dir"] === "string" &&
+    init["dir"].length > 0
   );
 }

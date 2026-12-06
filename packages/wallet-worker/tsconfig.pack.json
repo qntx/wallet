@@ -8,6 +8,12 @@
     "lib": ["es2022", "dom", "dom.iterable"],
     "types": ["node"]
   },
-  "include": ["src/browser/index.ts", "src/node/index.ts"],
+  "include": [
+    "src/browser/index.ts",
+    "src/node/index.ts",
+    "src/electron/index.ts",
+    "src/electron/preload.ts",
+    "src/electron/main.ts"
+  ],
   "exclude": []
 }
