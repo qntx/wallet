@@ -5,12 +5,11 @@
  * pushes a "changed" notice when some other writer committed; `watch` relays it to the kernel. A
  * failed request comes back as `{ t: "failed", code }` and rejects — never left hanging.
  */
-import { KernelError } from "@qntx/wallet-kernel";
+import { KernelError, assertVaultImage } from "@qntx/wallet-kernel";
 import type { KernelErrorCode, RecordStore, StoreOp, VaultAnchor } from "@qntx/wallet-kernel";
 import { walletErrorCode } from "@qntx/wallet/protocol";
 
 import type { StorePort, StoreReply, StoreRequest } from "../shared.ts";
-import { assertVaultImage } from "../shared.ts";
 
 type Pending = {
   readonly resolve: (reply: StoreReply) => void;

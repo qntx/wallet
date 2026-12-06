@@ -13,7 +13,7 @@
  * fails `VersionError` → `unsupported` with reason `newer` (DB_VERSION is 1, the first schema — no
  * older vault database exists). An open request `blocked` longer than five seconds fails.
  */
-import { KernelError, UnsupportedFormatError } from "@qntx/wallet-kernel";
+import { assertVaultImage, KernelError, UnsupportedFormatError } from "@qntx/wallet-kernel";
 import type {
   RecordStore,
   StoredFactor,
@@ -22,8 +22,6 @@ import type {
   VaultImage,
   VaultMeta,
 } from "@qntx/wallet-kernel";
-
-import { assertVaultImage } from "../shared.ts";
 
 const DB_NAME = "qntx-wallet";
 const DB_VERSION = 1; // the IndexedDB schema version — independent of the vault format

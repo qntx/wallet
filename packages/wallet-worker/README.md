@@ -68,6 +68,79 @@ const wallet = await createNodeWallet({
 });
 ```
 
+## Electron
+
+Three entries: `@qntx/wallet-worker/electron/main` for the main process,
+`@qntx/wallet-worker/electron/preload` for the window preload, and
+`@qntx/wallet-worker/electron` for the renderer. The kernel runs in an Electron
+`utilityProcess` forked by the main process; the renderer talks to it over a brokered
+`MessagePort`. Keep `@qntx/wallet-worker/electron/main` external in the app's main-bundle build so
+it resolves `kernel.electron.js` and `spark.wasm` next to itself at runtime, and unpack nothing —
+the kernel runs from inside `app.asar`.
+
+The main process installs the host once, after `ready`, and the app must hold the single-instance
+lock first — `installWalletHost` throws without it:
+
+```ts
+import path from "node:path";
+
+import { app, BrowserWindow } from "electron";
+
+import { installWalletHost } from "@qntx/wallet-worker/electron/main";
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+}
+
+app.whenReady().then(() => {
+  installWalletHost({ origin: "app://wallet.example" });
+  const window = new BrowserWindow({
+    webPreferences: {
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      preload: path.join(import.meta.dirname, "preload.cjs"), // absolute; sandboxed preloads are CJS
+    },
+  });
+  void window.loadURL("app://wallet.example/index.html");
+});
+```
+
+The preload is bundled to CJS and calls `exposeWalletKernel()` — it throws outside a sandboxed,
+context-isolated preload, so a misconfigured window simply never gets a kernel:
+
+```ts
+import { exposeWalletKernel } from "@qntx/wallet-worker/electron/preload";
+
+exposeWalletKernel();
+```
+
+The renderer creates the wallet like on the Web:
+
+```ts
+import { verifyEvent } from "@qntx/nostr";
+import { createElectronWallet } from "@qntx/wallet-worker/electron";
+
+const wallet = await createElectronWallet({
+  passkey: {
+    // WalletOptions requires passkey, but passkey factors answer unsupported on Electron.
+    rpId: "wallet.example.com", // permanent, wallet-only — see Security notes
+    rpName: "Example",
+    walletSalt: "example/wallet",
+    vaultSalt: "example/vault",
+    backupSalt: "example/backup",
+  },
+  autoLock: { platform: "web", idleMinutes: 15 }, // 5 | 15 | 60; max session 12 h
+  verifyEvent,
+});
+```
+
+One kernel per app: the first window to ask owns it, every other window's `createElectronWallet`
+rejects `unavailable`. The kernel locks on suspend, screen lock (not on Linux — the idle lock
+covers it there) and quit, and the vault lives in encrypted files under `userData`. Factors are
+password-only. The trust model is the Web hot-wallet model — the password passes through the
+renderer; see the Electron deployment rule in `SECURITY.md` before shipping.
+
 ## Security notes
 
 - Secrets exist only inside the kernel Worker; `vault.lock()` resolves immediately on the host

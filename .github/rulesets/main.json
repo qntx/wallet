@@ -32,7 +32,10 @@
           { "context": "solana-e2e", "integration_id": 15368 },
           { "context": "bitcoin-e2e", "integration_id": 15368 },
           { "context": "playwright", "integration_id": 15368 },
-          { "context": "native-host-test", "integration_id": 15368 }
+          { "context": "native-host-test", "integration_id": 15368 },
+          { "context": "electron (ubuntu-latest)", "integration_id": 15368 },
+          { "context": "electron (macos-latest)", "integration_id": 15368 },
+          { "context": "electron (windows-latest)", "integration_id": 15368 }
         ]
       }
     }

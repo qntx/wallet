@@ -1,0 +1,506 @@
+/**
+ * The Electron harness renderer: drives the real kernel utility through the production channel —
+ * protocol vectors over a raw port against an in-process baseline kernel, the full
+ * createElectronWallet lifecycle, crash/lock/flood behaviour. Reports every case result to the
+ * harness main. The `?role=` query parameter picks the window's task: `main` runs the case
+ * sequence; the aux roles run their single refusal case.
+ */
+import { hexToBytes } from "@noble/hashes/utils.js";
+
+import { nobleBackend, verifyEvent } from "@qntx/nostr";
+import { WalletError } from "@qntx/wallet";
+import type { Wallet } from "@qntx/wallet";
+import { createMemoryAnchor, createMemoryStore, startKernel } from "@qntx/wallet-kernel";
+import type { Port } from "@qntx/wallet-kernel";
+import { nostr } from "@qntx/wallet/nostr";
+import { decodeFrame, encodeFrame } from "@qntx/wallet/protocol";
+import type { ProtocolValue } from "@qntx/wallet/protocol";
+
+import vectorsJson from "../../../../vectors/protocol.json" with { type: "json" };
+import { createElectronWallet } from "../../dist/electron.mjs";
+import { MAX_SESSION_MS, idleMsOf } from "../../src/shared.ts";
+import { basePlatform } from "../../src/worker/platform.ts";
+
+declare global {
+  var harness: {
+    report: (type: string, data: unknown) => void;
+    onCommand: (cb: (command: { readonly t: string }) => void) => void;
+  };
+}
+
+const report = (type: string, data: unknown = {}): void => {
+  globalThis.harness.report(type, data);
+};
+const caseResult = (name: string, pass: boolean, detail: unknown = {}): void => {
+  report("case", { name, pass, detail });
+};
+const fail = (error: unknown): string =>
+  error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+
+const PASSWORD = "correct horse battery staple";
+const PASSKEY = {
+  rpId: "harness.test",
+  rpName: "Harness",
+  walletSalt: "wallet",
+  vaultSalt: "vault",
+  backupSalt: "backup",
+};
+const OPTIONS = {
+  passkey: PASSKEY,
+  verifyEvent,
+  autoLock: { platform: "web", idleMinutes: 15 } as const,
+};
+
+const sleep = async (ms: number): Promise<void> =>
+  new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+
+async function until(predicate: () => boolean, ms: number, what: string): Promise<void> {
+  const deadline = Date.now() + ms;
+  while (!predicate()) {
+    if (Date.now() > deadline) {
+      throw new Error(`timed out waiting for ${what}`);
+    }
+    // oxlint-disable-next-line eslint/no-await-in-loop -- polling is the point of the helper
+    await sleep(25);
+  }
+}
+
+/** Turns `{ "$bytes": "<hex>" }` markers back into Uint8Array, like the host-side vector tests. */
+function decodeBytes(value: unknown): unknown {
+  if (typeof value !== "object" || value === null) {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map(decodeBytes);
+  }
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- object-narrowed JSON values are record-shaped here
+  const record = value as Record<string, unknown>;
+  const keys = Object.keys(record);
+  if (keys.length === 1 && keys[0] === "$bytes" && typeof record["$bytes"] === "string") {
+    return hexToBytes(record["$bytes"]);
+  }
+  const out: Record<string, unknown> = {};
+  for (const [key, child] of Object.entries(record)) {
+    out[key] = decodeBytes(child);
+  }
+  return out;
+}
+
+/** A raw kernel channel: a MessageChannel port forwarded through the preload/main broker. */
+function rawPort(id: number): {
+  readonly send: (frame: ArrayBuffer) => void;
+  readonly awaitReply: (requestId: number) => Promise<Record<string, unknown>>;
+  readonly closed: Promise<void>;
+  readonly dispose: () => void;
+} {
+  const channel = new MessageChannel();
+  const port = channel.port1;
+  // Replies are matched FIFO, not by id: a malformed envelope is answered under the
+  // unattributed id, never the request's, and one sample is in flight at a time.
+  const replyQueue: Array<Record<string, unknown>> = [];
+  const waiters: Array<(message: Record<string, unknown>) => void> = [];
+  let closedResolve: () => void;
+  const closed = new Promise<void>((resolve) => {
+    closedResolve = resolve;
+  });
+  port.addEventListener("message", (event) => {
+    if (!(event.data instanceof ArrayBuffer)) {
+      return;
+    }
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a decoded frame is structurally a record; the id check narrows further
+    const message = decodeFrame(event.data) as Record<string, unknown>;
+    if (typeof message["id"] !== "number") {
+      return;
+    }
+    const waiter = waiters.shift();
+    if (waiter === undefined) {
+      replyQueue.push(message);
+    } else {
+      waiter(message);
+    }
+  });
+  port.addEventListener("close", () => {
+    closedResolve();
+  });
+  port.start();
+  window.postMessage({ t: "qntx-wallet:port", id, idleMinutes: 15 }, "*", [channel.port2]);
+  return {
+    send: (frame) => {
+      port.postMessage(frame);
+    },
+    awaitReply: async (requestId) =>
+      new Promise((resolve, reject) => {
+        const queued = replyQueue.shift();
+        if (queued !== undefined) {
+          resolve(queued);
+          return;
+        }
+        const timer = setTimeout(() => {
+          reject(new Error(`reply ${requestId} timed out`));
+        }, 10_000);
+        waiters.push((message) => {
+          clearTimeout(timer);
+          resolve(message);
+        });
+      }),
+    closed,
+    dispose: () => {
+      port.close();
+      window.postMessage({ t: "qntx-wallet:kill", id }, "*");
+    },
+  };
+}
+
+/** The in-process baseline kernel: same Web policy, memory store/anchor, direct message loopback. */
+function baselineKernel(): {
+  readonly call: (frame: ArrayBuffer) => Promise<Record<string, unknown>>;
+} {
+  const replyQueue: Array<Record<string, unknown>> = [];
+  const waiters: Array<(message: Record<string, unknown>) => void> = [];
+  const listeners = new Set<(message: unknown) => void>();
+  const port: Port = {
+    post: (message) => {
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the kernel replies are record-shaped protocol values
+      if (typeof (message as { id?: unknown }).id !== "number") {
+        return;
+      }
+      const waiter = waiters.shift();
+      if (waiter === undefined) {
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- protocol messages are record-shaped
+        replyQueue.push(message as Record<string, unknown>);
+      } else {
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- protocol messages are record-shaped
+        waiter(message as Record<string, unknown>);
+      }
+    },
+    listen: (handler) => {
+      listeners.add(handler);
+      return () => {
+        listeners.delete(handler);
+      };
+    },
+  };
+  startKernel(
+    {
+      ...basePlatform(),
+      store: createMemoryStore(),
+      anchor: createMemoryAnchor(),
+      policy: {
+        idle: { ms: idleMsOf(15), activity: "presence" },
+        maxSessionMs: MAX_SESSION_MS,
+        maxScryptLogN: 18,
+      },
+      backends: {
+        nostr: nobleBackend,
+        spark: async () => {
+          await Promise.resolve();
+          throw new Error("no spark in harness");
+        },
+      },
+    },
+    port,
+  );
+  return {
+    call: async (frame) => {
+      const message = decodeFrame(frame);
+      const reply = new Promise<Record<string, unknown>>((resolve, reject) => {
+        const queued = replyQueue.shift();
+        if (queued !== undefined) {
+          resolve(queued);
+          return;
+        }
+        const timer = setTimeout(() => {
+          reject(new Error("baseline reply timed out"));
+        }, 10_000);
+        waiters.push((message) => {
+          clearTimeout(timer);
+          resolve(message);
+        });
+      });
+      for (const listener of listeners) {
+        listener(message);
+      }
+      return reply;
+    },
+  };
+}
+
+type ReplyKind = { readonly kind: "ok" } | { readonly kind: "err"; readonly code: unknown };
+
+function classify(message: Record<string, unknown>): ReplyKind {
+  if ("err" in message) {
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the err field is record-shaped when present
+    return { kind: "err", code: (message["err"] as { code?: unknown })?.code };
+  }
+  return { kind: "ok" };
+}
+
+async function caseVectors(): Promise<void> {
+  const baseline = baselineKernel();
+  const raw = rawPort(900);
+  try {
+    const samples = [
+      ...(vectorsJson as { accept: Array<{ name: string; check: string; message: unknown }> })
+        .accept,
+      ...(vectorsJson as { reject: Array<{ name: string; check: string; message: unknown }> })
+        .reject,
+    ].filter((sample) => sample.check === "request");
+    const mismatches: string[] = [];
+    const unencodable: string[] = [];
+    const timings: Array<{ name: string; ms: number }> = [];
+    let compared = 0;
+    for (const sample of samples) {
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- vector messages are protocol values by construction
+      const message = decodeBytes(sample.message) as ProtocolValue;
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- protocol requests are record-shaped
+      const { id } = message as { id?: unknown };
+      try {
+        encodeFrame(message);
+      } catch (error) {
+        // A sample the frame codec refuses to encode can never exist on the wire — the
+        // strict encoder is exactly what keeps it away from any kernel. Counted, not compared.
+        unencodable.push(`${sample.name}: ${fail(error)}`);
+        continue;
+      }
+      report("vector-start", { name: sample.name });
+      const utilityReply = raw.awaitReply(typeof id === "number" ? id : -1);
+      const started = performance.now();
+      // Encoded once per side: the kernel wipes every frame it consumes, so no copy may be shared.
+      raw.send(encodeFrame(message));
+      try {
+        // Wait for each reply before the next frame — the flood cap counts unanswered frames.
+        // oxlint-disable-next-line eslint/no-await-in-loop -- the flood cap requires one sample in flight at a time
+        const [utility, base] = await Promise.all([
+          utilityReply,
+          baseline.call(encodeFrame(message)),
+        ]);
+        timings.push({ name: sample.name, ms: Math.round(performance.now() - started) });
+        report("vector-sample", { name: sample.name, ms: Math.round(performance.now() - started) });
+        const a = classify(utility);
+        const b = classify(base);
+        compared += 1;
+        if (a.kind !== b.kind || (a.kind === "err" && b.kind === "err" && a.code !== b.code)) {
+          mismatches.push(
+            `${sample.name}: utility ${a.kind}${a.kind === "err" ? `/${String(a.code)}` : ""} vs baseline ${b.kind}${b.kind === "err" ? `/${String(b.code)}` : ""}`,
+          );
+        }
+      } catch (error) {
+        mismatches.push(`${sample.name}: ${fail(error)}`);
+      }
+    }
+    const slowest = timings.toSorted((x, y) => y.ms - x.ms).slice(0, 8);
+    caseResult("vectors", mismatches.length === 0 && compared > 0, {
+      compared,
+      unencodable,
+      mismatches: mismatches.slice(0, 5),
+      totalMs: timings.reduce((sum, t) => sum + t.ms, 0),
+      slowest,
+    });
+  } catch (error) {
+    caseResult("vectors", false, fail(error));
+  } finally {
+    raw.dispose();
+  }
+}
+
+async function createMnemonicWallet(wallet: Wallet): Promise<string> {
+  const draft = await wallet.wallets.createMnemonic({
+    words: 12,
+    factor: { kind: "password", password: PASSWORD },
+  });
+  const words = new TextDecoder().decode(draft.words.read()).split(" ");
+  const created = await draft.confirm(
+    draft.quiz.map((position) => {
+      const word = words[position];
+      if (word === undefined) {
+        throw new Error("quiz position out of range");
+      }
+      return word;
+    }),
+  );
+  return created.walletId;
+}
+
+let signIndex = -1;
+
+async function signSomething(wallet: Wallet, walletId: string): Promise<void> {
+  const api = nostr(wallet);
+  // deriveKey creates — each signing round uses a fresh index or the kernel answers already-exists.
+  signIndex += 1;
+  const key = await api.deriveKey(walletId, signIndex);
+  await api.signer(key.ref).signEvent({
+    kind: 1,
+    content: "harness",
+    created_at: Math.floor(Date.now() / 1000),
+    tags: [],
+    pubkey: key.publicKey,
+  });
+}
+
+async function caseLifecycle(): Promise<{ wallet: Wallet; walletId: string } | undefined> {
+  try {
+    const wallet = await createElectronWallet(OPTIONS);
+    // The vectors case drove the same vault files through mutating samples — start clean.
+    if (wallet.getSnapshot().vault.status !== "uninitialized") {
+      await wallet.vault.reset();
+    }
+    const walletId = await createMnemonicWallet(wallet);
+    await wallet.vault.lock();
+    await until(() => wallet.getSnapshot().vault.status === "locked", 5000, "locked snapshot");
+    await wallet.vault.unlock({ kind: "password", password: PASSWORD });
+    await signSomething(wallet, walletId);
+    caseResult("lifecycle", true);
+    return { wallet, walletId };
+  } catch (error) {
+    caseResult("lifecycle", false, fail(error));
+    return undefined;
+  }
+}
+
+async function caseCrash(wallet: Wallet, walletId: string): Promise<void> {
+  try {
+    report("please-kill-utility");
+    await until(
+      () =>
+        wallet.getSnapshot().vault.status === "locked" &&
+        wallet.getSnapshot().lockReason === "crashed",
+      8000,
+      "crashed snapshot",
+    );
+    await wallet.vault.unlock({ kind: "password", password: PASSWORD });
+    await signSomething(wallet, walletId);
+    caseResult("crash-respawn", true);
+  } catch (error) {
+    caseResult("crash-respawn", false, fail(error));
+  }
+}
+
+async function caseLockAll(wallet: Wallet): Promise<void> {
+  try {
+    report("please-lock-all");
+    await until(
+      () =>
+        wallet.getSnapshot().vault.status === "locked" &&
+        wallet.getSnapshot().lockReason === "background",
+      8000,
+      "background lock snapshot",
+    );
+    await wallet.vault.unlock({ kind: "password", password: PASSWORD });
+    caseResult("lock-all", true);
+  } catch (error) {
+    caseResult("lock-all", false, fail(error));
+  }
+}
+
+async function caseKillDuringCommit(wallet: Wallet): Promise<void> {
+  try {
+    for (let round = 0; round < 10; round += 1) {
+      report("commit-round", { round });
+      // A burst of cheap commits; the harness main kills the utility at a random 0–50 ms offset
+      // into the burst. Crashed calls are expected — the vault must survive every one.
+      for (let i = 0; i < 15; i += 1) {
+        const secret = `0x${(round * 15 + i + 1).toString(16).padStart(64, "0")}`;
+        try {
+          // oxlint-disable-next-line no-await-in-loop -- the burst must serialize so commits overlap the kill
+          await wallet.keys.import("evm", secret);
+        } catch {
+          // a crashed kernel fails the in-flight imports — expected
+        }
+      }
+      // oxlint-disable-next-line no-await-in-loop -- rounds are sequential by design
+      await wallet.vault.unlock({ kind: "password", password: PASSWORD });
+      // oxlint-disable-next-line no-await-in-loop -- rounds are sequential by design
+      await wallet.keys.list();
+      if (wallet.getSnapshot().vault.status !== "unlocked") {
+        throw new Error(`round ${round}: vault not unlocked after respawn`);
+      }
+    }
+    caseResult("kill-during-commit", true);
+  } catch (error) {
+    caseResult("kill-during-commit", false, fail(error));
+  }
+}
+
+async function caseFlood(): Promise<void> {
+  try {
+    const raw = rawPort(950);
+    const wrongPassword = new TextEncoder().encode("a wrong password entirely");
+    const unlock = encodeFrame({
+      v: 3,
+      id: 1,
+      method: "vault.unlock",
+      params: { factor: { kind: "password", password: wrongPassword } },
+    });
+    raw.send(unlock);
+    for (let id = 100; id < 164; id += 1) {
+      raw.send(encodeFrame({ v: 3, id, method: "status", params: null }));
+    }
+    const timeout = async (): Promise<"timeout"> => {
+      await sleep(10_000);
+      return "timeout";
+    };
+    const closed = async (): Promise<"closed"> => {
+      await raw.closed;
+      return "closed";
+    };
+    const outcome = await Promise.race([closed(), timeout()]);
+    raw.dispose();
+    if (outcome !== "closed") {
+      throw new Error("the flooded utility never exited");
+    }
+    // A fresh kernel serves normally afterwards.
+    const fresh = rawPort(960);
+    const reply = fresh.awaitReply(1);
+    fresh.send(encodeFrame({ v: 3, id: 1, method: "status", params: null }));
+    const message = await reply;
+    fresh.dispose();
+    caseResult("flood", "ok" in message || "err" in message, { reply: Object.keys(message) });
+  } catch (error) {
+    caseResult("flood", false, fail(error));
+  }
+}
+
+async function auxRefusal(role: string): Promise<void> {
+  try {
+    const wallet = await createElectronWallet(OPTIONS);
+    void wallet;
+    caseResult(role, false, "createElectronWallet resolved instead of rejecting");
+  } catch (error) {
+    const pass = error instanceof WalletError && error.code === "unavailable";
+    caseResult(role, pass, fail(error));
+  }
+  report("aux-done", { role });
+}
+
+async function mainRole(): Promise<void> {
+  await caseVectors();
+  const lifecycle = await caseLifecycle();
+  if (lifecycle !== undefined) {
+    const { wallet, walletId } = lifecycle;
+    await caseCrash(wallet, walletId);
+    await caseLockAll(wallet);
+    await caseKillDuringCommit(wallet);
+    // The flood case needs a cold, locked vault — lock the wallet first.
+    await wallet.vault.lock();
+    await caseFlood();
+  }
+  report("main-done");
+}
+
+async function main(): Promise<void> {
+  const role = new URLSearchParams(location.search).get("role") ?? "main";
+  report("renderer-booted", {
+    role,
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the preload marker is a bare boolean when present
+    marker: (globalThis as { qntxWalletKernel?: unknown }).qntxWalletKernel === true,
+  });
+  try {
+    await (role === "main" ? mainRole() : auxRefusal(role));
+  } catch (error) {
+    report("harness-error", { role, error: fail(error) });
+  }
+}
+
+await main();

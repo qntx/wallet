@@ -35,6 +35,11 @@
         "../../packages/wallet-engine/src/gateway/contract/index.ts"
       ],
       "@qntx/wallet-worker/browser": ["../../packages/wallet-worker/src/browser/index.ts"],
+      "@qntx/wallet-worker/electron": ["../../packages/wallet-worker/src/electron/index.ts"],
+      "@qntx/wallet-worker/electron/main": ["../../packages/wallet-worker/src/electron/main.ts"],
+      "@qntx/wallet-worker/electron/preload": [
+        "../../packages/wallet-worker/src/electron/preload.ts"
+      ],
       "@qntx/wallet-worker/node": ["../../packages/wallet-worker/src/node/index.ts"],
       "@qntx/wallet-native": ["../../packages/wallet-native/src/index.ts"],
       "@qntx/wallet-native/secure-input": ["../../packages/wallet-native/src/secure-input.ts"],

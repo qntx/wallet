@@ -9,6 +9,14 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ## [Unreleased]
 
+### Added
+
+- `@qntx/wallet-worker` gains the Electron host: `@qntx/wallet-worker/electron/main`
+  (`installWalletHost`) for the main process, `/electron/preload` (`exposeWalletKernel`) for the
+  window preload and `/electron` (`createElectronWallet`) for the renderer. The kernel runs in an
+  Electron `utilityProcess` with the vault in files under `userData`, one kernel per app, locking
+  on suspend/screen lock/quit. `electron` is an optional peer dependency.
+
 ### Breaking changes
 
 - `@qntx/wallet-native` no longer exports the kernel channel frame codec — `encodeFrame`,

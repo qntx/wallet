@@ -68,6 +68,9 @@ const BUILTIN_RE =
 const CHAIN_SIGNER = /^packages\/wallet-chains\/src\/[^/]+\/sign\.ts$/;
 const BACKEND_PACKAGE = /^@qntx\/[^/]+-(?:wasm|native)(?:\/|$)/;
 const NODE_HOST_BUILTINS: ReadonlySet<string> = new Set(["worker_threads", "fs/promises"]);
+/** The Electron main-process host is Node code too — as tight as src/electron/main.ts needs. */
+const ELECTRON_MAIN = "packages/wallet-worker/src/electron/main.ts";
+const ELECTRON_MAIN_BUILTINS: ReadonlySet<string> = new Set(["fs", "path", "url"]);
 
 // `new Worker(new URL("kernel.worker.js", import.meta.url))` names a dist artefact that does not
 // exist in the tree; the worker plugin insists on bundling it, so an empty module stands in.
@@ -287,10 +290,16 @@ function judge(
   };
   const externalRule = (external: External): string | undefined => {
     if (external.kind === "builtin") {
-      return (kind === "node-host" || kind === "host-enclave") &&
+      if (
+        (kind === "node-host" || kind === "host-enclave") &&
         NODE_HOST_BUILTINS.has(external.name)
-        ? undefined
-        : "Node builtin — bundled code stays platform-neutral";
+      ) {
+        return undefined;
+      }
+      if (entry === ELECTRON_MAIN && ELECTRON_MAIN_BUILTINS.has(external.name)) {
+        return undefined;
+      }
+      return "Node builtin — bundled code stays platform-neutral";
     }
     const { name } = external;
     // A workspace specifier that stayed external did not resolve to a source export — it would

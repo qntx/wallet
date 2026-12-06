@@ -1,0 +1,12 @@
+{
+  // Electron host code — the DOM renderer entry, the DOM+preload entry and the main-process
+  // entry in one program. electron's own types arrive through the `electron` import and its
+  // NodeJS.Process augmentation; node types cover the preload/main process object. The nested
+  // tsconfig.json also makes the type-aware lint project service assign these files here.
+  "extends": "../../../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["es2022", "dom", "dom.iterable"],
+    "types": ["node"]
+  },
+  "include": ["."]
+}
