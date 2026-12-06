@@ -9,31 +9,31 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-06
+
+The engine gains a final, awaitable shutdown (`engine.destroy()`) and an observable start state
+(`engine.status`), and every send-prepare refusal is typed (`PrepareRefusedError.reason`) instead
+of a message to parse. Bitcoin CPFP becomes one request for the wallet's own sends and for
+incoming unconfirmed payments, with inscription-bearing outputs spent only when named; fee UIs
+read the exact tier rates a build uses and signing reviews see what a build spends and returns.
+Solana reviews name the provable owner of a token account the transaction creates, the rent the
+signer pays for each account it creates and the decimals of unlisted mints. Built-in networks can
+be turned off and custom endpoints removed, `NETWORK_EXPLORERS` maps every built-in network to its
+block explorer, and payment resolution can be aborted. Card wallets persist only answers a second
+card session confirms and target the minimal-hardening card applet. Hosts move with the kernel's
+protocol libraries: `@qntx/nostr`/`@qntx/nostr-native` 0.18.0, `@qntx/ur` 4.2.0 and, with the
+WalletConnect module, `@reown/walletkit` 1.7.0 with `@walletconnect/*` 2.26.1 (MIGRATION §72).
+The vault stays at format 6, the backup envelope at version 4 and the engine store at its schema;
+an unreadable `networks` store record now stops the engine start as `EngineStoreError`
+`unsupported` instead of being dropped (MIGRATION §66). Card wallets remain unusable: no
+production card certificate anchor is pinned.
+
 ### Breaking changes
 
-- `@qntx/wallet-engine`: the `cpfp` request input is now `{ method: "cpfp", account, network,
-  txid, fee }` — `{ txId, feeRate }` is gone. `txid` is the unconfirmed parent's on-chain id, so
-  one request bumps the wallet's own send (pass its hash) or an incoming unconfirmed payment
-  whose output the account owns; `fee` is the target package (parent + child) rate as a tier or
-  `{ satPerVbyte }`. A child of an untracked parent carries no `parentId` and its request no
-  `target`. For a parent that is not a tracked own send the child skips inscription-protected
-  outputs unless they are named in the new optional `inputs` list — the explicit opt-in — and
-  refuses `input-frozen` when every owned output is protected. (MIGRATION §71) (#556, #585)
 - `@qntx/wallet-engine`: `engine.unsubscribe()` is replaced by `await engine.destroy()` — async,
   idempotent and final. Destroy detaches the wallet listener, waits for an in-flight start, closes
   the session store and stops the phishing-list refresh while the wallet itself may stay unlocked.
   (MIGRATION §61)
-- Card wallets confirm WalletInfo and account-node answers in a second independent card session,
-  reject seed-free nodes even when both sessions agree, and check ECDSA task keys against the
-  persisted material before signing. Enrol `create`/`add` takes three taps instead of two, and
-  change-access/install/account flows take longer within a tap; `card-access-unchanged` is a new
-  `WalletError.code`. (MIGRATION §59)
-- The card wallet targets qntx/wallet-applet at `d31e6aa` (the minimal fault hardening, with the
-  public wallet info stored outside the seal array; same wire format and vectors): the card
-  refuses derivation paths deeper than 6 (the kernel sends depth ≤ 5), the tap budget is re-priced
-  from the applet's measurements (a card-signed PSBT fits at most 38 ECDSA or 24 BIP-340 inputs),
-  and `erase` drops the card from the record only after a fresh session shows STATUS = BLANK —
-  otherwise `card-fault`. (MIGRATION §59)
 - `@qntx/wallet-engine`: `NftTransferError`/`NftRefusal` are replaced by `PrepareRefusedError` —
   still a `ChainError` with code `invalid-request` — whose `reason: PrepareRefusal` names the
   refusal for every family's send prepare and the Bitcoin replace/CPFP prepares:
@@ -42,30 +42,37 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   `replacement-unfundable`, `not-nft`, `not-owned`, `programmable`, `frozen` or `not-found`; the
   NFT `insufficient-balance` is now `insufficient-token-balance`. Hosts branch on `reason`, never
   on the message. (MIGRATION §63) (#552)
+- `@qntx/wallet-engine`: the `cpfp` request input is now `{ method: "cpfp", account, network,
+  txid, fee }` — `{ txId, feeRate }` is gone. `txid` is the unconfirmed parent's on-chain id, so
+  one request bumps the wallet's own send (pass its hash) or an incoming unconfirmed payment
+  whose output the account owns; `fee` is the target package (parent + child) rate as a tier or
+  `{ satPerVbyte }`. A child of an untracked parent carries no `parentId` and its request no
+  `target`. For a parent that is not a tracked own send the child skips inscription-protected
+  outputs unless they are named in the new optional `inputs` list — the explicit opt-in — and
+  refuses `input-frozen` when every owned output is protected. (MIGRATION §71) (#556, #585)
 - `@qntx/wallet-engine`: an unreadable `customRpc`/`disabled` networks store record now fails
-  the engine start as `EngineStoreError` `unsupported`/`newer` and is left untouched, instead of
-  being skipped and later overwritten. (MIGRATION §66) (#551)
+  the engine start with `EngineStoreError` `unsupported`/`newer` (logged as `engine start failed`,
+  `engine.status` back at `stopped`) and is left untouched, instead of being skipped and later
+  overwritten. (MIGRATION §66) (#551)
+- Dependencies: `@qntx/wallet` and `@qntx/wallet-engine` peer `@qntx/nostr` `~0.18.0`,
+  `@qntx/wallet` peers `@qntx/ur` 4.2.0, `@qntx/wallet-native` peers `@qntx/nostr-native` 0.18.0,
+  and `@qntx/wallet-engine`'s WalletConnect peers move to `@reown/walletkit` 1.7.0 with
+  `@walletconnect/core`, `types` and `utils` 2.26.1; hosts install that set with 0.17.0. (MIGRATION
+  §72) (#566)
+- Card wallets confirm WalletInfo and account-node answers in a second independent card session,
+  reject seed-free nodes even when both sessions agree, and check ECDSA task keys against the
+  persisted material before signing. Enrol `create`/`add` takes three taps instead of two, and
+  change-access/install/account flows take longer within a tap; `card-access-unchanged` is a new
+  `WalletError.code`, so exhaustive switches over the code must handle it. (MIGRATION §59)
+- The card wallet targets qntx/wallet-applet at `d31e6aa` (the minimal fault hardening, with the
+  public wallet info stored outside the seal array; same wire format and vectors): the card
+  refuses derivation paths deeper than 6 (the kernel sends depth ≤ 5), the tap budget is re-priced
+  from the applet's measurements (a card-signed PSBT fits at most 38 ECDSA or 24 BIP-340 inputs),
+  and `erase` drops the card from the record only after a fresh session shows STATUS = BLANK —
+  otherwise `card-fault`. (MIGRATION §59)
 
 ### Added
 
-- `@qntx/wallet-chains`: `NETWORK_EXPLORERS` maps each built-in network's CAIP-2 id to its block
-  explorer URL templates (`tx`, `address`, `token` where the explorer has a token page), verified
-  against the chains' official documentation. (MIGRATION §67)
-- `@qntx/wallet-engine`: a pending Solana request exposes `solana.accountCreations` — the
-  accounts the transaction creates with the signer's lamports (ATA creations it pays for and
-  System CreateAccounts from it), each with its owner, mint, program and the rent-exempt minimum
-  read at prepare, Token-2022 account extensions included. (MIGRATION §70)
-- `@qntx/wallet-chains` / `@qntx/wallet-engine`: a Solana `transferChecked` outflow whose
-  destination token account the same signed message creates through the Associated Token Account
-  program gains `owner` — the provable ATA owner. The confirm prompt names the owner as the
-  recipient (`Send <amount> to <owner> (token account <to>)`), and recipient risk
-  (first-recipient, address-poisoning, known addresses, history counterparties) runs on the
-  owner. (MIGRATION §69)
-- `@qntx/wallet-engine`: every SPL send the engine builds includes the idempotent associated
-  token account create, existing account or not, so the signing prompt and the outflow always
-  name the recipient (`owner`) rather than only a token account. The create pays no rent when
-  the account exists; the message grows by one instruction (about 106 bytes) and the adapter no
-  longer reads the destination account. (MIGRATION §69)
 - `@qntx/wallet-engine`: `engine.status` exposes the start state (`stopped`, `starting`,
   `started`); `history` and `addressBook` are usable once it is `started`. (MIGRATION §62)
 - `@qntx/wallet-engine`: `payments.resolve` accepts an optional `AbortSignal`; aborting rejects
@@ -80,10 +87,31 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 - `@qntx/wallet-engine`: `networks.setEnabled(network, enabled)` turns a built-in network off
   (persisted in state `disabled`) — a turned-off network has no read client and is refused exactly
   like an endpoint-less one — and `networks.removeRpc(network, url)` removes a custom endpoint.
-  (MIGRATION §66) (#551)
+  `networks.enabled(family)` lists only networks that are on and have at least one endpoint, and
+  the status poll skips a tracked transaction on a turned-off network silently until it is turned
+  back on. (MIGRATION §66) (#551)
+- `@qntx/wallet-chains`: `NETWORK_EXPLORERS` (from `@qntx/wallet-chains/explorers`, also
+  re-exported from the root) maps each built-in network's CAIP-2 id to its block explorer URL
+  templates (`tx`, `address`, `token` where the explorer has a token page), verified against the
+  chains' official documentation. (MIGRATION §67)
+- `@qntx/wallet-chains` / `@qntx/wallet-engine`: a Solana `transferChecked` outflow whose
+  destination token account the same signed message creates through the Associated Token Account
+  program gains `owner` — the provable ATA owner. The confirm prompt names the owner as the
+  recipient (`Send <amount> to <owner> (token account <to>)`), and recipient risk
+  (first-recipient, address-poisoning, known addresses, history counterparties) runs on the
+  owner. (MIGRATION §69)
+- `@qntx/wallet-engine`: a pending Solana request exposes `solana.accountCreations` — the
+  accounts the transaction creates with the signer's lamports (ATA creations it pays for and
+  System CreateAccounts from it), each with its owner, mint, program and the rent-exempt minimum
+  read at prepare, Token-2022 account extensions included. (MIGRATION §70)
 
 ### Changed
 
+- `@qntx/wallet-engine`: every SPL send the engine builds includes the idempotent associated
+  token account create, existing account or not, so the signing prompt and the outflow always
+  name the recipient (`owner`) rather than only a token account. The create pays no rent when
+  the account exists; the message grows by one instruction (about 106 bytes) and the adapter no
+  longer reads the destination account. (MIGRATION §69)
 - `@qntx/wallet-chains` / `@qntx/wallet-engine`: an unlisted SPL mint's `transferChecked` outflow
   and its simulated balance change now carry the mint's decimals (the instruction's checked byte
   at decode time, the mint account's own byte in simulation), so 1.5 of a 6-decimal token renders
@@ -94,30 +122,27 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   third-party package whose code is in `kernel-entry.js`, derived from rolldown's module graph;
   generation fails on a package bundled in two versions. Dependabot no longer proposes
   `vitest`/`@vitest/*`; they are bumped with vite-plus.
-- Dependencies: the kernel-bundled protocol libraries move to `ox` 1.9.0, `@solana/addresses`,
-  `@solana/codecs`, `@solana/transaction-messages` and `@solana/transactions` 8.6.0, with `viem`
-  2.58.6, `@solana/kit` 8.6.0 and `@solana-program/token-2022` 0.20.1 in the engine. The native
-  kernel bundle is regenerated; every fixed vector is unchanged. viem 2.58.6 still pins `ws`
-  8.21.0, so the `ws` override advice under 0.16.0 still applies.
+- Dependencies: the kernel-bundled protocol libraries move to `@qntx/nostr` 0.18.0, `@qntx/ur`
+  4.2.0, `ox` 1.9.1, `@solana/addresses`, `@solana/codecs`, `@solana/transaction-messages` and
+  `@solana/transactions` 8.6.0, with `viem` 2.58.8, `@solana/kit` 8.6.0 and
+  `@solana-program/token-2022` 0.20.1 in the engine (the peer moves are under Breaking changes).
+  Scanned URs whose CBOR nests deeper than 64 levels now fail as `ResourceLimit` (`cborDepth`)
+  instead of decoding — a malformed-input rejection, not a format change. viem 2.58.8 still pins
+  `ws` 8.21.0, so the `ws` override advice under 0.16.0 still applies. (#566)
 - Dependencies: `@qntx/wallet-native` moves to `cborg` 7.0.0 for kernel channel frames and passkey
   attestation decoding. The bytes it emits and the inputs it accepts are unchanged (floats, `Map`
-  and boxed values never reach the encoder); the native kernel bundle is regenerated and the frame
-  and vault-image vectors are unchanged.
+  and boxed values never reach the encoder).
+- The native kernel bundle is regenerated (3,155,095 -> 3,180,967 bytes since 0.16.0, the card
+  second-session confirmation, the Solana review data and the library moves above); the kernel
+  manifest still reads protocol 3 and vault format 6 and every budget is unchanged. Fixed vectors
+  change only where behaviour did: `vectors/card/` is re-pinned to the applet commit, and the
+  Solana `transferChecked` prompt in `vectors/chains/signing-classes.json` and
+  `vectors/prompts/locales.json` names the ATA owner.
 - Dependencies: development/test dependencies only — `@reown/walletkit` 1.7.0 with
-  `@walletconnect/core`, `sign-client`, `types` and `utils` 2.26.1 (`@qntx/wallet-engine`'s
-  WalletConnect peer ranges move with them, so hosts that install the WalletConnect module must
-  install that set) and `@metamask/eth-sig-util` 10.0.1 as the EIP-712 test oracle. The oracle now
-  returns `Uint8Array` hashes, so the vector generators and oracle comparisons convert with
-  `bytesToHex` instead of `Buffer#toString("hex")`; every fixed vector is byte-identical.
-- Dependencies: the kernel-protocol libraries move to `@qntx/nostr` 0.18.0, `@qntx/ur` 4.2.0, `ox`
-  1.9.1 and `viem` 2.58.8. `@qntx/wallet` and `@qntx/wallet-engine` now peer `@qntx/nostr` `~0.18.0`,
-  `@qntx/wallet-native` peers `@qntx/nostr-native` 0.18.0 and `@qntx/wallet` peers `@qntx/ur` 4.2.0,
-  so hosts must move with them. The native kernel bundle is regenerated (3,176,806 -> 3,178,922
-  bytes: `@qntx/ur` +1,928 for the typed-entry CBOR depth check, `ox` +188, the rest of the bundle
-  byte-identical); every budget is unchanged and every fixed vector is unchanged. Scanned URs whose
-  CBOR nests deeper than 64 levels now fail as `ResourceLimit` (`cborDepth`) instead of decoding —
-  a malformed-input rejection, not a format change. A fresh consumer pinning `@qntx/nostr` and
-  `@qntx/nostr-native` 0.18.0 installs without peer warnings. (#566)
+  `@walletconnect/core`, `sign-client`, `types` and `utils` 2.26.1 and `@metamask/eth-sig-util`
+  10.0.1 as the EIP-712 test oracle. The oracle now returns `Uint8Array` hashes, so the vector
+  generators and oracle comparisons convert with `bytesToHex` instead of `Buffer#toString("hex")`;
+  every fixed vector is byte-identical.
 
 ### Fixed
 
@@ -138,9 +163,6 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   bytes; 31- and 33-byte strings of a valid length no longer pass. (#563)
 - `@qntx/wallet-engine`: a Bitcoin CPFP whose fee would leave the change output below the dust
   limit is refused before the build instead of constructing an unbroadcastable child. (#552)
-- `@qntx/wallet-engine`: a tracked transaction on a network the user turned off no longer makes
-  the status poll throw and log `tx status poll failed` every tick; the poll skips the network
-  silently and resumes when it is turned back on. (#551)
 - Dependencies: `cross-spawn` moves to 7.1.2 in `bun.lock` and `apps/harness/bun.lock`
   (GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f), so the audit no longer accepts
   the three advisories. It is reached only through react-native's and expo's development tooling;
@@ -3224,7 +3246,8 @@ engine is in this repository but not yet published to npm.
 - `@qntx/wallet-worker/node`: `createNodeWallet` runs the same kernel in `worker_threads`, with the test-only `createSoftwarePasskey`.
 - The kernel: BIP-39 (random with a backup quiz, import, export), passkey wallets (PRF output as BIP-39 entropy), BIP-32 and NIP-06 derivation, `walletId`, an XChaCha20-Poly1305 vault whose public headers are authenticated and record-kind agnostic (an unknown kind reports `corrupted` rather than silently dropping data), password and passkey factors with online rate limiting, sessions with idle and absolute limits, a statically composed Nostr module (derived keys, nsec, ncryptsec, generated, NIP-46 client; NIP-04, NIP-44 and batched NIP-59 unwrapping).
 
-[Unreleased]: https://github.com/qntx/wallet/compare/v0.16.0...HEAD
+[Unreleased]: https://github.com/qntx/wallet/compare/v0.17.0...HEAD
+[0.17.0]: https://github.com/qntx/wallet/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/qntx/wallet/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/qntx/wallet/compare/v0.14.1...v0.15.0
 [0.14.1]: https://github.com/qntx/wallet/compare/v0.14.0...v0.14.1

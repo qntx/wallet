@@ -1,11 +1,11 @@
-# Migrating from 0.13.0, 0.14.0, 0.14.1 or 0.15.0
+# Migrating from 0.13.0, 0.14.0, 0.14.1, 0.15.0 or 0.16.0
 
 This guide covers every change a host of `@qntx/wallet`, `@qntx/wallet-engine`,
-`@qntx/wallet-native` and `@qntx/wallet-worker` has to act on between the 0.13.0 and 0.16.0
+`@qntx/wallet-native` and `@qntx/wallet-worker` has to act on between the 0.13.0 and 0.17.0
 releases: §1–§35 cover 0.13.0 → 0.14.0, §36–§37 cover 0.14.0 → 0.14.1, §38–§42 cover
-0.14.1 → 0.15.0, §43–§58 cover 0.15.0 → 0.16.0, and §59–§71 cover 0.16.0 → the next release. A
-0.16.0 host acts on §59–§71 only, a 0.15.0 host on §43–§71, a 0.14.1 host on §38–§71, a 0.14.0 host
-on §36–§71, and a 0.13.0 host on every section.
+0.14.1 → 0.15.0, §43–§58 cover 0.15.0 → 0.16.0, and §59–§72 cover 0.16.0 → 0.17.0. A 0.16.0 host
+acts on §59–§72 only, a 0.15.0 host on §43–§72, a 0.14.1 host on §38–§72, a 0.14.0 host on
+§36–§72, and a 0.13.0 host on every section.
 [CHANGELOG.md](CHANGELOG.md) lists every change; this file only lists what needs host work,
 grouped by task.
 
@@ -19,6 +19,17 @@ release their kernel was built for. `@qntx/wallet`'s root declarations now refer
 `skipLibCheck: false` and did not install the optional `@qntx/wallet-chains` peer adds it.
 
 ## What users lose on upgrade
+
+The 0.16.0 → 0.17.0 upgrade keeps every vault, backup and engine store as it is: the vault stays at
+format 6 (the kernel manifest still reads protocol 3), the backup envelope at version 4 and the
+engine database at its schema, and no persisted record changes shape. The engine store gains one
+record, `networks`/`disabled`, written only when the user turns a network off (§66). The two
+`networks` records are now read strictly: a `customRpc` or `disabled` record that is not valid JSON
+of the expected shape stops the engine start with `EngineStoreError` `unsupported`/`newer` and is
+left untouched, where 0.16.0 skipped an unreadable `customRpc` and overwrote it on the next endpoint
+change. 0.16.0 only ever wrote readable records, so a store it wrote starts normally. A downgrade
+back to 0.16.0 keeps every record, but 0.16.0 does not read `disabled`: every network the user
+turned off is on again.
 
 The 0.15.0 → 0.16.0 upgrade keeps every vault and engine store as it is (the vault stays at format
 6, the engine database at its schema), but the backup envelope moves to version 4: on the first
@@ -1094,6 +1105,9 @@ export function sparkStateLabel(state: SparkPaymentState): string {
 | `IntentWarning` kind `"platform-fee"`                                                                                  | `DisplayIntent.platformFees` (§48)                                                      |
 | `TRON_MEMO_MAX_BYTES`, `tronMemoBytes` (`@qntx/wallet-chains/tron`)                                                    | `MEMO_MAX_BYTES`, `memoBytes` (`@qntx/wallet-chains`)                                   |
 | kernel wire method `wallet.discardMnemonic`                                                                            | `wallet.discardDraft` (§53)                                                             |
+| `NftTransferError`, `NftRefusal`; the NFT refusal `insufficient-balance`                                               | `PrepareRefusedError`, `PrepareRefusal`; `insufficient-token-balance` (§63)             |
+| `engine.unsubscribe()`                                                                                                 | `await engine.destroy()` (§61)                                                          |
+| `cpfp` request input `txId`, `feeRate`                                                                                 | `txid` (the parent's on-chain id), `fee`, `account`, `network` (§71)                    |
 
 ## 14. New error codes
 
@@ -2210,7 +2224,7 @@ The vault gains a `card-wallet` record kind; existing vault wallets are unchange
    `wallets.exportMnemonic` answer `unsupported` for a card wallet. Hide them for
    `custody: "card"`.
 5. **Platforms.** Only `@qntx/wallet-native` has a card platform. Web and Node answer every
-   `card.*` call `unsupported`. **No release up to 0.16.0 pins a production card certificate
+   `card.*` call `unsupported`. **No release up to 0.17.0 pins a production card certificate
    anchor**, so every card — genuine or not — answers `card-not-genuine` until a later release ships
    the production anchor. Ship the card UI behind a flag, or not at all, until then.
 6. **New error codes** (§14): `card-not-genuine` (the certificate does not chain to a pinned
@@ -4480,7 +4494,7 @@ For a gateway operator deploying 0.16.0 after 0.15.0:
 
 ## 59. Card answers confirmed in a second session
 
-For a host upgrading from 0.16.0 to the next release:
+For a host upgrading from 0.16.0 to 0.17.0:
 
 1. **New error code `card-access-unchanged`.** A CHANGE command can answer success without taking
    effect. The kernel now reopens the card session and proves the new code before recording it;
@@ -4521,7 +4535,7 @@ with the applet of item 3.
 
 ## 60. Aborting payment resolution
 
-For a host upgrading from 0.16.0 to the next release:
+For a host upgrading from 0.16.0 to 0.17.0:
 
 1. **`engine.payments.resolve` can be cancelled.** Pass `{ signal }` as its second argument when
    the user closes the payment sheet or another input supersedes the resolution. An already
@@ -4529,7 +4543,14 @@ For a host upgrading from 0.16.0 to the next release:
    rejects with the signal's reason rather than `PaymentError("network")`. The LNURL endpoint's own
    30-second bound still applies when no caller signal is passed.
 
+[`tests/migration/payment-abort.ts`](tests/migration/payment-abort.ts):
+
 ```ts
+/**
+ * Aborting payment resolution: `engine.payments.resolve` takes `{ signal }` as a second argument.
+ * An already aborted signal rejects before any network fetch, and an abort while the LNURL fetch is
+ * in flight rejects with the signal's reason rather than `PaymentError("network")`.
+ */
 import type { PaymentParse, WalletEngine } from "@qntx/wallet-engine";
 
 export const resolvePayment = async (
@@ -4552,7 +4573,7 @@ export const resolvePayment = async (
 
 ## 61. Engine shutdown is `destroy`
 
-For a host upgrading from 0.16.0 to the next release:
+For a host upgrading from 0.16.0 to 0.17.0:
 
 1. **Replace the synchronous unsubscribe with the asynchronous final shutdown.** `engine.destroy()`
    detaches the wallet listener, waits for any start already in flight, closes the session store
@@ -4561,18 +4582,28 @@ For a host upgrading from 0.16.0 to the next release:
    itself may remain unlocked. Controller reads answer as they do on lock; there are no per-method
    destroyed errors to handle.
 
+[`tests/migration/engine-destroy.ts`](tests/migration/engine-destroy.ts):
+
 ```ts
+/**
+ * Engine shutdown is `destroy`: the asynchronous, final shutdown replaces the synchronous
+ * `unsubscribe`. It is idempotent — every call returns the same promise — and final: later lock,
+ * unlock or snapshot changes never start the engine again.
+ */
 import type { WalletEngine } from "@qntx/wallet-engine";
 
 export const destroyEngine = async (engine: WalletEngine): Promise<void> => {
-  // before: engine.unsubscribe();
+  // oxlint-disable typescript/no-unsafe-call -- demonstrates the removed 0.16.0 method
+  // @ts-expect-error — `unsubscribe` is gone; `destroy` is the async, final shutdown
+  engine.unsubscribe();
+  // oxlint-enable typescript/no-unsafe-call
   await engine.destroy();
 };
 ```
 
 ## 62. Engine start state
 
-For a host upgrading from 0.16.0 to the next release:
+For a host upgrading from 0.16.0 to 0.17.0:
 
 1. **`engine.status` reports when the engine is usable.** The read-only store starts at
    `stopped`, moves through `starting` on unlock and reaches `started` only after the whole
@@ -4580,7 +4611,14 @@ For a host upgrading from 0.16.0 to the next release:
    `started`; a failed start and every lock end `stopped`, and a destroyed engine never leaves
    `stopped`. Subscribe instead of inferring readiness from the wallet's vault state:
 
+[`tests/migration/engine-status.ts`](tests/migration/engine-status.ts):
+
 ```ts
+/**
+ * `engine.status` reports when the engine is usable: `stopped` → `starting` on unlock → `started`
+ * once the whole controller start sequence has succeeded. Subscribe instead of inferring readiness
+ * from the wallet's vault state.
+ */
 import type { WalletEngine } from "@qntx/wallet-engine";
 
 export const watchEngineStatus = (engine: WalletEngine, showWalletData: () => void): (() => void) =>
@@ -4593,7 +4631,7 @@ export const watchEngineStatus = (engine: WalletEngine, showWalletData: () => vo
 
 ## 63. Typed prepare refusals
 
-For a host upgrading from 0.16.0 to the next release:
+For a host upgrading from 0.16.0 to 0.17.0:
 
 1. **`NftTransferError` and `NftRefusal` are replaced by `PrepareRefusedError`.** Every refusal a
    send prepare can raise — on EVM, Solana, TRON and Bitcoin, including the Bitcoin replacement and
@@ -4638,7 +4676,7 @@ export async function sendOrExplainRefusal(
 
 ## 64. Bitcoin fee tier rates
 
-For a host upgrading from 0.16.0 to the next release:
+For a host upgrading from 0.16.0 to 0.17.0:
 
 1. **`engine.transactions.bitcoinFeeRates(network)` answers the exact cross-checked
    `slow`/`normal`/`fast` sat/vB rates a send prepare with that tier builds at.** A fee UI no
@@ -4646,7 +4684,7 @@ For a host upgrading from 0.16.0 to the next release:
    rates are already merged against the independent endpoint (the lower of the two, exactly what
    the user pays). The read is display-only; a send still quotes for itself at prepare time. A
    non-bitcoin network and a locked vault throw; a missing or non-numeric quote is a
-   `PrepareRefusedError` with reason `no-fee-quote` (MIGRATION §63).
+   `PrepareRefusedError` with reason `no-fee-quote` (§63).
 
 [`tests/migration/bitcoin-fee-rates.ts`](tests/migration/bitcoin-fee-rates.ts):
 
@@ -4668,7 +4706,7 @@ export async function feeTierRows(
 
 ## 65. Bitcoin build summary
 
-For a host upgrading from 0.16.0 to the next release:
+For a host upgrading from 0.16.0 to 0.17.0:
 
 1. **`PendingRequest.bitcoin` carries what a Bitcoin build spends and returns.** Sends,
    replacements (speed-up/cancel) and CPFP children now expose a `BitcoinBuildSummary`: every
@@ -4706,7 +4744,7 @@ export function reviewRows(request: PendingRequest): ReadonlyArray<readonly [str
 
 ## 66. Turning networks off
 
-For a host upgrading from 0.16.0 to the next release:
+For a host upgrading from 0.16.0 to 0.17.0:
 
 1. **`networks.setEnabled(network, enabled)` turns a built-in network off or on.** A turned-off
    network stays out of `enabled(family)`, has no read client — every read is refused exactly
@@ -4719,8 +4757,11 @@ For a host upgrading from 0.16.0 to the next release:
    endpoint puts the network back on its host or gateway endpoints.
 3. **An unreadable `networks` store record now fails the engine start** instead of being skipped
    and later overwritten: a `customRpc` or `disabled` record that is not valid JSON of the
-   expected shape throws `EngineStoreError` with code `unsupported` and reason `newer` from
-   unlock, and the record's bytes are left untouched.
+   expected shape makes the start fail with `EngineStoreError` code `unsupported`, reason `newer`.
+   Unlock itself succeeds; the engine logger receives `engine start failed` with the error,
+   `engine.status` goes back to `stopped` (§62), the next wallet status change retries the start,
+   and the record's bytes are left untouched. A host that shows engine data only once
+   `engine.status` is `started` needs no other change.
 
 [`tests/migration/network-toggles.ts`](tests/migration/network-toggles.ts):
 
@@ -4765,15 +4806,23 @@ export const networkRows = (
 
 ## 67. Block explorer URL templates
 
-For a host upgrading from 0.16.0 to the next release:
+For a host upgrading from 0.16.0 to 0.17.0:
 
 1. **`NETWORK_EXPLORERS` links transactions and addresses to a block explorer.** The record is
    keyed by the CAIP-2 id of every built-in network with an official or canonical explorer
    (testnets included; Bitcoin Regtest has none); each template is an https URL with exactly one
-   `{id}` placeholder, and `token` is present only where the explorer has a token page:
+   `{id}` placeholder, and `token` is present only where the explorer has a token page. Import it
+   from the `@qntx/wallet-chains/explorers` entry (the root entry re-exports it):
+
+[`tests/migration/explorers.ts`](tests/migration/explorers.ts):
 
 ```ts
-import { NETWORK_EXPLORERS } from "@qntx/wallet-chains";
+/**
+ * `NETWORK_EXPLORERS` links transactions and addresses to a block explorer. The record is keyed by
+ * the CAIP-2 id of every built-in network with an official or canonical explorer; each template is
+ * an https URL with exactly one `{id}` placeholder.
+ */
+import { NETWORK_EXPLORERS } from "@qntx/wallet-chains/explorers";
 
 export const explorerTxUrl = (network: string, txHash: string): string | undefined =>
   NETWORK_EXPLORERS[network]?.tx.replace("{id}", txHash);
@@ -4781,16 +4830,26 @@ export const explorerTxUrl = (network: string, txHash: string): string | undefin
 
 ## 68. Unverified amounts may carry decimals
 
-For a host upgrading from 0.16.0 to the next release:
+For a host upgrading from 0.16.0 to 0.17.0:
 
 1. **Read `verified`, not `decimals === undefined`, to tell a reviewed token apart.** Solana
    `transferChecked` outflows now carry the instruction's checked decimals byte for every mint,
    and a simulated Solana balance change of an unlisted mint carries the decimals read from its
-   mint account — both without a symbol and with `verified: false`. A host that treated the
-   presence of `decimals` as proof of a listed token must switch to the `verified` flag; rendering
-   itself needs no change, since a decimal amount without a symbol already shows `<units> <asset>`:
+   mint account — both without a symbol and with `verified: false`. A `transferChecked` whose
+   decimals byte differs from a listed token's decimals is refused `invalid-request` when the
+   request is decoded. A host that treated the presence of `decimals` as proof of a listed token
+   must switch to the `verified` flag; rendering itself needs no change, since a decimal amount
+   without a symbol already shows `<units> <asset>`:
+
+[`tests/migration/unverified-decimals.ts`](tests/migration/unverified-decimals.ts):
 
 ```ts
+/**
+ * Read `verified`, not `decimals === undefined`, to tell a reviewed token apart: unverified amounts
+ * may now carry decimals — a `transferChecked` outflow carries the instruction's checked decimals
+ * byte, and a simulated balance change of an unlisted mint carries the mint account's decimals,
+ * both with `verified: false`.
+ */
 import type { AssetFlow } from "@qntx/wallet-chains";
 
 export const isListedToken = (flow: AssetFlow): boolean => flow.verified;
@@ -4798,7 +4857,7 @@ export const isListedToken = (flow: AssetFlow): boolean => flow.verified;
 
 ## 69. Solana transferChecked outflows may name the ATA owner
 
-For a host upgrading from 0.16.0 to the next release:
+For a host upgrading from 0.16.0 to 0.17.0:
 
 1. **Show `owner` as the recipient when an outflow carries it.** A Solana `transferChecked`
    whose destination token account the same signed message creates through the Associated Token
@@ -4809,7 +4868,15 @@ For a host upgrading from 0.16.0 to the next release:
    in-message proof and the field is absent. Recipient risk in the engine already runs on
    `owner ?? to`:
 
+[`tests/migration/ata-owner.ts`](tests/migration/ata-owner.ts):
+
 ```ts
+/**
+ * Show `owner` as the recipient when an outflow carries it: a Solana `transferChecked` whose
+ * destination token account the same signed message creates through the Associated Token Account
+ * program is provably that owner's ATA, so `owner` is the recipient a user means and `to` stays the
+ * token account.
+ */
 import type { AssetFlow } from "@qntx/wallet-chains";
 
 export const recipientOf = (flow: AssetFlow): { recipient: string; tokenAccount?: string } =>
@@ -4820,7 +4887,7 @@ export const recipientOf = (flow: AssetFlow): { recipient: string; tokenAccount?
 
 ## 70. Solana account creations and their rent
 
-For a host upgrading from 0.16.0 to the next release:
+For a host upgrading from 0.16.0 to 0.17.0:
 
 1. **A pending Solana request may carry `solana.accountCreations`.** Each entry is an account the
    transaction creates with the signer's lamports — an associated token account the signer pays
@@ -4829,7 +4896,15 @@ For a host upgrading from 0.16.0 to the next release:
    nothing (or every created account already exists on chain); hosts may surface the rent as a
    cost line of the review:
 
+[`tests/migration/solana-account-creations.ts`](tests/migration/solana-account-creations.ts):
+
 ```ts
+/**
+ * A pending Solana request may carry `solana.accountCreations`: each entry is an account the
+ * transaction creates with the signer's lamports, with its owner, mint, owning program and the
+ * rent-exempt minimum as a `lamports` amount. Hosts may surface the rent as a cost line of the
+ * review.
+ */
 import type { PendingRequest } from "@qntx/wallet-engine";
 
 export const rentLines = (request: PendingRequest): ReadonlyArray<string> =>
@@ -4840,7 +4915,7 @@ export const rentLines = (request: PendingRequest): ReadonlyArray<string> =>
 
 ## 71. One `cpfp` request for own sends and incoming payments
 
-For a host upgrading from 0.16.0 to the next release:
+For a host upgrading from 0.16.0 to 0.17.0:
 
 1. **The `cpfp` request input is `{ method: "cpfp", account, network, txid, fee }`** — the
    `{ txId, feeRate }` shape is gone. `txid` is the unconfirmed parent transaction's on-chain id:
@@ -4896,3 +4971,25 @@ export async function bumpWithCpfp(
   });
 }
 ```
+
+## 72. Peer dependency set
+
+For a host upgrading from 0.16.0 to 0.17.0:
+
+1. **Move the peers in the same change as the `@qntx/wallet*` bump.** The kernel bundles
+   `@qntx/nostr` 0.18.0 and `@qntx/ur` 4.2.0 (the kernel manifest's `bundled` lists them), and
+   the packages' peers follow. A host that keeps the 0.16.0 set gets peer conflicts on install:
+
+| Package                                      | Peer                                               | 0.16.0             | 0.17.0             |
+| -------------------------------------------- | -------------------------------------------------- | ------------------ | ------------------ |
+| `@qntx/wallet-engine`                        | `@qntx/nostr`                                      | `~0.16.0`          | `~0.18.0`          |
+| `@qntx/wallet`                               | `@qntx/nostr` (optional), `@qntx/ur` (optional)    | `~0.16.0`, `4.1.0` | `~0.18.0`, `4.2.0` |
+| `@qntx/wallet-native`                        | `@qntx/nostr-native`                               | `0.16.0`           | `0.18.0`           |
+| `@qntx/wallet-engine` (WalletConnect module) | `@reown/walletkit` (optional)                      | `1.6.0`            | `1.7.0`            |
+| `@qntx/wallet-engine` (WalletConnect module) | `@walletconnect/core`, `types`, `utils` (optional) | `2.25.0`           | `2.26.1`           |
+
+2. **Move the WalletConnect set together, or not at all.** A host that installs the
+   WalletConnect module moves `@reown/walletkit` and the three `@walletconnect/*` packages in one
+   step; one that does not installs none of them. `@qntx/spark` `~0.5.2`, `@qntx/spark-native`
+   0.5.2, `react-native` `~0.88.0` and `react-native-nitro-modules` `~0.37.1` are unchanged. viem
+   2.58.8 still pins `ws` 8.21.0, so keep the `ws` override the 0.16.0 CHANGELOG describes.
