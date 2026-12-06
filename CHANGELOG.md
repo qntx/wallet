@@ -141,6 +141,10 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 - `@qntx/wallet-engine`: a tracked transaction on a network the user turned off no longer makes
   the status poll throw and log `tx status poll failed` every tick; the poll skips the network
   silently and resumes when it is turned back on. (#551)
+- Dependencies: `cross-spawn` moves to 7.1.2 in `bun.lock` and `apps/harness/bun.lock`
+  (GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f), so the audit no longer accepts
+  the three advisories. It is reached only through react-native's and expo's development tooling;
+  no published package depends on it.
 
 ## [0.16.0] - 2026-12-02
 
