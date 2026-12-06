@@ -3,9 +3,9 @@
 This guide covers every change a host of `@qntx/wallet`, `@qntx/wallet-engine`,
 `@qntx/wallet-native` and `@qntx/wallet-worker` has to act on between the 0.13.0 and 0.17.0
 releases: §1–§35 cover 0.13.0 → 0.14.0, §36–§37 cover 0.14.0 → 0.14.1, §38–§42 cover
-0.14.1 → 0.15.0, §43–§58 cover 0.15.0 → 0.16.0, and §59–§72 cover 0.16.0 → 0.17.0. A 0.16.0 host
-acts on §59–§72 only, a 0.15.0 host on §43–§72, a 0.14.1 host on §38–§72, a 0.14.0 host on
-§36–§72, and a 0.13.0 host on every section.
+0.14.1 → 0.15.0, §43–§58 cover 0.15.0 → 0.16.0, and §59–§72 cover 0.16.0 → 0.17.0. §73 covers 0.17.0 → the next
+release. A 0.17.0 host acts on §73 only, a 0.16.0 host on §59–§73, a 0.15.0 host on
+§43–§73, a 0.14.1 host on §38–§73, a 0.14.0 host on §36–§73, and a 0.13.0 host on every section.
 [CHANGELOG.md](CHANGELOG.md) lists every change; this file only lists what needs host work,
 grouped by task.
 
@@ -4993,3 +4993,35 @@ For a host upgrading from 0.16.0 to 0.17.0:
    step; one that does not installs none of them. `@qntx/spark` `~0.5.2`, `@qntx/spark-native`
    0.5.2, `react-native` `~0.88.0` and `react-native-nitro-modules` `~0.37.1` are unchanged. viem
    2.58.8 still pins `ws` 8.21.0, so keep the `ws` override the 0.16.0 CHANGELOG describes.
+
+## 73. The frame codec moves to `@qntx/wallet/host`
+
+For a host upgrading from 0.17.0 to the next release:
+
+1. **Import the kernel channel frame codec from `@qntx/wallet/host`, not `@qntx/wallet-native`.**
+   `encodeFrame`, `decodeFrame`, `CborError`, `FRAME_MAX_BYTES` and the `CborErrorCode` type are
+   gone from the native package — the codec is host transport, not native runtime, and
+   `@qntx/wallet` now carries the `cborg` dependency for it (a host installing both packages sees
+   no install change). `spawnFromHost` and `createNativeWallet` stay in `@qntx/wallet-native`, and
+   the frames on the wire are unchanged:
+
+[`tests/migration/frame-codec.ts`](tests/migration/frame-codec.ts):
+
+```ts
+import * as native from "@qntx/wallet-native";
+import { CborError, decodeFrame, encodeFrame, FRAME_MAX_BYTES } from "@qntx/wallet/host";
+import type { CborErrorCode } from "@qntx/wallet/host";
+
+/** The kernel channel frame codec moved out of `@qntx/wallet-native`. */
+export function framesRoundTrip(value: Parameters<typeof encodeFrame>[0]): void {
+  // oxlint-disable import/namespace -- demonstrates the removed 0.16.0 export
+  // @ts-expect-error -- 0.16.0 exported the codec from @qntx/wallet-native
+  void native.encodeFrame;
+  // oxlint-enable import/namespace
+  const frame = encodeFrame(value);
+  if (frame.byteLength > FRAME_MAX_BYTES) {
+    throw new CborError("oversize" satisfies CborErrorCode, "unreachable: encode caps at 1 MiB");
+  }
+  decodeFrame(frame);
+}
+```

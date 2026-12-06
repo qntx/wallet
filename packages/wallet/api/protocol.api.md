@@ -296,6 +296,16 @@ type CardWalletInfo = {
 };
 
 // @public (undocumented)
+export class CborError extends Error {
+    constructor(code: CborErrorCode, message: string);
+    // (undocumented)
+    readonly code: CborErrorCode;
+}
+
+// @public (undocumented)
+export type CborErrorCode = "oversize" | "truncated" | "malformed" | "float" | "unsafe-int" | "bigint" | "undefined" | "tag" | "non-string-key" | "duplicate-key" | "indefinite" | "lone-surrogate" | "bad-type";
+
+// @public (undocumented)
 export type ChainAccount = {
     readonly template: "evm.bip44";
     readonly network: string;
@@ -648,6 +658,9 @@ export type CreateWithPasskeyParams = {
 };
 
 // @public
+export function decodeFrame(frame: ArrayBuffer | Uint8Array): ProtocolValue;
+
+// @public
 type DerivedNostrKey = {
     readonly index: number;
     readonly publicKey: string;
@@ -681,6 +694,9 @@ export type DeviceResponse = {
     readonly kind: "compare";
     readonly matched: boolean;
 };
+
+// @public
+export function encodeFrame(value: ProtocolValue): ArrayBuffer;
 
 // @public (undocumented)
 export type ErrorPayload = {
@@ -765,6 +781,9 @@ type FactorInfo = {
 
 // @public (undocumented)
 type Field = Validator<unknown> | Opt<unknown>;
+
+// @public (undocumented)
+export const FRAME_MAX_BYTES: number;
 
 // @public (undocumented)
 export type FrostAggregateJob = {

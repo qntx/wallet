@@ -46,7 +46,7 @@ const FLAG_BE = 0x08;
 const FLAG_BS = 0x10;
 
 // The strict map/bytes subset the attestation object needs — same option set
-// as the channel CBOR framing (src/cbor.ts).
+// as the channel CBOR framing (packages/wallet/src/protocol/frames.ts).
 const ATTESTATION_OPTIONS: DecodeOptions = {
   strict: true,
   useMaps: false,

@@ -4,9 +4,10 @@ import { join } from "node:path";
 import { decode } from "cborg";
 import { describe, expect, it } from "vite-plus/test";
 
-import { createFileStore } from "../kernel/store.ts";
-import type { KernelFile } from "../kernel/store.ts";
-import { encodeFrame } from "../src/cbor.ts";
+import { encodeFrame } from "@qntx/wallet/protocol";
+
+import { createFileStore } from "../src/vault/file-store.ts";
+import type { KernelFile } from "../src/vault/file-store.ts";
 
 const vectors: { cases: Array<{ name: string; expect: string; frame: string }> } = JSON.parse(
   readFileSync(join(import.meta.dirname, "../../../vectors/native-vault-image.json"), "utf8"),

@@ -6,31 +6,11 @@
 
 import { MainPort } from '@qntx/wallet/host';
 import { NativeAutoLockPolicy } from '@qntx/wallet';
-import { ProtocolValue } from '@qntx/wallet/protocol';
 import { Wallet } from '@qntx/wallet';
 import { WalletOptions } from '@qntx/wallet';
 
 // @public (undocumented)
-export class CborError extends Error {
-    constructor(code: CborErrorCode, message: string);
-    // (undocumented)
-    readonly code: CborErrorCode;
-}
-
-// @public (undocumented)
-export type CborErrorCode = "oversize" | "truncated" | "malformed" | "float" | "unsafe-int" | "bigint" | "undefined" | "tag" | "non-string-key" | "duplicate-key" | "indefinite" | "lone-surrogate" | "bad-type";
-
-// @public (undocumented)
 export function createNativeWallet(options: NativeWalletOptions): Promise<NativeWallet>;
-
-// @public
-export function decodeFrame(frame: ArrayBuffer | Uint8Array): ProtocolValue;
-
-// @public
-export function encodeFrame(value: ProtocolValue): ArrayBuffer;
-
-// @public (undocumented)
-export const FRAME_MAX_BYTES: number;
 
 // @public (undocumented)
 export type KernelExitReason = "locked" | "crashed" | "integrity" | "background";

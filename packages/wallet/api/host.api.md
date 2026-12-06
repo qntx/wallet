@@ -61,6 +61,16 @@ type CardWalletInfo = {
     readonly cards: ReadonlyArray<CardInfo>;
 };
 
+// @public (undocumented)
+export class CborError extends Error {
+    constructor(code: CborErrorCode, message: string);
+    // (undocumented)
+    readonly code: CborErrorCode;
+}
+
+// @public (undocumented)
+export type CborErrorCode = "oversize" | "truncated" | "malformed" | "float" | "unsafe-int" | "bigint" | "undefined" | "tag" | "non-string-key" | "duplicate-key" | "indefinite" | "lone-surrogate" | "bad-type";
+
 // @public
 export function connectKernel(options: ConnectOptions): Promise<Wallet>;
 
@@ -80,6 +90,12 @@ export type ConnectOptions = {
 type DataKeyApi = {
     readonly get: (purpose: string) => Promise<Uint8Array>;
 };
+
+// @public
+export function decodeFrame(frame: ArrayBuffer | Uint8Array): ProtocolValue;
+
+// @public
+export function encodeFrame(value: ProtocolValue): ArrayBuffer;
 
 // @public
 type ExportedMnemonic = {
@@ -115,6 +131,17 @@ type FactorInfo = {
 
 // @public
 export type FactorMode = "hardware" | "software";
+
+// @public (undocumented)
+export const FRAME_MAX_BYTES: number;
+
+// @public
+export type FramePipe = {
+    readonly post: (frame: ArrayBuffer) => void;
+    readonly onMessage: (cb: (frame: ArrayBuffer) => void) => void;
+    readonly onExit: (cb: (reason: PortExit) => void) => void;
+    readonly close: () => void;
+};
 
 // @public
 type HardwareWalletInfo = {
@@ -306,6 +333,9 @@ type Slip39ShareOutcome = {
     readonly position?: number;
     readonly progress?: Slip39RecoveryProgress;
 };
+
+// @public (undocumented)
+export function spawnFrameHost(pipe: FramePipe): MainPort;
 
 // @public
 type UnlockFactor = {

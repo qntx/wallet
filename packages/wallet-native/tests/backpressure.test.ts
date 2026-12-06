@@ -12,7 +12,7 @@ import { MAX_IN_FLIGHT } from "@qntx/wallet/host";
 
 import { Channel } from "../../wallet/src/channel.ts";
 import type { SetTimer } from "../../wallet/src/channel.ts";
-import { decodeFrame, encodeFrame } from "../src/cbor.ts";
+import { decodeFrame, encodeFrame } from "../../wallet/src/protocol/frames.ts";
 import type { KernelExitReason, KernelHostLike } from "../src/host.ts";
 import { spawnFromHost } from "../src/index.ts";
 

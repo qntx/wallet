@@ -9,6 +9,15 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ## [Unreleased]
 
+### Breaking changes
+
+- `@qntx/wallet-native` no longer exports the kernel channel frame codec — `encodeFrame`,
+  `decodeFrame`, `CborError`, `FRAME_MAX_BYTES` and `CborErrorCode` move to `@qntx/wallet/host`
+  (also re-exported from `@qntx/wallet/protocol`), and `@qntx/wallet` gains the `cborg` 7.0.0
+  dependency in the codec's place, so a host installing both packages sees no install change.
+  `spawnFromHost` and `createNativeWallet` stay in `@qntx/wallet-native`; the wire format and every
+  fixed vector are unchanged. (MIGRATION §73)
+
 ## [0.17.0] - 2026-12-06
 
 The engine gains a final, awaitable shutdown (`engine.destroy()`) and an observable start state

@@ -20,6 +20,14 @@ const config: UserConfig = defineConfig({
       // Same rule: src imports of undeclared packages must not be inlined into dist.
       onlyBundle: [],
     },
+    outputOptions: {
+      codeSplitting: {
+        // The frame codec keeps its own chunk so a consumer that never encodes frames (the
+        // web/node kernels, a web app) drops it — and the side-effectful cborg import with it —
+        // under this package's `sideEffects: false`.
+        groups: [{ name: "frames", test: /src[\\/]protocol[\\/]frames\.ts$/ }],
+      },
+    },
     dts: {
       generator: "tsgo",
     },

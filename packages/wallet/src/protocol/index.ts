@@ -61,6 +61,8 @@ export const SECRET_FIELDS = [
 
 export type { NullValue } from "./validate.ts";
 export type { ProtocolValue } from "./validate.ts";
+export { CborError, decodeFrame, encodeFrame, FRAME_MAX_BYTES } from "./frames.ts";
+export type { CborErrorCode } from "./frames.ts";
 
 export type Request = {
   readonly v: typeof PROTOCOL_VERSION;

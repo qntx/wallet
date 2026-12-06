@@ -77,10 +77,3 @@ export async function createNativeWallet(options: NativeWalletOptions): Promise<
 }
 
 export { spawnFromHost, type KernelHostLike, type KernelExitReason } from "./host.ts";
-export {
-  encodeFrame,
-  decodeFrame,
-  CborError,
-  FRAME_MAX_BYTES,
-  type CborErrorCode,
-} from "./cbor.ts";

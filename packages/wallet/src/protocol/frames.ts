@@ -1,14 +1,14 @@
 /**
  * CBOR framing for the kernel channel. `ProtocolValue` travels main-side ↔ kernel-side as CBOR; the
- * C++ layer moves bytes only. Decode is deliberately strict: floats, unsafe integers, undefined,
- * tags, non-string map keys, duplicate keys and indefinite-length items are all rejected — the wire
- * format carries exactly one value domain.
+ * host transport moves bytes only. Decode is deliberately strict: floats, unsafe integers,
+ * undefined, tags, non-string map keys, duplicate keys and indefinite-length items are all rejected
+ * — the wire format carries exactly one value domain.
  */
 import { decode, encodeInto } from "cborg";
 import type { DecodeOptions } from "cborg";
 import { encodedLength } from "cborg/length";
 
-import type { ProtocolValue } from "@qntx/wallet/protocol";
+import type { ProtocolValue } from "./validate.ts";
 
 export const FRAME_MAX_BYTES: number = 1024 * 1024;
 

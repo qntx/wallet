@@ -596,7 +596,7 @@ export async function main(): Promise<void> {
   // The kernel loads its store lazily, so exercise the file store directly — this is the
   // guard for globals outside the Hermes set (e.g. structuredClone): load commits the clone
   // path and a real commit exercises encode + compare-and-swap replace + watch.
-  const { createFileStore } = await import("../../../wallet-native/kernel/store.ts");
+  const { createFileStore } = await import("../../../wallet-kernel/src/vault/file-store.ts");
   const fs = createFileStore(__qntxFile);
   const loaded = await fs.load();
   assert(loaded.meta === undefined && loaded.records.length === 0, "file store initial load");

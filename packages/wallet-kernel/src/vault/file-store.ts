@@ -6,15 +6,13 @@
  * the memory store's: ops are applied through the same `applyStoreOps` against the image just read
  * from the file, and the CAS write turns a lost race into `conflict` instead of a silent overwrite
  * — two kernels sharing one vault file cannot clobber each other.
- *
- * Imports go through relative source paths, never `@qntx/wallet-kernel`: the package is private and
- * cannot be declared, and this file is bundled into the kernel bytecode anyway.
  */
-import { KernelError } from "../../wallet-kernel/src/errors.ts";
-import { applyStoreOps, cloneImage } from "../../wallet-kernel/src/vault/memory.ts";
-import type { RecordStore, VaultImage } from "../../wallet-kernel/src/vault/store.ts";
-import { assertVaultImage } from "../../wallet-kernel/src/vault/validate.ts";
-import { decodeFrame, encodeFrame } from "../src/cbor.ts";
+import { decodeFrame, encodeFrame } from "@qntx/wallet/protocol";
+
+import { KernelError } from "../errors.ts";
+import { applyStoreOps, cloneImage } from "./memory.ts";
+import type { RecordStore, VaultImage } from "./store.ts";
+import { assertVaultImage } from "./validate.ts";
 
 /** The `__qntx.file` primitive the native host injects into the kernel runtime. */
 export type KernelFile = {

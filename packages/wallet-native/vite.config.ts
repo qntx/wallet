@@ -6,13 +6,7 @@ const config: UserConfig = defineConfig({
     entry: { index: "src/index.ts", "secure-input": "src/secure-input.ts", cloud: "src/cloud.ts" },
     tsconfig: "tsconfig.src.json",
     deps: {
-      neverBundle: [
-        "@qntx/wallet",
-        "@qntx/wallet-engine",
-        "@qntx/wallet-kernel",
-        "@qntx/nostr",
-        "cborg",
-      ],
+      neverBundle: ["@qntx/wallet", "@qntx/wallet-engine", "@qntx/wallet-kernel", "@qntx/nostr"],
     },
     dts: {
       generator: "tsgo",
