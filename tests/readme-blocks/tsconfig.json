@@ -11,6 +11,7 @@
       "@qntx/wallet": ["../../packages/wallet/src/index.ts"],
       "@qntx/wallet/*": ["../../packages/wallet/src/*/index.ts"],
       "@qntx/wallet-chains": ["../../packages/wallet-chains/src/index.ts"],
+      "@qntx/wallet-chains/explorers": ["../../packages/wallet-chains/src/explorers.ts"],
       "@qntx/wallet-chains/*": ["../../packages/wallet-chains/src/*/index.ts"],
       "@qntx/wallet-engine": ["../../packages/wallet-engine/src/index.ts"],
       "@qntx/wallet-engine/spark": ["../../packages/wallet-engine/src/spark/index.ts"],
