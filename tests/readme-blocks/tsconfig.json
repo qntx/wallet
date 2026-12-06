@@ -9,6 +9,7 @@
     "noUnusedParameters": false,
     "paths": {
       "@qntx/wallet": ["../../packages/wallet/src/index.ts"],
+      "@qntx/wallet/host": ["../../packages/wallet/src/host.ts"],
       "@qntx/wallet/*": ["../../packages/wallet/src/*/index.ts"],
       "@qntx/wallet-chains": ["../../packages/wallet-chains/src/index.ts"],
       "@qntx/wallet-chains/explorers": ["../../packages/wallet-chains/src/explorers.ts"],

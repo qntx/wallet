@@ -72,12 +72,11 @@ const KERNEL_BUNDLERS = [
 ];
 /** What the kernel source may load from the workspace: itself, chains, the wire protocol. */
 const KERNEL_IMPORTABLE = [KERNEL, CHAINS, `${WALLET}/protocol`, `${WALLET}/types.ts`];
-/** The native kernel entry adds itself and the frame codec it shares with the host. */
-const NATIVE_KERNEL_IMPORTABLE = [
-  ...KERNEL_IMPORTABLE,
-  NATIVE_KERNEL,
-  "packages/wallet-native/src/cbor.ts",
-];
+/**
+ * The native kernel entry adds itself; the frame codec it shares with the host is in the wire
+ * protocol.
+ */
+const NATIVE_KERNEL_IMPORTABLE = [...KERNEL_IMPORTABLE, NATIVE_KERNEL];
 /**
  * The kernel's one-directional layer graph: each layer is a directory of src and may import only
  * the layers listed. The root files compose (index.ts, kernel.ts) or feed (platform.ts, errors.ts,

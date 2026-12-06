@@ -6,15 +6,15 @@ import { nobleBackend, verifyEvent } from "@qntx/nostr";
 import type { AutoLockPolicy, PasskeyConfig } from "@qntx/wallet";
 import { nostr } from "@qntx/wallet/nostr";
 
+import { createKernelPort } from "../../wallet-kernel/src/frame-port.ts";
+import type { KernelFramePipe } from "../../wallet-kernel/src/frame-port.ts";
 import { startKernel } from "../../wallet-kernel/src/index.ts";
 import type { KernelPlatform, createMemoryStore } from "../../wallet-kernel/src/index.ts";
+import { createFileStore } from "../../wallet-kernel/src/vault/file-store.ts";
 import { bindNativeAnchor } from "../kernel/anchor.ts";
 import type { KernelAnchorNative } from "../kernel/anchor.ts";
 import { bindNativeKeystore } from "../kernel/keystore.ts";
 import type { KernelKeystoreNative } from "../kernel/keystore.ts";
-import { createFileStore } from "../kernel/store.ts";
-import { createKernelPort } from "../kernel/transport.ts";
-import type { KernelFramePipe } from "../kernel/transport.ts";
 import type { KernelHostLike, KernelExitReason } from "../src/host.ts";
 import { createNativeWallet } from "../src/index.ts";
 

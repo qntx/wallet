@@ -9,3 +9,7 @@ export { MAX_IN_FLIGHT } from "./channel.ts";
 export type { MainPort, PortExit, SetTimer } from "./channel.ts";
 export type { FactorMode, PasskeyCeremony, PrfResult, PrfSalts } from "./factors.ts";
 export { PASSKEY_PURPOSE_VAULT, PASSKEY_PURPOSE_WALLET } from "./factors.ts";
+export { spawnFrameHost } from "./frame-host.ts";
+export type { FramePipe } from "./frame-host.ts";
+export { CborError, decodeFrame, encodeFrame, FRAME_MAX_BYTES } from "./protocol/frames.ts";
+export type { CborErrorCode } from "./protocol/frames.ts";

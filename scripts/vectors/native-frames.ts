@@ -1,7 +1,10 @@
 import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-/** Generate vectors/native-frames.json with cborg directly (independent of src/cbor.ts). */
+/**
+ * Generate vectors/native-frames.json with cborg directly (independent of
+ * packages/wallet/src/protocol/frames.ts).
+ */
 import { encode } from "cborg";
 
 const out = resolve(import.meta.dirname, "../../vectors/native-frames.json");

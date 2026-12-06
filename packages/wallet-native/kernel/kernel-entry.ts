@@ -4,9 +4,13 @@
  * and `backends.spark` binds the host's native qs_* bridge (ABI pinned by SPARK_ABI_VERSION).
  */
 
+import { createKernelPort } from "../../wallet-kernel/src/frame-port.ts";
+import type { KernelFramePipe } from "../../wallet-kernel/src/frame-port.ts";
 import { startKernel } from "../../wallet-kernel/src/kernel.ts";
 import { PRODUCTION_ANCHORS } from "../../wallet-kernel/src/modules/card/protocol/index.ts";
 import type { KernelPlatform } from "../../wallet-kernel/src/platform.ts";
+import { createFileStore } from "../../wallet-kernel/src/vault/file-store.ts";
+import type { KernelFile } from "../../wallet-kernel/src/vault/file-store.ts";
 import { bindNativeAnchor } from "./anchor.ts";
 import type { KernelAnchorNative } from "./anchor.ts";
 import { bindNativeCardReader } from "./card.ts";
@@ -22,10 +26,6 @@ import { bindNativeSecureInput } from "./secure-input.ts";
 import type { KernelSecureInputNative } from "./secure-input.ts";
 import { bindNativeSpark } from "./spark.ts";
 import type { KernelSparkNative } from "./spark.ts";
-import { createFileStore } from "./store.ts";
-import type { KernelFile } from "./store.ts";
-import { createKernelPort } from "./transport.ts";
-import type { KernelFramePipe } from "./transport.ts";
 
 export type KernelGlobals = {
   readonly random: (length: number) => Uint8Array;

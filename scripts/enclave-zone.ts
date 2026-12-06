@@ -6,7 +6,6 @@
 export const ENCLAVE_ZONE: ReadonlyArray<string> = [
   "packages/wallet-kernel/src",
   "packages/wallet-native/kernel",
-  "packages/wallet-native/src/cbor.ts",
   "packages/wallet-chains/src",
   "packages/wallet/src/protocol",
   "packages/wallet/src/types.ts",

@@ -30,3 +30,7 @@ export type {
   VaultMeta,
 } from "./vault/store.ts";
 export { assertVaultImage } from "./vault/validate.ts";
+export { createFileStore } from "./vault/file-store.ts";
+export type { KernelFile } from "./vault/file-store.ts";
+export { createKernelPort } from "./frame-port.ts";
+export type { KernelFramePipe } from "./frame-port.ts";

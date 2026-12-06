@@ -5,7 +5,7 @@ import { encode } from "cborg";
 // oxlint-disable eslint/no-bitwise, unicorn/prefer-math-trunc, eslint/operator-assignment -- the seeded PRNG is inherently bitwise.
 import { describe, expect, it } from "vite-plus/test";
 
-import { decodeFrame, encodeFrame, CborError, FRAME_MAX_BYTES } from "../src/cbor.ts";
+import { decodeFrame, encodeFrame, CborError, FRAME_MAX_BYTES } from "../src/protocol/frames.ts";
 
 type VectorCase = { name: string; frame: string; expect: "ok" | "reject"; reason?: string };
 const vectors: { cases: VectorCase[] } = JSON.parse(

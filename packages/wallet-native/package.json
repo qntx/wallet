@@ -54,9 +54,6 @@
     "codegen": "nitrogen",
     "check:pkg": "vp pack && bun ../../scripts/check-dist-deps.ts . && bun ../../scripts/check-api.ts . && publint && attw --pack . --profile esm-only && bun ../../scripts/check-native-pack.ts ."
   },
-  "dependencies": {
-    "cborg": "7.0.0"
-  },
   "devDependencies": {
     "@arethetypeswrong/cli": "0.18.5",
     "@qntx/nostr": "0.18.0",

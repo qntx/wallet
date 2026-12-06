@@ -92,7 +92,8 @@
     "pack:local": "vp pack && bun pm pack"
   },
   "dependencies": {
-    "@scure/base": "2.4.0"
+    "@scure/base": "2.4.0",
+    "cborg": "7.0.0"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "0.18.5",

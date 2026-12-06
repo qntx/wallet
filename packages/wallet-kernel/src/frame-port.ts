@@ -3,23 +3,15 @@
  * `Port`. Same strict decode as the main side — a malformed frame is a transport violation, not a
  * protocol error, and kills the runtime rather than being answered.
  */
+import { decodeFrame, encodeFrame } from "@qntx/wallet/protocol";
 import type { ProtocolValue } from "@qntx/wallet/protocol";
 
-import { decodeFrame, encodeFrame } from "../src/cbor.ts";
+import type { Port } from "./platform.ts";
 
 /** Frame-level channel the kernel runtime hands to the entry script (W3 wires it). */
 export type KernelFramePipe = {
   readonly post: (frame: ArrayBuffer) => void;
   readonly onMessage: (cb: (frame: ArrayBuffer) => void) => void;
-};
-
-/**
- * Structural mirror of `@qntx/wallet-kernel`'s `Port` — the kernel is private and must not be a
- * declared dependency (the harness installs this package via `file:` outside the workspace).
- */
-type Port = {
-  readonly post: (message: ProtocolValue, transfer: ArrayBuffer[]) => void;
-  readonly listen: (handler: (message: unknown) => void) => () => void;
 };
 
 export function createKernelPort(pipe: KernelFramePipe): Port {

@@ -9,8 +9,8 @@ import { encode } from "cborg";
 import type * as Cborg from "cborg";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { createKernelPort } from "../kernel/transport.ts";
-import { encodeFrame } from "../src/cbor.ts";
+import { createKernelPort } from "../../wallet-kernel/src/frame-port.ts";
+import { encodeFrame } from "../../wallet/src/protocol/frames.ts";
 import { spawnFromHost } from "../src/host.ts";
 import type { KernelHostLike } from "../src/host.ts";
 

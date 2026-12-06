@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { Channel } from "../../wallet/src/channel.ts";
 import type { SetTimer } from "../../wallet/src/channel.ts";
 import { SecretWire } from "../../wallet/src/factors.ts";
-import { decodeFrame, encodeFrame } from "../src/cbor.ts";
+import { decodeFrame, encodeFrame } from "../../wallet/src/protocol/frames.ts";
 import type { KernelExitReason, KernelHostLike } from "../src/host.ts";
 import { spawnFromHost } from "../src/index.ts";
 
