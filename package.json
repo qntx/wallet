@@ -43,7 +43,7 @@
     "@keystonehq/bc-ur-registry-sol": "0.9.5",
     "@keystonehq/bc-ur-registry-tron": "0.5.0",
     "@metamask/eth-sig-util": "10.0.1",
-    "@microsoft/api-extractor": "7.60.1",
+    "@microsoft/api-extractor": "7.60.2",
     "@nktkas/hyperliquid": "0.33.3",
     "@noble/ciphers": "2.4.0",
     "@noble/curves": "2.4.0",
