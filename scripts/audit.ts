@@ -26,22 +26,6 @@ const AUDITS: ReadonlyArray<{ readonly dir: string; readonly ignore: ReadonlyArr
       // (secp256k1, scripts/vectors/qr.ts). Neither is bundled. Remove when a fix ships or both
       // oracles drop elliptic.
       "GHSA-848j-6mx2-7j84",
-      // GHSA-ghv9-86vm-4v8m (cross-spawn 7.0.6, Windows batch-file command injection, published
-      // 2026-12-01; the fixed 7.1.x releases are still inside the bunfig.toml cooldown): reached only
-      // through react-native's development tooling (community-cli-plugin > dev-middleware >
-      // debugger-shell, which launches the DevTools shell from Metro on a developer machine).
-      // react-native is a peer of @qntx/wallet-native; no published package depends on cross-spawn
-      // and nothing bundles it. Remove on or after 2026-12-06 by overriding cross-spawn to the fixed
-      // 7.1.x.
-      "GHSA-ghv9-86vm-4v8m",
-      // GHSA-m6qr-m48x-3xhh (cross-spawn 7.0.6, Windows argument injection, published 2026-12-04;
-      // accepted 2026-12-04): the same package, path and fixed release as the entry above, and
-      // removed with it.
-      "GHSA-m6qr-m48x-3xhh",
-      // GHSA-w3gc-668g-rf8f (cross-spawn < 7.1.1, Windows command injection, published and accepted
-      // 2026-12-05): the same package, path and fixed release as the two entries above, and removed
-      // with them.
-      "GHSA-w3gc-668g-rf8f",
       // GHSA-3924-r96c-gp9w (minimatch 11.0.6–11.0.9, low: a prototype key skews the shared matcher
       // cache weighting; published and accepted 2026-12-05; the fixed 11.0.10 is inside the
       // bunfig.toml cooldown until 2026-12-07): reached only through development tooling
@@ -53,22 +37,6 @@ const AUDITS: ReadonlyArray<{ readonly dir: string; readonly ignore: ReadonlyArr
   {
     dir: "apps/harness",
     ignore: [
-      // GHSA-ghv9-86vm-4v8m (cross-spawn 7.0.6, Windows batch-file command injection, published
-      // 2026-12-01; the fixed 7.1.x releases are still inside the bunfig.toml cooldown; accepted
-      // 2026-12-03): reached through expo > expo-modules-autolinking > @expo/spawn-async and
-      // react-native's community-cli-plugin > dev-middleware > debugger-shell — build and
-      // dev-server tooling on a developer machine; the harness is a private test app, nothing
-      // ships it. Remove on or after 2026-12-06 together with the root entry by overriding
-      // cross-spawn to the fixed 7.1.x.
-      "GHSA-ghv9-86vm-4v8m",
-      // GHSA-m6qr-m48x-3xhh (cross-spawn 7.0.6, Windows argument injection, published 2026-12-04;
-      // accepted 2026-12-04): the same package, paths and fixed release as the entry above, and
-      // removed with it.
-      "GHSA-m6qr-m48x-3xhh",
-      // GHSA-w3gc-668g-rf8f (cross-spawn < 7.1.1, Windows command injection, published and accepted
-      // 2026-12-05): the same package, paths and fixed release as the two entries above, and
-      // removed with them.
-      "GHSA-w3gc-668g-rf8f",
       // GHSA-3924-r96c-gp9w (minimatch 11.0.6–11.0.9, low; published and accepted 2026-12-05; the
       // fixed 11.0.10 is inside the cooldown until 2026-12-07): reached through expo >
       // @expo/fingerprint and nitrogen > ts-morph, build tooling on a developer machine. Remove on
