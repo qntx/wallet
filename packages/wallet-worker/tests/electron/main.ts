@@ -47,7 +47,7 @@ const EXPECTED = [
   "crash-respawn",
   "lock-all",
   "kill-during-commit",
-  "flood",
+  "transport-violation",
   "wrong-origin",
   "no-sandbox",
   "second-window",
@@ -55,7 +55,7 @@ const EXPECTED = [
 ];
 const results = new Map<string, boolean>();
 const hardTimeout = setTimeout(() => {
-  out("hard-timeout");
+  out("hard-timeout", { missing: EXPECTED.filter((name) => !results.has(name)) });
   app.exit(2);
 }, 300_000);
 
@@ -78,7 +78,7 @@ function recordCase(name: string, pass: boolean, detail: unknown): void {
   maybeFinish();
 }
 
-function utilityKill(): void {
+function utilityKill(): boolean {
   const utility = app
     .getAppMetrics()
     .find(
@@ -92,16 +92,25 @@ function utilityKill(): void {
         .getAppMetrics()
         .map((m) => ({ type: m.type, name: m.name, serviceName: m.serviceName })),
     });
-    return;
+    return false;
   }
   out("utility-kill", { pid: utility.pid });
   process.kill(utility.pid);
+  return true;
 }
 
 let commitKillTimer: ReturnType<typeof setTimeout> | undefined;
-function scheduleCommitKill(): void {
+function scheduleCommitKill(sender: Electron.WebContents): void {
   clearTimeout(commitKillTimer);
-  commitKillTimer = setTimeout(utilityKill, Math.floor(Math.random() * 50));
+  commitKillTimer = setTimeout(
+    () => {
+      const killed = utilityKill();
+      if (!sender.isDestroyed()) {
+        sender.send("harness-command", { t: killed ? "utility-killed" : "utility-kill-missed" });
+      }
+    },
+    Math.floor(Math.random() * 50),
+  );
 }
 
 function openWindow(
@@ -168,7 +177,7 @@ ipcMain.on("harness-report", (event, payload: ReportPayload) => {
     return;
   }
   if (type === "commit-round") {
-    scheduleCommitKill();
+    scheduleCommitKill(event.sender);
     return;
   }
   if (type === "case" && data?.name !== undefined && data.pass !== undefined) {

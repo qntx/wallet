@@ -7,7 +7,7 @@ import { describe, expect, it, afterEach } from "vite-plus/test";
 import { verifyEvent } from "@qntx/nostr";
 import { connectKernel, spawnFrameHost } from "@qntx/wallet/host";
 import type { FramePipe } from "@qntx/wallet/host";
-import { encodeFrame, decodeFrame } from "@qntx/wallet/protocol";
+import { encodeFrame, decodeFrame, UNATTRIBUTED_ID } from "@qntx/wallet/protocol";
 
 import { startElectronKernel } from "../src/worker/electron-kernel.ts";
 import type { MessagePortLike, ParentPortLike } from "../src/worker/electron-kernel.ts";
@@ -28,11 +28,17 @@ type Harness = {
   readonly deliverInit: (data: unknown, ports: ReadonlyArray<MessagePortLike>) => void;
   readonly inbound: (frame: ArrayBuffer) => void;
   readonly posted: () => ArrayBuffer[];
+  readonly sent: (
+    match: (message: Record<string, unknown>) => boolean,
+    count?: number,
+  ) => Promise<void>;
   readonly started: () => boolean;
 };
 
 /** Fake parentPort/MessagePort pair wired straight into a host FramePipe — fully synchronous. */
-function kernelHarness(): Harness {
+function kernelHarness(options?: {
+  readonly refuse?: (message: Record<string, unknown>) => boolean;
+}): Harness {
   let initListener:
     | ((event: { data: unknown; ports: ReadonlyArray<MessagePortLike> }) => void)
     | undefined;
@@ -51,12 +57,30 @@ function kernelHarness(): Harness {
   let hostFrameCb: ((frame: ArrayBuffer) => void) | undefined;
   const frames: ArrayBuffer[] = [];
   let started = false;
+  const messages: Array<Record<string, unknown>> = [];
+  const waiters: Array<{
+    readonly match: (message: Record<string, unknown>) => boolean;
+    readonly count: number;
+    readonly resolve: () => void;
+  }> = [];
   const port: MessagePortLike = {
     postMessage: (message) => {
       // The transport copies (structured clone); the kernel wipes the original right after
       // postMessage returns, so the copy is what the host and this recording keep.
       const copy = structuredClone(message) as ArrayBuffer;
+      const decoded = decodeFrame(copy) as Record<string, unknown>;
+      if (options?.refuse?.(decoded) === true) {
+        throw new Error("transport refused the frame");
+      }
       frames.push(copy);
+      messages.push(decoded);
+      for (let index = waiters.length - 1; index >= 0; index -= 1) {
+        const waiter = waiters[index];
+        if (waiter !== undefined && messages.filter(waiter.match).length >= waiter.count) {
+          waiters.splice(index, 1);
+          waiter.resolve();
+        }
+      }
       hostFrameCb?.(copy);
     },
     on: (_event, listener) => {
@@ -88,6 +112,14 @@ function kernelHarness(): Harness {
       kernelListener?.({ data: frame });
     },
     posted: () => [...frames],
+    sent: async (match, count = 1) => {
+      if (messages.filter(match).length >= count) {
+        return;
+      }
+      await new Promise<void>((resolve) => {
+        waiters.push({ match, count, resolve });
+      });
+    },
     started: () => started,
   };
 
@@ -120,15 +152,6 @@ afterEach(() => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
-
-const waitForAnswer = async (answered: () => ReadonlySet<unknown>, id: number): Promise<void> => {
-  for (let spin = 0; spin < 500 && !answered().has(id); spin += 1) {
-    // oxlint-disable-next-line no-await-in-loop -- the test serializes request/answer on purpose
-    await new Promise((resolve) => {
-      setTimeout(resolve, 1);
-    });
-  }
-};
 
 describe("startElectronKernel — init validation", () => {
   it.each([
@@ -179,9 +202,7 @@ describe("startElectronKernel — frames over the port", () => {
     const h = kernelHarness();
     h.deliverInit(INIT(tempDir()), [h.port]);
     h.inbound(statusFrame(1));
-    await new Promise((resolve) => {
-      setTimeout(resolve, 20);
-    });
+    await h.sent((message) => message["id"] === 1);
     const answers = h
       .posted()
       .map((frame) => decodeFrame(frame) as { id?: unknown })
@@ -193,19 +214,11 @@ describe("startElectronKernel — frames over the port", () => {
   it("64 answered-in-order requests never exit", async () => {
     const h = kernelHarness();
     h.deliverInit(INIT(tempDir()), [h.port]);
-    const answered = (): Set<unknown> =>
-      new Set(
-        h
-          .posted()
-          .map((frame) => (decodeFrame(frame) as { id?: unknown }).id)
-          .filter((id) => id !== undefined),
-      );
     for (let id = 1; id <= 64; id += 1) {
       h.inbound(statusFrame(id));
       // Wait for this answer before sending the next — the counter returns to zero each time.
       // oxlint-disable-next-line no-await-in-loop -- the flood cap requires one frame in flight at a time
-      await waitForAnswer(answered, id);
-      expect(answered().has(id)).toBe(true);
+      await h.sent((message) => message["id"] === id);
     }
     expect(h.exits).toStrictEqual([]);
   });
@@ -217,6 +230,105 @@ describe("startElectronKernel — frames over the port", () => {
       for (let id = 1; id <= 65; id += 1) {
         h.inbound(statusFrame(id));
       }
+    });
+    expect(h.exits).toStrictEqual([1]);
+  });
+
+  it("answered frames release their slots", async () => {
+    const h = kernelHarness();
+    h.deliverInit(INIT(tempDir()), [h.port]);
+    for (let id = 1; id <= 64; id += 1) {
+      h.inbound(statusFrame(id));
+    }
+    expect(h.exits).toStrictEqual([]);
+    await h.sent((message) => typeof message["id"] === "number", 64);
+    for (let id = 65; id <= 128; id += 1) {
+      h.inbound(statusFrame(id));
+    }
+    expect(h.exits).toStrictEqual([]);
+    expectExit(() => {
+      h.inbound(statusFrame(129));
+    });
+    expect(h.exits).toStrictEqual([1]);
+  });
+
+  it("kernel events never release a slot", async () => {
+    const h = kernelHarness();
+    h.deliverInit(INIT(tempDir()), [h.port]);
+    await h.sent((message) => message["event"] === "status");
+    for (let id = 1; id <= 64; id += 1) {
+      h.inbound(statusFrame(id));
+    }
+    expect(h.exits).toStrictEqual([]);
+    expectExit(() => {
+      h.inbound(statusFrame(65));
+    });
+    expect(h.exits).toStrictEqual([1]);
+  });
+
+  it("a malformed request is answered under the unattributed id and releases its slot", async () => {
+    const h = kernelHarness();
+    h.deliverInit(INIT(tempDir()), [h.port]);
+    const malformed = (): ArrayBuffer => encodeFrame({ v: 3, method: "status", params: null });
+    for (let i = 0; i < 64; i += 1) {
+      h.inbound(malformed());
+    }
+    expect(h.exits).toStrictEqual([]);
+    await h.sent((message) => message["id"] === UNATTRIBUTED_ID, 64);
+    for (let id = 1; id <= 64; id += 1) {
+      h.inbound(statusFrame(id));
+    }
+    expect(h.exits).toStrictEqual([]);
+    expectExit(() => {
+      h.inbound(statusFrame(65));
+    });
+    expect(h.exits).toStrictEqual([1]);
+  });
+
+  it("a response the transport refuses releases its slot once, through the integrity answer", async () => {
+    let refused = false;
+    const h = kernelHarness({
+      refuse: (message) => {
+        // oxlint-disable-next-line vitest/no-conditional-in-test -- the refusal must latch once, on the first response the kernel posts
+        if (!refused && message["id"] === 1) {
+          refused = true;
+          return true;
+        }
+        return false;
+      },
+    });
+    h.deliverInit(INIT(tempDir()), [h.port]);
+    h.inbound(statusFrame(1));
+    await h.sent((message) => message["id"] === 1);
+    const answers = h
+      .posted()
+      .map((frame) => decodeFrame(frame) as { id?: unknown; err?: { code?: unknown } })
+      .filter((message) => message.id === 1);
+    expect(answers).toHaveLength(1);
+    expect(answers[0]?.err?.code).toBe("integrity");
+    for (let id = 2; id <= 65; id += 1) {
+      h.inbound(statusFrame(id));
+    }
+    expect(h.exits).toStrictEqual([]);
+    expectExit(() => {
+      h.inbound(statusFrame(66));
+    });
+    expect(h.exits).toStrictEqual([1]);
+  });
+
+  it("an undecodable frame takes no slot", () => {
+    const h = kernelHarness();
+    h.deliverInit(INIT(tempDir()), [h.port]);
+    expect(() => {
+      h.inbound(new Uint8Array([0xff, 0x00, 0x13]).buffer);
+    }).toThrow("CBOR decode error");
+    expect(h.exits).toStrictEqual([]);
+    for (let id = 1; id <= 64; id += 1) {
+      h.inbound(statusFrame(id));
+    }
+    expect(h.exits).toStrictEqual([]);
+    expectExit(() => {
+      h.inbound(statusFrame(65));
     });
     expect(h.exits).toStrictEqual([1]);
   });

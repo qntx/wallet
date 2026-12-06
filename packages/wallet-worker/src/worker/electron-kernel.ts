@@ -35,9 +35,13 @@ export type MessagePortLike = {
 };
 
 /**
- * Inbound frames a flood leaves unanswered before the kernel process exits — mirrors the native
- * runtime's `kMaxInboundFrames`. The kernel answers every request exactly once, so the count is
- * balanced by outbound responses; a flooding renderer only DoSes itself.
+ * Requests the kernel may hold unanswered before the utility exits — the same cap as the native
+ * runtime's `kMaxInboundFrames`, above the host channel's `MAX_IN_FLIGHT` (32) so an honest
+ * renderer never reaches it. Counted on the kernel's decoded Port: each delivered message takes a
+ * slot, each response the transport accepted releases one. The kernel answers every delivered
+ * message exactly once (a refused response is re-answered as integrity) and events carry no id, so
+ * the count is exactly the requests still unanswered — a flooding renderer only denies service to
+ * itself.
  */
 export const MAX_UNANSWERED_FRAMES = 64;
 
@@ -75,7 +79,6 @@ export function startElectronKernel(
       },
     };
 
-    let unanswered = 0;
     const kernelPort = createKernelPort({
       post: (frame) => {
         messagePort.postMessage(frame);
@@ -86,19 +89,18 @@ export function startElectronKernel(
             // Transport violation — frames are the only legal payload on this channel.
             exit(1);
           }
-          unanswered += 1;
-          if (unanswered > MAX_UNANSWERED_FRAMES) {
-            exit(1);
-          }
           cb(event.data);
         });
       },
     });
 
+    let unanswered = 0;
     const port: Port = {
       post: (message, transfer) => {
-        // Responses carry the request's numeric id; each one balances one inbound frame.
-        // Events and other outbound traffic carry no id and do not count.
+        kernelPort.post(message, transfer);
+        // Only a response the transport accepted releases its request's slot — a refused one
+        // throws above and the kernel answers the same id again as integrity. Events and other
+        // outbound traffic carry no numeric id and never counted.
         if (
           typeof message === "object" &&
           message !== null &&
@@ -107,9 +109,15 @@ export function startElectronKernel(
         ) {
           unanswered -= 1;
         }
-        kernelPort.post(message, transfer);
       },
-      listen: (handler) => kernelPort.listen(handler),
+      listen: (handler) =>
+        kernelPort.listen((message) => {
+          unanswered += 1;
+          if (unanswered > MAX_UNANSWERED_FRAMES) {
+            exit(1);
+          }
+          handler(message);
+        }),
     };
 
     messagePort.start();
