@@ -8,6 +8,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 
 const packageDir = join(import.meta.dirname, "..", "..");
@@ -21,6 +22,9 @@ function run(command: string, args: string[], env?: Record<string, string>): num
     stdio: "inherit",
     env: { ...process.env, ...env },
   });
+  if (result.error !== undefined) {
+    process.stderr.write(`${String(result.error)}\n`);
+  }
   return result.status ?? 1;
 }
 
@@ -83,9 +87,16 @@ copyFileSync(join(harnessDir, "index.html"), join(outDir, "index.html"));
 // 3. The harness itself. ELECTRON_RUN_AS_NODE must be unset — with it the binary is plain Node.
 const env = { ...process.env };
 delete env["ELECTRON_RUN_AS_NODE"];
-const electron = spawnSync(
-  join(packageDir, "node_modules", "electron", "cli.js"),
-  [join(outDir, "main.mjs")],
-  { cwd: packageDir, stdio: "inherit", env },
-);
+const electronPath: unknown = createRequire(import.meta.url)("electron");
+if (typeof electronPath !== "string") {
+  throw new TypeError("electron did not resolve to a binary path");
+}
+const electron = spawnSync(electronPath, [join(outDir, "main.mjs")], {
+  cwd: packageDir,
+  stdio: "inherit",
+  env,
+});
+if (electron.error !== undefined) {
+  process.stderr.write(`${String(electron.error)}\n`);
+}
 process.exit(electron.status ?? 1);

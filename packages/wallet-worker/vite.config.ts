@@ -32,8 +32,17 @@ const config: UserConfig = defineConfig({
       include: ["src/**/*.ts"],
       // The worker entries are one call each into browser-kernel.ts and node-kernel.ts and
       // only run inside a real worker, where V8 coverage is not collected: the Node tests and
-      // the Playwright suite exercise them through the built bundles.
-      exclude: ["src/worker/worker.ts", "src/worker/node.ts", "src/worker/electron.ts"],
+      // the Playwright suite exercise them through the built bundles. The Electron entries
+      // likewise run only inside Electron; the electron workflow's test:electron harness
+      // exercises them.
+      exclude: [
+        "src/worker/worker.ts",
+        "src/worker/node.ts",
+        "src/worker/electron.ts",
+        "src/electron/index.ts",
+        "src/electron/main.ts",
+        "src/electron/preload.ts",
+      ],
       thresholds: { lines: 90, branches: 79, functions: 89, statements: 90 },
     },
     projects: [
