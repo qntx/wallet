@@ -1,3 +1,4 @@
+import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, hexToBytes, utf8ToBytes } from "@noble/hashes/utils.js";
 import { base64urlnopad, bech32 } from "@scure/base";
 import { describe, expect, it } from "vite-plus/test";
@@ -6,7 +7,7 @@ import { Keys, KeysSigner, nobleBackend, npubEncode, verifyEvent } from "@qntx/n
 import type { NostrBackend, Event } from "@qntx/nostr";
 import { decode as nip19Decode } from "@qntx/nostr/nips/nip19";
 import { decrypt as nip49Decrypt } from "@qntx/nostr/nips/nip49";
-import { createRumor, wrap as nip59Wrap } from "@qntx/nostr/nips/nip59";
+import { createGiftWrap, createRumor, wrap as nip59Wrap } from "@qntx/nostr/nips/nip59";
 import type { KernelEvent, ProtocolValue, WalletErrorCode } from "@qntx/wallet/protocol";
 import type { FactorInfo, StatusPayload as StatusT } from "@qntx/wallet/types";
 
@@ -722,6 +723,50 @@ describe("nostr operations", () => {
     const [first, second] = res;
     expect(first).toHaveProperty("ok");
     expect(second).toHaveProperty("err");
+  });
+
+  it("refuses a sealed rumor whose JSON carries a lone surrogate in an ignored field", async () => {
+    const h = createHarness();
+    await h.settle();
+    const { session, walletId } = await createPasskeyWallet(h);
+    const publicKey = await deriveKey(h, session, walletId);
+    const sender = new KeysSigner(Keys.generate());
+    const senderPk = await sender.getPublicKey();
+    const content = "secret dm";
+    const id = bytesToHex(sha256(utf8ToBytes(JSON.stringify([0, senderPk, 1, 14, [], content]))));
+    const giftWrap = async (extra: string) => {
+      const rumor = JSON.stringify({
+        id,
+        pubkey: senderPk,
+        created_at: 1,
+        kind: 14,
+        tags: [],
+        content,
+        extra,
+      });
+      const sealed = await sender.signEvent({
+        kind: 13,
+        created_at: 1,
+        tags: [],
+        content: await sender.nip44Encrypt(publicKey, rumor),
+        pubkey: senderPk,
+      });
+      return createGiftWrap(sealed, publicKey);
+    };
+    const res = listField(
+      ok(
+        await h.call(
+          "nostr.unwrapGiftWraps",
+          { publicKey, events: [await giftWrap("x"), await giftWrap("\uD800")] },
+          session,
+        ),
+      ),
+      "results",
+    );
+    expect(res).toStrictEqual([
+      { ok: expect.objectContaining({ id, content }) },
+      { err: "integrity" },
+    ]);
   });
 
   it("removes a derived key by public key", async () => {

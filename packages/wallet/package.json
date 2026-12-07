@@ -97,7 +97,7 @@
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "0.18.5",
-    "@qntx/nostr": "0.18.0",
+    "@qntx/nostr": "0.19.0",
     "@qntx/spark": "0.5.2",
     "@qntx/tsconfig": "1.0.1",
     "@qntx/ur": "4.2.0",
@@ -112,7 +112,7 @@
     "vite-plus": "1.8.0"
   },
   "peerDependencies": {
-    "@qntx/nostr": "~0.18.0",
+    "@qntx/nostr": "~0.19.0",
     "@qntx/spark": "~0.5.2",
     "@qntx/ur": "4.2.0",
     "@qntx/wallet-chains": "0.17.0"

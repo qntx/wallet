@@ -3,9 +3,9 @@
 This guide covers every change a host of `@qntx/wallet`, `@qntx/wallet-engine`,
 `@qntx/wallet-native` and `@qntx/wallet-worker` has to act on between the 0.13.0 and 0.17.0
 releases: §1–§35 cover 0.13.0 → 0.14.0, §36–§37 cover 0.14.0 → 0.14.1, §38–§42 cover
-0.14.1 → 0.15.0, §43–§58 cover 0.15.0 → 0.16.0, and §59–§72 cover 0.16.0 → 0.17.0. §73 covers 0.17.0 → the next
-release. A 0.17.0 host acts on §73 only, a 0.16.0 host on §59–§73, a 0.15.0 host on
-§43–§73, a 0.14.1 host on §38–§73, a 0.14.0 host on §36–§73, and a 0.13.0 host on every section.
+0.14.1 → 0.15.0, §43–§58 cover 0.15.0 → 0.16.0, and §59–§72 cover 0.16.0 → 0.17.0. §73–§74 cover 0.17.0 → the
+next release. A 0.17.0 host acts on §73–§74 only, a 0.16.0 host on §59–§74, a 0.15.0 host on
+§43–§74, a 0.14.1 host on §38–§74, a 0.14.0 host on §36–§74, and a 0.13.0 host on every section.
 [CHANGELOG.md](CHANGELOG.md) lists every change; this file only lists what needs host work,
 grouped by task.
 
@@ -5025,3 +5025,27 @@ export function framesRoundTrip(value: Parameters<typeof encodeFrame>[0]): void 
   decodeFrame(frame);
 }
 ```
+
+## 74. `@qntx/nostr` 0.19.0
+
+For a host upgrading from 0.17.0 to the next release:
+
+1. **Move `@qntx/nostr` and `@qntx/nostr-native` to 0.19.0 in the same change as the
+   `@qntx/wallet*` bump.** The kernel bundles `@qntx/nostr` 0.19.0 (the kernel manifest's
+   `bundled` lists it) and the peers follow; a host that keeps 0.18.0 gets peer conflicts on
+   install. The nostr native ABI stays at 2.
+
+| Package               | Peer                     | 0.17.0    | Next      |
+| --------------------- | ------------------------ | --------- | --------- |
+| `@qntx/wallet-engine` | `@qntx/nostr`            | `~0.18.0` | `~0.19.0` |
+| `@qntx/wallet`        | `@qntx/nostr` (optional) | `~0.18.0` | `~0.19.0` |
+| `@qntx/wallet-native` | `@qntx/nostr-native`     | `0.18.0`  | `0.19.0`  |
+
+2. **Migrate your own `@qntx/nostr` code with the SDK's guide.** No wallet API changes with this
+   bump, but 0.19.0 is a breaking SDK release: a host that uses `@qntx/nostr` itself (relays,
+   gossip, stores, NWC, NIP-46) follows the SDK's own 0.18.0 → 0.19.0 migration guide. The one
+   change that touches the wallet's options is the `verifyEvent` the wallet and the engine take: a
+   verifier built with `createEventVerifier(backend)` counts an event as verified only when
+   `backend.verifySerialized` returns exactly `true`, and it no longer shares verdicts with
+   `verifyEvent` or other verifiers. Give the wallet and the engine the same verifier instance the
+   app uses for relay events, so an event is still verified once.

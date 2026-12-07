@@ -5,8 +5,8 @@
     "": {
       "name": "@qntx/wallet-harness",
       "dependencies": {
-        "@qntx/nostr": "0.18.0",
-        "@qntx/nostr-native": "0.18.0",
+        "@qntx/nostr": "0.19.0",
+        "@qntx/nostr-native": "0.19.0",
         "@qntx/spark-native": "0.5.2",
         "@qntx/v1-probe": "link:./modules/v1-probe",
         "@qntx/wallet": "link:../../packages/wallet",
@@ -293,9 +293,9 @@
 
     "@oxc-project/types": ["@oxc-project/types@0.154.0", "", {}, "sha512-KYOUGQFlLWR+s4QMV2Q9ko38TZm7EdO87Qm7rvZLqk/webse/cDjtyxKhg/47l0byCbs/k46LT8qc4PKjAikzA=="],
 
-    "@qntx/nostr": ["@qntx/nostr@0.18.0", "", { "dependencies": { "@noble/ciphers": "^2.4.0", "@noble/curves": "^2.4.0", "@noble/hashes": "^2.4.0", "@scure/base": "^2.4.0" }, "peerDependencies": { "ws": "^8.18.0" }, "optionalPeers": ["ws"] }, "sha512-phYlnoGhz5wZUNWnN45pWQMfnIo+P3U8k3T7ehP+knnQWXbd2b3BWY3TtH4vlUL+U54wLB5J15RrIaacJ9Tqtw=="],
+    "@qntx/nostr": ["@qntx/nostr@0.19.0", "", { "dependencies": { "@noble/ciphers": "^2.4.0", "@noble/curves": "^2.4.0", "@noble/hashes": "^2.4.0", "@scure/base": "^2.4.0" }, "peerDependencies": { "ws": "^8.18.0" }, "optionalPeers": ["ws"] }, "sha512-J9brru8hoQwU9Ym8+pQFI4Pvbzmz5iy/qk69sUY6wkrShEHjHn/rzWDroa24CJ0M0EVEZDl/ItGnZq7wdSVd+A=="],
 
-    "@qntx/nostr-native": ["@qntx/nostr-native@0.18.0", "", { "peerDependencies": { "@qntx/nostr": "^0.18.0", "react-native": "*", "react-native-nitro-modules": "^0.37.1" } }, "sha512-AN0zvcs7lWl+7oPYmGAfQCUubzW/ubSWuxoQYovxY54vyxCtG7wcma0BIxLmFvV8pJYTbdTjvWE9uBavaIVdwQ=="],
+    "@qntx/nostr-native": ["@qntx/nostr-native@0.19.0", "", { "peerDependencies": { "@qntx/nostr": "^0.19.0", "react-native": "*", "react-native-nitro-modules": "^0.37.1" } }, "sha512-VmbgNg5Xoi2qqCtszilWcAfs9z0VmJEQxvYxcBlRogOAix7iRK/st91CkinxdBmi7swHr4S1ucN0zsTnIDTshw=="],
 
     "@qntx/spark": ["@qntx/spark@0.5.2", "", { "dependencies": { "@bufbuild/protobuf": "^2.16.0", "@connectrpc/connect": "^2.2.0", "@connectrpc/connect-web": "^2.2.0", "@noble/ciphers": "2.4.0", "@noble/curves": "^2.4.0", "@noble/hashes": "^2.4.0", "@scure/base": "^2.4.0", "@scure/bip32": "^2.4.0", "@scure/btc-signer": "^2.4.1" } }, "sha512-x5J1vJCuUdW5ANldVuRJRu5qczxkENhnZqEWH5PQt7dKKGqJbuLvsV6EyphKbf0MoYYM2kxWalW0NCzoXojamQ=="],
 
