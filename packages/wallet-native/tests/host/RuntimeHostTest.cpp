@@ -243,6 +243,9 @@ int destroyBusyloop(const char* hbcPath) {
       rt->waitUntilStopped(std::chrono::seconds(1)),
       "busyloop: runtime did not stop within 1s");
   std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  for (const auto& error : box.errors) {
+    std::fprintf(stderr, "busyloop onError: %s\n", error.c_str());
+  }
   CHECK(box.errors.empty(), "busyloop: destroy surfaced onError");
   return g_failures;
 }
@@ -268,6 +271,9 @@ int destroyBeforeEvaluate() {
   {
     std::lock_guard<std::mutex> lock(box.m);
     CHECK(box.posts.empty(), "destroy-before-evaluate: script post arrived");
+    for (const auto& error : box.errors) {
+      std::fprintf(stderr, "destroy-before-evaluate onError: %s\n", error.c_str());
+    }
     CHECK(box.errors.empty(), "destroy-before-evaluate: unexpected onError");
   }
   return g_failures;
@@ -309,6 +315,9 @@ int destroyDuringBeforeEvaluate() {
   {
     std::lock_guard<std::mutex> lock(box.m);
     CHECK(box.posts.empty(), "destroy-during-before-evaluate: the kernel evaluated after destroy");
+    for (const auto& error : box.errors) {
+      std::fprintf(stderr, "destroy-during-before-evaluate onError: %s\n", error.c_str());
+    }
     CHECK(box.errors.empty(), "destroy-during-before-evaluate: unexpected onError");
   }
   return g_failures;
@@ -332,6 +341,9 @@ int destroyConcurrent() {
   a.join();
   b.join();
   CHECK(rt->waitUntilStopped(std::chrono::seconds(5)), "concurrent: runtime still running");
+  for (const auto& error : box.errors) {
+    std::fprintf(stderr, "concurrent onError: %s\n", error.c_str());
+  }
   CHECK(box.errors.empty(), "concurrent: unexpected onError");
   return g_failures;
 }
@@ -351,6 +363,9 @@ int destroyKdfInflight() {
   CHECK(rt->waitUntilStopped(std::chrono::seconds(5)), "kdf-inflight: runtime still running");
   std::this_thread::sleep_for(std::chrono::milliseconds(500));
   CHECK(box.posts.size() == 1, "kdf-inflight: completion callback fired after destroy");
+  for (const auto& error : box.errors) {
+    std::fprintf(stderr, "kdf-inflight onError: %s\n", error.c_str());
+  }
   CHECK(box.errors.empty(), "kdf-inflight: unexpected onError");
   return g_failures;
 }
@@ -777,6 +792,9 @@ int kernelBytecode() {
     CHECK(!box.posts.empty() && box.posts[0].find("status") != std::string::npos,
         "kernel-bytecode: first post was not the kernel's status frame");
   }
+  for (const auto& error : box.errors) {
+    std::fprintf(stderr, "kernel-bytecode onError: %s\n", error.c_str());
+  }
   CHECK(box.errors.empty(), "kernel-bytecode: unexpected onError");
   rt->destroy();
   CHECK(rt->waitUntilStopped(std::chrono::seconds(5)), "runtime still running after destroy");
@@ -949,6 +967,9 @@ __send("held");
   CHECK(!qntxTestKeystore::releaseHeld(), "keystore-teardown: the held call survived cancel");
   std::lock_guard<std::mutex> lock(box.m);
   CHECK(box.posts.size() == 1, "keystore-teardown: a completion reached the dead runtime");
+  for (const auto& error : box.errors) {
+    std::fprintf(stderr, "keystore-teardown onError: %s\n", error.c_str());
+  }
   CHECK(box.errors.empty(), "keystore-teardown: unexpected onError");
   return g_failures;
 }
@@ -1232,6 +1253,9 @@ __send("held");
     std::this_thread::sleep_for(std::chrono::milliseconds(300));
     std::lock_guard<std::mutex> lock(box.m);
     CHECK(box.posts.size() == 1, "card-reader-teardown: a completion reached the dead runtime");
+    for (const auto& error : box.errors) {
+      std::fprintf(stderr, "card-reader-teardown onError: %s\n", error.c_str());
+    }
     CHECK(box.errors.empty(), "card-reader-teardown: unexpected onError");
   }
   {
@@ -1256,6 +1280,9 @@ __qntx.cardReader.open("s", function (code) {
     std::this_thread::sleep_for(std::chrono::milliseconds(300));
     std::lock_guard<std::mutex> lock(box.m);
     CHECK(box.posts.size() == 1, "card-reader-teardown: a completion reached the dead runtime");
+    for (const auto& error : box.errors) {
+      std::fprintf(stderr, "card-reader-teardown onError: %s\n", error.c_str());
+    }
     CHECK(box.errors.empty(), "card-reader-teardown: unexpected onError");
   }
   // A completion that lands after the kernel's own close but while the
@@ -1292,6 +1319,9 @@ __qntx.cardReader.open("s", function (code) {
           box.posts.size() == 2 && box.posts[0] == "closed" &&
               box.posts[1] == "late-tx:cancelled",
           "card-reader-teardown: a late completion re-settled the closed call");
+      for (const auto& error : box.errors) {
+        std::fprintf(stderr, "card-reader-teardown onError: %s\n", error.c_str());
+      }
       CHECK(box.errors.empty(), "card-reader-teardown: unexpected onError");
     }
   }
@@ -1356,6 +1386,9 @@ cr.open("hold", function (o) {
       CHECK(
           box.posts.size() == 3 && box.posts[1] == "open2:true" && box.posts[2] == "tx:true:undefined",
           "card-reader-stale: the new session answered wrong");
+      for (const auto& error : box.errors) {
+        std::fprintf(stderr, "card-reader-stale onError: %s\n", error.c_str());
+      }
       CHECK(box.errors.empty(), "card-reader-stale: unexpected onError");
     }
     rt->destroy();
@@ -1409,6 +1442,9 @@ step(function (cb) { cr.open("s", cb); }).then(function () {
       CHECK(
           box.posts.size() == 3 && box.posts[1] == "open2:true" && box.posts[2] == "tx:true:undefined",
           "card-reader-stale: the new session answered wrong");
+      for (const auto& error : box.errors) {
+        std::fprintf(stderr, "card-reader-stale onError: %s\n", error.c_str());
+      }
       CHECK(box.errors.empty(), "card-reader-stale: unexpected onError");
     }
     rt->destroy();
@@ -1556,6 +1592,9 @@ __send("armed");
   std::this_thread::sleep_for(std::chrono::milliseconds(200));
   std::lock_guard<std::mutex> lock(box.m);
   CHECK(box.posts.size() == 1, "secure-input-teardown: done ran on a dead runtime");
+  for (const auto& error : box.errors) {
+    std::fprintf(stderr, "secure-input-teardown onError: %s\n", error.c_str());
+  }
   CHECK(box.errors.empty(), "secure-input-teardown: unexpected onError");
   // attach's own empty prompt, the request's prompt, teardown's clear, and
   // the refused submit's clear of the submitting view.
@@ -1974,6 +2013,9 @@ __send("ready");
         "kernel-slot: successor never evaluated");
     {
       std::lock_guard<std::mutex> lock(box2.m);
+      for (const auto& error : box2.errors) {
+        std::fprintf(stderr, "kernel-slot onError: %s\n", error.c_str());
+      }
       CHECK(
           !box2.posts.empty() && box2.posts[0] == "ready" && box2.errors.empty(),
           "kernel-slot: successor crashed instead of waiting");
@@ -2550,6 +2592,9 @@ __qntx.argon2id(ascii("password"), ascii("somesalt"), 64, 2, 1, 24, done(1));
   }
   rt->destroy();
   CHECK(rt->waitUntilStopped(std::chrono::seconds(5)), "runtime still running after destroy");
+  for (const auto& error : box.errors) {
+    std::fprintf(stderr, "argon2id onError: %s\n", error.c_str());
+  }
   CHECK(box.errors.empty(), "argon2id: unexpected onError");
   return g_failures;
 }
@@ -2584,6 +2629,9 @@ __qntx.pbkdf2("sha256", new Uint8Array(4), new Uint8Array(4), 1, 32, cb);
     std::lock_guard<std::mutex> lock(box.m);
     for (const auto& post : box.posts) {
       CHECK(post == "error:kdf queue full", "kdf-queue: wrong error string");
+    }
+    for (const auto& error : box.errors) {
+      std::fprintf(stderr, "kdf-queue onError: %s\n", error.c_str());
     }
     CHECK(box.errors.empty(), "kdf-queue: unexpected onError");
   }
@@ -2641,6 +2689,9 @@ int kernelProbe(bool bytecode, KernelProfile profile) {
     }
   }
   CHECK(box.errors.empty(), "kernel-probe: unexpected onError");
+  for (const std::string& error : box.errors) {
+    std::fprintf(stderr, "kernel-probe onError: %s\n", error.c_str());
+  }
   rt->destroy();
   CHECK(rt->waitUntilStopped(std::chrono::seconds(5)), "runtime still running after destroy");
   return g_failures;
@@ -2683,6 +2734,9 @@ Promise.reject(new TypeError("rejection probe"));
   CHECK(thenOk, "measure: Promise.then did not run");
   CHECK(asyncOk, "measure: async function did not run");
   CHECK(unhandled, "measure: rejection tracker never fired via setTimeout");
+  for (const auto& error : box.errors) {
+    std::fprintf(stderr, "measure onError: %s\n", error.c_str());
+  }
   CHECK(box.errors.empty(), "measure: unexpected onError");
   return g_failures;
 }

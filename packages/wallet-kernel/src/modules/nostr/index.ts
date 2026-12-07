@@ -4,6 +4,7 @@
  * claim/forget, lock dispose, wallet-delete ops) without the core knowing what a nostr key is;
  * `status` produces the module's snapshot section, called from status.ts.
  */
+import { createEventVerifier } from "@qntx/nostr";
 import type { NostrBackend } from "@qntx/nostr";
 import type { MethodName, NOSTR_METHODS } from "@qntx/wallet/protocol";
 import type { NostrKeyInfo } from "@qntx/wallet/types";
@@ -40,6 +41,7 @@ export type NostrModule = {
 export function createNostrModule(backend: NostrBackend): NostrModule {
   const pool = new SignerPool(backend);
   const syncPool = new SignerPool(backend);
+  const verify = createEventVerifier(backend);
 
   const vault: VaultHooks = {
     ownsRecord: (kind) => kind === NOSTR_KEY_KIND || kind === NOSTR_SYNC_KEY_KIND,
@@ -132,7 +134,7 @@ export function createNostrModule(backend: NostrBackend): NostrModule {
     "nostr.nip44Decrypt": async (ctx, params, session) =>
       ops.nip44Decrypt(ctx, pool, params, session),
     "nostr.unwrapGiftWraps": async (ctx, params, session) =>
-      ops.unwrapGiftWraps(ctx, pool, params, session),
+      ops.unwrapGiftWraps(ctx, pool, verify, params, session),
     "nostr.syncKey": async (ctx, params, session) => sync.syncKey(ctx, params, session),
     "nostr.syncSign": async (ctx, params, session) => sync.syncSign(ctx, syncPool, params, session),
     "nostr.syncEncrypt": async (ctx, params, session) =>

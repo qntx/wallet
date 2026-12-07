@@ -54074,9 +54074,10 @@ zoo`.split("\n"));
 			interrupt
 		};
 	}
-	// node_modules/.bun/@qntx+nostr@0.18.0+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/util-D8wUYmm0.mjs
+	// node_modules/.bun/@qntx+nostr@0.19.1+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/util-DxRF9OLb.mjs
 	init_utils$2();
 	init_defineProperty();
+	var _Object$getOwnPropert;
 	/** Base error for all @qntx/nostr failures. */
 	var NostrError = class extends Error {
 		constructor(..._args) {
@@ -54117,8 +54118,8 @@ zoo`.split("\n"));
 	function hexToBytes$1(hex) {
 		try {
 			return hexToBytes$4(hex);
-		} catch (error) {
-			throw new HexError(`invalid hex string of length ${hex.length}`, { cause: error });
+		} catch (_unused) {
+			throw new HexError(`invalid hex string of length ${hex.length}`);
 		}
 	}
 	/**
@@ -54172,7 +54173,45 @@ zoo`.split("\n"));
 		}
 		return false;
 	}
-	// node_modules/.bun/@qntx+nostr@0.18.0+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/kind-BAnfDHdg.mjs
+	/**
+	* Deep form of {@link hasLoneSurrogate}: true when any string in `value` — including record keys —
+	* carries an unpaired surrogate. `JSON.parse` accepts `\ud800`-style escapes that serde_json
+	* rejects, so JSON codecs validate the parsed value with this before the shape checks to keep both
+	* languages agreeing on the invalid-JSON error (N10).
+	*/
+	function containsLoneSurrogate(value) {
+		if (typeof value === "string") return hasLoneSurrogate(value);
+		if (Array.isArray(value)) return value.some(containsLoneSurrogate);
+		if (isRecord$1(value)) return Object.entries(value).some(([key, entry]) => hasLoneSurrogate(key) || containsLoneSurrogate(entry));
+		return false;
+	}
+	var maybeWellFormed = (_Object$getOwnPropert = Object.getOwnPropertyDescriptor(String.prototype, "isWellFormed")) === null || _Object$getOwnPropert === void 0 ? void 0 : _Object$getOwnPropert.value;
+	var isWellFormedMethod = (value) => typeof value === "function";
+	var nativeIsWellFormed = isWellFormedMethod(maybeWellFormed) ? maybeWellFormed : void 0;
+	/**
+	* True when the raw JSON text carries an unpaired UTF-16 surrogate — literal or as a `\uXXXX`
+	* escape — anywhere in the document. Exact on every branch:
+	*
+	* - No `\u` in the raw text: no escape can decode to a surrogate, so a lone surrogate can only be a
+	*   literal code unit — the native `isWellFormed` scan decides it exactly.
+	* - `\u` present but no `\uD`/`\ud` introducer: escapes cannot spell a surrogate either, so the same
+	*   literal scan still decides.
+	* - Otherwise the parsed value is scanned with {@link containsLoneSurrogate}: after `JSON.parse` the
+	*   literal and escaped forms are indistinguishable code units, while `\\ud800` (an escaped
+	*   backslash) never decodes to a surrogate and is correctly ignored.
+	*
+	* Measured fastest of the exact variants: `includes` + direct `isWellFormed` calls beat a regex
+	* introducer scan, a combined regex over the raw text, and a deep scan with per-string native
+	* checks (object-walk overhead dominates).
+	*/
+	function hasLoneSurrogateJson(raw, parsed) {
+		if (nativeIsWellFormed !== void 0) {
+			if (!raw.includes(String.raw`\u`)) return !nativeIsWellFormed.call(raw);
+			if (!/\\u[dD]/.test(raw)) return !nativeIsWellFormed.call(raw);
+		} else if (!/\\u[dD]/.test(raw)) return hasLoneSurrogate(raw);
+		return containsLoneSurrogate(parsed);
+	}
+	// node_modules/.bun/@qntx+nostr@0.19.1+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/kind-DWNW-vls.mjs
 	/** Kind numbers used by this package. */
 	var Kind = {
 		Metadata: 0,
@@ -54204,7 +54243,7 @@ zoo`.split("\n"));
 		EmojiSet: 30030,
 		StarterPack: 39089
 	};
-	// node_modules/.bun/@qntx+nostr@0.18.0+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/event-B__SmruU.mjs
+	// node_modules/.bun/@qntx+nostr@0.19.1+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/event-PYc_pbIb.mjs
 	init_sha2();
 	/** Type guard: a non-empty array of strings. */
 	function isTag(value) {
@@ -54212,38 +54251,28 @@ zoo`.split("\n"));
 		for (const item of value) if (typeof item !== "string") return false;
 		return true;
 	}
-	/** Cache of events whose signatures have been verified successfully. */
-	var verifiedEvents = /* @__PURE__ */ new WeakSet();
-	/** Cache of events known to fail verification. */
-	var failedEvents = /* @__PURE__ */ new WeakSet();
 	/** Cache of object identities that already passed {@link validateSignedEvent}. */
 	var validatedEvents = /* @__PURE__ */ new WeakSet();
-	function markVerified(event) {
-		verifiedEvents.add(event);
-		failedEvents.delete(event);
-	}
-	function markUnverified(event) {
-		failedEvents.add(event);
-		verifiedEvents.delete(event);
-	}
-	function isMarkedVerified(event) {
-		return verifiedEvents.has(event);
-	}
-	function isMarkedFailed(event) {
-		return failedEvents.has(event);
-	}
-	/** Structural validation of an unsigned event (no crypto). */
-	function validateEvent(event) {
+	/**
+	* Structural validation of an unsigned event, without the surrogate scans. {@link validateEvent}
+	* adds the surrogate scans for objects that never were JSON text; {@link acceptWireEvent} is the
+	* frame-path counterpart.
+	*/
+	function isEventShape(event) {
 		if (!isRecord$1(event)) return false;
 		if (typeof event["kind"] !== "number" || !Number.isSafeInteger(event["kind"]) || event["kind"] < 0 || event["kind"] > 65535) return false;
-		if (typeof event["content"] !== "string" || hasLoneSurrogate(event["content"])) return false;
+		if (typeof event["content"] !== "string") return false;
 		if (typeof event["created_at"] !== "number" || !Number.isSafeInteger(event["created_at"]) || event["created_at"] < 0) return false;
 		if (typeof event["pubkey"] !== "string" || !isHex32(event["pubkey"])) return false;
 		if (!Array.isArray(event["tags"])) return false;
-		for (const tag of event["tags"]) {
-			if (!isTag(tag)) return false;
-			for (const item of tag) if (hasLoneSurrogate(item)) return false;
-		}
+		for (const tag of event["tags"]) if (!isTag(tag)) return false;
+		return true;
+	}
+	/** Structural validation of an unsigned event (no crypto). */
+	function validateEvent(event) {
+		if (!isEventShape(event)) return false;
+		if (hasLoneSurrogate(event.content)) return false;
+		for (const tag of event.tags) for (const item of tag) if (hasLoneSurrogate(item)) return false;
 		return true;
 	}
 	/** Structural validation of a full event including id and sig hex shape. */
@@ -54284,7 +54313,7 @@ zoo`.split("\n"));
 		const serialized = serializeEvent(event);
 		return bytesToHex$1(sha256$1(utf8Encoder.encode(serialized)));
 	}
-	// node_modules/.bun/@qntx+nostr@0.18.0+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/key-BxwA02Gx.mjs
+	// node_modules/.bun/@qntx+nostr@0.19.1+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/key-BVLoeYWm.mjs
 	init_utils$2();
 	init_sha2();
 	init_secp256k1();
@@ -54346,8 +54375,8 @@ zoo`.split("\n"));
 			let shared;
 			try {
 				shared = secp256k1.getSharedSecret(secretKey, new Uint8Array([2, ...publicKeyX]));
-			} catch (error) {
-				throw new CryptoError("invalid ECDH input", { cause: error });
+			} catch (_unused2) {
+				throw new CryptoError("invalid ECDH input");
 			}
 			const x = shared.slice(1, 33);
 			shared.fill(0);
@@ -54424,36 +54453,82 @@ zoo`.split("\n"));
 			secretBytes.fill(0);
 		}
 		if (sig.length !== 64) throw new CryptoError("signing backend returned an invalid signature");
-		const event = _objectSpread2(_objectSpread2({}, normalized), {}, {
+		return _objectSpread2(_objectSpread2({}, normalized), {}, {
 			id,
 			sig: bytesToHex$1(sig)
 		});
-		markVerified(event);
-		return event;
 	}
-	// node_modules/.bun/@qntx+nostr@0.18.0+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/verifier-yS84517j.mjs
+	// node_modules/.bun/@qntx+nostr@0.19.1+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/json-BRFWL2Dd.mjs
 	/**
-	* Build an event verifier with exactly the semantics of {@link verifyEvent}, delegating the hash and
-	* signature check to `backend`. Verified/failed results share `verifyEvent`'s WeakSet caches, so
-	* verifiers built this way and `verifyEvent` agree on (and reuse) each other's results.
+	* Parse strict JSON text for every SDK codec. Returns `undefined` when `text` is not JSON or when
+	* it contains an unpaired UTF-16 surrogate, literal or escaped. `undefined` always means rejected;
+	* JSON cannot itself produce that value.
+	*
+	* NIP-01 requires interoperability with serde_json: RFC 8259 §8.2 classifies lone surrogates as
+	* malformed Unicode text, so the whole document is rejected. The rule applies to every consumer,
+	* including NIP-05/NIP-11/Blossom/LNURL documents and NWC/NIP-46 RPC payloads: these values are
+	* either re-serialized into events or parsed by both SDKs. This is the only `JSON.parse` entry
+	* point in package source.
+	*/
+	function parseJson$1(text) {
+		let parsed;
+		try {
+			parsed = JSON.parse(text);
+		} catch (_unused) {
+			return;
+		}
+		if (hasLoneSurrogateJson(text, parsed)) return;
+		return parsed;
+	}
+	// node_modules/.bun/@qntx+nostr@0.19.1+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/verifier-DurVp513.mjs
+	/**
+	* Build an event verifier delegating the hash and signature check to `backend`. Each verifier owns
+	* its verified/failed WeakSet pair: a verdict is cached only after this verifier's own backend
+	* checked the event, and is never shared with {@link verifyEvent} or another verifier. Exactly
+	* `true` is a successful verification; a throw or any other value is a failed verification.
 	*/
 	function createEventVerifier(backend) {
+		const verifiedEvents = /* @__PURE__ */ new WeakSet();
+		const failedEvents = /* @__PURE__ */ new WeakSet();
 		return (event) => {
-			if (isMarkedVerified(event)) return true;
-			if (isMarkedFailed(event)) return false;
+			if (verifiedEvents.has(event)) return true;
+			if (failedEvents.has(event)) return false;
 			if (!validateSignedEvent(event)) {
-				markUnverified(event);
+				failedEvents.add(event);
 				return false;
 			}
-			const ok = backend.verifySerialized(utf8Encoder.encode(serializeValidatedEvent(event)), hexToBytes$1(event.id), hexToBytes$1(event.pubkey), hexToBytes$1(event.sig));
-			if (ok) markVerified(event);
-			else markUnverified(event);
-			return ok;
+			let ok;
+			try {
+				ok = backend.verifySerialized(utf8Encoder.encode(serializeValidatedEvent(event)), hexToBytes$1(event.id), hexToBytes$1(event.pubkey), hexToBytes$1(event.sig));
+			} catch (_unused) {
+				failedEvents.add(event);
+				return false;
+			}
+			if (ok === true) {
+				verifiedEvents.add(event);
+				return true;
+			}
+			failedEvents.add(event);
+			return false;
 		};
 	}
-	/** Verify event id and BIP-340 signature. Uses WeakSet cache (does not mutate the event). */
+	/** Verify event id and BIP-340 signature. Uses a WeakSet cache (does not mutate the event). */
 	var verifyEvent = createEventVerifier(nobleBackend);
-	// node_modules/.bun/@qntx+nostr@0.18.0+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/error-Cord_cbw.mjs
+	// node_modules/.bun/@qntx+nostr@0.19.1+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/collections-BBsN-dFs.mjs
+	/** Delete oldest-inserted keys until `collection.size <= max`, calling `onEvict` for each. */
+	function trimOldest(collection, max, onEvict) {
+		for (const key of collection.keys()) {
+			if (collection.size <= max) return;
+			onEvict === null || onEvict === void 0 || onEvict(key);
+			collection.delete(key);
+		}
+	}
+	/** Re-insert at the newest end (Map/Set insertion order as recency). */
+	function touchKey(map, key, value) {
+		map.delete(key);
+		map.set(key, value);
+	}
+	// node_modules/.bun/@qntx+nostr@0.19.1+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/error-DByFfXM7.mjs
 	init_defineProperty();
 	/** Thrown when a method is called on a signer after {@link NostrSigner dispose}. */
 	var SignerDisposedError = class extends NostrError {
@@ -54462,7 +54537,7 @@ zoo`.split("\n"));
 			_defineProperty(this, "name", "SignerDisposedError");
 		}
 	};
-	// node_modules/.bun/@qntx+nostr@0.18.0+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/nips/nip04.mjs
+	// node_modules/.bun/@qntx+nostr@0.19.1+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/nips/nip04.mjs
 	init_utils$2();
 	init_base();
 	/** NIP-04 legacy encrypted direct messages. Prefer NIP-44 for new applications. */
@@ -54523,7 +54598,7 @@ zoo`.split("\n"));
 		if (parts.length !== 2 || ciphertext === void 0 || ciphertext === "" || iv === void 0 || iv === "") throw new CryptoError("invalid NIP-04 payload: missing iv");
 		return [ciphertext, iv];
 	}
-	// node_modules/.bun/@qntx+nostr@0.18.0+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/nips/nip44.mjs
+	// node_modules/.bun/@qntx+nostr@0.19.1+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/nips/nip44.mjs
 	init_utils$2();
 	init_sha2();
 	init_base();
@@ -54645,7 +54720,7 @@ zoo`.split("\n"));
 		if (!equalBytes$10(hmacAad(hmac_key, ciphertext, nonce), mac)) throw new CryptoError("invalid MAC");
 		return unpad(chacha20(chacha_key, chacha_nonce, ciphertext));
 	}
-	// node_modules/.bun/@qntx+nostr@0.18.0+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/nips/nip59.mjs
+	// node_modules/.bun/@qntx+nostr@0.19.1+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/nips/nip59.mjs
 	init_defineProperty();
 	init_objectSpread2();
 	/**
@@ -54666,14 +54741,12 @@ zoo`.split("\n"));
 	function requireNip44Decryptor(crypto) {
 		const decrypt = crypto.nip44Decrypt;
 		if (!decrypt) throw new Nip59Error("NIP-44 is required");
-		return { nip44Decrypt: async (peer, payload) => decrypt.call(crypto, peer, payload) };
+		return { nip44Decrypt: async (peer, payload, options) => decrypt.call(crypto, peer, payload, options) };
 	}
 	function parseJson(text) {
-		try {
-			return JSON.parse(text);
-		} catch (error) {
-			throw new Nip59Error("invalid JSON", { cause: error });
-		}
+		const parsed = parseJson$1(text);
+		if (parsed === void 0) throw new Nip59Error("invalid JSON");
+		return parsed;
 	}
 	function parseRumor(value) {
 		if (!isRecord$1(value)) throw new Nip59Error("invalid rumor");
@@ -54691,9 +54764,9 @@ zoo`.split("\n"));
 		if (typeof givenId === "string" && givenId !== expected) throw new Nip59Error("invalid rumor");
 		return _objectSpread2(_objectSpread2({}, unsigned), {}, { id: expected });
 	}
-	async function decryptLayer(crypto, peer, payload) {
+	async function decryptLayer(crypto, peer, payload, options) {
 		try {
-			return await crypto.nip44Decrypt(peer, payload);
+			return await crypto.nip44Decrypt(peer, payload, options);
 		} catch (error) {
 			throw new Nip59Error("failed to decrypt", { cause: error });
 		}
@@ -54703,75 +54776,128 @@ zoo`.split("\n"));
 		const decryptor = requireNip44Decryptor(crypto);
 		const verify = (_options$verify = options === null || options === void 0 ? void 0 : options.verify) !== null && _options$verify !== void 0 ? _options$verify : verifyEvent;
 		if (!validateSignedEvent(giftWrap) || !isGiftWrapKind(giftWrap.kind)) throw new Nip59Error("expected gift wrap");
-		if (!verify(giftWrap)) throw new Nip59Error("gift wrap signature");
-		const sealRaw = parseJson(await decryptLayer(decryptor, giftWrap.pubkey, giftWrap.content));
+		if (verify(giftWrap) !== true) throw new Nip59Error("gift wrap signature");
+		const sealRaw = parseJson(await decryptLayer(decryptor, giftWrap.pubkey, giftWrap.content, { cache: false }));
 		if (!validateSignedEvent(sealRaw)) throw new Nip59Error("expected seal");
 		if (sealRaw.kind !== Kind.Seal) throw new Nip59Error("expected seal");
 		for (const tag of sealRaw.tags) if (tag[0] !== "expiration" || typeof tag[1] !== "string" || !/^\d+$/.test(tag[1])) throw new Nip59Error("seal tags must be empty");
-		if (!verify(sealRaw)) throw new Nip59Error("seal signature");
+		if (verify(sealRaw) !== true) throw new Nip59Error("seal signature");
 		const rumor = parseRumor(parseJson(await decryptLayer(decryptor, sealRaw.pubkey, sealRaw.content)));
 		if (sealRaw.pubkey !== rumor.pubkey) throw new Nip59Error("seal pubkey does not match rumor pubkey");
 		return rumor;
 	}
-	// node_modules/.bun/@qntx+nostr@0.18.0+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/nips/nip46.mjs
+	// node_modules/.bun/@qntx+nostr@0.19.1+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/nips/nip46.mjs
 	init_defineProperty();
-	// node_modules/.bun/@qntx+nostr@0.18.0+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/signer-BtbejSzR.mjs
+	// node_modules/.bun/@qntx+nostr@0.19.1+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/signer-CztAk11h.mjs
 	init_utils$2();
 	init_objectSpread2();
 	var _keys;
+	var _keys2;
 	var _convKeys2;
 	var _disposed2;
 	var _Class_brand2$1;
+	/**
+	* Bounded LRU of NIP-44 conversation keys in recency order. Evicted and cleared keys are
+	* zero-filled. Shared by {@link KeysSigner} and {@link DelegatedSigner}; not part of the public
+	* package surface.
+	*/
+	var ConversationKeyCache = (_keys = /* @__PURE__ */ new WeakMap(), class {
+		constructor() {
+			_classPrivateFieldInitSpec(this, _keys, /* @__PURE__ */ new Map());
+		}
+		/**
+		* Run the synchronous `op` with the peer's conversation key, deriving it on a miss. `op` is
+		* synchronous, so an eviction cannot race a use. A failed `op` zero-fills a freshly derived key
+		* and never inserts it. The key is retained only when `cache` is true; inserting beyond
+		* {@link CONVERSATION_KEY_CACHE_SIZE} evicts and zero-fills the least-recently-used key.
+		*/
+		async use(peer, derive, op, cache) {
+			const cached = _classPrivateFieldGet2(_keys, this).get(peer);
+			if (cached !== void 0) {
+				touchKey(_classPrivateFieldGet2(_keys, this), peer, cached);
+				return op(cached);
+			}
+			const key = await derive();
+			let result;
+			try {
+				result = op(key);
+			} catch (error) {
+				key.fill(0);
+				throw error;
+			}
+			if (!cache) {
+				key.fill(0);
+				return result;
+			}
+			if (_classPrivateFieldGet2(_keys, this).has(peer)) {
+				key.fill(0);
+				return result;
+			}
+			_classPrivateFieldGet2(_keys, this).set(peer, key);
+			trimOldest(_classPrivateFieldGet2(_keys, this), 256, (evicted) => {
+				var _classPrivateFieldGet2$2;
+				(_classPrivateFieldGet2$2 = _classPrivateFieldGet2(_keys, this).get(evicted)) === null || _classPrivateFieldGet2$2 === void 0 || _classPrivateFieldGet2$2.fill(0);
+			});
+			return result;
+		}
+		/** Zero-fill every key and empty the cache. */
+		clear() {
+			for (const key of _classPrivateFieldGet2(_keys, this).values()) key.fill(0);
+			_classPrivateFieldGet2(_keys, this).clear();
+		}
+	});
 	/** Local secret-key signer with NIP-04 (legacy) and NIP-44 support. */
-	var KeysSigner = (_keys = /* @__PURE__ */ new WeakMap(), _convKeys2 = /* @__PURE__ */ new WeakMap(), _disposed2 = /* @__PURE__ */ new WeakMap(), _Class_brand2$1 = /* @__PURE__ */ new WeakSet(), class {
+	var KeysSigner = (_keys2 = /* @__PURE__ */ new WeakMap(), _convKeys2 = /* @__PURE__ */ new WeakMap(), _disposed2 = /* @__PURE__ */ new WeakMap(), _Class_brand2$1 = /* @__PURE__ */ new WeakSet(), class {
 		constructor(secretKey, options) {
 			var _options$backend;
 			_classPrivateMethodInitSpec(this, _Class_brand2$1);
-			_classPrivateFieldInitSpec(this, _keys, void 0);
-			_classPrivateFieldInitSpec(this, _convKeys2, /* @__PURE__ */ new Map());
+			_classPrivateFieldInitSpec(this, _keys2, void 0);
+			_classPrivateFieldInitSpec(this, _convKeys2, new ConversationKeyCache());
 			_classPrivateFieldInitSpec(this, _disposed2, false);
-			_classPrivateFieldSet2(_keys, this, secretKey instanceof Keys ? secretKey : Keys.fromSecretKey(secretKey, (_options$backend = options === null || options === void 0 ? void 0 : options.backend) !== null && _options$backend !== void 0 ? _options$backend : nobleBackend));
+			_classPrivateFieldSet2(_keys2, this, secretKey instanceof Keys ? secretKey : Keys.fromSecretKey(secretKey, (_options$backend = options === null || options === void 0 ? void 0 : options.backend) !== null && _options$backend !== void 0 ? _options$backend : nobleBackend));
 		}
 		/**
 		* The live {@link Keys} instance holding the secret material. {@link KeysSigner.dispose} zeroizes
 		* it, so a reference obtained earlier reports a zeroized secret afterwards.
 		*/
 		get keys() {
-			return _classPrivateFieldGet2(_keys, this);
+			return _classPrivateFieldGet2(_keys2, this);
 		}
 		async getPublicKey() {
 			_assertClassBrand(_Class_brand2$1, this, _assertUsable2).call(this);
-			return _classPrivateFieldGet2(_keys, this).publicKey;
+			return _classPrivateFieldGet2(_keys2, this).publicKey;
 		}
 		async signEvent(unsigned) {
 			_assertClassBrand(_Class_brand2$1, this, _assertUsable2).call(this);
-			return signEvent$1(unsigned, _classPrivateFieldGet2(_keys, this));
+			return signEvent$1(unsigned, _classPrivateFieldGet2(_keys2, this));
 		}
 		async nip04Encrypt(peer, plaintext) {
 			_assertClassBrand(_Class_brand2$1, this, _assertUsable2).call(this);
-			const secret = _classPrivateFieldGet2(_keys, this).secretKey.bytes;
+			const secret = _classPrivateFieldGet2(_keys2, this).secretKey.bytes;
 			try {
-				return encryptToPubkey(plaintext, secret, peer, _classPrivateFieldGet2(_keys, this).backend);
+				return encryptToPubkey(plaintext, secret, peer, _classPrivateFieldGet2(_keys2, this).backend);
 			} finally {
 				secret.fill(0);
 			}
 		}
 		async nip04Decrypt(peer, ciphertext) {
 			_assertClassBrand(_Class_brand2$1, this, _assertUsable2).call(this);
-			const secret = _classPrivateFieldGet2(_keys, this).secretKey.bytes;
+			const secret = _classPrivateFieldGet2(_keys2, this).secretKey.bytes;
 			try {
-				return decryptFromPubkey(ciphertext, secret, peer, _classPrivateFieldGet2(_keys, this).backend);
+				return decryptFromPubkey(ciphertext, secret, peer, _classPrivateFieldGet2(_keys2, this).backend);
 			} finally {
 				secret.fill(0);
 			}
 		}
 		async nip44Encrypt(peer, plaintext) {
 			_assertClassBrand(_Class_brand2$1, this, _assertUsable2).call(this);
-			return encrypt$1(plaintext, _assertClassBrand(_Class_brand2$1, this, _conversationKey2).call(this, peer));
+			const pk = peer.toLowerCase();
+			return _classPrivateFieldGet2(_convKeys2, this).use(pk, () => _assertClassBrand(_Class_brand2$1, this, _deriveConversationKey2).call(this, pk), (key) => encrypt$1(plaintext, key), true);
 		}
-		async nip44Decrypt(peer, payload) {
+		async nip44Decrypt(peer, payload, options) {
 			_assertClassBrand(_Class_brand2$1, this, _assertUsable2).call(this);
-			return decrypt(payload, _assertClassBrand(_Class_brand2$1, this, _conversationKey2).call(this, peer));
+			const pk = peer.toLowerCase();
+			return _classPrivateFieldGet2(_convKeys2, this).use(pk, () => _assertClassBrand(_Class_brand2$1, this, _deriveConversationKey2).call(this, pk), (key) => decrypt(payload, key), (options === null || options === void 0 ? void 0 : options.cache) !== false);
 		}
 		/** Unwraps each gift wrap independently — a bad wrap yields an Error, never fails the batch. */
 		async unwrapGiftWraps(events) {
@@ -54789,8 +54915,7 @@ zoo`.split("\n"));
 		* with {@link SignerDisposedError}. Idempotent.
 		*/
 		dispose() {
-			_classPrivateFieldGet2(_keys, this).secretKey.zeroize();
-			for (const key of _classPrivateFieldGet2(_convKeys2, this).values()) key.fill(0);
+			_classPrivateFieldGet2(_keys2, this).secretKey.zeroize();
 			_classPrivateFieldGet2(_convKeys2, this).clear();
 			_classPrivateFieldSet2(_disposed2, this, true);
 		}
@@ -54798,21 +54923,15 @@ zoo`.split("\n"));
 	function _assertUsable2() {
 		if (_classPrivateFieldGet2(_disposed2, this)) throw new SignerDisposedError("signer has been disposed");
 	}
-	function _conversationKey2(peer) {
-		const pk = peer.toLowerCase();
-		let key = _classPrivateFieldGet2(_convKeys2, this).get(pk);
-		if (!key) {
-			const secret = _classPrivateFieldGet2(_keys, this).secretKey.bytes;
-			try {
-				key = getConversationKey(secret, pk, _classPrivateFieldGet2(_keys, this).backend);
-			} finally {
-				secret.fill(0);
-			}
-			_classPrivateFieldGet2(_convKeys2, this).set(pk, key);
+	function _deriveConversationKey2(pk) {
+		const secret = _classPrivateFieldGet2(_keys2, this).secretKey.bytes;
+		try {
+			return getConversationKey(secret, pk, _classPrivateFieldGet2(_keys2, this).backend);
+		} finally {
+			secret.fill(0);
 		}
-		return key;
 	}
-	// node_modules/.bun/@qntx+nostr@0.18.0+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/nips/nip19.mjs
+	// node_modules/.bun/@qntx+nostr@0.19.1+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/nips/nip19.mjs
 	init_base();
 	/** Maximum bech32 string length accepted by {@link decode} (NIP-19). */
 	var Bech32MaxSize = 5e3;
@@ -55048,7 +55167,7 @@ zoo`.split("\n"));
 		swap32IfBE(B32);
 		return scryptOutput(password, dkLen, B, V, tmp);
 	}
-	// node_modules/.bun/@qntx+nostr@0.18.0+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/nips/nip49.mjs
+	// node_modules/.bun/@qntx+nostr@0.19.1+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/nips/nip49.mjs
 	init_utils$2();
 	init_defineProperty();
 	init_objectSpread2();
@@ -55076,9 +55195,10 @@ zoo`.split("\n"));
 	var nobleScrypt = async (password, salt, params) => scryptAsync(password, salt, _objectSpread2(_objectSpread2({}, params), {}, { maxmem: 128 * params.r * (params.N + params.p + 1) }));
 	async function deriveKey$1(password, salt, logn, kdf) {
 		assertLogn(logn);
+		const passwordBytes = utf8Encoder.encode(password.normalize("NFKC"));
 		let key;
 		try {
-			key = await kdf(utf8Encoder.encode(password.normalize("NFKC")), salt, {
+			key = await kdf(passwordBytes, salt, {
 				N: 2 ** logn,
 				r: SCRYPT_R,
 				p: SCRYPT_P,
@@ -55086,21 +55206,29 @@ zoo`.split("\n"));
 			});
 		} catch (error) {
 			throw new Nip49Error("scrypt failed", { cause: error });
+		} finally {
+			passwordBytes.fill(0);
 		}
 		if (key.length !== 32) throw new Nip49Error(`scrypt returned ${key.length} bytes, expected 32`);
 		return key;
 	}
 	/** Encrypt a 32-byte secret key to an `ncryptsec` bech32 string. */
 	async function encrypt(secretKey, password, opts) {
-		var _opts$logn, _opts$scrypt, _opts$ksb;
+		var _opts$ksb, _opts$logn, _opts$scrypt;
 		assertSecretKeyBytes(secretKey);
+		const ksb = (_opts$ksb = opts === null || opts === void 0 ? void 0 : opts.ksb) !== null && _opts$ksb !== void 0 ? _opts$ksb : 2;
+		if (ksb !== 0 && ksb !== 1 && ksb !== 2) throw new Nip49Error(`invalid key security byte ${String(ksb)}, expected 0x00, 0x01, or 0x02`);
 		const logn = (_opts$logn = opts === null || opts === void 0 ? void 0 : opts.logn) !== null && _opts$logn !== void 0 ? _opts$logn : 16;
 		const salt = randomBytes$2(SALT_LEN);
 		const key = await deriveKey$1(password, salt, logn, (_opts$scrypt = opts === null || opts === void 0 ? void 0 : opts.scrypt) !== null && _opts$scrypt !== void 0 ? _opts$scrypt : nobleScrypt);
-		const nonce = randomBytes$2(NONCE_LEN);
-		const aad = Uint8Array.from([(_opts$ksb = opts === null || opts === void 0 ? void 0 : opts.ksb) !== null && _opts$ksb !== void 0 ? _opts$ksb : 2]);
-		const ciphertext = xchacha20poly1305(key, nonce, aad).encrypt(secretKey);
-		return encodeBytes("ncryptsec", concatBytes$3(Uint8Array.from([VERSION$2]), Uint8Array.from([logn]), salt, nonce, aad, ciphertext));
+		try {
+			const nonce = randomBytes$2(NONCE_LEN);
+			const aad = Uint8Array.from([ksb]);
+			const ciphertext = xchacha20poly1305(key, nonce, aad).encrypt(secretKey);
+			return encodeBytes("ncryptsec", concatBytes$3(Uint8Array.from([VERSION$2]), Uint8Array.from([logn]), salt, nonce, aad, ciphertext));
+		} finally {
+			key.fill(0);
+		}
 	}
 	// packages/wallet-kernel/src/modules/nostr/pool.ts
 	init_defineProperty();
@@ -55177,10 +55305,10 @@ zoo`.split("\n"));
 		return pool.get(publicKey).signEvent(unsigned);
 	}
 	/** Per-item unwrap: malformed gift wraps are isolated failures, never aborts. */
-	async function unwrapGiftWrap(pool, publicKey, event, backend) {
+	async function unwrapGiftWrap(pool, publicKey, event, verify) {
 		if (!isGiftWrapKind(event.kind)) return { err: "invalid-input" };
 		try {
-			return { ok: await unwrap(pool.get(publicKey), event, { verify: createEventVerifier(backend) }) };
+			return { ok: await unwrap(pool.get(publicKey), event, { verify }) };
 		} catch (error) {
 			return { err: error instanceof KernelError ? error.code : "integrity" };
 		}
@@ -55364,10 +55492,10 @@ zoo`.split("\n"));
 		ctx.session.require(requestSession);
 		return pool.get(params.publicKey).nip44Decrypt(params.peer, params.text);
 	}
-	async function unwrapGiftWraps(ctx, pool, params, requestSession) {
+	async function unwrapGiftWraps(ctx, pool, verify, params, requestSession) {
 		ctx.session.require(requestSession);
 		const results = [];
-		for (const event of params.events) results.push(await unwrapGiftWrap(pool, params.publicKey, event, ctx.platform.backends.nostr));
+		for (const event of params.events) results.push(await unwrapGiftWrap(pool, params.publicKey, event, verify));
 		return { results };
 	}
 	// packages/wallet-kernel/src/modules/nostr/sync.ts
@@ -55450,9 +55578,16 @@ zoo`.split("\n"));
 		return signer.nip44Decrypt(publicKey, params.text);
 	}
 	// packages/wallet-kernel/src/modules/nostr/index.ts
+	/**
+	* The nostr module: the nostr-key record kind, its signer pool, and every nostr.* command. Wired
+	* once in kernel.ts — the VaultHooks give the core the explicit seams (record ownership, reconcile
+	* claim/forget, lock dispose, wallet-delete ops) without the core knowing what a nostr key is;
+	* `status` produces the module's snapshot section, called from status.ts.
+	*/
 	function createNostrModule(backend) {
 		const pool = new SignerPool(backend);
 		const syncPool = new SignerPool(backend);
+		const verify = createEventVerifier(backend);
 		return {
 			vault: {
 				ownsRecord: (kind) => kind === "nostr-key" || kind === "nostr-sync-key",
@@ -55505,7 +55640,7 @@ zoo`.split("\n"));
 				"nostr.nip04Decrypt": async (ctx, params, session) => nip04Decrypt(ctx, pool, params, session),
 				"nostr.nip44Encrypt": async (ctx, params, session) => nip44Encrypt(ctx, pool, params, session),
 				"nostr.nip44Decrypt": async (ctx, params, session) => nip44Decrypt(ctx, pool, params, session),
-				"nostr.unwrapGiftWraps": async (ctx, params, session) => unwrapGiftWraps(ctx, pool, params, session),
+				"nostr.unwrapGiftWraps": async (ctx, params, session) => unwrapGiftWraps(ctx, pool, verify, params, session),
 				"nostr.syncKey": async (ctx, params, session) => syncKey(ctx, params, session),
 				"nostr.syncSign": async (ctx, params, session) => syncSign(ctx, syncPool, params, session),
 				"nostr.syncEncrypt": async (ctx, params, session) => syncEncrypt(ctx, syncPool, params, session),
