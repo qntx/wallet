@@ -1,4 +1,4 @@
-import type { Event } from "@qntx/nostr";
+import type { Event, EventVerifier } from "@qntx/nostr";
 import type { SignedEvent, UnsignedEventInput, UnwrapResult } from "@qntx/wallet/protocol";
 
 import type { KernelContext } from "../../commands/context.ts";
@@ -58,6 +58,7 @@ export async function nip44Decrypt(
 export async function unwrapGiftWraps(
   ctx: KernelContext,
   pool: SignerPool,
+  verify: EventVerifier,
   params: { publicKey: string; events: ReadonlyArray<Event> },
   requestSession: string | undefined,
 ): Promise<{ results: ReadonlyArray<UnwrapResult> }> {
@@ -65,7 +66,7 @@ export async function unwrapGiftWraps(
   const results: UnwrapResult[] = [];
   for (const event of params.events) {
     // oxlint-disable-next-line eslint/no-await-in-loop -- batch results are produced in order, one wrap at a time
-    results.push(await unwrapGiftWrap(pool, params.publicKey, event, ctx.platform.backends.nostr));
+    results.push(await unwrapGiftWrap(pool, params.publicKey, event, verify));
   }
   return { results };
 }

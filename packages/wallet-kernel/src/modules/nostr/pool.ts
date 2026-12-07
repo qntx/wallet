@@ -1,5 +1,5 @@
-import { createEventVerifier, Keys, KeysSigner } from "@qntx/nostr";
-import type { Event, NostrBackend, UnsignedEvent } from "@qntx/nostr";
+import { Keys, KeysSigner } from "@qntx/nostr";
+import type { Event, EventVerifier, NostrBackend, UnsignedEvent } from "@qntx/nostr";
 import { nsecEncode } from "@qntx/nostr/nips/nip19";
 import { encrypt as nip49Encrypt } from "@qntx/nostr/nips/nip49";
 import { isGiftWrapKind, unwrap as nip59Unwrap } from "@qntx/nostr/nips/nip59";
@@ -114,15 +114,13 @@ export async function unwrapGiftWrap(
   pool: SignerPool,
   publicKey: string,
   event: Event,
-  backend: NostrBackend,
+  verify: EventVerifier,
 ): Promise<UnwrapResult> {
   if (!isGiftWrapKind(event.kind)) {
     return { err: "invalid-input" };
   }
   try {
-    const rumor: Rumor = await nip59Unwrap(pool.get(publicKey), event, {
-      verify: createEventVerifier(backend),
-    });
+    const rumor: Rumor = await nip59Unwrap(pool.get(publicKey), event, { verify });
     return { ok: rumor };
   } catch (error) {
     const err: WalletErrorCode = error instanceof KernelError ? error.code : "integrity";
