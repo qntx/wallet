@@ -594,6 +594,8 @@ export type PreparedRequest = {
    * refusal condition such as an in-flight transaction now applies).
    */
   readonly maxChanged?: () => Promise<boolean>;
+  /** Present only on a `"max"` build: the amount it resolved, in the asset's base units. */
+  readonly maxAmount?: bigint;
   /**
    * Signs, finalizes, broadcasts and hands the transaction to tracking. `commit` must run
    * immediately (no await in between) before the network send; a throw there means nothing may be
@@ -605,6 +607,17 @@ export type PreparedRequest = {
   ) => Promise<TrackedTransaction>;
   /** Frees what `prepare` reserved; safe to call more than once. */
   readonly release: () => void;
+};
+
+/**
+ * A `"max"` send resolved without a request — what its build would carry; nothing to sign or
+ * release.
+ */
+export type SendQuote = {
+  readonly amount: bigint;
+  readonly intent: DisplayIntent;
+  readonly checks: ReadonlyArray<RequestCheckCode>;
+  readonly tronFee?: TronFeeQuote;
 };
 
 export type SignatureResult = {

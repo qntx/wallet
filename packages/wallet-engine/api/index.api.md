@@ -1689,6 +1689,14 @@ export type LightningPolicy = {
 };
 
 // @public
+export type MaxSendQuote = {
+    readonly amount: bigint;
+    readonly fee: DisplayIntent["fee"];
+    readonly checks: ReadonlyArray<RequestCheckCode>;
+    readonly tronFee?: TronFeeQuote;
+};
+
+// @public
 export type MetaDoc = MetaDocTree & {
     readonly v: 2;
     readonly contacts: ReadonlyArray<AddressBookRecord>;
@@ -2559,6 +2567,7 @@ type PreparedRequest = {
     readonly resimulate?: () => Promise<SimulationOutcome>;
     readonly staleReason: () => string | undefined | Promise<string | undefined>;
     readonly maxChanged?: () => Promise<boolean>;
+    readonly maxAmount?: bigint;
     readonly submit: (verify: SendParams["verify"], commit: () => void) => Promise<TrackedTransaction>;
     readonly release: () => void;
 };
@@ -2825,6 +2834,9 @@ export class RequestController extends Controller<RequestControllerState> {
     outcome(id: string): Promise<RequestResult>;
     // (undocumented)
     prepare(input: RequestInput, app?: AppOrigin): Promise<PendingRequest>;
+    quoteMaxSend(params: Omit<Extract<RequestInput, {
+        readonly method: "send";
+    }>, "amount" | "method" | "origin">): Promise<MaxSendQuote>;
     // (undocumented)
     reject(id: string): void;
     signLog(): Promise<ReadonlyArray<SignLogEntry>>;
@@ -3001,6 +3013,14 @@ export type SendParams = {
     readonly broadcast?: BroadcastChannel_2;
     readonly references?: ReadonlyArray<string>;
     readonly verify: SignParams["verify"];
+};
+
+// @public
+type SendQuote = {
+    readonly amount: bigint;
+    readonly intent: DisplayIntent;
+    readonly checks: ReadonlyArray<RequestCheckCode>;
+    readonly tronFee?: TronFeeQuote;
 };
 
 // @public
@@ -4005,6 +4025,7 @@ export class TransactionController extends Controller<TransactionControllerState
     prepareTronStake(input: Extract<ChainRequestInput, {
         method: "tron-stake";
     }>, _requestId: string): Promise<PreparedRequest>;
+    quoteMaxSend(params: Omit<PrepareParams, "amount">): Promise<SendQuote>;
     recordBatch(record: BatchRecord): Promise<void>;
     setUtxosFrozen(account: {
         readonly walletId: string;
@@ -4654,7 +4675,7 @@ export type WalletEngine = {
         }) => Promise<Valuation>;
     };
     readonly transactions: HostController<TransactionController, "txById" | "nextReceiveAddress" | "setUtxosFrozen" | "frozenUtxos" | "bitcoinFeeRates">;
-    readonly requests: HostController<RequestController, "prepare" | "approve" | "reject" | "outcome" | "signLog" | "clearSignLog">;
+    readonly requests: HostController<RequestController, "prepare" | "approve" | "reject" | "outcome" | "signLog" | "clearSignLog" | "quoteMaxSend">;
     readonly signers: HostController<SignersController, "apis" | "cancel" | "verifyAddress" | "fetchAccounts">;
     readonly addressBook: HostController<AddressBookController, "add" | "rename" | "setNote" | "remove">;
     readonly history: HostController<HistoryController, "load" | "loadMore">;

@@ -889,12 +889,23 @@ export const createBitcoinRoute = (): BitcoinRoute => {
       : { kind: "waiting", error, ...(stuck ? { stuck } : {}) };
   };
 
-  const prepare = async (
+  const build = async (
     ctx: RouteContext,
     params: PrepareParams,
-    requestId: string,
+    requestId: string | undefined,
     sparkDeposit?: SparkDepositTag,
   ): Promise<PreparedRequest> => {
+    /* `undefined` is a quote: nothing is reserved, so nothing is released. */
+    const hold = (key: string): void => {
+      if (requestId !== undefined) {
+        reserved.set(key, requestId);
+      }
+    };
+    const unhold = (): void => {
+      if (requestId !== undefined) {
+        releaseReservation(requestId);
+      }
+    };
     const { account, network, to, amount, fee, inputs: named } = params;
     if (account.kind !== "hd") {
       throw new ChainError("unsupported", "imported keys cannot sign bitcoin transactions");
@@ -952,7 +963,7 @@ export const createBitcoinRoute = (): BitcoinRoute => {
     const chosen = changeAddressOf(built.changeChain, built.mark, changeTaken(ctx));
     const sweep = amount === "max";
     /* A sweep takes no change pick: nothing comes back. */
-    if (!sweep) {
+    if (!sweep && requestId !== undefined) {
       reservedChange.set(requestId, chosen.address);
     }
     try {
@@ -999,7 +1010,7 @@ export const createBitcoinRoute = (): BitcoinRoute => {
         spentInputs = [...sweepInputs];
         selectedUtxos = swept;
         for (const u of swept) {
-          reserved.set(`${u.txid}:${u.vout}`, requestId);
+          hold(`${u.txid}:${u.vout}`);
         }
       } else {
         const built0 = bitcoin.buildPsbt(
@@ -1018,7 +1029,7 @@ export const createBitcoinRoute = (): BitcoinRoute => {
         );
         selectedUtxos = source.filter((u) => selectedKeys.has(`${u.txid}:${u.vout}`));
         for (const key of selectedKeys) {
-          reserved.set(key, requestId);
+          hold(key);
         }
       }
       // Segwit v0 inputs prove their amounts through the full previous transaction (bip44 carried
@@ -1170,7 +1181,7 @@ export const createBitcoinRoute = (): BitcoinRoute => {
           esploraBroadcast(es, signed, {
             hold: () => {
               bitcoinUtxos.lock(selectedUtxos, id0);
-              releaseReservation(requestId);
+              unhold();
             },
             release: () => {
               bitcoinUtxos.endTx(id0, "failed");
@@ -1189,6 +1200,7 @@ export const createBitcoinRoute = (): BitcoinRoute => {
         staleReason: () => undefined,
         ...(sweep
           ? {
+              maxAmount: BigInt(sweepAmount),
               maxChanged: async (): Promise<boolean> => {
                 /* The sweep's amount is fixed by its input set and the fixed rate — what can move
                    is the set itself: a new output reaching the account, one spent or frozen since,
@@ -1226,15 +1238,20 @@ export const createBitcoinRoute = (): BitcoinRoute => {
             }
           : {}),
         submit,
-        release: () => {
-          releaseReservation(requestId);
-        },
+        release: unhold,
       };
     } catch (error) {
-      releaseReservation(requestId);
+      unhold();
       throw error;
     }
   };
+
+  /**
+   * The same build `prepare` runs, reserving nothing: no output and no change address is held. The
+   * closures it returns are never signed or released — callers keep only the read fields.
+   */
+  const quote = async (ctx: RouteContext, params: PrepareParams): Promise<PreparedRequest> =>
+    build(ctx, params, undefined);
 
   /** Esplora `/tx/:txid` embedded status → terminal state or `undefined` to keep polling. */
 
@@ -2250,7 +2267,8 @@ export const createBitcoinRoute = (): BitcoinRoute => {
   };
 
   return {
-    prepare,
+    prepare: build,
+    quote,
     nextReceiveAddress,
     poll,
     reopen: (tx) => {
@@ -2313,6 +2331,12 @@ export type BitcoinRoute = {
     requestId: string,
     sparkDeposit?: SparkDepositTag,
   ) => Promise<PreparedRequest>;
+  /**
+   * The same build `prepare` runs, reserving nothing — no output or change address is held, nothing
+   * is persisted or signed. The returned closures are never used; callers keep only the read
+   * fields.
+   */
+  readonly quote: (ctx: RouteContext, params: PrepareParams) => Promise<PreparedRequest>;
   /** The group's next unused `btc.bip84` receive address and its device confirmation. */
   readonly nextReceiveAddress: (
     ctx: RouteContext,

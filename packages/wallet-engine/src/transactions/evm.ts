@@ -1603,6 +1603,7 @@ export const createEvmRoute = (): EvmRoute => {
       ...(spec.max === undefined || maxResolved === undefined
         ? {}
         : {
+            maxAmount: maxResolved,
             maxChanged: async (): Promise<boolean> => {
               /* The build's fee is fixed; what can move is the balance and the counts. An
                  in-flight transaction appearing since the build is a refusal condition — the

@@ -12,7 +12,13 @@ import { NetworkController } from "../src/networks/controller.ts";
 import { createMemoryEngineStore } from "../src/store/memory.ts";
 import { TransactionController } from "../src/transactions/controller.ts";
 import { expectPrepareRefusal } from "./prepare-refusal.ts";
-import { fakeSignedEvm, idleNetworkDeps } from "./send-helpers.ts";
+import {
+  fakeSignedEvm,
+  idleNetworkDeps,
+  requestsWithBacking,
+  simulateV1Result,
+  snapshotBacking,
+} from "./send-helpers.ts";
 
 const GATEWAY = "https://gateway.test";
 const HOST = "http://host.local";
@@ -83,6 +89,8 @@ const answer = (node: Node, method: string, params: unknown[]): unknown => {
       };
     case "eth_sendRawTransaction":
       return `0x${"ab".repeat(32)}`;
+    case "eth_simulateV1":
+      return simulateV1Result(params);
     case "eth_call": {
       const { to, data } = params[0] as { to: string; data: string };
       node.calls.push({ to, data });
@@ -697,5 +705,159 @@ describe("EVM max sends", () => {
     const prompt = chainPrompt("en", decodeEvm(request, ADDR));
     expect(prompt.description).toContain("0.0000000000005968 ETH");
     expect(prompt.description).not.toContain("0.0000000000007984 ETH");
+  });
+});
+
+describe("quoteMaxSend on EVM", () => {
+  const quoteParams = (
+    fee: "normal" | "fast" | { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint },
+    token?: string,
+  ) => ({
+    account: { kind: "hd" as const, walletId: "w", groupIndex: 0, template: "evm.bip44" as const },
+    network: ETHEREUM,
+    to: "0x00000000000000000000000000000000deadbeef",
+    fee,
+    ...(token === undefined ? {} : { token }),
+  });
+
+  const outflowOf = (display: unknown): bigint => {
+    if (typeof display !== "object" || display === null || !("outflows" in display)) {
+      throw new Error("not a chain intent");
+    }
+    const { outflows } = display as {
+      outflows: ReadonlyArray<{ amount: { amount: string } }>;
+    };
+    return BigInt(outflows[0]?.amount.amount ?? "0");
+  };
+
+  const feeOf = (display: unknown): unknown => {
+    if (typeof display !== "object" || display === null || !("fee" in display)) {
+      throw new Error("not a chain intent");
+    }
+    return display.fee;
+  };
+
+  it("quotes what a max prepare resolves, at two fee inputs", async () => {
+    const w = world();
+    w.primary.balance = 1_000_000n;
+    const ctl = await w.boot();
+    const { requests } = await requestsWithBacking(ctl);
+    const normal = await requests.quoteMaxSend(quoteParams("normal"));
+    const custom = await requests.quoteMaxSend(
+      quoteParams({ maxFeePerGas: 8n, maxPriorityFeePerGas: 2n }),
+    );
+    expect(normal.amount).not.toBe(custom.amount);
+
+    const request = await requests.prepare({
+      method: "send",
+      ...quoteParams("normal"),
+      amount: "max",
+    });
+    expect(normal.amount).toBe(outflowOf(request.display));
+    expect(normal.fee).toStrictEqual(feeOf(request.display));
+    /* viem's asset-change probe cannot complete against this fake (deployless static calls),
+       so the prepare's simulation is always unavailable here — the quote carries exactly the
+       prepare's checks minus that one code. */
+    expect(normal.checks).toStrictEqual(
+      request.checks.filter((check) => check !== "simulation-unavailable"),
+    );
+    requests.reject(request.id);
+  });
+
+  it("a quote reserves and persists nothing", async () => {
+    const w = world();
+    w.primary.balance = 1_000_000n;
+    const ctl = await w.boot();
+    const { requests, backing } = await requestsWithBacking(ctl);
+    const requestsStoreBefore = snapshotBacking(backing);
+    const transactionsStoreBefore = snapshotBacking(w.backing);
+    const stateBefore = ctl.getState();
+    await requests.quoteMaxSend(quoteParams("normal"));
+    await requests.quoteMaxSend(quoteParams("fast"));
+    await requests.quoteMaxSend(quoteParams({ maxFeePerGas: 8n, maxPriorityFeePerGas: 2n }));
+    expect(requests.getState().requests).toStrictEqual({});
+    expect(snapshotBacking(backing)).toBe(requestsStoreBefore);
+    expect(snapshotBacking(w.backing)).toBe(transactionsStoreBefore);
+    expect(ctl.getState()).toBe(stateBefore);
+    expect(w.signed).toHaveLength(0);
+  });
+
+  it("an erc20 max quotes the whole token balance", async () => {
+    const w = world();
+    w.primary.tokenBalance = 123_456n;
+    const ctl = await w.boot();
+    const { requests } = await requestsWithBacking(ctl);
+    const quote = await requests.quoteMaxSend(quoteParams("normal", TOKEN));
+    expect(quote.amount).toBe(123_456n);
+  });
+
+  it("refuses a zero and a below-fee balance exactly like prepare", async () => {
+    const w = world();
+    w.primary.balance = 100n;
+    const ctl = await w.boot();
+    const { requests } = await requestsWithBacking(ctl);
+    const params = quoteParams({ maxFeePerGas: 8n, maxPriorityFeePerGas: 2n });
+    await expectPrepareRefusal(requests.quoteMaxSend(params), "insufficient-funds");
+    await expectPrepareRefusal(
+      requests.prepare({ method: "send", ...params, amount: "max" }),
+      "insufficient-funds",
+    );
+  });
+
+  it("refuses a zero token balance exactly like prepare", async () => {
+    const w = world();
+    w.primary.tokenBalance = 0n;
+    const ctl = await w.boot();
+    const { requests } = await requestsWithBacking(ctl);
+    const params = quoteParams("normal", TOKEN);
+    await expectPrepareRefusal(requests.quoteMaxSend(params), "insufficient-token-balance");
+    await expectPrepareRefusal(
+      requests.prepare({ method: "send", ...params, amount: "max" }),
+      "insufficient-token-balance",
+    );
+  });
+
+  it("refuses while a transaction is in flight, exactly like prepare", async () => {
+    const w = world();
+    w.primary.pending = 1;
+    const ctl = await w.boot();
+    const { requests } = await requestsWithBacking(ctl);
+    const params = quoteParams("normal");
+    const message =
+      "an earlier transaction from this account is still pending — send the maximum after it confirms";
+    await expect(requests.quoteMaxSend(params)).rejects.toThrow(message);
+    await expect(requests.prepare({ method: "send", ...params, amount: "max" })).rejects.toThrow(
+      message,
+    );
+  });
+
+  it("a moved balance or fee input changes the next quote", async () => {
+    const w = world();
+    w.primary.balance = 1_000_000n;
+    const ctl = await w.boot();
+    const { requests } = await requestsWithBacking(ctl);
+    const first = await requests.quoteMaxSend(quoteParams("normal"));
+    w.primary.balance = 900_000n;
+    const second = await requests.quoteMaxSend(quoteParams("normal"));
+    expect(second.amount).not.toBe(first.amount);
+    const cheaper = await requests.quoteMaxSend(
+      quoteParams({ maxFeePerGas: 1n, maxPriorityFeePerGas: 1n }),
+    );
+    expect(cheaper.amount).toBeGreaterThan(second.amount);
+  });
+
+  it("a locked vault refuses the quote like prepare", async () => {
+    const w = world();
+    w.primary.balance = 1_000_000n;
+    const ctl = await w.boot();
+    const { requests } = await requestsWithBacking(ctl);
+    requests.lock();
+    const params = quoteParams("normal");
+    await expect(requests.quoteMaxSend(params)).rejects.toThrow(
+      "requests require an unlocked vault",
+    );
+    await expect(requests.prepare({ method: "send", ...params, amount: "max" })).rejects.toThrow(
+      "requests require an unlocked vault",
+    );
   });
 });

@@ -11,6 +11,11 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ### Added
 
+- `engine.requests.quoteMaxSend` resolves a `send` with `amount: "max"` without creating a
+  request — read-only, nothing reserved, persisted or signed — returning a `MaxSendQuote` with
+  the resolved `amount` and the `fee`, `checks` and TRON `tronFee` the request would display, so
+  a host can quote a maximum send per fee tier and recompute on a tier change (#594).
+
 - `@qntx/wallet-worker` gains the Electron host: `@qntx/wallet-worker/electron/main`
   (`installWalletHost`) for the main process, `/electron/preload` (`exposeWalletKernel`) for the
   window preload and `/electron` (`createElectronWallet`) for the renderer. The kernel runs in an

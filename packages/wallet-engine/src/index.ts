@@ -129,6 +129,7 @@ export type {
   DappOrigin,
   EvmSignInput,
   LightningInvoiceDisplay,
+  MaxSendQuote,
   MiniAppOrigin,
   NostrDisplay,
   NostrSignInput,

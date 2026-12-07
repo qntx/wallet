@@ -676,6 +676,7 @@ export const prepareTron = async (
   const built = tronMax;
   return {
     ...prepared,
+    maxAmount: built.resolved,
     maxChanged: async () => {
       if (tronInFlight(ctx, network, from)) {
         return true;

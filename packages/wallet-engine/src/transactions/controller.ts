@@ -37,6 +37,7 @@ import type {
   ChainRequestInput,
   RouteContext,
   SendParams,
+  SendQuote,
   SignResult,
   SparkDepositTag,
   SparkExitTag,
@@ -657,6 +658,35 @@ export class TransactionController extends Controller<TransactionControllerState
     requestId: string,
     sparkDeposit?: SparkDepositTag,
   ): Promise<PreparedRequest> {
+    return this.buildSend(params, {
+      requestId,
+      ...(sparkDeposit === undefined ? {} : { sparkDeposit }),
+    });
+  }
+
+  /**
+   * Internal entry for `requests.quoteMaxSend`: the same validation and per-family build
+   * `prepareSend` runs for `amount: "max"`, reserving nothing — no output, change address or nonce
+   * is held and nothing is persisted or signed.
+   */
+  async quoteMaxSend(params: Omit<PrepareParams, "amount">): Promise<SendQuote> {
+    const prepared = await this.buildSend({ ...params, amount: "max" }, undefined);
+    if (prepared.maxAmount === undefined) {
+      throw new Error("a max build carries no resolved amount");
+    }
+    const { intent, checks } = prepared;
+    return {
+      amount: prepared.maxAmount,
+      intent,
+      checks,
+      ...(prepared.tronFee === undefined ? {} : { tronFee: prepared.tronFee }),
+    };
+  }
+
+  private async buildSend(
+    params: PrepareParams,
+    holder: { readonly requestId: string; readonly sparkDeposit?: SparkDepositTag } | undefined,
+  ): Promise<PreparedRequest> {
     if (this.locked) {
       throw new Error("transactions require an unlocked vault");
     }
@@ -715,7 +745,9 @@ export class TransactionController extends Controller<TransactionControllerState
         return prepareTron(ctx, send);
       }
       if (info.family === "bitcoin") {
-        return this.bitcoinRoute.prepare(ctx, send, requestId, sparkDeposit);
+        return holder === undefined
+          ? this.bitcoinRoute.quote(ctx, send)
+          : this.bitcoinRoute.prepare(ctx, send, holder.requestId, holder.sparkDeposit);
       }
       return this.evmRoute.prepare(ctx, send);
     });

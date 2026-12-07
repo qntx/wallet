@@ -475,8 +475,15 @@ export const prepareSolana = async (
   if (amount !== "max") {
     return prepared;
   }
+  /* `finishPrepared` resolves the SOL maximum through `resolveSolMax`; the SPL maximum is the
+     full token balance. One of the two is always set on a `"max"` build. */
+  const maxAmount = splMax?.fullAmount ?? solMax?.resolved;
+  if (maxAmount === undefined) {
+    throw new Error("a max build carries no resolved amount");
+  }
   return {
     ...prepared,
+    maxAmount,
     maxChanged: async () => {
       if (solanaInFlight(ctx, network, account)) {
         return true;

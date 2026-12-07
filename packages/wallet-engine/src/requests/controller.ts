@@ -60,6 +60,7 @@ import type {
   ChainRequestInput,
   DisplayIntent,
   PrepareParams,
+  PreparedRequest,
   SendParams,
   SignatureResult,
   SignedTransactionResult,
@@ -335,6 +336,25 @@ export type RequestInput =
   | SparkExitInput
   | SparkDepositRefundInput
   | SparkUnilateralExitInput;
+
+/**
+ * What `amount: "max"` resolves to for a send, quoted without creating a request — read-only:
+ * nothing is reserved, persisted or signed. `send` only; Spark `pay`/`spark-deposit` max are out of
+ * scope.
+ */
+export type MaxSendQuote = {
+  /** What `amount: "max"` resolves to for these params, in the asset's base units. */
+  readonly amount: bigint;
+  /** Exactly the fee value `PendingRequest.display` carries for the same build. */
+  readonly fee: DisplayIntent["fee"];
+  /**
+   * The build's checks, assembled as `prepare` assembles them — no simulation, risk scan or
+   * phishing result.
+   */
+  readonly checks: ReadonlyArray<RequestCheckCode>;
+  /** TRON only — the value `PendingRequest.tronFee` carries for the same build. */
+  readonly tronFee?: TronFeeQuote;
+};
 
 /** `approve` of a `nostr-sign` request: the signed event. */
 export type NostrSignResult = {
@@ -901,6 +921,18 @@ const withSimulation = (
   };
 };
 
+/**
+ * The checks `prepare` assembles for a chain build: a partial decode flag plus the route's own — no
+ * simulation, risk scan or phishing result. Shared by the build paths and `quoteMaxSend`.
+ */
+const routeChecks = (
+  prepared: Pick<PreparedRequest, "intent" | "checks">,
+): ReadonlyArray<RequestCheckCode> =>
+  collectChecks([
+    prepared.intent.verifiability === "full" ? undefined : "decode-partial",
+    ...prepared.checks,
+  ]);
+
 /** The input's external origin — a dApp's or a scanned QR request's — when it carries one. */
 const signOriginOf = (input: RequestInput): DappOrigin | QrOrigin | undefined =>
   "origin" in input ? input.origin : undefined;
@@ -1172,6 +1204,32 @@ export class RequestController extends Controller<RequestControllerState> {
   }
 
   /**
+   * Read-only: what `amount: "max"` resolves to for these params, without creating a request —
+   * nothing is reserved, persisted or signed, no id is allocated and no timer or settler opens. The
+   * typed refusals are exactly those `prepare` raises for the same max send (they come from the
+   * same code); `fee`, `checks` and `tronFee` are what the request would display, except `checks`
+   * carries no simulation, risk scan or phishing result. `send` only — Spark `pay`/`spark-deposit`
+   * max are out of scope — and internal: there is no origin.
+   */
+  async quoteMaxSend(
+    params: Omit<
+      Extract<RequestInput, { readonly method: "send" }>,
+      "amount" | "method" | "origin"
+    >,
+  ): Promise<MaxSendQuote> {
+    if (this.locked) {
+      throw new Error("requests require an unlocked vault");
+    }
+    const quote = await this.options.transactions.quoteMaxSend(params);
+    return {
+      amount: quote.amount,
+      fee: quote.intent.fee,
+      checks: routeChecks(quote),
+      ...(quote.tronFee === undefined ? {} : { tronFee: quote.tronFee }),
+    };
+  }
+
+  /**
    * Resolves with what `approve` returned, or rejects with `RequestEndedError` when the request
    * ends any other way — how a dApp's pending call learns the outcome.
    */
@@ -1371,10 +1429,7 @@ export class RequestController extends Controller<RequestControllerState> {
         account: prepared.account,
         network: prepared.network,
         display: prepared.intent,
-        checks: collectChecks([
-          prepared.intent.verifiability === "full" ? undefined : "decode-partial",
-          ...prepared.checks,
-        ]),
+        checks: routeChecks(prepared),
         risk: [],
         run: { ...prepared, factor: "required" },
         ...(prepared.bitcoin === undefined ? {} : { bitcoin: prepared.bitcoin }),
@@ -1506,8 +1561,7 @@ export class RequestController extends Controller<RequestControllerState> {
           network: prepared.network,
           display,
           checks: collectChecks([
-            prepared.intent.verifiability === "full" ? undefined : "decode-partial",
-            ...prepared.checks,
+            ...routeChecks(prepared),
             ...feeCheck(plan.amountSats, feeSats + remainingFees),
           ]),
           risk: [],
@@ -2039,10 +2093,7 @@ export class RequestController extends Controller<RequestControllerState> {
       account: prepared.account,
       network: prepared.network,
       display: prepared.intent,
-      checks: collectChecks([
-        prepared.intent.verifiability === "full" ? undefined : "decode-partial",
-        ...prepared.checks,
-      ]),
+      checks: routeChecks(prepared),
       risk:
         input.method === "send" || internal
           ? mergeRisk(this.chainRisk(prepared.intent, prepared.signer), prepared.risk ?? [])

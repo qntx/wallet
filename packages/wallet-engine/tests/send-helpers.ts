@@ -36,8 +36,9 @@ const noSpark = ((): SparkController => {
 export const bookDeps = (): {
   addressBook: AddressBookController;
   openStore: () => Promise<ReturnType<typeof createMemoryEngineStore>>;
+  backing: MemoryBacking;
 } => {
-  const backing = { collections: new Map<string, Map<string, Uint8Array>>() };
+  const backing: MemoryBacking = { collections: new Map() };
   const openStore = async () => {
     await Promise.resolve();
     return createMemoryEngineStore(backing);
@@ -53,7 +54,7 @@ export const bookDeps = (): {
     now: () => 0,
     logger: { warn: () => undefined },
   });
-  return { addressBook, openStore };
+  return { addressBook, openStore, backing };
 };
 
 let counter = 0;
@@ -63,21 +64,20 @@ const nextCounter = (): number => {
 };
 const requestControllers = new WeakMap<TransactionController, RequestController>();
 
-/** A request controller bound to `transactions`, unlocked on first use (ids are unique per call). */
-export const requestsFor = async (
+const createRequests = async (
   transactions: TransactionController,
+  deps: {
+    readonly addressBook: AddressBookController;
+    readonly openStore: () => Promise<ReturnType<typeof createMemoryEngineStore>>;
+  },
 ): Promise<RequestController> => {
-  const existing = requestControllers.get(transactions);
-  if (existing !== undefined) {
-    return existing;
-  }
   const created = new RequestController({
     phishing: { check: () => "clear" },
     blindSigning: () => false,
     simulateSolana: simulateSolanaStub,
     tokens: tokensStub,
     transactions,
-    ...bookDeps(),
+    ...deps,
     spark: noSpark,
     nostrSign: async (_ref, _event): Promise<Event> => {
       await Promise.resolve();
@@ -106,9 +106,53 @@ export const requestsFor = async (
     logger: { warn: () => undefined },
   });
   await created.init();
+  return created;
+};
+
+/** A request controller bound to `transactions`, unlocked on first use (ids are unique per call). */
+export const requestsFor = async (
+  transactions: TransactionController,
+): Promise<RequestController> => {
+  const existing = requestControllers.get(transactions);
+  if (existing !== undefined) {
+    return existing;
+  }
+  const { addressBook, openStore } = bookDeps();
+  const created = await createRequests(transactions, { addressBook, openStore });
   requestControllers.set(transactions, created);
   return created;
 };
+
+/** The backing every memory engine store in a rig writes through. */
+export type MemoryBacking = { collections: Map<string, Map<string, Uint8Array>> };
+
+/**
+ * A request controller over `transactions` whose store backing is reachable — read-only assertions
+ * snapshot it before and after.
+ */
+export const requestsWithBacking = async (
+  transactions: TransactionController,
+): Promise<{ requests: RequestController; backing: MemoryBacking }> => {
+  const { backing, ...deps } = bookDeps();
+  return { requests: await createRequests(transactions, deps), backing };
+};
+
+const backingHex = (bytes: Uint8Array): string =>
+  [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
+
+const byKey = ([a]: readonly [string, unknown], [b]: readonly [string, unknown]): number =>
+  a < b ? -1 : a > b ? 1 : 0;
+
+/** A byte-exact deep snapshot of a memory store backing, for before/after comparison. */
+export const snapshotBacking = (backing: MemoryBacking): string =>
+  JSON.stringify(
+    [...backing.collections.entries()]
+      .toSorted(byKey)
+      .map(([name, rows]) => [
+        name,
+        [...rows.entries()].toSorted(byKey).map(([key, bytes]) => [key, backingHex(bytes)]),
+      ]),
+  );
 
 /** The pipeline end to end: prepare, then approve with the params' own `verify`. */
 export const send = async (

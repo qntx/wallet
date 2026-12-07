@@ -188,7 +188,14 @@ the package root.
   the liquid balance minus the expected burn; Spark sends the balance, or the balance minus the
   converged exit quote on the `bitcoin` option. Lightning, LNURL and spark-invoice payments
   refuse `"max"`, and an account-model chain refuses while an earlier transaction from the same
-  account is unconfirmed. EVM and Bitcoin sends also take a custom `fee` instead of a tier —
+  account is unconfirmed. `quoteMaxSend(params)` resolves what `amount: "max"` would send for
+  the same params — read-only: it creates no request, reserves no output, change address or
+  nonce, persists and signs nothing, and raises exactly the typed refusals a `prepare` of the
+  same maximum send raises (they come from the same code), so a host can show the amount for a
+  fee tier and recompute on a tier change. Its `amount`, `fee` and — TRON only — `tronFee` are
+  what the request would display; `checks` are the build's own, without any simulation, risk
+  scan or phishing result. `send` only — Spark `pay`/`spark-deposit` maxima are out of scope —
+  and internal: there is no origin. EVM and Bitcoin sends also take a custom `fee` instead of a tier —
   `{ maxFeePerGas, maxPriorityFeePerGas }` on eip1559 networks, `{ gasPrice }` on legacy ones
   (`1 … 2²⁵⁶−1` wei, priority at most the cap), `{ satPerVbyte }` (an integer `1 … 10 000`) on
   Bitcoin — signed exactly as given, checked `fee-below-network` (under the next base fee, the
