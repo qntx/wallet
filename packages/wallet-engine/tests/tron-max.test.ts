@@ -1,3 +1,4 @@
+// oxlint-disable vitest/expect-expect -- asserts through expectPrepareRefusal
 // oxlint-disable vitest/no-conditional-in-test -- sign-request union narrowing and mock dispatch are inherently conditional
 import { secp256k1 } from "@noble/curves/secp256k1.js";
 /**
@@ -10,15 +11,19 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { createBase58check } from "@scure/base";
 import { describe, expect, it } from "vite-plus/test";
 
+import type { Wallet } from "@qntx/wallet";
 import {
   tronAddressFromPublicKey,
   tronAddressToBytes,
   tronAddressToHex,
 } from "@qntx/wallet-chains/tron";
+import type { chains } from "@qntx/wallet/chains";
 
 import type { TronApi } from "../src/chains/tron.ts";
 import type { TronLog } from "../src/gateway/contract/index.ts";
-import type { Independent } from "../src/networks/controller.ts";
+import type { Independent, NetworkController } from "../src/networks/controller.ts";
+import { createMemoryEngineStore } from "../src/store/memory.ts";
+import { TransactionController } from "../src/transactions/controller.ts";
 import type {
   AccountRef,
   PrepareParams,
@@ -26,6 +31,9 @@ import type {
   TrackedTransaction,
 } from "../src/transactions/route.ts";
 import { prepareTron, solveTronMaxAmount } from "../src/transactions/tron.ts";
+import { approval } from "./approval.ts";
+import { expectPrepareRefusal } from "./prepare-refusal.ts";
+import { requestsWithBacking, snapshotBacking } from "./send-helpers.ts";
 
 const NET = "tron:3448148188";
 const PRIV = new Uint8Array(32).fill(0x11);
@@ -431,5 +439,228 @@ describe("solveTronMaxAmount", () => {
 
   it("resolves the full balance when nothing burns", () => {
     expect(solveTronMaxAmount(1000n, () => 0n)).toBe(1000n);
+  });
+});
+
+describe("quoteMaxSend on tron", () => {
+  /* A real TransactionController over the same fake api, its networks surface stubbed down to
+     what the tron route reads — btc-world.ts does the same for bitcoin. */
+  const boot = async (w: World & { api: TronApi }) => {
+    const backing = { collections: new Map<string, Map<string, Uint8Array>>() };
+    const ctl = new TransactionController({
+      wallet: {} as Wallet,
+      networks: {
+        info: () => ({ id: NET, family: "tron", genesisHash: GENESIS, testnet: true }),
+        enabled: () => [],
+        tronApi: () => w.api,
+        pinnedTronApi: () => w.api,
+        independentTronApi: () => w.independent,
+        independentPinnedTronApi: () => w.independent,
+      } as unknown as NetworkController,
+      openStore: async () => Promise.resolve(createMemoryEngineStore(backing)),
+      random: (n) => new Uint8Array(n).fill(0x55),
+      setTimer: () => () => undefined,
+      now: () => 1_000_000,
+      logger: { warn: () => {} },
+      chains: {
+        account: async () =>
+          Promise.resolve({ template: "tron.bip44", network: NET, address: FROM }),
+        sign: async (p: { request: { kind: string; rawData?: Uint8Array } }) => {
+          await Promise.resolve();
+          w.signCalls.push(p);
+          const { request } = p;
+          if (request.kind !== "tron.transaction" || !(request.rawData instanceof Uint8Array)) {
+            throw new Error("wrong kind");
+          }
+          const sig = secp256k1.sign(request.rawData, PRIV, {
+            lowS: true,
+            format: "recovered",
+          });
+          const out = new Uint8Array(65);
+          out.set(sig.subarray(1), 0);
+          out[64] = 27 + (sig[0] ?? 0);
+          return { kind: "tron.transaction" as const, signature: out };
+        },
+      } as unknown as ReturnType<typeof chains>,
+    });
+    await ctl.init();
+    return { ctl, backing };
+  };
+
+  const VERIFY_PW = { kind: "password" as const, password: "pw" };
+
+  const quoteParams = (token?: string) => ({
+    account: ACCOUNT,
+    network: NET,
+    to: TO,
+    fee: "normal" as const,
+    ...(token === undefined ? {} : { token }),
+  });
+
+  const outflow = (display: unknown): bigint => {
+    if (typeof display !== "object" || display === null || !("outflows" in display)) {
+      throw new Error("not a chain intent");
+    }
+    const { outflows } = display as {
+      outflows: ReadonlyArray<{ amount: { amount: string } }>;
+    };
+    return BigInt(outflows[0]?.amount.amount ?? "0");
+  };
+
+  const feeOf = (display: unknown): unknown => {
+    if (typeof display !== "object" || display === null || !("fee" in display)) {
+      throw new Error("not a chain intent");
+    }
+    return display.fee;
+  };
+
+  it("quotes what a max prepare resolves, with the same fee quote and checks", async () => {
+    const w = world();
+    const { ctl } = await boot(w);
+    const { requests } = await requestsWithBacking(ctl);
+    /* TRON fees are resource-priced — the tier input does not price the build, so two tiers
+       quote the same amount here; what the host recomputes on is the balance and resources. */
+    const normal = await requests.quoteMaxSend({ ...quoteParams(), fee: "normal" });
+    const fast = await requests.quoteMaxSend({ ...quoteParams(), fee: "fast" });
+    expect(normal.amount).toBe(fast.amount);
+
+    const request = await requests.prepare({
+      method: "send",
+      ...quoteParams(),
+      amount: "max",
+    });
+    expect(normal.amount).toBe(outflow(request.display));
+    expect(normal.fee).toStrictEqual(feeOf(request.display));
+    // A TRX send carries no simulation — the checks are exactly equal.
+    expect(normal.checks).toStrictEqual(request.checks);
+    expect(normal.tronFee).toStrictEqual(request.tronFee);
+    requests.reject(request.id);
+  });
+
+  it("a quote reserves and persists nothing", async () => {
+    const w = world();
+    const { ctl, backing } = await boot(w);
+    const { requests, backing: requestsBacking } = await requestsWithBacking(ctl);
+    const requestsStoreBefore = snapshotBacking(requestsBacking);
+    const transactionsStoreBefore = snapshotBacking(backing);
+    const stateBefore = ctl.getState();
+    await requests.quoteMaxSend(quoteParams());
+    await requests.quoteMaxSend(quoteParams());
+    expect(requests.getState().requests).toStrictEqual({});
+    expect(snapshotBacking(requestsBacking)).toBe(requestsStoreBefore);
+    expect(snapshotBacking(backing)).toBe(transactionsStoreBefore);
+    expect(ctl.getState()).toBe(stateBefore);
+    expect(w.signCalls).toHaveLength(0);
+  });
+
+  it("a TRC-20 max quotes the whole token balance", async () => {
+    const w = world();
+    const { ctl } = await boot(w);
+    const { requests } = await requestsWithBacking(ctl);
+    const quote = await requests.quoteMaxSend(quoteParams(TOKEN));
+    expect(quote.amount).toBe(100_000_000n);
+  });
+
+  it("refuses a zero balance and an activation-short balance exactly like prepare", async () => {
+    const broke = world({
+      accounts: new Map([
+        [FROM, { address: FROM, balance: 0 }],
+        [TO, { address: TO, balance: 0 }],
+      ]),
+      balances: new Map([[FROM, 0n]]),
+    });
+    const { ctl } = await boot(broke);
+    const { requests } = await requestsWithBacking(ctl);
+    await expectPrepareRefusal(requests.quoteMaxSend(quoteParams()), "insufficient-funds");
+    await expectPrepareRefusal(
+      requests.prepare({ method: "send", ...quoteParams(), amount: "max" }),
+      "insufficient-funds",
+    );
+
+    // A recipient the chain does not know pays activation out of the amount: in one and the same
+    // world a max quote to the existing TO succeeds — the free bandwidth allowance covers a plain
+    // transfer — while the same quote to the unactivated NEWBIE refuses, exactly like prepare.
+    const NEWBIE = tronAddressFromPublicKey(
+      secp256k1.getPublicKey(new Uint8Array(32).fill(0x99), false),
+    );
+    const thin = world({
+      accounts: new Map([
+        [FROM, { address: FROM, balance: 5000 }],
+        [TO, { address: TO, balance: 0 }],
+      ]),
+      balances: new Map([[FROM, 5000n]]),
+    });
+    const { ctl: ctl2 } = await boot(thin);
+    const { requests: requests2 } = await requestsWithBacking(ctl2);
+    const toExisting = await requests2.quoteMaxSend(quoteParams());
+    expect(toExisting.amount).toBe(5000n);
+    const toNewbie = { ...quoteParams(), to: NEWBIE };
+    await expectPrepareRefusal(requests2.quoteMaxSend(toNewbie), "insufficient-funds");
+    await expectPrepareRefusal(
+      requests2.prepare({ method: "send", ...toNewbie, amount: "max" }),
+      "insufficient-funds",
+    );
+  });
+
+  it("refuses a zero TRC-20 balance exactly like prepare", async () => {
+    const w = world({ balances: new Map([[FROM, 0n]]) });
+    const { ctl } = await boot(w);
+    const { requests } = await requestsWithBacking(ctl);
+    await expectPrepareRefusal(
+      requests.quoteMaxSend(quoteParams(TOKEN)),
+      "insufficient-token-balance",
+    );
+    await expectPrepareRefusal(
+      requests.prepare({ method: "send", ...quoteParams(TOKEN), amount: "max" }),
+      "insufficient-token-balance",
+    );
+  });
+
+  it("refuses while a transaction is in flight, exactly like prepare", async () => {
+    const w = world();
+    const { ctl } = await boot(w);
+    const { requests } = await requestsWithBacking(ctl);
+    const fixed = await requests.prepare({
+      method: "send",
+      account: ACCOUNT,
+      network: NET,
+      to: TO,
+      amount: 1_000_000n,
+      fee: "normal",
+    });
+    await requests.approve(fixed.id, "send", approval(fixed, VERIFY_PW));
+    const message =
+      "an earlier transaction from this account is still pending — send the maximum after it confirms";
+    await expect(requests.quoteMaxSend(quoteParams())).rejects.toThrow(message);
+    await expect(
+      requests.prepare({ method: "send", ...quoteParams(), amount: "max" }),
+    ).rejects.toThrow(message);
+  });
+
+  it("a moved balance or resources change the next quote", async () => {
+    const w = world();
+    const { ctl } = await boot(w);
+    const { requests } = await requestsWithBacking(ctl);
+    const first = await requests.quoteMaxSend(quoteParams());
+    w.accounts.set(FROM, {
+      address: FROM,
+      balance: 90_000_000,
+      assetV2: [{ key: TRC10, value: 50_000 }],
+    });
+    const second = await requests.quoteMaxSend(quoteParams());
+    expect(second.amount).toBeLessThan(first.amount);
+  });
+
+  it("a locked vault refuses the quote like prepare", async () => {
+    const w = world();
+    const { ctl } = await boot(w);
+    const { requests } = await requestsWithBacking(ctl);
+    requests.lock();
+    await expect(requests.quoteMaxSend(quoteParams())).rejects.toThrow(
+      "requests require an unlocked vault",
+    );
+    await expect(
+      requests.prepare({ method: "send", ...quoteParams(), amount: "max" }),
+    ).rejects.toThrow("requests require an unlocked vault");
   });
 });

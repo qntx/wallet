@@ -1,3 +1,4 @@
+// oxlint-disable vitest/expect-expect -- asserts through expectPrepareRefusal
 // oxlint-disable vitest/no-conditional-in-test -- sign-request union narrowing and mock dispatch are inherently conditional
 import { HDKey } from "@scure/bip32";
 import { NETWORK, p2wpkh, Transaction } from "@scure/btc-signer";
@@ -6,7 +7,8 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { scripthash } from "../src/chains/bitcoin-scan.ts";
 import { createBitcoinRoute } from "../src/transactions/bitcoin.ts";
 import type { RouteContext, SignParams, TrackedTransaction } from "../src/transactions/route.ts";
-import { routeReplace, routeSend } from "./send-helpers.ts";
+import { expectPrepareRefusal } from "./prepare-refusal.ts";
+import { requestsWithBacking, routeReplace, routeSend, snapshotBacking } from "./send-helpers.ts";
 import {
   ACCOUNT as BTC_ACCOUNT,
   flush,
@@ -336,5 +338,234 @@ describe("the sweep record through the controller store", () => {
     await flush();
     const second = await w.boot(booted.backing);
     expect(second.ctl.getState().txs[tx.id]?.btc?.sweep).toBe(true);
+  });
+});
+
+describe("quoteMaxSend on bitcoin", () => {
+  const SEND_FEE = "slow" as const;
+  const quoteParams = (fee: "slow" | "fast" = SEND_FEE, inputs?: ReadonlyArray<string>) => ({
+    account: BTC_ACCOUNT,
+    network: BTC_NET,
+    to: BTC_RECIP,
+    fee,
+    ...(inputs === undefined ? {} : { inputs }),
+  });
+
+  const outflowOf = (display: unknown): bigint => {
+    if (typeof display !== "object" || display === null || !("outflows" in display)) {
+      throw new Error("not a chain intent");
+    }
+    const { outflows } = display as {
+      outflows: ReadonlyArray<{ amount: { amount: string } }>;
+    };
+    return BigInt(outflows[0]?.amount.amount ?? "0");
+  };
+
+  const feeOf = (display: unknown): unknown => {
+    if (typeof display !== "object" || display === null || !("fee" in display)) {
+      throw new Error("not a chain intent");
+    }
+    return display.fee;
+  };
+
+  const prepareMax = async (
+    requests: Awaited<ReturnType<typeof requestsWithBacking>>["requests"],
+    fee: "slow" | "fast" = SEND_FEE,
+    inputs?: ReadonlyArray<string>,
+  ) => requests.prepare({ method: "send", ...quoteParams(fee, inputs), amount: "max" });
+
+  it("quotes what a max prepare resolves, at two fee inputs", async () => {
+    const w = btcWorld();
+    w.fund(1, 50_000);
+    w.fund(2, 30_000);
+    const booted = await w.boot();
+    const { requests } = await requestsWithBacking(booted.ctl);
+    const slow = await requests.quoteMaxSend(quoteParams("slow"));
+    const fast = await requests.quoteMaxSend(quoteParams("fast"));
+    expect(slow.amount).not.toBe(fast.amount);
+
+    const request = await prepareMax(requests, "slow");
+    expect(slow.amount).toBe(outflowOf(request.display));
+    expect(slow.fee).toStrictEqual(feeOf(request.display));
+    expect(slow.checks).toStrictEqual(request.checks);
+    requests.reject(request.id);
+  });
+
+  it("a quote reserves and persists nothing", async () => {
+    const w = btcWorld();
+    w.fund(1, 50_000);
+    w.fund(2, 30_000);
+    const booted = await w.boot();
+    const { requests, backing } = await requestsWithBacking(booted.ctl);
+    const requestsStoreBefore = snapshotBacking(backing);
+    const transactionsStoreBefore = snapshotBacking(booted.backing);
+    const stateBefore = booted.ctl.getState();
+    await requests.quoteMaxSend(quoteParams("slow"));
+    await requests.quoteMaxSend(quoteParams("fast"));
+    await requests.quoteMaxSend(quoteParams("slow"));
+    expect(requests.getState().requests).toStrictEqual({});
+    expect(snapshotBacking(backing)).toBe(requestsStoreBefore);
+    expect(snapshotBacking(booted.backing)).toBe(transactionsStoreBefore);
+    expect(booted.ctl.getState()).toBe(stateBefore);
+    expect(w.signedCalls).toHaveLength(0);
+    // Nothing is held: a sweep prepare right after takes every output.
+    const request = await prepareMax(requests);
+    expect(request.bitcoin?.inputs).toHaveLength(2);
+    requests.reject(request.id);
+  });
+
+  it("refuses exactly like prepare when nothing can be swept or the fee eats it all", async () => {
+    const w = btcWorld();
+    const booted = await w.boot();
+    const { requests } = await requestsWithBacking(booted.ctl);
+    await expectPrepareRefusal(
+      requests.quoteMaxSend(quoteParams()),
+      "insufficient-funds",
+      "no spendable output can be swept",
+    );
+    await expectPrepareRefusal(prepareMax(requests), "insufficient-funds");
+
+    w.fund(9, 21_000);
+    const dusty = { ...quoteParams(), fee: { satPerVbyte: 200 } };
+    await expectPrepareRefusal(
+      requests.quoteMaxSend(dusty),
+      "insufficient-funds",
+      "the inputs do not cover the fee and the recipient dust limit",
+    );
+    await expectPrepareRefusal(
+      requests.prepare({ method: "send", ...dusty, amount: "max" }),
+      "insufficient-funds",
+    );
+  });
+
+  it("a new output or fee input changes the next quote", async () => {
+    const w = btcWorld();
+    w.fund(1, 50_000);
+    const booted = await w.boot();
+    const { requests } = await requestsWithBacking(booted.ctl);
+    const first = await requests.quoteMaxSend(quoteParams("slow"));
+    w.fund(2, 30_000);
+    const second = await requests.quoteMaxSend(quoteParams("slow"));
+    expect(second.amount).toBeGreaterThan(first.amount);
+    const fast = await requests.quoteMaxSend(quoteParams("fast"));
+    expect(fast.amount).not.toBe(second.amount);
+  });
+
+  it("a locked vault refuses the quote like prepare", async () => {
+    const w = btcWorld();
+    w.fund(1, 50_000);
+    const booted = await w.boot();
+    const { requests } = await requestsWithBacking(booted.ctl);
+    requests.lock();
+    await expect(requests.quoteMaxSend(quoteParams())).rejects.toThrow(
+      "requests require an unlocked vault",
+    );
+    await expect(prepareMax(requests)).rejects.toThrow("requests require an unlocked vault");
+  });
+
+  it("a paused quote holds nothing — a concurrent sweep matches the baseline", async () => {
+    const w = btcWorld();
+    w.fund(1, 50_000);
+    w.fund(2, 30_000);
+    const booted = await w.boot();
+    const { requests } = await requestsWithBacking(booted.ctl);
+    const baseline = await prepareMax(requests);
+    requests.reject(baseline.id);
+
+    let open = (): void => undefined;
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    // The prevtx hex fetch is the first await after the point a prepare reserves — the quote
+    // pauses there; a real sweep then runs to completion.
+    w.gateGet(gate, "hex");
+    const quoting = requests.quoteMaxSend(quoteParams());
+    await flush();
+    await flush();
+    const real = await prepareMax(requests);
+    expect(real.bitcoin?.inputs).toStrictEqual(baseline.bitcoin?.inputs);
+    expect(outflowOf(real.display)).toBe(outflowOf(baseline.display));
+    requests.reject(real.id);
+    open();
+    const quote = await quoting;
+    expect(quote.amount).toBe(outflowOf(baseline.display));
+  });
+
+  it("a quote during a paused sweep sees its held outputs and refuses like a prepare", async () => {
+    const w = btcWorld();
+    w.fund(1, 50_000);
+    w.fund(2, 30_000);
+    const booted = await w.boot();
+    const { requests } = await requestsWithBacking(booted.ctl);
+    const baseline = await prepareMax(requests);
+    requests.reject(baseline.id);
+
+    let open = (): void => undefined;
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    w.gateGet(gate, "hex");
+    const preparing = prepareMax(requests);
+    await flush();
+    await flush();
+    // Both outputs are held by the paused sweep — the quote refuses exactly like a prepare would.
+    await expectPrepareRefusal(
+      requests.quoteMaxSend(quoteParams()),
+      "insufficient-funds",
+      "no spendable output can be swept",
+    );
+    await expectPrepareRefusal(prepareMax(requests), "insufficient-funds");
+    open();
+    const real = await preparing;
+    expect(real.bitcoin?.inputs).toStrictEqual(baseline.bitcoin?.inputs);
+    expect(outflowOf(real.display)).toBe(outflowOf(baseline.display));
+    requests.reject(real.id);
+  });
+
+  it("a live request's outputs stay out of the quote, and release frees them", async () => {
+    const w = btcWorld();
+    w.fund(1, 50_000);
+    w.fund(2, 30_000);
+    // 25 000 sats — above the 20 000 inscription-protection bound, so automatic selection takes it.
+    w.fund(3, 25_000);
+    const booted = await w.boot();
+    const { requests } = await requestsWithBacking(booted.ctl);
+    const fixed = await requests.prepare({
+      method: "send",
+      account: BTC_ACCOUNT,
+      network: BTC_NET,
+      to: BTC_RECIP,
+      amount: 10_000n,
+      fee: "slow",
+    });
+
+    // The quote sweeps exactly what a concurrent real max prepare gets — the unheld remainder.
+    const quote = await requests.quoteMaxSend(quoteParams());
+    const concurrent = await prepareMax(requests);
+    expect(quote.amount).toBe(outflowOf(concurrent.display));
+    requests.reject(concurrent.id);
+
+    requests.reject(fixed.id);
+    // After the release everything is swept again — no leaked hold from either build.
+    const after = await requests.quoteMaxSend(quoteParams());
+    const full = await prepareMax(requests);
+    expect(after.amount).toBe(outflowOf(full.display));
+    expect(full.bitcoin?.inputs).toHaveLength(3);
+    expect(after.amount).toBeGreaterThan(quote.amount);
+    requests.reject(full.id);
+  });
+
+  it("named inputs are honoured by the quote", async () => {
+    const w = btcWorld();
+    const one = w.fund(1, 50_000);
+    w.fund(2, 30_000);
+    const booted = await w.boot();
+    const { requests } = await requestsWithBacking(booted.ctl);
+    const named = [`${one.txid}:0`];
+    const quote = await requests.quoteMaxSend(quoteParams("slow", named));
+    const request = await prepareMax(requests, "slow", named);
+    expect(quote.amount).toBe(outflowOf(request.display));
+    expect(request.bitcoin?.inputs).toHaveLength(1);
+    requests.reject(request.id);
   });
 });

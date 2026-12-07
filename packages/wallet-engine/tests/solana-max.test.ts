@@ -4,7 +4,12 @@ import { ed25519 } from "@noble/curves/ed25519.js";
 import { base58, base64 } from "@scure/base";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { Independent, SolanaRpc } from "../src/networks/controller.ts";
+import type { Wallet } from "@qntx/wallet";
+import type { chains } from "@qntx/wallet/chains";
+
+import type { Independent, NetworkController, SolanaRpc } from "../src/networks/controller.ts";
+import { createMemoryEngineStore } from "../src/store/memory.ts";
+import { TransactionController } from "../src/transactions/controller.ts";
 import type {
   AccountRef,
   PrepareParams,
@@ -12,7 +17,9 @@ import type {
   TrackedTransaction,
 } from "../src/transactions/route.ts";
 import { prepareSolana } from "../src/transactions/solana.ts";
+import { approval } from "./approval.ts";
 import { expectPrepareRefusal } from "./prepare-refusal.ts";
+import { requestsWithBacking, snapshotBacking } from "./send-helpers.ts";
 
 const NET = "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1";
 const GENESIS = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG";
@@ -42,6 +49,8 @@ type World = {
   recipientExists: boolean;
   independent: Independent<SolanaRpc>;
   txs: Readonly<Record<string, TrackedTransaction>>;
+  /** `getRecentPrioritizationFees` answers — empty means every tier prices at zero priority. */
+  prioFees: number[];
 };
 
 const answerRpc = (w: World) => {
@@ -55,7 +64,7 @@ const answerRpc = (w: World) => {
       case "isBlockhashValid":
         return { context: { slot: 5000 }, value: true };
       case "getRecentPrioritizationFees":
-        return [];
+        return w.prioFees.map((prioritizationFee) => ({ prioritizationFee }));
       case "getBalance":
         return { value: w.balance };
       case "getMinimumBalanceForRentExemption":
@@ -124,6 +133,7 @@ const world = (over: Partial<World> = {}) => {
     recipientExists: true,
     independent: { kind: "not-needed" },
     txs: {},
+    prioFees: [],
     ...over,
   };
   return Object.assign(w, { api: { call: answerRpc(w) } });
@@ -282,5 +292,178 @@ describe("solana max sends", () => {
     wt.tokenAmount = 400n;
     await expect(spl.maxChanged?.()).resolves.toBe(true);
     spl.release();
+  });
+});
+
+describe("quoteMaxSend on solana", () => {
+  /* A real TransactionController over the same fake rpc, its networks surface stubbed down to
+     what the solana route reads — btc-world.ts does the same for bitcoin. */
+  const boot = async (w: ReturnType<typeof world>) => {
+    const backing = { collections: new Map<string, Map<string, Uint8Array>>() };
+    const ctl = new TransactionController({
+      wallet: {} as Wallet,
+      networks: {
+        info: () => ({ id: NET, family: "solana", genesisHash: GENESIS, testnet: false }),
+        enabled: () => [],
+        solanaRpc: () => w.api,
+        independentSolanaRpc: () => w.independent,
+      } as unknown as NetworkController,
+      openStore: async () => Promise.resolve(createMemoryEngineStore(backing)),
+      random: (n) => new Uint8Array(n).fill(0x55),
+      setTimer: () => () => undefined,
+      now: () => 1_000_000,
+      logger: { warn: () => {} },
+      chains: {
+        account: async () =>
+          Promise.resolve({ template: "solana.bip44-change", network: NET, address: FROM }),
+        sign: async () =>
+          Promise.resolve({
+            kind: "solana.transaction" as const,
+            signature: new Uint8Array(64).fill(7),
+          }),
+      } as unknown as ReturnType<typeof chains>,
+    });
+    await ctl.init();
+    return { ctl, backing };
+  };
+
+  const VERIFY_PW = { kind: "password" as const, password: "pw" };
+
+  const quoteParams = (fee: "slow" | "normal" | "fast" = "normal", token?: string) => {
+    const { amount: _amount, ...rest } = params({
+      fee,
+      ...(token === undefined ? {} : { token, decimals: 6 }),
+    });
+    return rest;
+  };
+
+  const outflow = (display: unknown): bigint => {
+    if (typeof display !== "object" || display === null || !("outflows" in display)) {
+      throw new Error("not a chain intent");
+    }
+    const { outflows } = display as {
+      outflows: ReadonlyArray<{ amount: { amount: string } }>;
+    };
+    return BigInt(outflows[0]?.amount.amount ?? "0");
+  };
+
+  const feeOf = (display: unknown): unknown => {
+    if (typeof display !== "object" || display === null || !("fee" in display)) {
+      throw new Error("not a chain intent");
+    }
+    return display.fee;
+  };
+
+  it("quotes what a max prepare resolves, at two fee inputs", async () => {
+    // A varied prioritization-fee sample prices slow and fast apart.
+    const w = world({
+      balance: 1_000_000,
+      prioFees: Array.from({ length: 100 }, (_, i) => (i + 1) * 1000),
+    });
+    const { ctl } = await boot(w);
+    const { requests } = await requestsWithBacking(ctl);
+    const slow = await requests.quoteMaxSend(quoteParams("slow"));
+    const fast = await requests.quoteMaxSend(quoteParams("fast"));
+    expect(slow.amount).not.toBe(fast.amount);
+
+    const request = await requests.prepare({
+      method: "send",
+      ...quoteParams("slow"),
+      amount: "max",
+    });
+    expect(slow.amount).toBe(outflow(request.display));
+    expect(slow.fee).toStrictEqual(feeOf(request.display));
+    // The fake answers simulateTransaction successfully, so the checks are exactly equal.
+    expect(slow.checks).toStrictEqual(request.checks);
+    requests.reject(request.id);
+  });
+
+  it("a quote reserves and persists nothing", async () => {
+    const w = world({ balance: 1_000_000 });
+    const { ctl, backing } = await boot(w);
+    const { requests, backing: requestsBacking } = await requestsWithBacking(ctl);
+    const requestsStoreBefore = snapshotBacking(requestsBacking);
+    const transactionsStoreBefore = snapshotBacking(backing);
+    const stateBefore = ctl.getState();
+    await requests.quoteMaxSend(quoteParams("normal"));
+    await requests.quoteMaxSend(quoteParams("fast"));
+    await requests.quoteMaxSend(quoteParams("slow"));
+    expect(requests.getState().requests).toStrictEqual({});
+    expect(snapshotBacking(requestsBacking)).toBe(requestsStoreBefore);
+    expect(snapshotBacking(backing)).toBe(transactionsStoreBefore);
+    expect(ctl.getState()).toBe(stateBefore);
+  });
+
+  it("an SPL max quotes the whole token balance", async () => {
+    const w = world({ tokenAmount: 777_777n });
+    const { ctl } = await boot(w);
+    const { requests } = await requestsWithBacking(ctl);
+    const quote = await requests.quoteMaxSend(quoteParams("normal", MINT));
+    expect(quote.amount).toBe(777_777n);
+  });
+
+  it("refuses a below-fee balance and a rent-short recipient exactly like prepare", async () => {
+    const poor = world({ balance: 4000 });
+    const { ctl } = await boot(poor);
+    const { requests } = await requestsWithBacking(ctl);
+    await expectPrepareRefusal(requests.quoteMaxSend(quoteParams()), "insufficient-funds");
+    await expectPrepareRefusal(
+      requests.prepare({ method: "send", ...quoteParams(), amount: "max" }),
+      "insufficient-funds",
+    );
+
+    const rent = world({ balance: 105_000, recipientExists: false });
+    const { ctl: ctl2 } = await boot(rent);
+    const { requests: requests2 } = await requestsWithBacking(ctl2);
+    await expectPrepareRefusal(requests2.quoteMaxSend(quoteParams()), "insufficient-funds");
+    await expectPrepareRefusal(
+      requests2.prepare({ method: "send", ...quoteParams(), amount: "max" }),
+      "insufficient-funds",
+    );
+  });
+
+  it("refuses while a transaction is in flight, exactly like prepare", async () => {
+    const w = world({ balance: 1_000_000 });
+    const { ctl } = await boot(w);
+    const { requests } = await requestsWithBacking(ctl);
+    // A fixed-amount send approved and broadcast leaves a submitted transaction in the tracker.
+    const fixed = await requests.prepare({
+      method: "send",
+      account: ACCOUNT,
+      network: NET,
+      to: TO,
+      amount: 1000n,
+      fee: "normal",
+    });
+    await requests.approve(fixed.id, "send", approval(fixed, VERIFY_PW));
+    const message =
+      "an earlier transaction from this account is still pending — send the maximum after it confirms";
+    await expect(requests.quoteMaxSend(quoteParams())).rejects.toThrow(message);
+    await expect(
+      requests.prepare({ method: "send", ...quoteParams(), amount: "max" }),
+    ).rejects.toThrow(message);
+  });
+
+  it("a changed balance changes the next quote", async () => {
+    const w = world({ balance: 1_000_000 });
+    const { ctl } = await boot(w);
+    const { requests } = await requestsWithBacking(ctl);
+    const first = await requests.quoteMaxSend(quoteParams());
+    w.balance = 500_000;
+    const second = await requests.quoteMaxSend(quoteParams());
+    expect(second.amount).toBeLessThan(first.amount);
+  });
+
+  it("a locked vault refuses the quote like prepare", async () => {
+    const w = world({ balance: 1_000_000 });
+    const { ctl } = await boot(w);
+    const { requests } = await requestsWithBacking(ctl);
+    requests.lock();
+    await expect(requests.quoteMaxSend(quoteParams())).rejects.toThrow(
+      "requests require an unlocked vault",
+    );
+    await expect(
+      requests.prepare({ method: "send", ...quoteParams(), amount: "max" }),
+    ).rejects.toThrow("requests require an unlocked vault");
   });
 });

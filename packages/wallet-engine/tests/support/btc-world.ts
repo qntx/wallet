@@ -181,8 +181,11 @@ export type BtcWorld = {
   readonly setTip: (height: number) => void;
   /** Scripts an error `/blocks/tip/height` throws — a failing finality read. */
   readonly failTip: (error: Error) => void;
-  /** The next Esplora `get` waits on the promise — a slow endpoint. */
-  readonly gateGet: (p: Promise<void>) => void;
+  /**
+   * The next Esplora `get` waits on the promise — a slow endpoint. `match` restricts the gate to
+   * the first path containing it.
+   */
+  readonly gateGet: (p: Promise<void>, match?: string) => void;
   /** The next Esplora `post` waits on the promise — a broadcast held in flight. */
   readonly gatePost: (p: Promise<void>) => void;
   /** Every POST /tx body the endpoint was asked for, gated ones included — attempts, not receipts. */
@@ -354,8 +357,8 @@ export const world = (
   /** Height → the block hash `/block-height/:height` serves; unset heights 404 like electrs. */
   const blockHashes = new Map<number, string>();
   const broadcasts: string[] = [];
-  /** When set, the next Esplora `get` waits on it. */
-  let getGate: Promise<void> | undefined;
+  /** When set, the next Esplora `get` (matching `match`, when given) waits on it. */
+  let getGate: { readonly promise: Promise<void>; readonly match?: string } | undefined;
   /** When set, the next Esplora `post` waits on it. */
   let postGate: Promise<void> | undefined;
   const postAttempts: string[] = [];
@@ -540,9 +543,9 @@ export const world = (
     get: async (u: string) => {
       await Promise.resolve();
       const gate = getGate;
-      if (gate !== undefined) {
+      if (gate !== undefined && (gate.match === undefined || u.includes(gate.match))) {
         getGate = undefined;
-        await gate;
+        await gate.promise;
       }
       return get(u);
     },
@@ -743,8 +746,8 @@ export const world = (
     failTip: (error: Error) => {
       tip.h = error;
     },
-    gateGet: (p: Promise<void>) => {
-      getGate = p;
+    gateGet: (p: Promise<void>, match?: string) => {
+      getGate = { promise: p, ...(match === undefined ? {} : { match }) };
     },
     gatePost: (p: Promise<void>) => {
       postGate = p;

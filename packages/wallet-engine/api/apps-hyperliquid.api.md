@@ -1273,6 +1273,14 @@ export type LiveView<T> = {
 
 export { MaxBuilderFeeResponse }
 
+// @public
+type MaxSendQuote = {
+    readonly amount: bigint;
+    readonly fee: DisplayIntent$1["fee"];
+    readonly checks: ReadonlyArray<RequestCheckCode>;
+    readonly tronFee?: TronFeeQuote;
+};
+
 export { MetaAndAssetCtxsResponse }
 
 // @public
@@ -1581,6 +1589,7 @@ type PreparedRequest = {
     readonly resimulate?: () => Promise<SimulationOutcome>;
     readonly staleReason: () => string | undefined | Promise<string | undefined>;
     readonly maxChanged?: () => Promise<boolean>;
+    readonly maxAmount?: bigint;
     readonly submit: (verify: SendParams["verify"], commit: () => void) => Promise<TrackedTransaction>;
     readonly release: () => void;
 };
@@ -1670,6 +1679,9 @@ class RequestController extends Controller<RequestControllerState> {
     outcome(id: string): Promise<RequestResult>;
     // (undocumented)
     prepare(input: RequestInput, app?: AppOrigin): Promise<PendingRequest>;
+    quoteMaxSend(params: Omit<Extract<RequestInput, {
+        readonly method: "send";
+    }>, "amount" | "method" | "origin">): Promise<MaxSendQuote>;
     // (undocumented)
     reject(id: string): void;
     signLog(): Promise<ReadonlyArray<SignLogEntry>>;
@@ -1799,6 +1811,14 @@ type SendParams = {
     readonly broadcast?: BroadcastChannel_2;
     readonly references?: ReadonlyArray<string>;
     readonly verify: SignParams["verify"];
+};
+
+// @public
+type SendQuote = {
+    readonly amount: bigint;
+    readonly intent: DisplayIntent$1;
+    readonly checks: ReadonlyArray<RequestCheckCode>;
+    readonly tronFee?: TronFeeQuote;
 };
 
 // @public
@@ -2568,6 +2588,7 @@ class TransactionController extends Controller<TransactionControllerState> {
     prepareTronStake(input: Extract<ChainRequestInput, {
         method: "tron-stake";
     }>, _requestId: string): Promise<PreparedRequest>;
+    quoteMaxSend(params: Omit<PrepareParams, "amount">): Promise<SendQuote>;
     recordBatch(record: BatchRecord): Promise<void>;
     setUtxosFrozen(account: {
         readonly walletId: string;
