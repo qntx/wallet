@@ -15,7 +15,8 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   (`installWalletHost`) for the main process, `/electron/preload` (`exposeWalletKernel`) for the
   window preload and `/electron` (`createElectronWallet`) for the renderer. The kernel runs in an
   Electron `utilityProcess` with the vault in files under `userData`, one kernel per app, locking
-  on suspend/screen lock/quit. `electron` is an optional peer dependency.
+  on suspend/screen lock/quit. A renderer that leaves more than 64 requests unanswered makes the
+  kernel utility exit, denying service only to itself. `electron` is an optional peer dependency.
 
 ### Breaking changes
 

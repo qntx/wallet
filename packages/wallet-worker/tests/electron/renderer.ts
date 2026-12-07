@@ -1,9 +1,9 @@
 /**
  * The Electron harness renderer: drives the real kernel utility through the production channel —
  * protocol vectors over a raw port against an in-process baseline kernel, the full
- * createElectronWallet lifecycle, crash/lock/flood behaviour. Reports every case result to the
- * harness main. The `?role=` query parameter picks the window's task: `main` runs the case
- * sequence; the aux roles run their single refusal case.
+ * createElectronWallet lifecycle, crash/lock/transport-violation behaviour. Reports every case
+ * result to the harness main. The `?role=` query parameter picks the window's task: `main` runs the
+ * case sequence; the aux roles run their single refusal case.
  */
 import { hexToBytes } from "@noble/hashes/utils.js";
 
@@ -90,9 +90,10 @@ function decodeBytes(value: unknown): unknown {
 
 /** A raw kernel channel: a MessageChannel port forwarded through the preload/main broker. */
 function rawPort(id: number): {
-  readonly send: (frame: ArrayBuffer) => void;
+  readonly send: (message: unknown) => void;
   readonly awaitReply: (requestId: number) => Promise<Record<string, unknown>>;
   readonly closed: Promise<void>;
+  readonly exited: Promise<unknown>;
   readonly dispose: () => void;
 } {
   const channel = new MessageChannel();
@@ -105,6 +106,27 @@ function rawPort(id: number): {
   const closed = new Promise<void>((resolve) => {
     closedResolve = resolve;
   });
+  let exitedResolve: (reason: unknown) => void;
+  const exited = new Promise<unknown>((resolve) => {
+    exitedResolve = resolve;
+  });
+  const onWindowMessage = (event: MessageEvent): void => {
+    // oxlint-disable-next-line unicorn/prefer-global-this -- DOM types window as the window proxy; globalThis does not overlap
+    if (event.source !== window) {
+      return;
+    }
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the broker's exit notice is the only object of this shape on the window channel
+    const data = event.data as { t?: unknown; id?: unknown; reason?: unknown };
+    if (
+      typeof data === "object" &&
+      data !== null &&
+      data.t === "qntx-wallet:exit" &&
+      data.id === id
+    ) {
+      exitedResolve(data.reason);
+    }
+  };
+  window.addEventListener("message", onWindowMessage);
   port.addEventListener("message", (event) => {
     if (!(event.data instanceof ArrayBuffer)) {
       return;
@@ -127,8 +149,9 @@ function rawPort(id: number): {
   port.start();
   window.postMessage({ t: "qntx-wallet:port", id, idleMinutes: 15 }, "*", [channel.port2]);
   return {
-    send: (frame) => {
-      port.postMessage(frame);
+    send: (message) => {
+      // The raw port deliberately posts anything — including transport violations.
+      port.postMessage(message);
     },
     awaitReply: async (requestId) =>
       new Promise((resolve, reject) => {
@@ -146,7 +169,9 @@ function rawPort(id: number): {
         });
       }),
     closed,
+    exited,
     dispose: () => {
+      window.removeEventListener("message", onWindowMessage);
       port.close();
       window.postMessage({ t: "qntx-wallet:kill", id }, "*");
     },
@@ -396,7 +421,16 @@ async function caseLockAll(wallet: Wallet): Promise<void> {
 
 async function caseKillDuringCommit(wallet: Wallet): Promise<void> {
   try {
+    let commandResolve: ((t: string) => void) | undefined;
+    globalThis.harness.onCommand((command) => {
+      commandResolve?.(command.t);
+    });
+    const nextCommand = async (): Promise<string> =>
+      new Promise((resolve) => {
+        commandResolve = resolve;
+      });
     for (let round = 0; round < 10; round += 1) {
+      const killed = nextCommand();
       report("commit-round", { round });
       // A burst of cheap commits; the harness main kills the utility at a random 0–50 ms offset
       // into the burst. Crashed calls are expected — the vault must survive every one.
@@ -409,6 +443,19 @@ async function caseKillDuringCommit(wallet: Wallet): Promise<void> {
           // a crashed kernel fails the in-flight imports — expected
         }
       }
+      // Causal handshake: the kill must have landed before this round's verification, or a late
+      // kill would fail the unlock with "the kernel port exited" instead of proving survival.
+      // oxlint-disable-next-line no-await-in-loop -- rounds are sequential by design
+      const outcome = await killed;
+      if (outcome !== "utility-killed") {
+        throw new Error(`round ${round}: ${outcome}`);
+      }
+      // oxlint-disable-next-line no-await-in-loop -- rounds are sequential by design
+      await until(
+        () => wallet.getSnapshot().vault.status === "locked",
+        8000,
+        `round ${round}: crash observed`,
+      );
       // oxlint-disable-next-line no-await-in-loop -- rounds are sequential by design
       await wallet.vault.unlock({ kind: "password", password: PASSWORD });
       // oxlint-disable-next-line no-await-in-loop -- rounds are sequential by design
@@ -423,42 +470,31 @@ async function caseKillDuringCommit(wallet: Wallet): Promise<void> {
   }
 }
 
-async function caseFlood(): Promise<void> {
+async function caseTransportViolation(): Promise<void> {
   try {
     const raw = rawPort(950);
-    const wrongPassword = new TextEncoder().encode("a wrong password entirely");
-    const unlock = encodeFrame({
-      v: 3,
-      id: 1,
-      method: "vault.unlock",
-      params: { factor: { kind: "password", password: wrongPassword } },
-    });
-    raw.send(unlock);
-    for (let id = 100; id < 164; id += 1) {
-      raw.send(encodeFrame({ v: 3, id, method: "status", params: null }));
-    }
-    const timeout = async (): Promise<"timeout"> => {
-      await sleep(10_000);
-      return "timeout";
-    };
-    const closed = async (): Promise<"closed"> => {
-      await raw.closed;
-      return "closed";
-    };
-    const outcome = await Promise.race([closed(), timeout()]);
+    const serving = raw.awaitReply(1);
+    raw.send(encodeFrame({ v: 3, id: 1, method: "status", params: null }));
+    await serving;
+    raw.send("not a frame");
+    const [reason] = await Promise.all([raw.exited, raw.closed]);
     raw.dispose();
-    if (outcome !== "closed") {
-      throw new Error("the flooded utility never exited");
-    }
     // A fresh kernel serves normally afterwards.
     const fresh = rawPort(960);
     const reply = fresh.awaitReply(1);
     fresh.send(encodeFrame({ v: 3, id: 1, method: "status", params: null }));
     const message = await reply;
     fresh.dispose();
-    caseResult("flood", "ok" in message || "err" in message, { reply: Object.keys(message) });
+    caseResult(
+      "transport-violation",
+      reason === "crashed" && ("ok" in message || "err" in message),
+      {
+        reason,
+        reply: Object.keys(message),
+      },
+    );
   } catch (error) {
-    caseResult("flood", false, fail(error));
+    caseResult("transport-violation", false, fail(error));
   }
 }
 
@@ -482,9 +518,10 @@ async function mainRole(): Promise<void> {
     await caseCrash(wallet, walletId);
     await caseLockAll(wallet);
     await caseKillDuringCommit(wallet);
-    // The flood case needs a cold, locked vault — lock the wallet first.
-    await wallet.vault.lock();
-    await caseFlood();
+    // The wallet's channel respawns eagerly on every crash/lock and each respawn would kill the
+    // raw kernel — destroyed, nothing else asks the broker for a kernel.
+    await wallet.destroy();
+    await caseTransportViolation();
   }
   report("main-done");
 }
