@@ -2641,6 +2641,9 @@ int kernelProbe(bool bytecode, KernelProfile profile) {
     }
   }
   CHECK(box.errors.empty(), "kernel-probe: unexpected onError");
+  for (const std::string& error : box.errors) {
+    std::fprintf(stderr, "kernel-probe onError: %s\n", error.c_str());
+  }
   rt->destroy();
   CHECK(rt->waitUntilStopped(std::chrono::seconds(5)), "runtime still running after destroy");
   return g_failures;
