@@ -49,6 +49,13 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   bundle is regenerated (3,180,281 -> 3,186,944 bytes, all of it `@qntx/nostr` and the nostr
   module's wiring); every kernel budget measures what it did before.
 
+### Fixed
+
+- Dependencies: the development-tooling `minimatch` overrides move to 11.0.10 in `bun.lock` and
+  `apps/harness/bun.lock` (GHSA-3924-r96c-gp9w), so the audit no longer accepts the advisory.
+  minimatch is reached only through api-extractor, madge, nitrogen and Expo build tooling; no
+  published package depends on it.
+
 ### Security
 
 - Inherited from `@qntx/nostr` 0.19.1, limited to SDK code the wallet calls:
