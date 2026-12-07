@@ -39,7 +39,7 @@ hermesc version) — to stderr (iOS) or logcat tag `V1Probe` (Android).
 bun install
 ```
 
-`bun install` applies `patches/react-native-nitro-modules@0.37.1.patch` through
+`bun install` applies `patches/react-native-nitro-modules@0.37.2.patch` through
 `patchedDependencies`. The patch serializes Nitro's process-wide JSI caches —
 they race when a second jsi::Runtime is created on a kernel thread while the
 main runtime is alive (observed as a SIGSEGV inside `unordered_map::emplace`
