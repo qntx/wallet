@@ -48,6 +48,16 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   per wrap. Signed events, ciphertexts and every other answer are unchanged. The native kernel
   bundle is regenerated (3,180,281 -> 3,186,944 bytes, all of it `@qntx/nostr` and the nostr
   module's wiring); every kernel budget measures what it did before.
+- CI: the native consumer acceptance (`bun run native:consumer`) packs each tarball under its own
+  exact name (0.16.0's lookup wired `@qntx/wallet` to the `wallet-chains` tarball, which surfaced as
+  a Metro resolution failure), pins expo 58.0.25 with react-native 0.88.1 and
+  react-native-nitro-modules 0.37.2, and fails before any build when an installed package differs
+  from its pin, from expo's `bundledNativeModules.json` or from a direct dependency's peer range, or
+  when Hermes disagrees with react-native. After the iOS build it checks every embedded framework's
+  imports against their providers (0.17.0's scaffold let expo-modules-core 58.0.30 import
+  `RCTStatusBarAppearance` from react-native 0.88.0 and died in dyld at launch). It launches the
+  smoke on an Android emulator when given `--android-device`, and `native-consumer.yml` runs it
+  weekly against main, reporting into the issue "Native consumer acceptance fails". (#590)
 
 ### Fixed
 
