@@ -27,24 +27,26 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   `spawnFromHost` and `createNativeWallet` stay in `@qntx/wallet-native`; the wire format and every
   fixed vector are unchanged. (MIGRATION §73)
 - Dependencies: `@qntx/wallet` (optional) and `@qntx/wallet-engine` peer `@qntx/nostr`
-  `~0.19.0` and `@qntx/wallet-native` peers `@qntx/nostr-native` 0.19.0; hosts install that set
+  `~0.19.1` and `@qntx/wallet-native` peers `@qntx/nostr-native` 0.19.1; hosts install that set
   with the next release. No wallet API changes; a host using `@qntx/nostr` itself follows the
-  SDK's 0.19.0 migration guide, and a `verifyEvent` built with `createEventVerifier` now counts an
+  SDK's 0.19 migration guide, and a `verifyEvent` built with `createEventVerifier` now counts an
   event verified only on an exact `true` and keeps its verdicts to itself. (MIGRATION §74)
 
 ### Changed
 
-- Dependencies: the kernel bundles `@qntx/nostr` 0.19.0 (`@qntx/nostr-native` 0.19.0 on React
-  Native, native ABI still 2). `nostr.unwrapGiftWraps` answers `integrity` for a wrap whose seal or
+- Dependencies: the kernel bundles `@qntx/nostr` 0.19.1 (`@qntx/nostr-native` 0.19.1 on React
+  Native, native ABI still 2). 0.19.0 is skipped because it reads `Reflect` when it loads, and the
+  hardened kernel runtime profile has no `Reflect` global, so the kernel could not start there;
+  0.19.1 loads without it. `nostr.unwrapGiftWraps` answers `integrity` for a wrap whose seal or
   rumor JSON carries an unpaired UTF-16 surrogate anywhere — 0.18.0 refused one only in the
   rumor's `content` and tags — and the kernel builds one event verifier per kernel instead of one
   per wrap. Signed events, ciphertexts and every other answer are unchanged. The native kernel
-  bundle is regenerated (3,180,281 -> 3,186,786 bytes, all of it `@qntx/nostr` and the nostr
+  bundle is regenerated (3,180,281 -> 3,186,944 bytes, all of it `@qntx/nostr` and the nostr
   module's wiring); every kernel budget measures what it did before.
 
 ### Security
 
-- Inherited from `@qntx/nostr` 0.19.0, limited to SDK code the wallet calls:
+- Inherited from `@qntx/nostr` 0.19.1, limited to SDK code the wallet calls:
   - `nostr.unwrapGiftWraps`: NIP-59 seal and rumor JSON go through the SDK's strict parser, the
     gift wrap and seal signatures pass only on a verifier answer of exactly `true`, and the
     kernel's verifier caches its verdicts for itself instead of in the SDK's process-wide cache

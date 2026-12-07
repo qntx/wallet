@@ -5026,24 +5026,25 @@ export function framesRoundTrip(value: Parameters<typeof encodeFrame>[0]): void 
 }
 ```
 
-## 74. `@qntx/nostr` 0.19.0
+## 74. `@qntx/nostr` 0.19.1
 
 For a host upgrading from 0.17.0 to the next release:
 
-1. **Move `@qntx/nostr` and `@qntx/nostr-native` to 0.19.0 in the same change as the
-   `@qntx/wallet*` bump.** The kernel bundles `@qntx/nostr` 0.19.0 (the kernel manifest's
+1. **Move `@qntx/nostr` and `@qntx/nostr-native` to 0.19.1 in the same change as the
+   `@qntx/wallet*` bump.** The kernel bundles `@qntx/nostr` 0.19.1 (the kernel manifest's
    `bundled` lists it) and the peers follow; a host that keeps 0.18.0 gets peer conflicts on
-   install. The nostr native ABI stays at 2.
+   install. A host must take 0.19.1, not 0.19.0: 0.19.0 fails to load without `Reflect` and the
+   peer range excludes it. The nostr native ABI stays at 2.
 
 | Package               | Peer                     | 0.17.0    | Next      |
 | --------------------- | ------------------------ | --------- | --------- |
-| `@qntx/wallet-engine` | `@qntx/nostr`            | `~0.18.0` | `~0.19.0` |
-| `@qntx/wallet`        | `@qntx/nostr` (optional) | `~0.18.0` | `~0.19.0` |
-| `@qntx/wallet-native` | `@qntx/nostr-native`     | `0.18.0`  | `0.19.0`  |
+| `@qntx/wallet-engine` | `@qntx/nostr`            | `~0.18.0` | `~0.19.1` |
+| `@qntx/wallet`        | `@qntx/nostr` (optional) | `~0.18.0` | `~0.19.1` |
+| `@qntx/wallet-native` | `@qntx/nostr-native`     | `0.18.0`  | `0.19.1`  |
 
 2. **Migrate your own `@qntx/nostr` code with the SDK's guide.** No wallet API changes with this
-   bump, but 0.19.0 is a breaking SDK release: a host that uses `@qntx/nostr` itself (relays,
-   gossip, stores, NWC, NIP-46) follows the SDK's own 0.18.0 → 0.19.0 migration guide. The one
+   bump, but 0.19 is a breaking SDK release: a host that uses `@qntx/nostr` itself (relays,
+   gossip, stores, NWC, NIP-46) follows the SDK's own 0.18 → 0.19 migration guide. The one
    change that touches the wallet's options is the `verifyEvent` the wallet and the engine take: a
    verifier built with `createEventVerifier(backend)` counts an event as verified only when
    `backend.verifySerialized` returns exactly `true`, and it no longer shares verdicts with
