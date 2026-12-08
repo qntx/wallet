@@ -1,6 +1,15 @@
 /** The reviewed browser origins each deployment may answer. RN sends no Origin and is unaffected. */
 export const CORS_ORIGINS = {
-  staging: ["http://localhost:5173", "http://localhost:8081"],
+  staging: [
+    // Meowl web `vite` dev server: apps/web/vite.config.ts sets no server.port, so Vite's 5173.
+    "http://localhost:5173",
+    // Meowl web `vite preview`, Playwright's PREVIEW_PORT default (apps/web/playwright.config.ts).
+    "http://localhost:4173",
+    // Meowl's Expo/Metro dev server port (tools/gallery.ts DEFAULT_METRO_PORT).
+    "http://localhost:8081",
+    // Meowl web staging site (apps/web/wrangler.jsonc env.staging.routes).
+    "https://staging.meowl.xyz",
+  ],
   production: ["https://meowl.xyz"],
 } as const;
 

@@ -262,8 +262,11 @@ hourly caching, and was observed returning `x-ratelimit-limit: 100` (2026-11-30)
 ## CORS
 
 Browser origins are the reviewed constant `CORS_ORIGINS` in `src/config/cors.ts`, not deployment
-configuration: staging serves `http://localhost:5173` and `http://localhost:8081`, and
-production serves exactly `https://meowl.xyz`. Every entry must be exactly `new URL(origin).origin`
+configuration: staging serves Meowl's fixed development and test origins — the Vite dev server
+`http://localhost:5173`, the Vite preview / Playwright `http://localhost:4173`, the Expo/Metro
+`http://localhost:8081` and the staging site `https://staging.meowl.xyz` — and production serves
+exactly `https://meowl.xyz`. Per-PR preview hostnames cannot be listed without a wildcard, so web
+previews run without a gateway. Every entry must be exactly `new URL(origin).origin`
 — no wildcard, userinfo, trailing slash or path; production requires a non-empty HTTPS list
 without localhost or IP literals, while staging allows HTTP only for localhost/127.0.0.1.
 `scripts/deploy-check.ts environments` checks both lists before deploy, `gatewayFor` throws at isolate startup on any problem, and the
