@@ -103,7 +103,20 @@ export type MeterDecision =
  */
 export type Meter = (account: string, units: number) => Promise<MeterDecision>;
 
-export type ForwardOptions = {
+/**
+ * An answer by which a provider declines the request outright — it cannot serve the method at all
+ * (JSON-RPC -32601). The walk moves on to the next provider; the call was made, so it is charged
+ * like any other, but it says nothing about the provider's health, so it never counts against the
+ * breaker. It is the answer when no later provider serves.
+ */
+export type Decline<T> = {
+  /** Whether the provider's answer declines the request. */
+  readonly is: (value: T) => boolean;
+  /** The decline remembered for `provider`, answered without calling it again; undefined otherwise. */
+  readonly recall: (provider: ResolvedProvider) => T | undefined;
+};
+
+export type ForwardOptions<T = unknown> = {
   /** Required: every upstream call passes its share charge first. */
   readonly meter: Meter;
   /**
@@ -113,6 +126,8 @@ export type ForwardOptions = {
    * the walk with a 502 outcome-unknown.
    */
   readonly broadcast?: boolean;
+  /** A decline the attempt can mark: never a breaker outage, answered when no provider serves. */
+  readonly decline?: Decline<T>;
 };
 
 export type Forwarder = {
@@ -122,15 +137,17 @@ export type Forwarder = {
    * ends the walk; a failed attempt cancels its other in-flight calls. An outage or a
    * {@link ProviderFailure} moves on to the next provider — a share-limit refusal included, because
    * nothing was sent — while a `GatewayHttpError` or a {@link ResponseTooLarge} is the request's own
-   * answer (a 400 for the latter) and ends the walk. When every provider failed by a share refusal
-   * the caller gets its own refusal back (429/413); any other mix gets a 503 with the shortest
+   * answer (a 400 for the latter) and ends the walk. A remembered decline skips its provider
+   * untouched, and a fresh one fails over charged but uncounted; when the walk runs out after one,
+   * the last decline is the answer. Otherwise, when every provider failed by a share refusal the
+   * caller gets its own refusal back (429/413); any other mix gets a 503 with the shortest
    * announced wait. Only outages count against the shared breaker — and a timeout only becomes one
    * when the provider's probe also fails.
    */
   run: <T>(
     providers: ReadonlyArray<ResolvedProvider>,
     attempt: (send: Send, provider: ResolvedProvider) => Promise<T>,
-    options: ForwardOptions,
+    options: ForwardOptions<T>,
   ) => Promise<Forwarded<T>>;
 };
 
@@ -391,7 +408,7 @@ export function createForwarder(
     async run<T>(
       providers: ReadonlyArray<ResolvedProvider>,
       attempt: (send: Send, provider: ResolvedProvider) => Promise<T>,
-      options: ForwardOptions,
+      options: ForwardOptions<T>,
     ): Promise<Forwarded<T>> {
       // The shortest announced wait among budget refusals and cool-downs: when every provider
       // failed it replaces the fixed 30 s `Retry-After` on the 503. A spent cap announces hours,
@@ -404,9 +421,14 @@ export function createForwarder(
       let sawShareRateLimited = false;
       let shareRetryAfter = Number.POSITIVE_INFINITY;
       let sawOtherFailure = false;
+      // The last decline in provider order: it outranks every failure when no provider serves.
+      let declined: Forwarded<T> | undefined;
       const from = async (index: number): Promise<Forwarded<T>> => {
         const provider = providers[index];
         if (provider === undefined) {
+          if (declined !== undefined) {
+            return declined;
+          }
           log(
             JSON.stringify({
               event: "all-providers-failed",
@@ -425,6 +447,11 @@ export function createForwarder(
             Math.max(1, retryAfter ?? UNAVAILABLE_RETRY_AFTER_SECONDS),
           );
         }
+        const recalled = options.decline?.recall(provider);
+        if (recalled !== undefined) {
+          declined = { value: recalled, providerId: provider.id };
+          return from(index + 1);
+        }
         try {
           const value = await policyFor(provider).execute(async ({ signal }) => {
             // A failed attempt drops its other in-flight calls (one `send` each), which would
@@ -432,7 +459,7 @@ export function createForwarder(
             // a streamed Esplora body outlives it.
             const failed = new AbortController();
             try {
-              return await attempt(
+              const value = await attempt(
                 sendTo(
                   fetch,
                   provider,
@@ -443,6 +470,13 @@ export function createForwarder(
                 ),
                 provider,
               );
+              if (options.decline?.is(value) === true) {
+                declined = { value, providerId: provider.id };
+                // Thrown inside the policy so the breaker records neither success nor failure:
+                // a decline says nothing about the provider's health, only about the method.
+                throw new ProviderFailure("unsupported", false);
+              }
+              return value;
             } catch (error) {
               failed.abort();
               throw error;

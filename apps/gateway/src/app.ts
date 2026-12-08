@@ -102,7 +102,7 @@ export function createGateway(
     ...(options.now === undefined ? {} : { now: options.now }),
   });
   const deps = { forwarder, served };
-  const priceClock = options.now ?? (() => Date.now());
+  const clock = options.now ?? (() => Date.now());
   const allowedOrigins = new Set(options.corsOrigins);
 
   const app = new Hono<{ Variables: ClientIdVariables & RateLimitVariables }>();
@@ -127,7 +127,7 @@ export function createGateway(
   app.route("/", healthRoutes);
   app.route("/", eligibilityRoutes);
   app.route("/", networksRoutes(served, privateRelays));
-  app.route("/", rpcRoutes(deps));
+  app.route("/", rpcRoutes({ ...deps, now: clock }));
   app.route("/", privateRoutes({ ...deps, relays: privateRelays }));
   app.route("/", historyRoutes({ ...deps, log }));
   app.route("/", approvalsRoutes({ ...deps, log }));
@@ -153,7 +153,7 @@ export function createGateway(
       forwarder,
       provider: priced(LIDO_PROVIDER),
       cache: options.yields.cache,
-      now: priceClock,
+      now: clock,
       log,
     }),
   );
@@ -202,7 +202,7 @@ export function createGateway(
             : [coingeckoSource(coingecko.provider, coingecko.apiKey)]),
           defillamaSource(defillama),
         ],
-        now: priceClock,
+        now: clock,
         log,
       },
       {
@@ -214,7 +214,7 @@ export function createGateway(
             : [coingeckoHistorySource(coingecko.provider, coingecko.apiKey)]),
           defillamaHistorySource(defillama),
         ],
-        now: priceClock,
+        now: clock,
         log,
       },
     ),

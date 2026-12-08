@@ -19,10 +19,12 @@ import { CORS_ORIGINS } from "../src/config/cors.ts";
 import { PRODUCTION_NETWORKS, STAGING_NETWORKS } from "../src/config/networks.ts";
 import type { GatewayNetwork } from "../src/types.ts";
 
-/** One smoke check: the network id and the family deciding which call to send. */
+/** One smoke check: the network id, the family deciding which call to send, and simulation support. */
 export type SmokeCheck = {
   readonly caip2: string;
   readonly family: "evm" | "solana" | "bitcoin" | "tron";
+  /** Whether a configured EVM network is expected to serve `eth_simulateV1` (false off-EVM). */
+  readonly simulateV1: boolean;
 };
 
 /**
@@ -31,13 +33,47 @@ export type SmokeCheck = {
  * provider auth (the smoke runs before auth secrets exist in its process).
  */
 export function smokePlan(networks: ReadonlyArray<GatewayNetwork>): ReadonlyArray<SmokeCheck> {
-  return networks.map(({ id }) => {
-    const network = networkById(id);
+  return networks.map((configured) => {
+    const network = networkById(configured.id);
     if (network === undefined) {
-      throw new Error(`configured network ${id} is not in the registry`);
+      throw new Error(`configured network ${configured.id} is not in the registry`);
     }
-    return { caip2: id, family: network.family };
+    return {
+      caip2: configured.id,
+      family: network.family,
+      simulateV1: network.family === "evm" && configured.simulateV1 !== false,
+    };
   });
+}
+
+/**
+ * The `eth_simulateV1` verdict. Supported networks must answer a result; a network declared
+ * unsupported must answer exactly the provider's 200 -32601, so a flipped fact fails either way.
+ */
+export function checkSimulateV1(status: number, body: unknown, supported: boolean): void {
+  const parsed = body as {
+    result?: unknown;
+    error?: { code?: number; message?: string } | string;
+  };
+  if (supported) {
+    if (parsed.result === undefined) {
+      const message = typeof parsed.error === "object" ? parsed.error?.message : undefined;
+      throw new Error(`rpc error: ${message ?? String(status)}`);
+    }
+    return;
+  }
+  if (parsed.result !== undefined) {
+    throw new Error(
+      "network is declared unsupported for eth_simulateV1 but answered a result; remove simulateV1: false from src/config/networks.ts",
+    );
+  }
+  const code = typeof parsed.error === "object" ? parsed.error?.code : undefined;
+  if (status === 200 && code === -32601) {
+    return;
+  }
+  throw new Error(
+    `declared unsupported, expected status 200 code -32601, got status ${status} code ${String(code)}`,
+  );
 }
 
 /** The deployment answers healthy only with the contract health body. */
@@ -61,8 +97,10 @@ export type SmokeResult = {
 
 /**
  * Post-deploy smoke: health, the served network list, the price paths, then one real call per
- * family per configured network. Pure I/O — the CLI prints the result, tests assert `failures` is
- * empty, so the same checks run against a live deployment and an in-process gateway.
+ * family per configured network — with `eth_simulateV1` requiring a result where supported and the
+ * provider's -32601 where the configuration declares it unsupported. Pure I/O — the CLI prints the
+ * result, tests assert `failures` is empty, so the same checks run against a live deployment and an
+ * in-process gateway.
  */
 export async function runSmoke(options: SmokeOptions): Promise<SmokeResult> {
   const clientId = [...crypto.getRandomValues(new Uint8Array(16))]
@@ -178,7 +216,7 @@ export async function runSmoke(options: SmokeOptions): Promise<SmokeResult> {
       }
     });
   }
-  for (const { caip2, family } of plan) {
+  for (const { caip2, family, simulateV1 } of plan) {
     if (family === "evm") {
       await check(`${caip2} eth_chainId`, async () => {
         const r = await post(`/v1/rpc/${caip2}`, {
@@ -202,10 +240,8 @@ export async function runSmoke(options: SmokeOptions): Promise<SmokeResult> {
           method: "eth_simulateV1",
           params: [{ blockStateCalls: [{ calls: [] }] }, "latest"],
         });
-        const body = (await r.json()) as { result?: unknown; error?: { message: string } };
-        if (body.result === undefined) {
-          throw new Error(`rpc error: ${body.error?.message ?? String(r.status)}`);
-        }
+        const body: unknown = await r.json();
+        checkSimulateV1(r.status, body, simulateV1);
       });
     } else if (family === "solana") {
       await check(`${caip2} getGenesisHash`, async () => {

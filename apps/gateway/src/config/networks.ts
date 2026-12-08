@@ -68,6 +68,9 @@ export const STAGING_NETWORKS: ReadonlyArray<GatewayNetwork> = [
   {
     // HyperEVM Testnet — chain id 998
     id: "eip155:998",
+    // Probed 2026-12-08: hyperliquid answered -32601 "Method not found"; chainlink answered
+    // HTTP 500 (-32603 from its proxy, which ignores the method).
+    simulateV1: false,
     providers: [
       // https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/hyperevm — official testnet RPC
       { id: "hyperliquid", url: "https://rpc.hyperliquid-testnet.xyz/evm" },
@@ -78,6 +81,8 @@ export const STAGING_NETWORKS: ReadonlyArray<GatewayNetwork> = [
   {
     // Avalanche Fuji — chain id 43113
     id: "eip155:43113",
+    // Probed 2026-12-08: avalanche answered -32601; publicnode answered -32601.
+    simulateV1: false,
     providers: [
       // https://build.avax.network/docs/tooling/rpc-providers — official Fuji C-Chain RPC
       { id: "avalanche", url: "https://api.avax-test.network/ext/bc/C/rpc" },
@@ -158,6 +163,8 @@ export const STAGING_NETWORKS: ReadonlyArray<GatewayNetwork> = [
   {
     // Sei Testnet — chain id 1328
     id: "eip155:1328",
+    // Probed 2026-12-08: sei answered -32601; drpc answered HTTP 400 carrying -32601.
+    simulateV1: false,
     providers: [
       // https://docs.sei.io/evm/networks — official testnet EVM RPC
       { id: "sei", url: "https://evm-rpc-testnet.sei-apis.com" },
@@ -198,6 +205,9 @@ export const STAGING_NETWORKS: ReadonlyArray<GatewayNetwork> = [
   {
     // ZKsync Sepolia — chain id 300
     id: "eip155:300",
+    // Probed 2026-12-08: zksync answered -32601 "Method not found"; onfinality answered
+    // -32601 "Method not found".
+    simulateV1: false,
     providers: [
       // https://docs.zksync.io/zksync-network/zksync-era/network-details — official Sepolia RPC
       { id: "zksync", url: "https://sepolia.era.zksync.dev" },
@@ -218,6 +228,8 @@ export const STAGING_NETWORKS: ReadonlyArray<GatewayNetwork> = [
   {
     // ApeChain Curtis — chain id 33111
     id: "eip155:33111",
+    // Probed 2026-12-08: apechain answered -32601; drpc answered HTTP 400 carrying -32601.
+    simulateV1: false,
     providers: [
       // https://docs.apechain.com/metamask — official Curtis RPC
       { id: "apechain", url: "https://rpc.curtis.apechain.com" },
@@ -248,6 +260,8 @@ export const STAGING_NETWORKS: ReadonlyArray<GatewayNetwork> = [
   {
     // opBNB Testnet — chain id 5611
     id: "eip155:5611",
+    // Probed 2026-12-08: bnbchain answered -32601; publicnode answered -32601.
+    simulateV1: false,
     providers: [
       // https://docs.bnbchain.org/bnb-opbnb/get-started/network-info/ — official testnet RPC
       { id: "bnbchain", url: "https://opbnb-testnet-rpc.bnbchain.org" },

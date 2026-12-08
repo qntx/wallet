@@ -1,12 +1,13 @@
 /**
  * The shared upstream stub for the smoke checks: answers every provider call correctly for the
- * network its configured URL serves, so `runSmoke` passes identically against the in-process
- * gateway (tests/smoke-plan.test.ts) and the real workerd isolate (tests/workerd/entry.ts). Kept
- * free of test-framework imports — entry.ts is bundled into the worker.
+ * network its configured production or staging URL serves, so `runSmoke` passes identically against
+ * the in-process gateway (tests/smoke-plan.test.ts) and the real workerd isolate
+ * (tests/workerd/entry.ts). Kept free of test-framework imports — entry.ts is bundled into the
+ * worker.
  */
 import { networkById } from "@qntx/wallet-engine/gateway/contract";
 
-import { PRODUCTION_NETWORKS } from "../src/config/networks.ts";
+import { PRODUCTION_NETWORKS, STAGING_NETWORKS } from "../src/config/networks.ts";
 import { COINGECKO_API } from "../src/providers/prices-coingecko.ts";
 import { DEFILLAMA_API } from "../src/providers/prices-defillama.ts";
 import { LIDO_API } from "../src/providers/yields-lido.ts";
@@ -20,10 +21,11 @@ const rpcOk = (result: unknown): Response => Response.json({ jsonrpc: "2.0", id:
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
 
-/** Upstream URL → network id, looked up in the production provider table itself. */
-const NETWORK_BY_PREFIX: ReadonlyArray<readonly [string, string]> = PRODUCTION_NETWORKS.flatMap(
-  (network) => network.providers.map((provider) => [provider.url, network.id] as const),
-);
+/** Upstream URL → network id, looked up in the provider tables themselves. */
+const NETWORK_BY_PREFIX: ReadonlyArray<readonly [string, string]> = [
+  ...PRODUCTION_NETWORKS,
+  ...STAGING_NETWORKS,
+].flatMap((network) => network.providers.map((provider) => [provider.url, network.id] as const));
 
 /** CoinGecko's `/simple` and `/market_chart` wire shapes for every requested id. */
 const coingeckoPrices = (call: UpstreamStubCall): Response => {
@@ -156,4 +158,63 @@ export const upstreamAnswer = (call: UpstreamStubCall): Response => {
     return rpcOk(info.genesisHash ?? "");
   }
   return rpcOk({});
+};
+
+const SIMULATE_UNSUPPORTED_200: ReadonlyMap<string, string> = new Map([
+  ["https://rpc.hyperliquid-testnet.xyz/evm", "Method not found"],
+  ["https://api.avax-test.network/ext/bc/C/rpc", "the method eth_simulateV1 does not exist"],
+  [
+    "https://avalanche-fuji-c-chain-rpc.publicnode.com",
+    "the method eth_simulateV1 does not exist/is not available",
+  ],
+  [
+    "https://evm-rpc-testnet.sei-apis.com",
+    "the method eth_simulateV1 does not exist/is not available",
+  ],
+  ["https://rpc.sepolia.linea.build", "The method eth_simulateV1 does not exist/is not available"],
+  ["https://sepolia.era.zksync.dev", "Method not found"],
+  ["https://zksync-sepolia.api.onfinality.io/public", "Method not found"],
+  ["https://rpc.curtis.apechain.com", "the method eth_simulateV1 does not exist/is not available"],
+  ["https://rpc.testnet.frax.com", "Method not allowed or not found."],
+  [
+    "https://opbnb-testnet-rpc.bnbchain.org",
+    "the method eth_simulateV1 does not exist/is not available",
+  ],
+  [
+    "https://opbnb-testnet-rpc.publicnode.com",
+    "the method eth_simulateV1 does not exist/is not available",
+  ],
+]);
+
+const SIMULATE_UNSUPPORTED_400: ReadonlySet<string> = new Set([
+  "https://monad-testnet.drpc.org",
+  "https://sei-testnet.drpc.org",
+  "https://apechain-curtis.drpc.org",
+]);
+
+/**
+ * The 2026-12-08 staging probe, replayed for `eth_simulateV1`: the reviewed -32601 answers, dRPC's
+ * HTTP 400 shape and Chainlink HyperEVM's 500; every other upstream call keeps the correct stub
+ * answer, which exercises the Monad, Linea and Fraxtal failovers end to end.
+ */
+export const stagingUpstreamAnswer = (call: UpstreamStubCall): Response => {
+  const parsed: unknown = call.body === "" ? {} : JSON.parse(call.body);
+  const method =
+    isObj(parsed) && typeof parsed["method"] === "string" ? parsed["method"] : undefined;
+  if (method === "eth_simulateV1") {
+    const message = SIMULATE_UNSUPPORTED_200.get(call.url);
+    if (message !== undefined) {
+      return Response.json({ jsonrpc: "2.0", id: 1, error: { code: -32601, message } });
+    }
+    if (SIMULATE_UNSUPPORTED_400.has(call.url)) {
+      return new Response(
+        '{"id":1,"jsonrpc":"2.0","error":{"message":"method is not available","code":-32601}}',
+        { status: 400, headers: { "content-type": "application/json" } },
+      );
+    }
+    if (call.url === "https://rpcs.chain.link/hyperevm/testnet") {
+      return new Response("upstream unavailable", { status: 500 });
+    }
+  }
+  return upstreamAnswer(call);
 };
