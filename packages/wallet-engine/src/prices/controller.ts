@@ -43,6 +43,7 @@ import type {
   PriceHistoryRange,
   PricesResponse,
 } from "../gateway/contract/index.ts";
+import type { NetworkController } from "../networks/controller.ts";
 import { readJson } from "../store/json.ts";
 import type { EngineStore } from "../store/port.ts";
 import { repeat, timeoutSignal } from "../timer.ts";
@@ -94,6 +95,7 @@ export type PricesControllerOptions = {
   readonly setTimer: SetTimer;
   readonly now: () => number;
   readonly logger: EngineLogger;
+  readonly networks: Pick<NetworkController, "withinGatewayBound">;
   /** Every priceable asset id the engine holds a balance of now. */
   readonly held: () => ReadonlyArray<string>;
   /** Calls `listener` whenever `held` may have changed; returns the unsubscribe. */
@@ -119,6 +121,8 @@ const emptyState = (currency: FiatCurrency): PricesState => ({
   failure: null,
   fetchedAt: null,
 });
+
+const assetNetwork = (asset: string): string => asset.split("/")[0] ?? asset;
 
 const chunks = <T>(items: ReadonlyArray<T>, size: number): ReadonlyArray<ReadonlyArray<T>> =>
   Array.from({ length: Math.ceil(items.length / size) }, (_v, i) =>
@@ -247,7 +251,10 @@ export class PricesController extends Controller<PricesState> {
       return { kind: "unavailable", reason: "unsupported" };
     }
     const { gateway } = this.options;
-    if (gateway === undefined) {
+    if (
+      gateway === undefined ||
+      !this.options.networks.withinGatewayBound(assetNetwork(request.asset))
+    ) {
       return { kind: "unavailable", reason: "no-gateway" };
     }
     const bound = timeoutSignal(FETCH_TIMEOUT_MS, this.options.setTimer);
@@ -328,9 +335,15 @@ export class PricesController extends Controller<PricesState> {
   }
 
   private refreshIfNewlyHeld(): void {
-    if (this.options.held().some((asset) => !this.asked.has(asset))) {
+    if (this.priceable().some((asset) => !this.asked.has(asset))) {
       void this.refresh();
     }
+  }
+
+  private priceable(): string[] {
+    return this.options
+      .held()
+      .filter((asset) => this.options.networks.withinGatewayBound(assetNetwork(asset)));
   }
 
   private armPoll(): void {
@@ -350,7 +363,7 @@ export class PricesController extends Controller<PricesState> {
       this.update((s) => ({ ...s, failure: "no-gateway" }));
       return;
     }
-    const assets = [...new Set(this.options.held())].sort();
+    const assets = [...new Set(this.priceable())].sort();
     if (assets.length === 0) {
       return;
     }

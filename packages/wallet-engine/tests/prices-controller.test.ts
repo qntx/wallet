@@ -183,6 +183,7 @@ function rig(
 
   const controller = new PricesController({
     gateway: session,
+    networks: { withinGatewayBound: () => true },
     fetch: fetchImpl,
     openStore: async () =>
       Promise.resolve(options.store ?? createMemoryEngineStore(options.backing)),

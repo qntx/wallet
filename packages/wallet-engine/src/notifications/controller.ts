@@ -106,7 +106,7 @@ export type NotificationsControllerOptions = {
   /** Absent → the extension cannot decrypt and shows the generic text; in-app `receive` works. */
   readonly keys: PushKeyStore | undefined;
   readonly accounts: Pick<AccountTreeController, "getState" | "store">;
-  readonly networks: Pick<NetworkController, "enabled" | "store">;
+  readonly networks: Pick<NetworkController, "enabled" | "store" | "withinGatewayBound">;
   readonly transactions: Pick<TransactionController, "store">;
   /**
    * A completed on-device confirmation re-runs the reconcile — `pushAddresses` now reports the
@@ -555,7 +555,10 @@ export class NotificationsController extends Controller<NotificationsState> {
           if (!alive()) {
             return;
           }
-          const networks = this.options.networks.enabled(family).slice(0, PUSH_NETWORKS_MAX);
+          const networks = this.options.networks
+            .enabled(family)
+            .filter((network) => this.options.networks.withinGatewayBound(network))
+            .slice(0, PUSH_NETWORKS_MAX);
           if (addresses.length > 0 && networks.length > 0) {
             desired.set(`${walletId}:${family}`, {
               addresses: [...addresses],
@@ -772,7 +775,8 @@ export class NotificationsController extends Controller<NotificationsState> {
       if (
         hash === undefined ||
         (tx.state !== "submitted" && tx.state !== "pending") ||
-        this.watched.has(id)
+        this.watched.has(id) ||
+        !this.options.networks.withinGatewayBound(tx.network)
       ) {
         continue;
       }

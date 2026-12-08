@@ -220,6 +220,7 @@ const makeEvm = (
   new AssetsController({
     ownBitcoinTxids: () => new Set(),
     networks: {
+      withinGatewayBound: () => true,
       client: () => c,
       info: () => ({
         family: "evm",
@@ -385,6 +386,7 @@ describe("AssetsController EVM list discovery", () => {
 describe("TokenLists cache", () => {
   const options = (fetch: typeof globalThis.fetch, now: () => number) => ({
     gateway: GATEWAY,
+    networks: { withinGatewayBound: () => true },
     fetch,
     setTimer: () => () => {},
     now,
@@ -606,6 +608,7 @@ const makeSolana = (
   new AssetsController({
     ownBitcoinTxids: () => new Set(),
     networks: {
+      withinGatewayBound: () => true,
       info: (n: string) => (n === SOL_NET ? { family: "solana" } : { family: "evm", chainId: 1 }),
       solanaRpc: () => solRpc(accounts, calls, extra, opts?.malformed),
     } as never,
@@ -1036,6 +1039,7 @@ describe("AssetsController solana lists, reasons and batching", () => {
     const assets = new AssetsController({
       ownBitcoinTxids: () => new Set(),
       networks: {
+        withinGatewayBound: () => true,
         info: netInfo,
         solanaRpc: () => solPositionalRpc(accounts, calls, genericMint),
       } as never,
@@ -1090,6 +1094,7 @@ describe("AssetsController solana lists, reasons and batching", () => {
 describe("TokenLists resilience", () => {
   const options = (fetch: typeof globalThis.fetch, now: () => number) => ({
     gateway: GATEWAY,
+    networks: { withinGatewayBound: () => true },
     fetch,
     setTimer: () => () => {},
     now,
@@ -1279,6 +1284,7 @@ describe("AssetsController visibility and prices", () => {
     const assets = new AssetsController({
       ownBitcoinTxids: () => new Set(),
       networks: {
+        withinGatewayBound: () => true,
         info: netInfoAll,
         solanaRpc: () => solRpc(new Map(), calls),
       } as never,

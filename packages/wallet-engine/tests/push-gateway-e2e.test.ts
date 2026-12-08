@@ -283,7 +283,11 @@ describe("push engine end to end", () => {
         ids: async () => Promise.resolve([...keys.keys()]),
       },
       accounts: { getState: accountsStore.getState, store: accountsStore },
-      networks: { enabled: (f) => (f === "evm" ? [EVM] : []), store: networksStore },
+      networks: {
+        enabled: (f) => (f === "evm" ? [EVM] : []),
+        store: networksStore,
+        withinGatewayBound: () => true,
+      },
       transactions: { store: txStore },
       signers: { store: miniStore<SignersState>({ active: null, confirmations: 0 }) },
       addresses: async () => Promise.resolve([ADDRESS]),

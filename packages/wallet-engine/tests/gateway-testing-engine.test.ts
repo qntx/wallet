@@ -19,7 +19,7 @@ import { PUSH_ID_DOMAIN } from "../src/gateway/contract/push-message.ts";
 import { createGatewayFixture } from "../src/gateway/contract/testing/index.ts";
 import type { GatewayFixtureScript } from "../src/gateway/contract/testing/index.ts";
 import { evmHistoryStream } from "../src/history/evm.ts";
-import type { NetworkControllerState } from "../src/networks/controller.ts";
+import type { NetworkController, NetworkControllerState } from "../src/networks/controller.ts";
 import { NftController } from "../src/nfts/controller.ts";
 import { NotificationsController } from "../src/notifications/controller.ts";
 import { PhishingController } from "../src/phishing/controller.ts";
@@ -169,12 +169,13 @@ describe("the gateway fixture behind a real engine", () => {
     }
   });
 
-  it("keeps non-network routes available when the bound serves no network", async () => {
+  it("keeps non-network routes available while price history is network-scoped", async () => {
     let priceHistoryCalls = 0;
     const asset = "eip155:1/slip44:60";
     const rig = engineRig({
       networks: { served: [SEPOLIA], private: [] },
       prices: () => ({ currency: "usd", prices: [], missing: [], unsupported: [] }),
+      phishingList: () => ({ kind: "snapshot", version: 1, deny: "", allow: "" }),
       priceHistory: () => {
         priceHistoryCalls += 1;
         return {
@@ -199,14 +200,10 @@ describe("the gateway fixture behind a real engine", () => {
       expect(engine.networks.enabled("evm")).toStrictEqual([]);
       await expect(
         engine.prices.history({ asset, currency: "usd", range: "1d" }),
-      ).resolves.toStrictEqual({
-        kind: "points",
-        points: [
-          { at: 1, price: "1" },
-          { at: 2, price: "2" },
-        ],
-      });
-      expect(priceHistoryCalls).toBe(1);
+      ).resolves.toStrictEqual({ kind: "unavailable", reason: "no-gateway" });
+      expect(priceHistoryCalls).toBe(0);
+      await engine.phishing.sync();
+      expect(engine.phishing.getState().version).toBe(1);
     } finally {
       await engine.destroy();
     }
@@ -283,7 +280,7 @@ describe("the gateway fixture behind a real engine", () => {
       await expect(relay.status(HASH)).resolves.toBe("pending");
 
       await expect(
-        gatewayRiskScan({ gateway, setTimer: timer })(MAINNET, {
+        gatewayRiskScan({ gateway, setTimer: timer, withinBound: () => true })(MAINNET)?.({
           kind: "evm",
           from: EVM,
           value: "0",
@@ -352,6 +349,7 @@ describe("the gateway fixture behind a real engine", () => {
 
       const prices = new PricesController({
         gateway: config,
+        networks: { withinGatewayBound: () => true },
         fetch: rig.fetch,
         openStore: rig.options.openStore,
         setTimer: timer,
@@ -382,6 +380,7 @@ describe("the gateway fixture behind a real engine", () => {
       const tokenStore = createMemoryEngineStore();
       const tokenLists = new TokenLists({
         gateway: config,
+        networks: { withinGatewayBound: () => true },
         fetch: rig.fetch,
         setTimer: timer,
         now: () => 1,
@@ -482,6 +481,7 @@ describe("the gateway fixture behind a real engine", () => {
         networks: {
           enabled: (family) => (family === "evm" ? [MAINNET] : []),
           store: networksStore,
+          withinGatewayBound: () => true,
         },
         transactions: { store: txStore },
         signers: { store: signersStore },
@@ -579,7 +579,7 @@ describe("the gateway fixture behind a real engine", () => {
         setTimer: () => () => undefined,
         now: () => 0,
         logger: { warn: () => undefined },
-        networks: engine.networks,
+        networks: engine.networks as unknown as NetworkController,
         balances: () => ({}),
         activity: () => ({ entries: [], txs: [] }),
         onActivityChange: () => () => undefined,

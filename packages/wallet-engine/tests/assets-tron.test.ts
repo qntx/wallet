@@ -153,6 +153,7 @@ const make = (
   return new AssetsController({
     ownBitcoinTxids: () => new Set(),
     networks: {
+      withinGatewayBound: () => true,
       info: (n: string) => (n === network ? { family: "tron" } : { family: "evm", chainId: 1 }),
       tronApi: () => tronApi(answers, calls),
     } as never,
@@ -497,6 +498,7 @@ describe("AssetsController tron balances", () => {
     const assets = new AssetsController({
       ownBitcoinTxids: () => new Set(),
       networks: {
+        withinGatewayBound: () => true,
         info: () => ({ family: "tron" }),
         tronApi: () => gatedApi(gate, calls),
       } as never,

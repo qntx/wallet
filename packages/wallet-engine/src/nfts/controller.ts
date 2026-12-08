@@ -121,7 +121,10 @@ export type NftControllerOptions = {
   readonly setTimer: SetTimer;
   readonly now: () => number;
   readonly logger: EngineLogger;
-  readonly networks: Pick<NetworkController, "info" | "client" | "solanaRpc">;
+  readonly networks: Pick<
+    NetworkController,
+    "info" | "client" | "solanaRpc" | "withinGatewayBound"
+  >;
   readonly balances: () => Readonly<Record<string, AccountBalances>>;
   readonly activity: () => {
     readonly entries: ReadonlyArray<HistoryEntry>;
@@ -371,6 +374,7 @@ export class NftController extends Controller<NftState> {
     }
     const address = this.address(network, contract);
     const answer = await this.request(
+      network,
       nftItemPath(network),
       tokenId === undefined ? { contract: address } : { contract: address, tokenId },
     );
@@ -404,7 +408,7 @@ export class NftController extends Controller<NftState> {
   /** The collection's gateway descriptor, sanitised. */
   async collection(network: string, id: string): Promise<NftResult<NftCollectionView>> {
     const address = this.address(network, id);
-    const answer = await this.request(nftCollectionPath(network), { collection: address });
+    const answer = await this.request(network, nftCollectionPath(network), { collection: address });
     if (!answer.ok) {
       return answer;
     }
@@ -422,7 +426,7 @@ export class NftController extends Controller<NftState> {
   /** Marketplace floor quotes for a collection — schema only, no fit rule exists for floors. */
   async floor(network: string, id: string): Promise<NftResult<ReadonlyArray<NftFloorView>>> {
     const address = this.address(network, id);
-    const answer = await this.request(nftFloorPath(network), { collection: address });
+    const answer = await this.request(network, nftFloorPath(network), { collection: address });
     if (!answer.ok) {
       return answer;
     }
@@ -497,9 +501,13 @@ export class NftController extends Controller<NftState> {
     throw new TypeError(`network ${network} has no NFT inventory`);
   }
 
-  private async request(path: string, body: Record<string, string>): Promise<NftResult<unknown>> {
+  private async request(
+    network: string,
+    path: string,
+    body: Record<string, string>,
+  ): Promise<NftResult<unknown>> {
     const { gateway } = this.options;
-    if (gateway === undefined) {
+    if (gateway === undefined || !this.options.networks.withinGatewayBound(network)) {
       return { ok: false, failure: "no-gateway" };
     }
     const bound = timeoutSignal(FETCH_TIMEOUT_MS, this.options.setTimer);
@@ -553,6 +561,7 @@ export class NftController extends Controller<NftState> {
     cursor: string | undefined,
   ): Promise<NftResult<NftPage>> {
     const answer = await this.request(
+      network,
       nftItemsPath(network),
       cursor === undefined ? { owner } : { owner, cursor },
     );

@@ -133,6 +133,7 @@ function rig(
         }
         return { family: f } as never;
       },
+      withinGatewayBound: () => true,
       client: () => (options.evmClient ?? "evm-client") as never,
       solanaRpc: () => ({
         call: async () => {

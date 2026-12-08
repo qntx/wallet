@@ -142,9 +142,10 @@ export type EngineOptions = {
   readonly gateway?: {
     readonly url: string;
     /**
-     * CAIP-2 networks the gateway may serve. Absent → every network the gateway reports; present →
-     * the gateway is used only for these. A listed network the gateway does not serve is simply not
-     * served; `[]` means it serves no network (non-network routes keep working).
+     * CAIP-2 networks the gateway may be asked about. Absent → every network the gateway reports;
+     * present → the gateway is used only for these: no request naming another network is sent to
+     * it, and features on another network behave as without a gateway. `[]` means no network
+     * (routes that name none keep working).
      */
     readonly networks?: ReadonlyArray<string>;
     /**
@@ -645,6 +646,7 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
 
   const prices = new PricesController({
     gateway,
+    networks,
     fetch: options.fetch,
     openStore: sessionStore,
     setTimer,
@@ -880,6 +882,7 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
           riskScan: gatewayRiskScan({
             gateway: { url: gateway.url, fetch: gatewayFetch(options.fetch, gateway) },
             setTimer,
+            withinBound: (network) => networks.withinGatewayBound(network),
           }),
         }
       : {}),
@@ -1497,7 +1500,11 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
         fetchBridgeQuote(
           {
             fetch: options.fetch,
-            gateway,
+            gateway:
+              networks.withinGatewayBound(params.network) &&
+              networks.withinGatewayBound(params.destinationNetwork)
+                ? gateway
+                : undefined,
             address: evmAddressOf,
             now: options.now,
           },
@@ -1517,7 +1524,7 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
           ? fetchJupiterQuote(
               {
                 fetch: options.fetch,
-                gateway,
+                gateway: networks.withinGatewayBound(params.network) ? gateway : undefined,
                 address: solanaAddressOf,
                 now: options.now,
                 solanaRpc: networks.solanaRpc(params.network),
@@ -1528,7 +1535,7 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
           : fetchSwapQuote(
               {
                 fetch: options.fetch,
-                gateway,
+                gateway: networks.withinGatewayBound(params.network) ? gateway : undefined,
                 address: evmAddressOf,
                 now: options.now,
                 zeroxFee,
@@ -1560,7 +1567,7 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
         const [position, apr] = await Promise.all([
           lidoPosition(networks.client("eip155:1"), await evmAddressOf(account, "eip155:1")),
           fetchLidoYield({
-            gateway,
+            gateway: networks.withinGatewayBound("eip155:1") ? gateway : undefined,
             fetch: options.fetch,
             setTimer,
             now: options.now,
