@@ -138,7 +138,7 @@
     "@keystonehq/bc-ur-registry-tron": "0.5.0",
     "@noble/curves": "2.0.1",
     "@playwright/test": "1.65.1",
-    "@qntx/nostr": "0.19.1",
+    "@qntx/nostr": "0.19.2",
     "@qntx/spark": "0.5.2",
     "@qntx/spark-wasm": "0.5.2",
     "@qntx/ur": "4.2.0",
@@ -166,7 +166,7 @@
     "tronweb": "6.5.2"
   },
   "peerDependencies": {
-    "@qntx/nostr": "~0.19.1",
+    "@qntx/nostr": "~0.19.2",
     "@qntx/spark": "~0.5.2",
     "@qntx/wallet": "0.17.0",
     "@qntx/wallet-chains": "0.17.0",

@@ -81,7 +81,7 @@
     "@arethetypeswrong/cli": "0.18.5",
     "@noble/hashes": "2.4.0",
     "@playwright/test": "1.65.1",
-    "@qntx/nostr": "0.19.1",
+    "@qntx/nostr": "0.19.2",
     "@qntx/spark": "0.5.2",
     "@qntx/spark-wasm": "0.5.2",
     "@qntx/tsconfig": "1.0.1",

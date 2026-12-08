@@ -53,8 +53,14 @@ is alive — it parks its _account_ (Alchemy throttles per account, across netwo
 `min(Retry-After, 30)` seconds, 5 s when the header is missing, and every provider of that account
 is skipped without a call until the cool-down expires. Any other failed answer — a 401/403
 refusal, another 4xx, a malformed body, an upstream JSON-RPC error on history — moves on to the
-next provider without counting. A JSON-RPC error object on the RPC route is a valid answer and is
-returned as-is. An upstream 400, 413 or 422 on a JSON-RPC route, and an answer over the route's
+next provider without counting. A single non-broadcast JSON-RPC call answered -32601 — or dRPC's
+HTTP 400 carrying a JSON-RPC -32601 body — is a decline: it fails over, charged like any call but
+never counted as a breaker outage, and is remembered per (network, provider, method) for 10 minutes
+in isolate memory (at most 256 entries), so the provider is not asked again. When no provider
+serves, the last -32601 is answered 200 as-is; a remembered one is re-sent with the request's id.
+Any other JSON-RPC error object on the RPC route is a valid answer and is returned as-is. Batches
+and broadcasts are unchanged — a -32601 inside them is returned as-is. An upstream 400, 413 or 422
+on a JSON-RPC route (apart from the single-call 400 decline above), and an answer over the route's
 response cap, were provoked by the request itself: they are answered 400 `invalid-request` without
 failover. Request schemas refuse up front what an upstream would reject (a history cursor above
 int64, a quote amount wider than the chain's amount type). `tests/breaker.test.ts` enumerates every
@@ -366,8 +372,8 @@ Operations:
 
 All log lines are JSON. Besides the per-request line, the forwarder logs
 `{"event":"upstream-failure","provider","upstream","reason"}` per failed attempt (reason:
-`status-<n>`, `cooling-down`, `budget`, `probe`, `malformed`, `rpc-error`, `auth`, `timeout`,
-`breaker-open`, `rejected`, `too-large`, `transport`, `error`),
+`status-<n>`, `cooling-down`, `budget`, `probe`, `malformed`, `rpc-error`, `unsupported`, `auth`,
+`timeout`, `breaker-open`, `rejected`, `too-large`, `transport`, `error`),
 `{"event":"upstream-throttled","account","retryAfter"}` once when a 429 parks an account,
 `{"event":"breaker","provider","upstream","state"}` on every open/half-open/closed transition, and
 `{"event":"all-providers-failed","providers":[…]}` once when every provider of a route is down —
@@ -417,6 +423,8 @@ After changing `wrangler.jsonc`, regenerate the committed runtime types:
 
 Staging serves testnets only (every built-in EVM testnet, Solana devnet, Bitcoin signet and
 testnet4, and TRON Nile through TronGrid Nile and NileEx) through keyless public endpoints — two per network, listed in `src/config/networks.ts`, at `https://wallet-gateway-staging.qntx.org`.
+Networks where no configured provider serves `eth_simulateV1` carry `simulateV1: false` there, and
+the post-deploy smoke requires the provider's -32601 on those networks and a result everywhere else.
 
 ```bash
 bunx wrangler login                     # once; the one account (env.staging.account_id)

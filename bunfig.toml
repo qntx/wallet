@@ -4,6 +4,6 @@
 # A coordinated first-party release that must land sooner is listed as `name@version` in
 # minimumReleaseAgeExcludes, with the reason in the PR, and removed once it is a week old.
 minimumReleaseAge = 604800
-# @qntx/nostr and @qntx/nostr-native 0.19.1 (published 2026-12-07): the security-audit release
-# line with its load fix, adopted in the same week. Remove these entries on 2026-12-14.
-minimumReleaseAgeExcludes = ["@qntx/nostr@0.19.1", "@qntx/nostr-native@0.19.1"]
+# @qntx/nostr and @qntx/nostr-native 0.19.2 (published 2026-12-08): the security patch
+# release, adopted in the same week. Remove these entries on 2026-12-15.
+minimumReleaseAgeExcludes = ["@qntx/nostr@0.19.2", "@qntx/nostr-native@0.19.2"]

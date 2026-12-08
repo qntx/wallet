@@ -111,6 +111,12 @@ export type ResolvedProvider = Omit<UpstreamProvider, "auth"> & {
 export type GatewayNetwork = {
   readonly id: string;
   readonly providers: ReadonlyArray<UpstreamProvider>;
+  /**
+   * `false` is a reviewed, probed fact that no configured provider serves `eth_simulateV1`; absent
+   * means supported. Only the post-deploy smoke reads it: it requires a result where supported and
+   * the provider's -32601 where declared unsupported, so the declaration cannot go stale silently.
+   */
+  readonly simulateV1?: false;
 };
 
 /** The verdict of one account-budget draw: granted, or refused with a wait hint. */
