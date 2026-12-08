@@ -228,6 +228,7 @@ const make = (options: {
       },
       independentTronApi: () => ({ kind: "unavailable" as const }),
       gatewayFirst: () => true,
+      withinGatewayBound: () => true,
     },
     transactions: txs as never,
     gateway:

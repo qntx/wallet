@@ -34,6 +34,9 @@
       "@qntx/wallet-engine/gateway/contract": [
         "../../packages/wallet-engine/src/gateway/contract/index.ts"
       ],
+      "@qntx/wallet-engine/gateway/testing": [
+        "../../packages/wallet-engine/src/gateway/contract/testing/index.ts"
+      ],
       "@qntx/wallet-worker/browser": ["../../packages/wallet-worker/src/browser/index.ts"],
       "@qntx/wallet-worker/electron": ["../../packages/wallet-worker/src/electron/index.ts"],
       "@qntx/wallet-worker/electron/main": ["../../packages/wallet-worker/src/electron/main.ts"],

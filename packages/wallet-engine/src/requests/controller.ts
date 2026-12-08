@@ -70,7 +70,7 @@ import { newRequestId } from "../transactions/route.ts";
 import { collectChecks, feeReachesAmount } from "./checks.ts";
 import type { RequestCheckCode } from "./checks.ts";
 import { addServiceRisk, scanRisk } from "./risk-scan.ts";
-import type { RiskScanOutcome, RiskScanSubject } from "./risk-scan.ts";
+import type { RiskScanOutcome, RiskScanner, RiskScanSubject } from "./risk-scan.ts";
 import {
   assessApprovals,
   assessBitcoinPsbts,
@@ -648,10 +648,10 @@ export type RequestControllerOptions = {
    */
   readonly blindSigning: () => boolean;
   /**
-   * The optional transaction risk scan — a scan never throws and never gates: its outcome only adds
-   * findings. Absent, no request is scanned.
+   * The scanner for `network`, or `undefined` when that network is not scanned; absent, no request
+   * is scanned. A scan never throws and never gates: its outcome only adds findings.
    */
-  readonly riskScan?: (network: string, subject: RiskScanSubject) => Promise<RiskScanOutcome>;
+  readonly riskScan?: (network: string) => RiskScanner | undefined;
   /** Simulates one `solana-sign` transaction for display; failures are the caller's `unavailable`. */
   readonly simulateSolana: (
     account: SolanaAccount,
@@ -1366,14 +1366,15 @@ export class RequestController extends Controller<RequestControllerState> {
    * subject. It never throws and never gates — its outcome only adds findings.
    */
   private async scan(built: Built): Promise<RiskScanOutcome | undefined> {
-    if (this.options.riskScan === undefined || built.scan === undefined) {
+    const scanner = built.scan === undefined ? undefined : this.options.riskScan?.(built.network);
+    if (scanner === undefined || built.scan === undefined) {
       return undefined;
     }
     if (built.scan === "unsupported") {
       return { status: "unchecked", reason: "unsupported" };
     }
     try {
-      return await this.options.riskScan(built.network, built.scan);
+      return await scanner(built.scan);
     } catch {
       /* The scan option is contractually total, but the add-only invariant cannot depend on one
          injected implementation never throwing. */

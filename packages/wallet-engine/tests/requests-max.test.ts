@@ -65,7 +65,9 @@ const tracked = (id: string): TrackedTransaction => ({
  * is mutable so a test moves it between prepare and approve. `events` records the order of releases
  * and builds.
  */
-function rig(riskScan?: (network: string, subject: RiskScanSubject) => Promise<RiskScanOutcome>) {
+function rig(
+  riskScan?: (network: string) => (subject: RiskScanSubject) => Promise<RiskScanOutcome>,
+) {
   let balance = 10_000n;
   const events: string[] = [];
   const signedAmounts: bigint[] = [];
@@ -200,7 +202,7 @@ describe("max refresh at approval", () => {
 
   it("a moved maximum rescans the rebuilt transaction and replaces the verdict", async () => {
     const scanned: string[] = [];
-    const f = rig(async (_network, subject) => {
+    const f = rig(() => async (subject) => {
       scanned.push(subject.kind === "evm" ? subject.value : "");
       await Promise.resolve();
       return scanned.length === 1

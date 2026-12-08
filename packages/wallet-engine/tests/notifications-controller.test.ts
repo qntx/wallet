@@ -223,6 +223,7 @@ const harness = (options: Options = {}) => {
     networks: {
       enabled: (family: string) => enabledMap[family] ?? [],
       store: networksStore,
+      withinGatewayBound: () => true,
     },
     transactions: { store: txStore },
     signers: { store: signersStore },

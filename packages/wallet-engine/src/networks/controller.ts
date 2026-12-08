@@ -398,6 +398,15 @@ export class NetworkController extends Controller<NetworkControllerState> {
       : { status: "served", networks: served.networks, privateNetworks: served.private };
   }
 
+  /**
+   * True unless a gateway bound is configured and leaves `network` out — whether the gateway may be
+   * asked about it at all, not whether it serves it.
+   */
+  withinGatewayBound(network: string): boolean {
+    const bound = this.options.gatewayNetworks;
+    return bound === undefined || bound.has(network);
+  }
+
   /** Reads the gateway's served networks; any failure leaves the gateway unused until next unlock. */
   private async loadGatewayNetworks(): Promise<void> {
     if (this.gatewayBase === undefined) {
@@ -414,9 +423,8 @@ export class NetworkController extends Controller<NetworkControllerState> {
       probe.cancel();
     }
     if (outcome.status === "served") {
-      const bound = this.options.gatewayNetworks;
       const within = (ids: ReadonlyArray<string>): ReadonlyArray<string> =>
-        bound === undefined ? ids : ids.filter((id) => bound.has(id));
+        ids.filter((id) => this.withinGatewayBound(id));
       this.gatewayServed = new Set(within(outcome.networks));
       this.gatewayPrivate = new Set(within(outcome.privateNetworks));
       const networks = [...this.gatewayServed].sort();

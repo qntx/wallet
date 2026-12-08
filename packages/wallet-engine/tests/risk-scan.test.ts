@@ -20,7 +20,7 @@ const realTimer = (ms: number, fn: () => unknown) => {
 
 const scanWith = (answer: (input: unknown) => Promise<Response> | Response) => {
   const calls: unknown[] = [];
-  const scan = gatewayRiskScan({
+  const scanner = gatewayRiskScan({
     gateway: {
       url: "https://gateway.test/edge/",
       fetch: async (input) => {
@@ -29,7 +29,18 @@ const scanWith = (answer: (input: unknown) => Promise<Response> | Response) => {
       },
     },
     setTimer: realTimer,
+    withinBound: () => true,
   });
+  const scan = async (
+    network: string,
+    input: Parameters<NonNullable<ReturnType<typeof scanner>>>[0],
+  ) => {
+    const selected = scanner(network);
+    if (selected === undefined) {
+      throw new Error("test scanner missing");
+    }
+    return selected(input);
+  };
   return { scan, calls };
 };
 
@@ -185,8 +196,9 @@ describe("gatewayRiskScan", () => {
         fetch: () => new Promise<Response>(() => {}),
       },
       setTimer: fastTimer,
+      withinBound: () => true,
     });
-    await expect(slow("eip155:1", subject)).resolves.toStrictEqual({
+    await expect(slow("eip155:1")?.(subject)).resolves.toStrictEqual({
       status: "unchecked",
       reason: "timeout",
     });

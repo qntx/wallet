@@ -11,9 +11,12 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ### Added
 
-- `EngineOptions.gateway.networks` bounds the networks a gateway may serve; `engine.networks` state
-  exposes the gateway probe as `GatewayStatus`; `@qntx/wallet-engine/gateway/testing` adds a
-  scriptable in-memory gateway fixture for contract-level tests (#598).
+- `EngineOptions.gateway.networks` bounds the networks the gateway is asked about — outside it no
+  request names the network and every feature (RPC/Esplora/TRON, history, NFTs, approvals, risk scan,
+  token lists, prices, swap and bridge quotes, Lido APR, push) behaves as with no gateway;
+  `engine.networks` state exposes the gateway probe as `GatewayStatus`;
+  `@qntx/wallet-engine/gateway/testing` adds a scriptable in-memory gateway fixture for
+  contract-level tests (#598).
 
 - `engine.requests.quoteMaxSend` resolves a `send` with `amount: "max"` without creating a
   request — read-only, nothing reserved, persisted or signed — returning a `MaxSendQuote` with

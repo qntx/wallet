@@ -164,6 +164,7 @@ export class AssetsController extends Controller<AssetsControllerState> {
     this.options = options;
     this.lists = new TokenLists({
       gateway: options.gateway,
+      networks: options.networks,
       fetch: options.fetch,
       setTimer: options.setTimer,
       now: options.now,
@@ -313,7 +314,7 @@ export class AssetsController extends Controller<AssetsControllerState> {
     // call — then every built-in is read as today. An answered indexer, even an empty one,
     // filters the `balanceOf` fan-out to the contracts it lists as held.
     const discovered =
-      this.options.gateway === undefined
+      this.options.gateway === undefined || !this.options.networks.withinGatewayBound(network)
         ? undefined
         : await tronDiscoveredTokens(api, owner).catch(() => undefined);
     const held = discovered ?? new Map<string, bigint>();

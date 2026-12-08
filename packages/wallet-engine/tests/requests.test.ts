@@ -775,6 +775,7 @@ describe("transaction risk scan", () => {
         },
       },
       setTimer: realSetTimer,
+      withinBound: () => true,
     });
     const f = fake({ scan: evmSubject, riskScan: scan });
     await f.controller.init();
@@ -806,6 +807,7 @@ describe("transaction risk scan", () => {
         },
       },
       setTimer: realSetTimer,
+      withinBound: () => true,
     });
     const f = fake({ scan: evmSubject, riskScan: scan });
     await f.controller.init();
@@ -829,6 +831,7 @@ describe("transaction risk scan", () => {
         },
       },
       setTimer: realSetTimer,
+      withinBound: () => true,
     });
     const f = fake({ scan: evmSubject, riskScan: scan });
     await f.controller.init();
@@ -841,7 +844,7 @@ describe("transaction risk scan", () => {
   it("the real EVM build scans exactly from, to, value and data", async () => {
     const seen: Array<{ network: string; subject: unknown }> = [];
     const w = evmWorld({
-      riskScan: async (network, subject) => {
+      riskScan: (network) => async (subject) => {
         seen.push({ network, subject });
         await Promise.resolve();
         return { status: "checked" as const, provider: "test", findings: [] };
@@ -868,7 +871,7 @@ describe("transaction risk scan", () => {
   it("typed data and messages never reach the scan", async () => {
     const seen: unknown[] = [];
     const w = evmWorld({
-      riskScan: async (_network, subject) => {
+      riskScan: () => async (subject) => {
         seen.push(subject);
         await Promise.resolve();
         return { status: "checked" as const, provider: "test", findings: [] };
@@ -905,7 +908,7 @@ describe("transaction risk scan", () => {
 
   it("a single Solana transaction scans its fee payer and zero-signature wire; a batch is unsupported", async () => {
     const seen: Array<{ network: string; subject: unknown }> = [];
-    const riskScan = async (network: string, subject: RiskScanSubject) => {
+    const riskScan = (network: string) => async (subject: RiskScanSubject) => {
       seen.push({ network, subject });
       await Promise.resolve();
       return { status: "checked" as const, provider: "test", findings: [] };

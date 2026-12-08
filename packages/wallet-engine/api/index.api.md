@@ -411,7 +411,7 @@ export class ApprovalsController extends Controller<ApprovalsState> {
 
 // @public (undocumented)
 export type ApprovalsControllerOptions = {
-    readonly networks: Pick<NetworkController, "client" | "independentClient" | "solanaRpc" | "independentSolanaRpc" | "tronApi" | "independentTronApi" | "gatewayFirst">;
+    readonly networks: Pick<NetworkController, "client" | "independentClient" | "solanaRpc" | "independentSolanaRpc" | "tronApi" | "independentTronApi" | "gatewayFirst" | "withinGatewayBound">;
     readonly transactions: Pick<TransactionController, "getState" | "store">;
     readonly gateway: GatewayConfig | undefined;
     readonly fetch: typeof globalThis.fetch;
@@ -1464,7 +1464,8 @@ export function gatewayRiskScan(input: {
         readonly fetch: typeof globalThis.fetch;
     };
     readonly setTimer: SetTimer;
-}): (network: string, subject: RiskScanSubject) => Promise<RiskScanOutcome>;
+    readonly withinBound: (network: string) => boolean;
+}): (network: string) => RiskScanner | undefined;
 
 // @public
 export type GatewayScope = "evm" | "solana" | "bitcoin" | "tron" | "service";
@@ -1860,6 +1861,7 @@ export class NetworkController extends Controller<NetworkControllerState> {
     setEnabled(network: string, enabled: boolean): Promise<void>;
     solanaRpc(network: string): SolanaRpc;
     tronApi(network: string): TronApi;
+    withinGatewayBound(network: string): boolean;
 }
 
 // @public (undocumented)
@@ -1933,7 +1935,7 @@ export type NftControllerOptions = {
     readonly setTimer: SetTimer;
     readonly now: () => number;
     readonly logger: EngineLogger;
-    readonly networks: Pick<NetworkController, "info" | "client" | "solanaRpc">;
+    readonly networks: Pick<NetworkController, "info" | "client" | "solanaRpc" | "withinGatewayBound">;
     readonly balances: () => Readonly<Record<string, AccountBalances>>;
     readonly activity: () => {
         readonly entries: ReadonlyArray<HistoryEntry>;
@@ -2182,7 +2184,7 @@ export type NotificationsControllerOptions = {
     readonly logger: EngineLogger;
     readonly keys: PushKeyStore | undefined;
     readonly accounts: Pick<AccountTreeController, "getState" | "store">;
-    readonly networks: Pick<NetworkController, "enabled" | "store">;
+    readonly networks: Pick<NetworkController, "enabled" | "store" | "withinGatewayBound">;
     readonly transactions: Pick<TransactionController, "store">;
     readonly signers: Pick<SignersController, "store">;
     readonly addresses: (walletId: string, family: PushFamily) => Promise<ReadonlyArray<string>>;
@@ -2716,6 +2718,7 @@ export type PricesControllerOptions = {
     readonly setTimer: SetTimer;
     readonly now: () => number;
     readonly logger: EngineLogger;
+    readonly networks: Pick<NetworkController, "withinGatewayBound">;
     readonly held: () => ReadonlyArray<string>;
     readonly onHeldChange: (listener: () => void) => () => void;
 };
@@ -2888,7 +2891,7 @@ type RequestControllerOptions = {
         readonly add: (network: string, address: string) => Promise<void>;
     };
     readonly blindSigning: () => boolean;
-    readonly riskScan?: (network: string, subject: RiskScanSubject) => Promise<RiskScanOutcome>;
+    readonly riskScan?: (network: string) => RiskScanner | undefined;
     readonly simulateSolana: (account: SolanaAccount, network: string, message: Uint8Array) => Promise<SimulationOutcome>;
     readonly solanaSign: (account: {
         readonly walletId: string;
@@ -2966,6 +2969,9 @@ const riskScanCode: z$1.ZodMiniEnum<{
     malicious: "malicious";
     suspicious: "suspicious";
 }>;
+
+// @public (undocumented)
+type RiskScanner = (subject: RiskScanSubject) => Promise<RiskScanOutcome>;
 
 // @public
 export type RiskScanOutcome = {

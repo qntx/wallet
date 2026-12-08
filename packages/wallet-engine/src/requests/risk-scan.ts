@@ -4,6 +4,8 @@ import type { RiskFinding } from "./risk.ts";
 /** What a scan sends the service — exactly the contract's request. */
 export type RiskScanSubject = RiskScanRequest;
 
+export type RiskScanner = (subject: RiskScanSubject) => Promise<RiskScanOutcome>;
+
 /**
  * The scan's verdict. `checked` carries the provider's normalized findings; `unchecked` says why no
  * verdict exists — never an error, never a fabricated clean answer.

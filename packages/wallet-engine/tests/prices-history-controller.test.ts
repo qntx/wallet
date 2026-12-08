@@ -26,6 +26,7 @@ const rig = (answer: (init?: RequestInit) => Promise<Response> | Response, gatew
   };
   const c = new PricesController({
     gateway: gateway ? { url: GW, clientIds: { ...ids } } : undefined,
+    networks: { withinGatewayBound: () => true },
     fetch: fetchImpl,
     openStore: async () => Promise.resolve(createMemoryEngineStore()),
     setTimer: (ms, fn) => {

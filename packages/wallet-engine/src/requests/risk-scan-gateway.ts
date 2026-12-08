@@ -7,7 +7,7 @@ import {
   riskScanResponse,
 } from "../gateway/contract/risk-scan.ts";
 import type { SetTimer } from "../timer.ts";
-import type { RiskScanOutcome, RiskScanSubject } from "./risk-scan.ts";
+import type { RiskScanOutcome, RiskScanSubject, RiskScanner } from "./risk-scan.ts";
 
 export const RISK_SCAN_TIMEOUT_MS = 5000;
 /** The scan answer is small — a hostile gateway answering more is malformed, not big. */
@@ -29,16 +29,19 @@ const unsupportedError = async (res: Response): Promise<boolean> => {
  * outcome. Never throws — a transport failure, a non-200, an oversized or malformed body and a
  * timeout are `unchecked` reasons, because a scan that cannot be read is no scan at all. The race
  * is what enforces the prompt-delay bound: even an injected `fetch` that ignores `AbortSignal`
- * cannot hold the pipeline past {@link RISK_SCAN_TIMEOUT_MS}.
+ * cannot hold the pipeline past {@link RISK_SCAN_TIMEOUT_MS}. A network outside `withinBound` has
+ * no scanner, so its requests are not scanned, as without a gateway.
  */
 export function gatewayRiskScan({
   gateway,
   setTimer,
+  withinBound,
 }: {
   readonly gateway: { readonly url: string; readonly fetch: typeof globalThis.fetch };
   readonly setTimer: SetTimer;
-}): (network: string, subject: RiskScanSubject) => Promise<RiskScanOutcome> {
-  return async (network, subject) => {
+  readonly withinBound: (network: string) => boolean;
+}): (network: string) => RiskScanner | undefined {
+  const scan = async (network: string, subject: RiskScanSubject): Promise<RiskScanOutcome> => {
     const controller = new AbortController();
     let cancel: (() => void) | undefined;
     const expired = new Promise<"timeout">((resolve) => {
@@ -108,4 +111,6 @@ export function gatewayRiskScan({
       cancel?.();
     }
   };
+  return (network) =>
+    withinBound(network) ? async (subject) => scan(network, subject) : undefined;
 }

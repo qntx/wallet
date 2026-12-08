@@ -1131,6 +1131,7 @@ class NetworkController extends Controller<NetworkControllerState> {
     setEnabled(network: string, enabled: boolean): Promise<void>;
     solanaRpc(network: string): SolanaRpc;
     tronApi(network: string): TronApi;
+    withinGatewayBound(network: string): boolean;
 }
 
 // @public (undocumented)
@@ -1525,7 +1526,7 @@ type RequestControllerOptions = {
         readonly add: (network: string, address: string) => Promise<void>;
     };
     readonly blindSigning: () => boolean;
-    readonly riskScan?: (network: string, subject: RiskScanSubject) => Promise<RiskScanOutcome>;
+    readonly riskScan?: (network: string) => RiskScanner | undefined;
     readonly simulateSolana: (account: SolanaAccount, network: string, message: Uint8Array) => Promise<SimulationOutcome>;
     readonly solanaSign: (account: {
         readonly walletId: string;
@@ -1577,6 +1578,9 @@ const riskScanCode: z$1.ZodMiniEnum<{
     malicious: "malicious";
     suspicious: "suspicious";
 }>;
+
+// @public (undocumented)
+type RiskScanner = (subject: RiskScanSubject) => Promise<RiskScanOutcome>;
 
 // @public
 type RiskScanOutcome = {

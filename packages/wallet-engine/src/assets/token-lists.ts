@@ -20,6 +20,7 @@ import {
   tokenListResponse,
 } from "../gateway/contract/index.ts";
 import type { TokenListEntry } from "../gateway/contract/index.ts";
+import type { NetworkController } from "../networks/controller.ts";
 import { readJson } from "../store/json.ts";
 import type { EngineCollection, EngineStore } from "../store/port.ts";
 import { timeoutSignal } from "../timer.ts";
@@ -52,6 +53,7 @@ const byAddress = (tokens: ReadonlyArray<TokenListEntry>): ReadonlyMap<string, T
 
 type Options = {
   readonly gateway: GatewayConfig | undefined;
+  readonly networks: Pick<NetworkController, "withinGatewayBound">;
   readonly fetch: typeof globalThis.fetch;
   readonly setTimer: (ms: number, fn: () => void) => () => void;
   readonly now: () => number;
@@ -106,7 +108,7 @@ export class TokenLists {
    * single-flight, and a failed try backs off for {@link RETRY_MS}. No gateway → empty.
    */
   async entries(network: string): Promise<ReadonlyMap<string, TokenListEntry>> {
-    if (this.options.gateway === undefined) {
+    if (this.options.gateway === undefined || !this.options.networks.withinGatewayBound(network)) {
       return new Map();
     }
     const stored = this.lists.get(network);

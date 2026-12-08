@@ -71,6 +71,7 @@ export type ApprovalsControllerOptions = {
     | "tronApi"
     | "independentTronApi"
     | "gatewayFirst"
+    | "withinGatewayBound"
   >;
   readonly transactions: Pick<TransactionController, "getState" | "store">;
   readonly gateway: GatewayConfig | undefined;
@@ -559,7 +560,7 @@ export class ApprovalsController extends Controller<ApprovalsState> {
       let gatewayClaims: ReadonlyArray<{ candidate: Candidate; seen?: bigint }> = [];
       if (info.family === "evm") {
         const gateway =
-          this.options.gateway === undefined
+          this.options.gateway === undefined || !this.options.networks.withinGatewayBound(network)
             ? { status: "unavailable" as const, candidates: [] }
             : await evmGatewayCandidates(
                 {
