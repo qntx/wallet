@@ -84,7 +84,12 @@ describe("gatewayFor", () => {
     const options = gatewayFor(staging());
     expect(options.networks).toBe(STAGING_NETWORKS);
     expect(options.auth).toStrictEqual({});
-    expect(options.corsOrigins).toStrictEqual(["http://localhost:5173", "http://localhost:8081"]);
+    expect(options.corsOrigins).toStrictEqual([
+      "http://localhost:5173",
+      "http://localhost:4173",
+      "http://localhost:8081",
+      "https://staging.meowl.xyz",
+    ]);
     expect(options.jupiter).toBeUndefined();
     expect(options.prices.coingecko).toBeUndefined();
     expect(gatewayFor(staging({ COINGECKO_API_KEY: "cg2" })).prices.coingecko).toStrictEqual({

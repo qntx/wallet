@@ -62,6 +62,11 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   `RCTStatusBarAppearance` from react-native 0.88.0 and died in dyld at launch). It launches the
   smoke on an Android emulator when given `--android-device`, and `native-consumer.yml` runs it
   weekly against main, reporting into the issue "Native consumer acceptance fails". (#590)
+- Gateway: staging answers Meowl's fixed development and test browser origins —
+  `http://localhost:5173` (Vite dev), `http://localhost:4173` (Vite preview / Playwright),
+  `http://localhost:8081` (Expo/Metro) and `https://staging.meowl.xyz` (the staging site). Per-PR
+  preview hostnames are not listed (they would need a wildcard), so web previews run without a
+  gateway. Production still serves exactly `https://meowl.xyz`. (#599)
 
 ### Fixed
 
@@ -73,6 +78,13 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   `react-native-nitro-modules` 0.37.2. `check:pkg` now fails a package whose
   `react-native-nitro-modules` peer floor is below the `nitrogen` version that generated its
   output. (MIGRATION §75, #590)
+
+### Fixed
+
+- Dependencies: the development-tooling `minimatch` overrides move to 11.0.10 in `bun.lock` and
+  `apps/harness/bun.lock` (GHSA-3924-r96c-gp9w), so the audit no longer accepts the advisory.
+  minimatch is reached only through api-extractor, madge, nitrogen and Expo build tooling; no
+  published package depends on it.
 
 ### Security
 

@@ -26,22 +26,11 @@ const AUDITS: ReadonlyArray<{ readonly dir: string; readonly ignore: ReadonlyArr
       // (secp256k1, scripts/vectors/qr.ts). Neither is bundled. Remove when a fix ships or both
       // oracles drop elliptic.
       "GHSA-848j-6mx2-7j84",
-      // GHSA-3924-r96c-gp9w (minimatch 11.0.6–11.0.9, low: a prototype key skews the shared matcher
-      // cache weighting; published and accepted 2026-12-05; the fixed 11.0.10 is inside the
-      // bunfig.toml cooldown until 2026-12-07): reached only through development tooling
-      // (@microsoft/api-extractor, madge, nitrogen > ts-morph) matching this repository's own
-      // paths. Remove on or after 2026-12-07 by moving the minimatch override to 11.0.10.
-      "GHSA-3924-r96c-gp9w",
     ],
   },
   {
     dir: "apps/harness",
     ignore: [
-      // GHSA-3924-r96c-gp9w (minimatch 11.0.6–11.0.9, low; published and accepted 2026-12-05; the
-      // fixed 11.0.10 is inside the cooldown until 2026-12-07): reached through expo >
-      // @expo/fingerprint and nitrogen > ts-morph, build tooling on a developer machine. Remove on
-      // or after 2026-12-07 together with the root entry.
-      "GHSA-3924-r96c-gp9w",
       // GHSA-mrhx-c7xc-m3w5 (zod 3.25.76; accepted 2026-12-03): reached only through expo >
       // @expo/cli, which declares zod ^3.25.76; the only fixed releases are zod >= 4.6.6, a new
       // major with a changed API, so an override would change @expo/cli's validation behaviour;
