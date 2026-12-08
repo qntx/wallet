@@ -33,6 +33,11 @@
       "import": "./dist/gateway-contract.mjs",
       "default": "./dist/gateway-contract.mjs"
     },
+    "./gateway/testing": {
+      "types": "./dist/gateway-testing.d.mts",
+      "import": "./dist/gateway-testing.mjs",
+      "default": "./dist/gateway-testing.mjs"
+    },
     "./idb": {
       "types": "./dist/idb.d.mts",
       "import": "./dist/idb.mjs",

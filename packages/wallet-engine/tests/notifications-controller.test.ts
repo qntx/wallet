@@ -124,6 +124,7 @@ const harness = (options: Options = {}) => {
   const networksStore = createStore<NetworkControllerState>(() => ({
     customRpc: {},
     disabled: [],
+    gateway: { status: "unconfigured" },
   }));
   const txStore = createStore<TransactionControllerState>(() => ({ txs: {} }));
   const signersStore = createStore<SignersState>(() => ({ active: null, confirmations: 0 }));

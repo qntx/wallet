@@ -5,7 +5,8 @@
  * - `index`: the main entry, bundled with every package dependency external, so the number is the
  *   engine's own code — what a host that never touches apps pays. The bundle must also stay free of
  *   apps markers (the Hyperliquid base URL and the `@nktkas/hyperliquid` specifier survive
- *   minification), proving the apps entry never leaks into the main one.
+ *   minification), proving the apps entry never leaks into the main one. The `gatewayFixtureN32`
+ *   capture-group name survives minification too and proves the test fixture stays out of it.
  * - `apps`, `apps-fiat24`, `apps-hyperliquid`, `apps-polymarket`: the `@qntx/wallet-engine/apps` core
  *   entry and the three provider sub-entries, each with `@qntx/*` workspace packages external (they
  *   are the host's peer deps). The core must stay free of every venue's markers — providers only
@@ -97,6 +98,7 @@ const ENTRIES: ReadonlyArray<Entry> = [
       "relay.walletconnect",
       "createsparkclient",
       "@qntx/wallet/spark",
+      "x-gateway-fixture",
     ],
   },
   {
@@ -197,6 +199,15 @@ const ENTRIES: ReadonlyArray<Entry> = [
       "@walletconnect/",
       "@reown/",
     ],
+  },
+  {
+    name: "gateway-testing",
+    source: "src/gateway/contract/testing/index.ts",
+    /* Measured after the first fixture build: the contract schemas plus the router/harness —
+       the test-only subpath a host never pays for through the index entry. */
+    budget: 45 * 1024,
+    external: ["@qntx/wallet", "@qntx/wallet/chains", "@qntx/wallet/sessions"],
+    forbidden: ["@nktkas/hyperliquid", "api.hyperliquid", "polymarket.com", "@qntx/fiat24"],
   },
   {
     name: "idb",
