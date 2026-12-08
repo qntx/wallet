@@ -32,13 +32,13 @@
     },
     {
       "name": "@qntx/nostr",
-      "version": "0.19.1",
-      "integrity": "sha512-W8m1piVKhr/UfQ4tr99nzgd8WvWYB+BNwYx9QPpfCTD9GmmZllAYS+Q+nltf3Rce2h+zgZp6KG4zLp0zHyfvqw=="
+      "version": "0.19.2",
+      "integrity": "sha512-47HF44/OUSRLF/vwAr4h3rC6S5Bx9yIr+RLlpjV1CUuZlmbl4RsZHfl1Wl4ltpmN6KHDhflRDgAGh+BsYSO4Tw=="
     },
     {
       "name": "@qntx/nostr-native",
-      "version": "0.19.1",
-      "integrity": "sha512-yhbJab06aKG4JqfELR3FkPWoyDcp/Ijk9QVnk+g0mt5DYZCQj1Pnr4lpPXUiqfOI15/j9X7eaRXF6TLChXramw=="
+      "version": "0.19.2",
+      "integrity": "sha512-eSJMeFcFLraIYbi4Qlxyl+6qNOV9q7OtSgp1rz68awb02kRgWDVaGs6BimmgXsClDRQ2IGa0YkLMtk3JZCOdHw=="
     },
     {
       "name": "@qntx/siwx",
@@ -92,7 +92,7 @@
     "@noble/ciphers": "2.4.0",
     "@noble/curves": "2.4.0",
     "@noble/hashes": "2.4.0",
-    "@qntx/nostr": "0.19.1",
+    "@qntx/nostr": "0.19.2",
     "@qntx/siwx": "0.8.0",
     "@qntx/spark": "0.5.2",
     "@qntx/ur": "4.2.0",
@@ -116,7 +116,7 @@
   "bundles": [
     {
       "file": "kernel-entry.js",
-      "sha256": "ce0dde8f79d545ff98ce4c1f5af6ae3747dcee455a57b2eba77a2086a795db74"
+      "sha256": "3add0e5995072302f9c3993a5cee6dee61f2fa436e700f2d91f46a23890b5f56"
     }
   ]
 }

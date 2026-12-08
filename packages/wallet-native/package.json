@@ -56,8 +56,8 @@
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "0.18.5",
-    "@qntx/nostr": "0.19.1",
-    "@qntx/nostr-native": "0.19.1",
+    "@qntx/nostr": "0.19.2",
+    "@qntx/nostr-native": "0.19.2",
     "@qntx/spark": "0.5.2",
     "@qntx/spark-native": "0.5.2",
     "@qntx/tsconfig": "1.0.1",
@@ -68,7 +68,7 @@
     "react-native-nitro-modules": "0.37.2"
   },
   "peerDependencies": {
-    "@qntx/nostr-native": "0.19.1",
+    "@qntx/nostr-native": "0.19.2",
     "@qntx/spark-native": "0.5.2",
     "@qntx/wallet": "0.17.0",
     "@qntx/wallet-engine": "0.17.0",
