@@ -1304,6 +1304,7 @@ export type EngineOptions = {
     readonly rpc?: Readonly<Record<string, ReadonlyArray<string>>>;
     readonly gateway?: {
         readonly url: string;
+        readonly networks?: ReadonlyArray<string>;
         readonly riskScan?: boolean;
     };
     readonly defaultBroadcast?: () => BroadcastChannel_2;
@@ -1467,6 +1468,28 @@ export function gatewayRiskScan(input: {
 
 // @public
 export type GatewayScope = "evm" | "solana" | "bitcoin" | "tron" | "service";
+
+// @public
+export type GatewayStatus =
+/** No `EngineOptions.gateway` is configured. */
+    {
+    readonly status: "unconfigured";
+} |
+/** A gateway is configured but the wallet is locked or its probe has not settled. */
+    {
+    readonly status: "unknown";
+} |
+/** The probe succeeded; `networks` is the served set after the configured bound, sorted. */
+    {
+    readonly status: "active";
+    readonly networks: ReadonlyArray<string>;
+} |
+/** The probe settled without a usable served list. */
+    {
+    readonly status: "unavailable";
+    readonly reason: "unreachable" | "refused" | "incompatible";
+    readonly httpStatus?: number;
+};
 
 // @public (undocumented)
 export type GoogleDriveCloudStoreOptions = {
@@ -1843,6 +1866,7 @@ export class NetworkController extends Controller<NetworkControllerState> {
 export type NetworkControllerState = {
     readonly customRpc: Record<string, ReadonlyArray<string>>;
     readonly disabled: ReadonlyArray<string>;
+    readonly gateway: GatewayStatus;
 };
 
 // @public (undocumented)
@@ -2188,6 +2212,7 @@ type Options$1 = {
     readonly openStore: () => Promise<EngineStore>;
     readonly logger: EngineLogger;
     readonly gateway?: GatewayConfig | undefined;
+    readonly gatewayNetworks?: ReadonlySet<string> | undefined;
     readonly setTimer: SetTimer;
     readonly random: (length: number) => Uint8Array;
     readonly now: () => number;

@@ -11,6 +11,7 @@ const config: UserConfig = defineConfig({
         connect: "src/connect/index.ts",
         "connect-protocol": "src/connect/protocol.ts",
         "gateway-contract": "src/gateway/contract/index.ts",
+        "gateway-testing": "src/gateway/contract/testing/index.ts",
         apps: "src/apps/index.ts",
         "apps-fiat24": "src/apps/fiat24/index.ts",
         "apps-hyperliquid": "src/apps/hyperliquid/index.ts",

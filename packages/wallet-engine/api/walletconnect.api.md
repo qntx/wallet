@@ -1288,6 +1288,28 @@ type GatewayConfig = {
 // @public
 type GatewayScope = "evm" | "solana" | "bitcoin" | "tron" | "service";
 
+// @public
+type GatewayStatus =
+/** No `EngineOptions.gateway` is configured. */
+    {
+    readonly status: "unconfigured";
+} |
+/** A gateway is configured but the wallet is locked or its probe has not settled. */
+    {
+    readonly status: "unknown";
+} |
+/** The probe succeeded; `networks` is the served set after the configured bound, sorted. */
+    {
+    readonly status: "active";
+    readonly networks: ReadonlyArray<string>;
+} |
+/** The probe settled without a usable served list. */
+    {
+    readonly status: "unavailable";
+    readonly reason: "unreachable" | "refused" | "incompatible";
+    readonly httpStatus?: number;
+};
+
 // @public (undocumented)
 type GroupHistory = {
     readonly status: "loading" | "ready";
@@ -1634,6 +1656,7 @@ class NetworkController extends Controller<NetworkControllerState> {
 type NetworkControllerState = {
     readonly customRpc: Record<string, ReadonlyArray<string>>;
     readonly disabled: ReadonlyArray<string>;
+    readonly gateway: GatewayStatus;
 };
 
 // @public (undocumented)
@@ -1963,6 +1986,7 @@ type Options$1 = {
     readonly openStore: () => Promise<EngineStore>;
     readonly logger: EngineLogger;
     readonly gateway?: GatewayConfig | undefined;
+    readonly gatewayNetworks?: ReadonlySet<string> | undefined;
     readonly setTimer: SetTimer;
     readonly random: (length: number) => Uint8Array;
     readonly now: () => number;
