@@ -288,7 +288,7 @@
         "@qntx/wallet": "0.17.0",
         "@qntx/wallet-engine": "0.17.0",
         "react-native": "~0.88.0",
-        "react-native-nitro-modules": "~0.37.1",
+        "react-native-nitro-modules": "~0.37.2",
       },
       "optionalPeers": [
         "@qntx/wallet-engine",
