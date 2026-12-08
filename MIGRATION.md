@@ -1,11 +1,11 @@
-# Migrating from 0.13.0, 0.14.0, 0.14.1, 0.15.0 or 0.16.0
+# Migrating from 0.13.0, 0.14.0, 0.14.1, 0.15.0, 0.16.0 or 0.17.0
 
 This guide covers every change a host of `@qntx/wallet`, `@qntx/wallet-engine`,
-`@qntx/wallet-native` and `@qntx/wallet-worker` has to act on between the 0.13.0 and 0.17.0
+`@qntx/wallet-native` and `@qntx/wallet-worker` has to act on between the 0.13.0 and 0.18.0
 releases: §1–§35 cover 0.13.0 → 0.14.0, §36–§37 cover 0.14.0 → 0.14.1, §38–§42 cover
-0.14.1 → 0.15.0, §43–§58 cover 0.15.0 → 0.16.0, and §59–§72 cover 0.16.0 → 0.17.0. §73–§74 cover 0.17.0 → the
-next release. A 0.17.0 host acts on §73–§74 only, a 0.16.0 host on §59–§74, a 0.15.0 host on
-§43–§74, a 0.14.1 host on §38–§74, a 0.14.0 host on §36–§74, and a 0.13.0 host on every section.
+0.14.1 → 0.15.0, §43–§58 cover 0.15.0 → 0.16.0, §59–§72 cover 0.16.0 → 0.17.0, and §73–§76 cover
+0.17.0 → 0.18.0. A 0.17.0 host acts on §73–§76 only, a 0.16.0 host on §59–§76, a 0.15.0 host on
+§43–§76, a 0.14.1 host on §38–§76, a 0.14.0 host on §36–§76, and a 0.13.0 host on every section.
 [CHANGELOG.md](CHANGELOG.md) lists every change; this file only lists what needs host work,
 grouped by task.
 
@@ -19,6 +19,20 @@ release their kernel was built for. `@qntx/wallet`'s root declarations now refer
 `skipLibCheck: false` and did not install the optional `@qntx/wallet-chains` peer adds it.
 
 ## What users lose on upgrade
+
+The 0.17.0 → 0.18.0 upgrade keeps every vault, backup and engine store as it is: the vault stays at
+format 6 (the kernel manifest still reads protocol 3), the backup envelope at version 4 and the
+engine database at its schema, no store record is added and none changes shape. The kernel channel
+frame codec that also encodes the React Native vault file moved from `@qntx/wallet-native` to
+`@qntx/wallet` without changing a byte (§73; every fixed vector is unchanged), so a React Native
+vault file reads the same on both releases. A downgrade back to 0.17.0 reads everything 0.18.0
+wrote. The Electron host is new in 0.18.0: its vault (`vault.cbor`, the same CBOR vault image the
+React Native file store writes) and anchor (`anchor.bin`) live under `<userData>/qntx-wallet/`, files
+no earlier release reads or writes. An app that ran the Web host inside an Electron renderer (§54)
+and moves to the Electron host starts with an empty vault — the renderer's IndexedDB vault is not
+moved, and the Electron host has no passkey factor — so its users restore from their mnemonic,
+shares or a backup; an Electron app downgraded to 0.17.0, which has no Electron host, leaves those
+files unread.
 
 The 0.16.0 → 0.17.0 upgrade keeps every vault, backup and engine store as it is: the vault stays at
 format 6 (the kernel manifest still reads protocol 3), the backup envelope at version 4 and the
@@ -1108,6 +1122,7 @@ export function sparkStateLabel(state: SparkPaymentState): string {
 | `NftTransferError`, `NftRefusal`; the NFT refusal `insufficient-balance`                                               | `PrepareRefusedError`, `PrepareRefusal`; `insufficient-token-balance` (§63)             |
 | `engine.unsubscribe()`                                                                                                 | `await engine.destroy()` (§61)                                                          |
 | `cpfp` request input `txId`, `feeRate`                                                                                 | `txid` (the parent's on-chain id), `fee`, `account`, `network` (§71)                    |
+| `encodeFrame`, `decodeFrame`, `CborError`, `FRAME_MAX_BYTES`, `CborErrorCode` from `@qntx/wallet-native`               | the same names from `@qntx/wallet/host` (§73)                                           |
 
 ## 14. New error codes
 
@@ -2224,7 +2239,7 @@ The vault gains a `card-wallet` record kind; existing vault wallets are unchange
    `wallets.exportMnemonic` answer `unsupported` for a card wallet. Hide them for
    `custody: "card"`.
 5. **Platforms.** Only `@qntx/wallet-native` has a card platform. Web and Node answer every
-   `card.*` call `unsupported`. **No release up to 0.17.0 pins a production card certificate
+   `card.*` call `unsupported`. **No release up to 0.18.0 pins a production card certificate
    anchor**, so every card — genuine or not — answers `card-not-genuine` until a later release ships
    the production anchor. Ship the card UI behind a flag, or not at all, until then.
 6. **New error codes** (§14): `card-not-genuine` (the certificate does not chain to a pinned
@@ -4991,12 +5006,13 @@ For a host upgrading from 0.16.0 to 0.17.0:
 2. **Move the WalletConnect set together, or not at all.** A host that installs the
    WalletConnect module moves `@reown/walletkit` and the three `@walletconnect/*` packages in one
    step; one that does not installs none of them. `@qntx/spark` `~0.5.2`, `@qntx/spark-native`
-   0.5.2, `react-native` `~0.88.0` and `react-native-nitro-modules` `~0.37.1` are unchanged. viem
+   0.5.2, `react-native` `~0.88.0` and `react-native-nitro-modules` `~0.37.1` are unchanged (0.18.0
+   raises the nitro peer to `~0.37.2`, §75). viem
    2.58.8 still pins `ws` 8.21.0, so keep the `ws` override the 0.16.0 CHANGELOG describes.
 
 ## 73. The frame codec moves to `@qntx/wallet/host`
 
-For a host upgrading from 0.17.0 to the next release:
+For a host upgrading from 0.17.0 to 0.18.0:
 
 1. **Import the kernel channel frame codec from `@qntx/wallet/host`, not `@qntx/wallet-native`.**
    `encodeFrame`, `decodeFrame`, `CborError`, `FRAME_MAX_BYTES` and the `CborErrorCode` type are
@@ -5014,8 +5030,8 @@ import type { CborErrorCode } from "@qntx/wallet/host";
 
 /** The kernel channel frame codec moved out of `@qntx/wallet-native`. */
 export function framesRoundTrip(value: Parameters<typeof encodeFrame>[0]): void {
-  // oxlint-disable import/namespace -- demonstrates the removed 0.16.0 export
-  // @ts-expect-error -- 0.16.0 exported the codec from @qntx/wallet-native
+  // oxlint-disable import/namespace -- demonstrates the removed 0.17.0 export
+  // @ts-expect-error -- 0.17.0 exported the codec from @qntx/wallet-native
   void native.encodeFrame;
   // oxlint-enable import/namespace
   const frame = encodeFrame(value);
@@ -5026,21 +5042,21 @@ export function framesRoundTrip(value: Parameters<typeof encodeFrame>[0]): void 
 }
 ```
 
-## 74. `@qntx/nostr` 0.19.1
+## 74. `@qntx/nostr` 0.19.2
 
-For a host upgrading from 0.17.0 to the next release:
+For a host upgrading from 0.17.0 to 0.18.0:
 
-1. **Move `@qntx/nostr` and `@qntx/nostr-native` to 0.19.1 in the same change as the
-   `@qntx/wallet*` bump.** The kernel bundles `@qntx/nostr` 0.19.1 (the kernel manifest's
+1. **Move `@qntx/nostr` and `@qntx/nostr-native` to 0.19.2 in the same change as the
+   `@qntx/wallet*` bump.** The kernel bundles `@qntx/nostr` 0.19.2 (the kernel manifest's
    `bundled` lists it) and the peers follow; a host that keeps 0.18.0 gets peer conflicts on
-   install. A host must take 0.19.1, not 0.19.0: 0.19.0 fails to load without `Reflect` and the
-   peer range excludes it. The nostr native ABI stays at 2.
+   install. The peer range excludes 0.19.0, which fails to load without `Reflect`, and 0.19.1,
+   which 0.19.2 patches. The nostr native ABI stays at 2.
 
-| Package               | Peer                     | 0.17.0    | Next      |
+| Package               | Peer                     | 0.17.0    | 0.18.0    |
 | --------------------- | ------------------------ | --------- | --------- |
-| `@qntx/wallet-engine` | `@qntx/nostr`            | `~0.18.0` | `~0.19.1` |
-| `@qntx/wallet`        | `@qntx/nostr` (optional) | `~0.18.0` | `~0.19.1` |
-| `@qntx/wallet-native` | `@qntx/nostr-native`     | `0.18.0`  | `0.19.1`  |
+| `@qntx/wallet-engine` | `@qntx/nostr`            | `~0.18.0` | `~0.19.2` |
+| `@qntx/wallet`        | `@qntx/nostr` (optional) | `~0.18.0` | `~0.19.2` |
+| `@qntx/wallet-native` | `@qntx/nostr-native`     | `0.18.0`  | `0.19.2`  |
 
 2. **Migrate your own `@qntx/nostr` code with the SDK's guide.** No wallet API changes with this
    bump, but 0.19 is a breaking SDK release: a host that uses `@qntx/nostr` itself (relays,
@@ -5053,15 +5069,51 @@ For a host upgrading from 0.17.0 to the next release:
 
 ## 75. `react-native-nitro-modules` 0.37.2
 
-For a host on `@qntx/wallet-native` 0.17.0 or upgrading to the next release:
+For a host on `@qntx/wallet-native` 0.17.0 or upgrading to 0.18.0:
 
 1. **Install `react-native-nitro-modules` 0.37.2.** The package's Nitro code is generated by
    nitrogen 0.37.2 and calls `RawPropsCompat::initializeDynamicProps`, which 0.37.1 does not
    have. 0.17.0 declared the peer as `~0.37.1`, so an install with 0.37.1 succeeded and the
    Android build then failed with `no member named 'initializeDynamicProps' in namespace
-   'margelo::nitro::RawPropsCompat'`; iOS builds were unaffected. The next release declares
-   `~0.37.2`, so a host on 0.37.1 gets a peer conflict on install instead of a failed build:
+   'margelo::nitro::RawPropsCompat'`; iOS builds were unaffected. 0.18.0 declares `~0.37.2`, so a
+   host on 0.37.1 gets a peer conflict on install instead of a failed build:
 
-| Package               | Peer                         | 0.17.0    | Next      |
+| Package               | Peer                         | 0.17.0    | 0.18.0    |
 | --------------------- | ---------------------------- | --------- | --------- |
 | `@qntx/wallet-native` | `react-native-nitro-modules` | `~0.37.1` | `~0.37.2` |
+
+## 76. Gateway bound in the engine's building blocks
+
+For a host upgrading from 0.17.0 to 0.18.0 that assembles engine parts itself — a host that builds
+its engine with `createWalletEngine` has nothing to do:
+
+1. **`gatewayRiskScan` returns a scanner per network.** It takes `withinBound(network)` — the
+   engine passes `NetworkController#withinGatewayBound` — and returns `(network) => scanner |
+   undefined` instead of scanning `(network, subject)` itself; `undefined` means the network is
+   outside the gateway bound and its requests are not scanned, as without a gateway:
+
+[`tests/migration/gateway-risk-scan.ts`](tests/migration/gateway-risk-scan.ts):
+
+```ts
+import { gatewayRiskScan } from "@qntx/wallet-engine";
+import type { RiskScanOutcome, RiskScanSubject, SetTimer } from "@qntx/wallet-engine";
+
+/** `gatewayRiskScan` answers a scanner per network, `undefined` outside the gateway bound. */
+export async function scanOnce(
+  gateway: { readonly url: string; readonly fetch: typeof globalThis.fetch },
+  setTimer: SetTimer,
+  bound: ReadonlySet<string>,
+  network: string,
+  subject: RiskScanSubject,
+): Promise<RiskScanOutcome | undefined> {
+  const scannerFor = gatewayRiskScan({ gateway, setTimer, withinBound: (id) => bound.has(id) });
+  // @ts-expect-error -- 0.17.0 scanned the network and the subject in one call
+  void scannerFor(network, subject);
+  return scannerFor(network)?.(subject);
+}
+```
+
+2. **Controller options pick `withinGatewayBound`.** `ApprovalsControllerOptions.networks`,
+   `NftControllerOptions.networks` and `NotificationsControllerOptions.networks` gain
+   `withinGatewayBound`, and `PricesControllerOptions` gains `networks:
+   Pick<NetworkController, "withinGatewayBound">`; pass the engine's `NetworkController`.
