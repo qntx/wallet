@@ -85,9 +85,31 @@ export const independentTrusted = <T>(independent: Independent<T>): boolean =>
 
 type StoreOrUndefined = EngineStore | undefined;
 
+/** The gateway's observed state for this session. */
+export type GatewayStatus =
+  /** No `EngineOptions.gateway` is configured. */
+  | { readonly status: "unconfigured" }
+  /** A gateway is configured but the wallet is locked or its probe has not settled. */
+  | { readonly status: "unknown" }
+  /** The probe succeeded; `networks` is the served set after the configured bound, sorted. */
+  | { readonly status: "active"; readonly networks: ReadonlyArray<string> }
+  /** The probe settled without a usable served list. */
+  | {
+      readonly status: "unavailable";
+      /**
+       * `unreachable`: fetch threw or the probe timed out; `refused`: non-2xx; `incompatible`:
+       * non-JSON or schema-incompatible body.
+       */
+      readonly reason: "unreachable" | "refused" | "incompatible";
+      readonly httpStatus?: number;
+    };
+
+type GatewayUnavailable = Extract<GatewayStatus, { readonly status: "unavailable" }>;
+
 export type NetworkControllerState = {
   readonly customRpc: Record<string, ReadonlyArray<string>>;
   readonly disabled: ReadonlyArray<string>;
+  readonly gateway: GatewayStatus;
 };
 
 type Options = {
@@ -97,6 +119,7 @@ type Options = {
   readonly openStore: () => Promise<EngineStore>;
   readonly logger: EngineLogger;
   readonly gateway?: GatewayConfig | undefined;
+  readonly gatewayNetworks?: ReadonlySet<string> | undefined;
   readonly setTimer: SetTimer;
   readonly random: (length: number) => Uint8Array;
   readonly now: () => number;
@@ -268,7 +291,14 @@ export class NetworkController extends Controller<NetworkControllerState> {
   private gatewayPrivate: ReadonlySet<string> = new Set();
 
   constructor(options: Options) {
-    super({ name: "networks", defaultState: () => ({ customRpc: {}, disabled: [] }) });
+    super({
+      name: "networks",
+      defaultState: () => ({
+        customRpc: {},
+        disabled: [],
+        gateway: options.gateway === undefined ? { status: "unconfigured" } : { status: "unknown" },
+      }),
+    });
     this.options = options;
     if (options.gateway !== undefined) {
       this.gatewayBase = options.gateway.url.replace(/\/+$/, "");
@@ -337,6 +367,37 @@ export class NetworkController extends Controller<NetworkControllerState> {
     this.update((s) => ({ ...s, disabled: valid ? parsed : [] }));
   }
 
+  /** Probes the gateway's served networks without applying the outcome to controller state. */
+  private async probeGatewayNetworks(
+    url: string,
+    signal: AbortSignal,
+  ): Promise<
+    | {
+        readonly status: "served";
+        readonly networks: ReadonlyArray<string>;
+        readonly privateNetworks: ReadonlyArray<string>;
+      }
+    | GatewayUnavailable
+  > {
+    const res = await this.gatewayFetch(url, { signal });
+    if (!res.ok) {
+      return { status: "unavailable", reason: "refused", httpStatus: res.status };
+    }
+    let body: unknown;
+    try {
+      body = await res.json();
+    } catch {
+      if (signal.aborted) {
+        throw new Error("gateway probe aborted while reading the response body");
+      }
+      return { status: "unavailable", reason: "incompatible" };
+    }
+    const served = parseWith(servedNetworksResponse, body);
+    return served === undefined
+      ? { status: "unavailable", reason: "incompatible" }
+      : { status: "served", networks: served.networks, privateNetworks: served.private };
+  }
+
   /** Reads the gateway's served networks; any failure leaves the gateway unused until next unlock. */
   private async loadGatewayNetworks(): Promise<void> {
     if (this.gatewayBase === undefined) {
@@ -344,27 +405,31 @@ export class NetworkController extends Controller<NetworkControllerState> {
     }
     const url = `${this.gatewayBase}${networksPath}`;
     const probe = timeoutSignal(PROBE_TIMEOUT_MS, this.options.setTimer);
+    let outcome: Awaited<ReturnType<NetworkController["probeGatewayNetworks"]>>;
     try {
-      const res = await this.gatewayFetch(url, {
-        signal: probe.signal,
-      });
-      if (!res.ok) {
-        throw new Error(`status ${res.status}`);
-      }
-      const body: unknown = await res.json();
-      const served = parseWith(servedNetworksResponse, body);
-      if (served === undefined) {
-        throw new Error("malformed response");
-      }
-      this.gatewayServed = new Set(served.networks);
-      this.gatewayPrivate = new Set(served.private);
+      outcome = await this.probeGatewayNetworks(url, probe.signal);
     } catch {
-      this.gatewayServed = new Set();
-      this.gatewayPrivate = new Set();
-      this.options.logger.warn(`gateway unavailable, not used for this session: ${url}`);
+      outcome = { status: "unavailable", reason: "unreachable" };
     } finally {
       probe.cancel();
     }
+    if (outcome.status === "served") {
+      const bound = this.options.gatewayNetworks;
+      const within = (ids: ReadonlyArray<string>): ReadonlyArray<string> =>
+        bound === undefined ? ids : ids.filter((id) => bound.has(id));
+      this.gatewayServed = new Set(within(outcome.networks));
+      this.gatewayPrivate = new Set(within(outcome.privateNetworks));
+      const networks = [...this.gatewayServed].sort();
+      this.update((s) => ({ ...s, gateway: { status: "active", networks } }));
+      return;
+    }
+    this.gatewayServed = new Set();
+    this.gatewayPrivate = new Set();
+    const gateway = outcome;
+    this.update((s) => ({ ...s, gateway }));
+    const detail =
+      gateway.httpStatus === undefined ? gateway.reason : `${gateway.reason} ${gateway.httpStatus}`;
+    this.options.logger.warn(`gateway unavailable (${detail}), not used for this session: ${url}`);
   }
 
   async destroy(): Promise<void> {
@@ -374,7 +439,12 @@ export class NetworkController extends Controller<NetworkControllerState> {
 
   lock(): void {
     this.storedRpc = {};
-    this.update((s) => ({ ...s, customRpc: {}, disabled: [] }));
+    this.update((s) => ({
+      ...s,
+      customRpc: {},
+      disabled: [],
+      gateway: s.gateway.status === "unconfigured" ? s.gateway : { status: "unknown" },
+    }));
     this.gatewayServed = new Set();
     this.gatewayPrivate = new Set();
     this.clients.clear();

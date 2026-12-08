@@ -207,6 +207,7 @@ export type { TronAccountView } from "./assets/tron.ts";
 export type { BitcoinPsbtInput, BitcoinSigHash, SolanaAccount } from "./requests/types.ts";
 export type { SignInFields } from "./connect/siws.ts";
 export type {
+  GatewayStatus,
   NetworkController,
   NetworkControllerState,
   SolanaRpc,

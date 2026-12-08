@@ -50,6 +50,7 @@ import type { MetaSyncConfig } from "./meta/controller.ts";
 import { lookupName, resolveName } from "./names/index.ts";
 import type { NameResolution } from "./names/index.ts";
 import { NetworkController } from "./networks/controller.ts";
+import { networkById } from "./networks/registry.ts";
 import { NftController } from "./nfts/controller.ts";
 import { NotificationsController } from "./notifications/controller.ts";
 import type { PushKeyStore } from "./notifications/controller.ts";
@@ -140,6 +141,12 @@ export type EngineOptions = {
    */
   readonly gateway?: {
     readonly url: string;
+    /**
+     * CAIP-2 networks the gateway may serve. Absent → every network the gateway reports; present →
+     * the gateway is used only for these. A listed network the gateway does not serve is simply not
+     * served; `[]` means it serves no network (non-network routes keep working).
+     */
+    readonly networks?: ReadonlyArray<string>;
     /**
      * Opt in to the gateway's transaction risk scan: every scannable transaction request discloses
      * its minimum public content (the transaction kind, the parties and the call data or wire bytes
@@ -526,6 +533,18 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
       throw new Error("jupiterFee.owner must be a Solana address");
     }
   }
+  if (options.gateway?.networks !== undefined) {
+    const seen = new Set<string>();
+    for (const id of options.gateway.networks) {
+      if (networkById(id) === undefined) {
+        throw new Error(`gateway.networks: ${id} is not a known network`);
+      }
+      if (seen.has(id)) {
+        throw new Error(`gateway.networks: ${id} is listed twice`);
+      }
+      seen.add(id);
+    }
+  }
   if (options.zeroxFee !== undefined) {
     const { bps, recipient } = options.zeroxFee;
     if (!Number.isInteger(bps) || bps < 1 || bps > MAX_ZEROX_FEE_BPS) {
@@ -583,6 +602,8 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
     openStore: sessionStore,
     logger: options.logger,
     gateway,
+    gatewayNetworks:
+      options.gateway?.networks === undefined ? undefined : new Set(options.gateway.networks),
     setTimer,
     random: options.random,
     now: options.now,

@@ -57,6 +57,42 @@ const engine = createWalletEngine({
 networks it serves, and the only source of prices, swap and bridge quotes and EVM history. The
 engine sends it a fresh `x-client-id` per session and per scope.
 
+`EngineOptions.gateway.networks` bounds which networks the gateway may serve. Absent, every network
+the gateway reports is used; present, only the listed CAIP-2 networks intersect the gateway's served
+and private-broadcast sets; `[]` means the gateway serves no network. The bound covers endpoint choice
+on `/v1/rpc`, `/v1/esplora` and `/v1/tron` (including EVM/TRON history and TRON approvals where the
+gateway heads the endpoint list), `/v1/history` and `/v1/private/*`, and everything driven by the
+enabled set — derivation, polling, push-subscription networks and transfer validation. It does not
+bound prices or price history, eligibility, Lido yield, the phishing list, push capabilities, swap or
+bridge quotes, or the per-network data routes `/v1/nfts/*`, `/v1/approvals/:caip2` (EVM),
+`/v1/risk/transaction/:caip2` and `/v1/tokens/:caip2`: those are queried for any enabled network,
+including a host-RPC network outside the bound.
+
+`engine.networks.getState().gateway` reports the observed gateway state for the session:
+`unconfigured` when no gateway is configured; `unknown` while locked or before the probe settles;
+`active` with the bounded served network list, sorted; or `unavailable` with `reason` —
+`unreachable` when the probe fetch throws or times out, `refused` for a non-2xx answer (with
+`httpStatus`), and `incompatible` for a non-JSON or schema-incompatible answer. It is session state
+and is never persisted.
+
+For tests only, `@qntx/wallet-engine/gateway/testing` exports an in-memory fixture implementing the
+same wire contract. It holds no keys and performs no network I/O; route behavior is scripted by the
+test.
+
+```text
+import { createGatewayFixture } from "@qntx/wallet-engine/gateway/testing";
+
+const gateway = createGatewayFixture({
+  networks: { served: ["eip155:11155111"] },
+  rpc: () => "0xaa36a7",
+});
+const response = await gateway(
+  new Request("https://gateway.test/v1/networks", {
+    headers: { "x-client-id": "0123456789abcdef0123456789abcdef" },
+  }),
+);
+```
+
 `EngineOptions.gateway.riskScan` is off by default. Setting it to `true` opts every scannable
 transaction request into the gateway's vendor risk scan before the approval prompt. The scan is
 display-only and add-only: a verdict can add `risk-service-malicious`,
