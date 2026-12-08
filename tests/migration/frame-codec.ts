@@ -4,8 +4,8 @@ import type { CborErrorCode } from "@qntx/wallet/host";
 
 /** The kernel channel frame codec moved out of `@qntx/wallet-native`. */
 export function framesRoundTrip(value: Parameters<typeof encodeFrame>[0]): void {
-  // oxlint-disable import/namespace -- demonstrates the removed 0.16.0 export
-  // @ts-expect-error -- 0.16.0 exported the codec from @qntx/wallet-native
+  // oxlint-disable import/namespace -- demonstrates the removed 0.17.0 export
+  // @ts-expect-error -- 0.17.0 exported the codec from @qntx/wallet-native
   void native.encodeFrame;
   // oxlint-enable import/namespace
   const frame = encodeFrame(value);
