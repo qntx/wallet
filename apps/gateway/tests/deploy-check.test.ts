@@ -516,12 +516,20 @@ describe("corsProblems", () => {
 
   it("accepts localhost http development servers in staging", () => {
     expect(corsProblems("staging", ["http://localhost:5173"])).toStrictEqual([]);
+    expect(corsProblems("staging", ["http://localhost:4173"])).toStrictEqual([]);
     expect(corsProblems("staging", ["http://localhost:8081"])).toStrictEqual([]);
     expect(corsProblems("staging", ["http://127.0.0.1:5173"])).toStrictEqual([]);
-    expect(corsProblems("staging", ["https://meowl.xyz"])).toStrictEqual([]);
   });
 
-  it("rejects non-localhost http in staging", () => {
-    expect(corsProblems("staging", ["http://meowl.xyz"])).not.toStrictEqual([]);
+  it("accepts a fixed https non-production hostname in staging", () => {
+    expect(corsProblems("staging", ["https://staging.meowl.xyz"])).toStrictEqual([]);
+  });
+
+  it.each([
+    ["non-localhost http", ["http://staging.meowl.xyz"]],
+    ["a wildcard preview host", ["https://*.meowl-web-staging.workers.dev"]],
+    ["a trailing slash", ["https://staging.meowl.xyz/"]],
+  ])("rejects %s in staging", (_name, origins) => {
+    expect(corsProblems("staging", origins)).not.toStrictEqual([]);
   });
 });

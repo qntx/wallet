@@ -58,6 +58,11 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   `RCTStatusBarAppearance` from react-native 0.88.0 and died in dyld at launch). It launches the
   smoke on an Android emulator when given `--android-device`, and `native-consumer.yml` runs it
   weekly against main, reporting into the issue "Native consumer acceptance fails". (#590)
+- Gateway: staging answers Meowl's fixed development and test browser origins —
+  `http://localhost:5173` (Vite dev), `http://localhost:4173` (Vite preview / Playwright),
+  `http://localhost:8081` (Expo/Metro) and `https://staging.meowl.xyz` (the staging site). Per-PR
+  preview hostnames are not listed (they would need a wildcard), so web previews run without a
+  gateway. Production still serves exactly `https://meowl.xyz`. (#599)
 
 ### Fixed
 
