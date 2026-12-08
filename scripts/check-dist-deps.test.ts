@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from "vite-plus/test";
 
-import { checkDistDeps, stripComments } from "./check-dist-deps.ts";
+import { checkDistDeps, checkNitroPeerFloor, stripComments } from "./check-dist-deps.ts";
 import type { PackedFile } from "./check-dist-deps.ts";
 
 const file = (source: string, path = "dist/index.mjs"): PackedFile => ({ path, source });
@@ -108,6 +108,60 @@ describe("checkDistDeps", () => {
     ]);
     expect(errors).toHaveLength(1);
     expect(errors[0]).toContain("helper-dep");
+  });
+});
+
+describe("checkNitroPeerFloor", () => {
+  it("fails a peer floor below the nitrogen version and names both versions", () => {
+    const errors = checkNitroPeerFloor({
+      devDependencies: { nitrogen: "0.37.2" },
+      peerDependencies: { "react-native-nitro-modules": "~0.37.1" },
+    });
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain("0.37.1");
+    expect(errors[0]).toContain("nitrogen 0.37.2");
+  });
+
+  it("passes a peer floor equal to the nitrogen version", () => {
+    expect(
+      checkNitroPeerFloor({
+        devDependencies: { nitrogen: "0.37.2" },
+        peerDependencies: { "react-native-nitro-modules": "~0.37.2" },
+      }),
+    ).toStrictEqual([]);
+  });
+
+  it.each(["^0.37.2", ">=0.37.2"])("rejects non-tilde peer range %s", (range) => {
+    const errors = checkNitroPeerFloor({
+      devDependencies: { nitrogen: "0.37.2" },
+      peerDependencies: { "react-native-nitro-modules": range },
+    });
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain("must be a ~x.y.z range");
+  });
+
+  it("rejects a non-exact nitrogen version", () => {
+    const errors = checkNitroPeerFloor({
+      devDependencies: { nitrogen: "^0.37.2" },
+      peerDependencies: { "react-native-nitro-modules": "~0.37.2" },
+    });
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain("must be an exact x.y.z version");
+  });
+
+  it("does not check a manifest without a nitrogen devDependency", () => {
+    expect(
+      checkNitroPeerFloor({
+        devDependencies: { typescript: "5.0.0" },
+        peerDependencies: { "react-native-nitro-modules": "~0.37.1" },
+      }),
+    ).toStrictEqual([]);
+  });
+
+  it("fails when nitrogen output has no react-native-nitro-modules peer", () => {
+    const errors = checkNitroPeerFloor({ devDependencies: { nitrogen: "0.37.2" } });
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain("must peer react-native-nitro-modules ~0.37.2");
   });
 });
 
