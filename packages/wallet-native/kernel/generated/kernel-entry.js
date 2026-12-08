@@ -54074,7 +54074,7 @@ zoo`.split("\n"));
 			interrupt
 		};
 	}
-	// node_modules/.bun/@qntx+nostr@0.19.1+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/util-DxRF9OLb.mjs
+	// node_modules/.bun/@qntx+nostr@0.19.2+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/util-B-54aZKG.mjs
 	init_utils$2();
 	init_defineProperty();
 	var _Object$getOwnPropert;
@@ -54180,9 +54180,19 @@ zoo`.split("\n"));
 	* languages agreeing on the invalid-JSON error (N10).
 	*/
 	function containsLoneSurrogate(value) {
-		if (typeof value === "string") return hasLoneSurrogate(value);
-		if (Array.isArray(value)) return value.some(containsLoneSurrogate);
-		if (isRecord$1(value)) return Object.entries(value).some(([key, entry]) => hasLoneSurrogate(key) || containsLoneSurrogate(entry));
+		const stack = [value];
+		while (stack.length > 0) {
+			const current = stack.pop();
+			if (typeof current === "string") {
+				if (hasLoneSurrogate(current)) return true;
+				continue;
+			}
+			if (Array.isArray(current)) {
+				for (const entry of current) stack.push(entry);
+				continue;
+			}
+			if (isRecord$1(current)) for (const [key, entry] of Object.entries(current)) stack.push(key, entry);
+		}
 		return false;
 	}
 	var maybeWellFormed = (_Object$getOwnPropert = Object.getOwnPropertyDescriptor(String.prototype, "isWellFormed")) === null || _Object$getOwnPropert === void 0 ? void 0 : _Object$getOwnPropert.value;
@@ -54211,7 +54221,7 @@ zoo`.split("\n"));
 		} else if (!/\\u[dD]/.test(raw)) return hasLoneSurrogate(raw);
 		return containsLoneSurrogate(parsed);
 	}
-	// node_modules/.bun/@qntx+nostr@0.19.1+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/kind-DWNW-vls.mjs
+	// node_modules/.bun/@qntx+nostr@0.19.2+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/kind-DWNW-vls.mjs
 	/** Kind numbers used by this package. */
 	var Kind = {
 		Metadata: 0,
@@ -54243,7 +54253,7 @@ zoo`.split("\n"));
 		EmojiSet: 30030,
 		StarterPack: 39089
 	};
-	// node_modules/.bun/@qntx+nostr@0.19.1+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/event-PYc_pbIb.mjs
+	// node_modules/.bun/@qntx+nostr@0.19.2+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/event-CKKsaLqP.mjs
 	init_sha2();
 	/** Type guard: a non-empty array of strings. */
 	function isTag(value) {
@@ -54313,7 +54323,7 @@ zoo`.split("\n"));
 		const serialized = serializeEvent(event);
 		return bytesToHex$1(sha256$1(utf8Encoder.encode(serialized)));
 	}
-	// node_modules/.bun/@qntx+nostr@0.19.1+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/key-BVLoeYWm.mjs
+	// node_modules/.bun/@qntx+nostr@0.19.2+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/key-UXGzn371.mjs
 	init_utils$2();
 	init_sha2();
 	init_secp256k1();
@@ -54458,7 +54468,7 @@ zoo`.split("\n"));
 			sig: bytesToHex$1(sig)
 		});
 	}
-	// node_modules/.bun/@qntx+nostr@0.19.1+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/json-BRFWL2Dd.mjs
+	// node_modules/.bun/@qntx+nostr@0.19.2+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/json-BRIsvq-4.mjs
 	/**
 	* Parse strict JSON text for every SDK codec. Returns `undefined` when `text` is not JSON or when
 	* it contains an unpaired UTF-16 surrogate, literal or escaped. `undefined` always means rejected;
@@ -54480,7 +54490,7 @@ zoo`.split("\n"));
 		if (hasLoneSurrogateJson(text, parsed)) return;
 		return parsed;
 	}
-	// node_modules/.bun/@qntx+nostr@0.19.1+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/verifier-DurVp513.mjs
+	// node_modules/.bun/@qntx+nostr@0.19.2+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/verifier-B9gUOZCn.mjs
 	/**
 	* Build an event verifier delegating the hash and signature check to `backend`. Each verifier owns
 	* its verified/failed WeakSet pair: a verdict is cached only after this verifier's own backend
@@ -54514,7 +54524,7 @@ zoo`.split("\n"));
 	}
 	/** Verify event id and BIP-340 signature. Uses a WeakSet cache (does not mutate the event). */
 	var verifyEvent = createEventVerifier(nobleBackend);
-	// node_modules/.bun/@qntx+nostr@0.19.1+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/collections-BBsN-dFs.mjs
+	// node_modules/.bun/@qntx+nostr@0.19.2+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/collections-BBsN-dFs.mjs
 	/** Delete oldest-inserted keys until `collection.size <= max`, calling `onEvict` for each. */
 	function trimOldest(collection, max, onEvict) {
 		for (const key of collection.keys()) {
@@ -54528,7 +54538,7 @@ zoo`.split("\n"));
 		map.delete(key);
 		map.set(key, value);
 	}
-	// node_modules/.bun/@qntx+nostr@0.19.1+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/error-DByFfXM7.mjs
+	// node_modules/.bun/@qntx+nostr@0.19.2+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/error-CZnrRuII.mjs
 	init_defineProperty();
 	/** Thrown when a method is called on a signer after {@link NostrSigner dispose}. */
 	var SignerDisposedError = class extends NostrError {
@@ -54537,7 +54547,7 @@ zoo`.split("\n"));
 			_defineProperty(this, "name", "SignerDisposedError");
 		}
 	};
-	// node_modules/.bun/@qntx+nostr@0.19.1+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/nips/nip04.mjs
+	// node_modules/.bun/@qntx+nostr@0.19.2+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/nips/nip04.mjs
 	init_utils$2();
 	init_base();
 	/** NIP-04 legacy encrypted direct messages. Prefer NIP-44 for new applications. */
@@ -54598,7 +54608,7 @@ zoo`.split("\n"));
 		if (parts.length !== 2 || ciphertext === void 0 || ciphertext === "" || iv === void 0 || iv === "") throw new CryptoError("invalid NIP-04 payload: missing iv");
 		return [ciphertext, iv];
 	}
-	// node_modules/.bun/@qntx+nostr@0.19.1+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/nips/nip44.mjs
+	// node_modules/.bun/@qntx+nostr@0.19.2+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/nips/nip44.mjs
 	init_utils$2();
 	init_sha2();
 	init_base();
@@ -54720,7 +54730,7 @@ zoo`.split("\n"));
 		if (!equalBytes$10(hmacAad(hmac_key, ciphertext, nonce), mac)) throw new CryptoError("invalid MAC");
 		return unpad(chacha20(chacha_key, chacha_nonce, ciphertext));
 	}
-	// node_modules/.bun/@qntx+nostr@0.19.1+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/nips/nip59.mjs
+	// node_modules/.bun/@qntx+nostr@0.19.2+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/nips/nip59.mjs
 	init_defineProperty();
 	init_objectSpread2();
 	/**
@@ -54786,9 +54796,9 @@ zoo`.split("\n"));
 		if (sealRaw.pubkey !== rumor.pubkey) throw new Nip59Error("seal pubkey does not match rumor pubkey");
 		return rumor;
 	}
-	// node_modules/.bun/@qntx+nostr@0.19.1+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/nips/nip46.mjs
+	// node_modules/.bun/@qntx+nostr@0.19.2+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/nips/nip46.mjs
 	init_defineProperty();
-	// node_modules/.bun/@qntx+nostr@0.19.1+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/signer-CztAk11h.mjs
+	// node_modules/.bun/@qntx+nostr@0.19.2+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/signer-C_YDElJF.mjs
 	init_utils$2();
 	init_objectSpread2();
 	var _keys;
@@ -54931,7 +54941,7 @@ zoo`.split("\n"));
 			secret.fill(0);
 		}
 	}
-	// node_modules/.bun/@qntx+nostr@0.19.1+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/nips/nip19.mjs
+	// node_modules/.bun/@qntx+nostr@0.19.2+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/nips/nip19.mjs
 	init_base();
 	/** Maximum bech32 string length accepted by {@link decode} (NIP-19). */
 	var Bech32MaxSize = 5e3;
@@ -55167,7 +55177,7 @@ zoo`.split("\n"));
 		swap32IfBE(B32);
 		return scryptOutput(password, dkLen, B, V, tmp);
 	}
-	// node_modules/.bun/@qntx+nostr@0.19.1+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/nips/nip49.mjs
+	// node_modules/.bun/@qntx+nostr@0.19.2+7fd1a3676f6272c3/node_modules/@qntx/nostr/dist/nips/nip49.mjs
 	init_utils$2();
 	init_defineProperty();
 	init_objectSpread2();

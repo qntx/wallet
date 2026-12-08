@@ -11,6 +11,10 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ### Added
 
+- `EngineOptions.gateway.networks` bounds the networks a gateway may serve; `engine.networks` state
+  exposes the gateway probe as `GatewayStatus`; `@qntx/wallet-engine/gateway/testing` adds a
+  scriptable in-memory gateway fixture for contract-level tests (#598).
+
 - `engine.requests.quoteMaxSend` resolves a `send` with `amount: "max"` without creating a
   request — read-only, nothing reserved, persisted or signed — returning a `MaxSendQuote` with
   the resolved `amount` and the `fee`, `checks` and TRON `tronFee` the request would display, so
@@ -48,6 +52,12 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   per wrap. Signed events, ciphertexts and every other answer are unchanged. The native kernel
   bundle is regenerated (3,180,281 -> 3,186,944 bytes, all of it `@qntx/nostr` and the nostr
   module's wiring); every kernel budget measures what it did before.
+- Dependencies: `@qntx/nostr` and `@qntx/nostr-native` move 0.19.1 -> 0.19.2, a security patch
+  with no API change; peers move to `~0.19.2` / 0.19.2 with them. Upstream's TypeScript fix makes
+  the lone-surrogate walk over parsed JSON iterative — before it, a `RangeError` on deeply nested
+  JSON could escape some SDK entry points — while the Rust-side aborts fixed in the same release
+  do not concern the wallet. The native kernel bundle is regenerated (3,186,944 -> 3,187,079
+  bytes, +135 in nostr `util`); every kernel budget measures what it did before.
 - CI: the native consumer acceptance (`bun run native:consumer`) packs each tarball under its own
   exact name (0.16.0's lookup wired `@qntx/wallet` to the `wallet-chains` tarball, which surfaced as
   a Metro resolution failure), pins expo 58.0.25 with react-native 0.88.1 and

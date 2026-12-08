@@ -231,13 +231,17 @@ describe("engine reads through the gateway", () => {
   });
 
   it.each([
-    ["a 503", () => new Response("", { status: 503 })],
-    ["a malformed body", () => Response.json({ networks: ["not a caip2"], private: [] })],
-    ["a non-JSON body", () => new Response("<html>")],
-    ["a network error", async () => Promise.reject(new TypeError("offline"))],
+    ["a 503", () => new Response("", { status: 503 }), "refused 503"],
+    [
+      "a malformed body",
+      () => Response.json({ networks: ["not a caip2"], private: [] }),
+      "incompatible",
+    ],
+    ["a non-JSON body", () => new Response("<html>"), "incompatible"],
+    ["a network error", async () => Promise.reject(new TypeError("offline")), "unreachable"],
   ])(
     "does not use the gateway when /v1/networks gives %s, and logs it",
-    async (_name, networks) => {
+    async (_name, networks, reason) => {
       const w = world({ networks });
       const { n, warnings } = controller(w);
       await n.init();
@@ -246,7 +250,7 @@ describe("engine reads through the gateway", () => {
       await n.client(SEPOLIA).getChainId();
       expect(w.gatewayCalls.map((c) => new URL(c.url).pathname)).toStrictEqual([networksPath]);
       expect(warnings).toStrictEqual([
-        `gateway unavailable, not used for this session: ${GATEWAY}${networksPath}`,
+        `gateway unavailable (${reason}), not used for this session: ${GATEWAY}${networksPath}`,
       ]);
     },
   );
