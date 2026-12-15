@@ -4,7 +4,7 @@
 
 wallet is a self-custodial wallet SDK for TypeScript.
 
-Changes are tracked in [CHANGELOG.md](CHANGELOG.md); the upgrade guide from 0.13.0 lives in [MIGRATION.md](MIGRATION.md); the local gate is in [AGENTS.md](AGENTS.md).
+Changes are tracked in [CHANGELOG.md](CHANGELOG.md); the local gate is in [AGENTS.md](AGENTS.md).
 
 ## License
 
