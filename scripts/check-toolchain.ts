@@ -82,6 +82,7 @@ export type { DependencyIndex } from "./toolchain-commands.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url)).replace(/\/$/, "");
 const BUN_ACTION = "oven-sh/setup-bun@";
+const CHECKOUT_ACTION = "actions/checkout@";
 const NODE_ACTION = "actions/setup-node@";
 const JAVA_ACTION = "actions/setup-java@";
 const FOUNDRY_ACTION = "foundry-rs/foundry-toolchain@";
@@ -425,6 +426,13 @@ export function checkWorkflow(path: string, source: string, index: DependencyInd
       }
     } else if (stepUses !== undefined && !stepUses.startsWith("./") && !PINNED_REF.test(stepUses)) {
       errors.push(`${stepAt}: uses: ${stepUses} must pin a full commit sha`);
+    }
+    if (
+      stepUses !== undefined &&
+      stepUses.startsWith(CHECKOUT_ACTION) &&
+      recordOf(step, "with", stepAt)["persist-credentials"] !== "false"
+    ) {
+      errors.push(`${stepAt}: actions/checkout must set persist-credentials: false`);
     }
     if (stepUses !== undefined && stepUses.startsWith(BUN_ACTION)) {
       const withBlock = recordOf(step, "with", stepAt);

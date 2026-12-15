@@ -90,6 +90,44 @@ const defaultsIndex = (): DependencyIndex => ({
 
 const SETUP_BUN =
   "      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0";
+const CHECKOUT = "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1";
+
+describe("checkWorkflow actions/checkout", () => {
+  it("passes a step that does not persist credentials", () => {
+    const errors = checkWorkflow(
+      ".github/workflows/ci.yml",
+      stepsJob(`${CHECKOUT}\n        with:\n          persist-credentials: false\n`),
+      index,
+    );
+    expect(errors).toStrictEqual([]);
+  });
+
+  it("fails a step with no with: block", () => {
+    const errors = checkWorkflow(".github/workflows/ci.yml", stepsJob(`${CHECKOUT}\n`), index);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain("persist-credentials: false");
+  });
+
+  it("fails a step that persists credentials", () => {
+    const errors = checkWorkflow(
+      ".github/workflows/ci.yml",
+      stepsJob(`${CHECKOUT}\n        with:\n          persist-credentials: true\n`),
+      index,
+    );
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain("persist-credentials: false");
+  });
+
+  it("checks composite action checkout steps", () => {
+    const errors = checkWorkflow(
+      ".github/actions/setup/action.yml",
+      `runs:\n  using: composite\n  steps:\n    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\n`,
+      index,
+    );
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain("persist-credentials: false");
+  });
+});
 
 describe("checkWorkflow setup-bun", () => {
   it("passes a step pinned at the root packageManager field", () => {
@@ -796,7 +834,8 @@ describe("the token rules over parsed commands", () => {
   });
 
   it("pins every step-level uses: to a full commit sha", () => {
-    const steps = "      - uses: actions/checkout@v4\n";
+    const steps =
+      "      - uses: actions/checkout@v4\n        with:\n          persist-credentials: false\n";
     expect(checkWorkflow(W, job(steps), index)).toHaveLength(1);
   });
 
