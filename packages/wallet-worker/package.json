@@ -80,7 +80,7 @@
   "devDependencies": {
     "@arethetypeswrong/cli": "0.18.5",
     "@noble/hashes": "2.4.0",
-    "@playwright/test": "1.65.1",
+    "@playwright/test": "1.65.2",
     "@qntx/nostr": "0.19.2",
     "@qntx/spark": "0.5.2",
     "@qntx/spark-wasm": "0.5.2",
@@ -91,8 +91,8 @@
     "@scure/btc-signer": "2.4.1",
     "@types/node": "26.6.11",
     "@vitest/browser-playwright": "5.1.1",
-    "electron": "45.5.0",
-    "playwright": "1.65.1",
+    "electron": "45.6.2",
+    "playwright": "1.65.2",
     "publint": "0.3.25",
     "typescript": "7.0.2",
     "vite-plus": "1.8.0"
