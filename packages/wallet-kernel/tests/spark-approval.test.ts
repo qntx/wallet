@@ -1447,4 +1447,162 @@ describe("evidence layer (WD-085)", () => {
     const pkgs = await prepareTransfer(t, idX, "other-leaf", SSP, 30_000);
     expect(errCode(await signTransfer(t, idX, pkgs))).toBe("approval-required");
   });
+
+  it("D4 — one service approval pairs at most its own budget across split packages", async () => {
+    // The reviewer's N1 probe: three leaves charged to a 30 500 budget at 1 sat each, then each
+    // routed to the SSP in its own package with a real 30 000 share. Per-package pairing signed
+    // all three (90 000 under one approval); the cumulative charged total now refuses the second.
+    const t = await setup();
+    ok(await approve(t, { kind: "lightning", invoice: BIG_INVOICE, maxFeeSats: 500 }));
+    const htlc = htlcScript(t, BIG_PAYMENT_HASH);
+    for (const i of [0, 1, 2]) {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- sequential share calls
+      expect(errCode(await signFrost(t, lightningJob(`lnr-${i}`, 1, htlc)))).toBeUndefined();
+    }
+    // Package 1: charged total = 30 000 + 1 + 1 = 30 002 ≤ 30 500 — paired.
+    const first = await prepareTransfer(
+      t,
+      "3f7b2e1c-1a2b-4c3d-8e4f-000000000e01",
+      "lnr-0",
+      SSP,
+      30_000,
+    );
+    expect(
+      errCode(await signTransfer(t, "3f7b2e1c-1a2b-4c3d-8e4f-000000000e01", first)),
+    ).toBeUndefined();
+    // Packages 2 and 3: charged total = 60 001 / 90 000 > 30 500 — refused.
+    for (const [i, suffix] of [
+      [1, "0e02"],
+      [2, "0e03"],
+    ] as const) {
+      const id = `3f7b2e1c-1a2b-4c3d-8e4f-00000000${suffix}`;
+      // oxlint-disable-next-line eslint/no-await-in-loop -- sequential packages
+      const pkgs = await prepareTransfer(t, id, `lnr-${i}`, SSP, 30_000);
+      // oxlint-disable-next-line eslint/no-await-in-loop -- sequential packages
+      expect(errCode(await signTransfer(t, id, pkgs))).toBe("approval-required");
+    }
+  });
+
+  it("D4-control — the same over-budget leaves in one package are refused", async () => {
+    const t = await setup();
+    ok(await approve(t, { kind: "lightning", invoice: BIG_INVOICE, maxFeeSats: 500 }));
+    const htlc = htlcScript(t, BIG_PAYMENT_HASH);
+    for (const i of [0, 1, 2]) {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- sequential share calls
+      expect(errCode(await signFrost(t, lightningJob(`lnc-${i}`, 1, htlc)))).toBeUndefined();
+    }
+    const id = "3f7b2e1c-1a2b-4c3d-8e4f-000000000e10";
+    const pkgs = await prepareTransferMany(
+      t,
+      id,
+      SSP,
+      [0, 1, 2].map((i) => ({ leafId: `lnc-${i}`, amountSats: 30_000, outputSats: 30_000 })),
+    );
+    expect(errCode(await signTransfer(t, id, pkgs))).toBe("approval-required");
+  });
+
+  it("pairs split packages whose cumulative recorded total still fits the approval", async () => {
+    // The legit multi-package case the cumulative bound must keep: two 15 000 leaves charged at
+    // their real values to a 30 500 approval, sent to the SSP as two packages — both pair.
+    const t = await setup();
+    ok(await approve(t, { kind: "lightning", invoice: BIG_INVOICE, maxFeeSats: 500 }));
+    const htlc = htlcScript(t, BIG_PAYMENT_HASH);
+    expect(errCode(await signFrost(t, lightningJob("split-a", 15_000, htlc)))).toBeUndefined();
+    expect(errCode(await signFrost(t, lightningJob("split-b", 15_000, htlc)))).toBeUndefined();
+    for (const [leafId, suffix] of [
+      ["split-a", "0e21"],
+      ["split-b", "0e22"],
+    ] as const) {
+      const id = `3f7b2e1c-1a2b-4c3d-8e4f-00000000${suffix}`;
+      // oxlint-disable-next-line eslint/no-await-in-loop -- sequential packages
+      const pkgs = await prepareOnly(t, id, leafId, SSP);
+      // oxlint-disable-next-line eslint/no-await-in-loop -- sequential packages
+      expect(errCode(await signTransfer(t, id, pkgs))).toBeUndefined();
+    }
+  });
+
+  it("D3 — a foreign share landing between the gate and the consume commit withholds the signature", async () => {
+    // Reverse-order TOCTOU: instance B raises the leaf's record after A's package gate computes
+    // the total but before A's consume commit — the CAS retry must re-total and refuse.
+    const shared = createMemoryStore();
+    const t = await setup(fakeKeystore(), shared);
+    const tB = await restart(t, shared);
+    const idA = "3f7b2e1c-1a2b-4c3d-8e4f-000000000e30";
+    const pkgsA = await prepareTransfer(t, idA, "leaf-r2", SSP, 1);
+    await prepareOnly(tB, "3f7b2e1c-1a2b-4c3d-8e4f-000000000e31", "leaf-r2", SSP);
+    // Interpose B's share commit between A's gate and A's consume commit.
+    let fired = false;
+    let interposed: string | undefined = "unreached";
+    const original = shared.commit;
+    shared.commit = async (ops) => {
+      // oxlint-disable-next-line vitest/no-conditional-in-test -- the interposition needs a fire-once switch
+      if (!fired && ops.some((op) => op.op === "put-record")) {
+        fired = true;
+        shared.commit = original;
+        interposed = errCode(await signFrost(tB, refundJob("leaf-r2", SSP, 100_000)));
+      }
+      return original(ops);
+    };
+    expect(errCode(await signTransfer(t, idA, pkgsA))).toBe("approval-required");
+    expect(fired).toBe(true);
+    expect(interposed).toBeUndefined();
+  });
+
+  it("a foreign share inflating the paired charged total between gate and commit revokes the pairing", async () => {
+    // Same window against the cumulative bound: A's paired gate sees 30 001 charged; B raises the
+    // sibling leaf's record to 30 000 before A's consume commit — the CAS re-check must refuse.
+    const shared = createMemoryStore();
+    const t = await setup(fakeKeystore(), shared);
+    ok(await approve(t, { kind: "lightning", invoice: BIG_INVOICE, maxFeeSats: 500 }));
+    const htlc = htlcScript(t, BIG_PAYMENT_HASH);
+    expect(errCode(await signFrost(t, lightningJob("pair-a", 1, htlc)))).toBeUndefined();
+    expect(errCode(await signFrost(t, lightningJob("pair-b", 1, htlc)))).toBeUndefined();
+    const tB = await restart(t, shared);
+    await prepareOnly(tB, "3f7b2e1c-1a2b-4c3d-8e4f-000000000e41", "pair-b", SSP);
+    const idA = "3f7b2e1c-1a2b-4c3d-8e4f-000000000e40";
+    const pkgsA = await prepareTransfer(t, idA, "pair-a", SSP, 30_000);
+    let fired = false;
+    let interposed: string | undefined = "unreached";
+    const original = shared.commit;
+    shared.commit = async (ops) => {
+      // oxlint-disable-next-line vitest/no-conditional-in-test -- the interposition needs a fire-once switch
+      if (!fired && ops.some((op) => op.op === "put-record")) {
+        fired = true;
+        shared.commit = original;
+        interposed = errCode(await signFrost(tB, refundJob("pair-b", SSP, 30_000)));
+      }
+      return original(ops);
+    };
+    // Charged total on the reloaded image: 30 000 + 30 000 > 30 500 — pairing revoked.
+    expect(errCode(await signTransfer(t, idA, pkgsA))).toBe("approval-required");
+    expect(fired).toBe(true);
+    expect(interposed).toBeUndefined();
+  });
+
+  it("rejects a prepared set whose leaves resolve to the same signing key", async () => {
+    const t = await setup();
+    const result = await t.h.call(
+      "spark.prepareTransfer",
+      {
+        account: t.account,
+        request: {
+          transferId: "3f7b2e1c-1a2b-4c3d-8e4f-000000000e50",
+          leaves: [
+            {
+              leafId: "dup-1",
+              key: { type: "leaf", leafId: "dup-k" },
+              receiverIdentityPublicKey: SSP,
+            },
+            {
+              leafId: "dup-2",
+              key: { type: "leaf", leafId: "dup-k" },
+              receiverIdentityPublicKey: SSP,
+            },
+          ],
+        },
+      },
+      t.session,
+    );
+    expect(errCode(result)).toBe("invalid-input");
+  });
 });

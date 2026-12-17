@@ -54,7 +54,12 @@ over the leaf set recorded at `spark.prepareTransfer` — `outflow.totalSats` is
 An all-SSP leaf set whose kernel total is at most **20 000 sats** may pass without a new prompt;
 one above it needs either a service approval that already charged those exact leaves (lightning
 or coop exit — the pairing that keeps post-#129 service flows working) or a normal single-use
-transfer approval to the bound SSP identity covering the kernel total. Otherwise the signature
+transfer approval to the bound SSP identity covering the kernel total. Service pairing is
+cumulative per approval: a package pairs only while Σ `max` over every leaf ever charged to the
+approval — not only the package's own leaves — stays within its budget, so splitting the outflow
+across packages cannot multiply what one approval routes. The paired approval and its cumulative
+bound are re-checked inside the consume commit's CAS retry, closing the cross-instance window
+the same way as the per-package bound. Otherwise the signature
 is refused with `approval-required`. Once a leaf is consumed, a later `spark.signFrost` for it
 may claim at most the `max` recorded at consumption: a valid share carries the leaf's real
 value, which is exactly what the package's authorization already accounted for, so a higher
@@ -79,7 +84,8 @@ event — not a lifetime, per-session or rolling cumulative loss limit.
 - **Honest wallet versus misbehaving SSP**, the primary trial-scope threat. An SSP that
   misprices or short-changes an unapproved swap can take at most 20 000 sats of input value per
   swap before approval is required — except leaves already charged to an earlier lightning or
-  exit approval, whose exposure is bounded by that approval's own budget.
+  exit approval, whose exposure is bounded cumulatively by that approval's own budget across
+  every package paired to it.
 - **Deliberate re-pairing.** The proven chains below now fail closed: the recorded table and
   the consumed-leaf gate hold across sessions and do not depend on signer-internal bookkeeping.
 
@@ -93,7 +99,14 @@ probe E1/E2/E5) are closed at the kernel within one vault's lifetime:
   review F1; PoC `poc-service-authorized`). The kernel now gates every `transfer-package`
   signature on its own persisted leaf set before the signer runs, so a suppressed `swap` event
   can no longer skip the check; leaves a real service approval charged are paired to that
-  approval's budget instead of passing unbounded.
+  approval's cumulative budget instead of passing unbounded.
+- **Pairing budget reuse — closed.** The delta reviewer's D4 probe showed per-package pairing
+  letting one 30 500-sat approval route 90 000 sats to the SSP in three packages. Pairing now
+  bounds the cumulative recorded value of every leaf charged to the approval — a charged leaf
+  reserves its recorded `max` against the budget whether or not a package ever carries it, and
+  a caller-claimed low charge re-prices the moment a real share raises the record. Retries and
+  renewals re-pair freely (the charged set is unchanged); the approval's 60 s TTL bounds the
+  window, and lock disposes the in-memory approval.
 - **Share re-pairing PoCs A/B/C — closed.** A second pending `prepareTransfer` of a consumed
   leaf (A) hits the consumed-leaf claim bound; a share minted by an earlier signer instance (B)
   is bounded because `spark-leaf` records persist in the vault; FIFO eviction (C) is defeated
@@ -113,8 +126,16 @@ probe E1/E2/E5) are closed at the kernel within one vault's lifetime:
   import keeps the same wallet alive and is exempt — the records survive it by design.
 - **Inflation DoS — open, safe direction.** Garbage-high prevouts permanently raise records;
   an attacker can wedge a leaf into always-requiring-approval but cannot widen what it moves.
-- **Repetition — open.** The budget is per swap event; repeated in-bound swaps repeat the
-  exposure by design.
+- **Repetition — open.** The 20 000-sat budget is per swap event; repeated in-bound swaps
+  repeat the exposure by design. A `transfer` approval does not pin the destination for
+  in-bound values either: a leaf a 15 000-sat approved transfer consumed can still route to
+  the SSP under the unapproved ceiling — containment covers it, the approval's receiver does
+  not.
+- **Charged-but-unused leaves reserve budget — accepted cost.** The cumulative pairing bound
+  counts every leaf charged to a service approval at its recorded value, consumed or not. A
+  send whose charged leaves go unused (the package was never signed, the SO rejected it)
+  still holds them against the budget until the approval expires — fail-closed; the host
+  re-approves rather than the kernel reasoning about refunds.
 - **E6b griefing — open, separate finding.** The live probe also showed a package accepted
   whose receiver cannot decrypt the key-tweak cipher (unclaimable leaf). Orthogonal to this
   bound; tracked upstream.
@@ -127,11 +148,13 @@ assumption; the signer does not authenticate the amount by itself.
 
 ## Remediation status
 
-1. **Kernel leaf-set pairing — landed.** A `swap` package whose leaf set ⊆ a live
-   lightning/exit approval's charged-leaf set, and whose kernel total fits that approval's
-   budget, is covered by the service approval — no separate SSP approval needed. This keeps
-   every lightning send and coop exit working when the pin moves to a post-#129 signer that
-   emits the second `swap` event at full input value.
+1. **Kernel leaf-set pairing — landed, cumulative.** A `swap` package whose leaf set ⊆ a live
+   lightning/exit approval's charged-leaf set is covered by that approval while the cumulative
+   recorded value charged to it — Σ `max` over every charged leaf, re-priced as real shares
+   land — stays within its budget, re-checked on the committed image inside the consume CAS.
+   No separate SSP approval needed, and no per-package multiplication of the budget. This
+   keeps every lightning send and coop exit working when the pin moves to a post-#129 signer
+   that emits the second `swap` event at full input value.
 2. **Kernel evidence layer — landed.** `packages/wallet-kernel/src/modules/spark/evidence.ts`
    persists `spark-leaf` records (`max` + `consumed`) per signing pubkey; `spark.signFrost`
    raises `max` after every issued share and refuses a consumed leaf above the ceiling;
@@ -245,3 +268,9 @@ assumption; the signer does not authenticate the amount by itself.
   commit's CAS retry against the reloaded image, closing the cross-instance window; the
   consume commit materializes its key list so a conflict retry cannot skip the marks; and
   wallet delete + re-import is named as a table-reset residual.
+- 2026-12-18: Hardened again after the delta review (qntx/wallet#618). Service pairing is now
+  cumulative per approval — Σ recorded `max` over every leaf ever charged to the approval
+  must fit its budget, re-checked inside the consume CAS — closing the N-package reuse probe
+  (90 000 sats under one 30 500-sat approval). `spark.prepareTransfer` rejects leaf sets
+  whose entries resolve to one signing key, so kernel and SO leaf-set accounting can no
+  longer disagree.

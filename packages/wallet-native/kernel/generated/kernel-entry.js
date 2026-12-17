@@ -79492,16 +79492,31 @@ zoo`.split("\n"));
 		if (approval.intent.kind === "exit") return approval.intent.amountSats + approval.intent.maxFeeSats;
 	};
 	/**
+	* The recorded value charged to a service approval: Σ over `spentLeaves` of the larger of the
+	* persisted `max` and the claim recorded at charge time. Because leaf records only grow, a leaf
+	* charged on a caller-claimed low prevout re-prices the moment a real share raises its record —
+	* which any executable package needs — so this is the cumulative bound on what the approval can
+	* route, not a per-package figure.
+	*/
+	var chargedTotal = (image, dek, key, approval) => {
+		let total = 0;
+		for (const [pubkeyHex, claimed] of approval.spentLeaves) {
+			var _leafEvidence$max, _leafEvidence;
+			total += Math.max((_leafEvidence$max = (_leafEvidence = leafEvidence(image, dek, key, pubkeyHex)) === null || _leafEvidence === void 0 ? void 0 : _leafEvidence.max) !== null && _leafEvidence$max !== void 0 ? _leafEvidence$max : 0, claimed);
+		}
+		return total;
+	};
+	/**
 	* Service-approval pairing (post-#129 second `swap` event): a swap whose whole prepared leaf set
 	* sits inside a live lightning/exit approval's spent-leaf set is covered by that approval when the
-	* kernel's own Σ max-prevout stays within the approval's budget. The leaf set is fixed by the
+	* cumulative recorded value charged to it still fits its budget. The leaf set is fixed by the
 	* key-tweak package and the leaf values by the persisted records, so an attacker can at most route
-	* value the user already approved spending; a leaf charged against the budget on a caller-claimed
-	* low prevout stops pairing the moment a real share raises its record.
+	* value the user already approved spending: charging is cumulative on claims, pairing is cumulative
+	* on recorded maxima, and splitting the outflow across packages cannot multiply the budget.
 	*/
-	var servicePair = (leafSet, totalSats, live) => live.find((approval) => {
+	var servicePair = (ctx, dek, key, leafSet, live) => live.find((approval) => {
 		const budget = serviceBudget(approval);
-		return budget !== void 0 && totalSats <= budget && [...leafSet.keys()].every((pubkeyHex) => approval.spentLeaves.has(pubkeyHex));
+		return budget !== void 0 && [...leafSet.keys()].every((pubkeyHex) => approval.spentLeaves.has(pubkeyHex)) && chargedTotal(ctx.image, dek, key, approval) <= budget;
 	});
 	/**
 	* The WD-085 swap rule computed entirely from kernel records: pairing against live service
@@ -79512,11 +79527,12 @@ zoo`.split("\n"));
 		var _approval$intent$rece;
 		const key = poolKey(account);
 		const total = leafSetTotal(ctx.image, dek, key, [...leafSet.keys()]);
-		const paired = servicePair(leafSet, total, live);
+		const paired = servicePair(ctx, dek, key, leafSet, live);
 		if (paired !== void 0) {
 			var _serviceBudget;
 			return {
 				verdict: "paired",
+				approval: paired,
 				limit: (_serviceBudget = serviceBudget(paired)) !== null && _serviceBudget !== void 0 ? _serviceBudget : 0
 			};
 		}
@@ -79556,8 +79572,8 @@ zoo`.split("\n"));
 		}
 		const totals = /* @__PURE__ */ new Map();
 		for (const [pubkeyHex, receiverHex] of leafSet) {
-			var _leafEvidence$max, _leafEvidence, _totals$get;
-			const max = (_leafEvidence$max = (_leafEvidence = leafEvidence(ctx.image, dek, key, pubkeyHex)) === null || _leafEvidence === void 0 ? void 0 : _leafEvidence.max) !== null && _leafEvidence$max !== void 0 ? _leafEvidence$max : 0;
+			var _leafEvidence$max2, _leafEvidence2, _totals$get;
+			const max = (_leafEvidence$max2 = (_leafEvidence2 = leafEvidence(ctx.image, dek, key, pubkeyHex)) === null || _leafEvidence2 === void 0 ? void 0 : _leafEvidence2.max) !== null && _leafEvidence$max2 !== void 0 ? _leafEvidence$max2 : 0;
 			totals.set(receiverHex, ((_totals$get = totals.get(receiverHex)) !== null && _totals$get !== void 0 ? _totals$get : 0) + max);
 		}
 		const covered = live.find((approval) => {
@@ -79583,8 +79599,8 @@ zoo`.split("\n"));
 	var packageTotalsWithin = (ctx, dek, key, leafSet, bound) => {
 		const totals = /* @__PURE__ */ new Map();
 		for (const [pubkeyHex, receiverHex] of leafSet) {
-			var _leafEvidence$max2, _leafEvidence2, _totals$get2;
-			const max = (_leafEvidence$max2 = (_leafEvidence2 = leafEvidence(ctx.image, dek, key, pubkeyHex)) === null || _leafEvidence2 === void 0 ? void 0 : _leafEvidence2.max) !== null && _leafEvidence$max2 !== void 0 ? _leafEvidence$max2 : 0;
+			var _leafEvidence$max3, _leafEvidence3, _totals$get2;
+			const max = (_leafEvidence$max3 = (_leafEvidence3 = leafEvidence(ctx.image, dek, key, pubkeyHex)) === null || _leafEvidence3 === void 0 ? void 0 : _leafEvidence3.max) !== null && _leafEvidence$max3 !== void 0 ? _leafEvidence$max3 : 0;
 			totals.set(receiverHex, ((_totals$get2 = totals.get(receiverHex)) !== null && _totals$get2 !== void 0 ? _totals$get2 : 0) + max);
 		}
 		for (const [receiverHex, total] of totals) {
@@ -79849,7 +79865,12 @@ zoo`.split("\n"));
 						const index = live.indexOf(gate.verdict.approval);
 						if (index !== -1) live.splice(index, 1);
 					}
-					await consumeLeaves(ctx, dek, key, [...leafSet.keys()], () => packageTotalsWithin(ctx, dek, key, leafSet, gate.bound));
+					await consumeLeaves(ctx, dek, key, [...leafSet.keys()], () => {
+						var _serviceBudget2;
+						packageTotalsWithin(ctx, dek, key, leafSet, gate.bound);
+						const { verdict } = gate;
+						if ((verdict === null || verdict === void 0 ? void 0 : verdict.verdict) === "paired" && chargedTotal(ctx.image, dek, key, verdict.approval) > ((_serviceBudget2 = serviceBudget(verdict.approval)) !== null && _serviceBudget2 !== void 0 ? _serviceBudget2 : 0)) throw approvalRequired();
+					});
 					(_state$prepared$get2 = state.prepared.get(key)) === null || _state$prepared$get2 === void 0 || _state$prepared$get2.delete(statement.transferId);
 					return signature;
 				}),
@@ -79861,16 +79882,18 @@ zoo`.split("\n"));
 					(_state$prepared$get3 = state.prepared.get(account)) === null || _state$prepared$get3 === void 0 || _state$prepared$get3.delete(params.request.transferId);
 					const prepared = await signer.prepareTransfer(params.request);
 					const pubkeys = await signer.publicKeys(params.request.leaves.map((leaf) => leaf.key));
+					const leafSet = new Map(params.request.leaves.map((leaf, index) => {
+						const pubkey = pubkeys[index];
+						if (pubkey === void 0) throw new KernelError("integrity", "spark signer returned fewer keys than leaves");
+						return [bytesToHex$5(pubkey), bytesToHex$5(leaf.receiverIdentityPublicKey)];
+					}));
+					if (leafSet.size !== params.request.leaves.length) throw new KernelError("invalid-input", "transfer package lists the same signing key twice");
 					let pending = state.prepared.get(account);
 					if (pending === void 0) {
 						pending = /* @__PURE__ */ new Map();
 						state.prepared.set(account, pending);
 					}
-					pending.set(params.request.transferId, new Map(params.request.leaves.map((leaf, index) => {
-						const pubkey = pubkeys[index];
-						if (pubkey === void 0) throw new KernelError("integrity", "spark signer returned fewer keys than leaves");
-						return [bytesToHex$5(pubkey), bytesToHex$5(leaf.receiverIdentityPublicKey)];
-					})));
+					pending.set(params.request.transferId, leafSet);
 					if (pending.size > MAX_PREPARED_TRANSFERS) {
 						var _pending$keys$next$va;
 						pending.delete((_pending$keys$next$va = pending.keys().next().value) !== null && _pending$keys$next$va !== void 0 ? _pending$keys$next$va : "");

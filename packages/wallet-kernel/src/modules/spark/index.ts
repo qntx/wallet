@@ -20,7 +20,7 @@ import { PROMPT_BOUNDS, promptLocale } from "../../prompts.ts";
 import type { Secret } from "../../secret/secret.ts";
 import { wipe } from "../../secret/secret.ts";
 import { BLIND_SIGNING, policyEnabled } from "../../vault/policy.ts";
-import type { StoredRecord } from "../../vault/store.ts";
+import type { StoredRecord, VaultImage } from "../../vault/store.ts";
 import type { OpenedRecord } from "../../vault/vault.ts";
 import { findSeedWallet, verifyFactor } from "../../vault/vault.ts";
 /**
@@ -446,24 +446,41 @@ const serviceBudget = (approval: Approval): number | undefined => {
 };
 
 /**
+ * The recorded value charged to a service approval: Σ over `spentLeaves` of the larger of the
+ * persisted `max` and the claim recorded at charge time. Because leaf records only grow, a leaf
+ * charged on a caller-claimed low prevout re-prices the moment a real share raises its record —
+ * which any executable package needs — so this is the cumulative bound on what the approval can
+ * route, not a per-package figure.
+ */
+const chargedTotal = (image: VaultImage, dek: Secret, key: string, approval: Approval): number => {
+  let total = 0;
+  for (const [pubkeyHex, claimed] of approval.spentLeaves) {
+    total += Math.max(leafEvidence(image, dek, key, pubkeyHex)?.max ?? 0, claimed);
+  }
+  return total;
+};
+
+/**
  * Service-approval pairing (post-#129 second `swap` event): a swap whose whole prepared leaf set
  * sits inside a live lightning/exit approval's spent-leaf set is covered by that approval when the
- * kernel's own Σ max-prevout stays within the approval's budget. The leaf set is fixed by the
+ * cumulative recorded value charged to it still fits its budget. The leaf set is fixed by the
  * key-tweak package and the leaf values by the persisted records, so an attacker can at most route
- * value the user already approved spending; a leaf charged against the budget on a caller-claimed
- * low prevout stops pairing the moment a real share raises its record.
+ * value the user already approved spending: charging is cumulative on claims, pairing is cumulative
+ * on recorded maxima, and splitting the outflow across packages cannot multiply the budget.
  */
 const servicePair = (
+  ctx: KernelContext,
+  dek: Secret,
+  key: string,
   leafSet: ReadonlyMap<string, string>,
-  totalSats: number,
   live: ReadonlyArray<Approval>,
 ): Approval | undefined =>
   live.find((approval) => {
     const budget = serviceBudget(approval);
     return (
       budget !== undefined &&
-      totalSats <= budget &&
-      [...leafSet.keys()].every((pubkeyHex) => approval.spentLeaves.has(pubkeyHex))
+      [...leafSet.keys()].every((pubkeyHex) => approval.spentLeaves.has(pubkeyHex)) &&
+      chargedTotal(ctx.image, dek, key, approval) <= budget
     );
   });
 
@@ -473,8 +490,12 @@ const servicePair = (
  * budget, the unapproved ceiling, or the SSP-approved amount.
  */
 type SwapVerdict =
-  | { readonly verdict: "paired" | "in-bound"; readonly limit: number }
-  | { readonly verdict: "approvable"; readonly approval: Approval; readonly limit: number }
+  | { readonly verdict: "in-bound"; readonly limit: number }
+  | {
+      readonly verdict: "paired" | "approvable";
+      readonly approval: Approval;
+      readonly limit: number;
+    }
   | { readonly verdict: "blocked" };
 
 /**
@@ -492,9 +513,9 @@ const gateSwap = (
 ): SwapVerdict => {
   const key = poolKey(account);
   const total = leafSetTotal(ctx.image, dek, key, [...leafSet.keys()]);
-  const paired = servicePair(leafSet, total, live);
+  const paired = servicePair(ctx, dek, key, leafSet, live);
   if (paired !== undefined) {
-    return { verdict: "paired", limit: serviceBudget(paired) ?? 0 };
+    return { verdict: "paired", approval: paired, limit: serviceBudget(paired) ?? 0 };
   }
   if (total <= SPARK_SWAP_UNAPPROVED_MAX_SATS) {
     return { verdict: "in-bound", limit: SPARK_SWAP_UNAPPROVED_MAX_SATS };
@@ -1063,10 +1084,20 @@ export function createSparkModule(): SparkModule {
         }
         /* Re-checking the bound inside the CAS build closes the cross-instance window: a share
            another kernel minted between the gate above and this commit can only have raised the
-           recorded maxima, and a total that no longer fits withholds the signature. */
-        await consumeLeaves(ctx, dek, key, [...leafSet.keys()], () =>
-          packageTotalsWithin(ctx, dek, key, leafSet, gate.bound),
-        );
+           recorded maxima, and a total that no longer fits withholds the signature. A paired
+           package additionally re-checks the approval's cumulative charged total — a foreign
+           share raising a sibling leaf past the budget revokes the pairing. */
+        await consumeLeaves(ctx, dek, key, [...leafSet.keys()], () => {
+          packageTotalsWithin(ctx, dek, key, leafSet, gate.bound);
+          const { verdict } = gate;
+          if (
+            verdict?.verdict === "paired" &&
+            chargedTotal(ctx.image, dek, key, verdict.approval) >
+              (serviceBudget(verdict.approval) ?? 0)
+          ) {
+            throw approvalRequired();
+          }
+        });
         state.prepared.get(key)?.delete(statement.transferId);
         return signature;
       }),
@@ -1086,23 +1117,30 @@ export function createSparkModule(): SparkModule {
         state.prepared.get(account)?.delete(params.request.transferId);
         const prepared = await signer.prepareTransfer(params.request);
         const pubkeys = await signer.publicKeys(params.request.leaves.map((leaf) => leaf.key));
+        const leafSet = new Map(
+          params.request.leaves.map((leaf, index) => {
+            const pubkey = pubkeys[index];
+            if (pubkey === undefined) {
+              throw new KernelError("integrity", "spark signer returned fewer keys than leaves");
+            }
+            return [bytesToHex(pubkey), bytesToHex(leaf.receiverIdentityPublicKey)] as const;
+          }),
+        );
+        /* The kernel's leaf set is keyed by signing pubkey while the package is keyed by leaf:
+           two entries resolving to one key would total once here and twice at the SO — fail
+           closed instead of counting silently. */
+        if (leafSet.size !== params.request.leaves.length) {
+          throw new KernelError(
+            "invalid-input",
+            "transfer package lists the same signing key twice",
+          );
+        }
         let pending = state.prepared.get(account);
         if (pending === undefined) {
           pending = new Map();
           state.prepared.set(account, pending);
         }
-        pending.set(
-          params.request.transferId,
-          new Map(
-            params.request.leaves.map((leaf, index) => {
-              const pubkey = pubkeys[index];
-              if (pubkey === undefined) {
-                throw new KernelError("integrity", "spark signer returned fewer keys than leaves");
-              }
-              return [bytesToHex(pubkey), bytesToHex(leaf.receiverIdentityPublicKey)] as const;
-            }),
-          ),
-        );
+        pending.set(params.request.transferId, leafSet);
         if (pending.size > MAX_PREPARED_TRANSFERS) {
           pending.delete(pending.keys().next().value ?? "");
         }
