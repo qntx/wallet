@@ -55,15 +55,19 @@ An all-SSP leaf set whose kernel total is at most **20 000 sats** may pass witho
 one above it needs either a service approval that already charged those exact leaves (lightning
 or coop exit — the pairing that keeps post-#129 service flows working) or a normal single-use
 transfer approval to the bound SSP identity covering the kernel total. Otherwise the signature
-is refused with `approval-required`. A later `spark.signFrost` touching a consumed leaf is
-bound-checked at the share level by the same ceiling.
+is refused with `approval-required`. Once a leaf is consumed, a later `spark.signFrost` for it
+may claim at most the `max` recorded at consumption: a valid share carries the leaf's real
+value, which is exactly what the package's authorization already accounted for, so a higher
+claim is always the re-pairing path. An honest resend or renewal re-signs the same prevout and
+passes. Both checks re-run against the committed image inside the evidence commit's CAS retry,
+so a concurrent kernel instance cannot slip a share or a package total past a stale gate.
 
 Within one vault's lifetime this **is** an executable-amount bound: every valid share records
 its true leaf value (operators reject understated shares — verified live, probe E4), records
 are durable and unbounded, and a consumed leaf cannot be re-signed into a different receiver
-above the ceiling. Cross-device and vault-reset shares remain invisible to the table — that
-residual is accepted below. The budget is per swap event — not a lifetime, per-session or
-rolling cumulative loss limit.
+above what its consuming package was authorized for. Cross-device and vault-reset shares
+remain invisible to the table — that residual is accepted below. The budget is per swap
+event — not a lifetime, per-session or rolling cumulative loss limit.
 
 ## What the check still prevents
 
@@ -91,8 +95,8 @@ probe E1/E2/E5) are closed at the kernel within one vault's lifetime:
   can no longer skip the check; leaves a real service approval charged are paired to that
   approval's budget instead of passing unbounded.
 - **Share re-pairing PoCs A/B/C — closed.** A second pending `prepareTransfer` of a consumed
-  leaf (A) hits the consumed-leaf gate; a share minted by an earlier signer instance (B) is
-  bounded because `spark-leaf` records persist in the vault; FIFO eviction (C) is defeated
+  leaf (A) hits the consumed-leaf claim bound; a share minted by an earlier signer instance (B)
+  is bounded because `spark-leaf` records persist in the vault; FIFO eviction (C) is defeated
   because the kernel table is durable and has no size cap. Kernel-level regression tests replay
   each chain in `spark-approval.test.ts`.
 - **Same mechanism on plain `transfer` outflows — closed the same way.** The pre-sign gate
@@ -102,6 +106,11 @@ probe E1/E2/E5) are closed at the kernel within one vault's lifetime:
   another device, or signed before a vault reset, is invisible to this table. Within the
   nonce-retention window an attacker controlling hosts on two devices sharing one account can
   still re-pair. Full closure needs the upstream payload binding below.
+- **Wallet delete + re-import — open.** The record ids key on `walletId`, which is
+  seed-deterministic: deleting the wallet and re-importing the same mnemonic recreates the
+  account under the same id while `walletDeleteOps` removed the leaf records, so the table
+  starts empty and consumed leaves mint fresh shares until their packages re-sign. A card
+  import keeps the same wallet alive and is exempt — the records survive it by design.
 - **Inflation DoS — open, safe direction.** Garbage-high prevouts permanently raise records;
   an attacker can wedge a leaf into always-requiring-approval but cannot widen what it moves.
 - **Repetition — open.** The budget is per swap event; repeated in-bound swaps repeat the
@@ -213,7 +222,7 @@ assumption; the signer does not authenticate the amount by itself.
   PoCs A/B/C; delta review at `bb5d979`).
 - Live re-pairing probe on the local SO stack (verdict: accepted — E1/E2/E5, including
   cross-session and swap-primary; understated share rejected at FROST aggregation — E4; E6b
-  griefing finding): `/Users/xu/.orca/bots/meowl/evidence/spark-repair-live-test/report.md`.
+  griefing finding): `spark-repair-live-test` report in the review workspace.
 
 ## History
 
@@ -228,3 +237,11 @@ assumption; the signer does not authenticate the amount by itself.
   confirmed operator acceptance (E1/E2/E5), so the closed chains were real gaps, not theory.
   The bound is restated as real within one vault's lifetime; cross-device/vault-reset remains
   the accepted residual pending upstream payload binding.
+- 2026-12-18: Hardened after a second independent review (qntx/wallet#618). The consumed-leaf
+  gate moved from the stale recorded `max` to the incoming claim: a share on a consumed leaf
+  may claim at most the `max` recorded at consumption — closing the understate-then-real
+  bypass that let a 1-sat-claim record launder a 100 000-sat re-sign — while keeping honest
+  resends (same prevout) working. The gate and the package bound re-run inside the evidence
+  commit's CAS retry against the reloaded image, closing the cross-instance window; the
+  consume commit materializes its key list so a conflict retry cannot skip the marks; and
+  wallet delete + re-import is named as a table-reset residual.

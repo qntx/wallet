@@ -124,6 +124,17 @@ export const leafEvidence = (
 };
 
 /**
+ * The claim bound for a consumed leaf. A valid share must carry the leaf's real value, and that
+ * value is what was already recorded when the consuming package signed — a claim above it (or a
+ * prevout the caller declines to state) is the re-pairing path, never an honest retry: an honest
+ * resend or renewal re-signs the same prevout.
+ */
+export const consumedViolation = (
+  held: SparkLeafEvidence | undefined,
+  claimed: number | undefined,
+): boolean => held?.consumed === true && (claimed === undefined || claimed > held.max);
+
+/**
  * The kernel's own input total for a prepared leaf set: Σ persisted `max` over the leaf public
  * keys. A leaf with no record contributes 0 — no share was ever issued for it, so no valid share
  * exists that could move it.
@@ -132,7 +143,7 @@ export const leafSetTotal = (
   image: VaultImage,
   dek: Secret,
   account: string,
-  leafPubkeys: Iterable<string>,
+  leafPubkeys: ReadonlyArray<string>,
 ): number => {
   let total = 0;
   for (const pubkeyHex of leafPubkeys) {
@@ -169,21 +180,30 @@ const commitLeaves = async (
 };
 
 /**
- * Raises each key's persisted `max` to the largest claim the just-signed shares carried. Runs only
- * after `signFrost` succeeded: a commit failure withholds the shares from the caller, so no share
- * can exist unrecorded.
+ * Raises each key's persisted `max` to the largest claim the just-signed shares carried, and
+ * re-checks the consumed-leaf claim bound on the image of every CAS attempt: a concurrent
+ * consumption moves the revision, `expect-revision` fails, the image reloads, and a claim that
+ * slipped past the pre-sign check is refused — the already-minted shares are withheld because the
+ * error propagates before they return. Runs only after `signFrost` succeeded: a commit failure
+ * withholds the shares from the caller, so no share can exist unrecorded.
  */
 export const recordIssuedShares = async (
   ctx: KernelContext,
   dek: Secret,
   account: string,
-  claims: ReadonlyMap<string, number>,
+  claims: ReadonlyMap<string, number | undefined>,
 ): Promise<void> =>
   commitLeaves(ctx, () => {
     const ops: StoreOp[] = [];
     for (const [pubkeyHex, claimed] of claims) {
       const held = leafEvidence(ctx.image, dek, account, pubkeyHex);
-      if (claimed > (held?.max ?? 0)) {
+      if (consumedViolation(held, claimed)) {
+        throw new KernelError(
+          "approval-required",
+          "consumed leaf: claim exceeds the recorded bound",
+        );
+      }
+      if (claimed !== undefined && claimed > (held?.max ?? 0)) {
         ops.push({
           op: "put-record",
           record: sealLeaf(ctx.platform, dek, account, pubkeyHex, {
@@ -197,7 +217,9 @@ export const recordIssuedShares = async (
   });
 
 /**
- * Marks the leaf public keys of a signed transfer package consumed. Runs only after `signIdentity`
+ * Marks the leaf public keys of a signed transfer package consumed. `revalidate` runs inside the
+ * CAS build so a foreign write caught by `expect-revision` is re-checked against the reloaded image
+ * — withholding the signature is the cross-instance package gate. Runs only after `signIdentity`
  * succeeded; a commit failure withholds the signature, so no signed package can exist with its
  * leaves still unmarked.
  */
@@ -205,9 +227,11 @@ export const consumeLeaves = async (
   ctx: KernelContext,
   dek: Secret,
   account: string,
-  leafPubkeys: Iterable<string>,
+  leafPubkeys: ReadonlyArray<string>,
+  revalidate?: () => void,
 ): Promise<void> =>
   commitLeaves(ctx, () => {
+    revalidate?.();
     const ops: StoreOp[] = [];
     for (const pubkeyHex of leafPubkeys) {
       const held = leafEvidence(ctx.image, dek, account, pubkeyHex);

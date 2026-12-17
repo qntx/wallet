@@ -26,6 +26,7 @@ import {
 } from "@qntx/spark/signer";
 import type { ProtocolValue } from "@qntx/wallet/protocol";
 
+import { KernelError } from "../src/errors.ts";
 import { SPARK_SWAP_UNAPPROVED_MAX_SATS } from "../src/modules/spark/index.ts";
 import type { KeystorePrompt } from "../src/platform.ts";
 import { codePoints, PROMPT_BOUNDS, PROMPT_TABLES } from "../src/prompts.ts";
@@ -69,8 +70,12 @@ const INVOICE =
 /** Zero-amount regtest invoice, payment hash 32×0x0c (same generator and key). */
 const ZERO_INVOICE =
   "lnbcrt1pj48ugqpp5psxqcrqvpsxqcrqvpsxqcrqvpsxqcrqvpsxqcrqvpsxqcrqvpsxqsp5qgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqdqzwvnp4qfwtmurydewmf64rnrektuh20g8r6svm0cpnpcuuay4ammw2cnumcxazknz2cuz74swc6vsttfhhp9m5z6k66u3y3pm2f4up3jx9aasz33v4q2kx7r69dv9egwxgedqhplzv6n649a2t9jh0phzgak9qpafqpz8anf9";
+/** 30 000 sat regtest invoice, payment hash 32×0x0e (same generator and key) — above the ceiling. */
+const BIG_INVOICE =
+  "lnbcrt300000000p1pj48ugqpp5pc8qurswpc8qurswpc8qurswpc8qurswpc8qurswpc8qurswpc8qsp5qgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqdq8w3jhxaqnp4qfwtmurydewmf64rnrektuh20g8r6svm0cpnpcuuay4ammw2cnumcudrkhggwuvcysexwd5emsshl3enfjaqtmrppydhpfa2pknk7du398zqvrsa7jjttwzfw26d2v493elqedf969gsdx4pdv57ktgnhrdgq7ekr0e";
 
 const PAYMENT_HASH = decodeBolt11(INVOICE).paymentHash;
+const BIG_PAYMENT_HASH = decodeBolt11(BIG_INVOICE).paymentHash;
 const OTHER_HASH = new Uint8Array(32).fill(0x0d);
 const SSP = sparkNetworkConfig("regtest").ssp.identityPublicKey;
 
@@ -1142,75 +1147,220 @@ describe("oversize approval prompts", () => {
 });
 
 /**
- * The WD-085 evidence layer, replayed as the probe's attack chains: persisted `spark-leaf` records
+ * The WD-085 evidence layer, replayed as the reviewer's PoC chains: persisted `spark-leaf` records
  * make the kernel — not the signer-reported `totalSats` — the source of the swap total; a signed
- * package consumes its leaves, so the re-pairing chains (live probe PoCs A/B) die at
- * `spark.signFrost` and again at `spark.signIdentity`; and a service approval (lightning/exit)
- * pairs with the SSP package covering the exact leaves it already charged.
+ * package consumes its leaves, and a consumed leaf's shares may then claim at most the prevout the
+ * package was authorized for, so the understate-then-real re-pairing chain dies at
+ * `spark.signFrost`; and a service approval (lightning/exit) pairs with the SSP package covering
+ * the exact leaves it already charged — with budgets above the 20 000-sat ceiling so the pairing
+ * itself, not the in-bound rule, is what lets them through.
  */
 describe("evidence layer (WD-085)", () => {
-  const BIG = 50_000;
-  const SMALL = 5000;
+  const REAL = 100_000;
 
-  it("PoC A — refuses to re-sign a consumed leaf above the ceiling, then refuses the re-paired package", async () => {
+  it("P1 — the real claim on a leaf consumed under a 1-sat claim and 1-sat approval is refused", async () => {
     const t = await setup();
-    // leaf-x moves to RECEIVER under a real transfer approval; its value (50 000) is recorded.
+    // Attacker understates the claim: the recorded max (and the approval) see 1 sat, not 100 000.
     const idA = "3f7b2e1c-1a2b-4c3d-8e4f-000000000301";
-    const pkgsA = await prepareTransfer(t, idA, "leaf-x", RECEIVER, BIG);
+    const pkgsA = await prepareTransfer(t, idA, "leaf-g", RECEIVER, 1);
     ok(
       await approve(t, {
         kind: "transfer",
-        receivers: [{ identityPublicKey: RECEIVER, amountSats: BIG }],
+        receivers: [{ identityPublicKey: RECEIVER, amountSats: 1 }],
       }),
     );
     expect(errCode(await signTransfer(t, idA, pkgsA))).toBeUndefined();
 
-    // The probe's move: re-prepare the SAME leaf toward the SSP and mint a fresh refund share —
-    // the consumed-leaf gate stops it before the signer is reached.
-    const idB = "3f7b2e1c-1a2b-4c3d-8e4f-000000000302";
-    const pkgsB = await prepareOnly(t, idB, "leaf-x", SSP);
-    expect(errCode(await signFrost(t, refundJob("leaf-x", SSP, BIG)))).toBe("approval-required");
-    // And the package gate sees the recorded 50 000 even if a share were smuggled in.
-    expect(errCode(await signTransfer(t, idB, pkgsB))).toBe("approval-required");
+    // The re-pair: claim the real 100 000 for the package to SSP. The bound checked is the
+    // claim, not the stale record — refused before the share exists.
+    await prepareOnly(t, "3f7b2e1c-1a2b-4c3d-8e4f-000000000302", "leaf-g", SSP);
+    expect(errCode(await signFrost(t, refundJob("leaf-g", SSP, REAL)))).toBe("approval-required");
   });
 
-  it("keeps a consumed leaf re-signable while its recorded max stays within the ceiling", async () => {
+  it("P2 — the real claim on a leaf consumed under a 1-sat claim and no approval is refused", async () => {
     const t = await setup();
-    const idC = "3f7b2e1c-1a2b-4c3d-8e4f-000000000303";
-    const pkgsC = await prepareTransfer(t, idC, "leaf-small", RECEIVER, SMALL);
+    const idA = "3f7b2e1c-1a2b-4c3d-8e4f-000000000311";
+    const pkgsA = await prepareTransfer(t, idA, "leaf-s", SSP, 1);
+    // 1 sat sits under the unapproved ceiling: no approval needed for the consuming package.
+    expect(errCode(await signTransfer(t, idA, pkgsA))).toBeUndefined();
+
+    await prepareOnly(t, "3f7b2e1c-1a2b-4c3d-8e4f-000000000312", "leaf-s", SSP);
+    expect(errCode(await signFrost(t, refundJob("leaf-s", SSP, REAL)))).toBe("approval-required");
+  });
+
+  it("P4 — every leaf of a multi-leaf package enforces its own claim bound", async () => {
+    const t = await setup();
+    const idA = "3f7b2e1c-1a2b-4c3d-8e4f-000000000321";
+    const leaves = Array.from({ length: 10 }, (_, i) => ({
+      leafId: `m-${i}`,
+      amountSats: 1,
+      outputSats: 1,
+    }));
+    const pkgsA = await prepareTransferMany(t, idA, SSP, leaves);
+    expect(errCode(await signTransfer(t, idA, pkgsA))).toBeUndefined();
+
+    // Ten understated records must not launder 1M sats: each real claim is refused on its own.
+    for (const [i] of leaves.entries()) {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- sequential share calls
+      await prepareOnly(t, `3f7b2e1c-1a2b-4c3d-8e4f-0000000003${40 + i}`, `m-${i}`, SSP);
+      // oxlint-disable-next-line eslint/no-await-in-loop -- sequential share calls
+      expect(errCode(await signFrost(t, refundJob(`m-${i}`, SSP, REAL)))).toBe("approval-required");
+    }
+  });
+
+  it("P6 — an honest resend re-signs a consumed leaf at the recorded prevout under a fresh approval", async () => {
+    const t = await setup();
+    const idA = "3f7b2e1c-1a2b-4c3d-8e4f-000000000331";
+    const pkgsA = await prepareTransfer(t, idA, "leaf-r", RECEIVER, 50_000);
     ok(
       await approve(t, {
         kind: "transfer",
-        receivers: [{ identityPublicKey: RECEIVER, amountSats: SMALL }],
+        receivers: [{ identityPublicKey: RECEIVER, amountSats: 50_000 }],
       }),
     );
-    expect(errCode(await signTransfer(t, idC, pkgsC))).toBeUndefined();
+    expect(errCode(await signTransfer(t, idA, pkgsA))).toBeUndefined();
 
-    // Bound rule: any valid share on this leaf can still move at most 5 000 — silent, as before.
-    const idD = "3f7b2e1c-1a2b-4c3d-8e4f-000000000304";
-    const pkgsD = await prepareOnly(t, idD, "leaf-small", SSP);
-    expect(errCode(await signFrost(t, refundJob("leaf-small", SSP, SMALL)))).toBeUndefined();
-    expect(errCode(await signTransfer(t, idD, pkgsD))).toBeUndefined();
+    // The submission never committed (SO timeout); the leaf is still ours and the engine retries
+    // the same send. Re-signing the recorded prevout is the honest path — allowed.
+    ok(
+      await approve(t, {
+        kind: "transfer",
+        receivers: [{ identityPublicKey: RECEIVER, amountSats: 50_000 }],
+      }),
+    );
+    const idB = "3f7b2e1c-1a2b-4c3d-8e4f-000000000332";
+    const pkgsB = await prepareTransfer(t, idB, "leaf-r", RECEIVER, 50_000);
+    expect(errCode(await signTransfer(t, idB, pkgsB))).toBeUndefined();
   });
 
-  it("PoC B — the recorded max and the consumed flag survive a signer-pool reset", async () => {
+  it("refuses even an in-ceiling claim above the recorded bound on a consumed leaf", async () => {
+    const t = await setup();
+    const idA = "3f7b2e1c-1a2b-4c3d-8e4f-000000000341";
+    const pkgsA = await prepareTransfer(t, idA, "leaf-small", RECEIVER, 5000);
+    ok(
+      await approve(t, {
+        kind: "transfer",
+        receivers: [{ identityPublicKey: RECEIVER, amountSats: 5000 }],
+      }),
+    );
+    expect(errCode(await signTransfer(t, idA, pkgsA))).toBeUndefined();
+
+    // The recorded bound is the leaf's real 5 000 — a 5 001 claim is still the re-pair path
+    // even though it stays under the unapproved ceiling.
+    await prepareOnly(t, "3f7b2e1c-1a2b-4c3d-8e4f-000000000342", "leaf-small", SSP);
+    expect(errCode(await signFrost(t, refundJob("leaf-small", SSP, 5001)))).toBe(
+      "approval-required",
+    );
+    expect(errCode(await signFrost(t, refundJob("leaf-small", SSP, 5000)))).toBeUndefined();
+  });
+
+  it("P3 — a CAS conflict during the consume commit still leaves the leaf consumed", async () => {
+    const inner = createMemoryStore();
+    let armed = false;
+    const store: RecordStore = {
+      load: inner.load,
+      watch: inner.watch,
+      commit: async (ops) => {
+        // oxlint-disable-next-line vitest/no-conditional-in-test -- the injected fault needs an arm/disarm switch
+        if (armed) {
+          armed = false;
+          throw new KernelError("conflict", "vault store: injected concurrent writer");
+        }
+        return inner.commit(ops);
+      },
+    };
+    const t = await setup(fakeKeystore(), store);
+    const idA = "3f7b2e1c-1a2b-4c3d-8e4f-000000000351";
+    const pkgsA = await prepareTransfer(t, idA, "leaf-c", RECEIVER, 50_000);
+    ok(
+      await approve(t, {
+        kind: "transfer",
+        receivers: [{ identityPublicKey: RECEIVER, amountSats: 50_000 }],
+      }),
+    );
+    armed = true;
+    expect(errCode(await signTransfer(t, idA, pkgsA))).toBeUndefined();
+    expect(armed).toBe(false); // the injected conflict fired exactly once
+
+    // A drained-iterator retry would have skipped the marks entirely: the leaf must refuse a
+    // claim above the 50 000 it was consumed at.
+    await prepareOnly(t, "3f7b2e1c-1a2b-4c3d-8e4f-000000000352", "leaf-c", SSP);
+    expect(errCode(await signFrost(t, refundJob("leaf-c", SSP, 50_001)))).toBe("approval-required");
+  });
+
+  it("P5 — a stale second instance cannot mint a claim above the committed bound", async () => {
+    const shared = createMemoryStore();
+    const t = await setup(fakeKeystore(), shared);
+    // A second kernel whose store watch never fires: its image stays at load-time.
+    const staleView: RecordStore = {
+      load: shared.load,
+      commit: shared.commit,
+      watch: () => () => undefined,
+    };
+    const tB = await restart(t, staleView);
+
+    const idA = "3f7b2e1c-1a2b-4c3d-8e4f-000000000361";
+    const pkgsA = await prepareTransfer(t, idA, "leaf-x2", SSP, 1);
+    expect(errCode(await signTransfer(t, idA, pkgsA))).toBeUndefined(); // consumed at max 1
+
+    // The stale image hides the record, so the pre-sign check passes — the CAS retry reloads it,
+    // sees the consumed 1-sat bound and refuses, withholding the already-minted share.
+    await prepareOnly(tB, "3f7b2e1c-1a2b-4c3d-8e4f-000000000362", "leaf-x2", SSP);
+    expect(errCode(await signFrost(tB, refundJob("leaf-x2", SSP, REAL)))).toBe("approval-required");
+  });
+
+  it("a stale instance's honest retry at the recorded prevout still passes and stays consumed", async () => {
+    const shared = createMemoryStore();
+    const t = await setup(fakeKeystore(), shared);
+    const staleView: RecordStore = {
+      load: shared.load,
+      commit: shared.commit,
+      watch: () => () => undefined,
+    };
+    const tB = await restart(t, staleView);
+
+    const idA = "3f7b2e1c-1a2b-4c3d-8e4f-000000000371";
+    const pkgsA = await prepareTransfer(t, idA, "leaf-x3", RECEIVER, 50_000);
+    ok(
+      await approve(t, {
+        kind: "transfer",
+        receivers: [{ identityPublicKey: RECEIVER, amountSats: 50_000 }],
+      }),
+    );
+    expect(errCode(await signTransfer(t, idA, pkgsA))).toBeUndefined();
+
+    // The resend re-signs the same 50 000 — allowed on the stale instance once the receiver is
+    // whitelisted there too, and the conflict retry must preserve (not clobber) the consumed
+    // flag on the committed record.
+    await prepareOnly(tB, "3f7b2e1c-1a2b-4c3d-8e4f-000000000373", "leaf-x3", RECEIVER);
+    expect(errCode(await signFrost(tB, refundJob("leaf-x3", RECEIVER, 50_000)))).toBeUndefined();
+    await prepareOnly(t, "3f7b2e1c-1a2b-4c3d-8e4f-000000000372", "leaf-x3", SSP);
+    expect(errCode(await signFrost(t, refundJob("leaf-x3", SSP, 50_001)))).toBe(
+      "approval-required",
+    );
+  });
+
+  it("the recorded max and the consumed flag survive a signer-pool reset", async () => {
     const store = createMemoryStore();
     const t = await setup(fakeKeystore(), store);
-    const idA = "3f7b2e1c-1a2b-4c3d-8e4f-000000000311";
-    const pkgsA = await prepareTransfer(t, idA, "leaf-b", RECEIVER, BIG);
+    const idA = "3f7b2e1c-1a2b-4c3d-8e4f-000000000381";
+    const pkgsA = await prepareTransfer(t, idA, "leaf-b", RECEIVER, 50_000);
     ok(
       await approve(t, {
         kind: "transfer",
-        receivers: [{ identityPublicKey: RECEIVER, amountSats: BIG }],
+        receivers: [{ identityPublicKey: RECEIVER, amountSats: 50_000 }],
       }),
     );
     expect(errCode(await signTransfer(t, idA, pkgsA))).toBeUndefined();
 
-    // New kernel on the same vault: the cross-session re-pair of the live probe.
+    // New kernel on the same vault: the cross-session re-pair of the live probe. A claim above
+    // the recorded 50 000 dies in the new session as it did in the old.
     const t2 = await restart(t, store);
-    const idB = "3f7b2e1c-1a2b-4c3d-8e4f-000000000312";
+    const idB = "3f7b2e1c-1a2b-4c3d-8e4f-000000000382";
     const pkgsB = await prepareOnly(t2, idB, "leaf-b", SSP);
-    expect(errCode(await signFrost(t2, refundJob("leaf-b", SSP, BIG)))).toBe("approval-required");
+    expect(errCode(await signFrost(t2, refundJob("leaf-b", SSP, 50_001)))).toBe(
+      "approval-required",
+    );
     expect(errCode(await signTransfer(t2, idB, pkgsB))).toBe("approval-required");
   });
 
@@ -1219,29 +1369,42 @@ describe("evidence layer (WD-085)", () => {
     // path re-prepares leaves toward the SSP without touching the earlier package.
     const store = createMemoryStore();
     const t = await setup(fakeKeystore(), store);
-    const idA = "3f7b2e1c-1a2b-4c3d-8e4f-000000000321";
-    await prepareTransfer(t, idA, "leaf-swap", RECEIVER, BIG); // share minted; package never signed
+    const idA = "3f7b2e1c-1a2b-4c3d-8e4f-000000000391";
+    await prepareTransfer(t, idA, "leaf-swap", RECEIVER, 50_000); // share minted; package never signed
     const t2 = await restart(t, store);
-    const idB = "3f7b2e1c-1a2b-4c3d-8e4f-000000000322";
+    const idB = "3f7b2e1c-1a2b-4c3d-8e4f-000000000392";
     const pkgsB = await prepareOnly(t2, idB, "leaf-swap", SSP);
     expect(errCode(await signTransfer(t2, idB, pkgsB))).toBe("approval-required");
   });
 
   it("fails closed on a transfer-package the kernel never prepared", async () => {
     const t = await setup();
-    const idA = "3f7b2e1c-1a2b-4c3d-8e4f-000000000331";
+    const idA = "3f7b2e1c-1a2b-4c3d-8e4f-0000000003a1";
     const pkgs = await prepareOnly(t, idA, "leaf-y", RECEIVER);
     // Replay the operator bytes under a transferId with no recorded leaf set.
-    expect(errCode(await signTransfer(t, "3f7b2e1c-1a2b-4c3d-8e4f-000000000399", pkgs))).toBe(
+    expect(errCode(await signTransfer(t, "3f7b2e1c-1a2b-4c3d-8e4f-0000000003a9", pkgs))).toBe(
       "integrity",
     );
   });
 
+  it("replaces the leaf set on a re-prepare under the same transferId", async () => {
+    const t = await setup();
+    const idA = "3f7b2e1c-1a2b-4c3d-8e4f-0000000003b1";
+    // First leaf set: leaf-a → RECEIVER with a recorded 50 000. The second prepare re-purposes
+    // the same transferId to {leaf-b → SSP} — a merged or stale set would miss the all-SSP
+    // check and fail the transfer gate.
+    await prepareTransfer(t, idA, "leaf-a", RECEIVER, 50_000);
+    const pkgsB = await prepareTransfer(t, idA, "leaf-b", SSP, 1);
+    expect(errCode(await signTransfer(t, idA, pkgsB))).toBeUndefined();
+  });
+
   it("pairs an SSP package with the lightning approval that already charged its leaf", async () => {
     const t = await setup();
-    ok(await approveLightning(t)); // invoice 5 000 + max fee 100 → service budget 5 100
-    const htlc = htlcScript(t, PAYMENT_HASH);
-    expect(errCode(await signFrost(t, lightningJob("ln-leaf", 5000, htlc)))).toBeUndefined();
+    // 30 000-sat invoice + 500 fee → budget 30 500, over the unapproved ceiling: only the
+    // pairing — not the in-bound rule — can let this package through.
+    ok(await approve(t, { kind: "lightning", invoice: BIG_INVOICE, maxFeeSats: 500 }));
+    const htlc = htlcScript(t, BIG_PAYMENT_HASH);
+    expect(errCode(await signFrost(t, lightningJob("ln-leaf", 30_500, htlc)))).toBeUndefined();
 
     // The post-#129 second `swap` event: the same leaf set routed to the SSP is covered by the
     // service approval without a new prompt — the post-bump behavior the pairing exists for.
@@ -1252,9 +1415,17 @@ describe("evidence layer (WD-085)", () => {
 
   it("pairs an SSP package with the coop-exit approval that already charged its leaf", async () => {
     const t = await setup();
-    ok(await approveExit(t)); // 4 000 + max fee 300 → service budget 4 300
-    const job = exitJob("exit-leaf", 4300, [
-      { script: APPROVED.script, amount: 4000 },
+    // 30 000 + 500 fee → budget 30 500, again over the ceiling so pairing is the only path.
+    ok(
+      await approve(t, {
+        kind: "exit",
+        address: APPROVED.address,
+        amountSats: 30_000,
+        maxFeeSats: 500,
+      }),
+    );
+    const job = exitJob("exit-leaf", 30_500, [
+      { script: APPROVED.script, amount: 30_000 },
       { script: FOREIGN_SCRIPT, amount: 200 },
     ]);
     expect(errCode(await signFrost(t, job))).toBeUndefined();

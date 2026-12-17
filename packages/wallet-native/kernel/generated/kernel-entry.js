@@ -69738,6 +69738,13 @@ zoo`.split("\n"));
 		}
 	};
 	/**
+	* The claim bound for a consumed leaf. A valid share must carry the leaf's real value, and that
+	* value is what was already recorded when the consuming package signed — a claim above it (or a
+	* prevout the caller declines to state) is the re-pairing path, never an honest retry: an honest
+	* resend or renewal re-signs the same prevout.
+	*/
+	var consumedViolation = (held, claimed) => (held === null || held === void 0 ? void 0 : held.consumed) === true && (claimed === void 0 || claimed > held.max);
+	/**
 	* The kernel's own input total for a prepared leaf set: Σ persisted `max` over the leaf public
 	* keys. A leaf with no record contributes 0 — no share was ever issued for it, so no valid share
 	* exists that could move it.
@@ -69769,16 +69776,20 @@ zoo`.split("\n"));
 		}
 	};
 	/**
-	* Raises each key's persisted `max` to the largest claim the just-signed shares carried. Runs only
-	* after `signFrost` succeeded: a commit failure withholds the shares from the caller, so no share
-	* can exist unrecorded.
+	* Raises each key's persisted `max` to the largest claim the just-signed shares carried, and
+	* re-checks the consumed-leaf claim bound on the image of every CAS attempt: a concurrent
+	* consumption moves the revision, `expect-revision` fails, the image reloads, and a claim that
+	* slipped past the pre-sign check is refused — the already-minted shares are withheld because the
+	* error propagates before they return. Runs only after `signFrost` succeeded: a commit failure
+	* withholds the shares from the caller, so no share can exist unrecorded.
 	*/
 	var recordIssuedShares = async (ctx, dek, account, claims) => commitLeaves(ctx, () => {
 		const ops = [];
 		for (const [pubkeyHex, claimed] of claims) {
 			var _held$max;
 			const held = leafEvidence(ctx.image, dek, account, pubkeyHex);
-			if (claimed > ((_held$max = held === null || held === void 0 ? void 0 : held.max) !== null && _held$max !== void 0 ? _held$max : 0)) {
+			if (consumedViolation(held, claimed)) throw new KernelError("approval-required", "consumed leaf: claim exceeds the recorded bound");
+			if (claimed !== void 0 && claimed > ((_held$max = held === null || held === void 0 ? void 0 : held.max) !== null && _held$max !== void 0 ? _held$max : 0)) {
 				var _held$consumed;
 				ops.push({
 					op: "put-record",
@@ -69792,11 +69803,14 @@ zoo`.split("\n"));
 		return ops;
 	});
 	/**
-	* Marks the leaf public keys of a signed transfer package consumed. Runs only after `signIdentity`
+	* Marks the leaf public keys of a signed transfer package consumed. `revalidate` runs inside the
+	* CAS build so a foreign write caught by `expect-revision` is re-checked against the reloaded image
+	* — withholding the signature is the cross-instance package gate. Runs only after `signIdentity`
 	* succeeded; a commit failure withholds the signature, so no signed package can exist with its
 	* leaves still unmarked.
 	*/
-	var consumeLeaves = async (ctx, dek, account, leafPubkeys) => commitLeaves(ctx, () => {
+	var consumeLeaves = async (ctx, dek, account, leafPubkeys, revalidate) => commitLeaves(ctx, () => {
+		revalidate === null || revalidate === void 0 || revalidate();
 		const ops = [];
 		for (const pubkeyHex of leafPubkeys) {
 			const held = leafEvidence(ctx.image, dek, account, pubkeyHex);
@@ -79209,10 +79223,12 @@ zoo`.split("\n"));
 	* per signing public key holds the largest prevout any issued share claimed and whether a signed
 	* transfer package consumed the leaf. `spark.prepareTransfer` remembers each transfer's leaf set
 	* for the unlock session (the signer's own prepare records live exactly as long, so a kernel-side
-	* gap cannot arise); `spark.signFrost` refuses to re-sign a consumed leaf above the unapproved swap
-	* ceiling and persists every issued share's claimed prevout; `spark.signIdentity` gates a transfer
+	* gap cannot arise); `spark.signFrost` refuses any claim above the bound recorded for a consumed
+	* leaf and persists every issued share's claimed prevout; `spark.signIdentity` gates a transfer
 	* package on the kernel's own leaf set and totals before forwarding, then marks the leaves
-	* consumed. The signer-reported outflow is therefore never the amount source for the swap budget.
+	* consumed. Both gates re-run inside the commit's CAS retry against the reloaded image, so a
+	* concurrent kernel instance cannot slip a share or consumption past them. The signer-reported
+	* outflow is therefore never the amount source for the swap budget.
 	*/
 	init_utils$2();
 	var poolKey = (account) => `${account.walletId}/${account.groupIndex}/${account.network}`;
@@ -79237,6 +79253,17 @@ zoo`.split("\n"));
 	/** Approvals live as long as the unlock: 60 s each, max 8 live per account, gone on lock. */
 	var APPROVAL_TTL_MS = 6e4;
 	var APPROVAL_MAX_PER_ACCOUNT = 8;
+	/**
+	* Containment ceiling for SSP-destined transfer packages (WD-085). A swap whose kernel-computed
+	* input total — Σ max-ever-recorded prevout over the package's persisted leaf set — is at most this
+	* passes without a new approval. Within one vault's lifetime this is a real bound: every issued
+	* share's claimed prevout is persisted under `spark-leaf` records (garbage claims can only raise
+	* the table), a consumed leaf cannot be re-signed above this ceiling, and a share valid enough to
+	* execute must carry the leaf's real value. Residuals: shares minted on another device or before a
+	* vault reset are invisible to the table. 20 000 sats is the small-value ceiling documented for the
+	* Spark mainnet trial (`docs/spark-mainnet-trial.md`).
+	*/
+	var SPARK_SWAP_UNAPPROVED_MAX_SATS = 2e4;
 	/**
 	* Kernel-decodes an approve intent into the returned summary plus the matching material.
 	* `bitcoinAddressScript` and `decodeBolt11` both reject malformed input — mapped to
@@ -79366,7 +79393,6 @@ zoo`.split("\n"));
 		state.signers.clear();
 		state.approvals.clear();
 		state.prepared.clear();
-		state.locks.clear();
 	};
 	var disposeWallet = (state, walletId) => {
 		for (const [key, signer] of state.signers) if (key.startsWith(`${walletId}/`)) {
@@ -79375,30 +79401,6 @@ zoo`.split("\n"));
 		}
 		for (const key of state.approvals.keys()) if (key.startsWith(`${walletId}/`)) state.approvals.delete(key);
 		for (const key of state.prepared.keys()) if (key.startsWith(`${walletId}/`)) state.prepared.delete(key);
-		for (const key of state.locks.keys()) if (key.startsWith(`${walletId}/`)) state.locks.delete(key);
-	};
-	/**
-	* Runs `run` serialized per account: a `signFrost` can never interleave between a package's
-	* authorization and its leaf-consumption marking (which would mint a share the gate exists to
-	* refuse). The chain entry is dropped once no call is queued behind it.
-	*/
-	var withAccountLock = async (state, account, run) => {
-		const key = poolKey(account);
-		const tail = state.locks.get(key);
-		let release;
-		const gate = new Promise((resolve) => {
-			release = resolve;
-		});
-		state.locks.set(key, gate);
-		if (tail !== void 0) try {
-			await tail;
-		} catch (_unused) {}
-		try {
-			return await run();
-		} finally {
-			release();
-			if (state.locks.get(key) === gate) state.locks.delete(key);
-		}
 	};
 	/** Unsigned prepared transfers remembered per account — FIFO beyond the cap, fail closed at sign. */
 	var MAX_PREPARED_TRANSFERS = 256;
@@ -79497,7 +79499,7 @@ zoo`.split("\n"));
 	* value the user already approved spending; a leaf charged against the budget on a caller-claimed
 	* low prevout stops pairing the moment a real share raises its record.
 	*/
-	var servicePaired = (leafSet, totalSats, live) => live.some((approval) => {
+	var servicePair = (leafSet, totalSats, live) => live.find((approval) => {
 		const budget = serviceBudget(approval);
 		return budget !== void 0 && totalSats <= budget && [...leafSet.keys()].every((pubkeyHex) => approval.spentLeaves.has(pubkeyHex));
 	});
@@ -79507,15 +79509,29 @@ zoo`.split("\n"));
 	* covering the kernel total. `outflow.totalSats` is never consulted.
 	*/
 	var gateSwap = (ctx, rt, account, dek, leafSet, live) => {
+		var _approval$intent$rece;
 		const key = poolKey(account);
-		const total = leafSetTotal(ctx.image, dek, key, leafSet.keys());
-		if (servicePaired(leafSet, total, live)) return { verdict: "paired" };
-		if (total <= 2e4) return { verdict: "in-bound" };
+		const total = leafSetTotal(ctx.image, dek, key, [...leafSet.keys()]);
+		const paired = servicePair(leafSet, total, live);
+		if (paired !== void 0) {
+			var _serviceBudget;
+			return {
+				verdict: "paired",
+				limit: (_serviceBudget = serviceBudget(paired)) !== null && _serviceBudget !== void 0 ? _serviceBudget : 0
+			};
+		}
+		if (total <= 2e4) return {
+			verdict: "in-bound",
+			limit: SPARK_SWAP_UNAPPROVED_MAX_SATS
+		};
 		const sspIdentityPublicKey = rt.sparkNetworkConfig(account.network).ssp.identityPublicKey;
 		const approval = live.find((candidate) => candidate.intent.kind === "transfer" && swapCovered(total, candidate.intent, sspIdentityPublicKey));
-		return approval === void 0 ? { verdict: "blocked" } : {
+		if (approval === void 0 || approval.intent.kind !== "transfer") return { verdict: "blocked" };
+		const limit = (_approval$intent$rece = approval.intent.receivers.find((receiver) => equalBytes$10(receiver.identityPublicKey, sspIdentityPublicKey))) === null || _approval$intent$rece === void 0 ? void 0 : _approval$intent$rece.amountSats;
+		return {
 			verdict: "approvable",
-			approval
+			approval,
+			limit: limit !== null && limit !== void 0 ? limit : 0
 		};
 	};
 	/**
@@ -79533,7 +79549,10 @@ zoo`.split("\n"));
 		if ([...leafSet.values()].every((receiver) => receiver === sspHex)) {
 			const verdict = gateSwap(ctx, rt, account, dek, leafSet, live);
 			if (verdict.verdict === "blocked") throw approvalRequired();
-			return verdict;
+			return {
+				bound: /* @__PURE__ */ new Map([[sspHex, verdict.limit]]),
+				verdict
+			};
 		}
 		const totals = /* @__PURE__ */ new Map();
 		for (const [pubkeyHex, receiverHex] of leafSet) {
@@ -79541,11 +79560,37 @@ zoo`.split("\n"));
 			const max = (_leafEvidence$max = (_leafEvidence = leafEvidence(ctx.image, dek, key, pubkeyHex)) === null || _leafEvidence === void 0 ? void 0 : _leafEvidence.max) !== null && _leafEvidence$max !== void 0 ? _leafEvidence$max : 0;
 			totals.set(receiverHex, ((_totals$get = totals.get(receiverHex)) !== null && _totals$get !== void 0 ? _totals$get : 0) + max);
 		}
-		if (!live.some((approval) => {
+		const covered = live.find((approval) => {
 			if (approval.intent.kind !== "transfer") return false;
 			const { receivers } = approval.intent;
 			return [...totals].every(([receiverHex, total]) => receivers.some((receiver) => bytesToHex$5(receiver.identityPublicKey) === receiverHex && total <= receiver.amountSats));
-		})) throw approvalRequired();
+		});
+		if (covered === void 0 || covered.intent.kind !== "transfer") throw approvalRequired();
+		const bound = /* @__PURE__ */ new Map();
+		for (const receiverHex of totals.keys()) {
+			var _receiver$amountSats;
+			const receiver = covered.intent.receivers.find((candidate) => bytesToHex$5(candidate.identityPublicKey) === receiverHex);
+			bound.set(receiverHex, (_receiver$amountSats = receiver === null || receiver === void 0 ? void 0 : receiver.amountSats) !== null && _receiver$amountSats !== void 0 ? _receiver$amountSats : 0);
+		}
+		return { bound };
+	};
+	/**
+	* Re-checks, on the image of a CAS retry, that the leaf maxima the package was authorized against
+	* still hold: a share another kernel instance minted in between can only have raised the records,
+	* so a receiver total that now exceeds its bound means the signature would commit to more than the
+	* approval covered — withhold it.
+	*/
+	var packageTotalsWithin = (ctx, dek, key, leafSet, bound) => {
+		const totals = /* @__PURE__ */ new Map();
+		for (const [pubkeyHex, receiverHex] of leafSet) {
+			var _leafEvidence$max2, _leafEvidence2, _totals$get2;
+			const max = (_leafEvidence$max2 = (_leafEvidence2 = leafEvidence(ctx.image, dek, key, pubkeyHex)) === null || _leafEvidence2 === void 0 ? void 0 : _leafEvidence2.max) !== null && _leafEvidence$max2 !== void 0 ? _leafEvidence$max2 : 0;
+			totals.set(receiverHex, ((_totals$get2 = totals.get(receiverHex)) !== null && _totals$get2 !== void 0 ? _totals$get2 : 0) + max);
+		}
+		for (const [receiverHex, total] of totals) {
+			var _bound$get;
+			if (total > ((_bound$get = bound.get(receiverHex)) !== null && _bound$get !== void 0 ? _bound$get : 0)) throw approvalRequired();
+		}
 	};
 	var lightningCovered = async (state, rt, key, network, outflow, approval, intent) => {
 		const signer = state.signers.get(key);
@@ -79727,7 +79772,6 @@ zoo`.split("\n"));
 			signers: /* @__PURE__ */ new Map(),
 			approvals: /* @__PURE__ */ new Map(),
 			prepared: /* @__PURE__ */ new Map(),
-			locks: /* @__PURE__ */ new Map(),
 			backendPromise: void 0,
 			runtimePromise: void 0
 		};
@@ -79771,54 +79815,52 @@ zoo`.split("\n"));
 				"spark.publicKeys": async (ctx, params, session) => call$2(state, ctx, params.account, session, async (signer) => signer.publicKeys(params.keys)),
 				"spark.receivedPublicKeys": async (ctx, params, session) => call$2(state, ctx, params.account, session, async (signer) => signer.receivedPublicKeys(params.ciphertexts)),
 				"spark.newCommitments": async (ctx, params, session) => call$2(state, ctx, params.account, session, async (signer) => signer.newCommitments(params.count)),
-				"spark.signFrost": async (ctx, params, session) => withAccountLock(state, params.account, async () => call$2(state, ctx, params.account, session, async (signer) => {
+				"spark.signFrost": async (ctx, params, session) => call$2(state, ctx, params.account, session, async (signer) => {
 					const { dek } = ctx.session.require(session);
 					const account = poolKey(params.account);
 					const pubkeys = await jobPublicKeys(signer, params.jobs);
 					const claims = /* @__PURE__ */ new Map();
 					for (const [index, job] of params.jobs.entries()) {
-						var _job$target$prevouts$;
+						var _job$target$prevouts$, _claims$get;
 						const pubkey = pubkeys[index];
 						if (pubkey === void 0) throw new KernelError("integrity", "spark signer returned fewer keys than jobs");
 						const pubkeyHex = bytesToHex$5(pubkey);
-						const held = leafEvidence(ctx.image, dek, account, pubkeyHex);
-						if ((held === null || held === void 0 ? void 0 : held.consumed) === true && held.max > 2e4) throw approvalRequired();
 						const claimed = (_job$target$prevouts$ = job.target.prevouts[job.target.inputIndex]) === null || _job$target$prevouts$ === void 0 ? void 0 : _job$target$prevouts$.amount;
-						if (claimed !== void 0) {
-							var _claims$get;
-							claims.set(pubkeyHex, Math.max((_claims$get = claims.get(pubkeyHex)) !== null && _claims$get !== void 0 ? _claims$get : 0, claimed));
-						}
+						if (consumedViolation(leafEvidence(ctx.image, dek, account, pubkeyHex), claimed)) throw approvalRequired();
+						claims.set(pubkeyHex, claimed === void 0 ? claims.get(pubkeyHex) : Math.max((_claims$get = claims.get(pubkeyHex)) !== null && _claims$get !== void 0 ? _claims$get : 0, claimed));
 					}
 					const shares = await signer.signFrost(params.jobs);
 					await recordIssuedShares(ctx, dek, account, claims);
 					return shares;
-				})),
+				}),
 				"spark.aggregateFrost": async (ctx, params, session) => call$2(state, ctx, params.account, session, async (signer) => signer.aggregateFrost(params.jobs)),
-				"spark.signIdentity": async (ctx, params, session) => withAccountLock(state, params.account, async () => call$2(state, ctx, params.account, session, async (signer) => {
-					var _state$prepared$get2;
+				"spark.signIdentity": async (ctx, params, session) => call$2(state, ctx, params.account, session, async (signer) => {
+					var _gate$verdict, _state$prepared$get2;
 					const { statement } = params;
 					if (statement.kind !== "transfer-package") return signer.signIdentity(statement);
 					const key = poolKey(params.account);
 					const leafSet = swapLeafSet(state, key, statement.transferId);
 					if (leafSet === void 0) throw new KernelError("integrity", "transfer package has no recorded leaf set");
 					const { dek } = ctx.session.require(session);
-					const verdict = gateTransferPackage(state, ctx, await sparkRuntime(state), params.account, dek, leafSet);
+					const gate = gateTransferPackage(state, ctx, await sparkRuntime(state), params.account, dek, leafSet);
 					const signature = await signer.signIdentity(statement);
-					if ((verdict === null || verdict === void 0 ? void 0 : verdict.verdict) === "approvable") {
+					if (((_gate$verdict = gate.verdict) === null || _gate$verdict === void 0 ? void 0 : _gate$verdict.verdict) === "approvable") {
 						const live = liveApprovals(state, ctx, key);
-						const index = live.indexOf(verdict.approval);
+						const index = live.indexOf(gate.verdict.approval);
 						if (index !== -1) live.splice(index, 1);
 					}
-					await consumeLeaves(ctx, dek, key, leafSet.keys());
+					await consumeLeaves(ctx, dek, key, [...leafSet.keys()], () => packageTotalsWithin(ctx, dek, key, leafSet, gate.bound));
 					(_state$prepared$get2 = state.prepared.get(key)) === null || _state$prepared$get2 === void 0 || _state$prepared$get2.delete(statement.transferId);
 					return signature;
-				})),
+				}),
 				"spark.signKeySpend": async (ctx, params, session) => call$2(state, ctx, params.account, session, async (signer) => signer.signKeySpend(params.key, params.target)),
 				"spark.signHtlcTimeout": async (ctx, params, session) => call$2(state, ctx, params.account, session, async (signer) => signer.signHtlcTimeout(params.request)),
 				"spark.prepareTransfer": async (ctx, params, session) => call$2(state, ctx, params.account, session, async (signer) => {
+					var _state$prepared$get3;
+					const account = poolKey(params.account);
+					(_state$prepared$get3 = state.prepared.get(account)) === null || _state$prepared$get3 === void 0 || _state$prepared$get3.delete(params.request.transferId);
 					const prepared = await signer.prepareTransfer(params.request);
 					const pubkeys = await signer.publicKeys(params.request.leaves.map((leaf) => leaf.key));
-					const account = poolKey(params.account);
 					let pending = state.prepared.get(account);
 					if (pending === void 0) {
 						pending = /* @__PURE__ */ new Map();
