@@ -71,6 +71,14 @@ function isNamed(error: unknown, name: string): boolean {
 const APPROVAL_TTL_MS = 60_000;
 const APPROVAL_MAX_PER_ACCOUNT = 8;
 
+/**
+ * Worst-case shortfall an unapproved SSP leaf swap may cause. The swap outflow carries only the
+ * input total: the counter-transfer amount is not signer-visible before the primary signature, so
+ * the whole input is the worst case. 20 000 sats is the small-value ceiling documented for the
+ * Spark mainnet trial (`docs/spark-mainnet-trial.md`).
+ */
+export const SPARK_SWAP_UNAPPROVED_MAX_SATS = 20_000;
+
 type DecodedIntent = {
   readonly paymentHash?: Uint8Array;
   readonly invoiceAmountSats?: number;
@@ -337,9 +345,10 @@ const signerFor = async (
 };
 
 /**
- * The per-signer `authorize`: `swap` always passes; every other outflow needs a live approval
- * matching it exactly per the E1-b table — single-use kinds consume, lightning/exit spend a
- * cumulative budget deduped by leaf public key.
+ * The per-signer `authorize`: an in-bound `swap` is the documented SSP exception; an over-bound
+ * swap needs a normal transfer approval to the bound SSP identity for its whole input total. Every
+ * other outflow needs a live approval matching it exactly per the E1-b table — single-use kinds
+ * consume, lightning/exit spend a cumulative budget deduped by leaf public key.
  */
 export const transferCovered = (
   outflow: Extract<SparkOutflow, { kind: "transfer" }>,
@@ -352,6 +361,18 @@ export const transferCovered = (
         equalBytes(wanted.identityPublicKey, receiver.identityPublicKey) &&
         receiver.amountSats <= wanted.amountSats,
     ),
+  );
+
+/** A swap over the unapproved bound is covered only by an explicit transfer approval to the SSP. */
+export const swapCovered = (
+  outflow: Extract<SparkOutflow, { kind: "swap" }>,
+  intent: Extract<SparkApproveIntent, { kind: "transfer" }>,
+  sspIdentityPublicKey: Uint8Array,
+): boolean =>
+  intent.receivers.some(
+    (receiver) =>
+      equalBytes(receiver.identityPublicKey, sspIdentityPublicKey) &&
+      outflow.totalSats <= receiver.amountSats,
   );
 
 const lightningCovered = async (
@@ -523,11 +544,24 @@ const authorizeWithCtx = async (
   outflow: SparkOutflow,
 ): Promise<void> => {
   const rt = await sparkRuntime(state);
-  if (outflow.kind === "swap") {
-    return;
-  }
   const key = poolKey(account);
   const live = liveApprovals(state, ctx, key);
+  if (outflow.kind === "swap") {
+    if (outflow.totalSats <= SPARK_SWAP_UNAPPROVED_MAX_SATS) {
+      return;
+    }
+    const sspIdentityPublicKey = rt.sparkNetworkConfig(account.network).ssp.identityPublicKey;
+    for (const approval of live) {
+      if (
+        approval.intent.kind === "transfer" &&
+        swapCovered(outflow, approval.intent, sspIdentityPublicKey)
+      ) {
+        live.splice(live.indexOf(approval), 1);
+        return;
+      }
+    }
+    throw approvalRequired();
+  }
   if (outflow.kind === "lightning") {
     for (const approval of live) {
       if (approval.cosign === undefined) {
