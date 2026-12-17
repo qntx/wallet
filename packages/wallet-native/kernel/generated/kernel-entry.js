@@ -79288,13 +79288,13 @@ zoo`.split("\n"));
 		}
 	};
 	/**
-	* The per-signer `authorize`: an in-bound `swap` is the documented SSP exception; an over-bound
-	* swap needs a normal transfer approval to the bound SSP identity for its whole input total. Every
-	* other outflow needs a live approval matching it exactly per the E1-b table — single-use kinds
-	* consume, lightning/exit spend a cumulative budget deduped by leaf public key.
+	* The per-signer `authorize`: an in-bound `swap` is the documented SSP containment exception; an
+	* over-bound swap needs a normal transfer approval to the bound SSP identity for its whole reported
+	* input total. Every other outflow needs a live approval matching it exactly per the E1-b table —
+	* single-use kinds consume, lightning/exit spend a cumulative budget deduped by leaf public key.
 	*/
 	var transferCovered = (outflow, intent) => outflow.receivers.length > 0 && outflow.receivers.every((receiver) => intent.receivers.some((wanted) => equalBytes$10(wanted.identityPublicKey, receiver.identityPublicKey) && receiver.amountSats <= wanted.amountSats));
-	/** A swap over the unapproved bound is covered only by an explicit transfer approval to the SSP. */
+	/** A swap over the unapproved ceiling is covered only by an explicit transfer approval to the SSP. */
 	var swapCovered = (outflow, intent, sspIdentityPublicKey) => intent.receivers.some((receiver) => equalBytes$10(receiver.identityPublicKey, sspIdentityPublicKey) && outflow.totalSats <= receiver.amountSats);
 	var lightningCovered = async (state, rt, key, network, outflow, approval, intent) => {
 		const signer = state.signers.get(key);

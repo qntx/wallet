@@ -72,10 +72,12 @@ const APPROVAL_TTL_MS = 60_000;
 const APPROVAL_MAX_PER_ACCOUNT = 8;
 
 /**
- * Worst-case shortfall an unapproved SSP leaf swap may cause. The swap outflow carries only the
- * input total: the counter-transfer amount is not signer-visible before the primary signature, so
- * the whole input is the worst case. 20 000 sats is the small-value ceiling documented for the
- * Spark mainnet trial (`docs/spark-mainnet-trial.md`).
+ * Containment ceiling for signer-classified `swap` outflows (WD-085). A swap whose signer-reported
+ * input total is at most this passes without a new approval. This is a budget control, not an
+ * executable-amount bound: `totalSats` derives from refund shares recorded before signing, the V2
+ * package signature does not bind the refund jobs, and under `@qntx/spark` 0.5.2 all-SSP packages
+ * of service-authorized leaves emit no outflow at all. 20 000 sats is the small-value ceiling
+ * documented for the Spark mainnet trial (`docs/spark-mainnet-trial.md`).
  */
 export const SPARK_SWAP_UNAPPROVED_MAX_SATS = 20_000;
 
@@ -345,10 +347,10 @@ const signerFor = async (
 };
 
 /**
- * The per-signer `authorize`: an in-bound `swap` is the documented SSP exception; an over-bound
- * swap needs a normal transfer approval to the bound SSP identity for its whole input total. Every
- * other outflow needs a live approval matching it exactly per the E1-b table — single-use kinds
- * consume, lightning/exit spend a cumulative budget deduped by leaf public key.
+ * The per-signer `authorize`: an in-bound `swap` is the documented SSP containment exception; an
+ * over-bound swap needs a normal transfer approval to the bound SSP identity for its whole reported
+ * input total. Every other outflow needs a live approval matching it exactly per the E1-b table —
+ * single-use kinds consume, lightning/exit spend a cumulative budget deduped by leaf public key.
  */
 export const transferCovered = (
   outflow: Extract<SparkOutflow, { kind: "transfer" }>,
@@ -363,7 +365,7 @@ export const transferCovered = (
     ),
   );
 
-/** A swap over the unapproved bound is covered only by an explicit transfer approval to the SSP. */
+/** A swap over the unapproved ceiling is covered only by an explicit transfer approval to the SSP. */
 export const swapCovered = (
   outflow: Extract<SparkOutflow, { kind: "swap" }>,
   intent: Extract<SparkApproveIntent, { kind: "transfer" }>,
