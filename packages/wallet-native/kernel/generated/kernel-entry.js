@@ -79375,6 +79375,7 @@ zoo`.split("\n"));
 		}
 		for (const key of state.approvals.keys()) if (key.startsWith(`${walletId}/`)) state.approvals.delete(key);
 		for (const key of state.prepared.keys()) if (key.startsWith(`${walletId}/`)) state.prepared.delete(key);
+		for (const key of state.locks.keys()) if (key.startsWith(`${walletId}/`)) state.locks.delete(key);
 	};
 	/**
 	* Runs `run` serialized per account: a `signFrost` can never interleave between a package's
