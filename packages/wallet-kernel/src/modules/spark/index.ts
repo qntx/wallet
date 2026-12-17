@@ -4,10 +4,12 @@ import { bytesToHex } from "@noble/hashes/utils.js";
 import type { SparkCrypto } from "@qntx/spark/crypto";
 import type { SparkOutflow, SparkSigner } from "@qntx/spark/signer";
 import type {
+  FrostSignJob,
   MethodName,
   SparkAccountRef,
   SparkApprovalSummary,
   SparkApproveIntent,
+  SparkLeafKey,
   SPARK_METHODS,
 } from "@qntx/wallet/protocol";
 
@@ -15,18 +17,38 @@ import type { Handler, KernelContext, VaultHooks } from "../../commands/context.
 import { withWalletSeed } from "../../commands/vault.ts";
 import { KernelError } from "../../errors.ts";
 import { PROMPT_BOUNDS, promptLocale } from "../../prompts.ts";
+import type { Secret } from "../../secret/secret.ts";
 import { wipe } from "../../secret/secret.ts";
 import { BLIND_SIGNING, policyEnabled } from "../../vault/policy.ts";
 import type { StoredRecord } from "../../vault/store.ts";
+import type { OpenedRecord } from "../../vault/vault.ts";
 import { findSeedWallet, verifyFactor } from "../../vault/vault.ts";
 /**
- * The spark module: the SparkSigner pool and every spark.* command. The module keeps no records —
- * signers are derived lazily per walletId/groupIndex/network from the wallet's entropy record and
- * live only while unlocked. The SparkCrypto backend is injected by the host (backends.spark) and
- * loaded on first use only, so a nostr-only session never touches wasm; a WasmPoisonedError drops
- * the instance and every signer built on it, and the next call reloads.
+ * The spark module: the SparkSigner pool and every spark.* command. Signers are derived lazily per
+ * walletId/groupIndex/network from the wallet's entropy record and live only while unlocked. The
+ * SparkCrypto backend is injected by the host (backends.spark) and loaded on first use only, so a
+ * nostr-only session never touches wasm; a WasmPoisonedError drops the instance and every signer
+ * built on it, and the next call reloads.
+ *
+ * The module also owns the WD-085 evidence layer (`./evidence.ts`): a durable `spark-leaf` record
+ * per signing public key holds the largest prevout any issued share claimed and whether a signed
+ * transfer package consumed the leaf. `spark.prepareTransfer` remembers each transfer's leaf set
+ * for the unlock session (the signer's own prepare records live exactly as long, so a kernel-side
+ * gap cannot arise); `spark.signFrost` refuses to re-sign a consumed leaf above the unapproved swap
+ * ceiling and persists every issued share's claimed prevout; `spark.signIdentity` gates a transfer
+ * package on the kernel's own leaf set and totals before forwarding, then marks the leaves
+ * consumed. The signer-reported outflow is therefore never the amount source for the swap budget.
  */
 import { boundPrompt, rowsOf } from "../chains/prompt.ts";
+import {
+  consumeLeaves,
+  leafEvidence,
+  leafSetTotal,
+  parseSparkLeafBody,
+  parseSparkLeafHeader,
+  recordIssuedShares,
+  SPARK_LEAF_KIND,
+} from "./evidence.ts";
 import { sparkPrompt } from "./prompt.ts";
 import { loadSparkRuntime } from "./runtime.ts";
 import type { SparkRuntime } from "./runtime.ts";
@@ -72,12 +94,14 @@ const APPROVAL_TTL_MS = 60_000;
 const APPROVAL_MAX_PER_ACCOUNT = 8;
 
 /**
- * Containment ceiling for signer-classified `swap` outflows (WD-085). A swap whose signer-reported
- * input total is at most this passes without a new approval. This is a budget control, not an
- * executable-amount bound: `totalSats` derives from refund shares recorded before signing, the V2
- * package signature does not bind the refund jobs, and under `@qntx/spark` 0.5.2 all-SSP packages
- * of service-authorized leaves emit no outflow at all. 20 000 sats is the small-value ceiling
- * documented for the Spark mainnet trial (`docs/spark-mainnet-trial.md`).
+ * Containment ceiling for SSP-destined transfer packages (WD-085). A swap whose kernel-computed
+ * input total — Σ max-ever-recorded prevout over the package's persisted leaf set — is at most this
+ * passes without a new approval. Within one vault's lifetime this is a real bound: every issued
+ * share's claimed prevout is persisted under `spark-leaf` records (garbage claims can only raise
+ * the table), a consumed leaf cannot be re-signed above this ceiling, and a share valid enough to
+ * execute must carry the leaf's real value. Residuals: shares minted on another device or before a
+ * vault reset are invisible to the table. 20 000 sats is the small-value ceiling documented for the
+ * Spark mainnet trial (`docs/spark-mainnet-trial.md`).
  */
 export const SPARK_SWAP_UNAPPROVED_MAX_SATS = 20_000;
 
@@ -196,6 +220,14 @@ const decodeIntent = (
 type SparkState = {
   signers: Map<string, SparkSigner>;
   approvals: Map<string, Approval[]>;
+  /**
+   * TransferId → leaf public key hex → receiver identity key hex, recorded at
+   * `spark.prepareTransfer` — the kernel's own copy of the leaf set a later `transfer-package`
+   * signature commits to. Session-scoped like the signer's own prepare records: both die on lock.
+   */
+  prepared: Map<string, Map<string, Map<string, string>>>;
+  /** Per-account serialization of share-issuing and package-signing calls. */
+  locks: Map<string, Promise<unknown>>;
   backendPromise: Promise<SparkCrypto> | undefined;
   runtimePromise: Promise<SparkRuntime> | undefined;
 };
@@ -247,6 +279,8 @@ const disposeAll = (state: SparkState): void => {
   }
   state.signers.clear();
   state.approvals.clear();
+  state.prepared.clear();
+  state.locks.clear();
 };
 
 const disposeWallet = (state: SparkState, walletId: string): void => {
@@ -261,7 +295,55 @@ const disposeWallet = (state: SparkState, walletId: string): void => {
       state.approvals.delete(key);
     }
   }
+  for (const key of state.prepared.keys()) {
+    if (key.startsWith(`${walletId}/`)) {
+      state.prepared.delete(key);
+    }
+  }
+  for (const key of state.locks.keys()) {
+    if (key.startsWith(`${walletId}/`)) {
+      state.locks.delete(key);
+    }
+  }
 };
+
+/**
+ * Runs `run` serialized per account: a `signFrost` can never interleave between a package's
+ * authorization and its leaf-consumption marking (which would mint a share the gate exists to
+ * refuse). The chain entry is dropped once no call is queued behind it.
+ */
+const withAccountLock = async <T>(
+  state: SparkState,
+  account: SparkAccountRef,
+  run: () => Promise<T>,
+): Promise<T> => {
+  const key = poolKey(account);
+  const tail = state.locks.get(key);
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  state.locks.set(key, gate);
+  if (tail !== undefined) {
+    // A held gate never rejects — release() runs in the holder's finally — but guard anyway.
+    try {
+      await tail;
+    } catch {
+      // The previous holder's failure must not block this one.
+    }
+  }
+  try {
+    return await run();
+  } finally {
+    release();
+    if (state.locks.get(key) === gate) {
+      state.locks.delete(key);
+    }
+  }
+};
+
+/** Unsigned prepared transfers remembered per account — FIFO beyond the cap, fail closed at sign. */
+const MAX_PREPARED_TRANSFERS = 256;
 
 /**
  * The poisoned-backend path: the instance is dropped (the host promise is re-requested next call)
@@ -347,9 +429,9 @@ const signerFor = async (
 };
 
 /**
- * The per-signer `authorize`: an in-bound `swap` is the documented SSP containment exception; an
- * over-bound swap needs a normal transfer approval to the bound SSP identity for its whole reported
- * input total. Every other outflow needs a live approval matching it exactly per the E1-b table —
+ * The per-signer `authorize`: a `swap` is gated on the kernel's own leaf set and persisted leaf
+ * maxima — service-approval pairing, the unapproved ceiling, then an SSP transfer approval for the
+ * kernel total. Every other outflow needs a live approval matching it exactly per the E1-b table —
  * single-use kinds consume, lightning/exit spend a cumulative budget deduped by leaf public key.
  */
 export const transferCovered = (
@@ -367,15 +449,147 @@ export const transferCovered = (
 
 /** A swap over the unapproved ceiling is covered only by an explicit transfer approval to the SSP. */
 export const swapCovered = (
-  outflow: Extract<SparkOutflow, { kind: "swap" }>,
+  totalSats: number,
   intent: Extract<SparkApproveIntent, { kind: "transfer" }>,
   sspIdentityPublicKey: Uint8Array,
 ): boolean =>
   intent.receivers.some(
     (receiver) =>
       equalBytes(receiver.identityPublicKey, sspIdentityPublicKey) &&
-      outflow.totalSats <= receiver.amountSats,
+      totalSats <= receiver.amountSats,
   );
+
+/**
+ * The leaf set a `swap` outflow's package commits to — the kernel's own record keyed by transferId.
+ * `undefined` means the kernel never saw the prepare; a swap it cannot see the leaf set of has no
+ * bound and fails closed.
+ */
+const swapLeafSet = (
+  state: SparkState,
+  key: string,
+  transferId: string,
+): ReadonlyMap<string, string> | undefined => state.prepared.get(key)?.get(transferId);
+
+/**
+ * The budget a lightning or exit approval already charged: invoice (or exit) amount plus the
+ * declared max fee — the ceiling the user verified for consuming the approval's spent leaves.
+ */
+const serviceBudget = (approval: Approval): number | undefined => {
+  if (approval.intent.kind === "lightning") {
+    const invoice = approval.decoded.invoiceAmountSats;
+    return invoice === undefined ? undefined : invoice + approval.intent.maxFeeSats;
+  }
+  if (approval.intent.kind === "exit") {
+    return approval.intent.amountSats + approval.intent.maxFeeSats;
+  }
+  return undefined;
+};
+
+/**
+ * Service-approval pairing (post-#129 second `swap` event): a swap whose whole prepared leaf set
+ * sits inside a live lightning/exit approval's spent-leaf set is covered by that approval when the
+ * kernel's own Σ max-prevout stays within the approval's budget. The leaf set is fixed by the
+ * key-tweak package and the leaf values by the persisted records, so an attacker can at most route
+ * value the user already approved spending; a leaf charged against the budget on a caller-claimed
+ * low prevout stops pairing the moment a real share raises its record.
+ */
+const servicePaired = (
+  leafSet: ReadonlyMap<string, string>,
+  totalSats: number,
+  live: ReadonlyArray<Approval>,
+): boolean =>
+  live.some((approval) => {
+    const budget = serviceBudget(approval);
+    return (
+      budget !== undefined &&
+      totalSats <= budget &&
+      [...leafSet.keys()].every((pubkeyHex) => approval.spentLeaves.has(pubkeyHex))
+    );
+  });
+
+/** The outcome of the kernel-side swap gate; `approvable` names the live approval that covers it. */
+type SwapVerdict =
+  | { readonly verdict: "paired" | "in-bound" | "blocked" }
+  | { readonly verdict: "approvable"; readonly approval: Approval };
+
+/**
+ * The WD-085 swap rule computed entirely from kernel records: pairing against live service
+ * approvals first, then the unapproved ceiling, then a transfer approval to the bound SSP identity
+ * covering the kernel total. `outflow.totalSats` is never consulted.
+ */
+const gateSwap = (
+  ctx: KernelContext,
+  rt: SparkRuntime,
+  account: SparkAccountRef,
+  dek: Secret,
+  leafSet: ReadonlyMap<string, string>,
+  live: ReadonlyArray<Approval>,
+): SwapVerdict => {
+  const key = poolKey(account);
+  const total = leafSetTotal(ctx.image, dek, key, leafSet.keys());
+  if (servicePaired(leafSet, total, live)) {
+    return { verdict: "paired" };
+  }
+  if (total <= SPARK_SWAP_UNAPPROVED_MAX_SATS) {
+    return { verdict: "in-bound" };
+  }
+  const sspIdentityPublicKey = rt.sparkNetworkConfig(account.network).ssp.identityPublicKey;
+  const approval = live.find(
+    (candidate) =>
+      candidate.intent.kind === "transfer" &&
+      swapCovered(total, candidate.intent, sspIdentityPublicKey),
+  );
+  return approval === undefined ? { verdict: "blocked" } : { verdict: "approvable", approval };
+};
+
+/**
+ * The pre-forwarding gate for a `transfer-package` signature. An all-SSP leaf set runs the swap
+ * rule — which also catches the pinned 0.5.2 suppression case, where the signer emits no outflow at
+ * all; any other leaf set must be covered by one live transfer approval whose per-receiver amounts
+ * bound the kernel's Σ max-prevout for that receiver's leaves. Checks only — the signer's own
+ * `authorize` still runs and consumes the approval; the swap verdict is returned so the caller can
+ * retire the approval itself when the signer suppressed the event (0.5.2) and never consumed it.
+ */
+const gateTransferPackage = (
+  state: SparkState,
+  ctx: KernelContext,
+  rt: SparkRuntime,
+  account: SparkAccountRef,
+  dek: Secret,
+  leafSet: ReadonlyMap<string, string>,
+): SwapVerdict | undefined => {
+  const key = poolKey(account);
+  const sspHex = bytesToHex(rt.sparkNetworkConfig(account.network).ssp.identityPublicKey);
+  const live = liveApprovals(state, ctx, key);
+  if ([...leafSet.values()].every((receiver) => receiver === sspHex)) {
+    const verdict = gateSwap(ctx, rt, account, dek, leafSet, live);
+    if (verdict.verdict === "blocked") {
+      throw approvalRequired();
+    }
+    return verdict;
+  }
+  const totals = new Map<string, number>();
+  for (const [pubkeyHex, receiverHex] of leafSet) {
+    const max = leafEvidence(ctx.image, dek, key, pubkeyHex)?.max ?? 0;
+    totals.set(receiverHex, (totals.get(receiverHex) ?? 0) + max);
+  }
+  const covered = live.some((approval) => {
+    if (approval.intent.kind !== "transfer") {
+      return false;
+    }
+    const { receivers } = approval.intent;
+    return [...totals].every(([receiverHex, total]) =>
+      receivers.some(
+        (receiver) =>
+          bytesToHex(receiver.identityPublicKey) === receiverHex && total <= receiver.amountSats,
+      ),
+    );
+  });
+  if (!covered) {
+    throw approvalRequired();
+  }
+  return undefined;
+};
 
 const lightningCovered = async (
   state: SparkState,
@@ -549,20 +763,20 @@ const authorizeWithCtx = async (
   const key = poolKey(account);
   const live = liveApprovals(state, ctx, key);
   if (outflow.kind === "swap") {
-    if (outflow.totalSats <= SPARK_SWAP_UNAPPROVED_MAX_SATS) {
-      return;
+    /* The bound comes from the kernel's own leaf set and persisted per-leaf maxima — the
+       signer-reported `totalSats` is advisory and never consulted. */
+    const leafSet = swapLeafSet(state, key, outflow.transferId);
+    if (leafSet === undefined) {
+      throw approvalRequired();
     }
-    const sspIdentityPublicKey = rt.sparkNetworkConfig(account.network).ssp.identityPublicKey;
-    for (const approval of live) {
-      if (
-        approval.intent.kind === "transfer" &&
-        swapCovered(outflow, approval.intent, sspIdentityPublicKey)
-      ) {
-        live.splice(live.indexOf(approval), 1);
-        return;
-      }
+    const verdict = gateSwap(ctx, rt, account, ctx.session.current().dek, leafSet, live);
+    if (verdict.verdict === "blocked") {
+      throw approvalRequired();
     }
-    throw approvalRequired();
+    if (verdict.verdict === "approvable") {
+      live.splice(live.indexOf(verdict.approval), 1);
+    }
+    return;
   }
   if (outflow.kind === "lightning") {
     for (const approval of live) {
@@ -627,6 +841,38 @@ const call = async <T>(
   }
 };
 
+/** Every job's key resolved to its compressed signing public key, in job order. */
+const jobPublicKeys = async (
+  signer: SparkSigner,
+  jobs: ReadonlyArray<FrostSignJob>,
+): Promise<ReadonlyArray<Uint8Array>> => {
+  const leaf: Array<{ index: number; key: SparkLeafKey }> = [];
+  const received: Array<{ index: number; ciphertext: Uint8Array }> = [];
+  for (const [index, job] of jobs.entries()) {
+    if (job.key.type === "received") {
+      received.push({ index, ciphertext: job.key.ciphertext });
+    } else {
+      leaf.push({ index, key: job.key });
+    }
+  }
+  const resolved = new Map<number, Uint8Array>();
+  const leafKeys = await signer.publicKeys(leaf.map((entry) => entry.key));
+  for (const [i, pubkey] of leafKeys.entries()) {
+    resolved.set(leaf[i]?.index ?? -1, pubkey);
+  }
+  const receivedKeys = await signer.receivedPublicKeys(received.map((entry) => entry.ciphertext));
+  for (const [i, pubkey] of receivedKeys.entries()) {
+    resolved.set(received[i]?.index ?? -1, pubkey);
+  }
+  return jobs.map((_, index) => {
+    const pubkey = resolved.get(index);
+    if (pubkey === undefined) {
+      throw new KernelError("integrity", "spark signer returned fewer public keys than requested");
+    }
+    return pubkey;
+  });
+};
+
 const sparkApprove = async (
   state: SparkState,
   ctx: KernelContext,
@@ -687,24 +933,48 @@ export function createSparkModule(): SparkModule {
   const state: SparkState = {
     signers: new Map(),
     approvals: new Map(),
+    prepared: new Map(),
+    locks: new Map(),
     backendPromise: undefined,
     runtimePromise: undefined,
   };
 
   const vault: VaultHooks = {
-    ownsRecord: () => false,
-    claimUnlocked: (records) => records,
+    ownsRecord: (kind) => kind === SPARK_LEAF_KIND,
+    claimUnlocked: (records) => {
+      const unclaimed: OpenedRecord[] = [];
+      for (const record of records) {
+        if (record.kind !== SPARK_LEAF_KIND) {
+          unclaimed.push(record);
+          continue;
+        }
+        try {
+          parseSparkLeafBody(record.plaintext);
+        } finally {
+          wipe(record.plaintext);
+        }
+      }
+      return unclaimed;
+    },
     forget: () => undefined,
     lock: () => {
       disposeAll(state);
     },
-    walletDeleteOps: (_image, walletId) => {
+    walletDeleteOps: (image, walletId, cause) => {
       // The entropy record's removal is committed by the core; the live signers die here. A later
       // call would catch the missing record anyway — this keeps no secret state past the delete.
       disposeWallet(state, walletId);
-      return [];
+      // A card import keeps the same walletId: the leaf evidence stays valid and survives.
+      if (cause === "card-import") {
+        return [];
+      }
+      return image.records
+        .filter((record) => record.kind === SPARK_LEAF_KIND && record.id.startsWith(`${walletId}/`))
+        .map((record) => ({ op: "delete-record", kind: record.kind, id: record.id }) as const);
     },
-    parseHeader: () => undefined,
+    parseHeader: (record) => {
+      parseSparkLeafHeader(record);
+    },
   };
 
   const handlers: { [M in keyof typeof SPARK_METHODS & MethodName]: Handler<M> } = {
@@ -721,14 +991,76 @@ export function createSparkModule(): SparkModule {
         signer.newCommitments(params.count),
       ),
     "spark.signFrost": async (ctx, params, session) =>
-      call(state, ctx, params.account, session, async (signer) => signer.signFrost(params.jobs)),
+      withAccountLock(state, params.account, async () =>
+        call(state, ctx, params.account, session, async (signer) => {
+          const { dek } = ctx.session.require(session);
+          const account = poolKey(params.account);
+          const pubkeys = await jobPublicKeys(signer, params.jobs);
+          const claims = new Map<string, number>();
+          for (const [index, job] of params.jobs.entries()) {
+            const pubkey = pubkeys[index];
+            if (pubkey === undefined) {
+              throw new KernelError("integrity", "spark signer returned fewer keys than jobs");
+            }
+            const pubkeyHex = bytesToHex(pubkey);
+            /* The leaf is already consumed by a signed package: a fresh share whose recorded
+               max sits above the unapproved ceiling is the re-pairing path — refuse it exactly
+               as an over-bound swap is refused. At or under the ceiling any valid share still
+               stays within containment, and the recorded max bounds the leaf's real value. */
+            const held = leafEvidence(ctx.image, dek, account, pubkeyHex);
+            if (held?.consumed === true && held.max > SPARK_SWAP_UNAPPROVED_MAX_SATS) {
+              throw approvalRequired();
+            }
+            const claimed = job.target.prevouts[job.target.inputIndex]?.amount;
+            if (claimed !== undefined) {
+              claims.set(pubkeyHex, Math.max(claims.get(pubkeyHex) ?? 0, claimed));
+            }
+          }
+          const shares = await signer.signFrost(params.jobs);
+          await recordIssuedShares(ctx, dek, account, claims);
+          return shares;
+        }),
+      ),
     "spark.aggregateFrost": async (ctx, params, session) =>
       call(state, ctx, params.account, session, async (signer) =>
         signer.aggregateFrost(params.jobs),
       ),
     "spark.signIdentity": async (ctx, params, session) =>
-      call(state, ctx, params.account, session, async (signer) =>
-        signer.signIdentity(params.statement),
+      withAccountLock(state, params.account, async () =>
+        call(state, ctx, params.account, session, async (signer) => {
+          const { statement } = params;
+          if (statement.kind !== "transfer-package") {
+            return signer.signIdentity(statement);
+          }
+          const key = poolKey(params.account);
+          const leafSet = swapLeafSet(state, key, statement.transferId);
+          if (leafSet === undefined) {
+            throw new KernelError("integrity", "transfer package has no recorded leaf set");
+          }
+          const { dek } = ctx.session.require(session);
+          const verdict = gateTransferPackage(
+            state,
+            ctx,
+            await sparkRuntime(state),
+            params.account,
+            dek,
+            leafSet,
+          );
+          const signature = await signer.signIdentity(statement);
+          /* A swap the signer suppressed (0.5.2) reached no `authorize`, so the approval it was
+             matched against is still live — retire it here; when the signer did emit the event its
+             authorize already spliced the same approval and this is a no-op. */
+          if (verdict?.verdict === "approvable") {
+            const live = liveApprovals(state, ctx, key);
+            const index = live.indexOf(verdict.approval);
+            if (index !== -1) {
+              live.splice(index, 1);
+            }
+          }
+          await consumeLeaves(ctx, dek, key, leafSet.keys());
+          state.prepared.get(key)?.delete(statement.transferId);
+          return signature;
+        }),
       ),
     "spark.signKeySpend": async (ctx, params, session) =>
       call(state, ctx, params.account, session, async (signer) =>
@@ -739,9 +1071,32 @@ export function createSparkModule(): SparkModule {
         signer.signHtlcTimeout(params.request),
       ),
     "spark.prepareTransfer": async (ctx, params, session) =>
-      call(state, ctx, params.account, session, async (signer) =>
-        signer.prepareTransfer(params.request),
-      ),
+      call(state, ctx, params.account, session, async (signer) => {
+        const prepared = await signer.prepareTransfer(params.request);
+        const pubkeys = await signer.publicKeys(params.request.leaves.map((leaf) => leaf.key));
+        const account = poolKey(params.account);
+        let pending = state.prepared.get(account);
+        if (pending === undefined) {
+          pending = new Map();
+          state.prepared.set(account, pending);
+        }
+        pending.set(
+          params.request.transferId,
+          new Map(
+            params.request.leaves.map((leaf, index) => {
+              const pubkey = pubkeys[index];
+              if (pubkey === undefined) {
+                throw new KernelError("integrity", "spark signer returned fewer keys than leaves");
+              }
+              return [bytesToHex(pubkey), bytesToHex(leaf.receiverIdentityPublicKey)] as const;
+            }),
+          ),
+        );
+        if (pending.size > MAX_PREPARED_TRANSFERS) {
+          pending.delete(pending.keys().next().value ?? "");
+        }
+        return prepared;
+      }),
     "spark.prepareClaim": async (ctx, params, session) =>
       call(state, ctx, params.account, session, async (signer) =>
         signer.prepareClaim(params.request),
