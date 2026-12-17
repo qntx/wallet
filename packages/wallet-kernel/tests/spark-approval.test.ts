@@ -26,6 +26,7 @@ import {
 } from "@qntx/spark/signer";
 import type { ProtocolValue } from "@qntx/wallet/protocol";
 
+import { SPARK_SWAP_UNAPPROVED_MAX_SATS } from "../src/modules/spark/index.ts";
 import type { KeystorePrompt } from "../src/platform.ts";
 import { codePoints, PROMPT_BOUNDS, PROMPT_TABLES } from "../src/prompts.ts";
 import { createHarness } from "./harness.ts";
@@ -467,16 +468,19 @@ const tokenTransaction = (owner: Uint8Array, amount: bigint): Uint8Array =>
   lenField(6, concatBytes(lenField(1, owner), lenField(4, TOKEN_ID), lenField(5, u128be(amount))));
 
 /**
- * Registers the transfer and records its refund signature: `spark.prepareTransfer` gives the
- * package contents and whitelists the receiver's p2tr script for the leaf, and a `signFrost` job
- * paying that script with `amountSats` is what `packageOutflow` later reads as the leaf amount.
+ * Registers the transfer and records its refund signatures: `spark.prepareTransfer` gives the
+ * package contents and whitelists the receiver's p2tr script for the leaves, and `signFrost` jobs
+ * paying that script with `amountSats` are what `packageOutflow` later reads as the leaf amounts.
  */
-const prepareTransfer = async (
+const prepareTransferMany = async (
   t: SparkTest,
   transferId: string,
-  leafId: string,
   receiver: Uint8Array,
-  amountSats: number,
+  leaves: ReadonlyArray<{
+    readonly leafId: string;
+    readonly amountSats: number;
+    readonly outputSats: number;
+  }>,
 ): Promise<Record<string, Uint8Array>> => {
   const prepared = ok(
     await t.h.call(
@@ -485,24 +489,41 @@ const prepareTransfer = async (
         account: t.account,
         request: {
           transferId,
-          leaves: [{ leafId, key: { type: "leaf", leafId }, receiverIdentityPublicKey: receiver }],
+          leaves: leaves.map(({ leafId }) => ({
+            leafId,
+            key: { type: "leaf", leafId },
+            receiverIdentityPublicKey: receiver,
+          })),
         },
       },
       t.session,
     ),
   );
-  ok(
-    await signFrost(t, {
-      key: { type: "leaf", leafId },
-      target: {
-        transaction: singleInputTx([{ script: receiverScript(receiver), amount: amountSats }]),
-        inputIndex: 0,
-        prevouts: [{ script: LEAF_SCRIPT, amount: amountSats }],
-      },
-    }),
-  );
+  for (const { leafId, amountSats, outputSats } of leaves) {
+    ok(
+      // oxlint-disable-next-line eslint/no-await-in-loop -- every refund signature must be recorded before the package is signed
+      await signFrost(t, {
+        key: { type: "leaf", leafId },
+        target: {
+          transaction: singleInputTx([{ script: receiverScript(receiver), amount: outputSats }]),
+          inputIndex: 0,
+          prevouts: [{ script: LEAF_SCRIPT, amount: amountSats }],
+        },
+      }),
+    );
+  }
   return recordBytes(field(prepared, "operatorPackages"));
 };
+
+const prepareTransfer = async (
+  t: SparkTest,
+  transferId: string,
+  leafId: string,
+  receiver: Uint8Array,
+  amountSats: number,
+  outputSats = amountSats,
+): Promise<Record<string, Uint8Array>> =>
+  prepareTransferMany(t, transferId, receiver, [{ leafId, amountSats, outputSats }]);
 
 const signTransfer = async (
   t: SparkTest,
@@ -766,6 +787,128 @@ describe("transfer approval", () => {
     expect(errCode(await signTransfer(t, idFirst, first))).toBeUndefined();
     const second = await prepareTransfer(t, idSecond, "leaf-2", RECEIVER, 60);
     expect(errCode(await signTransfer(t, idSecond, second))).toBe("approval-required");
+  });
+});
+
+describe("swap authorization", () => {
+  const approveSsp = async (t: SparkTest, amountSats: number): Promise<KernelResponse> =>
+    approve(t, {
+      kind: "transfer",
+      receivers: [{ identityPublicKey: SSP, amountSats }],
+    });
+
+  it("passes an in-bound swap without a new verification", async () => {
+    const keystore = fakeKeystore();
+    const t = await setup(keystore);
+    const callsBefore = keystore.calls.length;
+    const id = "3f7b2e1c-1a2b-4c3d-8e4f-000000000201";
+    const packages = await prepareTransfer(
+      t,
+      id,
+      "swap-leaf-in-bound",
+      SSP,
+      SPARK_SWAP_UNAPPROVED_MAX_SATS,
+    );
+    expect(errCode(await signTransfer(t, id, packages))).toBeUndefined();
+    expect(keystore.calls.slice(callsBefore)).toStrictEqual([]);
+  });
+
+  it("requires a matching SSP approval for a swap over the shortfall bound", async () => {
+    const t = await setup();
+    const amountSats = SPARK_SWAP_UNAPPROVED_MAX_SATS + 1;
+    const id = "3f7b2e1c-1a2b-4c3d-8e4f-000000000202";
+    const packages = await prepareTransfer(t, id, "swap-leaf-over-bound", SSP, amountSats);
+    expect(errCode(await signTransfer(t, id, packages))).toBe("approval-required");
+    ok(await approveSsp(t, amountSats));
+    expect(errCode(await signTransfer(t, id, packages))).toBeUndefined();
+  });
+
+  it("applies the shortfall bound to the aggregate input total", async () => {
+    const t = await setup();
+    const id = "3f7b2e1c-1a2b-4c3d-8e4f-000000000209";
+    const packages = await prepareTransferMany(t, id, SSP, [
+      {
+        leafId: "swap-leaf-aggregate-a",
+        amountSats: SPARK_SWAP_UNAPPROVED_MAX_SATS - 1,
+        outputSats: SPARK_SWAP_UNAPPROVED_MAX_SATS - 1,
+      },
+      { leafId: "swap-leaf-aggregate-b", amountSats: 2, outputSats: 2 },
+    ]);
+    expect(errCode(await signTransfer(t, id, packages))).toBe("approval-required");
+  });
+
+  it("consumes an SSP approval after one over-bound swap", async () => {
+    const t = await setup();
+    const amountSats = SPARK_SWAP_UNAPPROVED_MAX_SATS + 1;
+    const firstId = "3f7b2e1c-1a2b-4c3d-8e4f-000000000210";
+    const secondId = "3f7b2e1c-1a2b-4c3d-8e4f-000000000211";
+    const first = await prepareTransfer(t, firstId, "swap-leaf-consume-a", SSP, amountSats);
+    const second = await prepareTransfer(t, secondId, "swap-leaf-consume-b", SSP, amountSats);
+    ok(await approveSsp(t, amountSats));
+    expect(errCode(await signTransfer(t, firstId, first))).toBeUndefined();
+    expect(errCode(await signTransfer(t, secondId, second))).toBe("approval-required");
+  });
+
+  it("rejects an over-bound swap approved for another receiver or one sat less", async () => {
+    const t = await setup();
+    const amountSats = SPARK_SWAP_UNAPPROVED_MAX_SATS + 1;
+    const foreignId = "3f7b2e1c-1a2b-4c3d-8e4f-000000000203";
+    const foreign = await prepareTransfer(t, foreignId, "swap-leaf-foreign", SSP, amountSats);
+    ok(
+      await approve(t, {
+        kind: "transfer",
+        receivers: [{ identityPublicKey: RECEIVER, amountSats }],
+      }),
+    );
+    expect(errCode(await signTransfer(t, foreignId, foreign))).toBe("approval-required");
+
+    const shortId = "3f7b2e1c-1a2b-4c3d-8e4f-000000000204";
+    const short = await prepareTransfer(t, shortId, "swap-leaf-short", SSP, amountSats);
+    ok(await approveSsp(t, amountSats - 1));
+    expect(errCode(await signTransfer(t, shortId, short))).toBe("approval-required");
+  });
+
+  it("uses the signed input total when a swap refund output is mispriced", async () => {
+    const t = await setup();
+    const id = "3f7b2e1c-1a2b-4c3d-8e4f-000000000205";
+    const packages = await prepareTransfer(
+      t,
+      id,
+      "swap-leaf-mispriced",
+      SSP,
+      SPARK_SWAP_UNAPPROVED_MAX_SATS + 1,
+      1,
+    );
+    expect(errCode(await signTransfer(t, id, packages))).toBe("approval-required");
+  });
+
+  it("rejects a tampered swap package before the bound", async () => {
+    const t = await setup();
+    const id = "3f7b2e1c-1a2b-4c3d-8e4f-000000000206";
+    const packages = await prepareTransfer(t, id, "swap-leaf-tampered", SSP, 100);
+    const [operator, bytes] = must(Object.entries(packages)[0]);
+    const changed = Uint8Array.from(bytes);
+    changed[0] = must(changed[0]) ^ 1;
+    expect(errCode(await signTransfer(t, id, { ...packages, [operator]: changed }))).toBe(
+      "invalid-input",
+    );
+  });
+
+  it("keeps send approval behavior after an in-bound pre-send swap", async () => {
+    const t = await setup();
+    const swapId = "3f7b2e1c-1a2b-4c3d-8e4f-000000000207";
+    const swap = await prepareTransfer(t, swapId, "swap-leaf-before-send", SSP, 2000);
+    expect(errCode(await signTransfer(t, swapId, swap))).toBeUndefined();
+
+    ok(
+      await approve(t, {
+        kind: "transfer",
+        receivers: [{ identityPublicKey: RECEIVER, amountSats: 100 }],
+      }),
+    );
+    const sendId = "3f7b2e1c-1a2b-4c3d-8e4f-000000000208";
+    const send = await prepareTransfer(t, sendId, "send-leaf-after-swap", RECEIVER, 100);
+    expect(errCode(await signTransfer(t, sendId, send))).toBeUndefined();
   });
 });
 
