@@ -77,28 +77,28 @@
     "check:pkg": "vp pack && bun ../../scripts/check-dist-deps.ts . && bun ../../scripts/check-api.ts . && publint && attw --pack . --profile esm-only"
   },
   "dependencies": {
-    "@noble/curves": "2.4.0",
-    "@noble/hashes": "2.4.0",
+    "@noble/curves": "2.5.0",
+    "@noble/hashes": "2.5.0",
     "@qntx/siwx": "0.8.0",
-    "@scure/base": "2.4.0",
-    "@scure/bip32": "2.4.0",
-    "@scure/btc-signer": "2.4.1",
+    "@scure/base": "2.5.1",
+    "@scure/bip32": "2.5.0",
+    "@scure/btc-signer": "2.5.0",
     "@solana/addresses": "8.6.0",
     "@solana/codecs": "8.6.0",
     "@solana/transaction-messages": "8.6.0",
     "@solana/transactions": "8.6.0",
-    "ox": "1.9.1"
+    "ox": "1.10.4"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "0.18.5",
     "@metamask/eth-sig-util": "10.0.1",
     "@qntx/tsconfig": "1.0.1",
-    "@scure/bip39": "2.4.0",
+    "@scure/bip39": "2.5.0",
     "@solana-program/compute-budget": "0.20.0",
     "@solana-program/stake": "0.11.0",
     "@solana-program/system": "0.16.0",
     "@solana-program/token": "0.18.0",
-    "@solana-program/token-2022": "0.20.1",
+    "@solana-program/token-2022": "0.20.2",
     "@solana/kit": "8.6.0",
     "@types/node": "26.6.11",
     "bitcoinjs-lib": "7.0.5",
@@ -107,7 +107,7 @@
     "publint": "0.3.25",
     "tiny-secp256k1": "2.2.5",
     "typescript": "7.0.2",
-    "viem": "2.58.8",
+    "viem": "2.58.12",
     "vite-plus": "1.8.0"
   },
   "engines": {
