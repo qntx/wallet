@@ -85,7 +85,8 @@ event — not a lifetime, per-session or rolling cumulative loss limit.
   misprices or short-changes an unapproved swap can take at most 20 000 sats of input value per
   swap before approval is required — except leaves already charged to an earlier lightning or
   exit approval, whose exposure is bounded cumulatively by that approval's own budget across
-  every package paired to it.
+  every package paired to it, then falls back to the same per-swap ceiling once the budget is
+  spent (the Repetition residual below).
 - **Deliberate re-pairing.** The proven chains below now fail closed: the recorded table and
   the consumed-leaf gate hold across sessions and do not depend on signer-internal bookkeeping.
 
@@ -157,10 +158,12 @@ assumption; the signer does not authenticate the amount by itself.
    that emits the second `swap` event at full input value.
 2. **Kernel evidence layer — landed.** `packages/wallet-kernel/src/modules/spark/evidence.ts`
    persists `spark-leaf` records (`max` + `consumed`) per signing pubkey; `spark.signFrost`
-   raises `max` after every issued share and refuses a consumed leaf above the ceiling;
-   `spark.signIdentity` gates every transfer package on the kernel leaf set and marks its
-   leaves consumed after a successful signature. Per-account calls are serialized so a share
-   cannot interleave between a package's authorization and its consumption marking.
+   raises `max` after every issued share and refuses a consumed leaf's claim above the `max`
+   recorded at consumption; `spark.signIdentity` gates every transfer package on the kernel
+   leaf set and marks its leaves consumed after a successful signature. Requests run
+   sequentially within one kernel instance, and the gate and marks re-run on the committed
+   image inside the evidence commit's CAS retry, so no share can interleave between a
+   package's authorization and its consumption marking.
 3. **Upstream payload binding — open.** Engage `buildonspark/spark` to bind `leaves_to_send`
    (or a `TransferManifest`) into the signed payload for `start_transfer_v2` and
    `initiate_swap_primary_transfer`; manifest-bound payloads already ship for preimage swaps.
