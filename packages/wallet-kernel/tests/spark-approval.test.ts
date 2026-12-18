@@ -1579,6 +1579,32 @@ describe("evidence layer (WD-085)", () => {
     expect(interposed).toBeUndefined();
   });
 
+  it("the pre-sign cumulative gate refuses before the signer runs", async () => {
+    // The consume-CAS re-check alone would still withhold this signature, so the response code
+    // cannot tell the two layers apart — the signal is whether the signer ran at all. When
+    // `signIdentity` signs a transfer package it drops the prepared transfer's leaf→receiver
+    // whitelist; a package refused by the pre-sign gate never reaches it, so the refused leaf's
+    // whitelist survives and a refund share for its recorded SSP receiver still signs.
+    const t = await setup();
+    ok(await approve(t, { kind: "lightning", invoice: BIG_INVOICE, maxFeeSats: 500 }));
+    const htlc = htlcScript(t, BIG_PAYMENT_HASH);
+    expect(errCode(await signFrost(t, lightningJob("pre-a", 1, htlc)))).toBeUndefined();
+    expect(errCode(await signFrost(t, lightningJob("pre-b", 1, htlc)))).toBeUndefined();
+    // Package 1: charged total = 30 000 + 1 = 30 001 ≤ 30 500 — paired.
+    const idA = "3f7b2e1c-1a2b-4c3d-8e4f-000000000e60";
+    const pkgsA = await prepareTransfer(t, idA, "pre-a", SSP, 30_000);
+    expect(errCode(await signTransfer(t, idA, pkgsA))).toBeUndefined();
+    // Package 2: cumulative charged total = 60 000 > 30 500 — refused. A per-package gate would
+    // see only this package's own 30 000, pair, and reach the signer.
+    const idB = "3f7b2e1c-1a2b-4c3d-8e4f-000000000e61";
+    const pkgsB = await prepareTransfer(t, idB, "pre-b", SSP, 30_000);
+    expect(errCode(await signTransfer(t, idB, pkgsB))).toBe("approval-required");
+    // Signer untouched → the whitelist entry recorded at pre-b's prepare still stands, so this
+    // share is whitelisted and produces no outflow. Had `signIdentity` run, its drop would have
+    // removed the entry and the same share would re-derive as a lightning candidate — refused.
+    expect(errCode(await signFrost(t, refundJob("pre-b", SSP, 30_000)))).toBeUndefined();
+  });
+
   it("rejects a prepared set whose leaves resolve to the same signing key", async () => {
     const t = await setup();
     const result = await t.h.call(
