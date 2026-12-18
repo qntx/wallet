@@ -13,7 +13,7 @@
 # Run:    docker run --rm -p 54935:54935/udp -p 54936:54936/udp onekey-emu-pro
 #
 # python:3.10-slim-bookworm multi-arch index digest (amd64 + arm64).
-FROM python:3.10-slim-bookworm@sha256:5be5aaecb962a41567bc8041f1e9e3432cb085b037fe057f9a562630b2e4b370 AS build
+FROM python:3.15-slim-bookworm@sha256:703fe652e2a2e47adbeaad9e7513221004a80f013c7c2e01a5ddccf2854c43cc AS build
 
 ARG PRO_COMMIT=251a1b762065357059f80f32b28cb502609510d3
 ARG PROTOC_VERSION=3.19.5
@@ -156,7 +156,7 @@ RUN for f in \
     done
 
 
-FROM python:3.10-slim-bookworm@sha256:5be5aaecb962a41567bc8041f1e9e3432cb085b037fe057f9a562630b2e4b370
+FROM python:3.15-slim-bookworm@sha256:703fe652e2a2e47adbeaad9e7513221004a80f013c7c2e01a5ddccf2854c43cc
 
 ARG APT_MIRROR=
 RUN if [ -n "${APT_MIRROR}" ]; then \
