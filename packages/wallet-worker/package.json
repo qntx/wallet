@@ -95,7 +95,7 @@
     "playwright": "1.65.1",
     "publint": "0.3.25",
     "typescript": "7.0.2",
-    "vite-plus": "1.8.0"
+    "vite-plus": "1.10.0"
   },
   "peerDependencies": {
     "@qntx/wallet": "0.18.0",
