@@ -18,10 +18,13 @@ export type ExportTarget = {
 } | {
     readonly kind: "key";
     readonly ref: NostrKeyRef;
+} | {
+    readonly kind: "receiveQuiz";
+    readonly walletId: string;
 };
 
 // @public
-export function requestExport(wallet: Wallet, target: ExportTarget, signal: AbortSignal): Promise<"shown">;
+export function requestExport(wallet: Wallet, target: ExportTarget, signal: AbortSignal): Promise<"shown" | "proven">;
 
 // (No @packageDocumentation comment for this package)
 

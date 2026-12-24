@@ -42271,30 +42271,54 @@ zoo`.split("\n"));
 	}
 	// packages/wallet-kernel/src/commands/secrets.ts
 	init_objectSpread2();
-	/**
-	* One-shot export: the mnemonic as UTF-8 bytes, plus the NFKD passphrase bytes when the wallet has
-	* one (the host wraps both in wipeable buffers).
-	*/
-	async function exportMnemonic(ctx, params, requestSession) {
+	async function openVerifiedMnemonic(ctx, params, requestSession) {
 		const { dek } = ctx.session.require(requestSession);
 		if (ctx.image.records.find((r) => r.kind === "slip39" && r.id === params.walletId) !== void 0) throw new KernelError("unsupported", "a SLIP-39 wallet has no BIP-39 mnemonic");
 		await verifyFactor(ctx, params.verify, dek, corePromptFor(ctx.platform.keystore, "export-mnemonic"));
 		const record = findSeedWallet(ctx.image, params.walletId);
 		const header = parseEntropyHeader(record.header);
 		const { entropy, passphrase } = openWalletSecret(dek, record);
+		return {
+			dek,
+			entropy,
+			passphrase,
+			header
+		};
+	}
+	function mnemonicResult(entropy, passphrase) {
+		return _objectSpread2({ mnemonic: mnemonicBytes(entropy) }, passphrase === void 0 ? {} : { passphrase: new Uint8Array(passphrase) });
+	}
+	/**
+	* The verified mnemonic without export side effects. The receive quiz uses this: proving the words
+	* is host-scoped evidence, never the vault's backup metadata.
+	*/
+	async function readMnemonic(ctx, params, requestSession) {
+		const opened = await openVerifiedMnemonic(ctx, params, requestSession);
 		try {
-			const exported = mnemonicBytes(entropy);
-			if (header.backup !== "mnemonic") {
-				const updated = encodeHeader(_objectSpread2(_objectSpread2({}, header), {}, { backup: "mnemonic" }));
+			return mnemonicResult(opened.entropy, opened.passphrase);
+		} finally {
+			wipe$1(opened.entropy);
+			if (opened.passphrase !== void 0) wipe$1(opened.passphrase);
+		}
+	}
+	/**
+	* One-shot export: the mnemonic as UTF-8 bytes, plus the NFKD passphrase bytes when the wallet has
+	* one (the host wraps both in wipeable buffers).
+	*/
+	async function exportMnemonic(ctx, params, requestSession) {
+		const opened = await openVerifiedMnemonic(ctx, params, requestSession);
+		try {
+			if (opened.header.backup !== "mnemonic") {
+				const updated = encodeHeader(_objectSpread2(_objectSpread2({}, opened.header), {}, { backup: "mnemonic" }));
 				await ctx.commit([{
 					op: "put-record",
-					record: sealRecord(ctx.platform, dek, "entropy", params.walletId, updated, walletSecretPlaintext(entropy, passphrase))
+					record: sealRecord(ctx.platform, opened.dek, "entropy", params.walletId, updated, walletSecretPlaintext(opened.entropy, opened.passphrase))
 				}]);
 			}
-			return _objectSpread2({ mnemonic: exported }, passphrase === void 0 ? {} : { passphrase: new Uint8Array(passphrase) });
+			return mnemonicResult(opened.entropy, opened.passphrase);
 		} finally {
-			wipe$1(entropy);
-			if (passphrase !== void 0) wipe$1(passphrase);
+			wipe$1(opened.entropy);
+			if (opened.passphrase !== void 0) wipe$1(opened.passphrase);
 		}
 	}
 	/**
@@ -43208,6 +43232,68 @@ zoo`.split("\n"));
 		"keys.remove": async (ctx, params, session) => removeKey$1(ctx, params, session),
 		"keys.export": async (ctx, params, session) => exportKey$2(ctx, params, session)
 	};
+	// packages/wallet-kernel/src/commands/receive-quiz.ts
+	init_utils$2();
+	function normalizedWord(answer) {
+		return utf8ToBytes(new TextDecoder("utf-8", { fatal: true }).decode(answer).normalize("NFKD").trim().toLowerCase());
+	}
+	/**
+	* The three-word receive-backup challenge. Only copies of the expected words outlive this call; the
+	* mnemonic itself stays owned by the caller.
+	*/
+	function createReceiveQuiz(random, mnemonic) {
+		var _words$positions$, _words$positions$2, _words$positions$3;
+		const words = splitMnemonic(mnemonic);
+		const positions = quizPositions$1(random, words.length);
+		let expected = [
+			Uint8Array.from((_words$positions$ = words[positions[0]]) !== null && _words$positions$ !== void 0 ? _words$positions$ : []),
+			Uint8Array.from((_words$positions$2 = words[positions[1]]) !== null && _words$positions$2 !== void 0 ? _words$positions$2 : []),
+			Uint8Array.from((_words$positions$3 = words[positions[2]]) !== null && _words$positions$3 !== void 0 ? _words$positions$3 : [])
+		];
+		const dispose = () => {
+			const current = expected;
+			expected = void 0;
+			if (current !== void 0) wipe$1(...current);
+		};
+		return {
+			positions,
+			dispose,
+			submit: (answers) => {
+				const current = expected;
+				if (current === void 0) {
+					for (const answer of answers) wipe$1(answer);
+					return "closed";
+				}
+				try {
+					let allMatch = true;
+					for (let index = 0; index < 3; index++) {
+						const answer = answers[index];
+						const expectedWord = current[index];
+						if (answer === void 0 || expectedWord === void 0) throw new KernelError("integrity", "unreachable: incomplete quiz answer");
+						let normalized;
+						try {
+							normalized = normalizedWord(answer);
+						} catch (_unused) {
+							dispose();
+							throw new KernelError("invalid-input", "quiz answer is not valid UTF-8");
+						}
+						try {
+							allMatch = normalized.length === expectedWord.length && equalBytes$10(normalized, expectedWord) && allMatch;
+						} finally {
+							wipe$1(normalized);
+						}
+					}
+					if (allMatch) {
+						dispose();
+						return "proven";
+					}
+					return "retry";
+				} finally {
+					for (const answer of answers) wipe$1(answer);
+				}
+			}
+		};
+	}
 	// node_modules/.bun/@scure+btc-signer@2.4.1/node_modules/@scure/btc-signer/utils.js
 	/**
 	* Validates that a value is a non-negative bigint.
@@ -80258,10 +80344,14 @@ zoo`.split("\n"));
 			post(event);
 		};
 		let isolated;
+		let disposeQuiz;
 		const invalidateExport = () => {
+			disposeQuiz === null || disposeQuiz === void 0 || disposeQuiz();
+			disposeQuiz = void 0;
 			isolated === null || isolated === void 0 || isolated.request.fail("cancelled");
 			isolated = void 0;
 		};
+		const quizWalletLive = (walletId) => ctx.image.records.some((record) => record.kind === "entropy" && record.id === walletId);
 		const onLock = (reason) => {
 			invalidateExport();
 			for (const module of ctx.modules) module.lock();
@@ -80374,7 +80464,7 @@ zoo`.split("\n"));
 				const expired = ctx.session.checkTimeouts();
 				if (expired !== void 0) ctx.session.lock(expired);
 				response = await task();
-				if (isolated !== void 0 && (!ctx.session.unlocked || ctx.session.current().id !== isolated.session)) invalidateExport();
+				if (isolated !== void 0 && (!ctx.session.unlocked || ctx.session.current().id !== isolated.session || isolated.quizWalletId !== void 0 && !quizWalletLive(isolated.quizWalletId))) invalidateExport();
 			} finally {
 				inRequest = false;
 			}
@@ -80469,25 +80559,75 @@ zoo`.split("\n"));
 					kind: "password",
 					password
 				};
+				if (target.kind === "key") {
+					const key = await HANDLERS["nostr.exportKey"](ctx, {
+						publicKey: target.publicKey,
+						format: { kind: "nsec" },
+						verify
+					}, id);
+					try {
+						if (request.active()) {
+							ctx.session.require(id);
+							request.show(key);
+						}
+					} finally {
+						wipe$1(key);
+					}
+					return;
+				}
 				const result = target.kind === "phrase" ? await HANDLERS["wallet.exportMnemonic"](ctx, {
 					walletId: target.walletId,
 					verify
-				}, id) : await HANDLERS["nostr.exportKey"](ctx, {
-					publicKey: target.publicKey,
-					format: { kind: "nsec" },
+				}, id) : await readMnemonic(ctx, {
+					walletId: target.walletId,
 					verify
 				}, id);
 				try {
-					if (request.active()) {
-						ctx.session.require(id);
+					if (!request.active()) return;
+					ctx.session.require(id);
+					if (target.kind === "phrase") {
 						request.show(result);
+						return;
+					}
+					const quiz = createReceiveQuiz(ctx.platform.random, result.mnemonic);
+					let disposed = false;
+					const dispose = () => {
+						if (disposed) return;
+						disposed = true;
+						if (disposeQuiz === dispose) disposeQuiz = void 0;
+						quiz.dispose();
+					};
+					disposeQuiz = dispose;
+					try {
+						request.challenge(result, quiz.positions, {
+							dispose,
+							submit: (answers) => {
+								if (!request.active() || !ctx.session.unlocked || ctx.session.current().id !== id || !quizWalletLive(target.walletId)) {
+									dispose();
+									if (request.active()) request.fail("cancelled");
+									return "closed";
+								}
+								try {
+									const outcome = quiz.submit(answers);
+									if (outcome === "proven") {
+										dispose();
+										request.proven();
+									}
+									return outcome;
+								} catch (error) {
+									dispose();
+									request.fail(error instanceof KernelError ? error.code : "integrity");
+									return "closed";
+								}
+							}
+						});
+					} catch (error) {
+						dispose();
+						throw error;
 					}
 				} finally {
-					if (result instanceof Uint8Array) wipe$1(result);
-					else {
-						wipe$1(result.mnemonic);
-						if (result.passphrase !== void 0) wipe$1(result.passphrase);
-					}
+					wipe$1(result.mnemonic);
+					if (result.passphrase !== void 0) wipe$1(result.passphrase);
 				}
 			} finally {
 				wipe$1(password);
@@ -80517,10 +80657,10 @@ zoo`.split("\n"));
 				const target = request.prepare(statusPayload(ctx, nostr), (password) => {
 					run(async () => verifyExport(request, target, id, password));
 				});
-				isolated = {
+				isolated = _objectSpread2({
 					request,
 					session: id
-				};
+				}, target.kind === "receiveQuiz" ? { quizWalletId: target.walletId } : {});
 			});
 		});
 		platform.store.watch(() => {
