@@ -1,7 +1,7 @@
 import type { MethodName, ParamsOf, ResultOf } from "@qntx/wallet/protocol";
 
 import type { PublicMaterial } from "../derive/material.ts";
-import type { KernelPlatform } from "../platform.ts";
+import type { CommandRequest, KernelPlatform, KeystorePrompt } from "../platform.ts";
 import type { Secret } from "../secret/secret.ts";
 import type { Session } from "../session/session.ts";
 import type { StoreOp, StoredRecord, VaultImage } from "../vault/store.ts";
@@ -115,6 +115,19 @@ export type KernelContext = {
   readonly reconcile: (prev: VaultImage) => void;
 };
 
+export type Consent = {
+  readonly locale: string;
+  readonly ask: (request: CommandRequest) => Promise<void>;
+  readonly check: () => void;
+};
+
+export function promptText({ title, description }: KeystorePrompt): {
+  title: string;
+  detail: string;
+} {
+  return { title, detail: description };
+}
+
 /**
  * One typed handler per protocol method; `ParamsOf`/`ResultOf` come from the METHODS validators, so
  * a handler whose shape drifts from the table fails to typecheck. Params are validated once in
@@ -124,4 +137,5 @@ export type Handler<M extends MethodName> = (
   ctx: KernelContext,
   params: ParamsOf<M>,
   session: string | undefined,
+  consent?: Consent,
 ) => Promise<ResultOf<M>> | ResultOf<M>;

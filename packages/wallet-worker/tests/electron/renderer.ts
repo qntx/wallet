@@ -8,19 +8,28 @@
 import { hexToBytes } from "@noble/hashes/utils.js";
 
 import { nobleBackend, verifyEvent } from "@qntx/nostr";
+import { bitcoinAddressScript } from "@qntx/spark/signer";
 import { WalletError } from "@qntx/wallet";
 import type { Wallet } from "@qntx/wallet";
 import { createMemoryAnchor, createMemoryStore, startKernel } from "@qntx/wallet-kernel";
 import type { Port } from "@qntx/wallet-kernel";
+import { chains } from "@qntx/wallet/chains";
+import { MAX_IN_FLIGHT } from "@qntx/wallet/host";
 import { nostr } from "@qntx/wallet/nostr";
 import { decodeFrame, encodeFrame } from "@qntx/wallet/protocol";
 import type { ProtocolValue } from "@qntx/wallet/protocol";
+import { spark } from "@qntx/wallet/spark";
 
 import nip06 from "../../../../vectors/nip06.json" with { type: "json" };
 import vectorsJson from "../../../../vectors/protocol.json" with { type: "json" };
-import { requestExport, createElectronWallet } from "../../dist/electron.mjs";
+import {
+  cancelPendingConfirmation,
+  requestExport,
+  createElectronWallet,
+} from "../../dist/electron.mjs";
 import { MAX_SESSION_MS, idleMsOf } from "../../src/shared.ts";
 import { basePlatform } from "../../src/worker/platform.ts";
+import { onchainTarget } from "../onchain-target.ts";
 
 declare global {
   var harness: {
@@ -608,6 +617,104 @@ async function caseIsolatedReceiveQuiz(): Promise<void> {
   }
 }
 
+async function caseCommandPolicy(): Promise<void> {
+  const role = "command-policy";
+  try {
+    const wallet = await createElectronWallet(OPTIONS);
+    await wallet.vault.reset();
+    const walletId = await createMnemonicWallet(wallet);
+    await signSomething(wallet, walletId);
+    const verify = { kind: "password", password: PASSWORD } as const;
+    let queued: Promise<Array<PromiseSettledResult<unknown>>> | undefined;
+    globalThis.harness.onCommand(({ t }) => {
+      if (t === "switch") {
+        // The in-flight signature owns the first slot until main sees cancellation.
+        const fillers = Array.from({ length: MAX_IN_FLIGHT - 1 }, async () => wallet.keys.list());
+        queued = Promise.allSettled([
+          ...fillers,
+          wallet.vault.reset(),
+          wallet.vault.setAppLock(false, verify),
+        ]);
+        queueMicrotask(() => cancelPendingConfirmation(wallet));
+      }
+    });
+    const denied = await wallet.dataKeys.get("blocked").catch(code);
+    const allowed = await wallet.dataKeys.get("allowed");
+    allowed.fill(0);
+    const appLock = await wallet.vault.setAppLock(true, verify).catch(code);
+    const blind = await wallet.vault.setBlindSigning(true, verify).catch(code);
+    const deleted = await wallet.wallets.delete(walletId, verify).catch(code);
+    const sign = async (value: string) =>
+      chains(wallet).sign({
+        request: {
+          kind: "evm.transaction",
+          network: "eip155:1",
+          account: { kind: "hd", walletId, groupIndex: 0, template: "evm.bip44" },
+          tx: {
+            type: "legacy",
+            chainId: 1,
+            nonce: 0,
+            gas: "0x5208",
+            gasPrice: "0x3b9aca00",
+            to: "0x1111111111111111111111111111111111111111",
+            value,
+            data: "0x",
+          },
+        },
+        verify,
+      });
+    const refused = await sign("0xde0b6b3a7640000").catch(code);
+    const drained = await queued;
+    const queueCancelled = drained?.every(
+      (result, index) =>
+        result.status === "rejected" &&
+        code(result.reason) === (index >= MAX_IN_FLIGHT - 1 ? "cancelled" : "unsupported"),
+    );
+    const signed = await sign("0x1bc16d674ec80000");
+    const account = { walletId, groupIndex: 0, network: "regtest" } as const;
+    const address = "bcrt1p6rxklt0fj70uncxvx57cup4z9apavkw0p8y0jzvrf6qydr62l9nqd94jkz";
+    const approve = async () =>
+      spark(wallet).approve({
+        account,
+        intent: { kind: "onchain", address, amountSats: 900, maxFeeSats: 200 },
+        verify,
+      });
+    const spend = async () =>
+      spark(wallet)
+        .signer(account)
+        .signKeySpend(
+          { type: "leaf", leafId: "3f7b2e1c-1a2b-4c3d-8e4f-0000000000a1" },
+          onchainTarget(bitcoinAddressScript(address, "regtest"), 900, 1000),
+        );
+    const rejected = await approve().catch(code);
+    const noGrant = await spend().catch(code);
+    await approve();
+    const signature = await spend();
+    const spent = await spend().catch(code);
+    await wallet.vault.lock();
+    const reset = await wallet.vault.reset().catch(code);
+    await wallet.vault.unlock(verify);
+    const intact =
+      wallet.getSnapshot().wallets[0]?.walletId === walletId && !wallet.getSnapshot().blindSigning;
+    await wallet.destroy();
+    const checks = {
+      purpose: denied === "unsupported" && allowed.length === 32,
+      settings: appLock === "cancelled" && blind === "cancelled",
+      deletion: deleted === "cancelled" && reset === "cancelled" && intact,
+      queueCancelled,
+      chain: refused === "cancelled" && signed.kind === "evm.transaction",
+      spark:
+        rejected === "cancelled" &&
+        noGrant === "approval-required" &&
+        signature.length === 64 &&
+        spent === "approval-required",
+    };
+    caseResult(role, Object.values(checks).every(Boolean), checks);
+  } catch (error) {
+    caseResult(role, false, fail(error));
+  }
+}
+
 async function mainRole(): Promise<void> {
   await caseVectors();
   const lifecycle = await caseLifecycle();
@@ -632,7 +739,9 @@ async function main(): Promise<void> {
     marker: (globalThis as { qntxWalletKernel?: unknown }).qntxWalletKernel === true,
   });
   try {
-    if (role === "isolated-export") {
+    if (role === "command-policy") {
+      await caseCommandPolicy();
+    } else if (role === "isolated-export") {
       await caseIsolatedExport();
     } else if (role === "isolated-receive-quiz") {
       await caseIsolatedReceiveQuiz();

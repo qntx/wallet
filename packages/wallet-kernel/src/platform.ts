@@ -1,5 +1,11 @@
 import type { SparkCrypto } from "@qntx/spark/crypto";
-import type { Factor, ProtocolValue, ResultOf, WalletErrorCode } from "@qntx/wallet/protocol";
+import type {
+  Factor,
+  MethodName,
+  ProtocolValue,
+  ResultOf,
+  WalletErrorCode,
+} from "@qntx/wallet/protocol";
 import type { StatusPayload } from "@qntx/wallet/types";
 
 import { KernelError } from "./errors.ts";
@@ -82,7 +88,27 @@ export type KernelPolicy = {
  */
 export type SetTimer = (delayMs: number, fn: () => void) => () => void;
 
+export type CommandRequest =
+  | { readonly purpose: string }
+  | ({ readonly title: string; readonly detail: string } & (
+      | { readonly method: "vault.reset" }
+      | { readonly method: "vault.setAppLock" | "vault.setBlindSigning"; readonly enabled: boolean }
+      | { readonly method: "wallet.delete"; readonly walletId: string }
+      | { readonly method: "chain.sign"; readonly walletId?: string; readonly network: string }
+      | { readonly method: "spark.approve"; readonly walletId: string; readonly network: string }
+    ));
+
+export type CommandControl = {
+  readonly methods: Readonly<Partial<Record<MethodName, "allow" | "confirm">>>;
+  readonly locale: string;
+  /** Capture the cancellation scope before joining the request queue. */
+  readonly capture: () => () => void;
+  readonly request: (prompt: CommandRequest) => Promise<void>;
+  readonly cancel: () => void;
+};
+
 export type KernelPlatform = {
+  readonly commands?: CommandControl;
   readonly random: Random;
   /** Milliseconds since the epoch, for persisted timestamps only (createdAt, lastFailureAt). */
   readonly now: () => number;
@@ -265,7 +291,7 @@ export function serializeCeremonies(
       release();
     }
   };
-  const { keystore, passkey, card, secureInput } = platform;
+  const { keystore, passkey, card, secureInput, commands } = platform;
   // A reader session holds the ceremony slot from `open` until `close` (or a failed `open`) —
   // the platform's NFC sheet and the secure-input view are one surface.
   let releaseReader: (() => void) | undefined;
@@ -292,6 +318,17 @@ export function serializeCeremonies(
         };
   return {
     ...platform,
+    ...(commands === undefined
+      ? {}
+      : {
+          commands: {
+            ...commands,
+            request: async (prompt: CommandRequest) =>
+              "purpose" in prompt
+                ? commands.request(prompt)
+                : queue(async () => commands.request(prompt)),
+          },
+        }),
     card:
       card === undefined || reader === undefined
         ? card

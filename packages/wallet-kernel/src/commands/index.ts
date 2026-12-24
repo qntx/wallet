@@ -21,16 +21,17 @@ export const CORE_HANDLERS: {
     return null;
   },
   "vault.unlock": async (ctx, params) => vaultCommands.unlockVault(ctx, params),
-  "vault.reset": async (ctx, _params, session) => vaultCommands.resetVault(ctx, session),
+  "vault.reset": async (ctx, _params, session, consent) =>
+    vaultCommands.resetVault(ctx, session, consent),
   "vault.addFactor": async (ctx, params, session) => vaultCommands.addFactor(ctx, params, session),
   "vault.removeFactor": async (ctx, params, session) =>
     vaultCommands.removeFactor(ctx, params, session),
   "vault.enrolVerification": async (ctx, params, session) =>
     vaultCommands.enrolVerification(ctx, params, session),
-  "vault.setAppLock": async (ctx, params, session) =>
-    vaultCommands.setAppLock(ctx, params, session),
-  "vault.setBlindSigning": async (ctx, params, session) =>
-    vaultCommands.setBlindSigning(ctx, params, session),
+  "vault.setAppLock": async (ctx, params, session, consent) =>
+    vaultCommands.setAppLock(ctx, params, session, consent),
+  "vault.setBlindSigning": async (ctx, params, session, consent) =>
+    vaultCommands.setBlindSigning(ctx, params, session, consent),
   "wallet.createWithPasskey": async (ctx, params, session) =>
     walletCommands.createWithPasskey(ctx, params, session),
   "wallet.restoreWithPasskey": async (ctx, params, session) =>
@@ -55,11 +56,12 @@ export const CORE_HANDLERS: {
     backupCommands.restoreBackup(ctx, params, session),
   "wallet.importMnemonic": async (ctx, params, session) =>
     walletCommands.importMnemonic(ctx, params, session),
-  "wallet.delete": async (ctx, params, session) =>
-    walletCommands.deleteWallet(ctx, params, session),
+  "wallet.delete": async (ctx, params, session, consent) =>
+    walletCommands.deleteWallet(ctx, params, session, consent),
   "wallet.exportMnemonic": async (ctx, params, session) =>
     secretsCommands.exportMnemonic(ctx, params, session),
-  "dataKeys.get": async (ctx, params, session) => secretsCommands.getDataKey(ctx, params, session),
+  "dataKeys.get": async (ctx, params, session, consent) =>
+    secretsCommands.getDataKey(ctx, params, session, consent),
   "keys.import": async (ctx, params, session) => keysCommands.importKey(ctx, params, session),
   "keys.list": (ctx, _params, session) => {
     ctx.session.require(session);

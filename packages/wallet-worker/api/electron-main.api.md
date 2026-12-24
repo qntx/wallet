@@ -4,6 +4,41 @@
 
 ```ts
 
+import { MethodName } from '@qntx/wallet/protocol';
+
+// @public (undocumented)
+type Action = {
+    readonly method: "vault.reset";
+} | {
+    readonly method: "vault.setBlindSigning" | "vault.setAppLock";
+    readonly enabled: boolean;
+} | {
+    readonly method: "wallet.delete";
+    readonly walletId: string;
+} | {
+    readonly method: "chain.sign";
+    readonly network: string;
+    readonly walletId?: string;
+} | {
+    readonly method: "spark.approve";
+    readonly network: string;
+    readonly walletId: string;
+};
+
+// @public
+export type CommandPolicy = {
+    readonly methods: Readonly<Partial<Record<MethodName, "allow" | "confirm">>>;
+    readonly allowDataKey: (purpose: string) => boolean;
+    readonly confirm: (prompt: CommandPrompt, signal: AbortSignal) => Promise<boolean>;
+};
+
+// @public
+export type CommandPrompt = Action & {
+    readonly ownerId: number;
+    readonly title: string;
+    readonly detail: string;
+};
+
 // @public (undocumented)
 export function installWalletHost(options: WalletHostOptions): WalletHost;
 
@@ -15,6 +50,7 @@ export type WalletHost = {
 
 // @public (undocumented)
 export type WalletHostOptions = {
+    readonly commandPolicy?: CommandPolicy;
     readonly isolatedExports?: boolean;
     readonly origin: string;
 };

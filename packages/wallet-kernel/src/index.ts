@@ -11,6 +11,7 @@ export { startKernel } from "./kernel.ts";
 export type {
   Argon2Cost,
   Argon2id,
+  CommandControl,
   KernelPlatform,
   KernelPolicy,
   Pbkdf2,

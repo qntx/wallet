@@ -4,14 +4,26 @@
 
 ```ts
 
+// @public (undocumented)
+type AccountRef = {
+    readonly kind: "hd";
+    readonly walletId: string;
+    readonly groupIndex: number;
+    readonly template: ChainTemplate;
+} | {
+    readonly kind: "imported";
+    readonly keyId: string;
+    readonly family: "evm" | "solana" | "bitcoin" | "tron";
+};
+
 // @public
 type BackupApi = {
     readonly enable: (options: {
-        readonly verify: VerifyFactor;
+        readonly verify: VerifyFactor_2;
         readonly factors: ReadonlyArray<BackupFactorInput>;
     }) => Promise<void>;
     readonly update: () => Promise<string>;
-    readonly disable: (verify: VerifyFactor) => Promise<void>;
+    readonly disable: (verify: VerifyFactor_2) => Promise<void>;
     readonly restore: (options: {
         readonly envelope: string;
         readonly backupFactor: BackupFactorInput;
@@ -24,6 +36,15 @@ type BackupApi = {
         readonly wallets: ReadonlyArray<VaultWalletInfo>;
         readonly passphraseRequired: ReadonlyArray<string>;
     }>;
+};
+
+// @public
+type BackupFactor = BackupPasswordFactor | HostBackupPasskey | {
+    readonly kind: "passkey";
+    readonly ceremony: "kernel";
+    readonly rpId: string;
+    readonly rpName: string;
+    readonly backupSalt: string;
 };
 
 // @public
@@ -41,6 +62,44 @@ type BackupInfo = {
     readonly createdAt: number;
 };
 
+// @public
+type BackupPasswordFactor = {
+    readonly kind: "password";
+    readonly password: Uint8Array;
+} | {
+    readonly kind: "password";
+    readonly ceremony: "kernel";
+};
+
+// @public
+type BackupUnlockFactor = BackupPasswordFactor | HostBackupPasskey | {
+    readonly kind: "passkey";
+    readonly ceremony: "kernel";
+    readonly rpId: string;
+    readonly backupSalt: string;
+};
+
+// @public (undocumented)
+type Cancellation = {
+    readonly aborted: boolean;
+};
+
+// @public (undocumented)
+const CARD_METHODS: {
+    readonly "card.begin": MethodSpec<CardBeginParams, {
+        opId: string;
+        step: CardStep;
+    }>;
+    readonly "card.step": MethodSpec<CardStepParams, CardStep>;
+    readonly "card.cancel": MethodSpec<CardStepParams, NullValue>;
+};
+
+// @public (undocumented)
+type CardBeginParams = {
+    readonly op: CardOperation;
+    readonly verify?: VerifyFactor;
+};
+
 // @public (undocumented)
 type CardInfo = {
     readonly cardId: string;
@@ -49,6 +108,123 @@ type CardInfo = {
     readonly tries?: number;
     readonly verifiedAt?: number;
 };
+
+// @public (undocumented)
+type CardInputPurpose = "access-code" | "new-access-code" | "confirm-access-code" | "short-id";
+
+// @public (undocumented)
+type CardOperation = {
+    readonly kind: "status";
+} | {
+    readonly kind: "add";
+    readonly groups?: number;
+} | {
+    readonly kind: "accounts";
+    readonly walletId: string;
+    readonly groupIndex: number;
+    readonly templates: ReadonlyArray<ChainTemplate>;
+    readonly network: string;
+} | {
+    readonly kind: "health";
+    readonly walletId: string;
+} | {
+    readonly kind: "change-access";
+    readonly walletId: string;
+    readonly remember?: true;
+} | {
+    readonly kind: "erase";
+    readonly walletId: string;
+    readonly card: string;
+    readonly last?: true;
+} | {
+    readonly kind: "create";
+    readonly cards: number;
+    readonly source: {
+        readonly kind: "generate";
+    } | {
+        readonly kind: "wallet";
+        readonly walletId: string;
+    };
+    readonly groups?: number;
+    readonly remember?: true;
+} | {
+    readonly kind: "transfer";
+    readonly walletId: string;
+} | {
+    readonly kind: "reseal";
+    readonly walletId: string;
+    readonly card: string;
+    readonly member?: string;
+} | {
+    readonly kind: "sign";
+    readonly request: ChainSignRequest;
+    readonly remember?: true;
+} | {
+    readonly kind: "forget-access";
+    readonly walletId: string;
+};
+
+// @public (undocumented)
+type CardOpResult = {
+    readonly kind: "status";
+    readonly life: "blank" | "loaded";
+    readonly tries: number;
+    readonly walletId?: string;
+} | {
+    readonly kind: "sign";
+    readonly result: ChainSignResult;
+} | {
+    readonly kind: "accounts";
+    readonly accounts: ReadonlyArray<ChainAccount>;
+} | {
+    readonly kind: "add";
+    readonly walletId: string;
+} | {
+    readonly kind: "health";
+    readonly walletId: string;
+} | {
+    readonly kind: "change-access";
+    readonly walletId: string;
+} | {
+    readonly kind: "erase";
+    readonly walletId: string;
+} | {
+    readonly kind: "create";
+    readonly walletId: string;
+} | {
+    readonly kind: "transfer";
+    readonly walletId: string;
+} | {
+    readonly kind: "reseal";
+    readonly walletId: string;
+} | {
+    readonly kind: "forget-access";
+    readonly walletId: string;
+};
+
+// @public
+type CardStep = {
+    readonly kind: "input";
+    readonly purpose: CardInputPurpose;
+    readonly card?: string;
+    readonly remaining?: number;
+} | {
+    readonly kind: "tap";
+    readonly reason: CardTapReason;
+    readonly card?: string;
+    readonly hold?: true;
+} | {
+    readonly kind: "done";
+    readonly result: CardOpResult;
+};
+
+// @public (undocumented)
+type CardStepParams = {
+    readonly opId: string;
+};
+
+// @public (undocumented)
+type CardTapReason = "any" | "source" | "target" | "member" | "retry";
 
 // @public
 type CardWalletInfo = {
@@ -71,12 +247,201 @@ export class CborError extends Error {
 // @public (undocumented)
 export type CborErrorCode = "oversize" | "truncated" | "malformed" | "float" | "unsafe-int" | "bigint" | "undefined" | "tag" | "non-string-key" | "duplicate-key" | "indefinite" | "lone-surrogate" | "bad-type";
 
+// @public (undocumented)
+type ChainAccount = {
+    readonly template: "evm.bip44";
+    readonly network: string;
+    readonly address: string;
+    readonly confirmed: boolean;
+} | {
+    readonly template: "solana.bip44-change";
+    readonly network: string;
+    readonly address: string;
+    readonly confirmed: boolean;
+} | {
+    readonly template: "tron.bip44";
+    readonly network: string;
+    readonly address: string;
+    readonly confirmed: boolean;
+} | {
+    readonly template: "btc.bip44" | "btc.bip49" | "btc.bip84" | "btc.bip86";
+    readonly network: string;
+    readonly xpub: string;
+    readonly fingerprint: string;
+    readonly path: string;
+    readonly changeMark: number;
+    readonly confirmed: boolean;
+};
+
+// @public (undocumented)
+type ChainAccountsParams = {
+    readonly walletId: string;
+    readonly groupIndex: number;
+    readonly template: ChainTemplate;
+    readonly network: string;
+};
+
+// @public (undocumented)
+type ChainExportedKey = {
+    readonly node: ChainExportNode;
+    readonly path: string;
+    readonly curve: "secp256k1" | "ed25519";
+    readonly publicKey: Uint8Array;
+    readonly chainCode?: Uint8Array;
+    readonly parentFingerprint?: string;
+};
+
+// @public
+type ChainExportNode = {
+    readonly kind: "evm.account";
+} | {
+    readonly kind: "leaf";
+    readonly template: "evm.bip44" | "tron.bip44" | "solana.bip44-change";
+} | {
+    readonly kind: "btc.account";
+    readonly template: "btc.bip44" | "btc.bip49" | "btc.bip84" | "btc.bip86";
+    readonly network: string;
+};
+
+// @public (undocumented)
+type ChainExportParams = {
+    readonly walletId: string;
+    readonly groupIndex: number;
+    readonly nodes: ReadonlyArray<ChainExportNode>;
+    readonly verify: VerifyFactor;
+    readonly acknowledgeUnconfirmed?: true;
+};
+
+// @public (undocumented)
+type ChainExportResult = {
+    readonly fingerprint: string;
+    readonly keys: ReadonlyArray<ChainExportedKey>;
+};
+
+// @public (undocumented)
+const CHAINS_METHODS: {
+    readonly "wallet.accounts": MethodSpec<ChainAccountsParams, ChainAccount>;
+    readonly "chain.sign": MethodSpec<ChainSignParams, ChainSignResult>;
+    readonly "chain.exportAccount": MethodSpec<ChainExportParams, ChainExportResult>;
+};
+
+// @public (undocumented)
+type ChainSignParams = {
+    readonly request: ChainSignRequest;
+    readonly verify: VerifyFactor;
+};
+
+// @public
+type ChainSignRequest = {
+    readonly kind: "evm.transaction";
+    readonly network: string;
+    readonly account: AccountRef;
+    readonly tx: EvmTransactionWire;
+} | {
+    readonly kind: "evm.personal-message";
+    readonly network: string;
+    readonly account: AccountRef;
+    readonly message: Uint8Array;
+} | {
+    readonly kind: "evm.fiat24-session";
+    readonly network: string;
+    readonly account: AccountRef;
+    readonly tokenId: string;
+    readonly deadline: number;
+} | {
+    readonly kind: "evm.typed-data";
+    readonly network: string;
+    readonly account: AccountRef;
+    readonly typedData: string;
+} | {
+    readonly kind: "solana.transaction";
+    readonly network: string;
+    readonly account: AccountRef;
+    readonly message: Uint8Array;
+    readonly lookupTables?: ReadonlyArray<{
+        readonly address: string;
+        readonly addresses: ReadonlyArray<string>;
+    }>;
+} | {
+    readonly kind: "solana.message";
+    readonly network: string;
+    readonly account: AccountRef;
+    readonly message: Uint8Array;
+    readonly format: "raw";
+} | {
+    readonly kind: "bitcoin.psbt";
+    readonly network: string;
+    readonly account: {
+        readonly kind: "hd";
+        readonly walletId: string;
+        readonly groupIndex: number;
+    };
+    readonly origin: "internal" | "external";
+    readonly psbt: Uint8Array;
+    readonly sign: ReadonlyArray<{
+        readonly index: number;
+        readonly template: "btc.bip44" | "btc.bip49" | "btc.bip84" | "btc.bip86";
+    }>;
+} | {
+    readonly kind: "bitcoin.message";
+    readonly network: string;
+    readonly account: AccountRef;
+    readonly address: string;
+    readonly message: string;
+    readonly format: "bip322-simple" | "legacy";
+    readonly change: 0 | 1;
+    readonly index: number;
+} | {
+    readonly kind: "tron.transaction";
+    readonly network: string;
+    readonly account: AccountRef;
+    readonly rawData: Uint8Array;
+} | {
+    readonly kind: "tron.message";
+    readonly network: string;
+    readonly account: AccountRef;
+    readonly message: Uint8Array;
+} | {
+    readonly kind: "tron.typed-data";
+    readonly network: string;
+    readonly account: AccountRef;
+    readonly typedData: string;
+};
+
+// @public (undocumented)
+type ChainSignResult = {
+    readonly kind: "evm.transaction";
+    readonly signedTransaction: Uint8Array;
+} | {
+    readonly kind: "evm.personal-message" | "evm.fiat24-session" | "evm.typed-data";
+    readonly signature: Uint8Array;
+} | {
+    readonly kind: "solana.transaction" | "solana.message";
+    readonly signature: Uint8Array;
+} | {
+    readonly kind: "bitcoin.psbt";
+    readonly signedPsbt: Uint8Array;
+} | {
+    readonly kind: "bitcoin.message";
+    readonly signature: string;
+} | {
+    readonly kind: "tron.transaction" | "tron.message" | "tron.typed-data";
+    readonly signature: Uint8Array;
+};
+
+// @public (undocumented)
+type ChainTemplate = "evm.bip44" | "solana.bip44-change" | "tron.bip44" | "btc.bip44" | "btc.bip49" | "btc.bip84" | "btc.bip86";
+
+// @public (undocumented)
+type CommandSignal = (method: MethodName) => Cancellation | undefined;
+
 // @public
 export function connectKernel(options: ConnectOptions): Promise<Wallet>;
 
 // @public (undocumented)
 export type ConnectOptions = {
     readonly spawn: () => MainPort;
+    readonly commandSignal?: CommandSignal;
     readonly factors: FactorMode;
     readonly passkey: PasskeyConfig;
     readonly verifyEvent: (event: SignedEvent) => boolean;
@@ -84,6 +449,173 @@ export type ConnectOptions = {
     readonly setTimer: SetTimer;
     readonly presence?: (onActivity: () => void) => () => void;
     readonly onDestroy?: () => void;
+};
+
+// @public (undocumented)
+const CORE_METHODS: {
+    readonly "vault.unlock": MethodSpec<{
+        readonly factor: Factor;
+    }, {
+        readonly session: string;
+    }>;
+    readonly "vault.reset": MethodSpec<NullValue, NullValue>;
+    readonly "vault.addFactor": MethodSpec<{
+        readonly verify: VerifyFactor;
+        readonly factor: Factor;
+    }, FactorInfo>;
+    readonly "vault.removeFactor": MethodSpec<{
+        readonly verify: VerifyFactor;
+        readonly id: string;
+    }, NullValue>;
+    readonly "vault.enrolVerification": MethodSpec<NullValue, NullValue>;
+    readonly "vault.setAppLock": MethodSpec<{
+        readonly enabled: boolean;
+        readonly verify: VerifyFactor;
+    }, NullValue>;
+    readonly "vault.setBlindSigning": MethodSpec<{
+        readonly enabled: boolean;
+        readonly verify: VerifyFactor;
+    }, NullValue>;
+    readonly "session.touch": MethodSpec<NullValue, NullValue>;
+    readonly "wallet.createWithPasskey": MethodSpec<CreateWithPasskeyParams, CreatedResult>;
+    readonly "wallet.restoreWithPasskey": MethodSpec<RestoreWithPasskeyParams, CreatedResult>;
+    readonly "wallet.createMnemonic": MethodSpec<{
+        readonly words: 12 | 24;
+        readonly factor?: Factor;
+    }, {
+        readonly draft: string;
+        readonly words: Uint8Array;
+        readonly quiz: ReadonlyArray<number>;
+    }>;
+    readonly "wallet.confirmMnemonic": MethodSpec<{
+        readonly draft: string;
+        readonly answers: ReadonlyArray<Uint8Array>;
+        readonly passphrase?: Uint8Array;
+    }, CreatedResult>;
+    readonly "wallet.createSlip39": MethodSpec<{
+        readonly words: 20 | 33;
+        readonly groupThreshold: number;
+        readonly groups: ReadonlyArray<{
+            readonly threshold: number;
+            readonly count: number;
+        }>;
+        readonly factor?: Factor;
+    }, {
+        readonly draft: string;
+        readonly shares: ReadonlyArray<{
+            readonly group: number;
+            readonly member: number;
+            readonly words: Uint8Array;
+            readonly quiz: ReadonlyArray<number>;
+        }>;
+    }>;
+    readonly "wallet.confirmSlip39": MethodSpec<{
+        readonly draft: string;
+        readonly answers: ReadonlyArray<ReadonlyArray<Uint8Array>>;
+        readonly passphrase?: Uint8Array;
+    }, CreatedResult>;
+    readonly "wallet.addSlip39Share": MethodSpec<{
+        readonly draft?: string;
+        readonly share: Uint8Array;
+    }, {
+        readonly draft: string;
+        readonly outcome: Slip39ShareOutcome;
+    }>;
+    readonly "wallet.importSlip39": MethodSpec<{
+        readonly draft: string;
+        readonly passphrase?: Uint8Array;
+        readonly factor?: Factor;
+    }, CreatedResult>;
+    readonly "wallet.discardDraft": MethodSpec<{
+        readonly draft: string;
+    }, NullValue>;
+    readonly "backup.enable": MethodSpec<{
+        readonly verify: VerifyFactor;
+        readonly factors: ReadonlyArray<BackupFactor>;
+    }, NullValue>;
+    readonly "backup.update": MethodSpec<NullValue, {
+        readonly envelope: string;
+    }>;
+    readonly "backup.disable": MethodSpec<{
+        readonly verify: VerifyFactor;
+    }, NullValue>;
+    readonly "backup.restore": MethodSpec<{
+        readonly envelope: string;
+        readonly backupFactor: BackupUnlockFactor;
+        readonly passphrases?: ReadonlyArray<{
+            readonly walletId: string;
+            readonly passphrase: Uint8Array;
+        }>;
+        readonly factor?: Factor;
+    }, {
+        readonly wallets: ReadonlyArray<VaultWalletInfo>;
+        readonly passphraseRequired: ReadonlyArray<string>;
+        readonly session: string;
+    }>;
+    readonly "wallet.importMnemonic": MethodSpec<{
+        readonly mnemonic: Uint8Array;
+        readonly passphrase?: Uint8Array;
+        readonly factor?: Factor;
+    }, CreatedResult>;
+    readonly "wallet.exportMnemonic": MethodSpec<{
+        readonly verify: VerifyFactor;
+        readonly walletId: string;
+    }, {
+        readonly mnemonic: Uint8Array;
+        readonly passphrase?: Uint8Array;
+    }>;
+    readonly "wallet.delete": MethodSpec<{
+        readonly verify: VerifyFactor;
+        readonly walletId: string;
+    }, NullValue>;
+    readonly "dataKeys.get": MethodSpec<{
+        readonly purpose: string;
+    }, Uint8Array>;
+    readonly "keys.import": MethodSpec<{
+        readonly family: "evm" | "solana" | "bitcoin" | "tron";
+        readonly secret: Uint8Array;
+    }, {
+        readonly keyId: string;
+        readonly family: "evm" | "solana" | "bitcoin" | "tron";
+        readonly address: string;
+        readonly createdAt: number;
+    }>;
+    readonly "keys.list": MethodSpec<NullValue, ReadonlyArray<{
+        readonly keyId: string;
+        readonly family: "evm" | "solana" | "bitcoin" | "tron";
+        readonly address: string;
+        readonly createdAt: number;
+    }>>;
+    readonly "keys.remove": MethodSpec<{
+        readonly verify: VerifyFactor;
+        readonly keyId: string;
+    }, NullValue>;
+    readonly "keys.export": MethodSpec<{
+        readonly verify: VerifyFactor;
+        readonly keyId: string;
+    }, Uint8Array>;
+};
+
+// @public
+type CreatedResult = {
+    readonly wallet: VaultWalletInfo;
+    readonly session: string;
+};
+
+// @public
+type CreateWithPasskeyParams = {
+    readonly ceremony: "host";
+    readonly credentialId: Uint8Array;
+    readonly prfWallet: Uint8Array;
+    readonly synced: boolean;
+    readonly factor?: Factor;
+} | {
+    readonly ceremony: "kernel";
+    readonly rpId: string;
+    readonly rpName: string;
+    readonly name: string;
+    readonly walletSalt: string;
+    readonly factor?: Factor;
 };
 
 // @public (undocumented)
@@ -95,7 +627,82 @@ type DataKeyApi = {
 export function decodeFrame(frame: ArrayBuffer | Uint8Array): ProtocolValue;
 
 // @public
+type DerivedNostrKey = {
+    readonly index: number;
+    readonly publicKey: string;
+};
+
+// @public (undocumented)
+type DeviceDisplay = "clear" | "blind";
+
+// @public (undocumented)
+type DeviceRequest = {
+    readonly kind: "qr";
+    readonly show?: QrPayload;
+    readonly scan: ReadonlyArray<string>;
+} | {
+    readonly kind: "message";
+    readonly data: Uint8Array;
+} | {
+    readonly kind: "compare";
+    readonly address: string;
+    readonly path: string;
+};
+
+// @public (undocumented)
+type DeviceResponse = {
+    readonly kind: "qr";
+    readonly ur: QrPayload;
+} | {
+    readonly kind: "message";
+    readonly data: Uint8Array;
+} | {
+    readonly kind: "compare";
+    readonly matched: boolean;
+};
+
+// @public
 export function encodeFrame(value: ProtocolValue): ArrayBuffer;
+
+// @public (undocumented)
+type EvmAccessListEntryWire = {
+    readonly address: string;
+    readonly storageKeys: ReadonlyArray<string>;
+};
+
+// @public (undocumented)
+type EvmTransactionBase = {
+    readonly chainId: number;
+    readonly nonce: number;
+    readonly gas: string;
+    readonly value: string;
+    readonly data: string;
+    readonly to?: string;
+};
+
+// @public (undocumented)
+type EvmTransactionWire = (EvmTransactionBase & {
+    readonly type: "legacy";
+    readonly gasPrice: string;
+}) | (EvmTransactionBase & {
+    readonly type: "eip2930";
+    readonly gasPrice: string;
+    readonly accessList: ReadonlyArray<EvmAccessListEntryWire>;
+}) | (EvmTransactionBase & {
+    readonly type: "eip1559";
+    readonly maxFeePerGas: string;
+    readonly maxPriorityFeePerGas: string;
+    readonly accessList: ReadonlyArray<EvmAccessListEntryWire>;
+}) | (EvmTransactionBase & {
+    readonly type: "eip7702";
+    readonly to: string;
+    readonly maxFeePerGas: string;
+    readonly maxPriorityFeePerGas: string;
+    readonly accessList: ReadonlyArray<EvmAccessListEntryWire>;
+    readonly authorization: {
+        readonly address: string;
+    };
+});
 
 // @public
 type ExportedMnemonic = {
@@ -107,6 +714,20 @@ type ExportedMnemonic = {
 type ExportedSecret = {
     readonly read: () => Uint8Array;
     readonly wipe: () => void;
+};
+
+// @public
+type Factor = {
+    readonly kind: "device";
+} | {
+    readonly kind: "hardware";
+} | {
+    readonly kind: "password";
+    readonly password: Uint8Array;
+} | {
+    readonly kind: "passkey";
+    readonly credentialId: Uint8Array;
+    readonly prf: Uint8Array;
 };
 
 // @public (undocumented)
@@ -143,6 +764,111 @@ export type FramePipe = {
     readonly close: () => void;
 };
 
+// @public (undocumented)
+type FrostAggregateJob = {
+    readonly key: SparkKey;
+    readonly target: SigningTarget;
+    readonly verifyingKey: Uint8Array;
+    readonly commitment: SigningCommitment;
+    readonly signatureShare: Uint8Array;
+    readonly operators: ReadonlyArray<{
+        readonly identifier: string;
+        readonly commitment: SigningCommitment;
+        readonly signatureShare: Uint8Array;
+        readonly publicKey: Uint8Array;
+    }>;
+    readonly adaptorPublicKey?: Uint8Array;
+};
+
+// @public (undocumented)
+type FrostSignJob = {
+    readonly key: SparkKey;
+    readonly target: SigningTarget;
+    readonly verifyingKey: Uint8Array;
+    readonly commitment: SigningCommitment;
+    readonly operatorCommitments: ReadonlyArray<OperatorCommitment>;
+    readonly adaptorPublicKey?: Uint8Array;
+    readonly exit?: {
+        readonly connectorTx: Uint8Array;
+        readonly exitTx: Uint8Array;
+    };
+};
+
+// @public
+const HARDWARE_DEVICES: readonly ["keystone", "ledger", "onekey"];
+
+// @public (undocumented)
+const HARDWARE_METHODS: {
+    readonly "hardware.begin": MethodSpec<{
+        readonly op: HardwareOperation;
+        readonly verify?: VerifyFactor;
+    }, {
+        readonly opId: string;
+        readonly step: HardwareStep;
+    }>;
+    readonly "hardware.step": MethodSpec<{
+        readonly opId: string;
+        readonly response: DeviceResponse;
+    }, HardwareStep>;
+    readonly "hardware.cancel": MethodSpec<{
+        readonly opId: string;
+    }, NullValue>;
+};
+
+// @public
+type HardwareDevice = (typeof HARDWARE_DEVICES)[number];
+
+// @public (undocumented)
+type HardwareOperation = {
+    readonly kind: "pair";
+    readonly device: HardwareDevice;
+} | {
+    readonly kind: "accounts";
+    readonly walletId: string;
+    readonly groupIndex: number;
+    readonly templates: ReadonlyArray<ChainTemplate>;
+    readonly network: string;
+} | {
+    readonly kind: "sign";
+    readonly request: ChainSignRequest;
+    readonly acknowledgeUnconfirmed?: true;
+    readonly descriptors?: LedgerDescriptors;
+} | {
+    readonly kind: "verify-address";
+    readonly walletId: string;
+    readonly groupIndex: number;
+    readonly template: ChainTemplate;
+    readonly network: string;
+    readonly index?: number;
+};
+
+// @public (undocumented)
+type HardwareResult = {
+    readonly kind: "pair";
+    readonly wallet: WalletInfo;
+} | {
+    readonly kind: "accounts";
+    readonly accounts: ReadonlyArray<ChainAccount>;
+} | {
+    readonly kind: "sign";
+    readonly result: ChainSignResult;
+} | {
+    readonly kind: "verify-address";
+    readonly address: string;
+    readonly method: "device" | "compare";
+};
+
+// @public (undocumented)
+type HardwareStep = {
+    readonly kind: "exchange";
+    readonly device: HardwareDevice;
+    readonly request: DeviceRequest;
+    readonly display?: DeviceDisplay;
+} | {
+    readonly kind: "done";
+    readonly result: HardwareResult;
+};
+
 // @public
 type HardwareWalletInfo = {
     readonly custody: "hardware";
@@ -153,6 +879,71 @@ type HardwareWalletInfo = {
     readonly model?: string;
     readonly firmware?: string;
     readonly createdAt: number;
+};
+
+// @public
+type HostBackupPasskey = {
+    readonly kind: "passkey";
+    readonly ceremony: "host";
+    readonly credentialId: Uint8Array;
+    readonly prfBackup: Uint8Array;
+};
+
+// @public (undocumented)
+type HtlcTimeoutSignRequest = {
+    readonly transaction: Uint8Array;
+    readonly inputIndex: number;
+    readonly prevoutAmountSats: number;
+    readonly paymentHash: Uint8Array;
+    readonly hashLockPublicKey: Uint8Array;
+};
+
+// @public (undocumented)
+type IdentityStatement = {
+    readonly kind: "so-challenge";
+    readonly challenge: Uint8Array;
+} | {
+    readonly kind: "ssp-challenge";
+    readonly protectedChallenge: string;
+} | {
+    readonly kind: "transfer-package";
+    readonly transferId: string;
+    readonly package: Uint8Array;
+} | {
+    readonly kind: "claim-package";
+    readonly transferId: string;
+    readonly package: Uint8Array;
+} | StaticDepositClaimStatement | {
+    readonly kind: "static-deposit-refund";
+    readonly network: SparkNetwork;
+    readonly txid: Uint8Array;
+    readonly vout: number;
+    readonly amount: number;
+    readonly target: SigningTarget;
+} | {
+    readonly kind: "watchtower-recovery";
+    readonly network: SparkNetwork;
+    readonly leafId: string;
+    readonly target: SigningTarget;
+} | {
+    readonly kind: "spark-invoice";
+    readonly invoice: Uint8Array;
+} | {
+    readonly kind: "token-transaction";
+    readonly partialTransaction: Uint8Array;
+} | {
+    readonly kind: "lightning-address";
+    readonly action: "register";
+    readonly domain: string;
+    readonly username: string;
+    readonly description: string;
+    readonly timestamp: number;
+} | {
+    readonly kind: "lightning-address";
+    readonly action: "unregister";
+    readonly domain: string;
+    readonly username: string;
+    readonly timestamp: number;
 };
 
 // @public
@@ -176,8 +967,35 @@ type KeyInfo = {
 type KeysApi = {
     readonly import: (family: "evm" | "solana" | "bitcoin" | "tron", secret: string | Uint8Array) => Promise<KeyInfo>;
     readonly list: () => Promise<ReadonlyArray<KeyInfo>>;
-    readonly remove: (keyId: string, verify: VerifyFactor) => Promise<void>;
-    readonly export: (keyId: string, verify: VerifyFactor) => Promise<Uint8Array>;
+    readonly remove: (keyId: string, verify: VerifyFactor_2) => Promise<void>;
+    readonly export: (keyId: string, verify: VerifyFactor_2) => Promise<Uint8Array>;
+};
+
+// @public
+type LedgerCalldataDescriptor = {
+    readonly certificate: Uint8Array;
+    readonly info: Uint8Array;
+    readonly fields: ReadonlyArray<Uint8Array>;
+};
+
+// @public (undocumented)
+type LedgerDescriptors = {
+    readonly tokens?: ReadonlyArray<Uint8Array>;
+    readonly typedData?: ReadonlyArray<LedgerTypedDataFilters>;
+    readonly calldata?: LedgerCalldataDescriptor;
+};
+
+// @public
+type LedgerTypedDataFilters = {
+    readonly chainId: number;
+    readonly verifyingContract: string;
+    readonly schemaHash: string;
+    readonly info: Uint8Array;
+    readonly filters: ReadonlyArray<{
+        readonly path: string;
+        readonly kind: 0xfb | 0xfc | 0xfd | 0xfe | 0xff;
+        readonly data: Uint8Array;
+    }>;
 };
 
 // @public
@@ -195,6 +1013,22 @@ export type MainPort = {
 export const MAX_IN_FLIGHT = 32;
 
 // @public (undocumented)
+type MethodName = keyof typeof METHODS;
+
+// @public (undocumented)
+const METHODS: {
+    readonly status: MethodSpec<NullValue, StatusPayload>;
+} & typeof CORE_METHODS & typeof CARD_METHODS & typeof NOSTR_METHODS & typeof CHAINS_METHODS & typeof SPARK_METHODS & typeof SESSIONS_METHODS & typeof HARDWARE_METHODS;
+
+// @public (undocumented)
+type MethodSpec<P, R> = {
+    readonly session: boolean;
+    readonly presence: boolean;
+    readonly params: Validator<P>;
+    readonly result: Validator<R>;
+};
+
+// @public (undocumented)
 type MnemonicDraft = {
     readonly words: ExportedSecret;
     readonly quiz: ReadonlyArray<number>;
@@ -202,6 +1036,84 @@ type MnemonicDraft = {
         readonly passphrase?: string;
     }) => Promise<VaultWalletInfo>;
     readonly discard: () => Promise<void>;
+};
+
+// @public (undocumented)
+const NOSTR_METHODS: {
+    readonly "nostr.discover": MethodSpec<{
+        readonly walletId: string;
+        readonly from: number;
+        readonly count: number;
+    }, {
+        readonly keys: ReadonlyArray<DerivedNostrKey>;
+    }>;
+    readonly "nostr.deriveKey": MethodSpec<{
+        readonly walletId: string;
+        readonly index: number;
+    }, NostrKeyInfo>;
+    readonly "nostr.removeKey": MethodSpec<{
+        readonly publicKey: string;
+    }, NullValue>;
+    readonly "nostr.exportKey": MethodSpec<{
+        readonly verify: VerifyFactor;
+        readonly publicKey: string;
+        readonly format: NostrExportFormat;
+    }, Uint8Array>;
+    readonly "nostr.signEvent": MethodSpec<{
+        readonly publicKey: string;
+        readonly event: UnsignedEventInput;
+    }, SignedEvent>;
+    readonly "nostr.nip04Encrypt": MethodSpec<{
+        readonly publicKey: string;
+        readonly peer: string;
+        readonly text: string;
+    }, string>;
+    readonly "nostr.nip04Decrypt": MethodSpec<{
+        readonly publicKey: string;
+        readonly peer: string;
+        readonly text: string;
+    }, string>;
+    readonly "nostr.nip44Encrypt": MethodSpec<{
+        readonly publicKey: string;
+        readonly peer: string;
+        readonly text: string;
+    }, string>;
+    readonly "nostr.nip44Decrypt": MethodSpec<{
+        readonly publicKey: string;
+        readonly peer: string;
+        readonly text: string;
+    }, string>;
+    readonly "nostr.syncKey": MethodSpec<{
+        readonly walletId: string;
+    }, {
+        readonly publicKey: string;
+    }>;
+    readonly "nostr.syncSign": MethodSpec<{
+        readonly walletId: string;
+        readonly event: UnsignedEventInput;
+    }, SignedEvent>;
+    readonly "nostr.syncEncrypt": MethodSpec<{
+        readonly walletId: string;
+        readonly text: string;
+    }, string>;
+    readonly "nostr.syncDecrypt": MethodSpec<{
+        readonly walletId: string;
+        readonly text: string;
+    }, string>;
+    readonly "nostr.unwrapGiftWraps": MethodSpec<{
+        readonly publicKey: string;
+        readonly events: ReadonlyArray<SignedEvent>;
+    }, {
+        readonly results: ReadonlyArray<UnwrapResult>;
+    }>;
+};
+
+// @public (undocumented)
+type NostrExportFormat = {
+    readonly kind: "nsec";
+} | {
+    readonly kind: "ncryptsec";
+    readonly password: Uint8Array;
 };
 
 // @public (undocumented)
@@ -220,6 +1132,12 @@ type NostrKeyRef = {
 
 // @public (undocumented)
 type NullValue = null;
+
+// @public (undocumented)
+type OperatorCommitment = {
+    readonly identifier: string;
+    readonly commitment: SigningCommitment;
+};
 
 // @public (undocumented)
 export const PASSKEY_PURPOSE_VAULT = 2;
@@ -253,6 +1171,50 @@ type PasskeyConfig = {
 export type PortExit = "crashed" | "background";
 
 // @public (undocumented)
+type PrepareClaimRequest = {
+    readonly transferId: string;
+    readonly leaves: ReadonlyArray<{
+        readonly leafId: string;
+        readonly secretCipher: Uint8Array;
+    }>;
+};
+
+// @public (undocumented)
+type PreparedClaim = {
+    readonly operatorPackages: Record<string, Uint8Array>;
+};
+
+// @public (undocumented)
+type PreparedLightningReceive = {
+    readonly paymentHash: Uint8Array;
+    readonly operatorPackages: Record<string, Uint8Array>;
+};
+
+// @public (undocumented)
+type PreparedTransfer = {
+    readonly operatorPackages: Record<string, Uint8Array>;
+    readonly leaves: ReadonlyArray<PreparedTransferLeaf>;
+};
+
+// @public (undocumented)
+type PreparedTransferLeaf = {
+    readonly leafId: string;
+    readonly newPublicKey: Uint8Array;
+    readonly secretCipher: Uint8Array;
+    readonly signature: Uint8Array;
+};
+
+// @public (undocumented)
+type PrepareTransferRequest = {
+    readonly transferId: string;
+    readonly leaves: ReadonlyArray<{
+        readonly leafId: string;
+        readonly key: SparkLeafKey;
+        readonly receiverIdentityPublicKey: Uint8Array;
+    }>;
+};
+
+// @public (undocumented)
 export type PrfResult = {
     readonly credentialId: Uint8Array;
     readonly first: Uint8Array;
@@ -272,6 +1234,85 @@ type ProtocolValue = NullValue | boolean | number | string | Uint8Array | Readon
     readonly [key: string]: ProtocolValue;
 };
 
+// @public (undocumented)
+type QrPayload = {
+    readonly type: string;
+    readonly cbor: Uint8Array;
+};
+
+// @public (undocumented)
+type RestoreWithPasskeyParams = {
+    readonly ceremony: "host";
+    readonly credentialId: Uint8Array;
+    readonly prfWallet: Uint8Array;
+    readonly synced: boolean;
+    readonly factor?: Factor;
+} | {
+    readonly ceremony: "kernel";
+    readonly rpId: string;
+    readonly walletSalt: string;
+    readonly factor?: Factor;
+};
+
+// @public
+type Rumor = {
+    readonly id: string;
+    readonly pubkey: string;
+    readonly kind: number;
+    readonly created_at: number;
+    readonly tags: ReadonlyArray<ReadonlyArray<string>>;
+    readonly content: string;
+};
+
+// @public (undocumented)
+type SessionInfo = {
+    readonly address: string;
+    readonly scheme: string;
+    readonly supported: boolean;
+    readonly walletId: string;
+    readonly groupIndex: number;
+    readonly owner: string;
+    readonly scope: string;
+    readonly name: string;
+    readonly validUntil: number;
+    readonly createdAt: number;
+    readonly limits: ProtocolValue;
+    readonly spent: ProtocolValue;
+};
+
+// @public (undocumented)
+const SESSIONS_METHODS: {
+    readonly "sessions.create": MethodSpec<{
+        readonly scheme: string;
+        readonly owner: {
+            readonly walletId: string;
+            readonly groupIndex: number;
+        };
+        readonly scope: string;
+        readonly name: string;
+        readonly validUntil: number;
+        readonly limits: ProtocolValue;
+        readonly verify: VerifyFactor;
+    }, {
+        readonly address: string;
+    }>;
+    readonly "sessions.list": MethodSpec<NullValue, ReadonlyArray<SessionInfo>>;
+    readonly "sessions.delete": MethodSpec<{
+        readonly address: string;
+    }, NullValue>;
+    readonly "sessions.open": MethodSpec<{
+        readonly address: string;
+        readonly verify: VerifyFactor;
+    }, NullValue>;
+    readonly "sessions.sign": MethodSpec<{
+        readonly scheme: string;
+        readonly address: string;
+        readonly params: ProtocolValue;
+    }, {
+        readonly signature: Uint8Array;
+    }>;
+};
+
 // @public
 export type SetTimer = (delayMs: number, fn: () => void) => () => void;
 
@@ -284,6 +1325,22 @@ type SignedEvent = {
     readonly created_at: number;
     readonly tags: ReadonlyArray<ReadonlyArray<string>>;
     readonly content: string;
+};
+
+// @public (undocumented)
+type SigningCommitment = {
+    readonly hiding: Uint8Array;
+    readonly binding: Uint8Array;
+};
+
+// @public (undocumented)
+type SigningTarget = {
+    readonly transaction: Uint8Array;
+    readonly inputIndex: number;
+    readonly prevouts: ReadonlyArray<{
+        script: Uint8Array;
+        amount: number;
+    }>;
 };
 
 // @public (undocumented)
@@ -335,7 +1392,178 @@ type Slip39ShareOutcome = {
 };
 
 // @public (undocumented)
+const SPARK_METHODS: {
+    readonly "spark.identityPublicKey": MethodSpec<{
+        readonly account: SparkAccountRef;
+    }, Uint8Array>;
+    readonly "spark.publicKeys": MethodSpec<{
+        readonly account: SparkAccountRef;
+        readonly keys: ReadonlyArray<SparkLeafKey>;
+    }, ReadonlyArray<Uint8Array>>;
+    readonly "spark.receivedPublicKeys": MethodSpec<{
+        readonly account: SparkAccountRef;
+        readonly ciphertexts: ReadonlyArray<Uint8Array>;
+    }, ReadonlyArray<Uint8Array>>;
+    readonly "spark.newCommitments": MethodSpec<{
+        readonly account: SparkAccountRef;
+        readonly count: number;
+    }, ReadonlyArray<SigningCommitment>>;
+    readonly "spark.signFrost": MethodSpec<{
+        readonly account: SparkAccountRef;
+        readonly jobs: ReadonlyArray<FrostSignJob>;
+    }, ReadonlyArray<Uint8Array>>;
+    readonly "spark.aggregateFrost": MethodSpec<{
+        readonly account: SparkAccountRef;
+        readonly jobs: ReadonlyArray<FrostAggregateJob>;
+    }, ReadonlyArray<Uint8Array>>;
+    readonly "spark.signIdentity": MethodSpec<{
+        readonly account: SparkAccountRef;
+        readonly statement: IdentityStatement;
+    }, Uint8Array>;
+    readonly "spark.signKeySpend": MethodSpec<{
+        readonly account: SparkAccountRef;
+        readonly key: SparkKey;
+        readonly target: SigningTarget;
+    }, Uint8Array>;
+    readonly "spark.signHtlcTimeout": MethodSpec<{
+        readonly account: SparkAccountRef;
+        readonly request: HtlcTimeoutSignRequest;
+    }, Uint8Array>;
+    readonly "spark.prepareTransfer": MethodSpec<{
+        readonly account: SparkAccountRef;
+        readonly request: PrepareTransferRequest;
+    }, PreparedTransfer>;
+    readonly "spark.prepareClaim": MethodSpec<{
+        readonly account: SparkAccountRef;
+        readonly request: PrepareClaimRequest;
+    }, PreparedClaim>;
+    readonly "spark.prepareLightningReceive": MethodSpec<{
+        readonly account: SparkAccountRef;
+    }, PreparedLightningReceive>;
+    readonly "spark.claimStaticDeposit": MethodSpec<{
+        readonly account: SparkAccountRef;
+        readonly request: StaticDepositClaimRequest;
+    }, StaticDepositClaimResult>;
+    readonly "spark.approve": MethodSpec<{
+        readonly account: SparkAccountRef;
+        readonly intent: SparkApproveIntent;
+        readonly verify: VerifyFactor;
+    }, SparkApprovalSummary>;
+};
+
+// @public
+type SparkAccountRef = {
+    readonly walletId: string;
+    readonly groupIndex: number;
+    readonly network: SparkNetwork;
+};
+
+// @public
+type SparkApprovalSummary = {
+    readonly kind: "transfer";
+    readonly receivers: ReadonlyArray<{
+        readonly identityPublicKey: Uint8Array;
+        readonly amountSats: number;
+    }>;
+} | {
+    readonly kind: "lightning";
+    readonly paymentHash: Uint8Array;
+    readonly invoiceAmountSats?: number;
+    readonly maxFeeSats: number;
+} | SparkOutflowIntent;
+
+// @public (undocumented)
+type SparkApproveIntent = {
+    readonly kind: "transfer";
+    readonly receivers: ReadonlyArray<{
+        readonly identityPublicKey: Uint8Array;
+        readonly amountSats: number;
+    }>;
+} | {
+    readonly kind: "lightning";
+    readonly invoice: string;
+    readonly amountSats?: number;
+    readonly maxFeeSats: number;
+} | SparkOutflowIntent;
+
+// @public (undocumented)
+type SparkKey = SparkLeafKey | {
+    readonly type: "received";
+    readonly ciphertext: Uint8Array;
+};
+
+// @public (undocumented)
+type SparkLeafKey = {
+    readonly type: "leaf";
+    readonly leafId: string;
+} | {
+    readonly type: "static-deposit";
+    readonly index: number;
+};
+
+// @public
+type SparkNetwork = "mainnet" | "regtest";
+
+// @public
+type SparkOutflowIntent = {
+    readonly kind: "exit";
+    readonly address: string;
+    readonly amountSats: number;
+    readonly maxFeeSats: number;
+} | {
+    readonly kind: "onchain";
+    readonly address: string;
+    readonly amountSats: number;
+    readonly maxFeeSats: number;
+} | {
+    readonly kind: "token";
+    readonly tokenIdentifier: Uint8Array;
+    readonly receivers: ReadonlyArray<{
+        readonly ownerPublicKey: Uint8Array;
+        readonly amount: string;
+    }>;
+};
+
+// @public (undocumented)
 export function spawnFrameHost(pipe: FramePipe): MainPort;
+
+// @public (undocumented)
+type StaticDepositClaimRequest = {
+    readonly index: number;
+    readonly statement: StaticDepositClaimStatement;
+};
+
+// @public (undocumented)
+type StaticDepositClaimResult = {
+    readonly encryptedSecretKey: Uint8Array;
+    readonly signature: Uint8Array;
+};
+
+// @public (undocumented)
+type StaticDepositClaimStatement = {
+    readonly kind: "static-deposit-claim";
+    readonly network: SparkNetwork;
+    readonly txid: Uint8Array;
+    readonly vout: number;
+    readonly creditAmountSats: number;
+    readonly sspSignature: Uint8Array;
+};
+
+// @public
+type StatusPayload = {
+    readonly protocol: 3;
+    readonly vault: VaultState;
+    readonly appLock: boolean;
+    readonly verification: "available" | "unavailable";
+    readonly factors: ReadonlyArray<FactorInfo>;
+    readonly wallets: ReadonlyArray<WalletInfo>;
+    readonly nostr: {
+        readonly keys: ReadonlyArray<NostrKeyInfo>;
+    };
+    readonly importedKeys: ReadonlyArray<KeyInfo>;
+    readonly backup: BackupInfo | null;
+    readonly blindSigning: boolean;
+};
 
 // @public
 type UnlockFactor = {
@@ -350,6 +1578,15 @@ type UnlockFactor = {
 };
 
 // @public
+type UnsignedEventInput = {
+    readonly kind: number;
+    readonly created_at: number;
+    readonly tags: ReadonlyArray<ReadonlyArray<string>>;
+    readonly content: string;
+    readonly pubkey?: string;
+};
+
+// @public
 type Unsupported = {
     readonly status: "unsupported";
     readonly reason: UnsupportedReason;
@@ -359,14 +1596,24 @@ type Unsupported = {
 type UnsupportedReason = "older" | "newer";
 
 // @public (undocumented)
+type UnwrapResult = {
+    readonly ok: Rumor;
+} | {
+    readonly err: WalletErrorCode;
+};
+
+// @public (undocumented)
+type Validator<T> = (value: unknown) => T;
+
+// @public (undocumented)
 type VaultApi = {
     readonly unlock: (factor?: UnlockFactor) => Promise<void>;
     readonly lock: () => Promise<void>;
-    readonly addFactor: (factor: InitialFactor, verify: VerifyFactor) => Promise<FactorInfo>;
-    readonly removeFactor: (id: string, verify: VerifyFactor) => Promise<void>;
+    readonly addFactor: (factor: InitialFactor, verify: VerifyFactor_2) => Promise<FactorInfo>;
+    readonly removeFactor: (id: string, verify: VerifyFactor_2) => Promise<void>;
     readonly enrolVerification: () => Promise<void>;
-    readonly setAppLock: (enabled: boolean, verify: VerifyFactor) => Promise<void>;
-    readonly setBlindSigning: (enabled: boolean, verify: VerifyFactor) => Promise<void>;
+    readonly setAppLock: (enabled: boolean, verify: VerifyFactor_2) => Promise<void>;
+    readonly setBlindSigning: (enabled: boolean, verify: VerifyFactor_2) => Promise<void>;
     readonly reset: () => Promise<void>;
 };
 
@@ -392,7 +1639,12 @@ type VaultWalletInfo = {
 });
 
 // @public
-type VerifyFactor = Exclude<UnlockFactor, {
+type VerifyFactor = Exclude<Factor, {
+    readonly kind: "device";
+}>;
+
+// @public
+type VerifyFactor_2 = Exclude<UnlockFactor, {
     readonly kind: "device";
 }>;
 
@@ -407,6 +1659,9 @@ type Wallet = {
     readonly backup: BackupApi;
     readonly destroy: () => Promise<void>;
 };
+
+// @public (undocumented)
+type WalletErrorCode = "locked" | "cancelled" | "factor-invalidated" | "verification-unavailable" | "passkey-not-configured" | "passkey-prf-unsupported" | "wrong-password" | "wrong-passkey" | "rate-limited" | "invalid-input" | "not-found" | "already-exists" | "conflict" | "unsupported" | "unavailable" | "integrity" | "blind-signing-disabled" | "approval-required" | "card-not-genuine" | "card-id-mismatch" | "card-erased" | "card-locked" | "card-tampered" | "card-access-unchanged" | "card-fault" | "card-unsupported" | "app-lock-required" | "limit-exceeded" | "crashed" | "device-required" | "device-locked" | "device-app-closed" | "device-rejected" | "wrong-device";
 
 // @public (undocumented)
 type WalletInfo = VaultWalletInfo | HardwareWalletInfo | CardWalletInfo;
@@ -439,8 +1694,8 @@ type WalletsApi = {
         readonly factor?: InitialFactor;
     }) => Promise<Slip39Draft>;
     readonly importSlip39: () => Slip39Import;
-    readonly exportMnemonic: (walletId: string, verify: VerifyFactor) => Promise<ExportedMnemonic>;
-    readonly delete: (walletId: string, verify: VerifyFactor) => Promise<void>;
+    readonly exportMnemonic: (walletId: string, verify: VerifyFactor_2) => Promise<ExportedMnemonic>;
+    readonly delete: (walletId: string, verify: VerifyFactor_2) => Promise<void>;
 };
 
 // @public (undocumented)

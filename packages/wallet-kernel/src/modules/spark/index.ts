@@ -13,7 +13,8 @@ import type {
   SPARK_METHODS,
 } from "@qntx/wallet/protocol";
 
-import type { Handler, KernelContext, VaultHooks } from "../../commands/context.ts";
+import { promptText } from "../../commands/context.ts";
+import type { Consent, Handler, KernelContext, VaultHooks } from "../../commands/context.ts";
 import { withWalletSeed } from "../../commands/vault.ts";
 import { KernelError } from "../../errors.ts";
 import { PROMPT_BOUNDS, promptLocale } from "../../prompts.ts";
@@ -903,6 +904,7 @@ const sparkApprove = async (
   ctx: KernelContext,
   params: Parameters<Handler<"spark.approve">>[1],
   session: string | undefined,
+  consent?: Consent,
 ) => {
   const { dek } = ctx.session.require(session);
   findSeedWallet(ctx.image, params.account.walletId);
@@ -933,9 +935,18 @@ const sparkApprove = async (
     throw new KernelError("blind-signing-disabled", "blind signing is turned off for this vault");
   }
   const locale = promptLocale(ctx.platform.keystore?.locale ?? "en");
+  if (consent !== undefined) {
+    await consent.ask({
+      method: "spark.approve",
+      network: params.account.network,
+      walletId: params.account.walletId,
+      ...promptText(sparkPrompt(promptLocale(consent.locale), summary)),
+    });
+  }
   await verifyFactor(ctx, params.verify, dek, () =>
     shown === undefined ? sparkPrompt(locale, summary) : shown.prompt,
   );
+  consent?.check();
   // Re-check after the prompt: the session may have ended and approvals may have expired or
   // been added meanwhile.
   ctx.session.require(session);
@@ -1156,7 +1167,8 @@ export function createSparkModule(): SparkModule {
       call(state, ctx, params.account, session, async (signer) =>
         signer.claimStaticDeposit(params.request),
       ),
-    "spark.approve": async (ctx, params, session) => sparkApprove(state, ctx, params, session),
+    "spark.approve": async (ctx, params, session, consent) =>
+      sparkApprove(state, ctx, params, session, consent),
   };
 
   return { vault, handlers };

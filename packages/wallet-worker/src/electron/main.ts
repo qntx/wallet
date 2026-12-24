@@ -24,9 +24,14 @@ import type { UtilityProcess, WebContents } from "electron";
 
 import { createBroker } from "./broker.ts";
 import type { Broker, KernelProcess } from "./broker.ts";
+import type { CommandPolicy } from "./commands.ts";
 import type { ExportHost } from "./reveal.ts";
 
+export type { CommandPolicy, CommandPrompt } from "./commands.ts";
+
 export type WalletHostOptions = {
+  /** Install immutable default-deny rules for all renderer ports. */
+  readonly commandPolicy?: CommandPolicy;
   /** Refuse raw renderer exports and require the native, password-verified reveal flow. */
   readonly isolatedExports?: boolean;
   /** Exact origin of the one window allowed to hold a kernel (e.g. "app://wallet"). */
@@ -84,6 +89,15 @@ export function installWalletHost(options: WalletHostOptions): WalletHost {
 
   const broker: Broker = createBroker({
     origin: options.origin,
+    ...(options.commandPolicy === undefined
+      ? {}
+      : {
+          commands: {
+            policy: options.commandPolicy,
+            locale: app.getLocale(),
+            channel: () => new MessageChannelMain(),
+          },
+        }),
     ...(options.isolatedExports === true ? { exports: exportHost } : {}),
     dir,
     fork: () =>
@@ -151,6 +165,9 @@ export function installWalletHost(options: WalletHostOptions): WalletHost {
   const onKill = (event: Electron.IpcMainEvent, message: unknown): void => {
     broker.onKill(event.sender, message);
   };
+  const onCancel = (event: Electron.IpcMainEvent, message: unknown): void => {
+    broker.onCancel(event.sender, event.senderFrame ?? undefined, message);
+  };
   const onExport = (event: Electron.IpcMainEvent, message: unknown): void => {
     const [reply] = event.ports;
     if (event.ports.length !== 1 || reply === undefined) {
@@ -172,6 +189,7 @@ export function installWalletHost(options: WalletHostOptions): WalletHost {
       },
     });
   };
+  ipcMain.on("qntx-wallet:cancel", onCancel);
   ipcMain.on("qntx-wallet:export", onExport);
   ipcMain.on("qntx-wallet:port", onPort);
   ipcMain.on("qntx-wallet:kill", onKill);
@@ -194,6 +212,7 @@ export function installWalletHost(options: WalletHostOptions): WalletHost {
         unwire();
       }
       wired.clear();
+      ipcMain.off("qntx-wallet:cancel", onCancel);
       ipcMain.off("qntx-wallet:export", onExport);
       ipcMain.off("qntx-wallet:port", onPort);
       ipcMain.off("qntx-wallet:kill", onKill);

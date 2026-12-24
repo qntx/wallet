@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { ValidationError } from "@qntx/wallet/protocol";
+
 import { createBroker } from "../src/electron/broker.ts";
 import type { BrokerDeps, Contents, KernelProcess, SenderFrame } from "../src/electron/broker.ts";
+import type { CommandHost, CommandPolicy, CommandPrompt } from "../src/electron/commands.ts";
 
 const ORIGIN = "app://wallet";
 const DIR = "/tmp/qntx-wallet-test";
@@ -357,6 +360,205 @@ describe("createBroker — release and killAll", () => {
     expect(exitsOf(w)).toStrictEqual([]);
   });
 });
+
+function controlPair() {
+  const answers: unknown[] = [];
+  let receive = (_event: { data: unknown }): void => {};
+  let close = () => {};
+  const port1: ReturnType<CommandHost["channel"]>["port1"] = {
+    on: (_event, listener) => {
+      receive = listener;
+    },
+    once: (_event, listener) => {
+      close = listener;
+    },
+    postMessage: (message) => {
+      answers.push(message);
+    },
+    start() {},
+    close() {},
+    removeAllListeners() {
+      receive = () => {};
+      close = () => {};
+    },
+  };
+  return {
+    answers,
+    port1,
+    port2: fakePort(),
+    disconnect: () => close(),
+    send: (data: unknown) => receive({ data }),
+  };
+}
+
+it.each([
+  { "*": "allow" },
+  { "chain.*": "allow" },
+  { unknown: "allow" },
+  { status: "confirm" },
+  { "vault.reset": "deny" },
+])("rejects invalid rules before fork %j", (invalid) => {
+  const policy: CommandPolicy = {
+    methods: { status: "allow" },
+    confirm: async () => Promise.resolve(true),
+    allowDataKey: () => true,
+  };
+  Object.assign(policy.methods, invalid);
+  expect(() => world({ commands: { policy, locale: "en", channel: controlPair } })).toThrow(
+    ValidationError,
+  );
+});
+
+const stops = [
+  "cancel",
+  "restart",
+  "release",
+  "lock",
+  "quit",
+  "crash",
+  "expiry",
+  "disconnect",
+  "accept",
+  "refuse",
+  "error",
+] as const;
+
+it("consumes approval once for the originating live request", async () => {
+  await Promise.all(stops.map(commandTrace));
+});
+
+async function commandTrace(stop: (typeof stops)[number]): Promise<void> {
+  let decide = (_accepted: boolean): void => {};
+  const answer = new Promise<boolean>((resolve) => {
+    decide = resolve;
+  });
+  const prompts: CommandPrompt[] = [];
+  let signal: AbortSignal | undefined;
+  const policy = {
+    methods: { "vault.setBlindSigning": "confirm", "dataKeys.get": "allow" } as const,
+    allowDataKey: (purpose: string): boolean => purpose === "allowed",
+    confirm: async (input: CommandPrompt, abort: AbortSignal) => {
+      prompts.push(input);
+      signal = abort;
+      const accepted = await answer;
+      if (stop === "error") {
+        throw new Error("failed");
+      }
+      return accepted;
+    },
+  };
+  const first = controlPair();
+  const next = controlPair();
+  let active = first;
+  const w = world({
+    commands: { policy, locale: "ja", channel: () => active },
+    exports: {
+      confirm: async () => Promise.resolve(true),
+      connect: () => {
+        throw new Error("export must conflict");
+      },
+    },
+  });
+  Object.assign(policy.methods, { "vault.setBlindSigning": "allow" });
+  policy.confirm = async () => Promise.resolve(true);
+  policy.allowDataKey = () => true;
+  const owner = w.contents(9);
+  const frame = w.frame();
+  const fork = () => w.broker.onPort(owner, frame, REQUEST, [fakePort()]);
+  fork();
+  const init = {
+    commands: {
+      locale: "ja",
+      methods: { "vault.setBlindSigning": "confirm", "dataKeys.get": "allow" },
+    },
+  };
+
+  first.send({ id: 1, scope: 0, prompt: { purpose: "blocked" } });
+  first.send({ id: 2, scope: 0, prompt: { purpose: "allowed" } });
+  expect(first.answers.splice(0)).toStrictEqual([
+    { id: 1, scope: 0, result: "unsupported" },
+    { id: 2, scope: 0, result: "approved" },
+  ]);
+  const prompt = {
+    method: "vault.setBlindSigning",
+    title: "Change",
+    detail: "Blind signing",
+    enabled: true,
+  };
+  const request = { id: 3, scope: 0, prompt };
+  first.send(request);
+  expect(prompts).toStrictEqual([{ ...prompt, ownerId: 9 }]);
+  first.send({ id: 4, scope: 0, prompt: { ...prompt, enabled: false } });
+  expect(first.answers.splice(0)).toStrictEqual([{ id: 4, scope: 0, result: "conflict" }]);
+  const exports: unknown[] = [];
+  w.broker.onExport(
+    owner,
+    frame,
+    { id: 1, target: { kind: "phrase", walletId: "0123456789abcdef" } },
+    { listen() {}, close() {}, postMessage: (message) => exports.push(message) },
+  );
+  expect(exports).toStrictEqual(["conflict"]);
+  w.broker.onCancel(owner, w.frame(), REQUEST);
+  w.broker.onCancel(w.contents(10), frame, REQUEST);
+  w.broker.onCancel(owner, frame, { id: 2 });
+  expect(signal?.aborted).toBe(false);
+  active = next;
+  switch (stop) {
+    case "cancel":
+      w.broker.onCancel(owner, frame, REQUEST);
+      break;
+    case "restart":
+      fork();
+      w.kernels[0]?.crash();
+      break;
+    case "release":
+      w.broker.release(owner);
+      break;
+    case "lock":
+      w.broker.lockAll();
+      break;
+    case "quit":
+      w.broker.killAll();
+      break;
+    case "crash":
+      w.kernels[0]?.crash();
+      break;
+    case "expiry":
+      w.timerFire();
+      break;
+    case "disconnect":
+      first.disconnect();
+      break;
+    case "accept":
+    case "refuse":
+    case "error":
+      break;
+  }
+  decide(stop !== "refuse");
+  await answer;
+  await Promise.resolve();
+  first.send(request);
+  const results = {
+    accept: "approved",
+    refuse: "cancelled",
+    expiry: "cancelled",
+    error: "unavailable",
+  };
+  const expected =
+    stop === "disconnect"
+      ? []
+      : stop === "accept" || stop === "refuse" || stop === "expiry" || stop === "error"
+        ? [{ id: 3, scope: 0, result: results[stop] }]
+        : ["cancel"];
+  expect(first.answers).toStrictEqual(expected);
+  expect(signal?.aborted).toBe(stop !== "accept" && stop !== "refuse");
+  expect(w.kernels).toHaveLength(stop === "restart" ? 2 : 1);
+  for (const kernel of w.kernels) {
+    expect(kernel.messages()[0]?.message).toMatchObject(init);
+  }
+  expect(next.answers).toStrictEqual([]);
+  expect(prompts).toHaveLength(1);
+}
 
 it("binds one isolated reveal or quiz to its live owner and deadline", async () => {
   expect.hasAssertions();

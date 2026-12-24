@@ -14,7 +14,7 @@ import {
   SLIP39_KIND,
   verifyFactor,
 } from "../vault/vault.ts";
-import type { KernelContext } from "./context.ts";
+import type { Consent, KernelContext } from "./context.ts";
 import { walletSecretPlaintext } from "./wallets.ts";
 
 type OpenedMnemonic = {
@@ -128,8 +128,13 @@ export async function getDataKey(
   ctx: KernelContext,
   params: { purpose: string },
   requestSession: string | undefined,
+  consent?: Consent,
 ): Promise<Uint8Array> {
   const { dek } = ctx.session.require(requestSession);
+  if (consent !== undefined) {
+    await consent.ask({ purpose: params.purpose });
+    ctx.session.require(requestSession);
+  }
   const existing = ctx.image.records.find((r) => r.kind === "data-key" && r.id === params.purpose);
   if (existing !== undefined) {
     return openRecord(dek, existing);

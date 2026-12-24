@@ -5,6 +5,18 @@
  * the port shape is injected on both sides.
  */
 import type { KernelErrorCode, StoreOp, VaultImage } from "@qntx/wallet-kernel";
+import {
+  METHODS,
+  ValidationError,
+  int,
+  literal,
+  obj,
+  record,
+  str,
+  union,
+  validate,
+} from "@qntx/wallet/protocol";
+import type { MethodName, Validator } from "@qntx/wallet/protocol";
 
 export type StorePort = {
   readonly post: (message: unknown) => void;
@@ -103,31 +115,98 @@ export function isNodeWorkerData(
   );
 }
 
+export type CommandRules = {
+  readonly locale: string;
+  readonly methods: Readonly<Partial<Record<MethodName, "allow" | "confirm">>>;
+};
+
+export const confirmable: ReadonlySet<string> = new Set<string>([
+  "vault.reset",
+  "vault.setAppLock",
+  "vault.setBlindSigning",
+  "wallet.delete",
+  "chain.sign",
+  "spark.approve",
+]);
+const methodName = (value: unknown): value is MethodName =>
+  typeof value === "string" && Object.hasOwn(METHODS, value);
+const methods = record(
+  (name) => {
+    if (!methodName(name)) {
+      throw new ValidationError();
+    }
+    return name;
+  },
+  union(literal("allow"), literal("confirm")),
+  Object.keys(METHODS).length,
+);
+const rules = obj({ locale: str(255, /./), methods });
+export const commandRules: Validator<CommandRules> = (value) => {
+  const parsed = rules(value);
+  for (const [name, rule] of Object.entries(parsed.methods)) {
+    if (rule === "confirm" && !confirmable.has(name)) {
+      throw new ValidationError();
+    }
+  }
+  Object.freeze(parsed.methods);
+  return Object.freeze(parsed);
+};
+
+export const commandId: Validator<number> = int(1, Number.MAX_SAFE_INTEGER);
+export const commandScope: Validator<number> = int(0, Number.MAX_SAFE_INTEGER);
+const commandResult: Validator<CommandResult> = union(
+  literal("approved"),
+  literal("cancelled"),
+  literal("unsupported"),
+  literal("conflict"),
+  literal("unavailable"),
+);
+export type CommandResult = "approved" | "cancelled" | "conflict" | "unsupported" | "unavailable";
+export const decision: Validator<{ id: number; scope: number; result: CommandResult }> = obj({
+  id: commandId,
+  scope: commandScope,
+  result: commandResult,
+});
+
 /**
  * The first message the Electron utility kernel reads off `process.parentPort`: the session policy
  * plus the vault directory the main process chose. Strictly validated — anything else must not
  * start the kernel. `dir` absoluteness is checked in the kernel entry (it may use node:path); this
  * file stays builtin-free.
  */
-export type ElectronKernelInit = {
+type ElectronKernelInit = {
   readonly t: "init";
   readonly idleMinutes: IdleMinutes;
   readonly dir: string;
   readonly isolatedExports?: true;
+  readonly commands?: CommandRules;
 };
 
-export function isElectronKernelInit(value: unknown): value is ElectronKernelInit {
+export function parseElectronKernelInit(value: unknown): ElectronKernelInit | undefined {
   const init = plainInitObject(value);
   if (init === undefined) {
-    return false;
+    return undefined;
   }
-  const fields = Object.keys(init).sort().join(",");
-  return (
-    (fields === "dir,idleMinutes,t" ||
-      (fields === "dir,idleMinutes,isolatedExports,t" && init["isolatedExports"] === true)) &&
-    init["t"] === "init" &&
-    isIdleMinutes(init["idleMinutes"]) &&
-    typeof init["dir"] === "string" &&
-    init["dir"].length > 0
-  );
+  const { dir, idleMinutes, t, isolatedExports, commands, ...rest } = init;
+  if (
+    t !== "init" ||
+    typeof dir !== "string" ||
+    dir.length === 0 ||
+    !isIdleMinutes(idleMinutes) ||
+    Object.keys(rest).length > 0 ||
+    (Object.hasOwn(init, "isolatedExports") && isolatedExports !== true)
+  ) {
+    return undefined;
+  }
+  const base = {
+    t,
+    dir,
+    idleMinutes,
+    ...(isolatedExports === true ? { isolatedExports: true as const } : {}),
+  } as const;
+  if (!Object.hasOwn(init, "commands")) {
+    return base;
+  }
+  const parsed = validate(commandRules, commands);
+  return parsed === undefined ? undefined : { ...base, commands: parsed };
 }

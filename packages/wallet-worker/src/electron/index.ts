@@ -14,11 +14,20 @@ import { validate, walletErrorCode } from "@qntx/wallet/protocol";
 import { bestEffort, subscribePresence } from "../browser/presence.ts";
 import { exportTarget } from "../export.ts";
 import type { ExportTarget } from "../export.ts";
+import { confirmable } from "../shared.ts";
 
 export type { ExportTarget } from "../export.ts";
 
 let sequence = 0;
-const spawns = new WeakMap<Wallet, () => number | undefined>();
+const spawns = new WeakMap<
+  Wallet,
+  { readonly id: () => number | undefined; readonly cancel: () => void }
+>();
+
+/** Cancel queued and pending command consent when the active account changes. */
+export function cancelPendingConfirmation(wallet: Wallet): void {
+  spawns.get(wallet)?.cancel();
+}
 
 /** Ask the native owner to reveal one secret or prove a receive backup in the isolated display. */
 export async function requestExport(
@@ -26,7 +35,7 @@ export async function requestExport(
   target: ExportTarget,
   signal: AbortSignal,
 ): Promise<"shown" | "proven"> {
-  const id = spawns.get(wallet)?.();
+  const id = spawns.get(wallet)?.id();
   if (id === undefined) {
     throw new WalletError("unavailable", "no live Electron wallet");
   }
@@ -111,7 +120,12 @@ export async function createElectronWallet(options: WalletOptions): Promise<Wall
   }
 
   let current: number | undefined;
+  let scope = new AbortController();
   let refused = false;
+  const invalidate = (): void => {
+    scope.abort();
+    scope = new AbortController();
+  };
 
   const spawn = (): MainPort => {
     const id = ++sequence;
@@ -142,6 +156,7 @@ export async function createElectronWallet(options: WalletOptions): Promise<Wall
     };
     const dispose = (): void => {
       if (id === current) {
+        invalidate();
         current = undefined;
       }
       port.removeEventListener("message", onMessage);
@@ -196,6 +211,7 @@ export async function createElectronWallet(options: WalletOptions): Promise<Wall
   try {
     wallet = await connectKernel({
       factors: "software",
+      commandSignal: (method) => (confirmable.has(method) ? scope.signal : undefined),
       spawn,
       passkey: options.passkey,
       verifyEvent: options.verifyEvent,
@@ -228,6 +244,14 @@ export async function createElectronWallet(options: WalletOptions): Promise<Wall
   };
   globalThis.addEventListener("pagehide", onPageHide);
 
-  spawns.set(wallet, () => current);
+  spawns.set(wallet, {
+    id: () => current,
+    cancel() {
+      invalidate();
+      if (current !== undefined) {
+        window.postMessage({ t: "qntx-wallet:cancel", id: current }, "*");
+      }
+    },
+  });
   return wallet;
 }

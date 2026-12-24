@@ -72,8 +72,12 @@ type Pending = {
   readonly reject: (error: WalletError) => void;
 };
 
+type Cancellation = { readonly aborted: boolean };
+export type CommandSignal = (method: MethodName) => Cancellation | undefined;
+
 /** A fully validated request waiting for an in-flight slot; only posted entries are in `pending`. */
 type Outbound = Pending & {
+  readonly signal: Cancellation | undefined;
   readonly id: number;
   readonly message: Record<string, ProtocolValue>;
   readonly wire: SecretWire | undefined;
@@ -120,8 +124,15 @@ export class Channel {
   private readonly spawn: () => MainPort;
   private readonly handlers: ChannelHandlers;
   private readonly setTimer: SetTimer;
+  readonly commandSignal: CommandSignal | undefined;
 
-  constructor(spawn: () => MainPort, handlers: ChannelHandlers, setTimer: SetTimer) {
+  constructor(
+    spawn: () => MainPort,
+    handlers: ChannelHandlers,
+    setTimer: SetTimer,
+    commandSignal?: CommandSignal,
+  ) {
+    this.commandSignal = commandSignal;
     this.spawn = spawn;
     this.handlers = handlers;
     this.setTimer = setTimer;
@@ -315,6 +326,10 @@ export class Channel {
       if (outbound === undefined) {
         return;
       }
+      if (outbound.signal?.aborted === true) {
+        outbound.reject(new WalletError("cancelled", "command cancelled before dispatch"));
+        continue;
+      }
       this.pending.set(outbound.id, outbound);
       if (this.watchdog === undefined) {
         // Pending went empty → non-empty: this request is the head the kernel works on next.
@@ -480,7 +495,7 @@ export class Channel {
    * answers with status → response → locked, so the snapshot is already current when this settles.
    */
   async call<M extends PlainMethod>(method: M, params: ParamsOf<M>): Promise<ResultOf<M>> {
-    return this.send(method, params);
+    return this.send(method, params, this.commandSignal?.(method));
   }
 
   /**
@@ -492,13 +507,15 @@ export class Channel {
     method: M,
     params: ParamsOf<M>,
     wire: SecretWire,
+    signal?: Cancellation,
   ): Promise<ResultOf<M>> {
-    return this.send(method, params, wire);
+    return this.send(method, params, signal, wire);
   }
 
   private async send<M extends MethodName>(
     method: M,
     params: ParamsOf<M>,
+    signal: Cancellation | undefined,
     wire?: SecretWire,
   ): Promise<ResultOf<M>> {
     try {
@@ -522,7 +539,7 @@ export class Channel {
         throw new WalletError("invalid-input", "request exceeds the size limit");
       }
       const result = await new Promise<unknown>((resolve, reject) => {
-        this.queue.push({ id, method, message, wire, resolve, reject });
+        this.queue.push({ id, method, message, wire, signal, resolve, reject });
         this.drainQueue();
       });
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- validated by METHODS[method].result

@@ -1,17 +1,26 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { isElectronKernelInit } from "../src/shared.ts";
+import { parseElectronKernelInit } from "../src/shared.ts";
 
 const VALID = { t: "init", idleMinutes: 15, dir: "/tmp/qntx-wallet" };
 
-describe("isElectronKernelInit", () => {
+describe("parseElectronKernelInit", () => {
   it("accepts the valid init for each idle choice", () => {
     for (const idleMinutes of [5, 15, 60] as const) {
-      expect(isElectronKernelInit({ ...VALID, idleMinutes })).toBe(true);
+      expect(parseElectronKernelInit({ ...VALID, idleMinutes })).toStrictEqual({
+        ...VALID,
+        idleMinutes,
+      });
     }
   });
 
   it.each([
+    ["unknown command", { ...VALID, commands: { locale: "en", methods: { "*": "allow" } } }],
+    [
+      "unsupported confirmation",
+      { ...VALID, commands: { locale: "en", methods: { status: "confirm" } } },
+    ],
+    ["missing rules", { ...VALID, commands: undefined }],
     ["a malformed export policy", { ...VALID, isolatedExports: 1 }],
     ["an extra key", { ...VALID, extra: true }],
     ["a missing dir", { t: "init", idleMinutes: 15 }],
@@ -26,6 +35,6 @@ describe("isElectronKernelInit", () => {
     ["a string", "init"],
     ["a class instance", new (class {})()],
   ])("rejects %s", (_name, value) => {
-    expect(isElectronKernelInit(value)).toBe(false);
+    expect(parseElectronKernelInit(value)).toBeUndefined();
   });
 });

@@ -13,12 +13,15 @@
 import { int, obj, validate } from "@qntx/wallet/protocol";
 
 import { exportTarget } from "../export.ts";
-import { isIdleMinutes } from "../shared.ts";
+import { commandRules, isIdleMinutes } from "../shared.ts";
+import { listenCommands } from "./commands.ts";
+import type { CommandHost, CommandChannel } from "./commands.ts";
 import { complete, reveal } from "./reveal.ts";
 import type { ExportHost, ReplyPort, SetTimer } from "./reveal.ts";
 
 export type BrokerDeps = {
   readonly origin: string;
+  readonly commands?: CommandHost;
   readonly exports?: ExportHost;
   /** Absolute vault directory; main creates it before use. */
   readonly dir: string;
@@ -56,6 +59,7 @@ export type Broker = {
     message: unknown,
     ports: ReadonlyArray<unknown>,
   ) => void;
+  readonly onCancel: (contents: Contents, frame: SenderFrame | undefined, message: unknown) => void;
   readonly onExport: (
     contents: Contents,
     frame: SenderFrame | undefined,
@@ -117,7 +121,17 @@ function closePort(port: unknown): void {
   }
 }
 
+function snapshot({ policy, locale, channel }: CommandHost) {
+  const { confirm, allowDataKey, methods } = policy;
+  if (typeof confirm !== "function" || typeof allowDataKey !== "function") {
+    throw new TypeError("invalid command policy callbacks");
+  }
+  return { confirm, allowDataKey, channel, rules: commandRules({ locale, methods }) };
+}
+
 export function createBroker(deps: BrokerDeps): Broker {
+  const host = deps.commands === undefined ? undefined : snapshot(deps.commands);
+  let commands: CommandChannel | undefined;
   let owner: Contents | undefined;
   let ownerFrame: SenderFrame | undefined;
   /** The live kernel and the spawn id it serves, or undefined. */
@@ -131,6 +145,13 @@ export function createBroker(deps: BrokerDeps): Broker {
   /** True between lockAll's background exit and the kernel's exit — no crashed is owed. */
   let locking = false;
   let abortExport: (() => void) | undefined;
+
+  const stopConsent = (): void => {
+    commands?.cancel();
+    commands?.close();
+    commands = undefined;
+    abortExport?.();
+  };
 
   const sendExit = (frame: SenderFrame, id: number, reason: ExitReason): void => {
     frame.send("qntx-wallet:exit", { id, reason });
@@ -160,7 +181,7 @@ export function createBroker(deps: BrokerDeps): Broker {
       if (live !== kernel) {
         return;
       }
-      abortExport?.();
+      stopConsent();
       live = undefined;
       cancelLockKill?.();
       cancelLockKill = undefined;
@@ -182,14 +203,30 @@ export function createBroker(deps: BrokerDeps): Broker {
         forkFor(pending.id, pending.idleMinutes, pending.port);
       }
     });
+    const transfer = [port];
+    if (host !== undefined) {
+      const { port1, port2 } = host.channel();
+      transfer.push(port2);
+      commands = listenCommands(
+        port1,
+        host,
+        () =>
+          owner !== undefined && !owner.isDestroyed() && deps.hasSingleInstanceLock()
+            ? owner.id
+            : undefined,
+        () => abortExport !== undefined,
+        deps.setTimer,
+      );
+    }
     child.postMessage(
       {
         t: "init",
         idleMinutes,
         dir: deps.dir,
         ...(deps.exports === undefined ? {} : { isolatedExports: true }),
+        ...(host === undefined ? {} : { commands: host.rules }),
       },
-      [port],
+      transfer,
     );
   };
 
@@ -242,10 +279,22 @@ export function createBroker(deps: BrokerDeps): Broker {
         refuse(message.id);
         return;
       }
-      abortExport?.();
+      stopConsent();
       owner = contents;
       ownerFrame = frame;
       requestFork(message.id, message.idleMinutes, ports[0]);
+    },
+
+    onCancel(contents, frame, message) {
+      if (
+        contents === owner &&
+        frame !== undefined &&
+        frame === ownerFrame &&
+        isKillMessage(message) &&
+        live?.id === message.id
+      ) {
+        commands?.cancel();
+      }
     },
 
     onExport(contents, frame, message, reply) {
@@ -274,7 +323,7 @@ export function createBroker(deps: BrokerDeps): Broker {
         complete(reply, "unavailable");
         return;
       }
-      if (abortExport !== undefined) {
+      if (abortExport !== undefined || commands?.busy() === true) {
         complete(reply, "conflict");
         return;
       }
@@ -298,7 +347,7 @@ export function createBroker(deps: BrokerDeps): Broker {
       if (message.id !== live.id) {
         return;
       }
-      abortExport?.();
+      stopConsent();
       if (!live.killed) {
         live.killed = true;
         live.child.kill();
@@ -309,7 +358,7 @@ export function createBroker(deps: BrokerDeps): Broker {
       if (contents !== owner) {
         return;
       }
-      abortExport?.();
+      stopConsent();
       owner = undefined;
       ownerFrame = undefined;
       dropQueued(undefined);
@@ -323,7 +372,7 @@ export function createBroker(deps: BrokerDeps): Broker {
     },
 
     lockAll() {
-      abortExport?.();
+      stopConsent();
       if (live === undefined || owner === undefined || ownerFrame === undefined) {
         return;
       }
@@ -342,7 +391,7 @@ export function createBroker(deps: BrokerDeps): Broker {
     },
 
     killAll() {
-      abortExport?.();
+      stopConsent();
       dropQueued(undefined);
       cancelLockKill?.();
       cancelLockKill = undefined;

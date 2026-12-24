@@ -10,7 +10,7 @@ import { base58, hex } from "@scure/base";
 
 import { backupPasskeyCredentialIds } from "./backup.ts";
 import { Channel } from "./channel.ts";
-import type { MainPort, SetTimer } from "./channel.ts";
+import type { CommandSignal, MainPort, SetTimer } from "./channel.ts";
 import {
   defaultUnlockFactor,
   noHardware,
@@ -64,6 +64,8 @@ import type {
 
 export type ConnectOptions = {
   readonly spawn: () => MainPort;
+  /** Capture host cancellation before building or queuing a command. Applies only until posted. */
+  readonly commandSignal?: CommandSignal;
   /** Fixed by the host entry: `hardware` on React Native, `software` on web and node. */
   readonly factors: FactorMode;
   readonly passkey: PasskeyConfig;
@@ -167,6 +169,7 @@ export class KernelWallet implements Wallet {
         },
       },
       options.setTimer,
+      options.commandSignal,
     );
     // The wallet owns the subscription it creates: destroy() unsubscribes — no second owner.
     this.unsubscribePresence = options.presence?.(() => {
@@ -198,6 +201,7 @@ export class KernelWallet implements Wallet {
     method: M,
     build: (wire: SecretWire) => ParamsOf<M> | Promise<ParamsOf<M>>,
   ): Promise<ResultOf<M>> {
+    const signal = this.channel.commandSignal?.(method);
     const wire = new SecretWire();
     let params: ParamsOf<M>;
     try {
@@ -206,7 +210,7 @@ export class KernelWallet implements Wallet {
       wire.wipe();
       throw error;
     }
-    return this.channel.callWithSecrets(method, params, wire);
+    return this.channel.callWithSecrets(method, params, wire, signal);
   }
 
   /** The host-ceremony arm of a create/restoreWithPasskey request, with `result` on the wire. */
