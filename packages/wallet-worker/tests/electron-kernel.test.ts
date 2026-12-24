@@ -198,6 +198,32 @@ describe("startElectronKernel — frames over the port", () => {
   const statusFrame = (id: number): ArrayBuffer =>
     encodeFrame({ v: 3, id, method: "status", params: null });
 
+  it("rejects raw export methods on every isolated renderer port", async () => {
+    const dir = tempDir();
+    await Promise.all(
+      [0, 1].map(async () => {
+        const h = kernelHarness();
+        h.deliverInit({ t: "init", idleMinutes: 15, dir, isolatedExports: true }, [h.port]);
+        const methods = [
+          "wallet.exportMnemonic",
+          "nostr.exportKey",
+          "keys.export",
+          "chain.exportAccount",
+        ];
+        for (const [id, method] of methods.entries()) {
+          h.inbound(encodeFrame({ v: 3, id, method, params: null }));
+        }
+        h.inbound(statusFrame(4));
+        await h.sent((message) => message["id"] === 4);
+        const replies = h.posted().map((frame) => decodeFrame(frame));
+        for (const id of methods.keys()) {
+          expect(replies).toContainEqual({ v: 3, id, err: { code: "unsupported" } });
+        }
+        expect(replies).toContainEqual(expect.objectContaining({ id: 4, ok: expect.anything() }));
+      }),
+    );
+  });
+
   it("answers a status request", async () => {
     const h = kernelHarness();
     h.deliverInit(INIT(tempDir()), [h.port]);

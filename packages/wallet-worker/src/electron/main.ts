@@ -16,6 +16,8 @@ import { createBroker } from "./broker.ts";
 import type { Broker, KernelProcess } from "./broker.ts";
 
 export type WalletHostOptions = {
+  /** Refuse raw renderer exports and require the native, password-verified reveal flow. */
+  readonly isolatedExports?: boolean;
   /** Exact origin of the one window allowed to hold a kernel (e.g. "app://wallet"). */
   readonly origin: string;
 };
@@ -26,6 +28,9 @@ export type WalletHost = {
 };
 
 function assertState(options: WalletHostOptions): void {
+  if (options.isolatedExports !== undefined && typeof options.isolatedExports !== "boolean") {
+    throw new TypeError("isolatedExports must be a boolean");
+  }
   if (!app.isReady()) {
     throw new Error("installWalletHost must run after the app is ready");
   }
@@ -68,6 +73,7 @@ export function installWalletHost(options: WalletHostOptions): WalletHost {
 
   const broker: Broker = createBroker({
     origin: options.origin,
+    isolatedExports: options.isolatedExports === true,
     dir,
     fork: () =>
       toKernelProcess(

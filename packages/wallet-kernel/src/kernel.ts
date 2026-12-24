@@ -535,6 +535,15 @@ export function startKernel(
       if (typeof method !== "string" || !isMethodName(method)) {
         throw new KernelError("integrity", "unknown method");
       }
+      if (
+        platform.policy.isolatedExports &&
+        (method === "wallet.exportMnemonic" ||
+          method === "nostr.exportKey" ||
+          method === "keys.export" ||
+          method === "chain.exportAccount")
+      ) {
+        throw new KernelError("unsupported", "raw exports are disabled");
+      }
       if (!("params" in request)) {
         throw new KernelError("integrity", "missing params");
       }

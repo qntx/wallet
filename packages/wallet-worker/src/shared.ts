@@ -110,13 +110,16 @@ export type ElectronKernelInit = {
   readonly t: "init";
   readonly idleMinutes: IdleMinutes;
   readonly dir: string;
+  readonly isolatedExports?: true;
 };
 
 export function isElectronKernelInit(value: unknown): value is ElectronKernelInit {
   const init = plainInitObject(value);
   return (
     init !== undefined &&
-    Object.keys(init).sort().join(",") === "dir,idleMinutes,t" &&
+    (Object.keys(init).sort().join(",") === "dir,idleMinutes,t" ||
+      (Object.keys(init).sort().join(",") === "dir,idleMinutes,isolatedExports,t" &&
+        init["isolatedExports"] === true)) &&
     init["t"] === "init" &&
     isIdleMinutes(init["idleMinutes"]) &&
     typeof init["dir"] === "string" &&

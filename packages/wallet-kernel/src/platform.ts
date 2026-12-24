@@ -55,6 +55,8 @@ export type VaultAnchor = {
  * min presence idle, max 24 h).
  */
 export type KernelPolicy = {
+  /** Raw secret exports are unavailable to callers on the ordinary request port. */
+  readonly isolatedExports?: boolean;
   readonly maxSessionMs: number;
   /** Upper bound for ncryptsec imports; enforced by the nostr module. */
   readonly maxScryptLogN: number;

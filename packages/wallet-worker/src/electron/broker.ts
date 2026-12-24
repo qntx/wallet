@@ -14,6 +14,7 @@ import { isIdleMinutes } from "../shared.ts";
 
 export type BrokerDeps = {
   readonly origin: string;
+  readonly isolatedExports?: boolean;
   /** Absolute vault directory; main creates it before use. */
   readonly dir: string;
   readonly fork: () => KernelProcess;
@@ -168,7 +169,15 @@ export function createBroker(deps: BrokerDeps): Broker {
         forkFor(pending.id, pending.idleMinutes, pending.port);
       }
     });
-    child.postMessage({ t: "init", idleMinutes, dir: deps.dir }, [port]);
+    child.postMessage(
+      {
+        t: "init",
+        idleMinutes,
+        dir: deps.dir,
+        ...(deps.isolatedExports ? { isolatedExports: true } : {}),
+      },
+      [port],
+    );
   };
 
   const requestFork = (id: number, idleMinutes: 5 | 15 | 60, port: unknown): void => {

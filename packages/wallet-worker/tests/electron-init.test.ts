@@ -12,6 +12,7 @@ describe("isElectronKernelInit", () => {
   });
 
   it.each([
+    ["a malformed export policy", { ...VALID, isolatedExports: 1 }],
     ["an extra key", { ...VALID, extra: true }],
     ["a missing dir", { t: "init", idleMinutes: 15 }],
     ["a missing idleMinutes", { t: "init", dir: "/tmp/qntx-wallet" }],

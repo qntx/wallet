@@ -72,6 +72,7 @@ export function startElectronKernel(
         idle: { ms: idleMsOf(init.idleMinutes), activity: "presence" },
         maxSessionMs: MAX_SESSION_MS,
         maxScryptLogN: 18,
+        isolatedExports: init.isolatedExports === true,
       },
       backends: {
         nostr: nobleBackend,
