@@ -7,7 +7,7 @@ export default function setup(): void {
   if (existsSync(out)) {
     return;
   }
-  // vp caches `bun build` and `copy-assets` as separate sub-tasks: a cache miss on the
+  // vp caches `bun build` and `copy-spark-wasm` as separate sub-tasks: a cache miss on the
   // kernel build plus a hit on the copy leaves dist without spark.wasm.
   const require = createRequire(import.meta.url);
   const pkgDir = dirname(require.resolve("@qntx/spark-wasm/package.json"));

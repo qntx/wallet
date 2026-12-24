@@ -3,28 +3,38 @@ import type { UserConfig } from "vite-plus";
 import { playwright } from "vite-plus/test/browser-playwright";
 
 const config: UserConfig = defineConfig({
-  pack: {
-    entry: {
-      browser: "src/browser/index.ts",
-      electron: "src/electron/index.ts",
-      "electron/preload": "src/electron/app-preload.ts",
-      "electron/main": "src/electron/main.ts",
-      node: "src/node/index.ts",
+  pack: [
+    {
+      entry: {
+        browser: "src/browser/index.ts",
+        electron: "src/electron/index.ts",
+        "electron/preload": "src/electron/app-preload.ts",
+        "electron/main": "src/electron/main.ts",
+        node: "src/node/index.ts",
+      },
+      dts: {
+        generator: "tsgo",
+        // The package tsconfig splits src by platform lib (browser/worker are nested
+        // programs); declaration emit for both entries uses one merged program instead.
+        tsconfig: "tsconfig.pack.json",
+      },
+      deps: {
+        neverBundle: ["@qntx/wallet", "electron"],
+        // These entries are the published host wrappers; the kernel's self-contained
+        // bundles come from bun build (scripts/build-kernel), not vp pack.
+        onlyBundle: [],
+      },
+      sourcemap: true,
     },
-    dts: {
-      generator: "tsgo",
-      // The package tsconfig splits src by platform lib (browser/worker are nested
-      // programs); declaration emit for both entries uses one merged program instead.
-      tsconfig: "tsconfig.pack.json",
+    {
+      // The display runs in a sandboxed preload with no ESM loader.
+      entry: { "electron/reveal": "src/electron/display-preload.ts" },
+      format: "cjs",
+      dts: false,
+      deps: { neverBundle: ["electron"] },
+      copy: { from: "assets/reveal.html", to: "dist/electron" },
     },
-    deps: {
-      neverBundle: ["@qntx/wallet", "electron"],
-      // These entries are the published host wrappers; the kernel's self-contained
-      // bundles come from bun build (scripts/build-kernel), not vp pack.
-      onlyBundle: [],
-    },
-    sourcemap: true,
-  },
+  ],
   test: {
     coverage: {
       provider: "v8",
