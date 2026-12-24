@@ -1,5 +1,6 @@
 import type { SparkCrypto } from "@qntx/spark/crypto";
-import type { Factor, ProtocolValue } from "@qntx/wallet/protocol";
+import type { Factor, ProtocolValue, ResultOf, WalletErrorCode } from "@qntx/wallet/protocol";
+import type { StatusPayload } from "@qntx/wallet/types";
 
 import { KernelError } from "./errors.ts";
 /**
@@ -382,12 +383,25 @@ export function requireKeystore(platform: KernelPlatform): Keystore {
   return platform.keystore;
 }
 
+/** The trusted host resolves a target on the queue, then submits one password independently. */
+export type PrivateExport = {
+  readonly active: () => boolean;
+  readonly prepare: (
+    status: StatusPayload,
+    submit: (password: Uint8Array) => void,
+  ) => { kind: "phrase"; walletId: string } | { kind: "key"; publicKey: string };
+  readonly show: (result: ResultOf<"wallet.exportMnemonic"> | Uint8Array) => void;
+  readonly fail: (code: WalletErrorCode) => void;
+};
+
 /**
  * One direction of the host↔kernel channel. `post` may move the listed ArrayBuffers (transferable
  * secret bytes); `listen` returns an unsubscribe function. The RN host encodes ProtocolValue as
  * CBOR; Web/Node pass it through structured clone.
  */
 export type Port = {
+  /** Installing a private export channel excludes all raw exports from this port. */
+  readonly listenExports?: (accept: (request: PrivateExport) => void) => void;
   readonly post: (message: ProtocolValue, transfer: ArrayBuffer[]) => void;
   readonly listen: (handler: (message: unknown) => void) => () => void;
 };

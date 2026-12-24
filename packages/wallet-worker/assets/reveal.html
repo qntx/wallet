@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'"
+    />
+    <title>Wallet</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        font: 16px/1.5 system-ui;
+        user-select: none;
+      }
+      body {
+        padding: 1.5rem;
+      }
+      input,
+      button {
+        padding: 0.65rem;
+        font: inherit;
+      }
+      input {
+        width: 100%;
+        box-sizing: border-box;
+        margin: 1rem 0;
+      }
+      pre {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        font-size: 1.1rem;
+      }
+    </style>
+  </head>
+  <body>
+    <h2></h2>
+    <form autocomplete="off">
+      <label for="password"></label>
+      <input id="password" type="password" autocomplete="off" required />
+      <button type="submit"></button>
+    </form>
+    <pre id="secret"></pre>
+    <strong></strong>
+    <pre id="passphrase"></pre>
+    <button id="close"></button>
+  </body>
+</html>

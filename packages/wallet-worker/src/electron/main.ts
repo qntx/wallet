@@ -9,13 +9,26 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { app, ipcMain, powerMonitor, utilityProcess } from "electron";
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  MessageChannelMain,
+  powerMonitor,
+  session,
+  utilityProcess,
+  webContents,
+} from "electron";
 import type { UtilityProcess, WebContents } from "electron";
 
 import { createBroker } from "./broker.ts";
 import type { Broker, KernelProcess } from "./broker.ts";
+import type { ExportHost } from "./reveal.ts";
 
 export type WalletHostOptions = {
+  /** Refuse raw renderer exports and require the native, password-verified reveal flow. */
+  readonly isolatedExports?: boolean;
   /** Exact origin of the one window allowed to hold a kernel (e.g. "app://wallet"). */
   readonly origin: string;
 };
@@ -26,6 +39,9 @@ export type WalletHost = {
 };
 
 function assertState(options: WalletHostOptions): void {
+  if (options.isolatedExports !== undefined && typeof options.isolatedExports !== "boolean") {
+    throw new TypeError("isolatedExports must be a boolean");
+  }
   if (!app.isReady()) {
     throw new Error("installWalletHost must run after the app is ready");
   }
@@ -68,6 +84,7 @@ export function installWalletHost(options: WalletHostOptions): WalletHost {
 
   const broker: Broker = createBroker({
     origin: options.origin,
+    ...(options.isolatedExports === true ? { exports: exportHost } : {}),
     dir,
     fork: () =>
       toKernelProcess(
@@ -134,6 +151,28 @@ export function installWalletHost(options: WalletHostOptions): WalletHost {
   const onKill = (event: Electron.IpcMainEvent, message: unknown): void => {
     broker.onKill(event.sender, message);
   };
+  const onExport = (event: Electron.IpcMainEvent, message: unknown): void => {
+    const [reply] = event.ports;
+    if (event.ports.length !== 1 || reply === undefined) {
+      for (const port of event.ports) {
+        port.close();
+      }
+      return;
+    }
+    broker.onExport(event.sender, event.senderFrame ?? undefined, message, {
+      listen: (abort) => {
+        reply.once("message", abort);
+        reply.once("close", abort);
+        reply.start();
+      },
+      postMessage: (result) => reply.postMessage(result, []),
+      close: () => {
+        reply.removeAllListeners();
+        reply.close();
+      },
+    });
+  };
+  ipcMain.on("qntx-wallet:export", onExport);
   ipcMain.on("qntx-wallet:port", onPort);
   ipcMain.on("qntx-wallet:kill", onKill);
 
@@ -155,6 +194,7 @@ export function installWalletHost(options: WalletHostOptions): WalletHost {
         unwire();
       }
       wired.clear();
+      ipcMain.off("qntx-wallet:export", onExport);
       ipcMain.off("qntx-wallet:port", onPort);
       ipcMain.off("qntx-wallet:kill", onKill);
       powerMonitor.off("suspend", lockAll);
@@ -165,3 +205,109 @@ export function installWalletHost(options: WalletHostOptions): WalletHost {
     },
   };
 }
+
+const chinese = (): boolean => /^zh(?:-|$)/i.test(app.getLocale());
+
+// Electron retains partitions for the process lifetime. Each fresh display uses the same
+// private, memory-only session and reinstalls its restrictions before loading the page.
+const displayPartition = globalThis.crypto.randomUUID();
+
+const exportHost: ExportHost = {
+  async confirm(ownerId, kind, label, signal) {
+    const contents = webContents.fromId(ownerId);
+    if (contents === undefined) {
+      throw new Error("wallet owner is gone");
+    }
+    const parent = BrowserWindow.fromWebContents(contents);
+    if (parent === null) {
+      throw new Error("wallet owner is gone");
+    }
+    const zh = chinese();
+    const phrase = zh ? "BIP-39 助记词" : "BIP-39 recovery phrase";
+    const key = zh ? "Nostr 私钥 (nsec)" : "Nostr private key (nsec)";
+    const { response } = await dialog.showMessageBox(parent, {
+      type: "warning",
+      message: kind === "phrase" ? phrase : key,
+      detail: `${label}\n\n${
+        zh ? "任何看到它的人都能控制此账户。" : "Anyone who sees it controls the account."
+      }`,
+      buttons: zh ? ["取消", "显示"] : ["Cancel", "Show"],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+      signal,
+    });
+    return response === 1;
+  },
+  connect(send, target, notify) {
+    const { port1: control, port2 } = new MessageChannelMain();
+    let child: BrowserWindow | undefined;
+    const failed = (): void => notify("unavailable");
+    control.on("message", ({ data }) => notify(data));
+    control.once("close", failed);
+    control.start();
+    try {
+      send(target, [port2]);
+    } catch (error) {
+      control.close();
+      port2.close();
+      throw error;
+    }
+    return {
+      async open(shown, dismiss) {
+        const page = new URL("reveal.html", import.meta.url);
+        const isolated = session.fromPartition(displayPartition, { cache: false });
+        isolated.setPermissionRequestHandler((_contents, _permission, allow) => allow(false));
+        isolated.setPermissionCheckHandler(() => false);
+        isolated.webRequest.onBeforeRequest(({ url, resourceType }, respond) => {
+          respond({ cancel: url !== page.href || resourceType !== "mainFrame" });
+        });
+        const win = new BrowserWindow({
+          show: false,
+          width: 520,
+          height: 500,
+          autoHideMenuBar: true,
+          webPreferences: {
+            session: isolated,
+            sandbox: true,
+            contextIsolation: true,
+            nodeIntegration: false,
+            devTools: false,
+            spellcheck: false,
+            preload: fileURLToPath(new URL("reveal.cjs", import.meta.url)),
+          },
+        });
+        child = win;
+        win.removeMenu();
+        const contents = win.webContents;
+        contents.setWindowOpenHandler(() => ({ action: "deny" }));
+        contents.on("will-navigate", (event) => event.preventDefault());
+        contents.on("will-frame-navigate", (event) => event.preventDefault());
+        contents.once("render-process-gone", failed);
+        contents.once("preload-error", failed);
+        contents.ipc.once("qntx-wallet:shown", (event) => {
+          if (event.senderFrame === contents.mainFrame) {
+            shown();
+          }
+        });
+        win.once("closed", dismiss);
+        await win.loadURL(page.href);
+        if (win.isDestroyed()) {
+          return;
+        }
+        contents.once("did-start-navigation", failed);
+        const { port1, port2: utility } = new MessageChannelMain();
+        control.postMessage("display", [utility]);
+        contents.postMessage("qntx-wallet:display", chinese(), [port1]);
+        win.show();
+      },
+      close() {
+        control.removeAllListeners();
+        control.close();
+        if (child !== undefined && !child.isDestroyed()) {
+          child.destroy();
+        }
+      },
+    };
+  },
+};

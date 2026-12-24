@@ -31,7 +31,7 @@ import { createSignersModule } from "./modules/signers/index.ts";
 import { HARDWARE_WALLET_KIND } from "./modules/signers/record.ts";
 import { createSparkModule } from "./modules/spark/index.ts";
 import { serializeCeremonies } from "./platform.ts";
-import type { KernelPlatform, Port } from "./platform.ts";
+import type { KernelPlatform, Port, PrivateExport } from "./platform.ts";
 import { assertExclusiveSecrets } from "./secret/ownership.ts";
 import { wipe } from "./secret/secret.ts";
 import type { Secret } from "./secret/secret.ts";
@@ -317,7 +317,14 @@ export function startKernel(
     post(event);
   };
 
+  let isolated: { request: PrivateExport; session: string } | undefined;
+  const invalidateExport = (): void => {
+    isolated?.request.fail("cancelled");
+    isolated = undefined;
+  };
+
   const onLock = (reason: LockReason): void => {
+    invalidateExport();
     for (const module of ctx.modules) {
       module.lock();
     }
@@ -458,7 +465,7 @@ export function startKernel(
     return handler(ctx, parsed, requestSession);
   };
 
-  const handle = async (raw: unknown): Promise<void> => {
+  const handle = async (task: () => Promise<Response | undefined>): Promise<void> => {
     // Timeouts are enforced before anything else, on every request.
     const vaultBefore = ctx.session.status;
     const healthBefore = ctx.health;
@@ -469,7 +476,13 @@ export function startKernel(
       if (expired !== undefined) {
         ctx.session.lock(expired);
       }
-      response = await respond(raw);
+      response = await task();
+      if (
+        isolated !== undefined &&
+        (!ctx.session.unlocked || ctx.session.current().id !== isolated.session)
+      ) {
+        invalidateExport();
+      }
     } finally {
       inRequest = false;
     }
@@ -491,6 +504,15 @@ export function startKernel(
     pendingLock = undefined;
     if (lockedReason !== undefined) {
       post({ v: PROTOCOL_VERSION, event: "locked", reason: lockedReason });
+    }
+  };
+
+  const latchCorruption = (error: unknown): void => {
+    // A corruption-marked error (a sealed record that failed authentication after the DEK
+    // opened) latches the corrupted state until the vault is wiped or reset.
+    if (error instanceof KernelError && error.corrupted) {
+      integrityFailure = true;
+      setHealth("corrupted");
     }
   };
 
@@ -534,6 +556,15 @@ export function startKernel(
       }
       if (typeof method !== "string" || !isMethodName(method)) {
         throw new KernelError("integrity", "unknown method");
+      }
+      if (
+        port.listenExports !== undefined &&
+        (method === "wallet.exportMnemonic" ||
+          method === "nostr.exportKey" ||
+          method === "keys.export" ||
+          method === "chain.exportAccount")
+      ) {
+        throw new KernelError("unsupported", "raw exports are disabled");
       }
       if (!("params" in request)) {
         throw new KernelError("integrity", "missing params");
@@ -601,12 +632,7 @@ export function startKernel(
       }
       return { v: PROTOCOL_VERSION, id, ok: result };
     } catch (error) {
-      // A corruption-marked error (a sealed record that failed authentication after the DEK
-      // opened) latches the corrupted state until the vault is wiped or reset.
-      if (error instanceof KernelError && error.corrupted) {
-        integrityFailure = true;
-        setHealth("corrupted");
-      }
+      latchCorruption(error);
       const err: ErrorPayload =
         error instanceof KernelError
           ? {
@@ -640,6 +666,84 @@ export function startKernel(
     postStatus();
   };
 
+  const verifyExport = async (
+    request: PrivateExport,
+    target: ReturnType<PrivateExport["prepare"]>,
+    id: string,
+    password: Uint8Array,
+  ): Promise<void> => {
+    try {
+      if (!request.active()) {
+        return;
+      }
+      ctx.session.require(id);
+      if (ctx.health !== "ok") {
+        throw new KernelError("unavailable", "vault unavailable");
+      }
+      const verify = { kind: "password", password } as const;
+      const result =
+        target.kind === "phrase"
+          ? await HANDLERS["wallet.exportMnemonic"](ctx, { walletId: target.walletId, verify }, id)
+          : await HANDLERS["nostr.exportKey"](
+              ctx,
+              { publicKey: target.publicKey, format: { kind: "nsec" }, verify },
+              id,
+            );
+      try {
+        if (request.active()) {
+          ctx.session.require(id);
+          request.show(result);
+        }
+      } finally {
+        if (result instanceof Uint8Array) {
+          wipe(result);
+        } else {
+          wipe(result.mnemonic);
+          if (result.passphrase !== undefined) {
+            wipe(result.passphrase);
+          }
+        }
+      }
+    } finally {
+      wipe(password);
+    }
+  };
+
+  // Cancellation can race a busy queue. Bound even requests cancelled before admission.
+  let checking = false;
+  port.listenExports?.((request) => {
+    if (checking || isolated?.request.active() === true) {
+      request.fail("conflict");
+      return;
+    }
+    const run = (task: () => Promise<void> | void): void => {
+      enqueue(async () =>
+        handle(async () => {
+          try {
+            await task();
+          } catch (error) {
+            latchCorruption(error);
+            request.fail(error instanceof KernelError ? error.code : "integrity");
+          }
+          return undefined;
+        }),
+      );
+    };
+
+    checking = true;
+    run(() => {
+      checking = false;
+      if (!request.active()) {
+        return;
+      }
+      const { id } = ctx.session.current();
+      const target = request.prepare(statusPayload(ctx, nostr), (password) => {
+        run(async () => verifyExport(request, target, id, password));
+      });
+      isolated = { request, session: id };
+    });
+  });
+
   platform.store.watch(() => {
     enqueue(reloadAndPost);
   });
@@ -660,7 +764,7 @@ export function startKernel(
     ) {
       card.interrupt(message.params.opId);
     }
-    enqueue(async () => handle(message));
+    enqueue(async () => handle(async () => respond(message)));
   });
 
   enqueue(reloadAndPost);

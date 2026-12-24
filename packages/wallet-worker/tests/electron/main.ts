@@ -10,9 +10,11 @@ import { mkdtempSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { app, BrowserWindow, ipcMain, protocol } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, protocol } from "electron";
 
 import { installWalletHost } from "@qntx/wallet-worker/electron/main";
+
+import nip06 from "../../../../vectors/nip06.json" with { type: "json" };
 
 type ReportPayload = {
   readonly type?: string;
@@ -43,6 +45,7 @@ if (!app.requestSingleInstanceLock()) {
 
 const EXPECTED = [
   "vectors",
+  "isolated-export",
   "lifecycle",
   "crash-respawn",
   "lock-all",
@@ -58,6 +61,113 @@ const hardTimeout = setTimeout(() => {
   out("hard-timeout", { missing: EXPECTED.filter((name) => !results.has(name)) });
   app.exit(2);
 }, 300_000);
+
+let prompts = 0;
+const displaySessions = new Set<Electron.Session>();
+let displays = 0;
+let matches = 0;
+let aborted = false;
+function isolatedExport(owner: BrowserWindow): void {
+  const [keyVector, phraseVector] = nip06.vectors;
+  if (keyVector === undefined || phraseVector === undefined) {
+    throw new Error("missing NIP-06 vectors");
+  }
+  dialog.showMessageBox = async (
+    parent: Electron.BaseWindow | Electron.MessageBoxOptions,
+    options?: Electron.MessageBoxOptions,
+  ) => {
+    await Promise.resolve();
+    if (
+      parent !== owner ||
+      options?.defaultId !== 0 ||
+      options.cancelId !== 0 ||
+      options.detail?.includes(
+        app.getLocale().startsWith("zh")
+          ? "任何看到它的人都能控制此账户。"
+          : "Anyone who sees it controls the account.",
+      ) !== true
+    ) {
+      throw new Error("unsafe confirmation");
+    }
+    prompts++;
+    if (prompts === 1) {
+      return { response: 0, checkboxChecked: false };
+    }
+    if (prompts === 5) {
+      const { signal } = options;
+      if (signal === undefined) {
+        throw new Error("confirmation cannot be cancelled");
+      }
+      const cancelled = new Promise<void>((resolve) => {
+        signal.addEventListener(
+          "abort",
+          () => {
+            aborted = true;
+            resolve();
+          },
+          { once: true },
+        );
+      });
+      owner.webContents.send("harness-command", { t: "abort-export" });
+      await cancelled;
+      owner.webContents.send("harness-command", { t: "export-aborted" });
+      return { response: 1, checkboxChecked: false };
+    }
+    if (prompts === 3 && !options.detail.includes(keyVector.publicKey)) {
+      throw new Error("wrong key");
+    }
+    app.once("browser-window-created", (_event, win) => {
+      displays++;
+      displaySessions.add(win.webContents.session);
+      const contents = win.webContents;
+      const drive = async (): Promise<void> => {
+        const expected = prompts === 3 ? keyVector.nsec : phraseVector.mnemonic;
+        const extra = prompts === 3 ? "" : "  two  words  ";
+        const password = prompts === 4 ? "incorrect password" : "correct horse battery staple";
+        try {
+          const ok: unknown = await contents.executeJavaScript(`
+          new Promise((resolve) => {
+            const secret = document.querySelector("#secret");
+            const input = document.querySelector("input");
+            const isolated = !window.opener && !window.require && !window.harness && !window.qntxWalletKernel &&
+              !secret.textContent && getComputedStyle(secret).userSelect === "none";
+            const observer = new MutationObserver(() => {
+              if (!input.disabled && document.querySelector("label").textContent) {
+                input.value = ${JSON.stringify(password)};
+                document.querySelector("form").requestSubmit();
+              }
+              if (secret.textContent) {
+                observer.disconnect();
+                resolve(isolated && secret.textContent === ${JSON.stringify(expected)} &&
+                  document.querySelector("#passphrase").textContent === ${JSON.stringify(extra)});
+              }
+            });
+            observer.observe(document.body, {childList:true, subtree:true});
+            if (document.querySelector("label").textContent) {
+              input.value = ${JSON.stringify(password)};
+              document.querySelector("form").requestSubmit();
+            }
+          })
+        `);
+          if (ok === true && !contents.session.isPersistent() && !contents.isDevToolsOpened()) {
+            matches++;
+          }
+          if (!win.isDestroyed()) {
+            win.close();
+          }
+        } catch {
+          if (!win.isDestroyed()) {
+            win.destroy();
+          }
+        }
+      };
+      contents.once("did-finish-load", () => {
+        void drive();
+      });
+    });
+    return { response: 1, checkboxChecked: false };
+  };
+}
 
 function maybeFinish(): void {
   if (!EXPECTED.every((name) => results.has(name))) {
@@ -181,7 +291,27 @@ ipcMain.on("harness-report", (event, payload: ReportPayload) => {
     return;
   }
   if (type === "case" && data?.name !== undefined && data.pass !== undefined) {
-    recordCase(data.name, data.pass, data.detail);
+    if (data.name === "isolated-export") {
+      recordCase(
+        data.name,
+        data.pass &&
+          prompts === 5 &&
+          displays === 3 &&
+          matches === 2 &&
+          aborted &&
+          displaySessions.size === 1 &&
+          !displaySessions.has(event.sender.session),
+        {
+          prompts,
+          displays,
+          sessions: displaySessions.size,
+          matches,
+          detail: data.detail,
+        },
+      );
+    } else {
+      recordCase(data.name, data.pass, data.detail);
+    }
     return;
   }
   if (type === "aux-done") {
@@ -191,7 +321,9 @@ ipcMain.on("harness-report", (event, payload: ReportPayload) => {
     } else if (data?.role === "no-sandbox") {
       advance("main");
     } else if (data?.role === "second-window") {
-      maybeFinish();
+      host?.dispose();
+      host = installWalletHost({ origin: "app://harness", isolatedExports: true });
+      isolatedExport(openWindow("isolated-export"));
     }
     return;
   }

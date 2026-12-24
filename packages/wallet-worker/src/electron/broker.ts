@@ -10,15 +10,21 @@
  * queued one. `lockAll` labels the exit "background" and gives the renderer 2000 ms to kill the
  * kernel itself; the exit that follows never additionally reports "crashed".
  */
+import { int, obj, validate } from "@qntx/wallet/protocol";
+
+import { exportTarget } from "../export.ts";
 import { isIdleMinutes } from "../shared.ts";
+import { complete, reveal } from "./reveal.ts";
+import type { ExportHost, ReplyPort, SetTimer } from "./reveal.ts";
 
 export type BrokerDeps = {
   readonly origin: string;
+  readonly exports?: ExportHost;
   /** Absolute vault directory; main creates it before use. */
   readonly dir: string;
   readonly fork: () => KernelProcess;
   readonly hasSingleInstanceLock: () => boolean;
-  readonly setTimer: (ms: number, fn: () => void) => () => void;
+  readonly setTimer: SetTimer;
 };
 
 export type KernelProcess = {
@@ -49,6 +55,12 @@ export type Broker = {
     frame: SenderFrame | null,
     message: unknown,
     ports: ReadonlyArray<unknown>,
+  ) => void;
+  readonly onExport: (
+    contents: Contents,
+    frame: SenderFrame | undefined,
+    message: unknown,
+    reply: ReplyPort,
   ) => void;
   /** Ipc "qntx-wallet:kill" */
   readonly onKill: (contents: Contents, message: unknown) => void;
@@ -118,6 +130,7 @@ export function createBroker(deps: BrokerDeps): Broker {
   let cancelLockKill: (() => void) | undefined;
   /** True between lockAll's background exit and the kernel's exit — no crashed is owed. */
   let locking = false;
+  let abortExport: (() => void) | undefined;
 
   const sendExit = (frame: SenderFrame, id: number, reason: ExitReason): void => {
     frame.send("qntx-wallet:exit", { id, reason });
@@ -147,6 +160,7 @@ export function createBroker(deps: BrokerDeps): Broker {
       if (live !== kernel) {
         return;
       }
+      abortExport?.();
       live = undefined;
       cancelLockKill?.();
       cancelLockKill = undefined;
@@ -168,7 +182,15 @@ export function createBroker(deps: BrokerDeps): Broker {
         forkFor(pending.id, pending.idleMinutes, pending.port);
       }
     });
-    child.postMessage({ t: "init", idleMinutes, dir: deps.dir }, [port]);
+    child.postMessage(
+      {
+        t: "init",
+        idleMinutes,
+        dir: deps.dir,
+        ...(deps.exports === undefined ? {} : { isolatedExports: true }),
+      },
+      [port],
+    );
   };
 
   const requestFork = (id: number, idleMinutes: 5 | 15 | 60, port: unknown): void => {
@@ -220,9 +242,53 @@ export function createBroker(deps: BrokerDeps): Broker {
         refuse(message.id);
         return;
       }
+      abortExport?.();
       owner = contents;
       ownerFrame = frame;
       requestFork(message.id, message.idleMinutes, ports[0]);
+    },
+
+    onExport(contents, frame, message, reply) {
+      const request = validate(
+        obj({ id: int(0, Number.MAX_SAFE_INTEGER), target: exportTarget }),
+        message,
+      );
+      if (request === undefined) {
+        complete(reply, "invalid-input");
+        return;
+      }
+      if (
+        deps.exports === undefined ||
+        contents !== owner ||
+        contents.isDestroyed() ||
+        frame === undefined ||
+        frame !== ownerFrame ||
+        frame.top !== frame ||
+        frame.origin !== deps.origin ||
+        live === undefined ||
+        live.id !== request.id ||
+        live.killed ||
+        locking ||
+        !deps.hasSingleInstanceLock()
+      ) {
+        complete(reply, "unavailable");
+        return;
+      }
+      if (abortExport !== undefined) {
+        complete(reply, "conflict");
+        return;
+      }
+      abortExport = reveal(
+        deps.exports,
+        contents.id,
+        live.child.postMessage,
+        request.target,
+        reply,
+        deps.setTimer,
+        () => {
+          abortExport = undefined;
+        },
+      );
     },
 
     onKill(contents, message) {
@@ -232,6 +298,7 @@ export function createBroker(deps: BrokerDeps): Broker {
       if (message.id !== live.id) {
         return;
       }
+      abortExport?.();
       if (!live.killed) {
         live.killed = true;
         live.child.kill();
@@ -242,6 +309,7 @@ export function createBroker(deps: BrokerDeps): Broker {
       if (contents !== owner) {
         return;
       }
+      abortExport?.();
       owner = undefined;
       ownerFrame = undefined;
       dropQueued(undefined);
@@ -255,6 +323,7 @@ export function createBroker(deps: BrokerDeps): Broker {
     },
 
     lockAll() {
+      abortExport?.();
       if (live === undefined || owner === undefined || ownerFrame === undefined) {
         return;
       }
@@ -273,6 +342,7 @@ export function createBroker(deps: BrokerDeps): Broker {
     },
 
     killAll() {
+      abortExport?.();
       dropQueued(undefined);
       cancelLockKill?.();
       cancelLockKill = undefined;

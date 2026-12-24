@@ -141,6 +141,26 @@ covers it there) and quit, and the vault lives in encrypted files under `userDat
 password-only. The trust model is the Web hot-wallet model — the password passes through the
 renderer; see the Electron deployment rule in `SECURITY.md` before shipping.
 
+### Isolated secret export
+
+Set `isolatedExports: true` in `installWalletHost` to require a separate local display for
+BIP-39 recovery phrases (including the passphrase) and Nostr private keys (nsec). Package
+`dist/electron/reveal.html` and `dist/electron/reveal.cjs` beside `main.mjs`. Every utility
+then refuses renderer calls to `wallet.exportMnemonic`, `nostr.exportKey`, `keys.export` and
+`chain.exportAccount` with `unsupported`. Omitting the option preserves direct exports.
+
+Import `requestExport` and the `ExportTarget` type from `@qntx/wallet-worker/electron`. With the
+wallet unlocked, call `await requestExport(wallet, { kind: "phrase", walletId }, signal)` or
+`await requestExport(wallet, { kind: "key", ref }, signal)` with a derived `NostrKeyRef`.
+Abort the signal on account or target change and on unmount. The owner sees a native
+confirmation naming the wallet ID or public key. Show opens a sandboxed window that takes
+a fresh password. Consent, password entry and display each expire after 60 seconds.
+
+Done, closing the window or expiry after display resolves `"shown"`. Earlier dismissal rejects
+with `WalletError` code `cancelled`. Concurrent requests fail with `conflict`. A wrong password
+consumes a normal verification attempt. Surface the returned error and require a new user
+action. Lock, suspend, navigation and process loss end the request. Nothing resumes on restart.
+
 ## Security notes
 
 - Secrets exist only inside the kernel Worker; `vault.lock()` resolves immediately on the host

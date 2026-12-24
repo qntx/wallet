@@ -16,8 +16,9 @@ import { nostr } from "@qntx/wallet/nostr";
 import { decodeFrame, encodeFrame } from "@qntx/wallet/protocol";
 import type { ProtocolValue } from "@qntx/wallet/protocol";
 
+import nip06 from "../../../../vectors/nip06.json" with { type: "json" };
 import vectorsJson from "../../../../vectors/protocol.json" with { type: "json" };
-import { createElectronWallet } from "../../dist/electron.mjs";
+import { requestExport, createElectronWallet } from "../../dist/electron.mjs";
 import { MAX_SESSION_MS, idleMsOf } from "../../src/shared.ts";
 import { basePlatform } from "../../src/worker/platform.ts";
 
@@ -510,6 +511,62 @@ async function auxRefusal(role: string): Promise<void> {
   report("aux-done", { role });
 }
 
+const code = (error: unknown): string => (error instanceof WalletError ? error.code : "unexpected");
+
+async function caseIsolatedExport(): Promise<void> {
+  const [keyVector, phraseVector] = nip06.vectors;
+  if (keyVector === undefined || phraseVector === undefined) {
+    throw new Error("missing NIP-06 vectors");
+  }
+  const role = "isolated-export";
+  try {
+    const wallet = await createElectronWallet(OPTIONS);
+    await wallet.vault.reset();
+    const factor = { kind: "password", password: PASSWORD } as const;
+    const first = await wallet.wallets.importMnemonic({
+      mnemonic: keyVector.mnemonic,
+      factor,
+    });
+    const { ref } = await nostr(wallet).deriveKey(first.walletId, 0);
+    const { walletId } = await wallet.wallets.importMnemonic({
+      mnemonic: phraseVector.mnemonic,
+      passphrase: "  two  words  ",
+    });
+    await wallet.vault.lock();
+    await wallet.vault.unlock(factor);
+    const phrase = { kind: "phrase", walletId } as const;
+    const { signal } = new AbortController();
+    const pending = new AbortController();
+    const cancelled = new Promise<void>((resolve) => {
+      globalThis.harness.onCommand(({ t }) => {
+        if (t === "abort-export") {
+          pending.abort();
+        }
+        if (t === "export-aborted") {
+          resolve();
+        }
+      });
+    });
+    const results = [
+      await wallet.wallets.exportMnemonic(walletId, factor).catch(code),
+      await requestExport(wallet, phrase, signal).catch(code),
+      await requestExport(wallet, phrase, signal).catch(code),
+      await requestExport(wallet, { kind: "key", ref }, signal).catch(code),
+      await requestExport(wallet, phrase, signal).catch(code),
+      await requestExport(wallet, phrase, pending.signal).catch(code),
+    ];
+    await cancelled;
+    const codes = results.map((result) => (typeof result === "string" ? result : "unexpected"));
+    caseResult(
+      role,
+      codes.join(",") === "unsupported,cancelled,shown,shown,wrong-password,cancelled",
+    );
+    await wallet.destroy();
+  } catch (error) {
+    caseResult(role, false, fail(error));
+  }
+}
+
 async function mainRole(): Promise<void> {
   await caseVectors();
   const lifecycle = await caseLifecycle();
@@ -534,7 +591,11 @@ async function main(): Promise<void> {
     marker: (globalThis as { qntxWalletKernel?: unknown }).qntxWalletKernel === true,
   });
   try {
-    await (role === "main" ? mainRole() : auxRefusal(role));
+    if (role === "isolated-export") {
+      await caseIsolatedExport();
+    } else {
+      await (role === "main" ? mainRole() : auxRefusal(role));
+    }
   } catch (error) {
     report("harness-error", { role, error: fail(error) });
   }

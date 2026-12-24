@@ -657,6 +657,16 @@ response to a compromised release is in
   code integrity is the app's packaging (asar integrity +
   `onlyLoadAppFromAsar`, `runAsNode`/`nodeOptions`/`nodeCliInspect` fuses
   off, code signing) — the host cannot check fuses at runtime.
+  With `isolatedExports: true`, the utility refuses raw mnemonic, Nostr key,
+  imported key and chain account exports on every app port. Main confirms
+  the verified wallet ID or public key. A separate sandboxed, offline window
+  collects the export password and receives the phrase and passphrase or nsec
+  directly from the utility over a one-use private channel. Main destroys the
+  window after 60 seconds or on loss of ownership or session. The app must
+  abort the request when account selection changes. Ordinary unlock, creation
+  and import still involve the app renderer. This option cannot prevent a
+  compromised app from imitating a prompt, or protect against screen capture,
+  a compromised main process or an attacker controlling the OS.
 - **Optional transaction risk scan:** `EngineOptions.gateway.riskScan` is off
   by default. Enabling it sends each scannable transaction's minimum public
   content — EVM `from`/`to`/`value`/`data`, or Solana's fee payer and

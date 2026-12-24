@@ -7,10 +7,11 @@ import { describe, expect, it, afterEach } from "vite-plus/test";
 import { verifyEvent } from "@qntx/nostr";
 import { connectKernel, spawnFrameHost } from "@qntx/wallet/host";
 import type { FramePipe } from "@qntx/wallet/host";
-import { encodeFrame, decodeFrame, UNATTRIBUTED_ID } from "@qntx/wallet/protocol";
+import { nostr } from "@qntx/wallet/nostr";
+import { METHODS, encodeFrame, decodeFrame, UNATTRIBUTED_ID } from "@qntx/wallet/protocol";
 
+import type { MessagePortLike, ParentPortLike } from "../src/worker/electron-export.ts";
 import { startElectronKernel } from "../src/worker/electron-kernel.ts";
-import type { MessagePortLike, ParentPortLike } from "../src/worker/electron-kernel.ts";
 
 class ExitError extends Error {
   readonly code: number;
@@ -64,6 +65,9 @@ function kernelHarness(options?: {
     readonly resolve: () => void;
   }> = [];
   const port: MessagePortLike = {
+    once() {},
+    close() {},
+    removeAllListeners() {},
     postMessage: (message) => {
       // The transport copies (structured clone); the kernel wipes the original right after
       // postMessage returns, so the copy is what the host and this recording keep.
@@ -197,6 +201,38 @@ describe("startElectronKernel — init validation", () => {
 describe("startElectronKernel — frames over the port", () => {
   const statusFrame = (id: number): ArrayBuffer =>
     encodeFrame({ v: 3, id, method: "status", params: null });
+
+  it("rejects raw export methods on every isolated renderer port", async () => {
+    const dir = tempDir();
+    const walletId = "1234567890abcdef";
+    const verify = { kind: "password", password: new Uint8Array([1]) };
+    const requests = [
+      ["wallet.exportMnemonic", { walletId, verify }],
+      ["nostr.exportKey", { publicKey: "a".repeat(64), format: { kind: "nsec" }, verify }],
+      ["keys.export", { keyId: walletId, verify }],
+      [
+        "chain.exportAccount",
+        { walletId, groupIndex: 0, nodes: [{ kind: "evm.account" }], verify },
+      ],
+    ] as const;
+    for (let generation = 0; generation < 2; generation++) {
+      const h = kernelHarness();
+      h.deliverInit({ t: "init", idleMinutes: 15, dir, isolatedExports: true }, [h.port]);
+      for (const [id, [method, params]] of requests.entries()) {
+        h.inbound(encodeFrame({ v: 3, id, method, params }));
+      }
+      h.inbound(statusFrame(requests.length));
+      // oxlint-disable-next-line no-await-in-loop -- finish the first port before restarting
+      await h.sent((message) => message["id"] === requests.length);
+      const replies = h.posted().map((frame) => decodeFrame(frame));
+      for (const id of requests.keys()) {
+        expect(replies).toContainEqual({ v: 3, id, err: { code: "unsupported" } });
+      }
+      expect(replies).toContainEqual(
+        expect.objectContaining({ id: requests.length, ok: expect.anything() }),
+      );
+    }
+  });
 
   it("answers a status request", async () => {
     const h = kernelHarness();
@@ -334,7 +370,42 @@ describe("startElectronKernel — frames over the port", () => {
   });
 });
 
-describe("electron kernel vault — anchor rollback floor", () => {
+function privatePort() {
+  let deliver: (event: { data: unknown; ports: ReadonlyArray<MessagePortLike> }) => void = () => {};
+  let disconnect = () => {};
+  const messages: unknown[] = [];
+  let posted = (_value: unknown): void => {};
+  const next = new Promise<unknown>((resolve) => {
+    posted = resolve;
+  });
+  const port: MessagePortLike = {
+    on: (_event, cb) => {
+      deliver = cb;
+    },
+    once: (_event, cb) => {
+      disconnect = cb;
+    },
+    start() {},
+    close() {},
+    removeAllListeners() {
+      deliver = () => {};
+      disconnect = () => {};
+    },
+    postMessage: (value) => {
+      messages.push(value);
+      posted(structuredClone(value));
+    },
+  };
+  return {
+    port,
+    messages,
+    next,
+    disconnect: () => disconnect(),
+    send: (data: unknown, ports: MessagePortLike[] = []) => deliver({ data, ports }),
+  };
+}
+
+describe("electron kernel vault", () => {
   const PASSWORD = "correct horse battery staple";
   const PASSKEY = {
     rpId: "harness.test",
@@ -347,9 +418,14 @@ describe("electron kernel vault — anchor rollback floor", () => {
     "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
   const M2 = "legal winner thank year wave sausage worth useful legal winner thank yellow";
 
-  async function openWallet(dir: string) {
-    const h = kernelHarness();
-    h.deliverInit(INIT(dir), [h.port]);
+  async function openWallet(dir: string, isolated?: Harness) {
+    const h = isolated ?? kernelHarness();
+    h.deliverInit(
+      isolated === undefined
+        ? INIT(dir)
+        : { t: "init", dir, idleMinutes: 15, isolatedExports: true },
+      [h.port],
+    );
     const wallet = await connectKernel({
       factors: "software",
       spawn: () => spawnFrameHost(h.hostPipe),
@@ -365,6 +441,66 @@ describe("electron kernel vault — anchor rollback floor", () => {
     });
     return wallet;
   }
+
+  it("keeps private work off the renderer port and expires it with the session", async () => {
+    const h = kernelHarness();
+    const wallet = await openWallet(tempDir(), h);
+    const factor = { kind: "password", password: PASSWORD } as const;
+    const target = { kind: "phrase", walletId: "1234567890abcdef" };
+    const locked = privatePort();
+    h.deliverInit(target, [locked.port]);
+    await expect(locked.next).resolves.toBe("locked");
+    const { walletId } = await wallet.wallets.importMnemonic({ mnemonic: M1, factor });
+    const missing = privatePort();
+    h.deliverInit(target, [missing.port]);
+    await expect(missing.next).resolves.toBe("not-found");
+    const phrase = { kind: "phrase", walletId };
+    const control = privatePort();
+    h.deliverInit(phrase, [control.port]);
+    await expect(control.next).resolves.toStrictEqual({ label: walletId });
+    const display = privatePort();
+    control.send("display", [display.port]);
+    await expect(nostr(wallet).discover(walletId, 0, 1)).resolves.toHaveLength(1);
+    const start = h.posted().length;
+    const password = new TextEncoder().encode(PASSWORD);
+    display.send(password);
+    const parse = METHODS["wallet.exportMnemonic"].result;
+    const result = parse(await display.next);
+    const matches = new TextDecoder().decode(result.mnemonic) === M1;
+    expect(matches).toBe(true);
+    result.mnemonic.fill(0);
+    expect(password.every((n) => n === 0)).toBe(true);
+    const sent = parse(display.messages[0]);
+    expect(sent.mnemonic.every((n) => n === 0)).toBe(true);
+    expect(h.posted().slice(start)).toHaveLength(0);
+    expect(control.messages).toStrictEqual([{ label: walletId }]);
+    display.send(new TextEncoder().encode(PASSWORD));
+    await nostr(wallet).discover(walletId, 0, 1);
+    expect(display.messages).toHaveLength(1);
+    const aborted = privatePort();
+    h.deliverInit(phrase, [aborted.port]);
+    await expect(aborted.next).resolves.toStrictEqual({ label: walletId });
+    const abandoned = privatePort();
+    aborted.send("display", [abandoned.port]);
+    // The next parent message can beat the close event on the prior control port.
+    const overlap = privatePort();
+    h.deliverInit(phrase, [overlap.port]);
+    await expect(overlap.next).resolves.toBe("conflict");
+    aborted.disconnect();
+    abandoned.send(new TextEncoder().encode(PASSWORD));
+    const pending = privatePort();
+    h.deliverInit(phrase, [pending.port]);
+    await expect(pending.next).resolves.toStrictEqual({ label: walletId });
+    const late = privatePort();
+    pending.send("display", [late.port]);
+    await wallet.vault.reset();
+    late.send(new TextEncoder().encode(PASSWORD));
+    await wallet.wallets.importMnemonic({ mnemonic: M2, factor });
+    expect(pending.messages).toStrictEqual([{ label: walletId }, "cancelled"]);
+    expect(late.messages).toHaveLength(0);
+    expect(abandoned.messages).toHaveLength(0);
+    await wallet.destroy();
+  });
 
   it("a restored old vault image is refused as integrity on a fresh kernel", async () => {
     const dir = tempDir();
