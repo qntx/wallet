@@ -10497,7 +10497,7 @@
 				release();
 			}
 		};
-		const { keystore, passkey, card, secureInput } = platform;
+		const { keystore, passkey, card, secureInput, commands } = platform;
 		let releaseReader;
 		const reader = card === void 0 ? void 0 : {
 			open: async (prompt) => {
@@ -10517,7 +10517,7 @@
 				releaseReader = void 0;
 			}
 		};
-		return _objectSpread2(_objectSpread2({}, platform), {}, {
+		return _objectSpread2(_objectSpread2(_objectSpread2({}, platform), commands === void 0 ? {} : { commands: _objectSpread2(_objectSpread2({}, commands), {}, { request: async (prompt) => "purpose" in prompt ? commands.request(prompt) : queue(async () => commands.request(prompt)) }) }), {}, {
 			card: card === void 0 || reader === void 0 ? card : _objectSpread2({
 				anchors: card.anchors,
 				reader
@@ -40469,6 +40469,13 @@ zoo`.split("\n"));
 		wipe$1(openRecord(dek, record));
 		return true;
 	}
+	// packages/wallet-kernel/src/commands/context.ts
+	function promptText({ title, description }) {
+		return {
+			title,
+			detail: description
+		};
+	}
 	// packages/wallet-kernel/src/commands/passphrase.ts
 	init_utils$2();
 	/**
@@ -40516,6 +40523,7 @@ zoo`.split("\n"));
 	}
 	// packages/wallet-kernel/src/commands/vault.ts
 	init_utils$2();
+	init_objectSpread2();
 	/**
 	* Opens a wallet's sealed entropy record, then withSeed over its entropy and passphrase; wipes both
 	* on every path.
@@ -40597,8 +40605,9 @@ zoo`.split("\n"));
 	* An open, healthy vault can only be erased by whoever holds its live session; a locked,
 	* forgotten-password or unhealthy vault stays sessionless — reset is its recovery path.
 	*/
-	async function resetVault(ctx, requestSession) {
+	async function resetVault(ctx, requestSession, consent) {
 		if (ctx.session.unlocked && ctx.health === "ok") ctx.session.require(requestSession);
+		if (consent !== void 0) await consent.ask(_objectSpread2({ method: "vault.reset" }, promptText(corePrompt(promptLocale(consent.locale), "reset"))));
 		const { keystore } = ctx.platform;
 		if (keystore !== void 0) await keystore.authenticate(corePromptFor(keystore, "reset")());
 		ctx.session.lock("user");
@@ -40694,7 +40703,14 @@ zoo`.split("\n"));
 	* invalidates — and `disabled` restores it. Already in the target state is a prompt-free no-op;
 	* otherwise a presence ceremony verifies first.
 	*/
-	async function setAppLock(ctx, params, requestSession) {
+	async function setAppLock(ctx, params, requestSession, consent) {
+		if (consent !== void 0) {
+			ctx.session.require(requestSession);
+			await consent.ask(_objectSpread2({
+				method: "vault.setAppLock",
+				enabled: params.enabled
+			}, promptText(corePrompt(promptLocale(consent.locale), "app-lock"))));
+		}
 		const keystore = requireKeystore(ctx.platform);
 		const { dek } = ctx.session.require(requestSession);
 		const locked = !ctx.image.factors.some((f) => f.kind === "device");
@@ -40738,10 +40754,16 @@ zoo`.split("\n"));
 	* prompt-free no-op, otherwise a verification comes first — in both directions, so the setting only
 	* ever follows its owner.
 	*/
-	async function setBlindSigning(ctx, params, requestSession) {
+	async function setBlindSigning(ctx, params, requestSession, consent) {
 		const { dek } = ctx.session.require(requestSession);
+		const kind = params.enabled ? "enable-blind-signing" : "disable-blind-signing";
+		if (consent !== void 0) await consent.ask(_objectSpread2({
+			method: "vault.setBlindSigning",
+			enabled: params.enabled
+		}, promptText(corePrompt(promptLocale(consent.locale), kind))));
 		if (params.enabled === (policyRecord(ctx.image, "blind-signing") !== void 0)) return null;
-		await verifyFactor(ctx, params.verify, dek, corePromptFor(ctx.platform.keystore, params.enabled ? "enable-blind-signing" : "disable-blind-signing"));
+		await verifyFactor(ctx, params.verify, dek, corePromptFor(ctx.platform.keystore, kind));
+		consent === null || consent === void 0 || consent.check();
 		const session = ctx.session.require(requestSession);
 		await ctx.commit([params.enabled ? {
 			op: "put-record",
@@ -41566,9 +41588,14 @@ zoo`.split("\n"));
 			}
 		});
 	}
-	async function deleteWallet(ctx, params, requestSession) {
+	async function deleteWallet(ctx, params, requestSession, consent) {
 		const { dek } = ctx.session.require(requestSession);
+		if (consent !== void 0) await consent.ask(_objectSpread2({
+			method: "wallet.delete",
+			walletId: params.walletId
+		}, promptText(corePrompt(promptLocale(consent.locale), "delete-wallet"))));
 		await verifyFactor(ctx, params.verify, dek, corePromptFor(ctx.platform.keystore, "delete-wallet"));
+		consent === null || consent === void 0 || consent.check();
 		const record = findWalletRecord(ctx.image, params.walletId);
 		if (record === void 0) throw new KernelError("not-found", "record not found");
 		const extras = ctx.modules.flatMap((module) => module.walletDeleteOps(ctx.image, params.walletId, "delete"));
@@ -42332,8 +42359,12 @@ zoo`.split("\n"));
 	* lock/unlock and DEK rotation, lost on reset or on a restore to another device (callers must be
 	* able to rebuild the data from it).
 	*/
-	async function getDataKey(ctx, params, requestSession) {
+	async function getDataKey(ctx, params, requestSession, consent) {
 		const { dek } = ctx.session.require(requestSession);
+		if (consent !== void 0) {
+			await consent.ask({ purpose: params.purpose });
+			ctx.session.require(requestSession);
+		}
 		const existing = ctx.image.records.find((r) => r.kind === "data-key" && r.id === params.purpose);
 		if (existing !== void 0) return openRecord(dek, existing);
 		const plaintext = ctx.platform.random(32);
@@ -43207,12 +43238,12 @@ zoo`.split("\n"));
 			return null;
 		},
 		"vault.unlock": async (ctx, params) => unlockVault(ctx, params),
-		"vault.reset": async (ctx, _params, session) => resetVault(ctx, session),
+		"vault.reset": async (ctx, _params, session, consent) => resetVault(ctx, session, consent),
 		"vault.addFactor": async (ctx, params, session) => addFactor(ctx, params, session),
 		"vault.removeFactor": async (ctx, params, session) => removeFactor(ctx, params, session),
 		"vault.enrolVerification": async (ctx, params, session) => enrolVerification(ctx, params, session),
-		"vault.setAppLock": async (ctx, params, session) => setAppLock(ctx, params, session),
-		"vault.setBlindSigning": async (ctx, params, session) => setBlindSigning(ctx, params, session),
+		"vault.setAppLock": async (ctx, params, session, consent) => setAppLock(ctx, params, session, consent),
+		"vault.setBlindSigning": async (ctx, params, session, consent) => setBlindSigning(ctx, params, session, consent),
 		"wallet.createWithPasskey": async (ctx, params, session) => createWithPasskey(ctx, params, session),
 		"wallet.restoreWithPasskey": async (ctx, params, session) => createWithPasskey(ctx, params, session),
 		"wallet.createMnemonic": async (ctx, params, session) => createMnemonic(ctx, params, session),
@@ -43227,9 +43258,9 @@ zoo`.split("\n"));
 		"backup.disable": async (ctx, params, session) => disableBackup(ctx, params, session),
 		"backup.restore": async (ctx, params, session) => restoreBackup(ctx, params, session),
 		"wallet.importMnemonic": async (ctx, params, session) => importMnemonic(ctx, params, session),
-		"wallet.delete": async (ctx, params, session) => deleteWallet(ctx, params, session),
+		"wallet.delete": async (ctx, params, session, consent) => deleteWallet(ctx, params, session, consent),
 		"wallet.exportMnemonic": async (ctx, params, session) => exportMnemonic(ctx, params, session),
-		"dataKeys.get": async (ctx, params, session) => getDataKey(ctx, params, session),
+		"dataKeys.get": async (ctx, params, session, consent) => getDataKey(ctx, params, session, consent),
 		"keys.import": async (ctx, params, session) => importKey(ctx, params, session),
 		"keys.list": (ctx, _params, session) => {
 			ctx.session.require(session);
@@ -49611,19 +49642,27 @@ zoo`.split("\n"));
 			plan: prepared.plan
 		}, prepared.changeMarks === void 0 ? {} : { changeMarks: prepared.changeMarks });
 	};
-	var chainSign = async (ctx, params, session) => {
+	var chainSign = async (ctx, params, session, consent) => {
 		const { dek } = ctx.session.require(session);
 		const { request, verify } = params;
 		const openKeys = request.account.kind === "imported" ? importedSource(ctx, request, dek) : hdSource(ctx, request, dek);
 		const prepared = await openKeys(async (keys) => prepareApproval(ctx, request, keys.material, dek, false));
+		if (consent !== void 0) await consent.ask(_objectSpread2(_objectSpread2({
+			method: "chain.sign",
+			network: request.network
+		}, request.account.kind === "imported" ? {} : { walletId: request.account.walletId }), promptText(chainPrompt(promptLocale(consent.locale), prepared.prompt))));
 		await verifyFactor(ctx, verify, dek, () => {
 			var _prepared$shown$promp, _prepared$shown, _ctx$platform$keystor, _ctx$platform$keystor2;
 			return (_prepared$shown$promp = (_prepared$shown = prepared.shown) === null || _prepared$shown === void 0 ? void 0 : _prepared$shown.prompt) !== null && _prepared$shown$promp !== void 0 ? _prepared$shown$promp : chainPrompt(promptLocale((_ctx$platform$keystor = (_ctx$platform$keystor2 = ctx.platform.keystore) === null || _ctx$platform$keystor2 === void 0 ? void 0 : _ctx$platform$keystor2.locale) !== null && _ctx$platform$keystor !== void 0 ? _ctx$platform$keystor : "en"), prepared.prompt);
 		});
+		consent === null || consent === void 0 || consent.check();
 		ctx.session.require(session);
 		if (request.kind === "evm.fiat24-session") assertFiat24Deadline(request, ctx.platform.now());
 		if (request.kind === "bitcoin.psbt" && prepared.changeMarks !== void 0) await commitChangeMarks(ctx, dek, request.account.walletId, request.account.groupIndex, request.network, prepared.changeMarks);
-		return openKeys(async (keys) => signPlan(prepared.plan, keys.backend(taskSignerFor(prepared.plan))));
+		return openKeys(async (keys) => {
+			consent === null || consent === void 0 || consent.check();
+			return signPlan(prepared.plan, keys.backend(taskSignerFor(prepared.plan)));
+		});
 	};
 	function createChainsModule() {
 		let accounts = /* @__PURE__ */ new WeakMap();
@@ -79313,6 +79352,7 @@ zoo`.split("\n"));
 	* outflow is therefore never the amount source for the swap budget.
 	*/
 	init_utils$2();
+	init_objectSpread2();
 	var poolKey = (account) => `${account.walletId}/${account.groupIndex}/${account.network}`;
 	/** Cross-realm error-name check: Spark error classes are not kernel classes. */
 	var approvalRequired = () => new KernelError("approval-required", "this outflow needs a matching approval");
@@ -79840,7 +79880,7 @@ zoo`.split("\n"));
 			return pubkey;
 		});
 	};
-	var sparkApprove = async (state, ctx, params, session) => {
+	var sparkApprove = async (state, ctx, params, session, consent) => {
 		var _ctx$platform$keystor, _ctx$platform$keystor2;
 		const { dek } = ctx.session.require(session);
 		findSeedWallet(ctx.image, params.account.walletId);
@@ -79851,7 +79891,13 @@ zoo`.split("\n"));
 		const shown = keystore === void 0 ? void 0 : boundPrompt(promptLocale(keystore.locale), rowsOf(sparkPrompt(promptLocale(keystore.locale), summary)), PROMPT_BOUNDS[keystore.platform]);
 		if ((shown === null || shown === void 0 ? void 0 : shown.oversize) === true && !policyEnabled(ctx.image, dek, "blind-signing")) throw new KernelError("blind-signing-disabled", "blind signing is turned off for this vault");
 		const locale = promptLocale((_ctx$platform$keystor = (_ctx$platform$keystor2 = ctx.platform.keystore) === null || _ctx$platform$keystor2 === void 0 ? void 0 : _ctx$platform$keystor2.locale) !== null && _ctx$platform$keystor !== void 0 ? _ctx$platform$keystor : "en");
+		if (consent !== void 0) await consent.ask(_objectSpread2({
+			method: "spark.approve",
+			network: params.account.network,
+			walletId: params.account.walletId
+		}, promptText(sparkPrompt(promptLocale(consent.locale), summary))));
 		await verifyFactor(ctx, params.verify, dek, () => shown === void 0 ? sparkPrompt(locale, summary) : shown.prompt);
+		consent === null || consent === void 0 || consent.check();
 		ctx.session.require(session);
 		const live = liveApprovals(state, ctx, key);
 		if (live.length >= APPROVAL_MAX_PER_ACCOUNT) throw new KernelError("invalid-input", "approval cap reached for this account");
@@ -79985,7 +80031,7 @@ zoo`.split("\n"));
 				"spark.prepareClaim": async (ctx, params, session) => call$2(state, ctx, params.account, session, async (signer) => signer.prepareClaim(params.request)),
 				"spark.prepareLightningReceive": async (ctx, params, session) => call$2(state, ctx, params.account, session, async (signer) => signer.prepareLightningReceive()),
 				"spark.claimStaticDeposit": async (ctx, params, session) => call$2(state, ctx, params.account, session, async (signer) => signer.claimStaticDeposit(params.request)),
-				"spark.approve": async (ctx, params, session) => sparkApprove(state, ctx, params, session)
+				"spark.approve": async (ctx, params, session, consent) => sparkApprove(state, ctx, params, session, consent)
 			}
 		};
 	}
@@ -80214,6 +80260,19 @@ zoo`.split("\n"));
 		}
 		return plaintext;
 	}
+	var admit = (commands) => {
+		const check = commands.capture();
+		return {
+			methods: commands.methods,
+			locale: commands.locale,
+			check,
+			ask: async (prompt) => {
+				check();
+				await commands.request(prompt);
+				check();
+			}
+		};
+	};
 	function isMethodName(method) {
 		return Object.hasOwn(METHODS, method);
 	}
@@ -80349,6 +80408,8 @@ zoo`.split("\n"));
 		};
 		const quizWalletLive = (walletId) => ctx.image.records.some((record) => record.kind === "entropy" && record.id === walletId);
 		const onLock = (reason) => {
+			var _platform$commands;
+			(_platform$commands = platform.commands) === null || _platform$commands === void 0 || _platform$commands.cancel();
 			invalidateExport();
 			for (const module of ctx.modules) module.lock();
 			if (inRequest) {
@@ -80446,9 +80507,14 @@ zoo`.split("\n"));
 				await raiseAnchor(await readAnchor(platform.anchor));
 			}
 		};
-		const dispatch = async (method, params, requestSession) => {
+		const dispatch = async (method, params, requestSession, admission) => {
 			const parsed = METHODS[method].params(params);
 			const handler = HANDLERS[method];
+			if (admission !== void 0) {
+				const rule = admission.methods[method];
+				if (rule === void 0) throw new KernelError("unsupported", "command disabled by host");
+				if (rule === "confirm" || method === "dataKeys.get") return handler(ctx, parsed, requestSession, admission);
+			}
 			return handler(ctx, parsed, requestSession);
 		};
 		const handle = async (task) => {
@@ -80491,7 +80557,7 @@ zoo`.split("\n"));
 				setHealth("corrupted");
 			}
 		};
-		const respond = async (raw) => {
+		const respond = async (raw, admission) => {
 			let id = 0;
 			try {
 				var _platform$policy$idle, _platform$policy$idle2;
@@ -80519,7 +80585,7 @@ zoo`.split("\n"));
 					if (ctx.health === "unsupported-newer") throw new KernelError("unsupported", "the vault needs a newer build");
 					if (ctx.health === "unavailable") throw new KernelError("unavailable", "the vault store is unavailable");
 				}
-				const result = await dispatch(method, params, typeof sessionField === "string" ? sessionField : void 0);
+				const result = await dispatch(method, params, typeof sessionField === "string" ? sessionField : void 0, admission);
 				if (ctx.session.unlocked && (((_platform$policy$idle = platform.policy.idle) === null || _platform$policy$idle === void 0 ? void 0 : _platform$policy$idle.activity) === "request" || ((_platform$policy$idle2 = platform.policy.idle) === null || _platform$policy$idle2 === void 0 ? void 0 : _platform$policy$idle2.activity) === "presence" && platform.keystore === void 0 && METHODS[method].presence)) ctx.session.touch();
 				return {
 					v: 3,
@@ -80665,7 +80731,8 @@ zoo`.split("\n"));
 		});
 		port.listen((message) => {
 			if (typeof message === "object" && message !== null && "method" in message && message.method === "card.cancel" && "params" in message && typeof message.params === "object" && message.params !== null && "opId" in message.params && typeof message.params.opId === "string") card.interrupt(message.params.opId);
-			enqueue(async () => handle(async () => respond(message)));
+			const admission = platform.commands === void 0 ? void 0 : admit(platform.commands);
+			enqueue(async () => handle(async () => respond(message, admission)));
 		});
 		enqueue(reloadAndPost);
 	}
