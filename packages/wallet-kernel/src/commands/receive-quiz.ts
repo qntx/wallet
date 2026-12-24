@@ -1,11 +1,10 @@
-import { equalBytes } from "@noble/ciphers/utils.js";
 import { utf8ToBytes } from "@noble/hashes/utils.js";
 
 import { KernelError } from "../errors.ts";
 import type { KernelPlatform, ReceiveQuizAnswers, ReceiveQuizOutcome } from "../platform.ts";
 import { wipe } from "../secret/secret.ts";
 import { splitMnemonic } from "../seed/mnemonic.ts";
-import { quizPositions } from "./wallets.ts";
+import { quizAnswersMatch, quizPositions } from "./wallets.ts";
 
 export type ReceiveQuiz = {
   /** Zero-based positions in the phrase, exactly three and distinct. */
@@ -57,35 +56,23 @@ export function createReceiveQuiz(
         }
         return "closed";
       }
+      const normalized: Uint8Array[] = [];
       try {
-        let allMatch = true;
-        for (let index = 0; index < 3; index++) {
-          const answer = answers[index];
-          const expectedWord = current[index];
-          if (answer === undefined || expectedWord === undefined) {
-            throw new KernelError("integrity", "unreachable: incomplete quiz answer");
+        try {
+          for (const answer of answers) {
+            normalized.push(normalizedWord(answer));
           }
-          let normalized: Uint8Array;
-          try {
-            normalized = normalizedWord(answer);
-          } catch {
-            dispose();
-            throw new KernelError("invalid-input", "quiz answer is not valid UTF-8");
-          }
-          try {
-            const matches =
-              normalized.length === expectedWord.length && equalBytes(normalized, expectedWord);
-            allMatch = matches && allMatch;
-          } finally {
-            wipe(normalized);
-          }
+        } catch {
+          dispose();
+          throw new KernelError("invalid-input", "quiz answer is not valid UTF-8");
         }
-        if (allMatch) {
+        if (quizAnswersMatch(current, normalized)) {
           dispose();
           return "proven";
         }
         return "retry";
       } finally {
+        wipe(...normalized);
         for (const answer of answers) {
           wipe(answer);
         }

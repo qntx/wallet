@@ -101,6 +101,13 @@ function fakePort(): { closed: boolean; close: () => void } {
   };
 }
 
+type QuizConnection = {
+  readonly notify: (message: unknown) => void;
+  shown: () => void;
+  opened: boolean;
+  closed: boolean;
+};
+
 const REQUEST = { id: 1, idleMinutes: 15 };
 
 function exitsOf(w: World): Array<{ id: unknown; reason: unknown }> {
@@ -351,26 +358,32 @@ describe("createBroker — release and killAll", () => {
   });
 });
 
-it("binds one isolated reveal to its live owner and deadline", async () => {
+it("binds one isolated reveal or quiz to its live owner and deadline", async () => {
   expect.hasAssertions();
-  for (const phase of ["checking", "confirming", "verifying", "showing"]) {
-    for (const stop of [
-      "abort",
-      "close",
-      "lock",
-      "release",
-      "quit",
-      "restart",
-      "crash",
-      "expiry",
-    ]) {
-      // oxlint-disable-next-line no-await-in-loop -- each generated trace owns a fresh broker
-      await exportTrace(phase, stop);
+  for (const kind of ["phrase", "receiveQuiz"] as const) {
+    for (const phase of ["checking", "confirming", "verifying", "showing"]) {
+      for (const stop of [
+        "abort",
+        "close",
+        "lock",
+        "release",
+        "quit",
+        "restart",
+        "crash",
+        "expiry",
+      ]) {
+        // oxlint-disable-next-line no-await-in-loop -- each generated trace owns a fresh broker
+        await exportTrace(phase, stop, kind);
+      }
     }
   }
 });
 
-async function exportTrace(phase: string, stop: string): Promise<void> {
+async function exportTrace(
+  phase: string,
+  stop: string,
+  kind: "phrase" | "receiveQuiz",
+): Promise<void> {
   let answer = (_accepted: boolean): void => {};
   const consent = new Promise<boolean>((resolve) => {
     answer = resolve;
@@ -423,7 +436,10 @@ async function exportTrace(phase: string, stop: string): Promise<void> {
   });
   const owner = w.contents(1);
   const frame = w.frame();
-  const target = { kind: "phrase", walletId: "1234567890abcdef" };
+  const target =
+    kind === "phrase"
+      ? ({ kind: "phrase", walletId: "1234567890abcdef" } as const)
+      : ({ kind: "receiveQuiz", walletId: "1234567890abcdef" } as const);
   w.broker.onPort(owner, frame, REQUEST, [fakePort()]);
   expect(w.kernels[0]?.messages()[0]?.message).toMatchObject({ isolatedExports: true });
   const replies: unknown[] = [];
@@ -488,15 +504,137 @@ async function exportTrace(phase: string, stop: string): Promise<void> {
   shown();
   dismiss();
   timeout();
+  if (kind === "receiveQuiz") {
+    ready("proven");
+    ready("proven");
+    await new Promise<void>((resolve) => {
+      setImmediate(resolve);
+    });
+  }
   expect(prompts).toBe(Number(phase !== "checking"));
   expect(signal?.aborted ?? true).toBe(true);
   expect(windows).toBe(Number(phase === "verifying" || phase === "showing"));
   expect(visible).toBe(false);
   expect(closed).toBe(true);
   expect(replies).toStrictEqual([
-    phase === "showing" && (stop === "close" || stop === "expiry") ? "shown" : "cancelled",
+    kind === "phrase" && phase === "showing" && (stop === "close" || stop === "expiry")
+      ? "shown"
+      : "cancelled",
   ]);
 }
+
+async function replacementQuizTrace(mode: "switch" | "restart"): Promise<void> {
+  const connections: QuizConnection[] = [];
+  const w = world({
+    setTimer: (_ms, _fire) => () => {},
+    exports: {
+      async confirm() {
+        await Promise.resolve();
+        return true;
+      },
+      connect(_kernel, _target, notify) {
+        const connection: QuizConnection = {
+          notify,
+          shown: () => {},
+          opened: false,
+          closed: false,
+        };
+        connections.push(connection);
+        return {
+          close: () => {
+            connection.closed = true;
+          },
+          async open(reveal) {
+            await Promise.resolve();
+            connection.opened = true;
+            connection.shown = reveal;
+          },
+        };
+      },
+    },
+  });
+  const owner = w.contents(1);
+  const frame = w.frame();
+  const target = { kind: "receiveQuiz", walletId: "1234567890abcdef" } as const;
+  const aborts: Array<() => void> = [];
+  const start = (id: number): { readonly results: unknown[]; closes: number } => {
+    const port = { results: [] as unknown[], closes: 0 };
+    w.broker.onExport(
+      owner,
+      frame,
+      { id, target },
+      {
+        postMessage: (result) => port.results.push(result),
+        listen: (cb) => aborts.push(cb),
+        close() {
+          port.closes++;
+        },
+      },
+    );
+    return port;
+  };
+  const flush = async (): Promise<void> => {
+    await new Promise<void>((resolve) => {
+      setImmediate(resolve);
+    });
+    await new Promise<void>((resolve) => {
+      setImmediate(resolve);
+    });
+    await new Promise<void>((resolve) => {
+      setImmediate(resolve);
+    });
+  };
+  const openQuiz = async (index: number): Promise<QuizConnection> => {
+    const connection = connections[index];
+    if (connection === undefined) {
+      throw new Error("missing quiz connection");
+    }
+    connection.notify({ label: target.walletId });
+    await flush();
+    expect(connection.opened).toBe(true);
+    connection.shown();
+    return connection;
+  };
+
+  w.broker.onPort(owner, frame, REQUEST, [fakePort()]);
+  const firstPort = start(1);
+  const first = await openQuiz(0);
+  if (mode === "switch") {
+    const [abort] = aborts;
+    if (abort === undefined) {
+      throw new Error("missing first abort listener");
+    }
+    abort();
+  } else {
+    w.broker.onPort(owner, frame, { ...REQUEST, id: 2 }, [fakePort()]);
+    w.kernels[0]?.crash();
+  }
+  await flush();
+  expect(firstPort.results).toStrictEqual(["cancelled"]);
+  expect(firstPort.closes).toBe(1);
+  expect(first.closed).toBe(true);
+
+  const secondPort = start(mode === "restart" ? 2 : 1);
+  const second = await openQuiz(1);
+  first.notify("proven");
+  first.notify("proven");
+  await flush();
+  expect(secondPort.results).toStrictEqual([]);
+  second.notify("proven");
+  second.notify("proven");
+  await flush();
+  expect(secondPort.results).toStrictEqual(["proven"]);
+  expect(secondPort.closes).toBe(1);
+  expect(second.closed).toBe(true);
+}
+
+it("keeps late quiz success out of a replacement after switch or restart", async () => {
+  expect.hasAssertions();
+  for (const mode of ["switch", "restart"] as const) {
+    // oxlint-disable-next-line no-await-in-loop -- each generated replacement owns a fresh broker
+    await replacementQuizTrace(mode);
+  }
+});
 
 async function lateQuizSuccess(
   stop: "cancellation" | "expiry",

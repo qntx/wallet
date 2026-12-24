@@ -6,6 +6,8 @@
  */
 import { contextBridge, ipcRenderer } from "electron";
 
+import { MAX_QUIZ_ANSWER_BYTES } from "../shared.ts";
+
 export function exposeWalletKernel(): void {
   if (!process.sandboxed || !process.contextIsolated) {
     throw new Error("exposeWalletKernel requires a sandboxed, context-isolated preload");
@@ -240,6 +242,7 @@ export function installDisplay(): void {
         input.autocomplete = "off";
         input.autocapitalize = "off";
         input.spellcheck = false;
+        input.maxLength = MAX_QUIZ_ANSWER_BYTES;
         input.dataset["quizAnswer"] = "true";
         inputs.push(input);
         quizForm.append(inputLabel, input);
@@ -265,6 +268,19 @@ export function installDisplay(): void {
           refresh();
         });
       }
+      const [first] = inputs;
+      first?.focus();
+      const showRetry = (): void => {
+        waiting = false;
+        error.textContent = zh ? "检查这些词，然后重试。" : "Check the words and try again";
+        for (const input of inputs) {
+          input.value = "";
+          input.disabled = false;
+        }
+        refresh();
+        first?.focus();
+      };
+
       quizForm.addEventListener("submit", (submitEvent) => {
         submitEvent.preventDefault();
         refresh();
@@ -281,7 +297,12 @@ export function installDisplay(): void {
         for (const input of inputs) {
           input.value = "";
         }
+        const oversized = answers.some((answer) => answer.length > MAX_QUIZ_ANSWER_BYTES);
         try {
+          if (oversized) {
+            showRetry();
+            return;
+          }
           port.postMessage(answers);
         } finally {
           for (const answer of answers) {
@@ -289,22 +310,12 @@ export function installDisplay(): void {
           }
         }
       });
-      const [first] = inputs;
-      first?.focus();
-
       port.addEventListener("message", ({ data }: MessageEvent<unknown>) => {
         if (data !== "retry") {
           dismiss();
           return;
         }
-        waiting = false;
-        error.textContent = zh ? "检查这些词，然后重试。" : "Check the words and try again";
-        for (const input of inputs) {
-          input.value = "";
-          input.disabled = false;
-        }
-        refresh();
-        first?.focus();
+        showRetry();
       });
     };
 

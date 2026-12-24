@@ -209,6 +209,7 @@ function isolatedReceiveQuiz(owner: BrowserWindow): void {
       });
       const contents = win.webContents;
       const closeBeforeQuiz = quizPrompts === 2;
+      const abortAtQuiz = quizPrompts === 3;
       const drive = async (): Promise<void> => {
         try {
           const ok: unknown = await contents.executeJavaScript(`
@@ -217,6 +218,7 @@ function isolatedReceiveQuiz(owner: BrowserWindow): void {
             const extra = ${JSON.stringify("  two  words  ")};
             const words = expected.trim().split(/\\s+/);
             const closeBeforeQuiz = ${JSON.stringify(closeBeforeQuiz)};
+            const abortAtQuiz = ${JSON.stringify(abortAtQuiz)};
             const zh = document.documentElement.lang === "zh-Hans";
             const wordAt = (position) => zh ? "第 " + (position + 1) + " 个词" : "Word #" + (position + 1);
             const inputs = () => [...document.querySelectorAll("input[data-quiz-answer]")];
@@ -226,6 +228,7 @@ function isolatedReceiveQuiz(owner: BrowserWindow): void {
             };
             let stage = "password";
             let positions;
+            let wrongRound = 0;
             const finish = (ok) => {
               observer.disconnect();
               resolve(ok);
@@ -242,6 +245,30 @@ function isolatedReceiveQuiz(owner: BrowserWindow): void {
                 out.push(Number(match[1]) - 1);
               }
               return out;
+            };
+            const submitWrong = () => {
+              const list = inputs();
+              const check = document.querySelector("form button");
+              const correct = (slot) => words[positions[slot]];
+              if (wrongRound < 3) {
+                for (let slot = 0; slot < 3; slot++) {
+                  fill(list[slot], slot === wrongRound ? "notaword" : correct(slot));
+                }
+              } else if (wrongRound === 3) {
+                fill(list[0], correct(1));
+                fill(list[1], correct(0));
+                fill(list[2], correct(2));
+              } else {
+                fill(list[0], "ａ".repeat(22));
+                fill(list[1], correct(1));
+                fill(list[2], correct(2));
+              }
+              if (!check || check.disabled) {
+                finish(false);
+                return;
+              }
+              document.querySelector("form").requestSubmit();
+              stage = "wrong-submitted";
             };
             const tick = () => {
               const password = document.querySelector("#password");
@@ -282,7 +309,8 @@ function isolatedReceiveQuiz(owner: BrowserWindow): void {
                   !instruction || instruction.textContent !== (zh ? "输入这些位置的单词。" : "Enter the words at these positions.") ||
                   positions === undefined || positions.length !== 3 || new Set(positions).size !== 3 ||
                   positions.some((position) => position < 0 || position >= words.length) ||
-                  !check || check.disabled !== true || list.some((input) => input.value !== "") ||
+                  !check || check.disabled !== true ||
+                  list.some((input) => input.value !== "" || input.maxLength !== 64) ||
                   positions.some((position, index) => {
                     const label = document.querySelector('label[for="quiz-answer-' + index + '"]');
                     return !label || label.textContent !== wordAt(position);
@@ -291,15 +319,11 @@ function isolatedReceiveQuiz(owner: BrowserWindow): void {
                   finish(false);
                   return;
                 }
-                fill(list[0], "notaword");
-                fill(list[1], words[positions[1]]);
-                fill(list[2], words[positions[2]]);
-                if (check.disabled) {
-                  finish(false);
+                if (abortAtQuiz) {
+                  finish(true);
                   return;
                 }
-                document.querySelector("form").requestSubmit();
-                stage = "wrong-submitted";
+                submitWrong();
                 return;
               }
               if (stage === "wrong-submitted") {
@@ -315,6 +339,11 @@ function isolatedReceiveQuiz(owner: BrowserWindow): void {
                     list.some((input) => input.value !== "" || input.disabled) ||
                     again === undefined || again.join(",") !== positions.join(",")) {
                   finish(false);
+                  return;
+                }
+                if (wrongRound < 4) {
+                  wrongRound++;
+                  submitWrong();
                   return;
                 }
                 fill(list[0], "  " + words[positions[0]].toUpperCase() + "  ");
@@ -335,7 +364,9 @@ function isolatedReceiveQuiz(owner: BrowserWindow): void {
           if (ok === true && !contents.session.isPersistent() && !contents.isDevToolsOpened()) {
             quizMatches++;
           }
-          if (closeBeforeQuiz) {
+          if (abortAtQuiz) {
+            owner.webContents.send("harness-command", { t: "abort-quiz" });
+          } else if (closeBeforeQuiz) {
             if (!win.isDestroyed()) {
               win.close();
             }
@@ -511,10 +542,10 @@ ipcMain.on("harness-report", (event, payload: ReportPayload) => {
       recordCase(
         data.name,
         data.pass &&
-          quizPrompts === 3 &&
-          quizDisplays === 2 &&
-          quizMatches === 2 &&
-          quizClosed === 2 &&
+          quizPrompts === 4 &&
+          quizDisplays === 3 &&
+          quizMatches === 3 &&
+          quizClosed === 3 &&
           displaySessions.size === 1 &&
           !displaySessions.has(event.sender.session),
         {

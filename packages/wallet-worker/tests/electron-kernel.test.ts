@@ -418,6 +418,8 @@ type QuizChallenge = {
   readonly positions: readonly [number, number, number];
 };
 
+type QuizAnswers = readonly [Uint8Array, Uint8Array, Uint8Array];
+
 function challengeOf(value: unknown): QuizChallenge {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     throw new Error("quiz challenge is not an object");
@@ -469,6 +471,8 @@ describe("electron kernel vault", () => {
   const M1 =
     "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
   const M2 = "legal winner thank year wave sausage worth useful legal winner thank yellow";
+  const QUIZ_MNEMONIC =
+    "leader monkey parrot ring guide accident before fence cannon height naive bean";
 
   async function openWallet(dir: string, isolated?: Harness, ceremony?: PasskeyCeremony) {
     const h = isolated ?? kernelHarness();
@@ -554,6 +558,29 @@ describe("electron kernel vault", () => {
     await wallet.destroy();
   });
 
+  it("ends a receive quiz on a wrong password without revealing or proving", async () => {
+    const h = kernelHarness();
+    const wallet = await openWallet(tempDir(), h);
+    const factor = { kind: "password", password: PASSWORD } as const;
+    const { walletId } = await wallet.wallets.importMnemonic({ mnemonic: QUIZ_MNEMONIC, factor });
+    const target = { kind: "receiveQuiz", walletId } as const;
+    const control = privatePort();
+    h.deliverInit(target, [control.port]);
+    await expect(control.next).resolves.toStrictEqual({ label: walletId });
+    const display = privatePort();
+    control.send("display", [display.port]);
+    const wrong = new TextEncoder().encode("incorrect password");
+    display.send(wrong);
+    await nostr(wallet).discover(walletId, 0, 1);
+    expect(control.messages).toStrictEqual([{ label: walletId }, "wrong-password"]);
+    expect(display.messages).toHaveLength(0);
+    expect(wrong.every((n) => n === 0)).toBe(true);
+    const replacement = privatePort();
+    h.deliverInit(target, [replacement.port]);
+    await expect(replacement.next).resolves.toStrictEqual({ label: walletId });
+    await wallet.destroy();
+  });
+
   it("rejects a receive quiz for a passkey-origin wallet before any password", async () => {
     const h = kernelHarness();
     const wallet = await openWallet(
@@ -573,7 +600,7 @@ describe("electron kernel vault", () => {
     const dir = tempDir();
     const wallet = await openWallet(dir, h);
     const factor = { kind: "password", password: PASSWORD } as const;
-    const created = await wallet.wallets.importMnemonic({ mnemonic: M1, factor });
+    const created = await wallet.wallets.importMnemonic({ mnemonic: QUIZ_MNEMONIC, factor });
     const { walletId } = created;
     const target = { kind: "receiveQuiz", walletId };
     const encoder = new TextEncoder();
@@ -597,6 +624,17 @@ describe("electron kernel vault", () => {
     expect(malformed.control.messages).toStrictEqual([{ label: walletId }, "invalid-input"]);
     expect(malformed.display.messages).toHaveLength(1);
 
+    const oversized = await openQuiz();
+    oversized.display.send(encoder.encode(PASSWORD));
+    const oversizedChallenge = challengeOf(await oversized.display.next);
+    oversizedChallenge.mnemonic.fill(0);
+    const long = new Uint8Array(65).fill(97);
+    const oversizedAnswers = [long, encoder.encode("x"), encoder.encode("x")] as const;
+    oversized.display.send(oversizedAnswers);
+    expect(oversized.control.messages).toStrictEqual([{ label: walletId }, "invalid-input"]);
+    expect(oversized.display.messages).toHaveLength(1);
+    expect(oversizedAnswers.flatMap((answer) => [...answer]).every((n) => n === 0)).toBe(true);
+
     const { control, display } = await openQuiz();
     await nostr(wallet).discover(walletId, 0, 1);
     const vaultBefore = readFileSync(join(dir, "vault.cbor"));
@@ -606,7 +644,7 @@ describe("electron kernel vault", () => {
     const challenge = challengeOf(await display.next);
     expect(password.every((n) => n === 0)).toBe(true);
     const text = new TextDecoder().decode(challenge.mnemonic);
-    expect(text).toBe(M1);
+    expect(text).toBe(QUIZ_MNEMONIC);
     const words = text.split(" ");
     for (const position of challenge.positions) {
       expect(position).toBeGreaterThanOrEqual(0);
@@ -615,15 +653,27 @@ describe("electron kernel vault", () => {
     const [sent] = display.messages;
     expect(originalMnemonic(sent).every((n) => n === 0)).toBe(true);
 
-    const wrong = [
-      encoder.encode("notaword"),
-      encoder.encode(wordAt(words, challenge.positions[1])),
-      encoder.encode(wordAt(words, challenge.positions[2])),
-    ] as const;
-    display.send(wrong);
-    expect(display.messages[1]).toBe("retry");
-    expect(wrong.flatMap((answer) => [...answer]).every((n) => n === 0)).toBe(true);
-    expect(control.messages).toStrictEqual([{ label: walletId }]);
+    expect(new Set(words).size).toBe(words.length);
+    const exact = (slot: 0 | 1 | 2): Uint8Array =>
+      encoder.encode(wordAt(words, must(challenge.positions[slot], "quiz position")));
+    let retries = 0;
+    const expectRetry = (attempt: QuizAnswers): void => {
+      display.send(attempt);
+      retries++;
+      expect(display.messages).toHaveLength(1 + retries);
+      expect(display.messages[retries]).toBe("retry");
+      expect(attempt.flatMap((answer) => [...answer]).every((n) => n === 0)).toBe(true);
+      expect(control.messages).toStrictEqual([{ label: walletId }]);
+    };
+    const wrongAttempts: ReadonlyArray<() => QuizAnswers> = [
+      () => [encoder.encode("notaword"), exact(1), exact(2)],
+      () => [exact(0), encoder.encode("notaword"), exact(2)],
+      () => [exact(0), exact(1), encoder.encode("notaword")],
+    ];
+    for (const attempt of wrongAttempts) {
+      expectRetry(attempt());
+    }
+    expectRetry([exact(1), exact(0), exact(2)]);
 
     const correct = [
       encoder.encode(`  ${wordAt(words, challenge.positions[0]).toUpperCase()}  `),
@@ -633,7 +683,7 @@ describe("electron kernel vault", () => {
     display.send(correct);
     expect(control.messages).toStrictEqual([{ label: walletId }, "proven"]);
     expect(correct.flatMap((answer) => [...answer]).every((n) => n === 0)).toBe(true);
-    expect(display.messages).toHaveLength(2);
+    expect(display.messages).toHaveLength(5);
     expect(h.posted().slice(start)).toHaveLength(0);
     expect(readFileSync(join(dir, "vault.cbor"))).toStrictEqual(vaultBefore);
     challenge.mnemonic.fill(0);

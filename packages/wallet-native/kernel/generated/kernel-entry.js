@@ -41294,6 +41294,15 @@ zoo`.split("\n"));
 	function ensureNewWallet(ctx, walletId) {
 		if (findWalletRecord(ctx.image, walletId) !== void 0) throw new KernelError("already-exists", "wallet already exists");
 	}
+	/** Compares every quiz position in order; a mismatch never skips the positions after it. */
+	function quizAnswersMatch(expected, answers) {
+		let allMatch = true;
+		for (const [index, expectedWord] of expected.entries()) {
+			const answer = answers[index];
+			allMatch = answer !== void 0 && answer.length === expectedWord.length && equalBytes$10(answer, expectedWord) && allMatch;
+		}
+		return allMatch;
+	}
 	/** Three distinct quiz positions via rejection sampling on whole bytes. */
 	function quizPositions$1(random, count) {
 		const limit = 256 - 256 % count;
@@ -41401,10 +41410,7 @@ zoo`.split("\n"));
 		}
 	}
 	async function confirmWithPassphrase(ctx, params, passphrase) {
-		const allMatch = ctx.session.getDraft(params.draft, "mnemonic").expected.every((expected, i) => {
-			const answer = params.answers[i];
-			return answer !== void 0 && answer.length === expected.length && equalBytes$10(answer, expected);
-		});
+		const allMatch = quizAnswersMatch(ctx.session.getDraft(params.draft, "mnemonic").expected, params.answers);
 		for (const answer of params.answers) wipe$1(answer);
 		if (!allMatch) throw new KernelError("invalid-input", "backup confirmation failed");
 		const taken = ctx.session.takeDraft(params.draft, "mnemonic");
@@ -43264,31 +43270,21 @@ zoo`.split("\n"));
 					for (const answer of answers) wipe$1(answer);
 					return "closed";
 				}
+				const normalized = [];
 				try {
-					let allMatch = true;
-					for (let index = 0; index < 3; index++) {
-						const answer = answers[index];
-						const expectedWord = current[index];
-						if (answer === void 0 || expectedWord === void 0) throw new KernelError("integrity", "unreachable: incomplete quiz answer");
-						let normalized;
-						try {
-							normalized = normalizedWord(answer);
-						} catch (_unused) {
-							dispose();
-							throw new KernelError("invalid-input", "quiz answer is not valid UTF-8");
-						}
-						try {
-							allMatch = normalized.length === expectedWord.length && equalBytes$10(normalized, expectedWord) && allMatch;
-						} finally {
-							wipe$1(normalized);
-						}
+					try {
+						for (const answer of answers) normalized.push(normalizedWord(answer));
+					} catch (_unused) {
+						dispose();
+						throw new KernelError("invalid-input", "quiz answer is not valid UTF-8");
 					}
-					if (allMatch) {
+					if (quizAnswersMatch(current, normalized)) {
 						dispose();
 						return "proven";
 					}
 					return "retry";
 				} finally {
+					wipe$1(...normalized);
 					for (const answer of answers) wipe$1(answer);
 				}
 			}
@@ -80603,6 +80599,7 @@ zoo`.split("\n"));
 							dispose,
 							submit: (answers) => {
 								if (!request.active() || !ctx.session.unlocked || ctx.session.current().id !== id || !quizWalletLive(target.walletId)) {
+									wipe$1(...answers);
 									dispose();
 									if (request.active()) request.fail("cancelled");
 									return "closed";

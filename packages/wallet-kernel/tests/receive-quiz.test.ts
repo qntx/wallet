@@ -72,7 +72,9 @@ function strField(value: ProtocolValue, key: string): string {
 }
 
 function mnemonicOf(words: 12 | 15 | 18 | 21 | 24): string {
-  const entropy = new Uint8Array((words / 3) * 4);
+  const entropy = new Uint8Array((words / 3) * 4).map(
+    (_byte, index) => (index * 19 + words * 7) % 256,
+  );
   const mnemonic = mnemonicBytes(entropy);
   try {
     return new TextDecoder().decode(mnemonic);
@@ -215,22 +217,35 @@ async function proveWallet(h: Harness, wallet: QuizWallet): Promise<void> {
   const shown = new TextDecoder().decode(challenge.mnemonic);
   expect(shown).toBe(wallet.mnemonic);
   const words = shown.split(" ");
-  const wrong = [
-    utf8ToBytes("notaword"),
-    utf8ToBytes(wordAt(words, challenge.positions[1])),
-    utf8ToBytes(wordAt(words, challenge.positions[2])),
-  ] as const;
-  expect(fake.submitQuiz(wrong)).toBe("retry");
+  expect(new Set(words).size).toBe(words.length);
+  const exact = (slot: 0 | 1 | 2): Uint8Array =>
+    utf8ToBytes(wordAt(words, must(challenge.positions[slot], "quiz position")));
+  const wrongAttempts: ReadonlyArray<() => QuizAnswers> = [
+    () => [utf8ToBytes("notaword"), exact(1), exact(2)],
+    () => [exact(0), utf8ToBytes("notaword"), exact(2)],
+    () => [exact(0), exact(1), utf8ToBytes("notaword")],
+  ];
+  for (const attempt of wrongAttempts) {
+    const wrong = attempt();
+    expect(fake.submitQuiz(wrong)).toBe("retry");
+    expect(fake.proven()).toBe(0);
+    expect(fake.challenge().challenges).toBe(1);
+    expectWiped(wrong);
+  }
+  const swapped: QuizAnswers = [exact(1), exact(0), exact(2)];
+  expect(fake.submitQuiz(swapped)).toBe("retry");
   expect(fake.proven()).toBe(0);
   expect(fake.challenge().challenges).toBe(1);
-  expectWiped(wrong);
+  expectWiped(swapped);
 
   const correct = correctAnswers(words, challenge.positions);
   expect(fake.submitQuiz(correct)).toBe("proven");
   expect(fake.proven()).toBe(1);
   expectWiped(correct);
   expectWiped([challenge.originalMnemonic]);
-  expect(fake.submitQuiz(correctAnswers(words, challenge.positions))).toBe("closed");
+  const repeated = correctAnswers(words, challenge.positions);
+  expect(fake.submitQuiz(repeated)).toBe("closed");
+  expectWiped(repeated);
   expect(fake.proven()).toBe(1);
   challenge.mnemonic.fill(0);
   await h.settle();
@@ -254,6 +269,7 @@ async function deleteLiveWallet(h: Harness, wallet: QuizWallet, session: string)
     ),
   );
   expect(fake.submitQuiz(correct)).toBe("closed");
+  expectWiped(correct);
   expect(fake.proven()).toBe(0);
   expect(fake.failures).toStrictEqual(["cancelled"]);
   challenge.mnemonic.fill(0);

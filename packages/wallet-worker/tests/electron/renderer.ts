@@ -584,15 +584,22 @@ async function caseIsolatedReceiveQuiz(): Promise<void> {
     });
     const target = { kind: "receiveQuiz", walletId } as const;
     const { signal } = new AbortController();
+    const switching = new AbortController();
+    globalThis.harness.onCommand(({ t }) => {
+      if (t === "abort-quiz") {
+        switching.abort();
+      }
+    });
     const missing = { kind: "receiveQuiz", walletId: "1234567890abcdef" } as const;
     const results = [
       await requestExport(wallet, missing, signal).catch(code),
       await requestExport(wallet, target, signal).catch(code),
       await requestExport(wallet, target, signal).catch(code),
+      await requestExport(wallet, target, switching.signal).catch(code),
       await requestExport(wallet, target, signal).catch(code),
     ];
     const codes = results.map((result) => (typeof result === "string" ? result : "unexpected"));
-    caseResult(role, codes.join(",") === "not-found,cancelled,cancelled,proven", {
+    caseResult(role, codes.join(",") === "not-found,cancelled,cancelled,cancelled,proven", {
       codes,
     });
     await wallet.destroy();

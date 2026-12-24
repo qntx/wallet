@@ -47,6 +47,9 @@ export function idleMsOf(minutes: IdleMinutes): number {
   return minutes * 60_000;
 }
 
+/** The per-word receive/creation quiz wire bound, in UTF-8 bytes. */
+export const MAX_QUIZ_ANSWER_BYTES = 64;
+
 /** The fixed maximum session duration owned by the worker entries (never a host input). */
 export const MAX_SESSION_MS: number = 12 * 3_600_000;
 

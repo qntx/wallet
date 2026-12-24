@@ -744,6 +744,7 @@ export function startKernel(
                 ctx.session.current().id !== id ||
                 !quizWalletLive(target.walletId)
               ) {
+                wipe(...answers);
                 dispose();
                 if (request.active()) {
                   request.fail("cancelled");

@@ -3,6 +3,7 @@ import type { PrivateExport, ReceiveQuizAnswers, ReceiveQuizChallenge } from "@q
 import { arr, bytes, validate } from "@qntx/wallet/protocol";
 
 import { exportTarget } from "../export.ts";
+import { MAX_QUIZ_ANSWER_BYTES } from "../shared.ts";
 
 /**
  * Structural slice of Electron's utility `process.parentPort` and `MessagePortMain` — no electron
@@ -29,7 +30,7 @@ export type MessagePortLike = {
 };
 
 function quizAnswers(value: unknown): ReceiveQuizAnswers | undefined {
-  const parsed = validate(arr(bytes(1, 64), 3, 3), value);
+  const parsed = validate(arr(bytes(1, MAX_QUIZ_ANSWER_BYTES), 3, 3), value);
   const [first, second, third] = parsed ?? [];
   if (first === undefined || second === undefined || third === undefined) {
     return undefined;
