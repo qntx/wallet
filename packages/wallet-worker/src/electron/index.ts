@@ -20,7 +20,7 @@ export type { ExportTarget } from "../export.ts";
 let sequence = 0;
 const spawns = new WeakMap<Wallet, () => number | undefined>();
 
-/** Ask the native owner to show one secret. Only the isolated display receives the bytes. */
+/** Ask the native owner to reveal one secret or prove a receive backup in the isolated display. */
 export async function requestExport(
   wallet: Wallet,
   target: ExportTarget,

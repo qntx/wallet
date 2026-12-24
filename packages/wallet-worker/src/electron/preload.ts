@@ -278,6 +278,9 @@ export function installDisplay(): void {
         }
         const encoder = new TextEncoder();
         const answers = inputs.map((input) => encoder.encode(input.value));
+        for (const input of inputs) {
+          input.value = "";
+        }
         try {
           port.postMessage(answers);
         } finally {
