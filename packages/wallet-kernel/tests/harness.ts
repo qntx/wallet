@@ -182,6 +182,8 @@ export function createHarness(opts?: {
   random?: Random;
   /** A platform keystore: makes this a hardware-factor (React Native) kernel. */
   keystore?: Keystore;
+  /** A desktop device-factor store. */
+  device?: KernelPlatform["device"];
   /** A platform passkey authenticator: the kernel runs WebAuthn ceremonies itself (React Native). */
   passkey?: PasskeyAuthenticator;
   /** The card reader/anchor bundle (default undefined — a no-NFC host). */
@@ -288,6 +290,7 @@ export function createHarness(opts?: {
           : { ms: opts?.idleMs ?? 15 * 60_000, activity: opts?.activity ?? "presence" },
     },
     keystore: opts?.keystore,
+    device: opts?.device,
     passkey: opts?.passkey,
     card: opts?.card,
     secureInput: opts?.secureInput,

@@ -162,6 +162,7 @@ describe("vault meta vector", () => {
       anchor: createMemoryAnchor(),
       policy: { maxSessionMs: 0, maxScryptLogN: 20, idle: { ms: 0, activity: "presence" } },
       keystore: undefined,
+      device: undefined,
       passkey: undefined,
       card: undefined,
       secureInput: undefined,

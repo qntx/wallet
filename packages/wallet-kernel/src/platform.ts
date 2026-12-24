@@ -107,6 +107,19 @@ export type CommandControl = {
   readonly cancel: () => void;
 };
 
+/**
+ * The desktop device-factor store: a host-private sealer for the silent device factor's 32-byte
+ * wrapping key. `seal` creates no independently named artifact — the ciphertext lives in the
+ * factor row — and `open` validates that the ciphertext is an envelope for `id` before returning
+ * the key. The host rejects with KernelError codes `unsupported` (no real OS secret store),
+ * `unavailable` (transient OS or IPC failure) or `factor-invalidated` (a ciphertext that is not a
+ * valid envelope for this factor). Present only on desktop hosts; never together with `keystore`.
+ */
+export type DeviceFactorStore = {
+  readonly seal: (id: string, key: Uint8Array) => Promise<Uint8Array>;
+  readonly open: (id: string, sealed: Uint8Array) => Promise<Uint8Array>;
+};
+
 export type KernelPlatform = {
   readonly commands?: CommandControl;
   readonly random: Random;
@@ -134,6 +147,8 @@ export type KernelPlatform = {
    * — enforced by the kernel at every factor entry.
    */
   readonly keystore: Keystore | undefined;
+  /** The desktop device-factor store — present only on hosts that opt into safeStorage. */
+  readonly device: DeviceFactorStore | undefined;
   /**
    * The platform passkey authenticator — present only where the kernel runs WebAuthn ceremonies
    * itself (RN), so PRF outputs never pass through the main runtime. `undefined` on web/node, where
@@ -384,29 +399,37 @@ export function serializeCeremonies(
 /**
  * Factor-kind gate by platform: a keystore host (RN) takes only `device`/`hardware` vault factors —
  * a password there would let a compromised main runtime satisfy per-operation verification without
- * the system prompt — and a host without one (web/node) takes only `password`/`passkey`. Backup
- * factors are exempt.
+ * the system prompt. A desktop host takes `password`/`passkey` and, when it has a device store, the
+ * silent `device` factor; other software hosts take only `password`/`passkey`. Backup factors are
+ * exempt.
  */
 export function assertFactorKindAvailable(
   platform: KernelPlatform,
   kind: "device" | "hardware" | "password" | "passkey",
 ): void {
-  const native = kind === "device" || kind === "hardware";
-  if ((platform.keystore !== undefined) !== native) {
+  const available =
+    kind === "hardware"
+      ? platform.keystore !== undefined
+      : kind === "device"
+        ? platform.keystore !== undefined || platform.device !== undefined
+        : platform.keystore === undefined;
+  if (!available) {
     throw new KernelError("unsupported", "this factor kind is not available here");
   }
 }
 
 /**
  * Gate for the factor a vault is established with: a keystore host always begins with the silent
- * `device` factor (the host then adds `hardware` itself when the device supports presence), and a
- * host without a keystore accepts `password`/`passkey` only.
+ * `device` factor (the host then adds `hardware` itself when the device supports presence), a
+ * desktop host begins password-only, and other software hosts accept `password`/`passkey`.
  */
 export function assertInitialFactor(platform: KernelPlatform, factor: Factor): void {
   const initial =
-    platform.keystore === undefined
-      ? factor.kind === "password" || factor.kind === "passkey"
-      : factor.kind === "device";
+    platform.keystore !== undefined
+      ? factor.kind === "device"
+      : platform.device !== undefined
+        ? factor.kind === "password"
+        : factor.kind === "password" || factor.kind === "passkey";
   if (!initial) {
     throw new KernelError("unsupported", "this factor cannot establish a vault here");
   }
@@ -418,6 +441,14 @@ export function requireKeystore(platform: KernelPlatform): Keystore {
     throw new KernelError("unsupported", "this platform has no hardware keystore");
   }
   return platform.keystore;
+}
+
+/** The desktop device-factor store, or `unsupported` on hosts without one. */
+export function requireDevice(platform: KernelPlatform): DeviceFactorStore {
+  if (platform.device === undefined) {
+    throw new KernelError("unsupported", "this platform has no device factor store");
+  }
+  return platform.device;
 }
 
 export type ReceiveQuizAnswers = readonly [Uint8Array, Uint8Array, Uint8Array];

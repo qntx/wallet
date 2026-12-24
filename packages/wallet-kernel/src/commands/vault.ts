@@ -194,6 +194,9 @@ export async function addFactor(
   if (ctx.platform.keystore !== undefined) {
     throw new KernelError("unsupported", "factor management is not available on this host");
   }
+  if (ctx.platform.device !== undefined && params.factor.kind === "device") {
+    throw new KernelError("unsupported", "desktop device unlock is managed by the app lock");
+  }
   const { dek } = ctx.session.require(requestSession);
   assertFactorKindAvailable(ctx.platform, params.factor.kind);
   await verifyFactor(
@@ -241,6 +244,12 @@ export async function removeFactor(
   }
   if (ctx.image.factors.length <= 1) {
     throw new KernelError("invalid-input", "the vault must keep at least one factor");
+  }
+  if (ctx.platform.device !== undefined && stored.kind === "device") {
+    throw new KernelError("unsupported", "desktop device unlock is managed by the app lock");
+  }
+  if (ctx.platform.device !== undefined && stored.kind === "password") {
+    throw new KernelError("invalid-input", "a desktop vault must keep its password factor");
   }
   await verifyFactor(
     ctx,
@@ -306,19 +315,26 @@ export async function setAppLock(
   requestSession: string | undefined,
   consent?: Consent,
 ): Promise<NullValue> {
+  const { keystore } = ctx.platform;
+  const desktop = keystore === undefined;
+  if (desktop && ctx.platform.device === undefined) {
+    throw new KernelError("unsupported", "this platform has no device factor store");
+  }
+  ctx.session.require(requestSession);
+  const locked = !ctx.image.factors.some((f) => f.kind === "device");
+  if (params.enabled === locked) {
+    return null;
+  }
   if (consent !== undefined) {
-    ctx.session.require(requestSession);
     await consent.ask({
       method: "vault.setAppLock",
       enabled: params.enabled,
       ...promptText(corePrompt(promptLocale(consent.locale), "app-lock")),
     });
   }
-  const keystore = requireKeystore(ctx.platform);
   const { dek } = ctx.session.require(requestSession);
-  const locked = !ctx.image.factors.some((f) => f.kind === "device");
-  if (params.enabled === locked) {
-    return null;
+  if (desktop && params.verify.kind !== "password") {
+    throw new KernelError("invalid-input", "desktop device unlock requires password verification");
   }
   await verifyFactor(ctx, params.verify, dek, corePromptFor(keystore, "app-lock"));
   const session = ctx.session.require(requestSession);
@@ -334,15 +350,19 @@ export async function setAppLock(
       new Set([deviceRow.id]),
       [],
     );
-    // The device key dies first: a key that outlived the commit would open any earlier image of
-    // the vault put back by a store writer. If it cannot be removed nothing changes; if the commit
-    // then fails, the row is dead and the next hardware unlock's probe drops it.
-    try {
-      await keystore.remove(deviceRow.id);
-    } catch {
-      rotation.dek.wipe();
-      throw new KernelError("unavailable", "the device key could not be removed");
+    if (keystore !== undefined) {
+      // The device key dies first: a key that outlived the commit would open any earlier image of
+      // the vault put back by a store writer. If it cannot be removed nothing changes; if the commit
+      // then fails, the row is dead and the next hardware unlock's probe drops it.
+      try {
+        await keystore.remove(deviceRow.id);
+      } catch {
+        rotation.dek.wipe();
+        throw new KernelError("unavailable", "the device key could not be removed");
+      }
     }
+    // Desktop has no key artifact to remove: the envelope travels inside the row, so password-only
+    // removal stays possible while the OS store is unavailable.
     await ctx.commit(rotation.ops, {
       rotate: { dek: rotation.dek, keyId: rotation.keyId },
     });
@@ -351,15 +371,20 @@ export async function setAppLock(
   if (deviceRow !== undefined) {
     return null;
   }
-  const id = bytesToHex(ctx.platform.random(16));
-  try {
-    const material = await newKeystoreKek(ctx.platform, id, { protection: "device" });
-    const row = factorRow(ctx.platform, material, id, session.dek);
-    await ctx.commit([{ op: "put-factor", factor: row }]);
-  } catch (error) {
-    await keystore.remove(id).catch(() => undefined);
-    throw error;
+  if (!desktop) {
+    const id = bytesToHex(ctx.platform.random(16));
+    try {
+      const material = await newKeystoreKek(ctx.platform, id, { protection: "device" });
+      const row = factorRow(ctx.platform, material, id, session.dek);
+      await ctx.commit([{ op: "put-factor", factor: row }]);
+    } catch (error) {
+      await keystore?.remove(id).catch(() => undefined);
+      throw error;
+    }
+    return null;
   }
+  const row = await makeFactor(ctx.platform, { kind: "device" }, session.dek);
+  await ctx.commit([{ op: "put-factor", factor: row }]);
   return null;
 }
 

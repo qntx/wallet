@@ -1,9 +1,11 @@
-import { hexToBytes, utf8ToBytes } from "@noble/hashes/utils.js";
+import { bytesToHex, hexToBytes, utf8ToBytes } from "@noble/hashes/utils.js";
 import { base64urlnopad } from "@scure/base";
 import { describe, expect, it } from "vite-plus/test";
 
+import type { ProtocolValue } from "@qntx/wallet/protocol";
+
 import { KernelError } from "../src/errors.ts";
-import type { Random } from "../src/platform.ts";
+import type { DeviceFactorStore, Random } from "../src/platform.ts";
 import { Secret, wipe } from "../src/secret/secret.ts";
 import {
   assertPasswordPolicy,
@@ -15,6 +17,8 @@ import {
   wrapDek,
 } from "../src/vault/factors.ts";
 import type { StoredFactor } from "../src/vault/store.ts";
+import { createHarness } from "./harness.ts";
+import type { Harness, KernelResponse } from "./harness.ts";
 import { kernelError, loadVectors, subtlePbkdf2 } from "./helpers.ts";
 
 type FactorsVectors = {
@@ -182,5 +186,214 @@ describe("wrap/unwrap failures", () => {
     const wrongDek = Secret.take(new Uint8Array(32).fill(1));
     expect(factorBindingOk(wrongDek, intact())).toBe(false);
     wrongDek.wipe();
+  });
+});
+
+const MNEMONIC =
+  "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
+const PASSWORD = "correct horse battery staple";
+const DEVICE = { kind: "device" } as const;
+
+const password = (text = PASSWORD): { kind: "password"; password: Uint8Array } => ({
+  kind: "password",
+  password: utf8ToBytes(text),
+});
+
+type FakeDevice = {
+  readonly store: DeviceFactorStore;
+  readonly calls: Array<{ op: "seal" | "open"; id: string }>;
+  readonly envelopeCount: () => number;
+  mode: "ok" | "unsupported" | "unavailable";
+};
+
+function fakeDevice(): FakeDevice {
+  const envelopes = new Map<string, { id: string; key: Uint8Array }>();
+  const calls: Array<{ op: "seal" | "open"; id: string }> = [];
+  let sequence = 0;
+  const fake: FakeDevice = {
+    calls,
+    mode: "ok",
+    envelopeCount: () => envelopes.size,
+    store: {
+      seal: async (id, key) => {
+        calls.push({ op: "seal", id });
+        await Promise.resolve();
+        if (fake.mode !== "ok") {
+          throw new KernelError(fake.mode, "scripted device store failure");
+        }
+        sequence += 1;
+        const sealed = new Uint8Array([0xde, sequence]);
+        envelopes.set(bytesToHex(sealed), { id, key: new Uint8Array(key) });
+        return sealed;
+      },
+      open: async (id, sealed) => {
+        calls.push({ op: "open", id });
+        await Promise.resolve();
+        if (fake.mode !== "ok") {
+          throw new KernelError(fake.mode, "scripted device store failure");
+        }
+        const envelope = envelopes.get(bytesToHex(sealed));
+        if (envelope === undefined || envelope.id !== id) {
+          throw new KernelError("factor-invalidated", "unknown device envelope");
+        }
+        return new Uint8Array(envelope.key);
+      },
+    },
+  };
+  return fake;
+}
+
+function ok(response: KernelResponse): ProtocolValue {
+  if ("err" in response) {
+    throw new Error(`expected ok, got ${JSON.stringify(response.err)}`);
+  }
+  return response.ok;
+}
+
+function errCode(response: KernelResponse): string | undefined {
+  return "err" in response ? response.err.code : undefined;
+}
+
+function field(value: ProtocolValue, key: string): ProtocolValue {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error("expected an object");
+  }
+  return (value as Record<string, ProtocolValue>)[key] as ProtocolValue;
+}
+
+const str = (value: ProtocolValue, key: string): string => field(value, key) as string;
+
+const factorsOf = async (h: Harness): Promise<ReadonlyArray<Record<string, ProtocolValue>>> =>
+  field(ok(await h.call("status")), "factors") as ReadonlyArray<Record<string, ProtocolValue>>;
+
+const factorKinds = async (h: Harness): Promise<ReadonlyArray<string>> => {
+  const factors = await factorsOf(h);
+  return factors.map((factor) => factor["kind"] as string);
+};
+
+const factorId = async (h: Harness, kind: string): Promise<string> => {
+  const factor = (await factorsOf(h)).find((entry) => entry["kind"] === kind);
+  if (factor === undefined) {
+    throw new Error(`no ${kind} factor`);
+  }
+  return factor["id"] as string;
+};
+
+async function establish(h: Harness): Promise<{ session: string; walletId: string }> {
+  await h.settle();
+  const res = ok(
+    await h.call("wallet.importMnemonic", {
+      mnemonic: utf8ToBytes(MNEMONIC),
+      factor: password(),
+    }),
+  );
+  return { session: str(res, "session"), walletId: str(field(res, "wallet"), "walletId") };
+}
+
+describe("desktop device factor", () => {
+  it("enrolls and rotates away the desktop device factor without losing password access", async () => {
+    const device = fakeDevice();
+    const h = createHarness({ device: device.store });
+    const { session, walletId } = await establish(h);
+    await expect(factorKinds(h)).resolves.toStrictEqual(["password"]);
+    expect(field(ok(await h.call("status")), "appLock")).toBe(true);
+
+    expect(
+      errCode(
+        await h.call(
+          "vault.setAppLock",
+          { enabled: false, verify: password("wrong horse battery staple") },
+          session,
+        ),
+      ),
+    ).toBe("wrong-password");
+    await expect(factorKinds(h)).resolves.toStrictEqual(["password"]);
+    expect(device.calls).toStrictEqual([]);
+
+    ok(await h.call("vault.setAppLock", { enabled: false, verify: password() }, session));
+    await expect(factorKinds(h)).resolves.toStrictEqual(["password", "device"]);
+    expect(field(ok(await h.call("status")), "appLock")).toBe(false);
+    expect(device.envelopeCount()).toBe(1);
+
+    const deviceId = await factorId(h, "device");
+    const passwordId = await factorId(h, "password");
+    device.calls.length = 0;
+    ok(await h.call("vault.setAppLock", { enabled: false, verify: password() }, session));
+    expect(device.calls).toStrictEqual([]);
+    await expect(factorId(h, "device")).resolves.toBe(deviceId);
+
+    expect(
+      errCode(await h.call("vault.addFactor", { verify: password(), factor: DEVICE }, session)),
+    ).toBe("unsupported");
+    expect(
+      errCode(await h.call("vault.removeFactor", { verify: password(), id: passwordId }, session)),
+    ).toBe("invalid-input");
+    expect(
+      errCode(await h.call("vault.removeFactor", { verify: password(), id: deviceId }, session)),
+    ).toBe("unsupported");
+    await expect(factorKinds(h)).resolves.toStrictEqual(["password", "device"]);
+
+    const restarted = createHarness({
+      device: device.store,
+      store: h.store,
+      anchor: h.anchor,
+    });
+    await restarted.settle();
+    const deviceSession = str(
+      ok(await restarted.call("vault.unlock", { factor: DEVICE })),
+      "session",
+    );
+    expect(
+      errCode(
+        await restarted.call("wallet.exportMnemonic", { verify: DEVICE, walletId }, deviceSession),
+      ),
+    ).toBe("integrity");
+
+    const keyIdBefore = (await restarted.store.load()).meta?.keyId;
+    device.mode = "unavailable";
+    device.calls.length = 0;
+    expect(
+      errCode(
+        await restarted.call(
+          "vault.setAppLock",
+          { enabled: true, verify: password("wrong horse battery staple") },
+          deviceSession,
+        ),
+      ),
+    ).toBe("wrong-password");
+    await expect(factorKinds(restarted)).resolves.toStrictEqual(["password", "device"]);
+
+    ok(
+      await restarted.call(
+        "vault.setAppLock",
+        { enabled: true, verify: password() },
+        deviceSession,
+      ),
+    );
+    await expect(factorKinds(restarted)).resolves.toStrictEqual(["password"]);
+    expect((await restarted.store.load()).meta?.keyId).not.toBe(keyIdBefore);
+    expect(device.calls).toStrictEqual([]);
+
+    device.mode = "ok";
+    device.calls.length = 0;
+    ok(
+      await restarted.call(
+        "vault.setAppLock",
+        { enabled: true, verify: password() },
+        deviceSession,
+      ),
+    );
+    expect(device.calls).toStrictEqual([]);
+
+    const locked = createHarness({ device: device.store, store: h.store, anchor: h.anchor });
+    await locked.settle();
+    expect(errCode(await locked.call("vault.unlock", { factor: DEVICE }))).toBe("not-found");
+    const passwordSession = str(
+      ok(await locked.call("vault.unlock", { factor: password() })),
+      "session",
+    );
+    ok(
+      await locked.call("wallet.exportMnemonic", { verify: password(), walletId }, passwordSession),
+    );
   });
 });
