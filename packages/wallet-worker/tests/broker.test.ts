@@ -497,3 +497,87 @@ async function exportTrace(phase: string, stop: string): Promise<void> {
     phase === "showing" && (stop === "close" || stop === "expiry") ? "shown" : "cancelled",
   ]);
 }
+
+async function lateQuizSuccess(
+  stop: "cancellation" | "expiry",
+): Promise<{ readonly closed: boolean; readonly replies: unknown[] }> {
+  let ready: (message: unknown) => void = () => {};
+  let shown = (): void => {};
+  let cancel = (): void => {};
+  let deadline = (): void => {};
+  let closed = false;
+  const w = world({
+    setTimer(ms, fire) {
+      if (ms === 60_000) {
+        deadline = fire;
+      }
+      return () => {
+        if (deadline === fire) {
+          deadline = () => {};
+        }
+      };
+    },
+    exports: {
+      async confirm() {
+        await Promise.resolve();
+        return true;
+      },
+      connect(_kernel, _target, notify) {
+        ready = notify;
+        return {
+          close: () => {
+            closed = true;
+          },
+          async open(reveal) {
+            await Promise.resolve();
+            shown = reveal;
+          },
+        };
+      },
+    },
+  });
+  const owner = w.contents(1);
+  const frame = w.frame();
+  const target = { kind: "receiveQuiz", walletId: "1234567890abcdef" } as const;
+  const replies: unknown[] = [];
+  w.broker.onPort(owner, frame, REQUEST, [fakePort()]);
+  w.broker.onExport(
+    owner,
+    frame,
+    { id: 1, target },
+    {
+      postMessage: (result) => replies.push(result),
+      listen: (cb) => {
+        cancel = cb;
+      },
+      close() {},
+    },
+  );
+  ready({ label: target.walletId });
+  await new Promise<void>((resolve) => {
+    setImmediate(resolve);
+  });
+  await new Promise<void>((resolve) => {
+    setImmediate(resolve);
+  });
+  shown();
+  if (stop === "cancellation") {
+    cancel();
+  } else {
+    deadline();
+  }
+  ready("proven");
+  await new Promise<void>((resolve) => {
+    setImmediate(resolve);
+  });
+  return { closed, replies };
+}
+
+it("discards late quiz success after cancellation or expiry", async () => {
+  for (const stop of ["cancellation", "expiry"] as const) {
+    // oxlint-disable-next-line no-await-in-loop -- each broker owns independent timer state and must finish first
+    const outcome = await lateQuizSuccess(stop);
+    expect(outcome.closed).toBe(true);
+    expect(outcome.replies).toStrictEqual(["cancelled"]);
+  }
+});

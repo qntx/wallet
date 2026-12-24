@@ -1,6 +1,6 @@
 import { KernelError } from "@qntx/wallet-kernel";
-import type { PrivateExport } from "@qntx/wallet-kernel";
-import { bytes, validate } from "@qntx/wallet/protocol";
+import type { PrivateExport, ReceiveQuizAnswers, ReceiveQuizChallenge } from "@qntx/wallet-kernel";
+import { arr, bytes, validate } from "@qntx/wallet/protocol";
 
 import { exportTarget } from "../export.ts";
 
@@ -28,6 +28,30 @@ export type MessagePortLike = {
   readonly start: () => void;
 };
 
+function quizAnswers(value: unknown): ReceiveQuizAnswers | undefined {
+  const parsed = validate(arr(bytes(1, 64), 3, 3), value);
+  const [first, second, third] = parsed ?? [];
+  if (first === undefined || second === undefined || third === undefined) {
+    return undefined;
+  }
+  return [first, second, third];
+}
+
+function wipeQuizInput(value: unknown, depth = 0): void {
+  if (depth > 4) {
+    return;
+  }
+  if (value instanceof Uint8Array) {
+    value.fill(0);
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      wipeQuizInput(item, depth + 1);
+    }
+  }
+}
+
 /** Only the utility's parent can supply these control ports. No renderer frame is a command here. */
 export function listenExports(
   parent: ParentPortLike,
@@ -46,8 +70,16 @@ export function listenExports(
       }
       let messagePort: MessagePortLike | undefined;
       let active = true;
+      let quiz: ReceiveQuizChallenge | undefined;
+      let quizPhase: "password" | "verifying" | "quiz" | "closed" = "password";
       const close = (): void => {
+        if (!active) {
+          return;
+        }
         active = false;
+        quizPhase = "closed";
+        quiz?.dispose();
+        quiz = undefined;
         messagePort?.removeAllListeners();
         messagePort?.close();
         port.removeAllListeners();
@@ -72,18 +104,30 @@ export function listenExports(
           if (status.vault.status !== "unlocked") {
             throw new KernelError("unavailable", "vault unavailable");
           }
-          const label =
-            target.kind === "phrase"
-              ? status.wallets.find(
-                  (wallet) =>
-                    wallet.walletId === target.walletId &&
-                    wallet.custody === "vault" &&
-                    wallet.origin !== "slip39",
-                )?.walletId
-              : status.nostr.keys.find(
-                  ({ ref }) =>
-                    ref.walletId === target.ref.walletId && ref.index === target.ref.index,
-                )?.publicKey;
+          let label: string | undefined;
+          if (target.kind === "receiveQuiz") {
+            const wallet = status.wallets.find(({ walletId }) => walletId === target.walletId);
+            if (wallet === undefined) {
+              throw new KernelError("not-found", "unknown export target");
+            }
+            if (wallet.custody !== "vault" || wallet.origin !== "mnemonic") {
+              throw new KernelError("unsupported", "receive quiz requires a vault mnemonic wallet");
+            }
+            label = wallet.walletId;
+          } else {
+            label =
+              target.kind === "phrase"
+                ? status.wallets.find(
+                    (wallet) =>
+                      wallet.walletId === target.walletId &&
+                      wallet.custody === "vault" &&
+                      wallet.origin !== "slip39",
+                  )?.walletId
+                : status.nostr.keys.find(
+                    ({ ref }) =>
+                      ref.walletId === target.ref.walletId && ref.index === target.ref.index,
+                  )?.publicKey;
+          }
           if (label === undefined) {
             throw new KernelError("not-found", "unknown export target");
           }
@@ -103,27 +147,86 @@ export function listenExports(
             messagePort = display;
             let submitted = false;
             display.on("message", ({ data: input }) => {
-              const password = validate(bytes(1, 1024), input);
-              if (submitted || !active || password === undefined) {
+              if (!active) {
+                wipeQuizInput(input);
+                return;
+              }
+              if (!submitted) {
+                const password = validate(bytes(1, 1024), input);
+                if (password === undefined) {
+                  if (input instanceof Uint8Array) {
+                    input.fill(0);
+                  }
+                  fail("invalid-input");
+                  return;
+                }
+                submitted = true;
+                quizPhase = "verifying";
+                submit(password);
+                return;
+              }
+              if (target.kind !== "receiveQuiz") {
                 if (input instanceof Uint8Array) {
                   input.fill(0);
                 }
                 fail("invalid-input");
                 return;
               }
-              submitted = true;
-              submit(password);
+              if (quizPhase === "closed") {
+                wipeQuizInput(input);
+                return;
+              }
+              if (quizPhase !== "quiz" || quiz === undefined) {
+                wipeQuizInput(input);
+                fail("invalid-input");
+                return;
+              }
+              const answers = quizAnswers(input);
+              if (answers === undefined) {
+                wipeQuizInput(input);
+                fail("invalid-input");
+                return;
+              }
+              const outcome = quiz.submit(answers);
+              if (outcome === "retry" && active && quizPhase === "quiz") {
+                // oxlint-disable-next-line unicorn/require-post-message-target-origin -- MessagePortMain, unlike Window, has no target-origin argument
+                display.postMessage("retry");
+              }
             });
             display.start();
           });
           port.postMessage({ label });
-          return target.kind === "phrase" ? target : { kind: "key", publicKey: label };
+          return target.kind === "phrase" || target.kind === "receiveQuiz"
+            ? target
+            : { kind: "key", publicKey: label };
         },
         show(result) {
           if (messagePort === undefined) {
             throw new KernelError("unavailable", "display unavailable");
           }
           messagePort.postMessage(result);
+        },
+        challenge(result, positions, callbacks) {
+          if (messagePort === undefined) {
+            throw new KernelError("unavailable", "display unavailable");
+          }
+          quiz = callbacks;
+          quizPhase = "quiz";
+          messagePort.postMessage({
+            mnemonic: result.mnemonic,
+            ...(result.passphrase === undefined ? {} : { passphrase: result.passphrase }),
+            positions,
+          });
+        },
+        proven() {
+          if (!active) {
+            return;
+          }
+          try {
+            port.postMessage("proven");
+          } finally {
+            close();
+          }
         },
       });
     });

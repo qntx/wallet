@@ -227,7 +227,7 @@ const exportHost: ExportHost = {
     const key = zh ? "Nostr 私钥 (nsec)" : "Nostr private key (nsec)";
     const { response } = await dialog.showMessageBox(parent, {
       type: "warning",
-      message: kind === "phrase" ? phrase : key,
+      message: kind === "key" ? key : phrase,
       detail: `${label}\n\n${
         zh ? "任何看到它的人都能控制此账户。" : "Anyone who sees it controls the account."
       }`,

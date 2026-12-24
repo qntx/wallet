@@ -25,7 +25,7 @@ export async function requestExport(
   wallet: Wallet,
   target: ExportTarget,
   signal: AbortSignal,
-): Promise<"shown"> {
+): Promise<"shown" | "proven"> {
   const id = spawns.get(wallet)?.();
   if (id === undefined) {
     throw new WalletError("unavailable", "no live Electron wallet");
@@ -45,7 +45,9 @@ export async function requestExport(
       signal.removeEventListener("abort", abort);
       globalThis.clearTimeout(timer);
       port.close();
-      if (result === "shown") {
+      if (result === "proven" && selected.kind === "receiveQuiz") {
+        resolve(result);
+      } else if (result === "shown" && selected.kind !== "receiveQuiz") {
         resolve(result);
       } else {
         reject(

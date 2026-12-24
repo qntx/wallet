@@ -46,6 +46,7 @@ if (!app.requestSingleInstanceLock()) {
 const EXPECTED = [
   "vectors",
   "isolated-export",
+  "isolated-receive-quiz",
   "lifecycle",
   "crash-respawn",
   "lock-all",
@@ -154,6 +155,194 @@ function isolatedExport(owner: BrowserWindow): void {
           }
           if (!win.isDestroyed()) {
             win.close();
+          }
+        } catch {
+          if (!win.isDestroyed()) {
+            win.destroy();
+          }
+        }
+      };
+      contents.once("did-finish-load", () => {
+        void drive();
+      });
+    });
+    return { response: 1, checkboxChecked: false };
+  };
+}
+
+let quizPrompts = 0;
+let quizDisplays = 0;
+let quizMatches = 0;
+let quizClosed = 0;
+function isolatedReceiveQuiz(owner: BrowserWindow): void {
+  const [, phraseVector] = nip06.vectors;
+  if (phraseVector === undefined) {
+    throw new Error("missing NIP-06 vector");
+  }
+  dialog.showMessageBox = async (
+    parent: Electron.BaseWindow | Electron.MessageBoxOptions,
+    options?: Electron.MessageBoxOptions,
+  ) => {
+    await Promise.resolve();
+    if (
+      parent !== owner ||
+      options?.defaultId !== 0 ||
+      options.cancelId !== 0 ||
+      options.detail?.includes(
+        app.getLocale().startsWith("zh")
+          ? "任何看到它的人都能控制此账户。"
+          : "Anyone who sees it controls the account.",
+      ) !== true ||
+      !/^[0-9a-f]{16}$/.test(options.detail?.split("\n", 1)[0] ?? "")
+    ) {
+      throw new Error("unsafe confirmation");
+    }
+    quizPrompts++;
+    if (quizPrompts === 1) {
+      return { response: 0, checkboxChecked: false };
+    }
+    app.once("browser-window-created", (_event, win) => {
+      quizDisplays++;
+      displaySessions.add(win.webContents.session);
+      win.once("closed", () => {
+        quizClosed++;
+      });
+      const contents = win.webContents;
+      const closeBeforeQuiz = quizPrompts === 2;
+      const drive = async (): Promise<void> => {
+        try {
+          const ok: unknown = await contents.executeJavaScript(`
+          new Promise((resolve) => {
+            const expected = ${JSON.stringify(phraseVector.mnemonic)};
+            const extra = ${JSON.stringify("  two  words  ")};
+            const words = expected.trim().split(/\\s+/);
+            const closeBeforeQuiz = ${JSON.stringify(closeBeforeQuiz)};
+            const zh = document.documentElement.lang === "zh-Hans";
+            const wordAt = (position) => zh ? "第 " + (position + 1) + " 个词" : "Word #" + (position + 1);
+            const inputs = () => [...document.querySelectorAll("input[data-quiz-answer]")];
+            const fill = (input, value) => {
+              input.value = value;
+              input.dispatchEvent(new Event("input", { bubbles: true }));
+            };
+            let stage = "password";
+            let positions;
+            const finish = (ok) => {
+              observer.disconnect();
+              resolve(ok);
+            };
+            const positionsOf = () => {
+              const out = [];
+              for (const input of inputs()) {
+                const label = document.querySelector('label[for="' + input.id + '"]');
+                const text = label ? label.textContent : "";
+                const match = zh ? /^第 (\\d+) 个词$/.exec(text) : /^Word #(\\d+)$/.exec(text);
+                if (!match) {
+                  return undefined;
+                }
+                out.push(Number(match[1]) - 1);
+              }
+              return out;
+            };
+            const tick = () => {
+              const password = document.querySelector("#password");
+              const secret = document.querySelector("#secret");
+              if (stage === "password" && password && !password.disabled && document.querySelector("label").textContent) {
+                password.value = "correct horse battery staple";
+                document.querySelector("form").requestSubmit();
+                stage = "verifying";
+                return;
+              }
+              if ((stage === "password" || stage === "verifying") && secret && secret.textContent) {
+                const isolated = !window.opener && !window.require && !window.harness && !window.qntxWalletKernel &&
+                  getComputedStyle(secret).userSelect === "none";
+                if (!isolated || secret.textContent !== expected ||
+                    document.querySelector("#passphrase").textContent !== extra || inputs().length !== 0 ||
+                    document.querySelector("#close").textContent !== (zh ? "核对单词" : "Check words")) {
+                  finish(false);
+                  return;
+                }
+                if (closeBeforeQuiz) {
+                  finish(true);
+                  return;
+                }
+                document.querySelector("#close").click();
+                stage = "positions";
+                return;
+              }
+              if (stage === "positions") {
+                const list = inputs();
+                if (list.length !== 3) {
+                  return;
+                }
+                positions = positionsOf();
+                const instruction = [...document.querySelectorAll("p")].find((node) => node.id !== "quiz-error");
+                const check = document.querySelector("form button");
+                if (
+                  document.querySelector("#secret") !== null || document.querySelector("#passphrase") !== null ||
+                  !instruction || instruction.textContent !== (zh ? "输入这些位置的单词。" : "Enter the words at these positions.") ||
+                  positions === undefined || positions.length !== 3 || new Set(positions).size !== 3 ||
+                  positions.some((position) => position < 0 || position >= words.length) ||
+                  !check || check.disabled !== true || list.some((input) => input.value !== "") ||
+                  positions.some((position, index) => {
+                    const label = document.querySelector('label[for="quiz-answer-' + index + '"]');
+                    return !label || label.textContent !== wordAt(position);
+                  })
+                ) {
+                  finish(false);
+                  return;
+                }
+                fill(list[0], "notaword");
+                fill(list[1], words[positions[1]]);
+                fill(list[2], words[positions[2]]);
+                if (check.disabled) {
+                  finish(false);
+                  return;
+                }
+                document.querySelector("form").requestSubmit();
+                stage = "wrong-submitted";
+                return;
+              }
+              if (stage === "wrong-submitted") {
+                const error = document.querySelector("#quiz-error");
+                if (!error || !error.textContent) {
+                  return;
+                }
+                const list = inputs();
+                const check = document.querySelector("form button");
+                const again = positionsOf();
+                if (error.textContent !== (zh ? "检查这些词，然后重试。" : "Check the words and try again") ||
+                    !check || !check.disabled || list.length !== 3 ||
+                    list.some((input) => input.value !== "" || input.disabled) ||
+                    again === undefined || again.join(",") !== positions.join(",")) {
+                  finish(false);
+                  return;
+                }
+                fill(list[0], "  " + words[positions[0]].toUpperCase() + "  ");
+                fill(list[1], " " + words[positions[1]] + " ");
+                fill(list[2], words[positions[2]].toUpperCase());
+                if (check.disabled) {
+                  finish(false);
+                  return;
+                }
+                finish(true);
+              }
+            };
+            const observer = new MutationObserver(tick);
+            observer.observe(document.body, { attributes: true, childList: true, subtree: true, characterData: true });
+            tick();
+          })
+        `);
+          if (ok === true && !contents.session.isPersistent() && !contents.isDevToolsOpened()) {
+            quizMatches++;
+          }
+          if (closeBeforeQuiz) {
+            if (!win.isDestroyed()) {
+              win.close();
+            }
+          } else if (!win.isDestroyed()) {
+            await contents
+              .executeJavaScript('document.querySelector("form")?.requestSubmit(); true')
+              .catch(() => undefined);
           }
         } catch {
           if (!win.isDestroyed()) {
@@ -306,6 +495,34 @@ ipcMain.on("harness-report", (event, payload: ReportPayload) => {
           displays,
           sessions: displaySessions.size,
           matches,
+          detail: data.detail,
+        },
+      );
+      const previous = BrowserWindow.fromWebContents(event.sender);
+      if (previous === null || previous.isDestroyed()) {
+        isolatedReceiveQuiz(openWindow("isolated-receive-quiz"));
+      } else {
+        previous.once("closed", () => {
+          isolatedReceiveQuiz(openWindow("isolated-receive-quiz"));
+        });
+        previous.close();
+      }
+    } else if (data.name === "isolated-receive-quiz") {
+      recordCase(
+        data.name,
+        data.pass &&
+          quizPrompts === 3 &&
+          quizDisplays === 2 &&
+          quizMatches === 2 &&
+          quizClosed === 2 &&
+          displaySessions.size === 1 &&
+          !displaySessions.has(event.sender.session),
+        {
+          prompts: quizPrompts,
+          displays: quizDisplays,
+          sessions: displaySessions.size,
+          matches: quizMatches,
+          closed: quizClosed,
           detail: data.detail,
         },
       );

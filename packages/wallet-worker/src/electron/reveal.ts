@@ -8,7 +8,7 @@ export type SetTimer = (ms: number, fn: () => void) => () => void;
 
 export type ReplyPort = {
   readonly listen: (abort: () => void) => void;
-  readonly postMessage: (result: WalletErrorCode | "shown") => void;
+  readonly postMessage: (result: WalletErrorCode | "shown" | "proven") => void;
   readonly close: () => void;
 };
 
@@ -31,7 +31,7 @@ export type ExportHost = {
   ) => Display;
 };
 
-export function complete(port: ReplyPort, result: WalletErrorCode | "shown"): void {
+export function complete(port: ReplyPort, result: WalletErrorCode | "shown" | "proven"): void {
   try {
     port.postMessage(result);
   } finally {
@@ -53,7 +53,7 @@ export function reveal(
   let display: Display | undefined;
   let clear: (() => void) | undefined;
 
-  const finish = (result: WalletErrorCode | "shown"): void => {
+  const finish = (result: WalletErrorCode | "shown" | "proven"): void => {
     if (phase === "closed") {
       return;
     }
@@ -65,7 +65,8 @@ export function reveal(
     complete(reply, result);
   };
   const abort = (): void => finish("cancelled");
-  const dismiss = (): void => finish(phase === "showing" ? "shown" : "cancelled");
+  const dismiss = (): void =>
+    finish(target.kind !== "receiveQuiz" && phase === "showing" ? "shown" : "cancelled");
   const deadline = (): void => {
     clear?.();
     clear = timer(60_000, dismiss);
@@ -102,6 +103,10 @@ export function reveal(
       if (phase === "checking") {
         void confirm(ready.label);
       }
+      return;
+    }
+    if (message === "proven") {
+      finish(target.kind === "receiveQuiz" && phase === "showing" ? "proven" : "unavailable");
       return;
     }
     finish(validate(walletErrorCode, message) ?? "unavailable");

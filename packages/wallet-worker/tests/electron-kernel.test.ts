@@ -6,10 +6,11 @@ import { describe, expect, it, afterEach } from "vite-plus/test";
 
 import { verifyEvent } from "@qntx/nostr";
 import { connectKernel, spawnFrameHost } from "@qntx/wallet/host";
-import type { FramePipe } from "@qntx/wallet/host";
+import type { FramePipe, PasskeyCeremony } from "@qntx/wallet/host";
 import { nostr } from "@qntx/wallet/nostr";
 import { METHODS, encodeFrame, decodeFrame, UNATTRIBUTED_ID } from "@qntx/wallet/protocol";
 
+import { createSoftwarePasskey } from "../src/node/software-passkey.ts";
 import type { MessagePortLike, ParentPortLike } from "../src/worker/electron-export.ts";
 import { startElectronKernel } from "../src/worker/electron-kernel.ts";
 
@@ -405,6 +406,57 @@ function privatePort() {
   };
 }
 
+function must<T>(value: T | undefined, what: string): T {
+  if (value === undefined) {
+    throw new Error(`missing ${what}`);
+  }
+  return value;
+}
+
+type QuizChallenge = {
+  readonly mnemonic: Uint8Array;
+  readonly positions: readonly [number, number, number];
+};
+
+function challengeOf(value: unknown): QuizChallenge {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error("quiz challenge is not an object");
+  }
+  const mnemonic = "mnemonic" in value ? value.mnemonic : undefined;
+  const positions = "positions" in value ? value.positions : undefined;
+  if (!(mnemonic instanceof Uint8Array) || !Array.isArray(positions) || positions.length !== 3) {
+    throw new Error("quiz challenge is malformed");
+  }
+  const first: unknown = positions[0];
+  const second: unknown = positions[1];
+  const third: unknown = positions[2];
+  if (
+    typeof first !== "number" ||
+    typeof second !== "number" ||
+    typeof third !== "number" ||
+    new Set([first, second, third]).size !== 3
+  ) {
+    throw new Error("quiz positions are malformed");
+  }
+  return { mnemonic, positions: [first, second, third] };
+}
+
+function originalMnemonic(value: unknown): Uint8Array {
+  if (
+    typeof value !== "object" ||
+    value === null ||
+    !("mnemonic" in value) ||
+    !(value.mnemonic instanceof Uint8Array)
+  ) {
+    throw new Error("sent quiz challenge unavailable");
+  }
+  return value.mnemonic;
+}
+
+function wordAt(words: ReadonlyArray<string>, position: number): string {
+  return must(words[position], "quiz word");
+}
+
 describe("electron kernel vault", () => {
   const PASSWORD = "correct horse battery staple";
   const PASSKEY = {
@@ -418,7 +470,7 @@ describe("electron kernel vault", () => {
     "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
   const M2 = "legal winner thank year wave sausage worth useful legal winner thank yellow";
 
-  async function openWallet(dir: string, isolated?: Harness) {
+  async function openWallet(dir: string, isolated?: Harness, ceremony?: PasskeyCeremony) {
     const h = isolated ?? kernelHarness();
     h.deliverInit(
       isolated === undefined
@@ -431,7 +483,7 @@ describe("electron kernel vault", () => {
       spawn: () => spawnFrameHost(h.hostPipe),
       passkey: PASSKEY,
       verifyEvent,
-      ceremony: undefined,
+      ceremony,
       setTimer: (delayMs, fn) => {
         const timer = setTimeout(fn, delayMs);
         return () => {
@@ -499,6 +551,92 @@ describe("electron kernel vault", () => {
     expect(pending.messages).toStrictEqual([{ label: walletId }, "cancelled"]);
     expect(late.messages).toHaveLength(0);
     expect(abandoned.messages).toHaveLength(0);
+    await wallet.destroy();
+  });
+
+  it("rejects a receive quiz for a passkey-origin wallet before any password", async () => {
+    const h = kernelHarness();
+    const wallet = await openWallet(
+      tempDir(),
+      h,
+      createSoftwarePasskey(new Uint8Array(32).fill(6)),
+    );
+    const created = await wallet.wallets.createWithPasskey({ name: "Passkey Wallet" });
+    const control = privatePort();
+    h.deliverInit({ kind: "receiveQuiz", walletId: created.walletId }, [control.port]);
+    await expect(control.next).resolves.toBe("unsupported");
+    await wallet.destroy();
+  });
+
+  it("keeps receive quiz secrets off the renderer port and out of backup metadata", async () => {
+    const h = kernelHarness();
+    const dir = tempDir();
+    const wallet = await openWallet(dir, h);
+    const factor = { kind: "password", password: PASSWORD } as const;
+    const created = await wallet.wallets.importMnemonic({ mnemonic: M1, factor });
+    const { walletId } = created;
+    const target = { kind: "receiveQuiz", walletId };
+    const encoder = new TextEncoder();
+
+    const openQuiz = async (): Promise<{
+      readonly control: ReturnType<typeof privatePort>;
+      readonly display: ReturnType<typeof privatePort>;
+    }> => {
+      const control = privatePort();
+      h.deliverInit(target, [control.port]);
+      await expect(control.next).resolves.toStrictEqual({ label: walletId });
+      const display = privatePort();
+      control.send("display", [display.port]);
+      return { control, display };
+    };
+    const malformed = await openQuiz();
+    malformed.display.send(encoder.encode(PASSWORD));
+    const malformedChallenge = challengeOf(await malformed.display.next);
+    malformedChallenge.mnemonic.fill(0);
+    malformed.display.send("not quiz answers");
+    expect(malformed.control.messages).toStrictEqual([{ label: walletId }, "invalid-input"]);
+    expect(malformed.display.messages).toHaveLength(1);
+
+    const { control, display } = await openQuiz();
+    await nostr(wallet).discover(walletId, 0, 1);
+    const vaultBefore = readFileSync(join(dir, "vault.cbor"));
+    const start = h.posted().length;
+    const password = encoder.encode(PASSWORD);
+    display.send(password);
+    const challenge = challengeOf(await display.next);
+    expect(password.every((n) => n === 0)).toBe(true);
+    const text = new TextDecoder().decode(challenge.mnemonic);
+    expect(text).toBe(M1);
+    const words = text.split(" ");
+    for (const position of challenge.positions) {
+      expect(position).toBeGreaterThanOrEqual(0);
+      expect(position).toBeLessThan(words.length);
+    }
+    const [sent] = display.messages;
+    expect(originalMnemonic(sent).every((n) => n === 0)).toBe(true);
+
+    const wrong = [
+      encoder.encode("notaword"),
+      encoder.encode(wordAt(words, challenge.positions[1])),
+      encoder.encode(wordAt(words, challenge.positions[2])),
+    ] as const;
+    display.send(wrong);
+    expect(display.messages[1]).toBe("retry");
+    expect(wrong.flatMap((answer) => [...answer]).every((n) => n === 0)).toBe(true);
+    expect(control.messages).toStrictEqual([{ label: walletId }]);
+
+    const correct = [
+      encoder.encode(`  ${wordAt(words, challenge.positions[0]).toUpperCase()}  `),
+      encoder.encode(` ${wordAt(words, challenge.positions[1])} `),
+      encoder.encode(wordAt(words, challenge.positions[2]).toUpperCase()),
+    ] as const;
+    display.send(correct);
+    expect(control.messages).toStrictEqual([{ label: walletId }, "proven"]);
+    expect(correct.flatMap((answer) => [...answer]).every((n) => n === 0)).toBe(true);
+    expect(display.messages).toHaveLength(2);
+    expect(h.posted().slice(start)).toHaveLength(0);
+    expect(readFileSync(join(dir, "vault.cbor"))).toStrictEqual(vaultBefore);
+    challenge.mnemonic.fill(0);
     await wallet.destroy();
   });
 
