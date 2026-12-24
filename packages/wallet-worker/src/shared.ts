@@ -5,6 +5,18 @@
  * the port shape is injected on both sides.
  */
 import type { KernelErrorCode, StoreOp, VaultImage } from "@qntx/wallet-kernel";
+import {
+  METHODS,
+  ValidationError,
+  int,
+  literal,
+  obj,
+  record,
+  str,
+  union,
+  validate,
+} from "@qntx/wallet/protocol";
+import type { MethodName, Validator } from "@qntx/wallet/protocol";
 
 export type StorePort = {
   readonly post: (message: unknown) => void;
@@ -103,6 +115,46 @@ export function isNodeWorkerData(
   );
 }
 
+export type CommandRules = {
+  readonly locale: string;
+  readonly methods: Readonly<Partial<Record<MethodName, "allow" | "confirm">>>;
+};
+
+const confirmable = new Set<string>([
+  "vault.reset",
+  "vault.setAppLock",
+  "vault.setBlindSigning",
+  "wallet.delete",
+  "chain.sign",
+  "spark.approve",
+]);
+const methodName = (value: unknown): value is MethodName =>
+  typeof value === "string" && Object.hasOwn(METHODS, value);
+const methods = record(
+  (name) => {
+    if (!methodName(name)) {
+      throw new ValidationError();
+    }
+    return name;
+  },
+  union(literal("allow"), literal("confirm")),
+  Object.keys(METHODS).length,
+);
+const rules = obj({ locale: str(255, /./), methods });
+export const commandRules: Validator<CommandRules> = (value) => {
+  const parsed = rules(value);
+  for (const [name, rule] of Object.entries(parsed.methods)) {
+    if (rule === "confirm" && !confirmable.has(name)) {
+      throw new ValidationError();
+    }
+  }
+  Object.freeze(parsed.methods);
+  return Object.freeze(parsed);
+};
+
+export const commandId: Validator<number> = int(1, Number.MAX_SAFE_INTEGER);
+export const commandScope: Validator<number> = int(0, Number.MAX_SAFE_INTEGER);
+
 /**
  * The first message the Electron utility kernel reads off `process.parentPort`: the session policy
  * plus the vault directory the main process chose. Strictly validated — anything else must not
@@ -114,6 +166,7 @@ export type ElectronKernelInit = {
   readonly idleMinutes: IdleMinutes;
   readonly dir: string;
   readonly isolatedExports?: true;
+  readonly commands?: CommandRules;
 };
 
 export function isElectronKernelInit(value: unknown): value is ElectronKernelInit {
@@ -121,8 +174,10 @@ export function isElectronKernelInit(value: unknown): value is ElectronKernelIni
   if (init === undefined) {
     return false;
   }
-  const fields = Object.keys(init).sort().join(",");
+  const { commands, ...rest } = init;
+  const fields = Object.keys(rest).sort().join(",");
   return (
+    (!Object.hasOwn(init, "commands") || validate(commandRules, commands) !== undefined) &&
     (fields === "dir,idleMinutes,t" ||
       (fields === "dir,idleMinutes,isolatedExports,t" && init["isolatedExports"] === true)) &&
     init["t"] === "init" &&

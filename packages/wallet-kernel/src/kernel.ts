@@ -19,7 +19,7 @@ import type {
 } from "@qntx/wallet/protocol";
 import type { LockReason } from "@qntx/wallet/types";
 
-import type { CommitOptions, Handler, KernelContext } from "./commands/context.ts";
+import type { CommitOptions, Consent, Handler, KernelContext } from "./commands/context.ts";
 import { CORE_HANDLERS } from "./commands/index.ts";
 import { createReceiveQuiz } from "./commands/receive-quiz.ts";
 import { readMnemonic } from "./commands/secrets.ts";
@@ -33,7 +33,7 @@ import { createSignersModule } from "./modules/signers/index.ts";
 import { HARDWARE_WALLET_KIND } from "./modules/signers/record.ts";
 import { createSparkModule } from "./modules/spark/index.ts";
 import { serializeCeremonies } from "./platform.ts";
-import type { KernelPlatform, Port, PrivateExport } from "./platform.ts";
+import type { CommandControl, KernelPlatform, Port, PrivateExport } from "./platform.ts";
 import { assertExclusiveSecrets } from "./secret/ownership.ts";
 import { wipe } from "./secret/secret.ts";
 import type { Secret } from "./secret/secret.ts";
@@ -111,6 +111,21 @@ function openChecked(dek: Secret, record: StoredRecord): Uint8Array {
   }
   return plaintext;
 }
+
+type Admission = Consent & Pick<CommandControl, "methods">;
+const admit = (commands: CommandControl): Admission => {
+  const check = commands.capture();
+  return {
+    methods: commands.methods,
+    locale: commands.locale,
+    check,
+    ask: async (prompt) => {
+      check();
+      await commands.request(prompt);
+      check();
+    },
+  };
+};
 
 function isMethodName(method: string): method is MethodName {
   return Object.hasOwn(METHODS, method);
@@ -331,6 +346,7 @@ export function startKernel(
     ctx.image.records.some((record) => record.kind === "entropy" && record.id === walletId);
 
   const onLock = (reason: LockReason): void => {
+    platform.commands?.cancel();
     invalidateExport();
     for (const module of ctx.modules) {
       module.lock();
@@ -464,11 +480,21 @@ export function startKernel(
     method: M,
     params: ProtocolValue,
     requestSession: string | undefined,
+    admission: Admission | undefined,
   ): Promise<ResultOf<M>> => {
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- METHODS[method].params output is ParamsOf<M>
     const parsed = METHODS[method].params(params) as ParamsOf<M>;
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- HANDLERS covers every MethodName; indexing with the generic M re-widens to the union
     const handler = HANDLERS[method] as Handler<M>;
+    if (admission !== undefined) {
+      const rule = admission.methods[method];
+      if (rule === undefined) {
+        throw new KernelError("unsupported", "command disabled by host");
+      }
+      if (rule === "confirm" || method === "dataKeys.get") {
+        return handler(ctx, parsed, requestSession, admission);
+      }
+    }
     return handler(ctx, parsed, requestSession);
   };
 
@@ -525,7 +551,7 @@ export function startKernel(
     }
   };
 
-  const respond = async (raw: unknown): Promise<Response> => {
+  const respond = async (raw: unknown, admission: Admission | undefined): Promise<Response> => {
     let id = UNATTRIBUTED_ID;
     try {
       if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
@@ -619,6 +645,7 @@ export function startKernel(
         method,
         params,
         typeof sessionField === "string" ? sessionField : undefined,
+        admission,
       );
       // Only a successful request refreshes activity — errors never touch. Under the "request"
       // policy every ok does. Under "presence", a presence-marked method counts only on a host
@@ -839,7 +866,8 @@ export function startKernel(
     ) {
       card.interrupt(message.params.opId);
     }
-    enqueue(async () => handle(async () => respond(message)));
+    const admission = platform.commands === undefined ? undefined : admit(platform.commands);
+    enqueue(async () => handle(async () => respond(message, admission)));
   });
 
   enqueue(reloadAndPost);

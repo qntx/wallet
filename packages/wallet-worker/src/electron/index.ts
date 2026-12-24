@@ -20,6 +20,14 @@ export type { ExportTarget } from "../export.ts";
 let sequence = 0;
 const spawns = new WeakMap<Wallet, () => number | undefined>();
 
+/** Cancel queued and pending command consent when the active account changes. */
+export function cancelPendingConfirmation(wallet: Wallet): void {
+  const id = spawns.get(wallet)?.();
+  if (id !== undefined) {
+    window.postMessage({ t: "qntx-wallet:cancel", id }, "*");
+  }
+}
+
 /** Ask the native owner to reveal one secret or prove a receive backup in the isolated display. */
 export async function requestExport(
   wallet: Wallet,

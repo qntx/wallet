@@ -498,6 +498,85 @@ describe("electron kernel vault", () => {
     return wallet;
   }
 
+  it("enforces the installed policy before effects on every port", async () => {
+    const dir = tempDir();
+    const wallet = await openWallet(dir);
+    await wallet.wallets.importMnemonic({
+      mnemonic: M1,
+      factor: { kind: "password", password: PASSWORD },
+    });
+    await wallet.destroy();
+    const vault = join(dir, "vault.cbor");
+    const before = readFileSync(vault);
+    const methods = { status: "allow", "vault.reset": "confirm", "wallet.exportMnemonic": "allow" };
+    const reset = () => encodeFrame({ v: 3, id: 7, method: "vault.reset", params: null });
+    const attempt = async (result: string, expected: Record<string, unknown>): Promise<void> => {
+      const h = kernelHarness();
+      const control = privatePort();
+      h.deliverInit(
+        {
+          t: "init",
+          dir,
+          idleMinutes: 15,
+          isolatedExports: true,
+          commands: { locale: "en", methods },
+        },
+        [h.port, control.port],
+      );
+      h.inbound(encodeFrame({ v: 3, id: 1, method: "keys.list", params: null }));
+      h.inbound(
+        encodeFrame({
+          v: 3,
+          id: 2,
+          method: "wallet.exportMnemonic",
+          params: {
+            walletId: "1234567890abcdef",
+            verify: { kind: "password", password: new Uint8Array([1]) },
+          },
+        }),
+      );
+      h.inbound(encodeFrame({ v: 3, id: 3, method: "status", params: null }));
+      h.inbound(reset());
+      const request = await control.next;
+      expect(request).toStrictEqual({
+        id: 1,
+        scope: 0,
+        prompt: {
+          method: "vault.reset",
+          title: "Reset wallet",
+          detail: expect.stringContaining("erase"),
+        },
+      });
+      h.inbound(encodeFrame({ v: 3, id: 1, scope: 0, result: "approved" }));
+      h.inbound(reset());
+      expect(readFileSync(vault)).toStrictEqual(before);
+      control.send({ id: 1, scope: 0, result });
+      control.send({ id: 1, scope: 0, result: "approved" });
+      await h.sent((m) => m["id"] === 7, 2);
+      const replies = h.posted().map((frame) => decodeFrame(frame));
+      for (const id of [1, 2]) {
+        expect(replies).toContainEqual({ v: 3, id, err: { code: "unsupported" } });
+      }
+      expect(replies).toContainEqual(expect.objectContaining({ id: 3, ok: expect.anything() }));
+      expect(replies).toContainEqual({ v: 3, id: 7, err: { code: "conflict" } });
+      expect(replies).toContainEqual({
+        v: 3,
+        id: 7,
+        ...expected,
+      });
+      expect(replies).toContainEqual({ v: 3, event: "ceremony", active: true });
+      expect(replies).toContainEqual({ v: 3, event: "ceremony", active: false });
+      expect(control.messages).toHaveLength(1);
+    };
+    await attempt("cancelled", { err: { code: "cancelled" } });
+    await attempt("invalid", { err: { code: "unavailable" } });
+    expect(readFileSync(vault)).toStrictEqual(before);
+    await attempt("approved", { ok: null });
+    const fresh = await openWallet(dir);
+    expect(fresh.getSnapshot().vault.status).toBe("uninitialized");
+    await fresh.destroy();
+  });
+
   it("keeps private work off the renderer port and expires it with the session", async () => {
     const h = kernelHarness();
     const wallet = await openWallet(tempDir(), h);

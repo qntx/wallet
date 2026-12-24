@@ -23,6 +23,7 @@ import type {
   SessionSchemeId,
 } from "@qntx/wallet/protocol";
 
+import { promptText } from "../../commands/context.ts";
 import type { Handler, KernelContext, VaultHooks } from "../../commands/context.ts";
 import { withWalletSeed } from "../../commands/vault.ts";
 import type { PublicMaterial } from "../../derive/material.ts";
@@ -474,7 +475,7 @@ export const prepareApproval = async (
   };
 };
 
-const chainSign: Handler<"chain.sign"> = async (ctx, params, session) => {
+const chainSign: Handler<"chain.sign"> = async (ctx, params, session, consent) => {
   const { dek } = ctx.session.require(session);
   const { request, verify } = params;
   const openKeys =
@@ -488,6 +489,14 @@ const chainSign: Handler<"chain.sign"> = async (ctx, params, session) => {
   const prepared = await openKeys(async (keys) =>
     prepareApproval(ctx, request, keys.material, dek, false),
   );
+  if (consent !== undefined) {
+    await consent.ask({
+      method: "chain.sign",
+      network: request.network,
+      ...(request.account.kind === "imported" ? {} : { walletId: request.account.walletId }),
+      ...promptText(chainPrompt(promptLocale(consent.locale), prepared.prompt)),
+    });
+  }
   await verifyFactor(
     ctx,
     verify,
@@ -496,6 +505,7 @@ const chainSign: Handler<"chain.sign"> = async (ctx, params, session) => {
       prepared.shown?.prompt ??
       chainPrompt(promptLocale(ctx.platform.keystore?.locale ?? "en"), prepared.prompt),
   );
+  consent?.check();
   // The session may have ended while the prompt was up; the fiat24 window re-checks too, as the
   // old sign pass did.
   ctx.session.require(session);

@@ -6,7 +6,7 @@ import type { FactorInfo } from "@qntx/wallet/types";
 import { KernelError } from "../errors.ts";
 import { assertFactorKindAvailable, requireKeystore } from "../platform.ts";
 import type { Pbkdf2 } from "../platform.ts";
-import { corePromptFor } from "../prompts.ts";
+import { corePrompt, corePromptFor, promptLocale } from "../prompts.ts";
 import { wipe } from "../secret/secret.ts";
 import type { Secret } from "../secret/secret.ts";
 import { withSeed } from "../seed/seed.ts";
@@ -25,7 +25,8 @@ import {
   unlock,
   verifyFactor,
 } from "../vault/vault.ts";
-import type { KernelContext } from "./context.ts";
+import { promptText } from "./context.ts";
+import type { Consent, KernelContext } from "./context.ts";
 import { passphraseText } from "./passphrase.ts";
 
 /**
@@ -146,9 +147,16 @@ export async function openSession(ctx: KernelContext, dek: Secret, keyId: string
 export async function resetVault(
   ctx: KernelContext,
   requestSession: string | undefined,
+  consent?: Consent,
 ): Promise<NullValue> {
   if (ctx.session.unlocked && ctx.health === "ok") {
     ctx.session.require(requestSession);
+  }
+  if (consent !== undefined) {
+    await consent.ask({
+      method: "vault.reset",
+      ...promptText(corePrompt(promptLocale(consent.locale), "reset")),
+    });
   }
   const { keystore } = ctx.platform;
   if (keystore !== undefined) {
@@ -296,7 +304,16 @@ export async function setAppLock(
   ctx: KernelContext,
   params: { enabled: boolean; verify: VerifyFactor },
   requestSession: string | undefined,
+  consent?: Consent,
 ): Promise<NullValue> {
+  if (consent !== undefined) {
+    ctx.session.require(requestSession);
+    await consent.ask({
+      method: "vault.setAppLock",
+      enabled: params.enabled,
+      ...promptText(corePrompt(promptLocale(consent.locale), "app-lock")),
+    });
+  }
   const keystore = requireKeystore(ctx.platform);
   const { dek } = ctx.session.require(requestSession);
   const locked = !ctx.image.factors.some((f) => f.kind === "device");
@@ -356,20 +373,22 @@ export async function setBlindSigning(
   ctx: KernelContext,
   params: { enabled: boolean; verify: VerifyFactor },
   requestSession: string | undefined,
+  consent?: Consent,
 ): Promise<NullValue> {
   const { dek } = ctx.session.require(requestSession);
+  const kind = params.enabled ? "enable-blind-signing" : "disable-blind-signing";
+  if (consent !== undefined) {
+    await consent.ask({
+      method: "vault.setBlindSigning",
+      enabled: params.enabled,
+      ...promptText(corePrompt(promptLocale(consent.locale), kind)),
+    });
+  }
   if (params.enabled === (policyRecord(ctx.image, BLIND_SIGNING) !== undefined)) {
     return null;
   }
-  await verifyFactor(
-    ctx,
-    params.verify,
-    dek,
-    corePromptFor(
-      ctx.platform.keystore,
-      params.enabled ? "enable-blind-signing" : "disable-blind-signing",
-    ),
-  );
+  await verifyFactor(ctx, params.verify, dek, corePromptFor(ctx.platform.keystore, kind));
+  consent?.check();
   const session = ctx.session.require(requestSession);
   await ctx.commit([
     params.enabled

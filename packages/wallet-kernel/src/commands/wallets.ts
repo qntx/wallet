@@ -15,7 +15,7 @@ import { walletIdOf } from "../derive/wallet-id.ts";
 import { KernelError } from "../errors.ts";
 import { assertInitialFactor, requirePasskey } from "../platform.ts";
 import type { KernelPlatform, PasskeyResult } from "../platform.ts";
-import { corePromptFor } from "../prompts.ts";
+import { corePrompt, corePromptFor, promptLocale } from "../prompts.ts";
 import { decodeUtf8Secret, Secret, wipe } from "../secret/secret.ts";
 import { randomEntropy } from "../seed/entropy.ts";
 import { entropyFromMnemonic, mnemonicBytes, splitMnemonic } from "../seed/mnemonic.ts";
@@ -39,7 +39,8 @@ import {
   verifyFactor,
   walletInfo,
 } from "../vault/vault.ts";
-import type { KernelContext } from "./context.ts";
+import { promptText } from "./context.ts";
+import type { Consent, KernelContext } from "./context.ts";
 import { normalizePassphrase, passphraseText } from "./passphrase.ts";
 import { openSession } from "./vault.ts";
 
@@ -622,14 +623,23 @@ export async function deleteWallet(
   ctx: KernelContext,
   params: { verify: Factor; walletId: string },
   requestSession: string | undefined,
+  consent?: Consent,
 ): Promise<NullValue> {
   const { dek } = ctx.session.require(requestSession);
+  if (consent !== undefined) {
+    await consent.ask({
+      method: "wallet.delete",
+      walletId: params.walletId,
+      ...promptText(corePrompt(promptLocale(consent.locale), "delete-wallet")),
+    });
+  }
   await verifyFactor(
     ctx,
     params.verify,
     dek,
     corePromptFor(ctx.platform.keystore, "delete-wallet"),
   );
+  consent?.check();
   const record = findWalletRecord(ctx.image, params.walletId);
   if (record === undefined) {
     throw new KernelError("not-found", "record not found");
