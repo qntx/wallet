@@ -17,6 +17,8 @@ export type {
   Port,
   PrivateExport,
   Random,
+  ReceiveQuizAnswers,
+  ReceiveQuizChallenge,
   VaultAnchor,
 } from "./platform.ts";
 export { createMemoryAnchor } from "./vault/anchor.ts";

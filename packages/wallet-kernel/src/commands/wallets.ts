@@ -267,7 +267,10 @@ export function ensureNewWallet(ctx: KernelContext, walletId: string): void {
 }
 
 /** Three distinct quiz positions via rejection sampling on whole bytes. */
-function quizPositions(random: KernelPlatform["random"], count: number): [number, number, number] {
+export function quizPositions(
+  random: KernelPlatform["random"],
+  count: number,
+): [number, number, number] {
   const limit = 256 - (256 % count);
   const picked = new Set<number>();
   while (picked.size < 3) {

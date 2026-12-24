@@ -3,6 +3,7 @@ import type { Factor } from "@qntx/wallet/protocol";
 import { KernelError } from "../errors.ts";
 import { corePromptFor } from "../prompts.ts";
 import { wipe } from "../secret/secret.ts";
+import type { Secret } from "../secret/secret.ts";
 import { mnemonicBytes } from "../seed/mnemonic.ts";
 import { encodeHeader, parseEntropyHeader } from "../vault/headers.ts";
 import {
@@ -16,15 +17,18 @@ import {
 import type { KernelContext } from "./context.ts";
 import { walletSecretPlaintext } from "./wallets.ts";
 
-/**
- * One-shot export: the mnemonic as UTF-8 bytes, plus the NFKD passphrase bytes when the wallet has
- * one (the host wraps both in wipeable buffers).
- */
-export async function exportMnemonic(
+type OpenedMnemonic = {
+  readonly dek: Secret;
+  readonly entropy: Uint8Array;
+  readonly passphrase: Uint8Array | undefined;
+  readonly header: ReturnType<typeof parseEntropyHeader>;
+};
+
+async function openVerifiedMnemonic(
   ctx: KernelContext,
   params: { verify: Factor; walletId: string },
   requestSession: string | undefined,
-): Promise<{ mnemonic: Uint8Array; passphrase?: Uint8Array }> {
+): Promise<OpenedMnemonic> {
   const { dek } = ctx.session.require(requestSession);
   // Only the SLIP-39 refusal precedes verification — the user must not be prompted for a ceremony
   // that cannot succeed; the not-found/external-custody ordering keeps verifying first.
@@ -43,35 +47,74 @@ export async function exportMnemonic(
   const record = findSeedWallet(ctx.image, params.walletId);
   const header = parseEntropyHeader(record.header);
   const { entropy, passphrase } = openWalletSecret(dek, record);
+  return { dek, entropy, passphrase, header };
+}
+
+function mnemonicResult(
+  entropy: Uint8Array,
+  passphrase: Uint8Array | undefined,
+): { mnemonic: Uint8Array; passphrase?: Uint8Array } {
+  return {
+    mnemonic: mnemonicBytes(entropy),
+    ...(passphrase === undefined ? {} : { passphrase: new Uint8Array(passphrase) }),
+  };
+}
+
+/**
+ * The verified mnemonic without export side effects. The receive quiz uses this: proving the words
+ * is host-scoped evidence, never the vault's backup metadata.
+ */
+export async function readMnemonic(
+  ctx: KernelContext,
+  params: { verify: Factor; walletId: string },
+  requestSession: string | undefined,
+): Promise<{ mnemonic: Uint8Array; passphrase?: Uint8Array }> {
+  const opened = await openVerifiedMnemonic(ctx, params, requestSession);
   try {
-    const exported = mnemonicBytes(entropy);
+    return mnemonicResult(opened.entropy, opened.passphrase);
+  } finally {
+    wipe(opened.entropy);
+    if (opened.passphrase !== undefined) {
+      wipe(opened.passphrase);
+    }
+  }
+}
+
+/**
+ * One-shot export: the mnemonic as UTF-8 bytes, plus the NFKD passphrase bytes when the wallet has
+ * one (the host wraps both in wipeable buffers).
+ */
+export async function exportMnemonic(
+  ctx: KernelContext,
+  params: { verify: Factor; walletId: string },
+  requestSession: string | undefined,
+): Promise<{ mnemonic: Uint8Array; passphrase?: Uint8Array }> {
+  const opened = await openVerifiedMnemonic(ctx, params, requestSession);
+  try {
     // A successful export is the backup: re-seal the record with backup "mnemonic" — the public
     // header enters the AAD, so it must be sealed again. The guarded commit makes a concurrent
     // write conflict rather than silently lose the flag; a second export changes nothing.
-    if (header.backup !== "mnemonic") {
-      const updated = encodeHeader({ ...header, backup: "mnemonic" });
+    if (opened.header.backup !== "mnemonic") {
+      const updated = encodeHeader({ ...opened.header, backup: "mnemonic" });
       await ctx.commit([
         {
           op: "put-record",
           record: sealRecord(
             ctx.platform,
-            dek,
+            opened.dek,
             "entropy",
             params.walletId,
             updated,
-            walletSecretPlaintext(entropy, passphrase),
+            walletSecretPlaintext(opened.entropy, opened.passphrase),
           ),
         },
       ]);
     }
-    return {
-      mnemonic: exported,
-      ...(passphrase === undefined ? {} : { passphrase: new Uint8Array(passphrase) }),
-    };
+    return mnemonicResult(opened.entropy, opened.passphrase);
   } finally {
-    wipe(entropy);
-    if (passphrase !== undefined) {
-      wipe(passphrase);
+    wipe(opened.entropy);
+    if (opened.passphrase !== undefined) {
+      wipe(opened.passphrase);
     }
   }
 }
