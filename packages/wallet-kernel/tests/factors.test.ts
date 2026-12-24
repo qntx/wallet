@@ -326,6 +326,22 @@ describe("desktop device factor", () => {
       errCode(await h.call("vault.addFactor", { verify: password(), factor: DEVICE }, session)),
     ).toBe("unsupported");
     expect(
+      errCode(
+        await h.call(
+          "vault.addFactor",
+          {
+            verify: password(),
+            factor: {
+              kind: "passkey",
+              credentialId: new Uint8Array([1]),
+              prf: new Uint8Array(32),
+            },
+          },
+          session,
+        ),
+      ),
+    ).toBe("unsupported");
+    expect(
       errCode(await h.call("vault.removeFactor", { verify: password(), id: passwordId }, session)),
     ).toBe("invalid-input");
     expect(

@@ -109,11 +109,11 @@ export type CommandControl = {
 
 /**
  * The desktop device-factor store: a host-private sealer for the silent device factor's 32-byte
- * wrapping key. `seal` creates no independently named artifact — the ciphertext lives in the
- * factor row — and `open` validates that the ciphertext is an envelope for `id` before returning
- * the key. The host rejects with KernelError codes `unsupported` (no real OS secret store),
- * `unavailable` (transient OS or IPC failure) or `factor-invalidated` (a ciphertext that is not a
- * valid envelope for this factor). Present only on desktop hosts; never together with `keystore`.
+ * wrapping key. `seal` creates no independently named artifact — the ciphertext lives in the factor
+ * row — and `open` validates that the ciphertext is an envelope for `id` before returning the key.
+ * The host rejects with KernelError codes `unsupported` (no real OS secret store), `unavailable`
+ * (transient OS or IPC failure) or `factor-invalidated` (a ciphertext that is not a valid envelope
+ * for this factor). Present only on desktop hosts; never together with `keystore`.
  */
 export type DeviceFactorStore = {
   readonly seal: (id: string, key: Uint8Array) => Promise<Uint8Array>;
@@ -400,8 +400,8 @@ export function serializeCeremonies(
  * Factor-kind gate by platform: a keystore host (RN) takes only `device`/`hardware` vault factors —
  * a password there would let a compromised main runtime satisfy per-operation verification without
  * the system prompt. A desktop host takes `password`/`passkey` and, when it has a device store, the
- * silent `device` factor; other software hosts take only `password`/`passkey`. Backup factors are
- * exempt.
+ * silent `device` factor but never passkeys; other software hosts take `password`/`passkey`. Backup
+ * factors are exempt.
  */
 export function assertFactorKindAvailable(
   platform: KernelPlatform,
@@ -412,7 +412,9 @@ export function assertFactorKindAvailable(
       ? platform.keystore !== undefined
       : kind === "device"
         ? platform.keystore !== undefined || platform.device !== undefined
-        : platform.keystore === undefined;
+        : kind === "passkey"
+          ? platform.keystore === undefined && platform.device === undefined
+          : platform.keystore === undefined;
   if (!available) {
     throw new KernelError("unsupported", "this factor kind is not available here");
   }

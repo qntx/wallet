@@ -324,6 +324,8 @@ export type WalletSnapshot = {
   readonly appLock: boolean;
   /** Whether any presence-proving factor exists on this vault. */
   readonly verification: "available" | "unavailable";
+  /** Main-process OS secret store capability on Electron; false on every other host. */
+  readonly deviceFactorAvailable: boolean;
   readonly factors: ReadonlyArray<FactorInfo>;
   readonly wallets: ReadonlyArray<WalletInfo>;
   readonly nostr: { readonly keys: ReadonlyArray<NostrKeyInfo> };

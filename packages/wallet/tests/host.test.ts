@@ -962,6 +962,40 @@ describe("snapshot", () => {
     expect(wallet.getSnapshot()).not.toBe(first);
     expect(wallet.getSnapshot().vault.status).toBe("locked");
   });
+
+  it("carries the host device-factor capability into snapshot equality", async () => {
+    const kernel = new FakeKernel({ ...unlockedStatus(), vault: { status: "locked" } });
+    let available = false;
+    const wallet = await connectKernel({
+      verifyEvent,
+      spawn: () => {
+        const port = new ScriptedPort(kernel);
+        kernel.attach(port);
+        return port;
+      },
+      factors: "desktop",
+      passkey: PASSKEY,
+      ceremony: undefined,
+      setTimer: realtime,
+      deviceFactorAvailable: () => available,
+    });
+    const first = wallet.getSnapshot();
+    expect(first.deviceFactorAvailable).toBe(false);
+    let calls = 0;
+    wallet.subscribe(() => {
+      calls++;
+    });
+
+    available = true;
+    kernel.pushStatus(); // identical wire status; only the host capability changed
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve);
+    });
+    expect(calls).toBe(1);
+    expect(wallet.getSnapshot()).not.toBe(first);
+    expect(wallet.getSnapshot().deviceFactorAvailable).toBe(true);
+    wallet.destroy();
+  });
 });
 
 describe("nostr module factory", () => {

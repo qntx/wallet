@@ -192,6 +192,7 @@ function boot(store: ReturnType<typeof createMemoryStore>): Kernel {
   const platform: KernelPlatform = {
     random,
     keystore: undefined,
+    device: undefined,
     passkey: undefined,
     card: undefined,
     secureInput: undefined,

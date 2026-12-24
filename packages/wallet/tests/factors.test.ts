@@ -9,6 +9,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   defaultUnlockFactor,
   resolveBackupFactor,
+  resolveBackupUnlockFactor,
   resolveFactor,
   resolveInitialFactor,
   resolveVerifyFactor,
@@ -149,6 +150,66 @@ describe("software host", () => {
     const factor = await resolveFactor(software, { kind: "password", password: "pässword!" }, wire);
     expect(factor.kind).toBe("password");
     expect(wire.transfer).toHaveLength(1);
+  });
+});
+
+describe("desktop host", () => {
+  const desktop = source("desktop");
+
+  it("requires an explicit unlock factor and resolves device without material", async () => {
+    expect(() => defaultUnlockFactor(desktop)).toThrow(WalletError);
+    try {
+      defaultUnlockFactor(desktop);
+    } catch (error) {
+      expect(error instanceof WalletError && error.code).toBe("invalid-input");
+    }
+    const wire = new SecretWire();
+    await expect(resolveFactor(desktop, { kind: "device" }, wire)).resolves.toStrictEqual({
+      kind: "device",
+    });
+    expect(wire.transfer).toStrictEqual([]);
+  });
+
+  it("accepts only password material besides device and refuses passkeys before a ceremony", async () => {
+    const wire = new SecretWire();
+    const factor = await resolveFactor(
+      desktop,
+      { kind: "password", password: "correct horse battery staple" },
+      wire,
+    );
+    expect(factor.kind).toBe("password");
+    expect(wire.transfer).toHaveLength(1);
+    await expect(code(resolveFactor(desktop, { kind: "passkey" }, new SecretWire()))).resolves.toBe(
+      "unsupported",
+    );
+    await expect(
+      code(resolveFactor(desktop, { kind: "hardware" } as never, new SecretWire())),
+    ).resolves.toBe("unsupported");
+    await expect(
+      code(resolveBackupFactor(desktop, { kind: "passkey" }, new SecretWire())),
+    ).resolves.toBe("unsupported");
+    await expect(
+      code(resolveBackupUnlockFactor(desktop, { kind: "passkey" }, new SecretWire())),
+    ).resolves.toBe("unsupported");
+  });
+
+  it("establishes password-only and rejects device verification", async () => {
+    const wire = new SecretWire();
+    const factor = await resolveInitialFactor(
+      desktop,
+      { kind: "password", password: "correct horse battery staple" },
+      wire,
+    );
+    expect(factor.kind).toBe("password");
+    await expect(code(resolveInitialFactor(desktop, undefined, new SecretWire()))).resolves.toBe(
+      "invalid-input",
+    );
+    await expect(
+      code(resolveInitialFactor(desktop, { kind: "passkey", name: "me" }, new SecretWire())),
+    ).resolves.toBe("unsupported");
+    await expect(
+      code(resolveVerifyFactor(desktop, { kind: "device" } as never, new SecretWire())),
+    ).resolves.toBe("invalid-input");
   });
 });
 
