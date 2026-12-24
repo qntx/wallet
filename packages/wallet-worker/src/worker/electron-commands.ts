@@ -12,7 +12,9 @@ export function commandControl(port: MessagePortLike, rules: CommandRules): Comm
   let scope = 0;
   let epoch = 0;
   let closed = false;
-  let pending: { id: number; finish: (result: CommandResult) => void } | undefined;
+  let pending:
+    | { id: number; kind: "purpose" | "confirmation"; finish: (result: CommandResult) => void }
+    | undefined;
   const close = (): void => {
     closed = true;
     pending?.finish("unavailable");
@@ -54,7 +56,7 @@ export function commandControl(port: MessagePortLike, rules: CommandRules): Comm
     cancel,
     capture() {
       const admitted = epoch;
-      const overlap = pending !== undefined;
+      const overlap = pending?.kind === "confirmation";
       return () => {
         if (overlap) {
           throw new KernelError("conflict", "confirmation pending");
@@ -73,6 +75,7 @@ export function commandControl(port: MessagePortLike, rules: CommandRules): Comm
         const timer = setTimeout(cancel, 60_000);
         pending = {
           id,
+          kind: "purpose" in prompt ? "purpose" : "confirmation",
           finish(result) {
             clearTimeout(timer);
             pending = undefined;

@@ -487,6 +487,10 @@ describe("electron kernel vault", () => {
         : { t: "init", dir, idleMinutes: 15, isolatedExports: true },
       [h.port],
     );
+    return connect(h, ceremony);
+  }
+
+  async function connect(h: Harness, ceremony?: PasskeyCeremony) {
     const wallet = await connectKernel({
       factors: "software",
       spawn: () => spawnFrameHost(h.hostPipe),
@@ -502,6 +506,47 @@ describe("electron kernel vault", () => {
     });
     return wallet;
   }
+
+  it("authorizes each concurrent data key read without a confirmation conflict", async () => {
+    const h = kernelHarness();
+    const control = privatePort();
+    const again = privatePort();
+    const deliveries = [control.port.postMessage, again.port.postMessage];
+    const port: MessagePortLike = {
+      ...control.port,
+      postMessage: (message) => must(deliveries.shift(), "purpose decision")(message),
+    };
+    const methods = { status: "allow", "wallet.importMnemonic": "allow", "dataKeys.get": "allow" };
+    h.deliverInit(
+      { t: "init", dir: tempDir(), idleMinutes: 15, commands: { locale: "en", methods } },
+      [h.port, port],
+    );
+    const wallet = await connect(h);
+    await wallet.wallets.importMnemonic({
+      mnemonic: M1,
+      factor: { kind: "password", password: PASSWORD },
+    });
+    const first = wallet.dataKeys.get("allowed");
+    await expect(control.next).resolves.toStrictEqual({
+      id: 1,
+      scope: 0,
+      prompt: { purpose: "allowed" },
+    });
+    const second = wallet.dataKeys.get("allowed");
+    await Promise.resolve();
+    control.send({ id: 1, scope: 0, result: "approved" });
+    await expect(Promise.race([again.next, second])).resolves.toStrictEqual({
+      id: 2,
+      scope: 0,
+      prompt: { purpose: "allowed" },
+    });
+    control.send({ id: 2, scope: 0, result: "approved" });
+    const [a, b] = await Promise.all([first, second]);
+    expect(a.every((byte, index) => byte === b[index])).toBe(true);
+    a.fill(0);
+    b.fill(0);
+    await wallet.destroy();
+  });
 
   it("enforces the installed policy before effects on every port", async () => {
     const dir = tempDir();
