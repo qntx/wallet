@@ -9,7 +9,7 @@ const root = new URL("page", import.meta.url).pathname;
 const distDir = new URL("../../dist", import.meta.url).pathname;
 
 // spark.wasm may be absent from dist/ after a cached (output-restoring) build — restore it from
-// @qntx/spark-wasm before serving, the same package copy-spark-wasm.ts reads.
+// @qntx/spark-wasm before serving, the same package copy-assets.ts reads.
 export function ensureSparkWasm(): void {
   const out = join(distDir, "spark.wasm");
   if (!existsSync(out)) {

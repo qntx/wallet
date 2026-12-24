@@ -12,7 +12,7 @@
     "src/browser/index.ts",
     "src/node/index.ts",
     "src/electron/index.ts",
-    "src/electron/preload.ts",
+    "src/electron/app-preload.ts",
     "src/electron/main.ts"
   ],
   "exclude": []

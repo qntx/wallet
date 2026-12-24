@@ -60,7 +60,7 @@
     "access": "public"
   },
   "scripts": {
-    "build": "vp run @qntx/wallet#build && vp pack && bun build --target node --splitting --outdir dist --entry-naming \"kernel.[name].js\" src/worker/node.ts && bun build --target browser --splitting --outdir dist --entry-naming \"kernel.[name].js\" src/worker/worker.ts && bun build --target node --splitting --outdir dist --entry-naming \"kernel.[name].js\" src/worker/electron.ts && bun scripts/copy-spark-wasm.ts && bun scripts/kernel-manifest.ts",
+    "build": "vp run @qntx/wallet#build && vp pack && bun build --target node --splitting --outdir dist --entry-naming \"kernel.[name].js\" src/worker/node.ts && bun build --target browser --splitting --outdir dist --entry-naming \"kernel.[name].js\" src/worker/worker.ts && bun build --target node --splitting --outdir dist --entry-naming \"kernel.[name].js\" src/worker/electron.ts && bun build --target node --format cjs --external electron --outfile dist/electron/reveal.cjs src/electron/display-preload.ts && bun scripts/copy-assets.ts && bun scripts/kernel-manifest.ts",
     "test": "vp test --project node",
     "test:web": "vp test --project web",
     "coverage": "vp test --coverage",

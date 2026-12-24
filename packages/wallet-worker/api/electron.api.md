@@ -4,11 +4,24 @@
 
 ```ts
 
+import { NostrKeyRef } from '@qntx/wallet';
 import { Wallet } from '@qntx/wallet';
 import { WalletOptions } from '@qntx/wallet';
 
 // @public (undocumented)
 export function createElectronWallet(options: WalletOptions): Promise<Wallet>;
+
+// @public
+export type ExportTarget = {
+    readonly kind: "phrase";
+    readonly walletId: string;
+} | {
+    readonly kind: "key";
+    readonly ref: NostrKeyRef;
+};
+
+// @public
+export function requestExport(wallet: Wallet, target: ExportTarget, signal: AbortSignal): Promise<"shown">;
 
 // (No @packageDocumentation comment for this package)
 

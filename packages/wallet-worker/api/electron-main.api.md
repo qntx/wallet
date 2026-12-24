@@ -15,6 +15,7 @@ export type WalletHost = {
 
 // @public (undocumented)
 export type WalletHostOptions = {
+    readonly isolatedExports?: boolean;
     readonly origin: string;
 };
 

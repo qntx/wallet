@@ -15,6 +15,7 @@ export type {
   KernelPolicy,
   Pbkdf2,
   Port,
+  PrivateExport,
   Random,
   VaultAnchor,
 } from "./platform.ts";

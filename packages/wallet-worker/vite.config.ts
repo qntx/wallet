@@ -7,7 +7,7 @@ const config: UserConfig = defineConfig({
     entry: {
       browser: "src/browser/index.ts",
       electron: "src/electron/index.ts",
-      "electron/preload": "src/electron/preload.ts",
+      "electron/preload": "src/electron/app-preload.ts",
       "electron/main": "src/electron/main.ts",
       node: "src/node/index.ts",
     },

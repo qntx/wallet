@@ -12,27 +12,11 @@ import { createFileStore, createKernelPort, startKernel } from "@qntx/wallet-ker
 import type { KernelPlatform, Port } from "@qntx/wallet-kernel";
 
 import { MAX_SESSION_MS, idleMsOf, isElectronKernelInit } from "../shared.ts";
+import { listenExports } from "./electron-export.ts";
+import type { ParentPortLike } from "./electron-export.ts";
 import { fileAnchor, fileOf } from "./files.ts";
 import { basePlatform } from "./platform.ts";
 import { loadSparkBackend } from "./spark.ts";
-
-/**
- * Structural slice of Electron's utility `process.parentPort` and `MessagePortMain` — no electron
- * import.
- */
-export type ParentPortLike = {
-  readonly once: (
-    event: "message",
-    listener: (event: { data: unknown; ports: ReadonlyArray<MessagePortLike> }) => void,
-  ) => void;
-};
-export type MessagePortLike = {
-  // Never a transfer list: MessagePortMain transfers ports only, and a transferred ArrayBuffer
-  // arrives null — the synchronous structured-clone copy keeps wipe-after-post correct (S1).
-  readonly postMessage: (message: unknown) => void;
-  readonly on: (event: "message", listener: (event: { data: unknown }) => void) => void;
-  readonly start: () => void;
-};
 
 /**
  * Requests the kernel may hold unanswered before the utility exits — the same cap as the native
@@ -72,7 +56,6 @@ export function startElectronKernel(
         idle: { ms: idleMsOf(init.idleMinutes), activity: "presence" },
         maxSessionMs: MAX_SESSION_MS,
         maxScryptLogN: 18,
-        isolatedExports: init.isolatedExports === true,
       },
       backends: {
         nostr: nobleBackend,
@@ -97,6 +80,7 @@ export function startElectronKernel(
 
     let unanswered = 0;
     const port: Port = {
+      ...(init.isolatedExports ? { listenExports: listenExports.bind(undefined, parent) } : {}),
       post: (message, transfer) => {
         kernelPort.post(message, transfer);
         // Only a response the transport accepted releases its request's slot — a refused one

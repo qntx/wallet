@@ -350,3 +350,150 @@ describe("createBroker — release and killAll", () => {
     expect(exitsOf(w)).toStrictEqual([]);
   });
 });
+
+it("binds one isolated reveal to its live owner and deadline", async () => {
+  expect.hasAssertions();
+  for (const phase of ["checking", "confirming", "verifying", "showing"]) {
+    for (const stop of [
+      "abort",
+      "close",
+      "lock",
+      "release",
+      "quit",
+      "restart",
+      "crash",
+      "expiry",
+    ]) {
+      // oxlint-disable-next-line no-await-in-loop -- each generated trace owns a fresh broker
+      await exportTrace(phase, stop);
+    }
+  }
+});
+
+async function exportTrace(phase: string, stop: string): Promise<void> {
+  let answer = (_accepted: boolean): void => {};
+  const consent = new Promise<boolean>((resolve) => {
+    answer = resolve;
+  });
+  let prompts = 0;
+  let windows = 0;
+  let visible = false;
+  let closed = false;
+  let ready: (message: unknown) => void = () => {};
+  let shown = () => {};
+  let dismiss = () => {};
+  let cancel = () => {};
+  let deadline = () => {};
+  let signal: AbortSignal | undefined;
+  const w = world({
+    setTimer(ms, fire) {
+      if (ms === 60_000) {
+        deadline = fire;
+      }
+      return () => {
+        if (deadline === fire) {
+          deadline = () => {};
+        }
+      };
+    },
+    exports: {
+      async confirm(_owner, _kind, label, abort) {
+        expect(label).toBe(target.walletId);
+        prompts++;
+        signal = abort;
+        return consent;
+      },
+      connect(_kernel, _target, notify) {
+        ready = notify;
+        return {
+          close: () => {
+            closed = true;
+            visible = false;
+          },
+          async open(reveal, close) {
+            await Promise.resolve();
+            windows++;
+            visible = true;
+            shown = reveal;
+            dismiss = close;
+          },
+        };
+      },
+    },
+  });
+  const owner = w.contents(1);
+  const frame = w.frame();
+  const target = { kind: "phrase", walletId: "1234567890abcdef" };
+  w.broker.onPort(owner, frame, REQUEST, [fakePort()]);
+  expect(w.kernels[0]?.messages()[0]?.message).toMatchObject({ isolatedExports: true });
+  const replies: unknown[] = [];
+  const request = (sender = owner, source = frame, id = 1): void => {
+    w.broker.onExport(
+      sender,
+      source,
+      { id, target },
+      {
+        postMessage: (result) => replies.push(result),
+        listen: (cb) => {
+          cancel = cb;
+        },
+        close() {},
+      },
+    );
+  };
+  request(w.contents(2));
+  request(owner, w.frame("app://other"));
+  request(owner, w.frame(ORIGIN, "other"));
+  request(owner, frame, 2);
+  expect(replies.splice(0)).toStrictEqual(Array.from({ length: 4 }, () => "unavailable"));
+  request();
+  const abort = cancel;
+  request();
+  expect(replies.splice(0)).toStrictEqual(["conflict"]);
+  if (phase !== "checking") {
+    ready({ label: target.walletId });
+  }
+  if (phase === "verifying" || phase === "showing") {
+    answer(true);
+    await new Promise<void>((resolve) => {
+      setImmediate(resolve);
+    });
+  }
+  if (phase === "showing") {
+    shown();
+  }
+  const timeout = deadline;
+  if (stop === "abort") {
+    abort();
+  } else if (stop === "close" && visible) {
+    dismiss();
+  } else if (stop === "lock") {
+    w.broker.lockAll();
+  } else if (stop === "release") {
+    w.broker.release(owner);
+  } else if (stop === "quit") {
+    w.broker.killAll();
+  } else if (stop === "restart") {
+    w.broker.onPort(owner, frame, { ...REQUEST, id: 2 }, [fakePort()]);
+  } else if (stop === "crash") {
+    w.kernels[0]?.crash();
+  } else {
+    timeout();
+  }
+  answer(true);
+  ready({ label: target.walletId });
+  await new Promise<void>((resolve) => {
+    setImmediate(resolve);
+  });
+  shown();
+  dismiss();
+  timeout();
+  expect(prompts).toBe(Number(phase !== "checking"));
+  expect(signal?.aborted ?? true).toBe(true);
+  expect(windows).toBe(Number(phase === "verifying" || phase === "showing"));
+  expect(visible).toBe(false);
+  expect(closed).toBe(true);
+  expect(replies).toStrictEqual([
+    phase === "showing" && (stop === "close" || stop === "expiry") ? "shown" : "cancelled",
+  ]);
+}

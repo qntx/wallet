@@ -4,7 +4,7 @@
  */
 import { readFile } from "node:fs/promises";
 
-import type { ParentPortLike } from "./electron-kernel.ts";
+import type { ParentPortLike } from "./electron-export.ts";
 import { startElectronKernel } from "./electron-kernel.ts";
 
 // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- process.parentPort is Electron's utility-process API, absent from @types/node

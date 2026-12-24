@@ -9,8 +9,73 @@ import { WalletError } from "@qntx/wallet";
 import type { Wallet, WalletOptions } from "@qntx/wallet";
 import { connectKernel, spawnFrameHost } from "@qntx/wallet/host";
 import type { MainPort } from "@qntx/wallet/host";
+import { validate, walletErrorCode } from "@qntx/wallet/protocol";
 
 import { bestEffort, subscribePresence } from "../browser/presence.ts";
+import { exportTarget } from "../export.ts";
+import type { ExportTarget } from "../export.ts";
+
+export type { ExportTarget } from "../export.ts";
+
+let sequence = 0;
+const spawns = new WeakMap<Wallet, () => number | undefined>();
+
+/** Ask the native owner to show one secret. Only the isolated display receives the bytes. */
+export async function requestExport(
+  wallet: Wallet,
+  target: ExportTarget,
+  signal: AbortSignal,
+): Promise<"shown"> {
+  const id = spawns.get(wallet)?.();
+  if (id === undefined) {
+    throw new WalletError("unavailable", "no live Electron wallet");
+  }
+  const selected = validate(exportTarget, target);
+  if (selected === undefined) {
+    throw new WalletError("invalid-input", "invalid export target");
+  }
+  if (signal.aborted) {
+    throw new WalletError("cancelled", "export cancelled");
+  }
+  const { port1: port, port2 } = new MessageChannel();
+  return new Promise((resolve, reject) => {
+    const listeners = new AbortController();
+    const finish = (result: unknown): void => {
+      listeners.abort();
+      signal.removeEventListener("abort", abort);
+      globalThis.clearTimeout(timer);
+      port.close();
+      if (result === "shown") {
+        resolve(result);
+      } else {
+        reject(
+          new WalletError(
+            validate(walletErrorCode, result) ?? "unavailable",
+            "isolated export failed",
+          ),
+        );
+      }
+    };
+    const abort = (): void => {
+      port.postMessage("abort");
+      finish("cancelled");
+    };
+    // Bound a missing transport across the four broker deadlines, including target resolution.
+    const timer = globalThis.setTimeout(() => finish("unavailable"), 4 * 60_000);
+    signal.addEventListener("abort", abort, { once: true });
+    const options = { signal: listeners.signal };
+    port.addEventListener("message", (event) => finish(event.data), options);
+    port.addEventListener("messageerror", () => finish("unavailable"), options);
+    port.addEventListener("close", () => finish("unavailable"), options);
+    port.start();
+    try {
+      window.postMessage({ t: "qntx-wallet:export", id, target: selected }, "*", [port2]);
+    } catch {
+      port2.close();
+      finish("unavailable");
+    }
+  });
+}
 
 type ExitMessage = {
   readonly t: "qntx-wallet:exit";
@@ -43,11 +108,12 @@ export async function createElectronWallet(options: WalletOptions): Promise<Wall
     );
   }
 
-  let sequence = 0;
+  let current: number | undefined;
   let refused = false;
 
   const spawn = (): MainPort => {
     const id = ++sequence;
+    current = id;
     const channel = new MessageChannel();
     const port = channel.port1;
 
@@ -73,6 +139,9 @@ export async function createElectronWallet(options: WalletOptions): Promise<Wall
       fire(reason === "background" ? "background" : "crashed");
     };
     const dispose = (): void => {
+      if (id === current) {
+        current = undefined;
+      }
       port.removeEventListener("message", onMessage);
       port.removeEventListener("close", onPortClose);
       window.removeEventListener("message", onWindowMessage);
@@ -137,6 +206,7 @@ export async function createElectronWallet(options: WalletOptions): Promise<Wall
       },
       presence: subscribePresence,
       onDestroy: () => {
+        spawns.delete(wallet);
         globalThis.removeEventListener("pagehide", onPageHide);
       },
     });
@@ -156,5 +226,6 @@ export async function createElectronWallet(options: WalletOptions): Promise<Wall
   };
   globalThis.addEventListener("pagehide", onPageHide);
 
+  spawns.set(wallet, () => current);
   return wallet;
 }

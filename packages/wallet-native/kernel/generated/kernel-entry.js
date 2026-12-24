@@ -80146,7 +80146,7 @@ zoo`.split("\n"));
 		return "unavailable";
 	}
 	function startKernel(host, port, drivers = DRIVERS) {
-		var _captures$;
+		var _captures$, _port$listenExports;
 		const captures = [];
 		for (const each of [0, 1]) captures.push(() => each);
 		if (((_captures$ = captures[0]) === null || _captures$ === void 0 ? void 0 : _captures$.call(captures)) !== 0) throw new Error("kernel requires Hermes compiled with -Xes6-block-scoping");
@@ -80257,7 +80257,13 @@ zoo`.split("\n"));
 			};
 			post(event);
 		};
+		let isolated;
+		const invalidateExport = () => {
+			isolated === null || isolated === void 0 || isolated.request.fail("cancelled");
+			isolated = void 0;
+		};
 		const onLock = (reason) => {
+			invalidateExport();
 			for (const module of ctx.modules) module.lock();
 			if (inRequest) {
 				pendingLock = reason;
@@ -80359,7 +80365,7 @@ zoo`.split("\n"));
 			const handler = HANDLERS[method];
 			return handler(ctx, parsed, requestSession);
 		};
-		const handle = async (raw) => {
+		const handle = async (task) => {
 			const vaultBefore = ctx.session.status;
 			const healthBefore = ctx.health;
 			let response;
@@ -80367,7 +80373,8 @@ zoo`.split("\n"));
 			try {
 				const expired = ctx.session.checkTimeouts();
 				if (expired !== void 0) ctx.session.lock(expired);
-				response = await respond(raw);
+				response = await task();
+				if (isolated !== void 0 && (!ctx.session.unlocked || ctx.session.current().id !== isolated.session)) invalidateExport();
 			} finally {
 				inRequest = false;
 			}
@@ -80392,6 +80399,12 @@ zoo`.split("\n"));
 				reason: lockedReason
 			});
 		};
+		const latchCorruption = (error) => {
+			if (error instanceof KernelError && error.corrupted) {
+				integrityFailure = true;
+				setHealth("corrupted");
+			}
+		};
 		const respond = async (raw) => {
 			let id = 0;
 			try {
@@ -80406,6 +80419,7 @@ zoo`.split("\n"));
 				for (const key of Object.keys(request)) if (key !== "v" && key !== "id" && key !== "method" && key !== "session" && key !== "params") throw new KernelError("integrity", "unexpected request field");
 				if (sessionField !== void 0 && (typeof sessionField !== "string" || sessionField.length > 64)) throw new KernelError("integrity", "malformed session field");
 				if (typeof method !== "string" || !isMethodName(method)) throw new KernelError("integrity", "unknown method");
+				if (port.listenExports !== void 0 && (method === "wallet.exportMnemonic" || method === "nostr.exportKey" || method === "keys.export" || method === "chain.exportAccount")) throw new KernelError("unsupported", "raw exports are disabled");
 				if (!("params" in request)) throw new KernelError("integrity", "missing params");
 				const candidate = request["params"];
 				if (!isProtocolValue(candidate)) throw new KernelError("integrity", "malformed params");
@@ -80427,10 +80441,7 @@ zoo`.split("\n"));
 					ok: result
 				};
 			} catch (error) {
-				if (error instanceof KernelError && error.corrupted) {
-					integrityFailure = true;
-					setHealth("corrupted");
-				}
+				latchCorruption(error);
 				const err = error instanceof KernelError ? _objectSpread2(_objectSpread2({ code: error.code }, error.retryAt === void 0 ? {} : { retryAt: error.retryAt }), error.detail === void 0 ? {} : { detail: error.detail }) : { code: "integrity" };
 				return {
 					v: 3,
@@ -80449,12 +80460,75 @@ zoo`.split("\n"));
 			} catch (_unused3) {}
 			postStatus();
 		};
+		const verifyExport = async (request, target, id, password) => {
+			try {
+				if (!request.active()) return;
+				ctx.session.require(id);
+				if (ctx.health !== "ok") throw new KernelError("unavailable", "vault unavailable");
+				const verify = {
+					kind: "password",
+					password
+				};
+				const result = target.kind === "phrase" ? await HANDLERS["wallet.exportMnemonic"](ctx, {
+					walletId: target.walletId,
+					verify
+				}, id) : await HANDLERS["nostr.exportKey"](ctx, {
+					publicKey: target.publicKey,
+					format: { kind: "nsec" },
+					verify
+				}, id);
+				try {
+					if (request.active()) {
+						ctx.session.require(id);
+						request.show(result);
+					}
+				} finally {
+					if (result instanceof Uint8Array) wipe$1(result);
+					else {
+						wipe$1(result.mnemonic);
+						if (result.passphrase !== void 0) wipe$1(result.passphrase);
+					}
+				}
+			} finally {
+				wipe$1(password);
+			}
+		};
+		let checking = false;
+		(_port$listenExports = port.listenExports) === null || _port$listenExports === void 0 || _port$listenExports.call(port, (request) => {
+			if (checking) {
+				request.fail("conflict");
+				return;
+			}
+			const run = (task) => {
+				enqueue(async () => handle(async () => {
+					try {
+						await task();
+					} catch (error) {
+						latchCorruption(error);
+						request.fail(error instanceof KernelError ? error.code : "integrity");
+					}
+				}));
+			};
+			checking = true;
+			run(() => {
+				checking = false;
+				if (!request.active()) return;
+				const { id } = ctx.session.current();
+				const target = request.prepare(statusPayload(ctx, nostr), (password) => {
+					run(async () => verifyExport(request, target, id, password));
+				});
+				isolated = {
+					request,
+					session: id
+				};
+			});
+		});
 		platform.store.watch(() => {
 			enqueue(reloadAndPost);
 		});
 		port.listen((message) => {
 			if (typeof message === "object" && message !== null && "method" in message && message.method === "card.cancel" && "params" in message && typeof message.params === "object" && message.params !== null && "opId" in message.params && typeof message.params.opId === "string") card.interrupt(message.params.opId);
-			enqueue(async () => handle(message));
+			enqueue(async () => handle(async () => respond(message)));
 		});
 		enqueue(reloadAndPost);
 	}
