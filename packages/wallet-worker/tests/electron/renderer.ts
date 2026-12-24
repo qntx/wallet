@@ -14,6 +14,7 @@ import type { Wallet } from "@qntx/wallet";
 import { createMemoryAnchor, createMemoryStore, startKernel } from "@qntx/wallet-kernel";
 import type { Port } from "@qntx/wallet-kernel";
 import { chains } from "@qntx/wallet/chains";
+import { MAX_IN_FLIGHT } from "@qntx/wallet/host";
 import { nostr } from "@qntx/wallet/nostr";
 import { decodeFrame, encodeFrame } from "@qntx/wallet/protocol";
 import type { ProtocolValue } from "@qntx/wallet/protocol";
@@ -620,15 +621,23 @@ async function caseCommandPolicy(): Promise<void> {
   const role = "command-policy";
   try {
     const wallet = await createElectronWallet(OPTIONS);
-    globalThis.harness.onCommand(({ t }) => {
-      if (t === "switch") {
-        cancelPendingConfirmation(wallet);
-      }
-    });
     await wallet.vault.reset();
     const walletId = await createMnemonicWallet(wallet);
     await signSomething(wallet, walletId);
     const verify = { kind: "password", password: PASSWORD } as const;
+    let queued: Promise<Array<PromiseSettledResult<unknown>>> | undefined;
+    globalThis.harness.onCommand(({ t }) => {
+      if (t === "switch") {
+        // The in-flight signature owns the first slot until main sees cancellation.
+        const fillers = Array.from({ length: MAX_IN_FLIGHT - 1 }, async () => wallet.keys.list());
+        queued = Promise.allSettled([
+          ...fillers,
+          wallet.vault.reset(),
+          wallet.vault.setAppLock(false, verify),
+        ]);
+        queueMicrotask(() => cancelPendingConfirmation(wallet));
+      }
+    });
     const denied = await wallet.dataKeys.get("blocked").catch(code);
     const allowed = await wallet.dataKeys.get("allowed");
     allowed.fill(0);
@@ -655,6 +664,12 @@ async function caseCommandPolicy(): Promise<void> {
         verify,
       });
     const refused = await sign("0xde0b6b3a7640000").catch(code);
+    const drained = await queued;
+    const queueCancelled = drained?.every(
+      (result, index) =>
+        result.status === "rejected" &&
+        code(result.reason) === (index >= MAX_IN_FLIGHT - 1 ? "cancelled" : "unsupported"),
+    );
     const signed = await sign("0x1bc16d674ec80000");
     const account = { walletId, groupIndex: 0, network: "regtest" } as const;
     const address = "bcrt1p6rxklt0fj70uncxvx57cup4z9apavkw0p8y0jzvrf6qydr62l9nqd94jkz";
@@ -686,6 +701,7 @@ async function caseCommandPolicy(): Promise<void> {
       purpose: denied === "unsupported" && allowed.length === 32,
       settings: appLock === "cancelled" && blind === "cancelled",
       deletion: deleted === "cancelled" && reset === "cancelled" && intact,
+      queueCancelled,
       chain: refused === "cancelled" && signed.kind === "evm.transaction",
       spark:
         rejected === "cancelled" &&

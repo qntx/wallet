@@ -120,7 +120,7 @@ export type CommandRules = {
   readonly methods: Readonly<Partial<Record<MethodName, "allow" | "confirm">>>;
 };
 
-const confirmable = new Set<string>([
+export const confirmable: ReadonlySet<string> = new Set<string>([
   "vault.reset",
   "vault.setAppLock",
   "vault.setBlindSigning",

@@ -501,7 +501,10 @@ function commandPolicy(): void {
           throw new Error("missing owner or command text");
         }
         if (prompt.method === "vault.reset") {
-          return ++resets !== 2;
+          if (++resets > 2) {
+            throw new Error("unexpected reset after account change");
+          }
+          return resets === 1;
         }
         if (prompt.method === "wallet.delete") {
           return false;
