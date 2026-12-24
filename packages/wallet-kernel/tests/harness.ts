@@ -13,6 +13,7 @@ import type {
   PasskeyAuthenticator,
   Pbkdf2,
   Port,
+  PrivateExport,
   SecureInput,
   Random,
   VaultAnchor,
@@ -100,6 +101,8 @@ export type Harness = {
    * in-process (no worker) end-to-end test.
    */
   readonly hostPort: MainPort;
+  /** Deliver a private export request when `isolatedExports` is enabled. */
+  readonly privateExport?: (request: PrivateExport) => void;
 };
 
 /**
@@ -191,6 +194,8 @@ export function createHarness(opts?: {
   argon2id?: Argon2id;
   /** Refuse a posted message (the native CBOR boundary throws for an unencodable response). */
   throwOnPost?: (message: ProtocolValue) => boolean;
+  /** Install the private-export listener on the kernel port. */
+  isolatedExports?: boolean;
   /** Device drivers for the signers module (default: the production registry). */
   drivers?: typeof DRIVERS;
 }): Harness {
@@ -210,8 +215,16 @@ export function createHarness(opts?: {
   let handler: ((message: unknown) => void) | undefined;
   let hostListener: ((message: unknown) => void) | undefined;
   let hostExit: ((reason: PortExit) => void) | undefined;
+  let acceptPrivateExport: ((request: PrivateExport) => void) | undefined;
 
   const port: Port = {
+    ...(opts?.isolatedExports === true
+      ? {
+          listenExports: (accept: (request: PrivateExport) => void) => {
+            acceptPrivateExport = accept;
+          },
+        }
+      : {}),
     post: (message) => {
       if (opts?.throwOnPost?.(message) === true) {
         throw new Error("port refused the message");
@@ -314,6 +327,16 @@ export function createHarness(opts?: {
     posted,
     events,
     hostPort,
+    ...(opts?.isolatedExports === true
+      ? {
+          privateExport: (request: PrivateExport) => {
+            if (acceptPrivateExport === undefined) {
+              throw new Error("private export listener unavailable");
+            }
+            acceptPrivateExport(request);
+          },
+        }
+      : {}),
     store: inner,
     anchor: innerAnchor,
     draws,

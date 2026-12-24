@@ -152,14 +152,23 @@ then refuses renderer calls to `wallet.exportMnemonic`, `nostr.exportKey`, `keys
 Import `requestExport` and the `ExportTarget` type from `@qntx/wallet-worker/electron`. With the
 wallet unlocked, call `await requestExport(wallet, { kind: "phrase", walletId }, signal)` or
 `await requestExport(wallet, { kind: "key", ref }, signal)` with a derived `NostrKeyRef`.
-Abort the signal on account or target change and on unmount. The owner sees a native
-confirmation naming the wallet ID or public key. Show opens a sandboxed window that takes
-a fresh password. Consent, password entry and display each expire after 60 seconds.
+A vault mnemonic wallet can also prove a written-down backup with
+`await requestExport(wallet, { kind: "receiveQuiz", walletId }, signal)`. Abort the signal on
+account or target change and on unmount. The owner sees a native confirmation naming the wallet
+ID or public key. Show opens a sandboxed window that takes a fresh password. Consent, password
+entry and display each expire after 60 seconds.
 
-Done, closing the window or expiry after display resolves `"shown"`. Earlier dismissal rejects
-with `WalletError` code `cancelled`. Concurrent requests fail with `conflict`. A wrong password
-consumes a normal verification attempt. Surface the returned error and require a new user
-action. Lock, suspend, navigation and process loss end the request. Nothing resumes on restart.
+Done, closing the window or expiry after a phrase or key display resolves `"shown"`. Earlier
+dismissal rejects with `WalletError` code `cancelled`. A receive quiz first shows the phrase (and
+any passphrase) only in that window, then removes them and asks for three numbered words. It
+resolves `"proven"` only when all three match; it never resolves `"shown"`. Wrong words can be
+retried within the same 60-second display deadline. The renderer receives no mnemonic,
+passphrase, positions or answers, and the quiz does not mark the wallet backup as exported —
+the app owns any durable proof. Concurrent requests fail with `conflict`; a receiveQuiz target
+whose wallet is missing fails `not-found`, and other wallet origins or custody fail
+`unsupported`. A wrong password consumes a normal verification attempt. Surface the returned
+error and require a new user action. Lock, suspend, navigation and process loss end the
+request. Nothing resumes on restart.
 
 ## Security notes
 
@@ -171,7 +180,7 @@ action. Lock, suspend, navigation and process loss end the request. Nothing resu
   traffic does not; on Node every successful request does.
 - `WalletInfo.backup` is `"mnemonic"`, `"passkey"` (a synced passkey — prompt the user to export)
   or `"none"` (a device-bound passkey — survives only on this device). `exportMnemonic` upgrades
-  the record to `"mnemonic"`.
+  the record to `"mnemonic"`; a receive-backup quiz does not.
 - `createSoftwarePasskey(seed, { synced })` — `synced` defaults to `true` and lands in every
   `PrfResult`; pass `{ synced: false }` to exercise the device-bound path.
 - The `rpId` scope is the wallet's trust boundary: any origin that may claim the RP id (its

@@ -567,6 +567,47 @@ async function caseIsolatedExport(): Promise<void> {
   }
 }
 
+async function caseIsolatedReceiveQuiz(): Promise<void> {
+  const [, phraseVector] = nip06.vectors;
+  if (phraseVector === undefined) {
+    throw new Error("missing NIP-06 vector");
+  }
+  const role = "isolated-receive-quiz";
+  try {
+    const wallet = await createElectronWallet(OPTIONS);
+    await wallet.vault.reset();
+    const factor = { kind: "password", password: PASSWORD } as const;
+    const { walletId } = await wallet.wallets.importMnemonic({
+      mnemonic: phraseVector.mnemonic,
+      passphrase: "  two  words  ",
+      factor,
+    });
+    const target = { kind: "receiveQuiz", walletId } as const;
+    const { signal } = new AbortController();
+    const switching = new AbortController();
+    globalThis.harness.onCommand(({ t }) => {
+      if (t === "abort-quiz") {
+        switching.abort();
+      }
+    });
+    const missing = { kind: "receiveQuiz", walletId: "1234567890abcdef" } as const;
+    const results = [
+      await requestExport(wallet, missing, signal).catch(code),
+      await requestExport(wallet, target, signal).catch(code),
+      await requestExport(wallet, target, signal).catch(code),
+      await requestExport(wallet, target, switching.signal).catch(code),
+      await requestExport(wallet, target, signal).catch(code),
+    ];
+    const codes = results.map((result) => (typeof result === "string" ? result : "unexpected"));
+    caseResult(role, codes.join(",") === "not-found,cancelled,cancelled,cancelled,proven", {
+      codes,
+    });
+    await wallet.destroy();
+  } catch (error) {
+    caseResult(role, false, fail(error));
+  }
+}
+
 async function mainRole(): Promise<void> {
   await caseVectors();
   const lifecycle = await caseLifecycle();
@@ -593,6 +634,8 @@ async function main(): Promise<void> {
   try {
     if (role === "isolated-export") {
       await caseIsolatedExport();
+    } else if (role === "isolated-receive-quiz") {
+      await caseIsolatedReceiveQuiz();
     } else {
       await (role === "main" ? mainRole() : auxRefusal(role));
     }

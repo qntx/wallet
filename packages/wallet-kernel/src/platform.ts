@@ -383,14 +383,34 @@ export function requireKeystore(platform: KernelPlatform): Keystore {
   return platform.keystore;
 }
 
+export type ReceiveQuizAnswers = readonly [Uint8Array, Uint8Array, Uint8Array];
+export type ReceiveQuizOutcome = "proven" | "retry" | "closed";
+
+/** The host-side end of one receive quiz; the kernel owns the expected words behind these callbacks. */
+export type ReceiveQuizChallenge = {
+  readonly submit: (answers: ReceiveQuizAnswers) => ReceiveQuizOutcome;
+  readonly dispose: () => void;
+};
+
 /** The trusted host resolves a target on the queue, then submits one password independently. */
 export type PrivateExport = {
   readonly active: () => boolean;
   readonly prepare: (
     status: StatusPayload,
     submit: (password: Uint8Array) => void,
-  ) => { kind: "phrase"; walletId: string } | { kind: "key"; publicKey: string };
+  ) =>
+    | { kind: "phrase"; walletId: string }
+    | { kind: "key"; publicKey: string }
+    | { kind: "receiveQuiz"; walletId: string };
   readonly show: (result: ResultOf<"wallet.exportMnemonic"> | Uint8Array) => void;
+  /** Sends the reveal plus the zero-based positions to the display and wires its answers. */
+  readonly challenge: (
+    result: ResultOf<"wallet.exportMnemonic">,
+    positions: readonly [number, number, number],
+    quiz: ReceiveQuizChallenge,
+  ) => void;
+  /** The one successful quiz outcome; the host ends the private request. */
+  readonly proven: () => void;
   readonly fail: (code: WalletErrorCode) => void;
 };
 

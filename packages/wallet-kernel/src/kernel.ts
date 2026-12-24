@@ -21,6 +21,8 @@ import type { LockReason } from "@qntx/wallet/types";
 
 import type { CommitOptions, Handler, KernelContext } from "./commands/context.ts";
 import { CORE_HANDLERS } from "./commands/index.ts";
+import { createReceiveQuiz } from "./commands/receive-quiz.ts";
+import { readMnemonic } from "./commands/secrets.ts";
 import { KernelError, UnsupportedFormatError } from "./errors.ts";
 import { createCardModule } from "./modules/card/index.ts";
 import { createChainsModule } from "./modules/chains/index.ts";
@@ -317,11 +319,16 @@ export function startKernel(
     post(event);
   };
 
-  let isolated: { request: PrivateExport; session: string } | undefined;
+  let isolated: { request: PrivateExport; session: string; quizWalletId?: string } | undefined;
+  let disposeQuiz: (() => void) | undefined;
   const invalidateExport = (): void => {
+    disposeQuiz?.();
+    disposeQuiz = undefined;
     isolated?.request.fail("cancelled");
     isolated = undefined;
   };
+  const quizWalletLive = (walletId: string): boolean =>
+    ctx.image.records.some((record) => record.kind === "entropy" && record.id === walletId);
 
   const onLock = (reason: LockReason): void => {
     invalidateExport();
@@ -479,7 +486,9 @@ export function startKernel(
       response = await task();
       if (
         isolated !== undefined &&
-        (!ctx.session.unlocked || ctx.session.current().id !== isolated.session)
+        (!ctx.session.unlocked ||
+          ctx.session.current().id !== isolated.session ||
+          (isolated.quizWalletId !== undefined && !quizWalletLive(isolated.quizWalletId)))
       ) {
         invalidateExport();
       }
@@ -681,27 +690,89 @@ export function startKernel(
         throw new KernelError("unavailable", "vault unavailable");
       }
       const verify = { kind: "password", password } as const;
+      if (target.kind === "key") {
+        const key = await HANDLERS["nostr.exportKey"](
+          ctx,
+          { publicKey: target.publicKey, format: { kind: "nsec" }, verify },
+          id,
+        );
+        try {
+          if (request.active()) {
+            ctx.session.require(id);
+            request.show(key);
+          }
+        } finally {
+          wipe(key);
+        }
+        return;
+      }
+
       const result =
         target.kind === "phrase"
           ? await HANDLERS["wallet.exportMnemonic"](ctx, { walletId: target.walletId, verify }, id)
-          : await HANDLERS["nostr.exportKey"](
-              ctx,
-              { publicKey: target.publicKey, format: { kind: "nsec" }, verify },
-              id,
-            );
+          : await readMnemonic(ctx, { walletId: target.walletId, verify }, id);
       try {
-        if (request.active()) {
-          ctx.session.require(id);
+        if (!request.active()) {
+          return;
+        }
+        ctx.session.require(id);
+        if (target.kind === "phrase") {
           request.show(result);
+          return;
+        }
+
+        const quiz = createReceiveQuiz(ctx.platform.random, result.mnemonic);
+        let disposed = false;
+        const dispose = (): void => {
+          if (disposed) {
+            return;
+          }
+          disposed = true;
+          if (disposeQuiz === dispose) {
+            disposeQuiz = undefined;
+          }
+          quiz.dispose();
+        };
+        disposeQuiz = dispose;
+        try {
+          request.challenge(result, quiz.positions, {
+            dispose,
+            submit: (answers) => {
+              if (
+                !request.active() ||
+                !ctx.session.unlocked ||
+                ctx.session.current().id !== id ||
+                !quizWalletLive(target.walletId)
+              ) {
+                wipe(...answers);
+                dispose();
+                if (request.active()) {
+                  request.fail("cancelled");
+                }
+                return "closed";
+              }
+              try {
+                const outcome = quiz.submit(answers);
+                if (outcome === "proven") {
+                  dispose();
+                  request.proven();
+                }
+                return outcome;
+              } catch (error) {
+                dispose();
+                request.fail(error instanceof KernelError ? error.code : "integrity");
+                return "closed";
+              }
+            },
+          });
+        } catch (error) {
+          dispose();
+          throw error;
         }
       } finally {
-        if (result instanceof Uint8Array) {
-          wipe(result);
-        } else {
-          wipe(result.mnemonic);
-          if (result.passphrase !== undefined) {
-            wipe(result.passphrase);
-          }
+        wipe(result.mnemonic);
+        if (result.passphrase !== undefined) {
+          wipe(result.passphrase);
         }
       }
     } finally {
@@ -740,7 +811,11 @@ export function startKernel(
       const target = request.prepare(statusPayload(ctx, nostr), (password) => {
         run(async () => verifyExport(request, target, id, password));
       });
-      isolated = { request, session: id };
+      isolated = {
+        request,
+        session: id,
+        ...(target.kind === "receiveQuiz" ? { quizWalletId: target.walletId } : {}),
+      };
     });
   });
 

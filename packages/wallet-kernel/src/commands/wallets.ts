@@ -266,8 +266,28 @@ export function ensureNewWallet(ctx: KernelContext, walletId: string): void {
   }
 }
 
+/** Compares every quiz position in order; a mismatch never skips the positions after it. */
+export function quizAnswersMatch(
+  expected: ReadonlyArray<Uint8Array>,
+  answers: ReadonlyArray<Uint8Array>,
+): boolean {
+  let allMatch = true;
+  for (const [index, expectedWord] of expected.entries()) {
+    const answer = answers[index];
+    const matches =
+      answer !== undefined &&
+      answer.length === expectedWord.length &&
+      equalBytes(answer, expectedWord);
+    allMatch = matches && allMatch;
+  }
+  return allMatch;
+}
+
 /** Three distinct quiz positions via rejection sampling on whole bytes. */
-function quizPositions(random: KernelPlatform["random"], count: number): [number, number, number] {
+export function quizPositions(
+  random: KernelPlatform["random"],
+  count: number,
+): [number, number, number] {
   const limit = 256 - (256 % count);
   const picked = new Set<number>();
   while (picked.size < 3) {
@@ -383,12 +403,7 @@ async function confirmWithPassphrase(
   passphrase: Uint8Array | undefined,
 ): Promise<{ wallet: VaultWalletInfo; session: string }> {
   const draft = ctx.session.getDraft(params.draft, "mnemonic");
-  const allMatch = draft.expected.every((expected, i) => {
-    const answer = params.answers[i];
-    return (
-      answer !== undefined && answer.length === expected.length && equalBytes(answer, expected)
-    );
-  });
+  const allMatch = quizAnswersMatch(draft.expected, params.answers);
   for (const answer of params.answers) {
     wipe(answer);
   }
