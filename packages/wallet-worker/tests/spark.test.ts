@@ -32,6 +32,7 @@ import type { ProtocolValue } from "@qntx/wallet/protocol";
 import { spark } from "@qntx/wallet/spark";
 
 import { createNodeWallet, createSoftwarePasskey } from "../src/node/index.ts";
+import { onchainTarget } from "./onchain-target.ts";
 
 const KERNEL_URL = new URL("../dist/kernel.node.js", import.meta.url);
 const DIST_DIR = new URL("../dist", import.meta.url);
@@ -505,22 +506,6 @@ describe("spark approvals (E1-b)", () => {
   // Real regtest addresses (from @qntx/spark's own e2e fixtures).
   const address = "bcrt1p6rxklt0fj70uncxvx57cup4z9apavkw0p8y0jzvrf6qydr62l9nqd94jkz";
   const otherAddress = "bcrt1qqqqsyqcyq5rqwzqfpg9scrgwpugpzysnard0ew";
-
-  const onchainTarget = (script: Uint8Array, outputSats: number, inputSats: number) => {
-    const tx = new Transaction({ allowUnknownOutputs: true });
-    tx.addInput({ txid: new Uint8Array(32).fill(3), index: 0 });
-    tx.addOutput({ script, amount: BigInt(outputSats) });
-    return {
-      transaction: tx.toBytes(),
-      inputIndex: 0,
-      prevouts: [
-        {
-          script: concatBytes(Uint8Array.of(0x51, 0x20), new Uint8Array(32).fill(5)),
-          amount: inputSats,
-        },
-      ],
-    };
-  };
 
   it("requires approval for onchain spends — mismatch, fee cap, single-use, wrong verify", async () => {
     const wallet = await nodeWallet();

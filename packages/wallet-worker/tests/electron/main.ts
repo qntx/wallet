@@ -47,6 +47,7 @@ const EXPECTED = [
   "vectors",
   "isolated-export",
   "isolated-receive-quiz",
+  "command-policy",
   "lifecycle",
   "crash-respawn",
   "lock-all",
@@ -466,6 +467,82 @@ function openWindow(
   return win;
 }
 
+function commandPolicy(): void {
+  host?.dispose();
+  let resets = 0;
+  let approvals = 0;
+  let signatures = 0;
+  const owner = openWindow("command-policy");
+  host = installWalletHost({
+    origin: "app://harness",
+    isolatedExports: true,
+    commandPolicy: {
+      methods: {
+        status: "allow",
+        "session.touch": "allow",
+        "vault.unlock": "allow",
+        "wallet.createMnemonic": "allow",
+        "wallet.confirmMnemonic": "allow",
+        "wallet.accounts": "allow",
+        "dataKeys.get": "allow",
+        "nostr.deriveKey": "allow",
+        "nostr.signEvent": "allow",
+        "spark.signKeySpend": "allow",
+        "vault.reset": "confirm",
+        "vault.setBlindSigning": "confirm",
+        "vault.setAppLock": "confirm",
+        "wallet.delete": "confirm",
+        "chain.sign": "confirm",
+        "spark.approve": "confirm",
+      },
+      allowDataKey: (purpose) => purpose === "allowed",
+      async confirm(prompt, signal): Promise<boolean> {
+        if (prompt.ownerId !== owner.webContents.id || !prompt.title || !prompt.detail) {
+          throw new Error("missing owner or command text");
+        }
+        if (prompt.method === "vault.reset") {
+          return ++resets !== 2;
+        }
+        if (prompt.method === "wallet.delete") {
+          return false;
+        }
+        if ("enabled" in prompt) {
+          return !prompt.enabled;
+        }
+        if (prompt.method === "chain.sign") {
+          signatures++;
+          if (
+            prompt.network !== "eip155:1" ||
+            prompt.walletId === undefined ||
+            !prompt.detail.includes("0x1111111111111111111111111111111111111111") ||
+            !prompt.detail.includes(signatures === 1 ? "1 ETH" : "2 ETH")
+          ) {
+            throw new Error("wrong payment details");
+          }
+          if (signatures === 1) {
+            owner.webContents.send("harness-command", { t: "switch" });
+            await new Promise<void>((resolve) => {
+              signal.addEventListener("abort", () => resolve(), { once: true });
+            });
+          }
+          return true;
+        }
+        if (
+          prompt.network !== "regtest" ||
+          !prompt.detail.includes(
+            "bcrt1p6rxklt0fj70uncxvx57cup4z9apavkw0p8y0jzvrf6qydr62l9nqd94jkz",
+          ) ||
+          !prompt.detail.includes("900") ||
+          !prompt.detail.includes("200")
+        ) {
+          throw new Error("wrong Spark details");
+        }
+        return ++approvals === 2;
+      },
+    },
+  });
+}
+
 function checkVaultFiles(): void {
   try {
     const dir = path.join(userData, "qntx-wallet");
@@ -557,6 +634,8 @@ ipcMain.on("harness-report", (event, payload: ReportPayload) => {
           detail: data.detail,
         },
       );
+      BrowserWindow.fromWebContents(event.sender)?.close();
+      commandPolicy();
     } else {
       recordCase(data.name, data.pass, data.detail);
     }
