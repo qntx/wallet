@@ -712,7 +712,7 @@ export function startKernel(
   // Cancellation can race a busy queue. Bound even requests cancelled before admission.
   let checking = false;
   port.listenExports?.((request) => {
-    if (checking) {
+    if (checking || isolated?.request.active() === true) {
       request.fail("conflict");
       return;
     }

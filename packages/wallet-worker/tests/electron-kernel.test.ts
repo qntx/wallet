@@ -482,6 +482,10 @@ describe("electron kernel vault", () => {
     await expect(aborted.next).resolves.toStrictEqual({ label: walletId });
     const abandoned = privatePort();
     aborted.send("display", [abandoned.port]);
+    // The next parent message can beat the close event on the prior control port.
+    const overlap = privatePort();
+    h.deliverInit(phrase, [overlap.port]);
+    await expect(overlap.next).resolves.toBe("conflict");
     aborted.disconnect();
     abandoned.send(new TextEncoder().encode(PASSWORD));
     const pending = privatePort();

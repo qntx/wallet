@@ -208,6 +208,10 @@ export function installWalletHost(options: WalletHostOptions): WalletHost {
 
 const chinese = (): boolean => /^zh(?:-|$)/i.test(app.getLocale());
 
+// Electron retains partitions for the process lifetime. Each fresh display uses the same
+// private, memory-only session and reinstalls its restrictions before loading the page.
+const displayPartition = globalThis.crypto.randomUUID();
+
 const exportHost: ExportHost = {
   async confirm(ownerId, kind, label, signal) {
     const contents = webContents.fromId(ownerId);
@@ -252,7 +256,7 @@ const exportHost: ExportHost = {
     return {
       async open(shown, dismiss) {
         const page = new URL("reveal.html", import.meta.url);
-        const isolated = session.fromPartition(globalThis.crypto.randomUUID(), { cache: false });
+        const isolated = session.fromPartition(displayPartition, { cache: false });
         isolated.setPermissionRequestHandler((_contents, _permission, allow) => allow(false));
         isolated.setPermissionCheckHandler(() => false);
         isolated.webRequest.onBeforeRequest(({ url, resourceType }, respond) => {

@@ -80495,7 +80495,7 @@ zoo`.split("\n"));
 		};
 		let checking = false;
 		(_port$listenExports = port.listenExports) === null || _port$listenExports === void 0 || _port$listenExports.call(port, (request) => {
-			if (checking) {
+			if (checking || (isolated === null || isolated === void 0 ? void 0 : isolated.request.active()) === true) {
 				request.fail("conflict");
 				return;
 			}

@@ -63,6 +63,7 @@ const hardTimeout = setTimeout(() => {
 }, 300_000);
 
 let prompts = 0;
+const displaySessions = new Set<Electron.Session>();
 let displays = 0;
 let matches = 0;
 let aborted = false;
@@ -117,6 +118,7 @@ function isolatedExport(owner: BrowserWindow): void {
     }
     app.once("browser-window-created", (_event, win) => {
       displays++;
+      displaySessions.add(win.webContents.session);
       const contents = win.webContents;
       const drive = async (): Promise<void> => {
         const expected = prompts === 3 ? keyVector.nsec : phraseVector.mnemonic;
@@ -292,10 +294,17 @@ ipcMain.on("harness-report", (event, payload: ReportPayload) => {
     if (data.name === "isolated-export") {
       recordCase(
         data.name,
-        data.pass && prompts === 5 && displays === 3 && matches === 2 && aborted,
+        data.pass &&
+          prompts === 5 &&
+          displays === 3 &&
+          matches === 2 &&
+          aborted &&
+          displaySessions.size === 1 &&
+          !displaySessions.has(event.sender.session),
         {
           prompts,
           displays,
+          sessions: displaySessions.size,
           matches,
           detail: data.detail,
         },
