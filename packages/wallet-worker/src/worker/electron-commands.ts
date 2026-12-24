@@ -1,23 +1,10 @@
 import { KernelError } from "@qntx/wallet-kernel";
 import type { CommandControl } from "@qntx/wallet-kernel";
-import { literal, obj, union, validate } from "@qntx/wallet/protocol";
+import { validate } from "@qntx/wallet/protocol";
 
-import { commandId, commandScope } from "../shared.ts";
-import type { CommandRules } from "../shared.ts";
+import { decision } from "../shared.ts";
+import type { CommandRules, CommandResult } from "../shared.ts";
 import type { MessagePortLike } from "./electron-export.ts";
-
-const decision = obj({
-  id: commandId,
-  scope: commandScope,
-  result: union(
-    literal("approved"),
-    literal("cancelled"),
-    literal("unsupported"),
-    literal("conflict"),
-    literal("unavailable"),
-  ),
-});
-type Result = ReturnType<typeof decision>["result"];
 
 /** The private port is fresh per fork. Its ids never come from renderer frames. */
 export function commandControl(port: MessagePortLike, rules: CommandRules): CommandControl {
@@ -25,19 +12,26 @@ export function commandControl(port: MessagePortLike, rules: CommandRules): Comm
   let scope = 0;
   let epoch = 0;
   let closed = false;
-  let pending: { id: number; finish: (result: Result) => void } | undefined;
+  let pending: { id: number; finish: (result: CommandResult) => void } | undefined;
   const close = (): void => {
     closed = true;
     pending?.finish("unavailable");
     port.removeAllListeners();
     port.close();
   };
+  const send = (message: unknown): void => {
+    try {
+      port.postMessage(message);
+    } catch {
+      close();
+    }
+  };
   const cancel = (): void => {
     epoch++;
     const current = pending;
     if (current !== undefined) {
       current.finish("cancelled");
-      port.postMessage({ abort: current.id });
+      send({ abort: current.id });
     }
   };
   port.on("message", ({ data }) => {
@@ -89,11 +83,7 @@ export function commandControl(port: MessagePortLike, rules: CommandRules): Comm
             }
           },
         };
-        try {
-          port.postMessage({ id, scope, prompt });
-        } catch {
-          close();
-        }
+        send({ id, scope, prompt });
       });
     },
   };

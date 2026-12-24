@@ -525,9 +525,10 @@ const chainSign: Handler<"chain.sign"> = async (ctx, params, session, consent) =
       prepared.changeMarks,
     );
   }
-  return openKeys(async (keys) =>
-    signPlan(prepared.plan, keys.backend(taskSignerFor(prepared.plan))),
-  );
+  return openKeys(async (keys) => {
+    consent?.check();
+    return signPlan(prepared.plan, keys.backend(taskSignerFor(prepared.plan)));
+  });
 };
 
 export function createChainsModule(): ChainsModule {

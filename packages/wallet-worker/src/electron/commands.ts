@@ -11,6 +11,7 @@ import {
 import type { MethodName, Validator } from "@qntx/wallet/protocol";
 
 import { commandId, commandScope } from "../shared.ts";
+import type { CommandResult } from "../shared.ts";
 import type { SetTimer } from "./reveal.ts";
 
 type Action =
@@ -37,7 +38,7 @@ export type CommandPolicy = {
 type ControlPort = {
   readonly on: (event: "message", listener: (event: { data: unknown }) => void) => void;
   readonly once: (event: "close", listener: () => void) => void;
-  readonly postMessage: (message: unknown, transfer: never[]) => void;
+  readonly postMessage: (message: unknown) => void;
   readonly start: () => void;
   readonly close: () => void;
   readonly removeAllListeners: () => void;
@@ -99,7 +100,7 @@ export function listenCommands(
   };
   const send = (message: unknown): void => {
     try {
-      port.postMessage(message, []);
+      port.postMessage(message);
     } catch {
       close();
     }
@@ -119,7 +120,7 @@ export function listenCommands(
     }
     const { id, prompt: input } = parsed;
     last = id;
-    const reply = (result: string): void => send({ id, scope: parsed.scope, result });
+    const reply = (result: CommandResult): void => send({ id, scope: parsed.scope, result });
     const ownerId = owner();
     if (ownerId === undefined || scope !== parsed.scope) {
       reply("cancelled");

@@ -35,6 +35,7 @@ type Harness = {
     count?: number,
   ) => Promise<void>;
   readonly started: () => boolean;
+  readonly disconnect: () => void;
 };
 
 /** Fake parentPort/MessagePort pair wired straight into a host FramePipe — fully synchronous. */
@@ -65,8 +66,11 @@ function kernelHarness(options?: {
     readonly count: number;
     readonly resolve: () => void;
   }> = [];
+  let disconnect = () => {};
   const port: MessagePortLike = {
-    once() {},
+    once(_event, cb) {
+      disconnect = cb;
+    },
     close() {},
     removeAllListeners() {},
     postMessage: (message) => {
@@ -126,6 +130,7 @@ function kernelHarness(options?: {
       });
     },
     started: () => started,
+    disconnect: () => disconnect(),
   };
 
   startElectronKernel(parent, async () => Promise.reject(new Error("no spark in test")), exit);
@@ -575,6 +580,29 @@ describe("electron kernel vault", () => {
     const fresh = await openWallet(dir);
     expect(fresh.getSnapshot().vault.status).toBe("uninitialized");
     await fresh.destroy();
+  });
+
+  it("invalidates queued and pending resets when their scope ends", async () => {
+    const h = kernelHarness();
+    const control = privatePort();
+    const methods = { "vault.reset": "confirm" };
+    h.deliverInit(
+      { t: "init", dir: tempDir(), idleMinutes: 15, commands: { locale: "en", methods } },
+      [h.port, control.port],
+    );
+    const reset = () =>
+      h.inbound(encodeFrame({ v: 3, id: 1, method: "vault.reset", params: null }));
+    reset();
+    control.send("cancel");
+    reset();
+    await expect(control.next).resolves.toMatchObject({ id: 1, scope: 1 });
+    const cancelled = { v: 3, id: 1, err: { code: "cancelled" } };
+    expect(h.posted().map((frame) => decodeFrame(frame))).toContainEqual(cancelled);
+    h.disconnect();
+    control.send({ id: 1, scope: 1, result: "approved" });
+    await h.sent((m) => m["id"] === 1, 2);
+    expect(decodeFrame(must(h.posted().at(-1), "last response"))).toStrictEqual(cancelled);
+    expect(control.messages).toContainEqual({ abort: 1 });
   });
 
   it("keeps private work off the renderer port and expires it with the session", async () => {

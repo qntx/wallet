@@ -154,6 +154,19 @@ export const commandRules: Validator<CommandRules> = (value) => {
 
 export const commandId: Validator<number> = int(1, Number.MAX_SAFE_INTEGER);
 export const commandScope: Validator<number> = int(0, Number.MAX_SAFE_INTEGER);
+const commandResult: Validator<CommandResult> = union(
+  literal("approved"),
+  literal("cancelled"),
+  literal("unsupported"),
+  literal("conflict"),
+  literal("unavailable"),
+);
+export type CommandResult = "approved" | "cancelled" | "conflict" | "unsupported" | "unavailable";
+export const decision: Validator<{ id: number; scope: number; result: CommandResult }> = obj({
+  id: commandId,
+  scope: commandScope,
+  result: commandResult,
+});
 
 /**
  * The first message the Electron utility kernel reads off `process.parentPort`: the session policy
@@ -161,7 +174,7 @@ export const commandScope: Validator<number> = int(0, Number.MAX_SAFE_INTEGER);
  * start the kernel. `dir` absoluteness is checked in the kernel entry (it may use node:path); this
  * file stays builtin-free.
  */
-export type ElectronKernelInit = {
+type ElectronKernelInit = {
   readonly t: "init";
   readonly idleMinutes: IdleMinutes;
   readonly dir: string;
@@ -169,20 +182,31 @@ export type ElectronKernelInit = {
   readonly commands?: CommandRules;
 };
 
-export function isElectronKernelInit(value: unknown): value is ElectronKernelInit {
+export function parseElectronKernelInit(value: unknown): ElectronKernelInit | undefined {
   const init = plainInitObject(value);
   if (init === undefined) {
-    return false;
+    return undefined;
   }
-  const { commands, ...rest } = init;
-  const fields = Object.keys(rest).sort().join(",");
-  return (
-    (!Object.hasOwn(init, "commands") || validate(commandRules, commands) !== undefined) &&
-    (fields === "dir,idleMinutes,t" ||
-      (fields === "dir,idleMinutes,isolatedExports,t" && init["isolatedExports"] === true)) &&
-    init["t"] === "init" &&
-    isIdleMinutes(init["idleMinutes"]) &&
-    typeof init["dir"] === "string" &&
-    init["dir"].length > 0
-  );
+  const { dir, idleMinutes, t, isolatedExports, commands, ...rest } = init;
+  if (
+    t !== "init" ||
+    typeof dir !== "string" ||
+    dir.length === 0 ||
+    !isIdleMinutes(idleMinutes) ||
+    Object.keys(rest).length > 0 ||
+    (Object.hasOwn(init, "isolatedExports") && isolatedExports !== true)
+  ) {
+    return undefined;
+  }
+  const base = {
+    t,
+    dir,
+    idleMinutes,
+    ...(isolatedExports === true ? { isolatedExports: true as const } : {}),
+  } as const;
+  if (!Object.hasOwn(init, "commands")) {
+    return base;
+  }
+  const parsed = validate(commandRules, commands);
+  return parsed === undefined ? undefined : { ...base, commands: parsed };
 }

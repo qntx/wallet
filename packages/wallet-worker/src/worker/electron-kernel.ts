@@ -11,7 +11,7 @@ import { nobleBackend } from "@qntx/nostr";
 import { createFileStore, createKernelPort, startKernel } from "@qntx/wallet-kernel";
 import type { KernelPlatform, Port } from "@qntx/wallet-kernel";
 
-import { MAX_SESSION_MS, idleMsOf, isElectronKernelInit } from "../shared.ts";
+import { MAX_SESSION_MS, idleMsOf, parseElectronKernelInit } from "../shared.ts";
 import { commandControl } from "./electron-commands.ts";
 import { listenExports } from "./electron-export.ts";
 import type { ParentPortLike } from "./electron-export.ts";
@@ -36,14 +36,14 @@ export function startElectronKernel(
   exit: (code: number) => never,
 ): void {
   parent.once("message", ({ data, ports }) => {
+    const init = parseElectronKernelInit(data);
     if (
-      !isElectronKernelInit(data) ||
-      !isAbsolute(data.dir) ||
-      ports.length !== (data.commands === undefined ? 1 : 2)
+      init === undefined ||
+      !isAbsolute(init.dir) ||
+      ports.length !== (init.commands === undefined ? 1 : 2)
     ) {
       exit(1);
     }
-    const init = data;
     const [messagePort, control] = ports;
     if (messagePort === undefined) {
       exit(1);
@@ -69,6 +69,9 @@ export function startElectronKernel(
       },
     };
 
+    if (platform.commands !== undefined) {
+      messagePort.once("close", platform.commands.cancel);
+    }
     const kernelPort = createKernelPort({
       post: (frame) => {
         messagePort.postMessage(frame);
