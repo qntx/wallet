@@ -8,6 +8,9 @@ import { NostrKeyRef } from '@qntx/wallet';
 import { Wallet } from '@qntx/wallet';
 import { WalletOptions } from '@qntx/wallet';
 
+// @public
+export function cancelPendingConfirmation(wallet: Wallet): void;
+
 // @public (undocumented)
 export function createElectronWallet(options: WalletOptions): Promise<Wallet>;
 

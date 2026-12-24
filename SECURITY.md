@@ -650,13 +650,20 @@ response to a compromised release is in
   "compromised main runtime". Over the Web host it adds secrets in a separate
   OS process and locks on suspend/screen lock/quit. It removes the browser
   sandbox from the kernel (Electron has no sandboxed utility process). A
-  compromised main process can do everything. None of the RN guarantees
-  (kernel-rendered prompt, secure input, system presence prompt) hold. Linux
+  compromised main process can do everything. Electron provides neither
+  secure input for ordinary commands nor an OS presence guarantee. Linux
   has no screen-lock event (idle lock covers it); the vault and anchor files
   live under `userData` (a whole-profile restore rolls both back); kernel
   code integrity is the app's packaging (asar integrity +
   `onlyLoadAppFromAsar`, `runAsNode`/`nodeOptions`/`nodeCliInspect` fuses
   off, code signing) — the host cannot check fuses at runtime.
+  An optional main-owned `commandPolicy` denies unlisted renderer methods
+  on every utility generation and restricts data keys by purpose. Main alone
+  can confirm a protected operation over a private channel. Check the live
+  owner ID, show the kernel's decoded details and warnings in native UI,
+  and dismiss on abort. Approval expires after 60 seconds and cannot replace
+  verification. On account changes call `cancelPendingConfirmation(wallet)`.
+  A compromised renderer can still request prompts and use allowed methods.
   With `isolatedExports: true`, the utility refuses raw mnemonic, Nostr key,
   imported key and chain account exports on every app port. Main confirms
   the verified wallet ID or public key. A separate sandboxed, offline window

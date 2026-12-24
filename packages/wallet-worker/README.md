@@ -141,6 +141,34 @@ covers it there) and quit, and the vault lives in encrypted files under `userDat
 password-only. The trust model is the Web hot-wallet model — the password passes through the
 renderer; see the Electron deployment rule in `SECURITY.md` before shipping.
 
+### Command policy
+
+Pass a `CommandPolicy` as `commandPolicy` to `installWalletHost` in the main process.
+Omitting it keeps the default host behavior. Installation snapshots the callbacks and the
+`methods` table. Use exact protocol method names. Every omitted method returns `unsupported`
+on every renderer port, including after a restart. Unknown names, wildcards, invalid rules
+and unsupported confirmation methods fail at installation.
+
+- `"allow"` keeps the kernel's normal checks. For `dataKeys.get`, main must also return
+  `true` from `allowDataKey(purpose)` for that exact purpose, including on repeated reads.
+- `"confirm"` calls `confirm(prompt, signal)` for `vault.reset` (even while locked),
+  `vault.setAppLock`, `vault.setBlindSigning`, `wallet.delete`, `chain.sign` or `spark.approve`.
+  Approval does not supply a password or enable an unavailable factor.
+- `isolatedExports: true` takes precedence over the table. Its private display remains separate.
+
+Import `CommandPolicy` and `CommandPrompt` from `@qntx/wallet-worker/electron/main`.
+Match `prompt.ownerId` to the live window's webContents ID. Show the kernel's localized
+`title` and `detail`, plus `walletId`, `network` and the setting direction (`enabled`) where
+present. Use a native dialog attached to that window, default to Cancel, dismiss on abort
+and resolve `true` only on explicit acceptance. The kernel prepares chain and Spark details
+before confirmation. A decision covers one request.
+
+On account changes call `cancelPendingConfirmation(wallet)` from
+`@qntx/wallet-worker/electron` to cancel queued and pending command confirmations.
+Abort isolated exports through their own signal. Overlapping confirmations return
+`conflict`, refusal or expiry after 60 seconds returns `cancelled`, and a broken callback or
+private channel returns `unavailable`. Cancellation cannot undo a dispatched operation.
+
 ### Isolated secret export
 
 Set `isolatedExports: true` in `installWalletHost` to require a separate local display for
