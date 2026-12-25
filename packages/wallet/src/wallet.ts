@@ -187,6 +187,7 @@ export class KernelWallet implements Wallet {
       call: async (method, params) => this.channel.call(method, params),
       secretCall: async (method, build) => this.secretCall(method, build),
       ready: async () => this.channel.ready,
+      postCancel: () => this.channel.postCancel(),
       snapshot: () => this.snapshotValue,
       verifyEvent: options.verifyEvent,
       withVerifying: async (fn) => this.withVerifying(fn),

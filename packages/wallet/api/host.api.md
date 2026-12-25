@@ -1171,6 +1171,9 @@ type PasskeyConfig = {
 // @public
 export type PortExit = "crashed" | "background";
 
+// @public
+export function postKernelCancel(wallet: Wallet): void;
+
 // @public (undocumented)
 type PrepareClaimRequest = {
     readonly transferId: string;

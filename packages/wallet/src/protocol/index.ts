@@ -44,6 +44,13 @@ export const PROTOCOL_VERSION = 3;
 export const UNATTRIBUTED_ID = 0;
 
 /**
+ * The out-of-band cancellation frame's method — never a real command, never validated or enqueued:
+ * the kernel applies it the moment it is read, so a cancellation is linearized exactly where the
+ * host posted it in the command stream.
+ */
+export const CANCEL_METHOD = "vault.cancel";
+
+/**
  * Param field names whose bytes are secrets: the kernel consumes and wipes them, so each must own
  * its memory.
  */

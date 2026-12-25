@@ -26,6 +26,11 @@ export type WalletInternals = {
   ) => Promise<ResultOf<M>>;
   /** The live kernel port's first-status gate — re-read per call (a respawn replaces it). */
   readonly ready: () => Promise<void>;
+  /**
+   * Posts the out-of-band cancellation into the live kernel stream — the kernel applies it in read
+   * order, so only operations admitted before it unwind. No-op without a live kernel.
+   */
+  readonly postCancel: () => void;
   readonly snapshot: () => WalletSnapshot;
   /** The host-injected event verifier: the wallet never binds a signing backend itself. */
   readonly verifyEvent: (event: SignedEvent) => boolean;
@@ -55,4 +60,13 @@ export function internalsOf(wallet: Wallet): WalletInternals {
     throw new WalletError("invalid-input", "not a Wallet from @qntx/wallet");
   }
   return found;
+}
+
+/**
+ * Posts the out-of-band cancellation into the wallet's live kernel stream: the kernel applies it in
+ * read order, so exactly the operations admitted before it unwind. Host-only — the public surface
+ * never exposes it (design/internal.mdx).
+ */
+export function postKernelCancel(wallet: Wallet): void {
+  internalsOf(wallet).postCancel();
 }

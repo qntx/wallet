@@ -7,7 +7,7 @@
  */
 import { WalletError } from "@qntx/wallet";
 import type { Wallet, WalletOptions } from "@qntx/wallet";
-import { connectKernel, spawnFrameHost } from "@qntx/wallet/host";
+import { connectKernel, postKernelCancel, spawnFrameHost } from "@qntx/wallet/host";
 import type { MainPort } from "@qntx/wallet/host";
 import { validate, walletErrorCode } from "@qntx/wallet/protocol";
 
@@ -134,7 +134,7 @@ export async function createElectronWallet(options: WalletOptions): Promise<Wall
     current = id;
     const channel = new MessageChannel();
     const port = channel.port1;
-    const deviceProbe = waitForDeviceFactor(id, window, (delayMs, fn) => {
+    const deviceProbe = waitForDeviceFactor(id, globalThis, (delayMs, fn) => {
       const timer = globalThis.setTimeout(fn, delayMs);
       return () => {
         globalThis.clearTimeout(timer);
@@ -192,7 +192,8 @@ export async function createElectronWallet(options: WalletOptions): Promise<Wall
         fire("crashed");
       }
     };
-    void deviceProbe.then((available) => {
+    void (async () => {
+      const available = await deviceProbe;
       if (id === current) {
         deviceFactorAvailable = available;
       }
@@ -202,7 +203,7 @@ export async function createElectronWallet(options: WalletOptions): Promise<Wall
           messageCb?.(frame);
         }
       }
-    });
+    })();
 
     const pipe = {
       post: (frame: ArrayBuffer): void => {
@@ -278,9 +279,10 @@ export async function createElectronWallet(options: WalletOptions): Promise<Wall
     id: () => current,
     cancel() {
       invalidate();
-      if (current !== undefined) {
-        window.postMessage({ t: "qntx-wallet:cancel", id: current }, "*");
-      }
+      // The kernel-side cancellation rides the command stream: it is linearized exactly here,
+      // behind every command already posted and ahead of everything posted later. A direct IPC
+      // can never express that ordering — it races the fresh operations it must not kill.
+      postKernelCancel(wallet);
     },
   });
   return wallet;

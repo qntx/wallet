@@ -142,6 +142,9 @@ export const bool: Validator<boolean>;
 // @public (undocumented)
 export function bytes(min: number, max?: number): Validator<Uint8Array>;
 
+// @public
+export const CANCEL_METHOD = "vault.cancel";
+
 // @public (undocumented)
 export const CARD_METHODS: {
     readonly "card.begin": MethodSpec<CardBeginParams, {

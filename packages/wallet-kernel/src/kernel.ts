@@ -1,6 +1,7 @@
 import { equalBytes } from "@noble/ciphers/utils.js";
 
 import {
+  CANCEL_METHOD,
   isProtocolValue,
   MAX_REQUEST_BYTES,
   METHODS,
@@ -884,6 +885,21 @@ export function startKernel(
       typeof message.params.opId === "string"
     ) {
       card.interrupt(message.params.opId);
+    }
+    // A host cancellation is read-ordered with the commands it cancels: everything admitted
+    // before this frame already captured the old generation and unwinds; everything after it
+    // captures the new one at admission and is never retroactively killed. It must not join
+    // the request queue — the in-flight request it cancels is what the queue waits on.
+    if (
+      typeof message === "object" &&
+      message !== null &&
+      "method" in message &&
+      message.method === CANCEL_METHOD &&
+      !Array.isArray(message)
+    ) {
+      platform.commands?.cancel();
+      platform.device?.cancel();
+      return;
     }
     const admission = admit(platform.commands, platform.device);
     enqueue(async () => handle(async () => respond(message, admission)));
