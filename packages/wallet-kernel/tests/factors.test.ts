@@ -5,7 +5,7 @@ import { describe, expect, it } from "vite-plus/test";
 import type { ProtocolValue } from "@qntx/wallet/protocol";
 
 import { KernelError } from "../src/errors.ts";
-import type { DeviceFactorStore, Random } from "../src/platform.ts";
+import type { DeviceFactorStore, Pbkdf2, Random } from "../src/platform.ts";
 import { Secret, wipe } from "../src/secret/secret.ts";
 import {
   assertPasswordPolicy,
@@ -205,6 +205,101 @@ type FakeDevice = {
   readonly envelopeCount: () => number;
   mode: "ok" | "unsupported" | "unavailable";
 };
+
+type ControlledDevice = Omit<FakeDevice, "store"> & {
+  readonly store: DeviceFactorStore;
+  readonly holdNext: (op: "seal" | "open") => void;
+  readonly pendingCount: (op?: "seal" | "open") => number;
+  readonly settlePending: (op: "seal" | "open", outcome: "resolve" | "reject") => void;
+};
+
+/** A device store whose next OS call can be held and answered after later model events. */
+function controlledDevice(): ControlledDevice {
+  const base = fakeDevice();
+  type Pending = {
+    readonly op: "seal" | "open";
+    readonly resolve: () => void;
+    readonly reject: () => void;
+  };
+  const pending: Pending[] = [];
+  const holds = { seal: false, open: false };
+  let mode: ControlledDevice["mode"] = "ok";
+  const runSeal = (id: string, key: Uint8Array): Promise<Uint8Array> => {
+    base.mode = mode;
+    return base.store.seal(id, key);
+  };
+  const runOpen = (id: string, sealed: Uint8Array): Promise<Uint8Array> => {
+    base.mode = mode;
+    return base.store.open(id, sealed);
+  };
+  const defer = <T>(op: "seal" | "open", run: () => Promise<T>): Promise<T> =>
+    new Promise<T>((resolvePromise, rejectPromise) => {
+      const remove = (entry: Pending): void => {
+        const index = pending.indexOf(entry);
+        if (index !== -1) {
+          pending.splice(index, 1);
+        }
+      };
+      const entry: Pending = {
+        op,
+        resolve: () => {
+          remove(entry);
+          void run().then(resolvePromise, rejectPromise);
+        },
+        reject: () => {
+          remove(entry);
+          rejectPromise(new KernelError("unavailable", "scripted device cancellation"));
+        },
+      };
+      pending.push(entry);
+    });
+  return {
+    calls: base.calls,
+    envelopeCount: base.envelopeCount,
+    get mode() {
+      return mode;
+    },
+    set mode(value) {
+      mode = value;
+    },
+    holdNext: (op) => {
+      holds[op] = true;
+    },
+    pendingCount: (op) => pending.filter((entry) => op === undefined || entry.op === op).length,
+    settlePending: (op, outcome) => {
+      const entry = pending.find((candidate) => candidate.op === op);
+      if (entry === undefined) {
+        throw new Error(`no pending device ${op}`);
+      }
+      if (outcome === "resolve") {
+        entry.resolve();
+      } else {
+        entry.reject();
+      }
+    },
+    store: {
+      cancel: () => {
+        for (const entry of [...pending]) {
+          entry.reject();
+        }
+      },
+      seal: (id, key) => {
+        if (holds.seal) {
+          holds.seal = false;
+          return defer("seal", () => runSeal(id, key));
+        }
+        return runSeal(id, key);
+      },
+      open: (id, sealed) => {
+        if (holds.open) {
+          holds.open = false;
+          return defer("open", () => runOpen(id, sealed));
+        }
+        return runOpen(id, sealed);
+      },
+    },
+  };
+}
 
 function fakeDevice(): FakeDevice {
   const envelopes = new Map<string, { id: string; key: Uint8Array }>();
@@ -412,5 +507,296 @@ describe("desktop device factor", () => {
     ok(
       await locked.call("wallet.exportMnemonic", { verify: password(), walletId }, passwordSession),
     );
+  });
+
+  it("generates device states, restarts and late OS replies without losing password access", async () => {
+    // The state machine under test is factor durability, not password stretching: this deterministic
+    // function keeps generated sequences fast while preserving password equality and salt separation.
+    const quickPbkdf2: Pbkdf2 = async (_hash, secret, salt, _iterations, length) => {
+      await Promise.resolve();
+      const out = new Uint8Array(length);
+      let state = length + salt.length;
+      for (const byte of [...secret, ...salt]) {
+        state = (Math.imul(state, 1664525) + byte + 1013904223) >>> 0;
+      }
+      for (let index = 0; index < out.length; index += 1) {
+        state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+        out[index] = state >>> 24;
+      }
+      return out;
+    };
+    const nextInt = (seed: { value: number }, modulo: number): number => {
+      seed.value = (Math.imul(seed.value, 1664525) + 1013904223) >>> 0;
+      return seed.value % modulo;
+    };
+    const waitForPending = async (device: ControlledDevice, op: "seal" | "open"): Promise<void> => {
+      for (let attempt = 0; attempt < 100 && device.pendingCount(op) === 0; attempt += 1) {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- the kernel reaches the OS call asynchronously
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve);
+        });
+      }
+      if (device.pendingCount(op) === 0) {
+        throw new Error(`the device ${op} call never reached the OS`);
+      }
+    };
+
+    const lateOutcomes = {
+      seal: new Set<"resolve" | "reject" | "cancel">(),
+      open: new Set<"resolve" | "reject" | "cancel">(),
+    };
+    let lateOpenCount = 0;
+    for (let variant = 0; variant < 8; variant += 1) {
+      const device = controlledDevice();
+      let harness: Harness | undefined = createHarness({
+        device: device.store,
+        pbkdf2: quickPbkdf2,
+      });
+      const store = harness.store;
+      const anchor = harness.anchor;
+      const established = await establish(harness);
+      const walletId = established.walletId;
+      let session: string | undefined = established.session;
+      let enrolled = false;
+      let locked = false;
+      const random = { value: 0x9e3779b9 + variant * 97 };
+
+      const spawn = async (): Promise<void> => {
+        device.store.cancel();
+        harness = createHarness({ device: device.store, store, anchor, pbkdf2: quickPbkdf2 });
+        await harness.settle();
+        session = undefined;
+        locked = true;
+      };
+      const stop = (): void => {
+        device.store.cancel();
+        harness = undefined;
+        session = undefined;
+        locked = true;
+      };
+      const assertModel = async (): Promise<void> => {
+        const image = await store.load();
+        expect(image.factors.filter((factor) => factor.kind === "password")).toHaveLength(1);
+        expect(image.factors.filter((factor) => factor.kind === "device")).toHaveLength(
+          enrolled ? 1 : 0,
+        );
+        if (harness !== undefined) {
+          const status = ok(await harness.call("status"));
+          expect(field(status, "appLock")).toBe(!enrolled);
+        }
+      };
+      const mutate = async (enabled: boolean, wrongPassword = false): Promise<void> => {
+        const current = harness;
+        if (current === undefined) {
+          return;
+        }
+        const response = await current.call(
+          "vault.setAppLock",
+          {
+            enabled,
+            verify: wrongPassword ? password(`wrong ${PASSWORD}`) : password(),
+          },
+          session,
+        );
+        const targetEnrolled = !enabled;
+        const changing = enrolled !== targetEnrolled;
+        if (locked) {
+          expect(errCode(response)).toBe("locked");
+        } else if (!changing) {
+          ok(response);
+        } else if (wrongPassword) {
+          expect(errCode(response)).toBe("wrong-password");
+        } else if (!enabled && device.mode !== "ok") {
+          expect(errCode(response)).toBe(device.mode);
+        } else {
+          ok(response);
+          enrolled = targetEnrolled;
+        }
+        await assertModel();
+      };
+      const unlock = async (useDevice: boolean, lateOutcome?: 0 | 1 | 2): Promise<void> => {
+        const current = harness;
+        if (current === undefined || !locked) {
+          return;
+        }
+        const factor = useDevice ? DEVICE : password();
+        const holdOpen =
+          useDevice && enrolled && (lateOutcome !== undefined || nextInt(random, 2) === 0);
+        if (holdOpen) {
+          device.holdNext("open");
+        }
+        const request = current.call("vault.unlock", { factor });
+        if (holdOpen) {
+          await waitForPending(device, "open");
+          const outcome = lateOutcome ?? nextInt(random, 3);
+          lateOutcomes.open.add(outcome === 0 ? "resolve" : outcome === 1 ? "reject" : "cancel");
+          if (outcome === 0) {
+            device.settlePending("open", "resolve");
+          } else if (outcome === 1) {
+            device.settlePending("open", "reject");
+          } else {
+            device.store.cancel();
+          }
+        }
+        const response = await request;
+        if (useDevice && !enrolled) {
+          expect(errCode(response)).toBe("not-found");
+        } else if (useDevice && device.mode !== "ok") {
+          expect(errCode(response)).toBe(device.mode);
+        } else if (
+          holdOpen &&
+          device.pendingCount("open") === 0 &&
+          errCode(response) === "unavailable"
+        ) {
+          locked = true;
+        } else {
+          session = str(ok(response), "session");
+          locked = false;
+        }
+        await assertModel();
+      };
+      const lateEnroll = async (lateOutcome?: 0 | 1 | 2): Promise<void> => {
+        const current = harness;
+        if (current === undefined || locked || enrolled || device.mode !== "ok") {
+          await mutate(false);
+          return;
+        }
+        device.holdNext("seal");
+        const request = current.call(
+          "vault.setAppLock",
+          { enabled: false, verify: password() },
+          session,
+        );
+        await waitForPending(device, "seal");
+        const outcome = lateOutcome ?? nextInt(random, 3);
+        lateOutcomes.seal.add(outcome === 0 ? "resolve" : outcome === 1 ? "reject" : "cancel");
+        if (outcome === 0) {
+          device.settlePending("seal", "resolve");
+        } else if (outcome === 1) {
+          device.settlePending("seal", "reject");
+        } else {
+          device.store.cancel();
+        }
+        const response = await request;
+        if (outcome === 0) {
+          ok(response);
+          enrolled = true;
+        } else {
+          expect(errCode(response)).toBe("unavailable");
+        }
+        await assertModel();
+      };
+
+      if ((variant & 1) !== 0) {
+        await mutate(false);
+        expect(enrolled).toBe(true);
+      }
+      if ((variant & 2) !== 0) {
+        device.mode = "unavailable";
+      }
+      if ((variant & 4) !== 0) {
+        await spawn();
+      }
+
+      let verificationChecked = false;
+      for (let step = 0; step < 12; step += 1) {
+        switch (nextInt(random, 9)) {
+          case 0:
+            // oxlint-disable-next-line eslint/no-await-in-loop -- each generated action depends on the last state
+            await mutate(false);
+            break;
+          case 1:
+            // oxlint-disable-next-line eslint/no-await-in-loop -- each generated action depends on the last state
+            await mutate(true);
+            break;
+          case 2:
+            // oxlint-disable-next-line eslint/no-await-in-loop -- each generated action depends on the last state
+            await mutate(enrolled, true);
+            break;
+          case 3:
+            // oxlint-disable-next-line eslint/no-await-in-loop -- each generated action depends on the last state
+            await mutate(!enrolled);
+            break;
+          case 4:
+            stop();
+            break;
+          case 5:
+            // oxlint-disable-next-line eslint/no-await-in-loop -- each generated action depends on the last state
+            await spawn();
+            break;
+          case 6:
+            device.mode = device.mode === "ok" ? "unavailable" : "ok";
+            break;
+          case 7:
+            // oxlint-disable-next-line eslint/no-await-in-loop -- each generated action depends on the last state
+            await lateEnroll();
+            break;
+          default:
+            // oxlint-disable-next-line eslint/no-await-in-loop -- each generated action depends on the last state
+            await unlock(nextInt(random, 2) === 0);
+            break;
+        }
+        if (!verificationChecked && harness !== undefined && !locked && session !== undefined) {
+          expect(
+            errCode(
+              // oxlint-disable-next-line eslint/no-await-in-loop -- the probe belongs after this generated step
+              await harness.call(
+                "vault.setBlindSigning",
+                { enabled: true, verify: DEVICE },
+                session,
+              ),
+            ),
+          ).toBe("integrity");
+          verificationChecked = true;
+        }
+      }
+
+      if (harness === undefined) {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- preparing the forced late reply needs a kernel
+        await spawn();
+      }
+      if (locked && harness !== undefined) {
+        session = str(
+          // oxlint-disable-next-line eslint/no-await-in-loop -- preparing the forced late reply needs an unlocked vault
+          ok(await harness.call("vault.unlock", { factor: password() })),
+          "session",
+        );
+        locked = false;
+      }
+      device.mode = "ok";
+      if (enrolled) {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- the forced enrollment starts password-only
+        await mutate(true);
+      }
+      // oxlint-disable-next-line eslint/no-await-in-loop -- the forced enrollment follows the prepared state
+      await lateEnroll((variant % 3) as 0 | 1 | 2);
+      if (enrolled) {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- the late open starts from a stopped kernel
+        await spawn();
+        const openOutcome = (lateOpenCount % 3) as 0 | 1 | 2;
+        lateOpenCount += 1;
+        // oxlint-disable-next-line eslint/no-await-in-loop -- the forced open follows the restart
+        await unlock(true, openOutcome);
+      }
+
+      // oxlint-disable-next-line eslint/no-await-in-loop -- each variant owns an independent vault image
+      await spawn();
+      const finalHarness = harness;
+      if (finalHarness === undefined) {
+        throw new Error("spawn did not create a kernel");
+      }
+      const finalSession = str(
+        // oxlint-disable-next-line eslint/no-await-in-loop -- variants run serially to share no state
+        ok(await finalHarness.call("vault.unlock", { factor: password() })),
+        "session",
+      );
+      expect(finalSession).not.toBe("");
+      const status = ok(await finalHarness.call("status"));
+      const wallets = field(status, "wallets") as ReadonlyArray<Record<string, ProtocolValue>>;
+      expect(wallets.some((wallet) => wallet["walletId"] === walletId)).toBe(true);
+      await assertModel();
+    }
+    expect(lateOutcomes.seal).toStrictEqual(new Set(["resolve", "reject", "cancel"]));
+    expect(lateOutcomes.open).toStrictEqual(new Set(["resolve", "reject", "cancel"]));
   });
 });
