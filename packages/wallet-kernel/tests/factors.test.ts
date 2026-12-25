@@ -563,6 +563,10 @@ describe("desktop device factor", () => {
       seed.value = (Math.imul(seed.value, 1664525) + 1013904223) >>> 0;
       return seed.value % modulo;
     };
+    const outcomeOf = (value: number): 0 | 1 | 2 => {
+      const modulo = value % 3;
+      return modulo === 0 ? 0 : modulo === 1 ? 1 : 2;
+    };
     const waitForPending = async (device: ControlledDevice, op: "seal" | "open"): Promise<void> => {
       for (let attempt = 0; attempt < 100 && device.pendingCount(op) === 0; attempt += 1) {
         // oxlint-disable-next-line eslint/no-await-in-loop -- the kernel reaches the OS call asynchronously
@@ -663,7 +667,7 @@ describe("desktop device factor", () => {
         let outcome: 0 | 1 | 2 | undefined;
         if (holdOpen) {
           await waitForPending(device, "open");
-          outcome = lateOutcome ?? nextInt(random, 3);
+          outcome = lateOutcome ?? outcomeOf(nextInt(random, 3));
           lateOutcomes.open.add(outcome === 0 ? "resolve" : outcome === 1 ? "reject" : "cancel");
           if (outcome === 0) {
             device.settlePending("open", "resolve");
@@ -700,7 +704,7 @@ describe("desktop device factor", () => {
           session,
         );
         await waitForPending(device, "seal");
-        const outcome = lateOutcome ?? nextInt(random, 3);
+        const outcome = lateOutcome ?? outcomeOf(nextInt(random, 3));
         lateOutcomes.seal.add(outcome === 0 ? "resolve" : outcome === 1 ? "reject" : "cancel");
         if (outcome === 0) {
           device.settlePending("seal", "resolve");
@@ -801,11 +805,11 @@ describe("desktop device factor", () => {
         await mutate(true);
       }
       // oxlint-disable-next-line eslint/no-await-in-loop -- the forced enrollment follows the prepared state
-      await lateEnroll((variant % 3) as 0 | 1 | 2);
+      await lateEnroll(outcomeOf(variant));
       if (enrolled) {
         // oxlint-disable-next-line eslint/no-await-in-loop -- the late open starts from a stopped kernel
         await spawn();
-        const openOutcome = (lateOpenCount % 3) as 0 | 1 | 2;
+        const openOutcome = outcomeOf(lateOpenCount);
         lateOpenCount += 1;
         // oxlint-disable-next-line eslint/no-await-in-loop -- the forced open follows the restart
         await unlock(true, openOutcome);
