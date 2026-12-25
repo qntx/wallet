@@ -676,7 +676,7 @@
 	var init_objectSpread2 = __esmMin((() => {
 		init_defineProperty();
 	}));
-	// packages/wallet/dist/protocol-BfU-oLtI.mjs
+	// packages/wallet/dist/protocol-C-eUFt15.mjs
 	init_objectSpread2();
 	var MAX_FACTOR_CHARS = 512;
 	var MAX_STRING_BYTES = 64e3;
@@ -10547,25 +10547,31 @@
 	/**
 	* Factor-kind gate by platform: a keystore host (RN) takes only `device`/`hardware` vault factors —
 	* a password there would let a compromised main runtime satisfy per-operation verification without
-	* the system prompt — and a host without one (web/node) takes only `password`/`passkey`. Backup
+	* the system prompt. A desktop host takes `password` and, when it has a device store, the silent
+	* `device` factor, but never passkeys; other software hosts take `password`/`passkey`. Backup
 	* factors are exempt.
 	*/
 	function assertFactorKindAvailable(platform, kind) {
-		const native = kind === "device" || kind === "hardware";
-		if (platform.keystore !== void 0 !== native) throw new KernelError("unsupported", "this factor kind is not available here");
+		const desktop = platform.desktop === true;
+		if (!(kind === "hardware" ? platform.keystore !== void 0 : kind === "device" ? platform.keystore !== void 0 || desktop && platform.device !== void 0 : kind === "passkey" ? platform.keystore === void 0 && !desktop : platform.keystore === void 0)) throw new KernelError("unsupported", "this factor kind is not available here");
 	}
 	/**
 	* Gate for the factor a vault is established with: a keystore host always begins with the silent
-	* `device` factor (the host then adds `hardware` itself when the device supports presence), and a
-	* host without a keystore accepts `password`/`passkey` only.
+	* `device` factor (the host then adds `hardware` itself when the device supports presence), a
+	* desktop host begins password-only, and other software hosts accept `password`/`passkey`.
 	*/
 	function assertInitialFactor(platform, factor) {
-		if (!(platform.keystore === void 0 ? factor.kind === "password" || factor.kind === "passkey" : factor.kind === "device")) throw new KernelError("unsupported", "this factor cannot establish a vault here");
+		if (!(platform.keystore === void 0 ? platform.desktop === true ? factor.kind === "password" : factor.kind === "password" || factor.kind === "passkey" : factor.kind === "device")) throw new KernelError("unsupported", "this factor cannot establish a vault here");
 	}
 	/** The platform keystore, or `unsupported` on hosts without secure hardware. */
 	function requireKeystore(platform) {
 		if (platform.keystore === void 0) throw new KernelError("unsupported", "this platform has no hardware keystore");
 		return platform.keystore;
+	}
+	/** The desktop device-factor store, or `unsupported` on hosts without one. */
+	function requireDevice(platform) {
+		if (platform.device === void 0) throw new KernelError("unsupported", "this platform has no device factor store");
+		return platform.device;
 	}
 	// packages/wallet-kernel/src/locales/en.ts
 	var en = {
@@ -16183,6 +16189,25 @@
 			throw error;
 		}
 	}
+	/**
+	* A desktop device factor's KEK: 32 random bytes sealed by the host-private device store. Unlike
+	* the native keystore there is no alias or probe: the sealed envelope itself is the only artifact,
+	* and removing the row needs no OS operation.
+	*/
+	async function newDesktopKek(platform, id) {
+		const device = requireDevice(platform);
+		const kek = platform.random(32);
+		try {
+			return {
+				kind: "device",
+				kek,
+				sealedKek: await device.seal(id, kek)
+			};
+		} catch (error) {
+			wipe$1(kek);
+			throw error;
+		}
+	}
 	/** Public header text for a new factor (raw bytes → base64url). `publicKey` is not consumed. */
 	function factorHeader(material, publicKey, createdAt) {
 		const pk = base64urlnopad.encode(publicKey);
@@ -16233,7 +16258,7 @@
 		return factorRow(platform, await factorKekFor(platform, factor, id), id, dek);
 	}
 	async function factorKekFor(platform, factor, id) {
-		if (factor.kind === "device") return newKeystoreKek(platform, id, { protection: "device" });
+		if (factor.kind === "device") return platform.keystore === void 0 ? newDesktopKek(platform, id) : newKeystoreKek(platform, id, { protection: "device" });
 		if (factor.kind === "hardware") return newKeystoreKek(platform, id, {
 			protection: "presence",
 			prompt: corePromptFor(platform.keystore, "create")()
@@ -16263,7 +16288,8 @@
 	async function kekFor(platform, factor, stored, prompt) {
 		if (factor.kind === "device") {
 			const { sealedKek } = parseKeystoreFactorHeader(stored.header);
-			return requireKeystore(platform).open(stored.id, base64urlnopad.decode(sealedKek), { protection: "device" });
+			const sealed = base64urlnopad.decode(sealedKek);
+			return platform.keystore === void 0 ? requireDevice(platform).open(stored.id, sealed) : platform.keystore.open(stored.id, sealed, { protection: "device" });
 		}
 		if (factor.kind === "hardware") {
 			const { sealedKek } = parseKeystoreFactorHeader(stored.header);
@@ -40551,12 +40577,19 @@ zoo`.split("\n"));
 		records: [],
 		factors: []
 	};
-	async function unlockVault(ctx, params) {
+	async function unlockVault(ctx, params, deviceCancelled) {
 		await ctx.reload();
 		if (ctx.health === "corrupted") throw new KernelError("integrity", "the vault is corrupted");
 		if (ctx.health === "unsupported-older") throw new KernelError("unsupported", "the vault was written by an older build: reset it, then restore");
 		if (ctx.health === "unsupported-newer") throw new KernelError("unsupported", "the vault needs a newer build");
+		deviceCancelled === null || deviceCancelled === void 0 || deviceCancelled();
 		const { dek, keyId } = await unlock(ctx.platform, ctx.image, params.factor);
+		try {
+			deviceCancelled === null || deviceCancelled === void 0 || deviceCancelled();
+		} catch (error) {
+			dek.wipe();
+			throw error;
+		}
 		if (ctx.session.unlocked && ctx.session.current().keyId === keyId) {
 			dek.wipe();
 			return { session: ctx.session.current().id };
@@ -40626,6 +40659,7 @@ zoo`.split("\n"));
 	*/
 	async function addFactor(ctx, params, requestSession) {
 		if (ctx.platform.keystore !== void 0) throw new KernelError("unsupported", "factor management is not available on this host");
+		if (params.factor.kind === "device") throw new KernelError("unsupported", "desktop device unlock is managed by the app lock");
 		const { dek } = ctx.session.require(requestSession);
 		assertFactorKindAvailable(ctx.platform, params.factor.kind);
 		await verifyFactor(ctx, params.verify, dek, corePromptFor(ctx.platform.keystore, "manage-factors"));
@@ -40651,8 +40685,12 @@ zoo`.split("\n"));
 	async function removeFactor(ctx, params, requestSession) {
 		if (ctx.platform.keystore !== void 0) throw new KernelError("unsupported", "factor management is not available on this host");
 		const { dek } = ctx.session.require(requestSession);
-		if (ctx.image.factors.find((f) => f.id === params.id) === void 0) throw new KernelError("not-found", "no such factor");
+		const stored = ctx.image.factors.find((f) => f.id === params.id);
+		if (stored === void 0) throw new KernelError("not-found", "no such factor");
 		if (ctx.image.factors.length <= 1) throw new KernelError("invalid-input", "the vault must keep at least one factor");
+		if (stored.kind === "device") throw new KernelError("unsupported", "desktop device unlock is managed by the app lock");
+		const passwordCount = ctx.image.factors.filter((factor) => factor.kind === "password").length;
+		if (stored.kind === "password" && passwordCount === 1 && ctx.image.factors.some((factor) => factor.kind === "device")) throw new KernelError("invalid-input", "a desktop vault must keep its password factor");
 		await verifyFactor(ctx, params.verify, dek, corePromptFor(ctx.platform.keystore, "manage-factors"));
 		const rotation = await rotateVault(ctx.platform, ctx.image, dek, /* @__PURE__ */ new Set([params.id]), []);
 		await ctx.commit(rotation.ops, { rotate: {
@@ -40698,34 +40736,44 @@ zoo`.split("\n"));
 		return null;
 	}
 	/**
-	* The native app lock: `enabled` drops the silent device factor — its keystore key is removed, the
-	* DEK rotates so the key the device key protected dies with it, and every other host's session
-	* invalidates — and `disabled` restores it. Already in the target state is a prompt-free no-op;
-	* otherwise a presence ceremony verifies first.
+	* The app lock around the silent device factor: `enabled` drops the device row and rotates the DEK
+	* (a hardware key artifact is removed first; the desktop envelope travels inside the row), and
+	* `disabled` enrolls one row. Already in the target state changes nothing; otherwise hardware asks
+	* presence and a desktop host requires a fresh password.
 	*/
-	async function setAppLock(ctx, params, requestSession, consent) {
-		if (consent !== void 0) {
-			ctx.session.require(requestSession);
-			await consent.ask(_objectSpread2({
-				method: "vault.setAppLock",
-				enabled: params.enabled
-			}, promptText(corePrompt(promptLocale(consent.locale), "app-lock"))));
-		}
-		const keystore = requireKeystore(ctx.platform);
-		const { dek } = ctx.session.require(requestSession);
+	async function setAppLock(ctx, params, requestSession, consent, deviceCancelled) {
+		const { keystore } = ctx.platform;
+		const desktop = ctx.platform.desktop === true;
+		ctx.session.require(requestSession);
+		if (consent !== void 0) await consent.ask(_objectSpread2({
+			method: "vault.setAppLock",
+			enabled: params.enabled
+		}, promptText(corePrompt(promptLocale(consent.locale), "app-lock"))));
+		if (!desktop && keystore === void 0) throw new KernelError("unsupported", "this platform has no app lock");
+		if (desktop && ctx.platform.device === void 0) throw new KernelError("unsupported", "this platform has no device factor store");
 		const locked = !ctx.image.factors.some((f) => f.kind === "device");
 		if (params.enabled === locked) return null;
+		const { dek } = ctx.session.require(requestSession);
+		if (desktop && params.verify.kind !== "password") throw new KernelError("invalid-input", "desktop device unlock requires password verification");
+		deviceCancelled === null || deviceCancelled === void 0 || deviceCancelled();
 		await verifyFactor(ctx, params.verify, dek, corePromptFor(keystore, "app-lock"));
+		deviceCancelled === null || deviceCancelled === void 0 || deviceCancelled();
 		const session = ctx.session.require(requestSession);
 		const deviceRow = ctx.image.factors.find((f) => f.kind === "device");
 		if (params.enabled) {
 			if (deviceRow === void 0) return null;
 			const rotation = await rotateVault(ctx.platform, ctx.image, session.dek, /* @__PURE__ */ new Set([deviceRow.id]), []);
-			try {
+			if (keystore !== void 0) try {
 				await keystore.remove(deviceRow.id);
 			} catch (_unused) {
 				rotation.dek.wipe();
 				throw new KernelError("unavailable", "the device key could not be removed");
+			}
+			try {
+				deviceCancelled === null || deviceCancelled === void 0 || deviceCancelled();
+			} catch (error) {
+				rotation.dek.wipe();
+				throw error;
 			}
 			await ctx.commit(rotation.ops, { rotate: {
 				dek: rotation.dek,
@@ -40734,18 +40782,28 @@ zoo`.split("\n"));
 			return null;
 		}
 		if (deviceRow !== void 0) return null;
-		const id = bytesToHex$5(ctx.platform.random(16));
-		try {
-			const material = await newKeystoreKek(ctx.platform, id, { protection: "device" });
-			const row = factorRow(ctx.platform, material, id, session.dek);
-			await ctx.commit([{
-				op: "put-factor",
-				factor: row
-			}]);
-		} catch (error) {
-			await keystore.remove(id).catch(() => void 0);
-			throw error;
+		if (keystore !== void 0) {
+			const id = bytesToHex$5(ctx.platform.random(16));
+			try {
+				const material = await newKeystoreKek(ctx.platform, id, { protection: "device" });
+				const row = factorRow(ctx.platform, material, id, session.dek);
+				await ctx.commit([{
+					op: "put-factor",
+					factor: row
+				}]);
+			} catch (error) {
+				await keystore.remove(id).catch(() => void 0);
+				throw error;
+			}
+			return null;
 		}
+		const row = await makeFactor(ctx.platform, { kind: "device" }, session.dek);
+		deviceCancelled === null || deviceCancelled === void 0 || deviceCancelled();
+		ctx.session.require(requestSession);
+		await ctx.commit([{
+			op: "put-factor",
+			factor: row
+		}]);
 		return null;
 	}
 	/**
@@ -41568,6 +41626,7 @@ zoo`.split("\n"));
 	* shape is `unsupported`.
 	*/
 	async function createWithPasskey(ctx, params, requestSession) {
+		if (ctx.platform.desktop === true) throw new KernelError("unsupported", "desktop vaults do not use passkeys");
 		if (ctx.platform.passkey !== void 0 !== (params.ceremony === "kernel")) throw new KernelError("unsupported", "this platform runs passkey ceremonies elsewhere");
 		return gated(ctx, params.factor, requestSession, params.ceremony === "host" ? [params.prfWallet] : [], async (gated) => {
 			const prf = params.ceremony === "kernel" ? await walletCeremony(ctx, params) : params;
@@ -41893,6 +41952,7 @@ zoo`.split("\n"));
 				password: await kernelBackupPassword(ctx, secureInput, purpose)
 			};
 		}
+		if (ctx.platform.desktop === true) throw new KernelError("unsupported", "desktop vaults do not use passkeys");
 		if (ctx.platform.passkey !== void 0 !== (factor.ceremony === "kernel")) throw new KernelError("unsupported", "this platform runs passkey ceremonies elsewhere");
 		if (factor.ceremony === "host") return {
 			kind: "passkey",
@@ -43237,12 +43297,12 @@ zoo`.split("\n"));
 			ctx.session.require(session);
 			return null;
 		},
-		"vault.unlock": async (ctx, params) => unlockVault(ctx, params),
+		"vault.unlock": async (ctx, params, _session, _consent, deviceCancelled) => unlockVault(ctx, params, deviceCancelled),
 		"vault.reset": async (ctx, _params, session, consent) => resetVault(ctx, session, consent),
 		"vault.addFactor": async (ctx, params, session) => addFactor(ctx, params, session),
 		"vault.removeFactor": async (ctx, params, session) => removeFactor(ctx, params, session),
 		"vault.enrolVerification": async (ctx, params, session) => enrolVerification(ctx, params, session),
-		"vault.setAppLock": async (ctx, params, session, consent) => setAppLock(ctx, params, session, consent),
+		"vault.setAppLock": async (ctx, params, session, consent, deviceCancelled) => setAppLock(ctx, params, session, consent, deviceCancelled),
 		"vault.setBlindSigning": async (ctx, params, session, consent) => setBlindSigning(ctx, params, session, consent),
 		"wallet.createWithPasskey": async (ctx, params, session) => createWithPasskey(ctx, params, session),
 		"wallet.restoreWithPasskey": async (ctx, params, session) => createWithPasskey(ctx, params, session),
@@ -80260,18 +80320,23 @@ zoo`.split("\n"));
 		}
 		return plaintext;
 	}
-	var admit = (commands) => {
-		const check = commands.capture();
-		return {
-			methods: commands.methods,
-			locale: commands.locale,
-			check,
-			ask: async (prompt) => {
-				check();
-				await commands.request(prompt);
-				check();
-			}
-		};
+	var admit = (commands, device) => {
+		if (commands === void 0 && device === void 0) return;
+		let commandAdmission;
+		if (commands !== void 0) {
+			const check = commands.capture();
+			commandAdmission = {
+				methods: commands.methods,
+				locale: commands.locale,
+				check,
+				ask: async (prompt) => {
+					check();
+					await commands.request(prompt);
+					check();
+				}
+			};
+		}
+		return _objectSpread2(_objectSpread2({}, commandAdmission === void 0 ? {} : { commands: commandAdmission }), device === void 0 ? {} : { deviceCancelled: device.capture() });
 	};
 	function isMethodName(method) {
 		return Object.hasOwn(METHODS, method);
@@ -80408,8 +80473,9 @@ zoo`.split("\n"));
 		};
 		const quizWalletLive = (walletId) => ctx.image.records.some((record) => record.kind === "entropy" && record.id === walletId);
 		const onLock = (reason) => {
-			var _platform$commands;
+			var _platform$commands, _platform$device;
 			(_platform$commands = platform.commands) === null || _platform$commands === void 0 || _platform$commands.cancel();
+			(_platform$device = platform.device) === null || _platform$device === void 0 || _platform$device.cancel();
 			invalidateExport();
 			for (const module of ctx.modules) module.lock();
 			if (inRequest) {
@@ -80510,12 +80576,13 @@ zoo`.split("\n"));
 		const dispatch = async (method, params, requestSession, admission) => {
 			const parsed = METHODS[method].params(params);
 			const handler = HANDLERS[method];
-			if (admission !== void 0) {
-				const rule = admission.methods[method];
+			const commands = admission === null || admission === void 0 ? void 0 : admission.commands;
+			if (commands !== void 0) {
+				const rule = commands.methods[method];
 				if (rule === void 0) throw new KernelError("unsupported", "command disabled by host");
-				if (rule === "confirm" || method === "dataKeys.get") return handler(ctx, parsed, requestSession, admission);
+				if (rule === "confirm" || method === "dataKeys.get") return handler(ctx, parsed, requestSession, commands, admission === null || admission === void 0 ? void 0 : admission.deviceCancelled);
 			}
-			return handler(ctx, parsed, requestSession);
+			return handler(ctx, parsed, requestSession, void 0, admission === null || admission === void 0 ? void 0 : admission.deviceCancelled);
 		};
 		const handle = async (task) => {
 			const vaultBefore = ctx.session.status;
@@ -80731,7 +80798,13 @@ zoo`.split("\n"));
 		});
 		port.listen((message) => {
 			if (typeof message === "object" && message !== null && "method" in message && message.method === "card.cancel" && "params" in message && typeof message.params === "object" && message.params !== null && "opId" in message.params && typeof message.params.opId === "string") card.interrupt(message.params.opId);
-			const admission = platform.commands === void 0 ? void 0 : admit(platform.commands);
+			if (typeof message === "object" && message !== null && "method" in message && message.method === "vault.cancel" && !Array.isArray(message)) {
+				var _platform$commands2, _platform$device2;
+				(_platform$commands2 = platform.commands) === null || _platform$commands2 === void 0 || _platform$commands2.cancel();
+				(_platform$device2 = platform.device) === null || _platform$device2 === void 0 || _platform$device2.cancel();
+				return;
+			}
+			const admission = admit(platform.commands, platform.device);
 			enqueue(async () => handle(async () => respond(message, admission)));
 		});
 		enqueue(reloadAndPost);
