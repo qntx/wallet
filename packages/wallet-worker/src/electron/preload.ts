@@ -46,7 +46,7 @@ export function exposeWalletKernel(): void {
       }
       return;
     }
-    if (message.t === "qntx-wallet:kill" || message.t === "qntx-wallet:cancel") {
+    if (message.t === "qntx-wallet:kill") {
       ipcRenderer.send(message.t, { id: message.id });
     }
   });

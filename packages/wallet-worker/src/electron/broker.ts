@@ -62,7 +62,6 @@ export type Broker = {
     message: unknown,
     ports: ReadonlyArray<unknown>,
   ) => void;
-  readonly onCancel: (contents: Contents, frame: SenderFrame | undefined, message: unknown) => void;
   readonly onExport: (
     contents: Contents,
     frame: SenderFrame | undefined,
@@ -235,7 +234,16 @@ export function createBroker(deps: BrokerDeps): Broker {
     if (deps.device === undefined) {
       reportDeviceFactor(false);
     } else {
-      void deps.device.available().then(reportDeviceFactor, () => reportDeviceFactor(false));
+      const probe = deps.device.available();
+      void (async () => {
+        let available = false;
+        try {
+          available = await probe;
+        } catch {
+          // A failed probe reports the device closed, exactly like an unavailable one.
+        }
+        reportDeviceFactor(available);
+      })();
     }
     child.postMessage(
       {
@@ -303,18 +311,6 @@ export function createBroker(deps: BrokerDeps): Broker {
       owner = contents;
       ownerFrame = frame;
       requestFork(message.id, message.idleMinutes, ports[0]);
-    },
-
-    onCancel(contents, frame, message) {
-      if (
-        contents === owner &&
-        frame !== undefined &&
-        frame === ownerFrame &&
-        isKillMessage(message) &&
-        live?.id === message.id
-      ) {
-        commands?.cancel();
-      }
     },
 
     onExport(contents, frame, message, reply) {

@@ -391,14 +391,14 @@ describe("createBroker — safeStorage device", () => {
     const c = w.contents(1);
     w.broker.onPort(c, w.frame(), REQUEST, [fakePort()]);
     await new Promise((resolve) => {
-      setTimeout(resolve, 0);
+      setTimeout(resolve);
     });
     expect(deviceMessages(w)).toStrictEqual([{ id: 1, available: true }]);
 
     w.broker.onPort(c, w.frame(), { id: 2, idleMinutes: 15 }, [fakePort()]);
     w.kernels[0]?.crash();
     await new Promise((resolve) => {
-      setTimeout(resolve, 0);
+      setTimeout(resolve);
     });
     expect(deviceMessages(w)).toStrictEqual([
       { id: 1, available: true },
@@ -414,7 +414,7 @@ describe("createBroker — safeStorage device", () => {
     const unavailable = world({ device: fakeDevice(false) });
     unavailable.broker.onPort(unavailable.contents(1), unavailable.frame(), REQUEST, [fakePort()]);
     await new Promise((resolve) => {
-      setTimeout(resolve, 0);
+      setTimeout(resolve);
     });
     expect(deviceMessages(plain)).toStrictEqual([{ id: 1, available: false }]);
     expect(deviceMessages(broken)).toStrictEqual([{ id: 1, available: false }]);
@@ -578,14 +578,17 @@ async function commandTrace(stop: (typeof stops)[number]): Promise<void> {
     { listen() {}, close() {}, postMessage: (message) => exports.push(message) },
   );
   expect(exports).toStrictEqual(["conflict"]);
-  w.broker.onCancel(owner, w.frame(), REQUEST);
-  w.broker.onCancel(w.contents(10), frame, REQUEST);
-  w.broker.onCancel(owner, frame, { id: 2 });
+  // A cancellation never crosses the broker: it rides the kernel stream and returns as an
+  // abort. A wrong-id abort matches nothing — the pending confirmation must survive it.
+  first.send({ abort: 2 });
+  await Promise.resolve();
   expect(signal?.aborted).toBe(false);
   active = next;
   switch (stop) {
     case "cancel":
-      w.broker.onCancel(owner, frame, REQUEST);
+      // The abort returns on the channel the command is pending on — `active` already points
+      // at the replacement channel the other stops use.
+      first.send({ abort: 3 });
       break;
     case "restart":
       fork();
@@ -614,6 +617,10 @@ async function commandTrace(stop: (typeof stops)[number]): Promise<void> {
     case "error":
       break;
   }
+  // Control-channel messages are received in a microtask: let the abort land before the
+  // confirmation resolves, the order the kernel's cancellation guarantee produces in production.
+  await Promise.resolve();
+  await Promise.resolve();
   decide(stop !== "refuse");
   await answer;
   await Promise.resolve();
@@ -625,7 +632,7 @@ async function commandTrace(stop: (typeof stops)[number]): Promise<void> {
     error: "unavailable",
   };
   const expected =
-    stop === "disconnect"
+    stop === "disconnect" || stop === "cancel"
       ? []
       : stop === "accept" || stop === "refuse" || stop === "expiry" || stop === "error"
         ? [{ id: 3, scope: 0, result: results[stop] }]
