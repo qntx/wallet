@@ -46,6 +46,18 @@ export function exposeWalletKernel(): void {
       }
       return;
     }
+    if (message.t === "qntx-wallet:device-probe" && typeof message.id === "number") {
+      const id = message.id;
+      void ipcRenderer
+        .invoke("qntx-wallet:device-probe", { id })
+        .then((available: unknown) => {
+          window.postMessage({ t: "qntx-wallet:device", id, available: available === true }, "*");
+        })
+        .catch(() => {
+          window.postMessage({ t: "qntx-wallet:device", id, available: false }, "*");
+        });
+      return;
+    }
     if (message.t === "qntx-wallet:kill" || message.t === "qntx-wallet:cancel") {
       ipcRenderer.send(message.t, { id: message.id });
     }

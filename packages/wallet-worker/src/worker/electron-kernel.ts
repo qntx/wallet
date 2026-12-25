@@ -12,7 +12,7 @@ import { createFileStore, createKernelPort, startKernel } from "@qntx/wallet-ker
 import type { KernelPlatform, Port } from "@qntx/wallet-kernel";
 
 import { MAX_SESSION_MS, idleMsOf, parseElectronKernelInit } from "../shared.ts";
-import { commandControl } from "./electron-commands.ts";
+import { privateControl } from "./electron-commands.ts";
 import { listenExports } from "./electron-export.ts";
 import type { ParentPortLike } from "./electron-export.ts";
 import { fileAnchor, fileOf } from "./files.ts";
@@ -37,23 +37,31 @@ export function startElectronKernel(
 ): void {
   parent.once("message", ({ data, ports }) => {
     const init = parseElectronKernelInit(data);
-    if (
-      init === undefined ||
-      !isAbsolute(init.dir) ||
-      ports.length !== (init.commands === undefined ? 1 : 2)
-    ) {
+    if (init === undefined || !isAbsolute(init.dir)) {
       exit(1);
     }
-    const [messagePort, control] = ports;
+    const controlChannel = init.commands !== undefined || init.deviceFactor !== undefined;
+    if (ports.length !== (controlChannel ? 2 : 1)) {
+      exit(1);
+    }
+    const [messagePort, controlPort] = ports;
     if (messagePort === undefined) {
       exit(1);
     }
 
+    const base = basePlatform();
+    const control = controlChannel
+      ? privateControl(
+          controlPort ?? exit(1),
+          init.commands,
+          init.deviceFactor !== undefined,
+          base.setTimer,
+        )
+      : undefined;
     const platform: KernelPlatform = {
-      ...(init.commands === undefined
-        ? {}
-        : { commands: commandControl(control ?? exit(1), init.commands) }),
-      ...basePlatform(),
+      ...base,
+      ...(control?.commands === undefined ? {} : { commands: control.commands }),
+      ...(control?.device === undefined ? {} : { device: control.device }),
       store: createFileStore(fileOf(join(init.dir, "vault.cbor"))),
       anchor: fileAnchor(fileOf(join(init.dir, "anchor.bin"))),
       // Session limits are owned here, not by the host: idle from the validated init, the fixed
@@ -69,8 +77,8 @@ export function startElectronKernel(
       },
     };
 
-    if (platform.commands !== undefined) {
-      messagePort.once("close", platform.commands.cancel);
+    if (control !== undefined) {
+      messagePort.once("close", control.cancel);
     }
     const kernelPort = createKernelPort({
       post: (frame) => {

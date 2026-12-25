@@ -103,6 +103,46 @@ function isExitMessage(data: unknown): data is ExitMessage {
   );
 }
 
+const DEVICE_PROBE_MS = 2_000;
+let probeSequence = 0;
+
+function probeDeviceFactor(): Promise<boolean> {
+  const id = ++probeSequence;
+  return new Promise((resolve) => {
+    const finish = (available: boolean): void => {
+      globalThis.clearTimeout(timer);
+      window.removeEventListener("message", onWindowMessage);
+      resolve(available);
+    };
+    const onWindowMessage = (event: MessageEvent): void => {
+      // oxlint-disable-next-line unicorn/prefer-global-this -- DOM types window as the window proxy; globalThis does not overlap
+      if (event.source !== window) {
+        return;
+      }
+      const data: unknown = event.data;
+      if (
+        typeof data !== "object" ||
+        data === null ||
+        Array.isArray(data) ||
+        (data as { t?: unknown }).t !== "qntx-wallet:device" ||
+        (data as { id?: unknown }).id !== id
+      ) {
+        return;
+      }
+      finish((data as { available?: unknown }).available === true);
+    };
+    const timer = globalThis.setTimeout(() => {
+      finish(false);
+    }, DEVICE_PROBE_MS);
+    window.addEventListener("message", onWindowMessage);
+    try {
+      window.postMessage({ t: "qntx-wallet:device-probe", id }, "*");
+    } catch {
+      finish(false);
+    }
+  });
+}
+
 export async function createElectronWallet(options: WalletOptions): Promise<Wallet> {
   const { autoLock } = options;
   if (autoLock.platform !== "web") {
@@ -207,10 +247,12 @@ export async function createElectronWallet(options: WalletOptions): Promise<Wall
     return mainPort;
   };
 
+  const deviceFactorAvailable = await probeDeviceFactor();
   let wallet: Wallet;
   try {
     wallet = await connectKernel({
-      factors: "software",
+      factors: deviceFactorAvailable ? "desktop" : "software",
+      deviceFactorAvailable: () => deviceFactorAvailable,
       commandSignal: (method) => (confirmable.has(method) ? scope.signal : undefined),
       spawn,
       passkey: options.passkey,

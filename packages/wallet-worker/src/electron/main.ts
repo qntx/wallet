@@ -16,6 +16,7 @@ import {
   ipcMain,
   MessageChannelMain,
   powerMonitor,
+  safeStorage,
   session,
   utilityProcess,
   webContents,
@@ -25,6 +26,7 @@ import type { UtilityProcess, WebContents } from "electron";
 import { createBroker } from "./broker.ts";
 import type { Broker, KernelProcess } from "./broker.ts";
 import type { CommandPolicy } from "./commands.ts";
+import { createSafeStorageDevice } from "./device.ts";
 import type { ExportHost } from "./reveal.ts";
 
 export type { CommandPolicy, CommandPrompt } from "./commands.ts";
@@ -36,6 +38,8 @@ export type WalletHostOptions = {
   readonly isolatedExports?: boolean;
   /** Exact origin of the one window allowed to hold a kernel (e.g. "app://wallet"). */
   readonly origin: string;
+  /** Opt in to the Electron safeStorage device factor. */
+  readonly deviceFactor?: "safeStorage";
 };
 
 export type WalletHost = {
@@ -46,6 +50,9 @@ export type WalletHost = {
 function assertState(options: WalletHostOptions): void {
   if (options.isolatedExports !== undefined && typeof options.isolatedExports !== "boolean") {
     throw new TypeError("isolatedExports must be a boolean");
+  }
+  if (options.deviceFactor !== undefined && options.deviceFactor !== "safeStorage") {
+    throw new TypeError('deviceFactor must be "safeStorage"');
   }
   if (!app.isReady()) {
     throw new Error("installWalletHost must run after the app is ready");
@@ -95,10 +102,26 @@ export function installWalletHost(options: WalletHostOptions): WalletHost {
           commands: {
             policy: options.commandPolicy,
             locale: app.getLocale(),
-            channel: () => new MessageChannelMain(),
           },
         }),
     ...(options.isolatedExports === true ? { exports: exportHost } : {}),
+    ...(options.deviceFactor === "safeStorage"
+      ? {
+          device: createSafeStorageDevice(
+            {
+              isAsyncEncryptionAvailable: () => safeStorage.isAsyncEncryptionAvailable(),
+              encryptStringAsync: (text) => safeStorage.encryptStringAsync(text),
+              decryptStringAsync: (encrypted) =>
+                safeStorage.decryptStringAsync(Buffer.from(encrypted)),
+              ...(process.platform === "linux"
+                ? { getSelectedStorageBackend: () => safeStorage.getSelectedStorageBackend() }
+                : {}),
+            },
+            process.platform,
+          ),
+        }
+      : {}),
+    channel: () => new MessageChannelMain(),
     dir,
     fork: () =>
       toKernelProcess(
@@ -168,6 +191,8 @@ export function installWalletHost(options: WalletHostOptions): WalletHost {
   const onCancel = (event: Electron.IpcMainEvent, message: unknown): void => {
     broker.onCancel(event.sender, event.senderFrame ?? undefined, message);
   };
+  const onProbe = (event: Electron.IpcMainInvokeEvent, message: unknown): Promise<boolean> =>
+    broker.probeDeviceFactor(event.sender, event.senderFrame, message);
   const onExport = (event: Electron.IpcMainEvent, message: unknown): void => {
     const [reply] = event.ports;
     if (event.ports.length !== 1 || reply === undefined) {
@@ -189,6 +214,7 @@ export function installWalletHost(options: WalletHostOptions): WalletHost {
       },
     });
   };
+  ipcMain.handle("qntx-wallet:device-probe", onProbe);
   ipcMain.on("qntx-wallet:cancel", onCancel);
   ipcMain.on("qntx-wallet:export", onExport);
   ipcMain.on("qntx-wallet:port", onPort);
@@ -212,6 +238,7 @@ export function installWalletHost(options: WalletHostOptions): WalletHost {
         unwire();
       }
       wired.clear();
+      ipcMain.removeHandler("qntx-wallet:device-probe");
       ipcMain.off("qntx-wallet:cancel", onCancel);
       ipcMain.off("qntx-wallet:export", onExport);
       ipcMain.off("qntx-wallet:port", onPort);

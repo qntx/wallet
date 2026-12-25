@@ -347,6 +347,7 @@ export function startKernel(
 
   const onLock = (reason: LockReason): void => {
     platform.commands?.cancel();
+    platform.device?.cancel();
     invalidateExport();
     for (const module of ctx.modules) {
       module.lock();

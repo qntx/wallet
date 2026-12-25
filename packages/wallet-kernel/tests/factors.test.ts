@@ -215,6 +215,7 @@ function fakeDevice(): FakeDevice {
     mode: "ok",
     envelopeCount: () => envelopes.size,
     store: {
+      cancel: () => undefined,
       seal: async (id, key) => {
         calls.push({ op: "seal", id });
         await Promise.resolve();

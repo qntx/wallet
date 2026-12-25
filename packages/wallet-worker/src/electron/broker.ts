@@ -14,14 +14,17 @@ import { int, obj, validate } from "@qntx/wallet/protocol";
 
 import { exportTarget } from "../export.ts";
 import { commandRules, isIdleMinutes } from "../shared.ts";
-import { listenCommands } from "./commands.ts";
-import type { CommandHost, CommandChannel } from "./commands.ts";
+import { listenControl } from "./commands.ts";
+import type { CommandHost, CommandChannel, ControlPort } from "./commands.ts";
+import type { SafeStorageDevice } from "./device.ts";
 import { complete, reveal } from "./reveal.ts";
 import type { ExportHost, ReplyPort, SetTimer } from "./reveal.ts";
 
 export type BrokerDeps = {
   readonly origin: string;
   readonly commands?: CommandHost;
+  readonly device?: SafeStorageDevice;
+  readonly channel: () => { port1: ControlPort; port2: unknown };
   readonly exports?: ExportHost;
   /** Absolute vault directory; main creates it before use. */
   readonly dir: string;
@@ -60,6 +63,12 @@ export type Broker = {
     ports: ReadonlyArray<unknown>,
   ) => void;
   readonly onCancel: (contents: Contents, frame: SenderFrame | undefined, message: unknown) => void;
+  readonly probeDeviceFactor: (
+    contents: Contents,
+    // oxlint-disable-next-line typescript/no-restricted-types -- IpcMainEvent.senderFrame is null-typed, not undefined
+    frame: SenderFrame | null,
+    message: unknown,
+  ) => Promise<boolean>;
   readonly onExport: (
     contents: Contents,
     frame: SenderFrame | undefined,
@@ -121,12 +130,12 @@ function closePort(port: unknown): void {
   }
 }
 
-function snapshot({ policy, locale, channel }: CommandHost) {
+function snapshot({ policy, locale }: CommandHost) {
   const { confirm, allowDataKey, methods } = policy;
   if (typeof confirm !== "function" || typeof allowDataKey !== "function") {
     throw new TypeError("invalid command policy callbacks");
   }
-  return { confirm, allowDataKey, channel, rules: commandRules({ locale, methods }) };
+  return { confirm, allowDataKey, rules: commandRules({ locale, methods }) };
 }
 
 export function createBroker(deps: BrokerDeps): Broker {
@@ -204,10 +213,10 @@ export function createBroker(deps: BrokerDeps): Broker {
       }
     });
     const transfer = [port];
-    if (host !== undefined) {
-      const { port1, port2 } = host.channel();
+    if (host !== undefined || deps.device !== undefined) {
+      const { port1, port2 } = deps.channel();
       transfer.push(port2);
-      commands = listenCommands(
+      commands = listenControl(
         port1,
         host,
         () =>
@@ -216,6 +225,7 @@ export function createBroker(deps: BrokerDeps): Broker {
             : undefined,
         () => abortExport !== undefined,
         deps.setTimer,
+        deps.device,
       );
     }
     child.postMessage(
@@ -225,6 +235,7 @@ export function createBroker(deps: BrokerDeps): Broker {
         dir: deps.dir,
         ...(deps.exports === undefined ? {} : { isolatedExports: true }),
         ...(host === undefined ? {} : { commands: host.rules }),
+        ...(deps.device === undefined ? {} : { deviceFactor: "safeStorage" }),
       },
       transfer,
     );
@@ -283,6 +294,25 @@ export function createBroker(deps: BrokerDeps): Broker {
       owner = contents;
       ownerFrame = frame;
       requestFork(message.id, message.idleMinutes, ports[0]);
+    },
+
+    async probeDeviceFactor(contents, frame, message) {
+      const request = validate(obj({ id: int(0, Number.MAX_SAFE_INTEGER) }), message);
+      const frameOk = frame !== null && frame.top === frame && frame.origin === deps.origin;
+      if (
+        request === undefined ||
+        !frameOk ||
+        contents.isDestroyed() ||
+        deps.device === undefined ||
+        !deps.hasSingleInstanceLock()
+      ) {
+        return false;
+      }
+      try {
+        return await deps.device.available();
+      } catch {
+        return false;
+      }
     },
 
     onCancel(contents, frame, message) {

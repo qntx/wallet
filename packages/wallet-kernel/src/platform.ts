@@ -118,6 +118,8 @@ export type CommandControl = {
 export type DeviceFactorStore = {
   readonly seal: (id: string, key: Uint8Array) => Promise<Uint8Array>;
   readonly open: (id: string, sealed: Uint8Array) => Promise<Uint8Array>;
+  /** Abandons every pending operation: a lock means its late reply must never open the vault. */
+  readonly cancel: () => void;
 };
 
 export type KernelPlatform = {

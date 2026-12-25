@@ -4,7 +4,7 @@ import { ValidationError } from "@qntx/wallet/protocol";
 
 import { createBroker } from "../src/electron/broker.ts";
 import type { BrokerDeps, Contents, KernelProcess, SenderFrame } from "../src/electron/broker.ts";
-import type { CommandHost, CommandPolicy, CommandPrompt } from "../src/electron/commands.ts";
+import type { CommandPolicy, CommandPrompt, ControlPort } from "../src/electron/commands.ts";
 
 const ORIGIN = "app://wallet";
 const DIR = "/tmp/qntx-wallet-test";
@@ -31,6 +31,7 @@ function world(overrides: Partial<BrokerDeps> = {}): World {
   let timerFn: (() => void) | undefined;
   const deps: BrokerDeps = {
     origin: ORIGIN,
+    channel: controlPair,
     dir: DIR,
     fork: () => {
       let killed = false;
@@ -361,11 +362,86 @@ describe("createBroker — release and killAll", () => {
   });
 });
 
+function fakeDevice(available: boolean | Error = true) {
+  return {
+    available: async () => {
+      await Promise.resolve();
+      if (available instanceof Error) {
+        throw available;
+      }
+      return available;
+    },
+    seal: async () => {
+      await Promise.resolve();
+      return new Uint8Array([1]);
+    },
+    open: async () => {
+      await Promise.resolve();
+      return new Uint8Array(32);
+    },
+  };
+}
+
+describe("createBroker — safeStorage device", () => {
+  it("answers the availability probe only for the exact top frame", async () => {
+    const w = world({ device: fakeDevice(true) });
+    await expect(w.broker.probeDeviceFactor(w.contents(1), w.frame(), { id: 1 })).resolves.toBe(
+      true,
+    );
+    await expect(
+      w.broker.probeDeviceFactor(w.contents(1), w.frame("app://other"), { id: 1 }),
+    ).resolves.toBe(false);
+    await expect(
+      w.broker.probeDeviceFactor(w.contents(1), w.frame(undefined, "other"), { id: 1 }),
+    ).resolves.toBe(false);
+    await expect(w.broker.probeDeviceFactor(w.contents(1), null, { id: 1 })).resolves.toBe(false);
+    await expect(
+      w.broker.probeDeviceFactor(w.contents(1), w.frame(), { id: 1, extra: 1 }),
+    ).resolves.toBe(false);
+  });
+
+  it("fails the probe closed without a device, a lock, or a working probe", async () => {
+    await expect(
+      world().broker.probeDeviceFactor(world().contents(1), world().frame(), { id: 1 }),
+    ).resolves.toBe(false);
+    const locked = world({ device: fakeDevice(true), hasSingleInstanceLock: () => false });
+    await expect(
+      locked.broker.probeDeviceFactor(locked.contents(1), locked.frame(), { id: 1 }),
+    ).resolves.toBe(false);
+    const broken = world({ device: fakeDevice(new Error("probe failed")) });
+    await expect(
+      broken.broker.probeDeviceFactor(broken.contents(1), broken.frame(), { id: 1 }),
+    ).resolves.toBe(false);
+    const unavailable = world({ device: fakeDevice(false) });
+    await expect(
+      unavailable.broker.probeDeviceFactor(unavailable.contents(1), unavailable.frame(), { id: 1 }),
+    ).resolves.toBe(false);
+  });
+
+  it("sends the device init and the private control port", () => {
+    const pair = controlPair();
+    const w = world({ device: fakeDevice(true), channel: () => pair });
+    const port = fakePort();
+    w.broker.onPort(w.contents(1), w.frame(), REQUEST, [port]);
+    expect(w.kernels[0]?.messages()).toStrictEqual([
+      {
+        message: {
+          t: "init",
+          idleMinutes: 15,
+          dir: DIR,
+          deviceFactor: "safeStorage",
+        },
+        transfer: [port, pair.port2],
+      },
+    ]);
+  });
+});
+
 function controlPair() {
   const answers: unknown[] = [];
   let receive = (_event: { data: unknown }): void => {};
   let close = () => {};
-  const port1: ReturnType<CommandHost["channel"]>["port1"] = {
+  const port1: ControlPort = {
     on: (_event, listener) => {
       receive = listener;
     },
@@ -404,7 +480,7 @@ it.each([
     allowDataKey: () => true,
   };
   Object.assign(policy.methods, invalid);
-  expect(() => world({ commands: { policy, locale: "en", channel: controlPair } })).toThrow(
+  expect(() => world({ commands: { policy, locale: "en" }, channel: controlPair })).toThrow(
     ValidationError,
   );
 });
@@ -451,7 +527,8 @@ async function commandTrace(stop: (typeof stops)[number]): Promise<void> {
   const next = controlPair();
   let active = first;
   const w = world({
-    commands: { policy, locale: "ja", channel: () => active },
+    commands: { policy, locale: "ja" },
+    channel: () => active,
     exports: {
       confirm: async () => Promise.resolve(true),
       connect: () => {
