@@ -92,8 +92,8 @@
     "pack:local": "vp pack && bun pm pack"
   },
   "dependencies": {
-    "@scure/base": "2.4.0",
-    "cborg": "7.0.0"
+    "@scure/base": "2.5.1",
+    "cborg": "7.0.1"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "0.18.5",
@@ -102,9 +102,9 @@
     "@qntx/tsconfig": "1.0.1",
     "@qntx/ur": "4.2.0",
     "@qntx/wallet-chains": "0.18.0",
-    "@scure/bip32": "2.4.0",
-    "@scure/bip39": "2.4.0",
-    "@scure/btc-signer": "2.4.1",
+    "@scure/bip32": "2.5.0",
+    "@scure/bip39": "2.5.0",
+    "@scure/btc-signer": "2.5.0",
     "@types/node": "26.6.11",
     "fast-check": "4.11.0",
     "publint": "0.3.25",
