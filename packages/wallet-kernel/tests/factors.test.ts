@@ -1,3 +1,5 @@
+import { pbkdf2 } from "@noble/hashes/pbkdf2.js";
+import { sha256, sha512 } from "@noble/hashes/sha2.js";
 import { bytesToHex, hexToBytes, utf8ToBytes } from "@noble/hashes/utils.js";
 import { base64urlnopad } from "@scure/base";
 import { describe, expect, it } from "vite-plus/test";
@@ -544,20 +546,11 @@ describe("desktop device factor", () => {
   });
 
   it("generates device states, restarts and late OS replies without losing password access", async () => {
-    // The state machine under test is factor durability, not password stretching: this deterministic
-    // function keeps generated sequences fast while preserving password equality and salt separation.
-    const quickPbkdf2: Pbkdf2 = async (_hash, secret, salt, _iterations, length) => {
+    // The state machine under test is factor durability, not password stretching: the real KDF at
+    // one round keeps generated sequences fast without weakening password equality or salt separation.
+    const quickPbkdf2: Pbkdf2 = async (hash, secret, salt, _iterations, length) => {
       await Promise.resolve();
-      const out = new Uint8Array(length);
-      let state = length + salt.length;
-      for (const byte of [...secret, ...salt]) {
-        state = (Math.imul(state, 1664525) + byte + 1013904223) >>> 0;
-      }
-      for (let index = 0; index < out.length; index += 1) {
-        state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
-        out[index] = state >>> 24;
-      }
-      return out;
+      return pbkdf2(hash === "sha256" ? sha256 : sha512, secret, salt, { c: 1, dkLen: length });
     };
     const nextInt = (seed: { value: number }, modulo: number): number => {
       seed.value = (Math.imul(seed.value, 1664525) + 1013904223) >>> 0;
