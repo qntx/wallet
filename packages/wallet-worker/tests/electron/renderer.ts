@@ -10,7 +10,7 @@ import { hexToBytes } from "@noble/hashes/utils.js";
 import { nobleBackend, verifyEvent } from "@qntx/nostr";
 import { bitcoinAddressScript } from "@qntx/spark/signer";
 import { WalletError } from "@qntx/wallet";
-import type { Wallet } from "@qntx/wallet";
+import type { UnlockFactor, VerifyFactor, Wallet } from "@qntx/wallet";
 import { createMemoryAnchor, createMemoryStore, startKernel } from "@qntx/wallet-kernel";
 import type { Port } from "@qntx/wallet-kernel";
 import { chains } from "@qntx/wallet/chains";
@@ -220,6 +220,7 @@ function baselineKernel(): {
   startKernel(
     {
       ...basePlatform(),
+      desktop: true,
       store: createMemoryStore(),
       anchor: createMemoryAnchor(),
       policy: {
@@ -522,6 +523,18 @@ async function auxRefusal(role: string): Promise<void> {
 
 const code = (error: unknown): string => (error instanceof WalletError ? error.code : "unexpected");
 
+/**
+ * The host types exclude `device` from verification inputs because it proves no user presence, but
+ * the exclusion only holds if the kernel enforces it on its own. This guard presents a well-formed
+ * unlock factor as a verification input exactly as a host ignoring the types would — the kernel,
+ * not the host compiler, is the validation boundary the device-factor case tests.
+ */
+const asVerifyInput = (factor: UnlockFactor): factor is VerifyFactor =>
+  factor.kind === "device" ||
+  factor.kind === "hardware" ||
+  factor.kind === "passkey" ||
+  (factor.kind === "password" && typeof factor.password === "string");
+
 async function caseIsolatedExport(): Promise<void> {
   const [keyVector, phraseVector] = nip06.vectors;
   if (keyVector === undefined || phraseVector === undefined) {
@@ -629,22 +642,25 @@ async function caseDeviceFactor(): Promise<void> {
       wallet
         .getSnapshot()
         .factors.map((factor) => factor.kind)
-        .sort()
+        .toSorted()
         .join(",");
-    const unlockCode = async (factor?: Parameters<Wallet["vault"]["unlock"]>[0]): Promise<string> =>
-      wallet.vault.unlock(factor).then(
-        () => "ok",
-        (error) => code(error),
-      );
+    const unlockCode = async (
+      factor?: Parameters<Wallet["vault"]["unlock"]>[0],
+    ): Promise<string> => {
+      try {
+        await wallet.vault.unlock(factor);
+        return "ok";
+      } catch (error) {
+        return code(error);
+      }
+    };
 
     await wallet.vault.unlock(password);
     checks["password-only-start"] = kinds() === "password" && wallet.getSnapshot().appLock;
     const wrong = await wallet.vault
       .setAppLock(false, { kind: "password", password: `wrong ${PASSWORD}` })
-      .then(
-        () => "ok",
-        (error) => code(error),
-      );
+      .then(() => "ok")
+      .catch(code);
     checks["wrong-password-keeps-password-only"] =
       wrong === "wrong-password" && kinds() === "password";
 
@@ -669,10 +685,14 @@ async function caseDeviceFactor(): Promise<void> {
 
       await wallet.vault.unlock({ kind: "device" });
       checks["device-unlocks"] = wallet.getSnapshot().vault.status === "unlocked";
-      const verified = await wallet.vault.setBlindSigning(true, { kind: "device" } as never).then(
-        () => "ok",
-        (error) => code(error),
-      );
+      const deviceFactor: UnlockFactor = { kind: "device" };
+      if (!asVerifyInput(deviceFactor)) {
+        throw new Error("device factor input malformed");
+      }
+      const verified = await wallet.vault
+        .setBlindSigning(true, deviceFactor)
+        .then(() => "ok")
+        .catch(code);
       checks["device-cannot-verify"] = verified === "invalid-input";
 
       report("please-kill-utility");
@@ -686,7 +706,7 @@ async function caseDeviceFactor(): Promise<void> {
       await wallet.vault.unlock({ kind: "device" });
       checks["device-survives-respawn"] =
         wallet.getSnapshot().vault.status === "unlocked" &&
-        wallet.getSnapshot().deviceFactorAvailable === true;
+        wallet.getSnapshot().deviceFactorAvailable;
 
       await wallet.vault.setAppLock(true, password);
       checks["password-removes-device"] = kinds() === "password" && wallet.getSnapshot().appLock;
@@ -695,10 +715,10 @@ async function caseDeviceFactor(): Promise<void> {
       await wallet.vault.unlock(password);
       checks["password-still-unlocks"] = wallet.getSnapshot().vault.status === "unlocked";
     } else {
-      const refused = await wallet.vault.setAppLock(false, password).then(
-        () => "ok",
-        (error) => code(error),
-      );
+      const refused = await wallet.vault
+        .setAppLock(false, password)
+        .then(() => "ok")
+        .catch(code);
       checks["unavailable-store-refuses-enrollment"] =
         (refused === "unsupported" || refused === "unavailable") &&
         kinds() === "password" &&
