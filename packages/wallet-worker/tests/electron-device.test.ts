@@ -1,3 +1,4 @@
+// oxlint-disable vitest/no-conditional-in-test -- the control-channel driver type-narrows untyped protocol messages with conditional guards by design
 import { base64urlnopad } from "@scure/base";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -75,17 +76,19 @@ async function failure(promise: Promise<unknown>): Promise<string | undefined> {
 
 describe("Electron safeStorage device factor", () => {
   it("refuses insecure stores and mismatched device envelopes", async () => {
-    for (const backend of ["basic_text", "unknown", "plaintext"]) {
-      const storage = fakeStorage();
-      storage.backend = backend;
-      const device = createSafeStorageDevice(storage, "linux");
-      await expect(failure(device.seal(FACTOR_ID, KEY))).resolves.toBe("unsupported");
-      await expect(
-        failure(device.open(FACTOR_ID, ciphertext(label(FACTOR_ID, KEY)))),
-      ).resolves.toBe("unsupported");
-      expect(storage.encryptCalls).toStrictEqual([]);
-      expect(storage.decryptCalls).toBe(0);
-    }
+    await Promise.all(
+      ["basic_text", "unknown", "plaintext"].map(async (backend) => {
+        const storage = fakeStorage();
+        storage.backend = backend;
+        const device = createSafeStorageDevice(storage, "linux");
+        await expect(failure(device.seal(FACTOR_ID, KEY))).resolves.toBe("unsupported");
+        await expect(
+          failure(device.open(FACTOR_ID, ciphertext(label(FACTOR_ID, KEY)))),
+        ).resolves.toBe("unsupported");
+        expect(storage.encryptCalls).toStrictEqual([]);
+        expect(storage.decryptCalls).toBe(0);
+      }),
+    );
 
     const storage = fakeStorage();
     const device = createSafeStorageDevice(storage, "linux");
@@ -101,7 +104,7 @@ describe("Electron safeStorage device factor", () => {
     await expect(failure(device.seal(FACTOR_ID, KEY))).resolves.toBe("unsupported");
     storage.encryptPrefix = "v11";
     const v10 = ciphertext(label(FACTOR_ID, KEY), "v10");
-    const decryptCalls = storage.decryptCalls;
+    const { decryptCalls } = storage;
     await expect(failure(device.open(FACTOR_ID, v10))).resolves.toBe("unsupported");
     expect(storage.decryptCalls).toBe(decryptCalls);
     const plaintext = encoder.encode(label(FACTOR_ID, KEY));
@@ -114,9 +117,11 @@ describe("Electron safeStorage device factor", () => {
       ciphertext(label(FACTOR_ID, new Uint8Array(33))),
       ciphertext(`${label(FACTOR_ID, KEY)}=`),
     ];
-    for (const mismatch of mismatches) {
-      await expect(failure(device.open(FACTOR_ID, mismatch))).resolves.toBe("factor-invalidated");
-    }
+    await Promise.all(
+      mismatches.map(async (mismatch) => {
+        await expect(failure(device.open(FACTOR_ID, mismatch))).resolves.toBe("factor-invalidated");
+      }),
+    );
     const encoded = base64urlnopad.encode(KEY);
     const nonCanonical = ciphertext(`qntx-device:1:${FACTOR_ID}:${encoded.slice(0, -1)}B`);
     await expect(failure(device.open(FACTOR_ID, nonCanonical))).resolves.toBe("factor-invalidated");
@@ -147,7 +152,7 @@ type TestPort = {
   readonly received: unknown[];
   readonly on: (event: "message", listener: (event: { data: unknown }) => void) => void;
   readonly once: (event: "close", listener: () => void) => void;
-  readonly postMessage: (message: unknown) => void;
+  readonly postMessage: (message: unknown, targetOrigin?: string) => void;
   readonly start: () => void;
   readonly close: () => void;
   readonly removeAllListeners: () => void;
@@ -186,10 +191,10 @@ function linkedPorts(): { main: TestPort; utility: TestPort } {
         endpoint.port?.sent.push(message);
         const copy = structuredClone(message);
         queueMicrotask(() => {
-          const peer = endpoint.peer;
+          const { peer } = endpoint;
           if (peer !== undefined && !peer.closed) {
             peer.port?.received.push(copy);
-            for (const listener of [...peer.listeners]) {
+            for (const listener of peer.listeners) {
               listener({ data: copy });
             }
           }
@@ -202,9 +207,9 @@ function linkedPorts(): { main: TestPort; utility: TestPort } {
         }
         endpoint.closed = true;
         queueMicrotask(() => {
-          const peer = endpoint.peer;
+          const { peer } = endpoint;
           if (peer !== undefined && !peer.closed) {
-            for (const listener of [...peer.closeListeners]) {
+            for (const listener of peer.closeListeners) {
               listener();
             }
           }
@@ -363,20 +368,20 @@ describe("private device channel", () => {
         await Promise.resolve();
         return new Uint8Array([1]);
       },
-      open: () => open,
+      open: async () => open,
     };
     const { utilityDevice, mainChannel, mainPort } = deviceChannel(device);
 
     const operation = utilityDevice.open(FACTOR_ID, new Uint8Array([1]));
     await new Promise((resolve) => {
-      setTimeout(resolve, 0);
+      setTimeout(resolve);
     });
     const rejection = kernelFailure(operation);
     mainChannel.cancel();
     await expect(rejection).resolves.toBe("unavailable");
     resolveOpen?.(new Uint8Array(32).fill(9));
     await new Promise((resolve) => {
-      setTimeout(resolve, 0);
+      setTimeout(resolve);
     });
     expect(
       mainPort.sent.filter(
@@ -401,7 +406,7 @@ describe("private device channel", () => {
         await Promise.resolve();
         return new Uint8Array([1]);
       },
-      open: () =>
+      open: async () =>
         new Promise<Uint8Array>((resolve) => {
           resolvers.push(resolve);
         }),
@@ -409,13 +414,13 @@ describe("private device channel", () => {
     const { utilityDevice, utilityTimer, mainPort } = deviceChannel(device);
     const first = utilityDevice.open(FACTOR_ID, new Uint8Array([1]));
     await new Promise((resolve) => {
-      setTimeout(resolve, 0);
+      setTimeout(resolve);
     });
     utilityTimer.fire(30_000);
     await expect(kernelFailure(first)).resolves.toBe("unavailable");
     resolvers[0]?.(new Uint8Array(32).fill(9));
     await new Promise((resolve) => {
-      setTimeout(resolve, 0);
+      setTimeout(resolve);
     });
     expect(
       mainPort.sent.filter(
@@ -425,7 +430,7 @@ describe("private device channel", () => {
 
     const second = utilityDevice.open(FACTOR_ID, new Uint8Array([1]));
     await new Promise((resolve) => {
-      setTimeout(resolve, 0);
+      setTimeout(resolve);
     });
     resolvers[1]?.(new Uint8Array(32).fill(8));
     await expect(second).resolves.toStrictEqual(new Uint8Array(32).fill(8));
@@ -433,7 +438,7 @@ describe("private device channel", () => {
 
   const flush = async (): Promise<void> => {
     await new Promise((resolve) => {
-      setTimeout(resolve, 0);
+      setTimeout(resolve);
     });
   };
 
@@ -447,11 +452,11 @@ describe("private device channel", () => {
       await Promise.resolve();
       return true;
     },
-    seal: () =>
+    seal: async () =>
       new Promise<Uint8Array>((resolve) => {
         resolvers.push(resolve);
       }),
-    open: () =>
+    open: async () =>
       new Promise<Uint8Array>((resolve) => {
         resolvers.push(resolve);
       }),
@@ -460,11 +465,14 @@ describe("private device channel", () => {
   it("wipes the key of a request discarded for a stale scope", async () => {
     const resolvers: Array<(value: Uint8Array) => void> = [];
     const { mainPort, utilityPort } = deviceChannel(hangingDevice(resolvers));
-    utilityPort.postMessage({
-      id: 1,
-      scope: 5,
-      seal: { factorId: FACTOR_ID, key: new Uint8Array(32).fill(3) },
-    });
+    utilityPort.postMessage(
+      {
+        id: 1,
+        scope: 5,
+        seal: { factorId: FACTOR_ID, key: new Uint8Array(32).fill(3) },
+      },
+      "*",
+    );
     await flush();
     expect(mainPort.received).toHaveLength(1);
     expect(sealRequestKey(mainPort, 0)).toStrictEqual(new Uint8Array(32));
@@ -483,11 +491,14 @@ describe("private device channel", () => {
     const rejection = kernelFailure(first);
     await flush();
     expect(mainPort.received).toHaveLength(1);
-    utilityPort.postMessage({
-      id: 2,
-      scope: 0,
-      seal: { factorId: FACTOR_ID, key: new Uint8Array(32).fill(4) },
-    });
+    utilityPort.postMessage(
+      {
+        id: 2,
+        scope: 0,
+        seal: { factorId: FACTOR_ID, key: new Uint8Array(32).fill(4) },
+      },
+      "*",
+    );
     await flush();
     expect(mainPort.received).toHaveLength(2);
     expect(sealRequestKey(mainPort, 0)).toStrictEqual(new Uint8Array(32));
@@ -506,7 +517,7 @@ describe("private device channel", () => {
     await flush();
     utilityTimer.fire(30_000);
     await expect(rejection).resolves.toBe("unavailable");
-    mainPort.postMessage({ id: 1, scope: 0, key: new Uint8Array(32).fill(9) });
+    mainPort.postMessage({ id: 1, scope: 0, key: new Uint8Array(32).fill(9) }, "*");
     await flush();
     const replies = utilityPort.received.filter(
       (message): message is { key: Uint8Array } =>
@@ -522,7 +533,7 @@ describe("private device channel", () => {
     const operation = utilityDevice.seal(FACTOR_ID, KEY);
     const rejection = kernelFailure(operation);
     await flush();
-    mainPort.postMessage({ id: 1, scope: 0, key: new Uint8Array(32).fill(9) });
+    mainPort.postMessage({ id: 1, scope: 0, key: new Uint8Array(32).fill(9) }, "*");
     await flush();
     await expect(rejection).resolves.toBe("unavailable");
     const replies = utilityPort.received.filter(

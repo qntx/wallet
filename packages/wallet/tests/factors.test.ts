@@ -158,11 +158,9 @@ describe("desktop host", () => {
 
   it("requires an explicit unlock factor and resolves device without material", async () => {
     expect(() => defaultUnlockFactor(desktop)).toThrow(WalletError);
-    try {
-      defaultUnlockFactor(desktop);
-    } catch (error) {
-      expect(error instanceof WalletError && error.code).toBe("invalid-input");
-    }
+    expect(() => defaultUnlockFactor(desktop)).toThrow(
+      expect.objectContaining({ code: "invalid-input" }) as WalletError,
+    );
     const wire = new SecretWire();
     await expect(resolveFactor(desktop, { kind: "device" }, wire)).resolves.toStrictEqual({
       kind: "device",

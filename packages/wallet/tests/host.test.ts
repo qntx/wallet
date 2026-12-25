@@ -994,7 +994,7 @@ describe("snapshot", () => {
     expect(calls).toBe(1);
     expect(wallet.getSnapshot()).not.toBe(first);
     expect(wallet.getSnapshot().deviceFactorAvailable).toBe(true);
-    wallet.destroy();
+    await wallet.destroy();
   });
 });
 

@@ -438,11 +438,11 @@ export function assertFactorKindAvailable(
  */
 export function assertInitialFactor(platform: KernelPlatform, factor: Factor): void {
   const initial =
-    platform.keystore !== undefined
-      ? factor.kind === "device"
-      : platform.desktop === true
+    platform.keystore === undefined
+      ? platform.desktop === true
         ? factor.kind === "password"
-        : factor.kind === "password" || factor.kind === "passkey";
+        : factor.kind === "password" || factor.kind === "passkey"
+      : factor.kind === "device";
   if (!initial) {
     throw new KernelError("unsupported", "this factor cannot establish a vault here");
   }

@@ -50,4 +50,3 @@ export const deviceReply: Validator<DeviceReply> = union(
     failed: union(literal("unsupported"), literal("unavailable"), literal("factor-invalidated")),
   }),
 );
-

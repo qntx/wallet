@@ -23,7 +23,7 @@ function fakeEvents(): FakeEvents {
       }
     },
     emit: (data, source) => {
-      for (const listener of [...listeners]) {
+      for (const listener of listeners) {
         listener({ data, source: source ?? fake } as MessageEvent);
       }
     },
@@ -59,7 +59,7 @@ function manualTimer(): {
 }
 
 async function settled(promise: Promise<boolean>): Promise<boolean | "pending"> {
-  return await Promise.race([
+  return Promise.race([
     promise,
     Promise.resolve("pending" as const).then(async (value) => {
       await Promise.resolve();
@@ -79,9 +79,9 @@ describe("device capability probe", () => {
     const events = fakeEvents();
     const timer = manualTimer();
     const probe = waitForDeviceFactor(7, events, timer.setTimer);
-    timer.advance(2_000);
-    expect(await settled(probe)).toBe("pending");
-    timer.advance(1_000);
+    timer.advance(2000);
+    await expect(settled(probe)).resolves.toBe("pending");
+    timer.advance(1000);
     events.emit(reply(7, true));
     await expect(probe).resolves.toBe(true);
     expect(events.listenerCount()).toBe(0);
@@ -92,7 +92,7 @@ describe("device capability probe", () => {
     const timer = manualTimer();
     const probe = waitForDeviceFactor(7, events, timer.setTimer);
     timer.advance(DEVICE_PROBE_MS - 1);
-    expect(await settled(probe)).toBe("pending");
+    await expect(settled(probe)).resolves.toBe("pending");
     timer.advance(1);
     await expect(probe).resolves.toBe(false);
     expect(events.listenerCount()).toBe(0);
@@ -107,8 +107,8 @@ describe("device capability probe", () => {
     events.emit(reply(7, false), { foreign: true });
     events.emit({ t: "qntx-wallet:device", id: 7 });
     events.emit({ t: "qntx-wallet:device", id: 7, available: true, extra: 1 });
-    timer.advance(5_000);
-    expect(await settled(probe)).toBe("pending");
+    timer.advance(5000);
+    await expect(settled(probe)).resolves.toBe("pending");
     events.emit(reply(7, true));
     await expect(probe).resolves.toBe(true);
   });

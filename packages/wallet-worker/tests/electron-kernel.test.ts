@@ -1,3 +1,4 @@
+// oxlint-disable vitest/no-conditional-in-test -- the raw-frame kernel driver type-narrows untyped protocol messages with conditional guards by design
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, copyFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -333,7 +334,7 @@ describe("startElectronKernel — frames over the port", () => {
     let refused = false;
     const h = kernelHarness({
       refuse: (message) => {
-        // oxlint-disable-next-line vitest/no-conditional-in-test -- the refusal must latch once, on the first response the kernel posts
+        // The refusal must latch once, on the first response the kernel posts.
         if (!refused && message["id"] === 1) {
           refused = true;
           return true;
@@ -378,6 +379,10 @@ describe("startElectronKernel — frames over the port", () => {
   });
 });
 
+type TargetedMessagePort = Omit<MessagePortLike, "postMessage"> & {
+  readonly postMessage: (message: unknown, targetOrigin?: "*") => void;
+};
+
 function privatePort() {
   let deliver: (event: { data: unknown; ports: ReadonlyArray<MessagePortLike> }) => void = () => {};
   let disconnect = () => {};
@@ -386,7 +391,7 @@ function privatePort() {
   const next = new Promise<unknown>((resolve) => {
     posted = resolve;
   });
-  const port: MessagePortLike = {
+  const port: TargetedMessagePort = {
     on: (_event, cb) => {
       deliver = cb;
     },
@@ -493,8 +498,7 @@ describe("electron kernel desktop boundary", () => {
     const response = h
       .posted()
       .map((frame) => decodeFrame(frame) as Record<string, unknown>)
-      .filter((message) => message["id"] === id)
-      .at(-1);
+      .findLast((message) => message["id"] === id);
     return must(response, `response ${id}`);
   };
   const errorCode = (response: Record<string, unknown>): string => {
@@ -537,7 +541,7 @@ describe("electron kernel desktop boundary", () => {
       });
       const session = objectField(okValue(created), "session");
       if (typeof session !== "string") {
-        throw new Error("import did not return a session");
+        throw new TypeError("import did not return a session");
       }
 
       const added = await rawCall(
@@ -559,7 +563,7 @@ describe("electron kernel desktop boundary", () => {
       const status = await rawCall(h, 3, "status", null);
       const factors = objectField(okValue(status), "factors");
       if (!Array.isArray(factors)) {
-        throw new Error("status did not return factors");
+        throw new TypeError("status did not return factors");
       }
       const passwordRow = factors.find(
         (factor) =>
@@ -657,7 +661,7 @@ describe("electron kernel vault", () => {
     const control: MessagePortLike = {
       ...base.port,
       postMessage: (message) => {
-        base.port.postMessage(message);
+        base.port.postMessage(message, "*");
         requests.push(structuredClone(message));
         if (
           typeof message !== "object" ||
@@ -778,7 +782,7 @@ describe("electron kernel vault", () => {
     const control: MessagePortLike = {
       ...base.port,
       postMessage: (message) => {
-        base.port.postMessage(message);
+        base.port.postMessage(message, "*");
         if (
           typeof message !== "object" ||
           message === null ||
@@ -835,10 +839,12 @@ describe("electron kernel vault", () => {
     const arrived = new Promise<void>((resolve) => {
       openArrived = resolve;
     });
-    const raced = wallet.vault.unlock({ kind: "device" }).then(
-      () => "ok",
-      (error: unknown) => (error instanceof Error && "code" in error ? String(error.code) : "?"),
-    );
+    const raced = wallet.vault
+      .unlock({ kind: "device" })
+      .then(() => "ok")
+      .catch((error: unknown) =>
+        error instanceof Error && "code" in error ? String(error.code) : "?",
+      );
     await arrived;
     base.send("cancel");
     const racedOutcome = await raced;
@@ -848,10 +854,12 @@ describe("electron kernel vault", () => {
     holdOpens = false;
 
     // A fresh unlock after the cancellation is a new operation: it must open normally.
-    const fresh = await wallet.vault.unlock({ kind: "device" }).then(
-      () => "ok",
-      (error: unknown) => (error instanceof Error && "code" in error ? String(error.code) : "?"),
-    );
+    const fresh = await wallet.vault
+      .unlock({ kind: "device" })
+      .then(() => "ok")
+      .catch((error: unknown) =>
+        error instanceof Error && "code" in error ? String(error.code) : "?",
+      );
     expect(["cancelled", "unavailable"]).toContain(racedOutcome);
     expect(fresh).toBe("ok");
     await wallet.destroy();

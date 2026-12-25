@@ -183,16 +183,16 @@ export function privateControl(
           },
         };
 
-  const deviceOperation = (
+  const deviceOperation = async (
     operation: "seal" | "open",
     factorId: string,
     bytes: Uint8Array,
   ): Promise<Uint8Array> => {
     if (closed) {
-      return Promise.reject(new KernelError("unavailable", "device channel closed"));
+      throw new KernelError("unavailable", "device channel closed");
     }
     if (pendingDevice !== undefined) {
-      return Promise.reject(new KernelError("conflict", "device operation pending"));
+      throw new KernelError("conflict", "device operation pending");
     }
     const id = ++sequence;
     return new Promise<Uint8Array>((resolve, reject) => {
@@ -236,8 +236,8 @@ export function privateControl(
 
   const device: DeviceFactorStore | undefined = deviceEnabled
     ? {
-        seal: (factorId, key) => deviceOperation("seal", factorId, key),
-        open: (factorId, sealed) => deviceOperation("open", factorId, sealed),
+        seal: async (factorId, key) => deviceOperation("seal", factorId, key),
+        open: async (factorId, sealed) => deviceOperation("open", factorId, sealed),
         cancel,
         capture: captureGeneration,
       }
