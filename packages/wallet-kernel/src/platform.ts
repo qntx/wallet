@@ -145,8 +145,8 @@ export type KernelPlatform = {
   readonly policy: KernelPolicy;
   /**
    * The device keystore — present only on hosts with secure hardware (RN). `undefined` on web/node.
-   * When present, the only vault factor kind is `hardware`; when absent, only `password`/`passkey`
-   * — enforced by the kernel at every factor entry.
+   * When present, the only vault factor kind is `hardware`. When absent, software factors are the
+   * default and the silent `device` factor exists only where the separate desktop store is present.
    */
   readonly keystore: Keystore | undefined;
   /** The desktop device-factor store — present only on hosts that opt into safeStorage. */
@@ -401,8 +401,8 @@ export function serializeCeremonies(
 /**
  * Factor-kind gate by platform: a keystore host (RN) takes only `device`/`hardware` vault factors —
  * a password there would let a compromised main runtime satisfy per-operation verification without
- * the system prompt. A desktop host takes `password`/`passkey` and, when it has a device store, the
- * silent `device` factor but never passkeys; other software hosts take `password`/`passkey`. Backup
+ * the system prompt. A desktop host takes `password` and, when it has a device store, the silent
+ * `device` factor, but never passkeys; other software hosts take `password`/`passkey`. Backup
  * factors are exempt.
  */
 export function assertFactorKindAvailable(

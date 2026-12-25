@@ -309,10 +309,10 @@ export async function enrolVerification(
 }
 
 /**
- * The native app lock: `enabled` drops the silent device factor — its keystore key is removed, the
- * DEK rotates so the key the device key protected dies with it, and every other host's session
- * invalidates — and `disabled` restores it. Already in the target state changes nothing;
- * otherwise a presence ceremony verifies first.
+ * The app lock around the silent device factor: `enabled` drops the device row and rotates the DEK
+ * (a hardware key artifact is removed first; the desktop envelope travels inside the row), and
+ * `disabled` enrolls one row. Already in the target state changes nothing; otherwise hardware asks
+ * presence and a desktop host requires a fresh password.
  */
 export async function setAppLock(
   ctx: KernelContext,
