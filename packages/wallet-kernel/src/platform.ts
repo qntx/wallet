@@ -120,6 +120,11 @@ export type DeviceFactorStore = {
   readonly open: (id: string, sealed: Uint8Array) => Promise<Uint8Array>;
   /** Abandons every pending operation: a lock means its late reply must never open the vault. */
   readonly cancel: () => void;
+  /**
+   * Captures the store's cancellation generation when a request is admitted. The returned check
+   * throws `cancelled` after `cancel` and `unavailable` after the store channel closes.
+   */
+  readonly capture: () => () => void;
 };
 
 export type KernelPlatform = {
@@ -146,11 +151,14 @@ export type KernelPlatform = {
   /**
    * The device keystore — present only on hosts with secure hardware (RN). `undefined` on web/node.
    * When present, the only vault factor kind is `hardware`. When absent, software factors are the
-   * default and the silent `device` factor exists only where the separate desktop store is present.
+   * default and the silent `device` factor exists only where the separate desktop store is
+   * present.
    */
   readonly keystore: Keystore | undefined;
+  /** A desktop shell: software factors only, no host passkey ceremonies, and no passkey vault rows. */
+  readonly desktop?: true;
   /** The desktop device-factor store — present only on hosts that opt into safeStorage. */
-  readonly device: DeviceFactorStore | undefined;
+  readonly device?: DeviceFactorStore;
   /**
    * The platform passkey authenticator — present only where the kernel runs WebAuthn ceremonies
    * itself (RN), so PRF outputs never pass through the main runtime. `undefined` on web/node, where
@@ -409,13 +417,14 @@ export function assertFactorKindAvailable(
   platform: KernelPlatform,
   kind: "device" | "hardware" | "password" | "passkey",
 ): void {
+  const desktop = platform.desktop === true;
   const available =
     kind === "hardware"
       ? platform.keystore !== undefined
       : kind === "device"
-        ? platform.keystore !== undefined || platform.device !== undefined
+        ? platform.keystore !== undefined || (desktop && platform.device !== undefined)
         : kind === "passkey"
-          ? platform.keystore === undefined && platform.device === undefined
+          ? platform.keystore === undefined && !desktop
           : platform.keystore === undefined;
   if (!available) {
     throw new KernelError("unsupported", "this factor kind is not available here");
@@ -431,7 +440,7 @@ export function assertInitialFactor(platform: KernelPlatform, factor: Factor): v
   const initial =
     platform.keystore !== undefined
       ? factor.kind === "device"
-      : platform.device !== undefined
+      : platform.desktop === true
         ? factor.kind === "password"
         : factor.kind === "password" || factor.kind === "passkey";
   if (!initial) {

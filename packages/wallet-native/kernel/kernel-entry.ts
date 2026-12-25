@@ -105,7 +105,6 @@ const platform: KernelPlatform = {
   store: createFileStore(__qntx.file),
   anchor: bindNativeAnchor(__qntx.anchor),
   keystore: bindNativeKeystore(__qntx.keystore),
-  device: undefined,
   passkey: bindNativePasskey(__qntx.passkey, (length) => __qntx.random(length)),
   card: {
     reader: bindNativeCardReader(__qntx.cardReader),

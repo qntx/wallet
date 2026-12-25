@@ -35,6 +35,13 @@ type FactorsVectors = {
 };
 const vectors = loadVectors("factors.json") as FactorsVectors;
 
+// The state machine under test is factor durability, not password stretching: the real KDF at
+// one round keeps generated sequences fast without weakening password equality or salt separation.
+const oneRoundPbkdf2: Pbkdf2 = async (hash, secret, salt, _iterations, length) => {
+  await Promise.resolve();
+  return pbkdf2(hash === "sha256" ? sha256 : sha512, secret, salt, { c: 1, dkLen: length });
+};
+
 type FactorWrapVector = {
   name: string;
   kek: string;
@@ -210,9 +217,13 @@ type FakeDevice = {
 
 type ControlledDevice = Omit<FakeDevice, "store"> & {
   readonly store: DeviceFactorStore;
+  readonly attempts: Array<{ op: "seal" | "open"; id: string }>;
   readonly holdNext: (op: "seal" | "open") => void;
   readonly pendingCount: (op?: "seal" | "open") => number;
   readonly settlePending: (op: "seal" | "open", outcome: "resolve" | "reject") => void;
+  /** OS operations the kernel stopped waiting for but the OS still holds — completion is inert. */
+  readonly zombieCount: () => number;
+  readonly settleZombie: (outcome: "resolve" | "reject") => void;
 };
 
 /** A device store whose next OS call can be held and answered after later model events. */
@@ -221,10 +232,22 @@ function controlledDevice(): ControlledDevice {
   type Pending = {
     readonly op: "seal" | "open";
     readonly resolve: () => void;
-    readonly reject: () => void;
+    readonly fail: () => void;
+    readonly cancel: () => void;
   };
   const pending: Pending[] = [];
+  const zombies: Pending[] = [];
+  const attempts: Array<{ op: "seal" | "open"; id: string }> = [];
   const holds = { seal: false, open: false };
+  let generation = 0;
+  const capture = (): (() => void) => {
+    const admitted = generation;
+    return () => {
+      if (admitted !== generation) {
+        throw new KernelError("cancelled", "scripted device cancellation");
+      }
+    };
+  };
   let mode: ControlledDevice["mode"] = "ok";
   const runSeal = (id: string, key: Uint8Array): Promise<Uint8Array> => {
     base.mode = mode;
@@ -237,26 +260,56 @@ function controlledDevice(): ControlledDevice {
   const defer = <T>(op: "seal" | "open", run: () => Promise<T>): Promise<T> =>
     new Promise<T>((resolvePromise, rejectPromise) => {
       const remove = (entry: Pending): void => {
-        const index = pending.indexOf(entry);
-        if (index !== -1) {
-          pending.splice(index, 1);
+        for (const list of [pending, zombies]) {
+          const index = list.indexOf(entry);
+          if (index !== -1) {
+            list.splice(index, 1);
+          }
         }
       };
+      // The OS operation ends only when the model answers it. Cancellation rejects the kernel's
+      // promise but keeps the entry as a zombie: the OS call cannot be un-fired, and its late
+      // completion settles the already-settled promise — observable, never effective.
       const entry: Pending = {
         op,
         resolve: () => {
           remove(entry);
           void run().then(resolvePromise, rejectPromise);
         },
-        reject: () => {
+        fail: () => {
           remove(entry);
+          rejectPromise(new KernelError("unavailable", "scripted device failure"));
+        },
+        cancel: () => {
+          const index = pending.indexOf(entry);
+          if (index === -1) {
+            return;
+          }
+          pending.splice(index, 1);
+          zombies.push(entry);
           rejectPromise(new KernelError("unavailable", "scripted device cancellation"));
         },
       };
       pending.push(entry);
     });
+  const settle = (
+    list: Pending[],
+    op: "seal" | "open" | undefined,
+    outcome: "resolve" | "reject",
+  ): void => {
+    const entry = list.find((candidate) => op === undefined || candidate.op === op);
+    if (entry === undefined) {
+      throw new Error(`no pending device ${op ?? "operation"}`);
+    }
+    if (outcome === "resolve") {
+      entry.resolve();
+    } else {
+      entry.fail();
+    }
+  };
   return {
     calls: base.calls,
+    attempts,
     envelopeCount: base.envelopeCount,
     get mode() {
       return mode;
@@ -269,23 +322,22 @@ function controlledDevice(): ControlledDevice {
     },
     pendingCount: (op) => pending.filter((entry) => op === undefined || entry.op === op).length,
     settlePending: (op, outcome) => {
-      const entry = pending.find((candidate) => candidate.op === op);
-      if (entry === undefined) {
-        throw new Error(`no pending device ${op}`);
-      }
-      if (outcome === "resolve") {
-        entry.resolve();
-      } else {
-        entry.reject();
-      }
+      settle(pending, op, outcome);
+    },
+    zombieCount: () => zombies.length,
+    settleZombie: (outcome) => {
+      settle(zombies, undefined, outcome);
     },
     store: {
       cancel: () => {
+        generation++;
         for (const entry of [...pending]) {
-          entry.reject();
+          entry.cancel();
         }
       },
+      capture,
       seal: (id, key) => {
+        attempts.push({ op: "seal", id });
         if (holds.seal) {
           holds.seal = false;
           return defer("seal", () => runSeal(id, key));
@@ -293,6 +345,7 @@ function controlledDevice(): ControlledDevice {
         return runSeal(id, key);
       },
       open: (id, sealed) => {
+        attempts.push({ op: "open", id });
         if (holds.open) {
           holds.open = false;
           return defer("open", () => runOpen(id, sealed));
@@ -303,16 +356,39 @@ function controlledDevice(): ControlledDevice {
   };
 }
 
+async function waitForPending(device: ControlledDevice, op: "seal" | "open"): Promise<void> {
+  for (let attempt = 0; attempt < 100 && device.pendingCount(op) === 0; attempt += 1) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- the kernel reaches the OS call asynchronously
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve);
+    });
+  }
+  if (device.pendingCount(op) === 0) {
+    throw new Error(`the device ${op} call never reached the OS`);
+  }
+}
+
 function fakeDevice(): FakeDevice {
   const envelopes = new Map<string, { id: string; key: Uint8Array }>();
   const calls: Array<{ op: "seal" | "open"; id: string }> = [];
   let sequence = 0;
+  let generation = 0;
   const fake: FakeDevice = {
     calls,
     mode: "ok",
     envelopeCount: () => envelopes.size,
     store: {
-      cancel: () => undefined,
+      cancel: () => {
+        generation++;
+      },
+      capture: () => {
+        const admitted = generation;
+        return () => {
+          if (admitted !== generation) {
+            throw new KernelError("cancelled", "scripted device cancellation");
+          }
+        };
+      },
       seal: async (id, key) => {
         calls.push({ op: "seal", id });
         await Promise.resolve();
@@ -391,7 +467,7 @@ async function establish(h: Harness): Promise<{ session: string; walletId: strin
 describe("desktop device factor", () => {
   it("enrolls and rotates away the desktop device factor without losing password access", async () => {
     const device = fakeDevice();
-    const h = createHarness({ device: device.store });
+    const h = createHarness({ desktop: true, device: device.store });
     expect(
       errCode(
         await h.call("wallet.importMnemonic", {
@@ -456,6 +532,7 @@ describe("desktop device factor", () => {
     await expect(factorKinds(h)).resolves.toStrictEqual(["password", "device"]);
 
     const restarted = createHarness({
+      desktop: true,
       device: device.store,
       store: h.store,
       anchor: h.anchor,
@@ -471,7 +548,7 @@ describe("desktop device factor", () => {
       ),
     ).toBe("integrity");
 
-    const withoutStore = createHarness({ store: h.store, anchor: h.anchor });
+    const withoutStore = createHarness({ desktop: true, store: h.store, anchor: h.anchor });
     await withoutStore.settle();
     const withoutStoreSession = str(
       ok(await withoutStore.call("vault.unlock", { factor: password() })),
@@ -533,7 +610,12 @@ describe("desktop device factor", () => {
     );
     expect(device.calls).toStrictEqual([]);
 
-    const locked = createHarness({ device: device.store, store: h.store, anchor: h.anchor });
+    const locked = createHarness({
+      desktop: true,
+      device: device.store,
+      store: h.store,
+      anchor: h.anchor,
+    });
     await locked.settle();
     expect(errCode(await locked.call("vault.unlock", { factor: DEVICE }))).toBe("not-found");
     const passwordSession = str(
@@ -545,43 +627,83 @@ describe("desktop device factor", () => {
     );
   });
 
-  it("generates device states, restarts and late OS replies without losing password access", async () => {
-    // The state machine under test is factor durability, not password stretching: the real KDF at
-    // one round keeps generated sequences fast without weakening password equality or salt separation.
-    const quickPbkdf2: Pbkdf2 = async (hash, secret, salt, _iterations, length) => {
-      await Promise.resolve();
-      return pbkdf2(hash === "sha256" ? sha256 : sha512, secret, salt, { c: 1, dkLen: length });
+  it("does not enroll a device row when cancellation crosses password verification", async () => {
+    const device = controlledDevice();
+    let hold = false;
+    let entered!: () => void;
+    let release!: () => void;
+    const enteredVerification = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    const releaseVerification = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const holdingPbkdf2: Pbkdf2 = async (hash, secret, salt, iterations, length) => {
+      if (hold) {
+        entered();
+        await releaseVerification;
+      }
+      return oneRoundPbkdf2(hash, secret, salt, iterations, length);
     };
+    const h = createHarness({ desktop: true, device: device.store, pbkdf2: holdingPbkdf2 });
+    const { session } = await establish(h);
+
+    hold = true;
+    const request = h.call("vault.setAppLock", { enabled: false, verify: password() }, session);
+    await enteredVerification;
+    device.store.cancel();
+    release();
+
+    expect(errCode(await request)).toBe("cancelled");
+    await expect(factorKinds(h)).resolves.toStrictEqual(["password"]);
+    expect(device.attempts).toStrictEqual([]);
+  });
+
+  it("does not let a queued device unlock enter a cancelled generation", async () => {
+    const device = controlledDevice();
+    const h = createHarness({ desktop: true, device: device.store });
+    const { session } = await establish(h);
+    ok(await h.call("vault.setAppLock", { enabled: false, verify: password() }, session));
+    const locked = createHarness({
+      desktop: true,
+      device: device.store,
+      store: h.store,
+      anchor: h.anchor,
+    });
+    await locked.settle();
+
+    device.holdNext("open");
+    const first = locked.call("vault.unlock", { factor: DEVICE });
+    await waitForPending(device, "open");
+    const second = locked.call("vault.unlock", { factor: DEVICE });
+    device.store.cancel();
+
+    expect(errCode(await first)).toBe("unavailable");
+    expect(errCode(await second)).toBe("cancelled");
+    expect(device.attempts.filter(({ op }) => op === "open")).toHaveLength(1);
+    expect(field(ok(await locked.call("status")), "vault")).toMatchObject({ status: "locked" });
+  });
+
+  it("generates device states, restarts and late OS replies without losing password access", async () => {
     const nextInt = (seed: { value: number }, modulo: number): number => {
       seed.value = (Math.imul(seed.value, 1664525) + 1013904223) >>> 0;
       return seed.value % modulo;
     };
-    const outcomeOf = (value: number): 0 | 1 | 2 => {
-      const modulo = value % 3;
-      return modulo === 0 ? 0 : modulo === 1 ? 1 : 2;
+    const seen = {
+      seal: new Set<string>(),
+      open: new Set<string>(),
+      zombie: new Set<string>(),
     };
-    const waitForPending = async (device: ControlledDevice, op: "seal" | "open"): Promise<void> => {
-      for (let attempt = 0; attempt < 100 && device.pendingCount(op) === 0; attempt += 1) {
-        // oxlint-disable-next-line eslint/no-await-in-loop -- the kernel reaches the OS call asynchronously
-        await new Promise<void>((resolve) => {
-          setTimeout(resolve);
-        });
-      }
-      if (device.pendingCount(op) === 0) {
-        throw new Error(`the device ${op} call never reached the OS`);
-      }
-    };
-
-    const lateOutcomes = {
-      seal: new Set<"resolve" | "reject" | "cancel">(),
-      open: new Set<"resolve" | "reject" | "cancel">(),
-    };
-    let lateOpenCount = 0;
+    let restartsWhileOpen = 0;
+    let forcedEnrollMode = 0;
+    let forcedOpenMode = 0;
+    let zombieCompletions = 0;
     for (let variant = 0; variant < 8; variant += 1) {
       const device = controlledDevice();
       let harness: Harness | undefined = createHarness({
+        desktop: true,
         device: device.store,
-        pbkdf2: quickPbkdf2,
+        pbkdf2: oneRoundPbkdf2,
       });
       const store = harness.store;
       const anchor = harness.anchor;
@@ -591,16 +713,51 @@ describe("desktop device factor", () => {
       let enrolled = false;
       let locked = false;
       const random = { value: 0x9e3779b9 + variant * 97 };
+      type Tracked = {
+        readonly kind: "enroll" | "unlock";
+        readonly op: "seal" | "open";
+        readonly request: Promise<KernelResponse>;
+        readonly before: number;
+      };
+      let outstanding: Tracked | undefined;
+
+      // One content commit bumps the revision exactly once inside the transaction: a durable
+      // transition. Every action asserts its delta — one on change, none on anything else.
+      const revision = async (): Promise<number> => (await store.load()).meta?.revision ?? -1;
 
       const spawn = async (): Promise<void> => {
+        if (outstanding !== undefined) {
+          restartsWhileOpen += 1;
+        }
         device.store.cancel();
-        harness = createHarness({ device: device.store, store, anchor, pbkdf2: quickPbkdf2 });
+        const tracked = outstanding;
+        outstanding = undefined;
+        if (tracked !== undefined) {
+          expect(errCode(await tracked.request)).toBe("unavailable");
+          expect(await revision()).toBe(tracked.before);
+        }
+        harness = createHarness({
+          desktop: true,
+          device: device.store,
+          store,
+          anchor,
+          pbkdf2: oneRoundPbkdf2,
+        });
         await harness.settle();
         session = undefined;
         locked = true;
       };
-      const stop = (): void => {
+      const stop = async (): Promise<void> => {
+        if (outstanding !== undefined) {
+          restartsWhileOpen += 1;
+        }
         device.store.cancel();
+        const tracked = outstanding;
+        outstanding = undefined;
+        if (tracked !== undefined) {
+          expect(errCode(await tracked.request)).toBe("unavailable");
+          expect(await revision()).toBe(tracked.before);
+        }
         harness = undefined;
         session = undefined;
         locked = true;
@@ -618,9 +775,11 @@ describe("desktop device factor", () => {
       };
       const mutate = async (enabled: boolean, wrongPassword = false): Promise<void> => {
         const current = harness;
-        if (current === undefined) {
+        if (current === undefined || outstanding !== undefined) {
           return;
         }
+        const before = await revision();
+        // oxlint-disable-next-line eslint/no-await-in-loop -- each generated action depends on the last state
         const response = await current.call(
           "vault.setAppLock",
           {
@@ -631,6 +790,7 @@ describe("desktop device factor", () => {
         );
         const targetEnrolled = !enabled;
         const changing = enrolled !== targetEnrolled;
+        let delta = 0;
         if (locked) {
           expect(errCode(response)).toBe("locked");
         } else if (!changing) {
@@ -642,77 +802,127 @@ describe("desktop device factor", () => {
         } else {
           ok(response);
           enrolled = targetEnrolled;
+          delta = 1;
         }
+        expect(await revision()).toBe(before + delta);
         await assertModel();
       };
-      const unlock = async (useDevice: boolean, lateOutcome?: 0 | 1 | 2): Promise<void> => {
+      const unlock = async (useDevice: boolean): Promise<void> => {
         const current = harness;
-        if (current === undefined || !locked) {
+        if (current === undefined || !locked || outstanding !== undefined) {
           return;
         }
-        const factor = useDevice ? DEVICE : password();
-        const holdOpen =
-          useDevice && enrolled && (lateOutcome !== undefined || nextInt(random, 2) === 0);
-        if (holdOpen) {
-          device.holdNext("open");
-        }
-        const request = current.call("vault.unlock", { factor });
-        let outcome: 0 | 1 | 2 | undefined;
-        if (holdOpen) {
-          await waitForPending(device, "open");
-          outcome = lateOutcome ?? outcomeOf(nextInt(random, 3));
-          lateOutcomes.open.add(outcome === 0 ? "resolve" : outcome === 1 ? "reject" : "cancel");
-          if (outcome === 0) {
-            device.settlePending("open", "resolve");
-          } else if (outcome === 1) {
-            device.settlePending("open", "reject");
-          } else {
-            device.store.cancel();
-          }
-        }
-        const response = await request;
+        const before = await revision();
+        // oxlint-disable-next-line eslint/no-await-in-loop -- each generated action depends on the last state
+        const response = await current.call("vault.unlock", {
+          factor: useDevice ? DEVICE : password(),
+        });
         if (useDevice && !enrolled) {
           expect(errCode(response)).toBe("not-found");
         } else if (useDevice && device.mode !== "ok") {
           expect(errCode(response)).toBe(device.mode);
-        } else if (outcome !== undefined && outcome !== 0) {
-          expect(errCode(response)).toBe("unavailable");
-          locked = true;
         } else {
           session = str(ok(response), "session");
           locked = false;
         }
+        expect(await revision()).toBe(before);
         await assertModel();
       };
-      const lateEnroll = async (lateOutcome?: 0 | 1 | 2): Promise<void> => {
+      const beginEnroll = async (): Promise<void> => {
         const current = harness;
-        if (current === undefined || locked || enrolled || device.mode !== "ok") {
-          await mutate(false);
+        if (
+          current === undefined ||
+          locked ||
+          enrolled ||
+          device.mode !== "ok" ||
+          outstanding !== undefined
+        ) {
           return;
         }
         device.holdNext("seal");
+        const before = await revision();
         const request = current.call(
           "vault.setAppLock",
           { enabled: false, verify: password() },
           session,
         );
+        // oxlint-disable-next-line eslint/no-await-in-loop -- the hold must be observed before the step ends
         await waitForPending(device, "seal");
-        const outcome = lateOutcome ?? outcomeOf(nextInt(random, 3));
-        lateOutcomes.seal.add(outcome === 0 ? "resolve" : outcome === 1 ? "reject" : "cancel");
-        if (outcome === 0) {
-          device.settlePending("seal", "resolve");
-        } else if (outcome === 1) {
-          device.settlePending("seal", "reject");
-        } else {
+        outstanding = { kind: "enroll", op: "seal", request, before };
+      };
+      const beginUnlock = async (): Promise<void> => {
+        const current = harness;
+        if (current === undefined || !locked || !enrolled || outstanding !== undefined) {
+          return;
+        }
+        device.holdNext("open");
+        const before = await revision();
+        const request = current.call("vault.unlock", { factor: DEVICE });
+        // oxlint-disable-next-line eslint/no-await-in-loop -- the hold must be observed before the step ends
+        await waitForPending(device, "open");
+        outstanding = { kind: "unlock", op: "open", request, before };
+      };
+      const settleOutstanding = async (mode: number): Promise<void> => {
+        const tracked = outstanding;
+        if (tracked === undefined) {
+          return;
+        }
+        outstanding = undefined;
+        const label =
+          mode === 0
+            ? "resolve"
+            : mode === 1
+              ? "reject"
+              : mode === 2
+                ? "cancel-first"
+                : "resolve-race";
+        (tracked.op === "seal" ? seen.seal : seen.open).add(label);
+        if (mode === 0) {
+          device.settlePending(tracked.op, "resolve");
+          const response = await tracked.request;
+          const after = await revision();
+          if (tracked.kind === "enroll") {
+            ok(response);
+            enrolled = true;
+            expect(after).toBe(tracked.before + 1);
+          } else {
+            session = str(ok(response), "session");
+            locked = false;
+            expect(after).toBe(tracked.before);
+          }
+        } else if (mode === 1) {
+          device.settlePending(tracked.op, "reject");
+          expect(errCode(await tracked.request)).toBe("unavailable");
+          expect(await revision()).toBe(tracked.before);
+        } else if (mode === 2) {
+          // Cancellation while the kernel waits on the OS: the operation becomes a zombie whose
+          // later completion must stay inert.
           device.store.cancel();
-        }
-        const response = await request;
-        if (outcome === 0) {
-          ok(response);
-          enrolled = true;
+          expect(errCode(await tracked.request)).toBe("unavailable");
+          expect(await revision()).toBe(tracked.before);
         } else {
-          expect(errCode(response)).toBe("unavailable");
+          // The OS answers first but cancellation lands before the kernel continuation: the
+          // generation check — not the answer — decides, so nothing commits.
+          device.settlePending(tracked.op, "resolve");
+          device.store.cancel();
+          expect(errCode(await tracked.request)).toBe("cancelled");
+          expect(await revision()).toBe(tracked.before);
         }
+        await assertModel();
+      };
+      const completeZombie = async (): Promise<void> => {
+        if (device.zombieCount() === 0) {
+          return;
+        }
+        zombieCompletions += 1;
+        const outcome = zombieCompletions % 2 === 0 ? ("resolve" as const) : ("reject" as const);
+        seen.zombie.add(outcome);
+        const before = await revision();
+        device.settleZombie(outcome);
+        await new Promise((resolve) => {
+          setTimeout(resolve, 0);
+        });
+        expect(await revision()).toBe(before);
         await assertModel();
       };
 
@@ -728,44 +938,89 @@ describe("desktop device factor", () => {
       }
 
       let verificationChecked = false;
-      for (let step = 0; step < 12; step += 1) {
-        switch (nextInt(random, 9)) {
-          case 0:
-            // oxlint-disable-next-line eslint/no-await-in-loop -- each generated action depends on the last state
-            await mutate(false);
-            break;
-          case 1:
-            // oxlint-disable-next-line eslint/no-await-in-loop -- each generated action depends on the last state
-            await mutate(true);
-            break;
-          case 2:
-            // oxlint-disable-next-line eslint/no-await-in-loop -- each generated action depends on the last state
-            await mutate(enrolled, true);
-            break;
-          case 3:
-            // oxlint-disable-next-line eslint/no-await-in-loop -- each generated action depends on the last state
-            await mutate(!enrolled);
-            break;
-          case 4:
-            stop();
-            break;
-          case 5:
-            // oxlint-disable-next-line eslint/no-await-in-loop -- each generated action depends on the last state
-            await spawn();
-            break;
-          case 6:
-            device.mode = device.mode === "ok" ? "unavailable" : "ok";
-            break;
-          case 7:
-            // oxlint-disable-next-line eslint/no-await-in-loop -- each generated action depends on the last state
-            await lateEnroll();
-            break;
-          default:
-            // oxlint-disable-next-line eslint/no-await-in-loop -- each generated action depends on the last state
-            await unlock(nextInt(random, 2) === 0);
-            break;
+      for (let step = 0; step < 14; step += 1) {
+        if (outstanding !== undefined) {
+          switch (nextInt(random, 5)) {
+            case 0:
+            case 1:
+              // oxlint-disable-next-line eslint/no-await-in-loop -- each generated action depends on the last state
+              await settleOutstanding(nextInt(random, 4));
+              break;
+            case 2:
+              // oxlint-disable-next-line eslint/no-await-in-loop -- each generated action depends on the last state
+              await stop();
+              break;
+            case 3:
+              // oxlint-disable-next-line eslint/no-await-in-loop -- each generated action depends on the last state
+              await spawn();
+              break;
+            default:
+              if (device.zombieCount() > 0) {
+                // oxlint-disable-next-line eslint/no-await-in-loop -- each generated action depends on the last state
+                await completeZombie();
+              } else {
+                // oxlint-disable-next-line eslint/no-await-in-loop -- each generated action depends on the last state
+                await settleOutstanding(nextInt(random, 4));
+              }
+          }
+        } else {
+          switch (nextInt(random, 11)) {
+            case 0:
+              // oxlint-disable-next-line eslint/no-await-in-loop -- each generated action depends on the last state
+              await mutate(false);
+              break;
+            case 1:
+              // oxlint-disable-next-line eslint/no-await-in-loop -- each generated action depends on the last state
+              await mutate(true);
+              break;
+            case 2:
+              // oxlint-disable-next-line eslint/no-await-in-loop -- each generated action depends on the last state
+              await mutate(enrolled, true);
+              break;
+            case 3:
+              // oxlint-disable-next-line eslint/no-await-in-loop -- each generated action depends on the last state
+              await mutate(!enrolled);
+              break;
+            case 4:
+              // oxlint-disable-next-line eslint/no-await-in-loop -- each generated action depends on the last state
+              await stop();
+              break;
+            case 5:
+              // oxlint-disable-next-line eslint/no-await-in-loop -- each generated action depends on the last state
+              await spawn();
+              break;
+            case 6:
+              device.mode = device.mode === "ok" ? "unavailable" : "ok";
+              break;
+            case 7:
+              // oxlint-disable-next-line eslint/no-await-in-loop -- each generated action depends on the last state
+              await beginEnroll();
+              break;
+            case 8:
+              // oxlint-disable-next-line eslint/no-await-in-loop -- each generated action depends on the last state
+              await beginUnlock();
+              break;
+            case 9:
+              if (device.zombieCount() > 0) {
+                // oxlint-disable-next-line eslint/no-await-in-loop -- each generated action depends on the last state
+                await completeZombie();
+              } else {
+                // oxlint-disable-next-line eslint/no-await-in-loop -- each generated action depends on the last state
+                await unlock(nextInt(random, 2) === 0);
+              }
+              break;
+            default:
+              // oxlint-disable-next-line eslint/no-await-in-loop -- each generated action depends on the last state
+              await unlock(nextInt(random, 2) === 0);
+          }
         }
-        if (!verificationChecked && harness !== undefined && !locked && session !== undefined) {
+        if (
+          !verificationChecked &&
+          outstanding === undefined &&
+          harness !== undefined &&
+          !locked &&
+          session !== undefined
+        ) {
           expect(
             errCode(
               // oxlint-disable-next-line eslint/no-await-in-loop -- the probe belongs after this generated step
@@ -778,6 +1033,16 @@ describe("desktop device factor", () => {
           ).toBe("integrity");
           verificationChecked = true;
         }
+      }
+
+      // Drain anything still held, then prove every generated state reopens committed state.
+      while (outstanding !== undefined) {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- the drain is serial by construction
+        await settleOutstanding(nextInt(random, 4));
+      }
+      while (device.zombieCount() > 0) {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- zombies complete one at a time
+        await completeZombie();
       }
 
       if (harness === undefined) {
@@ -797,16 +1062,30 @@ describe("desktop device factor", () => {
         // oxlint-disable-next-line eslint/no-await-in-loop -- the forced enrollment starts password-only
         await mutate(true);
       }
+      forcedEnrollMode += 1;
       // oxlint-disable-next-line eslint/no-await-in-loop -- the forced enrollment follows the prepared state
-      await lateEnroll(outcomeOf(variant));
-      if (enrolled) {
-        // oxlint-disable-next-line eslint/no-await-in-loop -- the late open starts from a stopped kernel
-        await spawn();
-        const openOutcome = outcomeOf(lateOpenCount);
-        lateOpenCount += 1;
-        // oxlint-disable-next-line eslint/no-await-in-loop -- the forced open follows the restart
-        await unlock(true, openOutcome);
+      await beginEnroll();
+      // oxlint-disable-next-line eslint/no-await-in-loop -- the forced settle follows its begin
+      await settleOutstanding(forcedEnrollMode % 4);
+      if (!enrolled) {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- the open coverage needs an enrolled row first
+        await beginEnroll();
+        // oxlint-disable-next-line eslint/no-await-in-loop -- the ensuring settle follows its begin
+        await settleOutstanding(0);
       }
+      forcedOpenMode += 1;
+      // oxlint-disable-next-line eslint/no-await-in-loop -- the late open starts from a stopped kernel
+      await spawn();
+      // oxlint-disable-next-line eslint/no-await-in-loop -- the forced open follows the restart
+      await beginUnlock();
+      // A restart while the open is outstanding: the kernel side dies cancelled, the OS call
+      // outlives it as a zombie whose completion must stay inert.
+      // oxlint-disable-next-line eslint/no-await-in-loop -- the race follows the held open
+      await spawn();
+      // oxlint-disable-next-line eslint/no-await-in-loop -- the second open follows the restart
+      await beginUnlock();
+      // oxlint-disable-next-line eslint/no-await-in-loop -- the forced settle follows its begin
+      await settleOutstanding(forcedOpenMode % 4);
 
       // oxlint-disable-next-line eslint/no-await-in-loop -- each variant owns an independent vault image
       await spawn();
@@ -825,7 +1104,9 @@ describe("desktop device factor", () => {
       expect(wallets.some((wallet) => wallet["walletId"] === walletId)).toBe(true);
       await assertModel();
     }
-    expect(lateOutcomes.seal).toStrictEqual(new Set(["resolve", "reject", "cancel"]));
-    expect(lateOutcomes.open).toStrictEqual(new Set(["resolve", "reject", "cancel"]));
+    expect(seen.seal).toStrictEqual(new Set(["resolve", "reject", "cancel-first", "resolve-race"]));
+    expect(seen.open).toStrictEqual(new Set(["resolve", "reject", "cancel-first", "resolve-race"]));
+    expect(seen.zombie).toStrictEqual(new Set(["resolve", "reject"]));
+    expect(restartsWhileOpen).toBeGreaterThan(0);
   });
 });

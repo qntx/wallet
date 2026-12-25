@@ -65,6 +65,7 @@ const EMPTY_IMAGE: VaultImage = { meta: undefined, records: [], factors: [] };
 export async function unlockVault(
   ctx: KernelContext,
   params: { factor: Factor },
+  deviceCancelled?: () => void,
 ): Promise<{ session: string }> {
   // The attempt must see the freshest counters and factor set — not the cached image. If the
   // reload surfaces a non-ok health (data this build rejects), the unlock must not run.
@@ -81,7 +82,14 @@ export async function unlockVault(
   if (ctx.health === "unsupported-newer") {
     throw new KernelError("unsupported", "the vault needs a newer build");
   }
+  deviceCancelled?.();
   const { dek, keyId } = await unlock(ctx.platform, ctx.image, params.factor);
+  try {
+    deviceCancelled?.();
+  } catch (error) {
+    dek.wipe();
+    throw error;
+  }
   // Already unlocked on the same vault key: keep the live session — rotating it would orphan
   // every in-flight request the engine issued against the current id.
   if (ctx.session.unlocked && ctx.session.current().keyId === keyId) {
@@ -319,9 +327,10 @@ export async function setAppLock(
   params: { enabled: boolean; verify: VerifyFactor },
   requestSession: string | undefined,
   consent?: Consent,
+  deviceCancelled?: () => void,
 ): Promise<NullValue> {
   const { keystore } = ctx.platform;
-  const desktop = keystore === undefined;
+  const desktop = ctx.platform.desktop === true;
   ctx.session.require(requestSession);
   if (consent !== undefined) {
     await consent.ask({
@@ -329,6 +338,9 @@ export async function setAppLock(
       enabled: params.enabled,
       ...promptText(corePrompt(promptLocale(consent.locale), "app-lock")),
     });
+  }
+  if (!desktop && keystore === undefined) {
+    throw new KernelError("unsupported", "this platform has no app lock");
   }
   if (desktop && ctx.platform.device === undefined) {
     throw new KernelError("unsupported", "this platform has no device factor store");
@@ -341,7 +353,9 @@ export async function setAppLock(
   if (desktop && params.verify.kind !== "password") {
     throw new KernelError("invalid-input", "desktop device unlock requires password verification");
   }
+  deviceCancelled?.();
   await verifyFactor(ctx, params.verify, dek, corePromptFor(keystore, "app-lock"));
+  deviceCancelled?.();
   const session = ctx.session.require(requestSession);
   const deviceRow = ctx.image.factors.find((f) => f.kind === "device");
   if (params.enabled) {
@@ -368,6 +382,12 @@ export async function setAppLock(
     }
     // Desktop has no key artifact to remove: the envelope travels inside the row, so password-only
     // removal stays possible while the OS store is unavailable.
+    try {
+      deviceCancelled?.();
+    } catch (error) {
+      rotation.dek.wipe();
+      throw error;
+    }
     await ctx.commit(rotation.ops, {
       rotate: { dek: rotation.dek, keyId: rotation.keyId },
     });
@@ -376,20 +396,21 @@ export async function setAppLock(
   if (deviceRow !== undefined) {
     return null;
   }
-  if (!desktop) {
+  if (keystore !== undefined) {
     const id = bytesToHex(ctx.platform.random(16));
     try {
       const material = await newKeystoreKek(ctx.platform, id, { protection: "device" });
       const row = factorRow(ctx.platform, material, id, session.dek);
       await ctx.commit([{ op: "put-factor", factor: row }]);
     } catch (error) {
-      await keystore?.remove(id).catch(() => undefined);
+      await keystore.remove(id).catch(() => undefined);
       throw error;
     }
     return null;
   }
   const row = await makeFactor(ctx.platform, { kind: "device" }, session.dek);
   // The OS operation can outlive the session: a lock during it must not commit enrollment.
+  deviceCancelled?.();
   ctx.session.require(requestSession);
   await ctx.commit([{ op: "put-factor", factor: row }]);
   return null;

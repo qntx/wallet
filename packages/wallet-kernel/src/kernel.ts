@@ -112,18 +112,35 @@ function openChecked(dek: Secret, record: StoredRecord): Uint8Array {
   return plaintext;
 }
 
-type Admission = Consent & Pick<CommandControl, "methods">;
-const admit = (commands: CommandControl): Admission => {
-  const check = commands.capture();
+type CommandAdmission = Consent & Pick<CommandControl, "methods">;
+type Admission = {
+  readonly commands?: CommandAdmission;
+  readonly deviceCancelled?: () => void;
+};
+const admit = (
+  commands: CommandControl | undefined,
+  device: KernelPlatform["device"],
+): Admission | undefined => {
+  if (commands === undefined && device === undefined) {
+    return undefined;
+  }
+  let commandAdmission: CommandAdmission | undefined;
+  if (commands !== undefined) {
+    const check = commands.capture();
+    commandAdmission = {
+      methods: commands.methods,
+      locale: commands.locale,
+      check,
+      ask: async (prompt) => {
+        check();
+        await commands.request(prompt);
+        check();
+      },
+    };
+  }
   return {
-    methods: commands.methods,
-    locale: commands.locale,
-    check,
-    ask: async (prompt) => {
-      check();
-      await commands.request(prompt);
-      check();
-    },
+    ...(commandAdmission === undefined ? {} : { commands: commandAdmission }),
+    ...(device === undefined ? {} : { deviceCancelled: device.capture() }),
   };
 };
 
@@ -487,16 +504,17 @@ export function startKernel(
     const parsed = METHODS[method].params(params) as ParamsOf<M>;
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- HANDLERS covers every MethodName; indexing with the generic M re-widens to the union
     const handler = HANDLERS[method] as Handler<M>;
-    if (admission !== undefined) {
-      const rule = admission.methods[method];
+    const commands = admission?.commands;
+    if (commands !== undefined) {
+      const rule = commands.methods[method];
       if (rule === undefined) {
         throw new KernelError("unsupported", "command disabled by host");
       }
       if (rule === "confirm" || method === "dataKeys.get") {
-        return handler(ctx, parsed, requestSession, admission);
+        return handler(ctx, parsed, requestSession, commands, admission?.deviceCancelled);
       }
     }
-    return handler(ctx, parsed, requestSession);
+    return handler(ctx, parsed, requestSession, undefined, admission?.deviceCancelled);
   };
 
   const handle = async (task: () => Promise<Response | undefined>): Promise<void> => {
@@ -867,7 +885,7 @@ export function startKernel(
     ) {
       card.interrupt(message.params.opId);
     }
-    const admission = platform.commands === undefined ? undefined : admit(platform.commands);
+    const admission = admit(platform.commands, platform.device);
     enqueue(async () => handle(async () => respond(message, admission)));
   });
 

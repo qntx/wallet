@@ -22,7 +22,6 @@ function platform(): KernelPlatform {
     anchor: createMemoryAnchor(),
     policy: { maxSessionMs: 0, maxScryptLogN: 20 },
     keystore: undefined,
-    device: undefined,
     passkey: undefined,
     card: undefined,
     secureInput: undefined,

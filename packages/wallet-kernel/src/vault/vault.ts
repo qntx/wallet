@@ -131,7 +131,7 @@ export async function newKeystoreKek(
  * the native keystore there is no alias or probe: the sealed envelope itself is the only artifact,
  * and removing the row needs no OS operation.
  */
-export async function newDesktopKek(
+async function newDesktopKek(
   platform: KernelPlatform,
   id: string,
 ): Promise<Extract<FactorKekMaterial, { readonly kind: "device" }>> {
