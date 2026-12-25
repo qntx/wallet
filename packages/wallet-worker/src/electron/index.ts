@@ -104,10 +104,8 @@ function isExitMessage(data: unknown): data is ExitMessage {
 }
 
 const DEVICE_PROBE_MS = 2_000;
-let probeSequence = 0;
 
-function probeDeviceFactor(): Promise<boolean> {
-  const id = ++probeSequence;
+function waitForDeviceFactor(id: number): Promise<boolean> {
   return new Promise((resolve) => {
     const finish = (available: boolean): void => {
       globalThis.clearTimeout(timer);
@@ -124,6 +122,7 @@ function probeDeviceFactor(): Promise<boolean> {
         typeof data !== "object" ||
         data === null ||
         Array.isArray(data) ||
+        Object.keys(data).sort().join(",") !== "available,id,t" ||
         (data as { t?: unknown }).t !== "qntx-wallet:device" ||
         (data as { id?: unknown }).id !== id
       ) {
@@ -135,11 +134,6 @@ function probeDeviceFactor(): Promise<boolean> {
       finish(false);
     }, DEVICE_PROBE_MS);
     window.addEventListener("message", onWindowMessage);
-    try {
-      window.postMessage({ t: "qntx-wallet:device-probe", id }, "*");
-    } catch {
-      finish(false);
-    }
   });
 }
 
@@ -160,6 +154,7 @@ export async function createElectronWallet(options: WalletOptions): Promise<Wall
   }
 
   let current: number | undefined;
+  let deviceFactorAvailable = false;
   let scope = new AbortController();
   let refused = false;
   const invalidate = (): void => {
@@ -172,6 +167,10 @@ export async function createElectronWallet(options: WalletOptions): Promise<Wall
     current = id;
     const channel = new MessageChannel();
     const port = channel.port1;
+    const deviceProbe = waitForDeviceFactor(id);
+    let probeSettled = false;
+    let disposed = false;
+    const earlyFrames: ArrayBuffer[] = [];
 
     const exitCbs = new Set<(reason: "crashed" | "background") => void>();
     const fire = (reason: "crashed" | "background"): void => {
@@ -195,6 +194,8 @@ export async function createElectronWallet(options: WalletOptions): Promise<Wall
       fire(reason === "background" ? "background" : "crashed");
     };
     const dispose = (): void => {
+      disposed = true;
+      earlyFrames.length = 0;
       if (id === current) {
         invalidate();
         current = undefined;
@@ -210,11 +211,26 @@ export async function createElectronWallet(options: WalletOptions): Promise<Wall
     // violation and crashes the port, exactly like an undecodable frame.
     const onMessage = (event: MessageEvent): void => {
       if (event.data instanceof ArrayBuffer) {
-        messageCb?.(event.data);
+        if (probeSettled) {
+          messageCb?.(event.data);
+        } else {
+          earlyFrames.push(event.data);
+        }
       } else {
         fire("crashed");
       }
     };
+    void deviceProbe.then((available) => {
+      if (id === current) {
+        deviceFactorAvailable = available;
+      }
+      probeSettled = true;
+      if (!disposed) {
+        for (const frame of earlyFrames.splice(0)) {
+          messageCb?.(frame);
+        }
+      }
+    });
 
     const pipe = {
       post: (frame: ArrayBuffer): void => {
@@ -247,11 +263,10 @@ export async function createElectronWallet(options: WalletOptions): Promise<Wall
     return mainPort;
   };
 
-  const deviceFactorAvailable = await probeDeviceFactor();
   let wallet: Wallet;
   try {
     wallet = await connectKernel({
-      factors: deviceFactorAvailable ? "desktop" : "software",
+      factors: "desktop",
       deviceFactorAvailable: () => deviceFactorAvailable,
       commandSignal: (method) => (confirmable.has(method) ? scope.signal : undefined),
       spawn,

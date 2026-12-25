@@ -490,9 +490,13 @@ describe("electron kernel vault", () => {
     return connect(h, ceremony);
   }
 
-  async function connect(h: Harness, ceremony?: PasskeyCeremony) {
+  async function connect(
+    h: Harness,
+    ceremony?: PasskeyCeremony,
+    factors: "software" | "desktop" = "software",
+  ) {
     const wallet = await connectKernel({
-      factors: "software",
+      factors,
       spawn: () => spawnFrameHost(h.hostPipe),
       passkey: PASSKEY,
       verifyEvent,
@@ -506,6 +510,120 @@ describe("electron kernel vault", () => {
     });
     return wallet;
   }
+
+  it("enrolls and unlocks the device factor over the private channel only", async () => {
+    const h = kernelHarness();
+    const base = privatePort();
+    const requests: unknown[] = [];
+    const envelopes = new Map<string, Uint8Array>();
+    const plaintextKeys: Uint8Array[] = [];
+    const sealedEnvelopes: Uint8Array[] = [];
+    let sequence = 0;
+    const control: MessagePortLike = {
+      ...base.port,
+      postMessage: (message) => {
+        base.port.postMessage(message);
+        requests.push(structuredClone(message));
+        if (
+          typeof message !== "object" ||
+          message === null ||
+          Array.isArray(message) ||
+          !("id" in message) ||
+          typeof message.id !== "number" ||
+          !("scope" in message) ||
+          typeof message.scope !== "number"
+        ) {
+          return;
+        }
+        if ("seal" in message) {
+          const request = message.seal as { factorId: string; key: Uint8Array };
+          const key = new Uint8Array(request.key);
+          plaintextKeys.push(key);
+          sequence += 1;
+          const sealed = new Uint8Array([0xde, sequence]);
+          sealedEnvelopes.push(sealed);
+          envelopes.set(sealed.join(","), key);
+          queueMicrotask(() => {
+            base.send({ id: message.id, scope: message.scope, sealed });
+          });
+          return;
+        }
+        if ("open" in message) {
+          const request = message.open as { factorId: string; sealed: Uint8Array };
+          const key = envelopes.get(request.sealed.join(","));
+          queueMicrotask(() => {
+            base.send(
+              key === undefined
+                ? { id: message.id, scope: message.scope, failed: "factor-invalidated" }
+                : { id: message.id, scope: message.scope, key: new Uint8Array(key) },
+            );
+          });
+        }
+      },
+    };
+    h.deliverInit({ t: "init", dir: tempDir(), idleMinutes: 15, deviceFactor: "safeStorage" }, [
+      h.port,
+      control,
+    ]);
+    const wallet = await connect(h, undefined, "desktop");
+    await expect(wallet.vault.unlock()).rejects.toSatisfy(
+      (error) => error instanceof Error && "code" in error && error.code === "invalid-input",
+    );
+    await expect(wallet.wallets.importMnemonic({ mnemonic: M1 })).rejects.toSatisfy(
+      (error) => error instanceof Error && "code" in error && error.code === "invalid-input",
+    );
+    const { walletId } = await wallet.wallets.importMnemonic({
+      mnemonic: M1,
+      factor: { kind: "password", password: PASSWORD },
+    });
+    expect(walletId).toHaveLength(16);
+    expect(requests).toStrictEqual([]);
+    expect(wallet.getSnapshot().factors.map((factor) => factor.kind)).toStrictEqual(["password"]);
+    expect(wallet.getSnapshot().appLock).toBe(true);
+
+    await wallet.vault.setAppLock(false, { kind: "password", password: PASSWORD });
+    expect(requests).toHaveLength(1);
+    expect(wallet.getSnapshot().factors.map((factor) => factor.kind)).toStrictEqual([
+      "password",
+      "device",
+    ]);
+    expect(wallet.getSnapshot().appLock).toBe(false);
+    expect(plaintextKeys).toHaveLength(1);
+    expect(sealedEnvelopes).toHaveLength(1);
+
+    const contains = (needle: Uint8Array): boolean => {
+      const outerFrame = h.posted().some((frame) => {
+        const outer = new Uint8Array(frame);
+        for (let index = 0; index + needle.length <= outer.length; index += 1) {
+          if (needle.every((byte, offset) => outer[index + offset] === byte)) {
+            return true;
+          }
+        }
+        return false;
+      });
+      return outerFrame;
+    };
+    expect(contains(must(plaintextKeys[0], "device wrapping key"))).toBe(false);
+    expect(contains(must(sealedEnvelopes[0], "sealed device envelope"))).toBe(false);
+
+    await wallet.vault.lock();
+    await wallet.vault.unlock({ kind: "device" });
+    expect(requests).toHaveLength(2);
+    expect(wallet.getSnapshot().vault.status).toBe("unlocked");
+
+    await wallet.vault.setAppLock(true, { kind: "password", password: PASSWORD });
+    expect(requests).toHaveLength(2);
+    expect(wallet.getSnapshot().factors.map((factor) => factor.kind)).toStrictEqual(["password"]);
+    await wallet.vault.lock();
+    await expect(wallet.vault.unlock({ kind: "device" })).rejects.toSatisfy(
+      (error) => error instanceof Error && "code" in error && error.code === "not-found",
+    );
+    await wallet.vault.unlock({ kind: "password", password: PASSWORD });
+    expect(wallet.getSnapshot().vault.status).toBe("unlocked");
+    expect(contains(must(plaintextKeys[0], "device wrapping key"))).toBe(false);
+    expect(contains(must(sealedEnvelopes[0], "sealed device envelope"))).toBe(false);
+    await wallet.destroy();
+  });
 
   it("authorizes each concurrent data key read without a confirmation conflict", async () => {
     const h = kernelHarness();

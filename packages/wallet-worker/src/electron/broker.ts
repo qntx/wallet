@@ -63,12 +63,6 @@ export type Broker = {
     ports: ReadonlyArray<unknown>,
   ) => void;
   readonly onCancel: (contents: Contents, frame: SenderFrame | undefined, message: unknown) => void;
-  readonly probeDeviceFactor: (
-    contents: Contents,
-    // oxlint-disable-next-line typescript/no-restricted-types -- IpcMainEvent.senderFrame is null-typed, not undefined
-    frame: SenderFrame | null,
-    message: unknown,
-  ) => Promise<boolean>;
   readonly onExport: (
     contents: Contents,
     frame: SenderFrame | undefined,
@@ -228,6 +222,21 @@ export function createBroker(deps: BrokerDeps): Broker {
         deps.device,
       );
     }
+    const reportDeviceFactor = (available: boolean): void => {
+      if (
+        live === kernel &&
+        owner !== undefined &&
+        ownerFrame !== undefined &&
+        !owner.isDestroyed()
+      ) {
+        ownerFrame.send("qntx-wallet:device", { id, available });
+      }
+    };
+    if (deps.device === undefined) {
+      reportDeviceFactor(false);
+    } else {
+      void deps.device.available().then(reportDeviceFactor, () => reportDeviceFactor(false));
+    }
     child.postMessage(
       {
         t: "init",
@@ -294,25 +303,6 @@ export function createBroker(deps: BrokerDeps): Broker {
       owner = contents;
       ownerFrame = frame;
       requestFork(message.id, message.idleMinutes, ports[0]);
-    },
-
-    async probeDeviceFactor(contents, frame, message) {
-      const request = validate(obj({ id: int(0, Number.MAX_SAFE_INTEGER) }), message);
-      const frameOk = frame !== null && frame.top === frame && frame.origin === deps.origin;
-      if (
-        request === undefined ||
-        !frameOk ||
-        contents.isDestroyed() ||
-        deps.device === undefined ||
-        !deps.hasSingleInstanceLock()
-      ) {
-        return false;
-      }
-      try {
-        return await deps.device.available();
-      } catch {
-        return false;
-      }
     },
 
     onCancel(contents, frame, message) {

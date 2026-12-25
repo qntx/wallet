@@ -383,39 +383,42 @@ function fakeDevice(available: boolean | Error = true) {
 }
 
 describe("createBroker — safeStorage device", () => {
-  it("answers the availability probe only for the exact top frame", async () => {
+  const deviceMessages = (w: World): unknown[] =>
+    w.sent.filter((entry) => entry.channel === "qntx-wallet:device").map((entry) => entry.message);
+
+  it("reports availability for the initial spawn and every respawn", async () => {
     const w = world({ device: fakeDevice(true) });
-    await expect(w.broker.probeDeviceFactor(w.contents(1), w.frame(), { id: 1 })).resolves.toBe(
-      true,
-    );
-    await expect(
-      w.broker.probeDeviceFactor(w.contents(1), w.frame("app://other"), { id: 1 }),
-    ).resolves.toBe(false);
-    await expect(
-      w.broker.probeDeviceFactor(w.contents(1), w.frame(undefined, "other"), { id: 1 }),
-    ).resolves.toBe(false);
-    await expect(w.broker.probeDeviceFactor(w.contents(1), null, { id: 1 })).resolves.toBe(false);
-    await expect(
-      w.broker.probeDeviceFactor(w.contents(1), w.frame(), { id: 1, extra: 1 }),
-    ).resolves.toBe(false);
+    const c = w.contents(1);
+    w.broker.onPort(c, w.frame(), REQUEST, [fakePort()]);
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+    expect(deviceMessages(w)).toStrictEqual([{ id: 1, available: true }]);
+
+    w.broker.onPort(c, w.frame(), { id: 2, idleMinutes: 15 }, [fakePort()]);
+    w.kernels[0]?.crash();
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+    expect(deviceMessages(w)).toStrictEqual([
+      { id: 1, available: true },
+      { id: 2, available: true },
+    ]);
   });
 
-  it("fails the probe closed without a device, a lock, or a working probe", async () => {
-    await expect(
-      world().broker.probeDeviceFactor(world().contents(1), world().frame(), { id: 1 }),
-    ).resolves.toBe(false);
-    const locked = world({ device: fakeDevice(true), hasSingleInstanceLock: () => false });
-    await expect(
-      locked.broker.probeDeviceFactor(locked.contents(1), locked.frame(), { id: 1 }),
-    ).resolves.toBe(false);
+  it("fails the capability report closed", async () => {
+    const plain = world();
+    plain.broker.onPort(plain.contents(1), plain.frame(), REQUEST, [fakePort()]);
     const broken = world({ device: fakeDevice(new Error("probe failed")) });
-    await expect(
-      broken.broker.probeDeviceFactor(broken.contents(1), broken.frame(), { id: 1 }),
-    ).resolves.toBe(false);
+    broken.broker.onPort(broken.contents(1), broken.frame(), REQUEST, [fakePort()]);
     const unavailable = world({ device: fakeDevice(false) });
-    await expect(
-      unavailable.broker.probeDeviceFactor(unavailable.contents(1), unavailable.frame(), { id: 1 }),
-    ).resolves.toBe(false);
+    unavailable.broker.onPort(unavailable.contents(1), unavailable.frame(), REQUEST, [fakePort()]);
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+    expect(deviceMessages(plain)).toStrictEqual([{ id: 1, available: false }]);
+    expect(deviceMessages(broken)).toStrictEqual([{ id: 1, available: false }]);
+    expect(deviceMessages(unavailable)).toStrictEqual([{ id: 1, available: false }]);
   });
 
   it("sends the device init and the private control port", () => {

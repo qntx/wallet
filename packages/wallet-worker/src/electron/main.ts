@@ -191,8 +191,6 @@ export function installWalletHost(options: WalletHostOptions): WalletHost {
   const onCancel = (event: Electron.IpcMainEvent, message: unknown): void => {
     broker.onCancel(event.sender, event.senderFrame ?? undefined, message);
   };
-  const onProbe = (event: Electron.IpcMainInvokeEvent, message: unknown): Promise<boolean> =>
-    broker.probeDeviceFactor(event.sender, event.senderFrame, message);
   const onExport = (event: Electron.IpcMainEvent, message: unknown): void => {
     const [reply] = event.ports;
     if (event.ports.length !== 1 || reply === undefined) {
@@ -214,7 +212,6 @@ export function installWalletHost(options: WalletHostOptions): WalletHost {
       },
     });
   };
-  ipcMain.handle("qntx-wallet:device-probe", onProbe);
   ipcMain.on("qntx-wallet:cancel", onCancel);
   ipcMain.on("qntx-wallet:export", onExport);
   ipcMain.on("qntx-wallet:port", onPort);
@@ -238,7 +235,6 @@ export function installWalletHost(options: WalletHostOptions): WalletHost {
         unwire();
       }
       wired.clear();
-      ipcMain.removeHandler("qntx-wallet:device-probe");
       ipcMain.off("qntx-wallet:cancel", onCancel);
       ipcMain.off("qntx-wallet:export", onExport);
       ipcMain.off("qntx-wallet:port", onPort);

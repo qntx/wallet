@@ -384,6 +384,8 @@ export async function setAppLock(
     return null;
   }
   const row = await makeFactor(ctx.platform, { kind: "device" }, session.dek);
+  // The OS operation can outlive the session: a lock during it must not commit enrollment.
+  ctx.session.require(requestSession);
   await ctx.commit([{ op: "put-factor", factor: row }]);
   return null;
 }
