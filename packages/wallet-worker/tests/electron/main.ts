@@ -647,8 +647,9 @@ ipcMain.on("harness-report", (event, payload: ReportPayload) => {
       openWindow("device-factor");
     } else if (data.name === "device-factor") {
       const detail = data.detail as { available?: unknown } | undefined;
-      // Linux CI has no secret service and proves the refusal path; macOS/Windows must offer one.
-      const platformOk = process.platform === "linux" || detail?.available === true;
+      // Every CI platform provisions a real OS store: the enrollment, respawn and removal
+      // branches must run everywhere, with only the unit fixtures covering refusal.
+      const platformOk = detail?.available === true;
       recordCase(data.name, data.pass && platformOk, data.detail);
       BrowserWindow.fromWebContents(event.sender)?.close();
       commandPolicy();
