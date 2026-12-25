@@ -617,6 +617,95 @@ async function caseIsolatedReceiveQuiz(): Promise<void> {
   }
 }
 
+async function caseDeviceFactor(): Promise<void> {
+  const role = "device-factor";
+  const checks: Record<string, boolean> = {};
+  let available = false;
+  try {
+    const wallet = await createElectronWallet(OPTIONS);
+    available = wallet.getSnapshot().deviceFactorAvailable;
+    const password = { kind: "password", password: PASSWORD } as const;
+    const kinds = () =>
+      wallet
+        .getSnapshot()
+        .factors.map((factor) => factor.kind)
+        .sort()
+        .join(",");
+    const unlockCode = async (factor?: Parameters<Wallet["vault"]["unlock"]>[0]): Promise<string> =>
+      wallet.vault.unlock(factor).then(
+        () => "ok",
+        (error) => code(error),
+      );
+
+    await wallet.vault.unlock(password);
+    checks["password-only-start"] = kinds() === "password" && wallet.getSnapshot().appLock;
+    const wrong = await wallet.vault
+      .setAppLock(false, { kind: "password", password: `wrong ${PASSWORD}` })
+      .then(
+        () => "ok",
+        (error) => code(error),
+      );
+    checks["wrong-password-keeps-password-only"] =
+      wrong === "wrong-password" && kinds() === "password";
+
+    if (available) {
+      await wallet.vault.setAppLock(false, password);
+      checks["password-enrolls-one-device"] =
+        kinds() === "device,password" &&
+        wallet.getSnapshot().factors.filter((factor) => factor.kind === "device").length === 1 &&
+        !wallet.getSnapshot().appLock;
+      await wallet.vault.lock();
+      checks["omitted-unlock-invalid"] = (await unlockCode()) === "invalid-input";
+      await wallet.vault.unlock({ kind: "device" });
+      checks["device-unlocks"] = wallet.getSnapshot().vault.status === "unlocked";
+      const verified = await wallet.vault.setBlindSigning(true, { kind: "device" } as never).then(
+        () => "ok",
+        (error) => code(error),
+      );
+      checks["device-cannot-verify"] = verified === "invalid-input";
+
+      report("please-kill-utility");
+      await until(
+        () =>
+          wallet.getSnapshot().vault.status === "locked" &&
+          wallet.getSnapshot().lockReason === "crashed",
+        8000,
+        "device-factor crash lock",
+      );
+      await wallet.vault.unlock({ kind: "device" });
+      checks["device-survives-respawn"] =
+        wallet.getSnapshot().vault.status === "unlocked" &&
+        wallet.getSnapshot().deviceFactorAvailable === true;
+
+      await wallet.vault.setAppLock(true, password);
+      checks["password-removes-device"] = kinds() === "password" && wallet.getSnapshot().appLock;
+      await wallet.vault.lock();
+      checks["removed-device-not-found"] = (await unlockCode({ kind: "device" })) === "not-found";
+      await wallet.vault.unlock(password);
+      checks["password-still-unlocks"] = wallet.getSnapshot().vault.status === "unlocked";
+    } else {
+      const refused = await wallet.vault.setAppLock(false, password).then(
+        () => "ok",
+        (error) => code(error),
+      );
+      checks["unavailable-store-refuses-enrollment"] =
+        (refused === "unsupported" || refused === "unavailable") &&
+        kinds() === "password" &&
+        wallet.getSnapshot().appLock;
+      await wallet.vault.lock();
+      checks["omitted-unlock-invalid"] = (await unlockCode()) === "invalid-input";
+      checks["device-not-enrolled"] = (await unlockCode({ kind: "device" })) === "not-found";
+      await wallet.vault.unlock(password);
+    }
+
+    const pass = Object.values(checks).every(Boolean) && Object.keys(checks).length >= 3;
+    caseResult(role, pass, { available, checks });
+    await wallet.destroy();
+  } catch (error) {
+    caseResult(role, false, { available, checks, error: fail(error) });
+  }
+}
+
 async function caseCommandPolicy(): Promise<void> {
   const role = "command-policy";
   try {
@@ -745,6 +834,8 @@ async function main(): Promise<void> {
       await caseIsolatedExport();
     } else if (role === "isolated-receive-quiz") {
       await caseIsolatedReceiveQuiz();
+    } else if (role === "device-factor") {
+      await caseDeviceFactor();
     } else {
       await (role === "main" ? mainRole() : auxRefusal(role));
     }

@@ -47,6 +47,7 @@ const EXPECTED = [
   "vectors",
   "isolated-export",
   "isolated-receive-quiz",
+  "device-factor",
   "command-policy",
   "lifecycle",
   "crash-respawn",
@@ -637,6 +638,18 @@ ipcMain.on("harness-report", (event, payload: ReportPayload) => {
           detail: data.detail,
         },
       );
+      BrowserWindow.fromWebContents(event.sender)?.close();
+      host?.dispose();
+      host = installWalletHost({
+        origin: "app://harness",
+        deviceFactor: "safeStorage",
+      });
+      openWindow("device-factor");
+    } else if (data.name === "device-factor") {
+      const detail = data.detail as { available?: unknown } | undefined;
+      // Linux CI has no secret service and proves the refusal path; macOS/Windows must offer one.
+      const platformOk = process.platform === "linux" || detail?.available === true;
+      recordCase(data.name, data.pass && platformOk, data.detail);
       BrowserWindow.fromWebContents(event.sender)?.close();
       commandPolicy();
     } else {

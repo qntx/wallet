@@ -317,20 +317,20 @@ export async function setAppLock(
 ): Promise<NullValue> {
   const { keystore } = ctx.platform;
   const desktop = keystore === undefined;
-  if (desktop && ctx.platform.device === undefined) {
-    throw new KernelError("unsupported", "this platform has no device factor store");
-  }
   ctx.session.require(requestSession);
-  const locked = !ctx.image.factors.some((f) => f.kind === "device");
-  if (params.enabled === locked) {
-    return null;
-  }
   if (consent !== undefined) {
     await consent.ask({
       method: "vault.setAppLock",
       enabled: params.enabled,
       ...promptText(corePrompt(promptLocale(consent.locale), "app-lock")),
     });
+  }
+  if (desktop && ctx.platform.device === undefined) {
+    throw new KernelError("unsupported", "this platform has no device factor store");
+  }
+  const locked = !ctx.image.factors.some((f) => f.kind === "device");
+  if (params.enabled === locked) {
+    return null;
   }
   const { dek } = ctx.session.require(requestSession);
   if (desktop && params.verify.kind !== "password") {
