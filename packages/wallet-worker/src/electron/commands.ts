@@ -10,7 +10,8 @@ import {
 } from "@qntx/wallet/protocol";
 import type { MethodName, Validator } from "@qntx/wallet/protocol";
 
-import { commandId, commandScope, deviceRequest } from "../shared.ts";
+import { deviceRequest } from "../device-wire.ts";
+import { commandId, commandScope } from "../shared.ts";
 import type { CommandResult } from "../shared.ts";
 import { SafeStorageError } from "./device.ts";
 import type { SafeStorageDevice } from "./device.ts";
@@ -84,6 +85,22 @@ export type CommandChannel = {
   readonly close: () => void;
 };
 
+/** Best-effort wipe of the plaintext key inside any device request, valid or malformed. */
+const wipeRequestKey = (data: unknown): void => {
+  if (typeof data !== "object" || data === null || Array.isArray(data) || !("seal" in data)) {
+    return;
+  }
+  const seal: unknown = data.seal;
+  if (
+    typeof seal === "object" &&
+    seal !== null &&
+    "key" in seal &&
+    seal.key instanceof Uint8Array
+  ) {
+    seal.key.fill(0);
+  }
+};
+
 export function listenControl(
   port: ControlPort,
   policy: Pick<CommandPolicy, "allowDataKey" | "confirm"> | undefined,
@@ -138,15 +155,18 @@ export function listenControl(
     ) {
       const input = validate(deviceRequest, data);
       if (input === undefined || input.id <= last || device === undefined) {
+        wipeRequestKey(data);
         close();
         return;
       }
       last = input.id;
       if (pendingDevice !== undefined) {
+        wipeRequestKey(input);
         close();
         return;
       }
       if (scope !== input.scope || owner() === undefined) {
+        wipeRequestKey(input);
         return;
       }
       const ticket = {

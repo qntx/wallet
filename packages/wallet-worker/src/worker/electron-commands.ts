@@ -2,8 +2,10 @@ import { KernelError } from "@qntx/wallet-kernel";
 import type { CommandControl, DeviceFactorStore } from "@qntx/wallet-kernel";
 import { validate } from "@qntx/wallet/protocol";
 
-import { decision, deviceReply } from "../shared.ts";
-import type { CommandResult, CommandRules, DeviceReply } from "../shared.ts";
+import { deviceReply } from "../device-wire.ts";
+import type { DeviceReply } from "../device-wire.ts";
+import { decision } from "../shared.ts";
+import type { CommandResult, CommandRules } from "../shared.ts";
 import type { MessagePortLike } from "./electron-export.ts";
 
 type SetTimer = (delayMs: number, fn: () => void) => () => void;
@@ -15,6 +17,19 @@ export type PrivateControl = {
   readonly commands: CommandControl | undefined;
   readonly device: DeviceFactorStore | undefined;
   readonly cancel: () => void;
+};
+
+/** Best-effort wipe of the plaintext key inside any device reply, valid or malformed. */
+const wipeReplyKey = (data: unknown): void => {
+  if (
+    typeof data === "object" &&
+    data !== null &&
+    !Array.isArray(data) &&
+    "key" in data &&
+    data.key instanceof Uint8Array
+  ) {
+    data.key.fill(0);
+  }
 };
 
 /** The private port is fresh per fork. Its ids never come from renderer frames. */
@@ -34,7 +49,6 @@ export function privateControl(
   let pendingDevice:
     | {
         id: number;
-        operation: "seal" | "open";
         finish: (reply: DeviceReply | "unavailable") => void;
       }
     | undefined;
@@ -68,6 +82,17 @@ export function privateControl(
       close();
     }
   };
+  const captureGeneration = (): (() => void) => {
+    const admitted = epoch;
+    return () => {
+      if (closed) {
+        throw new KernelError("unavailable", "device channel closed");
+      }
+      if (admitted !== epoch) {
+        throw new KernelError("cancelled", "device operation cancelled");
+      }
+    };
+  };
   const cancel = (): void => {
     epoch++;
     const command = pendingCommand;
@@ -96,11 +121,14 @@ export function privateControl(
     ) {
       const reply = validate(deviceReply, data);
       if (reply === undefined) {
+        wipeReplyKey(data);
         close();
         return;
       }
       if (reply.scope === scope && reply.id === pendingDevice?.id) {
         pendingDevice.finish(reply);
+      } else {
+        wipeReplyKey(reply);
       }
       return;
     }
@@ -121,18 +149,13 @@ export function privateControl(
           ...rules,
           cancel,
           capture() {
-            const admitted = epoch;
+            const generation = captureGeneration();
             const overlap = pendingCommand?.kind === "confirmation";
             return () => {
               if (overlap) {
                 throw new KernelError("conflict", "confirmation pending");
               }
-              if (closed) {
-                throw new KernelError("unavailable", "command channel closed");
-              }
-              if (admitted !== epoch) {
-                throw new KernelError("cancelled", "command cancelled");
-              }
+              generation();
             };
           },
           async request(prompt) {
@@ -179,7 +202,6 @@ export function privateControl(
       });
       pendingDevice = {
         id,
-        operation,
         finish(reply) {
           timeout();
           pendingDevice = undefined;
@@ -196,6 +218,7 @@ export function privateControl(
             (operation === "seal" && !("sealed" in reply)) ||
             (operation === "open" && !("key" in reply))
           ) {
+            wipeReplyKey(reply);
             close();
             reject(new KernelError("unavailable", "device channel answered the wrong operation"));
             return;
@@ -216,6 +239,7 @@ export function privateControl(
         seal: (factorId, key) => deviceOperation("seal", factorId, key),
         open: (factorId, sealed) => deviceOperation("open", factorId, sealed),
         cancel,
+        capture: captureGeneration,
       }
     : undefined;
 

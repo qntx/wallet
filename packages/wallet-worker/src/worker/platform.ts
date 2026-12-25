@@ -30,7 +30,6 @@ export const basePlatform = (): Pick<
   pbkdf2: subtlePbkdf2,
   argon2id: nobleArgon2id,
   keystore: undefined,
-  device: undefined,
   passkey: undefined,
   card: undefined,
   secureInput: undefined,

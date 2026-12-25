@@ -8,7 +8,6 @@ import type { KernelErrorCode, StoreOp, VaultImage } from "@qntx/wallet-kernel";
 import {
   METHODS,
   ValidationError,
-  bytes,
   int,
   literal,
   obj,
@@ -168,49 +167,6 @@ export const decision: Validator<{ id: number; scope: number; result: CommandRes
   scope: commandScope,
   result: commandResult,
 });
-
-/** The factor-row ciphertext bound, applied at the private-channel edge before safeStorage. */
-export const DEVICE_SEALED_MAX_BYTES = 512;
-
-const deviceFactorId = str(32, /^[a-f0-9]{32}$/);
-export type DeviceRequest =
-  | {
-      readonly id: number;
-      readonly scope: number;
-      readonly seal: { readonly factorId: string; readonly key: Uint8Array };
-    }
-  | {
-      readonly id: number;
-      readonly scope: number;
-      readonly open: { readonly factorId: string; readonly sealed: Uint8Array };
-    };
-export const deviceRequest: Validator<DeviceRequest> = union(
-  obj({
-    id: commandId,
-    scope: commandScope,
-    seal: obj({ factorId: deviceFactorId, key: bytes(32) }),
-  }),
-  obj({
-    id: commandId,
-    scope: commandScope,
-    open: obj({ factorId: deviceFactorId, sealed: bytes(1, DEVICE_SEALED_MAX_BYTES) }),
-  }),
-);
-
-export type DeviceFailure = "unsupported" | "unavailable" | "factor-invalidated";
-export type DeviceReply =
-  | { readonly id: number; readonly scope: number; readonly sealed: Uint8Array }
-  | { readonly id: number; readonly scope: number; readonly key: Uint8Array }
-  | { readonly id: number; readonly scope: number; readonly failed: DeviceFailure };
-export const deviceReply: Validator<DeviceReply> = union(
-  obj({ id: commandId, scope: commandScope, sealed: bytes(1, DEVICE_SEALED_MAX_BYTES) }),
-  obj({ id: commandId, scope: commandScope, key: bytes(32) }),
-  obj({
-    id: commandId,
-    scope: commandScope,
-    failed: union(literal("unsupported"), literal("unavailable"), literal("factor-invalidated")),
-  }),
-);
 
 /**
  * The first message the Electron utility kernel reads off `process.parentPort`: the session policy

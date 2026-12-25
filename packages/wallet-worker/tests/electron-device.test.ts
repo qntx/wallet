@@ -144,6 +144,7 @@ describe("Electron safeStorage device factor", () => {
 
 type TestPort = {
   readonly sent: unknown[];
+  readonly received: unknown[];
   readonly on: (event: "message", listener: (event: { data: unknown }) => void) => void;
   readonly once: (event: "close", listener: () => void) => void;
   readonly postMessage: (message: unknown) => void;
@@ -170,6 +171,7 @@ function linkedPorts(): { main: TestPort; utility: TestPort } {
     };
     endpoint.port = {
       sent: [],
+      received: [],
       on: (event, listener) => {
         if (event === "message" && !endpoint.closed) {
           endpoint.listeners.push(listener);
@@ -186,6 +188,7 @@ function linkedPorts(): { main: TestPort; utility: TestPort } {
         queueMicrotask(() => {
           const peer = endpoint.peer;
           if (peer !== undefined && !peer.closed) {
+            peer.port?.received.push(copy);
             for (const listener of [...peer.listeners]) {
               listener({ data: copy });
             }
@@ -426,5 +429,129 @@ describe("private device channel", () => {
     });
     resolvers[1]?.(new Uint8Array(32).fill(8));
     await expect(second).resolves.toStrictEqual(new Uint8Array(32).fill(8));
+  });
+
+  const flush = async (): Promise<void> => {
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+  };
+
+  const sealRequestKey = (port: TestPort, index: number): Uint8Array => {
+    const message = port.received[index] as { seal: { key: Uint8Array } };
+    return message.seal.key;
+  };
+
+  const hangingDevice = (resolvers: Array<(value: Uint8Array) => void>): SafeStorageDevice => ({
+    available: async () => {
+      await Promise.resolve();
+      return true;
+    },
+    seal: () =>
+      new Promise<Uint8Array>((resolve) => {
+        resolvers.push(resolve);
+      }),
+    open: () =>
+      new Promise<Uint8Array>((resolve) => {
+        resolvers.push(resolve);
+      }),
+  });
+
+  it("wipes the key of a request discarded for a stale scope", async () => {
+    const resolvers: Array<(value: Uint8Array) => void> = [];
+    const { mainPort, utilityPort } = deviceChannel(hangingDevice(resolvers));
+    utilityPort.postMessage({
+      id: 1,
+      scope: 5,
+      seal: { factorId: FACTOR_ID, key: new Uint8Array(32).fill(3) },
+    });
+    await flush();
+    expect(mainPort.received).toHaveLength(1);
+    expect(sealRequestKey(mainPort, 0)).toStrictEqual(new Uint8Array(32));
+    expect(resolvers).toHaveLength(0);
+    expect(
+      mainPort.sent.filter(
+        (message) => typeof message === "object" && message !== null && "sealed" in message,
+      ),
+    ).toHaveLength(0);
+  });
+
+  it("wipes both request keys when a concurrent request closes the channel", async () => {
+    const resolvers: Array<(value: Uint8Array) => void> = [];
+    const { utilityDevice, mainPort, utilityPort } = deviceChannel(hangingDevice(resolvers));
+    const first = utilityDevice.seal(FACTOR_ID, KEY);
+    const rejection = kernelFailure(first);
+    await flush();
+    expect(mainPort.received).toHaveLength(1);
+    utilityPort.postMessage({
+      id: 2,
+      scope: 0,
+      seal: { factorId: FACTOR_ID, key: new Uint8Array(32).fill(4) },
+    });
+    await flush();
+    expect(mainPort.received).toHaveLength(2);
+    expect(sealRequestKey(mainPort, 0)).toStrictEqual(new Uint8Array(32));
+    expect(sealRequestKey(mainPort, 1)).toStrictEqual(new Uint8Array(32));
+    resolvers[0]?.(new Uint8Array([1]));
+    await expect(rejection).resolves.toBe("unavailable");
+  });
+
+  it("wipes a key reply that arrives after its operation timed out", async () => {
+    const resolvers: Array<(value: Uint8Array) => void> = [];
+    const { utilityDevice, mainPort, utilityPort, utilityTimer } = deviceChannel(
+      hangingDevice(resolvers),
+    );
+    const operation = utilityDevice.open(FACTOR_ID, new Uint8Array([1]));
+    const rejection = kernelFailure(operation);
+    await flush();
+    utilityTimer.fire(30_000);
+    await expect(rejection).resolves.toBe("unavailable");
+    mainPort.postMessage({ id: 1, scope: 0, key: new Uint8Array(32).fill(9) });
+    await flush();
+    const replies = utilityPort.received.filter(
+      (message): message is { key: Uint8Array } =>
+        typeof message === "object" && message !== null && "key" in message,
+    );
+    expect(replies).toHaveLength(1);
+    expect(replies[0]?.key).toStrictEqual(new Uint8Array(32));
+  });
+
+  it("wipes a key reply that answers the wrong operation", async () => {
+    const resolvers: Array<(value: Uint8Array) => void> = [];
+    const { utilityDevice, mainPort, utilityPort } = deviceChannel(hangingDevice(resolvers));
+    const operation = utilityDevice.seal(FACTOR_ID, KEY);
+    const rejection = kernelFailure(operation);
+    await flush();
+    mainPort.postMessage({ id: 1, scope: 0, key: new Uint8Array(32).fill(9) });
+    await flush();
+    await expect(rejection).resolves.toBe("unavailable");
+    const replies = utilityPort.received.filter(
+      (message): message is { key: Uint8Array } =>
+        typeof message === "object" && message !== null && "key" in message,
+    );
+    expect(replies).toHaveLength(1);
+    expect(replies[0]?.key).toStrictEqual(new Uint8Array(32));
+    await expect(kernelFailure(utilityDevice.open(FACTOR_ID, new Uint8Array([1])))).resolves.toBe(
+      "unavailable",
+    );
+  });
+
+  it("wipes the request key when cancellation crosses a seal", async () => {
+    const resolvers: Array<(value: Uint8Array) => void> = [];
+    const { utilityDevice, mainPort, mainChannel } = deviceChannel(hangingDevice(resolvers));
+    const operation = utilityDevice.seal(FACTOR_ID, KEY);
+    const rejection = kernelFailure(operation);
+    await flush();
+    expect(mainPort.received).toHaveLength(1);
+    mainChannel.cancel();
+    await expect(rejection).resolves.toBe("unavailable");
+    resolvers[0]?.(new Uint8Array([1, 2, 3]));
+    await flush();
+    expect(sealRequestKey(mainPort, 0)).toStrictEqual(new Uint8Array(32));
+    expect(
+      mainPort.sent.filter(
+        (message) => typeof message === "object" && message !== null && "sealed" in message,
+      ),
+    ).toHaveLength(0);
   });
 });

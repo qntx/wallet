@@ -656,6 +656,17 @@ async function caseDeviceFactor(): Promise<void> {
         !wallet.getSnapshot().appLock;
       await wallet.vault.lock();
       checks["omitted-unlock-invalid"] = (await unlockCode()) === "invalid-input";
+
+      const lockRaced = unlockCode({ kind: "device" });
+      void wallet.vault.lock();
+      checks["lock-beats-pending-device-unlock"] =
+        (await lockRaced) === "cancelled" && wallet.getSnapshot().vault.status === "locked";
+
+      const cancelRaced = unlockCode({ kind: "device" });
+      cancelPendingConfirmation(wallet);
+      checks["cancel-beats-pending-device-unlock"] =
+        (await cancelRaced) === "cancelled" && wallet.getSnapshot().vault.status === "locked";
+
       await wallet.vault.unlock({ kind: "device" });
       checks["device-unlocks"] = wallet.getSnapshot().vault.status === "unlocked";
       const verified = await wallet.vault.setBlindSigning(true, { kind: "device" } as never).then(

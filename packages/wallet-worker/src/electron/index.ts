@@ -15,6 +15,7 @@ import { bestEffort, subscribePresence } from "../browser/presence.ts";
 import { exportTarget } from "../export.ts";
 import type { ExportTarget } from "../export.ts";
 import { confirmable } from "../shared.ts";
+import { waitForDeviceFactor } from "./probe.ts";
 
 export type { ExportTarget } from "../export.ts";
 
@@ -103,40 +104,6 @@ function isExitMessage(data: unknown): data is ExitMessage {
   );
 }
 
-const DEVICE_PROBE_MS = 2_000;
-
-function waitForDeviceFactor(id: number): Promise<boolean> {
-  return new Promise((resolve) => {
-    const finish = (available: boolean): void => {
-      globalThis.clearTimeout(timer);
-      window.removeEventListener("message", onWindowMessage);
-      resolve(available);
-    };
-    const onWindowMessage = (event: MessageEvent): void => {
-      // oxlint-disable-next-line unicorn/prefer-global-this -- DOM types window as the window proxy; globalThis does not overlap
-      if (event.source !== window) {
-        return;
-      }
-      const data: unknown = event.data;
-      if (
-        typeof data !== "object" ||
-        data === null ||
-        Array.isArray(data) ||
-        Object.keys(data).sort().join(",") !== "available,id,t" ||
-        (data as { t?: unknown }).t !== "qntx-wallet:device" ||
-        (data as { id?: unknown }).id !== id
-      ) {
-        return;
-      }
-      finish((data as { available?: unknown }).available === true);
-    };
-    const timer = globalThis.setTimeout(() => {
-      finish(false);
-    }, DEVICE_PROBE_MS);
-    window.addEventListener("message", onWindowMessage);
-  });
-}
-
 export async function createElectronWallet(options: WalletOptions): Promise<Wallet> {
   const { autoLock } = options;
   if (autoLock.platform !== "web") {
@@ -167,7 +134,12 @@ export async function createElectronWallet(options: WalletOptions): Promise<Wall
     current = id;
     const channel = new MessageChannel();
     const port = channel.port1;
-    const deviceProbe = waitForDeviceFactor(id);
+    const deviceProbe = waitForDeviceFactor(id, window, (delayMs, fn) => {
+      const timer = globalThis.setTimeout(fn, delayMs);
+      return () => {
+        globalThis.clearTimeout(timer);
+      };
+    });
     let probeSettled = false;
     let disposed = false;
     const earlyFrames: ArrayBuffer[] = [];
@@ -268,7 +240,8 @@ export async function createElectronWallet(options: WalletOptions): Promise<Wall
     wallet = await connectKernel({
       factors: "desktop",
       deviceFactorAvailable: () => deviceFactorAvailable,
-      commandSignal: (method) => (confirmable.has(method) ? scope.signal : undefined),
+      commandSignal: (method) =>
+        method === "vault.unlock" || confirmable.has(method) ? scope.signal : undefined,
       spawn,
       passkey: options.passkey,
       verifyEvent: options.verifyEvent,

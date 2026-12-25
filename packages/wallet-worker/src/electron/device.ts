@@ -1,11 +1,12 @@
 import { base64urlnopad } from "@scure/base";
 
-export type DeviceFailureCode = "unsupported" | "unavailable" | "factor-invalidated";
+import type { DeviceFailure } from "../device-wire.ts";
+import { DEVICE_SEALED_MAX_BYTES } from "../device-wire.ts";
 
 export class SafeStorageError extends Error {
-  readonly code: DeviceFailureCode;
+  readonly code: DeviceFailure;
 
-  constructor(code: DeviceFailureCode, message: string) {
+  constructor(code: DeviceFailure, message: string) {
     super(message);
     this.name = "SafeStorageError";
     this.code = code;
@@ -27,9 +28,7 @@ export type SafeStorageDevice = {
   readonly open: (factorId: string, sealed: Uint8Array) => Promise<Uint8Array>;
 };
 
-const FACTOR_ID = /^[a-f0-9]{32}$/;
 const PREFIX = "qntx-device:1:";
-const MAX_SEALED_KEK_BYTES = 512;
 const REAL_LINUX_BACKENDS: ReadonlySet<string> = new Set([
   "gnome_libsecret",
   "kwallet",
@@ -100,9 +99,6 @@ export function createSafeStorageDevice(
     },
 
     async seal(factorId, key) {
-      if (!FACTOR_ID.test(factorId) || key.byteLength !== 32) {
-        throw invalid("invalid device factor input");
-      }
       await probe();
       let sealed: Uint8Array;
       try {
@@ -115,7 +111,7 @@ export function createSafeStorageDevice(
       if (!(sealed instanceof Uint8Array) || sealed.byteLength < 1) {
         throw new SafeStorageError("unavailable", "safeStorage returned no ciphertext");
       }
-      if (sealed.byteLength > MAX_SEALED_KEK_BYTES) {
+      if (sealed.byteLength > DEVICE_SEALED_MAX_BYTES) {
         throw new SafeStorageError("unavailable", "safeStorage ciphertext exceeds the factor row");
       }
       if (platform === "linux") {
@@ -125,14 +121,6 @@ export function createSafeStorageDevice(
     },
 
     async open(factorId, sealed) {
-      if (
-        !FACTOR_ID.test(factorId) ||
-        !(sealed instanceof Uint8Array) ||
-        sealed.byteLength < 1 ||
-        sealed.byteLength > MAX_SEALED_KEK_BYTES
-      ) {
-        throw invalid("invalid device envelope");
-      }
       if (platform === "linux") {
         assertLinuxCiphertext(sealed);
       }

@@ -60,6 +60,7 @@ export function startElectronKernel(
       : undefined;
     const platform: KernelPlatform = {
       ...base,
+      desktop: true,
       ...(control?.commands === undefined ? {} : { commands: control.commands }),
       ...(control?.device === undefined ? {} : { device: control.device }),
       store: createFileStore(fileOf(join(init.dir, "vault.cbor"))),
