@@ -311,7 +311,7 @@ export async function enrolVerification(
 /**
  * The native app lock: `enabled` drops the silent device factor — its keystore key is removed, the
  * DEK rotates so the key the device key protected dies with it, and every other host's session
- * invalidates — and `disabled` restores it. Already in the target state is a prompt-free no-op;
+ * invalidates — and `disabled` restores it. Already in the target state changes nothing;
  * otherwise a presence ceremony verifies first.
  */
 export async function setAppLock(

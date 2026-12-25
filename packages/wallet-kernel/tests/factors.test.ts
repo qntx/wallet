@@ -390,6 +390,14 @@ describe("desktop device factor", () => {
   it("enrolls and rotates away the desktop device factor without losing password access", async () => {
     const device = fakeDevice();
     const h = createHarness({ device: device.store });
+    expect(
+      errCode(
+        await h.call("wallet.importMnemonic", {
+          mnemonic: utf8ToBytes(MNEMONIC),
+          factor: DEVICE,
+        }),
+      ),
+    ).toBe("unsupported");
     const { session, walletId } = await establish(h);
     await expect(factorKinds(h)).resolves.toStrictEqual(["password"]);
     expect(field(ok(await h.call("status")), "appLock")).toBe(true);
@@ -652,9 +660,10 @@ describe("desktop device factor", () => {
           device.holdNext("open");
         }
         const request = current.call("vault.unlock", { factor });
+        let outcome: 0 | 1 | 2 | undefined;
         if (holdOpen) {
           await waitForPending(device, "open");
-          const outcome = lateOutcome ?? nextInt(random, 3);
+          outcome = lateOutcome ?? nextInt(random, 3);
           lateOutcomes.open.add(outcome === 0 ? "resolve" : outcome === 1 ? "reject" : "cancel");
           if (outcome === 0) {
             device.settlePending("open", "resolve");
@@ -669,11 +678,8 @@ describe("desktop device factor", () => {
           expect(errCode(response)).toBe("not-found");
         } else if (useDevice && device.mode !== "ok") {
           expect(errCode(response)).toBe(device.mode);
-        } else if (
-          holdOpen &&
-          device.pendingCount("open") === 0 &&
-          errCode(response) === "unavailable"
-        ) {
+        } else if (outcome !== undefined && outcome !== 0) {
+          expect(errCode(response)).toBe("unavailable");
           locked = true;
         } else {
           session = str(ok(response), "session");

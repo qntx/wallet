@@ -93,7 +93,10 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 app.whenReady().then(() => {
-  installWalletHost({ origin: "app://wallet.example" });
+  installWalletHost({
+    origin: "app://wallet.example",
+    deviceFactor: "safeStorage", // optional: opt-in silent device unlock
+  });
   const window = new BrowserWindow({
     webPreferences: {
       sandbox: true,
@@ -137,9 +140,20 @@ const wallet = await createElectronWallet({
 
 One kernel per app: the first window to ask owns it, every other window's `createElectronWallet`
 rejects `unavailable`. The kernel locks on suspend, screen lock (not on Linux — the idle lock
-covers it there) and quit, and the vault lives in encrypted files under `userData`. Factors are
-password-only. The trust model is the Web hot-wallet model — the password passes through the
-renderer; see the Electron deployment rule in `SECURITY.md` before shipping.
+covers it there) and quit, and the vault lives in encrypted files under `userData`. The trust
+model is the Web hot-wallet model — the password passes through the renderer; see the Electron
+deployment rule in `SECURITY.md` before shipping.
+
+Vaults start password-only. With `deviceFactor: "safeStorage"` installed in main,
+`wallet.vault.setAppLock(false, passwordFactor)` enrolls one device row after password
+verification, and `wallet.vault.unlock({ kind: "device" })` opens it without a prompt;
+`setAppLock(true, passwordFactor)` removes the row and restores the password-only app lock. A
+device unlock is convenience only: it cannot verify an operation, cannot create the first factor,
+and never replaces the password. `wallet.getSnapshot().deviceFactorAvailable` reports whether the
+OS backend is currently usable. Enrollment is refused when Electron has no real secret store —
+including Linux `basic_text`, plaintext or unknown backends and the Linux v10 fallback. Windows
+and Linux do not isolate the secret from other code running as the same user; macOS relies on the
+Keychain ACL of the signed app. Omit the option to keep every Electron vault password-only.
 
 ### Command policy
 

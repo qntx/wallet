@@ -651,8 +651,18 @@ response to a compromised release is in
   OS process and locks on suspend/screen lock/quit. It removes the browser
   sandbox from the kernel (Electron has no sandboxed utility process). A
   compromised main process can do everything. Electron provides neither
-  secure input for ordinary commands nor an OS presence guarantee. Linux
-  has no screen-lock event (idle lock covers it); the vault and anchor files
+  secure input for ordinary commands nor an OS presence guarantee.
+  `deviceFactor: "safeStorage"` is opt-in silent unlock only: after a
+  password-verified enrollment, the main process seals one random wrapping
+  key and the utility opens it without proof of presence. The device row can
+  never verify an operation, create the vault's first factor or replace the
+  password. This lowers at-rest protection of that vault to the OS secret
+  store: on Windows and Linux other code running as the same user can open
+  it, and on macOS the Keychain ACL of the signed app applies. Linux
+  `basic_text`, plaintext and unknown backends and the Linux v10 fallback
+  are refused for new and stored envelopes; an unavailable store releases no
+  key and never wipes the vault. Linux has no screen-lock event (idle lock
+  covers it); the vault and anchor files
   live under `userData` (a whole-profile restore rolls both back); kernel
   code integrity is the app's packaging (asar integrity +
   `onlyLoadAppFromAsar`, `runAsNode`/`nodeOptions`/`nodeCliInspect` fuses

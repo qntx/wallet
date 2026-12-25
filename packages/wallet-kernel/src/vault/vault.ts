@@ -136,7 +136,6 @@ export async function newDesktopKek(
   id: string,
 ): Promise<Extract<FactorKekMaterial, { readonly kind: "device" }>> {
   const device = requireDevice(platform);
-  assertFactorKindAvailable(platform, "device");
   const kek = platform.random(32);
   try {
     const sealedKek = await device.seal(id, kek);
