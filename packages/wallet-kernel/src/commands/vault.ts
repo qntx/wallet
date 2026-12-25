@@ -194,7 +194,7 @@ export async function addFactor(
   if (ctx.platform.keystore !== undefined) {
     throw new KernelError("unsupported", "factor management is not available on this host");
   }
-  if (ctx.platform.device !== undefined && params.factor.kind === "device") {
+  if (params.factor.kind === "device") {
     throw new KernelError("unsupported", "desktop device unlock is managed by the app lock");
   }
   const { dek } = ctx.session.require(requestSession);
@@ -245,10 +245,15 @@ export async function removeFactor(
   if (ctx.image.factors.length <= 1) {
     throw new KernelError("invalid-input", "the vault must keep at least one factor");
   }
-  if (ctx.platform.device !== undefined && stored.kind === "device") {
+  if (stored.kind === "device") {
     throw new KernelError("unsupported", "desktop device unlock is managed by the app lock");
   }
-  if (ctx.platform.device !== undefined && stored.kind === "password") {
+  const passwordCount = ctx.image.factors.filter((factor) => factor.kind === "password").length;
+  if (
+    stored.kind === "password" &&
+    passwordCount === 1 &&
+    ctx.image.factors.some((factor) => factor.kind === "device")
+  ) {
     throw new KernelError("invalid-input", "a desktop vault must keep its password factor");
   }
   await verifyFactor(

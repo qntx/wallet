@@ -461,6 +461,32 @@ describe("desktop device factor", () => {
       ),
     ).toBe("integrity");
 
+    const withoutStore = createHarness({ store: h.store, anchor: h.anchor });
+    await withoutStore.settle();
+    const withoutStoreSession = str(
+      ok(await withoutStore.call("vault.unlock", { factor: password() })),
+      "session",
+    );
+    expect(
+      errCode(
+        await withoutStore.call(
+          "vault.removeFactor",
+          { verify: password(), id: deviceId },
+          withoutStoreSession,
+        ),
+      ),
+    ).toBe("unsupported");
+    expect(
+      errCode(
+        await withoutStore.call(
+          "vault.removeFactor",
+          { verify: password(), id: passwordId },
+          withoutStoreSession,
+        ),
+      ),
+    ).toBe("invalid-input");
+    await expect(factorKinds(withoutStore)).resolves.toStrictEqual(["password", "device"]);
+
     const keyIdBefore = (await restarted.store.load()).meta?.keyId;
     device.mode = "unavailable";
     device.calls.length = 0;
