@@ -676,7 +676,7 @@
 	var init_objectSpread2 = __esmMin((() => {
 		init_defineProperty();
 	}));
-	// packages/wallet/dist/protocol-C-eUFt15.mjs
+	// packages/wallet/dist/protocol-C7K1Xwoj.mjs
 	init_objectSpread2();
 	var MAX_FACTOR_CHARS = 512;
 	var MAX_STRING_BYTES = 64e3;
@@ -1806,6 +1806,15 @@
 			result: approvalSummary
 		}
 	};
+	var cancelFrame = obj({
+		v: literal(3),
+		id: literal(0),
+		method: literal("vault.cancel")
+	});
+	/** Only this control frame bypasses the request queue and has no response. */
+	function isCancelFrame(message) {
+		return validate$5(cancelFrame, message) !== void 0;
+	}
 	/**
 	* Param field names whose bytes are secrets: the kernel consumes and wipes them, so each must own
 	* its memory.
@@ -40690,7 +40699,7 @@ zoo`.split("\n"));
 		if (ctx.image.factors.length <= 1) throw new KernelError("invalid-input", "the vault must keep at least one factor");
 		if (stored.kind === "device") throw new KernelError("unsupported", "desktop device unlock is managed by the app lock");
 		const passwordCount = ctx.image.factors.filter((factor) => factor.kind === "password").length;
-		if (stored.kind === "password" && passwordCount === 1 && ctx.image.factors.some((factor) => factor.kind === "device")) throw new KernelError("invalid-input", "a desktop vault must keep its password factor");
+		if (stored.kind === "password" && passwordCount === 1 && (ctx.platform.desktop === true || ctx.image.factors.some((factor) => factor.kind === "device"))) throw new KernelError("invalid-input", "a desktop vault must keep its password factor");
 		await verifyFactor(ctx, params.verify, dek, corePromptFor(ctx.platform.keystore, "manage-factors"));
 		const rotation = await rotateVault(ctx.platform, ctx.image, dek, /* @__PURE__ */ new Set([params.id]), []);
 		await ctx.commit(rotation.ops, { rotate: {
@@ -40750,7 +40759,6 @@ zoo`.split("\n"));
 			enabled: params.enabled
 		}, promptText(corePrompt(promptLocale(consent.locale), "app-lock"))));
 		if (!desktop && keystore === void 0) throw new KernelError("unsupported", "this platform has no app lock");
-		if (desktop && ctx.platform.device === void 0) throw new KernelError("unsupported", "this platform has no device factor store");
 		const locked = !ctx.image.factors.some((f) => f.kind === "device");
 		if (params.enabled === locked) return null;
 		const { dek } = ctx.session.require(requestSession);
@@ -40770,6 +40778,7 @@ zoo`.split("\n"));
 				throw new KernelError("unavailable", "the device key could not be removed");
 			}
 			try {
+				consent === null || consent === void 0 || consent.check();
 				deviceCancelled === null || deviceCancelled === void 0 || deviceCancelled();
 			} catch (error) {
 				rotation.dek.wipe();
@@ -40798,6 +40807,7 @@ zoo`.split("\n"));
 			return null;
 		}
 		const row = await makeFactor(ctx.platform, { kind: "device" }, session.dek);
+		consent === null || consent === void 0 || consent.check();
 		deviceCancelled === null || deviceCancelled === void 0 || deviceCancelled();
 		ctx.session.require(requestSession);
 		await ctx.commit([{
@@ -80798,7 +80808,7 @@ zoo`.split("\n"));
 		});
 		port.listen((message) => {
 			if (typeof message === "object" && message !== null && "method" in message && message.method === "card.cancel" && "params" in message && typeof message.params === "object" && message.params !== null && "opId" in message.params && typeof message.params.opId === "string") card.interrupt(message.params.opId);
-			if (typeof message === "object" && message !== null && "method" in message && message.method === "vault.cancel" && !Array.isArray(message)) {
+			if (isCancelFrame(message)) {
 				var _platform$commands2, _platform$device2;
 				(_platform$commands2 = platform.commands) === null || _platform$commands2 === void 0 || _platform$commands2.cancel();
 				(_platform$device2 = platform.device) === null || _platform$device2 === void 0 || _platform$device2.cancel();
