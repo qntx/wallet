@@ -66,8 +66,13 @@ export type ConnectOptions = {
   readonly spawn: () => MainPort;
   /** Capture host cancellation before building or queuing a command. Applies only until posted. */
   readonly commandSignal?: CommandSignal;
-  /** Fixed by the host entry: `hardware` on React Native, `software` on web and node. */
+  /**
+   * Fixed by the host entry: `hardware` on React Native, `software` on web/node, `desktop` on
+   * Electron.
+   */
   readonly factors: FactorMode;
+  /** Electron main's current safeStorage capability at each connection/respawn; absent elsewhere. */
+  readonly deviceFactorAvailable?: () => boolean;
   readonly passkey: PasskeyConfig;
   readonly verifyEvent: (event: SignedEvent) => boolean;
   readonly ceremony: PasskeyCeremony | undefined;
@@ -121,6 +126,7 @@ export class KernelWallet implements Wallet {
   private readonly factorMode: FactorMode;
   private readonly passkeyCfg: PasskeyConfig;
   private readonly ceremony: PasskeyCeremony | undefined;
+  private readonly deviceFactorAvailable: () => boolean;
   private readonly setTimer: SetTimer;
   private readonly onDestroy: (() => void) | undefined;
   private readonly unsubscribePresence: (() => void) | undefined;
@@ -138,6 +144,7 @@ export class KernelWallet implements Wallet {
     this.factorMode = options.factors;
     this.passkeyCfg = options.passkey;
     this.ceremony = options.ceremony;
+    this.deviceFactorAvailable = options.deviceFactorAvailable ?? (() => false);
     this.setTimer = options.setTimer;
     this.onDestroy = options.onDestroy;
     this.snapshotValue = {
@@ -146,6 +153,7 @@ export class KernelWallet implements Wallet {
       verifying: false,
       appLock: false,
       verification: "unavailable",
+      deviceFactorAvailable: this.deviceFactorAvailable(),
       factors: [],
       wallets: [],
       nostr: { keys: [] },
@@ -179,6 +187,7 @@ export class KernelWallet implements Wallet {
       call: async (method, params) => this.channel.call(method, params),
       secretCall: async (method, build) => this.secretCall(method, build),
       ready: async () => this.channel.ready,
+      postCancel: () => this.channel.postCancel(),
       snapshot: () => this.snapshotValue,
       verifyEvent: options.verifyEvent,
       withVerifying: async (fn) => this.withVerifying(fn),
@@ -291,6 +300,7 @@ export class KernelWallet implements Wallet {
       verifying: this.verifying > 0,
       appLock: status === undefined ? false : status.appLock,
       verification: status === undefined ? "unavailable" : status.verification,
+      deviceFactorAvailable: this.deviceFactorAvailable(),
       factors: status === undefined ? [] : status.factors,
       wallets: status === undefined ? [] : status.wallets,
       nostr: { keys: status === undefined ? [] : status.nostr.keys },
@@ -305,6 +315,7 @@ export class KernelWallet implements Wallet {
       current.verifying === next.verifying &&
       current.appLock === next.appLock &&
       current.verification === next.verification &&
+      current.deviceFactorAvailable === next.deviceFactorAvailable &&
       deepEqual(current.factors, next.factors) &&
       deepEqual(current.wallets, next.wallets) &&
       deepEqual(current.nostr, next.nostr) &&
@@ -388,7 +399,7 @@ export class KernelWallet implements Wallet {
       }
       return undefined;
     }
-    if (factor === undefined && this.factorMode === "software") {
+    if (factor === undefined && this.factorMode !== "hardware") {
       throw new WalletError("invalid-input", "an initial factor is required");
     }
     return resolveInitialFactor(this.factorSource, factor, wire);

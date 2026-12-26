@@ -454,6 +454,7 @@ export type WalletSnapshot = {
     readonly verifying: boolean;
     readonly appLock: boolean;
     readonly verification: "available" | "unavailable";
+    readonly deviceFactorAvailable: boolean;
     readonly factors: ReadonlyArray<FactorInfo>;
     readonly wallets: ReadonlyArray<WalletInfo>;
     readonly nostr: {

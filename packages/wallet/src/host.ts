@@ -4,6 +4,7 @@
  * must not use this subpath — it exists for `@qntx/wallet-worker` / `@qntx/wallet-native`.
  */
 export { connectKernel } from "./wallet.ts";
+export { postKernelCancel } from "./internal.ts";
 export type { ConnectOptions } from "./wallet.ts";
 export { MAX_IN_FLIGHT } from "./channel.ts";
 export type { MainPort, PortExit, SetTimer } from "./channel.ts";

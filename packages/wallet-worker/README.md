@@ -78,8 +78,13 @@ Three entries: `@qntx/wallet-worker/electron/main` for the main process,
 it resolves `kernel.electron.js` and `spark.wasm` next to itself at runtime, and unpack nothing —
 the kernel runs from inside `app.asar`.
 
-The main process installs the host once, after `ready`, and the app must hold the single-instance
-lock first — `installWalletHost` throws without it:
+Install the host once in main after `ready`, with the single-instance lock held. Electron vaults
+start with a password. To offer silent device unlock, opt in as shown below. Enrollment requires
+an unlocked vault, password verification and a supported OS secret store.
+
+**Silent unlock proves no user presence and never replaces the password.** See the
+[Electron deployment rules](https://github.com/qntx/wallet/blob/main/SECURITY.md#deployment-rules-for-hosts)
+and the [public WalletSnapshot and VaultApi reference](https://github.com/qntx/wallet/blob/main/packages/wallet/src/types.ts).
 
 ```ts
 import path from "node:path";
@@ -93,7 +98,10 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 app.whenReady().then(() => {
-  installWalletHost({ origin: "app://wallet.example" });
+  installWalletHost({
+    origin: "app://wallet.example",
+    deviceFactor: "safeStorage", // optional: opt-in silent device unlock
+  });
   const window = new BrowserWindow({
     webPreferences: {
       sandbox: true,
@@ -137,9 +145,7 @@ const wallet = await createElectronWallet({
 
 One kernel per app: the first window to ask owns it, every other window's `createElectronWallet`
 rejects `unavailable`. The kernel locks on suspend, screen lock (not on Linux — the idle lock
-covers it there) and quit, and the vault lives in encrypted files under `userData`. Factors are
-password-only. The trust model is the Web hot-wallet model — the password passes through the
-renderer; see the Electron deployment rule in `SECURITY.md` before shipping.
+covers it there) and quit, and the vault lives in encrypted files under `userData`.
 
 ### Command policy
 
@@ -164,8 +170,9 @@ and resolve `true` only on explicit acceptance. The kernel prepares chain and Sp
 before confirmation. A decision covers one request.
 
 On account changes call `cancelPendingConfirmation(wallet)` from
-`@qntx/wallet-worker/electron` to cancel pending confirmations and any of the six confirmable
-calls still being prepared or queued in the renderer. Other methods keep their place in the queue.
+`@qntx/wallet-worker/electron` to cancel pending confirmations, unlocks and any of the six
+confirmable calls still being prepared or queued in the renderer. If the port refuses the
+cancellation, the wallet locks immediately and rejects pending calls with `locked`.
 Abort isolated exports through their own signal. Overlapping confirmations return
 `conflict`, refusal or expiry after 60 seconds returns `cancelled`, and a broken callback or
 private channel returns `unavailable`. Cancellation cannot undo a dispatched operation.

@@ -443,6 +443,7 @@ export type ConnectOptions = {
     readonly spawn: () => MainPort;
     readonly commandSignal?: CommandSignal;
     readonly factors: FactorMode;
+    readonly deviceFactorAvailable?: () => boolean;
     readonly passkey: PasskeyConfig;
     readonly verifyEvent: (event: SignedEvent) => boolean;
     readonly ceremony: PasskeyCeremony | undefined;
@@ -751,7 +752,7 @@ type FactorInfo = {
 };
 
 // @public
-export type FactorMode = "hardware" | "software";
+export type FactorMode = "hardware" | "software" | "desktop";
 
 // @public (undocumented)
 export const FRAME_MAX_BYTES: number;
@@ -1169,6 +1170,9 @@ type PasskeyConfig = {
 
 // @public
 export type PortExit = "crashed" | "background";
+
+// @public
+export function postKernelCancel(wallet: Wallet): void;
 
 // @public (undocumented)
 type PrepareClaimRequest = {
@@ -1705,6 +1709,7 @@ type WalletSnapshot = {
     readonly verifying: boolean;
     readonly appLock: boolean;
     readonly verification: "available" | "unavailable";
+    readonly deviceFactorAvailable: boolean;
     readonly factors: ReadonlyArray<FactorInfo>;
     readonly wallets: ReadonlyArray<WalletInfo>;
     readonly nostr: {

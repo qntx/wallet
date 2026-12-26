@@ -7,7 +7,7 @@
  */
 import { WalletError } from "@qntx/wallet";
 import type { Wallet, WalletOptions } from "@qntx/wallet";
-import { connectKernel, spawnFrameHost } from "@qntx/wallet/host";
+import { connectKernel, postKernelCancel, spawnFrameHost } from "@qntx/wallet/host";
 import type { MainPort } from "@qntx/wallet/host";
 import { validate, walletErrorCode } from "@qntx/wallet/protocol";
 
@@ -15,6 +15,7 @@ import { bestEffort, subscribePresence } from "../browser/presence.ts";
 import { exportTarget } from "../export.ts";
 import type { ExportTarget } from "../export.ts";
 import { confirmable } from "../shared.ts";
+import { waitForDeviceFactor } from "./probe.ts";
 
 export type { ExportTarget } from "../export.ts";
 
@@ -120,6 +121,7 @@ export async function createElectronWallet(options: WalletOptions): Promise<Wall
   }
 
   let current: number | undefined;
+  let deviceFactorAvailable = false;
   let scope = new AbortController();
   let refused = false;
   const invalidate = (): void => {
@@ -132,6 +134,15 @@ export async function createElectronWallet(options: WalletOptions): Promise<Wall
     current = id;
     const channel = new MessageChannel();
     const port = channel.port1;
+    const lifetime = new AbortController();
+    const deviceProbe = waitForDeviceFactor(id, globalThis, lifetime.signal, (delayMs, fn) => {
+      const timer = globalThis.setTimeout(fn, delayMs);
+      return () => {
+        globalThis.clearTimeout(timer);
+      };
+    });
+    let probeSettled = false;
+    const earlyFrames: ArrayBuffer[] = [];
 
     const exitCbs = new Set<(reason: "crashed" | "background") => void>();
     const fire = (reason: "crashed" | "background"): void => {
@@ -155,6 +166,8 @@ export async function createElectronWallet(options: WalletOptions): Promise<Wall
       fire(reason === "background" ? "background" : "crashed");
     };
     const dispose = (): void => {
+      lifetime.abort();
+      earlyFrames.length = 0;
       if (id === current) {
         invalidate();
         current = undefined;
@@ -170,11 +183,26 @@ export async function createElectronWallet(options: WalletOptions): Promise<Wall
     // violation and crashes the port, exactly like an undecodable frame.
     const onMessage = (event: MessageEvent): void => {
       if (event.data instanceof ArrayBuffer) {
-        messageCb?.(event.data);
+        if (probeSettled) {
+          messageCb?.(event.data);
+        } else {
+          earlyFrames.push(event.data);
+        }
       } else {
         fire("crashed");
       }
     };
+    void (async () => {
+      const available = await deviceProbe;
+      if (id !== current) {
+        return;
+      }
+      deviceFactorAvailable = available;
+      probeSettled = true;
+      for (const frame of earlyFrames.splice(0)) {
+        messageCb?.(frame);
+      }
+    })();
 
     const pipe = {
       post: (frame: ArrayBuffer): void => {
@@ -210,8 +238,10 @@ export async function createElectronWallet(options: WalletOptions): Promise<Wall
   let wallet: Wallet;
   try {
     wallet = await connectKernel({
-      factors: "software",
-      commandSignal: (method) => (confirmable.has(method) ? scope.signal : undefined),
+      factors: "desktop",
+      deviceFactorAvailable: () => deviceFactorAvailable,
+      commandSignal: (method) =>
+        method === "vault.unlock" || confirmable.has(method) ? scope.signal : undefined,
       spawn,
       passkey: options.passkey,
       verifyEvent: options.verifyEvent,
@@ -248,9 +278,10 @@ export async function createElectronWallet(options: WalletOptions): Promise<Wall
     id: () => current,
     cancel() {
       invalidate();
-      if (current !== undefined) {
-        window.postMessage({ t: "qntx-wallet:cancel", id: current }, "*");
-      }
+      // The kernel-side cancellation rides the command stream: it is linearized exactly here,
+      // behind every command already posted and ahead of everything posted later. A direct IPC
+      // can never express that ordering — it races the fresh operations it must not kill.
+      postKernelCancel(wallet);
     },
   });
   return wallet;

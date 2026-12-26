@@ -46,10 +46,20 @@ export function exposeWalletKernel(): void {
       }
       return;
     }
-    if (message.t === "qntx-wallet:kill" || message.t === "qntx-wallet:cancel") {
+    if (message.t === "qntx-wallet:kill") {
       ipcRenderer.send(message.t, { id: message.id });
     }
   });
+
+  ipcRenderer.on(
+    "qntx-wallet:device",
+    (_event, message: { readonly id: unknown; readonly available: unknown }) => {
+      window.postMessage(
+        { t: "qntx-wallet:device", id: message.id, available: message.available },
+        "*",
+      );
+    },
+  );
 
   ipcRenderer.on(
     "qntx-wallet:exit",

@@ -107,6 +107,26 @@ export type CommandControl = {
   readonly cancel: () => void;
 };
 
+/**
+ * The desktop device-factor store: a host-private sealer for the silent device factor's 32-byte
+ * wrapping key. `seal` creates no independently named artifact — the ciphertext lives in the factor
+ * row — and `open` validates that the ciphertext is an envelope for `id` before returning the key.
+ * The host rejects with KernelError codes `unsupported` (no real OS secret store), `unavailable`
+ * (transient OS or IPC failure) or `factor-invalidated` (a ciphertext that is not a valid envelope
+ * for this factor). Present only on desktop hosts; never together with `keystore`.
+ */
+export type DeviceFactorStore = {
+  readonly seal: (id: string, key: Uint8Array) => Promise<Uint8Array>;
+  readonly open: (id: string, sealed: Uint8Array) => Promise<Uint8Array>;
+  /** Abandons every pending operation: a lock means its late reply must never open the vault. */
+  readonly cancel: () => void;
+  /**
+   * Captures the store's cancellation generation when a request is admitted. The returned check
+   * throws `cancelled` after `cancel`. Only seal and open require a live store channel.
+   */
+  readonly capture: () => () => void;
+};
+
 export type KernelPlatform = {
   readonly commands?: CommandControl;
   readonly random: Random;
@@ -130,10 +150,15 @@ export type KernelPlatform = {
   readonly policy: KernelPolicy;
   /**
    * The device keystore — present only on hosts with secure hardware (RN). `undefined` on web/node.
-   * When present, the only vault factor kind is `hardware`; when absent, only `password`/`passkey`
-   * — enforced by the kernel at every factor entry.
+   * When present, the only vault factor kind is `hardware`. When absent, software factors are the
+   * default and the silent `device` factor exists only where the separate desktop store is
+   * present.
    */
   readonly keystore: Keystore | undefined;
+  /** A desktop shell: software factors only, no host passkey ceremonies, and no passkey vault rows. */
+  readonly desktop?: true;
+  /** The desktop device-factor store — present only on hosts that opt into safeStorage. */
+  readonly device?: DeviceFactorStore;
   /**
    * The platform passkey authenticator — present only where the kernel runs WebAuthn ceremonies
    * itself (RN), so PRF outputs never pass through the main runtime. `undefined` on web/node, where
@@ -384,28 +409,39 @@ export function serializeCeremonies(
 /**
  * Factor-kind gate by platform: a keystore host (RN) takes only `device`/`hardware` vault factors —
  * a password there would let a compromised main runtime satisfy per-operation verification without
- * the system prompt — and a host without one (web/node) takes only `password`/`passkey`. Backup
+ * the system prompt. A desktop host takes `password` and, when it has a device store, the silent
+ * `device` factor, but never passkeys; other software hosts take `password`/`passkey`. Backup
  * factors are exempt.
  */
 export function assertFactorKindAvailable(
   platform: KernelPlatform,
   kind: "device" | "hardware" | "password" | "passkey",
 ): void {
-  const native = kind === "device" || kind === "hardware";
-  if ((platform.keystore !== undefined) !== native) {
+  const desktop = platform.desktop === true;
+  const available =
+    kind === "hardware"
+      ? platform.keystore !== undefined
+      : kind === "device"
+        ? platform.keystore !== undefined || (desktop && platform.device !== undefined)
+        : kind === "passkey"
+          ? platform.keystore === undefined && !desktop
+          : platform.keystore === undefined;
+  if (!available) {
     throw new KernelError("unsupported", "this factor kind is not available here");
   }
 }
 
 /**
  * Gate for the factor a vault is established with: a keystore host always begins with the silent
- * `device` factor (the host then adds `hardware` itself when the device supports presence), and a
- * host without a keystore accepts `password`/`passkey` only.
+ * `device` factor (the host then adds `hardware` itself when the device supports presence), a
+ * desktop host begins password-only, and other software hosts accept `password`/`passkey`.
  */
 export function assertInitialFactor(platform: KernelPlatform, factor: Factor): void {
   const initial =
     platform.keystore === undefined
-      ? factor.kind === "password" || factor.kind === "passkey"
+      ? platform.desktop === true
+        ? factor.kind === "password"
+        : factor.kind === "password" || factor.kind === "passkey"
       : factor.kind === "device";
   if (!initial) {
     throw new KernelError("unsupported", "this factor cannot establish a vault here");
@@ -418,6 +454,14 @@ export function requireKeystore(platform: KernelPlatform): Keystore {
     throw new KernelError("unsupported", "this platform has no hardware keystore");
   }
   return platform.keystore;
+}
+
+/** The desktop device-factor store, or `unsupported` on hosts without one. */
+export function requireDevice(platform: KernelPlatform): DeviceFactorStore {
+  if (platform.device === undefined) {
+    throw new KernelError("unsupported", "this platform has no device factor store");
+  }
+  return platform.device;
 }
 
 export type ReceiveQuizAnswers = readonly [Uint8Array, Uint8Array, Uint8Array];

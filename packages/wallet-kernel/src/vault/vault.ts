@@ -6,7 +6,7 @@ import type { Factor } from "@qntx/wallet/protocol";
 import type { FactorInfo, VaultWalletInfo } from "@qntx/wallet/types";
 
 import { KernelError } from "../errors.ts";
-import { assertFactorKindAvailable, requireKeystore } from "../platform.ts";
+import { assertFactorKindAvailable, requireDevice, requireKeystore } from "../platform.ts";
 import type { KernelPlatform, KeystorePrompt, KeyUse } from "../platform.ts";
 import { corePromptFor } from "../prompts.ts";
 import { Secret, wipe } from "../secret/secret.ts";
@@ -126,6 +126,26 @@ export async function newKeystoreKek(
   }
 }
 
+/**
+ * A desktop device factor's KEK: 32 random bytes sealed by the host-private device store. Unlike
+ * the native keystore there is no alias or probe: the sealed envelope itself is the only artifact,
+ * and removing the row needs no OS operation.
+ */
+async function newDesktopKek(
+  platform: KernelPlatform,
+  id: string,
+): Promise<Extract<FactorKekMaterial, { readonly kind: "device" }>> {
+  const device = requireDevice(platform);
+  const kek = platform.random(32);
+  try {
+    const sealedKek = await device.seal(id, kek);
+    return { kind: "device", kek, sealedKek };
+  } catch (error) {
+    wipe(kek);
+    throw error;
+  }
+}
+
 type FactorHeaderMaterial =
   | { readonly kind: "password"; readonly salt: Uint8Array }
   | { readonly kind: "passkey"; readonly credentialId: Uint8Array }
@@ -201,7 +221,9 @@ async function factorKekFor(
   id: string,
 ): Promise<FactorKekMaterial> {
   if (factor.kind === "device") {
-    return newKeystoreKek(platform, id, { protection: "device" });
+    return platform.keystore === undefined
+      ? newDesktopKek(platform, id)
+      : newKeystoreKek(platform, id, { protection: "device" });
   }
   if (factor.kind === "hardware") {
     return newKeystoreKek(platform, id, {
@@ -247,9 +269,10 @@ async function kekFor(
 ): Promise<Uint8Array> {
   if (factor.kind === "device") {
     const { sealedKek } = parseKeystoreFactorHeader(stored.header);
-    return requireKeystore(platform).open(stored.id, base64urlnopad.decode(sealedKek), {
-      protection: "device",
-    });
+    const sealed = base64urlnopad.decode(sealedKek);
+    return platform.keystore === undefined
+      ? requireDevice(platform).open(stored.id, sealed)
+      : platform.keystore.open(stored.id, sealed, { protection: "device" });
   }
   if (factor.kind === "hardware") {
     const { sealedKek } = parseKeystoreFactorHeader(stored.header);

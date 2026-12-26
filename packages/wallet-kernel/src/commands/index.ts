@@ -20,7 +20,8 @@ export const CORE_HANDLERS: {
     ctx.session.require(session);
     return null;
   },
-  "vault.unlock": async (ctx, params) => vaultCommands.unlockVault(ctx, params),
+  "vault.unlock": async (ctx, params, _session, _consent, checkDesktop) =>
+    vaultCommands.unlockVault(ctx, params, checkDesktop),
   "vault.reset": async (ctx, _params, session, consent) =>
     vaultCommands.resetVault(ctx, session, consent),
   "vault.addFactor": async (ctx, params, session) => vaultCommands.addFactor(ctx, params, session),
@@ -28,8 +29,8 @@ export const CORE_HANDLERS: {
     vaultCommands.removeFactor(ctx, params, session),
   "vault.enrolVerification": async (ctx, params, session) =>
     vaultCommands.enrolVerification(ctx, params, session),
-  "vault.setAppLock": async (ctx, params, session, consent) =>
-    vaultCommands.setAppLock(ctx, params, session, consent),
+  "vault.setAppLock": async (ctx, params, session, consent, checkDesktop) =>
+    vaultCommands.setAppLock(ctx, params, session, consent, checkDesktop),
   "vault.setBlindSigning": async (ctx, params, session, consent) =>
     vaultCommands.setBlindSigning(ctx, params, session, consent),
   "wallet.createWithPasskey": async (ctx, params, session) =>

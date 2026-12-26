@@ -5,6 +5,7 @@
  */
 import type { PlainMethod, SecretMethod, SecretWire } from "./factors.ts";
 import {
+  CANCEL_METHOD,
   isProtocolValue,
   kernelEvent,
   MAX_REQUEST_BYTES,
@@ -12,6 +13,7 @@ import {
   PROTOCOL_VERSION,
   requestBytes,
   responseError,
+  UNATTRIBUTED_ID,
   ValidationError,
 } from "./protocol/index.ts";
 import type { MethodName, ParamsOf, ProtocolValue, ResultOf } from "./protocol/index.ts";
@@ -151,6 +153,26 @@ export class Channel {
   /** Resolves when the current port has delivered its first status event. */
   get ready(): Promise<void> {
     return this.readyPromise;
+  }
+
+  /**
+   * Posts the out-of-band cancellation through the live port, in FIFO order behind every command
+   * already posted. The kernel applies it the moment it is read: commands read before it hold the
+   * old cancellation generation and unwind; commands read after capture the new one at admission,
+   * so a fresh command is never killed by a cancellation that merely arrived late. Queued commands
+   * carrying an aborted signal never dispatch at all. No-op without a live port: a dead kernel
+   * holds nothing to cancel.
+   */
+  postCancel(): void {
+    const { port } = this;
+    if (port === undefined) {
+      return;
+    }
+    try {
+      port.post({ v: PROTOCOL_VERSION, id: UNATTRIBUTED_ID, method: CANCEL_METHOD }, []);
+    } catch {
+      this.lockNow();
+    }
   }
 
   /**

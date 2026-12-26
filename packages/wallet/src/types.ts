@@ -320,10 +320,15 @@ export type WalletSnapshot = {
   readonly vault: VaultState;
   readonly lockReason: LockReason | undefined;
   readonly verifying: boolean; // a user verification is in flight
-  /** Established vault without a device factor: every unlock verifies (native app lock). */
+  /** Established vault without a device factor: every unlock verifies. */
   readonly appLock: boolean;
   /** Whether any presence-proving factor exists on this vault. */
   readonly verification: "available" | "unavailable";
+  /**
+   * Electron reports the OS secret store capability at connection and each kernel restart. Other
+   * hosts report false. Check `factors` for enrollment and `appLock` for the unlock policy.
+   */
+  readonly deviceFactorAvailable: boolean;
   readonly factors: ReadonlyArray<FactorInfo>;
   readonly wallets: ReadonlyArray<WalletInfo>;
   readonly nostr: { readonly keys: ReadonlyArray<NostrKeyInfo> };
@@ -429,13 +434,23 @@ export type Slip39Import = {
 };
 
 export type VaultApi = {
+  /**
+   * Electron requires an explicit password factor or, after enrollment, `{ kind: "device" }`.
+   * Device unlock requires the host opt-in and an available store. It cannot verify operations.
+   */
   readonly unlock: (factor?: UnlockFactor) => Promise<void>;
   readonly lock: () => Promise<void>;
   readonly addFactor: (factor: InitialFactor, verify: VerifyFactor) => Promise<FactorInfo>;
   readonly removeFactor: (id: string, verify: VerifyFactor) => Promise<void>; // ≥1 factor remains
   /** Registers the verifying (hardware) factor on a native vault that has none — no prior verify. */
   readonly enrolVerification: () => Promise<void>;
-  /** Turns the native app lock on (drops the silent device factor) or off (restores it). */
+  /**
+   * On Electron, call `setAppLock(false, passwordFactor)` on an unlocked vault to enroll one device
+   * factor. Call `setAppLock(true, passwordFactor)` to remove it and rotate the vault key. Password
+   * unlock and removal work even if the store is unavailable or the host opts out. Changes require
+   * fresh password verification and any configured approval. On React Native, enabling app lock
+   * removes the silent device factor and disabling restores it.
+   */
   readonly setAppLock: (enabled: boolean, verify: VerifyFactor) => Promise<void>;
   /**
    * Allows or refuses blind signing: the requests the chain decoder marks blind — raw-byte

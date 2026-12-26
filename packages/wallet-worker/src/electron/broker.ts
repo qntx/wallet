@@ -14,14 +14,17 @@ import { int, obj, validate } from "@qntx/wallet/protocol";
 
 import { exportTarget } from "../export.ts";
 import { commandRules, isIdleMinutes } from "../shared.ts";
-import { listenCommands } from "./commands.ts";
-import type { CommandHost, CommandChannel } from "./commands.ts";
+import { listenControl } from "./commands.ts";
+import type { CommandHost, CommandChannel, ControlPort } from "./commands.ts";
+import type { SafeStorageDevice } from "./device.ts";
 import { complete, reveal } from "./reveal.ts";
 import type { ExportHost, ReplyPort, SetTimer } from "./reveal.ts";
 
 export type BrokerDeps = {
   readonly origin: string;
   readonly commands?: CommandHost;
+  readonly device?: SafeStorageDevice;
+  readonly channel: () => { port1: ControlPort; port2: unknown };
   readonly exports?: ExportHost;
   /** Absolute vault directory; main creates it before use. */
   readonly dir: string;
@@ -59,7 +62,6 @@ export type Broker = {
     message: unknown,
     ports: ReadonlyArray<unknown>,
   ) => void;
-  readonly onCancel: (contents: Contents, frame: SenderFrame | undefined, message: unknown) => void;
   readonly onExport: (
     contents: Contents,
     frame: SenderFrame | undefined,
@@ -121,12 +123,12 @@ function closePort(port: unknown): void {
   }
 }
 
-function snapshot({ policy, locale, channel }: CommandHost) {
+function snapshot({ policy, locale }: CommandHost) {
   const { confirm, allowDataKey, methods } = policy;
   if (typeof confirm !== "function" || typeof allowDataKey !== "function") {
     throw new TypeError("invalid command policy callbacks");
   }
-  return { confirm, allowDataKey, channel, rules: commandRules({ locale, methods }) };
+  return { confirm, allowDataKey, rules: commandRules({ locale, methods }) };
 }
 
 export function createBroker(deps: BrokerDeps): Broker {
@@ -135,7 +137,14 @@ export function createBroker(deps: BrokerDeps): Broker {
   let owner: Contents | undefined;
   let ownerFrame: SenderFrame | undefined;
   /** The live kernel and the spawn id it serves, or undefined. */
-  let live: { readonly id: number; readonly child: KernelProcess; killed: boolean } | undefined;
+  let live:
+    | {
+        readonly id: number;
+        readonly child: KernelProcess;
+        readonly requestingFrame: () => SenderFrame | undefined;
+        killed: boolean;
+      }
+    | undefined;
   /** The fork waiting for the live kernel's exit; a newer request replaces it. */
   let queued:
     | { readonly id: number; readonly idleMinutes: 5 | 15 | 60; readonly port: unknown }
@@ -175,7 +184,12 @@ export function createBroker(deps: BrokerDeps): Broker {
 
   const forkFor = (id: number, idleMinutes: 5 | 15 | 60, port: unknown): void => {
     const child = deps.fork();
-    const kernel = { id, child, killed: false };
+    const requester = ownerFrame;
+    const requestingFrame = (): SenderFrame | undefined =>
+      ownerFrame === requester && owner !== undefined && !owner.isDestroyed()
+        ? requester
+        : undefined;
+    const kernel = { id, child, requestingFrame, killed: false };
     live = kernel;
     child.onExit(() => {
       if (live !== kernel) {
@@ -189,13 +203,9 @@ export function createBroker(deps: BrokerDeps): Broker {
       locking = false;
       // A killed kernel owes no crash report when a lock already announced the exit; a crash
       // (or a renderer-less kill) reports crashed to the still-alive owner.
-      if (
-        !backgroundOnly &&
-        owner !== undefined &&
-        ownerFrame !== undefined &&
-        !owner.isDestroyed()
-      ) {
-        sendExit(ownerFrame, kernel.id, "crashed");
+      const frame = requestingFrame();
+      if (!backgroundOnly && frame !== undefined) {
+        sendExit(frame, kernel.id, "crashed");
       }
       const pending = queued;
       queued = undefined;
@@ -204,10 +214,10 @@ export function createBroker(deps: BrokerDeps): Broker {
       }
     });
     const transfer = [port];
-    if (host !== undefined) {
-      const { port1, port2 } = host.channel();
+    if (host !== undefined || deps.device !== undefined) {
+      const { port1, port2 } = deps.channel();
       transfer.push(port2);
-      commands = listenCommands(
+      commands = listenControl(
         port1,
         host,
         () =>
@@ -216,8 +226,16 @@ export function createBroker(deps: BrokerDeps): Broker {
             : undefined,
         () => abortExport !== undefined,
         deps.setTimer,
+        deps.device,
       );
     }
+    const reportDeviceFactor = async (): Promise<void> => {
+      const available = deps.device === undefined ? false : await deps.device.available();
+      if (live === kernel && !kernel.killed && !locking) {
+        requestingFrame()?.send("qntx-wallet:device", { id, available });
+      }
+    };
+    void reportDeviceFactor();
     child.postMessage(
       {
         t: "init",
@@ -225,6 +243,7 @@ export function createBroker(deps: BrokerDeps): Broker {
         dir: deps.dir,
         ...(deps.exports === undefined ? {} : { isolatedExports: true }),
         ...(host === undefined ? {} : { commands: host.rules }),
+        ...(deps.device === undefined ? {} : { deviceFactor: "safeStorage" }),
       },
       transfer,
     );
@@ -283,18 +302,6 @@ export function createBroker(deps: BrokerDeps): Broker {
       owner = contents;
       ownerFrame = frame;
       requestFork(message.id, message.idleMinutes, ports[0]);
-    },
-
-    onCancel(contents, frame, message) {
-      if (
-        contents === owner &&
-        frame !== undefined &&
-        frame === ownerFrame &&
-        isKillMessage(message) &&
-        live?.id === message.id
-      ) {
-        commands?.cancel();
-      }
     },
 
     onExport(contents, frame, message, reply) {
@@ -373,11 +380,12 @@ export function createBroker(deps: BrokerDeps): Broker {
 
     lockAll() {
       stopConsent();
-      if (live === undefined || owner === undefined || ownerFrame === undefined) {
+      if (live === undefined || owner === undefined) {
         return;
       }
-      if (!owner.isDestroyed()) {
-        sendExit(ownerFrame, live.id, "background");
+      const frame = live.requestingFrame();
+      if (frame !== undefined) {
+        sendExit(frame, live.id, "background");
       }
       locking = true;
       cancelLockKill?.();

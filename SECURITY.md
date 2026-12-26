@@ -74,18 +74,18 @@ request the chain decoder can neither display nor bound fails
 
 Summary, per platform — details in the sections below:
 
-| Attacker                   | Web                                                                                                                                                                                                                                   | React Native                                                                                                                                                                            | Node                                                     |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| Compromised main runtime   | page-level attacker — the Web wallet is a hot wallet (session limits are whatever the page asked for); in scope only where it defeats the Worker boundary                                                                             | deception and phished fields possible; no secrets, no unverified gated signature; open sessions bounded by limits shown on a kernel surface                                             | same as RN minus keystore prompts; dev host              |
-| Malicious dApp or caller   | deceptive requests; nothing the decoder cannot display or bound                                                                                                                                                                       | same — on iOS session limits still appear on the kernel secure-input view; other prompts are presence-only under Face ID                                                                | same                                                     |
-| QR counterpart             | chooses every signed byte (EVM nonce and fees included); sign-in domains are unverifiable and need an explicit acknowledgement; nothing the decoder cannot display or bound                                                           | same                                                                                                                                                                                    | same                                                     |
-| Storage writer             | whole-vault rollback caught only if the anchor store (Cache Storage) is untouched                                                                                                                                                     | whole-vault rollback caught (anchor outside the app container); record-level tamper impossible                                                                                          | store and anchor are process memory; neither outlives it |
-| Compromised gateway / RPC  | wrong display data, withheld broadcasts; cannot change signed bytes where a second endpoint exists                                                                                                                                    | same                                                                                                                                                                                    | same                                                     |
-| Stolen unlocked device     | unlocked session scope: social actions, DMs, open sessions within limits — nothing verification-gated                                                                                                                                 | app lock off: social/DMs only — value-moving sessions refuse `app-lock-required`; app lock on: open sessions within limits until the next lock (15 min presence idle, 24 h, background) | unlocked session scope, as Web                           |
-| Stolen locked device       | offline attack on vault/backup at PBKDF2 / Argon2id cost                                                                                                                                                                              | same, plus keystore wrapping                                                                                                                                                            | same                                                     |
-| Malicious external signer  | foreign keys a transport injects land unconfirmed until an on-device address check, and Bitcoin prompts never treat them as your own; a counterfeit or malicious device is not detectable host-side — its check confirms its own keys | same                                                                                                                                                                                    | same                                                     |
-| Lost card (production)     | no card exists in production builds — `PRODUCTION_ANCHORS` is empty, so every card is refused                                                                                                                                         | same                                                                                                                                                                                    | same                                                     |
-| Malicious upstream package | versions pinned, `abiVersion` checked at kernel start; release controls are defined in the repo and must be applied by the owner                                                                                                      | same                                                                                                                                                                                    | same                                                     |
+| Attacker                   | Web                                                                                                                                                                                                                                   | React Native                                                                                                                                                                            | Node                                                     | [Electron](#deployment-rules-for-hosts)                                                                       |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Compromised main runtime   | page-level attacker — the Web wallet is a hot wallet (session limits are whatever the page asked for); in scope only where it defeats the Worker boundary                                                                             | deception and phished fields possible; no secrets, no unverified gated signature; open sessions bounded by limits shown on a kernel surface                                             | same as RN minus keystore prompts; dev host              | A compromised renderer has Web hot-wallet access. A compromised main process controls the entire wallet.      |
+| Malicious dApp or caller   | deceptive requests; nothing the decoder cannot display or bound                                                                                                                                                                       | same — on iOS session limits still appear on the kernel secure-input view; other prompts are presence-only under Face ID                                                                | same                                                     | Same as Web, subject to any installed command policy.                                                         |
+| QR counterpart             | chooses every signed byte (EVM nonce and fees included); sign-in domains are unverifiable and need an explicit acknowledgement; nothing the decoder cannot display or bound                                                           | same                                                                                                                                                                                    | same                                                     | Same as Web.                                                                                                  |
+| Storage writer             | whole-vault rollback caught only if the anchor store (Cache Storage) is untouched                                                                                                                                                     | whole-vault rollback caught (anchor outside the app container); record-level tamper impossible                                                                                          | store and anchor are process memory; neither outlives it | Restoring the whole profile rolls back both vault and anchor.                                                 |
+| Compromised gateway / RPC  | wrong display data, withheld broadcasts; cannot change signed bytes where a second endpoint exists                                                                                                                                    | same                                                                                                                                                                                    | same                                                     | Same as Web.                                                                                                  |
+| Stolen unlocked device     | unlocked session scope: social actions, DMs, open sessions within limits — nothing verification-gated                                                                                                                                 | app lock off: social/DMs only — value-moving sessions refuse `app-lock-required`; app lock on: open sessions within limits until the next lock (15 min presence idle, 24 h, background) | unlocked session scope, as Web                           | Social actions, DMs and open metered sessions within limits until lock. A device factor cannot verify.        |
+| Stolen locked device       | offline attack on vault/backup at PBKDF2 / Argon2id cost                                                                                                                                                                              | same, plus keystore wrapping                                                                                                                                                            | same                                                     | Password protection unless device unlock is enrolled, in which case the OS secret store can unlock the vault. |
+| Malicious external signer  | foreign keys a transport injects land unconfirmed until an on-device address check, and Bitcoin prompts never treat them as your own; a counterfeit or malicious device is not detectable host-side — its check confirms its own keys | same                                                                                                                                                                                    | same                                                     | Same as Web.                                                                                                  |
+| Lost card (production)     | no card exists in production builds — `PRODUCTION_ANCHORS` is empty, so every card is refused                                                                                                                                         | same                                                                                                                                                                                    | same                                                     | Same as Web.                                                                                                  |
+| Malicious upstream package | versions pinned, `abiVersion` checked at kernel start; release controls are defined in the repo and must be applied by the owner                                                                                                      | same                                                                                                                                                                                    | same                                                     | Same as Web.                                                                                                  |
 
 ## Per attacker
 
@@ -546,12 +546,14 @@ and the kernel cannot tell the two apart.
 
 ### Stolen unlocked device
 
-- With the app lock **off** (the vault holds a `device` factor): the vault
-  opens without presence — the holder can act socially and read sealed
-  DMs. Value-moving sessions refuse outright: `sessions.create`, `open`
-  and `sign` all answer `app-lock-required` on a device-factor vault
-  (`assertAppLock` above), and every verification-gated action
-  still needs a presence verification.
+- With the app lock **off**, the device factor can unlock the vault
+  without proof of presence. The holder can act socially and read sealed
+  DMs. Verification-gated actions still require a verifying factor.
+  On keystore hosts, metered sessions refuse `sessions.create`,
+  `sessions.open` and `sessions.sign` with `app-lock-required`
+  (`assertAppLock` above). Electron has no keystore. Creating or opening
+  a metered session requires password verification, and an open session
+  can sign within its approved limits until the next lock.
 - With the app lock **on**: every unlock verifies, and an open session
   signs within its approved limits only until the next lock — an explicit
   `vault.lock`; the idle timeout; the max-session deadline; or background
@@ -563,15 +565,16 @@ and the kernel cannot tell the two apart.
   loop counts presence-marked methods only when no keystore exists
   (`handle` in `packages/wallet-kernel/src/kernel.ts`), so
   `session.touch` and other callable methods cannot hold the vault open
-  (`NATIVE_POLICY` in `packages/wallet-native/kernel/policy.ts`). On the
-  **Web**, presence-marked methods still count — the Web is a hot wallet
-  (`idle` in `packages/wallet-worker/src/worker/browser-kernel.ts`).
-  Absolute caps: 24 h on native (`NATIVE_POLICY`), 12 h on Web/Node
+  (`NATIVE_POLICY` in `packages/wallet-native/kernel/policy.ts`). On
+  **Web and Electron**, presence-marked methods still count (`idle` in
+  `packages/wallet-worker/src/worker/browser-kernel.ts` and
+  `packages/wallet-worker/src/worker/electron-kernel.ts`).
+  Absolute caps: 24 h on native (`NATIVE_POLICY`), 12 h on Web/Node/Electron
   (`MAX_SESSION_MS` in `packages/wallet-worker/src/shared.ts`).
 
 ### Stolen locked device
 
-- The vault needs a verifying factor; `device` cannot verify. A copied
+- A device factor can unlock a vault but cannot verify an operation. A copied
   vault or backup envelope is attacked offline: the backup password runs
   Argon2id (`packages/wallet-kernel/src/commands/backup.ts`,
   64 MiB). On hosts where the password passes through the main runtime
@@ -651,8 +654,18 @@ response to a compromised release is in
   OS process and locks on suspend/screen lock/quit. It removes the browser
   sandbox from the kernel (Electron has no sandboxed utility process). A
   compromised main process can do everything. Electron provides neither
-  secure input for ordinary commands nor an OS presence guarantee. Linux
-  has no screen-lock event (idle lock covers it); the vault and anchor files
+  secure input for ordinary commands nor an OS presence guarantee.
+  `deviceFactor: "safeStorage"` is opt-in silent unlock only: after a
+  password-verified enrollment, the main process seals one random wrapping
+  key and the utility opens it without proof of presence. The device row can
+  never verify an operation, create the vault's first factor or replace the
+  password. This lowers at-rest protection of that vault to the OS secret
+  store: on Windows and Linux other code running as the same user can open
+  it, and on macOS the Keychain ACL of the signed app applies. Linux
+  `basic_text`, plaintext and unknown backends and the Linux v10 fallback
+  are refused for new and stored envelopes; an unavailable store releases no
+  key and never wipes the vault. Linux has no screen-lock event (idle lock
+  covers it); the vault and anchor files
   live under `userData` (a whole-profile restore rolls both back); kernel
   code integrity is the app's packaging (asar integrity +
   `onlyLoadAppFromAsar`, `runAsNode`/`nodeOptions`/`nodeCliInspect` fuses

@@ -1,10 +1,11 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { ValidationError } from "@qntx/wallet/protocol";
 
 import { createBroker } from "../src/electron/broker.ts";
 import type { BrokerDeps, Contents, KernelProcess, SenderFrame } from "../src/electron/broker.ts";
-import type { CommandHost, CommandPolicy, CommandPrompt } from "../src/electron/commands.ts";
+import type { CommandPolicy, CommandPrompt, ControlPort } from "../src/electron/commands.ts";
+import { createSafeStorageDevice } from "../src/electron/device.ts";
 
 const ORIGIN = "app://wallet";
 const DIR = "/tmp/qntx-wallet-test";
@@ -31,6 +32,7 @@ function world(overrides: Partial<BrokerDeps> = {}): World {
   let timerFn: (() => void) | undefined;
   const deps: BrokerDeps = {
     origin: ORIGIN,
+    channel: controlPair,
     dir: DIR,
     fork: () => {
       let killed = false;
@@ -361,11 +363,158 @@ describe("createBroker — release and killAll", () => {
   });
 });
 
+function fakeDevice(available = true) {
+  return {
+    available: async () => {
+      await Promise.resolve();
+      return available;
+    },
+    seal: async () => {
+      await Promise.resolve();
+      return new Uint8Array([1]);
+    },
+    open: async () => {
+      await Promise.resolve();
+      return new Uint8Array(32);
+    },
+  };
+}
+
+describe("createBroker — safeStorage device", () => {
+  const deviceMessages = (w: World): unknown[] =>
+    w.sent.filter((entry) => entry.channel === "qntx-wallet:device").map((entry) => entry.message);
+
+  const retirements = ["release", "kill", "lock"] as const;
+  const timings = ["retired", "queued", "lock queued", "replaced"] as const;
+  async function probeTrace(
+    stop: (typeof retirements)[number],
+    timing: (typeof timings)[number],
+  ): Promise<void> {
+    const answers: Array<(available: boolean) => void> = [];
+    const w = world({
+      device: {
+        ...fakeDevice(),
+        available: async () => new Promise<boolean>((resolve) => answers.push(resolve)),
+      },
+    });
+    const owner = w.contents(1);
+    const replacement = w.frame();
+    w.broker.onPort(owner, w.frame(), REQUEST, [fakePort()]);
+    const [old] = answers;
+    const [child] = w.kernels;
+    if (old === undefined || child === undefined) {
+      throw new Error("missing first fork or probe");
+    }
+    const retire = {
+      release: () => w.broker.release(owner),
+      kill: () => w.broker.onKill(owner, { id: 1 }),
+      lock: () => w.broker.lockAll(),
+    };
+    retire[stop]();
+    const deliverAt = async (point: typeof timing): Promise<void> => {
+      if (timing === point) {
+        old(true);
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      }
+    };
+    await deliverAt("retired");
+    w.broker.release(owner);
+    w.broker.onPort(w.contents(2), replacement, REQUEST, [fakePort()]);
+    expect(answers).toHaveLength(1);
+    await deliverAt("queued");
+    if (timing === "lock queued") {
+      w.broker.lockAll();
+      await deliverAt("lock queued");
+    }
+    child.crash();
+    await deliverAt("replaced");
+    expect(deviceMessages(w)).toStrictEqual([]);
+    expect(w.sent.filter((entry) => entry.frame === replacement)).toStrictEqual([]);
+    expect(answers).toHaveLength(2);
+    answers[1]?.(false);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(deviceMessages(w)).toStrictEqual([{ id: 1, available: false }]);
+    expect(w.sent.at(-1)?.frame).toBe(replacement);
+  }
+
+  it.each(retirements.flatMap((stop) => timings.map((timing) => ({ stop, timing }))))(
+    "retires probes with their requesting generation ($stop, $timing)",
+    async ({ stop, timing }) => {
+      expect.assertions(6);
+      await probeTrace(stop, timing);
+    },
+  );
+
+  it("reports availability for the initial spawn and every respawn", async () => {
+    const w = world({ device: fakeDevice(true) });
+    const c = w.contents(1);
+    w.broker.onPort(c, w.frame(), REQUEST, [fakePort()]);
+    await new Promise((resolve) => {
+      setTimeout(resolve);
+    });
+    expect(deviceMessages(w)).toStrictEqual([{ id: 1, available: true }]);
+
+    w.broker.onPort(c, w.frame(), { id: 2, idleMinutes: 15 }, [fakePort()]);
+    w.kernels[0]?.crash();
+    await new Promise((resolve) => {
+      setTimeout(resolve);
+    });
+    expect(deviceMessages(w)).toStrictEqual([
+      { id: 1, available: true },
+      { id: 2, available: true },
+    ]);
+  });
+
+  it("fails the capability report closed", async () => {
+    const plain = world();
+    plain.broker.onPort(plain.contents(1), plain.frame(), REQUEST, [fakePort()]);
+    const probe = vi.fn<() => Promise<boolean>>().mockRejectedValue(new Error("probe failed"));
+    const broken = world({
+      device: createSafeStorageDevice(
+        {
+          isAsyncEncryptionAvailable: probe,
+          encryptStringAsync: vi.fn(),
+          decryptStringAsync: vi.fn(),
+        },
+        "darwin",
+      ),
+    });
+    broken.broker.onPort(broken.contents(1), broken.frame(), REQUEST, [fakePort()]);
+    const unavailable = world({ device: fakeDevice(false) });
+    unavailable.broker.onPort(unavailable.contents(1), unavailable.frame(), REQUEST, [fakePort()]);
+    await new Promise((resolve) => {
+      setTimeout(resolve);
+    });
+    expect(deviceMessages(plain)).toStrictEqual([{ id: 1, available: false }]);
+    expect(probe).toHaveBeenCalledTimes(1);
+    expect(deviceMessages(broken)).toStrictEqual([{ id: 1, available: false }]);
+    expect(deviceMessages(unavailable)).toStrictEqual([{ id: 1, available: false }]);
+  });
+
+  it("sends the device init and the private control port", () => {
+    const pair = controlPair();
+    const w = world({ device: fakeDevice(true), channel: () => pair });
+    const port = fakePort();
+    w.broker.onPort(w.contents(1), w.frame(), REQUEST, [port]);
+    expect(w.kernels[0]?.messages()).toStrictEqual([
+      {
+        message: {
+          t: "init",
+          idleMinutes: 15,
+          dir: DIR,
+          deviceFactor: "safeStorage",
+        },
+        transfer: [port, pair.port2],
+      },
+    ]);
+  });
+});
+
 function controlPair() {
   const answers: unknown[] = [];
   let receive = (_event: { data: unknown }): void => {};
   let close = () => {};
-  const port1: ReturnType<CommandHost["channel"]>["port1"] = {
+  const port1: ControlPort = {
     on: (_event, listener) => {
       receive = listener;
     },
@@ -404,7 +553,7 @@ it.each([
     allowDataKey: () => true,
   };
   Object.assign(policy.methods, invalid);
-  expect(() => world({ commands: { policy, locale: "en", channel: controlPair } })).toThrow(
+  expect(() => world({ commands: { policy, locale: "en" }, channel: controlPair })).toThrow(
     ValidationError,
   );
 });
@@ -451,7 +600,8 @@ async function commandTrace(stop: (typeof stops)[number]): Promise<void> {
   const next = controlPair();
   let active = first;
   const w = world({
-    commands: { policy, locale: "ja", channel: () => active },
+    commands: { policy, locale: "ja" },
+    channel: () => active,
     exports: {
       confirm: async () => Promise.resolve(true),
       connect: () => {
@@ -498,14 +648,17 @@ async function commandTrace(stop: (typeof stops)[number]): Promise<void> {
     { listen() {}, close() {}, postMessage: (message) => exports.push(message) },
   );
   expect(exports).toStrictEqual(["conflict"]);
-  w.broker.onCancel(owner, w.frame(), REQUEST);
-  w.broker.onCancel(w.contents(10), frame, REQUEST);
-  w.broker.onCancel(owner, frame, { id: 2 });
+  // A cancellation never crosses the broker: it rides the kernel stream and returns as an
+  // abort. A wrong-id abort matches nothing — the pending confirmation must survive it.
+  first.send({ abort: 2 });
+  await Promise.resolve();
   expect(signal?.aborted).toBe(false);
   active = next;
   switch (stop) {
     case "cancel":
-      w.broker.onCancel(owner, frame, REQUEST);
+      // The abort returns on the channel the command is pending on — `active` already points
+      // at the replacement channel the other stops use.
+      first.send({ abort: 3 });
       break;
     case "restart":
       fork();
@@ -534,6 +687,10 @@ async function commandTrace(stop: (typeof stops)[number]): Promise<void> {
     case "error":
       break;
   }
+  // Control-channel messages are received in a microtask: let the abort land before the
+  // confirmation resolves, the order the kernel's cancellation guarantee produces in production.
+  await Promise.resolve();
+  await Promise.resolve();
   decide(stop !== "refuse");
   await answer;
   await Promise.resolve();
@@ -545,7 +702,7 @@ async function commandTrace(stop: (typeof stops)[number]): Promise<void> {
     error: "unavailable",
   };
   const expected =
-    stop === "disconnect"
+    stop === "disconnect" || stop === "cancel"
       ? []
       : stop === "accept" || stop === "refuse" || stop === "expiry" || stop === "error"
         ? [{ id: 3, scope: 0, result: results[stop] }]
