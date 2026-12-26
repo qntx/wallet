@@ -260,7 +260,7 @@ export async function removeFactor(
   if (
     stored.kind === "password" &&
     passwordCount === 1 &&
-    ctx.image.factors.some((factor) => factor.kind === "device")
+    (ctx.platform.desktop === true || ctx.image.factors.some((factor) => factor.kind === "device"))
   ) {
     throw new KernelError("invalid-input", "a desktop vault must keep its password factor");
   }

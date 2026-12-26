@@ -469,6 +469,38 @@ async function establish(h: Harness): Promise<{ session: string; walletId: strin
 }
 
 describe("desktop device factor", () => {
+  it("keeps the last desktop password without a device row", async () => {
+    const original = createHarness();
+    const { session } = await establish(original);
+    ok(
+      await original.call(
+        "vault.addFactor",
+        {
+          verify: password(),
+          factor: { kind: "passkey", credentialId: new Uint8Array([1]), prf: new Uint8Array(32) },
+        },
+        session,
+      ),
+    );
+    const reopen = async () => {
+      const h = createHarness({ desktop: true, store: original.store, anchor: original.anchor });
+      await h.settle();
+      const unlocked = ok(await h.call("vault.unlock", { factor: password() }));
+      return { h, session: str(unlocked, "session") };
+    };
+    const desktop = await reopen();
+    const id = await factorId(desktop.h, "password");
+    const before = await original.store.load();
+    expect(
+      errCode(
+        await desktop.h.call("vault.removeFactor", { verify: password(), id }, desktop.session),
+      ),
+    ).toBe("invalid-input");
+    await expect(original.store.load()).resolves.toStrictEqual(before);
+    const restarted = await reopen();
+    await expect(factorKinds(restarted.h)).resolves.toStrictEqual(["password", "passkey"]);
+  });
+
   it("enrolls and rotates away the desktop device factor without losing password access", async () => {
     const device = fakeDevice();
     const h = createHarness({ desktop: true, device: device.store });
