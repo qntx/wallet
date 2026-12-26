@@ -171,7 +171,7 @@ export class Channel {
     try {
       port.post({ v: PROTOCOL_VERSION, id: UNATTRIBUTED_ID, method: CANCEL_METHOD }, []);
     } catch {
-      // A broken port cancels nothing — its commands die with it.
+      this.lockNow();
     }
   }
 
