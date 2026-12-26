@@ -271,6 +271,38 @@ describe("startElectronKernel — frames over the port", () => {
     expect(h.exits).toStrictEqual([]);
   });
 
+  it("distinguishes cancellation from malformed requests", async () => {
+    const h = kernelHarness();
+    h.deliverInit(INIT(tempDir()), [h.port]);
+    const cancel = { v: 3, id: 0, method: "vault.cancel" };
+    for (const frame of [
+      { ...cancel, v: 2 },
+      { ...cancel, id: 41 },
+      { ...cancel, params: null },
+      { ...cancel, extra: true },
+      { ...cancel, id: 42, params: null },
+    ]) {
+      h.inbound(encodeFrame(frame));
+    }
+    h.inbound(statusFrame(43));
+    await h.sent((message) => message["id"] === 43);
+    const replies = h
+      .posted()
+      .map((frame) => decodeFrame(frame))
+      .filter((value) => typeof value === "object" && value !== null && "id" in value);
+    expect(replies).toStrictEqual([
+      ...[0, 41, 0, 0, 42].map((id) => ({ v: 3, id, err: { code: "integrity" } })),
+      expect.objectContaining({ id: 43, ok: expect.anything() }),
+    ]);
+    for (let id = 1; id <= 64; id++) {
+      h.inbound(statusFrame(id));
+    }
+    h.inbound(encodeFrame(cancel));
+    expect(h.exits).toStrictEqual([]);
+    expectExit(() => h.inbound(statusFrame(65)));
+    expect(h.exits).toStrictEqual([1]);
+  });
+
   it("the 65th unanswered frame exits the kernel", () => {
     const h = kernelHarness();
     h.deliverInit(INIT(tempDir()), [h.port]);

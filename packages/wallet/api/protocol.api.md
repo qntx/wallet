@@ -1001,6 +1001,9 @@ export type IdentityStatement = {
 export function int(min: number, max: number): Validator<number>;
 
 // @public
+export function isCancelFrame(message: unknown): boolean;
+
+// @public
 export function isProtocolValue(value: unknown): value is ProtocolValue;
 
 // @public (undocumented)

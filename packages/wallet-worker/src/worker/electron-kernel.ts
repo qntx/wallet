@@ -10,7 +10,7 @@ import { isAbsolute, join } from "node:path";
 import { nobleBackend } from "@qntx/nostr";
 import { createFileStore, createKernelPort, startKernel } from "@qntx/wallet-kernel";
 import type { KernelPlatform, Port } from "@qntx/wallet-kernel";
-import { CANCEL_METHOD } from "@qntx/wallet/protocol";
+import { isCancelFrame } from "@qntx/wallet/protocol";
 
 import { MAX_SESSION_MS, idleMsOf, parseElectronKernelInit } from "../shared.ts";
 import { privateControl } from "./electron-commands.ts";
@@ -118,16 +118,11 @@ export function startElectronKernel(
         kernelPort.listen((message) => {
           // The out-of-band cancellation is never answered by design: it intercepts in the
           // kernel's read path and returns before respond. It must not consume a request slot.
-          const unanswered01 =
-            typeof message === "object" &&
-            message !== null &&
-            "method" in message &&
-            message.method === CANCEL_METHOD
-              ? 0
-              : 1;
-          unanswered += unanswered01;
-          if (unanswered > MAX_UNANSWERED_FRAMES) {
-            exit(1);
+          if (!isCancelFrame(message)) {
+            unanswered += 1;
+            if (unanswered > MAX_UNANSWERED_FRAMES) {
+              exit(1);
+            }
           }
           handler(message);
         }),

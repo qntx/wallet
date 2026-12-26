@@ -149,6 +149,33 @@ async function waitForOpen(device: ReturnType<typeof hangingDevice>): Promise<vo
 }
 
 describe("read-ordered cancellation", () => {
+  it("distinguishes cancellation from malformed requests", async () => {
+    const device = hangingDevice();
+    const h = createHarness({ desktop: true, device: device.store });
+    const cancel = { v: PROTOCOL_VERSION, id: UNATTRIBUTED_ID, method: CANCEL_METHOD };
+    const malformed = [
+      { ...cancel, v: 2 },
+      { ...cancel, id: 41 },
+      { ...cancel, params: null },
+      { ...cancel, extra: true },
+      { ...cancel, id: 42, params: null },
+    ];
+    for (const frame of malformed) {
+      h.hostPort.post(frame, []);
+      expect(device.cancelCalls()).toBe(0);
+    }
+    h.hostPort.post(cancel, []);
+    expect(device.cancelCalls()).toBe(1);
+    ok(await h.call("status"));
+    const replies = h.posted.filter(
+      (value) => typeof value === "object" && value !== null && "id" in value,
+    );
+    expect(replies).toStrictEqual([
+      ...[0, 41, 0, 0, 42].map((id) => ({ v: 3, id, err: { code: "integrity" } })),
+      expect.objectContaining({ id: 1, ok: expect.anything() }),
+    ]);
+  });
+
   it("unwinds the in-flight device unlock but never the fresh one admitted after it", async () => {
     const device = hangingDevice();
     const h = await establishLockedDeviceVault(device);

@@ -30,7 +30,7 @@ import { NOSTR_METHODS, nostrStatus } from "./nostr.ts";
 import { SESSIONS_METHODS } from "./sessions.ts";
 // oxlint-disable-next-line unicorn/prefer-export-from -- the table is composed locally AND re-exported
 import { SPARK_METHODS } from "./spark.ts";
-import { arr, bool, literal, nullValue, obj, opt, str, union } from "./validate.ts";
+import { arr, bool, literal, nullValue, obj, opt, str, union, validate } from "./validate.ts";
 import type { NullValue, ProtocolValue, Validator } from "./validate.ts";
 
 export type { WalletErrorCode } from "../types.ts";
@@ -49,6 +49,17 @@ export const UNATTRIBUTED_ID = 0;
  * host posted it in the command stream.
  */
 export const CANCEL_METHOD = "vault.cancel";
+
+const cancelFrame = obj({
+  v: literal(PROTOCOL_VERSION),
+  id: literal(UNATTRIBUTED_ID),
+  method: literal(CANCEL_METHOD),
+});
+
+/** Only this control frame bypasses the request queue and has no response. */
+export function isCancelFrame(message: unknown): boolean {
+  return validate(cancelFrame, message) !== undefined;
+}
 
 /**
  * Param field names whose bytes are secrets: the kernel consumes and wipes them, so each must own
