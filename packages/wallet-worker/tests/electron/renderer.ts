@@ -10,7 +10,7 @@ import { hexToBytes } from "@noble/hashes/utils.js";
 import { nobleBackend, verifyEvent } from "@qntx/nostr";
 import { bitcoinAddressScript } from "@qntx/spark/signer";
 import { WalletError } from "@qntx/wallet";
-import type { UnlockFactor, VerifyFactor, Wallet } from "@qntx/wallet";
+import type { Wallet } from "@qntx/wallet";
 import { createMemoryAnchor, createMemoryStore, startKernel } from "@qntx/wallet-kernel";
 import type { Port } from "@qntx/wallet-kernel";
 import { chains } from "@qntx/wallet/chains";
@@ -523,18 +523,6 @@ async function auxRefusal(role: string): Promise<void> {
 
 const code = (error: unknown): string => (error instanceof WalletError ? error.code : "unexpected");
 
-/**
- * The host types exclude `device` from verification inputs because it proves no user presence, but
- * the exclusion only holds if the kernel enforces it on its own. This guard presents a well-formed
- * unlock factor as a verification input exactly as a host ignoring the types would — the kernel,
- * not the host compiler, is the validation boundary the device-factor case tests.
- */
-const asVerifyInput = (factor: UnlockFactor): factor is VerifyFactor =>
-  factor.kind === "device" ||
-  factor.kind === "hardware" ||
-  factor.kind === "passkey" ||
-  (factor.kind === "password" && typeof factor.password === "string");
-
 async function caseIsolatedExport(): Promise<void> {
   const [keyVector, phraseVector] = nip06.vectors;
   if (keyVector === undefined || phraseVector === undefined) {
@@ -685,12 +673,9 @@ async function caseDeviceFactor(): Promise<void> {
 
       await wallet.vault.unlock({ kind: "device" });
       checks["device-unlocks"] = wallet.getSnapshot().vault.status === "unlocked";
-      const deviceFactor: UnlockFactor = { kind: "device" };
-      if (!asVerifyInput(deviceFactor)) {
-        throw new Error("device factor input malformed");
-      }
       const verified = await wallet.vault
-        .setBlindSigning(true, deviceFactor)
+        // @ts-expect-error A device can unlock but cannot verify a change to blind signing.
+        .setBlindSigning(true, { kind: "device" })
         .then(() => "ok")
         .catch(code);
       checks["device-cannot-verify"] = verified === "invalid-input";

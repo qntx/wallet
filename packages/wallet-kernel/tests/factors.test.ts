@@ -578,11 +578,22 @@ describe("desktop device factor", () => {
       ok(await restarted.call("vault.unlock", { factor: DEVICE })),
       "session",
     );
+    const beforeVerification = await restarted.store.load();
     expect(
       errCode(
         await restarted.call("wallet.exportMnemonic", { verify: DEVICE, walletId }, deviceSession),
       ),
     ).toBe("integrity");
+    expect(
+      errCode(
+        await restarted.call(
+          "vault.setBlindSigning",
+          { enabled: true, verify: DEVICE },
+          deviceSession,
+        ),
+      ),
+    ).toBe("integrity");
+    await expect(restarted.store.load()).resolves.toStrictEqual(beforeVerification);
 
     const withoutStore = createHarness({ desktop: true, store: h.store, anchor: h.anchor });
     await withoutStore.settle();
