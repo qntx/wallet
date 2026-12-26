@@ -7,14 +7,17 @@ import { base64urlnopad } from "@scure/base";
 import { describe, expect, it, afterEach } from "vite-plus/test";
 
 import { verifyEvent } from "@qntx/nostr";
+import { createFileStore } from "@qntx/wallet-kernel";
 import { connectKernel, spawnFrameHost } from "@qntx/wallet/host";
 import type { FramePipe, PasskeyCeremony } from "@qntx/wallet/host";
 import { nostr } from "@qntx/wallet/nostr";
 import { METHODS, encodeFrame, decodeFrame, UNATTRIBUTED_ID } from "@qntx/wallet/protocol";
 import type { ProtocolValue } from "@qntx/wallet/protocol";
 
+import { deviceRequest } from "../src/device-wire.ts";
 import type { MessagePortLike, ParentPortLike } from "../src/worker/electron-export.ts";
 import { startElectronKernel } from "../src/worker/electron-kernel.ts";
+import { fileOf } from "../src/worker/files.ts";
 
 class ExitError extends Error {
   readonly code: number;
@@ -649,6 +652,89 @@ describe("electron kernel vault", () => {
     });
     return wallet;
   }
+
+  it.each(["open failure", "closed", "opt-out", "refused", "lost approval"] as const)(
+    "recovers independently of device availability and requires installed approval (%s)",
+    async (scenario) => {
+      const dir = tempDir();
+      const store = createFileStore(fileOf(join(dir, "vault.cbor")));
+      const factor = { kind: "password", password: PASSWORD } as const;
+      const h = kernelHarness();
+      const control = privatePort();
+      const operations: string[] = [];
+      const port: MessagePortLike = {
+        ...control.port,
+        postMessage(message) {
+          const request = deviceRequest(message);
+          if ("open" in request) {
+            operations.push("open");
+            throw new Error("private send failed");
+          }
+          operations.push("seal");
+          control.send({ id: request.id, scope: request.scope, sealed: new Uint8Array(96) });
+        },
+      };
+      h.deliverInit({ t: "init", dir, idleMinutes: 15, deviceFactor: "safeStorage" }, [
+        h.port,
+        port,
+      ]);
+      let wallet = await connect(h, undefined, "desktop");
+      await wallet.wallets.importMnemonic({ mnemonic: M1, factor });
+      await wallet.vault.setAppLock(false, factor);
+      await wallet.vault.lock();
+      const policy = scenario === "refused" || scenario === "lost approval";
+      const approval = privatePort();
+      if (scenario === "open failure") {
+        await expect(wallet.vault.unlock({ kind: "device" })).rejects.toMatchObject({
+          code: "unavailable",
+        });
+      } else if (scenario === "closed") {
+        control.disconnect();
+      } else {
+        await wallet.destroy();
+        const next = kernelHarness();
+        const methods = { status: "allow", "vault.unlock": "allow", "vault.setAppLock": "confirm" };
+        next.deliverInit(
+          {
+            t: "init",
+            dir,
+            idleMinutes: 15,
+            ...(policy ? { commands: { locale: "en", methods } } : {}),
+          },
+          policy ? [next.port, approval.port] : [next.port],
+        );
+        wallet = await connect(next, undefined, "desktop");
+      }
+      await wallet.vault.unlock(factor);
+      const before = await store.load();
+      const removal = wallet.vault.setAppLock(true, factor);
+      if (policy) {
+        await expect(Promise.race([approval.next, removal])).resolves.toMatchObject({
+          id: 1,
+          scope: 0,
+          prompt: { method: "vault.setAppLock", enabled: true },
+        });
+        if (scenario === "refused") {
+          approval.send({ id: 1, scope: 0, result: "cancelled" });
+        } else {
+          approval.disconnect();
+        }
+        await expect(removal).rejects.toMatchObject({
+          code: scenario === "refused" ? "cancelled" : "unavailable",
+        });
+        await expect(store.load()).resolves.toStrictEqual(before);
+      } else {
+        await removal;
+        await wallet.vault.setAppLock(true, factor);
+        const after = await store.load();
+        expect(after.meta?.revision).toBe(must(before.meta, "metadata").revision + 1);
+        expect(after.meta?.keyId).not.toBe(before.meta?.keyId);
+        expect(after.factors.map((row) => row.kind)).toStrictEqual(["password"]);
+      }
+      expect(operations).toStrictEqual(scenario === "open failure" ? ["seal", "open"] : ["seal"]);
+      await wallet.destroy();
+    },
+  );
 
   it("enrolls and unlocks the device factor over the private channel only", async () => {
     const h = kernelHarness();

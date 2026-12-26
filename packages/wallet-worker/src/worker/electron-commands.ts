@@ -85,9 +85,6 @@ export function privateControl(
   const captureGeneration = (): (() => void) => {
     const admitted = epoch;
     return () => {
-      if (closed) {
-        throw new KernelError("unavailable", "device channel closed");
-      }
       if (admitted !== epoch) {
         throw new KernelError("cancelled", "device operation cancelled");
       }
@@ -142,6 +139,11 @@ export function privateControl(
   port.once("close", close);
   port.start();
 
+  const requireCommandPort = (): void => {
+    if (closed) {
+      throw new KernelError("unavailable", "command channel closed");
+    }
+  };
   const commands: CommandControl | undefined =
     rules === undefined
       ? undefined
@@ -156,12 +158,11 @@ export function privateControl(
                 throw new KernelError("conflict", "confirmation pending");
               }
               generation();
+              requireCommandPort();
             };
           },
           async request(prompt) {
-            if (closed) {
-              throw new KernelError("unavailable", "command channel closed");
-            }
+            requireCommandPort();
             const id = ++sequence;
             await new Promise<void>((resolve, reject) => {
               const cancelTimer = setTimer(COMMAND_OPERATION_MS, cancel);

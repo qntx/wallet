@@ -342,9 +342,6 @@ export async function setAppLock(
   if (!desktop && keystore === undefined) {
     throw new KernelError("unsupported", "this platform has no app lock");
   }
-  if (desktop && ctx.platform.device === undefined) {
-    throw new KernelError("unsupported", "this platform has no device factor store");
-  }
   const locked = !ctx.image.factors.some((f) => f.kind === "device");
   if (params.enabled === locked) {
     return null;
@@ -383,6 +380,7 @@ export async function setAppLock(
     // Desktop has no key artifact to remove: the envelope travels inside the row, so password-only
     // removal stays possible while the OS store is unavailable.
     try {
+      consent?.check();
       deviceCancelled?.();
     } catch (error) {
       rotation.dek.wipe();
@@ -410,6 +408,7 @@ export async function setAppLock(
   }
   const row = await makeFactor(ctx.platform, { kind: "device" }, session.dek);
   // The OS operation can outlive the session: a lock during it must not commit enrollment.
+  consent?.check();
   deviceCancelled?.();
   ctx.session.require(requestSession);
   await ctx.commit([{ op: "put-factor", factor: row }]);

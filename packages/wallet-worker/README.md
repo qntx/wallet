@@ -153,7 +153,9 @@ and never replaces the password. `wallet.getSnapshot().deviceFactorAvailable` re
 OS backend is currently usable. Enrollment is refused when Electron has no real secret store —
 including Linux `basic_text`, plaintext or unknown backends and the Linux v10 fallback. Windows
 and Linux do not isolate the secret from other code running as the same user; macOS relies on the
-Keychain ACL of the signed app. Omit the option to keep every Electron vault password-only.
+Keychain ACL of the signed app. Omitting the option disables device enrollment
+and unlock. Password unlock and password-verified removal still work if the option is omitted or
+the store becomes unavailable. Any configured command approval remains required.
 
 ### Command policy
 

@@ -122,7 +122,7 @@ export type DeviceFactorStore = {
   readonly cancel: () => void;
   /**
    * Captures the store's cancellation generation when a request is admitted. The returned check
-   * throws `cancelled` after `cancel` and `unavailable` after the store channel closes.
+   * throws `cancelled` after `cancel`. Only seal and open require a live store channel.
    */
   readonly capture: () => () => void;
 };
