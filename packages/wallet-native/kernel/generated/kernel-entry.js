@@ -40586,15 +40586,15 @@ zoo`.split("\n"));
 		records: [],
 		factors: []
 	};
-	async function unlockVault(ctx, params, deviceCancelled) {
+	async function unlockVault(ctx, params, checkDesktop) {
 		await ctx.reload();
 		if (ctx.health === "corrupted") throw new KernelError("integrity", "the vault is corrupted");
 		if (ctx.health === "unsupported-older") throw new KernelError("unsupported", "the vault was written by an older build: reset it, then restore");
 		if (ctx.health === "unsupported-newer") throw new KernelError("unsupported", "the vault needs a newer build");
-		deviceCancelled === null || deviceCancelled === void 0 || deviceCancelled();
+		checkDesktop === null || checkDesktop === void 0 || checkDesktop();
 		const { dek, keyId } = await unlock(ctx.platform, ctx.image, params.factor);
 		try {
-			deviceCancelled === null || deviceCancelled === void 0 || deviceCancelled();
+			checkDesktop === null || checkDesktop === void 0 || checkDesktop();
 		} catch (error) {
 			dek.wipe();
 			throw error;
@@ -40750,7 +40750,7 @@ zoo`.split("\n"));
 	* `disabled` enrolls one row. Already in the target state changes nothing; otherwise hardware asks
 	* presence and a desktop host requires a fresh password.
 	*/
-	async function setAppLock(ctx, params, requestSession, consent, deviceCancelled) {
+	async function setAppLock(ctx, params, requestSession, consent, checkDesktop) {
 		const { keystore } = ctx.platform;
 		const desktop = ctx.platform.desktop === true;
 		ctx.session.require(requestSession);
@@ -40763,9 +40763,9 @@ zoo`.split("\n"));
 		if (params.enabled === locked) return null;
 		const { dek } = ctx.session.require(requestSession);
 		if (desktop && params.verify.kind !== "password") throw new KernelError("invalid-input", "desktop device unlock requires password verification");
-		deviceCancelled === null || deviceCancelled === void 0 || deviceCancelled();
+		checkDesktop === null || checkDesktop === void 0 || checkDesktop();
 		await verifyFactor(ctx, params.verify, dek, corePromptFor(keystore, "app-lock"));
-		deviceCancelled === null || deviceCancelled === void 0 || deviceCancelled();
+		checkDesktop === null || checkDesktop === void 0 || checkDesktop();
 		const session = ctx.session.require(requestSession);
 		const deviceRow = ctx.image.factors.find((f) => f.kind === "device");
 		if (params.enabled) {
@@ -40779,7 +40779,7 @@ zoo`.split("\n"));
 			}
 			try {
 				consent === null || consent === void 0 || consent.check();
-				deviceCancelled === null || deviceCancelled === void 0 || deviceCancelled();
+				checkDesktop === null || checkDesktop === void 0 || checkDesktop();
 			} catch (error) {
 				rotation.dek.wipe();
 				throw error;
@@ -40808,7 +40808,7 @@ zoo`.split("\n"));
 		}
 		const row = await makeFactor(ctx.platform, { kind: "device" }, session.dek);
 		consent === null || consent === void 0 || consent.check();
-		deviceCancelled === null || deviceCancelled === void 0 || deviceCancelled();
+		checkDesktop === null || checkDesktop === void 0 || checkDesktop();
 		ctx.session.require(requestSession);
 		await ctx.commit([{
 			op: "put-factor",
@@ -43307,12 +43307,12 @@ zoo`.split("\n"));
 			ctx.session.require(session);
 			return null;
 		},
-		"vault.unlock": async (ctx, params, _session, _consent, deviceCancelled) => unlockVault(ctx, params, deviceCancelled),
+		"vault.unlock": async (ctx, params, _session, _consent, checkDesktop) => unlockVault(ctx, params, checkDesktop),
 		"vault.reset": async (ctx, _params, session, consent) => resetVault(ctx, session, consent),
 		"vault.addFactor": async (ctx, params, session) => addFactor(ctx, params, session),
 		"vault.removeFactor": async (ctx, params, session) => removeFactor(ctx, params, session),
 		"vault.enrolVerification": async (ctx, params, session) => enrolVerification(ctx, params, session),
-		"vault.setAppLock": async (ctx, params, session, consent, deviceCancelled) => setAppLock(ctx, params, session, consent, deviceCancelled),
+		"vault.setAppLock": async (ctx, params, session, consent, checkDesktop) => setAppLock(ctx, params, session, consent, checkDesktop),
 		"vault.setBlindSigning": async (ctx, params, session, consent) => setBlindSigning(ctx, params, session, consent),
 		"wallet.createWithPasskey": async (ctx, params, session) => createWithPasskey(ctx, params, session),
 		"wallet.restoreWithPasskey": async (ctx, params, session) => createWithPasskey(ctx, params, session),
@@ -80330,8 +80330,8 @@ zoo`.split("\n"));
 		}
 		return plaintext;
 	}
-	var admit = (commands, device) => {
-		if (commands === void 0 && device === void 0) return;
+	var admit = (commands, checkDesktop) => {
+		if (commands === void 0 && checkDesktop === void 0) return;
 		let commandAdmission;
 		if (commands !== void 0) {
 			const check = commands.capture();
@@ -80346,7 +80346,7 @@ zoo`.split("\n"));
 				}
 			};
 		}
-		return _objectSpread2(_objectSpread2({}, commandAdmission === void 0 ? {} : { commands: commandAdmission }), device === void 0 ? {} : { deviceCancelled: device.capture() });
+		return _objectSpread2(_objectSpread2({}, commandAdmission === void 0 ? {} : { commands: commandAdmission }), checkDesktop === void 0 ? {} : { checkDesktop });
 	};
 	function isMethodName(method) {
 		return Object.hasOwn(METHODS, method);
@@ -80361,6 +80361,7 @@ zoo`.split("\n"));
 		if (error instanceof KernelError && error.code === "integrity") return "corrupted";
 		return "unavailable";
 	}
+	/** Returns the cancellation hook for hosts that can retire the transport mid-request. */
 	function startKernel(host, port, drivers = DRIVERS) {
 		var _captures$, _port$listenExports;
 		const captures = [];
@@ -80482,10 +80483,24 @@ zoo`.split("\n"));
 			isolated = void 0;
 		};
 		const quizWalletLive = (walletId) => ctx.image.records.some((record) => record.kind === "entropy" && record.id === walletId);
-		const onLock = (reason) => {
-			var _platform$commands, _platform$device;
+		let desktopEpoch = 0;
+		const captureDesktop = () => {
+			var _platform$device;
+			const admitted = desktopEpoch;
+			const checkStore = (_platform$device = platform.device) === null || _platform$device === void 0 ? void 0 : _platform$device.capture();
+			return () => {
+				if (admitted !== desktopEpoch) throw new KernelError("cancelled", "desktop operation cancelled");
+				checkStore === null || checkStore === void 0 || checkStore();
+			};
+		};
+		const cancelPending = () => {
+			var _platform$commands, _platform$device2;
+			desktopEpoch++;
 			(_platform$commands = platform.commands) === null || _platform$commands === void 0 || _platform$commands.cancel();
-			(_platform$device = platform.device) === null || _platform$device === void 0 || _platform$device.cancel();
+			(_platform$device2 = platform.device) === null || _platform$device2 === void 0 || _platform$device2.cancel();
+		};
+		const onLock = (reason) => {
+			cancelPending();
 			invalidateExport();
 			for (const module of ctx.modules) module.lock();
 			if (inRequest) {
@@ -80590,9 +80605,9 @@ zoo`.split("\n"));
 			if (commands !== void 0) {
 				const rule = commands.methods[method];
 				if (rule === void 0) throw new KernelError("unsupported", "command disabled by host");
-				if (rule === "confirm" || method === "dataKeys.get") return handler(ctx, parsed, requestSession, commands, admission === null || admission === void 0 ? void 0 : admission.deviceCancelled);
+				if (rule === "confirm" || method === "dataKeys.get") return handler(ctx, parsed, requestSession, commands, admission === null || admission === void 0 ? void 0 : admission.checkDesktop);
 			}
-			return handler(ctx, parsed, requestSession, void 0, admission === null || admission === void 0 ? void 0 : admission.deviceCancelled);
+			return handler(ctx, parsed, requestSession, void 0, admission === null || admission === void 0 ? void 0 : admission.checkDesktop);
 		};
 		const handle = async (task) => {
 			const vaultBefore = ctx.session.status;
@@ -80809,15 +80824,14 @@ zoo`.split("\n"));
 		port.listen((message) => {
 			if (typeof message === "object" && message !== null && "method" in message && message.method === "card.cancel" && "params" in message && typeof message.params === "object" && message.params !== null && "opId" in message.params && typeof message.params.opId === "string") card.interrupt(message.params.opId);
 			if (isCancelFrame(message)) {
-				var _platform$commands2, _platform$device2;
-				(_platform$commands2 = platform.commands) === null || _platform$commands2 === void 0 || _platform$commands2.cancel();
-				(_platform$device2 = platform.device) === null || _platform$device2 === void 0 || _platform$device2.cancel();
+				cancelPending();
 				return;
 			}
-			const admission = admit(platform.commands, platform.device);
+			const admission = admit(platform.commands, platform.desktop === true ? captureDesktop() : void 0);
 			enqueue(async () => handle(async () => respond(message, admission)));
 		});
 		enqueue(reloadAndPost);
+		return cancelPending;
 	}
 	// packages/wallet-kernel/src/vault/validate.ts
 	/**

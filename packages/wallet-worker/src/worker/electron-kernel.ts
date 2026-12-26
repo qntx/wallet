@@ -79,9 +79,6 @@ export function startElectronKernel(
       },
     };
 
-    if (control !== undefined) {
-      messagePort.once("close", control.cancel);
-    }
     const kernelPort = createKernelPort({
       post: (frame) => {
         messagePort.postMessage(frame);
@@ -128,7 +125,8 @@ export function startElectronKernel(
         }),
     };
 
+    const cancelPending = startKernel(platform, port);
+    messagePort.once("close", cancelPending);
     messagePort.start();
-    startKernel(platform, port);
   });
 }

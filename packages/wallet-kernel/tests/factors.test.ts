@@ -676,37 +676,95 @@ describe("desktop device factor", () => {
     );
   });
 
-  it("does not enroll a device row when cancellation crosses password verification", async () => {
-    const device = controlledDevice();
-    let hold = false;
-    let entered!: () => void;
-    let release!: () => void;
-    const enteredVerification = new Promise<void>((resolve) => {
-      entered = resolve;
-    });
-    const releaseVerification = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const holdingPbkdf2: Pbkdf2 = async (hash, secret, salt, iterations, length) => {
-      if (hold) {
-        entered();
-        await releaseVerification;
+  const changes = ["enroll", "remove", "unlock"] as const;
+  const orders = ["cancel first", "release first"] as const;
+
+  it.each(changes.flatMap((operation) => orders.map((order) => ({ operation, order }))))(
+    "cancels held desktop password verification before $operation and admits fresh work ($order)",
+    async ({ operation, order }) => {
+      const device = controlledDevice();
+      let hold = false;
+      let entered!: () => void;
+      let release!: () => void;
+      const enteredVerification = new Promise<void>((resolve) => {
+        entered = resolve;
+      });
+      const releaseVerification = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const holdingPbkdf2: Pbkdf2 = async (hash, secret, salt, iterations, length) => {
+        if (hold) {
+          entered();
+          await releaseVerification;
+        }
+        return oneRoundPbkdf2(hash, secret, salt, iterations, length);
+      };
+      const first = createHarness({ desktop: true, device: device.store, pbkdf2: holdingPbkdf2 });
+      const { session } = await establish(first);
+      let h = first;
+      let active = session;
+      const cancel = () => h.hostPort.post({ v: 3, id: 0, method: "vault.cancel" }, []);
+      let cancelOnCommit = false;
+      if (operation !== "enroll") {
+        ok(await first.call("vault.setAppLock", { enabled: false, verify: password() }, session));
+        h = createHarness({
+          desktop: true,
+          store: first.store,
+          anchor: first.anchor,
+          pbkdf2: holdingPbkdf2,
+          wrapStore: (store) => ({
+            ...store,
+            async commit(ops) {
+              const committed = store.commit(ops);
+              if (cancelOnCommit) {
+                cancel();
+              }
+              await committed;
+            },
+          }),
+        });
+        await h.settle();
+        if (operation === "remove") {
+          active = str(ok(await h.call("vault.unlock", { factor: password() })), "session");
+        }
       }
-      return oneRoundPbkdf2(hash, secret, salt, iterations, length);
-    };
-    const h = createHarness({ desktop: true, device: device.store, pbkdf2: holdingPbkdf2 });
-    const { session } = await establish(h);
-
-    hold = true;
-    const request = h.call("vault.setAppLock", { enabled: false, verify: password() }, session);
-    await enteredVerification;
-    device.store.cancel();
-    release();
-
-    expect(errCode(await request)).toBe("cancelled");
-    await expect(factorKinds(h)).resolves.toStrictEqual(["password"]);
-    expect(device.attempts).toStrictEqual([]);
-  });
+      const before = await h.store.load();
+      const run = async () =>
+        operation === "unlock"
+          ? h.call("vault.unlock", { factor: password() })
+          : h.call(
+              "vault.setAppLock",
+              { enabled: operation === "remove", verify: password() },
+              active,
+            );
+      hold = true;
+      const request = run();
+      await enteredVerification;
+      const queued = run();
+      const retire = operation === "enroll" ? device.store.cancel : cancel;
+      if (order === "cancel first") {
+        retire();
+        release();
+      } else {
+        release();
+        retire();
+      }
+      expect(errCode(await request)).toBe("cancelled");
+      expect(errCode(await queued)).toBe("cancelled");
+      await expect(h.store.load()).resolves.toStrictEqual(before);
+      if (operation === "unlock") {
+        expect(field(ok(await h.call("status")), "vault")).toMatchObject({ status: "locked" });
+      }
+      if (operation === "enroll") {
+        expect(device.attempts).toStrictEqual([]);
+      }
+      cancelOnCommit = operation === "remove";
+      ok(await run());
+      await expect(factorKinds(h)).resolves.toStrictEqual(
+        operation === "remove" ? ["password"] : ["password", "device"],
+      );
+    },
+  );
 
   it("does not let a queued device unlock enter a cancelled generation", async () => {
     const device = controlledDevice();

@@ -170,8 +170,9 @@ and resolve `true` only on explicit acceptance. The kernel prepares chain and Sp
 before confirmation. A decision covers one request.
 
 On account changes call `cancelPendingConfirmation(wallet)` from
-`@qntx/wallet-worker/electron` to cancel pending confirmations and any of the six confirmable
-calls still being prepared or queued in the renderer. Other methods keep their place in the queue.
+`@qntx/wallet-worker/electron` to cancel pending confirmations, unlocks and any of the six
+confirmable calls still being prepared or queued in the renderer. If the port refuses the
+cancellation, the wallet locks immediately and rejects pending calls with `locked`.
 Abort isolated exports through their own signal. Overlapping confirmations return
 `conflict`, refusal or expiry after 60 seconds returns `cancelled`, and a broken callback or
 private channel returns `unavailable`. Cancellation cannot undo a dispatched operation.

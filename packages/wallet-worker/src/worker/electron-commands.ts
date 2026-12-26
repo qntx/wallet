@@ -16,7 +16,6 @@ const COMMAND_OPERATION_MS = 60_000;
 export type PrivateControl = {
   readonly commands: CommandControl | undefined;
   readonly device: DeviceFactorStore | undefined;
-  readonly cancel: () => void;
 };
 
 /** Best-effort wipe of the plaintext key inside any device reply, valid or malformed. */
@@ -244,5 +243,5 @@ export function privateControl(
       }
     : undefined;
 
-  return { commands, device, cancel };
+  return { commands, device };
 }

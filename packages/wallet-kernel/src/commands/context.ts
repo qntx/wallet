@@ -138,5 +138,5 @@ export type Handler<M extends MethodName> = (
   params: ParamsOf<M>,
   session: string | undefined,
   consent?: Consent,
-  deviceCancelled?: () => void,
+  checkDesktop?: () => void,
 ) => Promise<ResultOf<M>> | ResultOf<M>;

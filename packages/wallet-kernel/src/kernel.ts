@@ -116,13 +116,13 @@ function openChecked(dek: Secret, record: StoredRecord): Uint8Array {
 type CommandAdmission = Consent & Pick<CommandControl, "methods">;
 type Admission = {
   readonly commands?: CommandAdmission;
-  readonly deviceCancelled?: () => void;
+  readonly checkDesktop?: () => void;
 };
 const admit = (
   commands: CommandControl | undefined,
-  device: KernelPlatform["device"],
+  checkDesktop: (() => void) | undefined,
 ): Admission | undefined => {
-  if (commands === undefined && device === undefined) {
+  if (commands === undefined && checkDesktop === undefined) {
     return undefined;
   }
   let commandAdmission: CommandAdmission | undefined;
@@ -141,7 +141,7 @@ const admit = (
   }
   return {
     ...(commandAdmission === undefined ? {} : { commands: commandAdmission }),
-    ...(device === undefined ? {} : { deviceCancelled: device.capture() }),
+    ...(checkDesktop === undefined ? {} : { checkDesktop }),
   };
 };
 
@@ -170,11 +170,12 @@ function classifyLoadFailure(
   return "unavailable";
 }
 
+/** Returns the cancellation hook for hosts that can retire the transport mid-request. */
 export function startKernel(
   host: KernelPlatform,
   port: Port,
   drivers: typeof DRIVERS = DRIVERS,
-): void {
+): () => void {
   // Fail closed if this bundle was compiled without -Xes6-block-scoping (the hermesc default is
   // off): loop-scoped let/const would share one binding across iterations and closures would
   // capture the last iteration's value.
@@ -363,9 +364,26 @@ export function startKernel(
   const quizWalletLive = (walletId: string): boolean =>
     ctx.image.records.some((record) => record.kind === "entropy" && record.id === walletId);
 
-  const onLock = (reason: LockReason): void => {
+  // Password unlock and removal also run on desktops with no private control port.
+  let desktopEpoch = 0;
+  const captureDesktop = (): (() => void) => {
+    const admitted = desktopEpoch;
+    const checkStore = platform.device?.capture();
+    return () => {
+      if (admitted !== desktopEpoch) {
+        throw new KernelError("cancelled", "desktop operation cancelled");
+      }
+      checkStore?.();
+    };
+  };
+  const cancelPending = (): void => {
+    desktopEpoch++;
     platform.commands?.cancel();
     platform.device?.cancel();
+  };
+
+  const onLock = (reason: LockReason): void => {
+    cancelPending();
     invalidateExport();
     for (const module of ctx.modules) {
       module.lock();
@@ -512,10 +530,10 @@ export function startKernel(
         throw new KernelError("unsupported", "command disabled by host");
       }
       if (rule === "confirm" || method === "dataKeys.get") {
-        return handler(ctx, parsed, requestSession, commands, admission?.deviceCancelled);
+        return handler(ctx, parsed, requestSession, commands, admission?.checkDesktop);
       }
     }
-    return handler(ctx, parsed, requestSession, undefined, admission?.deviceCancelled);
+    return handler(ctx, parsed, requestSession, undefined, admission?.checkDesktop);
   };
 
   const handle = async (task: () => Promise<Response | undefined>): Promise<void> => {
@@ -891,13 +909,16 @@ export function startKernel(
     // captures the new one at admission and is never retroactively killed. It must not join
     // the request queue — the in-flight request it cancels is what the queue waits on.
     if (isCancelFrame(message)) {
-      platform.commands?.cancel();
-      platform.device?.cancel();
+      cancelPending();
       return;
     }
-    const admission = admit(platform.commands, platform.device);
+    const admission = admit(
+      platform.commands,
+      platform.desktop === true ? captureDesktop() : undefined,
+    );
     enqueue(async () => handle(async () => respond(message, admission)));
   });
 
   enqueue(reloadAndPost);
+  return cancelPending;
 }

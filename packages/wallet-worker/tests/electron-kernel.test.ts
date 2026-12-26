@@ -746,6 +746,32 @@ describe("electron kernel vault", () => {
     },
   );
 
+  it("retires password work with the renderer port without a device store", async () => {
+    const enrolled = await enrolledVault();
+    await enrolled.wallet.destroy();
+    const h = kernelHarness();
+    h.deliverInit(INIT(enrolled.dir), [h.port]);
+    let retire = false;
+    const hostPipe: FramePipe = {
+      ...h.hostPipe,
+      post(frame) {
+        h.hostPipe.post(frame);
+        if (retire) {
+          h.disconnect();
+        }
+      },
+    };
+    const wallet = await connect({ ...h, hostPipe }, undefined, "desktop");
+    await wallet.vault.unlock(enrolled.factor);
+    const before = await enrolled.store.load();
+    retire = true;
+    await expect(wallet.vault.setAppLock(true, enrolled.factor)).rejects.toMatchObject({
+      code: "cancelled",
+    });
+    await expect(enrolled.store.load()).resolves.toStrictEqual(before);
+    await wallet.destroy();
+  });
+
   it.each(["cancelled", "unavailable"] as const)(
     "recovers independently of device availability and requires installed approval (policy %s)",
     async (code) => {

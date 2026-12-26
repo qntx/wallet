@@ -65,7 +65,7 @@ const EMPTY_IMAGE: VaultImage = { meta: undefined, records: [], factors: [] };
 export async function unlockVault(
   ctx: KernelContext,
   params: { factor: Factor },
-  deviceCancelled?: () => void,
+  checkDesktop?: () => void,
 ): Promise<{ session: string }> {
   // The attempt must see the freshest counters and factor set — not the cached image. If the
   // reload surfaces a non-ok health (data this build rejects), the unlock must not run.
@@ -82,10 +82,10 @@ export async function unlockVault(
   if (ctx.health === "unsupported-newer") {
     throw new KernelError("unsupported", "the vault needs a newer build");
   }
-  deviceCancelled?.();
+  checkDesktop?.();
   const { dek, keyId } = await unlock(ctx.platform, ctx.image, params.factor);
   try {
-    deviceCancelled?.();
+    checkDesktop?.();
   } catch (error) {
     dek.wipe();
     throw error;
@@ -327,7 +327,7 @@ export async function setAppLock(
   params: { enabled: boolean; verify: VerifyFactor },
   requestSession: string | undefined,
   consent?: Consent,
-  deviceCancelled?: () => void,
+  checkDesktop?: () => void,
 ): Promise<NullValue> {
   const { keystore } = ctx.platform;
   const desktop = ctx.platform.desktop === true;
@@ -350,9 +350,9 @@ export async function setAppLock(
   if (desktop && params.verify.kind !== "password") {
     throw new KernelError("invalid-input", "desktop device unlock requires password verification");
   }
-  deviceCancelled?.();
+  checkDesktop?.();
   await verifyFactor(ctx, params.verify, dek, corePromptFor(keystore, "app-lock"));
-  deviceCancelled?.();
+  checkDesktop?.();
   const session = ctx.session.require(requestSession);
   const deviceRow = ctx.image.factors.find((f) => f.kind === "device");
   if (params.enabled) {
@@ -381,7 +381,7 @@ export async function setAppLock(
     // removal stays possible while the OS store is unavailable.
     try {
       consent?.check();
-      deviceCancelled?.();
+      checkDesktop?.();
     } catch (error) {
       rotation.dek.wipe();
       throw error;
@@ -409,7 +409,7 @@ export async function setAppLock(
   const row = await makeFactor(ctx.platform, { kind: "device" }, session.dek);
   // The OS operation can outlive the session: a lock during it must not commit enrollment.
   consent?.check();
-  deviceCancelled?.();
+  checkDesktop?.();
   ctx.session.require(requestSession);
   await ctx.commit([{ op: "put-factor", factor: row }]);
   return null;
