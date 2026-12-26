@@ -1,10 +1,11 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { ValidationError } from "@qntx/wallet/protocol";
 
 import { createBroker } from "../src/electron/broker.ts";
 import type { BrokerDeps, Contents, KernelProcess, SenderFrame } from "../src/electron/broker.ts";
 import type { CommandPolicy, CommandPrompt, ControlPort } from "../src/electron/commands.ts";
+import { createSafeStorageDevice } from "../src/electron/device.ts";
 
 const ORIGIN = "app://wallet";
 const DIR = "/tmp/qntx-wallet-test";
@@ -362,13 +363,10 @@ describe("createBroker — release and killAll", () => {
   });
 });
 
-function fakeDevice(available: boolean | Error = true) {
+function fakeDevice(available = true) {
   return {
     available: async () => {
       await Promise.resolve();
-      if (available instanceof Error) {
-        throw available;
-      }
       return available;
     },
     seal: async () => {
@@ -470,7 +468,17 @@ describe("createBroker — safeStorage device", () => {
   it("fails the capability report closed", async () => {
     const plain = world();
     plain.broker.onPort(plain.contents(1), plain.frame(), REQUEST, [fakePort()]);
-    const broken = world({ device: fakeDevice(new Error("probe failed")) });
+    const probe = vi.fn<() => Promise<boolean>>().mockRejectedValue(new Error("probe failed"));
+    const broken = world({
+      device: createSafeStorageDevice(
+        {
+          isAsyncEncryptionAvailable: probe,
+          encryptStringAsync: vi.fn(),
+          decryptStringAsync: vi.fn(),
+        },
+        "darwin",
+      ),
+    });
     broken.broker.onPort(broken.contents(1), broken.frame(), REQUEST, [fakePort()]);
     const unavailable = world({ device: fakeDevice(false) });
     unavailable.broker.onPort(unavailable.contents(1), unavailable.frame(), REQUEST, [fakePort()]);
@@ -478,6 +486,7 @@ describe("createBroker — safeStorage device", () => {
       setTimeout(resolve);
     });
     expect(deviceMessages(plain)).toStrictEqual([{ id: 1, available: false }]);
+    expect(probe).toHaveBeenCalledTimes(1);
     expect(deviceMessages(broken)).toStrictEqual([{ id: 1, available: false }]);
     expect(deviceMessages(unavailable)).toStrictEqual([{ id: 1, available: false }]);
   });

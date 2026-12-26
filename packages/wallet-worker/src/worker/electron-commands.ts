@@ -191,9 +191,6 @@ export function privateControl(
     if (closed) {
       throw new KernelError("unavailable", "device channel closed");
     }
-    if (pendingDevice !== undefined) {
-      throw new KernelError("conflict", "device operation pending");
-    }
     const id = ++sequence;
     return new Promise<Uint8Array>((resolve, reject) => {
       const timeout = setTimer(DEVICE_OPERATION_MS, () => {

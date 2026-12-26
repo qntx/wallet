@@ -229,25 +229,13 @@ export function createBroker(deps: BrokerDeps): Broker {
         deps.device,
       );
     }
-    const reportDeviceFactor = (available: boolean): void => {
+    const reportDeviceFactor = async (): Promise<void> => {
+      const available = deps.device === undefined ? false : await deps.device.available();
       if (live === kernel && !kernel.killed && !locking) {
         requestingFrame()?.send("qntx-wallet:device", { id, available });
       }
     };
-    if (deps.device === undefined) {
-      reportDeviceFactor(false);
-    } else {
-      const probe = deps.device.available();
-      void (async () => {
-        let available = false;
-        try {
-          available = await probe;
-        } catch {
-          // A failed probe reports the device closed, exactly like an unavailable one.
-        }
-        reportDeviceFactor(available);
-      })();
-    }
+    void reportDeviceFactor();
     child.postMessage(
       {
         t: "init",

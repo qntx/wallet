@@ -155,6 +155,7 @@ describe("device capability probe", () => {
     events.emit(reply(7, false), { foreign: true });
     events.emit({ t: "qntx-wallet:device", id: 7 });
     events.emit({ t: "qntx-wallet:device", id: 7, available: true, extra: 1 });
+    events.emit({ t: "qntx-wallet:device", id: 7, available: "true" });
     timer.advance(5000);
     await expect(settled(probe)).resolves.toBe("pending");
     events.emit(reply(7, true));

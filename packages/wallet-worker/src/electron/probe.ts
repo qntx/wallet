@@ -3,6 +3,8 @@
  * on the window with the spawn id it serves. The answer is refused when it belongs to another
  * generation, comes from another source, or arrives past the contract's 30 seconds.
  */
+import { bool, literal, obj, validate } from "@qntx/wallet/protocol";
+
 import type { SetTimer } from "./reveal.ts";
 
 export const DEVICE_PROBE_MS = 30_000;
@@ -19,6 +21,7 @@ export async function waitForDeviceFactor(
   lifetime: AbortSignal,
   setTimer: SetTimer,
 ): Promise<boolean> {
+  const reply = obj({ t: literal("qntx-wallet:device"), id: literal(id), available: bool });
   return new Promise((resolve) => {
     const finish = (available: boolean): void => {
       cancelTimer();
@@ -27,21 +30,13 @@ export async function waitForDeviceFactor(
       resolve(available);
     };
     const onWindowMessage = (event: MessageEvent): void => {
-      if (event.source !== (events as unknown)) {
+      if (!Object.is(event.source, events)) {
         return;
       }
-      const data: unknown = event.data;
-      if (
-        typeof data !== "object" ||
-        data === null ||
-        Array.isArray(data) ||
-        Object.keys(data).sort().join(",") !== "available,id,t" ||
-        (data as { t?: unknown }).t !== "qntx-wallet:device" ||
-        (data as { id?: unknown }).id !== id
-      ) {
-        return;
+      const result = validate(reply, event.data);
+      if (result !== undefined) {
+        finish(result.available);
       }
-      finish((data as { available?: unknown }).available === true);
     };
     const retire = (): void => finish(false);
     lifetime.addEventListener("abort", retire);
