@@ -137,7 +137,14 @@ export function createBroker(deps: BrokerDeps): Broker {
   let owner: Contents | undefined;
   let ownerFrame: SenderFrame | undefined;
   /** The live kernel and the spawn id it serves, or undefined. */
-  let live: { readonly id: number; readonly child: KernelProcess; killed: boolean } | undefined;
+  let live:
+    | {
+        readonly id: number;
+        readonly child: KernelProcess;
+        readonly requestingFrame: () => SenderFrame | undefined;
+        killed: boolean;
+      }
+    | undefined;
   /** The fork waiting for the live kernel's exit; a newer request replaces it. */
   let queued:
     | { readonly id: number; readonly idleMinutes: 5 | 15 | 60; readonly port: unknown }
@@ -182,7 +189,7 @@ export function createBroker(deps: BrokerDeps): Broker {
       ownerFrame === requester && owner !== undefined && !owner.isDestroyed()
         ? requester
         : undefined;
-    const kernel = { id, child, killed: false };
+    const kernel = { id, child, requestingFrame, killed: false };
     live = kernel;
     child.onExit(() => {
       if (live !== kernel) {
@@ -385,11 +392,12 @@ export function createBroker(deps: BrokerDeps): Broker {
 
     lockAll() {
       stopConsent();
-      if (live === undefined || owner === undefined || ownerFrame === undefined) {
+      if (live === undefined || owner === undefined) {
         return;
       }
-      if (!owner.isDestroyed()) {
-        sendExit(ownerFrame, live.id, "background");
+      const frame = live.requestingFrame();
+      if (frame !== undefined) {
+        sendExit(frame, live.id, "background");
       }
       locking = true;
       cancelLockKill?.();

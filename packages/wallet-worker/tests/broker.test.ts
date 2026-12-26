@@ -387,7 +387,7 @@ describe("createBroker — safeStorage device", () => {
     w.sent.filter((entry) => entry.channel === "qntx-wallet:device").map((entry) => entry.message);
 
   const retirements = ["release", "kill", "lock"] as const;
-  const timings = ["retired", "queued", "replaced"] as const;
+  const timings = ["retired", "queued", "lock queued", "replaced"] as const;
   async function probeTrace(
     stop: (typeof retirements)[number],
     timing: (typeof timings)[number],
@@ -424,6 +424,10 @@ describe("createBroker — safeStorage device", () => {
     w.broker.onPort(w.contents(2), replacement, REQUEST, [fakePort()]);
     expect(answers).toHaveLength(1);
     await deliverAt("queued");
+    if (timing === "lock queued") {
+      w.broker.lockAll();
+      await deliverAt("lock queued");
+    }
     child.crash();
     await deliverAt("replaced");
     expect(deviceMessages(w)).toStrictEqual([]);
