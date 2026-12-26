@@ -16,11 +16,13 @@ export type DeviceProbeEvents = {
 export async function waitForDeviceFactor(
   id: number,
   events: DeviceProbeEvents,
+  lifetime: AbortSignal,
   setTimer: SetTimer,
 ): Promise<boolean> {
   return new Promise((resolve) => {
     const finish = (available: boolean): void => {
       cancelTimer();
+      lifetime.removeEventListener("abort", retire);
       events.removeEventListener("message", onWindowMessage);
       resolve(available);
     };
@@ -41,6 +43,8 @@ export async function waitForDeviceFactor(
       }
       finish((data as { available?: unknown }).available === true);
     };
+    const retire = (): void => finish(false);
+    lifetime.addEventListener("abort", retire);
     const cancelTimer = setTimer(DEVICE_PROBE_MS, () => {
       finish(false);
     });

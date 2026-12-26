@@ -177,6 +177,11 @@ export function createBroker(deps: BrokerDeps): Broker {
 
   const forkFor = (id: number, idleMinutes: 5 | 15 | 60, port: unknown): void => {
     const child = deps.fork();
+    const requester = ownerFrame;
+    const requestingFrame = (): SenderFrame | undefined =>
+      ownerFrame === requester && owner !== undefined && !owner.isDestroyed()
+        ? requester
+        : undefined;
     const kernel = { id, child, killed: false };
     live = kernel;
     child.onExit(() => {
@@ -191,13 +196,9 @@ export function createBroker(deps: BrokerDeps): Broker {
       locking = false;
       // A killed kernel owes no crash report when a lock already announced the exit; a crash
       // (or a renderer-less kill) reports crashed to the still-alive owner.
-      if (
-        !backgroundOnly &&
-        owner !== undefined &&
-        ownerFrame !== undefined &&
-        !owner.isDestroyed()
-      ) {
-        sendExit(ownerFrame, kernel.id, "crashed");
+      const frame = requestingFrame();
+      if (!backgroundOnly && frame !== undefined) {
+        sendExit(frame, kernel.id, "crashed");
       }
       const pending = queued;
       queued = undefined;
@@ -222,13 +223,8 @@ export function createBroker(deps: BrokerDeps): Broker {
       );
     }
     const reportDeviceFactor = (available: boolean): void => {
-      if (
-        live === kernel &&
-        owner !== undefined &&
-        ownerFrame !== undefined &&
-        !owner.isDestroyed()
-      ) {
-        ownerFrame.send("qntx-wallet:device", { id, available });
+      if (live === kernel && !kernel.killed && !locking) {
+        requestingFrame()?.send("qntx-wallet:device", { id, available });
       }
     };
     if (deps.device === undefined) {

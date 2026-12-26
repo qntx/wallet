@@ -134,14 +134,14 @@ export async function createElectronWallet(options: WalletOptions): Promise<Wall
     current = id;
     const channel = new MessageChannel();
     const port = channel.port1;
-    const deviceProbe = waitForDeviceFactor(id, globalThis, (delayMs, fn) => {
+    const lifetime = new AbortController();
+    const deviceProbe = waitForDeviceFactor(id, globalThis, lifetime.signal, (delayMs, fn) => {
       const timer = globalThis.setTimeout(fn, delayMs);
       return () => {
         globalThis.clearTimeout(timer);
       };
     });
     let probeSettled = false;
-    let disposed = false;
     const earlyFrames: ArrayBuffer[] = [];
 
     const exitCbs = new Set<(reason: "crashed" | "background") => void>();
@@ -166,7 +166,7 @@ export async function createElectronWallet(options: WalletOptions): Promise<Wall
       fire(reason === "background" ? "background" : "crashed");
     };
     const dispose = (): void => {
-      disposed = true;
+      lifetime.abort();
       earlyFrames.length = 0;
       if (id === current) {
         invalidate();
@@ -194,14 +194,13 @@ export async function createElectronWallet(options: WalletOptions): Promise<Wall
     };
     void (async () => {
       const available = await deviceProbe;
-      if (id === current) {
-        deviceFactorAvailable = available;
+      if (id !== current) {
+        return;
       }
+      deviceFactorAvailable = available;
       probeSettled = true;
-      if (!disposed) {
-        for (const frame of earlyFrames.splice(0)) {
-          messageCb?.(frame);
-        }
+      for (const frame of earlyFrames.splice(0)) {
+        messageCb?.(frame);
       }
     })();
 

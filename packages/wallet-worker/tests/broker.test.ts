@@ -386,6 +386,58 @@ describe("createBroker — safeStorage device", () => {
   const deviceMessages = (w: World): unknown[] =>
     w.sent.filter((entry) => entry.channel === "qntx-wallet:device").map((entry) => entry.message);
 
+  const retirements = ["release", "kill", "lock"] as const;
+  const timings = ["retired", "queued", "replaced"] as const;
+  it.each(retirements.flatMap((stop) => timings.map((timing) => ({ stop, timing }))))(
+    "retires probes with their requesting generation ($stop, $timing)",
+    async ({ stop, timing }) => {
+      const answers: Array<(available: boolean) => void> = [];
+      const w = world({
+        device: {
+          ...fakeDevice(),
+          available: () => new Promise<boolean>((resolve) => answers.push(resolve)),
+        },
+      });
+      const owner = w.contents(1);
+      const replacement = w.frame();
+      w.broker.onPort(owner, w.frame(), REQUEST, [fakePort()]);
+      const [old] = answers;
+      const [child] = w.kernels;
+      if (old === undefined || child === undefined) {
+        throw new Error("missing first fork or probe");
+      }
+      const retire = {
+        release: () => w.broker.release(owner),
+        kill: () => w.broker.onKill(owner, { id: 1 }),
+        lock: () => w.broker.lockAll(),
+      };
+      retire[stop]();
+      if (timing === "retired") {
+        old(true);
+        await Promise.resolve();
+      }
+      w.broker.release(owner);
+      w.broker.onPort(w.contents(2), replacement, REQUEST, [fakePort()]);
+      expect(answers).toHaveLength(1);
+      if (timing === "queued") {
+        old(true);
+        await Promise.resolve();
+      }
+      child.crash();
+      if (timing === "replaced") {
+        old(true);
+        await Promise.resolve();
+      }
+      expect(deviceMessages(w)).toStrictEqual([]);
+      expect(w.sent.filter((entry) => entry.frame === replacement)).toStrictEqual([]);
+      expect(answers).toHaveLength(2);
+      answers[1]?.(false);
+      await Promise.resolve();
+      expect(deviceMessages(w)).toStrictEqual([{ id: 1, available: false }]);
+      expect(w.sent.at(-1)?.frame).toBe(replacement);
+    },
+  );
+
   it("reports availability for the initial spawn and every respawn", async () => {
     const w = world({ device: fakeDevice(true) });
     const c = w.contents(1);

@@ -1,4 +1,7 @@
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
+
+import { verifyEvent } from "@qntx/nostr";
+import { createElectronWallet } from "@qntx/wallet-worker/electron";
 
 import { DEVICE_PROBE_MS, waitForDeviceFactor } from "../src/electron/probe.ts";
 
@@ -75,10 +78,53 @@ const reply = (id: number, available: boolean): unknown => ({
 });
 
 describe("device capability probe", () => {
+  it("retires probes with their requesting generation", async () => {
+    const events = fakeEvents();
+    vi.useFakeTimers();
+    vi.stubGlobal("window", globalThis);
+    vi.stubGlobal("document", new EventTarget());
+    vi.stubGlobal("qntxWalletKernel", true);
+    vi.stubGlobal("addEventListener", events.addEventListener);
+    vi.stubGlobal("removeEventListener", events.removeEventListener);
+    vi.stubGlobal(
+      "postMessage",
+      (message: { t: string; id: number }, _origin: string, ports: MessagePort[]) => {
+        if (message.t === "qntx-wallet:port") {
+          ports[0]?.close();
+          queueMicrotask(() => {
+            events.emit(
+              { t: "qntx-wallet:exit", id: message.id, reason: "unavailable" },
+              globalThis,
+            );
+          });
+        }
+      },
+    );
+    try {
+      const pending = createElectronWallet({
+        passkey: {
+          rpId: "harness.test",
+          rpName: "Harness",
+          walletSalt: "wallet",
+          vaultSalt: "vault",
+          backupSalt: "backup",
+        },
+        verifyEvent,
+        autoLock: { platform: "web", idleMinutes: 15 },
+      });
+      await expect(pending).rejects.toMatchObject({ code: "unavailable" });
+      expect(events.listenerCount()).toBe(0);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
   it("accepts a probe answer that arrives after a three-second initialization", async () => {
     const events = fakeEvents();
     const timer = manualTimer();
-    const probe = waitForDeviceFactor(7, events, timer.setTimer);
+    const probe = waitForDeviceFactor(7, events, new AbortController().signal, timer.setTimer);
     timer.advance(2000);
     await expect(settled(probe)).resolves.toBe("pending");
     timer.advance(1000);
@@ -90,7 +136,7 @@ describe("device capability probe", () => {
   it("refuses the probe after thirty seconds without an answer", async () => {
     const events = fakeEvents();
     const timer = manualTimer();
-    const probe = waitForDeviceFactor(7, events, timer.setTimer);
+    const probe = waitForDeviceFactor(7, events, new AbortController().signal, timer.setTimer);
     timer.advance(DEVICE_PROBE_MS - 1);
     await expect(settled(probe)).resolves.toBe("pending");
     timer.advance(1);
@@ -101,7 +147,7 @@ describe("device capability probe", () => {
   it("ignores answers for a stale generation and foreign sources", async () => {
     const events = fakeEvents();
     const timer = manualTimer();
-    const probe = waitForDeviceFactor(7, events, timer.setTimer);
+    const probe = waitForDeviceFactor(7, events, new AbortController().signal, timer.setTimer);
     events.emit(reply(6, false));
     events.emit(reply(8, true));
     events.emit(reply(7, false), { foreign: true });
@@ -116,7 +162,7 @@ describe("device capability probe", () => {
   it("reports an explicit unavailable answer as false", async () => {
     const events = fakeEvents();
     const timer = manualTimer();
-    const probe = waitForDeviceFactor(7, events, timer.setTimer);
+    const probe = waitForDeviceFactor(7, events, new AbortController().signal, timer.setTimer);
     events.emit(reply(7, false));
     await expect(probe).resolves.toBe(false);
   });
