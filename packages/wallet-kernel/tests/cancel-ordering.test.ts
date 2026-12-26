@@ -148,6 +148,10 @@ async function waitForOpen(device: ReturnType<typeof hangingDevice>): Promise<vo
   }
 }
 
+function hasReplyId(value: unknown): boolean {
+  return typeof value === "object" && value !== null && "id" in value;
+}
+
 describe("read-ordered cancellation", () => {
   it("distinguishes cancellation from malformed requests", async () => {
     const device = hangingDevice();
@@ -167,9 +171,7 @@ describe("read-ordered cancellation", () => {
     h.hostPort.post(cancel, []);
     expect(device.cancelCalls()).toBe(1);
     ok(await h.call("status"));
-    const replies = h.posted.filter(
-      (value) => typeof value === "object" && value !== null && "id" in value,
-    );
+    const replies = h.posted.filter(hasReplyId);
     expect(replies).toStrictEqual([
       ...[0, 41, 0, 0, 42].map((id) => ({ v: 3, id, err: { code: "integrity" } })),
       expect.objectContaining({ id: 1, ok: expect.anything() }),

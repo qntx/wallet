@@ -388,53 +388,58 @@ describe("createBroker — safeStorage device", () => {
 
   const retirements = ["release", "kill", "lock"] as const;
   const timings = ["retired", "queued", "replaced"] as const;
+  async function probeTrace(
+    stop: (typeof retirements)[number],
+    timing: (typeof timings)[number],
+  ): Promise<void> {
+    const answers: Array<(available: boolean) => void> = [];
+    const w = world({
+      device: {
+        ...fakeDevice(),
+        available: async () => new Promise<boolean>((resolve) => answers.push(resolve)),
+      },
+    });
+    const owner = w.contents(1);
+    const replacement = w.frame();
+    w.broker.onPort(owner, w.frame(), REQUEST, [fakePort()]);
+    const [old] = answers;
+    const [child] = w.kernels;
+    if (old === undefined || child === undefined) {
+      throw new Error("missing first fork or probe");
+    }
+    const retire = {
+      release: () => w.broker.release(owner),
+      kill: () => w.broker.onKill(owner, { id: 1 }),
+      lock: () => w.broker.lockAll(),
+    };
+    retire[stop]();
+    const deliverAt = async (point: typeof timing): Promise<void> => {
+      if (timing === point) {
+        old(true);
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      }
+    };
+    await deliverAt("retired");
+    w.broker.release(owner);
+    w.broker.onPort(w.contents(2), replacement, REQUEST, [fakePort()]);
+    expect(answers).toHaveLength(1);
+    await deliverAt("queued");
+    child.crash();
+    await deliverAt("replaced");
+    expect(deviceMessages(w)).toStrictEqual([]);
+    expect(w.sent.filter((entry) => entry.frame === replacement)).toStrictEqual([]);
+    expect(answers).toHaveLength(2);
+    answers[1]?.(false);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(deviceMessages(w)).toStrictEqual([{ id: 1, available: false }]);
+    expect(w.sent.at(-1)?.frame).toBe(replacement);
+  }
+
   it.each(retirements.flatMap((stop) => timings.map((timing) => ({ stop, timing }))))(
     "retires probes with their requesting generation ($stop, $timing)",
     async ({ stop, timing }) => {
-      const answers: Array<(available: boolean) => void> = [];
-      const w = world({
-        device: {
-          ...fakeDevice(),
-          available: () => new Promise<boolean>((resolve) => answers.push(resolve)),
-        },
-      });
-      const owner = w.contents(1);
-      const replacement = w.frame();
-      w.broker.onPort(owner, w.frame(), REQUEST, [fakePort()]);
-      const [old] = answers;
-      const [child] = w.kernels;
-      if (old === undefined || child === undefined) {
-        throw new Error("missing first fork or probe");
-      }
-      const retire = {
-        release: () => w.broker.release(owner),
-        kill: () => w.broker.onKill(owner, { id: 1 }),
-        lock: () => w.broker.lockAll(),
-      };
-      retire[stop]();
-      if (timing === "retired") {
-        old(true);
-        await Promise.resolve();
-      }
-      w.broker.release(owner);
-      w.broker.onPort(w.contents(2), replacement, REQUEST, [fakePort()]);
-      expect(answers).toHaveLength(1);
-      if (timing === "queued") {
-        old(true);
-        await Promise.resolve();
-      }
-      child.crash();
-      if (timing === "replaced") {
-        old(true);
-        await Promise.resolve();
-      }
-      expect(deviceMessages(w)).toStrictEqual([]);
-      expect(w.sent.filter((entry) => entry.frame === replacement)).toStrictEqual([]);
-      expect(answers).toHaveLength(2);
-      answers[1]?.(false);
-      await Promise.resolve();
-      expect(deviceMessages(w)).toStrictEqual([{ id: 1, available: false }]);
-      expect(w.sent.at(-1)?.frame).toBe(replacement);
+      expect.assertions(6);
+      await probeTrace(stop, timing);
     },
   );
 

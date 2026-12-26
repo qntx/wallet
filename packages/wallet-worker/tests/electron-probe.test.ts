@@ -88,17 +88,19 @@ describe("device capability probe", () => {
     vi.stubGlobal("removeEventListener", events.removeEventListener);
     vi.stubGlobal(
       "postMessage",
-      (message: { t: string; id: number }, _origin: string, ports: MessagePort[]) => {
-        if (message.t === "qntx-wallet:port") {
-          ports[0]?.close();
-          queueMicrotask(() => {
-            events.emit(
-              { t: "qntx-wallet:exit", id: message.id, reason: "unavailable" },
-              globalThis,
-            );
-          });
-        }
-      },
+      vi
+        .fn()
+        .mockImplementationOnce(
+          (message: { id: number }, _origin: string, ports: MessagePort[]) => {
+            ports[0]?.close();
+            queueMicrotask(() => {
+              events.emit(
+                { t: "qntx-wallet:exit", id: message.id, reason: "unavailable" },
+                globalThis,
+              );
+            });
+          },
+        ),
     );
     try {
       const pending = createElectronWallet({

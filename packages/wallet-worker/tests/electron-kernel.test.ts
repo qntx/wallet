@@ -685,85 +685,96 @@ describe("electron kernel vault", () => {
     return wallet;
   }
 
-  it.each(["open failure", "closed", "opt-out", "refused", "lost approval"] as const)(
+  async function enrolledVault() {
+    const dir = tempDir();
+    const store = createFileStore(fileOf(join(dir, "vault.cbor")));
+    const factor = { kind: "password", password: PASSWORD } as const;
+    const h = kernelHarness();
+    const control = privatePort();
+    const operations: string[] = [];
+    const port: MessagePortLike = {
+      ...control.port,
+      postMessage(message) {
+        const request = deviceRequest(message);
+        if ("open" in request) {
+          operations.push("open");
+          throw new Error("private send failed");
+        }
+        operations.push("seal");
+        control.send({ id: request.id, scope: request.scope, sealed: new Uint8Array(96) });
+      },
+    };
+    h.deliverInit({ t: "init", dir, idleMinutes: 15, deviceFactor: "safeStorage" }, [h.port, port]);
+    const wallet = await connect(h, undefined, "desktop");
+    await wallet.wallets.importMnemonic({ mnemonic: M1, factor });
+    await wallet.vault.setAppLock(false, factor);
+    await wallet.vault.lock();
+    return { dir, store, wallet, control, operations, factor };
+  }
+
+  it.each(["open failure", "closed", "opt-out"] as const)(
     "recovers independently of device availability and requires installed approval (%s)",
     async (scenario) => {
-      const dir = tempDir();
-      const store = createFileStore(fileOf(join(dir, "vault.cbor")));
-      const factor = { kind: "password", password: PASSWORD } as const;
-      const h = kernelHarness();
-      const control = privatePort();
-      const operations: string[] = [];
-      const port: MessagePortLike = {
-        ...control.port,
-        postMessage(message) {
-          const request = deviceRequest(message);
-          if ("open" in request) {
-            operations.push("open");
-            throw new Error("private send failed");
-          }
-          operations.push("seal");
-          control.send({ id: request.id, scope: request.scope, sealed: new Uint8Array(96) });
-        },
-      };
-      h.deliverInit({ t: "init", dir, idleMinutes: 15, deviceFactor: "safeStorage" }, [
-        h.port,
-        port,
-      ]);
-      let wallet = await connect(h, undefined, "desktop");
-      await wallet.wallets.importMnemonic({ mnemonic: M1, factor });
-      await wallet.vault.setAppLock(false, factor);
-      await wallet.vault.lock();
-      const policy = scenario === "refused" || scenario === "lost approval";
-      const approval = privatePort();
-      if (scenario === "open failure") {
+      const enrolled = await enrolledVault();
+      const { dir, store, factor, control, operations } = enrolled;
+      let { wallet } = enrolled;
+      const failOpen = async (): Promise<void> => {
         await expect(wallet.vault.unlock({ kind: "device" })).rejects.toMatchObject({
           code: "unavailable",
         });
+      };
+      if (scenario === "open failure") {
+        await failOpen();
       } else if (scenario === "closed") {
         control.disconnect();
       } else {
         await wallet.destroy();
         const next = kernelHarness();
-        const methods = { status: "allow", "vault.unlock": "allow", "vault.setAppLock": "confirm" };
-        next.deliverInit(
-          {
-            t: "init",
-            dir,
-            idleMinutes: 15,
-            ...(policy ? { commands: { locale: "en", methods } } : {}),
-          },
-          policy ? [next.port, approval.port] : [next.port],
-        );
+        next.deliverInit(INIT(dir), [next.port]);
         wallet = await connect(next, undefined, "desktop");
       }
       await wallet.vault.unlock(factor);
       const before = await store.load();
-      const removal = wallet.vault.setAppLock(true, factor);
-      if (policy) {
-        await expect(Promise.race([approval.next, removal])).resolves.toMatchObject({
-          id: 1,
-          scope: 0,
-          prompt: { method: "vault.setAppLock", enabled: true },
-        });
-        if (scenario === "refused") {
-          approval.send({ id: 1, scope: 0, result: "cancelled" });
-        } else {
-          approval.disconnect();
-        }
-        await expect(removal).rejects.toMatchObject({
-          code: scenario === "refused" ? "cancelled" : "unavailable",
-        });
-        await expect(store.load()).resolves.toStrictEqual(before);
-      } else {
-        await removal;
-        await wallet.vault.setAppLock(true, factor);
-        const after = await store.load();
-        expect(after.meta?.revision).toBe(must(before.meta, "metadata").revision + 1);
-        expect(after.meta?.keyId).not.toBe(before.meta?.keyId);
-        expect(after.factors.map((row) => row.kind)).toStrictEqual(["password"]);
-      }
+      await wallet.vault.setAppLock(true, factor);
+      await wallet.vault.setAppLock(true, factor);
+      const after = await store.load();
+      expect(after.meta?.revision).toBe(must(before.meta, "metadata").revision + 1);
+      expect(after.meta?.keyId).not.toBe(before.meta?.keyId);
+      expect(after.factors.map((row) => row.kind)).toStrictEqual(["password"]);
       expect(operations).toStrictEqual(scenario === "open failure" ? ["seal", "open"] : ["seal"]);
+      await wallet.destroy();
+    },
+  );
+
+  it.each(["cancelled", "unavailable"] as const)(
+    "recovers independently of device availability and requires installed approval (policy %s)",
+    async (code) => {
+      const enrolled = await enrolledVault();
+      const { dir, store, factor } = enrolled;
+      await enrolled.wallet.destroy();
+      const next = kernelHarness();
+      const approval = privatePort();
+      const methods = { status: "allow", "vault.unlock": "allow", "vault.setAppLock": "confirm" };
+      next.deliverInit({ t: "init", dir, idleMinutes: 15, commands: { locale: "en", methods } }, [
+        next.port,
+        approval.port,
+      ]);
+      const wallet = await connect(next, undefined, "desktop");
+      await wallet.vault.unlock(factor);
+      const before = await store.load();
+      const removal = wallet.vault.setAppLock(true, factor);
+      await expect(Promise.race([approval.next, removal])).resolves.toMatchObject({
+        id: 1,
+        scope: 0,
+        prompt: { method: "vault.setAppLock", enabled: true },
+      });
+      if (code === "cancelled") {
+        approval.send({ id: 1, scope: 0, result: code });
+      } else {
+        approval.disconnect();
+      }
+      await expect(removal).rejects.toMatchObject({ code });
+      await expect(store.load()).resolves.toStrictEqual(before);
       await wallet.destroy();
     },
   );

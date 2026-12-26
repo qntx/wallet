@@ -984,13 +984,7 @@ describe("snapshot", () => {
       throw new Error("refused cancel");
     });
     const held = new Promise<(reply: Reply) => void>((resolve) => {
-      kernel.handlers.set(
-        "vault.unlock",
-        () =>
-          new Promise<Reply>((finish) => {
-            resolve(finish);
-          }),
-      );
+      kernel.handlers.set("vault.unlock", async () => new Promise<Reply>(resolve));
     });
     const unlock = wallet.vault.unlock({ kind: "device" });
     const finish = await held;
