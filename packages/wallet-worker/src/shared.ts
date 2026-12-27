@@ -180,6 +180,7 @@ type ElectronKernelInit = {
   readonly dir: string;
   readonly isolatedExports?: true;
   readonly commands?: CommandRules;
+  readonly deviceFactor?: "safeStorage";
 };
 
 export function parseElectronKernelInit(value: unknown): ElectronKernelInit | undefined {
@@ -187,14 +188,15 @@ export function parseElectronKernelInit(value: unknown): ElectronKernelInit | un
   if (init === undefined) {
     return undefined;
   }
-  const { dir, idleMinutes, t, isolatedExports, commands, ...rest } = init;
+  const { dir, idleMinutes, t, isolatedExports, commands, deviceFactor, ...rest } = init;
   if (
     t !== "init" ||
     typeof dir !== "string" ||
     dir.length === 0 ||
     !isIdleMinutes(idleMinutes) ||
     Object.keys(rest).length > 0 ||
-    (Object.hasOwn(init, "isolatedExports") && isolatedExports !== true)
+    (Object.hasOwn(init, "isolatedExports") && isolatedExports !== true) ||
+    (Object.hasOwn(init, "deviceFactor") && deviceFactor !== "safeStorage")
   ) {
     return undefined;
   }
@@ -203,6 +205,7 @@ export function parseElectronKernelInit(value: unknown): ElectronKernelInit | un
     dir,
     idleMinutes,
     ...(isolatedExports === true ? { isolatedExports: true as const } : {}),
+    ...(deviceFactor === "safeStorage" ? { deviceFactor: "safeStorage" as const } : {}),
   } as const;
   if (!Object.hasOwn(init, "commands")) {
     return base;

@@ -591,6 +591,9 @@ export async function createWithPasskey(
   params: CreateWithPasskeyParams | RestoreWithPasskeyParams,
   requestSession: string | undefined,
 ): Promise<{ wallet: VaultWalletInfo; session: string }> {
+  if (ctx.platform.desktop === true) {
+    throw new KernelError("unsupported", "desktop vaults do not use passkeys");
+  }
   if ((ctx.platform.passkey !== undefined) !== (params.ceremony === "kernel")) {
     throw new KernelError("unsupported", "this platform runs passkey ceremonies elsewhere");
   }

@@ -55,6 +55,7 @@ type FakeVault = {
   verifying: false;
   appLock: false;
   verification: "available";
+  deviceFactorAvailable: false;
   factors: FactorInfo[];
   wallets: WalletInfo[];
   nostr: { keys: NostrKeyInfo[] };
@@ -326,6 +327,7 @@ function device(tag: Device["tag"], cloud: CloudStore, options?: { fresh?: boole
     verifying: false,
     appLock: false,
     verification: "available",
+    deviceFactorAvailable: false,
     factors: [],
     wallets: [],
     nostr: { keys: [] },

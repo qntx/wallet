@@ -1,6 +1,7 @@
 import { equalBytes } from "@noble/ciphers/utils.js";
 
 import {
+  isCancelFrame,
   isProtocolValue,
   MAX_REQUEST_BYTES,
   METHODS,
@@ -112,18 +113,35 @@ function openChecked(dek: Secret, record: StoredRecord): Uint8Array {
   return plaintext;
 }
 
-type Admission = Consent & Pick<CommandControl, "methods">;
-const admit = (commands: CommandControl): Admission => {
-  const check = commands.capture();
+type CommandAdmission = Consent & Pick<CommandControl, "methods">;
+type Admission = {
+  readonly commands?: CommandAdmission;
+  readonly checkDesktop?: () => void;
+};
+const admit = (
+  commands: CommandControl | undefined,
+  checkDesktop: (() => void) | undefined,
+): Admission | undefined => {
+  if (commands === undefined && checkDesktop === undefined) {
+    return undefined;
+  }
+  let commandAdmission: CommandAdmission | undefined;
+  if (commands !== undefined) {
+    const check = commands.capture();
+    commandAdmission = {
+      methods: commands.methods,
+      locale: commands.locale,
+      check,
+      ask: async (prompt) => {
+        check();
+        await commands.request(prompt);
+        check();
+      },
+    };
+  }
   return {
-    methods: commands.methods,
-    locale: commands.locale,
-    check,
-    ask: async (prompt) => {
-      check();
-      await commands.request(prompt);
-      check();
-    },
+    ...(commandAdmission === undefined ? {} : { commands: commandAdmission }),
+    ...(checkDesktop === undefined ? {} : { checkDesktop }),
   };
 };
 
@@ -152,11 +170,12 @@ function classifyLoadFailure(
   return "unavailable";
 }
 
+/** Returns the cancellation hook for hosts that can retire the transport mid-request. */
 export function startKernel(
   host: KernelPlatform,
   port: Port,
   drivers: typeof DRIVERS = DRIVERS,
-): void {
+): () => void {
   // Fail closed if this bundle was compiled without -Xes6-block-scoping (the hermesc default is
   // off): loop-scoped let/const would share one binding across iterations and closures would
   // capture the last iteration's value.
@@ -345,8 +364,26 @@ export function startKernel(
   const quizWalletLive = (walletId: string): boolean =>
     ctx.image.records.some((record) => record.kind === "entropy" && record.id === walletId);
 
-  const onLock = (reason: LockReason): void => {
+  // Password unlock and removal also run on desktops with no private control port.
+  let desktopEpoch = 0;
+  const captureDesktop = (): (() => void) => {
+    const admitted = desktopEpoch;
+    const checkStore = platform.device?.capture();
+    return () => {
+      if (admitted !== desktopEpoch) {
+        throw new KernelError("cancelled", "desktop operation cancelled");
+      }
+      checkStore?.();
+    };
+  };
+  const cancelPending = (): void => {
+    desktopEpoch++;
     platform.commands?.cancel();
+    platform.device?.cancel();
+  };
+
+  const onLock = (reason: LockReason): void => {
+    cancelPending();
     invalidateExport();
     for (const module of ctx.modules) {
       module.lock();
@@ -486,16 +523,17 @@ export function startKernel(
     const parsed = METHODS[method].params(params) as ParamsOf<M>;
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- HANDLERS covers every MethodName; indexing with the generic M re-widens to the union
     const handler = HANDLERS[method] as Handler<M>;
-    if (admission !== undefined) {
-      const rule = admission.methods[method];
+    const commands = admission?.commands;
+    if (commands !== undefined) {
+      const rule = commands.methods[method];
       if (rule === undefined) {
         throw new KernelError("unsupported", "command disabled by host");
       }
       if (rule === "confirm" || method === "dataKeys.get") {
-        return handler(ctx, parsed, requestSession, admission);
+        return handler(ctx, parsed, requestSession, commands, admission?.checkDesktop);
       }
     }
-    return handler(ctx, parsed, requestSession);
+    return handler(ctx, parsed, requestSession, undefined, admission?.checkDesktop);
   };
 
   const handle = async (task: () => Promise<Response | undefined>): Promise<void> => {
@@ -866,9 +904,21 @@ export function startKernel(
     ) {
       card.interrupt(message.params.opId);
     }
-    const admission = platform.commands === undefined ? undefined : admit(platform.commands);
+    // A host cancellation is read-ordered with the commands it cancels: everything admitted
+    // before this frame already captured the old generation and unwinds; everything after it
+    // captures the new one at admission and is never retroactively killed. It must not join
+    // the request queue — the in-flight request it cancels is what the queue waits on.
+    if (isCancelFrame(message)) {
+      cancelPending();
+      return;
+    }
+    const admission = admit(
+      platform.commands,
+      platform.desktop === true ? captureDesktop() : undefined,
+    );
     enqueue(async () => handle(async () => respond(message, admission)));
   });
 
   enqueue(reloadAndPost);
+  return cancelPending;
 }

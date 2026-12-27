@@ -9,6 +9,7 @@ import { Channel } from "../src/channel.ts";
 import type { MainPort, PortExit, SetTimer } from "../src/channel.ts";
 import { PASSKEY_PURPOSE_VAULT, PASSKEY_PURPOSE_WALLET } from "../src/factors.ts";
 import type { PasskeyCeremony, PrfResult } from "../src/factors.ts";
+import { postKernelCancel } from "../src/host.ts";
 import { nostr } from "../src/nostr/index.ts";
 import type { ProtocolValue } from "../src/protocol/index.ts";
 import { WalletError } from "../src/types.ts";
@@ -961,6 +962,86 @@ describe("snapshot", () => {
     expect(calls).toBe(1);
     expect(wallet.getSnapshot()).not.toBe(first);
     expect(wallet.getSnapshot().vault.status).toBe("locked");
+  });
+
+  it("locks on refused cancel before late success", async () => {
+    const kernel = new FakeKernel({ ...unlockedStatus(), vault: { status: "locked" } });
+    const ports: ScriptedPort[] = [];
+    const wallet = await connectKernel({
+      verifyEvent,
+      spawn: () => {
+        const port = new ScriptedPort(kernel);
+        ports.push(port);
+        kernel.attach(port);
+        return port;
+      },
+      factors: "desktop",
+      passkey: PASSKEY,
+      ceremony: undefined,
+      setTimer: realtime,
+    });
+    kernel.handlers.set("vault.cancel", () => {
+      throw new Error("refused cancel");
+    });
+    const held = new Promise<(reply: Reply) => void>((resolve) => {
+      kernel.handlers.set("vault.unlock", async () => new Promise<Reply>(resolve));
+    });
+    const unlock = wallet.vault.unlock({ kind: "device" });
+    const finish = await held;
+    const dispatched = new Promise<void>((resolve) => {
+      kernel.handlers.set("vault.reset", () => {
+        resolve();
+        return { ok: null };
+      });
+    });
+    const results = Promise.allSettled([unlock, wallet.vault.reset()]);
+    await dispatched;
+    postKernelCancel(wallet);
+    ports[0]?.send({ v: 3, event: "status", status: unlockedStatus() });
+    finish({ ok: { session: "0a".repeat(16) } });
+    await expect(results).resolves.toMatchObject([
+      { status: "rejected", reason: { code: "locked" } },
+      { status: "rejected", reason: { code: "locked" } },
+    ]);
+    expect(ports).toHaveLength(2);
+    expect(ports[0]?.dead).toBe(true);
+    expect(wallet.getSnapshot().vault.status).toBe("locked");
+    expect(kernel.received).toStrictEqual(["vault.unlock", "vault.reset", "vault.cancel"]);
+    await wallet.destroy();
+  });
+
+  it("carries the host device-factor capability into snapshot equality", async () => {
+    const kernel = new FakeKernel({ ...unlockedStatus(), vault: { status: "locked" } });
+    let available = false;
+    const wallet = await connectKernel({
+      verifyEvent,
+      spawn: () => {
+        const port = new ScriptedPort(kernel);
+        kernel.attach(port);
+        return port;
+      },
+      factors: "desktop",
+      passkey: PASSKEY,
+      ceremony: undefined,
+      setTimer: realtime,
+      deviceFactorAvailable: () => available,
+    });
+    const first = wallet.getSnapshot();
+    expect(first.deviceFactorAvailable).toBe(false);
+    let calls = 0;
+    wallet.subscribe(() => {
+      calls++;
+    });
+
+    available = true;
+    kernel.pushStatus(); // identical wire status; only the host capability changed
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve);
+    });
+    expect(calls).toBe(1);
+    expect(wallet.getSnapshot()).not.toBe(first);
+    expect(wallet.getSnapshot().deviceFactorAvailable).toBe(true);
+    await wallet.destroy();
   });
 });
 

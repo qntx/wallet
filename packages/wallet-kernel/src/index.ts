@@ -12,6 +12,7 @@ export type {
   Argon2Cost,
   Argon2id,
   CommandControl,
+  DeviceFactorStore,
   KernelPlatform,
   KernelPolicy,
   Pbkdf2,

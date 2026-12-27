@@ -53,6 +53,7 @@ export type WalletHostOptions = {
     readonly commandPolicy?: CommandPolicy;
     readonly isolatedExports?: boolean;
     readonly origin: string;
+    readonly deviceFactor?: "safeStorage";
 };
 
 // (No @packageDocumentation comment for this package)

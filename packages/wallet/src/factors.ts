@@ -60,11 +60,12 @@ export type PasskeyCeremony = {
 
 /**
  * Which vault factors a host offers: `hardware` (React Native — the platform keystore factors,
- * device and hardware, and omitted factors mean the silent device one) or `software` (web/node —
- * passkey and password). The kernel enforces the same rule; resolving here keeps a doomed request
- * from firing a ceremony.
+ * device and hardware, and omitted factors mean the silent device one), `software` (web/node —
+ * passkey and password), or `desktop` (Electron — a mandatory password vault plus the optional
+ * silent device factor; passkeys and omitted unlock factors are refused). The kernel enforces the
+ * same rule; resolving here keeps a doomed request from firing a ceremony.
  */
-export type FactorMode = "hardware" | "software";
+export type FactorMode = "hardware" | "software" | "desktop";
 
 /** What factor resolution needs from the wallet: config, the ceremony, live factor records. */
 export type FactorSource = {
@@ -89,6 +90,9 @@ export function defaultUnlockFactor(source: FactorSource): UnlockFactor {
   if (source.mode === "hardware") {
     // Under app lock there is no device factor — the silent default would just report not-found.
     return source.appLock() ? { kind: "hardware" } : { kind: "device" };
+  }
+  if (source.mode === "desktop") {
+    throw new WalletError("invalid-input", "desktop unlock requires an explicit factor");
   }
   return { kind: "passkey" };
 }
@@ -168,6 +172,9 @@ export async function resolveBackupFactor(
   if (factor.kind === "password") {
     return backupPassword(source, factor, wire);
   }
+  if (source.mode === "desktop") {
+    throw new WalletError("unsupported", "passkeys are not available on this host");
+  }
   if (source.mode === "hardware") {
     return {
       kind: "passkey",
@@ -193,6 +200,9 @@ export async function resolveBackupUnlockFactor(
 ): Promise<BackupUnlockFactor> {
   if (factor.kind === "password") {
     return backupPassword(source, factor, wire);
+  }
+  if (source.mode === "desktop") {
+    throw new WalletError("unsupported", "passkeys are not available on this host");
   }
   if (source.mode === "hardware") {
     return {
@@ -425,6 +435,18 @@ export async function resolveFactor(
     }
     return { kind: factor.kind };
   }
+  if (source.mode === "desktop") {
+    if (factor.kind === "device") {
+      return { kind: "device" };
+    }
+    if (factor.kind === "passkey") {
+      throw new WalletError("unsupported", "passkeys are not available on this host");
+    }
+    if (factor.kind === "hardware") {
+      throw noHardware();
+    }
+    return { kind: "password", password: wire.text(factor.password) };
+  }
   if (factor.kind === "hardware" || factor.kind === "device") {
     throw noHardware();
   }
@@ -478,6 +500,16 @@ export async function resolveInitialFactor(
       throw new WalletError("unsupported", "this host chooses its own vault factors");
     }
     return { kind: "device" };
+  }
+  if (source.mode === "desktop") {
+    walletCeremony?.second?.fill(0);
+    if (factor === undefined) {
+      throw new WalletError("invalid-input", "a desktop vault requires a password factor");
+    }
+    if (factor.kind !== "password") {
+      throw new WalletError("unsupported", "a desktop vault is established with a password");
+    }
+    return { kind: "password", password: wire.text(factor.password) };
   }
   if (factor === undefined || factor.kind === "passkey") {
     const name = factor === undefined ? undefined : passkeyName(factor.name);

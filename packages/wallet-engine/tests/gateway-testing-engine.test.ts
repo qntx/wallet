@@ -52,6 +52,7 @@ const snapshot: WalletSnapshot = {
   verifying: false,
   appLock: false,
   verification: "available",
+  deviceFactorAvailable: false,
   factors: [],
   wallets: [],
   nostr: { keys: [] },

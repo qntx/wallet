@@ -55,6 +55,14 @@ jobs:
         working-directory: packages/wallet-worker
         if: runner.os != 'Linux'
 
-      - run: xvfb-run -a bun run test:electron
+      # The contract requires the successful enrollment branch on Linux too: a real secret
+      # service, provisioned and unlocked, not only the refusal fixtures.
+      - name: Provision the Linux secret service
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gnome-keyring dbus-x11 libsecret-1-0 xvfb
+
+      - run: bash scripts/test-electron-linux-ci.sh
         working-directory: packages/wallet-worker
         if: runner.os == 'Linux'

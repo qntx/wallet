@@ -10,8 +10,11 @@ import {
 } from "@qntx/wallet/protocol";
 import type { MethodName, Validator } from "@qntx/wallet/protocol";
 
+import { deviceRequest } from "../device-wire.ts";
 import { commandId, commandScope } from "../shared.ts";
 import type { CommandResult } from "../shared.ts";
+import { SafeStorageError } from "./device.ts";
+import type { SafeStorageDevice } from "./device.ts";
 import type { SetTimer } from "./reveal.ts";
 
 type Action =
@@ -35,7 +38,7 @@ export type CommandPolicy = {
   readonly confirm: (prompt: CommandPrompt, signal: AbortSignal) => Promise<boolean>;
 };
 
-type ControlPort = {
+export type ControlPort = {
   readonly on: (event: "message", listener: (event: { data: unknown }) => void) => void;
   readonly once: (event: "close", listener: () => void) => void;
   readonly postMessage: (message: unknown) => void;
@@ -46,7 +49,6 @@ type ControlPort = {
 export type CommandHost = {
   readonly policy: CommandPolicy;
   readonly locale: string;
-  readonly channel: () => { port1: ControlPort; port2: unknown };
 };
 
 const walletId = str(16, /^[a-f0-9]{16}$/);
@@ -83,18 +85,47 @@ export type CommandChannel = {
   readonly close: () => void;
 };
 
-export function listenCommands(
+/** Best-effort wipe of the plaintext key inside any device request, valid or malformed. */
+const wipeRequestKey = (data: unknown): void => {
+  if (typeof data !== "object" || data === null || Array.isArray(data) || !("seal" in data)) {
+    return;
+  }
+  const seal: unknown = data.seal;
+  if (
+    typeof seal === "object" &&
+    seal !== null &&
+    "key" in seal &&
+    seal.key instanceof Uint8Array
+  ) {
+    seal.key.fill(0);
+  }
+};
+
+export function listenControl(
   port: ControlPort,
-  policy: Pick<CommandPolicy, "allowDataKey" | "confirm">,
+  policy: Pick<CommandPolicy, "allowDataKey" | "confirm"> | undefined,
   owner: () => number | undefined,
   exporting: () => boolean,
   timer: SetTimer,
+  device?: SafeStorageDevice,
 ): CommandChannel {
   let scope = 0;
   let last = 0;
   let pending: { id: number; stop: () => void } | undefined;
+  let pendingDevice:
+    | {
+        readonly id: number;
+        readonly scope: number;
+        readonly requestKey: Uint8Array | undefined;
+      }
+    | undefined;
+  const discardDevice = (): void => {
+    pendingDevice?.requestKey?.fill(0);
+    pendingDevice = undefined;
+  };
   const close = (): void => {
     pending?.stop();
+    discardDevice();
     port.removeAllListeners();
     port.close();
   };
@@ -111,6 +142,71 @@ export function listenCommands(
       if (pending?.id === cancelled.abort) {
         pending.stop();
       }
+      if (pendingDevice?.id === cancelled.abort) {
+        discardDevice();
+      }
+      return;
+    }
+    if (
+      typeof data === "object" &&
+      data !== null &&
+      !Array.isArray(data) &&
+      ("seal" in data || "open" in data)
+    ) {
+      const input = validate(deviceRequest, data);
+      if (input === undefined || input.id <= last || device === undefined) {
+        wipeRequestKey(data);
+        close();
+        return;
+      }
+      last = input.id;
+      if (pendingDevice !== undefined) {
+        wipeRequestKey(input);
+        close();
+        return;
+      }
+      if (scope !== input.scope || owner() === undefined) {
+        wipeRequestKey(input);
+        return;
+      }
+      const ticket = {
+        id: input.id,
+        scope: input.scope,
+        requestKey: "seal" in input ? input.seal.key : undefined,
+      };
+      pendingDevice = ticket;
+      const respond = (message: unknown, secret?: Uint8Array): void => {
+        const active = pendingDevice === ticket && scope === ticket.scope && owner() !== undefined;
+        if (pendingDevice === ticket) {
+          pendingDevice = undefined;
+        }
+        try {
+          if (active) {
+            send(message);
+          }
+        } finally {
+          secret?.fill(0);
+        }
+      };
+      void (async () => {
+        try {
+          if ("seal" in input) {
+            const sealed = await device.seal(input.seal.factorId, input.seal.key);
+            respond({ id: input.id, scope: input.scope, sealed });
+          } else {
+            const key = await device.open(input.open.factorId, input.open.sealed);
+            respond({ id: input.id, scope: input.scope, key }, key);
+          }
+        } catch (error) {
+          respond({
+            id: input.id,
+            scope: input.scope,
+            failed: error instanceof SafeStorageError ? error.code : "unavailable",
+          });
+        } finally {
+          ticket.requestKey?.fill(0);
+        }
+      })();
       return;
     }
     const parsed = validate(request, data);
@@ -124,6 +220,10 @@ export function listenCommands(
     const ownerId = owner();
     if (ownerId === undefined || scope !== parsed.scope) {
       reply("cancelled");
+      return;
+    }
+    if (policy === undefined) {
+      close();
       return;
     }
     if ("purpose" in input) {
@@ -175,6 +275,7 @@ export function listenCommands(
     cancel() {
       scope++;
       pending?.stop();
+      discardDevice();
       send("cancel");
     },
     close,

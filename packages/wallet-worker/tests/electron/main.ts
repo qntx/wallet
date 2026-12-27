@@ -47,6 +47,7 @@ const EXPECTED = [
   "vectors",
   "isolated-export",
   "isolated-receive-quiz",
+  "device-factor",
   "command-policy",
   "lifecycle",
   "crash-respawn",
@@ -637,6 +638,23 @@ ipcMain.on("harness-report", (event, payload: ReportPayload) => {
           detail: data.detail,
         },
       );
+      BrowserWindow.fromWebContents(event.sender)?.close();
+      host?.dispose();
+      host = installWalletHost({
+        origin: "app://harness",
+        deviceFactor: "safeStorage",
+      });
+      openWindow("device-factor");
+    } else if (data.name === "device-factor") {
+      // Every CI platform provisions a real OS store: the enrollment, respawn and removal
+      // branches must run everywhere, with only the unit fixtures covering refusal.
+      const { detail } = data;
+      const platformOk =
+        typeof detail === "object" &&
+        detail !== null &&
+        "available" in detail &&
+        detail.available === true;
+      recordCase(data.name, data.pass && platformOk, data.detail);
       BrowserWindow.fromWebContents(event.sender)?.close();
       commandPolicy();
     } else {

@@ -13,6 +13,7 @@ export const basePlatform = (): Pick<
   | "pbkdf2"
   | "argon2id"
   | "keystore"
+  | "device"
   | "passkey"
   | "card"
   | "secureInput"

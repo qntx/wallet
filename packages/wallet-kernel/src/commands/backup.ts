@@ -520,6 +520,9 @@ async function backupMaterial(
       password: await kernelBackupPassword(ctx, secureInput, purpose),
     };
   }
+  if (ctx.platform.desktop === true) {
+    throw new KernelError("unsupported", "desktop vaults do not use passkeys");
+  }
   if ((ctx.platform.passkey !== undefined) !== (factor.ceremony === "kernel")) {
     throw new KernelError("unsupported", "this platform runs passkey ceremonies elsewhere");
   }

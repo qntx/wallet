@@ -1,18 +1,23 @@
+// oxlint-disable vitest/no-conditional-in-test -- the raw-frame kernel driver type-narrows untyped protocol messages with conditional guards by design
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, copyFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { base64urlnopad } from "@scure/base";
 import { describe, expect, it, afterEach } from "vite-plus/test";
 
 import { verifyEvent } from "@qntx/nostr";
+import { createFileStore } from "@qntx/wallet-kernel";
 import { connectKernel, spawnFrameHost } from "@qntx/wallet/host";
 import type { FramePipe, PasskeyCeremony } from "@qntx/wallet/host";
 import { nostr } from "@qntx/wallet/nostr";
 import { METHODS, encodeFrame, decodeFrame, UNATTRIBUTED_ID } from "@qntx/wallet/protocol";
+import type { ProtocolValue } from "@qntx/wallet/protocol";
 
-import { createSoftwarePasskey } from "../src/node/software-passkey.ts";
+import { deviceRequest } from "../src/device-wire.ts";
 import type { MessagePortLike, ParentPortLike } from "../src/worker/electron-export.ts";
 import { startElectronKernel } from "../src/worker/electron-kernel.ts";
+import { fileOf } from "../src/worker/files.ts";
 
 class ExitError extends Error {
   readonly code: number;
@@ -74,14 +79,15 @@ function kernelHarness(options?: {
     close() {},
     removeAllListeners() {},
     postMessage: (message) => {
-      // The transport copies (structured clone); the kernel wipes the original right after
-      // postMessage returns, so the copy is what the host and this recording keep.
+      // The transport copies (structured clone). Keep a second copy for the recording: the host
+      // frame transport wipes the copy it receives after decoding it.
       const copy = structuredClone(message) as ArrayBuffer;
+      const recording = structuredClone(message) as ArrayBuffer;
       const decoded = decodeFrame(copy) as Record<string, unknown>;
       if (options?.refuse?.(decoded) === true) {
         throw new Error("transport refused the frame");
       }
-      frames.push(copy);
+      frames.push(recording);
       messages.push(decoded);
       for (let index = waiters.length - 1; index >= 0; index -= 1) {
         const waiter = waiters[index];
@@ -265,6 +271,38 @@ describe("startElectronKernel — frames over the port", () => {
     expect(h.exits).toStrictEqual([]);
   });
 
+  it("distinguishes cancellation from malformed requests", async () => {
+    const h = kernelHarness();
+    h.deliverInit(INIT(tempDir()), [h.port]);
+    const cancel = { v: 3, id: 0, method: "vault.cancel" };
+    for (const frame of [
+      { ...cancel, v: 2 },
+      { ...cancel, id: 41 },
+      { ...cancel, params: null },
+      { ...cancel, extra: true },
+      { ...cancel, id: 42, params: null },
+    ]) {
+      h.inbound(encodeFrame(frame));
+    }
+    h.inbound(statusFrame(43));
+    await h.sent((message) => message["id"] === 43);
+    const replies = h
+      .posted()
+      .map((frame) => decodeFrame(frame))
+      .filter((value) => typeof value === "object" && value !== null && "id" in value);
+    expect(replies).toStrictEqual([
+      ...[0, 41, 0, 0, 42].map((id) => ({ v: 3, id, err: { code: "integrity" } })),
+      expect.objectContaining({ id: 43, ok: expect.anything() }),
+    ]);
+    for (let id = 1; id <= 64; id++) {
+      h.inbound(statusFrame(id));
+    }
+    h.inbound(encodeFrame(cancel));
+    expect(h.exits).toStrictEqual([]);
+    expectExit(() => h.inbound(statusFrame(65)));
+    expect(h.exits).toStrictEqual([1]);
+  });
+
   it("the 65th unanswered frame exits the kernel", () => {
     const h = kernelHarness();
     h.deliverInit(INIT(tempDir()), [h.port]);
@@ -331,7 +369,7 @@ describe("startElectronKernel — frames over the port", () => {
     let refused = false;
     const h = kernelHarness({
       refuse: (message) => {
-        // oxlint-disable-next-line vitest/no-conditional-in-test -- the refusal must latch once, on the first response the kernel posts
+        // The refusal must latch once, on the first response the kernel posts.
         if (!refused && message["id"] === 1) {
           refused = true;
           return true;
@@ -376,6 +414,10 @@ describe("startElectronKernel — frames over the port", () => {
   });
 });
 
+type TargetedMessagePort = Omit<MessagePortLike, "postMessage"> & {
+  readonly postMessage: (message: unknown, targetOrigin?: "*") => void;
+};
+
 function privatePort() {
   let deliver: (event: { data: unknown; ports: ReadonlyArray<MessagePortLike> }) => void = () => {};
   let disconnect = () => {};
@@ -384,7 +426,7 @@ function privatePort() {
   const next = new Promise<unknown>((resolve) => {
     posted = resolve;
   });
-  const port: MessagePortLike = {
+  const port: TargetedMessagePort = {
     on: (_event, cb) => {
       deliver = cb;
     },
@@ -464,6 +506,138 @@ function wordAt(words: ReadonlyArray<string>, position: number): string {
   return must(words[position], "quiz word");
 }
 
+describe("electron kernel desktop boundary", () => {
+  const encoder = new TextEncoder();
+  const PASSWORD = "correct horse battery staple";
+  const M1 =
+    "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
+  const password = () => ({ kind: "password", password: encoder.encode(PASSWORD) });
+
+  const rawCall = async (
+    h: Harness,
+    id: number,
+    method: string,
+    params: ProtocolValue,
+    session?: string,
+  ): Promise<Record<string, unknown>> => {
+    h.inbound(
+      encodeFrame({
+        v: 3,
+        id,
+        method,
+        ...(session === undefined ? {} : { session }),
+        params,
+      }),
+    );
+    await h.sent((message) => message["id"] === id);
+    const response = h
+      .posted()
+      .map((frame) => decodeFrame(frame) as Record<string, unknown>)
+      .findLast((message) => message["id"] === id);
+    return must(response, `response ${id}`);
+  };
+  const errorCode = (response: Record<string, unknown>): string => {
+    const error = response["err"];
+    if (typeof error !== "object" || error === null || !("code" in error)) {
+      throw new Error(`expected an error response, got ${JSON.stringify(response)}`);
+    }
+    return String(error.code);
+  };
+  const okValue = (response: Record<string, unknown>): unknown => {
+    if (!("ok" in response)) {
+      throw new Error(`expected an ok response, got ${JSON.stringify(response)}`);
+    }
+    return response["ok"];
+  };
+  const objectField = (value: unknown, field: string): unknown => {
+    if (typeof value !== "object" || value === null || !(field in value)) {
+      throw new Error(`missing object field ${field}`);
+    }
+    return value[field as keyof typeof value];
+  };
+
+  it.each([undefined, "safeStorage" as const])(
+    "refuses renderer passkey paths with deviceFactor %s",
+    async (deviceFactor) => {
+      const h = kernelHarness();
+      const dir = tempDir();
+      const init = {
+        t: "init",
+        dir,
+        idleMinutes: 15,
+        ...(deviceFactor === undefined ? {} : { deviceFactor }),
+      };
+      const control = privatePort();
+      h.deliverInit(init, deviceFactor === undefined ? [h.port] : [h.port, control.port]);
+
+      const created = await rawCall(h, 1, "wallet.importMnemonic", {
+        mnemonic: encoder.encode(M1),
+        factor: password(),
+      });
+      const session = objectField(okValue(created), "session");
+      if (typeof session !== "string") {
+        throw new TypeError("import did not return a session");
+      }
+
+      const added = await rawCall(
+        h,
+        2,
+        "vault.addFactor",
+        {
+          verify: password(),
+          factor: {
+            kind: "passkey",
+            credentialId: new Uint8Array([1]),
+            prf: new Uint8Array(32).fill(2),
+          },
+        },
+        session,
+      );
+      expect(errorCode(added)).toBe("unsupported");
+
+      const status = await rawCall(h, 3, "status", null);
+      const factors = objectField(okValue(status), "factors");
+      if (!Array.isArray(factors)) {
+        throw new TypeError("status did not return factors");
+      }
+      const passwordRow = factors.find(
+        (factor) =>
+          typeof factor === "object" &&
+          factor !== null &&
+          "kind" in factor &&
+          factor.kind === "password",
+      );
+      if (typeof passwordRow !== "object" || passwordRow === null || !("id" in passwordRow)) {
+        throw new Error("password factor missing");
+      }
+      const removed = await rawCall(
+        h,
+        4,
+        "vault.removeFactor",
+        { verify: password(), id: passwordRow.id },
+        session,
+      );
+      expect(errorCode(removed)).toBe("invalid-input");
+
+      const passkeyWallet = await rawCall(
+        h,
+        5,
+        "wallet.createWithPasskey",
+        {
+          ceremony: "host",
+          credentialId: new Uint8Array([2]),
+          prfWallet: new Uint8Array(32).fill(3),
+          synced: true,
+        },
+        session,
+      );
+      expect(errorCode(passkeyWallet)).toBe("unsupported");
+      const after = await rawCall(h, 6, "status", null);
+      expect(JSON.stringify(objectField(okValue(after), "factors"))).not.toContain("passkey");
+    },
+  );
+});
+
 describe("electron kernel vault", () => {
   const PASSWORD = "correct horse battery staple";
   const PASSKEY = {
@@ -490,9 +664,13 @@ describe("electron kernel vault", () => {
     return connect(h, ceremony);
   }
 
-  async function connect(h: Harness, ceremony?: PasskeyCeremony) {
+  async function connect(
+    h: Harness,
+    ceremony?: PasskeyCeremony,
+    factors: "software" | "desktop" = "software",
+  ) {
     const wallet = await connectKernel({
-      factors: "software",
+      factors,
       spawn: () => spawnFrameHost(h.hostPipe),
       passkey: PASSKEY,
       verifyEvent,
@@ -506,6 +684,341 @@ describe("electron kernel vault", () => {
     });
     return wallet;
   }
+
+  async function enrolledVault() {
+    const dir = tempDir();
+    const store = createFileStore(fileOf(join(dir, "vault.cbor")));
+    const factor = { kind: "password", password: PASSWORD } as const;
+    const h = kernelHarness();
+    const control = privatePort();
+    const operations: string[] = [];
+    const port: MessagePortLike = {
+      ...control.port,
+      postMessage(message) {
+        const request = deviceRequest(message);
+        if ("open" in request) {
+          operations.push("open");
+          throw new Error("private send failed");
+        }
+        operations.push("seal");
+        control.send({ id: request.id, scope: request.scope, sealed: new Uint8Array(96) });
+      },
+    };
+    h.deliverInit({ t: "init", dir, idleMinutes: 15, deviceFactor: "safeStorage" }, [h.port, port]);
+    const wallet = await connect(h, undefined, "desktop");
+    await wallet.wallets.importMnemonic({ mnemonic: M1, factor });
+    await wallet.vault.setAppLock(false, factor);
+    await wallet.vault.lock();
+    return { dir, store, wallet, control, operations, factor };
+  }
+
+  it.each(["open failure", "closed", "opt-out"] as const)(
+    "recovers independently of device availability and requires installed approval (%s)",
+    async (scenario) => {
+      const enrolled = await enrolledVault();
+      const { dir, store, factor, control, operations } = enrolled;
+      let { wallet } = enrolled;
+      const failOpen = async (): Promise<void> => {
+        await expect(wallet.vault.unlock({ kind: "device" })).rejects.toMatchObject({
+          code: "unavailable",
+        });
+      };
+      if (scenario === "open failure") {
+        await failOpen();
+      } else if (scenario === "closed") {
+        control.disconnect();
+      } else {
+        await wallet.destroy();
+        const next = kernelHarness();
+        next.deliverInit(INIT(dir), [next.port]);
+        wallet = await connect(next, undefined, "desktop");
+      }
+      await wallet.vault.unlock(factor);
+      const before = await store.load();
+      await wallet.vault.setAppLock(true, factor);
+      await wallet.vault.setAppLock(true, factor);
+      const after = await store.load();
+      expect(after.meta?.revision).toBe(must(before.meta, "metadata").revision + 1);
+      expect(after.meta?.keyId).not.toBe(before.meta?.keyId);
+      expect(after.factors.map((row) => row.kind)).toStrictEqual(["password"]);
+      expect(operations).toStrictEqual(scenario === "open failure" ? ["seal", "open"] : ["seal"]);
+      await wallet.destroy();
+    },
+  );
+
+  it("retires password work with the renderer port without a device store", async () => {
+    const enrolled = await enrolledVault();
+    await enrolled.wallet.destroy();
+    const h = kernelHarness();
+    h.deliverInit(INIT(enrolled.dir), [h.port]);
+    let retire = false;
+    const hostPipe: FramePipe = {
+      ...h.hostPipe,
+      post(frame) {
+        h.hostPipe.post(frame);
+        if (retire) {
+          h.disconnect();
+        }
+      },
+    };
+    const wallet = await connect({ ...h, hostPipe }, undefined, "desktop");
+    await wallet.vault.unlock(enrolled.factor);
+    const before = await enrolled.store.load();
+    retire = true;
+    await expect(wallet.vault.setAppLock(true, enrolled.factor)).rejects.toMatchObject({
+      code: "cancelled",
+    });
+    await expect(enrolled.store.load()).resolves.toStrictEqual(before);
+    await wallet.destroy();
+  });
+
+  it.each(["cancelled", "unavailable"] as const)(
+    "recovers independently of device availability and requires installed approval (policy %s)",
+    async (code) => {
+      const enrolled = await enrolledVault();
+      const { dir, store, factor } = enrolled;
+      await enrolled.wallet.destroy();
+      const next = kernelHarness();
+      const approval = privatePort();
+      const methods = { status: "allow", "vault.unlock": "allow", "vault.setAppLock": "confirm" };
+      next.deliverInit({ t: "init", dir, idleMinutes: 15, commands: { locale: "en", methods } }, [
+        next.port,
+        approval.port,
+      ]);
+      const wallet = await connect(next, undefined, "desktop");
+      await wallet.vault.unlock(factor);
+      const before = await store.load();
+      const removal = wallet.vault.setAppLock(true, factor);
+      await expect(Promise.race([approval.next, removal])).resolves.toMatchObject({
+        id: 1,
+        scope: 0,
+        prompt: { method: "vault.setAppLock", enabled: true },
+      });
+      if (code === "cancelled") {
+        approval.send({ id: 1, scope: 0, result: code });
+      } else {
+        approval.disconnect();
+      }
+      await expect(removal).rejects.toMatchObject({ code });
+      await expect(store.load()).resolves.toStrictEqual(before);
+      await wallet.destroy();
+    },
+  );
+
+  it("enrolls and unlocks the device factor over the private channel only", async () => {
+    const h = kernelHarness();
+    const base = privatePort();
+    const requests: unknown[] = [];
+    const envelopes = new Map<string, Uint8Array>();
+    const plaintextKeys: Uint8Array[] = [];
+    const sealedEnvelopes: Uint8Array[] = [];
+    let sequence = 0;
+    const control: MessagePortLike = {
+      ...base.port,
+      postMessage: (message) => {
+        base.port.postMessage(message, "*");
+        requests.push(structuredClone(message));
+        if (
+          typeof message !== "object" ||
+          message === null ||
+          Array.isArray(message) ||
+          !("id" in message) ||
+          typeof message.id !== "number" ||
+          !("scope" in message) ||
+          typeof message.scope !== "number"
+        ) {
+          return;
+        }
+        if ("seal" in message) {
+          const request = message.seal as { factorId: string; key: Uint8Array };
+          const key = new Uint8Array(request.key);
+          plaintextKeys.push(key);
+          sequence += 1;
+          const sealed = new Uint8Array(96);
+          for (let index = 0; index < sealed.length; index += 1) {
+            sealed[index] = ((sequence * 37 + index * 11) % 254) + 1;
+          }
+          sealedEnvelopes.push(new Uint8Array(sealed));
+          envelopes.set(sealed.join(","), key);
+          queueMicrotask(() => {
+            base.send({ id: message.id, scope: message.scope, sealed });
+          });
+          return;
+        }
+        if ("open" in message) {
+          const request = message.open as { factorId: string; sealed: Uint8Array };
+          const key = envelopes.get(request.sealed.join(","));
+          queueMicrotask(() => {
+            base.send(
+              key === undefined
+                ? { id: message.id, scope: message.scope, failed: "factor-invalidated" }
+                : { id: message.id, scope: message.scope, key: new Uint8Array(key) },
+            );
+          });
+        }
+      },
+    };
+    h.deliverInit({ t: "init", dir: tempDir(), idleMinutes: 15, deviceFactor: "safeStorage" }, [
+      h.port,
+      control,
+    ]);
+    const wallet = await connect(h, undefined, "desktop");
+    await expect(wallet.vault.unlock()).rejects.toSatisfy(
+      (error) => error instanceof Error && "code" in error && error.code === "invalid-input",
+    );
+    await expect(wallet.wallets.importMnemonic({ mnemonic: M1 })).rejects.toSatisfy(
+      (error) => error instanceof Error && "code" in error && error.code === "invalid-input",
+    );
+    const { walletId } = await wallet.wallets.importMnemonic({
+      mnemonic: M1,
+      factor: { kind: "password", password: PASSWORD },
+    });
+    expect(walletId).toHaveLength(16);
+    expect(requests).toStrictEqual([]);
+    expect(wallet.getSnapshot().factors.map((factor) => factor.kind)).toStrictEqual(["password"]);
+    expect(wallet.getSnapshot().appLock).toBe(true);
+
+    await wallet.vault.setAppLock(false, { kind: "password", password: PASSWORD });
+    expect(requests).toHaveLength(1);
+    expect(wallet.getSnapshot().factors.map((factor) => factor.kind)).toStrictEqual([
+      "password",
+      "device",
+    ]);
+    expect(wallet.getSnapshot().appLock).toBe(false);
+    expect(plaintextKeys).toHaveLength(1);
+    expect(sealedEnvelopes).toHaveLength(1);
+
+    const contains = (needle: Uint8Array): boolean => {
+      const outerFrame = h.posted().some((frame) => {
+        const outer = new Uint8Array(frame);
+        for (let index = 0; index + needle.length <= outer.length; index += 1) {
+          if (needle.every((byte, offset) => outer[index + offset] === byte)) {
+            return true;
+          }
+        }
+        return false;
+      });
+      return outerFrame;
+    };
+    const ciphertext = must(sealedEnvelopes[0], "sealed device envelope");
+    const encodedCiphertext = new TextEncoder().encode(base64urlnopad.encode(ciphertext));
+    expect(h.posted().some((frame) => new Uint8Array(frame).some((byte) => byte !== 0))).toBe(true);
+    expect(contains(must(plaintextKeys[0], "device wrapping key"))).toBe(false);
+    expect(contains(ciphertext)).toBe(false);
+    expect(contains(encodedCiphertext)).toBe(false);
+
+    await wallet.vault.lock();
+    await wallet.vault.unlock({ kind: "device" });
+    expect(requests).toHaveLength(2);
+    expect(wallet.getSnapshot().vault.status).toBe("unlocked");
+
+    await wallet.vault.setAppLock(true, { kind: "password", password: PASSWORD });
+    expect(requests).toHaveLength(2);
+    expect(wallet.getSnapshot().factors.map((factor) => factor.kind)).toStrictEqual(["password"]);
+    await wallet.vault.lock();
+    await expect(wallet.vault.unlock({ kind: "device" })).rejects.toSatisfy(
+      (error) => error instanceof Error && "code" in error && error.code === "not-found",
+    );
+    await wallet.vault.unlock({ kind: "password", password: PASSWORD });
+    expect(wallet.getSnapshot().vault.status).toBe("unlocked");
+    expect(contains(must(plaintextKeys[0], "device wrapping key"))).toBe(false);
+    expect(contains(ciphertext)).toBe(false);
+    expect(contains(encodedCiphertext)).toBe(false);
+    await wallet.destroy();
+  });
+
+  it("unlocks with the device factor after a cancelled attempt", async () => {
+    const h = kernelHarness();
+    const base = privatePort();
+    const envelopes = new Map<string, Uint8Array>();
+    const held: Array<() => void> = [];
+    let holdOpens = true;
+    let openArrived: (() => void) | undefined;
+    const control: MessagePortLike = {
+      ...base.port,
+      postMessage: (message) => {
+        base.port.postMessage(message, "*");
+        if (
+          typeof message !== "object" ||
+          message === null ||
+          Array.isArray(message) ||
+          !("id" in message) ||
+          typeof message.id !== "number" ||
+          !("scope" in message) ||
+          typeof message.scope !== "number"
+        ) {
+          return;
+        }
+        if ("seal" in message) {
+          const request = message.seal as { factorId: string; key: Uint8Array };
+          const key = new Uint8Array(request.key);
+          const sealed = new Uint8Array(96).fill(7);
+          envelopes.set(sealed.join(","), key);
+          queueMicrotask(() => {
+            base.send({ id: message.id, scope: message.scope, sealed });
+          });
+          return;
+        }
+        if ("open" in message) {
+          const request = message.open as { factorId: string; sealed: Uint8Array };
+          const key = envelopes.get(request.sealed.join(","));
+          openArrived?.();
+          const answer = (): void => {
+            base.send(
+              key === undefined
+                ? { id: message.id, scope: message.scope, failed: "factor-invalidated" }
+                : { id: message.id, scope: message.scope, key: new Uint8Array(key) },
+            );
+          };
+          if (holdOpens) {
+            held.push(answer);
+          } else {
+            queueMicrotask(answer);
+          }
+        }
+      },
+    };
+    h.deliverInit({ t: "init", dir: tempDir(), idleMinutes: 15, deviceFactor: "safeStorage" }, [
+      h.port,
+      control,
+    ]);
+    const wallet = await connect(h, undefined, "desktop");
+    await wallet.wallets.importMnemonic({
+      mnemonic: M1,
+      factor: { kind: "password", password: PASSWORD },
+    });
+    await wallet.vault.setAppLock(false, { kind: "password", password: PASSWORD });
+    await wallet.vault.lock();
+
+    // The open reply is held at the OS: the cancel must land while the operation is in flight.
+    const arrived = new Promise<void>((resolve) => {
+      openArrived = resolve;
+    });
+    const raced = wallet.vault
+      .unlock({ kind: "device" })
+      .then(() => "ok")
+      .catch((error: unknown) =>
+        error instanceof Error && "code" in error ? String(error.code) : "?",
+      );
+    await arrived;
+    base.send("cancel");
+    const racedOutcome = await raced;
+    for (const answer of held.splice(0)) {
+      answer();
+    }
+    holdOpens = false;
+
+    // A fresh unlock after the cancellation is a new operation: it must open normally.
+    const fresh = await wallet.vault
+      .unlock({ kind: "device" })
+      .then(() => "ok")
+      .catch((error: unknown) =>
+        error instanceof Error && "code" in error ? String(error.code) : "?",
+      );
+    expect(["cancelled", "unavailable"]).toContain(racedOutcome);
+    expect(fresh).toBe("ok");
+    await wallet.destroy();
+  });
 
   it("authorizes each concurrent data key read without a confirmation conflict", async () => {
     const h = kernelHarness();
@@ -733,14 +1246,16 @@ describe("electron kernel vault", () => {
     await wallet.destroy();
   });
 
-  it("rejects a receive quiz for a passkey-origin wallet before any password", async () => {
+  it("rejects a receive quiz for a slip39 wallet before any password", async () => {
     const h = kernelHarness();
-    const wallet = await openWallet(
-      tempDir(),
-      h,
-      createSoftwarePasskey(new Uint8Array(32).fill(6)),
+    const wallet = await openWallet(tempDir(), h);
+    // A desktop kernel creates no passkey wallets; slip39 is the reachable origin without mnemonic
+    // words. Official vector 1 ("valid mnemonic without sharing"): one 1-of-1 share.
+    const importer = wallet.wallets.importSlip39();
+    await importer.add(
+      "duckling enlarge academic academic agency result length solution fridge kidney coal piece deal husband erode duke ajar critical decision keyboard",
     );
-    const created = await wallet.wallets.createWithPasskey({ name: "Passkey Wallet" });
+    const created = await importer.finish({ factor: { kind: "password", password: PASSWORD } });
     const control = privatePort();
     h.deliverInit({ kind: "receiveQuiz", walletId: created.walletId }, [control.port]);
     await expect(control.next).resolves.toBe("unsupported");
