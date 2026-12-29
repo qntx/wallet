@@ -1434,8 +1434,6 @@ describe("qr counterpart — watch qr accounts", () => {
         qr: { fingerprint: QR.fingerprint, path: "m/84'/0'/0'" },
       }),
     ).rejects.toThrow("xpub");
-    const other = secp256k1.getPublicKey(new Uint8Array(32).fill(9), true);
-    void other;
     await expect(
       watch.add({
         family: "bitcoin",

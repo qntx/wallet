@@ -368,10 +368,9 @@ describe("a TRON broadcast", () => {
     const w = world();
     const { ctl, timers } = await w.boot();
     w.setBroadcastMode({ kind: "drop" });
-    const tx = await send(ctl, SEND);
+    await send(ctl, SEND);
     ctl.lock();
     await timers.fire(POLL_MS);
     expect(w.broadcasts).toHaveLength(0);
-    void tx;
   });
 });

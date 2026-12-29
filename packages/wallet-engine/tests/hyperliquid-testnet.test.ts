@@ -330,7 +330,7 @@ describe.runIf(RUN)("hyperliquid testnet e2e", () => {
   const hl = () => apps.hyperliquid;
   const internals = (): HyperliquidProviderInternals =>
     hl() as unknown as HyperliquidProviderInternals;
-  const groupState = () => apps.controller.getState().groups[`${walletId}/0`]?.["hyperliquid"];
+  const groupState = () => apps.controller.getState().groups[`${walletId}/0`]?.hyperliquid;
 
   type Asset = { readonly coin: string; readonly asset: number; readonly szDecimals: number };
   let btc!: Asset;

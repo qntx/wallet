@@ -77,8 +77,7 @@ const world = (options: { signDelay?: number } = {}) => {
   const primary = newNode();
   let now = 1000;
 
-  const fetchImpl: typeof fetch = async (input, init) => {
-    void input;
+  const fetchImpl: typeof fetch = async (_input, init) => {
     const body = JSON.parse(typeof init?.body === "string" ? init.body : "{}") as {
       method: string;
       params?: unknown[];

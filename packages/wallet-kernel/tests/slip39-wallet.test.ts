@@ -234,7 +234,7 @@ describe("slip39 import", () => {
   if (vector === undefined) {
     throw new Error("missing the basic sharing vector");
   }
-  const [description, mnemonics, msHex] = vector;
+  const [, mnemonics, msHex] = vector;
 
   async function openImportDrafts(
     h: ReturnType<typeof createHarness>,
@@ -271,7 +271,6 @@ describe("slip39 import", () => {
         expect(strField(lastOutcome, "status")).toBe("accepted");
         expect(field(progress, "complete")).toBe(false);
       }
-      void description;
     }
     expect(strField(must(lastOutcome), "status")).toBe("accepted");
     expect(field(field(must(lastOutcome), "progress"), "complete")).toBe(true);

@@ -288,6 +288,7 @@ describe("ledger bitcoin psbt maps", () => {
     expect(code(() => psbtV2Maps(Uint8Array.of(0x70, 0x73)))).toBe("invalid-input");
     expect(code(() => psbtV2Maps(PSBT.subarray(0, -3)))).toBe("invalid-input");
   });
+
   // raw BIP-370 streams: already-v2 input is split without normalization
   const rec = (key: ReadonlyArray<number>, value: ReadonlyArray<number>): number[] => [
     key.length,
@@ -710,6 +711,7 @@ describe("ledger bitcoin yield guards", () => {
       });
     }
   });
+
   // raw BIP-370 stream builder for hostile input maps psbtV2Maps passes through on v2
   const prec = (key: ReadonlyArray<number>, value: ReadonlyArray<number>): number[] => [
     key.length,
@@ -896,7 +898,6 @@ const smokeKnownMapping = (): void => {
   expect(maxRounds(known)).toBeGreaterThan(8);
 };
 
-// oxlint-disable-next-line vitest/expect-expect -- assertions live in smokeKnownMapping
 it("registers wallet-policy and map preimages", smokeKnownMapping);
 
 const pathStr = (path: ReadonlyArray<number>): string =>

@@ -173,7 +173,8 @@ describe("host-visible state is deeply read-only", () => {
       // @ts-expect-error a custom RPC array is a ReadonlyArray — no push
       engine.networks.getState().customRpc["eip155:1"]?.push("http://x");
     };
-    void edits;
+    // oxlint-disable-next-line eslint/no-unused-expressions -- never invoked; the type errors are the assertions
+    edits;
   });
 
   // oxlint-disable-next-line vitest/expect-expect -- the assertions are @ts-expect-error type errors
@@ -186,6 +187,7 @@ describe("host-visible state is deeply read-only", () => {
       // @ts-expect-error getInitialState is readonly too
       engine.transactions.store.getInitialState().txs = {};
     };
-    void edits;
+    // oxlint-disable-next-line eslint/no-unused-expressions -- never invoked; the type errors are the assertions
+    edits;
   });
 });

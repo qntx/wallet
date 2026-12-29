@@ -113,8 +113,7 @@ describe("device factor cannot verify", () => {
   it("verifyFactor rejects device before any keystore work", async () => {
     const fake = fakeKeystore();
     const h = createHarness({ keystore: fake.keystore });
-    const { session } = await establish(h);
-    void session;
+    await establish(h);
     const image = await h.store.load();
     fake.calls.length = 0;
     const dek = Secret.take(new Uint8Array(32));

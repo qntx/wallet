@@ -983,7 +983,6 @@ describe("multi-card operations (fake card)", () => {
       expect(st["result"]).toBeDefined();
       const { cards: after } = await cardWallet(r1);
       expect(after?.every((c: CardInfo) => c.state === "ready")).toBe(true);
-      void s1;
     }
   });
 
@@ -1307,12 +1306,10 @@ describe("multi-card mutation coverage (fake card)", () => {
 
   it("an imported two-card create deletes the source entropy record with the wallet commit", async () => {
     const r = await rig();
-    const sourceId = await vaultWalletId(r);
     const result = await createSet(r, [createFakeCard(), createFakeCard()]);
     expect(result["kind"]).toBe("create");
     const { records } = await r.h.store.load();
     expect(records.some((rec) => rec.kind === "entropy")).toBe(false);
-    void sourceId;
   });
 
   it("health verifies every member — stopping at the first leaves the rest unchecked", async () => {

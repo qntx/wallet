@@ -179,17 +179,13 @@ const maskSig = (result: unknown): unknown => {
   });
 };
 
-const recorder = (
-  app: LedgerApp | "ethereum-calkey",
-  expected: Step[] | undefined,
-): { exchange: Exchange; steps: Step[] } => {
+const recorder = (app: LedgerApp | "ethereum-calkey"): { exchange: Exchange; steps: Step[] } => {
   const steps: Step[] = [];
   const ex: Exchange = async (apdu) => {
     const response = await liveExchange(app, apdu);
     steps.push({ apdu: hex(apdu), response: hex(response) });
     return response;
   };
-  void expected;
   return { exchange: ex, steps };
 };
 
@@ -311,7 +307,7 @@ export async function runCase(app: LedgerApp, caze: CaseDef): Promise<RunOutcome
   if (caze.setting !== undefined) {
     await setSetting(screen, caze.setting.label, caze.setting.enabled);
   }
-  const { exchange, steps } = recorder(device, undefined);
+  const { exchange, steps } = recorder(device);
   try {
     const result = await caze.run(exchange, screen, caze);
     return { steps, screens: screen.texts, result };

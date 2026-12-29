@@ -96,6 +96,7 @@ type World = {
   energyUsed: number;
   energyPenalty: number;
   logs: TronLog[];
+  resources: typeof RESOURCES;
   callOk: boolean;
   callMessage: string | undefined;
   broadcastBody: Record<string, unknown>;
@@ -119,6 +120,7 @@ const world = (over: Partial<World> = {}): World & { api: TronApi } => {
     energyUsed: 14_630,
     energyPenalty: 0,
     logs: [transferLog(FROM, TO, 42_000_000n)],
+    resources: RESOURCES,
     callOk: true,
     callMessage: undefined,
     broadcastBody: { result: true },
@@ -163,7 +165,7 @@ const world = (over: Partial<World> = {}): World & { api: TronApi } => {
         case "/wallet/getaccount":
           return w.accounts.get(String(b["address"])) ?? {};
         case "/wallet/getaccountresource":
-          return RESOURCES;
+          return w.resources;
         case "/wallet/triggerconstantcontract": {
           if (!w.callOk) {
             const message =
@@ -316,11 +318,7 @@ describe("tron max sends", () => {
 
   it("the fixed point is stable at a varint boundary", async () => {
     // No free bandwidth: every byte burns, so the amount's varint length feeds the fee.
-    const zeroFree = { ...RESOURCES, freeNetLimit: 0 };
-    const w = world();
-    const origPost = w.api.post;
-    void origPost;
-    void zeroFree;
+    const w = world({ resources: { ...RESOURCES, freeNetLimit: 0 } });
     const prepared = await prepareTron(ctx(w).ctx, maxParams());
     const amount = outflowOf(prepared);
     // Recompute the burn of the resolved amount: bandwidth price 1000/byte beyond free 600.

@@ -455,6 +455,7 @@ describe("apps hyperliquid enablement on the node host", () => {
     expect(display?.hyperliquidDeposit?.maxFee?.amount).toBe("306000");
     await w.destroy();
   });
+
   it("a mark before verify never leaks: trading stays not-enabled while the agent is unlisted", async () => {
     /* Resume path: the kernel agent from an interrupted enable is verified-listed at unlock but
        never enabled-marked. While the resumed flow waits in the verify window (agent unlisted on

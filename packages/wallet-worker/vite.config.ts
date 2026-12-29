@@ -31,7 +31,7 @@ const config: UserConfig = defineConfig({
       entry: { "electron/reveal": "src/electron/display-preload.ts" },
       format: "cjs",
       dts: false,
-      deps: { neverBundle: ["electron"] },
+      deps: { alwaysBundle: ["@qntx/wallet/protocol"], neverBundle: ["electron"] },
       copy: { from: "assets/reveal.html", to: "dist/electron" },
     },
   ],

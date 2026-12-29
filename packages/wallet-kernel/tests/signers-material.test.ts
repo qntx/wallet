@@ -110,8 +110,7 @@ describe("pinnedMaterial", () => {
     await expect(code(async () => material.extendedPublicKey([], net.bip32))).resolves.toBe(
       "device-required",
     );
-    const { parent, ...withoutParent } = nodeAt(SEED, BTC84_ACCOUNT);
-    void parent;
+    const { parent: _parent, ...withoutParent } = nodeAt(SEED, BTC84_ACCOUNT);
     const noParent = pinnedMaterial({
       confirmed: [],
       fingerprint: pin.fingerprint,

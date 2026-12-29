@@ -1343,13 +1343,14 @@ export const createEvmRoute = (): EvmRoute => {
   };
 
   /** What the network's fee model charges beyond `gasUsed × effectiveGasPrice`, if anything. */
-  // eslint-disable-next-line typescript/consistent-return -- the switch is exhaustive; a new fee model kind fails typecheck
+  // oxlint-disable typescript/consistent-return -- the switch is exhaustive; a new fee model kind fails typecheck
   const beyondGasFee = async (
     ctx: RouteContext,
     network: string,
     tx: EvmUnsignedTransaction,
     flags: Array<RequestCheckCode | undefined>,
   ): Promise<L1Quote | undefined> => {
+    // oxlint-enable typescript/consistent-return
     const model = ctx.options.networks.info(network).feeModel;
     switch (model?.kind) {
       case "op-stack":

@@ -227,7 +227,7 @@ const semanticCheck = (contract: TronContract, raw: TronRawData): void => {
   }
 };
 
-// oxlint-disable-next-line typescript/consistent-return -- the switch over TronContract is exhaustive; every case returns
+// oxlint-disable typescript/consistent-return -- the switch is exhaustive; a new kind fails typecheck
 const contractEffects = (
   contract: TronContract,
   network: string,
@@ -235,6 +235,7 @@ const contractEffects = (
   chainId: number,
   table: TronTokenTable,
 ): Effects => {
+  // oxlint-enable typescript/consistent-return
   switch (contract.type) {
     case "TransferContract":
       return {

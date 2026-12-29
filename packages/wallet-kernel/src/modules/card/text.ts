@@ -50,18 +50,16 @@ export function accessCodeLabel(
 }
 
 /** Secure-input label for a new access code. */
-export function newAccessCodeLabel(locale: PromptLocale, card: string | undefined): string {
-  void card;
+export function newAccessCodeLabel(locale: PromptLocale, _card: string | undefined): string {
   return PROMPT_TABLES[locale].cardText.newAccessCode;
 }
 
 /** Secure-input label for the confirmation entry of a new access code. */
 export function confirmAccessCodeLabel(
   locale: PromptLocale,
-  card: string | undefined,
+  _card: string | undefined,
   short: boolean,
 ): string {
-  void card;
   const text = PROMPT_TABLES[locale].cardText;
   return short ? text.confirmShort : text.confirmAgain;
 }

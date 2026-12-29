@@ -240,13 +240,11 @@ export function bitcoinPrepare(
     }
     const taprootInput = entry.scriptType === SPENDTAPROOT;
     const sighash = input.sighashType;
-    if (
-      !(
-        sighash === undefined ||
-        sighash === SIGHASH_ALL ||
-        (taprootInput && sighash === SIGHASH_DEFAULT)
-      )
-    ) {
+    if (!(
+      sighash === undefined ||
+      sighash === SIGHASH_ALL ||
+      (taprootInput && sighash === SIGHASH_DEFAULT)
+    )) {
       throw unsupported(`input ${i} uses a sighash the device cannot produce`);
     }
     const prevOut = prevoutOf(tx, i);
@@ -366,10 +364,9 @@ const schnorrToCompact = (signature: Uint8Array): Uint8Array => {
  */
 export async function signBitcoinTransaction(
   exchange: Exchange,
-  info: DeviceInfo,
+  _info: DeviceInfo,
   prepared: BitcoinPrepared,
 ): Promise<Uint8Array[]> {
-  void info;
   const { inputs, outputs, prevTxs, sign, taproot } = prepared;
   const signatures: Array<Uint8Array | undefined> = inputs.map(() => undefined);
   let prevTotal = 0;

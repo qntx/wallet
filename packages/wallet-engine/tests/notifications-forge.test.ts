@@ -389,10 +389,8 @@ describe("createWalletEngine notifications forge", () => {
       await engine.notifications.enable(ledgerId);
       await until(
         () =>
-          engine.notifications.getState().wallets[ledgerId]?.families["evm"] ===
-            "device-required" &&
-          engine.notifications.getState().wallets[ledgerId]?.families["solana"] ===
-            "device-required",
+          engine.notifications.getState().wallets[ledgerId]?.families.evm === "device-required" &&
+          engine.notifications.getState().wallets[ledgerId]?.families.solana === "device-required",
       );
       expect(puts).toHaveLength(0);
 
@@ -429,8 +427,8 @@ describe("createWalletEngine notifications forge", () => {
          address and the lane reports active. */
       const solPut = puts.findLast((p) => p.path === "/v1/push/solana/subscription");
       expect(solPut?.addresses).toStrictEqual([group0.address]);
-      expect(engine.notifications.getState().wallets[hwId]?.families["solana"]).toBe("active");
-      expect(engine.notifications.getState().wallets[hwId]?.families["evm"]).toBe("active");
+      expect(engine.notifications.getState().wallets[hwId]?.families.solana).toBe("active");
+      expect(engine.notifications.getState().wallets[hwId]?.families.evm).toBe("active");
     } finally {
       await wallet.vault.lock();
     }
@@ -533,7 +531,7 @@ describe("createWalletEngine notifications forge", () => {
         throw new Error("expected an evm account");
       }
       expect(puts.at(-1)?.addresses).toStrictEqual([account.address]);
-      expect(engine.notifications.getState().wallets[hwId]?.families["evm"]).toBe("active");
+      expect(engine.notifications.getState().wallets[hwId]?.families.evm).toBe("active");
     } finally {
       await wallet.vault.lock();
     }
@@ -610,8 +608,8 @@ describe("createWalletEngine notifications forge", () => {
       }
       const solPut = puts.findLast((p) => p.path === "/v1/push/solana/subscription");
       expect(solPut?.addresses).toStrictEqual([group0.address]);
-      expect(engine.notifications.getState().wallets[walletId]?.families["solana"]).toBe("active");
-      expect(engine.notifications.getState().wallets[walletId]?.families["evm"]).toBe("active");
+      expect(engine.notifications.getState().wallets[walletId]?.families.solana).toBe("active");
+      expect(engine.notifications.getState().wallets[walletId]?.families.evm).toBe("active");
     } finally {
       await rig.wallet.vault.lock();
     }

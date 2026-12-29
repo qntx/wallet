@@ -97,9 +97,7 @@ const TAMPERS: ReadonlyArray<readonly [string, (e: Record<string, unknown>) => v
     "payload",
     (e) => {
       const bytes = base64urlnopad.decode(String(e["payload"]));
-      const [b30] = bytes.slice(30); // version byte of the sealed payload blob
       bytes[0] = 0x02;
-      void b30;
       e["payload"] = base64urlnopad.encode(bytes);
     },
   ],
@@ -213,8 +211,7 @@ describe("backup.enable", () => {
   it("requires an active session", async () => {
     const h = createHarness();
     await h.settle();
-    const { session } = await createPasskeyWallet(h);
-    void session;
+    await createPasskeyWallet(h);
     expect(
       errCode(
         await h.call(
