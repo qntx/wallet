@@ -24,6 +24,8 @@ import type {
   HyperliquidProvider,
   HyperliquidProviderInternals,
 } from "../src/apps/hyperliquid/provider.ts";
+import { createAppStorage } from "../src/apps/storage.ts";
+import { createMemoryEngineStore } from "../src/store/memory.ts";
 
 const KERNEL_URL = new URL("../../wallet-worker/dist/kernel.node.js", import.meta.url);
 const MNEMONIC =
@@ -161,7 +163,6 @@ const serve = (posted: Posted[], timers: ReturnType<typeof manualTimer>, answers
   return fetch;
 };
 
-const RANDOM = (length: number): Uint8Array => new Uint8Array(length).fill(7);
 const LOGGER = { warn: () => undefined };
 
 let shared: { wallet: Wallet; walletId: string } | undefined;
@@ -208,14 +209,17 @@ const rig = async (
     signCalls += 1;
     return sign(params);
   };
+  const store = createMemoryEngineStore();
+  let seed = 7;
   const provider = createHyperliquidProvider({
+    storage: createAppStorage("hyperliquid", () => store),
     network: "Testnet",
     fetch: serve(posted, timers, answers),
     now: timers.now,
     setTimer: timers.setTimer,
     wallet,
     account: async (params: Parameters<ChainsApi["account"]>[0]) => chains(wallet).account(params),
-    random: RANDOM,
+    random: (length) => new Uint8Array(length).fill(seed++),
     logger: LOGGER,
   });
   return { provider, signCalls: () => signCalls, wallet, walletId };

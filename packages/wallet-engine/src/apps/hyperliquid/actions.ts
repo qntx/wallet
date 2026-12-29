@@ -81,7 +81,7 @@ export const deepFreeze = <T>(value: T): T => {
   return value;
 };
 
-const cloidOf = (random: (length: number) => Uint8Array): string =>
+export const cloidOf = (random: (length: number) => Uint8Array): string =>
   `0x${Array.from(random(16), (b) => b.toString(16).padStart(2, "0")).join("")}`;
 
 export const isCloid = (value: string): boolean => /^0x[0-9a-f]{32}$/.test(value);
@@ -108,6 +108,8 @@ const wireOrder = (order: {
 });
 
 export type HyperliquidActions = {
+  /** Bind the signed asset to its venue symbol from the same market metadata. */
+  readonly coin: (asset: number) => string;
   /** Coin → wire asset; refreshes meta once on a miss; `{dex}:{coin}` names are out of scope. */
   readonly resolve: (coin: string) => Promise<HyperliquidAsset>;
   readonly place: (params: HyperliquidOrderParams) => Promise<HyperliquidPlacedAction>;
@@ -325,6 +327,16 @@ export function createHyperliquidActions(options: {
 
   return {
     resolve,
+    coin: (asset) => {
+      const coin =
+        asset < 10000
+          ? meta?.universe[asset]?.name
+          : spotMeta?.universe.find((pair) => pair.index === asset - 10000)?.name;
+      if (coin === undefined) {
+        throw new HyperliquidError("unavailable", "unbound market");
+      }
+      return coin;
+    },
     place: async (params) => {
       const attached = params.takeProfit !== undefined || params.stopLoss !== undefined;
       if (params.positionTpsl === true && params.order.kind !== "trigger") {

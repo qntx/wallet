@@ -36,6 +36,8 @@ export type {
   HyperliquidOutcomeCorrection,
   HyperliquidRejectReason,
 } from "./exchange.ts";
+export { HyperliquidRecoveryKind } from "./ledger.ts";
+export type { HyperliquidRecovery } from "./ledger.ts";
 export type { HyperliquidPlaceResult, HyperliquidTrade } from "./trade.ts";
 export type { HyperliquidMarket, OrderSide, RoundDirection } from "./numbers.ts";
 export type {

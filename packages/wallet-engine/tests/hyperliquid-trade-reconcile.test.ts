@@ -13,17 +13,11 @@ import type { Wallet } from "@qntx/wallet";
 import { createNodeWallet, createSoftwarePasskey } from "@qntx/wallet-worker/node";
 import { chains } from "@qntx/wallet/chains";
 import type { ChainsApi } from "@qntx/wallet/chains";
-import type { HyperliquidL1Action } from "@qntx/wallet/protocol";
 import { sessions } from "@qntx/wallet/sessions";
 
-import { createHyperliquidAccount } from "../src/apps/hyperliquid/account.ts";
 import { createHyperliquidAgentRegistry } from "../src/apps/hyperliquid/agents.ts";
-import type { HyperliquidAgentRegistry, HyperliquidGroup } from "../src/apps/hyperliquid/agents.ts";
-import { createHyperliquidClock } from "../src/apps/hyperliquid/clock.ts";
 import { HyperliquidError } from "../src/apps/hyperliquid/errors.ts";
-import { createHyperliquidExchange } from "../src/apps/hyperliquid/exchange.ts";
 import type { HyperliquidOutcomeCorrection } from "../src/apps/hyperliquid/exchange.ts";
-import { createHyperliquidMarkets } from "../src/apps/hyperliquid/markets.ts";
 import { createHyperliquidProvider } from "../src/apps/hyperliquid/provider.ts";
 import type {
   HyperliquidProvider,
@@ -31,7 +25,9 @@ import type {
 } from "../src/apps/hyperliquid/provider.ts";
 import { createHyperliquidSocket } from "../src/apps/hyperliquid/socket.ts";
 import type { AppSocket } from "../src/apps/hyperliquid/socket.ts";
-import { createHyperliquidTransport } from "../src/apps/hyperliquid/transport.ts";
+import { createAppStorage } from "../src/apps/storage.ts";
+import type { AppStorage } from "../src/apps/types.ts";
+import { createMemoryEngineStore } from "../src/store/memory.ts";
 
 const KERNEL_URL = new URL("../../wallet-worker/dist/kernel.node.js", import.meta.url);
 const MNEMONIC =
@@ -292,6 +288,8 @@ const rig = async (
   extra: {
     readonly random?: (length: number) => Uint8Array;
     readonly sockets?: FakeSocket[];
+    readonly storage?: AppStorage;
+    readonly network?: "Mainnet" | "Testnet";
   } = {},
 ): Promise<{
   provider: Omit<HyperliquidProvider, "approveBuilder"> & HyperliquidProviderInternals;
@@ -307,9 +305,12 @@ const rig = async (
     signCalls += 1;
     return sign(params);
   };
-  const random = extra.random ?? ((length: number) => new Uint8Array(length).fill(7));
+  let seed = 7;
+  const random = extra.random ?? ((length: number) => new Uint8Array(length).fill(seed++));
+  const store = createMemoryEngineStore();
   const provider = createHyperliquidProvider({
-    network: "Testnet",
+    storage: extra.storage ?? createAppStorage("hyperliquid", () => store),
+    network: extra.network ?? "Testnet",
     fetch: serve(posted, timers, answers),
     now: timers.now,
     setTimer: timers.setTimer,
@@ -427,16 +428,496 @@ const throwOnType = (type: string, error: unknown): InfoAnswers => {
   };
 };
 
+const resting = {
+  oid: 424242,
+  coin: "BTC",
+  side: "B",
+  origSz: "0.05",
+  sz: "0.05",
+  limitPx: "58000",
+  reduceOnly: false,
+  isTrigger: false,
+  tif: "Gtc",
+  cloid: CLOID,
+};
+
 const orderFound = (status: string, order: Record<string, unknown> = {}): unknown => ({
   status: "order",
   order: {
-    order: { oid: 424242, origSz: "0.05", sz: "0.05", limitPx: "58000", ...order },
+    order: { ...resting, ...order },
     status,
     statusTimestamp: NOW,
   },
 });
 
+const venueReads =
+  (statuses: ReadonlyMap<unknown, unknown>, venue: Record<string, unknown> = {}): InfoAnswers =>
+  (body) =>
+    body["type"] === "orderStatus" ? statuses.get(body["oid"]) : venue[String(body["type"])];
+
+const writeFault =
+  (
+    commit: AppStorage["compareExchange"],
+    fault: "lost" | "conflict" | "unwritable",
+  ): AppStorage["compareExchange"] =>
+  async (group, name, expected, next) => {
+    if (expected === next) {
+      return commit(group, name, expected, next);
+    }
+    if (fault === "conflict") {
+      return false;
+    }
+    if (fault === "lost") {
+      await commit(group, name, expected, next);
+    }
+    throw new Error("storage failed");
+  };
+
+const lockOnCommit =
+  (commit: AppStorage["compareExchange"], wallet: Wallet): AppStorage["compareExchange"] =>
+  async (owner, name, before, after) => {
+    const won = await commit(owner, name, before, after);
+    if (after !== undefined && before === undefined) {
+      await wallet.vault.lock();
+    }
+    return won;
+  };
+
+const interrupted = () => {
+  let accept: () => void;
+  const accepted = new Promise<void>((resolve) => {
+    accept = resolve;
+  });
+  return {
+    accepted,
+    exchange: async () => {
+      accept();
+      return new Promise<never>(() => {});
+    },
+  };
+};
+
+function* traces(prefix = ""): Generator<string> {
+  yield prefix;
+  if (prefix.length < 4) {
+    for (const event of "psdrwl") {
+      yield* traces(prefix + event);
+    }
+  }
+  if (prefix.length === 0) {
+    let state = 649;
+    for (let run = 0; run < 32; run += 1) {
+      let events = "ps";
+      for (let i = 0; i < 20; i += 1) {
+        state = (state * 48271) % 2147483647;
+        events += "psdrwl"[state % 6];
+      }
+      yield events;
+    }
+  }
+}
+
+/** Independent venue book. A dropped response does not change the book or make a trade repeatable. */
+const exerciseTraces = async (modify: boolean) => {
+  const timers = manualTimer();
+  const posted: Posted[] = [];
+  const statuses = new Map<unknown, unknown>();
+  const open: unknown[] = [];
+  const coin = "BTC";
+  const fills = [{ coin, side: "B", oid: 51, tid: 1, sz: "0.02" }];
+  const info = venueReads(statuses, {
+    frontendOpenOrders: open,
+    historicalOrders: [],
+    userFills: fills,
+  });
+  let store = createMemoryEngineStore();
+  const storage = createAppStorage("hyperliquid", () => store);
+  let post = interrupted();
+  let seed = 7;
+  const sender = await rig(
+    posted,
+    timers,
+    { info, exchange: async () => post.exchange() },
+    { storage, random: (n) => new Uint8Array(n).fill(seed++) },
+  );
+  const { group } = await enable(sender.provider, sender.wallet, sender.walletId);
+  const reader = await rig(posted, timers, { info }, { storage });
+  let submissions = 0;
+  const child = (oid: number, price: string, orderType: string) =>
+    orderFound("open", {
+      oid,
+      side: "A",
+      reduceOnly: true,
+      isTrigger: true,
+      triggerPx: price,
+      limitPx: price,
+      orderType,
+      cloid: `0x${oid.toString().padStart(2, "0").repeat(16)}`,
+    });
+  const revision = { ...resting, oid: 51, sz: "0.03", timestamp: timers.time };
+  const expected = modify
+    ? [{ kind: "resting", oid: 51, filledSz: "0.02" }]
+    : [
+        { kind: "filled", oid: 424242, totalSz: "0.05" },
+        { kind: "resting", oid: 8 },
+        { kind: "resting", oid: 9 },
+      ];
+  const run = async (trace: string) => {
+    const collections = new Map<string, Map<string, Uint8Array>>();
+    store = createMemoryEngineStore({ collections });
+    seed = 7;
+    statuses.clear();
+    open.length = 0;
+    statuses.set(50, orderFound("open", { oid: 50, limitPx: "57000" }));
+    let prepared = false;
+    let submitted = false;
+    let late = false;
+    let switched = false;
+    let consumed = false;
+    let sending: Promise<unknown> | undefined;
+    const drop = async () => {
+      sender.provider.reset();
+      await sending;
+      sending = undefined;
+    };
+    const read = async () => {
+      const result = await reader.provider.trade.recover(
+        switched ? { ...group, groupIndex: 1 } : group,
+      );
+      const visible = submitted && !switched && !consumed;
+      const outcomes = late ? expected : expected.map(() => ({ kind: "unknown" }));
+      expect({ trace, outcomes: result.map((row) => row.outcome) }).toMatchObject({
+        trace,
+        outcomes: visible ? outcomes : [],
+      });
+      if (visible && late) {
+        consumed = true;
+      }
+    };
+    const step = async (event: string) => {
+      switch (event) {
+        case "p":
+          prepared = !switched && !submitted;
+          break;
+        case "s":
+          if (!prepared) {
+            break;
+          }
+          post = interrupted();
+          sending = modify
+            ? sender.provider.trade.modify(group, { ...ORDER, oid: 50 })
+            : sender.provider.trade.place(group, {
+                ...ORDER,
+                takeProfit: { triggerPx: "60000", price: "60000" },
+                stopLoss: { triggerPx: "54000", price: "54000" },
+              });
+          await post.accepted;
+          submissions += 1;
+          submitted = true;
+          prepared = false;
+          break;
+
+        case "d":
+          await drop();
+          break;
+        case "r":
+          await drop();
+          prepared = false;
+          reader.provider.reset();
+          await store.close();
+          store = createMemoryEngineStore({ collections });
+          await read();
+          break;
+        case "w":
+          switched = !switched;
+          prepared = false;
+          await read();
+          break;
+        case "l":
+          if (submitted) {
+            late = true;
+            statuses.set(CLOID, orderFound("filled", { sz: "0" }));
+            statuses.set(`0x${"08".repeat(16)}`, child(8, "60000", "Take Profit Market"));
+            statuses.set(`0x${"09".repeat(16)}`, child(9, "54000", "Stop Market"));
+            open.push(revision);
+            statuses.set(51, orderFound("open", revision));
+          }
+          await read();
+          break;
+        default:
+          throw new Error("unexpected model event");
+      }
+    };
+    for (const event of trace) {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- each trace is an ordered event sequence.
+      await step(event);
+    }
+    await drop();
+    switched = false;
+    await read();
+    await store.close();
+  };
+  for (const trace of traces()) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- isolate one durable backing per trace.
+    await run(trace);
+  }
+  sender.provider.close();
+  reader.provider.close();
+  return {
+    submissions,
+    posts: exchangeCount(posted),
+    signatures: sender.signCalls(),
+    timer: timers.step(),
+  };
+};
+
 describe("hyperliquid trade — unknown POST outcomes", () => {
+  it.each([false, true])(
+    "models prepare/submit/drop/restart/switch/late through depth four and 32 longer traces (modify=%s)",
+    async (modify) => {
+      const result = await exerciseTraces(modify);
+      expect(result.submissions).toBeGreaterThan(32);
+      expect(result.posts).toBe(result.submissions);
+      expect(result.timer).toBe(false);
+      expect(result.signatures).toBe(result.submissions);
+    },
+  );
+
+  it("recovers placed and modified orders without replay", async () => {
+    const posted: Posted[] = [];
+    const timers = manualTimer();
+    const collections = new Map<string, Map<string, Uint8Array>>();
+    let seed = 7;
+    const random = (n: number) => new Uint8Array(n).fill(seed++);
+    const statuses = new Map<unknown, unknown>();
+    const history: unknown[] = [];
+    const fills: unknown[] = [];
+    const venue: Record<string, unknown> = { historicalOrders: history, userFills: fills };
+    const restart = async () => {
+      const store = createMemoryEngineStore({ collections });
+      const storage = createAppStorage("hyperliquid", () => store);
+      const { accepted, exchange } = interrupted();
+      const host = await rig(
+        posted,
+        timers,
+        { info: venueReads(statuses, venue), exchange },
+        { storage, random },
+      );
+      return {
+        ...host,
+        accepted,
+        storage,
+        stop: async () => {
+          host.provider.close();
+          await store.close();
+        },
+      };
+    };
+    const first = await restart();
+    const { group } = await enable(first.provider, first.wallet, first.walletId);
+    const placing = first.provider.trade.place(group, ORDER);
+    await first.accepted;
+    expect(posted.find((p) => p.endpoint === "exchange")?.body["action"]).toMatchObject({
+      orders: [{ c: CLOID }],
+    });
+    await expect(first.storage.list(group)).resolves.toHaveLength(1);
+    await first.stop();
+    await placing;
+    const second = await restart();
+    const other = await rig(posted, timers, {}, { storage: second.storage, network: "Mainnet" });
+    await expect(other.provider.trade.recover(group)).resolves.toStrictEqual([]);
+    await expect(second.provider.trade.recover({ ...group, groupIndex: 1 })).resolves.toStrictEqual(
+      [],
+    );
+    other.provider.close();
+    const pending = await second.provider.trade.recover(group);
+    expect(pending).toMatchObject([
+      {
+        id: expect.stringMatching(/^(0x)?[a-f0-9]{32}$/u),
+        leg: 0,
+        kind: "place",
+        cloid: CLOID,
+        outcome: { kind: "unknown" },
+      },
+    ]);
+    const mismatch = async (change: Record<string, unknown>) => {
+      statuses.set(CLOID, orderFound("filled", { sz: "0", ...change }));
+      await expect(second.provider.trade.recover(group)).resolves.toStrictEqual(pending);
+    };
+    await mismatch({ side: "A" });
+    await mismatch({ coin: "ETH" });
+    await mismatch({ cloid: null });
+    await mismatch({ limitPx: "58001" });
+    await mismatch({ origSz: "0.051" });
+    await mismatch({ reduceOnly: true });
+    await mismatch({ tif: "Ioc" });
+    await mismatch({ owner: MASTER });
+    await mismatch({ isTrigger: true });
+    const concurrent = await restart();
+    await expect(concurrent.provider.trade.recover(group)).resolves.toStrictEqual(pending);
+    statuses.set(CLOID, orderFound("filled", { sz: "0" }));
+    const rivals = await Promise.all([
+      second.provider.trade.recover(group),
+      concurrent.provider.trade.recover(group),
+    ]);
+    await concurrent.stop();
+    expect(rivals.flat()).toMatchObject([
+      {
+        id: pending[0]?.id,
+        cloid: CLOID,
+        outcome: { kind: "filled", oid: 424242, totalSz: "0.05" },
+      },
+    ]);
+    await expect(second.provider.trade.recover(group)).resolves.toStrictEqual([]);
+    expect(exchangeCount(posted)).toBe(1);
+    expect(second.signCalls()).toBe(0);
+
+    await enable(second.provider, second.wallet, second.walletId);
+    const old = "0x11111111111111111111111111111111";
+    statuses.set(old, orderFound("open", { oid: 10, cloid: old }));
+    const modifying = second.provider.trade.modify(group, { ...ORDER, oid: old, size: "0.1" });
+    await second.accepted;
+    expect(posted.filter((p) => p.endpoint === "exchange")[1]?.body["action"]).toMatchObject({
+      oid: 10,
+      order: { c: old, s: "0.1" },
+    });
+    await second.stop();
+    await modifying;
+    const third = await restart();
+    statuses.set(old, orderFound("canceled", { oid: 10, cloid: old }));
+    await enable(third.provider, third.wallet, third.walletId);
+    await expect(
+      category(third.provider.trade.cancel(group, [{ coin: "BTC", oid: 10 }])),
+    ).resolves.toBe("busy");
+    const prior = await third.provider.trade.recover(group);
+    expect(prior).toMatchObject([
+      { kind: "modify", originalOid: 10, cloid: old, outcome: { kind: "unknown" } },
+    ]);
+    const revision = {
+      ...resting,
+      oid: 11,
+      cloid: old,
+      origSz: "0.10",
+      sz: "0",
+      timestamp: timers.time,
+    };
+    history.push({ order: revision, status: "filled" });
+    statuses.set(11, orderFound("filled", revision));
+    fills.push({ coin: "BTC", side: "B", oid: 10, tid: 1, sz: "0.1" });
+    await expect(third.provider.trade.recover(group)).resolves.toStrictEqual(prior);
+    const fill = { coin: "BTC", side: "B", oid: 11, tid: 2, sz: "0.07" };
+    fills.push(fill, fill, { ...fill, tid: 1, sz: "0.03" });
+    history.push({ order: { ...revision, oid: 12 }, status: "filled" });
+    await expect(third.provider.trade.recover(group)).resolves.toStrictEqual(prior);
+    history.pop();
+    await expect(third.provider.trade.recover(group)).resolves.toMatchObject([
+      {
+        id: prior[0]?.id,
+        originalOid: 10,
+        cloid: old,
+        outcome: { kind: "filled", oid: 11, totalSz: "0.1" },
+      },
+    ]);
+    expect(exchangeCount(posted)).toBe(2);
+    expect(third.signCalls()).toBe(0);
+
+    const cancelling = third.provider.trade.cancel(group, [{ coin: "BTC", oid: 33 }]);
+    await third.accepted;
+    await third.stop();
+    await cancelling;
+    const fourth = await restart();
+    fills.push({ ...fill, oid: 33, sz: "0.01" });
+    const cancel = await fourth.provider.trade.recover(group);
+    expect(cancel).toMatchObject([
+      { kind: "cancel", originalOid: 33, outcome: { kind: "unknown" } },
+    ]);
+    statuses.set(33, orderFound("filled", { oid: 33, sz: "0" }));
+    await expect(fourth.provider.trade.recover(group)).resolves.toStrictEqual(cancel);
+    statuses.set(33, orderFound("canceled", { oid: 32, sz: "0.04" }));
+    await expect(fourth.provider.trade.recover(group)).resolves.toStrictEqual(cancel);
+    statuses.set(33, orderFound("canceled", { oid: 33, sz: "0.04" }));
+    await expect(fourth.provider.trade.recover(group)).resolves.toMatchObject([
+      { originalOid: 33, outcome: { kind: "cancelled" } },
+    ]);
+    await expect(fourth.provider.trade.recover(group)).resolves.toStrictEqual([]);
+    expect(exchangeCount(posted)).toBe(3);
+    expect(fourth.signCalls()).toBe(0);
+    await fourth.stop();
+    expect(timers.step()).toBe(false);
+    const failing = await restart();
+    await enable(failing.provider, failing.wallet, failing.walletId);
+    const { storage } = failing;
+    const { compareExchange } = storage;
+    const attempt = async () => category(failing.provider.trade.place(group, ORDER));
+    Object.assign(storage, { compareExchange: writeFault(compareExchange, "conflict") });
+    await expect(attempt()).resolves.toBe("busy");
+    Object.assign(storage, { compareExchange: writeFault(compareExchange, "unwritable") });
+    await expect(attempt()).resolves.toBe("unavailable");
+    Object.assign(storage, { compareExchange: writeFault(compareExchange, "lost") });
+    await expect(attempt()).resolves.toBe("unavailable");
+    expect(failing.signCalls()).toBe(3);
+    const [name] = await storage.list(group);
+    expect(name).toBeDefined();
+    const bytes = await storage.get(group, name!);
+    expect(new TextDecoder().decode(bytes)).not.toMatch(/signature|action/iu);
+    await storage.put(group, name!, new TextEncoder().encode('{"format":1,"legs":[]}'));
+    Object.assign(storage, { compareExchange });
+    await expect(attempt()).resolves.toBe("unavailable");
+    await expect(category(failing.provider.trade.recover(group))).resolves.toBe("unavailable");
+    expect(failing.signCalls()).toBe(3);
+    expect(exchangeCount(posted)).toBe(3);
+    await failing.stop();
+  });
+
+  it("a lock after persistence spends the signature but prevents the POST", async () => {
+    const posted: Posted[] = [];
+    const timers = manualTimer();
+    const store = createMemoryEngineStore();
+    const storage = createAppStorage("hyperliquid", () => store);
+    const { provider, wallet, walletId, signCalls } = await rig(posted, timers, {}, { storage });
+    const { group } = await enable(provider, wallet, walletId);
+    Object.assign(storage, { compareExchange: lockOnCommit(storage.compareExchange, wallet) });
+    await expect(category(provider.trade.place(group, ORDER))).resolves.toBe("unlock-required");
+    await expect(category(provider.trade.recover(group))).resolves.toBe("unlock-required");
+    expect(signCalls()).toBe(1);
+    expect(exchangeCount(posted)).toBe(0);
+    await wallet.vault.unlock(VERIFY);
+    await expect(provider.trade.recover(group)).resolves.toMatchObject([
+      { cloid: CLOID, outcome: { kind: "unknown" } },
+    ]);
+    provider.close();
+  });
+
+  it("recovers a reduce-only close at the rounded IOC cap", async () => {
+    const posted: Posted[] = [];
+    const timers = manualTimer();
+    const statuses = new Map<unknown, unknown>();
+    const { provider, wallet, walletId } = await rig(posted, timers, {
+      info: venueReads(statuses, { clearinghouseState: STATE }),
+      exchange: () => {
+        throw new Error("lost");
+      },
+    });
+    const { group } = await enable(provider, wallet, walletId);
+    await drive(timers, provider.trade.close(group, { coin: "BTC", slippageBps: 100 }));
+    provider.reset();
+    statuses.set(
+      CLOID,
+      orderFound("filled", {
+        limitPx: "58537",
+        tif: "Ioc",
+        origSz: "0.5",
+        sz: "0",
+        reduceOnly: true,
+      }),
+    );
+    await expect(provider.trade.recover(group)).resolves.toMatchObject([
+      { cloid: CLOID, outcome: { kind: "filled", totalSz: "0.5" } },
+    ]);
+    expect(exchangeCount(posted)).toBe(1);
+    provider.close();
+  });
+
   it("a dropped post is never retried; the cloid reconciles to its real outcome", async () => {
     const posted: Posted[] = [];
     const timers = manualTimer();
@@ -586,12 +1067,20 @@ describe("hyperliquid trade — unknown POST outcomes", () => {
     ]);
   });
 
-  it("a lost batchModify stays unknown with its cloids and never reconciles", async () => {
+  const originals =
+    (first: string): InfoAnswers =>
+    (body) =>
+      body["type"] === "orderStatus"
+        ? orderFound("open", { cloid: body["oid"], oid: body["oid"] === first ? 41 : 42 })
+        : undefined;
+
+  it("a lost batchModify stays unknown without evidence of replacement", async () => {
     const posted: Posted[] = [];
     const timers = manualTimer();
     const first = "0x44444444444444444444444444444444";
     const second = "0x55555555555555555555555555555555";
     const { provider, wallet, walletId } = await rig(posted, timers, {
+      info: originals(first),
       exchange: () => {
         throw new Error("connection reset");
       },
@@ -612,7 +1101,11 @@ describe("hyperliquid trade — unknown POST outcomes", () => {
       { kind: "unknown", cloid: first },
       { kind: "unknown", cloid: second },
     ]);
-    expect(posted.filter(isOrderStatusPost)).toHaveLength(0);
+    expect(posted.filter(isOrderStatusPost)).toHaveLength(2);
+    await expect(provider.trade.recover(group)).resolves.toMatchObject([
+      { leg: 0, originalOid: 41, cloid: first },
+      { leg: 1, originalOid: 42, cloid: second },
+    ]);
     await pump(timers, 3);
     expect(corrections).toStrictEqual([]);
   });
@@ -623,6 +1116,7 @@ describe("hyperliquid trade — unknown POST outcomes", () => {
     const first = "0x46464646464646464646464646464646";
     const second = "0x57575757575757575757575757575757";
     const { provider, wallet, walletId } = await rig(posted, timers, {
+      info: originals(first),
       exchange: () => ({
         status: "ok",
         response: { type: "order", data: { statuses: [{ resting: { oid: 1 } }] } },
@@ -639,7 +1133,7 @@ describe("hyperliquid trade — unknown POST outcomes", () => {
       { kind: "unknown", cloid: first },
       { kind: "unknown", cloid: second },
     ]);
-    expect(posted.filter(isOrderStatusPost)).toHaveLength(0);
+    expect(posted.filter(isOrderStatusPost)).toHaveLength(2);
   });
 
   it("an unparseable batchModify entry is unknown while answered entries carry their cloids", async () => {
@@ -648,6 +1142,7 @@ describe("hyperliquid trade — unknown POST outcomes", () => {
     const first = "0x66666666666666666666666666666666";
     const second = "0x77777777777777777777777777777777";
     const { provider, wallet, walletId } = await rig(posted, timers, {
+      info: originals(first),
       exchange: () => ({
         status: "ok",
         response: {
@@ -669,7 +1164,27 @@ describe("hyperliquid trade — unknown POST outcomes", () => {
       { kind: "resting", oid: 1, cloid: first },
       { kind: "unknown", cloid: second },
     ]);
-    expect(posted.filter(isOrderStatusPost)).toHaveLength(0);
+    expect(posted.filter(isOrderStatusPost)).toHaveLength(2);
+  });
+
+  it.each([
+    { resting: { oid: 1, cloid: MASTER } },
+    { resting: { oid: 1, owner: MASTER } },
+    { filled: { oid: 1, totalSz: "0.15", avgPx: "58000" } },
+  ])("does not accept a conflicting exchange echo %j", async (entry) => {
+    const posted: Posted[] = [];
+    const timers = manualTimer();
+    const { provider, wallet, walletId } = await rig(posted, timers, {
+      exchange: () => ({ status: "ok", response: { type: "order", data: { statuses: [entry] } } }),
+      info: whenType("orderStatus", orderFound("filled", { sz: "0" })),
+    });
+    const { group } = await enable(provider, wallet, walletId);
+    const result = await provider.trade.place(group, ORDER);
+    expect(result.outcomes).toStrictEqual([
+      { kind: "filled", oid: 424242, cloid: CLOID, totalSz: "0.05" },
+    ]);
+    expect(exchangeCount(posted)).toBe(1);
+    provider.close();
   });
 
   it("an answered but malformed status list reconciles by cloid instead of rejecting", async () => {
@@ -747,6 +1262,11 @@ describe("hyperliquid trade — late reconciliation", () => {
     const calls = posted.filter(isOrderStatusPost).length;
     await pump(timers, 3);
     expect(posted.filter(isOrderStatusPost)).toHaveLength(calls);
+    orderExists = false;
+    const read = await provider.trade.recover(group);
+    expect(read).toMatchObject([{ cloid: CLOID, outcome: { kind: "filled", totalSz: "0.05" } }]);
+    await expect(provider.trade.recover(group)).resolves.toStrictEqual([]);
+    expect(posted.filter(isOrderStatusPost)).toHaveLength(calls);
   });
 
   it("the late window expires — no correction, nothing left to poll", async () => {
@@ -822,151 +1342,39 @@ describe("hyperliquid trade — late reconciliation", () => {
     expect(corrections).toStrictEqual([]);
   });
 
-  it("the pending set is capped — the oldest unknown cloid is evicted", async () => {
+  it("refuses a 65th leg without evicting the oldest unknown operation", async () => {
     const posted: Posted[] = [];
     const timers = manualTimer();
-    let orderExists = false;
-    const { wallet, walletId } = await nodeWallet();
-    const clock = createHyperliquidClock(timers.now);
-    const transport = createHyperliquidTransport({
-      network: "Testnet",
-      fetch: serve(posted, timers, {
-        exchange: async () => new Promise<never>(() => {}),
-        info: orderStatusAfter(() => orderExists, orderFound("filled", { sz: "0" })),
-      }),
-      setTimer: timers.setTimer,
-      now: timers.now,
-      clock,
+    const { provider, wallet, walletId, signCalls } = await rig(posted, timers, {
+      exchange: () => {
+        throw new Error("dropped");
+      },
     });
-    agentAddress ??= await sessions(wallet).create({
-      scheme: "hyperliquid-l1-agent",
-      limits: HL_LIMITS,
-      verify: VERIFY,
-      owner: { walletId, groupIndex: 0 },
-      scope: "Testnet",
-      name: "reconcile",
-      validUntil: NOW + DAY,
-    });
-    await sessions(wallet).open(agentAddress, VERIFY);
-    const group: HyperliquidGroup = { walletId, groupIndex: 0 };
-    const exchange = createHyperliquidExchange({
-      wallet,
-      transport,
-      clock,
-      markets: createHyperliquidMarkets({ transport }),
-      account: createHyperliquidAccount({ transport }),
-      registry: {
-        require: () => ({ address: agentAddress!, owner: MASTER, validUntil: NOW + DAY }),
-      } as unknown as HyperliquidAgentRegistry,
-      now: timers.now,
-      setTimer: timers.setTimer,
-    });
-    const corrections: HyperliquidOutcomeCorrection[] = [];
-    exchange.corrections.subscribe((correction) => corrections.push(correction));
-
-    // 64 + 1 orders across two lost POSTs — one cloid over the pending cap.
-    const cloid = (n: number): string => `0x${n.toString(16).padStart(32, "0")}`;
-    const action = (from: number, count: number): HyperliquidL1Action => ({
-      type: "order",
-      orders: Array.from({ length: count }, (_, i) => ({
-        a: 0,
-        b: true,
-        p: "58000",
-        s: "0.05",
-        r: false,
-        t: { limit: { tif: "Gtc" as const } },
-        c: cloid(from + i),
-      })),
-      grouping: "na",
-    });
-    const first = await drive(timers, exchange.order(group, action(1, 64)));
-    const second = await drive(timers, exchange.order(group, action(65, 1)));
-    expect(first.every((outcome) => outcome.kind === "unknown")).toBe(true);
-    expect(second).toStrictEqual([{ kind: "unknown", cloid: cloid(65) }]);
-
-    // Every pending cloid fills late; the evicted first one earns no correction.
-    orderExists = true;
-    await pump(timers, 3);
-    const corrected = new Set(corrections.map((correction) => correction.cloid));
-    expect(corrected.has(cloid(1))).toBe(false);
-    expect(corrected.size).toBe(64);
+    const { group } = await enable(provider, wallet, walletId);
+    const orders = Array.from({ length: 64 }, (_, i) => ({ coin: "BTC", oid: i + 1 }));
+    await provider.trade.cancel(group, orders);
+    await expect(category(provider.trade.place(group, ORDER))).resolves.toBe("busy");
+    expect(exchangeCount(posted)).toBe(1);
+    expect(signCalls()).toBe(1);
+    const pending = await provider.trade.recover(group);
+    expect(pending).toHaveLength(64);
+    expect(pending[0]).toMatchObject({ originalOid: 1, leg: 0, outcome: { kind: "unknown" } });
+    expect(pending[63]).toMatchObject({ originalOid: 64, leg: 63, id: pending[0]?.id });
+    provider.close();
   });
 
-  it("a checksummed user and a mixed-case cloid still match the pending entry", async () => {
-    const posted: Posted[] = [];
-    const timers = manualTimer();
-    const { wallet, walletId } = await nodeWallet();
-    const clock = createHyperliquidClock(timers.now);
-    const transport = createHyperliquidTransport({
-      network: "Testnet",
-      fetch: serve(posted, timers, { exchange: async () => new Promise<never>(() => {}) }),
-      setTimer: timers.setTimer,
-      now: timers.now,
-      clock,
-    });
-    agentAddress ??= await sessions(wallet).create({
-      scheme: "hyperliquid-l1-agent",
-      limits: HL_LIMITS,
-      verify: VERIFY,
-      owner: { walletId, groupIndex: 0 },
-      scope: "Testnet",
-      name: "reconcile",
-      validUntil: NOW + DAY,
-    });
-    await sessions(wallet).open(agentAddress, VERIFY);
-    const group: HyperliquidGroup = { walletId, groupIndex: 0 };
-    const exchange = createHyperliquidExchange({
-      wallet,
-      transport,
-      clock,
-      markets: createHyperliquidMarkets({ transport }),
-      account: createHyperliquidAccount({ transport }),
-      registry: {
-        require: () => ({ address: agentAddress!, owner: MASTER, validUntil: NOW + DAY }),
-      } as unknown as HyperliquidAgentRegistry,
-      now: timers.now,
-      setTimer: timers.setTimer,
-    });
-    const corrections: HyperliquidOutcomeCorrection[] = [];
-    exchange.corrections.subscribe((correction) => corrections.push(correction));
-
-    const cloid = "0xabcdef0123456789abcdef0123456789";
-    const action: HyperliquidL1Action = {
-      type: "order",
-      orders: [
-        {
-          a: 0,
-          b: true,
-          p: "58000",
-          s: "0.05",
-          r: false,
-          t: { limit: { tif: "Gtc" } },
-          c: cloid,
-        },
-      ],
-      grouping: "na",
-    };
-    const outcomes = await drive(timers, exchange.order(group, action));
-    expect(outcomes).toStrictEqual([{ kind: "unknown", cloid }]);
-
-    /* The echo spells the owner checksummed and the cloid upper-cased — the same order. */
-    const upper = `0X${cloid.slice(2).toUpperCase()}`;
-    exchange.sighted(MASTER.toUpperCase(), {
-      orders: [{ coin: "BTC", oid: 99, cloid: upper }],
-    });
-    expect(corrections).toStrictEqual([
-      { group, cloid: upper, outcome: { kind: "resting", oid: 99, cloid: upper } },
-    ]);
-  });
-
-  it("an openOrders frame carrying the pending cloid corrects to resting without a poll", async () => {
+  it("mixed case openOrders frames trigger a read, never a verdict from a stale or duplicate frame", async () => {
+    let found = false;
     const posted: Posted[] = [];
     const timers = manualTimer();
     const sockets: FakeSocket[] = [];
     const { provider, wallet, walletId } = await rig(
       posted,
       timers,
-      { exchange: async () => new Promise<never>(() => {}) },
+      {
+        exchange: async () => new Promise<never>(() => {}),
+        info: orderStatusAfter(() => found, orderFound("open", { oid: 100 })),
+      },
       { sockets },
     );
     const { group } = await enable(provider, wallet, walletId);
@@ -975,10 +1383,9 @@ describe("hyperliquid trade — late reconciliation", () => {
 
     const result = await drive(timers, provider.trade.place(group, ORDER));
     expect(result.outcomes).toStrictEqual([UNKNOWN]);
-    const calls = posted.filter(isOrderStatusPost).length;
-
     const view = provider.live?.openOrders(group);
     await tick();
+    const calls = posted.filter(isOrderStatusPost).length;
     const s = sockets[0]!;
     s.open();
     s.push({
@@ -986,15 +1393,25 @@ describe("hyperliquid trade — late reconciliation", () => {
       data: { method: "subscribe", subscription: s.frames("subscribe")[0] },
     });
     const { user } = s.frames("subscribe")[0] as { user: string };
-    s.push({
+    const frame = {
       channel: "openOrders",
-      data: { dex: "", user, orders: [{ coin: "BTC", oid: 99, cloid: CLOID }] },
-    });
+      data: {
+        dex: "",
+        user,
+        orders: [{ coin: "BTC", oid: 99, cloid: CLOID.toUpperCase() }],
+      },
+    };
+    s.push(frame);
+    await tick();
+    expect(corrections).toStrictEqual([]);
+    found = true;
+    s.push(frame);
+    s.push(frame);
+    await tick();
     expect(corrections).toStrictEqual([
-      { group, cloid: CLOID, outcome: { kind: "resting", oid: 99, cloid: CLOID } },
+      { group, cloid: CLOID, outcome: { kind: "resting", oid: 100, cloid: CLOID } },
     ]);
-    // Proven by the frame — the late poll made no orderStatus call for it.
-    expect(posted.filter(isOrderStatusPost)).toHaveLength(calls);
+    expect(posted.filter(isOrderStatusPost)).toHaveLength(calls + 2);
     await view?.close();
   });
 
@@ -1304,32 +1721,21 @@ describe("hyperliquid trade — wire actions", () => {
     return post.body["action"] as Record<string, unknown>;
   };
 
-  const wire = async (
-    run: (
-      provider: Omit<HyperliquidProvider, "approveBuilder"> & HyperliquidProviderInternals,
-      group: { walletId: string; groupIndex: number },
-    ) => Promise<unknown>,
-    answers: Parameters<typeof serve>[2] = {},
-  ): Promise<Record<string, unknown>> => {
-    const posted: Posted[] = [];
-    const timers = manualTimer();
-    const { provider, wallet, walletId } = await rig(posted, timers, answers);
-    const { group } = await enable(provider, wallet, walletId);
-    await run(provider, group);
-    return actionOf(posted);
-  };
-
   it("modify by a numeric oid reads the open order and carries its cloid lowercase", async () => {
     const posted: Posted[] = [];
     const timers = manualTimer();
     const serverCloid = "0xABCDEF0123456789ABCDEF0123456789";
     const cloid = serverCloid.toLowerCase();
     const { provider, wallet, walletId } = await rig(posted, timers, {
-      info: whenType("orderStatus", orderFound("open", { oid: 5000000003, cloid: serverCloid })),
+      exchange: () => ({ status: "ok", response: { type: "default" } }),
+      info: whenType(
+        "orderStatus",
+        orderFound("open", { oid: 5000000003, coin: "ETH", cloid: serverCloid }),
+      ),
     });
     const { group } = await enable(provider, wallet, walletId);
 
-    await provider.trade.modify(group, {
+    const result = await provider.trade.modify(group, {
       oid: 5000000003,
       coin: "ETH",
       side: "buy",
@@ -1338,6 +1744,8 @@ describe("hyperliquid trade — wire actions", () => {
       order: { kind: "limit", price: "1600" },
     });
 
+    expect(result).toStrictEqual({ kind: "ok" });
+    await expect(provider.trade.recover(group)).resolves.toStrictEqual([]);
     const lookups = posted.filter(isOrderStatusPost);
     expect(lookups).toHaveLength(1);
     expect(lookups[0]?.body).toMatchObject({
@@ -1359,11 +1767,20 @@ describe("hyperliquid trade — wire actions", () => {
     });
   });
 
-  it("modify by a cloid oid carries it without an orderStatus read", async () => {
+  it("modify by cloid binds the current numeric oid, not its canceled predecessor", async () => {
     const posted: Posted[] = [];
     const timers = manualTimer();
     const cloid = "0x11111111111111111111111111111111";
-    const { provider, wallet, walletId } = await rig(posted, timers);
+    const current = { oid: 9, coin: "ETH", cloid };
+    const { provider, wallet, walletId } = await rig(posted, timers, {
+      info: venueReads(
+        new Map<unknown, unknown>([
+          [cloid, orderFound("canceled", { ...current, oid: 8 })],
+          [9, orderFound("open", current)],
+        ]),
+        { frontendOpenOrders: [current] },
+      ),
+    });
     const { group } = await enable(provider, wallet, walletId);
 
     await provider.trade.modify(group, {
@@ -1374,33 +1791,25 @@ describe("hyperliquid trade — wire actions", () => {
       order: { kind: "limit", price: "1600" },
     });
 
-    expect(posted.filter(isOrderStatusPost)).toHaveLength(0);
+    expect(posted.filter(isOrderStatusPost)).toHaveLength(2);
     expect(actionOf(posted)).toMatchObject({
-      oid: cloid,
+      oid: 9,
       order: { c: cloid },
     });
   });
 
-  it("an open order without a cloid modifies without c", async () => {
-    const action = await wire(
-      async (provider, group) =>
-        provider.trade.modify(group, {
-          oid: 5000000003,
-          coin: "ETH",
-          side: "buy",
-          size: "0.25",
-          order: { kind: "limit", price: "1600" },
-        }),
-      { info: whenType("orderStatus", orderFound("open", { oid: 5000000003 })) },
-    );
-    expect(action).toStrictEqual({
-      type: "modify",
-      oid: 5000000003,
-      order: { a: 4, b: true, p: "1600", s: "0.25", r: false, t: { limit: { tif: "Gtc" } } },
-    });
-  });
-
   it.each([
+    [
+      "missing cloid",
+      orderFound("open", { oid: 5000000003, coin: "ETH", cloid: null }),
+      "order 5000000003 has a malformed cloid",
+    ],
+    ["wrong oid", orderFound("open", { oid: 7, coin: "ETH" }), "unbound order identity"],
+    [
+      "wrong owner",
+      orderFound("open", { oid: 5000000003, coin: "ETH", owner: MASTER }),
+      "unbound order identity",
+    ],
     ["unknownOid", { status: "unknownOid" }, "order 5000000003 is not open"],
     ["filled", orderFound("filled", { sz: "0" }), "order 5000000003 is not open"],
     ["canceled", orderFound("canceled"), "order 5000000003 is not open"],
@@ -1462,7 +1871,12 @@ describe("hyperliquid trade — wire actions", () => {
     const numericCloid = "0x22222222222222222222222222222222";
     const directCloid = "0x33333333333333333333333333333333";
     const { provider, wallet, walletId } = await rig(posted, timers, {
-      info: whenType("orderStatus", orderFound("open", { oid: 1, cloid: numericCloid })),
+      info: venueReads(
+        new Map<unknown, unknown>([
+          [directCloid, orderFound("open", { oid: 2, coin: "ETH", cloid: directCloid })],
+          [1, orderFound("open", { oid: 1, cloid: numericCloid })],
+        ]),
+      ),
       exchange: () => ({
         status: "ok",
         response: {
@@ -1495,7 +1909,7 @@ describe("hyperliquid trade — wire actions", () => {
       { kind: "resting", oid: 12, cloid: directCloid },
     ]);
     const lookups = posted.filter(isOrderStatusPost);
-    expect(lookups).toHaveLength(1);
+    expect(lookups).toHaveLength(2);
     expect(lookups[0]?.body["oid"]).toBe(1);
     expect(actionOf(posted)).toStrictEqual({
       type: "batchModify",
@@ -1513,7 +1927,7 @@ describe("hyperliquid trade — wire actions", () => {
           },
         },
         {
-          oid: directCloid,
+          oid: 2,
           order: {
             a: 4,
             b: false,

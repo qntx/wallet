@@ -1,23 +1,26 @@
-/**
- * Order outcomes that returned `unknown` are never proven "not placed" — keep them visible and
- * subscribe to `trade.corrections`: for ten minutes after the call returns the engine re-asks each
- * pending cloid via `orderStatus` (and live `openOrders`/`userFills` frames prove or re-ask them
- * too), then emits `{ group, cloid, outcome }` once a definite answer lands. Nothing is ever
- * re-sent. Compiled only; the engine README's Trading section describes the same surface.
- */
+/** After restart, read the original unlocked group. Unknown never means safe to re-place. */
 import type {
+  HyperliquidGroup,
   HyperliquidOutcomeCorrection,
+  HyperliquidRecovery,
   HyperliquidTrade,
 } from "@qntx/wallet-engine/apps/hyperliquid";
 
+export async function recoverOrders(
+  trade: HyperliquidTrade,
+  group: HyperliquidGroup,
+  update: (key: string, row: HyperliquidRecovery) => void,
+): Promise<void> {
+  for (const row of await trade.recover(group)) {
+    // Modify keeps the cloid: originalOid identifies the old order, outcome.oid the replacement.
+    update(`${row.id}/${row.leg}`, row);
+  }
+}
+
+/** Live corrections update the order view; do not add a second fill when recovery reports it. */
 export function watchOrderCorrections(
   trade: HyperliquidTrade,
   onCorrection: (correction: HyperliquidOutcomeCorrection) => void,
 ): () => void {
-  return trade.corrections.subscribe((correction) => {
-    if (correction.outcome.kind === "unknown") {
-      return; // still pending — only definite outcomes are corrections
-    }
-    onCorrection(correction);
-  });
+  return trade.corrections.subscribe(onCorrection);
 }
