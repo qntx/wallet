@@ -1,9 +1,12 @@
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
+
 import { RequestEndedError } from "../spi.ts";
 import type { AppGroup, AppRequests } from "../spi.ts";
 import { PolymarketError } from "./errors.ts";
-import { orderMessage, typedDataSignDocument } from "./orders.ts";
+import { typedDataSignDocument } from "./orders.ts";
 import type { PolymarketExchangeDomain, PolymarketOrderDraft } from "./orders.ts";
-import { accountRef, batchCalls, batchTypedData } from "./relayer.ts";
+import { accountRef, batchTypedData } from "./relayer.ts";
 import type { RelayerCall } from "./relayer.ts";
 import type { PolymarketAccount } from "./wallets.ts";
 
@@ -55,7 +58,7 @@ export const prepareOwner = async (
           : undefined;
       if (
         request.network !== NETWORK ||
-        request.signer?.toLowerCase() !== signer.toLowerCase() ||
+        request.appTypedData?.signer.toLowerCase() !== signer.toLowerCase() ||
         !("kind" in selected) ||
         selected.kind !== "hd" ||
         !("template" in selected) ||
@@ -63,7 +66,8 @@ export const prepareOwner = async (
         selected.walletId !== account.walletId ||
         selected.groupIndex !== account.groupIndex ||
         message?.kind !== "typed-data" ||
-        message.domain.chainId !== 137
+        message.domain.chainId !== 137 ||
+        request.appTypedData.sourceSha256 !== bytesToHex(sha256(utf8ToBytes(typedData)))
       ) {
         throw new PolymarketError(
           "invalid-input",
@@ -71,16 +75,15 @@ export const prepareOwner = async (
         );
       }
       const content = message.polymarket;
-      // Compare every field of the frozen draft hashed by polymarketOrderId, including salt and
-      // timestamp, which the order summary omits. The recognizer binds maker and signer to the envelope.
+      // The source check covers every field hashed by polymarketOrderId, even the salt and
+      // timestamp absent from the summary. Recognition binds maker and signer to the envelope.
       if (
         action.kind === "order" &&
         content?.kind === "order" &&
         content.wallet === "deposit-wallet" &&
         content.maker.toLowerCase() === wallet.toLowerCase() &&
         content.exchange.address.toLowerCase() === action.domain.verifyingContract.toLowerCase() &&
-        content.exchange.version === action.domain.version &&
-        JSON.stringify(message.data["contents"]) === JSON.stringify(orderMessage(action.draft))
+        content.exchange.version === action.domain.version
       ) {
         return;
       }
@@ -99,8 +102,7 @@ export const prepareOwner = async (
         content.wallet.toLowerCase() === wallet.toLowerCase() &&
         content.nonce === action.nonce.toString() &&
         content.deadline === action.deadline &&
-        content.calls.length === action.calls.length &&
-        JSON.stringify(message.data["calls"]) === JSON.stringify(batchCalls(action.calls))
+        content.calls.length === action.calls.length
       ) {
         return;
       }

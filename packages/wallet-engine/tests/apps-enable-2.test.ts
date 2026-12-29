@@ -25,7 +25,6 @@ import { createApps } from "../src/apps/index.ts";
 import type { AppContext, AppDefinition, AppId, AppProvider } from "../src/apps/types.ts";
 import type { NetworkController } from "../src/networks/controller.ts";
 import type {
-  AppOrigin,
   PendingRequest,
   RequestController,
   RequestInput,
@@ -180,8 +179,8 @@ const awaitStep = async (w: World, step: string): Promise<void> => {
 const nextRequest = async (w: World): Promise<string> =>
   new Promise((resolve) => {
     const prepare = w.requests.prepare.bind(w.requests);
-    w.requests.prepare = async (input) => {
-      const pending = await prepare(input);
+    w.requests.prepare = async (...args) => {
+      const pending = await prepare(...args);
       resolve(pending.id);
       return pending;
     };
@@ -830,8 +829,8 @@ describe("declined builder", () => {
   const countBuilderAsks = (w: World): (() => number) => {
     let asks = 0;
     const prepare = w.requests.prepare.bind(w.requests);
-    w.requests.prepare = async (input) => {
-      const pending = await prepare(input);
+    w.requests.prepare = async (...args) => {
+      const pending = await prepare(...args);
       if (hlKind(w, pending.id) === "approve-builder-fee") {
         asks++;
       }
@@ -972,7 +971,8 @@ describe("app-sourced request origins", () => {
   it("createApps stamps each definition's own id — the registered id, never a forged one", async () => {
     const prepared: RequestOrigin[] = [];
     const requests: Pick<RequestController, "prepare" | "outcome" | "reject"> = {
-      prepare: async (input: RequestInput, app?: AppOrigin): Promise<PendingRequest> => {
+      prepare: async (input, app, check): Promise<PendingRequest> => {
+        expect(check).toBeUndefined();
         await Promise.resolve();
         void input;
         /* Every call in this test carries an origin — `app!` fails the expect if one is lost. */
@@ -1045,12 +1045,13 @@ describe("app-sourced request origins", () => {
       { kind: "app", id: "polymarket" },
     ]);
 
-    /* The stamped prepare takes one argument — a forged origin is ignored outright. */
-    const forge: (request: RequestInput, origin?: unknown) => Promise<PendingRequest> =
-      polymarket!.requests.prepare;
-    await forge(input, { kind: "app", id: "hyperliquid" });
-    await forge(input, { kind: "internal" });
-    await forge(input, { kind: "browser", origin: "https://dapp.example" });
+    /* The second argument is a check, never an origin, even from untyped callers. */
+    const forge = async (origin: unknown): Promise<void> => {
+      await Reflect.apply(polymarket!.requests.prepare, undefined, [input, origin]);
+    };
+    await forge({ kind: "app", id: "hyperliquid" });
+    await forge({ kind: "internal" });
+    await forge({ kind: "browser", origin: "https://dapp.example" });
     expect(prepared).toStrictEqual([
       { kind: "app", id: "hyperliquid" },
       { kind: "app", id: "polymarket" },

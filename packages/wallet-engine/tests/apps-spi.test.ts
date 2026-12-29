@@ -177,7 +177,7 @@ const replace =
     };
   };
 
-const otherGroup: Substitution = (input) => {
+const otherGroup = (input: RequestInput, nestedOnly = false) => {
   if (
     input.method !== "evm-sign" ||
     input.request.kind !== "evm.typed-data" ||
@@ -186,7 +186,11 @@ const otherGroup: Substitution = (input) => {
     throw new Error("expected an HD typed request");
   }
   const account = { ...input.account, groupIndex: 1 };
-  return { ...input, account, request: { ...input.request, account } };
+  return {
+    ...input,
+    account: nestedOnly ? input.account : account,
+    request: { ...input.request, account },
+  };
 };
 
 const observe = (w: World) => {
@@ -203,9 +207,30 @@ const observe = (w: World) => {
   };
   return {
     sign,
-    substitute: (next: Substitution, review?: (id: string) => void) => {
-      change = next;
-      onReview = review;
+    refuse: async (start: () => Promise<unknown>, changes: Substitution[]) => {
+      const before = w.requests.getState();
+      // A leaked approval must fail immediately, not strand an enable flow waiting on the host.
+      onReview = (id) => w.requests.reject(id);
+      for (const next of changes) {
+        change = next;
+        // oxlint-disable-next-line eslint/no-await-in-loop -- isolate each substitution.
+        await expect(start()).rejects.toMatchObject({ category: "invalid-input" });
+      }
+      expect(w.requests.getState()).toBe(before);
+      change = (input) => input;
+      onReview = undefined;
+    },
+    reviewAndReject: async (start: () => Promise<void>) => {
+      const messages: Array<ReturnType<typeof reviewed>> = [];
+      onReview = (id) => {
+        messages.push(reviewed(w, id));
+        w.requests.reject(id);
+      };
+      await expect(start()).rejects.toMatchObject({ category: "approval-rejected" });
+      onReview = undefined;
+      const [message] = messages;
+      expect.assert(message);
+      return message;
     },
     alter: () => {
       if (current.method !== "evm-sign" || current.request.kind !== "evm.typed-data") {
@@ -260,7 +285,7 @@ const runTrace = async (w: World, gate: ReturnType<typeof observe>, trace: Step[
   let live = false;
   let changed = false;
   const step = async (event: Step) => {
-    if (event === "prepare" && !live) {
+    if (event === "prepare") {
       pending = await w.provider.transfer.toSpot(w.group, "1");
       changed = false;
       live = true;
@@ -314,6 +339,15 @@ it("only signs a live unchanged review once across lock, reopen and group switch
     },
   });
   const gate = observe(w);
+  // Exhaust the controller state space with a counting signer. The venue controls below use
+  // real kernel signatures; neither path substitutes the decoder.
+  const account = await w.signers.apis.account({
+    ...w.group,
+    template: "evm.bip44",
+    network: "eip155:421614",
+  });
+  vi.spyOn(w.signers.apis, "account").mockResolvedValue(account);
+  gate.sign.mockResolvedValue({ kind: "evm.typed-data", signature: new Uint8Array(65) });
   let signed = 0;
   for (const trace of traces()) {
     // oxlint-disable-next-line eslint/no-await-in-loop -- traces share one kernel.
@@ -323,6 +357,108 @@ it("only signs a live unchanged review once across lock, reopen and group switch
   }
   await w.destroy();
 }, 60_000);
+
+it("drops a changed or invalidated approval before a signature escapes", async () => {
+  const w = await world(2, { timers: manualTimer(NOW) });
+  const sign = w.signers.apis.sign.bind(w.signers.apis);
+  const gate = observe(w);
+  const transfer = async () => w.provider.transfer.toSpot(w.group, "1");
+  const pending = await transfer();
+  const signing = w.approve(pending.requestId);
+  w.requests.invalidateAll();
+  await expect(signing).rejects.toMatchObject({ stage: "invalidated", signed: false });
+  await expect(pending.outcome).rejects.toMatchObject({ category: "approval-rejected" });
+  expect(gate.sign).not.toHaveBeenCalled();
+
+  const expiring = await transfer();
+  const expiringRequest = w.requests.getState().requests[expiring.requestId];
+  expect.assert(expiringRequest);
+  w.timers.time = expiringRequest.expiresAt;
+  await expect(w.approve(expiring.requestId)).rejects.toThrow(/expired/);
+  await expect(expiring.outcome).rejects.toMatchObject({ category: "approval-rejected" });
+  expect(gate.sign).not.toHaveBeenCalled();
+
+  const inFlight = await transfer();
+  gate.sign.mockImplementationOnce(async (args) => {
+    const result = await sign(args);
+    gate.alter();
+    return result;
+  });
+  await expect(w.approve(inFlight.requestId)).rejects.toMatchObject({ code: "invalid-input" });
+  await expect(inFlight.outcome).rejects.toMatchObject({ category: "approval-rejected" });
+
+  vi.spyOn(w.requests, "outcome").mockResolvedValueOnce({
+    kind: "evm.personal-message",
+    signature: new Uint8Array(65),
+  });
+  const wrongResult = await transfer();
+  await expect(wrongResult.outcome).rejects.toMatchObject({ category: "unavailable" });
+  w.requests.reject(wrongResult.requestId);
+  expect(w.posted.filter((row) => row.endpoint === "exchange")).toHaveLength(0);
+  w.requests.lock();
+  await expect(transfer()).rejects.toMatchObject({ category: "unlock-required" });
+  await w.wallet.vault.lock();
+  await until(() => w.apps.getState().locked);
+  await expect(transfer()).rejects.toMatchObject({ category: "unlock-required" });
+  await w.destroy();
+});
+
+it("checks only app requests, before any publication, timer or settlement", async () => {
+  const timers = manualTimer(NOW);
+  const setTimer = vi.fn(timers.setTimer);
+  const w = await world(0, { timers, requestOptions: () => ({ setTimer }) });
+  const account = { ...w.group, kind: "hd", template: "evm.bip44" } as const;
+  const network = "eip155:421614";
+  const vector = hlVectors.userSigned.find((v) => v.name === "withdraw3 testnet");
+  expect.assert(vector);
+  const input: RequestInput = {
+    method: "evm-sign",
+    account,
+    network,
+    request: {
+      kind: "evm.typed-data",
+      account,
+      network,
+      typedData: JSON.stringify(vector.typedData),
+    },
+  };
+  const check = vi.fn((request: PendingRequest) => {
+    throw new Error(`declined ${request.method}`);
+  });
+  await expect(w.requests.prepare(input, undefined, check)).rejects.toThrow(/only an app/);
+  expect(check).not.toHaveBeenCalled();
+  const release = vi.fn();
+  const build = w.transactions.prepareDapp.bind(w.transactions);
+  vi.spyOn(w.transactions, "prepareDapp").mockImplementationOnce(async (...args) => ({
+    ...(await build(...args)),
+    release,
+  }));
+  const app = { kind: "app", id: "example" } as const;
+  await expect(w.requests.prepare(input, app, check)).rejects.toThrow("declined evm-sign");
+  const rejected = check.mock.calls[0]?.[0];
+  expect.assert(rejected);
+  expect(rejected.origin).toStrictEqual(app);
+  expect(release).toHaveBeenCalledTimes(1);
+  await expect(w.requests.outcome(rejected.id)).rejects.toThrow(/unknown request/);
+  await expect(
+    w.requests.prepare(input, app, () => w.requests.invalidateAll()),
+  ).rejects.toMatchObject({ stage: "invalidated" });
+  expect(setTimer).not.toHaveBeenCalled();
+  expect(w.requests.getState().requests).toStrictEqual({});
+
+  // A host can switch groups synchronously on the very first notification.
+  const outcomes: Array<ReturnType<typeof w.requests.outcome>> = [];
+  const stop = w.requests.store.subscribe(({ requests }) => {
+    stop();
+    const [request] = Object.values(requests);
+    expect.assert(request);
+    outcomes.push(w.requests.outcome(request.id));
+    w.requests.invalidateAll();
+  });
+  await w.requests.prepare(input, app, () => undefined);
+  await expect(outcomes[0]).rejects.toMatchObject({ stage: "invalidated", signed: false });
+  await w.destroy();
+});
 
 const owner = mnemonicToAccount(MNEMONIC).address;
 const deposit = derivePolymarketWallets(owner).beacon;
@@ -417,11 +553,11 @@ describe.each([false, true])("protected requests (blind signing: %s)", (blind) =
     const otherExchange = alternate?.typedData.domain.verifyingContract;
     expect.assert(contract);
     expect.assert(otherExchange);
-    const before = w.requests.getState();
-    const changes = [
+    await gate.refuse(place, [
       replace(new RegExp(contract, "i"), otherExchange),
       replace(new RegExp(contract, "i"), OTHER),
       replace("Polymarket CTF Exchange", "Other"),
+      replace('"domain":{', `"domain":{"salt":"0x${"00".repeat(32)}",`),
       replace('"version":"2"', '"version":"3"'),
       replace("DepositWallet", "Other"),
       wrongVersion,
@@ -432,14 +568,7 @@ describe.each([false, true])("protected requests (blind signing: %s)", (blind) =
       replace('"signatureType":3', '"signatureType":2'),
       replace(/"salt":"\d+"/, '"salt":"1"'),
       replace('"makerAmount":"10000000"', '"makerAmount":"20000000"'),
-    ];
-    for (const change of changes) {
-      gate.substitute(change);
-      // oxlint-disable-next-line eslint/no-await-in-loop -- isolate each substituted document.
-      await expect(place()).rejects.toMatchObject({ category: "invalid-input" });
-    }
-    expect(w.requests.getState()).toBe(before);
-    gate.substitute((input) => input);
+    ]);
     const stale = await place();
     const message = reviewed(w, stale.requestId);
     expect(message.domain).toStrictEqual(expected?.typedData.domain);
@@ -473,44 +602,22 @@ describe.each([false, true])("protected requests (blind signing: %s)", (blind) =
     const { w, pm, posts, seedCredentials, gate } = await pmWorld(blind);
     await w.apps.acknowledgeTerms(w.group, "polymarket");
     const enable = async () => w.apps.enable(w.group, "polymarket");
-    const reviewAndReject = async () => {
-      const messages: Array<ReturnType<typeof reviewed>> = [];
-      gate.substitute(
-        (input) => input,
-        (id) => {
-          messages.push(reviewed(w, id));
-          w.requests.reject(id);
-        },
-      );
-      await expect(enable()).rejects.toMatchObject({ category: "approval-rejected" });
-      const [message] = messages;
-      expect.assert(message);
-      return message;
-    };
-    const refuse = async (changes: Substitution[]) => {
-      const before = w.requests.getState();
-      for (const change of changes) {
-        gate.substitute(change, (id) => w.requests.reject(id));
-        // oxlint-disable-next-line eslint/no-await-in-loop -- the enable flow is exclusive.
-        await expect(enable()).rejects.toMatchObject({ category: "invalid-input" });
-      }
-      expect(w.requests.getState()).toBe(before);
-    };
-    const auth = await reviewAndReject();
+    const auth = await gate.reviewAndReject(enable);
     const authVector = pmVectors.cases.find((v) => v.name === "ClobAuth (Amoy)");
     expect.assert(authVector);
     expect(auth.domain).toStrictEqual({ ...authVector.typedData.domain, chainId: 137 });
     expect(auth.polymarket).toMatchObject({ kind: "auth", address: owner });
-    await refuse([
+    await gate.refuse(enable, [
       replace(/"address":"0x[\da-f]+"/i, `"address":"${OTHER}"`),
       replace("ClobAuthDomain", "Other"),
+      replace('"domain":{', `"domain":{"verifyingContract":"${OTHER}",`),
       wrongVersion,
       amoy,
       otherGroup,
       replace('"nonce":0', '"nonce":1'),
     ]);
     await seedCredentials();
-    const batch = await reviewAndReject();
+    const batch = await gate.reviewAndReject(enable);
     const batchVector = pmVectors.cases.find((v) => v.name.startsWith("batch: pUSD"));
     expect.assert(batchVector);
     expect(batch.domain).toStrictEqual({
@@ -523,7 +630,7 @@ describe.each([false, true])("protected requests (blind signing: %s)", (blind) =
       calls: expect.any(Array),
     });
     expect(batch.data["calls"]).toHaveLength(8);
-    await refuse([
+    await gate.refuse(enable, [
       wrongWallet,
       otherGroup,
       replace("DepositWallet", "Other"),
@@ -534,10 +641,7 @@ describe.each([false, true])("protected requests (blind signing: %s)", (blind) =
       replace(/"calls":\[(\{[^}]+\})/, '"calls":[$1,$1'),
       replace('"nonce":0', '"nonce":1'),
     ]);
-    gate.substitute(wrongWallet);
-    await expect(pm.fund.withdraw(w.group, { amount: 1n })).rejects.toMatchObject({
-      category: "invalid-input",
-    });
+    await gate.refuse(async () => pm.fund.withdraw(w.group, { amount: 1n }), [wrongWallet]);
     const located = await pm.account.locate(w.group);
     expect(Reflect.set(located, "wallet", OTHER)).toBe(false);
     w.poly.code = () => {
@@ -569,9 +673,12 @@ describe.each([false, true])("protected requests (blind signing: %s)", (blind) =
     await expect(w.approve(pending.requestId)).rejects.toMatchObject({ code: "invalid-input" });
     await expect(pending.outcome).rejects.toMatchObject({ category: "approval-rejected" });
     await expect(w.approve(pending.requestId)).rejects.toThrow(/not awaiting approval/);
-    const before = w.requests.getState();
-    const changes = [
+    await expect(
+      w.provider.transfer.withdraw(w.group, { destination: OTHER, amount: "1e5" }),
+    ).rejects.toMatchObject({ category: "invalid-input" });
+    await gate.refuse(withdraw, [
       replace("HyperliquidSignTransaction", "AnotherVenue"),
+      replace('"domain":{', `"domain":{"salt":"0x${"00".repeat(32)}",`),
       replace('"version":"1"', '"version":"2"'),
       replace("421614", "42161"),
       replace("421614", "42161", "eip155:42161"),
@@ -581,16 +688,10 @@ describe.each([false, true])("protected requests (blind signing: %s)", (blind) =
       replace("Testnet", "Mainnet"),
       replace('"25"', '"26"'),
       otherGroup,
-    ];
-    for (const change of changes) {
-      gate.substitute(change);
-      // oxlint-disable-next-line eslint/no-await-in-loop -- one substitution per preparation.
-      await expect(withdraw()).rejects.toMatchObject({ category: "invalid-input" });
-    }
-    expect(w.requests.getState()).toBe(before);
+      (input) => otherGroup(input, true),
+    ]);
     expect(gate.sign).not.toHaveBeenCalled();
     expect(w.posted.filter((row) => row.endpoint === "exchange")).toHaveLength(0);
-    gate.substitute((input) => input);
     // The worker validates the new agent's expiry against its own wall clock.
     w.timers.time = Date.now();
     await w.apps.acknowledgeTerms(w.group, "hyperliquid");

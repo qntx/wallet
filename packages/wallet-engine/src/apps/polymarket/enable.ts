@@ -409,7 +409,7 @@ export function createPolymarketEnable(
       ),
     groups: options.credentials.groups,
     reconcile: async (group, flow) => guard(flow, async () => reconcileFlow(group, flow)),
-    enable: async (group, flow) => guard(flow, async () => enableFlow({ ...group }, flow)),
+    enable: async (group, flow) => guard(flow, async () => enableFlow(group, flow)),
     renew: async () => {
       await Promise.resolve();
       throw new PolymarketError(

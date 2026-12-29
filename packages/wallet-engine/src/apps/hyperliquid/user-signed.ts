@@ -13,7 +13,10 @@ import {
   UsdSendTypes,
   Withdraw3Types,
 } from "@nktkas/hyperliquid/api/exchange";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 
+import { WalletError } from "@qntx/wallet";
 import type { HyperliquidNetwork } from "@qntx/wallet/protocol";
 
 import { RequestEndedError } from "../spi.ts";
@@ -177,7 +180,12 @@ export function createHyperliquidUserSigned(
   ): Promise<HyperliquidPendingAction> => {
     const account = accountRef(group);
     await assertClock();
-    const owner = await options.ownerOf(account);
+    const owner = await options.ownerOf(account).catch((error: unknown) => {
+      if (error instanceof WalletError && error.code === "locked") {
+        throw new HyperliquidError("unlock-required", "unlock the vault before signing", error);
+      }
+      throw error;
+    });
     const nonce = options.clock.nextNonce(owner);
     const message = {
       hyperliquidChain: network,
@@ -215,7 +223,7 @@ export function createHyperliquidUserSigned(
             : undefined;
         if (
           request.network !== chain.caip ||
-          request.signer?.toLowerCase() !== owner ||
+          request.appTypedData?.signer.toLowerCase() !== owner ||
           !("kind" in selected) ||
           selected.kind !== "hd" ||
           !("template" in selected) ||
@@ -226,7 +234,7 @@ export function createHyperliquidUserSigned(
           decoded.hyperliquid?.kind !== ACTION[doc.type] ||
           decoded.hyperliquid.chain !== network ||
           decoded.domain.chainId !== chain.id ||
-          JSON.stringify(decoded.data) !== JSON.stringify(message)
+          request.appTypedData.sourceSha256 !== bytesToHex(sha256(utf8ToBytes(typedData)))
         ) {
           throw new HyperliquidError(
             "invalid-input",

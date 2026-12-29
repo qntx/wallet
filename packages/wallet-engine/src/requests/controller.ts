@@ -1,4 +1,5 @@
-import { bytesToHex } from "@noble/hashes/utils.js";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 import { base58 } from "@scure/base";
 import { Transaction } from "@scure/btc-signer";
 
@@ -551,8 +552,11 @@ export type { RequestStage } from "./stage.ts";
 export type PendingRequest = {
   readonly id: string;
   readonly origin: RequestOrigin;
-  /** The derived signing address for an app's EVM typed-data review. */
-  readonly signer?: string;
+  /**
+   * A checked app's derived signer and SHA-256 of the exact UTF-8 JSON source (hex, not the EIP-712
+   * digest).
+   */
+  readonly appTypedData?: { readonly signer: string; readonly sourceSha256: string };
   readonly method: RequestMethod;
   readonly account:
     | AccountRef
@@ -818,7 +822,7 @@ const snapshotTyped = (source: EvmSignInput, request: TypedRequest) => {
     ...source,
     account,
     network,
-    request: { kind: "evm.typed-data", account, network, typedData },
+    request: Object.freeze({ kind: "evm.typed-data", account, network, typedData }),
   };
   const assertUnchanged = (): void => {
     const live = source.request;
@@ -834,7 +838,7 @@ const snapshotTyped = (source: EvmSignInput, request: TypedRequest) => {
       throw new WalletError("invalid-input", "the app signing request changed");
     }
   };
-  return { input, assertUnchanged };
+  return { input, typedData, assertUnchanged };
 };
 
 type Entry = {
@@ -1207,7 +1211,14 @@ export class RequestController extends Controller<RequestControllerState> {
       request = {
         id,
         origin: origin ?? app ?? { kind: "internal" },
-        ...(built.signer === undefined ? {} : { signer: built.signer }),
+        ...(snapshot === undefined || built.signer === undefined
+          ? {}
+          : {
+              appTypedData: {
+                signer: built.signer,
+                sourceSha256: bytesToHex(sha256(utf8ToBytes(snapshot.typedData))),
+              },
+            }),
         method: input.method,
         account: built.account,
         network: built.network,
@@ -1259,8 +1270,8 @@ export class RequestController extends Controller<RequestControllerState> {
       input,
       ...(app === undefined ? {} : { app }),
     });
-    this.put(request);
     this.openSettler(id);
+    this.put(request);
     return request;
   }
 
