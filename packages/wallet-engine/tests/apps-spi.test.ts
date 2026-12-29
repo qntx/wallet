@@ -8,14 +8,17 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { mnemonicToAccount } from "viem/accounts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import hlVectors from "../../../vectors/chains/hyperliquid.json" with { type: "json" };
+import pmVectors from "../../../vectors/chains/polymarket.json" with { type: "json" };
 import * as apps from "../src/apps/index.ts";
+import { derivePolymarketWallets } from "../src/apps/polymarket/wallets.ts";
 import * as spi from "../src/apps/spi.ts";
 import * as main from "../src/index.ts";
 import type { PendingRequest, RequestInput } from "../src/requests/controller.ts";
-import { HL_ENABLE, manualTimer, until, world } from "./apps-helpers.ts";
+import { HL_ENABLE, MNEMONIC, manualTimer, pmChainCode, until, world } from "./apps-helpers.ts";
 import type { World } from "./apps-helpers.ts";
 
 const PKG = fileURLToPath(new URL("..", import.meta.url));
@@ -191,14 +194,18 @@ const observe = (w: World) => {
   const sign = vi.spyOn(w.signers.apis, "sign");
   let current: RequestInput;
   let change: Substitution = (input) => input;
+  let onReview: ((id: string) => void) | undefined;
   w.requests.prepare = async (input, ...rest) => {
     current = change(input);
-    return prepare(current, ...rest);
+    const pending = await prepare(current, ...rest);
+    onReview?.(pending.id);
+    return pending;
   };
   return {
     sign,
-    substitute: (next: Substitution) => {
+    substitute: (next: Substitution, review?: (id: string) => void) => {
       change = next;
+      onReview = review;
     },
     alter: () => {
       if (current.method !== "evm-sign" || current.request.kind !== "evm.typed-data") {
@@ -317,7 +324,146 @@ it("only signs a live unchanged review once across lock, reopen and group switch
   await w.destroy();
 }, 60_000);
 
+const owner = mnemonicToAccount(MNEMONIC).address;
+const deposit = derivePolymarketWallets(owner).beacon;
+const deployed = (address: string) => address.toLowerCase() === deposit.toLowerCase();
+const pmWorld = async (blind: boolean) => {
+  const posts: string[] = [];
+  const w = await world(0, {
+    hyperliquid: false,
+    timers: manualTimer(NOW),
+    requestOptions: () => ({ blindSigning: () => blind }),
+    polyCode: pmChainCode(deployed, owner),
+    polymarket: {
+      builder: { sign: async () => Promise.reject(new Error("unexpected submission")) },
+    },
+    fetch: async (input, init) => {
+      await Promise.resolve();
+      const url = new URL(input instanceof Request ? input.url : input);
+      if (init?.method === "POST") {
+        posts.push(url.pathname);
+      }
+      switch (url.pathname) {
+        case "/v1/eligibility":
+          return Response.json({ country: "US", region: null, apps: { polymarket: "available" } });
+        case "/time":
+          return Response.json(NOW / 1000);
+        case "/deployed":
+          return Response.json({ deployed: deployed(url.searchParams.get("address") ?? "") });
+        case "/v2/approvals":
+          return Response.json({
+            data: {
+              address: deposit,
+              chain_id: 137,
+              checked_at: "2026-11-21T00:00:00Z",
+              contracts: [],
+            },
+          });
+        default:
+          throw new Error("unexpected Polymarket request");
+      }
+    },
+  });
+  w.poly.call = (_to, data) => (data.startsWith("0x70a08231") ? `0x${"f".repeat(64)}` : undefined);
+  const seedCredentials = async () =>
+    w.credentials.put(w.group, {
+      owner,
+      apiKey: "00000000-0000-0000-0000-000000000000",
+      secret: btoa("0".repeat(32)),
+      passphrase: "fixture",
+    });
+  const { pm } = w;
+  expect.assert(pm);
+  return { w, pm, posts, seedCredentials, gate: observe(w) };
+};
+
+const amoy = replace(/"chainId":137/g, '"chainId":80002', "eip155:80002");
+const wrongVersion = replace('"version":"1"', '"version":"2"');
+const wrongWallet = replace(new RegExp(deposit, "gi"), OTHER);
+
 describe.each([false, true])("protected requests (blind signing: %s)", (blind) => {
+  it("binds authentication and batches to their selected wallet", async () => {
+    const { w, pm, posts, seedCredentials, gate } = await pmWorld(blind);
+    await w.apps.acknowledgeTerms(w.group, "polymarket");
+    const enable = async () => w.apps.enable(w.group, "polymarket");
+    const reviewAndReject = async () => {
+      const messages: Array<ReturnType<typeof reviewed>> = [];
+      gate.substitute(
+        (input) => input,
+        (id) => {
+          messages.push(reviewed(w, id));
+          w.requests.reject(id);
+        },
+      );
+      await expect(enable()).rejects.toMatchObject({ category: "approval-rejected" });
+      const [message] = messages;
+      expect.assert(message);
+      return message;
+    };
+    const refuse = async (changes: Substitution[]) => {
+      const before = w.requests.getState();
+      for (const change of changes) {
+        gate.substitute(change, (id) => w.requests.reject(id));
+        // oxlint-disable-next-line eslint/no-await-in-loop -- the enable flow is exclusive.
+        await expect(enable()).rejects.toMatchObject({ category: "invalid-input" });
+      }
+      expect(w.requests.getState()).toBe(before);
+    };
+    const auth = await reviewAndReject();
+    const authVector = pmVectors.cases.find((v) => v.name === "ClobAuth (Amoy)");
+    expect.assert(authVector);
+    expect(auth.domain).toStrictEqual({ ...authVector.typedData.domain, chainId: 137 });
+    expect(auth.polymarket).toMatchObject({ kind: "auth", address: owner });
+    await refuse([
+      replace(/"address":"0x[\da-f]+"/i, `"address":"${OTHER}"`),
+      replace("ClobAuthDomain", "Other"),
+      wrongVersion,
+      amoy,
+      otherGroup,
+      replace('"nonce":0', '"nonce":1'),
+    ]);
+    await seedCredentials();
+    const batch = await reviewAndReject();
+    const batchVector = pmVectors.cases.find((v) => v.name.startsWith("batch: pUSD"));
+    expect.assert(batchVector);
+    expect(batch.domain).toStrictEqual({
+      ...batchVector.typedData.domain,
+      verifyingContract: deposit,
+    });
+    expect(batch.polymarket).toMatchObject({
+      kind: "batch",
+      wallet: deposit,
+      calls: expect.any(Array),
+    });
+    expect(batch.data["calls"]).toHaveLength(8);
+    await refuse([
+      wrongWallet,
+      otherGroup,
+      replace("DepositWallet", "Other"),
+      wrongVersion,
+      amoy,
+      replace(/"data":"0x[\da-f]+"/i, '"data":"0xdeadbeef"'),
+      replace(/095ea7b3[\da-f]{64}/i, `095ea7b3${"0".repeat(24)}${OTHER.slice(2)}`),
+      replace(/"calls":\[(\{[^}]+\})/, '"calls":[$1,$1'),
+      replace('"nonce":0', '"nonce":1'),
+    ]);
+    gate.substitute(wrongWallet);
+    await expect(pm.fund.withdraw(w.group, { amount: 1n })).rejects.toMatchObject({
+      category: "invalid-input",
+    });
+    const located = await pm.account.locate(w.group);
+    expect(Reflect.set(located, "wallet", OTHER)).toBe(false);
+    w.poly.code = () => {
+      throw new Error("offline");
+    };
+    await expect(
+      pm.fund.withdraw({ ...w.group, groupIndex: 1 }, { amount: 1n }),
+    ).rejects.toMatchObject({ category: "unavailable" });
+    expect(gate.sign).not.toHaveBeenCalled();
+    expect(posts).toStrictEqual([]);
+    await w.destroy();
+  });
+
   it("refuses unlisted trading domains regardless of blind signing", async () => {
     const w = await world(0, {
       timers: manualTimer(NOW),

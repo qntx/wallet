@@ -332,7 +332,7 @@ export function createPolymarketPositions(options: {
   };
 
   return {
-    redeem: async (group, params) => run(group, "redeem", params),
-    merge: async (group, params) => run(group, "merge", params),
+    redeem: async (group, params) => run({ ...group }, "redeem", { ...params }),
+    merge: async (group, params) => run({ ...group }, "merge", { ...params }),
   };
 }

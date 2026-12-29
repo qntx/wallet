@@ -246,6 +246,11 @@ export function createPolymarketRelayer(options: {
   };
 }
 
+export const batchCalls = (
+  calls: ReadonlyArray<RelayerCall>,
+): ReadonlyArray<{ target: string; value: number; data: string }> =>
+  calls.map(({ target, value, data }) => ({ target, value: Number(value), data }));
+
 /**
  * The `DepositWallet` `Batch` typed-data document the owner signs — the exact shape the kernel's
  * `polymarket` recognizer describes (vectors/chains/polymarket.json Batch cases; docs
@@ -288,10 +293,6 @@ export const batchTypedData = (input: {
       wallet: input.wallet,
       nonce: Number(input.nonce),
       deadline: input.deadline,
-      calls: input.calls.map((call) => ({
-        target: call.target,
-        value: Number(call.value),
-        data: call.data,
-      })),
+      calls: batchCalls(input.calls),
     },
   });

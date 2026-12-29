@@ -111,7 +111,15 @@ export const corroboratedRpc = async (
   params: ReadonlyArray<unknown>,
   mismatch: "unavailable" | "deployment-mismatch",
 ): Promise<`0x${string}`> => {
-  const primary = await rpcString(networks.client(NETWORK), method, params);
+  let primary;
+  try {
+    primary = await rpcString(networks.client(NETWORK), method, params);
+  } catch (error) {
+    if (error instanceof PolymarketError) {
+      throw error;
+    }
+    throw new PolymarketError("unavailable", "the Polygon endpoint could not answer a chain read");
+  }
   const independent = networks.independentClient(NETWORK);
   if (independent.kind === "available") {
     const secondary = await rpcString(independent.client, method, params).catch(
