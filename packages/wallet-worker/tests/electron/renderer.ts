@@ -511,8 +511,7 @@ async function caseTransportViolation(): Promise<void> {
 
 async function auxRefusal(role: string): Promise<void> {
   try {
-    const wallet = await createElectronWallet(OPTIONS);
-    void wallet;
+    await createElectronWallet(OPTIONS);
     caseResult(role, false, "createElectronWallet resolved instead of rejecting");
   } catch (error) {
     const pass = error instanceof WalletError && error.code === "unavailable";

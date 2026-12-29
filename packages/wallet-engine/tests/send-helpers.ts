@@ -368,6 +368,11 @@ export const fakeSignedEvm = (
   const r: Hex = `0x${"11".repeat(32)}`;
   const sigS: Hex = `0x${"22".repeat(32)}`;
   const signature = { r, s: sigS, yParity: 0 };
+  const legacySignature: { r: Hex; s: Hex; v: bigint } = {
+    r,
+    s: sigS,
+    v: BigInt(tx.chainId) * 2n + 35n,
+  };
   const raw =
     tx.type === "eip1559"
       ? serializeTransaction(
@@ -381,7 +386,7 @@ export const fakeSignedEvm = (
         )
       : serializeTransaction(
           { ...common, type: "legacy", gasPrice: BigInt("gasPrice" in tx ? tx.gasPrice : "0x0") },
-          { r, s: sigS, v: BigInt(tx.chainId) * 2n + 35n },
+          legacySignature,
         );
   return { kind: "evm.transaction", signedTransaction: hexToBytes(raw) };
 };

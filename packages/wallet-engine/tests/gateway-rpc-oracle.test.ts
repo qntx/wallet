@@ -17,7 +17,7 @@ function capture() {
   const fetchFn: typeof globalThis.fetch = async (_input, init) => {
     const body: unknown = JSON.parse(typeof init?.body === "string" ? init.body : "{}");
     bodies.push(body);
-    const id = typeof body === "object" && body !== null && "id" in body ? body["id"] : 1;
+    const id = typeof body === "object" && body !== null && "id" in body ? body.id : 1;
     await Promise.resolve();
     return Response.json({ jsonrpc: "2.0", id, result: null });
   };

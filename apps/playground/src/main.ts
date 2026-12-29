@@ -320,7 +320,7 @@ const startWc = async (projectId: string): Promise<WalletConnect> => {
     wallet: await walletP,
     engine: await engineP,
     now: () => Date.now(),
-    logger: { warn: (m: string, e?: unknown) => void [m, e] },
+    logger: { warn: () => undefined },
   });
   wcStarted = true;
   wc.store.subscribe(() => renderWcProposals(wc));
@@ -487,7 +487,7 @@ try {
       random,
       now: () => Date.now(),
       showCallsStatus: () => undefined,
-      logger: { warn: (m: string, e?: unknown) => void [m, e] },
+      logger: { warn: () => undefined },
       publicStore: await openIndexedDbPublicStore({ name: "playground-public" }),
       openStore: async () =>
         openIndexedDbEngineStore({

@@ -310,7 +310,7 @@ describe("push engine end to end", () => {
     await controller.setToken("apns", DEVICE_TOKEN);
     await controller.enable("w1");
     await flush();
-    expect(controller.getState().wallets["w1"]?.families["evm"]).toBe("active");
+    expect(controller.getState().wallets["w1"]?.families.evm).toBe("active");
 
     // Incoming activity → receipt success → the APNs body opens through the controller.
     const body = webhook(HASH_IN);

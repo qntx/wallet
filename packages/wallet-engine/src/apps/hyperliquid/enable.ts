@@ -382,7 +382,7 @@ export function createHyperliquidEnable(options: HyperliquidEnableOptions): {
       agent = agents.find((a) => a.address.toLowerCase() === address.toLowerCase());
     }
     if (agent === undefined) {
-      return fail(flow, "unavailable", "the kernel created no agent");
+      fail(flow, "unavailable", "the kernel created no agent");
     }
     flow.write({
       agent: {

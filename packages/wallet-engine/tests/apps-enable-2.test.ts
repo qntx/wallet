@@ -435,7 +435,6 @@ describe("builder approval flow", () => {
     const w = await world(33, { builder: BUILDER });
     await w.apps.acknowledgeTerms(w.group, "hyperliquid");
     // Pre-create the kernel agent and mark it listed on HL with maxBuilderFee >= f.
-    const owner = await ownerOf(w);
     const address = await sessions(w.wallet).create({
       scheme: "hyperliquid-l1-agent",
       limits: HL_LIMITS,
@@ -456,7 +455,6 @@ describe("builder approval flow", () => {
     await until(() => w.state()?.status === "enabled", 1000);
     expect(w.state()?.builder).toBe("approved");
     expect(Object.keys(w.requests.getState().requests).length).toBe(pendingBefore);
-    void owner;
     await w.destroy();
   });
 
@@ -972,9 +970,8 @@ describe("app-sourced request origins", () => {
   it("createApps stamps each definition's own id — the registered id, never a forged one", async () => {
     const prepared: RequestOrigin[] = [];
     const requests: Pick<RequestController, "prepare" | "outcome" | "reject"> = {
-      prepare: async (input: RequestInput, app?: AppOrigin): Promise<PendingRequest> => {
+      prepare: async (_input: RequestInput, app?: AppOrigin): Promise<PendingRequest> => {
         await Promise.resolve();
-        void input;
         /* Every call in this test carries an origin — `app!` fails the expect if one is lost. */
         prepared.push(app!);
         return {} as PendingRequest;

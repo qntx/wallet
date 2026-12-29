@@ -17,33 +17,33 @@
     },
     {
       "name": "@noble/ciphers",
-      "version": "2.4.0",
-      "integrity": "sha512-AnjFn0Jv92laAkvMrghlFZq4qQCIN/4DxFV/eooqtC2YTjB7kBeLMS2T9KJX4Dn+ZVXLOwK0lSgqDtx9gvxtiw=="
+      "version": "2.5.0",
+      "integrity": "sha512-8GB6VZwFrAex77/Mu3UBHhoTKxod8lc0yXxoGyhhyp9uXDLBVE4LoIQCJyOcQInmU7s7GcT0jqa3Vm7aTu7Xww=="
     },
     {
       "name": "@noble/curves",
-      "version": "2.4.0",
-      "integrity": "sha512-P4/62zrgfH33CneE3Dn4WhJVA22YUU0eR51wKIan4NVRvwsA0YnPTwWGpNbpuacSujmSFLvyzpyuR30+fbq2Ew=="
+      "version": "2.5.2",
+      "integrity": "sha512-3bU/EFdhd0MOqZOtnbY3LleUMT4ZFoGJxSWo8vZkmDnsxcQ3iUPHJ0F9PV6nQHo3RAaAG9VGy/OJYQUCk93meQ=="
     },
     {
       "name": "@noble/hashes",
-      "version": "2.4.0",
-      "integrity": "sha512-X5XaVWZIBCT7HHZGm5I7ZQXDwLG+bGXuSrMQAW+7Zvl87h1kmc1ZB1VSRJcpUfoUrGQp4Fkoxm5kZ+Ms+aW+eA=="
+      "version": "2.5.1",
+      "integrity": "sha512-mhnBGOEFngMqupzVZ3fN0kiDrb5SMM9mXnG3FE4FlUSR+wRlaUr1P5GGvTc7aaiZfW5ZtDwPMILuy7IyNpIE4g=="
     },
     {
       "name": "@qntx/nostr",
-      "version": "0.19.2",
-      "integrity": "sha512-47HF44/OUSRLF/vwAr4h3rC6S5Bx9yIr+RLlpjV1CUuZlmbl4RsZHfl1Wl4ltpmN6KHDhflRDgAGh+BsYSO4Tw=="
+      "version": "0.19.3",
+      "integrity": "sha512-fBqgUcHtaLPv1n9aVDSoISmICVy/sq0ysFUfehLxj4hdmF2ytTFplDk9CY3yJ7Ldw5D277f7eh9KQS/VrLzWjg=="
     },
     {
       "name": "@qntx/nostr-native",
-      "version": "0.19.2",
-      "integrity": "sha512-eSJMeFcFLraIYbi4Qlxyl+6qNOV9q7OtSgp1rz68awb02kRgWDVaGs6BimmgXsClDRQ2IGa0YkLMtk3JZCOdHw=="
+      "version": "0.19.3",
+      "integrity": "sha512-yxfHzkQXjK9ctTT0GGx8zQuU+ZMnFqvEqogI/lxR62PJIRlLMmsuHYOB2V1lM1UoTq3hVKUL0G2c74HXkvczSA=="
     },
     {
       "name": "@qntx/siwx",
-      "version": "0.8.0",
-      "integrity": "sha512-4bY178vUNhRpCFxnMz58Yd71aMyua+m9K2W/13aWNMsawyYlYALyp0bDAga0uxkqj1IWaAdDH5Sc9yH91DB53w=="
+      "version": "0.8.1",
+      "integrity": "sha512-hmGoeA9p7iXsU37OPrqvbDrrZNTNwhiY6XwwaF72a9bkY/rmvZM9y40B8azWB8hYJIKcy2/a4mIhrXESUbpEbA=="
     },
     {
       "name": "@qntx/spark",
@@ -62,61 +62,61 @@
     },
     {
       "name": "@scure/base",
-      "version": "2.4.0",
-      "integrity": "sha512-thZ1TuJwFwBblOhgsjDKvvGirBxNp+wSvY/DR6tJBJOTDhdAAcHJ8Vbr2eFnqaxeca4+t0i9KBf+uHYGWwZORg=="
+      "version": "2.5.1",
+      "integrity": "sha512-pi38Cjk4fPUzffos11L3gf7w5WQMcY1PUG96T7FNb7OOdUxpvJaKg/SCSU/O8xaDqoJdcfDj1w3bz75wYW6fqQ=="
     },
     {
       "name": "@scure/bip32",
-      "version": "2.4.0",
-      "integrity": "sha512-i3DS0CptAocyvqE4n3SUkpzeQK4vJMFwWLofTwRiiKo2aWojBOfyMCgfKw9HVpO6fSY5AK86sHS/Uzn8kK9Few=="
+      "version": "2.5.0",
+      "integrity": "sha512-ZdQ3fO9XtSEu1iyJLMAmR3r0Io7UYqIXrOod+SJnlYqtTaWNXqcuVOFanSIGXQ5C6a8ZjkunHWu8be5X7eAElg=="
     },
     {
       "name": "@scure/bip39",
-      "version": "2.4.0",
-      "integrity": "sha512-82dxFbZUYboyOf0AXiydsQrFQ5Q4h9mX+O2UkE91ROYmsc0BKMGZLwDmy96Jpa2+vrtoxomjUhy1RPIgH/r2nA=="
+      "version": "2.5.0",
+      "integrity": "sha512-xkr8ksnPEvrofXL/xO/hPejbGKQgWY7+trEyCOdV7ZcY+mZFbTHCgZEcEaRg73gU8UXXl1NxAlNRKwalsksLnA=="
     },
     {
       "name": "@scure/btc-signer",
-      "version": "2.4.1",
-      "integrity": "sha512-ch6h66o9nPhEoe/KciMMUJeH2MBPB8UAJI1if35Fxl6885lKTsc9YoCRqTW0/RjI0Vv9GSg1tmKtHHODyAw81g=="
+      "version": "2.5.0",
+      "integrity": "sha512-NEc6GSeHjGEQUfU+pwBEcbujGdbYtnXr1+cJOJ4WL7PnRcYI3M9mkaRtYSlCRCdOVEj5oNIUQyxG0/XVcvc8LQ=="
     },
     {
       "name": "micro-key-producer",
-      "version": "0.10.2",
-      "integrity": "sha512-ApVEYeOhHwC4fsf54Jdt3Cf21eYfib/9GANrZCjlMCl1Sa71cXncS4J6wQ3IlbchBCvulOjQa2UoWf6/aE9XgA=="
+      "version": "0.11.0",
+      "integrity": "sha512-mu1C8eeMv2xQH+3/dt77mnkihmt/075KqeTz83vPkKBehubCw4y70B2rhAxvbhiu/D4KsijfX8KzrNKxU5JwGQ=="
     }
   ],
   "bundled": {
     "@blockchaincommons/dcbor": "1.0.0-beta.5",
     "@bufbuild/protobuf": "2.16.0",
-    "@noble/ciphers": "2.4.0",
-    "@noble/curves": "2.4.0",
-    "@noble/hashes": "2.4.0",
-    "@qntx/nostr": "0.19.2",
-    "@qntx/siwx": "0.8.0",
+    "@noble/ciphers": "2.5.0",
+    "@noble/curves": "2.5.2",
+    "@noble/hashes": "2.5.1",
+    "@qntx/nostr": "0.19.3",
+    "@qntx/siwx": "0.8.1",
     "@qntx/spark": "0.5.2",
     "@qntx/ur": "4.2.0",
-    "@scure/base": "2.4.0",
-    "@scure/bip32": "2.4.0",
-    "@scure/bip39": "2.4.0",
-    "@scure/btc-signer": "2.4.1",
-    "@solana/addresses": "8.6.0",
-    "@solana/codecs-core": "8.6.0",
-    "@solana/codecs-data-structures": "8.6.0",
-    "@solana/codecs-numbers": "8.6.0",
-    "@solana/codecs-strings": "8.6.0",
-    "@solana/errors": "8.6.0",
-    "@solana/transaction-messages": "8.6.0",
-    "@solana/transactions": "8.6.0",
-    "cborg": "7.0.0",
-    "micro-key-producer": "0.10.2",
-    "micro-packed": "0.11.1",
-    "ox": "1.9.1"
+    "@scure/base": "2.5.1",
+    "@scure/bip32": "2.5.0",
+    "@scure/bip39": "2.5.0",
+    "@scure/btc-signer": "2.5.0",
+    "@solana/addresses": "8.7.0",
+    "@solana/codecs-core": "8.7.0",
+    "@solana/codecs-data-structures": "8.7.0",
+    "@solana/codecs-numbers": "8.7.0",
+    "@solana/codecs-strings": "8.7.0",
+    "@solana/errors": "8.7.0",
+    "@solana/transaction-messages": "8.7.0",
+    "@solana/transactions": "8.7.0",
+    "cborg": "7.0.1",
+    "micro-key-producer": "0.11.0",
+    "micro-packed": "0.12.0",
+    "ox": "1.10.7"
   },
   "bundles": [
     {
       "file": "kernel-entry.js",
-      "sha256": "6bdd33d0eb84dbc3c779acaa7b8a6f1937edbf1d93c9052a94e5aab1a90b0f36"
+      "sha256": "621038e3e3586afd9566c229c9bf8a74be467fcb2aad95958ba907f236ea9401"
     }
   ]
 }

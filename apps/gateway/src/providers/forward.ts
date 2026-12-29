@@ -500,13 +500,11 @@ export function createForwarder(
             // The caller chose an answer too large to relay; the next provider would send the same.
             throw new GatewayHttpError(400, "invalid-request");
           }
-          if (
-            !(
-              counted(failure) ||
-              failure instanceof ProviderFailure ||
-              failure instanceof BrokenCircuitError
-            )
-          ) {
+          if (!(
+            counted(failure) ||
+            failure instanceof ProviderFailure ||
+            failure instanceof BrokenCircuitError
+          )) {
             throw failure;
           }
           if (options.broadcast === true && !refused(failure)) {

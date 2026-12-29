@@ -1,3 +1,4 @@
+// oxlint-disable eslint/no-unused-expressions -- compile-time migration examples reference API shapes without executing them
 import type { AccountRef, PaymentParse, TransferRequest, WalletEngine } from "@qntx/wallet-engine";
 
 /**
@@ -35,5 +36,5 @@ export const prefill = async (
     account,
     network,
   });
-  void [send, asset.decimals, asset.listed, findings, label, message];
+  [send, asset.decimals, asset.listed, findings, label, message];
 };

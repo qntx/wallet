@@ -95,7 +95,6 @@ async function rig(opts: { inspects?: Rig["inspects"] } = {}): Promise<Rig> {
     kernelUrl: KERNEL_URL,
   });
   const inspects = opts.inspects ?? {};
-  const closed: string[] = [];
   const spark = new SparkController({
     l1: () => ({
       get: async () => Promise.reject(new Error("no l1")),
@@ -122,9 +121,7 @@ async function rig(opts: { inspects?: Rig["inspects"] } = {}): Promise<Rig> {
               nextOffset: undefined,
             }),
         },
-        close: () => {
-          closed.push(k);
-        },
+        close: () => undefined,
       } as unknown as SparkClient;
     },
   });
@@ -134,7 +131,6 @@ async function rig(opts: { inspects?: Rig["inspects"] } = {}): Promise<Rig> {
     setAccountsCalls.push(refs);
     orig(refs);
   };
-  void closed;
   const accounts = new AccountTreeController({
     setTimer: () => () => undefined,
     wallet,

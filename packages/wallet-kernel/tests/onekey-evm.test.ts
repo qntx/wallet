@@ -829,8 +829,7 @@ describe("hostile message and typed-data responses", () => {
   it("the typed-data exchange is bounded at 4096 rounds", async () => {
     // A device that keeps asking for the same member forever.
     const round = reply(EthereumTypedDataValueRequestOneKey, { memberPath: [0, 0] });
-    const exchange: Exchange = async (data) => {
-      void data;
+    const exchange: Exchange = async () => {
       return Promise.resolve(round);
     };
     const error = await thrown(async () => signTypedData(exchange, INFO, EVM_PATH, mailJson));
@@ -961,8 +960,7 @@ describe("EthereumTxRequestOneKey fuzz", () => {
   it("arbitrary payloads yield a value or a OneKeyError, never another failure", async () => {
     await fc.assert(
       fc.asyncProperty(fc.uint8Array({ minLength: 0, maxLength: 256 }), async (payload) => {
-        const exchange: Exchange = async (data) => {
-          void data;
+        const exchange: Exchange = async () => {
           return Promise.resolve(encodeMessage(EthereumTxRequestOneKey.typeId, payload));
         };
         let outcome: unknown;

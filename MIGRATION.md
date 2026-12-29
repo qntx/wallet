@@ -3031,6 +3031,7 @@ changes:
 [`tests/migration/signer-confirmation.ts`](tests/migration/signer-confirmation.ts):
 
 ```ts
+// oxlint-disable eslint/no-unused-expressions -- compile-time migration examples reference API shapes without executing them
 import type { VerifyFactor } from "@qntx/wallet";
 import type {
   HistoryControllerOptions,
@@ -3068,8 +3069,8 @@ export function accountState(account: ChainAccount): {
 
 /** Pairing and key-adding account fetches need a verification the host collects first. */
 export function startPair(api: HardwareApi, verify: VerifyFactor): void {
-  void api;
-  void verify;
+  api;
+  verify;
   // api.start({ kind: "pair", device }, { io, verify }) — verify is required.
 }
 
@@ -3113,7 +3114,7 @@ export async function signUnconfirmed(
 
 /** A host-wired history account: the xpub variant reports the sealed mark and confirmation. */
 export const historyAccount: HistoryControllerOptions["chains"]["account"] = async (params) => {
-  void params;
+  params;
   await Promise.resolve();
   return { xpub: "xpub…", changeMark: 0, confirmed: false };
 };
@@ -3674,6 +3675,7 @@ For a host upgrading from 0.15.0 to 0.16.0:
 [`tests/migration/spark-module.ts`](tests/migration/spark-module.ts):
 
 ```ts
+// oxlint-disable eslint/no-unused-expressions -- compile-time migration examples reference API shapes without executing them
 import { createWalletEngine } from "@qntx/wallet-engine";
 import type { SparkModule } from "@qntx/wallet-engine";
 import {
@@ -3700,7 +3702,7 @@ export const moduleFor = (depositMaxFee: number): SparkModule =>
   });
 
 // The controller class, its store and the exit-chain codecs moved with the module.
-void [SparkController, sparkStore, encodeExitChain, decodeExitChain];
+[SparkController, sparkStore, encodeExitChain, decodeExitChain];
 
 /** An engine without Spark: lightning answers refuse, nothing Spark is ever contacted. */
 export const engineWithoutSpark = (
@@ -3728,6 +3730,7 @@ For a host upgrading from 0.15.0 to 0.16.0:
 [`tests/migration/payment-uris.ts`](tests/migration/payment-uris.ts):
 
 ```ts
+// oxlint-disable eslint/no-unused-expressions -- compile-time migration examples reference API shapes without executing them
 import type { AccountRef, PaymentParse, TransferRequest, WalletEngine } from "@qntx/wallet-engine";
 
 /**
@@ -3765,7 +3768,7 @@ export const prefill = async (
     account,
     network,
   });
-  void [send, asset.decimals, asset.listed, findings, label, message];
+  [send, asset.decimals, asset.listed, findings, label, message];
 };
 ```
 
@@ -3976,6 +3979,7 @@ For a host upgrading from 0.15.0 to 0.16.0:
 [`tests/migration/send-max-custom-fee.ts`](tests/migration/send-max-custom-fee.ts):
 
 ```ts
+// oxlint-disable eslint/no-unused-expressions -- compile-time migration examples reference API shapes without executing them
 import type { VerifyFactor } from "@qntx/wallet";
 import type {
   PendingRequest,
@@ -3998,7 +4002,7 @@ export const inputAmountBefore = (params: PrepareParams): void => {
   // @ts-expect-error -- `amount` is `bigint | "max"`; narrow it before arithmetic
   const total: bigint = params.amount + 1n;
   // oxlint-enable typescript/no-unsafe-assignment
-  void total;
+  total;
 };
 
 /** The exact upper bound a `"max"` input resolves against, or `undefined` for a fixed amount. */
@@ -5024,6 +5028,7 @@ For a host upgrading from 0.17.0 to 0.18.0:
 [`tests/migration/frame-codec.ts`](tests/migration/frame-codec.ts):
 
 ```ts
+// oxlint-disable eslint/no-unused-expressions -- compile-time migration examples reference API shapes without executing them
 import * as native from "@qntx/wallet-native";
 import { CborError, decodeFrame, encodeFrame, FRAME_MAX_BYTES } from "@qntx/wallet/host";
 import type { CborErrorCode } from "@qntx/wallet/host";
@@ -5032,7 +5037,7 @@ import type { CborErrorCode } from "@qntx/wallet/host";
 export function framesRoundTrip(value: Parameters<typeof encodeFrame>[0]): void {
   // oxlint-disable import/namespace -- demonstrates the removed 0.17.0 export
   // @ts-expect-error -- 0.17.0 exported the codec from @qntx/wallet-native
-  void native.encodeFrame;
+  native.encodeFrame;
   // oxlint-enable import/namespace
   const frame = encodeFrame(value);
   if (frame.byteLength > FRAME_MAX_BYTES) {

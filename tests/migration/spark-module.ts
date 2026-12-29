@@ -1,3 +1,4 @@
+// oxlint-disable eslint/no-unused-expressions -- compile-time migration examples reference API shapes without executing them
 import { createWalletEngine } from "@qntx/wallet-engine";
 import type { SparkModule } from "@qntx/wallet-engine";
 import {
@@ -24,7 +25,7 @@ export const moduleFor = (depositMaxFee: number): SparkModule =>
   });
 
 // The controller class, its store and the exit-chain codecs moved with the module.
-void [SparkController, sparkStore, encodeExitChain, decodeExitChain];
+[SparkController, sparkStore, encodeExitChain, decodeExitChain];
 
 /** An engine without Spark: lightning answers refuse, nothing Spark is ever contacted. */
 export const engineWithoutSpark = (

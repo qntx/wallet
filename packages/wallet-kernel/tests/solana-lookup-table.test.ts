@@ -84,8 +84,7 @@ const openDescriptions = (calls: ReadonlyArray<KeystoreCall>): string[] =>
     call.op === "open" && call.prompt !== undefined ? [call.prompt.description] : [],
   );
 
-const setup = async (h: Harness, fake: ReturnType<typeof fakeKeystore>) => {
-  void fake;
+const setup = async (h: Harness) => {
   await h.settle();
   const imported = ok(
     await h.call("wallet.importMnemonic", { mnemonic: utf8ToBytes(MNEMONIC), factor: DEVICE }),
@@ -116,7 +115,7 @@ describe("a Solana named account resolved through a caller-supplied lookup table
   it("is refused before any keystore call while blind signing is off", async () => {
     const fake = fakeKeystore();
     const h = createHarness({ keystore: fake.keystore });
-    const { session, request } = await setup(h, fake);
+    const { session, request } = await setup(h);
     const callsBefore = fake.calls.length;
     expect(
       errCode(await h.call("chain.sign", { request: request(ALICE), verify: HARDWARE }, session)),
@@ -130,7 +129,7 @@ describe("a Solana named account resolved through a caller-supplied lookup table
   it("prompts the lookup-table warning and never names a table-resolved recipient", async () => {
     const fake = fakeKeystore();
     const h = createHarness({ keystore: fake.keystore });
-    const { session, request } = await setup(h, fake);
+    const { session, request } = await setup(h);
     ok(await h.call("vault.setBlindSigning", { enabled: true, verify: HARDWARE }, session));
 
     const sign = async (recipient: string) => {
