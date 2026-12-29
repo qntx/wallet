@@ -199,6 +199,7 @@ export function install(info: ProviderInfo, providers: ReadonlyArray<BridgeProvi
         listener(payload);
       } catch {
         // A listener that throws must not break the others.
+        continue;
       }
     }
   };

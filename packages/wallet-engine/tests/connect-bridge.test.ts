@@ -217,11 +217,14 @@ const methods = {
   tron: "tron_requestAccounts",
 };
 
-function discovery(providers: ReadonlyArray<BridgeProvider>) {
+function installPage(providers: ReadonlyArray<BridgeProvider>) {
   const window = new EventTarget();
   const announcements: string[] = [];
   const posts: string[] = [];
-  const page = {
+  const page: Record<string, unknown> & {
+    __qntxReceive?: (json: string) => void;
+    tron?: { on: (name: string, listener: (data: unknown) => void) => void };
+  } = {
     window,
     Event,
     CustomEvent,
@@ -235,6 +238,11 @@ function discovery(providers: ReadonlyArray<BridgeProvider>) {
     window.addEventListener(`${protocol}:announceProvider`, () => announcements.push(protocol));
   }
   runInNewContext(injectedScript(INFO, providers), page);
+  return { page, window, posts, announcements };
+}
+
+function discovery(providers: ReadonlyArray<BridgeProvider>) {
+  const { page, window, posts, announcements } = installPage(providers);
   const chains: string[] = [];
   window.dispatchEvent(
     new CustomEvent("wallet-standard:app-ready", {
@@ -871,6 +879,36 @@ describe("createBrowserBridge", () => {
 });
 
 describe("injectedScript", () => {
+  it("delivers TRON events after a failed initial read and a throwing page listener", async () => {
+    const { page, posts } = installPage(["tron"]);
+    const initial = parseRequest(posts[0] ?? "");
+    expect(initial?.method).toBe("tron_getProviderState");
+    const doc = initial?.doc;
+    page.__qntxReceive?.(
+      JSON.stringify({
+        qntx: 1,
+        doc,
+        id: initial?.id,
+        error: { code: 4900, message: "disconnected" },
+      }),
+    );
+    await tick();
+    const seen: unknown[] = [];
+    page.tron?.on("chainChanged", () => {
+      throw new Error("page listener");
+    });
+    page.tron?.on("chainChanged", (event) => seen.push(event));
+    page.__qntxReceive?.(
+      JSON.stringify({
+        qntx: 1,
+        doc,
+        event: "tron",
+        data: { address: false, chainId: "0x1", genesis: "" },
+      }),
+    );
+    expect(structuredClone(seen)).toStrictEqual([{ chainId: "0x1" }]);
+  });
+
   it("appends only validated public fields and providers, without a host uuid", () => {
     const info = { ...INFO, uuid: DOC_A, toJSON: () => ({ name: "other" }) };
     const providers = Object.assign([...BRIDGE_PROVIDERS], { toJSON: () => [] });
