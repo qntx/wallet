@@ -102,7 +102,10 @@ const PINNED_REF = /@[0-9a-f]{40}$/;
 const MIN_RELEASE_AGE = 604800;
 const REUSABLE = /^[^/\s]+\/[^/\s]+\/\.github\/workflows\/[^/\s]+\.ya?ml@/;
 /** Reusable workflows that install no Bun — allow-listed out of the toolchain gate. */
-const NO_BUN_REUSABLE = new Set(["qntx/workflows/.github/workflows/release.yml"]);
+const NO_BUN_REUSABLE = new Set([
+  "qntx/workflows/.github/workflows/ops-dependabot.yml",
+  "qntx/workflows/.github/workflows/release.yml",
+]);
 const NEEDS_TOOLCHAIN = `\${{ needs.toolchain.outputs.bun-version }}`;
 const STEPS_BUN = `\${{ steps.bun.outputs.bun-version }}`;
 
