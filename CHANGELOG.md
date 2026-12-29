@@ -9,6 +9,14 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ## [Unreleased]
 
+### Breaking changes
+
+- `@qntx/wallet-engine`: `WalletEngine.swaps.quote` now returns a required `networkFees`
+  entry on Jupiter quotes. `networkFees[0].units` estimates the signature and normal-tier
+  priority fee in lamports, excluding rent and platform fees. Pricing simulates without
+  signing or creating a review; preparation reprices. Discard cached quotes and update
+  fixtures. Unavailable pricing or a failed simulation rejects rather than quoting zero. (#663)
+
 ## [0.19.0] - 2026-12-30
 
 Electron hosts can isolate secret display, check a written backup, enforce a main-process command

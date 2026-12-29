@@ -11,6 +11,7 @@ import type { Event } from "@qntx/nostr";
 import type { LightningInvoice } from "@qntx/spark";
 import { WalletError } from "@qntx/wallet";
 import type { KeysApi, Wallet, HardwareDevice } from "@qntx/wallet";
+import { ChainError } from "@qntx/wallet-chains";
 import { bitcoinAddressFromXpub, bitcoinPubkeyFromXpub } from "@qntx/wallet-chains/bitcoin";
 import { checksumEvmAddress, isEvmAddress } from "@qntx/wallet-chains/evm";
 import { isSolanaAddress } from "@qntx/wallet-chains/solana";
@@ -96,6 +97,7 @@ import { ownBitcoinTxids } from "./transactions/bitcoin.ts";
 import { TransactionController } from "./transactions/controller.ts";
 import { accountAddress } from "./transactions/route.ts";
 import type { AccountRef, BroadcastChannel, DelegationStatus } from "./transactions/route.ts";
+import { assertFreshJupiterQuote, quoteSolanaSwap } from "./transactions/solana.ts";
 import { fetchLidoYield, readSolanaInflation, solanaValidatorApy } from "./yields/index.ts";
 
 export type EngineOptions = {
@@ -406,7 +408,9 @@ export type WalletEngine = {
   readonly keys: KeysApi;
   /**
    * A gateway swap quote (0x on EVM, Jupiter on Solana) bound to the request's tokens, amount and
-   * slippage; `undefined` when the quote has no liquidity.
+   * slippage; `undefined` when the quote has no liquidity. Jupiter quotes include one estimated
+   * network fee in lamports from unsigned simulation, without opening a request. Unavailable
+   * pricing is `unsupported`; an invalid build or failed simulation is `invalid-request`.
    */
   readonly swaps: {
     readonly quote: (params: {
@@ -685,11 +689,15 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
       : { ledgerDescriptors: options.ledgerDescriptors }),
   });
 
-  const transactions = new TransactionController({
-    wallet: options.wallet,
+  const swapReads = {
     networks,
-    chains: signers.apis,
+    now: options.now,
     ...(options.jupiterFee === undefined ? {} : { jupiterFee: options.jupiterFee }),
+  };
+  const transactions = new TransactionController({
+    ...swapReads,
+    wallet: options.wallet,
+    chains: signers.apis,
     ...(zeroxFee === undefined ? {} : { zeroxFee }),
     /* The tree is constructed below; the check runs at call time. */
     isWalletIncomplete: (walletId) =>
@@ -697,7 +705,6 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
     openStore: sessionStore,
     random: options.random,
     setTimer,
-    now: options.now,
     logger: options.logger,
     ...(options.defaultBroadcast === undefined
       ? {}
@@ -1301,6 +1308,7 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
     }
   };
 
+  let unlockGeneration = 0;
   const snapshotListener = (): void => {
     if (destroyed) {
       return;
@@ -1312,6 +1320,7 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
       accounts.reconcile();
       metaSync.reconcile();
     } else {
+      unlockGeneration += 1;
       backup.lock();
     }
   };
@@ -1352,6 +1361,54 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
       await phishing.destroy();
     })();
     return destroyPromise;
+  };
+  const jupiterQuote: WalletEngine["swaps"]["quote"] = async (params) => {
+    const { network, account } = params;
+    const generation = unlockGeneration;
+    const { selected } = accounts.getState();
+    const assertCurrent = (): void => {
+      if (
+        destroyed ||
+        generation !== unlockGeneration ||
+        selected !== accounts.getState().selected ||
+        options.wallet.getSnapshot().vault.status !== "unlocked"
+      ) {
+        throw new ChainError(
+          "invalid-request",
+          "the wallet selection changed — fetch a fresh quote",
+        );
+      }
+    };
+    try {
+      const build = await fetchJupiterQuote(
+        {
+          fetch: options.fetch,
+          gateway: networks.withinGatewayBound(network) ? gateway : undefined,
+          address: async (ref, id) => transactions.addressOf(ref, id),
+          now: options.now,
+          solanaRpc: networks.solanaRpc(network),
+          jupiterFee: swapReads.jupiterFee,
+        },
+        params,
+      );
+      if (build === undefined) {
+        return undefined;
+      }
+      assertCurrent();
+      const quote = await quoteSolanaSwap(swapReads, account, build);
+      assertCurrent();
+      if ((await transactions.addressOf(account, network)) !== build.taker) {
+        throw new ChainError("invalid-request", "the swap taker changed — fetch a fresh quote");
+      }
+      assertCurrent();
+      assertFreshJupiterQuote(quote, options.now());
+      return quote;
+    } catch (error) {
+      if (error instanceof ChainError) {
+        throw error;
+      }
+      throw new ChainError("unsupported", "Jupiter pricing is unavailable");
+    }
   };
   schedule();
   return {
@@ -1521,17 +1578,7 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
     swaps: {
       quote: async (params) =>
         params.network.startsWith("solana:")
-          ? fetchJupiterQuote(
-              {
-                fetch: options.fetch,
-                gateway: networks.withinGatewayBound(params.network) ? gateway : undefined,
-                address: solanaAddressOf,
-                now: options.now,
-                solanaRpc: networks.solanaRpc(params.network),
-                jupiterFee: options.jupiterFee,
-              },
-              params,
-            )
+          ? jupiterQuote(params)
           : fetchSwapQuote(
               {
                 fetch: options.fetch,
