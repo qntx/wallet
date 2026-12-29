@@ -125,9 +125,9 @@
     "@zxcvbn-ts/core": "4.3.0",
     "@zxcvbn-ts/language-common": "4.2.0",
     "ox": "1.10.7",
-    "viem": "2.58.14",
+    "viem": "2.58.15",
     "zod": "4.6.7",
-    "zustand": "5.1.0"
+    "zustand": "5.1.1"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "0.18.6",

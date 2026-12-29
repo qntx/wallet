@@ -53,7 +53,7 @@
     "fast-check": "4.11.0",
     "tiny-secp256k1": "2.2.5",
     "typescript": "7.1.2",
-    "viem": "2.58.14",
+    "viem": "2.58.15",
     "vite-plus": "1.11.1"
   },
   "engines": {
