@@ -1,6 +1,8 @@
 import { RequestEndedError } from "../spi.ts";
 import type { AppGroup, AppRequests } from "../spi.ts";
 import { PolymarketError } from "./errors.ts";
+import { orderMessage, typedDataSignDocument } from "./orders.ts";
+import type { PolymarketExchangeDomain, PolymarketOrderDraft } from "./orders.ts";
 import { accountRef, batchCalls, batchTypedData } from "./relayer.ts";
 import type { RelayerCall } from "./relayer.ts";
 import type { PolymarketAccount } from "./wallets.ts";
@@ -8,6 +10,11 @@ import type { PolymarketAccount } from "./wallets.ts";
 const NETWORK = "eip155:137";
 
 export type OwnerAction =
+  | {
+      readonly kind: "order";
+      readonly draft: PolymarketOrderDraft;
+      readonly domain: PolymarketExchangeDomain;
+    }
   | { readonly kind: "auth"; readonly typedData: string; readonly timestamp: string }
   | {
       readonly kind: "batch";
@@ -25,7 +32,11 @@ export const prepareOwner = async (
 ): ReturnType<AppRequests["prepare"]> => {
   const account = accountRef(group);
   const typedData =
-    action.kind === "auth" ? action.typedData : batchTypedData({ wallet, ...action });
+    action.kind === "auth"
+      ? action.typedData
+      : action.kind === "batch"
+        ? batchTypedData({ wallet, ...action })
+        : typedDataSignDocument(action.draft, action.domain);
   return requests.prepare(
     {
       method: "evm-sign",
@@ -60,6 +71,19 @@ export const prepareOwner = async (
         );
       }
       const content = message.polymarket;
+      // Compare every field of the frozen draft hashed by polymarketOrderId, including salt and
+      // timestamp, which the order summary omits. The recognizer binds maker and signer to the envelope.
+      if (
+        action.kind === "order" &&
+        content?.kind === "order" &&
+        content.wallet === "deposit-wallet" &&
+        content.maker.toLowerCase() === wallet.toLowerCase() &&
+        content.exchange.address.toLowerCase() === action.domain.verifyingContract.toLowerCase() &&
+        content.exchange.version === action.domain.version &&
+        JSON.stringify(message.data["contents"]) === JSON.stringify(orderMessage(action.draft))
+      ) {
+        return;
+      }
       if (
         action.kind === "auth" &&
         content?.kind === "auth" &&

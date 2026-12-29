@@ -329,6 +329,7 @@ const deposit = derivePolymarketWallets(owner).beacon;
 const deployed = (address: string) => address.toLowerCase() === deposit.toLowerCase();
 const pmWorld = async (blind: boolean) => {
   const posts: string[] = [];
+  const order = { id: "", body: "" };
   const w = await world(0, {
     hyperliquid: false,
     timers: manualTimer(NOW),
@@ -348,6 +349,21 @@ const pmWorld = async (blind: boolean) => {
           return Response.json({ country: "US", region: null, apps: { polymarket: "available" } });
         case "/time":
           return Response.json(NOW / 1000);
+        case "/book":
+          return Response.json({
+            market: `0x${"ab".repeat(32)}`,
+            asset_id: "1",
+            timestamp: "1700000000",
+            hash: "0x00",
+            bids: [{ price: "0.5", size: "100" }],
+            asks: [{ price: "0.55", size: "100" }],
+            min_order_size: "1",
+            tick_size: "0.01",
+            neg_risk: false,
+          });
+        case "/order":
+          order.body = String(init?.body);
+          return Response.json({ success: true, status: "live", orderID: order.id });
         case "/deployed":
           return Response.json({ deployed: deployed(url.searchParams.get("address") ?? "") });
         case "/v2/approvals":
@@ -374,7 +390,7 @@ const pmWorld = async (blind: boolean) => {
     });
   const { pm } = w;
   expect.assert(pm);
-  return { w, pm, posts, seedCredentials, gate: observe(w) };
+  return { w, pm, posts, order, seedCredentials, gate: observe(w) };
 };
 
 const amoy = replace(/"chainId":137/g, '"chainId":80002', "eip155:80002");
@@ -382,6 +398,77 @@ const wrongVersion = replace('"version":"1"', '"version":"2"');
 const wrongWallet = replace(new RegExp(deposit, "gi"), OTHER);
 
 describe.each([false, true])("protected requests (blind signing: %s)", (blind) => {
+  it("refuses a different exchange or nested order before signing", async () => {
+    const { w, pm, posts, order, seedCredentials, gate } = await pmWorld(blind);
+    await seedCredentials();
+    const params = {
+      kind: "limit",
+      assetId: "1",
+      side: "SELL",
+      price: "0.55",
+      size: "10",
+      orderType: "GTC",
+      postOnly: false,
+    } as const;
+    const place = async () => pm.trade.place(w.group, params);
+    const expected = pmVectors.cases.find((v) => v.name === "deposit-wallet buy (POLY_1271)");
+    const alternate = pmVectors.cases.find((v) => v.name === "Neg Risk CTF Exchange buy (EOA)");
+    const contract = expected?.typedData.domain.verifyingContract;
+    const otherExchange = alternate?.typedData.domain.verifyingContract;
+    expect.assert(contract);
+    expect.assert(otherExchange);
+    const before = w.requests.getState();
+    const changes = [
+      replace(new RegExp(contract, "i"), otherExchange),
+      replace(new RegExp(contract, "i"), OTHER),
+      replace("Polymarket CTF Exchange", "Other"),
+      replace('"version":"2"', '"version":"3"'),
+      replace("DepositWallet", "Other"),
+      wrongVersion,
+      amoy,
+      wrongWallet,
+      otherGroup,
+      replace(/"maker":"0x[\da-f]+"/i, `"maker":"${OTHER}"`),
+      replace('"signatureType":3', '"signatureType":2'),
+      replace(/"salt":"\d+"/, '"salt":"1"'),
+      replace('"makerAmount":"10000000"', '"makerAmount":"20000000"'),
+    ];
+    for (const change of changes) {
+      gate.substitute(change);
+      // oxlint-disable-next-line eslint/no-await-in-loop -- isolate each substituted document.
+      await expect(place()).rejects.toMatchObject({ category: "invalid-input" });
+    }
+    expect(w.requests.getState()).toBe(before);
+    gate.substitute((input) => input);
+    const stale = await place();
+    const message = reviewed(w, stale.requestId);
+    expect(message.domain).toStrictEqual(expected?.typedData.domain);
+    expect(message.polymarket).toMatchObject({
+      kind: "order",
+      wallet: "deposit-wallet",
+      maker: deposit,
+      signer: deposit,
+      side: "sell",
+    });
+    gate.alter();
+    await expect(w.approve(stale.requestId)).rejects.toMatchObject({ code: "invalid-input" });
+    await expect(stale.outcome).rejects.toMatchObject({ category: "approval-rejected" });
+    expect(gate.sign).not.toHaveBeenCalled();
+    expect(posts).toStrictEqual([]);
+    const valid = await place();
+    order.id = valid.orderId;
+    Object.assign(params, { postOnly: true, size: "99" });
+    await w.approve(valid.requestId);
+    await expect(valid.outcome).resolves.toMatchObject({ kind: "resting", orderId: order.id });
+    expect(gate.sign).toHaveBeenCalledTimes(1);
+    expect(posts).toStrictEqual(["/order"]);
+    expect(JSON.parse(order.body)).toMatchObject({
+      postOnly: false,
+      order: { makerAmount: "10000000" },
+    });
+    await w.destroy();
+  });
+
   it("binds authentication and batches to their selected wallet", async () => {
     const { w, pm, posts, seedCredentials, gate } = await pmWorld(blind);
     await w.apps.acknowledgeTerms(w.group, "polymarket");

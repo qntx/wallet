@@ -422,7 +422,9 @@ const TYPED_DATA_SIGN_FIELDS = [
   { name: "salt", type: "bytes32" },
 ] as const;
 
-const orderMessage = (draft: PolymarketOrderDraft) => ({
+export const orderMessage = (
+  draft: PolymarketOrderDraft,
+): Omit<PolymarketOrderDraft, "expiration"> => ({
   salt: draft.salt,
   maker: draft.maker,
   signer: draft.signer,
