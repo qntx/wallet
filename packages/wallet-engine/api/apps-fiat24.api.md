@@ -274,7 +274,7 @@ type AppProvider<D extends AppDetail = NoDetail> = {
 
 // @public
 type AppRequests = {
-    readonly prepare: (input: RequestInput) => Promise<PendingRequest>;
+    readonly prepare: (input: RequestInput, check?: (request: PendingRequest) => void) => Promise<PendingRequest>;
     readonly outcome: RequestController["outcome"];
     readonly reject: RequestController["reject"];
 };
@@ -1282,6 +1282,10 @@ type PayParams = {
 type PendingRequest = {
     readonly id: string;
     readonly origin: RequestOrigin;
+    readonly appTypedData?: {
+        readonly signer: string;
+        readonly sourceSha256: string;
+    };
     readonly method: RequestMethod;
     readonly account: AccountRef | SparkAccountRef | NostrKeyRef | SolanaAccount | BitcoinAccount | BitcoinGroup;
     readonly network: string;
@@ -1495,8 +1499,7 @@ class RequestController extends Controller<RequestControllerState> {
     invalidateOrigin(origin: string): void;
     lock(): void;
     outcome(id: string): Promise<RequestResult>;
-    // (undocumented)
-    prepare(input: RequestInput, app?: AppOrigin): Promise<PendingRequest>;
+    prepare(source: RequestInput, app?: AppOrigin, check?: (request: PendingRequest) => void): Promise<PendingRequest>;
     quoteMaxSend(params: Omit<Extract<RequestInput, {
         readonly method: "send";
     }>, "amount" | "method" | "origin">): Promise<MaxSendQuote>;
