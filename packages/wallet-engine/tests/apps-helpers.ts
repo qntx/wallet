@@ -945,42 +945,6 @@ export const restartableStore = (
 ): (() => Promise<EngineStore>) => {
   return async () => {
     await Promise.resolve();
-    let closed = false;
-    const store: EngineStore = {
-      collection: (name) => {
-        let table = collections.get(name);
-        if (table === undefined) {
-          table = new Map();
-          collections.set(name, table);
-        }
-        return {
-          get: async (key) => {
-            await Promise.resolve();
-            return closed ? undefined : table.get(key);
-          },
-          put: async (key, bytes) => {
-            await Promise.resolve();
-            if (!closed) {
-              table.set(key, new Uint8Array(bytes));
-            }
-          },
-          delete: async (key) => {
-            await Promise.resolve();
-            if (!closed) {
-              table.delete(key);
-            }
-          },
-          list: async () => {
-            await Promise.resolve();
-            return closed ? [] : [...table.keys()];
-          },
-        };
-      },
-      close: async () => {
-        closed = true;
-        await Promise.resolve();
-      },
-    };
-    return store;
+    return createMemoryEngineStore({ collections });
   };
 };

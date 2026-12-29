@@ -37,9 +37,7 @@ function stallingStore(inner: EngineStore): { store: EngineStore; release: () =>
   const col = inner.collection("accounts");
   const store: EngineStore = {
     collection: () => ({
-      get: async (k: string) => col.get(k),
-      delete: async (k: string) => col.delete(k),
-      list: async () => col.list(),
+      ...col,
       put: async (k: string, bytes: Uint8Array) => {
         if (stalled) {
           stalled = false;

@@ -294,39 +294,6 @@ const multicallAnswer = (params: unknown): Hex => {
 const ANSWERS1 = evmAnswers("0x1");
 const ANSWERS10 = evmAnswers("0xa");
 
-/**
- * A memory EngineStore whose close() keeps the bytes — unlike createMemoryEngineStore, durable
- * across the engine's lock/unlock store cycle.
- */
-const durableMemoryStore = (backing: {
-  readonly collections: Map<string, Map<string, Uint8Array>>;
-}) => ({
-  collection(name: string) {
-    let table = backing.collections.get(name);
-    if (table === undefined) {
-      table = new Map();
-      backing.collections.set(name, table);
-    }
-    return {
-      get: async (key: string) => {
-        await Promise.resolve();
-        const value = table?.get(key);
-        return Promise.resolve(value === undefined ? undefined : new Uint8Array(value));
-      },
-      put: async (key: string, bytes: Uint8Array) => {
-        await Promise.resolve();
-        table?.set(key, new Uint8Array(bytes));
-      },
-      delete: async (key: string) => {
-        await Promise.resolve();
-        table?.delete(key);
-      },
-      list: async () => Promise.resolve([...(table?.keys() ?? [])]),
-    };
-  },
-  close: async () => Promise.resolve(),
-});
-
 function engineWorld() {
   const urls: string[] = [];
   const fetchImpl: typeof globalThis.fetch = async (input, init) => {
@@ -387,7 +354,7 @@ async function engineRig() {
     now: () => Date.now(),
     logger: { warn: () => undefined },
     showCallsStatus: () => undefined,
-    openStore: async () => Promise.resolve(durableMemoryStore(backing)),
+    openStore: async () => Promise.resolve(createMemoryEngineStore(backing)),
     rpc: { [MAINNET]: [RPC1], [OPTIMISM]: [RPC10] },
     setTimer: (ms, fn) => {
       const id = setTimeout(fn, Math.min(ms, 60));

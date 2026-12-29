@@ -400,15 +400,13 @@ export const bombedStore = (
   collection: (name) => {
     const col = store.collection(name);
     return {
-      get: col.get,
+      ...col,
       put: async (key, bytes) => {
         if (bomb.fail?.(name, key, bytes) === true) {
           throw new Error("engine store is on fire");
         }
         await col.put(key, bytes);
       },
-      delete: col.delete,
-      list: col.list,
     };
   },
 });
