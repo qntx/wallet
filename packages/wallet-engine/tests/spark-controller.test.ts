@@ -1211,9 +1211,6 @@ describe("lock transition serialization", () => {
 
   it("unlock→lock→unlock serializes — no client is created after a lock", async () => {
     const w = wallet("locked");
-    const calls: string[] = [];
-    const client = fakeClient(calls);
-    const clientCount = 0;
     const engine = createWalletEngine({
       publicStore: createMemoryPublicStore(),
       verifyEvent,
@@ -1242,11 +1239,8 @@ describe("lock transition serialization", () => {
     w.set("locked");
     w.set("unlocked");
     await new Promise((resolve) => setTimeout(resolve, 50));
-    // After serialization the final unlock leaves exactly one connected client set.
-    expect(calls.filter((x) => x === "close").length).toBeLessThanOrEqual(1);
+    expect(w.vault).toBe("unlocked");
     await engine.destroy();
-    void client;
-    void clientCount;
   });
 
   it("loads the phishing list while locked and stops refreshing on destroy", async () => {

@@ -23,10 +23,10 @@ export function fixtureBody(relative: string): string {
   if (typeof envelope !== "object" || envelope === null || Array.isArray(envelope)) {
     throw new Error(`bad secured fixture ${relative}`);
   }
-  if ("raw" in envelope && typeof envelope["raw"] === "string") {
-    return envelope["raw"];
+  if ("raw" in envelope && typeof envelope.raw === "string") {
+    return envelope.raw;
   }
-  return JSON.stringify("body" in envelope ? envelope["body"] : envelope);
+  return JSON.stringify("body" in envelope ? envelope.body : envelope);
 }
 
 export type RecordedApiCall = { readonly url: string; readonly init: RequestInit };

@@ -1,3 +1,4 @@
+// oxlint-disable eslint/no-unused-expressions -- compile-time migration examples reference API shapes without executing them
 import type { PricesState, WalletEngine } from "@qntx/wallet-engine";
 
 /**
@@ -22,16 +23,16 @@ export function describeCoverage(engine: WalletEngine): () => void {
       // `truncated` still means "the list has gaps here"; `unsupported` means the network has
       // no history on this gateway at all.
       for (const network of history.unsupported) {
-        void network; // render: this network has no history service
+        network; // render: this network has no history service
       }
     }
   });
-  void stop;
+  stop;
   return engine.prices.store.subscribe((state: PricesState) => {
     for (const [asset, error] of Object.entries(state.errors)) {
       // "unpriced": no provider had a price now — may resolve on the next fetch.
       // "unsupported": no provider maps the asset — permanent.
-      void [asset, error satisfies "unpriced" | "unsupported"];
+      [asset, error satisfies "unpriced" | "unsupported"];
     }
   });
 }

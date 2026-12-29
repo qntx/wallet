@@ -373,13 +373,12 @@ describe("two kernels over one vault file", () => {
         await walletA.vault.unlock();
         await walletB.vault.unlock();
         // A commits a nostr key at index 1 (revision N → N+1)…
-        const one = await nostr(walletA).deriveKey(walletId, 1);
+        await nostr(walletA).deriveKey(walletId, 1);
         // …then B commits index 2. B's expect-revision is checked against the file's truth —
         // already N+1 — so the commit conflicts instead of rewriting a stale image.
         await expect(nostr(walletB).deriveKey(walletId, 2)).rejects.toThrow(
           expect.objectContaining({ code: "conflict" }),
         );
-        void one;
 
         // A cold reader sees A's committed record — B's lost race dropped nothing.
         const walletC = await connect(boot(fileStore(bytes), keystore.native, anchor));

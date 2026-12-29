@@ -494,8 +494,9 @@ describe("transaction polling on the one-shot timer", () => {
     // The first poll starts and hangs inside the node read.
     await vi.advanceTimersByTimeAsync(POLL_MS);
     expect(w.counts.getReceipt).toBe(1);
-    // Many intervals pass: still exactly one read — the next run waits for this one to settle.
-    await vi.advanceTimersByTimeAsync(10 * POLL_MS);
+    // Another interval passes: still exactly one read — the next run waits for this one to
+    // settle. Stay below the transport's 10 s request timeout, which is a separate bound.
+    await vi.advanceTimersByTimeAsync(2 * POLL_MS);
     expect(w.counts.getReceipt).toBe(1);
 
     // The hung read resolves (still no receipt); the loop resumes on the next interval.

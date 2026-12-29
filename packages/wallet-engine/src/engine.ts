@@ -1564,15 +1564,18 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
     },
     lido: {
       position: async (account) => {
+        const addressP = evmAddressOf(account, "eip155:1");
+        const aprP = fetchLidoYield({
+          gateway: networks.withinGatewayBound("eip155:1") ? gateway : undefined,
+          fetch: options.fetch,
+          setTimer,
+          now: options.now,
+          logger: options.logger,
+        });
+        const address = await addressP;
         const [position, apr] = await Promise.all([
-          lidoPosition(networks.client("eip155:1"), await evmAddressOf(account, "eip155:1")),
-          fetchLidoYield({
-            gateway: networks.withinGatewayBound("eip155:1") ? gateway : undefined,
-            fetch: options.fetch,
-            setTimer,
-            now: options.now,
-            logger: options.logger,
-          }),
+          lidoPosition(networks.client("eip155:1"), address),
+          aprP,
         ]);
         return apr === undefined ? position : { ...position, apr };
       },

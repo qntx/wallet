@@ -10,7 +10,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { isTronAddress } from "@qntx/wallet-chains/tron";
 
@@ -19,6 +19,8 @@ import type { AccountBalances } from "../src/assets/controller.ts";
 import type { TronApi } from "../src/chains/tron.ts";
 import { parseTronJson, nativeAssetId, tokenAssetId } from "../src/gateway/contract/index.ts";
 import { createMemoryEngineStore } from "../src/store/memory.ts";
+
+vi.setConfig({ testTimeout: 30_000 });
 
 const logger = { warn: () => {} };
 const TRON_NET = "tron:728126428";

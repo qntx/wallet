@@ -9,6 +9,41 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-30
+
+Electron hosts can isolate secret display, check a written backup, enforce a main-process command
+policy and offer silent device unlock. These options are off by default. The kernel now tracks
+Spark leaves in the vault to enforce a per-swap approval limit. Upgrade the five public packages
+together; hosts that construct wallet snapshots need one new field (MIGRATION §77).
+
+### Breaking changes
+
+- `@qntx/wallet`: `WalletSnapshot.deviceFactorAvailable` is a required boolean. Hosts reading
+  snapshots get it automatically; add it to fixtures and adapters that construct snapshots. It
+  reports Electron OS store availability, not enrollment or user presence. (MIGRATION §77, #637)
+
+### Added
+
+- `@qntx/wallet-worker/electron/main`: `installWalletHost({ origin, isolatedExports: true })`
+  keeps recovery phrases and Nostr private keys out of the app renderer. `/electron` exports
+  `requestExport` and `ExportTarget`; a `receiveQuiz` checks three words in the isolated window
+  and returns `"proven"` without marking the backup exported. Ship `reveal.html` and `reveal.cjs`
+  next to `dist/electron/main.mjs`. (#632, #633)
+- `/electron/main` exports `CommandPolicy` and `CommandPrompt`. With `commandPolicy` set, the
+  host refuses omitted methods, checks data key purposes and can ask for confirmation on selected
+  operations. `/electron` exports `cancelPendingConfirmation` for account changes. (#634, #637)
+- `deviceFactor: "safeStorage"` lets an Electron host offer silent unlock on supported OS secret
+  stores. Enrollment and removal require password verification. The device factor cannot verify
+  protected operations or replace the last password. (#637)
+
+### Security
+
+- Spark SSP swaps above 20,000 sats per package need a covering approval. The kernel uses its own
+  persisted `spark-leaf` records rather than a signer-reported total. The limit is per swap, not
+  cumulative across swaps, and the records are local to one vault. (MIGRATION §77, #617, #618)
+- Updated `semver`, `axios`, `es-toolkit`, the gateway's `hono` and the Expo harness's
+  `node-forge` to address dependency advisories. (#614, #636, #679)
+
 ## [0.18.0] - 2026-12-08
 
 Electron becomes a host: `@qntx/wallet-worker` runs the kernel in an Electron utility process with
@@ -3376,7 +3411,8 @@ engine is in this repository but not yet published to npm.
 - `@qntx/wallet-worker/node`: `createNodeWallet` runs the same kernel in `worker_threads`, with the test-only `createSoftwarePasskey`.
 - The kernel: BIP-39 (random with a backup quiz, import, export), passkey wallets (PRF output as BIP-39 entropy), BIP-32 and NIP-06 derivation, `walletId`, an XChaCha20-Poly1305 vault whose public headers are authenticated and record-kind agnostic (an unknown kind reports `corrupted` rather than silently dropping data), password and passkey factors with online rate limiting, sessions with idle and absolute limits, a statically composed Nostr module (derived keys, nsec, ncryptsec, generated, NIP-46 client; NIP-04, NIP-44 and batched NIP-59 unwrapping).
 
-[Unreleased]: https://github.com/qntx/wallet/compare/v0.18.0...HEAD
+[Unreleased]: https://github.com/qntx/wallet/compare/v0.19.0...HEAD
+[0.19.0]: https://github.com/qntx/wallet/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/qntx/wallet/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/qntx/wallet/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/qntx/wallet/compare/v0.15.0...v0.16.0

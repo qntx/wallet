@@ -79,12 +79,13 @@ const yParityOf = (authorization: Uint8Array): 0 | 1 => {
   return v === 27 ? 0 : 1;
 };
 
-// oxlint-disable-next-line typescript/consistent-return -- exhaustive switch, no fall-off
+// oxlint-disable typescript/consistent-return -- the switch is exhaustive; a new kind fails typecheck
 const dispatch = async (
   exchange: Exchange,
   info: DeviceInfo,
   context: SignContext,
 ): Promise<ReadonlyArray<Uint8Array>> => {
+  // oxlint-enable typescript/consistent-return
   const { request, stage } = context;
   const [task] = stage.tasks;
   switch (stage.kind) {

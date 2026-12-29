@@ -25,7 +25,7 @@ import {
   EthereumTypedDataValueRequestOneKey,
 } from "./messages.ts";
 import type { EthereumFieldTypeOneKeyFields } from "./messages.ts";
-import type { Decoded, Fields } from "./proto.ts";
+import type { Decoded } from "./proto.ts";
 import { call } from "./session.ts";
 import type { Exchange } from "./session.ts";
 
@@ -527,7 +527,7 @@ type TypedDataReply = Decoded<typeof EthereumTypedDataStructRequestOneKey.fields
   Decoded<typeof EthereumTypedDataSignatureOneKey.fields>;
 
 /** Narrows a reply already decoded against the three accepted defs to their union view. */
-const asTypedDataReply = (response: Decoded<Fields>): TypedDataReply =>
+const asTypedDataReply = (response: unknown): TypedDataReply =>
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
   response as TypedDataReply;
 

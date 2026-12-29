@@ -485,7 +485,7 @@ describe("invalidation while prepare is building", () => {
   it("the prepare rejects and the origin can immediately prepare a new request", async () => {
     const r = await rig();
     await r.connect();
-    const addr = await r.addressAt(0);
+    await r.addressAt(0);
     const input = {
       method: "evm-sign" as const,
       origin: { kind: "browser" as const, origin: SITE },
@@ -508,7 +508,6 @@ describe("invalidation while prepare is building", () => {
         message: new Uint8Array([1, 2, 3]),
       },
     };
-    void addr;
     // `prepare` runs synchronously until the build's first await, so this lands while it builds.
     const preparing = r.requests.prepare(input);
     r.requests.invalidateOrigin(SITE);

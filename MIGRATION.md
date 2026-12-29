@@ -1,11 +1,12 @@
-# Migrating from 0.13.0, 0.14.0, 0.14.1, 0.15.0, 0.16.0 or 0.17.0
+# Migrating from 0.13.0, 0.14.0, 0.14.1, 0.15.0, 0.16.0, 0.17.0 or 0.18.0
 
 This guide covers every change a host of `@qntx/wallet`, `@qntx/wallet-engine`,
-`@qntx/wallet-native` and `@qntx/wallet-worker` has to act on between the 0.13.0 and 0.18.0
+`@qntx/wallet-native` and `@qntx/wallet-worker` has to act on between the 0.13.0 and 0.19.0
 releases: §1–§35 cover 0.13.0 → 0.14.0, §36–§37 cover 0.14.0 → 0.14.1, §38–§42 cover
-0.14.1 → 0.15.0, §43–§58 cover 0.15.0 → 0.16.0, §59–§72 cover 0.16.0 → 0.17.0, and §73–§76 cover
-0.17.0 → 0.18.0. A 0.17.0 host acts on §73–§76 only, a 0.16.0 host on §59–§76, a 0.15.0 host on
-§43–§76, a 0.14.1 host on §38–§76, a 0.14.0 host on §36–§76, and a 0.13.0 host on every section.
+0.14.1 → 0.15.0, §43–§58 cover 0.15.0 → 0.16.0, §59–§72 cover 0.16.0 → 0.17.0, §73–§76 cover
+0.17.0 → 0.18.0, and §77 covers 0.18.0 → 0.19.0. A 0.18.0 host acts on §77 only, a 0.17.0 host
+on §73–§77, a 0.16.0 host on §59–§77, a 0.15.0 host on §43–§77, a 0.14.1 host on §38–§77,
+a 0.14.0 host on §36–§77, and a 0.13.0 host on every section.
 [CHANGELOG.md](CHANGELOG.md) lists every change; this file only lists what needs host work,
 grouped by task.
 
@@ -19,6 +20,11 @@ release their kernel was built for. `@qntx/wallet`'s root declarations now refer
 `skipLibCheck: false` and did not install the optional `@qntx/wallet-chains` peer adds it.
 
 ## What users lose on upgrade
+
+The 0.18.0 → 0.19.0 upgrade needs no vault reset. Spark signing now writes `spark-leaf` records
+in the vault; an older kernel does not enforce the new swap bound. Electron device unlock is
+opt-in. Keep the vault password: 0.18.0 cannot use the Electron device factor, and even on
+0.19.0 the OS secret store can become unavailable (§77).
 
 The 0.17.0 → 0.18.0 upgrade keeps every vault, backup and engine store as it is: the vault stays at
 format 6 (the kernel manifest still reads protocol 3), the backup envelope at version 4 and the
@@ -2239,7 +2245,7 @@ The vault gains a `card-wallet` record kind; existing vault wallets are unchange
    `wallets.exportMnemonic` answer `unsupported` for a card wallet. Hide them for
    `custody: "card"`.
 5. **Platforms.** Only `@qntx/wallet-native` has a card platform. Web and Node answer every
-   `card.*` call `unsupported`. **No release up to 0.18.0 pins a production card certificate
+   `card.*` call `unsupported`. **No release up to 0.19.0 pins a production card certificate
    anchor**, so every card — genuine or not — answers `card-not-genuine` until a later release ships
    the production anchor. Ship the card UI behind a flag, or not at all, until then.
 6. **New error codes** (§14): `card-not-genuine` (the certificate does not chain to a pinned
@@ -3031,6 +3037,7 @@ changes:
 [`tests/migration/signer-confirmation.ts`](tests/migration/signer-confirmation.ts):
 
 ```ts
+// oxlint-disable eslint/no-unused-expressions -- compile-time migration examples reference API shapes without executing them
 import type { VerifyFactor } from "@qntx/wallet";
 import type {
   HistoryControllerOptions,
@@ -3068,8 +3075,8 @@ export function accountState(account: ChainAccount): {
 
 /** Pairing and key-adding account fetches need a verification the host collects first. */
 export function startPair(api: HardwareApi, verify: VerifyFactor): void {
-  void api;
-  void verify;
+  api;
+  verify;
   // api.start({ kind: "pair", device }, { io, verify }) — verify is required.
 }
 
@@ -3113,7 +3120,7 @@ export async function signUnconfirmed(
 
 /** A host-wired history account: the xpub variant reports the sealed mark and confirmation. */
 export const historyAccount: HistoryControllerOptions["chains"]["account"] = async (params) => {
-  void params;
+  params;
   await Promise.resolve();
   return { xpub: "xpub…", changeMark: 0, confirmed: false };
 };
@@ -3674,6 +3681,7 @@ For a host upgrading from 0.15.0 to 0.16.0:
 [`tests/migration/spark-module.ts`](tests/migration/spark-module.ts):
 
 ```ts
+// oxlint-disable eslint/no-unused-expressions -- compile-time migration examples reference API shapes without executing them
 import { createWalletEngine } from "@qntx/wallet-engine";
 import type { SparkModule } from "@qntx/wallet-engine";
 import {
@@ -3700,7 +3708,7 @@ export const moduleFor = (depositMaxFee: number): SparkModule =>
   });
 
 // The controller class, its store and the exit-chain codecs moved with the module.
-void [SparkController, sparkStore, encodeExitChain, decodeExitChain];
+[SparkController, sparkStore, encodeExitChain, decodeExitChain];
 
 /** An engine without Spark: lightning answers refuse, nothing Spark is ever contacted. */
 export const engineWithoutSpark = (
@@ -3728,6 +3736,7 @@ For a host upgrading from 0.15.0 to 0.16.0:
 [`tests/migration/payment-uris.ts`](tests/migration/payment-uris.ts):
 
 ```ts
+// oxlint-disable eslint/no-unused-expressions -- compile-time migration examples reference API shapes without executing them
 import type { AccountRef, PaymentParse, TransferRequest, WalletEngine } from "@qntx/wallet-engine";
 
 /**
@@ -3765,7 +3774,7 @@ export const prefill = async (
     account,
     network,
   });
-  void [send, asset.decimals, asset.listed, findings, label, message];
+  [send, asset.decimals, asset.listed, findings, label, message];
 };
 ```
 
@@ -3976,6 +3985,7 @@ For a host upgrading from 0.15.0 to 0.16.0:
 [`tests/migration/send-max-custom-fee.ts`](tests/migration/send-max-custom-fee.ts):
 
 ```ts
+// oxlint-disable eslint/no-unused-expressions -- compile-time migration examples reference API shapes without executing them
 import type { VerifyFactor } from "@qntx/wallet";
 import type {
   PendingRequest,
@@ -3998,7 +4008,7 @@ export const inputAmountBefore = (params: PrepareParams): void => {
   // @ts-expect-error -- `amount` is `bigint | "max"`; narrow it before arithmetic
   const total: bigint = params.amount + 1n;
   // oxlint-enable typescript/no-unsafe-assignment
-  void total;
+  total;
 };
 
 /** The exact upper bound a `"max"` input resolves against, or `undefined` for a fixed amount. */
@@ -5024,6 +5034,7 @@ For a host upgrading from 0.17.0 to 0.18.0:
 [`tests/migration/frame-codec.ts`](tests/migration/frame-codec.ts):
 
 ```ts
+// oxlint-disable eslint/no-unused-expressions -- compile-time migration examples reference API shapes without executing them
 import * as native from "@qntx/wallet-native";
 import { CborError, decodeFrame, encodeFrame, FRAME_MAX_BYTES } from "@qntx/wallet/host";
 import type { CborErrorCode } from "@qntx/wallet/host";
@@ -5032,7 +5043,7 @@ import type { CborErrorCode } from "@qntx/wallet/host";
 export function framesRoundTrip(value: Parameters<typeof encodeFrame>[0]): void {
   // oxlint-disable import/namespace -- demonstrates the removed 0.17.0 export
   // @ts-expect-error -- 0.17.0 exported the codec from @qntx/wallet-native
-  void native.encodeFrame;
+  native.encodeFrame;
   // oxlint-enable import/namespace
   const frame = encodeFrame(value);
   if (frame.byteLength > FRAME_MAX_BYTES) {
@@ -5117,3 +5128,21 @@ export async function scanOnce(
    `NftControllerOptions.networks` and `NotificationsControllerOptions.networks` gain
    `withinGatewayBound`, and `PricesControllerOptions` gains `networks:
    Pick<NetworkController, "withinGatewayBound">`; pass the engine's `NetworkController`.
+
+## 77. Wallet snapshots, Electron options and Spark approvals
+
+For a host upgrading from 0.18.0 to 0.19.0:
+
+1. **Add `deviceFactorAvailable` to constructed `WalletSnapshot` values.** Use `false` for
+   non-Electron fixtures. On Electron, read the current snapshot after connection and every kernel
+   restart. The flag describes OS store capability; use `factors` for enrollment and `appLock` for
+   the unlock policy. A host that only reads snapshots needs no code change.
+2. **Electron options are opt-in.** If enabling `isolatedExports`, keep `reveal.html` and
+   `reveal.cjs` beside `dist/electron/main.mjs` and replace direct secret exports with
+   `requestExport`. With `commandPolicy`, list every allowed method explicitly. For silent unlock
+   set `deviceFactor: "safeStorage"` and enroll with `setAppLock(false, passwordFactor)` on an
+   unlocked vault. Silent unlock does not prove user presence. See the
+   [Electron host guide](packages/wallet-worker/README.md#electron).
+3. **Handle `approval-required` for Spark swaps.** Above 20,000 sats, a swap needs a service
+   approval covering those leaves or a transfer approval to the bound SSP covering the package
+   total. Do not retry without approval. See [WD-085](docs/decisions/wd-085-spark-ssp-swaps.md).

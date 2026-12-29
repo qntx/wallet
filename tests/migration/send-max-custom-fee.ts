@@ -1,3 +1,4 @@
+// oxlint-disable eslint/no-unused-expressions -- compile-time migration examples reference API shapes without executing them
 import type { VerifyFactor } from "@qntx/wallet";
 import type {
   PendingRequest,
@@ -20,7 +21,7 @@ export const inputAmountBefore = (params: PrepareParams): void => {
   // @ts-expect-error -- `amount` is `bigint | "max"`; narrow it before arithmetic
   const total: bigint = params.amount + 1n;
   // oxlint-enable typescript/no-unsafe-assignment
-  void total;
+  total;
 };
 
 /** The exact upper bound a `"max"` input resolves against, or `undefined` for a fixed amount. */

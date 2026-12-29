@@ -130,11 +130,7 @@ describe("slip39 round-trip fuzz", () => {
               if (completeGroups >= config.groupThreshold) {
                 break;
               }
-              void gi;
-              for (const fields of group.slice(
-                0,
-                config.groups[shares.indexOf(group)]!.threshold,
-              )) {
+              for (const fields of group.slice(0, config.groups[gi]!.threshold)) {
                 const copy = { ...fields, value: new Uint8Array(fields.value) };
                 const outcome = state.add(copy);
                 expect(outcome.status).toBe("accepted");

@@ -263,7 +263,7 @@ export function createPolymarketLive(options: {
       parsed = JSON.parse(raw);
     } catch {
       malformed += 1;
-      options.logger.warn("apps.polymarket.live: dropped a malformed frame");
+      options.logger.warn(`apps.polymarket.live: dropped a malformed frame #${malformed}`);
       return;
     }
     const events = Array.isArray(parsed) ? parsed : [parsed];
@@ -351,7 +351,7 @@ export function createPolymarketLive(options: {
         continue;
       }
       malformed += 1;
-      options.logger.warn("apps.polymarket.live: dropped an unparsed event");
+      options.logger.warn(`apps.polymarket.live: dropped an unparsed event #${malformed}`);
     }
   };
 
@@ -587,7 +587,9 @@ export function createPolymarketLive(options: {
         !Number.isFinite(createdAt)
       ) {
         malformed += 1;
-        options.logger.warn("apps.polymarket.live: dropped an unmappable order event");
+        options.logger.warn(
+          `apps.polymarket.live: dropped an unmappable order event #${malformed}`,
+        );
         return;
       }
       const order: PolymarketOrder = {
@@ -662,13 +664,13 @@ export function createPolymarketLive(options: {
       } catch {
         malformed += 1;
         /* Never log frame content — an echoed auth frame would carry the secret. */
-        options.logger.warn("apps.polymarket.live: dropped a malformed user frame");
+        options.logger.warn(`apps.polymarket.live: dropped a malformed user frame #${malformed}`);
         return;
       }
       const events = Array.isArray(parsed) ? parsed : [parsed];
       if (events.length > MAX_FRAME_EVENTS) {
         malformed += 1;
-        options.logger.warn("apps.polymarket.live: dropped an oversized user frame");
+        options.logger.warn(`apps.polymarket.live: dropped an oversized user frame #${malformed}`);
         return;
       }
       for (const event of events) {
@@ -683,7 +685,7 @@ export function createPolymarketLive(options: {
           continue;
         }
         malformed += 1;
-        options.logger.warn("apps.polymarket.live: dropped an unparsed user event");
+        options.logger.warn(`apps.polymarket.live: dropped an unparsed user event #${malformed}`);
       }
     };
 

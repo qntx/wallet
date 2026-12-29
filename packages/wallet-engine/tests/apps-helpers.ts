@@ -829,10 +829,10 @@ export const world = async (
   const group = { walletId, groupIndex };
   const gkey = `${walletId}/${groupIndex}`;
   const state = (): HyperliquidGroupState | undefined =>
-    controller.getState().groups[gkey]?.["hyperliquid"];
+    controller.getState().groups[gkey]?.hyperliquid;
   const pmState = (): PolymarketGroupState | undefined =>
-    controller.getState().groups[gkey]?.["polymarket"];
-  const f24State = (): AppGroupState | undefined => controller.getState().groups[gkey]?.["fiat24"];
+    controller.getState().groups[gkey]?.polymarket;
+  const f24State = (): AppGroupState | undefined => controller.getState().groups[gkey]?.fiat24;
   const approve = async (id: string): Promise<void> => {
     try {
       await requests.approve(id, "evm-sign", { verify: VERIFY });

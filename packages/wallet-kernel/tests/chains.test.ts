@@ -331,8 +331,6 @@ const btcPsbt = (opts: PsbtOpts): Uint8Array => {
   }
   tx.addInput(input);
   if (opts.extraInput === true) {
-    const foreign = new Transaction({ version: 2, allowUnknownOutputs: true });
-    void foreign;
     tx.addInput({
       txid: hex("0808".repeat(16)),
       index: 0,

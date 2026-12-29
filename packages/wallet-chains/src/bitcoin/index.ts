@@ -116,7 +116,6 @@ export const normalizeBitcoin = (request: unknown): SignRequest => {
   if (request["kind"] === "bitcoin.message") {
     const { format } = request;
     const target = messageTarget(request["address"], network, format);
-    void target;
     const { message, change, index } = request;
     if (typeof message !== "string") {
       throw new ChainError("invalid-request", "message must be a string");

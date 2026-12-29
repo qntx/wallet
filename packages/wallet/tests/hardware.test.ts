@@ -213,10 +213,9 @@ describe("hardware(wallet)", () => {
     });
     kernel.handlers.set("hardware.cancel", () => ({ ok: null }));
     let exchanges = 0;
-    const counting = task.observe(() => {
+    task.observe(() => {
       exchanges += 1;
     });
-    void counting;
     await expect(task.result).rejects.toSatisfy((e) => walletError(e).code === "cancelled");
     expect(exchanges).toBe(1);
     expect(kernel.received).toContain("hardware.cancel");
@@ -321,10 +320,7 @@ describe("hardware(wallet)", () => {
       },
       { io },
     );
-    const second = hardware(wallet).start(
-      { kind: "pair", device: "keystone" },
-      { io: responding({}) },
-    );
+    hardware(wallet).start({ kind: "pair", device: "keystone" }, { io: responding({}) });
     kernel.handlers.set("hardware.step", () => ({
       ok: doneStep({ kind: "pair", wallet: WALLET }),
     }));
@@ -334,7 +330,6 @@ describe("hardware(wallet)", () => {
     kernel.handlers.set("hardware.begin", () => ({
       ok: { opId: OP_ID, step: doneStep({ kind: "pair", wallet: WALLET }) },
     }));
-    void second;
   });
 
   it("marks verifying only while begin runs, not while the device exchange waits", async () => {
