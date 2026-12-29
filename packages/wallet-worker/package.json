@@ -90,7 +90,7 @@
     "@scure/base": "2.5.1",
     "@scure/btc-signer": "2.5.0",
     "@types/node": "26.6.12",
-    "@vitest/browser-playwright": "5.1.1",
+    "@vitest/browser-playwright": "5.1.2",
     "electron": "45.8.2",
     "playwright": "1.66.1",
     "publint": "0.3.25",
@@ -99,7 +99,7 @@
   },
   "peerDependencies": {
     "@qntx/wallet": "0.19.0",
-    "electron": "~45.5.0"
+    "electron": "~45.8.2"
   },
   "peerDependenciesMeta": {
     "electron": {
