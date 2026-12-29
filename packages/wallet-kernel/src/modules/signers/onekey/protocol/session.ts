@@ -69,7 +69,7 @@ export function call<F extends Fields>(
   exchange: Exchange,
   request: Request<F>,
   expected: ReadonlyArray<MessageDef>,
-): Promise<Decoded<Fields>>;
+): Promise<unknown>;
 export async function call<F extends Fields, R extends Fields>(
   exchange: Exchange,
   request: Request<F>,

@@ -2039,7 +2039,6 @@ describe("card tap gates and code policy (fake card)", () => {
     "an abort between steps (%s) wipes the code the op still holds",
     async (mode) => {
       const r = await rig();
-      const card = await loadedCard();
       const first = ok(
         await r.h.call(
           "card.begin",
@@ -2061,7 +2060,6 @@ describe("card tap gates and code policy (fake card)", () => {
       }
       await r.h.settle();
       expect(code.every((b) => b === 0)).toBe(true);
-      void card;
     },
   );
 
@@ -2144,7 +2142,6 @@ describe("card tap gates and code policy (fake card)", () => {
 
   it("a lock during a held input interrupts the step — cancelled", async () => {
     const r = await rig();
-    const card = await loadedCard();
     const first = ok(
       await r.h.call(
         "card.begin",
@@ -2157,12 +2154,10 @@ describe("card tap gates and code policy (fake card)", () => {
     await new Promise((resolve) => setTimeout(resolve)); // the input request is now pending
     r.h.advance(15 * 60_000 + 1); // session idle deadline → lock interrupts the request
     await expect(errCode(pending)).resolves.toBe("cancelled");
-    void card;
   });
 
   it("a second card.begin discards the first op and wipes the code it held", async () => {
     const r = await rig();
-    const card = await loadedCard();
     const first = ok(
       await r.h.call(
         "card.begin",
@@ -2182,7 +2177,6 @@ describe("card tap gates and code policy (fake card)", () => {
     await r.h.settle();
     expect(code.every((b) => b === 0)).toBe(true);
     ok(await r.h.call("card.cancel", { opId: second.opId }, r.session));
-    void card;
   });
 
   it("cancel interrupts an in-flight tap — the held step resolves cancelled", async () => {
@@ -2216,7 +2210,6 @@ describe("card tap gates and code policy (fake card)", () => {
 
   it("a cancelled op frees the slot — the next begin works", async () => {
     const r = await rig();
-    const card = await loadedCard();
     const first = ok(
       await r.h.call(
         "card.begin",
@@ -2229,7 +2222,6 @@ describe("card tap gates and code policy (fake card)", () => {
       step: Step;
     };
     expect(second.step.kind).toBe("tap");
-    void card;
   });
 
   it("the 120 s clock re-arms on every step — slow steps do not age the op out", async () => {
@@ -2860,7 +2852,6 @@ describe("card module mutation coverage (fake card)", () => {
 
   it("a lock between steps discards the op and wipes the code it held", async () => {
     const r = await rig(undefined, { idleMs: 5000 });
-    const card = await loadedCard();
     const first = ok(
       await r.h.call(
         "card.begin",
@@ -2878,7 +2869,6 @@ describe("card module mutation coverage (fake card)", () => {
     await expect(errCode(r.h.call("card.step", { opId: first.opId }, r.session))).resolves.toBe(
       "locked",
     );
-    void card;
   });
 
   it("a foreign-kind record with the wallet's id is not the card wallet", async () => {

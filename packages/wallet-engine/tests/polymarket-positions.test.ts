@@ -71,11 +71,10 @@ const chainStub = (script: ChainScript): PolymarketChain => ({
     const seed = BigInt(collateral) % 1000n;
     return [seed + 1n, seed + 2n];
   },
-  ctfBalances: async (_owner, ids) => {
+  ctfBalances: async (_owner, _ids) => {
     await Promise.resolve();
     /* The stub's ids are derived from the collateral — the low bit tells std from neg-risk the
        same way the script keys them. */
-    void ids;
     return script.stdBalances ?? [0n, 0n];
   },
   ctfPayout: async () =>
@@ -157,8 +156,7 @@ const answerArray = (values: ReadonlyArray<bigint>): string =>
  */
 const resolvedCtfRpc =
   (wallet: `0x${string}`) =>
-  (to: string, data: string): string | undefined => {
-    void to;
+  (_to: string, data: string): string | undefined => {
     const calldata = data.toLowerCase();
     if (calldata === NONCE_DATA) {
       return answerWord(7n);

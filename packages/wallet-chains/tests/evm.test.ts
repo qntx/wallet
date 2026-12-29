@@ -516,7 +516,7 @@ describe("verifiability + decode", () => {
     const doc = () => JSON.parse(vectors.typedData);
     const refused = (verifyingContract: string, signer = SIGNER) => {
       const d = doc();
-      d.domain["verifyingContract"] = verifyingContract;
+      d.domain.verifyingContract = verifyingContract;
       return () => decodeEvm(req(d), signer);
     };
     expect(refused(SIGNER.toLowerCase())).toThrow(ChainError);
@@ -551,7 +551,7 @@ describe("verifiability + decode", () => {
 
   it("an undeclared domain.chainId is dropped before the chain check", () => {
     const doc = JSON.parse(vectors.typedData);
-    doc.types["EIP712Domain"] = doc.types["EIP712Domain"].filter(
+    doc.types.EIP712Domain = doc.types.EIP712Domain.filter(
       (f: { name: string }) => f.name !== "chainId",
     );
     doc.domain.chainId = 5;

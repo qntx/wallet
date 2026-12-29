@@ -68,12 +68,13 @@ const infoOf = (identity: DeviceIdentity): DeviceInfo | undefined => {
 };
 
 /** Family display functions take the signing key from the plan's first task. */
-// oxlint-disable-next-line typescript/consistent-return -- exhaustive switch, no fall-off
+// oxlint-disable typescript/consistent-return -- the switch is exhaustive; a new kind fails typecheck
 export const displayFor = (
   request: ChainSignRequest,
   stage: ChainPlan,
   info: DeviceInfo,
 ): DeviceDisplay | "unsupported" => {
+  // oxlint-enable typescript/consistent-return
   const [task] = stage.tasks;
   switch (stage.kind) {
     case "evm.transaction":

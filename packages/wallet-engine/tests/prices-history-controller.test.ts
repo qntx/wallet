@@ -29,11 +29,7 @@ const rig = (answer: (init?: RequestInit) => Promise<Response> | Response, gatew
     networks: { withinGatewayBound: () => true },
     fetch: fetchImpl,
     openStore: async () => Promise.resolve(createMemoryEngineStore()),
-    setTimer: (ms, fn) => {
-      void ms;
-      void fn;
-      return () => {};
-    },
+    setTimer: () => () => undefined,
     now: () => NOW,
     logger: { warn: () => {} },
     held: () => [],

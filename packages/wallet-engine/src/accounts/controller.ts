@@ -108,7 +108,6 @@ const TOTAL_KEY = (walletId: string, index: number): string => `${walletId}:${in
 
 const withoutBinding = (g: AccountGroup): AccountGroup => {
   const { boundPubkey: _removed, ...rest } = g;
-  void _removed;
   return rest;
 };
 

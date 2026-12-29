@@ -104,13 +104,14 @@ export const signEd25519Task = async (
  * exactly `task.publicKey` (`integrity` otherwise — the prepare already bound it), ecdsa tracks `r`
  * across the op so a reused nonce is `card-fault`.
  */
-// oxlint-disable-next-line typescript/consistent-return -- exhaustive switch, no fall-off
+// oxlint-disable typescript/consistent-return -- the switch is exhaustive; a new kind fails typecheck
 export const signTask = async (
   tap: TapSession,
   task: SignTask,
   material: PublicMaterial,
   previousR: Uint8Array[],
 ): Promise<Uint8Array> => {
+  // oxlint-enable typescript/consistent-return
   switch (task.scheme) {
     case "ecdsa-secp256k1": {
       const publicKey = await material.secp256k1(task.path);

@@ -51,11 +51,12 @@ const wrap = <A, P extends ChainPlan>(
   result.kind === "signed" ? { kind: "signed", artefact: artefact(result.artefact) } : result;
 
 /** Dispatches on the plan kind; a dependent "next" plan passes through unwrapped. */
-// oxlint-disable-next-line typescript/consistent-return -- exhaustive switch, no fall-off
+// oxlint-disable typescript/consistent-return -- the switch is exhaustive; a new kind fails typecheck
 export const assembleChain = (
   plan: ChainPlan,
   signatures: ReadonlyArray<Uint8Array>,
 ): Assembled<ChainSignResult, ChainPlan> => {
+  // oxlint-enable typescript/consistent-return
   switch (plan.kind) {
     case "evm.transaction":
       return wrap(assembleEvm(plan, signatures), (signedTransaction) => ({

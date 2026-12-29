@@ -219,14 +219,15 @@ describe("solana wire transactions", () => {
   });
 
   it("rejects a transaction whose slots do not cover the required signers", async () => {
-    // A header naming the same signer twice collapses to one key in kit's signature map.
+    // A header naming the same signer twice is malformed in kit's decoder before the
+    // signature-count cross-check can run.
     const a = Uint8Array.from(base58.decode(WALLET));
     const message = new Uint8Array([2, 0, 0, 2, ...a, ...a, ...new Uint8Array(32), 0]);
     const wire = new Uint8Array([2, ...new Uint8Array(128), ...message]);
     const r = codeOf(() => decodeSolanaTransaction(wire, WALLET));
     expect(r.code).toBe("invalid-request");
-    expect(r.message).toMatch(/signatures for/);
-    // kit itself refuses a wire whose count does not match the header.
+    expect(r.message).toMatch(/failed to decode/);
+    // kit likewise refuses a wire whose count does not match the header.
     const single = await tx({
       version: "legacy",
       feePayer: WALLET,

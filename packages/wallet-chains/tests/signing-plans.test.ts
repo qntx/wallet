@@ -177,11 +177,12 @@ const planFor = (c: CaseVector): AnyPlan => {
   return planSolana(request as never, key);
 };
 
-// oxlint-disable-next-line typescript/consistent-return -- every kind returns; a fallthrough is impossible
+// oxlint-disable typescript/consistent-return -- the switch is exhaustive; a new kind fails typecheck
 const assembleFor = (
   plan: AnyPlan,
   signatures: ReadonlyArray<Uint8Array>,
 ): Assembled<Uint8Array | string, AnyPlan> => {
+  // oxlint-enable typescript/consistent-return
   switch (plan.kind) {
     case "evm.transaction":
     case "evm.personal-message":
@@ -414,10 +415,12 @@ describe("fake card backend", () => {
       throw new Error("vector case has no tasks");
     }
     if (kind === "evm.transaction") {
-      return verifyEvmTransaction(c, artefact as Uint8Array);
+      await verifyEvmTransaction(c, artefact as Uint8Array);
+      return;
     }
     if (kind === "evm.personal-message" || kind === "evm.typed-data") {
-      return verifyEvmSignature(c, artefact as Uint8Array);
+      await verifyEvmSignature(c, artefact as Uint8Array);
+      return;
     }
     if (kind.startsWith("tron.")) {
       const sig = artefact as Uint8Array;

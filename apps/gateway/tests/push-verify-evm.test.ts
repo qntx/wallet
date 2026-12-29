@@ -137,8 +137,7 @@ describe("evmVerifier", () => {
     ]);
 
     const { verify: missingId } = setup({
-      "https://a.test/": (call) => {
-        void call;
+      "https://a.test/": () => {
         return Response.json([{ jsonrpc: "2.0", id: 0, result: head() }]);
       },
     });
@@ -150,9 +149,8 @@ describe("evmVerifier", () => {
   it("fails a provider failure over to the next provider", async () => {
     const seen: string[] = [];
     const { verify } = setup({
-      "https://a.test/": (call) => {
+      "https://a.test/": () => {
         seen.push("a");
-        void call;
         return new Response(null, { status: 500 });
       },
       "https://b.test/": (call) => {

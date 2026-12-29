@@ -164,11 +164,11 @@ const errorMessage = (error: unknown): string =>
 const familyList = (
   sets: Record<HistoryEntry["family"], Set<string>>,
 ): Record<HistoryEntry["family"], string[]> => ({
-  evm: [...sets["evm"]],
-  solana: [...sets["solana"]],
-  bitcoin: [...sets["bitcoin"]],
-  tron: [...sets["tron"]],
-  spark: [...sets["spark"]],
+  evm: [...sets.evm],
+  solana: [...sets.solana],
+  bitcoin: [...sets.bitcoin],
+  tron: [...sets.tron],
+  spark: [...sets.spark],
 });
 
 type GroupRuntime = {

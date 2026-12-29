@@ -4,66 +4,66 @@
 
 ```ts
 
-import * as z$1 from 'zod/mini';
+import * as z from 'zod/mini';
 
 // @public (undocumented)
-const approvals: Endpoint<z$1.ZodMiniObject<{
-    address: z$1.ZodMiniString<string>;
-}, z$1.core.$strict>, z$1.ZodMiniObject<{
-    toBlock: z$1.ZodMiniString<string>;
-    candidates: z$1.ZodMiniArray<z$1.ZodMiniDiscriminatedUnion<[z$1.ZodMiniObject<{
-        kind: z$1.ZodMiniLiteral<"erc20">;
-        token: z$1.ZodMiniString<string>;
-        spender: z$1.ZodMiniString<string>;
-        block: z$1.ZodMiniString<string>;
-    }, z$1.core.$strict>, z$1.ZodMiniObject<{
-        kind: z$1.ZodMiniLiteral<"erc721">;
-        token: z$1.ZodMiniString<string>;
-        spender: z$1.ZodMiniString<string>;
-        tokenId: z$1.ZodMiniString<string>;
-        block: z$1.ZodMiniString<string>;
-    }, z$1.core.$strict>, z$1.ZodMiniObject<{
-        kind: z$1.ZodMiniLiteral<"operator">;
-        token: z$1.ZodMiniString<string>;
-        operator: z$1.ZodMiniString<string>;
-        block: z$1.ZodMiniString<string>;
-    }, z$1.core.$strict>, z$1.ZodMiniObject<{
-        kind: z$1.ZodMiniLiteral<"permit2">;
-        token: z$1.ZodMiniString<string>;
-        spender: z$1.ZodMiniString<string>;
-        block: z$1.ZodMiniString<string>;
-    }, z$1.core.$strict>], "kind">>;
-    truncated: z$1.ZodMiniBoolean<boolean>;
-}, z$1.core.$strict>>;
+const approvals: Endpoint<z.ZodMiniObject<{
+    address: z.ZodMiniString<string>;
+}, z.core.$strict>, z.ZodMiniObject<{
+    toBlock: z.ZodMiniString<string>;
+    candidates: z.ZodMiniArray<z.ZodMiniDiscriminatedUnion<[z.ZodMiniObject<{
+        kind: z.ZodMiniLiteral<"erc20">;
+        token: z.ZodMiniString<string>;
+        spender: z.ZodMiniString<string>;
+        block: z.ZodMiniString<string>;
+    }, z.core.$strict>, z.ZodMiniObject<{
+        kind: z.ZodMiniLiteral<"erc721">;
+        token: z.ZodMiniString<string>;
+        spender: z.ZodMiniString<string>;
+        tokenId: z.ZodMiniString<string>;
+        block: z.ZodMiniString<string>;
+    }, z.core.$strict>, z.ZodMiniObject<{
+        kind: z.ZodMiniLiteral<"operator">;
+        token: z.ZodMiniString<string>;
+        operator: z.ZodMiniString<string>;
+        block: z.ZodMiniString<string>;
+    }, z.core.$strict>, z.ZodMiniObject<{
+        kind: z.ZodMiniLiteral<"permit2">;
+        token: z.ZodMiniString<string>;
+        spender: z.ZodMiniString<string>;
+        block: z.ZodMiniString<string>;
+    }, z.core.$strict>], "kind">>;
+    truncated: z.ZodMiniBoolean<boolean>;
+}, z.core.$strict>>;
 
 // @public (undocumented)
-const bridgeQuote: Endpoint<z$1.ZodMiniObject<{
-    network: z$1.ZodMiniString<string>;
-    destinationNetwork: z$1.ZodMiniString<string>;
-    inputToken: z$1.ZodMiniString<string>;
-    outputToken: z$1.ZodMiniString<string>;
-    amount: z$1.ZodMiniString<string>;
-    taker: z$1.ZodMiniString<string>;
-}, z$1.core.$strip>, z$1.ZodMiniUnion<readonly [z$1.ZodMiniObject<{
-    liquidity: z$1.ZodMiniLiteral<true>;
-    provider: z$1.ZodMiniLiteral<"across">;
-    inputToken: z$1.ZodMiniString<string>;
-    outputToken: z$1.ZodMiniString<string>;
-    inputAmount: z$1.ZodMiniString<string>;
-    outputAmount: z$1.ZodMiniString<string>;
-    destinationNetwork: z$1.ZodMiniString<string>;
-    quoteTimestamp: z$1.ZodMiniNumber<unknown>;
-    fillDeadline: z$1.ZodMiniNumber<unknown>;
-    exclusiveRelayer: z$1.ZodMiniString<string>;
-    exclusivityParameter: z$1.ZodMiniNumber<unknown>;
-    spokePool: z$1.ZodMiniString<string>;
-    limits: z$1.ZodMiniObject<{
-        minDeposit: z$1.ZodMiniString<string>;
-        maxDeposit: z$1.ZodMiniString<string>;
-    }, z$1.core.$strip>;
-}, z$1.core.$strip>, z$1.ZodMiniObject<{
-    liquidity: z$1.ZodMiniLiteral<false>;
-}, z$1.core.$strip>]>>;
+const bridgeQuote: Endpoint<z.ZodMiniObject<{
+    network: z.ZodMiniString<string>;
+    destinationNetwork: z.ZodMiniString<string>;
+    inputToken: z.ZodMiniString<string>;
+    outputToken: z.ZodMiniString<string>;
+    amount: z.ZodMiniString<string>;
+    taker: z.ZodMiniString<string>;
+}, z.core.$strip>, z.ZodMiniUnion<readonly [z.ZodMiniObject<{
+    liquidity: z.ZodMiniLiteral<true>;
+    provider: z.ZodMiniLiteral<"across">;
+    inputToken: z.ZodMiniString<string>;
+    outputToken: z.ZodMiniString<string>;
+    inputAmount: z.ZodMiniString<string>;
+    outputAmount: z.ZodMiniString<string>;
+    destinationNetwork: z.ZodMiniString<string>;
+    quoteTimestamp: z.ZodMiniNumber<unknown>;
+    fillDeadline: z.ZodMiniNumber<unknown>;
+    exclusiveRelayer: z.ZodMiniString<string>;
+    exclusivityParameter: z.ZodMiniNumber<unknown>;
+    spokePool: z.ZodMiniString<string>;
+    limits: z.ZodMiniObject<{
+        minDeposit: z.ZodMiniString<string>;
+        maxDeposit: z.ZodMiniString<string>;
+    }, z.core.$strip>;
+}, z.core.$strip>, z.ZodMiniObject<{
+    liquidity: z.ZodMiniLiteral<false>;
+}, z.core.$strip>]>>;
 
 // @public
 export function createGatewayFixture(script: GatewayFixtureScript): (request: Request) => Promise<Response>;
@@ -72,18 +72,18 @@ export function createGatewayFixture(script: GatewayFixtureScript): (request: Re
 type DeepReadonly<T> = T extends object ? { readonly [K in keyof T]: DeepReadonly<T[K]>; } : T;
 
 // @public
-const eligibility: Endpoint<z$1.ZodMiniUndefined, z$1.ZodMiniObject<{
-    country: z$1.ZodMiniNullable<z$1.ZodMiniString<string>>;
-    region: z$1.ZodMiniNullable<z$1.ZodMiniString<string>>;
-    apps: z$1.ZodMiniRecord<z$1.ZodMiniString<string>, z$1.ZodMiniEnum<{
+const eligibility: Endpoint<z.ZodMiniUndefined, z.ZodMiniObject<{
+    country: z.ZodMiniNullable<z.ZodMiniString<string>>;
+    region: z.ZodMiniNullable<z.ZodMiniString<string>>;
+    apps: z.ZodMiniRecord<z.ZodMiniString<string>, z.ZodMiniEnum<{
         available: "available";
         blocked: "blocked";
         "close-only": "close-only";
     }>>;
-}, z$1.core.$strip>>;
+}, z.core.$strip>>;
 
 // @public (undocumented)
-type Endpoint<Req extends z$1.ZodMiniType, Res extends z$1.ZodMiniType> = {
+type Endpoint<Req extends z.ZodMiniType, Res extends z.ZodMiniType> = {
     readonly method: HttpMethod;
     readonly path: string;
     readonly request: Req;
@@ -131,101 +131,101 @@ export type GatewayFixtureScript = {
 };
 
 // @public
-export type Handler<E extends Endpoint<z$1.ZodMiniType, z$1.ZodMiniType>> = (request: {
+export type Handler<E extends Endpoint<z.ZodMiniType, z.ZodMiniType>> = (request: {
     readonly params: Readonly<Record<string, string>>;
-    readonly input: z$1.output<E["request"]>;
-}) => z$1.input<E["response"]> | DeepReadonly<z$1.input<E["response"]>> | Promise<z$1.input<E["response"]> | DeepReadonly<z$1.input<E["response"]>>>;
+    readonly input: z.output<E["request"]>;
+}) => z.input<E["response"]> | DeepReadonly<z.input<E["response"]>> | Promise<z.input<E["response"]> | DeepReadonly<z.input<E["response"]>>>;
 
 // @public (undocumented)
-const history_2: Endpoint<z$1.ZodMiniObject<{
-    address: z$1.ZodMiniString<string>;
-    cursor: z$1.ZodMiniOptional<z$1.ZodMiniString<string>>;
-    limit: z$1.ZodMiniOptional<z$1.ZodMiniInt>;
-}, z$1.core.$strict>, z$1.ZodMiniObject<{
-    items: z$1.ZodMiniArray<z$1.ZodMiniObject<{
-        hash: z$1.ZodMiniString<string>;
-        block: z$1.ZodMiniString<string>;
-        timestamp: z$1.ZodMiniInt;
-        transfers: z$1.ZodMiniArray<z$1.ZodMiniObject<{
-            kind: z$1.ZodMiniEnum<{
+const history_2: Endpoint<z.ZodMiniObject<{
+    address: z.ZodMiniString<string>;
+    cursor: z.ZodMiniOptional<z.ZodMiniString<string>>;
+    limit: z.ZodMiniOptional<z.ZodMiniInt>;
+}, z.core.$strict>, z.ZodMiniObject<{
+    items: z.ZodMiniArray<z.ZodMiniObject<{
+        hash: z.ZodMiniString<string>;
+        block: z.ZodMiniString<string>;
+        timestamp: z.ZodMiniInt;
+        transfers: z.ZodMiniArray<z.ZodMiniObject<{
+            kind: z.ZodMiniEnum<{
                 erc1155: "erc1155";
                 erc20: "erc20";
                 erc721: "erc721";
                 internal: "internal";
                 native: "native";
             }>;
-            from: z$1.ZodMiniString<string>;
-            to: z$1.ZodMiniUnion<readonly [z$1.ZodMiniString<string>, z$1.ZodMiniNull]>;
-            contract: z$1.ZodMiniUnion<readonly [z$1.ZodMiniString<string>, z$1.ZodMiniNull]>;
-            tokenId: z$1.ZodMiniUnion<readonly [z$1.ZodMiniString<string>, z$1.ZodMiniNull]>;
-            amount: z$1.ZodMiniString<string>;
-            decimals: z$1.ZodMiniUnion<readonly [z$1.ZodMiniInt, z$1.ZodMiniNull]>;
-            symbol: z$1.ZodMiniUnion<readonly [z$1.ZodMiniString<string>, z$1.ZodMiniNull]>;
-            logIndex: z$1.ZodMiniUnion<readonly [z$1.ZodMiniInt, z$1.ZodMiniNull]>;
-        }, z$1.core.$strict>>;
-    }, z$1.core.$strict>>;
-    cursor: z$1.ZodMiniUnion<readonly [z$1.ZodMiniString<string>, z$1.ZodMiniNull]>;
-    truncated: z$1.ZodMiniBoolean<boolean>;
-}, z$1.core.$strict>>;
+            from: z.ZodMiniString<string>;
+            to: z.ZodMiniUnion<readonly [z.ZodMiniString<string>, z.ZodMiniNull]>;
+            contract: z.ZodMiniUnion<readonly [z.ZodMiniString<string>, z.ZodMiniNull]>;
+            tokenId: z.ZodMiniUnion<readonly [z.ZodMiniString<string>, z.ZodMiniNull]>;
+            amount: z.ZodMiniString<string>;
+            decimals: z.ZodMiniUnion<readonly [z.ZodMiniInt, z.ZodMiniNull]>;
+            symbol: z.ZodMiniUnion<readonly [z.ZodMiniString<string>, z.ZodMiniNull]>;
+            logIndex: z.ZodMiniUnion<readonly [z.ZodMiniInt, z.ZodMiniNull]>;
+        }, z.core.$strict>>;
+    }, z.core.$strict>>;
+    cursor: z.ZodMiniUnion<readonly [z.ZodMiniString<string>, z.ZodMiniNull]>;
+    truncated: z.ZodMiniBoolean<boolean>;
+}, z.core.$strict>>;
 
 // @public (undocumented)
 type HttpMethod = "GET" | "POST" | "PUT" | "DELETE";
 
 // @public
-const lidoYield: Endpoint<z$1.ZodMiniUndefined, z$1.ZodMiniObject<{
-    apr: z$1.ZodMiniString<string>;
-    at: z$1.ZodMiniNumber<number>;
-}, z$1.core.$strict>>;
+const lidoYield: Endpoint<z.ZodMiniUndefined, z.ZodMiniObject<{
+    apr: z.ZodMiniString<string>;
+    at: z.ZodMiniNumber<number>;
+}, z.core.$strict>>;
 
 // @public (undocumented)
-const nftCollection: Endpoint<z$1.ZodMiniObject<{
-    collection: z$1.ZodMiniString<string>;
-}, z$1.core.$strict>, z$1.ZodMiniObject<{
-    id: z$1.ZodMiniString<string>;
-    name: z$1.ZodMiniUnion<readonly [z$1.ZodMiniString<string>, z$1.ZodMiniNull]>;
-    symbol: z$1.ZodMiniUnion<readonly [z$1.ZodMiniString<string>, z$1.ZodMiniNull]>;
-    description: z$1.ZodMiniUnion<readonly [z$1.ZodMiniString<string>, z$1.ZodMiniNull]>;
-    image: z$1.ZodMiniUnion<readonly [z$1.ZodMiniObject<{
-        url: z$1.ZodMiniString<string>;
-        mime: z$1.ZodMiniUnion<readonly [z$1.ZodMiniString<string>, z$1.ZodMiniNull]>;
-    }, z$1.core.$strict>, z$1.ZodMiniNull]>;
-    totalSupply: z$1.ZodMiniUnion<readonly [z$1.ZodMiniString<string>, z$1.ZodMiniNull]>;
-    standard: z$1.ZodMiniUnion<readonly [z$1.ZodMiniEnum<{
+const nftCollection: Endpoint<z.ZodMiniObject<{
+    collection: z.ZodMiniString<string>;
+}, z.core.$strict>, z.ZodMiniObject<{
+    id: z.ZodMiniString<string>;
+    name: z.ZodMiniUnion<readonly [z.ZodMiniString<string>, z.ZodMiniNull]>;
+    symbol: z.ZodMiniUnion<readonly [z.ZodMiniString<string>, z.ZodMiniNull]>;
+    description: z.ZodMiniUnion<readonly [z.ZodMiniString<string>, z.ZodMiniNull]>;
+    image: z.ZodMiniUnion<readonly [z.ZodMiniObject<{
+        url: z.ZodMiniString<string>;
+        mime: z.ZodMiniUnion<readonly [z.ZodMiniString<string>, z.ZodMiniNull]>;
+    }, z.core.$strict>, z.ZodMiniNull]>;
+    totalSupply: z.ZodMiniUnion<readonly [z.ZodMiniString<string>, z.ZodMiniNull]>;
+    standard: z.ZodMiniUnion<readonly [z.ZodMiniEnum<{
         erc1155: "erc1155";
         erc721: "erc721";
         metaplex: "metaplex";
         "metaplex-compressed": "metaplex-compressed";
         "metaplex-core": "metaplex-core";
         "metaplex-programmable": "metaplex-programmable";
-    }>, z$1.ZodMiniNull]>;
-    spam: z$1.ZodMiniBoolean<boolean>;
-    verified: z$1.ZodMiniBoolean<boolean>;
-}, z$1.core.$strict>>;
+    }>, z.ZodMiniNull]>;
+    spam: z.ZodMiniBoolean<boolean>;
+    verified: z.ZodMiniBoolean<boolean>;
+}, z.core.$strict>>;
 
 // @public (undocumented)
-const nftFloor: Endpoint<z$1.ZodMiniObject<{
-    collection: z$1.ZodMiniString<string>;
-}, z$1.core.$strict>, z$1.ZodMiniObject<{
-    floors: z$1.ZodMiniArray<z$1.ZodMiniObject<{
-        marketplace: z$1.ZodMiniEnum<{
+const nftFloor: Endpoint<z.ZodMiniObject<{
+    collection: z.ZodMiniString<string>;
+}, z.core.$strict>, z.ZodMiniObject<{
+    floors: z.ZodMiniArray<z.ZodMiniObject<{
+        marketplace: z.ZodMiniEnum<{
             looksrare: "looksrare";
             opensea: "opensea";
         }>;
-        amount: z$1.ZodMiniString<string>;
-        currency: z$1.ZodMiniString<string>;
-        retrievedAt: z$1.ZodMiniUnion<readonly [z$1.ZodMiniInt, z$1.ZodMiniNull]>;
-    }, z$1.core.$strict>>;
-}, z$1.core.$strict>>;
+        amount: z.ZodMiniString<string>;
+        currency: z.ZodMiniString<string>;
+        retrievedAt: z.ZodMiniUnion<readonly [z.ZodMiniInt, z.ZodMiniNull]>;
+    }, z.core.$strict>>;
+}, z.core.$strict>>;
 
 // @public (undocumented)
-const nftItem: Endpoint<z$1.ZodMiniObject<{
-    contract: z$1.ZodMiniString<string>;
-    tokenId: z$1.ZodMiniOptional<z$1.ZodMiniString<string>>;
-}, z$1.core.$strict>, z$1.ZodMiniObject<{
-    item: z$1.ZodMiniObject<{
-        contract: z$1.ZodMiniString<string>;
-        tokenId: z$1.ZodMiniUnion<readonly [z$1.ZodMiniString<string>, z$1.ZodMiniNull]>;
-        standard: z$1.ZodMiniEnum<{
+const nftItem: Endpoint<z.ZodMiniObject<{
+    contract: z.ZodMiniString<string>;
+    tokenId: z.ZodMiniOptional<z.ZodMiniString<string>>;
+}, z.core.$strict>, z.ZodMiniObject<{
+    item: z.ZodMiniObject<{
+        contract: z.ZodMiniString<string>;
+        tokenId: z.ZodMiniUnion<readonly [z.ZodMiniString<string>, z.ZodMiniNull]>;
+        standard: z.ZodMiniEnum<{
             erc1155: "erc1155";
             erc721: "erc721";
             metaplex: "metaplex";
@@ -233,40 +233,40 @@ const nftItem: Endpoint<z$1.ZodMiniObject<{
             "metaplex-core": "metaplex-core";
             "metaplex-programmable": "metaplex-programmable";
         }>;
-        balance: z$1.ZodMiniString<string>;
-        name: z$1.ZodMiniUnion<readonly [z$1.ZodMiniString<string>, z$1.ZodMiniNull]>;
-        image: z$1.ZodMiniUnion<readonly [z$1.ZodMiniObject<{
-            url: z$1.ZodMiniString<string>;
-            mime: z$1.ZodMiniUnion<readonly [z$1.ZodMiniString<string>, z$1.ZodMiniNull]>;
-        }, z$1.core.$strict>, z$1.ZodMiniNull]>;
-        animation: z$1.ZodMiniUnion<readonly [z$1.ZodMiniObject<{
-            url: z$1.ZodMiniString<string>;
-            mime: z$1.ZodMiniUnion<readonly [z$1.ZodMiniString<string>, z$1.ZodMiniNull]>;
-        }, z$1.core.$strict>, z$1.ZodMiniNull]>;
-        collection: z$1.ZodMiniUnion<readonly [z$1.ZodMiniObject<{
-            id: z$1.ZodMiniUnion<readonly [z$1.ZodMiniString<string>, z$1.ZodMiniNull]>;
-            name: z$1.ZodMiniUnion<readonly [z$1.ZodMiniString<string>, z$1.ZodMiniNull]>;
-            verified: z$1.ZodMiniBoolean<boolean>;
-        }, z$1.core.$strict>, z$1.ZodMiniNull]>;
-        spam: z$1.ZodMiniBoolean<boolean>;
-    }, z$1.core.$strict>;
-    description: z$1.ZodMiniUnion<readonly [z$1.ZodMiniString<string>, z$1.ZodMiniNull]>;
-    attributes: z$1.ZodMiniArray<z$1.ZodMiniObject<{
-        trait: z$1.ZodMiniString<string>;
-        value: z$1.ZodMiniString<string>;
-    }, z$1.core.$strict>>;
-    externalUrl: z$1.ZodMiniUnion<readonly [z$1.ZodMiniString<string>, z$1.ZodMiniNull]>;
-}, z$1.core.$strict>>;
+        balance: z.ZodMiniString<string>;
+        name: z.ZodMiniUnion<readonly [z.ZodMiniString<string>, z.ZodMiniNull]>;
+        image: z.ZodMiniUnion<readonly [z.ZodMiniObject<{
+            url: z.ZodMiniString<string>;
+            mime: z.ZodMiniUnion<readonly [z.ZodMiniString<string>, z.ZodMiniNull]>;
+        }, z.core.$strict>, z.ZodMiniNull]>;
+        animation: z.ZodMiniUnion<readonly [z.ZodMiniObject<{
+            url: z.ZodMiniString<string>;
+            mime: z.ZodMiniUnion<readonly [z.ZodMiniString<string>, z.ZodMiniNull]>;
+        }, z.core.$strict>, z.ZodMiniNull]>;
+        collection: z.ZodMiniUnion<readonly [z.ZodMiniObject<{
+            id: z.ZodMiniUnion<readonly [z.ZodMiniString<string>, z.ZodMiniNull]>;
+            name: z.ZodMiniUnion<readonly [z.ZodMiniString<string>, z.ZodMiniNull]>;
+            verified: z.ZodMiniBoolean<boolean>;
+        }, z.core.$strict>, z.ZodMiniNull]>;
+        spam: z.ZodMiniBoolean<boolean>;
+    }, z.core.$strict>;
+    description: z.ZodMiniUnion<readonly [z.ZodMiniString<string>, z.ZodMiniNull]>;
+    attributes: z.ZodMiniArray<z.ZodMiniObject<{
+        trait: z.ZodMiniString<string>;
+        value: z.ZodMiniString<string>;
+    }, z.core.$strict>>;
+    externalUrl: z.ZodMiniUnion<readonly [z.ZodMiniString<string>, z.ZodMiniNull]>;
+}, z.core.$strict>>;
 
 // @public (undocumented)
-const nftItems: Endpoint<z$1.ZodMiniObject<{
-    owner: z$1.ZodMiniString<string>;
-    cursor: z$1.ZodMiniOptional<z$1.ZodMiniString<string>>;
-}, z$1.core.$strict>, z$1.ZodMiniObject<{
-    items: z$1.ZodMiniArray<z$1.ZodMiniObject<{
-        contract: z$1.ZodMiniString<string>;
-        tokenId: z$1.ZodMiniUnion<readonly [z$1.ZodMiniString<string>, z$1.ZodMiniNull]>;
-        standard: z$1.ZodMiniEnum<{
+const nftItems: Endpoint<z.ZodMiniObject<{
+    owner: z.ZodMiniString<string>;
+    cursor: z.ZodMiniOptional<z.ZodMiniString<string>>;
+}, z.core.$strict>, z.ZodMiniObject<{
+    items: z.ZodMiniArray<z.ZodMiniObject<{
+        contract: z.ZodMiniString<string>;
+        tokenId: z.ZodMiniUnion<readonly [z.ZodMiniString<string>, z.ZodMiniNull]>;
+        standard: z.ZodMiniEnum<{
             erc1155: "erc1155";
             erc721: "erc721";
             metaplex: "metaplex";
@@ -274,55 +274,55 @@ const nftItems: Endpoint<z$1.ZodMiniObject<{
             "metaplex-core": "metaplex-core";
             "metaplex-programmable": "metaplex-programmable";
         }>;
-        balance: z$1.ZodMiniString<string>;
-        name: z$1.ZodMiniUnion<readonly [z$1.ZodMiniString<string>, z$1.ZodMiniNull]>;
-        image: z$1.ZodMiniUnion<readonly [z$1.ZodMiniObject<{
-            url: z$1.ZodMiniString<string>;
-            mime: z$1.ZodMiniUnion<readonly [z$1.ZodMiniString<string>, z$1.ZodMiniNull]>;
-        }, z$1.core.$strict>, z$1.ZodMiniNull]>;
-        animation: z$1.ZodMiniUnion<readonly [z$1.ZodMiniObject<{
-            url: z$1.ZodMiniString<string>;
-            mime: z$1.ZodMiniUnion<readonly [z$1.ZodMiniString<string>, z$1.ZodMiniNull]>;
-        }, z$1.core.$strict>, z$1.ZodMiniNull]>;
-        collection: z$1.ZodMiniUnion<readonly [z$1.ZodMiniObject<{
-            id: z$1.ZodMiniUnion<readonly [z$1.ZodMiniString<string>, z$1.ZodMiniNull]>;
-            name: z$1.ZodMiniUnion<readonly [z$1.ZodMiniString<string>, z$1.ZodMiniNull]>;
-            verified: z$1.ZodMiniBoolean<boolean>;
-        }, z$1.core.$strict>, z$1.ZodMiniNull]>;
-        spam: z$1.ZodMiniBoolean<boolean>;
-    }, z$1.core.$strict>>;
-    cursor: z$1.ZodMiniUnion<readonly [z$1.ZodMiniString<string>, z$1.ZodMiniNull]>;
-}, z$1.core.$strict>>;
+        balance: z.ZodMiniString<string>;
+        name: z.ZodMiniUnion<readonly [z.ZodMiniString<string>, z.ZodMiniNull]>;
+        image: z.ZodMiniUnion<readonly [z.ZodMiniObject<{
+            url: z.ZodMiniString<string>;
+            mime: z.ZodMiniUnion<readonly [z.ZodMiniString<string>, z.ZodMiniNull]>;
+        }, z.core.$strict>, z.ZodMiniNull]>;
+        animation: z.ZodMiniUnion<readonly [z.ZodMiniObject<{
+            url: z.ZodMiniString<string>;
+            mime: z.ZodMiniUnion<readonly [z.ZodMiniString<string>, z.ZodMiniNull]>;
+        }, z.core.$strict>, z.ZodMiniNull]>;
+        collection: z.ZodMiniUnion<readonly [z.ZodMiniObject<{
+            id: z.ZodMiniUnion<readonly [z.ZodMiniString<string>, z.ZodMiniNull]>;
+            name: z.ZodMiniUnion<readonly [z.ZodMiniString<string>, z.ZodMiniNull]>;
+            verified: z.ZodMiniBoolean<boolean>;
+        }, z.core.$strict>, z.ZodMiniNull]>;
+        spam: z.ZodMiniBoolean<boolean>;
+    }, z.core.$strict>>;
+    cursor: z.ZodMiniUnion<readonly [z.ZodMiniString<string>, z.ZodMiniNull]>;
+}, z.core.$strict>>;
 
 // @public (undocumented)
-const phishingList: Endpoint<z$1.ZodMiniObject<{
-    since: z$1.ZodMiniOptional<z$1.ZodMiniString<string>>;
-}, z$1.core.$strip>, z$1.ZodMiniDiscriminatedUnion<[z$1.ZodMiniObject<{
-    kind: z$1.ZodMiniLiteral<"current">;
-    version: z$1.ZodMiniNumber<number>;
-}, z$1.core.$strip>, z$1.ZodMiniObject<{
-    kind: z$1.ZodMiniLiteral<"diff">;
-    from: z$1.ZodMiniNumber<number>;
-    version: z$1.ZodMiniNumber<number>;
-    deny: z$1.ZodMiniObject<{
-        add: z$1.ZodMiniString<string>;
-        remove: z$1.ZodMiniString<string>;
-    }, z$1.core.$strip>;
-    allow: z$1.ZodMiniObject<{
-        add: z$1.ZodMiniString<string>;
-        remove: z$1.ZodMiniString<string>;
-    }, z$1.core.$strip>;
-}, z$1.core.$strip>, z$1.ZodMiniObject<{
-    kind: z$1.ZodMiniLiteral<"snapshot">;
-    version: z$1.ZodMiniNumber<number>;
-    deny: z$1.ZodMiniString<string>;
-    allow: z$1.ZodMiniString<string>;
-}, z$1.core.$strip>], "kind">>;
+const phishingList: Endpoint<z.ZodMiniObject<{
+    since: z.ZodMiniOptional<z.ZodMiniString<string>>;
+}, z.core.$strip>, z.ZodMiniDiscriminatedUnion<[z.ZodMiniObject<{
+    kind: z.ZodMiniLiteral<"current">;
+    version: z.ZodMiniNumber<number>;
+}, z.core.$strip>, z.ZodMiniObject<{
+    kind: z.ZodMiniLiteral<"diff">;
+    from: z.ZodMiniNumber<number>;
+    version: z.ZodMiniNumber<number>;
+    deny: z.ZodMiniObject<{
+        add: z.ZodMiniString<string>;
+        remove: z.ZodMiniString<string>;
+    }, z.core.$strip>;
+    allow: z.ZodMiniObject<{
+        add: z.ZodMiniString<string>;
+        remove: z.ZodMiniString<string>;
+    }, z.core.$strip>;
+}, z.core.$strip>, z.ZodMiniObject<{
+    kind: z.ZodMiniLiteral<"snapshot">;
+    version: z.ZodMiniNumber<number>;
+    deny: z.ZodMiniString<string>;
+    allow: z.ZodMiniString<string>;
+}, z.core.$strip>], "kind">>;
 
 // @public
-const priceHistory: Endpoint<z$1.ZodMiniObject<{
-    asset: z$1.ZodMiniString<string>;
-    currency: z$1.ZodMiniEnum<{
+const priceHistory: Endpoint<z.ZodMiniObject<{
+    asset: z.ZodMiniString<string>;
+    currency: z.ZodMiniEnum<{
         aud: "aud";
         cad: "cad";
         chf: "chf";
@@ -335,15 +335,15 @@ const priceHistory: Endpoint<z$1.ZodMiniObject<{
         sgd: "sgd";
         usd: "usd";
     }>;
-    range: z$1.ZodMiniEnum<{
+    range: z.ZodMiniEnum<{
         "1d": "1d";
         "1m": "1m";
         "1w": "1w";
         "1y": "1y";
     }>;
-}, z$1.core.$strict>, z$1.ZodMiniUnion<readonly [z$1.ZodMiniObject<{
-    asset: z$1.ZodMiniString<string>;
-    currency: z$1.ZodMiniEnum<{
+}, z.core.$strict>, z.ZodMiniUnion<readonly [z.ZodMiniObject<{
+    asset: z.ZodMiniString<string>;
+    currency: z.ZodMiniEnum<{
         aud: "aud";
         cad: "cad";
         chf: "chf";
@@ -356,20 +356,20 @@ const priceHistory: Endpoint<z$1.ZodMiniObject<{
         sgd: "sgd";
         usd: "usd";
     }>;
-    range: z$1.ZodMiniEnum<{
+    range: z.ZodMiniEnum<{
         "1d": "1d";
         "1m": "1m";
         "1w": "1w";
         "1y": "1y";
     }>;
-    status: z$1.ZodMiniLiteral<"ok">;
-    points: z$1.ZodMiniArray<z$1.ZodMiniObject<{
-        at: z$1.ZodMiniNumber<number>;
-        price: z$1.ZodMiniString<string>;
-    }, z$1.core.$strict>>;
-}, z$1.core.$strict>, z$1.ZodMiniObject<{
-    asset: z$1.ZodMiniString<string>;
-    currency: z$1.ZodMiniEnum<{
+    status: z.ZodMiniLiteral<"ok">;
+    points: z.ZodMiniArray<z.ZodMiniObject<{
+        at: z.ZodMiniNumber<number>;
+        price: z.ZodMiniString<string>;
+    }, z.core.$strict>>;
+}, z.core.$strict>, z.ZodMiniObject<{
+    asset: z.ZodMiniString<string>;
+    currency: z.ZodMiniEnum<{
         aud: "aud";
         cad: "cad";
         chf: "chf";
@@ -382,21 +382,21 @@ const priceHistory: Endpoint<z$1.ZodMiniObject<{
         sgd: "sgd";
         usd: "usd";
     }>;
-    range: z$1.ZodMiniEnum<{
+    range: z.ZodMiniEnum<{
         "1d": "1d";
         "1m": "1m";
         "1w": "1w";
         "1y": "1y";
     }>;
-    status: z$1.ZodMiniEnum<{
+    status: z.ZodMiniEnum<{
         missing: "missing";
         unsupported: "unsupported";
     }>;
-}, z$1.core.$strict>]>>;
+}, z.core.$strict>]>>;
 
 // @public
-const prices: Endpoint<z$1.ZodMiniObject<{
-    currency: z$1.ZodMiniEnum<{
+const prices: Endpoint<z.ZodMiniObject<{
+    currency: z.ZodMiniEnum<{
         aud: "aud";
         cad: "cad";
         chf: "chf";
@@ -409,9 +409,9 @@ const prices: Endpoint<z$1.ZodMiniObject<{
         sgd: "sgd";
         usd: "usd";
     }>;
-    assets: z$1.ZodMiniArray<z$1.ZodMiniString<string>>;
-}, z$1.core.$strip>, z$1.ZodMiniObject<{
-    currency: z$1.ZodMiniEnum<{
+    assets: z.ZodMiniArray<z.ZodMiniString<string>>;
+}, z.core.$strip>, z.ZodMiniObject<{
+    currency: z.ZodMiniEnum<{
         aud: "aud";
         cad: "cad";
         chf: "chf";
@@ -424,220 +424,220 @@ const prices: Endpoint<z$1.ZodMiniObject<{
         sgd: "sgd";
         usd: "usd";
     }>;
-    prices: z$1.ZodMiniArray<z$1.ZodMiniObject<{
-        asset: z$1.ZodMiniString<string>;
-        price: z$1.ZodMiniString<string>;
-        change24h: z$1.ZodMiniUnion<readonly [z$1.ZodMiniString<string>, z$1.ZodMiniNull]>;
-        updatedAt: z$1.ZodMiniNumber<number>;
-    }, z$1.core.$strip>>;
-    missing: z$1.ZodMiniArray<z$1.ZodMiniString<string>>;
-    unsupported: z$1.ZodMiniArray<z$1.ZodMiniString<string>>;
-}, z$1.core.$strip>>;
+    prices: z.ZodMiniArray<z.ZodMiniObject<{
+        asset: z.ZodMiniString<string>;
+        price: z.ZodMiniString<string>;
+        change24h: z.ZodMiniUnion<readonly [z.ZodMiniString<string>, z.ZodMiniNull]>;
+        updatedAt: z.ZodMiniNumber<number>;
+    }, z.core.$strip>>;
+    missing: z.ZodMiniArray<z.ZodMiniString<string>>;
+    unsupported: z.ZodMiniArray<z.ZodMiniString<string>>;
+}, z.core.$strip>>;
 
 // @public (undocumented)
-const privateSend: Endpoint<z$1.ZodMiniObject<{
-    jsonrpc: z$1.ZodMiniLiteral<"2.0">;
-    id: z$1.ZodMiniUnion<readonly [z$1.ZodMiniInt, z$1.ZodMiniString<string>]>;
-    method: z$1.ZodMiniLiteral<"eth_sendRawTransaction">;
-    params: z$1.ZodMiniTuple<readonly [z$1.ZodMiniString<string>], null>;
-}, z$1.core.$strict>, z$1.ZodMiniUnion<readonly [z$1.ZodMiniObject<{
-    jsonrpc: z$1.ZodMiniLiteral<"2.0">;
-    id: z$1.ZodMiniUnion<readonly [z$1.ZodMiniString<string>, z$1.ZodMiniNumber<number>, z$1.ZodMiniNull]>;
-    result: z$1.ZodMiniUnknown;
-}, z$1.core.$strip>, z$1.ZodMiniObject<{
-    jsonrpc: z$1.ZodMiniLiteral<"2.0">;
-    id: z$1.ZodMiniUnion<readonly [z$1.ZodMiniString<string>, z$1.ZodMiniNumber<number>, z$1.ZodMiniNull]>;
-    error: z$1.ZodMiniObject<{
-        code: z$1.ZodMiniInt;
-        message: z$1.ZodMiniString<string>;
-        data: z$1.ZodMiniOptional<z$1.ZodMiniUnknown>;
-    }, z$1.core.$strip>;
-}, z$1.core.$strip>]>>;
+const privateSend: Endpoint<z.ZodMiniObject<{
+    jsonrpc: z.ZodMiniLiteral<"2.0">;
+    id: z.ZodMiniUnion<readonly [z.ZodMiniInt, z.ZodMiniString<string>]>;
+    method: z.ZodMiniLiteral<"eth_sendRawTransaction">;
+    params: z.ZodMiniTuple<readonly [z.ZodMiniString<string>], null>;
+}, z.core.$strict>, z.ZodMiniUnion<readonly [z.ZodMiniObject<{
+    jsonrpc: z.ZodMiniLiteral<"2.0">;
+    id: z.ZodMiniUnion<readonly [z.ZodMiniString<string>, z.ZodMiniNumber<number>, z.ZodMiniNull]>;
+    result: z.ZodMiniUnknown;
+}, z.core.$strip>, z.ZodMiniObject<{
+    jsonrpc: z.ZodMiniLiteral<"2.0">;
+    id: z.ZodMiniUnion<readonly [z.ZodMiniString<string>, z.ZodMiniNumber<number>, z.ZodMiniNull]>;
+    error: z.ZodMiniObject<{
+        code: z.ZodMiniInt;
+        message: z.ZodMiniString<string>;
+        data: z.ZodMiniOptional<z.ZodMiniUnknown>;
+    }, z.core.$strip>;
+}, z.core.$strip>]>>;
 
 // @public (undocumented)
-const privateStatus: Endpoint<z$1.ZodMiniObject<{
-    hash: z$1.ZodMiniString<string>;
-    relay: z$1.ZodMiniOptional<z$1.ZodMiniString<string>>;
-}, z$1.core.$strict>, z$1.ZodMiniObject<{
-    status: z$1.ZodMiniEnum<{
+const privateStatus: Endpoint<z.ZodMiniObject<{
+    hash: z.ZodMiniString<string>;
+    relay: z.ZodMiniOptional<z.ZodMiniString<string>>;
+}, z.core.$strict>, z.ZodMiniObject<{
+    status: z.ZodMiniEnum<{
         cancelled: "cancelled";
         failed: "failed";
         included: "included";
         pending: "pending";
         unknown: "unknown";
     }>;
-}, z$1.core.$strict>>;
+}, z.core.$strict>>;
 
 // @public (undocumented)
-const pushCapabilities: Endpoint<z$1.ZodMiniUndefined, z$1.ZodMiniObject<{
-    platforms: z$1.ZodMiniArray<z$1.ZodMiniEnum<{
+const pushCapabilities: Endpoint<z.ZodMiniUndefined, z.ZodMiniObject<{
+    platforms: z.ZodMiniArray<z.ZodMiniEnum<{
         apns: "apns";
         fcm: "fcm";
     }>>;
-    families: z$1.ZodMiniArray<z$1.ZodMiniEnum<{
+    families: z.ZodMiniArray<z.ZodMiniEnum<{
         bitcoin: "bitcoin";
         evm: "evm";
         solana: "solana";
         tron: "tron";
     }>>;
-}, z$1.core.$strict>>;
+}, z.core.$strict>>;
 
 // @public (undocumented)
-const pushSubscribe: Endpoint<z$1.ZodMiniObject<{
-    platform: z$1.ZodMiniEnum<{
+const pushSubscribe: Endpoint<z.ZodMiniObject<{
+    platform: z.ZodMiniEnum<{
         apns: "apns";
         fcm: "fcm";
     }>;
-    token: z$1.ZodMiniString<string>;
-    key: z$1.ZodMiniString<string>;
-    networks: z$1.ZodMiniArray<z$1.ZodMiniString<string>>;
-    addresses: z$1.ZodMiniArray<z$1.ZodMiniString<string>>;
-}, z$1.core.$strict>, z$1.ZodMiniObject<{
-    id: z$1.ZodMiniString<string>;
-    networks: z$1.ZodMiniArray<z$1.ZodMiniString<string>>;
-    expiresAt: z$1.ZodMiniInt;
-}, z$1.core.$strict>>;
+    token: z.ZodMiniString<string>;
+    key: z.ZodMiniString<string>;
+    networks: z.ZodMiniArray<z.ZodMiniString<string>>;
+    addresses: z.ZodMiniArray<z.ZodMiniString<string>>;
+}, z.core.$strict>, z.ZodMiniObject<{
+    id: z.ZodMiniString<string>;
+    networks: z.ZodMiniArray<z.ZodMiniString<string>>;
+    expiresAt: z.ZodMiniInt;
+}, z.core.$strict>>;
 
 // @public (undocumented)
-const pushUnsubscribe: Endpoint<z$1.ZodMiniUndefined, z$1.ZodMiniUndefined>;
+const pushUnsubscribe: Endpoint<z.ZodMiniUndefined, z.ZodMiniUndefined>;
 
 // @public (undocumented)
-const pushWatch: Endpoint<z$1.ZodMiniObject<{
-    network: z$1.ZodMiniString<string>;
-    hash: z$1.ZodMiniString<string>;
-}, z$1.core.$strict>, z$1.ZodMiniObject<{}, z$1.core.$strict>>;
+const pushWatch: Endpoint<z.ZodMiniObject<{
+    network: z.ZodMiniString<string>;
+    hash: z.ZodMiniString<string>;
+}, z.core.$strict>, z.ZodMiniObject<{}, z.core.$strict>>;
 
 // @public (undocumented)
-const riskScan: Endpoint<z$1.ZodMiniDiscriminatedUnion<[z$1.ZodMiniObject<{
-    kind: z$1.ZodMiniLiteral<"evm">;
-    from: z$1.ZodMiniString<string>;
-    to: z$1.ZodMiniOptional<z$1.ZodMiniString<string>>;
-    value: z$1.ZodMiniString<string>;
-    data: z$1.ZodMiniString<string>;
-}, z$1.core.$strict>, z$1.ZodMiniObject<{
-    kind: z$1.ZodMiniLiteral<"solana">;
-    from: z$1.ZodMiniString<string>;
-    transaction: z$1.ZodMiniString<string>;
-}, z$1.core.$strict>], "kind">, z$1.ZodMiniObject<{
-    provider: z$1.ZodMiniString<string>;
-    findings: z$1.ZodMiniArray<z$1.ZodMiniObject<{
-        code: z$1.ZodMiniEnum<{
+const riskScan: Endpoint<z.ZodMiniDiscriminatedUnion<[z.ZodMiniObject<{
+    kind: z.ZodMiniLiteral<"evm">;
+    from: z.ZodMiniString<string>;
+    to: z.ZodMiniOptional<z.ZodMiniString<string>>;
+    value: z.ZodMiniString<string>;
+    data: z.ZodMiniString<string>;
+}, z.core.$strict>, z.ZodMiniObject<{
+    kind: z.ZodMiniLiteral<"solana">;
+    from: z.ZodMiniString<string>;
+    transaction: z.ZodMiniString<string>;
+}, z.core.$strict>], "kind">, z.ZodMiniObject<{
+    provider: z.ZodMiniString<string>;
+    findings: z.ZodMiniArray<z.ZodMiniObject<{
+        code: z.ZodMiniEnum<{
             "flagged-address": "flagged-address";
             malicious: "malicious";
             suspicious: "suspicious";
         }>;
-        classification: z$1.ZodMiniString<string>;
-        address: z$1.ZodMiniOptional<z$1.ZodMiniString<string>>;
-    }, z$1.core.$strict>>;
-}, z$1.core.$strict>>;
+        classification: z.ZodMiniString<string>;
+        address: z.ZodMiniOptional<z.ZodMiniString<string>>;
+    }, z.core.$strict>>;
+}, z.core.$strict>>;
 
 // @public (undocumented)
-const swapQuote: Endpoint<z$1.ZodMiniObject<{
-    network: z$1.ZodMiniString<string>;
-    sellToken: z$1.ZodMiniString<string>;
-    buyToken: z$1.ZodMiniString<string>;
-    sellAmount: z$1.ZodMiniString<string>;
-    taker: z$1.ZodMiniString<string>;
-    slippageBps: z$1.ZodMiniNumber<unknown>;
-    swapFeeBps: z$1.ZodMiniOptional<z$1.ZodMiniNumber<unknown>>;
-    swapFeeRecipient: z$1.ZodMiniOptional<z$1.ZodMiniString<string>>;
-}, z$1.core.$strip>, z$1.ZodMiniUnion<readonly [z$1.ZodMiniObject<{
-    liquidity: z$1.ZodMiniLiteral<true>;
-    provider: z$1.ZodMiniLiteral<"0x">;
-    sellToken: z$1.ZodMiniString<string>;
-    buyToken: z$1.ZodMiniString<string>;
-    sellAmount: z$1.ZodMiniString<string>;
-    buyAmount: z$1.ZodMiniString<string>;
-    minBuyAmount: z$1.ZodMiniString<string>;
-    allowanceTarget: z$1.ZodMiniUnion<readonly [z$1.ZodMiniString<string>, z$1.ZodMiniNull]>;
-    transaction: z$1.ZodMiniObject<{
-        to: z$1.ZodMiniString<string>;
-        data: z$1.ZodMiniString<string>;
-        value: z$1.ZodMiniString<string>;
-        gas: z$1.ZodMiniUnion<readonly [z$1.ZodMiniString<string>, z$1.ZodMiniNull]>;
-    }, z$1.core.$strip>;
-    fees: z$1.ZodMiniObject<{
-        integrator: z$1.ZodMiniUnion<readonly [z$1.ZodMiniObject<{
-            token: z$1.ZodMiniString<string>;
-            amount: z$1.ZodMiniString<string>;
-        }, z$1.core.$strip>, z$1.ZodMiniNull]>;
-        zeroEx: z$1.ZodMiniUnion<readonly [z$1.ZodMiniObject<{
-            token: z$1.ZodMiniString<string>;
-            amount: z$1.ZodMiniString<string>;
-        }, z$1.core.$strip>, z$1.ZodMiniNull]>;
-    }, z$1.core.$strip>;
-    blockNumber: z$1.ZodMiniString<string>;
-}, z$1.core.$strip>, z$1.ZodMiniObject<{
-    liquidity: z$1.ZodMiniLiteral<false>;
-}, z$1.core.$strip>]>>;
+const swapQuote: Endpoint<z.ZodMiniObject<{
+    network: z.ZodMiniString<string>;
+    sellToken: z.ZodMiniString<string>;
+    buyToken: z.ZodMiniString<string>;
+    sellAmount: z.ZodMiniString<string>;
+    taker: z.ZodMiniString<string>;
+    slippageBps: z.ZodMiniNumber<unknown>;
+    swapFeeBps: z.ZodMiniOptional<z.ZodMiniNumber<unknown>>;
+    swapFeeRecipient: z.ZodMiniOptional<z.ZodMiniString<string>>;
+}, z.core.$strip>, z.ZodMiniUnion<readonly [z.ZodMiniObject<{
+    liquidity: z.ZodMiniLiteral<true>;
+    provider: z.ZodMiniLiteral<"0x">;
+    sellToken: z.ZodMiniString<string>;
+    buyToken: z.ZodMiniString<string>;
+    sellAmount: z.ZodMiniString<string>;
+    buyAmount: z.ZodMiniString<string>;
+    minBuyAmount: z.ZodMiniString<string>;
+    allowanceTarget: z.ZodMiniUnion<readonly [z.ZodMiniString<string>, z.ZodMiniNull]>;
+    transaction: z.ZodMiniObject<{
+        to: z.ZodMiniString<string>;
+        data: z.ZodMiniString<string>;
+        value: z.ZodMiniString<string>;
+        gas: z.ZodMiniUnion<readonly [z.ZodMiniString<string>, z.ZodMiniNull]>;
+    }, z.core.$strip>;
+    fees: z.ZodMiniObject<{
+        integrator: z.ZodMiniUnion<readonly [z.ZodMiniObject<{
+            token: z.ZodMiniString<string>;
+            amount: z.ZodMiniString<string>;
+        }, z.core.$strip>, z.ZodMiniNull]>;
+        zeroEx: z.ZodMiniUnion<readonly [z.ZodMiniObject<{
+            token: z.ZodMiniString<string>;
+            amount: z.ZodMiniString<string>;
+        }, z.core.$strip>, z.ZodMiniNull]>;
+    }, z.core.$strip>;
+    blockNumber: z.ZodMiniString<string>;
+}, z.core.$strip>, z.ZodMiniObject<{
+    liquidity: z.ZodMiniLiteral<false>;
+}, z.core.$strip>]>>;
 
 // @public (undocumented)
-const swapQuoteSolana: Endpoint<z$1.ZodMiniObject<{
-    network: z$1.ZodMiniLiteral<"solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp">;
-    inputMint: z$1.ZodMiniString<string>;
-    outputMint: z$1.ZodMiniString<string>;
-    amount: z$1.ZodMiniString<string>;
-    taker: z$1.ZodMiniString<string>;
-    slippageBps: z$1.ZodMiniNumber<unknown>;
-    platformFeeBps: z$1.ZodMiniOptional<z$1.ZodMiniNumber<unknown>>;
-    feeAccount: z$1.ZodMiniOptional<z$1.ZodMiniString<string>>;
-}, z$1.core.$strip>, z$1.ZodMiniUnion<readonly [z$1.ZodMiniObject<{
-    liquidity: z$1.ZodMiniLiteral<true>;
-    provider: z$1.ZodMiniLiteral<"jupiter">;
-    inputMint: z$1.ZodMiniString<string>;
-    outputMint: z$1.ZodMiniString<string>;
-    inAmount: z$1.ZodMiniString<string>;
-    outAmount: z$1.ZodMiniString<string>;
-    otherAmountThreshold: z$1.ZodMiniString<string>;
-    slippageBps: z$1.ZodMiniNumber<unknown>;
-    setup: z$1.ZodMiniArray<z$1.ZodMiniObject<{
-        programId: z$1.ZodMiniString<string>;
-        accounts: z$1.ZodMiniArray<z$1.ZodMiniObject<{
-            address: z$1.ZodMiniString<string>;
-            signer: z$1.ZodMiniBoolean<boolean>;
-            writable: z$1.ZodMiniBoolean<boolean>;
-        }, z$1.core.$strip>>;
-        data: z$1.ZodMiniString<string>;
-    }, z$1.core.$strip>>;
-    swap: z$1.ZodMiniObject<{
-        programId: z$1.ZodMiniString<string>;
-        accounts: z$1.ZodMiniArray<z$1.ZodMiniObject<{
-            address: z$1.ZodMiniString<string>;
-            signer: z$1.ZodMiniBoolean<boolean>;
-            writable: z$1.ZodMiniBoolean<boolean>;
-        }, z$1.core.$strip>>;
-        data: z$1.ZodMiniString<string>;
-    }, z$1.core.$strip>;
-    cleanup: z$1.ZodMiniUnion<readonly [z$1.ZodMiniObject<{
-        programId: z$1.ZodMiniString<string>;
-        accounts: z$1.ZodMiniArray<z$1.ZodMiniObject<{
-            address: z$1.ZodMiniString<string>;
-            signer: z$1.ZodMiniBoolean<boolean>;
-            writable: z$1.ZodMiniBoolean<boolean>;
-        }, z$1.core.$strip>>;
-        data: z$1.ZodMiniString<string>;
-    }, z$1.core.$strip>, z$1.ZodMiniNull]>;
-    lookupTables: z$1.ZodMiniArray<z$1.ZodMiniString<string>>;
-}, z$1.core.$strip>, z$1.ZodMiniObject<{
-    liquidity: z$1.ZodMiniLiteral<false>;
-}, z$1.core.$strip>]>>;
+const swapQuoteSolana: Endpoint<z.ZodMiniObject<{
+    network: z.ZodMiniLiteral<"solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp">;
+    inputMint: z.ZodMiniString<string>;
+    outputMint: z.ZodMiniString<string>;
+    amount: z.ZodMiniString<string>;
+    taker: z.ZodMiniString<string>;
+    slippageBps: z.ZodMiniNumber<unknown>;
+    platformFeeBps: z.ZodMiniOptional<z.ZodMiniNumber<unknown>>;
+    feeAccount: z.ZodMiniOptional<z.ZodMiniString<string>>;
+}, z.core.$strip>, z.ZodMiniUnion<readonly [z.ZodMiniObject<{
+    liquidity: z.ZodMiniLiteral<true>;
+    provider: z.ZodMiniLiteral<"jupiter">;
+    inputMint: z.ZodMiniString<string>;
+    outputMint: z.ZodMiniString<string>;
+    inAmount: z.ZodMiniString<string>;
+    outAmount: z.ZodMiniString<string>;
+    otherAmountThreshold: z.ZodMiniString<string>;
+    slippageBps: z.ZodMiniNumber<unknown>;
+    setup: z.ZodMiniArray<z.ZodMiniObject<{
+        programId: z.ZodMiniString<string>;
+        accounts: z.ZodMiniArray<z.ZodMiniObject<{
+            address: z.ZodMiniString<string>;
+            signer: z.ZodMiniBoolean<boolean>;
+            writable: z.ZodMiniBoolean<boolean>;
+        }, z.core.$strip>>;
+        data: z.ZodMiniString<string>;
+    }, z.core.$strip>>;
+    swap: z.ZodMiniObject<{
+        programId: z.ZodMiniString<string>;
+        accounts: z.ZodMiniArray<z.ZodMiniObject<{
+            address: z.ZodMiniString<string>;
+            signer: z.ZodMiniBoolean<boolean>;
+            writable: z.ZodMiniBoolean<boolean>;
+        }, z.core.$strip>>;
+        data: z.ZodMiniString<string>;
+    }, z.core.$strip>;
+    cleanup: z.ZodMiniUnion<readonly [z.ZodMiniObject<{
+        programId: z.ZodMiniString<string>;
+        accounts: z.ZodMiniArray<z.ZodMiniObject<{
+            address: z.ZodMiniString<string>;
+            signer: z.ZodMiniBoolean<boolean>;
+            writable: z.ZodMiniBoolean<boolean>;
+        }, z.core.$strip>>;
+        data: z.ZodMiniString<string>;
+    }, z.core.$strip>, z.ZodMiniNull]>;
+    lookupTables: z.ZodMiniArray<z.ZodMiniString<string>>;
+}, z.core.$strip>, z.ZodMiniObject<{
+    liquidity: z.ZodMiniLiteral<false>;
+}, z.core.$strip>]>>;
 
 // @public (undocumented)
-const tokenList: Endpoint<z$1.ZodMiniUndefined, z$1.ZodMiniObject<{
-    network: z$1.ZodMiniString<string>;
-    version: z$1.ZodMiniInt;
-    sources: z$1.ZodMiniArray<z$1.ZodMiniEnum<{
+const tokenList: Endpoint<z.ZodMiniUndefined, z.ZodMiniObject<{
+    network: z.ZodMiniString<string>;
+    version: z.ZodMiniInt;
+    sources: z.ZodMiniArray<z.ZodMiniEnum<{
         coingecko: "coingecko";
         jupiter: "jupiter";
         uniswap: "uniswap";
     }>>;
-    tokens: z$1.ZodMiniArray<z$1.ZodMiniObject<{
-        address: z$1.ZodMiniString<string>;
-        symbol: z$1.ZodMiniString<string>;
-        name: z$1.ZodMiniString<string>;
-        decimals: z$1.ZodMiniInt;
-    }, z$1.core.$strip>>;
-}, z$1.core.$strip>>;
+    tokens: z.ZodMiniArray<z.ZodMiniObject<{
+        address: z.ZodMiniString<string>;
+        symbol: z.ZodMiniString<string>;
+        name: z.ZodMiniString<string>;
+        decimals: z.ZodMiniInt;
+    }, z.core.$strip>>;
+}, z.core.$strip>>;
 
 // (No @packageDocumentation comment for this package)
 

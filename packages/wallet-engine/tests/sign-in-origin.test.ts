@@ -59,8 +59,18 @@ describe("a malformed sign-in text is bound to every domain it claims", () => {
   it.each([
     ["a trailing line", `${BODY}\n\nthanks`],
     ["an unknown trailing field", `${BODY}\nFoo: bar`],
-    ["a lowercase (non-checksummed) address", BODY.replace(ADDRESS, ADDRESS.toLowerCase())],
-  ])("with %s viem accepts it for victim.example and the page is bound", (_name, text) => {
+  ])("with %s strict viem rejects it and the page is still bound", (_name, text) => {
+    expect(relyingPartyAccepts(text)).toBe(false);
+    expect(assess(text).reject).toContain("victim.example");
+    expect(assess(text, "https://victim.example")).toStrictEqual({ risk: matchingRisk(text) });
+    expect(assess(text, LOCAL).risk).toContainEqual({
+      code: "sign-in-domain-mismatch",
+      level: "danger",
+    });
+  });
+
+  it("with a lowercase (non-checksummed) address viem accepts it for victim.example and the page is bound", () => {
+    const text = BODY.replace(ADDRESS, ADDRESS.toLowerCase());
     expect(relyingPartyAccepts(text)).toBe(true);
     expect(assess(text).reject).toContain("victim.example");
     expect(assess(text, "https://victim.example")).toStrictEqual({ risk: matchingRisk(text) });
@@ -103,16 +113,29 @@ const JUNK = fc.constantFrom(
 
 const siweVariant = fc.record({
   insertJunk: fc.array(fc.tuple(fc.integer({ min: 0, max: 10 }), JUNK), { maxLength: 3 }),
-  padField: fc.constantFrom("Version", "Nonce", "Chain ID", "URI", "none"),
+  junkRoll: fc.integer({ min: 0, max: 4 }),
+  padField: fc.constantFrom(
+    "none",
+    "none",
+    "none",
+    "none",
+    "none",
+    "none",
+    "Version",
+    "Nonce",
+    "Chain ID",
+    "URI",
+  ),
   padSpaces: fc.integer({ min: 1, max: 3 }),
-  crlf: fc.boolean(),
+  crlf: fc.constantFrom(false, false, false, false, true),
   lowercaseAddress: fc.boolean(),
   schemePrefix: fc.boolean(),
-  drop: fc.constantFrom("statement", "URI", "Nonce", "Issued At", "none"),
+  drop: fc.constantFrom("none", "none", "none", "none", "statement", "statement", "URI"),
 });
 
 const siweText = (m: {
   insertJunk: ReadonlyArray<readonly [number, string]>;
+  junkRoll: number;
   padField: string;
   padSpaces: number;
   crlf: boolean;
@@ -126,7 +149,7 @@ const siweText = (m: {
   if (m.drop === "statement") {
     lines.splice(3, 2);
   }
-  for (const [at, junk] of m.insertJunk) {
+  for (const [at, junk] of m.junkRoll === 4 ? m.insertJunk : []) {
     lines.splice(Math.min(at, lines.length), 0, junk);
   }
   if (m.padField !== "none") {

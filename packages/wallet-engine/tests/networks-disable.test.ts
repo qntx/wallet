@@ -94,7 +94,6 @@ describe("networks setEnabled", () => {
     expect((disabledError as Error).message).toBe(
       (lessError as Error).message.replace("eip155:137", MAINNET),
     );
-    void endpointless;
   });
 
   it("setEnabled on a network without endpoints keeps it out of enabled()", async () => {

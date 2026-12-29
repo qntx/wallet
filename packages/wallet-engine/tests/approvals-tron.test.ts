@@ -176,13 +176,12 @@ describe("tron indexer candidates", () => {
   const indexer = (pages: ReadonlyArray<{ data: unknown[]; fingerprint?: string }>) => {
     let page = 0;
     return {
-      post: async (path: string, body: unknown) => {
+      post: async (path: string, _body: unknown) => {
         if (path !== "/v1/accounts/transactions/trc20") {
           return Promise.reject(new Error(`unmocked ${path}`));
         }
         const current = pages[Math.min(page, pages.length - 1)] ?? { data: [] };
         page += 1;
-        void body;
         return Promise.resolve({
           success: true,
           data: current.data,

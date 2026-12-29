@@ -139,9 +139,9 @@ async function ownAddresses(ctx: KernelContext, dek: Secret) {
         for (const result of settled) {
           if (result.status === "fulfilled") {
             addresses.add(toAddress(result.value));
-          } else if (
-            !(result.reason instanceof KernelError && result.reason.code === "device-required")
-          ) {
+          } else if (!(
+            result.reason instanceof KernelError && result.reason.code === "device-required"
+          )) {
             throw result.reason instanceof Error ? result.reason : new Error("derivation failed");
           }
         }

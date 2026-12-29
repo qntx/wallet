@@ -62,8 +62,7 @@ describe("slip39 official vectors — valid", () => {
   const valid = official.filter((vector) => vector[2] !== "");
 
   it.each(valid.map((v) => [v[0], v] as const))("%s", async (_name, vector) => {
-    const [description, mnemonics, msHex, xprv] = vector;
-    void description;
+    const [, mnemonics, msHex, xprv] = vector;
     const state = new RecoveryState();
     let complete = false;
     for (const mnemonic of mnemonics) {
