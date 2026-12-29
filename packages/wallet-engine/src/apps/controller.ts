@@ -4,7 +4,9 @@
  * lock/unlock; and the serialized lock lifecycle from engine.ts (`transition`/`schedule` on
  * `wallet.subscribe`) drives every app's `unlock`/`lock`/`close` hooks.
  */
+import { WalletError } from "@qntx/wallet";
 import type { VerifyFactor, Wallet } from "@qntx/wallet";
+import { ChainError } from "@qntx/wallet-chains";
 import type { ChainsApi } from "@qntx/wallet/chains";
 
 import { Controller } from "../controller.ts";
@@ -593,7 +595,28 @@ export function createApps<const A extends ReadonlyArray<AppDefinition<AppId, un
     account: options.account,
     /* Requests the app opens are attributed to it — a provider cannot choose its origin. */
     requests: {
-      prepare: async (input) => options.requests.prepare(input, { kind: "app", id }),
+      prepare: async (input, check) => {
+        try {
+          return await options.requests.prepare(input, { kind: "app", id }, check);
+        } catch (error) {
+          const provider = registrations.get(id)?.provider;
+          if (check !== undefined && provider !== undefined) {
+            if (!unlocked() || (error instanceof WalletError && error.code === "locked")) {
+              throw provider.error("unlock-required", "unlock the vault before signing");
+            }
+            if (
+              error instanceof ChainError ||
+              (error instanceof WalletError && error.code === "invalid-input")
+            ) {
+              throw provider.error(
+                "invalid-input",
+                "the signing request does not match the action",
+              );
+            }
+          }
+          throw error;
+        }
+      },
       outcome: async (id) => options.requests.outcome(id),
       reject: (id) => options.requests.reject(id),
     },

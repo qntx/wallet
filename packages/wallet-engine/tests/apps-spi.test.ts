@@ -8,11 +8,15 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
+import hlVectors from "../../../vectors/chains/hyperliquid.json" with { type: "json" };
 import * as apps from "../src/apps/index.ts";
 import * as spi from "../src/apps/spi.ts";
 import * as main from "../src/index.ts";
+import type { PendingRequest, RequestInput } from "../src/requests/controller.ts";
+import { HL_ENABLE, manualTimer, until, world } from "./apps-helpers.ts";
+import type { World } from "./apps-helpers.ts";
 
 const PKG = fileURLToPath(new URL("..", import.meta.url));
 const SRC = join(PKG, "src");
@@ -149,4 +153,223 @@ describe("apps provider SPI", () => {
        would grow the `/apps` core entry for code every provider bundle already carries. */
     expect(internalValues()).toStrictEqual(["createAppSocketCore"]);
   }, 30_000);
+});
+
+const NOW = 1_700_000_000_000;
+const OTHER = `0x${"12".repeat(20)}`;
+type Substitution = (input: RequestInput) => RequestInput;
+
+const replace =
+  (from: string | RegExp, to: string, network?: string): Substitution =>
+  (input) => {
+    if (input.method !== "evm-sign" || input.request.kind !== "evm.typed-data") {
+      throw new Error("expected an owner document");
+    }
+    const typedData = input.request.typedData.replace(from, to);
+    expect(typedData).not.toBe(input.request.typedData);
+    return {
+      ...input,
+      network: network ?? input.network,
+      request: { ...input.request, network: network ?? input.network, typedData },
+    };
+  };
+
+const otherGroup: Substitution = (input) => {
+  if (
+    input.method !== "evm-sign" ||
+    input.request.kind !== "evm.typed-data" ||
+    input.account.kind !== "hd"
+  ) {
+    throw new Error("expected an HD typed request");
+  }
+  const account = { ...input.account, groupIndex: 1 };
+  return { ...input, account, request: { ...input.request, account } };
+};
+
+const observe = (w: World) => {
+  const prepare = w.requests.prepare.bind(w.requests);
+  const sign = vi.spyOn(w.signers.apis, "sign");
+  let current: RequestInput;
+  let change: Substitution = (input) => input;
+  w.requests.prepare = async (input, ...rest) => {
+    current = change(input);
+    return prepare(current, ...rest);
+  };
+  return {
+    sign,
+    substitute: (next: Substitution) => {
+      change = next;
+    },
+    alter: () => {
+      if (current.method !== "evm-sign" || current.request.kind !== "evm.typed-data") {
+        throw new Error("expected typed data");
+      }
+      Object.assign(current.request, { typedData: "{}" });
+    },
+  };
+};
+
+const reviewed = (w: World, id: string) => {
+  const request: PendingRequest | undefined = w.requests.getState().requests[id];
+  const display = request?.display;
+  if (
+    display === undefined ||
+    !("family" in display) ||
+    display.family !== "evm" ||
+    display.message?.kind !== "typed-data"
+  ) {
+    throw new Error("missing typed review");
+  }
+  expect(request?.stage).toBe("awaiting-approval");
+  expect(display.blind).toBeUndefined();
+  return display.message;
+};
+
+const events = ["prepare", "review", "alter", "approve", "lock", "switch"] as const;
+type Step = (typeof events)[number];
+
+function* traces(prefix: Step[] = []): Generator<Step[]> {
+  yield prefix;
+  if (prefix.length < 4) {
+    for (const event of events) {
+      yield* traces([...prefix, event]);
+    }
+  }
+  if (prefix.length === 0) {
+    let seed = 659;
+    const next = () => {
+      seed = (seed * 48271) % 2147483647;
+      return events[seed % events.length] ?? "prepare";
+    };
+    for (let i = 0; i < 32; i++) {
+      yield Array.from({ length: 12 }, next);
+    }
+  }
+}
+
+const runTrace = async (w: World, gate: ReturnType<typeof observe>, trace: Step[]) => {
+  let signed = 0;
+  let pending: Awaited<ReturnType<typeof w.provider.transfer.toSpot>> | undefined;
+  let live = false;
+  let changed = false;
+  const step = async (event: Step) => {
+    if (event === "prepare" && !live) {
+      pending = await w.provider.transfer.toSpot(w.group, "1");
+      changed = false;
+      live = true;
+    } else if (event === "lock") {
+      w.requests.lock();
+      await w.requests.init();
+      live = false;
+    } else if (event === "switch") {
+      w.requests.invalidateAll();
+      live = false;
+    } else if (event === "alter" && live) {
+      gate.alter();
+      changed = true;
+    } else if (event === "review" && live && pending) {
+      expect(reviewed(w, pending.requestId).hyperliquid).toMatchObject({
+        kind: "usd-class-transfer",
+        toPerp: false,
+        amount: "1",
+      });
+    } else if (event === "approve" && pending) {
+      if (live && !changed) {
+        await w.approve(pending.requestId);
+        await expect(pending.outcome).resolves.toStrictEqual({ kind: "ok" });
+        signed += 1;
+      } else {
+        await expect(w.approve(pending.requestId)).rejects.toThrow(
+          /changed|not awaiting approval|unknown request/,
+        );
+      }
+      live = false;
+    }
+  };
+  for (const event of trace) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- model each ordered transition.
+    await step(event);
+  }
+  w.requests.invalidateAll();
+  return signed;
+};
+
+it("only signs a live unchanged review once across lock, reopen and group switch", async () => {
+  let sequence = 0;
+  const w = await world(0, {
+    timers: manualTimer(NOW),
+    random: (size) => {
+      const bytes = new Uint8Array(size);
+      sequence += 1;
+      bytes[0] = sequence;
+      bytes[1] = Math.floor(sequence / 256);
+      return bytes;
+    },
+  });
+  const gate = observe(w);
+  let signed = 0;
+  for (const trace of traces()) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- traces share one kernel.
+    signed += await runTrace(w, gate, trace);
+    expect(gate.sign).toHaveBeenCalledTimes(signed);
+    expect(w.posted.filter((row) => row.endpoint === "exchange")).toHaveLength(signed);
+  }
+  await w.destroy();
+}, 60_000);
+
+describe.each([false, true])("protected requests (blind signing: %s)", (blind) => {
+  it("refuses unlisted trading domains regardless of blind signing", async () => {
+    const w = await world(0, {
+      timers: manualTimer(NOW),
+      requestOptions: () => ({ blindSigning: () => blind }),
+    });
+    const gate = observe(w);
+    const withdraw = async () =>
+      w.provider.transfer.withdraw(w.group, { destination: OTHER, amount: "25" });
+    const vector = hlVectors.userSigned.find((v) => v.name === "withdraw3 testnet");
+    expect.assert(vector);
+    const pending = await withdraw();
+    const message = reviewed(w, pending.requestId);
+    expect(message.domain).toStrictEqual(vector.typedData.domain);
+    expect(message.hyperliquid).toMatchObject({ kind: "withdraw", chain: "Testnet", amount: "25" });
+    gate.alter();
+    await expect(w.approve(pending.requestId)).rejects.toMatchObject({ code: "invalid-input" });
+    await expect(pending.outcome).rejects.toMatchObject({ category: "approval-rejected" });
+    await expect(w.approve(pending.requestId)).rejects.toThrow(/not awaiting approval/);
+    const before = w.requests.getState();
+    const changes = [
+      replace("HyperliquidSignTransaction", "AnotherVenue"),
+      replace('"version":"1"', '"version":"2"'),
+      replace("421614", "42161"),
+      replace("421614", "42161", "eip155:42161"),
+      replace(vector.typedData.domain.verifyingContract, OTHER),
+      replace(/:Withdraw/g, ":UsdSend"),
+      replace(/:Withdraw/g, ":Unknown"),
+      replace("Testnet", "Mainnet"),
+      replace('"25"', '"26"'),
+      otherGroup,
+    ];
+    for (const change of changes) {
+      gate.substitute(change);
+      // oxlint-disable-next-line eslint/no-await-in-loop -- one substitution per preparation.
+      await expect(withdraw()).rejects.toMatchObject({ category: "invalid-input" });
+    }
+    expect(w.requests.getState()).toBe(before);
+    expect(gate.sign).not.toHaveBeenCalled();
+    expect(w.posted.filter((row) => row.endpoint === "exchange")).toHaveLength(0);
+    gate.substitute((input) => input);
+    // The worker validates the new agent's expiry against its own wall clock.
+    w.timers.time = Date.now();
+    await w.apps.acknowledgeTerms(w.group, "hyperliquid");
+    const enabling = w.apps.enable(w.group, "hyperliquid", HL_ENABLE);
+    await until(() => w.state()?.requestId !== undefined);
+    const id = w.state()?.requestId;
+    expect.assert(id);
+    expect(reviewed(w, id).hyperliquid).toMatchObject({ kind: "approve-agent", chain: "Testnet" });
+    await w.approve(id);
+    await enabling;
+    expect(gate.sign).toHaveBeenCalledTimes(1);
+    expect(w.posted.filter((row) => row.endpoint === "exchange")).toHaveLength(1);
+    await w.destroy();
+  });
 });

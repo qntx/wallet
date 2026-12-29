@@ -18,7 +18,15 @@ import type { AppSocket } from "./socket.ts";
  * "app", id }` — a provider cannot choose its origin or carry a dApp one.
  */
 export type AppRequests = {
-  readonly prepare: (input: RequestInput) => Promise<PendingRequest>;
+  /**
+   * `check` runs synchronously on the decoded request before publication. Throw to refuse it,
+   * independently of blind-signing policy. Checked EVM typed data must stay unchanged until
+   * signed.
+   */
+  readonly prepare: (
+    input: RequestInput,
+    check?: (request: PendingRequest) => void,
+  ) => Promise<PendingRequest>;
   readonly outcome: RequestController["outcome"];
   readonly reject: RequestController["reject"];
 };

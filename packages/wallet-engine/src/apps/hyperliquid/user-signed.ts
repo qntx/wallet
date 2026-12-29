@@ -3,11 +3,7 @@ import type { IRequestTransport } from "@nktkas/hyperliquid";
  * Hyperliquid user-signed actions: EIP-712 documents the account owner signs itself (no agent key)
  * under the `HyperliquidSignTransaction` domain. The typed-data shape is exact — the kernel's
  * recognizer (`wallet-chains/evm/hyperliquid.ts`) describes each document only when the type field
- * list is verbatim, so the approval UI shows the real action instead of a blind payload.
- *
- * The EIP-712 field lists come from the SDK's own `…Types` constants — if the SDK's list changes,
- * the import resolves but the recognizer's `sameFields` check fails, surfacing as a blind payload
- * instead of a wrong signature.
+ * list is verbatim. A change to an SDK field list must fail closed, even with blind signing on.
  */
 import {
   ApproveAgentTypes,
@@ -46,6 +42,15 @@ const EIP712_DOMAIN = [
 ] as const;
 
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
+
+const ACTION = {
+  approveAgent: "approve-agent",
+  approveBuilderFee: "approve-builder-fee",
+  usdClassTransfer: "usd-class-transfer",
+  usdSend: "usd-send",
+  spotSend: "spot-send",
+  withdraw3: "withdraw",
+} as const;
 
 type TypedFields = ReadonlyArray<{ readonly name: string; readonly type: string }>;
 
@@ -145,7 +150,8 @@ const fieldOf = (body: unknown, field: "status" | "response"): unknown => {
 export function createHyperliquidUserSigned(
   options: HyperliquidUserSignedOptions,
 ): HyperliquidUserSigned {
-  const chain = CHAIN[options.network];
+  const { network } = options;
+  const chain = CHAIN[network];
 
   const assertClock = async (): Promise<void> => {
     if (options.clock.skew() === undefined) {
@@ -162,18 +168,19 @@ export function createHyperliquidUserSigned(
   const send = async (
     group: HyperliquidGroup,
     doc: {
-      readonly type: string;
+      readonly type: keyof typeof ACTION;
       readonly types: TypedFields;
       readonly primaryType: string;
       readonly fields: Record<string, unknown>;
       readonly nonceField: "nonce" | "time";
     },
   ): Promise<HyperliquidPendingAction> => {
+    const account = accountRef(group);
     await assertClock();
-    const owner = await options.ownerOf(group);
+    const owner = await options.ownerOf(account);
     const nonce = options.clock.nextNonce(owner);
     const message = {
-      hyperliquidChain: options.network,
+      hyperliquidChain: network,
       ...doc.fields,
       [doc.nonceField]: nonce,
     };
@@ -188,34 +195,54 @@ export function createHyperliquidUserSigned(
       },
       message,
     });
-    const pending = await options.requests.prepare({
-      method: "evm-sign",
-      account: accountRef(group),
-      network: chain.caip,
-      request: {
-        kind: "evm.typed-data",
+    const pending = await options.requests.prepare(
+      {
+        method: "evm-sign",
+        account: { ...account },
         network: chain.caip,
-        account: accountRef(group),
-        typedData,
+        request: {
+          kind: "evm.typed-data",
+          network: chain.caip,
+          account: { ...account },
+          typedData,
+        },
       },
-    });
-    const action = {
-      type: doc.type,
-      signatureChainId: chain.signatureChainId,
-      hyperliquidChain: options.network,
-      ...doc.fields,
-      [doc.nonceField]: nonce,
-    };
+      (request) => {
+        const { display, account: selected } = request;
+        const decoded =
+          "family" in display && display.family === "evm" && display.blind === undefined
+            ? display.message
+            : undefined;
+        if (
+          request.network !== chain.caip ||
+          request.signer?.toLowerCase() !== owner ||
+          !("kind" in selected) ||
+          selected.kind !== "hd" ||
+          !("template" in selected) ||
+          selected.template !== account.template ||
+          selected.walletId !== account.walletId ||
+          selected.groupIndex !== account.groupIndex ||
+          decoded?.kind !== "typed-data" ||
+          decoded.hyperliquid?.kind !== ACTION[doc.type] ||
+          decoded.hyperliquid.chain !== network ||
+          decoded.domain.chainId !== chain.id ||
+          JSON.stringify(decoded.data) !== JSON.stringify(message)
+        ) {
+          throw new HyperliquidError(
+            "invalid-input",
+            "the owner request does not match the Hyperliquid action",
+          );
+        }
+      },
+    );
+    const action = { type: doc.type, signatureChainId: chain.signatureChainId, ...message };
     const outcome = (async (): Promise<HyperliquidActionOutcome> => {
       /* Pre-POST failures are real errors: a refused/expired request is `approval-rejected`, a
          malformed result is `unavailable`. Only what the POST leaves behind is `unknown`. */
       let signature: ReturnType<typeof signatureOf>;
       try {
         const result = await options.requests.outcome(pending.id);
-        if (
-          !("kind" in result) ||
-          (result.kind !== "evm.typed-data" && result.kind !== "evm.personal-message")
-        ) {
+        if (!("kind" in result) || result.kind !== "evm.typed-data") {
           throw new HyperliquidError("unavailable", "the request resolved without a signature");
         }
         signature = signatureOf(result);
