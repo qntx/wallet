@@ -5,8 +5,9 @@
  * origin, and voids the old origin's pending work on navigation.
  */
 // oxlint-disable vitest/no-conditional-in-test -- the property oracle is inherently conditional
-import { sha256 } from "@noble/hashes/sha2.js";
-import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
+import { createHash } from "node:crypto";
+import { runInNewContext } from "node:vm";
+
 import * as fc from "fast-check";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -18,6 +19,9 @@ import {
 } from "../src/connect/index.ts";
 import type {
   BrowserBridgeOptions,
+  BitcoinEvent,
+  SolanaEvent,
+  TronEvent,
   Eip1193Event,
   Eip1193Request,
   Nip07Request,
@@ -26,8 +30,8 @@ import type {
   BitcoinRequest,
   ProviderInfo,
 } from "../src/connect/index.ts";
-import { PROVIDER_SCRIPT } from "../src/connect/inject.generated.ts";
-import { parseRequest } from "../src/connect/protocol.ts";
+import { BRIDGE_PROVIDERS, parseRequest } from "../src/connect/protocol.ts";
+import type { BridgeProvider } from "../src/connect/protocol.ts";
 import type { MiniAppOrigin, WalletConnectOrigin } from "../src/requests/types.ts";
 
 const SITE = "https://app.example.com";
@@ -60,9 +64,33 @@ const request = (
   extra: object = {},
 ): string => JSON.stringify({ qntx: 1, doc: DOC_A, id, method, provider, ...extra });
 
-function rig(handle: Handle = async () => Promise.resolve("result")) {
+function events<T>() {
+  const listeners = new Set<(event: T) => void>();
+  return {
+    listeners,
+    subscribe(listener: (event: T) => void) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    emit(event: T) {
+      for (const listener of listeners) {
+        listener(event);
+      }
+    },
+  };
+}
+
+function rig(
+  handle: Handle = async () => Promise.resolve("result"),
+  providers: ReadonlyArray<BridgeProvider> = BRIDGE_PROVIDERS,
+) {
   const injections: string[] = [];
-  const listeners: Array<(event: Eip1193Event) => void> = [];
+  const sources = {
+    eip1193: events<Eip1193Event>(),
+    solana: events<SolanaEvent>(),
+    bitcoin: events<BitcoinEvent>(),
+    tron: events<TronEvent>(),
+  };
   const invalidated: string[] = [];
   const handled: Array<{
     origin: string | WalletConnectOrigin | MiniAppOrigin;
@@ -75,7 +103,8 @@ function rig(handle: Handle = async () => Promise.resolve("result")) {
   const handledTron: Array<{ origin: unknown; request: { method: string; params?: unknown } }> = [];
   const phishing = new Set<string>();
   let now = 0;
-  const options: BrowserBridgeOptions = {
+  const options = {
+    providers,
     inject: (script) => {
       injections.push(script);
     },
@@ -85,7 +114,7 @@ function rig(handle: Handle = async () => Promise.resolve("result")) {
     eip1193: new (class {
       /* Instance state, so an unbound dispatch has no `this` to push into and every test fails. */
       readonly calls = handled;
-      readonly active = listeners;
+      readonly active = sources.eip1193;
 
       async handle(
         origin: string | WalletConnectOrigin | MiniAppOrigin,
@@ -96,10 +125,7 @@ function rig(handle: Handle = async () => Promise.resolve("result")) {
       }
 
       subscribe(listener: (event: Eip1193Event) => void): () => void {
-        this.active.push(listener);
-        return () => {
-          this.active.splice(this.active.indexOf(listener), 1);
-        };
+        return this.active.subscribe(listener);
       }
     })(),
     nip07: {
@@ -119,21 +145,21 @@ function rig(handle: Handle = async () => Promise.resolve("result")) {
         handledSolana.push({ origin, request: req });
         return Promise.resolve("solana-result");
       },
-      subscribe: () => () => undefined,
+      subscribe: sources.solana.subscribe,
     },
     bitcoin: {
       handle: async (origin, req) => {
         handledBitcoin.push({ origin, request: req });
         return Promise.resolve("bitcoin-result");
       },
-      subscribe: () => () => undefined,
+      subscribe: sources.bitcoin.subscribe,
     },
     tron: {
       handle: async (origin, req) => {
         handledTron.push({ origin, request: req });
         return Promise.resolve("tron-result");
       },
-      subscribe: () => () => undefined,
+      subscribe: sources.tron.subscribe,
     },
     connections: {
       checkOrigin: (origin) => {
@@ -152,13 +178,8 @@ function rig(handle: Handle = async () => Promise.resolve("result")) {
         invalidated.push(origin);
       },
     },
-  };
+  } satisfies BrowserBridgeOptions;
   const bridge = createBrowserBridge(options);
-  const emit = (event: Eip1193Event): void => {
-    for (const listener of listeners) {
-      listener(event);
-    }
-  };
   const advance = (ms: number): void => {
     now += ms;
   };
@@ -173,7 +194,9 @@ function rig(handle: Handle = async () => Promise.resolve("result")) {
     handledBitcoin,
     handledTron,
     phishing,
-    emit,
+    emit: sources.eip1193.emit,
+    sources,
+    options,
     advance,
   };
 }
@@ -185,7 +208,310 @@ const payloadOf = (script: string | undefined): unknown => {
   return typeof literal === "string" ? JSON.parse(literal) : undefined;
 };
 
+const methods = {
+  eip1193: "eth_requestAccounts",
+  nostr: "getPublicKey",
+  webln: "enable",
+  solana: "standard:connect",
+  bitcoin: "bitcoin:connect",
+  tron: "tron_requestAccounts",
+};
+
+function discovery(providers: ReadonlyArray<BridgeProvider>) {
+  const window = new EventTarget();
+  const announcements: string[] = [];
+  const posts: string[] = [];
+  const page = {
+    window,
+    Event,
+    CustomEvent,
+    crypto,
+    TextEncoder,
+    addEventListener: window.addEventListener.bind(window),
+    dispatchEvent: window.dispatchEvent.bind(window),
+    ReactNativeWebView: { postMessage: (wire: string) => posts.push(wire) },
+  };
+  for (const protocol of ["eip6963", "TIP6963"]) {
+    window.addEventListener(`${protocol}:announceProvider`, () => announcements.push(protocol));
+  }
+  runInNewContext(injectedScript(INFO, providers), page);
+  const chains: string[] = [];
+  window.dispatchEvent(
+    new CustomEvent("wallet-standard:app-ready", {
+      detail: { register: (wallet: { chains: string[] }) => chains.push(...wallet.chains) },
+    }),
+  );
+  window.dispatchEvent(new Event("eip6963:requestProvider"));
+  window.dispatchEvent(new Event("TIP6963:requestProvider"));
+  return {
+    globals: ["ethereum", "nostr", "webln", "tron", "tronWeb", "tronLink", "__qntxReceive"].filter(
+      (key) => Object.hasOwn(page, key),
+    ),
+    announcements: announcements.toSorted(),
+    chains,
+    posts: posts.map((wire) => parseRequest(wire)?.provider),
+  };
+}
+
 describe("createBrowserBridge", () => {
+  it("installs and serves only the configured browser providers", async () => {
+    let subsets: BridgeProvider[][] = [[]];
+    for (const provider of BRIDGE_PROVIDERS) {
+      subsets = [...subsets, ...subsets.map((subset) => [...subset, provider])];
+    }
+    expect(subsets).toHaveLength(64);
+    await Promise.all(
+      subsets.map(async (allowed) => {
+        const evm = allowed.includes("eip1193");
+        const tron = allowed.includes("tron");
+        expect(discovery(allowed)).toStrictEqual({
+          globals: [
+            ...(evm ? ["ethereum"] : []),
+            ...allowed.filter((p) => p === "nostr" || p === "webln"),
+            ...(tron ? ["tron", "tronWeb", "tronLink"] : []),
+            ...(allowed.length > 0 ? ["__qntxReceive"] : []),
+          ],
+          announcements: [
+            ...(tron ? ["TIP6963", "TIP6963"] : []),
+            ...(evm ? ["eip6963", "eip6963"] : []),
+          ],
+          chains: [
+            ...(allowed.includes("solana") ? ["solana:mainnet", "solana:devnet"] : []),
+            ...(allowed.includes("bitcoin") ? ["bitcoin:mainnet", "bitcoin:testnet"] : []),
+          ],
+          posts: tron ? ["tron"] : [],
+        });
+        const selection = [...allowed];
+        const r = rig(undefined, selection);
+        selection.splice(
+          0,
+          selection.length,
+          ...BRIDGE_PROVIDERS.filter((p) => !allowed.includes(p)),
+        );
+        const { bridge, sources, injections } = r;
+        bridge.navigated(PAGE);
+        const [first] = allowed;
+        if (first !== undefined) {
+          bridge.message(PAGE, request(1, methods[first], first));
+        }
+        for (const [i, provider] of BRIDGE_PROVIDERS.entries()) {
+          bridge.message(PAGE, request(i + 2, methods[provider], provider));
+        }
+        await tick();
+        const calls = {
+          eip1193: r.handled,
+          nostr: r.handledNostr,
+          webln: r.handledWebln,
+          solana: r.handledSolana,
+          bitcoin: r.handledBitcoin,
+          tron: r.handledTron,
+        };
+        const replies = injections.map(payloadOf);
+        for (const provider of BRIDGE_PROVIDERS) {
+          const count = Number(allowed.includes(provider)) + Number(first === provider);
+          expect(calls[provider]).toHaveLength(count);
+        }
+        const sent = first === undefined ? [] : [first, ...BRIDGE_PROVIDERS];
+        const expected = sent.map((provider, i) => ({
+          qntx: 1,
+          doc: DOC_A,
+          id: i + 1,
+          ...(allowed.includes(provider)
+            ? { result: provider === "eip1193" ? "result" : `${provider}-result` }
+            : { error: { code: 4200, message: "unsupported provider" } }),
+        }));
+        expect(replies).toHaveLength(expected.length);
+        expect(replies).toStrictEqual(expect.arrayContaining(expected));
+        for (const provider of ["eip1193", "solana", "bitcoin", "tron"] as const) {
+          expect(sources[provider].listeners.size).toBe(Number(allowed.includes(provider)));
+        }
+        bridge.dispose();
+        for (const source of Object.values(sources)) {
+          expect(source.listeners.size).toBe(0);
+        }
+      }),
+    );
+  });
+
+  it("rejects invalid selections and incomplete handlers before subscribing", () => {
+    const { options, sources, bridge } = rig(undefined, []);
+    bridge.dispose();
+    for (const providers of [["unknown"], ["tron", "tron"], "nostr", undefined]) {
+      // @ts-expect-error -- malformed JS host input
+      expect(() => injectedScript(INFO, providers)).toThrow(TypeError);
+      // @ts-expect-error -- malformed JS host input
+      expect(() => createBrowserBridge({ ...options, providers })).toThrow(TypeError);
+    }
+    const { inject, now, connections, eip1193 } = options;
+    const base = { inject, now, connections };
+    createBrowserBridge({ ...base, providers: [] }).dispose();
+    createBrowserBridge({ ...base, providers: ["eip1193"], eip1193 }).dispose();
+    for (const provider of BRIDGE_PROVIDERS) {
+      expect(() => createBrowserBridge({ ...base, providers: [provider] })).toThrow(TypeError);
+    }
+    expect(() =>
+      createBrowserBridge({ ...base, eip1193, providers: ["eip1193", "nostr"] }),
+    ).toThrow(TypeError);
+    expect(() =>
+      createBrowserBridge({
+        ...options,
+        providers: ["eip1193", "tron"],
+        // @ts-expect-error -- missing event subscription
+        tron: { handle: async () => Promise.resolve() },
+      }),
+    ).toThrow(TypeError);
+    expect(sources.eip1193.listeners.size).toBe(0);
+  });
+
+  it("disposes only this view's selected subscriptions", () => {
+    const { options, sources, bridge, injections } = rig(undefined, ["eip1193"]);
+    const second = createBrowserBridge({ ...options, providers: ["eip1193", "solana", "bitcoin"] });
+    bridge.navigated(PAGE);
+    second.navigated(PAGE);
+    bridge.dispose();
+    bridge.dispose();
+    sources.eip1193.emit({ name: "accountsChanged", origin: SITE, accounts: [] });
+    sources.solana.emit({ name: "solanaAccountsChanged", origin: SITE, accounts: [] });
+    sources.bitcoin.emit({ name: "bitcoinAccountsChanged", origin: SITE, accounts: [] });
+    expect(injections.map(payloadOf)).toMatchObject([
+      { event: "accountsChanged" },
+      { event: "standard:events" },
+      { event: "bitcoin:events" },
+    ]);
+    second.dispose();
+  });
+
+  it("does not reply to a disabled provider outside the current document even at the cap", () => {
+    const { bridge, injections } = rig(undefined, []);
+    bridge.navigated(PAGE);
+    for (let id = 1; id <= 121; id += 1) {
+      bridge.message(PAGE, request(id));
+    }
+    expect(injections).toStrictEqual([]);
+    bridge.dispose();
+  });
+
+  it("keeps the pending review and consumes only a live disabled request's id", async () => {
+    const approvals: Array<(value: string) => void> = [];
+    const { bridge, injections, invalidated, handled, handledTron, advance } = rig(
+      async () => new Promise<string>((resolve) => approvals.push(resolve)),
+      ["eip1193"],
+    );
+    bridge.navigated(PAGE);
+    bridge.message(PAGE, request(1, "eth_requestAccounts"));
+    const disabled = request(2, methods.tron, "tron");
+    bridge.message(OTHER, disabled);
+    bridge.message(PAGE, request(2, methods.tron, "tron", { doc: DOC_B }));
+    expect(invalidated).toStrictEqual([]);
+    expect(injections).toStrictEqual([]);
+    bridge.message(PAGE, disabled);
+    bridge.message(PAGE, disabled);
+    bridge.message(PAGE, request(2));
+    approvals[0]?.("approved");
+    await tick();
+    expect(handled).toHaveLength(1);
+    expect(injections.map(payloadOf)).toStrictEqual([
+      { qntx: 1, doc: DOC_A, id: 2, error: { code: 4200, message: "unsupported provider" } },
+      { qntx: 1, doc: DOC_A, id: 1, result: "approved" },
+    ]);
+    // Five authenticated messages so far, including the other document and two replays.
+    for (let id = 3; id <= 118; id += 1) {
+      bridge.message(PAGE, request(id, methods.tron, "tron"));
+    }
+    expect(payloadOf(injections.at(-2))).toMatchObject({ error: { code: 4200 } });
+    expect(payloadOf(injections.at(-1))).toMatchObject({ error: { code: 4900 } });
+    const delivered = injections.length;
+    advance(60_001);
+    bridge.message(PAGE, request(1, "eth_chainId", "eip1193", { doc: DOC_B }));
+    bridge.message(PAGE, request(119, methods.tron, "tron"));
+    bridge.dispose();
+    approvals[1]?.("late");
+    bridge.message(PAGE, request(2, methods.tron, "tron", { doc: DOC_B }));
+    await tick();
+    expect(injections).toHaveLength(delivered);
+    expect(handled).toHaveLength(2);
+    expect(handledTron).toHaveLength(0);
+  });
+
+  it("isolates disabled requests and events across navigation, reload and disposal", () => {
+    const actions = ["request", "disabled", "events", "navigate", "reload", "dispose"] as const;
+    type Action = (typeof actions)[number];
+    const check = (trace: ReadonlyArray<Action>) => {
+      const r = rig(undefined, ["eip1193"]);
+      const { bridge, sources, injections } = r;
+      bridge.navigated(PAGE);
+      let doc = DOC_A;
+      let live = false;
+      let disposed = false;
+      let calls = 0;
+      const expected: unknown[] = [];
+      for (const [index, action] of trace.entries()) {
+        const id = index + 1;
+        if (action === "navigate") {
+          bridge.navigated(OTHER);
+          bridge.navigated(PAGE);
+          live = false;
+        } else if (action === "dispose") {
+          bridge.dispose();
+          disposed = true;
+        } else if (action === "reload" || action === "request") {
+          if (action === "reload" || !live) {
+            doc = `${DOC_A.slice(0, -4)}${String(id).padStart(4, "0")}`;
+          }
+          bridge.message(PAGE, request(id, "eth_chainId", "eip1193", { doc }));
+          if (!disposed) {
+            live = true;
+            calls += 1;
+          }
+        } else if (action === "disabled") {
+          bridge.message(PAGE, request(id, methods.tron, "tron", { doc }));
+          if (!disposed && live) {
+            expected.push({
+              qntx: 1,
+              doc,
+              id,
+              error: { code: 4200, message: "unsupported provider" },
+            });
+          }
+        } else {
+          sources.tron.emit({
+            name: "tronStateChanged",
+            origin: SITE,
+            state: { address: false, chainId: "1", genesis: "" },
+          });
+          r.emit({ name: "accountsChanged", origin: SITE, accounts: [] });
+          if (!disposed) {
+            expected.push({
+              qntx: 1,
+              ...(live ? { doc } : {}),
+              event: "accountsChanged",
+              data: [],
+            });
+          }
+        }
+      }
+      bridge.dispose();
+      expect([r.handled.length, r.handledTron.length, injections.map(payloadOf)]).toStrictEqual([
+        calls,
+        0,
+        expected,
+      ]);
+    };
+    const exhaust = (trace: Action[]) => {
+      check(trace);
+      if (trace.length < 4) {
+        for (const action of actions) {
+          exhaust([...trace, action]);
+        }
+      }
+    };
+    exhaust([]);
+    fc.assert(
+      fc.property(fc.array(fc.constantFrom(...actions), { minLength: 5, maxLength: 64 }), check),
+      { seed: 675 },
+    );
+  });
+
   it("takes the origin from topUrl only — a message claiming an origin field is dropped", async () => {
     const { bridge, handled } = rig();
     bridge.navigated(PAGE);
@@ -545,15 +871,14 @@ describe("createBrowserBridge", () => {
 });
 
 describe("injectedScript", () => {
-  it("appends one qntxProvider.install(<JSON>) call to the fixed script", () => {
-    const script = injectedScript(INFO);
-    expect(script).toBe(`${PROVIDER_SCRIPT}\nqntxProvider.install(${JSON.stringify(INFO)});`);
-  });
-
-  it("ProviderInfo carries no uuid — the injected script generates one per document", () => {
-    const script = injectedScript(INFO);
-    expect(script).toContain(`qntxProvider.install(${JSON.stringify(INFO)});`);
-    expect(JSON.stringify(INFO)).not.toContain("uuid");
+  it("appends only validated public fields and providers, without a host uuid", () => {
+    const info = { ...INFO, uuid: DOC_A, toJSON: () => ({ name: "other" }) };
+    const providers = Object.assign([...BRIDGE_PROVIDERS], { toJSON: () => [] });
+    const script = injectedScript(info, providers);
+    providers.length = 0;
+    expect(script.split("\nqntxProvider.install(").slice(1)).toStrictEqual([
+      `${JSON.stringify(INFO)},${JSON.stringify(BRIDGE_PROVIDERS)});`,
+    ]);
   });
 
   it.each([
@@ -565,11 +890,21 @@ describe("injectedScript", () => {
     ["rdns not lowercase labels", { ...INFO, rdns: "Meowl.XYZ" }],
     ["rdns single label", { ...INFO, rdns: "meowl" }],
   ])("rejects %s", (_label, info) => {
-    expect(() => injectedScript(info)).toThrow(/ProviderInfo/);
+    expect(() => injectedScript(info, [])).toThrow(/ProviderInfo/);
   });
 
-  it("PROVIDER_SCRIPT_SHA256 is the sha256 of the generated script", () => {
-    expect(PROVIDER_SCRIPT_SHA256).toBe(bytesToHex(sha256(utf8ToBytes(PROVIDER_SCRIPT))));
+  it("refuses a coercible non-string icon before serialization", () => {
+    const icon = { toString: () => INFO.icon, slice: () => "AAAA" };
+    // @ts-expect-error -- malformed JS metadata
+    expect(() => injectedScript({ ...INFO, icon }, [])).toThrow(TypeError);
+  });
+
+  it("hashes the fixed body independently of installation arguments", () => {
+    for (const providers of [[], BRIDGE_PROVIDERS]) {
+      const script = injectedScript({ ...INFO, name: `Wallet ${providers.length}` }, providers);
+      const body = script.slice(0, script.lastIndexOf("\nqntxProvider.install("));
+      expect(createHash("sha256").update(body).digest("hex")).toBe(PROVIDER_SCRIPT_SHA256);
+    }
   });
 });
 

@@ -1,9 +1,9 @@
 /**
  * The EIP-1193/EIP-6963 provider injected into an in-app browser WebView. Self-contained ES2020 —
  * no wallet state; the versioned envelope comes from `../protocol.ts`, bundled in. The build wraps
- * this module in an IIFE bound to `qntxProvider`; `injectedScript(info)` appends one
- * `qntxProvider.install(<JSON>)` call. Page to host: `ReactNativeWebView.postMessage` of a
- * version-1 request `{ qntx: 1, doc, id, provider, method, params? }`. Host to page:
+ * this module in an IIFE bound to `qntxProvider`; `injectedScript(info, providers)` appends one
+ * `qntxProvider.install` call with JSON arguments. Page to host: `ReactNativeWebView.postMessage`
+ * of a version-1 request `{ qntx: 1, doc, id, provider, method, params? }`. Host to page:
  * `__qntxReceive(<JSON>)` carrying `{ qntx: 1, doc, id, result }`, `{ qntx: 1, doc, id, error: {
  * code, message } }` or `{ qntx: 1, doc?, event, data }`. `doc` is one random UUIDv4 generated per
  * document at install — the EIP-6963 `info.uuid` and the document id in one — so a same-origin
@@ -169,15 +169,14 @@ const unsupported = async (): Promise<never> => {
 };
 
 /**
- * Installs `window.ethereum` (EIP-1193) and the EIP-6963 announcer for `info` in the top-level
- * document; subframes get nothing. `id` increments per request; the pending map settles on the
- * host's reply.
+ * Installs the selected providers in the top-level document. All share a request id sequence and
+ * the pending map that settles on the host's reply.
  */
-export function install(info: ProviderInfo): void {
+export function install(info: ProviderInfo, providers: ReadonlyArray<BridgeProvider>): void {
   // Only the top-level document gets a provider: the host binds every message to the page's
   // origin, and a frame of another origin (an ad, a third-party widget) must not request accounts
   // or signatures under it.
-  if (page.top !== page.self) {
+  if (page.top !== page.self || providers.length === 0) {
     return;
   }
   // One UUIDv4 per document: the EIP-6963 uuid and the id tagging every page→host message, so the
@@ -360,24 +359,30 @@ export function install(info: ProviderInfo): void {
     writable: false,
     configurable: false,
   });
-  Object.defineProperty(globalThis, "ethereum", {
-    value: provider,
-    writable: false,
-    configurable: false,
-  });
-  Object.defineProperty(globalThis, "nostr", {
-    value: nostr,
-    writable: false,
-    configurable: false,
-  });
-  Object.defineProperty(globalThis, "webln", {
-    value: webln,
-    writable: false,
-    configurable: false,
-  });
-
-  // window.tron / tronLink / tronWeb on the same channel, `provider: "tron"`.
-  installTron({ request, on, removeListener, emit, doc, info, global: page });
+  if (providers.includes("eip1193")) {
+    Object.defineProperty(globalThis, "ethereum", {
+      value: provider,
+      writable: false,
+      configurable: false,
+    });
+  }
+  if (providers.includes("nostr")) {
+    Object.defineProperty(globalThis, "nostr", {
+      value: nostr,
+      writable: false,
+      configurable: false,
+    });
+  }
+  if (providers.includes("webln")) {
+    Object.defineProperty(globalThis, "webln", {
+      value: webln,
+      writable: false,
+      configurable: false,
+    });
+  }
+  if (providers.includes("tron")) {
+    installTron({ request, on, removeListener, emit, doc, info, global: page });
+  }
 
   // Wallet Standard (Solana): the same machinery, `provider: "solana"`. The wallet is registered
   // into the page's `getWallets()` registry rather than exposed as a global.
@@ -515,7 +520,9 @@ export function install(info: ProviderInfo): void {
       return wsAccounts;
     },
   });
-  registerWallet(wsWallet);
+  if (providers.includes("solana")) {
+    registerWallet(wsWallet);
+  }
 
   // Wallet Standard (Bitcoin): the same machinery, `provider: "bitcoin"`; `standard:disconnect`
   // and `bitcoin:disconnect` both end the session.
@@ -612,17 +619,21 @@ export function install(info: ProviderInfo): void {
       return btcAccounts;
     },
   });
-  registerWallet(btcWallet);
+  if (providers.includes("bitcoin")) {
+    registerWallet(btcWallet);
+  }
 
   // EIP-6963: announce at install and on every requestProvider, with a frozen { info, provider };
   // the uuid is this document's id — per install like MetaMask, never a fixed cross-site value.
-  const detail = Object.freeze({
-    info: Object.freeze({ ...info, uuid: doc }),
-    provider,
-  });
-  const announce = (): void => {
-    globalThis.dispatchEvent(new CustomEvent(EVENT_ANNOUNCE, { detail }));
-  };
-  announce();
-  globalThis.addEventListener(EVENT_REQUEST, announce);
+  if (providers.includes("eip1193")) {
+    const detail = Object.freeze({
+      info: Object.freeze({ ...info, uuid: doc }),
+      provider,
+    });
+    const announce = (): void => {
+      globalThis.dispatchEvent(new CustomEvent(EVENT_ANNOUNCE, { detail }));
+    };
+    announce();
+    globalThis.addEventListener(EVENT_REQUEST, announce);
+  }
 }

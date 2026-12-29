@@ -9,6 +9,13 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ## [Unreleased]
 
+### Breaking changes
+
+- `@qntx/wallet-engine/connect`: pass the same explicit provider list to `injectedScript(info,
+  providers)` and `createBrowserBridge({ providers, … })`. Only selected handlers are required,
+  subscribed and called, even for direct page messages. Use `BRIDGE_PROVIDERS` from
+  `@qntx/wallet-engine/connect/protocol` to retain all six. Mini-apps are unchanged. (#675)
+
 ## [0.19.0] - 2026-12-30
 
 Electron hosts can isolate secret display, check a written backup, enforce a main-process command
