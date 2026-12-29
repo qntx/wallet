@@ -55,7 +55,7 @@
     "check:pkg": "vp pack && bun ../../scripts/check-dist-deps.ts . && bun ../../scripts/check-api.ts . && publint && attw --pack . --profile esm-only && bun ../../scripts/check-native-pack.ts ."
   },
   "devDependencies": {
-    "@arethetypeswrong/cli": "0.18.5",
+    "@arethetypeswrong/cli": "0.18.6",
     "@qntx/nostr": "0.19.2",
     "@qntx/nostr-native": "0.19.2",
     "@qntx/spark": "0.5.2",

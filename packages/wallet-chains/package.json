@@ -90,7 +90,7 @@
     "ox": "1.9.1"
   },
   "devDependencies": {
-    "@arethetypeswrong/cli": "0.18.5",
+    "@arethetypeswrong/cli": "0.18.6",
     "@metamask/eth-sig-util": "10.0.1",
     "@qntx/tsconfig": "1.0.1",
     "@scure/bip39": "2.4.0",
@@ -100,13 +100,13 @@
     "@solana-program/token": "0.18.0",
     "@solana-program/token-2022": "0.20.1",
     "@solana/kit": "8.6.0",
-    "@types/node": "26.6.11",
+    "@types/node": "26.6.12",
     "bitcoinjs-lib": "7.0.5",
     "ecpair": "3.0.2",
     "fast-check": "4.11.0",
     "publint": "0.3.25",
     "tiny-secp256k1": "2.2.5",
-    "typescript": "7.0.2",
+    "typescript": "7.1.2",
     "viem": "2.58.8",
     "vite-plus": "1.8.0"
   },
