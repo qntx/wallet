@@ -6,4 +6,8 @@
 minimumReleaseAge = 604800
 # @qntx/nostr and @qntx/nostr-native 0.19.2 (published 2026-12-08): the security patch
 # release, adopted in the same week. Remove these entries on 2026-12-15.
-minimumReleaseAgeExcludes = ["@qntx/nostr@0.19.2", "@qntx/nostr-native@0.19.2"]
+# Owner approved node-forge@1.5.0 on 2026-12-30 to fix GHSA-v27q-xm59-5w47,
+# GHSA-4f24-j528-49r3, GHSA-8vcw-c7rf-mfwq, GHSA-j9p8-jr9h-jf4f,
+# GHSA-9qhm-wq3j-j774, GHSA-q5xr-2c22-5qfr and GHSA-cr65-7wx4-q5vw.
+# Remove the node-forge exception on or after 2027-01-03 18:29 UTC (seven days old).
+minimumReleaseAgeExcludes = ["@qntx/nostr@0.19.2", "@qntx/nostr-native@0.19.2", "node-forge@1.5.0"]
