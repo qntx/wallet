@@ -9,6 +9,12 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ## [Unreleased]
 
+### Added
+
+- `@qntx/wallet-engine/apps/polymarket`: `PolymarketMarket.terms` exposes the venue’s rules,
+  resolution source, category and verified parent event slug together. Markets remain available
+  without `terms` when the facts are incomplete or ambiguous. (#655)
+
 ## [0.19.0] - 2026-12-30
 
 Electron hosts can isolate secret display, check a written backup, enforce a main-process command

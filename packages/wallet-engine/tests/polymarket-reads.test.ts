@@ -14,11 +14,13 @@ import type { Wallet } from "@qntx/wallet";
 
 import { PolymarketError } from "../src/apps/polymarket/errors.ts";
 import { createPolymarketHttp } from "../src/apps/polymarket/http.ts";
+import type { PolymarketMarket } from "../src/apps/polymarket/index.ts";
 import { createPolymarketMarkets } from "../src/apps/polymarket/markets.ts";
 import { createPolymarketProvider } from "../src/apps/polymarket/provider.ts";
 import { createAppStorage } from "../src/apps/storage.ts";
 import { createMemoryEngineStore } from "../src/store/memory.ts";
 import { credentialsStore, networksStub } from "./apps-helpers.ts";
+import sample from "./fixtures/polymarket/synthetic-associations.json" with { type: "json" };
 import { manualTimers } from "./support/timers.ts";
 
 type Fixture = {
@@ -96,10 +98,13 @@ const NO_REQUESTS = {} as Parameters<typeof createPolymarketProvider>[0]["reques
 /* Reads never reach the credential store — an always-open empty one is enough. */
 const NO_CREDENTIALS = credentialsStore(() => createMemoryEngineStore());
 
-const provider = () =>
+const provider = (
+  fetch = fixtureFetch(FIXTURES),
+  setTimer: ReturnType<typeof manualTimers>["setTimer"] = () => () => undefined,
+) =>
   createPolymarketProvider({
-    fetch: fixtureFetch(FIXTURES),
-    setTimer: () => () => undefined,
+    fetch,
+    setTimer,
     now: () => 1_800_000_000_000,
     wallet: NO_WALLET,
     credentials: NO_CREDENTIALS,
@@ -120,6 +125,273 @@ const provider = () =>
     }),
     logger: { warn: () => undefined },
   }).markets;
+
+const sibling = required(sample.markets[0]);
+const selected = required(sample.markets[1]);
+const link = { id: sample.id, slug: sample.slug };
+const detail = { ...selected, events: [link] };
+const terms = {
+  rules: selected.description,
+  resolutionSource: selected.resolutionSource,
+  category: selected.category,
+  eventSlug: sample.slug,
+};
+
+const replay = (...answers: unknown[]) => {
+  const paths: string[] = [];
+  const reads = provider(async (input) => {
+    paths.push(new URL(String(input)).pathname);
+    await Promise.resolve();
+    return Response.json(answers.shift());
+  });
+  return { reads, paths };
+};
+
+const checkAssociations = async () => {
+  const other = { ...link, slug: `${link.slug}-other` };
+  const invalid = [
+    undefined,
+    null,
+    [],
+    [link, link],
+    [link, other],
+    [{}],
+    [{ slug: null }],
+    [{ ...link, id: "" }],
+    [{ ...link, category: sibling.category }],
+    ...["", "-start", "end-", "a/b", "a?b", "é", "x\n"].map((slug) => [{ slug }]),
+  ];
+  await Promise.all(
+    invalid.map(async (events) => {
+      const { reads, paths } = replay({ ...detail, events });
+      await expect(reads.market(selected.slug)).resolves.not.toHaveProperty("terms");
+      expect(paths).toHaveLength(1);
+    }),
+  );
+  const conflicts = [
+    [],
+    [sibling],
+    [selected, selected],
+    ...(["id", "slug", "conditionId"] as const).map((key) => [
+      selected,
+      { ...sibling, [key]: selected[key] },
+    ]),
+    ...[
+      { id: sibling.id },
+      { slug: sibling.slug },
+      { conditionId: sibling.conditionId },
+      { outcomes: '["No","Yes"]' },
+      { clobTokenIds: '["202","201"]' },
+      { description: sibling.description },
+      { resolutionSource: sibling.resolutionSource },
+      { category: sibling.category },
+      { events: [other] },
+      { events: [link, link] },
+    ].map((change) => [{ ...selected, ...change }]),
+  ];
+  await Promise.all(
+    conflicts.map(async (markets) => {
+      const event = { ...sample, markets };
+      const embedded = { ...selected, events: [event] };
+      const { reads } = replay(detail, event, [embedded], embedded, sample);
+      await expect(reads.market(selected.slug)).resolves.not.toHaveProperty("terms");
+      const [listed] = await reads.markets();
+      expect(listed).not.toHaveProperty("terms");
+      await expect(reads.market(selected.slug)).resolves.not.toHaveProperty("terms");
+    }),
+  );
+  await Promise.all(
+    [{ id: "99" }, { category: sibling.category }, { markets: null }].map(async (change) => {
+      await expect(
+        replay(detail, { ...sample, ...change }).reads.market(detail.slug),
+      ).resolves.not.toHaveProperty("terms");
+    }),
+  );
+  const embedded = { ...selected, events: [sample] };
+  const duplicates = replay(
+    [embedded, embedded],
+    { events: [sample, { ...sample, id: "60", slug: other.slug }] },
+    [
+      { ...sample, markets: [selected] },
+      { ...sample, markets: [sibling] },
+    ],
+    { ...sample, markets: [selected, selected] },
+  );
+  const listed = await duplicates.reads.markets();
+  const events = [
+    ...(await duplicates.reads.search("sample")),
+    ...(await duplicates.reads.events()),
+    await duplicates.reads.event(sample.slug),
+  ];
+  for (const row of [...listed, ...events.flatMap((event) => event.markets)]) {
+    expect(row).not.toHaveProperty("terms");
+  }
+  const v2 = {
+    ...detail,
+    version: "v2",
+    positionIds: ["201", "202"],
+    clobTokenIds: sibling.clobTokenIds,
+  };
+  const event = { ...sample, markets: [v2] };
+  const { reads } = replay(v2, event, { ...v2, positionIds: ["202", "201"] }, event);
+  await expect(reads.market(v2.slug)).resolves.toMatchObject({ terms, assetIds: v2.positionIds });
+  await expect(reads.market(v2.slug)).resolves.not.toHaveProperty("terms");
+};
+
+const checkFacts = async () => {
+  const absent = [undefined, null, "", "  ", "a\0b"];
+  const missing = [
+    ...absent.map((description) => ({ description })),
+    ...absent.map((category) => ({ category })),
+    ...[
+      ...absent,
+      "http://source.example",
+      "//source.example",
+      "../source",
+      "http ://source.example",
+      "source.example/path",
+      "data:text/plain,x",
+      "ftp://source.example",
+      "https:relative",
+      "https://",
+      "https://a@source.example",
+      "https://a:b@source.example",
+      "https://bad host",
+      "https://source.example/\npath",
+      "ht\ttps://source.example",
+    ].map((resolutionSource) => ({ resolutionSource })),
+  ];
+  await Promise.all(
+    missing.map(async (change) => {
+      const row = { ...selected, ...change };
+      const event = { ...sample, markets: [row] };
+      const { reads } = replay(event, { ...row, events: [link] }, event);
+      const found = await reads.event(sample.slug);
+      expect(found.markets[0]).not.toHaveProperty("terms");
+      await expect(reads.market(row.slug)).resolves.not.toHaveProperty("terms");
+    }),
+  );
+  const row = {
+    ...selected,
+    category: undefined,
+    description: "🟩".repeat(4096),
+    resolutionSource: "  Official results  ",
+  };
+  const parent = { ...sample, slug: "A".repeat(256), category: selected.category, markets: [row] };
+  const { reads } = replay({ ...row, events: [{ slug: parent.slug }] }, parent);
+  await expect(reads.market(row.slug)).resolves.toMatchObject({
+    terms: {
+      ...terms,
+      rules: row.description,
+      resolutionSource: row.resolutionSource,
+      eventSlug: parent.slug,
+    },
+  });
+};
+
+const checkMalformed = async () => {
+  const malformed = { name: "PolymarketError", category: "malformed" };
+  const invalid = [
+    { description: 1 },
+    { category: [] },
+    { resolutionSource: {} },
+    { events: {} },
+    { events: [{ slug: 0 }] },
+    { description: "a".repeat(8193) },
+    { resolutionSource: "a".repeat(8193) },
+    { category: "a".repeat(8193) },
+    { events: [{ slug: "a".repeat(257) }] },
+    { slug: sibling.slug },
+    { outcomes: "{}" },
+    { outcomes: "[1]" },
+    { clobTokenIds: "not json" },
+    { outcomePrices: "{broken" },
+    { outcomePrices: '["1"]' },
+    { version: "v2", positionIds: [String(2n ** 256n), "202"] },
+    { version: "v2", positionIds: ["201", "invalid", "202"] },
+    { version: "v2", positionIds: ["201"] },
+  ];
+  await Promise.all(
+    invalid.map(async (change) => {
+      await expect(
+        replay({ ...detail, ...change }, sample).reads.market(detail.slug),
+      ).rejects.toMatchObject(malformed);
+    }),
+  );
+  const broken = { ...sample, markets: [selected, { ...sibling, outcomes: "[" }] };
+  await expect(replay([{ ...detail, events: [broken] }]).reads.markets()).rejects.toMatchObject(
+    malformed,
+  );
+  await expect(replay(detail, broken).reads.market(detail.slug)).rejects.toMatchObject(malformed);
+  await expect(
+    replay(detail, { ...sample, slug: "wrong" }).reads.market(detail.slug),
+  ).rejects.toMatchObject(malformed);
+  const { reads, paths } = replay();
+  await expect(reads.market("../other")).rejects.toMatchObject(malformed);
+  await expect(reads.event("../other")).rejects.toMatchObject(malformed);
+  expect(paths).toHaveLength(0);
+};
+
+const gate = () => {
+  let release: () => void;
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { wait, open: () => release() };
+};
+
+const checkInterleaving = async () => {
+  const started = gate();
+  const delayed = gate();
+  const other = { id: "60", slug: "another-series" };
+  const reads = provider(async (input) => {
+    const path = new URL(String(input)).pathname;
+    if (path === `/markets/slug/${selected.slug}`) {
+      return Response.json(detail);
+    }
+    if (path === `/events/slug/${sample.slug}`) {
+      started.open();
+      await delayed.wait;
+      return Response.json(sample);
+    }
+    if (path === `/markets/slug/${sibling.slug}`) {
+      return Response.json({ ...sibling, events: [other] });
+    }
+    return Response.json({ ...sample, ...other, markets: [sibling] });
+  });
+  const pending = reads.market(selected.slug);
+  await started.wait;
+  const second = await reads.market(sibling.slug);
+  delayed.open();
+  await expect(pending).resolves.toMatchObject({ terms });
+  expect(second.terms).toMatchObject({ rules: sibling.description, eventSlug: other.slug });
+
+  await Promise.all(
+    ["network", "timeout"].map(async (category) => {
+      const timers = manualTimers();
+      let requests = 0;
+      const failing = provider(async (_input, init) => {
+        requests += 1;
+        if (requests === 1) {
+          return Response.json(detail);
+        }
+        if (category === "network") {
+          throw new TypeError("offline");
+        }
+        const hanging = new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(new Error("aborted")), {
+            once: true,
+          });
+        });
+        await timers.fire();
+        return hanging;
+      }, timers.setTimer);
+      await expect(failing.market(selected.slug)).rejects.toMatchObject({ category });
+      expect(requests).toBe(2);
+      expect(timers.armed()).toBe(0);
+    }),
+  );
+};
 
 describe("polymarket market reads", () => {
   const markets = provider();
@@ -166,6 +438,156 @@ describe("polymarket market reads", () => {
 
     const event = await markets.event(required(fixture("event").request.url.split("/").pop()));
     expect(event.markets.length).toBeGreaterThan(0);
+  });
+
+  it("binds rules and parent event to the selected condition", async () => {
+    const [recorded] = await markets.events({
+      closed: false,
+      limit: 1,
+      order: "volume",
+      ascending: false,
+    });
+    const neg = await markets.market(PICKS.negrisk.slug);
+    const parent = required(recorded);
+    expect(parent.slug).toBe("democratic-presidential-nominee-2028");
+    expect(parent.markets.length).toBeGreaterThan(1);
+    expect(
+      parent.markets.filter((row) => row.conditionId === PICKS.negrisk.conditionId),
+    ).toMatchObject([
+      { id: neg.id, slug: neg.slug, outcomes: neg.outcomes, assetIds: neg.assetIds },
+    ]);
+    expect(neg).toMatchObject({
+      id: "559709",
+      slug: PICKS.negrisk.slug,
+      conditionId: PICKS.negrisk.conditionId,
+      outcomes: ["Yes", "No"],
+    });
+    expect(neg.assetIds[0]).toBe(PICKS.negrisk.assetId);
+    expect(neg).not.toHaveProperty("terms");
+    expect(parent.markets.every((row) => !("terms" in row))).toBe(true);
+    await expect(markets.market(PICKS.closed.slug)).resolves.not.toHaveProperty("terms");
+
+    const { reads, paths } = replay(detail, sample, [sample], { events: [sample] }, sample, [
+      { ...selected, events: [sample] },
+      { ...sibling, events: [link] },
+    ]);
+    const market = await reads.market(selected.slug);
+    expect(market).toMatchObject({ terms, outcomes: ["Yes", "No"], assetIds: ["201", "202"] });
+    const events = await reads.events();
+    const search = await reads.search("sample");
+    for (const event of [
+      required(events[0]),
+      required(search[0]),
+      await reads.event(sample.slug),
+    ]) {
+      expect(event.markets).toMatchObject([
+        {
+          conditionId: sibling.conditionId,
+          terms: { rules: sibling.description, resolutionSource: sibling.resolutionSource },
+        },
+        {
+          conditionId: selected.conditionId,
+          terms,
+          assetIds: market.assetIds,
+          outcomes: market.outcomes,
+        },
+      ]);
+    }
+    const [listed, unconfirmed] = await reads.markets();
+    expect(listed).toMatchObject({ terms });
+    expect(unconfirmed).not.toHaveProperty("terms");
+    expect(paths).toStrictEqual([
+      `/markets/slug/${selected.slug}`,
+      `/events/slug/${sample.slug}`,
+      "/events",
+      "/public-search",
+      `/events/slug/${sample.slug}`,
+      "/markets",
+    ]);
+    await checkAssociations();
+    await checkFacts();
+    await checkMalformed();
+    await checkInterleaving();
+  });
+
+  it("keeps discovery, detail and resolution independent across selection traces", async () => {
+    const steps = ["list", "search", "detail", "event", "resolve", "switch"] as const;
+    type Step = (typeof steps)[number];
+    const recorded = fixture("market-primary").response;
+    const event = fixture("event");
+    const slug = required(event.request.url.split("/").pop());
+    const reference = [
+      ...sample.markets.map((row) => ({
+        ...row,
+        parent: sample.slug,
+        expected: {
+          rules: row.description,
+          resolutionSource: row.resolutionSource,
+          category: row.category,
+          eventSlug: sample.slug,
+        },
+      })),
+      { ...PICKS.primary, parent: slug, expected: undefined },
+    ];
+    const fixtures = [
+      ...FIXTURES,
+      ...[
+        ["/markets", [recorded, ...sample.markets.map((row) => ({ ...row, events: [sample] }))]],
+        ["/public-search?q=sample", { events: [sample, event.response] }],
+        [`/events/slug/${sample.slug}`, { ...sample, markets: sample.markets.toReversed() }],
+        ...sample.markets.map(
+          (row) => [`/markets/slug/${row.slug}`, { ...row, events: [link] }] as const,
+        ),
+      ].map(([path, response]) => ({
+        request: { method: "GET", url: `https://gamma-api.polymarket.com${path}` },
+        fetchedAt: event.fetchedAt,
+        response,
+      })),
+    ];
+    const trace = async (order: Step[]) => {
+      const reads = provider(fixtureFetch(fixtures));
+      let pick = required(reference[0]);
+      const check = (rows: ReadonlyArray<PolymarketMarket>) => {
+        const row = required(rows.find((item) => item.conditionId === pick.conditionId));
+        expect(row.slug).toBe(pick.slug);
+        expect(row.terms).toStrictEqual(pick.expected);
+      };
+      const actions = {
+        switch: () => {
+          pick = required(reference[(reference.indexOf(pick) + 1) % reference.length]);
+        },
+        resolve: async () => {
+          const [resolution] = await reads.resolution(PICKS.closed.conditionId);
+          expect(resolution).not.toHaveProperty("resolutionSource");
+        },
+        list: async () => check(await reads.markets()),
+        search: async () => {
+          const found = await reads.search("sample");
+          check(found.flatMap((row) => row.markets));
+        },
+        detail: async () => check([await reads.market(pick.slug)]),
+        event: async () => {
+          const found = await reads.event(pick.parent);
+          check(found.markets);
+        },
+      };
+      let previous = Promise.resolve();
+      for (const step of order) {
+        previous = previous.then(actions[step]);
+      }
+      await previous;
+    };
+    let orders: Step[][] = [[]];
+    const exhaustive: Step[][] = [];
+    for (let length = 1; length <= 4; length += 1) {
+      orders = orders.flatMap((prefix) => steps.map((step) => [...prefix, step]));
+      exhaustive.push(...orders);
+    }
+    await Promise.all(exhaustive.map(trace));
+    await fc.assert(
+      fc.asyncProperty(fc.array(fc.constantFrom(...steps), { minLength: 5, maxLength: 32 }), trace),
+      { seed: 655, numRuns: 32 },
+    );
   });
 
   it("searches events only", async () => {
@@ -395,7 +817,7 @@ describe("polymarket hostile responses", () => {
   /** "normalized" | "typed" | "untyped" | "partial" — what a mangled answer produced. */
   const marketOutcome = async (body: unknown): Promise<string> => {
     try {
-      const market = await markets(body).market("x");
+      const market = await markets(body).market(PICKS.primary.slug);
       /* A surviving parse must still be normalized: ids match outcomes. */
       return market.assetIds.length === market.outcomes.length ? "normalized" : "partial";
     } catch (error) {
@@ -422,7 +844,7 @@ describe("polymarket hostile responses", () => {
     recorded["version"] = "v2";
     recorded["positionIds"] = ["111", "222"];
     recorded["clobTokenIds"] = '["999", "888"]';
-    const market = await markets(recorded).market("x");
+    const market = await markets(recorded).market(PICKS.primary.slug);
     expect(market.version).toBe("v2");
     expect(market.assetIds).toStrictEqual(["111", "222"]);
   });
@@ -432,7 +854,7 @@ describe("polymarket hostile responses", () => {
       clobTokenIds: string;
     };
     recorded.clobTokenIds = '["1","2","3"]';
-    await expect(markets(recorded).market("x")).rejects.toMatchObject({
+    await expect(markets(recorded).market(PICKS.primary.slug)).rejects.toMatchObject({
       category: "malformed",
     });
   });

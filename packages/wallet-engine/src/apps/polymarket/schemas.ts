@@ -5,9 +5,8 @@
  * (evidence/specs/{gamma,clob,data-api-v2}-openapi) and the live recordings.
  *
  * Wire quirks handled here: money/price/size fields arrive as numbers OR decimal strings and
- * normalise to strings; Gamma carries `outcomes`/`clobTokenIds`/`outcomePrices` as JSON _text_
- * (parsed strictly in markets.ts — the schema only bounds the string); `version` absent means
- * "v1".
+ * normalise to strings; Gamma carries `outcomes`/`clobTokenIds`/`outcomePrices` as JSON _text_;
+ * `version` absent means "v1".
  */
 import * as z from "zod/mini";
 
@@ -33,41 +32,102 @@ const textOrNull = z.union([z.string().check(z.maxLength(MAX_TEXT)), z.null()]);
 
 /* Gamma */
 
+const jsonArray = (item: z.ZodMiniString) =>
+  z.pipe(
+    z.pipe(
+      z.string().check(z.maxLength(MAX_TEXT)),
+      z.transform((text): unknown => {
+        try {
+          return JSON.parse(text);
+        } catch {
+          return z.NEVER;
+        }
+      }),
+    ),
+    z.array(item).check(z.maxLength(64)),
+  );
+const uint256Limit = String(2n ** 256n);
+const assetId = uint256.check(
+  z.refine((id) => id.length < uint256Limit.length || id < uint256Limit),
+);
+const gammaId = z.string().check(z.maxLength(32));
+const gammaSlug = z.string().check(z.maxLength(256));
+const parentFields = {
+  id: z.nullish(gammaId),
+  slug: z.nullish(gammaSlug),
+  category: z.optional(textOrNull),
+};
+
 /** Specs/gamma-openapi.yaml `Market` — the fields we read, nullable per the spec where noted. */
-export const gammaMarket = z.looseObject({
-  id: z.string().check(z.maxLength(32)),
-  conditionId,
-  slug: z.string().check(z.maxLength(512)),
-  question: textOrNull,
-  /* Live responses carry `questionID`; the spec documents `questionId` — accept either. */
-  questionID: z.optional(z.union([conditionId, z.null()])),
-  questionId: z.optional(z.union([conditionId, z.null()])),
-  /* `["A","B"]` as JSON text — parsed strictly in markets.ts. */
-  outcomes: z.string().check(z.maxLength(MAX_TEXT)),
-  clobTokenIds: z.optional(textOrNull),
-  positionIds: z.optional(z.union([z.array(uint256).check(z.maxLength(16)), z.null()])),
-  version: z.optional(textOrNull),
-  /* Closed markets omit the status flags entirely — everything normalizes off `?? false`. */
-  negRisk: z.optional(boolOrNull),
-  orderPriceMinTickSize: z.optional(wireDecimalOrNull),
-  orderMinSize: z.optional(wireDecimalOrNull),
-  acceptingOrders: z.optional(boolOrNull),
-  active: z.optional(boolOrNull),
-  closed: z.optional(boolOrNull),
-  endDate: z.optional(z.union([z.string().check(z.maxLength(64)), z.null()])),
-  outcomePrices: z.optional(textOrNull),
-  volume: z.optional(wireDecimalOrNull),
-  liquidity: z.optional(wireDecimalOrNull),
-  makerBaseFee: z.optional(z.union([z.number(), z.null()])),
-  takerBaseFee: z.optional(z.union([z.number(), z.null()])),
+const marketRow = <Link extends z.ZodMiniType, Question extends z.ZodMiniType>(
+  link: Link,
+  question: Question,
+) =>
+  z.pipe(
+    z.object({
+      events: z.nullish(z.array(link).check(z.maxLength(MAX_ITEMS))),
+      question,
+      id: gammaId,
+      conditionId,
+      slug: gammaSlug,
+      description: z.optional(textOrNull),
+      resolutionSource: z.optional(textOrNull),
+      category: z.optional(textOrNull),
+      /* Live responses carry `questionID`; the spec documents `questionId` — accept either. */
+      questionID: z.optional(z.union([conditionId, z.null()])),
+      questionId: z.optional(z.union([conditionId, z.null()])),
+      outcomes: jsonArray(z.string()),
+      clobTokenIds: z.nullish(jsonArray(assetId)),
+      positionIds: z.nullish(z.array(assetId).check(z.maxLength(16))),
+      version: z.optional(textOrNull),
+      /* Closed markets omit the status flags entirely — everything normalizes off `?? false`. */
+      negRisk: z.optional(boolOrNull),
+      orderPriceMinTickSize: z.optional(wireDecimalOrNull),
+      orderMinSize: z.optional(wireDecimalOrNull),
+      acceptingOrders: z.optional(boolOrNull),
+      active: z.optional(boolOrNull),
+      closed: z.optional(boolOrNull),
+      endDate: z.optional(z.union([z.string().check(z.maxLength(64)), z.null()])),
+      outcomePrices: z.nullish(jsonArray(z.string())),
+      volume: z.optional(wireDecimalOrNull),
+      liquidity: z.optional(wireDecimalOrNull),
+      makerBaseFee: z.optional(z.union([z.number(), z.null()])),
+      takerBaseFee: z.optional(z.union([z.number(), z.null()])),
+    }),
+    z.transform((row, ctx) => {
+      const assetIds = row.version === "v2" ? row.positionIds : row.clobTokenIds;
+      if (
+        !assetIds ||
+        assetIds.length === 0 ||
+        assetIds.length !== row.outcomes.length ||
+        (row.outcomePrices && row.outcomePrices.length !== row.outcomes.length)
+      ) {
+        ctx.issues.push({
+          code: "custom",
+          input: row,
+          message: "market arrays do not match outcomes",
+        });
+        return z.NEVER;
+      }
+      return { ...row, assetIds };
+    }),
+  );
+
+/* One embedded membership list is enough to prove a link. Never recurse through backlinks. */
+const member = marketRow(z.object(parentFields), z.optional(textOrNull));
+const parent = z.object({
+  ...parentFields,
+  markets: z.nullish(z.array(member).check(z.maxLength(MAX_MARKETS))),
 });
+export const gammaMarket = marketRow(parent, textOrNull);
 
 export const gammaMarketList = z.array(gammaMarket).check(z.maxLength(MAX_MARKETS));
 
 /** Specs/gamma-openapi.yaml `Event` — `markets` embeds full Market rows. */
-export const gammaEvent = z.looseObject({
-  id: z.string().check(z.maxLength(32)),
-  slug: z.string().check(z.maxLength(512)),
+export const gammaEvent = z.object({
+  id: gammaId,
+  slug: gammaSlug,
+  category: z.optional(textOrNull),
   title: textOrNull,
   active: z.optional(boolOrNull),
   closed: z.optional(boolOrNull),

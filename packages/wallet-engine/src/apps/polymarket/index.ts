@@ -4,6 +4,12 @@
  * (market/account reads, kernel-described order signing, live book/account views, pUSD funding
  * through the request pipeline and the host's builder-signed relayer). A host that never imports it
  * bundles none of it.
+ *
+ * `PolymarketMarket.terms` is present only when Gamma supplies complete rules, a resolution source,
+ * a category and an unambiguous parent event for the same ordered outcome/asset pairs. Display the
+ * venue text as plain text, not HTML. The source is not the resolution status or a URL to fetch.
+ * Use `terms.eventSlug` with `markets.event()` to open the parent. Discovery uses only its
+ * response; `markets.market()` may read one parent event to verify the match.
  */
 export { polymarket } from "./app.ts";
 export type { AppsPolymarketConfig } from "./app.ts";

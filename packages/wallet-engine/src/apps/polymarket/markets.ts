@@ -31,6 +31,16 @@ export type PolymarketMarket = {
   readonly questionId?: string;
   readonly question: string;
   readonly slug: string;
+  /**
+   * Complete Gamma terms for this condition and its verified parent, or absent. Display as plain
+   * text.
+   */
+  readonly terms?: {
+    readonly rules: string;
+    readonly resolutionSource: string;
+    readonly category: string;
+    readonly eventSlug: string;
+  };
   readonly outcomes: ReadonlyArray<string>;
   /** PositionIds on Gamma `version: "v2"` markets, parsed `clobTokenIds` otherwise. */
   readonly assetIds: ReadonlyArray<string>;
@@ -150,49 +160,14 @@ const EVENTS_LIMIT = 100;
 const malformed = (where: string, what: string): PolymarketError =>
   new PolymarketError("malformed", `${where}: ${what}`);
 
-/** A Gamma JSON-text field: a strict JSON array, every item run through `check`. */
-const jsonArray = <T>(text: string, check: (value: unknown) => value is T, where: string): T[] => {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    throw malformed(where, "field is not JSON text");
-  }
-  if (!Array.isArray(parsed) || parsed.length > 64 || !parsed.every(check)) {
-    throw malformed(where, "field is not the expected JSON array");
-  }
-  return parsed;
-};
-
-const isString = (value: unknown): value is string => typeof value === "string";
-const isUint256 = (value: unknown): value is string =>
-  typeof value === "string" && /^[0-9]{1,78}$/.test(value);
-
 type GammaMarket = z.output<typeof gammaMarket>;
 type GammaEvent = z.output<typeof gammaEvent>;
 
-const normalizeMarket = (raw: GammaMarket): PolymarketMarket => {
-  const outcomes = jsonArray(raw.outcomes, isString, `market ${raw.id} outcomes`);
-  const version = raw.version === "v2" ? "v2" : "v1";
-  /* v2 names the ERC-1155 position ids; v1 trades the parsed clobTokenIds (research.md §5). */
-  const assetIds =
-    version === "v2"
-      ? (raw.positionIds ?? []).filter(isUint256)
-      : raw.clobTokenIds === undefined || raw.clobTokenIds === null
-        ? (() => {
-            throw malformed(`market ${raw.id}`, "v1 market has no clobTokenIds");
-          })()
-        : jsonArray(raw.clobTokenIds, isUint256, `market ${raw.id} clobTokenIds`);
-  if (version === "v2" && assetIds.length === 0) {
-    throw malformed(`market ${raw.id}`, "v2 market has no positionIds");
-  }
-  if (assetIds.length !== outcomes.length) {
-    throw malformed(`market ${raw.id}`, "asset id count does not match outcomes");
-  }
-  const outcomePrices =
-    raw.outcomePrices === undefined || raw.outcomePrices === null
-      ? undefined
-      : jsonArray(raw.outcomePrices, isString, `market ${raw.id} outcomePrices`);
+type Parent = NonNullable<GammaMarket["events"]>[number];
+type Member = NonNullable<Parent["markets"]>[number];
+
+const normalizeMarket = (raw: GammaMarket, terms?: PolymarketMarket["terms"]): PolymarketMarket => {
+  const { outcomes, assetIds, outcomePrices } = raw;
   const questionId = raw.questionID ?? raw.questionId ?? undefined;
   return {
     id: raw.id,
@@ -200,9 +175,10 @@ const normalizeMarket = (raw: GammaMarket): PolymarketMarket => {
     ...(questionId === undefined || questionId === null ? {} : { questionId }),
     question: raw.question ?? "",
     slug: raw.slug,
+    ...(terms ? { terms } : {}),
     outcomes,
     assetIds,
-    version,
+    version: raw.version === "v2" ? "v2" : "v1",
     negRisk: raw.negRisk ?? false,
     tickSize: raw.orderPriceMinTickSize ?? "0.01",
     minOrderSize: raw.orderMinSize ?? "1",
@@ -210,7 +186,7 @@ const normalizeMarket = (raw: GammaMarket): PolymarketMarket => {
     active: raw.active ?? false,
     closed: raw.closed ?? false,
     ...(raw.endDate === undefined || raw.endDate === null ? {} : { endDate: raw.endDate }),
-    ...(outcomePrices === undefined ? {} : { outcomePrices }),
+    ...(outcomePrices ? { outcomePrices } : {}),
     ...(raw.volume === undefined || raw.volume === null ? {} : { volume: raw.volume }),
     ...(raw.liquidity === undefined || raw.liquidity === null ? {} : { liquidity: raw.liquidity }),
     ...(raw.makerBaseFee === undefined && raw.takerBaseFee === undefined
@@ -228,7 +204,120 @@ const normalizeMarket = (raw: GammaMarket): PolymarketMarket => {
   };
 };
 
-const normalizeEvent = (raw: GammaEvent): PolymarketEvent => ({
+type Fact = Member["category"];
+const safeSlug = (slug: Fact): slug is string =>
+  typeof slug === "string" && slug.length <= 256 && /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/i.test(slug);
+
+const text = (value: Fact): value is string =>
+  typeof value === "string" && value.trim() !== "" && !value.includes("\0");
+
+const safeSource = (source: Fact): source is string => {
+  if (!text(source)) {
+    return false;
+  }
+  const value = source.trim();
+  const urlLike = /^(?:[a-z][a-z\d+.-]*\s*:|\.{0,2}[/\\]|[\w-]+\.[\w-]+(?:\.\w|[/?#:]|$))/i;
+  if (!urlLike.test(value.replaceAll(/\p{Cc}/gu, ""))) {
+    return true;
+  }
+  /* URL accepts credentials, missing slashes and embedded controls; don't let it repair them. */
+  if (!/^https:\/\/[^/\\@?#]+(?:[/?#]|$)/i.test(value) || /\p{Cc}/u.test(source)) {
+    return false;
+  }
+  try {
+    return new URL(value).protocol === "https:";
+  } catch {
+    return false;
+  }
+};
+
+/* Any repeated identity key makes the association ambiguous, even if the other keys differ. */
+type Identity = { id: string; slug: string; conditionId?: string };
+const uniqueIdentities = (rows: ReadonlyArray<Identity>) => {
+  const seen = new Set<string>();
+  const duplicates = new Set<string>();
+  const keys = (row: Identity) => [
+    `id:${row.id}`,
+    `slug:${row.slug}`,
+    ...(row.conditionId === undefined ? [] : [row.conditionId.toLowerCase()]),
+  ];
+  for (const row of rows) {
+    for (const key of keys(row)) {
+      if (seen.has(key)) {
+        duplicates.add(key);
+      }
+      seen.add(key);
+    }
+  }
+  return (row: Identity) => keys(row).every((key) => !duplicates.has(key));
+};
+
+const sameMarket = (a: Member, b: Member): boolean =>
+  a.id === b.id &&
+  a.slug === b.slug &&
+  a.conditionId === b.conditionId &&
+  a.outcomes.length === b.outcomes.length &&
+  a.outcomes.every((outcome, i) => outcome === b.outcomes[i] && a.assetIds[i] === b.assetIds[i]);
+
+const agrees = (a: Fact, b: Fact) => typeof a !== "string" || typeof b !== "string" || a === b;
+
+const linksTo = (raw: Member, parent: Parent) => {
+  const link = raw.events?.[0];
+  return (
+    link === undefined ||
+    (raw.events?.length === 1 &&
+      link.slug === parent.slug &&
+      agrees(link.id, parent.id) &&
+      agrees(link.category, parent.category) &&
+      agrees(link.category, raw.category))
+  );
+};
+
+const uniqueMember = <T extends Member>(raw: GammaMarket, rows: ReadonlyArray<T>) => {
+  const child = rows.find((row) => sameMarket(raw, row));
+  return child && uniqueIdentities(rows)(raw) ? child : undefined;
+};
+
+const embeddedMatch = (raw: GammaMarket, parent: Parent) => {
+  const child = uniqueMember(raw, parent.markets ?? []);
+  return (
+    child !== undefined &&
+    linksTo(child, parent) &&
+    agrees(child.description, raw.description) &&
+    agrees(child.resolutionSource, raw.resolutionSource) &&
+    agrees(child.category, raw.category ?? parent.category)
+  );
+};
+
+const candidate = (raw: GammaMarket, parent: Parent) => {
+  const link = raw.events?.[0];
+  if (
+    !text(raw.id) ||
+    (typeof parent.id === "string" && !text(parent.id)) ||
+    !safeSlug(raw.slug) ||
+    !safeSlug(parent.slug) ||
+    !text(raw.description) ||
+    !safeSource(raw.resolutionSource) ||
+    (typeof raw.category === "string" && !text(raw.category)) ||
+    !agrees(raw.category, parent.category) ||
+    !linksTo(raw, parent) ||
+    (link?.markets && !embeddedMatch(raw, link))
+  ) {
+    return undefined;
+  }
+  return { rules: raw.description, resolutionSource: raw.resolutionSource, eventSlug: parent.slug };
+};
+
+const marketTerms = (raw: GammaMarket, parent: Parent): PolymarketMarket["terms"] => {
+  const facts = candidate(raw, parent);
+  const category = raw.category ?? parent.category;
+  return facts && text(category) ? { ...facts, category } : undefined;
+};
+
+const normalizeEvent = (
+  raw: GammaEvent,
+  unique = uniqueIdentities(raw.markets ?? []),
+): PolymarketEvent => ({
   id: raw.id,
   slug: raw.slug,
   title: raw.title ?? "",
@@ -236,8 +325,16 @@ const normalizeEvent = (raw: GammaEvent): PolymarketEvent => ({
   closed: raw.closed ?? false,
   ...(raw.negRisk === undefined || raw.negRisk === null ? {} : { negRisk: raw.negRisk }),
   ...(raw.endDate === undefined || raw.endDate === null ? {} : { endDate: raw.endDate }),
-  markets: (raw.markets ?? []).map(normalizeMarket),
+  markets: (raw.markets ?? []).map((child) =>
+    normalizeMarket(child, unique(child) ? marketTerms(child, raw) : undefined),
+  ),
 });
+
+const normalizeEvents = (rows: GammaEvent[]): PolymarketEvent[] => {
+  const uniqueParent = uniqueIdentities(rows);
+  const uniqueChild = uniqueIdentities(rows.flatMap((row) => row.markets ?? []));
+  return rows.map((raw) => normalizeEvent(raw, (child) => uniqueParent(raw) && uniqueChild(child)));
+};
 
 type ResolutionRow = z.output<typeof dataResolutions>["data"][number];
 
@@ -289,45 +386,82 @@ const byPrice = (a: { price: string }, b: { price: string }): number =>
   Number(a.price) - Number(b.price);
 
 export function createPolymarketMarkets(http: PolymarketHttp): PolymarketMarkets {
+  const event = async (slug: string) => {
+    if (!safeSlug(slug)) {
+      throw malformed("event", "invalid slug");
+    }
+    const raw = await http.request(
+      { host: GAMMA_HOST, method: "GET", path: `/events/slug/${slug}` },
+      gammaEvent,
+    );
+    if (raw.slug !== slug) {
+      throw malformed("event", "requested slug mismatch");
+    }
+    return raw;
+  };
   return {
     events: async (params) => {
       const rows = await http.request(
         { host: GAMMA_HOST, method: "GET", path: "/events", query: eventsQuery(params) },
         gammaEventList,
       );
-      return rows.map(normalizeEvent);
+      return normalizeEvents(rows);
     },
 
-    event: async (slug) =>
-      normalizeEvent(
-        await http.request(
-          { host: GAMMA_HOST, method: "GET", path: `/events/slug/${slug}` },
-          gammaEvent,
-        ),
-      ),
+    event: async (slug) => normalizeEvent(await event(slug)),
 
     markets: async (params) => {
       const rows = await http.request(
         { host: GAMMA_HOST, method: "GET", path: "/markets", query: eventsQuery(params) },
         gammaMarketList,
       );
-      return rows.map(normalizeMarket);
+      const unique = uniqueIdentities(rows);
+      return rows.map((raw) => {
+        const parent = raw.events?.[0];
+        return normalizeMarket(
+          raw,
+          parent?.markets && unique(raw) ? marketTerms(raw, parent) : undefined,
+        );
+      });
     },
 
-    market: async (slug) =>
-      normalizeMarket(
-        await http.request(
-          { host: GAMMA_HOST, method: "GET", path: `/markets/slug/${slug}` },
-          gammaMarket,
-        ),
-      ),
+    market: async (slug) => {
+      if (!safeSlug(slug)) {
+        throw malformed("market", "invalid slug");
+      }
+      const raw = await http.request(
+        { host: GAMMA_HOST, method: "GET", path: `/markets/slug/${slug}` },
+        gammaMarket,
+      );
+      if (raw.slug !== slug) {
+        throw malformed("market", "requested slug mismatch");
+      }
+      const link = raw.events?.[0];
+      const facts = link && candidate(raw, link);
+      if (!facts) {
+        return normalizeMarket(raw);
+      }
+      const parent = await event(facts.eventSlug);
+      const child = uniqueMember(raw, parent.markets ?? []);
+      const terms = child && marketTerms(child, parent);
+      if (
+        !terms ||
+        !linksTo(raw, parent) ||
+        terms.rules !== facts.rules ||
+        terms.resolutionSource !== facts.resolutionSource ||
+        terms.category !== (raw.category ?? parent.category)
+      ) {
+        return normalizeMarket(raw);
+      }
+      return normalizeMarket(raw, terms);
+    },
 
     search: async (query) => {
       const found = await http.request(
         { host: GAMMA_HOST, method: "GET", path: "/public-search", query: { q: query } },
         gammaSearch,
       );
-      return (found.events ?? []).map(normalizeEvent);
+      return normalizeEvents(found.events ?? []);
     },
 
     book: async (assetId) => {
