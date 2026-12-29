@@ -28,8 +28,9 @@ import {
   positionIdData,
   resultData,
 } from "./abi.ts";
-import { CONDITIONAL_TOKENS } from "./constants.ts";
+import { CONDITIONAL_TOKENS, PUSD } from "./constants.ts";
 import { PolymarketError } from "./errors.ts";
+import { polygonBlock } from "./schemas.ts";
 
 const NETWORK = "eip155:137";
 const ZERO32: `0x${string}` = `0x${"0".repeat(64)}`;
@@ -85,14 +86,14 @@ export type PolymarketChain = {
   ) => Promise<boolean>;
 };
 
-const isHexData = (value: string): value is `0x${string}` => value.startsWith("0x");
+const isHexData = (value: string): value is `0x${string}` => /^0x[0-9a-fA-F]*$/.test(value);
 
 const rpcString = async (
   client: PublicClient,
   method: string,
   params: ReadonlyArray<unknown>,
 ): Promise<`0x${string}`> => {
-  const result: unknown = await client.transport.request({ method, params });
+  const result: unknown = await client.transport.request({ method, params }, { retryCount: 0 });
   if (typeof result !== "string" || !isHexData(result)) {
     throw new PolymarketError("malformed", `${method} answered a non-hex result`);
   }
@@ -111,20 +112,22 @@ export const corroboratedRpc = async (
   params: ReadonlyArray<unknown>,
   mismatch: "unavailable" | "deployment-mismatch",
 ): Promise<`0x${string}`> => {
-  const primary = await rpcString(networks.client(NETWORK), method, params);
+  return corroborate(networks, async (client) => rpcString(client, method, params), mismatch);
+};
+
+const corroborate = async <T extends string>(
+  networks: AppNetworks,
+  read: (client: PublicClient) => Promise<T>,
+  mismatch: "unavailable" | "deployment-mismatch",
+): Promise<T> => {
+  const primary = await read(networks.client(NETWORK));
   const independent = networks.independentClient(NETWORK);
   if (independent.kind === "available") {
-    const secondary = await rpcString(independent.client, method, params).catch(
-      (error: unknown) => {
-        throw new PolymarketError(
-          "unavailable",
-          "the host endpoint could not answer a chain read",
-          {
-            cause: error,
-          },
-        );
-      },
-    );
+    const secondary = await read(independent.client).catch((error: unknown) => {
+      throw new PolymarketError("unavailable", "the host endpoint could not answer a chain read", {
+        cause: error,
+      });
+    });
     if (primary.toLowerCase() !== secondary.toLowerCase()) {
       throw new PolymarketError(
         mismatch,
@@ -134,6 +137,61 @@ export const corroboratedRpc = async (
   }
   return primary;
 };
+
+const blockAt = async (client: PublicClient, tag: string) => {
+  const result: unknown = await client.transport.request(
+    {
+      method: "eth_getBlockByNumber",
+      params: [tag, false],
+    },
+    { retryCount: 0 },
+  );
+  const block = polygonBlock.safeParse(result);
+  if (!block.success || (tag !== "latest" && block.data.number !== tag)) {
+    throw new PolymarketError("unavailable", "missing canonical Polygon block");
+  }
+  return block.data;
+};
+
+/** EIP-1898 binds the initial balance to the hash, even if the head moves during pagination. */
+export async function pinCollateral(
+  networks: AppNetworks,
+  wallet: `0x${string}`,
+): Promise<{
+  readonly hash: string;
+  readonly total: bigint;
+  readonly verify: () => Promise<void>;
+}> {
+  if ((await corroboratedRpc(networks, "eth_chainId", [], "unavailable")) !== "0x89") {
+    throw new PolymarketError("unavailable", "collateral RPC is not Polygon");
+  }
+  const { number, hash } = await blockAt(networks.client(NETWORK), "latest");
+  const call = { to: PUSD, data: balanceOfData(wallet) };
+  const pinned = { blockHash: hash, requireCanonical: true };
+  const balance = async (block: typeof pinned | "latest") =>
+    decodeUint(
+      await corroboratedRpc(networks, "eth_call", [call, block], "unavailable"),
+      "pUSD balanceOf",
+    );
+  const total = await balance(pinned);
+  return {
+    hash,
+    total,
+    verify: async () => {
+      const canonical = await corroborate(
+        networks,
+        async (client) => {
+          const block = await blockAt(client, number);
+          return block.hash;
+        },
+        "unavailable",
+      );
+      if (canonical !== hash || (await balance("latest")) !== total) {
+        throw new PolymarketError("unavailable", "Polygon collateral changed during the read");
+      }
+    },
+  };
+}
 
 export function createPolymarketChain(networks: AppNetworks): PolymarketChain {
   const read = async (to: `0x${string}`, data: `0x${string}`): Promise<`0x${string}`> =>
