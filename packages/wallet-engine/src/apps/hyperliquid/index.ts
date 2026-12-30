@@ -9,9 +9,12 @@ export { hyperliquid } from "./app.ts";
 export type { AppsBuilderConfig, AppsHyperliquidConfig } from "./app.ts";
 export { HyperliquidError } from "./errors.ts";
 export type { HyperliquidErrorCategory } from "./errors.ts";
-export { HYPERLIQUID_DEPOSIT } from "./provider.ts";
+export { HYPERLIQUID_DEPOSIT, HyperliquidCreditStatus } from "./funding-evidence.ts";
+export type { HyperliquidCredit, HyperliquidDepositInfo } from "./funding-evidence.ts";
 export type {
-  HyperliquidDepositInfo,
+  HyperliquidDeposit,
+  HyperliquidDepositQuote,
+  HyperliquidFundingRequest,
   HyperliquidFund,
   HyperliquidProvider,
   HyperliquidQuote,

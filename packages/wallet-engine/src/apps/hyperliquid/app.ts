@@ -73,6 +73,7 @@ export function hyperliquid(
         random: context.random,
         logger: context.logger,
         requests: context.requests,
+        transactions: context.transactions,
         networks: context.networks,
         socket,
         builderFor: (group) => {
@@ -107,10 +108,14 @@ export function hyperliquid(
         provider: enable.provider,
         unlock: provider.agents.refresh,
         lock: () => {
+          provider.resetFunding();
           provider.agents.reset();
           hints.reset();
         },
-        close: () => socket.close(),
+        close: () => {
+          provider.resetFunding();
+          socket.close();
+        },
       };
     },
   };

@@ -1,12 +1,15 @@
+import type { InfoConfig } from "@nktkas/hyperliquid/api/info";
 import type { PublicClient } from "viem";
+import * as z from "zod/mini";
 
 import { WalletError } from "@qntx/wallet";
 import type { VerifyFactor, Wallet } from "@qntx/wallet";
+import { CCTP_FORWARDERS, CCTP_MESSENGERS, CCTP_USDC } from "@qntx/wallet-chains/evm";
 import type { ChainsApi } from "@qntx/wallet/chains";
 import { sessions } from "@qntx/wallet/sessions";
 
 import { RequestEndedError } from "../spi.ts";
-import type { AppRequests, EngineLogger, EvmFee } from "../spi.ts";
+import type { AppContext, AppRequests, EngineLogger, EvmFee } from "../spi.ts";
 import { createHyperliquidAccount } from "./account.ts";
 import type { HyperliquidAccount } from "./account.ts";
 import { createHyperliquidActions } from "./actions.ts";
@@ -16,6 +19,22 @@ import { createHyperliquidClock } from "./clock.ts";
 import type { HyperliquidClock } from "./clock.ts";
 import { HyperliquidError, SESSION_ERRORS } from "./errors.ts";
 import { createHyperliquidExchange } from "./exchange.ts";
+import {
+  depositCredit,
+  fresh,
+  HYPERLIQUID_DEPOSIT,
+  HyperliquidCreditStatus,
+  iris,
+  qualifiedFunding,
+  routeTerms,
+  unavailable,
+  word,
+} from "./funding-evidence.ts";
+import type {
+  FundingEvidence,
+  HyperliquidCredit,
+  HyperliquidDepositInfo,
+} from "./funding-evidence.ts";
 import { createHyperliquidLive } from "./live.ts";
 import type { HyperliquidLive } from "./live.ts";
 import { createHyperliquidMarkets } from "./markets.ts";
@@ -124,69 +143,20 @@ export type HyperliquidProvider = {
   readonly live?: HyperliquidLive;
 };
 
-/**
- * The CCTP deposit: a `depositForBurnWithHook` on this chain's TokenMessengerV2 burns USDC and
- * Circle's CctpForwarder on HyperEVM (destination domain 19) mints it into the Hyperliquid account
- * — the legacy Bridge2 route is deprecated (docs §Deposits; research §H-1). Sources:
- *
- * - TokenMessengerV2 — https://developers.circle.com/cctp/references/contract-addresses
- * - USDC — https://developers.circle.com/stablecoins/usdc-contract-addresses
- * - CctpForwarder — https://developers.circle.com/cctp/references/hypercore-contract-addresses
- */
-export type HyperliquidDepositInfo = {
-  /** The CCTP TokenMessengerV2 the deposit burns USDC through. */
-  readonly tokenMessenger: string;
-  /** The USDC contract the deposit spends. */
-  readonly usdc: string;
-  /** Circle's CctpForwarder on HyperEVM — mint recipient and destination caller. */
-  readonly forwarder: string;
-  /** The signature chain, CAIP-2. */
-  readonly network: string;
-  /** The Hyperliquid CCTP destination domain. */
-  readonly destinationDomain: number;
-  /** The confirmed-finality threshold the deposit requests (Circle's Fast Transfer 1000). */
-  readonly minFinalityThreshold: number;
-  /** The hook's dex selector for the account the deposit funds. */
-  readonly dex: "perps" | "spot";
-};
-
-export const HYPERLIQUID_DEPOSIT: Record<"Mainnet" | "Testnet", HyperliquidDepositInfo> = {
-  Mainnet: {
-    tokenMessenger: "0x28b5a0e9C621a5BadaA536219b3a228C8168cf5d",
-    usdc: "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
-    forwarder: "0xb21D281DEdb17AE5B501F6AA8256fe38C4e45757",
-    network: "eip155:42161",
-    destinationDomain: 19,
-    minFinalityThreshold: 1000,
-    dex: "perps",
-  },
-  Testnet: {
-    tokenMessenger: "0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA",
-    usdc: "0x75faf114eafb1BDbe2F0316DF893fd58CE46AA4d",
-    forwarder: "0x02e39ECb8368b41bF68FF99ff351aC9864e5E2a2",
-    network: "eip155:421614",
-    destinationDomain: 19,
-    minFinalityThreshold: 1000,
-    dex: "perps",
-  },
-};
-
-/** The Iris fee API host per network — the finality-1000 forward fee row feeds `maxFee`. */
-const IRIS_FEES_URL: Record<"Mainnet" | "Testnet", string> = {
-  Mainnet: "https://iris-api.circle.com/v2/burn/USDC/fees/3/19?forward=true&hyperCoreDeposit=true",
-  Testnet:
-    "https://iris-api-sandbox.circle.com/v2/burn/USDC/fees/3/19?forward=true&hyperCoreDeposit=true",
-};
-
 /** The eth_call selectors the deposit reads: localMinter(), burnLimitsPerMessage, allowance. */
 const SEL_LOCAL_MINTER = "0xcb75c11c";
 const SEL_BURN_LIMIT = "0xa56ec632";
 const SEL_ALLOWANCE = "0xdd62ed3e";
 
-const ethCallWord = async (client: PublicClient, to: string, data: string): Promise<string> => {
+const ethCallWord = async (
+  client: PublicClient,
+  to: string,
+  data: string,
+  tag = "latest",
+): Promise<string> => {
   const result: unknown = await client.transport.request({
     method: "eth_call",
-    params: [{ to, data }, "latest"],
+    params: [{ to, data }, tag],
   });
   if (typeof result !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(result)) {
     throw new HyperliquidError("unavailable", "the CCTP chain read answered malformed");
@@ -194,60 +164,60 @@ const ethCallWord = async (client: PublicClient, to: string, data: string): Prom
   return result;
 };
 
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
+/** Reviewed perps terms. All monetary fields are bigint micro-USDC. */
+export type HyperliquidDepositQuote = {
+  readonly owner: string;
+  readonly network: string;
+  readonly amount: bigint;
+  readonly minimum: bigint;
+  readonly maxFee: bigint;
+  readonly netMinimum: bigint;
+  readonly burnLimit: bigint;
+  /** Median observed finalized burn-to-credit interval, not attestation time. */
+  readonly expectedSeconds: number;
+};
 
-const word = (v: string): string => v.slice(2).toLowerCase().padStart(64, "0");
+/** Keep the engine transaction id even when the submission outcome is unknown. */
+export type HyperliquidFundingRequest = HyperliquidPendingAction & { readonly txId: string };
 
-/**
- * The two-call CCTP deposit flow. When the messenger's USDC allowance is short, only the
- * exact-amount approve opens — the deposit call cannot be prepared yet (`eth_estimateGas` would
- * revert on-chain while the approval is unmined), so the host approves it and calls `deposit` again
- * once the approval confirmed; the re-read allowance then covers the amount and only the burn
- * request opens.
- */
+/** One approval or one burn; submission is never proof of arrival. */
 export type HyperliquidDeposit =
   | {
       readonly kind: "approval-required";
       /** The exact-amount USDC approve for the TokenMessengerV2. */
-      readonly approval: HyperliquidPendingAction;
+      readonly approval: HyperliquidFundingRequest;
     }
   | {
       readonly kind: "deposit";
       /** The `depositForBurnWithHook` transaction. */
-      readonly deposit: HyperliquidPendingAction;
+      readonly deposit: HyperliquidFundingRequest;
     };
 
 /** What the Iris forward-fee endpoint contributes: flat fee + the burn's bps minimum. */
-const fetchMaxFee = async (
-  fetcher: typeof globalThis.fetch,
-  url: string,
-  amount: bigint,
-): Promise<bigint> => {
-  let body: unknown;
-  try {
-    const res = await fetcher(url);
-    body = res.ok ? await res.json() : undefined;
-  } catch {
-    body = undefined;
+const feeRows = z.array(
+  z.object({
+    finalityThreshold: z.int(),
+    minimumFee: z.int().check(z.minimum(0), z.maximum(9999)),
+    forwardFee: z.object({ high: z.int().check(z.minimum(0)) }),
+  }),
+);
+
+const ceil = (n: bigint, d: bigint): bigint => (n + d - 1n) / d;
+const fetchMaxFee = async (options: HyperliquidProviderOptions, amount: bigint) => {
+  const body = await iris(options, "burn/USDC/fees/3/19?forward=true&hyperCoreDeposit=true");
+  const rows = feeRows.parse(body).filter((row) => row.finalityThreshold === 1000);
+  const [row] = rows;
+  if (rows.length !== 1 || row === undefined) {
+    throw unavailable();
   }
-  const rows = Array.isArray(body) ? body.filter(isObject) : [];
-  const row = rows.find(
-    (r): r is Record<string, unknown> & { minimumFee: number; forwardFee: { high: number } } =>
-      r["finalityThreshold"] === 1000 &&
-      typeof r["minimumFee"] === "number" &&
-      isObject(r["forwardFee"]) &&
-      typeof r["forwardFee"]["high"] === "number",
-  );
-  if (
-    row === undefined ||
-    !Number.isInteger(row.minimumFee) ||
-    row.minimumFee < 0 ||
-    !Number.isInteger(row.forwardFee.high) ||
-    row.forwardFee.high < 0
-  ) {
-    throw new HyperliquidError("unavailable", "the Circle fee endpoint answered malformed");
-  }
-  return BigInt(row.forwardFee.high) + (amount * BigInt(row.minimumFee) + 9999n) / 10_000n;
+  const b = BigInt(row.minimumFee);
+  const h = BigInt(row.forwardFee.high);
+  return {
+    b,
+    h,
+    maxFee: h + ceil(amount * b, 10_000n),
+    floor: ceil((h + 1n) * 10_000n, 10_000n - b),
+  };
 };
 
 /** The per-message burn limit for this route's USDC — `localMinter` → `burnLimitsPerMessage`. */
@@ -258,7 +228,7 @@ const readBurnLimit = async (
 ): Promise<bigint> => {
   const minterWord = await ethCallWord(client, messenger, SEL_LOCAL_MINTER);
   const minter = minterWord.slice(26);
-  if (!/^[0-9a-fA-F]{40}$/.test(minter)) {
+  if (!minterWord.startsWith(`0x${"0".repeat(24)}`) || BigInt(minterWord) === 0n) {
     throw new HyperliquidError("unavailable", "the messenger answered no local minter");
   }
   return BigInt(await ethCallWord(client, `0x${minter}`, `${SEL_BURN_LIMIT}${word(usdc)}`));
@@ -267,28 +237,42 @@ const readBurnLimit = async (
 /** `allowance(owner, spender)` on the route's USDC. */
 const readAllowance = async (
   client: PublicClient,
-  usdc: string,
+  route: HyperliquidDepositInfo,
   owner: string,
-  spender: string,
-): Promise<bigint> =>
-  BigInt(await ethCallWord(client, usdc, `${SEL_ALLOWANCE}${word(owner)}${word(spender)}`));
+): Promise<bigint> => {
+  const data = `${SEL_ALLOWANCE}${word(owner)}${word(route.tokenMessenger)}`;
+  const latest = BigInt(await ethCallWord(client, route.usdc, data));
+  const finalized = BigInt(await ethCallWord(client, route.usdc, data, "finalized"));
+  if (latest !== finalized) {
+    throw unavailable();
+  }
+  return latest;
+};
 
+/** Testnet-only USDC funding into the group's own perps account. */
 export type HyperliquidFund = {
   /** The CCTP route constants for the provider's network. */
   readonly depositInfo: HyperliquidDepositInfo;
   /**
-   * Fund the Hyperliquid account from the group's Arbitrum USDC through Circle's CCTP: an
-   * exact-amount `approve` to the TokenMessengerV2 when the allowance is short, then a
-   * `depositForBurnWithHook` routed to the CctpForwarder (domain 19, finality 1000). `amount` is
-   * USDC base units (6 decimals); it must exceed the Circle fee and fit the per-message burn limit.
-   * Both request outcomes are reported.
+   * Read-only Testnet perps quote. Unavailable without independent eligibility, timing and
+   * deployment evidence.
+   */
+  readonly quoteDeposit: (
+    group: HyperliquidGroup,
+    amount: bigint,
+  ) => Promise<HyperliquidDepositQuote>;
+  /** Check the original burn id once. Unknown or incomplete links remain Pending. */
+  readonly depositCredit: (group: HyperliquidGroup, txId: string) => Promise<HyperliquidCredit>;
+  /**
+   * Use the last matching quote. At zero allowance approve exactly once, then explicitly continue
+   * after finality. Any other non-exact allowance or changed terms require review.
    */
   readonly deposit: (
     group: HyperliquidGroup,
     params: {
       readonly amount: bigint;
       readonly fee: EvmFee;
-      /** Which Hyperliquid account the deposit funds — `depositInfo.dex` when omitted. */
+      /** Only perps is supported. */
       readonly dex?: "perps" | "spot";
     },
   ) => Promise<HyperliquidDeposit>;
@@ -304,6 +288,7 @@ export type HyperliquidProviderInternals = {
    * `reset`, and sees `markRejected` latch rejections from the exchange path.
    */
   readonly agents: HyperliquidAgentRegistry;
+  readonly resetFunding: () => void;
   /**
    * Owner-signed actions (approvals, transfers, withdrawals) — the request pipeline signs the typed
    * data; `{requestId, outcome}` lets the host show the approval prompt.
@@ -331,6 +316,7 @@ export type HyperliquidProviderOptions = Pick<
    * reads-only provider, whose `transfer`/`fund`/`userSigned` throw `not-enabled`.
    */
   readonly requests?: AppRequests;
+  readonly transactions?: AppContext["transactions"];
   /**
    * The chain clients `deposit` reads allowance and the CCTP burn limit through — absent on a
    * reads-only provider.
@@ -364,6 +350,331 @@ const accountOf = (options: HyperliquidProviderOptions): ChainsApi["account"] =>
   return options.account;
 };
 
+const invalid = (): HyperliquidError =>
+  new HyperliquidError(
+    "invalid-input",
+    "review the Testnet perps route, exact allowance and deposit terms again",
+  );
+
+const terms = async (
+  options: HyperliquidProviderOptions,
+  reader: FundingEvidence,
+  owner: string,
+  amount: bigint,
+) => {
+  const route = HYPERLIQUID_DEPOSIT.Testnet;
+  const observed = options.now();
+  const client = options.networks?.client(route.network);
+  if (client === undefined) {
+    throw unavailable();
+  }
+  const [chain, fees, burnLimit, evidence] = await Promise.all([
+    client.transport.request({ method: "eth_chainId" }),
+    fetchMaxFee(options, amount),
+    readBurnLimit(client, route.tokenMessenger, route.usdc),
+    routeTerms(reader, owner, options.now),
+  ]);
+  const minimum = reader.policyFloor > fees.floor ? reader.policyFloor : fees.floor;
+  if (
+    chain !== "0x66eee" ||
+    amount < minimum ||
+    amount > burnLimit ||
+    amount > evidence.remaining
+  ) {
+    throw invalid();
+  }
+  const quote: HyperliquidDepositQuote = Object.freeze({
+    owner,
+    network: route.network,
+    amount,
+    minimum,
+    maxFee: fees.maxFee,
+    netMinimum: amount - fees.maxFee,
+    burnLimit,
+    expectedSeconds: evidence.expectedSeconds,
+  });
+  return {
+    quote,
+    client,
+    b: fees.b,
+    h: fees.h,
+    remaining: evidence.remaining,
+    observed: Math.min(observed, evidence.observedAt),
+  };
+};
+
+type Terms = Awaited<ReturnType<typeof terms>>;
+type Review = { terms?: Terms; busy?: boolean; approval?: string };
+const keyOf = (group: HyperliquidGroup): string => `${group.walletId}/${group.groupIndex}`;
+const asFundingError = (error: unknown): HyperliquidError =>
+  error instanceof HyperliquidError ? error : unavailable();
+
+const createFunding = (
+  options: HyperliquidProviderOptions,
+  config: InfoConfig,
+  ownerOf: HyperliquidAgentRegistry["owner"],
+): { fund: HyperliquidFund; resetFunding: () => void } => {
+  const route = HYPERLIQUID_DEPOSIT[options.network];
+  const { requests, transactions } = options;
+  const reviews = new Map<string, Review>();
+  let generation = 0;
+  const requireRoute = (): void => {
+    if (
+      options.network !== "Testnet" ||
+      route.tokenMessenger !== CCTP_MESSENGERS[421614] ||
+      route.usdc !== CCTP_USDC[421614] ||
+      route.forwarder !== CCTP_FORWARDERS[421614]
+    ) {
+      throw invalid();
+    }
+    if (options.wallet.getSnapshot().vault.status !== "unlocked") {
+      throw unavailable();
+    }
+  };
+  const current = (group: HyperliquidGroup, review: Review): void => {
+    requireRoute();
+    if (reviews.get(keyOf(group)) !== review) {
+      throw invalid();
+    }
+  };
+  const read = async (group: HyperliquidGroup, amount: bigint, review: Review): Promise<Terms> => {
+    current(group, review);
+    if (typeof amount !== "bigint" || amount <= 0n || amount > 1_000_000_000n) {
+      throw invalid();
+    }
+    const reader = qualifiedFunding();
+    if (reader === undefined) {
+      throw unavailable();
+    }
+    const owner = await ownerOf(group);
+    current(group, review);
+    const next = await terms(options, reader, owner, amount);
+    current(group, review);
+    if (!fresh(next.observed, options.now())) {
+      throw unavailable();
+    }
+    return next;
+  };
+  const check = async (
+    group: HyperliquidGroup,
+    review: Review,
+    previous: Terms,
+  ): Promise<bigint> => {
+    const { quote } = previous;
+    const next = await read(group, quote.amount, review);
+    if (
+      next.quote.owner !== quote.owner ||
+      next.quote.minimum !== quote.minimum ||
+      next.quote.burnLimit !== quote.burnLimit ||
+      next.quote.expectedSeconds !== quote.expectedSeconds ||
+      next.b !== previous.b ||
+      next.h !== previous.h ||
+      next.remaining !== previous.remaining
+    ) {
+      throw invalid();
+    }
+    const allowance = await readAllowance(next.client, route, quote.owner);
+    current(group, review);
+    if (transactions === undefined || !fresh(next.observed, options.now())) {
+      throw unavailable();
+    }
+    // An unconfirmed send survives the review and the process. Never open a second one
+    // against the same allowance, even when latest already shows its effect.
+    for (const tx of transactions.pending(group, route.network)) {
+      if (
+        tx.intent?.hyperliquidDeposit !== undefined ||
+        tx.intent?.approvals.some(
+          (change) =>
+            change.kind === "allowance" &&
+            change.spender.toLowerCase() === route.tokenMessenger.toLowerCase() &&
+            change.amount.asset.toLowerCase() === route.usdc.toLowerCase(),
+        ) === true
+      ) {
+        throw unavailable();
+      }
+    }
+    if (review.approval !== undefined) {
+      const approval = transactions.byId(group, route.network, review.approval);
+      if (approval?.state !== "confirmed" || approval.final !== true || allowance === 0n) {
+        throw unavailable();
+      }
+    }
+    if (allowance !== 0n && allowance !== quote.amount) {
+      throw invalid();
+    }
+    return allowance;
+  };
+  const deposit: HyperliquidFund["deposit"] = async (
+    { walletId, groupIndex },
+    { amount, fee, dex },
+  ) => {
+    const group = { walletId, groupIndex };
+    const key = keyOf(group);
+    const review = reviews.get(key);
+    if (
+      review?.terms === undefined ||
+      amount !== review.terms.quote.amount ||
+      (dex !== undefined && dex !== "perps")
+    ) {
+      throw invalid();
+    }
+    // A zero ceiling is quotable but the wallet's CCTP recognizer requires a positive maxFee.
+    if (review.busy === true || requests === undefined || review.terms.quote.maxFee === 0n) {
+      throw unavailable();
+    }
+    const previous = review.terms;
+    review.busy = true;
+    try {
+      const allowance = await check(group, review, previous);
+      const approval = allowance === 0n;
+      const account = { kind: "hd", walletId, groupIndex, template: "evm.bip44" } as const;
+      const common = { account, network: route.network, amount, fee };
+      let reference: string | undefined;
+      let failure: HyperliquidError | undefined;
+      let accepted = false;
+      const pending = await requests.prepare({
+        ...common,
+        ...(approval
+          ? { method: "evm-approve" as const, token: route.usdc, spender: route.tokenMessenger }
+          : { method: "evm-cctp" as const, dex: "perps" as const, maxFee: previous.quote.maxFee }),
+        appGuard: {
+          prepared: (id, signer) => {
+            current(group, review);
+            if (signer.toLowerCase() !== previous.quote.owner) {
+              throw invalid();
+            }
+            reference = id;
+          },
+          revalidate: async () => {
+            try {
+              if ((await check(group, review, previous)) !== allowance) {
+                throw invalid();
+              }
+              return () => current(group, review);
+            } catch (error) {
+              failure = asFundingError(error);
+              throw failure;
+            }
+          },
+          accepted: () => {
+            accepted = true;
+          },
+        },
+      });
+      if (reference === undefined || reviews.get(key) !== review) {
+        requests.reject(pending.id);
+        throw unavailable();
+      }
+      const txId = reference;
+      const outcome = async (): Promise<{ kind: "ok" } | { kind: "unknown" }> => {
+        try {
+          const result = await requests.outcome(pending.id);
+          if (!("family" in result) || result.id !== txId) {
+            throw unavailable();
+          }
+          if (approval) {
+            review.approval = txId;
+          }
+          return accepted ? { kind: "ok" } : { kind: "unknown" };
+        } catch (error) {
+          if (error instanceof RequestEndedError) {
+            if (error.stage === "rejected" || error.stage === "expired") {
+              throw new HyperliquidError("approval-rejected", `the request was ${error.stage}`);
+            }
+            if (error.signed && error.stage === "invalidated") {
+              return { kind: "unknown" };
+            }
+          }
+          throw failure ?? (reviews.get(key) === review ? unavailable() : invalid());
+        } finally {
+          review.busy = false;
+          if (reviews.get(key) === review && (!approval || review.approval === undefined)) {
+            reviews.delete(key);
+          }
+        }
+      };
+      const action = { requestId: pending.id, txId, outcome: outcome() };
+      return approval
+        ? { kind: "approval-required", approval: action }
+        : { kind: "deposit", deposit: action };
+    } catch (error) {
+      review.busy = false;
+      if (
+        reviews.get(key) === review &&
+        error instanceof HyperliquidError &&
+        error.category === "invalid-input"
+      ) {
+        reviews.delete(key);
+      }
+      throw asFundingError(error);
+    }
+  };
+  return {
+    resetFunding: () => {
+      generation++;
+      reviews.clear();
+    },
+    fund: {
+      depositInfo: route,
+      quoteDeposit: async ({ walletId, groupIndex }, amount) => {
+        const group = { walletId, groupIndex };
+        const review: Review = {};
+        const key = keyOf(group);
+        reviews.set(key, review);
+        try {
+          review.terms = await read(group, amount, review);
+          return review.terms.quote;
+        } catch (error) {
+          if (reviews.get(key) === review) {
+            reviews.delete(key);
+          }
+          throw asFundingError(error);
+        }
+      },
+      deposit,
+      depositCredit: async ({ walletId, groupIndex }, txId) => {
+        requireRoute();
+        const epoch = generation;
+        if (transactions === undefined) {
+          throw unavailable();
+        }
+        if (typeof txId !== "string") {
+          throw invalid();
+        }
+        const group = { walletId, groupIndex };
+        const tx = transactions.byId(group, route.network, txId);
+        if (tx?.intent?.hyperliquidDeposit === undefined) {
+          throw invalid();
+        }
+        const owner = await ownerOf(group).catch((error: unknown) => {
+          throw asFundingError(error);
+        });
+        if (owner !== tx.evm?.from.toLowerCase() || epoch !== generation) {
+          throw invalid();
+        }
+        const reader = qualifiedFunding();
+        if (reader === undefined) {
+          return { status: HyperliquidCreditStatus.Pending };
+        }
+        const result = await depositCredit(options, config, reader, owner, tx);
+        requireRoute();
+        if (epoch !== generation) {
+          throw unavailable();
+        }
+        const latest = transactions.byId(group, route.network, txId);
+        if (
+          latest?.hash !== tx.hash ||
+          latest?.state === "failed" ||
+          latest?.state === "replaced"
+        ) {
+          return { status: HyperliquidCreditStatus.Pending };
+        }
+        return result;
+      },
+    },
+  };
+};
+
 export function createHyperliquidProvider(
   options: HyperliquidProviderOptions,
 ): Omit<HyperliquidProvider, "approveBuilder"> & HyperliquidProviderInternals {
@@ -372,25 +683,25 @@ export function createHyperliquidProvider(
   const config = { transport };
   const markets = createHyperliquidMarkets(config);
   const account = createHyperliquidAccount(config);
+  const evmAddress = async (group: HyperliquidGroup): Promise<string> => {
+    const derived = await accountOf(options)({
+      walletId: group.walletId,
+      groupIndex: group.groupIndex,
+      template: "evm.bip44",
+      network: HYPERLIQUID_DEPOSIT[options.network].network,
+    });
+    if (!("address" in derived)) {
+      throw new HyperliquidError("unavailable", "the group has no EVM address");
+    }
+    return derived.address.toLowerCase();
+  };
   const agents = createHyperliquidAgentRegistry({
     /* Deferred so a provider built for reads only does not need a live wallet object — the
        first agent or signing call resolves it. */
     agents: {
       list: async () => sessions(options.wallet).list(),
     },
-    evmAddress: async (group) => {
-      // The signature chain names the group account: Arbitrum One / Sepolia (design §2).
-      const account = await accountOf(options)({
-        walletId: group.walletId,
-        groupIndex: group.groupIndex,
-        template: "evm.bip44",
-        network: options.network === "Mainnet" ? "eip155:42161" : "eip155:421614",
-      });
-      if (!("address" in account)) {
-        throw new HyperliquidError("unavailable", "the group has no EVM address");
-      }
-      return account.address;
-    },
+    evmAddress,
     network: options.network,
     now: options.now,
     logger: options.logger,
@@ -481,97 +792,6 @@ export function createHyperliquidProvider(
       spotSend: async (group, params) => userSigned.spotSend(group, params),
       withdraw: async (group, params) => userSigned.withdraw(group, params),
     },
-    fund: {
-      depositInfo: HYPERLIQUID_DEPOSIT[options.network],
-      deposit: async (group, { amount, fee, dex }) => {
-        const route = HYPERLIQUID_DEPOSIT[options.network];
-        if (requests === undefined || options.networks === undefined) {
-          throw new HyperliquidError("not-enabled", "this provider has no request pipeline");
-        }
-        const client = options.networks.client(route.network);
-        const owner = await agents.owner(group);
-        /* The Circle fee bound is read before any request is opened: a deposit it would
-           consume, or a fee answer we cannot parse, is refused with no prompt shown. */
-        const maxFee = await fetchMaxFee(options.fetch, IRIS_FEES_URL[options.network], amount);
-        if (amount <= maxFee) {
-          throw new HyperliquidError(
-            "invalid-input",
-            "the Circle fee would consume the whole deposit",
-          );
-        }
-        const limit = await readBurnLimit(client, route.tokenMessenger, route.usdc);
-        if (amount > limit) {
-          throw new HyperliquidError(
-            "invalid-input",
-            "the deposit exceeds the per-message burn limit",
-          );
-        }
-        const account = {
-          kind: "hd" as const,
-          walletId: group.walletId,
-          groupIndex: group.groupIndex,
-          template: "evm.bip44" as const,
-        };
-        const track = (pending: { readonly id: string }): HyperliquidPendingAction => ({
-          requestId: pending.id,
-          outcome: (async (): Promise<{ readonly kind: "ok" }> => {
-            try {
-              const result = await requests.outcome(pending.id);
-              if (!("family" in result)) {
-                throw new HyperliquidError(
-                  "unavailable",
-                  "the deposit request resolved without a transaction",
-                );
-              }
-              return { kind: "ok" };
-            } catch (error) {
-              if (error instanceof RequestEndedError) {
-                throw new HyperliquidError(
-                  "approval-rejected",
-                  `the request was ${error.stage}`,
-                  error,
-                );
-              }
-              throw error;
-            }
-          })(),
-        });
-        /* An exact-amount approve only when the allowance is short — the pipeline itself
-           refuses an overwrite of a nonzero allowance, so the read must come first. The deposit
-           request is not prepared here: its estimateGas reverts on a real chain while the
-           approval is unmined. The host calls `deposit` again after the approval confirmed. */
-        const allowance = await readAllowance(client, route.usdc, owner, route.tokenMessenger);
-        if (allowance < amount) {
-          return {
-            kind: "approval-required",
-            approval: track(
-              await requests.prepare({
-                method: "evm-approve",
-                account,
-                network: route.network,
-                token: route.usdc,
-                spender: route.tokenMessenger,
-                amount,
-                fee,
-              }),
-            ),
-          };
-        }
-        return {
-          kind: "deposit",
-          deposit: track(
-            await requests.prepare({
-              method: "evm-cctp",
-              account,
-              network: route.network,
-              amount,
-              dex: dex ?? route.dex,
-              maxFee,
-              fee,
-            }),
-          ),
-        };
-      },
-    },
+    ...createFunding(options, config, evmAddress),
   };
 }

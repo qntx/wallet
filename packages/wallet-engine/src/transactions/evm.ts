@@ -288,7 +288,19 @@ export type EvmRoute = {
   readonly expire: (tx: TrackedTransaction) => void;
 };
 
+/**
+ * One-shot app sends: expose the local id before consent and check the reviewed terms again after
+ * signing, immediately before the nonce and durable dispatch commitment.
+ */
+export type AppTransactionGuard = {
+  readonly prepared: (txId: string, signer: string) => void;
+  /** The returned synchronous check closes the gap between the last read and commit. */
+  readonly revalidate: () => Promise<() => void>;
+  readonly accepted: () => void;
+};
+
 type EvmWire = {
+  readonly appGuard?: AppTransactionGuard | undefined;
   readonly evm: EvmChainAdapter;
   readonly client: PublicClient;
   /** Private channel for this submission; absent means the public endpoint broadcasts. */
@@ -331,6 +343,10 @@ const signSubmit = async (
     /* The fee bound was read at prepare/approve: a slow signature lets it lapse — the check runs
        while the nonce is still unreserved and no byte has left. */
     await wire.beforeBroadcast?.();
+    if (wire.appGuard !== undefined) {
+      const assertCurrent = await wire.appGuard.revalidate();
+      assertCurrent();
+    }
     raw = wire.finalize(result);
     /* The nonce becomes this transaction's own in the same segment as the request's commit:
        an overlapping send can never sign it, a refused broadcast frees only this hold. */
@@ -352,7 +368,9 @@ const signSubmit = async (
     id: hash,
     raw,
     record:
-      relay === undefined ? { evm: account } : { evm: account, private: { status: "offered" } },
+      relay === undefined
+        ? { evm: account, ...(wire.appGuard === undefined ? {} : { rebroadcast: false }) }
+        : { evm: account, private: { status: "offered" } },
     hold: () => undefined,
     release: () => {
       wire.nonces.release(tx.id);
@@ -363,8 +381,12 @@ const signSubmit = async (
         answeredRelay = sent.relay;
         return sent.hash.toLowerCase();
       }
-      const reported = await evm.broadcast(client, raw);
-      return reported.toLowerCase();
+      const result = await evm.broadcast(client, raw);
+      const reported = result.toLowerCase();
+      if (reported === hash) {
+        wire.appGuard?.accepted();
+      }
+      return reported;
     },
     verdict: (error) => {
       if (error instanceof RelayRpcError) {
@@ -847,7 +869,8 @@ const ACROSS_DEPOSIT_ABI = [
   },
 ] as const;
 
-const pad32 = (address: string): `0x${string}` => `0x${address.slice(2).padStart(64, "0")}`;
+const pad32 = (address: string): `0x${string}` =>
+  `0x${address.slice(2).toLowerCase().padStart(64, "0")}`;
 
 const CCTP_DEPOSIT_ABI = [
   {
@@ -1313,6 +1336,7 @@ export const createEvmRoute = (): EvmRoute => {
   const watching = new Map<string, Watch>();
 
   type PrepareSpec = {
+    readonly appGuard?: AppTransactionGuard | undefined;
     readonly account: PrepareParams["account"];
     readonly network: string;
     /** The resolved signer address; each path looks the account up exactly once. */
@@ -1520,6 +1544,7 @@ export const createEvmRoute = (): EvmRoute => {
     const request = evm.toSignRequest(feed, account, info.chainId);
     const intent = withL1Fee(decodeEvm(request, from), l1?.shown);
     const txId = newId(ctx.options.random);
+    spec.appGuard?.prepared(txId, from);
     const simulated = { to: feed.to, value: feed.value, data: feed.data };
     const delegatedCode =
       feed.authorization?.address === EVM_DELEGATOR.address
@@ -1582,6 +1607,7 @@ export const createEvmRoute = (): EvmRoute => {
           ...(channel.relay === undefined ? {} : { relay: channel.relay }),
           shared: false,
           base: chain,
+          appGuard: spec.appGuard,
           beforeBroadcast: l1?.beforeBroadcast,
         },
         commit,
@@ -2322,7 +2348,7 @@ export const createEvmRoute = (): EvmRoute => {
 
   const prepareEvmInternal = async (
     ctx: RouteContext,
-    input: EvmInternalInput,
+    input: EvmInternalInput & { readonly appGuard?: AppTransactionGuard },
   ): Promise<PreparedRequest> => {
     const { account, network, fee } = input;
     if (input.method === "evm-lido" && network !== "eip155:1") {
@@ -2420,6 +2446,7 @@ export const createEvmRoute = (): EvmRoute => {
       intent,
       nativeValue: undefined,
       ...(input.broadcast === undefined ? {} : { requested: input.broadcast }),
+      appGuard: input.appGuard,
       scanUnsupported: input.method === "evm-delegation" || input.method === "evm-batch",
     });
     if (input.method === "evm-lido") {

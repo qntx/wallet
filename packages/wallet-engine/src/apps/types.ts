@@ -11,6 +11,8 @@ import type { AppAvailability, EligibilityResponse } from "../gateway/contract/e
 import type { NetworkController } from "../networks/controller.ts";
 import type { PendingRequest, RequestController, RequestInput } from "../requests/controller.ts";
 import type { SetTimer } from "../timer.ts";
+import type { AppTransactionGuard } from "../transactions/evm.ts";
+import type { TrackedTransaction } from "../transactions/route.ts";
 import type { AppSocket } from "./socket.ts";
 
 /**
@@ -18,7 +20,9 @@ import type { AppSocket } from "./socket.ts";
  * "app", id }` — a provider cannot choose its origin or carry a dApp one.
  */
 export type AppRequests = {
-  readonly prepare: (input: RequestInput) => Promise<PendingRequest>;
+  readonly prepare: (
+    input: RequestInput & { readonly appGuard?: AppTransactionGuard },
+  ) => Promise<PendingRequest>;
   readonly outcome: RequestController["outcome"];
   readonly reject: RequestController["reject"];
 };
@@ -213,6 +217,15 @@ export type AppContext<D extends AppDetail = NoDetail> = {
   readonly account: ChainsApi["account"];
   /** The request pipeline stamped `{ kind: "app", id }` with the definition's own id. */
   readonly requests: AppRequests;
+  /** The same source tracker the request pipeline writes. Absent on hosts without tracked sends. */
+  readonly transactions?: {
+    readonly byId: (
+      group: AppGroup,
+      network: string,
+      txId: string,
+    ) => TrackedTransaction | undefined;
+    readonly pending: (group: AppGroup, network: string) => ReadonlyArray<TrackedTransaction>;
+  };
   /** The chain clients an app's deposit path reads allowance/burn limits through. */
   readonly networks: AppNetworks;
   readonly fetch: typeof globalThis.fetch;

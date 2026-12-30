@@ -4,6 +4,8 @@ import { createWalletEngine } from "@qntx/wallet-engine";
 import type { AppsController, AppSocket } from "@qntx/wallet-engine/apps";
 import { createApps } from "@qntx/wallet-engine/apps";
 import type {
+  HyperliquidCredit,
+  HyperliquidDepositQuote,
   HyperliquidGroup,
   HyperliquidGroupState,
   HyperliquidProvider,
@@ -62,6 +64,7 @@ export function createHost(params: {
     wallet,
     account: engine.signers.apis.account,
     requests: engine.requests,
+    transactions: engine.transactions,
     networks: engine.networks,
     fetch: globalThis.fetch.bind(globalThis),
     now: () => Date.now(),
@@ -77,7 +80,7 @@ export function createHost(params: {
     gateway: { url: gatewayUrl },
     apps: [
       hyperliquid({
-        network: "Mainnet",
+        network: "Testnet",
         agentName: "example-app",
         // Optional builder fee: 10 tenths of a basis point = 1 bp, attached only after the user
         // approves it on Hyperliquid and this session confirms the cap still covers it.
@@ -122,7 +125,7 @@ const ownerOf = async (wallet: Wallet, group: HyperliquidGroup): Promise<string>
     walletId: group.walletId,
     groupIndex: group.groupIndex,
     template: "evm.bip44",
-    network: "eip155:42161",
+    network: "eip155:421614",
   });
   if (!("address" in account)) {
     throw new Error("the group has no EVM address");
@@ -204,7 +207,7 @@ export function readBook(apps: ReturnType<typeof createHost>["apps"]): () => voi
   };
 }
 
-/** Close the whole BTC position at a 50 bp cap, then withdraw and deposit. */
+/** Close the whole BTC position at a 50 bp cap, then withdraw. */
 export async function fundAndWithdraw(
   engine: WalletEngine,
   apps: ReturnType<typeof createHost>["apps"],
@@ -231,31 +234,60 @@ export async function fundAndWithdraw(
     // The action may have committed — refresh the account instead of retrying.
     await hl.account.state({ user: owner });
   }
-  /* The CCTP deposit burns USDC on Arbitrum's TokenMessengerV2 — Circle's forwarder mints it
-     on HyperEVM into the Hyperliquid account. It must clear the Circle fee the provider reads
-     from Iris and the on-chain per-message burn limit. When the messenger's USDC allowance is
-     short the call returns `approval-required` with only the exact-amount approve request — the
-     burn call cannot be prepared while the approval is unmined, so the host approves it and calls
-     `deposit` again; the re-read allowance then covers the amount and the `deposit` variant
-     carries the burn request. */
-  const first = await hl.fund.deposit(group, {
-    amount: 20_000_000n, // 20 USDC
-    fee: "normal",
-    dex: hl.fund.depositInfo.dex, // "perps" by default — "spot" funds the spot account.
-  });
-  if (first.kind === "approval-required") {
-    await engine.requests.approve(first.approval.requestId, "evm-sign", { verify });
-    await first.approval.outcome;
+}
+
+/** Show the quote before consent. Without qualified Testnet evidence this rejects as unavailable. */
+export async function reviewDeposit(
+  hl: HyperliquidProvider,
+  group: HyperliquidGroup,
+): Promise<HyperliquidDepositQuote> {
+  return hl.fund.quoteDeposit(group, 20_000_000n);
+}
+
+/**
+ * One explicit user action. Render the request and retain its engine id before signing. Continue
+ * only after an exact approval is finalized, never after a burn or a lost response.
+ */
+export async function depositStep(
+  engine: WalletEngine,
+  hl: HyperliquidProvider,
+  group: HyperliquidGroup,
+  reviewed: HyperliquidDepositQuote,
+  consent: (requestId: string, txId: string) => Promise<VerifyFactor | undefined>,
+  approvalTxId?: string,
+): Promise<
+  { kind: "approval-required" | "deposit"; txId: string; submission: "ok" | "unknown" } | undefined
+> {
+  if (approvalTxId !== undefined) {
+    const approval = engine.transactions.txById(approvalTxId);
+    if (approval?.state !== "confirmed" || approval.final !== true) {
+      return undefined;
+    }
   }
-  const result = await hl.fund.deposit(group, {
-    amount: 20_000_000n,
-    fee: "normal",
-    dex: hl.fund.depositInfo.dex,
-  });
-  if (result.kind === "deposit") {
-    await engine.requests.approve(result.deposit.requestId, "evm-sign", { verify });
-    await result.deposit.outcome;
-  }
+  const step = await hl.fund.deposit(group, { amount: reviewed.amount, fee: "normal" });
+  const approving = step.kind === "approval-required";
+  const action = approving ? step.approval : step.deposit;
+  const decide = async (): Promise<void> => {
+    const verify = await consent(action.requestId, action.txId);
+    if (verify === undefined) {
+      engine.requests.reject(action.requestId);
+      return;
+    }
+    await engine.requests.approve(action.requestId, approving ? "evm-approve" : "evm-cctp", {
+      verify,
+    });
+  };
+  const [submission] = await Promise.all([action.outcome, decide()]);
+  return { kind: step.kind, txId: action.txId, submission: submission.kind };
+}
+
+/** Call again with the original burn id after restart. Only Credited has an amount. */
+export async function readDeposit(
+  hl: HyperliquidProvider,
+  group: HyperliquidGroup,
+  txId: string,
+): Promise<HyperliquidCredit> {
+  return hl.fund.depositCredit(group, txId);
 }
 
 export { HYPERLIQUID_DEPOSIT } from "@qntx/wallet-engine/apps/hyperliquid";

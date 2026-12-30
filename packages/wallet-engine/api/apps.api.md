@@ -155,6 +155,10 @@ export type AppContext<D extends AppDetail = NoDetail> = {
     readonly wallet: Wallet;
     readonly account: ChainsApi["account"];
     readonly requests: AppRequests;
+    readonly transactions?: {
+        readonly byId: (group: AppGroup, network: string, txId: string) => TrackedTransaction | undefined;
+        readonly pending: (group: AppGroup, network: string) => ReadonlyArray<TrackedTransaction>;
+    };
     readonly networks: AppNetworks;
     readonly fetch: typeof globalThis.fetch;
     readonly now: () => number;
@@ -258,7 +262,9 @@ type AppRegistration = {
 
 // @public
 export type AppRequests = {
-    readonly prepare: (input: RequestInput) => Promise<PendingRequest>;
+    readonly prepare: (input: RequestInput & {
+        readonly appGuard?: AppTransactionGuard;
+    }) => Promise<PendingRequest>;
     readonly outcome: RequestController["outcome"];
     readonly reject: RequestController["reject"];
 };
@@ -353,6 +359,13 @@ export type AppStorage = {
     readonly delete: (group: AppGroup, name: string) => Promise<void>;
     readonly list: (group: AppGroup) => Promise<ReadonlyArray<string>>;
     readonly groups: () => Promise<ReadonlyArray<AppGroup>>;
+};
+
+// @public
+type AppTransactionGuard = {
+    readonly prepared: (txId: string, signer: string) => void;
+    readonly revalidate: () => Promise<() => void>;
+    readonly accepted: () => void;
 };
 
 // @public
@@ -711,6 +724,7 @@ export type CreateAppsOptions = {
     readonly wallet: Wallet;
     readonly account: ChainsApi["account"];
     readonly requests: Pick<RequestController, "prepare" | "outcome" | "reject">;
+    readonly transactions?: Pick<TransactionController, "txById" | "getState">;
     readonly networks: AppNetworks;
     readonly fetch: typeof globalThis.fetch;
     readonly now: () => number;

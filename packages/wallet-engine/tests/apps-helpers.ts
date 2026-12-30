@@ -134,6 +134,10 @@ export type HlState = {
   eligibility?: () => EligibilityResponse;
   /** The Iris forward-fee rows `fund.deposit` parses — malformed/missing rows are tested here. */
   iris?: { readonly status: number; readonly body: unknown };
+  /** Model a signer address change during a deposit review. */
+  deriveGroup?: number;
+  /** Source and destination receipts for the CCTP lane. */
+  rpc?: (chain: number, method: string, params: unknown[]) => unknown;
   /** The Arbitrum eth_call answers the deposit's CCTP reads get. */
   arb?: {
     /** `localMinter()` on the TokenMessengerV2 — defaults to a nonzero address. */
@@ -364,10 +368,18 @@ const polyRpc = async (init: RequestInit | undefined, poly: PolyChain): Promise<
 const word = (v: bigint | string | number): string =>
   `0x${(typeof v === "bigint" ? v : BigInt(v)).toString(16).padStart(64, "0")}`;
 
-const arbRpc = async (init: RequestInit | undefined, hl: HlState): Promise<Response> => {
+const arbRpc = async (
+  init: RequestInit | undefined,
+  hl: HlState,
+  chain: number,
+): Promise<Response> => {
   const body = bodyJson(init);
   await Promise.resolve();
   const params = Array.isArray(body["params"]) ? (body["params"] as unknown[]) : [];
+  const answer = await hl.rpc?.(chain, String(body["method"]), params);
+  if (answer !== undefined) {
+    return Response.json({ jsonrpc: "2.0", id: body["id"], result: answer });
+  }
   const ethCall = isRecord(params[0]) ? params[0] : undefined;
   const callData = typeof ethCall?.["data"] === "string" ? ethCall["data"] : "";
   const callResult = callData.startsWith("0xcb75c11c")
@@ -569,6 +581,7 @@ export const world = async (
     agentName?: string;
     store?: EngineStore;
     openStore?: () => Promise<EngineStore>;
+    transactionStore?: () => Promise<EngineStore>;
     hl?: Partial<HlState>;
     builder?: { address: string; feeRateTenthsBps: number };
     /** Enable the Polymarket lane (provider + enable state machine) with this config. */
@@ -634,8 +647,8 @@ export const world = async (
     ...idleNetworkDeps,
     fetch: async (input, init) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-      if (url === "https://arb-sepolia.test/rpc") {
-        return arbRpc(init, hl);
+      if (url === "https://arb-sepolia.test/rpc" || url === "https://hyper-evm.test/rpc") {
+        return arbRpc(init, hl, url === "https://hyper-evm.test/rpc" ? 998 : 421614);
       }
       if (url === "https://arbitrum-one.test/rpc") {
         const body = bodyJson(init);
@@ -678,10 +691,12 @@ export const world = async (
   const transactions = new TransactionController({
     wallet,
     networks,
-    openStore: async () => {
-      await Promise.resolve();
-      return createMemoryEngineStore();
-    },
+    openStore:
+      options.transactionStore ??
+      (async () => {
+        await Promise.resolve();
+        return createMemoryEngineStore();
+      }),
     random: options.random ?? RANDOM,
     setTimer: timers.setTimer,
     now: () => timers.time,
@@ -785,8 +800,12 @@ export const world = async (
   ];
   const created = createApps({
     wallet,
-    account: signers.apis.account,
+    account: async (params) =>
+      signers.apis.account(
+        hl.deriveGroup === undefined ? params : { ...params, groupIndex: hl.deriveGroup },
+      ),
     requests: options.wrapRequests === undefined ? requests : options.wrapRequests(requests),
+    transactions,
     networks,
     fetch,
     /* Advances 1 ms per read — two clock reads never agree, which is exactly what the
@@ -834,13 +853,18 @@ export const world = async (
     controller.getState().groups[gkey]?.["polymarket"];
   const f24State = (): AppGroupState | undefined => controller.getState().groups[gkey]?.["fiat24"];
   const approve = async (id: string): Promise<void> => {
+    const method = requests.getState().requests[id]?.method;
+    const approve = async (params: Parameters<RequestController["approve"]>[2]) =>
+      method === "evm-approve" || method === "evm-cctp"
+        ? requests.approve(id, method, params)
+        : requests.approve(id, "evm-sign", params);
     try {
-      await requests.approve(id, "evm-sign", { verify: VERIFY });
+      await approve({ verify: VERIFY });
     } catch (error) {
       if (!(error instanceof AcknowledgementRequiredError)) {
         throw error;
       }
-      await requests.approve(id, "evm-sign", {
+      await approve({
         verify: VERIFY,
         acknowledged: error.required,
       });

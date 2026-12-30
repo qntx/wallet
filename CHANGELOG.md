@@ -9,6 +9,11 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ## [Unreleased]
 
+- **Hyperliquid funding:** `fund.deposit` now requires a matching `fund.quoteDeposit` and an
+  exact USDC allowance. Pass `engine.transactions` to `createApps` and check the original burn
+  id with `fund.depositCredit`; submission is not a perps credit. Only the Arbitrum Sepolia
+  Testnet route is supported, and live deposits remain disabled without verified route evidence.
+
 ## [0.19.0] - 2026-12-30
 
 Electron hosts can isolate secret display, check a written backup, enforce a main-process command

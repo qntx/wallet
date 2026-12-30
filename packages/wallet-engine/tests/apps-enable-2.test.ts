@@ -52,6 +52,7 @@ import {
   world,
 } from "./apps-helpers.ts";
 import type { World } from "./apps-helpers.ts";
+import { evidence, qualify } from "./fixtures/hyperliquid/deposit.ts";
 
 /** A fetch that answers one ready eligibility answer for `apps` and refuses everything else. */
 const eligibilityFetch = (apps: Record<string, string>): typeof globalThis.fetch => {
@@ -956,12 +957,19 @@ describe("app-sourced request origins", () => {
     const logged = signLog.find((e) => e.id === pending.requestId);
     expect(logged?.origin).toStrictEqual(APP_ORIGIN);
 
-    /* The deposit opens the approve first; the CCTP burn once the allowance is seen. */
+    qualify(evidence(w.timers.now));
+    await w.provider.fund.quoteDeposit(w.group, 5_000_000n);
     const first = await w.provider.fund.deposit(w.group, { amount: 5_000_000n, fee: "normal" });
     expect(first.kind).toBe("approval-required");
     const approvalId = first.kind === "approval-required" ? first.approval.requestId : "";
     expect(w.requests.getState().requests[approvalId]?.origin).toStrictEqual(APP_ORIGIN);
-    w.hl.arb = { allowance: 10_000_000n };
+    if (first.kind !== "approval-required") {
+      throw new Error("expected approval");
+    }
+    w.requests.reject(approvalId);
+    await expect(first.approval.outcome).rejects.toMatchObject({ category: "approval-rejected" });
+    w.hl.arb = { allowance: 5_000_000n };
+    await w.provider.fund.quoteDeposit(w.group, 5_000_000n);
     const result = await w.provider.fund.deposit(w.group, { amount: 5_000_000n, fee: "normal" });
     expect(result.kind).toBe("deposit");
     const depositId = result.kind === "deposit" ? result.deposit.requestId : "";

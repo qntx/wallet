@@ -185,6 +185,10 @@ type AppContext<D extends AppDetail = NoDetail> = {
     readonly wallet: Wallet;
     readonly account: ChainsApi["account"];
     readonly requests: AppRequests;
+    readonly transactions?: {
+        readonly byId: (group: AppGroup, network: string, txId: string) => TrackedTransaction | undefined;
+        readonly pending: (group: AppGroup, network: string) => ReadonlyArray<TrackedTransaction>;
+    };
     readonly networks: AppNetworks;
     readonly fetch: typeof globalThis.fetch;
     readonly now: () => number;
@@ -279,7 +283,9 @@ type AppProvider<D extends AppDetail = NoDetail> = {
 
 // @public
 type AppRequests = {
-    readonly prepare: (input: RequestInput) => Promise<PendingRequest>;
+    readonly prepare: (input: RequestInput & {
+        readonly appGuard?: AppTransactionGuard;
+    }) => Promise<PendingRequest>;
     readonly outcome: RequestController["outcome"];
     readonly reject: RequestController["reject"];
 };
@@ -334,6 +340,13 @@ type AppStorage = {
     readonly delete: (group: AppGroup, name: string) => Promise<void>;
     readonly list: (group: AppGroup) => Promise<ReadonlyArray<string>>;
     readonly groups: () => Promise<ReadonlyArray<AppGroup>>;
+};
+
+// @public
+type AppTransactionGuard = {
+    readonly prepared: (txId: string, signer: string) => void;
+    readonly revalidate: () => Promise<() => void>;
+    readonly accepted: () => void;
 };
 
 // @public
@@ -838,8 +851,8 @@ type GatewayStatus =
 // @public (undocumented)
 export function hyperliquid(config: AppsHyperliquidConfig): AppDefinition<"hyperliquid", HyperliquidProvider, HyperliquidDetail>;
 
-// @public (undocumented)
-export const HYPERLIQUID_DEPOSIT: Record<"Mainnet" | "Testnet", HyperliquidDepositInfo>;
+// @public
+export const HYPERLIQUID_DEPOSIT: Readonly<Record<"Mainnet" | "Testnet", HyperliquidDepositInfo>>;
 
 // @public
 export type HyperliquidAccount = {
@@ -899,12 +912,26 @@ export type HyperliquidClock = {
 };
 
 // @public
-type HyperliquidDeposit = {
+export type HyperliquidCredit = {
+    readonly status: typeof HyperliquidCreditStatus.Pending;
+} | {
+    readonly status: typeof HyperliquidCreditStatus.Credited;
+    readonly amount: bigint;
+};
+
+// @public
+export const HyperliquidCreditStatus: Readonly<{
+    readonly Pending: "pending";
+    readonly Credited: "credited";
+}>;
+
+// @public
+export type HyperliquidDeposit = {
     readonly kind: "approval-required";
-    readonly approval: HyperliquidPendingAction;
+    readonly approval: HyperliquidFundingRequest;
 } | {
     readonly kind: "deposit";
-    readonly deposit: HyperliquidPendingAction;
+    readonly deposit: HyperliquidFundingRequest;
 };
 
 // @public
@@ -916,6 +943,18 @@ export type HyperliquidDepositInfo = {
     readonly destinationDomain: number;
     readonly minFinalityThreshold: number;
     readonly dex: "perps" | "spot";
+};
+
+// @public
+export type HyperliquidDepositQuote = {
+    readonly owner: string;
+    readonly network: string;
+    readonly amount: bigint;
+    readonly minimum: bigint;
+    readonly maxFee: bigint;
+    readonly netMinimum: bigint;
+    readonly burnLimit: bigint;
+    readonly expectedSeconds: number;
 };
 
 // @public
@@ -964,14 +1003,21 @@ export type HyperliquidErrorCategory = "network" |
 /** An enablement flow is already running for the group — wait or cancel it. */
 "busy";
 
-// @public (undocumented)
+// @public
 export type HyperliquidFund = {
     readonly depositInfo: HyperliquidDepositInfo;
+    readonly quoteDeposit: (group: HyperliquidGroup, amount: bigint) => Promise<HyperliquidDepositQuote>;
+    readonly depositCredit: (group: HyperliquidGroup, txId: string) => Promise<HyperliquidCredit>;
     readonly deposit: (group: HyperliquidGroup, params: {
         readonly amount: bigint;
         readonly fee: EvmFee;
         readonly dex?: "perps" | "spot";
     }) => Promise<HyperliquidDeposit>;
+};
+
+// @public
+export type HyperliquidFundingRequest = HyperliquidPendingAction & {
+    readonly txId: string;
 };
 
 // @public

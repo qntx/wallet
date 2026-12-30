@@ -36,4 +36,4 @@ export { NonceConflictError, RequestEndedError } from "../requests/controller.ts
 export { readJson } from "../store/json.ts";
 export type { SetTimer } from "../timer.ts";
 export { timeoutSignal } from "../timer.ts";
-export type { SignatureResult } from "../transactions/route.ts";
+export type { SignatureResult, TrackedTransaction } from "../transactions/route.ts";

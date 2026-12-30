@@ -9,6 +9,7 @@ import {
   userFees,
   userFills,
   userFunding,
+  userNonFundingLedgerUpdates,
   userRateLimit,
   userRole,
 } from "@nktkas/hyperliquid/api/info";
@@ -30,6 +31,7 @@ import type {
   UserFillsResponse,
   UserFundingParameters,
   UserFundingResponse,
+  UserNonFundingLedgerUpdatesResponse,
   UserRateLimitResponse,
   UserRoleResponse,
 } from "@nktkas/hyperliquid/api/info";
@@ -54,7 +56,7 @@ export type HyperliquidAccount = {
   ) => Promise<FrontendOpenOrdersResponse>;
   /** The account's fills, optionally aggregated by time. */
   readonly fills: (params: UserFillsParameters) => Promise<UserFillsResponse>;
-  /** Funding payments and non-funding ledger updates over `[startTime, endTime)`. */
+  /** Funding payments over `[startTime, endTime)`. */
   readonly funding: (params: UserFundingParameters) => Promise<UserFundingResponse>;
   /** The account's portfolio breakdown over the standard windows. */
   readonly portfolio: (user: string) => Promise<PortfolioResponse>;
@@ -86,6 +88,14 @@ export type {
   UserRateLimitResponse,
   UserRoleResponse,
 } from "@nktkas/hyperliquid/api/info";
+
+/** The linked Core execution supplies the ledger window, never a time-based join. */
+export const readLedger = async (
+  config: InfoConfig,
+  owner: string,
+  startTime: number,
+): Promise<UserNonFundingLedgerUpdatesResponse> =>
+  userNonFundingLedgerUpdates(config, { user: master(owner), startTime, endTime: startTime + 1 });
 
 export function createHyperliquidAccount(config: InfoConfig): HyperliquidAccount {
   return {

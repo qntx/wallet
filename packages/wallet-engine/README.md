@@ -741,6 +741,7 @@ const apps = await createApps({
   wallet, // the same Wallet the engine was built on
   account: engine.signers.apis.account, // the one signing seam — every custody answers it
   requests: engine.requests, // user-signed actions open approval requests here
+  transactions: engine.transactions, // original transaction ids survive lock and restart
   networks: engine.networks, // chain reads (the Hyperliquid CCTP deposit's allowance/burn limit)
   fetch: globalThis.fetch.bind(globalThis),
   now: () => Date.now(),
@@ -855,16 +856,23 @@ visible but marked, never as live.
 
 ### Funding
 
-`fund.deposit(group, { amount, fee, dex? })` prepares the CCTP deposit — a USDC
-`depositForBurnWithHook` on Arbitrum's TokenMessengerV2 that Circle's CctpForwarder mints on
-HyperEVM into the Hyperliquid account (destination domain 19, confirmed finality;
-`HYPERLIQUID_DEPOSIT` has the contracts per network and `dex` defaults to `"perps"`). The
-provider reads the Circle forward fee from Iris and refuses a deposit the fee would consume or
-that exceeds the on-chain per-message burn limit. It is a two-call flow: when the messenger's
-USDC allowance is short the result is `approval-required` carrying only an exact-amount approve
-request (the burn call cannot be prepared while the approval is unmined — its `eth_estimateGas`
-reverts); the host approves it and calls `deposit` again, and the re-read allowance then yields
-the `deposit` variant carrying the burn request.
+CCTP deposits are **Testnet perps only**: Arbitrum Sepolia → HyperEVM (domain 19) → the same
+owner's perpetual account. Live funding stays `unavailable` without qualified deployment,
+recipient, timing and settlement evidence. `HYPERLIQUID_DEPOSIT` lists the route contracts.
+
+1. Show `await fund.quoteDeposit(group, amount)` before consent: owner, source network, minimum,
+   maximum Circle fee, minimum net, burn limit (all amounts in micro-USDC) and estimated seconds
+   to credit. A lock, restart, replacement quote or changed terms require another review.
+2. Call `fund.deposit(group, { amount, fee })` for one request. Zero allowance gives
+   `approval-required`: approve exactly `amount` with `evm-approve`. Wait for the approval's
+   `txId` to be `confirmed` and `final` in `engine.transactions`, then offer **Continue** to call
+   `deposit` again. An already exact allowance skips approval; any other nonzero allowance is
+   refused. Rejecting the burn leaves a mined approval intact.
+3. For `deposit`, retain `deposit.txId` before approving `evm-cctp` (`depositForBurnWithHook`).
+   Submission is not credit. After a lost response or restart, **do not resend**. Check
+   `await fund.depositCredit(group, txId)` once per refresh. Only `HyperliquidCreditStatus.Credited`
+   carries the verified net `amount`; `Pending` does not prove failure.
+
 `transfer.{toPerp,toSpot}` move USDC between the owner's spot and perp accounts, `usdSend`/
 `spotSend` send to another address and `withdraw` sends USDC back to the owner's Arbitrum
 address. Every one opens an approval request: the returned `HyperliquidPendingAction` carries

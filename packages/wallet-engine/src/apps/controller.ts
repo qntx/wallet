@@ -8,6 +8,7 @@ import type { VerifyFactor, Wallet } from "@qntx/wallet";
 import type { ChainsApi } from "@qntx/wallet/chains";
 
 import { Controller } from "../controller.ts";
+import { EngineStoreError } from "../errors.ts";
 import type { EngineLogger } from "../events.ts";
 import { APP_ID, eligibility as eligibilityContract } from "../gateway/contract/eligibility.ts";
 import type { AppAvailability, EligibilityResponse } from "../gateway/contract/eligibility.ts";
@@ -18,6 +19,8 @@ import type { RequestController } from "../requests/controller.ts";
 import { readJson } from "../store/json.ts";
 import type { EngineStore } from "../store/port.ts";
 import type { SetTimer } from "../timer.ts";
+import type { TransactionController } from "../transactions/controller.ts";
+import type { TrackedTransaction } from "../transactions/route.ts";
 import type { AppSocket } from "./socket.ts";
 import { createAppStorage } from "./storage.ts";
 import type {
@@ -73,6 +76,8 @@ export type CreateAppsOptions = {
    */
   readonly account: ChainsApi["account"];
   readonly requests: Pick<RequestController, "prepare" | "outcome" | "reject">;
+  /** Pass engine.transactions for apps that reconcile tracked source sends. */
+  readonly transactions?: Pick<TransactionController, "txById" | "getState">;
   /** The chain clients an app's deposit path reads allowance/burn limits through. */
   readonly networks: AppNetworks;
   readonly fetch: typeof globalThis.fetch;
@@ -89,6 +94,14 @@ export type CreateAppsOptions = {
   /** The gateway base URL — eligibility is fetched through the engine's gateway client. */
   readonly gateway: { readonly url: string };
 };
+
+const belongs = (tx: TrackedTransaction, group: AppGroup, network: string): boolean =>
+  tx.network === network &&
+  tx.family === "evm" &&
+  tx.account === group.walletId &&
+  tx.evm?.account.kind === "hd" &&
+  tx.evm.account.walletId === group.walletId &&
+  tx.evm.account.groupIndex === group.groupIndex;
 
 const recordKey = (group: AppGroup, app: AppId): string =>
   `${group.walletId}/${group.groupIndex}/${app}`;
@@ -586,6 +599,30 @@ export function createApps<const A extends ReadonlyArray<AppDefinition<AppId, un
       },
     };
   };
+  const tracker = options.transactions;
+  const transactions: AppContext["transactions"] =
+    tracker === undefined
+      ? undefined
+      : {
+          byId: (group, network, txId) => {
+            const tx = unlocked() && sessionStore !== undefined ? tracker.txById(txId) : undefined;
+            return tx?.id === txId && belongs(tx, group, network) ? tx : undefined;
+          },
+          pending: (group, network) => {
+            // An inaccessible tracker is not evidence that no transfer is pending.
+            if (!unlocked() || sessionStore === undefined) {
+              throw new EngineStoreError("closed", "the apps session is closed");
+            }
+            return Object.values(tracker.getState().txs).filter(
+              (tx) =>
+                tx.hash !== undefined &&
+                tx.final !== true &&
+                tx.state !== "replaced" &&
+                tx.state !== "dropped" &&
+                belongs(tx, group, network),
+            );
+          },
+        };
   /* `id` is the definition's own — captured once at registration: a late `id` read (a getter, or
      a `create` that mutated `this.id`) could otherwise stamp another app's origin. */
   const context = (id: AppId): AppContext => ({
@@ -597,6 +634,7 @@ export function createApps<const A extends ReadonlyArray<AppDefinition<AppId, un
       outcome: async (id) => options.requests.outcome(id),
       reject: (id) => options.requests.reject(id),
     },
+    ...(transactions === undefined ? {} : { transactions }),
     networks: options.networks,
     fetch: options.fetch,
     now: options.now,
