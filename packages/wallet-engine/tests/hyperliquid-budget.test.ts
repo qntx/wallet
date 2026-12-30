@@ -1,6 +1,5 @@
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -16,79 +15,235 @@ const entry = script.slice(
   script.indexOf('name: "apps-polymarket"'),
 );
 const external = ["@qntx/wallet", "@qntx/wallet/chains", "@qntx/wallet/sessions"];
+const APPROVED_MARKERS = ["polymarket.com", "@qntx/fiat24", "api.fiat24"] as const;
+const FORBIDDEN_HYPERLIQUID_DEP =
+  /(?:^|\/)node_modules\/(?:zod|valibot|viem|@nktkas\/hyperliquid\/(?:esm\/)?api)\//;
 
-// Vitest runs in Node. Ask the same Bun bundler for the actual contributing modules too:
-// minification can erase every mention of a package's name (notably viem's formatUnits).
-function bundle(
-  source: string,
-  packages: true | string[] = external,
-): { text: string; modules: string[]; imports: string[]; gzip: number } {
-  const dir = mkdtempSync(join(tmpdir(), "engine-entry-"));
+type BundleResult = {
+  readonly text: string;
+  readonly modules: string[];
+  readonly imports: string[];
+  readonly gzip: number;
+};
+
+/**
+ * Dependency check over the Bun module graph: rejects `zod`, `valibot`, `viem`, and any runtime
+ * import of the Hyperliquid SDK request/subscription/exchange API, naming every offending module
+ * path in the error.
+ */
+function assertHyperliquidEntryDeps(modules: ReadonlyArray<string>): void {
+  const offending = modules.filter((name) => FORBIDDEN_HYPERLIQUID_DEP.test(name));
+  if (offending.length > 0) {
+    throw new Error(`apps-hyperliquid bundles forbidden module(s): ${offending.join(", ")}`);
+  }
+}
+
+/** Lazy-isolation check over a core entry's Bun module graph and minified output. */
+function assertCoreEntryFreeOfHyperliquid(name: string, result: BundleResult): void {
+  const offending = result.modules.filter((mod) => mod.includes("/apps/hyperliquid/"));
+  if (offending.length > 0) {
+    throw new Error(`${name} bundles Hyperliquid module(s): ${offending.join(", ")}`);
+  }
+  const marker = /@nktkas\/hyperliquid|api\.hyperliquid/i.exec(result.text)?.[0];
+  if (marker !== undefined) {
+    throw new Error(`${name} contains Hyperliquid marker: ${marker}`);
+  }
+}
+
+/**
+ * Bundle one or more synthetic TypeScript sources with Bun (`metafile: true`) inside a temporary
+ * directory under `packages/wallet-engine` so package resolution matches `src/` exactly.
+ */
+function bundleSources(
+  specs: ReadonlyArray<{ readonly code: string; readonly packages?: true | string[] }>,
+): BundleResult[] {
+  const dir = mkdtempSync(join(root, ".budget-probe-"));
   try {
-    const file = join(dir, "consumer.ts");
-    writeFileSync(file, `export * from ${JSON.stringify(join(root, source))};\n`);
-    const options = {
-      entrypoints: [file],
-      target: "browser",
-      format: "esm",
-      minify: true,
-      metafile: true,
-      ...(packages === true ? { packages: "external" } : { external: packages }),
-    };
+    const jobs = specs.map(({ code, packages = external }, index) => {
+      const file = join(dir, `entry-${index}.ts`);
+      writeFileSync(file, code);
+      return {
+        entrypoints: [file],
+        target: "browser",
+        format: "esm",
+        minify: true,
+        metafile: true,
+        ...(packages === true ? { packages: "external" } : { external: packages }),
+      };
+    });
     const output = execFileSync(
       "bun",
       [
         "-e",
         `
       import { gzipSync } from "node:zlib";
-      const result = await Bun.build(${JSON.stringify(options)});
-      if (!result.success) throw new AggregateError(result.logs);
-      const texts = await Promise.all(result.outputs.map(o => o.text()));
-      const outputs = Object.values(result.metafile.outputs);
-      const modules = outputs.flatMap(o => Object.keys(o.inputs));
-      const scanner = new Bun.Transpiler({loader:"js"});
-      const imports = texts.flatMap(text=>scanner.scanImports(text).map(i=>i.path));
-      const text = texts.join("\\n");
-      console.log(JSON.stringify({ text, modules, imports, gzip: gzipSync(Buffer.from(text)).length }));
+      const scanner = new Bun.Transpiler({ loader: "js" });
+      const results = [];
+      for (const options of ${JSON.stringify(jobs)}) {
+        const result = await Bun.build(options);
+        if (!result.success) throw new AggregateError(result.logs);
+        const texts = await Promise.all(result.outputs.map((o) => o.text()));
+        const outputs = Object.values(result.metafile.outputs);
+        const modules = outputs.flatMap((o) => Object.keys(o.inputs));
+        const imports = texts.flatMap((text) => scanner.scanImports(text).map((i) => i.path));
+        const text = texts.join("\\n");
+        results.push({ text, modules, imports, gzip: gzipSync(Buffer.from(text)).length });
+      }
+      console.log(JSON.stringify(results));
     `,
       ],
-      { cwd: root, encoding: "utf8", maxBuffer: 4 * 1024 * 1024 },
+      { cwd: root, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 },
     );
-    return JSON.parse(output);
+    return JSON.parse(output) as BundleResult[];
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 }
 
-it("keeps apps-hyperliquid at or below 15800 B gzipped under the unchanged 21504 B budget without zod, valibot, or viem", () => {
-  const { text, modules, gzip } = bundle("src/apps/hyperliquid/index.ts");
-  expect(entry).toContain("budget: 21 * 1024,");
-  for (const marker of ["zod", "valibot", "valierror"]) {
-    expect(entry).toContain(`"${marker}"`);
-    expect(text.toLowerCase()).not.toContain(marker);
+const at = (results: ReadonlyArray<BundleResult>, index: number): BundleResult => {
+  const result = results[index];
+  if (result === undefined) {
+    throw new Error(`missing bundle result at ${index}`);
   }
-  expect(
-    modules.filter((name) =>
-      /node_modules\/(?:zod|valibot|viem|@nktkas\/hyperliquid\/(?:esm\/)?api)\//.test(name),
-    ),
-  ).toStrictEqual([]);
+  return result;
+};
+
+const bundle = (source: string, packages: true | string[] = external): BundleResult =>
+  at(
+    bundleSources([{ code: `export * from ${JSON.stringify(join(root, source))};\n`, packages }]),
+    0,
+  );
+
+const captureDepError = (modules: ReadonlyArray<string>): string => {
+  try {
+    assertHyperliquidEntryDeps(modules);
+    return "";
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+};
+
+const resolveValibotEntry = (): string =>
+  execFileSync(
+    "bun",
+    [
+      "-e",
+      'import { dirname } from "node:path"; console.log(Bun.resolveSync("valibot", dirname(Bun.resolveSync("@nktkas/hyperliquid", process.cwd()))));',
+    ],
+    { cwd: root, encoding: "utf8" },
+  ).trim();
+
+it("keeps apps-hyperliquid at or below 15800 B gzipped under the unchanged 21504 B budget without zod, valibot, or viem", () => {
+  const { modules, gzip } = bundle("src/apps/hyperliquid/index.ts");
+  expect(entry).toContain("budget: 21 * 1024,");
+  expect(entry).toContain(
+    `forbidden: [${APPROVED_MARKERS.map((marker) => `"${marker}"`).join(", ")}],`,
+  );
+  expect(() => assertHyperliquidEntryDeps(modules)).not.toThrow();
   expect(gzip).toBeLessThanOrEqual(15800);
 });
 
-it("preserves lazy isolation and counts the full hyperliquid entry closure", () => {
-  for (const core of [bundle("src/index.ts", true), bundle("src/apps/index.ts")]) {
-    expect(core.text).not.toMatch(/@nktkas\/hyperliquid|api\.hyperliquid/i);
-    expect(core.modules.filter((name) => name.includes("/apps/hyperliquid/"))).toStrictEqual([]);
+it("rejects injected zod, valibot, viem, and Hyperliquid SDK request API imports with the offending module path", () => {
+  const hlEntry = JSON.stringify(join(root, "src/apps/hyperliquid/index.ts"));
+  const valibotEntry = JSON.stringify(resolveValibotEntry());
+  const injected: ReadonlyArray<{
+    readonly code: string;
+    readonly expectedPaths: ReadonlyArray<RegExp>;
+  }> = [
+    {
+      code: `export * from ${hlEntry};\nimport { z } from "zod";\nexport const __probe = z.string();\n`,
+      expectedPaths: [/node_modules\/zod\//],
+    },
+    {
+      code: `export * from ${hlEntry};\nimport * as z from "zod/mini";\nexport const __probe = z.string();\n`,
+      expectedPaths: [/node_modules\/zod\//],
+    },
+    {
+      code: `export * from ${hlEntry};\nimport * as v from ${valibotEntry};\nexport const __probe = v.string();\n`,
+      expectedPaths: [/node_modules\/valibot\//],
+    },
+    {
+      code: `export * from ${hlEntry};\nimport { formatUnits } from "viem";\nexport const __probe = formatUnits(1n, 6);\n`,
+      expectedPaths: [/node_modules\/viem\//],
+    },
+    {
+      code: `export * from ${hlEntry};\nimport { allMids } from "@nktkas/hyperliquid/api/info";\nexport const __probe = allMids;\n`,
+      expectedPaths: [
+        /node_modules\/@nktkas\/hyperliquid\/esm\/api\/info\//,
+        /node_modules\/valibot\//,
+      ],
+    },
+    {
+      code: `export * from ${hlEntry};\nimport { l2Book } from "@nktkas/hyperliquid/api/subscription";\nexport const __probe = l2Book;\n`,
+      expectedPaths: [
+        /node_modules\/@nktkas\/hyperliquid\/esm\/api\/subscription\//,
+        /node_modules\/valibot\//,
+      ],
+    },
+    {
+      code: `export * from ${hlEntry};\nimport { ApproveAgentTypes } from "@nktkas/hyperliquid/api/exchange";\nexport const __probe = ApproveAgentTypes;\n`,
+      expectedPaths: [/node_modules\/@nktkas\/hyperliquid\/esm\/api\/exchange\//],
+    },
+    {
+      code: `export * from ${hlEntry};\nimport { InfoClient } from "@nktkas/hyperliquid";\nexport const __probe = InfoClient;\n`,
+      expectedPaths: [/node_modules\/@nktkas\/hyperliquid\/esm\/api\//, /node_modules\/valibot\//],
+    },
+  ];
+  const controls: ReadonlyArray<{ readonly code: string }> = [
+    {
+      code: `export * from ${hlEntry};\nimport { TransportError } from "@nktkas/hyperliquid";\nexport const __probe = TransportError;\n`,
+    },
+    {
+      code: `export * from ${hlEntry};\nimport type { AllMidsResponse } from "@nktkas/hyperliquid/api/info";\nimport type { PublicClient } from "viem";\nexport const __probe: [AllMidsResponse?, PublicClient?] = [];\n`,
+    },
+  ];
+
+  const results = bundleSources([...injected, ...controls]);
+  for (const [index, spec] of injected.entries()) {
+    const message = captureDepError(at(results, index).modules);
+    expect(message).not.toBe("");
+    for (const pattern of spec.expectedPaths) {
+      expect(message).toMatch(pattern);
+    }
   }
+  for (const result of results.slice(injected.length)) {
+    expect(() => assertHyperliquidEntryDeps(result.modules)).not.toThrow();
+  }
+});
+
+it("preserves lazy isolation and counts the full hyperliquid entry closure", () => {
+  const indexPath = JSON.stringify(join(root, "src/index.ts"));
+  const appsPath = JSON.stringify(join(root, "src/apps/index.ts"));
+  const hlPath = JSON.stringify(join(root, "src/apps/hyperliquid/index.ts"));
+  const results = bundleSources([
+    { code: `export * from ${indexPath};\n`, packages: true },
+    { code: `export * from ${appsPath};\n` },
+    { code: `export * from ${indexPath};\nexport * as __hl from ${hlPath};\n`, packages: true },
+    { code: `export * from ${appsPath};\nexport * as __hl from ${hlPath};\n` },
+    { code: `export * from ${hlPath};\n` },
+  ]);
+  const indexBundle = at(results, 0);
+  const appsBundle = at(results, 1);
+  const injectedIndex = at(results, 2);
+  const injectedApps = at(results, 3);
+  const hlBundle = at(results, 4);
+
+  expect(() => assertCoreEntryFreeOfHyperliquid("index", indexBundle)).not.toThrow();
+  expect(() => assertCoreEntryFreeOfHyperliquid("apps", appsBundle)).not.toThrow();
+  expect(() => assertCoreEntryFreeOfHyperliquid("index", injectedIndex)).toThrow(
+    /src\/apps\/hyperliquid\/index\.ts/,
+  );
+  expect(() => assertCoreEntryFreeOfHyperliquid("apps", injectedApps)).toThrow(
+    /src\/apps\/hyperliquid\/index\.ts/,
+  );
 
   // Compare the measured entry with a consumer that bundles everything but the three wallet peers.
   const source = "src/apps/hyperliquid/index.ts";
   expect(entry).toContain(`source: "${source}"`);
   expect(entry).toContain(`external: [${external.map((name) => `"${name}"`).join(", ")}]`);
   expect(script).toContain("result.outputs.map(");
-  const { modules, imports, text } = bundle(source);
-  expect(imports.filter((name) => !external.includes(name))).toStrictEqual([]);
-  expect(text).toContain("api.hyperliquid");
+  expect(hlBundle.imports.filter((name) => !external.includes(name))).toStrictEqual([]);
+  expect(hlBundle.text).toContain("api.hyperliquid");
   for (const name of [
     "app",
     "provider",
@@ -109,11 +264,13 @@ it("preserves lazy isolation and counts the full hyperliquid entry closure", () 
     "user-signed",
     "wire",
   ]) {
-    expect(modules).toContain(`src/apps/hyperliquid/${name}.ts`);
+    expect(hlBundle.modules).toContain(`src/apps/hyperliquid/${name}.ts`);
   }
-  expect(modules).toContain("src/decimal.ts");
-  expect(modules).toContain("src/apps/spi.ts");
-  expect(modules).toContainEqual(expect.stringContaining("@nktkas/hyperliquid/esm/transport/"));
+  expect(hlBundle.modules).toContain("src/decimal.ts");
+  expect(hlBundle.modules).toContain("src/apps/spi.ts");
+  expect(hlBundle.modules).toContainEqual(
+    expect.stringContaining("@nktkas/hyperliquid/esm/transport/"),
+  );
 });
 
 it("formats signed bigint values exactly like formatUnits at every token scale", () => {

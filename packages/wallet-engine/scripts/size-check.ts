@@ -142,10 +142,12 @@ const ENTRIES: ReadonlyArray<Entry> = [
   {
     name: "apps-hyperliquid",
     source: "src/apps/hyperliquid/index.ts",
-    /* Full provider including wire validation, the SDK transport error and CCTP deposit reads. */
+    /* Measured 15792 B: full provider with local wire validation, the SDK transport error and
+       CCTP deposit reads (≤ 15 800 B target under the 21 KiB budget, leaving headroom for order
+       recovery). */
     budget: 21 * 1024,
     external: ["@qntx/wallet", "@qntx/wallet/chains", "@qntx/wallet/sessions"],
-    forbidden: ["polymarket.com", "@qntx/fiat24", "api.fiat24", "zod", "valibot", "valierror"],
+    forbidden: ["polymarket.com", "@qntx/fiat24", "api.fiat24"],
   },
   {
     name: "apps-polymarket",
