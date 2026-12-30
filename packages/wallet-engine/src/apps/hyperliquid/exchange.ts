@@ -10,10 +10,10 @@ import type { HyperliquidAgent, HyperliquidAgentRegistry, HyperliquidGroup } fro
 import type { HyperliquidClock } from "./clock.ts";
 import { HyperliquidError, SESSION_ERRORS } from "./errors.ts";
 import { HyperliquidRecoveryKind, checkSession, createLedger, keyOf, prepare } from "./ledger.ts";
-import type { HyperliquidRecovery, Ledger, Leg, Scope } from "./ledger.ts";
+import type { Ledger, Leg, Scope } from "./ledger.ts";
 import type { HyperliquidMarkets } from "./markets.ts";
 import { createRecovery } from "./recovery.ts";
-import type { Recovery } from "./recovery.ts";
+import type { HyperliquidRecovery, Recovery } from "./recovery.ts";
 import {
   acknowledged,
   agentRejection,

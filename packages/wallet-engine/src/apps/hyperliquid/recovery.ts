@@ -4,10 +4,39 @@ import type { SetTimer } from "../spi.ts";
 import { MAX_SKEW_MS } from "./clock.ts";
 import { probe } from "./evidence.ts";
 import { HyperliquidRecoveryKind, busy, checkSession, keyOf } from "./ledger.ts";
-import type { HyperliquidRecovery, Ledger, Leg, OrderLeg, Scope } from "./ledger.ts";
+import type { Ledger, Leg, OrderLeg, Scope } from "./ledger.ts";
 import { difference } from "./numbers.ts";
 import { statusReason } from "./responses.ts";
-import type { HyperliquidOrderOutcome, HyperliquidOutcomeCorrection } from "./responses.ts";
+import type {
+  HyperliquidCancelOutcome,
+  HyperliquidOrderOutcome,
+  HyperliquidOutcomeCorrection,
+} from "./responses.ts";
+
+/** One leg of an interrupted submission. Only a modification's outcome can name its replacement oid. */
+export type HyperliquidRecovery = {
+  /** Provider-generated 128-bit operation id, shared by all its legs. */
+  readonly id: string;
+  /** Zero-based wire index. */
+  readonly leg: number;
+} & (
+  | {
+      readonly kind: typeof HyperliquidRecoveryKind.Place;
+      readonly cloid: string;
+      readonly outcome: HyperliquidOrderOutcome;
+    }
+  | {
+      readonly kind: typeof HyperliquidRecoveryKind.Modify;
+      readonly originalOid: number;
+      readonly cloid: string;
+      readonly outcome: HyperliquidOrderOutcome;
+    }
+  | {
+      readonly kind: typeof HyperliquidRecoveryKind.Cancel;
+      readonly originalOid: number;
+      readonly outcome: HyperliquidCancelOutcome;
+    }
+);
 
 function outcome(leg: OrderLeg): HyperliquidOrderOutcome {
   const { cloid, evidence } = leg;

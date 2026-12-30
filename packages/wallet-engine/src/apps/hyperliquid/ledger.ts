@@ -12,7 +12,6 @@ import { cloidOf } from "./actions.ts";
 import type { HyperliquidGroup } from "./agents.ts";
 import { HyperliquidError } from "./errors.ts";
 import { difference } from "./numbers.ts";
-import type { HyperliquidCancelOutcome, HyperliquidOrderOutcome } from "./responses.ts";
 
 /** The signed operation, not the current state of the order. */
 export const HyperliquidRecoveryKind = {
@@ -23,31 +22,6 @@ export const HyperliquidRecoveryKind = {
 /** Discriminant shared by the three recovery variants. */
 export type HyperliquidRecoveryKind =
   (typeof HyperliquidRecoveryKind)[keyof typeof HyperliquidRecoveryKind];
-
-/** One leg of an interrupted submission. Only a modification's outcome can name its replacement oid. */
-export type HyperliquidRecovery = {
-  /** Provider-generated 128-bit operation id, shared by all its legs. */
-  readonly id: string;
-  /** Zero-based wire index. */
-  readonly leg: number;
-} & (
-  | {
-      readonly kind: typeof HyperliquidRecoveryKind.Place;
-      readonly cloid: string;
-      readonly outcome: HyperliquidOrderOutcome;
-    }
-  | {
-      readonly kind: typeof HyperliquidRecoveryKind.Modify;
-      readonly originalOid: number;
-      readonly cloid: string;
-      readonly outcome: HyperliquidOrderOutcome;
-    }
-  | {
-      readonly kind: typeof HyperliquidRecoveryKind.Cancel;
-      readonly originalOid: number;
-      readonly outcome: HyperliquidCancelOutcome;
-    }
-);
 
 const CAPACITY = 64;
 const MAX_BYTES = 128 * 1024;

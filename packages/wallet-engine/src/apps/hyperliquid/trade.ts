@@ -16,7 +16,8 @@ import type {
   HyperliquidOrderOutcome,
   HyperliquidOutcomeCorrection,
 } from "./exchange.ts";
-import type { Scope, HyperliquidRecovery } from "./ledger.ts";
+import type { Scope } from "./ledger.ts";
+import type { HyperliquidRecovery } from "./recovery.ts";
 
 /** `place`/`close` results: the order outcomes plus the entry cap to show the user. */
 export type HyperliquidPlaceResult = {
