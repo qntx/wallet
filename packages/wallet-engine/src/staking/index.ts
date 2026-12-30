@@ -126,8 +126,8 @@ const epochOf = async (rpc: SolanaRpc): Promise<bigint> => {
 
 /**
  * The account's stake accounts: every creatable `stake:<n>` seed (`0..STAKE_SEED_LIMIT - 1`)
- * derived under the Stake program, scanned in fixed batches of `STAKE_SEED_BATCH`. Activation
- * state is derived from the parsed delegation and the current epoch (Agave 3.x dropped
+ * derived under the Stake program, scanned in fixed batches of `STAKE_SEED_BATCH`. Activation state
+ * is derived from the parsed delegation and the current epoch (Agave 3.x dropped
  * `getStakeActivation`).
  */
 export const stakePositions = async (
@@ -163,7 +163,7 @@ export const stakePositions = async (
       throw new ChainError("invalid-request", "getMultipleAccounts: malformed value");
     }
     for (const [i, stakeAddress] of derived.entries()) {
-      const value = list[i];
+      const value: unknown = list[i];
       if (value === null) {
         continue;
       }
@@ -171,10 +171,7 @@ export const stakePositions = async (
       if (account === undefined) {
         throw new ChainError("invalid-request", "getMultipleAccounts: malformed value");
       }
-      if (
-        account["owner"] !== PROGRAM_IDS.stake ||
-        obj(account["data"])?.["program"] !== "stake"
-      ) {
+      if (account["owner"] !== PROGRAM_IDS.stake || obj(account["data"])?.["program"] !== "stake") {
         throw new ChainError("invalid-request", "getMultipleAccounts: unexpected stake account");
       }
       const parsed = parseStakeAccount(account);
@@ -235,7 +232,7 @@ const parseVoteEntry = (raw: unknown): StakeValidator => {
   if (activatedStake === undefined) {
     throw new ChainError("invalid-request", "getVoteAccounts: malformed activatedStake");
   }
-  const commission = entry["commission"];
+  const { commission } = entry;
   if (
     typeof commission !== "number" ||
     !Number.isInteger(commission) ||

@@ -1,5 +1,6 @@
 import { base58 } from "@scure/base";
 import { address, createAddressWithSeed } from "@solana/kit";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { Wallet } from "@qntx/wallet";
@@ -7,13 +8,20 @@ import { ChainError } from "@qntx/wallet-chains";
 import type { SignRequest } from "@qntx/wallet-chains";
 import type { chains } from "@qntx/wallet/chains";
 
+import { solanaApprovals } from "../src/approvals/solana.ts";
 import { STAKE_ACCOUNT_BYTES } from "../src/chains/solana.ts";
 import { createWalletEngine } from "../src/engine.ts";
 import { NetworkController } from "../src/networks/controller.ts";
 import type { SolanaRpc } from "../src/networks/controller.ts";
 import { RequestController } from "../src/requests/controller.ts";
 import type { SparkController } from "../src/spark/controller.ts";
-import { stakePositions, stakeValidators } from "../src/staking/index.ts";
+import {
+  STAKE_SEED_BATCH,
+  STAKE_SEED_LIMIT,
+  stakePositions,
+  stakeValidators,
+} from "../src/staking/index.ts";
+import type { StakePosition, StakeValidator } from "../src/staking/index.ts";
 import { createMemoryEngineStore, createMemoryPublicStore } from "../src/store/memory.ts";
 import { TransactionController } from "../src/transactions/controller.ts";
 import { bookDeps, idleNetworkDeps, simulateSolanaStub, tokensStub } from "./send-helpers.ts";
@@ -66,7 +74,7 @@ const voteEntry = (
 });
 
 const stakeValue = (overrides: {
-  lamports?: number;
+  lamports?: number | string | bigint;
   staker?: string;
   withdrawer?: string;
   type?: string;
@@ -473,9 +481,179 @@ describe("staking reads", () => {
     },
   });
 
-  const stakingEngine = (
-    handler: (method: string, params: ReadonlyArray<unknown>) => unknown,
-  ) => {
+  const isInvalidRequest =
+    (message?: RegExp) =>
+    (error: unknown): boolean =>
+      error instanceof ChainError &&
+      error.code === "invalid-request" &&
+      (message === undefined || message.test(error.message));
+
+  const methodRpc = (
+    handlers: Readonly<Record<string, (params: ReadonlyArray<unknown>) => unknown>>,
+  ): SolanaRpc => ({
+    call: async (method, params) => {
+      const fn = handlers[method];
+      if (fn === undefined) {
+        throw new Error(`unexpected rpc ${method}`);
+      }
+      return Promise.resolve(fn(params));
+    },
+  });
+
+  const scanHandler =
+    (
+      epoch: number,
+      byAddress: ReadonlyMap<string, unknown>,
+      batches: Array<ReadonlyArray<string>>,
+    ) =>
+    (method: string, params: ReadonlyArray<unknown>): unknown => {
+      if (method === "getEpochInfo") {
+        return { epoch };
+      }
+      if (method === "getMultipleAccounts") {
+        const addrs = params[0] as ReadonlyArray<string>;
+        batches.push(addrs);
+        return { value: addrs.map((a) => byAddress.get(a) ?? null) };
+      }
+      return new Error(`unexpected rpc ${method}`);
+    };
+
+  const voteAccountsHandler =
+    (payload: unknown) =>
+    (method: string): unknown =>
+      method === "getVoteAccounts" ? payload : new Error(`unmocked ${method}`);
+
+  type OraclePositionInput = {
+    readonly index: number;
+    readonly lamports: bigint;
+    readonly asString: boolean;
+    readonly kind: StakePosition["state"];
+  };
+
+  const buildPositionOracle = (
+    epoch: bigint,
+    seeds: ReadonlyArray<string>,
+    entries: ReadonlyArray<OraclePositionInput>,
+  ): {
+    readonly byAddr: ReadonlyMap<string, unknown>;
+    readonly expected: ReadonlyArray<StakePosition>;
+  } => {
+    const oracle = new Map<number, StakePosition>();
+    const byAddr = new Map<string, unknown>();
+    for (const e of entries) {
+      const addr = seeds[e.index]!;
+      const seed = `stake:${e.index}`;
+      const rawLamports =
+        e.asString || e.lamports > BigInt(Number.MAX_SAFE_INTEGER)
+          ? e.lamports.toString(10)
+          : Number(e.lamports);
+      if (e.kind === "initialized") {
+        byAddr.set(addr, stakeValue({ lamports: rawLamports, type: "initialized" }));
+        oracle.set(e.index, {
+          address: addr,
+          seed,
+          lamports: e.lamports,
+          state: "initialized",
+          staker: PAYER,
+          withdrawer: PAYER,
+        });
+      } else {
+        const activationEpoch = e.kind === "activating" ? epoch : epoch - 1n;
+        const deactivationEpoch =
+          e.kind === "deactivating" ? epoch : e.kind === "inactive" ? epoch - 1n : BigInt(U64_MAX);
+        byAddr.set(
+          addr,
+          stakeValue({
+            lamports: rawLamports,
+            delegation: {
+              voter: VOTE,
+              activationEpoch: activationEpoch.toString(10),
+              deactivationEpoch: deactivationEpoch.toString(10),
+            },
+          }),
+        );
+        oracle.set(e.index, {
+          address: addr,
+          seed,
+          lamports: e.lamports,
+          state: e.kind,
+          staker: PAYER,
+          withdrawer: PAYER,
+          validator: VOTE,
+          activationEpoch,
+          deactivationEpoch,
+        });
+      }
+    }
+    const expected = [...oracle.entries()].toSorted(([a], [b]) => a - b).map(([, pos]) => pos);
+    return { byAddr, expected };
+  };
+
+  type OracleValidatorInput = {
+    readonly vote: string;
+    readonly node: string;
+    readonly stake: bigint;
+    readonly commission: number;
+    readonly bps: number | undefined;
+  };
+
+  const toRawVoteRow = (r: OracleValidatorInput): Record<string, unknown> => ({
+    votePubkey: r.vote,
+    nodePubkey: r.node,
+    activatedStake: r.stake.toString(10),
+    commission: r.commission,
+    ...(r.bps === undefined ? {} : { inflationRewardsCommissionBps: r.bps }),
+  });
+
+  const buildValidatorOracle = (
+    currentRows: ReadonlyArray<OracleValidatorInput>,
+    delinquentRows: ReadonlyArray<OracleValidatorInput>,
+  ): {
+    readonly validators: ReadonlyArray<StakeValidator>;
+    readonly totalStake: bigint;
+  } => {
+    const validators = currentRows
+      .map((r, index) => ({
+        index,
+        validator: {
+          vote: r.vote,
+          node: r.node,
+          commission: r.commission,
+          commissionBps: r.bps ?? r.commission * 100,
+          activatedStake: r.stake,
+        },
+      }))
+      .toSorted((a, b) =>
+        b.validator.activatedStake > a.validator.activatedStake
+          ? 1
+          : b.validator.activatedStake < a.validator.activatedStake
+            ? -1
+            : a.index - b.index,
+      )
+      .map((x) => x.validator);
+    let totalStake = 0n;
+    for (const r of currentRows) {
+      totalStake += r.stake;
+    }
+    for (const r of delinquentRows) {
+      totalStake += r.stake;
+    }
+    return { validators, totalStake };
+  };
+
+  const corruptedVotePayload = (
+    validRow: OracleValidatorInput,
+    patch: Record<string, unknown>,
+    inDelinquent: boolean,
+  ): { readonly current: ReadonlyArray<unknown>; readonly delinquent: ReadonlyArray<unknown> } => {
+    const base = toRawVoteRow(validRow);
+    const corrupted = { ...base, ...patch };
+    return inDelinquent
+      ? { current: [base], delinquent: [corrupted] }
+      : { current: [corrupted], delinquent: [] };
+  };
+
+  const stakingEngine = (handler: (method: string, params: ReadonlyArray<unknown>) => unknown) => {
     const fetchImpl: typeof globalThis.fetch = async (_url, init) => {
       const body = JSON.parse(typeof init?.body === "string" ? init.body : "{}") as {
         method?: string;
@@ -495,8 +673,7 @@ describe("staking reads", () => {
       getSnapshot: () => ({ vault: { status: "locked" }, blindSigning: false }),
       subscribe: () => () => undefined,
       keys: {
-        list: async () =>
-          Promise.resolve([{ keyId: "sol-1", family: "solana", address: PAYER }]),
+        list: async () => Promise.resolve([{ keyId: "sol-1", family: "solana", address: PAYER }]),
       },
     } as unknown as Wallet;
     const engine = createWalletEngine({
@@ -530,15 +707,8 @@ describe("staking reads", () => {
     const directBatches: Array<ReadonlyArray<string>> = [];
     const directRpc: SolanaRpc = {
       call: async (method, params) => {
-        if (method === "getEpochInfo") {
-          return Promise.resolve({ epoch: 700 });
-        }
-        if (method === "getMultipleAccounts") {
-          const addrs = params[0] as ReadonlyArray<string>;
-          directBatches.push(addrs);
-          return Promise.resolve({ value: addrs.map((a) => byAddress.get(a) ?? null) });
-        }
-        throw new Error(`unexpected rpc ${method}`);
+        const out = scanHandler(700, byAddress, directBatches)(method, params);
+        return Promise.resolve(out);
       },
     };
     const direct = await stakePositions(directRpc, PAYER);
@@ -551,17 +721,7 @@ describe("staking reads", () => {
     ]);
 
     const engineBatches: Array<ReadonlyArray<string>> = [];
-    const { engine, account } = stakingEngine((method, params) => {
-      if (method === "getEpochInfo") {
-        return { epoch: 700 };
-      }
-      if (method === "getMultipleAccounts") {
-        const addrs = params[0] as ReadonlyArray<string>;
-        engineBatches.push(addrs);
-        return { value: addrs.map((a) => byAddress.get(a) ?? null) };
-      }
-      return new Error(`unexpected rpc ${method}`);
-    });
+    const { engine, account } = stakingEngine(scanHandler(700, byAddress, engineBatches));
     try {
       const viaEngine = await engine.staking.positions(account, SOL_NET);
       expect(engineBatches).toHaveLength(10);
@@ -633,32 +793,13 @@ describe("staking reads", () => {
     expect(bpsRow?.commission).toBe(7);
     expect(bpsRow?.commissionBps).toBe(125);
 
-    const { engine } = stakingEngine((method) =>
-      method === "getVoteAccounts" ? { current, delinquent } : new Error(`unmocked ${method}`),
-    );
+    const { engine } = stakingEngine(voteAccountsHandler({ current, delinquent }));
     try {
       const viaEngine = await engine.staking.validators(SOL_NET);
       expect(viaEngine).toStrictEqual(direct.validators);
     } finally {
       await engine.destroy();
     }
-
-    const expectInvalidRequest = async (payload: unknown): Promise<void> => {
-      const directRpc: SolanaRpc = { call: async () => Promise.resolve(payload) };
-      await expect(stakeValidators(directRpc)).rejects.toSatisfy(
-        (error: unknown) => error instanceof ChainError && error.code === "invalid-request",
-      );
-      const { engine: probeEngine } = stakingEngine((method) =>
-        method === "getVoteAccounts" ? payload : new Error(`unmocked ${method}`),
-      );
-      try {
-        await expect(probeEngine.staking.validators(SOL_NET)).rejects.toSatisfy(
-          (error: unknown) => error instanceof ChainError && error.code === "invalid-request",
-        );
-      } finally {
-        await probeEngine.destroy();
-      }
-    };
 
     const { commission: _omitted, ...missingCommission } = voteEntry(voteBigLow, "100", 5);
     const malformedProbes: ReadonlyArray<unknown> = [
@@ -672,8 +813,17 @@ describe("staking reads", () => {
       { current: [voteEntry("not-a-solana-key", "100", 5)], delinquent: [] },
     ];
     for (const probe of malformedProbes) {
+      const directRpc: SolanaRpc = { call: async () => Promise.resolve(probe) };
       // oxlint-disable-next-line eslint/no-await-in-loop -- sequential assertion per probe
-      await expectInvalidRequest(probe);
+      await expect(stakeValidators(directRpc)).rejects.toSatisfy(isInvalidRequest());
+      const { engine: probeEngine } = stakingEngine(voteAccountsHandler(probe));
+      try {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- sequential assertion per probe
+        await expect(probeEngine.staking.validators(SOL_NET)).rejects.toSatisfy(isInvalidRequest());
+      } finally {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- cleanup per probe engine
+        await probeEngine.destroy();
+      }
     }
   });
 
@@ -693,5 +843,302 @@ describe("staking reads", () => {
     expect(validators[0]?.commission).toBe(0);
     expect(validators[0]?.commissionBps).toBe(0);
     expect(totalStake).toBeGreaterThan(0n);
+  });
+
+  it("terminates cleanly after 10 batches on a hostile RPC returning 100+ stake accounts", async () => {
+    const seeds = await deriveSeeds(STAKE_SEED_LIMIT + 1);
+    const seen: string[] = [];
+    let batches = 0;
+    const hostileRpc = methodRpc({
+      getEpochInfo: () => ({ epoch: 700 }),
+      getMultipleAccounts: (params) => {
+        batches += 1;
+        const addrs = params[0] as ReadonlyArray<string>;
+        seen.push(...addrs);
+        return {
+          value: addrs.map(() => stakeValue({ delegation: { activationEpoch: "600" } })),
+        };
+      },
+    });
+    const positions = await stakePositions(hostileRpc, PAYER);
+    expect(batches).toBe(STAKE_SEED_LIMIT / STAKE_SEED_BATCH);
+    expect(positions).toHaveLength(STAKE_SEED_LIMIT);
+    expect(positions[0]?.seed).toBe("stake:0");
+    expect(positions[99]?.seed).toBe("stake:99");
+    expect(seen).not.toContain(seeds[STAKE_SEED_LIMIT]);
+  });
+
+  it.each<[string, unknown]>([
+    ["missing epoch", {}],
+    ["null result", null],
+    ["array result", []],
+    ["fractional epoch", { epoch: 1.5 }],
+    ["negative epoch", { epoch: -1 }],
+    ["non-numeric string epoch", { epoch: "abc" }],
+    ["leading-zero string epoch", { epoch: "01" }],
+    ["overflow u64 epoch", { epoch: "18446744073709551616" }],
+    ["unsafe JS number epoch", { epoch: 9007199254740992 }],
+  ])("rejects getEpochInfo with %s", async (_label, epochInfo) => {
+    const rpc = methodRpc({ getEpochInfo: () => epochInfo });
+    await expect(stakePositions(rpc, PAYER)).rejects.toSatisfy(
+      isInvalidRequest(/^getEpochInfo: malformed epoch$/),
+    );
+  });
+
+  it.each<[string, unknown]>([
+    ["missing value", {}],
+    ["null result", null],
+    ["non-array value", { value: "bad" }],
+    ["empty list", { value: [] }],
+    ["short list", { value: Array.from({ length: 9 }, () => null) }],
+    ["long list", { value: Array.from({ length: 11 }, () => null) }],
+    ["undefined slot", { value: [undefined, ...Array.from({ length: 9 }, () => null)] }],
+    ["primitive slot", { value: [42, ...Array.from({ length: 9 }, () => null)] }],
+    ["array slot", { value: [[], ...Array.from({ length: 9 }, () => null)] }],
+  ])("rejects getMultipleAccounts with %s", async (_label, multiResponse) => {
+    const rpc = methodRpc({
+      getEpochInfo: () => ({ epoch: 700 }),
+      getMultipleAccounts: () => multiResponse,
+    });
+    await expect(stakePositions(rpc, PAYER)).rejects.toSatisfy(
+      isInvalidRequest(/^getMultipleAccounts: malformed value$/),
+    );
+  });
+
+  it.each<[string, unknown]>([
+    ["wrong owner", { ...stakeValue({}), owner: OTHER }],
+    [
+      "wrong data.program",
+      { ...stakeValue({}), data: { ...stakeValue({}).data, program: "spl-token" } },
+    ],
+    ["missing parsed payload", { ...stakeValue({}), data: { program: "stake" } }],
+    ["corrupt delegation epoch", stakeValue({ delegation: { activationEpoch: "not-a-u64" } })],
+    [
+      "missing lamports",
+      (() => {
+        const { lamports: _l, ...rest } = stakeValue({});
+        return rest;
+      })(),
+    ],
+    ["negative lamports", { ...stakeValue({}), lamports: -1 }],
+    ["fractional lamports", { ...stakeValue({}), lamports: 1.5 }],
+    ["non-numeric lamports", { ...stakeValue({}), lamports: "abc" }],
+    ["overflow lamports", { ...stakeValue({}), lamports: "18446744073709551616" }],
+    ["unsafe JS number lamports", { ...stakeValue({}), lamports: 9007199254740992 }],
+  ])("rejects malformed non-null stake slot (%s)", async (_label, slot) => {
+    const rpc = methodRpc({
+      getEpochInfo: () => ({ epoch: 700 }),
+      getMultipleAccounts: () => ({ value: [slot, ...Array.from({ length: 9 }, () => null)] }),
+    });
+    await expect(stakePositions(rpc, PAYER)).rejects.toSatisfy(isInvalidRequest());
+  });
+
+  it.each<[string, unknown]>([
+    ["null result", null],
+    ["array result", []],
+    ["missing current", { delinquent: [] }],
+    ["non-array current", { current: {}, delinquent: [] }],
+    ["missing delinquent", { current: [] }],
+    ["non-array delinquent", { current: [], delinquent: "bad" }],
+    ["null row in current", { current: [null], delinquent: [] }],
+    ["array row in current", { current: [[]], delinquent: [] }],
+    ["undefined row in delinquent", { current: [], delinquent: [undefined] }],
+    ["primitive row in delinquent", { current: [], delinquent: ["x"] }],
+  ])("rejects malformed getVoteAccounts shape (%s)", async (_label, payload) => {
+    const rpc: SolanaRpc = { call: async () => Promise.resolve(payload) };
+    await expect(stakeValidators(rpc)).rejects.toSatisfy(
+      isInvalidRequest(/^getVoteAccounts: malformed value$/),
+    );
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ["empty votePubkey", { votePubkey: "" }],
+    ["invalid votePubkey", { votePubkey: "not-base58!" }],
+    ["non-string votePubkey", { votePubkey: 123 }],
+    ["empty nodePubkey", { nodePubkey: "" }],
+    ["invalid nodePubkey", { nodePubkey: "short" }],
+    ["non-string nodePubkey", { nodePubkey: null }],
+    ["missing activatedStake", { activatedStake: undefined }],
+    ["negative activatedStake", { activatedStake: -1 }],
+    ["fractional activatedStake", { activatedStake: 1.5 }],
+    ["non-numeric activatedStake", { activatedStake: "abc" }],
+    ["leading-zero activatedStake", { activatedStake: "01" }],
+    ["overflow activatedStake", { activatedStake: "18446744073709551616" }],
+    ["unsafe numeric activatedStake", { activatedStake: 9007199254740992 }],
+    ["missing commission", { commission: undefined }],
+    ["string commission", { commission: "5" }],
+    ["fractional commission", { commission: 1.5 }],
+    ["negative commission", { commission: -1 }],
+    ["commission > 100", { commission: 101 }],
+    ["null inflationRewardsCommissionBps", { inflationRewardsCommissionBps: null }],
+    ["string inflationRewardsCommissionBps", { inflationRewardsCommissionBps: "500" }],
+    ["fractional inflationRewardsCommissionBps", { inflationRewardsCommissionBps: 1.5 }],
+    ["negative inflationRewardsCommissionBps", { inflationRewardsCommissionBps: -1 }],
+    ["inflationRewardsCommissionBps > 10000", { inflationRewardsCommissionBps: 10001 }],
+  ])("rejects malformed vote entry in current and delinquent (%s)", async (_label, badFields) => {
+    const badRow = { ...voteEntry(solKey(31), "1000", 5), ...badFields };
+    for (const payload of [
+      { current: [badRow], delinquent: [] },
+      { current: [], delinquent: [badRow] },
+    ]) {
+      const rpc: SolanaRpc = { call: async () => Promise.resolve(payload) };
+      // oxlint-disable-next-line eslint/no-await-in-loop -- sequential assertion per list
+      await expect(stakeValidators(rpc)).rejects.toSatisfy(isInvalidRequest());
+    }
+  });
+
+  it("propagates RPC transport errors instead of returning empty results", async () => {
+    const offline = new Error("rpc offline");
+    const failEpoch: SolanaRpc = { call: async () => Promise.reject(offline) };
+    await expect(stakePositions(failEpoch, PAYER)).rejects.toBe(offline);
+
+    const failMulti = methodRpc({
+      getEpochInfo: () => ({ epoch: 700 }),
+      getMultipleAccounts: () => {
+        throw offline;
+      },
+    });
+    await expect(stakePositions(failMulti, PAYER)).rejects.toBe(offline);
+
+    const failVotes: SolanaRpc = { call: async () => Promise.reject(offline) };
+    await expect(stakeValidators(failVotes)).rejects.toBe(offline);
+  });
+
+  it("approvals discovery catches stakePositions validation failures without inventing rows", async () => {
+    const primary = methodRpc({
+      getTokenAccountsByOwner: () => ({ context: { slot: 50 }, value: [] }),
+      getEpochInfo: () => ({ epoch: "corrupt" }),
+    });
+    const result = await solanaApprovals(
+      {
+        networks: {
+          solanaRpc: () => primary,
+          independentSolanaRpc: () => ({ kind: "unavailable" }),
+        },
+        known: () => [],
+      },
+      SOL_NET,
+      PAYER,
+      [],
+    );
+    expect(result.rows).toStrictEqual([]);
+  });
+
+  it("property: stakePositions matches an independent Map oracle across all 100 seeds", async () => {
+    const seeds = await deriveSeeds(STAKE_SEED_LIMIT);
+    const entryArb = fc.record({
+      index: fc.integer({ min: 0, max: STAKE_SEED_LIMIT - 1 }),
+      lamports: fc.bigInt({ min: 1n, max: 18_446_744_073_709_551_615n }),
+      asString: fc.boolean(),
+      kind: fc.constantFrom<StakePosition["state"]>(
+        "initialized",
+        "activating",
+        "active",
+        "deactivating",
+        "inactive",
+      ),
+    });
+
+    await fc.assert(
+      fc.property(
+        fc.integer({ min: 10, max: 1000 }),
+        fc.uniqueArray(entryArb, { selector: (e) => e.index, maxLength: 25 }),
+        async (epochNum, entries) => {
+          const { byAddr, expected } = buildPositionOracle(BigInt(epochNum), seeds, entries);
+          const batches: Array<ReadonlyArray<string>> = [];
+          const rpc: SolanaRpc = {
+            call: async (method, params) =>
+              Promise.resolve(scanHandler(epochNum, byAddr, batches)(method, params)),
+          };
+
+          const actual = await stakePositions(rpc, PAYER);
+          expect(batches).toHaveLength(STAKE_SEED_LIMIT / STAKE_SEED_BATCH);
+          expect(batches.flat()).toStrictEqual(seeds);
+          expect(actual).toStrictEqual(expected);
+        },
+      ),
+      {
+        numRuns: 40,
+        examples: [
+          [700, []],
+          [
+            700,
+            [
+              { index: 5, lamports: 2_000_000_000n, asString: true, kind: "active" },
+              { index: 99, lamports: 3_000_000_000n, asString: false, kind: "activating" },
+            ],
+          ],
+          [700, [{ index: 99, lamports: 1n, asString: true, kind: "inactive" }]],
+        ],
+      },
+    );
+  });
+
+  it("property: stakeValidators matches BigInt oracle and rejects single-field corruptions", async () => {
+    const keyPool = Array.from({ length: 24 }, (_v, i) => solKey(i + 40));
+    const u64Arb = fc.oneof(
+      fc.constantFrom(
+        0n,
+        1n,
+        9007199254740991n,
+        9007199254740992n,
+        9007199254740993n,
+        18446744073709551615n,
+      ),
+      fc.bigInt({ min: 0n, max: 18446744073709551615n }),
+    );
+    const rowArb = fc.record({
+      vote: fc.constantFrom(...keyPool),
+      node: fc.constantFrom(...keyPool),
+      stake: u64Arb,
+      commission: fc.integer({ min: 0, max: 100 }),
+      bps: fc.option(fc.integer({ min: 0, max: 10000 }), { nil: undefined }),
+    });
+
+    await fc.assert(
+      fc.property(
+        fc.array(rowArb, { maxLength: 15 }),
+        fc.array(rowArb, { maxLength: 8 }),
+        async (currentRows, delinquentRows) => {
+          const rpc: SolanaRpc = {
+            call: async () =>
+              Promise.resolve({
+                current: currentRows.map(toRawVoteRow),
+                delinquent: delinquentRows.map(toRawVoteRow),
+              }),
+          };
+          const actual = await stakeValidators(rpc);
+          const expected = buildValidatorOracle(currentRows, delinquentRows);
+          expect(actual).toStrictEqual(expected);
+        },
+      ),
+      { numRuns: 60 },
+    );
+
+    const corruptionArb = fc.oneof(
+      fc.constant({ votePubkey: "bad-vote" }),
+      fc.constant({ nodePubkey: "bad-node" }),
+      fc.constant({ activatedStake: "-1" }),
+      fc.constant({ activatedStake: "18446744073709551616" }),
+      fc.constant({ activatedStake: 9007199254740992 }),
+      fc.constant({ activatedStake: 1.5 }),
+      fc.constant({ commission: -1 }),
+      fc.constant({ commission: 101 }),
+      fc.constant({ commission: 2.5 }),
+      fc.constant({ commission: undefined }),
+      fc.constant({ inflationRewardsCommissionBps: -1 }),
+      fc.constant({ inflationRewardsCommissionBps: 10001 }),
+      fc.constant({ inflationRewardsCommissionBps: null }),
+      fc.constant({ inflationRewardsCommissionBps: "500" }),
+    );
+
+    await fc.assert(
+      fc.property(rowArb, corruptionArb, fc.boolean(), async (validRow, patch, inDelinquent) => {
+        const payload = corruptedVotePayload(validRow, patch, inDelinquent);
+        const rpc: SolanaRpc = { call: async () => Promise.resolve(payload) };
+        await expect(stakeValidators(rpc)).rejects.toSatisfy(isInvalidRequest());
+      }),
+      { numRuns: 60 },
+    );
   });
 });
