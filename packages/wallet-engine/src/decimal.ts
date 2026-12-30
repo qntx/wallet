@@ -1,10 +1,8 @@
-/**
+/*
  * Exact fiat arithmetic: a value is `units / 10^scale` with bigint units, so multiplying a
  * base-unit amount by a decimal price and summing values never rounds. No binary float touches
  * money here.
  */
-import { formatUnits } from "viem";
-
 export type Decimal = { readonly units: bigint; readonly scale: number };
 
 const DECIMAL = /^(-?)(\d+)(?:\.(\d+))?$/;
@@ -36,4 +34,12 @@ export function sumDecimals(values: ReadonlyArray<Decimal>): Decimal {
 }
 
 /** The canonical decimal string: no trailing fractional zeros, no dangling point. */
-export const formatDecimal = (value: Decimal): string => formatUnits(value.units, value.scale);
+export const formatDecimal = (value: Decimal): string => {
+  const { units, scale } = value;
+  if (scale === 0) {
+    return String(units);
+  }
+  const digits = String(units < 0n ? -units : units).padStart(scale + 1, "0");
+  const fraction = digits.slice(-scale).replace(/0+$/, "");
+  return (units < 0n ? "-" : "") + digits.slice(0, -scale) + (fraction ? `.${fraction}` : "");
+};

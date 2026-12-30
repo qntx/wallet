@@ -5,17 +5,17 @@ import type { HyperliquidNetwork } from "@qntx/wallet/protocol";
 import type { AppRequests } from "../spi.ts";
 import type { HyperliquidGroup } from "./agents.ts";
 import type { HyperliquidClock } from "./clock.ts";
-import { HyperliquidError } from "./errors.ts";
 import type { HyperliquidActionOutcome } from "./exchange.ts";
 import type { HyperliquidMarkets } from "./markets.ts";
 import {
   accountRef,
   address,
   assertClock,
-  isRecord,
-  readString,
+  networks,
+  post,
   signatureOf,
   trackPending,
+  unavailable,
 } from "./wire.ts";
 
 /** A user-signed action waiting on approval — the host presents `requestId`'s prompt. */
@@ -57,14 +57,7 @@ const domain = [
 const amount = field("amount");
 const destination = field("destination");
 // The kernel recognizes these lists verbatim. The SDK constants are the test oracle.
-const fields = {
-  approveAgent: [field("agentAddress", "address"), field("agentName")],
-  approveBuilderFee: [field("maxFeeRate"), field("builder", "address")],
-  usdClassTransfer: [amount, field("toPerp", "bool")],
-  usdSend: [destination, amount],
-  spotSend: [destination, field("token"), amount],
-  withdraw: [destination, amount],
-};
+const send = [destination, amount];
 
 export function createHyperliquidUserSigned(options: {
   readonly requests: AppRequests;
@@ -75,12 +68,10 @@ export function createHyperliquidUserSigned(options: {
   readonly network: HyperliquidNetwork;
 }): HyperliquidUserSigned {
   const { network, requests } = options;
-  const chainId = network === "Mainnet" ? 42161 : 421614;
-  const caip = `eip155:${chainId}`;
+  const { id: chainId, caip, signatureChainId } = networks[network];
   const actionFor =
-    <K extends keyof Params>(key: K) =>
+    <K extends keyof Params>(key: K, list: Array<ReturnType<typeof field>>) =>
     async (group: HyperliquidGroup, params: Params[K]) => {
-      const list = fields[key];
       const nonceField = list[0] === destination ? "time" : "nonce";
       const primaryType = `HyperliquidTransaction:${key.charAt(0).toUpperCase()}${key.slice(1)}`;
       const values: Record<string, unknown> = {};
@@ -115,7 +106,7 @@ export function createHyperliquidUserSigned(options: {
       });
       const action = {
         type: key === "withdraw" ? "withdraw3" : key,
-        signatureChainId: `0x${chainId.toString(16)}`,
+        signatureChainId,
         ...message,
       };
       return trackPending(requests, pending, async (result) => {
@@ -123,33 +114,22 @@ export function createHyperliquidUserSigned(options: {
           !("kind" in result) ||
           (result.kind !== "evm.typed-data" && result.kind !== "evm.personal-message")
         ) {
-          throw new HyperliquidError("unavailable", "missing signature");
+          unavailable("malformed signature");
         }
         const signature = signatureOf(result.signature);
-        // A lost or malformed reply may have committed. User-signed actions are never re-posted.
-        let body: unknown;
-        try {
-          body = await options.transport.request("exchange", { action, nonce, signature });
-        } catch {
-          return { kind: "unknown" };
-        }
-        if (isRecord(body)) {
-          if (body["status"] === "ok") {
-            return { kind: "ok" };
-          }
-          if (body["status"] === "err") {
-            throw new HyperliquidError("rejected", readString(body["response"]) ?? "rejected");
-          }
-        }
-        return { kind: "unknown" };
+        const reply = await post(options.transport, { action, nonce, signature });
+        return { kind: reply?.["status"] === "ok" ? "ok" : "unknown" };
       });
     };
   return {
-    approveAgent: actionFor("approveAgent"),
-    approveBuilderFee: actionFor("approveBuilderFee"),
-    usdClassTransfer: actionFor("usdClassTransfer"),
-    usdSend: actionFor("usdSend"),
-    spotSend: actionFor("spotSend"),
-    withdraw: actionFor("withdraw"),
+    approveAgent: actionFor("approveAgent", [field("agentAddress", "address"), field("agentName")]),
+    approveBuilderFee: actionFor("approveBuilderFee", [
+      field("maxFeeRate"),
+      field("builder", "address"),
+    ]),
+    usdClassTransfer: actionFor("usdClassTransfer", [amount, field("toPerp", "bool")]),
+    usdSend: actionFor("usdSend", send),
+    spotSend: actionFor("spotSend", [destination, field("token"), amount]),
+    withdraw: actionFor("withdraw", send),
   };
 }

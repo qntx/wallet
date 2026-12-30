@@ -6,13 +6,9 @@ import { timeoutSignal } from "../spi.ts";
 import type { SetTimer } from "../spi.ts";
 import type { HyperliquidClock } from "./clock.ts";
 import { HyperliquidError } from "./errors.ts";
+import { networks } from "./wire.ts";
 
 export const REQUEST_TIMEOUT_MS = 10_000;
-
-const BASE_URL: Readonly<Record<HyperliquidNetwork, string>> = {
-  Mainnet: "https://api.hyperliquid.xyz",
-  Testnet: "https://api.hyperliquid-testnet.xyz",
-};
 
 export type HyperliquidTransportOptions = {
   readonly network: HyperliquidNetwork;
@@ -33,18 +29,14 @@ export function createHyperliquidTransport(
   options: HyperliquidTransportOptions,
 ): IRequestTransport {
   const timeoutMs = options.timeoutMs ?? REQUEST_TIMEOUT_MS;
-  const base = BASE_URL[options.network];
+  const base = networks[options.network].http;
   return {
     isTestnet: options.network === "Testnet",
     request: async <T>(endpoint: "info" | "exchange", payload: unknown, signal?: AbortSignal) => {
       const requestStart = options.now();
       const bound = timeoutSignal(timeoutMs, options.setTimer);
-      let callerAborted = false;
-      const onAbort = (): void => {
-        callerAborted = true;
-        bound.abort();
-      };
-      signal?.addEventListener("abort", onAbort, { once: true });
+      signal?.addEventListener("abort", bound.abort);
+      const post = `POST /${endpoint}`;
       try {
         const response = await options.fetch(`${base}/${endpoint}`, {
           method: "POST",
@@ -52,36 +44,28 @@ export function createHyperliquidTransport(
           body: JSON.stringify(payload),
           signal: bound.signal,
         });
-        const date = response.headers.get("date");
-        if (date !== null) {
-          const serverMs = Date.parse(date);
-          if (!Number.isNaN(serverMs)) {
-            options.clock.record(serverMs, requestStart, options.now());
-          }
+        const serverMs = Date.parse(response.headers.get("date") ?? "");
+        if (Number.isFinite(serverMs)) {
+          options.clock.record(serverMs, requestStart, options.now());
         }
         if (!response.ok) {
-          throw new HyperliquidError(
-            "unavailable",
-            `POST /${endpoint} answered ${response.status}`,
-          );
+          throw new HyperliquidError("unavailable", `${post} answered ${response.status}`);
         }
         try {
-          // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- IRequestTransport<T> delegates validation to the SDK caller's schema
+          // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- IRequestTransport<T> passes the parsed JSON through to its caller
           return (await response.json()) as T;
         } catch (error) {
-          throw new HyperliquidError("network", `POST /${endpoint} answered non-JSON`, error);
+          throw new HyperliquidError("network", `${post} answered non-JSON`, error);
         }
       } catch (error) {
         if (error instanceof HyperliquidError) {
           throw error;
         }
-        if (bound.signal.aborted && !callerAborted) {
-          throw new HyperliquidError("timeout", `POST /${endpoint} timed out`, error);
-        }
-        throw new HyperliquidError("network", `POST /${endpoint} failed`, error);
+        const category = bound.signal.aborted && signal?.aborted !== true ? "timeout" : "network";
+        throw new HyperliquidError(category, `${post} failed`, error);
       } finally {
         bound.cancel();
-        signal?.removeEventListener("abort", onAbort);
+        signal?.removeEventListener("abort", bound.abort);
       }
     },
   };

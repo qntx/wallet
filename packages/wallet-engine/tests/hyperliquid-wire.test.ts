@@ -77,7 +77,7 @@ async function reads(): Promise<void> {
 
 const socketRig = () => {
   const sent: string[] = [];
-  const ws: AppSocket = {
+  const ws: AppSocket & { readyState: number } = {
     readyState: 0,
     onopen: null,
     onmessage: null,
@@ -94,6 +94,25 @@ const socketRig = () => {
   });
   return { socket, sent, ws };
 };
+
+it("aborting one pending subscriber leaves the shared confirmation intact", async () => {
+  const { socket, ws, sent } = socketRig();
+  const payload = { type: "trades", coin };
+  const controller = new AbortController();
+  const first = socket.subscribe("trades", payload, () => undefined, { signal: controller.signal });
+  const second = socket.subscribe("trades", payload, () => undefined);
+  ws.readyState = 1;
+  ws.onopen?.();
+  controller.abort();
+  ws.onmessage?.({
+    data: JSON.stringify({ channel: "subscriptionResponse", data: { subscription: payload } }),
+  });
+  await expect(first).rejects.toBeInstanceOf(TransportError);
+  const active = await second;
+  await active.unsubscribe();
+  expect(sent.map((s) => JSON.parse(s).method)).toStrictEqual(["subscribe", "unsubscribe"]);
+  socket.close();
+});
 
 async function frames(
   start: (transport: HyperliquidSocket, listener: (event: unknown) => void) => Promise<unknown>,

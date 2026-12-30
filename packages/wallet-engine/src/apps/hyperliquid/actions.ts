@@ -1,7 +1,6 @@
 import type { HyperliquidL1Action, HyperliquidL1Order } from "@qntx/wallet/protocol";
 
 import { parseDecimal } from "../spi.ts";
-import { HyperliquidError } from "./errors.ts";
 import type {
   HyperliquidMarkets,
   MetaAndAssetCtxsResponse,
@@ -9,6 +8,7 @@ import type {
 } from "./markets.ts";
 import { limitPrice, meetsMinimum, roundSize, slippagePrice } from "./numbers.ts";
 import type { HyperliquidMarket, OrderSide } from "./numbers.ts";
+import { hex, invalid, isCloid, isNonNegInt, unavailable } from "./wire.ts";
 
 /** An asset the main DEX can trade — the wire `a` plus the market's rounding context. */
 export type HyperliquidAsset = {
@@ -31,11 +31,7 @@ export type HyperliquidTriggerParams = {
 
 /** What kind of order `place` builds. `market` is an IOC limit at a slippage cap. */
 export type HyperliquidOrderKind =
-  | {
-      readonly kind: "limit";
-      readonly price: string;
-      readonly tif?: "Gtc" | "Ioc" | "Alo";
-    }
+  | { readonly kind: "limit"; readonly price: string; readonly tif?: "Gtc" | "Ioc" | "Alo" }
   | { readonly kind: "market"; readonly slippageBps: number }
   | ({ readonly kind: "trigger"; readonly tpsl: "tp" | "sl" } & HyperliquidTriggerParams);
 
@@ -61,15 +57,27 @@ export type HyperliquidModifyParams = {
   readonly order: HyperliquidOrderKind;
 };
 
-/** `place` reports the built entry so the caller can show the cap it will post. */
-export type HyperliquidPlacedAction = {
-  readonly action: HyperliquidL1Action;
-  /** The entry order's wire price — for a market order, the slippage cap. */
-  readonly price: string;
+type Modify = { readonly oid: number | string; readonly cloid?: string } & HyperliquidModifyParams;
+type Cancel = { readonly coin: string; readonly oid: number };
+type CancelByCloid = { readonly coin: string; readonly cloid: string };
+type Action<P> = (params: P) => Promise<HyperliquidL1Action>;
+export type HyperliquidActions = {
+  readonly place: (
+    params: HyperliquidOrderParams,
+  ) => Promise<{ action: HyperliquidL1Action; price: string }>;
+  readonly modify: Action<Modify>;
+  readonly batchModify: Action<ReadonlyArray<Modify>>;
+  readonly cancel: Action<ReadonlyArray<Cancel>>;
+  readonly cancelByCloid: Action<ReadonlyArray<CancelByCloid>>;
+  readonly cancelBatches: (entries: ReadonlyArray<Cancel>) => Promise<HyperliquidL1Action[]>;
+  readonly twapCancel: Action<{ coin: string; twapId: number }>;
+  readonly setLeverage: Action<{
+    coin: string;
+    leverage: number;
+    marginMode: "cross" | "isolated";
+  }>;
+  readonly adjustMargin: Action<{ coin: string; amount: string }>;
 };
-
-/** Kernel caps action arrays at 64 entries (packages/wallet/src/protocol/apps.ts `arr(.., 64)`). */
-const BATCH_CAP = 64;
 
 export const deepFreeze = <T>(value: T): T => {
   if (typeof value === "object" && value !== null && !Object.isFrozen(value)) {
@@ -81,106 +89,19 @@ export const deepFreeze = <T>(value: T): T => {
   return value;
 };
 
-const cloidOf = (random: (length: number) => Uint8Array): string =>
-  `0x${Array.from(random(16), (b) => b.toString(16).padStart(2, "0")).join("")}`;
-
-export const isCloid = (value: string): boolean => /^0x[0-9a-f]{32}$/.test(value);
-
-const flip = (side: OrderSide): OrderSide => (side === "buy" ? "sell" : "buy");
-
-/** One wire order: the key order is the kernel schema's (`a,b,p,s,r,t,c`) — hashing order. */
-const wireOrder = (order: {
-  readonly asset: number;
-  readonly side: OrderSide;
-  readonly price: string;
-  readonly size: string;
-  readonly reduceOnly: boolean;
-  readonly type: HyperliquidL1Order["t"];
-  readonly cloid?: string;
-}): HyperliquidL1Order => ({
-  a: order.asset,
-  b: order.side === "buy",
-  p: order.price,
-  s: order.size,
-  r: order.reduceOnly,
-  t: order.type,
-  ...(order.cloid === undefined ? {} : { c: order.cloid }),
-});
-
-export type HyperliquidActions = {
-  /** Coin → wire asset; refreshes meta once on a miss; `{dex}:{coin}` names are out of scope. */
-  readonly resolve: (coin: string) => Promise<HyperliquidAsset>;
-  readonly place: (params: HyperliquidOrderParams) => Promise<HyperliquidPlacedAction>;
-  readonly modify: (
-    params: { readonly oid: number | string; readonly cloid?: string } & HyperliquidModifyParams,
-  ) => Promise<HyperliquidL1Action>;
-  readonly batchModify: (
-    modifies: ReadonlyArray<
-      { readonly oid: number | string; readonly cloid?: string } & HyperliquidModifyParams
-    >,
-  ) => Promise<HyperliquidL1Action>;
-  readonly cancel: (
-    cancels: ReadonlyArray<{ readonly coin: string; readonly oid: number }>,
-  ) => Promise<HyperliquidL1Action>;
-  readonly cancelByCloid: (
-    cancels: ReadonlyArray<{ readonly coin: string; readonly cloid: string }>,
-  ) => Promise<HyperliquidL1Action>;
-  /** Pure `cancel` chunks of ≤ 64 entries — `cancelAll` posts one per chunk. */
-  readonly cancelBatches: (
-    entries: ReadonlyArray<{ readonly a: number; readonly o: number }>,
-  ) => ReadonlyArray<HyperliquidL1Action>;
-  /* There is no `twap` order builder: a TWAP's slices carry no price the kernel could meter
-     against the session's approved budget, so the scheme's validator refuses the action — the
-     engine offers only the cancel. */
-  readonly twapCancel: (params: {
-    readonly coin: string;
-    readonly twapId: number;
-  }) => Promise<HyperliquidL1Action>;
-  readonly setLeverage: (params: {
-    readonly coin: string;
-    readonly leverage: number;
-    readonly marginMode: "cross" | "isolated";
-  }) => Promise<HyperliquidL1Action>;
-  readonly adjustMargin: (params: {
-    readonly coin: string;
-    readonly amount: string;
-  }) => Promise<HyperliquidL1Action>;
-};
-
-/** Orders below the venue's minimum notional are rejected outright — check before signing. */
-const checkMinimum = (p: string, s: string): void => {
-  if (!meetsMinimum(p, s)) {
-    throw new HyperliquidError("invalid-input", "order value is below the 10-quote minimum");
+// Keep metadata reads sequential: the first cache fill serves the entire batch.
+async function collect<T, U>(
+  items: ReadonlyArray<T>,
+  build: (item: T) => Promise<U>,
+): Promise<U[]> {
+  const result = [];
+  for (const item of items) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- share the resolved universe.
+    result.push(await build(item));
   }
-};
-
-/** The wire `t`/`p` for a trigger spec — shared by standalone triggers and TP/SL children. */
-const triggerOrder = (
-  spec: { readonly tpsl: "tp" | "sl" } & HyperliquidTriggerParams,
-  side: OrderSide,
-  asset: HyperliquidAsset,
-): { readonly p: string; readonly t: HyperliquidL1Order["t"] } => {
-  const triggerPx = limitPrice(spec.triggerPx, side, asset.szDecimals, asset.market);
-  const isMarket = spec.market !== false;
-  let p: string;
-  if (spec.price !== undefined) {
-    p = limitPrice(spec.price, side, asset.szDecimals, asset.market);
-  } else if (isMarket) {
-    // Market triggers still cap the fill at triggerPx ± slippage, like the Python SDK's
-    // _slippage_price (hyperliquid/exchange.py:112-137, market_close) and MetaMask's TP/SL
-    // children (hyperLiquidValidation.ts positionTpsl → trigger × (1 ± slippage)).
-    if (spec.slippageBps === undefined) {
-      throw new HyperliquidError(
-        "invalid-input",
-        "a market trigger needs slippageBps or an explicit price",
-      );
-    }
-    p = slippagePrice(triggerPx, side, spec.slippageBps, asset.szDecimals, asset.market);
-  } else {
-    throw new HyperliquidError("invalid-input", "a limit trigger needs an explicit price");
-  }
-  return { p, t: { trigger: { isMarket, triggerPx, tpsl: spec.tpsl } } };
-};
+  return result;
+}
+const cloid = (value: string): string => (isCloid(value) ? value : invalid("not a cloid"));
 
 export function createHyperliquidActions(options: {
   readonly markets: HyperliquidMarkets;
@@ -188,265 +109,194 @@ export function createHyperliquidActions(options: {
   readonly now: () => number;
 }): HyperliquidActions {
   let meta: MetaAndAssetCtxsResponse[0] | undefined;
-  let spotMeta: SpotMetaAndAssetCtxsResponse[0] | undefined;
-
-  const refreshMeta = async (): Promise<void> => {
-    const [perp, spot] = await Promise.all([options.markets.perps(), options.markets.spot()]);
-    [meta] = perp;
-    [spotMeta] = spot;
+  let spot: SpotMetaAndAssetCtxsResponse[0] | undefined;
+  const refresh = async () => {
+    [[meta], [spot]] = await Promise.all([options.markets.perps(), options.markets.spot()]);
   };
-
   const lookup = (coin: string): HyperliquidAsset | undefined => {
-    const perpIndex = meta?.universe.findIndex((entry) => entry.name === coin) ?? -1;
-    const perp = perpIndex < 0 ? undefined : meta?.universe[perpIndex];
-    if (perp !== undefined) {
-      return {
-        asset: perpIndex,
-        szDecimals: perp.szDecimals,
-        market: "perp",
-        maxLeverage: perp.maxLeverage,
-      };
+    const asset = meta?.universe.findIndex((a) => a.name === coin) ?? -1;
+    const perp = meta?.universe[asset];
+    if (perp) {
+      return { asset, szDecimals: perp.szDecimals, market: "perp", maxLeverage: perp.maxLeverage };
     }
-    const pair = spotMeta?.universe.find((entry) => entry.name === coin);
-    const base = pair === undefined ? undefined : spotMeta?.tokens[pair.tokens[0] ?? -1];
-    if (pair !== undefined && base !== undefined) {
-      // Asset IDs: spot = 10000 + spotInfo["index"], perps = the meta universe index
-      // (docs for-developers/api/asset-ids).
-      return { asset: 10_000 + pair.index, szDecimals: base.szDecimals, market: "spot" };
+    const pair = spot?.universe.find((a) => a.name === coin);
+    const base = pair && spot?.tokens[pair.tokens[0] ?? -1];
+    // Spot ids use the pair index, while size precision belongs to the base token.
+    if (pair && base) {
+      return { asset: 10000 + pair.index, szDecimals: base.szDecimals, market: "spot" };
     }
     return undefined;
   };
-
-  const resolve = async (coin: string): Promise<HyperliquidAsset> => {
-    // Builder-deployed DEXes ("dex:coin") and outcome markets are out of scope (asset-ids doc).
-    if (coin.includes(":") || coin.startsWith("#")) {
-      throw new HyperliquidError("invalid-input", `${coin} is not a main-DEX market`);
+  const resolve = async (coin: string) => {
+    if (/:|^#/.test(coin)) {
+      invalid("unknown market");
     }
-    if (meta === undefined || spotMeta === undefined) {
-      await refreshMeta();
+    if (!meta || !spot) {
+      await refresh();
     }
-    let found = lookup(coin);
-    if (found === undefined) {
-      await refreshMeta();
-      found = lookup(coin);
+    const hit = lookup(coin);
+    if (hit) {
+      return hit;
     }
-    if (found === undefined) {
-      throw new HyperliquidError("invalid-input", `unknown market ${coin}`);
-    }
-    return found;
+    await refresh();
+    return lookup(coin) ?? invalid("unknown market");
   };
 
-  const mid = async (coin: string): Promise<string> => {
-    const mids = await options.markets.mids();
-    const price = mids[coin];
-    if (price === undefined) {
-      throw new HyperliquidError("unavailable", `no mid price for ${coin}`);
-    }
-    return price;
+  const perp = async (coin: string) => {
+    const asset = await resolve(coin);
+    return asset.market === "perp" ? asset : invalid("perps only");
   };
 
-  /** The wire `t`/`p` for an order kind — market orders price off a fresh mid. */
-  const orderType = async (
-    coin: string,
-    kind: HyperliquidOrderKind,
-    side: OrderSide,
-    asset: HyperliquidAsset,
-  ): Promise<{ readonly p: string; readonly t: HyperliquidL1Order["t"] }> => {
-    if (kind.kind === "trigger") {
-      return triggerOrder(kind, side, asset);
-    }
-    if (kind.kind === "market") {
-      return {
-        p: slippagePrice(await mid(coin), side, kind.slippageBps, asset.szDecimals, asset.market),
-        t: { limit: { tif: "Ioc" } },
-      };
-    }
-    return {
-      p: limitPrice(kind.price, side, asset.szDecimals, asset.market),
-      t: { limit: { tif: kind.tif ?? "Gtc" } },
-    };
-  };
-
-  const buildOrder = async (
-    params: HyperliquidOrderParams,
-    tpsl?: "tp" | "sl",
-    spec?: HyperliquidTriggerParams,
-    child?: { readonly side: OrderSide; readonly size: string },
-  ): Promise<{ readonly order: HyperliquidL1Order; readonly price: string }> => {
-    const asset = await resolve(params.coin);
-    const side = child?.side ?? params.side;
-    const size = roundSize(child?.size ?? params.size, asset.szDecimals);
-    const { p, t } =
-      spec !== undefined && tpsl !== undefined
-        ? triggerOrder({ ...spec, tpsl }, side, asset)
-        : await orderType(params.coin, params.order, side, asset);
-    checkMinimum(p, size);
-    return {
-      order: wireOrder({
-        asset: asset.asset,
-        side,
-        price: p,
-        size,
-        reduceOnly: child !== undefined || params.reduceOnly === true,
-        type: t,
-        cloid: cloidOf(options.random),
-      }),
-      price: p,
-    };
-  };
-
-  /**
-   * Like {@link buildOrder} for modify/batchModify: the same wire order, carrying the resolved
-   * cloid.
-   */
-  const buildModifiedOrder = async (
-    params: HyperliquidModifyParams & { readonly oid: number | string; readonly cloid?: string },
+  /** Build in the kernel's hashing order (a,b,p,s,r,t,c), including for TP/SL and modifies. */
+  const order = async (
+    { coin, order: spec, side, size, reduceOnly }: HyperliquidModifyParams,
+    fresh: boolean,
+    id?: string,
   ): Promise<HyperliquidL1Order> => {
-    if (
-      (typeof params.oid === "string" && !isCloid(params.oid)) ||
-      (params.cloid !== undefined && !isCloid(params.cloid))
-    ) {
-      throw new HyperliquidError("invalid-input", "not a cloid");
+    const { asset: a, szDecimals, market } = await resolve(coin);
+    const s = roundSize(size, szDecimals);
+    const limit = (px: string) => limitPrice(px, side, szDecimals, market);
+    const cap = (px: string, bps: number) => slippagePrice(px, side, bps, szDecimals, market);
+    let p: string;
+    let t: HyperliquidL1Order["t"];
+    if (spec.kind === "market") {
+      const mids = await options.markets.mids();
+      const mid = mids[coin] ?? unavailable(`no mid for ${coin}`);
+      p = cap(mid, spec.slippageBps);
+      t = { limit: { tif: "Ioc" } };
+    } else if (spec.kind === "trigger") {
+      const triggerPx = limit(spec.triggerPx);
+      const isMarket = spec.market !== false;
+      if (spec.price !== undefined) {
+        p = limit(spec.price);
+      } else if (isMarket && spec.slippageBps !== undefined) {
+        p = cap(triggerPx, spec.slippageBps);
+      } else {
+        invalid("missing trigger price cap");
+      }
+      t = { trigger: { isMarket, triggerPx, tpsl: spec.tpsl } };
+    } else {
+      p = limit(spec.price);
+      t = { limit: { tif: spec.tif ?? "Gtc" } };
     }
-    const asset = await resolve(params.coin);
-    const size = roundSize(params.size, asset.szDecimals);
-    const { p, t } = await orderType(params.coin, params.order, params.side, asset);
-    checkMinimum(p, size);
-    return wireOrder({
-      asset: asset.asset,
-      side: params.side,
-      price: p,
-      size,
-      reduceOnly: params.reduceOnly === true,
-      type: t,
-      ...(params.cloid === undefined ? {} : { cloid: params.cloid }),
-    });
+    if (!meetsMinimum(p, s)) {
+      invalid("below 10-quote minimum");
+    }
+    const c = fresh ? `0x${hex(options.random(16))}` : id;
+    return {
+      a,
+      b: side === "buy",
+      p,
+      s,
+      r: reduceOnly === true,
+      t,
+      ...(c === undefined ? {} : { c }),
+    };
   };
-
+  const modified = async (params: Modify) => {
+    const { oid, cloid: id } = params;
+    if (typeof oid === "string") {
+      cloid(oid);
+    } else if (!isNonNegInt(oid)) {
+      invalid();
+    }
+    return { oid, order: await order(params, false, id === undefined ? undefined : cloid(id)) };
+  };
+  const cancels = async (items: ReadonlyArray<Cancel>) =>
+    collect(items, async ({ coin, oid }) => {
+      if (!isNonNegInt(oid)) {
+        invalid();
+      }
+      const { asset: a } = await resolve(coin);
+      return { a, o: oid };
+    });
   return {
-    resolve,
     place: async (params) => {
-      const attached = params.takeProfit !== undefined || params.stopLoss !== undefined;
-      if (params.positionTpsl === true && params.order.kind !== "trigger") {
-        throw new HyperliquidError("invalid-input", "positionTpsl orders must be trigger orders");
+      const { takeProfit, stopLoss, positionTpsl, coin, side } = params;
+      const attached = takeProfit !== undefined || stopLoss !== undefined;
+      const trigger = params.order.kind === "trigger";
+      if (trigger ? attached : positionTpsl === true) {
+        invalid("invalid TP/SL grouping");
       }
-      if (attached && (params.order.kind === "trigger" || params.positionTpsl === true)) {
-        throw new HyperliquidError(
-          "invalid-input",
-          "only an entry order takes attached TP/SL children",
-        );
-      }
-      const entry = await buildOrder(params);
-      const orders: HyperliquidL1Order[] = [entry.order];
-      if (params.takeProfit !== undefined) {
-        const tp = await buildOrder(params, "tp", params.takeProfit, {
-          side: flip(params.side),
-          size: entry.order.s,
-        });
-        orders.push(tp.order);
-      }
-      if (params.stopLoss !== undefined) {
-        const sl = await buildOrder(params, "sl", params.stopLoss, {
-          side: flip(params.side),
-          size: entry.order.s,
-        });
-        orders.push(sl.order);
-      }
-      const grouping = attached
-        ? "normalTpsl"
-        : params.positionTpsl === true
-          ? "positionTpsl"
-          : "na";
-      return { action: deepFreeze({ type: "order", orders, grouping }), price: entry.price };
-    },
-    modify: async (params) =>
-      deepFreeze({
-        type: "modify",
-        oid: params.oid,
-        order: await buildModifiedOrder(params),
-      }),
-    batchModify: async (modifies) => {
-      const entries = [];
-      for (const item of modifies) {
-        // oxlint-disable-next-line eslint/no-await-in-loop -- meta resolves from cache after the first.
-        entries.push({ oid: item.oid, order: await buildModifiedOrder(item) });
-      }
-      return deepFreeze({ type: "batchModify", modifies: entries });
-    },
-    cancel: async (cancels) => {
-      const entries = [];
-      for (const item of cancels) {
-        // oxlint-disable-next-line eslint/no-await-in-loop -- meta resolves from cache after the first.
-        const asset = await resolve(item.coin);
-        entries.push({ a: asset.asset, o: item.oid });
-      }
-      return deepFreeze({ type: "cancel", cancels: entries });
-    },
-    cancelByCloid: async (cancels) => {
-      const entries = [];
-      for (const item of cancels) {
-        if (!isCloid(item.cloid)) {
-          throw new HyperliquidError("invalid-input", "not a cloid");
+      const entry = await order(params, true);
+      const orders = [entry];
+      for (const [tpsl, spec] of [
+        ["tp", takeProfit],
+        ["sl", stopLoss],
+      ] as const) {
+        if (spec !== undefined) {
+          orders.push(
+            // oxlint-disable-next-line eslint/no-await-in-loop -- generate cloids in wire order.
+            await order(
+              {
+                coin,
+                side: side === "buy" ? "sell" : "buy",
+                size: entry.s,
+                reduceOnly: true,
+                order: { ...spec, kind: "trigger", tpsl },
+              },
+              true,
+            ),
+          );
         }
-        // oxlint-disable-next-line eslint/no-await-in-loop -- meta resolves from cache after the first.
-        const asset = await resolve(item.coin);
-        entries.push({ asset: asset.asset, cloid: item.cloid });
       }
-      return deepFreeze({ type: "cancelByCloid", cancels: entries });
+      const grouping = attached ? "normalTpsl" : positionTpsl === true ? "positionTpsl" : "na";
+      return { action: deepFreeze({ type: "order", orders, grouping }), price: entry.p };
     },
-    cancelBatches: (entries) => {
+    modify: async (params) => deepFreeze({ type: "modify", ...(await modified(params)) }),
+    batchModify: async (items) =>
+      deepFreeze({ type: "batchModify", modifies: await collect(items, modified) }),
+    cancel: async (items) => deepFreeze({ type: "cancel", cancels: await cancels(items) }),
+    cancelByCloid: async (items) =>
+      deepFreeze({
+        type: "cancelByCloid",
+        cancels: await collect(items, async (item) => {
+          const id = cloid(item.cloid);
+          const { asset } = await resolve(item.coin);
+          return { asset, cloid: id };
+        }),
+      }),
+    cancelBatches: async (items) => {
+      // Resolve all assets before the first POST. The kernel caps each batch at 64.
+      const entries = await cancels(items);
       const batches: HyperliquidL1Action[] = [];
-      for (let i = 0; i < entries.length; i += BATCH_CAP) {
-        batches.push(deepFreeze({ type: "cancel", cancels: entries.slice(i, i + BATCH_CAP) }));
+      for (let i = 0; i < entries.length; i += 64) {
+        batches.push(deepFreeze({ type: "cancel", cancels: entries.slice(i, i + 64) }));
       }
       return batches;
     },
-    twapCancel: async (params) => {
-      const asset = await resolve(params.coin);
-      return deepFreeze({
-        type: "twapCancel",
-        a: asset.asset,
-        t: params.twapId,
-      });
+    twapCancel: async ({ coin, twapId }) => {
+      const { asset: a } = await resolve(coin);
+      return deepFreeze({ type: "twapCancel", a, t: twapId });
     },
-    setLeverage: async (params) => {
-      const asset = await resolve(params.coin);
-      if (asset.market !== "perp" || asset.maxLeverage === undefined) {
-        throw new HyperliquidError("invalid-input", `${params.coin} has no leverage`);
-      }
+    setLeverage: async ({ coin, leverage, marginMode }) => {
+      const { asset, maxLeverage } = await perp(coin);
       if (
-        !Number.isInteger(params.leverage) ||
-        params.leverage < 1 ||
-        params.leverage > asset.maxLeverage
+        maxLeverage === undefined ||
+        !Number.isInteger(leverage) ||
+        leverage < 1 ||
+        leverage > maxLeverage
       ) {
-        throw new HyperliquidError(
-          "invalid-input",
-          `leverage must be an integer in 1..${asset.maxLeverage}`,
-        );
+        invalid("invalid leverage");
       }
       return deepFreeze({
         type: "updateLeverage",
-        asset: asset.asset,
-        isCross: params.marginMode === "cross",
-        leverage: params.leverage,
+        asset,
+        isCross: marginMode === "cross",
+        leverage,
       });
     },
     adjustMargin: async (params) => {
-      const asset = await resolve(params.coin);
-      if (asset.market !== "perp") {
-        throw new HyperliquidError("invalid-input", "isolated margin applies to perps");
+      const { asset } = await perp(params.coin);
+      const { units, scale } = parseDecimal(params.amount);
+      if (scale > 6) {
+        invalid("invalid margin adjustment");
       }
-      // ntli is USD × 10⁶ exactly — float_to_usd_int (utils/signing.py:489); isBuy is always
-      // true on the wire (exchange.py:411 update_isolated_margin).
-      const amount = parseDecimal(params.amount);
-      if (amount.scale > 6) {
-        throw new HyperliquidError("invalid-input", "margin adjustments allow 6 decimals");
-      }
-      const ntli = Number(amount.units * 10n ** BigInt(6 - amount.scale));
+      const ntli = Number(units * 10n ** BigInt(6 - scale));
       if (!Number.isSafeInteger(ntli) || ntli === 0) {
-        throw new HyperliquidError("invalid-input", "not a valid margin adjustment");
+        invalid("invalid margin adjustment");
       }
-      return deepFreeze({ type: "updateIsolatedMargin", asset: asset.asset, isBuy: true, ntli });
+      return deepFreeze({ type: "updateIsolatedMargin", asset, isBuy: true, ntli });
     },
   };
 }

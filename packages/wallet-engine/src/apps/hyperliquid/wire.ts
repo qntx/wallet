@@ -1,5 +1,10 @@
-import type { ISubscription, ISubscriptionTransport, TransportError } from "@nktkas/hyperliquid";
-import type { InfoConfig } from "@nktkas/hyperliquid/api/info";
+import type {
+  ISubscription,
+  ISubscriptionTransport,
+  TransportError,
+  IRequestTransport,
+} from "@nktkas/hyperliquid";
+import type * as Info from "@nktkas/hyperliquid/api/info";
 import type {
   CandleEvent,
   ClearinghouseStateEvent,
@@ -10,13 +15,56 @@ import type {
   UserFillsEvent,
 } from "@nktkas/hyperliquid/api/subscription";
 
+import { WalletError } from "@qntx/wallet";
+
 import { RequestEndedError } from "../spi.ts";
 import type { AppRequests, SetTimer } from "../spi.ts";
 import type { HyperliquidGroup } from "./agents.ts";
 import type { HyperliquidClock } from "./clock.ts";
-import { HyperliquidError } from "./errors.ts";
+import { HyperliquidError, SESSION_ERRORS } from "./errors.ts";
 import type { HyperliquidActionOutcome } from "./exchange.ts";
 import type { HyperliquidMarkets } from "./markets.ts";
+
+function venue(testnet: boolean, tokenMessenger: string, usdc: string, forwarder: string) {
+  const id = testnet ? 421614 : 42161;
+  const host = testnet ? "api.hyperliquid-testnet.xyz" : "api.hyperliquid.xyz";
+  const caip = `eip155:${id}`;
+  return {
+    id,
+    caip,
+    signatureChainId: `0x${id.toString(16)}`,
+    http: `https://${host}`,
+    ws: `wss://${host}/ws`,
+    fees: `https://iris-api${testnet ? "-sandbox" : ""}.circle.com/v2/burn/USDC/fees/3/19?forward=true&hyperCoreDeposit=true`,
+    deposit: {
+      tokenMessenger,
+      usdc,
+      forwarder,
+      network: caip,
+      destinationDomain: 19,
+      minFinalityThreshold: 1000,
+      dex: "perps" as const,
+    },
+  };
+}
+export const networks = {
+  Mainnet: venue(
+    false,
+    "0x28b5a0e9C621a5BadaA536219b3a228C8168cf5d",
+    "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+    "0xb21D281DEdb17AE5B501F6AA8256fe38C4e45757",
+  ),
+  Testnet: venue(
+    true,
+    "0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA",
+    "0x75faf114eafb1BDbe2F0316DF893fd58CE46AA4d",
+    "0x02e39ECb8368b41bF68FF99ff351aC9864e5E2a2",
+  ),
+};
+
+export function unavailable(message: string): never {
+  throw new HyperliquidError("unavailable", message);
+}
 
 export const hex = (bytes: Uint8Array): string =>
   Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
@@ -24,11 +72,22 @@ export const hex = (bytes: Uint8Array): string =>
 /** The kernel emits r‖s‖v with v already 27/28. */
 export function signatureOf(bytes: Uint8Array): { r: string; s: string; v: number } {
   if (bytes.length !== 65) {
-    throw new HyperliquidError("unavailable", "malformed signature");
+    unavailable("malformed signature");
   }
   const data = hex(bytes);
   return { r: `0x${data.slice(0, 64)}`, s: `0x${data.slice(64, 128)}`, v: bytes[64] ?? 27 };
 }
+
+export const sameGroup = (a: HyperliquidGroup, b: HyperliquidGroup): boolean =>
+  a.walletId === b.walletId && a.groupIndex === b.groupIndex;
+export function watch<T>(listeners: Set<T>, listener: T): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+export const groupKey = (group: HyperliquidGroup): string =>
+  `${group.walletId}/${group.groupIndex}`;
 
 export const accountRef = ({ walletId, groupIndex }: HyperliquidGroup) =>
   ({ kind: "hd", walletId, groupIndex, template: "evm.bip44" }) as const;
@@ -50,6 +109,60 @@ export const sleep = async (timer: SetTimer, ms: number): Promise<void> =>
   new Promise<void>((resolve) => {
     timer(ms, resolve);
   });
+
+/** One read per second until the venue confirms an approval or resolves a cloid. */
+export async function pollUntil<T>(
+  { now, setTimer }: { now: () => number; setTimer: SetTimer },
+  check: () => Promise<T | undefined>,
+  deadline = now() + 30000,
+): Promise<T | undefined> {
+  while (now() <= deadline) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- one outstanding read per poll.
+    const result = await check();
+    if (result !== undefined && result !== false) {
+      return result;
+    }
+    if (now() <= deadline) {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- venue convergence cadence.
+      await sleep(setTimer, 1000);
+    }
+  }
+  return undefined;
+}
+
+export function sessionError(error: unknown, signingBeforeExpiry = false): HyperliquidError {
+  const code = error instanceof WalletError ? error.code : undefined;
+  // Before expiry a rejected nonce or malformed action must not invalidate the key.
+  if (signingBeforeExpiry && code === "invalid-input") {
+    return new HyperliquidError(code, "kernel rejected", error);
+  }
+  const mapped = code && SESSION_ERRORS[code];
+  return new HyperliquidError(...(mapped ?? (["unavailable", "session failed"] as const)), error);
+}
+
+/** Never retry a signed POST. A transport failure leaves the action uncertain. */
+export async function post(
+  transport: IRequestTransport,
+  body: unknown,
+  rejected?: (message: string) => void,
+): Promise<Record<string, unknown> | undefined> {
+  let reply: unknown;
+  try {
+    reply = await transport.request("exchange", body);
+  } catch (error) {
+    if (rejected && !(error instanceof HyperliquidError)) {
+      throw error;
+    }
+    return undefined;
+  }
+  const response = readRecord(reply) ?? {};
+  if (response["status"] === "err") {
+    const message = readString(response["response"]) ?? "rejected";
+    rejected?.(message);
+    throw new HyperliquidError("rejected", message);
+  }
+  return response;
+}
 
 export function trackPending(
   requests: AppRequests,
@@ -75,6 +188,13 @@ export function trackPending(
 
 export const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
+export const readRecord = (v: unknown): Record<string, unknown> | undefined =>
+  isRecord(v) ? v : undefined;
+
+/** Both numeric modifies and cloid reconciliation read the nested orderStatus envelope. */
+export function orderDetail(v: unknown): Record<string, unknown> | undefined {
+  return isRecord(v) && v["status"] === "order" ? readRecord(v["order"]) : undefined;
+}
 export const isNonNegInt = (v: unknown): v is number =>
   typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
 export const isDecimal = (v: unknown): v is string =>
@@ -103,28 +223,47 @@ export const address = (v: unknown): string => {
   const lower = readString(v)?.toLowerCase();
   return isHex40(lower) ? lower : invalid();
 };
-const optional = (parse: (v: unknown) => unknown) => (v: unknown) =>
-  v === undefined ? v : parse(v);
-const flag = optional((v) => (typeof v === "boolean" ? v : invalid()));
-const nullableTime = optional((v) => (v === null ? v : uint(v)));
-const minutes: Record<string, number> = { m: 1, h: 60, d: 1440, w: 10080, M: 43200 };
+const flag = (v: unknown) => (v === undefined || typeof v === "boolean" ? v : invalid());
+const nullableTime = (v: unknown) => (v === undefined || v === null ? v : uint(v));
+const hour = 60,
+  day = 24 * hour;
+const minutes: Record<string, number> = {
+  "1m": 1,
+  "3m": 3,
+  "5m": 5,
+  "15m": 15,
+  "30m": 30,
+  "1h": hour,
+  "2h": 2 * hour,
+  "4h": 4 * hour,
+  "8h": 8 * hour,
+  "12h": 12 * hour,
+  "1d": day,
+  "3d": 3 * day,
+  "1w": 7 * day,
+  "1M": 30 * day,
+};
 export const intervalMs = (v: unknown): number => {
-  if (typeof v !== "string" || !/^(?:[135]m|15m|30m|[1248]h|12h|[13]d|1[wM])$/.test(v)) {
-    invalid();
-  }
-  return Number(v.slice(0, -1)) * (minutes[v.slice(-1)] ?? invalid()) * 60000;
+  const value = typeof v === "string" && minutes[v];
+  return typeof value === "number" ? value * 60000 : invalid();
 };
 const coin = { coin: (v: unknown) => (typeof v === "string" && v.trim() !== "" ? v : invalid()) };
-const candle = { ...coin, interval: (v: unknown) => intervalMs(v) && v };
+const candle = {
+  ...coin,
+  interval: (v: unknown) => {
+    intervalMs(v);
+    return v;
+  },
+};
+const mantissa = (v: unknown) =>
+  v === undefined || v === null || v === 2 || v === 5 ? v : invalid();
 const book = {
   ...coin,
-  nSigFigs: optional((v) =>
-    v === null || v === 2 || v === 3 || v === 4 || v === 5 ? v : invalid(),
-  ),
-  mantissa: optional((v) => (v === null || v === 2 || v === 5 ? v : invalid())),
+  nSigFigs: (v: unknown) => (v === 3 || v === 4 ? v : mantissa(v)),
+  mantissa,
 };
 const user = { user: address };
-const dex = { dex: optional((v) => readString(v) ?? invalid()) };
+const dex = { dex: (v: unknown) => (v === undefined || typeof v === "string" ? v : invalid()) };
 const account = { ...user, ...dex };
 const fills = { ...user, aggregateByTime: flag };
 const windowFields = { startTime: uint, endTime: nullableTime };
@@ -167,13 +306,16 @@ function fields(schema: Record<string, (v: unknown) => unknown>, params: unknown
   return out;
 }
 
-export async function info<T>(
-  { transport }: InfoConfig,
-  type: keyof typeof reads,
+type ReadType = keyof typeof reads;
+type ResponseOf<K extends ReadType> = Awaited<ReturnType<(typeof Info)[K]>>;
+
+export async function info<K extends ReadType>(
+  { transport }: Info.InfoConfig,
+  type: K,
   params: unknown = {},
-): Promise<T> {
+): Promise<ResponseOf<K>> {
   const args = fields(reads[type], params);
-  return transport.request(
+  return transport.request<ResponseOf<K>>(
     "info",
     type === "candleSnapshot" ? { type, req: args } : { type, ...args },
   );
@@ -217,6 +359,7 @@ export async function subscribe<K extends keyof Events>(
   if (type === "userFills") {
     args["aggregateByTime"] ??= false;
   }
+
   return transport.subscribe<Events[K]>(
     type,
     { type, ...args },

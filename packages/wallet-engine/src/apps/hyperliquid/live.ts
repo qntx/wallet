@@ -14,9 +14,9 @@ import type { Wallet } from "@qntx/wallet";
 import type { SetTimer } from "../spi.ts";
 import type { HyperliquidGroup } from "./agents.ts";
 import type { HyperliquidSocket } from "./socket.ts";
-import { payloadContains } from "./socket.ts";
+import { specificity } from "./socket.ts";
 import type { createHyperliquidTransport } from "./transport.ts";
-import { info, intervalMs, subscribe } from "./wire.ts";
+import { info, intervalMs, sleep, subscribe, watch } from "./wire.ts";
 import type { Events } from "./wire.ts";
 
 /** What a live view reports — `data` is kept while `stale`, never while absent. */
@@ -97,7 +97,8 @@ export function createHyperliquidLive(options: HyperliquidLiveOptions): Hyperliq
     snapshot?: () => Promise<T>,
   ): LiveView<T> => {
     const listeners = new Set<(state: LiveState<T>) => void>();
-    let state: LiveState<T> = { status: "connecting", data: undefined, updatedAt: undefined };
+    const empty = { data: undefined, updatedAt: undefined };
+    let state: LiveState<T> = { status: "connecting", ...empty };
     let closed = false;
     let generation = 0;
     let sub: ISubscription | undefined;
@@ -138,9 +139,7 @@ export function createHyperliquidLive(options: HyperliquidLiveOptions): Hyperliq
           }
           const delay = Math.min(30000, 500 * 2 ** attempt);
           // oxlint-disable-next-line eslint/no-await-in-loop -- back off before the next fetch.
-          await new Promise<void>((resolve) => {
-            setTimer(delay + Math.floor(((random(1)[0] ?? 0) / 256) * delay), resolve);
-          });
+          await sleep(setTimer, delay + Math.floor(((random(1)[0] ?? 0) / 256) * delay));
           continue;
         }
         if (gen !== generation) {
@@ -154,7 +153,7 @@ export function createHyperliquidLive(options: HyperliquidLiveOptions): Hyperliq
       }
     };
     const offConfirmed = socket.onConfirmed((type, payload) => {
-      if (type === channel && payloadContains(params, payload)) {
+      if (type === channel && specificity(params, payload) >= 0) {
         void confirmed();
       }
     });
@@ -204,11 +203,10 @@ export function createHyperliquidLive(options: HyperliquidLiveOptions): Hyperliq
       offConfirmed();
       offStatus();
       offLock?.();
-      if ("group" in source) {
-        emit({ status: "stale", data: undefined, updatedAt: undefined });
-      } else if (state.status !== "stale") {
-        emit({ ...state, status: "stale" });
-      }
+      emit({
+        ...("group" in source ? empty : state),
+        status: "stale",
+      });
       await started;
       await sub?.unsubscribe();
     };
@@ -223,12 +221,7 @@ export function createHyperliquidLive(options: HyperliquidLiveOptions): Hyperliq
     }
     return {
       getState: () => state,
-      subscribe: (listener) => {
-        listeners.add(listener);
-        return () => {
-          listeners.delete(listener);
-        };
-      },
+      subscribe: (listener) => watch(listeners, listener),
       close,
     };
   };
@@ -241,11 +234,7 @@ export function createHyperliquidLive(options: HyperliquidLiveOptions): Hyperliq
         { coin },
         (batch, current) =>
           dedupeByTid([...[...batch].reverse(), ...(current ?? [])]).slice(0, 100),
-        async () =>
-          dedupeByTid(await info<RecentTradesResponse>(options, "recentTrades", { coin })).slice(
-            0,
-            100,
-          ),
+        async () => dedupeByTid(await info(options, "recentTrades", { coin })).slice(0, 100),
       ),
     candles: (coin, interval) =>
       view<"candle", CandleSnapshotResponse>(
