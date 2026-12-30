@@ -9,6 +9,14 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ## [Unreleased]
 
+### Fixed
+
+- `@qntx/wallet-engine`: bounded Solana `stakePositions` to scan all 100 creatable `stake:<n>`
+  seeds (`0..99`) past closed gaps in 10 fixed batches (sharing `STAKE_SEED_BATCH` /
+  `STAKE_SEED_LIMIT` with `nextStakeSeed`), and validated `getEpochInfo`, `getMultipleAccounts`,
+  and `getVoteAccounts` fields strictly with `ChainError("invalid-request")` while preserving
+  exact `bigint` validator stakes above `2^53`. (#700)
+
 ### Changed
 
 - `@qntx/wallet-engine/apps/polymarket`: `account.balance` and collateral `refreshAllowance`
