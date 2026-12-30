@@ -8,8 +8,16 @@ import type { HyperliquidAccount } from "./account.ts";
 import { isCloid } from "./actions.ts";
 import { MAX_SKEW_MS } from "./clock.ts";
 import { HyperliquidError } from "./errors.ts";
-import { HyperliquidRecoveryKind, checkSession, decimal, integer, venueStatus } from "./ledger.ts";
+import {
+  HyperliquidRecoveryKind,
+  checkSession,
+  decimal,
+  filledSize,
+  integer,
+  venueStatus,
+} from "./ledger.ts";
 import type { Leg, OrderLeg, Scope } from "./ledger.ts";
+import { difference } from "./numbers.ts";
 
 const identity = { owner: z.optional(z.string()), user: z.optional(z.string()) };
 const owned = (value: { owner?: string | undefined; user?: string | undefined }, master: string) =>
@@ -174,17 +182,6 @@ async function replacement(
   return candidate.oid;
 }
 
-/** Exact subtraction at the venue's decimal scale, also used to sum unique trades. */
-export function difference(size: string, remaining: string): string {
-  const a = parseDecimal(size);
-  const b = parseDecimal(remaining);
-  const scale = Math.max(a.scale, b.scale);
-  return formatDecimal({
-    units: a.units * 10n ** BigInt(scale - a.scale) - b.units * 10n ** BigInt(scale - b.scale),
-    scale,
-  });
-}
-
 async function confirmsFill(
   transport: IRequestTransport,
   scope: Scope,
@@ -253,8 +250,9 @@ export async function probe(transport: IRequestTransport, scope: Scope, leg: Leg
     ) {
       return leg;
     }
-    const filled = difference(leg.size, order.sz);
-    if (filled.startsWith("-") || (status === "filled" && canonical(order.sz) !== "0")) {
+    const evidence = { oid: order.oid, status, remaining: order.sz };
+    const filled = filledSize(leg.size, evidence);
+    if (filled === undefined) {
       return leg;
     }
     if (leg.kind === HyperliquidRecoveryKind.Modify && filled !== "0") {
@@ -263,7 +261,7 @@ export async function probe(transport: IRequestTransport, scope: Scope, leg: Leg
         return leg;
       }
     }
-    return { ...leg, evidence: { oid: order.oid, status, remaining: order.sz } };
+    return { ...leg, evidence };
   } catch {
     return leg;
   }

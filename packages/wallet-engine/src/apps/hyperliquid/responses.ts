@@ -2,9 +2,9 @@ import * as z from "zod/mini";
 
 import type { HyperliquidGroup } from "./agents.ts";
 import { HyperliquidError } from "./errors.ts";
-import { difference } from "./evidence.ts";
 import { integer, positive } from "./ledger.ts";
 import type { OrderLeg } from "./ledger.ts";
+import { difference } from "./numbers.ts";
 
 /** Why Hyperliquid refused an order — the docs error table plus the wire status names. */
 export type HyperliquidRejectReason =
@@ -162,10 +162,12 @@ const messageReason = (message: string): HyperliquidRejectReason => {
 const MISSING_DEPOSIT = "Must deposit before performing actions";
 const WALLET_MISSING = /User or API Wallet (0x[0-9a-fA-F]{40}) does not exist/;
 
+const errorReply = z.object({
+  status: z.literal("err"),
+  response: z.string().check(z.minLength(1)),
+});
 export const rejection = (body: unknown): string | undefined =>
-  isRecord(body) && body["status"] === "err"
-    ? (stringOf(body["response"]) ?? "rejected")
-    : undefined;
+  errorReply.safeParse(body).data?.response;
 
 export const agentRejection = (message: string, agent: string): boolean => {
   if (message.includes(MISSING_DEPOSIT)) {
@@ -246,8 +248,17 @@ const broadcast = (statuses: ReadonlyArray<unknown>, count: number): ReadonlyArr
   return statuses;
 };
 
-export const statusesOf = (body: unknown, count: number): ReadonlyArray<unknown> | undefined => {
-  if (!isRecord(body) || body["status"] !== "ok" || !isRecord(body["response"])) {
+export const statusesOf = (
+  body: unknown,
+  count: number,
+  type: "order" | "cancel",
+): ReadonlyArray<unknown> | undefined => {
+  if (
+    !isRecord(body) ||
+    body["status"] !== "ok" ||
+    !isRecord(body["response"]) ||
+    body["response"]["type"] !== type
+  ) {
     return undefined;
   }
   const { data } = body["response"];
@@ -260,8 +271,11 @@ export const statusesOf = (body: unknown, count: number): ReadonlyArray<unknown>
 
 /** `data.status` of single-status responses like twapOrder: `{running:{twapId}} | {error}`. */
 export const singleStatus = (body: unknown): HyperliquidActionOutcome | undefined => {
+  if (!isRecord(body) || body["status"] !== "ok") {
+    return { kind: "unknown" };
+  }
   const data =
-    isRecord(body) && isRecord(body["response"]) && isRecord(body["response"]["data"])
+    isRecord(body["response"]) && isRecord(body["response"]["data"])
       ? body["response"]["data"]
       : undefined;
   const status = isRecord(data?.["status"]) ? data?.["status"] : undefined;

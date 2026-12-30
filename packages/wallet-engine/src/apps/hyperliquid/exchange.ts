@@ -10,7 +10,7 @@ import type { HyperliquidAgent, HyperliquidAgentRegistry, HyperliquidGroup } fro
 import type { HyperliquidClock } from "./clock.ts";
 import { HyperliquidError, SESSION_ERRORS } from "./errors.ts";
 import { HyperliquidRecoveryKind, checkSession, createLedger, keyOf, prepare } from "./ledger.ts";
-import type { HyperliquidRecovery, Leg, Scope } from "./ledger.ts";
+import type { HyperliquidRecovery, Ledger, Leg, Scope } from "./ledger.ts";
 import type { HyperliquidMarkets } from "./markets.ts";
 import { createRecovery } from "./recovery.ts";
 import type { Recovery } from "./recovery.ts";
@@ -49,6 +49,20 @@ export type HyperliquidExchange = Pick<Recovery, "sighted" | "corrections" | "re
   readonly action: Dispatch<HyperliquidActionOutcome>;
   readonly recover: (group: HyperliquidGroup) => Promise<ReadonlyArray<HyperliquidRecovery>>;
 };
+
+async function settle(ledger: Ledger, done: ReadonlySet<string>): Promise<boolean> {
+  if (done.size === 0) {
+    return true;
+  }
+  try {
+    const snapshot = await ledger.read();
+    const pending = snapshot.legs.filter((row) => !done.has(keyOf(row)));
+    return pending.length + done.size === snapshot.legs.length && (await snapshot.replace(pending));
+  } catch {
+    // Dispatch already happened. A failed cleanup leaves the durable identities recoverable.
+    return false;
+  }
+}
 
 export function createHyperliquidExchange(options: {
   readonly wallet: Wallet;
@@ -185,27 +199,14 @@ export function createHyperliquidExchange(options: {
       if (!ledger || signal.aborted) {
         return !signal.aborted;
       }
-      const done = new Set<string>();
+      const done = new Set(legs.filter((leg) => answers[leg.leg]?.kind !== "unknown").map(keyOf));
+      const settled = await settle(ledger, done);
       for (const leg of legs) {
-        if (answers[leg.leg]?.kind === "unknown") {
+        if (answers.length > 0 && (!settled || !done.has(keyOf(leg)))) {
           recovery.observe(scope, ledger, leg);
-        } else {
-          done.add(keyOf(leg));
         }
       }
-      if (done.size === 0) {
-        return true;
-      }
-      try {
-        const snapshot = await ledger.read();
-        const pending = snapshot.legs.filter((row) => !done.has(keyOf(row)));
-        return (
-          pending.length + done.size === snapshot.legs.length && (await snapshot.replace(pending))
-        );
-      } catch {
-        // Dispatch already happened. A failed cleanup leaves the durable identities recoverable.
-        return false;
-      }
+      return settled;
     };
     let body: unknown;
     try {
@@ -239,7 +240,7 @@ export function createHyperliquidExchange(options: {
     action: HyperliquidL1Action,
   ): Promise<ReadonlyArray<HyperliquidOrderOutcome>> => {
     const { body, legs, finish } = await execute(scope, action);
-    const entries = statusesOf(body, legs.length);
+    const entries = statusesOf(body, legs.length, "order");
     const answer = async (leg: Leg): Promise<HyperliquidOrderOutcome> => {
       if (leg.kind === HyperliquidRecoveryKind.Cancel) {
         throw new HyperliquidError("invalid-input", "not an order");
@@ -267,7 +268,7 @@ export function createHyperliquidExchange(options: {
       const { body, finish } = await execute(scope, action);
       const count =
         action.type === "cancel" || action.type === "cancelByCloid" ? action.cancels.length : 0;
-      const entries = statusesOf(body, count);
+      const entries = statusesOf(body, count, "cancel");
       const answers = Array.from({ length: count }, (_, index) =>
         cancelStatusOutcome(entries?.[index]),
       );
@@ -282,7 +283,7 @@ export function createHyperliquidExchange(options: {
         const answer: HyperliquidActionOutcome = { kind: acknowledged(body) ? "ok" : "unknown" };
         return (await finish([answer])) ? answer : { kind: "unknown" };
       }
-      return body === undefined ? { kind: "unknown" } : (singleStatus(body) ?? { kind: "ok" });
+      return singleStatus(body) ?? { kind: "ok" };
     },
     recover: async ({ walletId, groupIndex }: HyperliquidGroup) => {
       const signal = current();

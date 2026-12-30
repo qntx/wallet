@@ -2,9 +2,10 @@ import type { IRequestTransport } from "@nktkas/hyperliquid";
 
 import type { SetTimer } from "../spi.ts";
 import { MAX_SKEW_MS } from "./clock.ts";
-import { difference, probe } from "./evidence.ts";
+import { probe } from "./evidence.ts";
 import { HyperliquidRecoveryKind, busy, checkSession, keyOf } from "./ledger.ts";
 import type { HyperliquidRecovery, Ledger, Leg, OrderLeg, Scope } from "./ledger.ts";
+import { difference } from "./numbers.ts";
 import { statusReason } from "./responses.ts";
 import type { HyperliquidOrderOutcome, HyperliquidOutcomeCorrection } from "./responses.ts";
 

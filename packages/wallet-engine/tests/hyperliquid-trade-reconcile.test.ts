@@ -753,6 +753,8 @@ describe("hyperliquid trade — unknown POST outcomes", () => {
     await mismatch({ tif: "Ioc" });
     await mismatch({ owner: MASTER });
     await mismatch({ isTrigger: true });
+    statuses.set(CLOID, orderFound("open", { sz: "0.0" }));
+    await expect(second.provider.trade.recover(group)).resolves.toStrictEqual(pending);
     const concurrent = await restart();
     await expect(concurrent.provider.trade.recover(group)).resolves.toStrictEqual(pending);
     statuses.set(CLOID, orderFound("filled", { sz: "0" }));
@@ -868,8 +870,16 @@ describe("hyperliquid trade — unknown POST outcomes", () => {
     expect(name).toBeDefined();
     const bytes = await storage.get(group, name!);
     expect(new TextDecoder().decode(bytes)).not.toMatch(/signature|action/iu);
-    await storage.put(group, name!, new TextEncoder().encode('{"format":1,"legs":[]}'));
     Object.assign(storage, { compareExchange });
+    const impossible = new TextDecoder()
+      .decode(bytes)
+      .replace('"legs":[{', '"legs":[{"evidence":{"oid":10,"status":"open","remaining":"1"},');
+    await storage.put(group, name!, new TextEncoder().encode(impossible));
+    await expect(category(failing.provider.trade.recover(group))).resolves.toBe("unavailable");
+    await expect(storage.get(group, name!)).resolves.toStrictEqual(
+      new TextEncoder().encode(impossible),
+    );
+    await storage.put(group, name!, new TextEncoder().encode('{"format":1,"legs":[]}'));
     await expect(attempt()).resolves.toBe("unavailable");
     await expect(category(failing.provider.trade.recover(group))).resolves.toBe("unavailable");
     expect(failing.signCalls()).toBe(3);
@@ -1220,14 +1230,15 @@ describe("hyperliquid trade — unknown POST outcomes", () => {
     provider.close();
   });
 
-  it("an answered but malformed status list reconciles by cloid instead of rejecting", async () => {
+  it.each([
+    { status: "ok", response: { type: "order", data: { statuses: [{ bogus: true }] } } },
+    { status: "ok", response: { type: "cancel", data: { statuses: [{ error: "unrelated" }] } } },
+    { status: "err", response: null },
+  ])("a malformed reply %j reconciles by cloid instead of rejecting", async (body) => {
     const posted: Posted[] = [];
     const timers = manualTimer();
     const { provider, wallet, walletId } = await rig(posted, timers, {
-      exchange: () => ({
-        status: "ok",
-        response: { type: "order", data: { statuses: [{ bogus: true }] } },
-      }),
+      exchange: () => body,
       info: whenType("orderStatus", orderFound("filled", { sz: "0" })),
     });
     const { group } = await enable(provider, wallet, walletId);
@@ -1301,6 +1312,44 @@ describe("hyperliquid trade — late reconciliation", () => {
     await expect(provider.trade.recover(group)).resolves.toStrictEqual([]);
     expect(posted.filter(isOrderStatusPost)).toHaveLength(calls);
   });
+
+  it.each(["conflict", "unwritable"] as const)(
+    "observes unknown orders after a cleanup %s",
+    async (fault) => {
+      const posted: Posted[] = [];
+      const timers = manualTimer();
+      const store = createMemoryEngineStore();
+      const storage = createAppStorage("hyperliquid", () => store);
+      const { compareExchange } = storage;
+      const { provider, wallet, walletId } = await rig(
+        posted,
+        timers,
+        {
+          exchange: () => {
+            Object.assign(storage, { compareExchange: writeFault(compareExchange, fault) });
+            return {
+              status: "ok",
+              response: { type: "order", data: { statuses: [{ resting: { oid: 7 } }] } },
+            };
+          },
+          info: whenType("orderStatus", orderFound("filled", { oid: 7, sz: "0" })),
+        },
+        { storage },
+      );
+      const { group } = await enable(provider, wallet, walletId);
+      const corrections: HyperliquidOutcomeCorrection[] = [];
+      provider.trade.corrections.subscribe((correction) => corrections.push(correction));
+      const result = await provider.trade.place(group, ORDER);
+      expect(result.outcomes).toStrictEqual([UNKNOWN]);
+      Object.assign(storage, { compareExchange });
+      await pump(timers, 2);
+      expect(corrections).toMatchObject([
+        { group, cloid: CLOID, outcome: { kind: "filled", oid: 7 } },
+      ]);
+      expect(exchangeCount(posted)).toBe(1);
+      provider.close();
+    },
+  );
 
   it("the late window expires — no correction, nothing left to poll", async () => {
     const posted: Posted[] = [];

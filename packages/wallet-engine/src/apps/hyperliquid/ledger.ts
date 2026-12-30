@@ -11,6 +11,7 @@ import type { AppStorage } from "../spi.ts";
 import { cloidOf } from "./actions.ts";
 import type { HyperliquidGroup } from "./agents.ts";
 import { HyperliquidError } from "./errors.ts";
+import { difference } from "./numbers.ts";
 import type { HyperliquidCancelOutcome, HyperliquidOrderOutcome } from "./responses.ts";
 
 /** The signed operation, not the current state of the order. */
@@ -153,6 +154,19 @@ const unavailable = (): HyperliquidError =>
   new HyperliquidError("unavailable", "trade recovery storage unavailable");
 export const keyOf = (leg: Leg): string => `${leg.id}/${leg.leg}`;
 
+/** A contradictory venue status cannot prove a fill, even after a restart. */
+export function filledSize(
+  size: string,
+  { status, remaining }: z.infer<typeof evidence>,
+): string | undefined {
+  const empty = !/[1-9]/u.test(remaining);
+  if ((status === "open" && empty) || (status === "filled" && !empty)) {
+    return undefined;
+  }
+  const filled = difference(size, remaining);
+  return filled.startsWith("-") ? undefined : filled;
+}
+
 const consistent = (legs: ReadonlyArray<Leg>): boolean => {
   const keys = new Set<string>();
   const oids = new Set<number>();
@@ -163,7 +177,11 @@ const consistent = (legs: ReadonlyArray<Leg>): boolean => {
     }
     keys.add(keyOf(leg));
     if (leg.evidence !== undefined) {
-      if (leg.kind === HyperliquidRecoveryKind.Modify && leg.evidence.oid === leg.originalOid) {
+      if (
+        (leg.kind === HyperliquidRecoveryKind.Modify && leg.evidence.oid === leg.originalOid) ||
+        (leg.kind !== HyperliquidRecoveryKind.Cancel &&
+          filledSize(leg.size, leg.evidence) === undefined)
+      ) {
         return false;
       }
       continue;

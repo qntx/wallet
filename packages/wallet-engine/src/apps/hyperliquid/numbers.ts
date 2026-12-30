@@ -17,6 +17,17 @@ const MAX_SIG_FIGS = 4; // grid exponent = leading position − (5 − 1)
 
 const pow10 = (exponent: number): bigint => 10n ** BigInt(exponent);
 
+/** Exact subtraction at the venue's decimal scale, also used to sum unique trades. */
+export function difference(size: string, remaining: string): string {
+  const a = parseDecimal(size);
+  const b = parseDecimal(remaining);
+  const scale = Math.max(a.scale, b.scale);
+  return formatDecimal({
+    units: a.units * pow10(scale - a.scale) - b.units * pow10(scale - b.scale),
+    scale,
+  });
+}
+
 const parsePositive = (text: string, field: string): Decimal => {
   if (!DECIMAL.test(text)) {
     throw new HyperliquidError("invalid-input", `${field} is not a decimal: ${text}`);
