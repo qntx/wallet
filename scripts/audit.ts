@@ -26,6 +26,13 @@ const AUDITS: ReadonlyArray<{ readonly dir: string; readonly ignore: ReadonlyArr
       // (secp256k1, scripts/vectors/qr.ts). Neither is bundled. Remove when a fix ships or both
       // oracles drop elliptic.
       "GHSA-848j-6mx2-7j84",
+      // GHSA-wjh6-3hx9-jchm (vite-plus <= 1.11.1; accepted 2026-12-30): vite-plus is a
+      // development-only toolchain and this repository launches it through bun/bunx in trusted
+      // project checkouts, not through npm in an untrusted project. The fixed 1.12.0 release was
+      // published on 2026-12-24 and is still inside bunfig.toml's seven-day cooldown, so no fixed
+      // release is currently installable under the repository's own supply-chain rule. Remove this
+      // entry by bumping vite-plus to 1.12.0 once that release is a week old.
+      "GHSA-wjh6-3hx9-jchm",
     ],
   },
   {
