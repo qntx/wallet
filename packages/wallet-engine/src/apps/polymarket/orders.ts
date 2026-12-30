@@ -11,15 +11,7 @@
  * ORDER_TYPEHASH. Domain by book (research.md §3): `version:"v2"` → ExchangeV3 v"3"; otherwise the
  * V2 exchanges by `neg_risk`, v"2".
  */
-import {
-  concat,
-  encodeAbiParameters,
-  getAddress,
-  hashTypedData,
-  keccak256,
-  numberToHex,
-  toHex,
-} from "viem";
+import { concat, keccak256, numberToHex, padHex, toHex } from "viem";
 
 import { formatDecimal, parseDecimal } from "../spi.ts";
 import {
@@ -474,24 +466,8 @@ export const polymarketOrderId = (
   draft: PolymarketOrderDraft,
   domain: PolymarketExchangeDomain,
 ): `0x${string}` =>
-  hashTypedData({
-    domain: domainOf(domain),
-    types: { Order: ORDER_FIELDS },
-    primaryType: "Order",
-    message: {
-      salt: BigInt(draft.salt),
-      maker: getAddress(draft.maker),
-      signer: getAddress(draft.signer),
-      tokenId: BigInt(draft.tokenId),
-      makerAmount: BigInt(draft.makerAmount),
-      takerAmount: BigInt(draft.takerAmount),
-      side: draft.side,
-      signatureType: draft.signatureType,
-      timestamp: BigInt(draft.timestamp),
-      metadata: draft.metadata,
-      builder: draft.builder,
-    },
-  });
+  // EIP-712 uses the same domain separator and struct hash as the signature trailer.
+  keccak256(concat(["0x1901", appDomainSeparator(domain), contentsHash(draft)]));
 
 /* The wire signature's 7739 trailer — exchangeOrderBuilderV2.ts `buildOrderSignature`, byte
    for byte: the domain separator of the exchange app, the Order struct hash, the type string's
@@ -506,58 +482,36 @@ const ORDER_TYPE_HEX = toHex(ORDER_TYPE_STRING);
 /** The type string's byte length as uint16BE — 0x00ba for the Order type. */
 const ORDER_TYPE_LENGTH = numberToHex(ORDER_TYPE_STRING.length, { size: 2 });
 
+// Both structs are entirely static: one 32-byte word per field, in the signed order.
+const uintWord = (value: string | number) => numberToHex(BigInt(value), { size: 32 });
+
 const appDomainSeparator = (domain: PolymarketExchangeDomain): `0x${string}` =>
   keccak256(
-    encodeAbiParameters(
-      [
-        { type: "bytes32" },
-        { type: "bytes32" },
-        { type: "bytes32" },
-        { type: "uint256" },
-        { type: "address" },
-      ],
-      [
-        DOMAIN_TYPE_HASH,
-        keccak256(toHex(CTF_EXCHANGE_NAME)),
-        keccak256(toHex(domain.version)),
-        BigInt(EXCHANGE_CHAIN_ID),
-        domain.verifyingContract,
-      ],
-    ),
+    concat([
+      DOMAIN_TYPE_HASH,
+      keccak256(toHex(CTF_EXCHANGE_NAME)),
+      keccak256(toHex(domain.version)),
+      uintWord(EXCHANGE_CHAIN_ID),
+      padHex(domain.verifyingContract, { size: 32 }),
+    ]),
   );
 
 const contentsHash = (draft: PolymarketOrderDraft): `0x${string}` =>
   keccak256(
-    encodeAbiParameters(
-      [
-        { type: "bytes32" },
-        { type: "uint256" },
-        { type: "address" },
-        { type: "address" },
-        { type: "uint256" },
-        { type: "uint256" },
-        { type: "uint256" },
-        { type: "uint8" },
-        { type: "uint8" },
-        { type: "uint256" },
-        { type: "bytes32" },
-        { type: "bytes32" },
-      ],
-      [
-        ORDER_TYPE_HASH,
-        BigInt(draft.salt),
-        draft.maker,
-        draft.signer,
-        BigInt(draft.tokenId),
-        BigInt(draft.makerAmount),
-        BigInt(draft.takerAmount),
-        draft.side,
-        draft.signatureType,
-        BigInt(draft.timestamp),
-        draft.metadata,
-        draft.builder,
-      ],
-    ),
+    concat([
+      ORDER_TYPE_HASH,
+      uintWord(draft.salt),
+      padHex(draft.maker, { size: 32 }),
+      padHex(draft.signer, { size: 32 }),
+      uintWord(draft.tokenId),
+      uintWord(draft.makerAmount),
+      uintWord(draft.takerAmount),
+      uintWord(draft.side),
+      uintWord(draft.signatureType),
+      uintWord(draft.timestamp),
+      draft.metadata,
+      draft.builder,
+    ]),
   );
 
 /**

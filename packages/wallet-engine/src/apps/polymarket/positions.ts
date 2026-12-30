@@ -28,6 +28,7 @@ import {
   redeemV2Data,
   setApprovalForAllData,
 } from "./abi.ts";
+import { locateForSigning } from "./account.ts";
 import type { PolymarketAccountReads } from "./account.ts";
 import type { PolymarketChain } from "./chain.ts";
 import {
@@ -295,7 +296,7 @@ export function createPolymarketPositions(options: {
       throw new PolymarketError("invalid-input", "the condition id must be 32 bytes hex");
     }
     const checkSession = options.relay.checkpoint?.();
-    const located = requireDepositWallet(await options.account.locate(group));
+    const located = requireDepositWallet(await locateForSigning(options.account, group));
     const conditionId = params.conditionId.toLowerCase();
     if (!isBytes32(conditionId)) {
       throw new PolymarketError("invalid-input", "the condition id must be 32 bytes hex");

@@ -448,6 +448,7 @@ it("checks only app requests, before any publication, timer or settlement", asyn
   const rejected = check.mock.calls[0]?.[0];
   expect.assert(rejected);
   expect(rejected.origin).toStrictEqual(app);
+  expect(rejected.appTypedData?.source).toBe(JSON.stringify(vector.typedData));
   expect(release).toHaveBeenCalledTimes(1);
   await expect(w.requests.outcome(rejected.id)).rejects.toThrow(/unknown request/);
   await expect(
@@ -462,6 +463,7 @@ it("checks only app requests, before any publication, timer or settlement", asyn
     stop();
     const [request] = Object.values(requests);
     expect.assert(request);
+    expect(request).not.toHaveProperty("appTypedData");
     outcomes.push(w.requests.outcome(request.id));
     w.requests.invalidateAll();
   });
@@ -474,6 +476,7 @@ const owner = mnemonicToAccount(MNEMONIC).address;
 const deposit = derivePolymarketWallets(owner).beacon;
 const deployed = (address: string) => address.toLowerCase() === deposit.toLowerCase();
 const pmWorld = async (blind: boolean) => {
+  const probes: { time?: () => Promise<void>; deployment?: () => void } = {};
   const posts: string[] = [];
   const order = { id: "", body: "" };
   const w = await world(0, {
@@ -494,6 +497,7 @@ const pmWorld = async (blind: boolean) => {
         case "/v1/eligibility":
           return Response.json({ country: "US", region: null, apps: { polymarket: "available" } });
         case "/time":
+          await probes.time?.();
           return Response.json(NOW / 1000);
         case "/book":
           return Response.json({
@@ -511,6 +515,7 @@ const pmWorld = async (blind: boolean) => {
           order.body = String(init?.body);
           return Response.json({ success: true, status: "live", orderID: order.id });
         case "/deployed":
+          probes.deployment?.();
           return Response.json({ deployed: deployed(url.searchParams.get("address") ?? "") });
         case "/v2/approvals":
           return Response.json({
@@ -536,8 +541,137 @@ const pmWorld = async (blind: boolean) => {
     });
   const { pm } = w;
   expect.assert(pm);
-  return { w, pm, posts, order, seedCredentials, gate: observe(w) };
+  return { w, pm, posts, order, seedCredentials, probes, gate: observe(w) };
 };
+
+it("distinguishes offline signing verification from a failed account read", async () => {
+  const { w, pm, probes, posts, gate } = await pmWorld(true);
+  try {
+    probes.deployment = () => {
+      throw new TypeError("offline");
+    };
+    await expect(pm.fund.withdraw(w.group, { amount: 1n })).rejects.toMatchObject({
+      category: "unavailable",
+    });
+    await expect(pm.account.locate(w.group)).rejects.toMatchObject({ category: "network" });
+    expect(gate.sign).not.toHaveBeenCalled();
+    expect(w.requests.getState().requests).toStrictEqual({});
+    expect(posts).toStrictEqual([]);
+    delete probes.deployment;
+    await expect(pm.account.locate(w.group)).resolves.toMatchObject({
+      deployed: true,
+      wallet: deposit,
+    });
+  } finally {
+    await w.destroy();
+  }
+});
+
+const cancelAt = (
+  phase: "time" | "build" | "publish",
+  { w, probes }: Awaited<ReturnType<typeof pmWorld>>,
+) => {
+  const cancel = async () => w.apps.cancel(w.group, "polymarket");
+  if (phase === "time") {
+    probes.time = cancel;
+  } else if (phase === "build") {
+    const build = w.transactions.prepareDapp.bind(w.transactions);
+    vi.spyOn(w.transactions, "prepareDapp").mockImplementationOnce(async (...args) => {
+      await cancel();
+      return build(...args);
+    });
+  } else {
+    const prepare = w.requests.prepare.bind(w.requests);
+    vi.spyOn(w.requests, "prepare").mockImplementationOnce(async (...args) => {
+      const pending = await prepare(...args);
+      await cancel();
+      return pending;
+    });
+  }
+};
+
+it("cancels an agent approval while the request is being constructed", async () => {
+  const w = await world(5);
+  try {
+    await w.apps.acknowledgeTerms(w.group, "hyperliquid");
+    const build = w.transactions.prepareDapp.bind(w.transactions);
+    vi.spyOn(w.transactions, "prepareDapp").mockImplementationOnce(async (...args) => {
+      await w.apps.cancel(w.group, "hyperliquid");
+      return build(...args);
+    });
+    const gate = observe(w);
+    const before = w.requests.getState();
+    await expect(w.apps.enable(w.group, "hyperliquid", HL_ENABLE)).rejects.toMatchObject({
+      stage: "invalidated",
+      signed: false,
+    });
+    expect(w.requests.getState()).toBe(before);
+    expect(w.state()?.status).toBe("disabled");
+    expect(gate.sign).not.toHaveBeenCalled();
+  } finally {
+    await w.destroy();
+  }
+});
+
+describe.each([
+  { seeded: false, status: "disabled" },
+  { seeded: true, status: "enabling" },
+])("cancel setup (credentials: $seeded)", ({ seeded, status }) => {
+  const setup = async ({ w, seedCredentials }: Awaited<ReturnType<typeof pmWorld>>) => {
+    await w.apps.acknowledgeTerms(w.group, "polymarket");
+    if (seeded) {
+      await seedCredentials();
+    }
+    return async () => w.apps.enable(w.group, "polymarket");
+  };
+
+  it("clears the claimed request when cancelling a visible approval", async () => {
+    const fixture = await pmWorld(true);
+    const { w, posts, gate } = fixture;
+    try {
+      const enable = await setup(fixture);
+      const ended = enable().catch((error: unknown) => error);
+      await until(() => w.pmState()?.requestId !== undefined);
+      await w.apps.cancel(w.group, "polymarket");
+      await expect(ended).resolves.toMatchObject({ category: "approval-rejected" });
+      expect(w.pmState()?.requestId).toBeUndefined();
+      expect(w.pmState()?.status).toBe(status);
+      expect(gate.sign).not.toHaveBeenCalled();
+      expect(posts).toStrictEqual([]);
+      await gate.reviewAndReject(enable);
+    } finally {
+      await w.destroy();
+    }
+  });
+
+  it.each([
+    { phase: "time", stages: [] },
+    { phase: "build", stages: [] },
+    { phase: "publish", stages: ["rejected"] },
+  ] as const)(
+    "leaves no approvable request after cancellation during $phase",
+    async ({ phase, stages }) => {
+      const fixture = await pmWorld(true);
+      const { w, posts, gate } = fixture;
+      try {
+        const enable = await setup(fixture);
+        cancelAt(phase, fixture);
+        await expect(enable()).rejects.toMatchObject({ stage: "invalidated", signed: false });
+        expect(Object.values(w.requests.getState().requests).map((r) => r.stage)).toStrictEqual(
+          stages,
+        );
+        expect(w.pmState()?.status).toBe(status);
+        expect(w.pmState()?.requestId).toBeUndefined();
+        expect(gate.sign).not.toHaveBeenCalled();
+        expect(posts).toStrictEqual([]);
+        delete fixture.probes.time;
+        await gate.reviewAndReject(enable);
+      } finally {
+        await w.destroy();
+      }
+    },
+  );
+});
 
 const amoy = replace(/"chainId":137/g, '"chainId":80002', "eip155:80002");
 const wrongVersion = replace('"version":"1"', '"version":"2"');

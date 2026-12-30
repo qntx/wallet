@@ -14,7 +14,8 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 - `@qntx/wallet-engine/apps/polymarket`: `account.balance` and collateral `refreshAllowance`
   now return `available` in micro-pUSD after open BUY reservations, alongside total `balance`
   and spender `allowances`. Without independent wallet-wide `settlement` evidence these reads
-  reject with `unavailable`. Conditional-token refreshes are unchanged. (#656)
+  reject with `unavailable`. Interrupted response bodies report `network` or `timeout`,
+  not `malformed`. Conditional-token refreshes are unchanged. (#656)
 
 ### Security
 
@@ -22,7 +23,10 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   recognized review matching the selected account, network and venue. Blind signing cannot
   override a mismatch, and changing a reviewed request requires a new approval. Engine request
   adapters must forward `checkpoint` and the review check so group changes invalidate pending
-  collateral reads and trading approvals, including work before a prompt opens. (#659)
+  collateral reads and trading approvals, including work before a prompt opens. Cancelling
+  setup also stops pending approvals. Polymarket checks the deployed wallet against chain
+  code after relayer confirmation and refuses signing when verification is offline.
+  Interrupted Hyperliquid renewals release unsubmitted replacement keys for retry. (#659)
 
 ## [0.19.0] - 2026-12-30
 

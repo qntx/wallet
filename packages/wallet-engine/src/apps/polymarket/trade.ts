@@ -27,6 +27,7 @@ import type * as z from "zod/mini";
 import type { Wallet } from "@qntx/wallet";
 
 import type { AppAvailability, AppGroup, AppRequests, SetTimer } from "../spi.ts";
+import { locateForSigning } from "./account.ts";
 import type { PolymarketAccountReads } from "./account.ts";
 import { PolymarketError } from "./errors.ts";
 import type { PolymarketL2 } from "./l2.ts";
@@ -50,6 +51,7 @@ import type {
 import type { PolymarketPositions } from "./positions.ts";
 import { clobCancelResponse, clobPostOrderResponse } from "./schemas.ts";
 import { ownerSignature, prepareOwner } from "./signing.ts";
+import { requireDepositWallet } from "./wallets.ts";
 
 const ORDER_ID = /^0x[0-9a-fA-F]{64}$/;
 const GTD_MIN_SECONDS = 180;
@@ -648,16 +650,7 @@ export function createPolymarketTrade(
       if (creds === undefined) {
         throw new PolymarketError("not-enabled", "the group has no Polymarket credentials");
       }
-      const located = await options.account.locate(group);
-      if (located.kind === "safe") {
-        throw new PolymarketError(
-          "needs-migration",
-          "the account resolves to a legacy Safe — migrate to a deposit wallet to trade",
-        );
-      }
-      if (!located.deployed) {
-        throw new PolymarketError("not-enabled", "the account wallet is not deployed yet");
-      }
+      const located = requireDepositWallet(await locateForSigning(options.account, group));
       /* A record written for another signer must never reach the approval — the L2 POST would
          refuse it anyway, but the user would already have signed the order. */
       if (creds.owner.toLowerCase() !== located.signer.toLowerCase()) {
@@ -691,12 +684,17 @@ export function createPolymarketTrade(
          after the vault locked is never registered for late reconcile. */
       watchLock();
       const signedIn = session;
-      current?.();
-      const pending = await prepareOwner(options.requests, group, located, {
-        kind: "order",
-        draft,
-        domain,
-      });
+      const pending = await prepareOwner(
+        options.requests,
+        group,
+        located,
+        {
+          kind: "order",
+          draft,
+          domain,
+        },
+        current,
+      );
       const outcome = runOutcome(
         group,
         pending.id,

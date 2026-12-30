@@ -17,6 +17,7 @@
 import { RequestEndedError } from "../spi.ts";
 import type { AppGroup, AppRequests, EvmFee } from "../spi.ts";
 import { approveData, transferData, unwrapData, wrapData } from "./abi.ts";
+import { locateForSigning } from "./account.ts";
 import type { PolymarketAccountReads } from "./account.ts";
 import type { PolymarketChain } from "./chain.ts";
 import { COLLATERAL_OFFRAMP, COLLATERAL_ONRAMP, PUSD, USDC, USDC_E } from "./constants.ts";
@@ -107,7 +108,7 @@ export function createPolymarketFunding(options: PolymarketFundingOptions): Poly
       if (amount <= 0n) {
         throw new PolymarketError("invalid-input", "the amount must be positive");
       }
-      const located = requireDepositWallet(await options.account.locate(group));
+      const located = requireDepositWallet(await locateForSigning(options.account, group));
       if (asset === "pUSD") {
         const pending = await requests.prepare({
           method: "send",
@@ -191,7 +192,7 @@ export function createPolymarketFunding(options: PolymarketFundingOptions): Poly
           "withdrawing needs the host's builder signer",
         );
       }
-      const located = requireDepositWallet(await options.account.locate(group));
+      const located = requireDepositWallet(await locateForSigning(options.account, group));
       const balance = await options.chain.erc20Balance(PUSD, located.wallet);
       if (amount > balance) {
         throw new PolymarketError(

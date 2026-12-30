@@ -152,6 +152,7 @@ export function createHyperliquidHints(options: {
       return {
         current: flow.current,
         stale: flow.stale,
+        assertActive: flow.assertActive,
         wasEnabledAgent: () => hints.enabledAgent,
         wasBuilderDeclined: () => hints.builderDeclined === true,
         write: (patch) => {

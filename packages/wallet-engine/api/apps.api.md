@@ -189,6 +189,7 @@ export type AppFlow<D extends AppDetail = NoDetail> = {
     readonly current: () => AppGroupState<D>;
     readonly write: (patch: AppGroupPatch<D>) => void;
     readonly stale: () => boolean;
+    readonly assertActive: (unclaimedId?: string) => void;
 };
 
 // @public
@@ -299,7 +300,7 @@ export class AppsController<G extends AppGroups = AppGroups> extends Controller<
 type AppsControllerDeps = {
     readonly registrations: ReadonlyMap<AppId, AppRegistration>;
     readonly wallet: Wallet;
-    readonly requests: Pick<RequestController, "reject">;
+    readonly requests: Pick<RequestController, "reject"> & Partial<Pick<RequestController, "checkpoint">>;
     readonly openStore: () => Promise<EngineStore>;
     readonly fetchEligibility: () => Promise<EligibilityResponse>;
     readonly bindFlow: (runner: (group: AppGroup, app: AppId, run: (flow: AppFlow) => Promise<void>) => Promise<void>) => void;
@@ -1136,7 +1137,7 @@ type PendingRequest = {
     readonly origin: RequestOrigin;
     readonly appTypedData?: {
         readonly signer: string;
-        readonly sourceSha256: string;
+        readonly source: string;
     };
     readonly method: RequestMethod;
     readonly account: AccountRef | SparkAccountRef | NostrKeyRef | SolanaAccount | BitcoinAccount | BitcoinGroup;

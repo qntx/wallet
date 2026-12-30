@@ -11,7 +11,9 @@
  * Engine request adapters must forward `checkpoint` as well as the stamped origin and the
  * provider's synchronous review check to `RequestController.prepare`. A switch invalidates the
  * provider's preflight too. A refusal opens no prompt and cannot be overridden with blind signing.
- * Do not modify the input while the approval is pending.
+ * In enablement flows, call `flow.assertActive()` before protected operations and in the review
+ * check, then `flow.assertActive(request.id)` before recording the id. Cancellation rejects a
+ * request that just opened. Do not modify the input while the approval is pending.
  */
 export { createApps } from "./controller.ts";
 export type { AppAuthorityRow, AppsController, CreateAppsOptions } from "./controller.ts";

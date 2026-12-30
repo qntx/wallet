@@ -23,6 +23,7 @@ import type {
   SetTimer,
 } from "../spi.ts";
 import { approveData, setApprovalForAllData } from "./abi.ts";
+import { locateForSigning } from "./account.ts";
 import type { PolymarketAccountReads } from "./account.ts";
 import { createPolymarketChain } from "./chain.ts";
 import {
@@ -220,7 +221,8 @@ export function createPolymarketEnable(
     account: PolymarketAccount,
     action: OwnerAction,
   ): Promise<`0x${string}`> => {
-    const pending = await prepareOwner(options.requests, group, account, action);
+    const pending = await prepareOwner(options.requests, group, account, action, flow.assertActive);
+    flow.assertActive(pending.id);
     flow.write({ requestId: pending.id });
     try {
       return toHex(await ownerSignature(options.requests, pending.id));
@@ -238,6 +240,7 @@ export function createPolymarketEnable(
     signer: `0x${string}`,
     signature: `0x${string}`,
     timestamp: string,
+    assertActive: () => void,
   ): Promise<{ apiKey: string; secret: string; passphrase: string }> => {
     const headers = {
       POLY_ADDRESS: signer,
@@ -257,6 +260,7 @@ export function createPolymarketEnable(
     if (credentials !== undefined) {
       return credentials;
     }
+    assertActive();
     return http.request(
       { host: CLOB_HOST, method: "GET", path: "/auth/derive-api-key", headers },
       clobApiKeyResponse,
@@ -265,7 +269,6 @@ export function createPolymarketEnable(
 
   /** The enable state machine — every step writes; a failure leaves a resumable state. */
   const enableFlow = async (group: AppGroup, flow: AppFlow<PolymarketDetail>): Promise<void> => {
-    const current = options.requests.checkpoint?.();
     if (flow.current().status !== "enabling") {
       flow.write({ status: "enabling", step: "locate-wallet", error: undefined });
     }
@@ -275,12 +278,13 @@ export function createPolymarketEnable(
     /* The kernel's signing window gates L2 signatures — start refused when the clock is beyond
        it rather than failing the verify step minutes later. */
     const { skewMs } = await http.time();
+    flow.assertActive();
     if (Math.abs(skewMs) > MAX_SKEW_MS) {
       fail(flow, "clock-skew", `the device clock is ${Math.round(skewMs)} ms off the CLOB's`);
     }
 
     flow.write({ step: "locate-wallet" });
-    let account = await options.account.locate(group);
+    let account = await locateForSigning(options.account, group);
     flow.write({ account: stateAccount(account) });
     if (account.kind === "safe") {
       /* A legacy Safe cannot be enabled here — read-only until the user migrates on
@@ -293,22 +297,42 @@ export function createPolymarketEnable(
     }
     if (!account.deployed) {
       flow.write({ step: "deploy-wallet" });
-      current?.();
-      await relayer.deploy(account.signer, derivePolymarketWallets(account.signer).beacon);
-      account = { ...account, deployed: true };
+      flow.assertActive();
+      const { signer } = account;
+      const { beacon } = derivePolymarketWallets(signer);
+      await relayer.deploy(signer, beacon);
+      account = await locateForSigning(options.account, group);
+      if (
+        !account.deployed ||
+        account.kind !== "deposit-wallet" ||
+        account.signer.toLowerCase() !== signer.toLowerCase() ||
+        account.wallet.toLowerCase() !== beacon.toLowerCase()
+      ) {
+        throw new PolymarketError(
+          "deployment-mismatch",
+          "the confirmed deployment does not match the verified wallet",
+        );
+      }
       flow.write({ account: stateAccount(account) });
     }
 
+    flow.assertActive();
     if (!(await hasCredentials(group))) {
       flow.write({ step: "credentials" });
       const timestamp = String(Math.floor(options.now() / 1000));
-      current?.();
       const signature = await signTypedData(group, flow, account, {
         kind: "auth",
         timestamp,
         typedData: clobAuthTypedData(account.signer, timestamp),
       });
-      const credentials = await createOrDeriveCredentials(account.signer, signature, timestamp);
+      flow.assertActive();
+      const credentials = await createOrDeriveCredentials(
+        account.signer,
+        signature,
+        timestamp,
+        flow.assertActive,
+      );
+      flow.assertActive();
       /* The secret lands in the apps store here and drops out of scope with the step. */
       await options.credentials.put(group, {
         owner: account.signer,
@@ -337,13 +361,13 @@ export function createPolymarketEnable(
       }
       const nonce = await chain.walletNonce(account.wallet);
       const deadline = Math.floor(options.now() / 1000) + BATCH_DEADLINE_SECONDS;
-      current?.();
       const signature = await signTypedData(group, flow, account, {
         kind: "batch",
         nonce,
         deadline,
         calls,
       });
+      flow.assertActive();
       await relayer.submitBatch({
         signer: account.signer,
         wallet: account.wallet,
@@ -356,6 +380,7 @@ export function createPolymarketEnable(
     }
 
     flow.write({ step: "verify" });
+    flow.assertActive();
     await options.updateCollateral(group);
     flow.write({ status: "enabled", step: undefined, requestId: undefined, error: undefined });
   };
@@ -443,6 +468,8 @@ export function createPolymarketEnable(
       const { requestId } = flow.current();
       if (requestId !== undefined) {
         options.requests.reject(requestId);
+        // The superseded flow can no longer clear the id, even if reconciliation fails.
+        flow.write({ requestId: undefined });
       }
       await reconcileFlow(group, flow);
     },

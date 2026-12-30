@@ -316,6 +316,52 @@ const interrupt = async (w: ReturnType<typeof funded>, action: () => Promise<voi
   }
 };
 
+const interruptedBody = (category: "network" | "timeout" | "malformed") => {
+  const timers = manualTimer(NOW);
+  const funds = collateralFixture(accountAt(0).address);
+  const fetch = makeFetch({ funds, serverSeconds: () => NOW / 1000 }, []);
+  let reading = false;
+  const w = funded(funds, {
+    options: {
+      setTimer: timers.setTimer,
+      fetch: async (input, init) => {
+        const url = new URL(input instanceof Request ? input.url : input);
+        if (url.pathname !== ORDERS) {
+          return fetch(input, init);
+        }
+        if (category === "malformed") {
+          return new Response("{");
+        }
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            pull(controller) {
+              reading = true;
+              if (category === "network") {
+                controller.error(new TypeError("connection closed"));
+              } else {
+                init?.signal?.addEventListener(
+                  "abort",
+                  () => controller.error(init.signal?.reason),
+                  { once: true },
+                );
+              }
+            },
+          }),
+        );
+      },
+    },
+  });
+  return async () => {
+    const result = w.read().catch((error: unknown) => error);
+    if (category === "timeout") {
+      await until(() => reading);
+      timers.time += 10001;
+      timers.pump();
+    }
+    return result;
+  };
+};
+
 async function collateralFailures(w: ReturnType<typeof funded>) {
   await credentials.put(group(1), { owner: accountAt(0).address, ...API_B });
   try {
@@ -545,6 +591,16 @@ describe("polymarket account — L2 reads", () => {
     await expect(read()).rejects.toMatchObject({ category: "malformed" });
     await collateralFailures(w);
   });
+
+  it.each(["network", "timeout", "malformed"] as const)(
+    "preserves %s on collateral response body failure",
+    async (category) => {
+      const read = interruptedBody(category);
+      const error = await read();
+      expect(error).toMatchObject({ category, body: undefined });
+      expect(String(error)).not.toContain("connection closed");
+    },
+  );
 
   it("rounds each principal up independently, including at uint256 precision", async () => {
     const { buy, sell, balance, venue, page, node, read } = funded();

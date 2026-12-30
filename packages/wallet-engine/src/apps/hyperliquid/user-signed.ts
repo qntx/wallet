@@ -13,14 +13,12 @@ import {
   UsdSendTypes,
   Withdraw3Types,
 } from "@nktkas/hyperliquid/api/exchange";
-import { sha256 } from "@noble/hashes/sha2.js";
-import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 
 import { WalletError } from "@qntx/wallet";
 import type { HyperliquidNetwork } from "@qntx/wallet/protocol";
 
 import { RequestEndedError } from "../spi.ts";
-import type { AppRequests, SignatureResult } from "../spi.ts";
+import type { AppFlow, AppRequests, SignatureResult } from "../spi.ts";
 import type { HyperliquidAccount } from "./account.ts";
 import type { HyperliquidGroup } from "./agents.ts";
 import type { HyperliquidClock } from "./clock.ts";
@@ -70,6 +68,8 @@ export type HyperliquidPendingAction = {
   readonly outcome: Promise<HyperliquidActionOutcome>;
 };
 
+type ApprovalFlow = Pick<AppFlow, "assertActive" | "write">;
+
 export type HyperliquidUserSigned = {
   /**
    * Register an agent key under `agentName` — the kernel binds validity by signing `"<name>
@@ -79,11 +79,13 @@ export type HyperliquidUserSigned = {
   readonly approveAgent: (
     group: HyperliquidGroup,
     params: { readonly agentAddress: string; readonly agentName: string },
+    flow?: ApprovalFlow,
   ) => Promise<HyperliquidPendingAction>;
   /** Approve a builder's fee rate — `maxFeeRate` is the canonical percent string ("0.01%"). */
   readonly approveBuilderFee: (
     group: HyperliquidGroup,
     params: { readonly builder: string; readonly maxFeeRate: string },
+    flow?: ApprovalFlow,
   ) => Promise<HyperliquidPendingAction>;
   /** Move quote balance between the perp and spot accounts of the same owner. */
   readonly usdClassTransfer: (
@@ -177,8 +179,10 @@ export function createHyperliquidUserSigned(
       readonly fields: Record<string, unknown>;
       readonly nonceField: "nonce" | "time";
     },
+    flow?: ApprovalFlow,
   ): Promise<HyperliquidPendingAction> => {
-    const current = options.requests.checkpoint?.();
+    const current = flow?.assertActive ?? options.requests.checkpoint?.();
+    current?.();
     const account = accountRef(group);
     await assertClock();
     const owner = await options.ownerOf(account).catch((error: unknown) => {
@@ -218,6 +222,7 @@ export function createHyperliquidUserSigned(
         },
       },
       (request) => {
+        current?.();
         const { display, account: selected } = request;
         const decoded =
           "family" in display && display.family === "evm" && display.blind === undefined
@@ -236,7 +241,7 @@ export function createHyperliquidUserSigned(
           decoded.hyperliquid?.kind !== ACTION[doc.type] ||
           decoded.hyperliquid.chain !== network ||
           decoded.domain.chainId !== chain.id ||
-          request.appTypedData.sourceSha256 !== bytesToHex(sha256(utf8ToBytes(typedData)))
+          request.appTypedData.source !== typedData
         ) {
           throw new HyperliquidError(
             "invalid-input",
@@ -245,6 +250,8 @@ export function createHyperliquidUserSigned(
         }
       },
     );
+    flow?.assertActive(pending.id);
+    flow?.write({ requestId: pending.id });
     const action = { type: doc.type, signatureChainId: chain.signatureChainId, ...message };
     const outcome = (async (): Promise<HyperliquidActionOutcome> => {
       /* Pre-POST failures are real errors: a refused/expired request is `approval-rejected`, a
@@ -256,6 +263,7 @@ export function createHyperliquidUserSigned(
           throw new HyperliquidError("unavailable", "the request resolved without a signature");
         }
         signature = signatureOf(result);
+        current?.();
       } catch (error) {
         if (error instanceof RequestEndedError) {
           throw new HyperliquidError("approval-rejected", `the request was ${error.stage}`, error);
@@ -300,22 +308,30 @@ export function createHyperliquidUserSigned(
   };
 
   return {
-    approveAgent: async (group, { agentAddress, agentName }) =>
-      send(group, {
-        type: "approveAgent",
-        types: ApproveAgentTypes["HyperliquidTransaction:ApproveAgent"],
-        primaryType: "HyperliquidTransaction:ApproveAgent",
-        fields: { agentAddress: agentAddress.toLowerCase(), agentName },
-        nonceField: "nonce",
-      }),
-    approveBuilderFee: async (group, { builder, maxFeeRate }) =>
-      send(group, {
-        type: "approveBuilderFee",
-        types: ApproveBuilderFeeTypes["HyperliquidTransaction:ApproveBuilderFee"],
-        primaryType: "HyperliquidTransaction:ApproveBuilderFee",
-        fields: { maxFeeRate, builder: builder.toLowerCase() },
-        nonceField: "nonce",
-      }),
+    approveAgent: async (group, { agentAddress, agentName }, flow) =>
+      send(
+        group,
+        {
+          type: "approveAgent",
+          types: ApproveAgentTypes["HyperliquidTransaction:ApproveAgent"],
+          primaryType: "HyperliquidTransaction:ApproveAgent",
+          fields: { agentAddress: agentAddress.toLowerCase(), agentName },
+          nonceField: "nonce",
+        },
+        flow,
+      ),
+    approveBuilderFee: async (group, { builder, maxFeeRate }, flow) =>
+      send(
+        group,
+        {
+          type: "approveBuilderFee",
+          types: ApproveBuilderFeeTypes["HyperliquidTransaction:ApproveBuilderFee"],
+          primaryType: "HyperliquidTransaction:ApproveBuilderFee",
+          fields: { maxFeeRate, builder: builder.toLowerCase() },
+          nonceField: "nonce",
+        },
+        flow,
+      ),
     usdClassTransfer: async (group, { amount, toPerp }) =>
       send(group, {
         type: "usdClassTransfer",

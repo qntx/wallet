@@ -64,11 +64,9 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** The server's parsed error body when it is a JSON object — a non-JSON body carries none. */
-const errorBody = async (
-  response: Response,
-): Promise<Readonly<Record<string, unknown>> | undefined> => {
+const errorBody = (text: string): Readonly<Record<string, unknown>> | undefined => {
   try {
-    const body: unknown = await response.json();
+    const body: unknown = JSON.parse(text);
     if (isRecord(body)) {
       return body;
     }
@@ -100,8 +98,10 @@ export function createPolymarketHttp(options: PolymarketHttpOptions): Polymarket
           status: response.status,
         });
       }
+      // Receiving headers does not end the transport deadline. Only decode a complete body.
+      const text = await response.text();
       if (!response.ok) {
-        const body = await errorBody(response);
+        const body = errorBody(text);
         const detail = body?.["error"];
         throw new PolymarketError(
           "unavailable",
@@ -116,7 +116,7 @@ export function createPolymarketHttp(options: PolymarketHttpOptions): Polymarket
       }
       let body: unknown;
       try {
-        body = await response.json();
+        body = JSON.parse(text);
       } catch (error) {
         throw new PolymarketError("malformed", `${input.method} ${input.path} answered non-JSON`, {
           cause: error,

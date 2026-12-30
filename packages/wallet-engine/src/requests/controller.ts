@@ -1,5 +1,4 @@
-import { sha256 } from "@noble/hashes/sha2.js";
-import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
 import { base58 } from "@scure/base";
 import { Transaction } from "@scure/btc-signer";
 
@@ -552,11 +551,8 @@ export type { RequestStage } from "./stage.ts";
 export type PendingRequest = {
   readonly id: string;
   readonly origin: RequestOrigin;
-  /**
-   * A checked app's derived signer and SHA-256 of the exact UTF-8 JSON source (hex, not the EIP-712
-   * digest).
-   */
-  readonly appTypedData?: { readonly signer: string; readonly sourceSha256: string };
+  /** Only supplied to the synchronous app review check. Never published or persisted. */
+  readonly appTypedData?: { readonly signer: string; readonly source: string };
   readonly method: RequestMethod;
   readonly account:
     | AccountRef
@@ -1224,14 +1220,6 @@ export class RequestController extends Controller<RequestControllerState> {
       request = {
         id,
         origin: origin ?? app ?? { kind: "internal" },
-        ...(snapshot === undefined || built.signer === undefined
-          ? {}
-          : {
-              appTypedData: {
-                signer: built.signer,
-                sourceSha256: bytesToHex(sha256(utf8ToBytes(snapshot.typedData))),
-              },
-            }),
         method: input.method,
         account: built.account,
         network: built.network,
@@ -1254,7 +1242,15 @@ export class RequestController extends Controller<RequestControllerState> {
       };
       if (!preparing.voided) {
         snapshot?.assertUnchanged();
-        check?.(request);
+        // Compare the private snapshot directly; no source or derived review data enters state.
+        check?.(
+          snapshot === undefined || built.signer === undefined
+            ? request
+            : {
+                ...request,
+                appTypedData: { signer: built.signer, source: snapshot.typedData },
+              },
+        );
       }
       if (preparing.voided) {
         throw new RequestEndedError(
@@ -1266,6 +1262,9 @@ export class RequestController extends Controller<RequestControllerState> {
     } catch (error) {
       this.unclaim(id);
       built?.run.release();
+      if (check !== undefined && error instanceof ChainError) {
+        throw new WalletError("invalid-input", "the app signing request is invalid");
+      }
       throw error;
     } finally {
       this.preparing.delete(id);

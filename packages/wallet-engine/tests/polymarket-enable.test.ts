@@ -145,6 +145,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 const makeFetch = (feed: PmFeed, calls: Call[], now: () => number): typeof globalThis.fetch => {
   let submits = 0;
   const txById = new Map<string, Tx>();
+  const deployments = new Set<string>();
   return async (input, init) => {
     await Promise.resolve();
     const raw = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
@@ -190,6 +191,9 @@ const makeFetch = (feed: PmFeed, calls: Call[], now: () => number): typeof globa
           proxyAddress: WALLETS.beacon,
         };
         txById.set(id, tx);
+        if (isRecord(parsed) && parsed["type"] === "WALLET-CREATE") {
+          deployments.add(id);
+        }
         /* A confirmed WALLET batch lands its approvals on-chain — the Data API serves them. */
         const txFinal = tx.states?.at(-1) ?? tx.state;
         if (isRecord(parsed) && parsed["type"] === "WALLET" && txFinal === "STATE_CONFIRMED") {
@@ -208,6 +212,10 @@ const makeFetch = (feed: PmFeed, calls: Call[], now: () => number): typeof globa
               : tx.states.length > 1
                 ? tx.states.shift()
                 : tx.states[0];
+        }
+        if (txState === "STATE_CONFIRMED" && deployments.has(id)) {
+          feed.deployed = (address, type) =>
+            type === "WALLET" && address.toLowerCase() === tx?.proxyAddress?.toLowerCase();
         }
         return Response.json(
           tx === undefined || txState === undefined
@@ -627,6 +635,39 @@ describe("polymarket enable — happy path", () => {
 });
 
 describe("polymarket enable — failures leave a resumable state", () => {
+  it.each([false, true])(
+    "refuses a confirmed deployment with the wrong runtime (credentials: %s)",
+    async (seeded) => {
+      const w = await pmWorld({ transactions: [], nonce: "0", approvals: [] });
+      try {
+        if (seeded) {
+          await importCreds(w);
+        }
+        w.poly.code = (address) => (w.feed.deployed?.(address, "WALLET") ? "0x1234" : "0x");
+        await w.apps.acknowledgeTerms(w.group, "polymarket");
+        const stop = w.requests.store.subscribe(({ requests }) => {
+          for (const request of Object.values(requests)) {
+            if (request.stage === "awaiting-approval") {
+              w.requests.reject(request.id);
+            }
+          }
+        });
+        await expect(w.apps.enable(w.group, "polymarket")).rejects.toMatchObject({
+          category: "deployment-mismatch",
+        });
+        stop();
+        expect(submits(w)).toHaveLength(1);
+        expect(w.typedData).toHaveLength(0);
+        expect(w.pmState()?.account?.deployed).toBe(false);
+        await expect(requirePm(w).account.locate(w.group)).rejects.toMatchObject({
+          category: "deployment-mismatch",
+        });
+      } finally {
+        await w.destroy();
+      }
+    },
+  );
+
   it("refuses a proxyAddress that is not our derivation", async () => {
     const w = await pmWorld({
       transactions: [{ state: "STATE_CONFIRMED", proxyAddress: WALLETS.uups }],

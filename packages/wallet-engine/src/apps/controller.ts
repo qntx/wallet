@@ -6,7 +6,6 @@
  */
 import { WalletError } from "@qntx/wallet";
 import type { VerifyFactor, Wallet } from "@qntx/wallet";
-import { ChainError } from "@qntx/wallet-chains";
 import type { ChainsApi } from "@qntx/wallet/chains";
 
 import { Controller } from "../controller.ts";
@@ -16,6 +15,7 @@ import type { AppAvailability, EligibilityResponse } from "../gateway/contract/e
 import { parseWith } from "../gateway/contract/endpoint.ts";
 import { CLIENT_ID_HEADER } from "../gateway/contract/primitives.ts";
 import { gatewaySession } from "../gateway/session.ts";
+import { RequestEndedError } from "../requests/controller.ts";
 import type { RequestController } from "../requests/controller.ts";
 import { readJson } from "../store/json.ts";
 import type { EngineStore } from "../store/port.ts";
@@ -148,7 +148,8 @@ export type AppsControllerDeps = {
   /** The registered apps — the controller names none of them; the map key is the id. */
   readonly registrations: ReadonlyMap<AppId, AppRegistration>;
   readonly wallet: Wallet;
-  readonly requests: Pick<RequestController, "reject">;
+  readonly requests: Pick<RequestController, "reject"> &
+    Partial<Pick<RequestController, "checkpoint">>;
   readonly openStore: () => Promise<EngineStore>;
   /** `GET /v1/eligibility` through the gateway client — throws on transport/malformed answers. */
   readonly fetchEligibility: () => Promise<EligibilityResponse>;
@@ -179,6 +180,7 @@ type ControllerFlow = {
   readonly current: () => AppGroupState;
   readonly write: (patch: ControllerPatch) => void;
   readonly stale: () => boolean;
+  readonly assertActive: AppFlow["assertActive"];
 };
 
 /**
@@ -387,6 +389,7 @@ export class AppsController<G extends AppGroups = AppGroups> extends Controller<
     const key = recordKey(group, app);
     const gkey = groupKey(group);
     const { generation } = this;
+    const checkSession = this.deps.requests.checkpoint?.();
     /* The flow generation captured at creation — a `start` bump or a lock makes it stale. */
     const myGen = this.flowGen.get(key) ?? 0;
     const current = (): AppGroupState => {
@@ -400,6 +403,16 @@ export class AppsController<G extends AppGroups = AppGroups> extends Controller<
     return {
       current,
       stale,
+      assertActive: (unclaimedId) => {
+        checkSession?.();
+        if (stale()) {
+          // A subscriber can cancel synchronously on publication, before the flow owns the id.
+          if (unclaimedId !== undefined) {
+            this.deps.requests.reject(unclaimedId);
+          }
+          throw new RequestEndedError("invalidated", "the app flow ended", false);
+        }
+      },
       write: (patch) => {
         if (stale()) {
           return;
@@ -616,10 +629,7 @@ export function createApps<const A extends ReadonlyArray<AppDefinition<AppId, un
             if (!unlocked() || (error instanceof WalletError && error.code === "locked")) {
               throw provider.error("unlock-required", "unlock the vault before signing");
             }
-            if (
-              error instanceof ChainError ||
-              (error instanceof WalletError && error.code === "invalid-input")
-            ) {
+            if (error instanceof WalletError && error.code === "invalid-input") {
               throw provider.error(
                 "invalid-input",
                 "the signing request does not match the action",

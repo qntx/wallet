@@ -173,13 +173,18 @@ export function createPolymarketRelay(options: {
       }
       const nonce = await options.chain.walletNonce(located.wallet);
       const deadline = Math.floor(options.now() / 1000) + BATCH_DEADLINE_SECONDS;
-      checkSession?.();
-      const pending = await prepareOwner(options.requests, group, located, {
-        kind: "batch",
-        nonce,
-        deadline,
-        calls,
-      });
+      const pending = await prepareOwner(
+        options.requests,
+        group,
+        located,
+        {
+          kind: "batch",
+          nonce,
+          deadline,
+          calls,
+        },
+        checkSession,
+      );
       const outcome = (async (): Promise<{ kind: "ok" } | { kind: "unknown" }> => {
         const signature = toHex(await ownerSignature(options.requests, pending.id));
         /* The record lands before the submit — a crash after it reconciles from chain facts. */
