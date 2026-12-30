@@ -22,7 +22,7 @@ const external = ["@qntx/wallet", "@qntx/wallet/chains", "@qntx/wallet/sessions"
 function bundle(
   source: string,
   packages: true | string[] = external,
-): { text: string; modules: string[]; gzip: number } {
+): { text: string; modules: string[]; imports: string[]; gzip: number } {
   const dir = mkdtempSync(join(tmpdir(), "engine-entry-"));
   try {
     const file = join(dir, "consumer.ts");
@@ -44,9 +44,12 @@ function bundle(
       const result = await Bun.build(${JSON.stringify(options)});
       if (!result.success) throw new AggregateError(result.logs);
       const texts = await Promise.all(result.outputs.map(o => o.text()));
-      const modules = Object.values(result.metafile.outputs).flatMap(o => Object.keys(o.inputs));
+      const outputs = Object.values(result.metafile.outputs);
+      const modules = outputs.flatMap(o => Object.keys(o.inputs));
+      const scanner = new Bun.Transpiler({loader:"js"});
+      const imports = texts.flatMap(text=>scanner.scanImports(text).map(i=>i.path));
       const text = texts.join("\\n");
-      console.log(JSON.stringify({ text, modules, gzip: gzipSync(Buffer.from(text)).length }));
+      console.log(JSON.stringify({ text, modules, imports, gzip: gzipSync(Buffer.from(text)).length }));
     `,
       ],
       { cwd: root, encoding: "utf8", maxBuffer: 4 * 1024 * 1024 },
@@ -70,6 +73,47 @@ it("keeps apps-hyperliquid at or below 15800 B gzipped under the unchanged 21504
     ),
   ).toStrictEqual([]);
   expect(gzip).toBeLessThanOrEqual(15800);
+});
+
+it("preserves lazy isolation and counts the full hyperliquid entry closure", () => {
+  for (const core of [bundle("src/index.ts", true), bundle("src/apps/index.ts")]) {
+    expect(core.text).not.toMatch(/@nktkas\/hyperliquid|api\.hyperliquid/i);
+    expect(core.modules.filter((name) => name.includes("/apps/hyperliquid/"))).toStrictEqual([]);
+  }
+
+  // Compare the measured entry with a consumer that bundles everything but the three wallet peers.
+  const source = "src/apps/hyperliquid/index.ts";
+  expect(entry).toContain(`source: "${source}"`);
+  expect(entry).toContain(`external: [${external.map((name) => `"${name}"`).join(", ")}]`);
+  expect(script).toContain("result.outputs.map(");
+  const { modules, imports, text } = bundle(source);
+  expect(imports.filter((name) => !external.includes(name))).toStrictEqual([]);
+  expect(text).toContain("api.hyperliquid");
+  for (const name of [
+    "app",
+    "provider",
+    "account",
+    "actions",
+    "agents",
+    "clock",
+    "enable",
+    "errors",
+    "exchange",
+    "live",
+    "markets",
+    "numbers",
+    "socket",
+    "state",
+    "trade",
+    "transport",
+    "user-signed",
+    "wire",
+  ]) {
+    expect(modules).toContain(`src/apps/hyperliquid/${name}.ts`);
+  }
+  expect(modules).toContain("src/decimal.ts");
+  expect(modules).toContain("src/apps/spi.ts");
+  expect(modules).toContainEqual(expect.stringContaining("@nktkas/hyperliquid/esm/transport/"));
 });
 
 it("formats signed bigint values exactly like formatUnits at every token scale", () => {
