@@ -6,7 +6,7 @@ import type { ChainsApi } from "@qntx/wallet/chains";
 import { sessions } from "@qntx/wallet/sessions";
 
 import { RequestEndedError } from "../spi.ts";
-import type { AppRequests, EngineLogger, EvmFee } from "../spi.ts";
+import type { AppRequests, AppStorage, EngineLogger, EvmFee } from "../spi.ts";
 import { createHyperliquidAccount } from "./account.ts";
 import type { HyperliquidAccount } from "./account.ts";
 import { createHyperliquidActions } from "./actions.ts";
@@ -81,8 +81,8 @@ export type HyperliquidProvider = {
    */
   readonly reopen: (group: HyperliquidGroup, verify: VerifyFactor) => Promise<void>;
   /**
-   * L1 trading: every method signs the exact action it posts through `sessions(wallet).sign` with
-   * the group's enabled, owner-verified agent, and reconciles an unknown order outcome by cloid.
+   * L1 submissions sign through the group's enabled, owner-verified agent. Recovery is read-only
+   * and needs only the unlocked group, not a re-opened trading session.
    */
   readonly trade: HyperliquidTrade;
   /** Funding moves on the signature chain: the CCTP deposit into Hyperliquid. */
@@ -299,6 +299,8 @@ export type HyperliquidFund = {
  * `AppsController`'s enable flow needs them; they are deliberately off the `apps` entry's exports.
  */
 export type HyperliquidProviderInternals = {
+  readonly reset: () => void;
+  readonly close: () => void;
   /**
    * The kernel-agent registry `trade` uses — the controller drives `refresh`, `markEnabled`,
    * `reset`, and sees `markRejected` latch rejections from the exchange path.
@@ -322,6 +324,8 @@ export type HyperliquidProviderOptions = Pick<
    * absent on a reads-only provider, whose enable/sign paths throw `not-enabled` first.
    */
   readonly account?: ChainsApi["account"];
+  /** Omitted only for read-only market providers. */
+  readonly storage?: AppStorage;
   /** Randomness for cloids — the engine's injected source. */
   readonly random: (length: number) => Uint8Array;
   /** Owner mismatches and other anomalies are reported here, never secrets. */
@@ -424,7 +428,10 @@ export function createHyperliquidProvider(
     transport,
     clock,
     markets,
-    account,
+    network: options.network,
+    storage: options.storage,
+    random: options.random,
+    coin: actions.coin,
     registry: agents,
     now: options.now,
     setTimer: options.setTimer,
@@ -439,11 +446,12 @@ export function createHyperliquidProvider(
         preview(slippagePrice(reference, side, slippageBps, szDecimals, market), size, szDecimals),
     },
     clock,
+    reset: exchange.reset,
+    close: exchange.close,
     trade: createHyperliquidTrade({
       actions,
       exchange,
       account,
-      registry: agents,
       ...(options.builderFor === undefined ? {} : { builderFor: options.builderFor }),
     }),
     agents,

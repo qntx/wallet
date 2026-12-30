@@ -216,9 +216,7 @@ const world = () => {
             const col = store.collection(name);
             return name === "transactions"
               ? {
-                  get: col.get,
-                  list: col.list,
-                  delete: col.delete,
+                  ...col,
                   put: async (key: string, bytes: Uint8Array) => {
                     if (persistBomb && new TextDecoder().decode(bytes).includes('"hash":"0x')) {
                       persistBomb = false;

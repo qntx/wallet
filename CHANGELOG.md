@@ -9,6 +9,17 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ## [Unreleased]
 
+### Breaking changes
+
+- `@qntx/wallet-engine`: custom `EngineCollection` and `AppStorage` implementations must provide
+  atomic, authenticated `compareExchange`. Hyperliquid modifications now require an open order
+  with both a numeric oid and a valid cloid. (#649)
+
+### Added
+
+- `@qntx/wallet-engine/apps/hyperliquid`: `trade.recover(group)` reconciles interrupted orders,
+  replacements and numeric cancellations from sealed storage after restart, without replay. (#649)
+
 ### Changed
 
 - `@qntx/wallet-engine/apps/polymarket`: `account.balance` and collateral `refreshAllowance`

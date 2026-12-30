@@ -1,5 +1,5 @@
 import { EngineStoreError } from "../errors.ts";
-import { checkName } from "./guard.ts";
+import { checkName, sameBytes } from "./guard.ts";
 import type { EngineCollection, EngineStore, PublicStore } from "./port.ts";
 
 /** In-memory EngineStore: the Node/test implementation — same contract, no durability. */
@@ -33,6 +33,19 @@ export function createMemoryEngineStore(backing?: {
           checkName("key", key);
           table.set(key, new Uint8Array(bytes));
         },
+        compareExchange: async (key, expected, next) => {
+          guard();
+          checkName("key", key);
+          if (!sameBytes(table.get(key), expected)) {
+            return false;
+          }
+          if (next === undefined) {
+            table.delete(key);
+          } else {
+            table.set(key, new Uint8Array(next));
+          }
+          return true;
+        },
         delete: async (key) => {
           guard();
           checkName("key", key);
@@ -46,7 +59,9 @@ export function createMemoryEngineStore(backing?: {
     },
     close: async () => {
       closed = true;
-      collections.clear();
+      if (backing?.collections === undefined) {
+        collections.clear();
+      }
     },
   };
 }

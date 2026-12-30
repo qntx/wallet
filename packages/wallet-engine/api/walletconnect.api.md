@@ -1159,6 +1159,7 @@ type Eip1193Request = {
 type EngineCollection = {
     readonly get: (key: string) => Promise<Uint8Array | undefined>;
     readonly put: (key: string, bytes: Uint8Array) => Promise<void>;
+    readonly compareExchange: (key: string, expected: Uint8Array | undefined, next: Uint8Array | undefined) => Promise<boolean>;
     readonly delete: (key: string) => Promise<void>;
     readonly list: () => Promise<ReadonlyArray<string>>;
 };

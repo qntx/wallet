@@ -19,60 +19,12 @@ import { qrSigner } from "../src/qr/signer.ts";
  */
 /* oxlint-disable vitest/no-conditional-in-test -- the respawn retry is inherently conditional */
 import { createSparkModule } from "../src/spark/module.ts";
-import { createMemoryPublicStore } from "../src/store/memory.ts";
-import type { EngineCollection, EngineStore } from "../src/store/port.ts";
+import { createMemoryEngineStore, createMemoryPublicStore } from "../src/store/memory.ts";
+import type { EngineStore } from "../src/store/port.ts";
 import { keystoneIo, pairKeystone } from "./keystone-io.ts";
 
-/**
- * A persistent EngineStore: the same contract as the memory one but `close()` keeps the backing,
- * the way the host's durable store survives a session end. The memory store wipes on close — it
- * could not model the read-back this test exists to prove.
- */
-function persistentStore(backing: Map<string, Map<string, Uint8Array>>): EngineStore {
-  let closed = false;
-  return {
-    collection(name: string): EngineCollection {
-      let table = backing.get(name);
-      if (table === undefined) {
-        table = new Map();
-        backing.set(name, table);
-      }
-      return {
-        get: async (key) => {
-          if (closed) {
-            throw new Error("closed");
-          }
-          const value = table.get(key);
-          return Promise.resolve(value === undefined ? undefined : new Uint8Array(value));
-        },
-        put: async (key, bytes) => {
-          if (closed) {
-            throw new Error("closed");
-          }
-          table.set(key, new Uint8Array(bytes));
-          return Promise.resolve();
-        },
-        delete: async (key) => {
-          if (closed) {
-            throw new Error("closed");
-          }
-          table.delete(key);
-          return Promise.resolve();
-        },
-        list: async () => {
-          if (closed) {
-            throw new Error("closed");
-          }
-          return Promise.resolve([...table.keys()]);
-        },
-      };
-    },
-    close: async () => {
-      closed = true;
-      return Promise.resolve();
-    },
-  };
-}
+const persistentStore = (collections: Map<string, Map<string, Uint8Array>>): EngineStore =>
+  createMemoryEngineStore({ collections });
 
 const KERNEL_URL = new URL("../../wallet-worker/dist/kernel.node.js", import.meta.url);
 const PASSWORD = "correct horse battery staple";

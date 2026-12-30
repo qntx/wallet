@@ -691,13 +691,11 @@ describe("prices over the gateway", () => {
       collection: (name) => {
         const inner = mem.collection(name);
         return {
-          get: async (key) => inner.get(key),
+          ...inner,
           put: async () => {
             await Promise.resolve();
             throw new Error("disk full");
           },
-          delete: async (key) => inner.delete(key),
-          list: async () => inner.list(),
         };
       },
       close: async () => mem.close(),

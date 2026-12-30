@@ -16,7 +16,7 @@ import { openIndexedDbEngineStore } from "../../src/idb/indexeddb.ts";
 import { NetworkController } from "../../src/networks/controller.ts";
 import type { EngineStore } from "../../src/store/port.ts";
 import { TransactionController } from "../../src/transactions/controller.ts";
-import { corruptByte, oracleId, rawGet, rawPut } from "./raw.ts";
+import { corruptByte, oracleId, rawDelete, rawGet, rawPut } from "./raw.ts";
 
 const DATA_KEY = new Uint8Array(32).fill(7);
 const random = (n: number) => new Uint8Array(n).fill(3);
@@ -50,6 +50,51 @@ async function seedWithPoison(
   corruptByte(header, 30);
   await rawPut("index", recId, header);
 }
+
+it("only one authenticated conditional write wins", async () => {
+  useFakeIdb();
+  const first = await open();
+  const second = await open();
+  const a = first.collection("orders");
+  const b = second.collection("orders");
+  const id = await oracleId(DATA_KEY, "orders", "pending");
+  const next = json(1);
+  const writes = Promise.all([
+    a.compareExchange("pending", undefined, next),
+    b.compareExchange("pending", undefined, json(2)),
+  ]);
+  next.fill(0);
+  await expect(writes).resolves.toStrictEqual([true, false]);
+  await expect(b.get("pending")).resolves.toStrictEqual(json(1));
+  const expected = json(1);
+  const change = b.compareExchange("pending", expected, json(3));
+  expected.fill(0);
+  await expect(change).resolves.toBe(true);
+  await expect(a.compareExchange("pending", json(1), undefined)).resolves.toBe(false);
+  await expect(a.compareExchange("pending", json(3), undefined)).resolves.toBe(true);
+  await expect(a.compareExchange("pending", undefined, undefined)).resolves.toBe(true);
+  await expect(b.list()).resolves.toStrictEqual([]);
+  const poison = async (store: "records" | "index") => {
+    await a.put("pending", json(1));
+    const bytes = await rawGet(store, id);
+    corruptByte(bytes, 30);
+    await rawPut(store, id, bytes);
+    await expect(b.compareExchange("pending", json(1), undefined)).rejects.toMatchObject({
+      code: "invalid-input",
+    });
+    await expect(b.compareExchange("pending", undefined, json(2))).rejects.toMatchObject({
+      code: "invalid-input",
+    });
+    await expect(rawGet(store, id)).resolves.toStrictEqual(bytes);
+    await rawDelete(store, id);
+    await expect(b.compareExchange("pending", undefined, undefined)).rejects.toMatchObject({
+      code: "invalid-input",
+    });
+  };
+  await poison("index");
+  await poison("records");
+  await Promise.all([first.close(), second.close()]);
+});
 
 describe("a poisoned engine-store row", () => {
   it("is skipped by the address book init", async () => {
