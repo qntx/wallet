@@ -50,7 +50,7 @@
     "@solana/kit": "8.7.0",
     "@types/node": "26.6.12",
     "bitcoinjs-lib": "7.0.5",
-    "fast-check": "4.11.0",
+    "fast-check": "5.0.1",
     "tiny-secp256k1": "2.2.5",
     "typescript": "7.1.2",
     "viem": "2.58.15",

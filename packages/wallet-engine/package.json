@@ -160,7 +160,7 @@
     "@walletconnect/types": "2.26.1",
     "@walletconnect/utils": "2.26.1",
     "fake-indexeddb": "6.2.9",
-    "fast-check": "4.11.0",
+    "fast-check": "5.0.1",
     "micro-key-producer": "0.11.0",
     "publint": "0.3.25",
     "tronweb": "6.5.2"
