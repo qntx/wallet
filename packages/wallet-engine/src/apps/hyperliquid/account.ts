@@ -1,17 +1,3 @@
-import {
-  clearinghouseState,
-  extraAgents,
-  frontendOpenOrders,
-  maxBuilderFee,
-  orderStatus,
-  portfolio,
-  spotClearinghouseState,
-  userFees,
-  userFills,
-  userFunding,
-  userRateLimit,
-  userRole,
-} from "@nktkas/hyperliquid/api/info";
 import type {
   ClearinghouseStateParameters,
   ClearinghouseStateResponse,
@@ -34,13 +20,9 @@ import type {
   UserRoleResponse,
 } from "@nktkas/hyperliquid/api/info";
 
-/** Every account read addresses the master account — agents query it lowercased. */
-const master = (user: string): `0x${string}` => `0x${user.toLowerCase().replace(/^0x/, "")}`;
+import { info } from "./wire.ts";
 
-/**
- * Account reads over the injected transport — thin pass-throughs to the SDK request functions with
- * the user always spelled as the lowercase master address.
- */
+/** Every account read addresses the master account — agents query it lowercased. */
 export type HyperliquidAccount = {
   /** Perpetual margin summary and open positions. */
   readonly state: (params: ClearinghouseStateParameters) => Promise<ClearinghouseStateResponse>;
@@ -89,20 +71,17 @@ export type {
 
 export function createHyperliquidAccount(config: InfoConfig): HyperliquidAccount {
   return {
-    state: async (params) => clearinghouseState(config, { ...params, user: master(params.user) }),
-    spot: async (params) =>
-      spotClearinghouseState(config, { ...params, user: master(params.user) }),
-    openOrders: async (params) =>
-      frontendOpenOrders(config, { ...params, user: master(params.user) }),
-    fills: async (params) => userFills(config, { ...params, user: master(params.user) }),
-    funding: async (params) => userFunding(config, { ...params, user: master(params.user) }),
-    portfolio: async (user) => portfolio(config, { user: master(user) }),
-    rateLimit: async (user) => userRateLimit(config, { user: master(user) }),
-    fees: async (user) => userFees(config, { user: master(user) }),
-    orderStatus: async (params) => orderStatus(config, { ...params, user: master(params.user) }),
-    extraAgents: async (user) => extraAgents(config, { user: master(user) }),
-    maxBuilderFee: async (user, builder) =>
-      maxBuilderFee(config, { user: master(user), builder: master(builder) }),
-    role: async (user) => userRole(config, { user: master(user) }),
+    state: async (params) => info(config, "clearinghouseState", params),
+    spot: async (params) => info(config, "spotClearinghouseState", params),
+    openOrders: async (params) => info(config, "frontendOpenOrders", params),
+    fills: async (params) => info(config, "userFills", params),
+    funding: async (params) => info(config, "userFunding", params),
+    portfolio: async (user) => info(config, "portfolio", { user }),
+    rateLimit: async (user) => info(config, "userRateLimit", { user }),
+    fees: async (user) => info(config, "userFees", { user }),
+    orderStatus: async (params) => info(config, "orderStatus", params),
+    extraAgents: async (user) => info(config, "extraAgents", { user }),
+    maxBuilderFee: async (user, builder) => info(config, "maxBuilderFee", { user, builder }),
+    role: async (user) => info(config, "userRole", { user }),
   };
 }

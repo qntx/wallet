@@ -414,10 +414,8 @@ export function createHyperliquidProvider(
     transport,
     clock,
     markets,
-    account,
-    ownerOf: async (group) => agents.owner(group),
+    ownerOf: agents.owner,
     network: options.network,
-    now: options.now,
   });
   const exchange = createHyperliquidExchange({
     wallet: options.wallet,
