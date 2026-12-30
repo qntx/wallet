@@ -22,6 +22,8 @@ import type {
 import { createPolymarketAccount } from "./account.ts";
 import type { PolymarketAccountReads } from "./account.ts";
 import { createPolymarketChain } from "./chain.ts";
+import { createCollateralGuard, updateCollateral } from "./collateral.ts";
+import type { PolymarketSettlement } from "./collateral.ts";
 import type { PolymarketCredentialStore } from "./credentials.ts";
 import { PolymarketError } from "./errors.ts";
 import { createPolymarketFunding } from "./funding.ts";
@@ -69,6 +71,7 @@ export type PolymarketProviderOptions = {
   readonly account?: ChainsApi["account"];
   /** The group's stored CLOB credentials — built from `context.storage` by the app definition. */
   readonly credentials: PolymarketCredentialStore;
+  readonly settlement?: PolymarketSettlement;
   /** The encrypted apps store — the relay record lives here, scoped per group. */
   readonly storage: AppStorage;
   /** The approval pipeline orders are signed through. */
@@ -103,7 +106,9 @@ const isEvmAddress = (address: string): address is `0x${string}` =>
 
 export type { PolymarketBuilderHeaders } from "./relayer.ts";
 
-export function createPolymarketProvider(options: PolymarketProviderOptions): PolymarketProvider {
+export function createPolymarketProvider(options: PolymarketProviderOptions): PolymarketProvider & {
+  readonly updateCollateral: (group: AppGroup) => Promise<void>;
+} {
   const http = createPolymarketHttp({
     fetch: options.fetch,
     setTimer: options.setTimer,
@@ -136,7 +141,10 @@ export function createPolymarketProvider(options: PolymarketProviderOptions): Po
     }
     return resolved.address;
   };
+  const guard = createCollateralGuard(options);
+  const wallets = createPolymarketWallets(http, options.networks);
   const l2 = createPolymarketL2({
+    write: guard.write,
     http,
     credentials: options.credentials,
     signerOf,
@@ -145,19 +153,24 @@ export function createPolymarketProvider(options: PolymarketProviderOptions): Po
   const account = createPolymarketAccount({
     http,
     l2,
-    wallets: createPolymarketWallets(http, options.networks),
+    wallets,
+    collateral: async (group, refresh) => guard.read(group, refresh, l2, wallets),
     signerOf,
   });
   const markets = createPolymarketMarkets(http);
   const chain = createPolymarketChain(options.networks);
+  const relayer = createPolymarketRelayer({
+    http,
+    setTimer: options.setTimer,
+    now: options.now,
+    ...(options.builder === undefined ? {} : { builder: options.builder }),
+  });
   const relayerOps = createPolymarketRelay({
     chain,
-    relayer: createPolymarketRelayer({
-      http,
-      setTimer: options.setTimer,
-      now: options.now,
-      ...(options.builder === undefined ? {} : { builder: options.builder }),
-    }),
+    relayer: {
+      ...relayer,
+      submitBatch: async (input) => guard.write(async () => relayer.submitBatch(input)),
+    },
     storage: options.storage,
     requests: options.requests,
     logger: options.logger,
@@ -189,6 +202,7 @@ export function createPolymarketProvider(options: PolymarketProviderOptions): Po
   };
   const live = createPolymarketLive({
     account,
+    invalidate: guard.stream,
     credentials: options.credentials,
     socket: options.socket,
     setTimer: options.setTimer,
@@ -202,9 +216,13 @@ export function createPolymarketProvider(options: PolymarketProviderOptions): Po
     chain,
     relay: relayerOps,
     hasBuilder: options.builder !== undefined,
-    requests: options.requests,
+    requests: {
+      prepare: options.requests.prepare,
+      outcome: async (id) => guard.write(async () => options.requests.outcome(id)),
+    },
   });
   return {
+    updateCollateral: async (group) => updateCollateral(l2, group),
     markets,
     account,
     trade,

@@ -160,6 +160,7 @@ type MarketView = {
 
 export function createPolymarketLive(options: {
   readonly account: PolymarketAccountReads;
+  readonly invalidate?: (view: symbol, state: "event" | "gap" | "clear") => void;
   /** The group's stored CLOB credentials — read once per account view, then held in its closure. */
   readonly credentials: PolymarketCredentialStore;
   readonly socket: (url: string) => AppSocket;
@@ -482,11 +483,12 @@ export function createPolymarketLive(options: {
 
   const account = (group: AppGroup): PolymarketLiveView<PolymarketAccountLiveData> => {
     followLock();
+    const stream = Symbol("account stream");
     /* The credentials the auth frame needs — read once at start, dropped on every exit path. */
     let credentials: PolymarketCredentials | undefined;
     let core: AppSocketCore | undefined;
     /* Frames that arrive while a snapshot runs replay after it — apply is idempotent. */
-    let snapshotting = false;
+    let snapshotting: symbol | undefined;
     const queued: string[] = [];
     let pollCancel: (() => void) | undefined;
     let tradeCancel: (() => void) | undefined;
@@ -502,6 +504,7 @@ export function createPolymarketLive(options: {
           return;
         }
         view.closed = true;
+        options.invalidate?.(stream, "clear");
         credentials = undefined;
         queued.length = 0;
         pollCancel?.();
@@ -723,13 +726,15 @@ export function createPolymarketLive(options: {
     };
 
     const runSnapshot = async (): Promise<void> => {
-      snapshotting = true;
+      const epoch = Symbol("user snapshot");
+      snapshotting = epoch;
       let degraded = false;
       try {
         const data = await snapshot();
-        if (view.closed) {
+        if (view.closed || snapshotting !== epoch) {
           return;
         }
+        options.invalidate?.(stream, "clear");
         pollCancel?.();
         pollCancel = undefined;
         emit({
@@ -739,20 +744,23 @@ export function createPolymarketLive(options: {
           data: { ...data, source: "stream" },
         });
       } catch (error) {
-        if (view.closed) {
+        if (view.closed || snapshotting !== epoch) {
           return;
         }
         if (fatal(error)) {
           view.stop(error.category);
           return;
         }
+        options.invalidate?.(stream, "gap");
         degraded = true;
         emit({ ...view.state, status: "stale", error: undefined });
       } finally {
-        snapshotting = false;
-        for (const raw of queued.splice(0)) {
-          if (!view.closed) {
-            applyFrame(raw);
+        if (snapshotting === epoch) {
+          snapshotting = undefined;
+          for (const raw of queued.splice(0)) {
+            if (!view.closed) {
+              applyFrame(raw);
+            }
           }
         }
       }
@@ -765,7 +773,8 @@ export function createPolymarketLive(options: {
       if (view.closed) {
         return;
       }
-      if (snapshotting) {
+      options.invalidate?.(stream, "event");
+      if (snapshotting !== undefined) {
         /* The replay capacity is generous — a flood beyond it is dropped whole. */
         if (queued.length < MAX_FRAME_EVENTS) {
           queued.push(raw);
@@ -813,6 +822,9 @@ export function createPolymarketLive(options: {
           return;
         }
         if (status === "closed" && !next.closedByUser()) {
+          snapshotting = undefined;
+          queued.length = 0;
+          options.invalidate?.(stream, "gap");
           /* The stream is down — keep the data, mark stale and fall back to REST polling. */
           emit({ ...view.state, status: "stale" });
           startPoll();

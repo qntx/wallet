@@ -177,6 +177,7 @@ export type PolymarketEnableOptions = {
   /** The credential records — the flow's own fact for the credentials step and `groups()`. */
   readonly credentials: PolymarketCredentialStore;
   readonly account: PolymarketAccountReads;
+  readonly updateCollateral: (group: AppGroup) => Promise<void>;
   readonly requests: AppRequests;
   readonly fetch: typeof globalThis.fetch;
   readonly setTimer: SetTimer;
@@ -377,7 +378,7 @@ export function createPolymarketEnable(
     }
 
     flow.write({ step: "verify" });
-    await options.account.refreshAllowance(group, { assetType: "COLLATERAL" });
+    await options.updateCollateral(group);
     flow.write({ status: "enabled", step: undefined, requestId: undefined, error: undefined });
   };
 

@@ -5,6 +5,7 @@
  * monolithic composition built them.
  */
 import type { AppContext, AppDefinition } from "../spi.ts";
+import type { PolymarketSettlement } from "./collateral.ts";
 import { createPolymarketCredentials } from "./credentials.ts";
 import { createPolymarketEnable } from "./enable.ts";
 import { createPolymarketProvider } from "./provider.ts";
@@ -18,6 +19,8 @@ export type AppsPolymarketConfig = {
    * absent means the zero code.
    */
   readonly builder?: PolymarketBuilder;
+  /** Independent wallet-wide ledger. Without it collateral reads fail closed with `unavailable`. */
+  readonly settlement?: PolymarketSettlement;
 };
 
 export function polymarket(
@@ -38,7 +41,8 @@ export function polymarket(
         storage: context.storage,
         logger: context.logger,
       });
-      const provider = createPolymarketProvider({
+      const { updateCollateral, ...provider } = createPolymarketProvider({
+        ...(config.settlement === undefined ? {} : { settlement: config.settlement }),
         fetch: context.fetch,
         setTimer: context.setTimer,
         now: context.now,
@@ -60,6 +64,7 @@ export function polymarket(
         provider: createPolymarketEnable({
           credentials,
           account: provider.account,
+          updateCollateral,
           requests: context.requests,
           networks: context.networks,
           fetch: context.fetch,
