@@ -64,6 +64,12 @@ updates:
       interval: "weekly"
     cooldown:
       default-days: 7
+    ignore:
+      # Python 3.15 removes SourceFileLoader.load_module, which the pinned
+      # OneKey emulator build's SCons chain still uses (#641). Stay below 3.15
+      # until that emulator build is migrated.
+      - dependency-name: "python"
+        versions: [">= 3.15.0, < 3.16.0"]
     groups:
       docker-minor-patch:
         patterns: ["*"]
