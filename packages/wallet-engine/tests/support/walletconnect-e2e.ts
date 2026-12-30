@@ -46,17 +46,11 @@ import { walletConnectKey } from "../../src/requests/types.ts";
 import { createSparkModule } from "../../src/spark/module.ts";
 import { createMemoryEngineStore, createMemoryPublicStore } from "../../src/store/memory.ts";
 import type { EngineStore } from "../../src/store/port.ts";
-import type {
-  WalletConnectStorage,
-  createWalletConnectClient,
-} from "../../src/walletconnect/client.ts";
+import type { createWalletConnectClient } from "../../src/walletconnect/client.ts";
+import type { WalletConnectStorage } from "../../src/walletconnect/index.ts";
 import { approval } from "../approval.ts";
 import { b64 } from "../phishing-helpers.ts";
 import { simulateV1Result } from "../send-helpers.ts";
-
-// DISABLE_GLOBAL_CORE before the SDK loads so the wallet's Core and the dApps' never share a
-// singleton. The SDKs are dynamically imported in the factories below — never at module load.
-process.env["DISABLE_GLOBAL_CORE"] = "true";
 
 export const KERNEL_URL = new URL("../../../wallet-worker/dist/kernel.node.js", import.meta.url);
 export const PASSWORD = "correct horse battery staple";
@@ -520,6 +514,8 @@ export const openWalletConnect = async (
 
 export type Dapp = Awaited<ReturnType<typeof SignClient.init>>;
 
+let dappNumber = 0;
+
 export async function dapp(
   projectId: string,
   options: {
@@ -535,7 +531,7 @@ export async function dapp(
     storage: (options.storage ?? memoryStorage()) as unknown as NonNullable<
       SignClientTypes.Options["storage"]
     >,
-    customStoragePrefix: options.prefix ?? `dapp-${randomBytes(4).toString("hex")}`,
+    customStoragePrefix: options.prefix ?? `e2e-${++dappNumber}`,
     metadata: options.metadata ?? DAPP_META,
     logger: "silent",
     telemetryEnabled: false,
@@ -544,6 +540,7 @@ export async function dapp(
 
 /** Closes a dApp's relay transport — the SignClient leaves no sockets behind. */
 export const closeDapp = async (client: Dapp): Promise<void> => {
+  client.core.heartbeat.stop();
   try {
     await client.core.relayer.transportClose();
   } catch {

@@ -337,17 +337,21 @@ const soleProposal = (wc: WalletConnect): WalletConnectProposal => {
 
 type Dapp = Awaited<ReturnType<typeof SignClient.init>>;
 
+let dappNumber = 0;
+
 async function dapp(metadata = DAPP_META): Promise<Dapp> {
   const { SignClient } = await import("@walletconnect/sign-client");
-  return SignClient.init({
+  const client = await SignClient.init({
     projectId: "test",
-    relayUrl: "wss://fake.relay",
+    relayUrl: "wss://fake.relay?dapp=1",
     storage: memoryWalletConnectStorage() as never,
-    customStoragePrefix: "dapp",
+    customStoragePrefix: `chains-${++dappNumber}`,
     metadata,
     logger: "silent",
     telemetryEnabled: false,
   });
+  walletConnectRelay.trackDapp(client.core);
+  return client;
 }
 
 type Namespaces = Parameters<Dapp["connect"]>[0];

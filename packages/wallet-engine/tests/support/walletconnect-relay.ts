@@ -3,10 +3,15 @@
  *
  * `jsonrpc-ws-connection` captures `globalThis.WebSocket` at module load and the Core's Verify
  * client reads `fetch`, so importing THIS module — whose top-level statements install the stubs —
- * must precede any import of `@reown/walletkit`, `@walletconnect/*` or `src/walletconnect`.
- * `DISABLE_GLOBAL_CORE` keeps every `new Core` off the process-wide singleton so each rig owns its
- * pairing store. `IS_VITEST` is never set: it would disable Verify.
+ * must precede any import of `@reown/walletkit`, `@walletconnect/*` or `src/walletconnect`. Real
+ * dApps use distinct prefixes. Leave Core reuse and Verify at their SDK defaults.
  */
+import { randomBytes } from "node:crypto";
+
+import { xchacha20poly1305 } from "@noble/ciphers/chacha.js";
+import type { ICore } from "@walletconnect/types";
+import { onTestFinished } from "vite-plus/test";
+
 import type { WalletConnectStorage } from "../../src/walletconnect/index.ts";
 
 // oxlint-disable typescript/require-await -- the storage and fetch contracts are async; the test doubles behind them are synchronous
@@ -35,6 +40,22 @@ const verify: { current: VerifyAnswer | undefined } = { current: undefined };
 export const walletConnectRelay = {
   /** What `verify.walletconnect.org/attestation/<id>` answers; `undefined` is a 404 → UNKNOWN. */
   verify,
+  trackDapp(core: ICore): void {
+    onTestFinished(async () => {
+      core.heartbeat.stop();
+      await core.relayer.transportClose();
+    });
+  },
+  get wallets(): FakeSocket[] {
+    return sockets.filter((s) => !s.dapp);
+  },
+  get activeDapps(): number {
+    return sockets.filter((s) => s.dapp && s.readyState === 1).length;
+  },
+  telemetry: 0,
+  delayOpen: false,
+  delayFrames: false,
+  failClose: false,
   /** Every ciphertext ever published on `topic` — decode with either side's `core.crypto`. */
   messagesOn: (topic: string): ReadonlyArray<string> =>
     (mailbox.get(topic) ?? []).map((data) => data.message),
@@ -42,12 +63,18 @@ export const walletConnectRelay = {
     topics.clear();
     mailbox.clear();
     sockets.length = 0;
+    this.telemetry = 0;
+    this.delayOpen = false;
+    this.delayFrames = false;
+    this.failClose = false;
     verify.current = undefined;
   },
 };
 
 class FakeSocket {
-  readonly url: string;
+  readonly dapp: boolean;
+  readonly delayed: Array<() => void> = [];
+  sent = 0;
   readyState = 0;
   onopen?: (event: unknown) => void;
   onmessage?: (event: { data: string }) => void;
@@ -57,12 +84,26 @@ class FakeSocket {
   private readonly seen = new Set<StoredMessage>();
 
   constructor(url: string) {
-    this.url = url;
+    this.dapp = new URL(url).searchParams.has("dapp");
     sockets.push(this);
-    setTimeout(() => {
-      this.readyState = 1;
-      this.onopen?.({});
-    });
+    if (this.dapp || !walletConnectRelay.delayOpen) {
+      setTimeout(() => this.open());
+    }
+  }
+
+  open(): void {
+    this.readyState = 1;
+    this.onopen?.({});
+  }
+
+  subscribed(topic: string): boolean {
+    return this.subscriptions.has(topic);
+  }
+
+  deliver(): void {
+    for (const frame of this.delayed.splice(0)) {
+      frame();
+    }
   }
 
   /** Node `ws` hooks the SDK installs but our fake ignores. */
@@ -72,6 +113,7 @@ class FakeSocket {
   }
 
   send(raw: string): void {
+    this.sent += 1;
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- relay JSON-RPC frames are shaped by the SDK
     const msg = JSON.parse(raw) as {
       id: number;
@@ -182,7 +224,7 @@ class FakeSocket {
 
   private push(topic: string, data: StoredMessage): void {
     const subscription = this.subscriptions.get(topic) ?? "sub0";
-    setTimeout(() => {
+    const frame = (): void => {
       this.onmessage?.({
         data: JSON.stringify({
           id: ++messageSeq,
@@ -191,11 +233,19 @@ class FakeSocket {
           params: { id: subscription, data },
         }),
       });
-    });
+    };
+    if (!this.dapp && walletConnectRelay.delayFrames) {
+      this.delayed.push(frame);
+    } else {
+      setTimeout(frame);
+    }
   }
 
   close(): void {
     this.readyState = 3;
+    if (!this.dapp && walletConnectRelay.failClose) {
+      return;
+    }
     for (const subscribers of topics.values()) {
       subscribers.delete(this);
     }
@@ -215,7 +265,8 @@ const verifyFetch: typeof fetch = async (input) => {
     }
     return Response.json({ origin: answer.origin, isScam: answer.isScam ?? false });
   }
-  throw new Error(`unexpected fetch ${url}`);
+  walletConnectRelay.telemetry += 1;
+  throw new Error("unexpected WalletConnect fetch");
 };
 
 // Installed at module evaluation — before the SDK modules that read these globals load.
@@ -223,22 +274,46 @@ globalThis.WebSocket =
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the fake implements only what jsonrpc-ws-connection calls
   FakeSocket as unknown as typeof WebSocket;
 globalThis.fetch = verifyFetch;
-process.env["DISABLE_GLOBAL_CORE"] = "true";
 
-/** A `WalletConnectStorage` (and IKeyValueStorage) over a Map — share one for restart tests. */
+/** Each host seals its own bytes. Reuse the same adapter for restart tests. */
 export const memoryWalletConnectStorage = (): WalletConnectStorage & {
-  entries: Map<string, unknown>;
+  entries: Map<string, Uint8Array>;
+  calls: string[];
 } => {
-  const entries = new Map<string, unknown>();
+  const secret = randomBytes(32);
+  const entries = new Map<string, Uint8Array>();
+  const calls: string[] = [];
+  const read = (key: string): unknown => {
+    const bytes = entries.get(key);
+    if (!bytes) {
+      return undefined;
+    }
+    const cipher = xchacha20poly1305(secret, bytes.subarray(0, 24), Buffer.from(key));
+    return JSON.parse(Buffer.from(cipher.decrypt(bytes.subarray(24))).toString());
+  };
   return {
     entries,
-    getKeys: async () => [...entries.keys()],
-    getEntries: async () => [...entries.entries()],
-    getItem: async (key) => entries.get(key),
+    calls,
+    getKeys: async () => {
+      calls.push("keys");
+      return [...entries.keys()];
+    },
+    getEntries: async () => {
+      calls.push("entries");
+      return [...entries.keys()].map((key) => [key, read(key)]);
+    },
+    getItem: async (key) => {
+      calls.push(`get:${key}`);
+      return read(key);
+    },
     setItem: async (key, value) => {
-      entries.set(key, value);
+      calls.push(`set:${key}`);
+      const nonce = randomBytes(24);
+      const cipher = xchacha20poly1305(secret, nonce, Buffer.from(key));
+      entries.set(key, Buffer.concat([nonce, cipher.encrypt(Buffer.from(JSON.stringify(value)))]));
     },
     removeItem: async (key) => {
+      calls.push(`remove:${key}`);
       entries.delete(key);
     },
   };

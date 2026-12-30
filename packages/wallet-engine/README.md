@@ -1334,10 +1334,13 @@ the ordinary `evm-sign` pipeline — the existing sign-in parse and risk display
 as a Cacao. When the recap carries eip155 methods the auth also creates the session; without
 methods it stays an auth.
 
-### One instance
+### Switching wallets
 
-One `createWalletConnect` per JS runtime: Core keeps a global singleton keyed by storage prefix
-(`DISABLE_GLOBAL_CORE` opts out). Telemetry is always off.
+Await `walletConnect.dispose()` before calling `createWalletConnect` again. Only one client can
+start, run or drain at a time (`busy`). Reuse the same sealed store to recover pairings without
+resending a URI; use a separate store for another wallet. Calls on a retired client reject with
+`disposed`. If startup, storage or teardown fails (`unavailable`), restart the runtime before
+trying again. Telemetry is off.
 
 ### Host checklist
 

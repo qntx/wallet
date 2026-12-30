@@ -3,8 +3,7 @@
  * Gated e2e (ENGINE_E2E_WALLETCONNECT=1 and WALLETCONNECT_PROJECT_ID set): no relay stub — real
  * fetch and WebSocket against the Reown relay. The wallet side is a real Node-kernel engine with
  * the `createWalletConnectClient` handles; the dApp side is a real in-process `SignClient` over its
- * own storage prefix (DISABLE_GLOBAL_CORE keeps the Cores separate — set by the support module
- * before any SDK import). eip155:1 is a local anvil; every other chain RPC stays canned.
+ * own storage prefix. eip155:1 is a local anvil; every other chain RPC stays canned.
  *
  * Coverage: pairing URIs; modern and legacy (requiredNamespaces) proposals; EVM signing over anvil;
  * solana and bip122 namespaces; events and session lifecycle (group switch, chain switch, ping,
@@ -18,7 +17,7 @@ import { Transaction } from "@scure/btc-signer";
 import { address, getSignatureFromTransaction, getTransactionDecoder } from "@solana/kit";
 import type { ProposalTypes, SessionTypes } from "@walletconnect/types";
 import { getAddress, verifyMessage, verifyTypedData } from "viem";
-import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import { verifyBitcoinMessage, verifyBitcoinPsbtSignatures } from "@qntx/wallet-chains/bitcoin";
 import { verifySolanaSignature } from "@qntx/wallet-chains/solana";
@@ -1240,7 +1239,13 @@ describe.runIf(RUN)("walletconnect e2e: real relay", () => {
 
         // The dApp side survives its own restart over the same storage/prefix.
         await closeDapp(client);
-        client = await dapp(PROJECT_ID, { storage: dappStorage, prefix: "dapp-restart" });
+        // Simulate the dApp's own cold start, not a second SignClient on its cached Core.
+        vi.stubEnv("DISABLE_GLOBAL_CORE", "true");
+        try {
+          client = await dapp(PROJECT_ID, { storage: dappStorage, prefix: "dapp-restart" });
+        } finally {
+          vi.unstubAllEnvs();
+        }
         expect(client.session.get(live.topic)?.topic).toBe(live.topic);
         const dappRestarted = settled(
           client.request({

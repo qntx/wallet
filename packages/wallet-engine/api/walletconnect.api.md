@@ -4242,7 +4242,7 @@ export class WalletConnectError extends Error {
 }
 
 // @public (undocumented)
-export type WalletConnectErrorCode = "invalid-uri" | "expired-uri" | "duplicate-pairing" | "unknown-proposal" | "expired" | "locked" | "blocked" | "invalid-grant" | "unacknowledged";
+export type WalletConnectErrorCode = "busy" | "disposed" | "unavailable" | "invalid-uri" | "expired-uri" | "duplicate-pairing" | "unknown-proposal" | "expired" | "locked" | "blocked" | "invalid-grant" | "unacknowledged";
 
 // @public (undocumented)
 export type WalletConnectMetadata = {
@@ -4300,7 +4300,7 @@ export type WalletConnectState = {
     readonly proposals: Readonly<Record<string, WalletConnectProposal>>;
 };
 
-// @public (undocumented)
+// @public
 export type WalletConnectStorage = {
     readonly getKeys: () => Promise<string[]>;
     readonly getEntries: () => Promise<Array<[string, unknown]>>;

@@ -1,9 +1,11 @@
+import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 
 import type { SignClient } from "@walletconnect/sign-client";
 import type { SignClientTypes, SessionTypes } from "@walletconnect/types";
+import * as fc from "fast-check";
 import { getAddress, verifyMessage, verifyTypedData } from "viem";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { verifyEvent } from "@qntx/nostr";
 import { createNodeWallet, createSoftwarePasskey } from "@qntx/wallet-worker/node";
@@ -31,6 +33,7 @@ import type {
   WalletConnect,
   WalletConnectProposal,
 } from "../src/walletconnect/client.ts";
+import type { createWalletConnect as AcquireClient } from "../src/walletconnect/index.ts";
 import { approval } from "./approval.ts";
 import { b64 } from "./phishing-helpers.ts";
 import { simulateV1Result } from "./send-helpers.ts";
@@ -101,7 +104,7 @@ type RigOptions = {
   readonly deny?: ReadonlyArray<string>;
 };
 
-async function rig(options: RigOptions = {}) {
+async function host(options: RigOptions = {}) {
   const timers = manualTimers();
   const wallet = await createNodeWallet({
     verifyEvent,
@@ -186,9 +189,8 @@ async function rig(options: RigOptions = {}) {
   await until(() => engine.accounts.getState().selected !== null);
   let nowMs = Date.now();
   const storage = memoryWalletConnectStorage();
-  const createWalletConnectClient = await loadClient();
   const warns: string[] = [];
-  const client = await createWalletConnectClient({
+  const settings = {
     projectId: "test",
     metadata: WALLET_META,
     storage,
@@ -201,14 +203,12 @@ async function rig(options: RigOptions = {}) {
         warns.push(message);
       },
     },
-  });
+  };
   return {
     timers,
     wallet,
     engine,
-    wc: client.walletConnect,
-    core: client.core,
-    kit: client.kit,
+    settings,
     storage,
     warns,
     walletId: info.walletId,
@@ -217,6 +217,12 @@ async function rig(options: RigOptions = {}) {
     },
     getNow: () => nowMs,
   };
+}
+
+async function rig(options: RigOptions = {}) {
+  const r = await host(options);
+  const client = await (await loadClient())(r.settings);
+  return { ...r, wc: client.walletConnect, core: client.core, kit: client.kit };
 }
 
 type Rig = Awaited<ReturnType<typeof rig>>;
@@ -245,17 +251,21 @@ const sessionOf = (r: Rig, topic: string): ConnectionSession | undefined =>
 
 type Dapp = Awaited<ReturnType<typeof SignClient.init>>;
 
-async function dapp(metadata = DAPP_META): Promise<Dapp> {
+let dappNumber = 0;
+
+async function dapp(metadata = DAPP_META, prefix = `unit-${++dappNumber}`): Promise<Dapp> {
   const { SignClient } = await import("@walletconnect/sign-client");
-  return SignClient.init({
+  const client = await SignClient.init({
     projectId: "test",
-    relayUrl: "wss://fake.relay",
+    relayUrl: "wss://fake.relay?dapp=1",
     storage: memoryWalletConnectStorage() as never,
-    customStoragePrefix: "dapp",
+    customStoragePrefix: prefix,
     metadata,
     logger: "silent",
     telemetryEnabled: false,
   });
+  walletConnectRelay.trackDapp(client.core);
+  return client;
 }
 
 type Namespaces = Parameters<Dapp["connect"]>[0];
@@ -458,6 +468,559 @@ const connect2 = async (
   }
   return { uri, approval };
 };
+
+function barrier() {
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { wait, release };
+}
+
+function ownershipCases() {
+  it("does not open a socket if lock and disposal interrupt the pairing key write", async () => {
+    walletConnectRelay.reset();
+    const { createWalletConnect } = await import("../src/walletconnect/index.ts");
+    const r = await host();
+    const peer = await dapp();
+    const { uri, topic } = await peer.core.pairing.create();
+    const hold = barrier();
+    let pairingStarted = false;
+    let blocked = false;
+    const setItem = async (key: string, value: unknown) => {
+      if (pairingStarted && key.endsWith("//keychain")) {
+        blocked = true;
+        await hold.wait;
+      }
+      await r.storage.setItem(key, value);
+    };
+    vi.useFakeTimers();
+    try {
+      const owner = await createWalletConnect({
+        ...r.settings,
+        storage: { ...r.storage, setItem },
+      });
+      pairingStarted = true;
+      const pairing = owner.pair(uri).catch((error: unknown) => error);
+      await vi.advanceTimersByTimeAsync(10);
+      expect(blocked).toBe(true);
+      expect(walletConnectRelay.wallets).toHaveLength(0);
+      await r.wallet.vault.lock();
+      const closing = owner.dispose();
+      hold.release();
+      await vi.advanceTimersByTimeAsync(36_000);
+      await closing;
+      await expect(pairing).resolves.toMatchObject({ code: "disposed" });
+      expect(walletConnectRelay.wallets).toHaveLength(0);
+      const restarting = createWalletConnect(r.settings);
+      await vi.advanceTimersByTimeAsync(1000);
+      const restored = await restarting;
+      expect(walletConnectRelay.wallets).toHaveLength(1);
+      expect(walletConnectRelay.wallets[0]?.subscribed(topic)).toBe(true);
+      expect(restored.getState().proposals).toStrictEqual({});
+      await Promise.all([restored.dispose(), vi.advanceTimersByTimeAsync(100)]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops the wallet heartbeat and leaves no lifecycle timers", async () => {
+    walletConnectRelay.reset();
+    const { createWalletConnect } = await import("../src/walletconnect/index.ts");
+    const r = await host();
+    vi.useFakeTimers();
+    try {
+      const client = await createWalletConnect(r.settings);
+      await vi.advanceTimersByTimeAsync(36_000);
+      expect(vi.getTimerCount()).toBeGreaterThan(0);
+      await client.dispose();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it(
+    "reopens only the new owners sealed pairings in the same runtime",
+    { timeout: 60_000 },
+    async () => {
+      walletConnectRelay.reset();
+      const { createWalletConnect } = await import("../src/walletconnect/index.ts");
+      const a = await host();
+      const b = await host();
+      const first = await dapp(DAPP_META, "owner-a");
+      const second = await dapp(DAPP_META, "owner-b");
+      const pairing = await connect2(first);
+      const other = await connect2(second);
+      const approvalA = pairing.approval();
+      const approvalB = other.approval();
+      const network: Array<(state: { isConnected: boolean }) => void> = [];
+      const navigator = { product: "ReactNative" };
+      let online: Promise<void> | undefined;
+      vi.stubGlobal("navigator", navigator);
+      vi.stubGlobal("window", { navigator });
+      vi.stubGlobal("NetInfo", {
+        fetch: async () => {
+          await online;
+          return { isConnected: true };
+        },
+        addEventListener: (listener: (typeof network)[number]) => network.push(listener),
+      });
+      const change = (isConnected: boolean) => {
+        for (const notify of network) {
+          notify({ isConnected });
+        }
+      };
+      const prepare = vi.spyOn(a.engine.requests, "prepare");
+      let blocked: Promise<void> | undefined;
+      const write = vi.fn(async (key: string, value: unknown) => {
+        await blocked;
+        await a.storage.setItem(key, value);
+      });
+      vi.useFakeTimers();
+      try {
+        const starting = createWalletConnect({
+          ...a.settings,
+          storage: { ...a.storage, setItem: write },
+        });
+        await expect(createWalletConnect(b.settings)).rejects.toMatchObject({ code: "busy" });
+        await vi.advanceTimersByTimeAsync(100);
+        const owner = await starting;
+        expect(walletConnectRelay.telemetry).toBe(0);
+        expect(network).toHaveLength(1);
+        // Expiry and pairing persistence are issued together. Only the first may reach the host.
+        const firstWrite = barrier();
+        blocked = firstWrite.wait;
+        write.mockClear();
+        const pair = owner.pair(pairing.uri);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(write).toHaveBeenCalledTimes(1);
+        firstWrite.release();
+        blocked = undefined;
+        await vi.advanceTimersByTimeAsync(1000);
+        await pair;
+        const proposal = soleProposal(owner);
+        const grant = owner.approve(proposal.id, { networks: [EVM1] });
+        await vi.waitFor(() =>
+          expect(a.engine.connections.getState().sessions).not.toStrictEqual({}),
+        );
+        await vi.advanceTimersByTimeAsync(1000);
+        const session = await grant;
+        const live = await approvalA;
+        const topic = live.pairingTopic;
+        expect(walletConnectRelay.activeDapps).toBe(2);
+        const [socket] = walletConnectRelay.wallets;
+        if (!socket) {
+          throw new Error("missing wallet socket");
+        }
+        expect(socket.subscribed(topic)).toBe(true);
+        const params = ["0x1234", accountOf(session, EVM1)];
+        const original = sendRaw(first, live.topic, 67001, "personal_sign", params);
+        await vi.advanceTimersByTimeAsync(1000);
+        await original;
+        const request = await vi.waitFor(() => {
+          const pending = Object.values(a.engine.requests.getState().requests).find(
+            (p) => p.stage === "awaiting-approval",
+          );
+          if (!pending) {
+            throw new Error("waiting for approval");
+          }
+          return pending;
+        });
+        a.engine.requests.reject(request.id);
+        await vi.advanceTimersByTimeAsync(1000);
+        await expect(answerCountFor(first, live.topic, 67001)).resolves.toBe(1);
+        prepare.mockClear();
+        // Duplicate deliveries of an already answered id, one in storage and one on the wire.
+        const hold = barrier();
+        blocked = hold.wait;
+        write.mockClear();
+        const inbound = sendRaw(first, live.topic, 67001, "personal_sign", params);
+        await vi.advanceTimersByTimeAsync(100);
+        await inbound;
+        expect(write).toHaveBeenCalledTimes(1);
+        walletConnectRelay.delayFrames = true;
+        const late = sendRaw(first, live.topic, 67001, "personal_sign", params);
+        await vi.advanceTimersByTimeAsync(100);
+        await late;
+        expect(socket.delayed).toHaveLength(1);
+        const done = owner.dispose();
+        expect(owner.dispose()).toBe(done);
+        await vi.advanceTimersByTimeAsync(100);
+        await expect(createWalletConnect(b.settings)).rejects.toMatchObject({ code: "busy" });
+        expect(b.storage.calls).toHaveLength(0);
+        hold.release();
+        await vi.advanceTimersByTimeAsync(1000);
+        await done;
+        expect(socket.readyState).toBe(3);
+        await expect(owner.pair(other.uri)).rejects.toMatchObject({ code: "disposed" });
+        await expect(owner.reject(proposal.id)).rejects.toMatchObject({ code: "disposed" });
+        await expect(owner.approve(proposal.id, { networks: [EVM1] })).rejects.toMatchObject({
+          code: "disposed",
+        });
+        const calls = a.storage.calls.length;
+        const { sent } = socket;
+        const next = await createWalletConnect(b.settings);
+        expect(next.getState().proposals).toStrictEqual({});
+        expect(b.storage.calls.length).toBeGreaterThan(0);
+        expect(b.storage.entries.get("wc@2:core:0.3//pairing")).toBeUndefined();
+        socket.deliver();
+        change(false);
+        await vi.advanceTimersByTimeAsync(10);
+        change(true);
+        await vi.advanceTimersByTimeAsync(36_000);
+        expect(walletConnectRelay.wallets).toHaveLength(1);
+        expect(socket.sent).toBe(sent);
+        expect(prepare).not.toHaveBeenCalled();
+        await expect(answerCountFor(first, live.topic, 67001)).resolves.toBe(1);
+        walletConnectRelay.delayFrames = false;
+        const pairB = next.pair(other.uri);
+        await vi.advanceTimersByTimeAsync(1000);
+        await pairB;
+        const reject = next.reject(soleProposal(next).id);
+        await Promise.all([
+          reject,
+          expect(approvalB).rejects.toMatchObject({ code: USER_REJECTED }),
+          vi.advanceTimersByTimeAsync(1000),
+        ]);
+        expect(walletConnectRelay.wallets.at(-1)?.subscribed(topic)).toBe(false);
+        walletConnectRelay.wallets.at(-1)?.close();
+        await vi.advanceTimersByTimeAsync(1);
+        const closeB = next.dispose();
+        await vi.advanceTimersByTimeAsync(36_000);
+        await closeB;
+        expect(walletConnectRelay.wallets).toHaveLength(2);
+        expect(a.storage.calls).toHaveLength(calls);
+        walletConnectRelay.delayOpen = true;
+        const opening = await createWalletConnect(a.settings);
+        await vi.advanceTimersByTimeAsync(10);
+        const delayed = walletConnectRelay.wallets.at(-1);
+        expect(delayed?.readyState).toBe(0);
+        const draining = opening.dispose();
+        await vi.advanceTimersByTimeAsync(10);
+        await expect(createWalletConnect(b.settings)).rejects.toMatchObject({ code: "busy" });
+        delayed?.open();
+        await vi.advanceTimersByTimeAsync(1000);
+        await draining;
+        expect(delayed?.readyState).toBe(3);
+        walletConnectRelay.delayOpen = false;
+        const restored = await createWalletConnect(a.settings);
+        await vi.advanceTimersByTimeAsync(1000);
+        await expect(a.storage.getItem("wc@2:core:0.3//pairing")).resolves.toHaveLength(1);
+        const active = walletConnectRelay.wallets.filter((s) => s.readyState === 1);
+        expect(active).toHaveLength(1);
+        expect(active[0]?.subscribed(topic)).toBe(true);
+        expect(restored.getState().proposals).toStrictEqual({});
+        await expect(answerCountFor(first, live.topic, 67001)).resolves.toBe(1);
+        expect(prepare).not.toHaveBeenCalled();
+        change(false);
+        await vi.advanceTimersByTimeAsync(10);
+        const pendingOnline = barrier();
+        online = pendingOnline.wait;
+        change(true);
+        await vi.advanceTimersByTimeAsync(1);
+        const closeA = restored.dispose();
+        await vi.advanceTimersByTimeAsync(10);
+        await expect(createWalletConnect(b.settings)).rejects.toMatchObject({ code: "busy" });
+        pendingOnline.release();
+        await vi.advanceTimersByTimeAsync(36_000);
+        await closeA;
+        expect(walletConnectRelay.wallets).toHaveLength(4);
+        // Even the initial network probe can finish after the relay has been detached.
+        const probe = barrier();
+        online = probe.wait;
+        const empty = await createWalletConnect({
+          ...b.settings,
+          storage: memoryWalletConnectStorage(),
+        });
+        await empty.dispose();
+        probe.release();
+        await vi.advanceTimersByTimeAsync(1);
+        change(false);
+        change(true);
+        await vi.advanceTimersByTimeAsync(36_000);
+        expect(walletConnectRelay.wallets).toHaveLength(4);
+
+        // A closed readyState without a provider disconnect must not grant the next lease.
+        online = undefined;
+        const final = await createWalletConnect(a.settings);
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(walletConnectRelay.wallets.at(-1)?.readyState).toBe(1);
+        walletConnectRelay.failClose = true;
+        const failed = final.dispose();
+        expect(final.dispose()).toBe(failed);
+        await Promise.all([
+          expect(failed).rejects.toMatchObject({ code: "unavailable" }),
+          vi.advanceTimersByTimeAsync(36_000),
+        ]);
+        const bCalls = b.storage.calls.length;
+        await expect(createWalletConnect(b.settings)).rejects.toMatchObject({
+          code: "unavailable",
+        });
+        expect(b.storage.calls).toHaveLength(bCalls);
+      } finally {
+        vi.useRealTimers();
+        vi.unstubAllGlobals();
+        prepare.mockRestore();
+      }
+    },
+  );
+}
+
+const actions = ["open", "pair", "dispose", "finish"] as const;
+type Action = (typeof actions)[number];
+
+function* shortTraces(prefix: Action[] = []): Generator<Action[]> {
+  yield prefix;
+  if (prefix.length < 4) {
+    for (const action of actions) {
+      yield* shortTraces([...prefix, action]);
+    }
+  }
+}
+
+it(
+  "fences every retired store through four actions and longer generated traces",
+  { timeout: 30_000 },
+  async () => {
+    walletConnectRelay.reset();
+    const { createWalletConnect, WalletConnectError } =
+      await import("../src/walletconnect/index.ts");
+    const r = await host();
+    const peer = await dapp();
+    const { uri } = await peer.core.pairing.create();
+    await r.wallet.vault.lock();
+    await until(() => !r.engine.connections.getState().ready);
+    vi.useFakeTimers();
+    walletConnectRelay.delayOpen = true;
+    try {
+      const trace = async (steps: Action[]) => {
+        let current: WalletConnect | undefined;
+        let storage = memoryWalletConnectStorage();
+        let disposal: Promise<void> | undefined;
+        let pairing: Promise<unknown> | undefined;
+        const retired: Array<() => void> = [];
+        const finish = async () => {
+          const socket = walletConnectRelay.wallets.at(-1);
+          if (socket?.readyState === 0) {
+            socket.open();
+          }
+          await vi.advanceTimersByTimeAsync(10);
+          const error = await pairing;
+          if (error !== undefined) {
+            assert.ok(disposal);
+            assert.ok(error instanceof WalletConnectError && error.code === "disposed");
+          }
+          if (disposal) {
+            await disposal;
+            const { calls } = storage;
+            const count = calls.length;
+            retired.push(() => assert.equal(calls.length, count));
+            current = undefined;
+            pairing = undefined;
+            disposal = undefined;
+          }
+        };
+        const step = async (action: Action) => {
+          if (action === "open") {
+            const candidate = memoryWalletConnectStorage();
+            const opening = createWalletConnect({ ...r.settings, storage: candidate });
+            if (current) {
+              await assert.rejects(opening, { code: "busy" });
+              assert.equal(candidate.calls.length, 0);
+            } else {
+              current = await opening;
+              storage = candidate;
+            }
+          } else if (action === "dispose" && current) {
+            disposal ??= current.dispose();
+            assert.equal(current.dispose(), disposal);
+            // Only a withheld socket keeps the drain observably pending across steps.
+            if (walletConnectRelay.wallets.at(-1)?.readyState !== 0) {
+              await finish();
+            }
+          } else if (action === "pair" && current) {
+            if (disposal) {
+              await assert.rejects(current.pair(uri), { code: "disposed" });
+            } else if (!pairing) {
+              pairing = current.pair(uri).catch((error: unknown) => error);
+              await vi.advanceTimersByTimeAsync(1);
+            }
+          } else if (action === "finish") {
+            await finish();
+          }
+        };
+        for (const action of steps) {
+          // oxlint-disable-next-line eslint/no-await-in-loop -- order is the input under test
+          await step(action);
+        }
+        await step("dispose");
+        await finish();
+        for (const check of retired) {
+          check();
+        }
+        expect(walletConnectRelay.wallets.every((s) => s.readyState === 3)).toBe(true);
+      };
+      for (const steps of shortTraces()) {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- one owner at a time in the same runtime
+        await trace(steps);
+      }
+      await fc.assert(
+        fc.asyncProperty(
+          fc.array(fc.constantFrom(...actions), { minLength: 5, maxLength: 20 }),
+          trace,
+        ),
+        { seed: 672, numRuns: 50 },
+      );
+    } finally {
+      vi.useRealTimers();
+      walletConnectRelay.delayOpen = false;
+    }
+  },
+);
+
+function terminalFailures() {
+  const unavailable = { name: "WalletConnectError", code: "unavailable" };
+  const denied = (): never => {
+    throw new Error("private-marker");
+  };
+  async function failsClosed(
+    fail: (create: typeof AcquireClient, r: Awaited<ReturnType<typeof host>>) => Promise<void>,
+  ) {
+    // Each failure permanently poisons its runtime. Never reset between owners.
+    vi.resetModules();
+    walletConnectRelay.reset();
+    const { createWalletConnect } = await import("../src/walletconnect/index.ts");
+    const r = await host();
+    vi.useFakeTimers();
+    try {
+      await fail(createWalletConnect, r);
+      await vi.advanceTimersByTimeAsync(36_000);
+      const storage = memoryWalletConnectStorage();
+      await expect(createWalletConnect({ ...r.settings, storage })).rejects.toMatchObject(
+        unavailable,
+      );
+      expect(storage.calls).toHaveLength(0);
+      expect(r.warns.join(" ")).not.toContain("private-marker");
+    } finally {
+      vi.useRealTimers();
+      vi.resetModules();
+    }
+  }
+
+  it("preserves unreadable history even when restore catches the error", async () => {
+    await failsClosed(async (create, r) => {
+      const key = "wc@2:core:0.3//history";
+      const foreign = memoryWalletConnectStorage();
+      await foreign.setItem(key, []);
+      const bytes = foreign.entries.get(key);
+      assert.ok(bytes);
+      r.storage.entries.set(key, bytes);
+      await expect(create(r.settings)).rejects.toMatchObject(unavailable);
+      expect(r.storage.entries.size).toBe(1);
+      expect(r.storage.entries.get(key)).toBe(bytes);
+    });
+  });
+
+  it("preserves a malformed link-mode store and stops the partially started heartbeat", async () => {
+    await failsClosed(async (create, r) => {
+      const key = "WALLETCONNECT_LINK_MODE_APPS";
+      await r.storage.setItem(key, [null]);
+      await expect(create(r.settings)).rejects.toMatchObject(unavailable);
+      await expect(r.storage.getItem(key)).resolves.toStrictEqual([null]);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+  });
+
+  it("revokes delayed initialization on timeout without admitting a replacement", async () => {
+    await failsClosed(async (create, r) => {
+      const hold = barrier();
+      const getItem = vi.fn(async () => hold.wait);
+      const starting = create({ ...r.settings, storage: { ...r.storage, getItem } });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(getItem).toHaveBeenCalledTimes(1);
+      await expect(create(r.settings)).rejects.toMatchObject({ code: "busy" });
+      await vi.advanceTimersByTimeAsync(30_001);
+      hold.release();
+      await expect(starting).rejects.toMatchObject(unavailable);
+      expect(r.storage.entries.size).toBe(0);
+    });
+  });
+
+  it("detaches a partially subscribed controller on startup failure", async () => {
+    await failsClosed(async (create, r) => {
+      const off = vi.fn();
+      const subscribe = vi.spyOn(r.engine.connections.store, "subscribe").mockReturnValue(off);
+      const starting = create({ ...r.settings, wallet: { ...r.wallet, subscribe: denied } });
+      await expect(starting).rejects.toMatchObject(unavailable);
+      expect(off).toHaveBeenCalledTimes(1);
+      subscribe.mockRestore();
+    });
+  });
+
+  async function pairingUri() {
+    const peer = await dapp();
+    const connecting = peer.core.pairing.create();
+    await vi.advanceTimersByTimeAsync(100);
+    const { uri } = await connecting;
+    return uri;
+  }
+
+  it("refuses handoff after denied persistence", async () => {
+    await failsClosed(async (create, r) => {
+      const uri = await pairingUri();
+      const setItem = vi.fn(r.storage.setItem);
+      const owner = await create({ ...r.settings, storage: { ...r.storage, setItem } });
+      setItem.mockRejectedValueOnce(new Error("private-marker"));
+      await expect(owner.pair(uri)).rejects.toMatchObject(unavailable);
+      await expect(owner.dispose()).rejects.toMatchObject(unavailable);
+    });
+  });
+
+  it("closes a late socket after the SDK connect deadline without releasing ownership", async () => {
+    await failsClosed(async (create, r) => {
+      const uri = await pairingUri();
+      const owner = await create(r.settings);
+      walletConnectRelay.delayOpen = true;
+      const pairing = owner.pair(uri).catch((error: unknown) => error);
+      await vi.advanceTimersByTimeAsync(16_100);
+      expect(walletConnectRelay.wallets).toHaveLength(1);
+      await Promise.all([
+        expect(owner.dispose()).rejects.toMatchObject(unavailable),
+        vi.advanceTimersByTimeAsync(36_000),
+      ]);
+      const [socket] = walletConnectRelay.wallets;
+      socket?.open();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(socket?.readyState).toBe(3);
+      await expect(pairing).resolves.toMatchObject({ code: "disposed" });
+    });
+  });
+
+  it("closes a socket even when an admitted store write never returns in time", async () => {
+    await failsClosed(async (create, r) => {
+      const uri = await pairingUri();
+      const hold = barrier();
+      const setItem = vi.fn(async (key: string, value: unknown) => {
+        if (key.endsWith("//subscription")) {
+          await hold.wait;
+        }
+        await r.storage.setItem(key, value);
+      });
+      const owner = await create({ ...r.settings, storage: { ...r.storage, setItem } });
+      const pairing = owner.pair(uri);
+      await vi.advanceTimersByTimeAsync(100);
+      await pairing;
+      expect(walletConnectRelay.wallets.at(-1)?.readyState).toBe(1);
+      await Promise.all([
+        expect(owner.dispose()).rejects.toMatchObject(unavailable),
+        vi.advanceTimersByTimeAsync(31_000),
+      ]);
+      expect(walletConnectRelay.wallets.at(-1)?.readyState).toBe(3);
+      hold.release();
+    });
+  });
+}
 
 describe("walletconnect pairing", () => {
   it("refuses malformed, v1 and expired pairing URIs", { timeout: 60_000 }, async () => {
@@ -1068,7 +1631,8 @@ describe("walletconnect session expiry, restart and deletion", () => {
       // Hold the relay-side session alive while the controller session is revoked — a host that
       // rolled its engine store back would look exactly like this.
       const realDisconnect = r.kit.disconnectSession.bind(r.kit);
-      r.kit.disconnectSession = async () => new Promise<never>(() => undefined);
+      const disconnect = barrier();
+      r.kit.disconnectSession = async () => disconnect.wait;
       await r.engine.connections.revoke(walletConnectKey(live.topic));
       expect(sessionOf(r, live.topic)).toBeUndefined();
       const id = 424_244;
@@ -1076,7 +1640,10 @@ describe("walletconnect session expiry, restart and deletion", () => {
       const response = await responseFor(client, live.topic, id);
       expect(response.error).toMatchObject({ code: 4100 });
       r.kit.disconnectSession = realDisconnect;
-      await r.wc.dispose();
+      const closing = r.wc.dispose();
+      await expect((await loadClient())(r.settings)).rejects.toMatchObject({ code: "busy" });
+      disconnect.release();
+      await closing;
     },
   );
 
@@ -1530,6 +2097,25 @@ type Cacao = {
 
 describe("walletconnect one-click auth", () => {
   it(
+    "invalidates unsigned auth before disposal returns without replying",
+    { timeout: 30_000 },
+    async () => {
+      walletConnectRelay.reset();
+      const r = await rig();
+      const client = await dapp();
+      const { uri } = await authed(client, { ...AUTH_PARAMS, methods: ["personal_sign"] });
+      await r.wc.pair(uri);
+      const request = await openRequest(r);
+      const [socket] = walletConnectRelay.wallets;
+      const before = socket?.sent;
+      await r.wc.dispose();
+      expect(r.engine.requests.getState().requests[request.id]?.stage).toBe("invalidated");
+      expect(socket?.sent).toBe(before);
+      expect(r.engine.connections.getState().sessions).toStrictEqual({});
+    },
+  );
+
+  it(
     "signs the SIWE for the peer, verifies independently and serves the session",
     { timeout: 120_000 },
     async () => {
@@ -1834,4 +2420,12 @@ describe("walletconnect one-click auth", () => {
       await r.wc.dispose();
     },
   );
+});
+
+// The final handoff intentionally poisons the shared runtime. Only cold starts follow it.
+describe("walletconnect ownership", () => {
+  ownershipCases();
+});
+describe("walletconnect terminal failures", () => {
+  terminalFailures();
 });

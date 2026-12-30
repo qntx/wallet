@@ -9,6 +9,12 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ## [Unreleased]
 
+### Fixed
+
+- `@qntx/wallet-engine/walletconnect`: await `dispose()` to switch wallets without sharing relay
+  callbacks or pairing keys. Reopening the same sealed store recovers its pairings. Overlapping
+  starts reject with `busy`; a failed handoff requires a runtime restart. (#672)
+
 ## [0.19.0] - 2026-12-30
 
 Electron hosts can isolate secret display, check a written backup, enforce a main-process command

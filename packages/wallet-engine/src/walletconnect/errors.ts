@@ -1,6 +1,9 @@
 import { ProviderError } from "../connect/errors.ts";
 
 export type WalletConnectErrorCode =
+  | "busy"
+  | "disposed"
+  | "unavailable"
   | "invalid-uri"
   | "expired-uri"
   | "duplicate-pairing"
@@ -11,7 +14,7 @@ export type WalletConnectErrorCode =
   | "invalid-grant"
   | "unacknowledged";
 
-/** A `createWalletConnect` misuse or a refused pairing/proposal/grant; `code` says which. */
+/** Lifecycle or protocol refusal. Wait for disposal on `busy`; restart on `unavailable`. */
 export class WalletConnectError extends Error {
   readonly code: WalletConnectErrorCode;
   constructor(code: WalletConnectErrorCode, message: string) {
@@ -20,6 +23,9 @@ export class WalletConnectError extends Error {
     this.code = code;
   }
 }
+
+export const unavailable = (): WalletConnectError =>
+  new WalletConnectError("unavailable", "WalletConnect unavailable; restart the runtime");
 
 /**
  * The JSON-RPC error a `session_request` answer carries: a user rejection is the protocol's `5000

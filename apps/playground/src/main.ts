@@ -303,9 +303,7 @@ const wcStorage: WalletConnectStorage = {
 };
 /* oxlint-enable typescript/require-await */
 
-const wcD = deferred<WalletConnect>();
-const wcP = wcD.promise;
-let wcStarted = false;
+let wcP: Promise<WalletConnect> | undefined;
 const startWc = async (projectId: string): Promise<WalletConnect> => {
   const { createWalletConnect } = await import("@qntx/wallet-engine/walletconnect");
   const wc = await createWalletConnect({
@@ -322,9 +320,7 @@ const startWc = async (projectId: string): Promise<WalletConnect> => {
     now: () => Date.now(),
     logger: { warn: (m: string, e?: unknown) => void [m, e] },
   });
-  wcStarted = true;
   wc.store.subscribe(() => renderWcProposals(wc));
-  wcD.resolve(wc);
   return wc;
 };
 
@@ -450,7 +446,8 @@ button("wcPair").addEventListener("click", () => {
       if (projectId.length === 0) {
         throw new Error("a reown project id is required");
       }
-      const wc = wcStarted ? await wcP : await startWc(projectId);
+      wcP ??= startWc(projectId);
+      const wc = await wcP;
       await wc.pair(parsed.uri);
       say("paired — waiting for the proposal");
     } catch (error) {

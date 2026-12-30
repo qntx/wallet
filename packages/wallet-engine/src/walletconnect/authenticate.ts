@@ -37,6 +37,7 @@ export type AuthKit = {
 
 export type AuthDeps = {
   readonly kit: AuthKit;
+  readonly active: () => boolean;
   readonly engine: WalletConnectEngine;
   readonly now: () => number;
   readonly warn: (message: string, error: unknown) => void;
@@ -56,6 +57,9 @@ export const handleAuthenticate = async (
 ): Promise<void> => {
   const { kit, engine } = deps;
   const reject = async (message: string): Promise<void> => {
+    if (!deps.active()) {
+      return;
+    }
     try {
       await kit.rejectSessionAuthenticate({
         id: event.id,
@@ -120,6 +124,9 @@ export const handleAuthenticate = async (
     return reject("the recap resource is malformed");
   }
   const preview = await engine.connections.previewAccounts(network);
+  if (!deps.active()) {
+    return;
+  }
   const address = preview?.addresses[0];
   if (preview === undefined || address === undefined) {
     return reject("no account is available for the network");
@@ -153,7 +160,14 @@ export const handleAuthenticate = async (
         message: utf8ToBytes(kit.formatAuthMessage({ request: populated, iss })),
       },
     });
+    if (!deps.active()) {
+      engine.connections.invalidateOrigin(origin.origin);
+      return;
+    }
     const outcome = await engine.requests.outcome(pending.id);
+    if (!deps.active()) {
+      return;
+    }
     if (!("signature" in outcome) || !(outcome.signature instanceof Uint8Array)) {
       throw internalError("the sign request has no signature");
     }
@@ -185,6 +199,9 @@ export const handleAuthenticate = async (
           },
         },
         async (bound) => {
+          if (!deps.active()) {
+            throw internalError("client disposed");
+          }
           const [caip10] = bound[network]?.accounts ?? [];
           const boundAddress = caip10?.slice(caip10.lastIndexOf(":") + 1);
           if (boundAddress?.toLowerCase() !== address.toLowerCase()) {
@@ -194,7 +211,7 @@ export const handleAuthenticate = async (
             id: event.id,
             auths: [auth],
           });
-          if (session === undefined) {
+          if (!deps.active() || session === undefined) {
             throw internalError("the authenticated session did not settle");
           }
           return {

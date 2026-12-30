@@ -36,7 +36,7 @@ export class SessionRequestQueue {
   private readonly expired = new Set<number>();
   private readonly seen = new Set<number>();
   private readonly seenOrder: number[] = [];
-  private ready = false;
+  private state: "locked" | "ready" | "disposed" = "locked";
   private readonly handler: SessionRequestQueueHandler;
 
   constructor(handler: SessionRequestQueueHandler) {
@@ -45,7 +45,10 @@ export class SessionRequestQueue {
 
   /** The vault opened or locked: queued items drain only while ready. */
   setReady(ready: boolean): void {
-    this.ready = ready;
+    if (this.state === "disposed") {
+      return;
+    }
+    this.state = ready ? "ready" : "locked";
     if (ready) {
       for (const topic of this.pending.keys()) {
         void this.drain(topic);
@@ -58,7 +61,7 @@ export class SessionRequestQueue {
   }
 
   enqueue(item: SessionRequestItem): void {
-    if (this.seen.has(item.id)) {
+    if (this.state === "disposed" || this.seen.has(item.id)) {
       return;
     }
     this.seen.add(item.id);
@@ -72,17 +75,20 @@ export class SessionRequestQueue {
     const queue = this.pending.get(item.topic) ?? [];
     queue.push(item);
     this.pending.set(item.topic, queue);
-    if (this.ready) {
+    if (this.state === "ready") {
       void this.drain(item.topic);
     }
   }
 
   /** Back at the head of its queue — a dispatch that failed while the vault was locked. */
   requeue(item: SessionRequestItem): void {
+    if (this.state === "disposed") {
+      return;
+    }
     const queue = this.pending.get(item.topic) ?? [];
     queue.unshift(item);
     this.pending.set(item.topic, queue);
-    if (this.ready) {
+    if (this.state === "ready") {
       void this.drain(item.topic);
     }
   }
@@ -94,7 +100,7 @@ export class SessionRequestQueue {
 
   /** The client is gone: nothing else runs and every in-flight request's pipeline work is voided. */
   dispose(): void {
-    this.ready = false;
+    this.state = "disposed";
     this.pending.clear();
     for (const topic of this.running.keys()) {
       this.handler.invalidate(topic);
@@ -135,7 +141,7 @@ export class SessionRequestQueue {
       return;
     }
     for (;;) {
-      if (!this.ready) {
+      if (this.state !== "ready") {
         return;
       }
       const queue = this.pending.get(topic);
