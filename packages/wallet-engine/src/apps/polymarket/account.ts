@@ -146,11 +146,23 @@ export type PolymarketTrade = {
   }>;
 };
 
-export type PolymarketBalance = {
-  /** Collateral balance as a raw 6-decimal integer string. */
+/** Conditional-token refreshes report balances and permissions, not spendable pUSD. */
+export type PolymarketTokenBalance = {
+  /** Total balance as a raw 6-decimal integer string. */
   readonly balance: string;
   /** Spender → allowance, raw 6-decimal integer strings. */
   readonly allowances: Readonly<Record<string, string>>;
+};
+
+/** Deposit-wallet collateral, not a fee-inclusive order budget or permission to spend. */
+export type PolymarketBalance = PolymarketTokenBalance & {
+  /** Micro-pUSD after reserving the unfilled principal of every LIVE BUY, rounded up per order. */
+  readonly available: string;
+};
+
+type RefreshParams = {
+  readonly assetType: "COLLATERAL" | "CONDITIONAL";
+  readonly tokenId?: string;
 };
 
 export type PolymarketPositionsParams = {
@@ -217,13 +229,21 @@ export type PolymarketAccountReads = {
     group: AppGroup,
     params?: PolymarketTradesParams,
   ) => Promise<PolymarketPage<PolymarketTrade>>;
-  /** Collateral balance + allowances at `signature_type: 3` (the deposit wallet). */
+  /**
+   * The verified deposit wallet's `/balance-allowance` total must match canonical Polygon pUSD
+   * before and after two identical, complete `/data/wallet-open-orders` scans within five seconds.
+   * Requires independent wallet-wide settlement coverage; missing or changing evidence rejects with
+   * `unavailable`. No automatic retry. Re-read immediately before spending: this is not atomic.
+   */
   readonly balance: (group: AppGroup) => Promise<PolymarketBalance>;
-  /** Forces the CLOB to re-read on-chain balance/allowance, then returns them. */
-  readonly refreshAllowance: (
-    group: AppGroup,
-    params: { readonly assetType: "COLLATERAL" | "CONDITIONAL"; readonly tokenId?: string },
-  ) => Promise<PolymarketBalance>;
+  /** Force the CLOB refresh, then repeat the balance checks for collateral only. */
+  readonly refreshAllowance: {
+    (
+      group: AppGroup,
+      params: RefreshParams & { readonly assetType: "COLLATERAL" },
+    ): Promise<PolymarketBalance>;
+    (group: AppGroup, params: RefreshParams): Promise<PolymarketTokenBalance>;
+  };
   /** `false` also when the address has no ban record (the documented 404). */
   readonly closedOnly: (group: AppGroup) => Promise<boolean>;
   /** `DELETE /auth/api-key` — revokes the group's API key on the CLOB (L2-signed). */
@@ -395,6 +415,7 @@ export function createPolymarketAccount(options: {
   readonly http: PolymarketHttp;
   readonly l2: PolymarketL2;
   readonly wallets: PolymarketWallets;
+  readonly collateral: (group: AppGroup, refresh: boolean) => Promise<PolymarketBalance>;
   /** The group's `evm.bip44` signer address — the apps account seam on Polygon. */
   readonly signerOf: (group: AppGroup) => Promise<`0x${string}`>;
 }): PolymarketAccountReads {
@@ -418,6 +439,37 @@ export function createPolymarketAccount(options: {
     }
     return account;
   };
+
+  function refreshAllowance(
+    group: AppGroup,
+    params: RefreshParams & { readonly assetType: "COLLATERAL" },
+  ): Promise<PolymarketBalance>;
+  function refreshAllowance(
+    group: AppGroup,
+    params: RefreshParams,
+  ): Promise<PolymarketTokenBalance>;
+  async function refreshAllowance(
+    group: AppGroup,
+    params: RefreshParams,
+  ): Promise<PolymarketTokenBalance> {
+    if (params.assetType === "COLLATERAL") {
+      return options.collateral(group, true);
+    }
+    const answer = await options.l2.request(
+      group,
+      {
+        method: "GET",
+        path: "/balance-allowance/update",
+        query: {
+          asset_type: "CONDITIONAL",
+          signature_type: 3,
+          ...(params.tokenId === undefined ? {} : { token_id: params.tokenId }),
+        },
+      },
+      clobBalanceAllowance,
+    );
+    return { balance: answer.balance, allowances: answer.allowances };
+  }
 
   return {
     locate,
@@ -585,35 +637,8 @@ export function createPolymarketAccount(options: {
       };
     },
 
-    balance: async (group) => {
-      const answer = await options.l2.request(
-        group,
-        {
-          method: "GET",
-          path: "/balance-allowance",
-          query: { asset_type: "COLLATERAL", signature_type: 3 },
-        },
-        clobBalanceAllowance,
-      );
-      return { balance: answer.balance, allowances: answer.allowances };
-    },
-
-    refreshAllowance: async (group, params) => {
-      const answer = await options.l2.request(
-        group,
-        {
-          method: "GET",
-          path: "/balance-allowance/update",
-          query: {
-            asset_type: params.assetType,
-            signature_type: 3,
-            ...(params.tokenId === undefined ? {} : { token_id: params.tokenId }),
-          },
-        },
-        clobBalanceAllowance,
-      );
-      return { balance: answer.balance, allowances: answer.allowances };
-    },
+    balance: async (group) => options.collateral(group, false),
+    refreshAllowance,
 
     closedOnly: async (group) => {
       const answer = await options.l2

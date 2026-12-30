@@ -114,6 +114,13 @@ const unlocked = async <T>(run: () => Promise<T>): Promise<T> => {
   }
 };
 
+/** Even an unreadable pending record bars a spending estimate. A read must not clear it. */
+export const requireNoRelay = async (storage: AppStorage, group: AppGroup): Promise<void> => {
+  if ((await unlocked(async () => storage.get(group, NAME))) !== undefined) {
+    throw new PolymarketError("unavailable", "reconcile the pending relayer batch first");
+  }
+};
+
 export function createPolymarketRelay(options: {
   readonly chain: PolymarketChain;
   readonly relayer: PolymarketRelayer;

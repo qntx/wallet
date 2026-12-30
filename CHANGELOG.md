@@ -9,6 +9,13 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ## [Unreleased]
 
+### Changed
+
+- `@qntx/wallet-engine/apps/polymarket`: `account.balance` and collateral `refreshAllowance`
+  now return `available` in micro-pUSD after open BUY reservations, alongside total `balance`
+  and spender `allowances`. Without independent wallet-wide `settlement` evidence these reads
+  reject with `unavailable`. Conditional-token refreshes are unchanged. (#656)
+
 ## [0.19.0] - 2026-12-30
 
 Electron hosts can isolate secret display, check a written backup, enforce a main-process command

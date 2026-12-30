@@ -35,6 +35,8 @@ export type PolymarketL2Method = "GET" | "POST" | "DELETE";
 
 export type PolymarketL2Request = {
   readonly method: PolymarketL2Method;
+  /** A collateral observation must still belong to this session at dispatch. */
+  readonly observe?: (credentials: PolymarketCredentials) => void;
   /** The CLOB path — never carries a query string (queries ride unsigned on the URL). */
   readonly path: string;
   readonly query?: Readonly<Record<string, string | number | boolean>>;
@@ -51,6 +53,8 @@ export type PolymarketL2Headers = {
 };
 
 export type PolymarketL2 = {
+  readonly authorize: (group: AppGroup) => Promise<PolymarketCredentials>;
+  readonly checkClock: (windowMs: number) => Promise<void>;
   readonly request: <S extends z.ZodMiniType>(
     group: AppGroup,
     request: PolymarketL2Request,
@@ -139,40 +143,46 @@ export function createPolymarketL2(options: {
   /** The group's current `evm.bip44` signer — must equal the stored `owner`. */
   readonly signerOf: (group: AppGroup) => Promise<`0x${string}`>;
   readonly now: () => number;
+  readonly write?: <T>(run: () => Promise<T>) => Promise<T>;
 }): PolymarketL2 {
   /** Last `now()` a skew check passed — one `/time` per session plus a refresh every 10 min. */
   let checkedAt: number | undefined;
 
-  const assertClock = async (): Promise<void> => {
-    if (checkedAt !== undefined && options.now() - checkedAt <= SKEW_REFRESH_MS) {
-      return;
-    }
+  const checkClock = async (windowMs: number): Promise<void> => {
     const { skewMs } = await options.http.time();
-    checkedAt = options.now();
-    if (Math.abs(skewMs) > MAX_SKEW_MS) {
+    if (Math.abs(skewMs) > windowMs) {
       throw new PolymarketError(
         "clock-skew",
         `the device clock is ${Math.round(skewMs)} ms off the CLOB's`,
       );
     }
+    checkedAt = options.now();
+  };
+
+  const authorize = async (group: AppGroup): Promise<PolymarketCredentials> => {
+    const credentials = await options.credentials.get(group);
+    if (credentials === undefined) {
+      throw new PolymarketError("not-enabled", "the group has no Polymarket credentials");
+    }
+    const signer = await options.signerOf(group);
+    if (signer.toLowerCase() !== credentials.owner.toLowerCase()) {
+      throw new PolymarketError(
+        "not-enabled",
+        "the group's signer no longer matches its credentials",
+      );
+    }
+    return credentials;
   };
 
   return {
+    authorize,
+    checkClock,
     request: async (group, input, schema) => {
-      /* Fail cheap, in order: missing credentials or an owner that no longer matches the group's
-         signer refuse before any request leaves the process — never another account's headers. */
-      const credentials = await options.credentials.get(group);
-      if (credentials === undefined) {
-        throw new PolymarketError("not-enabled", "the group has no Polymarket credentials");
+      const credentials = await authorize(group);
+      if (checkedAt === undefined || options.now() - checkedAt > SKEW_REFRESH_MS) {
+        await checkClock(MAX_SKEW_MS);
       }
-      const signer = await options.signerOf(group);
-      if (signer.toLowerCase() !== credentials.owner.toLowerCase()) {
-        throw new PolymarketError(
-          "not-enabled",
-          "the group's signer no longer matches its credentials",
-        );
-      }
-      await assertClock();
+      input.observe?.(credentials);
       const timestamp = Math.floor(options.now() / 1000);
       const headers = l2Headers(credentials, {
         method: input.method,
@@ -181,20 +191,25 @@ export function createPolymarketL2(options: {
         timestamp,
       });
       try {
-        return await options.http.request(
-          {
-            host: CLOB_HOST,
-            method: input.method,
-            path: input.path,
-            ...(input.query === undefined ? {} : { query: input.query }),
-            headers: {
-              ...headers,
-              ...(input.body === undefined ? {} : { "content-type": "application/json" }),
+        const send = async () =>
+          options.http.request(
+            {
+              host: CLOB_HOST,
+              fresh: input.observe !== undefined,
+              method: input.method,
+              path: input.path,
+              ...(input.query === undefined ? {} : { query: input.query }),
+              headers: {
+                ...headers,
+                ...(input.body === undefined ? {} : { "content-type": "application/json" }),
+              },
+              ...(input.body === undefined ? {} : { body: input.body }),
             },
-            ...(input.body === undefined ? {} : { body: input.body }),
-          },
-          schema,
-        );
+            schema,
+          );
+        return await (input.method === "GET" || options.write === undefined
+          ? send()
+          : options.write(send));
       } catch (error) {
         throw scrub(error, credentials);
       }

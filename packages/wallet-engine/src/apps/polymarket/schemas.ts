@@ -415,6 +415,61 @@ export const clobBalanceAllowance = z.looseObject({
     .check(z.refine((map) => Object.keys(map).length <= 128)),
 });
 
+const baseUnits = z
+  .string()
+  .check(z.refine((value) => /^(?:0|[1-9][0-9]{0,77})$/.test(value) && BigInt(value) < 2n ** 256n));
+
+export const collateralBalance = z.strictObject({
+  balance: baseUnits,
+  allowances: z
+    .record(evmAddress, baseUnits)
+    .check(z.refine((map) => Object.keys(map).length <= 128)),
+});
+
+const orderDecimal = z.string().check(z.maxLength(80), z.regex(/^\d+(?:\.\d+)?$/));
+
+/** Unlike the API-key order feed, the wallet feed must identify every signer. */
+const walletOrder = z.strictObject({
+  ...clobOpenOrder.shape,
+  signer: evmAddress,
+  id: conditionId,
+  market: conditionId,
+  asset_id: baseUnits,
+  status: z.literal("LIVE"),
+  side: z.enum(["BUY", "SELL"]),
+  order_type: z.enum(["GTC", "GTD"]),
+  associate_trades: z.optional(
+    z.union([z.array(clobBoundedText).check(z.maxLength(MAX_ITEMS)), z.null()]),
+  ),
+  price: orderDecimal,
+  original_size: orderDecimal,
+  size_matched: orderDecimal,
+});
+
+export const MAX_WALLET_ORDERS = 16_000;
+export const walletOrdersPage = z.strictObject({
+  next_cursor: z.string().check(z.maxLength(4096)),
+  count: z.int(),
+  limit: z.int().check(z.positive()),
+  data: z.array(walletOrder).check(z.maxLength(MAX_WALLET_ORDERS)),
+});
+
+export const polygonBlock = z.object({
+  number: z.string().check(z.regex(/^0x(?:0|[1-9a-f][0-9a-f]{0,63})$/i)),
+  hash: conditionId,
+});
+
+export const settlementWatermark = z.strictObject({
+  network: z.literal("eip155:137"),
+  wallet: evmAddress,
+  signer: evmAddress,
+  blockHash: conditionId,
+  revision: z.int().check(z.nonnegative()),
+  observedAt: z.int().check(z.nonnegative()),
+  signerChangedAt: z.int().check(z.nonnegative()),
+  status: z.literal("settled"),
+});
+
 /** `ClosedOnlyResponse` — a 404 (no record) normalises to `false` in account.ts. */
 export const clobClosedOnly = z.looseObject({ closed_only: z.boolean() });
 
