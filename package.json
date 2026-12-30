@@ -73,6 +73,10 @@
   "overrides": {
     "@noble/curves@2.5.0": "2.5.2",
     "@noble/hashes@2.5.0": "2.5.1",
+    "@walletconnect/core": "2.26.2",
+    "@walletconnect/sign-client": "2.26.2",
+    "@walletconnect/types": "2.26.2",
+    "@walletconnect/utils": "2.26.2",
     "axios": "1.22.0",
     "es-toolkit": "1.53.2",
     "minimatch": "11.0.10",
