@@ -220,10 +220,12 @@ export type { DisplayYield } from "./yields/index.ts";
 export type { StakePosition, StakeValidator } from "./staking/index.ts";
 export type {
   JupiterInstruction,
+  EvmApproval,
   JupiterSwapQuote,
   SwapQuote,
   ZeroExSwapQuote,
 } from "./swaps/index.ts";
+export { ApprovalExecution, EvmApprovalKind } from "./swaps/index.ts";
 export type { AcrossBridgeQuote, AcrossBridgeStatus } from "./swaps/bridge.ts";
 export type { JupiterFeeConfig } from "./swaps/jupiter.ts";
 export type { ZeroExFeeConfig } from "./swaps/zerox.ts";

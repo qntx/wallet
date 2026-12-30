@@ -9,6 +9,12 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ## [Unreleased]
 
+### Changed
+
+- `@qntx/wallet-engine`: 0x and Across quotes now require `approval`, showing whether to approve
+  separately or in one delegated call. Preparation rejects changed steps. Delegated Across
+  approvals now target the source SpokePool instead of AllowanceHolder. (MIGRATION §78, #661)
+
 ## [0.19.0] - 2026-12-30
 
 Electron hosts can isolate secret display, check a written backup, enforce a main-process command

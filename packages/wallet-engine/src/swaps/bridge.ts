@@ -2,9 +2,12 @@ import { ChainError } from "@qntx/wallet-chains";
 import { EVM_NATIVE_ASSET } from "@qntx/wallet-chains/evm";
 
 import type { SimulationOutcome } from "../requests/simulation.ts";
+import type { EvmApproval } from "./index.ts";
 
 export type AcrossBridgeQuote = {
   readonly provider: "across";
+  /** Verified against the origin SpokePool; recomputed before preparing the deposit. */
+  readonly approval: EvmApproval;
   readonly inputToken: string;
   readonly outputToken: string;
   readonly inputAmount: bigint;

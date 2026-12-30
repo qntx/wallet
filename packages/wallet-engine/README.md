@@ -321,6 +321,12 @@ the package root.
   `maxFeeBps`, the relay-fee ceiling in basis points of the input amount.
 - `engine.keys` — imported single private keys held in the vault; passthrough to `wallet.keys`.
 - `engine.swaps` — gateway swap quotes (0x on EVM, Jupiter on Solana), display-only.
+  For 0x and Across, check `quote.approval` before opening a review. `Native` and `Sufficient`
+  need no approval. With `ApprovalExecution.Separate`, prepare just one `evm-approve` for the
+  quoted network, token and spender: `0n` for `ResetThenExact`, otherwise `required`. Wait for
+  confirmation and re-quote after each step. With `Combined`, prepare `evm-swap` or `evm-bridge`
+  directly: the already delegated account runs the approvals and final call together. If the steps
+  change, get a fresh quote and review it. Configure a host RPC to corroborate gateway reads.
 - `engine.lido` — Lido liquid staking on Ethereum mainnet: stETH position and withdrawal
   requests. `position` carries `apr` when Lido's seven-day SMA is available through the gateway
   and fresh (never older than 72 h); unavailable or stale input leaves it absent, never zero.

@@ -19,11 +19,13 @@ import type { RequestCheckCode } from "../requests/checks.ts";
 import type { PreparedBitcoinPsbt } from "../requests/types.ts";
 import { readJson } from "../store/json.ts";
 import type { EngineStore } from "../store/port.ts";
+import type { EvmApproval } from "../swaps/index.ts";
 import { repeat } from "../timer.ts";
 import { createBitcoinRoute } from "./bitcoin.ts";
 import type { BitcoinFeeRate } from "./bitcoin.ts";
 import type { DropEvidence } from "./drop-evidence.ts";
 import { createEvmRoute } from "./evm.ts";
+import type { EvmQuoteTerms } from "./evm.ts";
 import type {
   AccountRef,
   BatchRecord,
@@ -367,6 +369,7 @@ export class TransactionController extends Controller<TransactionControllerState
    * never writes into the new session's state or store, and never touches its timers.
    */
   private generation = 0;
+  private quoteGeneration = 0;
   private readonly batches = new Map<string, BatchRecord>();
   /**
    * The latest row whose bookkeeping write has not reached the store — set by a locked vault or a
@@ -1156,6 +1159,53 @@ export class TransactionController extends Controller<TransactionControllerState
     return this.bitcoinRoute.prepareCpfp(this.routeCtx(), input, parent, requestId);
   }
 
+  /** Invalidates in-flight reads even if the account switches back before the RPC returns. */
+  invalidateQuotes(): void {
+    this.quoteGeneration += 1;
+  }
+
+  private quoteGuard(): (network: string, quote: EvmQuoteTerms) => void {
+    const { quoteGeneration, generation } = this;
+    const { networks } = this.options;
+    const state = networks.getState();
+    return (network, quote) => {
+      if (
+        this.locked ||
+        generation !== this.generation ||
+        quoteGeneration !== this.quoteGeneration
+      ) {
+        throw new ChainError("invalid-request", "account changed — re-quote");
+      }
+      if (
+        state !== networks.getState() ||
+        state.disabled.includes(network) ||
+        (quote.provider === "across" && state.disabled.includes(quote.destinationNetwork))
+      ) {
+        throw new ChainError("unsupported", "the quote route is disabled or changed");
+      }
+    };
+  }
+
+  /** Attach a read-only plan only if the gateway reply and chain reads belong to this session. */
+  async quoteEvm<T extends EvmQuoteTerms>(
+    { network, account }: { readonly network: string; readonly account: AccountRef },
+    terms: Promise<T | undefined>,
+  ): Promise<(T & { readonly approval: EvmApproval }) | undefined> {
+    const guard = this.quoteGuard();
+    const quote = await terms;
+    if (quote === undefined) {
+      return undefined;
+    }
+    guard(network, quote);
+    const { approval } = await this.evmRoute.planQuote(
+      this.routeCtx(),
+      { network, account, guard },
+      quote,
+    );
+    guard(network, quote);
+    return { ...quote, approval };
+  }
+
   /**
    * Internal EVM requests (`evm-delegation`/`evm-batch`/`evm-approve`/`evm-swap`/`evm-lido`):
    * builds, estimates and cross-checks the self-transaction without signing it.
@@ -1182,6 +1232,33 @@ export class TransactionController extends Controller<TransactionControllerState
       throw new Error("transactions require an unlocked vault");
     }
     const ctx = this.routeCtx();
+    if (input.method === "evm-swap" || input.method === "evm-bridge") {
+      const guard = this.quoteGuard();
+      const snapshot =
+        input.method === "evm-swap"
+          ? {
+              ...input,
+              account: { ...input.account },
+              quote: {
+                ...input.quote,
+                transaction: { ...input.quote.transaction },
+                fees: {
+                  ...input.quote.fees,
+                  integrator: input.quote.fees.integrator && { ...input.quote.fees.integrator },
+                },
+                approval: { ...input.quote.approval },
+              },
+            }
+          : {
+              ...input,
+              account: { ...input.account },
+              quote: { ...input.quote, approval: { ...input.quote.approval } },
+            };
+      guard(snapshot.network, snapshot.quote);
+      const prepared = await this.evmRoute.prepareEvmInternal(ctx, { ...snapshot, guard });
+      guard(snapshot.network, snapshot.quote);
+      return prepared;
+    }
     if (input.method === "evm-nft-send") {
       return withNamedRecipient(this.options.networks, input.network, input.to, async (address) =>
         this.evmRoute.prepareEvmInternal(ctx, { ...input, to: address }),

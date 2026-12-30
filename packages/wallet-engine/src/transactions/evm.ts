@@ -41,7 +41,7 @@ import {
   evmRpcHex,
   l1FeeBound,
 } from "../chains/evm.ts";
-import type { EvmUnsignedTransaction, L1FeeRead } from "../chains/evm.ts";
+import type { EvmSimulationCall, EvmUnsignedTransaction, L1FeeRead } from "../chains/evm.ts";
 import { evmNftBalances, evmNftOwner, evmNftStandard } from "../chains/nfts.ts";
 import { PrepareRefusedError, PrivateBroadcastUnavailableError } from "../errors.ts";
 import { UINT256_MAX, evmCustomFeeCap, isCustomFeeInput, validateEvmCustomFee } from "../fees.ts";
@@ -61,16 +61,22 @@ import { mergeRisk } from "../requests/risk.ts";
 import type { RiskFinding } from "../requests/risk.ts";
 import { NonceConflictError } from "../requests/types.ts";
 import { assertBridgeSimulation } from "../swaps/bridge.ts";
+import type { AcrossBridgeQuote } from "../swaps/bridge.ts";
+import type { EvmApproval, ZeroExSwapQuote } from "../swaps/index.ts";
 import {
   ALLOWANCE_HOLDER_CODE_HASH,
+  ApprovalExecution,
+  EvmApprovalKind,
   QUOTE_MAX_AGE_MS,
   SETTLER_FEATURE,
   SETTLER_REGISTRY_ABI,
   ZEROX_REGISTRY,
+  assertEvmInput,
+  quoteCallRequest,
   assertSwapIntent,
   assertSwapSimulation,
 } from "../swaps/index.ts";
-import { assertZeroExFee, zeroExSwapRequest } from "../swaps/zerox.ts";
+import { assertZeroExFee } from "../swaps/zerox.ts";
 import {
   RESUBMIT_BASE_MS,
   RESUBMIT_MAX_MS,
@@ -205,23 +211,38 @@ type Watch = {
 
 const bump = (v: bigint): bigint => (v * 11n + 9n) / 10n;
 
-export type EvmInternalInput = Extract<
-  ChainRequestInput,
-  {
-    readonly method:
-      | "evm-delegation"
-      | "evm-batch"
-      | "evm-approve"
-      | "evm-revoke"
-      | "evm-cctp"
-      | "evm-swap"
-      | "evm-bridge"
-      | "evm-nft-send"
-      | "evm-lido";
-  }
->;
+type EvmInternalInput =
+  | Extract<
+      ChainRequestInput,
+      {
+        readonly method:
+          | "evm-delegation"
+          | "evm-batch"
+          | "evm-approve"
+          | "evm-revoke"
+          | "evm-cctp"
+          | "evm-nft-send"
+          | "evm-lido";
+      }
+    >
+  | (Extract<ChainRequestInput, { method: "evm-swap" | "evm-bridge" }> & QuoteSource);
+
+type SwapTerms = Omit<ZeroExSwapQuote, "approval">;
+type BridgeTerms = Omit<AcrossBridgeQuote, "approval">;
+export type EvmQuoteTerms = SwapTerms | BridgeTerms;
+type QuotePlan = { readonly approval: EvmApproval; readonly call: EvmSimulationCall };
+type QuoteSource = {
+  readonly account: AccountRef;
+  readonly network: string;
+  readonly guard: (network: string, quote: EvmQuoteTerms) => void;
+};
 
 export type EvmRoute = {
+  readonly planQuote: (
+    ctx: RouteContext,
+    source: QuoteSource,
+    quote: EvmQuoteTerms,
+  ) => Promise<QuotePlan>;
   readonly prepare: (ctx: RouteContext, params: PrepareParams) => Promise<PreparedRequest>;
   /** The account's 7702 delegation state; `supported` follows the registry. */
   readonly delegationState: (
@@ -532,30 +553,72 @@ const erc20Allowance = async (
     args: [getAddress(owner), getAddress(spender)],
   });
 
-/** `allowance(owner, spender)` on both endpoints; the lower wins, a disagreement is flagged. */
+type EvmReads = ReturnType<RouteContext["options"]["networks"]["approvalClients"]>;
+
+const verifiedRead = async <T>(read: () => Promise<T>): Promise<T> => {
+  try {
+    return await read();
+  } catch (error) {
+    if (error instanceof ChainError) {
+      throw error;
+    }
+    throw new ChainError("unsupported", "cannot verify the approval on this network");
+  }
+};
+
+const approvalReads = async (ctx: RouteContext, network: string): Promise<EvmReads> => {
+  const reads = ctx.options.networks.approvalClients(network);
+  if (reads.independent.kind === "unavailable") {
+    throw new ChainError("unsupported", "an independent approval read is unavailable");
+  }
+  const chainId = networkChainId(network);
+  const verify = async (client: PublicClient) => {
+    const id = await evmRpcHex(client, "eth_chainId", []);
+    if (BigInt(id) !== BigInt(chainId)) {
+      throw new ChainError("unsupported", "approval RPC is on a different network");
+    }
+  };
+  await verify(reads.primary);
+  if (reads.independent.kind === "available") {
+    await verify(reads.independent.client);
+  }
+  return reads;
+};
+
+const ordinaryReads = ({ options: { networks } }: RouteContext, network: string): EvmReads => ({
+  primary: networks.client(network),
+  independent: networks.independentClient(network),
+});
+
+/** Only callers that can accept a flagged estimate pass a flag sink. */
 const readAllowance = async (
-  ctx: RouteContext,
-  network: string,
+  { primary: client, independent }: EvmReads,
   token: string,
   owner: string,
   spender: string,
-  flags: Array<RequestCheckCode | undefined>,
+  flags?: Array<RequestCheckCode | undefined>,
 ): Promise<bigint> => {
-  const client = ctx.options.networks.client(network);
   const primary = await erc20Allowance(client, token, owner, spender);
-  const independent = ctx.options.networks.independentClient(network);
-  if (independent.kind === "available") {
-    try {
-      const other = await erc20Allowance(independent.client, token, owner, spender);
-      if (primary !== other) {
-        flags.push("reads-unverified");
-      }
-      return primary < other ? primary : other;
-    } catch {
-      flags.push("reads-unverified");
-    }
+  if (independent.kind !== "available") {
+    return primary;
   }
-  return primary;
+  let other: bigint;
+  try {
+    other = await erc20Allowance(independent.client, token, owner, spender);
+  } catch (error) {
+    if (flags === undefined) {
+      throw error;
+    }
+    flags.push("reads-unverified");
+    return primary;
+  }
+  if (primary !== other) {
+    if (flags === undefined) {
+      throw new ChainError("unsupported", "allowance differs between endpoints");
+    }
+    flags.push("reads-unverified");
+  }
+  return primary < other ? primary : other;
 };
 
 type BuildIntent = Parameters<EvmChainAdapter["build"]>[3];
@@ -570,7 +633,7 @@ const sameRead = (a: unknown, b: unknown): boolean => lidoJson(a) === lidoJson(b
 
 /**
  * A Lido read cross-checked on the independent endpoint: a successful disagreeing read refuses, a
- * failed independent read degrades to `reads-unverified` — same rule as the swap path.
+ * failed independent read degrades to `reads-unverified`.
  */
 const lidoRead = async <T>(
   ctx: RouteContext,
@@ -741,7 +804,13 @@ const prepareLidoIntent = async (
       functionName: "requestWithdrawals",
       args: [chunks, owner],
     });
-    const allowance = await readAllowance(ctx, network, LIDO_STETH, from, LIDO_QUEUE, flags);
+    const allowance = await readAllowance(
+      ordinaryReads(ctx, network),
+      LIDO_STETH,
+      from,
+      LIDO_QUEUE,
+      flags,
+    );
     if (allowance >= action.amount) {
       return { kind: "call", to: LIDO_QUEUE, value: 0n, data };
     }
@@ -877,16 +946,7 @@ const cctpForwardHook = (recipient: string, dex: "perps" | "spot"): `0x${string}
 /** The SpokePool `deposit` calldata built from a verified quote — the SDK data suffix is not used. */
 const acrossDepositCall = (
   depositor: string,
-  quote: {
-    readonly inputToken: string;
-    readonly outputToken: string;
-    readonly inputAmount: bigint;
-    readonly outputAmount: bigint;
-    readonly exclusiveRelayer: string;
-    readonly quoteTimestamp: number;
-    readonly fillDeadline: number;
-    readonly exclusivityParameter: number;
-  },
+  quote: BridgeTerms,
   destinationChainId: number,
 ): string =>
   encodeFunctionData({
@@ -908,18 +968,15 @@ const acrossDepositCall = (
     ],
   });
 
-/** `approve(ALLOWANCE_HOLDER, amount)` calldata for a delegated swap batch. */
-const allowanceHolderApprove = (amount: bigint): string =>
+const erc20Approve = (spender: string, amount: bigint): string =>
   encodeFunctionData({
     abi: ERC20_ABI,
     functionName: "approve",
-    args: [getAddress(ALLOWANCE_HOLDER), amount],
+    args: [getAddress(spender), amount],
   });
 
-/** The registry's current (`ownerOf`) and previous (`prev`) Settler for a feature. */
-const registrySettlers = async (
-  client: Parameters<typeof readContract>[0],
-): Promise<{ readonly current: string; readonly previous: string | undefined }> => {
+/** Verify the Settler and return the registry head for the cross-check. */
+const verifySettler = async (client: ViemClient, settler: string): Promise<string> => {
   let current: string;
   try {
     current = await readContract(client, {
@@ -929,20 +986,21 @@ const registrySettlers = async (
       args: [SETTLER_FEATURE],
     });
   } catch {
-    throw new ChainError("invalid-request", "0x Settler is paused");
+    throw new ChainError("unsupported", "0x Settler is paused or unavailable");
   }
-  let previous: string | undefined;
-  try {
-    previous = await readContract(client, {
+  /* `prev` may revert on the first deployment. Only rely on it for a non-current Settler. */
+  if (settler.toLowerCase() !== current.toLowerCase()) {
+    const previous = await readContract(client, {
       address: ZEROX_REGISTRY,
       abi: SETTLER_REGISTRY_ABI,
       functionName: "prev",
       args: [SETTLER_FEATURE],
     });
-  } catch {
-    /* `prev` reverts when the feature has never been redeployed — that is not a pause. */
+    if (settler.toLowerCase() !== previous.toLowerCase()) {
+      throw new ChainError("invalid-request", "the swap settles through an unrecognised Settler");
+    }
   }
-  return { current, previous };
+  return current;
 };
 
 /* approve(spender, amount) — refuses an unlimited amount and the USDT-style nonzero reset. */
@@ -952,14 +1010,25 @@ const prepareApproveIntent = async (
   from: string,
   flags: Array<RequestCheckCode | undefined>,
 ): Promise<BuildIntent> => {
-  if (input.amount === MAX_UINT256) {
+  const { network, token, spender, amount } = input;
+  if (typeof amount !== "bigint" || amount < 0n || amount > MAX_UINT256) {
+    throw new ChainError("invalid-request", "the approval amount must be a uint256");
+  }
+  if (amount === MAX_UINT256) {
     throw new ChainError("invalid-request", "an unlimited approval is refused");
   }
-  const current = await readAllowance(ctx, input.network, input.token, from, input.spender, flags);
-  if (current === input.amount) {
+  const quoted =
+    spender.toLowerCase() === ALLOWANCE_HOLDER.toLowerCase() ||
+    spender.toLowerCase() === ACROSS_SPOKEPOOLS[networkChainId(network)]?.toLowerCase();
+  const current = quoted
+    ? await verifiedRead(async () =>
+        readAllowance(await approvalReads(ctx, network), token, from, spender),
+      )
+    : await readAllowance(ordinaryReads(ctx, network), token, from, spender, flags);
+  if (current === amount) {
     throw new ChainError("invalid-request", "the allowance is already the requested amount");
   }
-  if (current !== 0n && input.amount !== 0n) {
+  if (current !== 0n && amount !== 0n) {
     throw new ChainError(
       "invalid-request",
       "reset the allowance to zero first — the token rejects a nonzero overwrite",
@@ -967,13 +1036,9 @@ const prepareApproveIntent = async (
   }
   return {
     kind: "call",
-    to: input.token,
+    to: token,
     value: 0n,
-    data: encodeFunctionData({
-      abi: ERC20_ABI,
-      functionName: "approve",
-      args: [getAddress(input.spender), input.amount],
-    }),
+    data: erc20Approve(spender, amount),
   };
 };
 
@@ -1090,7 +1155,7 @@ const guardNftCall = (
 };
 
 /* A cross-checked read on both endpoints: a successful disagreeing read refuses, a failed
-   independent read degrades to `reads-unverified` — same rule as the swap path. */
+   independent read degrades to `reads-unverified`. */
 const nftRead = async <T>(
   ctx: RouteContext,
   network: string,
@@ -1306,6 +1371,144 @@ const assertReplacementFloor = (original: EvmUnsignedTransaction, custom: EvmCus
   }
 };
 
+const swapCall = async (
+  ctx: RouteContext,
+  source: QuoteSource,
+  quote: SwapTerms,
+  reads: EvmReads,
+): Promise<EvmSimulationCall> => {
+  const { transaction: tx, allowanceTarget, taker } = quote;
+  if (quote.network !== source.network) {
+    throw new ChainError("invalid-request", "the quote is not for this account and network");
+  }
+  if (
+    tx.to.toLowerCase() !== ALLOWANCE_HOLDER.toLowerCase() ||
+    (allowanceTarget !== undefined &&
+      allowanceTarget.toLowerCase() !== ALLOWANCE_HOLDER.toLowerCase())
+  ) {
+    throw new ChainError("invalid-request", "the quoted target is not AllowanceHolder");
+  }
+  const intent = decodeEvm(quoteCallRequest(source.network, source.account, tx), taker);
+  const settler = assertSwapIntent(quote, intent, taker);
+  assertZeroExFee(quote, intent.settlerFees ?? [], ctx.options.zeroxFee);
+  const verify = async (client: PublicClient) => {
+    const code = await evmRpcHex(client, "eth_getCode", [ALLOWANCE_HOLDER, "latest"]);
+    if (keccak256(checkedHex(code)) !== ALLOWANCE_HOLDER_CODE_HASH) {
+      throw new ChainError("invalid-request", "the AllowanceHolder is not the expected contract");
+    }
+    return verifySettler(client, settler);
+  };
+  const current = await verify(reads.primary);
+  if (
+    reads.independent.kind === "available" &&
+    current !== (await verify(reads.independent.client))
+  ) {
+    throw new ChainError("unsupported", "the 0x registry differs between endpoints");
+  }
+  return { to: ALLOWANCE_HOLDER, value: tx.value, data: tx.data };
+};
+
+const bridgeCall = (source: QuoteSource, quote: BridgeTerms): EvmSimulationCall => {
+  const from = quote.taker;
+  const origin = networkChainId(source.network);
+  const destination = networkChainId(quote.destinationNetwork);
+  const spokePool = ACROSS_SPOKEPOOLS[origin];
+  if (
+    origin === destination ||
+    spokePool === undefined ||
+    ACROSS_SPOKEPOOLS[destination] === undefined
+  ) {
+    throw new ChainError("invalid-request", "the network pair does not support Across bridges");
+  }
+  if (quote.spokePool.toLowerCase() !== spokePool.toLowerCase()) {
+    throw new ChainError("invalid-request", "the quote names a different SpokePool");
+  }
+  /* Across deposits pay a nonnegative relay fee on a same-asset route. */
+  if (quote.outputAmount <= 0n || quote.outputAmount > quote.inputAmount) {
+    throw new ChainError("invalid-request", "the quoted output amount is out of range");
+  }
+  if (
+    ![quote.quoteTimestamp, quote.fillDeadline, quote.exclusivityParameter].every(
+      (n) => Number.isInteger(n) && n >= 0 && n <= 0xffffffff,
+    ) ||
+    quote.fillDeadline <= quote.quoteTimestamp ||
+    quote.fillDeadline - quote.quoteTimestamp > 7200
+  ) {
+    throw new ChainError("invalid-request", "the quoted fill deadline is out of range");
+  }
+  const native = quote.inputToken.toLowerCase() === ACROSS_WRAPPED_NATIVE[origin]?.toLowerCase();
+  const call = {
+    to: spokePool,
+    value: native ? quote.inputAmount : 0n,
+    data: acrossDepositCall(from, quote, destination),
+  };
+  const intent = decodeEvm(quoteCallRequest(source.network, source.account, call), from);
+  const [outflow] = intent.outflows;
+  if (
+    intent.summary !== "bridge" ||
+    intent.minimumReceived?.[0]?.to.toLowerCase() !== from.toLowerCase() ||
+    intent.minimumReceived[0].amount.amount !== quote.outputAmount.toString(10) ||
+    intent.minimumReceived[0].amount.asset.toLowerCase() !== quote.outputToken.toLowerCase() ||
+    intent.bridge?.destinationNetwork !== quote.destinationNetwork ||
+    intent.bridge.fillDeadline !== quote.fillDeadline ||
+    intent.bridge.refundTo.toLowerCase() !== from.toLowerCase() ||
+    outflow?.amount.asset.toLowerCase() !==
+      (native ? EVM_NATIVE_ASSET : quote.inputToken.toLowerCase()) ||
+    outflow.amount.amount !== quote.inputAmount.toString(10)
+  ) {
+    throw new ChainError("invalid-request", "the built deposit does not decode to the quote");
+  }
+  return call;
+};
+
+const assertQuoteFresh = (ctx: RouteContext, quote: EvmQuoteTerms): void => {
+  const now = ctx.options.now();
+  const age = now - quote.fetchedAt;
+  if (!Number.isFinite(quote.fetchedAt) || !(age >= 0 && age <= QUOTE_MAX_AGE_MS)) {
+    throw new ChainError("invalid-request", "the quote is stale — re-quote");
+  }
+  if (quote.provider === "across" && quote.fillDeadline * 1000 <= now) {
+    throw new ChainError("invalid-request", "the quoted fill deadline has passed");
+  }
+};
+
+const quoteIntent = (
+  { call, approval }: QuotePlan,
+  quote: ZeroExSwapQuote | AcrossBridgeQuote,
+  from: string,
+): BuildIntent => {
+  const shown: Readonly<Record<string, unknown>> = quote.approval;
+  const fields = Object.entries(approval);
+  if (
+    fields.length !== Object.keys(shown).length ||
+    fields.some(([key, value]) => shown[key] !== value)
+  ) {
+    throw new ChainError("invalid-request", "approval steps changed — re-quote");
+  }
+  if (!("execution" in approval)) {
+    return { kind: "call", ...call };
+  }
+  if (approval.execution === ApprovalExecution.Separate) {
+    const target = quote.provider === "0x" ? "AllowanceHolder" : "the SpokePool";
+    throw new ChainError("invalid-request", `approve ${target} first, then re-quote`);
+  }
+  const approve = (amount: bigint) => ({
+    to: approval.token,
+    value: 0n,
+    data: erc20Approve(approval.spender, amount),
+  });
+  return {
+    kind: "call",
+    to: from,
+    value: 0n,
+    data: encodeBatchExecute([
+      ...(approval.kind === EvmApprovalKind.ResetThenExact ? [approve(0n)] : []),
+      approve(approval.required),
+      call,
+    ]),
+  };
+};
+
 /** Per-controller route — nonce ownership and the per-tx poll state are engine state. */
 export const createEvmRoute = (): EvmRoute => {
   const evm = new EvmChainAdapter();
@@ -1315,7 +1518,7 @@ export const createEvmRoute = (): EvmRoute => {
   type PrepareSpec = {
     readonly account: PrepareParams["account"];
     readonly network: string;
-    /** The resolved signer address; each path looks the account up exactly once. */
+    /** The resolved signer address. */
     readonly from: string;
     readonly intent: BuildIntent;
     readonly fee: PrepareParams["fee"];
@@ -1834,6 +2037,7 @@ export const createEvmRoute = (): EvmRoute => {
     network: string,
     from: string,
     flags: Array<RequestCheckCode | undefined>,
+    reads?: EvmReads,
   ): Promise<Awaited<ReturnType<EvmChainAdapter["delegation"]>>> => {
     const { networks } = ctx.options;
     const info = networks.info(network);
@@ -1841,8 +2045,7 @@ export const createEvmRoute = (): EvmRoute => {
       throw new ChainError("unsupported", "network does not support EIP-7702");
     }
     const hash = info.delegatorCodeHash;
-    const primary = networks.client(network);
-    const independent = networks.independentClient(network);
+    const { primary, independent } = reads ?? ordinaryReads(ctx, network);
     const state = await evm.delegation(primary, from);
     if (!(await evm.delegatorVerified(primary, hash))) {
       throw new ChainError("invalid-request", "delegator contract is not what the network expects");
@@ -1861,7 +2064,7 @@ export const createEvmRoute = (): EvmRoute => {
           "delegator contract is not what the network expects",
         );
       }
-    } else {
+    } else if (reads === undefined) {
       flags.push("reads-unverified");
     }
     return state;
@@ -1877,260 +2080,59 @@ export const createEvmRoute = (): EvmRoute => {
     network: string,
     from: string,
     flags: Array<RequestCheckCode | undefined>,
+    reads?: EvmReads,
   ): Promise<Awaited<ReturnType<EvmChainAdapter["delegation"]>>> => {
     if (ctx.options.networks.info(network).delegatorCodeHash === undefined) {
       return { kind: "none" };
     }
-    return delegationState(ctx, network, from, flags);
+    return delegationState(ctx, network, from, flags, reads);
   };
 
-  /* `evm-swap`: verify the quote, then a single exec or a delegated [approve, exec] batch. */
-  const prepareSwapIntent = async (
+  const planQuote = async (
     ctx: RouteContext,
-    input: Extract<ChainRequestInput, { method: "evm-swap" }>,
-    from: string,
-    flags: Array<RequestCheckCode | undefined>,
-  ): Promise<BuildIntent> => {
-    const { quote } = input;
-    if (ctx.options.now() - quote.fetchedAt > QUOTE_MAX_AGE_MS) {
-      throw new ChainError("invalid-request", "the quote is stale — re-quote");
-    }
-    if (quote.network !== input.network || quote.taker.toLowerCase() !== from.toLowerCase()) {
-      throw new ChainError("invalid-request", "the quote is not for this account and network");
-    }
-    const { transaction: tx } = quote;
-    if (tx.to.toLowerCase() !== ALLOWANCE_HOLDER.toLowerCase()) {
-      throw new ChainError(
-        "invalid-request",
-        "the quoted transaction does not call AllowanceHolder",
-      );
-    }
-    const client = ctx.options.networks.client(input.network);
-    const independent = ctx.options.networks.independentClient(input.network);
-    const ahCode = await evmRpcHex(client, "eth_getCode", [ALLOWANCE_HOLDER, "latest"]);
-    if (keccak256(checkedHex(ahCode)) !== ALLOWANCE_HOLDER_CODE_HASH) {
-      throw new ChainError("invalid-request", "the AllowanceHolder is not the expected contract");
-    }
-    if (independent.kind === "available") {
-      try {
-        const other = await evmRpcHex(independent.client, "eth_getCode", [
-          ALLOWANCE_HOLDER,
-          "latest",
-        ]);
-        if (keccak256(checkedHex(other)) !== ALLOWANCE_HOLDER_CODE_HASH) {
-          throw new ChainError(
-            "invalid-request",
-            "the AllowanceHolder is not the expected contract",
-          );
-        }
-      } catch (error) {
-        if (error instanceof ChainError) {
-          throw error;
-        }
-        flags.push("reads-unverified");
+    source: QuoteSource,
+    quote: EvmQuoteTerms,
+  ): Promise<QuotePlan> => {
+    const { network, account } = source;
+    const required = quote.provider === "0x" ? quote.sellAmount : quote.inputAmount;
+    assertEvmInput(required);
+    assertQuoteFresh(ctx, quote);
+    const plan = await verifiedRead(async (): Promise<QuotePlan> => {
+      const reads = await approvalReads(ctx, network);
+      const call =
+        quote.provider === "0x"
+          ? await swapCall(ctx, source, quote, reads)
+          : bridgeCall(source, quote);
+      if (call.value !== 0n) {
+        return { call, approval: { kind: EvmApprovalKind.Native, network } };
       }
-    }
-    /* The call must decode to a swap whose sell and minimum the quote claims. */
-    const request: SignRequest = zeroExSwapRequest(input.network, input.account, tx);
-    const intent = decodeEvm(request, from);
-    assertSwapIntent(quote, intent, from);
-    assertZeroExFee(quote, intent.settlerFees ?? [], ctx.options.zeroxFee);
-    const [outflow] = intent.outflows;
-    const settler = outflow?.to ?? "";
-    /* The decoded Settler must be the registry's current or previous taker Settler on both
-       endpoints; a failed independent read only flags the check unverified. */
-    const { current, previous } = await registrySettlers(client);
-    if (
-      settler.toLowerCase() !== current.toLowerCase() &&
-      settler.toLowerCase() !== previous?.toLowerCase()
-    ) {
-      throw new ChainError("invalid-request", "the swap settles through an unrecognised Settler");
-    }
-    if (independent.kind === "available") {
-      try {
-        const other = await registrySettlers(independent.client);
-        if (
-          settler.toLowerCase() !== other.current.toLowerCase() &&
-          settler.toLowerCase() !== other.previous?.toLowerCase()
-        ) {
-          throw new ChainError(
-            "invalid-request",
-            "the swap settles through an unrecognised Settler",
-          );
-        }
-      } catch (error) {
-        if (error instanceof ChainError) {
-          throw error;
-        }
-        flags.push("reads-unverified");
+      const token = quote.provider === "0x" ? quote.sell : quote.inputToken;
+      const terms = { network, token, spender: call.to, required };
+      const current = await readAllowance(reads, token, quote.taker, call.to);
+      if (current >= required) {
+        return { call, approval: { ...terms, kind: EvmApprovalKind.Sufficient } };
       }
-    }
-    const sellNative = quote.sell === EVM_NATIVE_ASSET;
-    if (!sellNative) {
-      /* ERC-20 sells must not forward value; native sells forward exactly sellAmount. */
-      if (tx.value !== 0n) {
-        throw new ChainError("invalid-request", "an ERC-20 sell carries no value");
+      if (required === MAX_UINT256) {
+        throw new ChainError("invalid-request", "an unlimited approval is refused");
       }
-      const current = await readAllowance(
-        ctx,
-        input.network,
-        quote.sell,
-        from,
-        ALLOWANCE_HOLDER,
-        flags,
-      );
-      if (current >= quote.sellAmount) {
-        return { kind: "call", to: tx.to, value: tx.value, data: tx.data };
-      }
-      const state = await delegationStateOrNone(ctx, input.network, from, flags);
-      if (state.kind !== "ours") {
-        throw new ChainError(
-          "invalid-request",
-          "approve AllowanceHolder for the sell amount first, then re-quote",
-        );
-      }
-      const calls = [
-        ...(current === 0n
-          ? []
-          : [{ to: quote.sell, value: 0n, data: allowanceHolderApprove(0n) }]),
-        { to: quote.sell, value: 0n, data: allowanceHolderApprove(quote.sellAmount) },
-        { to: tx.to, value: tx.value, data: tx.data },
-      ];
+      const state = await delegationStateOrNone(ctx, network, quote.taker, [], reads);
       return {
-        kind: "call",
-        to: from,
-        value: 0n,
-        data: encodeBatchExecute(
-          calls.map((c) => ({
-            to: checksumEvmAddress(c.to),
-            value: c.value,
-            data: c.data,
-          })),
-        ),
+        call,
+        approval: {
+          ...terms,
+          kind: current === 0n ? EvmApprovalKind.Exact : EvmApprovalKind.ResetThenExact,
+          execution:
+            state.kind === "ours" ? ApprovalExecution.Combined : ApprovalExecution.Separate,
+        },
       };
-    }
-    if (tx.value !== quote.sellAmount) {
-      throw new ChainError("invalid-request", "a native sell must forward exactly its amount");
-    }
-    return { kind: "call", to: tx.to, value: tx.value, data: tx.data };
-  };
-
-  /* `evm-bridge`: verify the quote, build the SpokePool deposit, gate the ERC-20 allowance. */
-  const prepareBridgeIntent = async (
-    ctx: RouteContext,
-    input: Extract<ChainRequestInput, { method: "evm-bridge" }>,
-    from: string,
-    flags: Array<RequestCheckCode | undefined>,
-  ): Promise<BuildIntent> => {
-    const { quote } = input;
-    if (ctx.options.now() - quote.fetchedAt > QUOTE_MAX_AGE_MS) {
-      throw new ChainError("invalid-request", "the quote is stale — re-quote");
-    }
+    });
+    source.guard(network, quote);
+    const from = await resolveFrom(ctx, account, network);
     if (quote.taker.toLowerCase() !== from.toLowerCase()) {
       throw new ChainError("invalid-request", "the quote is not for this account");
     }
-    const originChainId = networkChainId(input.network);
-    const destinationChainId = networkChainId(quote.destinationNetwork);
-    const spokePool = ACROSS_SPOKEPOOLS[originChainId];
-    if (spokePool === undefined || ACROSS_SPOKEPOOLS[destinationChainId] === undefined) {
-      throw new ChainError("invalid-request", "the network pair does not support Across bridges");
-    }
-    if (quote.spokePool.toLowerCase() !== spokePool.toLowerCase()) {
-      throw new ChainError("invalid-request", "the quote names a different SpokePool");
-    }
-    /* Across deposits always pay a nonnegative relay fee, so the destination amount of a
-       same-asset route can never exceed the input. */
-    if (quote.outputAmount <= 0n || quote.outputAmount > quote.inputAmount) {
-      throw new ChainError("invalid-request", "the quoted output amount is out of range");
-    }
-    /* The depositor refunds after fillDeadline; the deadline must be in the future and within the
-       protocol's 7200 s fill-deadline buffer of the quote timestamp. */
-    if (
-      quote.fillDeadline * 1000 <= ctx.options.now() ||
-      quote.fillDeadline - quote.quoteTimestamp > 7200
-    ) {
-      throw new ChainError("invalid-request", "the quoted fill deadline is out of range");
-    }
-    const native =
-      quote.inputToken.toLowerCase() === (ACROSS_WRAPPED_NATIVE[originChainId] ?? "").toLowerCase();
-    const data = acrossDepositCall(from, quote, destinationChainId);
-    /* The built call must decode back to the quote's exact terms. */
-    const request: SignRequest = {
-      kind: "evm.transaction",
-      network: input.network,
-      account: input.account,
-      tx: {
-        type: "eip1559",
-        chainId: originChainId,
-        to: spokePool,
-        value: `0x${(native ? quote.inputAmount : 0n).toString(16)}`,
-        nonce: 0,
-        gas: "0x0",
-        data,
-        accessList: [],
-        maxFeePerGas: "0x0",
-        maxPriorityFeePerGas: "0x0",
-      },
-    };
-    const intent = decodeEvm(request, from);
-    if (
-      intent.summary !== "bridge" ||
-      intent.minimumReceived?.[0]?.to.toLowerCase() !== from.toLowerCase() ||
-      intent.minimumReceived[0].amount.amount !== quote.outputAmount.toString(10) ||
-      intent.minimumReceived[0].amount.asset.toLowerCase() !== quote.outputToken.toLowerCase() ||
-      intent.bridge?.destinationNetwork !== quote.destinationNetwork ||
-      intent.bridge.fillDeadline !== quote.fillDeadline ||
-      intent.bridge.refundTo.toLowerCase() !== from.toLowerCase()
-    ) {
-      throw new ChainError("invalid-request", "the built deposit does not decode to the quote");
-    }
-    const [outflow] = intent.outflows;
-    if (
-      outflow === undefined ||
-      (native
-        ? outflow.amount.asset !== EVM_NATIVE_ASSET ||
-          outflow.amount.amount !== quote.inputAmount.toString(10)
-        : outflow.amount.asset.toLowerCase() !== quote.inputToken.toLowerCase() ||
-          outflow.amount.amount !== quote.inputAmount.toString(10))
-    ) {
-      throw new ChainError("invalid-request", "the built deposit does not decode to the quote");
-    }
-    if (native) {
-      return { kind: "call", to: spokePool, value: quote.inputAmount, data };
-    }
-    const current = await readAllowance(
-      ctx,
-      input.network,
-      quote.inputToken,
-      from,
-      spokePool,
-      flags,
-    );
-    if (current >= quote.inputAmount) {
-      return { kind: "call", to: spokePool, value: 0n, data };
-    }
-    const state = await delegationStateOrNone(ctx, input.network, from, flags);
-    if (state.kind !== "ours") {
-      throw new ChainError(
-        "invalid-request",
-        "approve the SpokePool for the input amount first, then re-quote",
-      );
-    }
-    const calls = [
-      ...(current === 0n
-        ? []
-        : [{ to: quote.inputToken, value: 0n, data: allowanceHolderApprove(0n) }]),
-      { to: quote.inputToken, value: 0n, data: allowanceHolderApprove(quote.inputAmount) },
-      { to: spokePool, value: 0n, data },
-    ];
-    return {
-      kind: "call",
-      to: from,
-      value: 0n,
-      data: encodeBatchExecute(
-        calls.map((c) => ({ to: checksumEvmAddress(c.to), value: c.value, data: c.data })),
-      ),
-    };
+    assertQuoteFresh(ctx, quote);
+    return plan;
   };
 
   /**
@@ -2363,10 +2365,17 @@ export const createEvmRoute = (): EvmRoute => {
       });
     } else if (input.method === "evm-cctp") {
       intent = prepareCctpIntent(input, from);
-    } else if (input.method === "evm-swap") {
-      intent = await prepareSwapIntent(ctx, input, from, flags);
-    } else if (input.method === "evm-bridge") {
-      intent = await prepareBridgeIntent(ctx, input, from, flags);
+    } else if (input.method === "evm-swap" || input.method === "evm-bridge") {
+      const { quote } = input;
+      if (
+        quote.provider !== (input.method === "evm-swap" ? "0x" : "across") ||
+        quote.taker.toLowerCase() !== from.toLowerCase()
+      ) {
+        throw new ChainError("invalid-request", "the quote is not for this account or method");
+      }
+      const plan = await planQuote(ctx, input, quote);
+      input.guard(network, quote);
+      intent = quoteIntent(plan, quote, from);
     } else if (input.method === "evm-nft-send") {
       const { intent: nftIntent, risk } = await prepareNftSend(ctx, input, from, flags);
       intent = nftIntent;
@@ -2430,6 +2439,7 @@ export const createEvmRoute = (): EvmRoute => {
       };
     }
     if (input.method === "evm-swap" || input.method === "evm-bridge") {
+      assertQuoteFresh(ctx, input.quote);
       /* The simulation is mandatory and must keep the quote's terms, now and at approval. */
       const gasCost = BigInt(prepared.intent.fee?.max.amount ?? "0");
       if (input.method === "evm-swap") {
@@ -3029,6 +3039,7 @@ export const createEvmRoute = (): EvmRoute => {
     prepareCall,
     prepareQr,
     delegationState: readDelegationState,
+    planQuote,
     prepareEvmInternal,
     poll,
     prepareReplace,
