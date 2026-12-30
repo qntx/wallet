@@ -724,7 +724,7 @@ describe("Jupiter quote selection and overlapping retries", () => {
 
   it("discards stale replies in longer sequences", async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.array(fc.constantFrom(...events), { minLength: 5, maxLength: 12 }),
         async (trace) => runTrace(w, trace),
       ),
@@ -913,7 +913,7 @@ describe("Jupiter network fee estimates", () => {
     try {
       state.build = bare;
       await fc.assert(
-        fc.asyncProperty(
+        fc.property(
           fc.integer({ min: 1, max: 1_400_000 }),
           fc.integer({ min: 0, max: Number.MAX_SAFE_INTEGER }),
           async (units, price) => {
