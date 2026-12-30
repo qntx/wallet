@@ -16,6 +16,12 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   and spender `allowances`. Without independent wallet-wide `settlement` evidence these reads
   reject with `unavailable`. Conditional-token refreshes are unchanged. (#656)
 
+### Security
+
+- Hyperliquid owner actions and Polymarket authentication, batches and orders now require a
+  recognized review matching the selected account, network and venue. Blind signing cannot
+  override a mismatch, and changing a reviewed request requires a new approval.
+
 ## [0.19.0] - 2026-12-30
 
 Electron hosts can isolate secret display, check a written backup, enforce a main-process command

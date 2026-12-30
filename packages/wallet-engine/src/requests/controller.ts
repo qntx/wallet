@@ -1,4 +1,5 @@
-import { bytesToHex } from "@noble/hashes/utils.js";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 import { base58 } from "@scure/base";
 import { Transaction } from "@scure/btc-signer";
 
@@ -551,6 +552,11 @@ export type { RequestStage } from "./stage.ts";
 export type PendingRequest = {
   readonly id: string;
   readonly origin: RequestOrigin;
+  /**
+   * A checked app's derived signer and SHA-256 of the exact UTF-8 JSON source (hex, not the EIP-712
+   * digest).
+   */
+  readonly appTypedData?: { readonly signer: string; readonly sourceSha256: string };
   readonly method: RequestMethod;
   readonly account:
     | AccountRef
@@ -746,6 +752,7 @@ type Resimulation = {
 };
 
 type Built = {
+  readonly signer?: string;
   readonly account:
     | AccountRef
     | SparkAccountRef
@@ -797,8 +804,46 @@ type Settler = {
   readonly reject: (error: Error) => void;
 };
 
+type TypedRequest = Extract<SignRequest, { kind: "evm.typed-data" }>;
+
+const sameAccount = (a: AccountRef, b: TypedRequest["account"]): boolean =>
+  a.kind === "hd"
+    ? b.kind === "hd" &&
+      a.walletId === b.walletId &&
+      a.groupIndex === b.groupIndex &&
+      a.template === b.template
+    : b.kind === "imported" && a.keyId === b.keyId && a.family === b.family;
+
+/** Never let an app retain a writable reference to the signing account or replace reviewed bytes. */
+const snapshotTyped = (source: EvmSignInput, request: TypedRequest) => {
+  const account = Object.freeze({ ...source.account });
+  const { network, typedData } = request;
+  const input: EvmSignInput = {
+    ...source,
+    account,
+    network,
+    request: Object.freeze({ kind: "evm.typed-data", account, network, typedData }),
+  };
+  const assertUnchanged = (): void => {
+    const live = source.request;
+    if (
+      source.method !== "evm-sign" ||
+      live.kind !== "evm.typed-data" ||
+      source.network !== network ||
+      live.network !== network ||
+      live.typedData !== typedData ||
+      !sameAccount(account, source.account) ||
+      !sameAccount(account, live.account)
+    ) {
+      throw new WalletError("invalid-input", "the app signing request changed");
+    }
+  };
+  return { input, typedData, assertUnchanged };
+};
+
 type Entry = {
   readonly prepared: Run;
+  readonly assertUnchanged?: () => void;
   readonly stopTimer: () => void;
   readonly resimulation?: Resimulation;
   /** The input and app the request was built from — a `"max"` rebuild re-runs `build` with them. */
@@ -1060,10 +1105,25 @@ export class RequestController extends Controller<RequestControllerState> {
     await this.log.clear();
   }
 
-  async prepare(input: RequestInput, app?: AppOrigin): Promise<PendingRequest> {
+  /** Only an app may check the assembled request synchronously before it becomes approvable. */
+  async prepare(
+    source: RequestInput,
+    app?: AppOrigin,
+    check?: (request: PendingRequest) => void,
+  ): Promise<PendingRequest> {
     if (this.locked) {
-      throw new Error("requests require an unlocked vault");
+      throw new WalletError("locked", "requests require an unlocked vault");
     }
+    if (check !== undefined && app === undefined) {
+      throw new Error("only an app can check a request before publication");
+    }
+    const snapshot =
+      check !== undefined &&
+      source.method === "evm-sign" &&
+      source.request.kind === "evm.typed-data"
+        ? snapshotTyped(source, source.request)
+        : undefined;
+    const input = snapshot?.input ?? source;
     if (app !== undefined && !isAppOrigin(app)) {
       throw new Error("an app request needs a well-formed app id");
     }
@@ -1138,68 +1198,80 @@ export class RequestController extends Controller<RequestControllerState> {
       voided: false,
     };
     this.preparing.set(id, preparing);
-    let built: Built;
-    let scanOutcome: RiskScanOutcome | undefined;
+    let built: Built | undefined;
+    let request: PendingRequest;
+    let resimulation: Resimulation | undefined;
     try {
       built = await this.build(input, id, app);
-      /* The scan runs inside the try so an invalidation during it still voids the request. */
-      scanOutcome = await this.scan(built);
+      const scanOutcome = await this.scan(built);
+      const createdAt = this.options.now();
+      const assembled = this.assemble(built, origin, originStatus, scanOutcome);
+      ({ resimulation } = assembled);
+      const { checks } = assembled;
+      request = {
+        id,
+        origin: origin ?? app ?? { kind: "internal" },
+        ...(snapshot === undefined || built.signer === undefined
+          ? {}
+          : {
+              appTypedData: {
+                signer: built.signer,
+                sourceSha256: bytesToHex(sha256(utf8ToBytes(snapshot.typedData))),
+              },
+            }),
+        method: input.method,
+        account: built.account,
+        network: built.network,
+        ...(target === undefined ? {} : { target }),
+        stage: "awaiting-approval",
+        display: built.display,
+        verification: assembled.verification,
+        checks,
+        risk: assembled.risk,
+        ...(scanOutcome === undefined ? {} : { riskScan: scanOutcome }),
+        ...(built.simulation === undefined
+          ? {}
+          : { simulation: built.simulation, simulatedAt: createdAt }),
+        ...(built.tronFee === undefined ? {} : { tronFee: built.tronFee }),
+        ...(built.solana === undefined ? {} : { solana: built.solana }),
+        ...(built.bitcoin === undefined ? {} : { bitcoin: built.bitcoin }),
+        ...(built.broadcast === undefined ? {} : { broadcast: built.broadcast }),
+        createdAt,
+        expiresAt: createdAt + REQUEST_TTL_MS,
+      };
+      if (!preparing.voided) {
+        snapshot?.assertUnchanged();
+        check?.(request);
+      }
+      if (preparing.voided) {
+        throw new RequestEndedError(
+          "invalidated",
+          "the request was invalidated while it was being prepared",
+          false,
+        );
+      }
     } catch (error) {
       this.unclaim(id);
+      built?.run.release();
       throw error;
     } finally {
       this.preparing.delete(id);
     }
-    if (preparing.voided) {
-      built.run.release();
-      this.unclaim(id);
-      throw new RequestEndedError(
-        "invalidated",
-        "the request was invalidated while it was being prepared",
-        false,
-      );
-    }
-    const createdAt = this.options.now();
-    const assembled = this.assemble(built, origin, originStatus, scanOutcome);
-    const { checks } = assembled;
-    const request: PendingRequest = {
-      id,
-      origin: origin ?? app ?? { kind: "internal" },
-      method: input.method,
-      account: built.account,
-      network: built.network,
-      ...(target === undefined ? {} : { target }),
-      stage: "awaiting-approval",
-      display: built.display,
-      verification: assembled.verification,
-      checks,
-      risk: assembled.risk,
-      ...(scanOutcome === undefined ? {} : { riskScan: scanOutcome }),
-      ...(built.simulation === undefined
-        ? {}
-        : { simulation: built.simulation, simulatedAt: createdAt }),
-      ...(built.tronFee === undefined ? {} : { tronFee: built.tronFee }),
-      ...(built.solana === undefined ? {} : { solana: built.solana }),
-      ...(built.bitcoin === undefined ? {} : { bitcoin: built.bitcoin }),
-      ...(built.broadcast === undefined ? {} : { broadcast: built.broadcast }),
-      createdAt,
-      expiresAt: createdAt + REQUEST_TTL_MS,
-    };
     const stopTimer = this.options.setTimer(REQUEST_TTL_MS, () => {
       if (this.getState().requests[id]?.stage === "awaiting-approval") {
         this.end(id, "expire");
       }
     });
-    const { resimulation } = assembled;
     this.entries.set(id, {
       prepared: built.run,
+      ...(snapshot === undefined ? {} : { assertUnchanged: snapshot.assertUnchanged }),
       stopTimer,
       ...(resimulation === undefined ? {} : { resimulation }),
       input,
       ...(app === undefined ? {} : { app }),
     });
-    this.put(request);
     this.openSettler(id);
+    this.put(request);
     return request;
   }
 
@@ -1700,6 +1772,7 @@ export class RequestController extends Controller<RequestControllerState> {
         account: prepared.account,
         network: prepared.network,
         display: prepared.intent,
+        ...(app !== undefined && kind === "evm.typed-data" ? { signer: prepared.signer } : {}),
         checks: collectChecks([
           isTransaction && prepared.intent.verifiability !== "full" ? "decode-partial" : undefined,
           message?.kind === "typed-data" &&
@@ -2316,12 +2389,14 @@ export class RequestController extends Controller<RequestControllerState> {
       refresh();
     }
     try {
+      entry.assertUnchanged?.();
       const result =
         entry.prepared.factor === "none"
           ? await entry.prepared.submit()
           : await entry.prepared.submit(this.requireVerify(options.verify), () => {
               this.commit(id);
             });
+      entry.assertUnchanged?.();
       this.commit(id);
       entry.stopTimer();
       this.entries.delete(id);

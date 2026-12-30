@@ -338,11 +338,11 @@ const pmWorld = async (
     timers,
     fetch: makeFetch(feed, calls, () => timers.time),
     wrapRequests: (requests) => ({
-      prepare: async (input, app) => {
+      prepare: async (input, ...rest) => {
         if (input.method === "evm-sign" && input.request.kind === "evm.typed-data") {
           typedData.push(input.request.typedData);
         }
-        return requests.prepare(input, app);
+        return requests.prepare(input, ...rest);
       },
       outcome: async (id) => requests.outcome(id),
       reject: (id) => requests.reject(id),

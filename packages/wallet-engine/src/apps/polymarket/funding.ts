@@ -177,7 +177,8 @@ export function createPolymarketFunding(options: PolymarketFundingOptions): Poly
       };
     },
 
-    withdraw: async (group, { amount, asset = "pUSD" }) => {
+    withdraw: async (selected, { amount, asset = "pUSD" }) => {
+      const group = { ...selected };
       requirePipeline();
       if (amount <= 0n) {
         throw new PolymarketError("invalid-input", "the amount must be positive");

@@ -437,7 +437,8 @@ export function createPolymarketAccount(options: {
     if (!account.deployed && located.get(key) === pending) {
       located.delete(key);
     }
-    return account;
+    // This cached result is also public; its signer and wallet authorize later requests.
+    return Object.freeze(account);
   };
 
   function refreshAllowance(

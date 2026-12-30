@@ -7,6 +7,10 @@
  * `createApps` builds the `AppsController` (enablement state, terms acknowledgement, lifecycle on
  * the wallet's lock state) over the app definitions the host lists — providers come from per-app
  * sub-entries, so a host bundles only the apps it uses.
+ *
+ * Request adapters must forward the stamped origin and the provider's synchronous review check to
+ * `RequestController.prepare`. A refusal opens no prompt and cannot be overridden with blind
+ * signing. Do not modify the input while the approval is pending.
  */
 export { createApps } from "./controller.ts";
 export type { AppAuthorityRow, AppsController, CreateAppsOptions } from "./controller.ts";

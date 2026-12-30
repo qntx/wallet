@@ -99,8 +99,10 @@ export function hyperliquid(
       });
       const api: HyperliquidProvider = {
         ...provider,
-        approveBuilder: async (group) =>
-          context.flow(group, async (flow) => enable.approveBuilder(group, flow)),
+        approveBuilder: async (selected) => {
+          const group = { ...selected };
+          return context.flow(group, async (flow) => enable.approveBuilder(group, flow));
+        },
       };
       return {
         api,

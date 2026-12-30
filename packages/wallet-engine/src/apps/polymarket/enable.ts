@@ -12,7 +12,6 @@
 
 import { toHex } from "viem";
 
-import { RequestEndedError } from "../spi.ts";
 import type {
   AppAuthority,
   AppFlow,
@@ -41,14 +40,15 @@ import { PolymarketError } from "./errors.ts";
 import type { PolymarketErrorCategory } from "./errors.ts";
 import { createPolymarketHttp } from "./http.ts";
 import type { PolymarketBuilder } from "./provider.ts";
-import { accountRef, createPolymarketRelayer, batchTypedData } from "./relayer.ts";
+import { createPolymarketRelayer } from "./relayer.ts";
 import type { PolymarketRelayer, RelayerCall } from "./relayer.ts";
 import { clobApiKeyResponse } from "./schemas.ts";
+import { ownerSignature, prepareOwner } from "./signing.ts";
+import type { OwnerAction } from "./signing.ts";
 import type { PolymarketAccountState, PolymarketDetail } from "./state.ts";
 import { derivePolymarketWallets } from "./wallets.ts";
 import type { PolymarketAccount } from "./wallets.ts";
 
-const NETWORK = "eip155:137";
 /** The SDK's batch deadline window (research.md §1 — `Ul = 600` seconds). */
 const BATCH_DEADLINE_SECONDS = 600;
 /** The kernel signing window — enable refuses to start on a device clock beyond it. */
@@ -217,40 +217,13 @@ export function createPolymarketEnable(
   const signTypedData = async (
     group: AppGroup,
     flow: AppFlow<PolymarketDetail>,
-    typedData: string,
+    account: PolymarketAccount,
+    action: OwnerAction,
   ): Promise<`0x${string}`> => {
-    const pending = await options.requests.prepare({
-      method: "evm-sign",
-      account: accountRef(group),
-      network: NETWORK,
-      request: {
-        kind: "evm.typed-data",
-        network: NETWORK,
-        account: accountRef(group),
-        typedData,
-      },
-    });
+    const pending = await prepareOwner(options.requests, group, account, action);
     flow.write({ requestId: pending.id });
     try {
-      const result = await options.requests.outcome(pending.id);
-      if (
-        !("kind" in result) ||
-        result.kind !== "evm.typed-data" ||
-        result.signature.length !== 65
-      ) {
-        throw new PolymarketError(
-          "unavailable",
-          "the request resolved without a typed-data signature",
-        );
-      }
-      return toHex(result.signature);
-    } catch (error) {
-      if (error instanceof RequestEndedError) {
-        throw new PolymarketError("approval-rejected", `the request was ${error.stage}`, {
-          cause: error,
-        });
-      }
-      throw error;
+      return toHex(await ownerSignature(options.requests, pending.id));
     } finally {
       flow.write({ requestId: undefined });
     }
@@ -327,11 +300,11 @@ export function createPolymarketEnable(
     if (!(await hasCredentials(group))) {
       flow.write({ step: "credentials" });
       const timestamp = String(Math.floor(options.now() / 1000));
-      const signature = await signTypedData(
-        group,
-        flow,
-        clobAuthTypedData(account.signer, timestamp),
-      );
+      const signature = await signTypedData(group, flow, account, {
+        kind: "auth",
+        timestamp,
+        typedData: clobAuthTypedData(account.signer, timestamp),
+      });
       const credentials = await createOrDeriveCredentials(account.signer, signature, timestamp);
       /* The secret lands in the apps store here and drops out of scope with the step. */
       await options.credentials.put(group, {
@@ -361,11 +334,12 @@ export function createPolymarketEnable(
       }
       const nonce = await chain.walletNonce(account.wallet);
       const deadline = Math.floor(options.now() / 1000) + BATCH_DEADLINE_SECONDS;
-      const signature = await signTypedData(
-        group,
-        flow,
-        batchTypedData({ wallet: account.wallet, nonce, deadline, calls }),
-      );
+      const signature = await signTypedData(group, flow, account, {
+        kind: "batch",
+        nonce,
+        deadline,
+        calls,
+      });
       await relayer.submitBatch({
         signer: account.signer,
         wallet: account.wallet,
