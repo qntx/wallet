@@ -2173,6 +2173,7 @@ type PendingRequest = {
     readonly appTypedData?: {
         readonly signer: string;
         readonly source: string;
+        readonly cancelOn: (signal: AbortSignal) => void;
     };
     readonly method: RequestMethod;
     readonly account: AccountRef | SparkAccountRef | NostrKeyRef | SolanaAccount | BitcoinAccount | BitcoinGroup;

@@ -194,7 +194,7 @@ export class AppsController<G extends AppGroups = AppGroups> extends Controller<
   private generation = 0;
   private readonly flowGen = new Map<string, number>();
   /** Group+app pairs with a flow in flight — a second enable/renew/disable is `busy`. */
-  private readonly busy = new Set<string>();
+  private readonly busy = new Map<string, AbortController>();
   /** Request ids the flows opened and have not resolved — rejected on lock/cancel. */
   private readonly pendingRequests = new Set<string>();
 
@@ -269,6 +269,9 @@ export class AppsController<G extends AppGroups = AppGroups> extends Controller<
   async lock(): Promise<void> {
     this.generation += 1;
     this.flowGen.clear();
+    for (const owner of this.busy.values()) {
+      owner.abort();
+    }
     this.busy.clear();
     for (const id of this.pendingRequests) {
       this.deps.requests.reject(id);
@@ -390,6 +393,7 @@ export class AppsController<G extends AppGroups = AppGroups> extends Controller<
     const gkey = groupKey(group);
     const { generation } = this;
     const checkSession = this.deps.requests.checkpoint?.();
+    let ownedId: string | undefined;
     /* The flow generation captured at creation — a `start` bump or a lock makes it stale. */
     const myGen = this.flowGen.get(key) ?? 0;
     const current = (): AppGroupState => {
@@ -403,14 +407,18 @@ export class AppsController<G extends AppGroups = AppGroups> extends Controller<
     return {
       current,
       stale,
-      assertActive: (unclaimedId) => {
+      assertActive: (review) => {
         checkSession?.();
         if (stale()) {
-          // A subscriber can cancel synchronously on publication, before the flow owns the id.
-          if (unclaimedId !== undefined) {
-            this.deps.requests.reject(unclaimedId);
-          }
           throw new RequestEndedError("invalidated", "the app flow ended", false);
+        }
+        if (review?.appTypedData !== undefined) {
+          const owner = this.busy.get(key);
+          if (owner === undefined) {
+            throw new RequestEndedError("invalidated", "no active approval flow", false);
+          }
+          review.appTypedData.cancelOn(owner.signal);
+          ownedId = review.id;
         }
       },
       write: (patch) => {
@@ -434,7 +442,8 @@ export class AppsController<G extends AppGroups = AppGroups> extends Controller<
                  `unavailable` — `enabled`/`enabling` are never rewritten. */
               { ...merged, status: "unavailable" }
             : merged;
-        if (patch.requestId !== undefined) {
+        // Unchecked providers only report their request through the state patch.
+        if (patch.requestId !== undefined && patch.requestId !== ownedId) {
           this.pendingRequests.add(patch.requestId);
         }
         if (current().requestId !== undefined && patch.requestId !== current().requestId) {
@@ -489,11 +498,15 @@ export class AppsController<G extends AppGroups = AppGroups> extends Controller<
       throw provider.error("busy", "an enablement flow is already running");
     }
     const view = this.start(group, app);
-    this.busy.add(key);
+    const owner = new AbortController();
+    this.busy.set(key, owner);
     try {
       await run(provider, view, group);
     } finally {
-      this.busy.delete(key);
+      owner.abort();
+      if (this.busy.get(key) === owner) {
+        this.busy.delete(key);
+      }
     }
   }
 
@@ -525,8 +538,10 @@ export class AppsController<G extends AppGroups = AppGroups> extends Controller<
   async cancel(group: AppGroup, app: Extract<keyof G, string>): Promise<void> {
     this.requireUnlocked(app);
     const provider = this.providerFor(app);
-    const view = this.start(this.groupOf(group), app);
-    await provider.cancel(this.groupOf(group), view);
+    const selected = this.groupOf(group);
+    const view = this.start(selected, app);
+    this.busy.get(recordKey(selected, app))?.abort();
+    await provider.cancel(selected, view);
   }
 
   /** Re-derive the group's state from the kernel and the apps' own reads — never a flow. */

@@ -214,7 +214,7 @@ type AppFlow<D extends AppDetail = NoDetail> = {
     readonly current: () => AppGroupState<D>;
     readonly write: (patch: AppGroupPatch<D>) => void;
     readonly stale: () => boolean;
-    readonly assertActive: (unclaimedId?: string) => void;
+    readonly assertActive: (review?: PendingRequest) => void;
 };
 
 // @public
@@ -1287,6 +1287,7 @@ type PendingRequest = {
     readonly appTypedData?: {
         readonly signer: string;
         readonly source: string;
+        readonly cancelOn: (signal: AbortSignal) => void;
     };
     readonly method: RequestMethod;
     readonly account: AccountRef | SparkAccountRef | NostrKeyRef | SolanaAccount | BitcoinAccount | BitcoinGroup;

@@ -88,7 +88,6 @@ export function hyperliquid(
         wallet: context.wallet,
         provider,
         userSigned: provider.userSigned,
-        requests: context.requests,
         network,
         agentName,
         ...(builder === undefined ? {} : { builder }),

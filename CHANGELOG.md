@@ -24,9 +24,12 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   override a mismatch, and changing a reviewed request requires a new approval. Engine request
   adapters must forward `checkpoint` and the review check so group changes invalidate pending
   collateral reads and trading approvals, including work before a prompt opens. Cancelling
-  setup also stops pending approvals. Polymarket checks the deployed wallet against chain
-  code after relayer confirmation and refuses signing when verification is offline.
-  Interrupted Hyperliquid renewals release unsubmitted replacement keys for retry. (#659)
+  setup rejects pending approvals immediately, even while a request adapter is returning.
+  Polymarket checks the wallet's on-chain code after relayer confirmation and refuses
+  signing when verification is offline.
+  Interrupted Hyperliquid renewals release unsubmitted replacement keys for retry. After
+  submission, a group switch still allows verification of the original group's replacement;
+  unresolved renewals stay pending instead of re-enabling an unverified key. (#659)
 
 ## [0.19.0] - 2026-12-30
 

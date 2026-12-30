@@ -222,7 +222,7 @@ export function createPolymarketEnable(
     action: OwnerAction,
   ): Promise<`0x${string}`> => {
     const pending = await prepareOwner(options.requests, group, account, action, flow.assertActive);
-    flow.assertActive(pending.id);
+    flow.assertActive();
     flow.write({ requestId: pending.id });
     try {
       return toHex(await ownerSignature(options.requests, pending.id));
@@ -465,12 +465,8 @@ export function createPolymarketEnable(
         flow.write({ status: "disabled", step: undefined, requestId: undefined });
       }),
     cancel: async (group, flow) => {
-      const { requestId } = flow.current();
-      if (requestId !== undefined) {
-        options.requests.reject(requestId);
-        // The superseded flow can no longer clear the id, even if reconciliation fails.
-        flow.write({ requestId: undefined });
-      }
+      // The superseded flow can no longer clear the id, even if reconciliation fails.
+      flow.write({ requestId: undefined });
       await reconcileFlow(group, flow);
     },
     authorities: async (group): Promise<ReadonlyArray<AppAuthority>> => {

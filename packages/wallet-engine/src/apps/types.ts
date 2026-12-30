@@ -127,10 +127,10 @@ export type AppFlow<D extends AppDetail = NoDetail> = {
   readonly write: (patch: AppGroupPatch<D>) => void;
   readonly stale: () => boolean;
   /**
-   * Check session and flow ownership before signing and in the review check. Pass the newly
-   * published request id before recording it so a concurrent cancellation rejects it.
+   * Check session and flow ownership before signing. Pass the review during the synchronous check
+   * to bind cancellation before the request can be published.
    */
-  readonly assertActive: (unclaimedId?: string) => void;
+  readonly assertActive: (review?: PendingRequest) => void;
 };
 
 /** A wallet group — `walletId` plus `groupIndex`. */

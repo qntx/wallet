@@ -1,5 +1,5 @@
 import { RequestEndedError } from "../spi.ts";
-import type { AppGroup, AppRequests } from "../spi.ts";
+import type { AppFlow, AppGroup, AppRequests } from "../spi.ts";
 import { PolymarketError } from "./errors.ts";
 import { typedDataSignDocument } from "./orders.ts";
 import type { PolymarketExchangeDomain, PolymarketOrderDraft } from "./orders.ts";
@@ -29,7 +29,7 @@ export const prepareOwner = async (
   group: AppGroup,
   { signer, wallet }: PolymarketAccount,
   action: OwnerAction,
-  assertActive?: () => void,
+  assertActive?: AppFlow["assertActive"],
 ): ReturnType<AppRequests["prepare"]> => {
   assertActive?.();
   const account = accountRef(group);
@@ -47,7 +47,7 @@ export const prepareOwner = async (
       request: { kind: "evm.typed-data", account: { ...account }, network: NETWORK, typedData },
     },
     (request) => {
-      assertActive?.();
+      assertActive?.(request);
       const { display, account: selected } = request;
       const message =
         "family" in display &&

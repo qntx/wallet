@@ -39,6 +39,7 @@ import {
   finishFlow,
   HL_ENABLE,
   HL_LIMITS,
+  isApprovePost,
   it,
   kernelAgents,
   nodeWallet,
@@ -661,6 +662,11 @@ describe("enable failure and lifecycle gaps", () => {
       error: { category: "unavailable" },
     },
     {
+      event: "group switch",
+      interrupt: (w: World) => w.requests.invalidateAll(),
+      error: { category: "unavailable" },
+    },
+    {
       event: "cancellation",
       interrupt: async (w: World) => w.apps.cancel(w.group, "hyperliquid"),
       error: { stage: "invalidated" },
@@ -686,14 +692,94 @@ describe("enable failure and lifecycle gaps", () => {
         await interrupt(w);
         await pumpUntil(w.timers, () => settled, 300);
         await expect(renewal).rejects.toMatchObject(error);
+        expect(w.state()).toMatchObject({ status: "enabling", step: "verify" });
+        expect(agentAddress(w)).toBe(candidate);
         const agents = await kernelAgents(w);
         expect(agents.map((a) => a.address).toSorted()).toStrictEqual([old, candidate].toSorted());
-        await w.apps.disable(w.group, "hyperliquid", { revoke: false });
+        await expect(w.provider.trade.cancelAll(w.group)).rejects.toMatchObject({
+          category: "not-enabled",
+        });
+        await w.apps.reconcile(w.group);
+        expect(w.state()).toMatchObject({ status: "enabling", step: "verify" });
+        w.hl.listed.clear();
+        w.hl.listed.set(candidate, {
+          address: candidate,
+          name: "qntx-test",
+          validUntil: w.timers.time + 179 * DAY,
+        });
+        await w.apps.reconcile(w.group);
+        expect(w.state()?.status).toBe("enabled");
+        expect(agentAddress(w)).toBe(candidate);
+        const confirmed = await kernelAgents(w);
+        expect(confirmed.map((agent) => agent.address)).toStrictEqual([candidate]);
+        expect(w.posted.filter(isApprovePost)).toHaveLength(2);
       } finally {
+        await w.apps.disable(w.group, "hyperliquid", { revoke: false });
         await w.destroy();
       }
     },
   );
+
+  it("does not roll back a replacement when cancellation comes from the POST", async () => {
+    const w = await world(0);
+    try {
+      await w.apps.acknowledgeTerms(w.group, "hyperliquid");
+      await finishFlow(w, w.apps.enable(w.group, "hyperliquid", HL_ENABLE), "enabled");
+      w.hl.exchange = async () => {
+        w.hl.listed.clear();
+        await w.apps.cancel(w.group, "hyperliquid");
+        return { status: "ok", response: { type: "default" } };
+      };
+      const renewal = w.apps.renew(w.group, "hyperliquid", HL_ENABLE);
+      await until(() => w.state()?.requestId !== undefined);
+      const candidate = agentAddress(w);
+      await w.approve(requestId(w));
+      await expect(renewal).rejects.toMatchObject({ stage: "invalidated" });
+      expect(w.state()).toMatchObject({ status: "enabling", step: "verify" });
+      await w.apps.reconcile(w.group);
+      expect(w.state()?.status).toBe("enabled");
+      const confirmed = await kernelAgents(w);
+      expect(confirmed.map((agent) => agent.address)).toStrictEqual([candidate]);
+      expect(w.posted.filter(isApprovePost)).toHaveLength(2);
+    } finally {
+      await w.apps.disable(w.group, "hyperliquid", { revoke: false });
+      await w.destroy();
+    }
+  });
+
+  it("reconciles an accepted renewal across a group switch during dispatch", async () => {
+    const w = await world(0);
+    try {
+      await w.apps.acknowledgeTerms(w.group, "hyperliquid");
+      await finishFlow(w, w.apps.enable(w.group, "hyperliquid", HL_ENABLE), "enabled");
+      const old = agentAddress(w);
+      w.hl.exchange = async () => {
+        w.hl.listed.clear();
+        w.requests.invalidateAll();
+        return Promise.resolve({ status: "ok", response: { type: "default" } });
+      };
+      const renew = async () => w.apps.renew(w.group, "hyperliquid", HL_ENABLE);
+      const renewal = renew();
+      await until(() => w.state()?.requestId !== undefined);
+      const candidate = agentAddress(w);
+      await w.approve(requestId(w));
+      await renewal;
+      expect(w.state()?.status).toBe("enabled");
+      expect(agentAddress(w)).toBe(candidate);
+      expect(candidate).not.toBe(old);
+      const listed = await kernelAgents(w);
+      expect(listed.map((agent) => agent.address)).toStrictEqual([candidate]);
+      expect(w.posted.filter(isApprovePost)).toHaveLength(2);
+      delete w.hl.exchange;
+      const retry = renew();
+      await finishFlow(w, retry, "enabled");
+      await retry;
+      expect(agentAddress(w)).not.toBe(candidate);
+    } finally {
+      await w.apps.disable(w.group, "hyperliquid", { revoke: false });
+      await w.destroy();
+    }
+  });
 
   it("frees the replacement after a group switch so renewal can retry immediately", async () => {
     const w = await world(0);

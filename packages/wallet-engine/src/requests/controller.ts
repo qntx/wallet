@@ -552,7 +552,12 @@ export type PendingRequest = {
   readonly id: string;
   readonly origin: RequestOrigin;
   /** Only supplied to the synchronous app review check. Never published or persisted. */
-  readonly appTypedData?: { readonly signer: string; readonly source: string };
+  readonly appTypedData?: {
+    readonly signer: string;
+    readonly source: string;
+    /** Bind this approval to its owning flow during the synchronous review. */
+    readonly cancelOn: (signal: AbortSignal) => void;
+  };
   readonly method: RequestMethod;
   readonly account:
     | AccountRef
@@ -1209,6 +1214,7 @@ export class RequestController extends Controller<RequestControllerState> {
     this.preparing.set(id, preparing);
     let built: Built | undefined;
     let request: PendingRequest;
+    let owner: AbortSignal | undefined;
     let resimulation: Resimulation | undefined;
     try {
       built = await this.build(input, id, app);
@@ -1248,11 +1254,17 @@ export class RequestController extends Controller<RequestControllerState> {
             ? request
             : {
                 ...request,
-                appTypedData: { signer: built.signer, source: snapshot.typedData },
+                appTypedData: {
+                  signer: built.signer,
+                  source: snapshot.typedData,
+                  cancelOn: (signal) => {
+                    owner = signal;
+                  },
+                },
               },
         );
       }
-      if (preparing.voided) {
+      if (preparing.voided || owner?.aborted === true) {
         throw new RequestEndedError(
           "invalidated",
           "the request was invalidated while it was being prepared",
@@ -1274,10 +1286,19 @@ export class RequestController extends Controller<RequestControllerState> {
         this.end(id, "expire");
       }
     });
+    // Subscribe before the first notification, even if an adapter delays returning the id.
+    const signal = owner;
+    const cancel = () => {
+      this.end(id, "reject");
+    };
+    signal?.addEventListener("abort", cancel, { once: true });
     this.entries.set(id, {
       prepared: built.run,
       ...(snapshot === undefined ? {} : { assertUnchanged: snapshot.assertUnchanged }),
-      stopTimer,
+      stopTimer: () => {
+        signal?.removeEventListener("abort", cancel);
+        stopTimer();
+      },
       ...(resimulation === undefined ? {} : { resimulation }),
       input,
       ...(app === undefined ? {} : { app }),

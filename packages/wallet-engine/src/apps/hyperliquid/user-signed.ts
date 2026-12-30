@@ -68,7 +68,9 @@ export type HyperliquidPendingAction = {
   readonly outcome: Promise<HyperliquidActionOutcome>;
 };
 
-type ApprovalFlow = Pick<AppFlow, "assertActive" | "write">;
+type ApprovalFlow = Pick<AppFlow, "assertActive" | "write"> & {
+  readonly dispatching?: () => void;
+};
 
 export type HyperliquidUserSigned = {
   /**
@@ -222,7 +224,7 @@ export function createHyperliquidUserSigned(
         },
       },
       (request) => {
-        current?.();
+        current?.(request);
         const { display, account: selected } = request;
         const decoded =
           "family" in display && display.family === "evm" && display.blind === undefined
@@ -250,7 +252,7 @@ export function createHyperliquidUserSigned(
         }
       },
     );
-    flow?.assertActive(pending.id);
+    flow?.assertActive();
     flow?.write({ requestId: pending.id });
     const action = { type: doc.type, signatureChainId: chain.signatureChainId, ...message };
     const outcome = (async (): Promise<HyperliquidActionOutcome> => {
@@ -272,6 +274,7 @@ export function createHyperliquidUserSigned(
       }
       try {
         // The envelope nonce equals the action's nonce/time — the docs require they match.
+        flow?.dispatching?.();
         const body = await options.transport.request("exchange", { action, nonce, signature });
         const status = fieldOf(body, "status");
         if (status === "ok") {
