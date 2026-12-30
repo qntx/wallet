@@ -183,22 +183,21 @@ const accountStub = (): PolymarketAccountReads =>
   }) as unknown as PolymarketAccountReads;
 
 let credsGet: () => Promise<PolymarketCredentials | undefined>;
-const deleteListeners = new Set<(group: AppGroup) => void>();
+const credentialListeners = new Set<(group: AppGroup) => void>();
+const changed = async (group: AppGroup) => {
+  await Promise.resolve();
+  for (const listener of credentialListeners) {
+    listener(group);
+  }
+};
 const credentialsStub = (): PolymarketCredentialStore => ({
   get: async () => credsGet(),
-  put: async () => {
-    await Promise.resolve();
-  },
-  delete: async (group) => {
-    await Promise.resolve();
-    for (const listener of deleteListeners) {
-      listener(group);
-    }
-  },
-  onDelete: (listener) => {
-    deleteListeners.add(listener);
+  put: changed,
+  delete: changed,
+  onChange: (listener) => {
+    credentialListeners.add(listener);
     return () => {
-      deleteListeners.delete(listener);
+      credentialListeners.delete(listener);
     };
   },
   groups: async () => {
@@ -227,7 +226,7 @@ const setup = () => {
   accountBehavior = "ok";
   vaultState = "unlocked";
   walletIds = ["w"];
-  deleteListeners.clear();
+  credentialListeners.clear();
   credsGet = async () => {
     await Promise.resolve();
     return CREDS;

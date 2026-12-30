@@ -118,6 +118,10 @@ export function createPolymarketHttp(options: PolymarketHttpOptions): Polymarket
       try {
         body = await response.json();
       } catch (error) {
+        // Fetch can fail after the headers arrive, before JSON parsing starts.
+        if (bound.signal.aborted || error instanceof TypeError) {
+          throw error;
+        }
         throw new PolymarketError("malformed", `${input.method} ${input.path} answered non-JSON`, {
           cause: error,
         });

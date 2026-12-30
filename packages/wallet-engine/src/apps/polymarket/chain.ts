@@ -162,15 +162,21 @@ export async function pinCollateral(
   readonly total: bigint;
   readonly verify: () => Promise<void>;
 }> {
-  if ((await corroboratedRpc(networks, "eth_chainId", [], "unavailable")) !== "0x89") {
+  const primary = networks.client(NETWORK);
+  const independent = networks.independentClient(NETWORK);
+  if (independent.kind === "unavailable") {
+    throw new PolymarketError("unavailable", "cannot corroborate the collateral RPC");
+  }
+  const rpc: AppNetworks = { client: () => primary, independentClient: () => independent };
+  if ((await corroboratedRpc(rpc, "eth_chainId", [], "unavailable")) !== "0x89") {
     throw new PolymarketError("unavailable", "collateral RPC is not Polygon");
   }
-  const { number, hash } = await blockAt(networks.client(NETWORK), "latest");
+  const { number, hash } = await blockAt(primary, "latest");
   const call = { to: PUSD, data: balanceOfData(wallet) };
   const pinned = { blockHash: hash, requireCanonical: true };
   const balance = async (block: typeof pinned | "latest") =>
     decodeUint(
-      await corroboratedRpc(networks, "eth_call", [call, block], "unavailable"),
+      await corroboratedRpc(rpc, "eth_call", [call, block], "unavailable"),
       "pUSD balanceOf",
     );
   const total = await balance(pinned);
@@ -179,7 +185,7 @@ export async function pinCollateral(
     total,
     verify: async () => {
       const canonical = await corroborate(
-        networks,
+        rpc,
         async (client) => {
           const block = await blockAt(client, number);
           return block.hash;

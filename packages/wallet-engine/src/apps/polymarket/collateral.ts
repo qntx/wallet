@@ -1,3 +1,4 @@
+import { HttpRequestError, TimeoutError } from "viem";
 import * as z from "zod/mini";
 
 import type { Wallet } from "@qntx/wallet";
@@ -85,11 +86,14 @@ const scan = async ({ get, wallet }: Sample) => {
   for (let page = 0; page < 32; page += 1) {
     // oxlint-disable-next-line eslint/no-await-in-loop -- the venue supplies the next opaque cursor.
     const raw = await get("/data/wallet-open-orders", cursor === undefined ? {} : { cursor });
-    const parsed = walletOrdersPage.safeParse(raw);
+    // Distinguish absent evidence from a supplied but invalid amount. Never forward the issues.
+    const parsed = walletOrdersPage.safeParse(raw, { reportInput: true });
     if (!parsed.success) {
       if (
-        parsed.error.issues.some(({ path }) =>
-          ["price", "original_size", "size_matched"].includes(String(path.at(-1))),
+        parsed.error.issues.some(
+          ({ path, input }) =>
+            input !== undefined &&
+            ["price", "original_size", "size_matched"].includes(String(path.at(-1))),
         )
       ) {
         throw malformed();
@@ -148,7 +152,8 @@ const readTotal = (raw: unknown, total: bigint) => {
       parsed.error.issues.some((issue) => issue.code === "unrecognized_keys") ||
       typeof raw !== "object" ||
       raw === null ||
-      !("balance" in raw)
+      !("balance" in raw) ||
+      !("allowances" in raw)
     ) {
       throw unavailable();
     }
@@ -189,6 +194,12 @@ const measure = async (
 
 // An authenticated error can include reflected credentials, cursor fragments or order data.
 const failure = (error: unknown): PolymarketError => {
+  if (error instanceof TimeoutError) {
+    return new PolymarketError("timeout", "Polygon request timed out");
+  }
+  if (error instanceof HttpRequestError && error.status === undefined) {
+    return new PolymarketError("network", "could not reach Polygon");
+  }
   if (
     !(error instanceof PolymarketError) ||
     error.category === "clock-skew" ||
@@ -262,7 +273,11 @@ export function createCollateralGuard(options: {
         invalidate();
       }
     });
-    const off = options.credentials.onDelete(invalidate);
+    const off = options.credentials.onChange((changed) => {
+      if (changed.walletId === group.walletId && changed.groupIndex === group.groupIndex) {
+        invalidate();
+      }
+    });
     const check = () => {
       if (locked || options.wallet.getSnapshot().vault.status !== "unlocked") {
         throw new PolymarketError("unlock-required", "the vault is locked");
@@ -294,6 +309,8 @@ export function createCollateralGuard(options: {
       };
       await l2.checkClock(WINDOW_MS);
       check();
+      // NetworkController replaces its cached client when the configured endpoints change.
+      const client = options.networks.client("eip155:137");
       const { wallet, deployed, kind } = await wallets.locate(auth.owner);
       if (!deployed || kind !== "deposit-wallet") {
         throw unavailable();
@@ -341,6 +358,7 @@ export function createCollateralGuard(options: {
       observe(await l2.authorize(group));
       const after = watermark();
       if (
+        options.networks.client(after.network) !== client ||
         after.revision !== before.revision ||
         after.blockHash !== pin.hash ||
         after.observedAt < before.observedAt ||

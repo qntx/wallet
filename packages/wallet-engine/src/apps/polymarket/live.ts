@@ -24,7 +24,7 @@
  * debounced REST re-read of trades + positions. A disconnect marks the view `stale` — data kept —
  * and falls back to a 10 s REST poll (`source: "poll"`); a reconnect re-sends the auth frame,
  * re-runs the snapshot and returns to `live`/`stream`. `unlock-required`/`not-enabled`, a wallet
- * lock, a credentials delete and the view's wallet being removed stop the view and close its
+ * lock, a credentials change and the view's wallet being removed stop the view and close its
  * socket. Frames are parsed against bounded schemas and malformed ones dropped with a content-free
  * log — an echoed auth frame would carry the secret.
  */
@@ -484,6 +484,7 @@ export function createPolymarketLive(options: {
   const account = (group: AppGroup): PolymarketLiveView<PolymarketAccountLiveData> => {
     followLock();
     const stream = Symbol("account stream");
+    options.invalidate?.(stream, "gap");
     /* The credentials the auth frame needs — read once at start, dropped on every exit path. */
     let credentials: PolymarketCredentials | undefined;
     let core: AppSocketCore | undefined;
@@ -492,7 +493,7 @@ export function createPolymarketLive(options: {
     const queued: string[] = [];
     let pollCancel: (() => void) | undefined;
     let tradeCancel: (() => void) | undefined;
-    let unsubscribeDelete: (() => void) | undefined;
+    let unsubscribeCredentials: (() => void) | undefined;
 
     const view: AccountView = {
       group,
@@ -513,8 +514,8 @@ export function createPolymarketLive(options: {
         tradeCancel = undefined;
         core?.close();
         core = undefined;
-        unsubscribeDelete?.();
-        unsubscribeDelete = undefined;
+        unsubscribeCredentials?.();
+        unsubscribeCredentials = undefined;
         accountViews.delete(view);
         if (accountViews.size === 0) {
           unsubscribeWallet?.();
@@ -526,10 +527,9 @@ export function createPolymarketLive(options: {
         }
       },
     };
-    /* A deleted record must never be re-sent — `disable` deletes through the credential store,
-       the wallet prune is caught by the snapshot check in `followLock`. */
-    unsubscribeDelete = options.credentials.onDelete((deleted) => {
-      if (deleted.walletId === group.walletId && deleted.groupIndex === group.groupIndex) {
+    /* A replaced or deleted record must never be re-sent on reconnect. */
+    unsubscribeCredentials = options.credentials.onChange((changed) => {
+      if (changed.walletId === group.walletId && changed.groupIndex === group.groupIndex) {
         view.stop("not-enabled");
       }
     });
@@ -769,15 +769,25 @@ export function createPolymarketLive(options: {
       }
     };
 
+    const streamGap = () => {
+      snapshotting = undefined;
+      queued.length = 0;
+      options.invalidate?.(stream, "gap");
+      emit({ ...view.state, status: "stale" });
+      startPoll();
+    };
+
     const onUserMessage = (raw: string): void => {
       if (view.closed) {
         return;
       }
       options.invalidate?.(stream, "event");
       if (snapshotting !== undefined) {
-        /* The replay capacity is generous — a flood beyond it is dropped whole. */
+        // A snapshot without a complete replay cannot restore a gap-free stream.
         if (queued.length < MAX_FRAME_EVENTS) {
           queued.push(raw);
+        } else {
+          streamGap();
         }
         return;
       }
@@ -786,12 +796,13 @@ export function createPolymarketLive(options: {
 
     void (async () => {
       try {
-        credentials = await options.credentials.get(group);
+        const record = await options.credentials.get(group);
+        if (view.closed) {
+          return;
+        }
+        credentials = record;
       } catch (error) {
         view.stop(error instanceof PolymarketError ? error.category : "unavailable");
-        return;
-      }
-      if (view.closed) {
         return;
       }
       if (credentials === undefined) {
@@ -822,12 +833,7 @@ export function createPolymarketLive(options: {
           return;
         }
         if (status === "closed" && !next.closedByUser()) {
-          snapshotting = undefined;
-          queued.length = 0;
-          options.invalidate?.(stream, "gap");
-          /* The stream is down — keep the data, mark stale and fall back to REST polling. */
-          emit({ ...view.state, status: "stale" });
-          startPoll();
+          streamGap();
         } else if (status === "connecting") {
           emit({ ...view.state, status: "connecting" });
         }

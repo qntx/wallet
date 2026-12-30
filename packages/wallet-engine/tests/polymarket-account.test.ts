@@ -10,6 +10,7 @@ import { readFileSync } from "node:fs";
  */
 import { createL2Headers } from "@polymarket/clob-client-v2";
 import * as fc from "fast-check";
+import { createPublicClient, custom, HttpRequestError, TimeoutError } from "viem";
 import type { WalletClient } from "viem";
 import { mnemonicToAccount } from "viem/accounts";
 import { beforeAll, describe, expect, it } from "vite-plus/test";
@@ -315,6 +316,57 @@ const interrupt = async (w: ReturnType<typeof funded>, action: () => Promise<voi
   }
 };
 
+const streamingAccount = () => {
+  const socket: AppSocket = {
+    readyState: 1,
+    send: () => undefined,
+    close: () => undefined,
+    onmessage: null,
+    onclose: null,
+    onopen: null,
+    onerror: null,
+  };
+  const w = funded(undefined, {
+    options: { socket: () => socket },
+    override: new Map([
+      ["/v2/positions", { status: 200, body: { data: [], pagination: { has_more: false } } }],
+    ]),
+  });
+  return { w, socket, view: w.pm.live.account(group(0)) };
+};
+
+const brokenOrderBody = (category: "network" | "timeout") => {
+  const funds = collateralFixture(accountAt(0).address);
+  const normal = makeFetch(
+    { funds, serverSeconds: () => NOW / 1000, deployed: funds.deployed },
+    [],
+  );
+  let expire: () => void;
+  return funded(funds, {
+    options: {
+      setTimer: (_ms, fire) => {
+        expire = fire;
+        return () => undefined;
+      },
+      fetch: async (url, init) => {
+        if (!String(url).endsWith(ORDERS)) {
+          return normal(url, init);
+        }
+        return new Response(
+          new ReadableStream({
+            pull: (controller) => {
+              if (category === "timeout") {
+                expire();
+              }
+              controller.error(new TypeError(API_A.passphrase));
+            },
+          }),
+        );
+      },
+    },
+  });
+};
+
 async function collateralFailures(w: ReturnType<typeof funded>) {
   await credentials.put(group(1), { owner: accountAt(0).address, ...API_B });
   try {
@@ -597,9 +649,12 @@ describe("polymarket account — L2 reads", () => {
     { side: "SHORT" },
     { maker_address: spender },
     { signer: undefined },
+    { price: undefined },
+    { original_size: undefined },
+    { size_matched: undefined },
     { product: "margin" },
     { order_type: "FAK" },
-  ])("refuses unsupported or foreign rows %j", async (patch) => {
+  ])("refuses incomplete, unsupported or foreign rows %o", async (patch) => {
     const { buy, read } = funded();
     Object.assign(buy, patch);
     await expect(read()).rejects.toMatchObject({ category: "unavailable" });
@@ -654,6 +709,8 @@ describe("polymarket account — L2 reads", () => {
     await expect(refresh()).rejects.toMatchObject({ category: "unavailable" });
     venue.balance = () => ({ allowances: {} });
     await expect(read()).rejects.toMatchObject({ category: "unavailable" });
+    venue.balance = () => ({ balance: balance.balance });
+    await expect(read()).rejects.toMatchObject({ category: "unavailable" });
     venue.balance = () => ({ ...balance, holds: "1" });
     await expect(read()).rejects.toMatchObject({ category: "unavailable" });
     venue.balance = () => ({ ...balance, balance: "7000000" });
@@ -671,6 +728,62 @@ describe("polymarket account — L2 reads", () => {
     node.chain = "0x1";
     await expect(read()).rejects.toMatchObject({ category: "unavailable" });
   });
+
+  it("refuses missing RPC corroboration and switching Polygon clients during a scan", async () => {
+    const first = collateralFixture(accountAt(0).address);
+    const second = collateralFixture(accountAt(0).address);
+    let current = first.networks;
+    const w = funded(first, {
+      options: {
+        networks: {
+          client: (network) => current.client(network),
+          independentClient: (network) => current.independentClient(network),
+        },
+      },
+    });
+    await expect(
+      interrupt(w, async () => {
+        current = second.networks;
+        await Promise.resolve();
+      }),
+    ).rejects.toMatchObject({ category: "unavailable" });
+    await expect(w.read()).resolves.toMatchObject({ available: "7000000" });
+    current = { ...second.networks, independentClient: () => ({ kind: "unavailable" }) };
+    await expect(w.read()).rejects.toMatchObject({ category: "unavailable" });
+  });
+
+  it.each([
+    ["network", HttpRequestError],
+    ["timeout", TimeoutError],
+  ] as const)("preserves %s on offline Polygon reads", async (category, RpcError) => {
+    const detail = { url: "https://rpc.invalid", body: { marker: "no-rpc-payload" } };
+    const client = createPublicClient({
+      transport: custom({
+        request: async () => {
+          await Promise.resolve();
+          throw new RpcError(detail);
+        },
+      }),
+    });
+    const w = funded(undefined, {
+      options: {
+        networks: { client: () => client, independentClient: () => ({ kind: "not-needed" }) },
+      },
+    });
+    const failure = await w.read().catch((error: unknown) => error);
+    expect(failure).toMatchObject({ category, cause: undefined });
+    expect(String(failure)).not.toContain(detail.body.marker);
+  });
+
+  it.each(["network", "timeout"] as const)(
+    "preserves %s while reading an authenticated body",
+    async (category) => {
+      const w = brokenOrderBody(category);
+      const failure = await w.read().catch((error: unknown) => error);
+      expect(failure).toMatchObject({ category, cause: undefined });
+      expect(String(failure)).not.toContain(API_A.passphrase);
+    },
+  );
 
   it("rejects a changed signer between scans even for identical principal", async () => {
     const { read, venue, buy, page, requests } = funded();
@@ -752,6 +865,18 @@ describe("polymarket account — L2 reads", () => {
     }
   });
 
+  it("invalidates a read when credentials rotate and return to the original key", async () => {
+    const w = funded();
+    const owner = accountAt(0).address;
+    await expect(
+      interrupt(w, async () => {
+        await credentials.put(group(0), { owner, ...API_B });
+        await credentials.put(group(0), { owner, ...API_A });
+      }),
+    ).rejects.toMatchObject({ category: "unavailable" });
+    expect(w.requests.filter((request) => request.url.pathname === ORDERS)).toHaveLength(1);
+  });
+
   it("refuses an unreconciled relay across restart without consuming the record", async () => {
     const store = createMemoryEngineStore();
     const storage = createAppStorage("polymarket", () => store);
@@ -789,24 +914,12 @@ describe("polymarket account — L2 reads", () => {
   });
 
   it("invalidates on user frames and refuses reads through a stream gap", async () => {
-    const socket: AppSocket = {
-      readyState: 1,
-      send: () => undefined,
-      close: () => undefined,
-      onmessage: null,
-      onclose: null,
-      onopen: null,
-      onerror: null,
-    };
-    const w = funded(undefined, {
-      options: { socket: () => socket },
-      override: new Map([
-        ["/v2/positions", { status: 200, body: { data: [], pagination: { has_more: false } } }],
-      ]),
-    });
-    const view = w.pm.live.account(group(0));
+    const { w, socket, view } = streamingAccount();
     try {
       await until(() => socket.onopen !== null);
+      w.venue.now += 1;
+      w.ledger.observedAt = w.venue.now;
+      await expect(w.read()).rejects.toMatchObject({ category: "unavailable" });
       socket.onopen?.();
       await until(() => view.getState().status === "live");
       w.venue.now += 1;
@@ -825,6 +938,24 @@ describe("polymarket account — L2 reads", () => {
           await Promise.resolve();
         }),
       ).rejects.toMatchObject({ category: "unavailable" });
+      w.venue.now += 1;
+      w.ledger.observedAt = w.venue.now;
+      await expect(w.read()).rejects.toMatchObject({ category: "unavailable" });
+    } finally {
+      await view.close();
+    }
+  });
+
+  it("keeps a stream gap when the snapshot replay buffer overflows", async () => {
+    const { w, socket, view } = streamingAccount();
+    try {
+      await until(() => socket.onopen !== null);
+      socket.onopen?.();
+      for (let i = 0; i < 257; i += 1) {
+        socket.onmessage?.({ data: "[]" });
+      }
+      await until(() => view.getState().status !== "connecting");
+      expect(view.getState().status).toBe("stale");
       w.venue.now += 1;
       w.ledger.observedAt = w.venue.now;
       await expect(w.read()).rejects.toMatchObject({ category: "unavailable" });
@@ -989,7 +1120,7 @@ const replay = async (w: ReturnType<typeof funded>, trace: Action[]) => {
     ledger.revision += 1;
     node.total = BigInt(book.cash) * 1_000_000n;
     node.latest = node.total;
-    balance.balance = `${book.cash}000000`;
+    balance.balance = String(book.cash * 1_000_000);
     buy.size_matched = String(6 - book.pendingShares);
     const rows = book.pendingShares === 0 ? [] : [buy];
     venue.page = () => page(rows);
