@@ -141,7 +141,7 @@ const BASE_ORDER: PolymarketOrder = {
   makerAddress: WALLET,
 };
 
-let accountBehavior: "ok" | "fail" | "unlock" | "not-enabled" = "ok";
+let accountBehavior: "ok" | "openOrders" | "positions" | "trades" | "unlock" | "not-enabled" = "ok";
 const calls = { locate: 0, openOrders: 0, positions: 0, trades: 0 };
 const accountStub = (): PolymarketAccountReads =>
   ({
@@ -156,16 +156,16 @@ const accountStub = (): PolymarketAccountReads =>
     openOrders: async () => {
       await Promise.resolve();
       calls.openOrders += 1;
-      if (accountBehavior === "fail") {
-        throw new PolymarketError("unavailable", "boom");
+      if (accountBehavior === "openOrders") {
+        throw new PolymarketError("network", "offline");
       }
       return { items: [BASE_ORDER] };
     },
     positions: async () => {
       await Promise.resolve();
       calls.positions += 1;
-      if (accountBehavior === "fail") {
-        throw new PolymarketError("unavailable", "boom");
+      if (accountBehavior === "positions") {
+        throw new PolymarketError("network", "offline");
       }
       if (accountBehavior === "not-enabled") {
         throw new PolymarketError("not-enabled", "no creds");
@@ -175,8 +175,8 @@ const accountStub = (): PolymarketAccountReads =>
     trades: async () => {
       await Promise.resolve();
       calls.trades += 1;
-      if (accountBehavior === "fail") {
-        throw new PolymarketError("unavailable", "boom");
+      if (accountBehavior === "trades") {
+        throw new PolymarketError("network", "offline");
       }
       return { items: [] };
     },
@@ -581,6 +581,54 @@ describe("polymarket live account views", () => {
       PLACEMENT_ID,
     ]);
   });
+
+  const failures = ["openOrders", "positions", "trades"] as const;
+  const streams = [
+    { state: "intact", interrupt: () => undefined, expected: [] },
+    { state: "disconnected", interrupt: (socket: Fake) => socket.drop(), expected: [BASE_ORDER] },
+    {
+      state: "overflowed",
+      interrupt(socket: Fake) {
+        for (let i = 0; i < 256; i += 1) {
+          socket.recv("[]");
+        }
+      },
+      expected: [BASE_ORDER],
+    },
+  ];
+
+  it.each(failures.flatMap((read) => streams.map((stream) => ({ read, ...stream }))))(
+    "replays a queued cancellation only for an intact reconnect stream ($read offline, $state)",
+    async ({ read, interrupt, expected }) => {
+      const { live, timers } = setup();
+      const view = live.account(group);
+      try {
+        await flush();
+        sockets[0]!.opened();
+        await flush();
+        expect(view.getState().data?.openOrders).toStrictEqual([BASE_ORDER]);
+        sockets[0]!.drop();
+        await timers.fire(500);
+        accountBehavior = read;
+        const socket = sockets[1]!;
+        socket.opened();
+        socket.recv(
+          JSON.stringify({ event_type: "order", id: BASE_ORDER.id, type: "CANCELLATION" }),
+        );
+        expect(view.getState().data?.openOrders).toStrictEqual([BASE_ORDER]);
+        interrupt(socket);
+        await flush();
+        expect(view.getState().status).toBe("stale");
+        expect(view.getState().data?.openOrders).toStrictEqual(expected);
+        await timers.fire(10_000);
+        await flush();
+        expect(calls[read]).toBe(3);
+        expect(view.getState().data?.openOrders).toStrictEqual(expected);
+      } finally {
+        await view.close();
+      }
+    },
+  );
 
   it("debounces trade events into one trades+positions re-read", async () => {
     const { live, timers } = setup();

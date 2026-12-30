@@ -731,7 +731,8 @@ export function createPolymarketLive(options: {
           view.stop(error.category);
           return;
         }
-        streamGap();
+        // A failed REST read leaves this socket's queued events valid against the retained data.
+        markStale();
       } finally {
         if (snapshotting === epoch) {
           snapshotting = undefined;
@@ -744,14 +745,18 @@ export function createPolymarketLive(options: {
       }
     };
 
-    const streamGap = () => {
-      snapshotting = undefined;
-      queued.length = 0;
+    const markStale = () => {
       if (!view.closed && view.state.status !== "stale") {
         options.invalidate?.(stream, "gap");
         emit({ ...view.state, status: "stale" });
         startPoll();
       }
+    };
+
+    const streamGap = () => {
+      snapshotting = undefined;
+      queued.length = 0;
+      markStale();
     };
 
     const dropped = (
