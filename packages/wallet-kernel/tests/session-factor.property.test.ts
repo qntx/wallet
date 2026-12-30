@@ -77,7 +77,7 @@ describe("session factor: presence ceremony invariants", () => {
     { timeout: 60_000 },
     async () => {
       await fc.assert(
-        fc.asyncProperty(
+        fc.property(
           fc.array(fc.constantFrom(...OPS), { minLength: 10, maxLength: 40 }),
           async (ops) => {
             const fake = fakeKeystore();

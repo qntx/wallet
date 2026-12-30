@@ -105,8 +105,8 @@ describe("tron address encodings", () => {
   it(
     "round-trips random 20-byte bodies through bytes, hex and EVM forms",
     { timeout: 30_000 },
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(fc.uint8Array({ minLength: 20, maxLength: 20 }), (body) => {
           const encoded = tronAddressFromBytes(Uint8Array.of(0x41, ...body));
           expect(isTronAddress(encoded)).toBe(true);
@@ -121,8 +121,8 @@ describe("tron address encodings", () => {
   it(
     "isTronAddress returns a boolean on arbitrary strings without throwing",
     { timeout: 30_000 },
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(fc.string({ maxLength: 64 }), (value) => {
           expect(isTronAddress(value)).toBeTypeOf("boolean");
         }),

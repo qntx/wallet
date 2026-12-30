@@ -100,8 +100,8 @@ function withoutEmptyCapabilities(
 describe("decode robustness", () => {
   it.each(DECODERS)(
     "arbitrary bytes into %s decode",
-    (_name, def) => {
-      fc.assert(
+    async (_name, def) => {
+      await fc.assert(
         fc.property(fc.uint8Array(), (data) => {
           expect(() => onlyOneKeyError(() => decode(def, data))).not.toThrow();
         }),
@@ -113,8 +113,8 @@ describe("decode robustness", () => {
 
   it(
     "arbitrary bytes into decodeMessage",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(fc.uint8Array(), (data) => {
           expect(() => onlyOneKeyError(() => decodeMessage(data))).not.toThrow();
         }),
@@ -139,8 +139,8 @@ describe("mutations are never accepted as the original", () => {
 
   it(
     "bit flips",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(fc.nat(), (at) => {
           expect(mutateAndDecode(encodedFeatures, Features, flipByte(at))).not.toStrictEqual({
             ok: true,
@@ -155,8 +155,8 @@ describe("mutations are never accepted as the original", () => {
 
   it(
     "truncations",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(fc.nat(), (at) => {
           expect(mutateAndDecode(encodedFeatures, Features, zeroFrom(at))).not.toStrictEqual({
             ok: true,
@@ -173,8 +173,8 @@ describe("mutations are never accepted as the original", () => {
 describe("round trips", () => {
   it(
     "payloads survive encode/decode",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(fc.uint8Array({ maxLength: 512 }), fc.nat({ max: 0xffff }), (payload, type) => {
           const message = decodeMessage(encodeMessage(type, payload));
           expect(message.type).toBe(type);
@@ -188,8 +188,8 @@ describe("round trips", () => {
 
   it(
     "decoded Features survive decode(encode())",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(
           fc.record({
             majorVersion: fc.nat({ max: 0xff_ff_ff_ff }),

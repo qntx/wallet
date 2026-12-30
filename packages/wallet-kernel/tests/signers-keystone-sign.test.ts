@@ -1027,8 +1027,8 @@ describe("a hostile psbt answer is refused", () => {
 });
 
 describe("the response parser only ever throws KernelError", () => {
-  it("random bytes as each signature payload", () => {
-    fc.assert(
+  it("random bytes as each signature payload", async () => {
+    await fc.assert(
       fc.property(fc.uint8Array({ maxLength: 600 }), (bytes) => {
         expect(codeOf(bytes)).toBe("safe");
       }),

@@ -134,8 +134,8 @@ describe("ledger framing", () => {
     integrity(() => bleMtu(Uint8Array.of(0x08, 0, 0, 0, 0)));
   });
 
-  it("round-trips arbitrary APDUs over HID and BLE", () => {
-    fc.assert(
+  it("round-trips arbitrary APDUs over HID and BLE", async () => {
+    await fc.assert(
       fc.property(
         fc.uint8Array({ minLength: 5, maxLength: 260 }),
         fc.integer({ min: 0, max: 0xffff }),
@@ -206,8 +206,8 @@ describe("ledger framing", () => {
     input(() => bleFrames(new Uint8Array(5), 256));
   });
 
-  it("fuzz: assemblers only throw WalletError on hostile inputs", () => {
-    expect(() =>
+  it("fuzz: assemblers only throw WalletError on hostile inputs", async () => {
+    await expect(
       fc.assert(
         fc.property(
           fc.array(fc.uint8Array({ minLength: 0, maxLength: 80 }), { maxLength: 8 }),
@@ -230,11 +230,11 @@ describe("ledger framing", () => {
         ),
         { numRuns: FUZZ_RUNS },
       ),
-    ).not.toThrow();
+    ).resolves.toBeUndefined();
   }, 600_000);
 
-  it("fuzz: frame generators only throw WalletError on hostile inputs", () => {
-    expect(() =>
+  it("fuzz: frame generators only throw WalletError on hostile inputs", async () => {
+    await expect(
       fc.assert(
         fc.property(
           fc.uint8Array({ minLength: 0, maxLength: 300 }),
@@ -248,6 +248,6 @@ describe("ledger framing", () => {
         ),
         { numRuns: FUZZ_RUNS },
       ),
-    ).not.toThrow();
+    ).resolves.toBeUndefined();
   }, 600_000);
 });

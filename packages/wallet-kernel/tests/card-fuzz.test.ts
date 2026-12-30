@@ -337,16 +337,20 @@ const resultDataFault = (index: number, sw: number, data: Uint8Array): void => {
 };
 
 describe("unwrap fuzz", () => {
-  it("random response records are always rejected with a CardError", { timeout: TIMEOUT }, () => {
-    expect.hasAssertions();
-    fc.assert(fc.property(fc.uint8Array({ maxLength: 600 }), randomRecordRejected), {
-      numRuns: RUNS,
-    });
-  });
+  it(
+    "random response records are always rejected with a CardError",
+    { timeout: TIMEOUT },
+    async () => {
+      expect.hasAssertions();
+      await fc.assert(fc.property(fc.uint8Array({ maxLength: 600 }), randomRecordRejected), {
+        numRuns: RUNS,
+      });
+    },
+  );
 
-  it("truncated and extended valid records are never accepted", { timeout: TIMEOUT }, () => {
+  it("truncated and extended valid records are never accepted", { timeout: TIMEOUT }, async () => {
     expect.hasAssertions();
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.integer({ min: 0, max: 1 }),
         fc.integer({ min: 1, max: 50 }),
@@ -357,24 +361,28 @@ describe("unwrap fuzz", () => {
     );
   });
 
-  it("single-bit mutations of a valid record are never accepted", { timeout: TIMEOUT }, () => {
-    expect.hasAssertions();
-    fc.assert(
-      fc.property(
-        fc.integer({ min: 0, max: 3 }),
-        fc.integer({ min: 0, max: 16_000 }),
-        flippedRecordRejected,
-      ),
-      { numRuns: RUNS },
-    );
-  });
+  it(
+    "single-bit mutations of a valid record are never accepted",
+    { timeout: TIMEOUT },
+    async () => {
+      expect.hasAssertions();
+      await fc.assert(
+        fc.property(
+          fc.integer({ min: 0, max: 3 }),
+          fc.integer({ min: 0, max: 16_000 }),
+          flippedRecordRejected,
+        ),
+        { numRuns: RUNS },
+      );
+    },
+  );
 
   it(
     "replayed earlier records and out-of-order responses are never accepted",
     { timeout: TIMEOUT },
-    () => {
+    async () => {
       expect.hasAssertions();
-      fc.assert(fc.property(fc.uint8Array({ maxLength: 200 }), replayAndOrderRejected), {
+      await fc.assert(fc.property(fc.uint8Array({ maxLength: 200 }), replayAndOrderRejected), {
         numRuns: Math.ceil(RUNS / 4),
       });
     },
@@ -385,34 +393,38 @@ describe("decoder fuzz", () => {
   it.each(decoders)(
     "decode.%s only throws CardError on random data",
     { timeout: TIMEOUT },
-    (_name, fn) => {
+    async (_name, fn) => {
       expect.hasAssertions();
-      fc.assert(
+      await fc.assert(
         fc.property(fc.uint8Array({ maxLength: 600 }), (data) => decoderSafe(fn, data)),
         { numRuns: Math.ceil(RUNS / 4) },
       );
     },
   );
 
-  it("decode.offer only throws CardError on random target identities", { timeout: TIMEOUT }, () => {
-    expect.hasAssertions();
-    fc.assert(fc.property(fc.uint8Array({ maxLength: 70 }), offerTargetSafe), {
-      numRuns: Math.ceil(RUNS / 4),
-    });
-  });
+  it(
+    "decode.offer only throws CardError on random target identities",
+    { timeout: TIMEOUT },
+    async () => {
+      expect.hasAssertions();
+      await fc.assert(fc.property(fc.uint8Array({ maxLength: 70 }), offerTargetSafe), {
+        numRuns: Math.ceil(RUNS / 4),
+      });
+    },
+  );
 });
 
 describe("openResponse fuzz", () => {
-  it("random responses are never accepted", { timeout: TIMEOUT }, () => {
+  it("random responses are never accepted", { timeout: TIMEOUT }, async () => {
     expect.hasAssertions();
-    fc.assert(fc.property(fc.uint8Array({ maxLength: 600 }), randomOpenRejected), {
+    await fc.assert(fc.property(fc.uint8Array({ maxLength: 600 }), randomOpenRejected), {
       numRuns: Math.ceil(RUNS / 4),
     });
   });
 
-  it("mutations of the valid response are never accepted", { timeout: TIMEOUT }, () => {
+  it("mutations of the valid response are never accepted", { timeout: TIMEOUT }, async () => {
     expect.hasAssertions();
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.integer({ min: 0, max: 7000 }),
         fc.constantFrom("flip", "truncate", "extend"),
@@ -424,18 +436,18 @@ describe("openResponse fuzz", () => {
 });
 
 describe("edwardsEncode fuzz", () => {
-  it("random 64-byte Wei25519 inputs only throw CardError", { timeout: TIMEOUT }, () => {
+  it("random 64-byte Wei25519 inputs only throw CardError", { timeout: TIMEOUT }, async () => {
     expect.hasAssertions();
-    fc.assert(fc.property(fc.uint8Array({ minLength: 64, maxLength: 64 }), edwardsSafe), {
+    await fc.assert(fc.property(fc.uint8Array({ minLength: 64, maxLength: 64 }), edwardsSafe), {
       numRuns: RUNS,
     });
   });
 });
 
 describe("result fuzz", () => {
-  it("random sw/data per command only throws CardError", { timeout: TIMEOUT }, () => {
+  it("random sw/data per command only throws CardError", { timeout: TIMEOUT }, async () => {
     expect.hasAssertions();
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.integer({ min: 0, max: 10_000 }),
         fc.integer({ min: 0, max: 0xffff }),
@@ -446,9 +458,9 @@ describe("result fuzz", () => {
     );
   });
 
-  it("a failing sw carrying data is always a card fault", { timeout: TIMEOUT }, () => {
+  it("a failing sw carrying data is always a card fault", { timeout: TIMEOUT }, async () => {
     expect.hasAssertions();
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.integer({ min: 0, max: 10_000 }),
         fc.integer({ min: 0, max: 0xfffe }).filter((sw) => sw !== 0x9000),

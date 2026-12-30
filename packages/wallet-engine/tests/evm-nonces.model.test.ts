@@ -298,41 +298,45 @@ const settleAll = (env: { nonces: EvmNonces }, m: Model): void => {
 };
 
 describe("EvmNonces model", () => {
-  it("a released lower nonce is re-filled before any higher one signs", { timeout: 60_000 }, () => {
-    fc.assert(
-      fc.property(fc.array(commandArb, { minLength: 0, maxLength: 60 }), (commands) => {
-        const env = { nonces: new EvmNonces() };
-        const m = model();
-        for (const cmd of commands) {
-          runCommand(env, m, cmd);
-          checkInvariant(env, m);
-        }
-        settleAll(env, m);
-        // MEMORY: everything settled leaves nothing held and the next send at the chain nonce.
-        expect(m.live.size).toBe(0);
-        expect(env.nonces.next(NET, FROM, m.chainNonce)).toBe(m.chainNonce);
-        for (let n = m.chainNonce; n <= m.chainNonce + 3; n += 1) {
-          expect(env.nonces.taken(NET, FROM, n)).toBe(false);
-        }
-      }),
-      {
-        numRuns: 2000,
-        seed: 7,
-        // A send holds 0, a second send holds 1, the first dies — nonce 0 must be signed again.
-        examples: [
-          [
+  it(
+    "a released lower nonce is re-filled before any higher one signs",
+    { timeout: 60_000 },
+    async () => {
+      await fc.assert(
+        fc.property(fc.array(commandArb, { minLength: 0, maxLength: 60 }), (commands) => {
+          const env = { nonces: new EvmNonces() };
+          const m = model();
+          for (const cmd of commands) {
+            runCommand(env, m, cmd);
+            checkInvariant(env, m);
+          }
+          settleAll(env, m);
+          // MEMORY: everything settled leaves nothing held and the next send at the chain nonce.
+          expect(m.live.size).toBe(0);
+          expect(env.nonces.next(NET, FROM, m.chainNonce)).toBe(m.chainNonce);
+          for (let n = m.chainNonce; n <= m.chainNonce + 3; n += 1) {
+            expect(env.nonces.taken(NET, FROM, n)).toBe(false);
+          }
+        }),
+        {
+          numRuns: 2000,
+          seed: 7,
+          // A send holds 0, a second send holds 1, the first dies — nonce 0 must be signed again.
+          examples: [
             [
-              { kind: "prepare", lag: 0 },
-              { kind: "commit", pick: 0 },
-              { kind: "prepare", lag: 0 },
-              { kind: "commit", pick: 0 },
-              { kind: "drop", pick: 0 },
-            ] as Command[],
+              [
+                { kind: "prepare", lag: 0 },
+                { kind: "commit", pick: 0 },
+                { kind: "prepare", lag: 0 },
+                { kind: "commit", pick: 0 },
+                { kind: "drop", pick: 0 },
+              ] as Command[],
+            ],
           ],
-        ],
-      },
-    );
-  });
+        },
+      );
+    },
+  );
 
   it("a refused send frees its nonce — the next send re-issues it", () => {
     const nonces = new EvmNonces();

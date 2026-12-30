@@ -1,5 +1,5 @@
 // oxlint-disable vitest/no-conditional-in-test -- property runners branch on the generated case
-import { array, assert, asyncProperty, integer, property, record } from "fast-check";
+import { array, assert, integer, property, record } from "fast-check";
 /**
  * Properties over the budget math:
  *
@@ -148,8 +148,8 @@ describe("bucket property", () => {
   it(
     "grants stay inside the sliding caps and every rate window's bucket bound",
     { timeout: 120_000 },
-    () => {
-      assert(
+    async () => {
+      await assert(
         property(rateWindows, spendCap, bucketSteps, (rate, cap, steps) => {
           const hasCap = cap.day !== undefined || cap.month !== undefined;
           const limits: BudgetLimits = { rate, ...(hasCap ? { cap } : {}) };
@@ -288,7 +288,7 @@ describe("durableBudget lease property", () => {
     { timeout: 60_000 },
     async () => {
       await assert(
-        asyncProperty(
+        property(
           integer({ min: 2, max: 5 }),
           array(
             record({

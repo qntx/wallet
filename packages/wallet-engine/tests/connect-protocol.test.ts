@@ -109,8 +109,8 @@ const requestArb: fc.Arbitrary<BridgeRequest> = fc
   .map((request) => structuredClone(request));
 
 describe("parseRequest properties", () => {
-  it("parseRequest(encodeMessage(r)) deep-equals r for arbitrary valid requests", () => {
-    fc.assert(
+  it("parseRequest(encodeMessage(r)) deep-equals r for arbitrary valid requests", async () => {
+    await fc.assert(
       fc.property(requestArb, fc.option(jsonArb, { nil: undefined }), (request, params) => {
         const full = params === undefined ? request : { ...request, params };
         expect(parseRequest(encodeMessage(full))).toStrictEqual(full);
@@ -118,8 +118,8 @@ describe("parseRequest properties", () => {
     );
   });
 
-  it("never throws on arbitrary strings", () => {
-    fc.assert(
+  it("never throws on arbitrary strings", async () => {
+    await fc.assert(
       fc.property(fc.string(), (data) => {
         parseRequest(data);
         parseReply(data);
@@ -127,8 +127,8 @@ describe("parseRequest properties", () => {
     );
   });
 
-  it("never throws on arbitrary JSON", () => {
-    fc.assert(
+  it("never throws on arbitrary JSON", async () => {
+    await fc.assert(
       fc.property(fc.anything(), (value) => {
         const data = JSON.stringify(value) ?? "undefined";
         parseRequest(data);
@@ -154,7 +154,7 @@ describe("parseRequest properties", () => {
     });
   });
 
-  it("a mutated field is accepted iff the replacement is itself valid for the field", () => {
+  it("a mutated field is accepted iff the replacement is itself valid for the field", async () => {
     const base: BridgeRequest = {
       qntx: 1,
       doc: DOC,
@@ -170,7 +170,7 @@ describe("parseRequest properties", () => {
       provider: (value) => (BRIDGE_PROVIDERS as ReadonlyArray<unknown>).includes(value),
       method: (value) => typeof value === "string" && /^[\u0021-\u007E]{1,128}$/.test(value),
     };
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.anything(),
         fc.constantFrom("qntx", "doc", "id", "provider", "method"),
@@ -189,7 +189,7 @@ describe("parseRequest properties", () => {
     );
   });
 
-  it("an arbitrary extra key is always rejected", () => {
+  it("an arbitrary extra key is always rejected", async () => {
     const base: BridgeRequest = {
       qntx: 1,
       doc: DOC,
@@ -197,7 +197,7 @@ describe("parseRequest properties", () => {
       provider: "eip1193",
       method: "eth_chainId",
     };
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc
           .string()

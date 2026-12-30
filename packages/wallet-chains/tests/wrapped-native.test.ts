@@ -121,8 +121,8 @@ describe("wrapped-native decode", () => {
   it(
     "arbitrary calldata to a wrapped native returns undefined or a well-formed result",
     { timeout: 10_000 },
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(arbitraryCalldata, fc.bigInt({ min: 0n, max: 2n ** 64n }), (data, value) => {
           expect(undefinedOrWellFormed(attempt(() => decode(WETH, data, value)))).toBe(true);
         }),
