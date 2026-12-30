@@ -137,8 +137,8 @@ describe("hostile signature and psbt answers are integrity", () => {
   ];
   const SIGNATURE_MAP_CODECS = SIGNATURE_CODECS.filter(([type]) => type !== "crypto-psbt");
 
-  it("random bytes only ever throw KernelError", () => {
-    fc.assert(
+  it("random bytes only ever throw KernelError", async () => {
+    await fc.assert(
       fc.property(fc.uint8Array({ maxLength: 600 }), (bytes) => {
         for (const [type, codec] of SIGNATURE_CODECS) {
           expect(code(() => decodeUr(type, bytes, codec))).not.toBe("not-a-kernel-error");

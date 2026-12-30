@@ -262,8 +262,8 @@ describe("parsePushMessage", () => {
     expect(parsePushMessage(value)).toBeUndefined();
   });
 
-  it("never throws on arbitrary values", () => {
-    fc.assert(
+  it("never throws on arbitrary values", async () => {
+    await fc.assert(
       fc.property(fc.anything(), (value) => {
         expect(() => parsePushMessage(value)).not.toThrow();
       }),
@@ -415,8 +415,8 @@ describe("parsePushPlaintext", () => {
     expect(parsePushPlaintext(text)).toBeUndefined();
   });
 
-  it("never throws on arbitrary strings, and what it accepts is canonical", () => {
-    fc.assert(
+  it("never throws on arbitrary strings, and what it accepts is canonical", async () => {
+    await fc.assert(
       fc.property(fc.string(), (text) => {
         expect(() => parsePushPlaintext(text)).not.toThrow();
         expect(reserializeOk(text)).toBe(true);
@@ -425,8 +425,8 @@ describe("parsePushPlaintext", () => {
     );
   });
 
-  it("serializes generated documents to themselves", () => {
-    fc.assert(
+  it("serializes generated documents to themselves", async () => {
+    await fc.assert(
       fc.property(arbPlaintext, (p) => {
         expect(parsePushPlaintext(serializePushPlaintext(p))).toStrictEqual(p);
       }),

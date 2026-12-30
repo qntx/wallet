@@ -18,8 +18,8 @@ const interop = (loadVectors("slip39-interop.json") as { cases: InteropCase[] })
 const valid20 = interop[1]!.mnemonics[0]![0]!; // single group 2-of-3, 128-bit, 20 words
 
 describe("slip39 decode fuzz", () => {
-  it("arbitrary strings never throw — a typed result always comes back", () => {
-    fc.assert(
+  it("arbitrary strings never throw — a typed result always comes back", async () => {
+    await fc.assert(
       fc.property(fc.string(), (text) => {
         const outcome = decode(text);
         expect(outcome.status).toBeOneOf(["ok", "rejected"]);
@@ -31,8 +31,8 @@ describe("slip39 decode fuzz", () => {
     );
   });
 
-  it("arbitrary in-list word sequences never throw", () => {
-    fc.assert(
+  it("arbitrary in-list word sequences never throw", async () => {
+    await fc.assert(
       fc.property(fc.array(fc.constantFrom(...WORDS), { minLength: 0, maxLength: 40 }), (words) => {
         const outcome = decode(words.join(" "));
         expect(outcome.status).toBeOneOf(["ok", "rejected"]);
@@ -41,9 +41,9 @@ describe("slip39 decode fuzz", () => {
     );
   });
 
-  it("1-3 substituted words of a valid share are always rejected (RS1024 is MDS)", () => {
+  it("1-3 substituted words of a valid share are always rejected (RS1024 is MDS)", async () => {
     const words = valid20.split(" ");
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.integer({ min: 1, max: 3 }),
         fc.array(fc.integer({ min: 0, max: words.length - 1 }), { minLength: 3, maxLength: 3 }),
@@ -112,8 +112,8 @@ function splitFromSeed(
 }
 
 describe("slip39 round-trip fuzz", () => {
-  it("any qualifying subset recovers the EMS; a subset missing one needed share never completes", () => {
-    fc.assert(
+  it("any qualifying subset recovers the EMS; a subset missing one needed share never completes", async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 1, max: 1_000_000 }),
         fc.constantFrom(16, 32),
@@ -181,8 +181,8 @@ describe("slip39 round-trip fuzz", () => {
     );
   });
 
-  it("encode(decode(x)) round-trips every generated share", () => {
-    fc.assert(
+  it("encode(decode(x)) round-trips every generated share", async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 1, max: 1_000_000 }),
         fc.constantFrom(16, 32),

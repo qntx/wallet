@@ -266,28 +266,34 @@ describe("an unrecognised function of a table token is blind", () => {
     .map((b) => `0x${[...b].map((x) => x.toString(16).padStart(2, "0")).join("")}`)
     .filter((data) => !STANDARD_SELECTORS.has(data));
 
-  it("every table token's unknown selector is blind", () => {
-    for (const [chainId, address] of tableTokens((a) => !FIAT24_TOKENS.has(a))) {
-      fc.assert(
-        fc.property(selector, (data) => {
-          expect(decodeEvm(tx(address, data, "0x0", chainId), SIGNER).blind).toBe("token-function");
-        }),
-        { numRuns: 25 },
-      );
-    }
+  it("every table token's unknown selector is blind", async () => {
+    await Promise.all(
+      tableTokens((a) => !FIAT24_TOKENS.has(a)).map(async ([chainId, address]) =>
+        fc.assert(
+          fc.property(selector, (data) => {
+            expect(decodeEvm(tx(address, data, "0x0", chainId), SIGNER).blind).toBe(
+              "token-function",
+            );
+          }),
+          { numRuns: 25 },
+        ),
+      ),
+    );
   });
 
-  it("a Fiat24 cash token's unknown selector is blind with the Fiat24 reason", () => {
-    for (const [chainId, address] of tableTokens((a) => FIAT24_TOKENS.has(a))) {
-      fc.assert(
-        fc.property(selector, (data) => {
-          expect(decodeEvm(tx(address, data, "0x0", chainId), SIGNER).blind).toBe(
-            "fiat24-function",
-          );
-        }),
-        { numRuns: 25 },
-      );
-    }
+  it("a Fiat24 cash token's unknown selector is blind with the Fiat24 reason", async () => {
+    await Promise.all(
+      tableTokens((a) => FIAT24_TOKENS.has(a)).map(async ([chainId, address]) =>
+        fc.assert(
+          fc.property(selector, (data) => {
+            expect(decodeEvm(tx(address, data, "0x0", chainId), SIGNER).blind).toBe(
+              "fiat24-function",
+            );
+          }),
+          { numRuns: 25 },
+        ),
+      ),
+    );
   });
 });
 
@@ -352,8 +358,8 @@ describe("calldata to the signing account is blind", () => {
     expect(intent.blind).toBeUndefined();
   });
 
-  it("any non-empty self-calldata that is not a batch is blind", () => {
-    fc.assert(
+  it("any non-empty self-calldata that is not a batch is blind", async () => {
+    await fc.assert(
       fc.property(
         fc
           .uint8Array({ minLength: 1, maxLength: 96 })
@@ -969,8 +975,8 @@ describe("typed data that signs only hashes is blind", () => {
       return doc("Root", message, types);
     });
 
-  it("documents whose leaves are all bytes are blind", () => {
-    fc.assert(
+  it("documents whose leaves are all bytes are blind", async () => {
+    await fc.assert(
       fc.property(bytesDoc, (doc) => {
         const intent = decodeEvm(typed(doc), SIGNER);
         expect(isBlindIntent(intent)).toBe(true);
@@ -1425,9 +1431,9 @@ describe("typed-data leaves agree with an independent EIP-712 hasher", () => {
     }
   };
 
-  it("leaf order, rebuilt hash and single-leaf mutations match the reference hasher", () => {
+  it("leaf order, rebuilt hash and single-leaf mutations match the reference hasher", async () => {
     expect.hasAssertions();
-    fc.assert(fc.property(docArb, checkDifferential), { numRuns: 60 });
+    await fc.assert(fc.property(docArb, checkDifferential), { numRuns: 60 });
   });
 });
 

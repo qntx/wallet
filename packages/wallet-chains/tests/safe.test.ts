@@ -312,12 +312,12 @@ describe("decodeEvm: Safe transactions", () => {
     expect(isBlindIntent(decode(d))).toBe(false);
   });
 
-  it("prices the refund, drops a zero receiver and is blind", () => {
+  it("prices the refund, drops a zero receiver and is blind", async () => {
     const evmAddress = fc
       .uint8Array({ minLength: 20, maxLength: 20 })
       .map((b) => `0x${[...b].map((x) => x.toString(16).padStart(2, "0")).join("")}`);
     const uint256 = fc.bigInt({ min: 0n, max: 2n ** 256n - 1n });
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.record({
           gasPrice: uint256,
@@ -374,7 +374,7 @@ describe("decodeEvm: Safe transactions", () => {
     }
   });
 
-  it("blind exactly when the delegatecall is not a verifiable MultiSend", () => {
+  it("blind exactly when the delegatecall is not a verifiable MultiSend", async () => {
     const hexOf = (b: Uint8Array): string =>
       [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
     const evmAddress = fc.uint8Array({ minLength: 20, maxLength: 20 }).map((b) => `0x${hexOf(b)}`);
@@ -396,7 +396,7 @@ describe("decodeEvm: Safe transactions", () => {
       );
     const data = fc.oneof(packed, fc.constant("0x"), fc.constant(transferData), shortData);
 
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.record({
           operation: fc.constantFrom(0, 1),

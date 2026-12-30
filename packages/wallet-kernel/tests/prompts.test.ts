@@ -2192,8 +2192,8 @@ describe("message and unverifiable-call prompts via the real decoders", () => {
     }
   };
 
-  it("every Seaport item kind renders its token, id or criteria and the zone", () => {
-    fc.assert(
+  it("every Seaport item kind renders its token, id or criteria and the zone", async () => {
+    await fc.assert(
       fc.property(
         fc.array(seaportItem, { minLength: 1, maxLength: 9 }),
         fc.array(seaportItem, { maxLength: 2 }),
