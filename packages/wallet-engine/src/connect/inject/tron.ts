@@ -222,7 +222,10 @@ export function installTron(ctx: TronInstallContext): void {
    * A new host state: the first connected state is a `connect`, then
    * `accountsChanged`/`addressChanged` track the address and `chainChanged` the network.
    */
-  const apply = (state: TronProviderState): void => {
+  const apply = (state: unknown): void => {
+    if (!isProviderState(state)) {
+      return;
+    }
     const nextAddress =
       isRecord(state.address) &&
       typeof state.address.base58 === "string" &&
@@ -254,20 +257,16 @@ export function installTron(ctx: TronInstallContext): void {
   // The initial state answers the first getBlockByNumber(0)/defaultAddress read before the page's
   // own calls settle; later states arrive as `{ event: "tron" }` messages on the shared channel.
   void (async () => {
+    let state: unknown;
     try {
-      const state = await request("tron", { method: "tron_getProviderState" });
-      if (isProviderState(state)) {
-        apply(state);
-      }
+      state = await request("tron", { method: "tron_getProviderState" });
     } catch {
       // A failed state read leaves the provider disconnected; later events still apply.
+      return;
     }
+    apply(state);
   })();
-  on("tron", (state) => {
-    if (isProviderState(state)) {
-      apply(state);
-    }
-  });
+  on("tron", apply);
 
   Object.defineProperty(global, "tron", {
     value: tronGlobal,

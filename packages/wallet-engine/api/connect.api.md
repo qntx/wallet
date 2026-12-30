@@ -318,6 +318,28 @@ export class BitcoinWalletHandler implements BitcoinHandler {
     subscribe(listener: (event: BitcoinEvent) => void): () => void;
 }
 
+// @public (undocumented)
+const BRIDGE_PROVIDERS: readonly ["eip1193", "nostr", "webln", "solana", "bitcoin", "tron"];
+
+// @public (undocumented)
+type BridgeHandlers = {
+    readonly eip1193: Pick<Eip1193Handler, "handle" | "subscribe">;
+    readonly nip07: Pick<Nip07Handler, "handle">;
+    readonly webln: Pick<WeblnHandler, "handle">;
+    readonly solana: Pick<SolanaHandler, "handle" | "subscribe">;
+    readonly bitcoin: Pick<BitcoinHandler, "handle" | "subscribe">;
+    readonly tron: Pick<TronHandler, "handle" | "subscribe">;
+};
+
+// @public (undocumented)
+type BridgeOptions = {
+    readonly connections: Pick<ConnectionController, "checkOrigin" | "invalidateOrigin">;
+    readonly now: () => number;
+};
+
+// @public (undocumented)
+type BridgeProvider = (typeof BRIDGE_PROVIDERS)[number];
+
 // @public
 type BroadcastChannel_2 = "private" | "public";
 
@@ -328,17 +350,10 @@ export type BrowserBridge = {
     readonly dispose: () => void;
 };
 
-// @public (undocumented)
-export type BrowserBridgeOptions = {
-    readonly eip1193: Pick<Eip1193Handler, "handle" | "subscribe">;
-    readonly nip07: Pick<Nip07Handler, "handle">;
-    readonly webln: Pick<WeblnHandler, "handle">;
-    readonly solana: Pick<SolanaHandler, "handle" | "subscribe">;
-    readonly bitcoin: Pick<BitcoinHandler, "handle" | "subscribe">;
-    readonly tron: Pick<TronHandler, "handle" | "subscribe">;
-    readonly connections: Pick<ConnectionController, "checkOrigin" | "invalidateOrigin">;
+// @public
+export type BrowserBridgeOptions = BridgeOptions & Partial<BridgeHandlers> & {
+    readonly providers: ReadonlyArray<BridgeProvider>;
     readonly inject: (script: string) => void;
-    readonly now: () => number;
 };
 
 // @public
@@ -663,7 +678,7 @@ type ControllerOptions<S> = {
     readonly defaultState: () => S;
 };
 
-// @public (undocumented)
+// @public
 export function createBrowserBridge(options: BrowserBridgeOptions): BrowserBridge;
 
 // @public
@@ -881,7 +896,7 @@ type Independent<T> = {
 };
 
 // @public
-export function injectedScript(info: ProviderInfo): string;
+export function injectedScript(info: ProviderInfo, providers: ReadonlyArray<BridgeProvider>): string;
 
 // @public
 type JupiterFeeConfig = {
@@ -964,7 +979,7 @@ export type MiniAppBridge = {
 };
 
 // @public (undocumented)
-export type MiniAppBridgeOptions = Omit<BrowserBridgeOptions, "inject"> & {
+export type MiniAppBridgeOptions = BridgeOptions & BridgeHandlers & {
     readonly app: MiniApp;
     readonly post: (data: string, targetOrigin: string) => void;
 };
