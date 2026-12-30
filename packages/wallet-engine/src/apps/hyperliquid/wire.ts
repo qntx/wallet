@@ -364,7 +364,7 @@ export async function subscribe<K extends keyof Events>(
     type,
     { type, ...args },
     ({ detail }) => {
-      const event: unknown = type === "trades" && Array.isArray(detail) ? detail[0] : detail;
+      const event: unknown = type === "trades" ? Array.isArray(detail) && detail[0] : detail;
       if (!isRecord(event)) {
         return;
       }

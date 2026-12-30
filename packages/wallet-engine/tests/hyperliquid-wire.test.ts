@@ -41,6 +41,10 @@ async function reads(): Promise<void> {
     [markets.spot(), sdk.spotMetaAndAssetCtxs(config)],
     [markets.book(book), sdk.l2Book(config, book)],
     [markets.book({ coin }), sdk.l2Book(config, { coin })],
+    ...([2, 3, 4, 5, null] as const).map((nSigFigs) => [
+      markets.book({ coin, nSigFigs, mantissa: null }),
+      sdk.l2Book(config, { coin, nSigFigs, mantissa: null }),
+    ]),
     [markets.candles(candle), sdk.candleSnapshot(config, candle)],
     [markets.trades({ coin }), sdk.recentTrades(config, { coin })],
     [markets.fundingHistory(candle), sdk.fundingHistory(config, candle)],
@@ -54,6 +58,10 @@ async function reads(): Promise<void> {
       sdk.userFills(config, { user, aggregateByTime: true }),
     ],
     [account.funding({ user }), sdk.userFunding(config, { user })],
+    [
+      account.funding({ user, startTime: "0", endTime: null }),
+      sdk.userFunding(config, { user, startTime: "0", endTime: null }),
+    ],
     [account.portfolio(user), sdk.portfolio(config, { user })],
     [account.rateLimit(user), sdk.userRateLimit(config, { user })],
     [account.fees(user), sdk.userFees(config, { user })],
@@ -154,7 +162,7 @@ async function channels(): Promise<void> {
   const cases = [
     ["l2Book", { coin }, [{ coin }, other]],
     ["l2Book", { ...book, fast: true }, [{ coin }, other]],
-    ["trades", { coin }, [[{ coin }], [other], []]],
+    ["trades", { coin }, [[{ coin }], [other], [], { coin }]],
     [
       "candle",
       { coin, interval: "1h" },
@@ -165,6 +173,7 @@ async function channels(): Promise<void> {
       ],
     ],
     ["clearinghouseState", { user }, accounts],
+    ["spotState", { user }, accounts],
     ["spotState", { user, ignorePortfolioMargin: true }, accounts],
     ["openOrders", { user, dex }, accounts],
     ["userFills", { user }, accounts],
