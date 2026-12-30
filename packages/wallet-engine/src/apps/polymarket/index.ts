@@ -5,12 +5,13 @@
  * through the request pipeline and the host's builder-signed relayer). A host that never imports it
  * bundles none of it.
  *
- * For collateral, supply independent wallet-wide settlement evidence via `polymarket({ settlement
- * })`. `account.balance` and collateral `refreshAllowance` report total and available micro-pUSD
- * under the venue's [balance requirements](https://docs.polymarket.com/concepts/order-lifecycle).
- * Neither the CLOB balance nor [wallet
- * orders](https://docs.polymarket.com/api-reference/trade/get-wallet-open-orders) prove settlement
- * alone. Re-read before spending; never substitute the total on failure.
+ * For collateral, supply independent wallet-wide settlement evidence and the host's group-change
+ * subscription: `polymarket({ settlement, onSelectedGroup: engine.accounts.onSelectedGroup })`.
+ * Switching groups, even temporarily, invalidates an in-flight read. `account.balance` and
+ * collateral `refreshAllowance` report total and available micro-pUSD under the venue's [balance
+ * requirements](https://docs.polymarket.com/concepts/order-lifecycle). Neither the CLOB balance nor
+ * [wallet orders](https://docs.polymarket.com/api-reference/trade/get-wallet-open-orders) prove
+ * settlement alone. Re-read before spending; never substitute the total on failure.
  */
 export { polymarket } from "./app.ts";
 export type { AppsPolymarketConfig } from "./app.ts";

@@ -766,12 +766,14 @@ describe("polymarket live account views", () => {
     expect(calls.locate).toBe(1);
   });
 
-  it("drops hostile frames without a state change and never logs frame content", async () => {
+  it("marks discarded frames stale without changing data or logging frame content", async () => {
     const { live } = setup();
     const view = live.account(group);
     await flush();
     sockets[0]!.opened();
     await flush();
+    const before = view.getState();
+    expect(before.status).toBe("live");
     sockets[0]!.recv("not json at all");
     /* A non-JSON frame can carry a credential — its text must never reach the log either. */
     sockets[0]!.recv(`{"broken ${CREDS.secret}`);
@@ -781,12 +783,13 @@ describe("polymarket live account views", () => {
       JSON.stringify(Array.from({ length: 300 }, (_, i) => ({ ...FRAMES[0], id: `o-${i}` }))),
     );
     sockets[0]!.recv(JSON.stringify({ event_type: "order" }));
+    expect(view.getState().data).toBe(before.data);
     /* The only legit event carries the API key in `owner` — it must never reach view data. */
     sockets[0]!.recv(JSON.stringify({ ...FRAMES[0], owner: CREDS.apiKey }));
     /* An echoed auth frame parses as JSON but matches no event — dropped, content-free. */
     sockets[0]!.recv(String(sockets[0]!.sent[0]));
     const state = view.getState();
-    expect(state.status).toBe("live");
+    expect(state.status).toBe("stale");
     expect(state.data?.openOrders.map((o) => o.id)).toStrictEqual([BASE_ORDER.id, PLACEMENT_ID]);
     const data = JSON.stringify(state.data);
     expect(data).not.toContain(CREDS.apiKey);

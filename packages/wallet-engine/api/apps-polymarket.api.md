@@ -262,9 +262,8 @@ type AppSocket = {
 };
 
 // @public (undocumented)
-export type AppsPolymarketConfig = {
+export type AppsPolymarketConfig = CollateralOptions & {
     readonly builder?: PolymarketBuilder;
-    readonly settlement?: PolymarketSettlement;
 };
 
 // @public (undocumented)
@@ -603,6 +602,15 @@ type ChainRequestMethod = "send" | "speed-up" | "cancel" | "cpfp" | "evm-delegat
 
 // @public
 type Clearable<T> = { readonly [K in keyof T]?: T[K] | undefined; };
+
+// @public (undocumented)
+type CollateralOptions = {
+    readonly settlement?: never;
+    readonly onSelectedGroup?: never;
+} | {
+    readonly settlement: PolymarketSettlement;
+    readonly onSelectedGroup: (listener: () => void) => () => void;
+};
 
 // @public
 abstract class Controller<S extends Record<string, unknown>> {

@@ -23,7 +23,7 @@ import { createPolymarketAccount } from "./account.ts";
 import type { PolymarketAccountReads } from "./account.ts";
 import { createPolymarketChain } from "./chain.ts";
 import { createCollateralGuard, updateCollateral } from "./collateral.ts";
-import type { PolymarketSettlement } from "./collateral.ts";
+import type { CollateralOptions } from "./collateral.ts";
 import type { PolymarketCredentialStore } from "./credentials.ts";
 import { PolymarketError } from "./errors.ts";
 import { createPolymarketFunding } from "./funding.ts";
@@ -57,7 +57,7 @@ export type PolymarketBuilder = {
   }) => Promise<PolymarketBuilderHeaders>;
 };
 
-export type PolymarketProviderOptions = {
+export type PolymarketProviderOptions = CollateralOptions & {
   readonly fetch: typeof globalThis.fetch;
   readonly setTimer: SetTimer;
   readonly now: () => number;
@@ -71,7 +71,6 @@ export type PolymarketProviderOptions = {
   readonly account?: ChainsApi["account"];
   /** The group's stored CLOB credentials — built from `context.storage` by the app definition. */
   readonly credentials: PolymarketCredentialStore;
-  readonly settlement?: PolymarketSettlement;
   /** The encrypted apps store — the relay record lives here, scoped per group. */
   readonly storage: AppStorage;
   /** The approval pipeline orders are signed through. */

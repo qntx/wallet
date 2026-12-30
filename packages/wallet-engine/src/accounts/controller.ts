@@ -518,6 +518,17 @@ export class AccountTreeController extends Controller<AccountTreeState> {
     }
   }
 
+  /** Subscribe to effective selection changes, including automatic fallback and lock. */
+  readonly onSelectedGroup = (listener: () => void): (() => void) =>
+    this.store.subscribe((state, previous) => {
+      if (
+        state.selected?.walletId !== previous.selected?.walletId ||
+        state.selected?.groupIndex !== previous.selected?.groupIndex
+      ) {
+        listener();
+      }
+    });
+
   select(walletId: string, index: number): void {
     const state = this.getState();
     const group = (state.groups[walletId] ?? []).find((g) => g.index === index);

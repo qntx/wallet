@@ -5,22 +5,20 @@
  * monolithic composition built them.
  */
 import type { AppContext, AppDefinition } from "../spi.ts";
-import type { PolymarketSettlement } from "./collateral.ts";
+import type { CollateralOptions } from "./collateral.ts";
 import { createPolymarketCredentials } from "./credentials.ts";
 import { createPolymarketEnable } from "./enable.ts";
 import { createPolymarketProvider } from "./provider.ts";
 import type { PolymarketBuilder, PolymarketProvider } from "./provider.ts";
 import type { PolymarketDetail } from "./state.ts";
 
-export type AppsPolymarketConfig = {
+export type AppsPolymarketConfig = CollateralOptions & {
   /**
    * The host's Remote Builder Signing oracle — its server holds the builder secret and HMACs
    * relayer submissions (design.md 不变量 9). `code` is the bytes32 builder code written into orders;
    * absent means the zero code.
    */
   readonly builder?: PolymarketBuilder;
-  /** Independent wallet-wide ledger. Without it collateral reads fail closed with `unavailable`. */
-  readonly settlement?: PolymarketSettlement;
 };
 
 export function polymarket(
@@ -42,7 +40,9 @@ export function polymarket(
         logger: context.logger,
       });
       const { updateCollateral, ...provider } = createPolymarketProvider({
-        ...(config.settlement === undefined ? {} : { settlement: config.settlement }),
+        ...(config.settlement === undefined
+          ? {}
+          : { settlement: config.settlement, onSelectedGroup: config.onSelectedGroup }),
         fetch: context.fetch,
         setTimer: context.setTimer,
         now: context.now,

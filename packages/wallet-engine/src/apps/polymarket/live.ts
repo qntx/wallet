@@ -25,8 +25,8 @@
  * and falls back to a 10 s REST poll (`source: "poll"`); a reconnect re-sends the auth frame,
  * re-runs the snapshot and returns to `live`/`stream`. `unlock-required`/`not-enabled`, a wallet
  * lock, a credentials change and the view's wallet being removed stop the view and close its
- * socket. Frames are parsed against bounded schemas and malformed ones dropped with a content-free
- * log — an echoed auth frame would carry the secret.
+ * socket. Discarded user frames leave a gap until resynchronization or close. Warnings omit frame
+ * contents — an echoed auth frame would carry the secret.
  */
 import type * as z from "zod/mini";
 
@@ -490,7 +490,7 @@ export function createPolymarketLive(options: {
     let core: AppSocketCore | undefined;
     /* Frames that arrive while a snapshot runs replay after it — apply is idempotent. */
     let snapshotting: symbol | undefined;
-    const queued: string[] = [];
+    const queued: unknown[][] = [];
     let pollCancel: (() => void) | undefined;
     let tradeCancel: (() => void) | undefined;
     let unsubscribeCredentials: (() => void) | undefined;
@@ -589,10 +589,7 @@ export function createPolymarketLive(options: {
         event.maker_address === undefined ||
         !Number.isFinite(createdAt)
       ) {
-        malformed += 1;
-        options.logger.warn(
-          `apps.polymarket.live: dropped an unmappable order event #${malformed}`,
-        );
+        dropped("an unmappable order event");
         return;
       }
       const order: PolymarketOrder = {
@@ -660,22 +657,7 @@ export function createPolymarketLive(options: {
       });
     };
 
-    const applyFrame = (raw: string): void => {
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(raw);
-      } catch {
-        malformed += 1;
-        /* Never log frame content — an echoed auth frame would carry the secret. */
-        options.logger.warn(`apps.polymarket.live: dropped a malformed user frame #${malformed}`);
-        return;
-      }
-      const events = Array.isArray(parsed) ? parsed : [parsed];
-      if (events.length > MAX_FRAME_EVENTS) {
-        malformed += 1;
-        options.logger.warn(`apps.polymarket.live: dropped an oversized user frame #${malformed}`);
-        return;
-      }
+    const applyFrame = (events: ReadonlyArray<unknown>): void => {
       for (const event of events) {
         const order = wsUserOrderEvent.safeParse(event);
         if (order.success) {
@@ -687,8 +669,7 @@ export function createPolymarketLive(options: {
           scheduleTradeRead();
           continue;
         }
-        malformed += 1;
-        options.logger.warn(`apps.polymarket.live: dropped an unparsed user event #${malformed}`);
+        dropped("an unparsed user event");
       }
     };
 
@@ -728,7 +709,6 @@ export function createPolymarketLive(options: {
     const runSnapshot = async (): Promise<void> => {
       const epoch = Symbol("user snapshot");
       snapshotting = epoch;
-      let degraded = false;
       try {
         const data = await snapshot();
         if (view.closed || snapshotting !== epoch) {
@@ -751,47 +731,67 @@ export function createPolymarketLive(options: {
           view.stop(error.category);
           return;
         }
-        options.invalidate?.(stream, "gap");
-        degraded = true;
-        emit({ ...view.state, status: "stale", error: undefined });
+        streamGap();
       } finally {
         if (snapshotting === epoch) {
           snapshotting = undefined;
-          for (const raw of queued.splice(0)) {
+          for (const events of queued.splice(0)) {
             if (!view.closed) {
-              applyFrame(raw);
+              applyFrame(events);
             }
           }
         }
-      }
-      if (degraded && !view.closed) {
-        startPoll();
       }
     };
 
     const streamGap = () => {
       snapshotting = undefined;
       queued.length = 0;
-      options.invalidate?.(stream, "gap");
-      emit({ ...view.state, status: "stale" });
-      startPoll();
+      if (!view.closed && view.state.status !== "stale") {
+        options.invalidate?.(stream, "gap");
+        emit({ ...view.state, status: "stale" });
+        startPoll();
+      }
+    };
+
+    const dropped = (
+      reason:
+        | "a malformed user frame"
+        | "an oversized user frame"
+        | "an unparsed user event"
+        | "an unmappable order event",
+    ) => {
+      streamGap();
+      malformed += 1;
+      // Never log frame content — an echoed auth frame would carry the secret.
+      options.logger.warn(`apps.polymarket.live: dropped ${reason} #${malformed}`);
     };
 
     const onUserMessage = (raw: string): void => {
       if (view.closed) {
         return;
       }
-      options.invalidate?.(stream, "event");
-      if (snapshotting !== undefined) {
-        // A snapshot without a complete replay cannot restore a gap-free stream.
-        if (queued.length < MAX_FRAME_EVENTS) {
-          queued.push(raw);
-        } else {
-          streamGap();
-        }
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(raw);
+      } catch {
+        dropped("a malformed user frame");
         return;
       }
-      applyFrame(raw);
+      // Refuse an incomplete replay before the snapshot can announce a live stream.
+      const events: unknown[] = Array.isArray(parsed) ? parsed : [parsed];
+      if (events.length > MAX_FRAME_EVENTS) {
+        dropped("an oversized user frame");
+        return;
+      }
+      options.invalidate?.(stream, "event");
+      if (snapshotting === undefined) {
+        applyFrame(events);
+      } else if (queued.length < MAX_FRAME_EVENTS) {
+        queued.push(events);
+      } else {
+        streamGap();
+      }
     };
 
     void (async () => {

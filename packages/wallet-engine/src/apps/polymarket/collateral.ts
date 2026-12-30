@@ -50,6 +50,15 @@ export type PolymarketSettlement = (wallet: `0x${string}`) =>
     }
   | undefined;
 
+export type CollateralOptions =
+  | { readonly settlement?: never; readonly onSelectedGroup?: never }
+  | {
+      /** Independent wallet-wide ledger. Without it collateral reads reject with `unavailable`. */
+      readonly settlement: PolymarketSettlement;
+      /** Pass `engine.accounts.onSelectedGroup` to invalidate reads on every selection change. */
+      readonly onSelectedGroup: (listener: () => void) => () => void;
+    };
+
 type Row = z.output<typeof walletOrdersPage>["data"][number];
 
 // Order lifecycle §Balance requirements: only unfilled BUY principal ties up pUSD. Keep
@@ -194,10 +203,13 @@ const measure = async (
 
 // An authenticated error can include reflected credentials, cursor fragments or order data.
 const failure = (error: unknown): PolymarketError => {
-  if (error instanceof TimeoutError) {
+  // Standalone chain reads wrap a failed corroborator as unavailable. Here both RPCs are required.
+  const rpc =
+    error instanceof PolymarketError && error.category === "unavailable" ? error.cause : error;
+  if (rpc instanceof TimeoutError) {
     return new PolymarketError("timeout", "Polygon request timed out");
   }
-  if (error instanceof HttpRequestError && error.status === undefined) {
+  if (rpc instanceof HttpRequestError && rpc.status === undefined) {
     return new PolymarketError("network", "could not reach Polygon");
   }
   if (
@@ -226,14 +238,15 @@ type Guard = {
 };
 
 /** Only in-flight reads hold credentials. A newer read (also across groups) supersedes the old. */
-export function createCollateralGuard(options: {
-  readonly now: () => number;
-  readonly wallet: Wallet;
-  readonly credentials: PolymarketCredentialStore;
-  readonly networks: AppNetworks;
-  readonly storage: AppStorage;
-  readonly settlement?: PolymarketSettlement;
-}): Guard {
+export function createCollateralGuard(
+  options: CollateralOptions & {
+    readonly now: () => number;
+    readonly wallet: Wallet;
+    readonly credentials: PolymarketCredentialStore;
+    readonly networks: AppNetworks;
+    readonly storage: AppStorage;
+  },
+): Guard {
   const gaps = new Set<symbol>();
   let generation = 0;
   let writes = 0;
@@ -293,7 +306,14 @@ export function createCollateralGuard(options: {
         throw unavailable();
       }
     };
+    let offSelection: (() => void) | undefined;
     try {
+      if (options.settlement !== undefined) {
+        // Switching back does not restore the original read, but it is not a venue mutation.
+        offSelection = options.onSelectedGroup(() => {
+          generation += 1;
+        });
+      }
       const auth = await l2.authorize(group);
       check();
       const observe = (credentials: PolymarketCredentials) => {
@@ -371,8 +391,9 @@ export function createCollateralGuard(options: {
       if (locked) {
         throw new PolymarketError("unlock-required", "the vault is locked");
       }
-      throw failure(error);
+      throw generation === current ? failure(error) : unavailable();
     } finally {
+      offSelection?.();
       off();
       stop();
     }

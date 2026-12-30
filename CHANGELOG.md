@@ -13,8 +13,9 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 - `@qntx/wallet-engine/apps/polymarket`: `account.balance` and collateral `refreshAllowance`
   now return `available` in micro-pUSD after open BUY reservations, alongside total `balance`
-  and spender `allowances`. Without independent wallet-wide `settlement` evidence these reads
-  reject with `unavailable`. Conditional-token refreshes are unchanged. (#656)
+  and spender `allowances`. These reads require independent wallet-wide `settlement` evidence
+  and `onSelectedGroup: engine.accounts.onSelectedGroup`. Missing evidence, selection changes
+  during a read and stream gaps give `unavailable`. Conditional-token refreshes are unchanged. (#656)
 
 ## [0.19.0] - 2026-12-30
 

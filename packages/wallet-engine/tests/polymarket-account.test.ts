@@ -13,13 +13,14 @@ import * as fc from "fast-check";
 import { createPublicClient, custom, HttpRequestError, TimeoutError } from "viem";
 import type { WalletClient } from "viem";
 import { mnemonicToAccount } from "viem/accounts";
-import { beforeAll, describe, expect, it } from "vite-plus/test";
+import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import * as z from "zod/mini";
 
 import type { Wallet } from "@qntx/wallet";
 import { chains } from "@qntx/wallet/chains";
 import type { ChainsApi } from "@qntx/wallet/chains";
 
+import { AccountTreeController } from "../src/accounts/controller.ts";
 import { CLOB_HOST, DATA_HOST, RELAYER_HOST } from "../src/apps/polymarket/constants.ts";
 import { PolymarketError } from "../src/apps/polymarket/errors.ts";
 import { createPolymarketHttp } from "../src/apps/polymarket/http.ts";
@@ -132,7 +133,7 @@ type Captured = {
 
 type FetchState = {
   funds?: ReturnType<typeof collateralFixture>;
-  options?: Partial<PolymarketProviderOptions>;
+  options?: Partial<Omit<PolymarketProviderOptions, "settlement" | "onSelectedGroup">>;
   /** `/time` answer in server seconds — default: the real clock. */
   serverSeconds?: () => number;
   /** `/deployed` answer for (address, type) — default: beacon only. */
@@ -219,6 +220,7 @@ const NO_REQUESTS = {
 let wallet: Wallet;
 let walletId: string;
 let backing: EngineStore;
+let accounts: AccountTreeController;
 
 const group = (groupIndex: number): AppGroup => ({ walletId, groupIndex });
 
@@ -233,11 +235,23 @@ beforeAll(async () => {
   ({ wallet, walletId } = await nodeWallet());
   await wallet.vault.unlock(VERIFY).catch(() => undefined);
   backing = createMemoryEngineStore();
+  accounts = new AccountTreeController({
+    wallet,
+    chains: chains(wallet),
+    setTimer,
+    now: () => NOW,
+    logger: { warn: () => undefined },
+  });
+  accounts.setStore(backing);
+  await accounts.init();
+  accounts.addGroup(walletId);
   /* Group 0/1 credentials — the owners are the viem accounts' EIP-55 addresses the kernel's
      `evm.bip44` derivation produces for the same groups. */
   await credentials.put(group(0), { owner: accountAt(0).address, ...API_A });
   await credentials.put(group(1), { owner: accountAt(1).address, ...API_B });
 });
+
+afterAll(async () => accounts.destroy());
 
 const provider = (
   requests: Captured[],
@@ -255,7 +269,12 @@ const provider = (
        evm.bip44 derivation the viem oracle accounts mirror. */
     account: async (params: Parameters<ChainsApi["account"]>[0]) => chains(wallet).account(params),
     /* The chain read mirrors makeFetch's `/deployed` answer — beacon only unless overridden. */
-    ...(state.funds === undefined ? {} : { settlement: () => state.funds?.venue.settlement() }),
+    ...(state.funds === undefined
+      ? {}
+      : {
+          settlement: () => state.funds?.venue.settlement(),
+          onSelectedGroup: accounts.onSelectedGroup,
+        }),
     networks:
       state.funds?.networks ??
       networksStub(
@@ -301,7 +320,11 @@ const funded = (funds = collateralFixture(accountAt(0).address), state: FetchSta
 };
 
 /** Let a second operation finish before the first page of a collateral read returns. */
-const interrupt = async (w: ReturnType<typeof funded>, action: () => Promise<void>) => {
+const interrupt = async (
+  w: ReturnType<typeof funded>,
+  action: () => Promise<void>,
+  read = w.read,
+) => {
   const original = w.venue.page;
   w.venue.page = async (cursor) => {
     const page = original(cursor);
@@ -310,7 +333,7 @@ const interrupt = async (w: ReturnType<typeof funded>, action: () => Promise<voi
     return page;
   };
   try {
-    return await w.read();
+    return await read();
   } finally {
     expect(w.venue.page).toBe(original);
   }
@@ -775,6 +798,39 @@ describe("polymarket account — L2 reads", () => {
     expect(String(failure)).not.toContain(detail.body.marker);
   });
 
+  it.each([
+    ["network", HttpRequestError],
+    ["timeout", TimeoutError],
+  ] as const)(
+    "preserves %s from the collateral corroborator without its payload",
+    async (category, RpcError) => {
+      const first = collateralFixture(accountAt(0).address);
+      const peer = collateralFixture(accountAt(0).address);
+      const w = funded(first, {
+        options: {
+          networks: {
+            client: first.networks.client,
+            independentClient: (network) => ({
+              kind: "available",
+              source: "host",
+              client: peer.networks.client(network),
+            }),
+          },
+        },
+      });
+      const detail = { url: "https://rpc.invalid", body: { marker: "no-peer-payload" } };
+      peer.node.error = new RpcError(detail);
+      const failure = await w.read().catch((error: unknown) => error);
+      expect(peer.node.calls).toStrictEqual([{ blockHash: HASH, requireCanonical: true }]);
+      expect(failure).toMatchObject({ category, cause: undefined });
+      expect(`${String(failure)}${JSON.stringify(failure)}`).not.toContain(detail.body.marker);
+      delete peer.node.error;
+      await expect(w.read()).resolves.toMatchObject({ available: "7000000" });
+      peer.node.total += 1n;
+      await expect(w.refresh()).rejects.toMatchObject({ category: "unavailable" });
+    },
+  );
+
   it.each(["network", "timeout"] as const)(
     "preserves %s while reading an authenticated body",
     async (category) => {
@@ -823,7 +879,40 @@ describe("polymarket account — L2 reads", () => {
     await expect(read()).rejects.toMatchObject({ category: "unavailable" });
   });
 
-  it("drops late reads after another read, group switch, credential deletion or lock/unlock", async () => {
+  it.each([
+    ["read", [1]],
+    ["refresh", [1, 0]],
+  ] as const)(
+    "invalidates a suspended %s on account selection without another read",
+    async (method, sequence) => {
+      const w = funded();
+      accounts.select(walletId, 0);
+      const select = async () => {
+        for (const index of sequence) {
+          accounts.select(walletId, index);
+        }
+        await Promise.resolve();
+      };
+      try {
+        await expect(interrupt(w, select, w[method])).rejects.toMatchObject({
+          category: "unavailable",
+        });
+        expect(accounts.getState().selected?.groupIndex).toBe(sequence.at(-1));
+        expect(w.requests.filter((request) => request.url.pathname === ORDERS)).toHaveLength(1);
+      } finally {
+        accounts.select(walletId, 0);
+      }
+      await expect(
+        interrupt(w, async () => {
+          accounts.select(walletId, 0);
+          accounts.renameGroup(walletId, 0, "Trading");
+          await Promise.resolve();
+        }),
+      ).resolves.toMatchObject({ available: "7000000" });
+    },
+  );
+
+  it("drops late reads after competing reads, credential deletion or lock/unlock", async () => {
     const w = funded();
     await expect(
       interrupt(w, async () => {
@@ -941,6 +1030,52 @@ describe("polymarket account — L2 reads", () => {
       w.venue.now += 1;
       w.ledger.observedAt = w.venue.now;
       await expect(w.read()).rejects.toMatchObject({ category: "unavailable" });
+    } finally {
+      await view.close();
+    }
+  });
+
+  it.each(["live", "connecting"] as const)(
+    "keeps a gap after a single oversized user batch while %s",
+    async (status) => {
+      const { w, socket, view } = streamingAccount();
+      try {
+        await until(() => socket.onopen !== null);
+        socket.onopen?.();
+        await until(() => view.getState().status === status);
+        const events = Array.from({ length: 257 }, () => ({ event_type: "trade", type: "TRADE" }));
+        socket.onmessage?.({ data: JSON.stringify(events) });
+        await until(() => view.getState().status !== "connecting");
+        w.venue.now += 1;
+        w.ledger.observedAt = w.venue.now;
+        w.ledger.revision += events.length;
+        await expect(w.read()).rejects.toMatchObject({ category: "unavailable" });
+        expect(view.getState().status).toBe("stale");
+      } finally {
+        await view.close();
+      }
+      w.venue.now += 1;
+      w.ledger.observedAt = w.venue.now;
+      await expect(w.read()).resolves.toMatchObject({ available: "7000000" });
+    },
+  );
+
+  it.each([
+    ["malformed frame", "{"],
+    ["unknown event", JSON.stringify({ event_type: "unknown" })],
+    ["incomplete order", JSON.stringify({ event_type: "order", type: "UPDATE", id: "1" })],
+  ])("bars collateral after dropping this input: %s", async (_, data) => {
+    const { w, socket, view } = streamingAccount();
+    try {
+      await until(() => socket.onopen !== null);
+      socket.onopen?.();
+      await until(() => view.getState().status === "live");
+      socket.onmessage?.({ data });
+      w.venue.now += 1;
+      w.ledger.observedAt = w.venue.now;
+      w.ledger.revision += 1;
+      await expect(w.refresh()).rejects.toMatchObject({ category: "unavailable" });
+      expect(view.getState().status).toBe("stale");
     } finally {
       await view.close();
     }

@@ -50,6 +50,9 @@ export function collateralFixture(
                 arg.data === `0x70a08231${wallet.slice(2).toLowerCase().padStart(64, "0")}`
               ) {
                 node.calls.push(block);
+                if (node.error !== undefined) {
+                  throw node.error;
+                }
                 return toHex(block === "latest" ? node.latest : node.total, { size: 32 });
               }
               break;
@@ -83,7 +86,14 @@ function feeds(
     signerChangedAt: NOW - 5000,
     status: "settled" as const,
   };
-  const node = {
+  const node: {
+    total: bigint;
+    latest: bigint;
+    canonical: string;
+    chain: string;
+    calls: unknown[];
+    error?: Error;
+  } = {
     total: 10_000_000n,
     latest: 10_000_000n,
     canonical: HASH,
