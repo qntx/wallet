@@ -57,7 +57,13 @@ import type { RequestCheckCode } from "../requests/checks.ts";
 import type { RiskScanSubject } from "../requests/risk-scan.ts";
 import { mergeRisk } from "../requests/risk.ts";
 import type { RiskFinding } from "../requests/risk.ts";
-import { parseStakeAccount, STAKE_SEED_PREFIX, stakePositions } from "../staking/index.ts";
+import {
+  parseStakeAccount,
+  STAKE_SEED_BATCH,
+  STAKE_SEED_LIMIT,
+  STAKE_SEED_PREFIX,
+  stakePositions,
+} from "../staking/index.ts";
 import type { ParsedStakeAccount } from "../staking/index.ts";
 import { QUOTE_MAX_AGE_MS } from "../swaps/index.ts";
 import {
@@ -694,8 +700,6 @@ export const finishPrepared = async (
 };
 
 const U64_MAX = 18446744073709551615n;
-const SEED_SCAN_BATCH = 10;
-const SEED_SCAN_LIMIT = 100;
 
 const u64 = (v: unknown): bigint | undefined => {
   const s = str(v, "");
@@ -737,9 +741,9 @@ const nextStakeSeed = async (
   rpc: SolanaRpc,
   from: string,
 ): Promise<{ readonly seed: string; readonly stakeAccount: string }> => {
-  for (let start = 0; start < SEED_SCAN_LIMIT; start += SEED_SCAN_BATCH) {
+  for (let start = 0; start < STAKE_SEED_LIMIT; start += STAKE_SEED_BATCH) {
     const seeds = Array.from(
-      { length: SEED_SCAN_BATCH },
+      { length: STAKE_SEED_BATCH },
       (_, i) => STAKE_SEED_PREFIX + (start + i),
     );
     // oxlint-disable-next-line eslint/no-await-in-loop -- each seed batch gates whether the next is fetched

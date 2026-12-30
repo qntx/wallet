@@ -6,12 +6,13 @@ import type { SignRequest } from "@qntx/wallet-chains";
 import type { chains } from "@qntx/wallet/chains";
 
 import { STAKE_ACCOUNT_BYTES } from "../src/chains/solana.ts";
+import { createWalletEngine } from "../src/engine.ts";
 import { NetworkController } from "../src/networks/controller.ts";
 import type { SolanaRpc } from "../src/networks/controller.ts";
 import { RequestController } from "../src/requests/controller.ts";
 import type { SparkController } from "../src/spark/controller.ts";
 import { stakePositions, stakeValidators } from "../src/staking/index.ts";
-import { createMemoryEngineStore } from "../src/store/memory.ts";
+import { createMemoryEngineStore, createMemoryPublicStore } from "../src/store/memory.ts";
 import { TransactionController } from "../src/transactions/controller.ts";
 import { bookDeps, idleNetworkDeps, simulateSolanaStub, tokensStub } from "./send-helpers.ts";
 
@@ -462,8 +463,108 @@ describe("staking reads", () => {
     },
   });
 
-  it("derives each position state and stops after five missing seeds", async () => {
-    const seeds = await deriveSeeds(40);
+  const stakingEngine = (
+    handler: (method: string, params: ReadonlyArray<unknown>) => unknown,
+  ) => {
+    const fetchImpl: typeof globalThis.fetch = async (_url, init) => {
+      const body = JSON.parse(typeof init?.body === "string" ? init.body : "{}") as {
+        method?: string;
+        params?: ReadonlyArray<unknown>;
+      };
+      const result = await handler(body.method ?? "", body.params ?? []);
+      if (result instanceof Error) {
+        return Response.json({
+          jsonrpc: "2.0",
+          id: 1,
+          error: { code: -32_000, message: result.message },
+        });
+      }
+      return Response.json({ jsonrpc: "2.0", id: 1, result });
+    };
+    const wallet = {
+      getSnapshot: () => ({ vault: { status: "locked" }, blindSigning: false }),
+      subscribe: () => () => undefined,
+      keys: {
+        list: async () =>
+          Promise.resolve([{ keyId: "sol-1", family: "solana", address: PAYER }]),
+      },
+    } as unknown as Wallet;
+    const engine = createWalletEngine({
+      publicStore: createMemoryPublicStore(),
+      verifyEvent: () => true,
+      wallet,
+      fetch: fetchImpl,
+      random: (n) => new Uint8Array(n).fill(5),
+      now: () => 0,
+      setTimer: () => () => undefined,
+      logger,
+      showCallsStatus: () => undefined,
+      openStore: async () => Promise.resolve(createMemoryEngineStore()),
+      rpc: { [SOL_NET]: [HOST] },
+    });
+    const account = { kind: "imported" as const, family: "solana" as const, keyId: "sol-1" };
+    return { engine, account };
+  };
+
+  it("scans all 100 creatable seeds past closed gaps and stops at the limit", async () => {
+    const seeds = await deriveSeeds(101);
+    const seed5 = seeds[5]!;
+    const seed99 = seeds[99]!;
+    const seed100 = seeds[100]!;
+    const byAddress = new Map<string, unknown>([
+      [seed5, stakeValue({ lamports: 2_500_000_000, delegation: { activationEpoch: "600" } })],
+      [seed99, stakeValue({ lamports: 3_500_000_000, delegation: { activationEpoch: "700" } })],
+      [seed100, stakeValue({ lamports: 9_999_000_000, delegation: { activationEpoch: "600" } })],
+    ]);
+
+    const directBatches: Array<ReadonlyArray<string>> = [];
+    const directRpc: SolanaRpc = {
+      call: async (method, params) => {
+        if (method === "getEpochInfo") {
+          return Promise.resolve({ epoch: 700 });
+        }
+        if (method === "getMultipleAccounts") {
+          const addrs = params[0] as ReadonlyArray<string>;
+          directBatches.push(addrs);
+          return Promise.resolve({ value: addrs.map((a) => byAddress.get(a) ?? null) });
+        }
+        throw new Error(`unexpected rpc ${method}`);
+      },
+    };
+    const direct = await stakePositions(directRpc, PAYER);
+    expect(directBatches).toHaveLength(10);
+    expect(directBatches.flat()).toStrictEqual(seeds.slice(0, 100));
+    expect(directBatches.flat()).not.toContain(seed100);
+    expect(direct.map((p) => [p.seed, p.address, p.lamports, p.state])).toStrictEqual([
+      ["stake:5", seed5, 2_500_000_000n, "active"],
+      ["stake:99", seed99, 3_500_000_000n, "activating"],
+    ]);
+
+    const engineBatches: Array<ReadonlyArray<string>> = [];
+    const { engine, account } = stakingEngine((method, params) => {
+      if (method === "getEpochInfo") {
+        return { epoch: 700 };
+      }
+      if (method === "getMultipleAccounts") {
+        const addrs = params[0] as ReadonlyArray<string>;
+        engineBatches.push(addrs);
+        return { value: addrs.map((a) => byAddress.get(a) ?? null) };
+      }
+      return new Error(`unexpected rpc ${method}`);
+    });
+    try {
+      const viaEngine = await engine.staking.positions(account, SOL_NET);
+      expect(engineBatches).toHaveLength(10);
+      expect(engineBatches.flat()).toStrictEqual(seeds.slice(0, 100));
+      expect(engineBatches.flat()).not.toContain(seed100);
+      expect(viaEngine).toStrictEqual(direct);
+    } finally {
+      await engine.destroy();
+    }
+  });
+
+  it("derives each position state across closed gaps", async () => {
+    const seeds = await deriveSeeds(100);
     const positions = [
       stakeValue({ type: "initialized" }),
       stakeValue({ delegation: { activationEpoch: "700" } }),
@@ -475,7 +576,7 @@ describe("staking reads", () => {
       null,
       null,
       null,
-      stakeValue({}),
+      stakeValue({ delegation: { activationEpoch: "600" } }),
     ];
     const result = await stakePositions(stub({ positions }, seeds), PAYER);
     expect(result.map((p) => p.state)).toStrictEqual([
@@ -484,9 +585,10 @@ describe("staking reads", () => {
       "active",
       "deactivating",
       "inactive",
+      "active",
     ]);
     expect(result[1]?.validator).toBe(VOTE);
-    expect(result).toHaveLength(5);
+    expect(result[5]?.seed).toBe("stake:10");
   });
 
   it("lists current validators by activated stake, delinquents excluded", async () => {
