@@ -118,6 +118,7 @@ class AccountTreeController extends Controller<AccountTreeState> {
         changed: boolean;
         localNewer: boolean;
     };
+    readonly onSelectedGroup: (listener: () => void) => (() => void);
     recheckFamily(walletId: string, groupIndex: number, family: string): Promise<void>;
     reconcile(): void;
     refreshTotals(): Promise<void>;
@@ -4346,7 +4347,7 @@ type WalletEngine = {
     readonly tronWallet: Pick<TronWalletHandler, "handle" | "subscribe">;
     readonly phishing: HostController<PhishingController, "check" | "sync" | "trust" | "untrust">;
     readonly spark: SparkFacade;
-    readonly accounts: HostController<AccountTreeController, "imported" | "addGroup" | "addGroups" | "renameWallet" | "renameGroup" | "setHidden" | "select" | "bind" | "unbind" | "bindingOf" | "discoverSpark" | "discoverGroups" | "refreshTotals">;
+    readonly accounts: HostController<AccountTreeController, "imported" | "addGroup" | "addGroups" | "renameWallet" | "renameGroup" | "setHidden" | "onSelectedGroup" | "select" | "bind" | "unbind" | "bindingOf" | "discoverSpark" | "discoverGroups" | "refreshTotals">;
     readonly watch: {
         readonly add: (input: {
             readonly family: "evm" | "solana" | "bitcoin" | "tron";

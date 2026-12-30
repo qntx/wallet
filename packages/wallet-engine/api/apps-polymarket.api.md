@@ -262,7 +262,7 @@ type AppSocket = {
 };
 
 // @public (undocumented)
-export type AppsPolymarketConfig = {
+export type AppsPolymarketConfig = CollateralOptions & {
     readonly builder?: PolymarketBuilder;
 };
 
@@ -602,6 +602,15 @@ type ChainRequestMethod = "send" | "speed-up" | "cancel" | "cpfp" | "evm-delegat
 
 // @public
 type Clearable<T> = { readonly [K in keyof T]?: T[K] | undefined; };
+
+// @public (undocumented)
+type CollateralOptions = {
+    readonly settlement?: never;
+    readonly onSelectedGroup?: never;
+} | {
+    readonly settlement: PolymarketSettlement;
+    readonly onSelectedGroup: (listener: () => void) => () => void;
+};
 
 // @public
 abstract class Controller<S extends Record<string, unknown>> {
@@ -1124,10 +1133,12 @@ export type PolymarketAccountReads = {
     readonly order: (group: AppGroup, orderId: string) => Promise<PolymarketOrder | undefined>;
     readonly trades: (group: AppGroup, params?: PolymarketTradesParams) => Promise<PolymarketPage<PolymarketTrade>>;
     readonly balance: (group: AppGroup) => Promise<PolymarketBalance>;
-    readonly refreshAllowance: (group: AppGroup, params: {
-        readonly assetType: "COLLATERAL" | "CONDITIONAL";
-        readonly tokenId?: string;
-    }) => Promise<PolymarketBalance>;
+    readonly refreshAllowance: {
+        (group: AppGroup, params: RefreshParams & {
+            readonly assetType: "COLLATERAL";
+        }): Promise<PolymarketBalance>;
+        (group: AppGroup, params: RefreshParams): Promise<PolymarketTokenBalance>;
+    };
     readonly closedOnly: (group: AppGroup) => Promise<boolean>;
     readonly revokeApiKey: (group: AppGroup) => Promise<void>;
 };
@@ -1189,10 +1200,9 @@ export type PolymarketApprovals = {
     readonly contracts: ReadonlyArray<PolymarketApproval>;
 };
 
-// @public (undocumented)
-export type PolymarketBalance = {
-    readonly balance: string;
-    readonly allowances: Readonly<Record<string, string>>;
+// @public
+export type PolymarketBalance = PolymarketTokenBalance & {
+    readonly available: string;
 };
 
 // @public (undocumented)
@@ -1800,6 +1810,18 @@ type PolymarketServerTime = {
     readonly skewMs: number;
 };
 
+// @public
+export type PolymarketSettlement = (wallet: `0x${string}`) => {
+    readonly network: "eip155:137";
+    readonly wallet: `0x${string}`;
+    readonly signer: `0x${string}`;
+    readonly blockHash: string;
+    readonly revision: number;
+    readonly observedAt: number;
+    readonly signerChangedAt: number;
+    readonly status: "settled";
+} | undefined;
+
 // @public (undocumented)
 export type PolymarketSide = "BUY" | "SELL";
 
@@ -1808,6 +1830,12 @@ export type PolymarketStablecoin = "USDC.e" | "USDC";
 
 // @public
 export type PolymarketStep = "locate-wallet" | "deploy-wallet" | "credentials" | "approvals" | "verify";
+
+// @public
+export type PolymarketTokenBalance = {
+    readonly balance: string;
+    readonly allowances: Readonly<Record<string, string>>;
+};
 
 // @public (undocumented)
 export type PolymarketTrade = {
@@ -1960,6 +1988,12 @@ type PublicStore = {
 type QrOrigin = {
     readonly kind: "qr";
     readonly declared?: string;
+};
+
+// @public (undocumented)
+type RefreshParams = {
+    readonly assetType: "COLLATERAL" | "CONDITIONAL";
+    readonly tokenId?: string;
 };
 
 // @public (undocumented)

@@ -31,6 +31,7 @@ export type PolymarketHttpRequest = {
   readonly path: string;
   readonly query?: Readonly<Record<string, string | number | boolean>>;
   readonly headers?: Readonly<Record<string, string>>;
+  readonly fresh?: boolean;
   /** The exact body string — callers that sign it pass the same bytes they HMAC'd. */
   readonly body?: string;
 };
@@ -92,7 +93,13 @@ export function createPolymarketHttp(options: PolymarketHttpOptions): Polymarket
         ...(input.headers === undefined ? {} : { headers: input.headers }),
         ...(input.body === undefined ? {} : { body: input.body }),
         signal: bound.signal,
+        ...(input.fresh === true ? { cache: "no-store", redirect: "error" } : {}),
       });
+      if (input.fresh === true && response.ok && response.status !== 200) {
+        throw new PolymarketError("unavailable", "expected a complete response", {
+          status: response.status,
+        });
+      }
       if (!response.ok) {
         const body = await errorBody(response);
         const detail = body?.["error"];
@@ -111,6 +118,10 @@ export function createPolymarketHttp(options: PolymarketHttpOptions): Polymarket
       try {
         body = await response.json();
       } catch (error) {
+        // Fetch can fail after the headers arrive, before JSON parsing starts.
+        if (bound.signal.aborted || error instanceof TypeError) {
+          throw error;
+        }
         throw new PolymarketError("malformed", `${input.method} ${input.path} answered non-JSON`, {
           cause: error,
         });
@@ -145,7 +156,10 @@ export function createPolymarketHttp(options: PolymarketHttpOptions): Polymarket
     request,
     time: async () => {
       const start = options.now();
-      const seconds = await request({ host: CLOB_HOST, method: "GET", path: "/time" }, z.int());
+      const seconds = await request(
+        { host: CLOB_HOST, method: "GET", path: "/time", fresh: true },
+        z.int(),
+      );
       const midpoint = (start + options.now()) / 2;
       return { serverSeconds: seconds, skewMs: seconds * 1000 - midpoint };
     },

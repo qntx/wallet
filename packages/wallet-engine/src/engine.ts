@@ -342,6 +342,7 @@ export type WalletEngine = {
     | "renameWallet"
     | "renameGroup"
     | "setHidden"
+    | "onSelectedGroup"
     | "select"
     | "bind"
     | "unbind"
@@ -1058,15 +1059,7 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
     logger: options.logger,
     allowLocalhost: options.allowLocalhostOrigins ?? false,
     selectedGroup: () => accounts.getState().selected ?? undefined,
-    onSelectedGroup: (listener) =>
-      accounts.store.subscribe((state, previous) => {
-        if (
-          state.selected?.walletId !== previous.selected?.walletId ||
-          state.selected?.groupIndex !== previous.selected?.groupIndex
-        ) {
-          listener();
-        }
-      }),
+    onSelectedGroup: accounts.onSelectedGroup,
     invalidateAll: () => {
       requests.invalidateAll();
     },

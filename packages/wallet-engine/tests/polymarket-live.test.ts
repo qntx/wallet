@@ -141,7 +141,7 @@ const BASE_ORDER: PolymarketOrder = {
   makerAddress: WALLET,
 };
 
-let accountBehavior: "ok" | "fail" | "unlock" | "not-enabled" = "ok";
+let accountBehavior: "ok" | "openOrders" | "positions" | "trades" | "unlock" | "not-enabled" = "ok";
 const calls = { locate: 0, openOrders: 0, positions: 0, trades: 0 };
 const accountStub = (): PolymarketAccountReads =>
   ({
@@ -156,16 +156,16 @@ const accountStub = (): PolymarketAccountReads =>
     openOrders: async () => {
       await Promise.resolve();
       calls.openOrders += 1;
-      if (accountBehavior === "fail") {
-        throw new PolymarketError("unavailable", "boom");
+      if (accountBehavior === "openOrders") {
+        throw new PolymarketError("network", "offline");
       }
       return { items: [BASE_ORDER] };
     },
     positions: async () => {
       await Promise.resolve();
       calls.positions += 1;
-      if (accountBehavior === "fail") {
-        throw new PolymarketError("unavailable", "boom");
+      if (accountBehavior === "positions") {
+        throw new PolymarketError("network", "offline");
       }
       if (accountBehavior === "not-enabled") {
         throw new PolymarketError("not-enabled", "no creds");
@@ -175,30 +175,29 @@ const accountStub = (): PolymarketAccountReads =>
     trades: async () => {
       await Promise.resolve();
       calls.trades += 1;
-      if (accountBehavior === "fail") {
-        throw new PolymarketError("unavailable", "boom");
+      if (accountBehavior === "trades") {
+        throw new PolymarketError("network", "offline");
       }
       return { items: [] };
     },
   }) as unknown as PolymarketAccountReads;
 
 let credsGet: () => Promise<PolymarketCredentials | undefined>;
-const deleteListeners = new Set<(group: AppGroup) => void>();
+const credentialListeners = new Set<(group: AppGroup) => void>();
+const changed = async (group: AppGroup) => {
+  await Promise.resolve();
+  for (const listener of credentialListeners) {
+    listener(group);
+  }
+};
 const credentialsStub = (): PolymarketCredentialStore => ({
   get: async () => credsGet(),
-  put: async () => {
-    await Promise.resolve();
-  },
-  delete: async (group) => {
-    await Promise.resolve();
-    for (const listener of deleteListeners) {
-      listener(group);
-    }
-  },
-  onDelete: (listener) => {
-    deleteListeners.add(listener);
+  put: changed,
+  delete: changed,
+  onChange: (listener) => {
+    credentialListeners.add(listener);
     return () => {
-      deleteListeners.delete(listener);
+      credentialListeners.delete(listener);
     };
   },
   groups: async () => {
@@ -227,7 +226,7 @@ const setup = () => {
   accountBehavior = "ok";
   vaultState = "unlocked";
   walletIds = ["w"];
-  deleteListeners.clear();
+  credentialListeners.clear();
   credsGet = async () => {
     await Promise.resolve();
     return CREDS;
@@ -583,6 +582,54 @@ describe("polymarket live account views", () => {
     ]);
   });
 
+  const failures = ["openOrders", "positions", "trades"] as const;
+  const streams = [
+    { state: "intact", interrupt: () => undefined, expected: [] },
+    { state: "disconnected", interrupt: (socket: Fake) => socket.drop(), expected: [BASE_ORDER] },
+    {
+      state: "overflowed",
+      interrupt(socket: Fake) {
+        for (let i = 0; i < 256; i += 1) {
+          socket.recv("[]");
+        }
+      },
+      expected: [BASE_ORDER],
+    },
+  ];
+
+  it.each(failures.flatMap((read) => streams.map((stream) => ({ read, ...stream }))))(
+    "replays a queued cancellation only for an intact reconnect stream ($read offline, $state)",
+    async ({ read, interrupt, expected }) => {
+      const { live, timers } = setup();
+      const view = live.account(group);
+      try {
+        await flush();
+        sockets[0]!.opened();
+        await flush();
+        expect(view.getState().data?.openOrders).toStrictEqual([BASE_ORDER]);
+        sockets[0]!.drop();
+        await timers.fire(500);
+        accountBehavior = read;
+        const socket = sockets[1]!;
+        socket.opened();
+        socket.recv(
+          JSON.stringify({ event_type: "order", id: BASE_ORDER.id, type: "CANCELLATION" }),
+        );
+        expect(view.getState().data?.openOrders).toStrictEqual([BASE_ORDER]);
+        interrupt(socket);
+        await flush();
+        expect(view.getState().status).toBe("stale");
+        expect(view.getState().data?.openOrders).toStrictEqual(expected);
+        await timers.fire(10_000);
+        await flush();
+        expect(calls[read]).toBe(3);
+        expect(view.getState().data?.openOrders).toStrictEqual(expected);
+      } finally {
+        await view.close();
+      }
+    },
+  );
+
   it("debounces trade events into one trades+positions re-read", async () => {
     const { live, timers } = setup();
     live.account(group);
@@ -767,12 +814,14 @@ describe("polymarket live account views", () => {
     expect(calls.locate).toBe(1);
   });
 
-  it("drops hostile frames without a state change and never logs frame content", async () => {
+  it("marks discarded frames stale without changing data or logging frame content", async () => {
     const { live } = setup();
     const view = live.account(group);
     await flush();
     sockets[0]!.opened();
     await flush();
+    const before = view.getState();
+    expect(before.status).toBe("live");
     sockets[0]!.recv("not json at all");
     /* A non-JSON frame can carry a credential — its text must never reach the log either. */
     sockets[0]!.recv(`{"broken ${CREDS.secret}`);
@@ -782,12 +831,13 @@ describe("polymarket live account views", () => {
       JSON.stringify(Array.from({ length: 300 }, (_, i) => ({ ...FRAMES[0], id: `o-${i}` }))),
     );
     sockets[0]!.recv(JSON.stringify({ event_type: "order" }));
+    expect(view.getState().data).toBe(before.data);
     /* The only legit event carries the API key in `owner` — it must never reach view data. */
     sockets[0]!.recv(JSON.stringify({ ...FRAMES[0], owner: CREDS.apiKey }));
     /* An echoed auth frame parses as JSON but matches no event — dropped, content-free. */
     sockets[0]!.recv(String(sockets[0]!.sent[0]));
     const state = view.getState();
-    expect(state.status).toBe("live");
+    expect(state.status).toBe("stale");
     expect(state.data?.openOrders.map((o) => o.id)).toStrictEqual([BASE_ORDER.id, PLACEMENT_ID]);
     const data = JSON.stringify(state.data);
     expect(data).not.toContain(CREDS.apiKey);

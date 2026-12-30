@@ -92,7 +92,12 @@ describe("polymarket wallet derivation", () => {
   });
 
   it("rejects a malformed signer", () => {
-    for (const bad of ["0x1234", "not-an-address", `0x${"0".repeat(41)}`]) {
+    for (const bad of [
+      "0x1234",
+      "not-an-address",
+      `0x${"0".repeat(41)}`,
+      "0x787bc77F1700DCE0f8c1581c18A12d3153D1b150", // wrong checksum
+    ]) {
       let caught: unknown;
       try {
         derivePolymarketWallets(bad as `0x${string}`);
