@@ -2,7 +2,7 @@
 import { address, createAddressWithSeed } from "@solana/kit";
 
 import { ChainError } from "@qntx/wallet-chains";
-import { PROGRAM_IDS } from "@qntx/wallet-chains/solana";
+import { isSolanaAddress, PROGRAM_IDS } from "@qntx/wallet-chains/solana";
 
 import type { SolanaRpc } from "../networks/controller.ts";
 import type { DisplayYield } from "../yields/index.ts";
@@ -113,9 +113,6 @@ export type StakeValidator = {
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 const obj = (v: unknown): Record<string, unknown> | undefined => (isObject(v) ? v : undefined);
-const arr = (v: unknown): unknown[] | undefined => (Array.isArray(v) ? v : undefined);
-const num = (v: unknown, fallback = 0): number =>
-  typeof v === "number" ? v : typeof v === "string" && v !== "" ? Number(v) : fallback;
 
 const epochOf = async (rpc: SolanaRpc): Promise<bigint> => {
   const epoch = parseU64(
@@ -221,6 +218,53 @@ export const stakePositions = async (
   return positions;
 };
 
+const parseVoteEntry = (raw: unknown): StakeValidator => {
+  const entry = obj(raw);
+  if (entry === undefined) {
+    throw new ChainError("invalid-request", "getVoteAccounts: malformed value");
+  }
+  const vote = entry["votePubkey"];
+  if (typeof vote !== "string" || !isSolanaAddress(vote)) {
+    throw new ChainError("invalid-request", "getVoteAccounts: malformed votePubkey");
+  }
+  const node = entry["nodePubkey"];
+  if (typeof node !== "string" || !isSolanaAddress(node)) {
+    throw new ChainError("invalid-request", "getVoteAccounts: malformed nodePubkey");
+  }
+  const activatedStake = parseU64(entry["activatedStake"]);
+  if (activatedStake === undefined) {
+    throw new ChainError("invalid-request", "getVoteAccounts: malformed activatedStake");
+  }
+  const commission = entry["commission"];
+  if (
+    typeof commission !== "number" ||
+    !Number.isInteger(commission) ||
+    commission < 0 ||
+    commission > 100
+  ) {
+    throw new ChainError("invalid-request", "getVoteAccounts: malformed commission");
+  }
+  const bps = entry["inflationRewardsCommissionBps"];
+  let commissionBps: number;
+  if (bps === undefined) {
+    commissionBps = commission * 100;
+  } else if (typeof bps === "number" && Number.isInteger(bps) && bps >= 0 && bps <= 10000) {
+    commissionBps = bps;
+  } else {
+    throw new ChainError(
+      "invalid-request",
+      "getVoteAccounts: malformed inflationRewardsCommissionBps",
+    );
+  }
+  return {
+    vote,
+    node,
+    commission,
+    commissionBps,
+    activatedStake,
+  };
+};
+
 /**
  * Current (not delinquent) vote accounts, most activated stake first, plus all activated stake.
  * Display only.
@@ -229,39 +273,23 @@ export const stakeValidators = async (
   rpc: SolanaRpc,
 ): Promise<{ readonly validators: ReadonlyArray<StakeValidator>; readonly totalStake: bigint }> => {
   const result = obj(await rpc.call("getVoteAccounts", [{ commitment: "confirmed" }]));
-  const rows = (key: "current" | "delinquent"): ReadonlyArray<Record<string, unknown>> =>
-    (arr(result?.[key]) ?? []).flatMap((v) => {
-      const entry = obj(v);
-      return entry === undefined ? [] : [entry];
-    });
-  const totalStake = [...rows("current"), ...rows("delinquent")].reduce(
-    (sum, entry) => sum + BigInt(num(entry["activatedStake"])),
-    0n,
+  const rawCurrent = result?.["current"];
+  const rawDelinquent = result?.["delinquent"];
+  if (!Array.isArray(rawCurrent) || !Array.isArray(rawDelinquent)) {
+    throw new ChainError("invalid-request", "getVoteAccounts: malformed value");
+  }
+  const current: StakeValidator[] = [];
+  let totalStake = 0n;
+  for (const raw of rawCurrent) {
+    const parsed = parseVoteEntry(raw);
+    current.push(parsed);
+    totalStake += parsed.activatedStake;
+  }
+  for (const raw of rawDelinquent) {
+    totalStake += parseVoteEntry(raw).activatedStake;
+  }
+  const validators = current.sort((a, b) =>
+    b.activatedStake > a.activatedStake ? 1 : b.activatedStake < a.activatedStake ? -1 : 0,
   );
-  const validators = rows("current")
-    .flatMap((entry) => {
-      const vote = entry["votePubkey"];
-      const node = entry["nodePubkey"];
-      if (typeof vote !== "string" || typeof node !== "string") {
-        return [];
-      }
-      const bps = entry["inflationRewardsCommissionBps"];
-      const commissionBps =
-        typeof bps === "number" && Number.isInteger(bps) && bps >= 0 && bps <= 10000
-          ? bps
-          : num(entry["commission"]) * 100;
-      return [
-        {
-          vote,
-          node,
-          commission: num(entry["commission"]),
-          commissionBps,
-          activatedStake: BigInt(num(entry["activatedStake"])),
-        },
-      ];
-    })
-    .sort((a, b) =>
-      b.activatedStake > a.activatedStake ? 1 : b.activatedStake < a.activatedStake ? -1 : 0,
-    );
   return { validators, totalStake };
 };

@@ -1,7 +1,9 @@
+import { base58 } from "@scure/base";
 import { address, createAddressWithSeed } from "@solana/kit";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { Wallet } from "@qntx/wallet";
+import { ChainError } from "@qntx/wallet-chains";
 import type { SignRequest } from "@qntx/wallet-chains";
 import type { chains } from "@qntx/wallet/chains";
 
@@ -44,7 +46,14 @@ const derived = async (n: number): Promise<string> =>
     }),
   );
 
-const voteEntry = (vote = VOTE, activatedStake = 5_000_000_000_000_000, commission = 5) => ({
+const solKey = (byte: number): string => base58.encode(new Uint8Array(32).fill(byte));
+
+const voteEntry = (
+  vote = VOTE,
+  activatedStake: number | string = 5_000_000_000_000_000,
+  commission = 5,
+  extra: Record<string, unknown> = {},
+) => ({
   votePubkey: vote,
   nodePubkey: NODE,
   activatedStake,
@@ -53,6 +62,7 @@ const voteEntry = (vote = VOTE, activatedStake = 5_000_000_000_000_000, commissi
   lastVote: 100,
   epochCredits: [[1, 2, 3]],
   rootSlot: 99,
+  ...extra,
 });
 
 const stakeValue = (overrides: {
@@ -591,16 +601,95 @@ describe("staking reads", () => {
     expect(result[5]?.seed).toBe("stake:10");
   });
 
+  it("preserves u64 validator stakes above 2^53 and rejects malformed vote fields", async () => {
+    const voteBigLow = solKey(11);
+    const voteBigHigh = solKey(12);
+    const voteBps = solKey(13);
+    const voteTieA = solKey(14);
+    const voteTieB = solKey(15);
+    const voteDelinquent = solKey(16);
+
+    const current = [
+      voteEntry(voteBigLow, "9007199254740992", 5),
+      voteEntry(voteBigHigh, "9007199254740993", 3),
+      voteEntry(voteBps, "7000000000", 7, { inflationRewardsCommissionBps: 125 }),
+      voteEntry(voteTieA, "5000000000", 2),
+      voteEntry(voteTieB, "5000000000", 4),
+    ];
+    const delinquent = [voteEntry(voteDelinquent, "1000000000", 10)];
+
+    const direct = await stakeValidators(stub({ votes: current, delinquent }, []));
+    expect(direct.validators.map((v) => [v.vote, v.activatedStake])).toStrictEqual([
+      [voteBigHigh, 9007199254740993n],
+      [voteBigLow, 9007199254740992n],
+      [voteBps, 7_000_000_000n],
+      [voteTieA, 5_000_000_000n],
+      [voteTieB, 5_000_000_000n],
+    ]);
+    expect(direct.totalStake).toBe(
+      9007199254740993n + 9007199254740992n + 7_000_000_000n + 5_000_000_000n * 2n + 1_000_000_000n,
+    );
+    const bpsRow = direct.validators.find((v) => v.vote === voteBps);
+    expect(bpsRow?.commission).toBe(7);
+    expect(bpsRow?.commissionBps).toBe(125);
+
+    const { engine } = stakingEngine((method) =>
+      method === "getVoteAccounts" ? { current, delinquent } : new Error(`unmocked ${method}`),
+    );
+    try {
+      const viaEngine = await engine.staking.validators(SOL_NET);
+      expect(viaEngine).toStrictEqual(direct.validators);
+    } finally {
+      await engine.destroy();
+    }
+
+    const expectInvalidRequest = async (payload: unknown): Promise<void> => {
+      const directRpc: SolanaRpc = { call: async () => Promise.resolve(payload) };
+      await expect(stakeValidators(directRpc)).rejects.toSatisfy(
+        (error: unknown) => error instanceof ChainError && error.code === "invalid-request",
+      );
+      const { engine: probeEngine } = stakingEngine((method) =>
+        method === "getVoteAccounts" ? payload : new Error(`unmocked ${method}`),
+      );
+      try {
+        await expect(probeEngine.staking.validators(SOL_NET)).rejects.toSatisfy(
+          (error: unknown) => error instanceof ChainError && error.code === "invalid-request",
+        );
+      } finally {
+        await probeEngine.destroy();
+      }
+    };
+
+    const { commission: _omitted, ...missingCommission } = voteEntry(voteBigLow, "100", 5);
+    const malformedProbes: ReadonlyArray<unknown> = [
+      { current: [missingCommission], delinquent: [] },
+      { current: [voteEntry(voteBigLow, "100", 101)], delinquent: [] },
+      {
+        current: [voteEntry(voteBigLow, "100", 5, { inflationRewardsCommissionBps: 10001 })],
+        delinquent: [],
+      },
+      { current: [voteEntry(voteBigLow, 9007199254740992, 5)], delinquent: [] },
+      { current: [voteEntry("not-a-solana-key", "100", 5)], delinquent: [] },
+    ];
+    for (const probe of malformedProbes) {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- sequential assertion per probe
+      await expectInvalidRequest(probe);
+    }
+  });
+
   it("lists current validators by activated stake, delinquents excluded", async () => {
+    const voteSmall = solKey(21);
+    const voteBig = solKey(22);
+    const voteDelinquent = solKey(23);
     const votes = [
-      voteEntry("v-small", 1_000_000_000, 10),
-      voteEntry("v-big", 9_000_000_000, 0),
+      voteEntry(voteSmall, 1_000_000_000, 10),
+      voteEntry(voteBig, 9_000_000_000, 0),
       voteEntry(VOTE, 5_000_000_000, 5),
     ];
     const { validators, totalStake } = await stakeValidators(
-      stub({ votes, delinquent: [voteEntry("v-delinquent")] }, []),
+      stub({ votes, delinquent: [voteEntry(voteDelinquent)] }, []),
     );
-    expect(validators.map((v) => v.vote)).toStrictEqual(["v-big", VOTE, "v-small"]);
+    expect(validators.map((v) => v.vote)).toStrictEqual([voteBig, VOTE, voteSmall]);
     expect(validators[0]?.commission).toBe(0);
     expect(validators[0]?.commissionBps).toBe(0);
     expect(totalStake).toBeGreaterThan(0n);
