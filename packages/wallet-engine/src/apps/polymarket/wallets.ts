@@ -19,14 +19,7 @@
  * keccak256(args)` (docs trading/wallets-auth.md §Derive a Deposit Wallet Address). The oracle is
  * on-chain owner state, not the SDK — vectors/chains/polymarket-wallets.json.
  */
-import {
-  concat,
-  encodeAbiParameters,
-  getCreate2Address,
-  keccak256,
-  numberToHex,
-  padHex,
-} from "viem";
+import { concat, getCreate2Address, keccak256, numberToHex, padHex } from "viem";
 
 import type { AppNetworks } from "../spi.ts";
 import { corroboratedRpc } from "./chain.ts";
@@ -113,10 +106,7 @@ const prefixFor = (prefix: bigint, argsBytes: number): `0x${string}` =>
 /* `args` embeds the factory and the left-padded signer; the same args feed both deposit templates'
    init code, the shared salt and the expected runtime `locate` verifies. */
 const depositArgs = (signer: `0x${string}`): `0x${string}` =>
-  encodeAbiParameters(
-    [{ type: "address" }, { type: "bytes32" }],
-    [DEPOSIT_WALLET_FACTORY, padHex(signer, { size: 32 })],
-  );
+  concat([padHex(DEPOSIT_WALLET_FACTORY, { size: 32 }), padHex(signer, { size: 32 })]);
 
 /**
  * The runtime the deployed deposit-wallet proxy carries: the init code minus its creation part —
@@ -166,7 +156,7 @@ export const derivePolymarketWallets = (signer: `0x${string}`): PolymarketWallet
      one-owner Safe configuration is baked into it. */
   const safe = getCreate2Address({
     from: SAFE_FACTORY,
-    salt: keccak256(encodeAbiParameters([{ type: "address" }], [signer])),
+    salt: keccak256(padHex(signer, { size: 32 })),
     bytecodeHash: SAFE_INIT_CODE_HASH,
   });
   return { beacon, uups, safe };

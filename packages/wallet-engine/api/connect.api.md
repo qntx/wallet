@@ -1230,7 +1230,8 @@ type PendingRequest = {
     readonly origin: RequestOrigin;
     readonly appTypedData?: {
         readonly signer: string;
-        readonly sourceSha256: string;
+        readonly source: string;
+        readonly cancelOn: (signal: AbortSignal) => void;
     };
     readonly method: RequestMethod;
     readonly account: AccountRef | SparkAccountRef | NostrKeyRef | SolanaAccount | BitcoinAccount | BitcoinGroup;
@@ -1444,6 +1445,7 @@ class RequestController extends Controller<RequestControllerState> {
     approve(id: string, method: "solana-sign", options?: ApproveOptions): Promise<SolanaSignResult>;
     // (undocumented)
     approve(id: string, method: "bitcoin-sign", options?: ApproveOptions): Promise<BitcoinSignResult>;
+    readonly checkpoint: () => (() => void);
     // (undocumented)
     clearSignLog(): Promise<void>;
     // (undocumented)

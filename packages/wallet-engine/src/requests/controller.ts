@@ -1,5 +1,4 @@
-import { sha256 } from "@noble/hashes/sha2.js";
-import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
 import { base58 } from "@scure/base";
 import { Transaction } from "@scure/btc-signer";
 
@@ -552,11 +551,13 @@ export type { RequestStage } from "./stage.ts";
 export type PendingRequest = {
   readonly id: string;
   readonly origin: RequestOrigin;
-  /**
-   * A checked app's derived signer and SHA-256 of the exact UTF-8 JSON source (hex, not the EIP-712
-   * digest).
-   */
-  readonly appTypedData?: { readonly signer: string; readonly sourceSha256: string };
+  /** Only supplied to the synchronous app review check. Never published or persisted. */
+  readonly appTypedData?: {
+    readonly signer: string;
+    readonly source: string;
+    /** Bind this approval to its owning flow during the synchronous review. */
+    readonly cancelOn: (signal: AbortSignal) => void;
+  };
   readonly method: RequestMethod;
   readonly account:
     | AccountRef
@@ -1031,6 +1032,7 @@ export class RequestController extends Controller<RequestControllerState> {
   private readonly targets = new Map<string, string>();
   /** Requests still being built, request id → the prepare in flight. */
   private readonly preparing = new Map<string, Preparing>();
+  private generation = 0;
   private locked = true;
 
   constructor(options: RequestControllerOptions) {
@@ -1040,6 +1042,7 @@ export class RequestController extends Controller<RequestControllerState> {
   }
 
   async init(): Promise<void> {
+    this.generation += 1;
     this.locked = false;
     for (const preparing of this.preparing.values()) {
       preparing.voided = true;
@@ -1057,6 +1060,16 @@ export class RequestController extends Controller<RequestControllerState> {
     await Promise.resolve();
   }
 
+  /** Capture before asynchronous app preflight. The returned check rejects even a switch back. */
+  readonly checkpoint = (): (() => void) => {
+    const { generation } = this;
+    return () => {
+      if (generation !== this.generation) {
+        throw new RequestEndedError("invalidated", "the request session changed", false);
+      }
+    };
+  };
+
   /** Locking is not consent: every unfinished request becomes `invalidated` and frees its resources. */
   lock(): void {
     this.locked = true;
@@ -1069,6 +1082,7 @@ export class RequestController extends Controller<RequestControllerState> {
    * invariant 1).
    */
   invalidateAll(): void {
+    this.generation += 1;
     for (const preparing of this.preparing.values()) {
       preparing.voided = true;
     }
@@ -1200,6 +1214,7 @@ export class RequestController extends Controller<RequestControllerState> {
     this.preparing.set(id, preparing);
     let built: Built | undefined;
     let request: PendingRequest;
+    let owner: AbortSignal | undefined;
     let resimulation: Resimulation | undefined;
     try {
       built = await this.build(input, id, app);
@@ -1211,14 +1226,6 @@ export class RequestController extends Controller<RequestControllerState> {
       request = {
         id,
         origin: origin ?? app ?? { kind: "internal" },
-        ...(snapshot === undefined || built.signer === undefined
-          ? {}
-          : {
-              appTypedData: {
-                signer: built.signer,
-                sourceSha256: bytesToHex(sha256(utf8ToBytes(snapshot.typedData))),
-              },
-            }),
         method: input.method,
         account: built.account,
         network: built.network,
@@ -1241,9 +1248,23 @@ export class RequestController extends Controller<RequestControllerState> {
       };
       if (!preparing.voided) {
         snapshot?.assertUnchanged();
-        check?.(request);
+        // Compare the private snapshot directly; no source or derived review data enters state.
+        check?.(
+          snapshot === undefined || built.signer === undefined
+            ? request
+            : {
+                ...request,
+                appTypedData: {
+                  signer: built.signer,
+                  source: snapshot.typedData,
+                  cancelOn: (signal) => {
+                    owner = signal;
+                  },
+                },
+              },
+        );
       }
-      if (preparing.voided) {
+      if (preparing.voided || owner?.aborted === true) {
         throw new RequestEndedError(
           "invalidated",
           "the request was invalidated while it was being prepared",
@@ -1253,6 +1274,9 @@ export class RequestController extends Controller<RequestControllerState> {
     } catch (error) {
       this.unclaim(id);
       built?.run.release();
+      if (check !== undefined && error instanceof ChainError) {
+        throw new WalletError("invalid-input", "the app signing request is invalid");
+      }
       throw error;
     } finally {
       this.preparing.delete(id);
@@ -1262,10 +1286,19 @@ export class RequestController extends Controller<RequestControllerState> {
         this.end(id, "expire");
       }
     });
+    // Subscribe before the first notification, even if an adapter delays returning the id.
+    const signal = owner;
+    const cancel = () => {
+      this.end(id, "reject");
+    };
+    signal?.addEventListener("abort", cancel, { once: true });
     this.entries.set(id, {
       prepared: built.run,
       ...(snapshot === undefined ? {} : { assertUnchanged: snapshot.assertUnchanged }),
-      stopTimer,
+      stopTimer: () => {
+        signal?.removeEventListener("abort", cancel);
+        stopTimer();
+      },
       ...(resimulation === undefined ? {} : { resimulation }),
       input,
       ...(app === undefined ? {} : { app }),

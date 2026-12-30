@@ -189,6 +189,7 @@ export type AppFlow<D extends AppDetail = NoDetail> = {
     readonly current: () => AppGroupState<D>;
     readonly write: (patch: AppGroupPatch<D>) => void;
     readonly stale: () => boolean;
+    readonly assertActive: (review?: PendingRequest) => void;
 };
 
 // @public
@@ -258,6 +259,7 @@ type AppRegistration = {
 
 // @public
 export type AppRequests = {
+    readonly checkpoint?: RequestController["checkpoint"];
     readonly prepare: (input: RequestInput, check?: (request: PendingRequest) => void) => Promise<PendingRequest>;
     readonly outcome: RequestController["outcome"];
     readonly reject: RequestController["reject"];
@@ -298,7 +300,7 @@ export class AppsController<G extends AppGroups = AppGroups> extends Controller<
 type AppsControllerDeps = {
     readonly registrations: ReadonlyMap<AppId, AppRegistration>;
     readonly wallet: Wallet;
-    readonly requests: Pick<RequestController, "reject">;
+    readonly requests: Pick<RequestController, "reject"> & Partial<Pick<RequestController, "checkpoint">>;
     readonly openStore: () => Promise<EngineStore>;
     readonly fetchEligibility: () => Promise<EligibilityResponse>;
     readonly bindFlow: (runner: (group: AppGroup, app: AppId, run: (flow: AppFlow) => Promise<void>) => Promise<void>) => void;
@@ -710,7 +712,7 @@ export function createApps<const A extends ReadonlyArray<AppDefinition<AppId, un
 export type CreateAppsOptions = {
     readonly wallet: Wallet;
     readonly account: ChainsApi["account"];
-    readonly requests: Pick<RequestController, "prepare" | "outcome" | "reject">;
+    readonly requests: Pick<RequestController, "prepare" | "outcome" | "reject"> & Partial<Pick<RequestController, "checkpoint">>;
     readonly networks: AppNetworks;
     readonly fetch: typeof globalThis.fetch;
     readonly now: () => number;
@@ -1135,7 +1137,8 @@ type PendingRequest = {
     readonly origin: RequestOrigin;
     readonly appTypedData?: {
         readonly signer: string;
-        readonly sourceSha256: string;
+        readonly source: string;
+        readonly cancelOn: (signal: AbortSignal) => void;
     };
     readonly method: RequestMethod;
     readonly account: AccountRef | SparkAccountRef | NostrKeyRef | SolanaAccount | BitcoinAccount | BitcoinGroup;
@@ -1332,6 +1335,7 @@ class RequestController extends Controller<RequestControllerState> {
     approve(id: string, method: "solana-sign", options?: ApproveOptions): Promise<SolanaSignResult>;
     // (undocumented)
     approve(id: string, method: "bitcoin-sign", options?: ApproveOptions): Promise<BitcoinSignResult>;
+    readonly checkpoint: () => (() => void);
     // (undocumented)
     clearSignLog(): Promise<void>;
     // (undocumented)

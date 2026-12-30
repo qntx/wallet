@@ -219,6 +219,7 @@ type AppFlow<D extends AppDetail = NoDetail> = {
     readonly current: () => AppGroupState<D>;
     readonly write: (patch: AppGroupPatch<D>) => void;
     readonly stale: () => boolean;
+    readonly assertActive: (review?: PendingRequest) => void;
 };
 
 // @public
@@ -279,6 +280,7 @@ type AppProvider<D extends AppDetail = NoDetail> = {
 
 // @public
 type AppRequests = {
+    readonly checkpoint?: RequestController["checkpoint"];
     readonly prepare: (input: RequestInput, check?: (request: PendingRequest) => void) => Promise<PendingRequest>;
     readonly outcome: RequestController["outcome"];
     readonly reject: RequestController["reject"];
@@ -1493,7 +1495,8 @@ type PendingRequest = {
     readonly origin: RequestOrigin;
     readonly appTypedData?: {
         readonly signer: string;
-        readonly sourceSha256: string;
+        readonly source: string;
+        readonly cancelOn: (signal: AbortSignal) => void;
     };
     readonly method: RequestMethod;
     readonly account: AccountRef | SparkAccountRef | NostrKeyRef | SolanaAccount | BitcoinAccount | BitcoinGroup;
@@ -1696,6 +1699,7 @@ class RequestController extends Controller<RequestControllerState> {
     approve(id: string, method: "solana-sign", options?: ApproveOptions): Promise<SolanaSignResult>;
     // (undocumented)
     approve(id: string, method: "bitcoin-sign", options?: ApproveOptions): Promise<BitcoinSignResult>;
+    readonly checkpoint: () => (() => void);
     // (undocumented)
     clearSignLog(): Promise<void>;
     // (undocumented)

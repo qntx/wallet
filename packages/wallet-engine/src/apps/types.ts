@@ -18,6 +18,8 @@ import type { AppSocket } from "./socket.ts";
  * "app", id }` — a provider cannot choose its origin or carry a dApp one.
  */
 export type AppRequests = {
+  /** Capture the engine's lock and group generation before asynchronous provider reads. */
+  readonly checkpoint?: RequestController["checkpoint"];
   /**
    * `check` runs synchronously on the decoded request before publication. Throw to refuse it,
    * independently of blind-signing policy. Checked EVM typed data must stay unchanged until
@@ -124,6 +126,11 @@ export type AppFlow<D extends AppDetail = NoDetail> = {
   readonly current: () => AppGroupState<D>;
   readonly write: (patch: AppGroupPatch<D>) => void;
   readonly stale: () => boolean;
+  /**
+   * Check session and flow ownership before signing. Pass the review during the synchronous check
+   * to bind cancellation before the request can be published.
+   */
+  readonly assertActive: (review?: PendingRequest) => void;
 };
 
 /** A wallet group — `walletId` plus `groupIndex`. */

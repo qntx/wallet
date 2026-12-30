@@ -1,8 +1,5 @@
-import { sha256 } from "@noble/hashes/sha2.js";
-import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
-
 import { RequestEndedError } from "../spi.ts";
-import type { AppGroup, AppRequests } from "../spi.ts";
+import type { AppFlow, AppGroup, AppRequests } from "../spi.ts";
 import { PolymarketError } from "./errors.ts";
 import { typedDataSignDocument } from "./orders.ts";
 import type { PolymarketExchangeDomain, PolymarketOrderDraft } from "./orders.ts";
@@ -32,7 +29,9 @@ export const prepareOwner = async (
   group: AppGroup,
   { signer, wallet }: PolymarketAccount,
   action: OwnerAction,
+  assertActive?: AppFlow["assertActive"],
 ): ReturnType<AppRequests["prepare"]> => {
+  assertActive?.();
   const account = accountRef(group);
   const typedData =
     action.kind === "auth"
@@ -48,6 +47,7 @@ export const prepareOwner = async (
       request: { kind: "evm.typed-data", account: { ...account }, network: NETWORK, typedData },
     },
     (request) => {
+      assertActive?.(request);
       const { display, account: selected } = request;
       const message =
         "family" in display &&
@@ -67,7 +67,7 @@ export const prepareOwner = async (
         selected.groupIndex !== account.groupIndex ||
         message?.kind !== "typed-data" ||
         message.domain.chainId !== 137 ||
-        request.appTypedData.sourceSha256 !== bytesToHex(sha256(utf8ToBytes(typedData)))
+        request.appTypedData.source !== typedData
       ) {
         throw new PolymarketError(
           "invalid-input",

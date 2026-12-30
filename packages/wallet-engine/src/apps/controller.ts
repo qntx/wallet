@@ -6,7 +6,6 @@
  */
 import { WalletError } from "@qntx/wallet";
 import type { VerifyFactor, Wallet } from "@qntx/wallet";
-import { ChainError } from "@qntx/wallet-chains";
 import type { ChainsApi } from "@qntx/wallet/chains";
 
 import { Controller } from "../controller.ts";
@@ -16,6 +15,7 @@ import type { AppAvailability, EligibilityResponse } from "../gateway/contract/e
 import { parseWith } from "../gateway/contract/endpoint.ts";
 import { CLIENT_ID_HEADER } from "../gateway/contract/primitives.ts";
 import { gatewaySession } from "../gateway/session.ts";
+import { RequestEndedError } from "../requests/controller.ts";
 import type { RequestController } from "../requests/controller.ts";
 import { readJson } from "../store/json.ts";
 import type { EngineStore } from "../store/port.ts";
@@ -74,7 +74,8 @@ export type CreateAppsOptions = {
    * `chains` account api for a host composing apps without the engine).
    */
   readonly account: ChainsApi["account"];
-  readonly requests: Pick<RequestController, "prepare" | "outcome" | "reject">;
+  readonly requests: Pick<RequestController, "prepare" | "outcome" | "reject"> &
+    Partial<Pick<RequestController, "checkpoint">>;
   /** The chain clients an app's deposit path reads allowance/burn limits through. */
   readonly networks: AppNetworks;
   readonly fetch: typeof globalThis.fetch;
@@ -147,7 +148,8 @@ export type AppsControllerDeps = {
   /** The registered apps — the controller names none of them; the map key is the id. */
   readonly registrations: ReadonlyMap<AppId, AppRegistration>;
   readonly wallet: Wallet;
-  readonly requests: Pick<RequestController, "reject">;
+  readonly requests: Pick<RequestController, "reject"> &
+    Partial<Pick<RequestController, "checkpoint">>;
   readonly openStore: () => Promise<EngineStore>;
   /** `GET /v1/eligibility` through the gateway client — throws on transport/malformed answers. */
   readonly fetchEligibility: () => Promise<EligibilityResponse>;
@@ -178,6 +180,7 @@ type ControllerFlow = {
   readonly current: () => AppGroupState;
   readonly write: (patch: ControllerPatch) => void;
   readonly stale: () => boolean;
+  readonly assertActive: AppFlow["assertActive"];
 };
 
 /**
@@ -191,7 +194,7 @@ export class AppsController<G extends AppGroups = AppGroups> extends Controller<
   private generation = 0;
   private readonly flowGen = new Map<string, number>();
   /** Group+app pairs with a flow in flight — a second enable/renew/disable is `busy`. */
-  private readonly busy = new Set<string>();
+  private readonly busy = new Map<string, AbortController>();
   /** Request ids the flows opened and have not resolved — rejected on lock/cancel. */
   private readonly pendingRequests = new Set<string>();
 
@@ -266,6 +269,9 @@ export class AppsController<G extends AppGroups = AppGroups> extends Controller<
   async lock(): Promise<void> {
     this.generation += 1;
     this.flowGen.clear();
+    for (const owner of this.busy.values()) {
+      owner.abort();
+    }
     this.busy.clear();
     for (const id of this.pendingRequests) {
       this.deps.requests.reject(id);
@@ -386,6 +392,8 @@ export class AppsController<G extends AppGroups = AppGroups> extends Controller<
     const key = recordKey(group, app);
     const gkey = groupKey(group);
     const { generation } = this;
+    const checkSession = this.deps.requests.checkpoint?.();
+    let ownedId: string | undefined;
     /* The flow generation captured at creation — a `start` bump or a lock makes it stale. */
     const myGen = this.flowGen.get(key) ?? 0;
     const current = (): AppGroupState => {
@@ -399,6 +407,20 @@ export class AppsController<G extends AppGroups = AppGroups> extends Controller<
     return {
       current,
       stale,
+      assertActive: (review) => {
+        checkSession?.();
+        if (stale()) {
+          throw new RequestEndedError("invalidated", "the app flow ended", false);
+        }
+        if (review?.appTypedData !== undefined) {
+          const owner = this.busy.get(key);
+          if (owner === undefined) {
+            throw new RequestEndedError("invalidated", "no active approval flow", false);
+          }
+          review.appTypedData.cancelOn(owner.signal);
+          ownedId = review.id;
+        }
+      },
       write: (patch) => {
         if (stale()) {
           return;
@@ -420,7 +442,8 @@ export class AppsController<G extends AppGroups = AppGroups> extends Controller<
                  `unavailable` — `enabled`/`enabling` are never rewritten. */
               { ...merged, status: "unavailable" }
             : merged;
-        if (patch.requestId !== undefined) {
+        // Unchecked providers only report their request through the state patch.
+        if (patch.requestId !== undefined && patch.requestId !== ownedId) {
           this.pendingRequests.add(patch.requestId);
         }
         if (current().requestId !== undefined && patch.requestId !== current().requestId) {
@@ -475,11 +498,15 @@ export class AppsController<G extends AppGroups = AppGroups> extends Controller<
       throw provider.error("busy", "an enablement flow is already running");
     }
     const view = this.start(group, app);
-    this.busy.add(key);
+    const owner = new AbortController();
+    this.busy.set(key, owner);
     try {
       await run(provider, view, group);
     } finally {
-      this.busy.delete(key);
+      owner.abort();
+      if (this.busy.get(key) === owner) {
+        this.busy.delete(key);
+      }
     }
   }
 
@@ -511,8 +538,10 @@ export class AppsController<G extends AppGroups = AppGroups> extends Controller<
   async cancel(group: AppGroup, app: Extract<keyof G, string>): Promise<void> {
     this.requireUnlocked(app);
     const provider = this.providerFor(app);
-    const view = this.start(this.groupOf(group), app);
-    await provider.cancel(this.groupOf(group), view);
+    const selected = this.groupOf(group);
+    const view = this.start(selected, app);
+    this.busy.get(recordKey(selected, app))?.abort();
+    await provider.cancel(selected, view);
   }
 
   /** Re-derive the group's state from the kernel and the apps' own reads — never a flow. */
@@ -602,6 +631,9 @@ export function createApps<const A extends ReadonlyArray<AppDefinition<AppId, un
     account: options.account,
     /* Requests the app opens are attributed to it — a provider cannot choose its origin. */
     requests: {
+      ...(options.requests.checkpoint === undefined
+        ? {}
+        : { checkpoint: options.requests.checkpoint }),
       prepare: async (input, supplied) => {
         const check = typeof supplied === "function" ? supplied : undefined;
         try {
@@ -612,10 +644,7 @@ export function createApps<const A extends ReadonlyArray<AppDefinition<AppId, un
             if (!unlocked() || (error instanceof WalletError && error.code === "locked")) {
               throw provider.error("unlock-required", "unlock the vault before signing");
             }
-            if (
-              error instanceof ChainError ||
-              (error instanceof WalletError && error.code === "invalid-input")
-            ) {
+            if (error instanceof WalletError && error.code === "invalid-input") {
               throw provider.error(
                 "invalid-input",
                 "the signing request does not match the action",

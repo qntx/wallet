@@ -262,6 +262,7 @@ const env = (
     storage: createAppStorage("polymarket", () => createMemoryEngineStore()),
     networks: NETWORKS,
     requests: {
+      checkpoint: w.requests.checkpoint,
       prepare: async (input, check) => {
         prepares += 1;
         if (input.method === "evm-sign" && input.request.kind === "evm.typed-data") {
@@ -773,6 +774,7 @@ it("masks the salt to 53 bits — it always serializes as an exact JSON number",
     storage: createAppStorage("polymarket", () => createMemoryEngineStore()),
     networks: NETWORKS,
     requests: {
+      checkpoint: w.requests.checkpoint,
       prepare: async (input, check) => {
         saltSeen =
           input.method === "evm-sign" && input.request.kind === "evm.typed-data"
