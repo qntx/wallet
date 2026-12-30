@@ -258,6 +258,7 @@ type AppRegistration = {
 
 // @public
 export type AppRequests = {
+    readonly checkpoint?: RequestController["checkpoint"];
     readonly prepare: (input: RequestInput, check?: (request: PendingRequest) => void) => Promise<PendingRequest>;
     readonly outcome: RequestController["outcome"];
     readonly reject: RequestController["reject"];
@@ -710,7 +711,7 @@ export function createApps<const A extends ReadonlyArray<AppDefinition<AppId, un
 export type CreateAppsOptions = {
     readonly wallet: Wallet;
     readonly account: ChainsApi["account"];
-    readonly requests: Pick<RequestController, "prepare" | "outcome" | "reject">;
+    readonly requests: Pick<RequestController, "prepare" | "outcome" | "reject"> & Partial<Pick<RequestController, "checkpoint">>;
     readonly networks: AppNetworks;
     readonly fetch: typeof globalThis.fetch;
     readonly now: () => number;
@@ -1332,6 +1333,7 @@ class RequestController extends Controller<RequestControllerState> {
     approve(id: string, method: "solana-sign", options?: ApproveOptions): Promise<SolanaSignResult>;
     // (undocumented)
     approve(id: string, method: "bitcoin-sign", options?: ApproveOptions): Promise<BitcoinSignResult>;
+    readonly checkpoint: () => (() => void);
     // (undocumented)
     clearSignLog(): Promise<void>;
     // (undocumented)

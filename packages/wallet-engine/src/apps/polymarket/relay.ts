@@ -43,6 +43,8 @@ export type PolymarketRelayStatus =
     };
 
 export type PolymarketRelay = {
+  /** Capture before resolving the wallet and planning the batch. */
+  readonly checkpoint?: AppRequests["checkpoint"];
   /** Decide the persisted record from chain facts; `settled`/`expired` drop it (reported once). */
   readonly reconcile: (group: AppGroup) => Promise<PolymarketRelayStatus>;
   /**
@@ -51,6 +53,7 @@ export type PolymarketRelay = {
    * resubmitted.
    */
   readonly run: (input: {
+    readonly checkSession?: (() => void) | undefined;
     readonly group: AppGroup;
     readonly located: PolymarketAccount;
     readonly kind: PolymarketRelayRecord["kind"];
@@ -125,7 +128,7 @@ export function createPolymarketRelay(options: {
   readonly chain: PolymarketChain;
   readonly relayer: PolymarketRelayer;
   readonly storage: AppStorage;
-  readonly requests: Pick<AppRequests, "prepare" | "outcome">;
+  readonly requests: Pick<AppRequests, "prepare" | "outcome" | "checkpoint">;
   readonly logger: EngineLogger;
   readonly now: () => number;
 }): PolymarketRelay {
@@ -162,13 +165,15 @@ export function createPolymarketRelay(options: {
 
   return {
     reconcile,
-    run: async ({ group, located, kind, calls, metadata }) => {
+    checkpoint: options.requests.checkpoint,
+    run: async ({ group, located, kind, calls, metadata, checkSession }) => {
       const status = await reconcile(group);
       if (status.kind === "pending") {
         throw new PolymarketError("busy", `a relayer ${status.record.kind} is still pending`);
       }
       const nonce = await options.chain.walletNonce(located.wallet);
       const deadline = Math.floor(options.now() / 1000) + BATCH_DEADLINE_SECONDS;
+      checkSession?.();
       const pending = await prepareOwner(options.requests, group, located, {
         kind: "batch",
         nonce,

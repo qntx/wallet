@@ -75,7 +75,7 @@ export type PolymarketProviderOptions = {
   /** The encrypted apps store — the relay record lives here, scoped per group. */
   readonly storage: AppStorage;
   /** The approval pipeline orders are signed through. */
-  readonly requests: Pick<AppRequests, "prepare" | "outcome">;
+  readonly requests: Pick<AppRequests, "prepare" | "outcome" | "checkpoint">;
   /** Order salts come from this — 8 bytes → 53-bit. */
   readonly random: (length: number) => Uint8Array;
   /** The Polygon RPC `locate` proves account-wallet code against — a relayer hint is never proof. */

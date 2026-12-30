@@ -179,6 +179,7 @@ export function createPolymarketFunding(options: PolymarketFundingOptions): Poly
 
     withdraw: async (selected, { amount, asset = "pUSD" }) => {
       const group = { ...selected };
+      const checkSession = options.relay.checkpoint?.();
       requirePipeline();
       if (amount <= 0n) {
         throw new PolymarketError("invalid-input", "the amount must be positive");
@@ -225,7 +226,7 @@ export function createPolymarketFunding(options: PolymarketFundingOptions): Poly
         ];
         metadata = `Withdraw ${asset}`;
       }
-      return options.relay.run({ group, located, kind: "withdraw", calls, metadata });
+      return options.relay.run({ group, located, kind: "withdraw", calls, metadata, checkSession });
     },
   };
 }

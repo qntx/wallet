@@ -12,7 +12,7 @@ import { createL2Headers } from "@polymarket/clob-client-v2";
 import * as fc from "fast-check";
 import type { WalletClient } from "viem";
 import { mnemonicToAccount } from "viem/accounts";
-import { beforeAll, describe, expect, it } from "vite-plus/test";
+import { beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import * as z from "zod/mini";
 
 import type { Wallet } from "@qntx/wallet";
@@ -48,6 +48,7 @@ import { createMemoryEngineStore } from "../src/store/memory.ts";
 import type { EngineStore } from "../src/store/port.ts";
 import {
   credentialsStore,
+  manualTimer,
   MNEMONIC,
   networksStub,
   nodeWallet,
@@ -752,6 +753,59 @@ describe("polymarket account — L2 reads", () => {
     }
   });
 
+  it("discards a collateral sample on a group switch even without a replacement read", async () => {
+    const owner = accountAt(0).address;
+    const funds = collateralFixture(owner);
+    const w = await world(0, {
+      timers: manualTimer(NOW),
+      hyperliquid: false,
+      polymarket: { settlement: funds.venue.settlement },
+      fetch: makeFetch(
+        {
+          funds,
+          serverSeconds: () => NOW / 1000,
+          override: new Map([
+            [
+              "/v1/eligibility",
+              {
+                status: 200,
+                body: { country: "US", region: null, apps: { polymarket: "available" } },
+              },
+            ],
+          ]),
+        },
+        [],
+      ),
+    });
+    try {
+      const { pm } = w;
+      expect.assert(pm);
+      vi.spyOn(w.networks, "client").mockImplementation(funds.networks.client);
+      await w.credentials.put(w.group, { owner, ...API_A });
+      const original = funds.venue.page;
+      // Interrupt every page in either scan, without starting another read or changing the ledger.
+      for (const at of [1, 2, 3, 4]) {
+        const page = vi.fn(original);
+        for (let i = 1; i < at; i += 1) {
+          page.mockImplementationOnce(original);
+        }
+        funds.venue.page = page.mockImplementationOnce((cursor) => {
+          w.requests.invalidateAll();
+          return original(cursor);
+        });
+        // oxlint-disable-next-line eslint/no-await-in-loop -- a new read would itself void the sample.
+        await expect(pm.account.balance(w.group)).rejects.toMatchObject({
+          category: "unavailable",
+        });
+        expect(page).toHaveBeenCalledTimes(at);
+      }
+      funds.venue.page = original;
+      await expect(pm.account.balance(w.group)).resolves.toMatchObject({ available: "7000000" });
+    } finally {
+      await w.destroy();
+    }
+  });
+
   it("refuses an unreconciled relay across restart without consuming the record", async () => {
     const store = createMemoryEngineStore();
     const storage = createAppStorage("polymarket", () => store);
@@ -839,7 +893,9 @@ describe("polymarket account — L2 reads", () => {
       const f = funded(undefined, {
         options: {
           requests: {
-            prepare: async (input) => w.requests.prepare(input, { kind: "app", id: "polymarket" }),
+            checkpoint: w.requests.checkpoint,
+            prepare: async (input, check) =>
+              w.requests.prepare(input, { kind: "app", id: "polymarket" }, check),
             outcome: async (id) => w.requests.outcome(id),
           },
         },

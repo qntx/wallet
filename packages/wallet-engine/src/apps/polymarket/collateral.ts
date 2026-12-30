@@ -3,7 +3,7 @@ import * as z from "zod/mini";
 import type { Wallet } from "@qntx/wallet";
 
 import { parseDecimal } from "../spi.ts";
-import type { AppGroup, AppNetworks, AppStorage } from "../spi.ts";
+import type { AppGroup, AppNetworks, AppRequests, AppStorage } from "../spi.ts";
 import type { PolymarketBalance } from "./account.ts";
 import { pinCollateral } from "./chain.ts";
 import type { PolymarketCredentials, PolymarketCredentialStore } from "./credentials.ts";
@@ -218,6 +218,7 @@ type Guard = {
 export function createCollateralGuard(options: {
   readonly now: () => number;
   readonly wallet: Wallet;
+  readonly requests: Pick<AppRequests, "checkpoint">;
   readonly credentials: PolymarketCredentialStore;
   readonly networks: AppNetworks;
   readonly storage: AppStorage;
@@ -249,7 +250,9 @@ export function createCollateralGuard(options: {
     }
   };
 
-  const read: Guard["read"] = async (group, refresh, l2, wallets) => {
+  const read: Guard["read"] = async (selected, refresh, l2, wallets) => {
+    const group = { ...selected };
+    const session = options.requests.checkpoint?.();
     const start = options.now();
     generation += 1;
     const current = generation;
@@ -267,8 +270,11 @@ export function createCollateralGuard(options: {
       if (locked || options.wallet.getSnapshot().vault.status !== "unlocked") {
         throw new PolymarketError("unlock-required", "the vault is locked");
       }
+      session?.();
       const elapsed = options.now() - start;
       if (
+        selected.walletId !== group.walletId ||
+        selected.groupIndex !== group.groupIndex ||
         generation !== current ||
         gaps.size > 0 ||
         writes !== 0 ||

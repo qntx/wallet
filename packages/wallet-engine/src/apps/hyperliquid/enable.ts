@@ -108,7 +108,7 @@ export type HyperliquidEnableOptions = {
   readonly wallet: Wallet;
   readonly provider: Omit<HyperliquidProvider, "approveBuilder"> & HyperliquidProviderInternals;
   readonly userSigned: HyperliquidUserSigned;
-  readonly requests: Pick<AppRequests, "reject">;
+  readonly requests: Pick<AppRequests, "reject" | "checkpoint">;
   readonly network: HyperliquidNetwork;
   /** The agent name — `^[A-Za-z0-9._-]{1,16}$`, validated by `createApps`. */
   readonly agentName: string;
@@ -161,6 +161,14 @@ export function createHyperliquidEnable(options: HyperliquidEnableOptions): {
   readonly approveBuilder: (group: AppGroup, flow: AppFlow<HyperliquidDetail>) => Promise<void>;
 } {
   const { provider, userSigned } = options;
+  type SigningFlow = HyperliquidFlow & { readonly checkSession: (() => void) | undefined };
+  const signingFlow = async (
+    group: AppGroup,
+    raw: AppFlow<HyperliquidDetail>,
+  ): Promise<SigningFlow> => {
+    const checkSession = options.requests.checkpoint?.();
+    return { ...(await options.hints.track(group, raw)), checkSession };
+  };
   const wallet = (): ReturnType<typeof sessions> => sessions(options.wallet);
   const sleep = async (ms: number): Promise<void> =>
     new Promise((resolve) => {
@@ -251,7 +259,7 @@ export function createHyperliquidEnable(options: HyperliquidEnableOptions): {
   /** Approve the agent on Hyperliquid, then verify it is listed — resumable through `verify`. */
   const approveAgent = async (
     group: AppGroup,
-    flow: AppFlow<HyperliquidDetail>,
+    flow: SigningFlow,
     owner: string,
     agent: SessionInfo,
   ): Promise<void> => {
@@ -260,6 +268,7 @@ export function createHyperliquidEnable(options: HyperliquidEnableOptions): {
       /* The kernel binds validity by signing `"<name> valid_until <ms>"` in agentName — the
          exchange reads the suffix, not a separate field (docs §Approve an API wallet). The
          `valid_until` always comes from the kernel record, never a fresh clock read. */
+      flow.checkSession?.();
       const pending = await userSigned.approveAgent(group, {
         agentAddress: agent.address,
         agentName: `${options.agentName} valid_until ${agent.validUntil}`,
@@ -303,7 +312,7 @@ export function createHyperliquidEnable(options: HyperliquidEnableOptions): {
   /** The builder step: request approveBuilderFee when HL has not confirmed `f` yet. */
   const approveBuilderStep = async (
     group: AppGroup,
-    flow: HyperliquidFlow,
+    flow: SigningFlow,
     owner: string,
   ): Promise<"approved" | "declined"> => {
     const { builder } = options;
@@ -320,6 +329,7 @@ export function createHyperliquidEnable(options: HyperliquidEnableOptions): {
       return "declined";
     }
     flow.write({ step: "approve-builder" });
+    flow.checkSession?.();
     const pending = await userSigned.approveBuilderFee(group, {
       builder: builder.address,
       maxFeeRate: feeRate(fee),
@@ -351,7 +361,7 @@ export function createHyperliquidEnable(options: HyperliquidEnableOptions): {
    */
   const enableFlow = async (
     group: AppGroup,
-    flow: HyperliquidFlow,
+    flow: SigningFlow,
     input: HyperliquidEnableInput,
   ): Promise<void> => {
     const now = options.now();
@@ -369,6 +379,7 @@ export function createHyperliquidEnable(options: HyperliquidEnableOptions): {
             (a) => a.address.toLowerCase() === flow.current().agent?.address.toLowerCase(),
           );
     if (agent === undefined) {
+      flow.checkSession?.();
       const address = await wallet().create({
         scheme: "hyperliquid-l1-agent",
         owner: group,
@@ -425,14 +436,14 @@ export function createHyperliquidEnable(options: HyperliquidEnableOptions): {
     },
     enable: async (group, raw, input) => {
       const parsed = requireEnableInput(input);
-      const flow = await options.hints.track(group, raw);
+      const flow = await signingFlow(group, raw);
       await guard(flow, async () => {
         await enableFlow(group, flow, parsed);
       });
     },
     renew: async (group, raw, input) => {
       const parsed = requireEnableInput(input);
-      const flow = await options.hints.track(group, raw);
+      const flow = await signingFlow(group, raw);
       const before = await kernelAgents(group);
       try {
         /* Same name ⇒ Hyperliquid deregisters the old agent when the new one is approved. The
@@ -485,7 +496,7 @@ export function createHyperliquidEnable(options: HyperliquidEnableOptions): {
       }
     },
     disable: async (group, { revoke, verify }, raw) => {
-      const flow = await options.hints.track(group, raw);
+      const flow = await signingFlow(group, raw);
       await guard(flow, async () => {
         await provider.agents.refresh();
         const agents = await kernelAgents(group);
@@ -524,6 +535,7 @@ export function createHyperliquidEnable(options: HyperliquidEnableOptions): {
             if (record === undefined) {
               throw new HyperliquidError("unavailable", "the kernel created no agent");
             }
+            flow.checkSession?.();
             const pending = await userSigned.approveAgent(group, {
               agentAddress: address,
               agentName: `${options.agentName} valid_until ${record.validUntil}`,
@@ -750,7 +762,7 @@ export function createHyperliquidEnable(options: HyperliquidEnableOptions): {
   return {
     provider: enableProvider,
     approveBuilder: async (group, raw) => {
-      const flow = await options.hints.track(group, raw);
+      const flow = await signingFlow(group, raw);
       /* The group must be trading before a late consent is even asked — the check the
          controller used to run before the provider's own `no builder` guard. */
       if (flow.current().status !== "enabled") {
@@ -766,6 +778,7 @@ export function createHyperliquidEnable(options: HyperliquidEnableOptions): {
         flow.write({ builder: "approved" });
         return;
       }
+      flow.checkSession?.();
       const pending = await userSigned.approveBuilderFee(group, {
         builder: builder.address,
         maxFeeRate: feeRate(fee),

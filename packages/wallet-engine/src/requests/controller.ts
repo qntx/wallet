@@ -1031,6 +1031,7 @@ export class RequestController extends Controller<RequestControllerState> {
   private readonly targets = new Map<string, string>();
   /** Requests still being built, request id → the prepare in flight. */
   private readonly preparing = new Map<string, Preparing>();
+  private generation = 0;
   private locked = true;
 
   constructor(options: RequestControllerOptions) {
@@ -1040,6 +1041,7 @@ export class RequestController extends Controller<RequestControllerState> {
   }
 
   async init(): Promise<void> {
+    this.generation += 1;
     this.locked = false;
     for (const preparing of this.preparing.values()) {
       preparing.voided = true;
@@ -1057,6 +1059,16 @@ export class RequestController extends Controller<RequestControllerState> {
     await Promise.resolve();
   }
 
+  /** Capture before asynchronous app preflight. The returned check rejects even a switch back. */
+  readonly checkpoint = (): (() => void) => {
+    const { generation } = this;
+    return () => {
+      if (generation !== this.generation) {
+        throw new RequestEndedError("invalidated", "the request session changed", false);
+      }
+    };
+  };
+
   /** Locking is not consent: every unfinished request becomes `invalidated` and frees its resources. */
   lock(): void {
     this.locked = true;
@@ -1069,6 +1081,7 @@ export class RequestController extends Controller<RequestControllerState> {
    * invariant 1).
    */
   invalidateAll(): void {
+    this.generation += 1;
     for (const preparing of this.preparing.values()) {
       preparing.voided = true;
     }

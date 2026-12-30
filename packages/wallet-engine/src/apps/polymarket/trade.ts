@@ -225,7 +225,7 @@ export type PolymarketTradeOptions = {
   readonly l2: PolymarketL2;
   readonly account: PolymarketAccountReads;
   readonly markets: PolymarketMarkets;
-  readonly requests: Pick<AppRequests, "prepare" | "outcome">;
+  readonly requests: Pick<AppRequests, "prepare" | "outcome" | "checkpoint">;
   /** Vault lock/unlock — a lock drops every pending `unknown` outcome. */
   readonly wallet: Wallet;
   readonly random: (length: number) => Uint8Array;
@@ -639,6 +639,7 @@ export function createPolymarketTrade(
     },
 
     place: async (selected, input) => {
+      const current = options.requests.checkpoint?.();
       const group = { ...selected };
       const params = { ...input };
       validatePlace(params);
@@ -690,6 +691,7 @@ export function createPolymarketTrade(
          after the vault locked is never registered for late reconcile. */
       watchLock();
       const signedIn = session;
+      current?.();
       const pending = await prepareOwner(options.requests, group, located, {
         kind: "order",
         draft,

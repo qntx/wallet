@@ -237,6 +237,7 @@ type AppProvider<D extends AppDetail = NoDetail> = {
 
 // @public
 type AppRequests = {
+    readonly checkpoint?: RequestController["checkpoint"];
     readonly prepare: (input: RequestInput, check?: (request: PendingRequest) => void) => Promise<PendingRequest>;
     readonly outcome: RequestController["outcome"];
     readonly reject: RequestController["reject"];
@@ -2032,6 +2033,7 @@ class RequestController extends Controller<RequestControllerState> {
     approve(id: string, method: "solana-sign", options?: ApproveOptions): Promise<SolanaSignResult>;
     // (undocumented)
     approve(id: string, method: "bitcoin-sign", options?: ApproveOptions): Promise<BitcoinSignResult>;
+    readonly checkpoint: () => (() => void);
     // (undocumented)
     clearSignLog(): Promise<void>;
     // (undocumented)

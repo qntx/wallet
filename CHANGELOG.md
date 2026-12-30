@@ -20,7 +20,9 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 - Hyperliquid owner actions and Polymarket authentication, batches and orders now require a
   recognized review matching the selected account, network and venue. Blind signing cannot
-  override a mismatch, and changing a reviewed request requires a new approval.
+  override a mismatch, and changing a reviewed request requires a new approval. Engine request
+  adapters must forward `checkpoint` and the review check so group changes invalidate pending
+  collateral reads and trading approvals, including work before a prompt opens. (#659)
 
 ## [0.19.0] - 2026-12-30
 

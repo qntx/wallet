@@ -74,7 +74,8 @@ export type CreateAppsOptions = {
    * `chains` account api for a host composing apps without the engine).
    */
   readonly account: ChainsApi["account"];
-  readonly requests: Pick<RequestController, "prepare" | "outcome" | "reject">;
+  readonly requests: Pick<RequestController, "prepare" | "outcome" | "reject"> &
+    Partial<Pick<RequestController, "checkpoint">>;
   /** The chain clients an app's deposit path reads allowance/burn limits through. */
   readonly networks: AppNetworks;
   readonly fetch: typeof globalThis.fetch;
@@ -602,6 +603,9 @@ export function createApps<const A extends ReadonlyArray<AppDefinition<AppId, un
     account: options.account,
     /* Requests the app opens are attributed to it — a provider cannot choose its origin. */
     requests: {
+      ...(options.requests.checkpoint === undefined
+        ? {}
+        : { checkpoint: options.requests.checkpoint }),
       prepare: async (input, supplied) => {
         const check = typeof supplied === "function" ? supplied : undefined;
         try {

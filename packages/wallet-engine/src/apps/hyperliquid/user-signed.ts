@@ -178,6 +178,7 @@ export function createHyperliquidUserSigned(
       readonly nonceField: "nonce" | "time";
     },
   ): Promise<HyperliquidPendingAction> => {
+    const current = options.requests.checkpoint?.();
     const account = accountRef(group);
     await assertClock();
     const owner = await options.ownerOf(account).catch((error: unknown) => {
@@ -203,6 +204,7 @@ export function createHyperliquidUserSigned(
       },
       message,
     });
+    current?.();
     const pending = await options.requests.prepare(
       {
         method: "evm-sign",

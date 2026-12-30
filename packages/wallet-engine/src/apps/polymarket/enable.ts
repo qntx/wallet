@@ -265,6 +265,7 @@ export function createPolymarketEnable(
 
   /** The enable state machine — every step writes; a failure leaves a resumable state. */
   const enableFlow = async (group: AppGroup, flow: AppFlow<PolymarketDetail>): Promise<void> => {
+    const current = options.requests.checkpoint?.();
     if (flow.current().status !== "enabling") {
       flow.write({ status: "enabling", step: "locate-wallet", error: undefined });
     }
@@ -292,6 +293,7 @@ export function createPolymarketEnable(
     }
     if (!account.deployed) {
       flow.write({ step: "deploy-wallet" });
+      current?.();
       await relayer.deploy(account.signer, derivePolymarketWallets(account.signer).beacon);
       account = { ...account, deployed: true };
       flow.write({ account: stateAccount(account) });
@@ -300,6 +302,7 @@ export function createPolymarketEnable(
     if (!(await hasCredentials(group))) {
       flow.write({ step: "credentials" });
       const timestamp = String(Math.floor(options.now() / 1000));
+      current?.();
       const signature = await signTypedData(group, flow, account, {
         kind: "auth",
         timestamp,
@@ -334,6 +337,7 @@ export function createPolymarketEnable(
       }
       const nonce = await chain.walletNonce(account.wallet);
       const deadline = Math.floor(options.now() / 1000) + BATCH_DEADLINE_SECONDS;
+      current?.();
       const signature = await signTypedData(group, flow, account, {
         kind: "batch",
         nonce,

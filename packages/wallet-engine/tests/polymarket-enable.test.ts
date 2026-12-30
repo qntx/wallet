@@ -338,6 +338,7 @@ const pmWorld = async (
     timers,
     fetch: makeFetch(feed, calls, () => timers.time),
     wrapRequests: (requests) => ({
+      checkpoint: requests.checkpoint,
       prepare: async (input, ...rest) => {
         if (input.method === "evm-sign" && input.request.kind === "evm.typed-data") {
           typedData.push(input.request.typedData);

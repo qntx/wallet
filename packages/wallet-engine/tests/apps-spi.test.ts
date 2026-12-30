@@ -207,6 +207,15 @@ const observe = (w: World) => {
   };
   return {
     sign,
+    switchDuring: async (start: () => Promise<unknown>) => {
+      const before = w.requests.getState();
+      onReview = (id) => w.requests.reject(id);
+      const preparing = start();
+      w.requests.invalidateAll();
+      await expect(preparing).rejects.toMatchObject({ stage: "invalidated", signed: false });
+      expect(w.requests.getState()).toBe(before);
+      onReview = undefined;
+    },
     refuse: async (start: () => Promise<unknown>, changes: Substitution[]) => {
       const before = w.requests.getState();
       // A leaked approval must fail immediately, not strand an enable flow waiting on the host.
@@ -363,6 +372,7 @@ it("drops a changed or invalidated approval before a signature escapes", async (
   const sign = w.signers.apis.sign.bind(w.signers.apis);
   const gate = observe(w);
   const transfer = async () => w.provider.transfer.toSpot(w.group, "1");
+  await gate.switchDuring(transfer);
   const pending = await transfer();
   const signing = w.approve(pending.requestId);
   w.requests.invalidateAll();
@@ -569,6 +579,7 @@ describe.each([false, true])("protected requests (blind signing: %s)", (blind) =
       replace(/"salt":"\d+"/, '"salt":"1"'),
       replace('"makerAmount":"10000000"', '"makerAmount":"20000000"'),
     ]);
+    await gate.switchDuring(place);
     const stale = await place();
     const message = reviewed(w, stale.requestId);
     expect(message.domain).toStrictEqual(expected?.typedData.domain);
@@ -602,6 +613,7 @@ describe.each([false, true])("protected requests (blind signing: %s)", (blind) =
     const { w, pm, posts, seedCredentials, gate } = await pmWorld(blind);
     await w.apps.acknowledgeTerms(w.group, "polymarket");
     const enable = async () => w.apps.enable(w.group, "polymarket");
+    await gate.switchDuring(enable);
     const auth = await gate.reviewAndReject(enable);
     const authVector = pmVectors.cases.find((v) => v.name === "ClobAuth (Amoy)");
     expect.assert(authVector);
@@ -617,6 +629,7 @@ describe.each([false, true])("protected requests (blind signing: %s)", (blind) =
       replace('"nonce":0', '"nonce":1'),
     ]);
     await seedCredentials();
+    await gate.switchDuring(enable);
     const batch = await gate.reviewAndReject(enable);
     const batchVector = pmVectors.cases.find((v) => v.name.startsWith("batch: pUSD"));
     expect.assert(batchVector);
@@ -641,7 +654,9 @@ describe.each([false, true])("protected requests (blind signing: %s)", (blind) =
       replace(/"calls":\[(\{[^}]+\})/, '"calls":[$1,$1'),
       replace('"nonce":0', '"nonce":1'),
     ]);
-    await gate.refuse(async () => pm.fund.withdraw(w.group, { amount: 1n }), [wrongWallet]);
+    const withdraw = async () => pm.fund.withdraw(w.group, { amount: 1n });
+    await gate.switchDuring(withdraw);
+    await gate.refuse(withdraw, [wrongWallet]);
     const located = await pm.account.locate(w.group);
     expect(Reflect.set(located, "wallet", OTHER)).toBe(false);
     w.poly.code = () => {
@@ -695,6 +710,7 @@ describe.each([false, true])("protected requests (blind signing: %s)", (blind) =
     // The worker validates the new agent's expiry against its own wall clock.
     w.timers.time = Date.now();
     await w.apps.acknowledgeTerms(w.group, "hyperliquid");
+    await gate.switchDuring(async () => w.apps.enable(w.group, "hyperliquid", HL_ENABLE));
     const enabling = w.apps.enable(w.group, "hyperliquid", HL_ENABLE);
     await until(() => w.state()?.requestId !== undefined);
     const id = w.state()?.requestId;

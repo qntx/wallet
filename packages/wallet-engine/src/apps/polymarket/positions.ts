@@ -294,6 +294,7 @@ export function createPolymarketPositions(options: {
     if (!isBytes32(params.conditionId)) {
       throw new PolymarketError("invalid-input", "the condition id must be 32 bytes hex");
     }
+    const checkSession = options.relay.checkpoint?.();
     const located = requireDepositWallet(await options.account.locate(group));
     const conditionId = params.conditionId.toLowerCase();
     if (!isBytes32(conditionId)) {
@@ -313,6 +314,7 @@ export function createPolymarketPositions(options: {
         : mergePlan(position, params.amount);
     const calls = await bracketed(options.chain, located.wallet, position, plan.ops);
     const pending = await options.relay.run({
+      checkSession,
       group,
       located,
       kind,
