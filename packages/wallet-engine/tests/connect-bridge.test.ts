@@ -399,6 +399,37 @@ describe("createBrowserBridge", () => {
     bridge.dispose();
   });
 
+  it("retires documents and consumes disabled ids even at the rate limit", async () => {
+    const disabled = ["nostr", "webln", "solana", "bitcoin", "tron"] as const;
+    await fc.assert(
+      fc.property(
+        fc.constantFrom(...disabled),
+        fc.integer({ min: 120, max: 1_000_000 }),
+        (provider, id) => {
+          const { bridge, handled, injections, advance } = rig(undefined, ["eip1193"]);
+          bridge.navigated(PAGE);
+          bridge.message(PAGE, request(1, "eth_chainId", "eip1193", { doc: DOC_B }));
+          bridge.message(PAGE, request(1));
+          for (let i = 2; i <= 119; i += 1) {
+            bridge.message(PAGE, request(i, methods[provider], provider));
+          }
+          injections.length = 0;
+          bridge.message(PAGE, request(2, "eth_chainId", "eip1193", { doc: DOC_B }));
+          bridge.message(PAGE, request(id, methods[provider], provider));
+          advance(60_001);
+          bridge.message(PAGE, request(id));
+          bridge.message(PAGE, request(id + 1));
+          bridge.dispose();
+          expect(handled).toHaveLength(3);
+          expect(injections.map(payloadOf)).toStrictEqual([
+            { qntx: 1, doc: DOC_A, id, error: { code: 4900, message: "disconnected" } },
+          ]);
+        },
+      ),
+      { seed: 675, numRuns: 20 },
+    );
+  });
+
   it("keeps the pending review and consumes only a live disabled request's id", async () => {
     const approvals: Array<(value: string) => void> = [];
     const { bridge, injections, invalidated, handled, handledTron, advance } = rig(
@@ -441,7 +472,7 @@ describe("createBrowserBridge", () => {
     expect(handledTron).toHaveLength(0);
   });
 
-  it("isolates disabled requests and events across navigation, reload and disposal", () => {
+  it("isolates disabled requests and events across navigation, reload and disposal", async () => {
     const actions = ["request", "disabled", "events", "navigate", "reload", "dispose"] as const;
     type Action = (typeof actions)[number];
     const check = (trace: ReadonlyArray<Action>) => {
@@ -514,7 +545,7 @@ describe("createBrowserBridge", () => {
       }
     };
     exhaust([]);
-    fc.assert(
+    await fc.assert(
       fc.property(fc.array(fc.constantFrom(...actions), { minLength: 5, maxLength: 64 }), check),
       { seed: 675 },
     );

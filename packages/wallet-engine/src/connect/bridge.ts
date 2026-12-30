@@ -238,14 +238,16 @@ function createCore(config: CoreConfig): Core {
     /* The rate limit counts before any document handling: a flood of fresh document ids does not
        buy a sender any extra requests. */
     const limited = rateLimited(key);
-    const handler = handlers[provider];
-    // A disabled provider cannot claim a document, even to receive a rate-limit reply.
-    const disabledElsewhere = handler === undefined && doc !== currentDocument;
-    if (limited && !disabledElsewhere) {
-      config.deliver(encodeMessage({ qntx: 1, doc, id, error: DISCONNECT }));
+    if (retired.includes(doc)) {
       return;
     }
-    if (retired.includes(doc) || disabledElsewhere) {
+    const handler = handlers[provider];
+    // A disabled request can consume an id but never claim a document, even at the cap.
+    if (handler === undefined && doc !== currentDocument) {
+      return;
+    }
+    if (limited && handler !== undefined) {
+      config.deliver(encodeMessage({ qntx: 1, doc, id, error: DISCONNECT }));
       return;
     }
     /* A document id the bridge has not seen is a new document of the same origin (a reload): the
@@ -264,7 +266,7 @@ function createCore(config: CoreConfig): Core {
     }
     highWater = id;
     if (handler === undefined) {
-      const error = { code: 4200, message: "unsupported provider" };
+      const error = limited ? DISCONNECT : { code: 4200, message: "unsupported provider" };
       config.deliver(encodeMessage({ qntx: 1, doc, id, error }));
       return;
     }
