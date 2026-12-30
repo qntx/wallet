@@ -162,6 +162,11 @@ const guard = async (
 const submitted = (step: HyperliquidStep | undefined) =>
   step === "verify" || step === "approve-builder";
 
+const recordedAgent = (state: HyperliquidDetail, live: ReadonlyArray<SessionInfo>) => {
+  const address = state.agent?.address.toLowerCase();
+  return live.find((a) => a.address.toLowerCase() === address);
+};
+
 // A group switch revokes signing authority, not the original group's read-only reconciliation.
 const checkReconciliation = (flow: HyperliquidFlow) => {
   if (flow.stale()) {
@@ -357,21 +362,30 @@ export function createHyperliquidEnable(options: HyperliquidEnableOptions): {
     input: HyperliquidEnableInput,
     mode: "enable" | "renew",
   ): Promise<void> => {
-    const now = options.now();
-    const previous = flow.current();
-    const resume = submitted(previous.step);
-    const renew = mode === "renew" && !resume;
-    if (!renew && previous.status !== "enabling") {
+    if (mode === "enable" && flow.current().status !== "enabling") {
       flow.write({ status: "enabling", step: "create-agent", error: undefined });
     }
     const owner = await preconditions(group, flow);
     const agents = await kernelAgents(group);
-    if (renew) {
+    const now = options.now();
+    const live = agents.filter((a) => a.validUntil > now);
+    const state = flow.current();
+    // A cancelled POST can finish with a definitive rejection before the caller retries.
+    if (submitted(state.step) && recordedAgent(state, live) === undefined) {
+      flow.assertActive();
+      await enableProvider.reconcile(group, flow);
+      if (mode === "enable" && flow.current().status === "enabled") {
+        return;
+      }
+    }
+    const previous = flow.current();
+    const resume = submitted(previous.step);
+    const renew = mode === "renew" && !resume;
+    if (renew || previous.status !== "enabling") {
       flow.assertActive();
       flow.write({ status: "enabling", step: "create-agent", agent: undefined, error: undefined });
     }
-    const recorded = flow.current().agent?.address.toLowerCase();
-    let agent = agents.find((a) => a.address.toLowerCase() === recorded);
+    let agent = recordedAgent(flow.current(), live);
     let created: string | undefined;
     try {
       if (agent === undefined && !resume) {
@@ -612,37 +626,40 @@ export function createHyperliquidEnable(options: HyperliquidEnableOptions): {
     },
     reconcile: async (group, raw) => {
       const flow = await options.hints.track(group, raw);
-      const now = options.now();
       const owner = await provider.agents.owner(group);
       const agents = await kernelAgents(group);
       const listed = await provider.account.extraAgents(owner);
+      checkReconciliation(flow);
+      const now = options.now();
       const onHl = new Set(listed.map((a) => a.address.toLowerCase()));
       const live = agents
         .filter((a) => a.validUntil > now)
         .sort((a, b) => b.validUntil - a.validUntil);
       const state = flow.current();
-      const pending = submitted(state.step) ? state.agent?.address : undefined;
-      const newest =
-        pending === undefined ? live[0] : live.find((agent) => agent.address === pending);
-      // A failed or lagging lookup must not authorize a retry or retire the prior key.
-      if (pending !== undefined && (newest === undefined || !onHl.has(pending.toLowerCase()))) {
+      const listedAgent = (agent: SessionInfo) => onHl.has(agent.address.toLowerCase());
+      const verifying = submitted(state.step);
+      const pending = verifying ? recordedAgent(state, live) : undefined;
+      // Only a live submission can still be awaiting its listing. If it was deleted after
+      // rejection, restore a listed key, never prompt to approve an unlisted predecessor.
+      if (pending !== undefined && !listedAgent(pending)) {
         return;
       }
+      const newest = pending ?? (verifying ? live.find(listedAgent) : live[0]);
       if (newest === undefined) {
-        /* Every kernel agent expired or none exist: a group whose persisted record names an
-           enabled agent needs reauthorization; a group that never enabled is disabled. */
         for (const agent of agents) {
           // oxlint-disable-next-line eslint/no-await-in-loop -- orphan cleanup is sequential.
           await deleteAgent(agent.address);
         }
         flow.write({
           status: flow.wasEnabledAgent() === undefined ? "disabled" : "needs-reauthorization",
+          step: undefined,
+          requestId: undefined,
           agent: undefined,
           builder: undefined,
         });
         return;
       }
-      if (!onHl.has(newest.address.toLowerCase())) {
+      if (!listedAgent(newest)) {
         /* Kernel agent Hyperliquid does not know: fresh → resume approve-agent; old → orphan. */
         if (now - newest.createdAt < ORPHAN_AGE_MS) {
           flow.write({

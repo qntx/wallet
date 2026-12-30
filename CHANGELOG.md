@@ -29,7 +29,9 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   signing when verification is offline.
   Interrupted Hyperliquid renewals release unsubmitted replacement keys for retry. After
   submission, a group switch still allows verification of the original group's replacement;
-  unresolved renewals stay pending instead of re-enabling an unverified key. (#659)
+  unresolved renewals stay pending instead of re-enabling an unverified key. If the venue
+  rejects a cancelled renewal, reconciliation or retry restores the prior key only if it is
+  still live and listed. (#659)
 
 ## [0.19.0] - 2026-12-30
 
