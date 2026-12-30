@@ -234,9 +234,9 @@ const evilRefuses = (text: string, family: "evm" | "solana", accepted: boolean):
 };
 
 describe("differential: whatever a lenient verifier accepts is origin-bound", () => {
-  it("every SIWE variant viem accepts for victim.example is refused from another origin", () => {
+  it("every SIWE variant viem accepts for victim.example is refused from another origin", async () => {
     let accepted = 0;
-    fc.assert(
+    await fc.assert(
       fc.property(siweVariant, (m) => {
         const text = siweText(m);
         const ok = siweAccepted(text);
@@ -248,9 +248,9 @@ describe("differential: whatever a lenient verifier accepts is origin-bound", ()
     expect(accepted).toBeGreaterThanOrEqual(100);
   });
 
-  it("every SIWS text wallet-standard-util reads as victim.example is refused from another origin", () => {
+  it("every SIWS text wallet-standard-util reads as victim.example is refused from another origin", async () => {
     let accepted = 0;
-    fc.assert(
+    await fc.assert(
       fc.property(siwsVariant, (m) => {
         const text = siwsText(m);
         const ok = parseSignInMessageText(text)?.domain === "victim.example";

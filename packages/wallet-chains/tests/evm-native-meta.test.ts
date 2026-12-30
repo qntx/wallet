@@ -210,8 +210,8 @@ describe("decodeEvm native amounts carry the request network's metadata", () => 
   );
   const wei = fc.bigInt({ min: 0n, max: 10n ** 24n });
 
-  it("a native transaction's send and fee", () => {
-    fc.assert(
+  it("a native transaction's send and fee", async () => {
+    await fc.assert(
       fc.property(networks, wei, (network, value) => {
         const intent = decodeEvm(txReq(network, value), SIGNER, {});
         expect(intent.fee?.max.asset).toBe(EVM_NATIVE_ASSET);
@@ -220,8 +220,8 @@ describe("decodeEvm native amounts carry the request network's metadata", () => 
     );
   });
 
-  it("a SafeTx call's inner native send", () => {
-    fc.assert(
+  it("a SafeTx call's inner native send", async () => {
+    await fc.assert(
       fc.property(networks, wei, (network, value) => {
         const doc = safeDoc(network, safeTx({ value: value.toString(10) }));
         const intent = decodeEvm(typedReq(network, doc), SIGNER, {});
@@ -231,8 +231,8 @@ describe("decodeEvm native amounts carry the request network's metadata", () => 
     );
   });
 
-  it("a SafeTx MultiSend's native entries", () => {
-    fc.assert(
+  it("a SafeTx MultiSend's native entries", async () => {
+    await fc.assert(
       fc.property(networks, wei, wei, (network, a, b) => {
         const packed = packEntry(TO, a, "0x") + packEntry(SAFE, b, "0x");
         const data = AbiFunction.encodeData(MULTISEND_ABI, [`0x${packed}`]);
@@ -244,8 +244,8 @@ describe("decodeEvm native amounts carry the request network's metadata", () => 
     );
   });
 
-  it("a Seaport order's native offer and consideration", () => {
-    fc.assert(
+  it("a Seaport order's native offer and consideration", async () => {
+    await fc.assert(
       fc.property(networks, wei, wei, (network, offerWei, considerationWei) => {
         const doc = seaportDoc(network, offerWei, considerationWei);
         const intent = decodeEvm(typedReq(network, doc), SIGNER, {});

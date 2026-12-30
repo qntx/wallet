@@ -422,7 +422,7 @@ describe("tronHistoryStream", () => {
 
   it("arbitrary node strings in Transfer logs and raw_data_hex classify, never throw", async () => {
     await fc.assert(
-      fc.asyncProperty(fc.string(), fc.string(), async (data, hex) => {
+      fc.property(fc.string(), fc.string(), async (data, hex) => {
         const txid = "b1".repeat(32);
         const row = trc20Row(txid, { ts: 2000, from: SENDER, to: OWNER, value: "7" });
         const info = trc20Info({

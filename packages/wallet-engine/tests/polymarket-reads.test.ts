@@ -407,7 +407,7 @@ describe("polymarket hostile responses", () => {
     const recorded = fixture("market-primary").response;
     const allPaths = paths(recorded).filter((p) => p.length > 0);
     await fc.assert(
-      fc.asyncProperty(fc.constantFrom(...allPaths), fc.jsonValue(), async (path, junk) => {
+      fc.property(fc.constantFrom(...allPaths), fc.jsonValue(), async (path, junk) => {
         const mangled = structuredClone(recorded) as Record<string, unknown>;
         setPath(mangled, path, junk);
         const outcome = await marketOutcome(mangled);

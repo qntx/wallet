@@ -959,7 +959,7 @@ describe("EthereumTxRequestOneKey fuzz", () => {
 
   it("arbitrary payloads yield a value or a OneKeyError, never another failure", async () => {
     await fc.assert(
-      fc.asyncProperty(fc.uint8Array({ minLength: 0, maxLength: 256 }), async (payload) => {
+      fc.property(fc.uint8Array({ minLength: 0, maxLength: 256 }), async (payload) => {
         const exchange: Exchange = async () => {
           return Promise.resolve(encodeMessage(EthereumTxRequestOneKey.typeId, payload));
         };

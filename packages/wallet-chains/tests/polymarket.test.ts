@@ -602,8 +602,8 @@ const valueViolation = (base: VectorCase, index: number, junk: unknown): string 
 const described = vectors.cases;
 
 describe("polymarket mutations", () => {
-  it("structural digest changes go blind as typed-data-variant", () => {
-    fc.assert(
+  it("structural digest changes go blind as typed-data-variant", async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom(...described),
         fc.constantFrom(...STRUCTURAL_KINDS),
@@ -615,8 +615,8 @@ describe("polymarket mutations", () => {
     );
   });
 
-  it("value mutations keep a valid intent and reach the described content", () => {
-    fc.assert(
+  it("value mutations keep a valid intent and reach the described content", async () => {
+    await fc.assert(
       fc.property(fc.constantFrom(...described), fc.nat(), fc.jsonValue(), (base, index, junk) => {
         expect(valueViolation(base, index, junk)).toBe("");
       }),

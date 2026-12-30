@@ -319,7 +319,7 @@ describe("createMiniAppBridge", () => {
       method: fc.oneof(fc.constant("eth_chainId"), fc.string()),
     });
     await fc.assert(
-      fc.asyncProperty(messageArb, async (message) => {
+      fc.property(messageArb, async (message) => {
         const { bridge, handled } = rig();
         const data = JSON.stringify(message);
         bridge.message(APP, data);

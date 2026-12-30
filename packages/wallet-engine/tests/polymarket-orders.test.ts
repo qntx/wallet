@@ -101,8 +101,8 @@ describe("polymarket orders — limit math", () => {
   it(
     "equals the SDK oracle exactly for on-tick inputs across every tick",
     { timeout: 60_000 },
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(
           fc.constantFrom(...TICK_SIZES),
           fc.constantFrom("BUY", "SELL"),
@@ -142,8 +142,8 @@ describe("polymarket orders — limit math", () => {
   it(
     "never moves the implied price past the user's limit for any input",
     { timeout: 60_000 },
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(
           fc.constantFrom(...TICK_SIZES),
           fc.constantFrom("BUY", "SELL"),
@@ -250,10 +250,10 @@ describe("polymarket orders — market math", () => {
   it(
     "differs from the SDK oracle only in the user's favour, ≤ 1 unit of the last amount decimal",
     { timeout: 120_000 },
-    () => {
+    async () => {
       let diverged = 0;
       let oracleSkipped = 0;
-      fc.assert(
+      await fc.assert(
         fc.property(
           fc.constantFrom(...TICK_SIZES),
           fc.constantFrom("BUY", "SELL"),
@@ -325,8 +325,8 @@ describe("polymarket orders — market math", () => {
     },
   );
 
-  it("never prices a market order worse than its bound", { timeout: 60_000 }, () => {
-    fc.assert(
+  it("never prices a market order worse than its bound", { timeout: 60_000 }, async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom("BUY", "SELL"),
         fc.double({ min: 1, max: 250, noNaN: true }),

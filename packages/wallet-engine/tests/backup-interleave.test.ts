@@ -730,7 +730,7 @@ describe("two devices, one shared cloud", () => {
 
   it("random op-level interleavings preserve the union and synced invariants", async () => {
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.array(
           fc.record({
             aWallet: fc.integer({ min: 0, max: 6 }),

@@ -121,8 +121,8 @@ const normalizeTwice = (
 };
 
 describe("EVM decode/normalize fuzz", () => {
-  it("decodeEvm on arbitrary calls returns an intent or a ChainError", () => {
-    fc.assert(
+  it("decodeEvm on arbitrary calls returns an intent or a ChainError", async () => {
+    await fc.assert(
       fc.property(evmTx, (tx) => {
         expect(intentOrChainError(attempt(() => decodeEvm(evmRequest(tx), SIGNER)))).toBe(true);
       }),
@@ -130,8 +130,8 @@ describe("EVM decode/normalize fuzz", () => {
     );
   });
 
-  it("approve calldata with arbitrary arguments returns an intent or a ChainError", () => {
-    fc.assert(
+  it("approve calldata with arbitrary arguments returns an intent or a ChainError", async () => {
+    await fc.assert(
       fc.property(
         fc.uint8Array({ minLength: 20, maxLength: 20 }),
         fc.uint8Array({ maxLength: 96 }),
@@ -146,8 +146,8 @@ describe("EVM decode/normalize fuzz", () => {
     );
   });
 
-  it("approve calldata to the zero spender returns an intent or a ChainError", () => {
-    fc.assert(
+  it("approve calldata to the zero spender returns an intent or a ChainError", async () => {
+    await fc.assert(
       fc.property(
         fc.uint8Array({ minLength: 20, maxLength: 20 }),
         fc.uint8Array({ maxLength: 96 }),
@@ -161,8 +161,8 @@ describe("EVM decode/normalize fuzz", () => {
     );
   });
 
-  it("normalizeEvm is idempotent on accepted inputs", () => {
-    fc.assert(
+  it("normalizeEvm is idempotent on accepted inputs", async () => {
+    await fc.assert(
       fc.property(evmTx, (tx) => {
         const [once, twice] = normalizeTwice(tx);
         expect(twice).toStrictEqual(once);
@@ -171,8 +171,8 @@ describe("EVM decode/normalize fuzz", () => {
     );
   });
 
-  it("decodeEvm on arbitrary typed-data JSON throws only a ChainError", () => {
-    fc.assert(
+  it("decodeEvm on arbitrary typed-data JSON throws only a ChainError", async () => {
+    await fc.assert(
       fc.property(fc.jsonValue(), (json) => {
         expect(
           intentOrChainError(
@@ -184,8 +184,8 @@ describe("EVM decode/normalize fuzz", () => {
     );
   });
 
-  it("parseSignIn never throws on arbitrary strings", () => {
-    fc.assert(
+  it("parseSignIn never throws on arbitrary strings", async () => {
+    await fc.assert(
       fc.property(fc.string(), (text) => {
         expect(attempt(() => parseSignIn(text, "evm")).ok).toBe(true);
         expect(attempt(() => parseSignIn(text, "solana")).ok).toBe(true);
@@ -196,8 +196,8 @@ describe("EVM decode/normalize fuzz", () => {
 });
 
 describe("Solana and Bitcoin decode fuzz", () => {
-  it("normalizeSolana on arbitrary message bytes throws only a ChainError", () => {
-    fc.assert(
+  it("normalizeSolana on arbitrary message bytes throws only a ChainError", async () => {
+    await fc.assert(
       fc.property(fc.uint8Array(), (message) => {
         expect(
           okOrChainError(attempt(() => normalizeSolana(solanaRequest(message), SOL_SIGNER))),
@@ -207,8 +207,8 @@ describe("Solana and Bitcoin decode fuzz", () => {
     );
   });
 
-  it("normalizeSolana on arbitrary 0x81-prefixed bytes returns a value or a ChainError", () => {
-    fc.assert(
+  it("normalizeSolana on arbitrary 0x81-prefixed bytes returns a value or a ChainError", async () => {
+    await fc.assert(
       fc.property(fc.uint8Array(), (suffix) => {
         const message = new Uint8Array([0x81, ...suffix]);
         const request: SignRequest = {
@@ -223,8 +223,8 @@ describe("Solana and Bitcoin decode fuzz", () => {
     );
   });
 
-  it("decodeBitcoinPsbt on arbitrary bytes throws only a ChainError", () => {
-    fc.assert(
+  it("decodeBitcoinPsbt on arbitrary bytes throws only a ChainError", async () => {
+    await fc.assert(
       fc.property(fc.uint8Array(), (psbt) => {
         expect(intentOrChainError(attempt(() => decodeBitcoinPsbt(psbtRequest(psbt))))).toBe(true);
       }),
@@ -317,8 +317,8 @@ const truncatedV1Outcome = (bytes: Uint8Array): boolean => {
 describe("Solana v1 fuzz", () => {
   it(
     "mutated v1 vectors re-encode byte-identically or throw only a ChainError",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(mutatedV1, ({ bytes, signer }) => {
           expect(mutatedV1Outcome(bytes, signer)).toBe(true);
         }),
@@ -339,8 +339,8 @@ describe("Solana v1 fuzz", () => {
 
   it(
     "a truncated mainnet v1 message throws only a ChainError",
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(truncatedMainnetV1, (bytes) => {
           expect(truncatedV1Outcome(bytes)).toBe(true);
         }),
@@ -393,8 +393,8 @@ const rawRoundTripsOrChainError = (bytes: Uint8Array): boolean => {
 };
 
 describe("TRON decode/normalize fuzz", () => {
-  it("decodeTronRawData round-trips or throws only a ChainError", () => {
-    fc.assert(
+  it("decodeTronRawData round-trips or throws only a ChainError", async () => {
+    await fc.assert(
       fc.property(fc.uint8Array(), (bytes) => {
         expect(rawRoundTripsOrChainError(bytes)).toBe(true);
       }),
@@ -402,8 +402,8 @@ describe("TRON decode/normalize fuzz", () => {
     );
   });
 
-  it("mutated vectors round-trip or throw only a ChainError", () => {
-    fc.assert(
+  it("mutated vectors round-trip or throw only a ChainError", async () => {
+    await fc.assert(
       fc.property(mutated, (bytes) => {
         expect(rawRoundTripsOrChainError(bytes)).toBe(true);
       }),
@@ -411,8 +411,8 @@ describe("TRON decode/normalize fuzz", () => {
     );
   });
 
-  it("decodeTron on mutated vectors returns an intent or a ChainError", () => {
-    fc.assert(
+  it("decodeTron on mutated vectors returns an intent or a ChainError", async () => {
+    await fc.assert(
       fc.property(mutated, (bytes) => {
         expect(intentOrChainError(attempt(() => decodeTron(tronTx(bytes), OWNER)))).toBe(true);
       }),
@@ -420,8 +420,8 @@ describe("TRON decode/normalize fuzz", () => {
     );
   });
 
-  it("normalizeTron on arbitrary bytes throws only a ChainError", () => {
-    fc.assert(
+  it("normalizeTron on arbitrary bytes throws only a ChainError", async () => {
+    await fc.assert(
       fc.property(fc.uint8Array(), (bytes) => {
         expect(okOrChainError(attempt(() => normalizeTron(tronTx(bytes))))).toBe(true);
         expect(
@@ -441,7 +441,7 @@ describe("TRON decode/normalize fuzz", () => {
     );
   });
 
-  it("tron.typed-data inputs throw only a ChainError, never hang", () => {
+  it("tron.typed-data inputs throw only a ChainError, never hang", async () => {
     const td = (typedData: unknown): SignRequest =>
       ({
         kind: "tron.typed-data",
@@ -449,13 +449,13 @@ describe("TRON decode/normalize fuzz", () => {
         account: ACCOUNT,
         typedData,
       }) as SignRequest;
-    fc.assert(
+    await fc.assert(
       fc.property(fc.string({ maxLength: 4096 }), (text) => {
         expect(okOrChainError(attempt(() => normalizeTron(td(text))))).toBe(true);
       }),
       { numRuns },
     );
-    fc.assert(
+    await fc.assert(
       fc.property(fc.string({ maxLength: 64 }), (prefix) => {
         const doc = `{"types":${prefix}`;
         expect(okOrChainError(attempt(() => normalizeTron(td(doc))))).toBe(true);
@@ -464,14 +464,14 @@ describe("TRON decode/normalize fuzz", () => {
     );
   });
 
-  it("tronRawDataFromJson on arbitrary JSON throws only a ChainError", () => {
-    fc.assert(
+  it("tronRawDataFromJson on arbitrary JSON throws only a ChainError", async () => {
+    await fc.assert(
       fc.property(fc.jsonValue({ maxDepth: 4 }), fc.boolean(), (raw, visible) => {
         expect(okOrChainError(attempt(() => tronRawDataFromJson(raw, visible)))).toBe(true);
       }),
       { numRuns },
     );
-    fc.assert(
+    await fc.assert(
       fc.property(fc.string({ maxLength: 2048 }), fc.boolean(), (text, visible) => {
         expect(okOrChainError(attempt(() => tronRawDataFromJson(text, visible)))).toBe(true);
       }),

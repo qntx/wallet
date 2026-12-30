@@ -951,8 +951,8 @@ const HOSTILE_CASES: Record<
 };
 
 describe("polymarket trade — hostile answers", () => {
-  it("post/cancel responses never parse a wrong shape", { timeout: 30_000 }, () => {
-    fc.assert(
+  it("post/cancel responses never parse a wrong shape", { timeout: 30_000 }, async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom("drop", "wrong", "oversize", "junk"),
         fc.constantFrom("post", "cancel"),

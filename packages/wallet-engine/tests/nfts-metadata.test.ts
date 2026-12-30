@@ -202,8 +202,8 @@ const urlArb = fc.oneof(
 );
 
 describe("sanitizer properties", () => {
-  it("sanitizeMedia output stays inside the allow-list", { timeout: 30_000 }, () => {
-    fc.assert(
+  it("sanitizeMedia output stays inside the allow-list", { timeout: 30_000 }, async () => {
+    await fc.assert(
       fc.property(
         urlArb,
         fc.oneof(fc.constant(null), fc.string()),
@@ -221,8 +221,8 @@ describe("sanitizer properties", () => {
   it(
     "sanitizeName output never has unsafe text, tags, or more than the display cap",
     { timeout: 30_000 },
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(
           fc.string({ maxLength: 200 }),
           fc.string({ unit: "grapheme" }),
@@ -238,8 +238,8 @@ describe("sanitizer properties", () => {
   it(
     "sanitizeDescription lines never hide characters and stay inside the code-point cap",
     { timeout: 30_000 },
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(fc.string({ unit: "grapheme" }), (raw) => {
           expect(excerptSane(sanitizeDescription(raw))).toBe(true);
         }),

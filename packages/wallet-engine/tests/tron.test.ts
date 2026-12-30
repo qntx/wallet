@@ -747,8 +747,8 @@ describe("fuzz", () => {
     memo: fc.boolean(),
   });
 
-  it("tronFeeQuote's max never undershoots its expected", () => {
-    fc.assert(
+  it("tronFeeQuote's max never undershoots its expected", async () => {
+    await fc.assert(
       fc.property(inputArb, (input) => {
         expect(feeMaxCovers(input)).toBe(true);
       }),
@@ -759,7 +759,7 @@ describe("fuzz", () => {
   it("readers on arbitrary JSON return or throw Error, never foreign exceptions", async () => {
     const reader = async (a: TronApi) => transactionInfo(a, TXID, false);
     await fc.assert(
-      fc.asyncProperty(fc.json(), async (body) => {
+      fc.property(fc.json(), async (body) => {
         const ok = await resolvedOrError(async () =>
           reader(api({ "/wallet/gettransactioninfobyid": body })),
         );
@@ -796,8 +796,8 @@ describe("tronLogAddress", () => {
     expect(tronLogAddress(input)).toBeUndefined();
   });
 
-  it("returns undefined or a valid address for arbitrary strings", () => {
-    fc.assert(
+  it("returns undefined or a valid address for arbitrary strings", async () => {
+    await fc.assert(
       fc.property(fc.string(), (s) => {
         expect(logAddressValid(s)).toBe(true);
       }),

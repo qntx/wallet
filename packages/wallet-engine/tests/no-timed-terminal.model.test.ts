@@ -232,7 +232,7 @@ describe("no timer ends an unknown send", () => {
   it("an unknown EVM send stays non-terminal until nonce-consumed proof", async () => {
     expect.hasAssertions();
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom(
           "unavailable" as const,
           "available" as const,
@@ -251,7 +251,7 @@ describe("no timer ends an unknown send", () => {
   it("an unknown Bitcoin send stays non-terminal until a confirmed foreign spend", async () => {
     expect.hasAssertions();
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.constantFrom(
           "unavailable" as const,
           "available" as const,

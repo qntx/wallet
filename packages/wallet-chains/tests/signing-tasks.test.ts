@@ -71,8 +71,8 @@ const indexOfBytes = (haystack: Uint8Array, needle: Uint8Array): number => {
 };
 
 describe("accept* properties", () => {
-  it("an honest ECDSA signature — and its high-s twin — is accepted and recovers the task key", () => {
-    fc.assert(
+  it("an honest ECDSA signature — and its high-s twin — is accepted and recovers the task key", async () => {
+    await fc.assert(
       fc.property(randomPriv, bytes32, (priv, digest) => {
         const task: EcdsaTask = {
           scheme: "ecdsa-secp256k1",
@@ -101,8 +101,8 @@ describe("accept* properties", () => {
     );
   }, 30_000);
 
-  it("an honest BIP-340 signature is accepted; a random 64-byte blob throws ChainError", () => {
-    fc.assert(
+  it("an honest BIP-340 signature is accepted; a random 64-byte blob throws ChainError", async () => {
+    await fc.assert(
       fc.property(randomPriv, bytes32, bytes32, random64, (priv, msg, tweak, blob) => {
         const xonly = secp256k1.getPublicKey(priv, true).slice(1);
         const task: Bip340Task = {
@@ -122,8 +122,8 @@ describe("accept* properties", () => {
     );
   }, 30_000);
 
-  it("an honest Ed25519 signature is accepted; a random 64-byte blob throws ChainError", () => {
-    fc.assert(
+  it("an honest Ed25519 signature is accepted; a random 64-byte blob throws ChainError", async () => {
+    await fc.assert(
       fc.property(
         fc
           .uint8Array({ minLength: 32, maxLength: 32 })
@@ -148,7 +148,7 @@ describe("accept* properties", () => {
     );
   }, 30_000);
 
-  it("a single-bit change in an honest signature throws ChainError for every scheme", () => {
+  it("a single-bit change in an honest signature throws ChainError for every scheme", async () => {
     const flip = (sig: Uint8Array, bit: number): Uint8Array => {
       const out = new Uint8Array(sig);
       const index = Math.floor(bit / 8);
@@ -157,7 +157,7 @@ describe("accept* properties", () => {
       out[index] = cur % (2 * mask) >= mask ? cur - mask : cur + mask;
       return out;
     };
-    fc.assert(
+    await fc.assert(
       fc.property(
         randomPriv,
         bytes32,
@@ -191,7 +191,7 @@ describe("accept* properties", () => {
       ),
       { numRuns: 100 },
     );
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc
           .uint8Array({ minLength: 32, maxLength: 32 })
@@ -258,10 +258,10 @@ describe("accept* properties", () => {
 const ZERO_AUX = new Uint8Array(32);
 
 describe("signBitcoinTask bip340 tweak", () => {
-  it("equals btc-signer's tweaked schnorr for random keys of either y parity", () => {
+  it("equals btc-signer's tweaked schnorr for random keys of either y parity", async () => {
     let even = 0;
     let odd = 0;
-    fc.assert(
+    await fc.assert(
       fc.property(randomPriv, bytes32, bytes32, (priv, msg, aux) => {
         const x = secp256k1.getPublicKey(priv, true).slice(1);
         const tweak = tagSchnorr("TapTweak", x);
