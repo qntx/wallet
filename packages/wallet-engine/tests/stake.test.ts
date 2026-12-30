@@ -809,7 +809,7 @@ describe("staking reads", () => {
         current: [voteEntry(voteBigLow, "100", 5, { inflationRewardsCommissionBps: 10001 })],
         delinquent: [],
       },
-      { current: [voteEntry(voteBigLow, 9007199254740992, 5)], delinquent: [] },
+      { current: [voteEntry(voteBigLow, 2 ** 64, 5)], delinquent: [] },
       { current: [voteEntry("not-a-solana-key", "100", 5)], delinquent: [] },
     ];
     for (const probe of malformedProbes) {
@@ -824,6 +824,40 @@ describe("staking reads", () => {
         // oxlint-disable-next-line eslint/no-await-in-loop -- cleanup per probe engine
         await probeEngine.destroy();
       }
+    }
+  });
+
+  it("accepts and sorts mainnet-shaped numeric stakes above 2^53", async () => {
+    const voteMid = solKey(17);
+    const voteTop = solKey(18);
+    const voteSmall = solKey(19);
+    const voteDelinq = solKey(20);
+    const current = [
+      voteEntry(voteMid, 9_634_648_535_869_112, 5),
+      voteEntry(voteSmall, 4_000_000_000_000_000, 3),
+      voteEntry(voteTop, 15_950_855_625_626_764, 7),
+    ];
+    const delinquent = [voteEntry(voteDelinq, 9_309_263_029_952_332, 10)];
+
+    const direct = await stakeValidators(stub({ votes: current, delinquent }, []));
+    expect(direct.validators.map((v) => [v.vote, v.activatedStake])).toStrictEqual([
+      [voteTop, 15_950_855_625_626_764n],
+      [voteMid, 9_634_648_535_869_112n],
+      [voteSmall, 4_000_000_000_000_000n],
+    ]);
+    expect(direct.totalStake).toBe(
+      15_950_855_625_626_764n +
+        9_634_648_535_869_112n +
+        4_000_000_000_000_000n +
+        9_309_263_029_952_332n,
+    );
+
+    const { engine } = stakingEngine(voteAccountsHandler({ current, delinquent }));
+    try {
+      const viaEngine = await engine.staking.validators(SOL_NET);
+      expect(viaEngine).toStrictEqual(direct.validators);
+    } finally {
+      await engine.destroy();
     }
   });
 
@@ -964,7 +998,9 @@ describe("staking reads", () => {
     ["non-numeric activatedStake", { activatedStake: "abc" }],
     ["leading-zero activatedStake", { activatedStake: "01" }],
     ["overflow activatedStake", { activatedStake: "18446744073709551616" }],
-    ["unsafe numeric activatedStake", { activatedStake: 9007199254740992 }],
+    ["numeric overflow activatedStake", { activatedStake: 2 ** 64 }],
+    ["NaN activatedStake", { activatedStake: Number.NaN }],
+    ["Infinity activatedStake", { activatedStake: Number.POSITIVE_INFINITY }],
     ["missing commission", { commission: undefined }],
     ["string commission", { commission: "5" }],
     ["fractional commission", { commission: 1.5 }],
@@ -1120,7 +1156,9 @@ describe("staking reads", () => {
       fc.constant({ nodePubkey: "bad-node" }),
       fc.constant({ activatedStake: "-1" }),
       fc.constant({ activatedStake: "18446744073709551616" }),
-      fc.constant({ activatedStake: 9007199254740992 }),
+      fc.constant({ activatedStake: 2 ** 64 }),
+      fc.constant({ activatedStake: Number.POSITIVE_INFINITY }),
+      fc.constant({ activatedStake: Number.NaN }),
       fc.constant({ activatedStake: 1.5 }),
       fc.constant({ commission: -1 }),
       fc.constant({ commission: 101 }),

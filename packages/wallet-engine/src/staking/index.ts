@@ -215,6 +215,18 @@ export const stakePositions = async (
   return positions;
 };
 
+const parseVoteStake = (v: unknown): bigint | undefined => {
+  // JSON numbers above 2^53 arrive already rounded by JSON.parse; exact values need a string.
+  if (typeof v === "number") {
+    if (!Number.isInteger(v) || v < 0) {
+      return undefined;
+    }
+    const parsed = BigInt(v);
+    return parsed <= U64_MAX ? parsed : undefined;
+  }
+  return parseU64(v);
+};
+
 const parseVoteEntry = (raw: unknown): StakeValidator => {
   const entry = obj(raw);
   if (entry === undefined) {
@@ -228,7 +240,7 @@ const parseVoteEntry = (raw: unknown): StakeValidator => {
   if (typeof node !== "string" || !isSolanaAddress(node)) {
     throw new ChainError("invalid-request", "getVoteAccounts: malformed nodePubkey");
   }
-  const activatedStake = parseU64(entry["activatedStake"]);
+  const activatedStake = parseVoteStake(entry["activatedStake"]);
   if (activatedStake === undefined) {
     throw new ChainError("invalid-request", "getVoteAccounts: malformed activatedStake");
   }
