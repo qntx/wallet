@@ -71,8 +71,8 @@ const canonical = (url: string): string => {
 };
 
 /** A fixture value that must exist — throws a plain Error, failing the test. */
-const required = <T>(value: T | undefined): T => {
-  if (value === undefined) {
+const required = <T>(value: T | null | undefined): T => {
+  if (value === undefined || value === null) {
     throw new Error("required fixture value is missing");
   }
   return value;
@@ -145,6 +145,228 @@ const replay = (...answers: unknown[]) => {
     return Response.json(answers.shift());
   });
   return { reads, paths };
+};
+
+/* The independently recorded Gamma pair (gamma-bitcoin-above-note.md): the event bodies are
+   served byte-for-byte — the venue's own document, never reshaped by the implementation. */
+type VenueEvent = {
+  id: string;
+  slug: string;
+  category?: string | null;
+  markets?: VenueMarket[] | null;
+};
+type VenueMarket = {
+  id: string;
+  slug: string;
+  conditionId: string;
+  outcomes: string;
+  clobTokenIds?: string | null;
+  version?: string | null;
+  positionIds?: string[] | null;
+  category?: string | null;
+  description?: string | null;
+  resolutionSource?: string | null;
+  events?: Array<Pick<VenueEvent, "id" | "slug" | "category">> | null;
+};
+
+const venueEvent = JSON.parse(
+  readFileSync(
+    new URL("fixtures/polymarket/gamma-event-bitcoin-above.json", import.meta.url),
+    "utf8",
+  ),
+) as VenueEvent;
+const venueDetail = JSON.parse(
+  readFileSync(
+    new URL("fixtures/polymarket/gamma-market-bitcoin-above-50000.json", import.meta.url),
+    "utf8",
+  ),
+) as VenueMarket;
+const venueChild = required(
+  (venueEvent.markets ?? []).find((child) => child.id === venueDetail.id),
+);
+const venueLink = required(venueDetail.events?.[0]);
+const venueText = (
+  value: string | null | undefined,
+  field = "a required nonblank field",
+): string => {
+  if (typeof value !== "string" || value.trim() === "") {
+    throw new Error(`recorded venue pair misses ${field}`);
+  }
+  return value;
+};
+/* Capture time of the venue pair (gamma-bitcoin-above-note.md) in epoch milliseconds. */
+const venueFetchedAt = 1798547486000;
+/* The venue answer carries no category (note file) — one is injected for positive parity and the
+   bare recording stays as the negative control. */
+const venueCategory = "Crypto";
+const withVenueCategory = <T extends { category?: string | null }>(row: T): T => ({
+  ...row,
+  category: venueCategory,
+});
+const venueTerms = {
+  rules: venueText(venueDetail.description),
+  resolutionSource: venueText(venueDetail.resolutionSource),
+  category: venueCategory,
+  eventSlug: venueText(venueEvent.slug, "event slug"),
+};
+
+/* Independently sourced positive parity (PM-MARKETS): the recorded Gamma pair is replayed
+   unmodified as the negative control (its category is absent, see the note file) and with one
+   injected category as the positive — every surface must bind the exact rules, resolution
+   source, category and parent slug of the selected condition, and nothing from a sibling. */
+const checkVenuePair = async () => {
+  const children = required(venueEvent.markets);
+  /* The recording itself must satisfy the capture decision: multi-market, same identity in both
+     documents and nonblank facts. */
+  expect(children.length).toBeGreaterThan(1);
+  expect(venueChild.conditionId).toBe(venueDetail.conditionId);
+  expect(venueChild.outcomes).toBe(venueDetail.outcomes);
+  expect(venueChild.clobTokenIds).toBe(venueDetail.clobTokenIds);
+  expect(venueChild.positionIds).toStrictEqual(venueDetail.positionIds);
+  expect(venueChild.slug).toBe(venueDetail.slug);
+  expect(venueLink.slug).toBe(venueEvent.slug);
+  const venueOutcomes = JSON.parse(venueDetail.outcomes) as string[];
+  /* v2 markets bind position ids (the implementation never falls back to clobTokenIds there). */
+  const venueAssets =
+    venueDetail.version === "v2"
+      ? required(venueDetail.positionIds)
+      : (JSON.parse(required(venueDetail.clobTokenIds)) as string[]);
+  /* The venue reuses template rules across the strikes of one event — the binding under test
+     is therefore the condition id and the ordered outcome/asset pairs, not the text. */
+  const siblingVenue = required(children.find((child) => child.id !== venueChild.id));
+
+  const detailPositive = withVenueCategory(venueDetail);
+  const eventPositive = withVenueCategory(venueEvent);
+  const termsOf = (rows: ReadonlyArray<PolymarketMarket>, slug: string) =>
+    required(rows.find((row) => row.slug === slug)).terms;
+  const expectVenueBase = (row: PolymarketMarket) => {
+    expect(row).toMatchObject({
+      id: venueDetail.id,
+      slug: venueDetail.slug,
+      conditionId: venueDetail.conditionId,
+    });
+    expect(row.outcomes).toStrictEqual(venueOutcomes);
+    expect(row.assetIds).toStrictEqual(venueAssets);
+  };
+
+  /* The unmodified recording: category is absent, so terms must be omitted on every surface —
+     never invented — while base discovery stays intact. */
+  const bare = replay(venueDetail, venueEvent, venueEvent, [venueEvent], { events: [venueEvent] }, [
+    venueDetail,
+  ]);
+  const bareDetail = await bare.reads.market(venueDetail.slug);
+  expectVenueBase(bareDetail);
+  expect(bareDetail).not.toHaveProperty("terms");
+  const bareEvent = await bare.reads.event(venueEvent.slug);
+  expect(bareEvent.markets).toHaveLength(children.length);
+  expectVenueBase(required(bareEvent.markets.find((row) => row.slug === venueDetail.slug)));
+  expect(bareEvent.markets.every((row) => !("terms" in row))).toBe(true);
+  const bareListed = await bare.reads.events();
+  const bareFound = await bare.reads.search("bitcoin");
+  const bareMarkets = await bare.reads.markets();
+  for (const rows of [
+    bareListed.flatMap((event) => event.markets),
+    bareFound.flatMap((event) => event.markets),
+    bareMarkets,
+  ]) {
+    expect(rows.every((row) => !("terms" in row))).toBe(true);
+  }
+
+  /* Positive parity: one category injected at both levels, everything else byte-identical. */
+  const positive = replay(
+    detailPositive,
+    eventPositive,
+    eventPositive,
+    [eventPositive],
+    { events: [eventPositive] },
+    [
+      {
+        ...detailPositive,
+        events: [{ ...venueLink, category: venueCategory, markets: eventPositive.markets }],
+      },
+    ],
+  );
+  const positiveDetail = await positive.reads.market(venueDetail.slug);
+  expect(termsOf([positiveDetail], venueDetail.slug)).toStrictEqual(venueTerms);
+  const positiveEvent = await positive.reads.event(venueEvent.slug);
+  expect(termsOf(positiveEvent.markets, venueDetail.slug)).toStrictEqual(venueTerms);
+  const positiveListed = await positive.reads.events();
+  const positiveListedRows = positiveListed.flatMap((event) => event.markets);
+  expect(termsOf(positiveListedRows, venueDetail.slug)).toStrictEqual(venueTerms);
+  const positiveFound = await positive.reads.search("bitcoin");
+  const positiveFoundRows = positiveFound.flatMap((event) => event.markets);
+  expect(termsOf(positiveFoundRows, venueDetail.slug)).toStrictEqual(venueTerms);
+  const positiveMarkets = await positive.reads.markets();
+  expect(termsOf(positiveMarkets, venueDetail.slug)).toStrictEqual(venueTerms);
+
+  /* A sibling in the same positive event is bound to its own identity — same template text,
+     never the selected condition's slug or asset ids. */
+  const siblingEvent = await replay(eventPositive).reads.event(venueEvent.slug);
+  const eventRows = siblingEvent.markets;
+  const siblingRow = required(eventRows.find((row) => row.slug === siblingVenue.slug));
+  expect(siblingRow.terms).toMatchObject({
+    rules: venueText(siblingVenue.description),
+    resolutionSource: venueText(siblingVenue.resolutionSource),
+    eventSlug: venueEvent.slug,
+  });
+  expect(siblingRow.slug).not.toBe(venueDetail.slug);
+  const selectedRow = required(eventRows.find((row) => row.slug === venueDetail.slug));
+  expect(selectedRow.terms?.rules).toBe(venueTerms.rules);
+  expect(selectedRow.assetIds).toStrictEqual(venueAssets);
+  expect(siblingRow.assetIds).toStrictEqual(
+    JSON.parse(required(siblingVenue.clobTokenIds)) as string[],
+  );
+  expect(siblingRow.assetIds).not.toStrictEqual(venueAssets);
+
+  /* The category may come from the verified parent alone. */
+  const parentOnly = replay(venueDetail, eventPositive);
+  await expect(parentOnly.reads.market(venueDetail.slug)).resolves.toMatchObject({
+    terms: venueTerms,
+  });
+
+  /* Conflicting categories never yield terms. */
+  const conflicted = replay({ ...detailPositive, category: "Sports" }, eventPositive);
+  await expect(conflicted.reads.market(venueDetail.slug)).resolves.not.toHaveProperty("terms");
+
+  /* A child whose embedded copy carries the sibling's rules, the sibling's identity or reversed
+     outcome order is never the selected condition. */
+  await Promise.all(
+    [
+      children.map((child) =>
+        child.id === venueChild.id ? { ...child, description: `${venueTerms.rules} wrong` } : child,
+      ),
+      children.map((child) => (child.id === venueChild.id ? siblingVenue : child)),
+      children.map((child) =>
+        child.id === venueChild.id
+          ? {
+              ...child,
+              outcomes: JSON.stringify(venueOutcomes.toReversed()),
+              clobTokenIds: JSON.stringify(venueAssets.toReversed()),
+              positionIds: required(child.positionIds).toReversed(),
+            }
+          : child,
+      ),
+    ].map(async (markets) => {
+      const wrong = replay(detailPositive, { ...eventPositive, markets });
+      await expect(wrong.reads.market(venueDetail.slug)).resolves.not.toHaveProperty("terms");
+    }),
+  );
+
+  /* Blank or stripped facts on the real recording omit terms without breaking discovery. */
+  await Promise.all(
+    [{ resolutionSource: "" }, { description: "" }, { description: null }].map(async (strip) => {
+      const stripped = { ...detailPositive, ...strip };
+      const missing = replay(stripped, {
+        ...eventPositive,
+        markets: children.map((child) =>
+          child.id === venueChild.id ? { ...child, ...strip } : child,
+        ),
+      });
+      const row = await missing.reads.market(venueDetail.slug);
+      expectVenueBase(row);
+      expect(row).not.toHaveProperty("terms");
+    }),
+  );
 };
 
 const checkAssociations = async () => {
@@ -393,6 +615,87 @@ const checkInterleaving = async () => {
   );
 };
 
+const traceSteps = ["list", "search", "detail", "event", "resolve", "switch"] as const;
+type TraceStep = (typeof traceSteps)[number];
+type TracePick = {
+  slug: string;
+  conditionId: string;
+  parent: string;
+  expected: object | undefined;
+};
+
+/* One event order drives reads through the same controlled answers against an independently
+   derived reference: each pick's terms are exactly what the venue document carries for its
+   own condition — never what the implementation happens to produce. */
+const traceSetup = (setup: {
+  fixtures: ReadonlyArray<Fixture>;
+  reference: ReadonlyArray<TracePick>;
+  query: string;
+}) => {
+  const run = async (order: TraceStep[]) => {
+    const reads = provider(fixtureFetch(setup.fixtures));
+    let pick = required(setup.reference[0]);
+    const check = (rows: ReadonlyArray<PolymarketMarket>) => {
+      const row = required(rows.find((item) => item.conditionId === pick.conditionId));
+      expect(row.slug).toBe(pick.slug);
+      expect(row.terms).toStrictEqual(pick.expected);
+    };
+    const actions = {
+      switch: () => {
+        pick = required(
+          setup.reference[(setup.reference.indexOf(pick) + 1) % setup.reference.length],
+        );
+      },
+      resolve: async () => {
+        const [resolution] = await reads.resolution(PICKS.closed.conditionId);
+        expect(resolution).not.toHaveProperty("resolutionSource");
+      },
+      list: async () => check(await reads.markets()),
+      search: async () => {
+        const found = await reads.search(setup.query);
+        check(found.flatMap((row) => row.markets));
+      },
+      detail: async () => check([await reads.market(pick.slug)]),
+      event: async () => {
+        const found = await reads.event(pick.parent);
+        check(found.markets);
+      },
+    };
+    let previous = Promise.resolve();
+    for (const step of order) {
+      previous = previous.then(actions[step]);
+    }
+    await previous;
+  };
+  return run;
+};
+
+const enumerateTraces = async (run: (order: TraceStep[]) => Promise<void>, numRuns: number) => {
+  let orders: TraceStep[][] = [[]];
+  const exhaustive: TraceStep[][] = [];
+  for (let length = 1; length <= 4; length += 1) {
+    orders = orders.flatMap((prefix) => traceSteps.map((step) => [...prefix, step]));
+    exhaustive.push(...orders);
+  }
+  await Promise.all(exhaustive.map(run));
+  await fc.assert(
+    fc.asyncProperty(
+      fc.array(fc.constantFrom(...traceSteps), { minLength: 5, maxLength: 32 }),
+      run,
+    ),
+    { seed: 655, numRuns },
+  );
+};
+
+const traceFixtures = (
+  rows: ReadonlyArray<readonly [path: string, response: unknown]>,
+): ReadonlyArray<Fixture> =>
+  rows.map(([path, response]) => ({
+    request: { method: "GET", url: `https://gamma-api.polymarket.com${path}` },
+    fetchedAt: venueFetchedAt,
+    response,
+  }));
+
 describe("polymarket market reads", () => {
   const markets = provider();
 
@@ -508,87 +811,126 @@ describe("polymarket market reads", () => {
     await checkFacts();
     await checkMalformed();
     await checkInterleaving();
+    await checkVenuePair();
   });
 
+  // oxlint-disable-next-line vitest/expect-expect -- asserts inside traceSetup's check
   it("keeps discovery, detail and resolution independent across selection traces", async () => {
-    const steps = ["list", "search", "detail", "event", "resolve", "switch"] as const;
-    type Step = (typeof steps)[number];
     const recorded = fixture("market-primary").response;
     const event = fixture("event");
     const slug = required(event.request.url.split("/").pop());
-    const reference = [
-      ...sample.markets.map((row) => ({
-        ...row,
-        parent: sample.slug,
-        expected: {
-          rules: row.description,
-          resolutionSource: row.resolutionSource,
-          category: row.category,
-          eventSlug: sample.slug,
-        },
-      })),
-      { ...PICKS.primary, parent: slug, expected: undefined },
-    ];
-    const fixtures = [
-      ...FIXTURES,
-      ...[
-        ["/markets", [recorded, ...sample.markets.map((row) => ({ ...row, events: [sample] }))]],
-        ["/public-search?q=sample", { events: [sample, event.response] }],
-        [`/events/slug/${sample.slug}`, { ...sample, markets: sample.markets.toReversed() }],
-        ...sample.markets.map(
-          (row) => [`/markets/slug/${row.slug}`, { ...row, events: [link] }] as const,
-        ),
-      ].map(([path, response]) => ({
-        request: { method: "GET", url: `https://gamma-api.polymarket.com${path}` },
-        fetchedAt: event.fetchedAt,
-        response,
-      })),
-    ];
-    const trace = async (order: Step[]) => {
-      const reads = provider(fixtureFetch(fixtures));
-      let pick = required(reference[0]);
-      const check = (rows: ReadonlyArray<PolymarketMarket>) => {
-        const row = required(rows.find((item) => item.conditionId === pick.conditionId));
-        expect(row.slug).toBe(pick.slug);
-        expect(row.terms).toStrictEqual(pick.expected);
-      };
-      const actions = {
-        switch: () => {
-          pick = required(reference[(reference.indexOf(pick) + 1) % reference.length]);
-        },
-        resolve: async () => {
-          const [resolution] = await reads.resolution(PICKS.closed.conditionId);
-          expect(resolution).not.toHaveProperty("resolutionSource");
-        },
-        list: async () => check(await reads.markets()),
-        search: async () => {
-          const found = await reads.search("sample");
-          check(found.flatMap((row) => row.markets));
-        },
-        detail: async () => check([await reads.market(pick.slug)]),
-        event: async () => {
-          const found = await reads.event(pick.parent);
-          check(found.markets);
-        },
-      };
-      let previous = Promise.resolve();
-      for (const step of order) {
-        previous = previous.then(actions[step]);
-      }
-      await previous;
-    };
-    let orders: Step[][] = [[]];
-    const exhaustive: Step[][] = [];
-    for (let length = 1; length <= 4; length += 1) {
-      orders = orders.flatMap((prefix) => steps.map((step) => [...prefix, step]));
-      exhaustive.push(...orders);
-    }
-    await Promise.all(exhaustive.map(trace));
-    await fc.assert(
-      fc.asyncProperty(fc.array(fc.constantFrom(...steps), { minLength: 5, maxLength: 32 }), trace),
-      { seed: 655, numRuns: 32 },
+    await enumerateTraces(
+      traceSetup({
+        reference: [
+          ...sample.markets.map((row) => ({
+            slug: row.slug,
+            conditionId: row.conditionId,
+            parent: sample.slug,
+            expected: {
+              rules: row.description,
+              resolutionSource: row.resolutionSource,
+              category: row.category,
+              eventSlug: sample.slug,
+            },
+          })),
+          { ...PICKS.primary, parent: slug, expected: undefined },
+        ],
+        query: "sample",
+        fixtures: [
+          ...FIXTURES,
+          ...traceFixtures([
+            [
+              "/markets",
+              [recorded, ...sample.markets.map((row) => ({ ...row, events: [sample] }))],
+            ],
+            ["/public-search?q=sample", { events: [sample, event.response] }],
+            [`/events/slug/${sample.slug}`, { ...sample, markets: sample.markets.toReversed() }],
+            ...sample.markets.map(
+              (row) => [`/markets/slug/${row.slug}`, { ...row, events: [link] }] as const,
+            ),
+          ]),
+        ],
+      }),
+      32,
     );
-  });
+  }, 30_000);
+
+  // oxlint-disable-next-line vitest/expect-expect -- asserts inside traceSetup's check
+  it("keeps the same invariant across selection traces on the recorded venue pair", async () => {
+    /* The same enumeration replaying the independently recorded Gamma pair, with the injected
+       category (the bare negative is in the named test). The reference is read off the venue
+       document itself: terms belong to the exact condition id, and a sibling strike carrying the
+       same template text can never satisfy another child. The event is trimmed to four strikes
+       in memory — unmodified on disk — so the 1,554-order enumeration stays cheap. */
+    const strikes = required(venueEvent.markets).slice(0, 4);
+    const venuePositive = withVenueCategory({ ...venueEvent, markets: strikes });
+    const venueDetailPositive = (child: VenueMarket) => {
+      const row = structuredClone(venueDetail);
+      return withVenueCategory({
+        ...row,
+        id: child.id,
+        slug: child.slug,
+        conditionId: child.conditionId,
+        outcomes: child.outcomes,
+        clobTokenIds: child.clobTokenIds,
+        positionIds: child.positionIds,
+        description: child.description,
+        resolutionSource: child.resolutionSource,
+        events: [{ ...venueLink, category: venueCategory }],
+      });
+    };
+    const venueEmbedded = {
+      ...venueLink,
+      category: venueCategory,
+      markets: venuePositive.markets,
+    };
+    const recorded = fixture("market-primary").response;
+    const event = fixture("event");
+    const slug = required(event.request.url.split("/").pop());
+    await enumerateTraces(
+      traceSetup({
+        reference: [
+          ...strikes.map((child) => ({
+            slug: child.slug,
+            conditionId: child.conditionId,
+            parent: venueEvent.slug,
+            expected: {
+              rules: venueText(child.description),
+              resolutionSource: venueText(child.resolutionSource),
+              category: venueCategory,
+              eventSlug: venueEvent.slug,
+            },
+          })),
+          { ...PICKS.primary, parent: slug, expected: undefined },
+        ],
+        query: "bitcoin",
+        fixtures: [
+          ...FIXTURES,
+          ...traceFixtures([
+            [
+              "/markets",
+              [
+                recorded,
+                ...strikes.map((child) => ({
+                  ...venueDetailPositive(child),
+                  events: [venueEmbedded],
+                })),
+              ],
+            ],
+            ["/public-search?q=bitcoin", { events: [venuePositive, event.response] }],
+            [
+              `/events/slug/${venueEvent.slug}`,
+              { ...venuePositive, markets: strikes.toReversed() },
+            ],
+            ...strikes.map(
+              (child) => [`/markets/slug/${child.slug}`, venueDetailPositive(child)] as const,
+            ),
+          ]),
+        ],
+      }),
+      8,
+    );
+  }, 90_000);
 
   it("searches events only", async () => {
     const found = await markets.search(required(PICKS.primary.slug.split("-")[0]));
