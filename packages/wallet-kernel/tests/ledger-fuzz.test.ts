@@ -37,8 +37,8 @@ const ledgerErrorAsync = async (fn: () => Promise<unknown>): Promise<void> => {
 };
 
 describe("ledger fuzz", () => {
-  it("APDU decode/encode and the byte Reader only throw LedgerError", () => {
-    expect(() =>
+  it("APDU decode/encode and the byte Reader only throw LedgerError", async () => {
+    await expect(
       fc.assert(
         fc.property(
           fc.uint8Array({ minLength: 0, maxLength: 300 }),
@@ -65,11 +65,11 @@ describe("ledger fuzz", () => {
           },
         ),
       ),
-    ).not.toThrow();
+    ).resolves.toBeUndefined();
   }, 600_000);
 
-  it("statusError covers every word for every app scope", () => {
-    fc.assert(
+  it("statusError covers every word for every app scope", async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 0, max: 0x1_00_00 }),
         fc.constantFrom("bitcoin", "ethereum", "solana", "tron", "dashboard"),
@@ -93,7 +93,7 @@ describe("ledger fuzz", () => {
     };
     await expect(
       fc.assert(
-        fc.asyncProperty(fc.uint8Array({ minLength: 0, maxLength: 120 }), async (reply) => {
+        fc.property(fc.uint8Array({ minLength: 0, maxLength: 120 }), async (reply) => {
           await ledgerErrorAsync(async () => {
             const info = await appAndVersion(exchange(reply));
             for (const app of ["bitcoin", "ethereum", "solana", "tron"] as const) {

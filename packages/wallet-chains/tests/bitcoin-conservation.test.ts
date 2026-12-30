@@ -137,8 +137,8 @@ describe("decodeBitcoinPsbt conservation", () => {
     {
       timeout: 60_000,
     },
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(generated, ({ inputs, outputs }) => {
           const inSum = inputs.reduce((a, b) => a + b, 0n);
           const outSum = outputs.reduce((a, o) => a + o.amount, 0n);

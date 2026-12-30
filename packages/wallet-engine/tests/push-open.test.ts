@@ -105,8 +105,8 @@ describe("openPush", () => {
     expect(openPush(c.message, keys)).toBeUndefined();
   });
 
-  it("never throws on arbitrary messages and key lists", () => {
-    fc.assert(
+  it("never throws on arbitrary messages and key lists", async () => {
+    await fc.assert(
       fc.property(fc.anything(), fc.array(fc.uint8Array()), (message, keys) => {
         expect(() => openPush(message, keys)).not.toThrow();
       }),
@@ -114,11 +114,11 @@ describe("openPush", () => {
     );
   });
 
-  it.each(VECTORS.messages)("random keys never open $name", (c) => {
+  it.each(VECTORS.messages)("random keys never open $name", async (c) => {
     const foreign = fc
       .uint8Array({ minLength: 32, maxLength: 32 })
       .filter((key) => bytesToHex(key) !== c.key);
-    fc.assert(
+    await fc.assert(
       fc.property(foreign, (key) => {
         expect(openPush(c.message, [key])).toBeUndefined();
       }),

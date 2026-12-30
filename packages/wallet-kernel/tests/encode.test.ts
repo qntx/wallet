@@ -8,8 +8,8 @@ import { encodeBase58Ascii, encodeHexAscii } from "../src/secret/encode.ts";
 const decode = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
 
 describe("encodeHexAscii", () => {
-  it("matches bytesToHex on generated inputs", () => {
-    fc.assert(
+  it("matches bytesToHex on generated inputs", async () => {
+    await fc.assert(
       fc.property(fc.uint8Array({ maxLength: 80 }), (input) => {
         expect(decode(encodeHexAscii(input, "0x"))).toBe(`0x${bytesToHex(input)}`);
       }),
@@ -36,8 +36,8 @@ describe("encodeHexAscii", () => {
 });
 
 describe("encodeBase58Ascii", () => {
-  it("matches @scure/base base58 on generated inputs, leading zeros included", () => {
-    fc.assert(
+  it("matches @scure/base base58 on generated inputs, leading zeros included", async () => {
+    await fc.assert(
       fc.property(
         // Prefix a generated run of zero bytes so every input shape hits the '1' path.
         fc.tuple(fc.uint8Array({ maxLength: 16 }), fc.uint8Array({ maxLength: 80 })),

@@ -178,7 +178,7 @@ describe("utxosFromHistory", () => {
       height: fc.integer({ min: 800_000, max: 900_000 }),
     });
     await fc.assert(
-      fc.asyncProperty(fc.array(rawTx, { minLength: 1, maxLength: 80 }), async (raw) => {
+      fc.property(fc.array(rawTx, { minLength: 1, maxLength: 80 }), async (raw) => {
         const txs = buildModel(raw);
         const utxoCalls: number[] = [];
         const es = modelEsplora(txs, utxoCalls);

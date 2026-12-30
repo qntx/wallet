@@ -150,8 +150,8 @@ describe("parseTronJson", () => {
     ),
   }));
 
-  it("equals JSON.parse for arbitrary safe JSON values", { timeout: 20_000 }, () => {
-    fc.assert(
+  it("equals JSON.parse for arbitrary safe JSON values", { timeout: 20_000 }, async () => {
+    await fc.assert(
       fc.property(tree, (v) => {
         const text = JSON.stringify(v);
         expect(parseTronJson(text)).toStrictEqual(JSON.parse(text));

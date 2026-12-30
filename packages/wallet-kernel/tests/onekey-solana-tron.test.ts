@@ -783,7 +783,7 @@ describe("response decoder fuzz", () => {
   it("arbitrary SolanaSignedTx payloads yield a value or a OneKeyError", async () => {
     const message = solSelf("solana-transaction-legacy-self");
     await fc.assert(
-      fc.asyncProperty(fc.uint8Array({ minLength: 0, maxLength: 200 }), async (payload) => {
+      fc.property(fc.uint8Array({ minLength: 0, maxLength: 200 }), async (payload) => {
         const exchange: Exchange = async () => {
           return Promise.resolve(encodeMessage(SolanaSignedTx.typeId, payload));
         };
@@ -805,7 +805,7 @@ describe("response decoder fuzz", () => {
   it("arbitrary TronSignedTx payloads yield a value or a OneKeyError", async () => {
     const rawData = TRON_SELF_SESSIONS["tron-transfer-self"] ?? new Uint8Array();
     await fc.assert(
-      fc.asyncProperty(fc.uint8Array({ minLength: 0, maxLength: 200 }), async (payload) => {
+      fc.property(fc.uint8Array({ minLength: 0, maxLength: 200 }), async (payload) => {
         const exchange: Exchange = async () => {
           return Promise.resolve(encodeMessage(TronSignedTx.typeId, payload));
         };

@@ -145,7 +145,7 @@ describe("refused bytes are never broadcast again", () => {
     "holds over lock timing, bombed writes and restarts, while a sibling stays tracked",
     { timeout: 120_000 },
     async () => {
-      await fc.assert(fc.asyncProperty(scenario, runScenario), { numRuns: 40 });
+      await fc.assert(fc.property(scenario, runScenario), { numRuns: 40 });
     },
   );
 });

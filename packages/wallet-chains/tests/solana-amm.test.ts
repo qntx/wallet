@@ -422,14 +422,14 @@ describe("Orca Whirlpool swap_v2", () => {
 });
 
 describe("amm decoders never throw on random input", () => {
-  it("random data and account counts", () => {
+  it("random data and account counts", async () => {
     const programs = [
       RAYDIUM_AMM_PROGRAM,
       RAYDIUM_CLMM_PROGRAM,
       RAYDIUM_CPMM_PROGRAM,
       WHIRLPOOL_PROGRAM,
     ];
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.uint8Array({ minLength: 1, maxLength: 80 }),
         fc.uint8Array({ maxLength: 6 }),

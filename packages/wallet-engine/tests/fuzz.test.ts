@@ -26,8 +26,8 @@ const onlyPaymentError = (input: string): boolean => {
 };
 
 describe("payment request parser fuzz", () => {
-  it("parsePayment on arbitrary strings throws nothing but PaymentError", () => {
-    fc.assert(
+  it("parsePayment on arbitrary strings throws nothing but PaymentError", async () => {
+    await fc.assert(
       fc.property(fc.string(), (input) => {
         expect(onlyPaymentError(input)).toBe(true);
       }),
@@ -47,8 +47,8 @@ const VALID_URIS = [
 ];
 
 describe("payment request parser fuzz — scheme mutations", () => {
-  it("mutations of valid URIs of every scheme never throw", () => {
-    fc.assert(
+  it("mutations of valid URIs of every scheme never throw", async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom(...VALID_URIS),
         fc.array(fc.record({ at: fc.nat(), insert: fc.string({ maxLength: 4 }) }), {
@@ -90,8 +90,8 @@ const solanaSpec = (dec: number, raw: bigint, token: boolean): UriSpec => ({
 const BIP21_NETWORK = "bip122:000000000019d6689c085ae165831e93";
 
 describe("buildPaymentUri → parsePayment round trips", () => {
-  it("eip681 native and token amounts up to 2^256−1 round-trip", () => {
-    fc.assert(
+  it("eip681 native and token amounts up to 2^256−1 round-trip", async () => {
+    await fc.assert(
       fc.property(fc.bigInt({ min: 0n, max: 2n ** 256n - 1n }), fc.boolean(), (amount, token) => {
         const parsed = parsePayment(buildPaymentUri(eip681Spec(amount, token)), OPTIONS);
         expect(["transfer", "request"]).toContain(parsed.kind);
@@ -100,8 +100,8 @@ describe("buildPaymentUri → parsePayment round trips", () => {
     );
   });
 
-  it("solana decimals 0..18 with exact amounts round-trip", () => {
-    fc.assert(
+  it("solana decimals 0..18 with exact amounts round-trip", async () => {
+    await fc.assert(
       fc.property(
         fc.integer({ min: 0, max: 18 }),
         fc.bigInt({ min: 0n, max: 10n ** 24n }),
@@ -115,8 +115,8 @@ describe("buildPaymentUri → parsePayment round trips", () => {
     );
   });
 
-  it("tron sun amounts round-trip", () => {
-    fc.assert(
+  it("tron sun amounts round-trip", async () => {
+    await fc.assert(
       fc.property(fc.bigInt({ min: 0n, max: 200n ** 10n }), (sun) => {
         const parsed = parsePayment(
           buildPaymentUri({
@@ -132,8 +132,8 @@ describe("buildPaymentUri → parsePayment round trips", () => {
     );
   });
 
-  it("bip21 sats round-trip", () => {
-    fc.assert(
+  it("bip21 sats round-trip", async () => {
+    await fc.assert(
       fc.property(fc.integer({ min: 0, max: 21_000_000 * 100_000_000 }), (sats) => {
         const parsed = parsePayment(
           buildPaymentUri({

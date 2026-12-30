@@ -83,8 +83,8 @@ const usedUpTo = (
 };
 
 describe("changeAddressOf", () => {
-  it("always lands inside the window the sealed mark opens, past the mark and outside `taken`", () => {
-    fc.assert(
+  it("always lands inside the window the sealed mark opens, past the mark and outside `taken`", async () => {
+    await fc.assert(
       fc.property(
         fc.array(fc.boolean(), { minLength: 80, maxLength: 80 }),
         fc.nat(40),

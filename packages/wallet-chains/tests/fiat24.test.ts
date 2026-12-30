@@ -827,21 +827,23 @@ describe("Fiat24 decode properties", () => {
     .uint8Array({ maxLength: 8 })
     .map((b) => `0x${BigInt(b.length === 0 ? "0x0" : hexBytes(b)).toString(16)}`);
 
-  it("arbitrary calldata to a pinned proxy classifies without throwing", () => {
-    for (const proxy of PROXIES) {
-      fc.assert(
-        fc.property(anyData, anyValue, (data, value) => {
-          const intent = decodeEvm(tx(proxy, data, value), SIGNER);
-          /* Only the Fiat24 blind reason can come out of a pinned contract. */
-          expect([undefined, "fiat24-function"]).toContain(intent.blind);
-        }),
-        { numRuns: 300 },
-      );
-    }
+  it("arbitrary calldata to a pinned proxy classifies without throwing", async () => {
+    await Promise.all(
+      PROXIES.map(async (proxy) =>
+        fc.assert(
+          fc.property(anyData, anyValue, (data, value) => {
+            const intent = decodeEvm(tx(proxy, data, value), SIGNER);
+            /* Only the Fiat24 blind reason can come out of a pinned contract. */
+            expect([undefined, "fiat24-function"]).toContain(intent.blind);
+          }),
+          { numRuns: 300 },
+        ),
+      ),
+    );
   }, 30000);
 
-  it("a Fiat24 selector plus any tail on a foreign callee and chain is blind", () => {
-    fc.assert(
+  it("a Fiat24 selector plus any tail on a foreign callee and chain is blind", async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom(...SELECTORS),
         fc.uint8Array({ maxLength: 200 }),

@@ -319,8 +319,8 @@ describe("model", () => {
     result: checkResult,
   });
 
-  it("never repeats an event id, never reverts before a notification, never emits after final", () => {
-    assert(
+  it("never repeats an event id, never reverts before a notification, never emits after final", async () => {
+    await assert(
       property(array(step, { maxLength: 80 }), (steps) => {
         const records = new Map<string, PushRecord>();
         const emitted = new Map<string, Array<{ kind: string; generation: number }>>();

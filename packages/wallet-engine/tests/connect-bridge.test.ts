@@ -267,7 +267,7 @@ describe("createBrowserBridge", () => {
       method: fc.oneof(fc.constant("eth_chainId"), fc.string()),
     });
     await fc.assert(
-      fc.asyncProperty(messageArb, async (message) => {
+      fc.property(messageArb, async (message) => {
         const {
           bridge,
           handled,

@@ -189,29 +189,37 @@ const meets = (outcome: Outcome, pred: (value: string) => boolean): boolean =>
   outcome.ok ? pred(outcome.value) : outcome.category === "invalid-input";
 
 describe("hyperliquid number rules", () => {
-  it("round down equals the SDK formatPrice oracle (or both throw)", { timeout: 20_000 }, () => {
-    fc.assert(
-      fc.property(decimal, szDecimals, market, (px, sz, mkt) => {
-        expect(ourPrice(px, sz, mkt, ROUND.down)).toStrictEqual(sdkPrice(px, sz, mkt));
-      }),
-      { numRuns },
-    );
-  });
+  it(
+    "round down equals the SDK formatPrice oracle (or both throw)",
+    { timeout: 20_000 },
+    async () => {
+      await fc.assert(
+        fc.property(decimal, szDecimals, market, (px, sz, mkt) => {
+          expect(ourPrice(px, sz, mkt, ROUND.down)).toStrictEqual(sdkPrice(px, sz, mkt));
+        }),
+        { numRuns },
+      );
+    },
+  );
 
-  it("roundSize equals the SDK formatSize oracle (or both throw)", { timeout: 20_000 }, () => {
-    fc.assert(
-      fc.property(decimal, szDecimals, (size, sz) => {
-        expect(ourSize(size, sz)).toStrictEqual(sdkSize(size, sz));
-      }),
-      { numRuns },
-    );
-  });
+  it(
+    "roundSize equals the SDK formatSize oracle (or both throw)",
+    { timeout: 20_000 },
+    async () => {
+      await fc.assert(
+        fc.property(decimal, szDecimals, (size, sz) => {
+          expect(ourSize(size, sz)).toStrictEqual(sdkSize(size, sz));
+        }),
+        { numRuns },
+      );
+    },
+  );
 
   it(
     "round up is the minimal valid price ≥ input, canonical and idempotent",
     { timeout: 30_000 },
-    () => {
-      fc.assert(
+    async () => {
+      await fc.assert(
         fc.property(decimal, szDecimals, market, (px, sz, mkt) => {
           const result = roundPrice(px, sz, mkt, ROUND.up);
           expect(result).toMatch(CANONICAL);
@@ -225,8 +233,8 @@ describe("hyperliquid number rules", () => {
     },
   );
 
-  it("round down is idempotent and ≤ input", { timeout: 20_000 }, () => {
-    fc.assert(
+  it("round down is idempotent and ≤ input", { timeout: 20_000 }, async () => {
+    await fc.assert(
       fc.property(decimal, szDecimals, market, (px, sz, mkt) => {
         const once = ourPrice(px, sz, mkt, ROUND.down);
         expect(roundTwice(px, sz, mkt, ROUND.down)).toStrictEqual(once);

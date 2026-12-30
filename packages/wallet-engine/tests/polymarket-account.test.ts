@@ -1153,7 +1153,7 @@ describe("polymarket collateral ledger", () => {
       await replay(w, trace);
     }
     await fc.assert(
-      fc.asyncProperty(
+      fc.property(
         fc.array(fc.constantFrom(...actions), { minLength: 5, maxLength: 40 }),
         async (trace) => replay(w, trace),
       ),
@@ -1293,7 +1293,7 @@ describe("polymarket account — hostile responses", () => {
       const allPaths = paths(recorded).filter((p) => p.length > 0);
       // oxlint-disable-next-line eslint/no-await-in-loop -- cases run sequentially
       await fc.assert(
-        fc.asyncProperty(fc.constantFrom(...allPaths), fc.jsonValue(), async (path, junk) => {
+        fc.property(fc.constantFrom(...allPaths), fc.jsonValue(), async (path, junk) => {
           const mangled = structuredClone(recorded) as Record<string, unknown>;
           setPath(mangled, path, junk);
           await expect(outcome(mangled, schema)).resolves.not.toBe("untyped");

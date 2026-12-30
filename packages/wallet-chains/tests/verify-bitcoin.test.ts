@@ -400,8 +400,8 @@ describe("BIP-322 differential vs bitcoinjs-lib", () => {
     ),
   });
 
-  it("to_spend/to_sign txids and p2wpkh signatures match an independent implementation", () => {
-    fc.assert(
+  it("to_spend/to_sign txids and p2wpkh signatures match an independent implementation", async () => {
+    await fc.assert(
       fc.property(randomCase, ({ priv, message }) => {
         const pay = p2wpkh(secp256k1.getPublicKey(priv, true), NETWORK);
         const scriptPubKey = Buffer.from(pay.script);
@@ -435,8 +435,8 @@ describe("BIP-322 differential vs bitcoinjs-lib", () => {
     );
   });
 
-  it("to_spend/to_sign txids and p2tr signatures match an independent implementation", () => {
-    fc.assert(
+  it("to_spend/to_sign txids and p2tr signatures match an independent implementation", async () => {
+    await fc.assert(
       fc.property(randomCase, ({ priv, message }) => {
         const pay = p2tr(secp256k1.getPublicKey(priv, true).slice(1), undefined, NETWORK);
         const scriptPubKey = Buffer.from(pay.script);

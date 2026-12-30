@@ -606,15 +606,15 @@ const feedScanner = (frames: ReadonlyArray<string>): void => {
 describe("qr fuzz", () => {
   /* Each property runs comfortably under ~1 s uninstrumented; the 30 s explicit timeout is far
      past the 4x bound the fuzz policy requires. */
-  it("scanner and request reader only ever throw QrError", { timeout: 30_000 }, () => {
-    fc.assert(
+  it("scanner and request reader only ever throw QrError", { timeout: 30_000 }, async () => {
+    await fc.assert(
       fc.property(fc.string(), (text) => {
         const scanner = createQrScanner({ kind: "request", now: () => 0 });
         expect(onlyQrError(() => scanner.receive(text))).toBe(true);
       }),
       { numRuns },
     );
-    fc.assert(
+    await fc.assert(
       fc.property(fc.string(), fc.uint8Array(), (type, cbor) => {
         expect(onlyQrError(() => readQrRequest({ type, cbor }))).toBe(true);
       }),
@@ -622,8 +622,8 @@ describe("qr fuzz", () => {
     );
   });
 
-  it("accepted types with random cbor only ever throw QrError", { timeout: 30_000 }, () => {
-    fc.assert(
+  it("accepted types with random cbor only ever throw QrError", { timeout: 30_000 }, async () => {
+    await fc.assert(
       fc.property(
         fc.constantFrom(
           "eth-sign-request",
@@ -641,10 +641,10 @@ describe("qr fuzz", () => {
     );
   });
 
-  it("mutated UR frames only ever throw QrError", { timeout: 30_000 }, () => {
+  it("mutated UR frames only ever throw QrError", { timeout: 30_000 }, async () => {
     const valid = qrParts(ethPersonalRequest(), { maxFragmentLength: 40 });
     const parts: [string, string, string] = [valid(), valid(), valid()];
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.constantFrom(...parts),
         fc.string({ maxLength: 8 }),

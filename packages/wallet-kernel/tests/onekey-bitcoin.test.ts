@@ -878,7 +878,7 @@ describe("TxRequest decoder fuzz", () => {
     const { psbt } = mixedFixture();
     const prepared = bitcoinPrepare(psbt, signPlan("bitcoin-psbt-every-template"), "mainnet", []);
     await fc.assert(
-      fc.asyncProperty(fc.uint8Array({ minLength: 0, maxLength: 200 }), async (payload) => {
+      fc.property(fc.uint8Array({ minLength: 0, maxLength: 200 }), async (payload) => {
         const exchange: Exchange = async () => {
           return Promise.resolve(encodeMessage(BtcTxRequest.typeId, payload));
         };
