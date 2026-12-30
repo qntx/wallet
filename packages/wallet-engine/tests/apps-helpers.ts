@@ -591,6 +591,8 @@ export const world = async (
     fetch?: typeof globalThis.fetch;
     /** A caller-anchored clock — Polymarket's kernel-signed L2 ops need real-time alignment. */
     timers?: ReturnType<typeof manualTimer>;
+    /** Pin an exact app-clock boundary instead of advancing on every read. */
+    now?: () => number;
     /** Request/record ids — a counter source when a test must tell two requests apart. */
     random?: (length: number) => Uint8Array;
     /** The host's transport for paired devices — the world's signing path runs through signers. */
@@ -791,10 +793,12 @@ export const world = async (
     fetch,
     /* Advances 1 ms per read — two clock reads never agree, which is exactly what the
        revoke binding's single-read `validUntil` protects against. */
-    now: () => {
-      timers.time += 1;
-      return timers.time;
-    },
+    now:
+      options.now ??
+      (() => {
+        timers.time += 1;
+        return timers.time;
+      }),
     setTimer: timers.setTimer,
     random: options.random ?? RANDOM,
     logger,

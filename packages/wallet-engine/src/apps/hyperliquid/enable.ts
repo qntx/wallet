@@ -644,24 +644,12 @@ export function createHyperliquidEnable(options: HyperliquidEnableOptions): {
       if (pending !== undefined && !listedAgent(pending)) {
         return;
       }
-      const newest = pending ?? (verifying ? live.find(listedAgent) : live[0]);
-      if (newest === undefined) {
-        for (const agent of agents) {
-          // oxlint-disable-next-line eslint/no-await-in-loop -- orphan cleanup is sequential.
-          await deleteAgent(agent.address);
-        }
-        flow.write({
-          status: flow.wasEnabledAgent() === undefined ? "disabled" : "needs-reauthorization",
-          step: undefined,
-          requestId: undefined,
-          agent: undefined,
-          builder: undefined,
-        });
-        return;
-      }
-      if (!listedAgent(newest)) {
-        /* Kernel agent Hyperliquid does not know: fresh → resume approve-agent; old → orphan. */
-        if (now - newest.createdAt < ORPHAN_AGE_MS) {
+      const restoring = verifying || state.status === "needs-reauthorization";
+      const newest = pending ?? (restoring ? live.find(listedAgent) : live[0]);
+      if (newest === undefined || !listedAgent(newest)) {
+        // An empty listing blocks restoration but does not shorten a live key's orphan grace period.
+        const withinGrace = (agent: SessionInfo) => now - agent.createdAt < ORPHAN_AGE_MS;
+        if (newest !== undefined && withinGrace(newest)) {
           flow.write({
             status: "enabling",
             step: "approve-agent",
@@ -672,14 +660,21 @@ export function createHyperliquidEnable(options: HyperliquidEnableOptions): {
               network: newest.scope,
             },
           });
-        } else {
-          await deleteAgent(newest.address);
-          flow.write({
-            status: flow.wasEnabledAgent() === undefined ? "disabled" : "needs-reauthorization",
-            agent: undefined,
-            builder: undefined,
-          });
+          return;
         }
+        for (const agent of agents) {
+          if (agent.validUntil <= now || (!listedAgent(agent) && !withinGrace(agent))) {
+            // oxlint-disable-next-line eslint/no-await-in-loop -- orphan cleanup is sequential.
+            await deleteAgent(agent.address);
+          }
+        }
+        flow.write({
+          status: flow.wasEnabledAgent() === undefined ? "disabled" : "needs-reauthorization",
+          step: undefined,
+          requestId: undefined,
+          agent: undefined,
+          builder: undefined,
+        });
         return;
       }
       /* The newest live agent is listed: it is the enabled one; every other agent is an

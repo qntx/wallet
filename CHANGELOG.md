@@ -17,7 +17,9 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   must forward `checkpoint` and the review check so a group switch also invalidates work before
   a prompt opens. Cancelling setup ends outstanding approvals immediately. Polymarket verifies
   deployed wallet code before signing. Hyperliquid suspends the previous key when a renewal is
-  submitted and verifies the replacement without asking for another signature. (#659)
+  submitted and verifies the replacement without asking for another signature. If a cancelled
+  renewal is rejected, an empty venue listing no longer deletes a live key during its ten-minute
+  grace period. Trading resumes only after the venue lists the key again. (#659)
 
 ## [0.19.0] - 2026-12-30
 

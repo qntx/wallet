@@ -42,6 +42,7 @@ import {
   isApprovePost,
   it,
   kernelAgents,
+  manualTimer,
   nodeWallet,
   pumpUntil,
   requestId,
@@ -816,6 +817,48 @@ describe("enable failure and lifecycle gaps", () => {
         await expect(w.provider.trade.cancelAll(w.group)).rejects.toMatchObject({
           category: "not-enabled",
         });
+      } finally {
+        await w.apps.disable(w.group, "hyperliquid", { revoke: false });
+        await w.destroy();
+      }
+    },
+  );
+
+  it.each([
+    { misses: 1, age: 0, retained: true },
+    { misses: 3, age: 599_999, retained: true },
+    { misses: 2, age: 600_000, retained: false },
+  ])(
+    "observes the orphan grace period after a cancelled, rejected renewal ($misses empty listings, age $age ms)",
+    async ({ misses, age, retained }) => {
+      const timers = manualTimer();
+      const w = await world(0, { timers, now: timers.now });
+      try {
+        const old = await cancelRejectedPost(w, "renew");
+        const [key] = await kernelAgents(w);
+        expect.assert(key);
+        expect(key.address).toBe(old);
+        w.hl.info = (body) => (body["type"] === "extraAgents" ? [] : undefined);
+        for (let i = 1; i <= misses; i++) {
+          timers.time = key.createdAt + Math.floor((age * i) / misses);
+          // oxlint-disable-next-line eslint/no-await-in-loop -- each listing follows the previous reconciliation.
+          await w.apps.reconcile(w.group);
+          expect(w.state()?.status).toBe("needs-reauthorization");
+          expect(w.state()?.step).toBeUndefined();
+          expect(w.state()?.requestId).toBeUndefined();
+        }
+        const remaining = await kernelAgents(w);
+        expect(remaining.map((agent) => agent.address)).toStrictEqual(retained ? [old] : []);
+        await expect(w.provider.trade.cancelAll(w.group)).rejects.toMatchObject({
+          category: "not-enabled",
+        });
+        delete w.hl.info;
+        if (retained) {
+          await verifyRestored(w, old);
+        } else {
+          await w.apps.reconcile(w.group);
+          expect(w.state()?.status).toBe("needs-reauthorization");
+        }
       } finally {
         await w.apps.disable(w.group, "hyperliquid", { revoke: false });
         await w.destroy();
