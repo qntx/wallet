@@ -301,7 +301,7 @@ describe("NotificationsController", () => {
     expect(h.keyCalls).toStrictEqual([
       { kind: "put", id: subscriptionIdOf(base64urlnopad.decode((put?.auth ?? "").slice(7))) },
     ]);
-    expect(h.controller.getState().wallets["w1"]?.families["evm"]).toBe("active");
+    expect(h.controller.getState().wallets["w1"]?.families.evm).toBe("active");
   });
 
   it("a device-required family reports typed status while every other wallet subscribes", async () => {
@@ -325,10 +325,10 @@ describe("NotificationsController", () => {
     const { wallets } = h.controller.getState();
     /* The hardware wallet's unpinned solana lane is typed; its evm lane and both of
        the seed wallet's lanes still subscribed — the reconcile ran to completion. */
-    expect(wallets["hw"]?.families["solana"]).toBe("device-required");
-    expect(wallets["hw"]?.families["evm"]).toBe("active");
-    expect(wallets["seed"]?.families["evm"]).toBe("active");
-    expect(wallets["seed"]?.families["solana"]).toBe("active");
+    expect(wallets["hw"]?.families.solana).toBe("device-required");
+    expect(wallets["hw"]?.families.evm).toBe("active");
+    expect(wallets["seed"]?.families.evm).toBe("active");
+    expect(wallets["seed"]?.families.solana).toBe("active");
     expect(puts(h)).toHaveLength(3);
   });
 
@@ -353,10 +353,10 @@ describe("NotificationsController", () => {
     const { wallets } = h.controller.getState();
     /* The card wallet's uncached solana lane is typed; its evm lane and both of the seed
        wallet's lanes still subscribed — the reconcile ran to completion. */
-    expect(wallets["card"]?.families["solana"]).toBe("device-required");
-    expect(wallets["card"]?.families["evm"]).toBe("active");
-    expect(wallets["seed"]?.families["evm"]).toBe("active");
-    expect(wallets["seed"]?.families["solana"]).toBe("active");
+    expect(wallets["card"]?.families.solana).toBe("device-required");
+    expect(wallets["card"]?.families.evm).toBe("active");
+    expect(wallets["seed"]?.families.evm).toBe("active");
+    expect(wallets["seed"]?.families.solana).toBe("active");
     expect(puts(h)).toHaveLength(3);
   });
 
@@ -379,8 +379,8 @@ describe("NotificationsController", () => {
     await h.controller.setToken("apns", TOKEN);
     await h.flush();
     const { wallets } = h.controller.getState();
-    expect(wallets["hw"]?.families["solana"]).toBe("failed");
-    expect(wallets["seed"]?.families["solana"]).toBe("active");
+    expect(wallets["hw"]?.families.solana).toBe("failed");
+    expect(wallets["seed"]?.families.solana).toBe("active");
     expect(puts(h)).toHaveLength(3);
   });
 
@@ -412,8 +412,8 @@ describe("NotificationsController", () => {
     /* The transient failure must not DELETE the live gateway subscription; the status
        is typed, and the kept key still opens a delivery addressed to it. */
     expect(h.requests.filter((r) => r.method === "DELETE")).toHaveLength(0);
-    expect(h.controller.getState().wallets["w1"]?.families["solana"]).toBe("device-required");
-    expect(h.controller.getState().wallets["w1"]?.families["evm"]).toBe("active");
+    expect(h.controller.getState().wallets["w1"]?.families.solana).toBe("device-required");
+    expect(h.controller.getState().wallets["w1"]?.families.evm).toBe("active");
     const hash = `0x${"ab".repeat(32)}`;
     const eventId = eventIdOf(solKey, SOL, hash, "received");
     const plaintext = JSON.stringify({
@@ -438,7 +438,7 @@ describe("NotificationsController", () => {
     await h.flush();
     /* The surviving row resumes without a re-PUT — the same subscription id serves. */
     expect(puts(h)).toHaveLength(2);
-    expect(h.controller.getState().wallets["w1"]?.families["solana"]).toBe("active");
+    expect(h.controller.getState().wallets["w1"]?.families.solana).toBe("active");
   });
 
   it("init sweeps host keys whose subscription row is gone", async () => {
@@ -549,7 +549,7 @@ describe("NotificationsController", () => {
     await h.controller.enable("w1");
     await h.flush();
     expect(h.keyCalls).toStrictEqual([]);
-    expect(h.controller.getState().wallets["w1"]?.families["evm"]).toBe("failed");
+    expect(h.controller.getState().wallets["w1"]?.families.evm).toBe("failed");
   });
 
   it("hostile gateway: bad id, extra networks, bad json, 5xx all fail without persisting", async () => {
@@ -563,7 +563,7 @@ describe("NotificationsController", () => {
       await h.controller.enable("w1");
       // oxlint-disable-next-line eslint/no-await-in-loop -- each scenario runs serially
       await h.flush();
-      expect(h.controller.getState().wallets["w1"]?.families["evm"]).toBe("failed");
+      expect(h.controller.getState().wallets["w1"]?.families.evm).toBe("failed");
       expect(h.keyCalls).toStrictEqual([]);
     }
   });
@@ -575,7 +575,7 @@ describe("NotificationsController", () => {
     await h.controller.enable("w1");
     await h.flush();
     expect(h.keyCalls).toStrictEqual([]);
-    expect(h.controller.getState().wallets["w1"]?.families["evm"]).toBe("failed");
+    expect(h.controller.getState().wallets["w1"]?.families.evm).toBe("failed");
   });
 
   it("a capabilities failure marks opted-in wallets failed", async () => {
@@ -584,14 +584,12 @@ describe("NotificationsController", () => {
     await h.controller.setToken("apns", TOKEN);
     await h.controller.enable("w1");
     await h.flush();
-    expect(h.controller.getState().wallets["w1"]?.families["evm"]).toBe("failed");
+    expect(h.controller.getState().wallets["w1"]?.families.evm).toBe("failed");
     expect(h.controller.getState().capabilities).toBeUndefined();
   });
 
   it("survives a lock/unlock cycle without a fresh PUT when unchanged", async () => {
     const h = harness();
-    const store = createMemoryEngineStore();
-    void store;
     await h.controller.init();
     await h.controller.setToken("apns", TOKEN);
     await h.controller.enable("w1");
@@ -602,7 +600,7 @@ describe("NotificationsController", () => {
     await h.controller.init();
     await h.flush();
     expect(puts(h)).toHaveLength(1);
-    expect(h.controller.getState().wallets["w1"]?.families["evm"]).toBe("active");
+    expect(h.controller.getState().wallets["w1"]?.families.evm).toBe("active");
   });
 
   it("receive opens a sealed envelope and reconciles once", async () => {

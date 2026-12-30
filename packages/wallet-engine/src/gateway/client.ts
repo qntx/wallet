@@ -60,8 +60,10 @@ const scopesAreFamilies: Record<Exclude<GatewayScope, "service">, PriceFamily> =
   bitcoin: "bitcoin",
   tron: "tron",
 };
-void familiesAreScopes;
-void scopesAreFamilies;
+// oxlint-disable-next-line eslint/no-unused-expressions -- compile-time coupling check only
+familiesAreScopes;
+// oxlint-disable-next-line eslint/no-unused-expressions -- compile-time coupling check only
+scopesAreFamilies;
 
 /**
  * The scope a gateway URL belongs to — which client id its requests carry. `basePath` is the

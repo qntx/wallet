@@ -103,9 +103,8 @@ const rig = (): {
     // oxlint-disable-next-line typescript/require-await -- the seam's signature is a promise
     ownerOf: async () => OWNER,
     now: () => time,
-    setTimer: (ms, fn) => {
+    setTimer: (ms) => {
       time += ms;
-      void fn;
       return () => undefined;
     },
     random: (length) => new Uint8Array(length).fill(0),

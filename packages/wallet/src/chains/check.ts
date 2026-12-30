@@ -211,11 +211,13 @@ const checkBitcoinMessage = async (
  * account. The switch is exhaustive over the request union; a trailing return is unreachable
  * (TS7027).
  */
+// oxlint-disable typescript/consistent-return -- the switch is exhaustive; a new kind fails typecheck
 export const checkSignResult = async (
   internals: WalletInternals,
   request: ChainSignRequest,
   result: ChainSignResult,
 ): Promise<void> => {
+  // oxlint-enable typescript/consistent-return
   switch (request.kind) {
     case "evm.transaction":
     case "evm.personal-message":

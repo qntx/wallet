@@ -232,12 +232,13 @@ const bitcoinResponse = (request: QrRequest, result: ChainSignResult): QrPayload
   );
 };
 
-// oxlint-disable-next-line typescript/consistent-return -- exhaustive switch, no fall-off
+// oxlint-disable typescript/consistent-return -- the switch is exhaustive; a new kind fails typecheck
 export const qrResponse = (
   request: QrRequest,
   result: ChainSignResult,
   signer: QrSigner | undefined,
 ): QrPayload => {
+  // oxlint-enable typescript/consistent-return
   const signerOrThrow = (): QrSigner => {
     if (signer === undefined) {
       mismatch("the request bound no signer to verify against");

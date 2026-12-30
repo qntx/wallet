@@ -375,7 +375,6 @@ describe.skipIf(SIM_LAUNCHER === undefined)("multi-card operations (simulator)",
     const created = await createSet(r, cards);
     expect(created["kind"]).toBe("create");
     const { walletId, cards: entries } = await cardWallet(r);
-    void walletId;
     expect(entries).toHaveLength(3);
     expect(entries.every((c) => c.state === "ready")).toBe(true);
     const health = await drive(
@@ -405,7 +404,6 @@ describe.skipIf(SIM_LAUNCHER === undefined)("multi-card operations (simulator)",
     );
     const btc84 = await account(r, walletId, "btc.bip84", BTC_MAINNET);
     const btc86 = await account(r, walletId, "btc.bip86", BTC_MAINNET);
-    const btc44 = await account(r, walletId, "btc.bip44", BTC_MAINNET);
     const xpubLeaf = (xpub: string, index: number): HDKey =>
       HDKey.fromExtendedKey(xpub).deriveChild(0).deriveChild(index); // change 0 / index
     const solanaKey = new Uint8Array(
@@ -621,7 +619,6 @@ describe.skipIf(SIM_LAUNCHER === undefined)("multi-card operations (simulator)",
         BTC_MAINNET,
       ),
     ).toBe(true);
-    void btc44;
   }, 900_000);
 
   it("create stopped after the source tap leaves a pending member; transfer finishes it", async () => {

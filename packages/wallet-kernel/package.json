@@ -25,20 +25,20 @@
   },
   "dependencies": {
     "@blockchaincommons/dcbor": "1.0.0-beta.5",
-    "@noble/ciphers": "2.4.0",
-    "@noble/curves": "2.4.0",
-    "@noble/hashes": "2.4.0",
-    "@qntx/nostr": "0.19.2",
-    "@qntx/siwx": "0.8.0",
+    "@noble/ciphers": "2.5.0",
+    "@noble/curves": "2.5.2",
+    "@noble/hashes": "2.5.1",
+    "@qntx/nostr": "0.19.3",
+    "@qntx/siwx": "0.8.1",
     "@qntx/spark": "0.5.2",
     "@qntx/ur": "4.2.0",
     "@qntx/wallet": "0.19.0",
     "@qntx/wallet-chains": "0.19.0",
-    "@scure/base": "2.4.0",
-    "@scure/bip32": "2.4.0",
-    "@scure/bip39": "2.4.0",
-    "@scure/btc-signer": "2.4.1",
-    "micro-key-producer": "0.10.2"
+    "@scure/base": "2.5.1",
+    "@scure/bip32": "2.5.0",
+    "@scure/bip39": "2.5.0",
+    "@scure/btc-signer": "2.5.0",
+    "micro-key-producer": "0.11.0"
   },
   "devDependencies": {
     "@keystonehq/bc-ur-registry-btc": "0.1.1",
@@ -47,14 +47,14 @@
     "@keystonehq/bc-ur-registry-tron": "0.5.0",
     "@metamask/eth-sig-util": "10.0.1",
     "@qntx/tsconfig": "1.0.1",
-    "@solana/kit": "8.6.0",
-    "@types/node": "26.6.11",
+    "@solana/kit": "8.7.0",
+    "@types/node": "26.6.12",
     "bitcoinjs-lib": "7.0.5",
     "fast-check": "4.11.0",
     "tiny-secp256k1": "2.2.5",
-    "typescript": "7.0.2",
-    "viem": "2.58.8",
-    "vite-plus": "1.8.0"
+    "typescript": "7.1.2",
+    "viem": "2.58.15",
+    "vite-plus": "1.11.1"
   },
   "engines": {
     "node": ">=20.19.0"

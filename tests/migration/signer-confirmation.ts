@@ -1,3 +1,4 @@
+// oxlint-disable eslint/no-unused-expressions -- compile-time migration examples reference API shapes without executing them
 import type { VerifyFactor } from "@qntx/wallet";
 import type {
   HistoryControllerOptions,
@@ -35,8 +36,8 @@ export function accountState(account: ChainAccount): {
 
 /** Pairing and key-adding account fetches need a verification the host collects first. */
 export function startPair(api: HardwareApi, verify: VerifyFactor): void {
-  void api;
-  void verify;
+  api;
+  verify;
   // api.start({ kind: "pair", device }, { io, verify }) — verify is required.
 }
 
@@ -80,7 +81,7 @@ export async function signUnconfirmed(
 
 /** A host-wired history account: the xpub variant reports the sealed mark and confirmation. */
 export const historyAccount: HistoryControllerOptions["chains"]["account"] = async (params) => {
-  void params;
+  params;
   await Promise.resolve();
   return { xpub: "xpub…", changeMark: 0, confirmed: false };
 };

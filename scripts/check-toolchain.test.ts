@@ -378,6 +378,15 @@ describe("checkWorkflow reusable workflows", () => {
     expect(errors).toStrictEqual([]);
   });
 
+  it("skips the allow-listed dependabot reusable (it installs no Bun)", () => {
+    const errors = checkWorkflow(
+      ".github/workflows/dependabot.yml",
+      `jobs:\n  merge:\n    uses: qntx/workflows/.github/workflows/ops-dependabot.yml@735699cf6f3b4c95cd47068a17ae4e3d13e71a6d\n`,
+      index,
+    );
+    expect(errors).toStrictEqual([]);
+  });
+
   it("flags the old hermes.yml — a reusable call with no Bun version at all", () => {
     // The pre-fix workflow: the reusable call ran whatever Bun its definition defaulted to.
     const old = `jobs:\n  smoke:\n    uses: qntx/workflows/.github/workflows/ci-hermes.yml@b1a930e790044f34f06bd5e1e0ede9e7dd5fa122\n    permissions:\n      contents: read\n    with:\n      hermes-commit: d412d3bd851278712c20cca25d094e32641a0465\n      script: smoke:hermes\n      working-directory: packages/wallet-worker\n`;

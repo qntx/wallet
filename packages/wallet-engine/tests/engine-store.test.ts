@@ -320,6 +320,7 @@ describe("WalletEngine session store", () => {
         factor: { kind: "password", password: PASSWORD },
       });
       await until(() => engine.status.getState().status === "started");
+      expect(starts).toBe(1);
       expect(sequence).toStrictEqual(["stopped", "starting", "started"]);
       await expect(
         engine.history.load({ walletId: info.walletId, groupIndex: 0 }),

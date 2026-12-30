@@ -99,6 +99,7 @@ describe("placeholder parity", () => {
 
   for (const locale of PROMPT_LOCALES) {
     const rows = perLocale.get(locale) ?? [];
+
     it.each(rows.map((row, index) => [index, row] as const))(
       `${locale} probe %s`,
       (_index, row) => {
@@ -248,6 +249,7 @@ describe("protected literals", () => {
     const allowed = EXCEPTIONS.filter((e) => e.locale === locale);
     const isExcepted = (mismatch: string): boolean =>
       allowed.some((e) => mismatch.startsWith(`${e.key}[`) && mismatch.includes(`] ${e.token}: `));
+
     it(`${locale} keeps every protected literal outside the exception list`, () => {
       expect(mismatches.filter((m) => !isExcepted(m))).toStrictEqual([]);
       for (const e of allowed) {
@@ -288,6 +290,7 @@ describe("glossary", () => {
       const enPattern = new RegExp(term.en, "iu");
       const match = new RegExp(rule.match, "iu");
       const rejects = (rule.reject ?? []).map((r) => new RegExp(r, "iu"));
+
       it(`${term.concept} in ${locale}`, () => {
         for (const [index, row] of rows.entries()) {
           const enText = (en[index]?.text ?? "").replaceAll(/⟦[^⟧]*⟧/g, "");

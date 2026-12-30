@@ -249,7 +249,6 @@ export class SparkController extends Controller<SparkControllerState> {
         return s;
       }
       const { [k]: _dropped, ...rest } = s.accounts;
-      void _dropped;
       return { ...s, accounts: rest };
     });
   }

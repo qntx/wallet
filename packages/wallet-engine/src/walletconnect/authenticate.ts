@@ -67,19 +67,23 @@ export const handleAuthenticate = async (
   };
   const { authPayload, requester, expiryTimestamp } = event.params;
   if (expiryTimestamp * 1000 <= deps.now()) {
-    return reject("the authenticate request expired");
+    await reject("the authenticate request expired");
+    return;
   }
   const url = metadataOrigin(requester.metadata.url);
   if (url === undefined) {
-    return reject("the peer metadata url is not an http(s) origin");
+    await reject("the peer metadata url is not an http(s) origin");
+    return;
   }
   if (engine.phishing.check(url) === "blocked") {
-    return reject("the peer is on the phishing list");
+    await reject("the peer is on the phishing list");
+    return;
   }
   // CAIP-222 binds the signature to the peer: the SIWE domain is the peer's host and its URI the
   // peer's origin — anything else would let a relayed request sign for a different site.
   if (authPayload.domain !== new URL(url).host) {
-    return reject("the auth domain is not the peer's host");
+    await reject("the auth domain is not the peer's host");
+    return;
   }
   const aud = authPayload.aud ?? ("uri" in authPayload ? authPayload.uri : undefined);
   let audOrigin: string | undefined;
@@ -89,13 +93,15 @@ export const handleAuthenticate = async (
     audOrigin = undefined;
   }
   if (audOrigin !== url) {
-    return reject("the auth URI is not the peer's origin");
+    await reject("the auth URI is not the peer's origin");
+    return;
   }
   const network = authPayload.chains.find(
     (chain) => eip155Row.serves(chain) && engine.connections.isEnabled(chain),
   );
   if (network === undefined) {
-    return reject("no requested chain is served and enabled");
+    await reject("no requested chain is served and enabled");
+    return;
   }
   let populated: AuthTypes.PayloadParams;
   try {
@@ -105,7 +111,8 @@ export const handleAuthenticate = async (
       methods: Object.keys(eip155Row.methods),
     });
   } catch {
-    return reject("the requested methods are not supported");
+    await reject("the requested methods are not supported");
+    return;
   }
   let recap: string | undefined;
   try {
@@ -117,12 +124,14 @@ export const handleAuthenticate = async (
       return;
     }
   } catch {
-    return reject("the recap resource is malformed");
+    await reject("the recap resource is malformed");
+    return;
   }
   const preview = await engine.connections.previewAccounts(network);
   const address = preview?.addresses[0];
   if (preview === undefined || address === undefined) {
-    return reject("no account is available for the network");
+    await reject("no account is available for the network");
+    return;
   }
   const iss = `${network}:${getAddress(address)}`;
   const account = {
@@ -161,7 +170,8 @@ export const handleAuthenticate = async (
   } catch {
     // Auth requests are short-lived — a rejection, expiry or mid-approval lock ends the request
     // outright; it is refused on the wire rather than requeued like a session request.
-    return reject("the signature request did not complete");
+    await reject("the signature request did not complete");
+    return;
   }
   const auth = buildAuthObject(populated, { t: "eip191", s: signature }, iss);
   const recapMethods =
@@ -209,6 +219,6 @@ export const handleAuthenticate = async (
       );
     });
   } catch {
-    return reject("the session did not settle");
+    await reject("the session did not settle");
   }
 };

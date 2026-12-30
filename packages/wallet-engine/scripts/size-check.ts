@@ -165,9 +165,10 @@ const ENTRIES: ReadonlyArray<Entry> = [
   {
     name: "push",
     source: "src/push/index.ts",
-    /* Measured 5828 B: the opener plus its full dependency closure — @noble/ciphers AES-GCM and
-       @scure/base bundled so the number is what a notification extension pays. */
-    budget: 7 * 1024,
+    /* Measured 7628 B with @noble/ciphers 2.5: the opener plus its full dependency closure —
+       the faster, larger AES-GCM implementation and @scure/base bundled so the number is what a
+       notification extension pays. */
+    budget: 8 * 1024,
     external: [],
     forbidden: ["zod"],
   },

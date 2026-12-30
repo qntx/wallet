@@ -315,6 +315,6 @@ describe("the session-approval input", () => {
           bytes(sessionApprovalCode(locale, "0000")),
       ),
     );
-    expect(overhead + 2 + PROMPT_BOUNDS["ios"].characters * 4).toBeLessThanOrEqual(2048);
+    expect(overhead + 2 + PROMPT_BOUNDS.ios.characters * 4).toBeLessThanOrEqual(2048);
   });
 });
