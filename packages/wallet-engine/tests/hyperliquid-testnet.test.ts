@@ -356,6 +356,17 @@ describe.runIf(RUN)("hyperliquid testnet e2e", () => {
     }
     return record;
   };
+  const confirmGrant = async (started: number): Promise<void> => {
+    const { address, name, createdAt, validUntil } = await mainRecord();
+    // The worker samples createdAt after the engine samples the start of the term.
+    expect(validUntil - 15_552_000_000).toBeGreaterThanOrEqual(started);
+    expect(validUntil - 15_552_000_000).toBeLessThanOrEqual(createdAt);
+    expect(groupState()?.agent).toMatchObject({ address, name, validUntil });
+    const listed = await hl().account.extraAgents(owner);
+    expect(
+      listed.filter((entry) => entry.address.toLowerCase() === address.toLowerCase()),
+    ).toMatchObject([{ name, validUntil }]);
+  };
   const refreshMainSpent = async (): Promise<Spent> => spentOf((await mainRecord()).spent);
   const saveMainSpent = async (): Promise<void> => {
     mainSpent = await refreshMainSpent();
@@ -701,6 +712,7 @@ describe.runIf(RUN)("hyperliquid testnet e2e", () => {
     async () => {
       await apps.controller.acknowledgeTerms(group, "hyperliquid");
       const cursor = requestEvents.length;
+      const started = now();
       setAutomaticApprovals(false);
       try {
         const enabling = apps.controller.enable(group, "hyperliquid", { limits, verify: VERIFY });
@@ -736,10 +748,7 @@ describe.runIf(RUN)("hyperliquid testnet e2e", () => {
         size: limits.assets.map(() => "0"),
       });
       await saveMainSpent();
-      const listed = await hl().account.extraAgents(owner);
-      expect(listed.some((entry) => entry.address.toLowerCase() === mainAgent.toLowerCase())).toBe(
-        true,
-      );
+      await confirmGrant(started);
       expect((await hl().account.role(owner)).role).toBe("user");
       mark("2-enabled", { agent: mainAgent, validUntil: record?.validUntil, spent: mainSpent });
     },
@@ -1580,10 +1589,16 @@ describe.runIf(RUN)("hyperliquid testnet e2e", () => {
   );
 
   it(
-    "17 finishes flat, revokes the agent, and disables trading",
+    "17 finishes flat, renews and revokes the agent, and disables trading",
     async () => {
       await cancelAndFlatten();
       await assertFlat();
+      const previous = mainAgent;
+      const started = now();
+      await apps.controller.renew(group, "hyperliquid", { limits, verify: VERIFY });
+      mainAgent = groupState()?.agent?.address ?? "";
+      expect(mainAgent).not.toBe(previous);
+      await confirmGrant(started);
       const spentBeforeRevoke = await refreshMainSpent();
       await apps.controller.disable(group, "hyperliquid", { revoke: true, verify: VERIFY });
       expect(groupState()?.status).toBe("disabled");

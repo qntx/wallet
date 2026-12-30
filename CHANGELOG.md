@@ -9,6 +9,12 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ## [Unreleased]
 
+### Fixed
+
+- `@qntx/wallet-engine`: New and renewed Hyperliquid trading agents now expire after 180 days
+  instead of 179. Trading requires a unique venue listing matching the kernel address, name and
+  expiration. An uncertain approval can be reconciled without signing again. (#646)
+
 ## [0.19.0] - 2026-12-30
 
 Electron hosts can isolate secret display, check a written backup, enforce a main-process command

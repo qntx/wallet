@@ -3,10 +3,14 @@
  * the last agent that reached `enabled` (reconcile's needs-reauthorization signal) and the builder
  * approval the user declined (so renew and re-enable never re-ask). Both live in one `enablement`
  * record in collection `apps.hyperliquid` under `<walletId>/<groupIndex>` — strict parse, a
- * malformed record reads as empty.
+ * malformed record reads as empty. A separate per-network dispatch marker prevents replay; it names
+ * a kernel record, never an expiration or a grant of trading authority.
  */
+import type { HyperliquidNetwork } from "@qntx/wallet/protocol";
+
 import { readJson } from "../spi.ts";
 import type { AppFlow, AppGroup, AppGroupState, AppStorage, EngineLogger } from "../spi.ts";
+import { HyperliquidError } from "./errors.ts";
 
 /** The resumable enablement step a group is in; absent when `status` is terminal. */
 export type HyperliquidStep =
@@ -19,6 +23,10 @@ export type HyperliquidStep =
 export type HyperliquidGroupAgent = {
   readonly address: string;
   readonly name: string;
+  /**
+   * Kernel expiration in Unix milliseconds. New grants last 180 elapsed days; activity never
+   * extends them.
+   */
   readonly validUntil: number;
   readonly network: string;
 };
@@ -52,6 +60,9 @@ export type HyperliquidFlow = AppFlow<HyperliquidDetail> & {
   readonly wasEnabledAgent: () => string | undefined;
   /** Whether the persisted record saw the builder approval declined. */
   readonly wasBuilderDeclined: () => boolean;
+  /** Unlike the hints, the dispatch marker must land before the POST can leave the wallet. */
+  readonly recordSubmission: (network: HyperliquidNetwork, address: string) => Promise<void>;
+  readonly lastSubmission: (network: HyperliquidNetwork) => Promise<string | undefined>;
 };
 
 /** The `enablement` record's fields — both hints in one record. */
@@ -73,6 +84,8 @@ export type HyperliquidHints = {
   readonly reset: () => void;
 };
 
+const addressPattern = /^0x[0-9a-fA-F]{40}$/;
+
 /** Exact keys only — a record with anything else reads as absent (logged by the caller). */
 const parseHints = (raw: Uint8Array): Hints | undefined => {
   const value: unknown = readJson(raw);
@@ -84,7 +97,7 @@ const parseHints = (raw: Uint8Array): Hints | undefined => {
   }
   if (
     "enabledAgent" in value &&
-    (typeof value.enabledAgent !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(value.enabledAgent))
+    (typeof value.enabledAgent !== "string" || !addressPattern.test(value.enabledAgent))
   ) {
     return undefined;
   }
@@ -154,6 +167,28 @@ export function createHyperliquidHints(options: {
         stale: flow.stale,
         wasEnabledAgent: () => hints.enabledAgent,
         wasBuilderDeclined: () => hints.builderDeclined === true,
+        recordSubmission: async (network, address) => {
+          try {
+            await options.storage.put(
+              group,
+              `approval-${network}`,
+              new TextEncoder().encode(address),
+            );
+          } catch (error) {
+            throw new HyperliquidError("unavailable", "could not save the pending approval", error);
+          }
+        },
+        lastSubmission: async (network) => {
+          const raw = await options.storage.get(group, `approval-${network}`);
+          if (raw === undefined) {
+            return undefined;
+          }
+          const address = new TextDecoder().decode(raw);
+          if (!addressPattern.test(address)) {
+            throw new HyperliquidError("unavailable", "invalid Hyperliquid approval record");
+          }
+          return address;
+        },
         write: (patch) => {
           if (flow.stale()) {
             return;

@@ -71,6 +71,7 @@ export type HyperliquidUserSigned = {
   readonly approveAgent: (
     group: HyperliquidGroup,
     params: { readonly agentAddress: string; readonly agentName: string },
+    beforePost?: () => Promise<void>,
   ) => Promise<HyperliquidPendingAction>;
   /** Approve a builder's fee rate — `maxFeeRate` is the canonical percent string ("0.01%"). */
   readonly approveBuilderFee: (
@@ -168,6 +169,7 @@ export function createHyperliquidUserSigned(
       readonly fields: Record<string, unknown>;
       readonly nonceField: "nonce" | "time";
     },
+    beforePost?: () => Promise<void>,
   ): Promise<HyperliquidPendingAction> => {
     await assertClock();
     const owner = await options.ownerOf(group);
@@ -225,6 +227,9 @@ export function createHyperliquidUserSigned(
         }
         throw error;
       }
+      if (beforePost !== undefined) {
+        await beforePost();
+      }
       try {
         // The envelope nonce equals the action's nonce/time — the docs require they match.
         const body = await options.transport.request("exchange", { action, nonce, signature });
@@ -263,14 +268,18 @@ export function createHyperliquidUserSigned(
   };
 
   return {
-    approveAgent: async (group, { agentAddress, agentName }) =>
-      send(group, {
-        type: "approveAgent",
-        types: ApproveAgentTypes["HyperliquidTransaction:ApproveAgent"],
-        primaryType: "HyperliquidTransaction:ApproveAgent",
-        fields: { agentAddress: agentAddress.toLowerCase(), agentName },
-        nonceField: "nonce",
-      }),
+    approveAgent: async (group, { agentAddress, agentName }, beforePost) =>
+      send(
+        group,
+        {
+          type: "approveAgent",
+          types: ApproveAgentTypes["HyperliquidTransaction:ApproveAgent"],
+          primaryType: "HyperliquidTransaction:ApproveAgent",
+          fields: { agentAddress: agentAddress.toLowerCase(), agentName },
+          nonceField: "nonce",
+        },
+        beforePost,
+      ),
     approveBuilderFee: async (group, { builder, maxFeeRate }) =>
       send(group, {
         type: "approveBuilderFee",

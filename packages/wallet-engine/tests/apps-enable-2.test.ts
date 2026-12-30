@@ -5,6 +5,7 @@
  * reconcile matrix, and posted transfer shapes.
  */
 import { readFileSync } from "node:fs";
+import { setEnvironmentData } from "node:worker_threads";
 
 import {
   ApproveAgentTypes,
@@ -14,7 +15,9 @@ import {
   UsdSendTypes,
   Withdraw3Types,
 } from "@nktkas/hyperliquid/api/exchange";
+import * as fc from "fast-check";
 import { concat, hashDomain, hashStruct, keccak256, recoverAddress } from "viem";
+import { onTestFinished } from "vite-plus/test";
 
 import type { Wallet } from "@qntx/wallet";
 import { chains } from "@qntx/wallet/chains";
@@ -38,10 +41,14 @@ import {
   describe,
   expect,
   finishFlow,
+  freshNodeWallet,
   HL_ENABLE,
   HL_LIMITS,
+  isApprovePost,
   it,
+  KERNEL_URL,
   kernelAgents,
+  manualTimer,
   nodeWallet,
   pumpUntil,
   requestId,
@@ -69,6 +76,7 @@ const fixture = (name: string): { response: unknown } =>
     readFileSync(new URL(`fixtures/hyperliquid/testnet/${name}.json`, import.meta.url), "utf8"),
   ) as { response: unknown };
 
+const TERM = 15_552_000_000;
 const ZERO = "0x0000000000000000000000000000000000000000";
 const EIP712_DOMAIN = [
   { name: "name", type: "string" },
@@ -435,7 +443,7 @@ describe("builder approval flow", () => {
     const w = await world(33, { builder: BUILDER });
     await w.apps.acknowledgeTerms(w.group, "hyperliquid");
     // Pre-create the kernel agent and mark it listed on HL with maxBuilderFee >= f.
-    const owner = await ownerOf(w);
+    const validUntil = w.timers.time + TERM;
     const address = await sessions(w.wallet).create({
       scheme: "hyperliquid-l1-agent",
       limits: HL_LIMITS,
@@ -443,12 +451,12 @@ describe("builder approval flow", () => {
       owner: w.group,
       scope: "Testnet",
       name: "qntx-test",
-      validUntil: w.timers.time + 179 * DAY,
+      validUntil,
     });
     w.hl.listed.set(address, {
       address,
       name: "qntx-test",
-      validUntil: w.timers.time + 179 * DAY,
+      validUntil,
     });
     w.hl.maxBuilderFee = BUILDER.feeRateTenthsBps;
     const pendingBefore = Object.keys(w.requests.getState().requests).length;
@@ -456,7 +464,6 @@ describe("builder approval flow", () => {
     await until(() => w.state()?.status === "enabled", 1000);
     expect(w.state()?.builder).toBe("approved");
     expect(Object.keys(w.requests.getState().requests).length).toBe(pendingBefore);
-    void owner;
     await w.destroy();
   });
 
@@ -487,12 +494,7 @@ describe("builder approval flow", () => {
     withMeta(w2);
     await until(() => w2.state()?.status === "enabling", 15000);
     expect(w2.state()?.builder).toBeUndefined();
-    const agent = agentAddress(w2);
-    w2.hl.listed.set(agent, {
-      address: agent,
-      name: "qntx-test",
-      validUntil: w2.timers.time + 179 * DAY,
-    });
+    w2.hl.listed = w1.hl.listed;
     w2.hl.maxBuilderFee = BUILDER.feeRateTenthsBps;
     await w2.apps.reconcile(w2.group);
     await until(() => w2.state()?.status === "enabled", 15000);
@@ -539,9 +541,328 @@ describe("builder approval flow", () => {
   }, 20000);
 });
 
+/** The worker owns its own Date. Share only the wall clock, not the host's fake timers. */
+const fixedWorld = async () => {
+  const timers = manualTimer(1_800_000_000_000);
+  const clock = new BigInt64Array(new SharedArrayBuffer(8));
+  const advance = (ms: number) => {
+    timers.time += ms;
+    Atomics.store(clock, 0, BigInt(timers.time));
+  };
+  advance(0);
+  const bootstrap = `import { getEnvironmentData } from 'node:worker_threads';
+    const clock = getEnvironmentData('agent-test-clock');
+    Date.now = () => Number(Atomics.load(clock, 0));
+    await import(${JSON.stringify(KERNEL_URL.href)});`;
+  setEnvironmentData("agent-test-clock", clock);
+  onTestFinished(() => setEnvironmentData("agent-test-clock", undefined));
+  const documents: string[] = [];
+  const wallet = await freshNodeWallet(
+    new URL(`data:text/javascript,${encodeURIComponent(bootstrap)}`),
+  );
+  const w = await world(0, {
+    timers,
+    now: timers.now,
+    wallet,
+    wrapRequests: (requests) => ({
+      prepare: async (input, app) => {
+        if (input.method === "evm-sign" && input.request.kind === "evm.typed-data") {
+          documents.push(input.request.typedData);
+        }
+        return requests.prepare(input, app);
+      },
+      outcome: async (id) => requests.outcome(id),
+      reject: (id) => requests.reject(id),
+    }),
+  });
+  await w.apps.acknowledgeTerms(w.group, "hyperliquid");
+  onTestFinished(async () => {
+    await w.destroy();
+    await w.wallet.destroy();
+  });
+  return Object.assign(w, { advance, documents });
+};
+
+type FixedWorld = Awaited<ReturnType<typeof fixedWorld>>;
+
+const approveTerm = async (w: FixedWorld, operation: "enable" | "renew") => {
+  const t = w.timers.time;
+  w.provider.clock.record(t + (operation === "enable" ? -5000 : 5000) - 500, t, t);
+  const createdAt = t + 1234;
+  w.hl.info = (body) => {
+    if (body["type"] === "userRole") {
+      w.advance(1234);
+    }
+  };
+  const done = w.apps[operation](w.group, "hyperliquid", HL_ENABLE);
+  await awaitStep(w, "approve-agent");
+  const { identity, signed } = await checkPrompt(w, createdAt);
+  w.advance(2345);
+  await w.approve(requestId(w));
+  await done;
+  expect(actionOf(lastPostedAction(w, "approveAgent"))).toMatchObject(signed);
+  const owner = await ownerOf(w);
+  await expect(w.provider.account.extraAgents(owner)).resolves.toContainEqual({
+    ...identity,
+    address: signed.agentAddress,
+  });
+  expect(w.state()).toMatchObject({ status: "enabled", agent: identity });
+  w.advance(5000);
+  withMeta(w);
+  await w.provider.trade.place(w.group, {
+    coin: "BTC",
+    side: "buy",
+    size: "0.01",
+    order: { kind: "limit", price: "57900", tif: "Gtc" },
+  });
+  delete w.hl.exchange;
+  await w.apps.reconcile(w.group);
+  await expect(kernelAgents(w)).resolves.toMatchObject([identity]);
+  expect(w.state()?.agent).toMatchObject(identity);
+  return identity.address;
+};
+
+const checkPrompt = async (w: FixedWorld, createdAt: number) => {
+  const address = agentAddress(w);
+  const validUntil = createdAt + TERM;
+  const identity = { address, name: "qntx-test", validUntil };
+  const signed = {
+    agentAddress: address.toLowerCase(),
+    agentName: `qntx-test valid_until ${validUntil}`,
+  };
+  const records = await kernelAgents(w);
+  expect(records.find((a) => a.address === address)).toMatchObject({ ...identity, createdAt });
+  expect(JSON.parse(w.documents.at(-1) ?? "")).toMatchObject({ message: signed });
+  expect(w.requests.getState().requests[requestId(w)]).toMatchObject({
+    display: {
+      message: {
+        hyperliquid: { kind: "approve-agent", agent: address, name: identity.name, validUntil },
+      },
+    },
+  });
+  return { identity, signed };
+};
+
+/** Enumerate legal event prefixes. Only a verified request has a reply that can race a restart. */
+type Event = "enable" | "renew" | "verify" | "reject" | "lock" | "restart" | "reply";
+const traces = (length: number): Event[][] => {
+  const paths: Event[][] = [];
+  const visit = (prefix: Event[], next: Event[], idle: "enable" | "renew"): void => {
+    if (prefix.length === length) {
+      paths.push(prefix);
+      return;
+    }
+    for (const event of next) {
+      const path = [...prefix, event];
+      switch (event) {
+        case "enable":
+        case "renew":
+          visit(path, ["verify", "reject", "lock"], idle);
+          break;
+        case "verify":
+          visit(path, ["reply", "lock"], idle);
+          break;
+        case "reject":
+          visit(path, [idle, "lock"], idle);
+          break;
+        case "lock":
+          visit(
+            path,
+            next.includes("reply") ? ["restart", "reply"] : ["restart"],
+            next.includes("verify") ? "enable" : idle,
+          );
+          break;
+        case "restart":
+          visit(path, next.includes("reply") ? ["reply"] : [idle, "lock"], idle);
+          break;
+        case "reply":
+          visit(path, next.includes("restart") ? ["restart"] : ["renew", "lock"], "renew");
+          break;
+      }
+    }
+  };
+  visit([], ["enable", "lock"], "enable");
+  return paths;
+};
+
+const runTrace = async (events: Event[]) => {
+  const w = await fixedWorld();
+  const starts = new Map<string, number>();
+  let reply: (() => void) | undefined;
+  w.hl.exchange = async () =>
+    new Promise((resolve) => {
+      reply = () => resolve({ status: "ok", response: { type: "default" } });
+    });
+  let done: Promise<void> = Promise.resolve();
+  let posts = 0;
+  const apply = async (event: Event) => {
+    w.advance(1000);
+    switch (event) {
+      case "enable":
+      case "renew": {
+        done = w.apps[event](w.group, "hyperliquid", HL_ENABLE);
+        void swallow(done);
+        await awaitStep(w, "approve-agent");
+        const address = agentAddress(w);
+        const createdAt = starts.get(address) ?? w.timers.time;
+        starts.set(address, createdAt);
+        await checkPrompt(w, createdAt);
+        break;
+      }
+      case "verify":
+        await w.approve(requestId(w));
+        posts++;
+        await until(() => w.posted.filter(isApprovePost).length === posts);
+        break;
+      case "reject":
+        w.requests.reject(requestId(w));
+        await expect(done).rejects.toMatchObject({ category: "approval-rejected" });
+        break;
+      case "lock":
+        await w.wallet.vault.lock();
+        await until(() => w.apps.getState().locked);
+        expect(w.state()).toBeUndefined();
+        break;
+      case "restart":
+        await w.wallet.vault.unlock(VERIFY);
+        await until(() => !w.apps.getState().locked);
+        await w.apps.reconcile(w.group);
+        break;
+      case "reply":
+        reply?.();
+        await swallow(done);
+        if (!w.apps.getState().locked) {
+          await w.apps.reconcile(w.group);
+          expect(w.state()?.status).toBe("enabled");
+        }
+        break;
+    }
+    expect(w.posted.filter(isApprovePost)).toHaveLength(posts);
+    if (w.state()?.status === "enabled") {
+      const address = agentAddress(w);
+      const createdAt = starts.get(address);
+      expect(createdAt).toBeDefined();
+      const validUntil = Number(createdAt) + TERM;
+      expect(w.hl.listed.get(address.toLowerCase())).toMatchObject({ validUntil });
+      expect(w.state()?.agent?.validUntil).toBe(validUntil);
+      await expect(kernelAgents(w)).resolves.toMatchObject([{ address, createdAt, validUntil }]);
+    }
+  };
+  for (const event of events) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- the trace orders the public operations.
+    await apply(event);
+  }
+  if (w.state()?.requestId !== undefined) {
+    await w.apps.cancel(w.group, "hyperliquid");
+  }
+  reply?.();
+  await swallow(done);
+};
+
+const longer = fc.sample(fc.constantFrom(...traces(10)), { seed: 646, numRuns: 6 });
+
+describe("grant lifecycle", () => {
+  it.each([...traces(4), ...longer].map((events) => ({ events, path: events.join(" → ") })))(
+    "$path",
+    async ({ events }) => {
+      await runTrace(events);
+    },
+    20000,
+  );
+});
+
 describe("enable failure and lifecycle gaps", () => {
-  it("approve POST ok but never listed within the window → agent deleted, disabled", async () => {
+  it("binds enable and renewal to the full kernel term", async () => {
+    const w = await fixedWorld();
+    const first = await approveTerm(w, "enable");
+    const renewed = await approveTerm(w, "renew");
+    expect(renewed).not.toBe(first);
+    expect(w.posted.filter(isApprovePost)).toHaveLength(2);
+    const expiry = w.state()?.agent?.validUntil ?? 0;
+    w.hl.info = (body) =>
+      body["type"] === "extraAgents"
+        ? [{ address: renewed, name: "qntx-test", validUntil: expiry + 1 }]
+        : undefined;
+    await w.apps.reconcile(w.group);
+    await expect(w.provider.reopen(w.group, VERIFY)).rejects.toMatchObject({
+      category: "not-enabled",
+    });
+    delete w.hl.info;
+    w.advance(expiry - w.timers.time - 14 * DAY);
+    await w.apps.reconcile(w.group);
+    expect(w.state()?.renewalDue).toBe(false);
+    w.advance(expiry - w.timers.time - 1);
+    await w.apps.reconcile(w.group);
+    expect(w.state()).toMatchObject({
+      status: "enabled",
+      renewalDue: true,
+      agent: { validUntil: expiry },
+    });
+    w.advance(1);
+    await w.apps.reconcile(w.group);
+    expect(w.state()?.status).toBe("needs-reauthorization");
+    await expect(kernelAgents(w)).resolves.toHaveLength(0);
+  });
+
+  it("lock during the role read cannot create an agent after unlock", async () => {
+    const w = await fixedWorld();
+    let release: (() => void) | undefined;
+    w.hl.info = async (body) =>
+      body["type"] === "userRole"
+        ? new Promise((resolve) => {
+            release = () => resolve({ role: "user" });
+          })
+        : undefined;
+    const done = w.apps.enable(w.group, "hyperliquid", HL_ENABLE);
+    void swallow(done);
+    await until(() => release !== undefined);
+    await w.wallet.vault.lock();
+    await until(() => w.apps.getState().locked);
+    await w.wallet.vault.unlock(VERIFY);
+    await until(() => !w.apps.getState().locked);
+    release?.();
+    await expect(done).rejects.toMatchObject({ category: "unavailable" });
+    await expect(kernelAgents(w)).resolves.toHaveLength(0);
+    expect(w.documents).toHaveLength(0);
+  });
+
+  it("pins the owner through a group switch and ignores a cancelled verification reply", async () => {
+    const w = await fixedWorld();
+    const selected = { ...w.group };
+    let release: (() => void) | undefined;
+    w.hl.info = async (body) =>
+      body["type"] === "extraAgents"
+        ? new Promise((resolve) => {
+            release = () => resolve([...w.hl.listed.values()]);
+          })
+        : undefined;
+    const done = w.apps.enable(selected, "hyperliquid", HL_ENABLE);
+    void swallow(done);
+    selected.groupIndex++;
+    await awaitStep(w, "approve-agent");
+    await expect(kernelAgents(w)).resolves.toMatchObject([{ address: agentAddress(w) }]);
+    await w.approve(requestId(w));
+    await until(() => release !== undefined);
+    await w.apps.cancel(w.group, "hyperliquid");
+    release?.();
+    await expect(done).rejects.toMatchObject({ category: "unavailable" });
+    expect(w.state()?.step).toBe("verify");
+    expect(w.apps.getState().groups[`${w.walletId}/1`]).toBeUndefined();
+    expect(w.posted.filter((p) => p.body["type"] === "extraAgents")).toHaveLength(1);
+    await expect(w.provider.reopen(w.group, VERIFY)).rejects.toMatchObject({
+      category: "not-enabled",
+    });
+  });
+
+  it("approve POST ok but never listed within the window → verify only", async () => {
     const w = await world(35, { hl: { noAutoList: true } });
+    const owner = await ownerOf(w);
+    const reads: number[] = [];
+    w.hl.info = (body) => {
+      if (body["type"] === "extraAgents" && body["user"] === owner.toLowerCase()) {
+        reads.push(w.timers.time);
+      }
+    };
     await w.apps.acknowledgeTerms(w.group, "hyperliquid");
     const done = w.apps.enable(w.group, "hyperliquid", HL_ENABLE);
     let settled = false;
@@ -552,29 +873,192 @@ describe("enable failure and lifecycle gaps", () => {
     await until(() => w.state()?.requestId !== undefined);
     await w.approve(requestId(w));
     await pumpUntil(w.timers, () => settled, 300);
-    await expect(done).rejects.toBeInstanceOf(Error);
-    await until(() => w.state()?.status === "disabled", 2000);
+    expect(reads).toHaveLength(30);
+    expect(reads.at(-1)! - reads[0]!).toBeLessThanOrEqual(30_000);
+    expect(reads.slice(1).every((t, i) => t - reads[i]! >= 1000)).toBe(true);
+    await expect(done).rejects.toMatchObject({ category: "unavailable" });
+    expect(w.state()).toMatchObject({ status: "enabling", step: "verify" });
+    await expect(kernelAgents(w)).resolves.toMatchObject([{ address: agentAddress(w) }]);
+    await w.destroy();
+  });
+
+  it.each([-5001, 5001])("rejects %i ms skew before creating a session", async (skew) => {
+    const w = await world(81);
+    const t = w.timers.time;
+    await w.apps.acknowledgeTerms(w.group, "hyperliquid");
+    w.provider.clock.record(t + skew - 500, t, t);
+    await expect(w.apps.enable(w.group, "hyperliquid", HL_ENABLE)).rejects.toMatchObject({
+      category: "clock-skew",
+    });
+    await expect(kernelAgents(w)).resolves.toHaveLength(0);
+    expect(w.posted.filter(isApprovePost)).toHaveLength(0);
+    await w.destroy();
+  });
+
+  it("does not post an approval it cannot record for restart", async () => {
+    const store = createMemoryEngineStore();
+    const w = await world(84, {
+      store: {
+        ...store,
+        collection: (name) =>
+          name === "apps.hyperliquid"
+            ? {
+                ...store.collection(name),
+                put: async () => Promise.reject(new Error("storage full")),
+              }
+            : store.collection(name),
+      },
+    });
+    await w.apps.acknowledgeTerms(w.group, "hyperliquid");
+    const done = w.apps.enable(w.group, "hyperliquid", HL_ENABLE);
+    void swallow(done);
+    await awaitStep(w, "approve-agent");
+    await w.approve(requestId(w));
+    await expect(done).rejects.toMatchObject({ category: "unavailable" });
+    expect(w.posted.filter(isApprovePost)).toHaveLength(0);
     await expect(kernelAgents(w)).resolves.toHaveLength(0);
     await w.destroy();
   });
 
+  it("a refused renewal keeps only the original confirmed grant usable", async () => {
+    const w = await fixedWorld();
+    const old = await approveTerm(w, "enable");
+    const original = w.state()?.agent;
+    const done = w.apps.renew(w.group, "hyperliquid", HL_ENABLE);
+    await awaitStep(w, "approve-agent");
+    expect(agentAddress(w)).not.toBe(old);
+    w.requests.reject(requestId(w));
+    await expect(done).rejects.toMatchObject({ category: "approval-rejected" });
+    expect(w.state()).toMatchObject({ status: "enabled", agent: original });
+    await expect(w.provider.reopen(w.group, VERIFY)).resolves.toBeUndefined();
+    await expect(kernelAgents(w)).resolves.toMatchObject([
+      { address: old, validUntil: original?.validUntil },
+    ]);
+    expect(w.posted.filter(isApprovePost)).toHaveLength(1);
+  });
+
+  it.each(["short", "long", "wrong name", "duplicate", "malformed", "non-array"] as const)(
+    "rejects %s readback through restart without replay",
+    async (mode) => {
+      const openStore = restartableStore();
+      const w = await world(82, { openStore });
+      await w.apps.acknowledgeTerms(w.group, "hyperliquid");
+      const done = w.apps.enable(w.group, "hyperliquid", HL_ENABLE);
+      void swallow(done);
+      await awaitStep(w, "approve-agent");
+      const [record] = await kernelAgents(w);
+      const address = agentAddress(w);
+      const validUntil = record?.validUntil ?? 0;
+      const exact = { address, name: "qntx-test", validUntil };
+      const rows = {
+        short: [{ ...exact, validUntil: validUntil - 1 }],
+        long: [{ ...exact, validUntil: validUntil + 1 }],
+        "wrong name": [{ ...exact, name: "other" }],
+        duplicate: [exact, { ...exact, address: address.toLowerCase() }],
+        malformed: [exact, null],
+        "non-array": exact,
+      };
+      const info = (body: Record<string, unknown>) =>
+        body["type"] === "extraAgents" ? rows[mode] : undefined;
+      w.hl.info = info;
+      await w.approve(requestId(w));
+      await pumpUntil(
+        w.timers,
+        () => w.state()?.error !== undefined || w.state()?.status === "enabled",
+      );
+      await expect(done).rejects.toMatchObject({ category: "unavailable" });
+      expect(w.posted.filter(isApprovePost)).toHaveLength(1);
+      await w.destroy();
+      const resumed = await world(82, { openStore, hl: { info } });
+      await until(
+        () => resumed.state()?.step !== undefined || resumed.state()?.status === "enabled",
+      );
+      expect(resumed.state()).toMatchObject({
+        status: "enabling",
+        step: "verify",
+        agent: exact,
+        error: { category: "unavailable" },
+      });
+      resumed.hl.listed = w.hl.listed;
+      delete resumed.hl.info;
+      await resumed.apps.reconcile(resumed.group);
+      expect(resumed.state()).toMatchObject({ status: "enabled", agent: exact });
+      expect(resumed.posted.filter(isApprovePost)).toHaveLength(0);
+      await resumed.apps.disable(resumed.group, "hyperliquid", { revoke: false });
+      await resumed.destroy();
+    },
+  );
+
+  it("a lost renewal suspends trading and survives restart beyond the orphan window", async () => {
+    const openStore = restartableStore();
+    const w = await world(83, { openStore });
+    await w.apps.acknowledgeTerms(w.group, "hyperliquid");
+    await finishFlow(w, w.apps.enable(w.group, "hyperliquid", HL_ENABLE), "enabled");
+    const original = agentAddress(w);
+    w.hl.exchangeError = () => undefined;
+    const done = w.apps.renew(w.group, "hyperliquid", HL_ENABLE);
+    void swallow(done);
+    await awaitStep(w, "approve-agent");
+    const candidate = w.state()?.agent;
+    expect(candidate?.address).not.toBe(original);
+    await w.approve(requestId(w));
+    await pumpUntil(w.timers, () => w.state()?.error !== undefined);
+    await expect(done).rejects.toMatchObject({ category: "unavailable" });
+    expect(w.state()).toMatchObject({ status: "enabling", step: "verify", agent: candidate });
+    await expect(w.provider.reopen(w.group, VERIFY)).rejects.toMatchObject({
+      category: "not-enabled",
+    });
+    await expect(w.apps.renew(w.group, "hyperliquid", HL_ENABLE)).rejects.toMatchObject({
+      category: "unavailable",
+    });
+    expect(w.posted.filter(isApprovePost)).toHaveLength(2);
+    await w.destroy();
+    const resumed = await world(83, {
+      openStore,
+      timers: manualTimer(Date.now() + 11 * 60_000),
+      hl: { listed: w.hl.listed },
+    });
+    await until(() => resumed.state()?.step === "verify");
+    expect(resumed.state()?.agent).toEqual(candidate);
+    const address = agentAddress(resumed);
+    resumed.hl.listed.set(address, {
+      address,
+      name: "qntx-test",
+      validUntil: candidate?.validUntil ?? 0,
+    });
+    await resumed.apps.enable(resumed.group, "hyperliquid", HL_ENABLE);
+    expect(resumed.state()).toMatchObject({ status: "enabled", agent: candidate });
+    expect(resumed.posted.filter(isApprovePost)).toHaveLength(0);
+    await expect(kernelAgents(resumed)).resolves.toMatchObject([{ address }]);
+    await resumed.destroy();
+  });
+
   it("lost POST but the agent got listed within the window → enabled", async () => {
     const w = await world(36, { hl: { exchangeError: () => undefined } });
+    const owner = await ownerOf(w);
+    let reads = 0;
+    w.hl.info = (body) => {
+      if (body["type"] === "extraAgents" && body["user"] === owner.toLowerCase() && ++reads === 1) {
+        throw new Error("read failed");
+      }
+    };
     await w.apps.acknowledgeTerms(w.group, "hyperliquid");
     const done = w.apps.enable(w.group, "hyperliquid", HL_ENABLE);
     await until(() => w.state()?.requestId !== undefined);
     await w.approve(requestId(w));
     // The POST "failed" but the approval committed — the verify poll finds it listed.
+    await until(() => reads === 1);
     const agent = agentAddress(w);
-    delete (w.hl as { exchangeError?: unknown }).exchangeError;
     w.hl.listed.set(agent, {
       address: agent,
       name: "qntx-test",
-      validUntil: w.timers.time + 179 * DAY,
+      validUntil: w.state()?.agent?.validUntil ?? 0,
     });
     await pumpUntil(w.timers, () => w.state()?.status === "enabled", 80);
     await done;
     expect(w.state()?.status).toBe("enabled");
+    expect(reads).toBe(2);
+    expect(w.posted.filter(isApprovePost)).toHaveLength(1);
     await w.destroy();
   });
 
@@ -727,6 +1211,7 @@ describe("enable failure and lifecycle gaps", () => {
       name: "qntx-test",
       validUntil: w.timers.time + 178 * DAY,
     });
+    const historicalUntil = w.timers.time + 179 * DAY;
     const second = await api.create({
       scheme: "hyperliquid-l1-agent",
       limits: HL_LIMITS,
@@ -734,13 +1219,13 @@ describe("enable failure and lifecycle gaps", () => {
       owner,
       scope: "Testnet",
       name: "qntx-test",
-      validUntil: w.timers.time + 179 * DAY,
+      validUntil: historicalUntil,
     });
     // The newer (larger validUntil) is listed on HL; the older kernel record is a duplicate → deleted.
     w.hl.listed.set(second, {
       address: second,
       name: "qntx-test",
-      validUntil: w.timers.time + 179 * DAY,
+      validUntil: historicalUntil,
     });
     await w.apps.reconcile(w.group);
     await until(() => w.state()?.status === "enabled", 15000);
@@ -804,18 +1289,13 @@ describe("declined builder", () => {
     const done = declineBuilder(w1);
     await done;
     expect(w1.state()?.status).toBe("enabled");
-    const agent = agentAddress(w1);
     await w1.destroy();
 
     const w2 = await world(41, { builder: BUILDER, openStore });
     // Init's first reconcile ran before the agent was listed — let it settle to its resumable
     // step, then list the agent and reconcile again as a restart would.
     await until(() => w2.state()?.status === "enabling", 15000);
-    w2.hl.listed.set(agent, {
-      address: agent,
-      name: "qntx-test",
-      validUntil: w2.timers.time + 179 * DAY,
-    });
+    w2.hl.listed = w1.hl.listed;
     // The fee is still not confirmed — a declined flag skips the approve-builder step.
     const requestsBefore = Object.keys(w2.requests.getState().requests).length;
     await w2.apps.reconcile(w2.group);

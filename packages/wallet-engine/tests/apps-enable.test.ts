@@ -5,7 +5,6 @@ import type { HyperliquidProviderInternals } from "../src/apps/hyperliquid/provi
 import { createMemoryEngineStore } from "../src/store/memory.ts";
 import {
   agentAddress,
-  DAY,
   describe,
   expect,
   finishFlow,
@@ -90,7 +89,7 @@ describe("apps hyperliquid enablement on the node host", () => {
   });
 
   it(
-    "lost POST + never listed: retries verify then cleans the orphan",
+    "lost POST + never listed: polls reads only and preserves the session for reconciliation",
     { timeout: 30000 },
     async () => {
       const w = await world(13, { hl: { exchangeError: () => undefined } });
@@ -105,9 +104,10 @@ describe("apps hyperliquid enablement on the node host", () => {
       await w.approve(requestId(w));
       // The POST threw; the flow goes to verify — extraAgents stays empty for 30 s of polls.
       await pumpUntil(w.timers, () => settled, 300);
-      await expect(done).rejects.toBeInstanceOf(HyperliquidError);
-      await until(() => w.state()?.status === "disabled");
-      await expect(kernelAgents(w)).resolves.toHaveLength(0);
+      await expect(done).rejects.toMatchObject({ category: "unavailable" });
+      expect(w.state()).toMatchObject({ status: "enabling", step: "verify" });
+      await expect(kernelAgents(w)).resolves.toMatchObject([{ address: agentAddress(w) }]);
+      expect(w.posted.filter(isApprovePost)).toHaveLength(1);
       await w.destroy();
     },
   );
@@ -243,14 +243,8 @@ describe("apps hyperliquid enablement on the node host", () => {
     const w1 = await world(24);
     await w1.apps.acknowledgeTerms(w1.group, "hyperliquid");
     await finishFlow(w1, w1.apps.enable(w1.group, "hyperliquid", HL_ENABLE), "enabled");
-    const agent = agentAddress(w1);
+    const hl2: HlState = { listed: w1.hl.listed, maxBuilderFee: 0, role: "user" };
     await w1.destroy();
-    const hl2: HlState = { listed: new Map(), maxBuilderFee: 0, role: "user" };
-    hl2.listed.set(agent, {
-      address: agent,
-      name: "qntx-test",
-      validUntil: Date.now() + 179 * DAY,
-    });
     const w2 = await world(24, { store: createMemoryEngineStore(), hl: hl2 });
     // The kernel agent existed for group 24 — the union reconcile sees it (enabled on HL).
     await until(() => w2.state()?.status === "enabled", 2000);

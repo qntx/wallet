@@ -145,14 +145,10 @@ export type HlState = {
   };
 };
 
-const listAgent = (
-  timers: ReturnType<typeof manualTimer>,
-  action: Record<string, unknown>,
-): { address: string; name: string; validUntil: number } => ({
-  address: String(action["agentAddress"]),
-  name: String(action["agentName"]).split(" ")[0] ?? "",
-  validUntil: timers.time + 179 * DAY,
-});
+const listAgent = (action: Record<string, unknown>) => {
+  const [name, expiry] = String(action["agentName"]).split(" valid_until ");
+  return { address: String(action["agentAddress"]), name: name ?? "", validUntil: Number(expiry) };
+};
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
@@ -213,8 +209,13 @@ export const hlFetch =
         hl.exchange === undefined
           ? { status: "ok", response: { type: "default" } }
           : await hl.exchange(body);
-      if (action["type"] === "approveAgent" && hl.noAutoList !== true) {
-        hl.listed.set(String(action["agentAddress"]), listAgent(timers, action));
+      if (
+        action["type"] === "approveAgent" &&
+        hl.noAutoList !== true &&
+        !(isRecord(answer) && answer["status"] === "err")
+      ) {
+        const agent = listAgent(action);
+        hl.listed.set(agent.address, agent);
       }
       if (action["type"] === "approveBuilderFee" && hl.noAutoBuilderFee !== true) {
         // The confirmation poll reads maxBuilderFee — a committed approval raises it.
@@ -224,7 +225,7 @@ export const hlFetch =
     }
     posted.push({ endpoint: "info", body });
     const { type } = body;
-    const override = hl.info?.(body);
+    const override = await hl.info?.(body);
     const response =
       override === undefined
         ? type === "extraAgents"
@@ -483,7 +484,9 @@ export const swallow = async (promise: Promise<unknown>): Promise<void> => {
 let shared: { wallet: Wallet; walletId: string } | undefined;
 
 /** A brand-new node wallet + mnemonic import — each call gets its own kernel and vault. */
-export const freshNodeWallet = async (): Promise<{ wallet: Wallet; walletId: string }> => {
+export const freshNodeWallet = async (
+  kernelUrl = KERNEL_URL,
+): Promise<{ wallet: Wallet; walletId: string }> => {
   const wallet = await createNodeWallet({
     verifyEvent,
     passkey: {
@@ -495,7 +498,7 @@ export const freshNodeWallet = async (): Promise<{ wallet: Wallet; walletId: str
     },
     autoLock: { platform: "web", idleMinutes: 15 },
     authenticator: createSoftwarePasskey(new Uint8Array(32).fill(11)),
-    kernelUrl: KERNEL_URL,
+    kernelUrl,
   });
   const { walletId } = await wallet.wallets.importMnemonic({
     mnemonic: MNEMONIC,
@@ -591,6 +594,8 @@ export const world = async (
     fetch?: typeof globalThis.fetch;
     /** A caller-anchored clock — Polymarket's kernel-signed L2 ops need real-time alignment. */
     timers?: ReturnType<typeof manualTimer>;
+    /** Freeze the engine between explicit advances when the test also controls the worker clock. */
+    now?: () => number;
     /** Request/record ids — a counter source when a test must tell two requests apart. */
     random?: (length: number) => Uint8Array;
     /** The host's transport for paired devices — the world's signing path runs through signers. */
@@ -622,7 +627,8 @@ export const world = async (
   // A previous test may have locked the shared wallet — restore the unlocked precondition.
   await wallet.vault.unlock(VERIFY).catch(() => undefined);
   const posted: Posted[] = [];
-  const timers = options.timers ?? manualTimer();
+  // The ticking test clock must not run ahead of the worker's real clock at the 180-day cap.
+  const timers = options.timers ?? manualTimer(Date.now() - 1000);
   const warns: string[] = [];
   const logger = { warn: (...args: unknown[]) => warns.push(String(args[0])) };
   const hl: HlState = { listed: new Map(), maxBuilderFee: 0, role: "user", ...options.hl };
@@ -791,10 +797,12 @@ export const world = async (
     fetch,
     /* Advances 1 ms per read — two clock reads never agree, which is exactly what the
        revoke binding's single-read `validUntil` protects against. */
-    now: () => {
-      timers.time += 1;
-      return timers.time;
-    },
+    now:
+      options.now ??
+      (() => {
+        timers.time += 1;
+        return timers.time;
+      }),
     setTimer: timers.setTimer,
     random: options.random ?? RANDOM,
     logger,
