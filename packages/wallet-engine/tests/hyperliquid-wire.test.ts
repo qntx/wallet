@@ -19,7 +19,19 @@ import { createHyperliquidMarkets } from "../src/apps/hyperliquid/markets.ts";
 import { createHyperliquidSocket } from "../src/apps/hyperliquid/socket.ts";
 import type { AppSocket, HyperliquidSocket } from "../src/apps/hyperliquid/socket.ts";
 import { createHyperliquidUserSigned } from "../src/apps/hyperliquid/user-signed.ts";
-import { info, subscribe } from "../src/apps/hyperliquid/wire.ts";
+import {
+  hasOnlyKeys,
+  info,
+  isCloid,
+  isDecimal,
+  isHex40,
+  isNonNegInt,
+  isPositiveDecimal,
+  isRecord,
+  readNumber,
+  readString,
+  subscribe,
+} from "../src/apps/hyperliquid/wire.ts";
 
 const user = `0x${"aB".repeat(20)}`;
 const builder = `0x${"Bc".repeat(20)}`;
@@ -296,4 +308,33 @@ it("matches @nktkas/hyperliquid wire payloads, filters, and EIP-712 types while 
   await invalid();
   expect(request).not.toHaveBeenCalled();
   await signing();
+});
+
+it("validates shared primitives strictly for downstream callers", () => {
+  expect(isRecord({})).toBe(true);
+  expect(isRecord([])).toBe(false);
+  expect(isRecord(null)).toBe(false);
+  expect(isNonNegInt(0)).toBe(true);
+  expect(isNonNegInt(-1)).toBe(false);
+  expect(isNonNegInt(1.5)).toBe(false);
+  expect(isNonNegInt(2 ** 53)).toBe(false);
+  expect(isDecimal("0")).toBe(true);
+  expect(isDecimal("12.34")).toBe(true);
+  expect(isDecimal("-1")).toBe(false);
+  expect(isDecimal(".5")).toBe(false);
+  expect(isDecimal("1.")).toBe(false);
+  expect(isPositiveDecimal("0")).toBe(false);
+  expect(isPositiveDecimal("0.00")).toBe(false);
+  expect(isPositiveDecimal("0.01")).toBe(true);
+  expect(isHex40(user)).toBe(true);
+  expect(isHex40("0x123")).toBe(false);
+  expect(isCloid(`0x${"af".repeat(16)}`)).toBe(true);
+  expect(isCloid(`0x${"AF".repeat(16)}`)).toBe(false);
+  expect(hasOnlyKeys({ a: 1, b: 2 }, ["a", "b", "c"])).toBe(true);
+  expect(hasOnlyKeys({ a: 1, d: 2 }, ["a", "b"])).toBe(false);
+  expect(readString("ok")).toBe("ok");
+  expect(readString(1)).toBeUndefined();
+  expect(readNumber(42)).toBe(42);
+  expect(readNumber(Number.NaN)).toBeUndefined();
+  expect(readNumber(Number.POSITIVE_INFINITY)).toBeUndefined();
 });

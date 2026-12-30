@@ -18,12 +18,9 @@ import type {
 import { WalletError } from "@qntx/wallet";
 
 import { RequestEndedError } from "../spi.ts";
-import type { AppRequests, SetTimer } from "../spi.ts";
-import type { HyperliquidGroup } from "./agents.ts";
+import type { AppGroup, AppRequests, SetTimer } from "../spi.ts";
 import type { HyperliquidClock } from "./clock.ts";
 import { HyperliquidError, SESSION_ERRORS } from "./errors.ts";
-import type { HyperliquidActionOutcome } from "./exchange.ts";
-import type { HyperliquidMarkets } from "./markets.ts";
 
 function venue(testnet: boolean, tokenMessenger: string, usdc: string, forwarder: string) {
   const id = testnet ? 421614 : 42161;
@@ -78,7 +75,7 @@ export function signatureOf(bytes: Uint8Array): { r: string; s: string; v: numbe
   return { r: `0x${data.slice(0, 64)}`, s: `0x${data.slice(64, 128)}`, v: bytes[64] ?? 27 };
 }
 
-export const sameGroup = (a: HyperliquidGroup, b: HyperliquidGroup): boolean =>
+export const sameGroup = (a: AppGroup, b: AppGroup): boolean =>
   a.walletId === b.walletId && a.groupIndex === b.groupIndex;
 export function watch<T>(listeners: Set<T>, listener: T): () => void {
   listeners.add(listener);
@@ -86,10 +83,9 @@ export function watch<T>(listeners: Set<T>, listener: T): () => void {
     listeners.delete(listener);
   };
 }
-export const groupKey = (group: HyperliquidGroup): string =>
-  `${group.walletId}/${group.groupIndex}`;
+export const groupKey = (group: AppGroup): string => `${group.walletId}/${group.groupIndex}`;
 
-export const accountRef = ({ walletId, groupIndex }: HyperliquidGroup) =>
+export const accountRef = ({ walletId, groupIndex }: AppGroup) =>
   ({ kind: "hd", walletId, groupIndex, template: "evm.bip44" }) as const;
 
 export async function assertClock({
@@ -97,7 +93,7 @@ export async function assertClock({
   markets,
 }: {
   clock: HyperliquidClock;
-  markets: HyperliquidMarkets;
+  markets: { readonly mids: () => Promise<unknown> };
 }): Promise<void> {
   if (clock.skew() === undefined) {
     await markets.mids();
@@ -164,13 +160,17 @@ export async function post(
   return response;
 }
 
+type PendingOutcome =
+  | { readonly kind: "ok"; readonly twapId?: number }
+  | { readonly kind: "unknown" };
+
 export function trackPending(
   requests: AppRequests,
   { id }: { id: string },
   finish: (
     result: Awaited<ReturnType<AppRequests["outcome"]>>,
-  ) => HyperliquidActionOutcome | Promise<HyperliquidActionOutcome>,
-): { requestId: string; outcome: Promise<HyperliquidActionOutcome> } {
+  ) => PendingOutcome | Promise<PendingOutcome>,
+): { requestId: string; outcome: Promise<PendingOutcome> } {
   const outcome = (async () => {
     try {
       return await finish(await requests.outcome(id));
