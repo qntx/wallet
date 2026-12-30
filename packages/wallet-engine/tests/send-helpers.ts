@@ -243,6 +243,49 @@ export const routeCpfp = async (
   return prepared.submit(verify, () => undefined);
 };
 
+export const evmRpc = (chainId: string, init?: RequestInit): Response => {
+  const table: Record<string, unknown> = {
+    eth_chainId: chainId,
+    net_version: Number.parseInt(chainId, 16).toString(),
+    eth_blockNumber: "0x1",
+    eth_getTransactionCount: "0x0",
+    eth_estimateGas: "0x5208",
+    eth_call: `0x${"00".repeat(32)}`,
+    eth_getCode: "0x",
+    eth_getBalance: "0xde0b6b3a7640000",
+    eth_feeHistory: { baseFeePerGas: ["0x64", "0x64"], reward: [["0x1", "0x2", "0x3"]] },
+    eth_sendRawTransaction: `0x${"ab".repeat(32)}`,
+    eth_getTransactionReceipt: {
+      status: "0x1",
+      blockNumber: "0x1",
+      blockHash: `0x${"cc".repeat(32)}`,
+      gasUsed: "0x5208",
+      logs: [],
+    },
+    eth_getBlockByNumber: { number: "0x2" },
+  };
+  const body: unknown = JSON.parse(typeof init?.body === "string" ? init.body : "{}");
+  if (
+    typeof body !== "object" ||
+    body === null ||
+    !("method" in body) ||
+    typeof body.method !== "string" ||
+    !("id" in body)
+  ) {
+    throw new Error("expected JSON-RPC request");
+  }
+  const { id, method } = body;
+  const params = "params" in body ? body.params : undefined;
+  if (method === "eth_simulateV1") {
+    return Response.json({ jsonrpc: "2.0", id, result: simulateV1Result(params) });
+  }
+  return Response.json(
+    method in table
+      ? { jsonrpc: "2.0", id, result: table[method] }
+      : { jsonrpc: "2.0", id, error: { code: -32_601, message: `method not found: ${method}` } },
+  );
+};
+
 /** `simulateSolana` for rigs that never simulate. */
 export async function simulateSolanaStub(): Promise<{ status: "unavailable"; error: string }> {
   await Promise.resolve();

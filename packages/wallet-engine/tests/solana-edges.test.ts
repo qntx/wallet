@@ -47,7 +47,8 @@ function rig(
     prepareError?: Error;
   } = {},
 ) {
-  let state: { sessions: Record<string, SessionLike>; pending: object } = {
+  let state: { sessions: Record<string, SessionLike>; pending: object; ready: boolean } = {
+    ready: true,
     sessions: {},
     pending: {},
   };

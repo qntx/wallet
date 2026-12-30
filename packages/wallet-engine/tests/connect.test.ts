@@ -1,5 +1,7 @@
 import { randomBytes } from "node:crypto";
 
+import { IDBFactory } from "fake-indexeddb";
+import * as fc from "fast-check";
 import { recoverMessageAddress, recoverTypedDataAddress } from "viem";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -8,6 +10,7 @@ import { createMessage } from "@qntx/siwx";
 import { evm } from "@qntx/siwx/evm";
 import type { Wallet } from "@qntx/wallet";
 import type { DisplayIntent } from "@qntx/wallet-chains";
+import { openIndexedDbEngineStore } from "@qntx/wallet-engine/idb";
 import { createNodeWallet, createSoftwarePasskey } from "@qntx/wallet-worker/node";
 import { chains } from "@qntx/wallet/chains";
 import { nostr } from "@qntx/wallet/nostr";
@@ -24,9 +27,11 @@ import type { LightningPolicy, NostrPolicy } from "../src/connect/controller.ts"
 import { Eip1193Handler } from "../src/connect/eip1193.ts";
 import type { Eip1193Event } from "../src/connect/eip1193.ts";
 import { ProviderError } from "../src/connect/errors.ts";
+import { createBrowserBridge } from "../src/connect/index.ts";
 import { Nip07Handler } from "../src/connect/nip07.ts";
 import { SOLANA_CHAIN_IDS, SolanaWalletHandler } from "../src/connect/solana.ts";
 import { WeblnHandler } from "../src/connect/webln.ts";
+import * as sdk from "../src/index.ts";
 import { NetworkController } from "../src/networks/controller.ts";
 import type { PhishingStatus } from "../src/phishing/status.ts";
 import { BlindSigningDisabledError, RequestController } from "../src/requests/controller.ts";
@@ -36,7 +41,7 @@ import type { SparkController } from "../src/spark/controller.ts";
 import { createMemoryEngineStore } from "../src/store/memory.ts";
 import { TransactionController } from "../src/transactions/controller.ts";
 import { approval } from "./approval.ts";
-import { bookDeps, simulateSolanaStub, idleNetworkDeps } from "./send-helpers.ts";
+import { bookDeps, evmRpc, simulateSolanaStub, idleNetworkDeps } from "./send-helpers.ts";
 
 const KERNEL_URL = new URL("../../wallet-worker/dist/kernel.node.js", import.meta.url);
 const MNEMONIC =
@@ -84,8 +89,8 @@ const codeOf = async (run: Promise<unknown>): Promise<number | string> =>
     .then(() => "resolved")
     .catch((error: unknown) => (error instanceof ProviderError ? error.code : String(error)));
 
-async function rig(options: { allowLocalhost?: boolean; blindSigning?: boolean } = {}) {
-  const wallet: Wallet = await createNodeWallet({
+const newWallet = async (): Promise<Wallet> =>
+  createNodeWallet({
     verifyEvent,
     passkey: {
       rpId: "qntx.test",
@@ -98,6 +103,9 @@ async function rig(options: { allowLocalhost?: boolean; blindSigning?: boolean }
     authenticator: createSoftwarePasskey(randomBytes(32)),
     kernelUrl: KERNEL_URL,
   });
+
+async function rig(options: { allowLocalhost?: boolean; blindSigning?: boolean } = {}) {
+  const wallet = await newWallet();
   const { walletId } = await wallet.wallets.importMnemonic({
     mnemonic: MNEMONIC,
     factor: { kind: "password", password: PASSWORD },
@@ -236,7 +244,7 @@ async function rig(options: { allowLocalhost?: boolean; blindSigning?: boolean }
   };
   const connections = new ConnectionController(connectionOptions);
   await connections.init();
-  const handler = new Eip1193Handler({
+  const handlerOptions: ConstructorParameters<typeof Eip1193Handler>[0] = {
     connections,
     requests,
     networks,
@@ -256,7 +264,8 @@ async function rig(options: { allowLocalhost?: boolean; blindSigning?: boolean }
     showCallsStatus: () => undefined,
     now: () => 0,
     random: (n) => new Uint8Array(n),
-  });
+  };
+  const handler = new Eip1193Handler(handlerOptions);
   const events: Eip1193Event[] = [];
   handler.subscribe((event) => events.push(event));
 
@@ -300,6 +309,7 @@ async function rig(options: { allowLocalhost?: boolean; blindSigning?: boolean }
     addressAt,
     connections,
     connectionOptions,
+    handlerOptions,
     backing,
     requests,
     networks,
@@ -339,6 +349,596 @@ async function rig(options: { allowLocalhost?: boolean; blindSigning?: boolean }
     destroy: async () => wallet.destroy(),
   };
 }
+
+const started = async (engine: sdk.WalletEngine) => {
+  await vi.waitFor(() => expect(engine.status.getState().status).toBe("started"), {
+    timeout: 10_000,
+  });
+};
+
+async function sharedVault() {
+  vi.stubGlobal("indexedDB", new IDBFactory());
+  const dataKey = randomBytes(32);
+  const wallet = await newWallet();
+  const { walletId } = await wallet.wallets.importMnemonic({ mnemonic: MNEMONIC, factor: VERIFY });
+  const account = await chains(wallet).account({
+    walletId,
+    groupIndex: 0,
+    template: "evm.bip44",
+    network: MAINNET,
+  });
+  if (!("address" in account)) {
+    throw new Error("missing account");
+  }
+  const address = account.address.toLowerCase();
+  const writes: string[] = [];
+  const reads: string[] = [];
+  const timers = new Map<() => void, number>();
+  let now = 1_800_000_000_000;
+  const engines: sdk.WalletEngine[] = [];
+  const io: {
+    list?: () => Promise<void>;
+    put?: () => Promise<void>;
+    delete?: () => Promise<void>;
+  } = {};
+  const open = async () =>
+    openIndexedDbEngineStore({ name: "shared", dataKey, random: randomBytes });
+  const start = async (name: string) => {
+    const engine = sdk.createWalletEngine({
+      connectionAdmission: sdk.ConnectionAdmission.Manual,
+      wallet,
+      verifyEvent,
+      publicStore: sdk.createMemoryPublicStore(),
+      now: () => now,
+      random: randomBytes,
+      logger,
+      showCallsStatus: () => undefined,
+      fetch: async (_input, init) => Promise.resolve(evmRpc("0x1", init)),
+      rpc: { [MAINNET]: ["https://rpc.example"] },
+      setTimer: (ms, fn) => {
+        timers.set(fn, ms);
+        return () => timers.delete(fn);
+      },
+      openStore: async () => {
+        const store = await open();
+        return {
+          ...store,
+          collection: (key) => {
+            const collection = store.collection(key);
+            if (key !== "connections") {
+              return collection;
+            }
+            return {
+              ...collection,
+              list: async () => {
+                reads.push(name);
+                await io.list?.();
+                return collection.list();
+              },
+              put: async (id, bytes) => {
+                writes.push(`${name}+`);
+                await io.put?.();
+                await collection.put(id, bytes);
+              },
+              delete: async (id) => {
+                writes.push(`${name}-`);
+                await io.delete?.();
+                await collection.delete(id);
+              },
+            };
+          },
+        };
+      },
+    });
+    engines.push(engine);
+    await started(engine);
+    return engine;
+  };
+  const grant = async (engine: sdk.WalletEngine) => {
+    const result = engine.eip1193.handle(SITE, { method: "eth_requestAccounts" });
+    const [pending] = engine.connections.pending();
+    await engine.connections.approveConnection(pending?.id ?? "", {
+      network: MAINNET,
+      accounts: [address],
+    });
+    await expect(result).resolves.toStrictEqual([address]);
+  };
+  return {
+    start,
+    grant,
+    writes,
+    reads,
+    timers,
+    io,
+    wallet,
+    walletId,
+    open,
+    address,
+    advance: (ms: number) => {
+      now += ms;
+    },
+    destroy: async () => {
+      await Promise.all(engines.map(async (engine) => engine.destroy()));
+      await wallet.destroy();
+      vi.unstubAllGlobals();
+    },
+  };
+}
+
+it("hands off one session writer and expires at the exact idle boundary", async () => {
+  expect(SESSION_TTL_MS).toBe(90 * 86_400_000);
+  const vault = await sharedVault();
+  try {
+    const a = await vault.start("A");
+    const b = await vault.start("B");
+    expect(vault.reads).toStrictEqual([]);
+    await expect(b.eip1193.handle(SITE, { method: "eth_requestAccounts" })).rejects.toMatchObject({
+      code: 4100,
+    });
+    const first = a.connections.admit();
+    expect(a.connections.admit()).toBe(first);
+    await first;
+    await vault.grant(a);
+    await a.connections.revoke(SITE);
+    const replies: string[] = [];
+    const bridge = createBrowserBridge({
+      ...a,
+      bitcoin: a.bitcoinWallet,
+      solana: a.solanaWallet,
+      tron: a.tronWallet,
+      inject: (text) => replies.push(text),
+      now: Date.now,
+    });
+    bridge.navigated(SITE);
+    const message = JSON.stringify({
+      qntx: 1,
+      doc: "11111111-2222-4333-8444-555555555555",
+      id: 1,
+      method: "eth_requestAccounts",
+      provider: "eip1193",
+    });
+    bridge.message(SITE, message);
+    expect(a.connections.pending()).toHaveLength(1);
+    const drain = a.connections.withdraw();
+    expect(a.connections.withdraw()).toBe(drain);
+    expect(a.connections.getState().ready).toBe(false);
+    await drain;
+    bridge.message(SITE, message);
+    await b.connections.admit();
+    expect(b.connections.session(SITE)).toBeUndefined();
+    expect(a.accounts.getState().status).toBe("ready");
+    const account = {
+      kind: "hd" as const,
+      walletId: vault.walletId,
+      groupIndex: 0,
+      template: "evm.bip44" as const,
+    };
+    const local = await a.requests.prepare({
+      method: "evm-sign",
+      account,
+      network: MAINNET,
+      request: { kind: "evm.typed-data", account, network: MAINNET, typedData: TYPED },
+    });
+    a.accounts.select(vault.walletId, a.accounts.addGroup(vault.walletId));
+    expect(a.requests.getState().requests[local.id]?.stage).toBe("invalidated");
+    a.accounts.select(vault.walletId, 0);
+    expect(replies).toStrictEqual([]);
+    bridge.dispose();
+    await expect(a.connections.revoke(SITE)).rejects.toMatchObject({ code: 4100 });
+    expect(vault.writes).toStrictEqual(["A+", "A-"]);
+    await vault.grant(b);
+    const authorized = () => b.connections.authorize(SITE, MAINNET, "personal_sign");
+    const wake = [...vault.timers].find(([, ms]) => ms === 2_147_483_647)?.[0];
+    expect(wake).toBeDefined();
+    vault.advance(2_147_483_647);
+    wake?.();
+    expect([...vault.timers.values()].filter((ms) => ms === 2_147_483_647)).toHaveLength(1);
+    vault.advance(SESSION_TTL_MS - 2_147_483_647 - 1);
+    const session = authorized();
+    await expect(b.eip1193.handle(SITE, { method: "eth_chainId" })).resolves.toBe("0x1");
+    await expect(
+      b.eip1193.handle(SITE, { method: "personal_sign", params: ["0x00", "wrong"] }),
+    ).rejects.toMatchObject({ code: 4100 });
+    expect(authorized().lastUsedAt).toBe(session.createdAt);
+    vault.advance(1);
+    expect(authorized).toThrow(expect.objectContaining({ code: 4100 }));
+    wake?.();
+    await vault.grant(b);
+    vault.advance(1000);
+    await expect(b.eip1193.handle(SITE, { method: "eth_accounts" })).resolves.toStrictEqual([
+      vault.address,
+    ]);
+    expect(authorized().lastUsedAt).toBe(authorized().createdAt + 1000);
+    await b.destroy();
+    const restarted = await vault.start("B");
+    expect(restarted.connections.getState().ready).toBe(false);
+    await restarted.connections.admit();
+    vault.advance(SESSION_TTL_MS - 1);
+    expect(restarted.connections.session(SITE)).toBeDefined();
+    vault.advance(1);
+    const timer = [...vault.timers].find(([, ms]) => ms === 2_147_483_647)?.[0];
+    timer?.();
+    expect(restarted.connections.getState().sessions).toStrictEqual({});
+    await restarted.connections.withdraw();
+    expect(vault.writes).toStrictEqual(["A+", "A-", "B+", "B-", "B+", "B+", "B-"]);
+    vault.io.list = async () => Promise.reject(new Error("unavailable"));
+    const publications: boolean[] = [];
+    const off = a.connections.store.subscribe(({ ready }) => publications.push(ready));
+    await expect(a.connections.admit()).rejects.toMatchObject({ code: -32603 });
+    off();
+    expect(publications).not.toContain(true);
+    delete vault.io.list;
+    await checkDrain(vault, a, restarted);
+    await checkStorageFailures(vault, restarted);
+    await checkCommittedSend(vault, restarted);
+    await checkLateApproval(vault, restarted);
+    await vault.wallet.vault.lock();
+    await vi.waitFor(() => expect(restarted.status.getState().status).toBe("stopped"));
+    await expect(restarted.connections.admit()).rejects.toMatchObject({ code: 4100 });
+    await vault.wallet.vault.unlock(VERIFY);
+    await started(restarted);
+    expect(restarted.connections.getState().ready).toBe(false);
+  } finally {
+    await vault.destroy();
+  }
+});
+
+type SharedVault = Awaited<ReturnType<typeof sharedVault>>;
+
+function barrier() {
+  let release = (): void => undefined;
+  let mark = (): void => undefined;
+  const entered = new Promise<void>((resolve) => {
+    mark = resolve;
+  });
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return {
+    entered,
+    release,
+    wait: async () => {
+      mark();
+      await gate;
+    },
+  };
+}
+
+async function checkDrain(vault: SharedVault, a: sdk.WalletEngine, b: sdk.WalletEngine) {
+  const list = barrier();
+  vault.io.list = list.wait;
+  const admitting = codeOf(a.connections.admit());
+  await list.entered;
+  const withdrawing = a.connections.withdraw();
+  await expect(a.connections.admit()).rejects.toMatchObject({ code: 4100 });
+  list.release();
+  await withdrawing;
+  await expect(admitting).resolves.toBe(4100);
+  expect(a.connections.getState().ready).toBe(false);
+  delete vault.io.list;
+  await a.connections.admit();
+  const failed = codeOf(a.eip1193.handle(SITE, { method: "eth_requestAccounts" }));
+  vault.io.put = async () => Promise.reject(new Error("full"));
+  await expect(
+    a.connections.approveConnection(a.connections.pending()[0]?.id ?? "", {
+      network: MAINNET,
+      accounts: [vault.address],
+    }),
+  ).rejects.toMatchObject({ code: -32603 });
+  expect(a.connections.pending()).toHaveLength(0);
+  await expect(failed).resolves.toBe(-32603);
+  delete vault.io.put;
+  await vault.grant(a);
+  const write = barrier();
+  vault.io.put = write.wait;
+  vault.advance(1000);
+  const result = codeOf(a.eip1193.handle(SITE, { method: "eth_accounts" }));
+  await write.entered;
+  const queued = codeOf(a.connections.setCurrentNetwork(SITE, MAINNET));
+  const before = vault.writes.length;
+  const drained = vi.fn();
+  const done = a.connections.withdraw().then(drained);
+  expect(a.connections.session(SITE)).toBeUndefined();
+  await expect(a.connections.admit()).rejects.toMatchObject({ code: 4100 });
+  expect(drained).not.toHaveBeenCalled();
+  write.release();
+  await done;
+  delete vault.io.put;
+  await expect(result).resolves.toBe(4100);
+  await expect(queued).resolves.toBe(4100);
+  expect(vault.writes).toHaveLength(before);
+  await b.connections.admit();
+  const restored = b.connections.authorize(SITE, MAINNET, "personal_sign");
+  expect(restored.lastUsedAt).toBe(restored.createdAt + 1000);
+  const settlement = barrier();
+  const topic = "a".repeat(64);
+  const late = codeOf(
+    b.connections.establishWalletConnect(
+      { [MAINNET]: { methods: ["personal_sign"], notifications: [] } },
+      async () => {
+        await settlement.wait();
+        return {
+          kind: "walletconnect",
+          origin: walletConnectKey(topic),
+          topic,
+          name: "peer",
+          url: SITE,
+          verify: { validation: "UNKNOWN", isScam: false },
+        };
+      },
+    ),
+  );
+  await settlement.entered;
+  await b.connections.withdraw();
+  await b.connections.admit();
+  settlement.release();
+  await expect(late).resolves.toBe(4100);
+  expect(vault.writes).toHaveLength(before);
+}
+
+async function checkStorageFailures(vault: SharedVault, engine: sdk.WalletEngine) {
+  const { connections } = engine;
+  const grant = connections.authorize(SITE, MAINNET, "personal_sign");
+  vault.io.delete = async () => Promise.reject(new Error("read only"));
+  const disconnect = connections.revoke(SITE);
+  expect(connections.session(SITE)).toBeUndefined();
+  await expect(disconnect).rejects.toMatchObject({ code: -32603 });
+  await expect(
+    engine.eip1193.handle(SITE, { method: "eth_requestAccounts" }),
+  ).rejects.toMatchObject({ code: 4100 });
+  delete vault.io.delete;
+  await connections.withdraw();
+  await connections.admit();
+  expect(connections.session(SITE)).toStrictEqual(grant);
+  await expect(connections.touch(grant)).rejects.toMatchObject({ code: 4100 });
+  await connections.withdraw();
+  const store = await vault.open();
+  const collection = store.collection("connections");
+  const encode = (patch: Record<string, unknown>) =>
+    new TextEncoder().encode(JSON.stringify({ ...grant, ...patch }));
+  const malformed = async (patch: Record<string, unknown>) => {
+    const bytes = encode(patch);
+    await collection.put(grant.id, bytes);
+    await connections.admit();
+    expect(connections.session(SITE)).toBeUndefined();
+    await connections.withdraw();
+    await expect(collection.get(grant.id)).resolves.toStrictEqual(bytes);
+  };
+  await malformed({ createdAt: 1.5 });
+  await malformed({ lastUsedAt: grant.lastUsedAt + 1 });
+  await malformed({ lastUsedAt: grant.lastUsedAt - 0.5 });
+  await malformed({ createdAt: Number.MIN_SAFE_INTEGER - 1 });
+  await malformed({ scopes: { [MAINNET]: { accounts: "wrong" } } });
+  await collection.put(
+    grant.id,
+    encode({ createdAt: 0, lastUsedAt: grant.lastUsedAt - SESSION_TTL_MS }),
+  );
+  vault.io.delete = async () => Promise.reject(new Error("read only"));
+  await expect(connections.admit()).rejects.toMatchObject({ code: -32603 });
+  expect(connections.getState().ready).toBe(false);
+  delete vault.io.delete;
+  await connections.admit();
+  await expect(collection.list()).resolves.toStrictEqual([]);
+  await connections.withdraw();
+  await collection.put(grant.id, encode({}));
+  await store.close();
+  await connections.admit();
+}
+
+async function awaitingApproval(engine: sdk.WalletEngine) {
+  return vi.waitFor(() => {
+    const request = Object.values(engine.requests.getState().requests).find(
+      (entry) => entry.stage === "awaiting-approval",
+    );
+    if (!request) {
+      throw new Error("waiting for approval");
+    }
+    return request;
+  });
+}
+
+async function checkCommittedSend(vault: SharedVault, engine: sdk.WalletEngine) {
+  const before = engine.connections.session(SITE)?.lastUsedAt;
+  vault.advance(1);
+  const send = codeOf(
+    engine.eip1193.handle(SITE, {
+      method: "eth_sendTransaction",
+      params: [{ from: vault.address, to: `0x${"22".repeat(20)}`, value: "0x1" }],
+    }),
+  );
+  const pending = await awaitingApproval(engine);
+  vault.io.put = async () => Promise.reject(new Error("full"));
+  const submitted = await engine.requests.approve(
+    pending.id,
+    "evm-sign",
+    approval(pending, VERIFY),
+  );
+  await expect(send).resolves.toBe(-32603);
+  expect(Object.values(engine.transactions.getState().txs)).toMatchObject([submitted]);
+  expect(engine.connections.session(SITE)?.lastUsedAt).toBe(before);
+  delete vault.io.put;
+}
+
+async function checkLateApproval(vault: SharedVault, engine: sdk.WalletEngine) {
+  vault.advance(SESSION_TTL_MS - 2);
+  const result = codeOf(
+    engine.eip1193.handle(SITE, { method: "personal_sign", params: ["0x6869", vault.address] }),
+  );
+  const pending = await awaitingApproval(engine);
+  vault.advance(1);
+  await expect(
+    engine.requests.approve(pending.id, "evm-sign", approval(pending, VERIFY)),
+  ).rejects.toThrow(/invalidated/);
+  await expect(result).resolves.toBe(4001);
+  expect(engine.requests.getState().requests[pending.id]?.stage).toBe("invalidated");
+}
+
+const actions = ["admit", "grant", "use", "revoke", "switch", "timer", "lock", "restart"] as const;
+type Action = (typeof actions)[number];
+
+type ConnectRig = Awaited<ReturnType<typeof rig>>;
+
+async function trace(r: ConnectRig, steps: ReadonlyArray<Action>) {
+  const store = createMemoryEngineStore();
+  const rows = store.collection("connections");
+  const writes: string[] = [];
+  const expected: string[] = [];
+  const timers = new Set<() => unknown>();
+  let now = 0;
+  const make = (name: string) => {
+    const connections = new sdk.ConnectionController({
+      ...r.connectionOptions,
+      connectionAdmission: sdk.ConnectionAdmission.Manual,
+      evmAddress: async () => Promise.resolve("0x1"),
+      now: () => now,
+      setTimer: (_ms, fn) => {
+        timers.add(fn);
+        return () => timers.delete(fn);
+      },
+      openStore: async () =>
+        Promise.resolve({
+          ...store,
+          collection: () => ({
+            ...rows,
+            put: async (key, value) => {
+              writes.push(`${name}+`);
+              await rows.put(key, value);
+            },
+            delete: async (key) => {
+              writes.push(`${name}-`);
+              await rows.delete(key);
+            },
+          }),
+        }),
+    });
+    const handler = new Eip1193Handler({ ...r.handlerOptions, connections });
+    return { name, connections, handler };
+  };
+  let a = make("A");
+  let b = make("B");
+  await Promise.all([a.connections.init(), b.connections.init()]);
+  let owner: string | undefined;
+  let deadline: number | undefined;
+  const remove = () => {
+    if (owner && deadline !== undefined) {
+      expected.push(`${owner}-`);
+      deadline = undefined;
+    }
+  };
+  const step = async (action: Action) => {
+    now += 1000;
+    if (action === "switch") {
+      await a.connections.withdraw();
+      [a, b] = [b, a];
+    }
+    const { connections, handler, name } = a;
+    let reply: unknown;
+    let expectedReply: unknown;
+    switch (action) {
+      case "switch":
+      case "admit":
+        owner = name;
+        await connections.admit();
+        if (deadline !== undefined && now >= deadline) {
+          remove();
+        }
+        break;
+      case "grant":
+        if (owner && deadline === undefined) {
+          const result = handler.handle(SITE, { method: "eth_requestAccounts" });
+          await connections.approveConnection(pendingId(connections), {
+            accounts: ["0x1"],
+            network: MAINNET,
+          });
+          await result;
+          expected.push(`${name}+`);
+          deadline = now + SESSION_TTL_MS;
+        }
+        break;
+      case "use":
+        reply = await handler
+          .handle(SITE, { method: "eth_accounts" })
+          .catch((error: unknown) => (error instanceof ProviderError ? error.code : error));
+        expectedReply = owner ? (deadline === undefined ? [] : ["0x1"]) : 4100;
+        if (owner && deadline !== undefined) {
+          expected.push(`${name}+`);
+          deadline = now + SESSION_TTL_MS;
+        }
+        break;
+
+      case "revoke":
+        reply = await codeOf(connections.revoke(SITE));
+        expectedReply = owner ? "resolved" : 4100;
+        remove();
+        break;
+      case "timer": {
+        now += SESSION_TTL_MS;
+        const [wake] = timers;
+        wake?.();
+        remove();
+        break;
+      }
+      case "lock":
+      case "restart":
+        await Promise.all([a.connections.destroy(), b.connections.destroy()]);
+        if (action === "restart") {
+          a = make(a.name);
+          b = make(b.name);
+        }
+        owner = undefined;
+        await Promise.all([a.connections.init(), b.connections.init()]);
+        break;
+    }
+    const state = [a, b].map(({ connections: c }) => [
+      c.getState().ready,
+      Object.values(c.getState().sessions)[0]?.lastUsedAt,
+    ]);
+    const live = owner && deadline !== undefined ? deadline - SESSION_TTL_MS : undefined;
+    expect([reply, state, writes, timers.size]).toStrictEqual([
+      expectedReply,
+      [
+        [owner === a.name, live],
+        [false, undefined],
+      ],
+      expected,
+      live === undefined ? 0 : 1,
+    ]);
+  };
+  for (const action of steps) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- a trace is a sequence of observable operations
+    await step(action);
+  }
+  await Promise.all([a.connections.destroy(), b.connections.destroy()]);
+}
+
+async function visit(r: ConnectRig, steps: Action[]): Promise<void> {
+  if (steps.length === 4) {
+    return trace(r, steps);
+  }
+  for (const action of actions) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- enumerate without retaining the trace tree
+    await visit(r, [...steps, action]);
+  }
+}
+
+it("matches a single-writer clock for every prefix through four actions and longer traces", async () => {
+  const r = await rig();
+  try {
+    await visit(r, []);
+    await fc.assert(
+      fc.asyncProperty(
+        fc.array(fc.constantFrom(...actions), { minLength: 5, maxLength: 80 }),
+        async (steps) => trace(r, steps),
+      ),
+      { seed: 667 },
+    );
+    await expect(r.connections.admit()).rejects.toMatchObject({ code: -32602 });
+    await expect(r.connections.withdraw()).rejects.toMatchObject({ code: -32602 });
+    expect(r.connections.getState().ready).toBe(true);
+  } finally {
+    await r.destroy();
+  }
+});
 
 const TYPED = JSON.stringify({
   types: {
@@ -429,7 +1029,7 @@ describe("connection sessions", () => {
     await r.connect();
     await r.connect(OTHER_SITE);
     r.advance(SESSION_TTL_MS - 1);
-    await r.connections.touch(OTHER_SITE);
+    await r.handler.handle(OTHER_SITE, { method: "eth_accounts" });
     r.advance(2);
     const reopened = new ConnectionController(r.connectionOptions);
     await reopened.init();
@@ -621,9 +1221,10 @@ describe("session binding", () => {
       accounts: [await r.addressAt(1, SEPOLIA)],
       network: SEPOLIA,
     });
-    const touched = r.connections.touch(SITE);
+    const touched = codeOf(r.handler.handle(SITE, { method: "eth_accounts" }));
     release();
-    await Promise.all([approved, touched, grant]);
+    await Promise.all([approved, grant]);
+    await expect(touched).resolves.toBe(4100);
     const second = await lower(r.addressAt(1));
     const secondSepolia = await lower(r.addressAt(1, SEPOLIA));
     await vi.waitFor(() => {
@@ -1962,7 +2563,10 @@ describe("pending connection limits", () => {
 
   it("cancels the timer on approve, reject, navigation and lock", async () => {
     const r = await rig();
-    const cancelled = (): number => r.connectionTimers.filter((t) => t.cancelled).length;
+    const cancelled = (): number =>
+      r.connectionTimers
+        .filter((t) => t.ms === CONNECTION_REQUEST_TTL_MS)
+        .filter((t) => t.cancelled).length;
     const rejected = settle(
       r.connections.request({ kind: "browser", origin: origin(1) }, { kind: "connect" }),
     );
@@ -1993,6 +2597,7 @@ describe("pending connection limits", () => {
     r.connections.lock();
     await locked;
     expect(cancelled()).toBe(4);
+    expect(r.connectionTimers.every((timer) => timer.cancelled)).toBe(true);
     expect(r.connections.pending()).toHaveLength(0);
     await r.destroy();
   });

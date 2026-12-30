@@ -634,6 +634,8 @@ export type RequestControllerOptions = {
   /** Signs a Nostr event for `nostr-sign` — `nostr(wallet).signer(ref).signEvent`. */
   readonly nostrSign: (ref: NostrKeyRef, event: UnsignedEvent) => Promise<Event>;
   readonly phishing: Pick<PhishingController, "check">;
+  /** Sweep idle grants at effect boundaries even when the platform suspended timers. */
+  readonly recheckConnection?: (origin: string) => void;
   /** Reads a token's metadata and adds it to the tracked list, for `watch-asset`. */
   readonly tokens: {
     readonly metadata: (
@@ -1144,6 +1146,9 @@ export class RequestController extends Controller<RequestControllerState> {
       built = await this.build(input, id, app);
       /* The scan runs inside the try so an invalidation during it still voids the request. */
       scanOutcome = await this.scan(built);
+      if (preparing.origin !== undefined) {
+        this.options.recheckConnection?.(preparing.origin.origin);
+      }
     } catch (error) {
       this.unclaim(id);
       throw error;
@@ -2315,6 +2320,10 @@ export class RequestController extends Controller<RequestControllerState> {
       }
       refresh();
     }
+    if (dapp !== undefined) {
+      this.options.recheckConnection?.(dapp.origin);
+      this.assertSigning(id);
+    }
     try {
       const result =
         entry.prepared.factor === "none"
@@ -2474,6 +2483,13 @@ export class RequestController extends Controller<RequestControllerState> {
    * broadcast, so invalidation no longer applies. Idempotent while `signed`; throws otherwise.
    */
   private commit(id: string): void {
+    const pending = this.getState().requests[id];
+    if (pending?.stage === "signing") {
+      const dapp = dappOf(pending.origin);
+      if (dapp !== undefined) {
+        this.options.recheckConnection?.(dapp.origin);
+      }
+    }
     if (this.transition(id, "commit") === undefined) {
       const request = this.getState().requests[id];
       throw new RequestEndedError(

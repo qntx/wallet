@@ -18,6 +18,14 @@ export class ProviderError extends Error {
   }
 }
 
+/** Only an invalidation before commitment can be offered again after unlock. */
+export class InterruptedRequestError extends ProviderError {
+  constructor(message: string) {
+    super(4001, message);
+    this.name = "InterruptedRequestError";
+  }
+}
+
 export const userRejectedRequest = (message = "user rejected the request"): ProviderError =>
   new ProviderError(4001, message);
 
@@ -51,6 +59,9 @@ export function toProviderError(error: unknown): ProviderError {
     return userRejectedRequest(error.message);
   }
   if (error instanceof RequestEndedError) {
+    if (error.stage === "invalidated" && !error.signed) {
+      return new InterruptedRequestError(error.message);
+    }
     return error.stage === "failed"
       ? internalError(error.message)
       : userRejectedRequest(error.message);

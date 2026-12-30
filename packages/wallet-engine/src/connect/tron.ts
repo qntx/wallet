@@ -21,7 +21,7 @@ import type { DappOrigin, MiniAppOrigin } from "../requests/types.ts";
 import { BroadcastRefusedError } from "../transactions/broadcast.ts";
 import type { TransactionController } from "../transactions/controller.ts";
 import type { ConnectionController, ConnectionSession } from "./controller.ts";
-import { sessionAccounts } from "./controller.ts";
+import { sessionAccounts, useSession } from "./controller.ts";
 import {
   ProviderError,
   internalError,
@@ -168,6 +168,8 @@ export class TronWalletHandler implements TronHandler {
 
   async handle(origin: string | MiniAppOrigin, request: TronRequest): Promise<unknown> {
     const checked = this.options.connections.checkOrigin(origin);
+    const use = async (operation: () => Promise<unknown>) =>
+      useSession(this.options.connections, checked.origin, operation);
     switch (request.method) {
       case "tron_getProviderState":
         return this.providerState(this.options.connections.session(checked.origin));
@@ -178,15 +180,15 @@ export class TronWalletHandler implements TronHandler {
       case "wallet_switchEthereumChain":
         return this.switchChain(checked, request.params);
       case "wallet_watchAsset":
-        return this.watchAsset(checked, request.params);
+        return use(async () => this.watchAsset(checked, request.params));
       case "tron_signTransaction":
-        return this.signTransaction(checked, request.params);
+        return use(async () => this.signTransaction(checked, request.params));
       case "tron_sendRawTransaction":
         return this.sendRawTransaction(checked, request.params);
       case "tron_signMessageV2":
-        return this.signMessage(checked, request.params);
+        return use(async () => this.signMessage(checked, request.params));
       case "tron_signTypedData":
-        return this.signTypedData(checked, request.params);
+        return use(async () => this.signTypedData(checked, request.params));
       default:
         throw unsupportedMethod(request.method);
     }
@@ -219,8 +221,8 @@ export class TronWalletHandler implements TronHandler {
           ? undefined
           : this.options.connections.sessionAccounts(checked.origin, network);
       const address = binding?.addresses[0];
-      if (address !== undefined) {
-        await this.options.connections.touch(checked.origin);
+      if (address !== undefined && session !== undefined) {
+        await this.options.connections.touch(session);
         return legacy ? { code: 200, message: "wallet authorized" } : [address];
       }
       await this.options.connections.request(checked, {
@@ -239,7 +241,7 @@ export class TronWalletHandler implements TronHandler {
       }
       return legacy ? { code: 200, message: "wallet authorized" } : [grantedAddress];
     } catch (error) {
-      if (!legacy) {
+      if (!legacy || (error instanceof ProviderError && error.code === -32603)) {
         throw toProviderError(error);
       }
       const code = error instanceof ProviderError && error.code === 4001 ? 4001 : 4000;
@@ -284,10 +286,11 @@ export class TronWalletHandler implements TronHandler {
     if (network === undefined) {
       throw unrecognizedChain(`${chainId} is not an enabled TRON chain`);
     }
-    if (this.options.connections.session(checked.origin) === undefined) {
+    const session = this.options.connections.session(checked.origin);
+    if (session === undefined) {
       throw unauthorized("the wallet is not connected");
     }
-    await this.options.connections.setTronNetwork(checked.origin, network);
+    await this.options.connections.setTronNetwork(checked.origin, network, session);
     return null;
   }
 
@@ -316,7 +319,6 @@ export class TronWalletHandler implements TronHandler {
         address,
       });
       await this.options.requests.outcome(pending.id);
-      await this.options.connections.touch(checked.origin);
     } catch (error) {
       throw toProviderError(error);
     }
@@ -444,7 +446,9 @@ export class TronWalletHandler implements TronHandler {
     const { network } = this.signingSession(checked, "tron_sendRawTransaction");
     const txid = typeof transaction["txID"] === "string" ? transaction["txID"] : "";
     try {
-      await this.options.transactions.submitDappTron(network, rawData, hexToBytes(signature ?? ""));
+      await useSession(this.options.connections, checked.origin, async () =>
+        this.options.transactions.submitDappTron(network, rawData, hexToBytes(signature ?? "")),
+      );
       return { result: true, txid, transaction };
     } catch (error) {
       if (error instanceof BroadcastRefusedError) {

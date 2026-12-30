@@ -265,13 +265,13 @@ describe("establishWalletConnect", () => {
     expect(r.connections.getState().sessions).toStrictEqual({});
   });
 
-  it("is a user rejection when locked or when no account group is selected", async () => {
+  it("denies a locked controller and rejects when no account group is selected", async () => {
     const locked = rig();
     await locked.connections.init();
     locked.connections.lock();
     await expect(
       codeOf(locked.connections.establishWalletConnect({ [MAINNET]: SCOPE }, settle(peer()))),
-    ).resolves.toBe(4001);
+    ).resolves.toBe(4100);
 
     const noGroup = rig({ noGroup: true });
     await noGroup.connections.init();

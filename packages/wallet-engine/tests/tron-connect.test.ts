@@ -71,11 +71,9 @@ const tronSession = (network: string = TRON_NET): ConnectionSession => ({
 const fakeConnections = (session: ConnectionSession | undefined) => {
   const sessions: Record<string, ConnectionSession> =
     session === undefined ? {} : { [session.id]: session };
-  const storeListeners = new Set<
-    (state: { sessions: typeof sessions; pending: Record<string, never> }) => void
-  >();
+  const state = { sessions, pending: {} as Record<string, never>, ready: true };
+  const storeListeners = new Set<(value: typeof state) => void>();
   const calls = { setTronNetwork: [] as string[], requested: [] as unknown[] };
-  const state = { sessions, pending: {} as Record<string, never> };
   return {
     calls,
     storeListeners,

@@ -34,7 +34,8 @@ function rig(
     prepare?: () => Promise<unknown>;
   } = {},
 ) {
-  let state: { sessions: Sessions; pending: object } = {
+  let state: { sessions: Sessions; pending: object; ready: boolean } = {
+    ready: true,
     sessions:
       options.session === undefined ? {} : { [options.session.origin.origin]: options.session },
     pending: {},

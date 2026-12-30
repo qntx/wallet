@@ -36,6 +36,7 @@ export type AuthKit = {
 };
 
 export type AuthDeps = {
+  readonly current: () => boolean;
   readonly kit: AuthKit;
   readonly engine: WalletConnectEngine;
   readonly now: () => number;
@@ -56,6 +57,9 @@ export const handleAuthenticate = async (
 ): Promise<void> => {
   const { kit, engine } = deps;
   const reject = async (message: string): Promise<void> => {
+    if (!deps.current()) {
+      return;
+    }
     try {
       await kit.rejectSessionAuthenticate({
         id: event.id,
@@ -120,6 +124,9 @@ export const handleAuthenticate = async (
     return reject("the recap resource is malformed");
   }
   const preview = await engine.connections.previewAccounts(network);
+  if (!deps.current()) {
+    return;
+  }
   const address = preview?.addresses[0];
   if (preview === undefined || address === undefined) {
     return reject("no account is available for the network");
@@ -163,6 +170,9 @@ export const handleAuthenticate = async (
     // outright; it is refused on the wire rather than requeued like a session request.
     return reject("the signature request did not complete");
   }
+  if (!deps.current()) {
+    return;
+  }
   const auth = buildAuthObject(populated, { t: "eip191", s: signature }, iss);
   const recapMethods =
     recap === undefined
@@ -189,6 +199,9 @@ export const handleAuthenticate = async (
           const boundAddress = caip10?.slice(caip10.lastIndexOf(":") + 1);
           if (boundAddress?.toLowerCase() !== address.toLowerCase()) {
             throw internalError("the bound account changed between signing and settling");
+          }
+          if (!deps.current()) {
+            throw internalError("connection ended");
           }
           const { session } = await kit.approveSessionAuthenticate({
             id: event.id,

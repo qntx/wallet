@@ -9,6 +9,19 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ## [Unreleased]
 
+### Added
+
+- `@qntx/wallet-engine`: hosts sharing a vault can opt into `ConnectionAdmission.Manual` and
+  `admit()` / `withdraw()` connections under an exclusive host claim without locking balances.
+  Standalone engines keep automatic admission. (#667)
+
+### Changed
+
+- DApp grants expire live at 90 idle days. Successful provider calls persist activity before
+  replying; a storage error after a send does not undo it. Check tracked transactions before
+  retrying. Custom adapters pass the dispatch session, not an origin string, to `connections.touch`;
+  browser and mini-app bridges need the connection `store` to drop late replies. (#667)
+
 ## [0.19.0] - 2026-12-30
 
 Electron hosts can isolate secret display, check a written backup, enforce a main-process command

@@ -3,11 +3,12 @@ import { randomBytes } from "node:crypto";
 import type { SignClient } from "@walletconnect/sign-client";
 import type { SignClientTypes, SessionTypes } from "@walletconnect/types";
 import { getAddress, verifyMessage, verifyTypedData } from "viem";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { verifyEvent } from "@qntx/nostr";
 import { createNodeWallet, createSoftwarePasskey } from "@qntx/wallet-worker/node";
 
+import { ConnectionAdmission } from "../src/connect/controller.ts";
 import type { ConnectionSession } from "../src/connect/controller.ts";
 import { createWalletEngine } from "../src/engine.ts";
 import type { PendingRequest } from "../src/index.ts";
@@ -33,7 +34,7 @@ import type {
 } from "../src/walletconnect/client.ts";
 import { approval } from "./approval.ts";
 import { b64 } from "./phishing-helpers.ts";
-import { simulateV1Result } from "./send-helpers.ts";
+import { evmRpc } from "./send-helpers.ts";
 import { manualTimers } from "./support/timers.ts";
 import { memoryWalletConnectStorage, walletConnectRelay } from "./support/walletconnect-relay.ts";
 
@@ -76,28 +77,8 @@ const METHODS = [
 const EVENTS = ["accountsChanged", "chainChanged"];
 const USER_REJECTED = 5000;
 
-const evmRpc = (chainId: string): Record<string, unknown> => ({
-  eth_chainId: chainId,
-  net_version: Number.parseInt(chainId, 16).toString(),
-  eth_blockNumber: "0x1",
-  eth_getTransactionCount: "0x0",
-  eth_estimateGas: "0x5208",
-  eth_call: `0x${"00".repeat(32)}`,
-  eth_getCode: "0x",
-  eth_getBalance: "0xde0b6b3a7640000",
-  eth_feeHistory: { baseFeePerGas: ["0x64", "0x64"], reward: [["0x1", "0x2", "0x3"]] },
-  eth_sendRawTransaction: `0x${"ab".repeat(32)}`,
-  eth_getTransactionReceipt: {
-    status: "0x1",
-    blockNumber: "0x1",
-    blockHash: `0x${"cc".repeat(32)}`,
-    gasUsed: "0x5208",
-    logs: [],
-  },
-  eth_getBlockByNumber: { number: "0x2" },
-});
-
 type RigOptions = {
+  readonly admission?: ConnectionAdmission;
   readonly deny?: ReadonlyArray<string>;
 };
 
@@ -135,31 +116,12 @@ async function rig(options: RigOptions = {}) {
     }
     const base = url.endsWith("/") ? url.slice(0, -1) : url;
     if (base === "https://evm1.invalid" || base === "https://evm2.invalid") {
-      const table = evmRpc(base === "https://evm1.invalid" ? "0x1" : "0xaa36a7");
-      const body = JSON.parse(String(init?.body)) as {
-        id: number;
-        method: string;
-        params?: unknown;
-      };
-      if (body.method === "eth_simulateV1") {
-        return Response.json({
-          jsonrpc: "2.0",
-          id: body.id,
-          result: simulateV1Result(body.params),
-        });
-      }
-      if (body.method in table) {
-        return Response.json({ jsonrpc: "2.0", id: body.id, result: table[body.method] });
-      }
-      return Response.json({
-        jsonrpc: "2.0",
-        id: body.id,
-        error: { code: -32_601, message: `method not found: ${body.method}` },
-      });
+      return evmRpc(base === "https://evm1.invalid" ? "0x1" : "0xaa36a7", init);
     }
     return Promise.reject(new Error(`unexpected fetch ${url}`));
   };
   const engine = createWalletEngine({
+    connectionAdmission: options.admission ?? ConnectionAdmission.Automatic,
     setTimer: timers.setTimer,
     publicStore: createMemoryPublicStore(),
     verifyEvent,
@@ -184,6 +146,10 @@ async function rig(options: RigOptions = {}) {
     factor: PW,
   });
   await until(() => engine.accounts.getState().selected !== null);
+  if (options.admission === ConnectionAdmission.Manual) {
+    await until(() => engine.status.getState().status === "started");
+    await engine.connections.admit();
+  }
   let nowMs = Date.now();
   const storage = memoryWalletConnectStorage();
   const createWalletConnectClient = await loadClient();
@@ -936,6 +902,34 @@ describe("walletconnect session requests", () => {
       await r.wc.dispose();
     },
   );
+
+  it("never answers or replays signed work across withdrawal", async () => {
+    walletConnectRelay.reset();
+    const r = await rig({ admission: ConnectionAdmission.Manual });
+    const client = await dapp();
+    const { session, live } = await established(r, client);
+    const replies = vi.spyOn(r.kit, "respondSessionRequest");
+    const from = getAddress(accountOf(session, EVM1));
+    await sendRaw(client, live.topic, 7081, "personal_sign", ["0x6869", from]);
+    const pending = await openRequest(r);
+    let drained: Promise<void> | undefined;
+    const off = r.engine.requests.store.subscribe(({ requests }) => {
+      if (requests[pending.id]?.stage === "signed") {
+        drained ??= r.engine.connections.withdraw();
+      }
+    });
+    await r.engine.requests.approve(pending.id, "evm-sign", approval(pending, PW));
+    off();
+    expect(drained).toBeDefined();
+    await drained;
+    await r.engine.connections.admit();
+    await sendRaw(client, live.topic, 7082, "personal_sign", ["0x6869", "wrong"]);
+    await until(() => awaiting(r).length > 0 || replies.mock.calls.length > 0);
+    expect(awaiting(r)).toStrictEqual([]);
+    expect(replies.mock.calls.map(([request]) => request.response.id)).toStrictEqual([7082]);
+    expect(r.core.history.records.get(7081)?.response).toMatchObject({ error: { code: 4100 } });
+    await r.wc.dispose();
+  });
 
   it("holds requests while locked and runs them after unlock", { timeout: 150_000 }, async () => {
     walletConnectRelay.reset();

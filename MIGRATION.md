@@ -1611,7 +1611,10 @@ Related changes:
   treated `-32603` as "the user said no" must use `4001`.
 - `engine.connections` gains `establishWalletConnect`, `previewAccounts`, `authorize` and `touch`;
   `ConnectionState` gains `ready`. Handler requests take an optional `network` that the in-app
-  bridge never sets.
+  bridge never sets. In the next release, custom bridges must also pass `connections.store`
+  (pass `engine.connections` directly). Custom providers must replace `touch(origin)` with
+  `await engine.connections.touch(session)` after success, using the session returned by
+  `authorize` at dispatch. Built-in handlers already do this; do not touch again.
 - `first-recipient` and `address-poisoning` now come from every request that moves value or grants
   authority — typed-data receivers, Seaport considerations, Safe destinations, swap and bridge
   settlement, staking, `solana-sign` transactions, `bitcoin-sign` PSBT outputs, approval and

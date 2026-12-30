@@ -2,6 +2,7 @@ import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 import { base64 } from "@scure/base";
 
 import { bitcoinStandardChain } from "../connect/bitcoin.ts";
+import { useSession } from "../connect/controller.ts";
 import type { SessionAccounts } from "../connect/controller.ts";
 import { ProviderError, internalError, invalidParams, toProviderError } from "../connect/errors.ts";
 import type { WalletConnectOrigin } from "../requests/types.ts";
@@ -110,7 +111,10 @@ const getAccountAddresses = async (
           }
           return purpose;
         });
-  return addressesFor(engine, call.origin, call.network, purposes);
+  engine.connections.authorize(call.origin.origin, call.network, "bitcoin:connect");
+  return useSession(engine.connections, call.origin.origin, async () =>
+    addressesFor(engine, call.origin, call.network, purposes),
+  );
 };
 
 const signMessage = async (
@@ -248,7 +252,7 @@ const sendTransfer = async (
   ) {
     throw invalidParams("changeAddress is not one of the session's addresses");
   }
-  engine.connections.authorize(call.origin.origin, call.network, "sendTransfer");
+  const grant = engine.connections.authorize(call.origin.origin, call.network, "sendTransfer");
   let tx: TrackedTransaction;
   try {
     const pending = await engine.requests.prepare({
@@ -276,7 +280,7 @@ const sendTransfer = async (
   if (tx.hash === undefined) {
     throw internalError("the broadcast has no transaction id");
   }
-  await engine.connections.touch(call.origin.origin);
+  await engine.connections.touch(grant);
   return { txid: tx.hash };
 };
 

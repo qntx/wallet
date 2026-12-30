@@ -16,7 +16,7 @@ export type { Decimal } from "./decimal.ts";
 export { readJson } from "./store/json.ts";
 export { timeoutSignal } from "./timer.ts";
 export type { SetTimer } from "./timer.ts";
-export { ConnectionController } from "./connect/controller.ts";
+export { ConnectionAdmission, ConnectionController } from "./connect/controller.ts";
 export type {
   AccountGroup as ConnectionAccountGroup,
   ConnectionOrigin,

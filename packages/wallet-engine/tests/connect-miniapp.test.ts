@@ -99,6 +99,10 @@ function rig(
       subscribe: () => () => undefined,
     },
     connections: {
+      store: {
+        getState: () => ({ ready: true, sessions: {}, pending: {} }),
+        subscribe: () => () => undefined,
+      },
       checkOrigin: (origin) => {
         if (typeof origin === "string") {
           throw new ProviderError(4100, "origin not allowed");
@@ -363,6 +367,10 @@ describe("createMiniAppBridge creation failures", () => {
         bitcoin: { handle: async () => Promise.resolve(), subscribe: () => () => undefined },
         tron: { handle: async () => Promise.resolve(), subscribe: () => () => undefined },
         connections: {
+          store: {
+            getState: () => ({ ready: true, sessions: {}, pending: {} }),
+            subscribe: () => () => undefined,
+          },
           checkOrigin: () => {
             throw new ProviderError(4100, "origin is on the phishing list");
           },

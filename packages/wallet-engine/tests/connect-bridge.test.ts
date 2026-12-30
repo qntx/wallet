@@ -136,6 +136,10 @@ function rig(handle: Handle = async () => Promise.resolve("result")) {
       subscribe: () => () => undefined,
     },
     connections: {
+      store: {
+        getState: () => ({ ready: true, sessions: {}, pending: {} }),
+        subscribe: () => () => undefined,
+      },
       checkOrigin: (origin) => {
         if (typeof origin !== "string") {
           throw new ProviderError(4100, "origin not allowed");

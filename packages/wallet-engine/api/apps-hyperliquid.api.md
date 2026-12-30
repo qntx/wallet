@@ -1725,6 +1725,7 @@ type RequestControllerOptions = {
     readonly logger: EngineLogger;
     readonly nostrSign: (ref: NostrKeyRef, event: UnsignedEvent) => Promise<Event_2>;
     readonly phishing: Pick<PhishingController, "check">;
+    readonly recheckConnection?: (origin: string) => void;
     readonly tokens: {
         readonly metadata: (network: string, address: string) => Promise<{
             readonly symbol: string;

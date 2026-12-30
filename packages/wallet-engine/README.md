@@ -165,6 +165,29 @@ the selected account group; locking flushes pending writes, closes every Spark c
 polling, and ignores late results from the old session. Transaction and request state stays
 readable until the next unlock reloads it.
 
+## Sharing a vault across windows
+
+Standalone engines open dApp connections on unlock (`ConnectionAdmission.Automatic`). If several
+windows can show balances for one vault, pass `connectionAdmission: ConnectionAdmission.Manual`
+to `createWalletEngine` in **every** window. Import `ConnectionAdmission` from `@qntx/wallet-engine`.
+Connections start inactive on each unlock. The host, not the SDK, must enforce one exclusive
+claim per vault. Once the engine has started, run this inside that claim:
+
+```ts
+await engine.connections.admit(); // reload sealed grants; don't start transports if this fails
+try {
+  if (engine.connections.getState().ready) await runTransports();
+} finally {
+  stopIngress();
+  await engine.connections.withdraw(); // drain writes without locking balances
+  await disposeTransports();
+}
+```
+
+`runTransports`, `stopIngress` and `disposeTransports` are host functions. Release the claim only
+when disposal finishes. Withdrawal doesn't close a browser or relay. Sessions expire after 90 days
+without a successful authorized operation, even if the vault stays open.
+
 ## Surface
 
 Each controller member is a `HostController<…>` facade: the host methods listed for it plus a
@@ -268,7 +291,7 @@ the package root.
   (`not-nft`, `not-owned`, `insufficient-token-balance`, `programmable`, `frozen`, `not-found`).
 - `engine.addressBook` — contacts, synced through `metaSync`.
 - `engine.connections` — dApp sessions and trusted origins; pass it to `createBrowserBridge` and
-  `createMiniAppBridge` (`checkOrigin`, `invalidateOrigin`).
+  `createMiniAppBridge` (`checkOrigin`, `invalidateOrigin`, `store`).
 - `engine.eip1193`, `engine.nip07`, `engine.webln`, `engine.solanaWallet`,
   `engine.bitcoinWallet`, `engine.tronWallet` — the injected provider handlers for each wallet
   standard (`handle`, and `subscribe` where the standard has events).
@@ -1320,11 +1343,11 @@ peer's metadata origin: `isScam` and `INVALID` are `danger` findings (`verify-th
 `verify-mismatch`) that block approval unless acknowledged; `UNKNOWN` is neutral. A peer on the
 phishing deny list is rejected outright.
 
-A proposal that arrives while the vault is locked is held and judged on unlock; an expired one is
-dropped. Session requests requeue on a mid-approval lock, except one-click auth, which is refused.
-Pending requests, sessions and pairings survive restarts via `storage`. Sessions expire with the
-WalletConnect TTL and reconcile against the connection store; revoking the origin or a dApp
-disconnect deletes both.
+A proposal that arrives while the vault is locked is held until connections are ready; an expired
+one is dropped. A lock can requeue an interrupted, unsigned session request, not signed work or
+one-click auth. Pending requests, sessions and pairings survive restarts via `storage`. The
+WalletConnect TTL and the wallet's 90-day idle deadline both apply. Local revocation does not wait
+for the peer; reconciliation disconnects it.
 
 ### One-click auth
 

@@ -43,7 +43,9 @@ export type BrowserBridgeOptions = {
   readonly solana: Pick<SolanaHandler, "handle" | "subscribe">;
   readonly bitcoin: Pick<BitcoinHandler, "handle" | "subscribe">;
   readonly tron: Pick<TronHandler, "handle" | "subscribe">;
-  readonly connections: Pick<ConnectionController, "checkOrigin" | "invalidateOrigin">;
+  readonly connections: Pick<ConnectionController, "checkOrigin" | "invalidateOrigin"> & {
+    readonly store: Pick<ConnectionController["store"], "getState" | "subscribe">;
+  };
   /** The host's `webview.injectJavaScript`. */
   readonly inject: (script: string) => void;
   readonly now: () => number;
@@ -133,7 +135,7 @@ function createCore(config: CoreConfig): Core {
 
   /** Events go to the current document; its id lets a stale page's listener ignore them. */
   const emit = (payload: { readonly event: BridgeEventName; readonly data: unknown }): void => {
-    if (config.disposed()) {
+    if (config.disposed() || !connections.store.getState().ready) {
       return;
     }
     config.deliver(
@@ -147,6 +149,11 @@ function createCore(config: CoreConfig): Core {
   };
 
   const unsubs = [
+    connections.store.subscribe((state) => {
+      if (!state.ready) {
+        forgetDocument();
+      }
+    }),
     eip1193.subscribe((event) => {
       if (event.origin !== config.activeKey()) {
         return;
@@ -180,7 +187,7 @@ function createCore(config: CoreConfig): Core {
   ];
 
   const message = (sender: string, data: string): void => {
-    if (config.disposed()) {
+    if (config.disposed() || !connections.store.getState().ready) {
       return;
     }
     const accepted = config.accept(sender);
