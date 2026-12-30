@@ -34,6 +34,8 @@ import type {
   UserRoleResponse,
 } from "@nktkas/hyperliquid/api/info";
 
+import { isCloid } from "./actions.ts";
+
 /** Every account read addresses the master account — agents query it lowercased. */
 const master = (user: string): `0x${string}` => `0x${user.toLowerCase().replace(/^0x/, "")}`;
 
@@ -87,6 +89,22 @@ export type {
   UserRoleResponse,
 } from "@nktkas/hyperliquid/api/info";
 
+/**
+ * The SDK tries integer conversion first, turning a zero-padded 128-bit cloid into an unrelated
+ * oid.
+ */
+export async function readOrderStatus(
+  config: InfoConfig,
+  { user, oid }: OrderStatusParameters,
+  signal?: AbortSignal,
+): Promise<OrderStatusResponse> {
+  const address = master(user);
+  if (typeof oid === "string" && isCloid(oid.toLowerCase()) && /^0x[0-9a-f]{40}$/u.test(address)) {
+    return config.transport.request("info", { type: "orderStatus", user: address, oid }, signal);
+  }
+  return orderStatus(config, { user: address, oid }, signal);
+}
+
 export function createHyperliquidAccount(config: InfoConfig): HyperliquidAccount {
   return {
     state: async (params) => clearinghouseState(config, { ...params, user: master(params.user) }),
@@ -99,7 +117,7 @@ export function createHyperliquidAccount(config: InfoConfig): HyperliquidAccount
     portfolio: async (user) => portfolio(config, { user: master(user) }),
     rateLimit: async (user) => userRateLimit(config, { user: master(user) }),
     fees: async (user) => userFees(config, { user: master(user) }),
-    orderStatus: async (params) => orderStatus(config, { ...params, user: master(params.user) }),
+    orderStatus: async (params) => readOrderStatus(config, params),
     extraAgents: async (user) => extraAgents(config, { user: master(user) }),
     maxBuilderFee: async (user, builder) =>
       maxBuilderFee(config, { user: master(user), builder: master(builder) }),

@@ -117,6 +117,7 @@ const legSchema = z.discriminatedUnion("kind", [
     ...terms,
     kind: z.literal(HyperliquidRecoveryKind.Modify),
     originalOid: integer,
+    originalTime: z.optional(integer),
   }),
   z.strictObject({
     ...common,
@@ -277,6 +278,7 @@ export async function prepare(
     readonly submitted: number;
     readonly nonce: number;
     readonly deadline: number;
+    readonly originalTimes: ReadonlyArray<number | undefined> | undefined;
   },
 ): Promise<{ readonly added: ReadonlyArray<Leg>; readonly commit: () => Promise<void> }> {
   const { nonce, submitted, deadline } = options;
@@ -301,7 +303,11 @@ export async function prepare(
       execution: "limit" in wire.t ? wire.t.limit : wire.t.trigger,
       ...(oid === undefined
         ? { kind: HyperliquidRecoveryKind.Place }
-        : { kind: HyperliquidRecoveryKind.Modify, originalOid: oid }),
+        : {
+            kind: HyperliquidRecoveryKind.Modify,
+            originalOid: oid,
+            originalTime: options.originalTimes?.[leg],
+          }),
     });
   let added: Leg[];
   switch (action.type) {

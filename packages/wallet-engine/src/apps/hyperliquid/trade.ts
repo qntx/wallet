@@ -140,9 +140,10 @@ export function createHyperliquidTrade(options: {
     place: async (group, params) => place(exchange.begin(group), params),
     modify: async (group, params) => {
       const scope = exchange.begin(group);
+      const resolved = await resolvedModify(scope, params);
       return exchange.action(
-        scope,
-        await options.actions.modify(await resolvedModify(scope, params)),
+        { ...scope, originalTimes: [resolved.timestamp] },
+        await options.actions.modify(resolved),
       );
     },
     batchModify: async (group, modifies) => {
@@ -153,7 +154,10 @@ export function createHyperliquidTrade(options: {
       const resolved = await Promise.all(
         modifies.map(async (params) => resolvedModify(scope, params)),
       );
-      return exchange.order(scope, await options.actions.batchModify(resolved));
+      return exchange.order(
+        { ...scope, originalTimes: resolved.map((item) => item.timestamp) },
+        await options.actions.batchModify(resolved),
+      );
     },
     cancel: async (group, cancels) =>
       exchange.cancel(exchange.begin(group), await options.actions.cancel(cancels)),

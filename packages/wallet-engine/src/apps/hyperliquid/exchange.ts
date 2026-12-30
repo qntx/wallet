@@ -37,7 +37,10 @@ export type {
   HyperliquidRejectReason,
 } from "./responses.ts";
 
-type Submission = Scope & { readonly agent: HyperliquidAgent };
+type Submission = Scope & {
+  readonly agent: HyperliquidAgent;
+  readonly originalTimes?: ReadonlyArray<number | undefined>;
+};
 type Dispatch<T> = (scope: Submission, action: HyperliquidL1Action) => Promise<T>;
 export type HyperliquidExchange = Pick<Recovery, "sighted" | "corrections" | "reset" | "close"> & {
   readonly begin: (group: HyperliquidGroup) => Submission;
@@ -166,6 +169,7 @@ export function createHyperliquidExchange(options: {
         nonce,
         submitted,
         deadline: expiresAfter,
+        originalTimes: scope.originalTimes,
       }));
     check(scope);
     const signature = await sign(agent, action, nonce, expiresAfter);

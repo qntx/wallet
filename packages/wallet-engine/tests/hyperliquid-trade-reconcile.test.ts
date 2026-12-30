@@ -774,7 +774,7 @@ describe("hyperliquid trade — unknown POST outcomes", () => {
 
     await enable(second.provider, second.wallet, second.walletId);
     const old = "0x11111111111111111111111111111111";
-    statuses.set(old, orderFound("open", { oid: 10, cloid: old }));
+    statuses.set(old, orderFound("open", { oid: 10, cloid: old, timestamp: timers.time - 1000 }));
     const modifying = second.provider.trade.modify(group, { ...ORDER, oid: old, size: "0.1" });
     await second.accepted;
     expect(posted.filter((p) => p.endpoint === "exchange")[1]?.body["action"]).toMatchObject({
@@ -801,6 +801,11 @@ describe("hyperliquid trade — unknown POST outcomes", () => {
       sz: "0",
       timestamp: timers.time,
     };
+    // Reverting a recent price/size change can match an older revision inside the skew window.
+    const earlier = { ...revision, oid: 9, timestamp: timers.time - 2000, sz: "0.1" };
+    history.push({ order: earlier, status: "canceled" });
+    statuses.set(9, orderFound("canceled", earlier));
+    await expect(third.provider.trade.recover(group)).resolves.toStrictEqual(prior);
     history.push({ order: revision, status: "filled" });
     statuses.set(11, orderFound("filled", revision));
     fills.push({ coin: "BTC", side: "B", oid: 10, tid: 1, sz: "0.1" });
@@ -810,6 +815,9 @@ describe("hyperliquid trade — unknown POST outcomes", () => {
     history.push({ order: { ...revision, oid: 12 }, status: "filled" });
     await expect(third.provider.trade.recover(group)).resolves.toStrictEqual(prior);
     history.pop();
+    venue["frontendOpenOrders"] = [{ ...revision, limitPx: "57000" }];
+    await expect(third.provider.trade.recover(group)).resolves.toStrictEqual(prior);
+    venue["frontendOpenOrders"] = [];
     await expect(third.provider.trade.recover(group)).resolves.toMatchObject([
       {
         id: prior[0]?.id,
@@ -885,6 +893,31 @@ describe("hyperliquid trade — unknown POST outcomes", () => {
     await expect(provider.trade.recover(group)).resolves.toMatchObject([
       { cloid: CLOID, outcome: { kind: "unknown" } },
     ]);
+    provider.close();
+  });
+
+  it("keeps leading zeros in placement cloids on recovery", async () => {
+    const posted: Posted[] = [];
+    const timers = manualTimer();
+    const statuses = new Map<unknown, unknown>();
+    const post = interrupted();
+    const { provider, wallet, walletId } = await rig(
+      posted,
+      timers,
+      { info: venueReads(statuses), exchange: post.exchange },
+      { random: (length) => new Uint8Array(length) },
+    );
+    const { group } = await enable(provider, wallet, walletId);
+    const placing = provider.trade.place(group, ORDER);
+    await post.accepted;
+    provider.reset();
+    await placing;
+    const cloid = `0x${"0".repeat(32)}`;
+    statuses.set(cloid, orderFound("filled", { cloid, sz: "0" }));
+    await expect(provider.trade.recover(group)).resolves.toMatchObject([
+      { cloid, outcome: { kind: "filled", totalSz: "0.05" } },
+    ]);
+    expect(exchangeCount(posted)).toBe(1);
     provider.close();
   });
 
@@ -1767,36 +1800,38 @@ describe("hyperliquid trade — wire actions", () => {
     });
   });
 
-  it("modify by cloid binds the current numeric oid, not its canceled predecessor", async () => {
-    const posted: Posted[] = [];
-    const timers = manualTimer();
-    const cloid = "0x11111111111111111111111111111111";
-    const current = { oid: 9, coin: "ETH", cloid };
-    const { provider, wallet, walletId } = await rig(posted, timers, {
-      info: venueReads(
-        new Map<unknown, unknown>([
-          [cloid, orderFound("canceled", { ...current, oid: 8 })],
-          [9, orderFound("open", current)],
-        ]),
-        { frontendOpenOrders: [current] },
-      ),
-    });
-    const { group } = await enable(provider, wallet, walletId);
+  it.each(["0x11111111111111111111111111111111", "0x00000000000000000000000000000001"])(
+    "modify by cloid %s binds the current numeric oid, not its canceled predecessor",
+    async (cloid) => {
+      const posted: Posted[] = [];
+      const timers = manualTimer();
+      const current = { oid: 9, coin: "ETH", cloid };
+      const { provider, wallet, walletId } = await rig(posted, timers, {
+        info: venueReads(
+          new Map<unknown, unknown>([
+            [cloid, orderFound("canceled", { ...current, oid: 8 })],
+            [9, orderFound("open", current)],
+          ]),
+          { frontendOpenOrders: [current] },
+        ),
+      });
+      const { group } = await enable(provider, wallet, walletId);
 
-    await provider.trade.modify(group, {
-      oid: cloid,
-      coin: "ETH",
-      side: "buy",
-      size: "0.25",
-      order: { kind: "limit", price: "1600" },
-    });
+      await provider.trade.modify(group, {
+        oid: cloid,
+        coin: "ETH",
+        side: "buy",
+        size: "0.25",
+        order: { kind: "limit", price: "1600" },
+      });
 
-    expect(posted.filter(isOrderStatusPost)).toHaveLength(2);
-    expect(actionOf(posted)).toMatchObject({
-      oid: 9,
-      order: { c: cloid },
-    });
-  });
+      expect(posted.filter(isOrderStatusPost)).toHaveLength(2);
+      expect(actionOf(posted)).toMatchObject({
+        oid: 9,
+        order: { c: cloid },
+      });
+    },
+  );
 
   it.each([
     [

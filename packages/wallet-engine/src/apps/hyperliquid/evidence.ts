@@ -1,13 +1,9 @@
 import type { IRequestTransport } from "@nktkas/hyperliquid";
-import {
-  frontendOpenOrders,
-  historicalOrders,
-  orderStatus,
-  userFills,
-} from "@nktkas/hyperliquid/api/info";
+import { frontendOpenOrders, historicalOrders, userFills } from "@nktkas/hyperliquid/api/info";
 import * as z from "zod/mini";
 
 import { formatDecimal, parseDecimal } from "../spi.ts";
+import { readOrderStatus } from "./account.ts";
 import type { HyperliquidAccount } from "./account.ts";
 import { isCloid } from "./actions.ts";
 import { MAX_SKEW_MS } from "./clock.ts";
@@ -24,6 +20,7 @@ const reference = z.object({
   oid: integer,
   coin: z.string(),
   cloid: z.nullish(z.string()),
+  timestamp: z.optional(integer),
 });
 const references = z.array(reference).check(z.maxLength(2000));
 const orderSchema = z.extend(reference, {
@@ -36,7 +33,6 @@ const orderSchema = z.extend(reference, {
   triggerPx: z.optional(decimal),
   orderType: z.optional(z.string()),
   tif: z.nullish(z.string()),
-  timestamp: z.optional(integer),
 });
 type Order = z.infer<typeof orderSchema>;
 const statusOf = <T extends z.ZodMiniType>(order: T) =>
@@ -56,7 +52,7 @@ export async function original(
   scope: Scope,
   coin: string,
   oid: number | string,
-): Promise<{ oid: number; cloid: string }> {
+): Promise<{ oid: number; cloid: string; timestamp: number | undefined }> {
   if (typeof oid === "string" ? !isCloid(oid) : !integer.safeParse(oid).success) {
     throw new HyperliquidError(
       "invalid-input",
@@ -86,7 +82,7 @@ export async function original(
     ) {
       throw new HyperliquidError("invalid-input", "unbound order identity");
     }
-    return { oid: order.oid, cloid, status };
+    return { oid: order.oid, cloid, status, timestamp: order.timestamp };
   };
   let found = await lookup(oid);
   if (found.status === "canceled") {
@@ -101,7 +97,7 @@ export async function original(
     }
     found = await lookup(current.oid);
   }
-  return { oid: found.oid, cloid: found.cloid };
+  return { oid: found.oid, cloid: found.cloid, timestamp: found.timestamp };
 }
 const list = z.array(orderSchema).check(z.maxLength(2000));
 const history = z.array(z.object({ ...identity, order: orderSchema })).check(z.maxLength(2000));
@@ -135,6 +131,7 @@ const matches = (order: Order, leg: OrderLeg, master: string): boolean => {
     leg.kind === HyperliquidRecoveryKind.Modify &&
     (order.oid === leg.originalOid ||
       order.timestamp === undefined ||
+      (leg.originalTime !== undefined && order.timestamp <= leg.originalTime) ||
       order.timestamp < leg.submitted - MAX_SKEW_MS ||
       order.timestamp > leg.deadline + MAX_SKEW_MS)
   ) {
@@ -163,16 +160,18 @@ async function replacement(
   const open = list.parse(await frontendOpenOrders({ transport }, { user }, signal));
   checkSession(signal);
   const past = history.parse(await historicalOrders({ transport }, { user }, signal));
-  const candidates = new Set<number>();
-  for (const order of [
-    ...open,
-    ...past.filter((item) => owned(item, user)).map((item) => item.order),
-  ]) {
-    if (matches(order, leg, user)) {
-      candidates.add(order.oid);
+  const orders = [...open, ...past.map((item) => item.order)];
+  const candidate = orders.find((order) => matches(order, leg, user));
+  if (!candidate || past.some((item) => item.order.oid === candidate.oid && !owned(item, user))) {
+    return undefined;
+  }
+  // The same oid cannot name two revisions, even if one view would match in isolation.
+  for (const order of orders) {
+    if ((order.oid === candidate.oid) !== matches(order, leg, user)) {
+      return undefined;
     }
   }
-  return candidates.size === 1 ? [...candidates][0] : undefined;
+  return candidate.oid;
 }
 
 /** Exact subtraction at the venue's decimal scale, also used to sum unique trades. */
@@ -233,7 +232,7 @@ export async function probe(transport: IRequestTransport, scope: Scope, leg: Leg
     if (oid === undefined || signal.aborted) {
       return leg;
     }
-    const data = await orderStatus({ transport }, { user, oid }, signal);
+    const data = await readOrderStatus({ transport }, { user, oid }, signal);
     if (leg.kind === HyperliquidRecoveryKind.Cancel) {
       const result = referenceStatus.parse(data);
       const { order, status } = result.order;
