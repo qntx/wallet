@@ -83,6 +83,7 @@ export { AccountView }
 // @public (undocumented)
 type AcrossBridgeQuote = {
     readonly provider: "across";
+    readonly approval: EvmApproval;
     readonly inputToken: string;
     readonly outputToken: string;
     readonly inputAmount: bigint;
@@ -279,6 +280,15 @@ type AppRequests = {
     readonly reject: RequestController["reject"];
 };
 
+// @public
+const ApprovalExecution: {
+    readonly Separate: "separate";
+    readonly Combined: "combined";
+};
+
+// @public
+type ApprovalExecution = (typeof ApprovalExecution)[keyof typeof ApprovalExecution];
+
 // @public (undocumented)
 type ApproveOptions = {
     readonly verify?: SendParams["verify"];
@@ -442,6 +452,9 @@ type BitcoinSignResult = {
         readonly error: string;
     };
 };
+
+// @public (undocumented)
+type BridgeTerms = Omit<AcrossBridgeQuote, "approval">;
 
 // @public
 type BroadcastChannel_2 = "private" | "public";
@@ -717,6 +730,33 @@ type Esplora = {
     readonly post: (path: string, body: string) => Promise<unknown>;
 };
 
+// @public
+type EvmApproval = {
+    readonly network: string;
+} & ({
+    readonly kind: typeof EvmApprovalKind.Native;
+} | ({
+    readonly token: string;
+    readonly spender: string;
+    readonly required: bigint;
+} & ({
+    readonly kind: typeof EvmApprovalKind.Sufficient;
+} | {
+    readonly kind: typeof EvmApprovalKind.Exact | typeof EvmApprovalKind.ResetThenExact;
+    readonly execution: ApprovalExecution;
+})));
+
+// @public
+const EvmApprovalKind: {
+    readonly Native: "native";
+    readonly Sufficient: "sufficient";
+    readonly Exact: "exact";
+    readonly ResetThenExact: "reset-then-exact";
+};
+
+// @public
+type EvmApprovalKind = (typeof EvmApprovalKind)[keyof typeof EvmApprovalKind];
+
 // @public (undocumented)
 type EvmCustomFee = {
     readonly maxFeePerGas: bigint;
@@ -727,6 +767,9 @@ type EvmCustomFee = {
 
 // @public (undocumented)
 type EvmFee = FeeTier | EvmCustomFee;
+
+// @public (undocumented)
+type EvmQuoteTerms = SwapTerms | BridgeTerms;
 
 // @public
 type EvmRevokeTarget = {
@@ -1100,6 +1143,10 @@ type MiniAppOrigin = {
 class NetworkController extends Controller<NetworkControllerState> {
     constructor(options: Options$1);
     addRpc(network: string, url: string): Promise<void>;
+    approvalClients(network: string): {
+        primary: PublicClient;
+        independent: Independent<PublicClient>;
+    };
     // (undocumented)
     client(network: string): PublicClient;
     // (undocumented)
@@ -2255,6 +2302,9 @@ type SparkUnilateralExitInput = {
     readonly fee?: "slow" | "normal" | "fast";
 };
 
+// @public (undocumented)
+type SwapTerms = Omit<ZeroExSwapQuote, "approval">;
+
 // @public
 type TokenWatchDisplay = {
     readonly kind: "token.watch";
@@ -2351,6 +2401,7 @@ class TransactionController extends Controller<TransactionControllerState> {
     }, network: string): ReadonlyArray<string>;
     // (undocumented)
     init(): Promise<void>;
+    invalidateQuotes(): void;
     // (undocumented)
     lock(): void;
     nextReceiveAddress(walletId: string, groupIndex: number, network: string): Promise<{
@@ -2404,6 +2455,12 @@ class TransactionController extends Controller<TransactionControllerState> {
     prepareTronStake(input: Extract<ChainRequestInput, {
         method: "tron-stake";
     }>, _requestId: string): Promise<PreparedRequest>;
+    quoteEvm<T extends EvmQuoteTerms>(input: {
+        readonly network: string;
+        readonly account: AccountRef;
+    }, terms: Promise<T | undefined>): Promise<(T & {
+        readonly approval: EvmApproval;
+    }) | undefined>;
     quoteMaxSend(params: Omit<PrepareParams, "amount">): Promise<SendQuote>;
     recordBatch(record: BatchRecord): Promise<void>;
     setUtxosFrozen(account: {
@@ -2914,6 +2971,7 @@ type ZeroExFeeConfig = {
 // @public (undocumented)
 type ZeroExSwapQuote = {
     readonly provider: "0x";
+    readonly approval: EvmApproval;
     readonly network: string;
     readonly taker: string;
     readonly sell: string;

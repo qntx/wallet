@@ -1,12 +1,38 @@
 import { parseAbi } from "viem";
 
 import { ChainError } from "@qntx/wallet-chains";
-import type { DisplayIntent } from "@qntx/wallet-chains";
-import { EVM_NATIVE_ASSET } from "@qntx/wallet-chains/evm";
+import type { ChainErrorCode, DisplayIntent, SignRequest } from "@qntx/wallet-chains";
+import { EVM_NATIVE_ASSET, MAX_UINT256, networkChainId } from "@qntx/wallet-chains/evm";
 
 import type { SimulationOutcome } from "../requests/simulation.ts";
 
 export { ALLOWANCE_HOLDER, MAX_UINT256 } from "@qntx/wallet-chains/evm";
+
+export type SwapErrorReason =
+  | "unverified-spender"
+  | "approval-read-failed"
+  | "price-unavailable"
+  | "invalid-quote";
+
+/**
+ * Typed swap/bridge quote error; extends `ChainError` so callers catching `ChainError` keep
+ * working.
+ */
+export class SwapError extends ChainError {
+  readonly reason: SwapErrorReason;
+
+  constructor(code: ChainErrorCode, reason: SwapErrorReason, message: string) {
+    super(code, message);
+    this.name = "SwapError";
+    this.reason = reason;
+  }
+}
+
+export const assertEvmInput = (amount: bigint): void => {
+  if (typeof amount !== "bigint" || amount <= 0n || amount > MAX_UINT256) {
+    throw new SwapError("invalid-request", "invalid-quote", "the input must be a positive uint256");
+  }
+};
 
 /** The AllowanceHolder runtime-code keccak, identical on every chain it deploys to. */
 export const ALLOWANCE_HOLDER_CODE_HASH =
@@ -31,8 +57,37 @@ export const QUOTE_MAX_AGE_MS = 60_000;
  */
 export type SwapQuote = ZeroExSwapQuote | JupiterSwapQuote;
 
+/** The ERC-20 steps before the quoted call, in execution order. */
+export const EvmApprovalKind = {
+  Native: "native",
+  Sufficient: "sufficient",
+  Exact: "exact",
+  ResetThenExact: "reset-then-exact",
+} as const;
+/** Discriminant of a verified EVM approval decision. */
+export type EvmApprovalKind = (typeof EvmApprovalKind)[keyof typeof EvmApprovalKind];
+
+/** Separate: confirm one approval and re-quote. Combined: the account is already delegated. */
+export const ApprovalExecution = { Separate: "separate", Combined: "combined" } as const;
+/** How the required approvals reach review. */
+export type ApprovalExecution = (typeof ApprovalExecution)[keyof typeof ApprovalExecution];
+
+/** Display only. `required` is the full input, never the shortfall. Reset means approve zero first. */
+export type EvmApproval = { readonly network: string } & (
+  | { readonly kind: typeof EvmApprovalKind.Native }
+  | ({ readonly token: string; readonly spender: string; readonly required: bigint } & (
+      | { readonly kind: typeof EvmApprovalKind.Sufficient }
+      | {
+          readonly kind: typeof EvmApprovalKind.Exact | typeof EvmApprovalKind.ResetThenExact;
+          readonly execution: ApprovalExecution;
+        }
+    ))
+);
+
 export type ZeroExSwapQuote = {
   readonly provider: "0x";
+  /** Verified against AllowanceHolder; recomputed before preparing the swap. */
+  readonly approval: EvmApproval;
   readonly network: string;
   readonly taker: string;
   readonly sell: string;
@@ -116,18 +171,41 @@ export type JupiterSwapQuote = {
   readonly fetchedAt: number;
 };
 
+/** A synthetic request for independent calldata decoding, without acquiring a nonce. */
+export const quoteCallRequest = (
+  network: string,
+  account: Extract<SignRequest, { kind: "evm.transaction" }>["account"],
+  tx: Pick<ZeroExSwapQuote["transaction"], "to" | "value" | "data">,
+): SignRequest => ({
+  kind: "evm.transaction",
+  network,
+  account,
+  tx: {
+    type: "eip1559",
+    chainId: networkChainId(network),
+    to: tx.to,
+    value: `0x${tx.value.toString(16)}`,
+    nonce: 0,
+    gas: "0x0",
+    data: tx.data,
+    accessList: [],
+    maxFeePerGas: "0x0",
+    maxPriorityFeePerGas: "0x0",
+  },
+});
+
 const sameAsset = (a: string, b: string): boolean => a === b || a.toLowerCase() === b.toLowerCase();
 
 /**
  * Verifies a decoded `exec` intent against the quote it claims to settle: `summary` is `swap`, the
  * sell outflow matches `sell`/`sellAmount`, exactly one `minimumReceived` pays `account` the
- * `buy`/`minBuyAmount` within `(0, buyAmount]`. Every violation throws — the quote is untrusted.
+ * `buy`/`minBuyAmount` within `(0, buyAmount]`. Returns the Settler to check against the registry.
  */
 export const assertSwapIntent = (
-  quote: SwapQuote,
+  quote: Omit<ZeroExSwapQuote, "approval">,
   intent: DisplayIntent,
   account: string,
-): void => {
+): string => {
   if (intent.summary !== "swap") {
     throw new ChainError("invalid-request", "the quoted transaction is not a 0x swap");
   }
@@ -166,6 +244,7 @@ export const assertSwapIntent = (
   if (quote.minBuyAmount <= 0n || quote.minBuyAmount > quote.buyAmount) {
     throw new ChainError("invalid-request", "the quoted minimum is not within the quote's range");
   }
+  return outflow.to;
 };
 
 /**

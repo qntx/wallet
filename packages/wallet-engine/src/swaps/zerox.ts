@@ -1,6 +1,6 @@
 import { ChainError } from "@qntx/wallet-chains";
-import type { SettlerFee, SignRequest } from "@qntx/wallet-chains";
-import { EVM_NATIVE_ASSET, networkChainId } from "@qntx/wallet-chains/evm";
+import type { SettlerFee } from "@qntx/wallet-chains";
+import { EVM_NATIVE_ASSET } from "@qntx/wallet-chains/evm";
 
 import type { ZeroExSwapQuote } from "./index.ts";
 
@@ -21,32 +21,6 @@ const sameAsset = (a: string, b: string): boolean =>
   a === b || (a !== EVM_NATIVE_ASSET && b !== EVM_NATIVE_ASSET && sameAddress(a, b));
 
 /**
- * The synthetic signing request the quote's `transaction` decodes under — the same shape
- * `evm-swap`'s prepare builds, so quote-time and prepare-time decode the same bytes the same way.
- */
-export const zeroExSwapRequest = (
-  network: string,
-  account: Extract<SignRequest, { kind: "evm.transaction" }>["account"],
-  tx: ZeroExSwapQuote["transaction"],
-): SignRequest => ({
-  kind: "evm.transaction",
-  network,
-  account,
-  tx: {
-    type: "eip1559",
-    chainId: networkChainId(network),
-    to: tx.to,
-    value: `0x${tx.value.toString(16)}`,
-    nonce: 0,
-    gas: "0x0",
-    data: tx.data,
-    accessList: [],
-    maxFeePerGas: "0x0",
-    maxPriorityFeePerGas: "0x0",
-  },
-});
-
-/**
  * Binds a quote's integrator fee to the decoded Settler payouts and the host configuration: at most
  * one integrator fee (payouts to the pinned 0x collector are 0x's own fee, display-only); no quoted
  * fee means no decoded one and vice versa; the decoded recipient, ppm (exactly `bps × 100` — 0x
@@ -56,7 +30,7 @@ export const zeroExSwapRequest = (
  * untrusted input.
  */
 export const assertZeroExFee = (
-  quote: ZeroExSwapQuote,
+  quote: Omit<ZeroExSwapQuote, "approval">,
   decoded: ReadonlyArray<SettlerFee>,
   config: ZeroExFeeConfig | undefined,
 ): void => {

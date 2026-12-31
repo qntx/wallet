@@ -580,6 +580,24 @@ export class NetworkController extends Controller<NetworkControllerState> {
       : { kind: "available", source: "host", client: make(hosts, this.options.fetch) };
   }
 
+  /** A decisive read must not silently fail over to its own comparison endpoint. */
+  approvalClients(network: string): {
+    primary: PublicClient;
+    independent: Independent<PublicClient>;
+  } {
+    const info = this.info(network);
+    const [url] = this.readUrls(network);
+    if (url === undefined) {
+      throw new Error(`no rpc endpoint for ${network}`);
+    }
+    return {
+      primary: makeClient(info, [url], this.gatewayFetch, false),
+      independent: this.independent(network, (urls, fetchFn) =>
+        makeClient(info, urls.slice(0, 1), fetchFn, false),
+      ),
+    };
+  }
+
   /** Second-upstream EVM client for cross-checking reads; a host never gets the install id. */
   independentClient(network: string): Independent<PublicClient> {
     return this.independent(network, (urls, fetchFn) =>

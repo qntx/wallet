@@ -17,10 +17,11 @@ import { SOLANA_MAINNET, ZEROX_NATIVE_TOKEN } from "../gateway/contract/quotes.t
 import type { SolanaRpc } from "../networks/controller.ts";
 import type { AccountRef } from "../transactions/route.ts";
 import type { AcrossBridgeQuote, AcrossBridgeStatus } from "./bridge.ts";
-import type { JupiterSwapQuote, SwapQuote, ZeroExSwapQuote } from "./index.ts";
+import type { JupiterSwapQuote, ZeroExSwapQuote } from "./index.ts";
+import { ALLOWANCE_HOLDER, SwapError, assertEvmInput, quoteCallRequest } from "./index.ts";
 import { assertJupiterFee, toAsset } from "./jupiter.ts";
 import type { JupiterFeeConfig } from "./jupiter.ts";
-import { ZEROX_FEE_COLLECTOR, assertZeroExFee, zeroExSwapRequest } from "./zerox.ts";
+import { ZEROX_FEE_COLLECTOR, assertZeroExFee } from "./zerox.ts";
 import type { ZeroExFeeConfig } from "./zerox.ts";
 
 /** `amount` less `bps` basis points, rounded down — the floor a provider's minimum may not go below. */
@@ -64,8 +65,9 @@ export const fetchSwapQuote = async (
     readonly amount: bigint;
     readonly slippageBps: number;
   },
-): Promise<SwapQuote | undefined> => {
+): Promise<Omit<ZeroExSwapQuote, "approval"> | undefined> => {
   const { account, network, sell, buy, amount, slippageBps } = params;
+  assertEvmInput(amount);
   if (deps.gateway === undefined) {
     throw new ChainError("unsupported", "no gateway is configured");
   }
@@ -86,11 +88,11 @@ export const fetchSwapQuote = async (
   }
   const res = await gatewayFetch(deps.fetch, deps.gateway)(url, {});
   if (!res.ok) {
-    throw new Error(`the quote service returned ${res.status}`);
+    throw new ChainError("unsupported", `the quote service returned ${res.status}`);
   }
   const body = parseWith(swapQuote.response, await res.json());
   if (body === undefined) {
-    throw new Error("the quote service returned a malformed response");
+    throw new ChainError("invalid-request", "the quote service returned a malformed response");
   }
   if (!body.liquidity) {
     return undefined;
@@ -108,9 +110,20 @@ export const fetchSwapQuote = async (
     value: BigInt(body.transaction.value),
     gas: body.transaction.gas === null ? undefined : BigInt(body.transaction.gas),
   };
+  if (
+    transaction.to.toLowerCase() !== ALLOWANCE_HOLDER.toLowerCase() ||
+    (body.allowanceTarget !== null &&
+      body.allowanceTarget.toLowerCase() !== ALLOWANCE_HOLDER.toLowerCase())
+  ) {
+    throw new SwapError(
+      "invalid-request",
+      "unverified-spender",
+      "the quoted target is not AllowanceHolder",
+    );
+  }
   /* The quote JSON is untrusted: the fee terms come from the calldata itself, decoded exactly the
      way `evm-swap` re-decodes them at prepare. */
-  const decoded = decodeEvm(zeroExSwapRequest(network, account, transaction), taker);
+  const decoded = decodeEvm(quoteCallRequest(network, account, transaction), taker);
   if (decoded.summary !== "swap") {
     throw new ChainError("invalid-request", "the quote's transaction is not a recognised 0x swap");
   }
@@ -140,7 +153,7 @@ export const fetchSwapQuote = async (
       "the quote's integrator fee token does not match the calldata",
     );
   }
-  const quote: ZeroExSwapQuote = {
+  const quote: Omit<ZeroExSwapQuote, "approval"> = {
     provider: "0x",
     network,
     taker,
@@ -410,9 +423,10 @@ export const fetchBridgeQuote = async (
     /** Highest relay fee accepted, in basis points of the input amount. */
     readonly maxFeeBps: number;
   },
-): Promise<AcrossBridgeQuote | undefined> => {
+): Promise<Omit<AcrossBridgeQuote, "approval"> | undefined> => {
   const { account, network, destinationNetwork, inputToken, outputToken, amount, maxFeeBps } =
     params;
+  assertEvmInput(amount);
   if (!Number.isInteger(maxFeeBps) || maxFeeBps < 0 || maxFeeBps > 10_000) {
     throw new ChainError("invalid-request", "maxFeeBps must be an integer between 0 and 10000");
   }

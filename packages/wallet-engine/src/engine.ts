@@ -11,6 +11,7 @@ import type { Event } from "@qntx/nostr";
 import type { LightningInvoice } from "@qntx/spark";
 import { WalletError } from "@qntx/wallet";
 import type { KeysApi, Wallet, HardwareDevice } from "@qntx/wallet";
+import { ChainError } from "@qntx/wallet-chains";
 import { bitcoinAddressFromXpub, bitcoinPubkeyFromXpub } from "@qntx/wallet-chains/bitcoin";
 import { checksumEvmAddress, isEvmAddress } from "@qntx/wallet-chains/evm";
 import { isSolanaAddress } from "@qntx/wallet-chains/solana";
@@ -385,7 +386,8 @@ export type WalletEngine = {
   readonly delegation: (account: AccountRef, network: string) => Promise<DelegationStatus>;
   /**
    * A gateway Across bridge quote — display-only; `undefined` when the route has no liquidity.
-   * `status` reads the Across deposit-status API; neither affects signing.
+   * `approval` binds the source SpokePool. Confirm one separate approval at a time and re-quote;
+   * combined approvals run inside `evm-bridge`. `status` reads the Across deposit-status API.
    */
   readonly bridges: {
     readonly quote: (params: {
@@ -407,7 +409,8 @@ export type WalletEngine = {
   readonly keys: KeysApi;
   /**
    * A gateway swap quote (0x on EVM, Jupiter on Solana) bound to the request's tokens, amount and
-   * slippage; `undefined` when the quote has no liquidity.
+   * slippage; `undefined` when the quote has no liquidity. A 0x quote includes the verified
+   * AllowanceHolder `approval`. `evm-swap` rechecks the steps and refuses a changed plan.
    */
   readonly swaps: {
     readonly quote: (params: {
@@ -936,6 +939,12 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
     }
     return key.address;
   };
+  const evmQuoteGateway = (...route: string[]) => {
+    if (route.some((network) => networks.getState().disabled.includes(network))) {
+      throw new ChainError("unsupported", "the quote route is disabled");
+    }
+    return route.every((network) => networks.withinGatewayBound(network)) ? gateway : undefined;
+  };
   const evmAddressOf = async (account: AccountRef, network: string): Promise<string> => {
     if (account.kind === "imported") {
       return importedAddressOf(account, "evm");
@@ -1061,6 +1070,7 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
     selectedGroup: () => accounts.getState().selected ?? undefined,
     onSelectedGroup: accounts.onSelectedGroup,
     invalidateAll: () => {
+      transactions.invalidateQuotes();
       requests.invalidateAll();
     },
     evmAddress: async (group, network) => {
@@ -1305,6 +1315,7 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
       accounts.reconcile();
       metaSync.reconcile();
     } else {
+      transactions.invalidateQuotes();
       backup.lock();
     }
   };
@@ -1328,6 +1339,7 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
   const destroy = (): Promise<void> => {
     destroyPromise ??= (async () => {
       destroyed = true;
+      transactions.invalidateQuotes();
       detachWallet();
       backup.lock();
       const previous = chain;
@@ -1490,18 +1502,17 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
       transactions.delegationState(account, network),
     bridges: {
       quote: async (params) =>
-        fetchBridgeQuote(
-          {
-            fetch: options.fetch,
-            gateway:
-              networks.withinGatewayBound(params.network) &&
-              networks.withinGatewayBound(params.destinationNetwork)
-                ? gateway
-                : undefined,
-            address: evmAddressOf,
-            now: options.now,
-          },
+        transactions.quoteEvm(
           params,
+          fetchBridgeQuote(
+            {
+              fetch: options.fetch,
+              gateway: evmQuoteGateway(params.network, params.destinationNetwork),
+              address: evmAddressOf,
+              now: options.now,
+            },
+            params,
+          ),
         ),
       status: async (params) => fetchBridgeStatus({ fetch: options.fetch }, params),
     },
@@ -1525,15 +1536,18 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
               },
               params,
             )
-          : fetchSwapQuote(
-              {
-                fetch: options.fetch,
-                gateway: networks.withinGatewayBound(params.network) ? gateway : undefined,
-                address: evmAddressOf,
-                now: options.now,
-                zeroxFee,
-              },
+          : transactions.quoteEvm(
               params,
+              fetchSwapQuote(
+                {
+                  fetch: options.fetch,
+                  gateway: evmQuoteGateway(params.network),
+                  address: evmAddressOf,
+                  now: options.now,
+                  zeroxFee,
+                },
+                params,
+              ),
             ),
     },
     staking: {

@@ -15,6 +15,7 @@ import { CardStep } from '@qntx/wallet/card';
 import { ChainAccount } from '@qntx/wallet/protocol';
 import { ChainAccountsParams } from '@qntx/wallet/protocol';
 import { ChainError } from '@qntx/wallet-chains';
+import { ChainErrorCode } from '@qntx/wallet-chains';
 import { chains } from '@qntx/wallet/chains';
 import { ChainsApi } from '@qntx/wallet/chains';
 import { ChainTemplate } from '@qntx/wallet/protocol';
@@ -191,6 +192,7 @@ export class AcknowledgementRequiredError extends Error {
 // @public (undocumented)
 export type AcrossBridgeQuote = {
     readonly provider: "across";
+    readonly approval: EvmApproval;
     readonly inputToken: string;
     readonly outputToken: string;
     readonly inputAmount: bigint;
@@ -310,6 +312,15 @@ export type AppOrigin = {
     readonly kind: "app";
     readonly id: string;
 };
+
+// @public
+export const ApprovalExecution: {
+    readonly Separate: "separate";
+    readonly Combined: "combined";
+};
+
+// @public
+export type ApprovalExecution = (typeof ApprovalExecution)[keyof typeof ApprovalExecution];
 
 // @public
 export type ApprovalKind = "erc20" | "permit2" | "operator" | "nft" | "delegation" | "spl-delegate" | "spl-close-authority" | "spl-mint-authority" | "stake-authority" | "trc20" | "tron-permission";
@@ -778,6 +789,9 @@ export class BitcoinWalletHandler implements BitcoinHandler {
 export class BlindSigningDisabledError extends Error {
     constructor();
 }
+
+// @public (undocumented)
+type BridgeTerms = Omit<AcrossBridgeQuote, "approval">;
 
 // @public
 type BroadcastChannel_2 = "private" | "public";
@@ -1351,6 +1365,33 @@ export type EventBus<E> = {
     on: <K extends keyof E>(type: K, listener: (payload: E[K]) => void) => () => void;
 };
 
+// @public
+export type EvmApproval = {
+    readonly network: string;
+} & ({
+    readonly kind: typeof EvmApprovalKind.Native;
+} | ({
+    readonly token: string;
+    readonly spender: string;
+    readonly required: bigint;
+} & ({
+    readonly kind: typeof EvmApprovalKind.Sufficient;
+} | {
+    readonly kind: typeof EvmApprovalKind.Exact | typeof EvmApprovalKind.ResetThenExact;
+    readonly execution: ApprovalExecution;
+})));
+
+// @public
+export const EvmApprovalKind: {
+    readonly Native: "native";
+    readonly Sufficient: "sufficient";
+    readonly Exact: "exact";
+    readonly ResetThenExact: "reset-then-exact";
+};
+
+// @public
+export type EvmApprovalKind = (typeof EvmApprovalKind)[keyof typeof EvmApprovalKind];
+
 // @public (undocumented)
 export type EvmCustomFee = {
     readonly maxFeePerGas: bigint;
@@ -1364,6 +1405,9 @@ export type EvmFee = FeeTier | EvmCustomFee;
 
 // @public (undocumented)
 export type EvmFeeTier = "slow" | "normal" | "fast";
+
+// @public (undocumented)
+type EvmQuoteTerms = SwapTerms | BridgeTerms;
 
 // @public
 export type EvmRevokeTarget = {
@@ -1831,6 +1875,10 @@ export type NameResolution = {
 export class NetworkController extends Controller<NetworkControllerState> {
     constructor(options: Options$1);
     addRpc(network: string, url: string): Promise<void>;
+    approvalClients(network: string): {
+        primary: PublicClient;
+        independent: Independent<PublicClient>;
+    };
     // (undocumented)
     client(network: string): PublicClient;
     // (undocumented)
@@ -3881,7 +3929,20 @@ export type StakeValidator = {
 };
 
 // @public
+export class SwapError extends ChainError {
+    constructor(code: ChainErrorCode, reason: SwapErrorReason, message: string);
+    // (undocumented)
+    readonly reason: SwapErrorReason;
+}
+
+// @public (undocumented)
+export type SwapErrorReason = "unverified-spender" | "approval-read-failed" | "price-unavailable" | "invalid-quote";
+
+// @public
 export type SwapQuote = ZeroExSwapQuote | JupiterSwapQuote;
+
+// @public (undocumented)
+type SwapTerms = Omit<ZeroExSwapQuote, "approval">;
 
 // @public
 export function timeoutSignal(ms: number, setTimer: SetTimer): {
@@ -4004,6 +4065,7 @@ export class TransactionController extends Controller<TransactionControllerState
     }, network: string): ReadonlyArray<string>;
     // (undocumented)
     init(): Promise<void>;
+    invalidateQuotes(): void;
     // (undocumented)
     lock(): void;
     nextReceiveAddress(walletId: string, groupIndex: number, network: string): Promise<{
@@ -4057,6 +4119,12 @@ export class TransactionController extends Controller<TransactionControllerState
     prepareTronStake(input: Extract<ChainRequestInput, {
         method: "tron-stake";
     }>, _requestId: string): Promise<PreparedRequest>;
+    quoteEvm<T extends EvmQuoteTerms>(input: {
+        readonly network: string;
+        readonly account: AccountRef;
+    }, terms: Promise<T | undefined>): Promise<(T & {
+        readonly approval: EvmApproval;
+    }) | undefined>;
     quoteMaxSend(params: Omit<PrepareParams, "amount">): Promise<SendQuote>;
     recordBatch(record: BatchRecord): Promise<void>;
     setUtxosFrozen(account: {
@@ -4899,6 +4967,7 @@ export type ZeroExFeeConfig = {
 // @public (undocumented)
 export type ZeroExSwapQuote = {
     readonly provider: "0x";
+    readonly approval: EvmApproval;
     readonly network: string;
     readonly taker: string;
     readonly sell: string;
