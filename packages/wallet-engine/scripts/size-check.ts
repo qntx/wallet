@@ -143,14 +143,15 @@ const ENTRIES: ReadonlyArray<Entry> = [
   {
     name: "apps-hyperliquid",
     source: "src/apps/hyperliquid/index.ts",
-    /* Measured 24529 B flat (15792 baseline + 1113 WE-HL-DOMAINS + 881 WE-HL-AGENT-180D +
+    /* Measured 24722 B flat (15792 baseline + 1113 WE-HL-DOMAINS + 881 WE-HL-AGENT-180D +
        4311 WE-HL-ORDER-RECOVERY + 195 WE-HL-ORDER-LIMITS + 734 WE-HL-DEPOSIT +
-       1057 WE-HL-WITHDRAW + 446 WE-HL-REVOKE) and 9527 B split entry (budget 15800 B): zero-schema
-       provider with local wire validation, lazy EIP-712 domain checks, 180-day agent binding,
-       encrypted order/modify/cancel recovery ledger, reviewed price and builder-fee checks, lazy
-       CCTP deposit and withdrawal quote/persistence/status checks, confirmed dual agent/builder
-       revocation, and SDK transport error. 24 KiB flat ceiling by owner decision of 2026-12-31. */
-    budget: 24 * 1024,
+       1057 WE-HL-WITHDRAW + 446 WE-HL-REVOKE + 193 revoke/withdraw hardening) and 9525 B split
+       entry (budget 15800 B): zero-schema provider with local wire validation, lazy EIP-712 domain
+       checks, 180-day agent binding, encrypted order/modify/cancel recovery ledger, reviewed price
+       and builder-fee checks, lazy CCTP deposit and withdrawal quote/persistence/status checks,
+       confirmed dual agent/builder revocation with reconcile preservation, and SDK transport
+       error. 25 KiB flat ceiling by owner decision of 2026-12-31. */
+    budget: 25 * 1024,
     entryBudget: 15_800,
     external: ["@qntx/wallet", "@qntx/wallet/chains", "@qntx/wallet/sessions"],
     forbidden: ["polymarket.com", "@qntx/fiat24", "api.fiat24", "zod", "valibot", "valierror"],

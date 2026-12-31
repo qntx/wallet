@@ -171,7 +171,7 @@ it("keeps_entry_within_headroom_budget", () => {
   ]);
   const split = at(results, 0);
   const flat = at(results, 1);
-  expect(entry).toContain("budget: 24 * 1024,");
+  expect(entry).toContain("budget: 25 * 1024,");
   expect(entry).toContain("entryBudget: 15_800,");
   expect(entry).toContain(
     `forbidden: [${APPROVED_MARKERS.map((marker) => `"${marker}"`).join(", ")}],`,
@@ -187,7 +187,7 @@ it("keeps_entry_within_headroom_budget", () => {
     expect(split.modules).toContain(sub);
   }
   expect(split.entryGzip).toBeLessThanOrEqual(15800);
-  expect(flat.gzip).toBeLessThanOrEqual(24 * 1024);
+  expect(flat.gzip).toBeLessThanOrEqual(25 * 1024);
 });
 
 it("rejects injected zod, valibot, viem, and Hyperliquid SDK request API imports with the offending module path", () => {

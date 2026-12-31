@@ -517,16 +517,26 @@ export function createHyperliquidEnableImpl(options: HyperliquidEnableOptions): 
       }
       flow.write(disabledPatch({ step: "revoke", error: undefined }));
       let agentRemaining = true;
-      let builderRemaining = builder !== undefined && priorBuilder === "approved";
+      let builderRemaining = builder !== undefined;
+      let builderApproved = priorBuilder === "approved";
       let address: string | undefined;
       try {
         const owner = await agents.owner(group);
         const lastRevoked = await flow.lastRevoke(network);
         active(flow);
-        if (await activeRemoteAgent(owner, lastRevoked)) {
-          if (!factor(verify)) {
-            invalid();
-          }
+        const verified = factor(verify) ? verify : undefined;
+        if (!(await activeRemoteAgent(owner, lastRevoked))) {
+          agentRemaining = false;
+        } else if (verified === undefined) {
+          invalid();
+        }
+        if (builder !== undefined) {
+          const fee = await account.maxBuilderFee(owner, builder.address);
+          active(flow);
+          builderRemaining = fee > 0;
+          builderApproved = fee > 0;
+        }
+        if (agentRemaining && verified !== undefined) {
           flow.assertActive();
           address = await create(group, now() + REVOKE_VALID_MS, {
             limits: {
@@ -534,7 +544,7 @@ export function createHyperliquidEnableImpl(options: HyperliquidEnableOptions): 
               maxLeverage: 1,
               assets: [{ asset: 0, size: "0.00000001" }],
             },
-            verify,
+            verify: verified,
           });
           const pending = await register(group, await created(group, address), flow);
           try {
@@ -551,43 +561,30 @@ export function createHyperliquidEnableImpl(options: HyperliquidEnableOptions): 
             throw new Error("agent revocation unconfirmed");
           }
           await flow.recordRevoke(network, address);
+          agentRemaining = false;
         }
-        agentRemaining = false;
-        if (builder !== undefined) {
-          const fee = await account.maxBuilderFee(owner, builder.address);
-          active(flow);
-          if (fee > 0) {
-            builderRemaining = true;
-            const pending = await userSigned.approveBuilderFee(
-              group,
-              { builder: builder.address, maxFeeRate: "0%" },
-              flow,
-            );
-            try {
-              await pending.outcome;
-            } finally {
-              flow.write({ requestId: undefined });
-            }
-            const cleared = await pollUntil(options, async () => {
-              active(flow);
-              return (await account.maxBuilderFee(owner, builder.address)) === 0;
-            });
-            active(flow);
-            if (cleared !== true) {
-              throw new Error("builder fee revocation unconfirmed");
-            }
+        if (builder !== undefined && builderRemaining) {
+          const pending = await userSigned.approveBuilderFee(
+            group,
+            { builder: builder.address, maxFeeRate: "0%" },
+            flow,
+          );
+          try {
+            await pending.outcome;
+          } finally {
+            flow.write({ requestId: undefined });
           }
+          const cleared = await pollUntil(options, async () => {
+            active(flow);
+            return (await account.maxBuilderFee(owner, builder.address)) === 0;
+          });
+          active(flow);
+          if (cleared !== true) {
+            throw new Error("builder fee revocation unconfirmed");
+          }
+          builderRemaining = false;
+          builderApproved = false;
         }
-        builderRemaining = false;
-        await flow.clearRevoke(network);
-        flow.write(
-          disabledPatch({
-            step: undefined,
-            requestId: undefined,
-            builder: undefined,
-            error: undefined,
-          }),
-        );
       } catch (error) {
         if (
           error instanceof RequestEndedError ||
@@ -605,7 +602,7 @@ export function createHyperliquidEnableImpl(options: HyperliquidEnableOptions): 
         flow.write({
           step: "revoke",
           requestId: undefined,
-          builder: builderRemaining ? "approved" : undefined,
+          builder: builderApproved ? "approved" : priorBuilder,
           error: errorOf(incomplete),
         });
         throw incomplete;
@@ -614,6 +611,19 @@ export function createHyperliquidEnableImpl(options: HyperliquidEnableOptions): 
           await remove(address);
         }
       }
+      try {
+        await flow.clearRevoke(network);
+      } catch (error) {
+        logger.warn("hyperliquid revoke marker clear failed", error);
+      }
+      flow.write(
+        disabledPatch({
+          step: undefined,
+          requestId: undefined,
+          builder: undefined,
+          error: undefined,
+        }),
+      );
     },
     cancel: async (group, raw) => {
       const { status, agent, step } = raw.current();
@@ -661,6 +671,44 @@ export function createHyperliquidEnableImpl(options: HyperliquidEnableOptions): 
       const agent = pending ?? live[0];
       if (!agent) {
         await cleanup(current);
+        const lastRevoked = await flow.lastRevoke(network);
+        active(flow);
+        if (state.step === "revoke" || lastRevoked !== undefined) {
+          let remoteAgent: boolean;
+          try {
+            remoteAgent = await activeRemoteAgent(owner, lastRevoked);
+          } catch {
+            remoteAgent = true;
+          }
+          let remoteBuilder = false;
+          if (builder !== undefined) {
+            try {
+              remoteBuilder = (await account.maxBuilderFee(owner, builder.address)) > 0;
+            } catch {
+              remoteBuilder = true;
+            }
+          }
+          active(flow);
+          if (flow.current() !== state) {
+            return;
+          }
+          if (remoteAgent || remoteBuilder) {
+            flow.write(
+              disabledPatch({
+                step: "revoke",
+                builder: remoteBuilder ? "approved" : state.builder,
+              }),
+            );
+            return;
+          }
+          if (lastRevoked !== undefined) {
+            try {
+              await flow.clearRevoke(network);
+            } catch (error) {
+              logger.warn("hyperliquid revoke marker clear failed", error);
+            }
+          }
+        }
         flow.write(
           disabledPatch({
             status: flow.wasEnabledAgent() === undefined ? "disabled" : "needs-reauthorization",

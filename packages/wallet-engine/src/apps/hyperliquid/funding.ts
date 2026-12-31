@@ -477,24 +477,28 @@ export async function withdraw(
       },
     },
   );
-  return {
-    requestId: pending.requestId,
-    outcome: (async () => {
-      try {
-        return await pending.outcome;
-      } catch (error: unknown) {
-        if (
-          error instanceof HyperliquidError &&
-          error.category === "rejected" &&
-          deps.storage !== undefined &&
-          saved !== undefined
-        ) {
+  const outcome = (async () => {
+    try {
+      return await pending.outcome;
+    } catch (error: unknown) {
+      if (
+        error instanceof HyperliquidError &&
+        error.category === "rejected" &&
+        deps.storage !== undefined &&
+        saved !== undefined
+      ) {
+        try {
           await deps.storage.compareExchange(group, key, saved, undefined);
+        } catch {
+          // Vault may have locked while the POST was in flight; preserve the venue rejection.
         }
-        throw error;
       }
-    })(),
-  };
+      throw error;
+    }
+  })();
+  // Approval can end before the caller starts awaiting the original promise.
+  void Promise.allSettled([outcome]);
+  return { requestId: pending.requestId, outcome };
 }
 
 export async function withdrawStatus(

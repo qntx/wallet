@@ -26,6 +26,7 @@ import type {
 } from "../src/apps/hyperliquid/provider.ts";
 import { createAppStorage } from "../src/apps/storage.ts";
 import { createMemoryEngineStore } from "../src/store/memory.ts";
+import type { EngineStore } from "../src/store/port.ts";
 
 const KERNEL_URL = new URL("../../wallet-worker/dist/kernel.node.js", import.meta.url);
 const MNEMONIC =
@@ -1572,3 +1573,249 @@ it("confirms_agent_and_builder_fee_revocation", { timeout: 20_000 }, async () =>
     await w3.destroy();
   }
 });
+
+const wrapStoreFailRevokeDelete = (open: () => Promise<EngineStore>) => {
+  return async (): Promise<EngineStore> => {
+    const store = await open();
+    return {
+      ...store,
+      collection: (name) => {
+        const col = store.collection(name);
+        if (name !== "apps.hyperliquid") {
+          return col;
+        }
+        return {
+          ...col,
+          delete: async (key) => {
+            if (key.includes("/revoke-")) {
+              throw new Error("disk full on revoke delete");
+            }
+            return col.delete(key);
+          },
+        };
+      },
+    };
+  };
+};
+
+// @spec WE-HL-WITHDRAW
+it("handles early withdraw rejection and vault lock without unhandled rejection or masking", async () => {
+  const { restartableStore, world } = await import("./apps-helpers.ts");
+  const DEST = "0x1234567890abcdef1234567890abcdef12345678";
+
+  // Case A: approval rejected before caller awaits pending.outcome emits no unhandledRejection.
+  const w1 = await world(78, { openStore: restartableStore(), hl: { arb: { balance: 0n } } });
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => {
+    unhandled.push(reason);
+  };
+  process.on("unhandledRejection", onUnhandled);
+  try {
+    await w1.apps.acknowledgeTerms(w1.group, "hyperliquid");
+    const pending = await w1.provider.transfer.withdraw(w1.group, {
+      destination: DEST,
+      amount: "25",
+    });
+    w1.requests.reject(pending.requestId);
+    await new Promise((resolve) => {
+      setTimeout(resolve, 25);
+    });
+    expect(unhandled).toStrictEqual([]);
+    await expect(pending.outcome).rejects.toMatchObject({
+      name: "HyperliquidError",
+      category: "approval-rejected",
+    });
+  } finally {
+    process.off("unhandledRejection", onUnhandled);
+    await w1.destroy();
+  }
+
+  // Case B: vault locked while /exchange POST is in flight; venue err still surfaces as rejected.
+  let enteredExchange: (() => void) | undefined;
+  let releaseExchange: (() => void) | undefined;
+  const exchangeStarted = new Promise<void>((resolve) => {
+    enteredExchange = resolve;
+  });
+  const exchangeGate = new Promise<void>((resolve) => {
+    releaseExchange = resolve;
+  });
+  const w2 = await world(79, {
+    openStore: restartableStore(),
+    hl: {
+      arb: { balance: 0n },
+      exchange: async () => {
+        enteredExchange?.();
+        await exchangeGate;
+        return { status: "err", response: "insufficient balance" };
+      },
+    },
+  });
+  try {
+    await w2.apps.acknowledgeTerms(w2.group, "hyperliquid");
+    const pending = await w2.provider.transfer.withdraw(w2.group, {
+      destination: DEST,
+      amount: "25",
+    });
+    await w2.approve(pending.requestId);
+    await exchangeStarted;
+    await w2.wallet.vault.lock();
+    releaseExchange?.();
+    await expect(pending.outcome).rejects.toMatchObject({
+      name: "HyperliquidError",
+      category: "rejected",
+      message: "insufficient balance",
+    });
+  } finally {
+    await w2.destroy();
+  }
+});
+
+const maybeThrowBuilderRead = (body: Record<string, unknown>, fail: () => boolean) => {
+  if (body["type"] === "maxBuilderFee" && fail()) {
+    throw new Error("info down");
+  }
+  return undefined;
+};
+
+// @spec WE-HL-REVOKE
+it(
+  "preserves incomplete revocation across reconcile and fails closed on builder fee checks",
+  { timeout: 25_000 },
+  async () => {
+    const {
+      HL_ENABLE,
+      manualTimer: worldTimer,
+      restartableStore,
+      tick,
+      until,
+      world,
+    } = await import("./apps-helpers.ts");
+    const BUILDER = {
+      address: "0x1111111111111111111111111111111111111111",
+      feeRateTenthsBps: 10,
+    };
+
+    // (a) reconcile (in-session and across lock+unlock) keeps step="revoke" and builder="approved";
+    // (b) retrying while maxBuilderFee info read throws fails closed with builderFee: true.
+    let failBuilderRead = false;
+    const open1 = restartableStore();
+    const w1 = await world(80, {
+      builder: BUILDER,
+      openStore: open1,
+      random: counterRandom(),
+      hl: {
+        info: (body) => maybeThrowBuilderRead(body, () => failBuilderRead),
+      },
+    });
+    try {
+      await w1.apps.acknowledgeTerms(w1.group, "hyperliquid");
+      const en1 = w1.apps.enable(w1.group, "hyperliquid", HL_ENABLE);
+      await approveSequential(w1, until, () => w1.state()?.status === "enabled");
+      await en1;
+
+      w1.hl.exchange = rejectBuilderRevoke;
+      const dis1 = w1.apps.disable(w1.group, "hyperliquid", { revoke: true, verify: VERIFY });
+      void dis1.catch(() => undefined);
+      await approveSequential(w1, until, () => w1.state()?.error !== undefined);
+      await expect(dis1).rejects.toMatchObject({
+        category: "incomplete-revocation",
+        remaining: { agent: false, builderFee: true },
+      });
+
+      await w1.apps.reconcile(w1.group);
+      expect(w1.state()).toMatchObject({
+        status: "disabled",
+        step: "revoke",
+        builder: "approved",
+      });
+
+      await w1.wallet.vault.lock();
+      await until(() => w1.apps.getState().locked);
+      await w1.wallet.vault.unlock(VERIFY);
+      await until(() => w1.state()?.step === "revoke");
+      expect(w1.state()).toMatchObject({
+        status: "disabled",
+        step: "revoke",
+        builder: "approved",
+      });
+
+      failBuilderRead = true;
+      await expect(
+        w1.apps.disable(w1.group, "hyperliquid", { revoke: true, verify: VERIFY }),
+      ).rejects.toMatchObject({
+        category: "incomplete-revocation",
+        remaining: { agent: false, builderFee: true },
+      });
+      expect(w1.state()).toMatchObject({
+        status: "disabled",
+        step: "revoke",
+        builder: "approved",
+        error: { category: "incomplete-revocation" },
+      });
+    } finally {
+      await w1.destroy();
+    }
+
+    // (c) after local disable({ revoke: false }) clears in-memory builder, revoke checks remote
+    //     maxBuilderFee and reports { agent: true, builderFee: true } when agent removal fails.
+    const t2 = worldTimer(Date.now() - 5000);
+    const w2 = await world(81, {
+      timers: t2,
+      now: () => t2.time,
+      builder: BUILDER,
+      random: counterRandom(),
+    });
+    try {
+      await w2.apps.acknowledgeTerms(w2.group, "hyperliquid");
+      const en2 = w2.apps.enable(w2.group, "hyperliquid", HL_ENABLE);
+      await approveSequential(w2, until, () => w2.state()?.status === "enabled");
+      await en2;
+
+      await w2.apps.disable(w2.group, "hyperliquid", { revoke: false });
+      expect(w2.state()?.builder).toBeUndefined();
+      w2.hl.noAutoList = true;
+      const dis2 = w2.apps.disable(w2.group, "hyperliquid", { revoke: true, verify: VERIFY });
+      void dis2.catch(() => undefined);
+      await until(() => w2.state()?.requestId !== undefined);
+      await w2.approve(String(w2.state()?.requestId));
+      await pumpUntilError(t2, () => w2.state(), tick);
+      await expect(dis2).rejects.toMatchObject({
+        category: "incomplete-revocation",
+        remaining: { agent: true, builderFee: true },
+      });
+      expect(w2.state()).toMatchObject({
+        status: "disabled",
+        step: "revoke",
+        builder: "approved",
+        error: { category: "incomplete-revocation" },
+      });
+    } finally {
+      await w2.destroy();
+    }
+
+    // (d) local clearRevoke storage failure after both remote authorities confirm 0 logs a warning
+    //     and resolves cleanly without throwing incomplete-revocation.
+    const w3 = await world(82, {
+      builder: BUILDER,
+      openStore: wrapStoreFailRevokeDelete(restartableStore()),
+      random: counterRandom(),
+    });
+    try {
+      await w3.apps.acknowledgeTerms(w3.group, "hyperliquid");
+      const en3 = w3.apps.enable(w3.group, "hyperliquid", HL_ENABLE);
+      await approveSequential(w3, until, () => w3.state()?.status === "enabled");
+      await en3;
+
+      const dis3 = w3.apps.disable(w3.group, "hyperliquid", { revoke: true, verify: VERIFY });
+      await approveSequential(w3, until, () => isRevokeClean(w3));
+      await expect(dis3).resolves.toBeUndefined();
+      expect(w3.state()).toMatchObject({ status: "disabled" });
+      expect(w3.state()?.step).toBeUndefined();
+      expect(w3.state()?.builder).toBeUndefined();
+      expect(w3.state()?.error).toBeUndefined();
+      expect(w3.warns.some((msg) => msg.includes("revoke"))).toBe(true);
+    } finally {
+      await w3.destroy();
+    }
+  },
+);
