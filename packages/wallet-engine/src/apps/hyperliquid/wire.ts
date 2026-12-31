@@ -136,26 +136,31 @@ export function sessionError(error: unknown, signingBeforeExpiry = false): Hyper
   return new HyperliquidError(...(mapped ?? (["unavailable", "session failed"] as const)), error);
 }
 
+/** The signed operation, not the current state of the order. */
+export const HyperliquidRecoveryKind = {
+  Place: "place",
+  Modify: "modify",
+  Cancel: "cancel",
+} as const;
+/** Discriminant shared by the three recovery variants. */
+export type HyperliquidRecoveryKind =
+  (typeof HyperliquidRecoveryKind)[keyof typeof HyperliquidRecoveryKind];
+
 /** Never retry a signed POST. A transport failure leaves the action uncertain. */
 export async function post(
   transport: IRequestTransport,
   body: unknown,
-  rejected?: (message: string) => void,
+  signal?: AbortSignal,
 ): Promise<Record<string, unknown> | undefined> {
   let reply: unknown;
   try {
-    reply = await transport.request("exchange", body);
-  } catch (error) {
-    if (rejected && !(error instanceof HyperliquidError)) {
-      throw error;
-    }
+    reply = await transport.request("exchange", body, signal);
+  } catch {
     return undefined;
   }
   const response = readRecord(reply) ?? {};
   if (response["status"] === "err") {
-    const message = readString(response["response"]) ?? "rejected";
-    rejected?.(message);
-    throw new HyperliquidError("rejected", message);
+    throw new HyperliquidError("rejected", readString(response["response"]) ?? "rejected");
   }
   return response;
 }
@@ -313,11 +318,13 @@ export async function info<K extends ReadType>(
   { transport }: Info.InfoConfig,
   type: K,
   params: unknown = {},
+  signal?: AbortSignal,
 ): Promise<ResponseOf<K>> {
   const args = fields(reads[type], params);
   return transport.request<ResponseOf<K>>(
     "info",
     type === "candleSnapshot" ? { type, req: args } : { type, ...args },
+    signal,
   );
 }
 

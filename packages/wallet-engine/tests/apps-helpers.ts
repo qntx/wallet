@@ -42,6 +42,7 @@ import type { Independent } from "../src/networks/controller.ts";
 import { AcknowledgementRequiredError, RequestController } from "../src/requests/controller.ts";
 import { SignersController } from "../src/signers/controller.ts";
 import type { SparkController } from "../src/spark/controller.ts";
+import { sameBytes } from "../src/store/guard.ts";
 import { createMemoryEngineStore } from "../src/store/memory.ts";
 import type { EngineStore } from "../src/store/port.ts";
 import { TransactionController } from "../src/transactions/controller.ts";
@@ -148,11 +149,15 @@ export type HlState = {
 const listAgent = (
   timers: ReturnType<typeof manualTimer>,
   action: Record<string, unknown>,
-): { address: string; name: string; validUntil: number } => ({
-  address: String(action["agentAddress"]),
-  name: String(action["agentName"]).split(" ")[0] ?? "",
-  validUntil: timers.time + 179 * DAY,
-});
+): { address: string; name: string; validUntil: number } => {
+  const parts = String(action["agentName"]).split(" valid_until ");
+  const parsed = Number(parts[1]);
+  return {
+    address: String(action["agentAddress"]),
+    name: parts[0] ?? "",
+    validUntil: Number.isFinite(parsed) ? parsed : timers.time + 180 * DAY,
+  };
+};
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
@@ -213,7 +218,11 @@ export const hlFetch =
         hl.exchange === undefined
           ? { status: "ok", response: { type: "default" } }
           : await hl.exchange(body);
-      if (action["type"] === "approveAgent" && hl.noAutoList !== true) {
+      if (
+        action["type"] === "approveAgent" &&
+        hl.noAutoList !== true &&
+        !(isRecord(answer) && answer["status"] === "err")
+      ) {
         hl.listed.set(String(action["agentAddress"]), listAgent(timers, action));
       }
       if (action["type"] === "approveBuilderFee" && hl.noAutoBuilderFee !== true) {
@@ -591,6 +600,8 @@ export const world = async (
     fetch?: typeof globalThis.fetch;
     /** A caller-anchored clock — Polymarket's kernel-signed L2 ops need real-time alignment. */
     timers?: ReturnType<typeof manualTimer>;
+    /** Pin an exact app-clock boundary instead of advancing on every read. */
+    now?: () => number;
     /** Request/record ids — a counter source when a test must tell two requests apart. */
     random?: (length: number) => Uint8Array;
     /** The host's transport for paired devices — the world's signing path runs through signers. */
@@ -622,7 +633,8 @@ export const world = async (
   // A previous test may have locked the shared wallet — restore the unlocked precondition.
   await wallet.vault.unlock(VERIFY).catch(() => undefined);
   const posted: Posted[] = [];
-  const timers = options.timers ?? manualTimer();
+  // The ticking test clock must not run ahead of the worker's real clock at the 180-day cap.
+  const timers = options.timers ?? manualTimer(Date.now() - 1000);
   const warns: string[] = [];
   const logger = { warn: (...args: unknown[]) => warns.push(String(args[0])) };
   const hl: HlState = { listed: new Map(), maxBuilderFee: 0, role: "user", ...options.hl };
@@ -791,10 +803,12 @@ export const world = async (
     fetch,
     /* Advances 1 ms per read — two clock reads never agree, which is exactly what the
        revoke binding's single-read `validUntil` protects against. */
-    now: () => {
-      timers.time += 1;
-      return timers.time;
-    },
+    now:
+      options.now ??
+      (() => {
+        timers.time += 1;
+        return timers.time;
+      }),
     setTimer: timers.setTimer,
     random: options.random ?? RANDOM,
     logger,
@@ -963,6 +977,18 @@ export const restartableStore = (
             if (!closed) {
               table.set(key, new Uint8Array(bytes));
             }
+          },
+          compareExchange: async (key, expected, next) => {
+            await Promise.resolve();
+            if (closed || !sameBytes(table.get(key), expected)) {
+              return false;
+            }
+            if (next === undefined) {
+              table.delete(key);
+            } else {
+              table.set(key, new Uint8Array(next));
+            }
+            return true;
           },
           delete: async (key) => {
             await Promise.resolve();

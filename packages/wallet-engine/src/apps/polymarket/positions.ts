@@ -28,6 +28,7 @@ import {
   redeemV2Data,
   setApprovalForAllData,
 } from "./abi.ts";
+import { locateForSigning } from "./account.ts";
 import type { PolymarketAccountReads } from "./account.ts";
 import type { PolymarketChain } from "./chain.ts";
 import {
@@ -175,7 +176,7 @@ const redeemPlan = async (chain: PolymarketChain, position: Held): Promise<Plan>
   if (position.system === "ctf") {
     const resolution = await chain.ctfPayout(position.conditionId);
     if (resolution.denominator === 0n) {
-      throw new PolymarketError("invalid-input", "the condition is not resolved on chain");
+      throw new PolymarketError("invalid-input", "condition not resolved");
     }
     /* Per-position integer division — the CTF's own payout rounding. */
     const payout =
@@ -195,11 +196,11 @@ const redeemPlan = async (chain: PolymarketChain, position: Held): Promise<Plan>
   }
   const { module, positionIds } = position;
   if (module === undefined || positionIds === undefined) {
-    throw new PolymarketError("unavailable", "the position is missing its module");
+    throw new PolymarketError("unavailable", "missing position module");
   }
   const result = await chain.v2Result(module, position.conditionId);
   if (result.length !== 2) {
-    throw new PolymarketError("invalid-input", "the condition is not resolved on chain");
+    throw new PolymarketError("invalid-input", "condition not resolved");
   }
   const payouts = await Promise.all(
     ([0, 1] as const).map(async (i) =>
@@ -286,18 +287,16 @@ export function createPolymarketPositions(options: {
     params: { readonly conditionId: string; readonly amount?: bigint },
   ): Promise<PolymarketPendingAction & { preview: PolymarketPositionPreview }> => {
     if (!options.hasBuilder) {
-      throw new PolymarketError(
-        "builder-required",
-        "position operations submit through the relayer, which needs the host's builder signer",
-      );
+      throw new PolymarketError("builder-required", "relayer needs builder signer");
     }
     if (!isBytes32(params.conditionId)) {
-      throw new PolymarketError("invalid-input", "the condition id must be 32 bytes hex");
+      throw new PolymarketError("invalid-input", "invalid condition id");
     }
-    const located = requireDepositWallet(await options.account.locate(group));
+    const checkSession = options.relay.checkpoint?.();
+    const located = requireDepositWallet(await locateForSigning(options.account, group));
     const conditionId = params.conditionId.toLowerCase();
     if (!isBytes32(conditionId)) {
-      throw new PolymarketError("invalid-input", "the condition id must be 32 bytes hex");
+      throw new PolymarketError("invalid-input", "invalid condition id");
     }
 
     const position = await heldPosition(options.chain, located.wallet, conditionId);
@@ -305,7 +304,7 @@ export function createPolymarketPositions(options: {
       position.system === "ctf" &&
       (await options.chain.paused(adapterOf(position.negRisk), USDC_E))
     ) {
-      throw new PolymarketError("unavailable", "the collateral adapter is paused — try later");
+      throw new PolymarketError("unavailable", "collateral adapter paused");
     }
     const plan =
       kind === "redeem"
@@ -313,6 +312,7 @@ export function createPolymarketPositions(options: {
         : mergePlan(position, params.amount);
     const calls = await bracketed(options.chain, located.wallet, position, plan.ops);
     const pending = await options.relay.run({
+      checkSession,
       group,
       located,
       kind,
@@ -332,7 +332,7 @@ export function createPolymarketPositions(options: {
   };
 
   return {
-    redeem: async (group, params) => run(group, "redeem", params),
-    merge: async (group, params) => run(group, "merge", params),
+    redeem: async (group, params) => run({ ...group }, "redeem", { ...params }),
+    merge: async (group, params) => run({ ...group }, "merge", { ...params }),
   };
 }

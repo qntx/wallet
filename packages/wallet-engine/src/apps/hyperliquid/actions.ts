@@ -32,7 +32,7 @@ export type HyperliquidTriggerParams = {
 /** What kind of order `place` builds. `market` is an IOC limit at a slippage cap. */
 export type HyperliquidOrderKind =
   | { readonly kind: "limit"; readonly price: string; readonly tif?: "Gtc" | "Ioc" | "Alo" }
-  | { readonly kind: "market"; readonly slippageBps: number }
+  | { readonly kind: "market"; readonly slippageBps: number; readonly price?: string }
   | ({ readonly kind: "trigger"; readonly tpsl: "tp" | "sl" } & HyperliquidTriggerParams);
 
 /** One order to place — the entry; `takeProfit`/`stopLoss` attach reduce-only children. */
@@ -77,7 +77,11 @@ export type HyperliquidActions = {
     marginMode: "cross" | "isolated";
   }>;
   readonly adjustMargin: Action<{ coin: string; amount: string }>;
+  readonly resolve: (coin: string) => Promise<HyperliquidAsset>;
+  readonly coin: (asset: number) => string;
 };
+
+export const cloidOf = (random: (length: number) => Uint8Array): string => `0x${hex(random(16))}`;
 
 export const deepFreeze = <T>(value: T): T => {
   if (typeof value === "object" && value !== null && !Object.isFrozen(value)) {
@@ -163,6 +167,10 @@ export function createHyperliquidActions(options: {
       const mids = await options.markets.mids();
       const mid = mids[coin] ?? unavailable(`no mid for ${coin}`);
       p = cap(mid, spec.slippageBps);
+      if (spec.price !== undefined) {
+        const { assertReviewedMarketPrice } = await import("./limits.ts");
+        assertReviewedMarketPrice(p, spec.price, side);
+      }
       t = { limit: { tif: "Ioc" } };
     } else if (spec.kind === "trigger") {
       const triggerPx = limit(spec.triggerPx);
@@ -182,7 +190,7 @@ export function createHyperliquidActions(options: {
     if (!meetsMinimum(p, s)) {
       invalid("below 10-quote minimum");
     }
-    const c = fresh ? `0x${hex(options.random(16))}` : id;
+    const c = fresh ? cloidOf(options.random) : id;
     return {
       a,
       b: side === "buy",
@@ -297,6 +305,16 @@ export function createHyperliquidActions(options: {
         invalid("invalid margin adjustment");
       }
       return deepFreeze({ type: "updateIsolatedMargin", asset, isBuy: true, ntli });
+    },
+    resolve,
+    coin: (asset) => {
+      if (asset >= 10000) {
+        return (
+          spot?.universe.find((pair) => 10000 + pair.index === asset)?.name ??
+          invalid("unknown market")
+        );
+      }
+      return meta?.universe[asset]?.name ?? invalid("unknown market");
     },
   };
 }

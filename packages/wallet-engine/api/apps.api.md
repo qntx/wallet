@@ -197,6 +197,7 @@ export type AppFlow<D extends AppDetail = NoDetail> = {
     readonly current: () => AppGroupState<D>;
     readonly write: (patch: AppGroupPatch<D>) => void;
     readonly stale: () => boolean;
+    readonly assertActive: (review?: PendingRequest) => void;
 };
 
 // @public
@@ -266,7 +267,8 @@ type AppRegistration = {
 
 // @public
 export type AppRequests = {
-    readonly prepare: (input: RequestInput) => Promise<PendingRequest>;
+    readonly checkpoint?: RequestController["checkpoint"];
+    readonly prepare: (input: RequestInput, check?: (request: PendingRequest) => void) => Promise<PendingRequest>;
     readonly outcome: RequestController["outcome"];
     readonly reject: RequestController["reject"];
 };
@@ -315,7 +317,7 @@ export class AppsController<G extends AppGroups = AppGroups> extends Controller<
 type AppsControllerDeps = {
     readonly registrations: ReadonlyMap<AppId, AppRegistration>;
     readonly wallet: Wallet;
-    readonly requests: Pick<RequestController, "reject">;
+    readonly requests: Pick<RequestController, "reject"> & Partial<Pick<RequestController, "checkpoint">>;
     readonly openStore: () => Promise<EngineStore>;
     readonly fetchEligibility: () => Promise<EligibilityResponse>;
     readonly bindFlow: (runner: (group: AppGroup, app: AppId, run: (flow: AppFlow) => Promise<void>) => Promise<void>) => void;
@@ -367,6 +369,7 @@ export type AppStatus = "disabled" | "enabling" | "enabled" | "needs-reauthoriza
 export type AppStorage = {
     readonly get: (group: AppGroup, name: string) => Promise<Uint8Array | undefined>;
     readonly put: (group: AppGroup, name: string, bytes: Uint8Array) => Promise<void>;
+    readonly compareExchange: (group: AppGroup, name: string, expected: Uint8Array | undefined, next: Uint8Array | undefined) => Promise<boolean>;
     readonly delete: (group: AppGroup, name: string) => Promise<void>;
     readonly list: (group: AppGroup) => Promise<ReadonlyArray<string>>;
     readonly groups: () => Promise<ReadonlyArray<AppGroup>>;
@@ -730,7 +733,7 @@ export function createApps<const A extends ReadonlyArray<AppDefinition<AppId, un
 export type CreateAppsOptions = {
     readonly wallet: Wallet;
     readonly account: ChainsApi["account"];
-    readonly requests: Pick<RequestController, "prepare" | "outcome" | "reject">;
+    readonly requests: Pick<RequestController, "prepare" | "outcome" | "reject"> & Partial<Pick<RequestController, "checkpoint">>;
     readonly networks: AppNetworks;
     readonly fetch: typeof globalThis.fetch;
     readonly now: () => number;
@@ -775,6 +778,7 @@ const eligibilityResponse: z.ZodMiniObject<{
 type EngineCollection = {
     readonly get: (key: string) => Promise<Uint8Array | undefined>;
     readonly put: (key: string, bytes: Uint8Array) => Promise<void>;
+    readonly compareExchange: (key: string, expected: Uint8Array | undefined, next: Uint8Array | undefined) => Promise<boolean>;
     readonly delete: (key: string) => Promise<void>;
     readonly list: () => Promise<ReadonlyArray<string>>;
 };
@@ -1188,6 +1192,11 @@ type PayParams = {
 type PendingRequest = {
     readonly id: string;
     readonly origin: RequestOrigin;
+    readonly appTypedData?: {
+        readonly signer: string;
+        readonly source: string;
+        readonly cancelOn: (signal: AbortSignal) => void;
+    };
     readonly method: RequestMethod;
     readonly account: AccountRef | SparkAccountRef | NostrKeyRef | SolanaAccount | BitcoinAccount | BitcoinGroup;
     readonly network: string;
@@ -1389,6 +1398,7 @@ class RequestController extends Controller<RequestControllerState> {
     approve(id: string, method: "solana-sign", options?: ApproveOptions): Promise<SolanaSignResult>;
     // (undocumented)
     approve(id: string, method: "bitcoin-sign", options?: ApproveOptions): Promise<BitcoinSignResult>;
+    readonly checkpoint: () => (() => void);
     // (undocumented)
     clearSignLog(): Promise<void>;
     // (undocumented)
@@ -1399,8 +1409,7 @@ class RequestController extends Controller<RequestControllerState> {
     invalidateOrigin(origin: string): void;
     lock(): void;
     outcome(id: string): Promise<RequestResult>;
-    // (undocumented)
-    prepare(input: RequestInput, app?: AppOrigin): Promise<PendingRequest>;
+    prepare(source: RequestInput, app?: AppOrigin, check?: (request: PendingRequest) => void): Promise<PendingRequest>;
     quoteMaxSend(params: Omit<Extract<RequestInput, {
         readonly method: "send";
     }>, "amount" | "method" | "origin">): Promise<MaxSendQuote>;

@@ -35,15 +35,13 @@ const collection = () => {
 
 /** `get(key)` throws `error` — an I/O failure on that one record. */
 const throwing = (inner: EngineCollection, key: string, error: Error): EngineCollection => ({
+  ...inner,
   get: async (k) => {
     if (k === key) {
       throw error;
     }
     return inner.get(k);
   },
-  put: async (k, bytes) => inner.put(k, bytes),
-  delete: async (k) => inner.delete(k),
-  list: async () => inner.list(),
 });
 
 describe("sparkStore", () => {

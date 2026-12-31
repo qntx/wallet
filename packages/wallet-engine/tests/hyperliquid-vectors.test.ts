@@ -7,11 +7,13 @@ import { readFileSync } from "node:fs";
  * from both sides of the compare and asserted byte-equal whenever the vector carries one.
  */
 import { hexToBytes } from "@noble/hashes/utils.js";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { createHyperliquidActions } from "../src/apps/hyperliquid/actions.ts";
 import type { HyperliquidActions } from "../src/apps/hyperliquid/actions.ts";
 import type { HyperliquidMarkets } from "../src/apps/hyperliquid/markets.ts";
+import type { RequestInput } from "../src/requests/controller.ts";
+import { manualTimer, world } from "./apps-helpers.ts";
 
 type WireOrder = {
   readonly a: number;
@@ -197,3 +199,109 @@ describe("hyperliquid action builders vs phase-1 vectors", () => {
     expect(compared).toBeGreaterThan(0);
   });
 });
+
+// @spec WE-HL-DOMAINS
+const replaceTyped =
+  (from: string | RegExp, to: string, network?: string) =>
+  (input: RequestInput): RequestInput => {
+    if (input.method !== "evm-sign" || input.request.kind !== "evm.typed-data") {
+      throw new Error("expected typed data");
+    }
+    const typedData = input.request.typedData.replace(from, to);
+    expect(typedData).not.toBe(input.request.typedData);
+    return {
+      ...input,
+      network: network ?? input.network,
+      request: { ...input.request, network: network ?? input.network, typedData },
+    };
+  };
+
+const withOtherGroup = (input: RequestInput, nestedOnly = false): RequestInput => {
+  if (
+    input.method !== "evm-sign" ||
+    input.request.kind !== "evm.typed-data" ||
+    input.account.kind !== "hd"
+  ) {
+    throw new Error("expected HD typed data");
+  }
+  const account = { ...input.account, groupIndex: 1 };
+  return {
+    ...input,
+    account: nestedOnly ? input.account : account,
+    request: { ...input.request, account },
+  };
+};
+
+const mutateTypedData = (input: RequestInput | undefined): void => {
+  if (input?.method !== "evm-sign" || input.request.kind !== "evm.typed-data") {
+    throw new Error("expected typed data");
+  }
+  Object.assign(input.request, { typedData: "{}" });
+};
+
+it.each([false, true])(
+  "requires_recognized_trading_domains_with_blind_signing (blind: %s)",
+  async (blind) => {
+    const OTHER = `0x${"12".repeat(20)}`;
+    const ZERO = `0x${"00".repeat(20)}`;
+
+    const w = await world(0, {
+      timers: manualTimer(1_700_000_000_000),
+      requestOptions: () => ({ blindSigning: () => blind }),
+    });
+    const sign = vi.spyOn(w.signers.apis, "sign");
+    const prepare = w.requests.prepare.bind(w.requests);
+    let change = (input: RequestInput) => input;
+    let current: RequestInput | undefined;
+    w.requests.prepare = async (input, ...rest) => {
+      current = change(input);
+      const pending = await prepare(current, ...rest);
+      w.requests.reject(pending.id);
+      return pending;
+    };
+
+    try {
+      const withdraw = async () =>
+        w.provider.transfer.withdraw(w.group, { destination: OTHER, amount: "25" });
+
+      const valid = await withdraw();
+      await expect(valid.outcome).rejects.toMatchObject({ category: "approval-rejected" });
+
+      const before = w.requests.getState();
+      const mutations = [
+        replaceTyped("HyperliquidSignTransaction", "AnotherVenue"),
+        replaceTyped('"domain":{', `"domain":{"salt":"0x${"00".repeat(32)}",`),
+        replaceTyped('"version":"1"', '"version":"2"'),
+        replaceTyped("421614", "42161"),
+        replaceTyped("421614", "42161", "eip155:42161"),
+        replaceTyped(ZERO, OTHER),
+        replaceTyped(/:Withdraw/g, ":UsdSend"),
+        replaceTyped(/:Withdraw/g, ":Unknown"),
+        replaceTyped(/:Withdraw/g, ":ConvertToMultiSigUser"),
+        replaceTyped("Testnet", "Mainnet"),
+        withOtherGroup,
+        (input: RequestInput) => withOtherGroup(input, true),
+      ];
+      for (const mutate of mutations) {
+        change = mutate;
+        // oxlint-disable-next-line eslint/no-await-in-loop -- isolate each domain mutation.
+        await expect(withdraw()).rejects.toMatchObject({ category: "invalid-input" });
+      }
+      expect(w.requests.getState()).toBe(before);
+
+      change = (input) => input;
+      w.requests.prepare = async (input, ...rest) => {
+        current = input;
+        return prepare(current, ...rest);
+      };
+      const pending = await withdraw();
+      mutateTypedData(current);
+      await expect(w.approve(pending.requestId)).rejects.toMatchObject({ code: "invalid-input" });
+      await expect(pending.outcome).rejects.toMatchObject({ category: "approval-rejected" });
+      expect(sign).not.toHaveBeenCalled();
+      expect(w.posted.filter((row) => row.endpoint === "exchange")).toHaveLength(0);
+    } finally {
+      await w.destroy();
+    }
+  },
+);

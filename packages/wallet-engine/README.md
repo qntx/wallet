@@ -830,25 +830,21 @@ restrictions; the gateway answer only decides what the UI offers.
   `trade.place` requires `slippageBps` (there is no default — the host must show the computed
   cap it is about to sign).
 - `trade.place`/`close` answer `{ outcomes, price }`; each outcome is `resting`, `filled`,
-  `rejected` or `unknown` per cloid. `unknown` means the POST's result is unknowable and the
-  action may have committed — the engine reconciles it by cloid and **nothing is ever
-  re-sent**. Give every order a stable `cloid` so reconciliation can find it.
-- `unknown` is never proven "not placed": no documented consistency between an info read and
-  L1 state means an `unknownOid` answer cannot rule out a committed order. `trade.corrections`
-  is the follow-up channel — `subscribe` gets `{ group, cloid, outcome }` every time a pending
-  cloid is proven later: by `orderStatus` re-asks for ten minutes after the call returned
-  (every 10 s, bounded set of 64), or by live user-view frames — an `openOrders` frame carrying
-  the cloid corrects to `resting` immediately, a `fills` frame carrying it triggers an
-  immediate `orderStatus` check (a fill alone cannot prove a full fill). Locking the vault
-  drops the pending set.
-- `trade.modify`/`batchModify` keep the original order's cloid on the replacement. A cloid `oid`
-  is carried directly; a numeric `oid` costs one `orderStatus` read, and an order that is unknown
-  or no longer open is refused with `invalid-input` before anything is signed. A `batchModify`
-  whose POST or response is lost stays `unknown` with its cloid and is not reconciled by cloid:
-  until the modify lands, the original order still rests under that cloid, so `orderStatus` would
-  be a false proof. After a modify, Hyperliquid's `orderStatus` by cloid keeps answering the
-  original, canceled order, while `openOrders` rows, live frames and `cancelByCloid` follow the
-  replacement — look a modified order up by its new oid or in `openOrders`. `cancel`/
+  `rejected` or `unknown` per provider-generated cloid. **Never re-place an unknown order.**
+  An `unknownOid` read cannot rule out a committed order.
+- After unlocking, call `await trade.recover(group)` on the original network. With persistent
+  storage the engine retains up to 64 legs across locks and restarts. Recovery checks once,
+  without signing or re-sending, and returns pending legs plus newly proven outcomes. Update
+  the same operation by `id` and `leg`; resolved legs leave the next read. A numeric `cancel`
+  needs a canceled status for that oid, not just a missing order or a partial fill.
+- `trade.corrections.subscribe` reports `{ group, cloid, outcome }` for late order results.
+  The engine checks every 10 s for ten minutes; live `openOrders` and `fills` frames trigger
+  reads, not verdicts. Lock stops these observers, not recovery. A correction and a recovery
+  row describe the same order, not two fills.
+- `trade.modify`/`batchModify` resolve either input to an open numeric oid and valid cloid or
+  refuse with `invalid-input` before signing. The replacement keeps the cloid, so a cloid
+  lookup can still show the canceled original (`originalOid`). Look for the new oid in the
+  recovered outcome or `openOrders`; recovery verifies the replacement's terms. `cancel`/
   `cancelByCloid`/`cancelAll`/`twapCancel`/`setLeverage`/`adjustMargin`/`close` round out the
   action set.
 

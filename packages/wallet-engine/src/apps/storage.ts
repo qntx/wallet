@@ -27,6 +27,8 @@ export function createAppStorage(id: AppId, store: () => EngineStore | undefined
   return {
     get: async (group, name) => collection().get(key(group, name)),
     put: async (group, name, bytes) => collection().put(key(group, name), bytes),
+    compareExchange: async (group, name, expected, next) =>
+      collection().compareExchange(key(group, name), expected, next),
     delete: async (group, name) => collection().delete(key(group, name)),
     list: async (group) => {
       const prefix = `${group.walletId}/${group.groupIndex}/`;

@@ -66,6 +66,7 @@ export function hyperliquid(
       const provider = createHyperliquidProvider({
         wallet: context.wallet,
         account: context.account,
+        storage: context.storage,
         network,
         fetch: context.fetch,
         setTimer: context.setTimer,
@@ -88,7 +89,6 @@ export function hyperliquid(
         wallet: context.wallet,
         provider,
         userSigned: provider.userSigned,
-        requests: context.requests,
         network,
         agentName,
         ...(builder === undefined ? {} : { builder }),
@@ -99,18 +99,24 @@ export function hyperliquid(
       });
       const api: HyperliquidProvider = {
         ...provider,
-        approveBuilder: async (group) =>
-          context.flow(group, async (flow) => enable.approveBuilder(group, flow)),
+        approveBuilder: async (selected) => {
+          const group = { ...selected };
+          return context.flow(group, async (flow) => enable.approveBuilder(group, flow));
+        },
       };
       return {
         api,
         provider: enable.provider,
         unlock: provider.agents.refresh,
         lock: () => {
+          provider.reset();
           provider.agents.reset();
           hints.reset();
         },
-        close: () => socket.close(),
+        close: () => {
+          provider.close();
+          socket.close();
+        },
       };
     },
   };

@@ -37,6 +37,8 @@ export type {
   HyperliquidRejectReason,
 } from "./exchange.ts";
 export type { HyperliquidPlaceResult, HyperliquidTrade } from "./trade.ts";
+export { HyperliquidRecoveryKind } from "./wire.ts";
+export type { HyperliquidRecovery } from "./recovery.ts";
 export type { HyperliquidMarket, OrderSide, RoundDirection } from "./numbers.ts";
 export type {
   AllMidsResponse,
