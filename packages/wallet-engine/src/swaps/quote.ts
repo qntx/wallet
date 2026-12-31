@@ -6,6 +6,7 @@ import {
   SOLANA_NATIVE_ASSET,
   associatedTokenAddress,
   decodeJupiterIx,
+  isSolanaAddress,
 } from "@qntx/wallet-chains/solana";
 
 import { gatewayFetch } from "../gateway/client.ts";
@@ -15,19 +16,47 @@ import { SOLANA_MAINNET, ZEROX_NATIVE_TOKEN } from "../gateway/contract/quotes.t
 import type { SolanaRpc } from "../networks/controller.ts";
 import type { AccountRef } from "../transactions/route.ts";
 import type { AcrossBridgeQuote, AcrossBridgeStatus } from "./bridge.ts";
-import type { SwapQuote, ZeroExSwapQuote } from "./index.ts";
+import type { ZeroExSwapQuote } from "./index.ts";
+import {
+  ALLOWANCE_HOLDER,
+  SwapError,
+  assertEvmInput,
+  invalidRequest as badReq,
+  quoteCallRequest,
+} from "./index.ts";
 import { assertJupiterFee, decodeIxData, toAsset } from "./jupiter.ts";
 import type { JupiterBuild, JupiterFeeConfig } from "./jupiter.ts";
-import { ZEROX_FEE_COLLECTOR, assertZeroExFee, zeroExSwapRequest } from "./zerox.ts";
+import { ZEROX_FEE_COLLECTOR, assertZeroExFee } from "./zerox.ts";
 import type { ZeroExFeeConfig } from "./zerox.ts";
 
 /** `amount` less `bps` basis points, rounded down — the floor a provider's minimum may not go below. */
 const lessBps = (amount: bigint, bps: number): bigint => (amount * BigInt(10_000 - bps)) / 10_000n;
 
+const requireGateway = (gateway: GatewayConfig | undefined): GatewayConfig => {
+  if (gateway === undefined) {
+    throw new ChainError("unsupported", "no gateway is configured");
+  }
+  return gateway;
+};
+
 const bound = (ok: boolean, what: string): void => {
   if (!ok) {
-    throw new ChainError("invalid-request", `the quote ${what} does not match the request`);
+    throw badReq(`the quote ${what} does not match the request`);
   }
+};
+
+const gatewayUrl = (
+  gateway: GatewayConfig,
+  path: string,
+  query: Readonly<Record<string, string | undefined>>,
+): URL => {
+  const url = new URL(`${gateway.url.replace(/\/+$/, "")}${path}`);
+  for (const [key, value] of Object.entries(query)) {
+    if (value !== undefined) {
+      url.searchParams.set(key, value);
+    }
+  }
+  return url;
 };
 
 const toZeroXToken = (asset: string): string =>
@@ -62,33 +91,31 @@ export const fetchSwapQuote = async (
     readonly amount: bigint;
     readonly slippageBps: number;
   },
-): Promise<SwapQuote | undefined> => {
+): Promise<Omit<ZeroExSwapQuote, "approval" | "networkFees"> | undefined> => {
   const { account, network, sell, buy, amount, slippageBps } = params;
-  if (deps.gateway === undefined) {
-    throw new ChainError("unsupported", "no gateway is configured");
-  }
+  assertEvmInput(amount);
+  const gateway = requireGateway(deps.gateway);
   if (!ZEROX_CHAINS.has(networkChainId(network))) {
     throw new ChainError("unsupported", "the network does not support 0x swaps");
   }
   const taker = await deps.address(account, network);
-  const url = new URL(`${deps.gateway.url.replace(/\/+$/, "")}${swapQuote.path}`);
-  url.searchParams.set("network", network);
-  url.searchParams.set("sellToken", toZeroXToken(sell));
-  url.searchParams.set("buyToken", toZeroXToken(buy));
-  url.searchParams.set("sellAmount", amount.toString(10));
-  url.searchParams.set("taker", taker);
-  url.searchParams.set("slippageBps", String(slippageBps));
-  if (deps.zeroxFee !== undefined) {
-    url.searchParams.set("swapFeeBps", String(deps.zeroxFee.bps));
-    url.searchParams.set("swapFeeRecipient", deps.zeroxFee.recipient);
-  }
-  const res = await gatewayFetch(deps.fetch, deps.gateway)(url, {});
+  const url = gatewayUrl(gateway, swapQuote.path, {
+    network,
+    sellToken: toZeroXToken(sell),
+    buyToken: toZeroXToken(buy),
+    sellAmount: amount.toString(10),
+    taker,
+    slippageBps: String(slippageBps),
+    swapFeeBps: deps.zeroxFee === undefined ? undefined : String(deps.zeroxFee.bps),
+    swapFeeRecipient: deps.zeroxFee?.recipient,
+  });
+  const res = await gatewayFetch(deps.fetch, gateway)(url, {});
   if (!res.ok) {
-    throw new Error(`the quote service returned ${res.status}`);
+    throw new ChainError("unsupported", `the quote service returned ${res.status}`);
   }
   const body = parseWith(swapQuote.response, await res.json());
   if (body === undefined) {
-    throw new Error("the quote service returned a malformed response");
+    throw badReq("the quote service returned a malformed response");
   }
   if (!body.liquidity) {
     return undefined;
@@ -106,39 +133,41 @@ export const fetchSwapQuote = async (
     value: BigInt(body.transaction.value),
     gas: body.transaction.gas === null ? undefined : BigInt(body.transaction.gas),
   };
+  if (
+    transaction.to.toLowerCase() !== ALLOWANCE_HOLDER.toLowerCase() ||
+    (body.allowanceTarget !== null &&
+      body.allowanceTarget.toLowerCase() !== ALLOWANCE_HOLDER.toLowerCase())
+  ) {
+    throw new SwapError(
+      "invalid-request",
+      "unverified-spender",
+      "the quoted target is not AllowanceHolder",
+    );
+  }
   /* The quote JSON is untrusted: the fee terms come from the calldata itself, decoded exactly the
      way `evm-swap` re-decodes them at prepare. */
-  const decoded = decodeEvm(zeroExSwapRequest(network, account, transaction), taker);
+  const decoded = decodeEvm(quoteCallRequest(network, account, transaction), taker);
   if (decoded.summary !== "swap") {
-    throw new ChainError("invalid-request", "the quote's transaction is not a recognised 0x swap");
+    throw badReq("the quote's transaction is not a recognised 0x swap");
   }
   const settlerFees = decoded.settlerFees ?? [];
   const payout = settlerFees.find(
     (f) => f.recipient.toLowerCase() !== ZEROX_FEE_COLLECTOR.toLowerCase(),
   );
   if (body.fees.integrator === null && payout !== undefined) {
-    throw new ChainError(
-      "invalid-request",
-      "the quote hides the integrator fee the calldata charges",
-    );
+    throw badReq("the quote hides the integrator fee the calldata charges");
   }
   if (body.fees.integrator !== null && payout === undefined) {
-    throw new ChainError(
-      "invalid-request",
-      "the quote reports an integrator fee the calldata does not charge",
-    );
+    throw badReq("the quote reports an integrator fee the calldata does not charge");
   }
   if (
     body.fees.integrator !== null &&
     payout !== undefined &&
     fromZeroXToken(body.fees.integrator.token).toLowerCase() !== payout.asset.toLowerCase()
   ) {
-    throw new ChainError(
-      "invalid-request",
-      "the quote's integrator fee token does not match the calldata",
-    );
+    throw badReq("the quote's integrator fee token does not match the calldata");
   }
-  const quote: ZeroExSwapQuote = {
+  const quote: Omit<ZeroExSwapQuote, "approval" | "networkFees"> = {
     provider: "0x",
     network,
     taker,
@@ -199,9 +228,7 @@ export const fetchJupiterQuote = async (
   },
 ): Promise<JupiterBuild | undefined> => {
   const { account, network, sell, buy, amount, slippageBps } = params;
-  if (deps.gateway === undefined) {
-    throw new ChainError("unsupported", "no gateway is configured");
-  }
+  const gateway = requireGateway(deps.gateway);
   if (network !== SOLANA_MAINNET) {
     throw new ChainError("unsupported", "the network does not support Jupiter swaps");
   }
@@ -212,29 +239,34 @@ export const fetchJupiterQuote = async (
     slippageBps < 1 ||
     slippageBps > 5000
   ) {
-    throw new ChainError("invalid-request", "invalid Jupiter amount or slippage");
+    throw badReq("invalid Jupiter amount or slippage");
+  }
+  if (!isSolanaAddress(toMint(sell)) || !isSolanaAddress(toMint(buy))) {
+    throw badReq("invalid Jupiter mint address");
   }
   const taker = await deps.address(account, network);
-  const url = new URL(`${deps.gateway.url.replace(/\/+$/, "")}${swapQuoteSolana.path}`);
-  url.searchParams.set("network", network);
-  url.searchParams.set("inputMint", toMint(sell));
-  url.searchParams.set("outputMint", toMint(buy));
-  url.searchParams.set("amount", amount.toString(10));
-  url.searchParams.set("taker", taker);
-  url.searchParams.set("slippageBps", String(slippageBps));
   const feeAccount = await chooseJupiterFeeAccount(deps.solanaRpc, deps.jupiterFee, sell, buy);
-  if (feeAccount !== undefined && deps.jupiterFee !== undefined) {
-    url.searchParams.set("platformFeeBps", String(deps.jupiterFee.bps));
-    url.searchParams.set("feeAccount", feeAccount.account);
-  }
+  const url = gatewayUrl(gateway, swapQuoteSolana.path, {
+    network,
+    inputMint: toMint(sell),
+    outputMint: toMint(buy),
+    amount: amount.toString(10),
+    taker,
+    slippageBps: String(slippageBps),
+    platformFeeBps:
+      feeAccount !== undefined && deps.jupiterFee !== undefined
+        ? String(deps.jupiterFee.bps)
+        : undefined,
+    feeAccount: deps.jupiterFee === undefined ? undefined : feeAccount?.account,
+  });
   const fetchedAt = deps.now();
-  const res = await gatewayFetch(deps.fetch, deps.gateway)(url, {});
+  const res = await gatewayFetch(deps.fetch, gateway)(url, {});
   if (!res.ok) {
     throw new ChainError("unsupported", `the quote service returned ${res.status}`);
   }
   const body = parseWith(swapQuoteSolana.response, await res.json());
   if (body === undefined) {
-    throw new ChainError("invalid-request", "the quote service returned a malformed response");
+    throw badReq("the quote service returned a malformed response");
   }
   if (!body.liquidity) {
     return undefined;
@@ -268,7 +300,7 @@ export const fetchJupiterQuote = async (
     },
   );
   if (decoded === undefined) {
-    throw new ChainError("invalid-request", "the quote's swap instruction is not recognised");
+    throw badReq("the quote's swap instruction is not recognised");
   }
   bound(decoded.inAmount === inAmount && decoded.quotedOut === outAmount, "decoded amounts");
   bound(decoded.slippageBps === body.slippageBps && body.slippageBps <= slippageBps, "slippage");
@@ -362,7 +394,7 @@ const chooseJupiterFeeAccount = async (
   ]);
   const value = isObject(result) ? result["value"] : undefined;
   if (!Array.isArray(value) || value.length !== candidates.length) {
-    throw new ChainError("invalid-request", "the fee account read returned a malformed response");
+    throw badReq("the fee account read returned a malformed response");
   }
   for (const [i, candidate] of candidates.entries()) {
     const slot: unknown = value[i];
@@ -413,30 +445,30 @@ export const fetchBridgeQuote = async (
     /** Highest relay fee accepted, in basis points of the input amount. */
     readonly maxFeeBps: number;
   },
-): Promise<AcrossBridgeQuote | undefined> => {
+): Promise<Omit<AcrossBridgeQuote, "approval" | "networkFees"> | undefined> => {
   const { account, network, destinationNetwork, inputToken, outputToken, amount, maxFeeBps } =
     params;
+  assertEvmInput(amount);
   if (!Number.isInteger(maxFeeBps) || maxFeeBps < 0 || maxFeeBps > 10_000) {
-    throw new ChainError("invalid-request", "maxFeeBps must be an integer between 0 and 10000");
+    throw badReq("maxFeeBps must be an integer between 0 and 10000");
   }
-  if (deps.gateway === undefined) {
-    throw new ChainError("unsupported", "no gateway is configured");
-  }
+  const gateway = requireGateway(deps.gateway);
   const taker = await deps.address(account, network);
-  const url = new URL(`${deps.gateway.url.replace(/\/+$/, "")}${bridgeQuote.path}`);
-  url.searchParams.set("network", network);
-  url.searchParams.set("destinationNetwork", destinationNetwork);
-  url.searchParams.set("inputToken", inputToken);
-  url.searchParams.set("outputToken", outputToken);
-  url.searchParams.set("amount", amount.toString(10));
-  url.searchParams.set("taker", taker);
-  const res = await gatewayFetch(deps.fetch, deps.gateway)(url, {});
+  const url = gatewayUrl(gateway, bridgeQuote.path, {
+    network,
+    destinationNetwork,
+    inputToken,
+    outputToken,
+    amount: amount.toString(10),
+    taker,
+  });
+  const res = await gatewayFetch(deps.fetch, gateway)(url, {});
   if (!res.ok) {
-    throw new ChainError("invalid-request", `bridge quote failed: ${res.status}`);
+    throw badReq(`bridge quote failed: ${res.status}`);
   }
   const body = parseWith(bridgeQuote.response, await res.json());
   if (body === undefined) {
-    throw new ChainError("invalid-request", "the gateway returned a malformed bridge quote");
+    throw badReq("the gateway returned a malformed bridge quote");
   }
   if (!body.liquidity) {
     return undefined;
@@ -447,9 +479,15 @@ export const fetchBridgeQuote = async (
   bound(body.outputToken.toLowerCase() === outputToken.toLowerCase(), "output token");
   bound(inputAmount === amount, "input amount");
   bound(body.destinationNetwork === destinationNetwork, "destination network");
-  bound(outputAmount >= lessBps(inputAmount, maxFeeBps), "output amount");
+  bound(
+    outputAmount > 0n &&
+      outputAmount <= inputAmount &&
+      outputAmount >= lessBps(inputAmount, maxFeeBps),
+    "output amount",
+  );
   return {
     provider: "across",
+    fees: { relay: { token: body.inputToken, amount: inputAmount - outputAmount } },
     inputToken: body.inputToken,
     outputToken: body.outputToken,
     inputAmount,
@@ -479,7 +517,7 @@ export const fetchBridgeStatus = async (
   url.searchParams.set("txHash", params.txHash);
   const res = await deps.fetch(url, {});
   if (!res.ok) {
-    throw new ChainError("invalid-request", `bridge status failed: ${res.status}`);
+    throw badReq(`bridge status failed: ${res.status}`);
   }
   const body: unknown = await res.json();
   const record = typeof body === "object" && body !== null ? body : {};

@@ -5167,3 +5167,14 @@ For a host upgrading from 0.18.0 to 0.19.0:
 3. **Handle `approval-required` for Spark swaps.** Above 20,000 sats, a swap needs a service
    approval covering those leaves or a transfer approval to the bound SSP covering the package
    total. Do not retry without approval. See [WD-085](docs/decisions/wd-085-spark-ssp-swaps.md).
+
+## 78. EVM quote approvals
+
+`ZeroExSwapQuote` and `AcrossBridgeQuote` now require `approval: EvmApproval` and per-leg
+source-network `networkFees: ReadonlyArray<QuoteNetworkFee>` (and `AcrossBridgeQuote.fees.relay`
+for the relay fee). Discard cached quotes without them and add the fields to fixtures. Use
+`EvmApprovalKind`, `ApprovalExecution`, and `SwapError` from `@qntx/wallet-engine` rather than
+parsing a preparation error. For separate execution, confirm one `evm-approve` at a time and
+re-quote; never reuse the quote from before confirmation. Configure an independent host RPC for
+gateway-served networks. Unverified approval reads and failed gas/fee estimates no longer produce
+a usable quote.

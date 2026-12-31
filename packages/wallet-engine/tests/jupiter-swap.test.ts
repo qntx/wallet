@@ -1058,6 +1058,32 @@ describe("Jupiter network fee estimates", () => {
       await close();
     }
   });
+
+  it("rejects malformed sell or buy mints before reading fee accounts", async () => {
+    const { engine, params, calls, gatewayCalls, close } = await quoteWorld(
+      fixtureFeeBuy,
+      FEE_CONFIG,
+    );
+    try {
+      calls.length = 0;
+      gatewayCalls.length = 0;
+      await Promise.all([
+        expect(engine.swaps.quote({ ...params, sell: "not-a-mint" })).rejects.toMatchObject({
+          code: "invalid-request",
+        }),
+        expect(engine.swaps.quote({ ...params, buy: "0x1234" })).rejects.toMatchObject({
+          code: "invalid-request",
+        }),
+        expect(engine.swaps.quote({ ...params, sell: "" })).rejects.toMatchObject({
+          code: "invalid-request",
+        }),
+      ]);
+      expect(calls).toStrictEqual([]);
+      expect(gatewayCalls).toStrictEqual([]);
+    } finally {
+      await close();
+    }
+  });
 });
 
 const prepare = async (w: ReturnType<typeof world>, quote: JupiterSwapQuote) =>

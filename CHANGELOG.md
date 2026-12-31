@@ -58,6 +58,13 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ### Changed
 
+- `apps/gateway`: production CORS now permits the desktop origin `app://meowl` alongside
+  `https://meowl.xyz`. Staging and native (no `Origin`) behavior are unchanged.
+- `@qntx/wallet-engine`: 0x and Across quotes now require `approval` and per-leg source-network
+  `networkFees` (plus `fees.relay` on Across quotes), showing whether to approve separately or in
+  one delegated call. Preparation rejects changed steps. Delegated Across approvals now target the
+  source SpokePool instead of AllowanceHolder. Unverified spenders, malformed or divergent approval
+  reads, and failed gas/fee estimates throw typed `SwapError`. (MIGRATION §78, #661)
 - `@qntx/wallet-engine/apps/polymarket`: `account.balance` and collateral `refreshAllowance`
   now return `available` in micro-pUSD after open BUY reservations, alongside total `balance`
   and spender `allowances`. These reads require independent wallet-wide `settlement` evidence

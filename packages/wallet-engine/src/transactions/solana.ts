@@ -59,7 +59,7 @@ import { mergeRisk } from "../requests/risk.ts";
 import type { RiskFinding } from "../requests/risk.ts";
 import { parseStakeAccount, STAKE_SEED_PREFIX, stakePositions } from "../staking/index.ts";
 import type { ParsedStakeAccount } from "../staking/index.ts";
-import { QUOTE_MAX_AGE_MS } from "../swaps/index.ts";
+import { invalidRequest, QUOTE_MAX_AGE_MS } from "../swaps/index.ts";
 import type { JupiterSwapQuote } from "../swaps/index.ts";
 import type { JupiterBuild } from "../swaps/jupiter.ts";
 import {
@@ -332,7 +332,7 @@ export const prepareSolana = async (
     }
   }
   if (amount === "max" && solanaInFlight(ctx, network, account)) {
-    throw new ChainError("invalid-request", MAX_IN_FLIGHT_MESSAGE);
+    throw invalidRequest(MAX_IN_FLIGHT_MESSAGE);
   }
   const maxFlags: Array<RequestCheckCode | undefined> = [];
   const flagUnverified = (): void => {
@@ -459,10 +459,7 @@ export const prepareSolana = async (
           ? memos.length === 0
           : memos.length === 1 && memos[0]?.kind === "text" && memos[0].text === params.memo;
       if (!memosMatch) {
-        throw new ChainError(
-          "invalid-request",
-          "the built transaction does not decode to the requested memo",
-        );
+        throw invalidRequest("the built transaction does not decode to the requested memo");
       }
       return ext === undefined || params.token === undefined
         ? decoded
@@ -558,7 +555,7 @@ const priceUnsigned = async (
 ) => {
   const { account, network, fee, unsigned, rpc, independent, intentOf } = args;
   if (typeof fee === "object") {
-    throw new ChainError("invalid-request", "custom fees are EVM and Bitcoin only");
+    throw invalidRequest("custom fees are EVM and Bitcoin only");
   }
   const info = ctx.options.networks.info(network);
   await bindBlockhashToCluster(info, rpc, independent, unsigned.blockhash);
@@ -725,11 +722,11 @@ const stakeAccountInfo = async (
   );
   const value = obj(result?.["value"]);
   if (value === undefined) {
-    throw new ChainError("invalid-request", `${stakeAccount} is not a stake account`);
+    throw invalidRequest(`${stakeAccount} is not a stake account`);
   }
   const parsed = parseStakeAccount(value);
   if (parsed === undefined || obj(value["data"])?.["program"] !== "stake") {
-    throw new ChainError("invalid-request", `${stakeAccount} is not a stake account`);
+    throw invalidRequest(`${stakeAccount} is not a stake account`);
   }
   const lamports = u64(value["lamports"]);
   if (lamports === undefined) {
@@ -781,7 +778,7 @@ const nextStakeSeed = async (
       }
     }
   }
-  throw new ChainError("invalid-request", "no free stake account seed");
+  throw invalidRequest("no free stake account seed");
 };
 
 const currentEpoch = async (rpc: SolanaRpc): Promise<bigint> => {
@@ -820,20 +817,18 @@ export const prepareSolanaStake = async (
       obj(await rpc.call("getStakeMinimumDelegation", [{ commitment: "confirmed" }]))?.["value"],
     );
     if (min === undefined || action.lamports < min) {
-      throw new ChainError(
-        "invalid-request",
+      throw invalidRequest(
         `a stake delegation needs at least ${min?.toString(10) ?? "?"} lamports`,
       );
     }
     const primaryVote = await voteIsCurrent(rpc, action.vote);
     if (!primaryVote) {
-      throw new ChainError("invalid-request", `${action.vote} is not a current vote account`);
+      throw invalidRequest(`${action.vote} is not a current vote account`);
     }
     if (independent.kind === "available") {
       try {
         if (!(await voteIsCurrent(independent.client, action.vote))) {
-          throw new ChainError(
-            "invalid-request",
+          throw invalidRequest(
             `${action.vote} is not a current vote account on the independent endpoint`,
           );
         }
@@ -872,8 +867,7 @@ export const prepareSolanaStake = async (
     ];
     verify = (maxFee) => {
       if (action.lamports + rent + maxFee > balance) {
-        throw new ChainError(
-          "invalid-request",
+        throw invalidRequest(
           `balance ${balance.toString(10)} does not cover the delegation plus rent and fees`,
         );
       }
@@ -881,24 +875,23 @@ export const prepareSolanaStake = async (
   } else if (action.kind === "deactivate") {
     const { parsed } = await stakeAccountInfo(rpc, action.stakeAccount);
     if (parsed.type !== "delegated" || parsed.delegation === undefined) {
-      throw new ChainError("invalid-request", `${action.stakeAccount} is not delegated`);
+      throw invalidRequest(`${action.stakeAccount} is not delegated`);
     }
     if (parsed.staker !== from) {
-      throw new ChainError("invalid-request", "the staker authority is not this account");
+      throw invalidRequest("the staker authority is not this account");
     }
     if (parsed.delegation.deactivationEpoch !== U64_MAX) {
-      throw new ChainError("invalid-request", "the stake account is already deactivating");
+      throw invalidRequest("the stake account is already deactivating");
     }
     intent = { kind: "stake-deactivate", stakeAccount: action.stakeAccount };
     expected = [{ kind: "deactivate", account: action.stakeAccount }];
   } else {
     const { lamports: available, parsed } = await stakeAccountInfo(rpc, action.stakeAccount);
     if (parsed.withdrawer !== from) {
-      throw new ChainError("invalid-request", "the withdrawer authority is not this account");
+      throw invalidRequest("the withdrawer authority is not this account");
     }
     if (action.lamports > available) {
-      throw new ChainError(
-        "invalid-request",
+      throw invalidRequest(
         `withdrawing ${action.lamports.toString(10)} exceeds the account's ${available.toString(10)} lamports`,
       );
     }
@@ -907,8 +900,7 @@ export const prepareSolanaStake = async (
       parsed.type === "initialized" ||
       (parsed.delegation !== undefined && parsed.delegation.deactivationEpoch < epoch);
     if (!withdrawable) {
-      throw new ChainError(
-        "invalid-request",
+      throw invalidRequest(
         "the stake is still delegated or cooling down — withdraw after the cooldown epoch",
       );
     }
@@ -945,10 +937,7 @@ export const prepareSolanaStake = async (
         intent.verifiability !== "full" ||
         !actionsEqual(intent.staking ?? [], expected)
       ) {
-        throw new ChainError(
-          "invalid-request",
-          "built transaction did not decode as the expected stake operation",
-        );
+        throw invalidRequest("built transaction did not decode as the expected stake operation");
       }
       return intent;
     },
@@ -979,7 +968,7 @@ const nftAccount = async (
           primary.data.length === other.data.length &&
           primary.data.every((b, i) => b === (other.data[i] ?? -1)));
       if (!same) {
-        throw new ChainError("invalid-request", `the endpoints disagree on the ${what}`);
+        throw invalidRequest(`the endpoints disagree on the ${what}`);
       }
     } catch (error) {
       if (error instanceof ChainError) {
@@ -1067,7 +1056,7 @@ export const prepareSolanaNftSend = async (
         outflow.amount.asset !== asset ||
         outflow.amount.amount !== "1"
       ) {
-        throw new ChainError("invalid-request", "the built transfer does not decode to the send");
+        throw invalidRequest("the built transfer does not decode to the send");
       }
       return intent;
     },
@@ -1167,7 +1156,7 @@ const prepareSplNft = async (
         outflow.amount.asset !== asset ||
         outflow.amount.amount !== "1"
       ) {
-        throw new ChainError("invalid-request", "the built transfer does not decode to the send");
+        throw invalidRequest("the built transfer does not decode to the send");
       }
       return intent;
     },
@@ -1649,7 +1638,7 @@ const readTable = async (rpc: SolanaRpc, table: string): Promise<ReadonlyArray<s
   const raw = arr(value?.["data"]);
   const data = raw?.[0];
   if (typeof value?.["owner"] !== "string" || typeof data !== "string" || raw?.[1] !== "base64") {
-    throw new ChainError("invalid-request", `the swap lookup table ${table} is not on chain`);
+    throw invalidRequest(`the swap lookup table ${table} is not on chain`);
   }
   return readLookupTable(value["owner"], data);
 };
@@ -1668,7 +1657,7 @@ const swapInputs = async (
   const { account, network, quote, fee } = input;
   const from = quote.taker;
   if (network !== SOLANA_MAINNET || quote.network !== network) {
-    throw new ChainError("invalid-request", "Jupiter swaps are mainnet-only");
+    throw invalidRequest("Jupiter swaps are mainnet-only");
   }
   assertFreshJupiterQuote(quote, reads.now());
   const rpc = reads.networks.pinnedSolanaRpc(network);
@@ -1685,7 +1674,7 @@ const swapInputs = async (
       other !== undefined &&
       (other.length !== addresses.length || other.some((a, i) => a !== addresses[i]))
     ) {
-      throw new ChainError("invalid-request", "the endpoints disagree on a swap lookup table");
+      throw invalidRequest("the endpoints disagree on a swap lookup table");
     }
     tables.push({ address: table, addresses });
   }
@@ -1714,7 +1703,7 @@ const swapInputs = async (
 export const assertFreshJupiterQuote = (quote: JupiterBuild, now: number): void => {
   const age = now - quote.fetchedAt;
   if (!Number.isFinite(age) || age < 0 || age > QUOTE_MAX_AGE_MS) {
-    throw new ChainError("invalid-request", "the swap quote is stale — fetch a fresh one");
+    throw invalidRequest("the swap quote is stale — fetch a fresh one");
   }
 };
 
@@ -1737,7 +1726,7 @@ export const prepareSolanaSwap = async (
   const { account, network, quote } = input;
   const from = await accountAddressOf(ctx, account, "solana.bip44-change", network);
   if (quote.taker !== from) {
-    throw new ChainError("invalid-request", "the swap quote is for a different taker");
+    throw invalidRequest("the swap quote is for a different taker");
   }
   const inputs = await swapInputs(ctx.options, input);
   const prepared = await finishPrepared(ctx, { ...inputs, apis: ctx.options.chains });

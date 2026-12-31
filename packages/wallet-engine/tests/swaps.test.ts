@@ -1,13 +1,32 @@
 import { readFileSync } from "node:fs";
 
-import { describe, expect, it } from "vite-plus/test";
+import * as fc from "fast-check";
+import { decodeFunctionData, erc20Abi, getAddress, isHex } from "viem";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { Wallet } from "@qntx/wallet";
 import type { SignRequest } from "@qntx/wallet-chains";
-import { ALLOWANCE_HOLDER, EVM_DELEGATOR, EVM_NATIVE_ASSET } from "@qntx/wallet-chains/evm";
+import { ChainError } from "@qntx/wallet-chains";
+import {
+  ACROSS_SPOKEPOOLS,
+  ALLOWANCE_HOLDER,
+  EVM_DELEGATOR,
+  EVM_NATIVE_ASSET,
+  PERMIT2_ADDRESS,
+  decodeAcross,
+  decodeBatchExecute,
+} from "@qntx/wallet-chains/evm";
 import type { chains } from "@qntx/wallet/chains";
 
-import { createWalletEngine } from "../src/engine.ts";
+import { EvmChainAdapter, l1FeeBound } from "../src/chains/evm.ts";
+import {
+  ApprovalExecution,
+  EvmApprovalKind,
+  SwapError,
+  createWalletEngine,
+  createMemoryPublicStore,
+} from "../src/index.ts";
+import type { AcrossBridgeQuote, WalletEngine } from "../src/index.ts";
 import { NetworkController } from "../src/networks/controller.ts";
 import { RequestController } from "../src/requests/controller.ts";
 import type { SparkController } from "../src/spark/controller.ts";
@@ -57,6 +76,8 @@ const NATIVE_EXEC =
 
 const nativeQuote = (): ZeroExSwapQuote => ({
   provider: "0x",
+  approval: { kind: "native", network: N1 },
+  networkFees: [{ network: N1, units: 0n }],
   network: N1,
   taker: "0xb1673a692f7f99DDEdd49c4a307B367544A3c4c2",
   sell: EVM_NATIVE_ASSET,
@@ -71,8 +92,11 @@ const nativeQuote = (): ZeroExSwapQuote => ({
   fetchedAt: 0,
 });
 
+const allowanceTerms = { network: N1, token: USDC, spender: AH, required: 10000000n };
 const quote = (overrides: Partial<ZeroExSwapQuote> = {}): ZeroExSwapQuote => ({
   provider: "0x",
+  approval: { ...allowanceTerms, kind: "sufficient" },
+  networkFees: [{ network: N1, units: 0n }],
   network: N1,
   taker: ADDR,
   sell: USDC,
@@ -183,7 +207,7 @@ const simResult = (
   };
 };
 
-function world(options: {
+type RpcOptions = {
   address?: string;
   code?: Record<string, string>;
   allowance?: bigint;
@@ -193,17 +217,24 @@ function world(options: {
   prevFail?: boolean;
   ahCode?: string;
   independentAhCode?: string;
+  independentAllowance?: bigint | "fail" | undefined;
+  rawAllowance?: string | undefined;
+  estimateGas?: ((params: unknown) => string) | undefined;
+  feeFail?: boolean | undefined;
+  onRead?: () => void;
+  failPrimary?: boolean;
   independentSettler?: string;
   independentRegistryFail?: boolean;
   sim?: unknown;
   net?: string;
   chainIdHex?: string;
+  l1Fee?: bigint;
   zeroxFee?: { readonly bps: number; readonly recipient: string };
-}) {
+};
+function rpcWorld(options: RpcOptions) {
   const net = options.net ?? N1;
   const calls: Array<{ url: string; method: string; params?: unknown }> = [];
-  const signedRequests: SignRequest[] = [];
-  const code = { [EVM_DELEGATOR.address.toLowerCase()]: DEL_CODE, ...options.code };
+  const code = { [EVM_DELEGATOR.address.toLowerCase()]: DEL_CODE };
   const fetchImpl: typeof globalThis.fetch = async (input, init) => {
     await Promise.resolve();
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
@@ -227,7 +258,7 @@ function world(options: {
         }
         return reply(ah);
       }
-      return reply(code[p?.toLowerCase() ?? ""] ?? "0x");
+      return reply(options.code?.[p.toLowerCase()] ?? code[p.toLowerCase()] ?? "0x");
     }
     if (body.method === "eth_call") {
       const call = body.params?.[0] as { to?: string; data?: string } | undefined;
@@ -238,7 +269,19 @@ function world(options: {
         return reply(word(PRE));
       }
       if (selector === "0xdd62ed3e") {
-        return reply(word(options.allowance ?? 0n));
+        options.onRead?.();
+        if (url === HOST ? options.independentAllowance === "fail" : options.failPrimary) {
+          return Response.json({
+            jsonrpc: "2.0",
+            id: 1,
+            error: { code: 3, message: "unavailable" },
+          });
+        }
+        if (options.rawAllowance !== undefined) {
+          return reply(options.rawAllowance);
+        }
+        const comparison = url === HOST ? options.independentAllowance : undefined;
+        return reply(word(comparison ?? options.allowance ?? 0n));
       }
       if (selector === "0x6352211e") {
         const independent = url === HOST;
@@ -252,6 +295,13 @@ function world(options: {
           ? (options.independentSettler ?? options.settler)
           : options.settler;
         return reply(addr(settler ?? SETTLER));
+      }
+      if (
+        options.l1Fee !== undefined &&
+        call?.to?.toLowerCase() === "0x420000000000000000000000000000000000000f" &&
+        selector === "0x49948e0e"
+      ) {
+        return reply(word(options.l1Fee));
       }
       if (selector === "0xe2603dc2") {
         if (options.prevFail === true) {
@@ -271,6 +321,24 @@ function world(options: {
           buyAmount: 800000000000000n,
         });
       return reply(typeof sim === "function" ? sim(body.params) : sim);
+    }
+    if (body.method === "eth_estimateGas" && options.estimateGas !== undefined) {
+      const result = options.estimateGas(body.params);
+      if (result === "revert") {
+        return Response.json({
+          jsonrpc: "2.0",
+          id: 1,
+          error: { code: 3, message: "execution reverted" },
+        });
+      }
+      return reply(result);
+    }
+    if ((body.method === "eth_feeHistory" || body.method === "eth_gasPrice") && options.feeFail) {
+      return Response.json({
+        jsonrpc: "2.0",
+        id: 1,
+        error: { code: -32000, message: "fees unavailable" },
+      });
     }
     const base: Record<string, unknown> = {
       eth_chainId: options.chainIdHex ?? "0x1",
@@ -294,6 +362,12 @@ function world(options: {
           error: { code: -32601, message: `method not found: ${body.method}` },
         });
   };
+  return { calls, fetchImpl, net };
+}
+
+function world(options: RpcOptions) {
+  const { calls, fetchImpl, net } = rpcWorld(options);
+  const signedRequests: SignRequest[] = [];
   const networks = new NetworkController({
     ...idleNetworkDeps,
     fetch: fetchImpl,
@@ -469,22 +543,1059 @@ describe("evm-swap", () => {
     await expect(prepareSwap(w)).rejects.toThrow("unrecognised Settler");
   });
 
-  it("flags reads-unverified when the independent endpoint fails", async () => {
+  it("refuses an unverified AllowanceHolder when the independent endpoint fails", async () => {
     const w = world({ allowance: 10000000n, independentAhCode: "fail" });
     await w.start();
-    const request = await prepareSwap(w);
-    expect(request.checks).toContain("reads-unverified");
+    await expect(prepareSwap(w)).rejects.toMatchObject({ code: "unsupported" });
   });
 });
 
 const designator = (a: string) => `0xef0100${a.slice(2)}`;
 const OURS = { [ADDR.toLowerCase()]: designator(EVM_DELEGATOR.address) };
 
+const POOL = ACROSS_SPOKEPOOLS[1]!;
+const BASE = "eip155:8453";
+const INPUT = { kind: "imported", family: "evm", keyId: "quote" } as const;
+const SWAP = {
+  account: INPUT,
+  network: N1,
+  sell: USDC,
+  buy: BUY_TOKEN,
+  amount: 123n,
+  slippageBps: 1000,
+};
+const BRIDGE = {
+  account: INPUT,
+  network: N1,
+  destinationNetwork: BASE,
+  inputToken: USDC,
+  outputToken: BUY_TOKEN,
+  amount: 123n,
+  maxFeeBps: 100,
+};
+const data123 = EXEC_DATA.replaceAll(word(10000000n).slice(2), word(123n).slice(2));
+const SWAP_BODY = {
+  liquidity: true,
+  provider: "0x",
+  sellToken: USDC,
+  buyToken: BUY_TOKEN,
+  sellAmount: "123",
+  buyAmount: String(quote().buyAmount),
+  minBuyAmount: String(quote().minBuyAmount),
+  allowanceTarget: AH,
+  transaction: { to: AH, data: data123, value: "0", gas: null },
+  fees: { integrator: null, zeroEx: null },
+  blockNumber: "1",
+};
+const BRIDGE_BODY = {
+  liquidity: true,
+  provider: "across",
+  inputToken: USDC,
+  outputToken: BUY_TOKEN,
+  inputAmount: "123",
+  outputAmount: "122",
+  destinationNetwork: BASE,
+  quoteTimestamp: 0,
+  fillDeadline: 7200,
+  exclusiveRelayer: SETTLER,
+  exclusivityParameter: 160,
+  spokePool: POOL,
+  limits: { minDeposit: "1", maxDeposit: "500" },
+};
+
+const publicWorld = async (
+  hosts = [HOST],
+  extra?: {
+    net?: string;
+    chainIdHex?: string;
+    l1Fee?: bigint;
+    openStore?: () => Promise<ReturnType<typeof createMemoryEngineStore>>;
+  },
+) => {
+  const gatewayCalls: string[] = [];
+  const state: RpcOptions & {
+    now: number;
+    swap: unknown;
+    bridge: unknown;
+    status: string;
+    onGateway?: (path: string) => Promise<void>;
+  } = {
+    allowance: 0n,
+    address: ADDR,
+    now: 0,
+    status: "unlocked",
+    swap: SWAP_BODY,
+    bridge: BRIDGE_BODY,
+    sim: simResult({ ...quote(), sellAmount: 123n }),
+    ...(extra?.net === undefined ? {} : { net: extra.net }),
+    ...(extra?.chainIdHex === undefined ? {} : { chainIdHex: extra.chainIdHex }),
+    ...(extra?.l1Fee === undefined ? {} : { l1Fee: extra.l1Fee }),
+  };
+  const w = rpcWorld(state);
+  const listeners = new Set<() => void>();
+  const setStatus = (status: string) => {
+    state.status = status;
+    for (const notify of listeners) {
+      notify();
+    }
+  };
+  const lock = () => {
+    setStatus("locked");
+  };
+  const unlock = () => {
+    setStatus("unlocked");
+  };
+  const wallet = {
+    getSnapshot: () => ({
+      vault: { status: state.status },
+      wallets: [{ walletId: ACCOUNT.walletId, custody: "vault" }],
+    }),
+    subscribe: (notify: () => void) => {
+      listeners.add(notify);
+      return () => listeners.delete(notify);
+    },
+    keys: { list: async () => Promise.resolve([{ ...INPUT, address: state.address }]) },
+  } as unknown as Wallet;
+  let id = 0;
+  const engine = createWalletEngine({
+    wallet,
+    verifyEvent: () => true,
+    fetch: async (input, init) => {
+      const url = new URL(typeof input === "string" || input instanceof URL ? input : input.url);
+      if (url.pathname === "/v1/quotes/swap") {
+        gatewayCalls.push(url.pathname);
+        await state.onGateway?.(url.pathname);
+        return Response.json(state.swap);
+      }
+      if (url.pathname === "/v1/quotes/bridge") {
+        gatewayCalls.push(url.pathname);
+        await state.onGateway?.(url.pathname);
+        return Response.json(state.bridge);
+      }
+      return w.fetchImpl(input, init);
+    },
+    random: (n) => new Uint8Array(n).fill(++id),
+    now: () => state.now,
+    logger,
+    setTimer: () => () => undefined,
+    showCallsStatus: () => undefined,
+    publicStore: createMemoryPublicStore(),
+    openStore: extra?.openStore ?? (async () => Promise.resolve(createMemoryEngineStore())),
+    gateway: { url: GW },
+    rpc: { [w.net]: hosts },
+  });
+  await new Promise<void>((resolve, reject) => {
+    const off = engine.status.subscribe(({ status }) => {
+      if (status !== "starting") {
+        off();
+        if (status === "started") {
+          resolve();
+        } else {
+          reject(new Error("engine failed to start"));
+        }
+      }
+    });
+  });
+  const switchAccount = () => {
+    engine.accounts.addGroups(ACCOUNT.walletId, [1]);
+    engine.accounts.select(ACCOUNT.walletId, 1);
+    engine.accounts.select(ACCOUNT.walletId, 0);
+  };
+  return { engine, state, calls: w.calls, gatewayCalls, lock, unlock, switchAccount };
+};
+
+type Quote = AcrossBridgeQuote | ZeroExSwapQuote;
+const prepareQuote = async (engine: WalletEngine, q: Quote) => {
+  const common = { account: INPUT, network: N1, fee: "normal" } as const;
+  return engine.requests.prepare(
+    q.provider === "0x"
+      ? { ...common, method: "evm-swap", quote: q }
+      : { ...common, method: "evm-bridge", quote: q },
+  );
+};
+const swap123 = async (engine: WalletEngine) => {
+  const q = await engine.swaps.quote(SWAP);
+  if (q?.provider !== "0x") {
+    throw new Error("expected 0x liquidity");
+  }
+  return q;
+};
+const bridge123 = async (engine: WalletEngine) => {
+  const q = await engine.bridges.quote(BRIDGE);
+  if (!q) {
+    throw new Error("expected Across liquidity");
+  }
+  return q;
+};
+const assertApprovalCall = (
+  call: { to: string; data: string; value: bigint },
+  spender: string,
+  amount: bigint,
+) => {
+  expect(call.to).toBe(getAddress(USDC));
+  expect(call.value).toBe(0n);
+  if (!isHex(call.data)) {
+    throw new Error("approval must be hex");
+  }
+  expect(decodeFunctionData({ abi: erc20Abi, data: call.data })).toStrictEqual({
+    functionName: "approve",
+    args: [getAddress(spender), amount],
+  });
+};
+const allowanceTable = [
+  [0n, EvmApprovalKind.Exact, [123n]],
+  [1n, EvmApprovalKind.ResetThenExact, [0n, 123n]],
+  [122n, EvmApprovalKind.ResetThenExact, [0n, 123n]],
+  [123n, EvmApprovalKind.Sufficient, []],
+  [124n, EvmApprovalKind.Sufficient, []],
+] as const;
+const invalid = { code: "invalid-request" };
+const unavailable = { code: "unsupported" };
+
+const checkPrepared = async (
+  w: Awaited<ReturnType<typeof publicWorld>>,
+  q: Quote,
+  amounts: ReadonlyArray<bigint>,
+) => {
+  const { engine, calls } = w;
+  const decision = q.approval;
+  if (decision.kind === "native") {
+    throw new Error("expected token");
+  }
+  const separate = "execution" in decision && decision.execution === ApprovalExecution.Separate;
+  if (separate) {
+    await expect(prepareQuote(engine, q)).rejects.toMatchObject(invalid);
+  }
+  const pending = separate
+    ? await engine.requests.prepare({
+        account: INPUT,
+        network: N1,
+        fee: "normal",
+        method: "evm-approve",
+        token: decision.token,
+        spender: decision.spender,
+        amount: amounts[0]!,
+      })
+    : await prepareQuote(engine, q);
+  const params = calls.findLast((c) => c.method === "eth_estimateGas")?.params;
+  expect(params).toHaveLength(1);
+  const [tx] = params as [{ to: string; value: string; data: string }];
+  const outer = { to: tx.to, data: tx.data, value: BigInt(tx.value) };
+  if (separate) {
+    assertApprovalCall(outer, decision.spender, amounts[0]!);
+  } else {
+    const batch = amounts.length === 0 ? [outer] : decodeBatchExecute(tx.data);
+    expect(tx.to.toLowerCase()).toBe(
+      (amounts.length === 0 ? decision.spender : ADDR).toLowerCase(),
+    );
+    expect(batch).toHaveLength(amounts.length + 1);
+    for (const [i, amount] of amounts.entries()) {
+      assertApprovalCall(batch![i]!, decision.spender, amount);
+    }
+    const last = batch!.at(-1)!;
+    if (q.provider === "0x") {
+      expect(last).toStrictEqual({ to: getAddress(AH), data: data123, value: 0n });
+    } else {
+      expect(decodeAcross(1, last)).toMatchObject({
+        outflows: [{ to: POOL, amount: { asset: getAddress(USDC), amount: "123" } }],
+        minimumReceived: [
+          { to: getAddress(ADDR), amount: { asset: getAddress(BUY_TOKEN), amount: "122" } },
+        ],
+        bridge: { destinationNetwork: BASE, refundTo: getAddress(ADDR), fillDeadline: 7200 },
+      });
+    }
+  }
+  engine.requests.reject(pending.id);
+};
+
+const checkTable = async ([allowance, kind, amounts]: (typeof allowanceTable)[number]) => {
+  await Promise.all(
+    [{}, OURS, { [ADDR]: designator(USDC) }].map(async (code) => {
+      const w = await publicWorld();
+      const { engine, state, calls } = w;
+      try {
+        state.allowance = allowance;
+        state.code = code;
+        const swap = await swap123(engine);
+        const bridge = await bridge123(engine);
+        const execution = code === OURS ? ApprovalExecution.Combined : ApprovalExecution.Separate;
+        const expected = {
+          network: N1,
+          token: USDC,
+          required: 123n,
+          kind,
+          ...(amounts.length > 0 ? { execution } : {}),
+        };
+        expect(swap.approval).toStrictEqual({ ...expected, spender: AH });
+        expect(bridge.approval).toStrictEqual({ ...expected, spender: POOL });
+        expect(engine.requests.getState().requests).toStrictEqual({});
+        await expect(engine.requests.signLog()).resolves.toStrictEqual([]);
+        for (const spender of [AH, POOL]) {
+          const data = `0xdd62ed3e${addr(ADDR).slice(2)}${addr(spender).slice(2)}`.toLowerCase();
+          expect(
+            calls.filter(
+              (c) =>
+                c.method === "eth_call" && JSON.stringify(c.params).toLowerCase().includes(data),
+            ),
+          ).toHaveLength(2);
+        }
+        expect(
+          calls.some((c) =>
+            ["eth_getTransactionCount", "eth_sendRawTransaction"].includes(c.method),
+          ),
+        ).toBe(false);
+        await checkPrepared(w, swap, amounts);
+        await checkPrepared(w, bridge, amounts);
+      } finally {
+        await engine.destroy();
+      }
+    }),
+  );
+};
+
+const events = ["read", "delegate", "approve", "switch", "lock", "restart"] as const;
+type Event = (typeof events)[number];
+const traces = (prefix: Event[]): Event[][] =>
+  prefix.length === 4
+    ? [prefix]
+    : [prefix, ...events.flatMap((event) => traces([...prefix, event]))];
+
+/* A confirmed approval changes chain state, not the engine. A fresh engine sees the same chain. */
+const runTrace = async (steps: ReadonlyArray<Event>) => {
+  let w = await publicWorld();
+  let delegated = false;
+  let approved = false;
+  const step = async (event: Event): Promise<void> => {
+    switch (event) {
+      case "restart":
+        await w.engine.destroy();
+        w = await publicWorld();
+        break;
+      case "delegate":
+        delegated = !delegated;
+        break;
+      case "approve":
+        approved = !approved;
+        break;
+      case "switch":
+      case "lock":
+      case "read": {
+        const { engine, state } = w;
+        state.allowance = approved ? 123n : 0n;
+        state.code = delegated ? OURS : {};
+        if (state.status === "locked") {
+          await expect(engine.bridges.quote(BRIDGE)).rejects.toMatchObject(invalid);
+        } else if (event === "read") {
+          const expected = approved
+            ? { kind: "sufficient" }
+            : { kind: "exact", execution: delegated ? "combined" : "separate" };
+          await expect(engine.bridges.quote(BRIDGE)).resolves.toMatchObject({ approval: expected });
+        } else {
+          state.onRead = event === "switch" ? w.switchAccount : w.lock;
+          await expect(engine.bridges.quote(BRIDGE)).rejects.toMatchObject(invalid);
+          delete state.onRead;
+        }
+        break;
+      }
+    }
+    expect(w.engine.requests.getState().requests).toStrictEqual({});
+  };
+  try {
+    for (const event of steps) {
+      // oxlint-disable-next-line no-await-in-loop -- each event sees the preceding transition
+      await step(event);
+    }
+  } finally {
+    await w.engine.destroy();
+  }
+};
+
+describe("read-only EVM quotes", () => {
+  it("quotes only the required approvals for the verified spender", async () => {
+    expect.hasAssertions();
+    await Promise.all(allowanceTable.map(checkTable));
+  });
+
+  it.each(events.flatMap((first) => events.map((second) => [first, second] as const)))(
+    "exhausts traces through four events starting with %s, %s",
+    async (first, second) => {
+      expect.hasAssertions();
+      await Promise.all(traces([first, second]).map(runTrace));
+    },
+  );
+
+  it("checks each single event from a fresh session", async () => {
+    expect.hasAssertions();
+    await Promise.all(events.map(async (event) => runTrace([event])));
+  });
+
+  it("recomputes approval on longer traces", async () => {
+    expect.hasAssertions();
+    await fc.assert(
+      fc.property(fc.array(fc.constantFrom(...events), { minLength: 5, maxLength: 12 }), runTrace),
+      { seed: 661, numRuns: 30 },
+    );
+  });
+
+  it("distinguishes native inputs from a 0x sale of wrapped native", async () => {
+    const { engine, state } = await publicWorld();
+    try {
+      const { taker, sellAmount, buyAmount, minBuyAmount } = nativeQuote();
+      state.address = taker;
+      state.swap = {
+        ...SWAP_BODY,
+        sellToken: `0x${"ee".repeat(20)}`,
+        buyToken: USDC,
+        sellAmount: String(sellAmount),
+        buyAmount: String(buyAmount),
+        minBuyAmount: String(minBuyAmount),
+        allowanceTarget: null,
+        transaction: { to: AH, data: NATIVE_EXEC, value: String(sellAmount), gas: null },
+      };
+      const native = { kind: EvmApprovalKind.Native, network: N1 };
+      const sale = await engine.swaps.quote({
+        ...SWAP,
+        sell: EVM_NATIVE_ASSET,
+        buy: USDC,
+        amount: sellAmount,
+      });
+      expect(sale).toMatchObject({ provider: "0x", approval: native });
+      const weth = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2";
+      state.bridge = { ...BRIDGE_BODY, inputToken: weth };
+      const deposit = await engine.bridges.quote({ ...BRIDGE, inputToken: weth });
+      expect(deposit?.approval).toStrictEqual(native);
+      state.address = ADDR;
+      state.swap = {
+        ...SWAP_BODY,
+        sellToken: weth,
+        allowanceTarget: null,
+        transaction: {
+          ...SWAP_BODY.transaction,
+          data: data123.replace(USDC.slice(2).toLowerCase(), weth.slice(2).toLowerCase()),
+        },
+      };
+      await expect(engine.swaps.quote({ ...SWAP, sell: weth })).resolves.toMatchObject({
+        approval: { kind: "exact", token: weth, spender: AH },
+      });
+    } finally {
+      await engine.destroy();
+    }
+  });
+
+  it("rejects invalid amounts even when the gateway reports no liquidity", async () => {
+    const { engine, state } = await publicWorld();
+    try {
+      state.swap = { liquidity: false };
+      state.bridge = { liquidity: false };
+      await expect(engine.swaps.quote(SWAP)).resolves.toBeUndefined();
+      await expect(engine.bridges.quote(BRIDGE)).resolves.toBeUndefined();
+      await Promise.all(
+        [0n, -1n, 2n ** 256n].map(async (amount) => {
+          await expect(engine.bridges.quote({ ...BRIDGE, amount })).rejects.toMatchObject(invalid);
+          await expect(engine.swaps.quote({ ...SWAP, amount })).rejects.toMatchObject(invalid);
+        }),
+      );
+      const max = 2n ** 256n - 1n;
+      state.bridge = { ...BRIDGE_BODY, inputAmount: String(max), outputAmount: String(max) };
+      await expect(engine.bridges.quote({ ...BRIDGE, amount: max })).rejects.toMatchObject(invalid);
+    } finally {
+      await engine.destroy();
+    }
+  });
+
+  it("rejects wrong terms, unavailable code and disabled routes", async () => {
+    const { engine, state } = await publicWorld();
+    try {
+      state.bridge = { ...BRIDGE_BODY, spokePool: AH };
+      await expect(engine.bridges.quote(BRIDGE)).rejects.toMatchObject(invalid);
+      state.bridge = { ...BRIDGE_BODY, destinationNetwork: N1 };
+      await expect(
+        engine.bridges.quote({ ...BRIDGE, destinationNetwork: N1 }),
+      ).rejects.toMatchObject(invalid);
+      state.swap = { ...SWAP_BODY, allowanceTarget: POOL };
+      await expect(engine.swaps.quote(SWAP)).rejects.toMatchObject(invalid);
+      state.swap = { ...SWAP_BODY, minBuyAmount: String(quote().minBuyAmount + 1n) };
+      await expect(engine.swaps.quote(SWAP)).rejects.toMatchObject(invalid);
+      state.swap = SWAP_BODY;
+      state.independentAhCode = "0x1234";
+      await expect(engine.swaps.quote(SWAP)).rejects.toMatchObject(invalid);
+      state.independentAhCode = "fail";
+      await expect(engine.swaps.quote(SWAP)).rejects.toMatchObject(unavailable);
+      state.bridge = { liquidity: false };
+      await engine.networks.setEnabled(BASE, false);
+      await expect(engine.bridges.quote(BRIDGE)).rejects.toMatchObject(unavailable);
+      state.swap = { liquidity: false };
+      await engine.networks.setEnabled(N1, false);
+      await expect(engine.swaps.quote(SWAP)).rejects.toMatchObject(unavailable);
+    } finally {
+      await engine.destroy();
+    }
+  });
+
+  it("compares steps rather than raw allowances and rechecks the account and clock after reads", async () => {
+    const w = await publicWorld();
+    const { engine, state } = w;
+    try {
+      state.allowance = 1n;
+      state.code = OURS;
+      const bridge = await bridge123(engine);
+      state.allowance = 122n;
+      state.now = 60_000;
+      await checkPrepared(w, bridge, [0n, 123n]);
+      state.code = {};
+      await expect(prepareQuote(engine, bridge)).rejects.toMatchObject(invalid);
+      state.code = OURS;
+      state.onRead = () => {
+        state.now = 60_001;
+      };
+      await expect(prepareQuote(engine, bridge)).rejects.toMatchObject(invalid);
+      state.onRead = () => {
+        state.now += 60_001;
+      };
+      await expect(engine.swaps.quote(SWAP)).rejects.toMatchObject(invalid);
+      state.onRead = () => {
+        state.address = BUY_TOKEN;
+      };
+      await expect(engine.bridges.quote(BRIDGE)).rejects.toMatchObject(invalid);
+    } finally {
+      await engine.destroy();
+    }
+  });
+
+  it.each(["lock", "switchAccount"] as const)(
+    "voids a prepare overtaken by %s",
+    async (transition) => {
+      const w = await publicWorld();
+      try {
+        w.state.allowance = 123n;
+        const swap = await swap123(w.engine);
+        w.state.onRead = w[transition];
+        await expect(prepareQuote(w.engine, swap)).rejects.toMatchObject(invalid);
+        expect(w.engine.requests.getState().requests).toStrictEqual({});
+        expect(w.calls.some((c) => c.method === "eth_getTransactionCount")).toBe(false);
+      } finally {
+        await w.engine.destroy();
+      }
+    },
+  );
+
+  it("will not quote against an uncorroborated gateway", async () => {
+    const { engine } = await publicWorld([]);
+    try {
+      await expect(engine.swaps.quote(SWAP)).rejects.toMatchObject(unavailable);
+      await expect(engine.bridges.quote(BRIDGE)).rejects.toMatchObject(unavailable);
+    } finally {
+      await engine.destroy();
+    }
+  });
+
+  it("refuses divergent registry answers even when both recognise the Settler", async () => {
+    const { engine, state } = await publicWorld();
+    try {
+      state.independentSettler = USDC;
+      state.prev = SETTLER;
+      await expect(engine.swaps.quote(SWAP)).rejects.toMatchObject(unavailable);
+      state.settler = USDC;
+      await expect(engine.swaps.quote(SWAP)).resolves.toMatchObject({ provider: "0x" });
+      state.prevFail = true;
+      await expect(engine.swaps.quote(SWAP)).rejects.toMatchObject(unavailable);
+    } finally {
+      await engine.destroy();
+    }
+  });
+
+  it("rejects a wrong RPC network, divergent allowance and bad delegator code", async () => {
+    const { engine, state } = await publicWorld();
+    try {
+      state.chainIdHex = "0x2";
+      await expect(engine.bridges.quote(BRIDGE)).rejects.toMatchObject(unavailable);
+      state.chainIdHex = "0x1";
+      state.code = { ...OURS, [EVM_DELEGATOR.address.toLowerCase()]: "0x1234" };
+      await expect(engine.bridges.quote(BRIDGE)).rejects.toMatchObject(invalid);
+      delete state.code;
+      state.onRead = () => {
+        state.independentAllowance = 123n;
+      };
+      await expect(engine.swaps.quote(SWAP)).rejects.toMatchObject(unavailable);
+    } finally {
+      await engine.destroy();
+    }
+  });
+
+  it("refuses forged approvals, changed steps and divergent RPCs before review", async () => {
+    const { engine, state } = await publicWorld();
+    try {
+      state.allowance = 122n;
+      state.code = OURS;
+      const swap = await swap123(engine);
+      const bridge = await bridge123(engine);
+      await Promise.all(
+        (
+          [
+            [swap, AH],
+            [bridge, POOL],
+          ] as const
+        ).map(async ([q, spender]) => {
+          await Promise.all(
+            [
+              { spender: ADDR },
+              { token: BUY_TOKEN },
+              { required: 1n },
+              { network: BASE },
+              { kind: EvmApprovalKind.Exact },
+              { execution: ApprovalExecution.Separate },
+            ].map(async (patch) => {
+              const shown = {
+                network: N1,
+                spender,
+                token: USDC,
+                required: 123n,
+                kind: EvmApprovalKind.ResetThenExact,
+                execution: ApprovalExecution.Combined,
+                ...patch,
+              };
+              await expect(prepareQuote(engine, { ...q, approval: shown })).rejects.toMatchObject(
+                invalid,
+              );
+            }),
+          );
+          await expect(prepareQuote(engine, { ...q, fetchedAt: 1 })).rejects.toMatchObject(invalid);
+        }),
+      );
+      state.allowance = 123n;
+      await expect(prepareQuote(engine, swap)).rejects.toMatchObject(invalid);
+      await expect(prepareQuote(engine, bridge)).rejects.toMatchObject(invalid);
+      state.independentAllowance = 122n;
+      await expect(prepareQuote(engine, swap)).rejects.toMatchObject(unavailable);
+      await expect(engine.bridges.quote(BRIDGE)).rejects.toMatchObject(unavailable);
+      state.independentAllowance = "fail";
+      await expect(engine.swaps.quote(SWAP)).rejects.toMatchObject(unavailable);
+      delete state.independentAllowance;
+      state.failPrimary = true;
+      await expect(engine.bridges.quote(BRIDGE)).rejects.toMatchObject(unavailable);
+      expect(engine.requests.getState().requests).toStrictEqual({});
+    } finally {
+      await engine.destroy();
+    }
+  });
+
+  const expectSwapError = async (
+    promise: Promise<unknown>,
+    reason: SwapError["reason"],
+    code?: string,
+  ): Promise<void> => {
+    await expect(promise).rejects.toSatisfy(
+      (error: unknown) =>
+        error instanceof SwapError &&
+        error instanceof ChainError &&
+        error.reason === reason &&
+        (code === undefined || error.code === code),
+    );
+  };
+
+  const gasSequence = (results: ReadonlyArray<string>) => {
+    let index = 0;
+    return () => results[index++] ?? "revert";
+  };
+
+  // @spec WE-SWAP-APPROVALS
+  it("exposes_verified_evm_approval_steps", async () => {
+    const w = await publicWorld();
+    try {
+      w.state.allowance = 0n;
+      const eoaSwap = await swap123(w.engine);
+      expect(eoaSwap.approval).toStrictEqual({
+        network: N1,
+        token: USDC,
+        spender: AH,
+        required: 123n,
+        kind: EvmApprovalKind.Exact,
+        execution: ApprovalExecution.Separate,
+      });
+
+      w.state.allowance = 10n;
+      const resetSwap = await swap123(w.engine);
+      expect(resetSwap.approval).toStrictEqual({
+        network: N1,
+        token: USDC,
+        spender: AH,
+        required: 123n,
+        kind: EvmApprovalKind.ResetThenExact,
+        execution: ApprovalExecution.Separate,
+      });
+
+      w.state.allowance = 123n;
+      const sufficientSwap = await swap123(w.engine);
+      expect(sufficientSwap.approval).toStrictEqual({
+        network: N1,
+        token: USDC,
+        spender: AH,
+        required: 123n,
+        kind: EvmApprovalKind.Sufficient,
+      });
+
+      w.state.code = OURS;
+      w.state.allowance = 0n;
+      const combinedSwap = await swap123(w.engine);
+      expect(combinedSwap.approval).toStrictEqual({
+        network: N1,
+        token: USDC,
+        spender: AH,
+        required: 123n,
+        kind: EvmApprovalKind.Exact,
+        execution: ApprovalExecution.Combined,
+      });
+
+      const bridge = await bridge123(w.engine);
+      expect(bridge.approval).toStrictEqual({
+        network: N1,
+        token: USDC,
+        spender: POOL,
+        required: 123n,
+        kind: EvmApprovalKind.Exact,
+        execution: ApprovalExecution.Combined,
+      });
+
+      expect(w.calls.some((c) => c.method === "eth_getTransactionCount")).toBe(false);
+      expect(w.engine.requests.getState().requests).toStrictEqual({});
+      expect(w.engine.transactions.getState().txs).toStrictEqual({});
+
+      w.state.swap = { ...SWAP_BODY, allowanceTarget: PERMIT2_ADDRESS };
+      await expectSwapError(w.engine.swaps.quote(SWAP), "unverified-spender");
+
+      w.state.swap = {
+        ...SWAP_BODY,
+        transaction: { ...SWAP_BODY.transaction, to: PERMIT2_ADDRESS },
+      };
+      await expectSwapError(w.engine.swaps.quote(SWAP), "unverified-spender");
+
+      w.state.bridge = { ...BRIDGE_BODY, spokePool: PERMIT2_ADDRESS };
+      await expectSwapError(w.engine.bridges.quote(BRIDGE), "unverified-spender");
+
+      w.state.swap = SWAP_BODY;
+      w.state.bridge = BRIDGE_BODY;
+      for (const bad of ["0xzz", "0x1234"]) {
+        w.state.rawAllowance = bad;
+        // oxlint-disable-next-line eslint/no-await-in-loop -- mutates shared mock state per case
+        await expectSwapError(w.engine.swaps.quote(SWAP), "approval-read-failed");
+      }
+
+      delete w.state.rawAllowance;
+      w.state.independentAllowance = 123n;
+      await expectSwapError(w.engine.swaps.quote(SWAP), "approval-read-failed");
+
+      expect(w.calls.some((c) => c.method === "eth_getTransactionCount")).toBe(false);
+      expect(w.engine.requests.getState().requests).toStrictEqual({});
+      expect(w.engine.transactions.getState().txs).toStrictEqual({});
+    } finally {
+      await w.engine.destroy();
+    }
+  });
+
+  // @spec WE-SWAP-EVM-PRICE
+  it("prices_evm_swap_and_bridge_read_only", async () => {
+    const w = await publicWorld();
+    try {
+      // eth_feeHistory: baseFee=0x64 (100), normal reward=0x2 => maxFeePerGas = 202
+      // eth_estimateGas: 0x5208 (21000) => buffered x1.2 = 25200
+      const legFee = 25200n * 202n;
+
+      w.state.allowance = 0n;
+      const eoaSwap = await swap123(w.engine);
+      expect(eoaSwap.networkFees).toStrictEqual([
+        { network: N1, units: legFee },
+        { network: N1, units: legFee },
+      ]);
+
+      w.state.allowance = 10n;
+      const resetSwap = await swap123(w.engine);
+      expect(resetSwap.networkFees).toStrictEqual([
+        { network: N1, units: legFee },
+        { network: N1, units: legFee },
+        { network: N1, units: legFee },
+      ]);
+
+      w.state.allowance = 123n;
+      const sufficientSwap = await swap123(w.engine);
+      expect(sufficientSwap.networkFees).toStrictEqual([{ network: N1, units: legFee }]);
+
+      w.state.code = OURS;
+      w.state.allowance = 0n;
+      const combinedSwap = await swap123(w.engine);
+      expect(combinedSwap.networkFees).toStrictEqual([{ network: N1, units: legFee }]);
+
+      delete w.state.code;
+      const separateBridge = await bridge123(w.engine);
+      expect(separateBridge.networkFees).toStrictEqual([
+        { network: N1, units: legFee },
+        { network: N1, units: legFee },
+      ]);
+      expect(separateBridge.fees).toStrictEqual({ relay: { token: USDC, amount: 1n } });
+
+      // Revert on main call after approve(required) succeeds: falls back to sequential eth_simulateV1
+      w.state.estimateGas = gasSequence(["0x5208", "revert"]);
+      w.state.sim = [
+        {
+          calls: [
+            { status: "0x1", gasUsed: "0x5208" },
+            { status: "0x1", gasUsed: "0x7530" },
+          ],
+        },
+      ];
+      const fallbackSwap = await swap123(w.engine);
+      // 0x7530 = 30000 => buffered x1.2 = 36000
+      expect(fallbackSwap.networkFees).toStrictEqual([
+        { network: N1, units: legFee },
+        { network: N1, units: 36000n * 202n },
+      ]);
+
+      // Revert on single-leg gas estimation throws SwapError(price-unavailable) and caches nothing
+      w.state.allowance = 123n;
+      w.state.estimateGas = () => "revert";
+      await expectSwapError(w.engine.swaps.quote(SWAP), "price-unavailable", "unsupported");
+      const countAfterRevert = w.calls.filter((c) => c.method === "eth_estimateGas").length;
+      await expectSwapError(w.engine.swaps.quote(SWAP), "price-unavailable");
+      expect(w.calls.filter((c) => c.method === "eth_estimateGas").length).toBeGreaterThan(
+        countAfterRevert,
+      );
+
+      // Recovery works cleanly with no partial cache
+      delete w.state.estimateGas;
+      await expect(swap123(w.engine)).resolves.toMatchObject({
+        networkFees: [{ network: N1, units: legFee }],
+      });
+
+      // Missing fee quotes throw SwapError(price-unavailable)
+      w.state.feeFail = true;
+      await expectSwapError(w.engine.bridges.quote(BRIDGE), "price-unavailable");
+
+      expect(w.calls.some((c) => c.method === "eth_getTransactionCount")).toBe(false);
+      expect(w.engine.requests.getState().requests).toStrictEqual({});
+      expect(w.engine.transactions.getState().txs).toStrictEqual({});
+    } finally {
+      await w.engine.destroy();
+    }
+  });
+
+  const waitForStatus = async (
+    engine: WalletEngine,
+    target: "stopped" | "starting" | "started",
+  ): Promise<void> =>
+    new Promise<void>((resolve) => {
+      if (engine.status.getState().status === target) {
+        resolve();
+        return;
+      }
+      const off = engine.status.subscribe(({ status }) => {
+        if (status === target) {
+          off();
+          resolve();
+        }
+      });
+    });
+
+  const makeGatedStore = () => {
+    let gate: Promise<void> | undefined;
+    let release: () => void = () => undefined;
+    return {
+      hold: () => {
+        gate = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      },
+      release: () => {
+        release();
+        gate = undefined;
+      },
+      open: async () => {
+        await gate;
+        return createMemoryEngineStore();
+      },
+    };
+  };
+
+  it("refuses EVM quotes before contacting gateway when disabled, starting, locked or destroyed", async () => {
+    const gated = makeGatedStore();
+    const w = await publicWorld([HOST], { openStore: gated.open });
+    try {
+      w.state.swap = { liquidity: false };
+      w.state.bridge = { liquidity: false };
+
+      await w.engine.networks.setEnabled(N1, false);
+      w.calls.length = 0;
+      w.gatewayCalls.length = 0;
+      await expect(w.engine.swaps.quote(SWAP)).rejects.toMatchObject({ code: "unsupported" });
+      await expect(w.engine.bridges.quote(BRIDGE)).rejects.toMatchObject({ code: "unsupported" });
+      expect(w.gatewayCalls).toStrictEqual([]);
+      expect(w.calls).toStrictEqual([]);
+
+      await w.engine.networks.setEnabled(N1, true);
+      await w.engine.networks.setEnabled(BASE, false);
+      w.calls.length = 0;
+      w.gatewayCalls.length = 0;
+      await expect(w.engine.bridges.quote(BRIDGE)).rejects.toMatchObject({ code: "unsupported" });
+      expect(w.gatewayCalls).toStrictEqual([]);
+      expect(w.calls).toStrictEqual([]);
+
+      // Lock until stopped, then re-unlock while openStore is pending so status is "starting"
+      await w.engine.networks.setEnabled(BASE, true);
+      w.lock();
+      await waitForStatus(w.engine, "stopped");
+      w.calls.length = 0;
+      w.gatewayCalls.length = 0;
+      await expect(w.engine.swaps.quote(SWAP)).rejects.toMatchObject(invalid);
+      await expect(w.engine.bridges.quote(BRIDGE)).rejects.toMatchObject(invalid);
+      expect(w.gatewayCalls).toStrictEqual([]);
+      expect(w.calls).toStrictEqual([]);
+
+      gated.hold();
+      w.unlock();
+      await waitForStatus(w.engine, "starting");
+      w.calls.length = 0;
+      w.gatewayCalls.length = 0;
+      await expect(w.engine.swaps.quote(SWAP)).rejects.toMatchObject(invalid);
+      await expect(w.engine.bridges.quote(BRIDGE)).rejects.toMatchObject(invalid);
+      expect(w.gatewayCalls).toStrictEqual([]);
+      expect(w.calls).toStrictEqual([]);
+      gated.release();
+      await waitForStatus(w.engine, "started");
+
+      // Destroyed engine while wallet stays unlocked
+      await w.engine.destroy();
+      w.calls.length = 0;
+      w.gatewayCalls.length = 0;
+      await expect(w.engine.swaps.quote(SWAP)).rejects.toMatchObject(invalid);
+      await expect(w.engine.bridges.quote(BRIDGE)).rejects.toMatchObject(invalid);
+      expect(w.gatewayCalls).toStrictEqual([]);
+      expect(w.calls).toStrictEqual([]);
+    } finally {
+      await w.engine.destroy();
+    }
+  });
+
+  it("fences no-liquidity EVM quote replies against switch, lock, disable and destroy", async () => {
+    const cases: ReadonlyArray<{
+      readonly quote: (engine: WalletEngine) => Promise<unknown>;
+      readonly run: (w: Awaited<ReturnType<typeof publicWorld>>) => Promise<void> | void;
+      readonly code: string;
+    }> = [
+      {
+        quote: async (e) => e.swaps.quote(SWAP),
+        run: (w) => w.switchAccount(),
+        code: "invalid-request",
+      },
+      {
+        quote: async (e) => e.swaps.quote(SWAP),
+        run: (w) => w.lock(),
+        code: "invalid-request",
+      },
+      {
+        quote: async (e) => e.swaps.quote(SWAP),
+        run: async (w) => w.engine.networks.setEnabled(N1, false),
+        code: "unsupported",
+      },
+      {
+        quote: async (e) => e.swaps.quote(SWAP),
+        run: async (w) => w.engine.destroy(),
+        code: "invalid-request",
+      },
+      {
+        quote: async (e) => e.bridges.quote(BRIDGE),
+        run: async (w) => w.engine.networks.setEnabled(BASE, false),
+        code: "unsupported",
+      },
+      {
+        quote: async (e) => e.bridges.quote(BRIDGE),
+        run: (w) => w.switchAccount(),
+        code: "invalid-request",
+      },
+    ];
+    await Promise.all(
+      cases.map(async (tc) => {
+        const w = await publicWorld();
+        try {
+          w.state.swap = { liquidity: false };
+          w.state.bridge = { liquidity: false };
+          let release!: () => void;
+          let entered!: () => void;
+          const started = new Promise<void>((resolve) => {
+            entered = resolve;
+          });
+          w.state.onGateway = async () => {
+            entered();
+            await new Promise<void>((resolve) => {
+              release = resolve;
+            });
+          };
+          const pending = tc.quote(w.engine);
+          await started;
+          await tc.run(w);
+          release();
+          await expect(pending).rejects.toMatchObject({ code: tc.code });
+        } finally {
+          await w.engine.destroy();
+        }
+      }),
+    );
+  });
+
+  it("prices OP-Stack L2 quotes with mixed-case addresses through simulateLegGases", async () => {
+    const mixedUsdc = "0xa0B86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
+    const basePool = ACROSS_SPOKEPOOLS[8453]!;
+    const l1Fee = 1000n;
+    const delegatorSpy = vi
+      .spyOn(EvmChainAdapter.prototype, "delegatorVerified")
+      .mockResolvedValue(true);
+    const w = await publicWorld([HOST], {
+      net: BASE,
+      chainIdHex: "0x2105",
+      l1Fee,
+    });
+    try {
+      w.state.address = ADDR.toLowerCase();
+      w.state.allowance = 0n;
+      w.state.bridge = {
+        ...BRIDGE_BODY,
+        inputToken: mixedUsdc,
+        destinationNetwork: N1,
+        spokePool: basePool,
+      };
+      w.state.estimateGas = gasSequence(["0x5208", "revert"]);
+      w.state.sim = [
+        {
+          calls: [
+            { status: "0x1", gasUsed: "0x5208" },
+            { status: "0x1", gasUsed: "0x7530" },
+          ],
+        },
+      ];
+      const leg0Fee = 25200n * 202n + l1FeeBound(l1Fee, 3);
+      const leg1Fee = 36000n * 202n + l1FeeBound(l1Fee, 3);
+      const bridgeRes = await w.engine.bridges.quote({
+        ...BRIDGE,
+        network: BASE,
+        destinationNetwork: N1,
+        inputToken: mixedUsdc,
+      });
+      expect(bridgeRes?.networkFees).toStrictEqual([
+        { network: BASE, units: leg0Fee },
+        { network: BASE, units: leg1Fee },
+      ]);
+    } finally {
+      delegatorSpy.mockRestore();
+      await w.engine.destroy();
+    }
+  });
+});
+
 describe("evm-swap allowance routing", () => {
   it("insufficient allowance on a delegated account builds [approve, exec] batch", async () => {
     const w = world({ allowance: 0n, code: OURS });
     await w.start();
-    const request = await prepareSwap(w);
+    const request = await prepareSwap(
+      w,
+      quote({ approval: { ...allowanceTerms, kind: "exact", execution: "combined" } }),
+    );
     await w.requests.approve(request.id, "evm-swap", approval(request, VERIFY));
     const tx = signTx(w.signedRequests[0]);
     /* The batch is a self-call whose data is the encoded [approve(AllowanceHolder), exec]. */
@@ -495,7 +1606,10 @@ describe("evm-swap allowance routing", () => {
   it("insufficient allowance with a nonzero current resets to zero first", async () => {
     const w = world({ allowance: 1n, code: OURS });
     await w.start();
-    const request = await prepareSwap(w);
+    const request = await prepareSwap(
+      w,
+      quote({ approval: { ...allowanceTerms, kind: "reset-then-exact", execution: "combined" } }),
+    );
     await w.requests.approve(request.id, "evm-swap", approval(request, VERIFY));
     expect(w.signedRequests).toHaveLength(1);
   });
@@ -503,7 +1617,12 @@ describe("evm-swap allowance routing", () => {
   it("insufficient allowance on an undelegated account refuses", async () => {
     const w = world({ allowance: 0n });
     await w.start();
-    await expect(prepareSwap(w)).rejects.toThrow("approve AllowanceHolder");
+    await expect(
+      prepareSwap(
+        w,
+        quote({ approval: { ...allowanceTerms, kind: "exact", execution: "separate" } }),
+      ),
+    ).rejects.toThrow("approve AllowanceHolder");
   });
 
   it("a reverted or unavailable simulation refuses", async () => {
@@ -547,6 +1666,23 @@ describe("evm-approve", () => {
     expect(tx.data.startsWith("0x095ea7b3")).toBe(true);
   });
 
+  it("requires agreement for quoted spenders without changing unrelated approvals", async () => {
+    const w = world({ allowance: 0n, independentAllowance: 1n });
+    await w.start();
+    await expect(prepareApprove(w)).rejects.toMatchObject(unavailable);
+    await expect(prepareApprove(w, -1n)).rejects.toMatchObject(invalid);
+    const unrelated = await w.requests.prepare({
+      method: "evm-approve",
+      account: ACCOUNT,
+      network: N1,
+      token: USDC,
+      spender: BUY_TOKEN,
+      amount: 1n,
+      fee: "normal",
+    });
+    expect(unrelated.checks).toContain("reads-unverified");
+  });
+
   it("refuses an unlimited approval, a nonzero overwrite and a no-op", async () => {
     const w = world({ allowance: 5n });
     await w.start();
@@ -576,6 +1712,7 @@ describe("internal requests on a network without EIP-7702", () => {
   const avaxQuote = (overrides: Partial<ZeroExSwapQuote> = {}): ZeroExSwapQuote =>
     quote({
       network: AVAX,
+      approval: { ...allowanceTerms, kind: "sufficient", network: AVAX },
       transaction: { to: AH, data: EXEC_AVAX, value: 0n, gas: 210000n },
       ...overrides,
     });
@@ -621,7 +1758,9 @@ describe("internal requests on a network without EIP-7702", () => {
         method: "evm-swap",
         account: ACCOUNT,
         network: AVAX,
-        quote: avaxQuote(),
+        quote: avaxQuote({
+          approval: { ...allowanceTerms, network: AVAX, kind: "exact", execution: "separate" },
+        }),
         fee: "normal",
       }),
     ).rejects.toThrow(/approve AllowanceHolder/);
@@ -652,6 +1791,8 @@ const BUY_FEE_CONFIG = { bps: 95, recipient: "0x5aafc1f252d544f744d17a4e734afd6e
 const feeQuote = (overrides: Partial<ZeroExSwapQuote> = {}): ZeroExSwapQuote => ({
   provider: "0x",
   network: N1,
+  approval: { kind: "native", network: N1 },
+  networkFees: [{ network: N1, units: 0n }],
   taker: BUY_VECTOR_TAKER,
   sell: EVM_NATIVE_ASSET,
   buy: BUY_VECTOR_TOKEN,
@@ -781,6 +1922,13 @@ describe("evm-swap integrator fee", () => {
       provider: "0x",
       network: N1,
       taker,
+      approval: {
+        ...allowanceTerms,
+        kind: "sufficient",
+        token: collector.sellToken,
+        required: BigInt(collector.sellAmount),
+      },
+      networkFees: [{ network: N1, units: 0n }],
       sell: collector.sellToken,
       buy: collector.buyToken,
       sellAmount: BigInt(collector.sellAmount),

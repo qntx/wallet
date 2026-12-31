@@ -19,11 +19,14 @@ import type { RequestCheckCode } from "../requests/checks.ts";
 import type { PreparedBitcoinPsbt } from "../requests/types.ts";
 import { readJson } from "../store/json.ts";
 import type { EngineStore } from "../store/port.ts";
+import { invalidRequest } from "../swaps/index.ts";
+import type { EvmApproval, QuoteNetworkFee } from "../swaps/index.ts";
 import { repeat } from "../timer.ts";
 import { createBitcoinRoute } from "./bitcoin.ts";
 import type { BitcoinFeeRate } from "./bitcoin.ts";
 import type { DropEvidence } from "./drop-evidence.ts";
 import { createEvmRoute } from "./evm.ts";
+import type { EvmQuoteTerms } from "./evm.ts";
 import type {
   AccountRef,
   BatchRecord,
@@ -367,6 +370,7 @@ export class TransactionController extends Controller<TransactionControllerState
    * never writes into the new session's state or store, and never touches its timers.
    */
   private generation = 0;
+  private quoteGeneration = 0;
   private readonly batches = new Map<string, BatchRecord>();
   /**
    * The latest row whose bookkeeping write has not reached the store — set by a locked vault or a
@@ -694,14 +698,14 @@ export class TransactionController extends Controller<TransactionControllerState
     const info = this.options.networks.info(network);
     const ctx = this.routeCtx();
     if (params.memo !== undefined && info.family !== "tron" && info.family !== "solana") {
-      throw new ChainError("invalid-request", "memo is only supported on TRON and Solana");
+      throw invalidRequest("memo is only supported on TRON and Solana");
     }
     if (params.memo !== undefined && info.family === "solana") {
       sendMemoBytes(params.memo);
     }
     if (params.references !== undefined) {
       if (info.family !== "solana") {
-        throw new ChainError("invalid-request", "references are only supported on Solana");
+        throw invalidRequest("references are only supported on Solana");
       }
       const refs = params.references;
       if (
@@ -710,11 +714,11 @@ export class TransactionController extends Controller<TransactionControllerState
         new Set(refs).size !== refs.length ||
         !refs.every((ref) => isSolanaAddress(ref))
       ) {
-        throw new ChainError("invalid-request", "references are 1 to 8 distinct base58 addresses");
+        throw invalidRequest("references are 1 to 8 distinct base58 addresses");
       }
     }
     if (params.broadcast === "private" && info.family !== "evm") {
-      throw new ChainError("invalid-request", "private broadcast is Ethereum mainnet only");
+      throw invalidRequest("private broadcast is Ethereum mainnet only");
     }
     return withNamedRecipient(this.options.networks, network, params.to, async (address) => {
       const send = { ...params, to: address };
@@ -733,8 +737,7 @@ export class TransactionController extends Controller<TransactionControllerState
           );
           const hit = params.references.find((ref) => roles.has(ref));
           if (hit !== undefined) {
-            throw new ChainError(
-              "invalid-request",
+            throw invalidRequest(
               `reference ${hit} duplicates the signer, the recipient or the mint`,
             );
           }
@@ -850,7 +853,7 @@ export class TransactionController extends Controller<TransactionControllerState
     }
     const info = this.options.networks.info(network);
     if (info.family !== "bitcoin") {
-      throw new ChainError("invalid-request", `${network} is not a bitcoin network`);
+      throw invalidRequest(`${network} is not a bitcoin network`);
     }
     return this.bitcoinRoute.bitcoinFeeRates(this.routeCtx(), network);
   }
@@ -1113,7 +1116,7 @@ export class TransactionController extends Controller<TransactionControllerState
     }
     const ctx = this.routeCtx();
     if (input.broadcast === "private" && old.family !== "evm") {
-      throw new ChainError("invalid-request", "private broadcast is Ethereum mainnet only");
+      throw invalidRequest("private broadcast is Ethereum mainnet only");
     }
     if (old.family === "bitcoin") {
       return this.bitcoinRoute.prepareReplace(ctx, old, input.method, requestId, input.fee);
@@ -1142,7 +1145,7 @@ export class TransactionController extends Controller<TransactionControllerState
       throw new Error("cpfp is Bitcoin-only");
     }
     if (input.broadcast === "private") {
-      throw new ChainError("invalid-request", "private broadcast is Ethereum mainnet only");
+      throw invalidRequest("private broadcast is Ethereum mainnet only");
     }
     const parent = this.txByHash(input.network, input.txid);
     if (parent !== undefined) {
@@ -1150,10 +1153,73 @@ export class TransactionController extends Controller<TransactionControllerState
         throw new Error("bump it through spark-unilateral-exit");
       }
       if (parent.state !== "pending" && parent.state !== "submitted") {
-        throw new ChainError("invalid-request", `cannot cpfp a ${parent.state} transaction`);
+        throw invalidRequest(`cannot cpfp a ${parent.state} transaction`);
       }
     }
     return this.bitcoinRoute.prepareCpfp(this.routeCtx(), input, parent, requestId);
+  }
+
+  /** Invalidates in-flight reads even if the account switches back before the RPC returns. */
+  invalidateQuotes(): void {
+    this.quoteGeneration += 1;
+  }
+
+  private quoteGuard(): (network: string, destinationNetwork?: string) => void {
+    const { quoteGeneration, generation } = this;
+    const { networks } = this.options;
+    const state = networks.getState();
+    return (network, destinationNetwork) => {
+      if (
+        this.locked ||
+        generation !== this.generation ||
+        quoteGeneration !== this.quoteGeneration
+      ) {
+        throw invalidRequest("account changed — re-quote");
+      }
+      if (
+        state !== networks.getState() ||
+        state.disabled.includes(network) ||
+        (destinationNetwork !== undefined && state.disabled.includes(destinationNetwork))
+      ) {
+        throw new ChainError("unsupported", "the quote route is disabled or changed");
+      }
+    };
+  }
+
+  /** Attach a read-only plan only if the gateway reply and chain reads belong to this session. */
+  async quoteEvm<T extends EvmQuoteTerms>(
+    {
+      network,
+      account,
+      destinationNetwork,
+    }: {
+      readonly network: string;
+      readonly account: AccountRef;
+      readonly destinationNetwork?: string;
+    },
+    fetchTerms: () => Promise<T | undefined>,
+  ): Promise<
+    | (T & {
+        readonly approval: EvmApproval;
+        readonly networkFees: ReadonlyArray<QuoteNetworkFee>;
+      })
+    | undefined
+  > {
+    const guard = this.quoteGuard();
+    guard(network, destinationNetwork);
+    const quote = await fetchTerms();
+    const dest = quote?.provider === "across" ? quote.destinationNetwork : destinationNetwork;
+    guard(network, dest);
+    if (quote === undefined) {
+      return undefined;
+    }
+    const { approval, networkFees } = await this.evmRoute.quoteEvm(
+      this.routeCtx(),
+      { network, account, guard },
+      quote,
+    );
+    guard(network, dest);
+    return { ...quote, approval, networkFees };
   }
 
   /**
@@ -1182,6 +1248,40 @@ export class TransactionController extends Controller<TransactionControllerState
       throw new Error("transactions require an unlocked vault");
     }
     const ctx = this.routeCtx();
+    if (input.method === "evm-swap" || input.method === "evm-bridge") {
+      const guard = this.quoteGuard();
+      const account = { ...input.account };
+      const commonQuote = {
+        approval: { ...input.quote.approval },
+        networkFees: [...input.quote.networkFees],
+      };
+      const snapshot =
+        input.method === "evm-swap"
+          ? {
+              ...input,
+              account,
+              quote: {
+                ...input.quote,
+                ...commonQuote,
+                transaction: { ...input.quote.transaction },
+                fees: {
+                  ...input.quote.fees,
+                  integrator: input.quote.fees.integrator && { ...input.quote.fees.integrator },
+                },
+              },
+            }
+          : {
+              ...input,
+              account,
+              quote: { ...input.quote, ...commonQuote },
+            };
+      const dest =
+        snapshot.quote.provider === "across" ? snapshot.quote.destinationNetwork : undefined;
+      guard(snapshot.network, dest);
+      const prepared = await this.evmRoute.prepareEvmInternal(ctx, { ...snapshot, guard });
+      guard(snapshot.network, dest);
+      return prepared;
+    }
     if (input.method === "evm-nft-send") {
       return withNamedRecipient(this.options.networks, input.network, input.to, async (address) =>
         this.evmRoute.prepareEvmInternal(ctx, { ...input, to: address }),

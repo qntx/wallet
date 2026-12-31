@@ -73,7 +73,7 @@ describe("gatewayFor", () => {
       "tatum",
       "trongrid",
     ]);
-    expect(options.corsOrigins).toStrictEqual(["https://meowl.xyz"]);
+    expect(options.corsOrigins).toStrictEqual(["https://meowl.xyz", "app://meowl"]);
     expect(options.jupiter).toStrictEqual({ apiKey: "j" });
     expect(options.zeroEx?.apiKey).toBe("z");
     expect(options.prices.coingecko).toStrictEqual({ apiKey: "cg" });
