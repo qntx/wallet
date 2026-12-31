@@ -1,11 +1,4 @@
-/**
- * The Hyperliquid `AppProvider`: enable/renew/disable/reconcile as one resumable state machine.
- * Every step writes state through the flow the controller hands in, so a lock or a crash can pick
- * the flow back up; a bumped generation makes the flow stale and its writes are dropped.
- *
- * The flow never holds secrets: the agent private key stays in the kernel, the user-signed
- * approvals go through the request pipeline.
- */
+/** Resumable enablement. Only the kernel owns keys; all writes go through the generation-bound flow. */
 import type { VerifyFactor, Wallet } from "@qntx/wallet";
 import type {
   HyperliquidAgentLimits,
@@ -14,778 +7,444 @@ import type {
 } from "@qntx/wallet/protocol";
 import { sessions } from "@qntx/wallet/sessions";
 
+import { formatDecimal } from "../spi.ts";
 import type {
-  AppAuthority,
   AppFlow,
   AppGroup,
+  AppGroupPatch,
   AppProvider,
   AppRequests,
   EngineLogger,
   SetTimer,
 } from "../spi.ts";
 import { HyperliquidError } from "./errors.ts";
-import type { HyperliquidErrorCategory } from "./errors.ts";
 import type { HyperliquidProvider, HyperliquidProviderInternals } from "./provider.ts";
 import type { HyperliquidDetail, HyperliquidFlow, HyperliquidHints } from "./state.ts";
-import type { HyperliquidUserSigned } from "./user-signed.ts";
+import type { HyperliquidUserSigned, HyperliquidPendingAction } from "./user-signed.ts";
+import {
+  assertClock,
+  groupKey,
+  invalid,
+  isRecord,
+  pollUntil,
+  sameGroup,
+  unavailable,
+} from "./wire.ts";
 
-/** Hyperliquid's own bound is 180 days; 179 keeps a day of slack inside it (research §Agents). */
-const AGENT_VALID_MS = 179 * 24 * 60 * 60 * 1000;
-/** A disabled-with-revoke throwaway only exists to deregister; 10 minutes is enough. */
-const REVOKE_VALID_MS = 10 * 60 * 1000;
-/** ExtraAgents/maxBuilderFee converge within seconds; poll 1 s for up to 30 s. */
-const VERIFY_POLL_MS = 1000;
-const VERIFY_TIMEOUT_MS = 30_000;
-/** A kernel agent not yet listed on HL this long after creation is an orphan, not an in-flight one. */
-const ORPHAN_AGE_MS = 10 * 60 * 1000;
-/** The host surfaces a renew prompt when less than this remains. */
-const RENEWAL_WINDOW_MS = 14 * 24 * 60 * 60 * 1000;
-
-/**
- * What the host passes to `enable`/`renew`: the limits the kernel shows in its approval prompt and
- * binds into the agent's record, and the factor that proves the approval. `enable` takes the same
- * shape — every call may reach the create step, including a resume that lost its agent.
- */
+const DAY = 86400000;
+const TEN_MINUTES = 600000;
+const scheme = "hyperliquid-l1-agent";
+type Patch = AppGroupPatch<HyperliquidDetail>;
+type Flow = AppFlow<HyperliquidDetail>;
+type Builder = { readonly address: string; readonly feeRateTenthsBps: number };
 export type HyperliquidEnableInput = {
   readonly limits: HyperliquidAgentLimits;
   readonly verify: VerifyFactor;
 };
-
-/**
- * The limits of a revoke throwaway: it lives ten minutes and never trades — the smallest legal
- * budgets are the honest statement of that. The throwaway stays because Hyperliquid has no revoke
- * action without a new agent — nonces-and-api-wallets §API wallet pruning.
- */
-const REVOKE_LIMITS: HyperliquidAgentLimits = {
-  notional: "0.00000001",
-  maxLeverage: 1,
-  assets: [{ asset: 0, size: "0.00000001" }],
-};
-
-/* `sessions.create` treats `limits` as an opaque protocol value — the scheme's grammar runs
-   inside the kernel, which answers `invalid-input` the same way, and the facade resolves the
-   factor. Here only the facade shape needs checking so a malformed input fails with the app's
-   own typed error before any flow writes or kernel call. */
-const record = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null;
-
-const isVerifyFactor = (value: unknown): value is VerifyFactor =>
-  record(value) &&
-  (value["kind"] === "hardware" ||
-    value["kind"] === "passkey" ||
-    (value["kind"] === "password" && typeof value["password"] === "string"));
-
-const isLimits = (value: unknown): value is HyperliquidAgentLimits =>
-  record(value) &&
-  typeof value["notional"] === "string" &&
-  Number.isInteger(value["maxLeverage"]) &&
-  Array.isArray(value["assets"]) &&
-  value["assets"].every(
-    (entry) =>
-      record(entry) && Number.isInteger(entry["asset"]) && typeof entry["size"] === "string",
-  );
-
-const requireEnableInput = (input: unknown): HyperliquidEnableInput => {
-  if (!record(input) || !isLimits(input["limits"]) || !isVerifyFactor(input["verify"])) {
-    throw new HyperliquidError("invalid-input", "bad input");
-  }
-  return { limits: input["limits"], verify: input["verify"] };
-};
-
-/**
- * Canonical percent string for `maxFeeRate` — `feeRateTenthsBps` hundredths of a percent
- * thousandth: f=10 → "0.01%", f=1 → "0.001%", f=100 → "0.1%" (perps cap).
- */
-const feeRate = (tenthsBps: number): string => {
-  const whole = Math.floor(tenthsBps / 1000);
-  const frac = String(tenthsBps % 1000)
-    .padStart(3, "0")
-    .replace(/0+$/, "");
-  return `${whole}${frac === "" ? "" : `.${frac}`}%`;
-};
-
 export type HyperliquidEnableOptions = {
   readonly wallet: Wallet;
   readonly provider: Omit<HyperliquidProvider, "approveBuilder"> & HyperliquidProviderInternals;
   readonly userSigned: HyperliquidUserSigned;
   readonly requests: Pick<AppRequests, "reject">;
   readonly network: HyperliquidNetwork;
-  /** The agent name — `^[A-Za-z0-9._-]{1,16}$`, validated by `createApps`. */
   readonly agentName: string;
-  /** Optional builder the trades attach once `maxBuilderFee` confirms `feeRateTenthsBps`. */
-  readonly builder?: { readonly address: string; readonly feeRateTenthsBps: number };
+  readonly builder?: Builder;
   readonly now: () => number;
   readonly setTimer: SetTimer;
   readonly logger: EngineLogger;
-  /** The persisted enablement hints every entry point wraps its flow with. */
   readonly hints: HyperliquidHints;
 };
 
-const errorOf = (error: unknown): { category: string; message: string } =>
-  error instanceof HyperliquidError
-    ? { category: error.category, message: error.message }
-    : {
-        category: "unavailable",
-        message: error instanceof Error ? error.message : String(error),
-      };
+// Validate the facade before any write. The kernel validates the scheme-specific limits.
+const factor = (v: unknown): v is VerifyFactor =>
+  isRecord(v) &&
+  (v["kind"] === "hardware" ||
+    v["kind"] === "passkey" ||
+    (v["kind"] === "password" && typeof v["password"] === "string"));
+const limits = (v: unknown): v is HyperliquidAgentLimits =>
+  isRecord(v) &&
+  typeof v["notional"] === "string" &&
+  Number.isInteger(v["maxLeverage"]) &&
+  Array.isArray(v["assets"]) &&
+  v["assets"].every(
+    (a) => isRecord(a) && Number.isInteger(a["asset"]) && typeof a["size"] === "string",
+  );
+const errorOf = (error: unknown) => ({
+  category: error instanceof HyperliquidError ? error.category : "unavailable",
+  message: error instanceof Error ? error.message : String(error),
+});
+const agentView = ({ address, name, validUntil, scope }: SessionInfo) => ({
+  address,
+  name,
+  validUntil,
+  network: scope,
+});
+const disabledPatch = (extra: Patch): Patch => ({ status: "disabled", agent: undefined, ...extra });
+const enabledPatch = (agent: SessionInfo, now: number, extra: Patch): Patch => ({
+  status: "enabled",
+  agent: agentView(agent),
+  step: undefined,
+  error: undefined,
+  renewalDue: agent.validUntil - now < 14 * DAY,
+  ...extra,
+});
+const byExpiry = (a: SessionInfo, b: SessionInfo) => b.validUntil - a.validUntil;
+const matches = (agent: { address: string }, address?: string) =>
+  agent.address.toLowerCase() === address?.toLowerCase();
 
-/* A function declaration, not a const arrow: only the former narrows never-returning calls for
-   the control-flow analysis at the call sites below. */
-function fail(
-  flow: AppFlow<HyperliquidDetail>,
-  category: HyperliquidErrorCategory,
-  message: string,
-): never {
-  flow.write({ error: { category, message } });
-  throw new HyperliquidError(category, message);
+function unconfirmed(flow: Flow, message: string): never {
+  const error = new HyperliquidError("unavailable", message);
+  flow.write({ error: errorOf(error) });
+  throw error;
 }
 
-/** Run `body`; a stale flow stops writing but a thrown error still surfaces to the caller. */
-const guard = async (
-  flow: AppFlow<HyperliquidDetail>,
-  body: () => Promise<void>,
-): Promise<void> => {
+async function approval(flow: Flow, pending: HyperliquidPendingAction) {
+  flow.write({ requestId: pending.requestId });
   try {
-    await body();
-  } catch (error) {
-    if (!flow.stale() && flow.current().status === "enabling") {
-      flow.write({ error: errorOf(error), requestId: undefined });
-    }
-    throw error;
+    await pending.outcome;
+  } finally {
+    flow.write({ requestId: undefined });
   }
-};
+}
 
 export function createHyperliquidEnable(options: HyperliquidEnableOptions): {
   readonly provider: AppProvider<HyperliquidDetail>;
-  /** Ask an enabled group for the builder fee approval it declined or never gave. */
-  readonly approveBuilder: (group: AppGroup, flow: AppFlow<HyperliquidDetail>) => Promise<void>;
+  readonly approveBuilder: (group: AppGroup, flow: Flow) => Promise<void>;
 } {
-  const { provider, userSigned } = options;
-  const wallet = (): ReturnType<typeof sessions> => sessions(options.wallet);
-  const sleep = async (ms: number): Promise<void> =>
-    new Promise((resolve) => {
-      options.setTimer(ms, resolve);
-    });
-
-  /** The group's kernel agents on this network, owner-verified (the registry's own read). */
-  const kernelAgents = async (group: AppGroup): Promise<ReadonlyArray<SessionInfo>> => {
-    const listed = await wallet().list();
-    const owner = await provider.agents.owner(group);
-    return listed.filter(
-      (agent) =>
-        agent.scheme === "hyperliquid-l1-agent" &&
-        agent.scope === options.network &&
-        agent.walletId === group.walletId &&
-        agent.groupIndex === group.groupIndex &&
-        agent.owner.toLowerCase() === owner,
-    );
+  const { provider, userSigned, builder, network, agentName, now, logger, hints } = options;
+  const { agents, account } = provider;
+  const wallet = () => sessions(options.wallet);
+  const list = async () => {
+    const all = await wallet().list();
+    return all.filter((a) => a.scheme === scheme && a.scope === network);
   };
-
-  const deleteAgent = async (address: string): Promise<void> => {
+  const kernelAgents = async (group: AppGroup) => {
+    const listed = await list();
+    const owner = await agents.owner(group);
+    return listed.filter((a) => sameGroup(a, group) && a.owner.toLowerCase() === owner);
+  };
+  const create = async (owner: AppGroup, validUntil: number, input: HyperliquidEnableInput) =>
+    wallet().create({
+      scheme,
+      owner,
+      scope: network,
+      name: agentName,
+      validUntil,
+      ...input,
+    });
+  const created = async (group: AppGroup, address: string) => {
+    const records = await kernelAgents(group);
+    return records.find((a) => matches(a, address)) ?? unavailable("agent not listed");
+  };
+  const remove = async (address: string) => {
     try {
       await wallet().delete(address);
     } catch (error) {
-      options.logger.warn(`hyperliquid agent ${address} delete failed`, error);
+      logger.warn(`hyperliquid agent ${address} delete failed`, error);
     }
   };
-
-  /** Poll `extraAgents` until the agent address is listed or the verify window lapses. */
-  const waitListed = async (owner: string, address: string): Promise<boolean> => {
-    const deadline = options.now() + VERIFY_TIMEOUT_MS;
-    while (options.now() <= deadline) {
-      // oxlint-disable-next-line eslint/no-await-in-loop -- sequential polls are the protocol.
-      const agents = await provider.account.extraAgents(owner);
-      if (agents.some((a) => a.address.toLowerCase() === address)) {
-        return true;
-      }
-      if (options.now() <= deadline) {
-        // oxlint-disable-next-line eslint/no-await-in-loop -- sequential polls are the protocol.
-        await sleep(VERIFY_POLL_MS);
+  const cleanup = async (listed: ReadonlyArray<SessionInfo>, keep?: string) => {
+    for (const agent of listed) {
+      if (!matches(agent, keep)) {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- serialize kernel deletes.
+        await remove(agent.address);
       }
     }
-    return false;
   };
-
-  const waitBuilderFee = async (owner: string, builder: string, f: number): Promise<boolean> => {
-    const deadline = options.now() + VERIFY_TIMEOUT_MS;
-    while (options.now() <= deadline) {
-      // oxlint-disable-next-line eslint/no-await-in-loop -- sequential polls are the protocol.
-      const approved = await provider.account.maxBuilderFee(owner, builder);
-      if (approved >= f) {
-        return true;
-      }
-      if (options.now() <= deadline) {
-        // oxlint-disable-next-line eslint/no-await-in-loop -- sequential polls are the protocol.
-        await sleep(VERIFY_POLL_MS);
-      }
-    }
-    return false;
-  };
-
-  /**
-   * Preconditions shared by enable and renew: clock gate, then `userRole` — only a funded master
-   * account ("user") may approve agents (research §Roles).
-   */
-  const preconditions = async (
-    group: AppGroup,
-    flow: AppFlow<HyperliquidDetail>,
-  ): Promise<string> => {
-    if (!flow.current().termsAcknowledged) {
-      fail(flow, "invalid-input", "terms not acknowledged");
-    }
-    if (provider.clock.skew() === undefined) {
-      await provider.markets.mids();
-    }
-    provider.clock.assertSkew();
-    const owner = await provider.agents.owner(group);
-    const { role } = await provider.account.role(owner);
-    if (role === "missing") {
-      fail(flow, "deposit-required", "deposit to Hyperliquid");
-    }
-    if (role !== "user") {
-      fail(flow, "invalid-input", `a ${role} account cannot approve agents`);
-    }
-    return owner;
-  };
-
-  /** Approve the agent on Hyperliquid, then verify it is listed — resumable through `verify`. */
-  const approveAgent = async (
-    group: AppGroup,
-    flow: AppFlow<HyperliquidDetail>,
-    owner: string,
+  const markEnabled = async (
+    flow: Flow,
     agent: SessionInfo,
-  ): Promise<void> => {
-    if (flow.current().step !== "verify" && flow.current().step !== "approve-builder") {
+    consent: "approved" | "declined",
+    time?: number,
+  ) => {
+    // require() only sees the refreshed owner-verified list.
+    await agents.refresh();
+    if (flow.stale()) {
+      return;
+    }
+    agents.markEnabled(agent.address);
+    flow.write(enabledPatch(agent, time ?? now(), { builder: consent, requestId: undefined }));
+  };
+  const listed = async (owner: string, agent?: SessionInfo) => {
+    const remote = await account.extraAgents(owner);
+    return remote.some((a) => matches(a, agent?.address));
+  };
+  const feeApproved = async (owner: string, b: Builder) =>
+    (await account.maxBuilderFee(owner, b.address)) >= b.feeRateTenthsBps;
+  const approveBuilder = async (
+    group: AppGroup,
+    flow: HyperliquidFlow,
+    owner: string,
+    b: Builder,
+    explicit: boolean,
+  ): Promise<"approved" | "declined"> => {
+    if (await feeApproved(owner, b)) {
+      return "approved";
+    }
+    if (!explicit) {
+      // Only the explicit flow can re-ask a declined approval.
+      if (flow.wasBuilderDeclined() || flow.current().builder === "declined") {
+        return "declined";
+      }
+      flow.write({ step: "approve-builder" });
+    }
+    const pending = await userSigned.approveBuilderFee(group, {
+      builder: b.address,
+      maxFeeRate: `${formatDecimal({ units: BigInt(b.feeRateTenthsBps), scale: 3 })}%`,
+    });
+    try {
+      await approval(flow, pending);
+    } catch (error) {
+      if (error instanceof HyperliquidError && error.category === "approval-rejected") {
+        return "declined";
+      }
+      throw error;
+    }
+    if ((await pollUntil(options, async () => feeApproved(owner, b))) !== true) {
+      unconfirmed(flow, "unconfirmed builder fee");
+    }
+    return "approved";
+  };
+  // Always sign the kernel record's own validity, never a second clock read.
+  const register = async (group: AppGroup, agent: SessionInfo) =>
+    userSigned.approveAgent(group, {
+      agentAddress: agent.address,
+      agentName: `${agentName} valid_until ${agent.validUntil}`,
+    });
+  const approveAgent = async (group: AppGroup, flow: Flow, owner: string, agent: SessionInfo) => {
+    const { step } = flow.current();
+    if (step !== "verify" && step !== "approve-builder") {
       flow.write({ step: "approve-agent" });
-      /* The kernel binds validity by signing `"<name> valid_until <ms>"` in agentName — the
-         exchange reads the suffix, not a separate field (docs §Approve an API wallet). The
-         `valid_until` always comes from the kernel record, never a fresh clock read. */
-      const pending = await userSigned.approveAgent(group, {
-        agentAddress: agent.address,
-        agentName: `${options.agentName} valid_until ${agent.validUntil}`,
-      });
-      flow.write({ requestId: pending.requestId });
+      const pending = await register(group, agent);
       try {
-        const outcome = await pending.outcome;
-        flow.write({ requestId: undefined });
-        /* A lost approve POST means the action may have committed — go to verify instead of
-           treating it as a failure; the agent is kept while it may be live. */
-        if (outcome.kind === "unknown") {
-          options.logger.warn("hyperliquid approveAgent outcome unknown — verifying by listing");
-        }
+        // Both success and a lost POST require confirmation through extraAgents.
+        await approval(flow, pending);
       } catch (error) {
-        /* Refusal and `status:"err"` are definitive — the agent never commits: delete the
-           orphan and leave the group disabled. Only `unknown` is uncertain. */
-        flow.write({ requestId: undefined });
+        // Only definite failures prove the new agent did not commit.
         if (
           error instanceof HyperliquidError &&
           (error.category === "approval-rejected" || error.category === "rejected")
         ) {
-          await deleteAgent(agent.address);
-          flow.write({
-            status: "disabled",
-            agent: undefined,
-            step: undefined,
-            error: errorOf(error),
-          });
+          await remove(agent.address);
+          flow.write(disabledPatch({ step: undefined, error: errorOf(error) }));
         }
         throw error;
       }
     }
     flow.write({ step: "verify" });
-    if (!(await waitListed(owner, agent.address.toLowerCase()))) {
+    if ((await pollUntil(options, async () => listed(owner, agent))) !== true) {
       flow.write({ status: "disabled", step: undefined });
-      await deleteAgent(agent.address);
-      fail(flow, "unavailable", "the agent never appeared on Hyperliquid");
+      await remove(agent.address);
+      unconfirmed(flow, "agent not listed");
     }
   };
-
-  /** The builder step: request approveBuilderFee when HL has not confirmed `f` yet. */
-  const approveBuilderStep = async (
-    group: AppGroup,
-    flow: HyperliquidFlow,
-    owner: string,
-  ): Promise<"approved" | "declined"> => {
-    const { builder } = options;
-    if (builder === undefined || flow.current().builder === "approved") {
-      return "approved";
-    }
-    const fee = builder.feeRateTenthsBps;
-    if ((await provider.account.maxBuilderFee(owner, builder.address.toLowerCase())) >= fee) {
-      return "approved";
-    }
-    /* A decline persists until an approval replaces it: renew and re-enable finish without a
-       builder instead of re-asking; only the explicit approveBuilder flow asks again. */
-    if (flow.wasBuilderDeclined() || flow.current().builder === "declined") {
-      return "declined";
-    }
-    flow.write({ step: "approve-builder" });
-    const pending = await userSigned.approveBuilderFee(group, {
-      builder: builder.address,
-      maxFeeRate: feeRate(fee),
-    });
-    flow.write({ requestId: pending.requestId });
-    try {
-      await pending.outcome;
-    } catch (error) {
-      flow.write({ requestId: undefined });
-      if (error instanceof HyperliquidError && error.category === "approval-rejected") {
-        /* A user refusal is not a failure: enable without the builder and record the
-           decline so reconcile never re-asks. */
-        return "declined";
-      }
-      throw error;
-    }
-    flow.write({ requestId: undefined });
-    if (!(await waitBuilderFee(owner, builder.address.toLowerCase(), fee))) {
-      /* The agent is live on Hyperliquid — keep it; the next enable resumes at this step. */
-      fail(flow, "unavailable", "the builder fee approval never confirmed");
-    }
-    return "approved";
-  };
-
-  /**
-   * The enable state machine — every step writes; a failure leaves a resumable state. `input`
-   * supplies the kernel ceremony: the limits the approval prompt binds into the record and the
-   * factor that proves it. A resume past `create-agent` never reaches them again.
-   */
   const enableFlow = async (
     group: AppGroup,
     flow: HyperliquidFlow,
     input: HyperliquidEnableInput,
-  ): Promise<void> => {
-    const now = options.now();
-    if (flow.current().status !== "enabling") {
-      flow.write({ status: "enabling", step: "create-agent", error: undefined });
+  ) => {
+    const start = now();
+    if (!flow.current().termsAcknowledged) {
+      invalid("terms not acknowledged");
     }
-    const owner = await preconditions(group, flow);
-    let agents = await kernelAgents(group);
-    /* Resume: the step already has an agent; create only when none exists or the recorded one is
-       gone from the kernel. */
-    let agent =
-      flow.current().agent === undefined
-        ? undefined
-        : agents.find(
-            (a) => a.address.toLowerCase() === flow.current().agent?.address.toLowerCase(),
-          );
-    if (agent === undefined) {
-      const address = await wallet().create({
-        scheme: "hyperliquid-l1-agent",
-        owner: group,
-        scope: options.network,
-        name: options.agentName,
-        validUntil: now + AGENT_VALID_MS,
-        limits: input.limits,
-        verify: input.verify,
-      });
-      agents = await kernelAgents(group);
-      agent = agents.find((a) => a.address.toLowerCase() === address.toLowerCase());
+    await assertClock(provider);
+    const owner = await agents.owner(group);
+    const { role } = await account.role(owner);
+    if (role === "missing") {
+      throw new HyperliquidError("deposit-required", "deposit required");
     }
-    if (agent === undefined) {
-      fail(flow, "unavailable", "the kernel created no agent");
+    if (role !== "user") {
+      invalid(`cannot enable ${role}`);
     }
-    flow.write({
-      agent: {
-        address: agent.address,
-        name: agent.name,
-        validUntil: agent.validUntil,
-        network: agent.scope,
-      },
-    });
+    const current = await kernelAgents(group);
+    // Resume an unfinished approval only while its kernel agent still exists.
+    const agent =
+      current.find((a) => matches(a, flow.current().agent?.address)) ??
+      (await created(group, await create(group, start + 179 * DAY, input)));
+    flow.write({ agent: agentView(agent) });
     await approveAgent(group, flow, owner, agent);
-    const builderState = await approveBuilderStep(group, flow, owner);
-    /* `require` filters the verified list — the agent created above is only kernel-known until a
-       refresh lands it there; without this, trading right after enable threw not-enabled. */
-    await provider.agents.refresh();
-    provider.agents.markEnabled(agent.address);
-    flow.write({
-      status: "enabled",
-      step: undefined,
-      requestId: undefined,
-      builder: builderState,
-      renewalDue: agent.validUntil - options.now() < RENEWAL_WINDOW_MS,
-      error: undefined,
-    });
+    const consent =
+      !builder || flow.current().builder === "approved"
+        ? "approved"
+        : await approveBuilder(group, flow, owner, builder, false);
+    await markEnabled(flow, agent, consent);
   };
-
-  const enableProvider: AppProvider<HyperliquidDetail> = {
-    error: (category, message) => new HyperliquidError(category, message),
-    groups: async () => {
-      const listed = await wallet().list();
-      const seen = new Map<string, AppGroup>();
-      for (const agent of listed) {
-        if (agent.scheme === "hyperliquid-l1-agent" && agent.scope === options.network) {
-          seen.set(`${agent.walletId}/${agent.groupIndex}`, {
-            walletId: agent.walletId,
-            groupIndex: agent.groupIndex,
+  const enable =
+    (renew: boolean): AppProvider<HyperliquidDetail>["enable"] =>
+    async (group, raw, input) => {
+      if (!isRecord(input) || !limits(input["limits"]) || !factor(input["verify"])) {
+        invalid();
+      }
+      const parsed = { limits: input["limits"], verify: input["verify"] };
+      const flow = await hints.track(group, raw);
+      const before = renew ? await kernelAgents(group) : undefined;
+      try {
+        if (renew || flow.current().status !== "enabling") {
+          flow.write({
+            status: "enabling",
+            step: "create-agent",
+            error: undefined,
+            ...(before && { agent: undefined }),
           });
         }
+        await enableFlow(group, flow, parsed);
+        if (before && !flow.stale()) {
+          await cleanup(before, flow.current().agent?.address);
+        }
+      } catch (error) {
+        const failure = { requestId: undefined, error: errorOf(error) };
+        if (before) {
+          // A renew leaves the previous trading agent enabled until replacement succeeds.
+          const remaining = await kernelAgents(group);
+          const old = remaining.find(
+            (a) => !matches(a, flow.current().agent?.address) && a.validUntil > now(),
+          );
+          flow.write(
+            old
+              ? enabledPatch(old, now(), failure)
+              : { status: "needs-reauthorization", step: undefined, ...failure },
+          );
+        } else if (flow.current().status === "enabling") {
+          flow.write(failure);
+        }
+        throw error;
+      }
+    };
+  const providerFlow: AppProvider<HyperliquidDetail> = {
+    error: (category, message) => new HyperliquidError(category, message),
+    groups: async () => {
+      const seen = new Map<string, AppGroup>();
+      for (const { walletId, groupIndex } of await list()) {
+        const group = { walletId, groupIndex };
+        seen.set(groupKey(group), group);
       }
       return [...seen.values()];
     },
-    enable: async (group, raw, input) => {
-      const parsed = requireEnableInput(input);
-      const flow = await options.hints.track(group, raw);
-      await guard(flow, async () => {
-        await enableFlow(group, flow, parsed);
-      });
-    },
-    renew: async (group, raw, input) => {
-      const parsed = requireEnableInput(input);
-      const flow = await options.hints.track(group, raw);
-      const before = await kernelAgents(group);
-      try {
-        /* Same name ⇒ Hyperliquid deregisters the old agent when the new one is approved. The
-           old kernel agent stays usable until the new one is enabled. */
-        flow.write({
-          status: "enabling",
-          step: "create-agent",
-          agent: undefined,
-          error: undefined,
-        });
-        await enableFlow(group, flow, parsed);
-        for (const old of before) {
-          if (old.address.toLowerCase() !== flow.current().agent?.address.toLowerCase()) {
-            // oxlint-disable-next-line eslint/no-await-in-loop -- deletes are sequential cleanup.
-            await deleteAgent(old.address);
-          }
-        }
-      } catch (error) {
-        /* The failed flow deleted its unenabled agent (approveAgent); restore the old agent's
-           enabled state — it kept trading through the whole attempt. */
-        const remaining = await kernelAgents(group);
-        const old = remaining.find(
-          (a) =>
-            a.address.toLowerCase() !== flow.current().agent?.address.toLowerCase() &&
-            a.validUntil > options.now(),
-        );
-        flow.write(
-          old === undefined
-            ? {
-                status: "needs-reauthorization",
-                step: undefined,
-                requestId: undefined,
-                error: errorOf(error),
-              }
-            : {
-                status: "enabled",
-                agent: {
-                  address: old.address,
-                  name: old.name,
-                  validUntil: old.validUntil,
-                  network: old.scope,
-                },
-                step: undefined,
-                requestId: undefined,
-                renewalDue: old.validUntil - options.now() < RENEWAL_WINDOW_MS,
-                error: errorOf(error),
-              },
-        );
-        throw error;
-      }
-    },
+    enable: enable(false),
+    renew: enable(true),
     disable: async (group, { revoke, verify }, raw) => {
-      const flow = await options.hints.track(group, raw);
-      await guard(flow, async () => {
-        await provider.agents.refresh();
-        const agents = await kernelAgents(group);
-        /* Trading stops first: every kernel agent of the group on this network is deleted
-           before the optional revoke runs. */
-        for (const agent of agents) {
-          // oxlint-disable-next-line eslint/no-await-in-loop -- deletes are sequential cleanup.
-          await deleteAgent(agent.address);
+      const flow = await hints.track(group, raw);
+      await agents.refresh();
+      await cleanup(await kernelAgents(group));
+      await agents.refresh();
+      flow.write(disabledPatch({ builder: undefined, error: undefined }));
+      if (!revoke) {
+        return;
+      }
+      flow.write({ step: "revoke" });
+      // Only a same-name replacement can revoke an agent. Give it the smallest legal limits.
+      let address: string | undefined;
+      try {
+        if (!factor(verify)) {
+          invalid();
         }
-        await provider.agents.refresh();
-        flow.write({ status: "disabled", agent: undefined, builder: undefined, error: undefined });
-        if (revoke) {
-          flow.write({ step: "revoke" });
-          /* No revoke action exists: a same-name approval deregisters the old agent. A
-             throwaway valid for ten minutes does it, and is deleted in every outcome. Creating it
-             is the value-moving scheme's approval ceremony — degenerate limits, user-verified. */
-          if (!isVerifyFactor(verify)) {
-            fail(flow, "invalid-input", "needs a verify factor");
-          }
-          let throwaway: string | undefined;
-          try {
-            const address = await wallet().create({
-              scheme: "hyperliquid-l1-agent",
-              owner: group,
-              scope: options.network,
-              name: options.agentName,
-              validUntil: options.now() + REVOKE_VALID_MS,
-              limits: REVOKE_LIMITS,
-              verify,
-            });
-            throwaway = address;
-            /* The kernel binding needs the record's own validUntil — a second clock read here
-               could drift a millisecond and fail the check. */
-            const records = await kernelAgents(group);
-            const record = records.find((a) => a.address.toLowerCase() === address.toLowerCase());
-            if (record === undefined) {
-              throw new HyperliquidError("unavailable", "the kernel created no agent");
-            }
-            const pending = await userSigned.approveAgent(group, {
-              agentAddress: address,
-              agentName: `${options.agentName} valid_until ${record.validUntil}`,
-            });
-            flow.write({ requestId: pending.requestId });
-            await pending.outcome;
-            flow.write({ requestId: undefined, step: undefined });
-          } catch (error) {
-            flow.write({
-              step: "revoke",
-              requestId: undefined,
-              error: errorOf(error),
-            });
-            throw error;
-          } finally {
-            if (throwaway !== undefined) {
-              await deleteAgent(throwaway);
-            }
-          }
+        address = await create(group, now() + TEN_MINUTES, {
+          limits: {
+            notional: "0.00000001",
+            maxLeverage: 1,
+            assets: [{ asset: 0, size: "0.00000001" }],
+          },
+          verify,
+        });
+        await approval(flow, await register(group, await created(group, address)));
+        flow.write({ step: undefined });
+      } catch (error) {
+        flow.write({ step: "revoke", requestId: undefined, error: errorOf(error) });
+        throw error;
+      } finally {
+        if (address !== undefined) {
+          await remove(address);
         }
-      });
+      }
     },
     cancel: async (group, raw) => {
-      /* The checks and the request rejection write nothing — they run on `raw` first so the
-         pending request ends in the same tick the host called `cancel`. */
-      const state = raw.current();
-      if (state.status !== "enabling") {
-        throw new HyperliquidError("invalid-input", "no enablement flow is running");
+      // Reject synchronously, before loading persisted hints.
+      const { status, agent, requestId } = raw.current();
+      if (status !== "enabling" || (agent && agents.enabled(agent.address))) {
+        invalid("not enabling");
       }
-      if (state.agent !== undefined && provider.agents.enabled(state.agent.address)) {
-        throw new HyperliquidError("invalid-input", "the recorded agent is already enabled");
+      if (requestId !== undefined) {
+        options.requests.reject(requestId);
       }
-      if (state.requestId !== undefined) {
-        /* A request the flow opened but the host never approved just ends. */
-        options.requests.reject(state.requestId);
+      const flow = await hints.track(group, raw);
+      const current = await kernelAgents(group);
+      const orphan = current.find((a) => matches(a, agent?.address));
+      if (orphan && !agents.enabled(orphan.address)) {
+        await remove(orphan.address);
       }
-      const flow = await options.hints.track(group, raw);
-      const agents = await kernelAgents(group);
-      for (const agent of agents) {
-        /* Only the flow's own unenabled agent is an orphan — during a renew the old enabled
-           agent names another address and is never touched. */
-        if (
-          agent.address.toLowerCase() === state.agent?.address.toLowerCase() &&
-          !provider.agents.enabled(agent.address)
-        ) {
-          // oxlint-disable-next-line eslint/no-await-in-loop -- one delete.
-          await deleteAgent(agent.address);
-        }
+      const [old] = current.filter((a) => a !== orphan && a.validUntil > now()).sort(byExpiry);
+      if (old) {
+        agents.markEnabled(old.address);
       }
-      /* Restore what remains: a renew's old agent is still live and enabled — a fresh enable
-           leaves nothing and the group goes disabled. */
-      const [restored] = agents
-        .filter(
-          (a) =>
-            a.address.toLowerCase() !== state.agent?.address.toLowerCase() &&
-            a.validUntil > options.now(),
-        )
-        .sort((a, b) => b.validUntil - a.validUntil);
-      if (restored === undefined) {
-        flow.write({
-          status: "disabled",
-          step: undefined,
-          requestId: undefined,
-          agent: undefined,
-          error: undefined,
-        });
-      } else {
-        provider.agents.markEnabled(restored.address);
-        flow.write({
-          status: "enabled",
-          agent: {
-            address: restored.address,
-            name: restored.name,
-            validUntil: restored.validUntil,
-            network: restored.scope,
-          },
-          step: undefined,
-          requestId: undefined,
-          renewalDue: restored.validUntil - options.now() < RENEWAL_WINDOW_MS,
-          error: undefined,
-        });
-      }
+      flow.write(
+        old
+          ? enabledPatch(old, now(), { requestId: undefined })
+          : disabledPatch({ step: undefined, requestId: undefined, error: undefined }),
+      );
     },
     reconcile: async (group, raw) => {
-      const flow = await options.hints.track(group, raw);
-      const now = options.now();
-      const owner = await provider.agents.owner(group);
-      const agents = await kernelAgents(group);
-      const listed = await provider.account.extraAgents(owner);
-      const onHl = new Set(listed.map((a) => a.address.toLowerCase()));
-      const live = agents
-        .filter((a) => a.validUntil > now)
-        .sort((a, b) => b.validUntil - a.validUntil);
-      const [newest] = live;
-      if (newest === undefined) {
-        /* Every kernel agent expired or none exist: a group whose persisted record names an
-           enabled agent needs reauthorization; a group that never enabled is disabled. */
-        for (const agent of agents) {
-          // oxlint-disable-next-line eslint/no-await-in-loop -- orphan cleanup is sequential.
-          await deleteAgent(agent.address);
+      const flow = await hints.track(group, raw);
+      const time = now();
+      const owner = await agents.owner(group);
+      const current = await kernelAgents(group);
+      const [agent] = current.filter((a) => a.validUntil > time).sort(byExpiry);
+      if (!(await listed(owner, agent)) || !agent) {
+        if (agent && time - agent.createdAt < TEN_MINUTES) {
+          flow.write({ status: "enabling", step: "approve-agent", agent: agentView(agent) });
+          return;
         }
-        flow.write({
-          status: flow.wasEnabledAgent() === undefined ? "disabled" : "needs-reauthorization",
-          agent: undefined,
-          builder: undefined,
-        });
-        return;
-      }
-      if (!onHl.has(newest.address.toLowerCase())) {
-        /* Kernel agent Hyperliquid does not know: fresh → resume approve-agent; old → orphan. */
-        if (now - newest.createdAt < ORPHAN_AGE_MS) {
-          flow.write({
-            status: "enabling",
-            step: "approve-agent",
-            agent: {
-              address: newest.address,
-              name: newest.name,
-              validUntil: newest.validUntil,
-              network: newest.scope,
-            },
-          });
-        } else {
-          await deleteAgent(newest.address);
-          flow.write({
+        await cleanup(agent ? [agent] : current);
+        flow.write(
+          disabledPatch({
             status: flow.wasEnabledAgent() === undefined ? "disabled" : "needs-reauthorization",
-            agent: undefined,
             builder: undefined,
-          });
-        }
+          }),
+        );
         return;
       }
-      /* The newest live agent is listed: it is the enabled one; every other agent is an
-         orphan and is deleted. */
-      for (const agent of agents) {
-        if (agent.address.toLowerCase() !== newest.address.toLowerCase()) {
-          // oxlint-disable-next-line eslint/no-await-in-loop -- orphan cleanup is sequential.
-          await deleteAgent(agent.address);
-        }
-      }
-      if (provider.agents.rejected(newest.address)) {
-        /* Latched by the exchange path: Hyperliquid refuses this agent — renew, never reuse. */
+      await cleanup(current, agent.address);
+      if (agents.rejected(agent.address)) {
         flow.write({ status: "needs-reauthorization", step: undefined, requestId: undefined });
         return;
       }
-      const { builder } = options;
-      const builderConfirmed =
-        builder !== undefined &&
-        (await provider.account.maxBuilderFee(owner, builder.address.toLowerCase())) >=
-          builder.feeRateTenthsBps;
-      if (builder !== undefined && !builderConfirmed) {
-        if (flow.wasBuilderDeclined()) {
-          /* The user already refused the approval — enabled without it, no new request. */
-          await provider.agents.refresh();
-          provider.agents.markEnabled(newest.address);
-          flow.write({
-            status: "enabled",
-            step: undefined,
-            agent: {
-              address: newest.address,
-              name: newest.name,
-              validUntil: newest.validUntil,
-              network: newest.scope,
-            },
-            builder: "declined",
-            renewalDue: newest.validUntil - now < RENEWAL_WINDOW_MS,
-            error: undefined,
-          });
-          return;
-        }
-        flow.write({
-          status: "enabling",
-          step: "approve-builder",
-          agent: {
-            address: newest.address,
-            name: newest.name,
-            validUntil: newest.validUntil,
-            network: newest.scope,
-          },
-        });
+      const approved = !builder || (await feeApproved(owner, builder));
+      if (!approved && !flow.wasBuilderDeclined()) {
+        flow.write({ status: "enabling", step: "approve-builder", agent: agentView(agent) });
         return;
       }
-      /* Same rule as the flow: the registry's verified list must see the agent before
-         markEnabled, or `require` reports not-enabled for an enabled group. */
-      await provider.agents.refresh();
-      provider.agents.markEnabled(newest.address);
-      flow.write({
-        status: "enabled",
-        step: undefined,
-        agent: {
-          address: newest.address,
-          name: newest.name,
-          validUntil: newest.validUntil,
-          network: newest.scope,
-        },
-        ...(builder === undefined || builderConfirmed ? { builder: "approved" as const } : {}),
-        renewalDue: newest.validUntil - now < RENEWAL_WINDOW_MS,
-        error: undefined,
-      });
+      await markEnabled(flow, agent, approved ? "approved" : "declined", time);
     },
-    authorities: async (group): Promise<ReadonlyArray<AppAuthority>> => {
-      const { builder } = options;
-      if (builder === undefined) {
+    authorities: async (group) => {
+      if (!builder) {
         return [];
       }
-      const owner = await provider.agents.owner(group);
-      const approved = await provider.account.maxBuilderFee(owner, builder.address.toLowerCase());
-      if (approved <= 0) {
-        return [];
-      }
-      /* `disable({ revoke: true })` only clears the agent — the builder-fee approval stays on
-         HyperCore until an `approveBuilderFee` to zero, which no engine surface reaches. */
-      return [
-        {
-          kind: "builder-fee",
-          network: options.network,
-          account: owner,
-          holder: builder.address,
-          limit: approved.toString(),
-          revoke: "none",
-        },
-      ];
+      const owner = await agents.owner(group);
+      const approved = await account.maxBuilderFee(owner, builder.address);
+      // The fee approval survives an agent revoke.
+      return approved <= 0
+        ? []
+        : [
+            {
+              kind: "builder-fee",
+              network,
+              account: owner,
+              holder: builder.address,
+              limit: String(approved),
+              revoke: "none",
+            },
+          ];
     },
   };
   return {
-    provider: enableProvider,
+    provider: providerFlow,
     approveBuilder: async (group, raw) => {
-      const flow = await options.hints.track(group, raw);
-      /* The group must be trading before a late consent is even asked — the check the
-         controller used to run before the provider's own `no builder` guard. */
-      if (flow.current().status !== "enabled") {
-        throw new HyperliquidError("invalid-input", "the group is not enabled");
+      const flow = await hints.track(group, raw);
+      if (flow.current().status !== "enabled" || !builder) {
+        invalid("not enabled");
       }
-      const { builder } = options;
-      if (builder === undefined) {
-        throw new HyperliquidError("invalid-input", "no builder is configured");
-      }
-      const fee = builder.feeRateTenthsBps;
-      const owner = await provider.agents.owner(group);
-      if ((await provider.account.maxBuilderFee(owner, builder.address.toLowerCase())) >= fee) {
-        flow.write({ builder: "approved" });
-        return;
-      }
-      const pending = await userSigned.approveBuilderFee(group, {
-        builder: builder.address,
-        maxFeeRate: feeRate(fee),
+      flow.write({
+        builder: await approveBuilder(group, flow, await agents.owner(group), builder, true),
       });
-      flow.write({ requestId: pending.requestId });
-      try {
-        await pending.outcome;
-      } catch (error) {
-        flow.write({ requestId: undefined });
-        if (error instanceof HyperliquidError && error.category === "approval-rejected") {
-          flow.write({ builder: "declined" });
-          return;
-        }
-        throw error;
-      }
-      flow.write({ requestId: undefined });
-      if (!(await waitBuilderFee(owner, builder.address.toLowerCase(), fee))) {
-        fail(flow, "unavailable", "the builder fee approval never confirmed");
-      }
-      flow.write({ builder: "approved" });
     },
   };
 }
