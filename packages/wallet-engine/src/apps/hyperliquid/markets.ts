@@ -1,13 +1,3 @@
-import {
-  allMids,
-  candleSnapshot,
-  fundingHistory,
-  l2Book,
-  metaAndAssetCtxs,
-  predictedFundings,
-  recentTrades,
-  spotMetaAndAssetCtxs,
-} from "@nktkas/hyperliquid/api/info";
 import type {
   AllMidsParameters,
   AllMidsResponse,
@@ -26,10 +16,9 @@ import type {
   SpotMetaAndAssetCtxsResponse,
 } from "@nktkas/hyperliquid/api/info";
 
-/**
- * Market data reads over the injected transport — thin pass-throughs to the SDK request functions
- * so response validation, parameter schemas and return types stay the SDK's.
- */
+import { info } from "./wire.ts";
+
+/** Market data reads over the injected transport with the SDK's request and response types. */
 export type HyperliquidMarkets = {
   /** Perpetual universe and per-asset contexts (mark price, funding, open interest). */
   readonly perps: (params?: MetaAndAssetCtxsParameters) => Promise<MetaAndAssetCtxsResponse>;
@@ -62,13 +51,13 @@ export type {
 
 export function createHyperliquidMarkets(config: InfoConfig): HyperliquidMarkets {
   return {
-    perps: async (params) => metaAndAssetCtxs(config, params ?? {}),
-    spot: async () => spotMetaAndAssetCtxs(config),
-    book: async (params) => l2Book(config, params),
-    candles: async (params) => candleSnapshot(config, params),
-    trades: async (params) => recentTrades(config, params),
-    fundingHistory: async (params) => fundingHistory(config, params),
-    predictedFundings: async () => predictedFundings(config),
-    mids: async (params) => allMids(config, params ?? {}),
+    perps: async (params) => info(config, "metaAndAssetCtxs", params),
+    spot: async () => info(config, "spotMetaAndAssetCtxs"),
+    book: async (params) => info(config, "l2Book", params),
+    candles: async (params) => info(config, "candleSnapshot", params),
+    trades: async (params) => info(config, "recentTrades", params),
+    fundingHistory: async (params) => info(config, "fundingHistory", params),
+    predictedFundings: async () => info(config, "predictedFundings"),
+    mids: async (params) => info(config, "allMids", params),
   };
 }

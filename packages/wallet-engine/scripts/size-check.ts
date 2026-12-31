@@ -142,9 +142,9 @@ const ENTRIES: ReadonlyArray<Entry> = [
   {
     name: "apps-hyperliquid",
     source: "src/apps/hyperliquid/index.ts",
-    /* Measured 20438 B (base drift from the earlier 18798 — the provider's own modules, led by
-       enable/exchange/actions, plus valibot): the Hyperliquid SDK client + zod/mini + the
-       provider (incl. the CCTP deposit reads through the injected networks client). */
+    /* Measured 15792 B: full provider with local wire validation, the SDK transport error and
+       CCTP deposit reads (≤ 15 800 B target under the 21 KiB budget, leaving headroom for order
+       recovery). */
     budget: 21 * 1024,
     external: ["@qntx/wallet", "@qntx/wallet/chains", "@qntx/wallet/sessions"],
     forbidden: ["polymarket.com", "@qntx/fiat24", "api.fiat24"],
