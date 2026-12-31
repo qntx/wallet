@@ -2,6 +2,7 @@ import type { HyperliquidNetwork, SessionInfo } from "@qntx/wallet/protocol";
 
 import type { EngineLogger } from "../spi.ts";
 import { HyperliquidError } from "./errors.ts";
+import { groupKey as keyOf, sameGroup } from "./wire.ts";
 
 /** The account identity every trade method takes first — a wallet group, nothing more. */
 export type HyperliquidGroup = {
@@ -44,8 +45,6 @@ export type HyperliquidAgentRegistry = {
   readonly reset: () => void;
 };
 
-const keyOf = (group: HyperliquidGroup): string => `${group.walletId}:${group.groupIndex}`;
-
 export function createHyperliquidAgentRegistry(options: {
   /** `sessions(wallet)` — the kernel session list. */
   readonly agents: {
@@ -66,15 +65,18 @@ export function createHyperliquidAgentRegistry(options: {
 
   const ownerOf = async (group: HyperliquidGroup): Promise<string> => {
     const key = keyOf(group);
-    let owner = owners.get(key);
-    if (owner === undefined) {
-      const address = await options.evmAddress(group);
-      owner = address.toLowerCase();
-      owners.set(key, owner);
+    const cached = owners.get(key);
+    if (cached !== undefined) {
+      return cached;
     }
+    const address = await options.evmAddress(group);
+    const owner = address.toLowerCase();
+    owners.set(key, owner);
     return owner;
   };
 
+  const isEnabled = (address: string) => enabled.has(address.toLowerCase());
+  const isRejected = (address: string) => rejected.has(address.toLowerCase());
   return {
     owner: ownerOf,
     refresh: async () => {
@@ -87,9 +89,7 @@ export function createHyperliquidAgentRegistry(options: {
         // oxlint-disable-next-line eslint/no-await-in-loop -- one owner lookup per distinct group.
         const owner = await ownerOf(agent);
         if (agent.owner.toLowerCase() !== owner) {
-          options.logger.warn(
-            `hyperliquid agent ${agent.address} skipped: owner ${agent.owner} is not the group account`,
-          );
+          options.logger.warn(`hyperliquid agent ${agent.address} owner mismatch`);
           continue;
         }
         next.push(agent);
@@ -102,8 +102,8 @@ export function createHyperliquidAgentRegistry(options: {
     markRejected: (address) => {
       rejected.add(address.toLowerCase());
     },
-    rejected: (address) => rejected.has(address.toLowerCase()),
-    enabled: (address) => enabled.has(address.toLowerCase()),
+    rejected: isRejected,
+    enabled: isEnabled,
     reset: () => {
       owners.clear();
       verified = [];
@@ -111,29 +111,15 @@ export function createHyperliquidAgentRegistry(options: {
       rejected.clear();
     },
     require: (group) => {
-      const own = verified.filter(
-        (agent) => agent.walletId === group.walletId && agent.groupIndex === group.groupIndex,
-      );
-      if (own.length === 0) {
+      const marked = verified.filter((a) => sameGroup(a, group) && isEnabled(a.address));
+      if (marked.length === 0) {
         throw new HyperliquidError("not-enabled", "the account has no Hyperliquid agent");
       }
-      const marked = own.filter((agent) => enabled.has(agent.address.toLowerCase()));
-      const usable = marked.filter(
-        (agent) => !rejected.has(agent.address.toLowerCase()) && agent.validUntil > options.now(),
-      );
-      let agent: SessionInfo | undefined;
-      for (const candidate of usable) {
-        if (agent === undefined || candidate.validUntil > agent.validUntil) {
-          agent = candidate;
-        }
-      }
-      if (agent === undefined) {
-        throw new HyperliquidError(
-          marked.length > 0 ? "reauthorization-required" : "not-enabled",
-          marked.length > 0
-            ? "the enabled Hyperliquid agent expired or was rejected"
-            : "the account has no enabled Hyperliquid agent",
-        );
+      const [agent] = marked
+        .filter((a) => !isRejected(a.address) && a.validUntil > options.now())
+        .sort((a, b) => b.validUntil - a.validUntil);
+      if (!agent) {
+        throw new HyperliquidError("reauthorization-required", "renew agent");
       }
       return {
         address: agent.address,

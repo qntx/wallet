@@ -1,6 +1,5 @@
 import type { IRequestTransport } from "@nktkas/hyperliquid";
 
-import { WalletError } from "@qntx/wallet";
 import type { Wallet } from "@qntx/wallet";
 import type { HyperliquidL1Action } from "@qntx/wallet/protocol";
 import { sessions } from "@qntx/wallet/sessions";
@@ -8,11 +7,24 @@ import { sessions } from "@qntx/wallet/sessions";
 import { formatDecimal, parseDecimal } from "../spi.ts";
 import type { SetTimer } from "../spi.ts";
 import type { HyperliquidAccount } from "./account.ts";
-import type { HyperliquidAgent, HyperliquidAgentRegistry, HyperliquidGroup } from "./agents.ts";
+import type { HyperliquidAgentRegistry, HyperliquidGroup } from "./agents.ts";
 import { MAX_SKEW_MS } from "./clock.ts";
 import type { HyperliquidClock } from "./clock.ts";
-import { HyperliquidError, SESSION_ERRORS } from "./errors.ts";
+import { HyperliquidError } from "./errors.ts";
 import type { HyperliquidMarkets } from "./markets.ts";
+import {
+  assertClock,
+  isRecord,
+  readString as stringOf,
+  readNumber as numberOf,
+  readRecord,
+  orderDetail,
+  signatureOf,
+  post,
+  sessionError,
+  pollUntil,
+  watch,
+} from "./wire.ts";
 
 /** Why Hyperliquid refused an order — the docs error table plus the wire status names. */
 export type HyperliquidRejectReason =
@@ -81,9 +93,6 @@ export type HyperliquidActionOutcome =
 /** The official app's action horizon: 15 s (research §Endpoints). */
 const EXPIRES_AFTER_MS = 15_000;
 
-/** Poll cadence for cloid reconciliation — orderStatus is weight 2, the deadline is seconds away. */
-const RECONCILE_POLL_MS = 1000;
-
 /**
  * Late reconciliation cadence for `unknown` cloids — orderStatus is weight 2, so a 10 s cadence
  * over {@link MAX_UNRESOLVED} entries stays far under the 1200 weight/min limit.
@@ -102,88 +111,27 @@ const MAX_UNRESOLVED = 64;
 /** After `expiresAfter` plus the skew bound the action can no longer commit; +2 s of slack. */
 const reconcileDeadline = (expiresAfter: number): number => expiresAfter + MAX_SKEW_MS + 2000;
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null;
-
-const stringOf = (value: unknown): string | undefined =>
-  typeof value === "string" ? value : undefined;
-
-const numberOf = (value: unknown): number | undefined =>
-  typeof value === "number" && Number.isFinite(value) ? value : undefined;
-
-/** Order statuses the docs list as `*Rejected` — mapped to reasons by name. */
-const statusReason = (status: string): HyperliquidRejectReason => {
-  if (status.includes("OpenInterest")) {
-    return "open-interest-cap";
-  }
-  switch (status) {
-    case "tickRejected":
-      return "tick";
-    case "minTradeNtlRejected":
-      return "min-notional";
-    case "perpMarginRejected":
-      return "margin";
-    case "reduceOnlyRejected":
-      return "reduce-only";
-    case "badAloPxRejected":
-      return "post-only-would-match";
-    case "iocCancelRejected":
-      return "ioc-no-match";
-    case "badTriggerPxRejected":
-      return "bad-trigger";
-    case "marketOrderNoLiquidityRejected":
-      return "no-liquidity";
-    case "insufficientSpotBalanceRejected":
-      return "insufficient-spot-balance";
-    case "oracleRejected":
-      return "oracle";
-    case "perpMaxPositionRejected":
-      return "max-position";
-    default:
-      return "other";
-  }
-};
-
-/** The same classes for the `error` strings in order-statuses (docs error-responses table). */
-const messageReason = (message: string): HyperliquidRejectReason => {
-  if (message.includes("divisible by tick size")) {
-    return "tick";
-  }
-  if (message.includes("minimum value")) {
-    return "min-notional";
-  }
-  if (message.includes("Insufficient margin")) {
-    return "margin";
-  }
-  if (message.includes("Reduce only order")) {
-    return "reduce-only";
-  }
-  if (message.includes("Post only order")) {
-    return "post-only-would-match";
-  }
-  if (message.includes("could not immediately match")) {
-    return "ioc-no-match";
-  }
-  if (message.includes("Invalid TP/SL price")) {
-    return "bad-trigger";
-  }
-  if (message.includes("No liquidity available for market order")) {
-    return "no-liquidity";
-  }
-  if (message.includes("open interest")) {
-    return "open-interest-cap";
-  }
-  if (message.includes("insufficient spot balance")) {
-    return "insufficient-spot-balance";
-  }
-  if (message.includes("too far from oracle")) {
-    return "oracle";
-  }
-  if (message.includes("margin tier limit")) {
-    return "max-position";
-  }
-  return "other";
-};
+/** The same rejection arrives as either an orderStatus name or an exchange error string. */
+const reasons: ReadonlyArray<readonly [HyperliquidRejectReason, string, string]> = [
+  ["tick", "tickRejected", "divisible by tick size"],
+  ["min-notional", "minTradeNtlRejected", "minimum value"],
+  ["margin", "perpMarginRejected", "Insufficient margin"],
+  ["reduce-only", "reduceOnlyRejected", "Reduce only order"],
+  ["post-only-would-match", "badAloPxRejected", "Post only order"],
+  ["ioc-no-match", "iocCancelRejected", "could not immediately match"],
+  ["bad-trigger", "badTriggerPxRejected", "Invalid TP/SL price"],
+  ["no-liquidity", "marketOrderNoLiquidityRejected", "No liquidity available for market order"],
+  ["open-interest-cap", "OpenInterest", "open interest"],
+  ["insufficient-spot-balance", "insufficientSpotBalanceRejected", "insufficient spot balance"],
+  ["oracle", "oracleRejected", "too far from oracle"],
+  ["max-position", "perpMaxPositionRejected", "margin tier limit"],
+];
+const messageReason = (message: string) =>
+  reasons.find((row) => message.includes(row[2]))?.[0] ?? "other";
+const statusReason = (status: string) =>
+  status.includes("OpenInterest")
+    ? "open-interest-cap"
+    : (reasons.find(([, name]) => status === name)?.[0] ?? "other");
 
 /**
  * `status: "err"` strings that mean the agent is unusable — never retried with another key. "User
@@ -220,26 +168,29 @@ const orderStatusOutcome = (
     // Accepted without an oid yet — resting without one.
     return { kind: "resting", cloid };
   }
-  if (isRecord(entry) && isRecord(entry["resting"])) {
-    const oid = numberOf(entry["resting"]["oid"]);
+  if (!isRecord(entry)) {
+    return undefined;
+  }
+  const { resting, filled, error } = entry;
+  if (isRecord(resting)) {
+    const oid = numberOf(resting["oid"]);
     return oid === undefined
       ? undefined
-      : { kind: "resting", oid, cloid: cloidOf(entry["resting"]) ?? cloid };
+      : { kind: "resting", oid, cloid: cloidOf(resting) ?? cloid };
   }
-  if (isRecord(entry) && isRecord(entry["filled"])) {
-    const totalSz = stringOf(entry["filled"]["totalSz"]);
-    const avgPx = stringOf(entry["filled"]["avgPx"]);
-    return totalSz === undefined || avgPx === undefined
-      ? undefined
-      : {
+  if (isRecord(filled)) {
+    const { totalSz, avgPx } = filled;
+    return typeof totalSz === "string" && typeof avgPx === "string"
+      ? {
           kind: "filled",
-          oid: numberOf(entry["filled"]["oid"]),
-          cloid: cloidOf(entry["filled"]) ?? cloid,
+          oid: numberOf(filled["oid"]),
+          cloid: cloidOf(filled) ?? cloid,
           totalSz,
           avgPx,
-        };
+        }
+      : undefined;
   }
-  const message = isRecord(entry) ? stringOf(entry["error"]) : undefined;
+  const message = stringOf(error);
   return message === undefined
     ? undefined
     : { kind: "rejected", cloid, reason: messageReason(message), message };
@@ -257,23 +208,22 @@ const cancelStatusOutcome = (entry: unknown): HyperliquidCancelOutcome => {
  * The docs warn that a pre-validation failure returns ONE error for the whole batch; a single
  * `{error}` status among n orders applies to every entry (error-responses doc).
  */
-const broadcast = (statuses: ReadonlyArray<unknown>, count: number): ReadonlyArray<unknown> => {
-  const [only] = statuses;
+const statusesOf = (
+  body: Record<string, unknown> | undefined,
+  count: number,
+): ReadonlyArray<unknown> | undefined => {
+  if (body?.["status"] !== "ok") {
+    return undefined;
+  }
+  const statuses = dataOf(body)?.["statuses"];
+  if (!Array.isArray(statuses)) {
+    return undefined;
+  }
+  const only: unknown = statuses[0];
   if (statuses.length === 1 && count > 1 && isRecord(only) && typeof only["error"] === "string") {
     return Array.from({ length: count }, () => only);
   }
-  return statuses;
-};
-
-const statusesOf = (body: unknown): ReadonlyArray<unknown> | undefined => {
-  if (!isRecord(body) || body["status"] !== "ok" || !isRecord(body["response"])) {
-    return undefined;
-  }
-  const { data } = body["response"];
-  if (!isRecord(data) || !Array.isArray(data["statuses"])) {
-    return undefined;
-  }
-  return data["statuses"] as ReadonlyArray<unknown>;
+  return statuses.length === count ? statuses : undefined;
 };
 
 /** `origSz − sz` exactly — the filled part of an order, canonical, or undefined when unreadable. */
@@ -290,51 +240,35 @@ const filledSize = (order: Record<string, unknown>): string | undefined => {
   return formatDecimal({ units: diff < 0n ? 0n : diff, scale });
 };
 
-const positive = (size: string | undefined): size is string =>
-  size !== undefined && parseDecimal(size).units > 0n;
-
 /**
  * `orderStatus` → the outcome for one cloid, or `undefined` to keep polling (unknownOid and
  * malformed answers both keep polling — a misread is never a verdict).
  */
 const statusOutcome = (result: unknown, cloid?: string): HyperliquidOrderOutcome | undefined => {
-  if (!isRecord(result) || result["status"] !== "order" || !isRecord(result["order"])) {
-    return undefined;
-  }
-  const detail = result["order"];
-  const order = isRecord(detail["order"]) ? detail["order"] : {};
-  const status = stringOf(detail["status"]) ?? "";
+  const detail = orderDetail(result);
+  const order = readRecord(detail?.["order"]) ?? {};
+  const status = stringOf(detail?.["status"]) ?? "";
   const oid = numberOf(order["oid"]);
-  const filled = filledSize(order);
-  if (status === "open" || status === "triggered") {
-    return positive(filled)
-      ? { kind: "resting", oid, cloid, filledSz: filled }
-      : { kind: "resting", oid, cloid };
-  }
-  if (status === "filled") {
-    return {
-      kind: "filled",
-      oid,
-      cloid,
-      // orderStatus carries no fill price — avgPx stays absent, never fabricated.
-      totalSz: filled ?? stringOf(order["origSz"]) ?? "0",
-    };
-  }
-  if (status === "") {
+  if (!status) {
     return undefined;
   }
-  // Every *Rejected/*Canceled terminal status — a partial IOC fill still committed its filled part.
-  return positive(filled)
-    ? { kind: "filled", oid, cloid, totalSz: filled }
+  const filled = filledSize(order);
+  // filledSize is canonical and nonnegative. A terminal IOC with a partial fill committed it.
+  const partial = filled !== undefined && filled !== "0";
+  if (status === "open" || status === "triggered") {
+    return { kind: "resting", oid, cloid, ...(partial && { filledSz: filled }) };
+  }
+  return status === "filled" || partial
+    ? { kind: "filled", oid, cloid, totalSz: filled ?? stringOf(order["origSz"]) ?? "0" }
     : { kind: "rejected", cloid, reason: statusReason(status), message: status };
 };
 
 const cloids = (action: HyperliquidL1Action): ReadonlyArray<string | undefined> =>
-  action.type === "order" || action.type === "batchModify"
-    ? action.type === "order"
-      ? action.orders.map((order) => order.c)
-      : action.modifies.map((item) => item.order.c)
-    : [];
+  action.type === "order"
+    ? action.orders.map((order) => order.c)
+    : action.type === "batchModify"
+      ? action.modifies.map((item) => item.order.c)
+      : [];
 
 /**
  * Modify outcomes carry their cloid but never reconcile by it: until the modify lands, the original
@@ -344,24 +278,16 @@ const unknownOutcome = (cloid: string | undefined): HyperliquidOrderOutcome =>
   cloid === undefined ? { kind: "unknown" } : { kind: "unknown", cloid };
 
 /** `data.status` of single-status responses like twapOrder: `{running:{twapId}} | {error}`. */
-const singleStatus = (body: unknown): HyperliquidActionOutcome | undefined => {
-  const data =
-    isRecord(body) && isRecord(body["response"]) && isRecord(body["response"]["data"])
-      ? body["response"]["data"]
-      : undefined;
-  const status = isRecord(data?.["status"]) ? data?.["status"] : undefined;
-  if (status === undefined) {
-    return undefined;
-  }
-  const message = stringOf(status["error"]);
+const dataOf = (body: Record<string, unknown>) =>
+  readRecord(readRecord(body["response"])?.["data"]);
+const singleStatus = (body: Record<string, unknown>): HyperliquidActionOutcome => {
+  const status = readRecord(dataOf(body)?.["status"]);
+  const message = stringOf(status?.["error"]);
   if (message !== undefined) {
     throw new HyperliquidError("rejected", message);
   }
-  if (isRecord(status["running"])) {
-    const twapId = numberOf(status["running"]["twapId"]);
-    return twapId === undefined ? { kind: "ok" } : { kind: "ok", twapId };
-  }
-  return undefined;
+  const twapId = numberOf(readRecord(status?.["running"])?.["twapId"]);
+  return twapId === undefined ? { kind: "ok" } : { kind: "ok", twapId };
 };
 
 export type HyperliquidExchange = {
@@ -404,25 +330,9 @@ export function createHyperliquidExchange(options: {
   readonly now: () => number;
   readonly setTimer: SetTimer;
 }): HyperliquidExchange {
-  const sleep = async (ms: number): Promise<void> =>
-    new Promise((resolve) => {
-      options.setTimer(ms, resolve);
-    });
-
-  /** One cheap info call when no skew estimate exists yet — any Date-bearing response works. */
-  const assertClock = async (): Promise<void> => {
-    if (options.clock.skew() === undefined) {
-      await options.markets.mids();
-    }
-    options.clock.assertSkew();
-  };
-
   const listeners = new Set<(correction: HyperliquidOutcomeCorrection) => void>();
-  const emit = (correction: HyperliquidOutcomeCorrection): void => {
-    for (const listener of listeners) {
-      listener(correction);
-    }
-  };
+  const { wallet, registry, now } = options;
+  const unlocked = () => wallet.getSnapshot().vault.status === "unlocked";
 
   type Pending = {
     readonly group: HyperliquidGroup;
@@ -443,8 +353,8 @@ export function createHyperliquidExchange(options: {
      corrections a new session earns are its own. Subscribed lazily, on the first signed action, so
      a reads-only provider never needs the wallet's subscription channel. */
   const watchLock = (): void => {
-    lockWatch ??= options.wallet.subscribe(() => {
-      if (options.wallet.getSnapshot().vault.status !== "unlocked") {
+    lockWatch ??= wallet.subscribe(() => {
+      if (!unlocked()) {
         session += 1;
         pending.clear();
         pollCancel?.();
@@ -453,20 +363,28 @@ export function createHyperliquidExchange(options: {
     });
   };
 
-  /** One orderStatus read for a pending cloid — a definite answer corrects and drops it. */
-  const probe = async (entry: Pending): Promise<void> => {
-    let outcome: HyperliquidOrderOutcome | undefined;
+  const lookup = async (user: string, oid: string) => {
     try {
-      outcome = statusOutcome(
-        await options.account.orderStatus({ user: entry.master, oid: entry.cloid }),
-        entry.cloid,
-      );
+      return statusOutcome(await options.account.orderStatus({ user, oid }), oid);
     } catch {
-      return; // a failed late read stays pending — the timer re-asks
+      return undefined; // a failed read is not a verdict
     }
-    if (outcome !== undefined && pending.get(pendingKey(entry.master, entry.cloid)) === entry) {
-      pending.delete(pendingKey(entry.master, entry.cloid));
-      emit({ group: entry.group, cloid: entry.cloid, outcome });
+  };
+  const correct = (entry: Pending, cloid: string, outcome: HyperliquidOrderOutcome) => {
+    const key = pendingKey(entry.master, cloid);
+    if (pending.get(key) !== entry) {
+      return;
+    } // locked, replaced or already corrected
+    pending.delete(key);
+    const correction = { group: entry.group, cloid, outcome };
+    for (const listener of listeners) {
+      listener(correction);
+    }
+  };
+  const probe = async (entry: Pending) => {
+    const outcome = await lookup(entry.master, entry.cloid);
+    if (outcome) {
+      correct(entry, entry.cloid, outcome);
     }
   };
 
@@ -475,9 +393,9 @@ export function createHyperliquidExchange(options: {
       pollCancel = options.setTimer(RECONCILE_LATE_POLL_MS, () => {
         pollCancel = undefined;
         void (async (): Promise<void> => {
-          for (const entry of pending.values()) {
-            if (options.now() - entry.since >= RECONCILE_LATE_WINDOW_MS) {
-              pending.delete(pendingKey(entry.master, entry.cloid)); // expired: stays unknown
+          for (const [key, entry] of pending) {
+            if (now() - entry.since >= RECONCILE_LATE_WINDOW_MS) {
+              pending.delete(key); // expired: stays unknown
             } else {
               // oxlint-disable-next-line eslint/no-await-in-loop -- sequential polls keep the weight bounded.
               await probe(entry);
@@ -489,54 +407,36 @@ export function createHyperliquidExchange(options: {
     }
   };
 
-  const registerPending = (
-    group: HyperliquidGroup,
-    master: string,
-    cloid: string,
-    signedIn: number,
-  ): void => {
-    if (signedIn !== session || options.wallet.getSnapshot().vault.status !== "unlocked") {
-      return; // a locked session drops its pending cloids — nothing account-bound survives it
-    }
-    const key = pendingKey(master, cloid);
-    if (!pending.has(key) && pending.size >= MAX_UNRESOLVED) {
-      const [oldest] = pending.keys();
-      if (oldest !== undefined) {
-        pending.delete(oldest);
-      }
-    }
-    pending.set(key, { group, master, cloid, since: options.now() });
-    schedulePoll();
-  };
-
   /* A live user-view frame is a second proof channel: `openOrders` carrying a pending cloid is
      the order resting; `userFills` carrying it only means a fill exists — re-ask orderStatus. */
   const sighted = (user: string, entry: unknown): void => {
     if (!isRecord(entry) || pending.size === 0) {
       return;
     }
-    const { orders } = entry;
-    if (Array.isArray(orders)) {
-      for (const order of orders) {
-        const cloid = isRecord(order) ? stringOf(order["cloid"]) : undefined;
-        const oid = isRecord(order) ? numberOf(order["oid"]) : undefined;
-        if (cloid === undefined || oid === undefined) {
+    for (const field of ["orders", "fills"]) {
+      const list = entry[field];
+      if (!Array.isArray(list)) {
+        continue;
+      }
+      for (const item of list) {
+        if (!isRecord(item)) {
+          continue;
+        }
+        const cloid = cloidOf(item);
+        if (cloid === undefined) {
           continue;
         }
         const hit = pending.get(pendingKey(user, cloid));
-        if (hit !== undefined) {
-          pending.delete(pendingKey(user, cloid));
-          emit({ group: hit.group, cloid, outcome: { kind: "resting", oid, cloid } });
+        if (!hit) {
+          continue;
         }
-      }
-    }
-    const { fills } = entry;
-    if (Array.isArray(fills)) {
-      for (const fill of fills) {
-        const cloid = isRecord(fill) ? stringOf(fill["cloid"]) : undefined;
-        const hit = cloid === undefined ? undefined : pending.get(pendingKey(user, cloid));
-        if (hit !== undefined) {
+        if (field === "fills") {
           void probe(hit);
+        } else {
+          const oid = numberOf(item["oid"]);
+          if (oid !== undefined) {
+            correct(hit, cloid, { kind: "resting", oid, cloid });
+          }
         }
       }
     }
@@ -557,194 +457,95 @@ export function createHyperliquidExchange(options: {
     if (cloid === undefined) {
       return { kind: "unknown" };
     }
-    const deadline = reconcileDeadline(expiresAfter);
-    while (options.now() <= deadline) {
-      try {
-        // oxlint-disable-next-line eslint/no-await-in-loop -- sequential polls are the protocol.
-        const result = await options.account.orderStatus({ user: master, oid: cloid });
-        const outcome = statusOutcome(result, cloid);
-        if (outcome !== undefined) {
-          return outcome;
-        }
-      } catch {
-        // A failed read is not an answer — keep polling until the deadline.
-      }
-      if (options.now() <= deadline) {
-        // oxlint-disable-next-line eslint/no-await-in-loop -- sequential polls are the protocol.
-        await sleep(RECONCILE_POLL_MS);
-      }
+    const outcome = await pollUntil(
+      options,
+      async () => lookup(master, cloid),
+      reconcileDeadline(expiresAfter),
+    );
+    if (outcome) {
+      return outcome;
     }
     /* Every answer was unknownOid or a failed read — "not placed" cannot be proven: no
        documented consistency between an info read and L1 state, nor which server answered the
        polls. The cloid stays pending for late reconciliation instead. */
-    registerPending(group, master, cloid, signedIn);
+    if (signedIn === session && unlocked()) {
+      pending.set(pendingKey(master, cloid), { group, master, cloid, since: now() });
+      if (pending.size > MAX_UNRESOLVED) {
+        for (const oldest of pending.keys()) {
+          pending.delete(oldest);
+          break;
+        }
+      }
+      schedulePoll();
+    }
     return { kind: "unknown", cloid };
   };
 
-  const sign = async (
-    agent: HyperliquidAgent,
-    action: HyperliquidL1Action,
-    nonce: number,
-    expiresAfter: number,
-  ): Promise<{ readonly r: string; readonly s: string; readonly v: number }> => {
-    let signature: Uint8Array;
+  /** Sign the exact frozen action. Only status reads, never a retry, can resolve a lost POST. */
+  const execute = async (group: HyperliquidGroup, action: HyperliquidL1Action) => {
+    const agent = registry.require(group);
+    await assertClock(options);
+    const nonce = options.clock.nextNonce(agent.address);
+    const expiresAfter = now() + EXPIRES_AFTER_MS;
+    watchLock();
+    const signedIn = session;
+    let bytes: Uint8Array;
     try {
-      signature = await sessions(options.wallet).sign({
+      bytes = await sessions(wallet).sign({
         scheme: "hyperliquid-l1-agent",
         address: agent.address,
         params: { action, nonce, expiresAfter },
       });
     } catch (error) {
-      if (error instanceof WalletError) {
-        if (
-          error.code === "not-found" ||
-          (error.code === "invalid-input" && options.now() >= agent.validUntil)
-        ) {
-          options.registry.markRejected(agent.address);
-          throw new HyperliquidError("reauthorization-required", "the agent is gone", error);
-        }
-        /* `invalid-input` while the agent still looks valid is a nonce-window or malformed-action
-           rejection — a clock fault or a builder bug, never an agent fault worth latching. */
-        if (error.code === "invalid-input") {
-          throw new HyperliquidError("invalid-input", "kernel rejected", error);
-        }
-        /* `approval-required` means the lock cleared the opened mark — the host re-approves
-           with `reopen`, never by re-enabling. */
-        const mapped = SESSION_ERRORS[error.code];
-        if (mapped) {
-          throw new HyperliquidError(mapped[0], mapped[1], error);
-        }
+      const failure = sessionError(error, now() < agent.validUntil);
+      if (failure.category === "reauthorization-required") {
+        registry.markRejected(agent.address);
       }
-      throw new HyperliquidError("unavailable", "the wallet failed to sign", error);
+      throw failure;
     }
-    if (signature.length !== 65) {
-      throw new HyperliquidError("unavailable", "the kernel returned a malformed signature");
-    }
-    const hex = Array.from(signature, (b) => b.toString(16).padStart(2, "0")).join("");
-    // r‖s‖v with v already 27/28 — Signature.toBytes emits 27 + yParity (evm/sign.ts:40).
-    return { r: `0x${hex.slice(0, 64)}`, s: `0x${hex.slice(64, 128)}`, v: signature[64] ?? 27 };
-  };
-
-  /**
-   * Gate → require → nonce → sign → POST the exact frozen action. A transport failure after signing
-   * means the action may have committed: the caller maps that to a reconciliation, never a retry.
-   */
-  const execute = async <T>(
-    group: HyperliquidGroup,
-    action: HyperliquidL1Action,
-    onOk: (body: unknown, master: string, expiresAfter: number, signedIn: number) => T | Promise<T>,
-    onLost: (master: string, expiresAfter: number, signedIn: number) => T | Promise<T>,
-  ): Promise<T> => {
-    const agent = options.registry.require(group);
-    await assertClock();
-    const nonce = options.clock.nextNonce(agent.address);
-    const expiresAfter = options.now() + EXPIRES_AFTER_MS;
-    watchLock();
-    const signedIn = session;
-    const signature = await sign(agent, action, nonce, expiresAfter);
-    const body = { action, nonce, signature, expiresAfter };
-    let response: unknown;
-    try {
-      response = await options.transport.request("exchange", body);
-    } catch (error) {
-      // The transport throws only network/timeout/unavailable HyperliquidErrors — each means
-      // the POST may have landed.
-      if (error instanceof HyperliquidError) {
-        return onLost(agent.owner, expiresAfter, signedIn);
-      }
-      throw error;
-    }
-    if (isRecord(response) && response["status"] === "err") {
-      const message = stringOf(response["response"]) ?? "rejected";
-      if (agentRejection(message, agent.address)) {
-        options.registry.markRejected(agent.address);
-        throw new HyperliquidError("reauthorization-required", message);
-      }
-      throw new HyperliquidError("rejected", message);
-    }
-    return onOk(response, agent.owner, expiresAfter, signedIn);
+    const signature = signatureOf(bytes);
+    const response = await post(
+      options.transport,
+      { action, nonce, signature, expiresAfter },
+      (message) => {
+        if (agentRejection(message, agent.address)) {
+          registry.markRejected(agent.address);
+          throw new HyperliquidError("reauthorization-required", message);
+        }
+      },
+    );
+    return { master: agent.owner, expiresAfter, signedIn, response };
   };
 
   return {
-    order: async (group, action) =>
-      execute(
-        group,
-        action,
-        async (body, master, expiresAfter, signedIn) => {
-          const count =
-            action.type === "order"
-              ? action.orders.length
-              : action.type === "batchModify"
-                ? action.modifies.length
-                : 1;
-          const known = cloids(action);
-          const raw = statusesOf(body);
-          const entries = raw === undefined ? undefined : broadcast(raw, count);
-          /* A malformed/short answered response is as unknown as a lost POST — reconcile the
-             cloids it could not account for instead of fabricating rejections. */
-          if (entries === undefined || entries.length !== count) {
-            if (action.type === "batchModify") {
-              return known.map(unknownOutcome);
-            }
-            return Promise.all(
-              known.map(async (cloid) => reconcile(group, master, cloid, expiresAfter, signedIn)),
-            );
-          }
-          return Promise.all(
-            entries.map(async (entry, index) => {
-              const outcome = orderStatusOutcome(entry, known[index]);
-              if (outcome !== undefined) {
-                return outcome;
-              }
-              return action.type === "batchModify"
-                ? unknownOutcome(known[index])
-                : reconcile(group, master, known[index], expiresAfter, signedIn);
-            }),
-          );
-        },
-        async (master, expiresAfter, signedIn) => {
-          const known = cloids(action);
-          if (known.length === 0) {
-            return [{ kind: "unknown" }];
-          }
-          if (action.type === "batchModify") {
-            return known.map(unknownOutcome);
-          }
-          return Promise.all(
-            known.map(async (cloid) => reconcile(group, master, cloid, expiresAfter, signedIn)),
-          );
-        },
-      ),
-    cancel: async (group, action) => {
-      const count =
-        action.type === "cancel" || action.type === "cancelByCloid" ? action.cancels.length : 1;
-      return execute(
-        group,
-        action,
-        (body) => {
-          const raw = statusesOf(body);
-          const entries = raw === undefined ? undefined : broadcast(raw, count);
-          return entries === undefined || entries.length !== count
-            ? Array.from({ length: count }, () => ({ kind: "unknown" as const }))
-            : entries.map(cancelStatusOutcome);
-        },
-        () => Array.from({ length: count }, () => ({ kind: "unknown" as const })),
+    order: async (group, action) => {
+      const { response, master, expiresAfter, signedIn } = await execute(group, action);
+      const known = cloids(action);
+      const entries = statusesOf(response, known.length);
+      // A malformed or short reply is as unknown as a lost POST. Never reconcile a modify
+      // by its cloid: the original order can still rest under the very same id.
+      return Promise.all(
+        known.map(
+          async (cloid, i) =>
+            orderStatusOutcome(entries?.[i], cloid) ??
+            (action.type === "batchModify"
+              ? unknownOutcome(cloid)
+              : reconcile(group, master, cloid, expiresAfter, signedIn)),
+        ),
       );
     },
-    action: async (group, action) =>
-      execute(
-        group,
-        action,
-        (body) => singleStatus(body) ?? { kind: "ok" },
-        () => ({ kind: "unknown" }),
-      ),
+    cancel: async (group, action) => {
+      const count = "cancels" in action ? action.cancels.length : 1;
+      const { response } = await execute(group, action);
+      const entries = statusesOf(response, count);
+      return Array.from({ length: count }, (_, i) => cancelStatusOutcome(entries?.[i]));
+    },
+    action: async (group, action) => {
+      const { response } = await execute(group, action);
+      return response ? singleStatus(response) : { kind: "unknown" };
+    },
     corrections: {
-      subscribe: (listener) => {
-        listeners.add(listener);
-        return () => {
-          listeners.delete(listener);
-        };
-      },
+      subscribe: (listener) => watch(listeners, listener),
     },
     sighted,
   };

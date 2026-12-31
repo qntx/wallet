@@ -519,6 +519,11 @@ const PROBES: Probe[] = [
     expect: fires(),
   },
   {
+    file: "packages/wallet-engine/src/__lint_probe_app_spi_root__.ts",
+    source: importing("./apps/hyperliquid/index.ts"),
+    expect: fires(),
+  },
+  {
     file: "packages/wallet-engine/src/apps/hyperliquid/__lint_probe_app_spi_control__.ts",
     source: importing("../spi.ts"),
     expect: "clean",

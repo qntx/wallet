@@ -7,6 +7,7 @@
  */
 import { readJson } from "../spi.ts";
 import type { AppFlow, AppGroup, AppGroupState, AppStorage, EngineLogger } from "../spi.ts";
+import { groupKey, hasOnlyKeys, isHex40, isRecord } from "./wire.ts";
 
 /** The resumable enablement step a group is in; absent when `status` is terminal. */
 export type HyperliquidStep =
@@ -74,32 +75,11 @@ export type HyperliquidHints = {
 };
 
 /** Exact keys only — a record with anything else reads as absent (logged by the caller). */
-const parseHints = (raw: Uint8Array): Hints | undefined => {
-  const value: unknown = readJson(raw);
-  if (typeof value !== "object" || value === null) {
-    return undefined;
-  }
-  if (Object.keys(value).some((k) => k !== "enabledAgent" && k !== "builderDeclined")) {
-    return undefined;
-  }
-  if (
-    "enabledAgent" in value &&
-    (typeof value.enabledAgent !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(value.enabledAgent))
-  ) {
-    return undefined;
-  }
-  if ("builderDeclined" in value && value.builderDeclined !== true) {
-    return undefined;
-  }
-  const hints: Hints = {};
-  if ("enabledAgent" in value && typeof value.enabledAgent === "string") {
-    hints.enabledAgent = value.enabledAgent;
-  }
-  if ("builderDeclined" in value && value.builderDeclined === true) {
-    hints.builderDeclined = true;
-  }
-  return hints;
-};
+const isHints = (value: unknown): value is Hints =>
+  isRecord(value) &&
+  hasOnlyKeys(value, ["enabledAgent", "builderDeclined"]) &&
+  (!("enabledAgent" in value) || isHex40(value["enabledAgent"])) &&
+  (!("builderDeclined" in value) || value["builderDeclined"] === true);
 
 export function createHyperliquidHints(options: {
   readonly storage: AppStorage;
@@ -114,44 +94,32 @@ export function createHyperliquidHints(options: {
     if (raw === undefined) {
       return {};
     }
-    const hints = parseHints(raw);
-    if (hints === undefined) {
-      options.logger.warn(
-        `hyperliquid ${name} ${group.walletId}/${group.groupIndex} skipped: malformed`,
-      );
+    const hints: unknown = readJson(raw);
+    if (!isHints(hints)) {
+      options.logger.warn(`hyperliquid ${name} ${groupKey(group)} skipped: malformed`);
       return {};
     }
     return hints;
   };
-  const load = async (group: AppGroup): Promise<Hints> => {
-    const key = `${group.walletId}/${group.groupIndex}`;
-    let pending = loaded.get(key);
-    if (pending === undefined) {
-      pending = loadOne(group);
-      loaded.set(key, pending);
-    }
-    return pending;
-  };
+
   /* Fire-and-forget like the controller's own record writes — a failed persist only means the
      next session re-derives from a staler hint. */
-  const persist = (group: AppGroup, hints: Hints): void => {
-    const key = `${group.walletId}/${group.groupIndex}`;
+  const persist = async (group: AppGroup, hints: Hints): Promise<void> => {
     const bytes = new TextEncoder().encode(JSON.stringify(hints));
-    const put = async (): Promise<void> => {
-      try {
-        await options.storage.put(group, name, bytes);
-      } catch (error) {
-        options.logger.warn(`hyperliquid ${name} ${key} write failed`, error);
-      }
-    };
-    void put();
+    try {
+      await options.storage.put(group, name, bytes);
+    } catch (error) {
+      options.logger.warn(`hyperliquid ${name} ${groupKey(group)} write failed`, error);
+    }
   };
   return {
     track: async (group, flow) => {
-      const hints = await load(group);
+      const key = groupKey(group);
+      const pending = loaded.get(key) ?? loadOne(group);
+      loaded.set(key, pending);
+      const hints = await pending;
       return {
-        current: flow.current,
-        stale: flow.stale,
+        ...flow,
         wasEnabledAgent: () => hints.enabledAgent,
         wasBuilderDeclined: () => hints.builderDeclined === true,
         write: (patch) => {
@@ -162,31 +130,22 @@ export function createHyperliquidHints(options: {
           /* Derive the hints from the state the write landed: `enabled` with an agent records
              its address; `disabled`/`unavailable` drops it; the decline survives `enabling`
              rewrites until an approval replaces it. */
-          const state = flow.current();
-          let changed = false;
-          if (state.status === "enabled" && state.agent !== undefined) {
-            if (hints.enabledAgent !== state.agent.address) {
-              hints.enabledAgent = state.agent.address;
-              changed = true;
-            }
-          } else if (
-            (state.status === "disabled" || state.status === "unavailable") &&
-            hints.enabledAgent !== undefined
-          ) {
+          const { status, agent, builder } = flow.current();
+          const { enabledAgent, builderDeclined } = hints;
+          if (status === "enabled" && agent) {
+            hints.enabledAgent = agent.address;
+          }
+          if (status === "disabled" || status === "unavailable") {
             delete hints.enabledAgent;
-            changed = true;
           }
-          if (state.builder === "declined") {
-            if (hints.builderDeclined !== true) {
-              hints.builderDeclined = true;
-              changed = true;
-            }
-          } else if (state.builder === "approved" && hints.builderDeclined === true) {
+          if (builder === "declined") {
+            hints.builderDeclined = true;
+          }
+          if (builder === "approved") {
             delete hints.builderDeclined;
-            changed = true;
           }
-          if (changed) {
-            persist(group, hints);
+          if (enabledAgent !== hints.enabledAgent || builderDeclined !== hints.builderDeclined) {
+            void persist(group, hints);
           }
         },
       };
