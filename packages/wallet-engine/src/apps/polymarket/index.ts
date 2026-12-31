@@ -27,8 +27,9 @@ export { PolymarketError } from "./errors.ts";
 export type { PolymarketErrorCategory } from "./errors.ts";
 export type {
   PolymarketBuilder,
-  PolymarketBuilderHeaders,
   PolymarketProvider,
+  PolymarketRelayerSubmitRequest,
+  PolymarketRelayerSubmitResponse,
 } from "./provider.ts";
 export type {
   PolymarketBook,

@@ -13,7 +13,7 @@ import type { SetTimer } from "../spi.ts";
 import { CLOB_HOST } from "./constants.ts";
 import { PolymarketError } from "./errors.ts";
 import { safeInt } from "./schemas.ts";
-import type { Schema, SchemaOutput } from "./schemas.ts";
+import type { Schema } from "./schemas.ts";
 
 export const REQUEST_TIMEOUT_MS = 10_000;
 
@@ -44,10 +44,7 @@ export type PolymarketServerTime = {
 };
 
 export type PolymarketHttp = {
-  readonly request: <S extends Schema>(
-    request: PolymarketHttpRequest,
-    schema: S,
-  ) => Promise<SchemaOutput<S>>;
+  readonly request: <T>(request: PolymarketHttpRequest, schema: Schema<T>) => Promise<T>;
   readonly time: () => Promise<PolymarketServerTime>;
 };
 
@@ -81,16 +78,21 @@ const errorBody = async (
 export function createPolymarketHttp(options: PolymarketHttpOptions): PolymarketHttp {
   const timeoutMs = options.timeoutMs ?? REQUEST_TIMEOUT_MS;
 
-  const request = async <S extends Schema>(
-    input: PolymarketHttpRequest,
-    schema: S,
-  ): Promise<SchemaOutput<S>> => {
+  const request = async <T>(input: PolymarketHttpRequest, schema: Schema<T>): Promise<T> => {
     const bound = timeoutSignal(timeoutMs, options.setTimer);
     const url = buildUrl(input);
+    const headers =
+      input.headers === undefined
+        ? undefined
+        : Object.fromEntries(
+            Object.entries(input.headers).filter(
+              ([key]) => !key.toLowerCase().startsWith("poly_builder_"),
+            ),
+          );
     try {
       const response = await options.fetch(url, {
         method: input.method,
-        ...(input.headers === undefined ? {} : { headers: input.headers }),
+        ...(headers === undefined ? {} : { headers }),
         ...(input.body === undefined ? {} : { body: input.body }),
         signal: bound.signal,
         ...(input.fresh === true ? { cache: "no-store", redirect: "error" } : {}),

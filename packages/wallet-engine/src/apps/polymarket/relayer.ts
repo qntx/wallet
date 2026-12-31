@@ -1,8 +1,8 @@
 /**
  * The Polymarket relayer (`relayer-v2.polymarket.com`) — deposit-wallet deploys and gasless WALLET
- * batches. Every submission is HMAC'd by the host's Remote Builder Signing hook over the exact
- * serialized body; confirmation is the unauthenticated `GET /transaction` poll, on the injected
- * timer so tests drive it. Nothing here holds a secret: the builder's server owns the API key.
+ * batches. Submissions go through the host's authenticated `builder.submit` callback so no
+ * `POLY_BUILDER_*` header or secret ever enters the client; confirmation is the unauthenticated
+ * `GET /transaction` poll on the injected timer.
  *
  * A lost submit (timeout/network/5xx) is never re-sent — the caller's step stays resumable and
  * reconcile re-reads the facts (`/deployed`, `/v2/approvals`). A `STATE_CONFIRMED` answer whose
@@ -22,12 +22,77 @@ const POLL_TIMEOUT_MS = 120_000;
 /** The relayer's stale-nonce refusal (SDK `Ts()` — research.md §1). */
 const NONCE_MISMATCH = /batch nonce\s+\d+\s+does not match on-chain nonce\s+\d+/i;
 
-/** The four `POLY_BUILDER_*` headers the host's builder signer returns (research.md §2/§9). */
-export type PolymarketBuilderHeaders = {
-  readonly POLY_BUILDER_API_KEY: string;
-  readonly POLY_BUILDER_PASSPHRASE: string;
-  readonly POLY_BUILDER_SIGNATURE: string;
-  readonly POLY_BUILDER_TIMESTAMP: string;
+const FORBIDDEN_BUILDER_KEYS = new Set([
+  "sign",
+  "headers",
+  "builderheaders",
+  "apikey",
+  "apisecret",
+  "secret",
+  "passphrase",
+  "buildersecret",
+]);
+
+export type PolymarketRelayerSubmitRequest = {
+  readonly method: "POST";
+  readonly path: "/submit";
+  readonly body: string;
+};
+
+export type PolymarketRelayerSubmitResponse = {
+  readonly transactionID: string;
+  readonly state: string;
+};
+
+/**
+ * The host-authenticated relayer callback: the host's server worker holds the builder secret and
+ * performs the `POST /submit` request — client config never carries `POLY_BUILDER_*` headers.
+ */
+export type PolymarketBuilder = {
+  readonly code?: `0x${string}`;
+  readonly submit: (
+    request: PolymarketRelayerSubmitRequest,
+  ) => Promise<PolymarketRelayerSubmitResponse>;
+};
+
+const hasForbiddenKey = (value: unknown): boolean => {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return false;
+  }
+  for (const [key, nested] of Object.entries(value)) {
+    const lower = key.toLowerCase();
+    if (lower.startsWith("poly_builder_") || FORBIDDEN_BUILDER_KEYS.has(lower)) {
+      return true;
+    }
+    if (lower === "headers" && hasForbiddenKey(nested)) {
+      return true;
+    }
+  }
+  return false;
+};
+
+/** Reject client-side builder headers, secrets, legacy `sign`, or invalid `code` synchronously. */
+export const validatePolymarketBuilder = (config: unknown, builder: unknown): void => {
+  if (hasForbiddenKey(config) || hasForbiddenKey(builder)) {
+    throw new PolymarketError(
+      "invalid-input",
+      "client-side builder headers or secrets are forbidden; use builder.submit",
+    );
+  }
+  if (builder === undefined) {
+    return;
+  }
+  if (typeof builder !== "object" || builder === null) {
+    throw new PolymarketError("invalid-input", "polymarket builder must be an object");
+  }
+  const code = Reflect.get(builder, "code") as unknown;
+  if (code !== undefined && (typeof code !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(code))) {
+    throw new PolymarketError("invalid-input", "polymarket builder.code must be a 32-byte hex string");
+  }
+  const submit = Reflect.get(builder, "submit") as unknown;
+  if (typeof submit !== "function") {
+    throw new PolymarketError("invalid-input", "polymarket builder.submit must be a function");
+  }
 };
 
 /** The `evm.bip44` account reference every Polymarket request signs for. */
@@ -76,90 +141,58 @@ export type PolymarketRelayer = {
   }) => Promise<void>;
 };
 
-const isHeaders = (value: unknown): value is PolymarketBuilderHeaders => {
-  if (typeof value !== "object" || value === null) {
-    return false;
-  }
-  return (
-    "POLY_BUILDER_API_KEY" in value &&
-    typeof value.POLY_BUILDER_API_KEY === "string" &&
-    value.POLY_BUILDER_API_KEY !== "" &&
-    "POLY_BUILDER_PASSPHRASE" in value &&
-    typeof value.POLY_BUILDER_PASSPHRASE === "string" &&
-    value.POLY_BUILDER_PASSPHRASE !== "" &&
-    "POLY_BUILDER_SIGNATURE" in value &&
-    typeof value.POLY_BUILDER_SIGNATURE === "string" &&
-    value.POLY_BUILDER_SIGNATURE !== "" &&
-    "POLY_BUILDER_TIMESTAMP" in value &&
-    typeof value.POLY_BUILDER_TIMESTAMP === "string" &&
-    /^[0-9]+$/.test(value.POLY_BUILDER_TIMESTAMP)
-  );
-};
-
 export function createPolymarketRelayer(options: {
   readonly http: PolymarketHttp;
-  readonly builder?: {
-    readonly code?: `0x${string}`;
-    readonly sign: (request: {
-      readonly method: string;
-      readonly path: string;
-      readonly body: string;
-    }) => Promise<PolymarketBuilderHeaders>;
-  };
+  readonly builder?: PolymarketBuilder;
   readonly now: () => number;
   readonly setTimer: SetTimer;
 }): PolymarketRelayer {
+  validatePolymarketBuilder(undefined, options.builder);
+
   const sleep = async (ms: number): Promise<void> =>
     new Promise((resolve) => {
       options.setTimer(ms, resolve);
     });
 
-  /** The builder oracle must answer exactly the four header fields — anything else is refused. */
-  const builderHeaders = async (body: string): Promise<PolymarketBuilderHeaders> => {
+  /** Dispatch `/submit` through the host-authenticated callback — zero client builder headers. */
+  const submit = async (body: string): Promise<PolymarketRelayerSubmitResponse> => {
     if (options.builder === undefined) {
       throw new PolymarketError("builder-required", "relayer needs builder signer");
     }
-    const headers = await options.builder
-      .sign({ method: "POST", path: "/submit", body })
-      .catch((error: unknown) => {
-        throw new PolymarketError("unavailable", "the builder signer failed", { cause: error });
-      });
-    if (!isHeaders(headers)) {
-      throw new PolymarketError(
-        "unavailable",
-        "the builder signer returned malformed POLY_BUILDER_* headers",
-      );
-    }
-    return headers;
-  };
-
-  /** POST `/submit` with the exact `body` the builder just signed — never reserialized. */
-  const submit = async (body: string): Promise<{ transactionID: string; state: string }> => {
-    const headers = await builderHeaders(body);
+    let raw: unknown;
     try {
-      return await options.http.request(
-        {
-          host: RELAYER_HOST,
-          method: "POST",
-          path: "/submit",
-          headers: { ...headers, "content-type": "application/json" },
-          body,
-        },
-        relayerSubmitResponse,
-      );
+      raw = await options.builder.submit({ method: "POST", path: "/submit", body });
     } catch (error) {
-      if (
-        error instanceof PolymarketError &&
-        error.category === "unavailable" &&
-        error.status === 400 &&
-        typeof error.body?.["error"] === "string" &&
-        NONCE_MISMATCH.test(error.body["error"])
-      ) {
-        /* A stale nonce is definitive but not fatal — the step retries from a fresh read. */
-        throw new PolymarketError("rejected", error.body["error"], { cause: error });
+      if (error instanceof PolymarketError) {
+        if (
+          error.category === "unavailable" &&
+          error.status === 400 &&
+          typeof error.body?.["error"] === "string" &&
+          NONCE_MISMATCH.test(error.body["error"])
+        ) {
+          throw new PolymarketError("rejected", error.body["error"], { cause: error });
+        }
+        throw error;
       }
-      throw error;
+      if (typeof error === "object" && error !== null) {
+        const status = Reflect.get(error, "status") as unknown;
+        const msg = Reflect.get(error, "message") as unknown;
+        if (status === 400 && typeof msg === "string" && NONCE_MISMATCH.test(msg)) {
+          throw new PolymarketError("rejected", msg, { cause: error });
+        }
+      }
+      throw new PolymarketError("unavailable", "the relayer submit callback failed", {
+        cause: error,
+      });
     }
+    const parsed = relayerSubmitResponse.safeParse(raw);
+    if (!parsed.success) {
+      throw new PolymarketError(
+        "malformed",
+        "the relayer submit callback returned a malformed response",
+      );
+    }
+    return parsed.data;
   };
 
   /** Poll `GET /transaction?id=` to a terminal state; a lapse is `unavailable` (resumable). */

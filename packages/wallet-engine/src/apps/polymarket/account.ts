@@ -16,7 +16,7 @@ import { DATA_HOST } from "./constants.ts";
 import { PolymarketError } from "./errors.ts";
 import type { PolymarketHttp } from "./http.ts";
 import type { PolymarketL2 } from "./l2.ts";
-import type { SchemaOutput } from "./schemas.ts";
+import type { clobTrade, SchemaOutput } from "./schemas.ts";
 import {
   clobApiKeyDelete,
   clobBalanceAllowance,

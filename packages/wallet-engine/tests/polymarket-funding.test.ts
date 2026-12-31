@@ -8,7 +8,8 @@
  * kernel-described, submitted over the exact HMAC'd body, and never auto-resubmitted when the
  * submit is lost (`unknown`).
  */
-import { createHmac } from "node:crypto";
+import { PolymarketError } from "../src/apps/polymarket/errors.ts";
+import { RELAYER_HOST } from "../src/apps/polymarket/constants.ts";
 
 import { mnemonicToAccount } from "viem/accounts";
 import { describe, expect, it } from "vite-plus/test";
@@ -86,34 +87,37 @@ const scripted = (feed: Feed): typeof fetch => {
   };
 };
 
-const BUILDER_TS = "1795270107";
-const builderFor = (): PolymarketBuilder & {
+const builderFor = (
+  submitFetch: () => typeof fetch,
+): PolymarketBuilder & {
   signs: Array<{ method: string; path: string; body: string }>;
 } => {
   const signs: Array<{ method: string; path: string; body: string }> = [];
   return {
     signs,
     code: `0x${"ab".repeat(32)}`,
-    sign: async (request) => {
-      await Promise.resolve();
+    submit: async (request) => {
       signs.push(request);
-      const signature = createHmac("sha256", "builder-secret")
-        .update(`${BUILDER_TS}${request.method}${request.path}${request.body}`)
-        .digest("base64");
-      return {
-        POLY_BUILDER_API_KEY: "key",
-        POLY_BUILDER_PASSPHRASE: "pass",
-        POLY_BUILDER_SIGNATURE: signature,
-        POLY_BUILDER_TIMESTAMP: BUILDER_TS,
-      };
+      let res: Response;
+      try {
+        res = await submitFetch()(`${RELAYER_HOST}${request.path}`, {
+          method: request.method,
+          headers: { "content-type": "application/json" },
+          body: request.body,
+        });
+      } catch (error) {
+        throw new PolymarketError("network", String(error), { cause: error });
+      }
+      return (await res.json()) as { transactionID: string; state: string };
     },
   };
 };
 
 const funded = async (feed: Feed, opts?: { builder?: PolymarketBuilder | false }) => {
+  const fetchFn = scripted(feed);
   const w = await world(0, {
-    polymarket: opts?.builder === false ? {} : { builder: opts?.builder ?? builderFor() },
-    fetch: scripted(feed),
+    polymarket: opts?.builder === false ? {} : { builder: opts?.builder ?? builderFor(() => fetchFn) },
+    fetch: fetchFn,
     /* The chain read mirrors the relayer feed — locate refuses a target they disagree on. */
     polyCode: pmChainCode((a, t) => feed.deployed?.(a, t) ?? false, SIGNER),
   });
@@ -244,9 +248,16 @@ describe("polymarket funding", () => {
   });
 
   it("withdraw signs one pUSD transfer to the owner, submits the exact signed body and confirms", async () => {
-    const builder = builderFor();
     const feed: Feed = { nonce: "7", transactions: [{ state: "STATE_CONFIRMED" }] };
-    const w = await funded(feed, { builder });
+    const fetchFn = scripted(feed);
+    const builder = builderFor(() => fetchFn);
+    const w = await world(0, {
+      polymarket: { builder },
+      fetch: fetchFn,
+      polyCode: pmChainCode((a, t) => feed.deployed?.(a, t) ?? false, SIGNER),
+    });
+    feed.deployed ??= (address, type) =>
+      type === "WALLET" && address.toLowerCase() === WALLETS.beacon.toLowerCase();
     seedChain(w);
     const { requestId, outcome } = await w.pm!.fund.withdraw(w.group, { amount: 3_000_000n });
     const request = w.requests.getState().requests[requestId];
@@ -294,7 +305,6 @@ describe("polymarket funding", () => {
   });
 
   it("a lost withdraw submit resolves unknown — never resubmitted", async () => {
-    const builder = builderFor();
     const feed: Feed = { nonce: "7", transactions: [] };
     const base = scripted(feed);
     let submitted = 0;
@@ -308,6 +318,7 @@ describe("polymarket funding", () => {
       }
       return base(input, init);
     };
+    const builder = builderFor(() => flakyFetch);
     const w = await world(0, {
       polymarket: { builder },
       fetch: flakyFetch,
@@ -331,7 +342,6 @@ it("reserves_nonce_atomically_across_claims_and_withdrawals", async () => {
   const u256Arr = (a: bigint, b: bigint) => `0x${word(32n)}${word(2n)}${word(a)}${word(b)}`;
 
   // 1. Real engine: concurrent redeem (claim) and withdraw race for one nonce reservation.
-  const builder = builderFor();
   const feed: Feed = { nonce: "7", transactions: [{ state: "STATE_CONFIRMED" }] };
   const base = scripted(feed);
   let submitCount = 0;
@@ -345,6 +355,7 @@ it("reserves_nonce_atomically_across_claims_and_withdrawals", async () => {
     }
     return base(input, init);
   };
+  const builder = builderFor(() => flakyFetch);
   const w = await world(0, {
     polymarket: { builder },
     fetch: flakyFetch,

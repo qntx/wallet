@@ -26,6 +26,13 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   minimum, burn limit, arrival estimate, and allowance before approval, and `fund.depositStatus`
   distinguishes Arbitrum burn confirmation from confirmed perpetual account credit.
 
+### Changed
+
+- `@qntx/wallet-engine/apps/polymarket`: deposit-wallet deploys and batches submit through the
+  host-authenticated `builder.submit({ method, path, body })` callback with zero client-side
+  `POLY_BUILDER_*` headers (`builder.sign` and client builder headers/secrets are rejected before
+  dispatch).
+
 ### Fixed
 
 - `@qntx/wallet-engine/apps/polymarket`: concurrent claims, withdrawals and merges reserve

@@ -6,11 +6,16 @@
  */
 import { describe, expect, it } from "vite-plus/test";
 
+import { polymarket } from "../src/apps/polymarket/app.ts";
 import { createPolymarketChain } from "../src/apps/polymarket/chain.ts";
+import { DEPOSIT_WALLET_FACTORY, RELAYER_HOST } from "../src/apps/polymarket/constants.ts";
 import { PolymarketError } from "../src/apps/polymarket/errors.ts";
+import { createPolymarketHttp } from "../src/apps/polymarket/http.ts";
 import { createPolymarketRelay } from "../src/apps/polymarket/relay.ts";
 import type { PolymarketRelayRecord } from "../src/apps/polymarket/relay.ts";
+import { createPolymarketRelayer } from "../src/apps/polymarket/relayer.ts";
 import type { RelayerCall } from "../src/apps/polymarket/relayer.ts";
+import { safeInt } from "../src/apps/polymarket/schemas.ts";
 import type { AppGroup } from "../src/apps/spi.ts";
 import { createAppStorage } from "../src/apps/storage.ts";
 import { createMemoryEngineStore } from "../src/store/memory.ts";
@@ -287,4 +292,174 @@ describe("polymarket relay", () => {
     });
     await expect(outcome).resolves.toStrictEqual({ kind: "ok" });
   });
+});
+
+// @spec WE-PM-DEPOSIT-WALLET
+it("submits_deposit_wallet_actions_without_client_builder_headers", async () => {
+  const seenFetch: Array<{ url: string; headers: Record<string, string> }> = [];
+  const submitted: Array<{ method: string; path: string; body: string }> = [];
+  let txCounter = 0;
+  const http = createPolymarketHttp({
+    fetch: async (input, init) => {
+      await Promise.resolve();
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      seenFetch.push({ url, headers: (init?.headers ?? {}) as Record<string, string> });
+      const parsed = new URL(url);
+      if (parsed.origin === RELAYER_HOST && parsed.pathname === "/transaction") {
+        const id = parsed.searchParams.get("id") ?? "";
+        return Response.json([{ transactionID: id, state: "STATE_CONFIRMED", proxyAddress: WALLET }]);
+      }
+      return Response.json(1);
+    },
+    setTimer: (_ms, fn) => {
+      fn();
+      return () => undefined;
+    },
+    now: () => NOW,
+  });
+
+  // Defense-in-depth: http transport strips any POLY_BUILDER_* headers.
+  await http.request(
+    {
+      host: RELAYER_HOST,
+      method: "GET",
+      path: "/time",
+      headers: {
+        POLY_BUILDER_API_KEY: "should-be-stripped",
+        "poly_builder_signature": "should-be-stripped",
+        "x-ok": "1",
+      },
+    },
+    safeInt,
+  );
+  const lastHeaders = seenFetch[0]?.headers ?? {};
+  expect(Object.keys(lastHeaders).some((k) => k.toLowerCase().startsWith("poly_builder_"))).toBe(
+    false,
+  );
+  expect(lastHeaders["x-ok"]).toBe("1");
+
+  // Happy path: deploy and submitBatch dispatch via host-authenticated builder.submit only.
+  const relayer = createPolymarketRelayer({
+    http,
+    builder: {
+      submit: async (req) => {
+        await Promise.resolve();
+        submitted.push(req);
+        txCounter += 1;
+        return { transactionID: `tx-${txCounter}`, state: "STATE_NEW" };
+      },
+    },
+    now: () => NOW,
+    setTimer: (_ms, fn) => {
+      fn();
+      return () => undefined;
+    },
+  });
+  await relayer.deploy(SIGNER, WALLET);
+  await relayer.submitBatch({
+    signer: SIGNER,
+    wallet: WALLET,
+    calls: CALLS,
+    signature: `0x${"11".repeat(65)}`,
+    nonce: 7n,
+    deadline: Math.floor(NOW / 1000) + 600,
+    metadata: "Withdraw",
+  });
+  expect(submitted).toHaveLength(2);
+  expect(submitted[0]?.method).toBe("POST");
+  expect(submitted[0]?.path).toBe("/submit");
+  expect(JSON.parse(submitted[0]?.body ?? "{}")).toStrictEqual({
+    type: "WALLET-CREATE",
+    from: SIGNER,
+    to: DEPOSIT_WALLET_FACTORY,
+    metadata: "Deploy Deposit Wallet",
+  });
+  expect(JSON.parse(submitted[1]?.body ?? "{}")).toMatchObject({
+    type: "WALLET",
+    from: SIGNER,
+    nonce: "7",
+  });
+  // Zero client POST /submit calls and zero POLY_BUILDER_* headers anywhere.
+  expect(seenFetch.some((r) => new URL(r.url).pathname === "/submit")).toBe(false);
+  for (const req of seenFetch) {
+    expect(Object.keys(req.headers).some((k) => k.toLowerCase().startsWith("poly_builder_"))).toBe(
+      false,
+    );
+  }
+
+  // Missing builder throws builder-required before any network request.
+  const noBuilder = createPolymarketRelayer({
+    http,
+    now: () => NOW,
+    setTimer: (_ms, fn) => {
+      fn();
+      return () => undefined;
+    },
+  });
+  const countBefore = seenFetch.length;
+  await expect(noBuilder.deploy(SIGNER, WALLET)).rejects.toMatchObject({
+    category: "builder-required",
+  });
+  expect(seenFetch).toHaveLength(countBefore);
+
+  // Malformed response from builder.submit throws malformed.
+  const badResp = createPolymarketRelayer({
+    http,
+    builder: { submit: async () => Promise.resolve({ bad: true }) } as never,
+    now: () => NOW,
+    setTimer: (_ms, fn) => {
+      fn();
+      return () => undefined;
+    },
+  });
+  await expect(badResp.deploy(SIGNER, WALLET)).rejects.toMatchObject({ category: "malformed" });
+
+  // Stale-nonce 400 error maps to rejected.
+  const staleNonce = createPolymarketRelayer({
+    http,
+    builder: {
+      submit: async () => {
+        await Promise.resolve();
+        throw new PolymarketError("unavailable", "bad nonce", {
+          status: 400,
+          body: { error: "batch nonce 7 does not match on-chain nonce 9" },
+        });
+      },
+    } as never,
+    now: () => NOW,
+    setTimer: (_ms, fn) => {
+      fn();
+      return () => undefined;
+    },
+  });
+  await expect(
+    staleNonce.submitBatch({
+      signer: SIGNER,
+      wallet: WALLET,
+      calls: CALLS,
+      signature: `0x${"11".repeat(65)}`,
+      nonce: 7n,
+      deadline: Math.floor(NOW / 1000) + 600,
+      metadata: "Withdraw",
+    }),
+  ).rejects.toMatchObject({ category: "rejected" });
+
+  // Forbidden client-side builder headers, secrets, or legacy sign fail synchronously.
+  const okSubmit = async () => Promise.resolve({ transactionID: "t", state: "STATE_NEW" });
+  const badConfigs: unknown[] = [
+    { builder: { sign: async () => Promise.resolve({}) } },
+    { builder: { submit: okSubmit, headers: { POLY_BUILDER_API_KEY: "k" } } },
+    { builder: { submit: okSubmit, POLY_BUILDER_API_KEY: "k" } },
+    { builder: { submit: okSubmit, apiSecret: "s" } },
+    { builder: { submit: okSubmit, passphrase: "p" } },
+    { builderHeaders: { POLY_BUILDER_API_KEY: "k" } },
+  ];
+  for (const cfg of badConfigs) {
+    expect(() => polymarket(cfg as never)).toThrow(PolymarketError);
+    try {
+      polymarket(cfg as never);
+    } catch (error) {
+      expect(error).toMatchObject({ category: "invalid-input" });
+    }
+  }
 });

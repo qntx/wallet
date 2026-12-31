@@ -79,7 +79,7 @@ const http = (
     request: async (input, schema) => {
       await Promise.resolve();
       seen.push(input.headers ?? {});
-      return schema.parse(
+      const parsed = schema.safeParse(
         respond({
           method: input.method,
           path: input.path,
@@ -87,6 +87,10 @@ const http = (
           ...(input.body === undefined ? {} : { body: input.body }),
         }),
       );
+      if (!parsed.success) {
+        throw new Error("stub schema parse failed");
+      }
+      return parsed.data;
     },
     time: async () => {
       await Promise.resolve();

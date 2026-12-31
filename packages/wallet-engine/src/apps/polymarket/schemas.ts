@@ -10,8 +10,8 @@
  */
 
 export type SchemaIssue = {
-  readonly code: "invalid" | "unrecognized_keys";
-  readonly path: ReadonlyArray<string | number>;
+  readonly code: string;
+  readonly path: ReadonlyArray<PropertyKey>;
   readonly input?: unknown;
 };
 
@@ -275,10 +275,8 @@ const parentFields = {
   category: optNull(text),
 };
 
-const marketRow = <L extends Schema, Q extends Schema>(link: L, question: Q) => {
-  const base = obj({
-    events: optNull(arr(link, MAX_ITEMS)),
-    question,
+const marketRow = <L, Q>(link: Schema<L>, question: Schema<Q>) => {
+  const baseFields = obj({
     id: gammaId,
     conditionId,
     slug: gammaSlug,
@@ -306,10 +304,24 @@ const marketRow = <L extends Schema, Q extends Schema>(link: L, question: Q) => 
     makerBaseFee: opt(numOrNull),
     takerBaseFee: opt(numOrNull),
   });
-  return make<SchemaOutput<typeof base> & { readonly assetIds: string[] }>((v, o) => {
-    const r = base.safeParse(v, o);
-    if (!r.success) {
-      return r;
+  const eventsField = optNull(arr(link, MAX_ITEMS));
+  type Out = SchemaOutput<typeof baseFields> & {
+    readonly events?: L[] | null | undefined;
+    readonly question?: Q;
+    readonly assetIds: string[];
+  };
+  return make<Out>((v, o) => {
+    const r = baseFields.safeParse(v, o);
+    if (!r.success || !isPlainObject(v)) {
+      return r.success ? fail(v, o) : r;
+    }
+    const ev = eventsField.safeParse(Object.hasOwn(v, "events") ? v["events"] : undefined, o);
+    if (!ev.success) {
+      return ev;
+    }
+    const qr = question.safeParse(Object.hasOwn(v, "question") ? v["question"] : undefined, o);
+    if (!qr.success) {
+      return qr;
     }
     const row = r.data;
     const assetIds = row.version === "v2" ? row.positionIds : row.clobTokenIds;
@@ -321,7 +333,12 @@ const marketRow = <L extends Schema, Q extends Schema>(link: L, question: Q) => 
     ) {
       return fail(v, o);
     }
-    return ok({ ...row, assetIds });
+    return ok({
+      ...row,
+      ...(ev.data === undefined ? {} : { events: ev.data }),
+      question: qr.data,
+      assetIds,
+    });
   });
 };
 

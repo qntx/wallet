@@ -9,14 +9,16 @@ import type { CollateralOptions } from "./collateral.ts";
 import { createPolymarketCredentials } from "./credentials.ts";
 import { createPolymarketEnable } from "./enable.ts";
 import { createPolymarketProvider } from "./provider.ts";
-import type { PolymarketBuilder, PolymarketProvider } from "./provider.ts";
+import type { PolymarketProvider } from "./provider.ts";
+import { validatePolymarketBuilder } from "./relayer.ts";
+import type { PolymarketBuilder } from "./relayer.ts";
 import type { PolymarketDetail } from "./state.ts";
 
 export type AppsPolymarketConfig = CollateralOptions & {
   /**
-   * The host's Remote Builder Signing oracle — its server holds the builder secret and HMACs
-   * relayer submissions (design.md 不变量 9). `code` is the bytes32 builder code written into orders;
-   * absent means the zero code.
+   * The host's authenticated relayer callback — its server worker holds the builder secret and
+   * submits to `/submit`. `code` is the bytes32 builder code written into orders; absent means the
+   * zero code.
    */
   readonly builder?: PolymarketBuilder;
 };
@@ -24,10 +26,8 @@ export type AppsPolymarketConfig = CollateralOptions & {
 export function polymarket(
   config: AppsPolymarketConfig = {},
 ): AppDefinition<"polymarket", PolymarketProvider, PolymarketDetail> {
+  validatePolymarketBuilder(config, config.builder);
   const { builder } = config;
-  if (builder?.code !== undefined && !/^0x[0-9a-fA-F]{64}$/.test(builder.code)) {
-    throw new Error("polymarket builder.code must be a 32-byte hex string");
-  }
 
   return {
     id: "polymarket",

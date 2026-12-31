@@ -37,25 +37,17 @@ import type { PolymarketMarkets } from "./markets.ts";
 import { createPolymarketPositions } from "./positions.ts";
 import { createPolymarketRelay } from "./relay.ts";
 import type { PolymarketRelayStatus } from "./relay.ts";
-import { createPolymarketRelayer } from "./relayer.ts";
-import type { PolymarketBuilderHeaders } from "./relayer.ts";
+import { createPolymarketRelayer, validatePolymarketBuilder } from "./relayer.ts";
+import type { PolymarketBuilder } from "./relayer.ts";
 import { createPolymarketTrade } from "./trade.ts";
 import type { PolymarketTrading } from "./trade.ts";
 import { createPolymarketWallets } from "./wallets.ts";
 
-/**
- * The host-injected Remote Builder Signing surface (invariant 9): the host's server holds the
- * builder secret and HMACs `{method, path, body}` relayer submissions; `code` is the bytes32
- * builder code attached to orders, absent means the zero code.
- */
-export type PolymarketBuilder = {
-  readonly code?: `0x${string}`;
-  readonly sign: (request: {
-    readonly method: string;
-    readonly path: string;
-    readonly body: string;
-  }) => Promise<PolymarketBuilderHeaders>;
-};
+export type {
+  PolymarketBuilder,
+  PolymarketRelayerSubmitRequest,
+  PolymarketRelayerSubmitResponse,
+} from "./relayer.ts";
 
 export type PolymarketProviderOptions = CollateralOptions & {
   readonly fetch: typeof globalThis.fetch;
@@ -103,11 +95,10 @@ export type PolymarketProvider = {
 const isEvmAddress = (address: string): address is `0x${string}` =>
   /^0x[0-9a-fA-F]{40}$/.test(address);
 
-export type { PolymarketBuilderHeaders } from "./relayer.ts";
-
 export function createPolymarketProvider(options: PolymarketProviderOptions): PolymarketProvider & {
   readonly updateCollateral: (group: AppGroup) => Promise<void>;
 } {
+  validatePolymarketBuilder(options, options.builder);
   const http = createPolymarketHttp({
     fetch: options.fetch,
     setTimer: options.setTimer,

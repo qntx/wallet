@@ -749,7 +749,7 @@ import { openIndexedDbEngineStore } from "@qntx/wallet-engine/idb";
 declare const engine: WalletEngine;
 declare const wallet: Wallet;
 declare const random: (length: number) => Uint8Array;
-declare const myBuilderEndpoint: PolymarketBuilder["sign"];
+declare const myBuilderEndpoint: PolymarketBuilder["submit"];
 
 const dataKey = await wallet.dataKeys.get("app-apps");
 const apps = await createApps({
@@ -777,7 +777,7 @@ const apps = await createApps({
       builder: { address: "0x…", feeRateTenthsBps: 10 }, // optional builder fee — see below
     }),
     polymarket({
-      builder: { code: "0x…", sign: myBuilderEndpoint }, // Remote Builder Signing — see below
+      builder: { code: "0x…", submit: myBuilderEndpoint }, // Host-authenticated relayer callback — see below
     }),
   ],
 });
@@ -954,10 +954,10 @@ const apps = createApps({
   gateway: { url },
   apps: [
     polymarket({
-      // The host's Remote Builder Signing oracle — see "Builder signing" below.
+      // The host's authenticated relayer callback — see "Builder signing" below.
       builder: {
         code: "0x…", // optional attribution written into orders; absent = zero code
-        sign: async ({ method, path, body }) => postToYourBuilderEndpoint({ method, path, body }),
+        submit: async ({ method, path, body }) => postToYourBuilderEndpoint({ method, path, body }),
       },
     }),
   ],
@@ -998,12 +998,10 @@ deposit — or any trading path — therefore never targets a wallet the chain d
 
 ### Builder signing
 
-Relayer submissions are HMAC'd by a builder API key **the app never holds**: `builder.sign`
-receives `{ method, path, body }` and must return the four `POLY_BUILDER_API_KEY /
-POLY_BUILDER_PASSPHRASE / POLY_BUILDER_SIGNATURE / POLY_BUILDER_TIMESTAMP` headers — the engine
-sends the exact `body` string it signed. The host endpoint must authenticate its caller and should
-restrict `path` to `/submit`. Builder secrets belong on the host's server — never in the app, and
-never proxied through the gateway.
+Relayer submissions go through the host's authenticated server worker: `builder.submit` receives
+`{ method, path, body }` and returns `{ transactionID, state }` — no `POLY_BUILDER_*` headers or
+builder secrets ever reach the client (passing them in config is rejected synchronously). The host
+endpoint must authenticate its caller and restrict `path` to `/submit`.
 
 ### Enablement
 

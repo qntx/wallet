@@ -1,7 +1,6 @@
 // oxlint-disable vitest/no-conditional-in-test -- narrowing JSON payloads is inherent to
 // asserting on them (same convention as polymarket-trade.test.ts).
 
-import { createHmac } from "node:crypto";
 
 /**
  * The `polymarket` AppProvider end to end on the real Node kernel and a real `RequestController`:
@@ -61,7 +60,6 @@ const API = {
 const OWNER = mnemonicToAccount(MNEMONIC, { addressIndex: 0 });
 const SIGNER = OWNER.address;
 const WALLETS = derivePolymarketWallets(SIGNER);
-const BUILDER_SECRET = "builder-test-secret";
 
 const signerAt = (index: number): WalletClient => {
   const account = mnemonicToAccount(MNEMONIC, { addressIndex: index });
@@ -305,30 +303,36 @@ const makeFetch = (feed: PmFeed, calls: Call[], now: () => number): typeof globa
   };
 };
 
-/** The injected Remote Builder Signing oracle — HMAC-SHA256 over `ts+method+path+body`. */
+/** The injected host-authenticated relayer callback — forwards `/submit` with zero client headers. */
 const builderFor = (
   signs: Array<{ method: string; path: string; body: string }>,
+  submitFetch: () => typeof globalThis.fetch,
 ): PolymarketBuilder => ({
   code: `0x${"bb".repeat(32)}`,
-  sign: async (request: { method: string; path: string; body: string }) => {
-    await Promise.resolve();
+  submit: async (request) => {
     signs.push(request);
-    const timestamp = String(Math.floor(Date.now() / 1000));
-    return {
-      POLY_BUILDER_API_KEY: "builder-key",
-      POLY_BUILDER_PASSPHRASE: "builder-pass",
-      POLY_BUILDER_SIGNATURE: createHmac("sha256", BUILDER_SECRET)
-        .update(`${timestamp}${request.method}${request.path}${request.body}`)
-        .digest("base64"),
-      POLY_BUILDER_TIMESTAMP: timestamp,
-    };
+    let response: Response;
+    try {
+      response = await submitFetch()(`${RELAYER_HOST}${request.path}`, {
+        method: request.method,
+        headers: { "content-type": "application/json" },
+        body: request.body,
+      });
+    } catch (error) {
+      throw new PolymarketError("network", error instanceof Error ? error.message : String(error), {
+        cause: error,
+      });
+    }
+    const body = (await response.json()) as Record<string, unknown>;
+    if (!response.ok) {
+      throw new PolymarketError("unavailable", `POST ${request.path} answered ${response.status}`, {
+        status: response.status,
+        body,
+      });
+    }
+    return body as { transactionID: string; state: string };
   },
 });
-
-const builderHmac = (request: { method: string; path: string; body: string }, ts: string): string =>
-  createHmac("sha256", BUILDER_SECRET)
-    .update(`${ts}${request.method}${request.path}${request.body}`)
-    .digest("base64");
 
 const pmWorld = async (
   feed: PmFeed,
@@ -341,10 +345,11 @@ const pmWorld = async (
   const builderSigns: Array<{ method: string; path: string; body: string }> = [];
   const typedData: string[] = [];
   const timers = manualTimer(Date.now());
+  const scriptedFetch = makeFetch(feed, calls, () => timers.time);
   const w = await world(0, {
     hyperliquid: false,
     timers,
-    fetch: makeFetch(feed, calls, () => timers.time),
+    fetch: scriptedFetch,
     wrapRequests: (requests) => ({
       checkpoint: requests.checkpoint,
       prepare: async (input, ...rest) => {
@@ -356,7 +361,8 @@ const pmWorld = async (
       outcome: async (id) => requests.outcome(id),
       reject: (id) => requests.reject(id),
     }),
-    polymarket: options.builder === false ? {} : { builder: builderFor(builderSigns) },
+    polymarket:
+      options.builder === false ? {} : { builder: builderFor(builderSigns, () => scriptedFetch) },
     /* The chain read mirrors the relayer feed — locate refuses a target they disagree on. */
     polyCode: pmChainCode((a, t) => feed.deployed?.(a, t) ?? false, SIGNER),
     ...(options.openStore === undefined ? {} : { openStore: options.openStore }),
@@ -551,15 +557,10 @@ describe("polymarket enable — happy path", () => {
       WALLETS.beacon,
     );
     for (const [i, post] of posts.entries()) {
-      /* The builder signed the exact serialized body that was sent — the sent signature is the
-         recomputed HMAC over it under the timestamp the headers carry. */
       expect(w.builderSigns[i]?.body).toBe(post?.body);
-      expect(post?.headers["POLY_BUILDER_SIGNATURE"]).toBe(
-        builderHmac(
-          { method: "POST", path: "/submit", body: post?.body ?? "" },
-          post?.headers["POLY_BUILDER_TIMESTAMP"] ?? "",
-        ),
-      );
+      expect(
+        Object.keys(post?.headers ?? {}).some((k) => k.toLowerCase().startsWith("poly_builder_")),
+      ).toBe(false);
     }
 
     /* The L1 headers match clob-client-v2's createL1Headers over the same inputs. */

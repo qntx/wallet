@@ -1309,19 +1309,7 @@ export type PolymarketBookLevel = {
 // @public
 export type PolymarketBuilder = {
     readonly code?: `0x${string}`;
-    readonly sign: (request: {
-        readonly method: string;
-        readonly path: string;
-        readonly body: string;
-    }) => Promise<PolymarketBuilderHeaders>;
-};
-
-// @public
-export type PolymarketBuilderHeaders = {
-    readonly POLY_BUILDER_API_KEY: string;
-    readonly POLY_BUILDER_PASSPHRASE: string;
-    readonly POLY_BUILDER_SIGNATURE: string;
-    readonly POLY_BUILDER_TIMESTAMP: string;
+    readonly submit: (request: PolymarketRelayerSubmitRequest) => Promise<PolymarketRelayerSubmitResponse>;
 };
 
 // @public
@@ -1845,6 +1833,19 @@ export type PolymarketQuoteFees = {
 
 // @public
 export type PolymarketRejectReason = "balance-or-allowance" | "tick" | "min-size" | "market-closed" | "post-only-cross" | "fok-unfilled" | "invalid-signature" | "rate-limited" | "close-only" | "other";
+
+// @public (undocumented)
+export type PolymarketRelayerSubmitRequest = {
+    readonly method: "POST";
+    readonly path: "/submit";
+    readonly body: string;
+};
+
+// @public (undocumented)
+export type PolymarketRelayerSubmitResponse = {
+    readonly transactionID: string;
+    readonly state: string;
+};
 
 // @public (undocumented)
 export type PolymarketRelayRecord = {

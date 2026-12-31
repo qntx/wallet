@@ -18,7 +18,7 @@ import { hmac } from "@noble/hashes/hmac.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { utf8ToBytes } from "@noble/hashes/utils.js";
 import { base64url } from "@scure/base";
-import type { Schema, SchemaOutput } from "./schemas.ts";
+import type { Schema } from "./schemas.ts";
 
 import type { AppGroup } from "../spi.ts";
 import { CLOB_HOST } from "./constants.ts";
@@ -55,11 +55,11 @@ export type PolymarketL2Headers = {
 export type PolymarketL2 = {
   readonly authorize: (group: AppGroup) => Promise<PolymarketCredentials>;
   readonly checkClock: (windowMs: number) => Promise<void>;
-  readonly request: <S extends Schema>(
+  readonly request: <T>(
     group: AppGroup,
     request: PolymarketL2Request,
-    schema: S,
-  ) => Promise<SchemaOutput<S>>;
+    schema: Schema<T>,
+  ) => Promise<T>;
   /** The group's stored credentials — `undefined` when absent (internal seam for trade/enable). */
   readonly credentials: (group: AppGroup) => Promise<PolymarketCredentials | undefined>;
 };
