@@ -1150,6 +1150,8 @@ export type ConnectionState = {
     readonly sessions: Readonly<Record<string, ConnectionSession>>;
     readonly pending: Readonly<Record<string, PendingConnection>>;
     readonly ready: boolean;
+    readonly selectedGroup?: ConnectionAccountGroup;
+    readonly activeIdentity?: NostrKeyRef;
 };
 
 // @public

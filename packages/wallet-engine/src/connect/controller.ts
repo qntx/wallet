@@ -118,6 +118,10 @@ export type ConnectionState = {
   readonly pending: Readonly<Record<string, PendingConnection>>;
   /** Whether the session store is open and loaded. */
   readonly ready: boolean;
+  /** The currently active wallet group; grants bound to another group expose no accounts. */
+  readonly selectedGroup?: AccountGroup;
+  /** The currently active Nostr identity; grants bound to another identity expose no access. */
+  readonly activeIdentity?: NostrKeyRef;
 };
 
 /** Automatic owns connections while unlocked. Manual requires an exclusive host claim. */
@@ -371,10 +375,15 @@ export const sessionIdentity = (
   return { ref: session.identity, pubkey: addressOf(account) };
 };
 
-const sameGroup = (a: AccountGroup | undefined, b: AccountGroup | undefined): boolean =>
+export const sameGroup = (a: AccountGroup | undefined, b: AccountGroup | undefined): boolean =>
   a === undefined || b === undefined
     ? a === b
     : a.walletId === b.walletId && a.groupIndex === b.groupIndex;
+
+export const sameIdentity = (a: NostrKeyRef | undefined, b: NostrKeyRef | undefined): boolean =>
+  a === undefined || b === undefined
+    ? a === b
+    : a.kind === b.kind && a.walletId === b.walletId && a.index === b.index;
 
 /** A scope a group signs for — chain networks and `lightning`; `nostr` belongs to the identity. */
 const isChainScope = (network: string): boolean =>
@@ -603,10 +612,24 @@ export class ConnectionController extends Controller<ConnectionState> {
           return;
         }
         this.options.invalidateAll?.();
-        void this.repointQueued();
+        for (const session of Object.values(this.getState().sessions)) {
+          this.options.invalidate(session.origin.origin);
+        }
+        const nextGroup = this.options.selectedGroup();
+        this.update((state) => ({
+          ...state,
+          ...(nextGroup === undefined ? { selectedGroup: undefined } : { selectedGroup: nextGroup }),
+        }));
       });
       this.admission = owner;
-      this.update(() => ({ sessions, pending: {}, ready: true }));
+      const initialGroup = this.options.selectedGroup();
+      this.update(() => ({
+        sessions,
+        pending: {},
+        ready: true,
+        ...(initialGroup === undefined ? {} : { selectedGroup: initialGroup }),
+        ...(this.identity === undefined ? {} : { activeIdentity: this.identity }),
+      }));
       this.scheduleExpiry();
     } catch (error) {
       this.checkOpening();
@@ -761,9 +784,13 @@ export class ConnectionController extends Controller<ConnectionState> {
     return Object.values(this.getState().pending);
   }
 
-  /** What the origin's session authorized on `network` — `undefined` when nothing. */
+  /** What the origin's session authorized on `network` — `undefined` unless its group is active. */
   sessionAccounts(origin: string, network: string): SessionAccounts | undefined {
-    return sessionAccounts(this.session(origin), network);
+    const session = this.session(origin);
+    if (session === undefined || !sameGroup(session.group, this.options.selectedGroup())) {
+      return undefined;
+    }
+    return sessionAccounts(session, network);
   }
 
   /**
@@ -791,11 +818,15 @@ export class ConnectionController extends Controller<ConnectionState> {
     return { group, addresses: scope.accounts.map(addressOf) };
   }
 
-  /** The identity the origin's `nostr` scope is bound to, with the pubkey the page sees. */
+  /** The identity the origin's `nostr` scope is bound to, when it is the active identity. */
   nostrIdentity(
     origin: string,
   ): { readonly ref: NostrKeyRef; readonly pubkey: string } | undefined {
-    return sessionIdentity(this.session(origin));
+    const session = this.session(origin);
+    if (session === undefined || !sameIdentity(session.identity, this.identity)) {
+      return undefined;
+    }
+    return sessionIdentity(session);
   }
 
   /** Whether `network` is an EVM network the wallet has enabled. */
@@ -803,11 +834,23 @@ export class ConnectionController extends Controller<ConnectionState> {
     return this.options.enabledNetworks().includes(network);
   }
 
-  /** Throws `4100` unless the origin's session covers `method` on `network`. */
+  /** Throws `4100` unless the origin's session covers `method` on `network` for the active owner. */
   authorize(origin: string, network: string, method: string): ConnectionSession {
     const session = this.session(origin);
     const scope = session?.scopes[network];
     if (session === undefined || scope === undefined || !scope.methods.includes(method)) {
+      throw unauthorized();
+    }
+    if (network === "nostr") {
+      if (!sameIdentity(session.identity, this.identity) || scope.accounts.length === 0) {
+        throw unauthorized();
+      }
+      return session;
+    }
+    if (
+      isChainScope(network) &&
+      (!sameGroup(session.group, this.options.selectedGroup()) || scope.accounts.length === 0)
+    ) {
       throw unauthorized();
     }
     return session;
@@ -894,14 +937,28 @@ export class ConnectionController extends Controller<ConnectionState> {
       );
       const existing = this.session(entry.origin.origin);
       /*
-       * A grant binds to the current group: merging into a session bound to another re-points the
-       * existing chain/lightning scopes in the same write — a session never mixes groups.
+       * A grant binds to the consenting group or identity: approving under a different group drops
+       * prior group-bound scopes instead of silently repointing them; approving under a different
+       * Nostr identity replaces only the Nostr scope.
        */
-      const repointed =
+      const groupChanged =
         group !== undefined && existing !== undefined && !sameGroup(existing.group, group);
-      const merged = repointed
-        ? await this.prepareWrite(this.repointScopes(existing.scopes, group))
-        : { ...existing?.scopes };
+      const identityChanged =
+        identity !== undefined &&
+        existing !== undefined &&
+        !sameIdentity(existing.identity, identity);
+      const baseScopes: Record<string, ConnectionScope> = {};
+      if (existing !== undefined) {
+        for (const [net, scope] of Object.entries(existing.scopes)) {
+          if (groupChanged && isChainScope(net)) {
+            continue;
+          }
+          if (identityChanged && net === "nostr") {
+            continue;
+          }
+          baseScopes[net] = scope;
+        }
+      }
       if (this.waiters.get(id) !== waiter) {
         throw unauthorized();
       }
@@ -912,14 +969,15 @@ export class ConnectionController extends Controller<ConnectionState> {
       }
       const sessionGroup = group ?? existing?.group;
       const sessionIdentity = identity ?? existing?.identity;
-      const sessionTronNetwork = tronNetwork ?? existing?.tronNetwork;
-      /* A later grant (e.g. an added network) keeps the policies an earlier grant set. */
-      const nostrPolicy = grant.nostr?.policy ?? existing?.nostrPolicy;
-      const lightningPolicy = grant.lightning?.policy ?? existing?.lightningPolicy;
+      const sessionTronNetwork = tronNetwork ?? (groupChanged ? undefined : existing?.tronNetwork);
+      /* A later grant (e.g. an added network) keeps policies for unchanged owners. */
+      const nostrPolicy = grant.nostr?.policy ?? (identityChanged ? undefined : existing?.nostrPolicy);
+      const lightningPolicy =
+        grant.lightning?.policy ?? (groupChanged ? undefined : existing?.lightningPolicy);
       const session: ConnectionSession = {
         id: existing?.id ?? this.newSessionId(),
         origin: entry.origin,
-        scopes: { ...merged, ...scopes },
+        scopes: { ...baseScopes, ...scopes },
         currentNetwork:
           entry.activate === false && existing !== undefined
             ? existing.currentNetwork
@@ -943,7 +1001,8 @@ export class ConnectionController extends Controller<ConnectionState> {
       }
       this.dropPending(id);
       if (
-        repointed ||
+        groupChanged ||
+        identityChanged ||
         (existing !== undefined && existing.currentNetwork !== session.currentNetwork)
       ) {
         this.options.invalidate(entry.origin.origin);
@@ -1214,44 +1273,25 @@ export class ConnectionController extends Controller<ConnectionState> {
   }
 
   /**
-   * The host's Nostr identity selection: the pubkey is derived first, then every session with a
-   * non-empty `nostr` scope is re-pointed — `identity` and the scope's account written together —
-   * and the origin's unfinished requests voided. No event — NIP-07 has none.
+   * The host's Nostr identity selection: stored grants stay bound to the identity that consented,
+   * live access is revoked for ungranted identities, and unfinished requests are voided.
    */
   async setActiveIdentity(ref: NostrKeyRef | undefined): Promise<void> {
     await this.serial(async () => {
-      let pubkey: string | undefined;
       if (ref !== undefined) {
-        const raw = await this.prepareWrite(this.options.nostrPubkey(ref));
-        pubkey = raw.toLowerCase();
+        await this.prepareWrite(this.options.nostrPubkey(ref));
       }
       this.requireOwner();
       this.identity = ref;
+      this.update((state) => ({
+        ...state,
+        ...(ref === undefined ? { activeIdentity: undefined } : { activeIdentity: ref }),
+      }));
       for (const session of Object.values(this.getState().sessions)) {
         const scope = session.scopes["nostr"];
-        if (
-          scope === undefined ||
-          scope.accounts.length === 0 ||
-          this.session(session.origin.origin) !== session
-        ) {
+        if (scope === undefined || scope.accounts.length === 0) {
           continue;
         }
-        const { identity: _gone, ...rest } = session;
-        // oxlint-disable-next-line eslint/no-await-in-loop -- session writes are serialized.
-        await this.persist(
-          {
-            ...rest,
-            scopes: {
-              ...session.scopes,
-              nostr: {
-                ...scope,
-                accounts: pubkey === undefined ? [] : [`nostr:${pubkey}`],
-              },
-            },
-            ...(ref === undefined ? {} : { identity: ref }),
-          },
-          session,
-        );
         this.options.invalidate(session.origin.origin);
       }
     });
@@ -1306,44 +1346,6 @@ export class ConnectionController extends Controller<ConnectionState> {
       return await Promise.race([work, cancelled]);
     } finally {
       this.cancelPreparation = undefined;
-    }
-  }
-
-  private async repointQueued(): Promise<void> {
-    try {
-      await this.serial(async () => this.repoint());
-    } catch (error: unknown) {
-      this.options.logger.warn("connection re-point failed", error);
-    }
-  }
-
-  /**
-   * Re-binds every session's chain/lightning scopes to the app's current group selection: each
-   * scope's accounts become the target's (empty when the selection is cleared or a derivation
-   * fails), `group` written together with them. The origin's unfinished requests are voided.
-   */
-  private async repoint(): Promise<void> {
-    const target = this.options.selectedGroup();
-    for (const session of Object.values(this.getState().sessions)) {
-      if (!Object.keys(session.scopes).some(isChainScope) || sameGroup(session.group, target)) {
-        continue;
-      }
-      // oxlint-disable-next-line eslint/no-await-in-loop -- session writes are serialized.
-      const scopes = await this.prepareWrite(this.repointScopes(session.scopes, target));
-      if (this.session(session.origin.origin) !== session) {
-        continue;
-      }
-      const { group: _gone, ...rest } = session;
-      // oxlint-disable-next-line eslint/no-await-in-loop -- session writes are serialized.
-      await this.persist(
-        {
-          ...rest,
-          scopes,
-          ...(target === undefined ? {} : { group: target }),
-        },
-        session,
-      );
-      this.options.invalidate(session.origin.origin);
     }
   }
 

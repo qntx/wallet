@@ -13,7 +13,7 @@ import { getSdkError, parseUri } from "@walletconnect/utils";
 import type { Wallet } from "@qntx/wallet";
 
 import type { ConnectionScope, ConnectionSession, ConnectionState } from "../connect/controller.ts";
-import { evmChainId } from "../connect/controller.ts";
+import { evmChainId, sameGroup } from "../connect/controller.ts";
 import { InterruptedRequestError } from "../connect/errors.ts";
 import { MAX_MESSAGE_BYTES } from "../connect/protocol.ts";
 import { Controller } from "../controller.ts";
@@ -137,6 +137,7 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
   >();
   private readonly heldAuths = new Map<number, SessionAuthenticate>();
   private readonly lastNetwork = new Map<string, string>();
+  private readonly lastActive = new Map<string, boolean>();
   private readonly gone = new Set<string>();
   private chain: Promise<void> = Promise.resolve();
   private reconcileScheduled = false;
@@ -698,6 +699,7 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
   private sessionEnded(topic: string): void {
     this.queue.drop(topic);
     this.lastNetwork.delete(topic);
+    this.lastActive.delete(topic);
     this.scheduleReconcile();
   }
 
@@ -711,6 +713,7 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
         this.generation += 1;
         this.gone.clear();
         this.lastNetwork.clear();
+        this.lastActive.clear();
       }
       this.queue.setReady(false);
       return;
@@ -911,6 +914,35 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
     }
     if (!this.current(session)) {
       return;
+    }
+    const visible = sameGroup(
+      session.group,
+      this.options.engine.connections.getState().selectedGroup,
+    );
+    const wasVisible = this.lastActive.get(topic);
+    this.lastActive.set(topic, visible);
+    if (wasVisible !== undefined && wasVisible !== visible) {
+      for (const [chainId, accounts] of Object.entries(session.scopes)) {
+        if (!this.current(session)) {
+          return;
+        }
+        const offered = recomputed[chainId.split(":")[0] ?? ""];
+        if (offered !== undefined && offered.events.includes("accountsChanged")) {
+          // oxlint-disable-next-line eslint/no-await-in-loop -- events go out in chain order
+          await this.kit
+            .emitSessionEvent({
+              topic,
+              event: {
+                name: "accountsChanged",
+                data: visible ? [...accounts.accounts] : [],
+              },
+              chainId,
+            })
+            .catch((error: unknown) => {
+              this.options.logger.warn("walletconnect event failed", error);
+            });
+        }
+      }
     }
     const previous = this.lastNetwork.get(topic);
     this.lastNetwork.set(topic, session.currentNetwork);

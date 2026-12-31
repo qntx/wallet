@@ -1065,6 +1065,8 @@ type ConnectionState = {
     readonly sessions: Readonly<Record<string, ConnectionSession>>;
     readonly pending: Readonly<Record<string, PendingConnection>>;
     readonly ready: boolean;
+    readonly selectedGroup?: AccountGroup_2;
+    readonly activeIdentity?: NostrKeyRef;
 };
 
 // @public

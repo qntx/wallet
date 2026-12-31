@@ -24,8 +24,9 @@ import type {
   ConnectionController,
   ConnectionOrigin,
   ConnectionSession,
+  ConnectionState,
 } from "./controller.ts";
-import { evmChainId, useSession } from "./controller.ts";
+import { evmChainId, sameGroup, useSession } from "./controller.ts";
 import {
   ProviderError,
   internalError,
@@ -867,7 +868,13 @@ const notOnChain = (tx: TrackedTransaction): boolean =>
 const reverted = (tx: TrackedTransaction): boolean =>
   tx.state === "failed" && tx.hash !== undefined;
 
-function currentAccounts(session: ConnectionSession): ReadonlyArray<string> {
+function currentAccounts(
+  session: ConnectionSession,
+  selectedGroup: AccountGroup | undefined,
+): ReadonlyArray<string> {
+  if (!sameGroup(session.group, selectedGroup)) {
+    return [];
+  }
   return (
     session.scopes[session.currentNetwork]?.accounts.map((a) => a.slice(a.lastIndexOf(":") + 1)) ??
     []
@@ -877,13 +884,10 @@ function currentAccounts(session: ConnectionSession): ReadonlyArray<string> {
 const byOrigin = (sessions: Readonly<Record<string, ConnectionSession>>) =>
   new Map(Object.values(sessions).map((s) => [s.origin.origin, s]));
 
-function diffSessions(
-  before: Readonly<Record<string, ConnectionSession>>,
-  after: Readonly<Record<string, ConnectionSession>>,
-): ReadonlyArray<Eip1193Event> {
+function diffSessions(before: ConnectionState, after: ConnectionState): ReadonlyArray<Eip1193Event> {
   const events: Eip1193Event[] = [];
-  const prev = byOrigin(before);
-  const next = byOrigin(after);
+  const prev = byOrigin(before.sessions);
+  const next = byOrigin(after.sessions);
   for (const [origin, session] of prev) {
     const now = next.get(origin);
     if (now === undefined) {
@@ -893,16 +897,16 @@ function diffSessions(
     if (now.currentNetwork !== session.currentNetwork) {
       events.push({ name: "chainChanged", origin, chainId: hexChainId(now.currentNetwork) });
     }
-    const was = currentAccounts(session).join(",");
-    const is = currentAccounts(now).join(",");
-    if (was !== is) {
-      events.push({ name: "accountsChanged", origin, accounts: currentAccounts(now) });
+    const prevAccounts = currentAccounts(session, before.selectedGroup);
+    const nextAccounts = currentAccounts(now, after.selectedGroup);
+    if (prevAccounts.join(",") !== nextAccounts.join(",")) {
+      events.push({ name: "accountsChanged", origin, accounts: nextAccounts });
     }
   }
   for (const [origin, session] of next) {
     if (!prev.has(origin)) {
       events.push({ name: "connect", origin, chainId: hexChainId(session.currentNetwork) });
-      const accounts = currentAccounts(session);
+      const accounts = currentAccounts(session, after.selectedGroup);
       if (accounts.length > 0) {
         // A fresh session's accounts went from [] to the granted set — an accountsChanged, so a
         // page listening for it (standard EIP-1193 on-connect behavior) is notified too.

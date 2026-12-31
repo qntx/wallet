@@ -47,10 +47,16 @@ function rig(
     prepareError?: Error;
   } = {},
 ) {
-  let state: { sessions: Record<string, SessionLike>; pending: object; ready: boolean } = {
+  let state: {
+    sessions: Record<string, SessionLike>;
+    pending: object;
+    ready: boolean;
+    selectedGroup?: typeof GROUP;
+  } = {
     ready: true,
     sessions: {},
     pending: {},
+    selectedGroup: GROUP,
   };
   const subscribers = new Set<(s: typeof state) => void>();
   let connected = options.session ?? true;
@@ -312,6 +318,8 @@ describe("SolanaWalletHandler events", () => {
   it("a session without a bound group changes to an empty account list", async () => {
     const r = rig();
     const { events, off } = collect(r);
+    r.set({ a: solSession([ADDR]) });
+    await settle();
     r.set({ a: solSession([ADDR], SITE, null) });
     await settle();
     expect(events.at(-1)?.accounts).toStrictEqual([]);

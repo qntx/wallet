@@ -1,4 +1,5 @@
-import type { ConnectionController, ConnectionSession } from "./controller.ts";
+import { sameGroup } from "./controller.ts";
+import type { ConnectionController, ConnectionSession, ConnectionState } from "./controller.ts";
 
 type Sessions = Readonly<Record<string, ConnectionSession>>;
 
@@ -6,9 +7,9 @@ const grants = (sessions: Sessions) =>
   new Map(Object.values(sessions).map((s) => [s.origin.origin, s.scopes]));
 
 /**
- * Fans events derived from session changes out to listeners. The store subscription is created with
- * the first listener and dropped with the last; `derive` may be async (its events are then
- * delivered once it settles).
+ * Fans events derived from session or active-group changes out to listeners. The store
+ * subscription is created with the first listener and dropped with the last; `derive` may be async
+ * (its events are then delivered once it settles).
  */
 export class SessionEvents<E extends { readonly origin: string }> {
   private readonly listeners = new Set<(event: E) => void>();
@@ -16,13 +17,16 @@ export class SessionEvents<E extends { readonly origin: string }> {
 
   private readonly connections: Pick<ConnectionController, "getState" | "store">;
   private readonly derive: (
-    before: Sessions,
-    after: Sessions,
+    before: ConnectionState,
+    after: ConnectionState,
   ) => ReadonlyArray<E> | Promise<ReadonlyArray<E>>;
 
   constructor(
     connections: Pick<ConnectionController, "getState" | "store">,
-    derive: (before: Sessions, after: Sessions) => ReadonlyArray<E> | Promise<ReadonlyArray<E>>,
+    derive: (
+      before: ConnectionState,
+      after: ConnectionState,
+    ) => ReadonlyArray<E> | Promise<ReadonlyArray<E>>,
   ) {
     this.connections = connections;
     this.derive = derive;
@@ -31,21 +35,29 @@ export class SessionEvents<E extends { readonly origin: string }> {
   subscribe(listener: (event: E) => void): () => void {
     this.listeners.add(listener);
     if (this.unsubscribe === undefined) {
-      let previous = this.connections.getState().sessions;
+      let previous = this.connections.getState();
       this.unsubscribe = this.connections.store.subscribe((state) => {
         const before = previous;
-        previous = state.sessions;
-        if (!this.connections.getState().ready || before === state.sessions) {
+        previous = state;
+        if (
+          !this.connections.getState().ready ||
+          (before.sessions === state.sessions &&
+            sameGroup(before.selectedGroup, state.selectedGroup))
+        ) {
           return;
         }
-        const events = this.derive(before, state.sessions);
+        const events = this.derive(before, state);
         if (Array.isArray(events)) {
           this.emit(events);
         } else {
           void (async () => {
             const resolved = await events;
             const current = this.connections.getState();
-            if (!current.ready || resolved.length === 0) {
+            if (
+              !current.ready ||
+              resolved.length === 0 ||
+              !sameGroup(state.selectedGroup, current.selectedGroup)
+            ) {
               return;
             }
             // Account derivation can outlive the grant. Timestamp-only writes keep its scopes.

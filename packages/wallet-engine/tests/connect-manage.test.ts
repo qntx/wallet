@@ -6,16 +6,25 @@ import { verifyEvent } from "@qntx/nostr";
 import type { Wallet } from "@qntx/wallet";
 import { createNodeWallet, createSoftwarePasskey } from "@qntx/wallet-worker/node";
 import { chains } from "@qntx/wallet/chains";
+import { nostr } from "@qntx/wallet/nostr";
 
+import { BitcoinWalletHandler } from "../src/connect/bitcoin.ts";
+import type { BitcoinEvent } from "../src/connect/bitcoin.ts";
 import { createBrowserBridge } from "../src/connect/bridge.ts";
 import {
   ConnectionAdmission,
   ConnectionController,
   SESSION_TTL_MS,
 } from "../src/connect/controller.ts";
-import type { ConnectionControllerOptions } from "../src/connect/controller.ts";
+import type { AccountGroup, ConnectionControllerOptions } from "../src/connect/controller.ts";
 import { Eip1193Handler } from "../src/connect/eip1193.ts";
+import type { Eip1193Event } from "../src/connect/eip1193.ts";
 import { ProviderError } from "../src/connect/errors.ts";
+import { Nip07Handler } from "../src/connect/nip07.ts";
+import { SOLANA_CHAIN_IDS, SolanaWalletHandler } from "../src/connect/solana.ts";
+import type { SolanaEvent } from "../src/connect/solana.ts";
+import { TronWalletHandler } from "../src/connect/tron.ts";
+import type { TronEvent } from "../src/connect/tron.ts";
 import { NetworkController } from "../src/networks/controller.ts";
 import { RequestController } from "../src/requests/controller.ts";
 import type { SparkController } from "../src/spark/controller.ts";
@@ -31,6 +40,11 @@ const SITE = "https://app.example";
 const OTHER_SITE = "https://other.example";
 const MAINNET = "eip155:1";
 const SEPOLIA = "eip155:11155111";
+const SOL_NET = SOLANA_CHAIN_IDS["solana:mainnet"] ?? "solana:missing";
+const BTC_NET = "bip122:000000000019d6689c085ae165831e93";
+const TRON_NET = "tron:728126428";
+const TRON_ADDR = "TNPeeaaFB7K9cmo4uQpcU32zGK8G1NYqeL";
+const NOSTR_PUBKEYS = ["a".repeat(64), "b".repeat(64)] as const;
 const FENCE_COLLECTION = "connections-fence";
 const FENCE_KEY = "fence";
 const logger = { warn: () => undefined };
@@ -70,7 +84,8 @@ async function makeRig(options: { connectionAdmission?: ConnectionAdmission } = 
   };
   let clock = 1_800_000_000_000;
   const backing = { collections: new Map<string, Map<string, Uint8Array>>() };
-  const selected = { walletId, groupIndex: 0 };
+  let selected: AccountGroup | undefined = { walletId, groupIndex: 0 };
+  const selectionListeners = new Set<() => void>();
   const timers: Array<{ ms: number; fn: () => unknown; cancelled: boolean }> = [];
   const phishing = { check: () => "clear" as const };
   const networks = new NetworkController({
@@ -139,16 +154,22 @@ async function makeRig(options: { connectionAdmission?: ConnectionAdmission } = 
     logger,
     allowLocalhost: false,
     selectedGroup: () => selected,
-    onSelectedGroup: () => () => undefined,
+    onSelectedGroup: (listener) => {
+      selectionListeners.add(listener);
+      return () => {
+        selectionListeners.delete(listener);
+      };
+    },
     invalidateAll: () => {
       requests.invalidateAll();
     },
     evmAddress: async (group, network) => addressAt(group.groupIndex, network),
     solanaAddress: async (group) => Promise.resolve(`SoLaNaAdd${String(group.groupIndex)}`),
-    tronAddress: async () => Promise.resolve("TTronAddUnused123"),
-    bitcoinAddress: async () => Promise.resolve("bc1qunused"),
-    enabledNetworks: () => [MAINNET, SEPOLIA],
-    nostrPubkey: async () => Promise.resolve("a".repeat(64)),
+    tronAddress: async () => Promise.resolve(TRON_ADDR),
+    bitcoinAddress: async (group, _network, purpose) =>
+      Promise.resolve(purpose === "payment" ? `bc1qpay${String(group.groupIndex)}` : `bc1pord${String(group.groupIndex)}`),
+    enabledNetworks: () => [MAINNET, SEPOLIA, SOL_NET, BTC_NET, TRON_NET],
+    nostrPubkey: async (ref) => Promise.resolve(NOSTR_PUBKEYS[ref.index] ?? NOSTR_PUBKEYS[0]),
     invalidate: (origin) => {
       requests.invalidateOrigin(origin);
     },
@@ -201,6 +222,20 @@ async function makeRig(options: { connectionAdmission?: ConnectionAdmission } = 
     makeController,
     makeHandler,
     readFence,
+    select: (group: AccountGroup | undefined, notify = true) => {
+      selected = group;
+      if (notify) {
+        for (const listener of selectionListeners) {
+          listener();
+        }
+      }
+    },
+    storedSession: (id: string): Record<string, unknown> | undefined => {
+      const raw = backing.collections.get("connections")?.get(id);
+      return raw === undefined
+        ? undefined
+        : (JSON.parse(new TextDecoder().decode(raw)) as Record<string, unknown>);
+    },
     advance: (ms: number) => {
       clock += ms;
     },
@@ -357,6 +392,172 @@ describe("connection fencing and live expiry", () => {
     bridge.dispose();
     await engineB.destroy();
     await manual.destroy();
+    await r.destroy();
+  });
+
+  // @spec WE-CONN-IDENTITY
+  it("binds_grants_to_consenting_identity_and_group", async () => {
+    const r = await makeRig();
+    const addr0 = (await r.addressAt(0, MAINNET)).toLowerCase();
+    const addr1Sep = (await r.addressAt(1, SEPOLIA)).toLowerCase();
+    const evmEvents: Eip1193Event[] = [];
+    const solEvents: SolanaEvent[] = [];
+    const btcEvents: BitcoinEvent[] = [];
+    const tronEvents: TronEvent[] = [];
+    r.handler.subscribe((e) => evmEvents.push(e));
+    const solana = new SolanaWalletHandler({
+      connections: r.connections,
+      requests: r.requests,
+      solanaAccount: async (group) =>
+        Promise.resolve({ address: `SoLaNaAdd${String(group.groupIndex)}`, publicKey: new Uint8Array(32).fill(2) }),
+      solanaNetwork: () => SOL_NET,
+    });
+    solana.subscribe((e) => solEvents.push(e));
+    const bitcoin = new BitcoinWalletHandler({
+      connections: r.connections,
+      requests: r.requests,
+      bitcoinAccount: async (group, _net, purpose) =>
+        Promise.resolve({
+          address: purpose === "payment" ? `bc1qpay${String(group.groupIndex)}` : `bc1pord${String(group.groupIndex)}`,
+          publicKey: new Uint8Array(purpose === "payment" ? 33 : 32).fill(1),
+        }),
+      bitcoinNetwork: () => BTC_NET,
+    });
+    bitcoin.subscribe((e) => btcEvents.push(e));
+    const tron = new TronWalletHandler({
+      connections: r.connections,
+      requests: r.requests,
+      transactions: { submitDappTron: async () => Promise.resolve() },
+      tronNetworks: () => [TRON_NET],
+      tronNetwork: () => TRON_NET,
+      isTracked: () => false,
+    });
+    tron.subscribe((e) => tronEvents.push(e));
+    const nip07 = new Nip07Handler({
+      connections: r.connections,
+      requests: r.requests,
+      signerFor: (ref) => nostr(r.wallet).signer(ref),
+    });
+
+    // Grant EVM, Solana, Bitcoin, TRON on group 0 and Nostr on identity 0.
+    const connectEvm = r.handler.handle(SITE, { method: "eth_requestAccounts" });
+    await vi.waitFor(() => {
+      expect(r.connections.pending()).toHaveLength(1);
+    });
+    const session = await r.connections.approveConnection(r.connections.pending()[0]?.id ?? "", {
+      accounts: [addr0],
+      network: MAINNET,
+    });
+    await connectEvm;
+    for (const [namespace, network] of [
+      ["solana", SOL_NET],
+      ["bip122", BTC_NET],
+      ["tron", TRON_NET],
+    ] as const) {
+      const p = r.connections.request({ kind: "browser", origin: SITE }, { kind: "connect", namespace });
+      await vi.waitFor(() => {
+        expect(r.connections.pending()).toHaveLength(1);
+      });
+      await r.connections.approveConnection(r.connections.pending()[0]?.id ?? "", {
+        accounts: [],
+        network,
+      });
+      await p;
+    }
+    const id0 = { kind: "derived" as const, walletId: r.walletId, index: 0 };
+    const id1 = { kind: "derived" as const, walletId: r.walletId, index: 1 };
+    await r.connections.setActiveIdentity(id0);
+    const nostrP = r.connections.request({ kind: "browser", origin: SITE }, { kind: "connect", namespace: "nostr" });
+    await vi.waitFor(() => {
+      expect(r.connections.pending()).toHaveLength(1);
+    });
+    await r.connections.approveConnection(r.connections.pending()[0]?.id ?? "", {
+      accounts: [],
+      network: MAINNET,
+      nostr: { pubkey: NOSTR_PUBKEYS[0], policy: { signing: "ask", decrypt: false } },
+    });
+    await nostrP;
+
+    // Pending EVM sign request is invalidated when switching to ungranted group 1.
+    const signing = codeOf(
+      r.handler.handle(SITE, {
+        method: "personal_sign",
+        params: [`0x${Buffer.from("hi").toString("hex")}`, addr0],
+      }),
+    );
+    await vi.waitFor(() => {
+      expect(Object.values(r.requests.getState().requests)).toHaveLength(1);
+    });
+    r.select({ walletId: r.walletId, groupIndex: 1 });
+    await expect(signing).resolves.toBe(4001);
+
+    // Stored grant remains bound to group 0; live access is empty and emits empty accounts.
+    expect(r.connections.session(SITE)?.group).toStrictEqual({ walletId: r.walletId, groupIndex: 0 });
+    expect(r.storedSession(session.id)?.["group"]).toStrictEqual({ walletId: r.walletId, groupIndex: 0 });
+    expect(r.connections.sessionAccounts(SITE, MAINNET)).toBeUndefined();
+    await expect(r.handler.handle(SITE, { method: "eth_accounts" })).resolves.toStrictEqual([]);
+    await expect(r.handler.handle(SITE, { method: "wallet_getPermissions" })).resolves.toStrictEqual([]);
+    await expect(
+      codeOf(
+        r.handler.handle(SITE, {
+          method: "personal_sign",
+          params: [`0x${Buffer.from("hi").toString("hex")}`, addr0],
+        }),
+      ),
+    ).resolves.toBe(4100);
+    expect(evmEvents.at(-1)).toStrictEqual({ name: "accountsChanged", origin: SITE, accounts: [] });
+    await vi.waitFor(() => {
+      expect(solEvents.at(-1)?.accounts).toStrictEqual([]);
+      expect(btcEvents.at(-1)?.accounts).toStrictEqual([]);
+      expect(tronEvents.at(-1)?.state.address).toBe(false);
+    });
+
+    // Unobserved switch back and forth still fails closed.
+    r.select({ walletId: r.walletId, groupIndex: 0 }, false);
+    expect(r.connections.sessionAccounts(SITE, MAINNET)?.addresses).toStrictEqual([addr0]);
+    r.select({ walletId: r.walletId, groupIndex: 1 }, false);
+    expect(r.connections.sessionAccounts(SITE, MAINNET)).toBeUndefined();
+
+    // Switching back to consenting group 0 restores live access and emits accounts.
+    r.select({ walletId: r.walletId, groupIndex: 0 });
+    await expect(r.handler.handle(SITE, { method: "eth_accounts" })).resolves.toStrictEqual([addr0]);
+    expect(evmEvents.at(-1)).toStrictEqual({ name: "accountsChanged", origin: SITE, accounts: [addr0] });
+
+    // Switching to ungranted Nostr identity 1 revokes live NIP-07 access without deleting grant.
+    await r.connections.setActiveIdentity(id1);
+    expect(r.connections.nostrIdentity(SITE)).toBeUndefined();
+    expect(r.connections.session(SITE)?.identity).toStrictEqual(id0);
+    expect(r.storedSession(session.id)?.["identity"]).toStrictEqual(id0);
+    await expect(
+      codeOf(
+        nip07.handle(SITE, {
+          method: "signEvent",
+          params: { kind: 1, content: "hi", created_at: 1, tags: [] },
+        }),
+      ),
+    ).resolves.toBe(4100);
+    await r.connections.setActiveIdentity(undefined);
+    expect(r.connections.nostrIdentity(SITE)).toBeUndefined();
+    await r.connections.setActiveIdentity(id0);
+    expect(r.connections.nostrIdentity(SITE)).toStrictEqual({ ref: id0, pubkey: NOSTR_PUBKEYS[0] });
+
+    // Explicit new approval on group 1 replaces group scopes without silently repointing group 0 scopes.
+    r.select({ walletId: r.walletId, groupIndex: 1 });
+    const regrant = r.connections.request({ kind: "browser", origin: SITE }, { kind: "connect" });
+    await vi.waitFor(() => {
+      expect(r.connections.pending()).toHaveLength(1);
+    });
+    const updated = await r.connections.approveConnection(r.connections.pending()[0]?.id ?? "", {
+      accounts: [addr1Sep],
+      network: SEPOLIA,
+    });
+    await regrant;
+    expect(updated.group).toStrictEqual({ walletId: r.walletId, groupIndex: 1 });
+    expect(updated.scopes[SEPOLIA]?.accounts).toStrictEqual([`${SEPOLIA}:${addr1Sep}`]);
+    expect(updated.scopes[MAINNET]).toBeUndefined();
+    expect(updated.scopes["nostr"]?.accounts).toStrictEqual([`nostr:${NOSTR_PUBKEYS[0]}`]);
+    expect(updated.identity).toStrictEqual(id0);
+
     await r.destroy();
   });
 });

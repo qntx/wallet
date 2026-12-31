@@ -11,12 +11,14 @@ import type {
   WalletConnectOrigin,
 } from "../requests/types.ts";
 import type {
+  AccountGroup,
   BitcoinPurpose,
   ConnectionController,
   ConnectionOrigin,
   ConnectionSession,
+  ConnectionState,
 } from "./controller.ts";
-import { BITCOIN_METHODS, BITCOIN_PURPOSES, sessionAccounts, useSession } from "./controller.ts";
+import { BITCOIN_METHODS, BITCOIN_PURPOSES, sameGroup, sessionAccounts, useSession } from "./controller.ts";
 import {
   ProviderError,
   batchStopped,
@@ -136,7 +138,7 @@ export class BitcoinWalletHandler implements BitcoinHandler {
         diffSessions(before, after).map(async ({ origin, session }): Promise<BitcoinEvent> => ({
           name: "bitcoinAccountsChanged",
           origin,
-          accounts: await this.sessionAccountsChanged(session),
+          accounts: await this.sessionAccountsChanged(session, after.selectedGroup),
         })),
       ),
     );
@@ -361,7 +363,11 @@ export class BitcoinWalletHandler implements BitcoinHandler {
    */
   private async sessionAccountsChanged(
     session: ConnectionSession | undefined,
+    selectedGroup: AccountGroup | undefined,
   ): Promise<BitcoinWalletAccount[]> {
+    if (session === undefined || !sameGroup(session.group, selectedGroup)) {
+      return [];
+    }
     const network = this.options.bitcoinNetwork();
     const binding = sessionAccounts(session, network);
     if (binding === undefined) {
@@ -496,32 +502,37 @@ const byOrigin = (
 ): Map<string, ConnectionSession> =>
   new Map(Object.values(sessions).map((s) => [s.origin.origin, s]));
 
-const bitcoinAccountList = (session: ConnectionSession): ReadonlyArray<string> =>
-  Object.entries(session.scopes)
-    .filter(([network]) => network.startsWith("bip122:"))
-    .flatMap(([, scope]) => scope.accounts.map((a) => a.slice(a.lastIndexOf(":") + 1)));
+const bitcoinAccountList = (
+  session: ConnectionSession,
+  selectedGroup: AccountGroup | undefined,
+): ReadonlyArray<string> =>
+  sameGroup(session.group, selectedGroup)
+    ? Object.entries(session.scopes)
+        .filter(([network]) => network.startsWith("bip122:"))
+        .flatMap(([, scope]) => scope.accounts.map((a) => a.slice(a.lastIndexOf(":") + 1)))
+    : [];
 
 /**
  * The origins whose `bip122` scope's accounts changed between the two snapshots, each with the
  * session after the write (`undefined` when the session is gone).
  */
 function diffSessions(
-  before: Readonly<Record<string, ConnectionSession>>,
-  after: Readonly<Record<string, ConnectionSession>>,
+  before: ConnectionState,
+  after: ConnectionState,
 ): ReadonlyArray<{ origin: string; session: ConnectionSession | undefined }> {
   const events: Array<{ origin: string; session: ConnectionSession | undefined }> = [];
-  const prev = byOrigin(before);
-  const next = byOrigin(after);
+  const prev = byOrigin(before.sessions);
+  const next = byOrigin(after.sessions);
   for (const [origin, session] of prev) {
     const now = next.get(origin);
-    const was = bitcoinAccountList(session).join(",");
-    const is = now === undefined ? "" : bitcoinAccountList(now).join(",");
+    const was = bitcoinAccountList(session, before.selectedGroup).join(",");
+    const is = now === undefined ? "" : bitcoinAccountList(now, after.selectedGroup).join(",");
     if (was !== is) {
       events.push({ origin, session: now });
     }
   }
   for (const [origin, session] of next) {
-    if (!prev.has(origin) && bitcoinAccountList(session).length > 0) {
+    if (!prev.has(origin) && bitcoinAccountList(session, after.selectedGroup).length > 0) {
       events.push({ origin, session });
     }
   }

@@ -20,8 +20,13 @@ import type { RequestController } from "../requests/controller.ts";
 import type { DappOrigin, MiniAppOrigin } from "../requests/types.ts";
 import { BroadcastRefusedError } from "../transactions/broadcast.ts";
 import type { TransactionController } from "../transactions/controller.ts";
-import type { ConnectionController, ConnectionSession } from "./controller.ts";
-import { sessionAccounts, useSession } from "./controller.ts";
+import type {
+  AccountGroup,
+  ConnectionController,
+  ConnectionSession,
+  ConnectionState,
+} from "./controller.ts";
+import { sameGroup, sessionAccounts, useSession } from "./controller.ts";
 import {
   ProviderError,
   internalError,
@@ -156,7 +161,7 @@ export class TronWalletHandler implements TronHandler {
       diffSessions(before, after).map(({ origin, session }): TronEvent => ({
         name: "tronStateChanged",
         origin,
-        state: this.providerState(session),
+        state: this.providerState(session, after.selectedGroup),
       })),
     );
   }
@@ -172,7 +177,10 @@ export class TronWalletHandler implements TronHandler {
       useSession(this.options.connections, checked.origin, operation);
     switch (request.method) {
       case "tron_getProviderState":
-        return this.providerState(this.options.connections.session(checked.origin));
+        return this.providerState(
+          this.options.connections.session(checked.origin),
+          this.options.connections.getState().selectedGroup,
+        );
       case "eth_requestAccounts":
         return this.requestAccounts(checked, false);
       case "tron_requestAccounts":
@@ -195,9 +203,15 @@ export class TronWalletHandler implements TronHandler {
   }
 
   /** The injected provider's state for the session's TRON network (or the default when absent). */
-  private providerState(session: ConnectionSession | undefined): TronProviderState {
+  private providerState(
+    session: ConnectionSession | undefined,
+    selectedGroup: AccountGroup | undefined,
+  ): TronProviderState {
     const network = session?.tronNetwork ?? this.options.tronNetwork();
-    const binding = sessionAccounts(session, network);
+    const binding =
+      session !== undefined && sameGroup(session.group, selectedGroup)
+        ? sessionAccounts(session, network)
+        : undefined;
     const base58 = binding?.addresses[0];
     return {
       address:
@@ -516,33 +530,43 @@ const byOrigin = (
 ): Map<string, ConnectionSession> =>
   new Map(Object.values(sessions).map((s) => [s.origin.origin, s]));
 
-const tronAccounts = (session: ConnectionSession): ReadonlyArray<string> =>
-  Object.entries(session.scopes)
-    .filter(([network]) => network.startsWith("tron:"))
-    .flatMap(([, scope]) => scope.accounts.map((a) => a.slice(a.lastIndexOf(":") + 1)));
+const tronAccounts = (
+  session: ConnectionSession,
+  selectedGroup: AccountGroup | undefined,
+): ReadonlyArray<string> =>
+  sameGroup(session.group, selectedGroup)
+    ? Object.entries(session.scopes)
+        .filter(([network]) => network.startsWith("tron:"))
+        .flatMap(([, scope]) => scope.accounts.map((a) => a.slice(a.lastIndexOf(":") + 1)))
+    : [];
 
-const tronFingerprint = (session: ConnectionSession): string =>
-  `${tronAccounts(session).join(",")}@${session.tronNetwork ?? ""}`;
+const tronFingerprint = (
+  session: ConnectionSession,
+  selectedGroup: AccountGroup | undefined,
+): string => `${tronAccounts(session, selectedGroup).join(",")}@${session.tronNetwork ?? ""}`;
 
 /**
  * The origins whose TRON scope accounts or current TRON network changed between the two snapshots,
  * each with the session after the write (`undefined` when the session is gone).
  */
 function diffSessions(
-  before: Readonly<Record<string, ConnectionSession>>,
-  after: Readonly<Record<string, ConnectionSession>>,
+  before: ConnectionState,
+  after: ConnectionState,
 ): ReadonlyArray<{ origin: string; session: ConnectionSession | undefined }> {
   const events: Array<{ origin: string; session: ConnectionSession | undefined }> = [];
-  const prev = byOrigin(before);
-  const next = byOrigin(after);
+  const prev = byOrigin(before.sessions);
+  const next = byOrigin(after.sessions);
   for (const [origin, session] of prev) {
     const now = next.get(origin);
-    if (now === undefined || tronFingerprint(session) !== tronFingerprint(now)) {
+    if (
+      now === undefined ||
+      tronFingerprint(session, before.selectedGroup) !== tronFingerprint(now, after.selectedGroup)
+    ) {
       events.push({ origin, session: now });
     }
   }
   for (const [origin, session] of next) {
-    if (!prev.has(origin) && tronAccounts(session).length > 0) {
+    if (!prev.has(origin) && tronAccounts(session, after.selectedGroup).length > 0) {
       events.push({ origin, session });
     }
   }
