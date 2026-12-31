@@ -504,6 +504,11 @@ describe("corsProblems", () => {
     ["localhost", ["https://localhost"]],
     ["an IPv4 literal", ["https://127.0.0.1"]],
     ["an IPv6 literal", ["https://[::1]"]],
+    ["a different app host", ["app://evil"]],
+    ["a desktop trailing slash", ["app://meowl/"]],
+    ["a desktop path", ["app://meowl/path"]],
+    ["an uppercase desktop host", ["app://MEOWL"]],
+    ["a desktop port", ["app://meowl:443"]],
   ])("rejects %s in production", (_name, origins) => {
     expect(corsProblems("production", origins)).not.toStrictEqual([]);
   });
@@ -529,6 +534,7 @@ describe("corsProblems", () => {
     ["non-localhost http", ["http://staging.meowl.xyz"]],
     ["a wildcard preview host", ["https://*.meowl-web-staging.workers.dev"]],
     ["a trailing slash", ["https://staging.meowl.xyz/"]],
+    ["the production desktop origin", ["app://meowl"]],
   ])("rejects %s in staging", (_name, origins) => {
     expect(corsProblems("staging", origins)).not.toStrictEqual([]);
   });

@@ -624,9 +624,9 @@ describe("gateway-bound transaction risk scan", () => {
   });
 });
 
-const fakeWallet = (address: string): Wallet =>
+const fakeWallet = (address: string, status: "locked" | "unlocked" = "locked"): Wallet =>
   ({
-    getSnapshot: () => ({ vault: { status: "locked" }, blindSigning: false, wallets: [] }),
+    getSnapshot: () => ({ vault: { status }, blindSigning: false, wallets: [] }),
     subscribe: () => () => undefined,
     keys: {
       list: async () =>
@@ -659,12 +659,13 @@ const engineForQuotes = async (options: {
     },
   });
   const engine = createWalletEngine({
-    wallet: fakeWallet(OWNER),
+    wallet: fakeWallet(OWNER, "unlocked"),
     verifyEvent: () => true,
     fetch: w.fetch,
     random,
     now: () => 1,
     logger: { warn: () => undefined },
+    setTimer: () => () => undefined,
     showCallsStatus: () => undefined,
     publicStore: createMemoryPublicStore(),
     openStore: async () => Promise.resolve(createMemoryEngineStore()),
@@ -679,6 +680,20 @@ const engineForQuotes = async (options: {
       [SOLANA_MAINNET]: ["https://host.test/solana"],
     },
   });
+  if (engine.status.getState().status !== "started") {
+    await new Promise<void>((resolve, reject) => {
+      const off = engine.status.subscribe(({ status }) => {
+        if (status !== "starting") {
+          off();
+          if (status === "started") {
+            resolve();
+          } else {
+            reject(new Error("engine failed to start"));
+          }
+        }
+      });
+    });
+  }
   return { engine, w };
 };
 

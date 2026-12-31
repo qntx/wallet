@@ -4,7 +4,12 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { Wallet } from "@qntx/wallet";
 import type { SignRequest } from "@qntx/wallet-chains";
-import { ACROSS_SPOKEPOOLS, EVM_DELEGATOR } from "@qntx/wallet-chains/evm";
+import {
+  ACROSS_SPOKEPOOLS,
+  EVM_DELEGATOR,
+  decodeAcross,
+  decodeBatchExecute,
+} from "@qntx/wallet-chains/evm";
 import type { chains } from "@qntx/wallet/chains";
 
 import { NetworkController } from "../src/networks/controller.ts";
@@ -21,7 +26,7 @@ const DEL_CODE = readFileSync(
   "utf8",
 ).trim();
 const POOL = ACROSS_SPOKEPOOLS[1]!;
-const USDC = "0xa0B86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
+const USDC = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
 const USDC_BASE = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 const WETH = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2";
 const WETH_ARB = "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1";
@@ -45,8 +50,12 @@ const PRE = 10n ** 30n;
 const word = (v: bigint | string): string =>
   `0x${(typeof v === "bigint" ? v.toString(16) : v).padStart(64, "0")}`;
 
+const allowanceTerms = { network: N1, token: USDC, spender: POOL, required: 10000000n };
 const quote = (overrides: Partial<AcrossBridgeQuote> = {}): AcrossBridgeQuote => ({
   provider: "across",
+  approval: { ...allowanceTerms, kind: "sufficient" },
+  networkFees: [{ network: N1, units: 0n }],
+  fees: { relay: { token: USDC, amount: 1000n } },
   inputToken: USDC,
   outputToken: USDC_BASE,
   inputAmount: 10000000n,
@@ -64,6 +73,7 @@ const quote = (overrides: Partial<AcrossBridgeQuote> = {}): AcrossBridgeQuote =>
 
 const nativeQuote = (overrides: Partial<AcrossBridgeQuote> = {}): AcrossBridgeQuote =>
   quote({
+    approval: { kind: "native", network: N1 },
     inputToken: WETH,
     outputToken: WETH_ARB,
     inputAmount: 10000000000000000n,
@@ -377,7 +387,10 @@ describe("evm-bridge", () => {
       },
     });
     await w.start();
-    const request = await prepareBridge(w);
+    const request = await prepareBridge(
+      w,
+      quote({ approval: { ...allowanceTerms, kind: "exact", execution: "combined" } }),
+    );
     await w.requests.approve(request.id, "evm-bridge", approval(request, VERIFY));
     const tx = signTx(w.signedRequests[0]);
     /* The batch executes approve+deposit through the delegator on the account itself. */
@@ -385,10 +398,44 @@ describe("evm-bridge", () => {
     expect(tx.data).toContain(POOL.slice(2).toLowerCase());
   });
 
+  it("approves the source pool twice and never AllowanceHolder", async () => {
+    const w = world({
+      allowance: 1n,
+      code: { [ADDR]: `0xef0100${EVM_DELEGATOR.address.slice(2)}` },
+    });
+    await w.start();
+    const request = await prepareBridge(
+      w,
+      quote({ approval: { ...allowanceTerms, kind: "reset-then-exact", execution: "combined" } }),
+    );
+    await w.requests.approve(request.id, "evm-bridge", approval(request, VERIFY));
+    const tx = signTx(w.signedRequests[0]);
+    expect(tx.to.toLowerCase()).toBe(ADDR);
+    const calls = decodeBatchExecute(tx.data);
+    expect(calls).toHaveLength(3);
+    expect(calls?.slice(0, 2)).toStrictEqual(
+      [0n, quote().inputAmount].map((amount) => ({
+        to: USDC,
+        value: 0n,
+        data: `0x095ea7b3${POOL.slice(2).toLowerCase().padStart(64, "0")}${word(amount).slice(2)}`,
+      })),
+    );
+    expect(decodeAcross(1, calls![2]!)).toMatchObject({
+      outflows: [{ to: POOL, amount: { asset: USDC, amount: "10000000" } }],
+      minimumReceived: [{ amount: { asset: USDC_BASE, amount: "9999000" } }],
+      bridge: { destinationNetwork: N8453, fillDeadline: 7200 },
+    });
+  });
+
   it("refuses when the allowance is short and the account is not ours", async () => {
     const w = world({ allowance: 0n });
     await w.start();
-    await expect(prepareBridge(w)).rejects.toThrow("approve the SpokePool");
+    await expect(
+      prepareBridge(
+        w,
+        quote({ approval: { ...allowanceTerms, kind: "exact", execution: "separate" } }),
+      ),
+    ).rejects.toThrow("approve the SpokePool");
   });
 
   it("refuses an unavailable simulation and a simulation with an extra outflow", async () => {

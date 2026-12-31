@@ -1446,6 +1446,75 @@ describe("cors", () => {
     });
     expect(other.headers.get("access-control-allow-origin")).toBeNull();
   });
+
+  // @spec WE-GW-CORS
+  it("grants_production_cors_to_web_and_desktop", async () => {
+    expect(CORS_ORIGINS.production).toStrictEqual(["https://meowl.xyz", "app://meowl"]);
+    const upstream = fakeFetch({ "https://a.test/evm": () => rpcOk("0xaa36a7") });
+    const app = gateway({
+      fetch: upstream.fetch,
+      corsOrigins: CORS_ORIGINS.production,
+    });
+    await Promise.all(
+      ["https://meowl.xyz", "app://meowl"].map(async (origin) => {
+        const preflight = await app.request(`/v1/rpc/${SEPOLIA}`, {
+          method: "OPTIONS",
+          headers: { origin, "access-control-request-method": "POST" },
+        });
+        expect(preflight.status).toBe(204);
+        expect(preflight.headers.get("access-control-allow-origin")).toBe(origin);
+        const health = await app.request("/v1/health", { headers: { origin } });
+        expect(health.status).toBe(200);
+        expect(health.headers.get("access-control-allow-origin")).toBe(origin);
+        const rpc = await app.request(`/v1/rpc/${SEPOLIA}`, {
+          ...post(call("eth_chainId")),
+          headers: headers({ "content-type": "application/json", origin }),
+        });
+        expect(rpc.status).toBe(200);
+        expect(rpc.headers.get("access-control-allow-origin")).toBe(origin);
+      }),
+    );
+    const callsBeforeRejected = upstream.calls.length;
+    await Promise.all(
+      [
+        "app://evil",
+        "http://meowl.xyz",
+        "app://meowl/path",
+        "app://meowl/",
+        "https://www.meowl.xyz",
+      ].map(async (origin) => {
+        const preflight = await app.request(`/v1/rpc/${SEPOLIA}`, {
+          method: "OPTIONS",
+          headers: { origin, "access-control-request-method": "POST" },
+        });
+        expect(preflight.headers.get("access-control-allow-origin")).toBeNull();
+        const actual = await app.request("/v1/health", { headers: { origin } });
+        expect(actual.status).toBe(200);
+        expect(actual.headers.get("access-control-allow-origin")).toBeNull();
+      }),
+    );
+    expect(upstream.calls).toHaveLength(callsBeforeRejected);
+
+    const native = await app.request("/v1/health");
+    expect(native.status).toBe(200);
+    expect(native.headers.get("access-control-allow-origin")).toBeNull();
+
+    const stagingApp = gateway({
+      fetch: fakeFetch({}).fetch,
+      corsOrigins: CORS_ORIGINS.staging,
+    });
+    const stagingDesktop = await stagingApp.request(`/v1/rpc/${SEPOLIA}`, {
+      method: "OPTIONS",
+      headers: { origin: "app://meowl", "access-control-request-method": "POST" },
+    });
+    expect(stagingDesktop.headers.get("access-control-allow-origin")).toBeNull();
+    const stagingWeb = await stagingApp.request(`/v1/rpc/${SEPOLIA}`, {
+      method: "OPTIONS",
+      headers: { origin: "https://staging.meowl.xyz", "access-control-request-method": "POST" },
+    });
+    expect(stagingWeb.status).toBe(204);
+    expect(stagingWeb.headers.get("access-control-allow-origin")).toBe("https://staging.meowl.xyz");
+  });
 });
 
 describe("request log", () => {
