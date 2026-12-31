@@ -33,11 +33,9 @@ import type { Esplora } from "../../src/chains/bitcoin.ts";
 import { BitcoinWalletHandler } from "../../src/connect/bitcoin.ts";
 import { ConnectionController } from "../../src/connect/controller.ts";
 import { Eip1193Handler } from "../../src/connect/eip1193.ts";
-import { createBrowserBridge, injectedScript } from "../../src/connect/index.ts";
-import type { ProviderInfo } from "../../src/connect/index.ts";
+import { BROWSER_PROVIDERS, createBrowserBridge, injectedScript } from "../../src/connect/index.ts";
+import type { BrowserProvider, ProviderInfo } from "../../src/connect/index.ts";
 import { Nip07Handler } from "../../src/connect/nip07.ts";
-import { BRIDGE_PROVIDERS } from "../../src/connect/protocol.ts";
-import type { BridgeProvider } from "../../src/connect/protocol.ts";
 import { SolanaWalletHandler } from "../../src/connect/solana.ts";
 import { TronWalletHandler } from "../../src/connect/tron.ts";
 import { WeblnHandler } from "../../src/connect/webln.ts";
@@ -384,7 +382,7 @@ async function engineRig() {
 
 async function openConnect(
   context: BrowserContext,
-  providers: ReadonlyArray<BridgeProvider> = BRIDGE_PROVIDERS,
+  providers: ReadonlyArray<BrowserProvider> = BROWSER_PROVIDERS,
 ) {
   const rig = await engineRig();
   const page = await context.newPage();

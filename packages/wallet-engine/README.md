@@ -1553,14 +1553,17 @@ const bridge: MiniAppBridge = createMiniAppBridge({
 window.addEventListener("message", (event) => {
   // Route by the frame that sent the message, pass the observed origin, and pass only strings.
   if (event.source === iframe.contentWindow && typeof event.data === "string") {
-    bridge.message(event.origin, event.data);
+    bridge.message({ origin: event.origin, isMainFrame: true }, event.data);
   }
 });
 ```
 
 On React Native the host drives `react-native-webview` (13.13.5 or later): `onMessage` passes the
-sending frame's `nativeEvent.url` and the string data, `onLoadStart` reports navigation, and
-delivery is an injected `postMessage` call:
+sending frame's `nativeEvent.url` and `nativeEvent.isMainFrame` alongside the string data (non-main
+frames are dropped immediately), `onLoadStart` reports navigation, and delivery dispatches a
+`MessageEvent` with `event.source === null` only when `window.location.origin === targetOrigin`.
+Pass an optional `host` handler to `createMiniAppBridge` to serve `provider: "host"` requests and
+`host:back` / `host:visibilityChanged` / `host:accountChanged` events:
 
 ```ts
 import { createMiniAppBridge, miniAppDeliveryScript } from "@qntx/wallet-engine/connect";
@@ -1578,7 +1581,7 @@ const bridge: MiniAppBridge = createMiniAppBridge({
   },
 });
 
-// <WebView onMessage={(event) => bridge.message(event.nativeEvent.url, event.nativeEvent.data)}
+// <WebView onMessage={(event) => bridge.message({ origin: event.nativeEvent.url, isMainFrame: event.nativeEvent.isMainFrame }, event.nativeEvent.data)}
 //          onLoadStart={(event) => bridge.navigated(event.nativeEvent.url)} … />
 // and on unmount: bridge.dispose()
 ```
@@ -1597,7 +1600,7 @@ compatibility rule: within a version the envelope is frozen — field set, types
 event sets; any change to them is a new version, and messages of a version the host does not
 accept are dropped without reply. A mini-app SDK must accept replies only from its host
 (`window.parent` with the expected host origin on the web,
-`event.source === window && event.origin === location.origin` in a WebView), validate them with
+`event.source === null && event.origin === location.origin` in a WebView), validate them with
 `parseReply`, and match the `doc` it sent its requests under.
 
 ## License

@@ -283,6 +283,82 @@ describe("reviveBytes", () => {
     expect(out.nested[4]).toStrictEqual({ __bytes: "abc" });
     expect(input.signature).toStrictEqual({ __bytes: "deadBEEF" });
   });
+
+  const nest = (depth: number, kind: "array" | "object", leaf: unknown): unknown => {
+    let value = leaf;
+    for (let i = 0; i < depth; i += 1) {
+      value = kind === "array" ? [value] : { a: value };
+    }
+    return value;
+  };
+
+  it("revives up to depth 64 and rejects depth 65 or deeper with RangeError", () => {
+    for (const kind of ["array", "object"] as const) {
+      const ok = reviveBytes(nest(64, kind, { __bytes: "dead" }));
+      let cursor = ok;
+      for (let i = 0; i < 64; i += 1) {
+        cursor = kind === "array" ? (cursor as unknown[])[0] : (cursor as { a: unknown }).a;
+      }
+      expect(cursor).toBeInstanceOf(Uint8Array);
+      expect([...(cursor as Uint8Array)]).toStrictEqual([0xde, 0xad]);
+      expect(() => reviveBytes(nest(65, kind, { __bytes: "dead" }))).toThrow(RangeError);
+      expect(() => reviveBytes(nest(500, kind, { __bytes: "dead" }))).toThrow(RangeError);
+    }
+  });
+
+  it("enforces the depth-64 cap for arbitrary array and object nesting", async () => {
+    await fc.assert(
+      fc.property(
+        fc.integer({ min: 0, max: 160 }),
+        fc.constantFrom("array" as const, "object" as const),
+        (depth, kind) => {
+          const input = nest(depth, kind, { __bytes: "0a" });
+          const result = (() => {
+            try {
+              let cursor = reviveBytes(input);
+              for (let i = 0; i < depth; i += 1) {
+                cursor = kind === "array" ? (cursor as unknown[])[0] : (cursor as { a: unknown }).a;
+              }
+              return cursor instanceof Uint8Array && cursor.length === 1 && cursor[0] === 0x0a
+                ? "revived"
+                : "wrong";
+            } catch (error) {
+              return error instanceof RangeError ? "range-error" : "other-error";
+            }
+          })();
+          expect(result).toBe(depth <= 64 ? "revived" : "range-error");
+        },
+      ),
+    );
+  });
+});
+
+describe("host provider and events", () => {
+  it("accepts host requests and host:* events with and without doc", () => {
+    expect(BRIDGE_PROVIDERS).toContain("host");
+    const hostEvents = ["host:back", "host:visibilityChanged", "host:accountChanged"] as const;
+    for (const event of hostEvents) {
+      expect(BRIDGE_EVENTS).toContain(event);
+      expect(parseReply(JSON.stringify({ qntx: 1, event, data: null }))).toBeDefined();
+      expect(parseReply(JSON.stringify({ qntx: 1, doc: DOC, event, data: null }))).toBeDefined();
+    }
+    const req = JSON.stringify({
+      qntx: 1,
+      doc: DOC,
+      id: 1,
+      provider: "host",
+      method: "ready",
+      params: { sdkVersion: "1.0.0" },
+    });
+    expect(parseRequest(req)).toStrictEqual({
+      qntx: 1,
+      doc: DOC,
+      id: 1,
+      provider: "host",
+      method: "ready",
+      params: { sdkVersion: "1.0.0" },
+    });
+  });
 });
 
 describe("the module is zero-dependency", () => {

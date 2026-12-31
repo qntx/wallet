@@ -414,9 +414,22 @@ messages is ever trusted.
   the app's pending requests and retires the document (the grant survives, as
   for a browser reload), and a late reply of a retired document is never posted (`miniAppDeliveryScript`/`navigated` in
   `packages/wallet-engine/src/connect/bridge.ts`).
+- **Cannot** act from a subframe: `message` accepts a `MiniAppSender` carrying
+  `origin` and `isMainFrame`, and drops any message where `isMainFrame` is not
+  `true` before parsing, rate limiting or document handling
+  (`MiniAppSender`/`createMiniAppBridge` in
+  `packages/wallet-engine/src/connect/bridge.ts`).
+- **Cannot** call NIP-04, request forbidden Nostr kinds or bypass confirmation
+  on high-impact kinds: mini-apps are refused `nip04.encrypt` and
+  `nip04.decrypt`, any event kind listed in `FORBIDDEN_NOSTR_KINDS` is rejected
+  before approval or signing, Blossom `24242` requests must pass
+  `isValidBlossomUpload` (`t=upload`, numeric `expiration`, lowercase 64-hex
+  `x`), and high-impact mini-app kinds always require explicit confirmation
+  (`FORBIDDEN_NOSTR_KINDS`/`isValidBlossomUpload`/`forcesConfirmation`/`Nip07Handler`
+  in `packages/wallet-engine/src/connect/nip07.ts`).
 - **Cannot** replay or flood the pipeline: request ids strictly increase per
   document, retired documents are dropped, and the 121st request in a minute
-  is answered `4900` disconnected.
+  is answered `-32005` rate limit exceeded.
 - **Can** do everything a malicious dApp can within its own grant — the dApp
   attacker model above applies unchanged once the user approves its
   connection.

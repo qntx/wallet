@@ -13,7 +13,13 @@ import type { WalletSigner } from "@qntx/wallet/nostr";
 import type { RequestController } from "../requests/controller.ts";
 import type { MiniAppOrigin } from "../requests/types.ts";
 import type { ConnectionController, ConnectionOrigin } from "./controller.ts";
-import { invalidParams, unauthorized } from "./errors.ts";
+import { invalidParams, unauthorized, unsupportedMethod } from "./errors.ts";
+
+/** Nostr event kinds that miniapps are never permitted to request to sign. */
+export const FORBIDDEN_NOSTR_KINDS: ReadonlyArray<number> = [
+  4, 62, 443, 444, 445, 4454, 4455, 7374, 7375, 7376, 10044, 13194, 17375, 22242, 23194, 23195,
+  23196, 23197, 24133, 27235, 27236, 30443,
+];
 
 /** A NIP-07 method call from the page. */
 export type Nip07Request = {
@@ -31,20 +37,58 @@ export type Nip07HandlerOptions = {
   readonly signerFor: (ref: NostrKeyRef) => WalletSigner;
 };
 
+const blossomTag = (
+  tags: ReadonlyArray<ReadonlyArray<string>>,
+  name: string,
+  re: RegExp,
+): number => {
+  let count = 0;
+  for (const tag of tags) {
+    if (tag[0] !== name) {
+      continue;
+    }
+    if (tag.length !== 2 || !re.test(tag[1] ?? "")) {
+      return -1;
+    }
+    count += 1;
+  }
+  return count;
+};
+
+const isValidBlossomUpload = (tags: ReadonlyArray<ReadonlyArray<string>>): boolean =>
+  blossomTag(tags, "t", /^upload$/) === 1 &&
+  blossomTag(tags, "expiration", /^\d+$/) === 1 &&
+  blossomTag(tags, "x", /^[0-9a-f]{64}$/) > 0;
+
+const MINIAPP_ALWAYS_ASK: ReadonlySet<number> = new Set([
+  13, 14, 15, 1059, 1984, 21059, 24242, 28934, 28935, 28936, 30015, 30030, 30063, 30509, 31989,
+  31990, 32267, 35128, 35129, 35130, 35131, 39000, 39001, 39002, 39003, 39089,
+]);
+
 /**
- * `signEvent` of these kinds always asks for explicit confirmation, whatever the policy allows:
- * metadata/contact-list/deletion plus every replaceable, ephemeral and addressable event —
- * ephemeral events are by convention authentication and remote-control messages, not content.
+ * `signEvent` of these kinds always asks for explicit confirmation, whatever the policy allows.
+ * Mini-apps use the surgical `@qntx/miniapp` set; browser dApps keep the replaceable, ephemeral and
+ * addressable blanket range (10000–39999).
  */
-const forcesConfirmation = (kind: number): boolean =>
-  kind === 0 || kind === 3 || kind === 5 || (kind >= 10_000 && kind < 40_000);
+const forcesConfirmation = (caller: ConnectionOrigin, kind: number): boolean =>
+  kind === 0 ||
+  kind === 3 ||
+  kind === 5 ||
+  (caller.kind === "miniapp"
+    ? MINIAPP_ALWAYS_ASK.has(kind) ||
+      (kind >= 10_000 && kind <= 19_999) ||
+      (kind >= 30_000 && kind <= 30_009)
+    : kind >= 10_000 && kind < 40_000);
 
 const MAX_TAGS = 64;
 const MAX_TAG_ITEMS = 32;
 const MAX_TAG_ITEM_LENGTH = 1024;
 const MAX_CONTENT_LENGTH = 128 * 1024;
+const INVALID_EVENT = "invalid event";
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
+const isInt = (v: unknown): v is number => Number.isSafeInteger(v);
+const isStr = (v: unknown): v is string => typeof v === "string";
 
 /**
  * Strict event validation: `kind` is an integer 0–65535, `created_at` a safe integer, `tags` a
@@ -58,38 +102,33 @@ function checkEvent(value: unknown): {
   readonly pubkey?: string;
 } {
   if (!isObject(value)) {
-    throw invalidParams("event is not an object");
+    throw invalidParams(INVALID_EVENT);
   }
   const { kind, content, pubkey, tags, created_at: createdAt } = value;
-  if (typeof kind !== "number" || !Number.isSafeInteger(kind) || kind < 0 || kind > 65_535) {
-    throw invalidParams("event.kind must be an integer 0–65535");
+  if (
+    !isInt(kind) ||
+    kind < 0 ||
+    kind > 65_535 ||
+    !isStr(content) ||
+    content.length > MAX_CONTENT_LENGTH ||
+    (pubkey !== undefined && !isStr(pubkey)) ||
+    !isInt(createdAt) ||
+    !Array.isArray(tags) ||
+    tags.length > MAX_TAGS
+  ) {
+    throw invalidParams(INVALID_EVENT);
   }
-  if (typeof content !== "string" || content.length > MAX_CONTENT_LENGTH) {
-    throw invalidParams("event.content must be a string");
-  }
-  if (pubkey !== undefined && typeof pubkey !== "string") {
-    throw invalidParams("event.pubkey must be a string");
-  }
-  if (typeof createdAt !== "number" || !Number.isSafeInteger(createdAt)) {
-    throw invalidParams("event.created_at must be a safe integer");
-  }
-  if (!Array.isArray(tags) || tags.length > MAX_TAGS) {
-    throw invalidParams("event.tags must be a bounded array of string arrays");
-  }
-  const checkedTags: string[][] = [];
-  for (const tag of tags) {
+  const checkedTags = Array.from(tags, (tag: unknown): string[] => {
     if (!Array.isArray(tag) || tag.length > MAX_TAG_ITEMS) {
-      throw invalidParams("event.tags items must be bounded string arrays");
+      throw invalidParams(INVALID_EVENT);
     }
-    const checkedTag: string[] = [];
-    for (const item of tag) {
-      if (typeof item !== "string" || item.length > MAX_TAG_ITEM_LENGTH) {
-        throw invalidParams("event.tags items must contain bounded strings");
+    return Array.from(tag, (item: unknown): string => {
+      if (!isStr(item) || item.length > MAX_TAG_ITEM_LENGTH) {
+        throw invalidParams(INVALID_EVENT);
       }
-      checkedTag.push(item);
-    }
-    checkedTags.push(checkedTag);
-  }
+      return item;
+    });
+  });
   return {
     kind,
     content,
@@ -97,14 +136,6 @@ function checkEvent(value: unknown): {
     tags: checkedTags,
     ...(pubkey === undefined ? {} : { pubkey }),
   };
-}
-
-/** NIP-04/NIP-44 encrypt/decrypt take `[peerPubkey, text]`. */
-function peerText(params: unknown): { peer: string; text: string } {
-  if (!Array.isArray(params) || typeof params[0] !== "string" || typeof params[1] !== "string") {
-    throw invalidParams("expected [peerPubkey, text]");
-  }
-  return { peer: params[0], text: params[1] };
 }
 
 export class Nip07Handler {
@@ -125,13 +156,22 @@ export class Nip07Handler {
       case "nip04.encrypt":
       case "nip04.decrypt":
       case "nip44.encrypt":
-      case "nip44.decrypt": {
+      case "nip44.decrypt":
+        if (caller.kind === "miniapp" && request.method.startsWith("nip04.")) {
+          throw unsupportedMethod(request.method);
+        }
         connections.authorize(caller.origin, "nostr", request.method);
-        const { peer, text } = peerText(request.params);
-        return this.crypt(caller.origin, request.method, peer, text);
-      }
+        if (
+          !Array.isArray(request.params) ||
+          !isStr(request.params[0]) ||
+          !isStr(request.params[1])
+        ) {
+          throw invalidParams("expected [peer, text]");
+        }
+        return this.crypt(caller.origin, request.method, request.params[0], request.params[1]);
+
       default:
-        throw unauthorized();
+        throw unsupportedMethod(request.method);
     }
   }
 
@@ -160,16 +200,23 @@ export class Nip07Handler {
     }
     const { pubkey } = bound;
     const event = checkEvent(Array.isArray(params) ? params[0] : params);
+    if (
+      caller.kind === "miniapp" &&
+      (FORBIDDEN_NOSTR_KINDS.includes(event.kind) ||
+        (event.kind === 24242 && !isValidBlossomUpload(event.tags)))
+    ) {
+      throw unauthorized();
+    }
     // A page-supplied pubkey must equal the session identity's or be absent.
     if (event.pubkey !== undefined && event.pubkey !== pubkey) {
-      throw invalidParams("event.pubkey does not match the connected identity");
+      throw invalidParams("event.pubkey mismatch");
     }
     const policy = session.nostrPolicy ?? { signing: "ask", decrypt: false };
     const direct =
       policy.signing === "always" ||
       (typeof policy.signing === "object" && policy.signing.kinds.includes(event.kind));
     const signing = { ...event, pubkey };
-    if (direct && !forcesConfirmation(event.kind)) {
+    if (direct && !forcesConfirmation(caller, event.kind)) {
       await connections.touch(origin);
       return signerFor(bound.ref).signEvent(signing);
     }

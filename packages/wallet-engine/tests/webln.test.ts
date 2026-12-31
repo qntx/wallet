@@ -5,9 +5,17 @@ import type { SparkAccountRef } from "@qntx/wallet/protocol";
 
 import { PAYMENT_PENDING_CODE, unauthorized } from "../src/connect/errors.ts";
 import { WeblnHandler } from "../src/connect/webln.ts";
+import { miniAppKey } from "../src/requests/types.ts";
+import type { MiniAppOrigin } from "../src/requests/types.ts";
 import { encodeTestBolt11 } from "./support/bolt11.ts";
 
 const SITE = "https://app.example.com";
+const MINIAPP_ORIGIN: MiniAppOrigin = {
+  kind: "miniapp",
+  origin: miniAppKey(SITE),
+  url: SITE,
+  listed: true,
+};
 const REF: SparkAccountRef = { walletId: "w", groupIndex: 0, network: "mainnet" };
 
 const session = { id: "s1" } as never;
@@ -355,5 +363,39 @@ describe("WeblnHandler pending payment outcomes", () => {
     });
     const result = await handler.handle(SITE, { method: "sendPayment", params: invoice });
     expect(result).toStrictEqual({ preimage: "07".repeat(32) });
+  });
+
+  it("miniapp WebLN wire shapes match @qntx/miniapp", async () => {
+    let prepareResult: unknown = {
+      kind: "lightning",
+      payment: { requestId: "r1", paymentHash: new Uint8Array(32), amountSats: 100 },
+    };
+    const { handler } = rig({
+      balancePolicy: true,
+      balance: 42000,
+      paymentStatus: async () =>
+        Promise.resolve({ outcome: "succeeded", preimage: new Uint8Array(32).fill(7) } as never),
+      now: () => (TIMESTAMP + 10) * 1000,
+      prepareResult,
+    });
+    await expect(handler.handle(MINIAPP_ORIGIN, { method: "enable" })).resolves.toBe(true);
+    await expect(handler.handle(MINIAPP_ORIGIN, { method: "getInfo" })).resolves.toMatchObject({
+      node: { alias: "qntx" },
+    });
+    await expect(
+      handler.handle(MINIAPP_ORIGIN, { method: "sendPayment", params: invoice }),
+    ).resolves.toStrictEqual({ preimage: "07".repeat(32) });
+    await expect(handler.handle(MINIAPP_ORIGIN, { method: "getBalance" })).resolves.toStrictEqual({
+      balance: 42000,
+      currency: "sats",
+    });
+    prepareResult = { kind: "lightning.invoice", paymentRequest: "lnbc1x" };
+    const invoiceRig = rig({ prepareResult });
+    await expect(
+      invoiceRig.handler.handle(MINIAPP_ORIGIN, {
+        method: "makeInvoice",
+        params: { defaultAmount: "100", defaultMemo: "hi" },
+      }),
+    ).resolves.toStrictEqual({ paymentRequest: "lnbc1x" });
   });
 });

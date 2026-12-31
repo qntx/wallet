@@ -103,6 +103,7 @@ const acceptRequests: ReadonlyArray<{ readonly name: string; readonly data: stri
     data: request("bitcoin", "bitcoin:signMessage", { params: { message: { __bytes: "00" } } }),
   },
   { name: "tron", data: request("tron", "tron_signMessageV2", { params: ["hello"] }) },
+  { name: "host", data: request("host", "ready", { params: { sdkVersion: "1.0.0" } }) },
   { name: "params-null", data: request("eip1193", "eth_call", { params: null }) },
   {
     name: "params-bytes",
@@ -184,6 +185,9 @@ const EVENTS = [
   "standard:events",
   "bitcoin:events",
   "tron",
+  "host:back",
+  "host:visibilityChanged",
+  "host:accountChanged",
 ] as const;
 
 const acceptReplies: ReadonlyArray<{ readonly name: string; readonly data: string }> = [
