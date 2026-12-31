@@ -48,9 +48,9 @@ export type PolymarketRelay = {
   /** Decide the persisted record from chain facts; `settled`/`expired` drop it (reported once). */
   readonly reconcile: (group: AppGroup) => Promise<PolymarketRelayStatus>;
   /**
-   * The shared batch path of withdraw/redeem/merge: reconcile first (`busy` while one is pending),
-   * chain nonce, kernel-described `Batch` typed data, record persisted before submit, never
-   * resubmitted.
+   * The shared batch path of withdraw/redeem/merge: atomically reserve the chain nonce with CAS
+   * before preparing the kernel-described `Batch`, release on pre-submit failure/rejection/settle,
+   * keep on lost submit, never resubmit.
    */
   readonly run: (input: {
     readonly checkSession?: (() => void) | undefined;
@@ -59,6 +59,7 @@ export type PolymarketRelay = {
     readonly kind: PolymarketRelayRecord["kind"];
     readonly calls: ReadonlyArray<RelayerCall>;
     readonly metadata: string;
+    readonly onRequest?: ((requestId: string | undefined) => void) | undefined;
   }) => Promise<{
     readonly requestId: string;
     readonly outcome: Promise<{ readonly kind: "ok" } | { readonly kind: "unknown" }>;
@@ -132,10 +133,15 @@ export function createPolymarketRelay(options: {
   readonly logger: EngineLogger;
   readonly now: () => number;
 }): PolymarketRelay {
-  const stored = async (group: AppGroup): Promise<PolymarketRelayRecord | undefined> => {
+  const readRaw = async (
+    group: AppGroup,
+  ): Promise<{
+    readonly raw: Uint8Array | undefined;
+    readonly record: PolymarketRelayRecord | undefined;
+  }> => {
     const raw = await unlocked(async () => options.storage.get(group, NAME));
     if (raw === undefined) {
-      return undefined;
+      return { raw: undefined, record: undefined };
     }
     const parsed = parse(raw);
     if (parsed === undefined) {
@@ -143,21 +149,31 @@ export function createPolymarketRelay(options: {
         `polymarket relay ${group.walletId}/${group.groupIndex} skipped: malformed`,
       );
     }
-    return parsed;
+    return { raw, record: parsed };
+  };
+
+  const release = async (group: AppGroup, expected: Uint8Array): Promise<void> => {
+    try {
+      await unlocked(async () => options.storage.compareExchange(group, NAME, expected, undefined));
+    } catch (error) {
+      if (!(error instanceof PolymarketError && error.category === "unlock-required")) {
+        throw error;
+      }
+    }
   };
 
   const reconcile = async (group: AppGroup): Promise<PolymarketRelayStatus> => {
-    const record = await stored(group);
-    if (record === undefined) {
+    const { raw, record } = await readRaw(group);
+    if (raw === undefined || record === undefined) {
       return { kind: "none" };
     }
     const nonce = await options.chain.walletNonce(record.wallet);
     if (nonce > BigInt(record.nonce)) {
-      await unlocked(async () => options.storage.delete(group, NAME));
+      await release(group, raw);
       return { kind: "settled", record };
     }
     if (Math.floor(options.now() / 1000) > record.deadline) {
-      await unlocked(async () => options.storage.delete(group, NAME));
+      await release(group, raw);
       return { kind: "expired", record };
     }
     return { kind: "pending", record };
@@ -166,43 +182,66 @@ export function createPolymarketRelay(options: {
   return {
     reconcile,
     checkpoint: options.requests.checkpoint,
-    run: async ({ group, located, kind, calls, metadata, checkSession }) => {
-      const status = await reconcile(group);
-      if (status.kind === "pending") {
-        throw new PolymarketError("busy", `a relayer ${status.record.kind} is still pending`);
+    run: async ({ group, located, kind, calls, metadata, checkSession, onRequest }) => {
+      checkSession?.();
+      const { raw, record } = await readRaw(group);
+      if (record !== undefined) {
+        const currentNonce = await options.chain.walletNonce(record.wallet);
+        if (
+          currentNonce <= BigInt(record.nonce) &&
+          Math.floor(options.now() / 1000) <= record.deadline
+        ) {
+          throw new PolymarketError("busy", `a relayer ${record.kind} is still pending`);
+        }
       }
       const nonce = await options.chain.walletNonce(located.wallet);
-      const deadline = Math.floor(options.now() / 1000) + BATCH_DEADLINE_SECONDS;
-      const pending = await prepareOwner(
-        options.requests,
-        group,
-        located,
-        {
-          kind: "batch",
-          nonce,
+      checkSession?.();
+      const nowSec = Math.floor(options.now() / 1000);
+      const deadline = nowSec + BATCH_DEADLINE_SECONDS;
+      const bytes = utf8ToBytes(
+        JSON.stringify({
+          kind,
+          wallet: located.wallet,
+          nonce: nonce.toString(10),
           deadline,
-          calls,
-        },
-        checkSession,
+          createdAt: nowSec,
+        } satisfies PolymarketRelayRecord),
       );
-      const outcome = (async (): Promise<{ kind: "ok" } | { kind: "unknown" }> => {
-        const signature = toHex(await ownerSignature(options.requests, pending.id));
-        /* The record lands before the submit — a crash after it reconciles from chain facts. */
-        await unlocked(async () =>
-          options.storage.put(
-            group,
-            NAME,
-            utf8ToBytes(
-              JSON.stringify({
-                kind,
-                wallet: located.wallet,
-                nonce: nonce.toString(10),
-                deadline,
-                createdAt: Math.floor(options.now() / 1000),
-              } satisfies PolymarketRelayRecord),
-            ),
-          ),
+      const won = await unlocked(async () =>
+        options.storage.compareExchange(group, NAME, raw, bytes),
+      );
+      if (!won) {
+        throw new PolymarketError("busy", "another relayer operation reserved this nonce");
+      }
+      let pending;
+      try {
+        pending = await prepareOwner(
+          options.requests,
+          group,
+          located,
+          {
+            kind: "batch",
+            nonce,
+            deadline,
+            calls,
+          },
+          checkSession,
         );
+      } catch (error) {
+        await release(group, bytes);
+        throw error;
+      }
+      onRequest?.(pending.id);
+      const outcome = (async (): Promise<{ kind: "ok" } | { kind: "unknown" }> => {
+        let signature: `0x${string}`;
+        try {
+          signature = toHex(await ownerSignature(options.requests, pending.id));
+        } catch (error) {
+          onRequest?.(undefined);
+          await release(group, bytes);
+          throw error;
+        }
+        onRequest?.(undefined);
         try {
           await options.relayer.submitBatch({
             signer: located.signer,
@@ -213,11 +252,11 @@ export function createPolymarketRelay(options: {
             deadline,
             metadata,
           });
-          await unlocked(async () => options.storage.delete(group, NAME));
+          await release(group, bytes);
           return { kind: "ok" };
         } catch (error) {
           if (error instanceof PolymarketError && error.category === "rejected") {
-            await unlocked(async () => options.storage.delete(group, NAME));
+            await release(group, bytes);
             throw error;
           }
           /* A lost submit (timeout/network/5xx/poll lapse) is `unknown`: the batch may still

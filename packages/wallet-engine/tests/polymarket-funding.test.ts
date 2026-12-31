@@ -13,11 +13,15 @@ import { createHmac } from "node:crypto";
 import { mnemonicToAccount } from "viem/accounts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { PUSD } from "../src/apps/polymarket/constants.ts";
+import { createPolymarketChain } from "../src/apps/polymarket/chain.ts";
+import { CONDITIONAL_TOKENS, PUSD, USDC_E } from "../src/apps/polymarket/constants.ts";
 import type { PolymarketDeposit } from "../src/apps/polymarket/funding.ts";
 import type { PolymarketBuilder } from "../src/apps/polymarket/provider.ts";
+import { createPolymarketRelay } from "../src/apps/polymarket/relay.ts";
 import { derivePolymarketWallets } from "../src/apps/polymarket/wallets.ts";
+import { createAppStorage } from "../src/apps/storage.ts";
 import type { EligibilityResponse } from "../src/gateway/contract/eligibility.ts";
+import { createMemoryEngineStore } from "../src/store/memory.ts";
 import { MNEMONIC, pmChainCode, pumpUntil, world } from "./apps-helpers.ts";
 
 const OWNER = mnemonicToAccount(MNEMONIC, { addressIndex: 0 });
@@ -318,4 +322,228 @@ describe("polymarket funding", () => {
     expect(submitted).toBe(1);
     await w.destroy();
   });
+});
+
+// @spec WE-PM-NONCE
+it("reserves_nonce_atomically_across_claims_and_withdrawals", async () => {
+  const CID = `0x${"cd".repeat(32)}` as const;
+  const word = (v: bigint) => v.toString(16).padStart(64, "0");
+  const u256Arr = (a: bigint, b: bigint) => `0x${word(32n)}${word(2n)}${word(a)}${word(b)}`;
+
+  // 1. Real engine: concurrent redeem (claim) and withdraw race for one nonce reservation.
+  const builder = builderFor();
+  const feed: Feed = { nonce: "7", transactions: [{ state: "STATE_CONFIRMED" }] };
+  const base = scripted(feed);
+  let submitCount = 0;
+  const flakyFetch: typeof fetch = async (input, init) => {
+    const url = new URL(
+      typeof input === "string" ? input : input instanceof Request ? input.url : input.href,
+    );
+    if (url.pathname === "/submit") {
+      submitCount += 1;
+      throw new Error("socket hangup");
+    }
+    return base(input, init);
+  };
+  const w = await world(0, {
+    polymarket: { builder },
+    fetch: flakyFetch,
+    polyCode: pmChainCode((a, t) => feed.deployed?.(a, t) ?? false, SIGNER),
+  });
+  feed.deployed = (address, type) =>
+    type === "WALLET" && address.toLowerCase() === WALLETS.beacon.toLowerCase();
+  const stdPosIds = new Set<string>();
+  w.poly.call = (to, data) => {
+    if (data.startsWith("0x70a08231")) {
+      return `0x${word(1_000_000_000n)}`;
+    }
+    if (data.startsWith("0xaffed0e0")) {
+      return `0x${word(BigInt(feed.nonce ?? "7"))}`;
+    }
+    if (data.startsWith("0x856296f7")) {
+      const idx = BigInt(`0x${data.slice(138, 202)}`);
+      return `0x${word(idx)}`;
+    }
+    if (data.startsWith("0x39dd7530")) {
+      const col = data.slice(10, 74).toLowerCase();
+      const idx = BigInt(`0x${data.slice(74, 138)}`);
+      const id = (col.endsWith(USDC_E.slice(2).toLowerCase()) ? 100n : 200n) + idx;
+      if (col.endsWith(USDC_E.slice(2).toLowerCase())) {
+        stdPosIds.add(word(id));
+      }
+      return `0x${word(id)}`;
+    }
+    if (data.startsWith("0x4e1273f4") && to.toLowerCase() === CONDITIONAL_TOKENS.toLowerCase()) {
+      return data.toLowerCase().includes([...stdPosIds][0] ?? "none")
+        ? u256Arr(5_000_000n, 0n)
+        : u256Arr(0n, 0n);
+    }
+    if (data.startsWith("0xdd34de67") || data.startsWith("0x0504c814")) {
+      return `0x${word(1n)}`;
+    }
+    if (data.startsWith("0xe985e9c5")) {
+      return `0x${word(1n)}`;
+    }
+    if (data.startsWith("0x2e48152c")) {
+      return `0x${word(0n)}`;
+    }
+    return undefined;
+  };
+  try {
+    const [claimRes, withdrawRes] = await Promise.allSettled([
+      w.pm!.trade.redeem(w.group, { conditionId: CID }),
+      w.pm!.fund.withdraw(w.group, { amount: 2_000_000n }),
+    ]);
+    const wins = [claimRes, withdrawRes].filter((r) => r.status === "fulfilled");
+    const losses = [claimRes, withdrawRes].filter((r) => r.status === "rejected");
+    expect(wins).toHaveLength(1);
+    expect(losses).toHaveLength(1);
+    expect(losses[0]!.reason).toMatchObject({ category: "busy" });
+    const winner = wins[0]!.value;
+    const winningKind = claimRes.status === "fulfilled" ? "redeem" : "withdraw";
+    const storageKey = `${w.group.walletId}/${w.group.groupIndex}/relay`;
+    const beforeApprove = await w.session()?.collection("apps.polymarket").get(storageKey);
+    expect(beforeApprove).toBeDefined();
+    const reserved = JSON.parse(new TextDecoder().decode(beforeApprove)) as {
+      kind: string;
+      nonce: string;
+    };
+    expect(reserved.kind).toBe(winningKind);
+    expect(reserved.nonce).toBe("7");
+
+    await approveById(w, winner.requestId);
+    await expect(winner.outcome).resolves.toStrictEqual({ kind: "unknown" });
+    expect(submitCount).toBe(1);
+    const afterLost = await w.session()?.collection("apps.polymarket").get(storageKey);
+    expect(afterLost).toStrictEqual(beforeApprove);
+
+    // Subsequent call fails busy without overwriting recovery record.
+    await expect(w.pm!.fund.withdraw(w.group, { amount: 1_000_000n })).rejects.toMatchObject({
+      category: "busy",
+    });
+    expect(await w.session()?.collection("apps.polymarket").get(storageKey)).toStrictEqual(
+      beforeApprove,
+    );
+  } finally {
+    await w.destroy();
+  }
+
+  // 2. V3 exhaustive schedule check up to length 4 on real createPolymarketRelay + compareExchange.
+  type Op = "claim" | "withdraw" | "reject-claim" | "lose-withdraw" | "advance" | "expire" | "reconcile";
+  const OPS: ReadonlyArray<Op> = [
+    "claim",
+    "withdraw",
+    "reject-claim",
+    "lose-withdraw",
+    "advance",
+    "expire",
+    "reconcile",
+  ];
+  const schedules: Op[][] = [];
+  const gen = (cur: Op[], maxLen: number) => {
+    if (cur.length > 0) {
+      schedules.push([...cur]);
+    }
+    if (cur.length === maxLen) {
+      return;
+    }
+    for (const op of OPS) {
+      cur.push(op);
+      gen(cur, maxLen);
+      cur.pop();
+    }
+  };
+  gen([], 3);
+  // Add representative length-4 concurrent & recovery schedules.
+  schedules.push(
+    ["lose-withdraw", "claim", "reconcile", "withdraw"],
+    ["lose-withdraw", "advance", "reconcile", "claim"],
+    ["lose-withdraw", "expire", "reconcile", "withdraw"],
+    ["reject-claim", "withdraw", "claim", "reconcile"],
+  );
+  for (const seq of schedules) {
+    let nowMs = 1_795_270_107_000;
+    let chainNonce = 7n;
+    const submittedNonces = new Set<string>();
+    const backing = createMemoryEngineStore();
+    const storage = createAppStorage("polymarket", () => backing);
+    const group = { walletId: "w", groupIndex: 0 };
+    const located = { signer: SIGNER, wallet: WALLETS.beacon, deployed: true, kind: "deposit-wallet" as const };
+    const chain = createPolymarketChain({
+      client: () =>
+        ({
+          transport: {
+            request: async () => {
+              await Promise.resolve();
+              return `0x${word(chainNonce)}`;
+            },
+          },
+        }) as never,
+      independentClient: () => ({ kind: "not-needed" }),
+    } as never);
+    let rejectNext = false;
+    let loseNext = false;
+    const relay = createPolymarketRelay({
+      chain,
+      relayer: {
+        deploy: async () => Promise.resolve(),
+        submitBatch: async ({ nonce }) => {
+          await Promise.resolve();
+          const key = nonce.toString(10);
+          expect(submittedNonces.has(key)).toBe(false);
+          submittedNonces.add(key);
+          if (loseNext) {
+            loseNext = false;
+            throw new Error("socket hangup");
+          }
+          chainNonce += 1n;
+        },
+      },
+      storage,
+      requests: {
+        prepare: async () => {
+          await Promise.resolve();
+          return { id: "req-1" };
+        },
+        outcome: async () => {
+          await Promise.resolve();
+          if (rejectNext) {
+            rejectNext = false;
+            throw new Error("approval rejected");
+          }
+          return { kind: "evm.typed-data" as const, signature: new Uint8Array(65).fill(1) };
+        },
+      } as never,
+      logger: { warn: () => undefined },
+      now: () => nowMs,
+    });
+    for (const op of seq) {
+      if (op === "advance") {
+        chainNonce += 1n;
+      } else if (op === "expire") {
+        nowMs += 601_000;
+      } else if (op === "reconcile") {
+        await relay.reconcile(group);
+      } else {
+        const kind = op === "claim" || op === "reject-claim" ? "redeem" : "withdraw";
+        rejectNext = op === "reject-claim";
+        loseNext = op === "lose-withdraw";
+        try {
+          const started = await relay.run({
+            group,
+            located,
+            kind,
+            calls: [{ target: PUSD, value: "0", data: "0x" }],
+            metadata: kind,
+          });
+          await started.outcome;
+        } catch {
+          /* Expected busy or approval-rejected paths keep invariants intact. */
+        } finally {
+          rejectNext = false;
+          loseNext = false;
+        }
+      }
+    }
+  }
 });

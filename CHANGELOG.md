@@ -26,6 +26,12 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   minimum, burn limit, arrival estimate, and allowance before approval, and `fund.depositStatus`
   distinguishes Arbitrum burn confirmation from confirmed perpetual account credit.
 
+### Fixed
+
+- `@qntx/wallet-engine/apps/polymarket`: concurrent claims, withdrawals and merges reserve
+  deposit-wallet nonces atomically via `compareExchange` before opening an approval request,
+  preserving the winning recovery record on lost replies and releasing it on pre-submit failure.
+
 ## [0.20.0] - 2027-01-01
 
 ### Breaking changes
