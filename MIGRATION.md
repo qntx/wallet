@@ -179,6 +179,7 @@ export async function restoreAfterReset(
 import type { AccountRef, EngineOptions, WalletEngine } from "@qntx/wallet-engine";
 import type { ProviderInfo } from "@qntx/wallet-engine/connect";
 import { injectedScript } from "@qntx/wallet-engine/connect";
+import { BRIDGE_PROVIDERS } from "@qntx/wallet-engine/connect/protocol";
 
 /** The engine draws its own per-session, per-scope client ids; there is no install id. */
 export const gatewayBefore: EngineOptions["gateway"] = {
@@ -192,8 +193,8 @@ export const gateway: EngineOptions["gateway"] = { url: "https://gateway.example
 export function providerScript(icon: string): string {
   const info: ProviderInfo = { name: "Example", icon, rdns: "com.example" };
   // @ts-expect-error -- ProviderInfo.uuid is removed
-  injectedScript({ ...info, uuid: "6f1c3c8e-2b6f-4b8e-9a43-2f1d8a7c5e10" });
-  return injectedScript(info);
+  injectedScript({ ...info, uuid: "6f1c3c8e-2b6f-4b8e-9a43-2f1d8a7c5e10" }, BRIDGE_PROVIDERS);
+  return injectedScript(info, BRIDGE_PROVIDERS);
 }
 
 /** Sends go through the request pipeline; `transactions.prepare*` is gone from the engine. */
@@ -1366,15 +1367,18 @@ text form is 64 hex characters without `0x`.
 
 ### In-app browser
 
-`BrowserBridgeOptions` requires a `tron` handler: pass `engine.tronWallet` next to `solana` and
-`bitcoin`. The injected script also installs `window.tron`, `window.tronLink` and `window.tronWeb`
-and announces TIP-6963 with the same `ProviderInfo`.
+Pass the same explicit provider list to `injectedScript` and `createBrowserBridge`. To keep all
+six, use `BRIDGE_PROVIDERS` from `@qntx/wallet-engine/connect/protocol`. Selecting `tron` requires
+`engine.tronWallet` and installs `window.tron`, `window.tronLink` and `window.tronWeb` with a
+TIP-6963 announcement using the same `ProviderInfo`.
 
 ```text
 // before
 createBrowserBridge({ eip1193, nip07, webln, solana, bitcoin, connections, inject, now });
 // after
+injectedScript(info, BRIDGE_PROVIDERS);
 createBrowserBridge({
+  providers: BRIDGE_PROVIDERS,
   eip1193,
   nip07,
   webln,
@@ -3936,7 +3940,7 @@ export function platformFeeRows(
 /**
  * Opting the host's engine into the Jupiter platform fee: the fee is paid into `owner`'s associated
  * token account of the sell or buy mint (whichever exists on chain), at `bps` of the sell amount or
- * of the route output. When neither exists the swap is quoted without a fee.
+ * of the route output. When neither exists the swap is quoted without a platform fee.
  */
 export const jupiterFee: EngineOptions["jupiterFee"] = {
   bps: 50,
@@ -3944,13 +3948,17 @@ export const jupiterFee: EngineOptions["jupiterFee"] = {
 };
 
 /**
- * `JupiterSwapQuote.fees` is required — a fee-less quote spells it out. Hosts persisting quotes
- * across upgrades drop stored shapes instead of patching them: a quote is display data fetched
- * again at use time.
+ * `fees.platform` can be undefined. Discard stored quotes across upgrades and fetch again:
+ * `networkFees` is required even when there is no platform fee.
  */
 export function feeOf(quote: JupiterSwapQuote): { amount: bigint; token: string } | undefined {
   const { platform } = quote.fees;
   return platform === undefined ? undefined : { amount: platform.amount, token: platform.token };
+}
+
+/** Estimated validator fee only, not rent or the platform fee. Preparation reprices. */
+export function networkFeeLamports(quote: JupiterSwapQuote): bigint {
+  return quote.networkFees[0].units;
 }
 ```
 
@@ -5156,4 +5164,4 @@ for the relay fee). Discard cached quotes without them and add the fields to fix
 parsing a preparation error. For separate execution, confirm one `evm-approve` at a time and
 re-quote; never reuse the quote from before confirmation. Configure an independent host RPC for
 gateway-served networks. Unverified approval reads and failed gas/fee estimates no longer produce
-a usable quote. Jupiter quotes are unchanged.
+a usable quote.

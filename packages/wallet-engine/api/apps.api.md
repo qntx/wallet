@@ -966,6 +966,7 @@ type JupiterInstruction = {
 type JupiterSwapQuote = {
     readonly provider: "jupiter";
     readonly network: string;
+    readonly networkFees: readonly [QuoteNetworkFee];
     readonly taker: string;
     readonly sell: string;
     readonly buy: string;

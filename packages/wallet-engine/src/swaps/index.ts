@@ -149,6 +149,12 @@ export type JupiterInstruction = {
 export type JupiterSwapQuote = {
   readonly provider: "jupiter";
   readonly network: string;
+  /**
+   * One normal-tier validator fee estimate in lamports on this network, including the payer's
+   * signature and priority fee. Excludes rent, swap amounts and platform fees. Preparation rebuilds
+   * and prices the transaction again; this estimate never authorizes spending.
+   */
+  readonly networkFees: readonly [QuoteNetworkFee];
   readonly taker: string;
   readonly sell: string;
   readonly buy: string;

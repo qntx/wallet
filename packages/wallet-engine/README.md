@@ -18,8 +18,6 @@ npm install @qntx/wallet-engine @qntx/wallet @qntx/wallet-worker @qntx/wallet-ch
 import { verifyEvent } from "@qntx/nostr";
 import type { Wallet } from "@qntx/wallet";
 import { createWalletEngine } from "@qntx/wallet-engine";
-// in-app-browser provider injection and the WebView bridge:
-import { injectedScript, createBrowserBridge } from "@qntx/wallet-engine/connect";
 import { openIndexedDbEngineStore, openIndexedDbPublicStore } from "@qntx/wallet-engine/idb";
 import { createSparkModule } from "@qntx/wallet-engine/spark";
 
@@ -553,8 +551,9 @@ a fresh head before signing, never signing stale bytes; a rebuild whose fee boun
 instead. DApp-built transactions get no rebuild: under 20 seconds they are refused and the dApp
 must build again.
 
-The in-app browser gets the TronLink surface — `window.tron`, `window.tronLink` and
-`window.tronWeb`, installed immutable in the top frame only and announced over TIP-6963.
+Select `tron` in the [in-app browser](#in-app-browser) and pass `tron: engine.tronWallet` to
+expose `window.tron`, `window.tronLink` and `window.tronWeb`, installed immutable in the top
+frame only and announced over TIP-6963.
 `tronWeb` covers what real dApps call: `defaultAddress`, `ready`, `trx.sign`,
 `trx.signMessageV2`, `_signTypedData`/`signTypedData`, `trx.sendRawTransaction`,
 `getBlockByNumber(0)` (the network genesis), `addressChanged` and the node setters as no-ops;
@@ -1482,6 +1481,30 @@ the same smoke passes with those globals installed.
 
 ### In-app browser
 
+Pass the same list to the page installer and the host bridge. The bridge independently rejects
+omitted providers, even if a page sends messages directly. To add Nostr or WebLN, select `nostr`
+or `webln` and pass `nip07: engine.nip07` or `webln: engine.webln`, respectively.
+
+```ts
+import type { WalletEngine } from "@qntx/wallet-engine";
+import { createBrowserBridge, injectedScript } from "@qntx/wallet-engine/connect";
+import type { ProviderInfo } from "@qntx/wallet-engine/connect";
+
+declare const engine: WalletEngine, info: ProviderInfo;
+declare const inject: (script: string) => void;
+const providers = ["eip1193", "solana", "bitcoin"] as const;
+const script = injectedScript(info, providers);
+const bridge = createBrowserBridge({
+  providers,
+  eip1193: engine.eip1193,
+  solana: engine.solanaWallet,
+  bitcoin: engine.bitcoinWallet,
+  connections: engine.connections,
+  inject,
+  now: Date.now,
+});
+```
+
 `createBrowserBridge` attributes every page message to the origin of the URL the host passes as
 `topUrl`, and drops it unless that origin is the current top-level page. The host must therefore
 pass the URL of the frame that sent the message, never the top-level URL, or a cross-origin frame
@@ -1511,9 +1534,9 @@ Never call `injectedScript` for a mini-app — the bridge delivers messages itse
 
 ```ts
 import { createMiniAppBridge } from "@qntx/wallet-engine/connect";
-import type { BrowserBridgeOptions, MiniAppBridge } from "@qntx/wallet-engine/connect";
+import type { MiniAppBridge, MiniAppBridgeOptions } from "@qntx/wallet-engine/connect";
 
-declare const handlers: Omit<BrowserBridgeOptions, "inject" | "now">;
+declare const handlers: Omit<MiniAppBridgeOptions, "app" | "post" | "now">;
 declare const iframe: HTMLIFrameElement;
 
 const bridge: MiniAppBridge = createMiniAppBridge({
@@ -1537,9 +1560,9 @@ delivery is an injected `postMessage` call:
 
 ```ts
 import { createMiniAppBridge, miniAppDeliveryScript } from "@qntx/wallet-engine/connect";
-import type { BrowserBridgeOptions, MiniAppBridge } from "@qntx/wallet-engine/connect";
+import type { MiniAppBridge, MiniAppBridgeOptions } from "@qntx/wallet-engine/connect";
 
-declare const handlers: Omit<BrowserBridgeOptions, "inject" | "now">;
+declare const handlers: Omit<MiniAppBridgeOptions, "app" | "post" | "now">;
 declare const webview: { injectJavaScript(script: string): void } | undefined;
 
 const bridge: MiniAppBridge = createMiniAppBridge({

@@ -14,10 +14,15 @@ import {
   JUPITER_PROGRAM,
   WSOL_MINT,
   associatedTokenAddress,
+  isSolanaAddress,
 } from "@qntx/wallet-chains/solana";
 
+import { MAX_MESSAGE_BYTES } from "../chains/solana.ts";
 import type { SimulationOutcome } from "../requests/simulation.ts";
 import type { JupiterInstruction, JupiterSwapQuote } from "./index.ts";
+
+/** Bound gateway terms before the engine prices the compiled transaction. */
+export type JupiterBuild = Omit<JupiterSwapQuote, "networkFees">;
 
 /** Programs a Jupiter `/build` set may touch — anything else is untrusted input. */
 const ALLOWED_PROGRAMS = new Set([
@@ -54,7 +59,7 @@ export const jupiterIx = (ix: JupiterInstruction): Instruction => ({
  * worth `otherAmountThreshold` paid to the account.
  */
 export const assertJupiterIntent = (
-  quote: JupiterSwapQuote,
+  quote: JupiterBuild,
   intent: DisplayIntent,
   account: string,
   jupiterFee: JupiterFeeConfig | undefined,
@@ -99,7 +104,7 @@ export type JupiterFeeConfig = { readonly bps: number; readonly owner: string };
  * the quote are untrusted input.
  */
 export const assertJupiterFee = (
-  quote: JupiterSwapQuote,
+  quote: JupiterBuild,
   decoded: ReadonlyArray<{ readonly bps: number; readonly account: string }>,
   config: JupiterFeeConfig | undefined,
 ): void => {
@@ -190,27 +195,50 @@ export const assertJupiterSimulation = (
 };
 
 /** Raw table account data → the declared address list; wrong owner/layout is a decode error. */
-export const readLookupTable = (owner: string, data: Uint8Array): ReadonlyArray<string> => {
+export const readLookupTable = (owner: string, encoded: string): ReadonlyArray<string> => {
   if (owner !== ADDRESS_LOOKUP_TABLE_PROGRAM_ADDRESS) {
     throw new ChainError(
       "invalid-request",
       "a swap lookup table is not owned by the address lookup program",
     );
   }
+  // A table has a 56-byte metadata prefix and at most 256 public keys (u8 indexes).
+  const maxBytes = 56 + 256 * 32;
+  if (encoded.length > Math.ceil(maxBytes / 3) * 4) {
+    throw new ChainError("invalid-request", "oversized swap lookup table");
+  }
   try {
-    return [...getAddressLookupTableDecoder().decode(data).addresses];
-  } catch (error) {
-    throw new ChainError(
-      "invalid-request",
-      `a swap lookup table failed to decode${error instanceof Error ? `: ${error.message}` : ""}`,
-    );
+    const data = base64.decode(encoded);
+    const table = getAddressLookupTableDecoder().decode(data);
+    if (table.discriminator !== 1 || data.length !== 56 + 32 * table.addresses.length) {
+      throw new Error("invalid table layout");
+    }
+    return table.addresses;
+  } catch {
+    throw new ChainError("invalid-request", "a swap lookup table failed to decode");
   }
 };
 
 /** The checks on a quote's instruction set that need no chain reads. */
-export const assertJupiterPrograms = (quote: JupiterSwapQuote): void => {
+export const jupiterInstructions = (quote: JupiterBuild): ReadonlyArray<Instruction> => {
+  // Bound reads before fan-out: even an empty lookup costs 34 bytes of a 1232-byte packet.
+  if (
+    quote.lookupTables.length > Math.floor(MAX_MESSAGE_BYTES / 34) ||
+    new Set(quote.lookupTables).size !== quote.lookupTables.length ||
+    !quote.lookupTables.every(isSolanaAddress)
+  ) {
+    throw new ChainError("invalid-request", "invalid swap lookup addresses");
+  }
   const all = [...quote.setup, quote.swap, ...(quote.cleanup === undefined ? [] : [quote.cleanup])];
+  let bytes = 0;
   for (const ix of all) {
+    bytes += 3 + ix.accounts.length + ix.data.length;
+    if (bytes > MAX_MESSAGE_BYTES || !ix.accounts.every((a) => isSolanaAddress(a.address))) {
+      throw new ChainError("invalid-request", "invalid swap instruction accounts or size");
+    }
+    if (ix.accounts.some((a) => a.signer && a.address !== quote.taker)) {
+      throw new ChainError("invalid-request", "the swap requires another signer");
+    }
     if (!ALLOWED_PROGRAMS.has(ix.programId)) {
       throw new ChainError(
         "invalid-request",
@@ -221,6 +249,7 @@ export const assertJupiterPrograms = (quote: JupiterSwapQuote): void => {
   if (quote.swap.programId !== JUPITER_PROGRAM) {
     throw new ChainError("invalid-request", "the swap instruction is not Jupiter's");
   }
+  return all.map(jupiterIx);
 };
 
 export const decodeIxData = (data: string): Uint8Array => {
