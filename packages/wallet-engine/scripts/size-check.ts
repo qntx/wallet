@@ -82,10 +82,10 @@ const ENTRIES: ReadonlyArray<Entry> = [
   {
     name: "index",
     source: "src/index.ts",
-    /* Measured with SLIP-39 wallets, the Ethereum mainnet private-broadcast channel, transaction
-       risk scan, maximum-send, custom EVM/Bitcoin fees, mini-app origins, payment-request URIs,
-       Jupiter/0x platform fees, Across delivery tracking, non-prod Jupiter gating and the
-       100-seed Solana stake scan. 204 KiB by owner decision of 2027-01-01. */
+    /* Measured 205 495 B with SLIP-39 wallets, the Ethereum mainnet private-broadcast channel,
+       transaction risk scan, maximum-send, custom EVM/Bitcoin fees, mini-app origins,
+       payment-request URIs, Jupiter/0x platform fees, Across delivery tracking, non-prod Jupiter
+       gating and the 100-seed Solana stake scan. 204 KiB by owner decision of 2027-01-01. */
     budget: 204 * 1024,
     external: true,
     forbidden: [

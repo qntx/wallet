@@ -42,6 +42,10 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ### Fixed
 
+- `@qntx/wallet-engine`: `staking.positions` scans all 100 creatable Solana `stake:0..99` seeds
+  in at most 10 batched `getMultipleAccounts` calls; `staking.validators` validates `bigint`
+  activated stakes (including mainnet stakes above `2^53`) and integer `0..100` commissions,
+  rejecting malformed vote entries and truncated RPC batches with `ChainError("invalid-request")`.
 - `@qntx/wallet-engine/apps/hyperliquid`: agent approval and renewal now bind `validUntil` to
   the exact 180-day term permitted by the kernel, record the submitted agent address before
   posting, and strictly match listed agent rows by address, name and expiry. (#646)
