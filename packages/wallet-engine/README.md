@@ -316,9 +316,14 @@ the package root.
   are resolved again at approval and a changed answer fails before signing.
 - `engine.delegation` — an account's EIP-7702 delegation state on a network.
 - `engine.bridges` — gateway Across bridge `quote`/`status`, display-only; `quote` requires
-  `maxFeeBps`, the relay-fee ceiling in basis points of the input amount.
+  `maxFeeBps` (relay-fee ceiling in bps of input) and exposes `expectedFillTimeSec`, persisted on
+  submitted transactions (`TrackedTransaction.bridge`) so `status` reports `delayed` on pending
+  deposits even after a restart. Testnet origins query `testnet.across.to` and mixed
+  test/production pairs are refused.
 - `engine.keys` — imported single private keys held in the vault; passthrough to `wallet.keys`.
 - `engine.swaps` — gateway swap quotes (0x on EVM, Jupiter on Solana), display-only.
+  Jupiter quotes include exact lamport `networkFees` before review and without signing; Solana
+  Devnet requires `EngineOptions.allowNonProdJupiter: true` (default `false`).
   For 0x and Across, check `quote.approval` and `quote.networkFees` before opening a review.
   `networkFees` holds one normal-tier source-network fee entry per leg (including L1 rollup fees
   when applicable); Across quotes also carry `fees.relay`. `Native` and `Sufficient`
@@ -330,7 +335,10 @@ the package root.
 - `engine.lido` — Lido liquid staking on Ethereum mainnet: stETH position and withdrawal
   requests. `position` carries `apr` when Lido's seven-day SMA is available through the gateway
   and fresh (never older than 72 h); unavailable or stale input leaves it absent, never zero.
-- `engine.staking` — Solana stake positions and the current validator set. Validators carry
+- `engine.staking` — Solana stake positions and the current validator set. `positions` scans all
+  100 creatable `stake:0..99` seeds in at most 10 batched `getMultipleAccounts` calls; `validators`
+  decodes `bigint` activated stakes and integer `0..100` commissions, rejecting malformed vote
+  accounts or truncated batches with `ChainError("invalid-request")`. Validators carry
   `commissionBps` and optional `apy`: the chain-derived inflation yield net of commission,
   excluding validator performance, MEV/Jito tips and block fees. Vote credits are not used
   because post-Alpenglow `epochCredits` records reward lamports with changed/split semantics and
@@ -1557,14 +1565,17 @@ const bridge: MiniAppBridge = createMiniAppBridge({
 window.addEventListener("message", (event) => {
   // Route by the frame that sent the message, pass the observed origin, and pass only strings.
   if (event.source === iframe.contentWindow && typeof event.data === "string") {
-    bridge.message(event.origin, event.data);
+    bridge.message({ origin: event.origin, isMainFrame: true }, event.data);
   }
 });
 ```
 
 On React Native the host drives `react-native-webview` (13.13.5 or later): `onMessage` passes the
-sending frame's `nativeEvent.url` and the string data, `onLoadStart` reports navigation, and
-delivery is an injected `postMessage` call:
+sending frame's `nativeEvent.url` and `nativeEvent.isMainFrame` alongside the string data (non-main
+frames are dropped immediately), `onLoadStart` reports navigation, and delivery dispatches a
+`MessageEvent` with `event.source === null` only when `window.location.origin === targetOrigin`.
+Pass an optional `host` handler to `createMiniAppBridge` to serve `provider: "host"` requests and
+`host:back` / `host:visibilityChanged` / `host:accountChanged` events:
 
 ```ts
 import { createMiniAppBridge, miniAppDeliveryScript } from "@qntx/wallet-engine/connect";
@@ -1582,7 +1593,7 @@ const bridge: MiniAppBridge = createMiniAppBridge({
   },
 });
 
-// <WebView onMessage={(event) => bridge.message(event.nativeEvent.url, event.nativeEvent.data)}
+// <WebView onMessage={(event) => bridge.message({ origin: event.nativeEvent.url, isMainFrame: event.nativeEvent.isMainFrame }, event.nativeEvent.data)}
 //          onLoadStart={(event) => bridge.navigated(event.nativeEvent.url)} … />
 // and on unmount: bridge.dispose()
 ```
@@ -1601,7 +1612,7 @@ compatibility rule: within a version the envelope is frozen — field set, types
 event sets; any change to them is a new version, and messages of a version the host does not
 accept are dropped without reply. A mini-app SDK must accept replies only from its host
 (`window.parent` with the expected host origin on the web,
-`event.source === window && event.origin === location.origin` in a WebView), validate them with
+`event.source === null && event.origin === location.origin` in a WebView), validate them with
 `parseReply`, and match the `doc` it sent its requests under.
 
 ## License

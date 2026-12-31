@@ -8,8 +8,8 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 
 import { checkedProviders } from "./bridge.ts";
+import type { BrowserProvider } from "./bridge.ts";
 import { PROVIDER_SCRIPT } from "./inject.generated.ts";
-import type { BridgeProvider } from "./protocol.ts";
 
 export type { ConnectionController, ConnectionSession } from "./controller.ts";
 export type { Eip1193Handler, Eip1193Request, Eip1193Event } from "./eip1193.ts";
@@ -22,12 +22,21 @@ export { TronWalletHandler } from "./tron.ts";
 export type { BitcoinRequest, BitcoinEvent, BitcoinWalletAccount } from "./bitcoin.ts";
 export { BitcoinWalletHandler, BITCOIN_CHAIN_IDS } from "./bitcoin.ts";
 export { WeblnHandler } from "./webln.ts";
-export { Nip07Handler } from "./nip07.ts";
+export { FORBIDDEN_NOSTR_KINDS, Nip07Handler } from "./nip07.ts";
 export type { NostrPolicy } from "./controller.ts";
 export { ProviderError } from "./errors.ts";
-export type { BrowserBridge, BrowserBridgeOptions } from "./bridge.ts";
-export { createBrowserBridge } from "./bridge.ts";
-export type { MiniApp, MiniAppBridge, MiniAppBridgeOptions } from "./bridge.ts";
+export type { BrowserBridge, BrowserBridgeOptions, BrowserProvider } from "./bridge.ts";
+export { BROWSER_PROVIDERS, createBrowserBridge } from "./bridge.ts";
+export type {
+  MiniApp,
+  MiniAppBridge,
+  MiniAppBridgeOptions,
+  MiniAppHostEvent,
+  MiniAppHostEventName,
+  MiniAppHostHandler,
+  MiniAppHostRequest,
+  MiniAppSender,
+} from "./bridge.ts";
 export { createMiniAppBridge, miniAppDeliveryScript } from "./bridge.ts";
 export type { MiniAppOrigin } from "../requests/types.ts";
 export { MAX_MESSAGE_BYTES } from "./protocol.ts";
@@ -82,7 +91,7 @@ function checkInfo(info: ProviderInfo): ProviderInfo {
  */
 export function injectedScript(
   info: ProviderInfo,
-  providers: ReadonlyArray<BridgeProvider>,
+  providers: ReadonlyArray<BrowserProvider>,
 ): string {
   const identity = checkInfo(info);
   const selected = checkedProviders(providers);

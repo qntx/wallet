@@ -6,7 +6,6 @@ import {
 import { AccountRole, address } from "@solana/kit";
 import type { Instruction } from "@solana/kit";
 
-import { ChainError } from "@qntx/wallet-chains";
 import type { DisplayIntent } from "@qntx/wallet-chains";
 import {
   PROGRAM_IDS,
@@ -18,8 +17,14 @@ import {
 } from "@qntx/wallet-chains/solana";
 
 import { MAX_MESSAGE_BYTES } from "../chains/solana.ts";
+import { SOLANA_DEVNET, SOLANA_MAINNET } from "../gateway/contract/quotes.ts";
 import type { SimulationOutcome } from "../requests/simulation.ts";
+import { invalidRequest } from "./index.ts";
 import type { JupiterInstruction, JupiterSwapQuote } from "./index.ts";
+
+/** Mainnet is always permitted; devnet requires explicit non-production opt-in. */
+export const isJupiterNetworkAllowed = (network: string, allowNonProd: boolean): boolean =>
+  network === SOLANA_MAINNET || (allowNonProd && network === SOLANA_DEVNET);
 
 /** Bound gateway terms before the engine prices the compiled transaction. */
 export type JupiterBuild = Omit<JupiterSwapQuote, "networkFees">;
@@ -65,30 +70,30 @@ export const assertJupiterIntent = (
   jupiterFee: JupiterFeeConfig | undefined,
 ): void => {
   if (intent.summary !== "swap") {
-    throw new ChainError("invalid-request", "the built transaction is not a Jupiter swap");
+    throw invalidRequest("the built transaction is not a Jupiter swap");
   }
   const [outflow] = intent.outflows;
   if (outflow === undefined) {
-    throw new ChainError("invalid-request", "the quoted swap has no sell leg");
+    throw invalidRequest("the quoted swap has no sell leg");
   }
   if (
     outflow.to !== JUPITER_PROGRAM ||
     outflow.amount.asset !== quote.sell ||
     BigInt(outflow.amount.amount) !== quote.sellAmount
   ) {
-    throw new ChainError("invalid-request", "the quoted sell leg does not match the call");
+    throw invalidRequest("the quoted sell leg does not match the call");
   }
   const minimums = intent.minimumReceived ?? [];
   const [minimum] = minimums;
   if (minimums.length !== 1 || minimum === undefined) {
-    throw new ChainError("invalid-request", "the quoted swap does not state one minimum received");
+    throw invalidRequest("the quoted swap does not state one minimum received");
   }
   if (
     minimum.to !== account ||
     minimum.amount.asset !== quote.buy ||
     BigInt(minimum.amount.amount) !== quote.minBuyAmount
   ) {
-    throw new ChainError("invalid-request", "the quoted minimum does not match the call");
+    throw invalidRequest("the quoted minimum does not match the call");
   }
   assertJupiterFee(quote, intent.platformFees ?? [], jupiterFee);
 };
@@ -109,27 +114,27 @@ export const assertJupiterFee = (
   config: JupiterFeeConfig | undefined,
 ): void => {
   if (decoded.length > 1) {
-    throw new ChainError("invalid-request", "the swap charges more than one platform fee");
+    throw invalidRequest("the swap charges more than one platform fee");
   }
   const { platform } = quote.fees;
   const [fee] = decoded;
   if (platform === undefined) {
     if (fee !== undefined) {
-      throw new ChainError("invalid-request", "the swap charges a platform fee none was quoted");
+      throw invalidRequest("the swap charges a platform fee none was quoted");
     }
     return;
   }
   if (fee === undefined) {
-    throw new ChainError("invalid-request", "the swap drops the quoted platform fee");
+    throw invalidRequest("the swap drops the quoted platform fee");
   }
   if (fee.bps !== platform.bps || fee.account !== platform.account) {
-    throw new ChainError("invalid-request", "the swap's platform fee does not match the quote");
+    throw invalidRequest("the swap's platform fee does not match the quote");
   }
   if (config === undefined) {
-    throw new ChainError("invalid-request", "a platform fee is quoted but none is configured");
+    throw invalidRequest("a platform fee is quoted but none is configured");
   }
   if (platform.bps !== config.bps) {
-    throw new ChainError("invalid-request", "the quoted platform fee is not the configured bps");
+    throw invalidRequest("the quoted platform fee is not the configured bps");
   }
   /* The account must be the owner's ATA of the sell or buy mint — under whichever token program
      the mint lives; the mint it derives with fixes the fee token's asset id. */
@@ -141,13 +146,12 @@ export const assertJupiterFee = (
     ),
   );
   if (match === undefined) {
-    throw new ChainError(
-      "invalid-request",
+    throw invalidRequest(
       "the platform fee account is not the owner's token account of a swapped mint",
     );
   }
   if (platform.token !== toAsset(match)) {
-    throw new ChainError("invalid-request", "the platform fee token does not match its mint");
+    throw invalidRequest("the platform fee token does not match its mint");
   }
 };
 
@@ -162,8 +166,7 @@ export const assertJupiterSimulation = (
   maxFee: bigint,
 ): void => {
   if (simulation?.status !== "success") {
-    throw new ChainError(
-      "invalid-request",
+    throw invalidRequest(
       `the swap simulation ${simulation?.status === "reverted" ? "reverted" : "is unavailable"}`,
     );
   }
@@ -174,13 +177,13 @@ export const assertJupiterSimulation = (
   const sellIsSol = quote.sell === SOLANA_NATIVE_ASSET;
   const lamportsFloor = sellIsSol ? -quote.sellAmount - maxFee : -maxFee;
   if (total(SOLANA_NATIVE_ASSET) < lamportsFloor) {
-    throw new ChainError("invalid-request", "the simulation loses more than the sell amount");
+    throw invalidRequest("the simulation loses more than the sell amount");
   }
   if (!sellIsSol && total(quote.sell) < -quote.sellAmount) {
-    throw new ChainError("invalid-request", "the simulation loses more than the sell amount");
+    throw invalidRequest("the simulation loses more than the sell amount");
   }
   if (total(quote.buy) < quote.minBuyAmount) {
-    throw new ChainError("invalid-request", "the simulation gains less than the minimum received");
+    throw invalidRequest("the simulation gains less than the minimum received");
   }
   for (const change of simulation.changes) {
     if (
@@ -189,7 +192,7 @@ export const assertJupiterSimulation = (
       change.asset !== SOLANA_NATIVE_ASSET &&
       BigInt(change.amount) < 0n
     ) {
-      throw new ChainError("invalid-request", "the simulation loses an unrelated asset");
+      throw invalidRequest("the simulation loses an unrelated asset");
     }
   }
 };
@@ -197,15 +200,12 @@ export const assertJupiterSimulation = (
 /** Raw table account data → the declared address list; wrong owner/layout is a decode error. */
 export const readLookupTable = (owner: string, encoded: string): ReadonlyArray<string> => {
   if (owner !== ADDRESS_LOOKUP_TABLE_PROGRAM_ADDRESS) {
-    throw new ChainError(
-      "invalid-request",
-      "a swap lookup table is not owned by the address lookup program",
-    );
+    throw invalidRequest("a swap lookup table is not owned by the address lookup program");
   }
   // A table has a 56-byte metadata prefix and at most 256 public keys (u8 indexes).
   const maxBytes = 56 + 256 * 32;
   if (encoded.length > Math.ceil(maxBytes / 3) * 4) {
-    throw new ChainError("invalid-request", "oversized swap lookup table");
+    throw invalidRequest("oversized swap lookup table");
   }
   try {
     const data = base64.decode(encoded);
@@ -215,7 +215,7 @@ export const readLookupTable = (owner: string, encoded: string): ReadonlyArray<s
     }
     return table.addresses;
   } catch {
-    throw new ChainError("invalid-request", "a swap lookup table failed to decode");
+    throw invalidRequest("a swap lookup table failed to decode");
   }
 };
 
@@ -227,27 +227,24 @@ export const jupiterInstructions = (quote: JupiterBuild): ReadonlyArray<Instruct
     new Set(quote.lookupTables).size !== quote.lookupTables.length ||
     !quote.lookupTables.every(isSolanaAddress)
   ) {
-    throw new ChainError("invalid-request", "invalid swap lookup addresses");
+    throw invalidRequest("invalid swap lookup addresses");
   }
   const all = [...quote.setup, quote.swap, ...(quote.cleanup === undefined ? [] : [quote.cleanup])];
   let bytes = 0;
   for (const ix of all) {
     bytes += 3 + ix.accounts.length + ix.data.length;
     if (bytes > MAX_MESSAGE_BYTES || !ix.accounts.every((a) => isSolanaAddress(a.address))) {
-      throw new ChainError("invalid-request", "invalid swap instruction accounts or size");
+      throw invalidRequest("invalid swap instruction accounts or size");
     }
     if (ix.accounts.some((a) => a.signer && a.address !== quote.taker)) {
-      throw new ChainError("invalid-request", "the swap requires another signer");
+      throw invalidRequest("the swap requires another signer");
     }
     if (!ALLOWED_PROGRAMS.has(ix.programId)) {
-      throw new ChainError(
-        "invalid-request",
-        `the quote touches a foreign program ${ix.programId}`,
-      );
+      throw invalidRequest(`the quote touches a foreign program ${ix.programId}`);
     }
   }
   if (quote.swap.programId !== JUPITER_PROGRAM) {
-    throw new ChainError("invalid-request", "the swap instruction is not Jupiter's");
+    throw invalidRequest("the swap instruction is not Jupiter's");
   }
   return all.map(jupiterIx);
 };
@@ -256,6 +253,6 @@ export const decodeIxData = (data: string): Uint8Array => {
   try {
     return base64.decode(data);
   } catch {
-    throw new ChainError("invalid-request", "an instruction's data is not base64");
+    throw invalidRequest("an instruction's data is not base64");
   }
 };

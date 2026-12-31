@@ -9,6 +9,22 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ## [Unreleased]
 
+### Added
+
+- `@qntx/wallet-engine/apps/hyperliquid`: `disable` with `revoke: true` now confirms remote
+  removal of both the trading agent key and any active builder fee authority (`0%`), throwing
+  `HyperliquidError("incomplete-revocation")` with `remaining: { agent, builderFee }` on partial
+  revocation and preserving `step: "revoke"` for retry without repeating a confirmed agent revoke.
+- `@qntx/wallet-engine/apps/hyperliquid`: `transfer.quoteWithdraw` quotes venue fee, net amount
+  and arrival estimate before signing, `transfer.withdraw` persists the pending nonce before
+  dispatch to refuse blind re-signing across restart, and `transfer.withdrawStatus` tracks
+  settlement until destination credit is confirmed.
+- `@qntx/wallet-engine/apps/hyperliquid`: `fund.quoteDeposit` quotes the CCTP minimum, fee, net
+  minimum, burn limit, arrival estimate, and allowance before approval, and `fund.depositStatus`
+  distinguishes Arbitrum burn confirmation from confirmed perpetual account credit.
+
+## [0.20.0] - 2027-01-01
+
 ### Breaking changes
 
 - `@qntx/wallet-engine`: `WalletEngine.swaps.quote` now returns a required `networkFees`
@@ -23,17 +39,15 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ### Added
 
-- `@qntx/wallet-engine/apps/hyperliquid`: `disable` with `revoke: true` now confirms remote
-  removal of both the trading agent key and any active builder fee authority (`0%`), throwing
-  `HyperliquidError("incomplete-revocation")` with `remaining: { agent, builderFee }` on partial
-  revocation and preserving `step: "revoke"` for retry without repeating a confirmed agent revoke.
-- `@qntx/wallet-engine/apps/hyperliquid`: `transfer.quoteWithdraw` quotes venue fee, net amount
-  and arrival estimate before signing, `transfer.withdraw` persists the pending nonce before
-  dispatch to refuse blind re-signing across restart, and `transfer.withdrawStatus` tracks
-  settlement until destination credit is confirmed.
-- `@qntx/wallet-engine/apps/hyperliquid`: `fund.quoteDeposit` quotes the CCTP minimum, fee, net
-  minimum, burn limit, arrival estimate, and allowance before approval, and `fund.depositStatus`
-  distinguishes Arbitrum burn confirmation from confirmed perpetual account credit.
+- `@qntx/wallet-engine`: gated Solana Devnet (`solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1`) Jupiter
+  swaps behind `EngineOptions.allowNonProdJupiter` (default `false`); the live gateway stays
+  mainnet-only.
+- `@qntx/wallet-engine` and `@qntx/gateway`: Across bridge quotes validate and expose
+  `expectedFillTimeSec` (mapped from `estimatedFillTimeSec`), persist it on submitted transactions
+  for restart-safe delay detection, and report `delayed` on pending `bridges.status` responses.
+- `@qntx/wallet-chains` and `@qntx/wallet-engine`: pinned Base Sepolia (`eip155:84532`) Across
+  SpokePool and wrapped native entries, rejected mixed test/production Across bridge pairs at quote
+  and prepare, and routed testnet deposit-status queries to `testnet.across.to`.
 - `@qntx/wallet-engine/apps/hyperliquid`: market and close orders accept an optional reviewed
   `price` cap enforced with exact decimal math, and attached builder fees are validated before
   signing.
@@ -44,6 +58,10 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ### Fixed
 
+- `@qntx/wallet-engine`: `staking.positions` scans all 100 creatable Solana `stake:0..99` seeds
+  in at most 10 batched `getMultipleAccounts` calls; `staking.validators` validates `bigint`
+  activated stakes (including mainnet stakes above `2^53`) and integer `0..100` commissions,
+  rejecting malformed vote entries and truncated RPC batches with `ChainError("invalid-request")`.
 - `@qntx/wallet-engine/apps/hyperliquid`: agent approval and renewal now bind `validUntil` to
   the exact 180-day term permitted by the kernel, record the submitted agent address before
   posting, and strictly match listed agent rows by address, name and expiry. (#646)
@@ -3473,7 +3491,8 @@ engine is in this repository but not yet published to npm.
 - `@qntx/wallet-worker/node`: `createNodeWallet` runs the same kernel in `worker_threads`, with the test-only `createSoftwarePasskey`.
 - The kernel: BIP-39 (random with a backup quiz, import, export), passkey wallets (PRF output as BIP-39 entropy), BIP-32 and NIP-06 derivation, `walletId`, an XChaCha20-Poly1305 vault whose public headers are authenticated and record-kind agnostic (an unknown kind reports `corrupted` rather than silently dropping data), password and passkey factors with online rate limiting, sessions with idle and absolute limits, a statically composed Nostr module (derived keys, nsec, ncryptsec, generated, NIP-46 client; NIP-04, NIP-44 and batched NIP-59 unwrapping).
 
-[Unreleased]: https://github.com/qntx/wallet/compare/v0.19.0...HEAD
+[Unreleased]: https://github.com/qntx/wallet/compare/v0.20.0...HEAD
+[0.20.0]: https://github.com/qntx/wallet/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/qntx/wallet/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/qntx/wallet/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/qntx/wallet/compare/v0.16.0...v0.17.0

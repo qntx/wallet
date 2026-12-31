@@ -82,13 +82,11 @@ const ENTRIES: ReadonlyArray<Entry> = [
   {
     name: "index",
     source: "src/index.ts",
-    /* Measured 196 141 B with SLIP-39 wallets, the Ethereum mainnet private-broadcast channel and
-       the opt-in transaction risk scan merged into the maximum-send, custom EVM/Bitcoin fee,
-       mini-app origin, payment-request URI and Jupiter platform-fee tree: static-deposit refunds
-       and the unilateral-exit planner moved out with the module, leaving the merged tree's
-       signers controller, shared dApp lanes, QR-signer surface, approvals, NFT, notifications,
-       backup and hardware-wallet custody handling. 200 KiB by owner decision of 2026-12-01. */
-    budget: 200 * 1024,
+    /* Measured 205 495 B with SLIP-39 wallets, the Ethereum mainnet private-broadcast channel,
+       transaction risk scan, maximum-send, custom EVM/Bitcoin fees, mini-app origins,
+       payment-request URIs, Jupiter/0x platform fees, Across delivery tracking, non-prod Jupiter
+       gating and the 100-seed Solana stake scan. 204 KiB by owner decision of 2027-01-01. */
+    budget: 204 * 1024,
     external: true,
     forbidden: [
       "@nktkas/hyperliquid",
@@ -245,11 +243,13 @@ const ENTRIES: ReadonlyArray<Entry> = [
   {
     name: "connect",
     source: "src/connect/index.ts",
-    /* Measured 169 767 B: the injected provider script and the mini-app/message bridges with
+    /* Measured 172 259 B: the injected provider script and the mini-app/message bridges with
        their EVM, Solana, Bitcoin, TRON and Nostr surfaces plus the codecs they pull — and, since
        the payment-request URIs the WebLN surface parses, @adraffy/ens-normalize (~28 kB gzipped),
-       which the EIP-681 parser must run on ENS targets. */
-    budget: 168 * 1024,
+       which the EIP-681 parser must run on ENS targets. 169 KiB by owner decision of 2027-01-01
+       for miniapp v1 connect alignment, Blossom 24242 validation, and surgical Nostr kind
+       policy. */
+    budget: 169 * 1024,
     external: ["@qntx/wallet", "@qntx/wallet/chains", "@qntx/wallet/sessions"],
     forbidden: [
       "@nktkas/hyperliquid",

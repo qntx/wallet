@@ -35,6 +35,49 @@ export type BrowserBridge = {
   readonly dispose: () => void;
 };
 
+/** Providers exposed inside the in-app browser WebView (`host` is mini-app only). */
+export const BROWSER_PROVIDERS = [
+  "eip1193",
+  "nostr",
+  "webln",
+  "solana",
+  "bitcoin",
+  "tron",
+] as const;
+
+export type BrowserProvider = (typeof BROWSER_PROVIDERS)[number];
+
+/** Trusted sender metadata observed by the mini-app host container. */
+export type MiniAppSender = {
+  readonly origin: string;
+  readonly isMainFrame: boolean;
+};
+
+/** A `provider: "host"` method call forwarded to the mini-app host handler. */
+export type MiniAppHostRequest = {
+  readonly method: string;
+  readonly params?: unknown;
+};
+
+export type MiniAppHostEventName = "host:back" | "host:visibilityChanged" | "host:accountChanged";
+
+/** Unsolicited host event emitted to the mounted mini-app document. */
+export type MiniAppHostEvent = {
+  readonly origin?: string;
+  readonly event: MiniAppHostEventName;
+  readonly data: unknown;
+};
+
+/**
+ * Optional host handler serving `provider: "host"` requests and `host:*` events. Client-visible
+ * wire errors must be thrown as `ProviderError(code, message)` with a safe integer `code`; any
+ * other thrown error is sanitized to `-32603` (`internal error`).
+ */
+export type MiniAppHostHandler = {
+  readonly handle: (origin: MiniAppOrigin, request: MiniAppHostRequest) => Promise<unknown>;
+  readonly subscribe?: (listener: (event: MiniAppHostEvent) => void) => () => void;
+};
+
 type BridgeHandlers = {
   readonly eip1193: Pick<Eip1193Handler, "handle" | "subscribe">;
   readonly nip07: Pick<Nip07Handler, "handle">;
@@ -53,21 +96,21 @@ type BridgeOptions = {
 export type BrowserBridgeOptions = BridgeOptions &
   Partial<BridgeHandlers> & {
     /** Distinct wire providers to serve. Supply each selected handler (`nip07` for `nostr`). */
-    readonly providers: ReadonlyArray<BridgeProvider>;
+    readonly providers: ReadonlyArray<BrowserProvider>;
     /** The host's `webview.injectJavaScript`. */
     readonly inject: (script: string) => void;
   };
 
 /** Copy into a plain array so neither later mutations nor a host's toJSON can change the list. */
 export function checkedProviders(
-  providers: ReadonlyArray<BridgeProvider>,
-): ReadonlyArray<BridgeProvider> {
+  providers: ReadonlyArray<BrowserProvider>,
+): ReadonlyArray<BrowserProvider> {
   if (!Array.isArray(providers)) {
     throw new TypeError("providers must be an array");
   }
-  const selected: BridgeProvider[] = [];
+  const selected: BrowserProvider[] = [];
   for (const value of providers) {
-    const provider = BRIDGE_PROVIDERS.find((name) => name === value);
+    const provider = BROWSER_PROVIDERS.find((name) => name === value);
     if (provider === undefined || selected.includes(provider)) {
       throw new TypeError("providers must contain distinct bridge provider names");
     }
@@ -81,6 +124,7 @@ const RATE_WINDOW_MS = 60_000;
 /** Retired document ids remembered per bridge; the oldest drop out first. */
 const RETIRED_DOCS_CAP = 64;
 const DISCONNECT = { code: 4900, message: "disconnected" };
+const RATE_LIMITED = { code: -32005, message: "rate limit exceeded" };
 
 /** The EIP-1193 listener payload of an engine event. */
 const eventData = (event: Eip1193Event): unknown => {
@@ -93,38 +137,61 @@ const eventData = (event: Eip1193Event): unknown => {
   return event.name === "chainChanged" ? event.chainId : DISCONNECT;
 };
 
-/** A provider error keeps its code and message; anything else is an opaque internal error. */
+/** A provider error with a safe integer code keeps its code and message; else internal error. */
 const errorData = (error: unknown): { code: number; message: string } =>
-  error instanceof ProviderError
+  error instanceof ProviderError && Number.isSafeInteger(error.code)
     ? { code: error.code, message: error.message }
     : { code: -32603, message: "internal error" };
+
+const parseOrigin = (url: string): string | undefined => {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return undefined;
+  }
+};
+
+const unsupportedHost: MiniAppHostHandler = {
+  handle: async () => {
+    await Promise.resolve();
+    throw new ProviderError(4200, "unsupported provider");
+  },
+};
 
 /**
  * The acceptance pipeline both bridges share. `accept` maps a sender address to its session key and
  * the caller the handlers see — or drops the message by returning `undefined`; `activeKey` is the
  * key events and replies are bound to right now; `deliver` is the bridge's raw transport.
  */
-type CoreConfig = BridgeOptions &
+type HostHandler<Caller> = {
+  readonly handle: (origin: Caller, request: MiniAppHostRequest) => Promise<unknown>;
+  readonly subscribe?: (listener: (event: MiniAppHostEvent) => void) => () => void;
+};
+
+type CoreConfig<Sender, Caller extends string | MiniAppOrigin> = BridgeOptions &
   Partial<BridgeHandlers> & {
+    readonly host?: HostHandler<Caller>;
     readonly providers: ReadonlyArray<BridgeProvider>;
     readonly accept: (
-      sender: string,
-    ) => { readonly key: string; readonly caller: string | MiniAppOrigin } | undefined;
+      sender: Sender,
+    ) => { readonly key: string; readonly caller: Caller } | undefined;
     readonly activeKey: () => string | undefined;
     readonly deliver: (encoded: string) => void;
     readonly disposed: () => boolean;
   };
 
-type Core = {
-  readonly message: (sender: string, data: string) => void;
+type Core<Sender> = {
+  readonly message: (sender: Sender, data: string) => void;
   /** Forget the current document: it is retired and never accepted again. */
   readonly forgetDocument: () => void;
   readonly unsubscribeEvents: () => void;
 };
 
-function createCore(config: CoreConfig): Core {
-  const { eip1193, nip07, webln, solana, bitcoin, tron, connections, now } = config;
-  const handlers = { eip1193, nostr: nip07, webln, solana, bitcoin, tron };
+function createCore<Sender, Caller extends string | MiniAppOrigin>(
+  config: CoreConfig<Sender, Caller>,
+): Core<Sender> {
+  const { eip1193, nip07, webln, solana, bitcoin, tron, host, connections, now } = config;
+  const handlers = { eip1193, nostr: nip07, webln, solana, bitcoin, tron, host };
   for (const provider of BRIDGE_PROVIDERS) {
     if (!config.providers.includes(provider)) {
       handlers[provider] = undefined;
@@ -133,6 +200,9 @@ function createCore(config: CoreConfig): Core {
     const handler = handlers[provider];
     if (typeof handler?.handle !== "function") {
       throw new TypeError(`Supply a handler for ${provider}`);
+    }
+    if (provider === "host" && (!("subscribe" in handler) || handler.subscribe === undefined)) {
+      continue;
     }
     if (
       provider !== "nostr" &&
@@ -219,9 +289,15 @@ function createCore(config: CoreConfig): Core {
       }
       emit({ event: "tron", data: event.state });
     }),
+    handlers.host?.subscribe?.((event: MiniAppHostEvent) => {
+      if (event.origin !== undefined && event.origin !== config.activeKey()) {
+        return;
+      }
+      emit({ event: event.event, data: event.data });
+    }),
   ];
 
-  const message = (sender: string, data: string): void => {
+  const message = (sender: Sender, data: string): void => {
     if (config.disposed()) {
       return;
     }
@@ -247,7 +323,7 @@ function createCore(config: CoreConfig): Core {
       return;
     }
     if (limited && handler !== undefined) {
-      config.deliver(encodeMessage({ qntx: 1, doc, id, error: DISCONNECT }));
+      config.deliver(encodeMessage({ qntx: 1, doc, id, error: RATE_LIMITED }));
       return;
     }
     /* A document id the bridge has not seen is a new document of the same origin (a reload): the
@@ -266,7 +342,7 @@ function createCore(config: CoreConfig): Core {
     }
     highWater = id;
     if (handler === undefined) {
-      const error = limited ? DISCONNECT : { code: 4200, message: "unsupported provider" };
+      const error = limited ? RATE_LIMITED : { code: 4200, message: "unsupported provider" };
       config.deliver(encodeMessage({ qntx: 1, doc, id, error }));
       return;
     }
@@ -309,8 +385,11 @@ export function createBrowserBridge(options: BrowserBridgeOptions): BrowserBridg
   let disposed = false;
 
   const originOf = (topUrl: string): string | undefined => {
+    const origin = parseOrigin(topUrl);
+    if (origin === undefined) {
+      return undefined;
+    }
     try {
-      const { origin } = new URL(topUrl);
       connections.checkOrigin(origin);
       return origin;
     } catch {
@@ -324,7 +403,7 @@ export function createBrowserBridge(options: BrowserBridgeOptions): BrowserBridg
     inject(`globalThis.__qntxReceive(${JSON.stringify(encoded)})`);
   };
 
-  const core = createCore({
+  const core = createCore<string, string>({
     ...options,
     providers: checkedProviders(options.providers),
     accept: (sender) => {
@@ -384,6 +463,8 @@ export type MiniApp = {
 export type MiniAppBridgeOptions = BridgeOptions &
   BridgeHandlers & {
     readonly app: MiniApp;
+    /** Optional handler for `provider: "host"` requests and `host:*` events. */
+    readonly host?: MiniAppHostHandler;
     /**
      * Delivers `data` to the app's document, only if the document's origin is `targetOrigin` — web:
      * `iframe.contentWindow.postMessage(data, targetOrigin)`; RN:
@@ -396,14 +477,15 @@ export type MiniAppBridge = {
   /** The mini-app origin the bridge was created with — the handlers' caller. */
   readonly origin: MiniAppOrigin;
   /**
-   * A message from the app's document: `sender` is the sending document's origin as the platform
-   * reports it and `data` the message — a string or it is not a bridge message at all. The host's
-   * obligations: on the web, route only messages whose `event.source` is the mini-app iframe's
-   * `contentWindow`, pass `event.origin` as `sender` and pass only string `event.data`; on React
-   * Native, pass the sending frame's `nativeEvent.url` (react-native-webview ≥ 13.13.5). Never
-   * inject `injectedScript` into a mini-app: the app speaks this protocol through its SDK.
+   * A message from the app's document: `sender` carries the sending document's observed origin and
+   * `isMainFrame` flag (non-main-frame messages are dropped immediately), and `data` is the message
+   * string. On the web, route only messages whose `event.source` is the mini-app iframe's
+   * `contentWindow`, pass `{ origin: event.origin, isMainFrame: true }`, and pass only string
+   * `event.data`; on React Native, pass `{ origin: event.nativeEvent.url, isMainFrame:
+   * event.nativeEvent.isMainFrame }`. Never inject `injectedScript` into a mini-app: the app speaks
+   * this protocol through its SDK.
    */
-  readonly message: (sender: string, data: string) => void;
+  readonly message: (sender: MiniAppSender, data: string) => void;
   /**
    * The embedded frame navigated: an origin the app's `url` is not voids the app's pending work at
    * once; a same-origin navigation changes nothing (a reload's first message switches the
@@ -429,17 +511,21 @@ export function createMiniAppBridge(options: MiniAppBridgeOptions): MiniAppBridg
   connections.checkOrigin(origin);
   let disposed = false;
 
-  const core = createCore({
+  const core = createCore<MiniAppSender, MiniAppOrigin>({
     ...options,
     providers: BRIDGE_PROVIDERS,
+    host: options.host ?? unsupportedHost,
     accept: (sender) => {
-      let senderOrigin: string;
-      try {
-        senderOrigin = new URL(sender).origin;
-      } catch {
+      if (
+        typeof sender !== "object" ||
+        sender === null ||
+        typeof sender.isMainFrame !== "boolean" ||
+        !sender.isMainFrame ||
+        typeof sender.origin !== "string"
+      ) {
         return undefined;
       }
-      if (senderOrigin !== app.url) {
+      if (parseOrigin(sender.origin) !== app.url) {
         return undefined;
       }
       return { key: origin.origin, caller: origin };
@@ -455,13 +541,7 @@ export function createMiniAppBridge(options: MiniAppBridgeOptions): MiniAppBridg
     if (disposed) {
       return;
     }
-    let next: string | undefined;
-    try {
-      next = new URL(url).origin;
-    } catch {
-      next = undefined;
-    }
-    if (next !== app.url) {
+    if (parseOrigin(url) !== app.url) {
       connections.invalidateOrigin(origin.origin);
       core.forgetDocument();
     }
@@ -479,10 +559,18 @@ export function createMiniAppBridge(options: MiniAppBridgeOptions): MiniAppBridg
   return { origin, message: core.message, navigated, dispose };
 }
 
+const escapeJsString = (value: string): string =>
+  JSON.stringify(value).replaceAll(
+    /[<\u2028\u2029]/g,
+    (ch) => `\\u${(ch.codePointAt(0) ?? 0).toString(16).padStart(4, "0")}`,
+  );
+
 /**
- * The RN delivery: runs inside the frame's current top document, so the browser engine itself drops
- * a reply addressed to a document of another origin.
+ * Canonical native WebView delivery script: verifies `window.location.origin === targetOrigin`
+ * before dispatching a `MessageEvent` with `source === null` (matching the SDK native check).
  */
 export function miniAppDeliveryScript(data: string, targetOrigin: string): string {
-  return `window.postMessage(${JSON.stringify(data)}, ${JSON.stringify(targetOrigin)});`;
+  const safeData = escapeJsString(data);
+  const safeOrigin = escapeJsString(targetOrigin);
+  return `(function(){if(window.location.origin===${safeOrigin}){window.dispatchEvent(new MessageEvent("message",{data:${safeData},origin:${safeOrigin}}));}})();true;`;
 }

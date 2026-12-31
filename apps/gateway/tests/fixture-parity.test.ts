@@ -201,6 +201,7 @@ const acrossFees = {
   exclusiveRelayer: "0xFD03AbCAdaF3F930fA4E37Eb2f6ea3A44a41b7F0",
   exclusivityDeadline: 1794191119,
   fillDeadline: 1794197999,
+  estimatedFillTimeSec: 120,
   outputAmount: "299966316",
   spokePoolAddress: "0x5c7bcd6e7de5423a257d81b442095a1a6ced35c5",
   limits: { minDeposit: "1000", maxDeposit: "900000000000000000000" },

@@ -6,8 +6,7 @@ import type {
   WalletEngine,
 } from "@qntx/wallet-engine";
 import type { BrowserBridge } from "@qntx/wallet-engine/connect";
-import { createBrowserBridge } from "@qntx/wallet-engine/connect";
-import { BRIDGE_PROVIDERS } from "@qntx/wallet-engine/connect/protocol";
+import { BROWSER_PROVIDERS, createBrowserBridge } from "@qntx/wallet-engine/connect";
 
 const account: AccountRef = {
   kind: "hd",
@@ -17,15 +16,15 @@ const account: AccountRef = {
 };
 
 /**
- * To retain every provider, pass BRIDGE_PROVIDERS to both injectedScript and the bridge. Selecting
- * `tron` requires `engine.tronWallet` for `window.tron`/`tronLink`/`tronWeb`.
+ * To retain every browser provider, pass BROWSER_PROVIDERS to both injectedScript and the bridge.
+ * Selecting `tron` requires `engine.tronWallet` for `window.tron`/`tronLink`/`tronWeb`.
  */
 export function browserBridge(
   engine: WalletEngine,
   inject: (script: string) => void,
 ): BrowserBridge {
   return createBrowserBridge({
-    providers: BRIDGE_PROVIDERS,
+    providers: BROWSER_PROVIDERS,
     eip1193: engine.eip1193,
     nip07: engine.nip07,
     webln: engine.webln,

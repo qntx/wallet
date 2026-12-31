@@ -193,6 +193,7 @@ type AcrossBridgeQuote = {
     readonly destinationNetwork: string;
     readonly quoteTimestamp: number;
     readonly fillDeadline: number;
+    readonly expectedFillTimeSec: number;
     readonly exclusiveRelayer: string;
     readonly exclusivityParameter: number;
     readonly spokePool: string;
@@ -204,6 +205,7 @@ type AcrossBridgeQuote = {
 type AcrossBridgeStatus = {
     readonly status: "pending" | "filled" | "expired" | "refunded" | "failed" | "unknown";
     readonly fillTxHash?: string;
+    readonly delayed?: boolean;
 };
 
 // @public (undocumented)
@@ -732,11 +734,11 @@ type BitcoinWalletAccount = {
 
 // @public
 class BitcoinWalletHandler implements BitcoinHandler {
-    constructor(options: Options_3);
+    constructor(options: Options$2);
     // (undocumented)
     handle(origin: string | WalletConnectOrigin | MiniAppOrigin, request: BitcoinRequest): Promise<unknown>;
     // (undocumented)
-    readonly options: Options_3;
+    readonly options: Options$2;
     // (undocumented)
     subscribe(listener: (event: BitcoinEvent) => void): () => void;
 }
@@ -2052,16 +2054,6 @@ type Options$1 = {
 
 // @public (undocumented)
 type Options$1_2 = {
-    readonly connections: TronConnections;
-    readonly requests: TronRequests;
-    readonly transactions: Pick<TransactionController, "submitDappTron">;
-    readonly tronNetworks: () => ReadonlyArray<string>;
-    readonly tronNetwork: () => string;
-    readonly isTracked: (network: string, address: string) => boolean;
-};
-
-// @public (undocumented)
-type Options$2 = {
     readonly connections: SolanaConnections;
     readonly requests: SolanaRequests;
     readonly solanaAccount: (group: {
@@ -2072,6 +2064,20 @@ type Options$2 = {
         readonly publicKey: Uint8Array;
     }>;
     readonly solanaNetwork: () => string;
+};
+
+// @public (undocumented)
+type Options$2 = {
+    readonly connections: BitcoinConnections;
+    readonly requests: BitcoinRequests;
+    readonly bitcoinAccount: (group: {
+        readonly walletId: string;
+        readonly groupIndex: number;
+    }, network: string, purpose: BitcoinPurpose) => Promise<{
+        readonly address: string;
+        readonly publicKey: Uint8Array;
+    }>;
+    readonly bitcoinNetwork: () => string;
 };
 
 // @public (undocumented)
@@ -2101,21 +2107,18 @@ type Options_2 = {
     readonly chains: ReturnType<typeof chains>;
     readonly isWalletIncomplete?: (walletId: string) => boolean;
     readonly jupiterFee?: JupiterFeeConfig;
+    readonly allowNonProdJupiter?: boolean;
     readonly zeroxFee?: ZeroExFeeConfig;
 };
 
 // @public (undocumented)
 type Options_3 = {
-    readonly connections: BitcoinConnections;
-    readonly requests: BitcoinRequests;
-    readonly bitcoinAccount: (group: {
-        readonly walletId: string;
-        readonly groupIndex: number;
-    }, network: string, purpose: BitcoinPurpose) => Promise<{
-        readonly address: string;
-        readonly publicKey: Uint8Array;
-    }>;
-    readonly bitcoinNetwork: () => string;
+    readonly connections: TronConnections;
+    readonly requests: TronRequests;
+    readonly transactions: Pick<TransactionController, "submitDappTron">;
+    readonly tronNetworks: () => ReadonlyArray<string>;
+    readonly tronNetwork: () => string;
+    readonly isTracked: (network: string, address: string) => boolean;
 };
 
 // @public
@@ -2983,11 +2986,11 @@ type SolanaWalletAccount = {
 
 // @public
 class SolanaWalletHandler implements SolanaHandler {
-    constructor(options: Options$2);
+    constructor(options: Options$1_2);
     // (undocumented)
     handle(origin: string | WalletConnectOrigin | MiniAppOrigin, request: SolanaRequest): Promise<unknown>;
     // (undocumented)
-    readonly options: Options$2;
+    readonly options: Options$1_2;
     subscribe(listener: (event: SolanaEvent) => void): () => void;
 }
 
@@ -3568,6 +3571,12 @@ type TrackedTransaction = {
     readonly replaces?: string;
     readonly parentId?: string;
     readonly sparkDeposit?: SparkDepositTag;
+    readonly bridge?: {
+        readonly provider: "across";
+        readonly destinationNetwork: string;
+        readonly fillDeadline: number;
+        readonly expectedFillTimeSec: number;
+    };
     readonly sparkExit?: SparkExitTag;
     readonly rebroadcast?: false;
     readonly stuck?: boolean | undefined;
@@ -4259,11 +4268,11 @@ type TronSignInput = {
 
 // @public
 class TronWalletHandler implements TronHandler {
-    constructor(options: Options$1_2);
+    constructor(options: Options_3);
     // (undocumented)
     handle(origin: string | MiniAppOrigin, request: TronRequest): Promise<unknown>;
     // (undocumented)
-    readonly options: Options$1_2;
+    readonly options: Options_3;
     subscribe(listener: (event: TronEvent) => void): () => void;
 }
 

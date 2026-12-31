@@ -12,7 +12,7 @@
  * Bridge-level (stateful) rules, enforced by the bridges rather than this module: a request id
  * strictly increases within its document — one at or below the document's high-water mark is a
  * replay and dropped, as is any id of a retired document; accepted requests are rate-limited to 120
- * per minute per session key and the 121st gets a `4900` error reply; a request of an unknown
+ * per minute per session key and the 121st gets a `-32005` error reply; a request of an unknown
  * version or a malformed envelope gets no reply (its reply shape is unknown), while an unknown
  * method is not an envelope error — the provider surface answers it.
  */
@@ -23,7 +23,15 @@ export const PROTOCOL_VERSION = 1 as const;
 /** The largest request a transport accepts, in UTF-8 bytes. */
 export const MAX_MESSAGE_BYTES: number = 128 * 1024;
 
-export const BRIDGE_PROVIDERS = ["eip1193", "nostr", "webln", "solana", "bitcoin", "tron"] as const;
+export const BRIDGE_PROVIDERS = [
+  "eip1193",
+  "nostr",
+  "webln",
+  "solana",
+  "bitcoin",
+  "tron",
+  "host",
+] as const;
 export const BRIDGE_EVENTS = [
   "connect",
   "accountsChanged",
@@ -32,6 +40,9 @@ export const BRIDGE_EVENTS = [
   "standard:events",
   "bitcoin:events",
   "tron",
+  "host:back",
+  "host:visibilityChanged",
+  "host:accountChanged",
 ] as const;
 
 export type BridgeProvider = (typeof BRIDGE_PROVIDERS)[number];
@@ -297,13 +308,14 @@ const isBytesEnvelope = (value: Record<string, unknown>): value is { readonly __
   return keys.length === 1 && keys[0] === "__bytes" && typeof hex === "string";
 };
 
-/**
- * A deep copy of `value` with every `{ __bytes: "<even-length hex>" }` object restored to a
- * `Uint8Array` — the reverse of `encodeMessage`'s byte encoding.
- */
-export function reviveBytes(value: unknown): unknown {
+const MAX_WIRE_DEPTH = 64;
+
+const reviveBytesAt = (value: unknown, depth: number): unknown => {
+  if (depth > MAX_WIRE_DEPTH) {
+    throw new RangeError("maximum wire nesting depth exceeded");
+  }
   if (Array.isArray(value)) {
-    return value.map((item) => reviveBytes(item));
+    return value.map((item) => reviveBytesAt(item, depth + 1));
   }
   if (isObject(value)) {
     if (isBytesEnvelope(value)) {
@@ -316,7 +328,18 @@ export function reviveBytes(value: unknown): unknown {
         return out;
       }
     }
-    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, reviveBytes(item)]));
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, reviveBytesAt(item, depth + 1)]),
+    );
   }
   return value;
+};
+
+/**
+ * A deep copy of `value` with every `{ __bytes: "<even-length hex>" }` object restored to a
+ * `Uint8Array` — the reverse of `encodeMessage`'s byte encoding. Throws `RangeError` if nesting
+ * depth exceeds 64.
+ */
+export function reviveBytes(value: unknown): unknown {
+  return reviveBytesAt(value, 0);
 }
