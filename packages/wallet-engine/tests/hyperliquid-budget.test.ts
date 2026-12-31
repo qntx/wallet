@@ -37,7 +37,10 @@ type BundleResult = {
 };
 
 /** New submodules that must stay out of the static entry graph and load lazily. */
-const LAZY_SUBMODULES: ReadonlyArray<string> = ["src/apps/hyperliquid/domain.ts"];
+const LAZY_SUBMODULES: ReadonlyArray<string> = [
+  "src/apps/hyperliquid/domain.ts",
+  "src/apps/hyperliquid/agent-180d.ts",
+];
 
 /**
  * Dependency check over the Bun module graph: rejects `zod`, `valibot`, `viem`, and any runtime

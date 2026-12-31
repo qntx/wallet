@@ -1,3 +1,5 @@
+import type { HyperliquidNetwork } from "@qntx/wallet/protocol";
+
 /**
  * Hyperliquid's own group-state fields and the enablement hints the flows persist between sessions:
  * the last agent that reached `enabled` (reconcile's needs-reauthorization signal) and the builder
@@ -7,6 +9,7 @@
  */
 import { readJson } from "../spi.ts";
 import type { AppFlow, AppGroup, AppGroupState, AppStorage, EngineLogger } from "../spi.ts";
+import { HyperliquidError } from "./errors.ts";
 import { groupKey, hasOnlyKeys, isHex40, isRecord } from "./wire.ts";
 
 /** The resumable enablement step a group is in; absent when `status` is terminal. */
@@ -53,6 +56,10 @@ export type HyperliquidFlow = AppFlow<HyperliquidDetail> & {
   readonly wasEnabledAgent: () => string | undefined;
   /** Whether the persisted record saw the builder approval declined. */
   readonly wasBuilderDeclined: () => boolean;
+  /** Persists the submitted agent address before the approval POST leaves the wallet. */
+  readonly recordSubmission: (network: HyperliquidNetwork, address: string) => Promise<void>;
+  /** Reads the last persisted approval submission address for `network`. */
+  readonly lastSubmission: (network: HyperliquidNetwork) => Promise<string | undefined>;
 };
 
 /** The `enablement` record's fields — both hints in one record. */
@@ -122,6 +129,28 @@ export function createHyperliquidHints(options: {
         ...flow,
         wasEnabledAgent: () => hints.enabledAgent,
         wasBuilderDeclined: () => hints.builderDeclined === true,
+        recordSubmission: async (network, address) => {
+          try {
+            await options.storage.put(
+              group,
+              `approval-${network}`,
+              new TextEncoder().encode(address),
+            );
+          } catch (error) {
+            throw new HyperliquidError("unavailable", "could not save pending approval", error);
+          }
+        },
+        lastSubmission: async (network) => {
+          const raw = await options.storage.get(group, `approval-${network}`);
+          if (raw === undefined) {
+            return undefined;
+          }
+          const address = new TextDecoder().decode(raw);
+          if (!isHex40(address)) {
+            throw new HyperliquidError("unavailable", "invalid approval record");
+          }
+          return address;
+        },
         write: (patch) => {
           if (flow.stale()) {
             return;

@@ -684,3 +684,96 @@ describe("hyperliquid trade on the node host", () => {
     expect(exchangePost(posted)).toBeUndefined();
   });
 });
+
+const isApproveAgentPost = (row: { endpoint: string; body: Record<string, unknown> }): boolean =>
+  row.endpoint === "exchange" &&
+  (row.body["action"] as { type?: string } | undefined)?.type === "approveAgent";
+
+// @spec WE-HL-AGENT-180D
+it("binds_agent_approval_to_180_days", async () => {
+  const {
+    HL_ENABLE,
+    manualTimer: appTimer,
+    pumpUntil,
+    until,
+    world,
+  } = await import("./apps-helpers.ts");
+  const start = Date.now() - 10_000;
+  const timers = appTimer(start);
+  const w = await world(0, { timers, now: () => timers.time });
+  try {
+    await w.apps.acknowledgeTerms(w.group, "hyperliquid");
+    // Enable binds validUntil to exact 180 elapsed days from the pre-create clock read.
+    const enabling = w.apps.enable(w.group, "hyperliquid", HL_ENABLE);
+    await until(() => w.state()?.requestId !== undefined);
+    const id = w.state()?.requestId;
+    expect(id).toBeDefined();
+    await w.approve(String(id));
+    await enabling;
+    const expected = start + 180 * DAY;
+    const approved = w.posted.find(isApproveAgentPost);
+    const action = approved?.body["action"] as { agentName: string; agentAddress: string };
+    expect(action.agentName).toBe(`qntx-test valid_until ${expected}`);
+    expect(w.state()?.agent?.validUntil).toBe(expected);
+    expect(w.state()?.status).toBe("enabled");
+    const enabledList = await sessions(w.wallet).list();
+    const agentCountAfterEnable = enabledList.length;
+
+    // Remote listing with mismatched validUntil (179d) must reject confirmation.
+    const badStart = start + 5000;
+    timers.time = badStart;
+    w.hl.noAutoList = true;
+    w.hl.exchange = (body) => {
+      const a = body["action"] as { agentAddress: string; agentName: string };
+      const [name] = a.agentName.split(" ");
+      w.hl.listed.set(a.agentAddress, {
+        address: a.agentAddress,
+        name: String(name),
+        validUntil: badStart + 179 * DAY,
+      });
+      return { status: "ok", response: { type: "default" } };
+    };
+    const renewing = w.apps.renew(w.group, "hyperliquid", HL_ENABLE);
+    let renewError: unknown;
+    let settled = false;
+    void renewing
+      .catch((error: unknown) => {
+        renewError = error;
+      })
+      .finally(() => {
+        settled = true;
+      });
+    await until(() => w.state()?.requestId !== undefined);
+    const renewId = w.state()?.requestId;
+    expect(renewId).toBeDefined();
+    const renewAction = () =>
+      w.posted.findLast(isApproveAgentPost)?.body["action"] as {
+        agentAddress: string;
+        agentName: string;
+      };
+    await w.approve(String(renewId));
+    await pumpUntil(timers, () => settled, 300);
+    expect(settled).toBe(true);
+    expect(renewAction().agentName).toBe(`qntx-test valid_until ${badStart + 180 * DAY}`);
+    expect(renewError).toMatchObject({ category: "unavailable" });
+    expect(w.state()?.status).not.toBe("enabled");
+    expect(agentCountAfterEnable).toBeGreaterThanOrEqual(1);
+  } finally {
+    await w.destroy();
+  }
+
+  // Clock ahead of the kernel's 180-day limit rejects without storing a new agent record.
+  const aheadTimers = appTimer(Date.now() + 10_000);
+  const w2 = await world(1, { timers: aheadTimers, now: () => aheadTimers.time });
+  try {
+    await w2.apps.acknowledgeTerms(w2.group, "hyperliquid");
+    const beforeList = await sessions(w2.wallet).list();
+    await expect(w2.apps.enable(w2.group, "hyperliquid", HL_ENABLE)).rejects.toMatchObject({
+      code: "invalid-input",
+    });
+    const afterList = await sessions(w2.wallet).list();
+    expect(afterList).toHaveLength(beforeList.length);
+  } finally {
+    await w2.destroy();
+  }
+});

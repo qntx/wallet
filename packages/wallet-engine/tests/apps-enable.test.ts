@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
 
+import { sessions } from "@qntx/wallet/sessions";
+
 import { HyperliquidError } from "../src/apps/hyperliquid/errors.ts";
 import type { HyperliquidProviderInternals } from "../src/apps/hyperliquid/provider.ts";
 import { createMemoryEngineStore } from "../src/store/memory.ts";
@@ -244,12 +246,14 @@ describe("apps hyperliquid enablement on the node host", () => {
     await w1.apps.acknowledgeTerms(w1.group, "hyperliquid");
     await finishFlow(w1, w1.apps.enable(w1.group, "hyperliquid", HL_ENABLE), "enabled");
     const agent = agentAddress(w1);
+    const createdList = await sessions(w1.wallet).list();
+    const created = createdList.find((a) => a.address.toLowerCase() === agent.toLowerCase());
     await w1.destroy();
     const hl2: HlState = { listed: new Map(), maxBuilderFee: 0, role: "user" };
     hl2.listed.set(agent, {
       address: agent,
       name: "qntx-test",
-      validUntil: Date.now() + 179 * DAY,
+      validUntil: created?.validUntil ?? Date.now() + 180 * DAY,
     });
     const w2 = await world(24, { store: createMemoryEngineStore(), hl: hl2 });
     // The kernel agent existed for group 24 — the union reconcile sees it (enabled on HL).

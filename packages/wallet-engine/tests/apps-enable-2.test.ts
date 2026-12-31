@@ -435,6 +435,7 @@ describe("builder approval flow", () => {
     const w = await world(33, { builder: BUILDER });
     await w.apps.acknowledgeTerms(w.group, "hyperliquid");
     // Pre-create the kernel agent and mark it listed on HL with maxBuilderFee >= f.
+    const validUntil = w.timers.time + 180 * DAY;
     const address = await sessions(w.wallet).create({
       scheme: "hyperliquid-l1-agent",
       limits: HL_LIMITS,
@@ -442,12 +443,12 @@ describe("builder approval flow", () => {
       owner: w.group,
       scope: "Testnet",
       name: "qntx-test",
-      validUntil: w.timers.time + 179 * DAY,
+      validUntil,
     });
     w.hl.listed.set(address, {
       address,
       name: "qntx-test",
-      validUntil: w.timers.time + 179 * DAY,
+      validUntil,
     });
     w.hl.maxBuilderFee = BUILDER.feeRateTenthsBps;
     const pendingBefore = Object.keys(w.requests.getState().requests).length;
@@ -486,10 +487,12 @@ describe("builder approval flow", () => {
     await until(() => w2.state()?.status === "enabling", 15000);
     expect(w2.state()?.builder).toBeUndefined();
     const agent = agentAddress(w2);
+    const createdList = await sessions(w2.wallet).list();
+    const created = createdList.find((a) => a.address.toLowerCase() === agent.toLowerCase());
     w2.hl.listed.set(agent, {
       address: agent,
       name: "qntx-test",
-      validUntil: w2.timers.time + 179 * DAY,
+      validUntil: created?.validUntil ?? w2.timers.time + 180 * DAY,
     });
     w2.hl.maxBuilderFee = BUILDER.feeRateTenthsBps;
     await w2.apps.reconcile(w2.group);
@@ -564,11 +567,13 @@ describe("enable failure and lifecycle gaps", () => {
     await w.approve(requestId(w));
     // The POST "failed" but the approval committed — the verify poll finds it listed.
     const agent = agentAddress(w);
+    const createdList = await sessions(w.wallet).list();
+    const created = createdList.find((a) => a.address.toLowerCase() === agent.toLowerCase());
     delete (w.hl as { exchangeError?: unknown }).exchangeError;
     w.hl.listed.set(agent, {
       address: agent,
       name: "qntx-test",
-      validUntil: w.timers.time + 179 * DAY,
+      validUntil: created?.validUntil ?? w.timers.time + 180 * DAY,
     });
     await pumpUntil(w.timers, () => w.state()?.status === "enabled", 80);
     await done;
@@ -725,6 +730,7 @@ describe("enable failure and lifecycle gaps", () => {
       name: "qntx-test",
       validUntil: w.timers.time + 178 * DAY,
     });
+    const secondValid = w.timers.time + 179 * DAY;
     const second = await api.create({
       scheme: "hyperliquid-l1-agent",
       limits: HL_LIMITS,
@@ -732,13 +738,13 @@ describe("enable failure and lifecycle gaps", () => {
       owner,
       scope: "Testnet",
       name: "qntx-test",
-      validUntil: w.timers.time + 179 * DAY,
+      validUntil: secondValid,
     });
     // The newer (larger validUntil) is listed on HL; the older kernel record is a duplicate → deleted.
     w.hl.listed.set(second, {
       address: second,
       name: "qntx-test",
-      validUntil: w.timers.time + 179 * DAY,
+      validUntil: secondValid,
     });
     await w.apps.reconcile(w.group);
     await until(() => w.state()?.status === "enabled", 15000);
@@ -809,10 +815,12 @@ describe("declined builder", () => {
     // Init's first reconcile ran before the agent was listed — let it settle to its resumable
     // step, then list the agent and reconcile again as a restart would.
     await until(() => w2.state()?.status === "enabling", 15000);
+    const createdList = await sessions(w2.wallet).list();
+    const created = createdList.find((a) => a.address.toLowerCase() === agent.toLowerCase());
     w2.hl.listed.set(agent, {
       address: agent,
       name: "qntx-test",
-      validUntil: w2.timers.time + 179 * DAY,
+      validUntil: created?.validUntil ?? w2.timers.time + 180 * DAY,
     });
     // The fee is still not confirmed — a declined flag skips the approve-builder step.
     const requestsBefore = Object.keys(w2.requests.getState().requests).length;
@@ -1043,7 +1051,7 @@ describe("app-sourced request origins", () => {
     ]);
 
     /* The stamped prepare ignores any extra origin argument. */
-    const forge = (origin: unknown): Promise<PendingRequest> =>
+    const forge = async (origin: unknown): Promise<PendingRequest> =>
       Reflect.apply(polymarket!.requests.prepare, undefined, [input, origin]);
     await forge({ kind: "app", id: "hyperliquid" });
     await forge({ kind: "internal" });

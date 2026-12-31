@@ -148,11 +148,15 @@ export type HlState = {
 const listAgent = (
   timers: ReturnType<typeof manualTimer>,
   action: Record<string, unknown>,
-): { address: string; name: string; validUntil: number } => ({
-  address: String(action["agentAddress"]),
-  name: String(action["agentName"]).split(" ")[0] ?? "",
-  validUntil: timers.time + 179 * DAY,
-});
+): { address: string; name: string; validUntil: number } => {
+  const parts = String(action["agentName"]).split(" valid_until ");
+  const parsed = Number(parts[1]);
+  return {
+    address: String(action["agentAddress"]),
+    name: parts[0] ?? "",
+    validUntil: Number.isFinite(parsed) ? parsed : timers.time + 180 * DAY,
+  };
+};
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
@@ -213,7 +217,11 @@ export const hlFetch =
         hl.exchange === undefined
           ? { status: "ok", response: { type: "default" } }
           : await hl.exchange(body);
-      if (action["type"] === "approveAgent" && hl.noAutoList !== true) {
+      if (
+        action["type"] === "approveAgent" &&
+        hl.noAutoList !== true &&
+        !(isRecord(answer) && answer["status"] === "err")
+      ) {
         hl.listed.set(String(action["agentAddress"]), listAgent(timers, action));
       }
       if (action["type"] === "approveBuilderFee" && hl.noAutoBuilderFee !== true) {
@@ -624,7 +632,8 @@ export const world = async (
   // A previous test may have locked the shared wallet — restore the unlocked precondition.
   await wallet.vault.unlock(VERIFY).catch(() => undefined);
   const posted: Posted[] = [];
-  const timers = options.timers ?? manualTimer();
+  // The ticking test clock must not run ahead of the worker's real clock at the 180-day cap.
+  const timers = options.timers ?? manualTimer(Date.now() - 1000);
   const warns: string[] = [];
   const logger = { warn: (...args: unknown[]) => warns.push(String(args[0])) };
   const hl: HlState = { listed: new Map(), maxBuilderFee: 0, role: "user", ...options.hl };

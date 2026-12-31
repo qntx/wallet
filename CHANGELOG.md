@@ -9,6 +9,12 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ## [Unreleased]
 
+### Fixed
+
+- `@qntx/wallet-engine/apps/hyperliquid`: agent approval and renewal now bind `validUntil` to
+  the exact 180-day term permitted by the kernel, record the submitted agent address before
+  posting, and strictly match listed agent rows by address, name and expiry. (#646)
+
 ### Security
 
 - Hyperliquid owner actions and Polymarket authentication, batches and orders now require a
