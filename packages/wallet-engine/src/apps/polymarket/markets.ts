@@ -5,8 +5,6 @@
  * decimal strings; JSON-text fields are parsed strictly.
  */
 
-import type * as z from "zod/mini";
-
 import { CLOB_HOST, DATA_HOST, GAMMA_HOST } from "./constants.ts";
 import { PolymarketError } from "./errors.ts";
 import type { PolymarketHttp, PolymarketServerTime } from "./http.ts";
@@ -24,6 +22,7 @@ import {
   gammaMarketList,
   gammaSearch,
 } from "./schemas.ts";
+import type { SchemaOutput } from "./schemas.ts";
 
 export type PolymarketMarket = {
   readonly id: string;
@@ -168,8 +167,8 @@ const isString = (value: unknown): value is string => typeof value === "string";
 const isUint256 = (value: unknown): value is string =>
   typeof value === "string" && /^[0-9]{1,78}$/.test(value);
 
-type GammaMarket = z.output<typeof gammaMarket>;
-type GammaEvent = z.output<typeof gammaEvent>;
+type GammaMarket = SchemaOutput<typeof gammaMarket>;
+type GammaEvent = SchemaOutput<typeof gammaEvent>;
 
 const normalizeMarket = (raw: GammaMarket): PolymarketMarket => {
   const outcomes = jsonArray(raw.outcomes, isString, `market ${raw.id} outcomes`);
@@ -239,7 +238,7 @@ const normalizeEvent = (raw: GammaEvent): PolymarketEvent => ({
   markets: (raw.markets ?? []).map(normalizeMarket),
 });
 
-type ResolutionRow = z.output<typeof dataResolutions>["data"][number];
+type ResolutionRow = SchemaOutput<typeof dataResolutions>["data"][number];
 
 const normalizeResolution = (row: ResolutionRow): PolymarketResolution => ({
   ...(row.condition_id === undefined || row.condition_id === null

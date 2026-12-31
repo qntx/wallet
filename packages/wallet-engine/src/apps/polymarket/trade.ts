@@ -22,8 +22,6 @@
  * gateway availability `"available"` AND `closedOnly(group)` false; an unknown eligibility or a
  * failed read refuses closed. SELL, cancels and reads are never gated.
  */
-import type * as z from "zod/mini";
-
 import type { Wallet } from "@qntx/wallet";
 
 import type { AppAvailability, AppGroup, AppRequests, SetTimer } from "../spi.ts";
@@ -50,6 +48,7 @@ import type {
 } from "./orders.ts";
 import type { PolymarketPositions } from "./positions.ts";
 import { clobCancelResponse, clobPostOrderResponse } from "./schemas.ts";
+import type { SchemaOutput } from "./schemas.ts";
 import { ownerSignature, prepareOwner } from "./signing.ts";
 import { requireDepositWallet } from "./wallets.ts";
 
@@ -493,7 +492,7 @@ export function createPolymarketTrade(
   };
 
   const settleAnswer = async (
-    answer: z.output<typeof clobPostOrderResponse>,
+    answer: SchemaOutput<typeof clobPostOrderResponse>,
     group: AppGroup,
     orderId: string,
     signedIn: number,
