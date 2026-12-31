@@ -247,38 +247,101 @@ const condOrNull = nullable(conditionId);
 
 /* Gamma */
 
-/** Specs/gamma-openapi.yaml `Market` — the fields we read, nullable per the spec where noted. */
-export const gammaMarket = obj({
-  id: str({ max: 32 }),
-  conditionId,
-  slug: str({ max: 512 }),
-  question: textOrNull,
-  questionID: opt(condOrNull),
-  questionId: opt(condOrNull),
-  outcomes: text,
-  clobTokenIds: optNull(text),
-  positionIds: optNull(arr(uint256, 16)),
-  version: optNull(text),
-  negRisk: optNull(bool),
-  orderPriceMinTickSize: optNull(wireDecimal),
-  orderMinSize: optNull(wireDecimal),
-  acceptingOrders: optNull(bool),
-  active: optNull(bool),
-  closed: optNull(bool),
-  endDate: opt(dateOrNull),
-  outcomePrices: optNull(text),
-  volume: optNull(wireDecimal),
-  liquidity: optNull(wireDecimal),
-  makerBaseFee: opt(numOrNull),
-  takerBaseFee: opt(numOrNull),
+const jsonArray = (item: Schema<string>): Schema<string[]> => {
+  const list = arr(item, 64);
+  return make((v, o) => {
+    if (typeof v !== "string" || v.length > MAX_TEXT) {
+      return fail(v, o);
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(v);
+    } catch {
+      return fail(v, o);
+    }
+    return list.safeParse(parsed, o);
+  });
+};
+const UINT256_LIMIT = String(2n ** 256n);
+const assetId: Schema<string> = str({
+  re: UINT256_RE,
+  test: (id) => id.length < UINT256_LIMIT.length || id < UINT256_LIMIT,
 });
+const gammaId = str({ max: 32 });
+const gammaSlug = str({ max: 256 });
+const parentFields = {
+  id: optNull(gammaId),
+  slug: optNull(gammaSlug),
+  category: optNull(text),
+};
+
+const marketRow = <L extends Schema, Q extends Schema>(link: L, question: Q) => {
+  const base = obj({
+    events: optNull(arr(link, MAX_ITEMS)),
+    question,
+    id: gammaId,
+    conditionId,
+    slug: gammaSlug,
+    description: optNull(text),
+    resolutionSource: optNull(text),
+    category: optNull(text),
+    umaResolutionStatus: optNull(text),
+    umaResolutionStatuses: optNull(jsonArray(str())),
+    questionID: opt(condOrNull),
+    questionId: opt(condOrNull),
+    outcomes: jsonArray(str()),
+    clobTokenIds: optNull(jsonArray(assetId)),
+    positionIds: optNull(arr(assetId, 16)),
+    version: optNull(text),
+    negRisk: optNull(bool),
+    orderPriceMinTickSize: optNull(wireDecimal),
+    orderMinSize: optNull(wireDecimal),
+    acceptingOrders: optNull(bool),
+    active: optNull(bool),
+    closed: optNull(bool),
+    endDate: opt(dateOrNull),
+    outcomePrices: optNull(jsonArray(str())),
+    volume: optNull(wireDecimal),
+    liquidity: optNull(wireDecimal),
+    makerBaseFee: opt(numOrNull),
+    takerBaseFee: opt(numOrNull),
+  });
+  return make<SchemaOutput<typeof base> & { readonly assetIds: string[] }>((v, o) => {
+    const r = base.safeParse(v, o);
+    if (!r.success) {
+      return r;
+    }
+    const row = r.data;
+    const assetIds = row.version === "v2" ? row.positionIds : row.clobTokenIds;
+    if (
+      !assetIds ||
+      assetIds.length === 0 ||
+      assetIds.length !== row.outcomes.length ||
+      (row.outcomePrices && row.outcomePrices.length !== row.outcomes.length)
+    ) {
+      return fail(v, o);
+    }
+    return ok({ ...row, assetIds });
+  });
+};
+
+/* One embedded membership list proves a link; never recurse through backlinks. */
+const member = marketRow(obj(parentFields), optNull(text));
+const parent = obj({
+  ...parentFields,
+  markets: optNull(arr(member, MAX_MARKETS)),
+});
+
+/** Specs/gamma-openapi.yaml `Market` — the fields we read, nullable per the spec where noted. */
+export const gammaMarket = marketRow(parent, textOrNull);
 
 export const gammaMarketList = arr(gammaMarket, MAX_MARKETS);
 
 /** Specs/gamma-openapi.yaml `Event` — `markets` embeds full Market rows. */
 export const gammaEvent = obj({
-  id: str({ max: 32 }),
-  slug: str({ max: 512 }),
+  id: gammaId,
+  slug: gammaSlug,
+  category: optNull(text),
   title: textOrNull,
   active: optNull(bool),
   closed: optNull(bool),

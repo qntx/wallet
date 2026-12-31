@@ -1523,6 +1523,14 @@ export type PolymarketMarket = {
     readonly questionId?: string;
     readonly question: string;
     readonly slug: string;
+    readonly terms?: {
+        readonly rules: string;
+        readonly resolutionSource: string;
+        readonly category: string;
+        readonly eventId: string;
+        readonly eventSlug: string;
+    };
+    readonly disputed: boolean;
     readonly outcomes: ReadonlyArray<string>;
     readonly assetIds: ReadonlyArray<string>;
     readonly version: "v1" | "v2";
