@@ -654,10 +654,7 @@ export function createPolymarketTrade(
       /* A record written for another signer must never reach the approval — the L2 POST would
          refuse it anyway, but the user would already have signed the order. */
       if (creds.owner.toLowerCase() !== located.signer.toLowerCase()) {
-        throw new PolymarketError(
-          "not-enabled",
-          "signer mismatch",
-        );
+        throw new PolymarketError("not-enabled", "signer mismatch");
       }
       if (params.side === "BUY") {
         await assertOpenable(group);

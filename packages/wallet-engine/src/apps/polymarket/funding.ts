@@ -187,10 +187,7 @@ export function createPolymarketFunding(options: PolymarketFundingOptions): Poly
       }
       /* The batch submits through the builder-signed relayer — refuse before any request. */
       if (!options.hasBuilder) {
-        throw new PolymarketError(
-          "builder-required",
-          "relayer needs builder signer",
-        );
+        throw new PolymarketError("builder-required", "relayer needs builder signer");
       }
       const located = requireDepositWallet(await locateForSigning(options.account, group));
       const balance = await options.chain.erc20Balance(PUSD, located.wallet);

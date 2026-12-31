@@ -17,7 +17,7 @@ import type {
   HyperliquidRecovery,
   Submission,
 } from "./recovery.ts";
-import { watch } from "./wire.ts";
+import { assertClock, watch } from "./wire.ts";
 
 export type {
   HyperliquidActionOutcome,
@@ -106,18 +106,22 @@ export function createHyperliquidExchange(options: {
     })();
     return loaded;
   };
+  const ready = async (): Promise<ExchangeImpl> => {
+    await assertClock(options);
+    return load();
+  };
   return {
     begin,
     order: async (scope, action) => {
-      const x = await load();
+      const x = await ready();
       return x.order(scope, action);
     },
     cancel: async (scope, action) => {
-      const x = await load();
+      const x = await ready();
       return x.cancel(scope, action);
     },
     action: async (scope, action) => {
-      const x = await load();
+      const x = await ready();
       return x.action(scope, action);
     },
     recover: async ({ walletId, groupIndex }) => {

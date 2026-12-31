@@ -1051,8 +1051,11 @@ describe("app-sourced request origins", () => {
     ]);
 
     /* The stamped prepare ignores any extra origin argument. */
-    const forge = async (origin: unknown): Promise<PendingRequest> =>
-      Reflect.apply(polymarket!.requests.prepare, undefined, [input, origin]);
+    const forge = async (origin: unknown): Promise<void> => {
+      await Promise.resolve(
+        Reflect.apply(polymarket!.requests.prepare, undefined, [input, origin]),
+      );
+    };
     await forge({ kind: "app", id: "hyperliquid" });
     await forge({ kind: "internal" });
     await forge({ kind: "browser", origin: "https://dapp.example" });

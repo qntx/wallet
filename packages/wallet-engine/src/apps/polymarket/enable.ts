@@ -290,10 +290,7 @@ export function createPolymarketEnable(
       /* A legacy Safe cannot be enabled here — read-only until the user migrates on
          polymarket.com (design.md §locate). */
       flow.write({ status: "needs-migration", step: undefined, requestId: undefined });
-      throw new PolymarketError(
-        "needs-migration",
-        "migrate Safe to deposit wallet",
-      );
+      throw new PolymarketError("needs-migration", "migrate Safe to deposit wallet");
     }
     if (!account.deployed) {
       flow.write({ step: "deploy-wallet" });
@@ -353,11 +350,7 @@ export function createPolymarketEnable(
       /* The batch submits through the builder-signed relayer — refuse before any request (the
          nonce read included) rather than after the user's signature. */
       if (options.builder === undefined) {
-        fail(
-          flow,
-          "builder-required",
-          "relayer needs builder signer",
-        );
+        fail(flow, "builder-required", "relayer needs builder signer");
       }
       const nonce = await chain.walletNonce(account.wallet);
       const deadline = Math.floor(options.now() / 1000) + BATCH_DEADLINE_SECONDS;

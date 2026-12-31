@@ -287,10 +287,7 @@ export function createPolymarketPositions(options: {
     params: { readonly conditionId: string; readonly amount?: bigint },
   ): Promise<PolymarketPendingAction & { preview: PolymarketPositionPreview }> => {
     if (!options.hasBuilder) {
-      throw new PolymarketError(
-        "builder-required",
-        "relayer needs builder signer",
-      );
+      throw new PolymarketError("builder-required", "relayer needs builder signer");
     }
     if (!isBytes32(params.conditionId)) {
       throw new PolymarketError("invalid-input", "invalid condition id");

@@ -21,7 +21,6 @@ import type { HyperliquidMarkets } from "./markets.ts";
 import { difference } from "./numbers.ts";
 import {
   HyperliquidRecoveryKind,
-  assertClock,
   hasOnlyKeys,
   hex,
   info,
@@ -893,7 +892,6 @@ export function createHyperliquidExchangeImpl(
     return { kind: "unknown", cloid: leg.cloid };
   };
   const execute = async (scope: Submission, action: HyperliquidL1Action) => {
-    await assertClock(options);
     alive(scope);
     const { agent, signal } = scope;
     const nonce = options.clock.nextNonce(agent.address);

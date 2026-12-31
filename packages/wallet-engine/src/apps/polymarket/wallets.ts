@@ -42,10 +42,7 @@ import { relayerDeployed } from "./schemas.ts";
  */
 export const requireDepositWallet = (located: PolymarketAccount): PolymarketAccount => {
   if (located.kind === "safe") {
-    throw new PolymarketError(
-      "needs-migration",
-      "migrate Safe to deposit wallet",
-    );
+    throw new PolymarketError("needs-migration", "migrate Safe to deposit wallet");
   }
   if (!located.deployed) {
     throw new PolymarketError("not-enabled", "the deposit wallet is not deployed yet");
