@@ -38,8 +38,8 @@ export type HyperliquidPendingAction = {
   readonly outcome: Promise<HyperliquidActionOutcome>;
 };
 
-type ApprovalFlow = Pick<AppFlow, "assertActive" | "write"> & {
-  readonly dispatching?: () => void | Promise<void>;
+type ApprovalFlow = Partial<Pick<AppFlow, "assertActive" | "write">> & {
+  readonly dispatching?: (nonce: number) => void | Promise<void>;
 };
 export type HyperliquidUserSigned = {
   readonly [K in HyperliquidUserSignedKey]: (
@@ -110,15 +110,15 @@ export function createHyperliquidUserSigned(options: {
           });
         },
       );
-      flow?.assertActive();
-      flow?.write({ requestId: pending.id });
+      flow?.assertActive?.();
+      flow?.write?.({ requestId: pending.id });
       return trackPending(requests, pending, async (result) => {
         if (!("kind" in result) || result.kind !== "evm.typed-data") {
           unavailable("malformed signature");
         }
         const signature = signatureOf(result.signature);
         current?.();
-        await flow?.dispatching?.();
+        await flow?.dispatching?.(nonce);
         const reply = await post(options.transport, { action, nonce, signature });
         return { kind: reply?.["status"] === "ok" ? "ok" : "unknown" };
       });

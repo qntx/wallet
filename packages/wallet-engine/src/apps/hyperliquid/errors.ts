@@ -28,15 +28,27 @@ export type HyperliquidErrorCategory =
   /** The user refused, or the approval request expired or was invalidated. */
   | "approval-rejected"
   /** An enablement flow is already running for the group — wait or cancel it. */
-  | "busy";
+  | "busy"
+  /** Remote removal of the trading agent and/or builder fee authority is not yet confirmed. */
+  | "incomplete-revocation";
 
 export class HyperliquidError extends Error {
   readonly category: HyperliquidErrorCategory;
+  /** Present on `incomplete-revocation`: which remote authorities remain unconfirmed. */
+  readonly remaining?: { readonly agent: boolean; readonly builderFee: boolean };
 
-  constructor(category: HyperliquidErrorCategory, message: string, cause?: unknown) {
+  constructor(
+    category: HyperliquidErrorCategory,
+    message: string,
+    cause?: unknown,
+    remaining?: { readonly agent: boolean; readonly builderFee: boolean },
+  ) {
     super(message, { cause });
     this.name = "HyperliquidError";
     this.category = category;
+    if (remaining !== undefined) {
+      this.remaining = remaining;
+    }
   }
 }
 

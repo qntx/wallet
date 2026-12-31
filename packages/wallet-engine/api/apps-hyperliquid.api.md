@@ -953,13 +953,15 @@ export type HyperliquidClock = {
     readonly nextNonce: (signer: string) => number;
 };
 
-// @public
-type HyperliquidDeposit = {
+// @public (undocumented)
+export type HyperliquidDeposit = {
     readonly kind: "approval-required";
     readonly approval: HyperliquidPendingAction;
+    readonly quote: HyperliquidDepositQuote;
 } | {
     readonly kind: "deposit";
     readonly deposit: HyperliquidPendingAction;
+    readonly quote: HyperliquidDepositQuote;
 };
 
 // @public
@@ -973,6 +975,34 @@ export type HyperliquidDepositInfo = {
     readonly dex: "perps" | "spot";
 };
 
+// @public (undocumented)
+export type HyperliquidDepositQuote = {
+    readonly owner: string;
+    readonly network: string;
+    readonly amount: bigint;
+    readonly minimum: bigint;
+    readonly maxFee: bigint;
+    readonly netMinimum: bigint;
+    readonly burnLimit: bigint;
+    readonly expectedSeconds: number;
+    readonly allowance: bigint;
+    readonly approvalRequired: boolean;
+    readonly dex: "perps" | "spot";
+};
+
+// @public (undocumented)
+export type HyperliquidDepositSettlement = {
+    readonly status: "pending";
+    readonly burnTxHash: string;
+    readonly burnConfirmed: boolean;
+} | {
+    readonly status: "credited";
+    readonly burnTxHash: string;
+    readonly amount: bigint;
+    readonly time: number;
+    readonly ledgerHash: string;
+};
+
 // @public
 export type HyperliquidDetail = {
     readonly agent?: HyperliquidGroupAgent;
@@ -983,9 +1013,16 @@ export type HyperliquidDetail = {
 
 // @public (undocumented)
 export class HyperliquidError extends Error {
-    constructor(category: HyperliquidErrorCategory, message: string, cause?: unknown);
+    constructor(category: HyperliquidErrorCategory, message: string, cause?: unknown, remaining?: {
+        readonly agent: boolean;
+        readonly builderFee: boolean;
+    });
     // (undocumented)
     readonly category: HyperliquidErrorCategory;
+    readonly remaining?: {
+        readonly agent: boolean;
+        readonly builderFee: boolean;
+    };
 }
 
 // @public
@@ -1017,16 +1054,27 @@ export type HyperliquidErrorCategory = "network" |
 /** The user refused, or the approval request expired or was invalidated. */
 "approval-rejected" |
 /** An enablement flow is already running for the group — wait or cancel it. */
-"busy";
+"busy" |
+/** Remote removal of the trading agent and/or builder fee authority is not yet confirmed. */
+"incomplete-revocation";
 
 // @public (undocumented)
 export type HyperliquidFund = {
     readonly depositInfo: HyperliquidDepositInfo;
+    readonly quoteDeposit: (group: HyperliquidGroup, params: {
+        readonly amount: bigint;
+        readonly dex?: "perps" | "spot";
+    }) => Promise<HyperliquidDepositQuote>;
     readonly deposit: (group: HyperliquidGroup, params: {
         readonly amount: bigint;
         readonly fee: EvmFee;
         readonly dex?: "perps" | "spot";
     }) => Promise<HyperliquidDeposit>;
+    readonly depositStatus: (group: HyperliquidGroup, params: {
+        readonly burnTxHash: string;
+        readonly minAmount: bigint;
+        readonly since: number;
+    }) => Promise<HyperliquidDepositSettlement>;
 };
 
 // @public
@@ -1144,6 +1192,19 @@ export type HyperliquidPendingAction = {
     readonly outcome: Promise<HyperliquidActionOutcome>;
 };
 
+// @public (undocumented)
+export type HyperliquidPendingWithdrawal = {
+    readonly owner: string;
+    readonly destination: string;
+    readonly network: string;
+    readonly nonce: number;
+    readonly amount: string;
+    readonly venueFee: string;
+    readonly netAmount: string;
+    readonly submittedAt: number;
+    readonly baselineBalance?: string;
+};
+
 // @public
 export type HyperliquidPlaceResult = {
     readonly outcomes: ReadonlyArray<HyperliquidOrderOutcome>;
@@ -1172,10 +1233,15 @@ export type HyperliquidProvider = {
             readonly token: string;
             readonly amount: string;
         }) => Promise<HyperliquidPendingAction>;
+        readonly quoteWithdraw: (group: HyperliquidGroup, params: {
+            readonly destination: string;
+            readonly amount: string;
+        }) => Promise<HyperliquidWithdrawQuote>;
         readonly withdraw: (group: HyperliquidGroup, params: {
             readonly destination: string;
             readonly amount: string;
         }) => Promise<HyperliquidPendingAction>;
+        readonly withdrawStatus: (group: HyperliquidGroup) => Promise<HyperliquidWithdrawalSettlement | undefined>;
     };
     readonly live?: HyperliquidLive;
 };
@@ -1302,6 +1368,31 @@ export type HyperliquidTriggerParams = {
     readonly market?: boolean;
     readonly price?: string;
     readonly slippageBps?: number;
+};
+
+// @public (undocumented)
+export type HyperliquidWithdrawalSettlement = {
+    readonly status: "pending";
+    readonly withdrawal: HyperliquidPendingWithdrawal;
+    readonly venueRecorded: boolean;
+} | {
+    readonly status: "credited";
+    readonly withdrawal: HyperliquidPendingWithdrawal;
+    readonly amount: string;
+    readonly time: number;
+    readonly ledgerHash: string;
+};
+
+// @public (undocumented)
+export type HyperliquidWithdrawQuote = {
+    readonly owner: string;
+    readonly destination: string;
+    readonly network: string;
+    readonly amount: string;
+    readonly venueFee: string;
+    readonly netAmount: string;
+    readonly expectedSeconds: number;
+    readonly withdrawable: string;
 };
 
 // @public

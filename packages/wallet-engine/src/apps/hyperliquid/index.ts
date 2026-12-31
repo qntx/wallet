@@ -11,11 +11,17 @@ export { HyperliquidError } from "./errors.ts";
 export type { HyperliquidErrorCategory } from "./errors.ts";
 export { HYPERLIQUID_DEPOSIT } from "./provider.ts";
 export type {
+  HyperliquidDeposit,
   HyperliquidDepositInfo,
+  HyperliquidDepositQuote,
+  HyperliquidDepositSettlement,
   HyperliquidFund,
+  HyperliquidPendingWithdrawal,
   HyperliquidProvider,
   HyperliquidQuote,
   HyperliquidQuotePreview,
+  HyperliquidWithdrawQuote,
+  HyperliquidWithdrawalSettlement,
 } from "./provider.ts";
 export type { HyperliquidPendingAction } from "./user-signed.ts";
 export type { HyperliquidSocket, HyperliquidSocketStatus } from "./socket.ts";

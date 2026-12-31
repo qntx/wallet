@@ -14,6 +14,13 @@ import { createHyperliquidClock } from "./clock.ts";
 import type { HyperliquidClock } from "./clock.ts";
 import { HyperliquidError } from "./errors.ts";
 import { createHyperliquidExchange } from "./exchange.ts";
+import type {
+  HyperliquidDeposit,
+  HyperliquidDepositQuote,
+  HyperliquidDepositSettlement,
+  HyperliquidWithdrawQuote,
+  HyperliquidWithdrawalSettlement,
+} from "./funding.ts";
 import { createHyperliquidLive } from "./live.ts";
 import type { HyperliquidLive } from "./live.ts";
 import { createHyperliquidMarkets } from "./markets.ts";
@@ -27,16 +34,16 @@ import { createHyperliquidTransport } from "./transport.ts";
 import type { HyperliquidTransportOptions } from "./transport.ts";
 import { createHyperliquidUserSigned } from "./user-signed.ts";
 import type { HyperliquidPendingAction, HyperliquidUserSigned } from "./user-signed.ts";
-import {
-  accountRef,
-  invalid,
-  isNonNegInt,
-  isRecord,
-  networks,
-  sessionError,
-  trackPending,
-  unavailable,
-} from "./wire.ts";
+import { networks, sessionError, unavailable } from "./wire.ts";
+
+export type {
+  HyperliquidDeposit,
+  HyperliquidDepositQuote,
+  HyperliquidDepositSettlement,
+  HyperliquidPendingWithdrawal,
+  HyperliquidWithdrawQuote,
+  HyperliquidWithdrawalSettlement,
+} from "./funding.ts";
 
 /** What a quote preview shows the interface: the wire-ready order and its value checks. */
 export type HyperliquidQuotePreview = {
@@ -118,11 +125,20 @@ export type HyperliquidProvider = {
         readonly amount: string;
       },
     ) => Promise<HyperliquidPendingAction>;
-    /** Withdraw USDC to the owner's Arbitrum address — the bridge fee applies at the bridge. */
+    /** Quote the venue fee, net amount, and arrival estimate before signing a withdrawal. */
+    readonly quoteWithdraw: (
+      group: HyperliquidGroup,
+      params: { readonly destination: string; readonly amount: string },
+    ) => Promise<HyperliquidWithdrawQuote>;
+    /** Withdraw USDC to an Arbitrum address — persists the pending nonce before dispatch. */
     readonly withdraw: (
       group: HyperliquidGroup,
       params: { readonly destination: string; readonly amount: string },
     ) => Promise<HyperliquidPendingAction>;
+    /** Track a pending withdrawal until venue ledger record and destination credit confirm. */
+    readonly withdrawStatus: (
+      group: HyperliquidGroup,
+    ) => Promise<HyperliquidWithdrawalSettlement | undefined>;
   };
   /**
    * Streaming views over the WebSocket transport — present only when the provider was built with a
@@ -163,79 +179,19 @@ export const HYPERLIQUID_DEPOSIT: Record<"Mainnet" | "Testnet", HyperliquidDepos
   Testnet: networks.Testnet.deposit,
 };
 
-/** The eth_call selectors the deposit reads: localMinter(), burnLimitsPerMessage, allowance. */
-const SEL_LOCAL_MINTER = "0xcb75c11c";
-const SEL_BURN_LIMIT = "0xa56ec632";
-const SEL_ALLOWANCE = "0xdd62ed3e";
-
-const ethCallWord = async (client: PublicClient, to: string, data: string): Promise<string> => {
-  const result: unknown = await client.transport.request({
-    method: "eth_call",
-    params: [{ to, data }, "latest"],
-  });
-  if (typeof result !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(result)) {
-    unavailable("malformed CCTP read");
-  }
-  return result;
-};
-
-const word = (v: string): string => v.slice(2).toLowerCase().padStart(64, "0");
-
-/**
- * The two-call CCTP deposit flow. When the messenger's USDC allowance is short, only the
- * exact-amount approve opens — the deposit call cannot be prepared yet (`eth_estimateGas` would
- * revert on-chain while the approval is unmined), so the host approves it and calls `deposit` again
- * once the approval confirmed; the re-read allowance then covers the amount and only the burn
- * request opens.
- */
-export type HyperliquidDeposit =
-  | {
-      readonly kind: "approval-required";
-      /** The exact-amount USDC approve for the TokenMessengerV2. */
-      readonly approval: HyperliquidPendingAction;
-    }
-  | {
-      readonly kind: "deposit";
-      /** The `depositForBurnWithHook` transaction. */
-      readonly deposit: HyperliquidPendingAction;
-    };
-
-/** What the Iris forward-fee endpoint contributes: flat fee + the burn's bps minimum. */
-const fetchMaxFee = async (
-  fetcher: typeof globalThis.fetch,
-  url: string,
-  amount: bigint,
-): Promise<bigint> => {
-  let body: unknown;
-  try {
-    const res = await fetcher(url);
-    body = res.ok ? await res.json() : undefined;
-  } catch {
-    body = undefined;
-  }
-  if (Array.isArray(body)) {
-    for (const row of body) {
-      if (isRecord(row) && row["finalityThreshold"] === 1000) {
-        const { minimumFee, forwardFee } = row;
-        if (isNonNegInt(minimumFee) && isRecord(forwardFee) && isNonNegInt(forwardFee["high"])) {
-          return BigInt(forwardFee["high"]) + (amount * BigInt(minimumFee) + 9999n) / 10_000n;
-        }
-        break;
-      }
-    }
-  }
-  return unavailable("malformed Circle fee");
-};
-
 export type HyperliquidFund = {
   /** The CCTP route constants for the provider's network. */
   readonly depositInfo: HyperliquidDepositInfo;
+  /** Quote the CCTP minimum, fee, net minimum, burn limit, timing, and allowance before approval. */
+  readonly quoteDeposit: (
+    group: HyperliquidGroup,
+    params: { readonly amount: bigint; readonly dex?: "perps" | "spot" },
+  ) => Promise<HyperliquidDepositQuote>;
   /**
    * Fund the Hyperliquid account from the group's Arbitrum USDC through Circle's CCTP: an
    * exact-amount `approve` to the TokenMessengerV2 when the allowance is short, then a
    * `depositForBurnWithHook` routed to the CctpForwarder (domain 19, finality 1000). `amount` is
-   * USDC base units (6 decimals); it must exceed the Circle fee and fit the per-message burn limit.
-   * Both request outcomes are reported.
+   * USDC base units (6 decimals); it must clear the CCTP minimum and fit the burn limit.
    */
   readonly deposit: (
     group: HyperliquidGroup,
@@ -246,6 +202,11 @@ export type HyperliquidFund = {
       readonly dex?: "perps" | "spot";
     },
   ) => Promise<HyperliquidDeposit>;
+  /** Distinguish an unconfirmed or confirmed Arbitrum burn from a confirmed perpetual credit. */
+  readonly depositStatus: (
+    group: HyperliquidGroup,
+    params: { readonly burnTxHash: string; readonly minAmount: bigint; readonly since: number },
+  ) => Promise<HyperliquidDepositSettlement>;
 };
 
 /**
@@ -327,7 +288,7 @@ export function createHyperliquidProvider(
   const clock = createHyperliquidClock(options.now);
   const transport = createHyperliquidTransport({ ...options, clock });
   const { network, now, wallet, requests, socket } = options;
-  const { deposit: route, fees } = networks[network];
+  const { deposit: route } = networks[network];
   const config = { transport };
   const markets = createHyperliquidMarkets(config);
   const account = createHyperliquidAccount(config);
@@ -365,6 +326,16 @@ export function createHyperliquidProvider(
     storage: options.storage,
     coin: actions.coin,
   });
+  const fundingDeps = {
+    network,
+    fetch: options.fetch,
+    now,
+    transport,
+    requests,
+    storage: options.storage,
+    networks: options.networks,
+    ownerOf,
+  };
   return {
     markets,
     account,
@@ -408,54 +379,32 @@ export function createHyperliquidProvider(
       toPerp: async (group, amount) => userSigned.usdClassTransfer(group, { amount, toPerp: true }),
       usdSend: userSigned.usdSend,
       spotSend: userSigned.spotSend,
-      withdraw: userSigned.withdraw,
+      quoteWithdraw: async (group, params) => {
+        const mod = await import("./funding.ts");
+        return mod.quoteWithdraw(fundingDeps, group, params);
+      },
+      withdraw: async (group, params) => {
+        const mod = await import("./funding.ts");
+        return mod.withdraw(fundingDeps, userSigned, group, params);
+      },
+      withdrawStatus: async (group) => {
+        const mod = await import("./funding.ts");
+        return mod.withdrawStatus(fundingDeps, group);
+      },
     },
     fund: {
       depositInfo: route,
-      deposit: async (group, { amount, fee, dex }) => {
-        if (requests === undefined || options.networks === undefined) {
-          readOnly();
-        }
-        const { network, tokenMessenger: spender, usdc: token } = route;
-        const client = options.networks.client(network);
-        const owner = await ownerOf(group);
-        /* The Circle fee bound is read before any request is opened: a deposit it would
-           consume, or a fee answer we cannot parse, is refused with no prompt shown. */
-        const maxFee = await fetchMaxFee(options.fetch, fees, amount);
-        if (amount <= maxFee) {
-          invalid("deposit must exceed fee");
-        }
-        // The minter address is the low 20 bytes of the checked 32-byte ABI word.
-        const minter = await ethCallWord(client, spender, SEL_LOCAL_MINTER);
-        const limit = BigInt(
-          await ethCallWord(client, `0x${minter.slice(26)}`, SEL_BURN_LIMIT + word(token)),
-        );
-        if (amount > limit) {
-          invalid("deposit above burn limit");
-        }
-        const common = { account: accountRef(group), network, amount, fee };
-        /* An exact-amount approve only when the allowance is short — the pipeline itself
-           refuses an overwrite of a nonzero allowance, so the read must come first. The deposit
-           request is not prepared here: its estimateGas reverts on a real chain while the
-           approval is unmined. The host calls `deposit` again after the approval confirmed. */
-        const allowance = BigInt(
-          await ethCallWord(client, token, SEL_ALLOWANCE + word(owner) + word(spender)),
-        );
-        const approve = allowance < amount;
-        const pending = await requests.prepare(
-          approve
-            ? { ...common, method: "evm-approve", token, spender }
-            : { ...common, method: "evm-cctp", dex: dex ?? route.dex, maxFee },
-        );
-        const action = trackPending(requests, pending, (result) => {
-          if (!("family" in result)) {
-            unavailable("missing transaction");
-          }
-          return { kind: "ok" };
-        });
-        return approve
-          ? { kind: "approval-required", approval: action }
-          : { kind: "deposit", deposit: action };
+      quoteDeposit: async (group, params) => {
+        const mod = await import("./funding.ts");
+        return mod.quoteDeposit(fundingDeps, group, params);
+      },
+      deposit: async (group, params) => {
+        const mod = await import("./funding.ts");
+        return mod.deposit(fundingDeps, group, params);
+      },
+      depositStatus: async (group, params) => {
+        const mod = await import("./funding.ts");
+        return mod.depositStatus(fundingDeps, group, params);
       },
     },
   };

@@ -143,6 +143,10 @@ export type HlState = {
     readonly burnLimit?: bigint;
     /** `allowance(owner, messenger)` on USDC — defaults to 0 (approve runs). */
     readonly allowance?: bigint;
+    /** `balanceOf(address)` on USDC — defaults to 0. */
+    readonly balance?: bigint;
+    /** `eth_getTransactionReceipt(hash)` answers — absent returns null. */
+    readonly receipts?: ReadonlyMap<string, { readonly status: "0x1" | "0x0" }>;
   };
 };
 
@@ -223,11 +227,21 @@ export const hlFetch =
         hl.noAutoList !== true &&
         !(isRecord(answer) && answer["status"] === "err")
       ) {
-        hl.listed.set(String(action["agentAddress"]), listAgent(timers, action));
+        const entry = listAgent(timers, action);
+        for (const [key, value] of hl.listed) {
+          if (value.name === entry.name) {
+            hl.listed.delete(key);
+          }
+        }
+        hl.listed.set(entry.address, entry);
       }
-      if (action["type"] === "approveBuilderFee" && hl.noAutoBuilderFee !== true) {
-        // The confirmation poll reads maxBuilderFee — a committed approval raises it.
-        hl.maxBuilderFee = 10000;
+      if (
+        action["type"] === "approveBuilderFee" &&
+        hl.noAutoBuilderFee !== true &&
+        !(isRecord(answer) && answer["status"] === "err")
+      ) {
+        // The confirmation poll reads maxBuilderFee — a committed approval raises or zeros it.
+        hl.maxBuilderFee = action["maxFeeRate"] === "0%" ? 0 : 10000;
       }
       return Response.json(answer, { headers });
     }
@@ -385,7 +399,9 @@ const arbRpc = async (init: RequestInit | undefined, hl: HlState): Promise<Respo
       ? word(hl.arb?.burnLimit ?? 0xffffffffffffffffn)
       : callData.startsWith("0xdd62ed3e")
         ? word(hl.arb?.allowance ?? 0n)
-        : `0x${"00".repeat(32)}`;
+        : callData.startsWith("0x70a08231")
+          ? word(hl.arb?.balance ?? 0n)
+          : `0x${"00".repeat(32)}`;
   /* On a real chain depositForBurnWithHook reverts while the approve is unmined — mirror that:
      estimateGas answers an execution-reverted error whenever the allowance is below the amount
      encoded in the call's first argument. */
@@ -410,11 +426,13 @@ const arbRpc = async (init: RequestInit | undefined, hl: HlState): Promise<Respo
           ? callResult
           : body["method"] === "eth_getTransactionCount"
             ? "0x0"
-            : body["method"] === "eth_estimateGas"
-              ? estimateResult
-              : body["method"] === "eth_feeHistory"
-                ? { baseFeePerGas: ["0x1"], gasUsedRatio: [0.1], oldestBlock: "0x1" }
-                : "0x0";
+            : body["method"] === "eth_getTransactionReceipt"
+              ? (hl.arb?.receipts?.get(String(params[0]).toLowerCase()) ?? null)
+              : body["method"] === "eth_estimateGas"
+                ? estimateResult
+                : body["method"] === "eth_feeHistory"
+                  ? { baseFeePerGas: ["0x1"], gasUsedRatio: [0.1], oldestBlock: "0x1" }
+                  : "0x0";
   return Response.json({ jsonrpc: "2.0", id: 1, result });
 };
 

@@ -866,20 +866,28 @@ visible but marked, never as live.
 
 ### Funding
 
+`fund.quoteDeposit(group, { amount, dex? })` quotes the CCTP minimum, Circle forward fee, net
+minimum, burn limit, expected arrival time, and allowance before any approval opens.
 `fund.deposit(group, { amount, fee, dex? })` prepares the CCTP deposit — a USDC
 `depositForBurnWithHook` on Arbitrum's TokenMessengerV2 that Circle's CctpForwarder mints on
 HyperEVM into the Hyperliquid account (destination domain 19, confirmed finality;
-`HYPERLIQUID_DEPOSIT` has the contracts per network and `dex` defaults to `"perps"`). The
-provider reads the Circle forward fee from Iris and refuses a deposit the fee would consume or
-that exceeds the on-chain per-message burn limit. It is a two-call flow: when the messenger's
-USDC allowance is short the result is `approval-required` carrying only an exact-amount approve
-request (the burn call cannot be prepared while the approval is unmined — its `eth_estimateGas`
-reverts); the host approves it and calls `deposit` again, and the re-read allowance then yields
-the `deposit` variant carrying the burn request.
+`HYPERLIQUID_DEPOSIT` has the contracts per network and `dex` defaults to `"perps"`). It refuses
+deposits below the CCTP minimum or above the on-chain per-message burn limit before opening an
+approval. It is a two-call flow: when the messenger's USDC allowance is short the result is
+`approval-required` carrying only an exact-amount approve request (the burn call cannot be
+prepared while the approval is unmined — its `eth_estimateGas` reverts); the host approves it and
+calls `deposit` again, and the re-read allowance then yields the `deposit` variant carrying the
+burn request. `fund.depositStatus(group, { burnTxHash, minAmount, since })` distinguishes an
+unconfirmed or confirmed Arbitrum burn (`pending`) from a confirmed Hyperliquid ledger credit
+(`credited`).
 `transfer.{toPerp,toSpot}` move USDC between the owner's spot and perp accounts, `usdSend`/
-`spotSend` send to another address and `withdraw` sends USDC back to the owner's Arbitrum
-address. Every one opens an approval request: the returned `HyperliquidPendingAction` carries
-the `requestId` to render and an `outcome` promise (`ok`, or `unknown` — may have committed).
+`spotSend` send to another address, `transfer.quoteWithdraw(group, { destination, amount })`
+quotes the venue fee, net amount and arrival estimate before signing, `transfer.withdraw` persists
+the pending nonce before dispatch (refusing blind re-signing across restart), and
+`transfer.withdrawStatus(group)` tracks settlement until the venue ledger entry and Arbitrum
+credit confirm. Every action opens an approval request: the returned `HyperliquidPendingAction`
+carries the `requestId` to render and an `outcome` promise (`ok`, or `unknown` — may have
+committed).
 
 ### Builder fees
 
@@ -889,7 +897,11 @@ and this session confirmed `maxBuilderFee` still covers it. Declining the approv
 `enabled` with `builder: "declined"` (orders carry no builder); the decline persists across
 unlock, renew and re-enable until `apps.hyperliquid.approveBuilder(group)` obtains an
 approval. There is no default fee, the attached rate is never above the approved one, and
-`feeRateTenthsBps` is 1–100 (tenths of a basis point, 0.1–10 bp).
+`feeRateTenthsBps` is 1–100 (tenths of a basis point, 0.1–10 bp). Calling `disable` with
+`revoke: true` confirms remote removal of both the trading agent and any active builder fee
+authority (`maxFeeRate: "0%"`); if either remains unconfirmed, it throws
+`HyperliquidError("incomplete-revocation")` with `remaining: { agent, builderFee }` while keeping
+`step: "revoke"` so a retry finishes the remaining authority without repeating a confirmed step.
 
 ### Scope
 

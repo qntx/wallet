@@ -272,6 +272,7 @@ const dex = { dex: (v: unknown) => (v === undefined || typeof v === "string" ? v
 const account = { ...user, ...dex };
 const fills = { ...user, aggregateByTime: flag };
 const windowFields = { startTime: uint, endTime: nullableTime };
+const timed = { ...user, startTime: nullableTime, endTime: nullableTime };
 const reads = {
   metaAndAssetCtxs: dex,
   allMids: dex,
@@ -284,7 +285,8 @@ const reads = {
   clearinghouseState: account,
   frontendOpenOrders: account,
   userFills: fills,
-  userFunding: { ...user, startTime: nullableTime, endTime: nullableTime },
+  userFunding: timed,
+  userNonFundingLedgerUpdates: timed,
   orderStatus: { ...user, oid: (v: unknown) => (isCloid(v) ? v : uint(v)) },
   maxBuilderFee: { ...user, builder: address },
   extraAgents: user,
