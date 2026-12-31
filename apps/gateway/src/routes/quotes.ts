@@ -2,6 +2,7 @@ import { sValidator } from "@hono/standard-validator";
 import { Hono } from "hono";
 
 import {
+  SOLANA_MAINNET,
   bridgeQuote,
   bridgeQuoteRequest,
   swapQuote,
@@ -89,9 +90,20 @@ export function quotesRoutes(deps: {
       }),
       async (c) => {
         /* Jupiter serves keyless — the route is always available; a configured key only sets
-           the upstream header. */
-        const { inputMint, outputMint, amount, taker, slippageBps, platformFeeBps, feeAccount } =
-          c.req.valid("query");
+           the upstream header. The live gateway stays mainnet-only. */
+        const {
+          network,
+          inputMint,
+          outputMint,
+          amount,
+          taker,
+          slippageBps,
+          platformFeeBps,
+          feeAccount,
+        } = c.req.valid("query");
+        if (network !== SOLANA_MAINNET) {
+          throw new GatewayHttpError(400, "invalid-request");
+        }
         const result: JupiterQuote = await jupiterQuote(
           deps.forwarder,
           deps.jupiter,

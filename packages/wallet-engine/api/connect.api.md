@@ -68,6 +68,7 @@ type AcrossBridgeQuote = {
     readonly destinationNetwork: string;
     readonly quoteTimestamp: number;
     readonly fillDeadline: number;
+    readonly expectedFillTimeSec: number;
     readonly exclusiveRelayer: string;
     readonly exclusivityParameter: number;
     readonly spokePool: string;
@@ -1206,6 +1207,7 @@ type Options = {
     readonly chains: ReturnType<typeof chains>;
     readonly isWalletIncomplete?: (walletId: string) => boolean;
     readonly jupiterFee?: JupiterFeeConfig;
+    readonly allowNonProdJupiter?: boolean;
     readonly zeroxFee?: ZeroExFeeConfig;
 };
 
@@ -2394,6 +2396,12 @@ type TrackedTransaction = {
     readonly replaces?: string;
     readonly parentId?: string;
     readonly sparkDeposit?: SparkDepositTag;
+    readonly bridge?: {
+        readonly provider: "across";
+        readonly destinationNetwork: string;
+        readonly fillDeadline: number;
+        readonly expectedFillTimeSec: number;
+    };
     readonly sparkExit?: SparkExitTag;
     readonly rebroadcast?: false;
     readonly stuck?: boolean | undefined;

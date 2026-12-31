@@ -13,16 +13,18 @@ import type { SignRequest } from "@qntx/wallet-chains";
 import {
   decodeSolana,
   PROGRAM_IDS,
+  WSOL_MINT,
   namedTableAccounts,
   parseCompiledMessage,
   associatedTokenAddress,
 } from "@qntx/wallet-chains/solana";
-import type { chains } from "@qntx/wallet/chains";
+import { chains } from "@qntx/wallet/chains";
 
 import { CLIENT_ID_HEADER } from "../src/gateway/contract/primitives.ts";
 import type { SwapQuoteSolanaResponse } from "../src/gateway/contract/quotes.ts";
 import { createGatewayFixture } from "../src/gateway/contract/testing/index.ts";
 import {
+  SolanaClusterBindingError,
   createMemoryEngineStore,
   createMemoryPublicStore,
   createWalletEngine,
@@ -436,6 +438,7 @@ const quoteWorld = async (f = fixture, jupiterFee?: typeof FEE_CONFIG, mockAccou
     prices: number[];
     host: number[];
     build: SwapQuoteSolanaResponse;
+    rawQuote?: unknown;
     holdGateway?: (() => Promise<void>) | undefined;
   } = { now: 0, units: 181_818, prices: [10_000], host: [20_000], build };
   const overrides = new Map<string, (host: boolean) => unknown>();
@@ -474,6 +477,9 @@ const quoteWorld = async (f = fixture, jupiterFee?: typeof FEE_CONFIG, mockAccou
         gatewayCalls.push(pathname);
         if (pathname === "/v1/quotes/swap/solana" && state.holdGateway !== undefined) {
           await state.holdGateway();
+        }
+        if (pathname === "/v1/quotes/swap/solana" && "rawQuote" in state) {
+          return Response.json(state.rawQuote);
         }
         return gateway(request);
       }
@@ -1084,6 +1090,58 @@ describe("Jupiter network fee estimates", () => {
       await close();
     }
   });
+
+  // @spec WE-SWAP-JUP-FEE
+  it("quotes_jupiter_network_fees_read_only", async () => {
+    const { engine, state, calls, quote, close } = await quoteWorld();
+    try {
+      const prepareRequest = vi.spyOn(engine.requests, "prepare");
+      const sign = vi.spyOn(engine.signers.apis, "sign");
+      const quoted = await quote();
+      expect(quoted).toMatchObject({
+        provider: "jupiter",
+        network: SOL_NET,
+        networkFees: [{ network: SOL_NET, units: 7000n }],
+        fees: { platform: undefined },
+      });
+      expect(engine.requests.getState().requests).toStrictEqual({});
+      expect(engine.transactions.getState().txs).toStrictEqual({});
+      expect(calls.map((c) => c.method)).not.toContain("sendTransaction");
+      expect(prepareRequest).not.toHaveBeenCalled();
+      expect(sign).not.toHaveBeenCalled();
+
+      // Malformed or negative fee/amount fields reject at schema parse before returning a quote.
+      for (const patch of [
+        { slippageBps: -1 },
+        { slippageBps: 10_001 },
+        { slippageBps: "bad" },
+        { inAmount: "-1" },
+        { outAmount: "-1" },
+        { otherAmountThreshold: "-5" },
+      ]) {
+        state.rawQuote = { ...bare, ...patch };
+        calls.length = 0;
+        // oxlint-disable-next-line eslint/no-await-in-loop -- one malformed quote body per case
+        await expect(quote()).rejects.toMatchObject({
+          code: "invalid-request",
+          message: "the quote service returned a malformed response",
+        });
+      }
+      delete state.rawQuote;
+      state.build = bare;
+      for (const prices of [[1, -1], [Number.MAX_SAFE_INTEGER + 1]]) {
+        state.prices = prices;
+        // oxlint-disable-next-line eslint/no-await-in-loop -- one unsafe RPC fee array per case
+        await expect(quote()).rejects.toMatchObject({ code: "invalid-request" });
+      }
+      expect(engine.requests.getState().requests).toStrictEqual({});
+      expect(engine.transactions.getState().txs).toStrictEqual({});
+      expect(prepareRequest).not.toHaveBeenCalled();
+      expect(sign).not.toHaveBeenCalled();
+    } finally {
+      await close();
+    }
+  });
 });
 
 const prepare = async (w: ReturnType<typeof world>, quote: JupiterSwapQuote) =>
@@ -1429,4 +1487,377 @@ describe("assertJupiterFee clause isolation", () => {
   it("accepts the exact match", () => {
     expect(() => assertJupiterFee(base, one, config)).not.toThrow();
   });
+});
+
+const SOLANA_DEVNET = "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1";
+const DEVNET_GENESIS = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG";
+const MAINNET_GENESIS = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
+
+const remapAccount = (map: Readonly<Record<string, string>>, a: string): string => map[a] ?? a;
+
+const remapJupiterFixture = (f: JupiterFixture, taker: string): JupiterFixture => {
+  const wsolOld = associatedTokenAddress(PAYER, WSOL_MINT, TOKEN_PROGRAM);
+  const wsolNew = associatedTokenAddress(taker, WSOL_MINT, TOKEN_PROGRAM);
+  const usdcNew = associatedTokenAddress(taker, USDC, TOKEN_PROGRAM);
+  const map: Readonly<Record<string, string>> = {
+    [PAYER]: taker,
+    [USDC_ATA]: usdcNew,
+    [wsolOld]: wsolNew,
+  };
+  const remapIx = <
+    T extends {
+      readonly accounts: ReadonlyArray<{
+        readonly pubkey: string;
+        readonly isSigner: boolean;
+        readonly isWritable: boolean;
+      }>;
+    },
+  >(
+    ix: T,
+  ): T => ({
+    ...ix,
+    accounts: ix.accounts.map((a) => ({ ...a, pubkey: remapAccount(map, a.pubkey) })),
+  });
+  return {
+    ...f,
+    build: {
+      ...f.build,
+      setupInstructions: f.build.setupInstructions.map(remapIx),
+      swapInstruction: remapIx(f.build.swapInstruction),
+      cleanupInstruction: remapIx(f.build.cleanupInstruction),
+    },
+  };
+};
+
+const devnetWaitStarted = async (engine: ReturnType<typeof createWalletEngine>): Promise<void> => {
+  await new Promise<void>((resolve, reject) => {
+    const off = engine.status.subscribe(({ status }) => {
+      if (status !== "starting") {
+        off();
+        if (status === "started") {
+          resolve();
+        } else {
+          reject(new Error("engine failed to start"));
+        }
+      }
+    });
+  });
+};
+
+const createDevnetRpc = (opts: {
+  readonly devFixture: JupiterFixture;
+  readonly taker: string;
+  readonly takerUsdcAta: string;
+  readonly sentWires: string[];
+  readonly getGenesisHash: () => string;
+}) => {
+  const { devFixture, taker, takerUsdcAta, sentWires, getGenesisHash } = opts;
+  return (method: string, params: ReadonlyArray<unknown>): unknown => {
+    if (method === "getGenesisHash") {
+      return getGenesisHash();
+    }
+    if (method === "getAccountInfo") {
+      const table = params[0] as string;
+      const alt = devFixture.alts[table];
+      return alt === undefined ? { value: null } : { value: alt.value };
+    }
+    if (method === "getMultipleAccounts") {
+      const addrs = (params[0] as ReadonlyArray<string>) ?? [];
+      return {
+        value: addrs.map((a) =>
+          devFixture.alts[a] === undefined
+            ? a === taker
+              ? { lamports: 50_000_000_000, owner: PROGRAM_IDS.system, data: ["", "base64"] }
+              : null
+            : devFixture.alts[a].value,
+        ),
+      };
+    }
+    if (method === "getMinimumBalanceForRentExemption") {
+      return 2_039_280;
+    }
+    if (method === "getLatestBlockhash") {
+      return { value: { blockhash: BLOCKHASH, lastValidBlockHeight: 100_000 } };
+    }
+    if (method === "isBlockhashValid") {
+      return { context: { slot: 42 }, value: true };
+    }
+    if (method === "getRecentPrioritizationFees") {
+      return [{ prioritizationFee: 0 }];
+    }
+    if (method === "simulateTransaction") {
+      const cfg = params[1] as Record<string, unknown> | undefined;
+      const watch = (cfg?.["accounts"] as Record<string, unknown> | undefined)?.["addresses"] as
+        | ReadonlyArray<string>
+        | undefined;
+      const accounts = watch?.map((a) => {
+        if (a === taker) {
+          return {
+            lamports: 50_000_000_000 - 100_001_000,
+            owner: PROGRAM_IDS.system,
+            data: ["", "base64"],
+          };
+        }
+        if (a === takerUsdcAta) {
+          return {
+            lamports: 2_039_280,
+            owner: TOKEN_PROGRAM,
+            data: [tokenAccount(USDC, taker, 8_950_000n), "base64"],
+          };
+        }
+        return null;
+      });
+      return {
+        value: {
+          err: null,
+          logs: [],
+          unitsConsumed: 21_000,
+          ...(watch === undefined ? {} : { accounts }),
+        },
+      };
+    }
+    if (method === "sendTransaction") {
+      sentWires.push(String(params[0]));
+      return `sig${"a".repeat(80)}`;
+    }
+    if (method === "getSignatureStatuses") {
+      return { value: [{ confirmationStatus: "finalized", err: null, slot: 42 }] };
+    }
+    if (method === "getBlockHeight") {
+      return 1;
+    }
+    if (method === "getEpochInfo") {
+      return { absoluteSlot: 42, blockHeight: 100 };
+    }
+    return new Error(`unexpected devnet rpc ${method}`);
+  };
+};
+
+const createDevnetFetch =
+  (gw: (req: Request) => Promise<Response>): typeof globalThis.fetch =>
+  async (input, init) => {
+    await Promise.resolve();
+    const req = new Request(input, init);
+    const url = new URL(req.url);
+    if (url.origin === GW) {
+      return gw(req);
+    }
+    const host = new Request(`${GW}/v1/rpc/${SOLANA_DEVNET}`, init);
+    host.headers.set(CLIENT_ID_HEADER, "b".repeat(32));
+    return gw(host);
+  };
+
+const flushUntilFinal = async (
+  engine: ReturnType<typeof createWalletEngine>,
+  timers: Array<() => unknown>,
+): Promise<void> => {
+  for (let i = 0; i < 4; i += 1) {
+    const batch = timers.splice(0);
+    // oxlint-disable-next-line eslint/no-await-in-loop -- flush poll timer ticks in order
+    await Promise.all(batch.map((fn) => fn()));
+    if (Object.values(engine.transactions.store.getState().txs)[0]?.final === true) {
+      break;
+    }
+  }
+};
+
+const makeDevnetEngine = (opts: {
+  readonly wallet: Wallet;
+  readonly fetchImpl: typeof globalThis.fetch;
+  readonly capturedTimers: Array<() => unknown>;
+  readonly allowNonProdJupiter?: boolean;
+}) =>
+  createWalletEngine({
+    wallet: opts.wallet,
+    verifyEvent: () => true,
+    gateway: { url: GW },
+    rpc: { [SOLANA_DEVNET]: [HOST] },
+    ...(opts.allowNonProdJupiter === undefined
+      ? {}
+      : { allowNonProdJupiter: opts.allowNonProdJupiter }),
+    fetch: opts.fetchImpl,
+    publicStore: createMemoryPublicStore(),
+    openStore: async () => Promise.resolve(createMemoryEngineStore()),
+    random: (n) => new Uint8Array(n).fill(3),
+    now: () => 0,
+    logger,
+    setTimer: (_ms, fn) => {
+      opts.capturedTimers.push(fn);
+      return () => undefined;
+    },
+    showCallsStatus: () => undefined,
+  });
+
+// @spec WE-SWAP-JUP-TESTNET
+it("supports_verified_non_prod_jupiter_route", async () => {
+  const { wallet, walletId } = await freshNodeWallet();
+  const account: AccountRef = {
+    kind: "hd",
+    walletId,
+    groupIndex: 0,
+    template: "solana.bip44-change",
+  };
+  const derived = await chains(wallet).account({
+    walletId,
+    groupIndex: 0,
+    template: "solana.bip44-change",
+    network: SOLANA_DEVNET,
+  });
+  assert("address" in derived, "missing derived Solana address");
+  const { address: taker } = derived;
+  const takerUsdcAta = associatedTokenAddress(taker, USDC, TOKEN_PROGRAM);
+  const devFixture = remapJupiterFixture(fixture, taker);
+  const devBuild: SwapQuoteSolanaResponse = gatewayBuild(devFixture);
+  const sentWires: string[] = [];
+  let genesisHash = DEVNET_GENESIS;
+  const capturedTimers: Array<() => unknown> = [];
+  const devnetRpc = createDevnetRpc({
+    devFixture,
+    taker,
+    takerUsdcAta,
+    sentWires,
+    getGenesisHash: () => genesisHash,
+  });
+  const gw = createGatewayFixture({
+    networks: { served: [SOLANA_DEVNET] },
+    swapQuoteSolana: () => devBuild,
+    rpc: (_, call) => devnetRpc(call.method, call.params),
+  });
+  const fetchImpl = createDevnetFetch(gw);
+  const devnetQuoteParams = {
+    network: SOLANA_DEVNET,
+    account,
+    sell: "lamports",
+    buy: USDC,
+    amount: BigInt(devFixture.build.inAmount),
+    slippageBps: 50,
+  };
+
+  // 1. Happy path: allowNonProdJupiter: true completes quote, review, sign, submit, finalized.
+  const devEngine = makeDevnetEngine({
+    wallet,
+    fetchImpl,
+    capturedTimers,
+    allowNonProdJupiter: true,
+  });
+  let validDevQuote: JupiterSwapQuote | undefined;
+  try {
+    await devnetWaitStarted(devEngine);
+    const signSpy = vi.spyOn(devEngine.signers.apis, "sign");
+    validDevQuote = (await devEngine.swaps.quote(devnetQuoteParams)) as JupiterSwapQuote;
+    expect(validDevQuote).toMatchObject({
+      provider: "jupiter",
+      network: SOLANA_DEVNET,
+      taker,
+      networkFees: [{ network: SOLANA_DEVNET, units: 5000n }],
+    });
+    const pending = await devEngine.requests.prepare({
+      method: "solana-swap",
+      account,
+      network: SOLANA_DEVNET,
+      quote: validDevQuote,
+      fee: "normal",
+    });
+    expect(pending.display).toMatchObject({ summary: "swap" });
+    const approved = await devEngine.requests.approve(
+      pending.id,
+      "solana-swap",
+      approval(pending, unlock),
+    );
+    expect(approved.state).toBe("submitted");
+    expect(signSpy).toHaveBeenCalledTimes(1);
+    expect(sentWires).toHaveLength(1);
+    expect(base64.decode(sentWires[0]!)[0]).toBe(1);
+
+    await flushUntilFinal(devEngine, capturedTimers);
+    const [tracked] = Object.values(devEngine.transactions.store.getState().txs);
+    expect(tracked).toMatchObject({
+      state: "confirmed",
+      final: true,
+      block: { height: 42 },
+    });
+
+    // 2. Failure paths with allowNonProdJupiter: true produce zero additional signatures.
+    signSpy.mockClear();
+    // Unapproved non-production Solana cluster.
+    const TESTNET = "solana:4uhcVJyU9pJkvQyS88uRDiswHXSCkY3z";
+    await expect(devEngine.swaps.quote({ ...devnetQuoteParams, network: TESTNET })).rejects.toThrow(
+      ChainError,
+    );
+    await expect(
+      devEngine.requests.prepare({
+        method: "solana-swap",
+        account,
+        network: TESTNET,
+        quote: { ...validDevQuote, network: TESTNET },
+        fee: "normal",
+      }),
+    ).rejects.toBeInstanceOf(WalletError);
+    // Cross-cluster quote mismatch.
+    await expect(
+      devEngine.requests.prepare({
+        method: "solana-swap",
+        account,
+        network: SOLANA_DEVNET,
+        quote: { ...validDevQuote, network: SOL_NET },
+        fee: "normal",
+      }),
+    ).rejects.toMatchObject({ code: "invalid-request" });
+    // Unapproved program ID in quote setup instructions.
+    const foreignProgram = "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr";
+    await expect(
+      devEngine.requests.prepare({
+        method: "solana-swap",
+        account,
+        network: SOLANA_DEVNET,
+        quote: {
+          ...validDevQuote,
+          setup: [{ programId: foreignProgram, accounts: [], data: new Uint8Array() }],
+        },
+        fee: "normal",
+      }),
+    ).rejects.toMatchObject({ code: "invalid-request" });
+    // Mismatched genesis hash on the Devnet ledger.
+    genesisHash = MAINNET_GENESIS;
+    await expect(
+      devEngine.requests.prepare({
+        method: "solana-swap",
+        account,
+        network: SOLANA_DEVNET,
+        quote: validDevQuote,
+        fee: "normal",
+      }),
+    ).rejects.toBeInstanceOf(SolanaClusterBindingError);
+    expect(signSpy).not.toHaveBeenCalled();
+  } finally {
+    await devEngine.destroy();
+  }
+
+  // 3. Release mode (omitted and explicit false) refuses Devnet quotes and prepares with zero signs.
+  for (const extra of [{}, { allowNonProdJupiter: false }] as const) {
+    genesisHash = DEVNET_GENESIS;
+    const relEngine = makeDevnetEngine({ wallet, fetchImpl, capturedTimers, ...extra });
+    try {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- isolated engine lifecycle per flag
+      await devnetWaitStarted(relEngine);
+      const signSpy = vi.spyOn(relEngine.signers.apis, "sign");
+      // oxlint-disable-next-line eslint/no-await-in-loop -- isolated release refusal check
+      await expect(relEngine.swaps.quote(devnetQuoteParams)).rejects.toThrow(ChainError);
+      // oxlint-disable-next-line eslint/no-await-in-loop -- isolated release refusal check
+      await expect(
+        relEngine.requests.prepare({
+          method: "solana-swap",
+          account,
+          network: SOLANA_DEVNET,
+          quote: validDevQuote,
+          fee: "normal",
+        }),
+      ).rejects.toThrow(ChainError);
+      expect(signSpy).not.toHaveBeenCalled();
+    } finally {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- clean shutdown per engine
+      await relEngine.destroy();
+    }
+  }
+  await wallet.destroy();
 });

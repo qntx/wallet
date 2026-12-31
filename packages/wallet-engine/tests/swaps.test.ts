@@ -35,6 +35,7 @@ import type { ZeroExSwapQuote } from "../src/swaps/index.ts";
 import { assertZeroExFee } from "../src/swaps/zerox.ts";
 import { TransactionController } from "../src/transactions/controller.ts";
 import { approval } from "./approval.ts";
+import { freshNodeWallet, VERIFY as UNLOCK } from "./apps-helpers.ts";
 import { bookDeps, idleNetworkDeps, simulateSolanaStub, tokensStub } from "./send-helpers.ts";
 
 const AH_CODE = readFileSync(
@@ -597,6 +598,7 @@ const BRIDGE_BODY = {
   destinationNetwork: BASE,
   quoteTimestamp: 0,
   fillDeadline: 7200,
+  expectedFillTimeSec: 120,
   exclusiveRelayer: SETTLER,
   exclusivityParameter: 160,
   spokePool: POOL,
@@ -2083,4 +2085,273 @@ describe("assertZeroExFee clause isolation", () => {
   it("accepts the exact match", () => {
     expect(() => assertZeroExFee(base, decoded, config)).not.toThrow();
   });
+});
+
+const bridgeTrackFetch = (opts: {
+  readonly getBridgeReply: () => Record<string, unknown>;
+  readonly getStatusReply: () => Record<string, unknown>;
+  readonly txHash: string;
+  readonly getTaker: () => string;
+}): typeof globalThis.fetch => {
+  const { getBridgeReply, getStatusReply, txHash, getTaker } = opts;
+  return async (input, init) => {
+    await Promise.resolve();
+    const url = new URL(typeof input === "string" || input instanceof URL ? input : input.url);
+    if (url.origin === GW && url.pathname === "/v1/networks") {
+      return Response.json({ networks: [N1, BASE], private: [] });
+    }
+    if (url.origin === GW && url.pathname === "/v1/quotes/bridge") {
+      return Response.json(getBridgeReply());
+    }
+    if (url.origin === "https://app.across.to" && url.pathname === "/api/deposit/status") {
+      return Response.json(getStatusReply());
+    }
+    const body = JSON.parse(typeof init?.body === "string" ? init.body : "{}") as {
+      method: string;
+      params?: unknown[];
+    };
+    const reply = (result: unknown) => Response.json({ jsonrpc: "2.0", id: 1, result });
+    if (body.method === "eth_chainId") {
+      return reply("0x1");
+    }
+    if (body.method === "eth_blockNumber") {
+      return reply("0x1");
+    }
+    if (body.method === "eth_getTransactionCount") {
+      return reply("0x0");
+    }
+    if (body.method === "eth_estimateGas") {
+      return reply("0x5208");
+    }
+    if (body.method === "eth_feeHistory") {
+      return reply({ baseFeePerGas: ["0x64", "0x64"], reward: [["0x1", "0x2", "0x3"]] });
+    }
+    if (body.method === "eth_call") {
+      return reply(word(PRE));
+    }
+    if (body.method === "eth_simulateV1") {
+      const blocks =
+        (
+          body.params as [
+            { blockStateCalls?: Array<{ calls?: Array<{ to?: string; data?: string }> }> },
+          ]
+        )[0]?.blockStateCalls ?? [];
+      return reply(
+        blocks.map((block, i) => ({
+          number: `0x${(i + 1).toString(16)}`,
+          hash: `0x${"00".repeat(32)}`,
+          calls: (block.calls ?? []).map((call) => {
+            const data = call.data ?? "";
+            if (data.startsWith("0xad5425c6")) {
+              return {
+                status: "0x1",
+                returnData: "0x",
+                gasUsed: "0x0",
+                logs: [transferLog(USDC, getTaker(), POOL, 123n)],
+              };
+            }
+            if (data.includes("70a08231") || data.includes("a9059cbb")) {
+              const delta = call.to?.toLowerCase() === USDC.toLowerCase() ? 123n : 0n;
+              return { status: "0x1", returnData: word(PRE - delta), gasUsed: "0x0", logs: [] };
+            }
+            if (data.includes("313ce567")) {
+              return { status: "0x1", returnData: word(6n), gasUsed: "0x0", logs: [] };
+            }
+            if (data.includes("95d89b41")) {
+              return {
+                status: "0x1",
+                returnData: `0x${"00".repeat(32)}${"00".repeat(31)}04${"55534443".padEnd(64, "0")}`,
+                gasUsed: "0x0",
+                logs: [],
+              };
+            }
+            return { status: "0x1", returnData: word(PRE), gasUsed: "0x0", logs: [] };
+          }),
+        })),
+      );
+    }
+    if (body.method === "eth_sendRawTransaction") {
+      return reply(txHash);
+    }
+    return Response.json({ error: "unexpected url" }, { status: 404 });
+  };
+};
+
+const waitStarted = async (engine: ReturnType<typeof createWalletEngine>): Promise<void> => {
+  await new Promise<void>((resolve, reject) => {
+    const off = engine.status.subscribe(({ status }) => {
+      if (status !== "starting") {
+        off();
+        if (status === "started") {
+          resolve();
+        } else {
+          reject(new Error("engine failed to start"));
+        }
+      }
+    });
+  });
+};
+
+// @spec WE-SWAP-ACROSS-TRACK
+it("persists_across_delivery_estimate", async () => {
+  const { wallet, walletId } = await freshNodeWallet();
+  const account = {
+    kind: "hd" as const,
+    walletId,
+    groupIndex: 0,
+    template: "evm.bip44" as const,
+  };
+  const collections = new Map<string, Map<string, Uint8Array>>();
+  const publicStore = createMemoryPublicStore();
+  const TX_HASH = `0x${"ab".repeat(32)}`;
+  const FILL_HASH = `0x${"cd".repeat(32)}`;
+  const SUBMITTED_AT = 1_000_000;
+  let now = SUBMITTED_AT;
+  let bridgeReply: Record<string, unknown> = {
+    ...BRIDGE_BODY,
+    quoteTimestamp: 1000,
+    fillDeadline: 8200,
+    expectedFillTimeSec: 120,
+  };
+  let statusReply: Record<string, unknown> = { status: "pending" };
+  let taker = "";
+  const makeEngine = () =>
+    createWalletEngine({
+      wallet,
+      verifyEvent: () => true,
+      gateway: { url: GW },
+      rpc: { [N1]: [HOST], [BASE]: ["https://base.test/evm"] },
+      fetch: bridgeTrackFetch({
+        getBridgeReply: () => bridgeReply,
+        getStatusReply: () => statusReply,
+        txHash: TX_HASH,
+        getTaker: () => taker,
+      }),
+      publicStore,
+      openStore: async () => Promise.resolve(createMemoryEngineStore({ collections })),
+      random: (n) => new Uint8Array(n).fill(2),
+      now: () => now,
+      logger,
+      setTimer: () => () => undefined,
+      showCallsStatus: () => undefined,
+    });
+
+  const engine1 = makeEngine();
+  let submittedHash = "";
+  try {
+    await waitStarted(engine1);
+    const quoteParams = {
+      account,
+      network: N1,
+      destinationNetwork: BASE,
+      inputToken: USDC,
+      outputToken: BUY_TOKEN,
+      amount: 123n,
+      maxFeeBps: 100,
+    };
+    const quoted = await engine1.bridges.quote(quoteParams);
+    expect(quoted).toMatchObject({
+      provider: "across",
+      fillDeadline: 8200,
+      expectedFillTimeSec: 120,
+    });
+    ({ taker } = quoted!);
+
+    // Missing, zero, or negative delivery estimates and invalid fill deadlines reject.
+    const { expectedFillTimeSec: _omitted, ...bridgeWithoutEta } = {
+      ...BRIDGE_BODY,
+      quoteTimestamp: 1000,
+      fillDeadline: 8200,
+    };
+    const badReplies: ReadonlyArray<Record<string, unknown>> = [
+      bridgeWithoutEta,
+      { ...BRIDGE_BODY, quoteTimestamp: 1000, fillDeadline: 8200, expectedFillTimeSec: 0 },
+      { ...BRIDGE_BODY, quoteTimestamp: 1000, fillDeadline: 8200, expectedFillTimeSec: -5 },
+      { ...BRIDGE_BODY, quoteTimestamp: 1000, fillDeadline: 0, expectedFillTimeSec: 120 },
+      { ...BRIDGE_BODY, quoteTimestamp: 1000, fillDeadline: -1, expectedFillTimeSec: 120 },
+      { ...BRIDGE_BODY, quoteTimestamp: 1000, fillDeadline: 1000, expectedFillTimeSec: 120 },
+      { ...BRIDGE_BODY, quoteTimestamp: 1000, fillDeadline: 8201, expectedFillTimeSec: 120 },
+    ];
+    for (const bad of badReplies) {
+      bridgeReply = bad;
+      // oxlint-disable-next-line eslint/no-await-in-loop -- isolated quote refusal per bad reply
+      await expect(engine1.bridges.quote(quoteParams)).rejects.toMatchObject({
+        code: "invalid-request",
+      });
+    }
+
+    bridgeReply = {
+      ...BRIDGE_BODY,
+      quoteTimestamp: 1000,
+      fillDeadline: 8200,
+      expectedFillTimeSec: 120,
+    };
+    const pending = await engine1.requests.prepare({
+      method: "evm-bridge",
+      account,
+      network: N1,
+      quote: quoted!,
+      fee: "normal",
+    });
+    const submitted = await engine1.requests.approve(
+      pending.id,
+      "evm-bridge",
+      approval(pending, UNLOCK),
+    );
+    expect(submitted.state).toBe("submitted");
+    const txs1 = Object.values(engine1.transactions.store.getState().txs);
+    expect(txs1).toHaveLength(1);
+    submittedHash = txs1[0]!.hash!;
+    expect(txs1[0]).toMatchObject({
+      submittedAt: SUBMITTED_AT,
+      bridge: {
+        provider: "across",
+        destinationNetwork: BASE,
+        fillDeadline: 8200,
+        expectedFillTimeSec: 120,
+      },
+    });
+    await expect(
+      engine1.bridges.status({ network: N1, txHash: submittedHash }),
+    ).resolves.toStrictEqual({
+      status: "pending",
+      delayed: false,
+    });
+  } finally {
+    await engine1.destroy();
+  }
+
+  // Restart with the same EngineStore and clock past expectedFillTimeSec.
+  now = SUBMITTED_AT + 121_000;
+  const engine2 = makeEngine();
+  try {
+    await waitStarted(engine2);
+    const txs = Object.values(engine2.transactions.store.getState().txs);
+    expect(txs).toHaveLength(1);
+    expect(txs[0]).toMatchObject({
+      submittedAt: SUBMITTED_AT,
+      bridge: {
+        provider: "across",
+        destinationNetwork: BASE,
+        fillDeadline: 8200,
+        expectedFillTimeSec: 120,
+      },
+    });
+    await expect(
+      engine2.bridges.status({ network: N1, txHash: submittedHash }),
+    ).resolves.toStrictEqual({
+      status: "pending",
+      delayed: true,
+    });
+    statusReply = { status: "filled", fillTx: FILL_HASH };
+    await expect(
+      engine2.bridges.status({ network: N1, txHash: submittedHash }),
+    ).resolves.toStrictEqual({
+      status: "filled",
+      fillTxHash: FILL_HASH,
+    });
+  } finally {
+    await engine2.destroy();
+    await wallet.destroy();
+  }
 });

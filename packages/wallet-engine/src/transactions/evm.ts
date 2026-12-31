@@ -33,6 +33,7 @@ import {
   CCTP_USDC,
   HYPERLIQUID_DOMAIN,
 } from "@qntx/wallet-chains/evm";
+import { networkMeta } from "@qntx/wallet-chains/networks";
 
 import {
   ERC20_ABI,
@@ -897,7 +898,8 @@ const ACROSS_DEPOSIT_ABI = parseAbi([
   "function deposit(bytes32,bytes32,bytes32,bytes32,uint256,uint256,uint256,bytes32,uint32,uint32,uint32,bytes) payable",
 ]);
 
-const pad32 = (address: string): `0x${string}` => `0x${address.slice(2).padStart(64, "0")}`;
+const pad32 = (address: string): `0x${string}` =>
+  `0x${address.slice(2).toLowerCase().padStart(64, "0")}`;
 
 const CCTP_DEPOSIT_ABI = parseAbi([
   "function depositForBurnWithHook(uint256,uint32,bytes32,address,bytes32,uint256,uint32,bytes)",
@@ -1351,7 +1353,10 @@ const bridgeCall = (source: QuoteSource, quote: BridgeTerms): EvmSimulationCall 
   if (
     origin === destination ||
     spokePool === undefined ||
-    ACROSS_SPOKEPOOLS[destination] === undefined
+    ACROSS_SPOKEPOOLS[destination] === undefined ||
+    ACROSS_WRAPPED_NATIVE[origin] === undefined ||
+    ACROSS_WRAPPED_NATIVE[destination] === undefined ||
+    networkMeta(source.network)?.testnet !== networkMeta(quote.destinationNetwork)?.testnet
   ) {
     throw badQuote("the network pair does not support Across bridges");
   }
@@ -1370,6 +1375,13 @@ const bridgeCall = (source: QuoteSource, quote: BridgeTerms): EvmSimulationCall 
     quote.fillDeadline - quote.quoteTimestamp > 7200
   ) {
     throw badQuote("the quoted fill deadline is out of range");
+  }
+  if (
+    !Number.isInteger(quote.expectedFillTimeSec) ||
+    quote.expectedFillTimeSec <= 0 ||
+    quote.expectedFillTimeSec > 0xffffffff
+  ) {
+    throw badQuote("the quoted delivery time is out of range");
   }
   const wrapped = ACROSS_WRAPPED_NATIVE[origin];
   const native = wrapped !== undefined && sameAddr(quote.inputToken, wrapped);
@@ -1664,6 +1676,8 @@ export const createEvmRoute = (): EvmRoute => {
      * a placeholder the build replaces.
      */
     readonly max?: "native" | "token";
+    /** Across bridge delivery metadata persisted on the tracked transaction at submission. */
+    readonly bridge?: TrackedTransaction["bridge"];
   };
 
   const l1Reader = (
@@ -1890,6 +1904,7 @@ export const createEvmRoute = (): EvmRoute => {
         state: "draft",
         intent,
         nonce: unsigned.nonce,
+        ...(spec.bridge === undefined ? {} : { bridge: spec.bridge }),
         submittedAt: ctx.options.now(),
         error: undefined,
       };
@@ -2454,6 +2469,16 @@ export const createEvmRoute = (): EvmRoute => {
       intent,
       nativeValue: undefined,
       ...(input.broadcast === undefined ? {} : { requested: input.broadcast }),
+      ...(input.method === "evm-bridge"
+        ? {
+            bridge: {
+              provider: "across" as const,
+              destinationNetwork: input.quote.destinationNetwork,
+              fillDeadline: input.quote.fillDeadline,
+              expectedFillTimeSec: input.quote.expectedFillTimeSec,
+            },
+          }
+        : {}),
       scanUnsupported: input.method === "evm-delegation" || input.method === "evm-batch",
     });
     if (input.method === "evm-lido") {

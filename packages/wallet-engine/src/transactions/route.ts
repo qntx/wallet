@@ -188,6 +188,13 @@ export type TrackedTransaction = {
   readonly parentId?: string;
   /** Set on a bitcoin transaction funding the wallet's own Spark account. */
   readonly sparkDeposit?: SparkDepositTag;
+  /** Across bridge delivery metadata persisted at submission so delay detection survives restart. */
+  readonly bridge?: {
+    readonly provider: "across";
+    readonly destinationNetwork: string;
+    readonly fillDeadline: number;
+    readonly expectedFillTimeSec: number;
+  };
   /** Set on the CPFP child of a Spark unilateral-exit package. */
   readonly sparkExit?: SparkExitTag;
   /**
@@ -677,6 +684,8 @@ export type Options = {
   readonly isWalletIncomplete?: (walletId: string) => boolean;
   /** The host's configured Jupiter platform fee — `solana-swap` binds the quote to it. */
   readonly jupiterFee?: JupiterFeeConfig;
+  /** Enables the approved Solana devnet Jupiter route for non-production verification. */
+  readonly allowNonProdJupiter?: boolean;
   /** The host's configured 0x integrator fee — `evm-swap` binds the quote and calldata to it. */
   readonly zeroxFee?: ZeroExFeeConfig;
 };
