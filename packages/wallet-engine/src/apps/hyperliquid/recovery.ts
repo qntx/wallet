@@ -311,12 +311,17 @@ const consistent = (legs: ReadonlyArray<Leg>) => {
     }
     keys.add(k);
     if (l.kind !== Cancel) {
-      if (cloids.has(l.cloid) || (l.evidence && filledSize(l.size, l.evidence) === undefined)) {
+      if (l.evidence && filledSize(l.size, l.evidence) === undefined) {
         return false;
       }
-      cloids.add(l.cloid);
+      if (l.evidence === undefined) {
+        if (cloids.has(l.cloid)) {
+          return false;
+        }
+        cloids.add(l.cloid);
+      }
     }
-    if (l.kind !== Place) {
+    if (l.kind !== Place && l.evidence === undefined) {
       if (oids.has(l.originalOid)) {
         return false;
       }
@@ -950,7 +955,18 @@ export function createHyperliquidExchangeImpl(
         );
       }
       const snap = await ledger.read();
-      const next = [...snap.legs, ...legs];
+      let overflow = snap.legs.length + legs.length - CAP;
+      const kept =
+        overflow > 0
+          ? snap.legs.filter((l) => {
+              if (overflow > 0 && l.evidence !== undefined) {
+                overflow -= 1;
+                return false;
+              }
+              return true;
+            })
+          : snap.legs;
+      const next = [...kept, ...legs];
       if (next.length > CAP || !consistent(next) || snap.legs.some((l) => l.id === id)) {
         throw busy();
       }

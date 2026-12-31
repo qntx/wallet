@@ -1447,6 +1447,97 @@ describe("hyperliquid trade — late reconciliation", () => {
     provider.close();
   });
 
+  it("allows modifying a late-corrected resting order by oid and cloid without busy", async () => {
+    const posted: Posted[] = [];
+    const timers = manualTimer();
+    let corrected = false;
+    let exchangeReply: () => unknown = () => new Response("gateway", { status: 502 });
+    const { provider, wallet, walletId } = await rig(posted, timers, {
+      exchange: () => exchangeReply(),
+      info: orderStatusAfter(
+        () => corrected,
+        orderFound("open", { oid: 424242, cloid: CLOID, timestamp: NOW }),
+      ),
+    });
+    const { group } = await enable(provider, wallet, walletId);
+    const corrections: HyperliquidOutcomeCorrection[] = [];
+    provider.trade.corrections.subscribe((correction) => corrections.push(correction));
+
+    const placed = await drive(timers, provider.trade.place(group, ORDER));
+    expect(placed.outcomes).toStrictEqual([UNKNOWN]);
+
+    corrected = true;
+    await pump(timers, 3);
+    expect(corrections).toStrictEqual([
+      {
+        group,
+        cloid: CLOID,
+        outcome: { kind: "resting", oid: 424242, cloid: CLOID },
+      },
+    ]);
+
+    exchangeReply = () => ({ status: "ok", response: { type: "default" } });
+    const modified = await provider.trade.modify(group, {
+      oid: 424242,
+      coin: "BTC",
+      side: "buy",
+      size: "0.05",
+      order: { kind: "limit", price: "57500" },
+    });
+    expect(modified).toStrictEqual({ kind: "ok" });
+
+    exchangeReply = () => ({
+      status: "ok",
+      response: {
+        type: "order",
+        data: { statuses: [{ resting: { oid: 424243, cloid: CLOID } }] },
+      },
+    });
+    const batched = await provider.trade.batchModify(group, [
+      {
+        oid: CLOID,
+        coin: "BTC",
+        side: "buy",
+        size: "0.05",
+        order: { kind: "limit", price: "57400" },
+      },
+    ]);
+    expect(batched).toStrictEqual([{ kind: "resting", oid: 424243, cloid: CLOID }]);
+    provider.close();
+  });
+
+  it("drops only oldest late-resolved legs when at capacity without evicting unresolved legs", async () => {
+    const posted: Posted[] = [];
+    const timers = manualTimer();
+    const statuses = new Map<unknown, unknown>();
+    let exchangeReply: () => unknown = () => new Response("gateway", { status: 502 });
+    const { provider, wallet, walletId } = await rig(posted, timers, {
+      exchange: () => exchangeReply(),
+      info: venueReads(statuses),
+    });
+    const { group } = await enable(provider, wallet, walletId);
+    const cancels = Array.from({ length: 64 }, (_, i) => ({ coin: "BTC", oid: i + 101 }));
+    await drive(timers, provider.trade.cancel(group, cancels));
+
+    for (const { oid } of cancels) {
+      statuses.set(oid, orderFound("canceled", { oid }));
+    }
+    await pump(timers, 3);
+
+    exchangeReply = () => ({
+      status: "ok",
+      response: { type: "order", data: { statuses: [{ resting: { oid: 9001 } }] } },
+    });
+    const placed = await provider.trade.place(group, ORDER);
+    expect(placed.outcomes).toMatchObject([{ kind: "resting", oid: 9001 }]);
+
+    const recovered = await provider.trade.recover(group);
+    expect(recovered).toHaveLength(63);
+    expect(recovered[0]).toMatchObject({ originalOid: 102, outcome: { kind: "cancelled" } });
+    expect(recovered[62]).toMatchObject({ originalOid: 164, outcome: { kind: "cancelled" } });
+    provider.close();
+  });
+
   it("mixed case openOrders frames trigger a read, never a verdict from a stale or duplicate frame", async () => {
     let found = false;
     const posted: Posted[] = [];
