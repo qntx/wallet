@@ -120,21 +120,15 @@ const corroborate = async <T extends string>(
   read: (client: PublicClient) => Promise<T>,
   mismatch: "unavailable" | "deployment-mismatch",
 ): Promise<T> => {
-  let primary: T;
-  try {
-    primary = await read(networks.client(NETWORK));
-  } catch (error) {
-    if (error instanceof PolymarketError) {
-      throw error;
-    }
-    throw new PolymarketError("unavailable", "Polygon RPC unavailable");
-  }
+  const primary = await read(networks.client(NETWORK)).catch((error: unknown) => {
+    throw error instanceof PolymarketError
+      ? error
+      : new PolymarketError("unavailable", "Polygon RPC unavailable", { cause: error });
+  });
   const independent = networks.independentClient(NETWORK);
   if (independent.kind === "available") {
     const secondary = await read(independent.client).catch((error: unknown) => {
-      throw new PolymarketError("unavailable", "Polygon RPC unavailable", {
-        cause: error,
-      });
+      throw new PolymarketError("unavailable", "Polygon RPC unavailable", { cause: error });
     });
     if (primary.toLowerCase() !== secondary.toLowerCase()) {
       throw new PolymarketError(
