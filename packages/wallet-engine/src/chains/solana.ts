@@ -46,11 +46,14 @@ import {
   getCompiledTransactionMessageEncoder,
   getU32Decoder,
   getU64Decoder,
+  isSignerRole,
+  isWritableRole,
   setTransactionMessageFeePayer,
   setTransactionMessageLifetimeUsingBlockhash,
 } from "@solana/kit";
 import type { Instruction } from "@solana/kit";
 
+import { ChainError } from "@qntx/wallet-chains";
 import type { AssetAmount } from "@qntx/wallet-chains";
 import { networkMeta } from "@qntx/wallet-chains/networks";
 import {
@@ -77,7 +80,7 @@ export const TOKEN_2022_PROGRAM: string = PROGRAM_IDS.token2022;
  */
 export const SOLANA_MAX_PROCESSING_AGE = 150n;
 
-const MAX_MESSAGE_BYTES = 1232;
+export const MAX_MESSAGE_BYTES = 1232;
 const ADDRESS_BYTES = 32;
 const TOKEN_ACCOUNT_MIN_BYTES = 72;
 const MINT_BYTES = 82;
@@ -304,10 +307,12 @@ export type SolanaIntent =
   | { readonly kind: "stake-withdraw"; readonly stakeAccount: string; readonly lamports: bigint }
   | {
       readonly kind: "instructions";
-      /** Pre-built instructions (e.g. a Jupiter `/build` set) — the adapter only budgets them. */
       readonly instructions: ReadonlyArray<Instruction>;
-      /** Declared lookup-table contents the v0 message compresses against. */
-      readonly lookupTables?: ReadonlyArray<{
+    }
+  | {
+      readonly kind: "swap";
+      readonly instructions: ReadonlyArray<Instruction>;
+      readonly lookupTables: ReadonlyArray<{
         readonly address: string;
         readonly addresses: ReadonlyArray<string>;
       }>;
@@ -330,16 +335,24 @@ export type SolanaUnsignedTransaction = {
   readonly unitsConsumed: number;
   readonly blockhash: string;
   readonly lastValidBlockHeight: bigint;
-  readonly lookupTables?: ReadonlyArray<{
-    readonly address: string;
-    readonly addresses: ReadonlyArray<string>;
-  }>;
+  /** Present even on table-free swaps: only swaps require a successful CU probe. */
+  readonly swapTables?: Extract<SolanaIntent, { kind: "swap" }>["lookupTables"];
 };
 
-type Compiled = {
-  readonly messageBytes: Uint8Array;
-  readonly instructions: ReadonlyArray<Instruction>;
-};
+export const computeUnitLimit = (tx: SolanaUnsignedTransaction): number =>
+  tx.swapTables === undefined
+    ? Math.ceil((tx.unitsConsumed === 0 ? CU_SIMULATE_LIMIT : tx.unitsConsumed) * 1.1)
+    : Math.min(CU_SIMULATE_LIMIT, Math.ceil((tx.unitsConsumed * 11) / 10));
+
+const budgeted = (
+  instructions: ReadonlyArray<Instruction>,
+  units: number,
+  microLamports: bigint,
+) => [
+  getSetComputeUnitLimitInstruction({ units }),
+  getSetComputeUnitPriceInstruction({ microLamports }),
+  ...instructions,
+];
 
 const b64 = (bytes: Uint8Array): string => base64.encode(bytes);
 
@@ -374,7 +387,7 @@ export class SolanaChainAdapter {
     from: string,
     intent: SolanaIntent,
   ): Promise<ReadonlyArray<Instruction>> {
-    if (intent.kind === "instructions") {
+    if (intent.kind === "instructions" || intent.kind === "swap") {
       return intent.instructions;
     }
     if (intent.kind === "sol") {
@@ -490,49 +503,62 @@ export class SolanaChainAdapter {
     );
     const value = obj(hashResult?.["value"]);
     const rawBlockhash = value?.["blockhash"];
-    if (typeof rawBlockhash !== "string" || rawBlockhash === "") {
-      throw new TypeError("getLatestBlockhash: malformed blockhash");
+    const swapTables = intent.kind === "swap" ? intent.lookupTables : undefined;
+    let lastValidBlockHeight;
+    let messageBytes;
+    try {
+      if (typeof rawBlockhash !== "string" || rawBlockhash === "") {
+        throw new TypeError("getLatestBlockhash: malformed blockhash");
+      }
+      lastValidBlockHeight = rpcInt(
+        "getLatestBlockhash",
+        "lastValidBlockHeight",
+        value?.["lastValidBlockHeight"],
+      );
+      messageBytes = this.compile(
+        from,
+        swapTables === undefined ? instructions : budgeted(instructions, CU_SIMULATE_LIMIT, 0n),
+        rawBlockhash,
+        lastValidBlockHeight,
+        swapTables,
+      );
+    } catch (error) {
+      if (swapTables === undefined || error instanceof ChainError) {
+        throw error;
+      }
+      throw new ChainError(
+        "invalid-request",
+        "invalid swap blockhash, instructions or transaction size",
+      );
     }
-    const lastValidBlockHeight = rpcInt(
-      "getLatestBlockhash",
-      "lastValidBlockHeight",
-      value?.["lastValidBlockHeight"],
+    const units = await this.simulateUnits(
+      rpc,
+      messageBytes,
+      swapTables === undefined ? undefined : CU_SIMULATE_LIMIT,
     );
-    const compiled = this.compile(
-      from,
-      instructions,
-      rawBlockhash,
-      lastValidBlockHeight,
-      intent.kind === "instructions" ? intent.lookupTables : undefined,
-    );
-    const units = await this.simulateUnits(rpc, compiled.messageBytes);
     return {
       family: "solana",
       network,
       from,
       instructions,
-      writable: this.writableAccounts(instructions),
+      writable: this.writableAccounts(instructions, swapTables === undefined ? undefined : from),
       unitsConsumed: units,
       blockhash: rawBlockhash,
       lastValidBlockHeight,
-      ...(intent.kind === "instructions" && intent.lookupTables !== undefined
-        ? { lookupTables: intent.lookupTables }
-        : {}),
+      ...(swapTables === undefined ? {} : { swapTables }),
     };
   }
 
-  private writableAccounts(instructions: ReadonlyArray<Instruction>): ReadonlyArray<string> {
-    const out = new Set<string>();
+  private writableAccounts(
+    instructions: ReadonlyArray<Instruction>,
+    swapPayer: string | undefined,
+  ): ReadonlyArray<string> {
+    const out = new Set<string>(swapPayer === undefined ? [] : [swapPayer]);
     for (const ix of instructions) {
-      const accounts = obj(ix)?.["accounts"];
-      if (!Array.isArray(accounts)) {
-        continue;
-      }
-      for (const a of accounts) {
-        const record = obj(a);
-        const role = Number(record?.["role"] ?? 0);
-        if (typeof record?.["address"] === "string" && role >= 2) {
-          out.add(record["address"]);
+      for (const meta of ix.accounts ?? []) {
+        // Preserve the signer-based sampling of other sends. Swaps also lock non-signer accounts.
+        if (swapPayer === undefined ? isSignerRole(meta.role) : isWritableRole(meta.role)) {
+          out.add(meta.address);
         }
       }
     }
@@ -544,16 +570,52 @@ export class SolanaChainAdapter {
     return unsignedSolanaWire(messageBytes);
   }
 
-  private async simulateUnits(rpc: SolanaRpc, messageBytes: Uint8Array): Promise<number> {
-    const result = obj(
-      await this.rpc(rpc, "simulateTransaction", [
-        b64(this.wireBytes(messageBytes)),
-        { encoding: "base64", sigVerify: false, replaceRecentBlockhash: false },
-      ]),
-    );
+  async simulateUnits(
+    rpc: SolanaRpc,
+    messageBytes: Uint8Array,
+    swapLimit: number | undefined,
+  ): Promise<number> {
+    const wire = this.wireBytes(messageBytes);
+    if (swapLimit !== undefined && wire.length > MAX_MESSAGE_BYTES) {
+      throw new ChainError("invalid-request", "the swap exceeds the transaction size limit");
+    }
+    let result;
+    try {
+      result = obj(
+        await this.rpc(rpc, "simulateTransaction", [
+          b64(wire),
+          {
+            encoding: "base64",
+            sigVerify: false,
+            replaceRecentBlockhash: false,
+            ...(swapLimit === undefined ? {} : { commitment: "confirmed" }),
+          },
+        ]),
+      );
+    } catch (error) {
+      if (swapLimit === undefined) {
+        throw error;
+      }
+      throw new ChainError("invalid-request", "swap simulation failed");
+    }
     const value = obj(result?.["value"]);
     const units = value?.["unitsConsumed"];
-    return typeof units === "number" && units > 0 ? units : CU_SIMULATE_LIMIT;
+    if (swapLimit === undefined) {
+      return typeof units === "number" && units > 0 ? units : CU_SIMULATE_LIMIT;
+    }
+    if (
+      value?.["err"] !== null ||
+      typeof units !== "number" ||
+      !Number.isInteger(units) ||
+      units <= 0 ||
+      units > swapLimit
+    ) {
+      throw new ChainError(
+        "invalid-request",
+        "swap simulation failed or returned invalid compute units",
+      );
+    }
+    return units;
   }
 
   private compileAndEncode(
@@ -570,7 +632,7 @@ export class SolanaChainAdapter {
     blockhashValue: string,
     lastValidBlockHeight: bigint,
     lookupTables?: ReadonlyArray<{ address: string; addresses: ReadonlyArray<string> }>,
-  ): Compiled {
+  ): Uint8Array {
     const message = createTransactionMessage({ version: 0 });
     const withPayer = setTransactionMessageFeePayer(address(from), message);
     const withLifetime = setTransactionMessageLifetimeUsingBlockhash(
@@ -622,19 +684,36 @@ export class SolanaChainAdapter {
         `compiled message is ${messageBytes.length} bytes (max ${MAX_MESSAGE_BYTES})`,
       );
     }
-    return { messageBytes, instructions };
+    return messageBytes;
   }
 
   /** Percentile-tiered prioritization fees over the writable accounts of this transaction. */
   async estimateFee(
     rpc: SolanaRpc,
     writable: ReadonlyArray<string>,
+    policy: "swap" | "standard" = "standard",
   ): Promise<ReadonlyArray<SolanaFeeQuote>> {
     const result = await this.rpc(rpc, "getRecentPrioritizationFees", [[...writable]]);
-    const fees = (Array.isArray(result) ? result : [])
+    const samples = arr(result) ?? [];
+    if (policy === "swap") {
+      if (samples.length === 0) {
+        throw new ChainError("unsupported", "the endpoint has no Solana fee samples");
+      }
+      // The RPC's recent-fee cache covers at most 150 blocks.
+      if (samples.length > 150) {
+        throw new ChainError("invalid-request", "too many Solana fee samples");
+      }
+    }
+    const fees = samples
       .flatMap((r: unknown) => {
         const fee = obj(r)?.["prioritizationFee"];
-        return typeof fee === "number" && Number.isSafeInteger(fee) && fee >= 0 ? [fee] : [];
+        if (typeof fee === "number" && Number.isSafeInteger(fee) && fee >= 0) {
+          return [fee];
+        }
+        if (policy === "swap") {
+          throw new ChainError("invalid-request", "invalid Solana priority fee");
+        }
+        return [];
       })
       .sort((a, b) => a - b);
     const pick = (p: number): bigint =>
@@ -900,19 +979,13 @@ export class SolanaChainAdapter {
 
   /** Prepend CU-limit + CU-price budget instructions; returns message bytes for the sign request. */
   applyFee(tx: SolanaUnsignedTransaction, fee: SolanaFeeQuote): Uint8Array {
-    const units = Math.ceil((tx.unitsConsumed === 0 ? CU_SIMULATE_LIMIT : tx.unitsConsumed) * 1.1);
-    const compiled = this.compile(
+    return this.compile(
       tx.from,
-      [
-        getSetComputeUnitLimitInstruction({ units }),
-        getSetComputeUnitPriceInstruction({ microLamports: fee.microLamportsPerCu }),
-        ...tx.instructions,
-      ],
+      budgeted(tx.instructions, computeUnitLimit(tx), fee.microLamportsPerCu),
       tx.blockhash,
       tx.lastValidBlockHeight,
-      tx.lookupTables,
+      tx.swapTables,
     );
-    return compiled.messageBytes;
   }
 
   /**

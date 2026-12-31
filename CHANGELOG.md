@@ -11,6 +11,11 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ### Breaking changes
 
+- `@qntx/wallet-engine`: `WalletEngine.swaps.quote` now returns a required `networkFees`
+  entry on Jupiter quotes. `networkFees[0].units` estimates the signature and normal-tier
+  priority fee in lamports, excluding rent and platform fees. Pricing simulates without
+  signing or creating a review; preparation reprices. Discard cached quotes and update
+  fixtures. Unavailable pricing or a failed simulation rejects rather than quoting zero. (#663)
 - `@qntx/wallet-engine/connect`: pass the same explicit provider list to `injectedScript(info,
   providers)` and `createBrowserBridge({ providers, … })`. Only selected handlers are required,
   subscribed and called, even for direct page messages. Use `BRIDGE_PROVIDERS` from

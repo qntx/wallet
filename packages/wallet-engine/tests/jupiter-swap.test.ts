@@ -3,28 +3,37 @@ import { resolve } from "node:path";
 
 import { base64 } from "@scure/base";
 import { address, getAddressEncoder } from "@solana/kit";
-import { describe, expect, it } from "vite-plus/test";
+import * as fc from "fast-check";
+import { afterAll, assert, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import type { Wallet } from "@qntx/wallet";
 import type { SignRequest } from "@qntx/wallet-chains";
 import {
   decodeSolana,
+  PROGRAM_IDS,
   namedTableAccounts,
   parseCompiledMessage,
   associatedTokenAddress,
 } from "@qntx/wallet-chains/solana";
 import type { chains } from "@qntx/wallet/chains";
 
-import { createWalletEngine } from "../src/engine.ts";
+import { CLIENT_ID_HEADER } from "../src/gateway/contract/primitives.ts";
+import type { SwapQuoteSolanaResponse } from "../src/gateway/contract/quotes.ts";
+import { createGatewayFixture } from "../src/gateway/contract/testing/index.ts";
+import {
+  createMemoryEngineStore,
+  createMemoryPublicStore,
+  createWalletEngine,
+} from "../src/index.ts";
+import type { JupiterSwapQuote } from "../src/index.ts";
 import { NetworkController } from "../src/networks/controller.ts";
 import { RequestController } from "../src/requests/controller.ts";
 import type { SparkController } from "../src/spark/controller.ts";
-import { createMemoryEngineStore } from "../src/store/memory.ts";
-import type { JupiterSwapQuote } from "../src/swaps/index.ts";
 import { assertJupiterFee } from "../src/swaps/jupiter.ts";
 import { TransactionController } from "../src/transactions/controller.ts";
 import type { AccountRef } from "../src/transactions/route.ts";
 import { approval } from "./approval.ts";
+import { freshNodeWallet, VERIFY as unlock } from "./apps-helpers.ts";
 import { bookDeps, idleNetworkDeps, simulateSolanaStub, tokensStub } from "./send-helpers.ts";
 
 const logger = { warn: () => undefined };
@@ -62,7 +71,8 @@ type JupiterFixture = {
       accounts: ReadonlyArray<{ pubkey: string; isSigner: boolean; isWritable: boolean }>;
       data: string;
     };
-    cleanupInstruction: unknown;
+    cleanupInstruction: JupiterFixture["build"]["swapInstruction"];
+    slippageBps: number;
     addressesByLookupTableAddress: Record<string, ReadonlyArray<string>>;
   };
   alts: Record<string, { value: { owner: string; data: [string, string]; lamports: number } }>;
@@ -81,7 +91,7 @@ const FEE_CONFIG = { bps: 50, owner: FEE_OWNER };
 const FEE_BUY_ACCOUNT = "FGETo8T8wMcN2wCjav8VK6eh3dLk63evNDPxzLSJra8B";
 const FEE_SELL_ACCOUNT = "8LjUgMjzZuHj8VdyxzkmLLQVmW4C3gd56md1nLd76TNW";
 
-const wireIx = (i: {
+const gatewayIx = (i: {
   programId: string;
   accounts: ReadonlyArray<{ pubkey: string; isSigner: boolean; isWritable: boolean }>;
   data: string;
@@ -92,7 +102,12 @@ const wireIx = (i: {
     signer: a.isSigner,
     writable: a.isWritable,
   })),
-  data: Uint8Array.from(base64.decode(i.data)),
+  data: i.data,
+});
+
+const wireIx = (i: Parameters<typeof gatewayIx>[0]) => ({
+  ...gatewayIx(i),
+  data: base64.decode(i.data),
 });
 
 const solQuoteFrom = (
@@ -102,6 +117,7 @@ const solQuoteFrom = (
   provider: "jupiter",
   network: SOL_NET,
   taker: PAYER,
+  networkFees: [{ network: SOL_NET, units: 5000n }],
   sell: "lamports",
   buy: USDC,
   sellAmount: BigInt(f.build.inAmount),
@@ -109,7 +125,7 @@ const solQuoteFrom = (
   minBuyAmount: BigInt(f.build.otherAmountThreshold),
   setup: f.build.setupInstructions.map(wireIx),
   swap: wireIx(f.build.swapInstruction),
-  cleanup: wireIx(f.build.cleanupInstruction as Parameters<typeof wireIx>[0]),
+  cleanup: wireIx(f.build.cleanupInstruction),
   lookupTables: Object.keys(f.build.addressesByLookupTableAddress),
   fees: { platform: undefined },
   fetchedAt: 0,
@@ -262,7 +278,7 @@ const rpcAnswer = (o: SwapWorld, f: JupiterFixture) => {
         };
       }
       case "getRecentPrioritizationFees":
-        return [];
+        return [{ prioritizationFee: 0 }];
       case "sendTransaction":
         return `sig${"a".repeat(80)}`;
       case "getSignatureStatuses":
@@ -371,6 +387,564 @@ const world = (o: SwapWorld = {}, f: JupiterFixture = fixture, jupiterFee?: type
   };
   return { requests, transactions, sent, signed, start };
 };
+
+const gatewayBuild = ({ build }: JupiterFixture) => ({
+  liquidity: true as const,
+  provider: "jupiter" as const,
+  inputMint: build.inputMint,
+  outputMint: build.outputMint,
+  inAmount: build.inAmount,
+  outAmount: build.outAmount,
+  otherAmountThreshold: build.otherAmountThreshold,
+  slippageBps: build.slippageBps,
+  setup: build.setupInstructions.map(gatewayIx),
+  swap: gatewayIx(build.swapInstruction),
+  cleanup: gatewayIx(build.cleanupInstruction),
+  lookupTables: Object.keys(build.addressesByLookupTableAddress),
+});
+
+const full = gatewayBuild(fixture);
+const bare = {
+  ...full,
+  setup: [],
+  cleanup: null,
+  lookupTables: [],
+  swap: { ...full.swap, accounts: full.swap.accounts.slice(0, 10) },
+};
+
+type RpcCall = { method: string; params: ReadonlyArray<unknown> };
+
+const quoteWorld = async (f = fixture, jupiterFee?: typeof FEE_CONFIG) => {
+  const { wallet, walletId } = await freshNodeWallet();
+  const params = {
+    network: SOL_NET,
+    account: { kind: "hd", walletId, groupIndex: 0, template: "solana.bip44-change" },
+    sell: "lamports",
+    buy: USDC,
+    amount: BigInt(f.build.inAmount),
+    slippageBps: 50,
+  } as const;
+  const calls: RpcCall[] = [];
+  const build: SwapQuoteSolanaResponse = gatewayBuild(f);
+  const state: {
+    now: number;
+    units: number;
+    prices: number[];
+    host: number[];
+    build: SwapQuoteSolanaResponse;
+  } = { now: 0, units: 181_818, prices: [10_000], host: [20_000], build };
+  const overrides = new Map<string, (host: boolean) => unknown>();
+  const answer = (call: RpcCall, host: boolean): unknown => {
+    calls.push(call);
+    const override = overrides.get(call.method);
+    if (override !== undefined) {
+      return override(host);
+    }
+    if (call.method === "getRecentPrioritizationFees") {
+      return (host ? state.host : state.prices).map((prioritizationFee) => ({ prioritizationFee }));
+    }
+    if (call.method === "getMultipleAccounts" && jupiterFee !== undefined) {
+      return { value: [{ owner: TOKEN_PROGRAM }, null, null, null] };
+    }
+    return rpcAnswer({ units: state.units }, f)(call.method, call.params);
+  };
+  const independent = createGatewayFixture({
+    networks: { served: [SOL_NET] },
+    rpc: (_, call) => answer(call, true),
+  });
+  const gateway = createGatewayFixture({
+    networks: { served: [SOL_NET] },
+    swapQuoteSolana: () => state.build,
+    rpc: (_, call) => answer(call, false),
+  });
+  const engine = createWalletEngine({
+    wallet,
+    verifyEvent: () => true,
+    gateway: { url: GW },
+    rpc: { [SOL_NET]: [HOST] },
+    fetch: async (input, init) => {
+      const request = new Request(input, init);
+      if (request.url !== HOST) {
+        return gateway(request);
+      }
+      const host = new Request(`${GW}/v1/rpc/${SOL_NET}`, init);
+      host.headers.set(CLIENT_ID_HEADER, "a".repeat(32));
+      return independent(host);
+    },
+    publicStore: createMemoryPublicStore(),
+    openStore: async () => Promise.resolve(createMemoryEngineStore()),
+    random: (n) => new Uint8Array(n).fill(1),
+    now: () => state.now,
+    logger,
+    setTimer: () => () => undefined,
+    showCallsStatus: () => undefined,
+    ...(jupiterFee === undefined ? {} : { jupiterFee }),
+  });
+  const status = async (target: "started" | "stopped") =>
+    new Promise<void>((resolve) => {
+      const off = engine.status.subscribe(({ status: next }) => {
+        if (next === target) {
+          off();
+          resolve();
+        }
+      });
+    });
+  await status("started");
+  const account = vi.spyOn(engine.signers.apis, "account").mockResolvedValue({
+    template: "solana.bip44-change",
+    network: SOL_NET,
+    address: PAYER,
+    confirmed: true,
+  });
+  const close = async () => {
+    await engine.destroy();
+    await wallet.destroy();
+  };
+  return {
+    engine,
+    calls,
+    state,
+    params,
+    wallet,
+    account,
+    overrides,
+    status,
+    close,
+    quote: async () => engine.swaps.quote(params),
+  };
+};
+
+const budgetOf = (calls: RpcCall[]) => {
+  const simulations = calls.filter((c) => c.method === "simulateTransaction");
+  for (const call of simulations) {
+    expect(call.params[1]).toMatchObject({
+      sigVerify: false,
+      replaceRecentBlockhash: false,
+      commitment: "confirmed",
+    });
+  }
+  const wire = base64.decode(String(simulations.at(-1)?.params[0]));
+  expect(wire[0]).toBe(1);
+  expect(wire.slice(1, 65)).toStrictEqual(new Uint8Array(64));
+  const parsed = parseCompiledMessage(wire.slice(65));
+  expect(parsed.staticAccounts[0]).toBe(PAYER);
+  expect(parsed.lifetimeToken).toBe(BLOCKHASH);
+  const ixs = parsed.instructions.map((ix) => ({
+    programId: parsed.staticAccounts[ix.programAddressIndex],
+    data: Uint8Array.from(ix.data),
+  }));
+  expect(ixs.slice(0, 2).map((ix) => ix.programId)).toStrictEqual([
+    PROGRAM_IDS.computeBudget,
+    PROGRAM_IDS.computeBudget,
+  ]);
+  const [limit, price] = ixs;
+  if (limit?.data[0] !== 2 || price?.data[0] !== 3) {
+    throw new Error("missing compute budget");
+  }
+  return {
+    limit: new DataView(limit.data.buffer).getUint32(1, true),
+    price: new DataView(price.data.buffer).getBigUint64(1, true),
+    instructions: ixs.slice(2),
+    tables: parsed.lookups.map((t) => t.address),
+  };
+};
+
+it("estimates the bound Jupiter transaction in lamports without preparing", async () => {
+  const { engine, calls, state, quote, params, overrides, close } = await quoteWorld();
+  try {
+    const prepareRequest = vi.spyOn(engine.requests, "prepare");
+    const sign = vi.spyOn(engine.signers.apis, "sign");
+    const priced = await quote();
+    expect(priced).toMatchObject({
+      provider: "jupiter",
+      networkFees: [{ network: SOL_NET, units: 7000n }],
+      fees: { platform: undefined },
+    });
+    const all = [...full.setup, full.swap, full.cleanup];
+    const budget = budgetOf(calls);
+    expect(budget).toMatchObject({ limit: 200_000, price: 10_000n });
+    expect(budget.instructions).toStrictEqual(
+      all.map((ix) => ({ programId: ix.programId, data: base64.decode(ix.data) })),
+    );
+    expect(budget.tables.toSorted()).toStrictEqual(full.lookupTables.toSorted());
+    const writable = [
+      ...new Set([
+        PAYER,
+        ...all.flatMap((ix) => ix.accounts.filter((a) => a.writable).map((a) => a.address)),
+      ]),
+    ];
+    expect(
+      calls.filter((c) => c.method === "getRecentPrioritizationFees").map((c) => c.params),
+    ).toStrictEqual([[writable], [writable]]);
+    expect(calls.map((c) => c.method)).not.toContain("getMinimumBalanceForRentExemption");
+    state.host = [1];
+    await expect(quote()).resolves.toMatchObject({
+      networkFees: [{ network: SOL_NET, units: 5001n }],
+    });
+    state.build = bare;
+    await expect(quote()).resolves.toMatchObject({
+      networkFees: [{ network: SOL_NET, units: 5001n }],
+    });
+    expect(budgetOf(calls)).toMatchObject({
+      limit: 200_000,
+      price: 1n,
+      tables: [],
+      instructions: [{ programId: full.swap.programId }],
+    });
+    state.build = full;
+    overrides.set("getAccountInfo", () => ({ value: null }));
+    await expect(quote()).rejects.toMatchObject({ code: "invalid-request" });
+    overrides.clear();
+    state.build = {
+      ...full,
+      swap: {
+        ...full.swap,
+        accounts: [
+          { address: FEE_OWNER, signer: true, writable: false },
+          ...full.swap.accounts.slice(1),
+        ],
+      },
+    };
+    await expect(quote()).rejects.toMatchObject({ code: "invalid-request" });
+    expect(prepareRequest).not.toHaveBeenCalled();
+    expect(sign).not.toHaveBeenCalled();
+    expect(engine.requests.getState().requests).toStrictEqual({});
+    expect(engine.transactions.getState().txs).toStrictEqual({});
+    expect(calls.map((c) => c.method)).not.toContain("sendTransaction");
+    assert(priced?.provider === "jupiter");
+    const review = await engine.requests.prepare({
+      method: "solana-swap",
+      account: params.account,
+      network: SOL_NET,
+      fee: "normal",
+      quote: priced,
+    });
+    expect(review.display).toMatchObject({ fee: { max: { amount: "5001" } } });
+    expect(calls.filter((c) => c.method === "getLatestBlockhash")).toHaveLength(4);
+  } finally {
+    await close();
+  }
+});
+
+type QuoteWorld = Awaited<ReturnType<typeof quoteWorld>>;
+
+/** Hold only this call's independent price; another quote can finish first. */
+const pauseQuote = async (w: QuoteWorld) => {
+  let reached!: () => void;
+  let release!: () => void;
+  const paused = new Promise<void>((resolve) => {
+    reached = resolve;
+  });
+  const resume = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  w.overrides.set("getRecentPrioritizationFees", async (host) => {
+    if (host) {
+      reached();
+      await resume;
+    }
+    return [{ prioritizationFee: 1 }];
+  });
+  const result = w.quote();
+  await paused;
+  w.overrides.clear();
+  return async () => {
+    release();
+    return result;
+  };
+};
+
+const events = ["quote", "switch", "settle"] as const;
+type QuoteEvent = (typeof events)[number];
+
+const runTrace = async (w: QuoteWorld, trace: ReadonlyArray<QuoteEvent>) => {
+  const pending: Array<{ finish: Awaited<ReturnType<typeof pauseQuote>>; stale: boolean }> = [];
+  const { walletId } = w.params.account;
+  w.engine.accounts.select(walletId, 0);
+  const settle = async () => {
+    const call = pending.pop();
+    if (call === undefined) {
+      return;
+    }
+    return call.stale
+      ? expect(call.finish()).rejects.toMatchObject({ code: "invalid-request" })
+      : expect(call.finish()).resolves.toMatchObject({
+          networkFees: [{ network: SOL_NET, units: 5001n }],
+        });
+  };
+  for (const event of trace) {
+    if (event === "switch") {
+      w.engine.accounts.select(
+        walletId,
+        w.engine.accounts.getState().selected?.groupIndex === 0 ? 1 : 0,
+      );
+      for (const call of pending) {
+        call.stale = true;
+      }
+    } else if (event === "quote") {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- each event starts at the preceding event's barrier
+      pending.push({ finish: await pauseQuote(w), stale: false });
+    } else {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- settle only the newest outstanding call
+      await settle();
+    }
+  }
+  while (pending.length > 0) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- release the remaining replies in reverse order
+    await settle();
+  }
+  w.calls.length = 0;
+};
+
+describe("Jupiter quote selection and overlapping retries", () => {
+  let w: QuoteWorld;
+  beforeAll(async () => {
+    w = await quoteWorld();
+    w.state.build = bare;
+    w.engine.accounts.addGroup(w.params.account.walletId);
+  });
+
+  afterAll(async () => w.close());
+
+  const traces: QuoteEvent[][] = [[]];
+  for (const trace of traces) {
+    if (trace.length < 4) {
+      traces.push(...events.map((event) => [...trace, event]));
+    }
+  }
+
+  it.each(traces.map((trace) => ({ trace })))(
+    "only returns current quotes #%#: $trace",
+    async ({ trace }) => {
+      await runTrace(w, trace);
+      expect(w.engine.requests.getState().requests).toStrictEqual({});
+      expect(w.engine.transactions.getState().txs).toStrictEqual({});
+    },
+  );
+
+  it("discards stale replies in longer sequences", async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.array(fc.constantFrom(...events), { minLength: 5, maxLength: 12 }),
+        async (trace) => runTrace(w, trace),
+      ),
+      { seed: 663, numRuns: 12 },
+    );
+    expect(w.engine.requests.getState().requests).toStrictEqual({});
+    expect(w.engine.transactions.getState().txs).toStrictEqual({});
+  });
+});
+
+describe("Jupiter network fee estimates", () => {
+  it("rejects expired, locked, restarted and closed quotes without leaving a request", async () => {
+    const w = await quoteWorld();
+    try {
+      w.state.build = bare;
+      const invalid = { code: "invalid-request" };
+      const stale = await pauseQuote(w);
+      w.state.now += 60_001;
+      await expect(stale()).rejects.toMatchObject(invalid);
+      const changed = await pauseQuote(w);
+      w.account.mockResolvedValueOnce({
+        template: "solana.bip44-change",
+        network: SOL_NET,
+        address: FEE_OWNER,
+        confirmed: true,
+      });
+      await expect(changed()).rejects.toMatchObject(invalid);
+      const locked = await pauseQuote(w);
+      const restarted = await pauseQuote(w);
+      await Promise.all([w.status("stopped"), w.wallet.vault.lock()]);
+      await expect(locked()).rejects.toMatchObject(invalid);
+      await Promise.all([w.status("started"), w.wallet.vault.unlock(unlock)]);
+      await expect(restarted()).rejects.toMatchObject(invalid);
+      await expect(w.quote()).resolves.toMatchObject({
+        networkFees: [{ network: SOL_NET, units: 7000n }],
+      });
+      expect(w.engine.transactions.getState().txs).toStrictEqual({});
+      expect(w.engine.requests.getState().requests).toStrictEqual({});
+      const closed = await pauseQuote(w);
+      await w.engine.destroy();
+      await expect(closed()).rejects.toMatchObject(invalid);
+    } finally {
+      await w.close();
+    }
+  });
+
+  it("keeps platform fees separate and refuses an unconfigured fee", async () => {
+    const configured = await quoteWorld(fixtureFeeBuy, FEE_CONFIG);
+    try {
+      await expect(configured.quote()).resolves.toMatchObject({
+        fees: { platform: buyFee() },
+        networkFees: [{ network: SOL_NET, units: 7000n }],
+      });
+    } finally {
+      await configured.close();
+    }
+    const plain = await quoteWorld(fixtureFeeBuy);
+    try {
+      await expect(plain.quote()).rejects.toMatchObject({ code: "invalid-request" });
+    } finally {
+      await plain.close();
+    }
+  });
+
+  it("refuses malformed tables, additional signers, mismatched terms and oversized builds", async () => {
+    const { state, quote, overrides, engine, params, close } = await quoteWorld();
+    try {
+      const invalid = { code: "invalid-request" };
+      state.build = { ...bare, lookupTables: full.lookupTables.slice(0, 1) };
+      for (const data of [
+        "invalid!",
+        base64.encode(new Uint8Array(56)),
+        base64.encode(new Uint8Array(8251)),
+      ]) {
+        overrides.set("getAccountInfo", () => ({
+          value: { owner: "AddressLookupTab1e1111111111111111111111111", data: [data, "base64"] },
+        }));
+        // oxlint-disable-next-line eslint/no-await-in-loop -- one malformed RPC answer per quote
+        await expect(quote()).rejects.toMatchObject(invalid);
+      }
+      overrides.clear();
+      state.build = {
+        ...full,
+        cleanup: {
+          ...full.cleanup,
+          accounts: [
+            ...full.cleanup.accounts,
+            { address: FEE_OWNER, signer: true, writable: false },
+          ],
+        },
+      };
+      await expect(quote()).rejects.toMatchObject(invalid);
+      state.build = {
+        ...full,
+        otherAmountThreshold: String(BigInt(full.otherAmountThreshold) + 1n),
+      };
+      await expect(quote()).rejects.toMatchObject(invalid);
+      state.build = { ...full, slippageBps: 51 };
+      await expect(quote()).rejects.toMatchObject(invalid);
+      state.build = { ...full, outAmount: "1".repeat(21) };
+      await expect(quote()).rejects.toMatchObject(invalid);
+      state.build = { ...full, outAmount: String(BigInt(full.outAmount) - 1n) };
+      await expect(quote()).rejects.toMatchObject(invalid);
+      state.build = { ...full, lookupTables: [] };
+      await expect(quote()).rejects.toMatchObject(invalid);
+      state.build = {
+        ...full,
+        lookupTables: Array.from({ length: 100 }, () => full.lookupTables[0]!),
+      };
+      await expect(quote()).rejects.toMatchObject(invalid);
+      state.build = { ...full, setup: [{ ...full.setup[0]!, programId: USDC }] };
+      await expect(quote()).rejects.toMatchObject(invalid);
+      state.build = { liquidity: false };
+      await expect(quote()).resolves.toBeUndefined();
+      await expect(engine.swaps.quote({ ...params, amount: 2n ** 64n })).rejects.toMatchObject(
+        invalid,
+      );
+      await expect(
+        engine.swaps.quote({ ...params, network: "solana:devnet" }),
+      ).rejects.toMatchObject({ code: "unsupported" });
+    } finally {
+      await close();
+    }
+  });
+
+  it("fails closed on the probe, final simulation, cluster binding and missing or unsafe fees", async () => {
+    const { quote, state, overrides, close } = await quoteWorld();
+    try {
+      state.build = bare;
+      const invalid = { code: "invalid-request" };
+      for (const value of [
+        { unitsConsumed: 10 },
+        { err: "failed", unitsConsumed: 10 },
+        ...[undefined, 0, -1, 1.5, 1_400_001, "1"].map((unitsConsumed) => ({
+          err: null,
+          unitsConsumed,
+        })),
+      ]) {
+        overrides.set("simulateTransaction", () => ({ value }));
+        // oxlint-disable-next-line eslint/no-await-in-loop -- each answer is isolated to its own quote
+        await expect(quote()).rejects.toMatchObject(invalid);
+      }
+      const results = [null, "failed"];
+      overrides.set("simulateTransaction", () => ({
+        value: { err: results.shift(), unitsConsumed: 100 },
+      }));
+      await expect(quote()).rejects.toMatchObject(invalid);
+      overrides.set("simulateTransaction", () => {
+        throw new Error("simulation failed");
+      });
+      await expect(quote()).rejects.toMatchObject(invalid);
+      overrides.clear();
+      overrides.set("isBlockhashValid", () => ({ value: false }));
+      await expect(quote()).rejects.toMatchObject(invalid);
+      overrides.clear();
+      overrides.set("getGenesisHash", () => BLOCKHASH);
+      await expect(quote()).rejects.toMatchObject(invalid);
+      overrides.clear();
+      overrides.set("getLatestBlockhash", () => ({
+        value: { blockhash: "bad", lastValidBlockHeight: 10 },
+      }));
+      await expect(quote()).rejects.toMatchObject(invalid);
+      overrides.clear();
+      state.prices = Array.from({ length: 151 }, () => 1);
+      await expect(quote()).rejects.toMatchObject(invalid);
+      state.prices = [Number.MAX_SAFE_INTEGER + 1];
+      await expect(quote()).rejects.toMatchObject(invalid);
+      state.prices = [1, -1];
+      await expect(quote()).rejects.toMatchObject(invalid);
+      state.prices = [];
+      await expect(quote()).rejects.toMatchObject({ code: "unsupported" });
+      state.prices = [1];
+      state.host = [];
+      await expect(quote()).rejects.toMatchObject({ code: "unsupported" });
+      overrides.set("getRecentPrioritizationFees", () => {
+        throw new Error("offline");
+      });
+      await expect(quote()).rejects.toMatchObject({ code: "unsupported" });
+    } finally {
+      await close();
+    }
+  });
+
+  it("prices the lower p75 at exact integer headroom up to the protocol cap", async () => {
+    const { state, calls, quote, close } = await quoteWorld();
+    try {
+      state.build = bare;
+      await fc.assert(
+        fc.asyncProperty(
+          fc.integer({ min: 1, max: 1_400_000 }),
+          fc.integer({ min: 0, max: Number.MAX_SAFE_INTEGER }),
+          async (units, price) => {
+            state.units = units;
+            state.prices = [price, 0, 0, 0, 0, 0, 0, Number.MAX_SAFE_INTEGER];
+            state.host = [Number.MAX_SAFE_INTEGER];
+            const limit = Math.min(1_400_000, units + Math.ceil(units / 10));
+            const micro = BigInt(price) * BigInt(limit);
+            const fee = 5000n + micro / 1_000_000n + BigInt(micro % 1_000_000n !== 0n);
+            await expect(quote()).resolves.toMatchObject({
+              networkFees: [{ network: SOL_NET, units: fee }],
+            });
+            expect(budgetOf(calls)).toMatchObject({ limit, price: BigInt(price) });
+            calls.length = 0;
+          },
+        ),
+        {
+          seed: 663,
+          numRuns: 20,
+          examples: [
+            [1_400_000, Number.MAX_SAFE_INTEGER],
+            [110, 1_000_000],
+            [181_818, 0],
+          ],
+        },
+      );
+    } finally {
+      await close();
+    }
+  });
+});
 
 const prepare = async (w: ReturnType<typeof world>, quote: JupiterSwapQuote) =>
   w.requests.prepare({
