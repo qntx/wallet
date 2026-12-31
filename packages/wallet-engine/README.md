@@ -881,7 +881,11 @@ and this session confirmed `maxBuilderFee` still covers it. Declining the approv
 `enabled` with `builder: "declined"` (orders carry no builder); the decline persists across
 unlock, renew and re-enable until `apps.hyperliquid.approveBuilder(group)` obtains an
 approval. There is no default fee, the attached rate is never above the approved one, and
-`feeRateTenthsBps` is 1–100 (tenths of a basis point, 0.1–10 bp).
+`feeRateTenthsBps` is 1–100 (tenths of a basis point, 0.1–10 bp). Calling `disable` with
+`revoke: true` confirms remote removal of both the trading agent and any active builder fee
+authority (`maxFeeRate: "0%"`); if either remains unconfirmed, it throws
+`HyperliquidError("incomplete-revocation")` with `remaining: { agent, builderFee }` while keeping
+`step: "revoke"` so a retry finishes the remaining authority without repeating a confirmed step.
 
 ### Scope
 

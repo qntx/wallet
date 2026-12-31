@@ -227,11 +227,21 @@ export const hlFetch =
         hl.noAutoList !== true &&
         !(isRecord(answer) && answer["status"] === "err")
       ) {
-        hl.listed.set(String(action["agentAddress"]), listAgent(timers, action));
+        const entry = listAgent(timers, action);
+        for (const [key, value] of hl.listed) {
+          if (value.name === entry.name) {
+            hl.listed.delete(key);
+          }
+        }
+        hl.listed.set(entry.address, entry);
       }
-      if (action["type"] === "approveBuilderFee" && hl.noAutoBuilderFee !== true) {
-        // The confirmation poll reads maxBuilderFee — a committed approval raises it.
-        hl.maxBuilderFee = 10000;
+      if (
+        action["type"] === "approveBuilderFee" &&
+        hl.noAutoBuilderFee !== true &&
+        !(isRecord(answer) && answer["status"] === "err")
+      ) {
+        // The confirmation poll reads maxBuilderFee — a committed approval raises or zeros it.
+        hl.maxBuilderFee = action["maxFeeRate"] === "0%" ? 0 : 10000;
       }
       return Response.json(answer, { headers });
     }

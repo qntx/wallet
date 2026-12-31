@@ -60,6 +60,12 @@ export type HyperliquidFlow = AppFlow<HyperliquidDetail> & {
   readonly recordSubmission: (network: HyperliquidNetwork, address: string) => Promise<void>;
   /** Reads the last persisted approval submission address for `network`. */
   readonly lastSubmission: (network: HyperliquidNetwork) => Promise<string | undefined>;
+  /** Persists the throwaway revoke agent address once remote agent removal is confirmed. */
+  readonly recordRevoke: (network: HyperliquidNetwork, address: string) => Promise<void>;
+  /** Reads the last confirmed throwaway revoke agent address for `network`. */
+  readonly lastRevoke: (network: HyperliquidNetwork) => Promise<string | undefined>;
+  /** Clears the saved revoke marker once both agent and builder revocation are confirmed. */
+  readonly clearRevoke: (network: HyperliquidNetwork) => Promise<void>;
 };
 
 /** The `enablement` record's fields — both hints in one record. */
@@ -125,31 +131,37 @@ export function createHyperliquidHints(options: {
       const pending = loaded.get(key) ?? loadOne(group);
       loaded.set(key, pending);
       const hints = await pending;
+      const putAddress = async (record: string, address: string, message: string) => {
+        try {
+          await options.storage.put(group, record, new TextEncoder().encode(address));
+        } catch (error) {
+          throw new HyperliquidError("unavailable", message, error);
+        }
+      };
+      const getAddress = async (record: string, message: string) => {
+        const raw = await options.storage.get(group, record);
+        if (raw === undefined) {
+          return undefined;
+        }
+        const address = new TextDecoder().decode(raw);
+        if (!isHex40(address)) {
+          throw new HyperliquidError("unavailable", message);
+        }
+        return address;
+      };
       return {
         ...flow,
         wasEnabledAgent: () => hints.enabledAgent,
         wasBuilderDeclined: () => hints.builderDeclined === true,
-        recordSubmission: async (network, address) => {
-          try {
-            await options.storage.put(
-              group,
-              `approval-${network}`,
-              new TextEncoder().encode(address),
-            );
-          } catch (error) {
-            throw new HyperliquidError("unavailable", "could not save pending approval", error);
-          }
-        },
-        lastSubmission: async (network) => {
-          const raw = await options.storage.get(group, `approval-${network}`);
-          if (raw === undefined) {
-            return undefined;
-          }
-          const address = new TextDecoder().decode(raw);
-          if (!isHex40(address)) {
-            throw new HyperliquidError("unavailable", "invalid approval record");
-          }
-          return address;
+        recordSubmission: async (network, address) =>
+          putAddress(`approval-${network}`, address, "could not save pending approval"),
+        lastSubmission: async (network) =>
+          getAddress(`approval-${network}`, "invalid approval record"),
+        recordRevoke: async (network, address) =>
+          putAddress(`revoke-${network}`, address, "could not save revoke state"),
+        lastRevoke: async (network) => getAddress(`revoke-${network}`, "invalid revoke record"),
+        clearRevoke: async (network) => {
+          await options.storage.delete(group, `revoke-${network}`);
         },
         write: (patch) => {
           if (flow.stale()) {

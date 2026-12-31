@@ -1390,3 +1390,185 @@ it("quotes_withdrawal_and_confirms_credit", async () => {
     await w3.destroy();
   }
 });
+
+const isRevokeAction = (
+  p: { endpoint: string; body: Record<string, unknown> },
+  type: string,
+): boolean => p.endpoint === "exchange" && (p.body["action"] as { type?: string }).type === type;
+
+const approveSequential = async (
+  w: {
+    readonly state: () => { readonly requestId?: string } | undefined;
+    readonly approve: (id: string) => Promise<void>;
+  },
+  until: (cond: () => boolean) => Promise<void>,
+  done: () => boolean,
+): Promise<void> => {
+  const seen = new Set<string>();
+  for (let i = 0; i < 4 && !done(); i++) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- approve sequential prompts.
+    await until(() => {
+      const id = w.state()?.requestId;
+      return (id !== undefined && !seen.has(id)) || done();
+    });
+    const id = w.state()?.requestId;
+    if (id !== undefined && !seen.has(id)) {
+      seen.add(id);
+      // oxlint-disable-next-line eslint/no-await-in-loop -- approve sequential prompts.
+      await w.approve(id);
+    }
+  }
+};
+
+const pumpUntilError = async (
+  timers: { readonly pump: () => boolean },
+  state: () => { readonly error?: unknown } | undefined,
+  tick: () => Promise<void>,
+): Promise<void> => {
+  for (let i = 0; i < 120 && state()?.error === undefined; i++) {
+    timers.pump();
+    // oxlint-disable-next-line eslint/no-await-in-loop -- advance polling cadence.
+    await tick();
+  }
+};
+
+const rejectBuilderRevoke = (body: Record<string, unknown>): Record<string, unknown> =>
+  (body["action"] as { type?: string }).type === "approveBuilderFee"
+    ? { status: "err", response: "builder revoke refused" }
+    : { status: "ok", response: { type: "default" } };
+
+const actionField = (
+  entry: { readonly body: Record<string, unknown> } | undefined,
+  key: string,
+): unknown => (entry?.body["action"] as Record<string, unknown> | undefined)?.[key];
+
+const isRevokeClean = (w: {
+  readonly state: () => { readonly status?: string; readonly step?: string } | undefined;
+}): boolean => w.state()?.status === "disabled" && w.state()?.step === undefined;
+
+const counterRandom = () => {
+  let n = 1;
+  return (length: number): Uint8Array => new Uint8Array(length).fill(n++);
+};
+
+// @spec WE-HL-REVOKE
+it("confirms_agent_and_builder_fee_revocation", { timeout: 20_000 }, async () => {
+  const {
+    HL_ENABLE,
+    manualTimer: worldTimer,
+    tick,
+    until,
+    world,
+  } = await import("./apps-helpers.ts");
+  const BUILDER = {
+    address: "0x1111111111111111111111111111111111111111",
+    feeRateTenthsBps: 10,
+  };
+
+  // 1. Happy path: disable({ revoke: true }) removes both agent key and builder fee authority.
+  const w1 = await world(75, { builder: BUILDER, random: counterRandom() });
+  try {
+    await w1.apps.acknowledgeTerms(w1.group, "hyperliquid");
+    const en1 = w1.apps.enable(w1.group, "hyperliquid", HL_ENABLE);
+    await approveSequential(w1, until, () => w1.state()?.status === "enabled");
+    await en1;
+    const oldAgent = w1.state()?.agent?.address;
+    expect(oldAgent).toMatch(/^0x/);
+    expect(w1.hl.maxBuilderFee).toBe(10000);
+
+    const dis1 = w1.apps.disable(w1.group, "hyperliquid", { revoke: true, verify: VERIFY });
+    await approveSequential(w1, until, () => isRevokeClean(w1));
+    await dis1;
+
+    expect(w1.state()).toMatchObject({ status: "disabled" });
+    expect(w1.state()?.step).toBeUndefined();
+    expect(w1.state()?.builder).toBeUndefined();
+    expect(w1.state()?.error).toBeUndefined();
+    expect(w1.hl.maxBuilderFee).toBe(0);
+    expect([...w1.hl.listed.values()].some((a) => a.address === oldAgent)).toBe(false);
+    await expect(w1.apps.authorities(w1.group)).resolves.toStrictEqual([]);
+    const builderRevokes = w1.posted.filter((p) => isRevokeAction(p, "approveBuilderFee"));
+    expect(builderRevokes).toHaveLength(2);
+    expect(actionField(builderRevokes[1], "maxFeeRate")).toBe("0%");
+  } finally {
+    await w1.destroy();
+  }
+
+  // 2. Partial failure: agent removed remotely, builder fee revocation rejected -> explicit error
+  //    preserving step="revoke" and builder="approved"; retry skips redundant agent revoke.
+  const w2 = await world(76, { builder: BUILDER, random: counterRandom() });
+  try {
+    await w2.apps.acknowledgeTerms(w2.group, "hyperliquid");
+    const en2 = w2.apps.enable(w2.group, "hyperliquid", HL_ENABLE);
+    await approveSequential(w2, until, () => w2.state()?.status === "enabled");
+    await en2;
+
+    w2.hl.exchange = rejectBuilderRevoke;
+    const dis2 = w2.apps.disable(w2.group, "hyperliquid", { revoke: true, verify: VERIFY });
+    void dis2.catch(() => undefined);
+    await approveSequential(w2, until, () => w2.state()?.error !== undefined);
+    await expect(dis2).rejects.toMatchObject({
+      category: "incomplete-revocation",
+      remaining: { agent: false, builderFee: true },
+    });
+    expect(w2.state()).toMatchObject({
+      status: "disabled",
+      step: "revoke",
+      builder: "approved",
+      error: { category: "incomplete-revocation" },
+    });
+    await expect(w2.apps.authorities(w2.group)).resolves.toMatchObject([
+      { app: "hyperliquid", authority: { kind: "builder-fee", holder: BUILDER.address } },
+    ]);
+
+    const agentPostsBeforeRetry = w2.posted.filter((p) => isRevokeAction(p, "approveAgent")).length;
+    w2.hl.exchange = () => ({ status: "ok", response: { type: "default" } });
+    const retry = w2.apps.disable(w2.group, "hyperliquid", { revoke: true, verify: VERIFY });
+    await approveSequential(w2, until, () => w2.state()?.step === undefined);
+    await retry;
+    expect(w2.posted.filter((p) => isRevokeAction(p, "approveAgent"))).toHaveLength(
+      agentPostsBeforeRetry,
+    );
+    expect(w2.hl.maxBuilderFee).toBe(0);
+    expect(w2.state()?.step).toBeUndefined();
+    expect(w2.state()?.builder).toBeUndefined();
+    expect(w2.state()?.error).toBeUndefined();
+    await expect(w2.apps.authorities(w2.group)).resolves.toStrictEqual([]);
+  } finally {
+    await w2.destroy();
+  }
+
+  // 3. Partial failure: agent remote removal fails while builder fee remains active.
+  const t3 = worldTimer(Date.now() - 5000);
+  const w3 = await world(77, {
+    timers: t3,
+    now: () => t3.time,
+    builder: BUILDER,
+    random: counterRandom(),
+  });
+  try {
+    await w3.apps.acknowledgeTerms(w3.group, "hyperliquid");
+    const en3 = w3.apps.enable(w3.group, "hyperliquid", HL_ENABLE);
+    await approveSequential(w3, until, () => w3.state()?.status === "enabled");
+    await en3;
+
+    w3.hl.noAutoList = true;
+    const dis3 = w3.apps.disable(w3.group, "hyperliquid", { revoke: true, verify: VERIFY });
+    void dis3.catch(() => undefined);
+    await until(() => w3.state()?.requestId !== undefined);
+    await w3.approve(String(w3.state()?.requestId));
+    await pumpUntilError(t3, () => w3.state(), tick);
+    await expect(dis3).rejects.toMatchObject({
+      category: "incomplete-revocation",
+      remaining: { agent: true, builderFee: true },
+    });
+    expect(w3.state()).toMatchObject({
+      status: "disabled",
+      step: "revoke",
+      builder: "approved",
+      error: { category: "incomplete-revocation" },
+    });
+  } finally {
+    await w3.destroy();
+  }
+});

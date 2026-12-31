@@ -23,6 +23,10 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ### Added
 
+- `@qntx/wallet-engine/apps/hyperliquid`: `disable` with `revoke: true` now confirms remote
+  removal of both the trading agent key and any active builder fee authority (`0%`), throwing
+  `HyperliquidError("incomplete-revocation")` with `remaining: { agent, builderFee }` on partial
+  revocation and preserving `step: "revoke"` for retry without repeating a confirmed agent revoke.
 - `@qntx/wallet-engine/apps/hyperliquid`: `transfer.quoteWithdraw` quotes venue fee, net amount
   and arrival estimate before signing, `transfer.withdraw` persists the pending nonce before
   dispatch to refuse blind re-signing across restart, and `transfer.withdrawStatus` tracks

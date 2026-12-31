@@ -962,9 +962,16 @@ export type HyperliquidDetail = {
 
 // @public (undocumented)
 export class HyperliquidError extends Error {
-    constructor(category: HyperliquidErrorCategory, message: string, cause?: unknown);
+    constructor(category: HyperliquidErrorCategory, message: string, cause?: unknown, remaining?: {
+        readonly agent: boolean;
+        readonly builderFee: boolean;
+    });
     // (undocumented)
     readonly category: HyperliquidErrorCategory;
+    readonly remaining?: {
+        readonly agent: boolean;
+        readonly builderFee: boolean;
+    };
 }
 
 // @public
@@ -996,7 +1003,9 @@ export type HyperliquidErrorCategory = "network" |
 /** The user refused, or the approval request expired or was invalidated. */
 "approval-rejected" |
 /** An enablement flow is already running for the group — wait or cancel it. */
-"busy";
+"busy" |
+/** Remote removal of the trading agent and/or builder fee authority is not yet confirmed. */
+"incomplete-revocation";
 
 // @public (undocumented)
 export type HyperliquidFund = {
