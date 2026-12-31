@@ -6,6 +6,7 @@ import {
   SOLANA_NATIVE_ASSET,
   associatedTokenAddress,
   decodeJupiterIx,
+  isSolanaAddress,
 } from "@qntx/wallet-chains/solana";
 
 import { gatewayFetch } from "../gateway/client.ts";
@@ -239,6 +240,9 @@ export const fetchJupiterQuote = async (
     slippageBps > 5000
   ) {
     throw new ChainError("invalid-request", "invalid Jupiter amount or slippage");
+  }
+  if (!isSolanaAddress(toMint(sell)) || !isSolanaAddress(toMint(buy))) {
+    throw new ChainError("invalid-request", "invalid Jupiter mint address");
   }
   const taker = await deps.address(account, network);
   const feeAccount = await chooseJupiterFeeAccount(deps.solanaRpc, deps.jupiterFee, sell, buy);
