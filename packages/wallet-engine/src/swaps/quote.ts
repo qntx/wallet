@@ -33,6 +33,20 @@ const bound = (ok: boolean, what: string): void => {
   }
 };
 
+const gatewayUrl = (
+  gateway: GatewayConfig,
+  path: string,
+  query: Readonly<Record<string, string | undefined>>,
+): URL => {
+  const url = new URL(`${gateway.url.replace(/\/+$/, "")}${path}`);
+  for (const [key, value] of Object.entries(query)) {
+    if (value !== undefined) {
+      url.searchParams.set(key, value);
+    }
+  }
+  return url;
+};
+
 const toZeroXToken = (asset: string): string =>
   asset === EVM_NATIVE_ASSET ? ZEROX_NATIVE_TOKEN : asset;
 const fromZeroXToken = (token: string): string =>
@@ -65,7 +79,7 @@ export const fetchSwapQuote = async (
     readonly amount: bigint;
     readonly slippageBps: number;
   },
-): Promise<Omit<ZeroExSwapQuote, "approval"> | undefined> => {
+): Promise<Omit<ZeroExSwapQuote, "approval" | "networkFees"> | undefined> => {
   const { account, network, sell, buy, amount, slippageBps } = params;
   assertEvmInput(amount);
   if (deps.gateway === undefined) {
@@ -75,17 +89,16 @@ export const fetchSwapQuote = async (
     throw new ChainError("unsupported", "the network does not support 0x swaps");
   }
   const taker = await deps.address(account, network);
-  const url = new URL(`${deps.gateway.url.replace(/\/+$/, "")}${swapQuote.path}`);
-  url.searchParams.set("network", network);
-  url.searchParams.set("sellToken", toZeroXToken(sell));
-  url.searchParams.set("buyToken", toZeroXToken(buy));
-  url.searchParams.set("sellAmount", amount.toString(10));
-  url.searchParams.set("taker", taker);
-  url.searchParams.set("slippageBps", String(slippageBps));
-  if (deps.zeroxFee !== undefined) {
-    url.searchParams.set("swapFeeBps", String(deps.zeroxFee.bps));
-    url.searchParams.set("swapFeeRecipient", deps.zeroxFee.recipient);
-  }
+  const url = gatewayUrl(deps.gateway, swapQuote.path, {
+    network,
+    sellToken: toZeroXToken(sell),
+    buyToken: toZeroXToken(buy),
+    sellAmount: amount.toString(10),
+    taker,
+    slippageBps: String(slippageBps),
+    swapFeeBps: deps.zeroxFee === undefined ? undefined : String(deps.zeroxFee.bps),
+    swapFeeRecipient: deps.zeroxFee?.recipient,
+  });
   const res = await gatewayFetch(deps.fetch, deps.gateway)(url, {});
   if (!res.ok) {
     throw new ChainError("unsupported", `the quote service returned ${res.status}`);
@@ -153,7 +166,7 @@ export const fetchSwapQuote = async (
       "the quote's integrator fee token does not match the calldata",
     );
   }
-  const quote: Omit<ZeroExSwapQuote, "approval"> = {
+  const quote: Omit<ZeroExSwapQuote, "approval" | "networkFees"> = {
     provider: "0x",
     network,
     taker,
@@ -228,18 +241,20 @@ export const fetchJupiterQuote = async (
     throw new ChainError("unsupported", "the network does not support Jupiter swaps");
   }
   const taker = await deps.address(account, network);
-  const url = new URL(`${deps.gateway.url.replace(/\/+$/, "")}${swapQuoteSolana.path}`);
-  url.searchParams.set("network", network);
-  url.searchParams.set("inputMint", toMint(sell));
-  url.searchParams.set("outputMint", toMint(buy));
-  url.searchParams.set("amount", amount.toString(10));
-  url.searchParams.set("taker", taker);
-  url.searchParams.set("slippageBps", String(slippageBps));
   const feeAccount = await chooseJupiterFeeAccount(deps.solanaRpc, deps.jupiterFee, sell, buy);
-  if (feeAccount !== undefined && deps.jupiterFee !== undefined) {
-    url.searchParams.set("platformFeeBps", String(deps.jupiterFee.bps));
-    url.searchParams.set("feeAccount", feeAccount.account);
-  }
+  const url = gatewayUrl(deps.gateway, swapQuoteSolana.path, {
+    network,
+    inputMint: toMint(sell),
+    outputMint: toMint(buy),
+    amount: amount.toString(10),
+    taker,
+    slippageBps: String(slippageBps),
+    platformFeeBps:
+      feeAccount !== undefined && deps.jupiterFee !== undefined
+        ? String(deps.jupiterFee.bps)
+        : undefined,
+    feeAccount: deps.jupiterFee === undefined ? undefined : feeAccount?.account,
+  });
   const res = await gatewayFetch(deps.fetch, deps.gateway)(url, {});
   if (!res.ok) {
     throw new Error(`the quote service returned ${res.status}`);
@@ -423,7 +438,7 @@ export const fetchBridgeQuote = async (
     /** Highest relay fee accepted, in basis points of the input amount. */
     readonly maxFeeBps: number;
   },
-): Promise<Omit<AcrossBridgeQuote, "approval"> | undefined> => {
+): Promise<Omit<AcrossBridgeQuote, "approval" | "networkFees"> | undefined> => {
   const { account, network, destinationNetwork, inputToken, outputToken, amount, maxFeeBps } =
     params;
   assertEvmInput(amount);
@@ -434,13 +449,14 @@ export const fetchBridgeQuote = async (
     throw new ChainError("unsupported", "no gateway is configured");
   }
   const taker = await deps.address(account, network);
-  const url = new URL(`${deps.gateway.url.replace(/\/+$/, "")}${bridgeQuote.path}`);
-  url.searchParams.set("network", network);
-  url.searchParams.set("destinationNetwork", destinationNetwork);
-  url.searchParams.set("inputToken", inputToken);
-  url.searchParams.set("outputToken", outputToken);
-  url.searchParams.set("amount", amount.toString(10));
-  url.searchParams.set("taker", taker);
+  const url = gatewayUrl(deps.gateway, bridgeQuote.path, {
+    network,
+    destinationNetwork,
+    inputToken,
+    outputToken,
+    amount: amount.toString(10),
+    taker,
+  });
   const res = await gatewayFetch(deps.fetch, deps.gateway)(url, {});
   if (!res.ok) {
     throw new ChainError("invalid-request", `bridge quote failed: ${res.status}`);
@@ -458,9 +474,15 @@ export const fetchBridgeQuote = async (
   bound(body.outputToken.toLowerCase() === outputToken.toLowerCase(), "output token");
   bound(inputAmount === amount, "input amount");
   bound(body.destinationNetwork === destinationNetwork, "destination network");
-  bound(outputAmount >= lessBps(inputAmount, maxFeeBps), "output amount");
+  bound(
+    outputAmount > 0n &&
+      outputAmount <= inputAmount &&
+      outputAmount >= lessBps(inputAmount, maxFeeBps),
+    "output amount",
+  );
   return {
     provider: "across",
+    fees: { relay: { token: body.inputToken, amount: inputAmount - outputAmount } },
     inputToken: body.inputToken,
     outputToken: body.outputToken,
     inputAmount,

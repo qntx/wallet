@@ -12,7 +12,7 @@ import type { PublicClient } from "viem";
 import { readContract } from "viem/actions";
 
 import { ChainError } from "@qntx/wallet-chains";
-import type { EvmTransaction, IntentWarning, SignRequest } from "@qntx/wallet-chains";
+import type { EvmTransaction, IntentWarning } from "@qntx/wallet-chains";
 import {
   ALLOWANCE_HOLDER,
   EVM_DELEGATOR,
@@ -59,10 +59,11 @@ import type { RequestCheckCode } from "../requests/checks.ts";
 import type { RiskScanSubject } from "../requests/risk-scan.ts";
 import { mergeRisk } from "../requests/risk.ts";
 import type { RiskFinding } from "../requests/risk.ts";
+import type { SimulationOutcome } from "../requests/simulation.ts";
 import { NonceConflictError } from "../requests/types.ts";
 import { assertBridgeSimulation } from "../swaps/bridge.ts";
 import type { AcrossBridgeQuote } from "../swaps/bridge.ts";
-import type { EvmApproval, ZeroExSwapQuote } from "../swaps/index.ts";
+import type { EvmApproval, QuoteNetworkFee, ZeroExSwapQuote } from "../swaps/index.ts";
 import {
   ALLOWANCE_HOLDER_CODE_HASH,
   ApprovalExecution,
@@ -228,8 +229,8 @@ type EvmInternalInput =
     >
   | (Extract<ChainRequestInput, { method: "evm-swap" | "evm-bridge" }> & QuoteSource);
 
-type SwapTerms = Omit<ZeroExSwapQuote, "approval">;
-type BridgeTerms = Omit<AcrossBridgeQuote, "approval">;
+type SwapTerms = Omit<ZeroExSwapQuote, "approval" | "networkFees">;
+type BridgeTerms = Omit<AcrossBridgeQuote, "approval" | "networkFees">;
 export type EvmQuoteTerms = SwapTerms | BridgeTerms;
 type QuotePlan = { readonly approval: EvmApproval; readonly call: EvmSimulationCall };
 type QuoteSource = {
@@ -239,6 +240,14 @@ type QuoteSource = {
 };
 
 export type EvmRoute = {
+  readonly quoteEvm: (
+    ctx: RouteContext,
+    source: QuoteSource,
+    quote: EvmQuoteTerms,
+  ) => Promise<{
+    readonly approval: EvmApproval;
+    readonly networkFees: ReadonlyArray<QuoteNetworkFee>;
+  }>;
   readonly planQuote: (
     ctx: RouteContext,
     source: QuoteSource,
@@ -1094,24 +1103,10 @@ const prepareCctpIntent = (
       cctpForwardHook(from, input.dex),
     ],
   });
-  const request: SignRequest = {
-    kind: "evm.transaction",
-    network: input.network,
-    account: input.account,
-    tx: {
-      type: "eip1559",
-      chainId,
-      to: messenger,
-      value: "0x0",
-      nonce: 0,
-      gas: "0x0",
-      data,
-      accessList: [],
-      maxFeePerGas: "0x0",
-      maxPriorityFeePerGas: "0x0",
-    },
-  };
-  const intent = decodeEvm(request, from);
+  const intent = decodeEvm(
+    quoteCallRequest(input.network, input.account, { to: messenger, value: 0n, data }),
+    from,
+  );
   const deposit = intent.hyperliquidDeposit;
   const [outflow] = intent.outflows;
   if (
@@ -1138,24 +1133,10 @@ const guardNftCall = (
   items: ReadonlyArray<{ readonly tokenId: bigint; readonly amount: bigint }>,
   data: string,
 ): BuildIntent => {
-  const request: SignRequest = {
-    kind: "evm.transaction",
-    network: input.network,
-    account: input.account,
-    tx: {
-      type: "eip1559",
-      chainId: networkChainId(input.network),
-      to: input.contract,
-      value: "0x0",
-      nonce: 0,
-      gas: "0x0",
-      data,
-      accessList: [],
-      maxFeePerGas: "0x0",
-      maxPriorityFeePerGas: "0x0",
-    },
-  };
-  const intent = decodeEvm(request, from);
+  const intent = decodeEvm(
+    quoteCallRequest(input.network, input.account, { to: input.contract, value: 0n, data }),
+    from,
+  );
   const matches =
     intent.summary === "transfer" &&
     intent.outflows.length === items.length &&
@@ -1521,6 +1502,76 @@ const assertQuoteFresh = (ctx: RouteContext, quote: EvmQuoteTerms): void => {
   }
 };
 
+const simulateLegGases = async (
+  client: PublicClient,
+  from: string,
+  legs: ReadonlyArray<EvmSimulationCall>,
+  minMainGas: bigint,
+): Promise<bigint[]> => {
+  const result: unknown = await client.transport.request({
+    method: "eth_simulateV1",
+    params: [
+      {
+        blockStateCalls: [
+          {
+            calls: legs.map(({ to, value, data }) => ({
+              from,
+              to,
+              value: `0x${value.toString(16)}`,
+              data,
+            })),
+          },
+        ],
+      },
+      "latest",
+    ],
+  });
+  const block: unknown = Array.isArray(result) ? result[0] : undefined;
+  const calls: unknown =
+    typeof block === "object" && block !== null && "calls" in block ? block.calls : undefined;
+  if (!Array.isArray(calls) || calls.length !== legs.length) {
+    throw new Error("sim");
+  }
+  return calls.map((entry: unknown, i) => {
+    const ok =
+      typeof entry === "object" && entry !== null && "status" in entry && "gasUsed" in entry;
+    const gasUsed = ok ? entry.gasUsed : undefined;
+    if (
+      !ok ||
+      entry.status !== "0x1" ||
+      typeof gasUsed !== "string" ||
+      !/^0x[0-9a-fA-F]+$/.test(gasUsed)
+    ) {
+      throw new Error("sim");
+    }
+    const used = BigInt(gasUsed);
+    if (used <= 0n) {
+      throw new Error("sim");
+    }
+    const buffered = (used * 12n + 9n) / 10n;
+    const floor = i === legs.length - 1 ? minMainGas : 0n;
+    return buffered > floor ? buffered : floor;
+  });
+};
+
+const quoteLegs = ({ call, approval }: QuotePlan, from: string): EvmSimulationCall[] => {
+  if (!("execution" in approval)) {
+    return [call];
+  }
+  const approve = (amount: bigint): EvmSimulationCall => ({
+    to: approval.token,
+    value: 0n,
+    data: erc20Approve(approval.spender, amount),
+  });
+  const approvals =
+    approval.kind === EvmApprovalKind.ResetThenExact
+      ? [approve(0n), approve(approval.required)]
+      : [approve(approval.required)];
+  return approval.execution === ApprovalExecution.Combined
+    ? [{ to: from, value: 0n, data: encodeBatchExecute([...approvals, call]) }]
+    : [...approvals, call];
+};
+
 const quoteIntent = (
   { call, approval }: QuotePlan,
   quote: ZeroExSwapQuote | AcrossBridgeQuote,
@@ -1594,25 +1645,28 @@ export const createEvmRoute = (): EvmRoute => {
     readonly max?: "native" | "token";
   };
 
+  const l1Reader = (
+    info: ReturnType<RouteContext["options"]["networks"]["info"]>,
+  ): ((c: PublicClient, t: EvmUnsignedTransaction) => Promise<L1FeeRead>) | undefined => {
+    const { feeModel } = info;
+    if (feeModel?.kind === "op-stack") {
+      return async (c, t) => evm.opStackFee(c, t, feeModel);
+    }
+    if (feeModel?.kind === "scroll") {
+      return async (c, t) => evm.scrollL1Fee(c, t);
+    }
+    return undefined;
+  };
+
   /** What the network's fee model charges beyond `gasUsed × effectiveGasPrice`, if anything. */
-  // oxlint-disable typescript/consistent-return -- the switch is exhaustive; a new fee model kind fails typecheck
   const beyondGasFee = async (
     ctx: RouteContext,
     network: string,
     tx: EvmUnsignedTransaction,
     flags: Array<RequestCheckCode | undefined>,
   ): Promise<L1Quote | undefined> => {
-    // oxlint-enable typescript/consistent-return
-    const model = ctx.options.networks.info(network).feeModel;
-    switch (model?.kind) {
-      case "op-stack":
-        return l1Quote(ctx, network, tx, flags, async (c, t) => evm.opStackFee(c, t, model));
-      case "scroll":
-        return l1Quote(ctx, network, tx, flags, async (c, t) => evm.scrollL1Fee(c, t));
-      case "execution":
-      case undefined:
-        return undefined;
-    }
+    const read = l1Reader(ctx.options.networks.info(network));
+    return read === undefined ? undefined : l1Quote(ctx, network, tx, flags, read);
   };
 
   const prepareSpec = async (ctx: RouteContext, spec: PrepareSpec): Promise<PreparedRequest> => {
@@ -2138,51 +2192,147 @@ export const createEvmRoute = (): EvmRoute => {
     return delegationState(ctx, network, from, flags, reads);
   };
 
-  const planQuote = async (
+  const planQuoteWithReads = async (
     ctx: RouteContext,
     source: QuoteSource,
     quote: EvmQuoteTerms,
-  ): Promise<QuotePlan> => {
+  ): Promise<{ readonly plan: QuotePlan; readonly reads: EvmReads }> => {
     const { network, account } = source;
     const required = quote.provider === "0x" ? quote.sellAmount : quote.inputAmount;
     assertEvmInput(required);
     assertQuoteFresh(ctx, quote);
-    const plan = await verifiedRead(async (): Promise<QuotePlan> => {
+    const result = await verifiedRead(async (): Promise<{ plan: QuotePlan; reads: EvmReads }> => {
       const reads = await approvalReads(ctx, network);
       const call =
         quote.provider === "0x"
           ? await swapCall(ctx, source, quote, reads)
           : bridgeCall(source, quote);
       if (call.value !== 0n) {
-        return { call, approval: { kind: EvmApprovalKind.Native, network } };
+        return { reads, plan: { call, approval: { kind: EvmApprovalKind.Native, network } } };
       }
       const token = quote.provider === "0x" ? quote.sell : quote.inputToken;
       const terms = { network, token, spender: call.to, required };
       const current = await readAllowance(reads, token, quote.taker, call.to);
       if (current >= required) {
-        return { call, approval: { ...terms, kind: EvmApprovalKind.Sufficient } };
+        return { reads, plan: { call, approval: { ...terms, kind: EvmApprovalKind.Sufficient } } };
       }
       if (required === MAX_UINT256) {
-        throw new ChainError("invalid-request", "an unlimited approval is refused");
+        throw new SwapError("invalid-request", "invalid-quote", "an unlimited approval is refused");
       }
       const state = await delegationStateOrNone(ctx, network, quote.taker, [], reads);
       return {
-        call,
-        approval: {
-          ...terms,
-          kind: current === 0n ? EvmApprovalKind.Exact : EvmApprovalKind.ResetThenExact,
-          execution:
-            state.kind === "ours" ? ApprovalExecution.Combined : ApprovalExecution.Separate,
+        reads,
+        plan: {
+          call,
+          approval: {
+            ...terms,
+            kind: current === 0n ? EvmApprovalKind.Exact : EvmApprovalKind.ResetThenExact,
+            execution:
+              state.kind === "ours" ? ApprovalExecution.Combined : ApprovalExecution.Separate,
+          },
         },
       };
     });
     source.guard(network, quote);
     const from = await resolveFrom(ctx, account, network);
     if (quote.taker.toLowerCase() !== from.toLowerCase()) {
-      throw new ChainError("invalid-request", "the quote is not for this account");
+      throw new SwapError("invalid-request", "invalid-quote", "the quote is not for this account");
     }
     assertQuoteFresh(ctx, quote);
+    return result;
+  };
+
+  const planQuote = async (
+    ctx: RouteContext,
+    source: QuoteSource,
+    quote: EvmQuoteTerms,
+  ): Promise<QuotePlan> => {
+    const { plan } = await planQuoteWithReads(ctx, source, quote);
     return plan;
+  };
+
+  const quoteEvm: EvmRoute["quoteEvm"] = async (ctx, source, quote) => {
+    const { plan, reads } = await planQuoteWithReads(ctx, source, quote);
+    const { network } = source;
+    const from = quote.taker;
+    const info = ctx.options.networks.info(network);
+    const pricing = info.feeModel?.pricing ?? "eip1559";
+    const legs = quoteLegs(plan, from);
+    const minMainGas = quote.provider === "0x" ? (quote.transaction.gas ?? 0n) : 0n;
+    const readL1 = l1Reader(info);
+    const normalFee = async (c: PublicClient) => {
+      const tiers = await evm.estimateFee(c, pricing);
+      return tiers.find((q) => q.tier === "normal");
+    };
+    let networkFees: QuoteNetworkFee[];
+    try {
+      let feeQuote = await normalFee(reads.primary);
+      if (feeQuote !== undefined && reads.independent.kind === "available") {
+        const other = await normalFee(reads.independent.client);
+        if (other !== undefined) {
+          ({ quote: feeQuote } = mergeEvmQuote(feeQuote, other));
+        }
+      }
+      if (feeQuote === undefined) {
+        throw new Error("no fee");
+      }
+      let unsignedLegs: EvmUnsignedTransaction[] = [];
+      for (const [i, leg] of legs.entries()) {
+        const minGas = i === legs.length - 1 && minMainGas > 0n ? minMainGas : undefined;
+        try {
+          unsignedLegs.push(
+            // oxlint-disable-next-line eslint/no-await-in-loop -- stop at the first failing leg
+            await evm.build(
+              reads.primary,
+              network,
+              from,
+              { kind: "call", ...leg, ...(minGas === undefined ? {} : { minGas }) },
+              0,
+            ),
+          );
+        } catch (error) {
+          if (i === 0) {
+            throw error;
+          }
+          // oxlint-disable-next-line eslint/no-await-in-loop -- fallback runs once and breaks out
+          const gases = await simulateLegGases(reads.primary, from, legs, minMainGas);
+          unsignedLegs = legs.map((l, j) => ({
+            family: "evm",
+            network,
+            from,
+            to: l.to,
+            value: l.value,
+            data: l.data,
+            nonce: 0,
+            gas: gases[j] ?? 0n,
+          }));
+          break;
+        }
+      }
+      networkFees = await Promise.all(
+        unsignedLegs.map(async (unsigned) => {
+          const feed = evm.applyFee(unsigned, feeQuote);
+          const execFee = feed.gas * (feed.maxFeePerGas ?? feed.gasPrice ?? 0n);
+          let l1Fee = 0n;
+          if (readL1 !== undefined) {
+            const primary = await readL1(reads.primary, feed);
+            const extra =
+              reads.independent.kind === "available"
+                ? await readL1(reads.independent.client, feed)
+                : primary;
+            l1Fee =
+              l1FeeBound(extra.raw > primary.raw ? extra.raw : primary.raw, 3) +
+              (extra.extra > primary.extra ? extra.extra : primary.extra);
+          }
+          return { network, units: execFee + l1Fee };
+        }),
+      );
+    } catch {
+      throw new SwapError("unsupported", "price-unavailable", "price unavailable");
+    }
+    source.guard(network, quote);
+    assertQuoteFresh(ctx, quote);
+    return { approval: plan.approval, networkFees };
   };
 
   /**
@@ -2492,22 +2642,21 @@ export const createEvmRoute = (): EvmRoute => {
       assertQuoteFresh(ctx, input.quote);
       /* The simulation is mandatory and must keep the quote's terms, now and at approval. */
       const gasCost = BigInt(prepared.intent.fee?.max.amount ?? "0");
-      if (input.method === "evm-swap") {
-        assertSwapSimulation(input.quote, prepared.simulation, gasCost);
-      } else {
-        assertBridgeSimulation(input.quote, prepared.simulation, gasCost);
-      }
+      const checkSim = (outcome: SimulationOutcome | undefined) => {
+        if (input.method === "evm-swap") {
+          assertSwapSimulation(input.quote, outcome, gasCost);
+        } else {
+          assertBridgeSimulation(input.quote, outcome, gasCost);
+        }
+      };
+      checkSim(prepared.simulation);
       const rerun = prepared.resimulate;
       const resimulate =
         rerun === undefined
           ? undefined
           : async () => {
               const outcome = await rerun();
-              if (input.method === "evm-swap") {
-                assertSwapSimulation(input.quote, outcome, gasCost);
-              } else {
-                assertBridgeSimulation(input.quote, outcome, gasCost);
-              }
+              checkSim(outcome);
               return outcome;
             };
       return {
@@ -3089,6 +3238,7 @@ export const createEvmRoute = (): EvmRoute => {
     prepareCall,
     prepareQr,
     delegationState: readDelegationState,
+    quoteEvm,
     planQuote,
     prepareEvmInternal,
     poll,

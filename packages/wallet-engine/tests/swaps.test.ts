@@ -76,6 +76,7 @@ const NATIVE_EXEC =
 const nativeQuote = (): ZeroExSwapQuote => ({
   provider: "0x",
   approval: { kind: "native", network: N1 },
+  networkFees: [{ network: N1, units: 0n }],
   network: N1,
   taker: "0xb1673a692f7f99DDEdd49c4a307B367544A3c4c2",
   sell: EVM_NATIVE_ASSET,
@@ -94,6 +95,7 @@ const allowanceTerms = { network: N1, token: USDC, spender: AH, required: 100000
 const quote = (overrides: Partial<ZeroExSwapQuote> = {}): ZeroExSwapQuote => ({
   provider: "0x",
   approval: { ...allowanceTerms, kind: "sufficient" },
+  networkFees: [{ network: N1, units: 0n }],
   network: N1,
   taker: ADDR,
   sell: USDC,
@@ -216,6 +218,8 @@ type RpcOptions = {
   independentAhCode?: string;
   independentAllowance?: bigint | "fail" | undefined;
   rawAllowance?: string | undefined;
+  estimateGas?: ((params: unknown) => string) | undefined;
+  feeFail?: boolean | undefined;
   onRead?: () => void;
   failPrimary?: boolean;
   independentSettler?: string;
@@ -308,6 +312,24 @@ function rpcWorld(options: RpcOptions) {
           buyAmount: 800000000000000n,
         });
       return reply(typeof sim === "function" ? sim(body.params) : sim);
+    }
+    if (body.method === "eth_estimateGas" && options.estimateGas !== undefined) {
+      const result = options.estimateGas(body.params);
+      if (result === "revert") {
+        return Response.json({
+          jsonrpc: "2.0",
+          id: 1,
+          error: { code: 3, message: "execution reverted" },
+        });
+      }
+      return reply(result);
+    }
+    if ((body.method === "eth_feeHistory" || body.method === "eth_gasPrice") && options.feeFail) {
+      return Response.json({
+        jsonrpc: "2.0",
+        id: 1,
+        error: { code: -32000, message: "fees unavailable" },
+      });
     }
     const base: Record<string, unknown> = {
       eth_chainId: options.chainIdHex ?? "0x1",
@@ -782,9 +804,7 @@ const checkTable = async ([allowance, kind, amounts]: (typeof allowanceTable)[nu
         }
         expect(
           calls.some((c) =>
-            ["eth_getTransactionCount", "eth_estimateGas", "eth_sendRawTransaction"].includes(
-              c.method,
-            ),
+            ["eth_getTransactionCount", "eth_sendRawTransaction"].includes(c.method),
           ),
         ).toBe(false);
         await checkPrepared(w, swap, amounts);
@@ -1136,6 +1156,11 @@ describe("read-only EVM quotes", () => {
     );
   };
 
+  const gasSequence = (results: ReadonlyArray<string>) => {
+    let index = 0;
+    return () => results[index++] ?? "revert";
+  };
+
   // @spec WE-SWAP-APPROVALS
   it("exposes_verified_evm_approval_steps", async () => {
     const w = await publicWorld();
@@ -1221,6 +1246,91 @@ describe("read-only EVM quotes", () => {
       delete w.state.rawAllowance;
       w.state.independentAllowance = 123n;
       await expectSwapError(w.engine.swaps.quote(SWAP), "approval-read-failed");
+
+      expect(w.calls.some((c) => c.method === "eth_getTransactionCount")).toBe(false);
+      expect(w.engine.requests.getState().requests).toStrictEqual({});
+      expect(w.engine.transactions.getState().txs).toStrictEqual({});
+    } finally {
+      await w.engine.destroy();
+    }
+  });
+
+  // @spec WE-SWAP-EVM-PRICE
+  it("prices_evm_swap_and_bridge_read_only", async () => {
+    const w = await publicWorld();
+    try {
+      // eth_feeHistory: baseFee=0x64 (100), normal reward=0x2 => maxFeePerGas = 202
+      // eth_estimateGas: 0x5208 (21000) => buffered x1.2 = 25200
+      const legFee = 25200n * 202n;
+
+      w.state.allowance = 0n;
+      const eoaSwap = await swap123(w.engine);
+      expect(eoaSwap.networkFees).toStrictEqual([
+        { network: N1, units: legFee },
+        { network: N1, units: legFee },
+      ]);
+
+      w.state.allowance = 10n;
+      const resetSwap = await swap123(w.engine);
+      expect(resetSwap.networkFees).toStrictEqual([
+        { network: N1, units: legFee },
+        { network: N1, units: legFee },
+        { network: N1, units: legFee },
+      ]);
+
+      w.state.allowance = 123n;
+      const sufficientSwap = await swap123(w.engine);
+      expect(sufficientSwap.networkFees).toStrictEqual([{ network: N1, units: legFee }]);
+
+      w.state.code = OURS;
+      w.state.allowance = 0n;
+      const combinedSwap = await swap123(w.engine);
+      expect(combinedSwap.networkFees).toStrictEqual([{ network: N1, units: legFee }]);
+
+      delete w.state.code;
+      const separateBridge = await bridge123(w.engine);
+      expect(separateBridge.networkFees).toStrictEqual([
+        { network: N1, units: legFee },
+        { network: N1, units: legFee },
+      ]);
+      expect(separateBridge.fees).toStrictEqual({ relay: { token: USDC, amount: 1n } });
+
+      // Revert on main call after approve(required) succeeds: falls back to sequential eth_simulateV1
+      w.state.estimateGas = gasSequence(["0x5208", "revert"]);
+      w.state.sim = [
+        {
+          calls: [
+            { status: "0x1", gasUsed: "0x5208" },
+            { status: "0x1", gasUsed: "0x7530" },
+          ],
+        },
+      ];
+      const fallbackSwap = await swap123(w.engine);
+      // 0x7530 = 30000 => buffered x1.2 = 36000
+      expect(fallbackSwap.networkFees).toStrictEqual([
+        { network: N1, units: legFee },
+        { network: N1, units: 36000n * 202n },
+      ]);
+
+      // Revert on single-leg gas estimation throws SwapError(price-unavailable) and caches nothing
+      w.state.allowance = 123n;
+      w.state.estimateGas = () => "revert";
+      await expectSwapError(w.engine.swaps.quote(SWAP), "price-unavailable", "unsupported");
+      const countAfterRevert = w.calls.filter((c) => c.method === "eth_estimateGas").length;
+      await expectSwapError(w.engine.swaps.quote(SWAP), "price-unavailable");
+      expect(w.calls.filter((c) => c.method === "eth_estimateGas").length).toBeGreaterThan(
+        countAfterRevert,
+      );
+
+      // Recovery works cleanly with no partial cache
+      delete w.state.estimateGas;
+      await expect(swap123(w.engine)).resolves.toMatchObject({
+        networkFees: [{ network: N1, units: legFee }],
+      });
+
+      // Missing fee quotes throw SwapError(price-unavailable)
+      w.state.feeFail = true;
+      await expectSwapError(w.engine.bridges.quote(BRIDGE), "price-unavailable");
 
       expect(w.calls.some((c) => c.method === "eth_getTransactionCount")).toBe(false);
       expect(w.engine.requests.getState().requests).toStrictEqual({});
@@ -1435,6 +1545,7 @@ const feeQuote = (overrides: Partial<ZeroExSwapQuote> = {}): ZeroExSwapQuote => 
   provider: "0x",
   network: N1,
   approval: { kind: "native", network: N1 },
+  networkFees: [{ network: N1, units: 0n }],
   taker: BUY_VECTOR_TAKER,
   sell: EVM_NATIVE_ASSET,
   buy: BUY_VECTOR_TOKEN,
@@ -1570,6 +1681,7 @@ describe("evm-swap integrator fee", () => {
         token: collector.sellToken,
         required: BigInt(collector.sellAmount),
       },
+      networkFees: [{ network: N1, units: 0n }],
       sell: collector.sellToken,
       buy: collector.buyToken,
       sellAmount: BigInt(collector.sellAmount),

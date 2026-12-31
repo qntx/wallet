@@ -30,7 +30,7 @@ const sameAsset = (a: string, b: string): boolean =>
  * untrusted input.
  */
 export const assertZeroExFee = (
-  quote: Omit<ZeroExSwapQuote, "approval">,
+  quote: Omit<ZeroExSwapQuote, "approval" | "networkFees">,
   decoded: ReadonlyArray<SettlerFee>,
   config: ZeroExFeeConfig | undefined,
 ): void => {

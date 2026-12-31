@@ -54,6 +54,8 @@ const allowanceTerms = { network: N1, token: USDC, spender: POOL, required: 1000
 const quote = (overrides: Partial<AcrossBridgeQuote> = {}): AcrossBridgeQuote => ({
   provider: "across",
   approval: { ...allowanceTerms, kind: "sufficient" },
+  networkFees: [{ network: N1, units: 0n }],
+  fees: { relay: { token: USDC, amount: 1000n } },
   inputToken: USDC,
   outputToken: USDC_BASE,
   inputAmount: 10000000n,

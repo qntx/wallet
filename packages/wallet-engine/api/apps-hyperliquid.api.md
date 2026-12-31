@@ -87,6 +87,13 @@ type AccountRef = Exclude<SignParams["request"], {
 type AcrossBridgeQuote = {
     readonly provider: "across";
     readonly approval: EvmApproval;
+    readonly networkFees: ReadonlyArray<QuoteNetworkFee>;
+    readonly fees: {
+        readonly relay: {
+            readonly token: string;
+            readonly amount: bigint;
+        };
+    };
     readonly inputToken: string;
     readonly outputToken: string;
     readonly inputAmount: bigint;
@@ -471,7 +478,7 @@ type BitcoinSignResult = {
 };
 
 // @public (undocumented)
-type BridgeTerms = Omit<AcrossBridgeQuote, "approval">;
+type BridgeTerms = Omit<AcrossBridgeQuote, "approval" | "networkFees">;
 
 // @public
 type BroadcastChannel_2 = "private" | "public";
@@ -1704,6 +1711,12 @@ type QrOrigin = {
     readonly declared?: string;
 };
 
+// @public (undocumented)
+type QuoteNetworkFee = {
+    readonly network: string;
+    readonly units: bigint;
+};
+
 export { RecentTradesResponse }
 
 // @public (undocumented)
@@ -2517,7 +2530,7 @@ export { SpotClearinghouseStateResponse }
 export { SpotMetaAndAssetCtxsResponse }
 
 // @public (undocumented)
-type SwapTerms = Omit<ZeroExSwapQuote, "approval">;
+type SwapTerms = Omit<ZeroExSwapQuote, "approval" | "networkFees">;
 
 // @public
 type TokenWatchDisplay = {
@@ -2672,6 +2685,7 @@ class TransactionController extends Controller<TransactionControllerState> {
         readonly account: AccountRef;
     }, terms: Promise<T | undefined>): Promise<(T & {
         readonly approval: EvmApproval;
+        readonly networkFees: ReadonlyArray<QuoteNetworkFee>;
     }) | undefined>;
     quoteMaxSend(params: Omit<PrepareParams, "amount">): Promise<SendQuote>;
     recordBatch(record: BatchRecord): Promise<void>;
@@ -3182,6 +3196,7 @@ type ZeroExFeeConfig = {
 type ZeroExSwapQuote = {
     readonly provider: "0x";
     readonly approval: EvmApproval;
+    readonly networkFees: ReadonlyArray<QuoteNetworkFee>;
     readonly network: string;
     readonly taker: string;
     readonly sell: string;

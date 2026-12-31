@@ -1,13 +1,20 @@
-import { ChainError } from "@qntx/wallet-chains";
-import { EVM_NATIVE_ASSET } from "@qntx/wallet-chains/evm";
-
 import type { SimulationOutcome } from "../requests/simulation.ts";
-import type { EvmApproval } from "./index.ts";
+import { assertOutflowSimulation } from "./index.ts";
+import type { EvmApproval, QuoteNetworkFee } from "./index.ts";
 
 export type AcrossBridgeQuote = {
   readonly provider: "across";
   /** Verified against the origin SpokePool; recomputed before preparing the deposit. */
   readonly approval: EvmApproval;
+  /** Source-network fee estimate per leg (approval steps + deposit), display-only. */
+  readonly networkFees: ReadonlyArray<QuoteNetworkFee>;
+  /** Across protocol relay fee (`inputAmount - outputAmount` in `inputToken` base units). */
+  readonly fees: {
+    readonly relay: {
+      readonly token: string;
+      readonly amount: bigint;
+    };
+  };
   readonly inputToken: string;
   readonly outputToken: string;
   readonly inputAmount: bigint;
@@ -39,31 +46,5 @@ export const assertBridgeSimulation = (
   simulation: SimulationOutcome | undefined,
   gasCost: bigint,
 ): void => {
-  if (simulation?.status !== "success") {
-    throw new ChainError(
-      "invalid-request",
-      `the bridge simulation ${simulation?.status === "reverted" ? "reverted" : "is unavailable"}`,
-    );
-  }
-  const total = (asset: string): bigint =>
-    simulation.changes
-      .filter((c) => c.asset.toLowerCase() === asset.toLowerCase())
-      .reduce((sum, c) => sum + BigInt(c.amount), 0n);
-  const nativeIn = quote.inputToken === EVM_NATIVE_ASSET;
-  const floor = nativeIn ? -quote.inputAmount - gasCost : -gasCost;
-  if (total(EVM_NATIVE_ASSET) < floor) {
-    throw new ChainError("invalid-request", "the simulation loses more than the input amount");
-  }
-  if (!nativeIn && total(quote.inputToken) < -quote.inputAmount) {
-    throw new ChainError("invalid-request", "the simulation loses more than the input amount");
-  }
-  for (const change of simulation.changes) {
-    if (
-      change.asset.toLowerCase() !== quote.inputToken.toLowerCase() &&
-      change.asset !== EVM_NATIVE_ASSET &&
-      BigInt(change.amount) < 0n
-    ) {
-      throw new ChainError("invalid-request", "the simulation loses an unrelated asset");
-    }
-  }
+  assertOutflowSimulation(simulation, "bridge", quote.inputToken, quote.inputAmount, gasCost);
 };

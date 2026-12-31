@@ -19,7 +19,7 @@ import type { RequestCheckCode } from "../requests/checks.ts";
 import type { PreparedBitcoinPsbt } from "../requests/types.ts";
 import { readJson } from "../store/json.ts";
 import type { EngineStore } from "../store/port.ts";
-import type { EvmApproval } from "../swaps/index.ts";
+import type { EvmApproval, QuoteNetworkFee } from "../swaps/index.ts";
 import { repeat } from "../timer.ts";
 import { createBitcoinRoute } from "./bitcoin.ts";
 import type { BitcoinFeeRate } from "./bitcoin.ts";
@@ -1190,20 +1190,26 @@ export class TransactionController extends Controller<TransactionControllerState
   async quoteEvm<T extends EvmQuoteTerms>(
     { network, account }: { readonly network: string; readonly account: AccountRef },
     terms: Promise<T | undefined>,
-  ): Promise<(T & { readonly approval: EvmApproval }) | undefined> {
+  ): Promise<
+    | (T & {
+        readonly approval: EvmApproval;
+        readonly networkFees: ReadonlyArray<QuoteNetworkFee>;
+      })
+    | undefined
+  > {
     const guard = this.quoteGuard();
     const quote = await terms;
     if (quote === undefined) {
       return undefined;
     }
     guard(network, quote);
-    const { approval } = await this.evmRoute.planQuote(
+    const { approval, networkFees } = await this.evmRoute.quoteEvm(
       this.routeCtx(),
       { network, account, guard },
       quote,
     );
     guard(network, quote);
-    return { ...quote, approval };
+    return { ...quote, approval, networkFees };
   }
 
   /**
@@ -1234,25 +1240,30 @@ export class TransactionController extends Controller<TransactionControllerState
     const ctx = this.routeCtx();
     if (input.method === "evm-swap" || input.method === "evm-bridge") {
       const guard = this.quoteGuard();
+      const account = { ...input.account };
+      const commonQuote = {
+        approval: { ...input.quote.approval },
+        networkFees: [...input.quote.networkFees],
+      };
       const snapshot =
         input.method === "evm-swap"
           ? {
               ...input,
-              account: { ...input.account },
+              account,
               quote: {
                 ...input.quote,
+                ...commonQuote,
                 transaction: { ...input.quote.transaction },
                 fees: {
                   ...input.quote.fees,
                   integrator: input.quote.fees.integrator && { ...input.quote.fees.integrator },
                 },
-                approval: { ...input.quote.approval },
               },
             }
           : {
               ...input,
-              account: { ...input.account },
-              quote: { ...input.quote, approval: { ...input.quote.approval } },
+              account,
+              quote: { ...input.quote, ...commonQuote },
             };
       guard(snapshot.network, snapshot.quote);
       const prepared = await this.evmRoute.prepareEvmInternal(ctx, { ...snapshot, guard });

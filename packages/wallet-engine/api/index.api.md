@@ -193,6 +193,13 @@ export class AcknowledgementRequiredError extends Error {
 export type AcrossBridgeQuote = {
     readonly provider: "across";
     readonly approval: EvmApproval;
+    readonly networkFees: ReadonlyArray<QuoteNetworkFee>;
+    readonly fees: {
+        readonly relay: {
+            readonly token: string;
+            readonly amount: bigint;
+        };
+    };
     readonly inputToken: string;
     readonly outputToken: string;
     readonly inputAmount: bigint;
@@ -791,7 +798,7 @@ export class BlindSigningDisabledError extends Error {
 }
 
 // @public (undocumented)
-type BridgeTerms = Omit<AcrossBridgeQuote, "approval">;
+type BridgeTerms = Omit<AcrossBridgeQuote, "approval" | "networkFees">;
 
 // @public
 type BroadcastChannel_2 = "private" | "public";
@@ -2857,6 +2864,12 @@ export type QrOrigin = {
     readonly declared?: string;
 };
 
+// @public (undocumented)
+export type QuoteNetworkFee = {
+    readonly network: string;
+    readonly units: bigint;
+};
+
 // @public
 export const readJson: (bytes: Uint8Array) => unknown;
 
@@ -3942,7 +3955,7 @@ export type SwapErrorReason = "unverified-spender" | "approval-read-failed" | "p
 export type SwapQuote = ZeroExSwapQuote | JupiterSwapQuote;
 
 // @public (undocumented)
-type SwapTerms = Omit<ZeroExSwapQuote, "approval">;
+type SwapTerms = Omit<ZeroExSwapQuote, "approval" | "networkFees">;
 
 // @public
 export function timeoutSignal(ms: number, setTimer: SetTimer): {
@@ -4124,6 +4137,7 @@ export class TransactionController extends Controller<TransactionControllerState
         readonly account: AccountRef;
     }, terms: Promise<T | undefined>): Promise<(T & {
         readonly approval: EvmApproval;
+        readonly networkFees: ReadonlyArray<QuoteNetworkFee>;
     }) | undefined>;
     quoteMaxSend(params: Omit<PrepareParams, "amount">): Promise<SendQuote>;
     recordBatch(record: BatchRecord): Promise<void>;
@@ -4968,6 +4982,7 @@ export type ZeroExFeeConfig = {
 export type ZeroExSwapQuote = {
     readonly provider: "0x";
     readonly approval: EvmApproval;
+    readonly networkFees: ReadonlyArray<QuoteNetworkFee>;
     readonly network: string;
     readonly taker: string;
     readonly sell: string;

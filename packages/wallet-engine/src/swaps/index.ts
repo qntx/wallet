@@ -84,10 +84,17 @@ export type EvmApproval = { readonly network: string } & (
     ))
 );
 
+export type QuoteNetworkFee = {
+  readonly network: string;
+  readonly units: bigint;
+};
+
 export type ZeroExSwapQuote = {
   readonly provider: "0x";
   /** Verified against AllowanceHolder; recomputed before preparing the swap. */
   readonly approval: EvmApproval;
+  /** Source-network fee estimate per leg (approval steps + swap), display-only. */
+  readonly networkFees: ReadonlyArray<QuoteNetworkFee>;
   readonly network: string;
   readonly taker: string;
   readonly sell: string;
@@ -202,7 +209,7 @@ const sameAsset = (a: string, b: string): boolean => a === b || a.toLowerCase() 
  * `buy`/`minBuyAmount` within `(0, buyAmount]`. Returns the Settler to check against the registry.
  */
 export const assertSwapIntent = (
-  quote: Omit<ZeroExSwapQuote, "approval">,
+  quote: Omit<ZeroExSwapQuote, "approval" | "networkFees">,
   intent: DisplayIntent,
   account: string,
 ): string => {
@@ -213,11 +220,7 @@ export const assertSwapIntent = (
   if (outflow === undefined) {
     throw new ChainError("invalid-request", "the quoted swap has no sell leg");
   }
-  const sellNative = quote.sell === EVM_NATIVE_ASSET;
-  if (
-    (sellNative && outflow.amount.asset !== EVM_NATIVE_ASSET) ||
-    (!sellNative && outflow.amount.asset.toLowerCase() !== quote.sell.toLowerCase())
-  ) {
+  if (!sameAsset(outflow.amount.asset, quote.sell)) {
     throw new ChainError("invalid-request", "the quoted sell token does not match the call");
   }
   if (BigInt(outflow.amount.amount) !== quote.sellAmount) {
@@ -231,11 +234,7 @@ export const assertSwapIntent = (
   if (minimum.to.toLowerCase() !== account.toLowerCase()) {
     throw new ChainError("invalid-request", "the quoted swap does not pay the account");
   }
-  const buyNative = quote.buy === EVM_NATIVE_ASSET;
-  if (
-    (buyNative && minimum.amount.asset !== EVM_NATIVE_ASSET) ||
-    (!buyNative && minimum.amount.asset.toLowerCase() !== quote.buy.toLowerCase())
-  ) {
+  if (!sameAsset(minimum.amount.asset, quote.buy)) {
     throw new ChainError("invalid-request", "the quoted buy token does not match the call");
   }
   if (BigInt(minimum.amount.amount) !== quote.minBuyAmount) {
@@ -245,6 +244,52 @@ export const assertSwapIntent = (
     throw new ChainError("invalid-request", "the quoted minimum is not within the quote's range");
   }
   return outflow.to;
+};
+
+/** Shared balance-floor and unrelated-asset-loss check for EVM swap and bridge simulations. */
+export const assertOutflowSimulation = (
+  simulation: SimulationOutcome | undefined,
+  label: "swap" | "bridge",
+  inputAsset: string,
+  inputAmount: bigint,
+  gasCost: bigint,
+  outputAsset?: string,
+  minOutput?: bigint,
+): void => {
+  if (simulation?.status !== "success") {
+    throw new ChainError(
+      "invalid-request",
+      `the ${label} simulation ${simulation?.status === "reverted" ? "reverted" : "is unavailable"}`,
+    );
+  }
+  const total = (asset: string): bigint =>
+    simulation.changes
+      .filter((c) => sameAsset(c.asset, asset))
+      .reduce((sum, c) => sum + BigInt(c.amount), 0n);
+  const inputIsNative = inputAsset === EVM_NATIVE_ASSET;
+  const nativeFloor = inputIsNative ? -inputAmount - gasCost : -gasCost;
+  if (
+    total(EVM_NATIVE_ASSET) < nativeFloor ||
+    (!inputIsNative && total(inputAsset) < -inputAmount)
+  ) {
+    throw new ChainError(
+      "invalid-request",
+      `the simulation loses more than the ${label === "swap" ? "sell" : "input"} amount`,
+    );
+  }
+  if (outputAsset !== undefined && minOutput !== undefined && total(outputAsset) < minOutput) {
+    throw new ChainError("invalid-request", "the simulation gains less than the minimum received");
+  }
+  for (const change of simulation.changes) {
+    if (
+      !sameAsset(change.asset, inputAsset) &&
+      (outputAsset === undefined || !sameAsset(change.asset, outputAsset)) &&
+      change.asset !== EVM_NATIVE_ASSET &&
+      BigInt(change.amount) < 0n
+    ) {
+      throw new ChainError("invalid-request", "the simulation loses an unrelated asset");
+    }
+  }
 };
 
 /**
@@ -257,36 +302,13 @@ export const assertSwapSimulation = (
   simulation: SimulationOutcome | undefined,
   gasCost: bigint,
 ): void => {
-  if (simulation?.status !== "success") {
-    throw new ChainError(
-      "invalid-request",
-      `the swap simulation ${simulation?.status === "reverted" ? "reverted" : "is unavailable"}`,
-    );
-  }
-  const total = (asset: string): bigint =>
-    simulation.changes
-      .filter((c) => sameAsset(c.asset, asset))
-      .reduce((sum, c) => sum + BigInt(c.amount), 0n);
-  const sellIsNative = quote.sell === EVM_NATIVE_ASSET;
-  /* Gas is paid in the native asset, so its diff includes the fee on top of a native sell. */
-  const nativeFloor = sellIsNative ? -quote.sellAmount - gasCost : -gasCost;
-  if (total(EVM_NATIVE_ASSET) < nativeFloor) {
-    throw new ChainError("invalid-request", "the simulation loses more than the sell amount");
-  }
-  if (!sellIsNative && total(quote.sell) < -quote.sellAmount) {
-    throw new ChainError("invalid-request", "the simulation loses more than the sell amount");
-  }
-  if (total(quote.buy) < quote.minBuyAmount) {
-    throw new ChainError("invalid-request", "the simulation gains less than the minimum received");
-  }
-  for (const change of simulation.changes) {
-    if (
-      !sameAsset(change.asset, quote.sell) &&
-      !sameAsset(change.asset, quote.buy) &&
-      change.asset !== EVM_NATIVE_ASSET &&
-      BigInt(change.amount) < 0n
-    ) {
-      throw new ChainError("invalid-request", "the simulation loses an unrelated asset");
-    }
-  }
+  assertOutflowSimulation(
+    simulation,
+    "swap",
+    quote.sell,
+    quote.sellAmount,
+    gasCost,
+    quote.buy,
+    quote.minBuyAmount,
+  );
 };

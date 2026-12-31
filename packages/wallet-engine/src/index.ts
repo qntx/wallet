@@ -222,6 +222,7 @@ export type {
   JupiterInstruction,
   EvmApproval,
   JupiterSwapQuote,
+  QuoteNetworkFee,
   SwapErrorReason,
   SwapQuote,
   ZeroExSwapQuote,

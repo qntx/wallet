@@ -5149,9 +5149,11 @@ For a host upgrading from 0.18.0 to 0.19.0:
 
 ## 78. EVM quote approvals
 
-`ZeroExSwapQuote` and `AcrossBridgeQuote` now require `approval: EvmApproval`. Discard cached
-quotes without it and add the decision to fixtures. Use `EvmApprovalKind` and `ApprovalExecution`
-from `@qntx/wallet-engine` rather than parsing a preparation error. For separate execution, confirm
-one `evm-approve` at a time and re-quote; never reuse the quote from before confirmation.
-Configure an independent host RPC for gateway-served networks. Unverified approval reads no longer
-produce a usable quote. Jupiter quotes are unchanged.
+`ZeroExSwapQuote` and `AcrossBridgeQuote` now require `approval: EvmApproval` and per-leg
+source-network `networkFees: ReadonlyArray<QuoteNetworkFee>` (and `AcrossBridgeQuote.fees.relay`
+for the relay fee). Discard cached quotes without them and add the fields to fixtures. Use
+`EvmApprovalKind`, `ApprovalExecution`, and `SwapError` from `@qntx/wallet-engine` rather than
+parsing a preparation error. For separate execution, confirm one `evm-approve` at a time and
+re-quote; never reuse the quote from before confirmation. Configure an independent host RPC for
+gateway-served networks. Unverified approval reads and failed gas/fee estimates no longer produce
+a usable quote. Jupiter quotes are unchanged.

@@ -321,7 +321,9 @@ the package root.
   `maxFeeBps`, the relay-fee ceiling in basis points of the input amount.
 - `engine.keys` — imported single private keys held in the vault; passthrough to `wallet.keys`.
 - `engine.swaps` — gateway swap quotes (0x on EVM, Jupiter on Solana), display-only.
-  For 0x and Across, check `quote.approval` before opening a review. `Native` and `Sufficient`
+  For 0x and Across, check `quote.approval` and `quote.networkFees` before opening a review.
+  `networkFees` holds one normal-tier source-network fee entry per leg (including L1 rollup fees
+  when applicable); Across quotes also carry `fees.relay`. `Native` and `Sufficient`
   need no approval. With `ApprovalExecution.Separate`, prepare just one `evm-approve` for the
   quoted network, token and spender: `0n` for `ResetThenExact`, otherwise `required`. Wait for
   confirmation and re-quote after each step. With `Combined`, prepare `evm-swap` or `evm-bridge`
