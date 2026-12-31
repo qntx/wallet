@@ -1,8 +1,10 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
+import * as AbiFunction from "ox/AbiFunction";
 import { describe, expect, it } from "vite-plus/test";
 
+import { ACROSS_SPOKEPOOLS, ACROSS_WRAPPED_NATIVE, decodeAcross } from "../src/evm/across.ts";
 import { decodeEvm } from "../src/evm/decode.ts";
 import type { EvmTransaction } from "../src/index.ts";
 
@@ -110,5 +112,60 @@ describe("across decode", () => {
   it("the v3 vector decodes the depositor as recipient too", () => {
     const intent = decodeEvm(txReq(dv3!.tx as unknown as EvmTransaction, "eip155:1"), dv3!.signer);
     expect(intent.bridge).toStrictEqual(dv3!.expect.bridge);
+  });
+
+  it("decodes Base Sepolia SpokePool deposits and rejects unknown wrapped native tokens", () => {
+    const baseSepoliaPool = "0x82B564983aE7274c86695917BBf8C99ECb6F0F8F";
+    const baseSepoliaWeth = "0x4200000000000000000000000000000000000006";
+    const sepoliaWeth = "0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14";
+    const depositor = "0xCfaE4ADe5Ae06D1730520809c8c3DB9f6c7Fe7E1";
+    const relayer = "0xFD03AbCAdaF3F930fA4E37Eb2f6ea3A44a41b7F0";
+    const pad32 = (addr: string): `0x${string}` => `0x${addr.slice(2).padStart(64, "0")}`;
+    const depositFn = AbiFunction.from(
+      "function deposit(bytes32 depositor, bytes32 recipient, bytes32 inputToken, bytes32 outputToken, uint256 inputAmount, uint256 outputAmount, uint256 destinationChainId, bytes32 exclusiveRelayer, uint32 quoteTimestamp, uint32 fillDeadline, uint32 exclusivityParameter, bytes message)",
+    );
+    const data = AbiFunction.encodeData(depositFn, [
+      pad32(depositor),
+      pad32(depositor),
+      pad32(baseSepoliaWeth),
+      pad32(sepoliaWeth),
+      10_000n,
+      9900n,
+      11155111n,
+      pad32(relayer),
+      100,
+      3700,
+      0,
+      "0x",
+    ]);
+    expect(ACROSS_SPOKEPOOLS[84532]).toBe(baseSepoliaPool);
+    expect(ACROSS_WRAPPED_NATIVE[84532]).toBe(baseSepoliaWeth);
+    expect(decodeAcross(84532, { to: baseSepoliaPool, data, value: 10_000n })).toMatchObject({
+      outflows: [{ to: baseSepoliaPool, amount: { asset: "native", amount: "10000" } }],
+      minimumReceived: [{ to: depositor, amount: { asset: sepoliaWeth, amount: "9900" } }],
+      bridge: {
+        destinationNetwork: "eip155:11155111",
+        fillDeadline: 3700,
+        refundTo: depositor,
+      },
+    });
+    const unknownToken = "0x000000000000000000000000000000000000dEaD";
+    const badData = AbiFunction.encodeData(depositFn, [
+      pad32(depositor),
+      pad32(depositor),
+      pad32(unknownToken),
+      pad32(sepoliaWeth),
+      10_000n,
+      9900n,
+      11155111n,
+      pad32(relayer),
+      100,
+      3700,
+      0,
+      "0x",
+    ]);
+    expect(
+      decodeAcross(84532, { to: baseSepoliaPool, data: badData, value: 10_000n }),
+    ).toBeUndefined();
   });
 });

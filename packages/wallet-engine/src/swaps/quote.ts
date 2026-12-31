@@ -1,5 +1,6 @@
 import { ChainError } from "@qntx/wallet-chains";
 import { EVM_NATIVE_ASSET, ZEROX_CHAINS, decodeEvm, networkChainId } from "@qntx/wallet-chains/evm";
+import { networkMeta } from "@qntx/wallet-chains/networks";
 import {
   PROGRAM_IDS,
   WSOL_MINT,
@@ -410,9 +411,6 @@ const chooseJupiterFeeAccount = async (
   return undefined;
 };
 
-/** The deposit status Across reports for an origin transaction — display only. */
-const ACROSS_STATUS_API = "https://app.across.to/api/deposit/status";
-
 /** `eip155:<n>` → `<n>`; every other id is a client error since Across is EVM-only here. */
 const chainIdOf = (network: string): string => {
   const id = /^eip155:([0-9]+)$/.exec(network)?.[1];
@@ -453,6 +451,10 @@ export const fetchBridgeQuote = async (
     throw badReq("maxFeeBps must be an integer between 0 and 10000");
   }
   const gateway = requireGateway(deps.gateway);
+  const originTestnet = networkMeta(network)?.testnet;
+  if (originTestnet === undefined || originTestnet !== networkMeta(destinationNetwork)?.testnet) {
+    throw badReq("the network pair does not support Across bridges");
+  }
   const taker = await deps.address(account, network);
   const url = gatewayUrl(gateway, bridgeQuote.path, {
     network,
@@ -512,7 +514,9 @@ export const fetchBridgeStatus = async (
   deps: { readonly fetch: typeof globalThis.fetch },
   params: { readonly network: string; readonly txHash: string },
 ): Promise<AcrossBridgeStatus> => {
-  const url = new URL(ACROSS_STATUS_API);
+  const url = new URL(
+    `https://${networkMeta(params.network)?.testnet === true ? "testnet" : "app"}.across.to/api/deposit/status`,
+  );
   url.searchParams.set("originChainId", chainIdOf(params.network));
   url.searchParams.set("txHash", params.txHash);
   const res = await deps.fetch(url, {});

@@ -33,6 +33,7 @@ import {
   CCTP_USDC,
   HYPERLIQUID_DOMAIN,
 } from "@qntx/wallet-chains/evm";
+import { networkMeta } from "@qntx/wallet-chains/networks";
 
 import {
   ERC20_ABI,
@@ -897,7 +898,8 @@ const ACROSS_DEPOSIT_ABI = parseAbi([
   "function deposit(bytes32,bytes32,bytes32,bytes32,uint256,uint256,uint256,bytes32,uint32,uint32,uint32,bytes) payable",
 ]);
 
-const pad32 = (address: string): `0x${string}` => `0x${address.slice(2).padStart(64, "0")}`;
+const pad32 = (address: string): `0x${string}` =>
+  `0x${address.slice(2).toLowerCase().padStart(64, "0")}`;
 
 const CCTP_DEPOSIT_ABI = parseAbi([
   "function depositForBurnWithHook(uint256,uint32,bytes32,address,bytes32,uint256,uint32,bytes)",
@@ -1351,7 +1353,10 @@ const bridgeCall = (source: QuoteSource, quote: BridgeTerms): EvmSimulationCall 
   if (
     origin === destination ||
     spokePool === undefined ||
-    ACROSS_SPOKEPOOLS[destination] === undefined
+    ACROSS_SPOKEPOOLS[destination] === undefined ||
+    ACROSS_WRAPPED_NATIVE[origin] === undefined ||
+    ACROSS_WRAPPED_NATIVE[destination] === undefined ||
+    networkMeta(source.network)?.testnet !== networkMeta(quote.destinationNetwork)?.testnet
   ) {
     throw badQuote("the network pair does not support Across bridges");
   }

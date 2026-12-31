@@ -23,6 +23,9 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ### Added
 
+- `@qntx/wallet-chains` and `@qntx/wallet-engine`: pinned Base Sepolia (`eip155:84532`) Across
+  SpokePool and wrapped native entries, rejected mixed test/production Across bridge pairs at quote
+  and prepare, and routed testnet deposit-status queries to `testnet.across.to`.
 - `@qntx/wallet-engine/apps/hyperliquid`: market and close orders accept an optional reviewed
   `price` cap enforced with exact decimal math, and attached builder fees are validated before
   signing.
