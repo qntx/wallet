@@ -1,5 +1,6 @@
 import { ChainError } from "@qntx/wallet-chains";
 import { EVM_NATIVE_ASSET, ZEROX_CHAINS, decodeEvm, networkChainId } from "@qntx/wallet-chains/evm";
+import { networkMeta } from "@qntx/wallet-chains/networks";
 import {
   PROGRAM_IDS,
   WSOL_MINT,
@@ -12,7 +13,7 @@ import {
 import { gatewayFetch } from "../gateway/client.ts";
 import type { GatewayConfig } from "../gateway/client.ts";
 import { bridgeQuote, parseWith, swapQuote, swapQuoteSolana } from "../gateway/contract/index.ts";
-import { SOLANA_MAINNET, ZEROX_NATIVE_TOKEN } from "../gateway/contract/quotes.ts";
+import { ZEROX_NATIVE_TOKEN } from "../gateway/contract/quotes.ts";
 import type { SolanaRpc } from "../networks/controller.ts";
 import type { AccountRef } from "../transactions/route.ts";
 import type { AcrossBridgeQuote, AcrossBridgeStatus } from "./bridge.ts";
@@ -24,7 +25,7 @@ import {
   invalidRequest as badReq,
   quoteCallRequest,
 } from "./index.ts";
-import { assertJupiterFee, decodeIxData, toAsset } from "./jupiter.ts";
+import { assertJupiterFee, decodeIxData, isJupiterNetworkAllowed, toAsset } from "./jupiter.ts";
 import type { JupiterBuild, JupiterFeeConfig } from "./jupiter.ts";
 import { ZEROX_FEE_COLLECTOR, assertZeroExFee } from "./zerox.ts";
 import type { ZeroExFeeConfig } from "./zerox.ts";
@@ -217,6 +218,8 @@ export const fetchJupiterQuote = async (
     readonly solanaRpc: SolanaRpc;
     /** The host's configured Jupiter platform fee; absent → a fee-bearing swap is refused. */
     readonly jupiterFee: JupiterFeeConfig | undefined;
+    /** Enables the approved Solana devnet route for non-production verification; default false. */
+    readonly allowNonProd?: boolean;
   },
   params: {
     readonly account: AccountRef;
@@ -229,7 +232,7 @@ export const fetchJupiterQuote = async (
 ): Promise<JupiterBuild | undefined> => {
   const { account, network, sell, buy, amount, slippageBps } = params;
   const gateway = requireGateway(deps.gateway);
-  if (network !== SOLANA_MAINNET) {
+  if (!isJupiterNetworkAllowed(network, deps.allowNonProd === true)) {
     throw new ChainError("unsupported", "the network does not support Jupiter swaps");
   }
   if (
@@ -410,9 +413,6 @@ const chooseJupiterFeeAccount = async (
   return undefined;
 };
 
-/** The deposit status Across reports for an origin transaction — display only. */
-const ACROSS_STATUS_API = "https://app.across.to/api/deposit/status";
-
 /** `eip155:<n>` → `<n>`; every other id is a client error since Across is EVM-only here. */
 const chainIdOf = (network: string): string => {
   const id = /^eip155:([0-9]+)$/.exec(network)?.[1];
@@ -453,6 +453,10 @@ export const fetchBridgeQuote = async (
     throw badReq("maxFeeBps must be an integer between 0 and 10000");
   }
   const gateway = requireGateway(deps.gateway);
+  const originTestnet = networkMeta(network)?.testnet;
+  if (originTestnet === undefined || originTestnet !== networkMeta(destinationNetwork)?.testnet) {
+    throw badReq("the network pair does not support Across bridges");
+  }
   const taker = await deps.address(account, network);
   const url = gatewayUrl(gateway, bridgeQuote.path, {
     network,
@@ -485,6 +489,13 @@ export const fetchBridgeQuote = async (
       outputAmount >= lessBps(inputAmount, maxFeeBps),
     "output amount",
   );
+  bound(
+    body.fillDeadline > body.quoteTimestamp &&
+      body.fillDeadline - body.quoteTimestamp <= 7200 &&
+      body.expectedFillTimeSec > 0 &&
+      body.expectedFillTimeSec <= 0xffffffff,
+    "delivery window",
+  );
   return {
     provider: "across",
     fees: { relay: { token: body.inputToken, amount: inputAmount - outputAmount } },
@@ -495,6 +506,7 @@ export const fetchBridgeQuote = async (
     destinationNetwork: body.destinationNetwork,
     quoteTimestamp: body.quoteTimestamp,
     fillDeadline: body.fillDeadline,
+    expectedFillTimeSec: body.expectedFillTimeSec,
     exclusiveRelayer: body.exclusiveRelayer,
     exclusivityParameter: body.exclusivityParameter,
     spokePool: body.spokePool,
@@ -512,7 +524,9 @@ export const fetchBridgeStatus = async (
   deps: { readonly fetch: typeof globalThis.fetch },
   params: { readonly network: string; readonly txHash: string },
 ): Promise<AcrossBridgeStatus> => {
-  const url = new URL(ACROSS_STATUS_API);
+  const url = new URL(
+    `https://${networkMeta(params.network)?.testnet === true ? "testnet" : "app"}.across.to/api/deposit/status`,
+  );
   url.searchParams.set("originChainId", chainIdOf(params.network));
   url.searchParams.set("txHash", params.txHash);
   const res = await deps.fetch(url, {});

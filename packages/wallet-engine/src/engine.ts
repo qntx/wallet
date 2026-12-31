@@ -167,6 +167,11 @@ export type EngineOptions = {
   /** Development builds: also accept `http://localhost` as a dApp origin. */
   readonly allowLocalhostOrigins?: boolean;
   /**
+   * Non-production builds only: permit Jupiter swaps on the approved Solana devnet CAIP-2 cluster.
+   * Defaults to `false`; release builds keep Jupiter mainnet-only.
+   */
+  readonly allowNonProdJupiter?: boolean;
+  /**
    * The host's Jupiter platform fee: `bps` 1..1000 of the sell amount or of the route output, paid
    * into `owner`'s associated token account of the sell or buy mint — the first one that exists on
    * chain; when neither exists the swap is quoted and signed without a fee. Absent → a fee-bearing
@@ -704,6 +709,9 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
     networks,
     now: options.now,
     ...(options.jupiterFee === undefined ? {} : { jupiterFee: options.jupiterFee }),
+    ...(options.allowNonProdJupiter === undefined
+      ? {}
+      : { allowNonProdJupiter: options.allowNonProdJupiter }),
   };
   const transactions = new TransactionController({
     ...swapReads,
@@ -1412,6 +1420,7 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
           now: options.now,
           solanaRpc: networks.solanaRpc(network),
           jupiterFee: swapReads.jupiterFee,
+          allowNonProd: swapReads.allowNonProdJupiter === true,
         },
         params,
       );
@@ -1589,7 +1598,26 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
             params,
           ),
         ),
-      status: async (params) => fetchBridgeStatus({ fetch: options.fetch }, params),
+      status: async (params) => {
+        const status = await fetchBridgeStatus({ fetch: options.fetch }, params);
+        if (status.status !== "pending") {
+          return status;
+        }
+        const needle = params.txHash.toLowerCase();
+        const tracked = Object.values(transactions.getState().txs).find(
+          (tx) =>
+            tx.network === params.network &&
+            tx.hash?.toLowerCase() === needle &&
+            tx.bridge !== undefined,
+        );
+        if (tracked?.bridge === undefined) {
+          return status;
+        }
+        return {
+          ...status,
+          delayed: options.now() - tracked.submittedAt > tracked.bridge.expectedFillTimeSec * 1000,
+        };
+      },
     },
     keys: {
       import: async (family, secret) => options.wallet.keys.import(family, secret),

@@ -23,6 +23,15 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ### Added
 
+- `@qntx/wallet-engine`: gated Solana Devnet (`solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1`) Jupiter
+  swaps behind `EngineOptions.allowNonProdJupiter` (default `false`); the live gateway stays
+  mainnet-only.
+- `@qntx/wallet-engine` and `@qntx/gateway`: Across bridge quotes validate and expose
+  `expectedFillTimeSec` (mapped from `estimatedFillTimeSec`), persist it on submitted transactions
+  for restart-safe delay detection, and report `delayed` on pending `bridges.status` responses.
+- `@qntx/wallet-chains` and `@qntx/wallet-engine`: pinned Base Sepolia (`eip155:84532`) Across
+  SpokePool and wrapped native entries, rejected mixed test/production Across bridge pairs at quote
+  and prepare, and routed testnet deposit-status queries to `testnet.across.to`.
 - `@qntx/wallet-engine/apps/hyperliquid`: market and close orders accept an optional reviewed
   `price` cap enforced with exact decimal math, and attached builder fees are validated before
   signing.
@@ -33,6 +42,10 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ### Fixed
 
+- `@qntx/wallet-engine`: `staking.positions` scans all 100 creatable Solana `stake:0..99` seeds
+  in at most 10 batched `getMultipleAccounts` calls; `staking.validators` validates `bigint`
+  activated stakes (including mainnet stakes above `2^53`) and integer `0..100` commissions,
+  rejecting malformed vote entries and truncated RPC batches with `ChainError("invalid-request")`.
 - `@qntx/wallet-engine/apps/hyperliquid`: agent approval and renewal now bind `validUntil` to
   the exact 180-day term permitted by the kernel, record the submitted agent address before
   posting, and strictly match listed agent rows by address, name and expiry. (#646)

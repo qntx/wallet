@@ -22,6 +22,8 @@ export type AcrossBridgeQuote = {
   readonly destinationNetwork: string;
   readonly quoteTimestamp: number;
   readonly fillDeadline: number;
+  /** Expected bridge delivery time in seconds from the Across quote. */
+  readonly expectedFillTimeSec: number;
   readonly exclusiveRelayer: string;
   readonly exclusivityParameter: number;
   readonly spokePool: string;
@@ -33,6 +35,8 @@ export type AcrossBridgeQuote = {
 export type AcrossBridgeStatus = {
   readonly status: "pending" | "filled" | "expired" | "refunded" | "failed" | "unknown";
   readonly fillTxHash?: string;
+  /** True when a pending deposit has exceeded its persisted `expectedFillTimeSec`. */
+  readonly delayed?: boolean;
 };
 
 /**

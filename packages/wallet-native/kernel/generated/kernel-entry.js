@@ -33835,7 +33835,8 @@ zoo`.split("\n"));
 		8453: "0x09aea4b2242abC8bb4BB78D537A67a245A7bEC64",
 		42161: "0xe35e9842fceaCA96570B734083f4a58e8F7C5f2A",
 		43114: "0xFE9D541c92E4e90437C7152A00244886dE37a658",
-		0xaa36a7: "0x5ef6C01E11889d86803e0B23e3cB3F9E9d97B662"
+		0xaa36a7: "0x5ef6C01E11889d86803e0B23e3cB3F9E9d97B662",
+		84532: "0x82B564983aE7274c86695917BBf8C99ECb6F0F8F"
 	};
 	/** Each pool's `wrappedNativeToken()` — read on-chain on 2026-11-08. */
 	var ACROSS_WRAPPED_NATIVE = {
@@ -33847,7 +33848,8 @@ zoo`.split("\n"));
 		8453: "0x4200000000000000000000000000000000000006",
 		42161: "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
 		43114: "0xB31f66AA3C1e785363F0875A1B74E27b85FD66c7",
-		0xaa36a7: "0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14"
+		0xaa36a7: "0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14",
+		84532: "0x4200000000000000000000000000000000000006"
 	};
 	var DEPOSIT$1 = from$2("function deposit(bytes32 depositor, bytes32 recipient, bytes32 inputToken, bytes32 outputToken, uint256 inputAmount, uint256 outputAmount, uint256 destinationChainId, bytes32 exclusiveRelayer, uint32 quoteTimestamp, uint32 fillDeadline, uint32 exclusivityParameter, bytes message)");
 	var DEPOSIT_V3 = from$2("function depositV3(address depositor, address recipient, address inputToken, address outputToken, uint256 inputAmount, uint256 outputAmount, uint256 destinationChainId, address exclusiveRelayer, uint32 quoteTimestamp, uint32 fillDeadline, uint32 exclusivityDeadline, bytes message)");

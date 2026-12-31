@@ -316,9 +316,14 @@ the package root.
   are resolved again at approval and a changed answer fails before signing.
 - `engine.delegation` — an account's EIP-7702 delegation state on a network.
 - `engine.bridges` — gateway Across bridge `quote`/`status`, display-only; `quote` requires
-  `maxFeeBps`, the relay-fee ceiling in basis points of the input amount.
+  `maxFeeBps` (relay-fee ceiling in bps of input) and exposes `expectedFillTimeSec`, persisted on
+  submitted transactions (`TrackedTransaction.bridge`) so `status` reports `delayed` on pending
+  deposits even after a restart. Testnet origins query `testnet.across.to` and mixed
+  test/production pairs are refused.
 - `engine.keys` — imported single private keys held in the vault; passthrough to `wallet.keys`.
 - `engine.swaps` — gateway swap quotes (0x on EVM, Jupiter on Solana), display-only.
+  Jupiter quotes include exact lamport `networkFees` before review and without signing; Solana
+  Devnet requires `EngineOptions.allowNonProdJupiter: true` (default `false`).
   For 0x and Across, check `quote.approval` and `quote.networkFees` before opening a review.
   `networkFees` holds one normal-tier source-network fee entry per leg (including L1 rollup fees
   when applicable); Across quotes also carry `fees.relay`. `Native` and `Sufficient`
@@ -330,7 +335,10 @@ the package root.
 - `engine.lido` — Lido liquid staking on Ethereum mainnet: stETH position and withdrawal
   requests. `position` carries `apr` when Lido's seven-day SMA is available through the gateway
   and fresh (never older than 72 h); unavailable or stale input leaves it absent, never zero.
-- `engine.staking` — Solana stake positions and the current validator set. Validators carry
+- `engine.staking` — Solana stake positions and the current validator set. `positions` scans all
+  100 creatable `stake:0..99` seeds in at most 10 batched `getMultipleAccounts` calls; `validators`
+  decodes `bigint` activated stakes and integer `0..100` commissions, rejecting malformed vote
+  accounts or truncated batches with `ChainError("invalid-request")`. Validators carry
   `commissionBps` and optional `apy`: the chain-derived inflation yield net of commission,
   excluding validator performance, MEV/Jito tips and block fees. Vote credits are not used
   because post-Alpenglow `epochCredits` records reward lamports with changed/split semantics and
