@@ -1,7 +1,6 @@
 import type { AccountRef, EngineOptions, WalletEngine } from "@qntx/wallet-engine";
 import type { ProviderInfo } from "@qntx/wallet-engine/connect";
-import { injectedScript } from "@qntx/wallet-engine/connect";
-import { BRIDGE_PROVIDERS } from "@qntx/wallet-engine/connect/protocol";
+import { BROWSER_PROVIDERS, injectedScript } from "@qntx/wallet-engine/connect";
 
 /** The engine draws its own per-session, per-scope client ids; there is no install id. */
 export const gatewayBefore: EngineOptions["gateway"] = {
@@ -15,8 +14,8 @@ export const gateway: EngineOptions["gateway"] = { url: "https://gateway.example
 export function providerScript(icon: string): string {
   const info: ProviderInfo = { name: "Example", icon, rdns: "com.example" };
   // @ts-expect-error -- ProviderInfo.uuid is removed
-  injectedScript({ ...info, uuid: "6f1c3c8e-2b6f-4b8e-9a43-2f1d8a7c5e10" }, BRIDGE_PROVIDERS);
-  return injectedScript(info, BRIDGE_PROVIDERS);
+  injectedScript({ ...info, uuid: "6f1c3c8e-2b6f-4b8e-9a43-2f1d8a7c5e10" }, BROWSER_PROVIDERS);
+  return injectedScript(info, BROWSER_PROVIDERS);
 }
 
 /** Sends go through the request pipeline; `transactions.prepare*` is gone from the engine. */

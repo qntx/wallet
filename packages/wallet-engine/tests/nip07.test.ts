@@ -1,3 +1,4 @@
+import * as fc from "fast-check";
 import { describe, expect, test } from "vite-plus/test";
 
 import type { Event } from "@qntx/nostr";
@@ -5,11 +6,23 @@ import type { NostrKeyRef } from "@qntx/wallet";
 import type { WalletSigner } from "@qntx/wallet/nostr";
 
 import type { ConnectionSession, NostrPolicy } from "../src/connect/controller.ts";
-import { Nip07Handler } from "../src/connect/nip07.ts";
+import { FORBIDDEN_NOSTR_KINDS, Nip07Handler } from "../src/connect/nip07.ts";
 import type { Nip07HandlerOptions } from "../src/connect/nip07.ts";
 import type { NostrSignResult, PendingRequest } from "../src/requests/controller.ts";
+import { miniAppKey } from "../src/requests/types.ts";
+import type { MiniAppOrigin } from "../src/requests/types.ts";
 
 const ORIGIN = "https://dapp.example";
+const MINIAPP_ORIGIN: MiniAppOrigin = {
+  kind: "miniapp",
+  origin: miniAppKey(ORIGIN),
+  url: ORIGIN,
+  listed: true,
+};
+const EXPECTED_FORBIDDEN_KINDS = [
+  4, 62, 443, 444, 445, 4454, 4455, 7374, 7375, 7376, 10044, 13194, 17375, 22242, 23194, 23195,
+  23196, 23197, 24133, 27235, 27236, 30443,
+];
 const REF: NostrKeyRef = { kind: "derived", walletId: "w", index: 0 };
 const PUBKEY = "aa".repeat(32);
 
@@ -23,14 +36,29 @@ const EVENT: Event = {
   tags: [],
 };
 
-const testSigner = (signed: Event): WalletSigner => ({
+const testSigner = (signed: Event, calls?: string[]): WalletSigner => ({
   unwrapGiftWraps: async () => Promise.resolve([]),
   getPublicKey: async () => Promise.resolve(PUBKEY),
-  signEvent: async () => Promise.resolve(signed),
-  nip04Encrypt: async () => Promise.resolve("c04"),
-  nip04Decrypt: async () => Promise.resolve("p04"),
-  nip44Encrypt: async () => Promise.resolve("c44"),
-  nip44Decrypt: async () => Promise.resolve("p44"),
+  signEvent: async () => {
+    calls?.push("signEvent");
+    return Promise.resolve(signed);
+  },
+  nip04Encrypt: async () => {
+    calls?.push("nip04Encrypt");
+    return Promise.resolve("c04");
+  },
+  nip04Decrypt: async () => {
+    calls?.push("nip04Decrypt");
+    return Promise.resolve("p04");
+  },
+  nip44Encrypt: async () => {
+    calls?.push("nip44Encrypt");
+    return Promise.resolve("c44");
+  },
+  nip44Decrypt: async () => {
+    calls?.push("nip44Decrypt");
+    return Promise.resolve("p44");
+  },
 });
 
 type Connections = Nip07HandlerOptions["connections"];
@@ -48,12 +76,13 @@ const session = (policy: NostrPolicy | undefined): ConnectionSession => ({
   lastUsedAt: 0,
 });
 
-type Rig = { handler: Nip07Handler; approved: string[] };
+type Rig = { handler: Nip07Handler; approved: string[]; signerCalls: string[] };
 
 const rig = (
   opts: { policy?: NostrPolicy; identity?: NostrKeyRef | undefined; connected?: boolean } = {},
 ): Rig => {
   const approved: string[] = [];
+  const signerCalls: string[] = [];
   const connected = opts.connected !== false;
   const identity = "identity" in opts ? opts.identity : REF;
   const connections: Connections = {
@@ -75,8 +104,13 @@ const rig = (
     outcome: async () => Promise.resolve({ kind: "nostr.event", event: EVENT } as NostrSignResult),
   };
   return {
-    handler: new Nip07Handler({ connections, requests, signerFor: () => testSigner(EVENT) }),
+    handler: new Nip07Handler({
+      connections,
+      requests,
+      signerFor: () => testSigner(EVENT, signerCalls),
+    }),
     approved,
+    signerCalls,
   };
 };
 
@@ -171,6 +205,104 @@ describe("Nip07Handler", () => {
     const { handler } = rig({ policy: { signing: "always", decrypt: true } });
     await expect(
       handler.handle(ORIGIN, { method: "nip44.decrypt", params: ["peer", "cipher"] }),
+    ).resolves.toBe("p44");
+  });
+
+  test("browser callers retain nip04 access when authorized", async () => {
+    const { handler } = rig({ policy: { signing: "always", decrypt: true } });
+    await expect(
+      handler.handle(ORIGIN, { method: "nip04.encrypt", params: ["peer", "plain"] }),
+    ).resolves.toBe("c04");
+    await expect(
+      handler.handle(ORIGIN, { method: "nip04.decrypt", params: ["peer", "cipher"] }),
+    ).resolves.toBe("p04");
+  });
+
+  test("miniapp callers are denied nip04.encrypt and nip04.decrypt with 4200", async () => {
+    const { handler, signerCalls } = rig({ policy: { signing: "always", decrypt: true } });
+    await expect(
+      handler.handle(MINIAPP_ORIGIN, { method: "nip04.encrypt", params: ["peer", "plain"] }),
+    ).rejects.toMatchObject({ code: 4200 });
+    await expect(
+      handler.handle(MINIAPP_ORIGIN, { method: "nip04.decrypt", params: ["peer", "cipher"] }),
+    ).rejects.toMatchObject({ code: 4200 });
+    expect(signerCalls).toStrictEqual([]);
+  });
+
+  test("exports all 22 canonical FORBIDDEN_NOSTR_KINDS", () => {
+    expect([...FORBIDDEN_NOSTR_KINDS]).toStrictEqual(EXPECTED_FORBIDDEN_KINDS);
+  });
+
+  test.each(EXPECTED_FORBIDDEN_KINDS)(
+    "miniapp signEvent denies forbidden kind %i with 4100",
+    async (kind) => {
+      for (const policy of [
+        { signing: "always" as const, decrypt: true },
+        { signing: { kinds: EXPECTED_FORBIDDEN_KINDS }, decrypt: true },
+      ]) {
+        const { handler, approved, signerCalls } = rig({ policy });
+        // oxlint-disable-next-line eslint/no-await-in-loop -- sequential policy checks
+        await expect(
+          handler.handle(MINIAPP_ORIGIN, {
+            method: "signEvent",
+            params: { kind, content: "hi", created_at: 1, tags: [] },
+          }),
+        ).rejects.toMatchObject({ code: 4100 });
+        expect(approved).toHaveLength(0);
+        expect(signerCalls).toStrictEqual([]);
+      }
+    },
+  );
+
+  test("miniapp signEvent denies a kind iff it is in FORBIDDEN_NOSTR_KINDS", async () => {
+    await fc.assert(
+      fc.property(fc.integer({ min: 0, max: 65_535 }), async (kind) => {
+        const { handler } = rig({ policy: { signing: "always", decrypt: true } });
+        let outcome: { ok: true; id: string } | { ok: false; code: number | undefined };
+        try {
+          const event = (await handler.handle(MINIAPP_ORIGIN, {
+            method: "signEvent",
+            params: { kind, content: "hi", created_at: 1, tags: [] },
+          })) as { id: string };
+          outcome = { ok: true, id: event.id };
+        } catch (error: unknown) {
+          outcome = { ok: false, code: (error as { code?: number }).code };
+        }
+        // oxlint-disable-next-line vitest/no-conditional-in-test -- property oracle checks both branches
+        const expected = EXPECTED_FORBIDDEN_KINDS.includes(kind)
+          ? { ok: false, code: 4100 }
+          : { ok: true, id: "e1" };
+        expect(outcome).toStrictEqual(expected);
+      }),
+      { numRuns: 100 },
+    );
+  });
+
+  test("browser callers still reach the pipeline for kinds 22242, 24133 and 27235", async () => {
+    for (const kind of [22242, 24133, 27235]) {
+      const { handler, approved } = rig({ policy: { signing: "always", decrypt: true } });
+      // oxlint-disable-next-line eslint/no-await-in-loop -- sequential kind checks
+      await expect(
+        handler.handle(ORIGIN, { method: "signEvent", params: unsigned({ kind }) }),
+      ).resolves.toMatchObject({ id: "e1" });
+      expect(approved).toHaveLength(1);
+    }
+  });
+
+  test("miniapp Nostr wire shapes match @qntx/miniapp", async () => {
+    const { handler } = rig({ policy: { signing: "always", decrypt: true } });
+    await expect(handler.handle(MINIAPP_ORIGIN, { method: "getPublicKey" })).resolves.toBe(PUBKEY);
+    await expect(
+      handler.handle(MINIAPP_ORIGIN, {
+        method: "signEvent",
+        params: { kind: 1, content: "hi", created_at: 1, tags: [] },
+      }),
+    ).resolves.toMatchObject({ id: "e1" });
+    await expect(
+      handler.handle(MINIAPP_ORIGIN, { method: "nip44.encrypt", params: [PUBKEY, "hi"] }),
+    ).resolves.toBe("c44");
+    await expect(
+      handler.handle(MINIAPP_ORIGIN, { method: "nip44.decrypt", params: [PUBKEY, "c44"] }),
     ).resolves.toBe("p44");
   });
 });

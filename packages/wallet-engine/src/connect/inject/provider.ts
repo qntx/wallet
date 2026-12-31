@@ -172,7 +172,10 @@ const unsupported = async (): Promise<never> => {
  * Installs the selected providers in the top-level document. All share a request id sequence and
  * the pending map that settles on the host's reply.
  */
-export function install(info: ProviderInfo, providers: ReadonlyArray<BridgeProvider>): void {
+export function install(
+  info: ProviderInfo,
+  providers: ReadonlyArray<Exclude<BridgeProvider, "host">>,
+): void {
   // Only the top-level document gets a provider: the host binds every message to the page's
   // origin, and a frame of another origin (an ad, a third-party widget) must not request accounts
   // or signatures under it.
@@ -346,12 +349,20 @@ export function install(info: ProviderInfo, providers: ReadonlyArray<BridgeProvi
         if ("error" in message) {
           settle.reject(new ProviderRpcError(message.error.code, message.error.message));
         } else {
-          settle.resolve(reviveBytes(message.result));
+          try {
+            settle.resolve(reviveBytes(message.result));
+          } catch {
+            settle.reject(new ProviderRpcError(-32603, "invalid host result"));
+          }
         }
       }
       return;
     }
-    emit(message.event, reviveBytes(message.data));
+    try {
+      emit(message.event, reviveBytes(message.data));
+    } catch {
+      // Ignore over-deep event payloads instead of throwing into the host.
+    }
   };
 
   // The host's only channel into the page: replies settle by id, events fan out to listeners.

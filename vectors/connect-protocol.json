@@ -31,6 +31,10 @@
         "data": "{\"qntx\":1,\"doc\":\"3f7b2e1c-1a2b-4c3d-8e4f-000000000001\",\"id\":1,\"provider\":\"tron\",\"method\":\"tron_signMessageV2\",\"params\":[\"hello\"]}"
       },
       {
+        "name": "host",
+        "data": "{\"qntx\":1,\"doc\":\"3f7b2e1c-1a2b-4c3d-8e4f-000000000001\",\"id\":1,\"provider\":\"host\",\"method\":\"ready\",\"params\":{\"sdkVersion\":\"1.0.0\"}}"
+      },
+      {
         "name": "params-null",
         "data": "{\"qntx\":1,\"doc\":\"3f7b2e1c-1a2b-4c3d-8e4f-000000000001\",\"id\":1,\"provider\":\"eip1193\",\"method\":\"eth_call\",\"params\":null}"
       },
@@ -275,6 +279,30 @@
       {
         "name": "event-tron-without-doc",
         "data": "{\"qntx\":1,\"event\":\"tron\",\"data\":{\"chainId\":\"0x1\"}}"
+      },
+      {
+        "name": "event-host:back-with-doc",
+        "data": "{\"qntx\":1,\"doc\":\"3f7b2e1c-1a2b-4c3d-8e4f-000000000001\",\"event\":\"host:back\",\"data\":null}"
+      },
+      {
+        "name": "event-host:back-without-doc",
+        "data": "{\"qntx\":1,\"event\":\"host:back\",\"data\":{\"chainId\":\"0x1\"}}"
+      },
+      {
+        "name": "event-host:visibilityChanged-with-doc",
+        "data": "{\"qntx\":1,\"doc\":\"3f7b2e1c-1a2b-4c3d-8e4f-000000000001\",\"event\":\"host:visibilityChanged\",\"data\":null}"
+      },
+      {
+        "name": "event-host:visibilityChanged-without-doc",
+        "data": "{\"qntx\":1,\"event\":\"host:visibilityChanged\",\"data\":{\"chainId\":\"0x1\"}}"
+      },
+      {
+        "name": "event-host:accountChanged-with-doc",
+        "data": "{\"qntx\":1,\"doc\":\"3f7b2e1c-1a2b-4c3d-8e4f-000000000001\",\"event\":\"host:accountChanged\",\"data\":null}"
+      },
+      {
+        "name": "event-host:accountChanged-without-doc",
+        "data": "{\"qntx\":1,\"event\":\"host:accountChanged\",\"data\":{\"chainId\":\"0x1\"}}"
       }
     ],
     "reject": [

@@ -5,10 +5,10 @@
 ```ts
 
 // @public (undocumented)
-export const BRIDGE_EVENTS: readonly ["connect", "accountsChanged", "chainChanged", "disconnect", "standard:events", "bitcoin:events", "tron"];
+export const BRIDGE_EVENTS: readonly ["connect", "accountsChanged", "chainChanged", "disconnect", "standard:events", "bitcoin:events", "tron", "host:back", "host:visibilityChanged", "host:accountChanged"];
 
 // @public (undocumented)
-export const BRIDGE_PROVIDERS: readonly ["eip1193", "nostr", "webln", "solana", "bitcoin", "tron"];
+export const BRIDGE_PROVIDERS: readonly ["eip1193", "nostr", "webln", "solana", "bitcoin", "tron", "host"];
 
 // @public (undocumented)
 export type BridgeError = {
