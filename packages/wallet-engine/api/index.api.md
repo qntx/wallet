@@ -1032,10 +1032,20 @@ export type ConnectionAccountGroup = {
     readonly groupIndex: number;
 };
 
+// @public
+export const ConnectionAdmission: {
+    readonly Automatic: "automatic";
+    readonly Manual: "manual";
+};
+
+// @public (undocumented)
+export type ConnectionAdmission = (typeof ConnectionAdmission)[keyof typeof ConnectionAdmission];
+
 // @public (undocumented)
 export class ConnectionController extends Controller<ConnectionState> {
     constructor(options: ConnectionControllerOptions);
     activeIdentity(): NostrKeyRef | undefined;
+    admit(): Promise<void>;
     approveConnection(id: string, grant: {
         readonly accounts: ReadonlyArray<string>;
         readonly network: string;
@@ -1074,14 +1084,15 @@ export class ConnectionController extends Controller<ConnectionState> {
     session(origin: string): ConnectionSession | undefined;
     sessionAccounts(origin: string, network: string): SessionAccounts | undefined;
     setActiveIdentity(ref: NostrKeyRef | undefined): Promise<void>;
-    setCurrentNetwork(origin: string, network: string): Promise<void>;
-    setTronNetwork(origin: string, network: string): Promise<void>;
-    // (undocumented)
-    touch(origin: string): Promise<void>;
+    setCurrentNetwork(origin: string, network: string, grant?: ConnectionSession): Promise<void>;
+    setTronNetwork(origin: string, network: string, grant?: ConnectionSession): Promise<void>;
+    touch(grant: ConnectionSession): Promise<void>;
+    withdraw(): Promise<void>;
 }
 
 // @public (undocumented)
 type ConnectionControllerOptions = {
+    readonly connectionAdmission?: ConnectionAdmission;
     readonly openStore: () => Promise<EngineStore>;
     readonly random: (n: number) => Uint8Array;
     readonly now: () => number;
@@ -1096,7 +1107,7 @@ type ConnectionControllerOptions = {
     readonly nostrPubkey: (ref: NostrKeyRef) => Promise<string>;
     readonly invalidate: (origin: string) => void;
     readonly onSelectedGroup: (listener: () => void) => () => void;
-    readonly invalidateAll: () => void;
+    readonly invalidateAll?: () => void;
     readonly phishing: Pick<PhishingController, "check">;
     readonly setTimer: (ms: number, fn: () => unknown) => () => void;
 };
@@ -1333,6 +1344,7 @@ export type EngineOptions = {
         readonly riskScan?: boolean;
     };
     readonly defaultBroadcast?: () => BroadcastChannel_2;
+    readonly connectionAdmission?: ConnectionAdmission;
     readonly allowLocalhostOrigins?: boolean;
     readonly allowNonProdJupiter?: boolean;
     readonly jupiterFee?: JupiterFeeConfig;
@@ -2956,6 +2968,7 @@ type RequestControllerOptions = {
     readonly logger: EngineLogger;
     readonly nostrSign: (ref: NostrKeyRef, event: UnsignedEvent) => Promise<Event_2>;
     readonly phishing: Pick<PhishingController, "check">;
+    readonly recheckConnection?: (origin: string) => void;
     readonly tokens: {
         readonly metadata: (network: string, address: string) => Promise<{
             readonly symbol: string;
@@ -4816,7 +4829,7 @@ export type WalletEngine = {
     };
     readonly nfts: HostController<NftController, "setVisible" | "load" | "loadMore" | "refresh" | "detail" | "collection" | "floor" | "setHidden" | "inscriptions">;
     readonly notifications: HostController<NotificationsController, "setToken" | "enable" | "disable" | "receive">;
-    readonly connections: HostController<ConnectionController, "checkOrigin" | "invalidateOrigin" | "session" | "pending" | "sessionAccounts" | "previewAccounts" | "nostrIdentity" | "isEnabled" | "approveConnection" | "rejectConnection" | "revoke" | "setCurrentNetwork" | "setTronNetwork" | "activeIdentity" | "setActiveIdentity" | "nostrPolicy" | "lightningPolicy" | "establishWalletConnect" | "authorize" | "touch">;
+    readonly connections: HostController<ConnectionController, "admit" | "withdraw" | "checkOrigin" | "invalidateOrigin" | "session" | "pending" | "sessionAccounts" | "previewAccounts" | "nostrIdentity" | "isEnabled" | "approveConnection" | "rejectConnection" | "revoke" | "setCurrentNetwork" | "setTronNetwork" | "activeIdentity" | "setActiveIdentity" | "nostrPolicy" | "lightningPolicy" | "establishWalletConnect" | "authorize" | "touch">;
     readonly eip1193: Pick<Eip1193Handler, "handle" | "subscribe">;
     readonly nip07: Pick<Nip07Handler, "handle">;
     readonly webln: Pick<WeblnHandler, "handle">;

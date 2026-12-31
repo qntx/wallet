@@ -428,8 +428,12 @@ describe("connection sessions", () => {
     const r = await rig();
     await r.connect();
     await r.connect(OTHER_SITE);
+    const otherGrant = r.connections.session(OTHER_SITE);
+    if (otherGrant === undefined) {
+      throw new Error("missing session");
+    }
     r.advance(SESSION_TTL_MS - 1);
-    await r.connections.touch(OTHER_SITE);
+    await r.connections.touch(otherGrant);
     r.advance(2);
     const reopened = new ConnectionController(r.connectionOptions);
     await reopened.init();
@@ -611,6 +615,10 @@ describe("session binding", () => {
   it("concurrent touch, re-point and grant writes leave one consistent session", async () => {
     const r = await rig();
     await r.connect();
+    const initial = r.connections.session(SITE);
+    if (initial === undefined) {
+      throw new Error("missing session");
+    }
     const release = r.gateEvm();
     const grant = r.connections.request({ kind: "browser", origin: SITE }, { kind: "connect" });
     await vi.waitFor(() => {
@@ -621,7 +629,7 @@ describe("session binding", () => {
       accounts: [await r.addressAt(1, SEPOLIA)],
       network: SEPOLIA,
     });
-    const touched = r.connections.touch(SITE);
+    const touched = r.connections.touch(initial).catch(() => undefined);
     release();
     await Promise.all([approved, touched, grant]);
     const second = await lower(r.addressAt(1));
@@ -1962,7 +1970,8 @@ describe("pending connection limits", () => {
 
   it("cancels the timer on approve, reject, navigation and lock", async () => {
     const r = await rig();
-    const cancelled = (): number => r.connectionTimers.filter((t) => t.cancelled).length;
+    const cancelled = (): number =>
+      r.connectionTimers.filter((t) => t.ms === CONNECTION_REQUEST_TTL_MS && t.cancelled).length;
     const rejected = settle(
       r.connections.request({ kind: "browser", origin: origin(1) }, { kind: "connect" }),
     );

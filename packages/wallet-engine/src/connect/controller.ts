@@ -13,9 +13,11 @@ import { originFindings } from "../requests/risk.ts";
 import type { RiskFinding } from "../requests/risk.ts";
 import { dappUrl, isDappOrigin, walletConnectKey } from "../requests/types.ts";
 import type { DappOrigin, MiniAppOrigin, WalletConnectOrigin } from "../requests/types.ts";
+import { sameBytes } from "../store/guard.ts";
 import { readJson } from "../store/json.ts";
 import type { EngineStore } from "../store/port.ts";
 import {
+  ProviderError,
   internalError,
   invalidParams,
   requestPending,
@@ -53,6 +55,7 @@ export type ConnectionSession = {
   /** The origin's Lightning policy — set when the host approves a `lightning` connection. */
   readonly lightningPolicy?: LightningPolicy;
   readonly createdAt: number;
+  /** Epoch milliseconds of the last grant or successful authorized provider operation. */
   readonly lastUsedAt: number;
 };
 
@@ -117,7 +120,12 @@ export type ConnectionState = {
   readonly ready: boolean;
 };
 
+/** Automatic owns connections while unlocked. Manual requires an exclusive host claim. */
+export const ConnectionAdmission = { Automatic: "automatic", Manual: "manual" } as const;
+export type ConnectionAdmission = (typeof ConnectionAdmission)[keyof typeof ConnectionAdmission];
+
 export type ConnectionControllerOptions = {
+  readonly connectionAdmission?: ConnectionAdmission;
   /** The session EngineStore — the engine opens it once per unlock and closes it on lock. */
   readonly openStore: () => Promise<EngineStore>;
   readonly random: (n: number) => Uint8Array;
@@ -146,22 +154,21 @@ export type ConnectionControllerOptions = {
   readonly invalidate: (origin: string) => void;
   /** Called when the app's group selection changes; returns an unsubscribe. */
   readonly onSelectedGroup: (listener: () => void) => () => void;
-  /**
-   * Voids every unfinished request — locking, unlocking and switching account group void every
-   * unfinished request (requests.mdx invariant 1).
-   */
-  readonly invalidateAll: () => void;
+  /** For standalone controllers whose request pipeline does not itself observe selection. */
+  readonly invalidateAll?: () => void;
   readonly phishing: Pick<PhishingController, "check">;
   readonly setTimer: (ms: number, fn: () => unknown) => () => void;
 };
 
 const COLLECTION = "connections";
+const FENCE_COLLECTION = "connections-fence";
+const FENCE_KEY = "fence";
+const MAX_FENCE_ATTEMPTS = 8;
 
-/** Sessions unused for this long are dropped when the vault unlocks. */
+/** A session expires after this much time without a successful authorized operation. */
 export const SESSION_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 
-/** `lastUsedAt` is rewritten at most this often. */
-const TOUCH_INTERVAL_MS = 60_000;
+const MAX_TIMER_MS = 2_147_483_647;
 
 /** Granted for every network a session covers. */
 export const SESSION_METHODS: ReadonlyArray<string> = [
@@ -248,6 +255,8 @@ const caip10 = (network: string, address: string): string => `${network}:${addre
 
 const addressOf = (account: string): string => account.slice(account.lastIndexOf(":") + 1);
 
+const encodeJson = (value: unknown): Uint8Array => new TextEncoder().encode(JSON.stringify(value));
+
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
 
 const isGroup = (value: unknown): value is AccountGroup =>
@@ -265,8 +274,22 @@ const isIdentity = (value: unknown): value is NostrKeyRef =>
   Number.isSafeInteger(value["index"]) &&
   value["index"] >= 0;
 
+const strings = (value: unknown): boolean =>
+  Array.isArray(value) && value.every((item: unknown) => typeof item === "string");
+
+const isScope = (value: unknown): boolean =>
+  isObject(value) &&
+  strings(value["accounts"]) &&
+  strings(value["methods"]) &&
+  strings(value["notifications"]);
+
 export const isSession = (value: unknown): value is ConnectionSession => {
-  if (!isObject(value) || !isObject(value["scopes"])) {
+  if (
+    !isObject(value) ||
+    !isObject(value["scopes"]) ||
+    Array.isArray(value["scopes"]) ||
+    !Object.values(value["scopes"]).every(isScope)
+  ) {
     return false;
   }
   const { origin } = value;
@@ -277,7 +300,10 @@ export const isSession = (value: unknown): value is ConnectionSession => {
     typeof value["currentNetwork"] === "string" &&
     (value["tronNetwork"] === undefined || typeof value["tronNetwork"] === "string") &&
     typeof value["createdAt"] === "number" &&
+    Number.isSafeInteger(value["createdAt"]) &&
     typeof value["lastUsedAt"] === "number" &&
+    Number.isSafeInteger(value["lastUsedAt"]) &&
+    value["createdAt"] <= value["lastUsedAt"] &&
     (value["group"] === undefined || isGroup(value["group"])) &&
     (value["identity"] === undefined || isIdentity(value["identity"])) &&
     (value["nostrPolicy"] === undefined || isNostrPolicy(value["nostrPolicy"])) &&
@@ -296,6 +322,22 @@ const isNostrPolicy = (value: unknown): value is NostrPolicy =>
     (isObject(value["signing"]) &&
       Array.isArray(value["signing"]["kinds"]) &&
       (value["signing"]["kinds"] as unknown[]).every((k) => typeof k === "number")));
+
+const parseFence = (raw: Uint8Array | undefined): number => {
+  if (raw === undefined) {
+    return 0;
+  }
+  const parsed = readJson(raw);
+  if (
+    !isObject(parsed) ||
+    typeof parsed["generation"] !== "number" ||
+    !Number.isSafeInteger(parsed["generation"]) ||
+    parsed["generation"] < 1
+  ) {
+    throw internalError("corrupt connection fence");
+  }
+  return parsed["generation"];
+};
 
 /**
  * What a session authorized on one network: the addresses the page may see and the group whose keys
@@ -342,19 +384,52 @@ const isChainScope = (network: string): boolean =>
   network.startsWith("bip122:") ||
   network.startsWith("tron:");
 
+/** Keep the dispatch grant across awaits; never credit rejected work or a replacement grant. */
+export async function useSession<T>(
+  connections: Pick<ConnectionController, "session" | "touch">,
+  origin: string,
+  operation: () => Promise<T> | T,
+): Promise<T> {
+  const grant = connections.session(origin);
+  const result = await operation();
+  if (grant === undefined) {
+    throw unauthorized();
+  }
+  await connections.touch(grant);
+  return result;
+}
+
 type Waiter = {
   readonly resolve: (session: ConnectionSession) => void;
-  readonly reject: (error: Error) => void;
+  readonly reject: (error: unknown) => void;
 };
+
+type Owner = {
+  readonly kind: "ready";
+  readonly store: EngineStore;
+  readonly generation: number;
+  readonly fenceBytes: Uint8Array;
+};
+
+type Admission =
+  | { readonly kind: "locked" | "idle" }
+  | { readonly kind: "opening"; readonly done: Promise<void> }
+  | Owner
+  | { readonly kind: "closing"; readonly done: Promise<void>; locked: boolean };
 
 export class ConnectionController extends Controller<ConnectionState> {
   private readonly options: ConnectionControllerOptions;
-  private engineStore: EngineStore | undefined;
+  private admission: Admission = { kind: "locked" };
+  private readonly rowBytes = new Map<string, Uint8Array>();
+  private cancelDeadline: (() => void) | undefined;
+  private readonly isolated = new Map<string, string>();
+  private writing: ConnectionSession | undefined;
+  private cancelPreparation: (() => void) | undefined;
   private readonly waiters = new Map<string, Waiter>();
   private readonly expiries = new Map<string, () => void>();
   private identity: NostrKeyRef | undefined;
   private unsubscribeSelection: (() => void) | undefined;
-  private writeQueue: Promise<void> = Promise.resolve();
+  private writeQueue: Promise<void> | undefined;
 
   constructor(options: ConnectionControllerOptions) {
     super({
@@ -365,48 +440,225 @@ export class ConnectionController extends Controller<ConnectionState> {
   }
 
   async init(): Promise<void> {
-    const store = await this.options.openStore();
-    this.engineStore = store;
-    this.identity = undefined;
-    const collection = store.collection(COLLECTION);
+    if (this.admission.kind === "locked") {
+      this.admission = { kind: "idle" };
+    }
+    if (this.options.connectionAdmission !== ConnectionAdmission.Manual) {
+      await this.open();
+    }
+  }
+
+  /**
+   * Manual mode only (-32602 otherwise). Acquire the vault claim first; await this reload and check
+   * `ready` before starting transports. A concurrent withdrawal cancels admission (4100).
+   */
+  // oxlint-disable-next-line typescript/promise-function-async -- concurrent hosts observe the same transition promise
+  admit(): Promise<void> {
+    return this.options.connectionAdmission === ConnectionAdmission.Manual
+      ? this.open()
+      : Promise.reject(invalidParams("manual connection admission is not enabled"));
+  }
+
+  /**
+   * Manual mode only (-32602 otherwise). Stop ingress first. Refuses new work immediately; await
+   * the drain and dispose host transports before releasing the exclusive vault claim.
+   */
+  // oxlint-disable-next-line typescript/promise-function-async -- every caller receives the same drain promise
+  withdraw(): Promise<void> {
+    return this.options.connectionAdmission === ConnectionAdmission.Manual
+      ? this.close(false)
+      : Promise.reject(invalidParams("manual connection admission is not enabled"));
+  }
+
+  // oxlint-disable-next-line typescript/promise-function-async -- preserve the in-flight admission promise
+  private open(): Promise<void> {
+    if (this.admission.kind === "opening") {
+      return this.admission.done;
+    }
+    if (this.admission.kind === "ready") {
+      return Promise.resolve();
+    }
+    if (this.admission.kind !== "idle") {
+      return Promise.reject(unauthorized());
+    }
+    const done = this.reload();
+    this.admission = { kind: "opening", done };
+    return done;
+  }
+
+  private async claimFence(
+    store: EngineStore,
+  ): Promise<{ readonly generation: number; readonly fenceBytes: Uint8Array }> {
+    const fence = store.collection(FENCE_COLLECTION);
+    for (let attempt = 0; attempt < MAX_FENCE_ATTEMPTS; attempt += 1) {
+      this.checkOpening();
+      // oxlint-disable-next-line eslint/no-await-in-loop -- CAS loop claims one monotonic generation
+      const current = await fence.get(FENCE_KEY);
+      const generation = parseFence(current) + 1;
+      if (!Number.isSafeInteger(generation)) {
+        throw internalError("connection fence overflow");
+      }
+      const fenceBytes = encodeJson({ generation });
+      // oxlint-disable-next-line eslint/no-await-in-loop -- CAS loop retries only on contention
+      if (await fence.compareExchange(FENCE_KEY, current, fenceBytes)) {
+        return { generation, fenceBytes };
+      }
+    }
+    throw internalError("connection fence contention");
+  }
+
+  private async fenceCurrent(owner: Owner): Promise<boolean> {
+    const current = await owner.store.collection(FENCE_COLLECTION).get(FENCE_KEY);
+    return sameBytes(current, owner.fenceBytes);
+  }
+
+  private async reloadAuthoritative(owner: Owner): Promise<void> {
+    const collection = owner.store.collection(COLLECTION);
     const keys = await collection.list();
-    const rows = await Promise.all(keys.map(async (key) => collection.get(key)));
-    const now = this.options.now();
     const sessions: Record<string, ConnectionSession> = {};
-    const expired: string[] = [];
-    for (const [index, raw] of rows.entries()) {
-      const key = keys[index];
-      if (raw === undefined || key === undefined) {
+    const nextRows = new Map<string, Uint8Array>();
+    const now = this.options.now();
+    for (const key of keys) {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- single authoritative snapshot read
+      const raw = await collection.get(key);
+      if (raw === undefined) {
         continue;
       }
       const parsed = readJson(raw);
-      if (!isSession(parsed)) {
-        this.options.logger.warn("connection session skipped: malformed");
-        expired.push(key);
-      } else if (now - parsed.lastUsedAt > SESSION_TTL_MS) {
-        expired.push(key);
-      } else {
-        sessions[parsed.id] = parsed;
+      if (
+        !isSession(parsed) ||
+        parsed.id !== key ||
+        parsed.lastUsedAt > now ||
+        now - parsed.lastUsedAt >= SESSION_TTL_MS
+      ) {
+        continue;
       }
+      sessions[key] = parsed;
+      nextRows.set(key, raw);
     }
-    await Promise.all(expired.map(async (key) => collection.delete(key)));
-    this.update(() => ({ sessions, pending: {}, ready: true }));
-    this.unsubscribeSelection = this.options.onSelectedGroup(() => {
-      this.options.invalidateAll();
-      void this.repointQueued();
-    });
+    if (this.admission !== owner) {
+      return;
+    }
+    const removedOrigins = Object.values(this.getState().sessions)
+      .filter((s) => sessions[s.id] === undefined)
+      .map((s) => s.origin.origin);
+    this.rowBytes.clear();
+    for (const [key, raw] of nextRows) {
+      this.rowBytes.set(key, raw);
+    }
+    this.update((state) => ({ ...state, sessions }));
+    for (const origin of removedOrigins) {
+      this.invalidateOrigin(origin);
+    }
+    this.scheduleExpiry();
+  }
+
+  private async reload(): Promise<void> {
+    try {
+      const store = await this.options.openStore();
+      this.checkOpening();
+      const { generation, fenceBytes } = await this.claimFence(store);
+      this.checkOpening();
+      const collection = store.collection(COLLECTION);
+      const keys = await collection.list();
+      const sessions: Record<string, ConnectionSession> = {};
+      const nextRows = new Map<string, Uint8Array>();
+      for (const key of keys) {
+        this.checkOpening();
+        // oxlint-disable-next-line eslint/no-await-in-loop -- cancellation and purge share one writer
+        const raw = await collection.get(key);
+        if (raw === undefined) {
+          continue;
+        }
+        const parsed = readJson(raw);
+        const now = this.options.now();
+        if (!isSession(parsed) || parsed.id !== key || parsed.lastUsedAt > now) {
+          this.options.logger.warn("connection session skipped: malformed");
+        } else if (now - parsed.lastUsedAt >= SESSION_TTL_MS) {
+          this.checkOpening();
+          // oxlint-disable-next-line eslint/no-await-in-loop -- only one delete may be in flight
+          const currentFence = await store.collection(FENCE_COLLECTION).get(FENCE_KEY);
+          if (!sameBytes(currentFence, fenceBytes)) {
+            throw unauthorized("stale connection writer");
+          }
+          // oxlint-disable-next-line eslint/no-await-in-loop -- only one delete may be in flight
+          await collection.compareExchange(key, raw, undefined);
+        } else {
+          sessions[key] = parsed;
+          nextRows.set(key, raw);
+        }
+      }
+      this.checkOpening();
+      const finalFence = await store.collection(FENCE_COLLECTION).get(FENCE_KEY);
+      if (!sameBytes(finalFence, fenceBytes)) {
+        throw unauthorized("stale connection writer");
+      }
+      const owner: Owner = { kind: "ready", store, generation, fenceBytes };
+      this.rowBytes.clear();
+      for (const [key, raw] of nextRows) {
+        this.rowBytes.set(key, raw);
+      }
+      this.unsubscribeSelection = this.options.onSelectedGroup(() => {
+        if (this.admission !== owner) {
+          return;
+        }
+        this.options.invalidateAll?.();
+        void this.repointQueued();
+      });
+      this.admission = owner;
+      this.update(() => ({ sessions, pending: {}, ready: true }));
+      this.scheduleExpiry();
+    } catch (error) {
+      this.checkOpening();
+      this.admission = { kind: "idle" };
+      if (error instanceof ProviderError) {
+        throw error;
+      }
+      throw internalError("could not reload connections");
+    }
+  }
+
+  private checkOpening(): void {
+    if (this.admission.kind !== "opening") {
+      throw unauthorized();
+    }
   }
 
   async destroy(): Promise<void> {
-    this.lock();
-    await Promise.resolve();
+    await this.close(true);
   }
 
   /** Locking is not consent: every pending connection is rejected. */
   lock(): void {
+    void this.close(true);
+  }
+
+  // oxlint-disable-next-line typescript/promise-function-async -- lock and withdrawal join one drain promise
+  private close(locked: boolean): Promise<void> {
+    const previous = this.admission;
+    if (previous.kind === "closing") {
+      previous.locked ||= locked;
+      return previous.done;
+    }
+    if (previous.kind === "locked" || previous.kind === "idle") {
+      if (locked) {
+        this.admission = { kind: "locked" };
+      }
+      return Promise.resolve();
+    }
+    const done = this.drain(previous.kind === "opening" ? previous.done : this.writeQueue);
+    this.admission = { kind: "closing", done, locked };
+    this.cancelPreparation?.();
     this.unsubscribeSelection?.();
     this.unsubscribeSelection = undefined;
-    this.engineStore = undefined;
+    this.cancelDeadline?.();
+    this.cancelDeadline = undefined;
+    this.identity = undefined;
+    this.isolated.clear();
+    this.rowBytes.clear();
+    for (const session of Object.values(this.getState().sessions)) {
+      this.options.invalidate(session.origin.origin);
+    }
     for (const waiter of this.waiters.values()) {
       waiter.reject(userRejectedRequest("the wallet was locked"));
     }
@@ -416,6 +668,14 @@ export class ConnectionController extends Controller<ConnectionState> {
     }
     this.expiries.clear();
     this.update(() => ({ sessions: {}, pending: {}, ready: false }));
+    return done;
+  }
+
+  private async drain(previous: Promise<void> | undefined): Promise<void> {
+    await Promise.allSettled([previous]);
+    if (this.admission.kind === "closing") {
+      this.admission = { kind: this.admission.locked ? "locked" : "idle" };
+    }
   }
 
   /**
@@ -443,6 +703,7 @@ export class ConnectionController extends Controller<ConnectionState> {
    * acceptable origin string.
    */
   checkOrigin(origin: string | WalletConnectOrigin | MiniAppOrigin): ConnectionOrigin {
+    this.requireOwner();
     if (typeof origin !== "string") {
       if (origin.kind === "miniapp") {
         if (!isDappOrigin(origin)) {
@@ -451,13 +712,8 @@ export class ConnectionController extends Controller<ConnectionState> {
         this.checkUrl(origin.url);
         return origin;
       }
-      const session = Object.values(this.getState().sessions).find(
-        (s) =>
-          s.origin.kind === "walletconnect" &&
-          s.origin.origin === origin.origin &&
-          s.origin.topic === origin.topic,
-      );
-      if (session === undefined) {
+      const session = this.session(origin.origin);
+      if (session?.origin.kind !== "walletconnect" || session.origin.topic !== origin.topic) {
         throw unauthorized();
       }
       if (this.options.phishing.check(origin.url) === "blocked") {
@@ -490,7 +746,15 @@ export class ConnectionController extends Controller<ConnectionState> {
   }
 
   session(origin: string): ConnectionSession | undefined {
-    return Object.values(this.getState().sessions).find((s) => s.origin.origin === origin);
+    if (this.admission.kind !== "ready" || this.isolated.has(origin)) {
+      return undefined;
+    }
+    const session = Object.values(this.getState().sessions).find((s) => s.origin.origin === origin);
+    if (session !== undefined && this.options.now() - session.lastUsedAt >= SESSION_TTL_MS) {
+      this.scheduleExpiry();
+      return undefined;
+    }
+    return session;
   }
 
   pending(): ReadonlyArray<PendingConnection> {
@@ -508,6 +772,7 @@ export class ConnectionController extends Controller<ConnectionState> {
    * or the account cannot be derived.
    */
   async previewAccounts(network: string): Promise<SessionAccounts | undefined> {
+    const owner = this.requireOwner();
     const group = this.options.selectedGroup();
     if (group === undefined) {
       return undefined;
@@ -516,6 +781,9 @@ export class ConnectionController extends Controller<ConnectionState> {
       { [network]: { accounts: [], methods: [], notifications: [] } },
       group,
     );
+    if (this.admission !== owner || !sameGroup(group, this.options.selectedGroup())) {
+      throw unauthorized();
+    }
     const scope = bound[network];
     if (scope === undefined || scope.accounts.length === 0) {
       return undefined;
@@ -550,9 +818,9 @@ export class ConnectionController extends Controller<ConnectionState> {
     caller: ConnectionOrigin,
     { kind, namespace = "eip155", network, activate = true }: ConnectionRequest,
   ): Promise<ConnectionSession> {
-    const store = this.engineStore;
-    if (store === undefined) {
-      throw userRejectedRequest("the wallet is locked");
+    this.requireOwner();
+    if (this.isolated.has(caller.origin)) {
+      throw unauthorized();
     }
     if (this.pending().some((p) => p.origin.origin === caller.origin)) {
       throw requestPending("a connection request is already pending");
@@ -572,11 +840,15 @@ export class ConnectionController extends Controller<ConnectionState> {
       createdAt: this.options.now(),
     };
     return new Promise<ConnectionSession>((resolve, reject) => {
-      this.waiters.set(id, { resolve, reject });
+      const waiter = { resolve, reject };
+      this.waiters.set(id, waiter);
       this.expiries.set(
         id,
         this.options.setTimer(CONNECTION_REQUEST_TTL_MS, () => {
-          this.waiters.get(id)?.reject(userRejectedRequest("the connection request expired"));
+          if (this.waiters.get(id) !== waiter) {
+            return;
+          }
+          waiter.reject(userRejectedRequest("the connection request expired"));
           this.dropPending(id);
         }),
       );
@@ -601,6 +873,7 @@ export class ConnectionController extends Controller<ConnectionState> {
       readonly lightning?: { readonly policy: LightningPolicy };
     },
   ): Promise<ConnectionSession> {
+    this.requireOwner();
     const entry = this.getState().pending[id];
     const waiter = this.waiters.get(id);
     if (entry === undefined || waiter === undefined) {
@@ -616,12 +889,9 @@ export class ConnectionController extends Controller<ConnectionState> {
       throw new Error(`connection request ${id} is for ${String(entry.network)}`);
     }
     return this.serial(async () => {
-      const store = this.requireStore();
-      const { scopes, group, identity, tronNetwork } = await this.grantScopes(entry, grant);
-      if (this.getState().pending[id] === undefined) {
-        throw new Error(`connection request ${id} is no longer pending`);
-      }
-      const now = this.options.now();
+      const { scopes, group, identity, tronNetwork } = await this.prepareWrite(
+        this.grantScopes(entry, grant),
+      );
       const existing = this.session(entry.origin.origin);
       /*
        * A grant binds to the current group: merging into a session bound to another re-points the
@@ -630,8 +900,16 @@ export class ConnectionController extends Controller<ConnectionState> {
       const repointed =
         group !== undefined && existing !== undefined && !sameGroup(existing.group, group);
       const merged = repointed
-        ? await this.repointScopes(existing.scopes, group)
+        ? await this.prepareWrite(this.repointScopes(existing.scopes, group))
         : { ...existing?.scopes };
+      if (this.waiters.get(id) !== waiter) {
+        throw unauthorized();
+      }
+      const now = this.options.now();
+      if (now - entry.createdAt >= CONNECTION_REQUEST_TTL_MS) {
+        this.rejectConnection(id);
+        throw userRejectedRequest("the connection request expired");
+      }
       const sessionGroup = group ?? existing?.group;
       const sessionIdentity = identity ?? existing?.identity;
       const sessionTronNetwork = tronNetwork ?? existing?.tronNetwork;
@@ -654,7 +932,15 @@ export class ConnectionController extends Controller<ConnectionState> {
         createdAt: existing?.createdAt ?? now,
         lastUsedAt: now,
       };
-      await this.persist(store, session);
+      try {
+        await this.persist(session, existing);
+      } catch (error) {
+        if (this.waiters.get(id) === waiter) {
+          this.dropPending(id);
+          waiter.reject(error);
+        }
+        throw error;
+      }
       this.dropPending(id);
       if (
         repointed ||
@@ -688,7 +974,6 @@ export class ConnectionController extends Controller<ConnectionState> {
     settle: (scopes: Readonly<Record<string, ConnectionScope>>) => Promise<WalletConnectOrigin>,
   ): Promise<ConnectionSession> {
     return this.serial(async () => {
-      const store = this.requireStore();
       const group = this.options.selectedGroup();
       if (group === undefined) {
         throw userRejectedRequest("no account group is selected");
@@ -704,16 +989,19 @@ export class ConnectionController extends Controller<ConnectionState> {
       if (first === undefined || !requested.every(boundable)) {
         throw invalidParams("every scope must name an enabled eip155, solana or bip122 network");
       }
-      const bound = await this.repointScopes(
-        Object.fromEntries(
-          Object.entries(scopes).map(([network, scope]) => [network, { ...scope, accounts: [] }]),
+      const bound = await this.prepareWrite(
+        this.repointScopes(
+          Object.fromEntries(
+            Object.entries(scopes).map(([network, scope]) => [network, { ...scope, accounts: [] }]),
+          ),
+          group,
         ),
-        group,
       );
       if (Object.values(bound).some((scope) => scope.accounts.length === 0)) {
         throw internalError("an account could not be derived for a granted network");
       }
-      const origin = await settle(bound);
+      this.requireOwner();
+      const origin = await this.prepareWrite(settle(bound));
       const existing = this.session(origin.origin);
       const now = this.options.now();
       const session: ConnectionSession = {
@@ -725,72 +1013,178 @@ export class ConnectionController extends Controller<ConnectionState> {
         createdAt: existing?.createdAt ?? now,
         lastUsedAt: now,
       };
-      await this.persist(store, session);
+      await this.persist(session, existing);
       return session;
     });
   }
 
   /** Ends the origin's session; its pending connection and unfinished requests are void. */
   async revoke(origin: string): Promise<void> {
-    await this.serial(async () => {
-      const store = this.requireStore();
-      for (const p of this.pending().filter((x) => x.origin.origin === origin)) {
-        const waiter = this.waiters.get(p.id);
-        this.dropPending(p.id);
-        waiter?.reject(userRejectedRequest("the connection was revoked"));
-      }
-      const session = this.session(origin);
-      if (session !== undefined) {
-        await store.collection(COLLECTION).delete(session.id);
-        this.update((s) => {
-          const { [session.id]: _gone, ...sessions } = s.sessions;
-          return { ...s, sessions };
-        });
-      }
-      this.options.invalidate(origin);
-    });
+    this.requireOwner();
+    const id =
+      this.isolated.get(origin) ??
+      (this.writing?.origin.origin === origin ? this.writing.id : this.session(origin)?.id);
+    if (id !== undefined) {
+      this.isolated.set(origin, id);
+    }
+    this.invalidateOrigin(origin);
+    if (id === undefined) {
+      return;
+    }
+    try {
+      await this.serial(async () => {
+        await this.erase(id);
+        this.requireOwner();
+        this.remove(id);
+        this.scheduleExpiry();
+      });
+    } finally {
+      this.isolated.delete(origin);
+    }
   }
 
-  /** Switches within the session's scope; the origin's unfinished requests are void. */
-  async setCurrentNetwork(origin: string, network: string): Promise<void> {
-    await this.serial(async () => {
-      const store = this.requireStore();
-      const session = this.session(origin);
-      if (session === undefined || session.scopes[network] === undefined) {
-        throw unauthorized();
-      }
-      await this.persist(store, { ...session, currentNetwork: network });
-      this.options.invalidate(origin);
-    });
+  /**
+   * Switch within scope and void unfinished requests. Only a provider supplies its dispatch grant
+   * to record use.
+   */
+  async setCurrentNetwork(
+    origin: string,
+    network: string,
+    grant?: ConnectionSession,
+  ): Promise<void> {
+    await this.switchNetwork(origin, network, "currentNetwork", grant);
   }
 
-  /** Switches the session's TRON network; the origin's unfinished requests are void. */
-  async setTronNetwork(origin: string, network: string): Promise<void> {
-    await this.serial(async () => {
-      const store = this.requireStore();
-      const session = this.session(origin);
-      if (session === undefined || session.scopes[network] === undefined) {
-        throw unauthorized();
-      }
-      await this.persist(store, { ...session, tronNetwork: network });
-      this.options.invalidate(origin);
-    });
+  /**
+   * Switch TRON networks and void unfinished requests. Only a provider supplies its dispatch grant
+   * to record use.
+   */
+  async setTronNetwork(origin: string, network: string, grant?: ConnectionSession): Promise<void> {
+    await this.switchNetwork(origin, network, "tronNetwork", grant);
   }
 
-  async touch(origin: string): Promise<void> {
+  private async switchNetwork(
+    origin: string,
+    network: string,
+    key: "currentNetwork" | "tronNetwork",
+    grant: ConnectionSession | undefined,
+  ): Promise<void> {
     await this.serial(async () => {
-      const store = this.engineStore;
       const session = this.session(origin);
-      const now = this.options.now();
       if (
-        store === undefined ||
         session === undefined ||
-        now - session.lastUsedAt < TOUCH_INTERVAL_MS
+        session.scopes[network] === undefined ||
+        (grant !== undefined && grant.scopes !== session.scopes)
       ) {
+        throw unauthorized();
+      }
+      const lastUsedAt = grant === undefined ? session.lastUsedAt : this.options.now();
+      await this.persist({ ...session, [key]: network, lastUsedAt }, session);
+      this.options.invalidate(origin);
+    });
+  }
+
+  /**
+   * Persist a successful use of the original dispatch grant before replying. A storage error
+   * (-32603) does not roll back a submitted transaction: check its status, never resend it.
+   */
+  async touch(grant: ConnectionSession): Promise<void> {
+    const usedAt = this.options.now();
+    await this.serial(async () => {
+      const owner = this.requireOwner();
+      const session = this.session(grant.origin.origin);
+      if (
+        session === undefined ||
+        session.scopes !== grant.scopes ||
+        session.currentNetwork !== grant.currentNetwork ||
+        session.tronNetwork !== grant.tronNetwork
+      ) {
+        throw unauthorized();
+      }
+      if (usedAt > session.lastUsedAt) {
+        await this.persist({ ...session, lastUsedAt: usedAt }, session);
         return;
       }
-      await this.persist(store, { ...session, lastUsedAt: now });
+      if (!(await this.fenceCurrent(owner))) {
+        await this.reloadAuthoritative(owner);
+        throw unauthorized("stale connection writer");
+      }
     });
+  }
+
+  private remove(id: string): void {
+    this.rowBytes.delete(id);
+    this.update((state) => {
+      const { [id]: _gone, ...sessions } = state.sessions;
+      return { ...state, sessions };
+    });
+  }
+
+  private async erase(id: string, expectedOverride?: Uint8Array): Promise<void> {
+    const owner = this.requireOwner();
+    let currentFence: boolean;
+    try {
+      currentFence = await this.fenceCurrent(owner);
+    } catch {
+      throw internalError("could not delete the connection");
+    }
+    if (!currentFence) {
+      await this.reloadAuthoritative(owner);
+      throw unauthorized("stale connection writer");
+    }
+    const expected = expectedOverride ?? this.rowBytes.get(id);
+    if (expected !== undefined) {
+      let deleted: boolean;
+      try {
+        deleted = await owner.store.collection(COLLECTION).compareExchange(id, expected, undefined);
+      } catch {
+        throw internalError("could not delete the connection");
+      }
+      if (!deleted) {
+        await this.reloadAuthoritative(owner);
+        throw unauthorized("stale connection writer");
+      }
+    }
+    this.rowBytes.delete(id);
+  }
+
+  private scheduleExpiry(): void {
+    this.cancelDeadline?.();
+    this.cancelDeadline = undefined;
+    const owner = this.admission;
+    if (owner.kind !== "ready") {
+      return;
+    }
+    const now = this.options.now();
+    let nearest = Number.POSITIVE_INFINITY;
+    for (const session of Object.values(this.getState().sessions)) {
+      const remaining = SESSION_TTL_MS - (now - session.lastUsedAt);
+      if (remaining > 0) {
+        nearest = Math.min(nearest, remaining);
+        continue;
+      }
+      const expected = this.rowBytes.get(session.id);
+      this.remove(session.id);
+      this.invalidateOrigin(session.origin.origin);
+      void this.purge(session.id, expected);
+    }
+    if (nearest === Number.POSITIVE_INFINITY || this.admission !== owner) {
+      return;
+    }
+    const cancel = this.options.setTimer(Math.min(MAX_TIMER_MS, nearest), () => {
+      if (this.cancelDeadline === cancel && this.admission === owner) {
+        this.scheduleExpiry();
+      }
+    });
+    this.cancelDeadline = cancel;
+  }
+
+  private async purge(id: string, expected: Uint8Array | undefined): Promise<void> {
+    try {
+      await this.serial(async () => this.erase(id, expected));
+    } catch (error) {
+      this.options.logger.warn("connection expiry cleanup failed", error);
+    }
   }
 
   /** The active Nostr identity — `undefined` until the host picks one. */
@@ -826,31 +1220,38 @@ export class ConnectionController extends Controller<ConnectionState> {
    */
   async setActiveIdentity(ref: NostrKeyRef | undefined): Promise<void> {
     await this.serial(async () => {
-      const store = this.requireStore();
       let pubkey: string | undefined;
       if (ref !== undefined) {
-        const raw = await this.options.nostrPubkey(ref);
+        const raw = await this.prepareWrite(this.options.nostrPubkey(ref));
         pubkey = raw.toLowerCase();
       }
+      this.requireOwner();
       this.identity = ref;
       for (const session of Object.values(this.getState().sessions)) {
         const scope = session.scopes["nostr"];
-        if (scope === undefined || scope.accounts.length === 0) {
+        if (
+          scope === undefined ||
+          scope.accounts.length === 0 ||
+          this.session(session.origin.origin) !== session
+        ) {
           continue;
         }
         const { identity: _gone, ...rest } = session;
         // oxlint-disable-next-line eslint/no-await-in-loop -- session writes are serialized.
-        await this.persist(store, {
-          ...rest,
-          scopes: {
-            ...session.scopes,
-            nostr: {
-              ...scope,
-              accounts: pubkey === undefined ? [] : [`nostr:${pubkey}`],
+        await this.persist(
+          {
+            ...rest,
+            scopes: {
+              ...session.scopes,
+              nostr: {
+                ...scope,
+                accounts: pubkey === undefined ? [] : [`nostr:${pubkey}`],
+              },
             },
+            ...(ref === undefined ? {} : { identity: ref }),
           },
-          ...(ref === undefined ? {} : { identity: ref }),
-        });
+          session,
+        );
         this.options.invalidate(session.origin.origin);
       }
     });
@@ -862,16 +1263,49 @@ export class ConnectionController extends Controller<ConnectionState> {
    * failed task does not break the chain.
    */
   private async serial<T>(task: () => Promise<T>): Promise<T> {
+    const owner = this.admission;
+    this.requireOwner();
     const previous = this.writeQueue;
     let release: (() => void) | undefined;
-    this.writeQueue = new Promise<void>((resolve) => {
+    const tail = new Promise<void>((resolve) => {
       release = resolve;
     });
-    await previous;
+    this.writeQueue = tail;
+    if (previous !== undefined) {
+      await previous;
+    }
     try {
-      return await task();
+      if (this.admission !== owner) {
+        throw unauthorized();
+      }
+      const result = await task();
+      if (this.admission !== owner) {
+        throw unauthorized();
+      }
+      return result;
     } finally {
+      if (this.writeQueue === tail) {
+        this.writeQueue = undefined;
+      }
       release?.();
+    }
+  }
+
+  /**
+   * Only the serial writer prepares. A relay or signer must not hold withdrawal open, but a
+   * put/delete must.
+   */
+  private async prepareWrite<T>(work: Promise<T>): Promise<T> {
+    const cancelled = new Promise<never>((_resolve, reject) => {
+      this.cancelPreparation = () => reject(unauthorized());
+      if (this.admission.kind !== "ready") {
+        this.cancelPreparation();
+      }
+    });
+    try {
+      return await Promise.race([work, cancelled]);
+    } finally {
+      this.cancelPreparation = undefined;
     }
   }
 
@@ -889,21 +1323,26 @@ export class ConnectionController extends Controller<ConnectionState> {
    * fails), `group` written together with them. The origin's unfinished requests are voided.
    */
   private async repoint(): Promise<void> {
-    const store = this.requireStore();
     const target = this.options.selectedGroup();
     for (const session of Object.values(this.getState().sessions)) {
       if (!Object.keys(session.scopes).some(isChainScope) || sameGroup(session.group, target)) {
         continue;
       }
       // oxlint-disable-next-line eslint/no-await-in-loop -- session writes are serialized.
-      const scopes = await this.repointScopes(session.scopes, target);
+      const scopes = await this.prepareWrite(this.repointScopes(session.scopes, target));
+      if (this.session(session.origin.origin) !== session) {
+        continue;
+      }
       const { group: _gone, ...rest } = session;
       // oxlint-disable-next-line eslint/no-await-in-loop -- session writes are serialized.
-      await this.persist(store, {
-        ...rest,
-        scopes,
-        ...(target === undefined ? {} : { group: target }),
-      });
+      await this.persist(
+        {
+          ...rest,
+          scopes,
+          ...(target === undefined ? {} : { group: target }),
+        },
+        session,
+      );
       this.options.invalidate(session.origin.origin);
     }
   }
@@ -1092,21 +1531,78 @@ export class ConnectionController extends Controller<ConnectionState> {
     });
   }
 
-  private async persist(store: EngineStore, session: ConnectionSession): Promise<void> {
+  private async persist(
+    session: ConnectionSession,
+    previous: ConnectionSession | undefined,
+  ): Promise<void> {
+    const { origin } = session.origin;
+    const check = (): Owner => {
+      if (
+        this.isolated.has(origin) ||
+        (previous !== undefined && this.session(origin) !== previous)
+      ) {
+        throw unauthorized();
+      }
+      return this.requireOwner();
+    };
+    const owner = check();
+    let currentFence: boolean;
     try {
-      await store
-        .collection(COLLECTION)
-        .put(session.id, new TextEncoder().encode(JSON.stringify(session)));
-    } catch (error) {
-      throw internalError(error instanceof Error ? error.message : String(error));
+      currentFence = await this.fenceCurrent(owner);
+    } catch {
+      throw internalError("could not save the connection");
     }
+    if (!currentFence) {
+      await this.reloadAuthoritative(owner);
+      throw unauthorized("stale connection writer");
+    }
+    const expected = previous === undefined ? undefined : this.rowBytes.get(previous.id);
+    if (previous !== undefined && expected === undefined) {
+      await this.reloadAuthoritative(owner);
+      throw unauthorized("stale connection writer");
+    }
+    const nextBytes = encodeJson(session);
+    this.writing = session;
+    let swapped: boolean;
+    try {
+      swapped = await owner.store
+        .collection(COLLECTION)
+        .compareExchange(session.id, expected, nextBytes);
+    } catch {
+      throw internalError("could not save the connection");
+    } finally {
+      this.writing = undefined;
+    }
+    if (!swapped) {
+      await this.reloadAuthoritative(owner);
+      throw unauthorized("stale connection writer");
+    }
+    if (previous === undefined) {
+      let stillCurrent: boolean;
+      try {
+        stillCurrent = await this.fenceCurrent(owner);
+      } catch {
+        throw internalError("could not save the connection");
+      }
+      if (!stillCurrent) {
+        await owner.store
+          .collection(COLLECTION)
+          .compareExchange(session.id, nextBytes, undefined)
+          .catch(() => undefined);
+        await this.reloadAuthoritative(owner);
+        throw unauthorized("stale connection writer");
+      }
+    }
+    check();
+    this.rowBytes.set(session.id, nextBytes);
     this.update((s) => ({ ...s, sessions: { ...s.sessions, [session.id]: session } }));
+    this.scheduleExpiry();
   }
 
-  private requireStore(): EngineStore {
-    if (this.engineStore === undefined) {
-      throw userRejectedRequest("the wallet is locked");
+  private requireOwner(): Owner {
+    if (this.admission.kind !== "ready") {
+      throw unauthorized();
     }
-    return this.engineStore;
+    return this.admission;
   }
 }

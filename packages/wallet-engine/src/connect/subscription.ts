@@ -2,12 +2,15 @@ import type { ConnectionController, ConnectionSession } from "./controller.ts";
 
 type Sessions = Readonly<Record<string, ConnectionSession>>;
 
+const grants = (sessions: Sessions) =>
+  new Map(Object.values(sessions).map((s) => [s.origin.origin, s.scopes]));
+
 /**
  * Fans events derived from session changes out to listeners. The store subscription is created with
  * the first listener and dropped with the last; `derive` may be async (its events are then
  * delivered once it settles).
  */
-export class SessionEvents<E> {
+export class SessionEvents<E extends { readonly origin: string }> {
   private readonly listeners = new Set<(event: E) => void>();
   private unsubscribe: (() => void) | undefined;
 
@@ -30,13 +33,25 @@ export class SessionEvents<E> {
     if (this.unsubscribe === undefined) {
       let previous = this.connections.getState().sessions;
       this.unsubscribe = this.connections.store.subscribe((state) => {
-        const events = this.derive(previous, state.sessions);
+        const before = previous;
         previous = state.sessions;
+        if (!this.connections.getState().ready || before === state.sessions) {
+          return;
+        }
+        const events = this.derive(before, state.sessions);
         if (Array.isArray(events)) {
           this.emit(events);
         } else {
           void (async () => {
-            this.emit(await events);
+            const resolved = await events;
+            const current = this.connections.getState();
+            if (!current.ready || resolved.length === 0) {
+              return;
+            }
+            // Account derivation can outlive the grant. Timestamp-only writes keep its scopes.
+            const sent = grants(state.sessions);
+            const live = grants(current.sessions);
+            this.emit(resolved.filter(({ origin }) => sent.get(origin) === live.get(origin)));
           })();
         }
       });

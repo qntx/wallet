@@ -16,7 +16,7 @@ import type {
   ConnectionOrigin,
   ConnectionSession,
 } from "./controller.ts";
-import { BITCOIN_METHODS, BITCOIN_PURPOSES, sessionAccounts } from "./controller.ts";
+import { BITCOIN_METHODS, BITCOIN_PURPOSES, sessionAccounts, useSession } from "./controller.ts";
 import {
   ProviderError,
   batchStopped,
@@ -158,6 +158,12 @@ export class BitcoinWalletHandler implements BitcoinHandler {
       await this.options.connections.revoke(caller.origin);
       return {};
     }
+    return useSession(this.options.connections, caller.origin, async () =>
+      this.sign(caller, request),
+    );
+  }
+
+  private async sign(caller: ConnectionOrigin, request: BitcoinRequest): Promise<unknown> {
     if (request.method === "bitcoin:signMessage") {
       return this.signMessage(caller, request);
     }
@@ -177,23 +183,28 @@ export class BitcoinWalletHandler implements BitcoinHandler {
     const purposes = purposesOf(request.params);
     const network = request.network ?? this.options.bitcoinNetwork();
     let binding = this.options.connections.sessionAccounts(caller.origin, network);
-    await (binding === undefined
-      ? this.options.connections.request(caller, { kind: "connect", namespace: "bip122" })
-      : this.options.connections.touch(caller.origin));
-    binding = this.options.connections.sessionAccounts(caller.origin, network);
+    if (binding === undefined && caller.kind !== "walletconnect") {
+      await this.options.connections.request(caller, { kind: "connect", namespace: "bip122" });
+      binding = this.options.connections.sessionAccounts(caller.origin, network);
+    }
     if (binding === undefined) {
       throw new ProviderError(4100, "the wallet is not connected");
     }
-    const { group } = binding;
+    const grant = this.options.connections.session(caller.origin);
+    const { group, addresses } = binding;
     const accounts = await Promise.all(
       purposes.map(async (purpose) => {
         const account = await this.walletAccount(group, network, purpose);
-        if (account.address !== binding.addresses[BITCOIN_PURPOSES.indexOf(purpose)]) {
+        if (account.address !== addresses[BITCOIN_PURPOSES.indexOf(purpose)]) {
           throw new ProviderError(-32603, "the session's account does not derive for its group");
         }
         return account;
       }),
     );
+    // WalletConnect also derives these for unsolicited events; only its request adapter credits use.
+    if (caller.kind !== "walletconnect" && grant !== undefined) {
+      await this.options.connections.touch(grant);
+    }
     return { accounts };
   }
 

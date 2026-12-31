@@ -348,7 +348,9 @@ type BridgeHandlers = {
 
 // @public (undocumented)
 type BridgeOptions = {
-    readonly connections: Pick<ConnectionController, "checkOrigin" | "invalidateOrigin">;
+    readonly connections: Pick<ConnectionController, "checkOrigin" | "invalidateOrigin"> & {
+        readonly store: Pick<ConnectionController["store"], "getState" | "subscribe">;
+    };
     readonly now: () => number;
 };
 
@@ -567,10 +569,20 @@ type ChainRequestInputBase = ({
 // @public (undocumented)
 type ChainRequestMethod = "send" | "speed-up" | "cancel" | "cpfp" | "evm-delegation" | "evm-batch" | "evm-approve" | "evm-revoke" | "evm-cctp" | "evm-swap" | "evm-bridge" | "evm-nft-send" | "solana-nft-send" | "evm-lido" | "solana-stake" | "solana-revoke" | "solana-swap" | "tron-stake" | "tron-approve";
 
+// @public
+export const ConnectionAdmission: {
+    readonly Automatic: "automatic";
+    readonly Manual: "manual";
+};
+
+// @public (undocumented)
+export type ConnectionAdmission = (typeof ConnectionAdmission)[keyof typeof ConnectionAdmission];
+
 // @public (undocumented)
 export class ConnectionController extends Controller<ConnectionState> {
     constructor(options: ConnectionControllerOptions);
     activeIdentity(): NostrKeyRef | undefined;
+    admit(): Promise<void>;
     approveConnection(id: string, grant: {
         readonly accounts: ReadonlyArray<string>;
         readonly network: string;
@@ -609,14 +621,15 @@ export class ConnectionController extends Controller<ConnectionState> {
     session(origin: string): ConnectionSession | undefined;
     sessionAccounts(origin: string, network: string): SessionAccounts | undefined;
     setActiveIdentity(ref: NostrKeyRef | undefined): Promise<void>;
-    setCurrentNetwork(origin: string, network: string): Promise<void>;
-    setTronNetwork(origin: string, network: string): Promise<void>;
-    // (undocumented)
-    touch(origin: string): Promise<void>;
+    setCurrentNetwork(origin: string, network: string, grant?: ConnectionSession): Promise<void>;
+    setTronNetwork(origin: string, network: string, grant?: ConnectionSession): Promise<void>;
+    touch(grant: ConnectionSession): Promise<void>;
+    withdraw(): Promise<void>;
 }
 
 // @public (undocumented)
 type ConnectionControllerOptions = {
+    readonly connectionAdmission?: ConnectionAdmission;
     readonly openStore: () => Promise<EngineStore>;
     readonly random: (n: number) => Uint8Array;
     readonly now: () => number;
@@ -631,7 +644,7 @@ type ConnectionControllerOptions = {
     readonly nostrPubkey: (ref: NostrKeyRef) => Promise<string>;
     readonly invalidate: (origin: string) => void;
     readonly onSelectedGroup: (listener: () => void) => () => void;
-    readonly invalidateAll: () => void;
+    readonly invalidateAll?: () => void;
     readonly phishing: Pick<PhishingController, "check">;
     readonly setTimer: (ms: number, fn: () => unknown) => () => void;
 };
@@ -1589,6 +1602,7 @@ type RequestControllerOptions = {
     readonly logger: EngineLogger;
     readonly nostrSign: (ref: NostrKeyRef, event: UnsignedEvent) => Promise<Event_2>;
     readonly phishing: Pick<PhishingController, "check">;
+    readonly recheckConnection?: (origin: string) => void;
     readonly tokens: {
         readonly metadata: (network: string, address: string) => Promise<{
             readonly symbol: string;

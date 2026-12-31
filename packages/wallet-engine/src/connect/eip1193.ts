@@ -25,7 +25,7 @@ import type {
   ConnectionOrigin,
   ConnectionSession,
 } from "./controller.ts";
-import { evmChainId } from "./controller.ts";
+import { evmChainId, useSession } from "./controller.ts";
 import {
   ProviderError,
   internalError,
@@ -159,8 +159,10 @@ export class Eip1193Handler {
     const { connections } = this.options;
     const caller = connections.checkOrigin(origin);
     const { method } = request;
+    const use = async (operation: () => unknown) =>
+      useSession(connections, caller.origin, operation);
     if (method === "wallet_watchAsset") {
-      return this.watchAsset(caller, request.network, request.params);
+      return use(async () => this.watchAsset(caller, request.network, request.params));
     }
     const params = paramList(request.params);
     if (REFUSED.has(method)) {
@@ -168,7 +170,11 @@ export class Eip1193Handler {
     }
     switch (method) {
       case "eth_accounts":
-        return this.accounts(caller.origin);
+      case "wallet_getPermissions": {
+        const result =
+          method === "eth_accounts" ? this.accounts(caller.origin) : this.permissions(caller);
+        return result.length === 0 ? result : use(() => result);
+      }
       case "eth_chainId":
         return hexChainId(
           connections.session(caller.origin)?.currentNetwork ?? this.options.defaultNetwork(),
@@ -178,8 +184,6 @@ export class Eip1193Handler {
       case "wallet_requestPermissions":
         await this.requestAccounts(caller);
         return this.permissions(caller);
-      case "wallet_getPermissions":
-        return this.permissions(caller);
       case "wallet_revokePermissions":
         await connections.revoke(caller.origin);
         return null;
@@ -188,19 +192,19 @@ export class Eip1193Handler {
       case "wallet_addEthereumChain":
         return this.addChain(caller, params[0]);
       case "personal_sign":
-        return this.personalSign(caller, request.network, params);
+        return use(async () => this.personalSign(caller, request.network, params));
       case "eth_signTypedData_v4":
-        return this.typedData(caller, request.network, params);
+        return use(async () => this.typedData(caller, request.network, params));
       case "eth_sendTransaction":
-        return this.sendTransaction(caller, request.network, params[0]);
+        return use(async () => this.sendTransaction(caller, request.network, params[0]));
       case "wallet_getCapabilities":
-        return this.getCapabilities(caller.origin, params);
+        return use(async () => this.getCapabilities(caller.origin, params));
       case "wallet_sendCalls":
-        return this.sendCalls(caller, request.network, params);
+        return use(async () => this.sendCalls(caller, request.network, params));
       case "wallet_getCallsStatus":
         return this.callsStatus(caller.origin, params, false);
       case "wallet_showCallsStatus":
-        return this.callsStatus(caller.origin, params, true);
+        return use(async () => this.callsStatus(caller.origin, params, true));
       default:
         break;
     }
@@ -225,10 +229,11 @@ export class Eip1193Handler {
 
   private async requestAccounts(caller: ConnectionOrigin): Promise<ReadonlyArray<string>> {
     const { connections } = this.options;
-    if (this.accounts(caller.origin).length === 0) {
-      await connections.request(caller, { kind: "connect" });
+    const accounts = this.accounts(caller.origin);
+    if (accounts.length > 0) {
+      return useSession(connections, caller.origin, () => accounts);
     }
-    await connections.touch(caller.origin);
+    await connections.request(caller, { kind: "connect" });
     return this.accounts(caller.origin);
   }
 
@@ -263,8 +268,10 @@ export class Eip1193Handler {
     }
     if (session.scopes[network] === undefined) {
       await connections.request(caller, { kind: "network", network });
-    } else if (session.currentNetwork !== network) {
-      await connections.setCurrentNetwork(origin, network);
+    } else if (session.currentNetwork === network) {
+      await connections.touch(session);
+    } else {
+      await connections.setCurrentNetwork(origin, network, session);
     }
     return null;
   }
@@ -350,7 +357,6 @@ export class Eip1193Handler {
         address,
       });
       await requests.outcome(pending.id);
-      await connections.touch(caller.origin);
       return true;
     } catch (error) {
       throw toProviderError(error);
@@ -508,7 +514,6 @@ export class Eip1193Handler {
         request: build(account),
       });
       const result = await requests.outcome(pending.id);
-      await connections.touch(caller.origin);
       if ("signature" in result && result.signature instanceof Uint8Array) {
         return `0x${bytesToHex(result.signature)}`;
       }
@@ -746,7 +751,6 @@ export class Eip1193Handler {
       },
     });
     const result = await this.options.requests.outcome(pending.id);
-    await this.options.connections.touch(caller.origin);
     if (!("id" in result)) {
       throw internalError("the transaction has no tracked id");
     }
@@ -769,7 +773,6 @@ export class Eip1193Handler {
       fee: "normal",
     });
     const result = await this.options.requests.outcome(pending.id);
-    await this.options.connections.touch(caller.origin);
     if (!("id" in result)) {
       throw internalError("the batch has no tracked id");
     }

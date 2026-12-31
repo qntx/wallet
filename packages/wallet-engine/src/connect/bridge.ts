@@ -88,7 +88,9 @@ type BridgeHandlers = {
 };
 
 type BridgeOptions = {
-  readonly connections: Pick<ConnectionController, "checkOrigin" | "invalidateOrigin">;
+  readonly connections: Pick<ConnectionController, "checkOrigin" | "invalidateOrigin"> & {
+    readonly store: Pick<ConnectionController["store"], "getState" | "subscribe">;
+  };
   readonly now: () => number;
 };
 
@@ -245,7 +247,7 @@ function createCore<Sender, Caller extends string | MiniAppOrigin>(
 
   /** Events go to the current document; its id lets a stale page's listener ignore them. */
   const emit = (payload: { readonly event: BridgeEventName; readonly data: unknown }): void => {
-    if (config.disposed()) {
+    if (config.disposed() || !connections.store.getState().ready) {
       return;
     }
     config.deliver(
@@ -259,6 +261,11 @@ function createCore<Sender, Caller extends string | MiniAppOrigin>(
   };
 
   const unsubs = [
+    connections.store.subscribe((state) => {
+      if (!state.ready) {
+        forgetDocument();
+      }
+    }),
     handlers.eip1193?.subscribe((event) => {
       if (event.origin !== config.activeKey()) {
         return;
@@ -298,7 +305,7 @@ function createCore<Sender, Caller extends string | MiniAppOrigin>(
   ];
 
   const message = (sender: Sender, data: string): void => {
-    if (config.disposed()) {
+    if (config.disposed() || !connections.store.getState().ready) {
       return;
     }
     const accepted = config.accept(sender);
@@ -352,11 +359,21 @@ function createCore<Sender, Caller extends string | MiniAppOrigin>(
           caller,
           params === undefined ? { method } : { method, params },
         );
-        if (!config.disposed() && key === config.activeKey() && doc === currentDocument) {
+        if (
+          !config.disposed() &&
+          connections.store.getState().ready &&
+          key === config.activeKey() &&
+          doc === currentDocument
+        ) {
           config.deliver(encodeMessage({ qntx: 1, doc, id, result }));
         }
       } catch (error: unknown) {
-        if (!config.disposed() && key === config.activeKey() && doc === currentDocument) {
+        if (
+          !config.disposed() &&
+          connections.store.getState().ready &&
+          key === config.activeKey() &&
+          doc === currentDocument
+        ) {
           config.deliver(encodeMessage({ qntx: 1, doc, id, error: errorData(error) }));
         }
       }

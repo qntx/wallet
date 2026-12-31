@@ -11,6 +11,7 @@ import { checkedProviders } from "./bridge.ts";
 import type { BrowserProvider } from "./bridge.ts";
 import { PROVIDER_SCRIPT } from "./inject.generated.ts";
 
+export { ConnectionAdmission } from "./controller.ts";
 export type { ConnectionController, ConnectionSession } from "./controller.ts";
 export type { Eip1193Handler, Eip1193Request, Eip1193Event } from "./eip1193.ts";
 export type { Nip07Request } from "./nip07.ts";
