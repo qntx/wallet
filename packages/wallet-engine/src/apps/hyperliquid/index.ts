@@ -16,9 +16,12 @@ export type {
   HyperliquidDepositQuote,
   HyperliquidDepositSettlement,
   HyperliquidFund,
+  HyperliquidPendingWithdrawal,
   HyperliquidProvider,
   HyperliquidQuote,
   HyperliquidQuotePreview,
+  HyperliquidWithdrawQuote,
+  HyperliquidWithdrawalSettlement,
 } from "./provider.ts";
 export type { HyperliquidPendingAction } from "./user-signed.ts";
 export type { HyperliquidSocket, HyperliquidSocketStatus } from "./socket.ts";

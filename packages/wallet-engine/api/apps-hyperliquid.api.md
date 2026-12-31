@@ -1132,6 +1132,19 @@ export type HyperliquidPendingAction = {
     readonly outcome: Promise<HyperliquidActionOutcome>;
 };
 
+// @public (undocumented)
+export type HyperliquidPendingWithdrawal = {
+    readonly owner: string;
+    readonly destination: string;
+    readonly network: string;
+    readonly nonce: number;
+    readonly amount: string;
+    readonly venueFee: string;
+    readonly netAmount: string;
+    readonly submittedAt: number;
+    readonly baselineBalance?: string;
+};
+
 // @public
 export type HyperliquidPlaceResult = {
     readonly outcomes: ReadonlyArray<HyperliquidOrderOutcome>;
@@ -1160,10 +1173,15 @@ export type HyperliquidProvider = {
             readonly token: string;
             readonly amount: string;
         }) => Promise<HyperliquidPendingAction>;
+        readonly quoteWithdraw: (group: HyperliquidGroup, params: {
+            readonly destination: string;
+            readonly amount: string;
+        }) => Promise<HyperliquidWithdrawQuote>;
         readonly withdraw: (group: HyperliquidGroup, params: {
             readonly destination: string;
             readonly amount: string;
         }) => Promise<HyperliquidPendingAction>;
+        readonly withdrawStatus: (group: HyperliquidGroup) => Promise<HyperliquidWithdrawalSettlement | undefined>;
     };
     readonly live?: HyperliquidLive;
 };
@@ -1290,6 +1308,31 @@ export type HyperliquidTriggerParams = {
     readonly market?: boolean;
     readonly price?: string;
     readonly slippageBps?: number;
+};
+
+// @public (undocumented)
+export type HyperliquidWithdrawalSettlement = {
+    readonly status: "pending";
+    readonly withdrawal: HyperliquidPendingWithdrawal;
+    readonly venueRecorded: boolean;
+} | {
+    readonly status: "credited";
+    readonly withdrawal: HyperliquidPendingWithdrawal;
+    readonly amount: string;
+    readonly time: number;
+    readonly ledgerHash: string;
+};
+
+// @public (undocumented)
+export type HyperliquidWithdrawQuote = {
+    readonly owner: string;
+    readonly destination: string;
+    readonly network: string;
+    readonly amount: string;
+    readonly venueFee: string;
+    readonly netAmount: string;
+    readonly expectedSeconds: number;
+    readonly withdrawable: string;
 };
 
 // @public

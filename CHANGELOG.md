@@ -23,6 +23,10 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ### Added
 
+- `@qntx/wallet-engine/apps/hyperliquid`: `transfer.quoteWithdraw` quotes venue fee, net amount
+  and arrival estimate before signing, `transfer.withdraw` persists the pending nonce before
+  dispatch to refuse blind re-signing across restart, and `transfer.withdrawStatus` tracks
+  settlement until destination credit is confirmed.
 - `@qntx/wallet-engine/apps/hyperliquid`: `fund.quoteDeposit` quotes the CCTP minimum, fee, net
   minimum, burn limit, arrival estimate, and allowance before approval, and `fund.depositStatus`
   distinguishes Arbitrum burn confirmation from confirmed perpetual account credit.

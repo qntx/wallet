@@ -18,6 +18,8 @@ import type {
   HyperliquidDeposit,
   HyperliquidDepositQuote,
   HyperliquidDepositSettlement,
+  HyperliquidWithdrawQuote,
+  HyperliquidWithdrawalSettlement,
 } from "./funding.ts";
 import { createHyperliquidLive } from "./live.ts";
 import type { HyperliquidLive } from "./live.ts";
@@ -38,6 +40,9 @@ export type {
   HyperliquidDeposit,
   HyperliquidDepositQuote,
   HyperliquidDepositSettlement,
+  HyperliquidPendingWithdrawal,
+  HyperliquidWithdrawQuote,
+  HyperliquidWithdrawalSettlement,
 } from "./funding.ts";
 
 /** What a quote preview shows the interface: the wire-ready order and its value checks. */
@@ -120,11 +125,20 @@ export type HyperliquidProvider = {
         readonly amount: string;
       },
     ) => Promise<HyperliquidPendingAction>;
-    /** Withdraw USDC to the owner's Arbitrum address — the bridge fee applies at the bridge. */
+    /** Quote the venue fee, net amount, and arrival estimate before signing a withdrawal. */
+    readonly quoteWithdraw: (
+      group: HyperliquidGroup,
+      params: { readonly destination: string; readonly amount: string },
+    ) => Promise<HyperliquidWithdrawQuote>;
+    /** Withdraw USDC to an Arbitrum address — persists the pending nonce before dispatch. */
     readonly withdraw: (
       group: HyperliquidGroup,
       params: { readonly destination: string; readonly amount: string },
     ) => Promise<HyperliquidPendingAction>;
+    /** Track a pending withdrawal until venue ledger record and destination credit confirm. */
+    readonly withdrawStatus: (
+      group: HyperliquidGroup,
+    ) => Promise<HyperliquidWithdrawalSettlement | undefined>;
   };
   /**
    * Streaming views over the WebSocket transport — present only when the provider was built with a
@@ -312,6 +326,16 @@ export function createHyperliquidProvider(
     storage: options.storage,
     coin: actions.coin,
   });
+  const fundingDeps = {
+    network,
+    fetch: options.fetch,
+    now,
+    transport,
+    requests,
+    storage: options.storage,
+    networks: options.networks,
+    ownerOf,
+  };
   return {
     markets,
     account,
@@ -355,54 +379,32 @@ export function createHyperliquidProvider(
       toPerp: async (group, amount) => userSigned.usdClassTransfer(group, { amount, toPerp: true }),
       usdSend: userSigned.usdSend,
       spotSend: userSigned.spotSend,
-      withdraw: userSigned.withdraw,
+      quoteWithdraw: async (group, params) => {
+        const mod = await import("./funding.ts");
+        return mod.quoteWithdraw(fundingDeps, group, params);
+      },
+      withdraw: async (group, params) => {
+        const mod = await import("./funding.ts");
+        return mod.withdraw(fundingDeps, userSigned, group, params);
+      },
+      withdrawStatus: async (group) => {
+        const mod = await import("./funding.ts");
+        return mod.withdrawStatus(fundingDeps, group);
+      },
     },
     fund: {
       depositInfo: route,
       quoteDeposit: async (group, params) => {
         const mod = await import("./funding.ts");
-        return mod.quoteDeposit(
-          {
-            network,
-            fetch: options.fetch,
-            transport,
-            requests,
-            networks: options.networks,
-            ownerOf,
-          },
-          group,
-          params,
-        );
+        return mod.quoteDeposit(fundingDeps, group, params);
       },
       deposit: async (group, params) => {
         const mod = await import("./funding.ts");
-        return mod.deposit(
-          {
-            network,
-            fetch: options.fetch,
-            transport,
-            requests,
-            networks: options.networks,
-            ownerOf,
-          },
-          group,
-          params,
-        );
+        return mod.deposit(fundingDeps, group, params);
       },
       depositStatus: async (group, params) => {
         const mod = await import("./funding.ts");
-        return mod.depositStatus(
-          {
-            network,
-            fetch: options.fetch,
-            transport,
-            requests,
-            networks: options.networks,
-            ownerOf,
-          },
-          group,
-          params,
-        );
+        return mod.depositStatus(fundingDeps, group, params);
       },
     },
   };

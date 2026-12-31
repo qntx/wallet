@@ -1210,3 +1210,183 @@ it("quotes_cctp_minimum_and_verifies_deposit", async () => {
     await zeroMinter.destroy();
   }
 });
+
+// @spec WE-HL-WITHDRAW
+it("quotes_withdrawal_and_confirms_credit", async () => {
+  const { manualTimer: worldTimer, restartableStore, world } = await import("./apps-helpers.ts");
+  const LEDGER = `0x${"ef".repeat(32)}`;
+  const DEST = "0x1234567890abcdef1234567890abcdef12345678";
+  const openStore = restartableStore();
+  const withdrawable = "100";
+  let ledger: ReadonlyArray<Record<string, unknown>> = [];
+  let submittedNonce = 0;
+
+  type WithdrawApi = {
+    readonly quoteWithdraw: (
+      group: { readonly walletId: string; readonly groupIndex: number },
+      params: { readonly destination: string; readonly amount: string },
+    ) => Promise<Record<string, unknown>>;
+    readonly withdrawStatus: (group: {
+      readonly walletId: string;
+      readonly groupIndex: number;
+    }) => Promise<Record<string, unknown> | undefined>;
+  };
+
+  const t1 = worldTimer(Date.now() - 10_000);
+  const w1 = await world(73, {
+    timers: t1,
+    now: () => t1.time,
+    openStore,
+    hl: {
+      arb: { balance: 10_000_000n },
+      info: (body) =>
+        new Map<string, unknown>([
+          ["clearinghouseState", { assetPositions: [], withdrawable }],
+          ["userNonFundingLedgerUpdates", ledger],
+        ]).get(String(body["type"])),
+      exchange: (body) => {
+        const action = body["action"] as { readonly time: number };
+        submittedNonce = action.time;
+        throw new Error("dropped");
+      },
+    },
+  });
+  try {
+    await w1.apps.acknowledgeTerms(w1.group, "hyperliquid");
+    const tr = w1.provider.transfer as typeof w1.provider.transfer & WithdrawApi;
+
+    // Exact decimal quote: 25 -> 1 venue fee -> 24 net; 25.123456 -> 24.123456 net.
+    await expect(
+      tr.quoteWithdraw(w1.group, { destination: DEST, amount: "25" }),
+    ).resolves.toMatchObject({
+      destination: DEST,
+      network: "eip155:421614",
+      amount: "25",
+      venueFee: "1",
+      netAmount: "24",
+      expectedSeconds: 300,
+      withdrawable: "100",
+    });
+    await expect(
+      tr.quoteWithdraw(w1.group, { destination: DEST, amount: "25.123456" }),
+    ).resolves.toMatchObject({ netAmount: "24.123456" });
+
+    // Failure paths before signing: <= fee, malformed decimal, bad destination, > withdrawable.
+    for (const bad of [
+      { destination: DEST, amount: "1" },
+      { destination: DEST, amount: "0.5" },
+      { destination: DEST, amount: "0" },
+      { destination: DEST, amount: "1.1234567" },
+      { destination: DEST, amount: "abc" },
+      { destination: "0xbad", amount: "25" },
+      { destination: DEST, amount: "101" },
+    ]) {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- independent invalid inputs.
+      await expect(tr.quoteWithdraw(w1.group, bad)).rejects.toMatchObject({
+        category: "invalid-input",
+      });
+    }
+    expect(w1.requests.getState().requests).toStrictEqual({});
+
+    // Dropped POST preserves pending withdrawal record and resolves unknown.
+    const pending = await w1.provider.transfer.withdraw(w1.group, {
+      destination: DEST,
+      amount: "25",
+    });
+    await w1.approve(pending.requestId);
+    await expect(pending.outcome).resolves.toStrictEqual({ kind: "unknown" });
+    expect(submittedNonce).toBeGreaterThan(0);
+  } finally {
+    await w1.wallet.vault.lock();
+    await w1.destroy();
+  }
+
+  // Restart on the same encrypted store: blind re-signing is refused until credit confirms.
+  const t2 = worldTimer(Date.now() - 5000);
+  const w2 = await world(73, {
+    timers: t2,
+    now: () => t2.time,
+    openStore,
+    hl: {
+      arb: { balance: 10_000_000n },
+      info: (body) =>
+        new Map<string, unknown>([
+          ["clearinghouseState", { assetPositions: [], withdrawable }],
+          ["userNonFundingLedgerUpdates", ledger],
+        ]).get(String(body["type"])),
+    },
+  });
+  try {
+    const tr2 = w2.provider.transfer as typeof w2.provider.transfer & WithdrawApi;
+    await expect(
+      w2.provider.transfer.withdraw(w2.group, { destination: DEST, amount: "25" }),
+    ).rejects.toMatchObject({ category: "busy" });
+    expect(w2.requests.getState().requests).toStrictEqual({});
+
+    // 1. Not yet recorded on venue ledger.
+    await expect(tr2.withdrawStatus(w2.group)).resolves.toMatchObject({
+      status: "pending",
+      venueRecorded: false,
+      withdrawal: {
+        nonce: submittedNonce,
+        destination: DEST,
+        amount: "25",
+        venueFee: "1",
+        netAmount: "24",
+      },
+    });
+
+    // 2. Recorded on venue ledger, but Arbitrum USDC not yet credited (+24 USDC missing).
+    ledger = [
+      {
+        time: t2.time,
+        hash: LEDGER,
+        delta: { type: "withdraw", usdc: "25", nonce: submittedNonce, fee: "1" },
+      },
+    ];
+    await expect(tr2.withdrawStatus(w2.group)).resolves.toMatchObject({
+      status: "pending",
+      venueRecorded: true,
+    });
+    await expect(
+      w2.provider.transfer.withdraw(w2.group, { destination: DEST, amount: "25" }),
+    ).rejects.toMatchObject({ category: "busy" });
+
+    // 3. Arbitrum USDC balance reflects +24_000_000n -> credited & pending record cleared.
+    w2.hl.arb = { balance: 34_000_000n };
+    await expect(tr2.withdrawStatus(w2.group)).resolves.toMatchObject({
+      status: "credited",
+      amount: "24",
+      time: t2.time,
+      ledgerHash: LEDGER,
+    });
+    await expect(tr2.withdrawStatus(w2.group)).resolves.toBeUndefined();
+  } finally {
+    await w2.destroy();
+  }
+
+  // Explicit venue rejection clears the pending withdrawal record so caller can retry.
+  const t3 = worldTimer(Date.now() - 5000);
+  const w3 = await world(74, {
+    timers: t3,
+    now: () => t3.time,
+    openStore: restartableStore(),
+    hl: {
+      arb: { balance: 0n },
+      exchange: () => ({ status: "err", response: "insufficient balance" }),
+    },
+  });
+  try {
+    await w3.apps.acknowledgeTerms(w3.group, "hyperliquid");
+    const tr3 = w3.provider.transfer as typeof w3.provider.transfer & WithdrawApi;
+    const rej = await w3.provider.transfer.withdraw(w3.group, {
+      destination: DEST,
+      amount: "25",
+    });
+    await w3.approve(rej.requestId);
+    await expect(rej.outcome).rejects.toMatchObject({ category: "rejected" });
+    await expect(tr3.withdrawStatus(w3.group)).resolves.toBeUndefined();
+  } finally {
+    await w3.destroy();
+  }
+});

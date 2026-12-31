@@ -865,9 +865,13 @@ burn request. `fund.depositStatus(group, { burnTxHash, minAmount, since })` dist
 unconfirmed or confirmed Arbitrum burn (`pending`) from a confirmed Hyperliquid ledger credit
 (`credited`).
 `transfer.{toPerp,toSpot}` move USDC between the owner's spot and perp accounts, `usdSend`/
-`spotSend` send to another address and `withdraw` sends USDC back to the owner's Arbitrum
-address. Every one opens an approval request: the returned `HyperliquidPendingAction` carries
-the `requestId` to render and an `outcome` promise (`ok`, or `unknown` — may have committed).
+`spotSend` send to another address, `transfer.quoteWithdraw(group, { destination, amount })`
+quotes the venue fee, net amount and arrival estimate before signing, `transfer.withdraw` persists
+the pending nonce before dispatch (refusing blind re-signing across restart), and
+`transfer.withdrawStatus(group)` tracks settlement until the venue ledger entry and Arbitrum
+credit confirm. Every action opens an approval request: the returned `HyperliquidPendingAction`
+carries the `requestId` to render and an `outcome` promise (`ok`, or `unknown` — may have
+committed).
 
 ### Builder fees
 
