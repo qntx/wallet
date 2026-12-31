@@ -13,7 +13,7 @@ import {
 import { gatewayFetch } from "../gateway/client.ts";
 import type { GatewayConfig } from "../gateway/client.ts";
 import { bridgeQuote, parseWith, swapQuote, swapQuoteSolana } from "../gateway/contract/index.ts";
-import { SOLANA_MAINNET, ZEROX_NATIVE_TOKEN } from "../gateway/contract/quotes.ts";
+import { ZEROX_NATIVE_TOKEN } from "../gateway/contract/quotes.ts";
 import type { SolanaRpc } from "../networks/controller.ts";
 import type { AccountRef } from "../transactions/route.ts";
 import type { AcrossBridgeQuote, AcrossBridgeStatus } from "./bridge.ts";
@@ -25,7 +25,7 @@ import {
   invalidRequest as badReq,
   quoteCallRequest,
 } from "./index.ts";
-import { assertJupiterFee, decodeIxData, toAsset } from "./jupiter.ts";
+import { assertJupiterFee, decodeIxData, isJupiterNetworkAllowed, toAsset } from "./jupiter.ts";
 import type { JupiterBuild, JupiterFeeConfig } from "./jupiter.ts";
 import { ZEROX_FEE_COLLECTOR, assertZeroExFee } from "./zerox.ts";
 import type { ZeroExFeeConfig } from "./zerox.ts";
@@ -218,6 +218,8 @@ export const fetchJupiterQuote = async (
     readonly solanaRpc: SolanaRpc;
     /** The host's configured Jupiter platform fee; absent → a fee-bearing swap is refused. */
     readonly jupiterFee: JupiterFeeConfig | undefined;
+    /** Enables the approved Solana devnet route for non-production verification; default false. */
+    readonly allowNonProd?: boolean;
   },
   params: {
     readonly account: AccountRef;
@@ -230,7 +232,7 @@ export const fetchJupiterQuote = async (
 ): Promise<JupiterBuild | undefined> => {
   const { account, network, sell, buy, amount, slippageBps } = params;
   const gateway = requireGateway(deps.gateway);
-  if (network !== SOLANA_MAINNET) {
+  if (!isJupiterNetworkAllowed(network, deps.allowNonProd === true)) {
     throw new ChainError("unsupported", "the network does not support Jupiter swaps");
   }
   if (

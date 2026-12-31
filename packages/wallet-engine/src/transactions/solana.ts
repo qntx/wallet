@@ -43,7 +43,6 @@ import type {
   SolanaUnsignedTransaction,
 } from "../chains/solana.ts";
 import { PrepareRefusedError } from "../errors.ts";
-import { SOLANA_MAINNET } from "../gateway/contract/quotes.ts";
 import { RISK_SCAN_TRANSACTION_MAX_BYTES } from "../gateway/contract/risk-scan-limits.ts";
 import type { Independent, PinnedSolanaRpc, SolanaRpc } from "../networks/controller.ts";
 import type { NetworkInfo } from "../networks/registry.ts";
@@ -64,6 +63,7 @@ import type { JupiterSwapQuote } from "../swaps/index.ts";
 import type { JupiterBuild } from "../swaps/jupiter.ts";
 import {
   assertJupiterIntent,
+  isJupiterNetworkAllowed,
   jupiterInstructions,
   assertJupiterSimulation,
   jupiterIx,
@@ -1643,7 +1643,10 @@ const readTable = async (rpc: SolanaRpc, table: string): Promise<ReadonlyArray<s
   return readLookupTable(value["owner"], data);
 };
 
-type SwapReads = Pick<RouteContext["options"], "networks" | "now" | "jupiterFee">;
+type SwapReads = Pick<
+  RouteContext["options"],
+  "networks" | "now" | "jupiterFee" | "allowNonProdJupiter"
+>;
 
 const swapInputs = async (
   reads: SwapReads,
@@ -1656,8 +1659,11 @@ const swapInputs = async (
 ): Promise<PricingInputs> => {
   const { account, network, quote, fee } = input;
   const from = quote.taker;
-  if (network !== SOLANA_MAINNET || quote.network !== network) {
-    throw invalidRequest("Jupiter swaps are mainnet-only");
+  if (
+    !isJupiterNetworkAllowed(network, reads.allowNonProdJupiter === true) ||
+    quote.network !== network
+  ) {
+    throw invalidRequest("the network does not support Jupiter swaps");
   }
   assertFreshJupiterQuote(quote, reads.now());
   const rpc = reads.networks.pinnedSolanaRpc(network);

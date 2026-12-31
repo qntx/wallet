@@ -23,6 +23,9 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ### Added
 
+- `@qntx/wallet-engine`: gated Solana Devnet (`solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1`) Jupiter
+  swaps behind `EngineOptions.allowNonProdJupiter` (default `false`); the live gateway stays
+  mainnet-only.
 - `@qntx/wallet-engine` and `@qntx/gateway`: Across bridge quotes validate and expose
   `expectedFillTimeSec` (mapped from `estimatedFillTimeSec`), persist it on submitted transactions
   for restart-safe delay detection, and report `delayed` on pending `bridges.status` responses.

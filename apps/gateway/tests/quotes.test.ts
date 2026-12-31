@@ -224,6 +224,7 @@ describe("GET /v1/quotes/swap/solana", () => {
     const app = gateway({ fetch: fakeFetch({}).fetch });
     const badQueries = [
       `network=solana:devnet&inputMint=${WSOL}&outputMint=${SUSDC}&amount=1&taker=${TAKER}&slippageBps=50`,
+      `network=solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1&inputMint=${WSOL}&outputMint=${SUSDC}&amount=1&taker=${TAKER}&slippageBps=50`,
       `network=${SOL_NET}&inputMint=bad&outputMint=${SUSDC}&amount=1&taker=${TAKER}&slippageBps=50`,
       `network=${SOL_NET}&inputMint=${WSOL}&outputMint=${SUSDC}&amount=0&taker=${TAKER}&slippageBps=50`,
     ];

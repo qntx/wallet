@@ -574,7 +574,7 @@ const swapQuote: Endpoint<z.ZodMiniObject<{
 
 // @public (undocumented)
 const swapQuoteSolana: Endpoint<z.ZodMiniObject<{
-    network: z.ZodMiniLiteral<"solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp">;
+    network: z.ZodMiniUnion<readonly [z.ZodMiniLiteral<"solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp">, z.ZodMiniLiteral<"solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1">]>;
     inputMint: z.ZodMiniString<string>;
     outputMint: z.ZodMiniString<string>;
     amount: z.ZodMiniString<string>;

@@ -17,9 +17,14 @@ import {
 } from "@qntx/wallet-chains/solana";
 
 import { MAX_MESSAGE_BYTES } from "../chains/solana.ts";
+import { SOLANA_DEVNET, SOLANA_MAINNET } from "../gateway/contract/quotes.ts";
 import type { SimulationOutcome } from "../requests/simulation.ts";
 import { invalidRequest } from "./index.ts";
 import type { JupiterInstruction, JupiterSwapQuote } from "./index.ts";
+
+/** Mainnet is always permitted; devnet requires explicit non-production opt-in. */
+export const isJupiterNetworkAllowed = (network: string, allowNonProd: boolean): boolean =>
+  network === SOLANA_MAINNET || (allowNonProd && network === SOLANA_DEVNET);
 
 /** Bound gateway terms before the engine prices the compiled transaction. */
 export type JupiterBuild = Omit<JupiterSwapQuote, "networkFees">;

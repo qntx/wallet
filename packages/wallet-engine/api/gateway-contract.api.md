@@ -1900,6 +1900,9 @@ export const servedNetworksResponse: z.ZodMiniObject<{
 // @public (undocumented)
 const size: (list: HashList) => number;
 
+// @public (undocumented)
+export const SOLANA_DEVNET = "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1";
+
 // @public
 export const SOLANA_MAINNET = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
 
@@ -2027,7 +2030,7 @@ export const swapQuoteResponse: z.ZodMiniUnion<readonly [z.ZodMiniObject<{
 
 // @public (undocumented)
 export const swapQuoteSolana: Endpoint<z.ZodMiniObject<{
-    network: z.ZodMiniLiteral<"solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp">;
+    network: z.ZodMiniUnion<readonly [z.ZodMiniLiteral<"solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp">, z.ZodMiniLiteral<"solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1">]>;
     inputMint: z.ZodMiniString<string>;
     outputMint: z.ZodMiniString<string>;
     amount: z.ZodMiniString<string>;
@@ -2081,7 +2084,7 @@ export type SwapQuoteSolanaRequest = z.infer<typeof swapQuoteSolanaRequest>;
 
 // @public
 export const swapQuoteSolanaRequest: z.ZodMiniObject<{
-    network: z.ZodMiniLiteral<"solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp">;
+    network: z.ZodMiniUnion<readonly [z.ZodMiniLiteral<"solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp">, z.ZodMiniLiteral<"solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1">]>;
     inputMint: z.ZodMiniString<string>;
     outputMint: z.ZodMiniString<string>;
     amount: z.ZodMiniString<string>;

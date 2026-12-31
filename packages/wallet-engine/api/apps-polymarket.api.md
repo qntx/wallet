@@ -1023,6 +1023,7 @@ type Options = {
     readonly chains: ReturnType<typeof chains>;
     readonly isWalletIncomplete?: (walletId: string) => boolean;
     readonly jupiterFee?: JupiterFeeConfig;
+    readonly allowNonProdJupiter?: boolean;
     readonly zeroxFee?: ZeroExFeeConfig;
 };
 

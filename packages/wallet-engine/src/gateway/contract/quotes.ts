@@ -112,13 +112,14 @@ const base58 = z.string().check(z.regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/));
  */
 export const MAX_JUPITER_FEE_BPS = 1000;
 
-/** Jupiter is mainnet-only — every other Solana CAIP-2 id is a client error. */
+/** Jupiter is mainnet-only in production; devnet is gated strictly for non-production engines. */
 export const SOLANA_MAINNET = "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp";
+export const SOLANA_DEVNET = "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1";
 
-/** The `swapQuoteSolana` request: an exact-in mint pair for a taker on Solana mainnet. */
+/** The `swapQuoteSolana` request: an exact-in mint pair for a taker on an approved Solana cluster. */
 export const swapQuoteSolanaRequest = z
   .object({
-    network: z.literal(SOLANA_MAINNET),
+    network: z.union([z.literal(SOLANA_MAINNET), z.literal(SOLANA_DEVNET)]),
     /** The mint sold — `So111…112` for wrapped SOL. */
     inputMint: base58,
     /** The mint bought — `So111…112` for wrapped SOL. */

@@ -684,6 +684,8 @@ export type Options = {
   readonly isWalletIncomplete?: (walletId: string) => boolean;
   /** The host's configured Jupiter platform fee — `solana-swap` binds the quote to it. */
   readonly jupiterFee?: JupiterFeeConfig;
+  /** Enables the approved Solana devnet Jupiter route for non-production verification. */
+  readonly allowNonProdJupiter?: boolean;
   /** The host's configured 0x integrator fee — `evm-swap` binds the quote and calldata to it. */
   readonly zeroxFee?: ZeroExFeeConfig;
 };
