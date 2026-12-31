@@ -188,6 +188,13 @@ export type TrackedTransaction = {
   readonly parentId?: string;
   /** Set on a bitcoin transaction funding the wallet's own Spark account. */
   readonly sparkDeposit?: SparkDepositTag;
+  /** Across bridge delivery metadata persisted at submission so delay detection survives restart. */
+  readonly bridge?: {
+    readonly provider: "across";
+    readonly destinationNetwork: string;
+    readonly fillDeadline: number;
+    readonly expectedFillTimeSec: number;
+  };
   /** Set on the CPFP child of a Spark unilateral-exit package. */
   readonly sparkExit?: SparkExitTag;
   /**

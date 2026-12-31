@@ -415,6 +415,7 @@ const acrossFees = (overrides: Record<string, unknown> = {}) => ({
   exclusiveRelayer: "0xFD03AbCAdaF3F930fA4E37Eb2f6ea3A44a41b7F0",
   exclusivityDeadline: 1794191119,
   fillDeadline: 1794197999,
+  estimatedFillTimeSec: 120,
   outputAmount: "299966316",
   spokePoolAddress: "0x5c7bcd6e7de5423a257d81b442095a1a6ced35c5",
   limits: { minDeposit: "1000", maxDeposit: "900000000000000000000" },
@@ -445,6 +446,7 @@ describe("GET /v1/quotes/bridge", () => {
       destinationNetwork: "eip155:10",
       quoteTimestamp: 1794190799,
       fillDeadline: 1794197999,
+      expectedFillTimeSec: 120,
       exclusiveRelayer: "0xFD03AbCAdaF3F930fA4E37Eb2f6ea3A44a41b7F0",
       exclusivityParameter: 1794191119,
       spokePool: "0x5c7bcd6e7de5423a257d81b442095a1a6ced35c5",
@@ -510,6 +512,20 @@ describe("GET /v1/quotes/bridge", () => {
   it("maps a schema-mismatch upstream body to 503", async () => {
     const upstream = fakeFetch({
       [`${ACROSS_API}/api/suggested-fees`]: () => Response.json({ routes: [] }),
+    });
+    const app = gateway({ fetch: upstream.fetch });
+    const res = await app.request(`${bridgeQuote.path}?${BRIDGE_QUERY}`, { headers: headers() });
+    expect(res.status).toBe(503);
+  });
+
+  it.each([
+    ["missing estimatedFillTimeSec", { estimatedFillTimeSec: undefined }],
+    ["zero estimatedFillTimeSec", { estimatedFillTimeSec: 0 }],
+    ["negative estimatedFillTimeSec", { estimatedFillTimeSec: -1 }],
+    ["zero fillDeadline", { fillDeadline: 0 }],
+  ])("maps %s to 503", async (_label, patch) => {
+    const upstream = fakeFetch({
+      [`${ACROSS_API}/api/suggested-fees`]: () => Response.json(acrossFees(patch)),
     });
     const app = gateway({ fetch: upstream.fetch });
     const res = await app.request(`${bridgeQuote.path}?${BRIDGE_QUERY}`, { headers: headers() });

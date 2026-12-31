@@ -199,6 +199,7 @@ const bridgeBody = (over: Record<string, unknown> = {}) => ({
   destinationNetwork: "eip155:8453",
   quoteTimestamp: 1,
   fillDeadline: 2,
+  expectedFillTimeSec: 120,
   exclusiveRelayer: TAKER,
   exclusivityParameter: 0,
   spokePool: BUY,

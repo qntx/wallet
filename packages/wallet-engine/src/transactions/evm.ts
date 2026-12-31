@@ -1376,6 +1376,13 @@ const bridgeCall = (source: QuoteSource, quote: BridgeTerms): EvmSimulationCall 
   ) {
     throw badQuote("the quoted fill deadline is out of range");
   }
+  if (
+    !Number.isInteger(quote.expectedFillTimeSec) ||
+    quote.expectedFillTimeSec <= 0 ||
+    quote.expectedFillTimeSec > 0xffffffff
+  ) {
+    throw badQuote("the quoted delivery time is out of range");
+  }
   const wrapped = ACROSS_WRAPPED_NATIVE[origin];
   const native = wrapped !== undefined && sameAddr(quote.inputToken, wrapped);
   const call = {
@@ -1669,6 +1676,8 @@ export const createEvmRoute = (): EvmRoute => {
      * a placeholder the build replaces.
      */
     readonly max?: "native" | "token";
+    /** Across bridge delivery metadata persisted on the tracked transaction at submission. */
+    readonly bridge?: TrackedTransaction["bridge"];
   };
 
   const l1Reader = (
@@ -1895,6 +1904,7 @@ export const createEvmRoute = (): EvmRoute => {
         state: "draft",
         intent,
         nonce: unsigned.nonce,
+        ...(spec.bridge === undefined ? {} : { bridge: spec.bridge }),
         submittedAt: ctx.options.now(),
         error: undefined,
       };
@@ -2459,6 +2469,16 @@ export const createEvmRoute = (): EvmRoute => {
       intent,
       nativeValue: undefined,
       ...(input.broadcast === undefined ? {} : { requested: input.broadcast }),
+      ...(input.method === "evm-bridge"
+        ? {
+            bridge: {
+              provider: "across" as const,
+              destinationNetwork: input.quote.destinationNetwork,
+              fillDeadline: input.quote.fillDeadline,
+              expectedFillTimeSec: input.quote.expectedFillTimeSec,
+            },
+          }
+        : {}),
       scanUnsupported: input.method === "evm-delegation" || input.method === "evm-batch",
     });
     if (input.method === "evm-lido") {

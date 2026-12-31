@@ -54,6 +54,7 @@ const bridgeQuote: Endpoint<z.ZodMiniObject<{
     destinationNetwork: z.ZodMiniString<string>;
     quoteTimestamp: z.ZodMiniNumber<unknown>;
     fillDeadline: z.ZodMiniNumber<unknown>;
+    expectedFillTimeSec: z.ZodMiniNumber<unknown>;
     exclusiveRelayer: z.ZodMiniString<string>;
     exclusivityParameter: z.ZodMiniNumber<unknown>;
     spokePool: z.ZodMiniString<string>;

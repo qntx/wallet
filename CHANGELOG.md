@@ -23,6 +23,9 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ### Added
 
+- `@qntx/wallet-engine` and `@qntx/gateway`: Across bridge quotes validate and expose
+  `expectedFillTimeSec` (mapped from `estimatedFillTimeSec`), persist it on submitted transactions
+  for restart-safe delay detection, and report `delayed` on pending `bridges.status` responses.
 - `@qntx/wallet-chains` and `@qntx/wallet-engine`: pinned Base Sepolia (`eip155:84532`) Across
   SpokePool and wrapped native entries, rejected mixed test/production Across bridge pairs at quote
   and prepare, and routed testnet deposit-status queries to `testnet.across.to`.

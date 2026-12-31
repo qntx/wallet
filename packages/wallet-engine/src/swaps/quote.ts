@@ -487,6 +487,13 @@ export const fetchBridgeQuote = async (
       outputAmount >= lessBps(inputAmount, maxFeeBps),
     "output amount",
   );
+  bound(
+    body.fillDeadline > body.quoteTimestamp &&
+      body.fillDeadline - body.quoteTimestamp <= 7200 &&
+      body.expectedFillTimeSec > 0 &&
+      body.expectedFillTimeSec <= 0xffffffff,
+    "delivery window",
+  );
   return {
     provider: "across",
     fees: { relay: { token: body.inputToken, amount: inputAmount - outputAmount } },
@@ -497,6 +504,7 @@ export const fetchBridgeQuote = async (
     destinationNetwork: body.destinationNetwork,
     quoteTimestamp: body.quoteTimestamp,
     fillDeadline: body.fillDeadline,
+    expectedFillTimeSec: body.expectedFillTimeSec,
     exclusiveRelayer: body.exclusiveRelayer,
     exclusivityParameter: body.exclusivityParameter,
     spokePool: body.spokePool,

@@ -207,6 +207,7 @@ export type AcrossBridgeQuote = {
     readonly destinationNetwork: string;
     readonly quoteTimestamp: number;
     readonly fillDeadline: number;
+    readonly expectedFillTimeSec: number;
     readonly exclusiveRelayer: string;
     readonly exclusivityParameter: number;
     readonly spokePool: string;
@@ -218,6 +219,7 @@ export type AcrossBridgeQuote = {
 export type AcrossBridgeStatus = {
     readonly status: "pending" | "filled" | "expired" | "refunded" | "failed" | "unknown";
     readonly fillTxHash?: string;
+    readonly delayed?: boolean;
 };
 
 // @public (undocumented)
@@ -4035,6 +4037,12 @@ export type TrackedTransaction = {
     readonly replaces?: string;
     readonly parentId?: string;
     readonly sparkDeposit?: SparkDepositTag;
+    readonly bridge?: {
+        readonly provider: "across";
+        readonly destinationNetwork: string;
+        readonly fillDeadline: number;
+        readonly expectedFillTimeSec: number;
+    };
     readonly sparkExit?: SparkExitTag;
     readonly rebroadcast?: false;
     readonly stuck?: boolean | undefined;

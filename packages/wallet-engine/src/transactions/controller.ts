@@ -242,6 +242,21 @@ const isSparkDeposit = (v: unknown): v is SparkDepositTag =>
   typeof v["groupIndex"] === "number" &&
   (v["network"] === "mainnet" || v["network"] === "regtest");
 
+type BridgeRecord = NonNullable<TrackedTransaction["bridge"]>;
+const isBridgeRecord = (v: unknown): v is BridgeRecord =>
+  isObject(v) &&
+  v["provider"] === "across" &&
+  typeof v["destinationNetwork"] === "string" &&
+  /^eip155:[0-9]+$/.test(v["destinationNetwork"]) &&
+  typeof v["fillDeadline"] === "number" &&
+  Number.isSafeInteger(v["fillDeadline"]) &&
+  v["fillDeadline"] > 0 &&
+  v["fillDeadline"] <= 0xffffffff &&
+  typeof v["expectedFillTimeSec"] === "number" &&
+  Number.isSafeInteger(v["expectedFillTimeSec"]) &&
+  v["expectedFillTimeSec"] > 0 &&
+  v["expectedFillTimeSec"] <= 0xffffffff;
+
 const isSparkExit = (v: unknown): v is SparkExitTag =>
   isObject(v) &&
   typeof v["walletId"] === "string" &&
@@ -287,6 +302,7 @@ const decode = (
     btc,
     tron,
     sparkDeposit,
+    bridge,
     sparkExit,
     private: privateRecord,
     submittedAt,
@@ -343,6 +359,14 @@ const decode = (
           return {};
         })()),
     ...(isSparkDeposit(sparkDeposit) ? { sparkDeposit } : {}),
+    ...(bridge === undefined
+      ? {}
+      : isBridgeRecord(bridge)
+        ? { bridge }
+        : (() => {
+            warn(`dropping malformed bridge record on transaction ${id}`);
+            return {};
+          })()),
     ...(isSparkExit(sparkExit) ? { sparkExit } : {}),
     ...(privateRecord === undefined
       ? {}

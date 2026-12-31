@@ -1589,7 +1589,26 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
             params,
           ),
         ),
-      status: async (params) => fetchBridgeStatus({ fetch: options.fetch }, params),
+      status: async (params) => {
+        const status = await fetchBridgeStatus({ fetch: options.fetch }, params);
+        if (status.status !== "pending") {
+          return status;
+        }
+        const needle = params.txHash.toLowerCase();
+        const tracked = Object.values(transactions.getState().txs).find(
+          (tx) =>
+            tx.network === params.network &&
+            tx.hash?.toLowerCase() === needle &&
+            tx.bridge !== undefined,
+        );
+        if (tracked?.bridge === undefined) {
+          return status;
+        }
+        return {
+          ...status,
+          delayed: options.now() - tracked.submittedAt > tracked.bridge.expectedFillTimeSec * 1000,
+        };
+      },
     },
     keys: {
       import: async (family, secret) => options.wallet.keys.import(family, secret),
