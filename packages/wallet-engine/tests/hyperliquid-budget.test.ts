@@ -15,7 +15,15 @@ const entry = script.slice(
   script.indexOf('name: "apps-polymarket"'),
 );
 const external = ["@qntx/wallet", "@qntx/wallet/chains", "@qntx/wallet/sessions"];
-const APPROVED_MARKERS = ["polymarket.com", "@qntx/fiat24", "api.fiat24"] as const;
+const APPROVED_MARKERS = [
+  "polymarket.com",
+  "@qntx/fiat24",
+  "api.fiat24",
+  "zod",
+  "valibot",
+  "valierror",
+] as const;
+const SCHEMA_MARKERS = ["zod", "valibot", "valierror"] as const;
 const FORBIDDEN_HYPERLIQUID_DEP =
   /(?:^|\/)node_modules\/(?:zod|valibot|viem|@nktkas\/hyperliquid\/(?:esm\/)?api)\//;
 
@@ -134,11 +142,15 @@ const resolveValibotEntry = (): string =>
   ).trim();
 
 it("keeps apps-hyperliquid at or below 15800 B gzipped under the unchanged 21504 B budget without zod, valibot, or viem", () => {
-  const { modules, gzip } = bundle("src/apps/hyperliquid/index.ts");
+  const { text, modules, gzip } = bundle("src/apps/hyperliquid/index.ts");
   expect(entry).toContain("budget: 21 * 1024,");
   expect(entry).toContain(
     `forbidden: [${APPROVED_MARKERS.map((marker) => `"${marker}"`).join(", ")}],`,
   );
+  const folded = text.toLowerCase();
+  for (const marker of SCHEMA_MARKERS) {
+    expect(folded).not.toContain(marker);
+  }
   expect(() => assertHyperliquidEntryDeps(modules)).not.toThrow();
   expect(gzip).toBeLessThanOrEqual(15800);
 });
@@ -149,22 +161,27 @@ it("rejects injected zod, valibot, viem, and Hyperliquid SDK request API imports
   const injected: ReadonlyArray<{
     readonly code: string;
     readonly expectedPaths: ReadonlyArray<RegExp>;
+    readonly expectSchemaMarker: boolean;
   }> = [
     {
       code: `export * from ${hlEntry};\nimport { z } from "zod";\nexport const __probe = z.string();\n`,
       expectedPaths: [/node_modules\/zod\//],
+      expectSchemaMarker: true,
     },
     {
       code: `export * from ${hlEntry};\nimport * as z from "zod/mini";\nexport const __probe = z.string();\n`,
       expectedPaths: [/node_modules\/zod\//],
+      expectSchemaMarker: true,
     },
     {
       code: `export * from ${hlEntry};\nimport * as v from ${valibotEntry};\nexport const __probe = v.string();\n`,
       expectedPaths: [/node_modules\/valibot\//],
+      expectSchemaMarker: true,
     },
     {
       code: `export * from ${hlEntry};\nimport { formatUnits } from "viem";\nexport const __probe = formatUnits(1n, 6);\n`,
       expectedPaths: [/node_modules\/viem\//],
+      expectSchemaMarker: false,
     },
     {
       code: `export * from ${hlEntry};\nimport { allMids } from "@nktkas/hyperliquid/api/info";\nexport const __probe = allMids;\n`,
@@ -172,6 +189,7 @@ it("rejects injected zod, valibot, viem, and Hyperliquid SDK request API imports
         /node_modules\/@nktkas\/hyperliquid\/esm\/api\/info\//,
         /node_modules\/valibot\//,
       ],
+      expectSchemaMarker: true,
     },
     {
       code: `export * from ${hlEntry};\nimport { l2Book } from "@nktkas/hyperliquid/api/subscription";\nexport const __probe = l2Book;\n`,
@@ -179,14 +197,17 @@ it("rejects injected zod, valibot, viem, and Hyperliquid SDK request API imports
         /node_modules\/@nktkas\/hyperliquid\/esm\/api\/subscription\//,
         /node_modules\/valibot\//,
       ],
+      expectSchemaMarker: true,
     },
     {
       code: `export * from ${hlEntry};\nimport { ApproveAgentTypes } from "@nktkas/hyperliquid/api/exchange";\nexport const __probe = ApproveAgentTypes;\n`,
       expectedPaths: [/node_modules\/@nktkas\/hyperliquid\/esm\/api\/exchange\//],
+      expectSchemaMarker: false,
     },
     {
       code: `export * from ${hlEntry};\nimport { InfoClient } from "@nktkas/hyperliquid";\nexport const __probe = InfoClient;\n`,
       expectedPaths: [/node_modules\/@nktkas\/hyperliquid\/esm\/api\//, /node_modules\/valibot\//],
+      expectSchemaMarker: true,
     },
   ];
   const controls: ReadonlyArray<{ readonly code: string }> = [
@@ -200,11 +221,14 @@ it("rejects injected zod, valibot, viem, and Hyperliquid SDK request API imports
 
   const results = bundleSources([...injected, ...controls]);
   for (const [index, spec] of injected.entries()) {
-    const message = captureDepError(at(results, index).modules);
+    const result = at(results, index);
+    const message = captureDepError(result.modules);
     expect(message).not.toBe("");
     for (const pattern of spec.expectedPaths) {
       expect(message).toMatch(pattern);
     }
+    const folded = result.text.toLowerCase();
+    expect(SCHEMA_MARKERS.some((marker) => folded.includes(marker))).toBe(spec.expectSchemaMarker);
   }
   for (const result of results.slice(injected.length)) {
     expect(() => assertHyperliquidEntryDeps(result.modules)).not.toThrow();

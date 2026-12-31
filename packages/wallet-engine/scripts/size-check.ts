@@ -147,7 +147,7 @@ const ENTRIES: ReadonlyArray<Entry> = [
        recovery). */
     budget: 21 * 1024,
     external: ["@qntx/wallet", "@qntx/wallet/chains", "@qntx/wallet/sessions"],
-    forbidden: ["polymarket.com", "@qntx/fiat24", "api.fiat24"],
+    forbidden: ["polymarket.com", "@qntx/fiat24", "api.fiat24", "zod", "valibot", "valierror"],
   },
   {
     name: "apps-polymarket",
