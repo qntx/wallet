@@ -85,7 +85,7 @@ export type HyperliquidTrade = {
   /** Market-close the whole position of `coin` — reduce-only IOC at the slippage cap. */
   readonly close: (
     group: HyperliquidGroup,
-    params: { readonly coin: string; readonly slippageBps: number },
+    params: { readonly coin: string; readonly slippageBps: number; readonly price?: string },
   ) => Promise<HyperliquidPlaceResult>;
   /**
    * Corrections for orders whose outcome was `unknown`: the exchange re-asks them by cloid for ten
@@ -120,6 +120,10 @@ export function createHyperliquidTrade(options: {
   ): Promise<HyperliquidPlaceResult> => {
     const built = await actions.place(params);
     const builder = options.builderFor?.(scope.group);
+    if (builder !== undefined) {
+      const { assertBuilderFee } = await import("./limits.ts");
+      assertBuilderFee(builder);
+    }
     const action =
       builder === undefined
         ? built.action
@@ -199,7 +203,11 @@ export function createHyperliquidTrade(options: {
         side: szi.startsWith("-") ? "buy" : "sell",
         size: szi.replace(/^-/, ""),
         reduceOnly: true,
-        order: { kind: "market", slippageBps: params.slippageBps },
+        order: {
+          kind: "market",
+          slippageBps: params.slippageBps,
+          ...(params.price === undefined ? {} : { price: params.price }),
+        },
       });
     },
     corrections: exchange.corrections,

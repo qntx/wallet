@@ -145,11 +145,12 @@ const ENTRIES: ReadonlyArray<Entry> = [
   {
     name: "apps-hyperliquid",
     source: "src/apps/hyperliquid/index.ts",
-    /* Measured 22035 B flat (15792 baseline + 1113 WE-HL-DOMAINS + 881 WE-HL-AGENT-180D +
-       4249 WE-HL-ORDER-RECOVERY) and 9830 B split entry (budget 15800 B): zero-schema provider
-       with local wire validation, lazy EIP-712 domain checks, 180-day agent binding, encrypted
-       order/modify/cancel recovery ledger, SDK transport error and CCTP deposit reads. 22 KiB
-       flat ceiling by owner decision of 2026-12-31. */
+    /* Measured 22230 B flat (15792 baseline + 1113 WE-HL-DOMAINS + 881 WE-HL-AGENT-180D +
+       4249 WE-HL-ORDER-RECOVERY + 195 WE-HL-ORDER-LIMITS) and 9930 B split entry (budget
+       15800 B): zero-schema provider with local wire validation, lazy EIP-712 domain checks,
+       180-day agent binding, encrypted order/modify/cancel recovery ledger, reviewed price and
+       builder-fee checks, SDK transport error and CCTP deposit reads. 22 KiB flat ceiling by
+       owner decision of 2026-12-31. */
     budget: 22 * 1024,
     entryBudget: 15_800,
     external: ["@qntx/wallet", "@qntx/wallet/chains", "@qntx/wallet/sessions"],

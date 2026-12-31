@@ -195,6 +195,10 @@ const rig = async (
   posted: Posted[],
   timers: ReturnType<typeof manualTimer>,
   answers: FetchAnswers = {},
+  builderFor?: (group: {
+    walletId: string;
+    groupIndex: number;
+  }) => { readonly address: string; readonly feeRateTenthsBps: number } | undefined,
 ): Promise<{
   provider: Omit<HyperliquidProvider, "approveBuilder"> & HyperliquidProviderInternals;
   signCalls: () => number;
@@ -221,6 +225,7 @@ const rig = async (
     account: async (params: Parameters<ChainsApi["account"]>[0]) => chains(wallet).account(params),
     random: (length) => new Uint8Array(length).fill(seed++),
     logger: LOGGER,
+    ...(builderFor === undefined ? {} : { builderFor }),
   });
   return { provider, signCalls: () => signCalls, wallet, walletId };
 };
@@ -779,5 +784,252 @@ it("binds_agent_approval_to_180_days", async () => {
     expect(afterList).toHaveLength(beforeList.length);
   } finally {
     await w2.destroy();
+  }
+});
+
+// @spec WE-HL-ORDER-LIMITS
+it("binds_orders_to_reviewed_limits_and_economics", async () => {
+  const BUILDER = "0x1111111111111111111111111111111111111111";
+  const okExchange = () => ({
+    status: "ok",
+    response: { type: "order", data: { statuses: [{ resting: { oid: 1 } }] } },
+  });
+
+  // 1. Market & close reviewed price cap: adverse move aborts before signing, favorable succeeds.
+  let posted: Posted[] = [];
+  let timers = manualTimer();
+  let r = await rig(posted, timers, { exchange: okExchange });
+  await createEnabledAgent(r.provider, r.wallet, r.walletId);
+  const g = GROUP(r.walletId);
+  // Buy mid 57957.5 * 1.01 = 58537.075 -> 58537 > reviewed 58500
+  await expect(
+    category(
+      r.provider.trade.place(g, {
+        coin: "BTC",
+        side: "buy",
+        size: "0.05",
+        order: { kind: "market", slippageBps: 100, price: "58500" },
+      }),
+    ),
+  ).resolves.toBe("invalid-input");
+  // Sell mid 57957.5 * 0.99 = 57377.925 -> 57378 < reviewed 57400
+  await expect(
+    category(
+      r.provider.trade.place(g, {
+        coin: "BTC",
+        side: "sell",
+        size: "0.05",
+        order: { kind: "market", slippageBps: 100, price: "57400" },
+      }),
+    ),
+  ).resolves.toBe("invalid-input");
+  // Close short BTC (-0.5) buys at 58537 > reviewed 58500
+  await expect(
+    category(r.provider.trade.close(g, { coin: "BTC", slippageBps: 100, price: "58500" })),
+  ).resolves.toBe("invalid-input");
+  // Malformed reviewed price rejects before signing.
+  await expect(
+    category(
+      r.provider.trade.place(g, {
+        coin: "BTC",
+        side: "buy",
+        size: "0.05",
+        order: { kind: "market", slippageBps: 100, price: "0" },
+      }),
+    ),
+  ).resolves.toBe("invalid-input");
+  expect(r.signCalls()).toBe(0);
+  expect(exchangePost(posted)).toBeUndefined();
+
+  // Favorable reviewed price passes and posts the rounded slippage cap.
+  const okMkt = await r.provider.trade.place(g, {
+    coin: "BTC",
+    side: "buy",
+    size: "0.05",
+    order: { kind: "market", slippageBps: 100, price: "58600" },
+  });
+  expect(okMkt.price).toBe("58537");
+  expect(r.signCalls()).toBe(1);
+
+  // 2. Limit rounding is never worse than user price (buy down, sell up).
+  expect(
+    r.provider.quote.limit({
+      price: "58123.4",
+      size: "0.05",
+      side: "buy",
+      szDecimals: 5,
+      market: "perp",
+    }).price,
+  ).toBe("58123");
+  expect(
+    r.provider.quote.limit({
+      price: "58123.4",
+      size: "0.05",
+      side: "sell",
+      szDecimals: 5,
+      market: "perp",
+    }).price,
+  ).toBe("58124");
+
+  // 3. Min notional (< 10) and leverage bounds before signing.
+  const beforeBounds = r.signCalls();
+  await expect(
+    category(
+      r.provider.trade.place(g, {
+        coin: "BTC",
+        side: "buy",
+        size: "0.0001",
+        order: { kind: "limit", price: "58000" },
+      }),
+    ),
+  ).resolves.toBe("invalid-input");
+  await expect(
+    category(r.provider.trade.setLeverage(g, { coin: "BTC", leverage: 0, marginMode: "cross" })),
+  ).resolves.toBe("invalid-input");
+  await expect(
+    category(r.provider.trade.setLeverage(g, { coin: "BTC", leverage: 500, marginMode: "cross" })),
+  ).resolves.toBe("invalid-input");
+  expect(r.signCalls()).toBe(beforeBounds);
+
+  // 4. Agent notional, asset size and leverage caps reject with limit-exceeded (0 POSTs).
+  posted = [];
+  timers = manualTimer();
+  const capped = await rig(posted, timers, { exchange: okExchange });
+  const cappedAddr = await sessions(capped.wallet).create({
+    scheme: "hyperliquid-l1-agent",
+    limits: { notional: "100", maxLeverage: 2, assets: [{ asset: 3, size: "0.01" }] },
+    verify: VERIFY,
+    owner: GROUP(capped.walletId, 2),
+    scope: "Testnet",
+    name: "hl-cap",
+    validUntil: Date.now() + 7 * DAY,
+  });
+  await sessions(capped.wallet).open(cappedAddr, VERIFY);
+  await capped.provider.agents.refresh();
+  capped.provider.agents.markEnabled(cappedAddr);
+  const gCap = GROUP(capped.walletId, 2);
+  await expect(
+    category(
+      capped.provider.trade.place(gCap, {
+        coin: "BTC",
+        side: "buy",
+        size: "0.005",
+        order: { kind: "limit", price: "58000" },
+      }),
+    ),
+  ).resolves.toBe("limit-exceeded");
+  await expect(
+    category(
+      capped.provider.trade.place(gCap, {
+        coin: "BTC",
+        side: "sell",
+        size: "0.02",
+        order: { kind: "limit", price: "58000" },
+      }),
+    ),
+  ).resolves.toBe("limit-exceeded");
+  await expect(
+    category(
+      capped.provider.trade.setLeverage(gCap, { coin: "BTC", leverage: 5, marginMode: "cross" }),
+    ),
+  ).resolves.toBe("limit-exceeded");
+  expect(exchangePost(posted)).toBeUndefined();
+
+  // 5. Builder fee: approved attaches {b, f}; unapproved omits; invalid rate/address aborts before sign.
+  let activeBuilder: { address: string; feeRateTenthsBps: number } | undefined = {
+    address: BUILDER,
+    feeRateTenthsBps: 10,
+  };
+  posted = [];
+  timers = manualTimer();
+  r = await rig(posted, timers, { exchange: okExchange }, () => activeBuilder);
+  await createEnabledAgent(r.provider, r.wallet, r.walletId);
+  const gBuilder = GROUP(r.walletId);
+  await r.provider.trade.place(gBuilder, {
+    coin: "BTC",
+    side: "buy",
+    size: "0.05",
+    order: { kind: "limit", price: "58000" },
+  });
+  expect(
+    (mustPost(exchangePost(posted)).body["action"] as { builder?: unknown }).builder,
+  ).toStrictEqual({
+    b: BUILDER,
+    f: 10,
+  });
+  posted.length = 0;
+  activeBuilder = undefined;
+  await r.provider.trade.place(gBuilder, {
+    coin: "BTC",
+    side: "buy",
+    size: "0.05",
+    order: { kind: "limit", price: "58000" },
+  });
+  expect(
+    (mustPost(exchangePost(posted)).body["action"] as { builder?: unknown }).builder,
+  ).toBeUndefined();
+
+  const signsBeforeBadBuilder = r.signCalls();
+  for (const bad of [
+    { address: BUILDER, feeRateTenthsBps: 0 },
+    { address: BUILDER, feeRateTenthsBps: 101 },
+    { address: BUILDER, feeRateTenthsBps: 1.5 },
+    { address: "0xbad", feeRateTenthsBps: 10 },
+  ]) {
+    activeBuilder = bad;
+    posted.length = 0;
+    // oxlint-disable-next-line eslint/no-await-in-loop -- mutate builder per case.
+    await expect(
+      category(
+        r.provider.trade.place(gBuilder, {
+          coin: "BTC",
+          side: "buy",
+          size: "0.05",
+          order: { kind: "limit", price: "58000" },
+        }),
+      ),
+    ).resolves.toBe("invalid-input");
+    expect(exchangePost(posted)).toBeUndefined();
+  }
+  expect(r.signCalls()).toBe(signsBeforeBadBuilder);
+
+  // 6. Clock drift ±6 s rejects before signing; ±4 s succeeds.
+  for (const offset of [6000, -6000]) {
+    posted = [];
+    timers = manualTimer();
+    // oxlint-disable-next-line eslint/no-await-in-loop -- independent skew rigs.
+    const skewed = await rig(posted, timers, { serverOffset: offset, exchange: okExchange });
+    // oxlint-disable-next-line eslint/no-await-in-loop -- independent skew rigs.
+    await createEnabledAgent(skewed.provider, skewed.wallet, skewed.walletId);
+    // oxlint-disable-next-line eslint/no-await-in-loop -- independent skew rigs.
+    await expect(
+      category(
+        skewed.provider.trade.place(GROUP(skewed.walletId), {
+          coin: "BTC",
+          side: "buy",
+          size: "0.05",
+          order: { kind: "limit", price: "58000" },
+        }),
+      ),
+    ).resolves.toBe("clock-skew");
+    expect(skewed.signCalls()).toBe(0);
+    expect(exchangePost(posted)).toBeUndefined();
+  }
+  for (const offset of [4000, -4000]) {
+    posted = [];
+    timers = manualTimer();
+    // oxlint-disable-next-line eslint/no-await-in-loop -- independent skew rigs.
+    const ok = await rig(posted, timers, { serverOffset: offset, exchange: okExchange });
+    // oxlint-disable-next-line eslint/no-await-in-loop -- independent skew rigs.
+    await createEnabledAgent(ok.provider, ok.wallet, ok.walletId);
+    // oxlint-disable-next-line eslint/no-await-in-loop -- independent skew rigs.
+    const res = await ok.provider.trade.place(GROUP(ok.walletId), {
+      coin: "BTC",
+      side: "buy",
+      size: "0.05",
+      order: { kind: "limit", price: "58000" },
+    });
+    expect(res.outcomes[0]?.kind).toBe("resting");
+    expect(ok.signCalls()).toBe(1);
   }
 });

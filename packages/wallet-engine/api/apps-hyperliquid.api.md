@@ -1040,6 +1040,7 @@ export type HyperliquidOrderKind = {
 } | {
     readonly kind: "market";
     readonly slippageBps: number;
+    readonly price?: string;
 } | ({
     readonly kind: "trigger";
     readonly tpsl: "tp" | "sl";
@@ -1237,6 +1238,7 @@ export type HyperliquidTrade = {
     readonly close: (group: HyperliquidGroup, params: {
         readonly coin: string;
         readonly slippageBps: number;
+        readonly price?: string;
     }) => Promise<HyperliquidPlaceResult>;
     readonly corrections: {
         readonly subscribe: (listener: (correction: HyperliquidOutcomeCorrection) => void) => () => void;

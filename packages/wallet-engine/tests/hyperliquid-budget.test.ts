@@ -41,6 +41,7 @@ const LAZY_SUBMODULES: ReadonlyArray<string> = [
   "src/apps/hyperliquid/domain.ts",
   "src/apps/hyperliquid/agent-180d.ts",
   "src/apps/hyperliquid/recovery.ts",
+  "src/apps/hyperliquid/limits.ts",
 ];
 
 /**

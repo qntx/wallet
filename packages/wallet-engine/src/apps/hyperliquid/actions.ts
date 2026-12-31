@@ -32,7 +32,7 @@ export type HyperliquidTriggerParams = {
 /** What kind of order `place` builds. `market` is an IOC limit at a slippage cap. */
 export type HyperliquidOrderKind =
   | { readonly kind: "limit"; readonly price: string; readonly tif?: "Gtc" | "Ioc" | "Alo" }
-  | { readonly kind: "market"; readonly slippageBps: number }
+  | { readonly kind: "market"; readonly slippageBps: number; readonly price?: string }
   | ({ readonly kind: "trigger"; readonly tpsl: "tp" | "sl" } & HyperliquidTriggerParams);
 
 /** One order to place — the entry; `takeProfit`/`stopLoss` attach reduce-only children. */
@@ -167,6 +167,10 @@ export function createHyperliquidActions(options: {
       const mids = await options.markets.mids();
       const mid = mids[coin] ?? unavailable(`no mid for ${coin}`);
       p = cap(mid, spec.slippageBps);
+      if (spec.price !== undefined) {
+        const { assertReviewedMarketPrice } = await import("./limits.ts");
+        assertReviewedMarketPrice(p, spec.price, side);
+      }
       t = { limit: { tif: "Ioc" } };
     } else if (spec.kind === "trigger") {
       const triggerPx = limit(spec.triggerPx);

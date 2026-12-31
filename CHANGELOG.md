@@ -11,6 +11,9 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ### Added
 
+- `@qntx/wallet-engine/apps/hyperliquid`: market and close orders accept an optional reviewed
+  `price` cap enforced with exact decimal math, and attached builder fees are validated before
+  signing.
 - `@qntx/wallet-engine/apps/hyperliquid`: interrupted orders, modifications and numeric cancels
   now persist minimal encrypted recovery records via atomic `compareExchange` before dispatch,
   reconcile once through `trade.recover(group)` without replay, and verify replacement oids and
