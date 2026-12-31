@@ -1164,11 +1164,11 @@ export class TransactionController extends Controller<TransactionControllerState
     this.quoteGeneration += 1;
   }
 
-  private quoteGuard(): (network: string, quote: EvmQuoteTerms) => void {
+  private quoteGuard(): (network: string, destinationNetwork?: string) => void {
     const { quoteGeneration, generation } = this;
     const { networks } = this.options;
     const state = networks.getState();
-    return (network, quote) => {
+    return (network, destinationNetwork) => {
       if (
         this.locked ||
         generation !== this.generation ||
@@ -1179,7 +1179,7 @@ export class TransactionController extends Controller<TransactionControllerState
       if (
         state !== networks.getState() ||
         state.disabled.includes(network) ||
-        (quote.provider === "across" && state.disabled.includes(quote.destinationNetwork))
+        (destinationNetwork !== undefined && state.disabled.includes(destinationNetwork))
       ) {
         throw new ChainError("unsupported", "the quote route is disabled or changed");
       }
@@ -1188,8 +1188,16 @@ export class TransactionController extends Controller<TransactionControllerState
 
   /** Attach a read-only plan only if the gateway reply and chain reads belong to this session. */
   async quoteEvm<T extends EvmQuoteTerms>(
-    { network, account }: { readonly network: string; readonly account: AccountRef },
-    terms: Promise<T | undefined>,
+    {
+      network,
+      account,
+      destinationNetwork,
+    }: {
+      readonly network: string;
+      readonly account: AccountRef;
+      readonly destinationNetwork?: string;
+    },
+    fetchTerms: () => Promise<T | undefined>,
   ): Promise<
     | (T & {
         readonly approval: EvmApproval;
@@ -1198,17 +1206,20 @@ export class TransactionController extends Controller<TransactionControllerState
     | undefined
   > {
     const guard = this.quoteGuard();
-    const quote = await terms;
+    guard(network, destinationNetwork);
+    const quote = await fetchTerms();
+    guard(network, destinationNetwork);
     if (quote === undefined) {
       return undefined;
     }
-    guard(network, quote);
+    const dest = quote.provider === "across" ? quote.destinationNetwork : destinationNetwork;
+    guard(network, dest);
     const { approval, networkFees } = await this.evmRoute.quoteEvm(
       this.routeCtx(),
       { network, account, guard },
       quote,
     );
-    guard(network, quote);
+    guard(network, dest);
     return { ...quote, approval, networkFees };
   }
 
@@ -1265,9 +1276,11 @@ export class TransactionController extends Controller<TransactionControllerState
               account,
               quote: { ...input.quote, ...commonQuote },
             };
-      guard(snapshot.network, snapshot.quote);
+      const dest =
+        snapshot.quote.provider === "across" ? snapshot.quote.destinationNetwork : undefined;
+      guard(snapshot.network, dest);
       const prepared = await this.evmRoute.prepareEvmInternal(ctx, { ...snapshot, guard });
-      guard(snapshot.network, snapshot.quote);
+      guard(snapshot.network, dest);
       return prepared;
     }
     if (input.method === "evm-nft-send") {

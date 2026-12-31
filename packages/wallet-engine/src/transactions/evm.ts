@@ -236,7 +236,7 @@ type QuotePlan = { readonly approval: EvmApproval; readonly call: EvmSimulationC
 type QuoteSource = {
   readonly account: AccountRef;
   readonly network: string;
-  readonly guard: (network: string, quote: EvmQuoteTerms) => void;
+  readonly guard: (network: string, destinationNetwork?: string) => void;
 };
 
 export type EvmRoute = {
@@ -1516,7 +1516,7 @@ const simulateLegGases = async (
           {
             calls: legs.map(({ to, value, data }) => ({
               from,
-              to,
+              to: checksumEvmAddress(to),
               value: `0x${value.toString(16)}`,
               data,
             })),
@@ -2233,7 +2233,7 @@ export const createEvmRoute = (): EvmRoute => {
         },
       };
     });
-    source.guard(network, quote);
+    source.guard(network, quote.provider === "across" ? quote.destinationNetwork : undefined);
     const from = await resolveFrom(ctx, account, network);
     if (quote.taker.toLowerCase() !== from.toLowerCase()) {
       throw new SwapError("invalid-request", "invalid-quote", "the quote is not for this account");
@@ -2254,7 +2254,7 @@ export const createEvmRoute = (): EvmRoute => {
   const quoteEvm: EvmRoute["quoteEvm"] = async (ctx, source, quote) => {
     const { plan, reads } = await planQuoteWithReads(ctx, source, quote);
     const { network } = source;
-    const from = quote.taker;
+    const from = checksumEvmAddress(quote.taker);
     const info = ctx.options.networks.info(network);
     const pricing = info.feeModel?.pricing ?? "eip1559";
     const legs = quoteLegs(plan, from);
@@ -2300,7 +2300,7 @@ export const createEvmRoute = (): EvmRoute => {
             family: "evm",
             network,
             from,
-            to: l.to,
+            to: checksumEvmAddress(l.to),
             value: l.value,
             data: l.data,
             nonce: 0,
@@ -2330,7 +2330,7 @@ export const createEvmRoute = (): EvmRoute => {
     } catch {
       throw new SwapError("unsupported", "price-unavailable", "price unavailable");
     }
-    source.guard(network, quote);
+    source.guard(network, quote.provider === "across" ? quote.destinationNetwork : undefined);
     assertQuoteFresh(ctx, quote);
     return { approval: plan.approval, networkFees };
   };
@@ -2574,7 +2574,7 @@ export const createEvmRoute = (): EvmRoute => {
         throw new ChainError("invalid-request", "the quote is not for this account or method");
       }
       const plan = await planQuote(ctx, input, quote);
-      input.guard(network, quote);
+      input.guard(network, quote.provider === "across" ? quote.destinationNetwork : undefined);
       intent = quoteIntent(plan, quote, from);
     } else if (input.method === "evm-nft-send") {
       const { intent: nftIntent, risk } = await prepareNftSend(ctx, input, from, flags);

@@ -1560,9 +1560,11 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
     delegation: async (account: AccountRef, network: string) =>
       transactions.delegationState(account, network),
     bridges: {
-      quote: async (params) =>
-        transactions.quoteEvm(
-          params,
+      quote: async (params) => {
+        if (destroyed) {
+          throw new ChainError("invalid-request", "account changed — re-quote");
+        }
+        return transactions.quoteEvm(params, async () =>
           fetchBridgeQuote(
             {
               fetch: options.fetch,
@@ -1572,7 +1574,8 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
             },
             params,
           ),
-        ),
+        );
+      },
       status: async (params) => fetchBridgeStatus({ fetch: options.fetch }, params),
     },
     keys: {
@@ -1582,22 +1585,26 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
       export: async (keyId, verify) => options.wallet.keys.export(keyId, verify),
     },
     swaps: {
-      quote: async (params) =>
-        params.network.startsWith("solana:")
-          ? jupiterQuote(params)
-          : transactions.quoteEvm(
-              params,
-              fetchSwapQuote(
-                {
-                  fetch: options.fetch,
-                  gateway: evmQuoteGateway(params.network),
-                  address: evmAddressOf,
-                  now: options.now,
-                  zeroxFee,
-                },
-                params,
-              ),
-            ),
+      quote: async (params) => {
+        if (params.network.startsWith("solana:")) {
+          return jupiterQuote(params);
+        }
+        if (destroyed) {
+          throw new ChainError("invalid-request", "account changed — re-quote");
+        }
+        return transactions.quoteEvm(params, async () =>
+          fetchSwapQuote(
+            {
+              fetch: options.fetch,
+              gateway: evmQuoteGateway(params.network),
+              address: evmAddressOf,
+              now: options.now,
+              zeroxFee,
+            },
+            params,
+          ),
+        );
+      },
     },
     staking: {
       positions: async (account, network) =>

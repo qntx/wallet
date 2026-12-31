@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 
 import * as fc from "fast-check";
 import { decodeFunctionData, erc20Abi, getAddress, isHex } from "viem";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { Wallet } from "@qntx/wallet";
 import type { SignRequest } from "@qntx/wallet-chains";
@@ -18,6 +18,7 @@ import {
 } from "@qntx/wallet-chains/evm";
 import type { chains } from "@qntx/wallet/chains";
 
+import { EvmChainAdapter, l1FeeBound } from "../src/chains/evm.ts";
 import {
   ApprovalExecution,
   EvmApprovalKind,
@@ -227,6 +228,7 @@ type RpcOptions = {
   sim?: unknown;
   net?: string;
   chainIdHex?: string;
+  l1Fee?: bigint;
   zeroxFee?: { readonly bps: number; readonly recipient: string };
 };
 function rpcWorld(options: RpcOptions) {
@@ -293,6 +295,13 @@ function rpcWorld(options: RpcOptions) {
           ? (options.independentSettler ?? options.settler)
           : options.settler;
         return reply(addr(settler ?? SETTLER));
+      }
+      if (
+        options.l1Fee !== undefined &&
+        call?.to?.toLowerCase() === "0x420000000000000000000000000000000000000f" &&
+        selector === "0x49948e0e"
+      ) {
+        return reply(word(options.l1Fee));
       }
       if (selector === "0xe2603dc2") {
         if (options.prevFail === true) {
@@ -594,8 +603,23 @@ const BRIDGE_BODY = {
   limits: { minDeposit: "1", maxDeposit: "500" },
 };
 
-const publicWorld = async (hosts = [HOST]) => {
-  const state: RpcOptions & { now: number; swap: unknown; bridge: unknown; status: string } = {
+const publicWorld = async (
+  hosts = [HOST],
+  extra?: {
+    net?: string;
+    chainIdHex?: string;
+    l1Fee?: bigint;
+    openStore?: () => Promise<ReturnType<typeof createMemoryEngineStore>>;
+  },
+) => {
+  const gatewayCalls: string[] = [];
+  const state: RpcOptions & {
+    now: number;
+    swap: unknown;
+    bridge: unknown;
+    status: string;
+    onGateway?: (path: string) => Promise<void>;
+  } = {
     allowance: 0n,
     address: ADDR,
     now: 0,
@@ -603,14 +627,23 @@ const publicWorld = async (hosts = [HOST]) => {
     swap: SWAP_BODY,
     bridge: BRIDGE_BODY,
     sim: simResult({ ...quote(), sellAmount: 123n }),
+    ...(extra?.net === undefined ? {} : { net: extra.net }),
+    ...(extra?.chainIdHex === undefined ? {} : { chainIdHex: extra.chainIdHex }),
+    ...(extra?.l1Fee === undefined ? {} : { l1Fee: extra.l1Fee }),
   };
   const w = rpcWorld(state);
   const listeners = new Set<() => void>();
-  const lock = () => {
-    state.status = "locked";
+  const setStatus = (status: string) => {
+    state.status = status;
     for (const notify of listeners) {
       notify();
     }
+  };
+  const lock = () => {
+    setStatus("locked");
+  };
+  const unlock = () => {
+    setStatus("unlocked");
   };
   const wallet = {
     getSnapshot: () => ({
@@ -630,9 +663,13 @@ const publicWorld = async (hosts = [HOST]) => {
     fetch: async (input, init) => {
       const url = new URL(typeof input === "string" || input instanceof URL ? input : input.url);
       if (url.pathname === "/v1/quotes/swap") {
+        gatewayCalls.push(url.pathname);
+        await state.onGateway?.(url.pathname);
         return Response.json(state.swap);
       }
       if (url.pathname === "/v1/quotes/bridge") {
+        gatewayCalls.push(url.pathname);
+        await state.onGateway?.(url.pathname);
         return Response.json(state.bridge);
       }
       return w.fetchImpl(input, init);
@@ -643,9 +680,9 @@ const publicWorld = async (hosts = [HOST]) => {
     setTimer: () => () => undefined,
     showCallsStatus: () => undefined,
     publicStore: createMemoryPublicStore(),
-    openStore: async () => Promise.resolve(createMemoryEngineStore()),
+    openStore: extra?.openStore ?? (async () => Promise.resolve(createMemoryEngineStore())),
     gateway: { url: GW },
-    rpc: { [N1]: hosts },
+    rpc: { [w.net]: hosts },
   });
   await new Promise<void>((resolve, reject) => {
     const off = engine.status.subscribe(({ status }) => {
@@ -664,7 +701,7 @@ const publicWorld = async (hosts = [HOST]) => {
     engine.accounts.select(ACCOUNT.walletId, 1);
     engine.accounts.select(ACCOUNT.walletId, 0);
   };
-  return { engine, state, calls: w.calls, lock, switchAccount };
+  return { engine, state, calls: w.calls, gatewayCalls, lock, unlock, switchAccount };
 };
 
 type Quote = AcrossBridgeQuote | ZeroExSwapQuote;
@@ -1336,6 +1373,216 @@ describe("read-only EVM quotes", () => {
       expect(w.engine.requests.getState().requests).toStrictEqual({});
       expect(w.engine.transactions.getState().txs).toStrictEqual({});
     } finally {
+      await w.engine.destroy();
+    }
+  });
+
+  const waitForStatus = async (
+    engine: WalletEngine,
+    target: "stopped" | "starting" | "started",
+  ): Promise<void> =>
+    new Promise<void>((resolve) => {
+      if (engine.status.getState().status === target) {
+        resolve();
+        return;
+      }
+      const off = engine.status.subscribe(({ status }) => {
+        if (status === target) {
+          off();
+          resolve();
+        }
+      });
+    });
+
+  const makeGatedStore = () => {
+    let gate: Promise<void> | undefined;
+    let release: () => void = () => undefined;
+    return {
+      hold: () => {
+        gate = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      },
+      release: () => {
+        release();
+        gate = undefined;
+      },
+      open: async () => {
+        await gate;
+        return createMemoryEngineStore();
+      },
+    };
+  };
+
+  it("refuses EVM quotes before contacting gateway when disabled, starting, locked or destroyed", async () => {
+    const gated = makeGatedStore();
+    const w = await publicWorld([HOST], { openStore: gated.open });
+    try {
+      w.state.swap = { liquidity: false };
+      w.state.bridge = { liquidity: false };
+
+      await w.engine.networks.setEnabled(N1, false);
+      w.calls.length = 0;
+      w.gatewayCalls.length = 0;
+      await expect(w.engine.swaps.quote(SWAP)).rejects.toMatchObject({ code: "unsupported" });
+      await expect(w.engine.bridges.quote(BRIDGE)).rejects.toMatchObject({ code: "unsupported" });
+      expect(w.gatewayCalls).toStrictEqual([]);
+      expect(w.calls).toStrictEqual([]);
+
+      await w.engine.networks.setEnabled(N1, true);
+      await w.engine.networks.setEnabled(BASE, false);
+      w.calls.length = 0;
+      w.gatewayCalls.length = 0;
+      await expect(w.engine.bridges.quote(BRIDGE)).rejects.toMatchObject({ code: "unsupported" });
+      expect(w.gatewayCalls).toStrictEqual([]);
+      expect(w.calls).toStrictEqual([]);
+
+      // Lock until stopped, then re-unlock while openStore is pending so status is "starting"
+      await w.engine.networks.setEnabled(BASE, true);
+      w.lock();
+      await waitForStatus(w.engine, "stopped");
+      w.calls.length = 0;
+      w.gatewayCalls.length = 0;
+      await expect(w.engine.swaps.quote(SWAP)).rejects.toMatchObject(invalid);
+      await expect(w.engine.bridges.quote(BRIDGE)).rejects.toMatchObject(invalid);
+      expect(w.gatewayCalls).toStrictEqual([]);
+      expect(w.calls).toStrictEqual([]);
+
+      gated.hold();
+      w.unlock();
+      await waitForStatus(w.engine, "starting");
+      w.calls.length = 0;
+      w.gatewayCalls.length = 0;
+      await expect(w.engine.swaps.quote(SWAP)).rejects.toMatchObject(invalid);
+      await expect(w.engine.bridges.quote(BRIDGE)).rejects.toMatchObject(invalid);
+      expect(w.gatewayCalls).toStrictEqual([]);
+      expect(w.calls).toStrictEqual([]);
+      gated.release();
+      await waitForStatus(w.engine, "started");
+
+      // Destroyed engine while wallet stays unlocked
+      await w.engine.destroy();
+      w.calls.length = 0;
+      w.gatewayCalls.length = 0;
+      await expect(w.engine.swaps.quote(SWAP)).rejects.toMatchObject(invalid);
+      await expect(w.engine.bridges.quote(BRIDGE)).rejects.toMatchObject(invalid);
+      expect(w.gatewayCalls).toStrictEqual([]);
+      expect(w.calls).toStrictEqual([]);
+    } finally {
+      await w.engine.destroy();
+    }
+  });
+
+  it("fences no-liquidity EVM quote replies against switch, lock, disable and destroy", async () => {
+    const cases: ReadonlyArray<{
+      readonly quote: (engine: WalletEngine) => Promise<unknown>;
+      readonly run: (w: Awaited<ReturnType<typeof publicWorld>>) => Promise<void> | void;
+      readonly code: string;
+    }> = [
+      {
+        quote: async (e) => e.swaps.quote(SWAP),
+        run: (w) => w.switchAccount(),
+        code: "invalid-request",
+      },
+      {
+        quote: async (e) => e.swaps.quote(SWAP),
+        run: (w) => w.lock(),
+        code: "invalid-request",
+      },
+      {
+        quote: async (e) => e.swaps.quote(SWAP),
+        run: async (w) => w.engine.networks.setEnabled(N1, false),
+        code: "unsupported",
+      },
+      {
+        quote: async (e) => e.swaps.quote(SWAP),
+        run: async (w) => w.engine.destroy(),
+        code: "invalid-request",
+      },
+      {
+        quote: async (e) => e.bridges.quote(BRIDGE),
+        run: async (w) => w.engine.networks.setEnabled(BASE, false),
+        code: "unsupported",
+      },
+      {
+        quote: async (e) => e.bridges.quote(BRIDGE),
+        run: (w) => w.switchAccount(),
+        code: "invalid-request",
+      },
+    ];
+    await Promise.all(
+      cases.map(async (tc) => {
+        const w = await publicWorld();
+        try {
+          w.state.swap = { liquidity: false };
+          w.state.bridge = { liquidity: false };
+          let release!: () => void;
+          let entered!: () => void;
+          const started = new Promise<void>((resolve) => {
+            entered = resolve;
+          });
+          w.state.onGateway = async () => {
+            entered();
+            await new Promise<void>((resolve) => {
+              release = resolve;
+            });
+          };
+          const pending = tc.quote(w.engine);
+          await started;
+          await tc.run(w);
+          release();
+          await expect(pending).rejects.toMatchObject({ code: tc.code });
+        } finally {
+          await w.engine.destroy();
+        }
+      }),
+    );
+  });
+
+  it("prices OP-Stack L2 quotes with mixed-case addresses through simulateLegGases", async () => {
+    const mixedUsdc = "0xa0B86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
+    const basePool = ACROSS_SPOKEPOOLS[8453]!;
+    const l1Fee = 1000n;
+    const delegatorSpy = vi
+      .spyOn(EvmChainAdapter.prototype, "delegatorVerified")
+      .mockResolvedValue(true);
+    const w = await publicWorld([HOST], {
+      net: BASE,
+      chainIdHex: "0x2105",
+      l1Fee,
+    });
+    try {
+      w.state.address = ADDR.toLowerCase();
+      w.state.allowance = 0n;
+      w.state.bridge = {
+        ...BRIDGE_BODY,
+        inputToken: mixedUsdc,
+        destinationNetwork: N1,
+        spokePool: basePool,
+      };
+      w.state.estimateGas = gasSequence(["0x5208", "revert"]);
+      w.state.sim = [
+        {
+          calls: [
+            { status: "0x1", gasUsed: "0x5208" },
+            { status: "0x1", gasUsed: "0x7530" },
+          ],
+        },
+      ];
+      const leg0Fee = 25200n * 202n + l1FeeBound(l1Fee, 3);
+      const leg1Fee = 36000n * 202n + l1FeeBound(l1Fee, 3);
+      const bridgeRes = await w.engine.bridges.quote({
+        ...BRIDGE,
+        network: BASE,
+        destinationNetwork: N1,
+        inputToken: mixedUsdc,
+      });
+      expect(bridgeRes?.networkFees).toStrictEqual([
+        { network: BASE, units: leg0Fee },
+        { network: BASE, units: leg1Fee },
+      ]);
+    } finally {
+      delegatorSpy.mockRestore();
       await w.engine.destroy();
     }
   });

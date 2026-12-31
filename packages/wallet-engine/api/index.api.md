@@ -4136,7 +4136,8 @@ export class TransactionController extends Controller<TransactionControllerState
     quoteEvm<T extends EvmQuoteTerms>(input: {
         readonly network: string;
         readonly account: AccountRef;
-    }, terms: Promise<T | undefined>): Promise<(T & {
+        readonly destinationNetwork?: string;
+    }, fetchTerms: () => Promise<T | undefined>): Promise<(T & {
         readonly approval: EvmApproval;
         readonly networkFees: ReadonlyArray<QuoteNetworkFee>;
     }) | undefined>;
