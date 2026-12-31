@@ -1372,6 +1372,9 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
         );
       }
     };
+    if (destroyed) {
+      assertCurrent();
+    }
     try {
       const build = await fetchJupiterQuote(
         {
@@ -1384,10 +1387,10 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
         },
         params,
       );
+      assertCurrent();
       if (build === undefined) {
         return undefined;
       }
-      assertCurrent();
       const quote = await quoteSolanaSwap(swapReads, account, build);
       assertCurrent();
       if ((await transactions.addressOf(account, network)) !== build.taker) {
@@ -1397,7 +1400,7 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
       assertFreshJupiterQuote(quote, options.now());
       return quote;
     } catch (error) {
-      if (error instanceof ChainError) {
+      if (error instanceof ChainError || error instanceof WalletError) {
         throw error;
       }
       throw new ChainError("unsupported", "Jupiter pricing is unavailable");

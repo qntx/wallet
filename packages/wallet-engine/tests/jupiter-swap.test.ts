@@ -6,7 +6,9 @@ import { address, getAddressEncoder } from "@solana/kit";
 import * as fc from "fast-check";
 import { afterAll, assert, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
+import { WalletError } from "@qntx/wallet";
 import type { Wallet } from "@qntx/wallet";
+import { ChainError } from "@qntx/wallet-chains";
 import type { SignRequest } from "@qntx/wallet-chains";
 import {
   decodeSolana,
@@ -34,6 +36,7 @@ import { TransactionController } from "../src/transactions/controller.ts";
 import type { AccountRef } from "../src/transactions/route.ts";
 import { approval } from "./approval.ts";
 import { freshNodeWallet, VERIFY as unlock } from "./apps-helpers.ts";
+import { pairKeystone } from "./keystone-io.ts";
 import { bookDeps, idleNetworkDeps, simulateSolanaStub, tokensStub } from "./send-helpers.ts";
 
 const logger = { warn: () => undefined };
@@ -414,7 +417,7 @@ const bare = {
 
 type RpcCall = { method: string; params: ReadonlyArray<unknown> };
 
-const quoteWorld = async (f = fixture, jupiterFee?: typeof FEE_CONFIG) => {
+const quoteWorld = async (f = fixture, jupiterFee?: typeof FEE_CONFIG, mockAccount = true) => {
   const { wallet, walletId } = await freshNodeWallet();
   const params = {
     network: SOL_NET,
@@ -425,6 +428,7 @@ const quoteWorld = async (f = fixture, jupiterFee?: typeof FEE_CONFIG) => {
     slippageBps: 50,
   } as const;
   const calls: RpcCall[] = [];
+  const gatewayCalls: string[] = [];
   const build: SwapQuoteSolanaResponse = gatewayBuild(f);
   const state: {
     now: number;
@@ -432,6 +436,7 @@ const quoteWorld = async (f = fixture, jupiterFee?: typeof FEE_CONFIG) => {
     prices: number[];
     host: number[];
     build: SwapQuoteSolanaResponse;
+    holdGateway?: (() => Promise<void>) | undefined;
   } = { now: 0, units: 181_818, prices: [10_000], host: [20_000], build };
   const overrides = new Map<string, (host: boolean) => unknown>();
   const answer = (call: RpcCall, host: boolean): unknown => {
@@ -465,6 +470,11 @@ const quoteWorld = async (f = fixture, jupiterFee?: typeof FEE_CONFIG) => {
     fetch: async (input, init) => {
       const request = new Request(input, init);
       if (request.url !== HOST) {
+        const { pathname } = new URL(request.url);
+        gatewayCalls.push(pathname);
+        if (pathname === "/v1/quotes/swap/solana" && state.holdGateway !== undefined) {
+          await state.holdGateway();
+        }
         return gateway(request);
       }
       const host = new Request(`${GW}/v1/rpc/${SOL_NET}`, init);
@@ -490,12 +500,14 @@ const quoteWorld = async (f = fixture, jupiterFee?: typeof FEE_CONFIG) => {
       });
     });
   await status("started");
-  const account = vi.spyOn(engine.signers.apis, "account").mockResolvedValue({
-    template: "solana.bip44-change",
-    network: SOL_NET,
-    address: PAYER,
-    confirmed: true,
-  });
+  const account = mockAccount
+    ? vi.spyOn(engine.signers.apis, "account").mockResolvedValue({
+        template: "solana.bip44-change",
+        network: SOL_NET,
+        address: PAYER,
+        confirmed: true,
+      })
+    : vi.spyOn(engine.signers.apis, "account");
   const close = async () => {
     await engine.destroy();
     await wallet.destroy();
@@ -503,6 +515,7 @@ const quoteWorld = async (f = fixture, jupiterFee?: typeof FEE_CONFIG) => {
   return {
     engine,
     calls,
+    gatewayCalls,
     state,
     params,
     wallet,
@@ -735,7 +748,108 @@ describe("Jupiter quote selection and overlapping retries", () => {
   });
 });
 
+/** Hold the gateway quote response in flight so interruptions race with `{ liquidity: false }`. */
+const pauseGatewayQuote = async (w: QuoteWorld) => {
+  let reached!: () => void;
+  let release!: () => void;
+  const paused = new Promise<void>((resolve) => {
+    reached = resolve;
+  });
+  const resume = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  w.state.holdGateway = async () => {
+    reached();
+    await resume;
+  };
+  const result = w.quote();
+  await paused;
+  w.state.holdGateway = undefined;
+  return async () => {
+    release();
+    return result;
+  };
+};
+
+const rejectionOf = async (promise: Promise<unknown>): Promise<unknown> => {
+  try {
+    await promise;
+    return undefined;
+  } catch (error) {
+    return error;
+  }
+};
+
+const selectionChanged = {
+  code: "invalid-request",
+  message: "the wallet selection changed — fetch a fresh quote",
+};
+
 describe("Jupiter network fee estimates", () => {
+  it("propagates WalletError from real address resolution without mocking signers", async () => {
+    const w = await quoteWorld(fixture, undefined, false);
+    try {
+      const hwId = await pairKeystone(w.wallet);
+      for (const [account, code] of [
+        [
+          { kind: "hd", walletId: hwId, groupIndex: 1, template: "solana.bip44-change" },
+          "device-required",
+        ],
+        [{ ...w.params.account, walletId: "0000000000000000" }, "not-found"],
+        [{ ...w.params.account, groupIndex: -1 }, "integrity"],
+      ] as const) {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- sequential address checks against one wallet
+        const error = await rejectionOf(w.engine.swaps.quote({ ...w.params, account }));
+        expect(error).toBeInstanceOf(WalletError);
+        expect(error).not.toBeInstanceOf(ChainError);
+        expect(error).toMatchObject({ code });
+      }
+      await Promise.all([w.status("stopped"), w.wallet.vault.lock()]);
+      const locked = await rejectionOf(w.quote());
+      expect(locked).toBeInstanceOf(WalletError);
+      expect(locked).not.toBeInstanceOf(ChainError);
+      expect(locked).toMatchObject({ code: "locked" });
+    } finally {
+      await w.close();
+    }
+  });
+
+  it("fences no-liquidity replies against switch, lock, restart and destroy", async () => {
+    const w = await quoteWorld(fixture, FEE_CONFIG, false);
+    try {
+      w.engine.accounts.addGroup(w.params.account.walletId);
+      w.state.build = { liquidity: false };
+      await expect(w.quote()).resolves.toBeUndefined();
+
+      const switched = await pauseGatewayQuote(w);
+      w.engine.accounts.select(w.params.account.walletId, 1);
+      await expect(switched()).rejects.toMatchObject(selectionChanged);
+
+      const locked = await pauseGatewayQuote(w);
+      const restarted = await pauseGatewayQuote(w);
+      await Promise.all([w.status("stopped"), w.wallet.vault.lock()]);
+      await expect(locked()).rejects.toMatchObject(selectionChanged);
+      await Promise.all([w.status("started"), w.wallet.vault.unlock(unlock)]);
+      await expect(restarted()).rejects.toMatchObject(selectionChanged);
+
+      const closed = await pauseGatewayQuote(w);
+      await w.engine.destroy();
+      await expect(closed()).rejects.toMatchObject(selectionChanged);
+
+      w.account.mockClear();
+      w.calls.length = 0;
+      w.gatewayCalls.length = 0;
+      const destroyedError = await rejectionOf(w.quote());
+      expect(destroyedError).toBeInstanceOf(ChainError);
+      expect(destroyedError).toMatchObject(selectionChanged);
+      expect(w.account).not.toHaveBeenCalled();
+      expect(w.calls).toStrictEqual([]);
+      expect(w.gatewayCalls).toStrictEqual([]);
+    } finally {
+      await w.close();
+    }
+  });
+
   it("rejects expired, locked, restarted and closed quotes without leaving a request", async () => {
     const w = await quoteWorld();
     try {
