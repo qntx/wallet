@@ -24,7 +24,7 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 
 import { EngineStoreError } from "../errors.ts";
-import { checkName } from "../store/guard.ts";
+import { checkName, sameBytes } from "../store/guard.ts";
 import type { EngineCollection, EngineStore } from "../store/port.ts";
 import { done, request } from "./requests.ts";
 
@@ -163,6 +163,33 @@ async function checkStoreKey(db: IDBDatabase, key: Uint8Array, random: Random): 
   await done(tx);
 }
 
+async function authenticated(
+  tx: IDBTransaction,
+  id: string,
+  key: Uint8Array,
+  header: Uint8Array,
+): Promise<Uint8Array | undefined> {
+  const [records, indexes] = await Promise.all([
+    request<unknown[]>(tx.objectStore(RECORDS).getAll(id)),
+    request<unknown[]>(tx.objectStore(INDEX).getAll(id)),
+  ]);
+  if (records.length === 0 && indexes.length === 0) {
+    return undefined;
+  }
+  const [record] = records;
+  const [index] = indexes;
+  const bytes =
+    record instanceof Uint8Array ? openRecord(key, aad("record", id), record) : undefined;
+  if (
+    bytes === undefined ||
+    !(index instanceof Uint8Array) ||
+    !sameBytes(openRecord(key, aad("index", id), index), header)
+  ) {
+    throw new EngineStoreError("invalid-input", "indexeddb: record authentication failed");
+  }
+  return bytes;
+}
+
 function makeStore(
   db: IDBDatabase,
   sealKey: Uint8Array,
@@ -198,6 +225,34 @@ function makeStore(
       tx.objectStore(RECORDS).put(sealRecord(sealKey, random, aad("record", recId), bytes), recId);
       tx.objectStore(INDEX).put(sealRecord(sealKey, random, aad("index", recId), header), recId);
       await done(tx);
+    },
+    compareExchange: async (recordKey, expected, next) => {
+      const database = guard();
+      checkName("key", recordKey);
+      const id = recordId(idKey, name, recordKey);
+      const header = utf8.encode(`${name}\u0000${recordKey}`);
+      const before = expected === undefined ? undefined : new Uint8Array(expected);
+      const after = next === undefined ? undefined : new Uint8Array(next);
+      const tx = database.transaction([RECORDS, INDEX], "readwrite");
+      const current = await authenticated(tx, id, sealKey, header);
+      guard();
+      const matches = sameBytes(current, before);
+      if (matches && !sameBytes(current, after)) {
+        try {
+          if (after === undefined) {
+            tx.objectStore(RECORDS).delete(id);
+            tx.objectStore(INDEX).delete(id);
+          } else {
+            tx.objectStore(RECORDS).put(sealRecord(sealKey, random, aad("record", id), after), id);
+            tx.objectStore(INDEX).put(sealRecord(sealKey, random, aad("index", id), header), id);
+          }
+        } catch (error) {
+          tx.abort();
+          throw error;
+        }
+      }
+      await done(tx);
+      return matches;
     },
     delete: async (recordKey) => {
       const database = guard();

@@ -21,6 +21,30 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   subscribed and called, even for direct page messages. Use `BRIDGE_PROVIDERS` from
   `@qntx/wallet-engine/connect/protocol` to retain all six. Mini-apps are unchanged. (#675)
 
+### Added
+
+- `@qntx/wallet-engine/apps/hyperliquid`: market and close orders accept an optional reviewed
+  `price` cap enforced with exact decimal math, and attached builder fees are validated before
+  signing.
+- `@qntx/wallet-engine/apps/hyperliquid`: interrupted orders, modifications and numeric cancels
+  now persist minimal encrypted recovery records via atomic `compareExchange` before dispatch,
+  reconcile once through `trade.recover(group)` without replay, and verify replacement oids and
+  fills against exact terms. (#649)
+
+### Fixed
+
+- `@qntx/wallet-engine/apps/hyperliquid`: agent approval and renewal now bind `validUntil` to
+  the exact 180-day term permitted by the kernel, record the submitted agent address before
+  posting, and strictly match listed agent rows by address, name and expiry. (#646)
+
+### Security
+
+- Hyperliquid owner actions and Polymarket authentication, batches and orders now require a
+  recognized review matching the selected account, network and venue. Blind signing cannot
+  override a mismatch, and changing a reviewed request requires a new approval. Engine adapters
+  must forward `checkpoint` and the review check so a group switch also invalidates work before
+  a prompt opens. Cancelling setup ends outstanding approvals immediately. (#659)
+
 ### Changed
 
 - `@qntx/wallet-engine/apps/polymarket`: `account.balance` and collateral `refreshAllowance`

@@ -18,7 +18,17 @@ import type { AppSocket } from "./socket.ts";
  * "app", id }` — a provider cannot choose its origin or carry a dApp one.
  */
 export type AppRequests = {
-  readonly prepare: (input: RequestInput) => Promise<PendingRequest>;
+  /** Capture the engine's lock and group generation before asynchronous provider reads. */
+  readonly checkpoint?: RequestController["checkpoint"];
+  /**
+   * `check` runs synchronously on the decoded request before publication. Throw to refuse it,
+   * independently of blind-signing policy. Checked EVM typed data must stay unchanged until
+   * signed.
+   */
+  readonly prepare: (
+    input: RequestInput,
+    check?: (request: PendingRequest) => void,
+  ) => Promise<PendingRequest>;
   readonly outcome: RequestController["outcome"];
   readonly reject: RequestController["reject"];
 };
@@ -116,6 +126,11 @@ export type AppFlow<D extends AppDetail = NoDetail> = {
   readonly current: () => AppGroupState<D>;
   readonly write: (patch: AppGroupPatch<D>) => void;
   readonly stale: () => boolean;
+  /**
+   * Check session and flow ownership before signing. Pass the review during the synchronous check
+   * to bind cancellation before the request can be published.
+   */
+  readonly assertActive: (review?: PendingRequest) => void;
 };
 
 /** A wallet group — `walletId` plus `groupIndex`. */
@@ -249,6 +264,16 @@ export type AppContext<D extends AppDetail = NoDetail> = {
 export type AppStorage = {
   readonly get: (group: AppGroup, name: string) => Promise<Uint8Array | undefined>;
   readonly put: (group: AppGroup, name: string, bytes: Uint8Array) => Promise<void>;
+  /**
+   * Atomically replace equal authenticated bytes. Undefined means absent/delete; corrupt rows throw
+   * invalid-input.
+   */
+  readonly compareExchange: (
+    group: AppGroup,
+    name: string,
+    expected: Uint8Array | undefined,
+    next: Uint8Array | undefined,
+  ) => Promise<boolean>;
   readonly delete: (group: AppGroup, name: string) => Promise<void>;
   /** The group's own record names — the `name` part of every key it owns. */
   readonly list: (group: AppGroup) => Promise<ReadonlyArray<string>>;

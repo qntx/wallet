@@ -159,6 +159,15 @@ export const notional = (price: string, size: string): string => {
   return format({ units: px.units * sz.units, scale: px.scale + sz.scale });
 };
 
+/** `a` − `b` exactly, as a canonical signed decimal string. */
+export const difference = (a: string, b: string): string => {
+  const left = parseDecimal(a);
+  const right = parseDecimal(b);
+  const scale = Math.max(left.scale, right.scale);
+  const units = left.units * pow10(scale - left.scale) - right.units * pow10(scale - right.scale);
+  return units < 0n ? `-${format({ units: -units, scale })}` : format({ units, scale });
+};
+
 /** Hyperliquid's minimum order value: notional ≥ 10 quote units (USDC perps, quote token spot). */
 export const meetsMinimum = (price: string, size: string): boolean => {
   const px = parsePositive(price, "price");

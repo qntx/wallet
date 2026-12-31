@@ -6,7 +6,7 @@
  */
 import type { Wallet } from "@qntx/wallet";
 import type { RiskFinding } from "@qntx/wallet-engine";
-import { RequestEndedError } from "@qntx/wallet-engine";
+import { createMemoryEngineStore, RequestEndedError } from "@qntx/wallet-engine";
 import type {
   AppGroup,
   AppGroupState,
@@ -188,41 +188,44 @@ export function ended(
   return new RequestEndedError(stage, message, signed);
 }
 
-/** A custom `AppStorage` implementation must provide `list` (and `groups`). */
+/** A custom `AppStorage` delegates atomic writes to its backing collection. */
 export class MemoryAppStorage implements AppStorage {
-  readonly #records = new Map<string, Uint8Array>();
+  readonly #records = createMemoryEngineStore().collection("apps.fiat24");
 
   #key(group: AppGroup, name: string): string {
     return `${group.walletId}/${group.groupIndex}/${name}`;
   }
 
-  // oxlint-disable-next-line typescript/require-await -- the store seam's signature is a promise
   async get(group: AppGroup, name: string): Promise<Uint8Array | undefined> {
     return this.#records.get(this.#key(group, name));
   }
 
-  // oxlint-disable-next-line typescript/require-await -- the store seam's signature is a promise
   async put(group: AppGroup, name: string, bytes: Uint8Array): Promise<void> {
-    this.#records.set(this.#key(group, name), bytes);
+    await this.#records.put(this.#key(group, name), bytes);
   }
 
-  // oxlint-disable-next-line typescript/require-await -- the store seam's signature is a promise
+  async compareExchange(
+    group: AppGroup,
+    name: string,
+    expected: Uint8Array | undefined,
+    next: Uint8Array | undefined,
+  ): Promise<boolean> {
+    return this.#records.compareExchange(this.#key(group, name), expected, next);
+  }
+
   async delete(group: AppGroup, name: string): Promise<void> {
-    this.#records.delete(this.#key(group, name));
+    await this.#records.delete(this.#key(group, name));
   }
 
-  // oxlint-disable-next-line typescript/require-await -- the store seam's signature is a promise
   async list(group: AppGroup): Promise<ReadonlyArray<string>> {
     const prefix = `${group.walletId}/${group.groupIndex}/`;
-    return [...this.#records.keys()]
-      .filter((key) => key.startsWith(prefix))
-      .map((key) => key.slice(prefix.length));
+    const keys = await this.#records.list();
+    return keys.filter((key) => key.startsWith(prefix)).map((key) => key.slice(prefix.length));
   }
 
-  // oxlint-disable-next-line typescript/require-await -- the store seam's signature is a promise
   async groups(): Promise<ReadonlyArray<AppGroup>> {
     const seen = new Map<string, AppGroup>();
-    for (const key of this.#records.keys()) {
+    for (const key of await this.#records.list()) {
       const [walletId, groupIndex] = key.split("/");
       if (walletId !== undefined && groupIndex !== undefined) {
         seen.set(`${walletId}/${groupIndex}`, {

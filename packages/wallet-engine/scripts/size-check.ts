@@ -29,7 +29,7 @@ import { gzipSync } from "node:zlib";
 type BunBuildOutput = {
   success: boolean;
   logs: ReadonlyArray<{ toString: () => string }>;
-  outputs: ReadonlyArray<{ kind: string; text: () => Promise<string> }>;
+  outputs: ReadonlyArray<{ kind: string; path: string; text: () => Promise<string> }>;
 };
 declare const Bun: {
   build: (options: {
@@ -37,6 +37,7 @@ declare const Bun: {
     target: "browser";
     format: "esm";
     minify: boolean;
+    splitting?: boolean;
     packages?: "external";
     external?: ReadonlyArray<string>;
   }) => Promise<BunBuildOutput>;
@@ -48,6 +49,8 @@ type Entry = {
   readonly name: string;
   readonly source: string;
   readonly budget: number;
+  /** Optional split-build cap on the entry-point chunk while scanning all chunks for `forbidden`. */
+  readonly entryBudget?: number;
   /** `true` → `packages: "external"` for every dep, or an explicit specifier list. */
   readonly external: true | ReadonlyArray<string>;
   /** Literals that must not appear in the (minified) bundle. */
@@ -142,10 +145,14 @@ const ENTRIES: ReadonlyArray<Entry> = [
   {
     name: "apps-hyperliquid",
     source: "src/apps/hyperliquid/index.ts",
-    /* Measured 15792 B: full provider with local wire validation, the SDK transport error and
-       CCTP deposit reads (≤ 15 800 B target under the 21 KiB budget, leaving headroom for order
-       recovery). */
-    budget: 21 * 1024,
+    /* Measured 22292 B flat (15792 baseline + 1113 WE-HL-DOMAINS + 881 WE-HL-AGENT-180D +
+       4311 WE-HL-ORDER-RECOVERY + 195 WE-HL-ORDER-LIMITS) and 9943 B split entry (budget
+       15800 B): zero-schema provider with local wire validation, lazy EIP-712 domain checks,
+       180-day agent binding, encrypted order/modify/cancel recovery ledger, reviewed price and
+       builder-fee checks, SDK transport error and CCTP deposit reads. 22 KiB flat ceiling by
+       owner decision of 2026-12-31. */
+    budget: 22 * 1024,
+    entryBudget: 15_800,
     external: ["@qntx/wallet", "@qntx/wallet/chains", "@qntx/wallet/sessions"],
     forbidden: ["polymarket.com", "@qntx/fiat24", "api.fiat24", "zod", "valibot", "valierror"],
   },
@@ -264,7 +271,13 @@ const ENTRIES: ReadonlyArray<Entry> = [
   },
 ];
 
-const measure = async (name: string, external: true | ReadonlyArray<string>): Promise<string> => {
+const measure = async (
+  name: string,
+  external: true | ReadonlyArray<string>,
+  splitting = false,
+): Promise<
+  ReadonlyArray<{ readonly kind: string; readonly path: string; readonly text: string }>
+> => {
   /* Bun emits a facade for a barrel-file entry, so measure a synthetic `export *` entry — the
      same shape a real consumer's bundler sees. */
   const result = await Bun.build({
@@ -272,6 +285,7 @@ const measure = async (name: string, external: true | ReadonlyArray<string>): Pr
     target: "browser",
     format: "esm",
     minify: true,
+    splitting,
     packages: external === true ? "external" : undefined,
     external: external === true ? undefined : external,
   });
@@ -281,8 +295,13 @@ const measure = async (name: string, external: true | ReadonlyArray<string>): Pr
     }
     throw new Error(`engine-size ${name}: bundle failed`);
   }
-  const texts = await Promise.all(result.outputs.map(async (output) => output.text()));
-  return texts.join("\n");
+  return Promise.all(
+    result.outputs.map(async (output) => ({
+      kind: output.kind,
+      path: output.path,
+      text: await output.text(),
+    })),
+  );
 };
 
 async function main(): Promise<number> {
@@ -295,7 +314,8 @@ async function main(): Promise<number> {
     }
     for (const entry of ENTRIES) {
       // oxlint-disable-next-line no-await-in-loop -- sequential keeps each build's output ordered
-      const text = await measure(entry.name, entry.external);
+      const flatOutputs = await measure(entry.name, entry.external, false);
+      const text = flatOutputs.map((output) => output.text).join("\n");
       const gzip = gzipSync(Buffer.from(text)).length;
       console.log(`engine-size ${entry.name}: ${gzip} B gzipped (budget ${entry.budget} B)`);
       if (gzip > entry.budget) {
@@ -307,6 +327,33 @@ async function main(): Promise<number> {
         if (folded.includes(marker)) {
           console.error(`engine-size ${entry.name}: bundle contains ${marker}`);
           failed = true;
+        }
+      }
+      if (entry.entryBudget !== undefined) {
+        // oxlint-disable-next-line no-await-in-loop -- sequential keeps each build's output ordered
+        const splitOutputs = await measure(entry.name, entry.external, true);
+        const entryOutput = splitOutputs.find((output) => output.kind === "entry-point");
+        if (entryOutput === undefined) {
+          throw new Error(`engine-size ${entry.name}: missing entry-point chunk`);
+        }
+        const entryGzip = gzipSync(Buffer.from(entryOutput.text)).length;
+        console.log(
+          `engine-size ${entry.name} (entry): ${entryGzip} B gzipped (budget ${entry.entryBudget} B)`,
+        );
+        if (entryGzip > entry.entryBudget) {
+          console.error(`engine-size ${entry.name} (entry): budget exceeded`);
+          failed = true;
+        }
+        for (const output of splitOutputs) {
+          const chunkFolded = output.text.toLowerCase();
+          for (const marker of entry.forbidden) {
+            if (chunkFolded.includes(marker)) {
+              console.error(
+                `engine-size ${entry.name} (${output.path}): bundle contains ${marker}`,
+              );
+              failed = true;
+            }
+          }
         }
       }
     }

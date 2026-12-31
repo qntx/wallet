@@ -1,15 +1,22 @@
 import type { IRequestTransport } from "@nktkas/hyperliquid";
 
+import { WalletError } from "@qntx/wallet";
 import type { HyperliquidNetwork } from "@qntx/wallet/protocol";
 
-import type { AppRequests } from "../spi.ts";
+import type { AppFlow, AppRequests } from "../spi.ts";
 import type { HyperliquidGroup } from "./agents.ts";
 import type { HyperliquidClock } from "./clock.ts";
+import type {
+  assertHyperliquidReview,
+  buildUserSigned,
+  HyperliquidUserSignedKey,
+  HyperliquidUserSignedParams,
+} from "./domain.ts";
+import { HyperliquidError } from "./errors.ts";
 import type { HyperliquidActionOutcome } from "./exchange.ts";
 import type { HyperliquidMarkets } from "./markets.ts";
 import {
   accountRef,
-  address,
   assertClock,
   networks,
   post,
@@ -31,33 +38,26 @@ export type HyperliquidPendingAction = {
   readonly outcome: Promise<HyperliquidActionOutcome>;
 };
 
-type Send = { readonly destination: string; readonly amount: string };
-type Params = {
-  approveAgent: { readonly agentAddress: string; readonly agentName: string };
-  approveBuilderFee: { readonly builder: string; readonly maxFeeRate: string };
-  usdClassTransfer: { readonly amount: string; readonly toPerp: boolean };
-  usdSend: Send;
-  spotSend: Send & { readonly token: string };
-  withdraw: Send;
+type ApprovalFlow = Pick<AppFlow, "assertActive" | "write"> & {
+  readonly dispatching?: () => void | Promise<void>;
 };
 export type HyperliquidUserSigned = {
-  readonly [K in keyof Params]: (
+  readonly [K in HyperliquidUserSignedKey]: (
     group: HyperliquidGroup,
-    params: Params[K],
+    params: HyperliquidUserSignedParams[K],
+    flow?: ApprovalFlow,
   ) => Promise<HyperliquidPendingAction>;
 };
 
-const field = (name: string, type = "string") => ({ name, type });
-const domain = [
-  field("name"),
-  field("version"),
-  field("chainId", "uint256"),
-  field("verifyingContract", "address"),
-];
-const amount = field("amount");
-const destination = field("destination");
-// The kernel recognizes these lists verbatim. The SDK constants are the test oracle.
-const send = [destination, amount];
+type DomainModule = {
+  readonly buildUserSigned: typeof buildUserSigned;
+  readonly assertHyperliquidReview: typeof assertHyperliquidReview;
+};
+let domainMod: Promise<DomainModule> | undefined;
+const loadDomain = async (): Promise<DomainModule> => {
+  domainMod ??= import("./domain.ts");
+  return domainMod;
+};
 
 export function createHyperliquidUserSigned(options: {
   readonly requests: AppRequests;
@@ -68,68 +68,67 @@ export function createHyperliquidUserSigned(options: {
   readonly network: HyperliquidNetwork;
 }): HyperliquidUserSigned {
   const { network, requests } = options;
-  const { id: chainId, caip, signatureChainId } = networks[network];
+  const { id: chainId, caip } = networks[network];
   const actionFor =
-    <K extends keyof Params>(key: K, list: Array<ReturnType<typeof field>>) =>
-    async (group: HyperliquidGroup, params: Params[K]) => {
-      const nonceField = list[0] === destination ? "time" : "nonce";
-      const primaryType = `HyperliquidTransaction:${key.charAt(0).toUpperCase()}${key.slice(1)}`;
-      const values: Record<string, unknown> = {};
-      const input: Record<string, unknown> = params;
-      for (const { name, type } of list) {
-        const value = input[name];
-        values[name] = type === "address" || name === "destination" ? address(value) : value;
-      }
+    <K extends HyperliquidUserSignedKey>(key: K) =>
+    async (
+      group: HyperliquidGroup,
+      params: HyperliquidUserSignedParams[K],
+      flow?: ApprovalFlow,
+    ) => {
+      const current = flow?.assertActive ?? requests.checkpoint?.();
+      current?.();
+      const { buildUserSigned, assertHyperliquidReview } = await loadDomain();
       await assertClock(options);
-      const nonce = options.clock.nextNonce(await options.ownerOf(group));
-      const message = { hyperliquidChain: network, ...values, [nonceField]: nonce };
-      const typedData = JSON.stringify({
-        types: {
-          EIP712Domain: domain,
-          [primaryType]: [field("hyperliquidChain"), ...list, field(nonceField, "uint64")],
-        },
-        primaryType,
-        domain: {
-          name: "HyperliquidSignTransaction",
-          version: "1",
-          chainId,
-          verifyingContract: `0x${"0".repeat(40)}`,
-        },
-        message,
+      const owner = await options.ownerOf(group).catch((error: unknown) => {
+        if (error instanceof WalletError && error.code === "locked") {
+          throw new HyperliquidError("unlock-required", "vault locked", error);
+        }
+        throw error;
       });
+      const nonce = options.clock.nextNonce(owner);
+      const { typedData, action } = buildUserSigned(network, key, params, nonce);
+      current?.();
       const account = accountRef(group);
-      const pending = await requests.prepare({
-        method: "evm-sign",
-        account,
-        network: caip,
-        request: { kind: "evm.typed-data", network: caip, account, typedData },
-      });
-      const action = {
-        type: key === "withdraw" ? "withdraw3" : key,
-        signatureChainId,
-        ...message,
-      };
+      const pending = await requests.prepare(
+        {
+          method: "evm-sign",
+          account: { ...account },
+          network: caip,
+          request: { kind: "evm.typed-data", network: caip, account: { ...account }, typedData },
+        },
+        (request) => {
+          current?.(request);
+          assertHyperliquidReview(request, {
+            caip,
+            chainId,
+            network,
+            owner,
+            account,
+            key,
+            typedData,
+          });
+        },
+      );
+      flow?.assertActive();
+      flow?.write({ requestId: pending.id });
       return trackPending(requests, pending, async (result) => {
-        if (
-          !("kind" in result) ||
-          (result.kind !== "evm.typed-data" && result.kind !== "evm.personal-message")
-        ) {
+        if (!("kind" in result) || result.kind !== "evm.typed-data") {
           unavailable("malformed signature");
         }
         const signature = signatureOf(result.signature);
+        current?.();
+        await flow?.dispatching?.();
         const reply = await post(options.transport, { action, nonce, signature });
         return { kind: reply?.["status"] === "ok" ? "ok" : "unknown" };
       });
     };
   return {
-    approveAgent: actionFor("approveAgent", [field("agentAddress", "address"), field("agentName")]),
-    approveBuilderFee: actionFor("approveBuilderFee", [
-      field("maxFeeRate"),
-      field("builder", "address"),
-    ]),
-    usdClassTransfer: actionFor("usdClassTransfer", [amount, field("toPerp", "bool")]),
-    usdSend: actionFor("usdSend", send),
-    spotSend: actionFor("spotSend", [destination, field("token"), amount]),
-    withdraw: actionFor("withdraw", send),
+    approveAgent: actionFor("approveAgent"),
+    approveBuilderFee: actionFor("approveBuilderFee"),
+    usdClassTransfer: actionFor("usdClassTransfer"),
+    usdSend: actionFor("usdSend"),
+    spotSend: actionFor("spotSend"),
+    withdraw: actionFor("withdraw"),
   };
 }

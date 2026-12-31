@@ -12,12 +12,12 @@
 import { utf8ToBytes } from "@noble/hashes/utils.js";
 import { toHex } from "viem";
 
-import { EngineStoreError, readJson, RequestEndedError } from "../spi.ts";
+import { EngineStoreError, readJson } from "../spi.ts";
 import type { AppGroup, AppRequests, AppStorage, EngineLogger } from "../spi.ts";
 import type { PolymarketChain } from "./chain.ts";
 import { PolymarketError } from "./errors.ts";
-import { accountRef, batchTypedData } from "./relayer.ts";
 import type { PolymarketRelayer, RelayerCall } from "./relayer.ts";
+import { ownerSignature, prepareOwner } from "./signing.ts";
 import type { PolymarketAccount } from "./wallets.ts";
 
 /** The record name in the app's encrypted storage. */
@@ -43,6 +43,8 @@ export type PolymarketRelayStatus =
     };
 
 export type PolymarketRelay = {
+  /** Capture before resolving the wallet and planning the batch. */
+  readonly checkpoint?: AppRequests["checkpoint"];
   /** Decide the persisted record from chain facts; `settled`/`expired` drop it (reported once). */
   readonly reconcile: (group: AppGroup) => Promise<PolymarketRelayStatus>;
   /**
@@ -51,6 +53,7 @@ export type PolymarketRelay = {
    * resubmitted.
    */
   readonly run: (input: {
+    readonly checkSession?: (() => void) | undefined;
     readonly group: AppGroup;
     readonly located: PolymarketAccount;
     readonly kind: PolymarketRelayRecord["kind"];
@@ -108,7 +111,7 @@ const unlocked = async <T>(run: () => Promise<T>): Promise<T> => {
     return await run();
   } catch (error) {
     if (error instanceof EngineStoreError && error.code === "closed") {
-      throw new PolymarketError("unlock-required", "the vault is locked", { cause: error });
+      throw new PolymarketError("unlock-required", "vault locked", { cause: error });
     }
     throw error;
   }
@@ -117,7 +120,7 @@ const unlocked = async <T>(run: () => Promise<T>): Promise<T> => {
 /** Even an unreadable pending record bars a spending estimate. A read must not clear it. */
 export const requireNoRelay = async (storage: AppStorage, group: AppGroup): Promise<void> => {
   if ((await unlocked(async () => storage.get(group, NAME))) !== undefined) {
-    throw new PolymarketError("unavailable", "reconcile the pending relayer batch first");
+    throw new PolymarketError("unavailable", "pending relayer batch");
   }
 };
 
@@ -125,7 +128,7 @@ export function createPolymarketRelay(options: {
   readonly chain: PolymarketChain;
   readonly relayer: PolymarketRelayer;
   readonly storage: AppStorage;
-  readonly requests: Pick<AppRequests, "prepare" | "outcome">;
+  readonly requests: Pick<AppRequests, "prepare" | "outcome" | "checkpoint">;
   readonly logger: EngineLogger;
   readonly now: () => number;
 }): PolymarketRelay {
@@ -162,43 +165,28 @@ export function createPolymarketRelay(options: {
 
   return {
     reconcile,
-    run: async ({ group, located, kind, calls, metadata }) => {
+    checkpoint: options.requests.checkpoint,
+    run: async ({ group, located, kind, calls, metadata, checkSession }) => {
       const status = await reconcile(group);
       if (status.kind === "pending") {
         throw new PolymarketError("busy", `a relayer ${status.record.kind} is still pending`);
       }
       const nonce = await options.chain.walletNonce(located.wallet);
       const deadline = Math.floor(options.now() / 1000) + BATCH_DEADLINE_SECONDS;
-      const account = accountRef(group);
-      const pending = await options.requests.prepare({
-        method: "evm-sign",
-        account,
-        network: "eip155:137",
-        request: {
-          kind: "evm.typed-data",
-          network: "eip155:137",
-          account,
-          typedData: batchTypedData({ wallet: located.wallet, nonce, deadline, calls }),
+      const pending = await prepareOwner(
+        options.requests,
+        group,
+        located,
+        {
+          kind: "batch",
+          nonce,
+          deadline,
+          calls,
         },
-      });
+        checkSession,
+      );
       const outcome = (async (): Promise<{ kind: "ok" } | { kind: "unknown" }> => {
-        let signature: `0x${string}`;
-        try {
-          const result = await options.requests.outcome(pending.id);
-          if (
-            !("kind" in result) ||
-            result.kind !== "evm.typed-data" ||
-            result.signature.length !== 65
-          ) {
-            throw new PolymarketError("unavailable", "the request resolved without a signature");
-          }
-          signature = toHex(result.signature);
-        } catch (error) {
-          if (error instanceof RequestEndedError) {
-            throw new PolymarketError("approval-rejected", `the request was ${error.stage}`, error);
-          }
-          throw error;
-        }
+        const signature = toHex(await ownerSignature(options.requests, pending.id));
         /* The record lands before the submit — a crash after it reconciles from chain facts. */
         await unlocked(async () =>
           options.storage.put(

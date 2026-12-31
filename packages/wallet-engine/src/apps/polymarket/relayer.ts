@@ -117,10 +117,7 @@ export function createPolymarketRelayer(options: {
   /** The builder oracle must answer exactly the four header fields — anything else is refused. */
   const builderHeaders = async (body: string): Promise<PolymarketBuilderHeaders> => {
     if (options.builder === undefined) {
-      throw new PolymarketError(
-        "builder-required",
-        "this step submits through the relayer, which needs the host's builder signer",
-      );
+      throw new PolymarketError("builder-required", "relayer needs builder signer");
     }
     const headers = await options.builder
       .sign({ method: "POST", path: "/submit", body })

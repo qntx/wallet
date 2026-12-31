@@ -7,6 +7,13 @@
  * `createApps` builds the `AppsController` (enablement state, terms acknowledgement, lifecycle on
  * the wallet's lock state) over the app definitions the host lists — providers come from per-app
  * sub-entries, so a host bundles only the apps it uses.
+ *
+ * Engine request adapters must forward `checkpoint` as well as the stamped origin and the
+ * provider's synchronous review check to `RequestController.prepare`. A switch invalidates the
+ * provider's preflight too. A refusal opens no prompt and cannot be overridden with blind signing.
+ * In enablement flows, call `flow.assertActive()` before protected operations and pass the review
+ * to `flow.assertActive(request)` in the synchronous check. Cancellation then rejects the approval
+ * even if the adapter has not returned its id. Do not modify the input while approval is pending.
  */
 export { createApps } from "./controller.ts";
 export type { AppAuthorityRow, AppsController, CreateAppsOptions } from "./controller.ts";

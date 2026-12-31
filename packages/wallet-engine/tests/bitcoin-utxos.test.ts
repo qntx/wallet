@@ -97,12 +97,13 @@ const deferredStore = (): {
 } => {
   const releases: Array<() => void> = [];
   const landed: Uint8Array[] = [];
+  const memory = createMemoryEngineStore();
   return {
     releases,
     landed,
     store: {
-      collection: () => ({
-        get: async () => Promise.resolve(undefined),
+      collection: (name) => ({
+        ...memory.collection(name),
         put: async (_key: string, bytes: Uint8Array) =>
           new Promise<void>((resolve) => {
             releases.push(() => {
@@ -110,10 +111,8 @@ const deferredStore = (): {
               resolve();
             });
           }),
-        delete: async () => Promise.resolve(),
-        list: async () => Promise.resolve([]),
       }),
-      close: async () => Promise.resolve(),
+      close: memory.close,
     },
   };
 };

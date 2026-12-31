@@ -219,6 +219,7 @@ type AppFlow<D extends AppDetail = NoDetail> = {
     readonly current: () => AppGroupState<D>;
     readonly write: (patch: AppGroupPatch<D>) => void;
     readonly stale: () => boolean;
+    readonly assertActive: (review?: PendingRequest) => void;
 };
 
 // @public
@@ -279,7 +280,8 @@ type AppProvider<D extends AppDetail = NoDetail> = {
 
 // @public
 type AppRequests = {
-    readonly prepare: (input: RequestInput) => Promise<PendingRequest>;
+    readonly checkpoint?: RequestController["checkpoint"];
+    readonly prepare: (input: RequestInput, check?: (request: PendingRequest) => void) => Promise<PendingRequest>;
     readonly outcome: RequestController["outcome"];
     readonly reject: RequestController["reject"];
 };
@@ -331,6 +333,7 @@ type AppStatus = "disabled" | "enabling" | "enabled" | "needs-reauthorization" |
 type AppStorage = {
     readonly get: (group: AppGroup, name: string) => Promise<Uint8Array | undefined>;
     readonly put: (group: AppGroup, name: string, bytes: Uint8Array) => Promise<void>;
+    readonly compareExchange: (group: AppGroup, name: string, expected: Uint8Array | undefined, next: Uint8Array | undefined) => Promise<boolean>;
     readonly delete: (group: AppGroup, name: string) => Promise<void>;
     readonly list: (group: AppGroup) => Promise<ReadonlyArray<string>>;
     readonly groups: () => Promise<ReadonlyArray<AppGroup>>;
@@ -700,6 +703,7 @@ type DisplayIntent = ReturnType<typeof decodeEvm>;
 type EngineCollection = {
     readonly get: (key: string) => Promise<Uint8Array | undefined>;
     readonly put: (key: string, bytes: Uint8Array) => Promise<void>;
+    readonly compareExchange: (key: string, expected: Uint8Array | undefined, next: Uint8Array | undefined) => Promise<boolean>;
     readonly delete: (key: string) => Promise<void>;
     readonly list: () => Promise<ReadonlyArray<string>>;
 };
@@ -857,7 +861,7 @@ export type HyperliquidAccount = {
     readonly role: (user: string) => Promise<UserRoleResponse>;
 };
 
-// @public
+// @public (undocumented)
 export type HyperliquidActionOutcome = {
     readonly kind: "ok";
     readonly twapId?: number;
@@ -880,7 +884,7 @@ export type HyperliquidAsset = {
     readonly maxLeverage?: number;
 };
 
-// @public
+// @public (undocumented)
 export type HyperliquidCancelOutcome = {
     readonly kind: "cancelled";
 } | {
@@ -1036,12 +1040,13 @@ export type HyperliquidOrderKind = {
 } | {
     readonly kind: "market";
     readonly slippageBps: number;
+    readonly price?: string;
 } | ({
     readonly kind: "trigger";
     readonly tpsl: "tp" | "sl";
 } & HyperliquidTriggerParams);
 
-// @public
+// @public (undocumented)
 export type HyperliquidOrderOutcome = {
     readonly kind: "resting";
     readonly oid?: number | undefined;
@@ -1075,7 +1080,7 @@ export type HyperliquidOrderParams = {
     readonly positionTpsl?: boolean;
 };
 
-// @public
+// @public (undocumented)
 export type HyperliquidOutcomeCorrection = {
     readonly group: HyperliquidGroup;
     readonly cloid: string;
@@ -1151,7 +1156,36 @@ export type HyperliquidQuotePreview = {
     readonly meetsMinimum: boolean;
 };
 
+// @public (undocumented)
+export type HyperliquidRecovery = {
+    readonly id: string;
+    readonly leg: number;
+} & ({
+    readonly kind: typeof HyperliquidRecoveryKind.Place;
+    readonly cloid: string;
+    readonly outcome: HyperliquidOrderOutcome;
+} | {
+    readonly kind: typeof HyperliquidRecoveryKind.Modify;
+    readonly originalOid: number;
+    readonly cloid: string;
+    readonly outcome: HyperliquidOrderOutcome;
+} | {
+    readonly kind: typeof HyperliquidRecoveryKind.Cancel;
+    readonly originalOid: number;
+    readonly outcome: HyperliquidCancelOutcome;
+});
+
 // @public
+export const HyperliquidRecoveryKind: {
+    readonly Place: "place";
+    readonly Modify: "modify";
+    readonly Cancel: "cancel";
+};
+
+// @public
+export type HyperliquidRecoveryKind = (typeof HyperliquidRecoveryKind)[keyof typeof HyperliquidRecoveryKind];
+
+// @public (undocumented)
 export type HyperliquidRejectReason = "tick" | "min-notional" | "margin" | "reduce-only" | "post-only-would-match" | "ioc-no-match" | "bad-trigger" | "no-liquidity" | "open-interest-cap" | "insufficient-spot-balance" | "oracle" | "max-position" | "other";
 
 // @public (undocumented)
@@ -1171,6 +1205,7 @@ export type HyperliquidStep = "create-agent" | "approve-agent" | "approve-builde
 
 // @public (undocumented)
 export type HyperliquidTrade = {
+    readonly recover: (group: HyperliquidGroup) => Promise<ReadonlyArray<HyperliquidRecovery>>;
     readonly place: (group: HyperliquidGroup, params: HyperliquidOrderParams) => Promise<HyperliquidPlaceResult>;
     readonly modify: (group: HyperliquidGroup, params: {
         readonly oid: number | string;
@@ -1203,6 +1238,7 @@ export type HyperliquidTrade = {
     readonly close: (group: HyperliquidGroup, params: {
         readonly coin: string;
         readonly slippageBps: number;
+        readonly price?: string;
     }) => Promise<HyperliquidPlaceResult>;
     readonly corrections: {
         readonly subscribe: (listener: (correction: HyperliquidOutcomeCorrection) => void) => () => void;
@@ -1495,6 +1531,11 @@ type PayParams = {
 type PendingRequest = {
     readonly id: string;
     readonly origin: RequestOrigin;
+    readonly appTypedData?: {
+        readonly signer: string;
+        readonly source: string;
+        readonly cancelOn: (signal: AbortSignal) => void;
+    };
     readonly method: RequestMethod;
     readonly account: AccountRef | SparkAccountRef | NostrKeyRef | SolanaAccount | BitcoinAccount | BitcoinGroup;
     readonly network: string;
@@ -1696,6 +1737,7 @@ class RequestController extends Controller<RequestControllerState> {
     approve(id: string, method: "solana-sign", options?: ApproveOptions): Promise<SolanaSignResult>;
     // (undocumented)
     approve(id: string, method: "bitcoin-sign", options?: ApproveOptions): Promise<BitcoinSignResult>;
+    readonly checkpoint: () => (() => void);
     // (undocumented)
     clearSignLog(): Promise<void>;
     // (undocumented)
@@ -1706,8 +1748,7 @@ class RequestController extends Controller<RequestControllerState> {
     invalidateOrigin(origin: string): void;
     lock(): void;
     outcome(id: string): Promise<RequestResult>;
-    // (undocumented)
-    prepare(input: RequestInput, app?: AppOrigin): Promise<PendingRequest>;
+    prepare(source: RequestInput, app?: AppOrigin, check?: (request: PendingRequest) => void): Promise<PendingRequest>;
     quoteMaxSend(params: Omit<Extract<RequestInput, {
         readonly method: "send";
     }>, "amount" | "method" | "origin">): Promise<MaxSendQuote>;

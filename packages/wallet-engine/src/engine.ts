@@ -261,7 +261,14 @@ export type WalletEngine = {
   >;
   readonly requests: HostController<
     RequestController,
-    "prepare" | "approve" | "reject" | "outcome" | "signLog" | "clearSignLog" | "quoteMaxSend"
+    | "prepare"
+    | "approve"
+    | "reject"
+    | "outcome"
+    | "signLog"
+    | "clearSignLog"
+    | "quoteMaxSend"
+    | "checkpoint"
   >;
   /**
    * External signers: at most one card/hardware operation at a time, its progress in `active`.
