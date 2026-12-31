@@ -11,6 +11,8 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ### Changed
 
+- `apps/gateway`: production CORS now permits the desktop origin `app://meowl` alongside
+  `https://meowl.xyz`. Staging and native (no `Origin`) behavior are unchanged.
 - `@qntx/wallet-engine/apps/polymarket`: `account.balance` and collateral `refreshAllowance`
   now return `available` in micro-pUSD after open BUY reservations, alongside total `balance`
   and spender `allowances`. These reads require independent wallet-wide `settlement` evidence
