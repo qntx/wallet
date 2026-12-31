@@ -114,7 +114,7 @@ const readTables = async (
       if (result.value === undefined) {
         throw new Error(`lookup table ${table} missing on chain`);
       }
-      const addresses = readLookupTable(result.value.owner, base64.decode(result.value.data[0]));
+      const addresses = readLookupTable(result.value.owner, result.value.data[0]);
       if (addresses.length !== want.length || addresses.some((a, i) => a !== want[i])) {
         throw new Error(`lookup table ${table} differs from the wire claim`);
       }

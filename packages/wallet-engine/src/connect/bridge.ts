@@ -2,8 +2,7 @@
  * The page↔host message bridges: one per in-app-browser WebView, one per mounted mini-app. Both run
  * the same acceptance pipeline over the versioned envelope of `connect/protocol.ts` — sender
  * identity first, strict parsing, the rate limit before any document handling, retired documents,
- * monotonic ids — and differ only in how a sender maps to a session key, what the handlers see as
- * the caller, and how a reply reaches the page.
+ * monotonic ids. The browser host selects providers; mini-apps retain the full protocol.
  */
 import { miniAppKey } from "../requests/types.ts";
 import type { MiniAppOrigin } from "../requests/types.ts";
@@ -12,8 +11,8 @@ import type { ConnectionController } from "./controller.ts";
 import type { Eip1193Event, Eip1193Handler } from "./eip1193.ts";
 import { ProviderError } from "./errors.ts";
 import type { Nip07Handler } from "./nip07.ts";
-import { encodeMessage, parseRequest } from "./protocol.ts";
-import type { BridgeEventName } from "./protocol.ts";
+import { BRIDGE_PROVIDERS, encodeMessage, parseRequest } from "./protocol.ts";
+import type { BridgeEventName, BridgeProvider } from "./protocol.ts";
 import type { SolanaEvent, SolanaHandler } from "./solana.ts";
 import type { TronEvent, TronHandler } from "./tron.ts";
 import type { WeblnHandler } from "./webln.ts";
@@ -36,18 +35,46 @@ export type BrowserBridge = {
   readonly dispose: () => void;
 };
 
-export type BrowserBridgeOptions = {
+type BridgeHandlers = {
   readonly eip1193: Pick<Eip1193Handler, "handle" | "subscribe">;
   readonly nip07: Pick<Nip07Handler, "handle">;
   readonly webln: Pick<WeblnHandler, "handle">;
   readonly solana: Pick<SolanaHandler, "handle" | "subscribe">;
   readonly bitcoin: Pick<BitcoinHandler, "handle" | "subscribe">;
   readonly tron: Pick<TronHandler, "handle" | "subscribe">;
+};
+
+type BridgeOptions = {
   readonly connections: Pick<ConnectionController, "checkOrigin" | "invalidateOrigin">;
-  /** The host's `webview.injectJavaScript`. */
-  readonly inject: (script: string) => void;
   readonly now: () => number;
 };
+
+/** Per-WebView policy. Only handlers for selected providers are required or used. */
+export type BrowserBridgeOptions = BridgeOptions &
+  Partial<BridgeHandlers> & {
+    /** Distinct wire providers to serve. Supply each selected handler (`nip07` for `nostr`). */
+    readonly providers: ReadonlyArray<BridgeProvider>;
+    /** The host's `webview.injectJavaScript`. */
+    readonly inject: (script: string) => void;
+  };
+
+/** Copy into a plain array so neither later mutations nor a host's toJSON can change the list. */
+export function checkedProviders(
+  providers: ReadonlyArray<BridgeProvider>,
+): ReadonlyArray<BridgeProvider> {
+  if (!Array.isArray(providers)) {
+    throw new TypeError("providers must be an array");
+  }
+  const selected: BridgeProvider[] = [];
+  for (const value of providers) {
+    const provider = BRIDGE_PROVIDERS.find((name) => name === value);
+    if (provider === undefined || selected.includes(provider)) {
+      throw new TypeError("providers must contain distinct bridge provider names");
+    }
+    selected.push(provider);
+  }
+  return selected;
+}
 
 const RATE_LIMIT_PER_MINUTE = 120;
 const RATE_WINDOW_MS = 60_000;
@@ -72,24 +99,21 @@ const errorData = (error: unknown): { code: number; message: string } =>
     ? { code: error.code, message: error.message }
     : { code: -32603, message: "internal error" };
 
-type BridgeHandlers = Pick<
-  BrowserBridgeOptions,
-  "eip1193" | "nip07" | "webln" | "solana" | "bitcoin" | "tron" | "connections" | "now"
->;
-
 /**
  * The acceptance pipeline both bridges share. `accept` maps a sender address to its session key and
  * the caller the handlers see — or drops the message by returning `undefined`; `activeKey` is the
  * key events and replies are bound to right now; `deliver` is the bridge's raw transport.
  */
-type CoreConfig = BridgeHandlers & {
-  readonly accept: (
-    sender: string,
-  ) => { readonly key: string; readonly caller: string | MiniAppOrigin } | undefined;
-  readonly activeKey: () => string | undefined;
-  readonly deliver: (encoded: string) => void;
-  readonly disposed: () => boolean;
-};
+type CoreConfig = BridgeOptions &
+  Partial<BridgeHandlers> & {
+    readonly providers: ReadonlyArray<BridgeProvider>;
+    readonly accept: (
+      sender: string,
+    ) => { readonly key: string; readonly caller: string | MiniAppOrigin } | undefined;
+    readonly activeKey: () => string | undefined;
+    readonly deliver: (encoded: string) => void;
+    readonly disposed: () => boolean;
+  };
 
 type Core = {
   readonly message: (sender: string, data: string) => void;
@@ -100,6 +124,24 @@ type Core = {
 
 function createCore(config: CoreConfig): Core {
   const { eip1193, nip07, webln, solana, bitcoin, tron, connections, now } = config;
+  const handlers = { eip1193, nostr: nip07, webln, solana, bitcoin, tron };
+  for (const provider of BRIDGE_PROVIDERS) {
+    if (!config.providers.includes(provider)) {
+      handlers[provider] = undefined;
+      continue;
+    }
+    const handler = handlers[provider];
+    if (typeof handler?.handle !== "function") {
+      throw new TypeError(`Supply a handler for ${provider}`);
+    }
+    if (
+      provider !== "nostr" &&
+      provider !== "webln" &&
+      (!("subscribe" in handler) || typeof handler.subscribe !== "function")
+    ) {
+      throw new TypeError(`Supply a subscribe method for ${provider}`);
+    }
+  }
   /** The current document's id; a same-origin reload's first message switches it. */
   let currentDocument: string | undefined;
   /** Document ids the bridge retired — a message of one is a replay and dropped. */
@@ -147,13 +189,13 @@ function createCore(config: CoreConfig): Core {
   };
 
   const unsubs = [
-    eip1193.subscribe((event) => {
+    handlers.eip1193?.subscribe((event) => {
       if (event.origin !== config.activeKey()) {
         return;
       }
       emit({ event: event.name, data: eventData(event) });
     }),
-    solana.subscribe((event: SolanaEvent) => {
+    handlers.solana?.subscribe((event: SolanaEvent) => {
       if (event.origin !== config.activeKey()) {
         return;
       }
@@ -162,7 +204,7 @@ function createCore(config: CoreConfig): Core {
         data: { event: "change", params: { accounts: event.accounts } },
       });
     }),
-    bitcoin.subscribe((event: BitcoinEvent) => {
+    handlers.bitcoin?.subscribe((event: BitcoinEvent) => {
       if (event.origin !== config.activeKey()) {
         return;
       }
@@ -171,7 +213,7 @@ function createCore(config: CoreConfig): Core {
         data: { event: "change", params: { accounts: event.accounts } },
       });
     }),
-    tron.subscribe((event: TronEvent) => {
+    handlers.tron?.subscribe((event: TronEvent) => {
       if (event.origin !== config.activeKey()) {
         return;
       }
@@ -195,11 +237,17 @@ function createCore(config: CoreConfig): Core {
     const { doc, id, method, params, provider } = request;
     /* The rate limit counts before any document handling: a flood of fresh document ids does not
        buy a sender any extra requests. */
-    if (rateLimited(key)) {
-      config.deliver(encodeMessage({ qntx: 1, doc, id, error: DISCONNECT }));
+    const limited = rateLimited(key);
+    if (retired.includes(doc)) {
       return;
     }
-    if (retired.includes(doc)) {
+    const handler = handlers[provider];
+    // A disabled request can consume an id but never claim a document, even at the cap.
+    if (handler === undefined && doc !== currentDocument) {
+      return;
+    }
+    if (limited && handler !== undefined) {
+      config.deliver(encodeMessage({ qntx: 1, doc, id, error: DISCONNECT }));
       return;
     }
     /* A document id the bridge has not seen is a new document of the same origin (a reload): the
@@ -217,24 +265,17 @@ function createCore(config: CoreConfig): Core {
       return;
     }
     highWater = id;
-    const handler =
-      provider === "eip1193"
-        ? eip1193
-        : provider === "nostr"
-          ? nip07
-          : provider === "webln"
-            ? webln
-            : provider === "solana"
-              ? solana
-              : provider === "bitcoin"
-                ? bitcoin
-                : tron;
-    /* The six handler types differ only in the origins they accept beyond string and mini-app,
-       and in request types the pipeline's strict envelope already covers. */
-    const handle = handler.handle.bind(handler);
+    if (handler === undefined) {
+      const error = limited ? DISCONNECT : { code: 4200, message: "unsupported provider" };
+      config.deliver(encodeMessage({ qntx: 1, doc, id, error }));
+      return;
+    }
     void (async (): Promise<void> => {
       try {
-        const result = await handle(caller, params === undefined ? { method } : { method, params });
+        const result = await handler.handle(
+          caller,
+          params === undefined ? { method } : { method, params },
+        );
         if (!config.disposed() && key === config.activeKey() && doc === currentDocument) {
           config.deliver(encodeMessage({ qntx: 1, doc, id, result }));
         }
@@ -251,12 +292,17 @@ function createCore(config: CoreConfig): Core {
     forgetDocument,
     unsubscribeEvents: () => {
       for (const unsubscribe of unsubs) {
-        unsubscribe();
+        unsubscribe?.();
       }
     },
   };
 }
 
+/**
+ * Snapshots the host's provider selection independently of page installation. Unknown or repeated
+ * providers and missing selected handlers throw TypeError before subscribing. Other handlers are
+ * ignored. A disabled provider gets 4200 only for a fresh id in the active document.
+ */
 export function createBrowserBridge(options: BrowserBridgeOptions): BrowserBridge {
   const { connections, inject } = options;
   let topOrigin: string | undefined;
@@ -280,6 +326,7 @@ export function createBrowserBridge(options: BrowserBridgeOptions): BrowserBridg
 
   const core = createCore({
     ...options,
+    providers: checkedProviders(options.providers),
     accept: (sender) => {
       const origin = originOf(sender);
       /* The page's top origin is the only source of truth; a foreign frame is dropped. */
@@ -334,15 +381,16 @@ export type MiniApp = {
   readonly listed: boolean;
 };
 
-export type MiniAppBridgeOptions = Omit<BrowserBridgeOptions, "inject"> & {
-  readonly app: MiniApp;
-  /**
-   * Delivers `data` to the app's document, only if the document's origin is `targetOrigin` — web:
-   * `iframe.contentWindow.postMessage(data, targetOrigin)`; RN:
-   * `webview.injectJavaScript(miniAppDeliveryScript(data, targetOrigin))`.
-   */
-  readonly post: (data: string, targetOrigin: string) => void;
-};
+export type MiniAppBridgeOptions = BridgeOptions &
+  BridgeHandlers & {
+    readonly app: MiniApp;
+    /**
+     * Delivers `data` to the app's document, only if the document's origin is `targetOrigin` — web:
+     * `iframe.contentWindow.postMessage(data, targetOrigin)`; RN:
+     * `webview.injectJavaScript(miniAppDeliveryScript(data, targetOrigin))`.
+     */
+    readonly post: (data: string, targetOrigin: string) => void;
+  };
 
 export type MiniAppBridge = {
   /** The mini-app origin the bridge was created with — the handlers' caller. */
@@ -383,6 +431,7 @@ export function createMiniAppBridge(options: MiniAppBridgeOptions): MiniAppBridg
 
   const core = createCore({
     ...options,
+    providers: BRIDGE_PROVIDERS,
     accept: (sender) => {
       let senderOrigin: string;
       try {

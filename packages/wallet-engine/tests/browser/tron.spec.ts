@@ -37,6 +37,7 @@ import { Eip1193Handler } from "../../src/connect/eip1193.ts";
 import { createBrowserBridge, injectedScript } from "../../src/connect/index.ts";
 import type { ProviderInfo } from "../../src/connect/index.ts";
 import { Nip07Handler } from "../../src/connect/nip07.ts";
+import { BRIDGE_PROVIDERS } from "../../src/connect/protocol.ts";
 import { SolanaWalletHandler } from "../../src/connect/solana.ts";
 import { TronWalletHandler } from "../../src/connect/tron.ts";
 import { WeblnHandler } from "../../src/connect/webln.ts";
@@ -423,6 +424,7 @@ async function openTron(context: BrowserContext) {
   const rig = await engineRig();
   const page = await context.newPage();
   const bridge = createBrowserBridge({
+    providers: BRIDGE_PROVIDERS,
     eip1193: rig.eip1193,
     nip07: rig.nip07,
     webln: rig.webln,
@@ -437,7 +439,7 @@ async function openTron(context: BrowserContext) {
     bridge.message(ORIGIN, json);
   });
   await page.addInitScript(`window.ReactNativeWebView = { postMessage: window.__qntxPostToHost };`);
-  await page.addInitScript(injectedScript(INFO));
+  await page.addInitScript(injectedScript(INFO, BRIDGE_PROVIDERS));
   await page.goto(PAGE_URL);
   bridge.navigated(PAGE_URL);
   return { page, rig };

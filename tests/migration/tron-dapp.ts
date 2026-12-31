@@ -7,6 +7,7 @@ import type {
 } from "@qntx/wallet-engine";
 import type { BrowserBridge } from "@qntx/wallet-engine/connect";
 import { createBrowserBridge } from "@qntx/wallet-engine/connect";
+import { BRIDGE_PROVIDERS } from "@qntx/wallet-engine/connect/protocol";
 
 const account: AccountRef = {
   kind: "hd",
@@ -16,15 +17,15 @@ const account: AccountRef = {
 };
 
 /**
- * `BrowserBridgeOptions` gained a required `tron` handler — `engine.tronWallet`, next to
- * `solanaWallet`/`bitcoinWallet`. It answers the injected `window.tron`/`tronLink`/`tronWeb`
- * surface; a bridge built without it no longer compiles.
+ * To retain every provider, pass BRIDGE_PROVIDERS to both injectedScript and the bridge. Selecting
+ * `tron` requires `engine.tronWallet` for `window.tron`/`tronLink`/`tronWeb`.
  */
 export function browserBridge(
   engine: WalletEngine,
   inject: (script: string) => void,
 ): BrowserBridge {
   return createBrowserBridge({
+    providers: BRIDGE_PROVIDERS,
     eip1193: engine.eip1193,
     nip07: engine.nip07,
     webln: engine.webln,

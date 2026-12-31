@@ -36,7 +36,7 @@ import {
   parseTokenAccount,
   solanaAccountBytes,
 } from "../chains/nfts.ts";
-import { STAKE_ACCOUNT_BYTES, SolanaChainAdapter } from "../chains/solana.ts";
+import { computeUnitLimit, STAKE_ACCOUNT_BYTES, SolanaChainAdapter } from "../chains/solana.ts";
 import type {
   SolanaAccountCreation,
   SolanaIntent,
@@ -60,9 +60,11 @@ import type { RiskFinding } from "../requests/risk.ts";
 import { parseStakeAccount, STAKE_SEED_PREFIX, stakePositions } from "../staking/index.ts";
 import type { ParsedStakeAccount } from "../staking/index.ts";
 import { QUOTE_MAX_AGE_MS } from "../swaps/index.ts";
+import type { JupiterSwapQuote } from "../swaps/index.ts";
+import type { JupiterBuild } from "../swaps/jupiter.ts";
 import {
   assertJupiterIntent,
-  assertJupiterPrograms,
+  jupiterInstructions,
   assertJupiterSimulation,
   jupiterIx,
   readLookupTable,
@@ -533,37 +535,35 @@ export type SolanaSignRequest = {
   readonly message: Uint8Array;
 };
 
-/** Everything after `solana.build`: fee tiers, endpoint cross-check, decode, simulate, submit. */
-export const finishPrepared = async (
-  ctx: RouteContext,
-  args: {
-    readonly account: AccountRef;
-    readonly network: string;
-    readonly from: string;
-    readonly fee: PrepareParams["fee"];
-    readonly unsigned: SolanaUnsignedTransaction;
-    readonly rpc: SolanaRpc;
-    readonly independent: Independent<SolanaRpc>;
-    readonly apis: Pick<ReturnType<typeof chains>, "sign">;
-    readonly intentOf: (request: SolanaSignRequest) => DisplayIntent;
-    /** Resolves the SOL-transfer lamports from the exact final fee of a `"max"` send. */
-    readonly resolveSolMax?: (maxFee: bigint) => bigint;
-    readonly flags?: ReadonlyArray<RequestCheckCode | undefined>;
-    readonly extraFlags?: (maxFee: bigint) => Array<RequestCheckCode | undefined>;
-    readonly verify?: (maxFee: bigint) => void;
-    readonly lookupTables?: ReadonlyArray<{
-      readonly address: string;
-      readonly addresses: ReadonlyArray<string>;
-    }>;
-  },
-): Promise<PreparedRequest> => {
-  const { account, network, from, fee, unsigned, rpc, independent, apis, intentOf } = args;
+type PricingInputs = {
+  readonly account: AccountRef;
+  readonly network: string;
+  readonly from: string;
+  readonly fee: PrepareParams["fee"];
+  readonly unsigned: SolanaUnsignedTransaction;
+  readonly rpc: SolanaRpc;
+  readonly independent: Independent<SolanaRpc>;
+  readonly intentOf: (request: SolanaSignRequest) => DisplayIntent;
+  /** Resolves the SOL-transfer lamports from the exact final fee of a `"max"` send. */
+  readonly resolveSolMax?: (maxFee: bigint) => bigint;
+  readonly flags?: ReadonlyArray<RequestCheckCode | undefined>;
+  readonly extraFlags?: (maxFee: bigint) => Array<RequestCheckCode | undefined>;
+  readonly verify?: (maxFee: bigint) => void;
+};
+
+/** Read-only through compilation and intent binding. No request id, signing API or store. */
+const priceUnsigned = async (
+  ctx: { readonly options: Pick<RouteContext["options"], "networks"> },
+  args: PricingInputs,
+) => {
+  const { account, network, fee, unsigned, rpc, independent, intentOf } = args;
   if (typeof fee === "object") {
     throw new ChainError("invalid-request", "custom fees are EVM and Bitcoin only");
   }
   const info = ctx.options.networks.info(network);
   await bindBlockhashToCluster(info, rpc, independent, unsigned.blockhash);
-  const quotes = await solana.estimateFee(rpc, unsigned.writable);
+  const policy = unsigned.swapTables === undefined ? "standard" : "swap";
+  const quotes = await solana.estimateFee(rpc, unsigned.writable, policy);
   let quote = quotes.find((q) => q.tier === fee) ?? quotes[1];
   if (quote === undefined) {
     throw new PrepareRefusedError("no-fee-quote", "no fee quote");
@@ -574,7 +574,7 @@ export const finishPrepared = async (
   ];
   if (independent.kind === "available") {
     try {
-      const others = await solana.estimateFee(independent.client, unsigned.writable);
+      const others = await solana.estimateFee(independent.client, unsigned.writable, policy);
       const other = others.find((q) => q.tier === quote?.tier);
       if (other === undefined) {
         flags.push("reads-unverified");
@@ -588,14 +588,16 @@ export const finishPrepared = async (
             : undefined,
         );
       }
-    } catch {
+    } catch (error) {
+      if (policy === "swap") {
+        throw error;
+      }
       flags.push("reads-unverified");
     }
   }
-  const units = BigInt(
-    Math.ceil((unsigned.unitsConsumed === 0 ? 1_400_000 : unsigned.unitsConsumed) * 1.1),
-  );
-  const maxFee = BASE_FEE_LAMPORTS + (units * quote.microLamportsPerCu + 999_999n) / 1_000_000n;
+  const limit = computeUnitLimit(unsigned);
+  const maxFee =
+    BASE_FEE_LAMPORTS + (BigInt(limit) * quote.microLamportsPerCu + 999_999n) / 1_000_000n;
   args.verify?.(maxFee);
   const priced =
     args.resolveSolMax === undefined
@@ -608,9 +610,18 @@ export const finishPrepared = async (
     network,
     account,
     message: messageBytes,
-    ...(args.lookupTables === undefined ? {} : { lookupTables: args.lookupTables }),
+    ...(unsigned.swapTables === undefined ? {} : { lookupTables: unsigned.swapTables }),
   };
-  const intent = intentOf(request);
+  return { request, intent: intentOf(request), flags, maxFee, limit };
+};
+
+export const finishPrepared = async (
+  ctx: RouteContext,
+  args: PricingInputs & { readonly apis: Pick<ReturnType<typeof chains>, "sign"> },
+): Promise<PreparedRequest> => {
+  const { account, network, from, unsigned, rpc, apis } = args;
+  const { request, intent, flags } = await priceUnsigned(ctx, args);
+  const messageBytes = request.message;
   const id = newId(ctx.options.random);
   const simulation = await solana.simulate(rpc, network, from, messageBytes, ctx.options.setTimer);
   const scanWire = solana.wireBytes(new Uint8Array(messageBytes));
@@ -1035,7 +1046,6 @@ export const prepareSolanaNftSend = async (
         data: Uint8Array.from([14, 0]),
       }),
     ],
-    lookupTables: [],
   });
   const prepared = await finishPrepared(ctx, {
     account: input.account,
@@ -1636,76 +1646,56 @@ const readTable = async (rpc: SolanaRpc, table: string): Promise<ReadonlyArray<s
     await rpc.call("getAccountInfo", [table, { encoding: "base64", commitment: "confirmed" }]),
   );
   const value = obj(result?.["value"]);
-  const raw = Array.isArray(value?.["data"]) ? (value["data"] as unknown[]) : undefined;
-  const data = raw !== undefined && raw.every((x) => typeof x === "string") ? raw[0] : undefined;
-  if (value === undefined || typeof value["owner"] !== "string" || data === undefined) {
+  const raw = arr(value?.["data"]);
+  const data = raw?.[0];
+  if (typeof value?.["owner"] !== "string" || typeof data !== "string" || raw?.[1] !== "base64") {
     throw new ChainError("invalid-request", `the swap lookup table ${table} is not on chain`);
   }
-  return readLookupTable(value["owner"], base64.decode(data));
+  return readLookupTable(value["owner"], data);
 };
 
-export const prepareSolanaSwap = async (
-  ctx: RouteContext,
-  input: Extract<ChainRequestInput, { method: "solana-swap" }>,
-): Promise<PreparedRequest> => {
+type SwapReads = Pick<RouteContext["options"], "networks" | "now" | "jupiterFee">;
+
+const swapInputs = async (
+  reads: SwapReads,
+  input: {
+    readonly account: AccountRef;
+    readonly network: string;
+    readonly quote: JupiterBuild;
+    readonly fee: PrepareParams["fee"];
+  },
+): Promise<PricingInputs> => {
   const { account, network, quote, fee } = input;
-  if (network !== SOLANA_MAINNET) {
+  const from = quote.taker;
+  if (network !== SOLANA_MAINNET || quote.network !== network) {
     throw new ChainError("invalid-request", "Jupiter swaps are mainnet-only");
   }
-  if (ctx.options.now() - quote.fetchedAt > QUOTE_MAX_AGE_MS) {
-    throw new ChainError("invalid-request", "the swap quote is stale — fetch a fresh one");
-  }
-  const rpc = ctx.options.networks.solanaRpc(network);
-  const independent = ctx.options.networks.independentSolanaRpc(network);
-  const apis = ctx.options.chains;
-  const from = await accountAddressOf(ctx, account, "solana.bip44-change", network);
-  if (quote.taker !== from) {
-    throw new ChainError("invalid-request", "the swap quote is for a different taker");
-  }
-  assertJupiterPrograms(quote);
-
-  const flags: Array<RequestCheckCode | undefined> = [];
-  const tables = await Promise.all(
-    quote.lookupTables.map(async (table) => {
-      const addresses = await readTable(rpc, table);
-      if (independent.kind === "available") {
-        try {
-          const other = await readTable(independent.client, table);
-          if (other.length !== addresses.length || other.some((a, i) => a !== addresses[i])) {
-            throw new ChainError(
-              "invalid-request",
-              "the endpoints disagree on a swap lookup table",
-            );
-          }
-        } catch (error) {
-          if (error instanceof ChainError) {
-            throw error;
-          }
-          flags.push("reads-unverified");
-        }
-      }
-      return { address: table, addresses };
-    }),
-  );
-
-  const all = [...quote.setup, quote.swap, ...(quote.cleanup === undefined ? [] : [quote.cleanup])];
-  let unsigned: SolanaUnsignedTransaction;
-  try {
-    unsigned = await solana.build(rpc, network, from, {
-      kind: "instructions",
-      instructions: all.map(jupiterIx),
-      lookupTables: tables,
-    });
-  } catch (error) {
-    if (error instanceof Error && error.message.includes("compiled message is")) {
-      throw new ChainError(
-        "invalid-request",
-        "the swap's instructions exceed the transaction size limit",
-      );
+  assertFreshJupiterQuote(quote, reads.now());
+  const rpc = reads.networks.pinnedSolanaRpc(network);
+  const independent = reads.networks.independentSolanaRpc(network);
+  const instructions = jupiterInstructions(quote);
+  const tables = [];
+  for (const table of quote.lookupTables) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- the first answer pins the upstream for the rest of the build
+    const [addresses, other] = await Promise.all([
+      readTable(rpc, table),
+      independent.kind === "available" ? readTable(independent.client, table) : undefined,
+    ]);
+    if (
+      other !== undefined &&
+      (other.length !== addresses.length || other.some((a, i) => a !== addresses[i]))
+    ) {
+      throw new ChainError("invalid-request", "the endpoints disagree on a swap lookup table");
     }
-    throw error;
+    tables.push({ address: table, addresses });
   }
-  const prepared = await finishPrepared(ctx, {
+
+  const unsigned = await solana.build(rpc, network, from, {
+    kind: "swap",
+    instructions,
+    lookupTables: tables,
+  });
+  return {
     account,
     network,
     from,
@@ -1713,15 +1703,45 @@ export const prepareSolanaSwap = async (
     unsigned,
     rpc,
     independent,
-    apis,
     intentOf: (request) => {
       const intent = decodeSolana(request, from);
-      assertJupiterIntent(quote, intent, from, ctx.options.jupiterFee);
+      assertJupiterIntent(quote, intent, from, reads.jupiterFee);
       return intent;
     },
-    flags,
-    lookupTables: tables,
-  });
+  };
+};
+
+export const assertFreshJupiterQuote = (quote: JupiterBuild, now: number): void => {
+  const age = now - quote.fetchedAt;
+  if (!Number.isFinite(age) || age < 0 || age > QUOTE_MAX_AGE_MS) {
+    throw new ChainError("invalid-request", "the swap quote is stale — fetch a fresh one");
+  }
+};
+
+export const quoteSolanaSwap = async (
+  reads: SwapReads,
+  account: AccountRef,
+  quote: JupiterBuild,
+): Promise<JupiterSwapQuote> => {
+  const { network } = quote;
+  const inputs = await swapInputs(reads, { account, network, quote, fee: "normal" });
+  const { request, maxFee, limit } = await priceUnsigned({ options: reads }, inputs);
+  await solana.simulateUnits(inputs.rpc, request.message, limit);
+  return { ...quote, networkFees: [{ network, units: maxFee }] };
+};
+
+export const prepareSolanaSwap = async (
+  ctx: RouteContext,
+  input: Extract<ChainRequestInput, { method: "solana-swap" }>,
+): Promise<PreparedRequest> => {
+  const { account, network, quote } = input;
+  const from = await accountAddressOf(ctx, account, "solana.bip44-change", network);
+  if (quote.taker !== from) {
+    throw new ChainError("invalid-request", "the swap quote is for a different taker");
+  }
+  const inputs = await swapInputs(ctx.options, input);
+  const prepared = await finishPrepared(ctx, { ...inputs, apis: ctx.options.chains });
+  assertFreshJupiterQuote(quote, ctx.options.now());
   const maxFee = BigInt(prepared.intent.fee?.max.amount ?? "0");
   assertJupiterSimulation(quote, prepared.simulation, maxFee);
   const rerun = prepared.resimulate;
