@@ -18,6 +18,6 @@
     "@solana/transactions": "8.7.0",
     "cborg": "7.0.1",
     "ox": "1.10.7",
-    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.4001"
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.5000"
   }
 }
