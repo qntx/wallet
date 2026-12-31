@@ -26,6 +26,8 @@ export type HyperliquidAgentRegistry = {
   readonly refresh: () => Promise<void>;
   /** Mark a listed agent enabled — layer 3's enable flow calls this after HL confirmation. */
   readonly markEnabled: (address: string) => void;
+  /** Stop signing with an address without latching a venue rejection. */
+  readonly suspend: (address: string) => void;
   /** Mark an agent rejected by Hyperliquid (revoked / account unfunded) — fail fast next time. */
   readonly markRejected: (address: string) => void;
   /**
@@ -98,6 +100,9 @@ export function createHyperliquidAgentRegistry(options: {
     },
     markEnabled: (address) => {
       enabled.add(address.toLowerCase());
+    },
+    suspend: (address) => {
+      enabled.delete(address.toLowerCase());
     },
     markRejected: (address) => {
       rejected.add(address.toLowerCase());

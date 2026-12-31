@@ -411,6 +411,24 @@ const normalizeApproval = (contract: WireApproval): PolymarketApproval => ({
   approved: contract.approved,
 });
 
+/** A signing preflight needs both deployment sources. Ordinary reads retain transport errors. */
+export async function locateForSigning(
+  account: PolymarketAccountReads,
+  group: AppGroup,
+): Promise<PolymarketAccount> {
+  try {
+    return await account.locate(group);
+  } catch (error) {
+    if (
+      error instanceof PolymarketError &&
+      (error.category === "network" || error.category === "timeout")
+    ) {
+      throw new PolymarketError("unavailable", "wallet deployment unverified");
+    }
+    throw error;
+  }
+}
+
 export function createPolymarketAccount(options: {
   readonly http: PolymarketHttp;
   readonly l2: PolymarketL2;
@@ -431,13 +449,17 @@ export function createPolymarketAccount(options: {
       pending = run();
       located.set(key, pending);
     }
-    const account = await pending;
-    /* Only a deployed wallet is a permanent fact — an undeployed result goes stale the moment a
-       deploy confirms, so it is dropped once settled and the next call re-probes. */
-    if (!account.deployed && located.get(key) === pending) {
-      located.delete(key);
+    // A failed probe or an undeployed wallet is not a permanent fact. Only share it in flight.
+    let account: PolymarketAccount | undefined;
+    try {
+      account = await pending;
+      // This cached result is also public; its signer and wallet authorize later requests.
+      return Object.freeze(account);
+    } finally {
+      if (account?.deployed !== true && located.get(key) === pending) {
+        located.delete(key);
+      }
     }
-    return account;
   };
 
   function refreshAllowance(

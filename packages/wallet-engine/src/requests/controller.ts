@@ -551,6 +551,13 @@ export type { RequestStage } from "./stage.ts";
 export type PendingRequest = {
   readonly id: string;
   readonly origin: RequestOrigin;
+  /** Only supplied to the synchronous app review check. Never published or persisted. */
+  readonly appTypedData?: {
+    readonly signer: string;
+    readonly source: string;
+    /** Bind this approval to its owning flow during the synchronous review. */
+    readonly cancelOn: (signal: AbortSignal) => void;
+  };
   readonly method: RequestMethod;
   readonly account:
     | AccountRef
@@ -746,6 +753,7 @@ type Resimulation = {
 };
 
 type Built = {
+  readonly signer?: string;
   readonly account:
     | AccountRef
     | SparkAccountRef
@@ -797,8 +805,46 @@ type Settler = {
   readonly reject: (error: Error) => void;
 };
 
+type TypedRequest = Extract<SignRequest, { kind: "evm.typed-data" }>;
+
+const sameAccount = (a: AccountRef, b: TypedRequest["account"]): boolean =>
+  a.kind === "hd"
+    ? b.kind === "hd" &&
+      a.walletId === b.walletId &&
+      a.groupIndex === b.groupIndex &&
+      a.template === b.template
+    : b.kind === "imported" && a.keyId === b.keyId && a.family === b.family;
+
+/** Never let an app retain a writable reference to the signing account or replace reviewed bytes. */
+const snapshotTyped = (source: EvmSignInput, request: TypedRequest) => {
+  const account = Object.freeze({ ...source.account });
+  const { network, typedData } = request;
+  const input: EvmSignInput = {
+    ...source,
+    account,
+    network,
+    request: Object.freeze({ kind: "evm.typed-data", account, network, typedData }),
+  };
+  const assertUnchanged = (): void => {
+    const live = source.request;
+    if (
+      source.method !== "evm-sign" ||
+      live.kind !== "evm.typed-data" ||
+      source.network !== network ||
+      live.network !== network ||
+      live.typedData !== typedData ||
+      !sameAccount(account, source.account) ||
+      !sameAccount(account, live.account)
+    ) {
+      throw new WalletError("invalid-input", "the app signing request changed");
+    }
+  };
+  return { input, typedData, assertUnchanged };
+};
+
 type Entry = {
   readonly prepared: Run;
+  readonly assertUnchanged?: () => void;
   readonly stopTimer: () => void;
   readonly resimulation?: Resimulation;
   /** The input and app the request was built from — a `"max"` rebuild re-runs `build` with them. */
@@ -986,6 +1032,7 @@ export class RequestController extends Controller<RequestControllerState> {
   private readonly targets = new Map<string, string>();
   /** Requests still being built, request id → the prepare in flight. */
   private readonly preparing = new Map<string, Preparing>();
+  private generation = 0;
   private locked = true;
 
   constructor(options: RequestControllerOptions) {
@@ -995,6 +1042,7 @@ export class RequestController extends Controller<RequestControllerState> {
   }
 
   async init(): Promise<void> {
+    this.generation += 1;
     this.locked = false;
     for (const preparing of this.preparing.values()) {
       preparing.voided = true;
@@ -1012,6 +1060,16 @@ export class RequestController extends Controller<RequestControllerState> {
     await Promise.resolve();
   }
 
+  /** Capture before asynchronous app preflight. The returned check rejects even a switch back. */
+  readonly checkpoint = (): (() => void) => {
+    const { generation } = this;
+    return () => {
+      if (generation !== this.generation) {
+        throw new RequestEndedError("invalidated", "the request session changed", false);
+      }
+    };
+  };
+
   /** Locking is not consent: every unfinished request becomes `invalidated` and frees its resources. */
   lock(): void {
     this.locked = true;
@@ -1024,6 +1082,7 @@ export class RequestController extends Controller<RequestControllerState> {
    * invariant 1).
    */
   invalidateAll(): void {
+    this.generation += 1;
     for (const preparing of this.preparing.values()) {
       preparing.voided = true;
     }
@@ -1060,10 +1119,25 @@ export class RequestController extends Controller<RequestControllerState> {
     await this.log.clear();
   }
 
-  async prepare(input: RequestInput, app?: AppOrigin): Promise<PendingRequest> {
+  /** Only an app may check the assembled request synchronously before it becomes approvable. */
+  async prepare(
+    source: RequestInput,
+    app?: AppOrigin,
+    check?: (request: PendingRequest) => void,
+  ): Promise<PendingRequest> {
     if (this.locked) {
-      throw new Error("requests require an unlocked vault");
+      throw new WalletError("locked", "requests require an unlocked vault");
     }
+    if (check !== undefined && app === undefined) {
+      throw new Error("only an app can check a request before publication");
+    }
+    const snapshot =
+      check !== undefined &&
+      source.method === "evm-sign" &&
+      source.request.kind === "evm.typed-data"
+        ? snapshotTyped(source, source.request)
+        : undefined;
+    const input = snapshot?.input ?? source;
     if (app !== undefined && !isAppOrigin(app)) {
       throw new Error("an app request needs a well-formed app id");
     }
@@ -1138,68 +1212,99 @@ export class RequestController extends Controller<RequestControllerState> {
       voided: false,
     };
     this.preparing.set(id, preparing);
-    let built: Built;
-    let scanOutcome: RiskScanOutcome | undefined;
+    let built: Built | undefined;
+    let request: PendingRequest;
+    let owner: AbortSignal | undefined;
+    let resimulation: Resimulation | undefined;
     try {
       built = await this.build(input, id, app);
-      /* The scan runs inside the try so an invalidation during it still voids the request. */
-      scanOutcome = await this.scan(built);
+      const scanOutcome = await this.scan(built);
+      const createdAt = this.options.now();
+      const assembled = this.assemble(built, origin, originStatus, scanOutcome);
+      ({ resimulation } = assembled);
+      const { checks } = assembled;
+      request = {
+        id,
+        origin: origin ?? app ?? { kind: "internal" },
+        method: input.method,
+        account: built.account,
+        network: built.network,
+        ...(target === undefined ? {} : { target }),
+        stage: "awaiting-approval",
+        display: built.display,
+        verification: assembled.verification,
+        checks,
+        risk: assembled.risk,
+        ...(scanOutcome === undefined ? {} : { riskScan: scanOutcome }),
+        ...(built.simulation === undefined
+          ? {}
+          : { simulation: built.simulation, simulatedAt: createdAt }),
+        ...(built.tronFee === undefined ? {} : { tronFee: built.tronFee }),
+        ...(built.solana === undefined ? {} : { solana: built.solana }),
+        ...(built.bitcoin === undefined ? {} : { bitcoin: built.bitcoin }),
+        ...(built.broadcast === undefined ? {} : { broadcast: built.broadcast }),
+        createdAt,
+        expiresAt: createdAt + REQUEST_TTL_MS,
+      };
+      if (!preparing.voided) {
+        snapshot?.assertUnchanged();
+        // Compare the private snapshot directly; no source or derived review data enters state.
+        check?.(
+          snapshot === undefined || built.signer === undefined
+            ? request
+            : {
+                ...request,
+                appTypedData: {
+                  signer: built.signer,
+                  source: snapshot.typedData,
+                  cancelOn: (signal) => {
+                    owner = signal;
+                  },
+                },
+              },
+        );
+      }
+      if (preparing.voided || owner?.aborted === true) {
+        throw new RequestEndedError(
+          "invalidated",
+          "the request was invalidated while it was being prepared",
+          false,
+        );
+      }
     } catch (error) {
       this.unclaim(id);
+      built?.run.release();
+      if (check !== undefined && error instanceof ChainError) {
+        throw new WalletError("invalid-input", "the app signing request is invalid");
+      }
       throw error;
     } finally {
       this.preparing.delete(id);
     }
-    if (preparing.voided) {
-      built.run.release();
-      this.unclaim(id);
-      throw new RequestEndedError(
-        "invalidated",
-        "the request was invalidated while it was being prepared",
-        false,
-      );
-    }
-    const createdAt = this.options.now();
-    const assembled = this.assemble(built, origin, originStatus, scanOutcome);
-    const { checks } = assembled;
-    const request: PendingRequest = {
-      id,
-      origin: origin ?? app ?? { kind: "internal" },
-      method: input.method,
-      account: built.account,
-      network: built.network,
-      ...(target === undefined ? {} : { target }),
-      stage: "awaiting-approval",
-      display: built.display,
-      verification: assembled.verification,
-      checks,
-      risk: assembled.risk,
-      ...(scanOutcome === undefined ? {} : { riskScan: scanOutcome }),
-      ...(built.simulation === undefined
-        ? {}
-        : { simulation: built.simulation, simulatedAt: createdAt }),
-      ...(built.tronFee === undefined ? {} : { tronFee: built.tronFee }),
-      ...(built.solana === undefined ? {} : { solana: built.solana }),
-      ...(built.bitcoin === undefined ? {} : { bitcoin: built.bitcoin }),
-      ...(built.broadcast === undefined ? {} : { broadcast: built.broadcast }),
-      createdAt,
-      expiresAt: createdAt + REQUEST_TTL_MS,
-    };
     const stopTimer = this.options.setTimer(REQUEST_TTL_MS, () => {
       if (this.getState().requests[id]?.stage === "awaiting-approval") {
         this.end(id, "expire");
       }
     });
-    const { resimulation } = assembled;
+    // Subscribe before the first notification, even if an adapter delays returning the id.
+    const signal = owner;
+    const cancel = () => {
+      this.end(id, "reject");
+    };
+    signal?.addEventListener("abort", cancel, { once: true });
     this.entries.set(id, {
       prepared: built.run,
-      stopTimer,
+      ...(snapshot === undefined ? {} : { assertUnchanged: snapshot.assertUnchanged }),
+      stopTimer: () => {
+        signal?.removeEventListener("abort", cancel);
+        stopTimer();
+      },
       ...(resimulation === undefined ? {} : { resimulation }),
       input,
       ...(app === undefined ? {} : { app }),
     });
-    this.put(request);
     this.openSettler(id);
+    this.put(request);
     return request;
   }
 
@@ -1700,6 +1805,7 @@ export class RequestController extends Controller<RequestControllerState> {
         account: prepared.account,
         network: prepared.network,
         display: prepared.intent,
+        ...(app !== undefined && kind === "evm.typed-data" ? { signer: prepared.signer } : {}),
         checks: collectChecks([
           isTransaction && prepared.intent.verifiability !== "full" ? "decode-partial" : undefined,
           message?.kind === "typed-data" &&
@@ -2316,12 +2422,14 @@ export class RequestController extends Controller<RequestControllerState> {
       refresh();
     }
     try {
+      entry.assertUnchanged?.();
       const result =
         entry.prepared.factor === "none"
           ? await entry.prepared.submit()
           : await entry.prepared.submit(this.requireVerify(options.verify), () => {
               this.commit(id);
             });
+      entry.assertUnchanged?.();
       this.commit(id);
       entry.stopTimer();
       this.entries.delete(id);

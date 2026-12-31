@@ -219,6 +219,7 @@ type AppFlow<D extends AppDetail = NoDetail> = {
     readonly current: () => AppGroupState<D>;
     readonly write: (patch: AppGroupPatch<D>) => void;
     readonly stale: () => boolean;
+    readonly assertActive: (review?: PendingRequest) => void;
 };
 
 // @public
@@ -279,7 +280,8 @@ type AppProvider<D extends AppDetail = NoDetail> = {
 
 // @public
 type AppRequests = {
-    readonly prepare: (input: RequestInput) => Promise<PendingRequest>;
+    readonly checkpoint?: RequestController["checkpoint"];
+    readonly prepare: (input: RequestInput, check?: (request: PendingRequest) => void) => Promise<PendingRequest>;
     readonly outcome: RequestController["outcome"];
     readonly reject: RequestController["reject"];
 };
@@ -1491,6 +1493,11 @@ type PayParams = {
 type PendingRequest = {
     readonly id: string;
     readonly origin: RequestOrigin;
+    readonly appTypedData?: {
+        readonly signer: string;
+        readonly source: string;
+        readonly cancelOn: (signal: AbortSignal) => void;
+    };
     readonly method: RequestMethod;
     readonly account: AccountRef | SparkAccountRef | NostrKeyRef | SolanaAccount | BitcoinAccount | BitcoinGroup;
     readonly network: string;
@@ -1692,6 +1699,7 @@ class RequestController extends Controller<RequestControllerState> {
     approve(id: string, method: "solana-sign", options?: ApproveOptions): Promise<SolanaSignResult>;
     // (undocumented)
     approve(id: string, method: "bitcoin-sign", options?: ApproveOptions): Promise<BitcoinSignResult>;
+    readonly checkpoint: () => (() => void);
     // (undocumented)
     clearSignLog(): Promise<void>;
     // (undocumented)
@@ -1702,8 +1710,7 @@ class RequestController extends Controller<RequestControllerState> {
     invalidateOrigin(origin: string): void;
     lock(): void;
     outcome(id: string): Promise<RequestResult>;
-    // (undocumented)
-    prepare(input: RequestInput, app?: AppOrigin): Promise<PendingRequest>;
+    prepare(source: RequestInput, app?: AppOrigin, check?: (request: PendingRequest) => void): Promise<PendingRequest>;
     quoteMaxSend(params: Omit<Extract<RequestInput, {
         readonly method: "send";
     }>, "amount" | "method" | "origin">): Promise<MaxSendQuote>;

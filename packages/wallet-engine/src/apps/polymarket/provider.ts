@@ -74,7 +74,7 @@ export type PolymarketProviderOptions = CollateralOptions & {
   /** The encrypted apps store — the relay record lives here, scoped per group. */
   readonly storage: AppStorage;
   /** The approval pipeline orders are signed through. */
-  readonly requests: Pick<AppRequests, "prepare" | "outcome">;
+  readonly requests: Pick<AppRequests, "prepare" | "outcome" | "checkpoint">;
   /** Order salts come from this — 8 bytes → 53-bit. */
   readonly random: (length: number) => Uint8Array;
   /** The Polygon RPC `locate` proves account-wallet code against — a relayer hint is never proof. */
@@ -116,7 +116,7 @@ export function createPolymarketProvider(options: PolymarketProviderOptions): Po
   });
   const signerOf = async (group: AppGroup): Promise<`0x${string}`> => {
     if (options.account === undefined) {
-      throw new PolymarketError("not-enabled", "this provider has no account api");
+      throw new PolymarketError("not-enabled", "no account api");
     }
     /* The signature chain names the group account: Polygon. */
     let resolved;
@@ -131,7 +131,7 @@ export function createPolymarketProvider(options: PolymarketProviderOptions): Po
       /* A lock landing between the store read and this derivation is the same gate — the
          session close is event-ordered, so a kernel `locked` still maps to unlock-required. */
       if (error instanceof WalletError && error.code === "locked") {
-        throw new PolymarketError("unlock-required", "the vault is locked", { cause: error });
+        throw new PolymarketError("unlock-required", "vault locked", { cause: error });
       }
       throw error;
     }

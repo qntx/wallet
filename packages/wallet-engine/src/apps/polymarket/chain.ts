@@ -120,11 +120,19 @@ const corroborate = async <T extends string>(
   read: (client: PublicClient) => Promise<T>,
   mismatch: "unavailable" | "deployment-mismatch",
 ): Promise<T> => {
-  const primary = await read(networks.client(NETWORK));
+  let primary: T;
+  try {
+    primary = await read(networks.client(NETWORK));
+  } catch (error) {
+    if (error instanceof PolymarketError) {
+      throw error;
+    }
+    throw new PolymarketError("unavailable", "Polygon RPC unavailable");
+  }
   const independent = networks.independentClient(NETWORK);
   if (independent.kind === "available") {
     const secondary = await read(independent.client).catch((error: unknown) => {
-      throw new PolymarketError("unavailable", "the host endpoint could not answer a chain read", {
+      throw new PolymarketError("unavailable", "Polygon RPC unavailable", {
         cause: error,
       });
     });

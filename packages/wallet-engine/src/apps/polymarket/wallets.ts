@@ -44,7 +44,7 @@ export const requireDepositWallet = (located: PolymarketAccount): PolymarketAcco
   if (located.kind === "safe") {
     throw new PolymarketError(
       "needs-migration",
-      "this account only has a legacy Safe — migrate it to a deposit wallet first",
+      "migrate Safe to deposit wallet",
     );
   }
   if (!located.deployed) {

@@ -119,7 +119,7 @@ export function createPolymarketRelayer(options: {
     if (options.builder === undefined) {
       throw new PolymarketError(
         "builder-required",
-        "this step submits through the relayer, which needs the host's builder signer",
+        "relayer needs builder signer",
       );
     }
     const headers = await options.builder

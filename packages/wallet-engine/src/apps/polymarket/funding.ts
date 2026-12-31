@@ -17,6 +17,7 @@
 import { RequestEndedError } from "../spi.ts";
 import type { AppGroup, AppRequests, EvmFee } from "../spi.ts";
 import { approveData, transferData, unwrapData, wrapData } from "./abi.ts";
+import { locateForSigning } from "./account.ts";
 import type { PolymarketAccountReads } from "./account.ts";
 import type { PolymarketChain } from "./chain.ts";
 import { COLLATERAL_OFFRAMP, COLLATERAL_ONRAMP, PUSD, USDC, USDC_E } from "./constants.ts";
@@ -78,7 +79,7 @@ const stablecoinAddress = (asset: PolymarketStablecoin): `0x${string}` =>
 export function createPolymarketFunding(options: PolymarketFundingOptions): PolymarketFunding {
   const requirePipeline = (): Pick<AppRequests, "prepare" | "outcome"> => {
     if (options.requests === undefined) {
-      throw new PolymarketError("not-enabled", "this provider has no request pipeline");
+      throw new PolymarketError("not-enabled", "missing request pipeline");
     }
     return options.requests;
   };
@@ -105,9 +106,9 @@ export function createPolymarketFunding(options: PolymarketFundingOptions): Poly
     deposit: async (group, { amount, fee, asset = "pUSD" }) => {
       const requests = requirePipeline();
       if (amount <= 0n) {
-        throw new PolymarketError("invalid-input", "the amount must be positive");
+        throw new PolymarketError("invalid-input", "amount must be positive");
       }
-      const located = requireDepositWallet(await options.account.locate(group));
+      const located = requireDepositWallet(await locateForSigning(options.account, group));
       if (asset === "pUSD") {
         const pending = await requests.prepare({
           method: "send",
@@ -177,19 +178,21 @@ export function createPolymarketFunding(options: PolymarketFundingOptions): Poly
       };
     },
 
-    withdraw: async (group, { amount, asset = "pUSD" }) => {
+    withdraw: async (selected, { amount, asset = "pUSD" }) => {
+      const group = { ...selected };
+      const checkSession = options.relay.checkpoint?.();
       requirePipeline();
       if (amount <= 0n) {
-        throw new PolymarketError("invalid-input", "the amount must be positive");
+        throw new PolymarketError("invalid-input", "amount must be positive");
       }
       /* The batch submits through the builder-signed relayer — refuse before any request. */
       if (!options.hasBuilder) {
         throw new PolymarketError(
           "builder-required",
-          "withdrawing needs the host's builder signer",
+          "relayer needs builder signer",
         );
       }
-      const located = requireDepositWallet(await options.account.locate(group));
+      const located = requireDepositWallet(await locateForSigning(options.account, group));
       const balance = await options.chain.erc20Balance(PUSD, located.wallet);
       if (amount > balance) {
         throw new PolymarketError(
@@ -224,7 +227,7 @@ export function createPolymarketFunding(options: PolymarketFundingOptions): Poly
         ];
         metadata = `Withdraw ${asset}`;
       }
-      return options.relay.run({ group, located, kind: "withdraw", calls, metadata });
+      return options.relay.run({ group, located, kind: "withdraw", calls, metadata, checkSession });
     },
   };
 }

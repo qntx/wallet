@@ -1042,12 +1042,12 @@ describe("app-sourced request origins", () => {
       { kind: "app", id: "polymarket" },
     ]);
 
-    /* The stamped prepare takes one argument — a forged origin is ignored outright. */
-    const forge: (request: RequestInput, origin?: unknown) => Promise<PendingRequest> =
-      polymarket!.requests.prepare;
-    await forge(input, { kind: "app", id: "hyperliquid" });
-    await forge(input, { kind: "internal" });
-    await forge(input, { kind: "browser", origin: "https://dapp.example" });
+    /* The stamped prepare ignores any extra origin argument. */
+    const forge = (origin: unknown): Promise<PendingRequest> =>
+      Reflect.apply(polymarket!.requests.prepare, undefined, [input, origin]);
+    await forge({ kind: "app", id: "hyperliquid" });
+    await forge({ kind: "internal" });
+    await forge({ kind: "browser", origin: "https://dapp.example" });
     expect(prepared).toStrictEqual([
       { kind: "app", id: "hyperliquid" },
       { kind: "app", id: "polymarket" },

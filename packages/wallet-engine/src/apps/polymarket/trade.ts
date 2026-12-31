@@ -26,8 +26,8 @@ import type * as z from "zod/mini";
 
 import type { Wallet } from "@qntx/wallet";
 
-import { RequestEndedError } from "../spi.ts";
 import type { AppAvailability, AppGroup, AppRequests, SetTimer } from "../spi.ts";
+import { locateForSigning } from "./account.ts";
 import type { PolymarketAccountReads } from "./account.ts";
 import { PolymarketError } from "./errors.ts";
 import type { PolymarketL2 } from "./l2.ts";
@@ -39,7 +39,6 @@ import {
   polymarketOrderId,
   quoteLimit,
   quoteMarket,
-  typedDataSignDocument,
   wireSignature,
 } from "./orders.ts";
 import type {
@@ -51,6 +50,8 @@ import type {
 } from "./orders.ts";
 import type { PolymarketPositions } from "./positions.ts";
 import { clobCancelResponse, clobPostOrderResponse } from "./schemas.ts";
+import { ownerSignature, prepareOwner } from "./signing.ts";
+import { requireDepositWallet } from "./wallets.ts";
 
 const ORDER_ID = /^0x[0-9a-fA-F]{64}$/;
 const GTD_MIN_SECONDS = 180;
@@ -63,7 +64,6 @@ const RECONCILE_MS = [0, 2000, 5000] as const;
 const RECONCILE_LATE_POLL_MS = 10_000;
 const RECONCILE_LATE_WINDOW_MS = 600_000;
 const MAX_UNRESOLVED = 64;
-const NETWORK = "eip155:137";
 
 const reconcileStatus = (
   orderId: string,
@@ -227,7 +227,7 @@ export type PolymarketTradeOptions = {
   readonly l2: PolymarketL2;
   readonly account: PolymarketAccountReads;
   readonly markets: PolymarketMarkets;
-  readonly requests: Pick<AppRequests, "prepare" | "outcome">;
+  readonly requests: Pick<AppRequests, "prepare" | "outcome" | "checkpoint">;
   /** Vault lock/unlock — a lock drops every pending `unknown` outcome. */
   readonly wallet: Wallet;
   readonly random: (length: number) => Uint8Array;
@@ -238,13 +238,6 @@ export type PolymarketTradeOptions = {
   /** Only the bytes32 `code` reaches the signed order — the host's `sign` is provider config. */
   readonly builder?: { readonly code?: `0x${string}` };
 };
-
-const accountRef = (group: AppGroup) => ({
-  kind: "hd" as const,
-  walletId: group.walletId,
-  groupIndex: group.groupIndex,
-  template: "evm.bip44" as const,
-});
 
 const pendingKey = (group: AppGroup, orderId: string) =>
   `${group.walletId}|${group.groupIndex}|${orderId}`;
@@ -333,7 +326,7 @@ export function createPolymarketTrade(
       );
     }
     if (closed) {
-      throw new PolymarketError("close-only", "the account is in close-only mode");
+      throw new PolymarketError("close-only", "close-only mode");
     }
   };
 
@@ -588,28 +581,7 @@ export function createPolymarketTrade(
     apiKey: string,
     signedIn: number,
   ): Promise<PolymarketOrderOutcome> => {
-    let inner: Uint8Array;
-    try {
-      const result = await options.requests.outcome(requestId);
-      if (
-        !("kind" in result) ||
-        result.kind !== "evm.typed-data" ||
-        result.signature.length !== 65
-      ) {
-        throw new PolymarketError(
-          "unavailable",
-          "the request resolved without a typed-data signature",
-        );
-      }
-      inner = result.signature;
-    } catch (error) {
-      if (error instanceof RequestEndedError) {
-        throw new PolymarketError("approval-rejected", `the request was ${error.stage}`, {
-          cause: error,
-        });
-      }
-      throw error;
-    }
+    const inner = await ownerSignature(options.requests, requestId);
     const signature = wireSignature(inner, draft, domain);
     const body = orderBody(
       draft,
@@ -668,29 +640,23 @@ export function createPolymarketTrade(
       return params.kind === "limit" ? quoteLimit(params, book) : quoteMarket(params, book);
     },
 
-    place: async (group, params) => {
+    place: async (selected, input) => {
+      const current = options.requests.checkpoint?.();
+      const group = { ...selected };
+      const params = { ...input };
       validatePlace(params);
       /* Credentials first: a locked vault fails `unlock-required` before locate derives anything. */
       const creds = await options.l2.credentials(group);
       if (creds === undefined) {
-        throw new PolymarketError("not-enabled", "the group has no Polymarket credentials");
+        throw new PolymarketError("not-enabled", "no credentials");
       }
-      const located = await options.account.locate(group);
-      if (located.kind === "safe") {
-        throw new PolymarketError(
-          "needs-migration",
-          "the account resolves to a legacy Safe — migrate to a deposit wallet to trade",
-        );
-      }
-      if (!located.deployed) {
-        throw new PolymarketError("not-enabled", "the account wallet is not deployed yet");
-      }
+      const located = requireDepositWallet(await locateForSigning(options.account, group));
       /* A record written for another signer must never reach the approval — the L2 POST would
          refuse it anyway, but the user would already have signed the order. */
       if (creds.owner.toLowerCase() !== located.signer.toLowerCase()) {
         throw new PolymarketError(
           "not-enabled",
-          "the stored credentials belong to another signer — re-enable the account",
+          "signer mismatch",
         );
       }
       if (params.side === "BUY") {
@@ -718,17 +684,17 @@ export function createPolymarketTrade(
          after the vault locked is never registered for late reconcile. */
       watchLock();
       const signedIn = session;
-      const pending = await options.requests.prepare({
-        method: "evm-sign",
-        account: accountRef(group),
-        network: NETWORK,
-        request: {
-          kind: "evm.typed-data",
-          network: NETWORK,
-          account: accountRef(group),
-          typedData: typedDataSignDocument(draft, domain),
+      const pending = await prepareOwner(
+        options.requests,
+        group,
+        located,
+        {
+          kind: "order",
+          draft,
+          domain,
         },
-      });
+        current,
+      );
       const outcome = runOutcome(
         group,
         pending.id,
