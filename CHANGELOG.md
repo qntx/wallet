@@ -9,6 +9,13 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ## [Unreleased]
 
+### Added
+
+- `@qntx/wallet-engine/apps/hyperliquid`: interrupted orders, modifications and numeric cancels
+  now persist minimal encrypted recovery records via atomic `compareExchange` before dispatch,
+  reconcile once through `trade.recover(group)` without replay, and verify replacement oids and
+  fills against exact terms. (#649)
+
 ### Fixed
 
 - `@qntx/wallet-engine/apps/hyperliquid`: agent approval and renewal now bind `validUntil` to

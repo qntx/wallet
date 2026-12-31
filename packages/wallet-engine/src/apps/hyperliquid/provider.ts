@@ -4,7 +4,7 @@ import type { VerifyFactor, Wallet } from "@qntx/wallet";
 import type { ChainsApi } from "@qntx/wallet/chains";
 import { sessions } from "@qntx/wallet/sessions";
 
-import type { AppRequests, EngineLogger, EvmFee } from "../spi.ts";
+import type { AppRequests, AppStorage, EngineLogger, EvmFee } from "../spi.ts";
 import { createHyperliquidAccount } from "./account.ts";
 import type { HyperliquidAccount } from "./account.ts";
 import { createHyperliquidActions } from "./actions.ts";
@@ -263,6 +263,10 @@ export type HyperliquidProviderInternals = {
    * data; `{requestId, outcome}` lets the host show the approval prompt.
    */
   readonly userSigned: HyperliquidUserSigned;
+  /** End in-flight exchange sessions and late observers on lock. */
+  readonly reset: () => void;
+  /** Permanently close the exchange session and clear listeners. */
+  readonly close: () => void;
 };
 
 export type HyperliquidProviderOptions = Pick<
@@ -271,6 +275,8 @@ export type HyperliquidProviderOptions = Pick<
 > & {
   /** The wallet the kernel signs L1 actions for — `sessions(wallet)`. */
   readonly wallet: Wallet;
+  /** Optional encrypted app storage for crash-recoverable pending order records. */
+  readonly storage?: AppStorage;
   /**
    * The group's `evm.bip44` account on the signature chain — the apps context's account seam;
    * absent on a reads-only provider, whose enable/sign paths throw `not-enabled` first.
@@ -352,10 +358,12 @@ export function createHyperliquidProvider(
     ...signing,
     requests: requests ?? { prepare: readOnly, outcome: readOnly, reject: readOnly },
   });
-  const trading = { account, registry: agents };
   const exchange = createHyperliquidExchange({
     ...signing,
-    ...trading,
+    registry: agents,
+    network,
+    storage: options.storage,
+    coin: actions.coin,
   });
   return {
     markets,
@@ -370,10 +378,12 @@ export function createHyperliquidProvider(
     trade: createHyperliquidTrade({
       actions,
       exchange,
-      ...trading,
+      account,
       builderFor: options.builderFor,
     }),
     agents,
+    reset: exchange.reset,
+    close: exchange.close,
     reopen: async (group, verify) => {
       /* The registry already enforces owner-verified, enabled, unexpired — the kernel re-checks
          the rest: app lock on, limits intact, the factor verified against the recorded budget. */

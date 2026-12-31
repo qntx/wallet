@@ -238,38 +238,20 @@ const isSettled = (s: string): boolean => s === "synced" || s === "conflict" || 
 
 const tick = Promise.resolve();
 
-/**
- * A persistent EngineStore for lock/unlock tests: records survive close(), the way IndexedDB does —
- * unlike createMemoryEngineStore, which clears its backing on close.
- */
+/** A shared backing with optional stalls before individual writes. */
 function persistentEngineStore(
   backing: Map<string, Map<string, Uint8Array>>,
   hooks?: Map<string, () => Promise<void>>,
 ): EngineStore {
   return {
     collection(name: string) {
-      let table = backing.get(name);
-      if (table === undefined) {
-        table = new Map<string, Uint8Array>();
-        backing.set(name, table);
-      }
+      const col = createMemoryEngineStore({ collections: backing }).collection(name);
       return {
-        get: async (key) => {
-          await tick;
-          return table.get(key);
-        },
+        ...col,
         put: async (key, bytes) => {
           await tick;
           await hooks?.get(`${name}${key}`)?.();
-          table.set(key, bytes);
-        },
-        delete: async (key) => {
-          await tick;
-          table.delete(key);
-        },
-        list: async () => {
-          await tick;
-          return [...table.keys()];
+          await col.put(key, bytes);
         },
       };
     },

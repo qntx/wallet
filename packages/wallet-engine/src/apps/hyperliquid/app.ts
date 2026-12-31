@@ -66,6 +66,7 @@ export function hyperliquid(
       const provider = createHyperliquidProvider({
         wallet: context.wallet,
         account: context.account,
+        storage: context.storage,
         network,
         fetch: context.fetch,
         setTimer: context.setTimer,
@@ -108,10 +109,14 @@ export function hyperliquid(
         provider: enable.provider,
         unlock: provider.agents.refresh,
         lock: () => {
+          provider.reset();
           provider.agents.reset();
           hints.reset();
         },
-        close: () => socket.close(),
+        close: () => {
+          provider.close();
+          socket.close();
+        },
       };
     },
   };

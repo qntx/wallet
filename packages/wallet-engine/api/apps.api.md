@@ -352,6 +352,7 @@ export type AppStatus = "disabled" | "enabling" | "enabled" | "needs-reauthoriza
 export type AppStorage = {
     readonly get: (group: AppGroup, name: string) => Promise<Uint8Array | undefined>;
     readonly put: (group: AppGroup, name: string, bytes: Uint8Array) => Promise<void>;
+    readonly compareExchange: (group: AppGroup, name: string, expected: Uint8Array | undefined, next: Uint8Array | undefined) => Promise<boolean>;
     readonly delete: (group: AppGroup, name: string) => Promise<void>;
     readonly list: (group: AppGroup) => Promise<ReadonlyArray<string>>;
     readonly groups: () => Promise<ReadonlyArray<AppGroup>>;
@@ -757,6 +758,7 @@ const eligibilityResponse: z.ZodMiniObject<{
 type EngineCollection = {
     readonly get: (key: string) => Promise<Uint8Array | undefined>;
     readonly put: (key: string, bytes: Uint8Array) => Promise<void>;
+    readonly compareExchange: (key: string, expected: Uint8Array | undefined, next: Uint8Array | undefined) => Promise<boolean>;
     readonly delete: (key: string) => Promise<void>;
     readonly list: () => Promise<ReadonlyArray<string>>;
 };

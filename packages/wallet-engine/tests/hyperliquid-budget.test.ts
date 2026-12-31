@@ -40,6 +40,7 @@ type BundleResult = {
 const LAZY_SUBMODULES: ReadonlyArray<string> = [
   "src/apps/hyperliquid/domain.ts",
   "src/apps/hyperliquid/agent-180d.ts",
+  "src/apps/hyperliquid/recovery.ts",
 ];
 
 /**
@@ -168,7 +169,8 @@ it("keeps_entry_within_headroom_budget", () => {
   ]);
   const split = at(results, 0);
   const flat = at(results, 1);
-  expect(entry).toContain("budget: 21 * 1024,");
+  expect(entry).toContain("budget: 22 * 1024,");
+  expect(entry).toContain("entryBudget: 15_800,");
   expect(entry).toContain(
     `forbidden: [${APPROVED_MARKERS.map((marker) => `"${marker}"`).join(", ")}],`,
   );
@@ -183,7 +185,7 @@ it("keeps_entry_within_headroom_budget", () => {
     expect(split.modules).toContain(sub);
   }
   expect(split.entryGzip).toBeLessThanOrEqual(15800);
-  expect(flat.gzip).toBeLessThanOrEqual(21 * 1024);
+  expect(flat.gzip).toBeLessThanOrEqual(22 * 1024);
 });
 
 it("rejects injected zod, valibot, viem, and Hyperliquid SDK request API imports with the offending module path", () => {

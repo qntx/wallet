@@ -145,10 +145,12 @@ const ENTRIES: ReadonlyArray<Entry> = [
   {
     name: "apps-hyperliquid",
     source: "src/apps/hyperliquid/index.ts",
-    /* Measured 15792 B: full provider with local wire validation, the SDK transport error and
-       CCTP deposit reads (≤ 15 800 B entry target under the 21 KiB budget, leaving headroom for
-       order recovery). */
-    budget: 21 * 1024,
+    /* Measured 22035 B flat (15792 baseline + 1113 WE-HL-DOMAINS + 881 WE-HL-AGENT-180D +
+       4249 WE-HL-ORDER-RECOVERY) and 9830 B split entry (budget 15800 B): zero-schema provider
+       with local wire validation, lazy EIP-712 domain checks, 180-day agent binding, encrypted
+       order/modify/cancel recovery ledger, SDK transport error and CCTP deposit reads. 22 KiB
+       flat ceiling by owner decision of 2026-12-31. */
+    budget: 22 * 1024,
     entryBudget: 15_800,
     external: ["@qntx/wallet", "@qntx/wallet/chains", "@qntx/wallet/sessions"],
     forbidden: ["polymarket.com", "@qntx/fiat24", "api.fiat24", "zod", "valibot", "valierror"],

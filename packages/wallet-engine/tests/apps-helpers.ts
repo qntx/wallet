@@ -42,6 +42,7 @@ import type { Independent } from "../src/networks/controller.ts";
 import { AcknowledgementRequiredError, RequestController } from "../src/requests/controller.ts";
 import { SignersController } from "../src/signers/controller.ts";
 import type { SparkController } from "../src/spark/controller.ts";
+import { sameBytes } from "../src/store/guard.ts";
 import { createMemoryEngineStore } from "../src/store/memory.ts";
 import type { EngineStore } from "../src/store/port.ts";
 import { TransactionController } from "../src/transactions/controller.ts";
@@ -976,6 +977,18 @@ export const restartableStore = (
             if (!closed) {
               table.set(key, new Uint8Array(bytes));
             }
+          },
+          compareExchange: async (key, expected, next) => {
+            await Promise.resolve();
+            if (closed || !sameBytes(table.get(key), expected)) {
+              return false;
+            }
+            if (next === undefined) {
+              table.delete(key);
+            } else {
+              table.set(key, new Uint8Array(next));
+            }
+            return true;
           },
           delete: async (key) => {
             await Promise.resolve();

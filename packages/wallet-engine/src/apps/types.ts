@@ -264,6 +264,16 @@ export type AppContext<D extends AppDetail = NoDetail> = {
 export type AppStorage = {
   readonly get: (group: AppGroup, name: string) => Promise<Uint8Array | undefined>;
   readonly put: (group: AppGroup, name: string, bytes: Uint8Array) => Promise<void>;
+  /**
+   * Atomically replace equal authenticated bytes. Undefined means absent/delete; corrupt rows throw
+   * invalid-input.
+   */
+  readonly compareExchange: (
+    group: AppGroup,
+    name: string,
+    expected: Uint8Array | undefined,
+    next: Uint8Array | undefined,
+  ) => Promise<boolean>;
   readonly delete: (group: AppGroup, name: string) => Promise<void>;
   /** The group's own record names — the `name` part of every key it owns. */
   readonly list: (group: AppGroup) => Promise<ReadonlyArray<string>>;

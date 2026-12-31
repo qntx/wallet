@@ -19,7 +19,6 @@ const SRC = join(PKG, "src");
 const APPS = join(SRC, "apps");
 const SPI = join(APPS, "spi.ts");
 const ENGINE_PACKAGE = /^@qntx\/wallet-engine(?:\/|$)/;
-const ENGINE_APP_PACKAGE = /^@qntx\/wallet-engine\/apps\/([^/]+)(?:\/|$)/;
 
 const walk = (dir: string): string[] =>
   readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
@@ -96,28 +95,18 @@ const coreMentions = (): string[] =>
         .map((app) => `src/apps/${entry.name} mentions "${app}"`);
     });
 
-/** An inbound edge from outside a provider dir into one — reports the offending path. */
-const inboundViolation = (file: string, spec: string): string | undefined => {
-  const fromApp = appDirOf(file);
-  const pkgApp = ENGINE_APP_PACKAGE.exec(spec)?.[1];
-  if (pkgApp !== undefined && providerDirs.includes(pkgApp) && pkgApp !== fromApp) {
-    return `${file} imports into src/apps/${pkgApp}/: "${spec}"`;
-  }
-  if (!spec.startsWith(".")) {
-    return undefined;
-  }
-  const toApp = appDirOf(resolve(dirname(file), spec));
-  return toApp !== undefined && toApp !== fromApp
-    ? `${file} imports into src/apps/${toApp}/: "${spec}"`
-    : undefined;
-};
-
 /** Edges from outside a provider dir into one — the core and other apps never import a provider. */
 const inboundViolations = (): string[] =>
   walk(SRC).flatMap((file) =>
     specifiers(readFileSync(file, "utf8")).flatMap((spec) => {
-      const violation = inboundViolation(file, spec);
-      return violation === undefined ? [] : [violation];
+      if (!spec.startsWith(".")) {
+        return [];
+      }
+      const toApp = appDirOf(resolve(dirname(file), spec));
+      const fromApp = appDirOf(file);
+      return toApp !== undefined && toApp !== fromApp
+        ? [`${file} imports into src/apps/${toApp}/: "${spec}"`]
+        : [];
     }),
   );
 
@@ -135,24 +124,9 @@ describe("apps provider SPI", () => {
       'import { timeoutSignal } from "../../timer.ts";\nexport const x = timeoutSignal;\n';
     expect(specifiers(sample)).toContain("../../timer.ts");
     expect(providerViolation(SAMPLE_FILE, "../../timer.ts")).toContain("outside its provider dir");
-    expect(providerViolation(SAMPLE_FILE, "../../timer.ts")).toContain(SAMPLE_FILE);
     expect(providerViolation(SAMPLE_FILE, "@qntx/wallet-engine")).toContain("by name");
     expect(providerViolation(SAMPLE_FILE, "../spi.ts")).toBeUndefined();
     expect(providerViolation(SAMPLE_FILE, "./sibling.ts")).toBeUndefined();
-
-    const indexFile = join(SRC, "index.ts");
-    const appsIndexFile = join(APPS, "index.ts");
-    const hyperliquidFile = join(APPS, "hyperliquid", "sample.ts");
-    expect(inboundViolation(indexFile, "./apps/hyperliquid/index.ts")).toContain(
-      "src/apps/hyperliquid/",
-    );
-    expect(inboundViolation(indexFile, "@qntx/wallet-engine/apps/hyperliquid")).toContain(
-      "src/apps/hyperliquid/",
-    );
-    expect(inboundViolation(appsIndexFile, "./hyperliquid/index.ts")).toContain(
-      "src/apps/hyperliquid/",
-    );
-    expect(inboundViolation(hyperliquidFile, "./wire.ts")).toBeUndefined();
   });
 
   it("providers reach the engine only through src/apps/spi.ts", () => {

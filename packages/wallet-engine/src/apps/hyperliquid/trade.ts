@@ -6,15 +6,19 @@ import type {
   HyperliquidModifyParams,
   HyperliquidOrderParams,
 } from "./actions.ts";
-import type { HyperliquidGroup, HyperliquidAgentRegistry } from "./agents.ts";
+import type { HyperliquidGroup } from "./agents.ts";
+import { HyperliquidError } from "./errors.ts";
 import type {
   HyperliquidActionOutcome,
   HyperliquidCancelOutcome,
   HyperliquidExchange,
   HyperliquidOrderOutcome,
   HyperliquidOutcomeCorrection,
+  Scope,
+  Submission,
 } from "./exchange.ts";
-import { invalid, isCloid, orderDetail, readRecord, readString } from "./wire.ts";
+import type { HyperliquidRecovery } from "./recovery.ts";
+import { invalid } from "./wire.ts";
 
 /** `place`/`close` results: the order outcomes plus the entry cap to show the user. */
 export type HyperliquidPlaceResult = {
@@ -24,6 +28,11 @@ export type HyperliquidPlaceResult = {
 };
 
 export type HyperliquidTrade = {
+  /**
+   * Check each interrupted order, modification or numeric cancel once, without signing or posting.
+   * Returns pending legs and consumes proven outcomes once per id/leg.
+   */
+  readonly recover: (group: HyperliquidGroup) => Promise<ReadonlyArray<HyperliquidRecovery>>;
   /** Place one order — entry plus optional attached TP/SL children. */
   readonly place: (
     group: HyperliquidGroup,
@@ -90,25 +99,10 @@ export type HyperliquidTrade = {
   };
 };
 
-/** The original order's cloid for a numeric modify oid, or an invalid-input refusal before signing. */
-const openOrderCloid = (result: unknown, oid: number): string | undefined => {
-  const detail = orderDetail(result);
-  const order = readRecord(detail?.["order"]);
-  if (detail?.["status"] !== "open" || order === undefined) {
-    invalid(`order ${oid} is not open`);
-  }
-  const lowered = readString(order["cloid"])?.toLowerCase();
-  if (lowered !== undefined && !isCloid(lowered)) {
-    invalid(`order ${oid} has a malformed cloid`);
-  }
-  return lowered;
-};
-
 export function createHyperliquidTrade(options: {
   readonly actions: HyperliquidActions;
   readonly exchange: HyperliquidExchange;
   readonly account: HyperliquidAccount;
-  readonly registry: HyperliquidAgentRegistry;
   /**
    * The builder the controller confirmed for this group — `order` actions carry `builder: {b, f}`
    * only while this returns one; never above the confirmed maximum.
@@ -119,13 +113,13 @@ export function createHyperliquidTrade(options: {
       ) => { readonly address: string; readonly feeRateTenthsBps: number } | undefined)
     | undefined;
 }): HyperliquidTrade {
-  const { actions, exchange, account, registry } = options;
+  const { actions, exchange, account } = options;
   const place = async (
-    group: HyperliquidGroup,
+    scope: Submission,
     params: HyperliquidOrderParams,
   ): Promise<HyperliquidPlaceResult> => {
     const built = await actions.place(params);
-    const builder = options.builderFor?.(group);
+    const builder = options.builderFor?.(scope.group);
     const action =
       builder === undefined
         ? built.action
@@ -134,61 +128,73 @@ export function createHyperliquidTrade(options: {
             builder: { b: builder.address.toLowerCase(), f: builder.feeRateTenthsBps },
           });
     return {
-      outcomes: await exchange.order(group, action),
+      outcomes: await exchange.order(scope, action),
       price: built.price,
     };
   };
 
-  const resolvedModify = async <T extends { readonly oid: number | string }>(
-    group: HyperliquidGroup,
-    params: T,
-  ): Promise<T & { readonly cloid?: string }> => {
-    const { oid } = params;
-    const cloid =
-      typeof oid === "string"
-        ? oid
-        : openOrderCloid(
-            await account.orderStatus({ user: registry.require(group).owner, oid }),
-            oid,
-          );
-    return cloid === undefined ? params : { ...params, cloid };
+  const resolvedModify = async (
+    scope: Scope,
+    params: HyperliquidModifyParams & { readonly oid: number | string },
+  ) => {
+    const mod = await import("./recovery.ts");
+    const found = await mod.original(account, scope, params.coin, params.oid);
+    return { ...params, ...found };
   };
 
   return {
-    place,
-    modify: async (group, params) =>
-      exchange.action(group, await actions.modify(await resolvedModify(group, params))),
-    batchModify: async (group, modifies) =>
-      exchange.order(
-        group,
-        await actions.batchModify(
-          await Promise.all(modifies.map(async (params) => resolvedModify(group, params))),
-        ),
-      ),
-    cancel: async (group, cancels) => exchange.cancel(group, await actions.cancel(cancels)),
+    recover: exchange.recover,
+    place: async (group, params) => place(exchange.begin(group), params),
+    modify: async (group, params) => {
+      const scope = exchange.begin(group);
+      const resolved = await resolvedModify(scope, params);
+      return exchange.action(
+        { ...scope, originalTimes: [resolved.timestamp] },
+        await actions.modify(resolved),
+      );
+    },
+    batchModify: async (group, modifies) => {
+      const scope = exchange.begin(group);
+      if (modifies.length > 64) {
+        throw new HyperliquidError("busy", "too many orders");
+      }
+      const resolved = await Promise.all(
+        modifies.map(async (params) => resolvedModify(scope, params)),
+      );
+      return exchange.order(
+        { ...scope, originalTimes: resolved.map((item) => item.timestamp) },
+        await actions.batchModify(resolved),
+      );
+    },
+    cancel: async (group, cancels) =>
+      exchange.cancel(exchange.begin(group), await actions.cancel(cancels)),
     cancelByCloid: async (group, cancels) =>
-      exchange.cancel(group, await actions.cancelByCloid(cancels)),
+      exchange.cancel(exchange.begin(group), await actions.cancelByCloid(cancels)),
     cancelAll: async (group) => {
-      const open = await account.openOrders({ user: registry.require(group).owner });
+      const scope = exchange.begin(group);
+      const open = await account.openOrders({ user: scope.master });
       const outcomes: HyperliquidCancelOutcome[] = [];
       for (const batch of await actions.cancelBatches(open)) {
         // oxlint-disable-next-line eslint/no-await-in-loop -- sequential posts keep nonce order simple.
-        outcomes.push(...(await exchange.cancel(group, batch)));
+        outcomes.push(...(await exchange.cancel(scope, batch)));
       }
       return outcomes;
     },
-    twapCancel: async (group, params) => exchange.action(group, await actions.twapCancel(params)),
-    setLeverage: async (group, params) => exchange.action(group, await actions.setLeverage(params)),
+    twapCancel: async (group, params) =>
+      exchange.action(exchange.begin(group), await actions.twapCancel(params)),
+    setLeverage: async (group, params) =>
+      exchange.action(exchange.begin(group), await actions.setLeverage(params)),
     adjustMargin: async (group, params) =>
-      exchange.action(group, await actions.adjustMargin(params)),
+      exchange.action(exchange.begin(group), await actions.adjustMargin(params)),
     close: async (group, params) => {
-      const state = await account.state({ user: registry.require(group).owner });
+      const scope = exchange.begin(group);
+      const state = await account.state({ user: scope.master });
       const szi = state.assetPositions.find((entry) => entry.position.coin === params.coin)
         ?.position.szi;
       if (szi === undefined || parseDecimal(szi).units === 0n) {
         invalid(`no open position in ${params.coin}`);
       }
-      return place(group, {
+      return place(scope, {
         coin: params.coin,
         side: szi.startsWith("-") ? "buy" : "sell",
         size: szi.replace(/^-/, ""),
