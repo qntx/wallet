@@ -208,6 +208,15 @@ export function createHyperliquidEnableImpl(options: HyperliquidEnableOptions): 
   };
   const feeApproved = async (owner: string, b: Builder) =>
     (await account.maxBuilderFee(owner, b.address)) >= b.feeRateTenthsBps;
+  const canApproveBuilder = (
+    fee: number,
+    prior: HyperliquidDetail["builder"],
+    f: HyperliquidFlow,
+  ): boolean =>
+    builder !== undefined &&
+    fee >= builder.feeRateTenthsBps &&
+    prior !== "declined" &&
+    !f.wasBuilderDeclined();
   const activeRemoteAgent = async (owner: string, ignore?: string): Promise<boolean> => {
     const rows: unknown = await account.extraAgents(owner);
     if (!Array.isArray(rows)) {
@@ -534,7 +543,7 @@ export function createHyperliquidEnableImpl(options: HyperliquidEnableOptions): 
           const fee = await account.maxBuilderFee(owner, builder.address);
           active(flow);
           builderRemaining = fee > 0;
-          builderApproved = fee > 0;
+          builderApproved = canApproveBuilder(fee, priorBuilder, flow);
         }
         if (agentRemaining && verified !== undefined) {
           flow.assertActive();
@@ -681,9 +690,12 @@ export function createHyperliquidEnableImpl(options: HyperliquidEnableOptions): 
             remoteAgent = true;
           }
           let remoteBuilder = false;
+          let remoteBuilderApproved = state.builder === "approved";
           if (builder !== undefined) {
             try {
-              remoteBuilder = (await account.maxBuilderFee(owner, builder.address)) > 0;
+              const fee = await account.maxBuilderFee(owner, builder.address);
+              remoteBuilder = fee > 0;
+              remoteBuilderApproved = canApproveBuilder(fee, state.builder, flow);
             } catch {
               remoteBuilder = true;
             }
@@ -696,7 +708,7 @@ export function createHyperliquidEnableImpl(options: HyperliquidEnableOptions): 
             flow.write(
               disabledPatch({
                 step: "revoke",
-                builder: remoteBuilder ? "approved" : state.builder,
+                builder: remoteBuilderApproved ? "approved" : state.builder,
               }),
             );
             return;

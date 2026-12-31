@@ -1819,3 +1819,162 @@ it(
     }
   },
 );
+
+const declinedBuilderInfo = (body: Record<string, unknown>, failBuilder: () => boolean) => {
+  const type = String(body["type"]);
+  if (type === "maxBuilderFee" && failBuilder()) {
+    throw new Error("info down");
+  }
+  if (type === "metaAndAssetCtxs") {
+    return fixture("metaAndAssetCtxs").response;
+  }
+  if (type === "spotMetaAndAssetCtxs") {
+    return fixture("spotMetaAndAssetCtxs").response;
+  }
+  if (type === "allMids") {
+    return { BTC: "57957.5" };
+  }
+  return undefined;
+};
+
+const orderOkExchange = (body: Record<string, unknown>) =>
+  (body["action"] as { type?: string }).type === "order"
+    ? {
+        status: "ok",
+        response: { type: "order", data: { statuses: [{ resting: { oid: 987654321 } }] } },
+      }
+    : { status: "ok", response: { type: "default" } };
+
+const hasNextRequest = (
+  w: { readonly state: () => { readonly requestId?: string } | undefined },
+  prev: string,
+): boolean => {
+  const id = w.state()?.requestId;
+  return id !== undefined && id !== prev;
+};
+
+// @spec WE-HL-REVOKE
+it(
+  "does not promote declined or sub-rate builder state during revoke or reconcile",
+  { timeout: 25_000 },
+  async () => {
+    const { HL_ENABLE, until, world } = await import("./apps-helpers.ts");
+    const BUILDER = {
+      address: "0x1111111111111111111111111111111111111111",
+      feeRateTenthsBps: 10,
+    };
+
+    // Case A: declined builder (maxBuilderFee = 0) + transient read error in reconcile
+    let failBuilderRead = false;
+    const w1 = await world(83, {
+      builder: BUILDER,
+      random: counterRandom(),
+      hl: {
+        info: (body) => declinedBuilderInfo(body, () => failBuilderRead),
+        exchange: orderOkExchange,
+      },
+    });
+    try {
+      await w1.apps.acknowledgeTerms(w1.group, "hyperliquid");
+      const en1 = w1.apps.enable(w1.group, "hyperliquid", HL_ENABLE);
+      await until(() => w1.state()?.requestId !== undefined);
+      const agentReq1 = String(w1.state()?.requestId);
+      await w1.approve(agentReq1);
+      await until(() => hasNextRequest(w1, agentReq1));
+      w1.requests.reject(String(w1.state()?.requestId));
+      await en1;
+      expect(w1.state()).toMatchObject({ status: "enabled", builder: "declined" });
+
+      const dis1 = w1.apps.disable(w1.group, "hyperliquid", { revoke: true, verify: VERIFY });
+      void dis1.catch(() => undefined);
+      await until(() => w1.state()?.requestId !== undefined);
+      w1.requests.reject(String(w1.state()?.requestId));
+      await expect(dis1).rejects.toMatchObject({
+        category: "incomplete-revocation",
+        remaining: { agent: true, builderFee: false },
+      });
+      expect(w1.state()).toMatchObject({
+        status: "disabled",
+        step: "revoke",
+        builder: "declined",
+      });
+
+      failBuilderRead = true;
+      await w1.apps.reconcile(w1.group);
+      expect(w1.state()).toMatchObject({
+        status: "disabled",
+        step: "revoke",
+        builder: "declined",
+      });
+
+      failBuilderRead = false;
+      const re1 = w1.apps.enable(w1.group, "hyperliquid", HL_ENABLE);
+      await approveSequential(w1, until, () => w1.state()?.status === "enabled");
+      await re1;
+      expect(w1.state()).toMatchObject({ status: "enabled", builder: "declined" });
+
+      await w1.provider.trade.place(w1.group, {
+        coin: "BTC",
+        side: "buy",
+        size: "0.01",
+        order: { kind: "limit", price: "57900", tif: "Gtc" },
+      });
+      const order1 = w1.posted.findLast((p) => isRevokeAction(p, "order"));
+      expect(actionField(order1, "builder")).toBeUndefined();
+    } finally {
+      await w1.destroy();
+    }
+
+    // Case B: no network error, 0 < maxBuilderFee (5) < feeRateTenthsBps (10)
+    const w2 = await world(84, {
+      builder: BUILDER,
+      random: counterRandom(),
+      hl: {
+        maxBuilderFee: 5,
+        info: (body) => declinedBuilderInfo(body, () => false),
+        exchange: orderOkExchange,
+      },
+    });
+    try {
+      await w2.apps.acknowledgeTerms(w2.group, "hyperliquid");
+      const en2 = w2.apps.enable(w2.group, "hyperliquid", HL_ENABLE);
+      await until(() => w2.state()?.requestId !== undefined);
+      const agentReq2 = String(w2.state()?.requestId);
+      await w2.approve(agentReq2);
+      await until(() => hasNextRequest(w2, agentReq2));
+      w2.requests.reject(String(w2.state()?.requestId));
+      await en2;
+      expect(w2.state()).toMatchObject({ status: "enabled", builder: "declined" });
+
+      const dis2 = w2.apps.disable(w2.group, "hyperliquid", { revoke: true, verify: VERIFY });
+      void dis2.catch(() => undefined);
+      await until(() => w2.state()?.requestId !== undefined);
+      w2.requests.reject(String(w2.state()?.requestId));
+      await expect(dis2).rejects.toMatchObject({
+        category: "incomplete-revocation",
+        remaining: { agent: true, builderFee: true },
+      });
+      expect(w2.state()).toMatchObject({
+        status: "disabled",
+        step: "revoke",
+        builder: "declined",
+      });
+
+      const re2 = w2.apps.enable(w2.group, "hyperliquid", HL_ENABLE);
+      await approveSequential(w2, until, () => w2.state()?.status === "enabled");
+      await re2;
+      expect(w2.state()).toMatchObject({ status: "enabled", builder: "declined" });
+
+      await w2.provider.trade.place(w2.group, {
+        coin: "BTC",
+        side: "buy",
+        size: "0.01",
+        order: { kind: "limit", price: "57900", tif: "Gtc" },
+      });
+      const order2 = w2.posted.findLast((p) => isRevokeAction(p, "order"));
+      expect(actionField(order2, "builder")).toBeUndefined();
+    } finally {
+      await w2.destroy();
+    }
+  },
+);
