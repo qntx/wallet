@@ -23,6 +23,9 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ### Added
 
+- `@qntx/wallet-engine/apps/hyperliquid`: `fund.quoteDeposit` quotes the CCTP minimum, fee, net
+  minimum, burn limit, arrival estimate, and allowance before approval, and `fund.depositStatus`
+  distinguishes Arbitrum burn confirmation from confirmed perpetual account credit.
 - `@qntx/wallet-engine/apps/hyperliquid`: market and close orders accept an optional reviewed
   `price` cap enforced with exact decimal math, and attached builder fees are validated before
   signing.

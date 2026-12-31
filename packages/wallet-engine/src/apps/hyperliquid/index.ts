@@ -11,7 +11,10 @@ export { HyperliquidError } from "./errors.ts";
 export type { HyperliquidErrorCategory } from "./errors.ts";
 export { HYPERLIQUID_DEPOSIT } from "./provider.ts";
 export type {
+  HyperliquidDeposit,
   HyperliquidDepositInfo,
+  HyperliquidDepositQuote,
+  HyperliquidDepositSettlement,
   HyperliquidFund,
   HyperliquidProvider,
   HyperliquidQuote,

@@ -902,13 +902,15 @@ export type HyperliquidClock = {
     readonly nextNonce: (signer: string) => number;
 };
 
-// @public
-type HyperliquidDeposit = {
+// @public (undocumented)
+export type HyperliquidDeposit = {
     readonly kind: "approval-required";
     readonly approval: HyperliquidPendingAction;
+    readonly quote: HyperliquidDepositQuote;
 } | {
     readonly kind: "deposit";
     readonly deposit: HyperliquidPendingAction;
+    readonly quote: HyperliquidDepositQuote;
 };
 
 // @public
@@ -920,6 +922,34 @@ export type HyperliquidDepositInfo = {
     readonly destinationDomain: number;
     readonly minFinalityThreshold: number;
     readonly dex: "perps" | "spot";
+};
+
+// @public (undocumented)
+export type HyperliquidDepositQuote = {
+    readonly owner: string;
+    readonly network: string;
+    readonly amount: bigint;
+    readonly minimum: bigint;
+    readonly maxFee: bigint;
+    readonly netMinimum: bigint;
+    readonly burnLimit: bigint;
+    readonly expectedSeconds: number;
+    readonly allowance: bigint;
+    readonly approvalRequired: boolean;
+    readonly dex: "perps" | "spot";
+};
+
+// @public (undocumented)
+export type HyperliquidDepositSettlement = {
+    readonly status: "pending";
+    readonly burnTxHash: string;
+    readonly burnConfirmed: boolean;
+} | {
+    readonly status: "credited";
+    readonly burnTxHash: string;
+    readonly amount: bigint;
+    readonly time: number;
+    readonly ledgerHash: string;
 };
 
 // @public
@@ -971,11 +1001,20 @@ export type HyperliquidErrorCategory = "network" |
 // @public (undocumented)
 export type HyperliquidFund = {
     readonly depositInfo: HyperliquidDepositInfo;
+    readonly quoteDeposit: (group: HyperliquidGroup, params: {
+        readonly amount: bigint;
+        readonly dex?: "perps" | "spot";
+    }) => Promise<HyperliquidDepositQuote>;
     readonly deposit: (group: HyperliquidGroup, params: {
         readonly amount: bigint;
         readonly fee: EvmFee;
         readonly dex?: "perps" | "spot";
     }) => Promise<HyperliquidDeposit>;
+    readonly depositStatus: (group: HyperliquidGroup, params: {
+        readonly burnTxHash: string;
+        readonly minAmount: bigint;
+        readonly since: number;
+    }) => Promise<HyperliquidDepositSettlement>;
 };
 
 // @public

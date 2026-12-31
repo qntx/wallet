@@ -1033,3 +1033,180 @@ it("binds_orders_to_reviewed_limits_and_economics", async () => {
     expect(ok.signCalls()).toBe(1);
   }
 });
+
+// @spec WE-HL-DEPOSIT
+it("quotes_cctp_minimum_and_verifies_deposit", async () => {
+  const { manualTimer: worldTimer, world } = await import("./apps-helpers.ts");
+  const BURN = `0x${"ab".repeat(32)}`;
+  const LEDGER = `0x${"cd".repeat(32)}`;
+  const timers = worldTimer(Date.now() - 10_000);
+  const receipts = new Map<string, { readonly status: "0x1" | "0x0" }>();
+  let ledger: ReadonlyArray<Record<string, unknown>> = [];
+  const w = await world(70, {
+    timers,
+    now: () => timers.time,
+    hl: {
+      iris: {
+        status: 200,
+        body: [
+          {
+            finalityThreshold: 1000,
+            minimumFee: 10,
+            forwardFee: { low: 100_000, med: 200_000, high: 300_000 },
+          },
+        ],
+      },
+      arb: { allowance: 0n, burnLimit: 50_000_000n, receipts },
+      info: (body) =>
+        new Map<string, unknown>([["userNonFundingLedgerUpdates", ledger]]).get(
+          String(body["type"]),
+        ),
+    },
+  });
+  try {
+    await w.apps.acknowledgeTerms(w.group, "hyperliquid");
+    // minimum = ceil((300_000 + 1) * 10_000 / (10_000 - 10)) = 300_302
+    const minExpected = 300_302n;
+    const fund = w.provider.fund as typeof w.provider.fund & {
+      readonly quoteDeposit: (
+        group: typeof w.group,
+        params: { readonly amount: bigint; readonly dex?: "perps" | "spot" },
+      ) => Promise<Record<string, unknown>>;
+      readonly depositStatus: (
+        group: typeof w.group,
+        params: {
+          readonly burnTxHash: string;
+          readonly minAmount: bigint;
+          readonly since: number;
+        },
+      ) => Promise<Record<string, unknown>>;
+    };
+
+    // Below minimum / zero / above burn limit refuse before any approval prompt opens.
+    await expect(fund.quoteDeposit(w.group, { amount: 0n })).rejects.toMatchObject({
+      category: "invalid-input",
+    });
+    await expect(fund.quoteDeposit(w.group, { amount: minExpected - 1n })).rejects.toMatchObject({
+      category: "invalid-input",
+    });
+    await expect(
+      w.provider.fund.deposit(w.group, { amount: minExpected - 1n, fee: "normal" }),
+    ).rejects.toMatchObject({ category: "invalid-input" });
+    await expect(
+      w.provider.fund.deposit(w.group, { amount: 50_000_001n, fee: "normal" }),
+    ).rejects.toMatchObject({ category: "invalid-input" });
+    expect(w.requests.getState().requests).toStrictEqual({});
+
+    // Quote returns exact CCTP minimum, fee, netMinimum, burnLimit, timing, and allowance state.
+    const quoted = await fund.quoteDeposit(w.group, { amount: 5_000_000n });
+    expect(quoted).toMatchObject({
+      network: "eip155:421614",
+      amount: 5_000_000n,
+      minimum: minExpected,
+      maxFee: 305_000n,
+      netMinimum: 4_695_000n,
+      burnLimit: 50_000_000n,
+      expectedSeconds: 20,
+      allowance: 0n,
+      approvalRequired: true,
+      dex: "perps",
+    });
+
+    // Short allowance opens only evm-approve; sufficient allowance opens evm-cctp.
+    const first = await w.provider.fund.deposit(w.group, { amount: 5_000_000n, fee: "normal" });
+    expect(first.kind).toBe("approval-required");
+    expect(Object.values(w.requests.getState().requests).map((r) => r.method)).toStrictEqual([
+      "evm-approve",
+    ]);
+
+    w.hl.arb = { allowance: 5_000_000n, burnLimit: 50_000_000n, receipts };
+    const second = await w.provider.fund.deposit(w.group, { amount: 5_000_000n, fee: "normal" });
+    expect.assert(second.kind === "deposit");
+    expect(w.requests.getState().requests[second.deposit.requestId]?.method).toBe("evm-cctp");
+
+    const since = timers.time;
+    // Malformed burn hash or non-positive minAmount rejects before RPC.
+    await expect(
+      fund.depositStatus(w.group, { burnTxHash: "0xbad", minAmount: 4_695_000n, since }),
+    ).rejects.toMatchObject({ category: "invalid-input" });
+    await expect(
+      fund.depositStatus(w.group, { burnTxHash: BURN, minAmount: 0n, since }),
+    ).rejects.toMatchObject({ category: "invalid-input" });
+
+    // Stale ledger entry without confirmed Arbitrum burn stays pending (burnConfirmed: false).
+    ledger = [{ time: since + 1000, hash: LEDGER, delta: { type: "deposit", usdc: "4.695" } }];
+    await expect(
+      fund.depositStatus(w.group, { burnTxHash: BURN, minAmount: 4_695_000n, since }),
+    ).resolves.toStrictEqual({ status: "pending", burnTxHash: BURN, burnConfirmed: false });
+
+    // Reverted Arbitrum burn rejects explicitly.
+    receipts.set(BURN, { status: "0x0" });
+    await expect(
+      fund.depositStatus(w.group, { burnTxHash: BURN, minAmount: 4_695_000n, since }),
+    ).rejects.toMatchObject({ category: "rejected" });
+
+    // Confirmed Arbitrum burn without matching L1 credit remains pending (burnConfirmed: true).
+    receipts.set(BURN, { status: "0x1" });
+    ledger = [{ time: since + 1000, hash: LEDGER, delta: { type: "deposit", usdc: "4.694999" } }];
+    await expect(
+      fund.depositStatus(w.group, { burnTxHash: BURN, minAmount: 4_695_000n, since }),
+    ).resolves.toStrictEqual({ status: "pending", burnTxHash: BURN, burnConfirmed: true });
+
+    // Confirmed Arbitrum burn + qualifying Hyperliquid ledger deposit confirms credited.
+    ledger = [{ time: since + 1000, hash: LEDGER, delta: { type: "deposit", usdc: "4.695" } }];
+    await expect(
+      fund.depositStatus(w.group, { burnTxHash: BURN, minAmount: 4_695_000n, since }),
+    ).resolves.toStrictEqual({
+      status: "credited",
+      burnTxHash: BURN,
+      amount: 4_695_000n,
+      time: since + 1000,
+      ledgerHash: LEDGER,
+    });
+  } finally {
+    await w.destroy();
+  }
+
+  // Malformed Iris response and zero localMinter fail closed before approval.
+  const badIris = await world(71, {
+    timers: worldTimer(Date.now() - 10_000),
+    hl: { iris: { status: 200, body: [] } },
+  });
+  try {
+    await badIris.apps.acknowledgeTerms(badIris.group, "hyperliquid");
+    await expect(
+      (
+        badIris.provider.fund as typeof badIris.provider.fund & {
+          readonly quoteDeposit: (
+            group: typeof badIris.group,
+            params: { readonly amount: bigint },
+          ) => Promise<unknown>;
+        }
+      ).quoteDeposit(badIris.group, { amount: 5_000_000n }),
+    ).rejects.toMatchObject({ category: "unavailable" });
+    expect(badIris.requests.getState().requests).toStrictEqual({});
+  } finally {
+    await badIris.destroy();
+  }
+
+  const zeroMinter = await world(72, {
+    timers: worldTimer(Date.now() - 10_000),
+    hl: { arb: { minter: `0x${"0".repeat(40)}` } },
+  });
+  try {
+    await zeroMinter.apps.acknowledgeTerms(zeroMinter.group, "hyperliquid");
+    await expect(
+      (
+        zeroMinter.provider.fund as typeof zeroMinter.provider.fund & {
+          readonly quoteDeposit: (
+            group: typeof zeroMinter.group,
+            params: { readonly amount: bigint },
+          ) => Promise<unknown>;
+        }
+      ).quoteDeposit(zeroMinter.group, { amount: 5_000_000n }),
+    ).rejects.toMatchObject({ category: "unavailable" });
+    expect(zeroMinter.requests.getState().requests).toStrictEqual({});
+  } finally {
+    await zeroMinter.destroy();
+  }
+});
