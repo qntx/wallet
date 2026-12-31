@@ -1665,6 +1665,10 @@ export type JupiterInstruction = {
 export type JupiterSwapQuote = {
     readonly provider: "jupiter";
     readonly network: string;
+    readonly networkFees: readonly [{
+        readonly network: string;
+        readonly units: bigint;
+    }];
     readonly taker: string;
     readonly sell: string;
     readonly buy: string;

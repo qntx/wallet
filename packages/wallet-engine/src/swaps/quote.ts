@@ -1,5 +1,3 @@
-import { base64 } from "@scure/base";
-
 import { ChainError } from "@qntx/wallet-chains";
 import { EVM_NATIVE_ASSET, ZEROX_CHAINS, decodeEvm, networkChainId } from "@qntx/wallet-chains/evm";
 import {
@@ -17,9 +15,9 @@ import { SOLANA_MAINNET, ZEROX_NATIVE_TOKEN } from "../gateway/contract/quotes.t
 import type { SolanaRpc } from "../networks/controller.ts";
 import type { AccountRef } from "../transactions/route.ts";
 import type { AcrossBridgeQuote, AcrossBridgeStatus } from "./bridge.ts";
-import type { JupiterSwapQuote, SwapQuote, ZeroExSwapQuote } from "./index.ts";
-import { assertJupiterFee, toAsset } from "./jupiter.ts";
-import type { JupiterFeeConfig } from "./jupiter.ts";
+import type { SwapQuote, ZeroExSwapQuote } from "./index.ts";
+import { assertJupiterFee, decodeIxData, toAsset } from "./jupiter.ts";
+import type { JupiterBuild, JupiterFeeConfig } from "./jupiter.ts";
 import { ZEROX_FEE_COLLECTOR, assertZeroExFee, zeroExSwapRequest } from "./zerox.ts";
 import type { ZeroExFeeConfig } from "./zerox.ts";
 
@@ -179,14 +177,7 @@ export const fetchSwapQuote = async (
 const toMint = (asset: string): string => (asset === SOLANA_NATIVE_ASSET ? WSOL_MINT : asset);
 const fromMint = (mint: string): string => (mint === WSOL_MINT ? SOLANA_NATIVE_ASSET : mint);
 
-/**
- * Fetches a gateway Jupiter `/build` for a Solana exact-in sell and maps it to the engine's
- * `JupiterSwapQuote` (bigint amounts, `lamports` for wSOL). The returned quote is bound to the
- * request — mints, in-amount and a threshold within slippage — and `solana-swap` still verifies
- * everything on-chain before signing. `undefined` when the gateway reports no liquidity.
- */
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
-
+/** Fetches and binds a gateway Jupiter build for pricing. No liquidity returns `undefined`. */
 export const fetchJupiterQuote = async (
   deps: {
     readonly fetch: typeof globalThis.fetch;
@@ -206,13 +197,22 @@ export const fetchJupiterQuote = async (
     readonly amount: bigint;
     readonly slippageBps: number;
   },
-): Promise<JupiterSwapQuote | undefined> => {
+): Promise<JupiterBuild | undefined> => {
   const { account, network, sell, buy, amount, slippageBps } = params;
   if (deps.gateway === undefined) {
     throw new ChainError("unsupported", "no gateway is configured");
   }
   if (network !== SOLANA_MAINNET) {
     throw new ChainError("unsupported", "the network does not support Jupiter swaps");
+  }
+  if (
+    amount <= 0n ||
+    amount >= 2n ** 64n ||
+    !Number.isInteger(slippageBps) ||
+    slippageBps < 1 ||
+    slippageBps > 5000
+  ) {
+    throw new ChainError("invalid-request", "invalid Jupiter amount or slippage");
   }
   const taker = await deps.address(account, network);
   const url = new URL(`${deps.gateway.url.replace(/\/+$/, "")}${swapQuoteSolana.path}`);
@@ -227,40 +227,39 @@ export const fetchJupiterQuote = async (
     url.searchParams.set("platformFeeBps", String(deps.jupiterFee.bps));
     url.searchParams.set("feeAccount", feeAccount.account);
   }
+  const fetchedAt = deps.now();
   const res = await gatewayFetch(deps.fetch, deps.gateway)(url, {});
   if (!res.ok) {
-    throw new Error(`the quote service returned ${res.status}`);
+    throw new ChainError("unsupported", `the quote service returned ${res.status}`);
   }
   const body = parseWith(swapQuoteSolana.response, await res.json());
   if (body === undefined) {
-    throw new Error("the quote service returned a malformed response");
+    throw new ChainError("invalid-request", "the quote service returned a malformed response");
   }
   if (!body.liquidity) {
     return undefined;
   }
-  const ix = (i: (typeof body.setup)[number]) => ({
-    programId: i.programId,
-    accounts: i.accounts.map((a) => ({
-      address: a.address,
-      signer: a.signer,
-      writable: a.writable,
-    })),
-    data: base64.decode(i.data),
-  });
+  const ix = (i: (typeof body.setup)[number]) => ({ ...i, data: decodeIxData(i.data) });
+  // Bound decimal conversion to the wire's u64 width before comparing to the instruction.
+  bound(
+    [body.inAmount, body.outAmount, body.otherAmountThreshold].every((s) => s.length <= 20),
+    "amount width",
+  );
   const inAmount = BigInt(body.inAmount);
   const outAmount = BigInt(body.outAmount);
   const threshold = BigInt(body.otherAmountThreshold);
   bound(fromMint(body.inputMint) === sell, "sell token");
   bound(fromMint(body.outputMint) === buy, "buy token");
   bound(inAmount === amount, "sell amount");
-  bound(threshold >= lessBps(outAmount, slippageBps), "minimum");
+  bound(threshold > 0n && threshold >= lessBps(outAmount, slippageBps), "minimum");
   /* The swap instruction itself carries the fee terms — decode them off the wire accounts and
      bind them to what was requested: mints, the fee bps and the exact fee account. */
-  const wireAccounts = body.swap.accounts;
+  const swap = ix(body.swap);
+  const wireAccounts = swap.accounts;
   const decoded = decodeJupiterIx(
     {
       accountIndices: wireAccounts.map((_, i) => i),
-      data: base64.decode(body.swap.data),
+      data: swap.data,
     },
     {
       at: (i) => wireAccounts[i]?.address,
@@ -271,6 +270,8 @@ export const fetchJupiterQuote = async (
   if (decoded === undefined) {
     throw new ChainError("invalid-request", "the quote's swap instruction is not recognised");
   }
+  bound(decoded.inAmount === inAmount && decoded.quotedOut === outAmount, "decoded amounts");
+  bound(decoded.slippageBps === body.slippageBps && body.slippageBps <= slippageBps, "slippage");
   bound(decoded.sourceMint === body.inputMint, "decoded sell mint");
   bound(decoded.destinationMint === body.outputMint, "decoded buy mint");
   const requestedBps = feeAccount === undefined ? 0 : (deps.jupiterFee?.bps ?? 0);
@@ -293,7 +294,7 @@ export const fetchJupiterQuote = async (
           bps: requestedBps,
           account: feeAccount.account,
         };
-  const quote: JupiterSwapQuote = {
+  const quote: JupiterBuild = {
     provider: "jupiter",
     network,
     taker,
@@ -303,11 +304,11 @@ export const fetchJupiterQuote = async (
     buyAmount: outAmount,
     minBuyAmount: threshold,
     setup: body.setup.map(ix),
-    swap: ix(body.swap),
+    swap,
     cleanup: body.cleanup === null ? undefined : ix(body.cleanup),
-    lookupTables: [...body.lookupTables],
+    lookupTables: body.lookupTables,
     fees: { platform },
-    fetchedAt: deps.now(),
+    fetchedAt,
   };
   assertJupiterFee(
     quote,
@@ -318,6 +319,8 @@ export const fetchJupiterQuote = async (
   );
   return quote;
 };
+
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
 
 /**
  * The fee token account a quote request names: the first of the owner's ATAs — buy mint then sell

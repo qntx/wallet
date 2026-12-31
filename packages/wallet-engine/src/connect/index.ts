@@ -7,7 +7,9 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 
+import { checkedProviders } from "./bridge.ts";
 import { PROVIDER_SCRIPT } from "./inject.generated.ts";
+import type { BridgeProvider } from "./protocol.ts";
 
 export type { ConnectionController, ConnectionSession } from "./controller.ts";
 export type { Eip1193Handler, Eip1193Request, Eip1193Event } from "./eip1193.ts";
@@ -45,42 +47,46 @@ const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 const RDNS_LABEL = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/;
 const MAX_ICON_B64 = 64 * 1024;
 
-const bad = (message: string): Error => new Error(`ProviderInfo: ${message}`);
+const bad = (message: string): TypeError => new TypeError(`ProviderInfo: ${message}`);
 
-function checkInfo(info: ProviderInfo): void {
+function checkInfo(info: ProviderInfo): ProviderInfo {
   if (typeof info !== "object" || info === null) {
     throw bad("not an object");
   }
-  if (typeof info.name !== "string" || info.name.length === 0 || info.name.length > 64) {
+  const { name, icon, rdns } = info;
+  if (typeof name !== "string" || name.length === 0 || name.length > 64) {
     throw bad("name must be 1–64 characters");
   }
-  const iconMatch = ICON_PREFIX.exec(info.icon);
+  const iconMatch = typeof icon === "string" ? ICON_PREFIX.exec(icon) : null;
   if (iconMatch === null) {
     throw bad("icon is not a png/svg+xml/webp data URL");
   }
-  const base64 = info.icon.slice(iconMatch[0].length);
+  const base64 = icon.slice(iconMatch[0].length);
   if (base64.length > MAX_ICON_B64 || !BASE64.test(base64)) {
     throw bad("icon base64 is empty or over 64 KiB");
   }
   if (
-    typeof info.rdns !== "string" ||
-    info.rdns.length === 0 ||
-    !info.rdns.split(".").every((label) => RDNS_LABEL.test(label)) ||
-    info.rdns.split(".").length < 2
+    typeof rdns !== "string" ||
+    !rdns.split(".").every((label) => RDNS_LABEL.test(label)) ||
+    !rdns.includes(".")
   ) {
     throw bad("rdns is not lowercase reverse-DNS labels");
   }
+  return { name, icon, rdns };
 }
 
 /**
- * The script the host injects into the page: the fixed provider body plus one
- * `qntxProvider.install` call carrying `info` — the script itself generates the EIP-6963 uuid per
- * document. `info` is strictly validated — an invalid field throws before the script is produced,
- * so a misconfigured host fails before anything reaches the page.
+ * The fixed browser script plus public installation data. Pass the same distinct provider list to
+ * createBrowserBridge; an empty list installs nothing. Invalid metadata or selections throw
+ * TypeError before injection. The script generates a fresh EIP-6963 UUID per document.
  */
-export function injectedScript(info: ProviderInfo): string {
-  checkInfo(info);
-  return `${PROVIDER_SCRIPT}\nqntxProvider.install(${JSON.stringify(info)});`;
+export function injectedScript(
+  info: ProviderInfo,
+  providers: ReadonlyArray<BridgeProvider>,
+): string {
+  const identity = checkInfo(info);
+  const selected = checkedProviders(providers);
+  return `${PROVIDER_SCRIPT}\nqntxProvider.install(${JSON.stringify(identity)},${JSON.stringify(selected)});`;
 }
 
 /** SHA-256 (hex) of the fixed provider script — no install call — for the CI freshness check. */

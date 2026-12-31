@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 /**
  * The injected EIP-1193/EIP-6963 provider against a real `Eip1193Handler`: the provider script is
  * installed via `addInitScript`, the page's `ReactNativeWebView.postMessage` forwards to a
- * Node-side `createBrowserBridge` (via `exposeFunction`), and the bridge's `inject` evaluates
+ * Node-side `createBrowserBridge` (via `exposeBinding`), and the bridge's `inject` evaluates
  * `__qntxReceive` in the page. Page interactions run as string evaluates so they are not
  * typechecked against Node globals — the page's API is declared by the injected script and the test
  * page, not by this spec.
@@ -36,6 +36,8 @@ import { Eip1193Handler } from "../../src/connect/eip1193.ts";
 import { createBrowserBridge, injectedScript } from "../../src/connect/index.ts";
 import type { ProviderInfo } from "../../src/connect/index.ts";
 import { Nip07Handler } from "../../src/connect/nip07.ts";
+import { BRIDGE_PROVIDERS } from "../../src/connect/protocol.ts";
+import type { BridgeProvider } from "../../src/connect/protocol.ts";
 import { SolanaWalletHandler } from "../../src/connect/solana.ts";
 import { TronWalletHandler } from "../../src/connect/tron.ts";
 import { WeblnHandler } from "../../src/connect/webln.ts";
@@ -53,7 +55,6 @@ const VERIFY = { kind: "password" as const, password: PASSWORD };
 const MAINNET = "eip155:1";
 const MNEMONIC = "legal winner thank year wave sausage worth useful legal winner thank yellow";
 const PAGE_URL = "http://localhost:4176/connect.html";
-const ORIGIN = "http://localhost:4176";
 const logger = { warn: () => undefined };
 
 const NOSTR_KEYS = Keys.generate();
@@ -381,10 +382,23 @@ async function engineRig() {
   return { connections, requests, eip1193, nip07, webln, solana, bitcoin, tron, addressAt };
 }
 
-async function openConnect(context: BrowserContext) {
+async function openConnect(
+  context: BrowserContext,
+  providers: ReadonlyArray<BridgeProvider> = BRIDGE_PROVIDERS,
+) {
   const rig = await engineRig();
   const page = await context.newPage();
+  const deliveries: string[] = [];
+  const calls: string[] = [];
+  for (const handler of [rig.nip07, rig.webln, rig.tron]) {
+    const handle = handler.handle.bind(handler);
+    handler.handle = async (origin, input) => {
+      calls.push(input.method);
+      return handle(origin, input);
+    };
+  }
   const bridge = createBrowserBridge({
+    providers,
     eip1193: rig.eip1193,
     nip07: rig.nip07,
     webln: rig.webln,
@@ -392,17 +406,21 @@ async function openConnect(context: BrowserContext) {
     bitcoin: rig.bitcoin,
     tron: rig.tron,
     connections: rig.connections,
-    inject: (script) => void page.evaluate(script),
+    inject: (script) => {
+      deliveries.push(script);
+      void page.evaluate(script);
+    },
     now: () => Date.now(),
   });
-  await page.exposeFunction("__qntxPostToHost", (json: string) => {
-    bridge.message(ORIGIN, json);
+  page.once("close", bridge.dispose);
+  await page.exposeBinding("__qntxPostToHost", ({ frame }, json: string) => {
+    bridge.message(frame.url(), json);
   });
   await page.addInitScript(`window.ReactNativeWebView = { postMessage: window.__qntxPostToHost };`);
-  await page.addInitScript(injectedScript(INFO));
+  await page.addInitScript(injectedScript(INFO, providers));
   await page.goto(PAGE_URL);
   bridge.navigated(PAGE_URL);
-  return { page, rig };
+  return { page, rig, deliveries, calls };
 }
 
 const request = async (page: Page, method: string, params?: unknown): Promise<unknown> =>
@@ -415,6 +433,92 @@ const announcedUuid = async (page: Page): Promise<unknown> =>
   })`);
 
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+const discover = async (page: Page, extras: string[]) => {
+  const result = await page.evaluate<{ uuids: string[] }>(`(() => {
+      const uuids = [];
+      let tron = 0;
+      window.addEventListener("eip6963:announceProvider", e => uuids.push(e.detail.info.uuid));
+      window.addEventListener("TIP6963:announceProvider", () => tron++);
+      window.dispatchEvent(new Event("eip6963:requestProvider"));
+      window.dispatchEvent(new Event("TIP6963:requestProvider"));
+      return {
+        uuids, tron,
+        globals: ["ethereum", "tron", "tronLink", "tronWeb", "nostr", "webln"].filter(k => k in window),
+        chains: window.__getWallets().get().map(w => [...w.chains]),
+      };
+    })()`);
+  expect(result).toStrictEqual({
+    uuids: [expect.stringMatching(UUID_V4)],
+    tron: 0,
+    globals: ["ethereum", ...extras],
+    chains: [
+      ["solana:mainnet", "solana:devnet"],
+      ["bitcoin:mainnet", "bitcoin:testnet"],
+    ],
+  });
+  return result.uuids[0];
+};
+
+async function approveNostr(
+  page: Page,
+  connections: ConnectionController,
+  signing: "ask" | "always",
+) {
+  const key = page.evaluate("window.nostr.getPublicKey()");
+  await expect.poll(() => connections.pending().length, { timeout: 10_000 }).toBe(1);
+  const [pending] = connections.pending();
+  await connections.approveConnection(pending?.id ?? "", {
+    accounts: [],
+    network: "",
+    nostr: { pubkey: NOSTR_PUBKEY, policy: { signing, decrypt: false } },
+  });
+  expect(await key).toBe(NOSTR_PUBKEY);
+}
+
+async function approveWebln(page: Page, connections: ConnectionController) {
+  const enabled = page.evaluate("window.webln.enable()");
+  await expect.poll(() => connections.pending().length, { timeout: 10_000 }).toBe(1);
+  const [pending] = connections.pending();
+  await connections.approveConnection(pending?.id ?? "", {
+    accounts: [],
+    network: "",
+    lightning: { policy: { balance: true } },
+  });
+  expect(await enabled).toBe(true);
+}
+
+test("discovers only installed providers across reloads", async ({ context }) => {
+  const base = ["eip1193", "solana", "bitcoin"] as const;
+  const { page, rig, deliveries, calls } = await openConnect(context, base);
+  await page.addInitScript({ path: "tests/browser/getwallets.js" });
+  await page.reload();
+  const doc = await discover(page, []);
+  expect(await request(page, "eth_chainId")).toBe("0x1");
+  await page.evaluate(`Promise.all([["tron", "tron_requestAccounts"], ["nostr", "getPublicKey"], ["webln", "enable"]]
+    .map(([provider, method], i) => window.ReactNativeWebView.postMessage(JSON.stringify({
+      qntx: 1, doc: ${JSON.stringify(doc)}, id: i + 2, provider, method,
+    }))))`);
+  expect(calls).toStrictEqual([]);
+  expect(deliveries).toHaveLength(4);
+  for (const reply of deliveries.slice(1)) {
+    expect(reply).toContain(String.raw`\"code\":4200`);
+  }
+  expect(rig.connections.pending()).toHaveLength(0);
+  expect(Object.keys(rig.requests.getState().requests)).toHaveLength(0);
+  expect(await page.evaluate("window.ethEvents")).toStrictEqual([]);
+  await page.reload();
+  expect(await discover(page, [])).not.toBe(doc);
+  expect(await request(page, "eth_chainId")).toBe("0x1");
+
+  const extra = await openConnect(context, [...base, "nostr", "webln"]);
+  await extra.page.addInitScript({ path: "tests/browser/getwallets.js" });
+  await extra.page.reload();
+  await discover(extra.page, ["nostr", "webln"]);
+  await approveNostr(extra.page, extra.rig.connections, "ask");
+  await approveWebln(extra.page, extra.rig.connections);
+  expect(extra.calls).toStrictEqual(["getPublicKey", "enable"]);
+});
 
 test("EIP-6963 announce carries the frozen provider and a per-document uuid", async ({
   context,
@@ -543,15 +647,7 @@ test("connect → accountsChanged → personal_sign recovers the approved accoun
 test("window.nostr getPublicKey → approve → signEvent verifies", async ({ context }) => {
   const { page, rig } = await openConnect(context);
 
-  const pubkeyPromise = page.evaluate(`window.nostr.getPublicKey()`);
-  await expect.poll(() => rig.connections.pending().length, { timeout: 10_000 }).toBe(1);
-  const [pending] = rig.connections.pending();
-  await rig.connections.approveConnection(pending?.id ?? "", {
-    accounts: [],
-    network: "",
-    nostr: { pubkey: NOSTR_PUBKEY, policy: { signing: "ask", decrypt: false } },
-  });
-  expect(await pubkeyPromise).toBe(NOSTR_PUBKEY);
+  await approveNostr(page, rig.connections, "ask");
 
   const sign = page.evaluate<Event>(
     `window.nostr.signEvent({ kind: 1, content: "hello qntx", created_at: ${Math.floor(Date.now() / 1000)}, tags: [] })`,
@@ -577,15 +673,7 @@ test("window.nostr getPublicKey → approve → signEvent verifies", async ({ co
 test("policy 'always' signs a kind-1 event without an approval", async ({ context }) => {
   const { page, rig } = await openConnect(context);
 
-  const pubkeyPromise = page.evaluate(`window.nostr.getPublicKey()`);
-  await expect.poll(() => rig.connections.pending().length, { timeout: 10_000 }).toBe(1);
-  const [pending] = rig.connections.pending();
-  await rig.connections.approveConnection(pending?.id ?? "", {
-    accounts: [],
-    network: "",
-    nostr: { pubkey: NOSTR_PUBKEY, policy: { signing: "always", decrypt: false } },
-  });
-  expect(await pubkeyPromise).toBe(NOSTR_PUBKEY);
+  await approveNostr(page, rig.connections, "always");
 
   const signed = await page.evaluate<Event>(
     `window.nostr.signEvent({ kind: 1, content: "hello qntx", created_at: ${Math.floor(Date.now() / 1000)}, tags: [] })`,
@@ -599,15 +687,7 @@ test("window.webln enable → getInfo → makeInvoice approved through the pipel
 }) => {
   const { page, rig } = await openConnect(context);
 
-  const enablePromise = page.evaluate(`window.webln.enable()`);
-  await expect.poll(() => rig.connections.pending().length, { timeout: 10_000 }).toBe(1);
-  const [pending] = rig.connections.pending();
-  await rig.connections.approveConnection(pending?.id ?? "", {
-    accounts: [],
-    network: "",
-    lightning: { policy: { balance: true } },
-  });
-  expect(await enablePromise).toBe(true);
+  await approveWebln(page, rig.connections);
 
   const info = await page.evaluate(`window.webln.getInfo()`);
   expect(info).toMatchObject({ node: { alias: "qntx-test" } });
