@@ -330,22 +330,98 @@ describe("createMiniAppBridge", () => {
     expect(posts[0]?.targetOrigin).toBe(APP);
   });
 
-  it("treats provider host as disabled when no host handler is supplied", async () => {
-    const { bridge, posts, handled } = rig();
+  it("returns 4200 for host.ready, rotates doc on reload, and preserves rate cap when no host handler is supplied", async () => {
+    const resolves: Array<(value: unknown) => void> = [];
+    const { bridge, posts, invalidated, advance } = rig(
+      async () =>
+        new Promise((resolve) => {
+          resolves.push(resolve);
+        }),
+    );
+    /* Boot host.ready replies immediately with 4200 (never hangs waiting on host). */
     bridge.message(from(APP), request(1, "ready", "host", { params: { sdkVersion: "1.0.0" } }));
     await tick();
-    expect(handled).toHaveLength(0);
-    expect(posts).toHaveLength(0);
+    expect(posts.map((post) => JSON.parse(post.data))).toStrictEqual([
+      {
+        qntx: 1,
+        doc: DOC_A,
+        id: 1,
+        error: { code: 4200, message: "unsupported provider" },
+      },
+    ]);
+    posts.length = 0;
+
+    /* Open a pending request on DOC_A, then reload into DOC_B via host.ready. */
     bridge.message(from(APP), request(2, "eth_chainId", "eip1193"));
     await tick();
-    bridge.message(from(APP), request(3, "ready", "host", { params: { sdkVersion: "1.0.0" } }));
+    bridge.message(
+      from(APP),
+      request(1, "ready", "host", { doc: DOC_B, params: { sdkVersion: "1.0.0" } }),
+    );
     await tick();
-    expect(JSON.parse(posts.at(-1)?.data ?? "")).toStrictEqual({
-      qntx: 1,
-      doc: DOC_A,
-      id: 3,
-      error: { code: 4200, message: "unsupported provider" },
-    });
+    expect(invalidated).toStrictEqual([KEY]);
+    expect(posts.map((post) => JSON.parse(post.data))).toStrictEqual([
+      {
+        qntx: 1,
+        doc: DOC_B,
+        id: 1,
+        error: { code: 4200, message: "unsupported provider" },
+      },
+    ]);
+    /* Late reply and replay on retired DOC_A are dropped. */
+    posts.length = 0;
+    resolves[0]?.("0xlate");
+    bridge.message(from(APP), request(3, "eth_chainId", "eip1193"));
+    await tick();
+    expect(posts).toHaveLength(0);
+
+    /* At the 120/min rate cap, host.ready on a new doc gets -32005 without rotating doc. */
+    for (let id = 2; id <= 119; id += 1) {
+      bridge.message(from(APP), request(id, "ready", "host", { doc: DOC_B }));
+    }
+    await tick();
+    posts.length = 0;
+    invalidated.length = 0;
+    const DOC_C = "cccccccc-dddd-4eee-9fff-000000000000";
+    bridge.message(from(APP), request(1, "ready", "host", { doc: DOC_C }));
+    await tick();
+    expect(invalidated).toStrictEqual([]);
+    expect(posts.map((post) => JSON.parse(post.data))).toStrictEqual([
+      {
+        qntx: 1,
+        doc: DOC_C,
+        id: 1,
+        error: { code: -32005, message: "rate limit exceeded" },
+      },
+    ]);
+    /* DOC_B remains active after the window resets. */
+    advance(60_001);
+    posts.length = 0;
+    bridge.message(from(APP), request(120, "ready", "host", { doc: DOC_B }));
+    await tick();
+    expect(posts.map((post) => JSON.parse(post.data))).toStrictEqual([
+      {
+        qntx: 1,
+        doc: DOC_B,
+        id: 120,
+        error: { code: 4200, message: "unsupported provider" },
+      },
+    ]);
+  });
+
+  it("sanitizes non-safe-integer ProviderError codes from host handlers to -32603", async () => {
+    const host: MiniAppHostHandler = {
+      handle: async (_origin, req) =>
+        Promise.reject(new ProviderError(req.method === "nan" ? Number.NaN : 1.5, "bad code")),
+    };
+    const { bridge, posts } = rig(undefined, undefined, host);
+    bridge.message(from(APP), request(1, "nan", "host"));
+    bridge.message(from(APP), request(2, "float", "host"));
+    await tick();
+    expect(posts.map((post) => JSON.parse(post.data))).toStrictEqual([
+      { qntx: 1, doc: DOC_A, id: 1, error: { code: -32603, message: "internal error" } },
+      { qntx: 1, doc: DOC_A, id: 2, error: { code: -32603, message: "internal error" } },
+    ]);
   });
 
   it("forwards host requests and host:* events when an optional host handler is supplied", async () => {

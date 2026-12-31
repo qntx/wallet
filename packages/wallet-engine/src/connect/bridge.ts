@@ -68,7 +68,11 @@ export type MiniAppHostEvent = {
   readonly data: unknown;
 };
 
-/** Optional host handler serving `provider: "host"` requests and `host:*` events. */
+/**
+ * Optional host handler serving `provider: "host"` requests and `host:*` events. Client-visible
+ * wire errors must be thrown as `ProviderError(code, message)` with a safe integer `code`; any
+ * other thrown error is sanitized to `-32603` (`internal error`).
+ */
 export type MiniAppHostHandler = {
   readonly handle: (origin: MiniAppOrigin, request: MiniAppHostRequest) => Promise<unknown>;
   readonly subscribe?: (listener: (event: MiniAppHostEvent) => void) => () => void;
@@ -133,11 +137,26 @@ const eventData = (event: Eip1193Event): unknown => {
   return event.name === "chainChanged" ? event.chainId : DISCONNECT;
 };
 
-/** A provider error keeps its code and message; anything else is an opaque internal error. */
+/** A provider error with a safe integer code keeps its code and message; else internal error. */
 const errorData = (error: unknown): { code: number; message: string } =>
-  error instanceof ProviderError
+  error instanceof ProviderError && Number.isSafeInteger(error.code)
     ? { code: error.code, message: error.message }
     : { code: -32603, message: "internal error" };
+
+const parseOrigin = (url: string): string | undefined => {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return undefined;
+  }
+};
+
+const unsupportedHost: MiniAppHostHandler = {
+  handle: async () => {
+    await Promise.resolve();
+    throw new ProviderError(4200, "unsupported provider");
+  },
+};
 
 /**
  * The acceptance pipeline both bridges share. `accept` maps a sender address to its session key and
@@ -182,10 +201,7 @@ function createCore<Sender, Caller extends string | MiniAppOrigin>(
     if (typeof handler?.handle !== "function") {
       throw new TypeError(`Supply a handler for ${provider}`);
     }
-    if (provider === "host" && "subscribe" in handler && handler.subscribe === undefined) {
-      continue;
-    }
-    if (provider === "host" && !("subscribe" in handler)) {
+    if (provider === "host" && (!("subscribe" in handler) || handler.subscribe === undefined)) {
       continue;
     }
     if (
@@ -369,8 +385,11 @@ export function createBrowserBridge(options: BrowserBridgeOptions): BrowserBridg
   let disposed = false;
 
   const originOf = (topUrl: string): string | undefined => {
+    const origin = parseOrigin(topUrl);
+    if (origin === undefined) {
+      return undefined;
+    }
     try {
-      const { origin } = new URL(topUrl);
       connections.checkOrigin(origin);
       return origin;
     } catch {
@@ -494,7 +513,8 @@ export function createMiniAppBridge(options: MiniAppBridgeOptions): MiniAppBridg
 
   const core = createCore<MiniAppSender, MiniAppOrigin>({
     ...options,
-    providers: options.host === undefined ? BROWSER_PROVIDERS : BRIDGE_PROVIDERS,
+    providers: BRIDGE_PROVIDERS,
+    host: options.host ?? unsupportedHost,
     accept: (sender) => {
       if (
         typeof sender !== "object" ||
@@ -505,13 +525,7 @@ export function createMiniAppBridge(options: MiniAppBridgeOptions): MiniAppBridg
       ) {
         return undefined;
       }
-      let senderOrigin: string;
-      try {
-        senderOrigin = new URL(sender.origin).origin;
-      } catch {
-        return undefined;
-      }
-      if (senderOrigin !== app.url) {
+      if (parseOrigin(sender.origin) !== app.url) {
         return undefined;
       }
       return { key: origin.origin, caller: origin };
@@ -527,13 +541,7 @@ export function createMiniAppBridge(options: MiniAppBridgeOptions): MiniAppBridg
     if (disposed) {
       return;
     }
-    let next: string | undefined;
-    try {
-      next = new URL(url).origin;
-    } catch {
-      next = undefined;
-    }
-    if (next !== app.url) {
+    if (parseOrigin(url) !== app.url) {
       connections.invalidateOrigin(origin.origin);
       core.forgetDocument();
     }

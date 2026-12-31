@@ -419,11 +419,14 @@ messages is ever trusted.
   `true` before parsing, rate limiting or document handling
   (`MiniAppSender`/`createMiniAppBridge` in
   `packages/wallet-engine/src/connect/bridge.ts`).
-- **Cannot** call NIP-04 or request forbidden Nostr kinds: mini-apps are
-  refused `nip04.encrypt` and `nip04.decrypt`, and any event kind listed in
-  `FORBIDDEN_NOSTR_KINDS` is rejected before approval or signing
-  (`FORBIDDEN_NOSTR_KINDS`/`Nip07Handler` in
-  `packages/wallet-engine/src/connect/nip07.ts`).
+- **Cannot** call NIP-04, request forbidden Nostr kinds or bypass confirmation
+  on high-impact kinds: mini-apps are refused `nip04.encrypt` and
+  `nip04.decrypt`, any event kind listed in `FORBIDDEN_NOSTR_KINDS` is rejected
+  before approval or signing, Blossom `24242` requests must pass
+  `isValidBlossomUpload` (`t=upload`, numeric `expiration`, lowercase 64-hex
+  `x`), and high-impact mini-app kinds always require explicit confirmation
+  (`FORBIDDEN_NOSTR_KINDS`/`isValidBlossomUpload`/`forcesConfirmation`/`Nip07Handler`
+  in `packages/wallet-engine/src/connect/nip07.ts`).
 - **Cannot** replay or flood the pipeline: request ids strictly increase per
   document, retired documents are dropped, and the 121st request in a minute
   is answered `-32005` rate limit exceeded.

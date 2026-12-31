@@ -242,11 +242,13 @@ const ENTRIES: ReadonlyArray<Entry> = [
   {
     name: "connect",
     source: "src/connect/index.ts",
-    /* Measured 169 767 B: the injected provider script and the mini-app/message bridges with
+    /* Measured 172 259 B: the injected provider script and the mini-app/message bridges with
        their EVM, Solana, Bitcoin, TRON and Nostr surfaces plus the codecs they pull — and, since
        the payment-request URIs the WebLN surface parses, @adraffy/ens-normalize (~28 kB gzipped),
-       which the EIP-681 parser must run on ENS targets. */
-    budget: 168 * 1024,
+       which the EIP-681 parser must run on ENS targets. 169 KiB by owner decision of 2027-01-01
+       for miniapp v1 connect alignment, Blossom 24242 validation, and surgical Nostr kind
+       policy. */
+    budget: 169 * 1024,
     external: ["@qntx/wallet", "@qntx/wallet/chains", "@qntx/wallet/sessions"],
     forbidden: [
       "@nktkas/hyperliquid",

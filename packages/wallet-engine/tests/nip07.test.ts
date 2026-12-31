@@ -23,6 +23,28 @@ const EXPECTED_FORBIDDEN_KINDS = [
   4, 62, 443, 444, 445, 4454, 4455, 7374, 7375, 7376, 10044, 13194, 17375, 22242, 23194, 23195,
   23196, 23197, 24133, 27235, 27236, 30443,
 ];
+const EXPECTED_MINIAPP_ALWAYS_ASK_KINDS = [
+  0, 3, 5, 13, 14, 15, 1059, 1984, 10000, 19999, 21059, 28934, 28935, 28936, 30000, 30009, 30015,
+  30030, 30063, 30509, 31989, 31990, 32267, 35128, 35129, 35130, 35131, 39000, 39001, 39002, 39003,
+  39089,
+];
+const isExpectedMiniAppAlwaysAsk = (kind: number): boolean =>
+  [
+    0, 3, 5, 13, 14, 15, 1059, 1984, 21059, 28934, 28935, 28936, 30015, 30030, 30063, 30509, 31989,
+    31990, 32267, 35128, 35129, 35130, 35131, 39000, 39001, 39002, 39003, 39089,
+  ].includes(kind) ||
+  (kind >= 10_000 && kind <= 19_999) ||
+  (kind >= 30_000 && kind <= 30_009);
+const expectedMiniAppOutcome = (kind: number) =>
+  EXPECTED_FORBIDDEN_KINDS.includes(kind) || kind === 24242
+    ? { ok: false, code: 4100 }
+    : { ok: true, id: "e1", pipeline: isExpectedMiniAppAlwaysAsk(kind) };
+const VALID_BLOSSOM_HASH = "11".repeat(32);
+const VALID_BLOSSOM_TAGS: ReadonlyArray<ReadonlyArray<string>> = [
+  ["t", "upload"],
+  ["expiration", "1767225600"],
+  ["x", VALID_BLOSSOM_HASH],
+];
 const REF: NostrKeyRef = { kind: "derived", walletId: "w", index: 0 };
 const PUBKEY = "aa".repeat(32);
 
@@ -254,25 +276,236 @@ describe("Nip07Handler", () => {
     },
   );
 
-  test("miniapp signEvent denies a kind iff it is in FORBIDDEN_NOSTR_KINDS", async () => {
+  test.each([
+    ["empty tags", []],
+    [
+      "delete action",
+      [
+        ["t", "delete"],
+        ["expiration", "1767225600"],
+        ["x", VALID_BLOSSOM_HASH],
+      ],
+    ],
+    [
+      "list action",
+      [
+        ["t", "list"],
+        ["expiration", "1767225600"],
+        ["x", VALID_BLOSSOM_HASH],
+      ],
+    ],
+    [
+      "get action",
+      [
+        ["t", "get"],
+        ["expiration", "1767225600"],
+        ["x", VALID_BLOSSOM_HASH],
+      ],
+    ],
+    [
+      "multi-t smuggling",
+      [
+        ["t", "upload"],
+        ["t", "delete"],
+        ["expiration", "1767225600"],
+        ["x", VALID_BLOSSOM_HASH],
+      ],
+    ],
+    [
+      "duplicate t upload",
+      [
+        ["t", "upload"],
+        ["t", "upload"],
+        ["expiration", "1767225600"],
+        ["x", VALID_BLOSSOM_HASH],
+      ],
+    ],
+    [
+      "extra element in t",
+      [
+        ["t", "upload", "extra"],
+        ["expiration", "1767225600"],
+        ["x", VALID_BLOSSOM_HASH],
+      ],
+    ],
+    [
+      "missing expiration",
+      [
+        ["t", "upload"],
+        ["x", VALID_BLOSSOM_HASH],
+      ],
+    ],
+    [
+      "non-digit expiration",
+      [
+        ["t", "upload"],
+        ["expiration", "abc"],
+        ["x", VALID_BLOSSOM_HASH],
+      ],
+    ],
+    [
+      "duplicate expiration",
+      [
+        ["t", "upload"],
+        ["expiration", "1767225600"],
+        ["expiration", "1767225601"],
+        ["x", VALID_BLOSSOM_HASH],
+      ],
+    ],
+    [
+      "extra element in expiration",
+      [
+        ["t", "upload"],
+        ["expiration", "1767225600", "extra"],
+        ["x", VALID_BLOSSOM_HASH],
+      ],
+    ],
+    [
+      "missing x",
+      [
+        ["t", "upload"],
+        ["expiration", "1767225600"],
+      ],
+    ],
+    [
+      "uppercase x",
+      [
+        ["t", "upload"],
+        ["expiration", "1767225600"],
+        ["x", "AA".repeat(32)],
+      ],
+    ],
+    [
+      "extra element in x",
+      [
+        ["t", "upload"],
+        ["expiration", "1767225600"],
+        ["x", VALID_BLOSSOM_HASH, "extra"],
+      ],
+    ],
+  ])("miniapp signEvent rejects invalid Blossom 24242 (%s) with 4100", async (_label, tags) => {
+    const { handler, approved, signerCalls } = rig({
+      policy: { signing: "always", decrypt: true },
+    });
+    await expect(
+      handler.handle(MINIAPP_ORIGIN, {
+        method: "signEvent",
+        params: { kind: 24242, content: "upload avatar.png", created_at: 1, tags },
+      }),
+    ).rejects.toMatchObject({ code: 4100 });
+    expect(approved).toHaveLength(0);
+    expect(signerCalls).toStrictEqual([]);
+  });
+
+  test("miniapp signEvent always asks for valid Blossom 24242 uploads", async () => {
+    for (const tags of [
+      VALID_BLOSSOM_TAGS,
+      [...VALID_BLOSSOM_TAGS, ["x", "22".repeat(32)], ["server", "https://blossom.example"]],
+    ]) {
+      const { handler, approved, signerCalls } = rig({
+        policy: { signing: "always", decrypt: true },
+      });
+      // oxlint-disable-next-line eslint/no-await-in-loop -- sequential tag checks
+      await expect(
+        handler.handle(MINIAPP_ORIGIN, {
+          method: "signEvent",
+          params: { kind: 24242, content: "upload", created_at: 1, tags },
+        }),
+      ).resolves.toMatchObject({ id: "e1" });
+      expect(approved).toHaveLength(1);
+      expect(signerCalls).toStrictEqual([]);
+    }
+  });
+
+  test.each(EXPECTED_MINIAPP_ALWAYS_ASK_KINDS)(
+    "miniapp signEvent forces confirmation on surgical always-ask kind %i",
+    async (kind) => {
+      for (const policy of [
+        { signing: "always" as const, decrypt: true },
+        { signing: { kinds: [kind] }, decrypt: true },
+      ]) {
+        const { handler, approved, signerCalls } = rig({ policy });
+        // oxlint-disable-next-line eslint/no-await-in-loop -- sequential policy checks
+        await expect(
+          handler.handle(MINIAPP_ORIGIN, {
+            method: "signEvent",
+            params: { kind, content: "hi", created_at: 1, tags: [] },
+          }),
+        ).resolves.toMatchObject({ id: "e1" });
+        expect(approved).toHaveLength(1);
+        expect(signerCalls).toStrictEqual([]);
+      }
+    },
+  );
+
+  test.each([30078, 25050, 25055, 30023, 30024, 30315, 31922, 23333])(
+    "miniapp signEvent honors ask-once grants on kind %i",
+    async (kind) => {
+      const granted = rig({ policy: { signing: { kinds: [kind] }, decrypt: true } });
+      await expect(
+        granted.handler.handle(MINIAPP_ORIGIN, {
+          method: "signEvent",
+          params: { kind, content: "hi", created_at: 1, tags: [] },
+        }),
+      ).resolves.toMatchObject({ id: "e1" });
+      expect(granted.approved).toHaveLength(0);
+      expect(granted.signerCalls).toStrictEqual(["signEvent"]);
+
+      const ask = rig({ policy: { signing: "ask", decrypt: true } });
+      await expect(
+        ask.handler.handle(MINIAPP_ORIGIN, {
+          method: "signEvent",
+          params: { kind, content: "hi", created_at: 1, tags: [] },
+        }),
+      ).resolves.toMatchObject({ id: "e1" });
+      expect(ask.approved).toHaveLength(1);
+      expect(ask.signerCalls).toStrictEqual([]);
+    },
+  );
+
+  test("browser DApp confirmation rules stay unchanged", async () => {
+    for (const kind of [30078, 25050]) {
+      const { handler, approved, signerCalls } = rig({
+        policy: { signing: "always", decrypt: false },
+      });
+      // oxlint-disable-next-line eslint/no-await-in-loop -- sequential kind checks
+      await handler.handle(ORIGIN, { method: "signEvent", params: unsigned({ kind }) });
+      expect(approved).toHaveLength(1);
+      expect(signerCalls).toStrictEqual([]);
+    }
+    const dm = rig({ policy: { signing: "always", decrypt: false } });
+    await dm.handler.handle(ORIGIN, { method: "signEvent", params: unsigned({ kind: 13 }) });
+    expect(dm.approved).toHaveLength(0);
+    expect(dm.signerCalls).toStrictEqual(["signEvent"]);
+  });
+
+  test("unknown and unimplemented nostr methods reject with 4200", async () => {
+    for (const caller of [MINIAPP_ORIGIN, ORIGIN]) {
+      for (const method of ["nip98Auth", "publishEvent", "unknownMethod"]) {
+        const { handler } = rig({ policy: { signing: "always", decrypt: true } });
+        // oxlint-disable-next-line eslint/no-await-in-loop -- sequential method checks
+        await expect(handler.handle(caller, { method })).rejects.toMatchObject({ code: 4200 });
+      }
+    }
+  });
+
+  test("miniapp signEvent matches forbidden, Blossom 24242, and always-ask policy", async () => {
     await fc.assert(
       fc.property(fc.integer({ min: 0, max: 65_535 }), async (kind) => {
-        const { handler } = rig({ policy: { signing: "always", decrypt: true } });
-        let outcome: { ok: true; id: string } | { ok: false; code: number | undefined };
+        const { handler, approved } = rig({ policy: { signing: "always", decrypt: true } });
+        let outcome:
+          | { ok: true; id: string; pipeline: boolean }
+          | { ok: false; code: number | undefined };
         try {
           const event = (await handler.handle(MINIAPP_ORIGIN, {
             method: "signEvent",
             params: { kind, content: "hi", created_at: 1, tags: [] },
           })) as { id: string };
-          outcome = { ok: true, id: event.id };
+          outcome = { ok: true, id: event.id, pipeline: approved.length === 1 };
         } catch (error: unknown) {
           outcome = { ok: false, code: (error as { code?: number }).code };
         }
-        // oxlint-disable-next-line vitest/no-conditional-in-test -- property oracle checks both branches
-        const expected = EXPECTED_FORBIDDEN_KINDS.includes(kind)
-          ? { ok: false, code: 4100 }
-          : { ok: true, id: "e1" };
-        expect(outcome).toStrictEqual(expected);
+        expect(outcome).toStrictEqual(expectedMiniAppOutcome(kind));
       }),
       { numRuns: 100 },
     );

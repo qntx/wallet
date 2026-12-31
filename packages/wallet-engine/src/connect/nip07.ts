@@ -37,13 +37,48 @@ export type Nip07HandlerOptions = {
   readonly signerFor: (ref: NostrKeyRef) => WalletSigner;
 };
 
+const blossomTag = (
+  tags: ReadonlyArray<ReadonlyArray<string>>,
+  name: string,
+  re: RegExp,
+): number => {
+  let count = 0;
+  for (const tag of tags) {
+    if (tag[0] !== name) {
+      continue;
+    }
+    if (tag.length !== 2 || !re.test(tag[1] ?? "")) {
+      return -1;
+    }
+    count += 1;
+  }
+  return count;
+};
+
+const isValidBlossomUpload = (tags: ReadonlyArray<ReadonlyArray<string>>): boolean =>
+  blossomTag(tags, "t", /^upload$/) === 1 &&
+  blossomTag(tags, "expiration", /^\d+$/) === 1 &&
+  blossomTag(tags, "x", /^[0-9a-f]{64}$/) > 0;
+
+const MINIAPP_ALWAYS_ASK: ReadonlySet<number> = new Set([
+  13, 14, 15, 1059, 1984, 21059, 24242, 28934, 28935, 28936, 30015, 30030, 30063, 30509, 31989,
+  31990, 32267, 35128, 35129, 35130, 35131, 39000, 39001, 39002, 39003, 39089,
+]);
+
 /**
- * `signEvent` of these kinds always asks for explicit confirmation, whatever the policy allows:
- * metadata/contact-list/deletion plus every replaceable, ephemeral and addressable event —
- * ephemeral events are by convention authentication and remote-control messages, not content.
+ * `signEvent` of these kinds always asks for explicit confirmation, whatever the policy allows.
+ * Mini-apps use the surgical `@qntx/miniapp` set; browser dApps keep the replaceable, ephemeral and
+ * addressable blanket range (10000–39999).
  */
-const forcesConfirmation = (kind: number): boolean =>
-  kind === 0 || kind === 3 || kind === 5 || (kind >= 10_000 && kind < 40_000);
+const forcesConfirmation = (caller: ConnectionOrigin, kind: number): boolean =>
+  kind === 0 ||
+  kind === 3 ||
+  kind === 5 ||
+  (caller.kind === "miniapp"
+    ? MINIAPP_ALWAYS_ASK.has(kind) ||
+      (kind >= 10_000 && kind <= 19_999) ||
+      (kind >= 30_000 && kind <= 30_009)
+    : kind >= 10_000 && kind < 40_000);
 
 const MAX_TAGS = 64;
 const MAX_TAG_ITEMS = 32;
@@ -136,7 +171,7 @@ export class Nip07Handler {
         return this.crypt(caller.origin, request.method, request.params[0], request.params[1]);
 
       default:
-        throw unauthorized();
+        throw unsupportedMethod(request.method);
     }
   }
 
@@ -165,7 +200,11 @@ export class Nip07Handler {
     }
     const { pubkey } = bound;
     const event = checkEvent(Array.isArray(params) ? params[0] : params);
-    if (caller.kind === "miniapp" && FORBIDDEN_NOSTR_KINDS.includes(event.kind)) {
+    if (
+      caller.kind === "miniapp" &&
+      (FORBIDDEN_NOSTR_KINDS.includes(event.kind) ||
+        (event.kind === 24242 && !isValidBlossomUpload(event.tags)))
+    ) {
       throw unauthorized();
     }
     // A page-supplied pubkey must equal the session identity's or be absent.
@@ -177,7 +216,7 @@ export class Nip07Handler {
       policy.signing === "always" ||
       (typeof policy.signing === "object" && policy.signing.kinds.includes(event.kind));
     const signing = { ...event, pubkey };
-    if (direct && !forcesConfirmation(event.kind)) {
+    if (direct && !forcesConfirmation(caller, event.kind)) {
       await connections.touch(origin);
       return signerFor(bound.ref).signEvent(signing);
     }
