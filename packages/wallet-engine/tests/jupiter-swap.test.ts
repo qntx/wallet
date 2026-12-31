@@ -436,6 +436,7 @@ const quoteWorld = async (f = fixture, jupiterFee?: typeof FEE_CONFIG, mockAccou
     prices: number[];
     host: number[];
     build: SwapQuoteSolanaResponse;
+    rawQuote?: unknown;
     holdGateway?: (() => Promise<void>) | undefined;
   } = { now: 0, units: 181_818, prices: [10_000], host: [20_000], build };
   const overrides = new Map<string, (host: boolean) => unknown>();
@@ -474,6 +475,9 @@ const quoteWorld = async (f = fixture, jupiterFee?: typeof FEE_CONFIG, mockAccou
         gatewayCalls.push(pathname);
         if (pathname === "/v1/quotes/swap/solana" && state.holdGateway !== undefined) {
           await state.holdGateway();
+        }
+        if (pathname === "/v1/quotes/swap/solana" && "rawQuote" in state) {
+          return Response.json(state.rawQuote);
         }
         return gateway(request);
       }
@@ -1080,6 +1084,58 @@ describe("Jupiter network fee estimates", () => {
       ]);
       expect(calls).toStrictEqual([]);
       expect(gatewayCalls).toStrictEqual([]);
+    } finally {
+      await close();
+    }
+  });
+
+  // @spec WE-SWAP-JUP-FEE
+  it("quotes_jupiter_network_fees_read_only", async () => {
+    const { engine, state, calls, quote, close } = await quoteWorld();
+    try {
+      const prepareRequest = vi.spyOn(engine.requests, "prepare");
+      const sign = vi.spyOn(engine.signers.apis, "sign");
+      const quoted = await quote();
+      expect(quoted).toMatchObject({
+        provider: "jupiter",
+        network: SOL_NET,
+        networkFees: [{ network: SOL_NET, units: 7000n }],
+        fees: { platform: undefined },
+      });
+      expect(engine.requests.getState().requests).toStrictEqual({});
+      expect(engine.transactions.getState().txs).toStrictEqual({});
+      expect(calls.map((c) => c.method)).not.toContain("sendTransaction");
+      expect(prepareRequest).not.toHaveBeenCalled();
+      expect(sign).not.toHaveBeenCalled();
+
+      // Malformed or negative fee/amount fields reject at schema parse before returning a quote.
+      for (const patch of [
+        { slippageBps: -1 },
+        { slippageBps: 10_001 },
+        { slippageBps: "bad" },
+        { inAmount: "-1" },
+        { outAmount: "-1" },
+        { otherAmountThreshold: "-5" },
+      ]) {
+        state.rawQuote = { ...bare, ...patch };
+        calls.length = 0;
+        // oxlint-disable-next-line eslint/no-await-in-loop -- one malformed quote body per case
+        await expect(quote()).rejects.toMatchObject({
+          code: "invalid-request",
+          message: "the quote service returned a malformed response",
+        });
+      }
+      delete state.rawQuote;
+      state.build = bare;
+      for (const prices of [[1, -1], [Number.MAX_SAFE_INTEGER + 1]]) {
+        state.prices = prices;
+        // oxlint-disable-next-line eslint/no-await-in-loop -- one unsafe RPC fee array per case
+        await expect(quote()).rejects.toMatchObject({ code: "invalid-request" });
+      }
+      expect(engine.requests.getState().requests).toStrictEqual({});
+      expect(engine.transactions.getState().txs).toStrictEqual({});
+      expect(prepareRequest).not.toHaveBeenCalled();
+      expect(sign).not.toHaveBeenCalled();
     } finally {
       await close();
     }
