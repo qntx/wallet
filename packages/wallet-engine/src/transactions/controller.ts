@@ -19,6 +19,7 @@ import type { RequestCheckCode } from "../requests/checks.ts";
 import type { PreparedBitcoinPsbt } from "../requests/types.ts";
 import { readJson } from "../store/json.ts";
 import type { EngineStore } from "../store/port.ts";
+import { invalidRequest } from "../swaps/index.ts";
 import type { EvmApproval, QuoteNetworkFee } from "../swaps/index.ts";
 import { repeat } from "../timer.ts";
 import { createBitcoinRoute } from "./bitcoin.ts";
@@ -697,14 +698,14 @@ export class TransactionController extends Controller<TransactionControllerState
     const info = this.options.networks.info(network);
     const ctx = this.routeCtx();
     if (params.memo !== undefined && info.family !== "tron" && info.family !== "solana") {
-      throw new ChainError("invalid-request", "memo is only supported on TRON and Solana");
+      throw invalidRequest("memo is only supported on TRON and Solana");
     }
     if (params.memo !== undefined && info.family === "solana") {
       sendMemoBytes(params.memo);
     }
     if (params.references !== undefined) {
       if (info.family !== "solana") {
-        throw new ChainError("invalid-request", "references are only supported on Solana");
+        throw invalidRequest("references are only supported on Solana");
       }
       const refs = params.references;
       if (
@@ -713,11 +714,11 @@ export class TransactionController extends Controller<TransactionControllerState
         new Set(refs).size !== refs.length ||
         !refs.every((ref) => isSolanaAddress(ref))
       ) {
-        throw new ChainError("invalid-request", "references are 1 to 8 distinct base58 addresses");
+        throw invalidRequest("references are 1 to 8 distinct base58 addresses");
       }
     }
     if (params.broadcast === "private" && info.family !== "evm") {
-      throw new ChainError("invalid-request", "private broadcast is Ethereum mainnet only");
+      throw invalidRequest("private broadcast is Ethereum mainnet only");
     }
     return withNamedRecipient(this.options.networks, network, params.to, async (address) => {
       const send = { ...params, to: address };
@@ -736,8 +737,7 @@ export class TransactionController extends Controller<TransactionControllerState
           );
           const hit = params.references.find((ref) => roles.has(ref));
           if (hit !== undefined) {
-            throw new ChainError(
-              "invalid-request",
+            throw invalidRequest(
               `reference ${hit} duplicates the signer, the recipient or the mint`,
             );
           }
@@ -853,7 +853,7 @@ export class TransactionController extends Controller<TransactionControllerState
     }
     const info = this.options.networks.info(network);
     if (info.family !== "bitcoin") {
-      throw new ChainError("invalid-request", `${network} is not a bitcoin network`);
+      throw invalidRequest(`${network} is not a bitcoin network`);
     }
     return this.bitcoinRoute.bitcoinFeeRates(this.routeCtx(), network);
   }
@@ -1116,7 +1116,7 @@ export class TransactionController extends Controller<TransactionControllerState
     }
     const ctx = this.routeCtx();
     if (input.broadcast === "private" && old.family !== "evm") {
-      throw new ChainError("invalid-request", "private broadcast is Ethereum mainnet only");
+      throw invalidRequest("private broadcast is Ethereum mainnet only");
     }
     if (old.family === "bitcoin") {
       return this.bitcoinRoute.prepareReplace(ctx, old, input.method, requestId, input.fee);
@@ -1145,7 +1145,7 @@ export class TransactionController extends Controller<TransactionControllerState
       throw new Error("cpfp is Bitcoin-only");
     }
     if (input.broadcast === "private") {
-      throw new ChainError("invalid-request", "private broadcast is Ethereum mainnet only");
+      throw invalidRequest("private broadcast is Ethereum mainnet only");
     }
     const parent = this.txByHash(input.network, input.txid);
     if (parent !== undefined) {
@@ -1153,7 +1153,7 @@ export class TransactionController extends Controller<TransactionControllerState
         throw new Error("bump it through spark-unilateral-exit");
       }
       if (parent.state !== "pending" && parent.state !== "submitted") {
-        throw new ChainError("invalid-request", `cannot cpfp a ${parent.state} transaction`);
+        throw invalidRequest(`cannot cpfp a ${parent.state} transaction`);
       }
     }
     return this.bitcoinRoute.prepareCpfp(this.routeCtx(), input, parent, requestId);
@@ -1174,7 +1174,7 @@ export class TransactionController extends Controller<TransactionControllerState
         generation !== this.generation ||
         quoteGeneration !== this.quoteGeneration
       ) {
-        throw new ChainError("invalid-request", "account changed — re-quote");
+        throw invalidRequest("account changed — re-quote");
       }
       if (
         state !== networks.getState() ||
@@ -1208,12 +1208,11 @@ export class TransactionController extends Controller<TransactionControllerState
     const guard = this.quoteGuard();
     guard(network, destinationNetwork);
     const quote = await fetchTerms();
-    guard(network, destinationNetwork);
+    const dest = quote?.provider === "across" ? quote.destinationNetwork : destinationNetwork;
+    guard(network, dest);
     if (quote === undefined) {
       return undefined;
     }
-    const dest = quote.provider === "across" ? quote.destinationNetwork : destinationNetwork;
-    guard(network, dest);
     const { approval, networkFees } = await this.evmRoute.quoteEvm(
       this.routeCtx(),
       { network, account, guard },

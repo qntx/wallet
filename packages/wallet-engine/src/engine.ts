@@ -95,6 +95,7 @@ import {
 import type { ZeroExFeeConfig } from "./swaps/zerox.ts";
 import { ownBitcoinTxids } from "./transactions/bitcoin.ts";
 import { TransactionController } from "./transactions/controller.ts";
+import type { EvmQuoteTerms } from "./transactions/evm.ts";
 import { accountAddress } from "./transactions/route.ts";
 import type { AccountRef, BroadcastChannel, DelegationStatus } from "./transactions/route.ts";
 import { assertFreshJupiterQuote, quoteSolanaSwap } from "./transactions/solana.ts";
@@ -952,11 +953,20 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
     }
     return key.address;
   };
-  const evmQuoteGateway = (...route: string[]) => {
-    if (route.some((network) => networks.getState().disabled.includes(network))) {
-      throw new ChainError("unsupported", "the quote route is disabled");
+  const evmQuoteGateway = (...route: string[]) =>
+    route.every((network) => networks.withinGatewayBound(network)) ? gateway : undefined;
+  const quoteEvm = async <T extends EvmQuoteTerms>(
+    params: {
+      readonly account: AccountRef;
+      readonly network: string;
+      readonly destinationNetwork?: string;
+    },
+    fetchTerms: () => Promise<T | undefined>,
+  ) => {
+    if (destroyed) {
+      throw new ChainError("invalid-request", "account changed — re-quote");
     }
-    return route.every((network) => networks.withinGatewayBound(network)) ? gateway : undefined;
+    return transactions.quoteEvm(params, fetchTerms);
   };
   const evmAddressOf = async (account: AccountRef, network: string): Promise<string> => {
     if (account.kind === "imported") {
@@ -1567,11 +1577,8 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
     delegation: async (account: AccountRef, network: string) =>
       transactions.delegationState(account, network),
     bridges: {
-      quote: async (params) => {
-        if (destroyed) {
-          throw new ChainError("invalid-request", "account changed — re-quote");
-        }
-        return transactions.quoteEvm(params, async () =>
+      quote: async (params) =>
+        quoteEvm(params, async () =>
           fetchBridgeQuote(
             {
               fetch: options.fetch,
@@ -1581,8 +1588,7 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
             },
             params,
           ),
-        );
-      },
+        ),
       status: async (params) => fetchBridgeStatus({ fetch: options.fetch }, params),
     },
     keys: {
@@ -1592,26 +1598,21 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
       export: async (keyId, verify) => options.wallet.keys.export(keyId, verify),
     },
     swaps: {
-      quote: async (params) => {
-        if (params.network.startsWith("solana:")) {
-          return jupiterQuote(params);
-        }
-        if (destroyed) {
-          throw new ChainError("invalid-request", "account changed — re-quote");
-        }
-        return transactions.quoteEvm(params, async () =>
-          fetchSwapQuote(
-            {
-              fetch: options.fetch,
-              gateway: evmQuoteGateway(params.network),
-              address: evmAddressOf,
-              now: options.now,
-              zeroxFee,
-            },
-            params,
-          ),
-        );
-      },
+      quote: async (params) =>
+        params.network.startsWith("solana:")
+          ? jupiterQuote(params)
+          : quoteEvm(params, async () =>
+              fetchSwapQuote(
+                {
+                  fetch: options.fetch,
+                  gateway: evmQuoteGateway(params.network),
+                  address: evmAddressOf,
+                  now: options.now,
+                  zeroxFee,
+                },
+                params,
+              ),
+            ),
     },
     staking: {
       positions: async (account, network) =>

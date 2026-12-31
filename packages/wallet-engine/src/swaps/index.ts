@@ -28,6 +28,9 @@ export class SwapError extends ChainError {
   }
 }
 
+export const invalidRequest = (message: string): ChainError =>
+  new ChainError("invalid-request", message);
+
 export const assertEvmInput = (amount: bigint): void => {
   if (typeof amount !== "bigint" || amount <= 0n || amount > MAX_UINT256) {
     throw new SwapError("invalid-request", "invalid-quote", "the input must be a positive uint256");
@@ -220,34 +223,34 @@ export const assertSwapIntent = (
   account: string,
 ): string => {
   if (intent.summary !== "swap") {
-    throw new ChainError("invalid-request", "the quoted transaction is not a 0x swap");
+    throw invalidRequest("the quoted transaction is not a 0x swap");
   }
   const [outflow] = intent.outflows;
   if (outflow === undefined) {
-    throw new ChainError("invalid-request", "the quoted swap has no sell leg");
+    throw invalidRequest("the quoted swap has no sell leg");
   }
   if (!sameAsset(outflow.amount.asset, quote.sell)) {
-    throw new ChainError("invalid-request", "the quoted sell token does not match the call");
+    throw invalidRequest("the quoted sell token does not match the call");
   }
   if (BigInt(outflow.amount.amount) !== quote.sellAmount) {
-    throw new ChainError("invalid-request", "the quoted sell amount does not match the call");
+    throw invalidRequest("the quoted sell amount does not match the call");
   }
   const minimums = intent.minimumReceived ?? [];
   const [minimum] = minimums;
   if (minimums.length !== 1 || minimum === undefined) {
-    throw new ChainError("invalid-request", "the quoted swap does not state one minimum received");
+    throw invalidRequest("the quoted swap does not state one minimum received");
   }
   if (minimum.to.toLowerCase() !== account.toLowerCase()) {
-    throw new ChainError("invalid-request", "the quoted swap does not pay the account");
+    throw invalidRequest("the quoted swap does not pay the account");
   }
   if (!sameAsset(minimum.amount.asset, quote.buy)) {
-    throw new ChainError("invalid-request", "the quoted buy token does not match the call");
+    throw invalidRequest("the quoted buy token does not match the call");
   }
   if (BigInt(minimum.amount.amount) !== quote.minBuyAmount) {
-    throw new ChainError("invalid-request", "the quoted minimum does not match the call");
+    throw invalidRequest("the quoted minimum does not match the call");
   }
   if (quote.minBuyAmount <= 0n || quote.minBuyAmount > quote.buyAmount) {
-    throw new ChainError("invalid-request", "the quoted minimum is not within the quote's range");
+    throw invalidRequest("the quoted minimum is not within the quote's range");
   }
   return outflow.to;
 };
@@ -263,8 +266,7 @@ export const assertOutflowSimulation = (
   minOutput?: bigint,
 ): void => {
   if (simulation?.status !== "success") {
-    throw new ChainError(
-      "invalid-request",
+    throw invalidRequest(
       `the ${label} simulation ${simulation?.status === "reverted" ? "reverted" : "is unavailable"}`,
     );
   }
@@ -278,13 +280,12 @@ export const assertOutflowSimulation = (
     total(EVM_NATIVE_ASSET) < nativeFloor ||
     (!inputIsNative && total(inputAsset) < -inputAmount)
   ) {
-    throw new ChainError(
-      "invalid-request",
+    throw invalidRequest(
       `the simulation loses more than the ${label === "swap" ? "sell" : "input"} amount`,
     );
   }
   if (outputAsset !== undefined && minOutput !== undefined && total(outputAsset) < minOutput) {
-    throw new ChainError("invalid-request", "the simulation gains less than the minimum received");
+    throw invalidRequest("the simulation gains less than the minimum received");
   }
   for (const change of simulation.changes) {
     if (
@@ -293,7 +294,7 @@ export const assertOutflowSimulation = (
       change.asset !== EVM_NATIVE_ASSET &&
       BigInt(change.amount) < 0n
     ) {
-      throw new ChainError("invalid-request", "the simulation loses an unrelated asset");
+      throw invalidRequest("the simulation loses an unrelated asset");
     }
   }
 };

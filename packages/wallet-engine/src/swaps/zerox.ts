@@ -1,7 +1,7 @@
-import { ChainError } from "@qntx/wallet-chains";
 import type { SettlerFee } from "@qntx/wallet-chains";
 import { EVM_NATIVE_ASSET } from "@qntx/wallet-chains/evm";
 
+import { invalidRequest } from "./index.ts";
 import type { ZeroExSwapQuote } from "./index.ts";
 
 /**
@@ -36,36 +36,36 @@ export const assertZeroExFee = (
 ): void => {
   const integrators = decoded.filter((f) => !sameAddress(f.recipient, ZEROX_FEE_COLLECTOR));
   if (integrators.length > 1) {
-    throw new ChainError("invalid-request", "the swap charges more than one integrator fee");
+    throw invalidRequest("the swap charges more than one integrator fee");
   }
   const [fee] = integrators;
   const { integrator } = quote.fees;
   if (integrator === undefined) {
     if (fee !== undefined) {
-      throw new ChainError("invalid-request", "the swap charges an integrator fee none was quoted");
+      throw invalidRequest("the swap charges an integrator fee none was quoted");
     }
     if (config !== undefined) {
-      throw new ChainError("invalid-request", "the quote drops the configured integrator fee");
+      throw invalidRequest("the quote drops the configured integrator fee");
     }
     return;
   }
   if (fee === undefined) {
-    throw new ChainError("invalid-request", "the swap drops the quoted integrator fee");
+    throw invalidRequest("the swap drops the quoted integrator fee");
   }
   if (
     !sameAddress(fee.recipient, integrator.recipient) ||
     fee.ppm !== integrator.bps * 100 ||
     !sameAsset(fee.asset, integrator.token)
   ) {
-    throw new ChainError("invalid-request", "the swap's integrator fee does not match the quote");
+    throw invalidRequest("the swap's integrator fee does not match the quote");
   }
   if (config === undefined) {
-    throw new ChainError("invalid-request", "an integrator fee is quoted but none is configured");
+    throw invalidRequest("an integrator fee is quoted but none is configured");
   }
   if (integrator.bps !== config.bps || !sameAddress(integrator.recipient, config.recipient)) {
-    throw new ChainError("invalid-request", "the quoted integrator fee is not the configured one");
+    throw invalidRequest("the quoted integrator fee is not the configured one");
   }
   if (!sameAsset(integrator.token, quote.sell) && !sameAsset(integrator.token, quote.buy)) {
-    throw new ChainError("invalid-request", "the integrator fee token is neither swapped token");
+    throw invalidRequest("the integrator fee token is neither swapped token");
   }
 };
