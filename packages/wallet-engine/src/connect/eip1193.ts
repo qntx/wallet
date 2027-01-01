@@ -262,10 +262,7 @@ export class Eip1193Handler {
     if (!connections.isEnabled(network)) {
       throw chainNotEnabled(chainId);
     }
-    const session = connections.session(origin);
-    if (session === undefined) {
-      throw unauthorized();
-    }
+    const session = this.requiredSession(origin);
     if (session.scopes[network] === undefined) {
       await connections.request(caller, { kind: "network", network });
     } else if (session.currentNetwork === network) {
@@ -316,7 +313,7 @@ export class Eip1193Handler {
     if (!enabled && !connections.canEnableNetwork(network)) {
       throw chainNotEnabled(chainId);
     }
-    const session = connections.session(origin);
+    const session = this.activeSession(origin);
     if (!enabled && session === undefined) {
       throw unauthorized();
     }
@@ -534,8 +531,18 @@ export class Eip1193Handler {
     }
   }
 
+  private activeSession(origin: string): ConnectionSession | undefined {
+    const { connections } = this.options;
+    const session = connections.session(origin);
+    return session !== undefined &&
+      evmChainId(session.currentNetwork) !== undefined &&
+      connections.sessionAccounts(origin, session.currentNetwork) !== undefined
+      ? session
+      : undefined;
+  }
+
   private requiredSession(origin: string): ConnectionSession {
-    const session = this.options.connections.session(origin);
+    const session = this.activeSession(origin);
     if (session === undefined) {
       throw unauthorized();
     }

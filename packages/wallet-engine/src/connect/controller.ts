@@ -466,10 +466,6 @@ export const sameIdentity = (a: NostrKeyRef | undefined, b: NostrKeyRef | undefi
     ? a === b
     : a.kind === b.kind && a.walletId === b.walletId && a.index === b.index;
 
-/** A scope a group signs for — chain networks and `lightning`; `nostr` belongs to the identity. */
-const isChainScope = (network: string): boolean =>
-  network === "lightning" || Object.keys(SCOPE_META).some((ns) => network.startsWith(`${ns}:`));
-
 /** Keep the dispatch grant across awaits; never credit rejected work or a replacement grant. */
 export async function useSession<T>(
   connections: Pick<ConnectionController, "session" | "touch">,
@@ -950,18 +946,13 @@ export class ConnectionController extends Controller<ConnectionState> {
   authorize(origin: string, network: string, method: string): ConnectionSession {
     const session = this.session(origin);
     const scope = session?.scopes[network];
-    if (session === undefined || scope === undefined || !scope.methods.includes(method)) {
-      throw unauthorized();
-    }
-    if (network === "nostr") {
-      if (!sameIdentity(session.identity, this.identity) || scope.accounts.length === 0) {
-        throw unauthorized();
-      }
-      return session;
-    }
     if (
-      isChainScope(network) &&
-      (!sameGroup(session.group, this.options.selectedGroup()) || scope.accounts.length === 0)
+      session === undefined ||
+      scope === undefined ||
+      !scope.methods.includes(method) ||
+      (network === "nostr"
+        ? this.nostrIdentity(origin) === undefined
+        : this.sessionAccounts(origin, network) === undefined)
     ) {
       throw unauthorized();
     }
@@ -1085,15 +1076,8 @@ export class ConnectionController extends Controller<ConnectionState> {
         identity !== undefined &&
         existing !== undefined &&
         !sameIdentity(existing.identity, identity);
-      const baseScopes =
-        existing === undefined
-          ? {}
-          : Object.fromEntries(
-              Object.entries(existing.scopes).filter(
-                ([net]) =>
-                  !(groupChanged && isChainScope(net)) && !(identityChanged && net === "nostr"),
-              ),
-            );
+      const nostr = existing?.scopes["nostr"];
+      const baseScopes = groupChanged ? (nostr === undefined ? {} : { nostr }) : existing?.scopes;
       if (this.waiters.get(id) !== waiter) {
         throw unauthorized();
       }
@@ -1105,10 +1089,13 @@ export class ConnectionController extends Controller<ConnectionState> {
       const sessionGroup = group ?? existing?.group;
       const sessionIdentity = identity ?? existing?.identity;
       const sessionTronNetwork = tronNetwork ?? (groupChanged ? undefined : existing?.tronNetwork);
-      const nostrPolicy =
-        grant.nostr?.policy ?? (identityChanged ? undefined : existing?.nostrPolicy);
+      const nostrPolicy = identity === undefined ? existing?.nostrPolicy : grant.nostr?.policy;
       const lightningPolicy =
-        grant.lightning?.policy ?? (groupChanged ? undefined : existing?.lightningPolicy);
+        entry.namespace === "lightning"
+          ? grant.lightning?.policy
+          : groupChanged
+            ? undefined
+            : existing?.lightningPolicy;
       const session: ConnectionSession = {
         id: existing?.id ?? this.randomId("session"),
         origin: entry.origin,
@@ -1272,7 +1259,9 @@ export class ConnectionController extends Controller<ConnectionState> {
       if (
         session === undefined ||
         session.scopes[network] === undefined ||
-        (grant !== undefined && grant.scopes !== session.scopes)
+        (grant !== undefined &&
+          (grant.scopes !== session.scopes ||
+            !sameGroup(grant.group, this.options.selectedGroup())))
       ) {
         throw unauthorized();
       }
@@ -1368,12 +1357,14 @@ export class ConnectionController extends Controller<ConnectionState> {
 
   /** The origin's persisted Nostr policy — `undefined` until it is nostr-authorized. */
   nostrPolicy(origin: string): NostrPolicy | undefined {
-    return this.session(origin)?.nostrPolicy;
+    return this.nostrIdentity(origin) === undefined ? undefined : this.session(origin)?.nostrPolicy;
   }
 
   /** The origin's persisted Lightning policy — `undefined` until it is lightning-authorized. */
   lightningPolicy(origin: string): LightningPolicy | undefined {
-    return this.session(origin)?.lightningPolicy;
+    return this.sessionAccounts(origin, "lightning") === undefined
+      ? undefined
+      : this.session(origin)?.lightningPolicy;
   }
 
   /**

@@ -154,17 +154,20 @@ export class WeblnHandler {
   }
 
   async handle(origin: string | MiniAppOrigin, request: WeblnRequest): Promise<unknown> {
-    const caller = this.options.connections.checkOrigin(origin);
+    const { connections } = this.options;
+    const caller = connections.checkOrigin(origin);
     const lane = this.mustLane();
-    if (request.method === "enable") {
-      if (this.options.connections.lightningPolicy(caller.origin) === undefined) {
-        await this.options.connections.request(caller, { kind: "connect", namespace: "lightning" });
+    if (request.method === "enable" && connections.lightningPolicy(caller.origin) === undefined) {
+      await connections.request(caller, { kind: "connect", namespace: "lightning" });
+      if (connections.lightningPolicy(caller.origin) === undefined) {
+        throw unauthorized();
       }
-      return useSession(this.options.connections, caller.origin, () => true);
     }
-    this.options.connections.authorize(caller.origin, "lightning", request.method);
-    return useSession(this.options.connections, caller.origin, () =>
-      this.dispatch(caller, request, lane),
+    connections.authorize(caller.origin, "lightning", request.method);
+    return useSession(
+      connections,
+      caller.origin,
+      () => request.method === "enable" || this.dispatch(caller, request, lane),
     );
   }
 

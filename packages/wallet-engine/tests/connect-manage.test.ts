@@ -25,6 +25,7 @@ import { SOLANA_CHAIN_IDS, SolanaWalletHandler } from "../src/connect/solana.ts"
 import type { SolanaEvent } from "../src/connect/solana.ts";
 import { TronWalletHandler } from "../src/connect/tron.ts";
 import type { TronEvent } from "../src/connect/tron.ts";
+import { WeblnHandler } from "../src/connect/webln.ts";
 import { NetworkController } from "../src/networks/controller.ts";
 import { RequestController } from "../src/requests/controller.ts";
 import type { SparkController } from "../src/spark/controller.ts";
@@ -444,6 +445,73 @@ describe("connection fencing and live expiry", () => {
   });
 
   // @spec WE-CONN-IDENTITY
+  it.each([true, false])(
+    "denies dormant grants even when selection notifications are %s",
+    async (notify) => {
+      const r = await makeRig();
+      const { connections, handler } = r;
+      const tron = new TronWalletHandler({
+        connections,
+        requests: r.requests,
+        transactions: { submitDappTron: async () => Promise.reject(new Error("unused")) },
+        tronNetworks: () => [TRON_NET],
+        tronNetwork: () => TRON_NET,
+        isTracked: () => false,
+      });
+      const webln = new WeblnHandler({
+        connections,
+        requests: r.requests,
+        now: r.now,
+        sleep: async () => Promise.resolve(),
+        lightning: {
+          network: "regtest",
+          alias: "test",
+          maxFee: () => 0,
+          spark: {
+            accountBalance: () => undefined,
+            paymentStatus: async () => Promise.reject(new Error("unused")),
+          },
+        },
+      });
+      const enable = webln.handle(SITE, { method: "enable" });
+      await connections.approveConnection(pendingId(connections), {
+        accounts: [],
+        network: "",
+        lightning: { policy: { balance: true } },
+      });
+      await expect(enable).resolves.toBe(true);
+      await grantNamespace(connections, SITE, "tron", TRON_NET);
+      const evm = connections.request({ kind: "browser", origin: SITE }, { kind: "connect" });
+      await connections.approveConnection(pendingId(connections), {
+        accounts: [await r.addressAt(0)],
+        network: MAINNET,
+        networks: [MAINNET, SEPOLIA],
+      });
+      await evm;
+      const before = connections.session(SITE);
+      r.advance(1);
+      r.select({ walletId: r.walletId, groupIndex: 1 }, notify);
+      const switchMethod = "wallet_switchEthereumChain";
+      const results = await Promise.all([
+        codeOf(handler.handle(SITE, { method: switchMethod, params: [{ chainId: "0xaa36a7" }] })),
+        codeOf(tron.handle(SITE, { method: switchMethod, params: [{ chainId: "0x2b6653dc" }] })),
+        codeOf(handler.handle(SITE, { method: "wallet_showCallsStatus", params: ["bundle"] })),
+        codeOf(handler.handle(SITE, { method: "wallet_getCallsStatus", params: ["bundle"] })),
+      ]);
+      expect.soft(results).toStrictEqual([4100, 4100, 4100, 4100]);
+      expect.soft(connections.lightningPolicy(SITE)).toBeUndefined();
+      const retry = codeOf(webln.handle(SITE, { method: "enable" }));
+      expect(connections.pending()).toMatchObject([{ namespace: "lightning" }]);
+      connections.rejectConnection(pendingId(connections));
+      await expect(retry).resolves.toBe(4001);
+      expect(connections.session(SITE)).toBe(before);
+      r.select({ walletId: r.walletId, groupIndex: 0 });
+      expect(connections.lightningPolicy(SITE)).toStrictEqual({ balance: true });
+      await r.destroy();
+    },
+  );
+
+  // @spec WE-CONN-IDENTITY
   it("binds_grants_to_consenting_identity_and_group", async () => {
     const r = await makeRig();
     const rawAddr0 = await r.addressAt(0, MAINNET);
@@ -580,6 +648,7 @@ describe("connection fencing and live expiry", () => {
 
     // Switching to ungranted Nostr identity 1 revokes live NIP-07 access without deleting grant.
     await r.connections.setActiveIdentity(id1);
+    expect(r.connections.nostrPolicy(SITE)).toBeUndefined();
     expect(r.connections.nostrIdentity(SITE)).toBeUndefined();
     expect(r.connections.session(SITE)?.identity).toStrictEqual(id0);
     expect(r.storedSession(session.id)?.["identity"]).toStrictEqual(id0);

@@ -220,6 +220,7 @@ async function makeRig(tokensByAddress: Record<string, RpcTokenMock> = {}) {
     logger,
   });
   await requests.init();
+  let groupIndex = 0;
   const connections = new ConnectionController({
     phishing: { check: () => "clear" },
     setTimer: () => () => undefined,
@@ -228,7 +229,7 @@ async function makeRig(tokensByAddress: Record<string, RpcTokenMock> = {}) {
     now: () => 1_800_000_000_000,
     logger,
     allowLocalhost: false,
-    selectedGroup: () => ({ walletId, groupIndex: 0 }),
+    selectedGroup: () => ({ walletId, groupIndex }),
     onSelectedGroup: () => () => undefined,
     invalidateAll: () => requests.invalidateAll(),
     evmAddress: async (group, network) => addressAt(group.groupIndex, network),
@@ -279,6 +280,9 @@ async function makeRig(tokensByAddress: Record<string, RpcTokenMock> = {}) {
     requests,
     fetchedUrls,
     connect,
+    selectNext: () => {
+      groupIndex += 1;
+    },
     destroy: async () => {
       await connections.destroy();
       requests.lock();
@@ -314,6 +318,46 @@ const awaitingRequestId = (requests: RequestController): string => {
 };
 
 describe("connect methods", () => {
+  // @spec WE-CONN-IDENTITY
+  it("never opens an EVM network prompt for a dormant or lightning-only grant", async () => {
+    const r = await makeRig();
+    await r.networks.setEnabled(SEPOLIA, false);
+    const denied = async () => {
+      const add = codeOf(
+        r.handler.handle(SITE, {
+          method: "wallet_addEthereumChain",
+          params: [chainParam("0xaa36a7")],
+        }),
+      );
+      expect(r.connections.pending()).toHaveLength(0);
+      await expect(add).resolves.toBe(4100);
+      const change = codeOf(
+        r.handler.handle(SITE, {
+          method: "wallet_switchEthereumChain",
+          params: [{ chainId: "0x1" }],
+        }),
+      );
+      expect(r.connections.pending()).toHaveLength(0);
+      await expect(change).resolves.toBe(4100);
+    };
+    const request = r.connections.request(
+      { kind: "browser", origin: SITE },
+      { kind: "connect", namespace: "lightning" },
+    );
+    await r.connections.approveConnection(firstPending(r.connections).id, {
+      accounts: [],
+      network: "",
+      lightning: { policy: { balance: false } },
+    });
+    await request;
+    await denied();
+    await r.connections.revoke(SITE);
+    await r.connect();
+    r.selectNext();
+    await denied();
+    await r.destroy();
+  });
+
   // @spec WE-CONN-ADD-CHAIN
   it("enables_builtin_chain_or_returns_4902", async () => {
     const r = await makeRig();

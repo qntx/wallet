@@ -225,32 +225,24 @@ export class TronWalletHandler implements TronHandler {
    */
   private async requestAccounts(checked: DappOrigin, legacy: boolean): Promise<unknown> {
     try {
-      const session = this.options.connections.session(checked.origin);
-      const network = session?.tronNetwork;
-      const binding =
-        network === undefined
+      const { connections } = this.options;
+      const { origin } = checked;
+      const addressOf = (session: ConnectionSession | undefined) =>
+        session?.tronNetwork === undefined
           ? undefined
-          : this.options.connections.sessionAccounts(checked.origin, network);
-      const address = binding?.addresses[0];
+          : connections.sessionAccounts(origin, session.tronNetwork)?.addresses[0];
+      const session = connections.session(origin);
+      let address = addressOf(session);
       if (address !== undefined && session !== undefined) {
-        await this.options.connections.touch(session);
-        return legacy ? { code: 200, message: "wallet authorized" } : [address];
+        await connections.touch(session);
+      } else {
+        await connections.request(checked, { kind: "connect", namespace: "tron" });
+        address = addressOf(connections.session(origin));
+        if (address === undefined) {
+          throw unauthorized("the wallet is not connected");
+        }
       }
-      await this.options.connections.request(checked, {
-        kind: "connect",
-        namespace: "tron",
-      });
-      const granted = this.options.connections.session(checked.origin);
-      const grantedNetwork = granted?.tronNetwork;
-      const grantedBinding =
-        grantedNetwork === undefined
-          ? undefined
-          : this.options.connections.sessionAccounts(checked.origin, grantedNetwork);
-      const grantedAddress = grantedBinding?.addresses[0];
-      if (grantedAddress === undefined) {
-        throw unauthorized("the wallet is not connected");
-      }
-      return legacy ? { code: 200, message: "wallet authorized" } : [grantedAddress];
+      return legacy ? { code: 200, message: "wallet authorized" } : [address];
     } catch (error) {
       if (!legacy || (error instanceof ProviderError && error.code === -32603)) {
         throw toProviderError(error);
@@ -297,11 +289,9 @@ export class TronWalletHandler implements TronHandler {
     if (network === undefined) {
       throw unrecognizedChain(`${chainId} is not an enabled TRON chain`);
     }
-    const session = this.options.connections.session(checked.origin);
-    if (session === undefined) {
-      throw unauthorized("the wallet is not connected");
-    }
-    await this.options.connections.setTronNetwork(checked.origin, network, session);
+    const { connections } = this.options;
+    const session = connections.authorize(checked.origin, network, "wallet_switchEthereumChain");
+    await connections.setTronNetwork(checked.origin, network, session);
     return null;
   }
 
