@@ -601,6 +601,11 @@ it("exposes_verified_market_rules_and_event_id", async () => {
       ).rejects.toMatchObject(malformed);
     }),
   );
+  const discovery = replay([detail], [{ ...detail, events: [link, { ...link, id: "999" }] }]);
+  const incomplete = await discovery.reads.markets();
+  expect(incomplete[0]).not.toHaveProperty("terms");
+  await expect(discovery.reads.markets()).rejects.toMatchObject(malformed);
+  expect(discovery.paths).toStrictEqual(["/markets", "/markets"]);
   const wrongChildCases = [
     [sibling],
     [selected, selected],

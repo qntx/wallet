@@ -430,6 +430,9 @@ export function createPolymarketMarkets(http: PolymarketHttp): PolymarketMarkets
       requireUnique(rows);
       return rows.map((raw) => {
         const parent = raw.events?.[0];
+        if (parent && !parent.markets && !linksTo(raw, parent)) {
+          throw malformed("market", "invalid parent event link");
+        }
         return normalizeMarket(raw, parent?.markets ? marketTerms(raw, parent) : undefined);
       });
     },
