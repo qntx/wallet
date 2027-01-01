@@ -1,6 +1,5 @@
 import { utf8ToBytes } from "@noble/hashes/utils.js";
 import { WalletKit } from "@reown/walletkit";
-import { Core } from "@walletconnect/core";
 import type {
   ICore,
   PendingRequestTypes,
@@ -25,6 +24,7 @@ import { walletConnectKey } from "../requests/types.ts";
 import type { SessionAuthenticate } from "./authenticate.ts";
 import { handleAuthenticate } from "./authenticate.ts";
 import { bip122Addresses, bip122Row } from "./bip122.ts";
+import { Owner } from "./core.ts";
 import { eip155Row } from "./eip155.ts";
 import { WalletConnectError, requestError } from "./errors.ts";
 import type { NamespaceRow, WalletConnectEngine } from "./namespaces.ts";
@@ -150,11 +150,14 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
   private readonly options: WalletConnectOptions;
   private readonly core: ICore;
   private readonly kit: Kit;
+  private readonly owner: Owner;
 
-  constructor(options: WalletConnectOptions, core: ICore, kit: Kit) {
+  constructor(options: WalletConnectOptions, owner: Owner, kit: Kit) {
     super({ name: "walletconnect", defaultState: () => ({ proposals: {} }) });
     this.options = options;
-    this.core = core;
+    this.owner = owner;
+    this.core = owner.core;
+    owner.attach(() => this.stop());
     this.kit = kit;
     this.queue = new SessionRequestQueue({
       run: async (item) => this.runRequest(item),
@@ -225,9 +228,10 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
 
   /** Tears the transport down: unsubscribes, closes the relay connection, clears state. */
   async dispose(): Promise<void> {
-    if (this.disposed) {
-      return;
-    }
+    await this.owner.dispose();
+  }
+
+  private stop(): void {
     this.disposed = true;
     for (const off of this.off) {
       off();
@@ -237,11 +241,6 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
     for (const origin of this.authenticating) {
       this.options.engine.connections.invalidateOrigin(origin);
     }
-    try {
-      await this.core.relayer.transportClose();
-    } catch (error) {
-      this.options.logger.warn("walletconnect transport close failed", error);
-    }
     this.judged.clear();
     this.held.clear();
     this.heldAuths.clear();
@@ -250,6 +249,7 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
 
   /** `wc:` pairing URI → an active pairing the dApp's proposal arrives on. */
   async pair(uri: string): Promise<void> {
+    this.owner.check();
     let parsed: ReturnType<typeof parseUri>;
     try {
       parsed = parseUri(uri);
@@ -276,8 +276,10 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
       throw new WalletConnectError("duplicate-pairing", "this pairing URI is already in use");
     }
     try {
-      await this.kit.pair({ uri });
+      await this.owner.run(async () => this.kit.pair({ uri }));
+      this.owner.check();
     } catch (error) {
+      this.owner.check();
       if (error instanceof Error && error.message.includes("Pairing already exists")) {
         throw new WalletConnectError("duplicate-pairing", "this pairing URI is already active");
       }
@@ -296,6 +298,7 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
       readonly acknowledged?: ReadonlyArray<RiskFinding["code"]>;
     },
   ): Promise<ConnectionSession> {
+    this.owner.check();
     const { generation } = this;
     const proposal = this.getState().proposals[id];
     const judged = this.judged.get(id);
@@ -398,6 +401,7 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
 
   /** Turns the proposal down; the peer learns the rejection. */
   async reject(id: number): Promise<void> {
+    this.owner.check();
     if (!this.ready()) {
       throw new WalletConnectError("locked", "the wallet is locked");
     }
@@ -405,6 +409,7 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
       throw new WalletConnectError("unknown-proposal", `unknown proposal ${id}`);
     }
     await this.rejectProposal(id);
+    this.owner.check();
   }
 
   /** Settles the session on the relay and hands the controller its walletconnect origin. */
@@ -434,7 +439,8 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
     if (!this.ready()) {
       throw new WalletConnectError("locked", "the wallet is locked");
     }
-    const session = await this.kit.approveSession({ id, namespaces });
+    const session = await this.owner.run(async () => this.kit.approveSession({ id, namespaces }));
+    this.owner.check();
     return {
       kind: "walletconnect",
       origin: walletConnectKey(session.topic),
@@ -564,6 +570,9 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
   private enqueue(
     request: Pick<PendingRequestTypes.Struct, "id" | "topic" | "params" | "verifyContext">,
   ): void {
+    if (this.disposed) {
+      return;
+    }
     // At-least-once delivery and peer replays resurface ids the wallet already answered; the
     // resolved history record is the answer marker that survives a restart, where `seen` is empty.
     const record = this.core.history.records.get(request.id);
@@ -1132,33 +1141,17 @@ const changedAccounts = (
 export const createWalletConnectClient = async (
   options: WalletConnectOptions,
 ): Promise<{ walletConnect: WalletConnect; core: ICore; kit: Kit }> => {
-  // `ICore` declares its fields `?:` while `Core` types them `| undefined`; the instance is one
-  // all the same — exactOptionalPropertyTypes just refuses to see it.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  const core = new Core({
-    projectId: options.projectId,
-    ...(options.relayUrl === undefined ? {} : { relayUrl: options.relayUrl }),
-    telemetryEnabled: false,
-    logger: "silent",
-    // Core's IKeyValueStorage is an abstract class from a transitive package; our narrower host
-    // storage satisfies its contract — adapted here so the entry carries no extra dependency.
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-    storage: {
-      getKeys: async () => options.storage.getKeys(),
-      getEntries: async () => options.storage.getEntries(),
-      getItem: async (key: string) => options.storage.getItem(key),
-      setItem: async (key: string, value: unknown) => options.storage.setItem(key, value),
-      removeItem: async (key: string) => options.storage.removeItem(key),
-    } as unknown as NonNullable<NonNullable<ConstructorParameters<typeof Core>[0]>["storage"]>,
-  }) as ICore;
-  const kit = await WalletKit.init({
-    core,
-    metadata: { ...options.metadata, icons: [...options.metadata.icons] },
-    signConfig: { disableRequestQueue: true },
+  return Owner.acquire(options, async (owner) => {
+    const { core } = owner;
+    const kit = await WalletKit.init({
+      core,
+      metadata: { ...options.metadata, icons: [...options.metadata.icons] },
+      signConfig: { disableRequestQueue: true },
+    });
+    const controller = new WalletConnectController(options, owner, kit);
+    await controller.init();
+    return { walletConnect: controller, core, kit };
   });
-  const controller = new WalletConnectController(options, core, kit);
-  await controller.init();
-  return { walletConnect: controller, core, kit };
 };
 
 /** The `Core`/`WalletKit` pair plus the controller that drives them — one entry, one instance. */

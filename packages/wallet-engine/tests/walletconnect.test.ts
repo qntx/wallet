@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import type { SignClient } from "@walletconnect/sign-client";
 import type { SignClientTypes, SessionTypes } from "@walletconnect/types";
 import { getAddress, verifyMessage, verifyTypedData } from "viem";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { verifyEvent } from "@qntx/nostr";
 import { createNodeWallet, createSoftwarePasskey } from "@qntx/wallet-worker/node";
@@ -196,7 +196,7 @@ async function rig(options: RigOptions = {}) {
   const storage = memoryWalletConnectStorage();
   const createWalletConnectClient = await loadClient();
   const warns: string[] = [];
-  const client = await createWalletConnectClient({
+  const settings = {
     projectId: "test",
     metadata: WALLET_META,
     storage,
@@ -209,8 +209,10 @@ async function rig(options: RigOptions = {}) {
         warns.push(message);
       },
     },
-  });
+  };
+  const client = await createWalletConnectClient(settings);
   return {
+    settings,
     timers,
     wallet,
     engine,
@@ -466,6 +468,74 @@ const connect2 = async (
   }
   return { uri, approval };
 };
+
+const barrier = () => {
+  let release: () => void;
+  const promise = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { promise, resolve: () => release() };
+};
+
+describe("walletconnect ownership", () => {
+  // @spec WE-WC-ISOLATE
+  it("isolates_clients_across_disposal_and_reacquisition", async () => {
+    walletConnectRelay.reset();
+    const peer = await dapp();
+    vi.stubEnv("DISABLE_GLOBAL_CORE", "false");
+    try {
+      const a = await rig();
+      const { session, live } = await established(a, peer);
+      await sendRaw(peer, live.topic, 7001, "personal_sign", ["0x6869", accountOf(session, EVM1)]);
+      await openRequest(a);
+      await a.wc.dispose();
+      expect(awaiting(a)).toHaveLength(0);
+      const b = await rig();
+      expect(b.core).not.toBe(a.core);
+      expect(b.core.pairing.getPairings()).toHaveLength(0);
+      expect(Object.keys(b.kit.getActiveSessions())).toHaveLength(0);
+      expect(b.kit.getPendingSessionRequests()).toHaveLength(0);
+      expect(b.core.history.records.has(7001)).toBe(false);
+      const keys = await a.storage.getKeys();
+      await a.core.storage.setItem("late", true);
+      await expect(a.storage.getKeys()).resolves.toStrictEqual(keys);
+      await expect(a.wc.pair("invalid")).rejects.toMatchObject({ code: "disposed" });
+      await expect(a.wc.reject(1)).rejects.toMatchObject({ code: "disposed" });
+      await expect(a.wc.approve(1, { networks: [EVM1] })).rejects.toMatchObject({
+        code: "disposed",
+      });
+      await b.wc.dispose();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  // @spec WE-WC-ISOLATE
+  it("holds ownership through the last admitted storage write", async () => {
+    walletConnectRelay.reset();
+    const a = await rig();
+    const create = await loadClient();
+    const started = barrier();
+    const release = barrier();
+    const save = a.storage.setItem;
+    vi.spyOn(a.storage, "setItem").mockImplementation(async (key, value) => {
+      if (key === "held") {
+        started.resolve();
+        await release.promise;
+      }
+      await save(key, value);
+    });
+    const write = a.core.storage.setItem("held", true);
+    await started.promise;
+    const closing = [a.wc.dispose(), a.wc.dispose()];
+    await expect(create(a.settings)).rejects.toMatchObject({ code: "busy" });
+    release.resolve();
+    await Promise.all([...closing, write]);
+    await expect(a.storage.getItem("held")).resolves.toBe(true);
+    const next = await create(a.settings);
+    await next.walletConnect.dispose();
+  });
+});
 
 describe("walletconnect pairing", () => {
   it("refuses malformed, v1 and expired pairing URIs", { timeout: 60_000 }, async () => {

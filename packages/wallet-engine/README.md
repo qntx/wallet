@@ -1286,21 +1286,21 @@ await walletConnect.dispose();
 only — Verify status, risk findings, offerable networks). `approve(id, { networks, acknowledged })`
 grants a subset of the offered networks and returns the `ConnectionSession`; `reject(id)` answers
 USER_REJECTED. Danger findings must be passed back in `acknowledged` or `approve` throws
-`"unacknowledged"`. `pair(uri)` accepts a `wc:` URI; `dispose()` tears down the relay connection —
-sessions persist in the engine's connection store, not in WalletConnect's.
+`"unacknowledged"`. `pair(uri)` accepts a `wc:` URI. The engine stores the grant, while the SDK
+persists the peer session in the host's store.
 
 ### Storage
 
 `storage` is mandatory (`WalletConnectStorage`: `getKeys`/`getEntries`/`getItem`/`setItem`/
 `removeItem`, JSON values). The SDK persists sessions, pairings, keys and pending requests there;
-give it durable storage or every restart loses the pairings.
+give it durable, encrypted storage scoped to one wallet. Return `undefined` for a missing key and
+reject failed reads rather than treating unreadable data as missing.
 
-- **Web:** an IndexedDB-backed key-value store the host provides (a `localStorage` JSON shim works
-  for a playground, not for production).
+- **Web:** an encrypted IndexedDB-backed key-value store the host provides.
 - **React Native:** `import "@walletconnect/react-native-compat"` as the **first** import of the
   app entry — before anything that transitively loads the SDK. Its peer dependencies:
   `@react-native-async-storage/async-storage`, `@react-native-community/netinfo`,
-  `react-native-get-random-values`, `expo-application`. Back `storage` with AsyncStorage.
+  `react-native-get-random-values`, `expo-application`. Encrypt values before writing to AsyncStorage.
 
 ### Globals WalletKit needs
 
@@ -1357,10 +1357,12 @@ the ordinary `evm-sign` pipeline — the existing sign-in parse and risk display
 as a Cacao. When the recap carries eip155 methods the auth also creates the session; without
 methods it stays an auth.
 
-### One instance
+### Switching wallets
 
-One `createWalletConnect` per JS runtime: Core keeps a global singleton keyed by storage prefix
-(`DISABLE_GLOBAL_CORE` opts out). Telemetry is always off.
+Await `walletConnect.dispose()` before opening another client. Only one client can start, run or
+drain at a time (`busy`). Reuse its sealed store for recovery; use a separate store for another
+wallet. A retired client rejects operations with `disposed`. If startup, storage or teardown fails
+(`unavailable`), restart the runtime before trying again. Telemetry is always off.
 
 ### Host checklist
 

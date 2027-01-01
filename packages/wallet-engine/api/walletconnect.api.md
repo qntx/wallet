@@ -4384,7 +4384,7 @@ export class WalletConnectError extends Error {
 }
 
 // @public (undocumented)
-export type WalletConnectErrorCode = "invalid-uri" | "expired-uri" | "duplicate-pairing" | "unknown-proposal" | "expired" | "locked" | "blocked" | "invalid-grant" | "unacknowledged";
+export type WalletConnectErrorCode = "invalid-uri" | "expired-uri" | "duplicate-pairing" | "unknown-proposal" | "expired" | "locked" | "blocked" | "invalid-grant" | "unacknowledged" | "busy" | "disposed" | "unavailable";
 
 // @public (undocumented)
 export type WalletConnectMetadata = {

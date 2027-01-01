@@ -9,7 +9,10 @@ export type WalletConnectErrorCode =
   | "locked"
   | "blocked"
   | "invalid-grant"
-  | "unacknowledged";
+  | "unacknowledged"
+  | "busy"
+  | "disposed"
+  | "unavailable";
 
 /** A `createWalletConnect` misuse or a refused pairing/proposal/grant; `code` says which. */
 export class WalletConnectError extends Error {

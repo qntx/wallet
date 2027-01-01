@@ -11,6 +11,9 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ### Added
 
+- `@qntx/wallet-engine/walletconnect`: await `dispose()` to drain relay and storage work before
+  reopening or switching wallets. Overlapping clients are refused with `busy`.
+
 - `@qntx/wallet-engine`: connection writes are fenced by a monotonic store generation
   (`ConnectionAdmission.Manual`, `admit()`, `withdraw()`), idle sessions expire live after 90
   days, grants stay bound to their consenting wallet group and Nostr identity (emitting empty
