@@ -74,7 +74,14 @@ const txOf = (state: TrackedTransaction["state"], hash?: string): TrackedTransac
     nonce: 0,
   }) as TrackedTransaction;
 
-function world(options: { code?: CodeOf; independent?: CodeOf } = {}) {
+function world(
+  options: {
+    code?: CodeOf;
+    independent?: CodeOf;
+    backing?: { collections: Map<string, Map<string, Uint8Array>> };
+    groupIndex?: number;
+  } = {},
+) {
   const code = options.code ?? none;
   const independent = options.independent ?? code;
   const base: Rpc = {
@@ -122,7 +129,7 @@ function world(options: { code?: CodeOf; independent?: CodeOf } = {}) {
           error: { code: -32601, message: `method not found: ${body.method}` },
         });
   };
-  const backing = { collections: new Map<string, Map<string, Uint8Array>>() };
+  const backing = options.backing ?? { collections: new Map<string, Map<string, Uint8Array>>() };
   const bomb: {
     fail: ((collection: string, key: string, bytes: Uint8Array) => boolean) | undefined;
   } = { fail: undefined };
@@ -195,7 +202,7 @@ function world(options: { code?: CodeOf; independent?: CodeOf } = {}) {
     now: () => 0,
     logger,
     allowLocalhost: false,
-    selectedGroup: () => ({ walletId: "0a".repeat(8), groupIndex: 0 }),
+    selectedGroup: () => ({ walletId: "0a".repeat(8), groupIndex: options.groupIndex ?? 0 }),
     onSelectedGroup: () => () => undefined,
     invalidateAll: () => undefined,
     evmAddress: async () => Promise.resolve(ADDR),
@@ -333,6 +340,48 @@ describe("wallet_getCapabilities", () => {
 });
 
 describe("wallet_sendCalls", () => {
+  // @spec WE-SENDCALLS-RESERVE
+  it("recovers_partial_bundle_without_replay", async () => {
+    const w = world();
+    await w.start();
+    await w.connect();
+    await w.connect(OTHER);
+    const id = "first-of-two";
+    const send = { method: "wallet_sendCalls", params: [{ ...SEND_PARAMS, id }] };
+    const lookup = { method: "wallet_getCallsStatus", params: [id] };
+    const first = w.handler.handle(SITE, send).catch(code);
+    await w.approveNext();
+    await vi.waitFor(() => {
+      expect(
+        Object.values(w.requests.getState().requests).some((r) => r.stage === "awaiting-approval"),
+      ).toBe(true);
+    });
+    // Capture durable state while the second call is still awaiting consent.
+    const [submitted] = Object.values(w.transactions.getState().txs);
+    expect(submitted?.hash).toMatch(/^0x[0-9a-f]{64}$/);
+    const backing = structuredClone(w.backing);
+    backing.collections.delete("transactions");
+    w.requests.lock();
+    await first;
+    expect(w.signedRequests).toHaveLength(1);
+    const restarted = world({ backing });
+    await restarted.start();
+    await expect(restarted.handler.handle(SITE, lookup)).resolves.toMatchObject({
+      atomic: false,
+      receipts: [{ transactionHash: submitted?.hash }],
+    });
+    await expect(restarted.handler.handle(SITE, send)).rejects.toMatchObject({ code: 5720 });
+    await expect(restarted.handler.handle(OTHER, lookup)).rejects.toMatchObject({ code: 5730 });
+    expect(restarted.signedRequests).toHaveLength(0);
+    const foreign = world({ backing, groupIndex: 1 });
+    await foreign.start();
+    await expect(foreign.handler.handle(SITE, lookup)).rejects.toMatchObject({ code: 5730 });
+    await expect(
+      foreign.handler.handle(SITE, { ...lookup, method: "wallet_showCallsStatus" }),
+    ).rejects.toMatchObject({ code: 5730 });
+    expect(foreign.shown).toHaveLength(0);
+  });
+
   it("rejects a bad version, a mismatched chain, a non-connected from, a non-optional capability", async () => {
     const w = world();
     await w.start();
@@ -355,6 +404,22 @@ describe("wallet_sendCalls", () => {
     await expect(
       err([{ ...SEND_PARAMS, calls: Array.from({ length: 11 }, () => CALL) }]),
     ).resolves.toBe(5740);
+  });
+
+  // @spec WE-SENDCALLS-RESERVE
+  it("reserves an id before the first approval, even under concurrent submission", async () => {
+    const w = world();
+    await w.start();
+    await w.connect();
+    const send = {
+      method: "wallet_sendCalls",
+      params: [{ ...SEND_PARAMS, calls: [CALL], id: "race" }],
+    };
+    const submissions = [0, 1].map(async () => w.handler.handle(SITE, send).catch(code));
+    await expect(Promise.race(submissions)).resolves.toBe(5720);
+    await w.approveNext();
+    await expect(Promise.all(submissions)).resolves.toContainEqual({ id: "race" });
+    expect(w.signedRequests).toHaveLength(1);
   });
 
   it("a dApp-supplied id must be unique per origin: the second use is 5720", async () => {

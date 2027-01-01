@@ -1226,6 +1226,15 @@ Fiat24 proxy (it can pause, re-wire and upgrade the deployment, which is why wri
 with `contract-changed`). See the [SDK README](https://github.com/qntx/fiat24#residual-risks) for
 the full list.
 
+### EIP-5792 bundles
+
+`wallet_sendCalls` reserves the bundle ID for the origin before the first approval. A second
+submission of the same ID fails with `5720`, including while approval is pending. Use
+`wallet_getCallsStatus` with the original ID rather than resubmitting after an interruption.
+Each sequential call requires separate approval; its hash is saved before the next prompt.
+After restart, status includes receipts available for the submitted prefix, not a promise that
+the remaining calls ran. Another origin or an ungranted account receives `5730`.
+
 ## WalletConnect
 
 `@qntx/wallet-engine/walletconnect` is a separate entry point: the wallet side of WalletConnect

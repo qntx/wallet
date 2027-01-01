@@ -1,4 +1,5 @@
 import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
+import * as z from "zod/mini";
 
 /**
  * Platform-neutral EIP-1193 provider logic: it knows nothing about WebViews. The host hands it a
@@ -12,6 +13,7 @@ import type { NetworkController } from "../networks/controller.ts";
 import type { RequestController } from "../requests/controller.ts";
 import { dappUrl } from "../requests/types.ts";
 import type { MiniAppOrigin, WalletConnectOrigin } from "../requests/types.ts";
+import { readJson } from "../store/json.ts";
 import type {
   AccountRef,
   BatchRecord,
@@ -26,7 +28,7 @@ import type {
   ConnectionSession,
   ConnectionState,
 } from "./controller.ts";
-import { evmChainId, evmSession, sameGroup, useSession } from "./controller.ts";
+import { encodeJson, evmChainId, evmSession, sameGroup, useSession } from "./controller.ts";
 import {
   ProviderError,
   internalError,
@@ -37,7 +39,69 @@ import {
   unrecognizedChain,
   unsupportedMethod,
 } from "./errors.ts";
+import { operationStores } from "./operations.ts";
 import { SessionEvents, byOrigin } from "./subscription.ts";
+
+const name = z.string().check(z.minLength(1));
+const chainRequest = z.object({
+  chainId: z.string().check(z.regex(/^0x[1-9a-f][0-9a-f]*$/i)),
+  chainName: name,
+  nativeCurrency: z.object({
+    name,
+    symbol: z.string().check(z.minLength(2), z.maxLength(6)),
+    decimals: z.literal(18),
+  }),
+  rpcUrls: z.array(z.string()).check(z.minLength(1)),
+});
+const capabilities = z.optional(z.record(z.string(), z.unknown()));
+const quantity = z.string().check(z.regex(/^0x[0-9a-fA-F]+$/));
+const evmAddress = z.string().check(z.regex(/^0x[0-9a-fA-F]{40}$/));
+const optionalChain = z.optional(z.union([z.string(), z.int()]));
+const watchRequest = z.object({
+  type: z.literal("ERC20"),
+  options: z.object({
+    address: evmAddress,
+    symbol: z.optional(z.string()),
+    chainId: optionalChain,
+  }),
+});
+const callData = z.optional(z.string().check(z.regex(/^0x(?:[0-9a-fA-F]{2})*$/)));
+const transactionRequest = z.object({
+  from: z.optional(z.string()),
+  to: z.optional(z.string()),
+  chainId: optionalChain,
+  gas: z.optional(quantity),
+  value: z.optional(quantity),
+  data: callData,
+  input: callData,
+});
+const callRequest = z.object({
+  version: z.literal("2.0.0"),
+  chainId: quantity,
+  from: z.optional(z.string()),
+  atomicRequired: z.boolean(),
+  id: z.optional(z.string().check(z.minLength(1), z.maxLength(4096))),
+  capabilities,
+  calls: z
+    .array(
+      z.object({
+        to: evmAddress,
+        value: z.optional(quantity),
+        data: callData,
+        capabilities,
+      }),
+    )
+    .check(z.minLength(1)),
+});
+const bundle = z.object({
+  network: z.string(),
+  owner: z.string(),
+  expected: z.int(),
+  txIds: z.array(z.string()),
+  hashes: z.array(z.nullable(z.string())),
+});
+const ownerOf = (group: AccountGroup, address: string) =>
+  JSON.stringify([group.walletId, group.groupIndex, address.toLowerCase()]);
 
 export type Eip1193Request = {
   readonly method: string;
@@ -127,16 +191,6 @@ const textBytes = (value: unknown): Uint8Array => {
     return hexToBytes(value.slice(2));
   }
   return new TextEncoder().encode(value);
-};
-
-const quantityOf = (value: unknown, field: string, fallback: string): string => {
-  if (value === undefined) {
-    return fallback;
-  }
-  if (typeof value !== "string" || !/^0x[0-9a-fA-F]+$/.test(value)) {
-    throw invalidParams(`${field} must be a 0x quantity`);
-  }
-  return value;
 };
 
 export class Eip1193Handler {
@@ -256,8 +310,8 @@ export class Eip1193Handler {
   private async switchChain(caller: ConnectionOrigin, arg: unknown): Promise<unknown> {
     const { origin } = caller;
     const { connections } = this.options;
-    const chainId = isObject(arg) ? arg["chainId"] : undefined;
-    if (typeof chainId !== "string" || !/^0x[0-9a-fA-F]+$/.test(chainId)) {
+    const { data: chainId } = quantity.safeParse(isObject(arg) ? arg["chainId"] : undefined);
+    if (chainId === undefined) {
       throw invalidParams("chainId must be a 0x quantity");
     }
     const network = `eip155:${Number.parseInt(chainId, 16)}`;
@@ -282,34 +336,11 @@ export class Eip1193Handler {
   private async addChain(caller: ConnectionOrigin, arg: unknown): Promise<unknown> {
     const { origin } = caller;
     const { connections } = this.options;
-    if (!isObject(arg)) {
-      throw invalidParams("the chain parameter must be an object");
+    const { data } = chainRequest.safeParse(arg);
+    if (!data) {
+      throw invalidParams("invalid wallet_addEthereumChain parameters");
     }
-    const { chainId, chainName, nativeCurrency, rpcUrls } = arg;
-    if (typeof chainId !== "string" || !/^0x[1-9a-f][0-9a-f]*$/i.test(chainId)) {
-      throw invalidParams("chainId must be a 0x quantity without leading zeros");
-    }
-    if (typeof chainName !== "string" || chainName === "") {
-      throw invalidParams("chainName must be a non-empty string");
-    }
-    if (
-      !isObject(nativeCurrency) ||
-      typeof nativeCurrency["name"] !== "string" ||
-      nativeCurrency["name"] === "" ||
-      typeof nativeCurrency["symbol"] !== "string" ||
-      nativeCurrency["symbol"].length < 2 ||
-      nativeCurrency["symbol"].length > 6 ||
-      nativeCurrency["decimals"] !== 18
-    ) {
-      throw invalidParams("nativeCurrency must be { name, symbol (2-6 characters), decimals: 18 }");
-    }
-    if (
-      !Array.isArray(rpcUrls) ||
-      rpcUrls.length === 0 ||
-      !rpcUrls.every((url) => typeof url === "string")
-    ) {
-      throw invalidParams("rpcUrls must be a non-empty array of strings");
-    }
+    const { chainId } = data;
     const network = `eip155:${Number.parseInt(chainId, 16)}`;
     const enabled = connections.isEnabled(network);
     if (!enabled && !connections.canEnableNetwork(network)) {
@@ -331,29 +362,20 @@ export class Eip1193Handler {
     network: string | undefined,
     arg: unknown,
   ): Promise<boolean> {
-    const { connections, requests } = this.options;
+    const { requests } = this.options;
     const session = this.signingSession(caller, "wallet_watchAsset", network);
-    if (!isObject(arg) || arg["type"] !== "ERC20" || !isObject(arg["options"])) {
-      throw invalidParams("params must be { type: 'ERC20', options: { address } }");
+    const { data } = watchRequest.safeParse(arg);
+    if (!data) {
+      throw invalidParams("invalid wallet_watchAsset parameters");
     }
-    const { options } = arg;
-    const { address, chainId, symbol } = options;
-    if (typeof address !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(address)) {
-      throw invalidParams("options.address must be an EVM address");
-    }
-    if (symbol !== undefined && typeof symbol !== "string") {
-      throw invalidParams("invalid options.symbol");
-    }
+    const { address, chainId, symbol } = data.options;
     if (chainId !== undefined && Number(chainId) !== evmChainId(session.currentNetwork)) {
       throw invalidParams("options.chainId does not match the session network");
     }
     if (this.options.isTracked(session.currentNetwork, address)) {
       return true;
     }
-    const binding = connections.sessionAccounts(caller.origin, session.currentNetwork);
-    if (binding === undefined) {
-      throw unauthorized("no account is bound to the session network");
-    }
+    const binding = this.authorizedAccount(session, undefined);
     try {
       const pending = await requests.prepare({
         method: "watch-asset",
@@ -430,33 +452,27 @@ export class Eip1193Handler {
     arg: unknown,
   ): Promise<string> {
     const session = this.signingSession(caller, "eth_sendTransaction", network);
-    if (!isObject(arg)) {
-      throw invalidParams("transaction must be an object");
+    const { data: tx } = transactionRequest.safeParse(arg);
+    if (!tx) {
+      throw invalidParams("invalid transaction");
     }
-    const { group } = this.authorizedAccount(session, arg["from"]);
+    const { group } = this.authorizedAccount(session, tx.from);
     const chainId = evmChainId(session.currentNetwork);
     if (chainId === undefined) {
       throw internalError("session network is not an EVM network");
     }
-    if (arg["chainId"] !== undefined && Number(arg["chainId"]) !== chainId) {
+    if (tx.chainId !== undefined && Number(tx.chainId) !== chainId) {
       throw invalidParams("transaction chainId does not match the session network");
     }
-    const data = arg["data"] ?? arg["input"] ?? "0x";
-    if (typeof data !== "string") {
-      throw invalidParams("data must be a hex string");
-    }
-    const { to } = arg;
-    if (to !== undefined && typeof to !== "string") {
-      throw invalidParams("to must be an address");
-    }
+    const { to, gas = "0x0", value = "0x0", data = tx.input ?? "0x" } = tx;
     // Only to, value, data and gas survive; nonce and fees are placeholders the pipeline replaces.
     return this.sign(caller, session, group, (account) => ({
       kind: "evm.transaction",
       network: session.currentNetwork,
       account,
       tx: this.txSkeleton(chainId, {
-        gas: quantityOf(arg["gas"], "gas", "0x0"),
-        value: quantityOf(arg["value"], "value", "0x0"),
+        gas,
+        value,
         data,
         ...(to === undefined ? {} : { to }),
       }),
@@ -472,10 +488,7 @@ export class Eip1193Handler {
       type: "eip1559" as const,
       chainId,
       nonce: 0,
-      gas: call.gas,
-      value: call.value,
-      data: call.data,
-      ...(call.to === undefined ? {} : { to: call.to }),
+      ...call,
       accessList: [],
       maxFeePerGas: "0x0",
       maxPriorityFeePerGas: "0x0",
@@ -566,20 +579,13 @@ export class Eip1193Handler {
     const session = this.requiredSession(origin);
     const [address0, asked] = params;
     const { group } = this.authorizedAccount(session, address0);
+    const { data, success } = z.optional(z.array(quantity)).safeParse(asked);
+    if (!success) {
+      throw invalidParams("invalid chainIds");
+    }
     const networks =
-      asked === undefined
-        ? Object.keys(session.scopes).filter((s) => s.startsWith("eip155:"))
-        : (() => {
-            if (
-              !Array.isArray(asked) ||
-              !asked.every((c) => typeof c === "string" && /^0x[0-9a-fA-F]+$/.test(c))
-            ) {
-              throw invalidParams("chainIds must be an array of 0x quantities");
-            }
-            return asked
-              .filter((c): c is string => typeof c === "string")
-              .map((c) => `eip155:${Number.parseInt(c, 16)}`);
-          })();
+      data?.map((c) => `eip155:${Number(c)}`) ??
+      Object.keys(session.scopes).filter((s) => s.startsWith("eip155:"));
     const account = this.accountFor(group);
     const out: Record<string, unknown> = {};
     await Promise.all(
@@ -611,189 +617,141 @@ export class Eip1193Handler {
     params: ReadonlyArray<unknown>,
   ): Promise<unknown> {
     const session = this.signingSession(caller, "wallet_sendCalls", network);
-    const [arg] = params;
-    if (!isObject(arg)) {
-      throw invalidParams("params must be a sendCalls object");
-    }
-    if (arg["version"] !== "2.0.0") {
-      throw invalidParams('version must be "2.0.0"');
-    }
-    if (typeof arg["atomicRequired"] !== "boolean") {
-      throw invalidParams("atomicRequired must be a boolean");
+    const { data: arg } = callRequest.safeParse(params[0]);
+    if (!arg) {
+      throw invalidParams("invalid wallet_sendCalls parameters");
     }
     const chainId = evmChainId(session.currentNetwork);
-    if (chainId === undefined) {
-      throw internalError("session network is not an EVM network");
-    }
-    const askedChain = arg["chainId"];
-    if (typeof askedChain !== "string" || !/^0x[0-9a-fA-F]+$/.test(askedChain)) {
-      throw invalidParams("chainId must be a 0x quantity");
-    }
-    if (Number(askedChain) !== chainId) {
+    if (chainId === undefined || Number(arg.chainId) !== chainId) {
       throw new ProviderError(5710, "chainId does not match the session network");
     }
-    const { group } = this.authorizedAccount(session, arg["from"]);
+    const { group, address } = this.authorizedAccount(session, arg.from);
     const account = this.accountFor(group);
-    const rawCalls = arg["calls"];
-    if (!Array.isArray(rawCalls) || rawCalls.length === 0) {
-      throw invalidParams("calls must be a non-empty array");
-    }
-    if (rawCalls.length > EVM_BATCH_LIMIT) {
+    const { calls, atomicRequired, id = `0x${bytesToHex(this.options.random(32))}` } = arg;
+    if (calls.length > EVM_BATCH_LIMIT) {
       throw new ProviderError(5740, `a batch allows at most ${EVM_BATCH_LIMIT} calls`);
     }
-    const checkCaps = (caps: unknown): void => {
-      if (caps === undefined) {
-        return;
-      }
-      if (!isObject(caps)) {
-        throw invalidParams("capabilities must be an object");
-      }
-      for (const [name, value] of Object.entries(caps)) {
+    for (const entry of [arg, ...calls]) {
+      for (const value of Object.values(entry.capabilities ?? {})) {
         if (!isObject(value) || value["optional"] !== true) {
-          throw new ProviderError(5700, `capability ${name} is not supported`);
+          throw new ProviderError(5700, "unsupported capability");
         }
       }
-    };
-    checkCaps(arg["capabilities"]);
-    const calls = rawCalls.map((raw, index) => {
-      if (!isObject(raw)) {
-        throw invalidParams(`calls[${index}] must be an object`);
-      }
-      checkCaps(raw["capabilities"]);
-      if (typeof raw["to"] !== "string") {
-        throw invalidParams(`calls[${index}].to is required`);
-      }
-      const rawData = raw["data"];
-      if (
-        rawData !== undefined &&
-        (typeof rawData !== "string" || !/^0x(?:[0-9a-fA-F]{2})*$/.test(rawData))
-      ) {
-        throw invalidParams(`calls[${index}].data must be hex`);
-      }
-      const value = quantityOf(raw["value"], `calls[${index}].value`, "0x0");
-      const data = typeof rawData === "string" && rawData !== "" ? rawData : "0x";
-      return { to: raw["to"], data, value };
-    });
-    let id: string;
-    const rawId = arg["id"];
-    if (rawId === undefined) {
-      id = `0x${bytesToHex(this.options.random(32))}`;
-    } else {
-      if (typeof rawId !== "string" || rawId.length === 0 || rawId.length > 4096) {
-        throw invalidParams("id must be a string of at most 4096 characters");
-      }
-      if (this.options.batches.get(caller.origin, rawId) !== undefined) {
-        throw new ProviderError(5720, `bundle id ${rawId} is already used`);
-      }
-      id = rawId;
     }
-    const { atomicRequired } = arg;
+    const { origin } = caller;
+    const { currentNetwork } = session;
+    const { connections, batches } = this.options;
+    const collection = await this.bundles();
+    const key = JSON.stringify([origin, id]);
+    const duplicate = new ProviderError(5720, "bundle id already used");
+    if (batches.get(origin, id)?.origin === origin || (await collection.get(key)) !== undefined) {
+      throw duplicate;
+    }
+    const status =
+      calls.length > 1 ? await this.options.delegationState(account, currentNetwork) : undefined;
+    const atomic =
+      !status ||
+      status.state === "ours" ||
+      (status.supported && status.state === "none" && atomicRequired);
+    if (!atomic && atomicRequired) {
+      throw new ProviderError(5760, "atomicity is not supported on this account");
+    }
+    const expected = atomic ? 1 : calls.length;
     const txIds: string[] = [];
-    /* Atomic for the one-call and the batch paths; a sequential fallback is not atomic. */
-    let atomic = true;
-    try {
-      const [first] = calls;
-      if (calls.length === 1 && first !== undefined) {
-        const tracked = await this.submitCall(caller, session, account, first);
-        txIds.push(tracked.id);
-      } else {
-        const status = await this.options.delegationState(account, session.currentNetwork);
-        /*
-         * A delegated account always batches; an undelegated one upgrades only when the page
-         * requires atomicity — a `none` account with `atomicRequired: false` stays sequential.
-         */
-        if (
-          status.state === "ours" ||
-          (status.supported && status.state === "none" && atomicRequired)
-        ) {
-          const tracked = await this.submitBatch(caller, session, account, calls);
-          txIds.push(tracked.id);
-        } else if (atomicRequired) {
-          throw new ProviderError(5760, "atomicity is not supported on this account");
-        } else {
-          atomic = false;
-          for (const [index, tx] of calls.entries()) {
-            try {
-              // oxlint-disable-next-line eslint/no-await-in-loop -- each call is approved separately, in order
-              const tracked = await this.submitCall(caller, session, account, tx);
-              txIds.push(tracked.id);
-            } catch (error) {
-              if (index === 0) {
-                throw error;
-              }
-              break;
-            }
-          }
-        }
-      }
-    } catch (error) {
-      throw toProviderError(error);
+    const hashes: Array<string | undefined> = [];
+    const snapshot = () =>
+      encodeJson({
+        network: currentNetwork,
+        owner: ownerOf(group, address),
+        expected,
+        txIds,
+        hashes,
+      });
+    let previous = snapshot();
+    if (!(await collection.compareExchange(key, undefined, previous))) {
+      throw duplicate;
     }
-    await this.options.batches.record({
-      origin: caller.origin,
+    // Never admit the next approval until the preceding broadcast is durable.
+    for (const call of calls) {
+      try {
+        if (
+          connections.authorize(origin, currentNetwork, "wallet_sendCalls").scopes !==
+          session.scopes
+        ) {
+          throw unauthorized();
+        }
+        const { requests } = this.options;
+        const common = { origin: caller, account, network: currentNetwork };
+        // oxlint-disable-next-line eslint/no-await-in-loop -- each call needs its own approval
+        const pending = await requests.prepare(
+          atomic && calls.length > 1
+            ? {
+                ...common,
+                method: "evm-batch",
+                fee: "normal",
+                calls: calls.map(({ to, value, data }) => ({
+                  to,
+                  value: BigInt(value ?? 0),
+                  data: data ?? "0x",
+                })),
+              }
+            : {
+                ...common,
+                method: "evm-sign",
+                request: {
+                  kind: "evm.transaction",
+                  network: currentNetwork,
+                  account,
+                  tx: this.txSkeleton(chainId, {
+                    gas: "0x0",
+                    value: call.value ?? "0x0",
+                    data: call.data ?? "0x",
+                    to: call.to,
+                  }),
+                },
+              },
+        );
+        // oxlint-disable-next-line eslint/no-await-in-loop -- wait for the approved transaction
+        const tracked = await requests.outcome(pending.id);
+        if (!("id" in tracked)) {
+          throw internalError("the transaction has no tracked id");
+        }
+        txIds.push(tracked.id);
+        hashes.push(tracked.hash);
+      } catch (error) {
+        if (txIds.length === 0) {
+          throw toProviderError(error);
+        }
+        break;
+      }
+      const next = snapshot();
+      // oxlint-disable-next-line eslint/no-await-in-loop -- checkpoint before the next approval
+      if (!(await collection.compareExchange(key, previous, next))) {
+        throw internalError("bundle checkpoint failed");
+      }
+      previous = next;
+      if (atomic) {
+        break;
+      }
+    }
+    await batches.record({
+      origin,
       id,
-      network: session.currentNetwork,
+      network: currentNetwork,
       atomic,
       txIds,
-      /* One atomic transaction for the batch/single paths; one per call for sequential. */
-      expected: atomic ? 1 : calls.length,
+      expected,
       createdAt: this.options.now(),
     });
     return { id };
   }
 
-  /** One call through the `evm-sign` transaction path — its own approval. */
-  private async submitCall(
-    caller: ConnectionOrigin,
-    session: ConnectionSession,
-    account: AccountRef,
-    call: { to: string; data: string; value: string },
-  ): Promise<TrackedTransaction> {
-    const chainId = evmChainId(session.currentNetwork);
-    const pending = await this.options.requests.prepare({
-      method: "evm-sign",
-      origin: caller,
-      account,
-      network: session.currentNetwork,
-      request: {
-        kind: "evm.transaction",
-        network: session.currentNetwork,
-        account,
-        tx: this.txSkeleton(chainId ?? 0, {
-          gas: "0x0",
-          value: call.value,
-          data: call.data,
-          to: call.to,
-        }),
-      },
-    });
-    const result = await this.options.requests.outcome(pending.id);
-    if (!("id" in result)) {
-      throw internalError("the transaction has no tracked id");
+  private async bundles() {
+    const store = await operationStores.get(this.options.connections)?.();
+    if (!store) {
+      throw unauthorized();
     }
-    return result;
-  }
-
-  /** ≥2 calls through `evm-batch` with the page's origin. */
-  private async submitBatch(
-    caller: ConnectionOrigin,
-    session: ConnectionSession,
-    account: AccountRef,
-    calls: ReadonlyArray<{ to: string; data: string; value: string }>,
-  ): Promise<TrackedTransaction> {
-    const pending = await this.options.requests.prepare({
-      method: "evm-batch",
-      origin: caller,
-      account,
-      network: session.currentNetwork,
-      calls: calls.map((c) => ({ to: c.to, value: BigInt(c.value), data: c.data })),
-      fee: "normal",
-    });
-    const result = await this.options.requests.outcome(pending.id);
-    if (!("id" in result)) {
-      throw internalError("the batch has no tracked id");
-    }
-    return result;
+    return store.collection("call-reservations");
   }
 
   /** `wallet_getCallsStatus` / `wallet_showCallsStatus`: the record must belong to the origin. */
@@ -802,15 +760,31 @@ export class Eip1193Handler {
     params: ReadonlyArray<unknown>,
     show: boolean,
   ): Promise<unknown> {
-    this.requiredSession(origin);
     const [id] = params;
-    if (typeof id !== "string") {
-      throw invalidParams("id must be a string");
+    const missing = new ProviderError(5730, "unknown bundle id");
+    if (typeof id !== "string" || id.length > 4096) {
+      throw invalidParams("invalid bundle id");
     }
-    const record = this.options.batches.get(origin, id);
-    if (record === undefined) {
-      throw new ProviderError(5730, `unknown bundle id ${id}`);
+    const collection = await this.bundles();
+    const raw = await collection.get(JSON.stringify([origin, id]));
+    const saved = raw === undefined ? undefined : bundle.safeParse(readJson(raw)).data;
+    const legacy = this.options.batches.get(origin, id);
+    const record =
+      raw === undefined && legacy?.origin === origin && legacy.id === id ? legacy : saved;
+    if (!record) {
+      throw missing;
     }
+    const { connections } = this.options;
+    const authorized = () => {
+      const grant = connections.sessionAccounts(origin, record.network);
+      if (
+        !grant ||
+        (saved && !grant.addresses.some((address) => ownerOf(grant.group, address) === saved.owner))
+      ) {
+        throw missing;
+      }
+    };
+    authorized();
     if (show) {
       this.options.showCallsStatus({ origin, txIds: record.txIds });
       return null;
@@ -818,19 +792,22 @@ export class Eip1193Handler {
     const txs = record.txIds
       .map((txId) => this.options.txById(txId))
       .filter((tx): tx is TrackedTransaction => tx !== undefined);
-    const pending = txs.some((tx) => LIVE_TX_STATES.has(tx.state));
+    const pending = record.txIds.length === 0 || txs.some((tx) => LIVE_TX_STATES.has(tx.state));
     const allConfirmed =
       txs.length === record.expected && txs.every((tx) => tx.state === "confirmed");
     const noneLanded = txs.length > 0 && txs.every(notOnChain);
     const allReverted = txs.length > 0 && txs.every(reverted);
     const status = pending ? 100 : allConfirmed ? 200 : noneLanded ? 400 : allReverted ? 500 : 600;
-    const mined = txs.filter((tx) => tx.hash !== undefined);
+    const hashes = saved?.hashes ?? txs.map((tx) => tx.hash);
     const fetched = await Promise.all(
-      mined.map(async (tx) => {
+      hashes.map(async (hash) => {
+        if (hash === null || hash === undefined) {
+          return undefined;
+        }
         try {
           const receipt: unknown = await this.options.networks
             .client(record.network)
-            .transport.request({ method: "eth_getTransactionReceipt", params: [tx.hash] });
+            .transport.request({ method: "eth_getTransactionReceipt", params: [hash] });
           return isObject(receipt)
             ? {
                 logs: Array.isArray(receipt["logs"]) ? receipt["logs"] : [],
@@ -838,7 +815,7 @@ export class Eip1193Handler {
                 blockHash: receipt["blockHash"],
                 blockNumber: receipt["blockNumber"],
                 gasUsed: receipt["gasUsed"],
-                transactionHash: tx.hash,
+                transactionHash: hash,
               }
             : undefined;
         } catch {
@@ -846,12 +823,13 @@ export class Eip1193Handler {
         }
       }),
     );
+    authorized();
     const receipts = fetched.filter((r): r is NonNullable<typeof r> => r !== undefined);
     return {
       version: "2.0.0",
-      id: record.id,
+      id,
       chainId: hexChainId(record.network),
-      atomic: record.atomic,
+      atomic: "atomic" in record ? record.atomic : record.expected === 1,
       status,
       ...(receipts.length > 0 ? { receipts } : {}),
     };

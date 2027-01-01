@@ -538,7 +538,8 @@ describe("connection fencing and live expiry", () => {
         codeOf(handler.handle(SITE, { method: "wallet_showCallsStatus", params: ["bundle"] })),
         codeOf(handler.handle(SITE, { method: "wallet_getCallsStatus", params: ["bundle"] })),
       ]);
-      expect.soft(results).toStrictEqual([4100, 4100, 4100, 4100]);
+      // EIP-5792 hides an unauthorized bundle behind the same error as an unknown id.
+      expect.soft(results).toStrictEqual([4100, 4100, 5730, 5730]);
       expect.soft(connections.lightningPolicy(SITE)).toBeUndefined();
       const retry = codeOf(webln.handle(SITE, { method: "enable" }));
       expect(connections.pending()).toMatchObject([{ namespace: "lightning" }]);
