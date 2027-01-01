@@ -251,7 +251,6 @@ export type PolymarketEnableOptions = {
 };
 
 type Snapshot = Awaited<ReturnType<PolymarketCredentialLifecycle["snapshot"]>>;
-type Restore = (marker: Snapshot) => Promise<Snapshot>;
 const keyOf = (group: AppGroup) => `${group.walletId}/${group.groupIndex}`;
 
 export function createPolymarketEnable(
@@ -333,8 +332,36 @@ export function createPolymarketEnable(
     );
   };
 
-  // Cancel may observe a committed marker before the writer resumes. Both paths share one CAS.
-  const preparing = new Map<string, Restore>();
+  // Cancel and the interrupted writer share the same fence, even if the vault closes afterward.
+  const preparing = new Map<string, () => Promise<void>>();
+  const fenceCreation = async (
+    group: AppGroup,
+    prior: Snapshot,
+    operation: string,
+  ): Promise<void> => {
+    const id = toHex(options.random(16));
+    // Rewriting identical bytes would leave the delayed CAS admissible if the ID repeats.
+    const fenced = {
+      phase: prior.revocation?.phase ?? "local",
+      operation:
+        id === prior.revocation?.operation
+          ? toHex((BigInt(id) + 1n) % 2n ** 128n, { size: 16 })
+          : id,
+    };
+    try {
+      await options.credentials.transition(group, prior, fenced);
+      return;
+    } catch (error) {
+      if (!(error instanceof PolymarketError && error.category === "busy")) {
+        throw error;
+      }
+    }
+    // The writer may have committed before its promise resolved. Only undo its own marker.
+    const latest = await options.credentials.snapshot(group);
+    if (latest.revocation?.phase === "local" && latest.revocation.operation === operation) {
+      await options.credentials.transition(group, latest, fenced);
+    }
+  };
 
   /** The enable state machine — every step writes; a failure leaves a resumable state. */
   const enableFlow = async (group: AppGroup, flow: AppFlow<PolymarketDetail>): Promise<void> => {
@@ -396,19 +423,12 @@ export function createPolymarketEnable(
       // A lost create reply or failed save must not leave a previous key's deletion proof valid.
       const operation = toHex(options.random(16));
       const key = keyOf(group);
-      let restored: Promise<Snapshot> | undefined;
-      const restore: Restore = async (marker) => {
-        if (
-          !current.revocation ||
-          marker.revocation?.phase !== "local" ||
-          marker.revocation.operation !== operation
-        ) {
-          return marker;
-        }
-        restored ??= options.credentials.transition(group, marker, current.revocation);
-        return restored;
+      let fenced: Promise<void> | undefined;
+      const fence = async () => {
+        fenced ??= fenceCreation(group, current, operation);
+        await fenced;
       };
-      preparing.set(key, restore);
+      preparing.set(key, fence);
       let creating: Snapshot | undefined;
       try {
         creating = await options.credentials.transition(group, current, {
@@ -418,11 +438,14 @@ export function createPolymarketEnable(
         flow.assertActive();
       } catch (error) {
         if (creating) {
-          await restore(creating);
+          await fence();
+        } else if (error instanceof PolymarketError && error.category === "busy") {
+          // Distinguish a canceled flow from a competing credential write.
+          flow.assertActive();
         }
         throw error;
       } finally {
-        if (preparing.get(key) === restore) {
+        if (preparing.get(key) === fence) {
           preparing.delete(key);
         }
       }
@@ -480,11 +503,7 @@ export function createPolymarketEnable(
   };
 
   /** The facts-only status reconcile derives — never opens a request. */
-  const reconcileFlow = async (
-    group: AppGroup,
-    flow: AppFlow<PolymarketDetail>,
-    restore?: Restore,
-  ): Promise<void> => {
+  const reconcileFlow = async (group: AppGroup, flow: AppFlow<PolymarketDetail>): Promise<void> => {
     const account = await options.account.locate(group);
     const written = stateAccount(account);
     if (account.kind === "safe") {
@@ -497,8 +516,7 @@ export function createPolymarketEnable(
       });
       return;
     }
-    const snapshot = await options.credentials.snapshot(group);
-    const current = restore ? await restore(snapshot) : snapshot;
+    const current = await options.credentials.snapshot(group);
     if (!account.deployed || !current.credentials) {
       const { revocation } = current;
       const phase = revocation?.phase;
@@ -753,7 +771,8 @@ export function createPolymarketEnable(
     cancel: async (group, flow) => {
       // The superseded flow can no longer clear the id, even if reconciliation fails.
       flow.write({ requestId: undefined });
-      await reconcileFlow(group, flow, preparing.get(keyOf(group)));
+      await preparing.get(keyOf(group))?.();
+      await reconcileFlow(group, flow);
     },
     authorities: async (group): Promise<ReadonlyArray<AppAuthority>> => {
       const account = await options.account.locate(group);

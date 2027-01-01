@@ -1760,13 +1760,27 @@ it("verifies_full_revocation_on_disable", async () => {
   await w4.destroy();
 });
 
+const cancelScenarios = [
+  "before commit",
+  "lock revoked",
+  "lock approvals",
+  "writer wins",
+  "revoked",
+  "approvals",
+  "replaced before cancel",
+  "replacement",
+  "dispatched",
+] as const;
+
 // @spec WE-PM-REVOKE
-it.each(["before commit", "revoked", "approvals", "replacement", "dispatched"])(
+it.each(cancelScenarios)(
   "cancels key creation without losing revocation evidence (%s)",
   async (scenario) => {
     const open = restartableStore();
+    const reopen = scenario.startsWith("lock ") || scenario === "writer wins";
     let hold = false;
     let paused = false;
+    let beforeFence: (() => Promise<void>) | undefined;
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
@@ -1780,18 +1794,32 @@ it.each(["before commit", "revoked", "approvals", "replacement", "dispatched"])(
           return {
             ...table,
             compareExchange: async (key, expected, next) => {
-              if (!hold || !key.endsWith("/eip155:137")) {
+              if (!key.endsWith("/eip155:137")) {
+                return table.compareExchange(key, expected, next);
+              }
+              if (!hold) {
+                const race = beforeFence;
+                beforeFence = undefined;
+                await race?.();
                 return table.compareExchange(key, expected, next);
               }
               hold = false;
-              if (scenario === "before commit") {
-                paused = true;
-                await gate;
-                return table.compareExchange(key, expected, next);
+              let committed: boolean | undefined;
+              if (scenario === "writer wins") {
+                // Commit the delayed write just before the cancellation CAS.
+                beforeFence = async () => {
+                  committed = await table.compareExchange(key, expected, next);
+                };
+              } else if (scenario !== "before commit" && !reopen) {
+                committed = await table.compareExchange(key, expected, next);
               }
-              const won = await table.compareExchange(key, expected, next);
               paused = true;
               await gate;
+              const won = committed ?? (await table.compareExchange(key, expected, next));
+              if (reopen) {
+                await w.wallet.vault.lock();
+                await until(() => w.apps.getState().locked);
+              }
               return won;
             },
           };
@@ -1806,7 +1834,7 @@ it.each(["before commit", "revoked", "approvals", "replacement", "dispatched"])(
       deployBeacon(w);
       await importCreds(w);
       await w.apps.acknowledgeTerms(w.group, "polymarket");
-      let active = scenario === "approvals";
+      let active = scenario === "approvals" || scenario === "lock approvals";
       w.poly.call = () => `0x${"0".repeat(63)}${active ? "1" : "0"}`;
       const revoke = async () => w.apps.disable(w.group, "polymarket", { revoke: true });
       await swallow(revoke());
@@ -1819,15 +1847,24 @@ it.each(["before commit", "revoked", "approvals", "replacement", "dispatched"])(
       void swallow(enabling);
       await w.approve(await pendingId(w));
       await until(() => (dispatched ? creates().length === 1 : paused));
+      const replaced = scenario === "replaced before cancel" || scenario === "replacement";
+      if (scenario === "replaced before cancel") {
+        await importCreds(w);
+      }
       await w.apps.cancel(w.group, "polymarket");
       if (scenario === "replacement") {
         await importCreds(w);
       }
       release();
       await expect(enabling).rejects.toMatchObject({ stage: "invalidated" });
+      if (reopen) {
+        await w.wallet.vault.unlock(VERIFY);
+        await until(() => !w.apps.getState().locked && w.pmState()?.account !== undefined);
+        await w.apps.reconcile(w.group);
+      }
       expect(creates()).toHaveLength(Number(dispatched));
       expect(w.pmState()?.step).toBe(active ? "revoke" : undefined);
-      expect(Boolean(await w.credentials.get(w.group))).toBe(scenario === "replacement");
+      expect(Boolean(await w.credentials.get(w.group))).toBe(replaced);
       active = false;
       if (!dispatched) {
         w.feed.deriveApiKey = { status: 404, body: { error: "not found" } };
@@ -1844,7 +1881,7 @@ it.each(["before commit", "revoked", "approvals", "replacement", "dispatched"])(
       await retry;
       expect(clobCalls(w, "/auth/derive-api-key")).toHaveLength(Number(dispatched));
       expect(clobCalls(w, "/auth/api-key").filter((c) => c.method === "DELETE")).toHaveLength(
-        dispatched || scenario === "replacement" ? 2 : 1,
+        dispatched || replaced ? 2 : 1,
       );
     } finally {
       release();
