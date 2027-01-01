@@ -13,6 +13,8 @@ import type { PolymarketProvider } from "./provider.ts";
 import { validatePolymarketBuilder } from "./relayer.ts";
 import type { PolymarketBuilder } from "./relayer.ts";
 import type { PolymarketDetail } from "./state.ts";
+import { resolvePolymarketVenue } from "./venue.ts";
+import type { PolymarketTestRouteConfig } from "./venue.ts";
 
 export type AppsPolymarketConfig = CollateralOptions & {
   /**
@@ -21,13 +23,16 @@ export type AppsPolymarketConfig = CollateralOptions & {
    * zero code.
    */
   readonly builder?: PolymarketBuilder;
+  /** Isolated non-production test-route venue configuration (`eip155:80002`). */
+  readonly testRoute?: PolymarketTestRouteConfig;
 };
 
 export function polymarket(
   config: AppsPolymarketConfig = {},
 ): AppDefinition<"polymarket", PolymarketProvider, PolymarketDetail> {
   validatePolymarketBuilder(config, config.builder);
-  const { builder } = config;
+  const venue = resolvePolymarketVenue(config.testRoute);
+  const { builder, testRoute } = config;
 
   return {
     id: "polymarket",
@@ -38,6 +43,7 @@ export function polymarket(
       const credentials = createPolymarketCredentials({
         storage: context.storage,
         logger: context.logger,
+        recordName: venue.storage.credentials,
       });
       const { updateCollateral, relayOps, signerOf, ...provider } = createPolymarketProvider({
         ...(config.settlement === undefined
@@ -58,6 +64,7 @@ export function polymarket(
         /* `undefined` (unknown or failed eligibility) fails BUY orders closed. */
         availability: context.availability,
         ...(builder === undefined ? {} : { builder }),
+        ...(testRoute === undefined ? {} : { testRoute }),
       });
       return {
         api: provider,
@@ -74,6 +81,7 @@ export function polymarket(
           setTimer: context.setTimer,
           now: context.now,
           ...(builder === undefined ? {} : { builder }),
+          venue,
           logger: context.logger,
         }),
       };

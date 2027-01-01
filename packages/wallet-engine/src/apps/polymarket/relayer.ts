@@ -10,11 +10,13 @@
  * relayer's address is never adopted over ours.
  */
 import type { SetTimer } from "../spi.ts";
-import { DEPOSIT_WALLET_FACTORY, RELAYER_HOST } from "./constants.ts";
+import { EXCHANGE_CHAIN_ID } from "./constants.ts";
 import { PolymarketError } from "./errors.ts";
 import { REQUEST_TIMEOUT_MS } from "./http.ts";
 import type { PolymarketHttp } from "./http.ts";
-import { relayerSubmitResponse, relayerTransactions } from "./schemas.ts";
+import { builderFees, relayerSubmitResponse, relayerTransactions } from "./schemas.ts";
+import { PRODUCTION_VENUE } from "./venue.ts";
+import type { PolymarketVenue } from "./venue.ts";
 
 /** `/transaction` is polled every 2 s for up to 120 s (docs trading/wallets-auth.md §Deploy). */
 const POLL_MS = 2000;
@@ -45,15 +47,39 @@ export type PolymarketRelayerSubmitResponse = {
   readonly state: string;
 };
 
+export type PolymarketBuilderFeeRates = {
+  /** Builder fee in basis points when an order executes as maker (0..1000). */
+  readonly makerBps: number;
+  /** Builder fee in basis points when an order executes as taker (0..1000). */
+  readonly takerBps: number;
+};
+
 /**
  * The host-authenticated relayer callback: the host's server worker holds the builder secret and
  * performs the `POST /submit` request — client config never carries `POLY_BUILDER_*` headers.
  */
 export type PolymarketBuilder = {
   readonly code?: `0x${string}`;
+  readonly fees?: PolymarketBuilderFeeRates;
   readonly submit: (
     request: PolymarketRelayerSubmitRequest,
   ) => Promise<PolymarketRelayerSubmitResponse>;
+};
+
+const ZERO_BYTES32 = `0x${"0".repeat(64)}`;
+
+export const validateBuilderFees = (fees: unknown, code?: string): void => {
+  if (fees === undefined) {
+    return;
+  }
+  const parsed = builderFees.safeParse(fees);
+  if (!parsed.success) {
+    throw new PolymarketError("invalid-input", "invalid builder fee rates");
+  }
+  const { makerBps, takerBps } = parsed.data;
+  if ((makerBps > 0 || takerBps > 0) && (code === undefined || code === ZERO_BYTES32)) {
+    throw new PolymarketError("invalid-input", "builder fees require a nonzero code");
+  }
 };
 
 const hasForbiddenKey = (value: unknown): boolean => {
@@ -94,6 +120,10 @@ export const validatePolymarketBuilder = (config: unknown, builder: unknown): vo
   if (typeof submit !== "function") {
     throw new PolymarketError("invalid-input", "polymarket builder.submit must be a function");
   }
+  validateBuilderFees(
+    Reflect.get(builder, "fees") as unknown,
+    typeof code === "string" ? code : undefined,
+  );
 };
 
 /** The `evm.bip44` account reference every Polymarket request signs for. */
@@ -147,8 +177,12 @@ export function createPolymarketRelayer(options: {
   readonly builder?: PolymarketBuilder;
   readonly now: () => number;
   readonly setTimer: SetTimer;
+  readonly venue?: PolymarketVenue;
 }): PolymarketRelayer {
   validatePolymarketBuilder(undefined, options.builder);
+  const venue = options.venue ?? PRODUCTION_VENUE;
+  const relayerHost = venue.hosts.relayer;
+  const factory = venue.contracts.depositWalletFactory;
 
   const sleep = async (ms: number): Promise<void> =>
     new Promise((resolve) => {
@@ -216,7 +250,7 @@ export function createPolymarketRelayer(options: {
       // oxlint-disable-next-line eslint/no-await-in-loop -- the poll is deliberately sequential.
       const rows = await options.http.request(
         {
-          host: RELAYER_HOST,
+          host: relayerHost,
           method: "GET",
           path: "/transaction",
           query: { id: transactionID },
@@ -251,7 +285,7 @@ export function createPolymarketRelayer(options: {
       const body = JSON.stringify({
         type: "WALLET-CREATE",
         from: signer,
-        to: DEPOSIT_WALLET_FACTORY,
+        to: factory,
         metadata: "Deploy Deposit Wallet",
       });
       const { transactionID } = await submit(body);
@@ -268,7 +302,7 @@ export function createPolymarketRelayer(options: {
       const body = JSON.stringify({
         type: "WALLET",
         from: input.signer,
-        to: DEPOSIT_WALLET_FACTORY,
+        to: factory,
         nonce: input.nonce.toString(10),
         signature: input.signature,
         metadata: input.metadata,
@@ -298,8 +332,10 @@ export const batchTypedData = (input: {
   readonly nonce: bigint;
   readonly deadline: number;
   readonly calls: ReadonlyArray<RelayerCall>;
-}): string =>
-  JSON.stringify({
+  readonly chainId?: number;
+}): string => {
+  const chainId = input.chainId ?? EXCHANGE_CHAIN_ID;
+  return JSON.stringify({
     types: {
       EIP712Domain: [
         { name: "name", type: "string" },
@@ -323,7 +359,7 @@ export const batchTypedData = (input: {
     domain: {
       name: "DepositWallet",
       version: "1",
-      chainId: 137,
+      chainId,
       verifyingContract: input.wallet,
     },
     message: {
@@ -337,3 +373,4 @@ export const batchTypedData = (input: {
       })),
     },
   });
+};

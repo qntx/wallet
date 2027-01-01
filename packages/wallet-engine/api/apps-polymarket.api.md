@@ -284,6 +284,7 @@ type AppSocket = {
 // @public (undocumented)
 export type AppsPolymarketConfig = CollateralOptions & {
     readonly builder?: PolymarketBuilder;
+    readonly testRoute?: PolymarketTestRouteConfig;
 };
 
 // @public (undocumented)
@@ -1309,7 +1310,14 @@ export type PolymarketBookLevel = {
 // @public
 export type PolymarketBuilder = {
     readonly code?: `0x${string}`;
+    readonly fees?: PolymarketBuilderFeeRates;
     readonly submit: (request: PolymarketRelayerSubmitRequest) => Promise<PolymarketRelayerSubmitResponse>;
+};
+
+// @public (undocumented)
+export type PolymarketBuilderFeeRates = {
+    readonly makerBps: number;
+    readonly takerBps: number;
 };
 
 // @public
@@ -1340,7 +1348,12 @@ export type PolymarketCancelResult = {
 
 // @public (undocumented)
 export type PolymarketClobMarket = {
-    readonly conditionId?: string;
+    readonly conditionId: string;
+    readonly feeSchedule?: {
+        readonly rateBps: number;
+        readonly exponent: 1 | 2;
+        readonly takerOnly: boolean;
+    };
     readonly tokens: ReadonlyArray<{
         readonly assetId: string;
         readonly outcome?: string;
@@ -1453,6 +1466,24 @@ export type PolymarketEventsParams = {
 export type PolymarketExchangeDomain = {
     readonly verifyingContract: `0x${string}`;
     readonly version: "2" | "3";
+    readonly chainId?: number;
+};
+
+// @public
+export type PolymarketFeeEstimate = {
+    readonly bps: number;
+    readonly amount: string;
+    readonly amountUnits: string;
+    readonly signed: false;
+};
+
+// @public
+export type PolymarketFeeSchedule = {
+    readonly platformExponent?: 1 | 2;
+    readonly platformTakerBps?: number;
+    readonly platformMakerBps?: number;
+    readonly builder?: PolymarketBuilderFeeRates;
+    readonly market?: Pick<PolymarketMarket, "fees">;
 };
 
 // @public (undocumented)
@@ -1485,6 +1516,7 @@ export type PolymarketLimitParams = {
     readonly side: PolymarketSide;
     readonly price: string;
     readonly size: string;
+    readonly postOnly?: boolean;
 };
 
 // @public (undocumented)
@@ -1676,6 +1708,9 @@ export type PolymarketOrderOutcome =
 };
 
 // @public (undocumented)
+export type PolymarketOrderRole = "maker" | "taker";
+
+// @public (undocumented)
 export type PolymarketOrderType = "GTC" | "GTD" | "FOK" | "FAK";
 
 // @public
@@ -1706,7 +1741,7 @@ export type PolymarketPlacedOrder = {
 };
 
 // @public (undocumented)
-export type PolymarketPlaceParams = ({
+export type PolymarketPlaceParams = (({
     readonly kind: "limit";
 } & PolymarketLimitParams & {
     readonly orderType: "GTC" | "GTD";
@@ -1714,7 +1749,9 @@ export type PolymarketPlaceParams = ({
     readonly postOnly?: boolean;
 }) | ({
     readonly kind: "market";
-} & PolymarketMarketParams);
+} & PolymarketMarketParams)) & {
+    readonly maxPlatformFeeBps?: number;
+};
 
 // @public (undocumented)
 export type PolymarketPnl = {
@@ -1826,11 +1863,17 @@ export type PolymarketQuote = {
     readonly notional: string;
     readonly minOrderSize: string;
     readonly partial?: boolean;
-    readonly fees?: PolymarketQuoteFees;
+    readonly fees: PolymarketQuoteFees;
 };
 
 // @public
 export type PolymarketQuoteFees = {
+    readonly role: PolymarketOrderRole;
+    readonly unsigned: true;
+    readonly platform: PolymarketFeeEstimate;
+    readonly builder?: PolymarketFeeEstimate;
+    readonly total: string;
+    readonly totalUnits: string;
     readonly makerBaseFee?: number;
     readonly takerBaseFee?: number;
 };
@@ -1910,7 +1953,7 @@ type PolymarketServerTime = {
 
 // @public
 export type PolymarketSettlement = (wallet: `0x${string}`) => {
-    readonly network: "eip155:137";
+    readonly network: "eip155:137" | "eip155:80002";
     readonly wallet: `0x${string}`;
     readonly signer: `0x${string}`;
     readonly blockHash: string;
@@ -1928,6 +1971,32 @@ export type PolymarketStablecoin = "USDC.e" | "USDC";
 
 // @public
 export type PolymarketStep = "locate-wallet" | "deploy-wallet" | "credentials" | "approvals" | "verify" | "revoke";
+
+// @public (undocumented)
+export type PolymarketTestRouteConfig = {
+    readonly network: "eip155:80002";
+    readonly hosts: PolymarketTestRouteHosts;
+    readonly contracts: PolymarketTestRouteContracts;
+};
+
+// @public (undocumented)
+export type PolymarketTestRouteContracts = {
+    readonly depositWalletFactory: `0x${string}`;
+    readonly depositWalletBeacon: `0x${string}`;
+    readonly depositWalletImplementation: `0x${string}`;
+    readonly safeFactory: `0x${string}`;
+    readonly conditionalTokens?: `0x${string}`;
+};
+
+// @public (undocumented)
+export type PolymarketTestRouteHosts = {
+    readonly gamma: string;
+    readonly clob: string;
+    readonly data: string;
+    readonly relayer: string;
+    readonly marketWs: string;
+    readonly userWs: string;
+};
 
 // @public
 export type PolymarketTokenBalance = {

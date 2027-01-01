@@ -25,12 +25,9 @@ import type {
 import { approveData, setApprovalForAllData } from "./abi.ts";
 import { locateForSigning } from "./account.ts";
 import type { PolymarketAccountReads } from "./account.ts";
-import { createPolymarketChain } from "./chain.ts";
+import { corroboratedRpc, createPolymarketChain } from "./chain.ts";
 import {
-  CONDITIONAL_TOKENS,
-  CLOB_HOST,
   CTF_EXCHANGE_V2,
-  CTF_EXCHANGE_V3,
   NEG_RISK_ADAPTER,
   NEG_RISK_EXCHANGE_V2,
   POSITION_MANAGER,
@@ -48,6 +45,8 @@ import { clobApiKeyDelete, clobApiKeyResponse } from "./schemas.ts";
 import { ownerSignature, prepareOwner } from "./signing.ts";
 import type { OwnerAction } from "./signing.ts";
 import type { PolymarketAccountState, PolymarketDetail } from "./state.ts";
+import { PRODUCTION_VENUE, venueClients } from "./venue.ts";
+import type { PolymarketVenue } from "./venue.ts";
 import { derivePolymarketWallets } from "./wallets.ts";
 import type { PolymarketAccount } from "./wallets.ts";
 
@@ -66,82 +65,54 @@ const unlimitedApproval = (spender: `0x${string}`): `0x${string}` =>
 const approveAllData = (operator: `0x${string}`): `0x${string}` =>
   setApprovalForAllData(operator, true);
 
-const APPROVALS: ReadonlyArray<{
+type ApprovalRow = {
   readonly kind: PolymarketRemainingApproval["kind"];
   readonly token: `0x${string}`;
   readonly spender: `0x${string}`;
   readonly data: `0x${string}`;
   readonly revokeData: `0x${string}`;
-}> = [
-  {
-    kind: "token-allowance",
-    token: PUSD,
-    spender: CTF_EXCHANGE_V3,
-    data: unlimitedApproval(CTF_EXCHANGE_V3),
-    revokeData: approveData(CTF_EXCHANGE_V3, 0n),
-  },
-  {
-    kind: "token-allowance",
-    token: PUSD,
-    spender: CTF_EXCHANGE_V2,
-    data: unlimitedApproval(CTF_EXCHANGE_V2),
-    revokeData: approveData(CTF_EXCHANGE_V2, 0n),
-  },
-  {
-    kind: "token-allowance",
-    token: PUSD,
-    spender: NEG_RISK_EXCHANGE_V2,
-    data: unlimitedApproval(NEG_RISK_EXCHANGE_V2),
-    revokeData: approveData(NEG_RISK_EXCHANGE_V2, 0n),
-  },
-  {
-    kind: "token-allowance",
-    token: PUSD,
-    spender: NEG_RISK_ADAPTER,
-    data: unlimitedApproval(NEG_RISK_ADAPTER),
-    revokeData: approveData(NEG_RISK_ADAPTER, 0n),
-  },
-  {
-    kind: "operator",
-    token: POSITION_MANAGER,
-    spender: CTF_EXCHANGE_V3,
-    data: approveAllData(CTF_EXCHANGE_V3),
-    revokeData: setApprovalForAllData(CTF_EXCHANGE_V3, false),
-  },
-  {
-    kind: "operator",
-    token: CONDITIONAL_TOKENS,
-    spender: CTF_EXCHANGE_V2,
-    data: approveAllData(CTF_EXCHANGE_V2),
-    revokeData: setApprovalForAllData(CTF_EXCHANGE_V2, false),
-  },
-  {
-    kind: "operator",
-    token: CONDITIONAL_TOKENS,
-    spender: NEG_RISK_EXCHANGE_V2,
-    data: approveAllData(NEG_RISK_EXCHANGE_V2),
-    revokeData: setApprovalForAllData(NEG_RISK_EXCHANGE_V2, false),
-  },
-  {
-    kind: "operator",
-    token: CONDITIONAL_TOKENS,
-    spender: NEG_RISK_ADAPTER,
-    data: approveAllData(NEG_RISK_ADAPTER),
-    revokeData: setApprovalForAllData(NEG_RISK_ADAPTER, false),
-  },
-];
+};
 
-const toRemaining = (
-  rows: ReadonlyArray<(typeof APPROVALS)[number]>,
-): PolymarketRemainingApproval[] =>
+const erc20ApprovalRow = (spender: `0x${string}`): ApprovalRow => ({
+  kind: "token-allowance",
+  token: PUSD,
+  spender,
+  data: unlimitedApproval(spender),
+  revokeData: approveData(spender, 0n),
+});
+
+const operatorApprovalRow = (token: `0x${string}`, spender: `0x${string}`): ApprovalRow => ({
+  kind: "operator",
+  token,
+  spender,
+  data: approveAllData(spender),
+  revokeData: setApprovalForAllData(spender, false),
+});
+
+const approvalsFor = (venue: PolymarketVenue): ReadonlyArray<ApprovalRow> => {
+  const { ctfExchangeV3: v3, conditionalTokens } = venue.contracts;
+  return [
+    ...(v3 === undefined ? [] : [erc20ApprovalRow(v3)]),
+    erc20ApprovalRow(CTF_EXCHANGE_V2),
+    erc20ApprovalRow(NEG_RISK_EXCHANGE_V2),
+    erc20ApprovalRow(NEG_RISK_ADAPTER),
+    ...(v3 === undefined ? [] : [operatorApprovalRow(POSITION_MANAGER, v3)]),
+    operatorApprovalRow(conditionalTokens, CTF_EXCHANGE_V2),
+    operatorApprovalRow(conditionalTokens, NEG_RISK_EXCHANGE_V2),
+    operatorApprovalRow(conditionalTokens, NEG_RISK_ADAPTER),
+  ];
+};
+
+const toRemaining = (rows: ReadonlyArray<ApprovalRow>): PolymarketRemainingApproval[] =>
   rows.map(({ kind, token, spender }) => ({ kind, token, spender }));
 
 const checkApprovals = async (
   chain: ReturnType<typeof createPolymarketChain>,
   wallet: `0x${string}`,
+  approvals: ReadonlyArray<ApprovalRow>,
 ) => {
   const checks = await Promise.allSettled(
-    APPROVALS.map(async (row) =>
+    approvals.map(async (row) =>
       row.kind === "token-allowance"
         ? (await chain.allowance(row.token, wallet, row.spender)) > 0n
         : chain.isApprovedForAll(row.token, wallet, row.spender),
@@ -150,8 +121,8 @@ const checkApprovals = async (
   // A failed read is unconfirmed, not permission to ask the user to sign a revoke.
   const states = checks.map((check) => (check.status === "fulfilled" ? check.value : undefined));
   return {
-    active: APPROVALS.filter((_, i) => states[i] === true),
-    remaining: toRemaining(APPROVALS.filter((_, i) => states[i] !== false)),
+    active: approvals.filter((_, i) => states[i] === true),
+    remaining: toRemaining(approvals.filter((_, i) => states[i] !== false)),
   };
 };
 
@@ -162,7 +133,7 @@ const CLOB_AUTH_MESSAGE = "This message attests that I control the given wallet"
  * credentials (getting-started/api.md §Authentication; phase-1 vectors' `ClobAuth` case). The
  * kernel's recognizer describes it (`kind: "auth"`) rather than blind-signing.
  */
-const clobAuthTypedData = (signer: `0x${string}`, timestamp: string): string =>
+const clobAuthTypedData = (signer: `0x${string}`, timestamp: string, chainId: number): string =>
   JSON.stringify({
     types: {
       EIP712Domain: [
@@ -178,20 +149,21 @@ const clobAuthTypedData = (signer: `0x${string}`, timestamp: string): string =>
       ],
     },
     primaryType: "ClobAuth",
-    domain: { name: "ClobAuthDomain", version: "1", chainId: 137 },
+    domain: { name: "ClobAuthDomain", version: "1", chainId },
     message: { address: signer, timestamp, nonce: 0, message: CLOB_AUTH_MESSAGE },
   });
 
 /** Which table approvals `/v2/approvals` is missing — the batch's call list, in table order. */
 const missingApprovals = (
   contracts: ReadonlyArray<{ token: string; spender: string; approved: boolean }>,
-): ReadonlyArray<(typeof APPROVALS)[number]> => {
+  approvals: ReadonlyArray<ApprovalRow>,
+): ReadonlyArray<ApprovalRow> => {
   const have = new Set(
     contracts
       .filter((c) => c.approved)
       .map((c) => `${c.token.toLowerCase()}/${c.spender.toLowerCase()}`),
   );
-  return APPROVALS.filter((row) => !have.has(`${row.token}/${row.spender}`.toLowerCase()));
+  return approvals.filter((row) => !have.has(`${row.token}/${row.spender}`.toLowerCase()));
 };
 
 /** The state's `account` view of a locate result — positions reads scope to `wallet`. */
@@ -248,6 +220,7 @@ export type PolymarketEnableOptions = {
   /** The host's Remote Builder Signing oracle — deploy/approvals refuse without it. */
   readonly builder?: PolymarketBuilder;
   readonly logger: EngineLogger;
+  readonly venue?: PolymarketVenue;
 };
 
 type Snapshot = Awaited<ReturnType<PolymarketCredentialLifecycle["snapshot"]>>;
@@ -256,18 +229,29 @@ const keyOf = (group: AppGroup) => `${group.walletId}/${group.groupIndex}`;
 export function createPolymarketEnable(
   options: PolymarketEnableOptions,
 ): AppProvider<PolymarketDetail> {
+  const venue = options.venue ?? PRODUCTION_VENUE;
+  const approvalsTable = approvalsFor(venue);
   const http = createPolymarketHttp({
     fetch: options.fetch,
     setTimer: options.setTimer,
     now: options.now,
+    clobHost: venue.hosts.clob,
+    ...(venue.isTest
+      ? {
+          beforeRequest: () => {
+            venueClients(options.networks, venue);
+          },
+        }
+      : {}),
   });
   const relayer: PolymarketRelayer = createPolymarketRelayer({
     http,
     ...(options.builder === undefined ? {} : { builder: options.builder }),
     now: options.now,
     setTimer: options.setTimer,
+    venue,
   });
-  const chain = createPolymarketChain(options.networks);
+  const chain = createPolymarketChain(options.networks, venue);
 
   /**
    * Open an `evm-sign` request for `typedData` and await the 65-byte owner signature —
@@ -280,12 +264,17 @@ export function createPolymarketEnable(
     account: Pick<PolymarketAccount, "signer" | "wallet">,
     action: OwnerAction,
   ): Promise<`0x${string}`> => {
+    if (venue.isTest) {
+      await corroboratedRpc(options.networks, "eth_chainId", [], "unavailable", venue);
+      flow.assertActive();
+    }
     const pending = await prepareOwner(
       options.requests,
       group,
       { ...account, kind: "deposit-wallet", deployed: true },
       action,
       flow.assertActive,
+      venue,
     );
     flow.assertActive();
     flow.write({ requestId: pending.id });
@@ -316,7 +305,7 @@ export function createPolymarketEnable(
     let credentials;
     try {
       credentials = await http.request(
-        { host: CLOB_HOST, method: "POST", path: "/auth/api-key", headers },
+        { host: venue.hosts.clob, method: "POST", path: "/auth/api-key", headers },
         clobApiKeyResponse,
       );
     } catch {
@@ -327,7 +316,7 @@ export function createPolymarketEnable(
     }
     assertActive();
     return http.request(
-      { host: CLOB_HOST, method: "GET", path: "/auth/derive-api-key", headers },
+      { host: venue.hosts.clob, method: "GET", path: "/auth/derive-api-key", headers },
       clobApiKeyResponse,
     );
   };
@@ -392,7 +381,7 @@ export function createPolymarketEnable(
       flow.write({ step: "deploy-wallet" });
       flow.assertActive();
       const { signer } = account;
-      const { beacon } = derivePolymarketWallets(signer);
+      const { beacon } = derivePolymarketWallets(signer, venue.contracts);
       await relayer.deploy(signer, beacon);
       account = await locateForSigning(options.account, group);
       if (
@@ -417,7 +406,7 @@ export function createPolymarketEnable(
       const signature = await signTypedData(group, flow, account, {
         kind: "auth",
         timestamp,
-        typedData: clobAuthTypedData(account.signer, timestamp),
+        typedData: clobAuthTypedData(account.signer, timestamp, venue.chainId),
       });
       flow.assertActive();
       // A lost create reply or failed save must not leave a previous key's deletion proof valid.
@@ -464,11 +453,13 @@ export function createPolymarketEnable(
     }
 
     const approvals = await options.account.approvals(account.wallet);
-    const calls: RelayerCall[] = missingApprovals(approvals.contracts).map((row) => ({
-      target: row.token,
-      value: "0",
-      data: row.data,
-    }));
+    const calls: RelayerCall[] = missingApprovals(approvals.contracts, approvalsTable).map(
+      (row) => ({
+        target: row.token,
+        value: "0",
+        data: row.data,
+      }),
+    );
     if (calls.length > 0) {
       flow.write({ step: "approvals" });
       /* The batch submits through the builder-signed relayer — refuse before any request (the
@@ -536,7 +527,7 @@ export function createPolymarketEnable(
           if (pendingApprove) {
             keepRevoke = true;
           } else {
-            const { remaining } = await checkApprovals(chain, account.wallet);
+            const { remaining } = await checkApprovals(chain, account.wallet, approvalsTable);
             keepRevoke = remaining.length > 0;
           }
         }
@@ -558,7 +549,7 @@ export function createPolymarketEnable(
       return;
     }
     const approvals = await options.account.approvals(account.wallet);
-    const missing = missingApprovals(approvals.contracts);
+    const missing = missingApprovals(approvals.contracts, approvalsTable);
     if (missing.length > 0) {
       flow.write({
         status: "enabling",
@@ -632,7 +623,7 @@ export function createPolymarketEnable(
             let creds = current.credentials;
             if (!creds) {
               const timestamp = String(Math.floor(options.now() / 1000));
-              const { beacon } = derivePolymarketWallets(signer);
+              const { beacon } = derivePolymarketWallets(signer, venue.contracts);
               const signature = await signTypedData(
                 group,
                 flow,
@@ -640,13 +631,13 @@ export function createPolymarketEnable(
                 {
                   kind: "auth",
                   timestamp,
-                  typedData: clobAuthTypedData(signer, timestamp),
+                  typedData: clobAuthTypedData(signer, timestamp, venue.chainId),
                 },
               );
               flow.assertActive();
               const derived = await http.request(
                 {
-                  host: CLOB_HOST,
+                  host: venue.hosts.clob,
                   method: "GET",
                   path: "/auth/derive-api-key",
                   headers: {
@@ -674,6 +665,8 @@ export function createPolymarketEnable(
               { method: "DELETE", path: "/auth/api-key" },
               clobApiKeyDelete,
               options.now,
+              undefined,
+              venue.hosts.clob,
             );
             apiKeyRemaining = false;
           } catch (error) {
@@ -695,9 +688,13 @@ export function createPolymarketEnable(
           if (account.kind === "deposit-wallet" && account.deployed) {
             const relayStatus = await options.relay.reconcile(group, "approve");
             if (relayStatus.kind === "pending") {
-              remainingApprovals = toRemaining(APPROVALS);
+              remainingApprovals = toRemaining(approvalsTable);
             } else {
-              const { active, remaining } = await checkApprovals(chain, account.wallet);
+              const { active, remaining } = await checkApprovals(
+                chain,
+                account.wallet,
+                approvalsTable,
+              );
               if (active.length > 0 && options.builder !== undefined) {
                 try {
                   const calls = active.map((row) => ({
@@ -726,7 +723,7 @@ export function createPolymarketEnable(
                   }
                   options.logger.warn("polymarket approval revoke failed", error);
                 }
-                const verified = await checkApprovals(chain, account.wallet);
+                const verified = await checkApprovals(chain, account.wallet, approvalsTable);
                 remainingApprovals = verified.remaining;
               } else {
                 remainingApprovals = remaining;
@@ -740,7 +737,7 @@ export function createPolymarketEnable(
           ) {
             throw error;
           }
-          remainingApprovals = toRemaining(APPROVALS);
+          remainingApprovals = toRemaining(approvalsTable);
         }
         flow.assertActive();
         if (apiKeyRemaining || remainingApprovals.length > 0) {
@@ -787,13 +784,13 @@ export function createPolymarketEnable(
       /* Rows come only from the table — an answer naming anything else adds nothing. `disable`
          keeps the on-chain approvals (enabling again reuses them), so nothing here is revocable
          from this wallet. */
-      return APPROVALS.flatMap((row): ReadonlyArray<AppAuthority> => {
+      return approvalsTable.flatMap((row): ReadonlyArray<AppAuthority> => {
         const hit = approved.get(`${row.token}/${row.spender}`.toLowerCase());
         if (hit === undefined) {
           return [];
         }
         const base = {
-          network: "eip155:137",
+          network: venue.network,
           account: account.wallet,
           holder: row.spender,
           asset: row.token,

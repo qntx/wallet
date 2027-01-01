@@ -1056,9 +1056,19 @@ and the user approves — and cannot move funds (no CLOB path withdraws or trans
 `trade.place` covers limit `GTC`/`GTD` (with `postOnly`) and market `FOK`/`FAK` orders. Rounding is
 directional — price to the tick in the user's favour, size down to the 2-decimal grid — so the
 signed order is never worse than the requested limit, and a market quote's shown worst-price bound
-is the signed bound. GTD `expiration` and the displayed fee fields are **unsigned** (the V2 struct
-has no such fields) and shown as such. `orderId` is the order's EIP-712 hash, known before
-approval.
+is the signed bound. `PolymarketQuote.fees` reports exact integer/decimal `platform` and `builder`
+fee estimates separately by execution `role` (`"maker"` / `"taker"`), always marked `unsigned: true`
+and `signed: false` because the V2 order struct carries no fee field. Host-configured
+`builder.fees` (`{ makerBps, takerBps }`, integers `0..1000`) require a non-zero `builder.code`.
+The platform estimate uses the token's CLOB market curve. A crossing limit prices taker fills
+at each executable book price and any resting shares at the limit with maker rates. `role` and
+`bps` describe the initial execution; fee amounts include both parts. Price improvement does not
+change the signed limit amounts.
+`GET /fee-rate` is an unsigned hint; values outside `0..1000` bps reject with `malformed`.
+`trade.place` refuses applicable nonzero unsigned platform rates before building an order, even
+within `maxPlatformFeeBps` (default `0`). Only `postOnly` orders exclude taker exposure. GTD `expiration` and
+the displayed fee fields are **unsigned** and shown as such. `orderId` is the order's EIP-712 hash,
+known before approval.
 
 Outcomes: `resting`, `matched`, `delayed`, `unmatched`, `rejected` (classified reason), `canceled`,
 and `unknown`. An `unknown` — timeout, network error, 5xx, or an answer that cannot be tied to the
@@ -1155,6 +1165,19 @@ during revocation leaves unrelated results for the caller:
 A lost submit is never auto-resubmitted: the outcome resolves `unknown` and the record stays for
 the next reconcile. A relayer `rejected` answer is definitive — the record is dropped and the
 error rethrown.
+
+### Isolated test routes
+
+Pass `testRoute` (`PolymarketTestRouteConfig`) to run Polymarket end-to-end against an isolated
+non-production `eip155:80002` venue without contacting production hosts or sharing credentials.
+Supply all six host URLs (`gamma`, `clob`, `data`, `relayer`, `marketWs`, `userWs`) and the test
+`depositWalletFactory`, `depositWalletBeacon`, `depositWalletImplementation` and `safeFactory`.
+`conditionalTokens` defaults to the SDK's Amoy contract. Venue HTTP requests reject redirects.
+The engine checks the configuration and RPCs before dispatch: mixing any `*.polymarket.com` host, production
+factory/contract address, production Polygon RPC URL, or `eip155:137` network aborts with
+`PolymarketError("invalid-input")`. Test routes namespace credentials, relay records, and order
+recovery hashes under `test:<scope>:*`, omit ExchangeV3 approval rows when V3 is absent, and verify
+the test RPC reports `eth_chainId` `0x13882`.
 
 ### What the live checklist still owes
 

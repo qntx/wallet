@@ -25,6 +25,8 @@ import { PolymarketError } from "./errors.ts";
 import type { PolymarketRelay } from "./relay.ts";
 import { accountRef } from "./relayer.ts";
 import type { RelayerCall } from "./relayer.ts";
+import { PRODUCTION_VENUE } from "./venue.ts";
+import type { PolymarketVenue } from "./venue.ts";
 import { requireDepositWallet } from "./wallets.ts";
 
 export type PolymarketActionOutcome = { readonly kind: "ok" } | { readonly kind: "unknown" };
@@ -71,12 +73,14 @@ export type PolymarketFundingOptions = {
   /** Whether the host configured a builder — presence gates `withdraw` before any request. */
   readonly hasBuilder: boolean;
   readonly requests?: Pick<AppRequests, "prepare" | "outcome">;
+  readonly venue?: PolymarketVenue;
 };
 
 const stablecoinAddress = (asset: PolymarketStablecoin): `0x${string}` =>
   asset === "USDC" ? USDC : USDC_E;
 
 export function createPolymarketFunding(options: PolymarketFundingOptions): PolymarketFunding {
+  const venue = options.venue ?? PRODUCTION_VENUE;
   const requirePipeline = (): Pick<AppRequests, "prepare" | "outcome"> => {
     if (options.requests === undefined) {
       throw new PolymarketError("not-enabled", "missing request pipeline");
@@ -113,7 +117,7 @@ export function createPolymarketFunding(options: PolymarketFundingOptions): Poly
         const pending = await requests.prepare({
           method: "send",
           account: accountRef(group),
-          network: "eip155:137",
+          network: venue.network,
           to: located.wallet,
           amount,
           token: PUSD,
@@ -137,7 +141,7 @@ export function createPolymarketFunding(options: PolymarketFundingOptions): Poly
         const pending = await requests.prepare({
           method: "evm-approve",
           account: accountRef(group),
-          network: "eip155:137",
+          network: venue.network,
           token,
           spender: COLLATERAL_ONRAMP,
           amount: allowance === 0n ? amount : 0n,
@@ -152,15 +156,15 @@ export function createPolymarketFunding(options: PolymarketFundingOptions): Poly
       const pending = await requests.prepare({
         method: "evm-sign",
         account: accountRef(group),
-        network: "eip155:137",
+        network: venue.network,
         request: {
           kind: "evm.transaction",
-          network: "eip155:137",
+          network: venue.network,
           account: accountRef(group),
           /* The pipeline rebuilds nonce and fees; the skeleton only carries `to`/`data`/`value`. */
           tx: {
             type: "eip1559",
-            chainId: 137,
+            chainId: venue.chainId,
             nonce: 0,
             gas: "0x0",
             to: COLLATERAL_ONRAMP,

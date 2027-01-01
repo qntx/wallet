@@ -17,41 +17,37 @@ import { formatDecimal, parseDecimal } from "../spi.ts";
 import {
   CTF_EXCHANGE_NAME,
   CTF_EXCHANGE_V2,
-  CTF_EXCHANGE_V3,
   EXCHANGE_CHAIN_ID,
   NEG_RISK_EXCHANGE_V2,
 } from "./constants.ts";
 import { PolymarketError } from "./errors.ts";
 import type { PolymarketBook, PolymarketMarket } from "./markets.ts";
-import { conditionId } from "./schemas.ts";
+import type { PolymarketBuilderFeeRates } from "./relayer.ts";
+import { conditionId, feeBps } from "./schemas.ts";
+import { PRODUCTION_VENUE } from "./venue.ts";
+import type { PolymarketVenue } from "./venue.ts";
 
 const SCALE = 1_000_000n;
 const ONE = SCALE;
 const SIZE_GRID = 10_000n; // two decimals of a 6-decimal unit
 const MAX_SLIPPAGE_BPS = 5000;
 
-/**
- * Tick → {price, size, amount} decimals + the tick in 6-decimal units (docs trading/place-orders.md
- * §Calculate the Order Amounts; clob-client-v2 `roundingConfig.ts`).
- */
-const TICKS: Readonly<
-  Record<string, { readonly price: number; readonly size: number; readonly amount: number }>
-> = {
-  "0.1": { price: 1, size: 2, amount: 3 },
-  "0.01": { price: 2, size: 2, amount: 4 },
-  "0.005": { price: 3, size: 2, amount: 5 },
-  "0.0025": { price: 4, size: 2, amount: 6 },
-  "0.001": { price: 3, size: 2, amount: 5 },
-  "0.0001": { price: 4, size: 2, amount: 6 },
+/** Supported tick → amount decimals (clob-client-v2 `roundingConfig.ts`). */
+const AMOUNT_DECIMALS: Readonly<Record<string, number>> = {
+  "0.1": 3,
+  "0.01": 4,
+  "0.005": 5,
+  "0.0025": 6,
+  "0.001": 5,
+  "0.0001": 6,
 };
 
 const tickOf = (tickSize: string): { readonly grid: bigint; readonly amount: number } => {
-  const config = TICKS[tickSize];
-  if (config === undefined) {
+  const amount = AMOUNT_DECIMALS[tickSize];
+  if (amount === undefined) {
     throw new PolymarketError("invalid-input", `unsupported tick size ${tickSize}`);
   }
-  const grid = toUnits(tickSize, "tick size");
-  return { grid, amount: config.amount };
+  return { grid: toUnits(tickSize, "tick size"), amount };
 };
 
 /** A decimal string in 6-decimal units — anything else or > 6 decimals is `invalid-input`. */
@@ -96,6 +92,8 @@ export type PolymarketLimitParams = {
   readonly side: PolymarketSide;
   readonly price: string;
   readonly size: string;
+  /** When true, the order rests as a maker and never takes opposing liquidity. */
+  readonly postOnly?: boolean;
 };
 
 export type PolymarketMarketParams = {
@@ -109,8 +107,35 @@ export type PolymarketMarketParams = {
   readonly orderType: "FOK" | "FAK";
 };
 
-/** Display-only market metadata — never signed (invariant 6: the V2 struct has no fee field). */
+export type PolymarketOrderRole = "maker" | "taker";
+
+/** Exact integer/decimal fee estimate — always unsigned (the V2 struct has no fee field). */
+export type PolymarketFeeEstimate = {
+  readonly bps: number;
+  readonly amount: string;
+  readonly amountUnits: string;
+  readonly signed: false;
+};
+
+/** Validated fee inputs for role-based quote estimation. Unverified market hints are never trusted. */
+export type PolymarketFeeSchedule = {
+  /** Exponent of price × (1 − price) in the platform's per-share fee. */
+  readonly platformExponent?: 1 | 2;
+  readonly platformTakerBps?: number;
+  readonly platformMakerBps?: number;
+  readonly builder?: PolymarketBuilderFeeRates;
+  /** Display-only Gamma metadata — never used to compute trusted platform or builder fees. */
+  readonly market?: Pick<PolymarketMarket, "fees">;
+};
+
+/** Role-based platform and builder fee estimates — never signed (invariant 6). */
 export type PolymarketQuoteFees = {
+  readonly role: PolymarketOrderRole;
+  readonly unsigned: true;
+  readonly platform: PolymarketFeeEstimate;
+  readonly builder?: PolymarketFeeEstimate;
+  readonly total: string;
+  readonly totalUnits: string;
   readonly makerBaseFee?: number;
   readonly takerBaseFee?: number;
 };
@@ -137,12 +162,108 @@ export type PolymarketQuote = {
   readonly minOrderSize: string;
   /** Market FAK that cannot fill in full — the order carries the depth that exists. */
   readonly partial?: boolean;
-  /** From the market object, unsigned. */
-  readonly fees?: PolymarketQuoteFees;
+  /** Separate unsigned platform and builder fee estimates for the quoted execution role. */
+  readonly fees: PolymarketQuoteFees;
 };
 
-const quoteFees = (market?: PolymarketMarket): { readonly fees?: PolymarketQuoteFees } =>
-  market?.fees === undefined ? {} : { fees: market.fees };
+// Keep shares × price in 12-decimal units until the entire fill has been priced.
+// Cancel one price factor against the notional so partial BUY shares need no division.
+const curveBase = (value: bigint, price: bigint, exponent: 1 | 2 = 1): bigint => {
+  const complement = SCALE - price;
+  return value * complement * (exponent === 1 ? SCALE ** 2n : price * complement);
+};
+
+// Report the initial role's rate, but round once per fee across both parts of the order.
+const feeEstimate = (
+  taken: bigint,
+  rested: bigint,
+  scale: bigint,
+  taker = 0,
+  maker = 0,
+): PolymarketFeeEstimate => {
+  if (!feeBps.safeParse(taker).success || !feeBps.safeParse(maker).success) {
+    throw new PolymarketError("invalid-input", "invalid fee rate");
+  }
+  const units = ceilDiv(taken * BigInt(taker) + rested * BigInt(maker), 10_000n * scale);
+  return {
+    bps: taken > 0n ? taker : maker,
+    amount: fromUnits(units),
+    amountUnits: units.toString(10),
+    signed: false,
+  };
+};
+
+const minBig = (a: bigint, b: bigint): bigint => (a < b ? a : b);
+const maxBig = (a: bigint, b: bigint): bigint => (a > b ? a : b);
+
+/** Only market buys walk depth in pUSD. Both limit sides consume shares up to the aligned price. */
+const walkBook = (
+  levels: PolymarketBook["asks"],
+  buy: boolean,
+  amount: bigint,
+  schedule?: PolymarketFeeSchedule,
+  limit?: bigint,
+) => {
+  const spend = buy && limit === undefined;
+  const fills: Array<{ price: bigint; capacity: bigint }> = [];
+  let worst = 0n;
+  let fillable = 0n;
+  for (const level of levels) {
+    const price = toUnits(level.price, "book price");
+    const size = toUnits(level.size, "book size");
+    if (price <= 0n || price >= ONE || size === 0n) {
+      throw new PolymarketError("malformed", "invalid book level");
+    }
+    if (limit !== undefined && (buy ? price > limit : price < limit)) {
+      continue;
+    }
+    worst = price;
+    const capacity = size * (spend ? price : SCALE);
+    fills.push({ price, capacity });
+    fillable += capacity;
+    if (fillable >= amount * SCALE) {
+      break;
+    }
+  }
+  // FAK can carry only grid-aligned liquidity. A limit instead rests the unfilled shares.
+  const carried =
+    limit === undefined ? minBig(amount, floorTo(fillable / SCALE, SIZE_GRID)) : amount;
+  let remaining = carried * SCALE;
+  let value = 0n;
+  let curve = 0n;
+  for (const { price, capacity } of fills) {
+    const filled = minBig(remaining, capacity);
+    const cost = spend ? filled : (filled / SCALE) * price;
+    value += cost;
+    curve += curveBase(cost, price, schedule?.platformExponent);
+    remaining -= filled;
+  }
+  const resting = (remaining / SCALE) * (limit ?? 0n);
+  const platform = feeEstimate(
+    curve,
+    curveBase(resting, limit ?? 0n, schedule?.platformExponent),
+    SCALE ** 4n,
+    schedule?.platformTakerBps,
+    schedule?.platformMakerBps,
+  );
+  const builder =
+    schedule?.builder === undefined
+      ? undefined
+      : feeEstimate(value, resting, SCALE, schedule.builder.takerBps, schedule.builder.makerBps);
+  const totalUnits = BigInt(platform.amountUnits) + BigInt(builder?.amountUnits ?? "0");
+  const hint = schedule?.market?.fees;
+  const fees: PolymarketQuoteFees = {
+    role: value > 0n ? "taker" : "maker",
+    unsigned: true,
+    platform,
+    ...(builder === undefined ? {} : { builder }),
+    total: fromUnits(totalUnits),
+    totalUnits: totalUnits.toString(10),
+    ...(hint?.makerBaseFee === undefined ? {} : { makerBaseFee: hint.makerBaseFee }),
+    ...(hint?.takerBaseFee === undefined ? {} : { takerBaseFee: hint.takerBaseFee }),
+  };
+  return { carried, worst, fees };
+};
 
 /**
  * The signed `[maker, taker]` amounts for a limit order — `size·price` exactly in 6-decimal units
@@ -158,23 +279,17 @@ export const limitAmounts = (
   return side === "BUY" ? [notional, size] : [size, notional];
 };
 
-const minBig = (a: bigint, b: bigint): bigint => (a < b ? a : b);
-const maxBig = (a: bigint, b: bigint): bigint => (a > b ? a : b);
-
-/** `floor((a·b)/1e6)` for book-depth sums — an approximation is fine for coverage, never signed. */
-const mulFloor = (a: bigint, b: bigint): bigint => (a * b) / SCALE;
-
 /** A limit quote — the book supplies tick and minimum; the price rounds in the user's favour. */
 export const quoteLimit = (
   params: PolymarketLimitParams,
-  book: Pick<PolymarketBook, "tickSize" | "minOrderSize">,
-  market?: PolymarketMarket,
+  book: PolymarketBook,
+  feeSchedule?: PolymarketFeeSchedule,
 ): PolymarketQuote => {
   const tick = tickOf(book.tickSize);
-  const aligned =
-    params.side === "BUY"
-      ? floorTo(toUnits(params.price, "price"), tick.grid)
-      : ceilTo(toUnits(params.price, "price"), tick.grid);
+  const buy = params.side === "BUY";
+  const aligned = buy
+    ? floorTo(toUnits(params.price, "price"), tick.grid)
+    : ceilTo(toUnits(params.price, "price"), tick.grid);
   if (aligned < tick.grid || aligned > ONE - tick.grid) {
     throw new PolymarketError(
       "invalid-input",
@@ -193,7 +308,8 @@ export const quoteLimit = (
     );
   }
   const [maker, taker] = limitAmounts(params.side, size, aligned);
-  const notional = params.side === "BUY" ? maker : taker;
+  const notional = buy ? maker : taker;
+  const levels = params.postOnly === true ? [] : buy ? book.asks : book.bids;
   return {
     kind: "limit",
     assetId: params.assetId,
@@ -206,7 +322,7 @@ export const quoteLimit = (
     impliedPrice: fromUnits(aligned),
     notional: fromUnits(notional),
     minOrderSize: book.minOrderSize,
-    ...quoteFees(market),
+    fees: walkBook(levels, buy, size, feeSchedule, aligned).fees,
   };
 };
 
@@ -221,7 +337,7 @@ export const quoteLimit = (
 export const quoteMarket = (
   params: PolymarketMarketParams,
   book: PolymarketBook,
-  market?: PolymarketMarket,
+  feeSchedule?: PolymarketFeeSchedule,
 ): PolymarketQuote => {
   if (
     !Number.isInteger(params.slippageBps) ||
@@ -238,30 +354,14 @@ export const quoteMarket = (
   const minSize = toUnits(book.minOrderSize, "minimum order size");
   const buy = params.side === "BUY";
 
-  /* Walk the book to the last level touched — BUY accumulates pUSD notional over asks, SELL
-     share quantity over bids. */
-  const levels = buy ? book.asks : book.bids;
-  let worst = 0n;
-  let fillable = 0n;
-  let covered = false;
-  for (const level of levels) {
-    const price = toUnits(level.price, "book price");
-    const size = toUnits(level.size, "book size");
-    worst = price;
-    fillable += buy ? mulFloor(size, price) : size;
-    if (fillable >= amount) {
-      covered = true;
-      break;
-    }
-  }
+  const { carried, worst, fees } = walkBook(buy ? book.asks : book.bids, buy, amount, feeSchedule);
+  const covered = carried === amount;
   if (!covered && params.orderType === "FOK") {
     throw new PolymarketError("invalid-input", "insufficient liquidity for a fill-or-kill order");
   }
   if (worst === 0n) {
     throw new PolymarketError("invalid-input", "the book has no liquidity on this side");
   }
-  /* FAK partial: the order carries the fillable amount, floored back to the size grid. */
-  const carried = covered ? amount : floorTo(fillable, SIZE_GRID);
   if (carried <= 0n) {
     throw new PolymarketError("invalid-input", "insufficient liquidity");
   }
@@ -306,7 +406,7 @@ export const quoteMarket = (
     notional: fromUnits(notional),
     minOrderSize: book.minOrderSize,
     ...(covered ? {} : { partial: true }),
-    ...quoteFees(market),
+    fees,
   };
 };
 
@@ -319,16 +419,29 @@ export const quoteMarket = (
 export type PolymarketExchangeDomain = {
   readonly verifyingContract: `0x${string}`;
   readonly version: "2" | "3";
+  readonly chainId?: number;
 };
 
 export const exchangeDomain = (
   book: Pick<PolymarketBook, "version" | "negRisk">,
-): PolymarketExchangeDomain =>
-  book.version === "v2"
-    ? { verifyingContract: CTF_EXCHANGE_V3, version: "3" }
-    : book.negRisk
-      ? { verifyingContract: NEG_RISK_EXCHANGE_V2, version: "2" }
-      : { verifyingContract: CTF_EXCHANGE_V2, version: "2" };
+  venue: PolymarketVenue = PRODUCTION_VENUE,
+): PolymarketExchangeDomain => {
+  if (book.version === "v2") {
+    if (venue.contracts.ctfExchangeV3 === undefined) {
+      throw new PolymarketError("invalid-input", "v2 markets are unsupported on this venue");
+    }
+    return {
+      verifyingContract: venue.contracts.ctfExchangeV3,
+      version: "3",
+      chainId: venue.chainId,
+    };
+  }
+  return {
+    verifyingContract: book.negRisk ? NEG_RISK_EXCHANGE_V2 : CTF_EXCHANGE_V2,
+    version: "2",
+    chainId: venue.chainId,
+  };
+};
 
 /**
  * The unsigned order — the V2 `Order` struct's fields as wire strings (ctf-exchange-v2
@@ -367,8 +480,11 @@ export const buildPolymarketOrder = (input: {
   readonly timestampMs: number;
   readonly builderCode?: `0x${string}`;
   readonly expiration?: string;
-}): PolymarketOrderDraft =>
-  Object.freeze({
+}): PolymarketOrderDraft => {
+  if ("feeRateBps" in input || "fees" in input || "fee" in input) {
+    throw new PolymarketError("invalid-input", "unsigned fee fields cannot enter the signed order");
+  }
+  return Object.freeze({
     salt: input.salt,
     maker: input.wallet,
     signer: input.wallet,
@@ -382,6 +498,7 @@ export const buildPolymarketOrder = (input: {
     builder: input.builderCode ?? ZERO_BYTES32,
     expiration: input.expiration ?? "0",
   });
+};
 
 /** `Order`'s EIP-712 field list — ctf-exchange-v2 `Structs.sol` ORDER_TYPEHASH, verbatim order. */
 const ORDER_FIELDS = [
@@ -432,7 +549,7 @@ const orderMessage = (draft: PolymarketOrderDraft) => ({
 const domainOf = (domain: PolymarketExchangeDomain) => ({
   name: CTF_EXCHANGE_NAME,
   version: domain.version,
-  chainId: EXCHANGE_CHAIN_ID,
+  chainId: domain.chainId ?? EXCHANGE_CHAIN_ID,
   verifyingContract: domain.verifyingContract,
 });
 
@@ -440,8 +557,9 @@ const domainOf = (domain: PolymarketExchangeDomain) => ({
 export const typedDataSignDocument = (
   draft: PolymarketOrderDraft,
   domain: PolymarketExchangeDomain,
-): string =>
-  JSON.stringify({
+): string => {
+  const chainId = domain.chainId ?? EXCHANGE_CHAIN_ID;
+  return JSON.stringify({
     types: {
       EIP712Domain: EIP712_DOMAIN_FIELDS,
       TypedDataSign: TYPED_DATA_SIGN_FIELDS,
@@ -453,11 +571,12 @@ export const typedDataSignDocument = (
       contents: orderMessage(draft),
       name: "DepositWallet",
       version: "1",
-      chainId: EXCHANGE_CHAIN_ID,
+      chainId,
       verifyingContract: draft.signer,
       salt: ZERO_BYTES32,
     },
   });
+};
 
 /**
  * The order id — the EIP-712 hash of `Order` under the exchange domain (clob-client-v2
@@ -491,7 +610,7 @@ const appDomainSeparator = (domain: PolymarketExchangeDomain): `0x${string}` =>
       DOMAIN_TYPE_HASH,
       keccak256(toHex(CTF_EXCHANGE_NAME)),
       keccak256(toHex(domain.version)),
-      uintWord(EXCHANGE_CHAIN_ID),
+      uintWord(domain.chainId ?? EXCHANGE_CHAIN_ID),
       padHex(domain.verifyingContract),
     ]),
   );

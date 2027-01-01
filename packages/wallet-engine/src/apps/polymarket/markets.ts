@@ -23,6 +23,7 @@ import {
   gammaSearch,
 } from "./schemas.ts";
 import type { SchemaOutput } from "./schemas.ts";
+import type { PolymarketTestRouteHosts } from "./venue.ts";
 
 export type PolymarketMarket = {
   readonly id: string;
@@ -88,7 +89,13 @@ export type PolymarketBook = {
 };
 
 export type PolymarketClobMarket = {
-  readonly conditionId?: string;
+  readonly conditionId: string;
+  /** Unsigned CLOB fee curve, for display only. */
+  readonly feeSchedule?: {
+    readonly rateBps: number;
+    readonly exponent: 1 | 2;
+    readonly takerOnly: boolean;
+  };
   readonly tokens: ReadonlyArray<{ readonly assetId: string; readonly outcome?: string }>;
   readonly minOrderSize?: string;
   readonly tickSize?: string;
@@ -168,6 +175,14 @@ type Parent = NonNullable<GammaMarket["events"]>[number];
 type Member = NonNullable<Parent["markets"]>[number];
 type Fact = Member["category"];
 
+const field = <K extends string, T>(key: K, value: T) => {
+  const out: Partial<Record<K, NonNullable<T>>> = {};
+  if (value !== undefined && value !== null) {
+    out[key] = value;
+  }
+  return out;
+};
+
 const isDisputed = (raw: Member): boolean =>
   raw.umaResolutionStatus?.toLowerCase() === "disputed" ||
   (raw.umaResolutionStatuses ?? []).some((s) => s.toLowerCase() === "disputed");
@@ -178,7 +193,7 @@ const normalizeMarket = (raw: GammaMarket, terms?: PolymarketMarket["terms"]): P
   return {
     id: raw.id,
     conditionId: raw.conditionId,
-    ...(questionId === undefined || questionId === null ? {} : { questionId }),
+    ...field("questionId", questionId),
     question: raw.question ?? "",
     slug: raw.slug,
     ...(terms ? { terms } : {}),
@@ -192,20 +207,16 @@ const normalizeMarket = (raw: GammaMarket, terms?: PolymarketMarket["terms"]): P
     acceptingOrders: raw.acceptingOrders ?? false,
     active: raw.active ?? false,
     closed: raw.closed ?? false,
-    ...(raw.endDate === undefined || raw.endDate === null ? {} : { endDate: raw.endDate }),
-    ...(outcomePrices ? { outcomePrices } : {}),
-    ...(raw.volume === undefined || raw.volume === null ? {} : { volume: raw.volume }),
-    ...(raw.liquidity === undefined || raw.liquidity === null ? {} : { liquidity: raw.liquidity }),
+    ...field("endDate", raw.endDate),
+    ...field("outcomePrices", outcomePrices),
+    ...field("volume", raw.volume),
+    ...field("liquidity", raw.liquidity),
     ...(raw.makerBaseFee === undefined && raw.takerBaseFee === undefined
       ? {}
       : {
           fees: {
-            ...(raw.makerBaseFee === undefined || raw.makerBaseFee === null
-              ? {}
-              : { makerBaseFee: raw.makerBaseFee }),
-            ...(raw.takerBaseFee === undefined || raw.takerBaseFee === null
-              ? {}
-              : { takerBaseFee: raw.takerBaseFee }),
+            ...field("makerBaseFee", raw.makerBaseFee),
+            ...field("takerBaseFee", raw.takerBaseFee),
           },
         }),
   };
@@ -333,8 +344,8 @@ const normalizeEvent = (raw: GammaEvent): PolymarketEvent => ({
   title: raw.title ?? "",
   active: raw.active ?? false,
   closed: raw.closed ?? false,
-  ...(raw.negRisk === undefined || raw.negRisk === null ? {} : { negRisk: raw.negRisk }),
-  ...(raw.endDate === undefined || raw.endDate === null ? {} : { endDate: raw.endDate }),
+  ...field("negRisk", raw.negRisk),
+  ...field("endDate", raw.endDate),
   markets: (raw.markets ?? []).map((child) => normalizeMarket(child, marketTerms(child, raw))),
 });
 
@@ -347,25 +358,17 @@ const normalizeEvents = (rows: GammaEvent[]): PolymarketEvent[] => {
 type ResolutionRow = SchemaOutput<typeof dataResolutions>["data"][number];
 
 const normalizeResolution = (row: ResolutionRow): PolymarketResolution => ({
-  ...(row.condition_id === undefined || row.condition_id === null
-    ? {}
-    : { conditionId: row.condition_id }),
-  ...(row.question_id === undefined || row.question_id === null
-    ? {}
-    : { questionId: row.question_id }),
+  ...field("conditionId", row.condition_id),
+  ...field("questionId", row.question_id),
   status: row.status,
   resolved: row.status === "resolved",
-  ...(row.market_type === undefined || row.market_type === null
-    ? {}
-    : { marketType: row.market_type }),
-  ...(row.reporter === undefined || row.reporter === null ? {} : { reporter: row.reporter }),
+  ...field("marketType", row.market_type),
+  ...field("reporter", row.reporter),
   wasDisputed: row.was_disputed,
   extendedReview: row.extended_review,
-  ...(row.resolved_at === undefined || row.resolved_at === null
-    ? {}
-    : { resolvedAt: row.resolved_at }),
-  ...(row.payouts === undefined || row.payouts === null ? {} : { payouts: row.payouts }),
-  ...(row.price === undefined || row.price === null ? {} : { price: row.price }),
+  ...field("resolvedAt", row.resolved_at),
+  ...field("payouts", row.payouts),
+  ...field("price", row.price),
 });
 
 const eventsQuery = (
@@ -381,25 +384,34 @@ const eventsQuery = (
     throw new PolymarketError("invalid-input", `limit must be an integer in 1..${EVENTS_LIMIT}`);
   }
   return {
-    ...(params.limit === undefined ? {} : { limit: params.limit }),
-    ...(params.offset === undefined ? {} : { offset: params.offset }),
-    ...(params.closed === undefined ? {} : { closed: params.closed }),
-    ...(params.order === undefined ? {} : { order: params.order }),
-    ...(params.ascending === undefined ? {} : { ascending: params.ascending }),
-    ...(params.tag_id === undefined ? {} : { tag_id: params.tag_id }),
+    ...field("limit", params.limit),
+    ...field("offset", params.offset),
+    ...field("closed", params.closed),
+    ...field("order", params.order),
+    ...field("ascending", params.ascending),
+    ...field("tag_id", params.tag_id),
   };
 };
 
 const byPrice = (a: { price: string }, b: { price: string }): number =>
   Number(a.price) - Number(b.price);
 
-export function createPolymarketMarkets(http: PolymarketHttp): PolymarketMarkets {
+const DEFAULT_MARKET_HOSTS: Pick<PolymarketTestRouteHosts, "gamma" | "clob" | "data"> = {
+  gamma: GAMMA_HOST,
+  clob: CLOB_HOST,
+  data: DATA_HOST,
+};
+
+export function createPolymarketMarkets(
+  http: PolymarketHttp,
+  hosts: Pick<PolymarketTestRouteHosts, "gamma" | "clob" | "data"> = DEFAULT_MARKET_HOSTS,
+): PolymarketMarkets {
   const event = async (slug: string) => {
     if (!safeSlug(slug)) {
       throw malformed("event", "invalid slug");
     }
     const raw = await http.request(
-      { host: GAMMA_HOST, method: "GET", path: `/events/slug/${slug}` },
+      { host: hosts.gamma, method: "GET", path: `/events/slug/${slug}` },
       gammaEvent,
     );
     if (raw.slug !== slug) {
@@ -410,7 +422,7 @@ export function createPolymarketMarkets(http: PolymarketHttp): PolymarketMarkets
   return {
     events: async (params) => {
       const rows = await http.request(
-        { host: GAMMA_HOST, method: "GET", path: "/events", query: eventsQuery(params) },
+        { host: hosts.gamma, method: "GET", path: "/events", query: eventsQuery(params) },
         gammaEventList,
       );
       return normalizeEvents(rows);
@@ -424,7 +436,7 @@ export function createPolymarketMarkets(http: PolymarketHttp): PolymarketMarkets
 
     markets: async (params) => {
       const rows = await http.request(
-        { host: GAMMA_HOST, method: "GET", path: "/markets", query: eventsQuery(params) },
+        { host: hosts.gamma, method: "GET", path: "/markets", query: eventsQuery(params) },
         gammaMarketList,
       );
       requireUnique(rows);
@@ -442,7 +454,7 @@ export function createPolymarketMarkets(http: PolymarketHttp): PolymarketMarkets
         throw malformed("market", "invalid slug");
       }
       const raw = await http.request(
-        { host: GAMMA_HOST, method: "GET", path: `/markets/slug/${slug}` },
+        { host: hosts.gamma, method: "GET", path: `/markets/slug/${slug}` },
         gammaMarket,
       );
       if (raw.slug !== slug) {
@@ -471,7 +483,7 @@ export function createPolymarketMarkets(http: PolymarketHttp): PolymarketMarkets
 
     search: async (query) => {
       const found = await http.request(
-        { host: GAMMA_HOST, method: "GET", path: "/public-search", query: { q: query } },
+        { host: hosts.gamma, method: "GET", path: "/public-search", query: { q: query } },
         gammaSearch,
       );
       return normalizeEvents(found.events ?? []);
@@ -479,9 +491,12 @@ export function createPolymarketMarkets(http: PolymarketHttp): PolymarketMarkets
 
     book: async (assetId) => {
       const raw = await http.request(
-        { host: CLOB_HOST, method: "GET", path: "/book", query: { token_id: assetId } },
+        { host: hosts.clob, method: "GET", path: "/book", query: { token_id: assetId } },
         clobBook,
       );
+      if (raw.asset_id !== assetId) {
+        throw malformed("book", "token mismatch");
+      }
       return {
         assetId: raw.asset_id,
         conditionId: raw.market,
@@ -499,7 +514,7 @@ export function createPolymarketMarkets(http: PolymarketHttp): PolymarketMarkets
     price: async (assetId, side) => {
       const raw = await http.request(
         {
-          host: CLOB_HOST,
+          host: hosts.clob,
           method: "GET",
           path: "/price",
           query: { token_id: assetId, side },
@@ -511,7 +526,7 @@ export function createPolymarketMarkets(http: PolymarketHttp): PolymarketMarkets
 
     midpoint: async (assetId) => {
       const raw = await http.request(
-        { host: CLOB_HOST, method: "GET", path: "/midpoint", query: { token_id: assetId } },
+        { host: hosts.clob, method: "GET", path: "/midpoint", query: { token_id: assetId } },
         clobMidpoint,
       );
       return raw.mid;
@@ -520,15 +535,15 @@ export function createPolymarketMarkets(http: PolymarketHttp): PolymarketMarkets
     history: async (assetId, params) => {
       const raw = await http.request(
         {
-          host: CLOB_HOST,
+          host: hosts.clob,
           method: "GET",
           path: "/prices-history",
           query: {
             market: assetId,
-            ...(params?.startTs === undefined ? {} : { startTs: params.startTs }),
-            ...(params?.endTs === undefined ? {} : { endTs: params.endTs }),
-            ...(params?.interval === undefined ? {} : { interval: params.interval }),
-            ...(params?.fidelity === undefined ? {} : { fidelity: params.fidelity }),
+            ...field("startTs", params?.startTs),
+            ...field("endTs", params?.endTs),
+            ...field("interval", params?.interval),
+            ...field("fidelity", params?.fidelity),
           },
         },
         clobPricesHistory,
@@ -539,38 +554,38 @@ export function createPolymarketMarkets(http: PolymarketHttp): PolymarketMarkets
     clobMarket: async (condition) => {
       const raw = await http.request(
         {
-          host: CLOB_HOST,
+          host: hosts.clob,
           method: "GET",
           path: `/clob-markets/${condition}`,
         },
         clobMarketDetails,
       );
+      if (raw.c.toLowerCase() !== condition.toLowerCase()) {
+        throw malformed("CLOB market", "condition mismatch");
+      }
       return {
-        ...(raw.c === undefined || raw.c === null ? {} : { conditionId: raw.c }),
+        ...(raw.fd === undefined
+          ? {}
+          : { feeSchedule: { rateBps: raw.fd.r, exponent: raw.fd.e, takerOnly: raw.fd.to } }),
+        conditionId: raw.c,
         tokens: raw.t.map((token) => ({
           assetId: token.t,
-          ...(token.o === undefined || token.o === null ? {} : { outcome: token.o }),
+          ...field("outcome", token.o),
         })),
-        ...(raw.mos === undefined || raw.mos === null ? {} : { minOrderSize: raw.mos }),
-        ...(raw.mts === undefined || raw.mts === null ? {} : { tickSize: raw.mts }),
-        ...(raw.ao === undefined || raw.ao === null ? {} : { acceptingOrders: raw.ao }),
-        ...(raw.cbos === undefined || raw.cbos === null ? {} : { buyOnly: raw.cbos }),
+        ...field("minOrderSize", raw.mos),
+        ...field("tickSize", raw.mts),
+        ...field("acceptingOrders", raw.ao),
+        ...field("buyOnly", raw.cbos),
         version: raw.v === "v2" ? "v2" : "v1",
-        ...(raw.ibce === undefined || raw.ibce === null ? {} : { blockaidEnabled: raw.ibce }),
+        ...field("blockaidEnabled", raw.ibce),
         ...(raw.r === undefined || raw.r === null
           ? {}
           : {
               rewards: {
-                ...(raw.r.e === undefined || raw.r.e === null ? {} : { enabled: raw.r.e }),
-                ...(raw.r.mi === undefined || raw.r.mi === null
-                  ? {}
-                  : { minIncentiveSize: raw.r.mi }),
-                ...(raw.r.ma === undefined || raw.r.ma === null
-                  ? {}
-                  : { maxIncentiveRate: raw.r.ma }),
-                ...(raw.r.moas === undefined || raw.r.moas === null
-                  ? {}
-                  : { minOrderAgeSec: raw.r.moas }),
+                ...field("enabled", raw.r.e),
+                ...field("minIncentiveSize", raw.r.mi),
+                ...field("maxIncentiveRate", raw.r.ma),
+                ...field("minOrderAgeSec", raw.r.moas),
               },
             }),
       };
@@ -578,7 +593,7 @@ export function createPolymarketMarkets(http: PolymarketHttp): PolymarketMarkets
 
     feeRate: async (assetId) => {
       const raw = await http.request(
-        { host: CLOB_HOST, method: "GET", path: "/fee-rate", query: { token_id: assetId } },
+        { host: hosts.clob, method: "GET", path: "/fee-rate", query: { token_id: assetId } },
         clobFeeRate,
       );
       return raw.base_fee;
@@ -586,7 +601,7 @@ export function createPolymarketMarkets(http: PolymarketHttp): PolymarketMarkets
 
     resolution: async (condition) => {
       const raw = await http.request(
-        { host: DATA_HOST, method: "GET", path: "/v2/resolutions", query: { condition } },
+        { host: hosts.data, method: "GET", path: "/v2/resolutions", query: { condition } },
         dataResolutions,
       );
       return raw.data.map(normalizeResolution);

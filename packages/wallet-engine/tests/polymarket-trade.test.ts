@@ -159,6 +159,12 @@ const makeFetch = (
     if (url.pathname === "/book") {
       return Response.json(state.book ?? wireBook());
     }
+    if (url.pathname === `/clob-markets/${CONDITION}`) {
+      return Response.json({ c: CONDITION, t: [{ t: ASSET }] });
+    }
+    if (url.pathname === "/fee-rate") {
+      return Response.json({ base_fee: 0 });
+    }
     if (url.pathname === "/auth/ban-status/closed-only") {
       const answer = state.closedOnly;
       if (answer === "error") {

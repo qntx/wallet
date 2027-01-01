@@ -27,6 +27,14 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   previews with exact account/network commit validation, `wallet_addEthereumChain` enables disabled
   built-in EVM networks only after approval (returning `4902` otherwise), and approved
   `wallet_watchAsset` verifies on-chain ERC-20 metadata and persists `addedBy` website provenance.
+- `@qntx/wallet-engine/apps/polymarket`: `polymarket({ testRoute })` supports isolated
+  non-production `eip155:80002` test venues with namespaced credential/relay/order storage records,
+  `eth_chainId` verification, and synchronous rejection of mixed production hosts, factories,
+  contracts, or RPC endpoints before any network request or signature.
+- `@qntx/wallet-engine/apps/polymarket`: `trade.quote` and `trade.place` now expose exact unsigned
+  role-based `platform` and `builder` fee estimates (`PolymarketQuote.fees`) using integer math,
+  bind the platform curve to the book's condition and token, and reject applicable nonzero
+  unsigned rates before signing even within `maxPlatformFeeBps`.
 - `@qntx/wallet-engine/apps/polymarket`: `trade.place` persists recoverable EIP-712 order hashes in
   encrypted storage before `POST /order` dispatch, and `trade.recover(group)` reconciles lost
   replies across restart without re-signing or re-posting.

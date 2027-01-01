@@ -50,9 +50,13 @@ import type {
   PolymarketQuote,
 } from "./orders.ts";
 import type { PolymarketPositions } from "./positions.ts";
-import { clobCancelResponse, clobPostOrderResponse } from "./schemas.ts";
+import { validateBuilderFees } from "./relayer.ts";
+import type { PolymarketBuilderFeeRates } from "./relayer.ts";
+import { clobCancelResponse, clobPostOrderResponse, feeBps } from "./schemas.ts";
 import type { SchemaOutput } from "./schemas.ts";
 import { ownerSignature, prepareOwner } from "./signing.ts";
+import { PRODUCTION_VENUE } from "./venue.ts";
+import type { PolymarketVenue } from "./venue.ts";
 import { requireDepositWallet } from "./wallets.ts";
 
 const ORDER_ID = /^0x[0-9a-fA-F]{64}$/;
@@ -88,7 +92,7 @@ const reconcileStatus = (
   }
 };
 
-export type PolymarketPlaceParams =
+export type PolymarketPlaceParams = (
   | ({ readonly kind: "limit" } & PolymarketLimitParams & {
         readonly orderType: "GTC" | "GTD";
         /** GTD only — unix seconds ≥ now + 180 (unsigned on the wire; the CLOB enforces it). */
@@ -96,7 +100,11 @@ export type PolymarketPlaceParams =
         /** The order must rest on the book, never match immediately. */
         readonly postOnly?: boolean;
       })
-  | ({ readonly kind: "market" } & PolymarketMarketParams);
+  | ({ readonly kind: "market" } & PolymarketMarketParams)
+) & {
+  /** Additional platform fee ceiling (0..1000 bps). It cannot authorize unsigned rates. */
+  readonly maxPlatformFeeBps?: number;
+};
 
 /** Why the CLOB refused an order — classified from its `errorMsg`/`error` text. */
 export type PolymarketRejectReason =
@@ -250,7 +258,8 @@ export type PolymarketTradeOptions = {
   /** The gateway availability for `polymarket` — `undefined` means unverified (BUY refuses). */
   readonly availability: () => AppAvailability | undefined;
   /** Only the bytes32 `code` reaches the signed order — the host's `submit` is provider config. */
-  readonly builder?: { readonly code?: `0x${string}` };
+  readonly builder?: { readonly code?: `0x${string}`; readonly fees?: PolymarketBuilderFeeRates };
+  readonly venue?: PolymarketVenue;
 };
 
 const pendingKey = (group: AppGroup, orderId: string) =>
@@ -310,7 +319,6 @@ const bodyMessage = (body: Readonly<Record<string, unknown>>): string | undefine
   return typeof error === "string" ? error.slice(0, 500) : undefined;
 };
 
-const ORDERS_NAME = "orders";
 const ORDERS_MAX_BYTES = 64 * 1024;
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 const DECIMAL = /^[0-9]+$/;
@@ -430,6 +438,9 @@ const groupKey = (group: AppGroup): string => `${group.walletId}/${group.groupIn
 export function createPolymarketTrade(
   options: PolymarketTradeOptions,
 ): Omit<PolymarketTrading, "redeem" | "merge"> {
+  validateBuilderFees(options.builder?.fees, options.builder?.code);
+  const venue = options.venue ?? PRODUCTION_VENUE;
+  const ordersName = venue.storage.orders;
   // Known-unsent reservations whose conditional cleanup hit a closed store; drained on reopen.
   const deferredUnsent = new Map<string, StoredOrder[]>();
 
@@ -449,7 +460,7 @@ export function createPolymarketTrade(
   ): Promise<void> => {
     for (let attempt = 0; attempt < 8; attempt += 1) {
       // oxlint-disable-next-line eslint/no-await-in-loop -- CAS retry loop
-      const raw = await unlockedStore(async () => options.storage.get(group, ORDERS_NAME));
+      const raw = await unlockedStore(async () => options.storage.get(group, ordersName));
       const cur = raw === undefined ? [] : decodeOrders(raw, group);
       const next = fn(cur);
       if (next === undefined) {
@@ -460,7 +471,7 @@ export function createPolymarketTrade(
       try {
         // oxlint-disable-next-line eslint/no-await-in-loop -- CAS retry loop
         ok = await unlockedStore(async () =>
-          options.storage.compareExchange(group, ORDERS_NAME, raw, encoded),
+          options.storage.compareExchange(group, ordersName, raw, encoded),
         );
       } catch (error) {
         if (error instanceof PolymarketError && error.category === "unlock-required") {
@@ -539,7 +550,7 @@ export function createPolymarketTrade(
     });
 
   const listOrders = async (group: AppGroup): Promise<ReadonlyArray<StoredOrder>> => {
-    const raw = await unlockedStore(async () => options.storage.get(group, ORDERS_NAME));
+    const raw = await unlockedStore(async () => options.storage.get(group, ordersName));
     return raw === undefined ? [] : decodeOrders(raw, group);
   };
   const wait = async (ms: number): Promise<void> =>
@@ -913,6 +924,12 @@ export function createPolymarketTrade(
   };
 
   const validatePlace = (params: PolymarketPlaceParams): void => {
+    if (
+      params.maxPlatformFeeBps !== undefined &&
+      !feeBps.safeParse(params.maxPlatformFeeBps).success
+    ) {
+      throw new PolymarketError("invalid-input", "invalid maxPlatformFeeBps");
+    }
     if (params.kind === "limit") {
       if (params.orderType !== "GTC" && params.orderType !== "GTD") {
         throw new PolymarketError("invalid-input", "limit orders are GTC or GTD");
@@ -940,14 +957,43 @@ export function createPolymarketTrade(
     }
   };
 
+  const quoteFor = async (params: PolymarketPlaceParams) => {
+    const [book, hint] = await Promise.all([
+      options.markets.book(params.assetId),
+      options.markets.feeRate(params.assetId),
+    ]);
+    const market = await options.markets.clobMarket(book.conditionId);
+    if (market.tokens.filter((token) => token.assetId === book.assetId).length !== 1) {
+      throw new PolymarketError("malformed", "fee token mismatch");
+    }
+    const schedule = market.feeSchedule;
+    if (hint > 0 && schedule === undefined) {
+      throw new PolymarketError("invalid-input", "missing fee schedule");
+    }
+    const fees = {
+      platformTakerBps: schedule?.rateBps ?? 0,
+      platformMakerBps: schedule?.takerOnly === false ? schedule.rateBps : 0,
+      platformExponent: schedule?.exponent ?? (1 as const),
+      ...(options.builder?.fees === undefined ? {} : { builder: options.builder.fees }),
+    };
+    const quote =
+      params.kind === "limit" ? quoteLimit(params, book, fees) : quoteMarket(params, book, fees);
+    const exposure =
+      params.kind === "limit" && params.postOnly === true
+        ? fees.platformMakerBps
+        : Math.max(fees.platformTakerBps, hint);
+    return { book, quote, exposure };
+  };
+
   return {
-    quote: async (group, params) => {
+    quote: async (group, input) => {
+      const params = { ...input };
       validatePlace(params);
       if (params.side === "BUY") {
         await assertOpenable(group);
       }
-      const book = await options.markets.book(params.assetId);
-      return params.kind === "limit" ? quoteLimit(params, book) : quoteMarket(params, book);
+      const { quote } = await quoteFor(params);
+      return quote;
     },
 
     place: async (selected, input) => {
@@ -969,10 +1015,17 @@ export function createPolymarketTrade(
       if (params.side === "BUY") {
         await assertOpenable(group);
       }
-      /* The domain comes from the live book — tick/neg-risk/version can change between reads. */
-      const book = await options.markets.book(params.assetId);
-      const quote = params.kind === "limit" ? quoteLimit(params, book) : quoteMarket(params, book);
-      const domain = exchangeDomain(book);
+      /* The domain and fee rate come from live reads — tick/neg-risk/version/fees can move. */
+      const { book, quote, exposure } = await quoteFor(params);
+      const accepted = params.maxPlatformFeeBps ?? 0;
+      // Neither CLOB endpoint supplies independent fee authority.
+      if (exposure !== 0) {
+        throw new PolymarketError(
+          "invalid-input",
+          exposure > accepted ? "platform fee exceeds cap" : "unsigned platform fee",
+        );
+      }
+      const domain = exchangeDomain(book, venue);
       const draft = buildPolymarketOrder({
         wallet: located.wallet,
         assetId: params.assetId,
@@ -1001,6 +1054,7 @@ export function createPolymarketTrade(
           domain,
         },
         current,
+        venue,
       );
       const outcome = runOutcome(
         group,

@@ -271,6 +271,12 @@ const makeFetch = (feed: PmFeed, calls: Call[], now: () => number): typeof globa
           },
         );
       }
+      if (url.pathname === `/clob-markets/0x${"ab".repeat(32)}`) {
+        return Response.json({ c: `0x${"ab".repeat(32)}`, t: [{ t: "1" }] });
+      }
+      if (url.pathname === "/fee-rate") {
+        return Response.json({ base_fee: 0 });
+      }
       if (url.pathname === "/order" && init?.method === "POST") {
         const answer = feed.postOrder ?? {
           status: 200,

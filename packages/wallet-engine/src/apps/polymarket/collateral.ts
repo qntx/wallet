@@ -18,6 +18,8 @@ import {
   walletOrdersPage,
 } from "./schemas.ts";
 import type { SchemaOutput } from "./schemas.ts";
+import { PRODUCTION_VENUE } from "./venue.ts";
+import type { PolymarketVenue } from "./venue.ts";
 import type { PolymarketWallets } from "./wallets.ts";
 
 const WINDOW_MS = 5000;
@@ -40,7 +42,7 @@ const malformed = () => new PolymarketError("malformed", "invalid collateral uni
  */
 export type PolymarketSettlement = (wallet: `0x${string}`) =>
   | {
-      readonly network: "eip155:137";
+      readonly network: "eip155:137" | "eip155:80002";
       readonly wallet: `0x${string}`;
       readonly signer: `0x${string}`;
       readonly blockHash: string;
@@ -246,8 +248,10 @@ export function createCollateralGuard(
     readonly credentials: PolymarketCredentialStore;
     readonly networks: AppNetworks;
     readonly storage: AppStorage;
+    readonly venue?: PolymarketVenue;
   },
 ): Guard {
+  const venue = options.venue ?? PRODUCTION_VENUE;
   const gaps = new Set<symbol>();
   let generation = 0;
   let writes = 0;
@@ -331,7 +335,7 @@ export function createCollateralGuard(
       await l2.checkClock(WINDOW_MS);
       check();
       // NetworkController replaces its cached client when the configured endpoints change.
-      const client = options.networks.client("eip155:137");
+      const client = options.networks.client(venue.network);
       const { wallet, deployed, kind } = await wallets.locate(auth.owner);
       if (!deployed || kind !== "deposit-wallet") {
         throw unavailable();
@@ -345,6 +349,7 @@ export function createCollateralGuard(
         const mark = parsed.data;
         const age = options.now() - mark.observedAt;
         if (
+          mark.network !== venue.network ||
           mark.wallet.toLowerCase() !== wallet.toLowerCase() ||
           mark.signer.toLowerCase() !== auth.owner.toLowerCase() ||
           mark.observedAt <= changedAt ||
@@ -356,7 +361,7 @@ export function createCollateralGuard(
         }
         return mark;
       };
-      await requireNoRelay(options.storage, group);
+      await requireNoRelay(options.storage, group, venue.storage.relay);
       const before = watermark();
       const get: Sample["get"] = async (path, query) => {
         check();
@@ -368,14 +373,14 @@ export function createCollateralGuard(
         check();
         return answer;
       };
-      const pin = await pinCollateral(options.networks, wallet);
+      const pin = await pinCollateral(options.networks, wallet, venue);
       if (before.blockHash !== pin.hash) {
         throw unavailable();
       }
       const result = await measure({ get, wallet }, pin.total, refresh);
       check();
       await pin.verify();
-      await requireNoRelay(options.storage, group);
+      await requireNoRelay(options.storage, group, venue.storage.relay);
       observe(await l2.authorize(group));
       const after = watermark();
       if (
