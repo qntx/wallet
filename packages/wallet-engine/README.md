@@ -1022,9 +1022,10 @@ finished work. Statuses: `disabled`, `enabling`, `enabled`, `needs-reauthorizati
 It atomically replaces the local credential with a non-secret recovery marker before contacting
 the CLOB, revokes active allowances and operators through a `DepositWallet` batch and checks
 each approval again on-chain. If the store refuses the transition, no revoke is dispatched.
-A full revoke after a local-only disable needs a fresh `ClobAuth` approval to derive the key
-in memory. On partial
-failure it keeps `status: "disabled"` and `step: "revoke"` and throws
+Before creating a key, enablement invalidates any previous deletion proof. If saving the new key
+fails, a full revoke needs fresh `ClobAuth` approval to derive it in memory, just as after a
+local-only disable. A pending approval batch remains unconfirmed until it settles or expires.
+On partial failure the engine keeps `status: "disabled"` and `step: "revoke"` and throws
 `PolymarketError("incomplete-revocation")` naming `remaining: { apiKey, approvals }` so a retry
 finishes only what remains. Always pass `revoke: true` to cut off the key server-side too.
 
@@ -1137,7 +1138,8 @@ Withdraw, redeem, merge, approve and revoke reserve one shared relayer lane befo
 deposit wallet's on-chain `nonce()`. A competing batch gets `busy` before approval. An unreadable
 reservation blocks dispatch with `malformed`. The encrypted reservation records its owner, kind,
 wallet, nonce, deadline and creation time before requesting a signature;
-`relay.reconcile(group)` decides that record from chain facts alone:
+`relay.reconcile(group)` decides that record from chain facts alone. Checking for pending approvals
+during revocation leaves unrelated results for the caller:
 
 - no record → `none`;
 - the wallet nonce moved past the record's → `settled` (the batch executed), dropped;

@@ -46,7 +46,10 @@ export type PolymarketRelay = {
   /** Capture before resolving the wallet and planning the batch. */
   readonly checkpoint?: AppRequests["checkpoint"];
   /** Decide the persisted record from chain facts; `settled`/`expired` drop it (reported once). */
-  readonly reconcile: (group: AppGroup) => Promise<PolymarketRelayStatus>;
+  readonly reconcile: (
+    group: AppGroup,
+    only?: "approve" | "revoke",
+  ) => Promise<PolymarketRelayStatus>;
   /**
    * The shared batch path of withdraw/redeem/merge: atomically reserve the chain nonce with CAS
    * before preparing the kernel-described `Batch`, release on pre-submit failure/rejection/settle,
@@ -196,9 +199,10 @@ export function createPolymarketRelay(options: {
     }
   };
 
-  const reconcile = async (group: AppGroup): Promise<PolymarketRelayStatus> => {
+  const reconcile: PolymarketRelay["reconcile"] = async (group, only) => {
     const stored = await readRaw(group);
-    if (!stored) {
+    // Revocation must not consume the host's one-shot withdrawal or claim result.
+    if (!stored || (only !== undefined && stored.record.kind !== only)) {
       return { kind: "none" };
     }
     const { raw, record } = stored;
@@ -219,7 +223,7 @@ export function createPolymarketRelay(options: {
     checkpoint: options.requests.checkpoint,
     run: async ({ group, located, kind, calls, metadata, checkSession, onRequest }) => {
       checkSession?.();
-      const status = await reconcile(group);
+      const status = await reconcile(group, kind === "revoke" ? "revoke" : undefined);
       if (status.kind === "pending") {
         throw new PolymarketError("busy", `a relayer ${status.record.kind} is still pending`);
       }

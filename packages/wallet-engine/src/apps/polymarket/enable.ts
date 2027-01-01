@@ -266,10 +266,6 @@ export function createPolymarketEnable(
   });
   const chain = createPolymarketChain(options.networks);
 
-  /** The group's stored credential set — the engine's own fact for the credentials step. */
-  const hasCredentials = async (group: AppGroup): Promise<boolean> =>
-    (await options.credentials.get(group)) !== undefined;
-
   /**
    * Open an `evm-sign` request for `typedData` and await the 65-byte owner signature —
    * refused/expired requests are `approval-rejected`, a non-signature result `unavailable` (the
@@ -380,13 +376,20 @@ export function createPolymarketEnable(
     }
 
     flow.assertActive();
-    if (!(await hasCredentials(group))) {
+    const current = await options.credentials.snapshot(group);
+    if (!current.credentials) {
       flow.write({ step: "credentials" });
       const timestamp = String(Math.floor(options.now() / 1000));
       const signature = await signTypedData(group, flow, account, {
         kind: "auth",
         timestamp,
         typedData: clobAuthTypedData(account.signer, timestamp),
+      });
+      flow.assertActive();
+      // A lost create reply or failed save must not leave a previous key's deletion proof valid.
+      const creating = await options.credentials.transition(group, current, {
+        phase: "local",
+        operation: toHex(options.random(16)),
       });
       flow.assertActive();
       const credentials = await createOrDeriveCredentials(
@@ -397,11 +400,9 @@ export function createPolymarketEnable(
       );
       flow.assertActive();
       /* The secret lands in the apps store here and drops out of scope with the step. */
-      await options.credentials.put(group, {
+      await options.credentials.transition(group, creating, {
+        ...credentials,
         owner: account.signer,
-        apiKey: credentials.apiKey,
-        secret: credentials.secret,
-        passphrase: credentials.passphrase,
       });
     }
 
@@ -467,9 +468,8 @@ export function createPolymarketEnable(
         if (account.deployed) {
           let pendingApprove: boolean;
           try {
-            const relayStatus = await options.relay.reconcile(group);
-            pendingApprove =
-              relayStatus.kind === "pending" && relayStatus.record.kind === "approve";
+            const relayStatus = await options.relay.reconcile(group, "approve");
+            pendingApprove = relayStatus.kind === "pending";
           } catch (error) {
             if (error instanceof PolymarketError && error.category === "unlock-required") {
               throw error;
@@ -640,8 +640,8 @@ export function createPolymarketEnable(
         try {
           const account = await options.account.locate(group);
           if (account.kind === "deposit-wallet" && account.deployed) {
-            const relayStatus = await options.relay.reconcile(group);
-            if (relayStatus.kind === "pending" && relayStatus.record.kind === "approve") {
+            const relayStatus = await options.relay.reconcile(group, "approve");
+            if (relayStatus.kind === "pending") {
               remainingApprovals = toRemaining(APPROVALS);
             } else {
               const { active, remaining } = await checkApprovals(chain, account.wallet);

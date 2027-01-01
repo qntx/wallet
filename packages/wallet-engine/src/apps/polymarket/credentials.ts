@@ -4,11 +4,11 @@
  * key like every engine record (design.md §返工). A locked vault throws
  * `PolymarketError("unlock-required")`; a record that is not strict JSON with exactly those four
  * keys and valid field formats reads as absent. Disable atomically replaces the record with a
- * non-secret revocation phase. Other malformed rows produce one content-free warning — the enable
- * flow then re-derives rather than trusting it. The record's `owner` is the `evm.bip44` signer that
- * imported it; `l2.ts` re-checks it against the group's live signer on every request, so another
- * account's record can never sign. `onChange` invalidates observations and live account views
- * rather than re-sending credentials that have been deleted or replaced.
+ * non-secret revocation phase. Lifecycle changes reject malformed records rather than overwriting
+ * them. The record's `owner` is the `evm.bip44` signer that imported it; `l2.ts` re-checks it
+ * against the group's live signer on every request, so another account's record can never sign.
+ * `onChange` invalidates observations and live account views rather than re-sending credentials
+ * that have been deleted or replaced.
  */
 import { utf8ToBytes } from "@noble/hashes/utils.js";
 import { base64 } from "@scure/base";
@@ -129,6 +129,19 @@ const read = async <T>(run: () => Promise<T>): Promise<T> => {
   }
 };
 
+const normalize = (value: PolymarketCredentials): PolymarketCredentials => {
+  const normalized = {
+    owner: value.owner,
+    apiKey: value.apiKey.toLowerCase(),
+    secret: value.secret,
+    passphrase: value.passphrase,
+  };
+  if (!isAddress(normalized.owner) || !fieldsValid(normalized)) {
+    throw new PolymarketError("malformed", "the credential fields failed validation");
+  }
+  return normalized;
+};
+
 type Revocation = {
   readonly phase: "local" | "api-key" | "approvals" | "revoked";
   readonly operation: string;
@@ -145,7 +158,11 @@ type Snapshot =
 
 export type PolymarketCredentialLifecycle = PolymarketCredentialStore & {
   readonly snapshot: (group: AppGroup) => Promise<Snapshot>;
-  readonly transition: (group: AppGroup, current: Snapshot, next?: Revocation) => Promise<Snapshot>;
+  readonly transition: (
+    group: AppGroup,
+    current: Snapshot,
+    next: Revocation | PolymarketCredentials,
+  ) => Promise<Snapshot>;
 };
 
 export function createPolymarketCredentials(options: {
@@ -190,15 +207,16 @@ export function createPolymarketCredentials(options: {
   return {
     snapshot,
     transition: async (group, current, next) => {
-      const raw = next && utf8ToBytes(JSON.stringify(next));
+      const value = "phase" in next ? next : normalize(next);
+      const raw = utf8ToBytes(JSON.stringify(value));
       const won = await read(async () =>
         options.storage.compareExchange(group, NAME, current.raw, raw),
       );
       if (!won) {
-        throw new PolymarketError("busy", "credentials changed during disable; reconcile");
+        throw new PolymarketError("busy", "credentials changed during operation; reconcile");
       }
       changed(group);
-      return next && raw ? { raw, revocation: next } : { raw: undefined };
+      return "phase" in value ? { raw, revocation: value } : { raw, credentials: value };
     },
     get: async (group) => {
       try {
@@ -213,19 +231,8 @@ export function createPolymarketCredentials(options: {
       }
     },
     put: async (group, value) => {
-      /* apiKey arrives case-insensitive and is stored lowercase — the same normalization the
-         kernel record enforced. */
-      const normalized = {
-        owner: value.owner,
-        apiKey: value.apiKey.toLowerCase(),
-        secret: value.secret,
-        passphrase: value.passphrase,
-      };
-      if (!isAddress(normalized.owner) || !fieldsValid(normalized)) {
-        throw new PolymarketError("malformed", "the credential fields failed validation");
-      }
       await read(async () =>
-        options.storage.put(group, NAME, utf8ToBytes(JSON.stringify(normalized))),
+        options.storage.put(group, NAME, utf8ToBytes(JSON.stringify(normalize(value)))),
       );
       changed(group);
     },

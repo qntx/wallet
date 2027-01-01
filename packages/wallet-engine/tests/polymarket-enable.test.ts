@@ -1759,6 +1759,117 @@ it("verifies_full_revocation_on_disable", async () => {
 });
 
 // @spec WE-PM-REVOKE
+it.each(["before", "after"])(
+  "invalidates retirement before key creation (disk full %s POST)",
+  async (when) => {
+    const open = restartableStore();
+    let refuse = () => false;
+    const openStore = async (): Promise<EngineStore> => {
+      const store = await open();
+      return {
+        ...store,
+        collection: (name) => {
+          const table = store.collection(name);
+          const check = (key: string) => {
+            if (key.endsWith("/eip155:137") && refuse()) {
+              throw new Error("store full");
+            }
+          };
+          return {
+            ...table,
+            put: async (key, value) => {
+              check(key);
+              await table.put(key, value);
+            },
+            compareExchange: async (key, expected, next) => {
+              check(key);
+              return table.compareExchange(key, expected, next);
+            },
+          };
+        },
+      };
+    };
+    const feed = { transactions: [], nonce: "0", approvals: FULL_APPROVALS };
+    const w = await pmWorld(feed, { openStore });
+    deployBeacon(w);
+    await importCreds(w);
+    await w.apps.acknowledgeTerms(w.group, "polymarket");
+    await w.apps.disable(w.group, "polymarket", { revoke: true });
+    const created = () => clobCalls(w, "/auth/api-key").filter((c) => c.method === "POST");
+    refuse = () => when === "before" || created().length > 0;
+    const enabling = w.apps.enable(w.group, "polymarket");
+    void swallow(enabling);
+    await w.approve(await pendingId(w));
+    await expect(enabling).rejects.toThrow("store full");
+    await w.destroy();
+    expect(created()).toHaveLength(Number(when === "after"));
+
+    const next = await pmWorld(feed, { openStore: open });
+    try {
+      let done = false;
+      const retry = next.apps.disable(next.group, "polymarket", { revoke: true }).finally(() => {
+        done = true;
+      });
+      await until(() => done || next.pmState()?.requestId !== undefined);
+      if (!done) {
+        await next.approve(await pendingId(next));
+      }
+      await retry;
+      expect(clobCalls(next, "/auth/derive-api-key")).toHaveLength(Number(when === "after"));
+      expect(clobCalls(next, "/auth/api-key").map((c) => c.method)).toStrictEqual(
+        when === "after" ? ["DELETE"] : [],
+      );
+    } finally {
+      await next.destroy();
+    }
+  },
+);
+
+// @spec WE-PM-REVOKE
+it.each([
+  ["settled", "disable"],
+  ["expired", "disable"],
+  ["settled", "reconcile"],
+  ["expired", "reconcile"],
+])("preserves withdrawal evidence during revocation (%s via %s)", async (kind, via) => {
+  const w = await pmWorld({ transactions: [], nonce: "7", approvals: [] });
+  try {
+    deployBeacon(w);
+    await importCreds(w);
+    w.feed.submit = () => {
+      throw new Error("lost submit");
+    };
+    const pm = requirePm(w);
+    const withdrawal = await pm.fund.withdraw(w.group, { amount: 1_000_000n });
+    await w.approve(withdrawal.requestId);
+    await expect(withdrawal.outcome).resolves.toStrictEqual({ kind: "unknown" });
+    const record = { kind: "withdraw", nonce: "7" };
+    await expect(pm.relay.reconcile(w.group)).resolves.toMatchObject({ kind: "pending", record });
+    if (kind === "settled") {
+      w.feed.nonce = "8";
+    } else {
+      w.timers.time += 601_000;
+    }
+    if (via === "reconcile") {
+      w.feed.deployed = () => {
+        throw new Error("lookup interrupted");
+      };
+      await swallow(w.apps.disable(w.group, "polymarket", { revoke: true }));
+      deployBeacon(w);
+      await w.apps.reconcile(w.group);
+    } else {
+      await w.apps.disable(w.group, "polymarket", { revoke: true });
+    }
+    expect(w.pmState()?.step).toBeUndefined();
+    expect(submits(w)).toHaveLength(1);
+    await expect(pm.relay.reconcile(w.group)).resolves.toMatchObject({ kind, record });
+    await expect(pm.relay.reconcile(w.group)).resolves.toStrictEqual({ kind: "none" });
+  } finally {
+    await w.destroy();
+  }
+});
+
+// @spec WE-PM-REVOKE
 it("keeps revoke pending while an approve batch is in flight, then revokes once settled", async () => {
   const zero = `0x${"0".repeat(64)}`;
   const one = `0x${"0".repeat(63)}1`;
