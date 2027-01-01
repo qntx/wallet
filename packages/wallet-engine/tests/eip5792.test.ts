@@ -448,9 +448,19 @@ describe("wallet_sendCalls", () => {
     expect(w.signedRequests).toHaveLength(1);
     const restarted = world({ backing });
     await restarted.start();
+    const mined = restarted.rpc["eth_getTransactionReceipt"];
+    restarted.rpc["eth_getTransactionReceipt"] = null;
+    const pending = await restarted.handler.handle(SITE, lookup);
+    expect(pending).toMatchObject({ id, atomic: false, status: 100 });
+    expect(pending).not.toHaveProperty("receipts");
+    await expect(restarted.handler.handle(SITE, send)).rejects.toMatchObject({ code: 5720 });
+
+    restarted.rpc["eth_getTransactionReceipt"] = mined;
     await expect(restarted.handler.handle(SITE, lookup)).resolves.toMatchObject({
+      id,
       atomic: false,
-      receipts: [{ transactionHash: submitted.hash }],
+      status: 600,
+      receipts: [{ transactionHash: submitted.hash, status: "0x1" }],
     });
     await expect(restarted.handler.handle(SITE, send)).rejects.toMatchObject({ code: 5720 });
     await expect(restarted.handler.handle(OTHER, lookup)).rejects.toMatchObject({ code: 5730 });
