@@ -1019,8 +1019,11 @@ a fixed 8-call table, signed as one `DepositWallet` `Batch` and submitted throug
 finished work. Statuses: `disabled`, `enabling`, `enabled`, `needs-reauthorization`,
 `needs-migration`, `unavailable`. `renew` does not apply — CLOB credentials do not expire.
 `disable({ revoke: true })` requires `"OK"` from `DELETE /auth/api-key` to confirm key revocation.
-It deletes local credentials even if the request fails, revokes active token allowances and operator
-approvals through a `DepositWallet` batch and checks each approval again on-chain. On partial
+It atomically replaces the local credential with a non-secret recovery marker before contacting
+the CLOB, revokes active allowances and operators through a `DepositWallet` batch and checks
+each approval again on-chain. If the store refuses the transition, no revoke is dispatched.
+A full revoke after a local-only disable needs a fresh `ClobAuth` approval to derive the key
+in memory. On partial
 failure it keeps `status: "disabled"` and `step: "revoke"` and throws
 `PolymarketError("incomplete-revocation")` naming `remaining: { apiKey, approvals }` so a retry
 finishes only what remains. Always pass `revoke: true` to cut off the key server-side too.

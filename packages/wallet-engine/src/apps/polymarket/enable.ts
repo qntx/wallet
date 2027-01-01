@@ -10,10 +10,8 @@
  * the logger, or an error.
  */
 
-import { utf8ToBytes } from "@noble/hashes/utils.js";
 import { toHex } from "viem";
 
-import { EngineStoreError, readJson } from "../spi.ts";
 import type {
   AppAuthority,
   AppFlow,
@@ -21,7 +19,6 @@ import type {
   AppNetworks,
   AppProvider,
   AppRequests,
-  AppStorage,
   EngineLogger,
   SetTimer,
 } from "../spi.ts";
@@ -39,7 +36,7 @@ import {
   POSITION_MANAGER,
   PUSD,
 } from "./constants.ts";
-import type { PolymarketCredentials, PolymarketCredentialStore } from "./credentials.ts";
+import type { PolymarketCredentialLifecycle } from "./credentials.ts";
 import { PolymarketError } from "./errors.ts";
 import type { PolymarketErrorCategory, PolymarketRemainingApproval } from "./errors.ts";
 import { createPolymarketHttp } from "./http.ts";
@@ -234,27 +231,10 @@ const guard = async (flow: AppFlow<PolymarketDetail>, body: () => Promise<void>)
   }
 };
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
-const REVOKE_RECORD = "revoke";
-const REVOKE_MAX_BYTES = 256;
-
-const withUnlockedStorage = async <T>(run: () => Promise<T>): Promise<T> => {
-  try {
-    return await run();
-  } catch (error) {
-    if (error instanceof EngineStoreError && error.code === "closed") {
-      throw new PolymarketError("unlock-required", "the vault is locked", { cause: error });
-    }
-    throw error;
-  }
-};
-
 export type PolymarketEnableOptions = {
   /** The credential records — the flow's own fact for the credentials step and `groups()`. */
-  readonly credentials: PolymarketCredentialStore;
-  readonly storage: AppStorage;
+  readonly credentials: PolymarketCredentialLifecycle;
+  readonly random: (length: number) => Uint8Array;
   readonly account: PolymarketAccountReads;
   readonly updateCollateral: (group: AppGroup) => Promise<void>;
   readonly relay: PolymarketRelay;
@@ -288,42 +268,6 @@ export function createPolymarketEnable(
   /** The group's stored credential set — the engine's own fact for the credentials step. */
   const hasCredentials = async (group: AppGroup): Promise<boolean> =>
     (await options.credentials.get(group)) !== undefined;
-
-  const readRevokeMarker = async (
-    group: AppGroup,
-  ): Promise<{ readonly apiKey: boolean } | undefined> => {
-    const raw = await withUnlockedStorage(async () => options.storage.get(group, REVOKE_RECORD));
-    if (raw === undefined) {
-      return undefined;
-    }
-    if (raw.length <= REVOKE_MAX_BYTES) {
-      try {
-        const parsed: unknown = readJson(raw);
-        if (
-          isRecord(parsed) &&
-          Object.keys(parsed).length === 2 &&
-          parsed["format"] === 1 &&
-          typeof parsed["apiKey"] === "boolean"
-        ) {
-          return { apiKey: parsed["apiKey"] };
-        }
-      } catch {
-        /* Corrupt marker fails closed below. */
-      }
-    }
-    options.logger.warn("polymarket revoke marker corrupted; keeping revoke pending");
-    return { apiKey: true };
-  };
-
-  const writeRevokeMarker = async (group: AppGroup, apiKey: boolean): Promise<void> => {
-    await withUnlockedStorage(async () =>
-      options.storage.put(group, REVOKE_RECORD, utf8ToBytes(JSON.stringify({ format: 1, apiKey }))),
-    );
-  };
-
-  const clearRevokeMarker = async (group: AppGroup): Promise<void> => {
-    await withUnlockedStorage(async () => options.storage.delete(group, REVOKE_RECORD));
-  };
 
   /**
    * Open an `evm-sign` request for `typedData` and await the 65-byte owner signature —
@@ -490,7 +434,6 @@ export function createPolymarketEnable(
     flow.write({ step: "verify" });
     flow.assertActive();
     await options.updateCollateral(group);
-    await clearRevokeMarker(group);
     flow.write({ status: "enabled", step: undefined, requestId: undefined, error: undefined });
   };
 
@@ -508,15 +451,19 @@ export function createPolymarketEnable(
       });
       return;
     }
-    if (!account.deployed || !(await hasCredentials(group))) {
-      const marker = await readRevokeMarker(group);
-      let keepRevoke = marker?.apiKey === true;
-      if (marker && !keepRevoke && account.deployed) {
-        const { remaining } = await checkApprovals(chain, account.wallet);
-        keepRevoke = remaining.length > 0;
-      }
-      if (marker !== undefined && !keepRevoke) {
-        await clearRevokeMarker(group);
+    const current = await options.credentials.snapshot(group);
+    if (!account.deployed || !current.credentials) {
+      const phase = current.revocation?.phase;
+      let keepRevoke = phase === "api-key";
+      if (phase === "approvals") {
+        if (account.deployed) {
+          const { remaining } = await checkApprovals(chain, account.wallet);
+          keepRevoke = remaining.length > 0;
+        }
+        if (!keepRevoke) {
+          flow.assertActive();
+          await options.credentials.transition(group, current);
+        }
       }
       flow.write({
         status: "disabled",
@@ -567,9 +514,11 @@ export function createPolymarketEnable(
     },
     disable: async (group, { revoke }, flow) =>
       guard(flow, async () => {
+        const current = await options.credentials.snapshot(group);
+        flow.assertActive();
+        const operation = toHex(options.random(16));
         if (!revoke) {
-          await options.credentials.delete(group);
-          await clearRevokeMarker(group);
+          await options.credentials.transition(group, current, { phase: "local", operation });
           flow.write({
             status: "disabled",
             step: undefined,
@@ -578,55 +527,54 @@ export function createPolymarketEnable(
           });
           return;
         }
-        flow.assertActive();
-        const marker = await readRevokeMarker(group);
-        const hasLocalKey = await hasCredentials(group);
-        let apiKeyRemaining = false;
+        // One CAS retires the local credential and commits recovery evidence before remote I/O.
+        let apiKeyRemaining = current.revocation?.phase !== "approvals";
+        let marker = await options.credentials.transition(group, current, {
+          phase: apiKeyRemaining ? "api-key" : "approvals",
+          operation,
+        });
+        flow.write({ status: "disabled", step: "revoke", error: undefined });
         let locatedAccount: PolymarketAccount | undefined;
-        if (hasLocalKey) {
-          try {
-            await options.account.revokeApiKey(group);
-          } catch {
-            apiKeyRemaining = true;
-            options.logger.warn("polymarket api-key revoke unconfirmed");
-          }
-          try {
-            // Reconcile must still check approvals after a lock between deletion and chain reads.
-            await writeRevokeMarker(group, apiKeyRemaining);
-          } finally {
-            await options.credentials.delete(group);
-          }
-        } else if (marker?.apiKey === true) {
-          flow.write({ status: "disabled", step: "revoke", error: undefined });
+        if (apiKeyRemaining) {
           try {
             locatedAccount = await options.account.locate(group);
-            const timestamp = String(Math.floor(options.now() / 1000));
-            const signature = await signTypedData(group, flow, locatedAccount, {
-              kind: "auth",
-              timestamp,
-              typedData: clobAuthTypedData(locatedAccount.signer, timestamp),
-            });
+            const { skewMs } = await http.time();
             flow.assertActive();
-            const derived = await http.request(
-              {
-                host: CLOB_HOST,
-                method: "GET",
-                path: "/auth/derive-api-key",
-                headers: {
-                  POLY_ADDRESS: locatedAccount.signer,
-                  POLY_SIGNATURE: signature,
-                  POLY_TIMESTAMP: timestamp,
-                  POLY_NONCE: "0",
+            if (Math.abs(skewMs) > MAX_SKEW_MS) {
+              throw new PolymarketError("clock-skew", "check the device clock before revocation");
+            }
+            let creds = current.credentials;
+            if (!creds) {
+              const timestamp = String(Math.floor(options.now() / 1000));
+              const signature = await signTypedData(group, flow, locatedAccount, {
+                kind: "auth",
+                timestamp,
+                typedData: clobAuthTypedData(locatedAccount.signer, timestamp),
+              });
+              flow.assertActive();
+              const derived = await http.request(
+                {
+                  host: CLOB_HOST,
+                  method: "GET",
+                  path: "/auth/derive-api-key",
+                  headers: {
+                    POLY_ADDRESS: locatedAccount.signer,
+                    POLY_SIGNATURE: signature,
+                    POLY_TIMESTAMP: timestamp,
+                    POLY_NONCE: "0",
+                  },
                 },
-              },
-              clobApiKeyResponse,
-            );
-            const creds: PolymarketCredentials = {
-              owner: locatedAccount.signer,
-              apiKey: derived.apiKey.toLowerCase(),
-              secret: derived.secret,
-              passphrase: derived.passphrase,
-            };
+                clobApiKeyResponse,
+              );
+              creds = {
+                ...derived,
+                owner: locatedAccount.signer,
+                apiKey: derived.apiKey.toLowerCase(),
+              };
+            }
+            if (creds.owner.toLowerCase() !== locatedAccount.signer.toLowerCase()) {
+              throw new PolymarketError("not-enabled", "credential signer mismatch");
+            }
             flow.assertActive();
             await sendL2Request(
               http,
@@ -635,6 +583,7 @@ export function createPolymarketEnable(
               clobApiKeyDelete,
               options.now,
             );
+            apiKeyRemaining = false;
           } catch (error) {
             if (
               flow.stale() ||
@@ -642,11 +591,16 @@ export function createPolymarketEnable(
             ) {
               throw error;
             }
-            apiKeyRemaining = true;
             options.logger.warn("polymarket api-key revoke unconfirmed");
           }
+          if (!apiKeyRemaining) {
+            flow.assertActive();
+            marker = await options.credentials.transition(group, marker, {
+              phase: "approvals",
+              operation,
+            });
+          }
         }
-        flow.write({ status: "disabled", step: "revoke", error: undefined });
         let remainingApprovals: ReadonlyArray<PolymarketRemainingApproval> = [];
         try {
           const account = locatedAccount ?? (await options.account.locate(group));
@@ -683,10 +637,8 @@ export function createPolymarketEnable(
         } catch {
           remainingApprovals = toRemaining(APPROVALS);
         }
+        flow.assertActive();
         if (apiKeyRemaining || remainingApprovals.length > 0) {
-          if (!hasLocalKey && marker?.apiKey !== apiKeyRemaining) {
-            await writeRevokeMarker(group, apiKeyRemaining);
-          }
           const parts = [
             ...(apiKeyRemaining ? ["api-key"] : []),
             ...remainingApprovals.map((a) => `${a.kind}:${a.token}:${a.spender}`),
@@ -704,7 +656,7 @@ export function createPolymarketEnable(
           });
           throw err;
         }
-        await clearRevokeMarker(group);
+        await options.credentials.transition(group, marker);
         flow.write({ status: "disabled", step: undefined, requestId: undefined, error: undefined });
       }),
     cancel: async (group, flow) => {

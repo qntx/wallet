@@ -63,7 +63,7 @@ export function polymarket(
         api: provider,
         provider: createPolymarketEnable({
           credentials,
-          storage: context.storage,
+          random: context.random,
           account: provider.account,
           updateCollateral,
           relay: relayOps,

@@ -3,8 +3,9 @@
  * the `eip155:137` record name (Polymarket trades on Polygon only), encrypted with the session data
  * key like every engine record (design.md §返工). A locked vault throws
  * `PolymarketError("unlock-required")`; a record that is not strict JSON with exactly those four
- * keys and valid field formats reads as absent, with one content-free warning — the enable flow
- * then re-derives rather than trusting it. The record's `owner` is the `evm.bip44` signer that
+ * keys and valid field formats reads as absent. Disable atomically replaces the record with a
+ * non-secret revocation phase. Other malformed rows produce one content-free warning — the enable
+ * flow then re-derives rather than trusting it. The record's `owner` is the `evm.bip44` signer that
  * imported it; `l2.ts` re-checks it against the group's live signer on every request, so another
  * account's record can never sign. `onChange` invalidates observations and live account views
  * rather than re-sending credentials that have been deleted or replaced.
@@ -93,8 +94,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** The strict record shape: exactly the four keys, each with a valid format. */
-const parse = (raw: Uint8Array): PolymarketCredentials | undefined => {
-  const value: unknown = readJson(raw);
+const parse = (value: unknown): PolymarketCredentials | undefined => {
   if (!isRecord(value)) {
     return undefined;
   }
@@ -129,10 +129,29 @@ const read = async <T>(run: () => Promise<T>): Promise<T> => {
   }
 };
 
+type Revocation = {
+  readonly phase: "local" | "api-key" | "approvals";
+  readonly operation: string;
+};
+
+type Snapshot =
+  | { readonly raw: undefined; readonly credentials?: never; readonly revocation?: never }
+  | {
+      readonly raw: Uint8Array;
+      readonly credentials: PolymarketCredentials;
+      readonly revocation?: never;
+    }
+  | { readonly raw: Uint8Array; readonly credentials?: never; readonly revocation: Revocation };
+
+export type PolymarketCredentialLifecycle = PolymarketCredentialStore & {
+  readonly snapshot: (group: AppGroup) => Promise<Snapshot>;
+  readonly transition: (group: AppGroup, current: Snapshot, next?: Revocation) => Promise<Snapshot>;
+};
+
 export function createPolymarketCredentials(options: {
   readonly storage: AppStorage;
   readonly logger: EngineLogger;
-}): PolymarketCredentialStore {
+}): PolymarketCredentialLifecycle {
   const listeners = new Set<(group: AppGroup) => void>();
   const changed = (group: AppGroup) => {
     for (const listener of listeners) {
@@ -143,19 +162,52 @@ export function createPolymarketCredentials(options: {
       }
     }
   };
+  const snapshot = async (group: AppGroup): Promise<Snapshot> => {
+    const raw = await read(async () => options.storage.get(group, NAME));
+    if (raw === undefined) {
+      return { raw };
+    }
+    const value = readJson(raw);
+    if (isRecord(value) && Object.keys(value).length === 2) {
+      const { phase, operation } = value;
+      if (
+        (phase === "local" || phase === "api-key" || phase === "approvals") &&
+        typeof operation === "string" &&
+        /^0x[0-9a-f]{32}$/.test(operation)
+      ) {
+        return { raw, revocation: { phase, operation } };
+      }
+    }
+    const credentials = parse(value);
+    if (!credentials) {
+      throw new PolymarketError("malformed", "unreadable credential record");
+    }
+    return { raw, credentials };
+  };
   return {
+    snapshot,
+    transition: async (group, current, next) => {
+      const raw = next && utf8ToBytes(JSON.stringify(next));
+      const won = await read(async () =>
+        options.storage.compareExchange(group, NAME, current.raw, raw),
+      );
+      if (!won) {
+        throw new PolymarketError("busy", "credentials changed during disable; reconcile");
+      }
+      changed(group);
+      return next && raw ? { raw, revocation: next } : { raw: undefined };
+    },
     get: async (group) => {
-      const raw = await read(async () => options.storage.get(group, NAME));
-      if (raw === undefined) {
+      try {
+        const current = await snapshot(group);
+        return current.credentials;
+      } catch (error) {
+        if (!(error instanceof PolymarketError && error.category === "malformed")) {
+          throw error;
+        }
+        options.logger.warn("polymarket credentials skipped: malformed");
         return undefined;
       }
-      const parsed = parse(raw);
-      if (parsed === undefined) {
-        options.logger.warn(
-          `polymarket credentials ${group.walletId}/${group.groupIndex} skipped: malformed`,
-        );
-      }
-      return parsed;
     },
     put: async (group, value) => {
       /* apiKey arrives case-insensitive and is stored lowercase — the same normalization the
