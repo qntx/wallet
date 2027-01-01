@@ -177,6 +177,7 @@ export function createPolymarketProvider(options: PolymarketProviderOptions): Po
     l2,
     account,
     markets,
+    storage: options.storage,
     requests: options.requests,
     wallet: options.wallet,
     random: options.random,

@@ -1836,6 +1836,12 @@ export type PolymarketQuoteFees = {
 };
 
 // @public
+export type PolymarketRecoveredOrder = {
+    readonly orderId: string;
+    readonly outcome: PolymarketOrderOutcome;
+};
+
+// @public
 export type PolymarketRejectReason = "balance-or-allowance" | "tick" | "min-size" | "market-closed" | "post-only-cross" | "fok-unfilled" | "invalid-signature" | "rate-limited" | "close-only" | "other";
 
 // @public (undocumented)
@@ -1970,6 +1976,7 @@ export type PolymarketTrading = {
         readonly market?: string;
         readonly assetId?: string;
     }) => Promise<PolymarketCancelResult>;
+    readonly recover: (group: AppGroup) => Promise<ReadonlyArray<PolymarketRecoveredOrder>>;
     readonly corrections: {
         readonly subscribe: (listener: (correction: PolymarketOutcomeCorrection) => void) => () => void;
     };

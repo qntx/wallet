@@ -84,6 +84,7 @@ export type {
   PolymarketOutcomeCorrection,
   PolymarketPlaceParams,
   PolymarketPlacedOrder,
+  PolymarketRecoveredOrder,
   PolymarketRejectReason,
   PolymarketTrading,
 } from "./trade.ts";

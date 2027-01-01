@@ -11,6 +11,9 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ### Added
 
+- `@qntx/wallet-engine/apps/polymarket`: `trade.place` persists recoverable EIP-712 order hashes in
+  encrypted storage before `POST /order` dispatch, and `trade.recover(group)` reconciles lost
+  replies across restart without re-signing or re-posting.
 - `@qntx/wallet-engine/apps/polymarket`: `disable` with `revoke: true` now verifies CLOB API-key
   and on-chain token/operator approval revocation, throwing
   `PolymarketError("incomplete-revocation")` with exact `remaining` items on partial failure and

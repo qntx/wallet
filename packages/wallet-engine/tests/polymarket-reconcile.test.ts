@@ -673,6 +673,7 @@ const unitRig = (over: {
       },
     } as never,
     markets: { book: async () => Promise.resolve(book) } as never,
+    storage: createAppStorage("polymarket", () => createMemoryEngineStore()),
     requests: {
       prepare: async () => {
         nextId += 1;
@@ -951,4 +952,215 @@ describe("a canceled row keeps its partial fill", () => {
       },
     ]);
   });
+});
+
+// @spec WE-PM-ORDER-HASH
+it("retains_recoverable_order_hashes_before_dispatch", async () => {
+  const makeEnvWithStore = (
+    backing: ReturnType<typeof createMemoryEngineStore>,
+    state: FetchState,
+    opts?: { onPost?: () => Promise<void> | void; forbidPrepare?: boolean; locked?: () => boolean },
+  ) => {
+    const requests: Captured[] = [];
+    const timers = manualTimer(Date.now());
+    const baseFetch = makeFetch(state, requests, () => timers.time);
+    const provider = createPolymarketProvider({
+      fetch: async (input, init) => {
+        const raw = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+        const url = new URL(raw);
+        if (url.origin === CLOB_HOST && url.pathname === "/order" && init?.method === "POST") {
+          await opts?.onPost?.();
+        }
+        return baseFetch(input, init);
+      },
+      setTimer: timers.setTimer,
+      now: () => timers.time,
+      wallet: w.wallet,
+      account: async (params: Parameters<ChainsApi["account"]>[0]) =>
+        chains(w.wallet).account(params),
+      credentials: w.credentials,
+      storage: createAppStorage("polymarket", () => (opts?.locked?.() ? undefined : backing)),
+      networks: NETWORKS,
+      requests: {
+        prepare: async (input) => {
+          if (opts?.forbidPrepare) {
+            throw new Error("prepare must not be called during recovery");
+          }
+          return w.requests.prepare(input);
+        },
+        outcome: async (id) => w.requests.outcome(id),
+      },
+      random: () => new Uint8Array(8).fill(0x22),
+      availability: () => "available",
+      socket: () => ({
+        readyState: 0,
+        send: () => undefined,
+        close: () => undefined,
+        onopen: null,
+        onmessage: null,
+        onclose: null,
+        onerror: null,
+      }),
+      logger: { warn: () => undefined },
+    });
+    return { provider, requests, timers };
+  };
+
+  // 1. Pre-dispatch persistence + crash-before-reply reconciled across restart with zero re-signing.
+  const store1 = createMemoryEngineStore();
+  let seenAtDispatch: Uint8Array | undefined;
+  let placedId = "";
+  const e1 = makeEnvWithStore(
+    store1,
+    {
+      post: () => {
+        throw new Error("process crashed after dispatch");
+      },
+      orderLookup: ["absent", "absent", "absent"],
+    },
+    {
+      onPost: async () => {
+        seenAtDispatch = await store1
+          .collection("apps.polymarket")
+          .get(`${group.walletId}/${group.groupIndex}/orders`);
+      },
+    },
+  );
+  const placed = await e1.provider.trade.place(group, LIMIT_BUY);
+  placedId = placed.orderId;
+  await w.approve(placed.requestId);
+  await settled(e1, placed.outcome);
+  expect(seenAtDispatch).toBeDefined();
+  const persisted = JSON.parse(new TextDecoder().decode(seenAtDispatch)) as {
+    orders: Array<{ orderId: string; wallet: string; assetId: string; side: string }>;
+  };
+  expect(persisted.orders).toHaveLength(1);
+  expect(persisted.orders[0]).toMatchObject({
+    orderId: placedId,
+    wallet: depositWallet,
+    assetId: ASSET,
+    side: "BUY",
+  });
+
+  // Restart with a fresh provider over the same encrypted store and forbid signing/POST.
+  const e2 = makeEnvWithStore(
+    store1,
+    { orderLookup: [{ status: 200, body: orderRow("LIVE", { id: placedId }) }] },
+    { forbidPrepare: true },
+  );
+  const recovered = await e2.provider.trade.recover(group);
+  expect(recovered).toStrictEqual([{ orderId: placedId, outcome: { kind: "resting", orderId: placedId } }]);
+  expect(e2.requests.filter(isOrderPost)).toHaveLength(0);
+  expect(await e2.provider.trade.recover(group)).toStrictEqual([]);
+
+  // 2. Vault locked before POST dispatch sends zero POST /order calls.
+  let locked = false;
+  const storeLocked = createMemoryEngineStore();
+  const eLocked = makeEnvWithStore(
+    storeLocked,
+    { post: { status: 200, body: { success: true, orderID: "x", status: "live" } } },
+    { locked: () => locked },
+  );
+  const lockedPlaced = await eLocked.provider.trade.place(group, LIMIT_BUY);
+  locked = true;
+  await w.approve(lockedPlaced.requestId);
+  await expect(lockedPlaced.outcome).rejects.toMatchObject({ category: "unlock-required" });
+  expect(eLocked.requests.filter(isOrderPost)).toHaveLength(0);
+
+  // 3. 404 and spoofed row retain order hash; later MATCHED clears it.
+  const storeRetain = createMemoryEngineStore();
+  const eCrash = makeEnvWithStore(storeRetain, {
+    post: () => {
+      throw new Error("dropped");
+    },
+    orderLookup: ["absent", "absent", "absent"],
+  });
+  const pRetain = await eCrash.provider.trade.place(group, LIMIT_BUY);
+  await w.approve(pRetain.requestId);
+  await settled(eCrash, pRetain.outcome);
+  const eSpoof = makeEnvWithStore(
+    storeRetain,
+    {
+      orderLookup: [
+        "absent",
+        { status: 200, body: orderRow("LIVE", { id: pRetain.orderId, side: "SELL" }) },
+        { status: 200, body: orderRow("MATCHED", { id: pRetain.orderId, size_matched: "10" }) },
+      ],
+    },
+    { forbidPrepare: true },
+  );
+  expect(await eSpoof.provider.trade.recover(group)).toStrictEqual([
+    { orderId: pRetain.orderId, outcome: { kind: "unknown", orderId: pRetain.orderId } },
+  ]);
+  expect(await eSpoof.provider.trade.recover(group)).toStrictEqual([
+    { orderId: pRetain.orderId, outcome: { kind: "unknown", orderId: pRetain.orderId } },
+  ]);
+  expect(await eSpoof.provider.trade.recover(group)).toStrictEqual([
+    { orderId: pRetain.orderId, outcome: { kind: "matched", orderId: pRetain.orderId, making: "10" } },
+  ]);
+  expect(await eSpoof.provider.trade.recover(group)).toStrictEqual([]);
+
+  // 4. Corrupt encrypted ledger throws unavailable and preserves unreadable bytes.
+  const storeCorrupt = createMemoryEngineStore();
+  const corruptKey = `${group.walletId}/${group.groupIndex}/orders`;
+  const garbage = new TextEncoder().encode("{corrupt");
+  await storeCorrupt.collection("apps.polymarket").put(corruptKey, garbage);
+  const eCorrupt = makeEnvWithStore(storeCorrupt, {}, { forbidPrepare: true });
+  await expect(eCorrupt.provider.trade.recover(group)).rejects.toMatchObject({
+    category: "unavailable",
+  });
+  expect(await storeCorrupt.collection("apps.polymarket").get(corruptKey)).toStrictEqual(garbage);
+
+  // 5. V3 length-4 schedule check on crash/restart/recover/clear invariants.
+  const schedules = [
+    ["crash", "recover-404", "recover-live", "recover-empty"],
+    ["crash", "recover-404", "recover-matched", "recover-empty"],
+    ["crash", "recover-canceled", "recover-empty"],
+    ["reject", "recover-empty"],
+  ] as const;
+  for (const seq of schedules) {
+    const s = createMemoryEngineStore();
+    let curOrderId = "";
+    let status: "absent" | "LIVE" | "MATCHED" | "CANCELED" = "absent";
+    const eSched = makeEnvWithStore(s, {
+      post: seq[0] === "reject"
+        ? { status: 200, body: { success: false, errorMsg: "bad tick" } }
+        : () => {
+            throw new Error("crash");
+          },
+      orderLookup: ["absent", "absent", "absent"],
+    });
+    const rec = await eSched.provider.trade.place(group, LIMIT_BUY);
+    curOrderId = rec.orderId;
+    await w.approve(rec.requestId);
+    await settled(eSched, rec.outcome);
+    for (const step of seq.slice(1)) {
+      if (step === "recover-404") {
+        status = "absent";
+      } else if (step === "recover-live") {
+        status = "LIVE";
+      } else if (step === "recover-matched") {
+        status = "MATCHED";
+      } else if (step === "recover-canceled") {
+        status = "CANCELED";
+      }
+      const next = makeEnvWithStore(
+        s,
+        {
+          orderLookup: [
+            status === "absent" ? "absent" : { status: 200, body: orderRow(status, { id: curOrderId }) },
+          ],
+        },
+        { forbidPrepare: true },
+      );
+      const out = await next.provider.trade.recover(group);
+      expect(next.requests.filter(isOrderPost)).toHaveLength(0);
+      if (step === "recover-empty") {
+        expect(out).toStrictEqual([]);
+      } else {
+        expect(out).toHaveLength(1);
+        expect(out[0]?.orderId).toBe(curOrderId);
+      }
+    }
+  }
 });
