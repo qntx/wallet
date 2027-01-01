@@ -111,9 +111,7 @@ async function makeRig(tokensByAddress: Record<string, RpcTokenMock> = {}) {
     }
     const sel = data.slice(0, 10).toLowerCase();
     if (sel === SEL_SYMBOL.toLowerCase()) {
-      return token.symbol === undefined
-        ? undefined
-        : encodeAbiParameters(ABI_STR, [token.symbol]);
+      return token.symbol === undefined ? undefined : encodeAbiParameters(ABI_STR, [token.symbol]);
     }
     if (sel === SEL_DECIMALS.toLowerCase()) {
       return token.decimals === undefined
@@ -144,8 +142,7 @@ async function makeRig(tokensByAddress: Record<string, RpcTokenMock> = {}) {
           const [calls] = decodeAbiParameters(ABI_AGG3_IN, `0x${data.slice(10)}`);
           const results = calls.map((entry) => {
             const out =
-              answerCall(entry.target, entry.callData) ??
-              encodeAbiParameters(ABI_U256, [0n]);
+              answerCall(entry.target, entry.callData) ?? encodeAbiParameters(ABI_U256, [0n]);
             return { success: true, returnData: out as `0x${string}` };
           });
           return {
@@ -293,6 +290,29 @@ async function makeRig(tokensByAddress: Record<string, RpcTokenMock> = {}) {
   };
 }
 
+const scopeAccounts = (
+  scopes: Readonly<Record<string, { readonly availableAccounts: ReadonlyArray<string> }>>,
+  network: string,
+): ReadonlyArray<string> => scopes[network]?.availableAccounts ?? [];
+
+const firstPending = (connections: ConnectionController) => {
+  const [entry] = connections.pending();
+  if (entry === undefined) {
+    throw new Error("missing pending connection");
+  }
+  return entry;
+};
+
+const awaitingRequestId = (requests: RequestController): string => {
+  const req = Object.values(requests.getState().requests).find(
+    (x) => x.stage === "awaiting-approval",
+  );
+  if (req === undefined) {
+    throw new Error("no awaiting request");
+  }
+  return req.id;
+};
+
 describe("connect methods", () => {
   // @spec WE-CONN-ADD-CHAIN
   it("enables_builtin_chain_or_returns_4902", async () => {
@@ -303,20 +323,24 @@ describe("connect methods", () => {
 
     // Malformed params reject with -32602.
     await expect(
-      codeOf(r.handler.handle(SITE, { method: "wallet_addEthereumChain", params: [{ chainId: "1" }] })),
+      codeOf(
+        r.handler.handle(SITE, { method: "wallet_addEthereumChain", params: [{ chainId: "1" }] }),
+      ),
     ).resolves.toBe(-32_602);
 
     // Unknown/custom chains and unconfigured built-in chains return 4902 without adding endpoints.
-    for (const badChainId of ["0xdeadbeef", "0x539", "0x89"]) {
-      await expect(
-        codeOf(
-          r.handler.handle(SITE, {
-            method: "wallet_addEthereumChain",
-            params: [chainParam(badChainId, "Evil", [ATTACKER_RPC])],
-          }),
+    await expect(
+      Promise.all(
+        ["0xdeadbeef", "0x539", "0x89"].map(async (badChainId) =>
+          codeOf(
+            r.handler.handle(SITE, {
+              method: "wallet_addEthereumChain",
+              params: [chainParam(badChainId, "Evil", [ATTACKER_RPC])],
+            }),
+          ),
         ),
-      ).resolves.toBe(4902);
-    }
+      ),
+    ).resolves.toStrictEqual([4902, 4902, 4902]);
     expect(r.connections.pending()).toHaveLength(0);
     expect(r.networks.getState().customRpc).toStrictEqual({});
     expect(r.networks.enabled("evm")).not.toContain(POLYGON);
@@ -347,9 +371,9 @@ describe("connect methods", () => {
       expect(r.connections.pending()).toHaveLength(1);
     });
     expect(r.networks.enabled("evm")).not.toContain(SEPOLIA);
-    const rejEntry = r.connections.pending()[0];
+    const rejEntry = firstPending(r.connections);
     expect(rejEntry).toMatchObject({ kind: "network", network: SEPOLIA, activate: false });
-    r.connections.rejectConnection(rejEntry?.id ?? "");
+    r.connections.rejectConnection(rejEntry.id);
     await expect(rejected).resolves.toBe(4001);
     expect(r.networks.enabled("evm")).not.toContain(SEPOLIA);
 
@@ -361,13 +385,13 @@ describe("connect methods", () => {
     await vi.waitFor(() => {
       expect(r.connections.pending()).toHaveLength(1);
     });
-    const okEntry = r.connections.pending()[0];
-    const preview = await r.connections.previewConnection(okEntry?.id ?? "");
+    const okEntry = firstPending(r.connections);
+    const preview = await r.connections.previewConnection(okEntry.id);
     expect(preview.availableNetworks).toStrictEqual([SEPOLIA]);
     expect(preview.selectedAccounts).toStrictEqual([]);
     expect(r.networks.enabled("evm")).not.toContain(SEPOLIA);
-    await r.connections.approveConnection(okEntry?.id ?? "", {
-      accounts: preview.scopes[SEPOLIA]?.availableAccounts ?? [],
+    await r.connections.approveConnection(okEntry.id, {
+      accounts: scopeAccounts(preview.scopes, SEPOLIA),
       network: SEPOLIA,
     });
     await expect(approved).resolves.toBeNull();
@@ -421,15 +445,30 @@ describe("connect methods", () => {
     await r.connect(SITE);
 
     // Missing decimals, missing symbol, and mismatched page symbol reject -32602 without approval.
-    for (const params of [
-      { type: "ERC20", options: { address: noDecimals } },
-      { type: "ERC20", options: { address: noSymbol } },
-      { type: "ERC20", options: { address: token, symbol: "USDC" } },
-    ]) {
-      await expect(
-        codeOf(r.handler.handle(SITE, { method: "wallet_watchAsset", params })),
-      ).resolves.toBe(-32_602);
-    }
+    await expect(
+      codeOf(
+        r.handler.handle(SITE, {
+          method: "wallet_watchAsset",
+          params: { type: "ERC20", options: { address: noDecimals } },
+        }),
+      ),
+    ).resolves.toBe(-32_602);
+    await expect(
+      codeOf(
+        r.handler.handle(SITE, {
+          method: "wallet_watchAsset",
+          params: { type: "ERC20", options: { address: noSymbol } },
+        }),
+      ),
+    ).resolves.toBe(-32_602);
+    await expect(
+      codeOf(
+        r.handler.handle(SITE, {
+          method: "wallet_watchAsset",
+          params: { type: "ERC20", options: { address: token, symbol: "USDC" } },
+        }),
+      ),
+    ).resolves.toBe(-32_602);
     expect(Object.keys(r.requests.getState().requests)).toHaveLength(0);
 
     // User rejection returns 4001 and persists nothing.
@@ -448,7 +487,7 @@ describe("connect methods", () => {
       (x) => x.stage === "awaiting-approval",
     );
     expect(rejReq?.display).toMatchObject({ kind: "token.watch", symbol: "TKN", decimals: 18 });
-    r.requests.reject(rejReq?.id ?? "");
+    r.requests.reject(awaitingRequestId(r.requests));
     await expect(rejected).resolves.toBe(4001);
     expect(r.assets.isTracked(MAINNET, token)).toBe(false);
 
@@ -470,10 +509,7 @@ describe("connect methods", () => {
         Object.values(r.requests.getState().requests).some((x) => x.stage === "awaiting-approval"),
       ).toBe(true);
     });
-    const okReq = Object.values(r.requests.getState().requests).find(
-      (x) => x.stage === "awaiting-approval",
-    );
-    await r.requests.approve(okReq?.id ?? "", "watch-asset");
+    await r.requests.approve(awaitingRequestId(r.requests), "watch-asset");
     await expect(watching).resolves.toBe(true);
 
     // Provenance survives refreshes.

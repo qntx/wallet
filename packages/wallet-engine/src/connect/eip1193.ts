@@ -515,7 +515,7 @@ export class Eip1193Handler {
     group: AccountGroup,
     build: (account: AccountRef) => SignRequest,
   ): Promise<string> {
-    const { connections, requests } = this.options;
+    const { requests } = this.options;
     const account = { kind: "hd", ...group, template: "evm.bip44" } as const;
     try {
       const pending = await requests.prepare({
@@ -895,7 +895,10 @@ function currentAccounts(
 const byOrigin = (sessions: Readonly<Record<string, ConnectionSession>>) =>
   new Map(Object.values(sessions).map((s) => [s.origin.origin, s]));
 
-function diffSessions(before: ConnectionState, after: ConnectionState): ReadonlyArray<Eip1193Event> {
+function diffSessions(
+  before: ConnectionState,
+  after: ConnectionState,
+): ReadonlyArray<Eip1193Event> {
   const events: Eip1193Event[] = [];
   const prev = byOrigin(before.sessions);
   const next = byOrigin(after.sessions);

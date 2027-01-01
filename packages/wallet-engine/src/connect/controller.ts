@@ -295,6 +295,19 @@ export const evmChainId = (network: string): number | undefined => {
 
 const caip10 = (network: string, address: string): string => `${network}:${address}`;
 
+const dedupe = (items: ReadonlyArray<string>): string[] => [...new Set(items)];
+
+const makePreviewScope = (
+  availableAccounts: ReadonlyArray<string>,
+  methods: ReadonlyArray<string>,
+  notifications: ReadonlyArray<string>,
+): ConnectionPreviewScope => ({
+  availableAccounts,
+  selectedAccounts: [],
+  methods,
+  notifications,
+});
+
 const addressOf = (account: string): string => account.slice(account.lastIndexOf(":") + 1);
 
 const encodeJson = (value: unknown): Uint8Array => new TextEncoder().encode(JSON.stringify(value));
@@ -654,10 +667,10 @@ export class ConnectionController extends Controller<ConnectionState> {
           this.options.invalidate(session.origin.origin);
         }
         const nextGroup = this.options.selectedGroup();
-        this.update((state) => ({
-          ...state,
-          ...(nextGroup === undefined ? { selectedGroup: undefined } : { selectedGroup: nextGroup }),
-        }));
+        this.update((state) => {
+          const { selectedGroup: _gone, ...rest } = state;
+          return nextGroup === undefined ? rest : { ...rest, selectedGroup: nextGroup };
+        });
       });
       this.admission = owner;
       const initialGroup = this.options.selectedGroup();
@@ -944,7 +957,8 @@ export class ConnectionController extends Controller<ConnectionState> {
 
   /**
    * Builds a prospective CAIP-25 connection preview for pending request `id`. By default zero
-   * accounts and zero networks are selected; the caller commits only the user's explicit selection.
+   * accounts and zero networks are selected; the caller commits only the user's explicit
+   * selection.
    */
   async previewConnection(id: string): Promise<ConnectionPreview> {
     const owner = this.requireOwner();
@@ -1042,7 +1056,8 @@ export class ConnectionController extends Controller<ConnectionState> {
       const sessionIdentity = identity ?? existing?.identity;
       const sessionTronNetwork = tronNetwork ?? (groupChanged ? undefined : existing?.tronNetwork);
       /* A later grant (e.g. an added network) keeps policies for unchanged owners. */
-      const nostrPolicy = grant.nostr?.policy ?? (identityChanged ? undefined : existing?.nostrPolicy);
+      const nostrPolicy =
+        grant.nostr?.policy ?? (identityChanged ? undefined : existing?.nostrPolicy);
       const lightningPolicy =
         grant.lightning?.policy ?? (groupChanged ? undefined : existing?.lightningPolicy);
       const session: ConnectionSession = {
@@ -1052,9 +1067,9 @@ export class ConnectionController extends Controller<ConnectionState> {
         currentNetwork:
           entry.activate === false && existing !== undefined
             ? existing.currentNetwork
-            : grant.network !== ""
-              ? grant.network
-              : (Object.keys(scopes)[0] ?? existing?.currentNetwork ?? ""),
+            : grant.network === ""
+              ? (Object.keys(scopes)[0] ?? existing?.currentNetwork ?? "")
+              : grant.network,
         ...(sessionGroup === undefined ? {} : { group: sessionGroup }),
         ...(sessionIdentity === undefined ? {} : { identity: sessionIdentity }),
         ...(sessionTronNetwork === undefined ? {} : { tronNetwork: sessionTronNetwork }),
@@ -1356,10 +1371,10 @@ export class ConnectionController extends Controller<ConnectionState> {
       }
       this.requireOwner();
       this.identity = ref;
-      this.update((state) => ({
-        ...state,
-        ...(ref === undefined ? { activeIdentity: undefined } : { activeIdentity: ref }),
-      }));
+      this.update((state) => {
+        const { activeIdentity: _gone, ...rest } = state;
+        return ref === undefined ? rest : { ...rest, activeIdentity: ref };
+      });
       for (const session of Object.values(this.getState().sessions)) {
         const scope = session.scopes["nostr"];
         if (scope === undefined || scope.accounts.length === 0) {
@@ -1474,16 +1489,6 @@ export class ConnectionController extends Controller<ConnectionState> {
 
   private async buildPreview(entry: PendingConnection): Promise<ConnectionPreview> {
     const scopes: Record<string, ConnectionPreviewScope> = {};
-    const makeScope = (
-      availableAccounts: ReadonlyArray<string>,
-      methods: ReadonlyArray<string>,
-      notifications: ReadonlyArray<string>,
-    ): ConnectionPreviewScope => ({
-      availableAccounts,
-      selectedAccounts: [],
-      methods,
-      notifications,
-    });
     const base = {
       id: entry.id,
       origin: entry.origin,
@@ -1498,8 +1503,9 @@ export class ConnectionController extends Controller<ConnectionState> {
       if (identity === undefined) {
         throw userRejectedRequest("no nostr identity is selected");
       }
-      const pubkey = (await this.options.nostrPubkey(identity)).toLowerCase();
-      scopes["nostr"] = makeScope([`nostr:${pubkey}`], NOSTR_METHODS, []);
+      const rawPubkey = await this.options.nostrPubkey(identity);
+      const pubkey = rawPubkey.toLowerCase();
+      scopes["nostr"] = makePreviewScope([`nostr:${pubkey}`], NOSTR_METHODS, []);
       return { ...base, scopes, availableNetworks: ["nostr"], identity };
     }
     const group = this.options.selectedGroup();
@@ -1507,7 +1513,7 @@ export class ConnectionController extends Controller<ConnectionState> {
       throw new Error("no account group is selected");
     }
     if (entry.namespace === "lightning") {
-      scopes["lightning"] = makeScope(
+      scopes["lightning"] = makePreviewScope(
         [`spark:${group.walletId}:${String(group.groupIndex)}`],
         LIGHTNING_METHODS,
         [],
@@ -1522,7 +1528,7 @@ export class ConnectionController extends Controller<ConnectionState> {
       for (const network of networks) {
         // oxlint-disable-next-line eslint/no-await-in-loop -- deterministic scope ordering
         const address = await this.options.solanaAddress(group, network);
-        scopes[network] = makeScope([caip10(network, address)], SOLANA_METHODS, ["change"]);
+        scopes[network] = makePreviewScope([caip10(network, address)], SOLANA_METHODS, ["change"]);
       }
       return { ...base, scopes, availableNetworks: networks, group };
     }
@@ -1533,7 +1539,11 @@ export class ConnectionController extends Controller<ConnectionState> {
       for (const network of networks) {
         // oxlint-disable-next-line eslint/no-await-in-loop -- deterministic scope ordering
         const address = await this.options.tronAddress(group, network);
-        scopes[network] = makeScope([caip10(network, address)], TRON_METHODS, TRON_NOTIFICATIONS);
+        scopes[network] = makePreviewScope(
+          [caip10(network, address)],
+          TRON_METHODS,
+          TRON_NOTIFICATIONS,
+        );
       }
       return { ...base, scopes, availableNetworks: networks, group };
     }
@@ -1544,7 +1554,7 @@ export class ConnectionController extends Controller<ConnectionState> {
       for (const network of networks) {
         // oxlint-disable-next-line eslint/no-await-in-loop -- deterministic scope ordering
         const scope = await this.bitcoinScope(group, network);
-        scopes[network] = makeScope(scope.accounts, scope.methods, scope.notifications);
+        scopes[network] = makePreviewScope(scope.accounts, scope.methods, scope.notifications);
       }
       return { ...base, scopes, availableNetworks: networks, group };
     }
@@ -1554,12 +1564,14 @@ export class ConnectionController extends Controller<ConnectionState> {
           ? [entry.network]
           : []
         : enabled.filter(
-            (n) => evmChainId(n) !== undefined && (entry.network === undefined || n === entry.network),
+            (n) =>
+              evmChainId(n) !== undefined && (entry.network === undefined || n === entry.network),
           );
     for (const network of networks) {
       // oxlint-disable-next-line eslint/no-await-in-loop -- deterministic scope ordering
-      const address = (await this.options.evmAddress(group, network)).toLowerCase();
-      scopes[network] = makeScope(
+      const rawAddress = await this.options.evmAddress(group, network);
+      const address = rawAddress.toLowerCase();
+      scopes[network] = makePreviewScope(
         [caip10(network, address)],
         SESSION_METHODS,
         SESSION_NOTIFICATIONS,
@@ -1596,7 +1608,6 @@ export class ConnectionController extends Controller<ConnectionState> {
       }
       return found;
     };
-    const dedupe = (items: ReadonlyArray<string>): string[] => [...new Set(items)];
 
     if (entry.namespace === "nostr") {
       if (grant.nostr === undefined) {
@@ -1608,7 +1619,11 @@ export class ConnectionController extends Controller<ConnectionState> {
       }
       if (grant.scopes !== undefined) {
         const keys = Object.keys(grant.scopes);
-        if (keys.length !== 1 || keys[0] !== "nostr" || (grant.scopes["nostr"]?.length ?? 0) === 0) {
+        if (
+          keys.length !== 1 ||
+          keys[0] !== "nostr" ||
+          (grant.scopes["nostr"]?.length ?? 0) === 0
+        ) {
           throw invalidParams("invalid nostr scope selection");
         }
         for (const account of grant.scopes["nostr"] ?? []) {
@@ -1678,9 +1693,9 @@ export class ConnectionController extends Controller<ConnectionState> {
       }
       const tronNetwork =
         entry.namespace === "tron"
-          ? grant.network !== ""
-            ? grant.network
-            : selectedNetworks[0]
+          ? grant.network === ""
+            ? selectedNetworks[0]
+            : grant.network
           : undefined;
       return {
         scopes,
@@ -1690,7 +1705,7 @@ export class ConnectionController extends Controller<ConnectionState> {
     }
 
     const selectedNetworks = dedupe(
-      grant.networks ?? (grant.network !== "" ? [grant.network] : []),
+      grant.networks ?? (grant.network === "" ? [] : [grant.network]),
     );
     if (selectedNetworks.length === 0) {
       throw invalidParams("at least one enabled network must be selected");
@@ -1715,7 +1730,9 @@ export class ConnectionController extends Controller<ConnectionState> {
               const prefixed = candidate.startsWith(`${network}:`)
                 ? candidate
                 : caip10(network, candidate);
-              return offered.availableAccounts.some((a) => (evm ? a.toLowerCase() : a) === prefixed);
+              return offered.availableAccounts.some(
+                (a) => (evm ? a.toLowerCase() : a) === prefixed,
+              );
             });
       if (matched.length === 0) {
         throw invalidParams(`no previewed account selected for ${network}`);

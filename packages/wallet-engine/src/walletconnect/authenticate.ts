@@ -177,7 +177,8 @@ export const handleAuthenticate = async (
   } catch {
     // Auth requests are short-lived — a rejection, expiry or mid-approval lock ends the request
     // outright; it is refused on the wire rather than requeued like a session request.
-    return reject("the signature request did not complete");
+    await reject("the signature request did not complete");
+    return;
   }
   if (!deps.current()) {
     return;

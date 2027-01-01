@@ -75,6 +75,7 @@ const METHODS = [
 ];
 const EVENTS = ["accountsChanged", "chainChanged"];
 const USER_REJECTED = 5000;
+const UNAUTHORIZED = 4100;
 
 const evmRpc = (chainId: string): Record<string, unknown> => ({
   eth_chainId: chainId,
@@ -863,7 +864,7 @@ describe("walletconnect session requests", () => {
   );
 
   it(
-    "re-points the session to the newly selected group — session_update plus accountsChanged",
+    "hides accounts on ungranted group switch and restores them on return",
     { timeout: 150_000 },
     async () => {
       walletConnectRelay.reset();
@@ -871,6 +872,7 @@ describe("walletconnect session requests", () => {
       const client = await dapp();
       const { session, live } = await established(r, client);
       const first = accountOf(session, EVM1);
+      const from = getAddress(first);
       const events: Array<{ name: string; chainId: string; data: unknown }> = [];
       const updates: SessionTypes.Namespaces[] = [];
       client.on("session_event", (event) => {
@@ -885,28 +887,44 @@ describe("walletconnect session requests", () => {
       });
       const other = await r.wallet.wallets.importMnemonic({ mnemonic: SECOND });
       r.engine.accounts.select(other.walletId, 0);
-      // Each granted chain pushes its own accountsChanged carrying that chain's CAIP-10s.
+      // Switching to an ungranted group hides the original accounts without repointing.
+      await until(() =>
+        [EVM1, SEPOLIA].every((chainId) =>
+          events.some(
+            (e) =>
+              e.name === "accountsChanged" &&
+              e.chainId === chainId &&
+              Array.isArray(e.data) &&
+              e.data.length === 0,
+          ),
+        ),
+      );
+      const stored = sessionOf(r, live.topic);
+      if (stored === undefined) {
+        throw new Error("session revoked");
+      }
+      expect(accountOf(stored, EVM1)).toBe(first);
+      expect(updates).toHaveLength(0);
+      const message = `0x${Buffer.from("blocked while switched", "utf8").toString("hex")}`;
+      await expect(
+        client.request({
+          topic: live.topic,
+          chainId: EVM1,
+          request: { method: "personal_sign", params: [message, from] },
+        }),
+      ).rejects.toMatchObject({ code: UNAUTHORIZED });
+      events.length = 0;
+      // Switching back restores the consenting group's accounts.
+      r.engine.accounts.select(r.walletId, 0);
       await until(() =>
         [EVM1, SEPOLIA].every((chainId) =>
           events.some((e) => e.name === "accountsChanged" && e.chainId === chainId),
         ),
       );
-      const repointed = sessionOf(r, live.topic);
-      if (repointed === undefined) {
-        throw new Error("session revoked");
-      }
-      const second = accountOf(repointed, EVM1);
-      expect(second).not.toBe(first);
       for (const chainId of [EVM1, SEPOLIA]) {
         const event = events.find((e) => e.name === "accountsChanged" && e.chainId === chainId);
-        expect(event?.data).toStrictEqual([`${chainId}:${second}`]);
+        expect(event?.data).toStrictEqual([`${chainId}:${first}`]);
       }
-      await until(() => updates.length > 0);
-      const last = updates.at(-1);
-      expect(last?.["eip155"]?.accounts).toStrictEqual([
-        `${EVM1}:${second}`,
-        `${SEPOLIA}:${second}`,
-      ]);
       await r.wc.dispose();
     },
   );
@@ -1803,7 +1821,7 @@ describe("walletconnect one-click auth", () => {
   );
 
   it(
-    "ends the auth session when a group switch changes the accounts it advertises",
+    "keeps the auth session bound to its consenting group across group switches",
     { timeout: 120_000 },
     async () => {
       walletConnectRelay.reset();
@@ -1820,17 +1838,37 @@ describe("walletconnect one-click auth", () => {
       if (session === undefined) {
         throw new Error("no session settled");
       }
+      const stored = sessionOf(r, session.topic);
+      if (stored === undefined) {
+        throw new Error("no stored auth session");
+      }
+      const first = accountOf(stored, EVM1);
+      const from = getAddress(first);
       const deleted: string[] = [];
       client.on("session_delete", (event) => {
         deleted.push(event.topic);
       });
-      // The wallet cannot repoint a session it does not control — the switch leaves it
-      // serving accounts the wallet no longer offers, so the session must end instead.
+      // Auth grants stay bound to their consenting group: switching hides access without deleting.
       const other = await r.wallet.wallets.importMnemonic({ mnemonic: SECOND });
       r.engine.accounts.select(other.walletId, 0);
-      await until(() => deleted.includes(session.topic));
-      await until(() => sessionOf(r, session.topic) === undefined);
-      expect(deleted).toStrictEqual([session.topic]);
+      await until(() => r.engine.accounts.getState().selected?.walletId === other.walletId);
+      const message = `0x${Buffer.from("auth group check", "utf8").toString("hex")}`;
+      await expect(
+        client.request({
+          topic: session.topic,
+          chainId: EVM1,
+          request: { method: "personal_sign", params: [message, from] },
+        }),
+      ).rejects.toMatchObject({ code: UNAUTHORIZED });
+      expect(deleted).toStrictEqual([]);
+      expect(sessionOf(r, session.topic)?.group).toStrictEqual(stored.group);
+      // Switching back restores signing on the consenting group.
+      r.engine.accounts.select(r.walletId, 0);
+      await until(() => r.engine.accounts.getState().selected?.walletId === r.walletId);
+      const signed = await call(r, client, session, "personal_sign", [message, from], EVM1);
+      await signed.approve();
+      const result = await signed.settled;
+      expect("value" in result).toBe(true);
       await r.wc.dispose();
     },
   );

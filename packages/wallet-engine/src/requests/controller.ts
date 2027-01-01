@@ -27,8 +27,8 @@ import { isTronAddress, lookupTronToken, tronTokenTable } from "@qntx/wallet-cha
 import type { SparkAccountRef } from "@qntx/wallet/protocol";
 
 import type { AddressBookController } from "../addresses/controller.ts";
-import type { TokenProvenance } from "../assets/controller.ts";
 import { normalizeAddress } from "../addresses/normalize.ts";
+import type { TokenProvenance } from "../assets/controller.ts";
 import { unsignedSolanaWire } from "../chains/solana-wire.ts";
 import type { SolanaAccountCreation } from "../chains/solana.ts";
 import type { TronFeeQuote } from "../chains/tron.ts";
@@ -652,11 +652,7 @@ export type RequestControllerOptions = {
       network: string,
       address: string,
     ) => Promise<{ readonly symbol: string; readonly decimals: number }>;
-    readonly add: (
-      network: string,
-      address: string,
-      provenance?: TokenProvenance,
-    ) => Promise<void>;
+    readonly add: (network: string, address: string, provenance?: TokenProvenance) => Promise<void>;
   };
   /**
    * The vault's blind-signing setting (`WalletSnapshot.blindSigning`); `approve` refuses a blind

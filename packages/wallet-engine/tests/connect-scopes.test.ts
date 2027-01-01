@@ -12,10 +12,10 @@ import { ConnectionController } from "../src/connect/controller.ts";
 import type { AccountGroup } from "../src/connect/controller.ts";
 import { ProviderError } from "../src/connect/errors.ts";
 import { SOLANA_CHAIN_IDS } from "../src/connect/solana.ts";
+import { NetworkController } from "../src/networks/controller.ts";
 import { RequestController } from "../src/requests/controller.ts";
 import type { SparkController } from "../src/spark/controller.ts";
 import { createMemoryEngineStore } from "../src/store/memory.ts";
-import { NetworkController } from "../src/networks/controller.ts";
 import { TransactionController } from "../src/transactions/controller.ts";
 import { bookDeps, idleNetworkDeps, simulateSolanaStub } from "./send-helpers.ts";
 
@@ -176,27 +176,51 @@ async function makeRig() {
   };
 }
 
+const firstPendingId = (connections: { pending: () => ReadonlyArray<{ id: string }> }): string => {
+  const [entry] = connections.pending();
+  if (entry === undefined) {
+    throw new Error("no pending connection");
+  }
+  return entry.id;
+};
+
+const scopeAccounts = (
+  scopes: Readonly<Record<string, { readonly availableAccounts: ReadonlyArray<string> }>>,
+  network: string,
+): ReadonlyArray<string> => scopes[network]?.availableAccounts ?? [];
+
+const storedConnectionCount = (backing: {
+  readonly collections: ReadonlyMap<string, ReadonlyMap<string, unknown>>;
+}): number => backing.collections.get("connections")?.size ?? 0;
+
+const scopeSelected = (
+  scopes: Readonly<Record<string, { readonly selectedAccounts: ReadonlyArray<string> }>>,
+  network: string,
+): ReadonlyArray<string> => scopes[network]?.selectedAccounts ?? [];
+
 describe("CAIP-25 connection previews and exact scopes", () => {
   // @spec WE-CONN-SCOPES
   it("grants_exact_caip25_account_scopes", async () => {
     const r = await makeRig();
-    const addr0 = (await r.addressAt(0, MAINNET)).toLowerCase();
-    const addr0Sep = (await r.addressAt(0, SEPOLIA)).toLowerCase();
+    const rawAddr0 = await r.addressAt(0, MAINNET);
+    const addr0 = rawAddr0.toLowerCase();
+    const rawAddr0Sep = await r.addressAt(0, SEPOLIA);
+    const addr0Sep = rawAddr0Sep.toLowerCase();
 
     // Pending EVM preview selects zero accounts and zero networks by default.
     const evmReq = r.connections.request({ kind: "browser", origin: SITE }, { kind: "connect" });
     await vi.waitFor(() => {
       expect(r.connections.pending()).toHaveLength(1);
     });
-    const evmId = r.connections.pending()[0]?.id ?? "";
+    const evmId = firstPendingId(r.connections);
     const evmPreview = await r.connections.previewConnection(evmId);
     expect(evmPreview.selectedAccounts).toStrictEqual([]);
     expect(evmPreview.selectedNetworks).toStrictEqual([]);
     expect(evmPreview.availableNetworks.toSorted()).toStrictEqual([MAINNET, SEPOLIA].toSorted());
-    expect(evmPreview.scopes[MAINNET]?.selectedAccounts).toStrictEqual([]);
-    expect(evmPreview.scopes[MAINNET]?.availableAccounts).toStrictEqual([`${MAINNET}:${addr0}`]);
-    expect(evmPreview.scopes[SEPOLIA]?.selectedAccounts).toStrictEqual([]);
-    expect(evmPreview.scopes[SEPOLIA]?.availableAccounts).toStrictEqual([`${SEPOLIA}:${addr0Sep}`]);
+    expect(scopeSelected(evmPreview.scopes, MAINNET)).toStrictEqual([]);
+    expect(scopeAccounts(evmPreview.scopes, MAINNET)).toStrictEqual([`${MAINNET}:${addr0}`]);
+    expect(scopeSelected(evmPreview.scopes, SEPOLIA)).toStrictEqual([]);
+    expect(scopeAccounts(evmPreview.scopes, SEPOLIA)).toStrictEqual([`${SEPOLIA}:${addr0Sep}`]);
 
     // Failure cases reject with -32602 and leave zero persisted grant.
     await expect(
@@ -258,7 +282,7 @@ describe("CAIP-25 connection previews and exact scopes", () => {
         }),
       ),
     ).resolves.toBe(-32_602);
-    expect(r.backing.collections.get("connections")?.size ?? 0).toBe(0);
+    expect(storedConnectionCount(r.backing)).toBe(0);
     expect(r.connections.session(SITE)).toBeUndefined();
 
     // Commit exact multi-network CAIP-25 scope back on group 0.
@@ -280,7 +304,7 @@ describe("CAIP-25 connection previews and exact scopes", () => {
     await vi.waitFor(() => {
       expect(r.connections.pending()).toHaveLength(1);
     });
-    const singleSession = await r.connections.approveConnection(r.connections.pending()[0]?.id ?? "", {
+    const singleSession = await r.connections.approveConnection(firstPendingId(r.connections), {
       accounts: [addr0],
       network: MAINNET,
     });
@@ -295,11 +319,11 @@ describe("CAIP-25 connection previews and exact scopes", () => {
     await vi.waitFor(() => {
       expect(r.connections.pending()).toHaveLength(1);
     });
-    const btcId = r.connections.pending()[0]?.id ?? "";
+    const btcId = firstPendingId(r.connections);
     const btcPreview = await r.connections.previewConnection(btcId);
     expect(btcPreview.selectedAccounts).toStrictEqual([]);
-    expect(btcPreview.scopes[BTC_MAIN]?.selectedAccounts).toStrictEqual([]);
-    expect(btcPreview.scopes[BTC_MAIN]?.availableAccounts).toStrictEqual([
+    expect(scopeSelected(btcPreview.scopes, BTC_MAIN)).toStrictEqual([]);
+    expect(scopeAccounts(btcPreview.scopes, BTC_MAIN)).toStrictEqual([
       `${BTC_MAIN}:bc1qpay0`,
       `${BTC_MAIN}:bc1pord0`,
     ]);
@@ -336,10 +360,10 @@ describe("CAIP-25 connection previews and exact scopes", () => {
     await vi.waitFor(() => {
       expect(r.connections.pending()).toHaveLength(1);
     });
-    const solId = r.connections.pending()[0]?.id ?? "";
+    const solId = firstPendingId(r.connections);
     const solPreview = await r.connections.previewConnection(solId);
     expect(solPreview.selectedAccounts).toStrictEqual([]);
-    expect(solPreview.scopes[SOL_MAIN]?.selectedAccounts).toStrictEqual([]);
+    expect(scopeSelected(solPreview.scopes, SOL_MAIN)).toStrictEqual([]);
     const solSession = await r.connections.approveConnection(solId, {
       accounts: [],
       network: SOL_MAIN,

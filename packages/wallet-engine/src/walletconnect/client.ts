@@ -921,20 +921,31 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
     );
     const wasVisible = this.lastActive.get(topic);
     this.lastActive.set(topic, visible);
-    if (wasVisible !== undefined && wasVisible !== visible) {
-      for (const [chainId, accounts] of Object.entries(session.scopes)) {
+    const snapshot = this.options.wallet.getSnapshot();
+    const walletExists =
+      session.group === undefined ||
+      snapshot.vault.status !== "unlocked" ||
+      snapshot.wallets.some((w) => w.walletId === session.group?.walletId);
+    if (controlled && walletExists && wasVisible !== undefined && wasVisible !== visible) {
+      for (const [chainId, scope] of Object.entries(session.scopes)) {
         if (!this.current(session)) {
           return;
         }
-        const offered = recomputed[chainId.split(":")[0] ?? ""];
-        if (offered !== undefined && offered.events.includes("accountsChanged")) {
+        const namespaceKey = chainId.split(":")[0] ?? "";
+        const offered = recomputed[namespaceKey];
+        const row = ROWS[namespaceKey];
+        if (
+          row !== undefined &&
+          offered !== undefined &&
+          offered.events.includes("accountsChanged")
+        ) {
           // oxlint-disable-next-line eslint/no-await-in-loop -- events go out in chain order
           await this.kit
             .emitSessionEvent({
               topic,
               event: {
                 name: "accountsChanged",
-                data: visible ? [...accounts.accounts] : [],
+                data: visible ? [...row.accounts(scope)] : [],
               },
               chainId,
             })

@@ -89,6 +89,17 @@ const INVALID_EVENT = "invalid event";
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
 const isInt = (v: unknown): v is number => Number.isSafeInteger(v);
+const cryptPair = (params: unknown): readonly [string, string] => {
+  if (!Array.isArray(params)) {
+    throw invalidParams("expected [peer, text]");
+  }
+  const [peer, text] = params as ReadonlyArray<unknown>;
+  if (!isStr(peer) || !isStr(text)) {
+    throw invalidParams("expected [peer, text]");
+  }
+  return [peer, text];
+};
+
 const isStr = (v: unknown): v is string => typeof v === "string";
 
 /**
@@ -159,26 +170,16 @@ export class Nip07Handler {
       case "nip04.encrypt":
       case "nip04.decrypt":
       case "nip44.encrypt":
-      case "nip44.decrypt":
+      case "nip44.decrypt": {
         if (caller.kind === "miniapp" && request.method.startsWith("nip04.")) {
           throw unsupportedMethod(request.method);
         }
         connections.authorize(caller.origin, "nostr", request.method);
-        if (
-          !Array.isArray(request.params) ||
-          !isStr(request.params[0]) ||
-          !isStr(request.params[1])
-        ) {
-          throw invalidParams("expected [peer, text]");
-        }
+        const [peer, text] = cryptPair(request.params);
         return useSession(connections, caller.origin, async () =>
-          this.crypt(
-            caller.origin,
-            request.method,
-            (request.params as ReadonlyArray<string>)[0] ?? "",
-            (request.params as ReadonlyArray<string>)[1] ?? "",
-          ),
+          this.crypt(caller.origin, request.method, peer, text),
         );
+      }
 
       default:
         throw unsupportedMethod(request.method);

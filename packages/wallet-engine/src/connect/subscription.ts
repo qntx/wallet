@@ -7,9 +7,9 @@ const grants = (sessions: Sessions) =>
   new Map(Object.values(sessions).map((s) => [s.origin.origin, s.scopes]));
 
 /**
- * Fans events derived from session or active-group changes out to listeners. The store
- * subscription is created with the first listener and dropped with the last; `derive` may be async
- * (its events are then delivered once it settles).
+ * Fans events derived from session or active-group changes out to listeners. The store subscription
+ * is created with the first listener and dropped with the last; `derive` may be async (its events
+ * are then delivered once it settles).
  */
 export class SessionEvents<E extends { readonly origin: string }> {
   private readonly listeners = new Set<(event: E) => void>();

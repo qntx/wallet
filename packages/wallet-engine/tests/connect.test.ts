@@ -20,7 +20,7 @@ import {
   isSession,
   sessionAccounts,
 } from "../src/connect/controller.ts";
-import type { LightningPolicy, NostrPolicy } from "../src/connect/controller.ts";
+import type { ConnectionSession, LightningPolicy, NostrPolicy } from "../src/connect/controller.ts";
 import { Eip1193Handler } from "../src/connect/eip1193.ts";
 import type { Eip1193Event } from "../src/connect/eip1193.ts";
 import { ProviderError } from "../src/connect/errors.ts";
@@ -353,6 +353,26 @@ const TYPED = JSON.stringify({
   message: { contents: "hello" },
 });
 
+const countCancelledTimers = (
+  timers: ReadonlyArray<{ readonly ms: number; readonly cancelled: boolean }>,
+  ms: number,
+): number => {
+  let count = 0;
+  for (const timer of timers) {
+    if (timer.ms === ms && timer.cancelled) {
+      count += 1;
+    }
+  }
+  return count;
+};
+
+const expectSession = (session: ConnectionSession | undefined): ConnectionSession => {
+  if (session === undefined) {
+    throw new Error("missing session");
+  }
+  return session;
+};
+
 describe("connection sessions", () => {
   it("accepts https origins, rejects the rest, localhost only in development", async () => {
     const r = await rig();
@@ -428,10 +448,7 @@ describe("connection sessions", () => {
     const r = await rig();
     await r.connect();
     await r.connect(OTHER_SITE);
-    const otherGrant = r.connections.session(OTHER_SITE);
-    if (otherGrant === undefined) {
-      throw new Error("missing session");
-    }
+    const otherGrant = expectSession(r.connections.session(OTHER_SITE));
     r.advance(SESSION_TTL_MS - 1);
     await r.connections.touch(otherGrant);
     r.advance(2);
@@ -523,7 +540,7 @@ describe("session binding", () => {
     expect(awaitingRequest(r)).toBeUndefined();
     expect(r.connections.sessionAccounts(SITE, MAINNET)).toBeUndefined();
     await expect(r.handler.handle(SITE, { method: "eth_accounts" })).resolves.toStrictEqual([]);
-    expect(r.events.filter((e) => e.name === "accountsChanged").at(-1)).toStrictEqual({
+    expect(r.events.findLast((e) => e.name === "accountsChanged")).toStrictEqual({
       name: "accountsChanged",
       origin: SITE,
       accounts: [],
@@ -611,10 +628,7 @@ describe("session binding", () => {
   it("concurrent touch and grant writes on a switched group leave one consistent session", async () => {
     const r = await rig();
     await r.connect();
-    const initial = r.connections.session(SITE);
-    if (initial === undefined) {
-      throw new Error("missing session");
-    }
+    const initial = expectSession(r.connections.session(SITE));
     const release = r.gateEvm();
     const grant = r.connections.request({ kind: "browser", origin: SITE }, { kind: "connect" });
     await vi.waitFor(() => {
@@ -1985,7 +1999,7 @@ describe("pending connection limits", () => {
   it("cancels the timer on approve, reject, navigation and lock", async () => {
     const r = await rig();
     const cancelled = (): number =>
-      r.connectionTimers.filter((t) => t.ms === CONNECTION_REQUEST_TTL_MS && t.cancelled).length;
+      countCancelledTimers(r.connectionTimers, CONNECTION_REQUEST_TTL_MS);
     const rejected = settle(
       r.connections.request({ kind: "browser", origin: origin(1) }, { kind: "connect" }),
     );

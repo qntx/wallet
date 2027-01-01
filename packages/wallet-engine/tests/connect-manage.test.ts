@@ -109,7 +109,7 @@ async function makeRig(options: { connectionAdmission?: ConnectionAdmission } = 
     logger,
   });
   await transactions.init();
-  let connectionsRef: ConnectionController | undefined;
+  const ref: { connections?: ConnectionController } = {};
   const requests = new RequestController({
     phishing,
     blindSigning: () => false,
@@ -132,7 +132,7 @@ async function makeRig(options: { connectionAdmission?: ConnectionAdmission } = 
     setTimer: () => () => undefined,
     logger,
     recheckConnection: (origin) => {
-      connectionsRef?.session(origin);
+      ref.connections?.session(origin);
     },
   });
   await requests.init();
@@ -167,7 +167,11 @@ async function makeRig(options: { connectionAdmission?: ConnectionAdmission } = 
     solanaAddress: async (group) => Promise.resolve(`SoLaNaAdd${String(group.groupIndex)}`),
     tronAddress: async () => Promise.resolve(TRON_ADDR),
     bitcoinAddress: async (group, _network, purpose) =>
-      Promise.resolve(purpose === "payment" ? `bc1qpay${String(group.groupIndex)}` : `bc1pord${String(group.groupIndex)}`),
+      Promise.resolve(
+        purpose === "payment"
+          ? `bc1qpay${String(group.groupIndex)}`
+          : `bc1pord${String(group.groupIndex)}`,
+      ),
     enabledNetworks: () => [MAINNET, SEPOLIA, SOL_NET, BTC_NET, TRON_NET],
     nostrPubkey: async (ref) => Promise.resolve(NOSTR_PUBKEYS[ref.index] ?? NOSTR_PUBKEYS[0]),
     invalidate: (origin) => {
@@ -201,7 +205,7 @@ async function makeRig(options: { connectionAdmission?: ConnectionAdmission } = 
     }
   };
   const connections = makeController();
-  connectionsRef = connections;
+  ref.connections = connections;
   await connections.init();
   const handler = makeHandler(connections);
   const readFence = (): number | undefined => {
@@ -250,6 +254,47 @@ async function makeRig(options: { connectionAdmission?: ConnectionAdmission } = 
   };
 }
 
+const pendingId = (connections: ConnectionController): string => {
+  const [entry] = connections.pending();
+  if (entry === undefined) {
+    throw new Error("missing pending connection");
+  }
+  return entry.id;
+};
+
+const lastUsedAtOf = (connections: ConnectionController, origin: string): number =>
+  connections.session(origin)?.lastUsedAt ?? 0;
+
+const bitcoinAccountStub = (group: AccountGroup, purpose: "payment" | "ordinals") => ({
+  address:
+    purpose === "payment"
+      ? `bc1qpay${String(group.groupIndex)}`
+      : `bc1pord${String(group.groupIndex)}`,
+  publicKey: new Uint8Array(purpose === "payment" ? 33 : 32).fill(1),
+});
+
+const grantNamespace = async (
+  connections: ConnectionController,
+  origin: string,
+  namespace: "solana" | "bip122" | "tron",
+  network: string,
+): Promise<void> => {
+  const pending = connections.request({ kind: "browser", origin }, { kind: "connect", namespace });
+  await vi.waitFor(() => {
+    expect(connections.pending()).toHaveLength(1);
+  });
+  const id = pendingId(connections);
+  const preview = await connections.previewConnection(id);
+  await connections.approveConnection(id, {
+    accounts: [],
+    network,
+    scopes: Object.fromEntries(
+      Object.entries(preview.scopes).map(([net, scope]) => [net, scope.availableAccounts]),
+    ),
+  });
+  await pending;
+};
+
 describe("connection fencing and live expiry", () => {
   // @spec WE-CONN-FENCE
   it("fences_writes_and_expires_idle_sessions", async () => {
@@ -266,8 +311,8 @@ describe("connection fencing and live expiry", () => {
     await vi.waitFor(() => {
       expect(r.connections.pending()).toHaveLength(1);
     });
-    const pendingA = r.connections.pending()[0];
-    const sessionA = await r.connections.approveConnection(pendingA?.id ?? "", {
+    const pendingAId = pendingId(r.connections);
+    const sessionA = await r.connections.approveConnection(pendingAId, {
       accounts: [addr0],
       network: MAINNET,
     });
@@ -290,9 +335,9 @@ describe("connection fencing and live expiry", () => {
     expect(r.connections.session(SITE)).toBeUndefined();
     expect(r.backing.collections.get("connections")?.size).toBe(0);
 
-    await expect(
-      codeOf(r.connections.setCurrentNetwork(SITE, SEPOLIA, sessionA)),
-    ).resolves.toBe(4100);
+    await expect(codeOf(r.connections.setCurrentNetwork(SITE, SEPOLIA, sessionA))).resolves.toBe(
+      4100,
+    );
     expect(r.readFence()).toBe(2);
     expect(r.backing.collections.get("connections")?.size).toBe(0);
 
@@ -304,10 +349,10 @@ describe("connection fencing and live expiry", () => {
     await vi.waitFor(() => {
       expect(r.connections.pending()).toHaveLength(1);
     });
-    const newPending = r.connections.pending()[0];
+    const newPendingId = pendingId(r.connections);
     await expect(
       codeOf(
-        r.connections.approveConnection(newPending?.id ?? "", {
+        r.connections.approveConnection(newPendingId, {
           accounts: [addr0Sep],
           network: SEPOLIA,
         }),
@@ -350,7 +395,7 @@ describe("connection fencing and live expiry", () => {
     await vi.waitFor(() => {
       expect(manual.pending()).toHaveLength(1);
     });
-    const manualGrant = await manual.approveConnection(manual.pending()[0]?.id ?? "", {
+    const manualGrant = await manual.approveConnection(pendingId(manual), {
       accounts: [addr0],
       network: MAINNET,
     });
@@ -368,13 +413,13 @@ describe("connection fencing and live expiry", () => {
     await expect(manualHandler.handle(SITE, { method: "eth_accounts" })).resolves.toStrictEqual([
       addr0.toLowerCase(),
     ]);
-    const t1 = manual.session(SITE)?.lastUsedAt ?? 0;
+    const t1 = lastUsedAtOf(manual, SITE);
     expect(t1).toBe(t0 + 10_000);
 
     // Advancing 89 days keeps session live; advancing to 90 days expires it live.
-    r.advance(SESSION_TTL_MS - 1_000);
+    r.advance(SESSION_TTL_MS - 1000);
     expect(manual.session(SITE)).toBeDefined();
-    r.advance(1_000);
+    r.advance(1000);
     expect(manual.session(SITE)).toBeUndefined();
     r.fireTimers(SESSION_TTL_MS);
     await expect(codeOf(manual.touch(manualGrant))).resolves.toBe(4100);
@@ -386,7 +431,10 @@ describe("connection fencing and live expiry", () => {
     await manual.withdraw();
     expect(manual.getState().ready).toBe(false);
     const beforeCount = injected.length;
-    bridge.message(SITE, JSON.stringify({ v: 1, id: 1, doc: "d1", provider: "eip1193", method: "eth_accounts" }));
+    bridge.message(
+      SITE,
+      JSON.stringify({ v: 1, id: 1, doc: "d1", provider: "eip1193", method: "eth_accounts" }),
+    );
     expect(injected).toHaveLength(beforeCount);
 
     bridge.dispose();
@@ -398,8 +446,10 @@ describe("connection fencing and live expiry", () => {
   // @spec WE-CONN-IDENTITY
   it("binds_grants_to_consenting_identity_and_group", async () => {
     const r = await makeRig();
-    const addr0 = (await r.addressAt(0, MAINNET)).toLowerCase();
-    const addr1Sep = (await r.addressAt(1, SEPOLIA)).toLowerCase();
+    const rawAddr0 = await r.addressAt(0, MAINNET);
+    const addr0 = rawAddr0.toLowerCase();
+    const rawAddr1Sep = await r.addressAt(1, SEPOLIA);
+    const addr1Sep = rawAddr1Sep.toLowerCase();
     const evmEvents: Eip1193Event[] = [];
     const solEvents: SolanaEvent[] = [];
     const btcEvents: BitcoinEvent[] = [];
@@ -409,7 +459,10 @@ describe("connection fencing and live expiry", () => {
       connections: r.connections,
       requests: r.requests,
       solanaAccount: async (group) =>
-        Promise.resolve({ address: `SoLaNaAdd${String(group.groupIndex)}`, publicKey: new Uint8Array(32).fill(2) }),
+        Promise.resolve({
+          address: `SoLaNaAdd${String(group.groupIndex)}`,
+          publicKey: new Uint8Array(32).fill(2),
+        }),
       solanaNetwork: () => SOL_NET,
     });
     solana.subscribe((e) => solEvents.push(e));
@@ -417,17 +470,14 @@ describe("connection fencing and live expiry", () => {
       connections: r.connections,
       requests: r.requests,
       bitcoinAccount: async (group, _net, purpose) =>
-        Promise.resolve({
-          address: purpose === "payment" ? `bc1qpay${String(group.groupIndex)}` : `bc1pord${String(group.groupIndex)}`,
-          publicKey: new Uint8Array(purpose === "payment" ? 33 : 32).fill(1),
-        }),
+        Promise.resolve(bitcoinAccountStub(group, purpose)),
       bitcoinNetwork: () => BTC_NET,
     });
     bitcoin.subscribe((e) => btcEvents.push(e));
     const tron = new TronWalletHandler({
       connections: r.connections,
       requests: r.requests,
-      transactions: { submitDappTron: async () => Promise.resolve() },
+      transactions: { submitDappTron: async () => Promise.reject(new Error("unused")) },
       tronNetworks: () => [TRON_NET],
       tronNetwork: () => TRON_NET,
       isTracked: () => false,
@@ -444,39 +494,25 @@ describe("connection fencing and live expiry", () => {
     await vi.waitFor(() => {
       expect(r.connections.pending()).toHaveLength(1);
     });
-    const session = await r.connections.approveConnection(r.connections.pending()[0]?.id ?? "", {
+    const session = await r.connections.approveConnection(pendingId(r.connections), {
       accounts: [addr0],
       network: MAINNET,
     });
     await connectEvm;
-    for (const [namespace, network] of [
-      ["solana", SOL_NET],
-      ["bip122", BTC_NET],
-      ["tron", TRON_NET],
-    ] as const) {
-      const p = r.connections.request({ kind: "browser", origin: SITE }, { kind: "connect", namespace });
-      await vi.waitFor(() => {
-        expect(r.connections.pending()).toHaveLength(1);
-      });
-      const id = r.connections.pending()[0]?.id ?? "";
-      const preview = await r.connections.previewConnection(id);
-      await r.connections.approveConnection(id, {
-        accounts: [],
-        network,
-        scopes: Object.fromEntries(
-          Object.entries(preview.scopes).map(([net, scope]) => [net, scope.availableAccounts]),
-        ),
-      });
-      await p;
-    }
+    await grantNamespace(r.connections, SITE, "solana", SOL_NET);
+    await grantNamespace(r.connections, SITE, "bip122", BTC_NET);
+    await grantNamespace(r.connections, SITE, "tron", TRON_NET);
     const id0 = { kind: "derived" as const, walletId: r.walletId, index: 0 };
     const id1 = { kind: "derived" as const, walletId: r.walletId, index: 1 };
     await r.connections.setActiveIdentity(id0);
-    const nostrP = r.connections.request({ kind: "browser", origin: SITE }, { kind: "connect", namespace: "nostr" });
+    const nostrP = r.connections.request(
+      { kind: "browser", origin: SITE },
+      { kind: "connect", namespace: "nostr" },
+    );
     await vi.waitFor(() => {
       expect(r.connections.pending()).toHaveLength(1);
     });
-    await r.connections.approveConnection(r.connections.pending()[0]?.id ?? "", {
+    await r.connections.approveConnection(pendingId(r.connections), {
       accounts: [],
       network: MAINNET,
       nostr: { pubkey: NOSTR_PUBKEYS[0], policy: { signing: "ask", decrypt: false } },
@@ -497,11 +533,19 @@ describe("connection fencing and live expiry", () => {
     await expect(signing).resolves.toBe(4001);
 
     // Stored grant remains bound to group 0; live access is empty and emits empty accounts.
-    expect(r.connections.session(SITE)?.group).toStrictEqual({ walletId: r.walletId, groupIndex: 0 });
-    expect(r.storedSession(session.id)?.["group"]).toStrictEqual({ walletId: r.walletId, groupIndex: 0 });
+    expect(r.connections.session(SITE)?.group).toStrictEqual({
+      walletId: r.walletId,
+      groupIndex: 0,
+    });
+    expect(r.storedSession(session.id)?.["group"]).toStrictEqual({
+      walletId: r.walletId,
+      groupIndex: 0,
+    });
     expect(r.connections.sessionAccounts(SITE, MAINNET)).toBeUndefined();
     await expect(r.handler.handle(SITE, { method: "eth_accounts" })).resolves.toStrictEqual([]);
-    await expect(r.handler.handle(SITE, { method: "wallet_getPermissions" })).resolves.toStrictEqual([]);
+    await expect(
+      r.handler.handle(SITE, { method: "wallet_getPermissions" }),
+    ).resolves.toStrictEqual([]);
     await expect(
       codeOf(
         r.handler.handle(SITE, {
@@ -525,8 +569,14 @@ describe("connection fencing and live expiry", () => {
 
     // Switching back to consenting group 0 restores live access and emits accounts.
     r.select({ walletId: r.walletId, groupIndex: 0 });
-    await expect(r.handler.handle(SITE, { method: "eth_accounts" })).resolves.toStrictEqual([addr0]);
-    expect(evmEvents.at(-1)).toStrictEqual({ name: "accountsChanged", origin: SITE, accounts: [addr0] });
+    await expect(r.handler.handle(SITE, { method: "eth_accounts" })).resolves.toStrictEqual([
+      addr0,
+    ]);
+    expect(evmEvents.at(-1)).toStrictEqual({
+      name: "accountsChanged",
+      origin: SITE,
+      accounts: [addr0],
+    });
 
     // Switching to ungranted Nostr identity 1 revokes live NIP-07 access without deleting grant.
     await r.connections.setActiveIdentity(id1);
@@ -552,7 +602,7 @@ describe("connection fencing and live expiry", () => {
     await vi.waitFor(() => {
       expect(r.connections.pending()).toHaveLength(1);
     });
-    const updated = await r.connections.approveConnection(r.connections.pending()[0]?.id ?? "", {
+    const updated = await r.connections.approveConnection(pendingId(r.connections), {
       accounts: [addr1Sep],
       network: SEPOLIA,
     });

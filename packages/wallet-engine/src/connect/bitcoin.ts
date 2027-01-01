@@ -18,7 +18,13 @@ import type {
   ConnectionSession,
   ConnectionState,
 } from "./controller.ts";
-import { BITCOIN_METHODS, BITCOIN_PURPOSES, sameGroup, sessionAccounts, useSession } from "./controller.ts";
+import {
+  BITCOIN_METHODS,
+  BITCOIN_PURPOSES,
+  sameGroup,
+  sessionAccounts,
+  useSession,
+} from "./controller.ts";
 import {
   ProviderError,
   batchStopped,
