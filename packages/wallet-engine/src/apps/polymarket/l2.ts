@@ -37,6 +37,8 @@ export type PolymarketL2Request = {
   readonly method: PolymarketL2Method;
   /** A collateral observation must still belong to this session at dispatch. */
   readonly observe?: (credentials: PolymarketCredentials) => void;
+  /** Commit order recovery evidence after authorization, skew and header checks, before fetch. */
+  readonly beforeDispatch?: (credentials: PolymarketCredentials) => Promise<void>;
   /** The CLOB path — never carries a query string (queries ride unsigned on the URL). */
   readonly path: string;
   readonly query?: Readonly<Record<string, string | number | boolean>>;
@@ -151,6 +153,9 @@ export async function sendL2Request<T>(
     ...(input.body === undefined ? {} : { body: input.body }),
     timestamp,
   });
+  if (input.beforeDispatch) {
+    await input.beforeDispatch(credentials);
+  }
   try {
     return await http.request(
       {

@@ -24,7 +24,7 @@ import type {
 } from "../src/apps/polymarket/trade.ts";
 import { derivePolymarketWallets } from "../src/apps/polymarket/wallets.ts";
 import { createAppStorage } from "../src/apps/storage.ts";
-import type { AppGroup } from "../src/apps/types.ts";
+import type { AppGroup, AppStorage } from "../src/apps/types.ts";
 import type { AppAvailability } from "../src/gateway/contract/eligibility.ts";
 import { createMemoryEngineStore } from "../src/store/memory.ts";
 import {
@@ -65,6 +65,7 @@ type Captured = {
 };
 
 type FetchState = {
+  skewSeconds?: number;
   book?: Record<string, unknown>;
   post?: { status: number; body: unknown } | (() => never);
   orderLookup?: ReadonlyArray<{ status: number; body: unknown } | "absent" | "error">;
@@ -99,7 +100,7 @@ const makeFetch = (
       throw new Error(`unrecorded request: ${url.toString()}`);
     }
     if (url.pathname === "/time") {
-      return Response.json(Math.floor(now() / 1000));
+      return Response.json(Math.floor(now() / 1000) + (state.skewSeconds ?? 0));
     }
     if (url.pathname === "/book") {
       return Response.json(state.book ?? wireBook());
@@ -179,6 +180,7 @@ beforeAll(async () => {
 const env = (
   state: FetchState,
   availability: () => AppAvailability | undefined = () => "available",
+  backing = createMemoryEngineStore(),
 ): Env => {
   const requests: Captured[] = [];
   const timers = manualTimer(Date.now());
@@ -190,7 +192,7 @@ const env = (
     account: async (params: Parameters<ChainsApi["account"]>[0]) =>
       chains(w.wallet).account(params),
     credentials: w.credentials,
-    storage: createAppStorage("polymarket", () => createMemoryEngineStore()),
+    storage: createAppStorage("polymarket", () => backing),
     networks: NETWORKS,
     requests: {
       prepare: async (input) => w.requests.prepare(input),
@@ -610,6 +612,7 @@ describe("corrections — the late reconcile of unknown outcomes", () => {
 const UNIT_SIGNER = mnemonicToAccount(MNEMONIC).address;
 
 const unitRig = (over: {
+  readonly storage?: AppStorage;
   readonly order?: () => Promise<{ status: string; sizeMatched: string } | undefined>;
   readonly vault?: () => "unlocked" | "locked";
 }) => {
@@ -653,7 +656,12 @@ const unitRig = (over: {
       credentials: async () => Promise.resolve({ owner: UNIT_SIGNER, ...API }),
       request: async (
         _g: AppGroup,
-        input: { readonly method: string; readonly path: string; readonly body?: string },
+        input: {
+          readonly method: string;
+          readonly path: string;
+          readonly body?: string;
+          readonly beforeDispatch?: (credentials: typeof API) => Promise<void>;
+        },
         _schema: unknown,
       ) => {
         await Promise.resolve();
@@ -662,6 +670,7 @@ const unitRig = (over: {
           return { canceled: [], not_canceled: {} } as never;
         }
         if (input.method === "POST" && input.path === "/order") {
+          await input.beforeDispatch?.(API);
           throw new PolymarketError("network", "connection reset");
         }
         throw new Error(`unrecorded l2 request ${input.method} ${input.path}`);
@@ -686,7 +695,7 @@ const unitRig = (over: {
       },
     } as never,
     markets: { book: async () => Promise.resolve(book) } as never,
-    storage: createAppStorage("polymarket", () => createMemoryEngineStore()),
+    storage: over.storage ?? createAppStorage("polymarket", () => createMemoryEngineStore()),
     requests: {
       prepare: async () => {
         nextId += 1;
@@ -966,6 +975,148 @@ describe("a canceled row keeps its partial fill", () => {
     ]);
   });
 });
+
+const otherId = `0x${"34".repeat(32)}`;
+const ledger = (...ids: string[]) =>
+  new TextEncoder().encode(
+    JSON.stringify({
+      format: 1,
+      walletId: group.walletId,
+      groupIndex: group.groupIndex,
+      orders: ids.map((orderId) => ({
+        orderId,
+        wallet: depositWallet,
+        assetId: ASSET,
+        side: "BUY",
+        makerAmount: "5200000",
+        takerAmount: "10000000",
+        createdAt: 1700000000000,
+      })),
+    }),
+  );
+
+// @spec WE-PM-ORDER-HASH
+it.each([-31, 31])("leaves no unsent hash after %i seconds of clock skew", async (skewSeconds) => {
+  const store = createMemoryEngineStore();
+  const e = env({ skewSeconds }, undefined, store);
+  const placed = await e.provider.trade.place(group, { ...LIMIT_BUY, side: "SELL" });
+  await e.approve(placed.requestId);
+  await expect(placed.outcome).rejects.toMatchObject({ category: "clock-skew" });
+  expect(e.requests.filter(isOrderPost)).toHaveLength(0);
+  await expect(env({}, undefined, store).provider.trade.recover(group)).resolves.toStrictEqual([]);
+});
+
+// @spec WE-PM-ORDER-HASH
+it("commits recovery once after every lookup and preserves concurrent additions", async () => {
+  const backing = createMemoryEngineStore();
+  const storage = createAppStorage("polymarket", () => backing);
+  const original = ledger(DEFAULT_ORDER_ID, otherId);
+  await storage.put(group, "orders", original);
+  const extra = `0x${"56".repeat(32)}`;
+  let writes = 0;
+  let reads = 0;
+  const rig = unitRig({
+    storage: {
+      ...storage,
+      compareExchange: async (g, name, expected, next) => {
+        writes += 1;
+        if (writes === 1) {
+          await storage.put(g, name, ledger(DEFAULT_ORDER_ID, otherId, extra));
+        }
+        return storage.compareExchange(g, name, expected, next);
+      },
+    },
+    order: async () => {
+      await Promise.resolve();
+      reads += 1;
+      if (reads === 2) {
+        throw new PolymarketError("unlock-required", "locked");
+      }
+      return { status: "CANCELED", sizeMatched: "4" };
+    },
+  });
+  await expect(rig.trade.recover(group)).rejects.toMatchObject({ category: "unlock-required" });
+  expect(writes).toBe(0);
+  await expect(storage.get(group, "orders")).resolves.toStrictEqual(original);
+  const recovered = await rig.trade.recover(group);
+  expect(recovered).toMatchObject(
+    [DEFAULT_ORDER_ID, otherId].map((orderId) => ({
+      orderId,
+      outcome: { kind: "canceled", making: "4" },
+    })),
+  );
+  expect(writes).toBe(2);
+  await expect(storage.get(group, "orders")).resolves.toStrictEqual(ledger(extra));
+});
+
+// @spec WE-PM-ORDER-HASH
+it.each([true, false])(
+  "suppresses a correction when lock interrupts cleanup (remain locked: %s)",
+  async (stayLocked) => {
+    const backing = createMemoryEngineStore();
+    const storage = createAppStorage("polymarket", () => backing);
+    await storage.put(group, "orders", ledger(DEFAULT_ORDER_ID));
+    let locked = false;
+    let sawCleanup = false;
+    let reads = 0;
+    const rig = unitRig({
+      vault: () => (locked ? "locked" : "unlocked"),
+      storage: {
+        ...storage,
+        compareExchange: async (g, name, expected, next) => {
+          sawCleanup = true;
+          locked = true;
+          rig.fire();
+          locked = stayLocked;
+          return storage.compareExchange(g, name, expected, next);
+        },
+      },
+      order: async () =>
+        Promise.resolve(++reads === 1 ? undefined : { status: "CANCELED", sizeMatched: "4" }),
+    });
+    const corrections: PolymarketOutcomeCorrection[] = [];
+    const stop = rig.trade.corrections.subscribe((c) => {
+      corrections.push(c);
+    });
+    await rig.trade.recover(group);
+    rig.timers.pump();
+    rig.timers.pump();
+    await new Promise<void>((resolve) => {
+      setImmediate(resolve);
+    });
+    stop();
+    expect(sawCleanup).toBe(true);
+    expect(corrections).toHaveLength(0);
+  },
+);
+
+// @spec WE-PM-ORDER-HASH
+it.each(["11", "-1", "NaN", "10.000000000000000001"])(
+  "retains a hash on an impossible fill of %s",
+  async (size_matched) => {
+    const backing = createMemoryEngineStore();
+    const storage = createAppStorage("polymarket", () => backing);
+    const original = ledger(DEFAULT_ORDER_ID);
+    await storage.put(group, "orders", original);
+    const e = env(
+      {
+        orderLookup: [
+          { status: 200, body: orderRow("CANCELED", { size_matched }) },
+          { status: 200, body: orderRow("MATCHED", { size_matched: "10.0000" }) },
+        ],
+      },
+      undefined,
+      backing,
+    );
+    await expect(e.provider.trade.recover(group)).resolves.toMatchObject([
+      { outcome: { kind: "unknown" } },
+    ]);
+    await expect(storage.get(group, "orders")).resolves.toStrictEqual(original);
+    await expect(e.provider.trade.recover(group)).resolves.toMatchObject([
+      { outcome: { kind: "matched", making: "10.0000" } },
+    ]);
+  },
+);
 
 // @spec WE-PM-ORDER-HASH
 it("retains_recoverable_order_hashes_before_dispatch", async () => {

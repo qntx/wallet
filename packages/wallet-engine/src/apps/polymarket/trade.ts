@@ -249,12 +249,12 @@ export type PolymarketTradeOptions = {
   readonly setTimer: SetTimer;
   /** The gateway availability for `polymarket` — `undefined` means unverified (BUY refuses). */
   readonly availability: () => AppAvailability | undefined;
-  /** Only the bytes32 `code` reaches the signed order — the host's `sign` is provider config. */
+  /** Only the bytes32 `code` reaches the signed order — the host's `submit` is provider config. */
   readonly builder?: { readonly code?: `0x${string}` };
 };
 
 const pendingKey = (group: AppGroup, orderId: string) =>
-  `${group.walletId}|${group.groupIndex}|${orderId}`;
+  `${group.walletId}|${group.groupIndex}|${orderId.toLowerCase()}`;
 
 /** A 53-bit salt — `Number(draft.salt)` must serialize exactly (salt rides the wire as a number). */
 const saltOf = (random: (length: number) => Uint8Array): string => {
@@ -453,19 +453,11 @@ export function createPolymarketTrade(
       return [...cur, entry];
     });
 
-  const removeOrder = async (group: AppGroup, orderId: string): Promise<void> => {
-    const lower = orderId.toLowerCase();
-    try {
-      await updateLedger(group, (cur) => {
-        const next = cur.filter((item) => item.orderId.toLowerCase() !== lower);
-        return next.length === cur.length ? undefined : next;
-      });
-    } catch (error) {
-      if (!(error instanceof PolymarketError && error.category === "unlock-required")) {
-        throw error;
-      }
-    }
-  };
+  const removeOrders = async (group: AppGroup, ids: ReadonlySet<string>): Promise<void> =>
+    updateLedger(group, (cur) => {
+      const next = cur.filter((item) => !ids.has(item.orderId.toLowerCase()));
+      return next.length === cur.length ? undefined : next;
+    });
 
   const listOrders = async (group: AppGroup): Promise<ReadonlyArray<StoredOrder>> => {
     const raw = await unlockedStore(async () => options.storage.get(group, ORDERS_NAME));
@@ -539,6 +531,7 @@ export function createPolymarketTrade(
 
   /** One `order` read for a pending id — a found row corrects and drops it. */
   const probe = async (entry: Pending): Promise<void> => {
+    const probing = session;
     let outcome: PolymarketOrderOutcome;
     try {
       const found = await options.account.order(entry.group, entry.order.orderId);
@@ -553,9 +546,20 @@ export function createPolymarketTrade(
       return; // an unrecognised status proves nothing — a correction must be provable; re-ask
     }
     const key = pendingKey(entry.group, entry.order.orderId);
-    if (pending.get(key) === entry) {
+    if (pending.get(key) !== entry) {
+      return;
+    }
+    try {
+      await removeOrders(entry.group, new Set([entry.order.orderId.toLowerCase()]));
+    } catch {
+      return; // retry cleanup on the next poll, unless lock already cleared the session
+    }
+    if (
+      probing === session &&
+      pending.get(key) === entry &&
+      options.wallet.getSnapshot().vault.status === "unlocked"
+    ) {
       pending.delete(key);
-      await removeOrder(entry.group, entry.order.orderId).catch(() => undefined);
       emit({ group: entry.group, orderId: entry.order.orderId, outcome });
     }
   };
@@ -755,6 +759,7 @@ export function createPolymarketTrade(
     apiKey: string,
     signedIn: number,
   ): Promise<PolymarketOrderOutcome> => {
+    const checkSession = options.requests.checkpoint?.();
     const inner = await ownerSignature(options.requests, requestId);
     const signature = wireSignature(inner, draft, domain);
     const body = orderBody(
@@ -773,20 +778,42 @@ export function createPolymarketTrade(
       takerAmount: draft.takerAmount,
       createdAt: Math.floor(options.now()),
     };
-    await recordOrder(group, stored);
+    let dispatched = false;
     let outcome: PolymarketOrderOutcome;
     try {
       const answer = await options.l2.request(
         group,
-        { method: "POST", path: "/order", body },
+        {
+          method: "POST",
+          path: "/order",
+          body,
+          beforeDispatch: async (credentials) => {
+            checkSession?.();
+            if (credentials.apiKey !== apiKey) {
+              throw new PolymarketError("not-enabled", "order credentials changed before dispatch");
+            }
+            await recordOrder(group, stored);
+            try {
+              checkSession?.();
+            } catch (error) {
+              await removeOrders(group, new Set([orderId.toLowerCase()]));
+              throw error;
+            }
+            dispatched = true;
+          },
+        },
         clobPostOrderResponse,
       );
       outcome = await settleAnswer(answer, group, stored, signedIn);
     } catch (error) {
+      if (!dispatched) {
+        throw error;
+      }
       outcome = await settleError(error, group, stored, signedIn);
     }
     if (outcome.kind !== "unknown") {
-      await removeOrder(group, orderId).catch(() => undefined);
+      // A cleanup failure must not hide a definitive venue result. Recovery can re-read the hash.
+      await removeOrders(group, new Set([orderId.toLowerCase()])).catch(() => undefined);
     }
     return outcome;
   };
@@ -972,12 +999,16 @@ export function createPolymarketTrade(
     },
 
     recover: async (group) => {
+      watchLock();
+      const recovering = session;
       const creds = await options.l2.credentials(group);
       if (creds === undefined) {
         throw new PolymarketError("not-enabled", "no credentials");
       }
       const entries = await listOrders(group);
       const results: PolymarketRecoveredOrder[] = [];
+      const resolved = new Set<string>();
+      const unresolved: StoredOrder[] = [];
       for (const entry of entries) {
         let outcome: PolymarketOrderOutcome = { kind: "unknown", orderId: entry.orderId };
         try {
@@ -993,14 +1024,26 @@ export function createPolymarketTrade(
           outcome = { kind: "unknown", orderId: entry.orderId };
         }
         if (outcome.kind === "unknown") {
-          watchLock();
-          registerPending(group, entry, session);
+          unresolved.push(entry);
         } else {
-          // oxlint-disable-next-line eslint/no-await-in-loop -- clear each resolved entry cleanly
-          await removeOrder(group, entry.orderId);
-          pending.delete(pendingKey(group, entry.orderId));
+          resolved.add(entry.orderId.toLowerCase());
         }
         results.push({ orderId: entry.orderId, outcome });
+      }
+      if (recovering !== session || options.wallet.getSnapshot().vault.status !== "unlocked") {
+        throw new PolymarketError("unlock-required", "session ended during order recovery");
+      }
+      // Retire the whole pass together; an interrupted lookup must not consume earlier fills.
+      if (resolved.size > 0) {
+        await removeOrders(group, resolved);
+        if (recovering === session) {
+          for (const id of resolved) {
+            pending.delete(pendingKey(group, id));
+          }
+        }
+      }
+      for (const entry of unresolved) {
+        registerPending(group, entry, recovering);
       }
       return results;
     },

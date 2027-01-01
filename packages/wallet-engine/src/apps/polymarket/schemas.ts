@@ -9,6 +9,8 @@
  * (parsed strictly); `version` absent means "v1".
  */
 
+import { parseDecimal } from "../spi.ts";
+
 export type SchemaIssue = {
   readonly code: string;
   readonly path: ReadonlyArray<PropertyKey>;
@@ -569,7 +571,8 @@ export const dataApprovals = obj({
 
 const clobBoundedText = str({ max: 128 });
 
-export const clobOpenOrder = obj({
+const orderSize = str({ max: 64, re: ORDER_DEC_RE });
+const clobOrderFields = obj({
   id: clobBoundedText,
   status: str({ max: 64 }),
   owner: clobBoundedText,
@@ -577,13 +580,26 @@ export const clobOpenOrder = obj({
   market: clobBoundedText,
   asset_id: clobBoundedText,
   side: str({ max: 8 }),
-  original_size: str({ max: 64 }),
-  size_matched: str({ max: 64 }),
+  original_size: orderSize,
+  size_matched: orderSize,
   price: str({ max: 32 }),
   outcome: optNull(text),
   expiration: str({ max: 32 }),
   order_type: str({ max: 8 }),
   created_at: num,
+});
+
+export const clobOpenOrder = make<SchemaOutput<typeof clobOrderFields>>((input, opts) => {
+  const row = clobOrderFields.safeParse(input, opts);
+  if (!row.success) {
+    return row;
+  }
+  const original = parseDecimal(row.data.original_size);
+  const matched = parseDecimal(row.data.size_matched);
+  return matched.units * 10n ** BigInt(original.scale) <=
+    original.units * 10n ** BigInt(matched.scale)
+    ? row
+    : fail(input, opts, "invalid", ["size_matched"]);
 });
 
 export const clobApiKeyDelete = lit("OK");
@@ -680,7 +696,7 @@ const orderDecimal = str({ max: 80, re: ORDER_DEC_RE });
 /** Unlike the API-key order feed, the wallet feed must identify every signer. */
 const walletOrder = obj(
   {
-    ...clobOpenOrder.shape,
+    ...clobOrderFields.shape,
     signer: evmAddress,
     id: conditionId,
     market: conditionId,
