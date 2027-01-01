@@ -284,6 +284,7 @@ type AppSocket = {
 // @public (undocumented)
 export type AppsPolymarketConfig = CollateralOptions & {
     readonly builder?: PolymarketBuilder;
+    readonly testRoute?: PolymarketTestRouteConfig;
 };
 
 // @public (undocumented)
@@ -1460,6 +1461,7 @@ export type PolymarketEventsParams = {
 export type PolymarketExchangeDomain = {
     readonly verifyingContract: `0x${string}`;
     readonly version: "2" | "3";
+    readonly chainId?: number;
 };
 
 // @public
@@ -1946,7 +1948,7 @@ type PolymarketServerTime = {
 
 // @public
 export type PolymarketSettlement = (wallet: `0x${string}`) => {
-    readonly network: "eip155:137";
+    readonly network: "eip155:137" | "eip155:80002";
     readonly wallet: `0x${string}`;
     readonly signer: `0x${string}`;
     readonly blockHash: string;
@@ -1964,6 +1966,32 @@ export type PolymarketStablecoin = "USDC.e" | "USDC";
 
 // @public
 export type PolymarketStep = "locate-wallet" | "deploy-wallet" | "credentials" | "approvals" | "verify" | "revoke";
+
+// @public (undocumented)
+export type PolymarketTestRouteConfig = {
+    readonly network: "eip155:80002";
+    readonly hosts: PolymarketTestRouteHosts;
+    readonly contracts: PolymarketTestRouteContracts;
+};
+
+// @public (undocumented)
+export type PolymarketTestRouteContracts = {
+    readonly depositWalletFactory: `0x${string}`;
+    readonly depositWalletBeacon?: `0x${string}`;
+    readonly depositWalletImplementation?: `0x${string}`;
+    readonly safeFactory?: `0x${string}`;
+    readonly conditionalTokens?: `0x${string}`;
+};
+
+// @public (undocumented)
+export type PolymarketTestRouteHosts = {
+    readonly gamma: string;
+    readonly clob: string;
+    readonly data: string;
+    readonly relayer: string;
+    readonly marketWs: string;
+    readonly userWs: string;
+};
 
 // @public
 export type PolymarketTokenBalance = {

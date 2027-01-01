@@ -183,7 +183,9 @@ const conflict = () =>
 export function createPolymarketCredentials(options: {
   readonly storage: AppStorage;
   readonly logger: EngineLogger;
+  readonly recordName?: string;
 }): PolymarketCredentialLifecycle {
+  const name = options.recordName ?? NAME;
   const listeners = new Set<(group: AppGroup) => void>();
   const changed = (group: AppGroup) => {
     for (const listener of listeners) {
@@ -195,7 +197,7 @@ export function createPolymarketCredentials(options: {
     }
   };
   const snapshot = async (group: AppGroup): Promise<Snapshot> => {
-    const raw = await read(async () => options.storage.get(group, NAME));
+    const raw = await read(async () => options.storage.get(group, name));
     if (raw === undefined) {
       return { raw };
     }
@@ -226,7 +228,7 @@ export function createPolymarketCredentials(options: {
   ): Promise<Snapshot | undefined> => {
     const raw = utf8ToBytes(JSON.stringify(value));
     const won = await read(async () =>
-      options.storage.compareExchange(group, NAME, current.raw, raw),
+      options.storage.compareExchange(group, name, current.raw, raw),
     );
     if (!won) {
       return undefined;
@@ -284,12 +286,12 @@ export function createPolymarketCredentials(options: {
     },
     put: async (group, value) => {
       await read(async () =>
-        options.storage.put(group, NAME, utf8ToBytes(JSON.stringify(normalize(value)))),
+        options.storage.put(group, name, utf8ToBytes(JSON.stringify(normalize(value)))),
       );
       changed(group);
     },
     delete: async (group) => {
-      await read(async () => options.storage.delete(group, NAME));
+      await read(async () => options.storage.delete(group, name));
       changed(group);
     },
     onChange: (listener) => {
@@ -298,6 +300,12 @@ export function createPolymarketCredentials(options: {
         listeners.delete(listener);
       };
     },
-    groups: async () => read(options.storage.groups),
+    groups: async () => {
+      const all = await read(options.storage.groups);
+      const flags = await Promise.all(
+        all.map(async (g) => (await read(async () => options.storage.list(g))).includes(name)),
+      );
+      return all.filter((_, i) => flags[i]);
+    },
   };
 }

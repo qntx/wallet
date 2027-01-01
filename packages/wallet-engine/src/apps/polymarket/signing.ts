@@ -5,9 +5,10 @@ import { typedDataSignDocument } from "./orders.ts";
 import type { PolymarketExchangeDomain, PolymarketOrderDraft } from "./orders.ts";
 import { accountRef, batchTypedData } from "./relayer.ts";
 import type { RelayerCall } from "./relayer.ts";
+import { PRODUCTION_VENUE } from "./venue.ts";
+import type { PolymarketVenue } from "./venue.ts";
 import type { PolymarketAccount } from "./wallets.ts";
 
-const NETWORK = "eip155:137";
 const eq = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const bad = (message = "review mismatch"): never => {
   throw new PolymarketError("invalid-input", message);
@@ -34,6 +35,7 @@ export const prepareOwner = async (
   { signer, wallet }: PolymarketAccount,
   action: OwnerAction,
   assertActive?: AppFlow["assertActive"],
+  venue: PolymarketVenue = PRODUCTION_VENUE,
 ): ReturnType<AppRequests["prepare"]> => {
   assertActive?.();
   const account = accountRef(group);
@@ -41,14 +43,19 @@ export const prepareOwner = async (
     action.kind === "auth"
       ? action.typedData
       : action.kind === "batch"
-        ? batchTypedData({ wallet, ...action })
+        ? batchTypedData({ wallet, chainId: venue.chainId, ...action })
         : typedDataSignDocument(action.draft, action.domain);
   return requests.prepare(
     {
       method: "evm-sign",
       account: { ...account },
-      network: NETWORK,
-      request: { kind: "evm.typed-data", account: { ...account }, network: NETWORK, typedData },
+      network: venue.network,
+      request: {
+        kind: "evm.typed-data",
+        account: { ...account },
+        network: venue.network,
+        typedData,
+      },
     },
     (request) => {
       assertActive?.(request);
@@ -61,7 +68,7 @@ export const prepareOwner = async (
           ? display.message
           : undefined;
       if (
-        request.network !== NETWORK ||
+        request.network !== venue.network ||
         !appTypedData ||
         !eq(appTypedData.signer, signer) ||
         !("kind" in selected) ||
@@ -71,7 +78,7 @@ export const prepareOwner = async (
         selected.walletId !== account.walletId ||
         selected.groupIndex !== account.groupIndex ||
         msg?.kind !== "typed-data" ||
-        msg.domain.chainId !== 137 ||
+        msg.domain.chainId !== venue.chainId ||
         appTypedData.source !== typedData
       ) {
         bad();

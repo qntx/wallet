@@ -18,6 +18,8 @@ import type { PolymarketChain } from "./chain.ts";
 import { PolymarketError } from "./errors.ts";
 import type { PolymarketRelayer, RelayerCall } from "./relayer.ts";
 import { ownerSignature, prepareOwner } from "./signing.ts";
+import { PRODUCTION_VENUE } from "./venue.ts";
+import type { PolymarketVenue } from "./venue.ts";
 import type { PolymarketAccount } from "./wallets.ts";
 
 /** The record name in the app's encrypted storage. */
@@ -137,8 +139,12 @@ const unlocked = async <T>(run: () => Promise<T>): Promise<T> => {
 };
 
 /** Even an unreadable pending record bars a spending estimate. A read must not clear it. */
-export const requireNoRelay = async (storage: AppStorage, group: AppGroup): Promise<void> => {
-  if ((await unlocked(async () => storage.get(group, NAME))) !== undefined) {
+export const requireNoRelay = async (
+  storage: AppStorage,
+  group: AppGroup,
+  name: string = NAME,
+): Promise<void> => {
+  if ((await unlocked(async () => storage.get(group, name))) !== undefined) {
     throw new PolymarketError("unavailable", "pending relayer batch");
   }
 };
@@ -153,11 +159,14 @@ export function createPolymarketRelay(options: {
   readonly logger: EngineLogger;
   readonly random: (length: number) => Uint8Array;
   readonly now: () => number;
+  readonly venue?: PolymarketVenue;
 }): PolymarketRelay {
+  const venue = options.venue ?? PRODUCTION_VENUE;
+  const name = venue.storage.relay;
   // A lock may close storage before the rejected approval unwinds. Only the exact owner can release.
   const deferred = new Map<string, Uint8Array>();
   const exchange = async (group: AppGroup, expected: Uint8Array | undefined, next?: Uint8Array) =>
-    unlocked(async () => options.storage.compareExchange(group, NAME, expected, next));
+    unlocked(async () => options.storage.compareExchange(group, name, expected, next));
 
   const readRaw = async (group: AppGroup) => {
     const abandoned = deferred.get(key(group));
@@ -167,7 +176,7 @@ export function createPolymarketRelay(options: {
         deferred.delete(key(group));
       }
     }
-    const raw = await unlocked(async () => options.storage.get(group, NAME));
+    const raw = await unlocked(async () => options.storage.get(group, name));
     if (raw === undefined) {
       return undefined;
     }
@@ -267,6 +276,7 @@ export function createPolymarketRelay(options: {
             calls,
           },
           checkSession,
+          venue,
         );
       } catch (error) {
         await release(group, bytes);

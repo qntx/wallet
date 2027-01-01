@@ -8,6 +8,7 @@
 import { CLOB_HOST, DATA_HOST, GAMMA_HOST } from "./constants.ts";
 import { PolymarketError } from "./errors.ts";
 import type { PolymarketHttp, PolymarketServerTime } from "./http.ts";
+import type { PolymarketTestRouteHosts } from "./venue.ts";
 import {
   clobBook,
   clobFeeRate,
@@ -393,13 +394,20 @@ const eventsQuery = (
 const byPrice = (a: { price: string }, b: { price: string }): number =>
   Number(a.price) - Number(b.price);
 
-export function createPolymarketMarkets(http: PolymarketHttp): PolymarketMarkets {
+export function createPolymarketMarkets(
+  http: PolymarketHttp,
+  hosts: Pick<PolymarketTestRouteHosts, "gamma" | "clob" | "data"> = {
+    gamma: GAMMA_HOST,
+    clob: CLOB_HOST,
+    data: DATA_HOST,
+  },
+): PolymarketMarkets {
   const event = async (slug: string) => {
     if (!safeSlug(slug)) {
       throw malformed("event", "invalid slug");
     }
     const raw = await http.request(
-      { host: GAMMA_HOST, method: "GET", path: `/events/slug/${slug}` },
+      { host: hosts.gamma, method: "GET", path: `/events/slug/${slug}` },
       gammaEvent,
     );
     if (raw.slug !== slug) {
@@ -410,7 +418,7 @@ export function createPolymarketMarkets(http: PolymarketHttp): PolymarketMarkets
   return {
     events: async (params) => {
       const rows = await http.request(
-        { host: GAMMA_HOST, method: "GET", path: "/events", query: eventsQuery(params) },
+        { host: hosts.gamma, method: "GET", path: "/events", query: eventsQuery(params) },
         gammaEventList,
       );
       return normalizeEvents(rows);
@@ -424,7 +432,7 @@ export function createPolymarketMarkets(http: PolymarketHttp): PolymarketMarkets
 
     markets: async (params) => {
       const rows = await http.request(
-        { host: GAMMA_HOST, method: "GET", path: "/markets", query: eventsQuery(params) },
+        { host: hosts.gamma, method: "GET", path: "/markets", query: eventsQuery(params) },
         gammaMarketList,
       );
       requireUnique(rows);
@@ -442,7 +450,7 @@ export function createPolymarketMarkets(http: PolymarketHttp): PolymarketMarkets
         throw malformed("market", "invalid slug");
       }
       const raw = await http.request(
-        { host: GAMMA_HOST, method: "GET", path: `/markets/slug/${slug}` },
+        { host: hosts.gamma, method: "GET", path: `/markets/slug/${slug}` },
         gammaMarket,
       );
       if (raw.slug !== slug) {
@@ -471,7 +479,7 @@ export function createPolymarketMarkets(http: PolymarketHttp): PolymarketMarkets
 
     search: async (query) => {
       const found = await http.request(
-        { host: GAMMA_HOST, method: "GET", path: "/public-search", query: { q: query } },
+        { host: hosts.gamma, method: "GET", path: "/public-search", query: { q: query } },
         gammaSearch,
       );
       return normalizeEvents(found.events ?? []);
@@ -479,7 +487,7 @@ export function createPolymarketMarkets(http: PolymarketHttp): PolymarketMarkets
 
     book: async (assetId) => {
       const raw = await http.request(
-        { host: CLOB_HOST, method: "GET", path: "/book", query: { token_id: assetId } },
+        { host: hosts.clob, method: "GET", path: "/book", query: { token_id: assetId } },
         clobBook,
       );
       return {
@@ -499,7 +507,7 @@ export function createPolymarketMarkets(http: PolymarketHttp): PolymarketMarkets
     price: async (assetId, side) => {
       const raw = await http.request(
         {
-          host: CLOB_HOST,
+          host: hosts.clob,
           method: "GET",
           path: "/price",
           query: { token_id: assetId, side },
@@ -511,7 +519,7 @@ export function createPolymarketMarkets(http: PolymarketHttp): PolymarketMarkets
 
     midpoint: async (assetId) => {
       const raw = await http.request(
-        { host: CLOB_HOST, method: "GET", path: "/midpoint", query: { token_id: assetId } },
+        { host: hosts.clob, method: "GET", path: "/midpoint", query: { token_id: assetId } },
         clobMidpoint,
       );
       return raw.mid;
@@ -520,7 +528,7 @@ export function createPolymarketMarkets(http: PolymarketHttp): PolymarketMarkets
     history: async (assetId, params) => {
       const raw = await http.request(
         {
-          host: CLOB_HOST,
+          host: hosts.clob,
           method: "GET",
           path: "/prices-history",
           query: {
@@ -539,7 +547,7 @@ export function createPolymarketMarkets(http: PolymarketHttp): PolymarketMarkets
     clobMarket: async (condition) => {
       const raw = await http.request(
         {
-          host: CLOB_HOST,
+          host: hosts.clob,
           method: "GET",
           path: `/clob-markets/${condition}`,
         },
@@ -578,7 +586,7 @@ export function createPolymarketMarkets(http: PolymarketHttp): PolymarketMarkets
 
     feeRate: async (assetId) => {
       const raw = await http.request(
-        { host: CLOB_HOST, method: "GET", path: "/fee-rate", query: { token_id: assetId } },
+        { host: hosts.clob, method: "GET", path: "/fee-rate", query: { token_id: assetId } },
         clobFeeRate,
       );
       return raw.base_fee;
@@ -586,7 +594,7 @@ export function createPolymarketMarkets(http: PolymarketHttp): PolymarketMarkets
 
     resolution: async (condition) => {
       const raw = await http.request(
-        { host: DATA_HOST, method: "GET", path: "/v2/resolutions", query: { condition } },
+        { host: hosts.data, method: "GET", path: "/v2/resolutions", query: { condition } },
         dataResolutions,
       );
       return raw.data.map(normalizeResolution);

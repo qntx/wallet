@@ -146,6 +146,7 @@ export async function sendL2Request<T>(
   schema: Schema<T>,
   now: () => number,
   assertFresh?: () => void,
+  clobHost: string = CLOB_HOST,
 ): Promise<T> {
   const timestamp = Math.floor(now() / 1000);
   const headers = l2Headers(credentials, {
@@ -161,7 +162,7 @@ export async function sendL2Request<T>(
   try {
     return await http.request(
       {
-        host: CLOB_HOST,
+        host: clobHost,
         fresh: input.observe !== undefined,
         method: input.method,
         path: input.path,
@@ -189,7 +190,9 @@ export function createPolymarketL2(options: {
   readonly signerOf: (group: AppGroup) => Promise<`0x${string}`>;
   readonly now: () => number;
   readonly write?: <T>(run: () => Promise<T>) => Promise<T>;
+  readonly clobHost?: string;
 }): PolymarketL2 {
+  const clobHost = options.clobHost ?? CLOB_HOST;
   /** Last `now()` a skew check passed — one `/time` per session plus a refresh every 10 min. */
   let checkedAt: number | undefined;
   const generations = new Map<string, number>();
@@ -243,7 +246,15 @@ export function createPolymarketL2(options: {
       }
       input.observe?.(credentials);
       const send = async () =>
-        sendL2Request(options.http, credentials, input, schema, options.now, assertFresh);
+        sendL2Request(
+          options.http,
+          credentials,
+          input,
+          schema,
+          options.now,
+          assertFresh,
+          clobHost,
+        );
       return input.method === "GET" || options.write === undefined ? send() : options.write(send);
     },
     credentials: async (group) => options.credentials.get(group),

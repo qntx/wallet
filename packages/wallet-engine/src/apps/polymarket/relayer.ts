@@ -10,11 +10,18 @@
  * relayer's address is never adopted over ours.
  */
 import type { SetTimer } from "../spi.ts";
-import { DEPOSIT_WALLET_FACTORY, MAX_FEE_RATE_BPS, RELAYER_HOST } from "./constants.ts";
+import {
+  DEPOSIT_WALLET_FACTORY,
+  EXCHANGE_CHAIN_ID,
+  MAX_FEE_RATE_BPS,
+  RELAYER_HOST,
+} from "./constants.ts";
 import { PolymarketError } from "./errors.ts";
 import { REQUEST_TIMEOUT_MS } from "./http.ts";
 import type { PolymarketHttp } from "./http.ts";
 import { relayerSubmitResponse, relayerTransactions } from "./schemas.ts";
+import { PRODUCTION_VENUE } from "./venue.ts";
+import type { PolymarketVenue } from "./venue.ts";
 
 /** `/transaction` is polled every 2 s for up to 120 s (docs trading/wallets-auth.md §Deploy). */
 const POLL_MS = 2000;
@@ -187,8 +194,12 @@ export function createPolymarketRelayer(options: {
   readonly builder?: PolymarketBuilder;
   readonly now: () => number;
   readonly setTimer: SetTimer;
+  readonly venue?: PolymarketVenue;
 }): PolymarketRelayer {
   validatePolymarketBuilder(undefined, options.builder);
+  const venue = options.venue ?? PRODUCTION_VENUE;
+  const relayerHost = venue.isTest ? venue.hosts.relayer : RELAYER_HOST;
+  const factory = venue.isTest ? venue.contracts.depositWalletFactory : DEPOSIT_WALLET_FACTORY;
 
   const sleep = async (ms: number): Promise<void> =>
     new Promise((resolve) => {
@@ -256,7 +267,7 @@ export function createPolymarketRelayer(options: {
       // oxlint-disable-next-line eslint/no-await-in-loop -- the poll is deliberately sequential.
       const rows = await options.http.request(
         {
-          host: RELAYER_HOST,
+          host: relayerHost,
           method: "GET",
           path: "/transaction",
           query: { id: transactionID },
@@ -291,7 +302,7 @@ export function createPolymarketRelayer(options: {
       const body = JSON.stringify({
         type: "WALLET-CREATE",
         from: signer,
-        to: DEPOSIT_WALLET_FACTORY,
+        to: factory,
         metadata: "Deploy Deposit Wallet",
       });
       const { transactionID } = await submit(body);
@@ -308,7 +319,7 @@ export function createPolymarketRelayer(options: {
       const body = JSON.stringify({
         type: "WALLET",
         from: input.signer,
-        to: DEPOSIT_WALLET_FACTORY,
+        to: factory,
         nonce: input.nonce.toString(10),
         signature: input.signature,
         metadata: input.metadata,
@@ -338,8 +349,10 @@ export const batchTypedData = (input: {
   readonly nonce: bigint;
   readonly deadline: number;
   readonly calls: ReadonlyArray<RelayerCall>;
-}): string =>
-  JSON.stringify({
+  readonly chainId?: number;
+}): string => {
+  const chainId = input.chainId ?? EXCHANGE_CHAIN_ID;
+  return JSON.stringify({
     types: {
       EIP712Domain: [
         { name: "name", type: "string" },
@@ -363,7 +376,7 @@ export const batchTypedData = (input: {
     domain: {
       name: "DepositWallet",
       version: "1",
-      chainId: 137,
+      chainId,
       verifyingContract: input.wallet,
     },
     message: {
@@ -377,3 +390,4 @@ export const batchTypedData = (input: {
       })),
     },
   });
+};

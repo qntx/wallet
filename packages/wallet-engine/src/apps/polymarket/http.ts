@@ -22,6 +22,8 @@ export type PolymarketHttpOptions = {
   readonly setTimer: SetTimer;
   readonly now: () => number;
   readonly timeoutMs?: number;
+  readonly clobHost?: string;
+  readonly beforeRequest?: () => void;
 };
 
 export type PolymarketHttpRequest = {
@@ -77,8 +79,10 @@ const errorBody = async (
 
 export function createPolymarketHttp(options: PolymarketHttpOptions): PolymarketHttp {
   const timeoutMs = options.timeoutMs ?? REQUEST_TIMEOUT_MS;
+  const clobHost = options.clobHost ?? CLOB_HOST;
 
   const request = async <T>(input: PolymarketHttpRequest, schema: Schema<T>): Promise<T> => {
+    options.beforeRequest?.();
     const bound = timeoutSignal(timeoutMs, options.setTimer);
     const url = buildUrl(input);
     const headers =
@@ -159,7 +163,7 @@ export function createPolymarketHttp(options: PolymarketHttpOptions): Polymarket
     time: async () => {
       const start = options.now();
       const seconds = await request(
-        { host: CLOB_HOST, method: "GET", path: "/time", fresh: true },
+        { host: clobHost, method: "GET", path: "/time", fresh: true },
         safeInt,
       );
       const midpoint = (start + options.now()) / 2;

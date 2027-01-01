@@ -28,12 +28,14 @@ import {
   positionIdData,
   resultData,
 } from "./abi.ts";
-import { CONDITIONAL_TOKENS, PUSD } from "./constants.ts";
+import { PUSD } from "./constants.ts";
 import { PolymarketError } from "./errors.ts";
 import { polygonBlock } from "./schemas.ts";
+import { assertVenueRpc, PRODUCTION_VENUE } from "./venue.ts";
+import type { PolymarketVenue } from "./venue.ts";
 
-const NETWORK = "eip155:137";
 const ZERO32: `0x${string}` = `0x${"0".repeat(64)}`;
+const verifiedTestClients = new WeakSet<PublicClient>();
 
 export type PolymarketChain = {
   /** ERC-20 `balanceOf`. */
@@ -106,29 +108,53 @@ const rpcString = async (
  * disagreement is `mismatch`, a corroborator that cannot answer fails closed `unavailable`: a
  * missing cross-check is not permission to trust the primary alone.
  */
+const verifyTestChainId = async (client: PublicClient, venue: PolymarketVenue): Promise<void> => {
+  if (!venue.isTest || verifiedTestClients.has(client)) {
+    return;
+  }
+  const actual = await rpcString(client, "eth_chainId", []);
+  if (actual.toLowerCase() !== venue.chainIdHex) {
+    throw new PolymarketError("invalid-input", "test route RPC answered wrong chainId");
+  }
+  verifiedTestClients.add(client);
+};
+
 export const corroboratedRpc = async (
   networks: AppNetworks,
   method: string,
   params: ReadonlyArray<unknown>,
   mismatch: "unavailable" | "deployment-mismatch",
+  venue: PolymarketVenue = PRODUCTION_VENUE,
 ): Promise<`0x${string}`> => {
-  return corroborate(networks, async (client) => rpcString(client, method, params), mismatch);
+  assertVenueRpc(networks, venue);
+  return corroborate(
+    networks,
+    venue,
+    async (client) => {
+      await verifyTestChainId(client, venue);
+      return rpcString(client, method, params);
+    },
+    mismatch,
+  );
 };
 
 const corroborate = async <T extends string>(
   networks: AppNetworks,
+  venue: PolymarketVenue,
   read: (client: PublicClient) => Promise<T>,
   mismatch: "unavailable" | "deployment-mismatch",
 ): Promise<T> => {
-  const primary = await read(networks.client(NETWORK)).catch((error: unknown) => {
+  const primary = await read(networks.client(venue.network)).catch((error: unknown) => {
     throw error instanceof PolymarketError
       ? error
       : new PolymarketError("unavailable", "Polygon RPC unavailable", { cause: error });
   });
-  const independent = networks.independentClient(NETWORK);
+  const independent = networks.independentClient(venue.network);
   if (independent.kind === "available") {
     const secondary = await read(independent.client).catch((error: unknown) => {
-      throw new PolymarketError("unavailable", "Polygon RPC unavailable", { cause: error });
+      throw error instanceof PolymarketError
+        ? error
+        : new PolymarketError("unavailable", "Polygon RPC unavailable", { cause: error });
     });
     if (primary.toLowerCase() !== secondary.toLowerCase()) {
       throw new PolymarketError(
@@ -159,18 +185,20 @@ const blockAt = async (client: PublicClient, tag: string) => {
 export async function pinCollateral(
   networks: AppNetworks,
   wallet: `0x${string}`,
+  venue: PolymarketVenue = PRODUCTION_VENUE,
 ): Promise<{
   readonly hash: string;
   readonly total: bigint;
   readonly verify: () => Promise<void>;
 }> {
-  const primary = networks.client(NETWORK);
-  const independent = networks.independentClient(NETWORK);
+  assertVenueRpc(networks, venue);
+  const primary = networks.client(venue.network);
+  const independent = networks.independentClient(venue.network);
   if (independent.kind === "unavailable") {
     throw new PolymarketError("unavailable", "cannot corroborate the collateral RPC");
   }
   const rpc: AppNetworks = { client: () => primary, independentClient: () => independent };
-  if ((await corroboratedRpc(rpc, "eth_chainId", [], "unavailable")) !== "0x89") {
+  if ((await corroboratedRpc(rpc, "eth_chainId", [], "unavailable", venue)) !== venue.chainIdHex) {
     throw new PolymarketError("unavailable", "collateral RPC is not Polygon");
   }
   const { number, hash } = await blockAt(primary, "latest");
@@ -178,7 +206,7 @@ export async function pinCollateral(
   const pinned = { blockHash: hash, requireCanonical: true };
   const balance = async (block: typeof pinned | "latest") =>
     decodeUint(
-      await corroboratedRpc(rpc, "eth_call", [call, block], "unavailable"),
+      await corroboratedRpc(rpc, "eth_call", [call, block], "unavailable", venue),
       "pUSD balanceOf",
     );
   const total = await balance(pinned);
@@ -188,6 +216,7 @@ export async function pinCollateral(
     verify: async () => {
       const canonical = await corroborate(
         rpc,
+        venue,
         async (client) => {
           const block = await blockAt(client, number);
           return block.hash;
@@ -201,9 +230,13 @@ export async function pinCollateral(
   };
 }
 
-export function createPolymarketChain(networks: AppNetworks): PolymarketChain {
+export function createPolymarketChain(
+  networks: AppNetworks,
+  venue: PolymarketVenue = PRODUCTION_VENUE,
+): PolymarketChain {
+  const ctf = venue.contracts.conditionalTokens;
   const read = async (to: `0x${string}`, data: `0x${string}`): Promise<`0x${string}`> =>
-    corroboratedRpc(networks, "eth_call", [{ to, data }, "latest"], "unavailable");
+    corroboratedRpc(networks, "eth_call", [{ to, data }, "latest"], "unavailable", venue);
 
   const uint = async (to: `0x${string}`, data: `0x${string}`, what: string): Promise<bigint> =>
     decodeUint(await read(to, data), what);
@@ -219,7 +252,7 @@ export function createPolymarketChain(networks: AppNetworks): PolymarketChain {
       const collections = await Promise.all(
         [1n, 2n].map(async (indexSet) =>
           decodeWord(
-            await read(CONDITIONAL_TOKENS, collectionIdData(ZERO32, conditionId, indexSet)),
+            await read(ctf, collectionIdData(ZERO32, conditionId, indexSet)),
             "the getCollectionId read",
           ),
         ),
@@ -227,7 +260,7 @@ export function createPolymarketChain(networks: AppNetworks): PolymarketChain {
       const ids = await Promise.all(
         collections.map(async (collection) =>
           uint(
-            CONDITIONAL_TOKENS,
+            ctf,
             positionIdData(collateral, collection),
             "the getPositionId read",
           ),
@@ -237,7 +270,7 @@ export function createPolymarketChain(networks: AppNetworks): PolymarketChain {
     },
     ctfBalances: async (owner, ids) => {
       const values = decodeUintArray(
-        await read(CONDITIONAL_TOKENS, balanceOfBatchData([owner, owner], ids)),
+        await read(ctf, balanceOfBatchData([owner, owner], ids)),
         "the balanceOfBatch read",
       );
       if (values.length !== 2) {
@@ -250,9 +283,9 @@ export function createPolymarketChain(networks: AppNetworks): PolymarketChain {
     },
     ctfPayout: async (conditionId) => {
       const [denominator, n0, n1] = await Promise.all([
-        uint(CONDITIONAL_TOKENS, payoutDenominatorData(conditionId), "the payoutDenominator read"),
-        uint(CONDITIONAL_TOKENS, payoutNumeratorData(conditionId, 0n), "the payoutNumerators read"),
-        uint(CONDITIONAL_TOKENS, payoutNumeratorData(conditionId, 1n), "the payoutNumerators read"),
+        uint(ctf, payoutDenominatorData(conditionId), "the payoutDenominator read"),
+        uint(ctf, payoutNumeratorData(conditionId, 0n), "the payoutNumerators read"),
+        uint(ctf, payoutNumeratorData(conditionId, 1n), "the payoutNumerators read"),
       ]);
       return { denominator, numerators: [n0, n1] };
     },

@@ -17,7 +17,6 @@ import { formatDecimal, parseDecimal } from "../spi.ts";
 import {
   CTF_EXCHANGE_NAME,
   CTF_EXCHANGE_V2,
-  CTF_EXCHANGE_V3,
   EXCHANGE_CHAIN_ID,
   MAX_FEE_RATE_BPS,
   NEG_RISK_EXCHANGE_V2,
@@ -26,6 +25,8 @@ import { PolymarketError } from "./errors.ts";
 import type { PolymarketBook, PolymarketMarket } from "./markets.ts";
 import type { PolymarketBuilderFeeRates } from "./relayer.ts";
 import { conditionId } from "./schemas.ts";
+import { PRODUCTION_VENUE } from "./venue.ts";
+import type { PolymarketVenue } from "./venue.ts";
 
 const SCALE = 1_000_000n;
 const ONE = SCALE;
@@ -442,16 +443,29 @@ export const quoteMarket = (
 export type PolymarketExchangeDomain = {
   readonly verifyingContract: `0x${string}`;
   readonly version: "2" | "3";
+  readonly chainId?: number;
 };
 
 export const exchangeDomain = (
   book: Pick<PolymarketBook, "version" | "negRisk">,
-): PolymarketExchangeDomain =>
-  book.version === "v2"
-    ? { verifyingContract: CTF_EXCHANGE_V3, version: "3" }
-    : book.negRisk
-      ? { verifyingContract: NEG_RISK_EXCHANGE_V2, version: "2" }
-      : { verifyingContract: CTF_EXCHANGE_V2, version: "2" };
+  venue: PolymarketVenue = PRODUCTION_VENUE,
+): PolymarketExchangeDomain => {
+  if (book.version === "v2") {
+    if (venue.contracts.ctfExchangeV3 === undefined) {
+      throw new PolymarketError("invalid-input", "v2 markets are unsupported on this venue");
+    }
+    return {
+      verifyingContract: venue.contracts.ctfExchangeV3,
+      version: "3",
+      chainId: venue.chainId,
+    };
+  }
+  return {
+    verifyingContract: book.negRisk ? NEG_RISK_EXCHANGE_V2 : CTF_EXCHANGE_V2,
+    version: "2",
+    chainId: venue.chainId,
+  };
+};
 
 /**
  * The unsigned order — the V2 `Order` struct's fields as wire strings (ctf-exchange-v2
@@ -562,7 +576,7 @@ const orderMessage = (draft: PolymarketOrderDraft) => ({
 const domainOf = (domain: PolymarketExchangeDomain) => ({
   name: CTF_EXCHANGE_NAME,
   version: domain.version,
-  chainId: EXCHANGE_CHAIN_ID,
+  chainId: domain.chainId ?? EXCHANGE_CHAIN_ID,
   verifyingContract: domain.verifyingContract,
 });
 
@@ -570,8 +584,9 @@ const domainOf = (domain: PolymarketExchangeDomain) => ({
 export const typedDataSignDocument = (
   draft: PolymarketOrderDraft,
   domain: PolymarketExchangeDomain,
-): string =>
-  JSON.stringify({
+): string => {
+  const chainId = domain.chainId ?? EXCHANGE_CHAIN_ID;
+  return JSON.stringify({
     types: {
       EIP712Domain: EIP712_DOMAIN_FIELDS,
       TypedDataSign: TYPED_DATA_SIGN_FIELDS,
@@ -583,11 +598,12 @@ export const typedDataSignDocument = (
       contents: orderMessage(draft),
       name: "DepositWallet",
       version: "1",
-      chainId: EXCHANGE_CHAIN_ID,
+      chainId,
       verifyingContract: draft.signer,
       salt: ZERO_BYTES32,
     },
   });
+};
 
 /**
  * The order id — the EIP-712 hash of `Order` under the exchange domain (clob-client-v2
@@ -621,7 +637,7 @@ const appDomainSeparator = (domain: PolymarketExchangeDomain): `0x${string}` =>
       DOMAIN_TYPE_HASH,
       keccak256(toHex(CTF_EXCHANGE_NAME)),
       keccak256(toHex(domain.version)),
-      uintWord(EXCHANGE_CHAIN_ID),
+      uintWord(domain.chainId ?? EXCHANGE_CHAIN_ID),
       padHex(domain.verifyingContract),
     ]),
   );

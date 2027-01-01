@@ -733,7 +733,7 @@ export const polygonBlock = obj({
 
 export const settlementWatermark = obj(
   {
-    network: lit("eip155:137"),
+    network: enm(["eip155:137", "eip155:80002"]),
     wallet: evmAddress,
     signer: evmAddress,
     blockHash: conditionId,

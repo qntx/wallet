@@ -117,3 +117,8 @@ export type {
   PolymarketGroupState,
   PolymarketStep,
 } from "./state.ts";
+export type {
+  PolymarketTestRouteConfig,
+  PolymarketTestRouteContracts,
+  PolymarketTestRouteHosts,
+} from "./venue.ts";

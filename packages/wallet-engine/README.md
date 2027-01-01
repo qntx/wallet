@@ -1162,6 +1162,18 @@ A lost submit is never auto-resubmitted: the outcome resolves `unknown` and the 
 the next reconcile. A relayer `rejected` answer is definitive — the record is dropped and the
 error rethrown.
 
+### Isolated test routes
+
+Pass `testRoute` (`PolymarketTestRouteConfig`) to run Polymarket end-to-end against an isolated
+non-production `eip155:80002` venue without contacting production hosts or sharing credentials.
+All six host URLs (`gamma`, `clob`, `data`, `relayer`, `marketWs`, `userWs`), contract overrides
+(`depositWalletFactory`, optional `safeFactory` / `conditionalTokens`), and the `eip155:80002` RPC
+are checked before any network request or signature: mixing any `*.polymarket.com` host, production
+factory/contract address, production Polygon RPC URL, or `eip155:137` network aborts with
+`PolymarketError("invalid-input")`. Test routes namespace credentials, relay records, and order
+recovery hashes under `test:<scope>:*`, omit ExchangeV3 approval rows when V3 is absent, and verify
+the test RPC reports `eth_chainId` `0x13882`.
+
 ### What the live checklist still owes
 
 The relayer's acceptance of these new targets (the CollateralOfframp, the collateral adapters, the

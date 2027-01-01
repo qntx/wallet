@@ -56,6 +56,8 @@ import type { PolymarketBuilderFeeRates } from "./relayer.ts";
 import { clobCancelResponse, clobPostOrderResponse } from "./schemas.ts";
 import type { SchemaOutput } from "./schemas.ts";
 import { ownerSignature, prepareOwner } from "./signing.ts";
+import { PRODUCTION_VENUE } from "./venue.ts";
+import type { PolymarketVenue } from "./venue.ts";
 import { requireDepositWallet } from "./wallets.ts";
 
 const ORDER_ID = /^0x[0-9a-fA-F]{64}$/;
@@ -258,6 +260,7 @@ export type PolymarketTradeOptions = {
   readonly availability: () => AppAvailability | undefined;
   /** Only the bytes32 `code` reaches the signed order — the host's `submit` is provider config. */
   readonly builder?: { readonly code?: `0x${string}`; readonly fees?: PolymarketBuilderFeeRates };
+  readonly venue?: PolymarketVenue;
 };
 
 const pendingKey = (group: AppGroup, orderId: string) =>
@@ -317,7 +320,6 @@ const bodyMessage = (body: Readonly<Record<string, unknown>>): string | undefine
   return typeof error === "string" ? error.slice(0, 500) : undefined;
 };
 
-const ORDERS_NAME = "orders";
 const ORDERS_MAX_BYTES = 64 * 1024;
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 const DECIMAL = /^[0-9]+$/;
@@ -438,6 +440,8 @@ export function createPolymarketTrade(
   options: PolymarketTradeOptions,
 ): Omit<PolymarketTrading, "redeem" | "merge"> {
   validateBuilderFees(options.builder?.fees, options.builder?.code);
+  const venue = options.venue ?? PRODUCTION_VENUE;
+  const ordersName = venue.storage.orders;
   // Known-unsent reservations whose conditional cleanup hit a closed store; drained on reopen.
   const deferredUnsent = new Map<string, StoredOrder[]>();
 
@@ -457,7 +461,7 @@ export function createPolymarketTrade(
   ): Promise<void> => {
     for (let attempt = 0; attempt < 8; attempt += 1) {
       // oxlint-disable-next-line eslint/no-await-in-loop -- CAS retry loop
-      const raw = await unlockedStore(async () => options.storage.get(group, ORDERS_NAME));
+      const raw = await unlockedStore(async () => options.storage.get(group, ordersName));
       const cur = raw === undefined ? [] : decodeOrders(raw, group);
       const next = fn(cur);
       if (next === undefined) {
@@ -468,7 +472,7 @@ export function createPolymarketTrade(
       try {
         // oxlint-disable-next-line eslint/no-await-in-loop -- CAS retry loop
         ok = await unlockedStore(async () =>
-          options.storage.compareExchange(group, ORDERS_NAME, raw, encoded),
+          options.storage.compareExchange(group, ordersName, raw, encoded),
         );
       } catch (error) {
         if (error instanceof PolymarketError && error.category === "unlock-required") {
@@ -547,7 +551,7 @@ export function createPolymarketTrade(
     });
 
   const listOrders = async (group: AppGroup): Promise<ReadonlyArray<StoredOrder>> => {
-    const raw = await unlockedStore(async () => options.storage.get(group, ORDERS_NAME));
+    const raw = await unlockedStore(async () => options.storage.get(group, ordersName));
     return raw === undefined ? [] : decodeOrders(raw, group);
   };
   const wait = async (ms: number): Promise<void> =>
@@ -1014,7 +1018,7 @@ export function createPolymarketTrade(
           `unsigned remote platform fee ${exposure} bps exceeds accepted ${accepted} bps`,
         );
       }
-      const domain = exchangeDomain(book);
+      const domain = exchangeDomain(book, venue);
       const draft = buildPolymarketOrder({
         wallet: located.wallet,
         assetId: params.assetId,
@@ -1043,6 +1047,7 @@ export function createPolymarketTrade(
           domain,
         },
         current,
+        venue,
       );
       const outcome = runOutcome(
         group,

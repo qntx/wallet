@@ -168,7 +168,11 @@ export function createPolymarketLive(options: {
   readonly random: (length: number) => Uint8Array;
   readonly wallet: Wallet;
   readonly logger: EngineLogger;
+  readonly urls?: { readonly marketWs: string; readonly userWs: string };
+  readonly beforeConnect?: () => void;
 }): PolymarketLive {
+  const marketWs = options.urls?.marketWs ?? MARKET_WS_URL;
+  const userWs = options.urls?.userWs ?? USER_WS_URL;
   const views = new Map<string, Set<MarketView>>();
   const viewByAsset = (assetId: string): Set<MarketView> => {
     const set = views.get(assetId);
@@ -359,7 +363,7 @@ export function createPolymarketLive(options: {
   };
 
   const core = createAppSocketCore({
-    url: MARKET_WS_URL,
+    url: marketWs,
     socket: options.socket,
     setTimer: options.setTimer,
     random: options.random,
@@ -423,6 +427,7 @@ export function createPolymarketLive(options: {
     if (core.status() === "open") {
       core.send(updateFrame("subscribe", [assetId]));
     }
+    options.beforeConnect?.();
     core.connect();
     return {
       getState: () => view.state,
@@ -817,7 +822,7 @@ export function createPolymarketLive(options: {
         return;
       }
       const next = createAppSocketCore({
-        url: USER_WS_URL,
+        url: userWs,
         socket: options.socket,
         setTimer: options.setTimer,
         random: options.random,
@@ -846,6 +851,7 @@ export function createPolymarketLive(options: {
         }
       });
       core = next;
+      options.beforeConnect?.();
       next.connect();
     })();
 

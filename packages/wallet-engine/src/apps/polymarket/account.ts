@@ -434,7 +434,9 @@ export function createPolymarketAccount(options: {
   readonly collateral: (group: AppGroup, refresh: boolean) => Promise<PolymarketBalance>;
   /** The group's `evm.bip44` signer address — the apps account seam on Polygon. */
   readonly signerOf: (group: AppGroup) => Promise<`0x${string}`>;
+  readonly dataHost?: string;
 }): PolymarketAccountReads {
+  const dataHost = options.dataHost ?? DATA_HOST;
   /** Group key → the locate call — one relayer probe per group per session. */
   const located = new Map<string, Promise<PolymarketAccount>>();
 
@@ -499,7 +501,7 @@ export function createPolymarketAccount(options: {
       checkLimit(params?.limit);
       const page = await options.http.request(
         {
-          host: DATA_HOST,
+          host: dataHost,
           method: "GET",
           path: "/v2/positions",
           query: {
@@ -523,7 +525,7 @@ export function createPolymarketAccount(options: {
     value: async (wallet) => {
       checkWallet(wallet);
       const answer = await options.http.request(
-        { host: DATA_HOST, method: "GET", path: "/v2/value", query: { user: wallet } },
+        { host: dataHost, method: "GET", path: "/v2/value", query: { user: wallet } },
         dataValue,
       );
       return answer.data.value;
@@ -534,7 +536,7 @@ export function createPolymarketAccount(options: {
       checkLimit(params?.limit);
       const page = await options.http.request(
         {
-          host: DATA_HOST,
+          host: dataHost,
           method: "GET",
           path: "/v2/activity",
           query: {
@@ -564,7 +566,7 @@ export function createPolymarketAccount(options: {
       checkWallet(wallet);
       const answer = await options.http.request(
         {
-          host: DATA_HOST,
+          host: dataHost,
           method: "GET",
           path: "/v2/user-pnl",
           query: {
@@ -586,7 +588,7 @@ export function createPolymarketAccount(options: {
     approvals: async (wallet) => {
       checkWallet(wallet);
       const answer = await options.http.request(
-        { host: DATA_HOST, method: "GET", path: "/v2/approvals", query: { user: wallet } },
+        { host: dataHost, method: "GET", path: "/v2/approvals", query: { user: wallet } },
         dataApprovals,
       );
       return {
