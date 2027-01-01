@@ -499,7 +499,8 @@ it("exposes_verified_market_rules_and_event_id", async () => {
     expect(row?.disputed).toBe(false);
   }
 
-  // Dispute marks via umaResolutionStatus and umaResolutionStatuses; conflicting parent drops terms.
+  // A conflicting dispute mark makes the parent association unverifiable.
+  const malformed = { name: "PolymarketError", category: "malformed" };
   const disputedRow = { ...selected, umaResolutionStatus: "disputed" };
   const disputedEvent = { ...sample, markets: [sibling, disputedRow] };
   const disputedCheck = replay(
@@ -519,9 +520,7 @@ it("exposes_verified_market_rules_and_event_id", async () => {
   const d2 = await disputedCheck.reads.market(selected.slug);
   expect(d2.disputed).toBe(true);
   expect(d2.terms).toStrictEqual(expectedTerms);
-  const dConflict = await disputedCheck.reads.market(selected.slug);
-  expect(dConflict.disputed).toBe(true);
-  expect(dConflict).not.toHaveProperty("terms");
+  await expect(disputedCheck.reads.market(selected.slug)).rejects.toMatchObject(malformed);
 
   // Plain-text safety: HTML stays raw text; unsafe URL-like resolutionSource omits terms.
   const htmlRules = "<script>alert(1)</script> Official rules";
@@ -586,7 +585,7 @@ it("exposes_verified_market_rules_and_event_id", async () => {
     eventSlug: venueEvent.slug,
   });
 
-  // Unverified/conflicting parent associations omit terms without inventing parent identity.
+  // Reject unverifiable parent links rather than silently dropping the terms.
   await Promise.all(
     [
       undefined,
@@ -597,8 +596,9 @@ it("exposes_verified_market_rules_and_event_id", async () => {
       [{ ...link, id: "999" }],
       [{ ...link, category: sibling.category }],
     ].map(async (events) => {
-      const row = await replay({ ...detail, events }, sample).reads.market(selected.slug);
-      expect(row).not.toHaveProperty("terms");
+      await expect(
+        replay({ ...detail, events }, sample).reads.market(selected.slug),
+      ).rejects.toMatchObject(malformed);
     }),
   );
   const wrongChildCases = [
@@ -611,17 +611,29 @@ it("exposes_verified_market_rules_and_event_id", async () => {
   ];
   await Promise.all(
     wrongChildCases.map(async (markets) => {
-      const row = await replay(detail, { ...sample, markets }).reads.market(selected.slug);
-      expect(row).not.toHaveProperty("terms");
+      const parent = { ...sample, markets };
+      await expect(replay(detail, parent).reads.market(selected.slug)).rejects.toMatchObject(
+        malformed,
+      );
+      await expect(
+        replay([{ ...selected, events: [parent] }]).reads.markets(),
+      ).rejects.toMatchObject(malformed);
     }),
   );
-  const idMismatch = await replay(detail, { ...sample, id: "999" }).reads.market(selected.slug);
-  expect(idMismatch).not.toHaveProperty("terms");
-  const missingParentId = await replay(
-    { ...selected, events: [{ slug: sample.slug }] },
-    { ...sample, id: "" },
-  ).reads.market(selected.slug);
-  expect(missingParentId).not.toHaveProperty("terms");
+  await expect(
+    replay(detail, { ...sample, id: "999" }).reads.market(selected.slug),
+  ).rejects.toMatchObject(malformed);
+  await expect(
+    replay({ ...selected, events: [{ slug: sample.slug }] }, { ...sample, id: "" }).reads.market(
+      selected.slug,
+    ),
+  ).rejects.toMatchObject(malformed);
+  const conflicting = { ...sample, markets: [{ ...detail, events: [{ ...link, id: "999" }] }] };
+  await expect(replay(conflicting).reads.event(sample.slug)).rejects.toMatchObject(malformed);
+  await expect(replay([sample, sample]).reads.events()).rejects.toMatchObject(malformed);
+  await expect(
+    replay({ events: [sample, { ...sample, id: "999", slug: "other" }] }).reads.search("sample"),
+  ).rejects.toMatchObject(malformed);
 
   // Malformed Gamma payloads and parent slug mismatch reject with PolymarketError("malformed").
   await Promise.all(

@@ -20,7 +20,8 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   preserving `step: "revoke"` for retry.
 - `@qntx/wallet-engine/apps/polymarket`: `PolymarketMarket.terms` exposes verified rules,
   resolution source, category, `eventId` and `eventSlug`, and `PolymarketMarket.disputed` marks
-  UMA disputes. Markets omit `terms` when facts are incomplete or parent verification fails. (#655)
+  UMA disputes. Incomplete venue facts omit `terms`; conflicting parent associations reject with
+  `PolymarketError("malformed")`. (#655)
 
 ### Changed
 

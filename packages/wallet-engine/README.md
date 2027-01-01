@@ -996,6 +996,11 @@ deposit — or any trading path — therefore never targets a wallet the chain d
 | Placing/cancelling orders                                                            | works when the wallet is already deployed + approved | the CLOB needs only L2 + the order signature; `builder` field zero = unattributed |
 | Deposit (EOA → deposit-wallet pUSD)                                                  | works                                                | an ordinary Polygon transaction, user pays POL gas                                |
 
+For market details, read `apps.polymarket.markets.market(slug)`. Display `market.disputed` even
+when `market.terms` is absent. Render `terms.rules`, `terms.resolutionSource` and `terms.category`
+as plain text, not HTML or links. Use `terms.eventId` and `terms.eventSlug` for the verified parent.
+Incomplete venue facts omit `terms`; a conflicting parent rejects with `malformed`.
+
 ### Builder signing
 
 Relayer submissions go through the host's authenticated server worker: `builder.submit` receives

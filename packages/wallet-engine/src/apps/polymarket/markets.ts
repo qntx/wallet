@@ -239,9 +239,8 @@ const safeSource = (source: Fact): source is string => {
 
 /* Any repeated identity key makes the association ambiguous, even if other keys differ. */
 type Identity = { id: string; slug: string; conditionId?: string };
-const uniqueIdentities = (rows: ReadonlyArray<Identity>) => {
+const requireUnique = (rows: ReadonlyArray<Identity>): void => {
   const seen = new Set<string>();
-  const duplicates = new Set<string>();
   const keys = (row: Identity) => [
     `id:${row.id}`,
     `slug:${row.slug}`,
@@ -250,12 +249,11 @@ const uniqueIdentities = (rows: ReadonlyArray<Identity>) => {
   for (const row of rows) {
     for (const key of keys(row)) {
       if (seen.has(key)) {
-        duplicates.add(key);
+        throw malformed("Gamma", "ambiguous event or market identity");
       }
       seen.add(key);
     }
   }
-  return (row: Identity) => keys(row).every((key) => !duplicates.has(key));
 };
 
 const sameMarket = (a: Member, b: Member): boolean =>
@@ -279,21 +277,25 @@ const linksTo = (raw: Member, parent: Parent) => {
   );
 };
 
-const uniqueMember = <T extends Member>(raw: GammaMarket, rows: ReadonlyArray<T>) => {
+const verifiedMember = <T extends Member>(
+  raw: GammaMarket,
+  parent: Parent,
+  rows: ReadonlyArray<T>,
+) => {
+  requireUnique(rows);
   const child = rows.find((row) => sameMarket(raw, row));
-  return child && uniqueIdentities(rows)(raw) ? child : undefined;
-};
-
-const embeddedMatch = (raw: GammaMarket, parent: Parent) => {
-  const child = uniqueMember(raw, parent.markets ?? []);
-  return (
-    child !== undefined &&
-    linksTo(child, parent) &&
-    isDisputed(child) === isDisputed(raw) &&
-    agrees(child.description, raw.description) &&
-    agrees(child.resolutionSource, raw.resolutionSource) &&
-    agrees(child.category, raw.category ?? parent.category)
-  );
+  if (
+    !child ||
+    !linksTo(raw, parent) ||
+    !linksTo(child, parent) ||
+    isDisputed(child) !== isDisputed(raw) ||
+    !agrees(child.description, raw.description) ||
+    !agrees(child.resolutionSource, raw.resolutionSource) ||
+    !agrees(child.category, raw.category ?? parent.category)
+  ) {
+    throw malformed("market", "parent event does not confirm the market");
+  }
+  return child;
 };
 
 const candidate = (raw: GammaMarket, parent: Parent) => {
@@ -303,13 +305,15 @@ const candidate = (raw: GammaMarket, parent: Parent) => {
     (typeof parent.id === "string" && !hasText(parent.id)) ||
     !safeSlug(raw.slug) ||
     !safeSlug(parent.slug) ||
-    !hasText(raw.description) ||
-    !safeSource(raw.resolutionSource) ||
-    (typeof raw.category === "string" && !hasText(raw.category)) ||
     !agrees(raw.category, parent.category) ||
-    !linksTo(raw, parent) ||
-    (link?.markets && !embeddedMatch(raw, link))
+    !linksTo(raw, parent)
   ) {
+    throw malformed("market", "invalid parent event link");
+  }
+  if (link?.markets) {
+    verifiedMember(raw, link, link.markets);
+  }
+  if (!hasText(raw.description) || !safeSource(raw.resolutionSource)) {
     return undefined;
   }
   return { rules: raw.description, resolutionSource: raw.resolutionSource, eventSlug: parent.slug };
@@ -323,10 +327,7 @@ const marketTerms = (raw: GammaMarket, parent: Parent): PolymarketMarket["terms"
     : undefined;
 };
 
-const normalizeEvent = (
-  raw: GammaEvent,
-  unique = uniqueIdentities(raw.markets ?? []),
-): PolymarketEvent => ({
+const normalizeEvent = (raw: GammaEvent): PolymarketEvent => ({
   id: raw.id,
   slug: raw.slug,
   title: raw.title ?? "",
@@ -334,15 +335,13 @@ const normalizeEvent = (
   closed: raw.closed ?? false,
   ...(raw.negRisk === undefined || raw.negRisk === null ? {} : { negRisk: raw.negRisk }),
   ...(raw.endDate === undefined || raw.endDate === null ? {} : { endDate: raw.endDate }),
-  markets: (raw.markets ?? []).map((child) =>
-    normalizeMarket(child, unique(child) ? marketTerms(child, raw) : undefined),
-  ),
+  markets: (raw.markets ?? []).map((child) => normalizeMarket(child, marketTerms(child, raw))),
 });
 
 const normalizeEvents = (rows: GammaEvent[]): PolymarketEvent[] => {
-  const uniqueParent = uniqueIdentities(rows);
-  const uniqueChild = uniqueIdentities(rows.flatMap((row) => row.markets ?? []));
-  return rows.map((raw) => normalizeEvent(raw, (child) => uniqueParent(raw) && uniqueChild(child)));
+  requireUnique(rows);
+  requireUnique(rows.flatMap((row) => row.markets ?? []));
+  return rows.map(normalizeEvent);
 };
 
 type ResolutionRow = SchemaOutput<typeof dataResolutions>["data"][number];
@@ -417,20 +416,21 @@ export function createPolymarketMarkets(http: PolymarketHttp): PolymarketMarkets
       return normalizeEvents(rows);
     },
 
-    event: async (slug) => normalizeEvent(await event(slug)),
+    event: async (slug) => {
+      const raw = await event(slug);
+      requireUnique(raw.markets ?? []);
+      return normalizeEvent(raw);
+    },
 
     markets: async (params) => {
       const rows = await http.request(
         { host: GAMMA_HOST, method: "GET", path: "/markets", query: eventsQuery(params) },
         gammaMarketList,
       );
-      const unique = uniqueIdentities(rows);
+      requireUnique(rows);
       return rows.map((raw) => {
         const parent = raw.events?.[0];
-        return normalizeMarket(
-          raw,
-          parent?.markets && unique(raw) ? marketTerms(raw, parent) : undefined,
-        );
+        return normalizeMarket(raw, parent?.markets ? marketTerms(raw, parent) : undefined);
       });
     },
 
@@ -446,22 +446,22 @@ export function createPolymarketMarkets(http: PolymarketHttp): PolymarketMarkets
         throw malformed("market", "requested slug mismatch");
       }
       const link = raw.events?.[0];
-      const facts = link && candidate(raw, link);
+      if (!link) {
+        throw malformed("market", "missing parent event link");
+      }
+      const facts = candidate(raw, link);
       if (!facts) {
         return normalizeMarket(raw);
       }
       const parent = await event(facts.eventSlug);
-      const child = uniqueMember(raw, parent.markets ?? []);
-      const terms = child && marketTerms(child, parent);
+      const child = verifiedMember(raw, parent, parent.markets ?? []);
+      const terms = marketTerms(child, parent);
       if (
-        !terms ||
-        !linksTo(raw, parent) ||
-        isDisputed(child) !== isDisputed(raw) ||
-        terms.rules !== facts.rules ||
-        terms.resolutionSource !== facts.resolutionSource ||
-        terms.category !== (raw.category ?? parent.category)
+        child.description !== facts.rules ||
+        child.resolutionSource !== facts.resolutionSource ||
+        (child.category ?? parent.category) !== (raw.category ?? parent.category)
       ) {
-        return normalizeMarket(raw);
+        throw malformed("market", "parent event does not confirm the terms");
       }
       return normalizeMarket(raw, terms);
     },
