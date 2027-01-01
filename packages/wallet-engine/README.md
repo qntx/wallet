@@ -1022,9 +1022,10 @@ finished work. Statuses: `disabled`, `enabling`, `enabled`, `needs-reauthorizati
 It atomically replaces the local credential with a non-secret recovery marker before contacting
 the CLOB, revokes active allowances and operators through a `DepositWallet` batch and checks
 each approval again on-chain. If the store refuses the transition, no revoke is dispatched.
-Before creating a key, enablement invalidates any previous deletion proof. If saving the new key
-fails, a full revoke needs fresh `ClobAuth` approval to derive it in memory, just as after a
-local-only disable. A pending approval batch remains unconfirmed until it settles or expires.
+Canceling enablement before the key creation request preserves the previous revocation state.
+Once the request is sent, the previous key's deletion no longer proves revocation. If saving the
+new key fails, a full revoke needs fresh `ClobAuth` approval to derive it in memory, just as after
+a local-only disable. A pending approval batch remains unconfirmed until it settles or expires.
 On partial failure the engine keeps `status: "disabled"` and `step: "revoke"` and throws
 `PolymarketError("incomplete-revocation")` naming `remaining: { apiKey, approvals }` so a retry
 finishes only what remains. Always pass `revoke: true` to cut off the key server-side too.

@@ -117,6 +117,7 @@ type PmFeed = {
   /** What approvals serves after a confirmed WALLET batch (default: the full table). */
   postApprovals?: ApprovalRow[];
   apiKey?: { status: number; body: unknown };
+  createReply?: Promise<void>;
   deriveApiKey?: { status: number; body: unknown };
   apiKeyDelete?: { status: number; body: unknown };
   /** `/book` answer — a resting one-sided book by default (trade tests script their own). */
@@ -237,6 +238,7 @@ const makeFetch = (feed: PmFeed, calls: Call[], now: () => number): typeof globa
         return Response.json(answer.body, { status: answer.status });
       }
       if (url.pathname === "/auth/api-key") {
+        await feed.createReply;
         const answer = feed.apiKey ?? { status: 200, body: API };
         return Response.json(answer.body, { status: answer.status });
       }
@@ -1757,6 +1759,99 @@ it("verifies_full_revocation_on_disable", async () => {
   });
   await w4.destroy();
 });
+
+// @spec WE-PM-REVOKE
+it.each(["before commit", "revoked", "approvals", "replacement", "dispatched"])(
+  "cancels key creation without losing revocation evidence (%s)",
+  async (scenario) => {
+    const open = restartableStore();
+    let hold = false;
+    let paused = false;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const openStore = async (): Promise<EngineStore> => {
+      const store = await open();
+      return {
+        ...store,
+        collection: (name) => {
+          const table = store.collection(name);
+          return {
+            ...table,
+            compareExchange: async (key, expected, next) => {
+              if (!hold || !key.endsWith("/eip155:137")) {
+                return table.compareExchange(key, expected, next);
+              }
+              hold = false;
+              if (scenario === "before commit") {
+                paused = true;
+                await gate;
+                return table.compareExchange(key, expected, next);
+              }
+              const won = await table.compareExchange(key, expected, next);
+              paused = true;
+              await gate;
+              return won;
+            },
+          };
+        },
+      };
+    };
+    const w = await pmWorld(
+      { transactions: [], nonce: "0", approvals: FULL_APPROVALS },
+      { openStore, builder: false },
+    );
+    try {
+      deployBeacon(w);
+      await importCreds(w);
+      await w.apps.acknowledgeTerms(w.group, "polymarket");
+      let active = scenario === "approvals";
+      w.poly.call = () => `0x${"0".repeat(63)}${active ? "1" : "0"}`;
+      const revoke = async () => w.apps.disable(w.group, "polymarket", { revoke: true });
+      await swallow(revoke());
+      expect(w.pmState()?.step).toBe(active ? "revoke" : undefined);
+      const dispatched = scenario === "dispatched";
+      hold = !dispatched;
+      w.feed.createReply = gate;
+      const creates = () => clobCalls(w, "/auth/api-key").filter((c) => c.method === "POST");
+      const enabling = w.apps.enable(w.group, "polymarket");
+      void swallow(enabling);
+      await w.approve(await pendingId(w));
+      await until(() => (dispatched ? creates().length === 1 : paused));
+      await w.apps.cancel(w.group, "polymarket");
+      if (scenario === "replacement") {
+        await importCreds(w);
+      }
+      release();
+      await expect(enabling).rejects.toMatchObject({ stage: "invalidated" });
+      expect(creates()).toHaveLength(Number(dispatched));
+      expect(w.pmState()?.step).toBe(active ? "revoke" : undefined);
+      expect(Boolean(await w.credentials.get(w.group))).toBe(scenario === "replacement");
+      active = false;
+      if (!dispatched) {
+        w.feed.deriveApiKey = { status: 404, body: { error: "not found" } };
+      }
+      let done = false;
+      const retry = revoke().finally(() => {
+        done = true;
+      });
+      void swallow(retry);
+      await until(() => done || w.pmState()?.requestId !== undefined);
+      if (!done) {
+        await w.approve(await pendingId(w));
+      }
+      await retry;
+      expect(clobCalls(w, "/auth/derive-api-key")).toHaveLength(Number(dispatched));
+      expect(clobCalls(w, "/auth/api-key").filter((c) => c.method === "DELETE")).toHaveLength(
+        dispatched || scenario === "replacement" ? 2 : 1,
+      );
+    } finally {
+      release();
+      await w.destroy();
+    }
+  },
+);
 
 // @spec WE-PM-REVOKE
 it.each(["before", "after"])(
