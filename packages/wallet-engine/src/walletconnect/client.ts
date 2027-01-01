@@ -1,6 +1,5 @@
 import { utf8ToBytes } from "@noble/hashes/utils.js";
 import { WalletKit } from "@reown/walletkit";
-import { Core } from "@walletconnect/core";
 import type {
   ICore,
   PendingRequestTypes,
@@ -14,7 +13,7 @@ import type { Wallet } from "@qntx/wallet";
 
 import type { ConnectionScope, ConnectionSession, ConnectionState } from "../connect/controller.ts";
 import { evmChainId, sameGroup } from "../connect/controller.ts";
-import { InterruptedRequestError } from "../connect/errors.ts";
+import { InterruptedRequestError, unauthorized } from "../connect/errors.ts";
 import { MAX_MESSAGE_BYTES } from "../connect/protocol.ts";
 import { Controller } from "../controller.ts";
 import type { DeepReadonly, ReadonlyStore } from "../engine.ts";
@@ -25,6 +24,8 @@ import { walletConnectKey } from "../requests/types.ts";
 import type { SessionAuthenticate } from "./authenticate.ts";
 import { handleAuthenticate } from "./authenticate.ts";
 import { bip122Addresses, bip122Row } from "./bip122.ts";
+import { Owner } from "./core.ts";
+import type { WalletConnectStorage } from "./core.ts";
 import { eip155Row } from "./eip155.ts";
 import { WalletConnectError, requestError } from "./errors.ts";
 import type { NamespaceRow, WalletConnectEngine } from "./namespaces.ts";
@@ -32,15 +33,11 @@ import { accountKey, sameNamespaces, sessionNamespaces } from "./namespaces.ts";
 import { judgeProposal, metadataOrigin, verifyOf } from "./proposals.ts";
 import type { SessionRequestItem } from "./queue.ts";
 import { SessionRequestQueue } from "./queue.ts";
+import type { Answer } from "./settlement.ts";
+import { reserve } from "./settlement.ts";
 import { solanaRow } from "./solana.ts";
 
-export type WalletConnectStorage = {
-  readonly getKeys: () => Promise<string[]>;
-  readonly getEntries: () => Promise<Array<[string, unknown]>>;
-  readonly getItem: (key: string) => Promise<unknown>;
-  readonly setItem: (key: string, value: unknown) => Promise<void>;
-  readonly removeItem: (key: string) => Promise<void>;
-};
+export type { WalletConnectStorage } from "./core.ts";
 
 export type WalletConnectMetadata = {
   readonly name: string;
@@ -53,6 +50,10 @@ export type WalletConnectMetadata = {
 export type WalletConnectOptions = {
   readonly projectId: string;
   readonly metadata: WalletConnectMetadata;
+  /** Optional per-namespace allowlist. When supplied, omitted namespaces are disabled. */
+  readonly methods?: Readonly<
+    Partial<Record<"eip155" | "solana" | "bip122", ReadonlyArray<string>>>
+  >;
   readonly storage: WalletConnectStorage;
   /** Overrides Reown's relay — tests and the gated e2e only. */
   readonly relayUrl?: string;
@@ -102,10 +103,23 @@ export type WalletConnect = {
 };
 
 /** One row per CAIP namespace the wallet serves. */
-const ROWS: Readonly<Record<string, NamespaceRow>> = {
-  eip155: eip155Row,
-  solana: solanaRow,
-  bip122: bip122Row,
+const enabledRows = (
+  policy: WalletConnectOptions["methods"],
+): Readonly<Record<string, NamespaceRow>> => {
+  const rows: Record<string, NamespaceRow> = {};
+  for (const [key, row] of [
+    ["eip155", eip155Row],
+    ["solana", solanaRow],
+    ["bip122", bip122Row],
+  ] as const) {
+    const methods = Object.entries(row.methods).filter(
+      ([method]) => policy === undefined || policy[key]?.includes(method) === true,
+    );
+    if (methods.length > 0) {
+      rows[key] = { ...row, methods: Object.fromEntries(methods) };
+    }
+  }
+  return rows;
 };
 
 /** A session within this much of its expiry is extended on every reconcile. */
@@ -115,16 +129,6 @@ type Kit = Awaited<ReturnType<typeof WalletKit.init>>;
 type ProposalEvent = SignClientTypes.EventArguments["session_proposal"];
 type RequestEvent = SignClientTypes.EventArguments["session_request"];
 type StoredSession = DeepReadonly<ConnectionSession>;
-type ResultAnswer = {
-  readonly id: number;
-  readonly jsonrpc: "2.0";
-  readonly result: unknown;
-};
-type ErrorAnswer = {
-  readonly id: number;
-  readonly jsonrpc: "2.0";
-  readonly error: { readonly code: number; readonly message: string };
-};
 
 type JudgedProposal = Extract<ReturnType<typeof judgeProposal>, { readonly ok: true }>["proposal"];
 
@@ -150,14 +154,19 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
   private readonly options: WalletConnectOptions;
   private readonly core: ICore;
   private readonly kit: Kit;
+  private readonly owner: Owner;
+  private readonly rows: Readonly<Record<string, NamespaceRow>>;
 
-  constructor(options: WalletConnectOptions, core: ICore, kit: Kit) {
+  constructor(options: WalletConnectOptions, owner: Owner, kit: Kit) {
     super({ name: "walletconnect", defaultState: () => ({ proposals: {} }) });
     this.options = options;
-    this.core = core;
+    this.rows = enabledRows(options.methods);
+    this.owner = owner;
+    this.core = owner.core;
+    owner.attach(() => this.stop());
     this.kit = kit;
     this.queue = new SessionRequestQueue({
-      run: async (item) => this.runRequest(item),
+      run: async (item) => owner.run(async () => this.runRequest(item)),
       invalidate: (topic) => {
         this.options.engine.connections.invalidateOrigin(walletConnectKey(topic));
       },
@@ -198,7 +207,11 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
       await this.offerProposal(proposal, async () => this.recoverVerify(proposal));
     }
     for (const pending of this.kit.getPendingSessionRequests()) {
-      this.enqueue(pending);
+      // A stale SDK pending row is not a new peer delivery. Only resume interrupted replies.
+      const history = this.core.history.records.get(pending.id);
+      if (history?.topic !== pending.topic || history.response === undefined) {
+        this.enqueue(pending);
+      }
     }
     // The auth store keeps pending authenticates across restarts; they take the same path —
     // a locked vault holds them until connections become ready, like proposals.
@@ -225,9 +238,10 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
 
   /** Tears the transport down: unsubscribes, closes the relay connection, clears state. */
   async dispose(): Promise<void> {
-    if (this.disposed) {
-      return;
-    }
+    await this.owner.dispose();
+  }
+
+  private stop(): void {
     this.disposed = true;
     for (const off of this.off) {
       off();
@@ -237,11 +251,6 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
     for (const origin of this.authenticating) {
       this.options.engine.connections.invalidateOrigin(origin);
     }
-    try {
-      await this.core.relayer.transportClose();
-    } catch (error) {
-      this.options.logger.warn("walletconnect transport close failed", error);
-    }
     this.judged.clear();
     this.held.clear();
     this.heldAuths.clear();
@@ -250,6 +259,7 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
 
   /** `wc:` pairing URI → an active pairing the dApp's proposal arrives on. */
   async pair(uri: string): Promise<void> {
+    this.owner.check();
     let parsed: ReturnType<typeof parseUri>;
     try {
       parsed = parseUri(uri);
@@ -276,8 +286,10 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
       throw new WalletConnectError("duplicate-pairing", "this pairing URI is already in use");
     }
     try {
-      await this.kit.pair({ uri });
+      await this.owner.run(async () => this.kit.pair({ uri }));
+      this.owner.check();
     } catch (error) {
+      this.owner.check();
       if (error instanceof Error && error.message.includes("Pairing already exists")) {
         throw new WalletConnectError("duplicate-pairing", "this pairing URI is already active");
       }
@@ -296,6 +308,7 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
       readonly acknowledged?: ReadonlyArray<RiskFinding["code"]>;
     },
   ): Promise<ConnectionSession> {
+    this.owner.check();
     const { generation } = this;
     const proposal = this.getState().proposals[id];
     const judged = this.judged.get(id);
@@ -333,7 +346,7 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
     for (const network of grant.networks) {
       const key = network.split(":")[0] ?? "";
       const offered = judged.offer.namespaces[key];
-      const row = ROWS[key];
+      const row = this.rows[key];
       if (offered === undefined || row === undefined) {
         throw new WalletConnectError("invalid-grant", "the granted networks are not in the offer");
       }
@@ -398,6 +411,7 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
 
   /** Turns the proposal down; the peer learns the rejection. */
   async reject(id: number): Promise<void> {
+    this.owner.check();
     if (!this.ready()) {
       throw new WalletConnectError("locked", "the wallet is locked");
     }
@@ -405,6 +419,7 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
       throw new WalletConnectError("unknown-proposal", `unknown proposal ${id}`);
     }
     await this.rejectProposal(id);
+    this.owner.check();
   }
 
   /** Settles the session on the relay and hands the controller its walletconnect origin. */
@@ -416,7 +431,7 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
   ): Promise<WalletConnectOrigin> {
     const namespaces: SessionTypes.Namespaces = {};
     for (const [key, offered] of Object.entries(judged.offer.namespaces)) {
-      const row = ROWS[key];
+      const row = this.rows[key];
       const chains = offered.chains.filter((chain) => bound[chain] !== undefined);
       if (row === undefined || chains.length === 0) {
         continue;
@@ -434,7 +449,8 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
     if (!this.ready()) {
       throw new WalletConnectError("locked", "the wallet is locked");
     }
-    const session = await this.kit.approveSession({ id, namespaces });
+    const session = await this.owner.run(async () => this.kit.approveSession({ id, namespaces }));
+    this.owner.check();
     return {
       kind: "walletconnect",
       origin: walletConnectKey(session.topic),
@@ -503,7 +519,7 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
     const verdict = judgeProposal(proposal, verify, {
       phishing: (url) => engine.phishing.check(url),
       isEnabled: (network) => engine.connections.isEnabled(network),
-      rows: ROWS,
+      rows: this.rows,
       userRejected: () => getSdkError("USER_REJECTED"),
     });
     if (!verdict.ok) {
@@ -564,10 +580,7 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
   private enqueue(
     request: Pick<PendingRequestTypes.Struct, "id" | "topic" | "params" | "verifyContext">,
   ): void {
-    // At-least-once delivery and peer replays resurface ids the wallet already answered; the
-    // resolved history record is the answer marker that survives a restart, where `seen` is empty.
-    const record = this.core.history.records.get(request.id);
-    if (record !== undefined && record.topic === request.topic && record.response !== undefined) {
+    if (this.disposed) {
       return;
     }
     this.queue.enqueue({
@@ -616,38 +629,87 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
       });
       return;
     }
-    const row = ROWS[item.chainId.split(":")[0] ?? ""];
-    if (row === undefined) {
+    const key = item.chainId.split(":")[0] ?? "";
+    const row = Object.hasOwn(this.rows, key) ? this.rows[key] : undefined;
+    const live = this.kit.getActiveSessions()[item.topic]?.namespaces[key];
+    const scope = session.scopes[item.chainId];
+    if (
+      row === undefined ||
+      !Object.hasOwn(row.methods, item.method) ||
+      !row.serves(item.chainId) ||
+      !engine.connections.isEnabled(item.chainId) ||
+      live?.methods.includes(item.method) !== true ||
+      live.chains?.includes(item.chainId) !== true ||
+      scope === undefined ||
+      row.methods[item.method]?.every((method) => scope.methods.includes(method)) !== true
+    ) {
       await this.respond(item, {
         id: item.id,
         jsonrpc: "2.0",
-        error: { code: -32601, message: "unsupported namespace" },
+        error: { code: 4100, message: "not authorized" },
       });
       return;
     }
     const { generation } = this;
     const origin: WalletConnectOrigin = { ...session.origin, verify: item.verify };
-    let answer: ResultAnswer | ErrorAnswer;
-    try {
-      const result = await row.dispatch(
-        { origin, network: item.chainId, method: item.method, params: item.params },
-        engine,
+    const history = this.core.history.records.get(item.id);
+    const authorized = () => {
+      // A network approval can add another scope without replacing the requesting chain's grant.
+      const current = engine.connections.session(origin.origin);
+      return (
+        current?.id === session.id &&
+        sameGroup(current.group, session.group) &&
+        current.scopes[item.chainId] === scope &&
+        engine.connections.sessionAccounts(origin.origin, item.chainId) !== undefined &&
+        engine.connections.isEnabled(item.chainId)
       );
-      answer = { id: item.id, jsonrpc: "2.0", result };
+    };
+    let answer: Answer;
+    try {
+      if (!authorized()) {
+        throw unauthorized();
+      }
+      const claim = await reserve(
+        engine.connections,
+        session,
+        item,
+        history?.topic === item.topic && history.response !== undefined,
+      );
+      if (!this.current(session) || !authorized() || this.queue.wasExpired(item.id)) {
+        if (claim.kind === "reserved") {
+          await claim.finish();
+        }
+        throw unauthorized();
+      }
+      if (claim.kind === "answered") {
+        ({ answer } = claim);
+      } else {
+        try {
+          const result = await row.dispatch(
+            { origin, network: item.chainId, method: item.method, params: item.params },
+            engine,
+          );
+          answer = { id: item.id, jsonrpc: "2.0", result };
+        } catch (error) {
+          if (
+            error instanceof InterruptedRequestError &&
+            !this.ready(generation) &&
+            (this.disposed || this.options.wallet.getSnapshot().vault.status !== "unlocked")
+          ) {
+            await claim.finish();
+            if (!this.disposed && !this.queue.wasExpired(item.id)) {
+              this.queue.requeue(item);
+            }
+            return;
+          }
+          answer = { id: item.id, jsonrpc: "2.0", error: requestError(error) };
+        }
+        await claim.finish(answer);
+        if ("result" in answer && !authorized()) {
+          throw unauthorized();
+        }
+      }
     } catch (error) {
-      if (this.queue.wasExpired(item.id)) {
-        return;
-      }
-      // Only an unsigned interruption can resume after lock or client replacement.
-      if (error instanceof InterruptedRequestError && !this.ready(generation)) {
-        if (this.disposed) {
-          return;
-        }
-        if (this.options.wallet.getSnapshot().vault.status !== "unlocked") {
-          this.queue.requeue(item);
-          return;
-        }
-      }
       answer = { id: item.id, jsonrpc: "2.0", error: requestError(error) };
     }
     if (this.ready(generation)) {
@@ -663,10 +725,7 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
   }
 
   /** Expired requests and inactive owners must not publish on the relay. */
-  private async respond(
-    item: SessionRequestItem,
-    answer: ResultAnswer | ErrorAnswer,
-  ): Promise<void> {
+  private async respond(item: SessionRequestItem, answer: Answer): Promise<void> {
     if (!this.ready() || this.queue.wasExpired(item.id)) {
       return;
     }
@@ -770,6 +829,7 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
     this.authenticating.add(origin);
     try {
       await handleAuthenticate(event, {
+        eip155: this.rows["eip155"],
         current: () => this.ready(generation),
         kit: this.kit,
         engine: this.options.engine,
@@ -888,7 +948,7 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
     live: SessionTypes.Struct,
     session: StoredSession,
   ): Promise<void> {
-    const recomputed = sessionNamespaces(session.scopes, live.namespaces, ROWS);
+    const recomputed = sessionNamespaces(session.scopes, live.namespaces, this.rows);
     // Auth sessions settle with the dApp as controller — the wallet can neither update nor
     // extend them, so a scope change the session cannot follow means dropping it.
     const controlled = live.controller === live.self.publicKey;
@@ -958,7 +1018,7 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
         }
         const namespaceKey = chainId.split(":")[0] ?? "";
         const offered = recomputed[namespaceKey];
-        const row = ROWS[namespaceKey];
+        const row = this.rows[namespaceKey];
         if (
           row !== undefined &&
           offered !== undefined &&
@@ -1132,33 +1192,17 @@ const changedAccounts = (
 export const createWalletConnectClient = async (
   options: WalletConnectOptions,
 ): Promise<{ walletConnect: WalletConnect; core: ICore; kit: Kit }> => {
-  // `ICore` declares its fields `?:` while `Core` types them `| undefined`; the instance is one
-  // all the same — exactOptionalPropertyTypes just refuses to see it.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  const core = new Core({
-    projectId: options.projectId,
-    ...(options.relayUrl === undefined ? {} : { relayUrl: options.relayUrl }),
-    telemetryEnabled: false,
-    logger: "silent",
-    // Core's IKeyValueStorage is an abstract class from a transitive package; our narrower host
-    // storage satisfies its contract — adapted here so the entry carries no extra dependency.
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-    storage: {
-      getKeys: async () => options.storage.getKeys(),
-      getEntries: async () => options.storage.getEntries(),
-      getItem: async (key: string) => options.storage.getItem(key),
-      setItem: async (key: string, value: unknown) => options.storage.setItem(key, value),
-      removeItem: async (key: string) => options.storage.removeItem(key),
-    } as unknown as NonNullable<NonNullable<ConstructorParameters<typeof Core>[0]>["storage"]>,
-  }) as ICore;
-  const kit = await WalletKit.init({
-    core,
-    metadata: { ...options.metadata, icons: [...options.metadata.icons] },
-    signConfig: { disableRequestQueue: true },
+  return Owner.acquire(options, async (owner) => {
+    const { core } = owner;
+    const kit = await WalletKit.init({
+      core,
+      metadata: { ...options.metadata, icons: [...options.metadata.icons] },
+      signConfig: { disableRequestQueue: true },
+    });
+    const controller = new WalletConnectController(options, owner, kit);
+    await controller.init();
+    return { walletConnect: controller, core, kit };
   });
-  const controller = new WalletConnectController(options, core, kit);
-  await controller.init();
-  return { walletConnect: controller, core, kit };
 };
 
 /** The `Core`/`WalletKit` pair plus the controller that drives them — one entry, one instance. */

@@ -412,7 +412,7 @@ async function openConnect(
   });
   page.once("close", bridge.dispose);
   await page.exposeBinding("__qntxPostToHost", ({ frame }, json: string) => {
-    bridge.message(frame.url(), json);
+    bridge.message({ origin: frame.url(), isMainFrame: frame === page.mainFrame() }, json);
   });
   await page.addInitScript(`window.ReactNativeWebView = { postMessage: window.__qntxPostToHost };`);
   await page.addInitScript(injectedScript(INFO, providers));

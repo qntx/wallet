@@ -24,6 +24,7 @@ import {
   unauthorized,
   userRejectedRequest,
 } from "./errors.ts";
+import { operationStores } from "./operations.ts";
 
 export type ConnectionOrigin = DappOrigin;
 
@@ -355,7 +356,8 @@ const omitKey = <T>(record: Readonly<Record<string, T>>, key: string): Record<st
   return rest;
 };
 
-const encodeJson = (value: unknown): Uint8Array => new TextEncoder().encode(JSON.stringify(value));
+export const encodeJson = (value: unknown): Uint8Array =>
+  new TextEncoder().encode(JSON.stringify(value));
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
 
@@ -523,6 +525,14 @@ export class ConnectionController extends Controller<ConnectionState> {
       defaultState: () => ({ sessions: {}, pending: {}, ready: false }),
     });
     this.options = options;
+    operationStores.set(this, async () => {
+      const owner = this.requireOwner();
+      await this.assertFence(owner);
+      if (this.admission !== owner) {
+        throw unauthorized();
+      }
+      return owner.store;
+    });
   }
 
   async init(): Promise<void> {

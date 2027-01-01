@@ -11,6 +11,15 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ### Added
 
+- `@qntx/wallet-engine/walletconnect`: await `dispose()` to drain relay and storage work before
+  reopening or switching wallets. Overlapping clients are refused with `busy`. Use `methods` to
+  limit proposals, sign-in and session requests to host-enabled operations. Encrypted request
+  receipts recover interrupted replies without repeating a signature or transfer.
+- EIP-5792 reserves bundle IDs before approval and recovers sequential call hashes after restart.
+  Status recovery ignores RPC receipts that identify a different transaction.
+- **Breaking:** `BrowserBridge.message` now takes `{ origin, isMainFrame }` instead of a URL.
+  Subframes and legacy EVM signing methods are refused before dispatch.
+
 - `@qntx/wallet-engine`: connection writes are fenced by a monotonic store generation
   (`ConnectionAdmission.Manual`, `admit()`, `withdraw()`), idle sessions expire live after 90
   days, grants stay bound to their consenting wallet group and Nostr identity (emitting empty

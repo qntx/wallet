@@ -74,7 +74,14 @@ const txOf = (state: TrackedTransaction["state"], hash?: string): TrackedTransac
     nonce: 0,
   }) as TrackedTransaction;
 
-function world(options: { code?: CodeOf; independent?: CodeOf } = {}) {
+function world(
+  options: {
+    code?: CodeOf;
+    independent?: CodeOf;
+    backing?: { collections: Map<string, Map<string, Uint8Array>> };
+    groupIndex?: number;
+  } = {},
+) {
   const code = options.code ?? none;
   const independent = options.independent ?? code;
   const base: Rpc = {
@@ -122,7 +129,7 @@ function world(options: { code?: CodeOf; independent?: CodeOf } = {}) {
           error: { code: -32601, message: `method not found: ${body.method}` },
         });
   };
-  const backing = { collections: new Map<string, Map<string, Uint8Array>>() };
+  const backing = options.backing ?? { collections: new Map<string, Map<string, Uint8Array>>() };
   const bomb: {
     fail: ((collection: string, key: string, bytes: Uint8Array) => boolean) | undefined;
   } = { fail: undefined };
@@ -195,7 +202,7 @@ function world(options: { code?: CodeOf; independent?: CodeOf } = {}) {
     now: () => 0,
     logger,
     allowLocalhost: false,
-    selectedGroup: () => ({ walletId: "0a".repeat(8), groupIndex: 0 }),
+    selectedGroup: () => ({ walletId: "0a".repeat(8), groupIndex: options.groupIndex ?? 0 }),
     onSelectedGroup: () => () => undefined,
     invalidateAll: () => undefined,
     evmAddress: async () => Promise.resolve(ADDR),
@@ -239,17 +246,20 @@ function world(options: { code?: CodeOf; independent?: CodeOf } = {}) {
     await connections.approveConnection(pending?.id ?? "", { accounts: [ADDR], network: N1 });
     return (await accounts) as ReadonlyArray<string>;
   };
-  const approveNext = async () => {
-    await vi.waitFor(() => {
-      expect(
-        Object.values(requests.getState().requests).some((r) => r.stage === "awaiting-approval"),
-      ).toBe(true);
+  const nextRequest = async () =>
+    vi.waitFor(() => {
+      const request = Object.values(requests.getState().requests).find(
+        (r) => r.stage === "awaiting-approval",
+      );
+      if (!request) {
+        throw new Error("no pending approval");
+      }
+      return request;
     });
-    const request = Object.values(requests.getState().requests).find(
-      (r) => r.stage === "awaiting-approval",
-    );
+  const approveNext = async () => {
+    const request = await nextRequest();
     // oxlint-disable-next-line unicorn/prefer-ternary -- dispatch on the pending method
-    if (request?.method === "evm-batch") {
+    if (request.method === "evm-batch") {
       await requests.approve(
         request.id,
         "evm-batch",
@@ -257,7 +267,7 @@ function world(options: { code?: CodeOf; independent?: CodeOf } = {}) {
       );
     } else {
       await requests.approve(
-        request?.id ?? "",
+        request.id,
         "evm-sign",
         approval(request, { kind: "password", password: "pw" }),
       );
@@ -273,8 +283,17 @@ function world(options: { code?: CodeOf; independent?: CodeOf } = {}) {
     shown,
     txMap,
     backing,
+    rpc: base,
+    firstTransaction() {
+      const [tx] = Object.values(transactions.getState().txs);
+      if (!tx) {
+        throw new Error("missing first transaction");
+      }
+      return tx;
+    },
     start,
     connect,
+    nextRequest,
     approveNext,
   };
 }
@@ -333,6 +352,137 @@ describe("wallet_getCapabilities", () => {
 });
 
 describe("wallet_sendCalls", () => {
+  // @spec WE-SENDCALLS-RESERVE
+  it("ends an empty reservation after rejection or restart, not while awaiting consent", async () => {
+    const w = world();
+    await w.start();
+    await w.connect();
+    const id = "empty";
+    const send = { method: "wallet_sendCalls", params: [{ ...SEND_PARAMS, id, calls: [CALL] }] };
+    const lookup = { method: "wallet_getCallsStatus", params: [id] };
+    const result = w.handler.handle(SITE, send).catch(code);
+    const request = await w.nextRequest();
+    await expect(w.handler.handle(SITE, lookup)).resolves.toMatchObject({ status: 100 });
+    const backing = structuredClone(w.backing);
+    w.requests.reject(request.id);
+    await expect(result).resolves.toBe(4001);
+    await expect.soft(w.handler.handle(SITE, lookup)).resolves.toMatchObject({ status: 400 });
+    const restarted = world({ backing });
+    await restarted.start();
+    await expect(restarted.handler.handle(SITE, lookup)).resolves.toMatchObject({ status: 400 });
+    await expect(restarted.handler.handle(SITE, send)).rejects.toMatchObject({ code: 5720 });
+    expect(w.signedRequests).toHaveLength(0);
+  });
+
+  // @spec WE-SENDCALLS-RESERVE
+  it("keeps a confirmed prefix pending until the last approval ends", async () => {
+    const w = world();
+    await w.start();
+    await w.connect();
+    const id = "live-prefix";
+    const lookup = { method: "wallet_getCallsStatus", params: [id] };
+    const result = w.handler.handle(SITE, {
+      method: "wallet_sendCalls",
+      params: [{ ...SEND_PARAMS, id }],
+    });
+    await w.approveNext();
+    const second = await w.nextRequest();
+    const first = w.firstTransaction();
+    w.txMap.set(first.id, { ...first, state: "confirmed" });
+    await expect.soft(w.handler.handle(SITE, lookup)).resolves.toMatchObject({ status: 100 });
+    w.requests.reject(second.id);
+    await expect(result).resolves.toStrictEqual({ id });
+    await expect(w.handler.handle(SITE, lookup)).resolves.toMatchObject({ status: 600 });
+  });
+
+  // @spec WE-SENDCALLS-RESERVE
+  it.each([
+    [null, 100],
+    [{ status: "unknown" }, 100],
+    [{ status: "0x1", transactionHash: `0x${"cc".repeat(32)}` }, 100],
+    [{ status: "0x0", transactionHash: `0x${"cc".repeat(32)}` }, 100],
+    [{ status: "0x1", transactionHash: null }, 100],
+    [{ status: "0x1" }, 200],
+    [{ status: "0x0" }, 500],
+  ] as const)(
+    "recovers an atomic reservation from receipt %j without transaction rows",
+    async (receipt, status) => {
+      const w = world();
+      await w.start();
+      await w.connect();
+      const id = "atomic-recovery";
+      const result = w.handler.handle(SITE, {
+        method: "wallet_sendCalls",
+        params: [{ ...SEND_PARAMS, id, calls: [CALL] }],
+      });
+      await w.approveNext();
+      await expect(result).resolves.toStrictEqual({ id });
+      const { backing } = w;
+      backing.collections.delete("transactions");
+      const restarted = world({ backing });
+      restarted.rpc["eth_getTransactionReceipt"] = receipt;
+      await restarted.start();
+      const lookup = { method: "wallet_getCallsStatus", params: [id] };
+      const reply = await restarted.handler.handle(SITE, lookup);
+      expect.assert(typeof reply === "object");
+      expect.assert(reply !== null);
+      expect(reply).toMatchObject({ atomic: true, status });
+      expect("receipts" in reply).toBe(status !== 100);
+      expect(restarted.signedRequests).toHaveLength(0);
+    },
+  );
+
+  // @spec WE-SENDCALLS-RESERVE
+  it("recovers_partial_bundle_without_replay", async () => {
+    const w = world();
+    await w.start();
+    await w.connect();
+    await w.connect(OTHER);
+    const id = "first-of-two";
+    const send = { method: "wallet_sendCalls", params: [{ ...SEND_PARAMS, id }] };
+    const lookup = { method: "wallet_getCallsStatus", params: [id] };
+    const first = w.handler.handle(SITE, send).catch(code);
+    await w.approveNext();
+    await w.nextRequest();
+    // Capture durable state while the second call is still awaiting consent.
+    const submitted = w.firstTransaction();
+    expect.assert(typeof submitted.hash === "string");
+    expect(submitted.hash).toMatch(/^0x[0-9a-f]{64}$/);
+    const backing = structuredClone(w.backing);
+    backing.collections.delete("transactions");
+    w.requests.lock();
+    await first;
+    expect(w.signedRequests).toHaveLength(1);
+    const restarted = world({ backing });
+    await restarted.start();
+    restarted.rpc["eth_getTransactionReceipt"] = null;
+    const pending = await restarted.handler.handle(SITE, lookup);
+    expect(pending).toMatchObject({ id, atomic: false, status: 100 });
+    expect(pending).not.toHaveProperty("receipts");
+    await expect(restarted.handler.handle(SITE, send)).rejects.toMatchObject({ code: 5720 });
+
+    restarted.rpc["eth_getTransactionReceipt"] = {
+      transactionHash: `0x${submitted.hash.slice(2).toUpperCase()}`,
+      status: "0x1",
+    };
+    await expect(restarted.handler.handle(SITE, lookup)).resolves.toMatchObject({
+      id,
+      atomic: false,
+      status: 600,
+      receipts: [{ transactionHash: submitted.hash, status: "0x1" }],
+    });
+    await expect(restarted.handler.handle(SITE, send)).rejects.toMatchObject({ code: 5720 });
+    await expect(restarted.handler.handle(OTHER, lookup)).rejects.toMatchObject({ code: 5730 });
+    expect(restarted.signedRequests).toHaveLength(0);
+    const foreign = world({ backing, groupIndex: 1 });
+    await foreign.start();
+    await expect(foreign.handler.handle(SITE, lookup)).rejects.toMatchObject({ code: 5730 });
+    await expect(
+      foreign.handler.handle(SITE, { ...lookup, method: "wallet_showCallsStatus" }),
+    ).rejects.toMatchObject({ code: 5730 });
+    expect(foreign.shown).toHaveLength(0);
+  });
+
   it("rejects a bad version, a mismatched chain, a non-connected from, a non-optional capability", async () => {
     const w = world();
     await w.start();
@@ -355,6 +505,22 @@ describe("wallet_sendCalls", () => {
     await expect(
       err([{ ...SEND_PARAMS, calls: Array.from({ length: 11 }, () => CALL) }]),
     ).resolves.toBe(5740);
+  });
+
+  // @spec WE-SENDCALLS-RESERVE
+  it("reserves an id before the first approval, even under concurrent submission", async () => {
+    const w = world();
+    await w.start();
+    await w.connect();
+    const send = {
+      method: "wallet_sendCalls",
+      params: [{ ...SEND_PARAMS, calls: [CALL], id: "race" }],
+    };
+    const submissions = [0, 1].map(async () => w.handler.handle(SITE, send).catch(code));
+    await expect(Promise.race(submissions)).resolves.toBe(5720);
+    await w.approveNext();
+    await expect(Promise.all(submissions)).resolves.toContainEqual({ id: "race" });
+    expect(w.signedRequests).toHaveLength(1);
   });
 
   it("a dApp-supplied id must be unique per origin: the second use is 5720", async () => {
@@ -482,16 +648,8 @@ describe("wallet_sendCalls", () => {
       params: [{ ...SEND_PARAMS, calls: [...BATCH, CALL] }],
     });
     await w.approveNext();
-    await vi.waitFor(() => {
-      expect(
-        Object.values(w.requests.getState().requests).some((r) => r.stage === "awaiting-approval"),
-      ).toBe(true);
-    });
-    const pending = Object.values(w.requests.getState().requests).find(
-      (r) => r.stage === "awaiting-approval",
-    );
-    // oxlint-disable-next-line vitest/no-conditional-in-test -- narrowing find
-    w.requests.reject(pending?.id ?? "");
+    const pending = await w.nextRequest();
+    w.requests.reject(pending.id);
     const result = (await sequential) as { id: string };
     expect(result.id).toBeTypeOf("string");
     expect(w.signedRequests).toHaveLength(1);

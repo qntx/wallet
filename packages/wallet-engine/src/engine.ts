@@ -32,7 +32,7 @@ import { dappLanes } from "./chains/dapp-lanes.ts";
 import { SolanaChainAdapter } from "./chains/solana.ts";
 import { BITCOIN_CHAIN_IDS, BitcoinWalletHandler } from "./connect/bitcoin.ts";
 import { ConnectionController } from "./connect/controller.ts";
-import type { ConnectionAdmission } from "./connect/controller.ts";
+import type { AccountGroup, ConnectionAdmission } from "./connect/controller.ts";
 import { Eip1193Handler } from "./connect/eip1193.ts";
 import { Nip07Handler } from "./connect/nip07.ts";
 import { SolanaWalletHandler, SOLANA_CHAIN_IDS } from "./connect/solana.ts";
@@ -985,30 +985,18 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
     }
     return transactions.quoteEvm(params, fetchTerms);
   };
-  const evmAddressOf = async (account: AccountRef, network: string): Promise<string> => {
-    if (account.kind === "imported") {
-      return importedAddressOf(account, "evm");
-    }
-    const resolved = await signers.apis.account({
-      walletId: account.walletId,
-      groupIndex: account.groupIndex,
-      template: "evm.bip44",
-      network,
-    });
-    return accountAddress(resolved);
-  };
-  const solanaAddressOf = async (account: AccountRef, network: string): Promise<string> => {
-    if (account.kind === "imported") {
-      return importedAddressOf(account, "solana");
-    }
-    const resolved = await signers.apis.account({
-      walletId: account.walletId,
-      groupIndex: account.groupIndex,
-      template: "solana.bip44-change",
-      network,
-    });
-    return accountAddress(resolved);
-  };
+  const groupAddress =
+    (template: "evm.bip44" | "solana.bip44-change" | "tron.bip44") =>
+    async ({ walletId, groupIndex }: AccountGroup, network: string) =>
+      accountAddress(await signers.apis.account({ walletId, groupIndex, template, network }));
+  const evmAddress = groupAddress("evm.bip44");
+  const solanaAddress = groupAddress("solana.bip44-change");
+  const evmAddressOf = async (account: AccountRef, network: string): Promise<string> =>
+    account.kind === "imported" ? importedAddressOf(account, "evm") : evmAddress(account, network);
+  const solanaAddressOf = async (account: AccountRef, network: string): Promise<string> =>
+    account.kind === "imported"
+      ? importedAddressOf(account, "solana")
+      : solanaAddress(account, network);
   /** The group's address on the family's networks, or none when the group has no such account. */
   const groupAddresses = async (
     group: { readonly walletId: string; readonly groupIndex: number },
@@ -1116,39 +1104,9 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
       transactions.invalidateQuotes();
       requests.invalidateAll();
     },
-    evmAddress: async (group, network) => {
-      const account = await signers.apis.account({
-        ...group,
-        template: "evm.bip44",
-        network,
-      });
-      if (!("address" in account)) {
-        throw new Error("no EVM address for the group");
-      }
-      return account.address;
-    },
-    solanaAddress: async (group, network) => {
-      const account = await signers.apis.account({
-        ...group,
-        template: "solana.bip44-change",
-        network,
-      });
-      if (!("address" in account)) {
-        throw new Error("no Solana address for the group");
-      }
-      return account.address;
-    },
-    tronAddress: async (group, network) => {
-      const account = await signers.apis.account({
-        ...group,
-        template: "tron.bip44",
-        network,
-      });
-      if (!("address" in account)) {
-        throw new Error("no TRON address for the group");
-      }
-      return account.address;
-    },
+    evmAddress,
+    solanaAddress,
+    tronAddress: groupAddress("tron.bip44"),
     bitcoinAddress: async (group, network, purpose) => {
       const { address } = await bitcoinAccount(group, network, purpose);
       return address;
@@ -1212,16 +1170,9 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
     connections,
     requests,
     solanaAccount: async (group, network) => {
-      const account = await signers.apis.account({
-        ...group,
-        template: "solana.bip44-change",
-        network,
-      });
-      if (!("address" in account)) {
-        throw new Error("no Solana account for the group");
-      }
+      const address = await solanaAddress(group, network);
       // A Solana address is the base58 of the ed25519 public key itself.
-      return { address: account.address, publicKey: base58.decode(account.address) };
+      return { address, publicKey: base58.decode(address) };
     },
     solanaNetwork: () => networks.enabled("solana")[0] ?? SOLANA_CHAIN_IDS["solana:mainnet"] ?? "",
   });

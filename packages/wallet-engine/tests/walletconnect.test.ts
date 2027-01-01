@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import type { SignClient } from "@walletconnect/sign-client";
 import type { SignClientTypes, SessionTypes } from "@walletconnect/types";
 import { getAddress, verifyMessage, verifyTypedData } from "viem";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { verifyEvent } from "@qntx/nostr";
 import { createNodeWallet, createSoftwarePasskey } from "@qntx/wallet-worker/node";
@@ -102,6 +102,7 @@ const evmRpc = (chainId: string): Record<string, unknown> => ({
 type RigOptions = {
   readonly deny?: ReadonlyArray<string>;
   readonly admission?: ConnectionAdmission;
+  readonly methods?: { readonly eip155: ReadonlyArray<string> };
 };
 
 async function rig(options: RigOptions = {}) {
@@ -196,7 +197,8 @@ async function rig(options: RigOptions = {}) {
   const storage = memoryWalletConnectStorage();
   const createWalletConnectClient = await loadClient();
   const warns: string[] = [];
-  const client = await createWalletConnectClient({
+  const settings = {
+    ...(options.methods === undefined ? {} : { methods: options.methods }),
     projectId: "test",
     metadata: WALLET_META,
     storage,
@@ -209,8 +211,10 @@ async function rig(options: RigOptions = {}) {
         warns.push(message);
       },
     },
-  });
+  };
+  const client = await createWalletConnectClient(settings);
   return {
+    settings,
     timers,
     wallet,
     engine,
@@ -467,6 +471,74 @@ const connect2 = async (
   return { uri, approval };
 };
 
+const barrier = () => {
+  let release: () => void;
+  const promise = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { promise, resolve: () => release() };
+};
+
+describe("walletconnect ownership", () => {
+  // @spec WE-WC-ISOLATE
+  it("isolates_clients_across_disposal_and_reacquisition", async () => {
+    walletConnectRelay.reset();
+    const peer = await dapp();
+    vi.stubEnv("DISABLE_GLOBAL_CORE", "false");
+    try {
+      const a = await rig();
+      const { session, live } = await established(a, peer);
+      await sendRaw(peer, live.topic, 7001, "personal_sign", ["0x6869", accountOf(session, EVM1)]);
+      await openRequest(a);
+      await a.wc.dispose();
+      expect(awaiting(a)).toHaveLength(0);
+      const b = await rig();
+      expect(b.core).not.toBe(a.core);
+      expect(b.core.pairing.getPairings()).toHaveLength(0);
+      expect(Object.keys(b.kit.getActiveSessions())).toHaveLength(0);
+      expect(b.kit.getPendingSessionRequests()).toHaveLength(0);
+      expect(b.core.history.records.has(7001)).toBe(false);
+      const keys = await a.storage.getKeys();
+      await a.core.storage.setItem("late", true);
+      await expect(a.storage.getKeys()).resolves.toStrictEqual(keys);
+      await expect(a.wc.pair("invalid")).rejects.toMatchObject({ code: "disposed" });
+      await expect(a.wc.reject(1)).rejects.toMatchObject({ code: "disposed" });
+      await expect(a.wc.approve(1, { networks: [EVM1] })).rejects.toMatchObject({
+        code: "disposed",
+      });
+      await b.wc.dispose();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  // @spec WE-WC-ISOLATE
+  it("holds ownership through the last admitted storage write", async () => {
+    walletConnectRelay.reset();
+    const a = await rig();
+    const create = await loadClient();
+    const started = barrier();
+    const release = barrier();
+    const save = a.storage.setItem;
+    vi.spyOn(a.storage, "setItem").mockImplementation(async (key, value) => {
+      if (key === "held") {
+        started.resolve();
+        await release.promise;
+      }
+      await save(key, value);
+    });
+    const write = a.core.storage.setItem("held", true);
+    await started.promise;
+    const closing = [a.wc.dispose(), a.wc.dispose()];
+    await expect(create(a.settings)).rejects.toMatchObject({ code: "busy" });
+    release.resolve();
+    await Promise.all([...closing, write]);
+    await expect(a.storage.getItem("held")).resolves.toBe(true);
+    const next = await create(a.settings);
+    await next.walletConnect.dispose();
+  });
+});
+
 describe("walletconnect pairing", () => {
   it("refuses malformed, v1 and expired pairing URIs", { timeout: 60_000 }, async () => {
     walletConnectRelay.reset();
@@ -528,6 +600,44 @@ describe("walletconnect proposals", () => {
       await r.wc.dispose();
     },
   );
+
+  // @spec WE-WC-OFFER
+  it("constrains_offers_to_host_enabled_methods", async () => {
+    walletConnectRelay.reset();
+    const r = await rig({ methods: { eip155: ["personal_sign", "eth_sign"] } });
+    const client = await dapp();
+    const { proposal, approval } = await proposed(r, client);
+    expect(proposal.methods).toStrictEqual({ eip155: ["personal_sign"] });
+    const [real] = Object.values(r.kit.getPendingSessionProposals());
+    if (real === undefined) {
+      throw new Error("missing pairing");
+    }
+    const { pairingTopic, proposer } = real;
+    await sendRawProposal(client, pairingTopic, 9011, proposer, {
+      eip155: eip155Namespace([EVM1], ["eth_sendTransaction"]),
+    });
+    const refused = await responseFor(client, pairingTopic, 9011);
+    expect(refused.error?.code).toBe(5101);
+    await sendRawProposal(client, pairingTopic, 9012, proposer, {
+      tron: { chains: ["tron:728126428"], methods: ["tron_signTransaction"], events: [] },
+    });
+    const excluded = await responseFor(client, pairingTopic, 9012);
+    expect(excluded.error?.code).toBe(5104);
+    expect(Object.keys(r.wc.getState().proposals)).toStrictEqual([String(proposal.id)]);
+    const session = await r.wc.approve(proposal.id, { networks: [EVM1] });
+    const live = await approval();
+    expect(live.namespaces["eip155"]?.methods).toStrictEqual(["personal_sign"]);
+    expect(session.scopes[EVM1]?.methods).toStrictEqual(["personal_sign"]);
+    await r.engine.networks.setEnabled(EVM1, false);
+    await sendRaw(client, live.topic, 9013, "personal_sign", ["0x6869", accountOf(session, EVM1)]);
+    await until(
+      () => awaiting(r).length > 0 || r.core.history.records.get(9013)?.response !== undefined,
+    );
+    expect(awaiting(r)).toHaveLength(0);
+    const denied = await responseFor(client, live.topic, 9013);
+    expect(denied.error?.code).toBe(4100);
+    await r.wc.dispose();
+  });
 
   it(
     "rejects proposals it cannot serve with the SDK's reason codes",
@@ -839,6 +949,48 @@ describe("walletconnect session requests", () => {
     expect("error" in result && result.error?.code).toBe(USER_REJECTED);
     await r.wc.dispose();
   });
+
+  // @spec WE-WC-RECOVERY
+  it.each([
+    ["wallet_switchEthereumChain", SEPOLIA],
+    ["wallet_addEthereumChain", EVM1],
+  ])(
+    "preserves settlement when a network approval expands the session via %s",
+    async (method, current) => {
+      walletConnectRelay.reset();
+      const r = await rig();
+      try {
+        const client = await dapp();
+        const { session, live } = await established(r, client, { grant: [EVM1] });
+        const id = 9030;
+        await sendRaw(client, live.topic, id, method, [
+          {
+            chainId: "0xaa36a7",
+            chainName: "Sepolia",
+            nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+            rpcUrls: ["https://evm2.invalid"],
+          },
+        ]);
+        const { connections } = r.engine;
+        await until(() => connections.pending().length === 1);
+        const [pending] = connections.pending();
+        expect(pending).toMatchObject({ kind: "network", network: SEPOLIA });
+        await connections.approveConnection(pending?.id ?? "", {
+          accounts: [accountOf(session, EVM1)],
+          network: SEPOLIA,
+        });
+        const answer = await responseFor(client, live.topic, id);
+        expect(sessionOf(r, live.topic)).toMatchObject({
+          id: session.id,
+          currentNetwork: current,
+          scopes: { [EVM1]: session.scopes[EVM1], [SEPOLIA]: expect.anything() },
+        });
+        expect(answer).toMatchObject({ result: null });
+      } finally {
+        await r.wc.dispose();
+      }
+    },
+  );
 
   it(
     "pushes chainChanged when the session switches networks and session_update when a chain joins",
@@ -1371,10 +1523,10 @@ describe("walletconnect session expiry, restart and deletion", () => {
       });
       await r.wallet.wallets.delete(r.walletId, PW);
       await until(() => deleted.includes(live.topic));
-      // The dApp's session_delete only proves the delete went out — the engine-side cleanup
-      // (pairing disconnect, then connections.revoke) lands after it.
-      await until(() => sessionOf(r, live.topic) === undefined);
-      expect(r.core.pairing.getPairings().every((pairing) => !pairing.active)).toBe(true);
+      // Local revocation precedes the relay delete. Pairing teardown can finish after the peer
+      // sees that delete, so wait on the pairing itself rather than the already-revoked grant.
+      expect(sessionOf(r, live.topic)).toBeUndefined();
+      await until(() => r.core.pairing.getPairings().every((pairing) => !pairing.active));
       // No repoint ever advertised another wallet's account for this session.
       expect(events.some((e) => e.name === "accountsChanged")).toBe(false);
       await r.wc.dispose();

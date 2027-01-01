@@ -1264,6 +1264,7 @@ describe("Eip1193Handler", () => {
     for (const method of [
       "eth_sign",
       "eth_signTypedData",
+      "eth_signTypedData_v1",
       "eth_signTypedData_v3",
       "eth_signTransaction",
       "eth_sendRawTransaction",

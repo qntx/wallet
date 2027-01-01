@@ -1226,6 +1226,18 @@ Fiat24 proxy (it can pause, re-wire and upgrade the deployment, which is why wri
 with `contract-changed`). See the [SDK README](https://github.com/qntx/fiat24#residual-risks) for
 the full list.
 
+### EIP-5792 bundles
+
+`wallet_sendCalls` reserves the bundle ID for the origin before the first approval. A second
+submission of the same ID fails with `5720`, including while approval is pending. Use
+`wallet_getCallsStatus` with the original ID rather than resubmitting after an interruption.
+Each sequential call requires separate approval; its hash is saved before the next prompt.
+Status stays pending (`100`) during approval. After rejection or restart, a reservation with no
+submitted calls reports `400`. If a transaction row is missing, the saved hash lets the wallet
+look up its receipt: pending until mined, then confirmed (`200`) or reverted (`500`) for an atomic
+bundle. A confirmed prefix with unsent calls reports partial failure (`600`). Another origin or
+an ungranted account receives `5730`.
+
 ## WalletConnect
 
 `@qntx/wallet-engine/walletconnect` is a separate entry point: the wallet side of WalletConnect
@@ -1273,6 +1285,7 @@ const walletConnect = await createWalletConnect({
     icons: ["https://wallet.example/icon.png"],
     redirect: { native: "mywallet://", universal: "https://wallet.example/wc" },
   },
+  methods: { eip155: ["personal_sign", "eth_sendTransaction"] }, // only these operations
   storage, // WalletConnectStorage — a host-provided key-value store, required
   wallet, // the same Wallet the engine was built on
   engine, // the WalletEngine
@@ -1286,21 +1299,21 @@ await walletConnect.dispose();
 only — Verify status, risk findings, offerable networks). `approve(id, { networks, acknowledged })`
 grants a subset of the offered networks and returns the `ConnectionSession`; `reject(id)` answers
 USER_REJECTED. Danger findings must be passed back in `acknowledged` or `approve` throws
-`"unacknowledged"`. `pair(uri)` accepts a `wc:` URI; `dispose()` tears down the relay connection —
-sessions persist in the engine's connection store, not in WalletConnect's.
+`"unacknowledged"`. `pair(uri)` accepts a `wc:` URI. The engine stores the grant, while the SDK
+persists the peer session in the host's store.
 
 ### Storage
 
 `storage` is mandatory (`WalletConnectStorage`: `getKeys`/`getEntries`/`getItem`/`setItem`/
 `removeItem`, JSON values). The SDK persists sessions, pairings, keys and pending requests there;
-give it durable storage or every restart loses the pairings.
+give it durable, encrypted storage scoped to one wallet. Return `undefined` for a missing key and
+reject failed reads rather than treating unreadable data as missing.
 
-- **Web:** an IndexedDB-backed key-value store the host provides (a `localStorage` JSON shim works
-  for a playground, not for production).
+- **Web:** an encrypted IndexedDB-backed key-value store the host provides.
 - **React Native:** `import "@walletconnect/react-native-compat"` as the **first** import of the
   app entry — before anything that transitively loads the SDK. Its peer dependencies:
   `@react-native-async-storage/async-storage`, `@react-native-community/netinfo`,
-  `react-native-get-random-values`, `expo-application`. Back `storage` with AsyncStorage.
+  `react-native-get-random-values`, `expo-application`. Encrypt values before writing to AsyncStorage.
 
 ### Globals WalletKit needs
 
@@ -1322,6 +1335,10 @@ register the app's universal link (iOS) / scheme (Android) for `wc:` URIs and se
 `metadata.redirect` so dApps can return to the wallet.
 
 ### Namespaces and methods
+
+Omit `methods` to serve the table below. When supplied, only listed methods of listed namespaces
+are offered on enabled networks. Unsupported required operations are rejected before approval;
+optional ones are omitted. Reopening with a narrower policy ends incompatible sessions.
 
 | Namespace | Methods                                                                                                                                                                                                                                       | Events                                                       |
 | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
@@ -1345,7 +1362,11 @@ phishing deny list is rejected outright.
 
 A proposal that arrives while the vault is locked is held and judged on unlock; an expired one is
 dropped. Session requests requeue on a mid-approval lock, except one-click auth, which is refused.
-Pending requests, sessions and pairings survive restarts via `storage`. Sessions expire with the
+Pending requests, sessions and pairings survive restarts via `storage`. The engine reserves request
+IDs in its encrypted store before dispatch and saves the answer before relay delivery. A matching
+redelivery after restart returns that answer without signing again. If the outcome is unknown,
+check transaction status rather than retrying. Start a new session when the receipt limit is reached
+(500 requests or 4 MiB per session). Sessions expire with the
 WalletConnect TTL and reconcile against the connection store; revoking the origin or a dApp
 disconnect deletes both.
 
@@ -1357,10 +1378,12 @@ the ordinary `evm-sign` pipeline — the existing sign-in parse and risk display
 as a Cacao. When the recap carries eip155 methods the auth also creates the session; without
 methods it stays an auth.
 
-### One instance
+### Switching wallets
 
-One `createWalletConnect` per JS runtime: Core keeps a global singleton keyed by storage prefix
-(`DISABLE_GLOBAL_CORE` opts out). Telemetry is always off.
+Await `walletConnect.dispose()` before opening another client. Only one client can start, run or
+drain at a time (`busy`). Reuse its sealed store for recovery; use a separate store for another
+wallet. A retired client rejects operations with `disposed`. If startup, storage or teardown fails
+(`unavailable`), restart the runtime before trying again. Telemetry is always off.
 
 ### Host checklist
 
@@ -1498,8 +1521,9 @@ the same smoke passes with those globals installed.
 ### In-app browser
 
 Pass the same list to the page installer and the host bridge. The bridge independently rejects
-omitted providers, even if a page sends messages directly. To add Nostr or WebLN, select `nostr`
-or `webln` and pass `nip07: engine.nip07` or `webln: engine.webln`, respectively.
+omitted providers, even if a page sends messages directly. TRON, Nostr and WebLN require explicit
+selection (`tron`, `nostr`, `webln`) and the corresponding handler (`tron`, `nip07`, `webln`).
+The bridge refuses `eth_sign` and legacy typed-data signing methods before dispatch.
 
 ```ts
 import type { WalletEngine } from "@qntx/wallet-engine";
@@ -1521,16 +1545,12 @@ const bridge = createBrowserBridge({
 });
 ```
 
-`createBrowserBridge` attributes every page message to the origin of the URL the host passes as
-`topUrl`, and drops it unless that origin is the current top-level page. The host must therefore
-pass the URL of the frame that sent the message, never the top-level URL, or a cross-origin frame
-inside a connected dApp (an ad, a widget) could request accounts and signatures under the dApp's
-origin. Use react-native-webview 13.13.5 or later, which reports the sending frame in
-`nativeEvent.url` (the message's `frameInfo` on iOS, the `WebMessageListener` source origin on
-Android). On an Android system WebView without `WEB_MESSAGE_LISTENER`, react-native-webview falls
-back to `addJavascriptInterface`, which reaches every frame and reports the top-level URL; the
-in-app browser is not safe there. The injected provider installs itself only in the top-level
-document.
+Call `bridge.navigated(topUrl)` on top-level navigation. Pass
+`bridge.message({ origin: nativeEvent.url, isMainFrame: nativeEvent.isMainFrame }, nativeEvent.data)`
+using **trusted sending-frame metadata**, never fields from the page payload or the top URL.
+The injected provider and bridge only serve the top-level document. Same-origin subframes are
+also refused. If the host cannot supply both frame facts (including Android's
+`addJavascriptInterface` fallback), do not enable the bridge.
 
 ### Mini-apps
 
