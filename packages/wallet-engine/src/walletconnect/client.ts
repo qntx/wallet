@@ -653,10 +653,17 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
     const { generation } = this;
     const origin: WalletConnectOrigin = { ...session.origin, verify: item.verify };
     const history = this.core.history.records.get(item.id);
-    const authorized = () =>
-      engine.connections.session(origin.origin)?.scopes === session.scopes &&
-      engine.connections.sessionAccounts(origin.origin, item.chainId) !== undefined &&
-      engine.connections.isEnabled(item.chainId);
+    const authorized = () => {
+      // A network approval can add another scope without replacing the requesting chain's grant.
+      const current = engine.connections.session(origin.origin);
+      return (
+        current?.id === session.id &&
+        sameGroup(current.group, session.group) &&
+        current.scopes[item.chainId] === scope &&
+        engine.connections.sessionAccounts(origin.origin, item.chainId) !== undefined &&
+        engine.connections.isEnabled(item.chainId)
+      );
+    };
     let answer: Answer;
     try {
       if (!authorized()) {

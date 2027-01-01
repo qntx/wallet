@@ -950,6 +950,48 @@ describe("walletconnect session requests", () => {
     await r.wc.dispose();
   });
 
+  // @spec WE-WC-RECOVERY
+  it.each([
+    ["wallet_switchEthereumChain", SEPOLIA],
+    ["wallet_addEthereumChain", EVM1],
+  ])(
+    "preserves settlement when a network approval expands the session via %s",
+    async (method, current) => {
+      walletConnectRelay.reset();
+      const r = await rig();
+      try {
+        const client = await dapp();
+        const { session, live } = await established(r, client, { grant: [EVM1] });
+        const id = 9030;
+        await sendRaw(client, live.topic, id, method, [
+          {
+            chainId: "0xaa36a7",
+            chainName: "Sepolia",
+            nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+            rpcUrls: ["https://evm2.invalid"],
+          },
+        ]);
+        const { connections } = r.engine;
+        await until(() => connections.pending().length === 1);
+        const [pending] = connections.pending();
+        expect(pending).toMatchObject({ kind: "network", network: SEPOLIA });
+        await connections.approveConnection(pending?.id ?? "", {
+          accounts: [accountOf(session, EVM1)],
+          network: SEPOLIA,
+        });
+        const answer = await responseFor(client, live.topic, id);
+        expect(sessionOf(r, live.topic)).toMatchObject({
+          id: session.id,
+          currentNetwork: current,
+          scopes: { [EVM1]: session.scopes[EVM1], [SEPOLIA]: expect.anything() },
+        });
+        expect(answer).toMatchObject({ result: null });
+      } finally {
+        await r.wc.dispose();
+      }
+    },
+  );
+
   it(
     "pushes chainChanged when the session switches networks and session_update when a chain joins",
     { timeout: 150_000 },
