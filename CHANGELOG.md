@@ -21,17 +21,6 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 - `@qntx/wallet-engine/apps/polymarket`: `PolymarketMarket.terms` exposes verified rules,
   resolution source, category, `eventId` and `eventSlug`, and `PolymarketMarket.disputed` marks
   UMA disputes. Markets omit `terms` when facts are incomplete or parent verification fails. (#655)
-- `@qntx/wallet-engine/apps/hyperliquid`: `disable` with `revoke: true` now confirms remote
-  removal of both the trading agent key and any active builder fee authority (`0%`), throwing
-  `HyperliquidError("incomplete-revocation")` with `remaining: { agent, builderFee }` on partial
-  revocation and preserving `step: "revoke"` for retry without repeating a confirmed agent revoke.
-- `@qntx/wallet-engine/apps/hyperliquid`: `transfer.quoteWithdraw` quotes venue fee, net amount
-  and arrival estimate before signing, `transfer.withdraw` persists the pending nonce before
-  dispatch to refuse blind re-signing across restart, and `transfer.withdrawStatus` tracks
-  settlement until destination credit is confirmed.
-- `@qntx/wallet-engine/apps/hyperliquid`: `fund.quoteDeposit` quotes the CCTP minimum, fee, net
-  minimum, burn limit, arrival estimate, and allowance before approval, and `fund.depositStatus`
-  distinguishes Arbitrum burn confirmation from confirmed perpetual account credit.
 
 ### Changed
 
@@ -45,6 +34,22 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 - `@qntx/wallet-engine/apps/polymarket`: concurrent claims, withdrawals and merges reserve
   deposit-wallet nonces atomically via `compareExchange` before opening an approval request,
   preserving the winning recovery record on lost replies and releasing it on pre-submit failure.
+
+## [0.21.0] - 2027-01-01
+
+### Added
+
+- `@qntx/wallet-engine/apps/hyperliquid`: `disable` with `revoke: true` now confirms remote
+  removal of both the trading agent key and any active builder fee authority (`0%`), throwing
+  `HyperliquidError("incomplete-revocation")` with `remaining: { agent, builderFee }` on partial
+  revocation and preserving `step: "revoke"` for retry without repeating a confirmed agent revoke.
+- `@qntx/wallet-engine/apps/hyperliquid`: `transfer.quoteWithdraw` quotes venue fee, net amount
+  and arrival estimate before signing, `transfer.withdraw` persists the pending nonce before
+  dispatch to refuse blind re-signing across restart, and `transfer.withdrawStatus` tracks
+  settlement until destination credit is confirmed.
+- `@qntx/wallet-engine/apps/hyperliquid`: `fund.quoteDeposit` quotes the CCTP minimum, fee, net
+  minimum, burn limit, arrival estimate, and allowance before approval, and `fund.depositStatus`
+  distinguishes Arbitrum burn confirmation from confirmed perpetual account credit.
 
 ## [0.20.0] - 2027-01-01
 
@@ -3514,7 +3519,8 @@ engine is in this repository but not yet published to npm.
 - `@qntx/wallet-worker/node`: `createNodeWallet` runs the same kernel in `worker_threads`, with the test-only `createSoftwarePasskey`.
 - The kernel: BIP-39 (random with a backup quiz, import, export), passkey wallets (PRF output as BIP-39 entropy), BIP-32 and NIP-06 derivation, `walletId`, an XChaCha20-Poly1305 vault whose public headers are authenticated and record-kind agnostic (an unknown kind reports `corrupted` rather than silently dropping data), password and passkey factors with online rate limiting, sessions with idle and absolute limits, a statically composed Nostr module (derived keys, nsec, ncryptsec, generated, NIP-46 client; NIP-04, NIP-44 and batched NIP-59 unwrapping).
 
-[Unreleased]: https://github.com/qntx/wallet/compare/v0.20.0...HEAD
+[Unreleased]: https://github.com/qntx/wallet/compare/v0.21.0...HEAD
+[0.21.0]: https://github.com/qntx/wallet/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/qntx/wallet/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/qntx/wallet/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/qntx/wallet/compare/v0.17.0...v0.18.0
