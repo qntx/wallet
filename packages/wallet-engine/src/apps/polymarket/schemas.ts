@@ -586,7 +586,7 @@ export const clobOpenOrder = obj({
   created_at: num,
 });
 
-export const clobApiKeyDelete = str({ max: 64 });
+export const clobApiKeyDelete = lit("OK");
 
 export const clobApiKeyResponse = obj({
   apiKey: str({ max: 64 }),

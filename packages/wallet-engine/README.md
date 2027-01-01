@@ -1017,9 +1017,10 @@ a fixed 8-call table, signed as one `DepositWallet` `Batch` and submitted throug
 `verify` — each writing `{ step, requestId, error }` so a lock or crash resumes without repeating
 finished work. Statuses: `disabled`, `enabling`, `enabled`, `needs-reauthorization`,
 `needs-migration`, `unavailable`. `renew` does not apply — CLOB credentials do not expire.
-`disable({ revoke: true })` calls `DELETE /auth/api-key`, deletes local credentials, revokes any
-active on-chain token allowances and operator approvals through a `DepositWallet` batch, and
-re-verifies both. On partial failure it keeps `status: "disabled"` and `step: "revoke"` and throws
+`disable({ revoke: true })` requires `"OK"` from `DELETE /auth/api-key` to confirm key revocation.
+It deletes local credentials even if the request fails, revokes active token allowances and operator
+approvals through a `DepositWallet` batch and checks each approval again on-chain. On partial
+failure it keeps `status: "disabled"` and `step: "revoke"` and throws
 `PolymarketError("incomplete-revocation")` naming `remaining: { apiKey, approvals }` so a retry
 finishes only what remains. Always pass `revoke: true` to cut off the key server-side too.
 

@@ -141,18 +141,23 @@ const toRemaining = (
 ): PolymarketRemainingApproval[] =>
   rows.map(({ kind, token, spender }) => ({ kind, token, spender }));
 
-const activeApprovalsOnChain = async (
+const checkApprovals = async (
   chain: ReturnType<typeof createPolymarketChain>,
   wallet: `0x${string}`,
-): Promise<ReadonlyArray<(typeof APPROVALS)[number]>> => {
-  const checks = await Promise.all(
+) => {
+  const checks = await Promise.allSettled(
     APPROVALS.map(async (row) =>
       row.kind === "token-allowance"
         ? (await chain.allowance(row.token, wallet, row.spender)) > 0n
         : chain.isApprovedForAll(row.token, wallet, row.spender),
     ),
   );
-  return APPROVALS.filter((_, i) => checks[i] === true);
+  // A failed read is unconfirmed, not permission to ask the user to sign a revoke.
+  const states = checks.map((check) => (check.status === "fulfilled" ? check.value : undefined));
+  return {
+    active: APPROVALS.filter((_, i) => states[i] === true),
+    remaining: toRemaining(APPROVALS.filter((_, i) => states[i] !== false)),
+  };
 };
 
 const CLOB_AUTH_MESSAGE = "This message attests that I control the given wallet";
@@ -236,11 +241,6 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 const REVOKE_RECORD = "revoke";
 const REVOKE_MAX_BYTES = 256;
-
-const isAlreadyRevoked = (error: unknown): boolean =>
-  error instanceof PolymarketError &&
-  error.category === "unavailable" &&
-  (error.status === 401 || error.status === 404);
 
 const withUnlockedStorage = async <T>(run: () => Promise<T>): Promise<T> => {
   try {
@@ -512,13 +512,11 @@ export function createPolymarketEnable(
     }
     if (!account.deployed || !(await hasCredentials(group))) {
       const marker = await readRevokeMarker(group);
-      const activeOnChain =
-        marker !== undefined &&
-        account.deployed &&
-        (await activeApprovalsOnChain(chain, account.wallet)
-          .then((rows) => rows.length > 0)
-          .catch(() => true));
-      const keepRevoke = marker !== undefined && (marker.apiKey || activeOnChain);
+      let keepRevoke = marker?.apiKey === true;
+      if (marker && !keepRevoke && account.deployed) {
+        const { remaining } = await checkApprovals(chain, account.wallet);
+        keepRevoke = remaining.length > 0;
+      }
       if (marker !== undefined && !keepRevoke) {
         await clearRevokeMarker(group);
       }
@@ -584,17 +582,19 @@ export function createPolymarketEnable(
         }
         flow.assertActive();
         const marker = await readRevokeMarker(group);
+        const hasLocalKey = await hasCredentials(group);
         let apiKeyRemaining = false;
         let locatedAccount: PolymarketAccount | undefined;
-        if (await hasCredentials(group)) {
+        if (hasLocalKey) {
           try {
             await options.account.revokeApiKey(group);
-          } catch (error) {
-            if (!isAlreadyRevoked(error)) {
-              apiKeyRemaining = true;
-              options.logger.warn("polymarket api-key revoke failed", error);
-              await writeRevokeMarker(group, true);
-            }
+          } catch {
+            apiKeyRemaining = true;
+            options.logger.warn("polymarket api-key revoke unconfirmed");
+          }
+          try {
+            // Reconcile must still check approvals after a lock between deletion and chain reads.
+            await writeRevokeMarker(group, apiKeyRemaining);
           } finally {
             await options.credentials.delete(group);
           }
@@ -644,10 +644,8 @@ export function createPolymarketEnable(
             ) {
               throw error;
             }
-            if (!isAlreadyRevoked(error)) {
-              apiKeyRemaining = true;
-              options.logger.warn("polymarket api-key revoke failed", error);
-            }
+            apiKeyRemaining = true;
+            options.logger.warn("polymarket api-key revoke unconfirmed");
           }
         }
         flow.write({ status: "disabled", step: "revoke", error: undefined });
@@ -655,7 +653,7 @@ export function createPolymarketEnable(
         try {
           const account = locatedAccount ?? (await options.account.locate(group));
           if (account.kind === "deposit-wallet" && account.deployed) {
-            const active = await activeApprovalsOnChain(chain, account.wallet);
+            const { active, remaining } = await checkApprovals(chain, account.wallet);
             if (active.length > 0 && options.builder !== undefined && options.relay !== undefined) {
               try {
                 const calls = active.map((row) => ({
@@ -678,18 +676,19 @@ export function createPolymarketEnable(
               } catch (error) {
                 options.logger.warn("polymarket approval revoke failed", error);
               }
-              remainingApprovals = toRemaining(
-                await activeApprovalsOnChain(chain, account.wallet).catch(() => active),
-              );
+              const verified = await checkApprovals(chain, account.wallet);
+              remainingApprovals = verified.remaining;
             } else {
-              remainingApprovals = toRemaining(active);
+              remainingApprovals = remaining;
             }
           }
         } catch {
           remainingApprovals = toRemaining(APPROVALS);
         }
         if (apiKeyRemaining || remainingApprovals.length > 0) {
-          await writeRevokeMarker(group, apiKeyRemaining);
+          if (!hasLocalKey && marker?.apiKey !== apiKeyRemaining) {
+            await writeRevokeMarker(group, apiKeyRemaining);
+          }
           const parts = [
             ...(apiKeyRemaining ? ["api-key"] : []),
             ...remainingApprovals.map((a) => `${a.kind}:${a.token}:${a.spender}`),

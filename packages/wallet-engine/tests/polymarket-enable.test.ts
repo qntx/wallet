@@ -1078,9 +1078,15 @@ describe("polymarket disable", () => {
     await expect(w.credentials.get(w.group)).resolves.toBeUndefined();
   });
 
-  it("a failed revoke still disables and reports unconfirmed items", async () => {
+  // @spec WE-PM-REVOKE
+  it.each([
+    { status: 500, body: { error: "exploded" } },
+    { status: 401, body: { error: "bad timestamp" } },
+    { status: 404, body: { error: "route missing" } },
+    { status: 200, body: "not deleted" },
+  ])("an unconfirmed DELETE ($status) still disables and reports the key", async (answer) => {
     const w = await enabled();
-    w.feed.apiKeyDelete = { status: 500, body: { error: "exploded" } };
+    w.feed.apiKeyDelete = answer;
     await expect(w.apps.disable(w.group, "polymarket", { revoke: true })).rejects.toMatchObject({
       category: "incomplete-revocation",
       remaining: { apiKey: true, approvals: [] },
@@ -1091,6 +1097,24 @@ describe("polymarket disable", () => {
       error: { category: "incomplete-revocation" },
     });
     await expect(w.credentials.get(w.group)).resolves.toBeUndefined();
+  });
+
+  // @spec WE-PM-REVOKE
+  it("reports only the unreadable approval without requesting a blind revoke", async () => {
+    const w = await enabled();
+    const badOperator = CTF_EXCHANGE_V2.slice(2).toLowerCase();
+    w.poly.call = (_to, data) =>
+      data.startsWith("0xe985e9c5") && data.toLowerCase().endsWith(badOperator) ? "0x" : undefined;
+    await expect(w.apps.disable(w.group, "polymarket", { revoke: true })).rejects.toMatchObject({
+      category: "incomplete-revocation",
+      remaining: {
+        apiKey: false,
+        approvals: [{ kind: "operator", token: CONDITIONAL_TOKENS, spender: CTF_EXCHANGE_V2 }],
+      },
+    });
+    expect(w.pmState()?.requestId).toBeUndefined();
+    expect(submits(w)).toHaveLength(0);
+    await w.destroy();
   });
 
   it("revoke: false deletes only the apps record", async () => {
