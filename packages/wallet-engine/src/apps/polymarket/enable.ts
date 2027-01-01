@@ -10,8 +10,10 @@
  * the logger, or an error.
  */
 
+import { utf8ToBytes } from "@noble/hashes/utils.js";
 import { toHex } from "viem";
 
+import { EngineStoreError, readJson } from "../spi.ts";
 import type {
   AppAuthority,
   AppFlow,
@@ -19,6 +21,7 @@ import type {
   AppNetworks,
   AppProvider,
   AppRequests,
+  AppStorage,
   EngineLogger,
   SetTimer,
 } from "../spi.ts";
@@ -36,14 +39,15 @@ import {
   POSITION_MANAGER,
   PUSD,
 } from "./constants.ts";
-import type { PolymarketCredentialStore } from "./credentials.ts";
+import type { PolymarketCredentials, PolymarketCredentialStore } from "./credentials.ts";
 import { PolymarketError } from "./errors.ts";
 import type { PolymarketErrorCategory, PolymarketRemainingApproval } from "./errors.ts";
 import { createPolymarketHttp } from "./http.ts";
+import { sendL2Request } from "./l2.ts";
 import type { PolymarketRelay } from "./relay.ts";
 import { createPolymarketRelayer } from "./relayer.ts";
 import type { PolymarketBuilder, PolymarketRelayer, RelayerCall } from "./relayer.ts";
-import { clobApiKeyResponse } from "./schemas.ts";
+import { clobApiKeyDelete, clobApiKeyResponse } from "./schemas.ts";
 import { ownerSignature, prepareOwner } from "./signing.ts";
 import type { OwnerAction } from "./signing.ts";
 import type { PolymarketAccountState, PolymarketDetail } from "./state.ts";
@@ -227,9 +231,32 @@ const guard = async (flow: AppFlow<PolymarketDetail>, body: () => Promise<void>)
   }
 };
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const REVOKE_RECORD = "revoke";
+const REVOKE_MAX_BYTES = 256;
+
+const isAlreadyRevoked = (error: unknown): boolean =>
+  error instanceof PolymarketError &&
+  error.category === "unavailable" &&
+  (error.status === 401 || error.status === 404);
+
+const withUnlockedStorage = async <T>(run: () => Promise<T>): Promise<T> => {
+  try {
+    return await run();
+  } catch (error) {
+    if (error instanceof EngineStoreError && error.code === "closed") {
+      throw new PolymarketError("unlock-required", "the vault is locked", { cause: error });
+    }
+    throw error;
+  }
+};
+
 export type PolymarketEnableOptions = {
   /** The credential records — the flow's own fact for the credentials step and `groups()`. */
   readonly credentials: PolymarketCredentialStore;
+  readonly storage: AppStorage;
   readonly account: PolymarketAccountReads;
   readonly updateCollateral: (group: AppGroup) => Promise<void>;
   readonly relay?: PolymarketRelay;
@@ -263,6 +290,42 @@ export function createPolymarketEnable(
   /** The group's stored credential set — the engine's own fact for the credentials step. */
   const hasCredentials = async (group: AppGroup): Promise<boolean> =>
     (await options.credentials.get(group)) !== undefined;
+
+  const readRevokeMarker = async (
+    group: AppGroup,
+  ): Promise<{ readonly apiKey: boolean } | undefined> => {
+    const raw = await withUnlockedStorage(async () => options.storage.get(group, REVOKE_RECORD));
+    if (raw === undefined) {
+      return undefined;
+    }
+    if (raw.length <= REVOKE_MAX_BYTES) {
+      try {
+        const parsed: unknown = readJson(raw);
+        if (
+          isRecord(parsed) &&
+          Object.keys(parsed).length === 2 &&
+          parsed["format"] === 1 &&
+          typeof parsed["apiKey"] === "boolean"
+        ) {
+          return { apiKey: parsed["apiKey"] };
+        }
+      } catch {
+        /* Corrupt marker fails closed below. */
+      }
+    }
+    options.logger.warn("polymarket revoke marker corrupted; keeping revoke pending");
+    return { apiKey: true };
+  };
+
+  const writeRevokeMarker = async (group: AppGroup, apiKey: boolean): Promise<void> => {
+    await withUnlockedStorage(async () =>
+      options.storage.put(group, REVOKE_RECORD, utf8ToBytes(JSON.stringify({ format: 1, apiKey }))),
+    );
+  };
+
+  const clearRevokeMarker = async (group: AppGroup): Promise<void> => {
+    await withUnlockedStorage(async () => options.storage.delete(group, REVOKE_RECORD));
+  };
 
   /**
    * Open an `evm-sign` request for `typedData` and await the 65-byte owner signature —
@@ -429,6 +492,7 @@ export function createPolymarketEnable(
     flow.write({ step: "verify" });
     flow.assertActive();
     await options.updateCollateral(group);
+    await clearRevokeMarker(group);
     flow.write({ status: "enabled", step: undefined, requestId: undefined, error: undefined });
   };
 
@@ -447,12 +511,17 @@ export function createPolymarketEnable(
       return;
     }
     if (!account.deployed || !(await hasCredentials(group))) {
-      const keepRevoke =
-        flow.current().step === "revoke" &&
+      const marker = await readRevokeMarker(group);
+      const activeOnChain =
+        marker !== undefined &&
         account.deployed &&
         (await activeApprovalsOnChain(chain, account.wallet)
           .then((rows) => rows.length > 0)
           .catch(() => true));
+      const keepRevoke = marker !== undefined && (marker.apiKey || activeOnChain);
+      if (marker !== undefined && !keepRevoke) {
+        await clearRevokeMarker(group);
+      }
       flow.write({
         status: "disabled",
         step: keepRevoke ? "revoke" : undefined,
@@ -504,6 +573,7 @@ export function createPolymarketEnable(
       guard(flow, async () => {
         if (!revoke) {
           await options.credentials.delete(group);
+          await clearRevokeMarker(group);
           flow.write({
             status: "disabled",
             step: undefined,
@@ -513,27 +583,77 @@ export function createPolymarketEnable(
           return;
         }
         flow.assertActive();
+        const marker = await readRevokeMarker(group);
         let apiKeyRemaining = false;
+        let locatedAccount: PolymarketAccount | undefined;
         if (await hasCredentials(group)) {
           try {
             await options.account.revokeApiKey(group);
           } catch (error) {
-            if (!(
-              error instanceof PolymarketError &&
-              error.category === "unavailable" &&
-              error.status === 401
-            )) {
+            if (!isAlreadyRevoked(error)) {
               apiKeyRemaining = true;
               options.logger.warn("polymarket api-key revoke failed", error);
+              await writeRevokeMarker(group, true);
             }
           } finally {
             await options.credentials.delete(group);
+          }
+        } else if (marker?.apiKey === true) {
+          flow.write({ status: "disabled", step: "revoke", error: undefined });
+          try {
+            locatedAccount = await options.account.locate(group);
+            const timestamp = String(Math.floor(options.now() / 1000));
+            const signature = await signTypedData(group, flow, locatedAccount, {
+              kind: "auth",
+              timestamp,
+              typedData: clobAuthTypedData(locatedAccount.signer, timestamp),
+            });
+            flow.assertActive();
+            const derived = await http.request(
+              {
+                host: CLOB_HOST,
+                method: "GET",
+                path: "/auth/derive-api-key",
+                headers: {
+                  POLY_ADDRESS: locatedAccount.signer,
+                  POLY_SIGNATURE: signature,
+                  POLY_TIMESTAMP: timestamp,
+                  POLY_NONCE: "0",
+                },
+              },
+              clobApiKeyResponse,
+            );
+            const creds: PolymarketCredentials = {
+              owner: locatedAccount.signer,
+              apiKey: derived.apiKey.toLowerCase(),
+              secret: derived.secret,
+              passphrase: derived.passphrase,
+            };
+            flow.assertActive();
+            await sendL2Request(
+              http,
+              creds,
+              { method: "DELETE", path: "/auth/api-key" },
+              clobApiKeyDelete,
+              options.now,
+            );
+          } catch (error) {
+            if (
+              flow.stale() ||
+              (error instanceof PolymarketError && error.category === "unlock-required")
+            ) {
+              throw error;
+            }
+            if (!isAlreadyRevoked(error)) {
+              apiKeyRemaining = true;
+              options.logger.warn("polymarket api-key revoke failed", error);
+            }
           }
         }
         flow.write({ status: "disabled", step: "revoke", error: undefined });
         let remainingApprovals: ReadonlyArray<PolymarketRemainingApproval> = [];
         try {
-          const account = await options.account.locate(group);
+          const account = locatedAccount ?? (await options.account.locate(group));
           if (account.kind === "deposit-wallet" && account.deployed) {
             const active = await activeApprovalsOnChain(chain, account.wallet);
             if (active.length > 0 && options.builder !== undefined && options.relay !== undefined) {
@@ -569,6 +689,7 @@ export function createPolymarketEnable(
           remainingApprovals = toRemaining(APPROVALS);
         }
         if (apiKeyRemaining || remainingApprovals.length > 0) {
+          await writeRevokeMarker(group, apiKeyRemaining);
           const parts = [
             ...(apiKeyRemaining ? ["api-key"] : []),
             ...remainingApprovals.map((a) => `${a.kind}:${a.token}:${a.spender}`),
@@ -586,6 +707,7 @@ export function createPolymarketEnable(
           });
           throw err;
         }
+        await clearRevokeMarker(group);
         flow.write({ status: "disabled", step: undefined, requestId: undefined, error: undefined });
       }),
     cancel: async (group, flow) => {

@@ -136,6 +136,42 @@ const scrub = (error: unknown, credentials: PolymarketCredentials): unknown => {
   );
 };
 
+/** Send one L2-authenticated CLOB request with scrubbed error output. */
+export async function sendL2Request<T>(
+  http: PolymarketHttp,
+  credentials: PolymarketCredentials,
+  input: PolymarketL2Request,
+  schema: Schema<T>,
+  now: () => number,
+): Promise<T> {
+  const timestamp = Math.floor(now() / 1000);
+  const headers = l2Headers(credentials, {
+    method: input.method,
+    path: input.path,
+    ...(input.body === undefined ? {} : { body: input.body }),
+    timestamp,
+  });
+  try {
+    return await http.request(
+      {
+        host: CLOB_HOST,
+        fresh: input.observe !== undefined,
+        method: input.method,
+        path: input.path,
+        ...(input.query === undefined ? {} : { query: input.query }),
+        headers: {
+          ...headers,
+          ...(input.body === undefined ? {} : { "content-type": "application/json" }),
+        },
+        ...(input.body === undefined ? {} : { body: input.body }),
+      },
+      schema,
+    );
+  } catch (error) {
+    throw scrub(error, credentials);
+  }
+}
+
 export function createPolymarketL2(options: {
   readonly http: PolymarketHttp;
   /** The group's credential records in the apps store. */
@@ -183,36 +219,8 @@ export function createPolymarketL2(options: {
         await checkClock(MAX_SKEW_MS);
       }
       input.observe?.(credentials);
-      const timestamp = Math.floor(options.now() / 1000);
-      const headers = l2Headers(credentials, {
-        method: input.method,
-        path: input.path,
-        ...(input.body === undefined ? {} : { body: input.body }),
-        timestamp,
-      });
-      try {
-        const send = async () =>
-          options.http.request(
-            {
-              host: CLOB_HOST,
-              fresh: input.observe !== undefined,
-              method: input.method,
-              path: input.path,
-              ...(input.query === undefined ? {} : { query: input.query }),
-              headers: {
-                ...headers,
-                ...(input.body === undefined ? {} : { "content-type": "application/json" }),
-              },
-              ...(input.body === undefined ? {} : { body: input.body }),
-            },
-            schema,
-          );
-        return await (input.method === "GET" || options.write === undefined
-          ? send()
-          : options.write(send));
-      } catch (error) {
-        throw scrub(error, credentials);
-      }
+      const send = async () => sendL2Request(options.http, credentials, input, schema, options.now);
+      return input.method === "GET" || options.write === undefined ? send() : options.write(send);
     },
     credentials: async (group) => options.credentials.get(group),
   };
