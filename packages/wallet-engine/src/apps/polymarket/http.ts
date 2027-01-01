@@ -8,12 +8,12 @@
  * and its `error` string in the message when it carries one), a non-JSON or schema-failing body
  * `malformed`. The injected-timer abort is the only deadline.
  */
-import * as z from "zod/mini";
-
 import { timeoutSignal } from "../spi.ts";
 import type { SetTimer } from "../spi.ts";
 import { CLOB_HOST } from "./constants.ts";
 import { PolymarketError } from "./errors.ts";
+import { safeInt } from "./schemas.ts";
+import type { Schema } from "./schemas.ts";
 
 export const REQUEST_TIMEOUT_MS = 10_000;
 
@@ -22,6 +22,8 @@ export type PolymarketHttpOptions = {
   readonly setTimer: SetTimer;
   readonly now: () => number;
   readonly timeoutMs?: number;
+  readonly clobHost?: string;
+  readonly beforeRequest?: () => void;
 };
 
 export type PolymarketHttpRequest = {
@@ -44,10 +46,7 @@ export type PolymarketServerTime = {
 };
 
 export type PolymarketHttp = {
-  readonly request: <S extends z.ZodMiniType>(
-    request: PolymarketHttpRequest,
-    schema: S,
-  ) => Promise<z.output<S>>;
+  readonly request: <T>(request: PolymarketHttpRequest, schema: Schema<T>) => Promise<T>;
   readonly time: () => Promise<PolymarketServerTime>;
 };
 
@@ -80,20 +79,28 @@ const errorBody = async (
 
 export function createPolymarketHttp(options: PolymarketHttpOptions): PolymarketHttp {
   const timeoutMs = options.timeoutMs ?? REQUEST_TIMEOUT_MS;
+  const clobHost = options.clobHost ?? CLOB_HOST;
 
-  const request = async <S extends z.ZodMiniType>(
-    input: PolymarketHttpRequest,
-    schema: S,
-  ): Promise<z.output<S>> => {
+  const request = async <T>(input: PolymarketHttpRequest, schema: Schema<T>): Promise<T> => {
+    options.beforeRequest?.();
     const bound = timeoutSignal(timeoutMs, options.setTimer);
     const url = buildUrl(input);
+    const headers =
+      input.headers === undefined
+        ? undefined
+        : Object.fromEntries(
+            Object.entries(input.headers).filter(
+              ([key]) => !key.toLowerCase().startsWith("poly_builder_"),
+            ),
+          );
     try {
       const response = await options.fetch(url, {
         method: input.method,
-        ...(input.headers === undefined ? {} : { headers: input.headers }),
+        ...(headers === undefined ? {} : { headers }),
         ...(input.body === undefined ? {} : { body: input.body }),
         signal: bound.signal,
-        ...(input.fresh === true ? { cache: "no-store", redirect: "error" } : {}),
+        redirect: "error",
+        ...(input.fresh === true ? { cache: "no-store" } : {}),
       });
       if (input.fresh === true && response.ok && response.status !== 200) {
         throw new PolymarketError("unavailable", "expected a complete response", {
@@ -126,7 +133,7 @@ export function createPolymarketHttp(options: PolymarketHttpOptions): Polymarket
           cause: error,
         });
       }
-      const parsed = z.safeParse(schema, body);
+      const parsed = schema.safeParse(body);
       if (!parsed.success) {
         throw new PolymarketError("malformed", `${input.method} ${input.path} failed its schema`, {
           cause: parsed.error,
@@ -157,8 +164,8 @@ export function createPolymarketHttp(options: PolymarketHttpOptions): Polymarket
     time: async () => {
       const start = options.now();
       const seconds = await request(
-        { host: CLOB_HOST, method: "GET", path: "/time", fresh: true },
-        z.int(),
+        { host: clobHost, method: "GET", path: "/time", fresh: true },
+        safeInt,
       );
       const midpoint = (start + options.now()) / 2;
       return { serverSeconds: seconds, skewMs: seconds * 1000 - midpoint };

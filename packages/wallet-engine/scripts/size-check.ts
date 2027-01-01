@@ -82,7 +82,7 @@ const ENTRIES: ReadonlyArray<Entry> = [
   {
     name: "index",
     source: "src/index.ts",
-    /* Measured 210 006 B (205 495 B prior baseline) with SLIP-39 wallets, the Ethereum mainnet
+    /* Measured 210 039 B (205 495 B prior baseline) with SLIP-39 wallets, the Ethereum mainnet
        private-broadcast channel, transaction risk scan, maximum-send, custom EVM/Bitcoin fees,
        mini-app origins, payment-request URIs, Jupiter/0x platform fees, Across delivery tracking,
        non-prod Jupiter gating, the 100-seed Solana stake scan, and WE-NIP07-CONSENT (per-request
@@ -161,7 +161,7 @@ const ENTRIES: ReadonlyArray<Entry> = [
   {
     name: "apps-polymarket",
     source: "src/apps/polymarket/index.ts",
-    /* Measured 46 083 B (44 262 B prior baseline; 40 576 before the collateral ramps, redeem/merge,
+    /* Measured 46 044 B (44 262 B prior baseline; 40 576 before the collateral ramps, redeem/merge,
        the relay record and the corroborated chain reads — all on a hand-rolled ABI codec, viem's
        function codec stays out): the full Polymarket client (markets, account, L2 signing +
        credential store, orders, relayer, enable, live market + user channels, funding, positions)

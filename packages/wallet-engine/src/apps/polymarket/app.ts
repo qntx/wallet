@@ -9,25 +9,30 @@ import type { CollateralOptions } from "./collateral.ts";
 import { createPolymarketCredentials } from "./credentials.ts";
 import { createPolymarketEnable } from "./enable.ts";
 import { createPolymarketProvider } from "./provider.ts";
-import type { PolymarketBuilder, PolymarketProvider } from "./provider.ts";
+import type { PolymarketProvider } from "./provider.ts";
+import { validatePolymarketBuilder } from "./relayer.ts";
+import type { PolymarketBuilder } from "./relayer.ts";
 import type { PolymarketDetail } from "./state.ts";
+import { resolvePolymarketVenue } from "./venue.ts";
+import type { PolymarketTestRouteConfig } from "./venue.ts";
 
 export type AppsPolymarketConfig = CollateralOptions & {
   /**
-   * The host's Remote Builder Signing oracle — its server holds the builder secret and HMACs
-   * relayer submissions (design.md 不变量 9). `code` is the bytes32 builder code written into orders;
-   * absent means the zero code.
+   * The host's authenticated relayer callback — its server worker holds the builder secret and
+   * submits to `/submit`. `code` is the bytes32 builder code written into orders; absent means the
+   * zero code.
    */
   readonly builder?: PolymarketBuilder;
+  /** Isolated non-production test-route venue configuration (`eip155:80002`). */
+  readonly testRoute?: PolymarketTestRouteConfig;
 };
 
 export function polymarket(
   config: AppsPolymarketConfig = {},
 ): AppDefinition<"polymarket", PolymarketProvider, PolymarketDetail> {
-  const { builder } = config;
-  if (builder?.code !== undefined && !/^0x[0-9a-fA-F]{64}$/.test(builder.code)) {
-    throw new Error("polymarket builder.code must be a 32-byte hex string");
-  }
+  validatePolymarketBuilder(config, config.builder);
+  const venue = resolvePolymarketVenue(config.testRoute);
+  const { builder, testRoute } = config;
 
   return {
     id: "polymarket",
@@ -38,8 +43,9 @@ export function polymarket(
       const credentials = createPolymarketCredentials({
         storage: context.storage,
         logger: context.logger,
+        recordName: venue.storage.credentials,
       });
-      const { updateCollateral, ...provider } = createPolymarketProvider({
+      const { updateCollateral, relayOps, signerOf, ...provider } = createPolymarketProvider({
         ...(config.settlement === undefined
           ? {}
           : { settlement: config.settlement, onSelectedGroup: config.onSelectedGroup }),
@@ -58,19 +64,24 @@ export function polymarket(
         /* `undefined` (unknown or failed eligibility) fails BUY orders closed. */
         availability: context.availability,
         ...(builder === undefined ? {} : { builder }),
+        ...(testRoute === undefined ? {} : { testRoute }),
       });
       return {
         api: provider,
         provider: createPolymarketEnable({
           credentials,
+          random: context.random,
           account: provider.account,
+          signerOf,
           updateCollateral,
+          relay: relayOps,
           requests: context.requests,
           networks: context.networks,
           fetch: context.fetch,
           setTimer: context.setTimer,
           now: context.now,
           ...(builder === undefined ? {} : { builder }),
+          venue,
           logger: context.logger,
         }),
       };

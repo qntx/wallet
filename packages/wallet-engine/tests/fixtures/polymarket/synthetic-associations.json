@@ -1,0 +1,32 @@
+{
+  "id": "50",
+  "slug": "sample-series",
+  "title": "Sample series",
+  "description": "Event description, not the rules",
+  "resolutionSource": "Event source",
+  "tags": [{ "label": "Not a category" }],
+  "markets": [
+    {
+      "id": "51",
+      "slug": "sample-series-1",
+      "question": "Sample result?",
+      "conditionId": "0x1111111111111111111111111111111111111111111111111111111111111111",
+      "description": "Use the first result.",
+      "resolutionSource": "Sample results office",
+      "category": "First round",
+      "outcomes": "[\"Yes\",\"No\"]",
+      "clobTokenIds": "[\"101\",\"102\"]"
+    },
+    {
+      "id": "52",
+      "slug": "sample-series-10",
+      "question": "Sample result?",
+      "conditionId": "0x2222222222222222222222222222222222222222222222222222222222222222",
+      "description": "  Use the tenth result.\n\nDo not count a replay.  ",
+      "resolutionSource": "https://results.example/10?a=1&b=2",
+      "category": "Tenth round",
+      "outcomes": "[\"Yes\",\"No\"]",
+      "clobTokenIds": "[\"201\",\"202\"]"
+    }
+  ]
+}

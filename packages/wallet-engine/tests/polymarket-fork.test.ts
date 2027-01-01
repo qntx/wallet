@@ -208,15 +208,13 @@ type Evidence = {
   steps: Array<Record<string, unknown>>;
 };
 
-const builderFake = (): PolymarketBuilder => ({
-  sign: async () => {
-    await Promise.resolve();
-    return {
-      POLY_BUILDER_API_KEY: "key",
-      POLY_BUILDER_PASSPHRASE: "pass",
-      POLY_BUILDER_SIGNATURE: "c2ln",
-      POLY_BUILDER_TIMESTAMP: "1796000000",
-    };
+const builderFake = (submitFetch: () => typeof globalThis.fetch): PolymarketBuilder => ({
+  submit: async (request) => {
+    const res = await submitFetch()(`https://relayer-v2.polymarket.com${request.path}`, {
+      method: request.method,
+      body: request.body,
+    });
+    return (await res.json()) as { transactionID: string; state: string };
   },
 });
 
@@ -361,7 +359,7 @@ describe.skipIf(!RUN)("polymarket polygon fork", () => {
 
   const WORLD_OPTIONS = {
     hyperliquid: false as const,
-    polymarket: { builder: builderFake() },
+    polymarket: { builder: builderFake(() => fetch) },
     fetch: fetch as typeof globalThis.fetch,
     timers,
     openStore,

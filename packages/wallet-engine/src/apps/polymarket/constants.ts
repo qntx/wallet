@@ -53,6 +53,9 @@ export const SAFE_INIT_CODE_HASH: `0x${string}` =
 
 /* exchanges */
 
+/** Hard ceiling on integer fee rates in basis points (10%) across quotes and builder config. */
+export const MAX_FEE_RATE_BPS = 1000;
+
 /** The signature chain every Polymarket exchange domain commits to (docs §Order Domain). */
 export const EXCHANGE_CHAIN_ID = 137;
 

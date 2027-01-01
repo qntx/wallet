@@ -11,14 +11,12 @@
  * /auth/ban-status/closed-only` 404 "no record" — both normalize to absence (`undefined` / `false`)
  * rather than an error; every other non-2xx propagates `unavailable` with its status.
  */
-import type * as z from "zod/mini";
-
 import type { AppGroup } from "../spi.ts";
 import { DATA_HOST } from "./constants.ts";
 import { PolymarketError } from "./errors.ts";
 import type { PolymarketHttp } from "./http.ts";
 import type { PolymarketL2 } from "./l2.ts";
-import type { clobTrade } from "./schemas.ts";
+import type { clobTrade, SchemaOutput } from "./schemas.ts";
 import {
   clobApiKeyDelete,
   clobBalanceAllowance,
@@ -284,7 +282,7 @@ const absentOn404 = (error: unknown): "absent" => {
 const clobCursor = (next: string): string | undefined =>
   next === "" || next === "LTE=" ? undefined : next;
 
-type WirePosition = z.output<typeof dataPositions>["data"][number];
+type WirePosition = SchemaOutput<typeof dataPositions>["data"][number];
 
 const normalizePosition = (row: WirePosition): PolymarketPosition => ({
   assetId: row.token_id,
@@ -320,7 +318,7 @@ const normalizePosition = (row: WirePosition): PolymarketPosition => ({
   ...(row.end_date === undefined || row.end_date === null ? {} : { endDate: row.end_date }),
 });
 
-type WireActivity = z.output<typeof dataActivity>["data"][number];
+type WireActivity = SchemaOutput<typeof dataActivity>["data"][number];
 
 const normalizeActivity = (row: WireActivity): PolymarketActivity => ({
   type: row.type,
@@ -338,7 +336,7 @@ const normalizeActivity = (row: WireActivity): PolymarketActivity => ({
     : { outcomeIndex: row.outcome_index }),
 });
 
-type WireOrder = z.output<typeof clobOpenOrder>;
+type WireOrder = SchemaOutput<typeof clobOpenOrder>;
 
 const normalizeOrder = (row: WireOrder): PolymarketOrder => ({
   id: row.id,
@@ -356,7 +354,7 @@ const normalizeOrder = (row: WireOrder): PolymarketOrder => ({
   makerAddress: row.maker_address,
 });
 
-type WireTrade = z.output<typeof clobTrade>;
+type WireTrade = SchemaOutput<typeof clobTrade>;
 
 const normalizeTrade = (row: WireTrade): PolymarketTrade => ({
   id: row.id,
@@ -380,7 +378,7 @@ const normalizeTrade = (row: WireTrade): PolymarketTrade => ({
   })),
 });
 
-type WirePnlPoint = z.output<typeof dataUserPnl>["data"]["points"][number];
+type WirePnlPoint = SchemaOutput<typeof dataUserPnl>["data"]["points"][number];
 
 const normalizePnlPoint = (point: WirePnlPoint): PolymarketPnlPoint => ({
   timestamp: point.timestamp,
@@ -399,7 +397,7 @@ const normalizePnlPoint = (point: WirePnlPoint): PolymarketPnlPoint => ({
     : { tradeCount: point.trade_count }),
 });
 
-type WireApproval = z.output<typeof dataApprovals>["data"]["contracts"][number];
+type WireApproval = SchemaOutput<typeof dataApprovals>["data"]["contracts"][number];
 
 const normalizeApproval = (contract: WireApproval): PolymarketApproval => ({
   id: contract.id,
@@ -436,7 +434,9 @@ export function createPolymarketAccount(options: {
   readonly collateral: (group: AppGroup, refresh: boolean) => Promise<PolymarketBalance>;
   /** The group's `evm.bip44` signer address — the apps account seam on Polygon. */
   readonly signerOf: (group: AppGroup) => Promise<`0x${string}`>;
+  readonly dataHost?: string;
 }): PolymarketAccountReads {
+  const dataHost = options.dataHost ?? DATA_HOST;
   /** Group key → the locate call — one relayer probe per group per session. */
   const located = new Map<string, Promise<PolymarketAccount>>();
 
@@ -501,7 +501,7 @@ export function createPolymarketAccount(options: {
       checkLimit(params?.limit);
       const page = await options.http.request(
         {
-          host: DATA_HOST,
+          host: dataHost,
           method: "GET",
           path: "/v2/positions",
           query: {
@@ -525,7 +525,7 @@ export function createPolymarketAccount(options: {
     value: async (wallet) => {
       checkWallet(wallet);
       const answer = await options.http.request(
-        { host: DATA_HOST, method: "GET", path: "/v2/value", query: { user: wallet } },
+        { host: dataHost, method: "GET", path: "/v2/value", query: { user: wallet } },
         dataValue,
       );
       return answer.data.value;
@@ -536,7 +536,7 @@ export function createPolymarketAccount(options: {
       checkLimit(params?.limit);
       const page = await options.http.request(
         {
-          host: DATA_HOST,
+          host: dataHost,
           method: "GET",
           path: "/v2/activity",
           query: {
@@ -566,7 +566,7 @@ export function createPolymarketAccount(options: {
       checkWallet(wallet);
       const answer = await options.http.request(
         {
-          host: DATA_HOST,
+          host: dataHost,
           method: "GET",
           path: "/v2/user-pnl",
           query: {
@@ -588,7 +588,7 @@ export function createPolymarketAccount(options: {
     approvals: async (wallet) => {
       checkWallet(wallet);
       const answer = await options.http.request(
-        { host: DATA_HOST, method: "GET", path: "/v2/approvals", query: { user: wallet } },
+        { host: dataHost, method: "GET", path: "/v2/approvals", query: { user: wallet } },
         dataApprovals,
       );
       return {

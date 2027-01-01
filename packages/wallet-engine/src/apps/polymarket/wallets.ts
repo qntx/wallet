@@ -35,6 +35,8 @@ import {
 import { PolymarketError } from "./errors.ts";
 import type { PolymarketHttp } from "./http.ts";
 import { relayerDeployed } from "./schemas.ts";
+import { PRODUCTION_VENUE } from "./venue.ts";
+import type { PolymarketVenue, PolymarketVenueContracts } from "./venue.ts";
 
 /**
  * The gate every value-moving operation shares: the located account must be a deployed deposit
@@ -101,8 +103,10 @@ const prefixFor = (prefix: bigint, argsBytes: number): `0x${string}` =>
 
 /* `args` embeds the factory and the left-padded signer; the same args feed both deposit templates'
    init code, the shared salt and the expected runtime `locate` verifies. */
-const depositArgs = (signer: `0x${string}`): `0x${string}` =>
-  `0x${addressWord(DEPOSIT_WALLET_FACTORY)}${addressWord(signer)}`;
+const depositArgs = (
+  signer: `0x${string}`,
+  factory: `0x${string}` = DEPOSIT_WALLET_FACTORY,
+): `0x${string}` => `0x${addressWord(factory)}${addressWord(signer)}`;
 
 /**
  * The runtime the deployed deposit-wallet proxy carries: the init code minus its creation part —
@@ -113,45 +117,53 @@ const depositArgs = (signer: `0x${string}`): `0x${string}` =>
 export const expectedPolymarketWalletRuntime = (
   kind: "beacon" | "uups",
   signer: `0x${string}`,
+  factory: `0x${string}` = DEPOSIT_WALLET_FACTORY,
 ): `0x${string}` => {
   const init = concat([
     ...(kind === "beacon" ? BEACON_RUNTIME : UUPS_RUNTIME),
-    depositArgs(signer),
+    depositArgs(signer, factory),
   ]);
   return `0x${init.slice(12)}`;
 };
 
-export const derivePolymarketWallets = (signer: `0x${string}`): PolymarketWalletCandidates => {
+export const derivePolymarketWallets = (
+  signer: `0x${string}`,
+  contracts?: Partial<
+    Pick<
+      PolymarketVenueContracts,
+      "depositWalletFactory" | "depositWalletBeacon" | "depositWalletImplementation" | "safeFactory"
+    >
+  >,
+): PolymarketWalletCandidates => {
   const given: string = signer;
   if (!isAddress(given)) {
     throw new PolymarketError("invalid-input", `bad signer address ${given}`);
   }
-  const args = depositArgs(signer);
+  const factory = contracts?.depositWalletFactory ?? DEPOSIT_WALLET_FACTORY;
+  const beaconImpl = contracts?.depositWalletBeacon ?? DEPOSIT_WALLET_BEACON;
+  const uupsImpl = contracts?.depositWalletImplementation ?? DEPOSIT_WALLET_IMPLEMENTATION;
+  const safeFactory = contracts?.safeFactory ?? SAFE_FACTORY;
+  const args = depositArgs(signer, factory);
   const salt = keccak256(args);
   const argsBytes = (args.length - 2) / 2;
   const beacon = getCreate2Address({
-    from: DEPOSIT_WALLET_FACTORY,
+    from: factory,
     salt,
     bytecodeHash: keccak256(
-      concat([prefixFor(BEACON_PREFIX, argsBytes), DEPOSIT_WALLET_BEACON, ...BEACON_RUNTIME, args]),
+      concat([prefixFor(BEACON_PREFIX, argsBytes), beaconImpl, ...BEACON_RUNTIME, args]),
     ),
   });
   const uups = getCreate2Address({
-    from: DEPOSIT_WALLET_FACTORY,
+    from: factory,
     salt,
     bytecodeHash: keccak256(
-      concat([
-        prefixFor(UUPS_PREFIX, argsBytes),
-        DEPOSIT_WALLET_IMPLEMENTATION,
-        ...UUPS_RUNTIME,
-        args,
-      ]),
+      concat([prefixFor(UUPS_PREFIX, argsBytes), uupsImpl, ...UUPS_RUNTIME, args]),
     ),
   });
   /* The Safe salts on the bare signer and keeps the recorded init-code hash — Polymarket's own
      one-owner Safe configuration is baked into it. */
   const safe = getCreate2Address({
-    from: SAFE_FACTORY,
+    from: safeFactory,
     salt: keccak256(`0x${addressWord(signer)}`),
     bytecodeHash: SAFE_INIT_CODE_HASH,
   });
@@ -165,10 +177,12 @@ const emptyCode = (code: string | undefined): boolean =>
 export function createPolymarketWallets(
   http: PolymarketHttp,
   networks: AppNetworks,
+  venue: PolymarketVenue = PRODUCTION_VENUE,
 ): PolymarketWallets {
+  const relayerHost = venue.isTest ? venue.hosts.relayer : RELAYER_HOST;
   const deployed = async (address: `0x${string}`, type: "WALLET" | "SAFE"): Promise<boolean> => {
     const answer = await http.request(
-      { host: RELAYER_HOST, method: "GET", path: "/deployed", query: { address, type } },
+      { host: relayerHost, method: "GET", path: "/deployed", query: { address, type } },
       relayerDeployed,
     );
     return answer.deployed;
@@ -176,12 +190,12 @@ export function createPolymarketWallets(
 
   /* Every eth_getCode is the shared corroborated read (chain.ts). */
   const chainCode = async (address: `0x${string}`): Promise<`0x${string}`> =>
-    corroboratedRpc(networks, "eth_getCode", [address, "latest"], "deployment-mismatch");
+    corroboratedRpc(networks, "eth_getCode", [address, "latest"], "deployment-mismatch", venue);
 
   return {
-    derive: derivePolymarketWallets,
+    derive: (signer) => derivePolymarketWallets(signer, venue.contracts),
     locate: async (signer) => {
-      const candidates = derivePolymarketWallets(signer);
+      const candidates = derivePolymarketWallets(signer, venue.contracts);
       /* Relayer hints and chain reads in parallel — the hints decide nothing until the chain
          agrees. */
       const [uupsHint, beaconHint, safeHint, codes] = await Promise.all([
@@ -204,7 +218,12 @@ export function createPolymarketWallets(
         }
         if (
           code !== undefined &&
-          code.toLowerCase() !== expectedPolymarketWalletRuntime(kind, signer).toLowerCase()
+          code.toLowerCase() !==
+            expectedPolymarketWalletRuntime(
+              kind,
+              signer,
+              venue.contracts.depositWalletFactory,
+            ).toLowerCase()
         ) {
           throw new PolymarketError(
             "deployment-mismatch",

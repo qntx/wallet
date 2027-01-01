@@ -33,7 +33,6 @@ import type { PolymarketAccountReads } from "./account.ts";
 import type { PolymarketChain } from "./chain.ts";
 import {
   BINARY_MODULE,
-  CONDITIONAL_TOKENS,
   CTF_COLLATERAL_ADAPTER,
   NEG_RISK_CTF_COLLATERAL_ADAPTER,
   NEG_RISK_MODULE,
@@ -47,6 +46,8 @@ import { PolymarketError } from "./errors.ts";
 import type { PolymarketPendingAction } from "./funding.ts";
 import type { PolymarketRelay } from "./relay.ts";
 import type { RelayerCall } from "./relayer.ts";
+import { PRODUCTION_VENUE } from "./venue.ts";
+import type { PolymarketVenue } from "./venue.ts";
 import { requireDepositWallet } from "./wallets.ts";
 
 export type PolymarketPositionPreview = {
@@ -261,8 +262,9 @@ const bracketed = async (
   wallet: `0x${string}`,
   position: Held,
   ops: ReadonlyArray<RelayerCall>,
+  venue: PolymarketVenue,
 ): Promise<ReadonlyArray<RelayerCall>> => {
-  const ledger = position.system === "ctf" ? CONDITIONAL_TOKENS : POSITION_MANAGER;
+  const ledger = position.system === "ctf" ? venue.contracts.conditionalTokens : POSITION_MANAGER;
   const operator = position.system === "ctf" ? adapterOf(position.negRisk) : ROUTER;
   if (await chain.isApprovedForAll(ledger, wallet, operator)) {
     return ops;
@@ -280,7 +282,9 @@ export function createPolymarketPositions(options: {
   readonly chain: PolymarketChain;
   readonly relay: PolymarketRelay;
   readonly hasBuilder: boolean;
+  readonly venue?: PolymarketVenue;
 }): PolymarketPositions {
+  const venue = options.venue ?? PRODUCTION_VENUE;
   const run = async (
     group: AppGroup,
     kind: "redeem" | "merge",
@@ -310,7 +314,7 @@ export function createPolymarketPositions(options: {
       kind === "redeem"
         ? await redeemPlan(options.chain, position)
         : mergePlan(position, params.amount);
-    const calls = await bracketed(options.chain, located.wallet, position, plan.ops);
+    const calls = await bracketed(options.chain, located.wallet, position, plan.ops, venue);
     const pending = await options.relay.run({
       checkSession,
       group,

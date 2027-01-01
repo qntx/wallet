@@ -19,6 +19,7 @@ import { createPolymarketProvider } from "../src/apps/polymarket/provider.ts";
 import { createAppStorage } from "../src/apps/storage.ts";
 import { createMemoryEngineStore } from "../src/store/memory.ts";
 import { credentialsStore, networksStub } from "./apps-helpers.ts";
+import sample from "./fixtures/polymarket/synthetic-associations.json" with { type: "json" };
 import { manualTimers } from "./support/timers.ts";
 
 type Fixture = {
@@ -69,8 +70,8 @@ const canonical = (url: string): string => {
 };
 
 /** A fixture value that must exist — throws a plain Error, failing the test. */
-const required = <T>(value: T | undefined): T => {
-  if (value === undefined) {
+const required = <T>(value: T | null | undefined): T => {
+  if (value === undefined || value === null) {
     throw new Error("required fixture value is missing");
   }
   return value;
@@ -96,10 +97,13 @@ const NO_REQUESTS = {} as Parameters<typeof createPolymarketProvider>[0]["reques
 /* Reads never reach the credential store — an always-open empty one is enough. */
 const NO_CREDENTIALS = credentialsStore(() => createMemoryEngineStore());
 
-const provider = () =>
+const provider = (
+  fetch = fixtureFetch(FIXTURES),
+  setTimer: ReturnType<typeof manualTimers>["setTimer"] = () => () => undefined,
+) =>
   createPolymarketProvider({
-    fetch: fixtureFetch(FIXTURES),
-    setTimer: () => () => undefined,
+    fetch,
+    setTimer,
     now: () => 1_800_000_000_000,
     wallet: NO_WALLET,
     credentials: NO_CREDENTIALS,
@@ -395,7 +399,7 @@ describe("polymarket hostile responses", () => {
   /** "normalized" | "typed" | "untyped" | "partial" — what a mangled answer produced. */
   const marketOutcome = async (body: unknown): Promise<string> => {
     try {
-      const market = await markets(body).market("x");
+      const market = await markets(body).market(PICKS.primary.slug);
       /* A surviving parse must still be normalized: ids match outcomes. */
       return market.assetIds.length === market.outcomes.length ? "normalized" : "partial";
     } catch (error) {
@@ -422,7 +426,7 @@ describe("polymarket hostile responses", () => {
     recorded["version"] = "v2";
     recorded["positionIds"] = ["111", "222"];
     recorded["clobTokenIds"] = '["999", "888"]';
-    const market = await markets(recorded).market("x");
+    const market = await markets(recorded).market(PICKS.primary.slug);
     expect(market.version).toBe("v2");
     expect(market.assetIds).toStrictEqual(["111", "222"]);
   });
@@ -432,7 +436,7 @@ describe("polymarket hostile responses", () => {
       clobTokenIds: string;
     };
     recorded.clobTokenIds = '["1","2","3"]';
-    await expect(markets(recorded).market("x")).rejects.toMatchObject({
+    await expect(markets(recorded).market(PICKS.primary.slug)).rejects.toMatchObject({
       category: "malformed",
     });
   });
@@ -445,5 +449,220 @@ describe("polymarket hostile responses", () => {
 
   it("junk JSON is malformed", async () => {
     await expect(markets("{{{{").midpoint("1")).rejects.toMatchObject({ category: "malformed" });
+  });
+});
+
+// @spec WE-PM-MARKETS
+it("exposes_verified_market_rules_and_event_id", async () => {
+  const replay = (...answers: unknown[]) => {
+    const paths: string[] = [];
+    const reads = provider(async (input) => {
+      paths.push(new URL(String(input)).pathname);
+      await Promise.resolve();
+      return Response.json(answers.shift());
+    });
+    return { reads, paths };
+  };
+  const sibling = required(sample.markets[0]);
+  const selected = required(sample.markets[1]);
+  const link = { id: sample.id, slug: sample.slug };
+  const detail = { ...selected, events: [link] };
+  const expectedTerms = {
+    rules: selected.description,
+    resolutionSource: selected.resolutionSource,
+    category: selected.category,
+    eventId: sample.id,
+    eventSlug: sample.slug,
+  };
+
+  // Happy path across market(), event(), events(), search(), markets().
+  const embedded = { ...selected, events: [{ ...sample, markets: sample.markets }] };
+  const full = replay(detail, sample, sample, [sample], { events: [sample] }, [embedded]);
+  const byMarket = await full.reads.market(selected.slug);
+  expect(byMarket.terms).toStrictEqual(expectedTerms);
+  expect(byMarket.disputed).toBe(false);
+  expect(full.paths.slice(0, 2)).toStrictEqual([
+    `/markets/slug/${selected.slug}`,
+    `/events/slug/${sample.slug}`,
+  ]);
+  const byEvent = await full.reads.event(sample.slug);
+  const byEvents = await full.reads.events();
+  const bySearch = await full.reads.search("sample");
+  const byMarkets = await full.reads.markets();
+  for (const row of [
+    byEvent.markets[1],
+    byEvents[0]?.markets[1],
+    bySearch[0]?.markets[1],
+    byMarkets[0],
+  ]) {
+    expect(row?.terms).toStrictEqual(expectedTerms);
+    expect(row?.disputed).toBe(false);
+  }
+
+  // A conflicting dispute mark makes the parent association unverifiable.
+  const malformed = { name: "PolymarketError", category: "malformed" };
+  const disputedRow = { ...selected, umaResolutionStatus: "disputed" };
+  const disputedEvent = { ...sample, markets: [sibling, disputedRow] };
+  const disputedCheck = replay(
+    { ...disputedRow, events: [link] },
+    disputedEvent,
+    { ...selected, umaResolutionStatuses: '["proposed","disputed"]', events: [link] },
+    {
+      ...sample,
+      markets: [sibling, { ...selected, umaResolutionStatuses: '["proposed","disputed"]' }],
+    },
+    { ...disputedRow, events: [link] },
+    sample,
+  );
+  const d1 = await disputedCheck.reads.market(selected.slug);
+  expect(d1.disputed).toBe(true);
+  expect(d1.terms).toStrictEqual(expectedTerms);
+  const d2 = await disputedCheck.reads.market(selected.slug);
+  expect(d2.disputed).toBe(true);
+  expect(d2.terms).toStrictEqual(expectedTerms);
+  await expect(disputedCheck.reads.market(selected.slug)).rejects.toMatchObject(malformed);
+
+  // Plain-text safety: HTML stays raw text; unsafe URL-like resolutionSource omits terms.
+  const htmlRules = "<script>alert(1)</script> Official rules";
+  const htmlRow = { ...selected, description: htmlRules, resolutionSource: "<b>Office</b>" };
+  const htmlCheck = replay({ ...htmlRow, events: [link] }, { ...sample, markets: [htmlRow] });
+  const htmlMarket = await htmlCheck.reads.market(selected.slug);
+  expect(htmlMarket.terms?.rules).toBe(htmlRules);
+  expect(htmlMarket.terms?.resolutionSource).toBe("<b>Office</b>");
+
+  const badSources = [
+    "",
+    "  ",
+    "a\0b",
+    "http://source.example",
+    ["javascript", "alert(1)"].join(":"),
+    "data:text/plain,x",
+    "https://user:pass@source.example",
+    "source.example/path",
+    "https://source.example/\npath",
+  ];
+  await Promise.all(
+    badSources.map(async (badSource) => {
+      const row = { ...selected, resolutionSource: badSource };
+      const res = await replay(
+        { ...row, events: [link] },
+        { ...sample, markets: [row] },
+      ).reads.market(selected.slug);
+      expect(res).not.toHaveProperty("terms");
+    }),
+  );
+
+  // Recorded venue pair: unmodified (missing category) omits terms; injected category verifies terms.
+  const venueEvent = JSON.parse(
+    readFileSync(
+      new URL("fixtures/polymarket/gamma-event-bitcoin-above.json", import.meta.url),
+      "utf8",
+    ),
+  ) as {
+    id: string;
+    slug: string;
+    category?: string | null;
+    markets: Array<Record<string, unknown>>;
+  };
+  const venueDetail = JSON.parse(
+    readFileSync(
+      new URL("fixtures/polymarket/gamma-market-bitcoin-above-50000.json", import.meta.url),
+      "utf8",
+    ),
+  ) as Record<string, unknown>;
+  const venueBare = await replay(venueDetail, venueEvent).reads.market(String(venueDetail["slug"]));
+  expect(venueBare).not.toHaveProperty("terms");
+  expect(venueBare.disputed).toBe(false);
+  const venuePos = await replay(
+    { ...venueDetail, category: "Crypto" },
+    { ...venueEvent, category: "Crypto" },
+  ).reads.market(String(venueDetail["slug"]));
+  expect(venuePos.terms).toStrictEqual({
+    rules: String(venueDetail["description"]),
+    resolutionSource: String(venueDetail["resolutionSource"]),
+    category: "Crypto",
+    eventId: venueEvent.id,
+    eventSlug: venueEvent.slug,
+  });
+
+  // Reject unverifiable parent links rather than silently dropping the terms.
+  await Promise.all(
+    [
+      undefined,
+      null,
+      [],
+      [link, link],
+      [{ slug: "" }],
+      [{ ...link, id: "999" }],
+      [{ ...link, category: sibling.category }],
+    ].map(async (events) => {
+      await expect(
+        replay({ ...detail, events }, sample).reads.market(selected.slug),
+      ).rejects.toMatchObject(malformed);
+    }),
+  );
+  const discovery = replay([detail], [{ ...detail, events: [link, { ...link, id: "999" }] }]);
+  const incomplete = await discovery.reads.markets();
+  expect(incomplete[0]).not.toHaveProperty("terms");
+  await expect(discovery.reads.markets()).rejects.toMatchObject(malformed);
+  expect(discovery.paths).toStrictEqual(["/markets", "/markets"]);
+  const wrongChildCases = [
+    [sibling],
+    [selected, selected],
+    [{ ...selected, outcomes: '["No","Yes"]' }],
+    [{ ...selected, clobTokenIds: '["202","201"]' }],
+    [{ ...selected, description: sibling.description }],
+    [{ ...selected, category: sibling.category }],
+  ];
+  await Promise.all(
+    wrongChildCases.map(async (markets) => {
+      const parent = { ...sample, markets };
+      await expect(replay(detail, parent).reads.market(selected.slug)).rejects.toMatchObject(
+        malformed,
+      );
+      await expect(
+        replay([{ ...selected, events: [parent] }]).reads.markets(),
+      ).rejects.toMatchObject(malformed);
+    }),
+  );
+  await expect(
+    replay(detail, { ...sample, id: "999" }).reads.market(selected.slug),
+  ).rejects.toMatchObject(malformed);
+  await expect(
+    replay({ ...selected, events: [{ slug: sample.slug }] }, { ...sample, id: "" }).reads.market(
+      selected.slug,
+    ),
+  ).rejects.toMatchObject(malformed);
+  const conflicting = { ...sample, markets: [{ ...detail, events: [{ ...link, id: "999" }] }] };
+  await expect(replay(conflicting).reads.event(sample.slug)).rejects.toMatchObject(malformed);
+  await expect(replay([sample, sample]).reads.events()).rejects.toMatchObject(malformed);
+  await expect(
+    replay({ events: [sample, { ...sample, id: "999", slug: "other" }] }).reads.search("sample"),
+  ).rejects.toMatchObject(malformed);
+
+  // Malformed Gamma payloads and parent slug mismatch reject with PolymarketError("malformed").
+  await Promise.all(
+    [
+      { ...detail, description: 123 },
+      { ...detail, resolutionSource: {} },
+      { ...detail, category: [] },
+      { ...detail, umaResolutionStatus: 42 },
+      { ...detail, umaResolutionStatuses: "{bad-json" },
+      { ...detail, events: "not-an-array" },
+      { ...detail, outcomePrices: '["0.5"]' },
+    ].map(async (bad) => {
+      await expect(replay(bad).reads.market(selected.slug)).rejects.toMatchObject({
+        name: "PolymarketError",
+        category: "malformed",
+      });
+    }),
+  );
+  await expect(
+    replay(detail, { ...sample, slug: "other-slug" }).reads.market(selected.slug),
+  ).rejects.toMatchObject({
+    category: "malformed",
+  });
+  await expect(replay(detail).reads.market("../escape")).rejects.toMatchObject({
+    category: "malformed",
   });
 });

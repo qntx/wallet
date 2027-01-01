@@ -11,6 +11,16 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ### Added
 
+- `@qntx/wallet-engine`: NIP-07 decryption (`nip04.decrypt`, `nip44.decrypt`) now prompts via
+  `nostr-decrypt` with at most in-memory `"session"` consent (never persisted; legacy stored boolean
+  grants downgrade to `"ask"`), and `nostr-sign` supports persisting `"always"` consent only for
+  eligible reviewed kinds (rejecting `"always"` on decryption and sensitive kinds `0`, `3`, `5`,
+  `10002`, and forced-confirmation ranges).
+
+## [0.22.0] - 2027-01-02
+
+### Added
+
 - `@qntx/wallet-engine/walletconnect`: await `dispose()` to drain relay and storage work before
   reopening or switching wallets. Overlapping clients are refused with `busy`. Use `methods` to
   limit proposals, sign-in and session requests to host-enabled operations. Encrypted request
@@ -19,11 +29,6 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   Status recovery ignores RPC receipts that identify a different transaction.
 - **Breaking:** `BrowserBridge.message` now takes `{ origin, isMainFrame }` instead of a URL.
   Subframes and legacy EVM signing methods are refused before dispatch.
-- `@qntx/wallet-engine`: NIP-07 decryption (`nip04.decrypt`, `nip44.decrypt`) now prompts via
-  `nostr-decrypt` with at most in-memory `"session"` consent (never persisted; legacy stored boolean
-  grants downgrade to `"ask"`), and `nostr-sign` supports persisting `"always"` consent only for
-  eligible reviewed kinds (rejecting `"always"` on decryption and sensitive kinds `0`, `3`, `5`,
-  `10002`, and forced-confirmation ranges).
 
 - `@qntx/wallet-engine`: connection writes are fenced by a monotonic store generation
   (`ConnectionAdmission.Manual`, `admit()`, `withdraw()`), idle sessions expire live after 90
@@ -32,6 +37,38 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   previews with exact account/network commit validation, `wallet_addEthereumChain` enables disabled
   built-in EVM networks only after approval (returning `4902` otherwise), and approved
   `wallet_watchAsset` verifies on-chain ERC-20 metadata and persists `addedBy` website provenance.
+- `@qntx/wallet-engine/apps/polymarket`: `polymarket({ testRoute })` supports isolated
+  non-production `eip155:80002` test venues with namespaced credential/relay/order storage records,
+  `eth_chainId` verification, and synchronous rejection of mixed production hosts, factories,
+  contracts, or RPC endpoints before any network request or signature.
+- `@qntx/wallet-engine/apps/polymarket`: `trade.quote` and `trade.place` now expose exact unsigned
+  role-based `platform` and `builder` fee estimates (`PolymarketQuote.fees`) using integer math,
+  bind the platform curve to the book's condition and token, and reject applicable nonzero
+  unsigned rates before signing even within `maxPlatformFeeBps`.
+- `@qntx/wallet-engine/apps/polymarket`: `trade.place` persists recoverable EIP-712 order hashes in
+  encrypted storage before `POST /order` dispatch, and `trade.recover(group)` reconciles lost
+  replies across restart without re-signing or re-posting.
+- `@qntx/wallet-engine/apps/polymarket`: `disable` with `revoke: true` now verifies CLOB API-key
+  and on-chain token/operator approval revocation, throwing
+  `PolymarketError("incomplete-revocation")` with exact `remaining` items on partial failure and
+  preserving `step: "revoke"` for retry.
+- `@qntx/wallet-engine/apps/polymarket`: `PolymarketMarket.terms` exposes verified rules,
+  resolution source, category, `eventId` and `eventSlug`, and `PolymarketMarket.disputed` marks
+  UMA disputes. Incomplete venue facts omit `terms`; conflicting parent associations reject with
+  `PolymarketError("malformed")`. (#655)
+
+### Changed
+
+- `@qntx/wallet-engine/apps/polymarket`: deposit-wallet deploys and batches submit through the
+  host-authenticated `builder.submit({ method, path, body })` callback with zero client-side
+  `POLY_BUILDER_*` headers (`builder.sign` and client builder headers/secrets are rejected before
+  dispatch).
+
+### Fixed
+
+- `@qntx/wallet-engine/apps/polymarket`: concurrent claims, withdrawals and merges reserve
+  deposit-wallet nonces atomically via `compareExchange` before opening an approval request,
+  preserving the winning recovery record on lost replies and releasing it on pre-submit failure.
 
 ## [0.21.0] - 2027-01-01
 
@@ -3517,7 +3554,8 @@ engine is in this repository but not yet published to npm.
 - `@qntx/wallet-worker/node`: `createNodeWallet` runs the same kernel in `worker_threads`, with the test-only `createSoftwarePasskey`.
 - The kernel: BIP-39 (random with a backup quiz, import, export), passkey wallets (PRF output as BIP-39 entropy), BIP-32 and NIP-06 derivation, `walletId`, an XChaCha20-Poly1305 vault whose public headers are authenticated and record-kind agnostic (an unknown kind reports `corrupted` rather than silently dropping data), password and passkey factors with online rate limiting, sessions with idle and absolute limits, a statically composed Nostr module (derived keys, nsec, ncryptsec, generated, NIP-46 client; NIP-04, NIP-44 and batched NIP-59 unwrapping).
 
-[Unreleased]: https://github.com/qntx/wallet/compare/v0.21.0...HEAD
+[Unreleased]: https://github.com/qntx/wallet/compare/v0.22.0...HEAD
+[0.22.0]: https://github.com/qntx/wallet/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/qntx/wallet/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/qntx/wallet/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/qntx/wallet/compare/v0.18.0...v0.19.0

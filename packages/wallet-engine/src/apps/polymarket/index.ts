@@ -5,6 +5,13 @@
  * through the request pipeline and the host's builder-signed relayer). A host that never imports it
  * bundles none of it.
  *
+ * `PolymarketMarket.terms` is present only when Gamma supplies complete rules, a resolution source,
+ * a category and an unambiguous parent event (`eventId`, `eventSlug`) for the same ordered
+ * outcome/asset pairs and dispute state. Display the venue text as plain text, not HTML. The source
+ * is not the resolution status or a URL to fetch. Use `terms.eventSlug` with `markets.event()` to
+ * open the parent. Discovery uses only its response; `markets.market()` may read one parent event
+ * to verify the match.
+ *
  * For collateral, supply independent wallet-wide settlement evidence and the host's group-change
  * subscription: `polymarket({ settlement, onSelectedGroup: engine.accounts.onSelectedGroup })`.
  * Switching groups, even temporarily, invalidates an in-flight read. `account.balance` and
@@ -17,11 +24,17 @@ export { polymarket } from "./app.ts";
 export type { AppsPolymarketConfig } from "./app.ts";
 export type { PolymarketSettlement } from "./collateral.ts";
 export { PolymarketError } from "./errors.ts";
-export type { PolymarketErrorCategory } from "./errors.ts";
+export type {
+  PolymarketErrorCategory,
+  PolymarketRemainingApproval,
+  PolymarketRemainingRevocation,
+} from "./errors.ts";
 export type {
   PolymarketBuilder,
-  PolymarketBuilderHeaders,
+  PolymarketBuilderFeeRates,
   PolymarketProvider,
+  PolymarketRelayerSubmitRequest,
+  PolymarketRelayerSubmitResponse,
 } from "./provider.ts";
 export type {
   PolymarketBook,
@@ -57,9 +70,12 @@ export type {
 export type { PolymarketWalletCandidates, PolymarketWallets } from "./wallets.ts";
 export type {
   PolymarketExchangeDomain,
+  PolymarketFeeEstimate,
+  PolymarketFeeSchedule,
   PolymarketLimitParams,
   PolymarketMarketParams,
   PolymarketOrderDraft,
+  PolymarketOrderRole,
   PolymarketOrderType,
   PolymarketQuote,
   PolymarketQuoteFees,
@@ -72,6 +88,7 @@ export type {
   PolymarketOutcomeCorrection,
   PolymarketPlaceParams,
   PolymarketPlacedOrder,
+  PolymarketRecoveredOrder,
   PolymarketRejectReason,
   PolymarketTrading,
 } from "./trade.ts";
@@ -100,3 +117,8 @@ export type {
   PolymarketGroupState,
   PolymarketStep,
 } from "./state.ts";
+export type {
+  PolymarketTestRouteConfig,
+  PolymarketTestRouteContracts,
+  PolymarketTestRouteHosts,
+} from "./venue.ts";

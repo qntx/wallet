@@ -1,8 +1,6 @@
 // oxlint-disable vitest/no-conditional-in-test -- narrowing JSON payloads is inherent to
 // asserting on them (same convention as polymarket-trade.test.ts).
 
-import { createHmac } from "node:crypto";
-
 /**
  * The `polymarket` AppProvider end to end on the real Node kernel and a real `RequestController`:
  * locate → deploy → credentials → approvals → verify as one resumable state machine. The ClobAuth
@@ -36,8 +34,10 @@ import {
 import { PolymarketError } from "../src/apps/polymarket/errors.ts";
 import type { PolymarketBuilder, PolymarketProvider } from "../src/apps/polymarket/provider.ts";
 import { derivePolymarketWallets } from "../src/apps/polymarket/wallets.ts";
+import { createAppStorage } from "../src/apps/storage.ts";
 import type { AppGroup } from "../src/apps/types.ts";
 import type { EligibilityResponse } from "../src/gateway/contract/eligibility.ts";
+import { sameBytes } from "../src/store/guard.ts";
 import type { EngineStore } from "../src/store/port.ts";
 import {
   MNEMONIC,
@@ -61,7 +61,6 @@ const API = {
 const OWNER = mnemonicToAccount(MNEMONIC, { addressIndex: 0 });
 const SIGNER = OWNER.address;
 const WALLETS = derivePolymarketWallets(SIGNER);
-const BUILDER_SECRET = "builder-test-secret";
 
 const signerAt = (index: number): WalletClient => {
   const account = mnemonicToAccount(MNEMONIC, { addressIndex: index });
@@ -120,8 +119,10 @@ type PmFeed = {
   /** What approvals serves after a confirmed WALLET batch (default: the full table). */
   postApprovals?: ApprovalRow[];
   apiKey?: { status: number; body: unknown };
+  createReply?: Promise<void>;
   deriveApiKey?: { status: number; body: unknown };
   apiKeyDelete?: { status: number; body: unknown };
+  deleteReply?: Promise<void>;
   /** `/book` answer — a resting one-sided book by default (trade tests script their own). */
   book?: Record<string, unknown>;
   /** `POST /order` answer — `orderId` is echoed back as the accepted id when unset. */
@@ -236,10 +237,12 @@ const makeFetch = (feed: PmFeed, calls: Call[], now: () => number): typeof globa
         return Response.json(Math.floor(now() / 1000));
       }
       if (url.pathname === "/auth/api-key" && init?.method === "DELETE") {
+        await feed.deleteReply;
         const answer = feed.apiKeyDelete ?? { status: 200, body: "OK" };
         return Response.json(answer.body, { status: answer.status });
       }
       if (url.pathname === "/auth/api-key") {
+        await feed.createReply;
         const answer = feed.apiKey ?? { status: 200, body: API };
         return Response.json(answer.body, { status: answer.status });
       }
@@ -267,6 +270,12 @@ const makeFetch = (feed: PmFeed, calls: Call[], now: () => number): typeof globa
             neg_risk: false,
           },
         );
+      }
+      if (url.pathname === `/clob-markets/0x${"ab".repeat(32)}`) {
+        return Response.json({ c: `0x${"ab".repeat(32)}`, t: [{ t: "1" }] });
+      }
+      if (url.pathname === "/fee-rate") {
+        return Response.json({ base_fee: 0 });
       }
       if (url.pathname === "/order" && init?.method === "POST") {
         const answer = feed.postOrder ?? {
@@ -305,30 +314,36 @@ const makeFetch = (feed: PmFeed, calls: Call[], now: () => number): typeof globa
   };
 };
 
-/** The injected Remote Builder Signing oracle — HMAC-SHA256 over `ts+method+path+body`. */
+/** The injected host-authenticated relayer callback — forwards `/submit` with zero client headers. */
 const builderFor = (
   signs: Array<{ method: string; path: string; body: string }>,
+  submitFetch: () => typeof globalThis.fetch,
 ): PolymarketBuilder => ({
   code: `0x${"bb".repeat(32)}`,
-  sign: async (request: { method: string; path: string; body: string }) => {
-    await Promise.resolve();
+  submit: async (request) => {
     signs.push(request);
-    const timestamp = String(Math.floor(Date.now() / 1000));
-    return {
-      POLY_BUILDER_API_KEY: "builder-key",
-      POLY_BUILDER_PASSPHRASE: "builder-pass",
-      POLY_BUILDER_SIGNATURE: createHmac("sha256", BUILDER_SECRET)
-        .update(`${timestamp}${request.method}${request.path}${request.body}`)
-        .digest("base64"),
-      POLY_BUILDER_TIMESTAMP: timestamp,
-    };
+    let response: Response;
+    try {
+      response = await submitFetch()(`${RELAYER_HOST}${request.path}`, {
+        method: request.method,
+        headers: { "content-type": "application/json" },
+        body: request.body,
+      });
+    } catch (error) {
+      throw new PolymarketError("network", error instanceof Error ? error.message : String(error), {
+        cause: error,
+      });
+    }
+    const body = (await response.json()) as Record<string, unknown>;
+    if (!response.ok) {
+      throw new PolymarketError("unavailable", `POST ${request.path} answered ${response.status}`, {
+        status: response.status,
+        body,
+      });
+    }
+    return body as { transactionID: string; state: string };
   },
 });
-
-const builderHmac = (request: { method: string; path: string; body: string }, ts: string): string =>
-  createHmac("sha256", BUILDER_SECRET)
-    .update(`${ts}${request.method}${request.path}${request.body}`)
-    .digest("base64");
 
 const pmWorld = async (
   feed: PmFeed,
@@ -341,10 +356,11 @@ const pmWorld = async (
   const builderSigns: Array<{ method: string; path: string; body: string }> = [];
   const typedData: string[] = [];
   const timers = manualTimer(Date.now());
+  const scriptedFetch = makeFetch(feed, calls, () => timers.time);
   const w = await world(0, {
     hyperliquid: false,
     timers,
-    fetch: makeFetch(feed, calls, () => timers.time),
+    fetch: scriptedFetch,
     wrapRequests: (requests) => ({
       checkpoint: requests.checkpoint,
       prepare: async (input, ...rest) => {
@@ -356,7 +372,8 @@ const pmWorld = async (
       outcome: async (id) => requests.outcome(id),
       reject: (id) => requests.reject(id),
     }),
-    polymarket: options.builder === false ? {} : { builder: builderFor(builderSigns) },
+    polymarket:
+      options.builder === false ? {} : { builder: builderFor(builderSigns, () => scriptedFetch) },
     /* The chain read mirrors the relayer feed — locate refuses a target they disagree on. */
     polyCode: pmChainCode((a, t) => feed.deployed?.(a, t) ?? false, SIGNER),
     ...(options.openStore === undefined ? {} : { openStore: options.openStore }),
@@ -551,15 +568,10 @@ describe("polymarket enable — happy path", () => {
       WALLETS.beacon,
     );
     for (const [i, post] of posts.entries()) {
-      /* The builder signed the exact serialized body that was sent — the sent signature is the
-         recomputed HMAC over it under the timestamp the headers carry. */
       expect(w.builderSigns[i]?.body).toBe(post?.body);
-      expect(post?.headers["POLY_BUILDER_SIGNATURE"]).toBe(
-        builderHmac(
-          { method: "POST", path: "/submit", body: post?.body ?? "" },
-          post?.headers["POLY_BUILDER_TIMESTAMP"] ?? "",
-        ),
-      );
+      expect(
+        Object.keys(post?.headers ?? {}).some((k) => k.toLowerCase().startsWith("poly_builder_")),
+      ).toBe(false);
     }
 
     /* The L1 headers match clob-client-v2's createL1Headers over the same inputs. */
@@ -720,6 +732,36 @@ describe("polymarket enable — failures leave a resumable state", () => {
     await settled;
     await expect(flow).rejects.toMatchObject({ category: "approval-rejected" });
     expect(w.pmState()).toMatchObject({ status: "enabling", step: "credentials" });
+  });
+
+  // @spec WE-PM-NONCE
+  it("refuses enablement approvals while a lost withdrawal owns the nonce", async () => {
+    const w = await pmWorld({ transactions: [], nonce: "7", approvals: [] });
+    try {
+      deployBeacon(w);
+      await importCreds(w);
+      await w.apps.acknowledgeTerms(w.group, "polymarket");
+      w.feed.submit = () => {
+        throw new Error("lost submit");
+      };
+      const pm = requirePm(w);
+      const withdrawal = await pm.fund.withdraw(w.group, { amount: 1_000_000n });
+      await w.approve(withdrawal.requestId);
+      await expect(withdrawal.outcome).resolves.toStrictEqual({ kind: "unknown" });
+      w.feed.submit = undefined;
+      const enabling = w.apps.enable(w.group, "polymarket");
+      void swallow(enabling);
+      await until(() => w.pmState()?.requestId !== undefined || w.pmState()?.error !== undefined);
+      expect(w.pmState()?.requestId).toBeUndefined();
+      await expect(enabling).rejects.toMatchObject({ category: "busy" });
+      expect(submits(w)).toHaveLength(1);
+      await expect(pm.relay.reconcile(w.group)).resolves.toMatchObject({
+        kind: "pending",
+        record: { kind: "withdraw", nonce: "7" },
+      });
+    } finally {
+      await w.destroy();
+    }
   });
 
   it("a refused approvals request is approval-rejected; resume submits the batch once", async () => {
@@ -1065,7 +1107,7 @@ describe("polymarket disable", () => {
     return w;
   };
 
-  it("revoke calls L2 DELETE /auth/api-key first, then deletes the vault record", async () => {
+  it("revoke retires local credentials and authenticates DELETE /auth/api-key", async () => {
     const w = await enabled();
     await w.apps.disable(w.group, "polymarket", { revoke: true });
     await until(() => w.pmState()?.status === "disabled");
@@ -1078,13 +1120,154 @@ describe("polymarket disable", () => {
     await expect(w.credentials.get(w.group)).resolves.toBeUndefined();
   });
 
-  it("a failed revoke still disables — the error is recorded, not fatal", async () => {
+  // @spec WE-PM-REVOKE
+  it.each([
+    { status: 500, body: { error: "exploded" } },
+    { status: 401, body: { error: "bad timestamp" } },
+    { status: 404, body: { error: "route missing" } },
+    { status: 200, body: "not deleted" },
+  ])("an unconfirmed DELETE ($status) still disables and reports the key", async (answer) => {
     const w = await enabled();
-    w.feed.apiKeyDelete = { status: 500, body: { error: "exploded" } };
-    await w.apps.disable(w.group, "polymarket", { revoke: true });
-    await until(() => w.pmState()?.status === "disabled");
-    expect(w.pmState()?.error?.category).toBe("unavailable");
+    w.feed.apiKeyDelete = answer;
+    await expect(w.apps.disable(w.group, "polymarket", { revoke: true })).rejects.toMatchObject({
+      category: "incomplete-revocation",
+      remaining: { apiKey: true, approvals: [] },
+    });
+    expect(w.pmState()).toMatchObject({
+      status: "disabled",
+      step: "revoke",
+      error: { category: "incomplete-revocation" },
+    });
     await expect(w.credentials.get(w.group)).resolves.toBeUndefined();
+  });
+
+  // @spec WE-PM-REVOKE
+  it("reports only the unreadable approval without requesting a blind revoke", async () => {
+    const w = await enabled();
+    const badOperator = CTF_EXCHANGE_V2.slice(2).toLowerCase();
+    w.poly.call = (_to, data) =>
+      data.startsWith("0xe985e9c5") && data.toLowerCase().endsWith(badOperator) ? "0x" : undefined;
+    await expect(w.apps.disable(w.group, "polymarket", { revoke: true })).rejects.toMatchObject({
+      category: "incomplete-revocation",
+      remaining: {
+        apiKey: false,
+        approvals: [{ kind: "operator", token: CONDITIONAL_TOKENS, spender: CTF_EXCHANGE_V2 }],
+      },
+    });
+    expect(w.pmState()?.requestId).toBeUndefined();
+    expect(submits(w)).toHaveLength(0);
+    await w.destroy();
+  });
+
+  // @spec WE-PM-REVOKE
+  it.each(["local only", "marker write failure"])(
+    "requires proof of key removal after %s",
+    async (mode) => {
+      const open = restartableStore();
+      let full = true;
+      const openStore = async () => {
+        const store = await open();
+        return {
+          ...store,
+          collection: (name: string) => {
+            const table = store.collection(name);
+            return {
+              ...table,
+              compareExchange: async (
+                key: string,
+                expected: Uint8Array | undefined,
+                next: Uint8Array | undefined,
+              ) => {
+                if (full && key.endsWith("/eip155:137")) {
+                  throw new Error("store full");
+                }
+                return table.compareExchange(key, expected, next);
+              },
+              put: async (key: string, value: Uint8Array) => {
+                if (key.endsWith("/revoke")) {
+                  throw new Error("store full");
+                }
+                await table.put(key, value);
+              },
+            };
+          },
+        };
+      };
+      const w = await pmWorld(
+        { transactions: [], nonce: "0", approvals: FULL_APPROVALS },
+        { openStore },
+      );
+      deployBeacon(w);
+      await importCreds(w);
+      w.feed.apiKeyDelete = { status: 500, body: { error: "service unavailable" } };
+      const revoke = mode === "marker write failure";
+      await expect(w.apps.disable(w.group, "polymarket", { revoke })).rejects.toThrow("store full");
+      await expect(w.credentials.get(w.group)).resolves.toBeDefined();
+      expect(clobCalls(w, "/auth/api-key")).toHaveLength(0);
+      full = false;
+      await swallow(w.apps.disable(w.group, "polymarket", { revoke }));
+      await expect(w.credentials.get(w.group)).resolves.toBeUndefined();
+      w.feed.apiKeyDelete = { status: 200, body: "OK" };
+      let finished = false;
+      const retry = w.apps.disable(w.group, "polymarket", { revoke: true }).finally(() => {
+        finished = true;
+      });
+      await until(() => finished || w.pmState()?.requestId !== undefined);
+      expect(finished).toBe(false);
+      await w.approve(await pendingId(w));
+      await retry;
+      expect(clobCalls(w, "/auth/derive-api-key")).toHaveLength(1);
+      expect(clobCalls(w, "/auth/api-key").filter((c) => c.method === "DELETE")).toHaveLength(
+        1 + Number(revoke),
+      );
+      await w.destroy();
+    },
+  );
+
+  // @spec WE-PM-REVOKE
+  it("restarts after confirmed key deletion without reviving credentials or clearing a replacement", async () => {
+    const open = restartableStore();
+    const openStore = async () => {
+      const store = await open();
+      return {
+        ...store,
+        collection: (name: string) => {
+          const table = store.collection(name);
+          return {
+            ...table,
+            delete: async (key: string) => {
+              if (key.endsWith("/eip155:137")) {
+                throw new Error("interrupted before deletion");
+              }
+              await table.delete(key);
+            },
+          };
+        },
+      };
+    };
+    const feed = { transactions: [], nonce: "0", approvals: FULL_APPROVALS };
+    const w = await pmWorld(feed, { openStore, builder: false });
+    deployBeacon(w);
+    await importCreds(w);
+    const active = () => `0x${"0".repeat(63)}1`;
+    w.poly.call = active;
+    await swallow(w.apps.disable(w.group, "polymarket", { revoke: true }));
+    expect(clobCalls(w, "/auth/api-key")).toHaveLength(1);
+    await w.destroy();
+    const next = await pmWorld(feed, { openStore: open, builder: false });
+    next.poly.call = active;
+    await next.apps.reconcile(next.group);
+    expect(next.pmState()).toMatchObject({ status: "disabled", step: "revoke" });
+    await expect(next.credentials.get(next.group)).resolves.toBeUndefined();
+    await expect(
+      next.apps.disable(next.group, "polymarket", { revoke: true }),
+    ).rejects.toMatchObject({ remaining: { apiKey: false } });
+    expect(clobCalls(next, "/auth/api-key")).toHaveLength(0);
+    await importCreds(next);
+    await next.apps.reconcile(next.group);
+    expect(next.pmState()?.status).toBe("enabled");
+    await expect(next.credentials.get(next.group)).resolves.toBeDefined();
+    await next.destroy();
   });
 
   it("revoke: false deletes only the apps record", async () => {
@@ -1233,8 +1416,11 @@ describe("secret hygiene", () => {
       status: 500,
       body: { error: API.apiKey, detail: API.secret, hint: API.passphrase },
     };
-    await w.apps.disable(w.group, "polymarket", { revoke: true });
-    await until(() => w.pmState()?.status === "disabled");
+    await expect(w.apps.disable(w.group, "polymarket", { revoke: true })).rejects.toMatchObject({
+      category: "incomplete-revocation",
+      remaining: { apiKey: true, approvals: [] },
+    });
+    expect(w.pmState()?.status).toBe("disabled");
     const haystack =
       JSON.stringify(w.pmState()?.error ?? {}) +
       JSON.stringify(w.apps.getState()) +
@@ -1313,4 +1499,902 @@ describe("app-sourced request origins", () => {
     expect(after.find((e) => e.id === withdraw.requestId)?.origin).toStrictEqual(PM_ORIGIN);
     await w.destroy();
   }, 30000);
+});
+
+// @spec WE-PM-REVOKE
+it("verifies_full_revocation_on_disable", async () => {
+  const zero = `0x${"0".repeat(64)}`;
+  const one = `0x${"0".repeat(63)}1`;
+  const setupOnChain = (
+    w: PmWorld,
+    active: { allowance: Set<string>; operator: Set<string> },
+    autoClear = true,
+  ) => {
+    const key = (token: string, spender: string) =>
+      `${token.toLowerCase()}/${spender.toLowerCase()}`;
+    const baseSubmit = w.feed.submit;
+    w.feed.submit = (body) => {
+      const override = baseSubmit?.(body);
+      if (override === undefined && autoClear && body["type"] === "WALLET") {
+        active.allowance.clear();
+        active.operator.clear();
+      }
+      return override;
+    };
+    w.poly.call = (to, data) => {
+      if (data.startsWith("0xaffed0e0")) {
+        return `0x${BigInt(w.feed.nonce ?? "0")
+          .toString(16)
+          .padStart(64, "0")}`;
+      }
+      if (data.startsWith("0xdd62ed3e")) {
+        const spender = `0x${data.slice(98, 138)}`;
+        return active.allowance.has(key(to, spender)) ? one : zero;
+      }
+      if (data.startsWith("0xe985e9c5")) {
+        const operator = `0x${data.slice(98, 138)}`;
+        return active.operator.has(key(to, operator)) ? one : zero;
+      }
+      return undefined;
+    };
+  };
+
+  // 1. Happy path: CLOB key + ERC-20 allowance + ERC-1155 operator all revoked and verified.
+  const w1 = await pmWorld({ transactions: [], nonce: "0", approvals: FULL_APPROVALS });
+  deployBeacon(w1);
+  await importCreds(w1);
+  const active1 = {
+    allowance: new Set([`${PUSD.toLowerCase()}/${CTF_EXCHANGE_V3.toLowerCase()}`]),
+    operator: new Set([`${CONDITIONAL_TOKENS.toLowerCase()}/${CTF_EXCHANGE_V2.toLowerCase()}`]),
+  };
+  setupOnChain(w1, active1, true);
+  const dis1 = w1.apps.disable(w1.group, "polymarket", { revoke: true });
+  await until(() => w1.pmState()?.requestId !== undefined);
+  await w1.approve(w1.pmState()?.requestId ?? "");
+  await pumpUntil(
+    w1.timers,
+    () => w1.pmState()?.step === undefined && w1.pmState()?.status === "disabled",
+    200,
+  );
+  await dis1;
+  expect(w1.pmState()).toMatchObject({ status: "disabled" });
+  expect(w1.pmState()?.step).toBeUndefined();
+  expect(w1.pmState()?.error).toBeUndefined();
+  await expect(w1.credentials.get(w1.group)).resolves.toBeUndefined();
+  const batchCall = JSON.parse(submits(w1)[0]?.body ?? "{}") as {
+    depositWalletParams?: { calls: Array<{ target: string; data: string }> };
+  };
+  expect(batchCall.depositWalletParams?.calls).toHaveLength(2);
+  expect(batchCall.depositWalletParams?.calls[0]?.data.startsWith("0x095ea7b3")).toBe(true);
+  expect(batchCall.depositWalletParams?.calls[0]?.data.endsWith("0".repeat(64))).toBe(true);
+  expect(batchCall.depositWalletParams?.calls[1]?.data.startsWith("0xa22cb465")).toBe(true);
+  expect(batchCall.depositWalletParams?.calls[1]?.data.endsWith("0".repeat(64))).toBe(true);
+  await w1.destroy();
+
+  // 2. Partial failure: CLOB API key deleted, operator approval still active on-chain.
+  const w2 = await pmWorld({ transactions: [], nonce: "0", approvals: FULL_APPROVALS });
+  deployBeacon(w2);
+  await importCreds(w2);
+  const active2 = {
+    allowance: new Set<string>(),
+    operator: new Set([`${CONDITIONAL_TOKENS.toLowerCase()}/${CTF_EXCHANGE_V2.toLowerCase()}`]),
+  };
+  setupOnChain(w2, active2, false);
+  const dis2 = w2.apps.disable(w2.group, "polymarket", { revoke: true });
+  void dis2.catch(() => undefined);
+  await until(() => w2.pmState()?.requestId !== undefined);
+  await w2.approve(w2.pmState()?.requestId ?? "");
+  await pumpUntil(w2.timers, () => w2.pmState()?.error !== undefined, 200);
+  await expect(dis2).rejects.toMatchObject({
+    category: "incomplete-revocation",
+    remaining: {
+      apiKey: false,
+      approvals: [
+        {
+          kind: "operator",
+          token: CONDITIONAL_TOKENS,
+          spender: CTF_EXCHANGE_V2,
+        },
+      ],
+    },
+  });
+  expect(w2.pmState()).toMatchObject({
+    status: "disabled",
+    step: "revoke",
+    error: { category: "incomplete-revocation" },
+  });
+  await expect(w2.credentials.get(w2.group)).resolves.toBeUndefined();
+
+  // Reconcile and lock/unlock must preserve step: "revoke" while on-chain approval remains.
+  await w2.apps.reconcile(w2.group);
+  expect(w2.pmState()).toMatchObject({ status: "disabled", step: "revoke" });
+  await w2.wallet.vault.lock();
+  await until(() => w2.apps.getState().locked);
+  await w2.wallet.vault.unlock(VERIFY);
+  await until(() => !w2.apps.getState().locked && w2.pmState()?.account !== undefined);
+  expect(w2.pmState()).toMatchObject({ status: "disabled", step: "revoke" });
+
+  // Retry once on-chain approval clears: skips derive/DELETE /auth/api-key and finishes cleanly,
+  // preserving confirmed key-retirement evidence ("revoked") without credentials.
+  const deletesBefore = clobCalls(w2, "/auth/api-key").filter((c) => c.method === "DELETE").length;
+  const derivesBefore = clobCalls(w2, "/auth/derive-api-key").length;
+  active2.operator.clear();
+  await w2.apps.disable(w2.group, "polymarket", { revoke: true });
+  expect(clobCalls(w2, "/auth/api-key").filter((c) => c.method === "DELETE")).toHaveLength(
+    deletesBefore,
+  );
+  expect(clobCalls(w2, "/auth/derive-api-key")).toHaveLength(derivesBefore);
+  expect(w2.pmState()?.step).toBeUndefined();
+  expect(w2.pmState()?.error).toBeUndefined();
+  const w2Marker = await w2
+    .session()
+    ?.collection("apps.polymarket")
+    .get(`${w2.group.walletId}/${w2.group.groupIndex}/eip155:137`);
+  expect(w2Marker).toBeDefined();
+  expect(JSON.parse(new TextDecoder().decode(w2Marker))).toStrictEqual({
+    phase: "revoked",
+    operation: expect.stringMatching(/^0x[0-9a-f]{32}$/),
+  });
+  await w2.destroy();
+
+  // 3. Missing builder with active on-chain approval reports exact remaining approval.
+  const w3 = await pmWorld(
+    { transactions: [], nonce: "0", approvals: FULL_APPROVALS },
+    { builder: false },
+  );
+  deployBeacon(w3);
+  await importCreds(w3);
+  setupOnChain(
+    w3,
+    {
+      allowance: new Set([`${PUSD.toLowerCase()}/${CTF_EXCHANGE_V3.toLowerCase()}`]),
+      operator: new Set(),
+    },
+    false,
+  );
+  await expect(w3.apps.disable(w3.group, "polymarket", { revoke: true })).rejects.toMatchObject({
+    category: "incomplete-revocation",
+    remaining: {
+      apiKey: false,
+      approvals: [{ kind: "token-allowance", token: PUSD, spender: CTF_EXCHANGE_V3 }],
+    },
+  });
+  await expect(w3.credentials.get(w3.group)).resolves.toBeUndefined();
+  await w3.destroy();
+
+  // 4. CLOB API-key revoke 500 survives reconcile & lock/unlock, re-derives in memory on retry
+  //    without re-persisting credentials, scrubs echoed secrets, rejects cleanly, and clears.
+  const w4 = await pmWorld({ transactions: [], nonce: "0", approvals: FULL_APPROVALS });
+  deployBeacon(w4);
+  await importCreds(w4);
+  setupOnChain(w4, { allowance: new Set(), operator: new Set() }, false);
+  w4.feed.apiKeyDelete = { status: 500, body: { error: "exploded" } };
+  await expect(w4.apps.disable(w4.group, "polymarket", { revoke: true })).rejects.toMatchObject({
+    category: "incomplete-revocation",
+    remaining: { apiKey: true, approvals: [] },
+  });
+  expect(w4.pmState()).toMatchObject({
+    status: "disabled",
+    step: "revoke",
+    error: { category: "incomplete-revocation" },
+  });
+  await expect(w4.credentials.get(w4.group)).resolves.toBeUndefined();
+
+  // Reconcile and lock/unlock must preserve step: "revoke" because marker.apiKey is true.
+  await w4.apps.reconcile(w4.group);
+  expect(w4.pmState()).toMatchObject({
+    status: "disabled",
+    step: "revoke",
+    error: { category: "incomplete-revocation" },
+  });
+  await w4.wallet.vault.lock();
+  await until(() => w4.apps.getState().locked);
+  await w4.wallet.vault.unlock(VERIFY);
+  await until(() => !w4.apps.getState().locked && w4.pmState()?.account !== undefined);
+  expect(w4.pmState()).toMatchObject({ status: "disabled", step: "revoke" });
+
+  // Retry while DELETE /auth/api-key still fails with 500 echoing credentials.
+  w4.feed.apiKeyDelete = {
+    status: 500,
+    body: { error: API.apiKey, detail: API.secret, hint: API.passphrase },
+  };
+  const retryFail = w4.apps.disable(w4.group, "polymarket", { revoke: true });
+  void retryFail.catch(() => undefined);
+  await until(() => w4.pmState()?.requestId !== undefined);
+  await w4.approve(w4.pmState()?.requestId ?? "");
+  await expect(retryFail).rejects.toMatchObject({
+    category: "incomplete-revocation",
+    remaining: { apiKey: true, approvals: [] },
+  });
+  expect(clobCalls(w4, "/auth/derive-api-key")).toHaveLength(1);
+  expect(clobCalls(w4, "/auth/api-key").filter((c) => c.method === "DELETE")).toHaveLength(2);
+  await expect(w4.credentials.get(w4.group)).resolves.toBeUndefined();
+  const leaked =
+    JSON.stringify(w4.pmState()?.error ?? {}) +
+    JSON.stringify(w4.apps.getState()) +
+    w4.warns.join("\n");
+  for (const value of [API.apiKey, API.secret, API.passphrase]) {
+    expect(leaked).not.toContain(value);
+  }
+
+  // Rejected L1 signature on retry keeps incomplete-revocation and step: "revoke".
+  const retryReject = w4.apps.disable(w4.group, "polymarket", { revoke: true });
+  void retryReject.catch(() => undefined);
+  await until(() => w4.pmState()?.requestId !== undefined);
+  w4.requests.reject(w4.pmState()?.requestId ?? "");
+  await expect(retryReject).rejects.toMatchObject({
+    category: "incomplete-revocation",
+    remaining: { apiKey: true, approvals: [] },
+  });
+  expect(w4.pmState()).toMatchObject({ status: "disabled", step: "revoke" });
+
+  // Retry once DELETE /auth/api-key succeeds: re-derives in memory, deletes key, marks revoked.
+  w4.feed.apiKeyDelete = { status: 200, body: "OK" };
+  const retryOk = w4.apps.disable(w4.group, "polymarket", { revoke: true });
+  await until(() => w4.pmState()?.requestId !== undefined);
+  await w4.approve(w4.pmState()?.requestId ?? "");
+  await retryOk;
+  expect(clobCalls(w4, "/auth/derive-api-key")).toHaveLength(2);
+  expect(clobCalls(w4, "/auth/api-key").filter((c) => c.method === "DELETE")).toHaveLength(3);
+  await expect(w4.credentials.get(w4.group)).resolves.toBeUndefined();
+  expect(w4.pmState()?.step).toBeUndefined();
+  expect(w4.pmState()?.error).toBeUndefined();
+  const w4Revoked = await w4
+    .session()
+    ?.collection("apps.polymarket")
+    .get(`${w4.group.walletId}/${w4.group.groupIndex}/eip155:137`);
+  expect(w4Revoked).toBeDefined();
+  expect(JSON.parse(new TextDecoder().decode(w4Revoked))).toStrictEqual({
+    phase: "revoked",
+    operation: expect.stringMatching(/^0x[0-9a-f]{32}$/),
+  });
+
+  // Local-only disable clears the visible step without claiming a remote revoke.
+  await importCreds(w4);
+  w4.feed.apiKeyDelete = { status: 500, body: { error: "down" } };
+  await expect(w4.apps.disable(w4.group, "polymarket", { revoke: true })).rejects.toMatchObject({
+    category: "incomplete-revocation",
+    remaining: { apiKey: true, approvals: [] },
+  });
+  await w4.apps.disable(w4.group, "polymarket", { revoke: false });
+  expect(w4.pmState()?.step).toBeUndefined();
+  expect(w4.pmState()?.error).toBeUndefined();
+  const local = await w4
+    .session()
+    ?.collection("apps.polymarket")
+    .get(`${w4.group.walletId}/${w4.group.groupIndex}/eip155:137`);
+  expect(JSON.parse(new TextDecoder().decode(local))).toStrictEqual({
+    phase: "local",
+    operation: expect.stringMatching(/^0x[0-9a-f]{32}$/),
+  });
+  await w4.destroy();
+});
+
+const barrier = () => {
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { wait, release };
+};
+
+const interceptCredentialCas =
+  (
+    open: () => Promise<EngineStore>,
+    intercept: (commit: () => Promise<boolean>) => Promise<boolean>,
+  ) =>
+  async (): Promise<EngineStore> => {
+    const store = await open();
+    return {
+      ...store,
+      collection: (name) => {
+        const table = store.collection(name);
+        return {
+          ...table,
+          compareExchange: async (key, expected, next) => {
+            const commit = async () => table.compareExchange(key, expected, next);
+            return name === "apps.polymarket" && key.endsWith("/eip155:137")
+              ? intercept(commit)
+              : commit();
+          },
+        };
+      },
+    };
+  };
+
+const retryFullDisable = async (w: PmWorld) => {
+  let done = false;
+  const retry = w.apps.disable(w.group, "polymarket", { revoke: true }).finally(() => {
+    done = true;
+  });
+  void swallow(retry);
+  await until(() => done || w.pmState()?.requestId !== undefined);
+  if (!done) {
+    await w.approve(await pendingId(w));
+  }
+  await retry;
+};
+
+const deletionTimings = [
+  "before commit",
+  "after commit",
+  "writer resumes first",
+  "repeat before commit",
+  "repeat after commit",
+];
+
+// @spec WE-PM-REVOKE
+it.each(deletionTimings)(
+  "keeps an in-flight key deletion scoped to its owner across canceled creation (%s)",
+  async (timing) => {
+    const open = restartableStore();
+    const { wait: deleteReply, release: finishDelete } = barrier();
+    const repeat = timing.startsWith("repeat");
+    const confirmation = barrier();
+    let writes = 0;
+    const deletingStore = interceptCredentialCas(open, async (commit) => {
+      writes += 1;
+      // Initial retirement, then the first confirmation CAS loses to cancellation.
+      if (repeat && writes === 3) {
+        await confirmation.wait;
+      }
+      return commit();
+    });
+    let gate = barrier();
+    let paused = false;
+    const creatingStore = interceptCredentialCas(open, async (commit) => {
+      if (paused) {
+        return commit();
+      }
+      const committed = timing.endsWith("after commit") ? await commit() : undefined;
+      paused = true;
+      await gate.wait;
+      return committed ?? commit();
+    });
+    const feed = { transactions: [], nonce: "0", approvals: FULL_APPROVALS };
+    const a = await pmWorld({ ...feed, deleteReply }, { openStore: deletingStore, builder: false });
+    const b = await pmWorld(feed, { openStore: creatingStore, builder: false });
+    try {
+      expect(a.group).toStrictEqual(b.group);
+      for (const w of [a, b]) {
+        deployBeacon(w);
+        w.poly.call = () => `0x${"0".repeat(64)}`;
+      }
+      await importCreds(a);
+      await b.apps.acknowledgeTerms(b.group, "polymarket");
+      const disabling = a.apps.disable(a.group, "polymarket", { revoke: true });
+      void swallow(disabling);
+      await until(() => clobCalls(a, "/auth/api-key").some((c) => c.method === "DELETE"));
+      const cancelCreation = async () => {
+        const enabling = b.apps.enable(b.group, "polymarket");
+        void swallow(enabling);
+        await b.approve(await pendingId(b));
+        await until(() => paused);
+        await b.apps.cancel(b.group, "polymarket");
+        return async () => {
+          gate.release();
+          await expect(enabling).rejects.toMatchObject({ stage: "invalidated" });
+        };
+      };
+      const resume = await cancelCreation();
+      const early = repeat || timing === "writer resumes first";
+      if (early) {
+        await resume();
+      }
+      finishDelete();
+      if (repeat) {
+        await until(() => writes === 3);
+        paused = false;
+        gate = barrier();
+        const resumeSecond = await cancelCreation();
+        await resumeSecond();
+        confirmation.release();
+      }
+      await disabling;
+      expect(a.pmState()?.step).toBeUndefined();
+      if (!early) {
+        await resume();
+      }
+      expect(b.typedData).toHaveLength(repeat ? 2 : 1);
+      expect(clobCalls(b, "/auth/api-key")).toHaveLength(0);
+      a.feed.deriveApiKey = { status: 404, body: { error: "not found" } };
+      await retryFullDisable(a);
+      expect(a.pmState()?.step).toBeUndefined();
+      expect(a.typedData).toHaveLength(0);
+      expect(clobCalls(a, "/auth/derive-api-key")).toHaveLength(0);
+      expect(clobCalls(a, "/auth/api-key").map((c) => c.method)).toStrictEqual(["DELETE"]);
+    } finally {
+      finishDelete();
+      confirmation.release();
+      gate.release();
+      await b.destroy();
+      await a.destroy();
+    }
+  },
+);
+
+// @spec WE-PM-REVOKE
+it.each(["replacement", "new revocation", "unchanged marker"])(
+  "refuses to record stale deletion evidence (%s)",
+  async (scenario) => {
+    const open = restartableStore();
+    const { wait: deleteReply, release: finishDelete } = barrier();
+    let refuse = false;
+    const openStore = interceptCredentialCas(open, async (commit) => {
+      if (refuse) {
+        refuse = false;
+        return false;
+      }
+      return commit();
+    });
+    const w = await pmWorld(
+      { transactions: [], nonce: "0", approvals: [], deleteReply },
+      { openStore },
+    );
+    try {
+      deployBeacon(w);
+      w.poly.call = () => `0x${"0".repeat(64)}`;
+      await importCreds(w);
+      const disabling = w.apps.disable(w.group, "polymarket", { revoke: true });
+      void swallow(disabling);
+      await until(() => clobCalls(w, "/auth/api-key").some((c) => c.method === "DELETE"));
+      const storage = createAppStorage("polymarket", w.session);
+      if (scenario === "replacement") {
+        await importCreds(w);
+      } else if (scenario === "new revocation") {
+        const other = {
+          phase: "api-key",
+          operation: `0x${"ab".repeat(16)}`,
+          revision: `0x${"cd".repeat(16)}`,
+        };
+        await storage.put(w.group, "eip155:137", new TextEncoder().encode(JSON.stringify(other)));
+      } else {
+        refuse = true;
+      }
+      const before = await storage.get(w.group, "eip155:137");
+      finishDelete();
+      await expect(disabling).rejects.toMatchObject({ category: "busy" });
+      const after = await storage.get(w.group, "eip155:137");
+      expect(before !== undefined && sameBytes(before, after)).toBe(true);
+      expect(clobCalls(w, "/auth/api-key").map((c) => c.method)).toStrictEqual(["DELETE"]);
+    } finally {
+      finishDelete();
+      await w.destroy();
+    }
+  },
+);
+
+const cancelScenarios = [
+  "before commit",
+  "lock revoked",
+  "lock approvals",
+  "writer wins",
+  "revoked",
+  "approvals",
+  "replaced before cancel",
+  "replacement",
+  "dispatched",
+] as const;
+
+// @spec WE-PM-REVOKE
+it.each(cancelScenarios)(
+  "cancels key creation without losing revocation evidence (%s)",
+  async (scenario) => {
+    const open = restartableStore();
+    const reopen = scenario.startsWith("lock ") || scenario === "writer wins";
+    let hold = false;
+    let paused = false;
+    let beforeFence: (() => Promise<void>) | undefined;
+    const { wait: gate, release } = barrier();
+    const openStore = interceptCredentialCas(open, async (commit) => {
+      if (!hold) {
+        const race = beforeFence;
+        beforeFence = undefined;
+        await race?.();
+        return commit();
+      }
+      hold = false;
+      let committed: boolean | undefined;
+      if (scenario === "writer wins") {
+        // Commit the delayed write just before the cancellation CAS.
+        beforeFence = async () => {
+          committed = await commit();
+        };
+      } else if (scenario !== "before commit" && !reopen) {
+        committed = await commit();
+      }
+      paused = true;
+      await gate;
+      const won = committed ?? (await commit());
+      if (reopen) {
+        await w.wallet.vault.lock();
+        await until(() => w.apps.getState().locked);
+      }
+      return won;
+    });
+    const w = await pmWorld(
+      { transactions: [], nonce: "0", approvals: FULL_APPROVALS },
+      { openStore, builder: false },
+    );
+    try {
+      deployBeacon(w);
+      await importCreds(w);
+      await w.apps.acknowledgeTerms(w.group, "polymarket");
+      let active = scenario === "approvals" || scenario === "lock approvals";
+      w.poly.call = () => `0x${"0".repeat(63)}${active ? "1" : "0"}`;
+      const revoke = async () => w.apps.disable(w.group, "polymarket", { revoke: true });
+      await swallow(revoke());
+      expect(w.pmState()?.step).toBe(active ? "revoke" : undefined);
+      const dispatched = scenario === "dispatched";
+      hold = !dispatched;
+      w.feed.createReply = gate;
+      const creates = () => clobCalls(w, "/auth/api-key").filter((c) => c.method === "POST");
+      const enabling = w.apps.enable(w.group, "polymarket");
+      void swallow(enabling);
+      await w.approve(await pendingId(w));
+      await until(() => (dispatched ? creates().length === 1 : paused));
+      const replaced = scenario === "replaced before cancel" || scenario === "replacement";
+      if (scenario === "replaced before cancel") {
+        await importCreds(w);
+      }
+      await w.apps.cancel(w.group, "polymarket");
+      if (scenario === "replacement") {
+        await importCreds(w);
+      }
+      release();
+      await expect(enabling).rejects.toMatchObject({ stage: "invalidated" });
+      if (reopen) {
+        await w.wallet.vault.unlock(VERIFY);
+        await until(() => !w.apps.getState().locked && w.pmState()?.account !== undefined);
+        await w.apps.reconcile(w.group);
+      }
+      expect(creates()).toHaveLength(Number(dispatched));
+      expect(w.pmState()?.step).toBe(active ? "revoke" : undefined);
+      expect(Boolean(await w.credentials.get(w.group))).toBe(replaced);
+      active = false;
+      if (!dispatched) {
+        w.feed.deriveApiKey = { status: 404, body: { error: "not found" } };
+      }
+      await retryFullDisable(w);
+      expect(clobCalls(w, "/auth/derive-api-key")).toHaveLength(Number(dispatched));
+      expect(clobCalls(w, "/auth/api-key").filter((c) => c.method === "DELETE")).toHaveLength(
+        dispatched || replaced ? 2 : 1,
+      );
+    } finally {
+      release();
+      await w.destroy();
+    }
+  },
+);
+
+// @spec WE-PM-REVOKE
+it.each(["before", "after"])(
+  "invalidates retirement before key creation (disk full %s POST)",
+  async (when) => {
+    const open = restartableStore();
+    let refuse = () => false;
+    const openStore = async (): Promise<EngineStore> => {
+      const store = await open();
+      return {
+        ...store,
+        collection: (name) => {
+          const table = store.collection(name);
+          const check = (key: string) => {
+            if (key.endsWith("/eip155:137") && refuse()) {
+              throw new Error("store full");
+            }
+          };
+          return {
+            ...table,
+            put: async (key, value) => {
+              check(key);
+              await table.put(key, value);
+            },
+            compareExchange: async (key, expected, next) => {
+              check(key);
+              return table.compareExchange(key, expected, next);
+            },
+          };
+        },
+      };
+    };
+    const feed = { transactions: [], nonce: "0", approvals: FULL_APPROVALS };
+    const w = await pmWorld(feed, { openStore });
+    deployBeacon(w);
+    await importCreds(w);
+    await w.apps.acknowledgeTerms(w.group, "polymarket");
+    await w.apps.disable(w.group, "polymarket", { revoke: true });
+    const created = () => clobCalls(w, "/auth/api-key").filter((c) => c.method === "POST");
+    refuse = () => when === "before" || created().length > 0;
+    const enabling = w.apps.enable(w.group, "polymarket");
+    void swallow(enabling);
+    await w.approve(await pendingId(w));
+    await expect(enabling).rejects.toThrow("store full");
+    await w.destroy();
+    expect(created()).toHaveLength(Number(when === "after"));
+
+    const next = await pmWorld(feed, { openStore: open });
+    try {
+      await retryFullDisable(next);
+      expect(clobCalls(next, "/auth/derive-api-key")).toHaveLength(Number(when === "after"));
+      expect(clobCalls(next, "/auth/api-key").map((c) => c.method)).toStrictEqual(
+        when === "after" ? ["DELETE"] : [],
+      );
+    } finally {
+      await next.destroy();
+    }
+  },
+);
+
+// @spec WE-PM-REVOKE
+it.each([
+  ["settled", "disable"],
+  ["expired", "disable"],
+  ["settled", "reconcile"],
+  ["expired", "reconcile"],
+])("preserves withdrawal evidence during revocation (%s via %s)", async (kind, via) => {
+  const w = await pmWorld({ transactions: [], nonce: "7", approvals: [] });
+  try {
+    deployBeacon(w);
+    await importCreds(w);
+    w.feed.submit = () => {
+      throw new Error("lost submit");
+    };
+    const pm = requirePm(w);
+    const withdrawal = await pm.fund.withdraw(w.group, { amount: 1_000_000n });
+    await w.approve(withdrawal.requestId);
+    await expect(withdrawal.outcome).resolves.toStrictEqual({ kind: "unknown" });
+    const record = { kind: "withdraw", nonce: "7" };
+    await expect(pm.relay.reconcile(w.group)).resolves.toMatchObject({ kind: "pending", record });
+    if (kind === "settled") {
+      w.feed.nonce = "8";
+    } else {
+      w.timers.time += 601_000;
+    }
+    if (via === "reconcile") {
+      w.feed.deployed = () => {
+        throw new Error("lookup interrupted");
+      };
+      await swallow(w.apps.disable(w.group, "polymarket", { revoke: true }));
+      deployBeacon(w);
+      await w.apps.reconcile(w.group);
+    } else {
+      await w.apps.disable(w.group, "polymarket", { revoke: true });
+    }
+    expect(w.pmState()?.step).toBeUndefined();
+    expect(submits(w)).toHaveLength(1);
+    await expect(pm.relay.reconcile(w.group)).resolves.toMatchObject({ kind, record });
+    await expect(pm.relay.reconcile(w.group)).resolves.toStrictEqual({ kind: "none" });
+  } finally {
+    await w.destroy();
+  }
+});
+
+// @spec WE-PM-REVOKE
+it("keeps revoke pending while an approve batch is in flight, then revokes once settled", async () => {
+  const zero = `0x${"0".repeat(64)}`;
+  const one = `0x${"0".repeat(63)}1`;
+  let allActive = false;
+  let held = false;
+  let releaseSubmit: (() => void) | undefined;
+  const w = await pmWorld({ transactions: [], nonce: "7", approvals: [] });
+  deployBeacon(w);
+  await importCreds(w);
+  const setupChain = (active: () => boolean) => {
+    w.poly.call = (_to, data) => {
+      if (data.startsWith("0xaffed0e0")) {
+        return `0x${BigInt(w.feed.nonce ?? "0")
+          .toString(16)
+          .padStart(64, "0")}`;
+      }
+      if (data.startsWith("0xdd62ed3e") || data.startsWith("0xe985e9c5")) {
+        return active() ? one : zero;
+      }
+      return undefined;
+    };
+  };
+  setupChain(() => allActive);
+  w.feed.submit = (body) => {
+    if (body["type"] === "WALLET" && !held) {
+      held = true;
+      return new Promise<Response>((resolve) => {
+        releaseSubmit = () => {
+          resolve(Response.json({ transactionID: "late-approve", state: "STATE_NEW" }));
+        };
+      }) as unknown as Response;
+    }
+    return undefined;
+  };
+  await w.apps.acknowledgeTerms(w.group, "polymarket");
+  const enableFlow = w.apps.enable(w.group, "polymarket");
+  void enableFlow.catch(() => undefined);
+  await until(() => w.pmState()?.step === "approvals" && w.pmState()?.requestId !== undefined);
+  await w.approve(w.pmState()?.requestId ?? "");
+  await until(() => held);
+  await pumpUntil(w.timers, () => w.pmState()?.error !== undefined, 200);
+  await expect(enableFlow).rejects.toMatchObject({ category: "unavailable" });
+  const pm = requirePm(w);
+  await expect(pm.relay.reconcile(w.group)).resolves.toMatchObject({
+    kind: "pending",
+    record: { kind: "approve", nonce: "7" },
+  });
+
+  // With the approve batch still pending and chain reads zero, disable must NOT clear revoke.
+  await expect(w.apps.disable(w.group, "polymarket", { revoke: true })).rejects.toMatchObject({
+    category: "incomplete-revocation",
+    remaining: { apiKey: false },
+  });
+  expect(w.pmState()).toMatchObject({ status: "disabled", step: "revoke" });
+  expect(clobCalls(w, "/auth/api-key").filter((c) => c.method === "DELETE")).toHaveLength(1);
+
+  // Reconcile while still pending keeps step: "revoke".
+  await w.apps.reconcile(w.group);
+  expect(w.pmState()).toMatchObject({ status: "disabled", step: "revoke" });
+
+  // Original approve batch lands on-chain (nonce advances to 8, all 8 grants active).
+  releaseSubmit?.();
+  allActive = true;
+  w.feed.nonce = "8";
+  await w.apps.reconcile(w.group);
+  expect(w.pmState()).toMatchObject({ status: "disabled", step: "revoke" });
+
+  // Retry disable: revokes the 8 landed approvals at nonce 8 without re-deriving/deleting the key.
+  w.feed.submit = (body) => {
+    if (body["type"] === "WALLET") {
+      allActive = false;
+    }
+    return undefined;
+  };
+  const retry = w.apps.disable(w.group, "polymarket", { revoke: true });
+  await until(() => w.pmState()?.requestId !== undefined);
+  await w.approve(w.pmState()?.requestId ?? "");
+  await pumpUntil(
+    w.timers,
+    () => w.pmState()?.step === undefined && w.pmState()?.status === "disabled",
+    200,
+  );
+  await retry;
+  expect(clobCalls(w, "/auth/derive-api-key")).toHaveLength(0);
+  expect(clobCalls(w, "/auth/api-key").filter((c) => c.method === "DELETE")).toHaveLength(1);
+  // First submit was the held approve at nonce 7 (never replayed); second is the revoke at nonce 8.
+  expect(submits(w)).toHaveLength(2);
+  expect(JSON.parse(submits(w)[0]?.body ?? "{}")).toMatchObject({ nonce: "7" });
+  expect(JSON.parse(submits(w)[1]?.body ?? "{}")).toMatchObject({ nonce: "8" });
+  expect(w.pmState()?.step).toBeUndefined();
+  expect(w.pmState()?.error).toBeUndefined();
+  await w.destroy();
+});
+
+// @spec WE-PM-REVOKE
+it("clears pending approve revoke once the batch expires with zero approvals", async () => {
+  const zero = `0x${"0".repeat(64)}`;
+  let held = false;
+  const w = await pmWorld({ transactions: [], nonce: "7", approvals: [] });
+  deployBeacon(w);
+  await importCreds(w);
+  w.poly.call = (_to, data) => {
+    if (data.startsWith("0xaffed0e0")) {
+      return `0x${BigInt(w.feed.nonce ?? "0")
+        .toString(16)
+        .padStart(64, "0")}`;
+    }
+    if (data.startsWith("0xdd62ed3e") || data.startsWith("0xe985e9c5")) {
+      return zero;
+    }
+    return undefined;
+  };
+  w.feed.submit = (body) => {
+    if (body["type"] === "WALLET" && !held) {
+      held = true;
+      return new Promise<Response>(() => undefined) as unknown as Response;
+    }
+    return undefined;
+  };
+  await w.apps.acknowledgeTerms(w.group, "polymarket");
+  const enableFlow = w.apps.enable(w.group, "polymarket");
+  void enableFlow.catch(() => undefined);
+  await until(() => w.pmState()?.step === "approvals" && w.pmState()?.requestId !== undefined);
+  await w.approve(w.pmState()?.requestId ?? "");
+  await until(() => held);
+  await pumpUntil(w.timers, () => w.pmState()?.error !== undefined, 200);
+  await expect(enableFlow).rejects.toMatchObject({ category: "unavailable" });
+  await expect(w.apps.disable(w.group, "polymarket", { revoke: true })).rejects.toMatchObject({
+    category: "incomplete-revocation",
+    remaining: { apiKey: false },
+  });
+  // Advance past the 600s batch deadline with nonce unchanged and zero approvals active.
+  w.timers.time += 601_000;
+  await w.apps.reconcile(w.group);
+  expect(w.pmState()).toMatchObject({ status: "disabled" });
+  expect(w.pmState()?.step).toBeUndefined();
+  expect(w.pmState()?.error).toBeUndefined();
+  const marker = await w
+    .session()
+    ?.collection("apps.polymarket")
+    .get(`${w.group.walletId}/${w.group.groupIndex}/eip155:137`);
+  expect(JSON.parse(new TextDecoder().decode(marker))).toMatchObject({ phase: "revoked" });
+  await w.destroy();
+});
+
+// @spec WE-PM-REVOKE
+it("preserves confirmed key retirement across reconcile and repeat disable, invalidating on new creds", async () => {
+  const zero = `0x${"0".repeat(64)}`;
+  const one = `0x${"0".repeat(63)}1`;
+  let operatorActive = true;
+  const w = await pmWorld({ transactions: [], nonce: "0", approvals: FULL_APPROVALS });
+  deployBeacon(w);
+  await importCreds(w);
+  w.poly.call = (to, data) => {
+    if (data.startsWith("0xaffed0e0")) {
+      return zero;
+    }
+    if (data.startsWith("0xdd62ed3e")) {
+      return zero;
+    }
+    if (data.startsWith("0xe985e9c5")) {
+      const operator = `0x${data.slice(98, 138)}`.toLowerCase();
+      return operatorActive &&
+        to.toLowerCase() === CONDITIONAL_TOKENS.toLowerCase() &&
+        operator === CTF_EXCHANGE_V2.toLowerCase()
+        ? one
+        : zero;
+    }
+    return undefined;
+  };
+  w.feed.submit = () => {
+    throw new Error("relayer down");
+  };
+  const first = w.apps.disable(w.group, "polymarket", { revoke: true });
+  void first.catch(() => undefined);
+  await until(() => w.pmState()?.requestId !== undefined);
+  await w.approve(w.pmState()?.requestId ?? "");
+  await expect(first).rejects.toMatchObject({
+    category: "incomplete-revocation",
+    remaining: { apiKey: false },
+  });
+  expect(clobCalls(w, "/auth/api-key").filter((c) => c.method === "DELETE")).toHaveLength(1);
+
+  // Clear the operator and reconcile: must preserve confirmed key retirement (not re-derive).
+  operatorActive = false;
+  await w.apps.reconcile(w.group);
+  expect(w.pmState()?.step).toBeUndefined();
+  w.feed.deriveApiKey = { status: 404, body: { error: "not found" } };
+  await w.apps.disable(w.group, "polymarket", { revoke: true });
+  expect(clobCalls(w, "/auth/derive-api-key")).toHaveLength(0);
+  expect(clobCalls(w, "/auth/api-key").filter((c) => c.method === "DELETE")).toHaveLength(1);
+  expect(w.pmState()?.step).toBeUndefined();
+  expect(w.pmState()?.error).toBeUndefined();
+
+  // Repeat full disable: still zero ClobAuth / derive / DELETE calls.
+  await w.apps.disable(w.group, "polymarket", { revoke: true });
+  expect(clobCalls(w, "/auth/derive-api-key")).toHaveLength(0);
+  expect(clobCalls(w, "/auth/api-key").filter((c) => c.method === "DELETE")).toHaveLength(1);
+
+  // New credentials invalidate the prior "revoked" evidence and must be deleted remotely.
+  await importCreds(w);
+  await w.apps.disable(w.group, "polymarket", { revoke: true });
+  expect(clobCalls(w, "/auth/api-key").filter((c) => c.method === "DELETE")).toHaveLength(2);
+  await w.destroy();
+});
+
+// @spec WE-PM-REVOKE
+it("revokes CLOB API key even when Polygon deployment lookup fails", async () => {
+  const w = await pmWorld({ transactions: [], nonce: "0", approvals: FULL_APPROVALS });
+  await importCreds(w);
+  // Make Polygon deployment lookup fail on account.locate.
+  w.feed.deployed = () => {
+    throw new Error("polygon rpc unavailable");
+  };
+  await expect(w.apps.disable(w.group, "polymarket", { revoke: true })).rejects.toMatchObject({
+    category: "incomplete-revocation",
+    remaining: { apiKey: false },
+  });
+  expect(clobCalls(w, "/auth/api-key").filter((c) => c.method === "DELETE")).toHaveLength(1);
+  await expect(w.credentials.get(w.group)).resolves.toBeUndefined();
+  const marker = await w
+    .session()
+    ?.collection("apps.polymarket")
+    .get(`${w.group.walletId}/${w.group.groupIndex}/eip155:137`);
+  expect(JSON.parse(new TextDecoder().decode(marker))).toMatchObject({ phase: "approvals" });
+  await w.destroy();
 });

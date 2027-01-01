@@ -42,25 +42,6 @@ export const AUDITS: ReadonlyArray<AuditTarget> = [
           "scripts/vectors/polymarket.ts) and hdkey (secp256k1, scripts/vectors/qr.ts); " +
           "neither is bundled; remove when a fix ships or both oracles drop elliptic",
       },
-      {
-        id: "GHSA-69rp-mmxg-f33g",
-        expires: "2027-01-02",
-        // accepted 2026-12-31
-        reason:
-          "dev-only via @microsoft/api-extractor, nitrogen/ts-morph, and madge/@typescript-eslint; " +
-          "fixed @isaacs/nonrecursive-glob-match@1.1.11 (published 2026-12-25T00:32:55Z) and " +
-          "minimatch@11.0.23 (published 2026-12-25T00:35:59Z) clear 7-day cooldown on " +
-          "2027-01-01T00:35:59Z",
-      },
-      {
-        id: "GHSA-p9q2-3w37-w9wr",
-        expires: "2027-01-02",
-        // accepted 2026-12-31
-        reason:
-          "dev-only via @microsoft/api-extractor, nitrogen/ts-morph, and madge/@typescript-eslint; " +
-          "fixed minimatch@11.0.25 (published 2026-12-25T21:29:13Z) clears 7-day cooldown on " +
-          "2027-01-01T21:29:13Z",
-      },
     ],
   },
   {
@@ -74,32 +55,6 @@ export const AUDITS: ReadonlyArray<AuditTarget> = [
           "releases are zod >= 4.6.6, a new major with a changed API, so an override would change " +
           "@expo/cli's validation behaviour; @expo/cli runs on a developer machine and validates " +
           "its own config and dev-server inputs; remove when @expo/cli depends on zod >= 4.6.6",
-      },
-      {
-        id: "GHSA-69rp-mmxg-f33g",
-        expires: "2027-01-02",
-        // accepted 2026-12-31
-        reason:
-          "dev-only harness via expo/@expo/fingerprint and nitrogen/ts-morph; fixed " +
-          "@isaacs/nonrecursive-glob-match@1.1.11 and minimatch@11.0.23 clear 7-day cooldown on " +
-          "2027-01-01T00:35:59Z",
-      },
-      {
-        id: "GHSA-p9q2-3w37-w9wr",
-        expires: "2027-01-02",
-        // accepted 2026-12-31
-        reason:
-          "dev-only harness via expo/@expo/fingerprint and nitrogen/ts-morph; fixed " +
-          "minimatch@11.0.25 clears 7-day cooldown on 2027-01-01T21:29:13Z",
-      },
-      {
-        id: "GHSA-w4g8-mp59-hhc3",
-        expires: "2027-01-02",
-        // accepted 2026-12-31
-        reason:
-          "dev-only harness via expo/@expo/metro-config/@expo/config (glob@15.0.10); fixed " +
-          "glob@15.0.14 (published 2026-12-25T21:52:52Z) clears 7-day cooldown on " +
-          "2027-01-01T21:52:52Z",
       },
     ],
   },

@@ -20,13 +20,13 @@ const setTimer = (ms: number, fn: () => void): (() => void) => {
 };
 
 /**
- * The host's Remote Builder Signing oracle: the builder secret lives on the host's server, which
- * HMACs `{method, path, body}` and answers the four `POLY_BUILDER_*` headers. The endpoint must
- * authenticate its caller and should restrict `path` to `/submit` — the app never sees the secret.
+ * The host's authenticated relayer callback: the builder secret lives on the host's server worker,
+ * which submits `{method, path, body}` to Polymarket and answers `{transactionID, state}`. The
+ * endpoint must authenticate its caller and restrict `path` to `/submit`.
  */
 const remoteBuilder = (endpoint: string, code?: `0x${string}`): PolymarketBuilder => ({
   ...(code === undefined ? {} : { code }),
-  sign: async (request) => {
+  submit: async (request) => {
     const response = await fetch(endpoint, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -41,10 +41,8 @@ const remoteBuilder = (endpoint: string, code?: `0x${string}`): PolymarketBuilde
       return typeof value === "string" ? value : "";
     };
     return {
-      POLY_BUILDER_API_KEY: field("POLY_BUILDER_API_KEY"),
-      POLY_BUILDER_PASSPHRASE: field("POLY_BUILDER_PASSPHRASE"),
-      POLY_BUILDER_SIGNATURE: field("POLY_BUILDER_SIGNATURE"),
-      POLY_BUILDER_TIMESTAMP: field("POLY_BUILDER_TIMESTAMP"),
+      transactionID: field("transactionID"),
+      state: field("state"),
     };
   },
 });

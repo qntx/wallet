@@ -76,7 +76,7 @@
     },
     "packages/wallet": {
       "name": "@qntx/wallet",
-      "version": "0.21.0",
+      "version": "0.22.0",
       "dependencies": {
         "@scure/base": "2.5.1",
         "cborg": "7.0.1",
@@ -87,7 +87,7 @@
         "@qntx/spark": "0.5.2",
         "@qntx/tsconfig": "1.0.1",
         "@qntx/ur": "4.2.0",
-        "@qntx/wallet-chains": "0.21.0",
+        "@qntx/wallet-chains": "0.22.0",
         "@scure/bip32": "2.5.0",
         "@scure/bip39": "2.5.0",
         "@scure/btc-signer": "2.5.0",
@@ -101,7 +101,7 @@
         "@qntx/nostr": "~0.19.2",
         "@qntx/spark": "~0.5.2",
         "@qntx/ur": "4.2.0",
-        "@qntx/wallet-chains": "0.21.0",
+        "@qntx/wallet-chains": "0.22.0",
       },
       "optionalPeers": [
         "@qntx/nostr",
@@ -112,7 +112,7 @@
     },
     "packages/wallet-chains": {
       "name": "@qntx/wallet-chains",
-      "version": "0.21.0",
+      "version": "0.22.0",
       "dependencies": {
         "@noble/curves": "2.5.2",
         "@noble/hashes": "2.5.1",
@@ -150,7 +150,7 @@
     },
     "packages/wallet-engine": {
       "name": "@qntx/wallet-engine",
-      "version": "0.21.0",
+      "version": "0.22.0",
       "dependencies": {
         "@adraffy/ens-normalize": "1.11.1",
         "@nktkas/hyperliquid": "0.33.3",
@@ -189,9 +189,9 @@
         "@qntx/spark": "0.5.2",
         "@qntx/spark-wasm": "0.5.2",
         "@qntx/ur": "4.2.0",
-        "@qntx/wallet": "0.21.0",
-        "@qntx/wallet-chains": "0.21.0",
-        "@qntx/wallet-worker": "0.21.0",
+        "@qntx/wallet": "0.22.0",
+        "@qntx/wallet-chains": "0.22.0",
+        "@qntx/wallet-worker": "0.22.0",
         "@reown/walletkit": "1.7.0",
         "@scure/bip32": "2.5.0",
         "@scure/bip39": "2.5.0",
@@ -215,8 +215,8 @@
       "peerDependencies": {
         "@qntx/nostr": "~0.19.2",
         "@qntx/spark": "~0.5.2",
-        "@qntx/wallet": "0.21.0",
-        "@qntx/wallet-chains": "0.21.0",
+        "@qntx/wallet": "0.22.0",
+        "@qntx/wallet-chains": "0.22.0",
         "@reown/walletkit": "1.7.0",
         "@walletconnect/core": "2.26.2",
         "@walletconnect/types": "2.26.2",
@@ -231,7 +231,7 @@
     },
     "packages/wallet-kernel": {
       "name": "@qntx/wallet-kernel",
-      "version": "0.21.0",
+      "version": "0.22.0",
       "dependencies": {
         "@blockchaincommons/dcbor": "1.0.0-beta.5",
         "@noble/ciphers": "2.5.0",
@@ -241,8 +241,8 @@
         "@qntx/siwx": "0.8.1",
         "@qntx/spark": "0.5.2",
         "@qntx/ur": "4.2.0",
-        "@qntx/wallet": "0.21.0",
-        "@qntx/wallet-chains": "0.21.0",
+        "@qntx/wallet": "0.22.0",
+        "@qntx/wallet-chains": "0.22.0",
         "@scure/base": "2.5.1",
         "@scure/bip32": "2.5.0",
         "@scure/bip39": "2.5.0",
@@ -268,7 +268,7 @@
     },
     "packages/wallet-native": {
       "name": "@qntx/wallet-native",
-      "version": "0.21.0",
+      "version": "0.22.0",
       "devDependencies": {
         "@arethetypeswrong/cli": "0.18.6",
         "@qntx/nostr": "0.19.3",
@@ -276,7 +276,7 @@
         "@qntx/spark": "0.5.2",
         "@qntx/spark-native": "0.5.2",
         "@qntx/tsconfig": "1.0.1",
-        "@qntx/wallet-engine": "0.21.0",
+        "@qntx/wallet-engine": "0.22.0",
         "@scure/base": "2.5.1",
         "nitrogen": "0.37.2",
         "publint": "0.3.25",
@@ -285,8 +285,8 @@
       "peerDependencies": {
         "@qntx/nostr-native": "0.19.3",
         "@qntx/spark-native": "0.5.2",
-        "@qntx/wallet": "0.21.0",
-        "@qntx/wallet-engine": "0.21.0",
+        "@qntx/wallet": "0.22.0",
+        "@qntx/wallet-engine": "0.22.0",
         "react-native": "~0.88.0",
         "react-native-nitro-modules": "~0.37.2",
       },
@@ -296,7 +296,7 @@
     },
     "packages/wallet-worker": {
       "name": "@qntx/wallet-worker",
-      "version": "0.21.0",
+      "version": "0.22.0",
       "dependencies": {
         "@noble/hashes": "2.5.1",
         "@scure/base": "2.5.1",
@@ -309,8 +309,8 @@
         "@qntx/spark": "0.5.2",
         "@qntx/spark-wasm": "0.5.2",
         "@qntx/tsconfig": "1.0.1",
-        "@qntx/wallet": "0.21.0",
-        "@qntx/wallet-kernel": "0.21.0",
+        "@qntx/wallet": "0.22.0",
+        "@qntx/wallet-kernel": "0.22.0",
         "@scure/base": "2.5.1",
         "@scure/btc-signer": "2.5.0",
         "@types/node": "26.6.12",
@@ -322,7 +322,7 @@
         "vite-plus": "1.12.0",
       },
       "peerDependencies": {
-        "@qntx/wallet": "0.21.0",
+        "@qntx/wallet": "0.22.0",
         "electron": "~45.8.2",
       },
       "optionalPeers": [
@@ -343,7 +343,7 @@
     "@walletconnect/utils": "2.26.2",
     "axios": "1.22.0",
     "es-toolkit": "1.53.2",
-    "minimatch": "11.0.22",
+    "minimatch": "11.0.26",
     "semver@7.7.1": {
       ".": "7.8.6",
     },
@@ -617,7 +617,7 @@
 
     "@img/sharp-win32-x64": ["@img/sharp-win32-x64@0.35.5", "", { "os": "win32", "cpu": "x64" }, "sha512-x76eH0vEiHlcMQu8Y8IenntaACtddpT6W0wmXtWrnKcnKI7ME5DdgqhAD6SEWOEl1v2zDvkZDhFA9KnURwpfqg=="],
 
-    "@isaacs/nonrecursive-glob-match": ["@isaacs/nonrecursive-glob-match@1.1.10", "", {}, "sha512-pQMvZGBgtTvvolXXMI9LP5wlvBWgSXYV9tsjn46E7oh6+LSm+xKCLwBEGblk6XUlyjcbKd1m4khoIwaiMCXs+w=="],
+    "@isaacs/nonrecursive-glob-match": ["@isaacs/nonrecursive-glob-match@1.1.13", "", {}, "sha512-ap2HdFYRGVOtvlEWco4U6rroKG8eFIjVCZPggbCBzctGQ/b/U6AFpfYiQazEkpo7aHxf6e7rJjjuRttbcgCylQ=="],
 
     "@isaacs/ttlcache": ["@isaacs/ttlcache@1.4.1", "", {}, "sha512-RQgQ4uQ+pLbqXfOmieB91ejmLwvSgv9nLx6sT6sD83s7umBypgg+OIBOBbEUiJXrfpnp9j0mRhYYdzp9uqq3lA=="],
 
@@ -1815,7 +1815,7 @@
 
     "minimalistic-crypto-utils": ["minimalistic-crypto-utils@1.0.1", "", {}, "sha512-JIYlbt6g8i5jKfJ3xz7rF0LXmv2TkDxBLUkiBeZ7bAx4GnnNMr8xFpGnOxn6GhTEHx3SjRrZEoU+j04prX1ktg=="],
 
-    "minimatch": ["minimatch@11.0.22", "", { "dependencies": { "@isaacs/nonrecursive-glob-match": "^1.1.10", "brace-expansion": "^5.1.6" } }, "sha512-1/hfIjxy9W/DwrhEJSixQiEok82IMlLFK8Wsov3AkQrDz4nYD2jkRhSApxw0enJAodDGUf6Z14aS0IFj5f9SxA=="],
+    "minimatch": ["minimatch@11.0.26", "", { "dependencies": { "@isaacs/nonrecursive-glob-match": "^1.1.13", "brace-expansion": "^5.1.6" } }, "sha512-WI2868MTC3bkfoY/6xWsokxhcQe6vELiVHGqdC2u2d1trdIbSk3+fX9gVBkY84RXBP1zVntpcqySanCH9LzhJA=="],
 
     "minimist": ["minimist@1.2.8", "", {}, "sha512-2yyAR8qBkN3YuheJanUpWC5U3bb5osDywNB8RzDVlDwDHbocAJveqqj1u8+SVD7jkWT4yvsHCpWqqWqAxb0zCA=="],
 

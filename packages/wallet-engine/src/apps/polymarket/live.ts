@@ -28,8 +28,6 @@
  * socket. Discarded user frames leave a gap until resynchronization or close. Warnings omit frame
  * contents — an echoed auth frame would carry the secret.
  */
-import type * as z from "zod/mini";
-
 import type { Wallet } from "@qntx/wallet";
 
 import { createAppSocketCore } from "../spi.ts";
@@ -53,6 +51,7 @@ import {
   wsUserOrderEvent,
   wsUserTradeEvent,
 } from "./schemas.ts";
+import type { SchemaOutput } from "./schemas.ts";
 
 const PING_MS = 10_000;
 const PONG_TIMEOUT_MS = 5000;
@@ -169,7 +168,11 @@ export function createPolymarketLive(options: {
   readonly random: (length: number) => Uint8Array;
   readonly wallet: Wallet;
   readonly logger: EngineLogger;
+  readonly urls?: { readonly marketWs: string; readonly userWs: string };
+  readonly beforeConnect?: () => void;
 }): PolymarketLive {
+  const marketWs = options.urls?.marketWs ?? MARKET_WS_URL;
+  const userWs = options.urls?.userWs ?? USER_WS_URL;
   const views = new Map<string, Set<MarketView>>();
   const viewByAsset = (assetId: string): Set<MarketView> => {
     const set = views.get(assetId);
@@ -199,7 +202,7 @@ export function createPolymarketLive(options: {
     }
   };
 
-  const applyBook = (view: MarketView, event: z.infer<typeof wsBookEvent>): void => {
+  const applyBook = (view: MarketView, event: SchemaOutput<typeof wsBookEvent>): void => {
     const book: PolymarketBookData = {
       bids: sortLevels(event.bids, true),
       asks: sortLevels(event.asks, false),
@@ -215,7 +218,10 @@ export function createPolymarketLive(options: {
     });
   };
 
-  const applyPriceChange = (view: MarketView, event: z.infer<typeof wsPriceChangeEvent>): void => {
+  const applyPriceChange = (
+    view: MarketView,
+    event: SchemaOutput<typeof wsPriceChangeEvent>,
+  ): void => {
     const book = view.state.data?.book;
     if (book === undefined) {
       return;
@@ -357,7 +363,7 @@ export function createPolymarketLive(options: {
   };
 
   const core = createAppSocketCore({
-    url: MARKET_WS_URL,
+    url: marketWs,
     socket: options.socket,
     setTimer: options.setTimer,
     random: options.random,
@@ -421,6 +427,7 @@ export function createPolymarketLive(options: {
     if (core.status() === "open") {
       core.send(updateFrame("subscribe", [assetId]));
     }
+    options.beforeConnect?.();
     core.connect();
     return {
       getState: () => view.state,
@@ -556,7 +563,7 @@ export function createPolymarketLive(options: {
       };
     };
 
-    const applyOrder = (event: z.infer<typeof wsUserOrderEvent>): void => {
+    const applyOrder = (event: SchemaOutput<typeof wsUserOrderEvent>): void => {
       const { data } = view.state;
       if (data === undefined) {
         return;
@@ -815,7 +822,7 @@ export function createPolymarketLive(options: {
         return;
       }
       const next = createAppSocketCore({
-        url: USER_WS_URL,
+        url: userWs,
         socket: options.socket,
         setTimer: options.setTimer,
         random: options.random,
@@ -844,6 +851,7 @@ export function createPolymarketLive(options: {
         }
       });
       core = next;
+      options.beforeConnect?.();
       next.connect();
     })();
 

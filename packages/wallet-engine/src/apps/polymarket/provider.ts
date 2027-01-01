@@ -36,26 +36,21 @@ import { createPolymarketMarkets } from "./markets.ts";
 import type { PolymarketMarkets } from "./markets.ts";
 import { createPolymarketPositions } from "./positions.ts";
 import { createPolymarketRelay } from "./relay.ts";
-import type { PolymarketRelayStatus } from "./relay.ts";
-import { createPolymarketRelayer } from "./relayer.ts";
-import type { PolymarketBuilderHeaders } from "./relayer.ts";
+import type { PolymarketRelay, PolymarketRelayStatus } from "./relay.ts";
+import { createPolymarketRelayer, validatePolymarketBuilder } from "./relayer.ts";
+import type { PolymarketBuilder } from "./relayer.ts";
 import { createPolymarketTrade } from "./trade.ts";
 import type { PolymarketTrading } from "./trade.ts";
+import { resolvePolymarketVenue, venueClients } from "./venue.ts";
+import type { PolymarketTestRouteConfig } from "./venue.ts";
 import { createPolymarketWallets } from "./wallets.ts";
 
-/**
- * The host-injected Remote Builder Signing surface (invariant 9): the host's server holds the
- * builder secret and HMACs `{method, path, body}` relayer submissions; `code` is the bytes32
- * builder code attached to orders, absent means the zero code.
- */
-export type PolymarketBuilder = {
-  readonly code?: `0x${string}`;
-  readonly sign: (request: {
-    readonly method: string;
-    readonly path: string;
-    readonly body: string;
-  }) => Promise<PolymarketBuilderHeaders>;
-};
+export type {
+  PolymarketBuilder,
+  PolymarketBuilderFeeRates,
+  PolymarketRelayerSubmitRequest,
+  PolymarketRelayerSubmitResponse,
+} from "./relayer.ts";
 
 export type PolymarketProviderOptions = CollateralOptions & {
   readonly fetch: typeof globalThis.fetch;
@@ -86,6 +81,8 @@ export type PolymarketProviderOptions = CollateralOptions & {
   readonly logger: EngineLogger;
   /** The host's Remote Builder Signing oracle for relayer submits — validated by `createApps`. */
   readonly builder?: PolymarketBuilder;
+  /** Isolated non-production test-route venue configuration (`eip155:80002`). */
+  readonly testRoute?: PolymarketTestRouteConfig;
 };
 
 export type PolymarketProvider = {
@@ -103,29 +100,38 @@ export type PolymarketProvider = {
 const isEvmAddress = (address: string): address is `0x${string}` =>
   /^0x[0-9a-fA-F]{40}$/.test(address);
 
-export type { PolymarketBuilderHeaders } from "./relayer.ts";
-
 export function createPolymarketProvider(options: PolymarketProviderOptions): PolymarketProvider & {
   readonly updateCollateral: (group: AppGroup) => Promise<void>;
+  readonly relayOps: PolymarketRelay;
+  readonly signerOf: (group: AppGroup) => Promise<`0x${string}`>;
 } {
+  validatePolymarketBuilder(options, options.builder);
+  const venue = resolvePolymarketVenue(options.testRoute);
+  const beforeRequest = venue.isTest
+    ? () => {
+        venueClients(options.networks, venue);
+      }
+    : undefined;
+  beforeRequest?.();
   const http = createPolymarketHttp({
     fetch: options.fetch,
     setTimer: options.setTimer,
     now: options.now,
+    clobHost: venue.hosts.clob,
+    ...(beforeRequest === undefined ? {} : { beforeRequest }),
     ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
   });
   const signerOf = async (group: AppGroup): Promise<`0x${string}`> => {
     if (options.account === undefined) {
       throw new PolymarketError("not-enabled", "no account api");
     }
-    /* The signature chain names the group account: Polygon. */
     let resolved;
     try {
       resolved = await options.account({
         walletId: group.walletId,
         groupIndex: group.groupIndex,
         template: "evm.bip44",
-        network: "eip155:137",
+        network: venue.network,
       });
     } catch (error) {
       /* A lock landing between the store read and this derivation is the same gate — the
@@ -140,14 +146,15 @@ export function createPolymarketProvider(options: PolymarketProviderOptions): Po
     }
     return resolved.address;
   };
-  const guard = createCollateralGuard(options);
-  const wallets = createPolymarketWallets(http, options.networks);
+  const guard = createCollateralGuard({ ...options, venue });
+  const wallets = createPolymarketWallets(http, options.networks, venue);
   const l2 = createPolymarketL2({
     write: guard.write,
     http,
     credentials: options.credentials,
     signerOf,
     now: options.now,
+    clobHost: venue.hosts.clob,
   });
   const account = createPolymarketAccount({
     http,
@@ -155,16 +162,19 @@ export function createPolymarketProvider(options: PolymarketProviderOptions): Po
     wallets,
     collateral: async (group, refresh) => guard.read(group, refresh, l2, wallets),
     signerOf,
+    dataHost: venue.hosts.data,
   });
-  const markets = createPolymarketMarkets(http);
-  const chain = createPolymarketChain(options.networks);
+  const markets = createPolymarketMarkets(http, venue.hosts);
+  const chain = createPolymarketChain(options.networks, venue);
   const relayer = createPolymarketRelayer({
     http,
     setTimer: options.setTimer,
     now: options.now,
+    venue,
     ...(options.builder === undefined ? {} : { builder: options.builder }),
   });
   const relayerOps = createPolymarketRelay({
+    random: options.random,
     chain,
     relayer: {
       ...relayer,
@@ -174,23 +184,27 @@ export function createPolymarketProvider(options: PolymarketProviderOptions): Po
     requests: options.requests,
     logger: options.logger,
     now: options.now,
+    venue,
   });
   const positions = createPolymarketPositions({
     account,
     chain,
     relay: relayerOps,
     hasBuilder: options.builder !== undefined,
+    venue,
   });
   const tradeBase = createPolymarketTrade({
     l2,
     account,
     markets,
+    storage: options.storage,
     requests: options.requests,
     wallet: options.wallet,
     random: options.random,
     now: options.now,
     setTimer: options.setTimer,
     availability: options.availability,
+    venue,
     ...(options.builder === undefined ? {} : { builder: options.builder }),
   });
   /* Redeem/merge sit on the trading surface — they close positions out, never open them. */
@@ -209,12 +223,15 @@ export function createPolymarketProvider(options: PolymarketProviderOptions): Po
     random: options.random,
     wallet: options.wallet,
     logger: options.logger,
+    urls: venue.hosts,
+    ...(beforeRequest === undefined ? {} : { beforeConnect: beforeRequest }),
   });
   const fund = createPolymarketFunding({
     account,
     chain,
     relay: relayerOps,
     hasBuilder: options.builder !== undefined,
+    venue,
     requests: {
       prepare: options.requests.prepare,
       outcome: async (id) => guard.write(async () => options.requests.outcome(id)),
@@ -222,11 +239,13 @@ export function createPolymarketProvider(options: PolymarketProviderOptions): Po
   });
   return {
     updateCollateral: async (group) => updateCollateral(l2, group),
+    relayOps: relayerOps,
+    signerOf,
     markets,
     account,
     trade,
     live,
     fund,
-    relay: { reconcile: relayerOps.reconcile },
+    relay: { reconcile: async (group) => relayerOps.reconcile(group) },
   };
 }

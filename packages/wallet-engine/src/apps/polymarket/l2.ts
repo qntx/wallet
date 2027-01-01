@@ -18,7 +18,6 @@ import { hmac } from "@noble/hashes/hmac.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { utf8ToBytes } from "@noble/hashes/utils.js";
 import { base64url } from "@scure/base";
-import type * as z from "zod/mini";
 
 import type { AppGroup } from "../spi.ts";
 import { CLOB_HOST } from "./constants.ts";
@@ -26,6 +25,7 @@ import { decodeSecret } from "./credentials.ts";
 import type { PolymarketCredentialStore, PolymarketCredentials } from "./credentials.ts";
 import { PolymarketError } from "./errors.ts";
 import type { PolymarketHttp } from "./http.ts";
+import type { Schema } from "./schemas.ts";
 
 /** The skew bound — beyond it the CLOB's timestamp check can only fail. */
 export const MAX_SKEW_MS = 30_000;
@@ -37,6 +37,8 @@ export type PolymarketL2Request = {
   readonly method: PolymarketL2Method;
   /** A collateral observation must still belong to this session at dispatch. */
   readonly observe?: (credentials: PolymarketCredentials) => void;
+  /** Reserve recovery evidence, then return the synchronous check for the HTTP handoff. */
+  readonly beforeDispatch?: (credentials: PolymarketCredentials) => Promise<() => void>;
   /** The CLOB path — never carries a query string (queries ride unsigned on the URL). */
   readonly path: string;
   readonly query?: Readonly<Record<string, string | number | boolean>>;
@@ -55,11 +57,11 @@ export type PolymarketL2Headers = {
 export type PolymarketL2 = {
   readonly authorize: (group: AppGroup) => Promise<PolymarketCredentials>;
   readonly checkClock: (windowMs: number) => Promise<void>;
-  readonly request: <S extends z.ZodMiniType>(
+  readonly request: <T>(
     group: AppGroup,
     request: PolymarketL2Request,
-    schema: S,
-  ) => Promise<z.output<S>>;
+    schema: Schema<T>,
+  ) => Promise<T>;
   /** The group's stored credentials — `undefined` when absent (internal seam for trade/enable). */
   readonly credentials: (group: AppGroup) => Promise<PolymarketCredentials | undefined>;
 };
@@ -136,6 +138,50 @@ const scrub = (error: unknown, credentials: PolymarketCredentials): unknown => {
   );
 };
 
+/** Send one L2-authenticated CLOB request with scrubbed error output. */
+export async function sendL2Request<T>(
+  http: PolymarketHttp,
+  credentials: PolymarketCredentials,
+  input: PolymarketL2Request,
+  schema: Schema<T>,
+  now: () => number,
+  assertFresh?: () => void,
+  clobHost: string = CLOB_HOST,
+): Promise<T> {
+  const timestamp = Math.floor(now() / 1000);
+  const headers = l2Headers(credentials, {
+    method: input.method,
+    path: input.path,
+    ...(input.body === undefined ? {} : { body: input.body }),
+    timestamp,
+  });
+  const dispatch = input.beforeDispatch && (await input.beforeDispatch(credentials));
+  // No await between these checks and HTTP: a lock or retirement can win any earlier turn.
+  assertFresh?.();
+  dispatch?.();
+  try {
+    return await http.request(
+      {
+        host: clobHost,
+        fresh: input.observe !== undefined,
+        method: input.method,
+        path: input.path,
+        ...(input.query === undefined ? {} : { query: input.query }),
+        headers: {
+          ...headers,
+          ...(input.body === undefined ? {} : { "content-type": "application/json" }),
+        },
+        ...(input.body === undefined ? {} : { body: input.body }),
+      },
+      schema,
+    );
+  } catch (error) {
+    throw scrub(error, credentials);
+  }
+}
+
+const groupKey = (group: AppGroup): string => `${group.walletId}/${group.groupIndex}`;
+
 export function createPolymarketL2(options: {
   readonly http: PolymarketHttp;
   /** The group's credential records in the apps store. */
@@ -144,9 +190,17 @@ export function createPolymarketL2(options: {
   readonly signerOf: (group: AppGroup) => Promise<`0x${string}`>;
   readonly now: () => number;
   readonly write?: <T>(run: () => Promise<T>) => Promise<T>;
+  readonly clobHost?: string;
 }): PolymarketL2 {
+  const clobHost = options.clobHost ?? CLOB_HOST;
   /** Last `now()` a skew check passed — one `/time` per session plus a refresh every 10 min. */
   let checkedAt: number | undefined;
+  const generations = new Map<string, number>();
+  const generation = (group: AppGroup): number => generations.get(groupKey(group)) ?? 0;
+  options.credentials.onChange((group) => {
+    const key = groupKey(group);
+    generations.set(key, (generations.get(key) ?? 0) + 1);
+  });
 
   const checkClock = async (windowMs: number): Promise<void> => {
     const { skewMs } = await options.http.time();
@@ -178,41 +232,22 @@ export function createPolymarketL2(options: {
     authorize,
     checkClock,
     request: async (group, input, schema) => {
+      const authGen = generation(group);
+      const assertFresh = (): void => {
+        if (generation(group) !== authGen) {
+          throw new PolymarketError("not-enabled", "credentials changed before dispatch");
+        }
+      };
       const credentials = await authorize(group);
+      assertFresh();
       if (checkedAt === undefined || options.now() - checkedAt > SKEW_REFRESH_MS) {
         await checkClock(MAX_SKEW_MS);
+        assertFresh();
       }
       input.observe?.(credentials);
-      const timestamp = Math.floor(options.now() / 1000);
-      const headers = l2Headers(credentials, {
-        method: input.method,
-        path: input.path,
-        ...(input.body === undefined ? {} : { body: input.body }),
-        timestamp,
-      });
-      try {
-        const send = async () =>
-          options.http.request(
-            {
-              host: CLOB_HOST,
-              fresh: input.observe !== undefined,
-              method: input.method,
-              path: input.path,
-              ...(input.query === undefined ? {} : { query: input.query }),
-              headers: {
-                ...headers,
-                ...(input.body === undefined ? {} : { "content-type": "application/json" }),
-              },
-              ...(input.body === undefined ? {} : { body: input.body }),
-            },
-            schema,
-          );
-        return await (input.method === "GET" || options.write === undefined
-          ? send()
-          : options.write(send));
-      } catch (error) {
-        throw scrub(error, credentials);
-      }
+      const send = async () =>
+        sendL2Request(options.http, credentials, input, schema, options.now, assertFresh, clobHost);
+      return input.method === "GET" || options.write === undefined ? send() : options.write(send);
     },
     credentials: async (group) => options.credentials.get(group),
   };
