@@ -1,6 +1,6 @@
 {
   "name": "@qntx/wallet-worker",
-  "version": "0.21.0",
+  "version": "0.22.0",
   "description": "Web Worker and worker_threads hosts for @qntx/wallet",
   "keywords": [
     "nostr",
@@ -85,8 +85,8 @@
     "@qntx/spark": "0.5.2",
     "@qntx/spark-wasm": "0.5.2",
     "@qntx/tsconfig": "1.0.1",
-    "@qntx/wallet": "0.21.0",
-    "@qntx/wallet-kernel": "0.21.0",
+    "@qntx/wallet": "0.22.0",
+    "@qntx/wallet-kernel": "0.22.0",
     "@scure/base": "2.5.1",
     "@scure/btc-signer": "2.5.0",
     "@types/node": "26.6.12",
@@ -98,7 +98,7 @@
     "vite-plus": "1.12.0"
   },
   "peerDependencies": {
-    "@qntx/wallet": "0.21.0",
+    "@qntx/wallet": "0.22.0",
     "electron": "~45.8.2"
   },
   "peerDependenciesMeta": {
