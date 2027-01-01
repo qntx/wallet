@@ -9,6 +9,7 @@ import { verifyEvent } from "@qntx/nostr";
 import { createNodeWallet, createSoftwarePasskey } from "@qntx/wallet-worker/node";
 
 import type { ConnectionSession } from "../src/connect/controller.ts";
+import { ConnectionAdmission } from "../src/connect/controller.ts";
 import { createWalletEngine } from "../src/engine.ts";
 import type { PendingRequest } from "../src/index.ts";
 import type { RiskFinding } from "../src/requests/risk.ts";
@@ -100,6 +101,7 @@ const evmRpc = (chainId: string): Record<string, unknown> => ({
 
 type RigOptions = {
   readonly deny?: ReadonlyArray<string>;
+  readonly admission?: ConnectionAdmission;
 };
 
 async function rig(options: RigOptions = {}) {
@@ -161,6 +163,7 @@ async function rig(options: RigOptions = {}) {
     return Promise.reject(new Error(`unexpected fetch ${url}`));
   };
   const engine = createWalletEngine({
+    connectionAdmission: options.admission ?? ConnectionAdmission.Automatic,
     setTimer: timers.setTimer,
     publicStore: createMemoryPublicStore(),
     verifyEvent,
@@ -185,6 +188,10 @@ async function rig(options: RigOptions = {}) {
     factor: PW,
   });
   await until(() => engine.accounts.getState().selected !== null);
+  if (options.admission === ConnectionAdmission.Manual) {
+    await until(() => engine.status.getState().status === "started");
+    await engine.connections.admit();
+  }
   let nowMs = Date.now();
   const storage = memoryWalletConnectStorage();
   const createWalletConnectClient = await loadClient();
@@ -955,6 +962,69 @@ describe("walletconnect session requests", () => {
     },
   );
 
+  // @spec WE-CONN-FENCE
+  it.each(["awaiting-approval", "signed"])(
+    "retires a request withdrawn at %s without replay or a late reply",
+    async (stage) => {
+      walletConnectRelay.reset();
+      const r = await rig({ admission: ConnectionAdmission.Manual });
+      const client = await dapp();
+      const { session, live } = await established(r, client);
+      await sendRaw(client, live.topic, 7081, "personal_sign", [
+        "0x6869",
+        accountOf(session, EVM1),
+      ]);
+      const pending = await openRequest(r);
+      let drained: Promise<void> | undefined;
+      if (stage === "signed") {
+        const off = r.engine.requests.store.subscribe(({ requests }) => {
+          if (requests[pending.id]?.stage === "signed") {
+            drained ??= r.engine.connections.withdraw();
+          }
+        });
+        await r.engine.requests.approve(pending.id, "evm-sign", approval(pending, PW));
+        off();
+      } else {
+        drained = r.engine.connections.withdraw();
+      }
+      expect(drained).toBeDefined();
+      await drained;
+      await r.engine.connections.admit();
+      await sendRaw(client, live.topic, 7082, "personal_sign", ["0x6869", "wrong"]);
+      await until(
+        () => awaiting(r).length > 0 || r.core.history.records.get(7082)?.response !== undefined,
+      );
+      expect(awaiting(r)).toStrictEqual([]);
+      expect(r.core.history.records.get(7081)?.response).toMatchObject({ error: { code: 4100 } });
+      const replies = await responsesOn(client, live.topic);
+      expect(replies.has(7081)).toBe(false);
+      await r.wc.dispose();
+    },
+  );
+
+  // @spec WE-CONN-FENCE
+  it("rejects an invalidated approval once while unlocked", async () => {
+    walletConnectRelay.reset();
+    const r = await rig();
+    const client = await dapp();
+    const { session, live } = await established(r, client);
+    await sendRaw(client, live.topic, 7083, "personal_sign", ["0x6869", accountOf(session, EVM1)]);
+    const pending = await openRequest(r);
+    await r.engine.connections.setCurrentNetwork(walletConnectKey(live.topic), SEPOLIA);
+    await until(
+      () =>
+        awaiting(r).some((request) => request.id !== pending.id) ||
+        r.core.history.records.get(7083)?.response !== undefined,
+    );
+    expect(awaiting(r)).toStrictEqual([]);
+    const response = await responseFor(client, live.topic, 7083);
+    expect(response.error).toStrictEqual({
+      code: USER_REJECTED,
+      message: "User rejected.",
+    });
+    await r.wc.dispose();
+  });
+
   it("holds requests while locked and runs them after unlock", { timeout: 150_000 }, async () => {
     walletConnectRelay.reset();
     const r = await rig();
@@ -1547,6 +1617,18 @@ type Cacao = {
 };
 
 describe("walletconnect one-click auth", () => {
+  // @spec WE-CONN-FENCE
+  it("invalidates pending SIWE consent on withdrawal", async () => {
+    walletConnectRelay.reset();
+    const r = await rig({ admission: ConnectionAdmission.Manual });
+    const { uri } = await authed(await dapp(), { ...AUTH_PARAMS, methods: ["personal_sign"] });
+    await r.wc.pair(uri);
+    await openRequest(r);
+    await r.engine.connections.withdraw();
+    expect(awaiting(r)).toStrictEqual([]);
+    await r.wc.dispose();
+  });
+
   it(
     "signs the SIWE for the peer, verifies independently and serves the session",
     { timeout: 120_000 },

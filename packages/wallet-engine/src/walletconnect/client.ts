@@ -495,7 +495,11 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
       this.held.set(proposal.id, { proposal, verify: Promise.resolve(resolveVerify()) });
       return;
     }
+    const { generation } = this;
     const verify = await resolveVerify();
+    if (!this.ready(generation)) {
+      return;
+    }
     const verdict = judgeProposal(proposal, verify, {
       phishing: (url) => engine.phishing.check(url),
       isEnabled: (network) => engine.connections.isEnabled(network),
@@ -621,40 +625,49 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
       });
       return;
     }
+    const { generation } = this;
     const origin: WalletConnectOrigin = { ...session.origin, verify: item.verify };
+    let answer: ResultAnswer | ErrorAnswer;
     try {
       const result = await row.dispatch(
         { origin, network: item.chainId, method: item.method, params: item.params },
         engine,
       );
-      await this.respond(item, { id: item.id, jsonrpc: "2.0", result });
+      answer = { id: item.id, jsonrpc: "2.0", result };
     } catch (error) {
       if (this.queue.wasExpired(item.id)) {
         return;
       }
-      // A dispatch interrupted before commitment (or while locked) goes back to the head.
-      if (!this.ready() || error instanceof InterruptedRequestError) {
-        this.queue.requeue(item);
-        return;
+      // Only an unsigned interruption can resume after lock or client replacement.
+      if (error instanceof InterruptedRequestError && !this.ready(generation)) {
+        if (this.disposed) {
+          return;
+        }
+        if (this.options.wallet.getSnapshot().vault.status !== "unlocked") {
+          this.queue.requeue(item);
+          return;
+        }
       }
-      await this.respond(item, {
+      answer = { id: item.id, jsonrpc: "2.0", error: requestError(error) };
+    }
+    if (this.ready(generation)) {
+      await this.respond(item, answer);
+    } else if (this.core.history.records.get(item.id)?.topic === item.topic) {
+      // Retain the SDK's restart dedup marker, not a late signature or broadcast result.
+      await this.core.history.resolve({
         id: item.id,
         jsonrpc: "2.0",
-        error: requestError(error),
+        error: { code: 4100, message: "connection ended" },
       });
     }
   }
 
-  /**
-   * The peer gets its answer unless the request expired while it ran — then none is sent. A
-   * disposed client sends nothing either: the SDK keeps the request pending so the next instance
-   * recovers it instead of racing the dead instance's response.
-   */
+  /** Expired requests and inactive owners must not publish on the relay. */
   private async respond(
     item: SessionRequestItem,
     answer: ResultAnswer | ErrorAnswer,
   ): Promise<void> {
-    if (this.disposed || this.queue.wasExpired(item.id)) {
+    if (!this.ready() || this.queue.wasExpired(item.id)) {
       return;
     }
     try {
@@ -711,6 +724,10 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
     if (!ready) {
       if (wasReady) {
         this.generation += 1;
+        this.reconcileScheduled = false;
+        for (const origin of this.authenticating) {
+          this.options.engine.connections.invalidateOrigin(origin);
+        }
         this.gone.clear();
         this.lastNetwork.clear();
         this.lastActive.clear();
@@ -786,8 +803,12 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
   /** Async lifecycle work runs strictly serial so repoints and deletions never interleave. */
   private serialized(work: () => Promise<void>): void {
     const previous = this.chain;
+    const { generation } = this;
     this.chain = (async () => {
       await previous;
+      if (this.disposed || generation !== this.generation) {
+        return;
+      }
       try {
         await work();
       } catch (error) {
@@ -797,7 +818,7 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
   }
 
   private scheduleReconcile(): void {
-    if (this.disposed || !this.ready()) {
+    if (!this.ready()) {
       return;
     }
     if (this.reconcileScheduled) {
@@ -820,6 +841,7 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
     if (!this.ready()) {
       return;
     }
+    const { generation } = this;
     const active = this.kit.getActiveSessions();
     const ours = new Map<string, StoredSession>();
     for (const session of Object.values(engine.connections.getState().sessions)) {
@@ -830,6 +852,9 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
     // A session being settled right now is neither side's yet — disconnects wait for it.
     if (this.establishing === 0) {
       for (const topic of Object.keys(active)) {
+        if (!this.ready(generation)) {
+          return;
+        }
         if (!ours.has(topic) && !this.gone.has(topic)) {
           // oxlint-disable-next-line eslint/no-await-in-loop -- sessions process one at a time
           await this.kit
@@ -841,7 +866,7 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
       }
     }
     for (const [topic, session] of ours) {
-      if (this.gone.has(topic)) {
+      if (this.gone.has(topic) || !this.current(session)) {
         continue;
       }
       const live = active[topic];
