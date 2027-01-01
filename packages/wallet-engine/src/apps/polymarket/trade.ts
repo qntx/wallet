@@ -30,6 +30,7 @@ import { EngineStoreError, readJson } from "../spi.ts";
 import type { AppAvailability, AppGroup, AppRequests, AppStorage, SetTimer } from "../spi.ts";
 import { locateForSigning } from "./account.ts";
 import type { PolymarketAccountReads } from "./account.ts";
+import { MAX_FEE_RATE_BPS } from "./constants.ts";
 import { PolymarketError } from "./errors.ts";
 import type { PolymarketL2 } from "./l2.ts";
 import type { PolymarketMarkets } from "./markets.ts";
@@ -50,6 +51,8 @@ import type {
   PolymarketQuote,
 } from "./orders.ts";
 import type { PolymarketPositions } from "./positions.ts";
+import { validateBuilderFees } from "./relayer.ts";
+import type { PolymarketBuilderFeeRates } from "./relayer.ts";
 import { clobCancelResponse, clobPostOrderResponse } from "./schemas.ts";
 import type { SchemaOutput } from "./schemas.ts";
 import { ownerSignature, prepareOwner } from "./signing.ts";
@@ -88,7 +91,7 @@ const reconcileStatus = (
   }
 };
 
-export type PolymarketPlaceParams =
+export type PolymarketPlaceParams = (
   | ({ readonly kind: "limit" } & PolymarketLimitParams & {
         readonly orderType: "GTC" | "GTD";
         /** GTD only — unix seconds ≥ now + 180 (unsigned on the wire; the CLOB enforces it). */
@@ -96,7 +99,11 @@ export type PolymarketPlaceParams =
         /** The order must rest on the book, never match immediately. */
         readonly postOnly?: boolean;
       })
-  | ({ readonly kind: "market" } & PolymarketMarketParams);
+  | ({ readonly kind: "market" } & PolymarketMarketParams)
+) & {
+  /** Maximum unsigned remote platform fee rate (bps, 0..1000) the caller accepts before signing. */
+  readonly maxPlatformFeeBps?: number;
+};
 
 /** Why the CLOB refused an order — classified from its `errorMsg`/`error` text. */
 export type PolymarketRejectReason =
@@ -250,7 +257,7 @@ export type PolymarketTradeOptions = {
   /** The gateway availability for `polymarket` — `undefined` means unverified (BUY refuses). */
   readonly availability: () => AppAvailability | undefined;
   /** Only the bytes32 `code` reaches the signed order — the host's `submit` is provider config. */
-  readonly builder?: { readonly code?: `0x${string}` };
+  readonly builder?: { readonly code?: `0x${string}`; readonly fees?: PolymarketBuilderFeeRates };
 };
 
 const pendingKey = (group: AppGroup, orderId: string) =>
@@ -430,6 +437,7 @@ const groupKey = (group: AppGroup): string => `${group.walletId}/${group.groupIn
 export function createPolymarketTrade(
   options: PolymarketTradeOptions,
 ): Omit<PolymarketTrading, "redeem" | "merge"> {
+  validateBuilderFees(options.builder?.fees, options.builder?.code);
   // Known-unsent reservations whose conditional cleanup hit a closed store; drained on reopen.
   const deferredUnsent = new Map<string, StoredOrder[]>();
 
@@ -913,6 +921,17 @@ export function createPolymarketTrade(
   };
 
   const validatePlace = (params: PolymarketPlaceParams): void => {
+    if (
+      params.maxPlatformFeeBps !== undefined &&
+      (!Number.isSafeInteger(params.maxPlatformFeeBps) ||
+        params.maxPlatformFeeBps < 0 ||
+        params.maxPlatformFeeBps > MAX_FEE_RATE_BPS)
+    ) {
+      throw new PolymarketError(
+        "invalid-input",
+        `maxPlatformFeeBps must be an integer in 0..${MAX_FEE_RATE_BPS}`,
+      );
+    }
     if (params.kind === "limit") {
       if (params.orderType !== "GTC" && params.orderType !== "GTD") {
         throw new PolymarketError("invalid-input", "limit orders are GTC or GTD");
@@ -940,14 +959,27 @@ export function createPolymarketTrade(
     }
   };
 
+  const quoteFor = async (params: PolymarketPlaceParams) => {
+    const [book, platformTakerBps] = await Promise.all([
+      options.markets.book(params.assetId),
+      options.markets.feeRate(params.assetId),
+    ]);
+    const fees = {
+      platformTakerBps,
+      ...(options.builder?.fees === undefined ? {} : { builder: options.builder.fees }),
+    };
+    const quote =
+      params.kind === "limit" ? quoteLimit(params, book, fees) : quoteMarket(params, book, fees);
+    return { book, quote, platformTakerBps };
+  };
+
   return {
     quote: async (group, params) => {
       validatePlace(params);
       if (params.side === "BUY") {
         await assertOpenable(group);
       }
-      const book = await options.markets.book(params.assetId);
-      return params.kind === "limit" ? quoteLimit(params, book) : quoteMarket(params, book);
+      return (await quoteFor(params)).quote;
     },
 
     place: async (selected, input) => {
@@ -969,9 +1001,19 @@ export function createPolymarketTrade(
       if (params.side === "BUY") {
         await assertOpenable(group);
       }
-      /* The domain comes from the live book — tick/neg-risk/version can change between reads. */
-      const book = await options.markets.book(params.assetId);
-      const quote = params.kind === "limit" ? quoteLimit(params, book) : quoteMarket(params, book);
+      /* The domain and fee rate come from live reads — tick/neg-risk/version/fees can move. */
+      const { book, quote, platformTakerBps } = await quoteFor(params);
+      const accepted = params.maxPlatformFeeBps ?? 0;
+      const exposure =
+        params.kind === "limit" && params.postOnly === true
+          ? quote.fees.platform.bps
+          : Math.max(quote.fees.platform.bps, platformTakerBps);
+      if (exposure > accepted) {
+        throw new PolymarketError(
+          "invalid-input",
+          `unsigned remote platform fee ${exposure} bps exceeds accepted ${accepted} bps`,
+        );
+      }
       const domain = exchangeDomain(book);
       const draft = buildPolymarketOrder({
         wallet: located.wallet,

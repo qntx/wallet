@@ -19,10 +19,12 @@ import {
   CTF_EXCHANGE_V2,
   CTF_EXCHANGE_V3,
   EXCHANGE_CHAIN_ID,
+  MAX_FEE_RATE_BPS,
   NEG_RISK_EXCHANGE_V2,
 } from "./constants.ts";
 import { PolymarketError } from "./errors.ts";
 import type { PolymarketBook, PolymarketMarket } from "./markets.ts";
+import type { PolymarketBuilderFeeRates } from "./relayer.ts";
 import { conditionId } from "./schemas.ts";
 
 const SCALE = 1_000_000n;
@@ -96,6 +98,8 @@ export type PolymarketLimitParams = {
   readonly side: PolymarketSide;
   readonly price: string;
   readonly size: string;
+  /** When true, the order rests as a maker and never takes opposing liquidity. */
+  readonly postOnly?: boolean;
 };
 
 export type PolymarketMarketParams = {
@@ -109,8 +113,34 @@ export type PolymarketMarketParams = {
   readonly orderType: "FOK" | "FAK";
 };
 
-/** Display-only market metadata — never signed (invariant 6: the V2 struct has no fee field). */
+export type PolymarketOrderRole = "maker" | "taker";
+
+/** Exact integer/decimal fee estimate — always unsigned (the V2 struct has no fee field). */
+export type PolymarketFeeEstimate = {
+  readonly bps: number;
+  readonly amount: string;
+  readonly amountUnits: string;
+  readonly signed: false;
+};
+
+/** Validated fee inputs for role-based quote estimation. Unverified market hints are never trusted. */
+export type PolymarketFeeSchedule = {
+  readonly platformTakerBps?: number;
+  readonly platformMakerBps?: number;
+  readonly builder?: PolymarketBuilderFeeRates;
+  readonly maxPlatformBps?: number;
+  /** Display-only Gamma metadata — never used to compute trusted platform or builder fees. */
+  readonly market?: Pick<PolymarketMarket, "fees">;
+};
+
+/** Role-based platform and builder fee estimates — never signed (invariant 6). */
 export type PolymarketQuoteFees = {
+  readonly role: PolymarketOrderRole;
+  readonly unsigned: true;
+  readonly platform: PolymarketFeeEstimate;
+  readonly builder?: PolymarketFeeEstimate;
+  readonly total: string;
+  readonly totalUnits: string;
   readonly makerBaseFee?: number;
   readonly takerBaseFee?: number;
 };
@@ -137,12 +167,104 @@ export type PolymarketQuote = {
   readonly minOrderSize: string;
   /** Market FAK that cannot fill in full — the order carries the depth that exists. */
   readonly partial?: boolean;
-  /** From the market object, unsigned. */
-  readonly fees?: PolymarketQuoteFees;
+  /** Separate unsigned platform and builder fee estimates for the quoted execution role. */
+  readonly fees: PolymarketQuoteFees;
 };
 
-const quoteFees = (market?: PolymarketMarket): { readonly fees?: PolymarketQuoteFees } =>
-  market?.fees === undefined ? {} : { fees: market.fees };
+const validateBps = (value: unknown, what: string): number => {
+  if (
+    typeof value !== "number" ||
+    !Number.isSafeInteger(value) ||
+    value < 0 ||
+    value > MAX_FEE_RATE_BPS
+  ) {
+    throw new PolymarketError("invalid-input", `${what} must be an integer in 0..${MAX_FEE_RATE_BPS}`);
+  }
+  return value;
+};
+
+const feeEstimate = (notionalUnits: bigint, bps: number): PolymarketFeeEstimate => {
+  const units = bps === 0 ? 0n : ceilDiv(notionalUnits * BigInt(bps), 10_000n);
+  return { bps, amount: fromUnits(units), amountUnits: units.toString(10), signed: false };
+};
+
+const computeQuoteFees = (
+  notionalUnits: bigint,
+  role: PolymarketOrderRole,
+  schedule?: PolymarketFeeSchedule,
+): PolymarketQuoteFees => {
+  const platformBps =
+    role === "maker"
+      ? validateBps(schedule?.platformMakerBps ?? 0, "platform maker fee")
+      : validateBps(schedule?.platformTakerBps ?? 0, "platform taker fee");
+  if (schedule?.maxPlatformBps !== undefined) {
+    const cap = validateBps(schedule.maxPlatformBps, "max platform fee");
+    if (platformBps > cap) {
+      throw new PolymarketError(
+        "invalid-input",
+        `unsigned platform fee ${platformBps} bps exceeds accepted ${cap} bps`,
+      );
+    }
+  }
+  const platform = feeEstimate(notionalUnits, platformBps);
+  const builder =
+    schedule?.builder === undefined
+      ? undefined
+      : feeEstimate(
+          notionalUnits,
+          validateBps(
+            role === "maker" ? schedule.builder.makerBps : schedule.builder.takerBps,
+            "builder fee",
+          ),
+        );
+  const totalUnits = BigInt(platform.amountUnits) + BigInt(builder?.amountUnits ?? "0");
+  const hint = schedule?.market?.fees;
+  return {
+    role,
+    unsigned: true,
+    platform,
+    ...(builder === undefined ? {} : { builder }),
+    total: fromUnits(totalUnits),
+    totalUnits: totalUnits.toString(10),
+    ...(hint?.makerBaseFee === undefined ? {} : { makerBaseFee: hint.makerBaseFee }),
+    ...(hint?.takerBaseFee === undefined ? {} : { takerBaseFee: hint.takerBaseFee }),
+  };
+};
+
+const bestLevel = (
+  levels: ReadonlyArray<{ readonly price: string }> | undefined,
+  pickMin: boolean,
+): bigint | undefined => {
+  let best: bigint | undefined;
+  for (const level of levels ?? []) {
+    const p = toUnits(level.price, "book price");
+    if (best === undefined || (pickMin ? p < best : p > best)) {
+      best = p;
+    }
+  }
+  return best;
+};
+
+const resolveLimitRole = (
+  params: PolymarketLimitParams,
+  aligned: bigint,
+  book: Partial<Pick<PolymarketBook, "bids" | "asks">>,
+): PolymarketOrderRole => {
+  if (params.postOnly === true) {
+    return "maker";
+  }
+  const opposing = bestLevel(params.side === "BUY" ? book.asks : book.bids, params.side === "BUY");
+  if (opposing === undefined) {
+    return "maker";
+  }
+  return params.side === "BUY"
+    ? aligned >= opposing
+      ? "taker"
+      : "maker"
+    : aligned <= opposing
+      ? "taker"
+      : "maker";
+};
 
 /**
  * The signed `[maker, taker]` amounts for a limit order — `size·price` exactly in 6-decimal units
@@ -167,8 +289,9 @@ const mulFloor = (a: bigint, b: bigint): bigint => (a * b) / SCALE;
 /** A limit quote — the book supplies tick and minimum; the price rounds in the user's favour. */
 export const quoteLimit = (
   params: PolymarketLimitParams,
-  book: Pick<PolymarketBook, "tickSize" | "minOrderSize">,
-  market?: PolymarketMarket,
+  book: Pick<PolymarketBook, "tickSize" | "minOrderSize"> &
+    Partial<Pick<PolymarketBook, "bids" | "asks">>,
+  feeSchedule?: PolymarketFeeSchedule,
 ): PolymarketQuote => {
   const tick = tickOf(book.tickSize);
   const aligned =
@@ -206,7 +329,7 @@ export const quoteLimit = (
     impliedPrice: fromUnits(aligned),
     notional: fromUnits(notional),
     minOrderSize: book.minOrderSize,
-    ...quoteFees(market),
+    fees: computeQuoteFees(notional, resolveLimitRole(params, aligned, book), feeSchedule),
   };
 };
 
@@ -221,7 +344,7 @@ export const quoteLimit = (
 export const quoteMarket = (
   params: PolymarketMarketParams,
   book: PolymarketBook,
-  market?: PolymarketMarket,
+  feeSchedule?: PolymarketFeeSchedule,
 ): PolymarketQuote => {
   if (
     !Number.isInteger(params.slippageBps) ||
@@ -306,7 +429,7 @@ export const quoteMarket = (
     notional: fromUnits(notional),
     minOrderSize: book.minOrderSize,
     ...(covered ? {} : { partial: true }),
-    ...quoteFees(market),
+    fees: computeQuoteFees(notional, "taker", feeSchedule),
   };
 };
 
@@ -367,8 +490,14 @@ export const buildPolymarketOrder = (input: {
   readonly timestampMs: number;
   readonly builderCode?: `0x${string}`;
   readonly expiration?: string;
-}): PolymarketOrderDraft =>
-  Object.freeze({
+}): PolymarketOrderDraft => {
+  if ("feeRateBps" in input || "fees" in input || "fee" in input) {
+    throw new PolymarketError(
+      "invalid-input",
+      "unsigned fee fields cannot enter the signed order",
+    );
+  }
+  return Object.freeze({
     salt: input.salt,
     maker: input.wallet,
     signer: input.wallet,
@@ -382,6 +511,7 @@ export const buildPolymarketOrder = (input: {
     builder: input.builderCode ?? ZERO_BYTES32,
     expiration: input.expiration ?? "0",
   });
+};
 
 /** `Order`'s EIP-712 field list — ctf-exchange-v2 `Structs.sol` ORDER_TYPEHASH, verbatim order. */
 const ORDER_FIELDS = [

@@ -1309,7 +1309,14 @@ export type PolymarketBookLevel = {
 // @public
 export type PolymarketBuilder = {
     readonly code?: `0x${string}`;
+    readonly fees?: PolymarketBuilderFeeRates;
     readonly submit: (request: PolymarketRelayerSubmitRequest) => Promise<PolymarketRelayerSubmitResponse>;
+};
+
+// @public (undocumented)
+export type PolymarketBuilderFeeRates = {
+    readonly makerBps: number;
+    readonly takerBps: number;
 };
 
 // @public
@@ -1455,6 +1462,23 @@ export type PolymarketExchangeDomain = {
     readonly version: "2" | "3";
 };
 
+// @public
+export type PolymarketFeeEstimate = {
+    readonly bps: number;
+    readonly amount: string;
+    readonly amountUnits: string;
+    readonly signed: false;
+};
+
+// @public
+export type PolymarketFeeSchedule = {
+    readonly platformTakerBps?: number;
+    readonly platformMakerBps?: number;
+    readonly builder?: PolymarketBuilderFeeRates;
+    readonly maxPlatformBps?: number;
+    readonly market?: Pick<PolymarketMarket, "fees">;
+};
+
 // @public (undocumented)
 export type PolymarketFunding = {
     readonly deposit: (group: AppGroup, params: {
@@ -1485,6 +1509,7 @@ export type PolymarketLimitParams = {
     readonly side: PolymarketSide;
     readonly price: string;
     readonly size: string;
+    readonly postOnly?: boolean;
 };
 
 // @public (undocumented)
@@ -1676,6 +1701,9 @@ export type PolymarketOrderOutcome =
 };
 
 // @public (undocumented)
+export type PolymarketOrderRole = "maker" | "taker";
+
+// @public (undocumented)
 export type PolymarketOrderType = "GTC" | "GTD" | "FOK" | "FAK";
 
 // @public
@@ -1706,7 +1734,7 @@ export type PolymarketPlacedOrder = {
 };
 
 // @public (undocumented)
-export type PolymarketPlaceParams = ({
+export type PolymarketPlaceParams = (({
     readonly kind: "limit";
 } & PolymarketLimitParams & {
     readonly orderType: "GTC" | "GTD";
@@ -1714,7 +1742,9 @@ export type PolymarketPlaceParams = ({
     readonly postOnly?: boolean;
 }) | ({
     readonly kind: "market";
-} & PolymarketMarketParams);
+} & PolymarketMarketParams)) & {
+    readonly maxPlatformFeeBps?: number;
+};
 
 // @public (undocumented)
 export type PolymarketPnl = {
@@ -1826,11 +1856,17 @@ export type PolymarketQuote = {
     readonly notional: string;
     readonly minOrderSize: string;
     readonly partial?: boolean;
-    readonly fees?: PolymarketQuoteFees;
+    readonly fees: PolymarketQuoteFees;
 };
 
 // @public
 export type PolymarketQuoteFees = {
+    readonly role: PolymarketOrderRole;
+    readonly unsigned: true;
+    readonly platform: PolymarketFeeEstimate;
+    readonly builder?: PolymarketFeeEstimate;
+    readonly total: string;
+    readonly totalUnits: string;
     readonly makerBaseFee?: number;
     readonly takerBaseFee?: number;
 };

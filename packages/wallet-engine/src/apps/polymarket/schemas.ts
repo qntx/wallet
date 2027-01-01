@@ -94,9 +94,12 @@ const num: Schema<number> = make((v, o) =>
   typeof v === "number" && Number.isFinite(v) ? ok(v) : fail(v, o),
 );
 
-const int = (min?: number): Schema<number> =>
+const int = (min?: number, max?: number): Schema<number> =>
   make((v, o) =>
-    typeof v === "number" && Number.isSafeInteger(v) && (min === undefined || v >= min)
+    typeof v === "number" &&
+    Number.isSafeInteger(v) &&
+    (min === undefined || v >= min) &&
+    (max === undefined || v <= max)
       ? ok(v)
       : fail(v, o),
   );
@@ -404,7 +407,7 @@ export const clobPrice = obj({ price: wireDecimal });
 /** The spec documents `mid_price`; the live key is `mid` (recording `midpoint-primary.json`). */
 export const clobMidpoint = obj({ mid: wireDecimal });
 
-export const clobFeeRate = obj({ base_fee: num });
+export const clobFeeRate = obj({ base_fee: int(0, 1000) });
 
 export const clobPricesHistory = obj({
   history: arr(obj({ t: num, p: wireDecimal }), 10_000),

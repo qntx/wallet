@@ -1056,9 +1056,15 @@ and the user approves — and cannot move funds (no CLOB path withdraws or trans
 `trade.place` covers limit `GTC`/`GTD` (with `postOnly`) and market `FOK`/`FAK` orders. Rounding is
 directional — price to the tick in the user's favour, size down to the 2-decimal grid — so the
 signed order is never worse than the requested limit, and a market quote's shown worst-price bound
-is the signed bound. GTD `expiration` and the displayed fee fields are **unsigned** (the V2 struct
-has no such fields) and shown as such. `orderId` is the order's EIP-712 hash, known before
-approval.
+is the signed bound. `PolymarketQuote.fees` reports exact integer/decimal `platform` and `builder`
+fee estimates separately by execution `role` (`"maker"` / `"taker"`), always marked `unsigned: true`
+and `signed: false` because the V2 order struct carries no fee field. Host-configured
+`builder.fees` (`{ makerBps, takerBps }`, integers `0..1000`) require a non-zero `builder.code`.
+Remote `GET /fee-rate` values outside `0..1000` bps reject with `malformed` before approval, and
+`trade.place` rejects non-zero unsigned taker fees above `maxPlatformFeeBps` (default `0`) before
+building the EIP-712 struct (`postOnly` limit orders check maker fees only). GTD `expiration` and
+the displayed fee fields are **unsigned** and shown as such. `orderId` is the order's EIP-712 hash,
+known before approval.
 
 Outcomes: `resting`, `matched`, `delayed`, `unmatched`, `rejected` (classified reason), `canceled`,
 and `unknown`. An `unknown` — timeout, network error, 5xx, or an answer that cannot be tied to the

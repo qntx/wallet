@@ -31,6 +31,7 @@ export type {
 } from "./errors.ts";
 export type {
   PolymarketBuilder,
+  PolymarketBuilderFeeRates,
   PolymarketProvider,
   PolymarketRelayerSubmitRequest,
   PolymarketRelayerSubmitResponse,
@@ -69,9 +70,12 @@ export type {
 export type { PolymarketWalletCandidates, PolymarketWallets } from "./wallets.ts";
 export type {
   PolymarketExchangeDomain,
+  PolymarketFeeEstimate,
+  PolymarketFeeSchedule,
   PolymarketLimitParams,
   PolymarketMarketParams,
   PolymarketOrderDraft,
+  PolymarketOrderRole,
   PolymarketOrderType,
   PolymarketQuote,
   PolymarketQuoteFees,

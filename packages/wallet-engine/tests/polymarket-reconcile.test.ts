@@ -112,6 +112,9 @@ const makeFetch = (
     if (url.pathname === "/book") {
       return Response.json(state.book ?? wireBook());
     }
+    if (url.pathname === "/fee-rate") {
+      return Response.json({ base_fee: 0 });
+    }
     if (url.pathname === "/auth/ban-status/closed-only") {
       return new Response("no record", { status: 404 });
     }
@@ -706,7 +709,10 @@ const unitRig = (over: {
           : { id: orderId, makerAddress: depositWallet, assetId: ASSET, side: "BUY", ...row };
       },
     } as never,
-    markets: { book: async () => Promise.resolve(book) } as never,
+    markets: {
+      book: async () => Promise.resolve(book),
+      feeRate: async () => Promise.resolve(0),
+    } as never,
     storage: over.storage ?? createAppStorage("polymarket", () => createMemoryEngineStore()),
     requests: {
       checkpoint: over.checkpoint,

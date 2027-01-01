@@ -271,6 +271,9 @@ const makeFetch = (feed: PmFeed, calls: Call[], now: () => number): typeof globa
           },
         );
       }
+      if (url.pathname === "/fee-rate") {
+        return Response.json({ base_fee: 0 });
+      }
       if (url.pathname === "/order" && init?.method === "POST") {
         const answer = feed.postOrder ?? {
           status: 200,

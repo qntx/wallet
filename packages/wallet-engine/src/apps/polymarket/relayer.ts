@@ -10,7 +10,7 @@
  * relayer's address is never adopted over ours.
  */
 import type { SetTimer } from "../spi.ts";
-import { DEPOSIT_WALLET_FACTORY, RELAYER_HOST } from "./constants.ts";
+import { DEPOSIT_WALLET_FACTORY, MAX_FEE_RATE_BPS, RELAYER_HOST } from "./constants.ts";
 import { PolymarketError } from "./errors.ts";
 import { REQUEST_TIMEOUT_MS } from "./http.ts";
 import type { PolymarketHttp } from "./http.ts";
@@ -45,15 +45,54 @@ export type PolymarketRelayerSubmitResponse = {
   readonly state: string;
 };
 
+export type PolymarketBuilderFeeRates = {
+  /** Builder fee in basis points when an order executes as maker (0..1000). */
+  readonly makerBps: number;
+  /** Builder fee in basis points when an order executes as taker (0..1000). */
+  readonly takerBps: number;
+};
+
 /**
  * The host-authenticated relayer callback: the host's server worker holds the builder secret and
  * performs the `POST /submit` request — client config never carries `POLY_BUILDER_*` headers.
  */
 export type PolymarketBuilder = {
   readonly code?: `0x${string}`;
+  readonly fees?: PolymarketBuilderFeeRates;
   readonly submit: (
     request: PolymarketRelayerSubmitRequest,
   ) => Promise<PolymarketRelayerSubmitResponse>;
+};
+
+const ZERO_BYTES32 = `0x${"0".repeat(64)}`;
+
+const isBps = (value: unknown): value is number =>
+  typeof value === "number" &&
+  Number.isSafeInteger(value) &&
+  value >= 0 &&
+  value <= MAX_FEE_RATE_BPS;
+
+export const validateBuilderFees = (fees: unknown, code?: string): void => {
+  if (fees === undefined) {
+    return;
+  }
+  if (typeof fees !== "object" || fees === null || Array.isArray(fees)) {
+    throw new PolymarketError("invalid-input", "builder.fees must be an object");
+  }
+  const makerBps: unknown = Reflect.get(fees, "makerBps");
+  const takerBps: unknown = Reflect.get(fees, "takerBps");
+  if (!isBps(makerBps) || !isBps(takerBps)) {
+    throw new PolymarketError(
+      "invalid-input",
+      `builder fee rates must be integers in 0..${MAX_FEE_RATE_BPS}`,
+    );
+  }
+  if ((makerBps > 0 || takerBps > 0) && (code === undefined || code === ZERO_BYTES32)) {
+    throw new PolymarketError(
+      "invalid-input",
+      "non-zero builder fees require a non-zero 32-byte builder.code",
+    );
+  }
 };
 
 const hasForbiddenKey = (value: unknown): boolean => {
@@ -94,6 +133,7 @@ export const validatePolymarketBuilder = (config: unknown, builder: unknown): vo
   if (typeof submit !== "function") {
     throw new PolymarketError("invalid-input", "polymarket builder.submit must be a function");
   }
+  validateBuilderFees(Reflect.get(builder, "fees") as unknown, typeof code === "string" ? code : undefined);
 };
 
 /** The `evm.bip44` account reference every Polymarket request signs for. */

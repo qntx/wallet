@@ -45,6 +45,7 @@ import { createPolymarketWallets } from "./wallets.ts";
 
 export type {
   PolymarketBuilder,
+  PolymarketBuilderFeeRates,
   PolymarketRelayerSubmitRequest,
   PolymarketRelayerSubmitResponse,
 } from "./relayer.ts";
