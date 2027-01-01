@@ -196,7 +196,14 @@ async function connect(r: Rig, purposes: string[]): Promise<BitcoinWalletAccount
   await until(() => r.engine.connections.pending().length > 0);
   const [entry] = r.engine.connections.pending();
   expect(entry).toMatchObject({ namespace: "bip122", kind: "connect" });
-  await r.engine.connections.approveConnection(entry?.id ?? "", { accounts: [], network: MAINNET });
+  const preview = await r.engine.connections.previewConnection(entry?.id ?? "");
+  await r.engine.connections.approveConnection(entry?.id ?? "", {
+    accounts: [],
+    network: MAINNET,
+    scopes: Object.fromEntries(
+      Object.entries(preview.scopes).map(([net, scope]) => [net, scope.availableAccounts]),
+    ),
+  });
   return ((await pending) as { accounts: BitcoinWalletAccount[] }).accounts;
 }
 
@@ -286,7 +293,7 @@ describe("bitcoin provider over a real kernel", () => {
     }
   });
 
-  it("re-points the accounts when the active group changes", async () => {
+  it("emits empty accounts when the active group changes to an ungranted group", async () => {
     const r = await rig();
     try {
       await connect(r, ["payment"]);
@@ -296,10 +303,14 @@ describe("bitcoin provider over a real kernel", () => {
       r.engine.accounts.select(r.walletId, index);
       await until(() => events.length > 0);
       expect(events[0]?.origin).toBe(SITE);
-      const [payment, ordinals] = accountsOf(events[0]);
-      expect(payment?.address).toMatch(/^bc1q/);
-      expect(payment?.address).not.toBe(BIP84_FIRST);
-      expect(ordinals?.address).toMatch(/^bc1p/);
+      expect(accountsOf(events[0])).toStrictEqual([]);
+      expect(r.engine.connections.session(SITE)?.scopes[MAINNET]?.accounts).toStrictEqual([
+        `${MAINNET}:${BIP84_FIRST}`,
+        `${MAINNET}:${BIP86_FIRST}`,
+      ]);
+      r.engine.accounts.select(r.walletId, 0);
+      await until(() => events.length > 1);
+      expect(accountsOf(events[1]).map((a) => a.address)).toStrictEqual([BIP84_FIRST, BIP86_FIRST]);
     } finally {
       await r.engine.destroy();
       await r.wallet.destroy();

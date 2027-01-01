@@ -32,6 +32,7 @@ import { dappLanes } from "./chains/dapp-lanes.ts";
 import { SolanaChainAdapter } from "./chains/solana.ts";
 import { BITCOIN_CHAIN_IDS, BitcoinWalletHandler } from "./connect/bitcoin.ts";
 import { ConnectionController } from "./connect/controller.ts";
+import type { ConnectionAdmission } from "./connect/controller.ts";
 import { Eip1193Handler } from "./connect/eip1193.ts";
 import { Nip07Handler } from "./connect/nip07.ts";
 import { SolanaWalletHandler, SOLANA_CHAIN_IDS } from "./connect/solana.ts";
@@ -164,6 +165,8 @@ export type EngineOptions = {
    * WalletConnect transactions included. Absent means `public`; it never applies off mainnet.
    */
   readonly defaultBroadcast?: () => BroadcastChannel;
+  /** Automatic owns connections while unlocked. Manual requires an exclusive host claim. */
+  readonly connectionAdmission?: ConnectionAdmission;
   /** Development builds: also accept `http://localhost` as a dApp origin. */
   readonly allowLocalhostOrigins?: boolean;
   /**
@@ -318,12 +321,15 @@ export type WalletEngine = {
   /** DApp sessions; `checkOrigin` and `invalidateOrigin` are what `createBrowserBridge` needs. */
   readonly connections: HostController<
     ConnectionController,
+    | "admit"
+    | "withdraw"
     | "checkOrigin"
     | "invalidateOrigin"
     | "session"
     | "pending"
     | "sessionAccounts"
     | "previewAccounts"
+    | "previewConnection"
     | "nostrIdentity"
     | "isEnabled"
     | "approveConnection"
@@ -885,9 +891,12 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
   const requests = new RequestController({
     phishing,
     blindSigning: () => options.wallet.getSnapshot().blindSigning,
+    recheckConnection: (origin) => {
+      connections.session(origin);
+    },
     tokens: {
       metadata: async (network, address) => assets.tokenMetadata(network, address),
-      add: async (network, address) => assets.addToken(network, address),
+      add: async (network, address, provenance) => assets.addToken(network, address, provenance),
     },
     simulateSolana: async (account, network, message) =>
       new SolanaChainAdapter().simulate(
@@ -1091,6 +1100,9 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
     },
   });
   const connections = new ConnectionController({
+    ...(options.connectionAdmission === undefined
+      ? {}
+      : { connectionAdmission: options.connectionAdmission }),
     phishing,
     setTimer,
     openStore: sessionStore,
@@ -1147,6 +1159,9 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
       ...networks.enabled("tron"),
       ...networks.enabled("bitcoin"),
     ],
+    canEnableNetwork: (network) =>
+      networkById(network)?.family === "evm" && networks.endpoints(network).length > 0,
+    enableNetwork: async (network) => networks.setEnabled(network, true),
     nostrPubkey: async (ref) => nostr(options.wallet).signer(ref).getPublicKey(),
     invalidate: (origin) => {
       requests.invalidateOrigin(origin);
@@ -1249,10 +1264,15 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
     }
   };
 
+  const detachSelection = accounts.onSelectedGroup(() => {
+    transactions.invalidateQuotes();
+    requests.invalidateAll();
+  });
+
   const stop = async (): Promise<void> => {
     setStatus("stopped");
     started = false;
-    connections.lock();
+    const drained = connections.destroy();
     requests.lock();
     addressBook.lock();
     watch.lock();
@@ -1268,6 +1288,7 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
     // Lock: cancel sync write-backs, tree → locked, spark.setAccounts([]), totals flush.
     await metaSync.lock();
     await accounts.lock();
+    await drained;
     await controller?.lockAll();
     controller?.setStore(undefined);
     const s = store;
@@ -1275,11 +1296,11 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
     await s?.close();
   };
 
-  const transition = async (): Promise<void> => {
-    if (destroyed) {
+  let unlockGeneration = 0;
+  const transition = async (unlocked: boolean, generation: number): Promise<void> => {
+    if (destroyed || (unlocked && generation !== unlockGeneration)) {
       return;
     }
-    const unlocked = options.wallet.getSnapshot().vault.status === "unlocked";
     if (unlocked && !started) {
       started = true;
       setStatus("starting");
@@ -1322,6 +1343,9 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
         await nfts.init();
         await notifications.init();
         await requests.init();
+        if (destroyed || generation !== unlockGeneration) {
+          return;
+        }
         await connections.init();
         setStatus("started");
       } catch (error) {
@@ -1335,7 +1359,6 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
     }
   };
 
-  let unlockGeneration = 0;
   const snapshotListener = (): void => {
     if (destroyed) {
       return;
@@ -1354,11 +1377,17 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
   };
 
   const schedule = (): void => {
+    const unlocked = options.wallet.getSnapshot().vault.status === "unlocked";
+    if (!unlocked) {
+      unlockGeneration += 1;
+      connections.lock();
+    }
+    const generation = unlockGeneration;
     const previous = chain;
     chain = (async () => {
       try {
         await previous;
-        await transition();
+        await transition(unlocked, generation);
       } catch (error) {
         options.logger.warn("engine lock transition failed", error);
       }
@@ -1372,8 +1401,10 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
   const destroy = (): Promise<void> => {
     destroyPromise ??= (async () => {
       destroyed = true;
+      connections.lock();
       transactions.invalidateQuotes();
       detachWallet();
+      detachSelection();
       backup.lock();
       const previous = chain;
       chain = (async () => {

@@ -19,7 +19,7 @@ import type { MiniAppOrigin } from "../requests/types.ts";
 import type { SparkController } from "../spark/controller.ts";
 import { SPARK_L1_NETWORK } from "../spark/l1.ts";
 import type { ConnectionController, ConnectionOrigin } from "./controller.ts";
-import { LIGHTNING_METHODS } from "./controller.ts";
+import { LIGHTNING_METHODS, useSession } from "./controller.ts";
 import {
   invalidParams,
   paymentPending,
@@ -154,17 +154,28 @@ export class WeblnHandler {
   }
 
   async handle(origin: string | MiniAppOrigin, request: WeblnRequest): Promise<unknown> {
+    const { connections } = this.options;
+    const caller = connections.checkOrigin(origin);
     const lane = this.mustLane();
-    const caller = this.options.connections.checkOrigin(origin);
-    if (request.method === "enable") {
-      if (this.options.connections.lightningPolicy(caller.origin) === undefined) {
-        await this.options.connections.request(caller, { kind: "connect", namespace: "lightning" });
+    if (request.method === "enable" && connections.lightningPolicy(caller.origin) === undefined) {
+      await connections.request(caller, { kind: "connect", namespace: "lightning" });
+      if (connections.lightningPolicy(caller.origin) === undefined) {
+        throw unauthorized();
       }
-      await this.options.connections.touch(caller.origin);
-      return true;
     }
-    this.options.connections.authorize(caller.origin, "lightning", request.method);
-    await this.options.connections.touch(caller.origin);
+    connections.authorize(caller.origin, "lightning", request.method);
+    return useSession(
+      connections,
+      caller.origin,
+      () => request.method === "enable" || this.dispatch(caller, request, lane),
+    );
+  }
+
+  private dispatch(
+    caller: ConnectionOrigin,
+    request: WeblnRequest,
+    lane: NonNullable<WeblnHandlerOptions["lightning"]>,
+  ): unknown {
     const ref = this.ref(caller.origin, lane);
     switch (request.method) {
       case "getInfo":

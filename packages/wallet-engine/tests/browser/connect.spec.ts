@@ -769,9 +769,13 @@ test("window wallet-standard getWallets → solana connect → signMessage verif
   );
   await expect.poll(() => rig.connections.pending().length, { timeout: 10_000 }).toBe(1);
   const [pending] = rig.connections.pending();
+  const preview = await rig.connections.previewConnection(pending?.id ?? "");
   await rig.connections.approveConnection(pending?.id ?? "", {
     accounts: [],
     network: "",
+    scopes: Object.fromEntries(
+      Object.entries(preview.scopes).map(([net, scope]) => [net, scope.availableAccounts]),
+    ),
   });
   const { accounts } = (await connected) as { accounts: unknown[] };
   expect(accounts).toHaveLength(1);
@@ -825,7 +829,14 @@ test("window wallet-standard solana:signIn verifies with verifySignIn in the pag
   })()`);
   await expect.poll(() => rig.connections.pending().length, { timeout: 10_000 }).toBe(1);
   const [pending] = rig.connections.pending();
-  await rig.connections.approveConnection(pending?.id ?? "", { accounts: [], network: "" });
+  const preview = await rig.connections.previewConnection(pending?.id ?? "");
+  await rig.connections.approveConnection(pending?.id ?? "", {
+    accounts: [],
+    network: "",
+    scopes: Object.fromEntries(
+      Object.entries(preview.scopes).map(([net, scope]) => [net, scope.availableAccounts]),
+    ),
+  });
   await expect
     .poll(
       () =>
@@ -883,7 +894,14 @@ test("window wallet-standard bitcoin connect → signMessage verifies in the pag
   await expect.poll(() => rig.connections.pending().length, { timeout: 10_000 }).toBe(1);
   const [pending] = rig.connections.pending();
   expect(pending?.namespace).toBe("bip122");
-  await rig.connections.approveConnection(pending?.id ?? "", { accounts: [], network: BTC_NET });
+  const preview = await rig.connections.previewConnection(pending?.id ?? "");
+  await rig.connections.approveConnection(pending?.id ?? "", {
+    accounts: [],
+    network: BTC_NET,
+    scopes: Object.fromEntries(
+      Object.entries(preview.scopes).map(([net, scope]) => [net, scope.availableAccounts]),
+    ),
+  });
   const { accounts } = (await connected) as { accounts: Array<{ address: string }> };
   expect(accounts.map((a) => a.address.slice(0, 4))).toStrictEqual(["bc1p", "bc1q"]);
 
@@ -933,7 +951,14 @@ test("window wallet-standard bitcoin:signTransaction signs a PSBT in the page", 
   );
   await expect.poll(() => rig.connections.pending().length, { timeout: 10_000 }).toBe(1);
   const [pending] = rig.connections.pending();
-  await rig.connections.approveConnection(pending?.id ?? "", { accounts: [], network: BTC_NET });
+  const preview = await rig.connections.previewConnection(pending?.id ?? "");
+  await rig.connections.approveConnection(pending?.id ?? "", {
+    accounts: [],
+    network: BTC_NET,
+    scopes: Object.fromEntries(
+      Object.entries(preview.scopes).map(([net, scope]) => [net, scope.availableAccounts]),
+    ),
+  });
   const { accounts } = (await connected) as { accounts: Array<{ address: string }> };
   const address = accounts[0]?.address ?? "";
 

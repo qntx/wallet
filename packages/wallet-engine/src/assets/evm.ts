@@ -100,7 +100,15 @@ export async function callToken(
   fn: "symbol" | "decimals",
 ): Promise<string | number | undefined> {
   const data = encodeFunctionData({ abi: ERC20_ABI, functionName: fn });
-  const result = await evmRpcHex(client, "eth_call", [{ to: token, data }, "latest"]);
+  let result: string;
+  try {
+    result = await evmRpcHex(client, "eth_call", [{ to: token, data }, "latest"]);
+  } catch (error) {
+    if (isRevertError(error)) {
+      return undefined;
+    }
+    throw error;
+  }
   if (!isHex(result)) {
     return undefined;
   }
@@ -110,6 +118,14 @@ export async function callToken(
     return undefined;
   }
 }
+
+const isRevertError = (e: unknown): boolean =>
+  typeof e === "object" &&
+  e !== null &&
+  (("code" in e && e.code === 3) ||
+    ("name" in e &&
+      (e.name === "ExecutionRevertedError" || e.name === "ContractFunctionRevertedError")) ||
+    ("cause" in e && isRevertError(e.cause)));
 
 const batches = <T>(items: ReadonlyArray<T>): ReadonlyArray<ReadonlyArray<T>> => {
   const out: T[][] = [];

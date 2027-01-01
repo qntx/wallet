@@ -11,12 +11,19 @@ import type {
   WalletConnectOrigin,
 } from "../requests/types.ts";
 import type {
+  AccountGroup,
   BitcoinPurpose,
   ConnectionController,
   ConnectionOrigin,
   ConnectionSession,
 } from "./controller.ts";
-import { BITCOIN_METHODS, BITCOIN_PURPOSES, sessionAccounts } from "./controller.ts";
+import {
+  BITCOIN_METHODS,
+  BITCOIN_PURPOSES,
+  sameGroup,
+  sessionAccounts,
+  useSession,
+} from "./controller.ts";
 import {
   ProviderError,
   batchStopped,
@@ -24,7 +31,7 @@ import {
   invalidParams,
   toProviderError,
 } from "./errors.ts";
-import { SessionEvents } from "./subscription.ts";
+import { SessionEvents, diffScopeSessions } from "./subscription.ts";
 import { BLIND_SIGNING_MESSAGE, utf8Text } from "./text.ts";
 
 /**
@@ -133,11 +140,13 @@ export class BitcoinWalletHandler implements BitcoinHandler {
     this.options = options;
     this.events = new SessionEvents(options.connections, async (before, after) =>
       Promise.all(
-        diffSessions(before, after).map(async ({ origin, session }): Promise<BitcoinEvent> => ({
-          name: "bitcoinAccountsChanged",
-          origin,
-          accounts: await this.sessionAccountsChanged(session),
-        })),
+        diffScopeSessions(before, after, "bip122:").map(
+          async ({ origin, session }): Promise<BitcoinEvent> => ({
+            name: "bitcoinAccountsChanged",
+            origin,
+            accounts: await this.sessionAccountsChanged(session, after.selectedGroup),
+          }),
+        ),
       ),
     );
   }
@@ -158,6 +167,12 @@ export class BitcoinWalletHandler implements BitcoinHandler {
       await this.options.connections.revoke(caller.origin);
       return {};
     }
+    return useSession(this.options.connections, caller.origin, async () =>
+      this.sign(caller, request),
+    );
+  }
+
+  private async sign(caller: ConnectionOrigin, request: BitcoinRequest): Promise<unknown> {
     if (request.method === "bitcoin:signMessage") {
       return this.signMessage(caller, request);
     }
@@ -177,23 +192,26 @@ export class BitcoinWalletHandler implements BitcoinHandler {
     const purposes = purposesOf(request.params);
     const network = request.network ?? this.options.bitcoinNetwork();
     let binding = this.options.connections.sessionAccounts(caller.origin, network);
-    await (binding === undefined
-      ? this.options.connections.request(caller, { kind: "connect", namespace: "bip122" })
-      : this.options.connections.touch(caller.origin));
-    binding = this.options.connections.sessionAccounts(caller.origin, network);
+    if (binding === undefined && caller.kind !== "walletconnect") {
+      await this.options.connections.request(caller, { kind: "connect", namespace: "bip122" });
+      binding = this.options.connections.sessionAccounts(caller.origin, network);
+    }
     if (binding === undefined) {
       throw new ProviderError(4100, "the wallet is not connected");
     }
-    const { group } = binding;
-    const accounts = await Promise.all(
-      purposes.map(async (purpose) => {
-        const account = await this.walletAccount(group, network, purpose);
-        if (account.address !== binding.addresses[BITCOIN_PURPOSES.indexOf(purpose)]) {
-          throw new ProviderError(-32603, "the session's account does not derive for its group");
-        }
-        return account;
-      }),
+    const grant = this.options.connections.session(caller.origin);
+    const { group, addresses } = binding;
+    const derived = await Promise.all(
+      purposes.map(async (purpose) => this.walletAccount(group, network, purpose)),
     );
+    const accounts = derived.filter((account) => addresses.includes(account.address));
+    if (accounts.length === 0) {
+      throw new ProviderError(4100, "the wallet is not connected");
+    }
+    // WalletConnect also derives these for unsolicited events; only its request adapter credits use.
+    if (caller.kind !== "walletconnect" && grant !== undefined) {
+      await this.options.connections.touch(grant);
+    }
     return { accounts };
   }
 
@@ -229,9 +247,11 @@ export class BitcoinWalletHandler implements BitcoinHandler {
       throw new ProviderError(4100, "no bitcoin account for this origin");
     }
     const { address, message } = signMessageParams(request.params);
-    const purpose = BITCOIN_PURPOSES.find(
-      (p) => binding.addresses[BITCOIN_PURPOSES.indexOf(p)] === address,
-    );
+    if (!binding.addresses.includes(address)) {
+      throw new ProviderError(4100, "account is not a connected account");
+    }
+    const derived = await this.purposeMap(binding.group, network);
+    const purpose = derived.get(address);
     if (purpose === undefined) {
       throw new ProviderError(4100, "account is not a connected account");
     }
@@ -292,10 +312,9 @@ export class BitcoinWalletHandler implements BitcoinHandler {
     ) {
       throw invalidParams("chain is not the connected network");
     }
+    const derived = await this.purposeMap(binding.group, network);
     const templateOf = (address: string): BitcoinAccount["template"] => {
-      const purpose = BITCOIN_PURPOSES.find(
-        (p) => binding.addresses[BITCOIN_PURPOSES.indexOf(p)] === address,
-      );
+      const purpose = binding.addresses.includes(address) ? derived.get(address) : undefined;
       if (purpose === undefined) {
         throw new ProviderError(4100, "account is not a connected account");
       }
@@ -348,9 +367,26 @@ export class BitcoinWalletHandler implements BitcoinHandler {
    * A `change` event's accounts, derived only from the session after the write: the binding's
    * `payment` and `ordinals` accounts — empty when the session is gone or none are bound.
    */
+  private async purposeMap(
+    group: { readonly walletId: string; readonly groupIndex: number },
+    network: string,
+  ): Promise<ReadonlyMap<string, BitcoinPurpose>> {
+    const pairs = await Promise.all(
+      BITCOIN_PURPOSES.map(async (purpose) => {
+        const account = await this.options.bitcoinAccount(group, network, purpose);
+        return [account.address, purpose] as const;
+      }),
+    );
+    return new Map(pairs);
+  }
+
   private async sessionAccountsChanged(
     session: ConnectionSession | undefined,
+    selectedGroup: AccountGroup | undefined,
   ): Promise<BitcoinWalletAccount[]> {
+    if (session === undefined || !sameGroup(session.group, selectedGroup)) {
+      return [];
+    }
     const network = this.options.bitcoinNetwork();
     const binding = sessionAccounts(session, network);
     if (binding === undefined) {
@@ -358,9 +394,9 @@ export class BitcoinWalletHandler implements BitcoinHandler {
     }
     try {
       const accounts = await Promise.all(
-        BITCOIN_PURPOSES.map(async (purpose, index) => {
+        BITCOIN_PURPOSES.map(async (purpose) => {
           const account = await this.walletAccount(binding.group, network, purpose);
-          return account.address === binding.addresses[index] ? account : undefined;
+          return binding.addresses.includes(account.address) ? account : undefined;
         }),
       );
       return accounts.filter((account) => account !== undefined);
@@ -479,40 +515,3 @@ const transactionInputs = (params: unknown): ReadonlyArray<TransactionInput> => 
     };
   });
 };
-
-const byOrigin = (
-  sessions: Readonly<Record<string, ConnectionSession>>,
-): Map<string, ConnectionSession> =>
-  new Map(Object.values(sessions).map((s) => [s.origin.origin, s]));
-
-const bitcoinAccountList = (session: ConnectionSession): ReadonlyArray<string> =>
-  Object.entries(session.scopes)
-    .filter(([network]) => network.startsWith("bip122:"))
-    .flatMap(([, scope]) => scope.accounts.map((a) => a.slice(a.lastIndexOf(":") + 1)));
-
-/**
- * The origins whose `bip122` scope's accounts changed between the two snapshots, each with the
- * session after the write (`undefined` when the session is gone).
- */
-function diffSessions(
-  before: Readonly<Record<string, ConnectionSession>>,
-  after: Readonly<Record<string, ConnectionSession>>,
-): ReadonlyArray<{ origin: string; session: ConnectionSession | undefined }> {
-  const events: Array<{ origin: string; session: ConnectionSession | undefined }> = [];
-  const prev = byOrigin(before);
-  const next = byOrigin(after);
-  for (const [origin, session] of prev) {
-    const now = next.get(origin);
-    const was = bitcoinAccountList(session).join(",");
-    const is = now === undefined ? "" : bitcoinAccountList(now).join(",");
-    if (was !== is) {
-      events.push({ origin, session: now });
-    }
-  }
-  for (const [origin, session] of next) {
-    if (!prev.has(origin) && bitcoinAccountList(session).length > 0) {
-      events.push({ origin, session });
-    }
-  }
-  return events;
-}

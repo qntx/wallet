@@ -24,8 +24,9 @@ import type {
   ConnectionController,
   ConnectionOrigin,
   ConnectionSession,
+  ConnectionState,
 } from "./controller.ts";
-import { evmChainId } from "./controller.ts";
+import { evmChainId, evmSession, sameGroup, useSession } from "./controller.ts";
 import {
   ProviderError,
   internalError,
@@ -36,7 +37,7 @@ import {
   unrecognizedChain,
   unsupportedMethod,
 } from "./errors.ts";
-import { SessionEvents } from "./subscription.ts";
+import { SessionEvents, byOrigin } from "./subscription.ts";
 
 export type Eip1193Request = {
   readonly method: string;
@@ -159,8 +160,9 @@ export class Eip1193Handler {
     const { connections } = this.options;
     const caller = connections.checkOrigin(origin);
     const { method } = request;
+    const use = async <T>(op: () => Promise<T> | T) => useSession(connections, caller.origin, op);
     if (method === "wallet_watchAsset") {
-      return this.watchAsset(caller, request.network, request.params);
+      return use(async () => this.watchAsset(caller, request.network, request.params));
     }
     const params = paramList(request.params);
     if (REFUSED.has(method)) {
@@ -168,17 +170,17 @@ export class Eip1193Handler {
     }
     switch (method) {
       case "eth_accounts":
-        return this.accounts(caller.origin);
+      case "wallet_getPermissions": {
+        const result =
+          method === "eth_accounts" ? this.accounts(caller.origin) : this.permissions(caller);
+        return result.length === 0 ? result : use(() => result);
+      }
       case "eth_chainId":
-        return hexChainId(
-          connections.session(caller.origin)?.currentNetwork ?? this.options.defaultNetwork(),
-        );
+        return hexChainId(this.network(caller.origin));
       case "eth_requestAccounts":
         return this.requestAccounts(caller);
       case "wallet_requestPermissions":
         await this.requestAccounts(caller);
-        return this.permissions(caller);
-      case "wallet_getPermissions":
         return this.permissions(caller);
       case "wallet_revokePermissions":
         await connections.revoke(caller.origin);
@@ -188,19 +190,19 @@ export class Eip1193Handler {
       case "wallet_addEthereumChain":
         return this.addChain(caller, params[0]);
       case "personal_sign":
-        return this.personalSign(caller, request.network, params);
+        return use(async () => this.personalSign(caller, request.network, params));
       case "eth_signTypedData_v4":
-        return this.typedData(caller, request.network, params);
+        return use(async () => this.typedData(caller, request.network, params));
       case "eth_sendTransaction":
-        return this.sendTransaction(caller, request.network, params[0]);
+        return use(async () => this.sendTransaction(caller, request.network, params[0]));
       case "wallet_getCapabilities":
-        return this.getCapabilities(caller.origin, params);
+        return use(async () => this.getCapabilities(caller.origin, params));
       case "wallet_sendCalls":
-        return this.sendCalls(caller, request.network, params);
+        return use(async () => this.sendCalls(caller, request.network, params));
       case "wallet_getCallsStatus":
         return this.callsStatus(caller.origin, params, false);
       case "wallet_showCallsStatus":
-        return this.callsStatus(caller.origin, params, true);
+        return use(async () => this.callsStatus(caller.origin, params, true));
       default:
         break;
     }
@@ -216,19 +218,24 @@ export class Eip1193Handler {
     throw new ProviderError(-32601, `${method} does not exist`);
   }
 
-  /** The session's bound accounts on its current network — the page's `eth_accounts`. */
+  private network(origin: string): string {
+    return (
+      evmSession(this.options.connections.session(origin))?.currentNetwork ??
+      this.options.defaultNetwork()
+    );
+  }
+
   private accounts(origin: string): ReadonlyArray<string> {
-    const { connections } = this.options;
-    const session = connections.session(origin);
-    return connections.sessionAccounts(origin, session?.currentNetwork ?? "")?.addresses ?? [];
+    return this.activeGrant(origin)?.addresses ?? [];
   }
 
   private async requestAccounts(caller: ConnectionOrigin): Promise<ReadonlyArray<string>> {
     const { connections } = this.options;
-    if (this.accounts(caller.origin).length === 0) {
-      await connections.request(caller, { kind: "connect" });
+    const accounts = this.accounts(caller.origin);
+    if (accounts.length > 0) {
+      return useSession(connections, caller.origin, () => accounts);
     }
-    await connections.touch(caller.origin);
+    await connections.request(caller, { kind: "connect" });
     return this.accounts(caller.origin);
   }
 
@@ -257,14 +264,13 @@ export class Eip1193Handler {
     if (!connections.isEnabled(network)) {
       throw chainNotEnabled(chainId);
     }
-    const session = connections.session(origin);
-    if (session === undefined) {
-      throw unauthorized();
-    }
+    const session = this.requiredSession(origin);
     if (session.scopes[network] === undefined) {
       await connections.request(caller, { kind: "network", network });
-    } else if (session.currentNetwork !== network) {
-      await connections.setCurrentNetwork(origin, network);
+    } else if (session.currentNetwork === network) {
+      await connections.touch(session);
+    } else {
+      await connections.setCurrentNetwork(origin, network, session);
     }
     return null;
   }
@@ -305,11 +311,15 @@ export class Eip1193Handler {
       throw invalidParams("rpcUrls must be a non-empty array of strings");
     }
     const network = `eip155:${Number.parseInt(chainId, 16)}`;
-    if (!connections.isEnabled(network)) {
+    const enabled = connections.isEnabled(network);
+    if (!enabled && !connections.canEnableNetwork(network)) {
       throw chainNotEnabled(chainId);
     }
-    const session = connections.session(origin);
-    if (session !== undefined && session.scopes[network] === undefined) {
+    const session = this.activeGrant(origin)?.session;
+    if (!enabled && session === undefined) {
+      throw unauthorized();
+    }
+    if (session !== undefined && (!enabled || session.scopes[network] === undefined)) {
       await connections.request(caller, { kind: "network", network, activate: false });
     }
     return null;
@@ -327,9 +337,12 @@ export class Eip1193Handler {
       throw invalidParams("params must be { type: 'ERC20', options: { address } }");
     }
     const { options } = arg;
-    const { address, chainId } = options;
+    const { address, chainId, symbol } = options;
     if (typeof address !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(address)) {
       throw invalidParams("options.address must be an EVM address");
+    }
+    if (symbol !== undefined && typeof symbol !== "string") {
+      throw invalidParams("invalid options.symbol");
     }
     if (chainId !== undefined && Number(chainId) !== evmChainId(session.currentNetwork)) {
       throw invalidParams("options.chainId does not match the session network");
@@ -345,12 +358,12 @@ export class Eip1193Handler {
       const pending = await requests.prepare({
         method: "watch-asset",
         origin: caller,
-        account: { kind: "hd", ...binding.group, template: "evm.bip44" },
+        account: this.accountFor(binding.group),
         network: session.currentNetwork,
         address,
+        ...(symbol === undefined ? {} : { symbol }),
       });
       await requests.outcome(pending.id);
-      await connections.touch(caller.origin);
       return true;
     } catch (error) {
       throw toProviderError(error);
@@ -497,8 +510,8 @@ export class Eip1193Handler {
     group: AccountGroup,
     build: (account: AccountRef) => SignRequest,
   ): Promise<string> {
-    const { connections, requests } = this.options;
-    const account = { kind: "hd", ...group, template: "evm.bip44" } as const;
+    const { requests } = this.options;
+    const account = this.accountFor(group);
     try {
       const pending = await requests.prepare({
         method: "evm-sign",
@@ -508,7 +521,6 @@ export class Eip1193Handler {
         request: build(account),
       });
       const result = await requests.outcome(pending.id);
-      await connections.touch(caller.origin);
       if ("signature" in result && result.signature instanceof Uint8Array) {
         return `0x${bytesToHex(result.signature)}`;
       }
@@ -521,8 +533,18 @@ export class Eip1193Handler {
     }
   }
 
+  private activeGrant(origin: string) {
+    const { connections } = this.options;
+    const session = evmSession(connections.session(origin));
+    if (session === undefined) {
+      return undefined;
+    }
+    const binding = connections.sessionAccounts(origin, session.currentNetwork);
+    return binding === undefined ? undefined : { session, addresses: binding.addresses };
+  }
+
   private requiredSession(origin: string): ConnectionSession {
-    const session = this.options.connections.session(origin);
+    const session = this.activeGrant(origin)?.session;
     if (session === undefined) {
       throw unauthorized();
     }
@@ -746,7 +768,6 @@ export class Eip1193Handler {
       },
     });
     const result = await this.options.requests.outcome(pending.id);
-    await this.options.connections.touch(caller.origin);
     if (!("id" in result)) {
       throw internalError("the transaction has no tracked id");
     }
@@ -769,7 +790,6 @@ export class Eip1193Handler {
       fee: "normal",
     });
     const result = await this.options.requests.outcome(pending.id);
-    await this.options.connections.touch(caller.origin);
     if (!("id" in result)) {
       throw internalError("the batch has no tracked id");
     }
@@ -842,8 +862,8 @@ export class Eip1193Handler {
     method: string,
     params: ReadonlyArray<unknown>,
   ): Promise<unknown> {
-    const { connections, networks } = this.options;
-    const network = connections.session(origin)?.currentNetwork ?? this.options.defaultNetwork();
+    const { networks } = this.options;
+    const network = this.network(origin);
     try {
       return await networks.client(network).transport.request({ method, params: [...params] });
     } catch (error) {
@@ -864,23 +884,28 @@ const notOnChain = (tx: TrackedTransaction): boolean =>
 const reverted = (tx: TrackedTransaction): boolean =>
   tx.state === "failed" && tx.hash !== undefined;
 
-function currentAccounts(session: ConnectionSession): ReadonlyArray<string> {
+function currentAccounts(
+  session: ConnectionSession,
+  selectedGroup: AccountGroup | undefined,
+): ReadonlyArray<string> {
+  if (!sameGroup(session.group, selectedGroup)) {
+    return [];
+  }
   return (
     session.scopes[session.currentNetwork]?.accounts.map((a) => a.slice(a.lastIndexOf(":") + 1)) ??
     []
   );
 }
 
-const byOrigin = (sessions: Readonly<Record<string, ConnectionSession>>) =>
-  new Map(Object.values(sessions).map((s) => [s.origin.origin, s]));
+const hasEvmNetwork = (session: ConnectionSession) => evmSession(session) !== undefined;
 
 function diffSessions(
-  before: Readonly<Record<string, ConnectionSession>>,
-  after: Readonly<Record<string, ConnectionSession>>,
+  before: ConnectionState,
+  after: ConnectionState,
 ): ReadonlyArray<Eip1193Event> {
   const events: Eip1193Event[] = [];
-  const prev = byOrigin(before);
-  const next = byOrigin(after);
+  const prev = byOrigin(before.sessions, hasEvmNetwork);
+  const next = byOrigin(after.sessions, hasEvmNetwork);
   for (const [origin, session] of prev) {
     const now = next.get(origin);
     if (now === undefined) {
@@ -890,16 +915,16 @@ function diffSessions(
     if (now.currentNetwork !== session.currentNetwork) {
       events.push({ name: "chainChanged", origin, chainId: hexChainId(now.currentNetwork) });
     }
-    const was = currentAccounts(session).join(",");
-    const is = currentAccounts(now).join(",");
-    if (was !== is) {
-      events.push({ name: "accountsChanged", origin, accounts: currentAccounts(now) });
+    const prevAccounts = currentAccounts(session, before.selectedGroup);
+    const nextAccounts = currentAccounts(now, after.selectedGroup);
+    if (prevAccounts.join(",") !== nextAccounts.join(",")) {
+      events.push({ name: "accountsChanged", origin, accounts: nextAccounts });
     }
   }
   for (const [origin, session] of next) {
     if (!prev.has(origin)) {
       events.push({ name: "connect", origin, chainId: hexChainId(session.currentNetwork) });
-      const accounts = currentAccounts(session);
+      const accounts = currentAccounts(session, after.selectedGroup);
       if (accounts.length > 0) {
         // A fresh session's accounts went from [] to the granted set — an accountsChanged, so a
         // page listening for it (standard EIP-1193 on-connect behavior) is notified too.

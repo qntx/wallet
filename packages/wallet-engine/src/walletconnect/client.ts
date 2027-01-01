@@ -13,7 +13,8 @@ import { getSdkError, parseUri } from "@walletconnect/utils";
 import type { Wallet } from "@qntx/wallet";
 
 import type { ConnectionScope, ConnectionSession, ConnectionState } from "../connect/controller.ts";
-import { evmChainId } from "../connect/controller.ts";
+import { evmChainId, sameGroup } from "../connect/controller.ts";
+import { InterruptedRequestError } from "../connect/errors.ts";
 import { MAX_MESSAGE_BYTES } from "../connect/protocol.ts";
 import { Controller } from "../controller.ts";
 import type { DeepReadonly, ReadonlyStore } from "../engine.ts";
@@ -136,11 +137,14 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
   >();
   private readonly heldAuths = new Map<number, SessionAuthenticate>();
   private readonly lastNetwork = new Map<string, string>();
+  private readonly lastActive = new Map<string, boolean>();
   private readonly gone = new Set<string>();
   private chain: Promise<void> = Promise.resolve();
   private reconcileScheduled = false;
   private establishing = 0;
   private disposed = false;
+  private generation = 0;
+  private readonly authenticating = new Set<string>();
   private walletIds = new Set<string>();
   private readonly off: Array<() => void> = [];
   private readonly options: WalletConnectOptions;
@@ -230,6 +234,9 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
     }
     this.off.length = 0;
     this.queue.dispose();
+    for (const origin of this.authenticating) {
+      this.options.engine.connections.invalidateOrigin(origin);
+    }
     try {
       await this.core.relayer.transportClose();
     } catch (error) {
@@ -289,6 +296,7 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
       readonly acknowledged?: ReadonlyArray<RiskFinding["code"]>;
     },
   ): Promise<ConnectionSession> {
+    const { generation } = this;
     const proposal = this.getState().proposals[id];
     const judged = this.judged.get(id);
     if (proposal === undefined || judged === undefined) {
@@ -343,6 +351,9 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
         scopes,
         async (bound) => this.settle(id, proposal, judged, bound),
       );
+      if (!this.ready(generation)) {
+        throw new WalletConnectError("locked", "the session owner changed");
+      }
       if (
         session.origin.kind === "walletconnect" &&
         judged.offer.namespaces["bip122"]?.events.includes("bip122_addressesChanged") === true
@@ -367,7 +378,14 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
     chainId: string,
   ): Promise<void> {
     try {
+      const session = this.options.engine.connections.session(origin.origin);
+      if (session === undefined || !this.ready()) {
+        return;
+      }
       const data = await bip122Addresses(this.options.engine, origin, chainId);
+      if (!this.current(session)) {
+        return;
+      }
       await this.kit.emitSessionEvent({
         topic,
         event: { name: "bip122_addressesChanged", data },
@@ -380,6 +398,9 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
 
   /** Turns the proposal down; the peer learns the rejection. */
   async reject(id: number): Promise<void> {
+    if (!this.ready()) {
+      throw new WalletConnectError("locked", "the wallet is locked");
+    }
     if (this.getState().proposals[id] === undefined) {
       throw new WalletConnectError("unknown-proposal", `unknown proposal ${id}`);
     }
@@ -410,6 +431,9 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
         events: [...offered.events],
       };
     }
+    if (!this.ready()) {
+      throw new WalletConnectError("locked", "the wallet is locked");
+    }
     const session = await this.kit.approveSession({ id, namespaces });
     return {
       kind: "walletconnect",
@@ -421,8 +445,21 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
     };
   }
 
-  private ready(): boolean {
-    return this.options.engine.connections.getState().ready;
+  private ready(generation = this.generation): boolean {
+    return (
+      !this.disposed &&
+      generation === this.generation &&
+      this.options.engine.connections.getState().ready
+    );
+  }
+
+  private current(session: StoredSession): boolean {
+    const current = this.options.engine.connections.session(session.origin.origin);
+    return (
+      this.ready() &&
+      current?.scopes === session.scopes &&
+      current.currentNetwork === session.currentNetwork
+    );
   }
 
   private removeProposal(id: number): void {
@@ -458,7 +495,11 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
       this.held.set(proposal.id, { proposal, verify: Promise.resolve(resolveVerify()) });
       return;
     }
+    const { generation } = this;
     const verify = await resolveVerify();
+    if (!this.ready(generation)) {
+      return;
+    }
     const verdict = judgeProposal(proposal, verify, {
       phishing: (url) => engine.phishing.check(url),
       isEnabled: (network) => engine.connections.isEnabled(network),
@@ -584,40 +625,49 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
       });
       return;
     }
+    const { generation } = this;
     const origin: WalletConnectOrigin = { ...session.origin, verify: item.verify };
+    let answer: ResultAnswer | ErrorAnswer;
     try {
       const result = await row.dispatch(
         { origin, network: item.chainId, method: item.method, params: item.params },
         engine,
       );
-      await this.respond(item, { id: item.id, jsonrpc: "2.0", result });
+      answer = { id: item.id, jsonrpc: "2.0", result };
     } catch (error) {
       if (this.queue.wasExpired(item.id)) {
         return;
       }
-      // A dispatch that failed because the vault locked goes back to the head — not answered.
-      if (!this.ready()) {
-        this.queue.requeue(item);
-        return;
+      // Only an unsigned interruption can resume after lock or client replacement.
+      if (error instanceof InterruptedRequestError && !this.ready(generation)) {
+        if (this.disposed) {
+          return;
+        }
+        if (this.options.wallet.getSnapshot().vault.status !== "unlocked") {
+          this.queue.requeue(item);
+          return;
+        }
       }
-      await this.respond(item, {
+      answer = { id: item.id, jsonrpc: "2.0", error: requestError(error) };
+    }
+    if (this.ready(generation)) {
+      await this.respond(item, answer);
+    } else if (this.core.history.records.get(item.id)?.topic === item.topic) {
+      // Retain the SDK's restart dedup marker, not a late signature or broadcast result.
+      await this.core.history.resolve({
         id: item.id,
         jsonrpc: "2.0",
-        error: requestError(error),
+        error: { code: 4100, message: "connection ended" },
       });
     }
   }
 
-  /**
-   * The peer gets its answer unless the request expired while it ran — then none is sent. A
-   * disposed client sends nothing either: the SDK keeps the request pending so the next instance
-   * recovers it instead of racing the dead instance's response.
-   */
+  /** Expired requests and inactive owners must not publish on the relay. */
   private async respond(
     item: SessionRequestItem,
     answer: ResultAnswer | ErrorAnswer,
   ): Promise<void> {
-    if (this.disposed || this.queue.wasExpired(item.id)) {
+    if (!this.ready() || this.queue.wasExpired(item.id)) {
       return;
     }
     try {
@@ -662,6 +712,7 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
   private sessionEnded(topic: string): void {
     this.queue.drop(topic);
     this.lastNetwork.delete(topic);
+    this.lastActive.delete(topic);
     this.scheduleReconcile();
   }
 
@@ -671,6 +722,16 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
 
   private onConnections(ready: boolean, wasReady: boolean): void {
     if (!ready) {
+      if (wasReady) {
+        this.generation += 1;
+        this.reconcileScheduled = false;
+        for (const origin of this.authenticating) {
+          this.options.engine.connections.invalidateOrigin(origin);
+        }
+        this.gone.clear();
+        this.lastNetwork.clear();
+        this.lastActive.clear();
+      }
       this.queue.setReady(false);
       return;
     }
@@ -704,21 +765,29 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
       this.heldAuths.set(event.id, event);
       return;
     }
-    await handleAuthenticate(event, {
-      kit: this.kit,
-      engine: this.options.engine,
-      now: this.options.now,
-      warn: (message, error) => this.options.logger.warn(message, error),
-      establish: async (work) => {
-        this.establishing += 1;
-        try {
-          return await work();
-        } finally {
-          this.establishing -= 1;
-          this.scheduleReconcile();
-        }
-      },
-    });
+    const { generation } = this;
+    const origin = walletConnectKey(event.topic);
+    this.authenticating.add(origin);
+    try {
+      await handleAuthenticate(event, {
+        current: () => this.ready(generation),
+        kit: this.kit,
+        engine: this.options.engine,
+        now: this.options.now,
+        warn: (message, error) => this.options.logger.warn(message, error),
+        establish: async (work) => {
+          this.establishing += 1;
+          try {
+            return await work();
+          } finally {
+            this.establishing -= 1;
+            this.scheduleReconcile();
+          }
+        },
+      });
+    } finally {
+      this.authenticating.delete(origin);
+    }
   }
 
   private readonly onSessionAuthenticate = (event: SessionAuthenticate): void => {
@@ -734,8 +803,12 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
   /** Async lifecycle work runs strictly serial so repoints and deletions never interleave. */
   private serialized(work: () => Promise<void>): void {
     const previous = this.chain;
+    const { generation } = this;
     this.chain = (async () => {
       await previous;
+      if (this.disposed || generation !== this.generation) {
+        return;
+      }
       try {
         await work();
       } catch (error) {
@@ -745,7 +818,7 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
   }
 
   private scheduleReconcile(): void {
-    if (this.disposed || !this.ready()) {
+    if (!this.ready()) {
       return;
     }
     if (this.reconcileScheduled) {
@@ -768,6 +841,7 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
     if (!this.ready()) {
       return;
     }
+    const { generation } = this;
     const active = this.kit.getActiveSessions();
     const ours = new Map<string, StoredSession>();
     for (const session of Object.values(engine.connections.getState().sessions)) {
@@ -778,6 +852,9 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
     // A session being settled right now is neither side's yet — disconnects wait for it.
     if (this.establishing === 0) {
       for (const topic of Object.keys(active)) {
+        if (!this.ready(generation)) {
+          return;
+        }
         if (!ours.has(topic) && !this.gone.has(topic)) {
           // oxlint-disable-next-line eslint/no-await-in-loop -- sessions process one at a time
           await this.kit
@@ -789,7 +866,7 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
       }
     }
     for (const [topic, session] of ours) {
-      if (this.gone.has(topic)) {
+      if (this.gone.has(topic) || !this.current(session)) {
         continue;
       }
       const live = active[topic];
@@ -817,11 +894,6 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
     const controlled = live.controller === live.self.publicKey;
     const drifted = recomputed !== undefined && !sameNamespaces(live.namespaces, recomputed);
     if (recomputed === undefined || (drifted && !controlled)) {
-      await this.kit
-        .disconnectSession({ topic, reason: getSdkError("USER_DISCONNECTED") })
-        .catch((error: unknown) => {
-          this.options.logger.warn("walletconnect disconnect failed", error);
-        });
       await this.options.engine.connections
         .revoke(session.origin.origin)
         .catch((error: unknown) => {
@@ -837,6 +909,9 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
         this.options.logger.warn("walletconnect session update failed", error);
       }
       for (const [chainId, accounts] of changed) {
+        if (!this.current(session)) {
+          return;
+        }
         const offered = recomputed[chainId.split(":")[0] ?? ""];
         if (offered !== undefined && offered.events.includes("accountsChanged")) {
           // oxlint-disable-next-line eslint/no-await-in-loop -- events go out in chain order
@@ -851,6 +926,7 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
             });
         }
         if (
+          this.current(session) &&
           session.origin.kind === "walletconnect" &&
           chainId.startsWith("bip122:") &&
           offered !== undefined &&
@@ -858,6 +934,69 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
         ) {
           // oxlint-disable-next-line eslint/no-await-in-loop -- events go out in chain order
           await this.emitBip122Addresses(session.origin, topic, chainId);
+        }
+      }
+    }
+    if (!this.current(session)) {
+      return;
+    }
+    const visible = sameGroup(
+      session.group,
+      this.options.engine.connections.getState().selectedGroup,
+    );
+    const wasVisible = this.lastActive.get(topic);
+    this.lastActive.set(topic, visible);
+    const snapshot = this.options.wallet.getSnapshot();
+    const walletExists =
+      session.group === undefined ||
+      snapshot.vault.status !== "unlocked" ||
+      snapshot.wallets.some((w) => w.walletId === session.group?.walletId);
+    if (controlled && walletExists && wasVisible !== undefined && wasVisible !== visible) {
+      for (const [chainId, scope] of Object.entries(session.scopes)) {
+        if (!this.current(session)) {
+          return;
+        }
+        const namespaceKey = chainId.split(":")[0] ?? "";
+        const offered = recomputed[namespaceKey];
+        const row = ROWS[namespaceKey];
+        if (
+          row !== undefined &&
+          offered !== undefined &&
+          offered.events.includes("accountsChanged")
+        ) {
+          // oxlint-disable-next-line eslint/no-await-in-loop -- events go out in chain order
+          await this.kit
+            .emitSessionEvent({
+              topic,
+              event: {
+                name: "accountsChanged",
+                data: visible ? [...row.accounts(scope)] : [],
+              },
+              chainId,
+            })
+            .catch((error: unknown) => {
+              this.options.logger.warn("walletconnect event failed", error);
+            });
+        }
+        if (
+          this.current(session) &&
+          session.origin.kind === "walletconnect" &&
+          chainId.startsWith("bip122:") &&
+          offered !== undefined &&
+          offered.events.includes("bip122_addressesChanged")
+        ) {
+          // oxlint-disable-next-line eslint/no-await-in-loop -- events go out in chain order
+          await (visible
+            ? this.emitBip122Addresses(session.origin, topic, chainId)
+            : this.kit
+                .emitSessionEvent({
+                  topic,
+                  event: { name: "bip122_addressesChanged", data: [] },
+                  chainId,
+                })
+                .catch((error: unknown) => {
+                  this.options.logger.warn("walletconnect event failed", error);
+                }));
         }
       }
     }
@@ -883,7 +1022,11 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
           this.options.logger.warn("walletconnect event failed", error);
         });
     }
-    if (controlled && live.expiry * 1000 - this.options.now() < EXTEND_WITHIN_MS) {
+    if (
+      controlled &&
+      this.current(session) &&
+      live.expiry * 1000 - this.options.now() < EXTEND_WITHIN_MS
+    ) {
       await this.kit.extendSession({ topic }).catch((error: unknown) => {
         this.options.logger.warn("walletconnect extend failed", error);
       });
@@ -903,7 +1046,11 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
     if (removed.length === 0) {
       return;
     }
+    const { generation } = this;
     this.serialized(async () => {
+      if (!this.ready(generation)) {
+        return;
+      }
       const active = this.kit.getActiveSessions();
       for (const session of Object.values(this.options.engine.connections.getState().sessions)) {
         if (
@@ -913,8 +1060,21 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
         ) {
           continue;
         }
+        if (!this.ready(generation)) {
+          return;
+        }
         const { topic } = session.origin;
+        try {
+          // oxlint-disable-next-line eslint/no-await-in-loop -- revoke locally before any relay acknowledgement
+          await this.options.engine.connections.revoke(session.origin.origin);
+        } catch (error) {
+          this.options.logger.warn("walletconnect revoke failed", error);
+          continue;
+        }
         this.gone.add(topic);
+        if (!this.ready(generation)) {
+          return;
+        }
         const live = active[topic];
         if (live !== undefined) {
           // oxlint-disable-next-line eslint/no-await-in-loop -- sessions process one at a time
@@ -923,6 +1083,9 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
             .catch((error: unknown) => {
               this.options.logger.warn("walletconnect disconnect failed", error);
             });
+          if (!this.ready(generation)) {
+            return;
+          }
           // oxlint-disable-next-line eslint/no-await-in-loop -- sessions process one at a time
           await this.core.pairing
             .disconnect({ topic: live.pairingTopic })
@@ -930,12 +1093,6 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
               this.options.logger.warn("walletconnect pairing disconnect failed", error);
             });
         }
-        // oxlint-disable-next-line eslint/no-await-in-loop -- sessions process one at a time
-        await this.options.engine.connections
-          .revoke(session.origin.origin)
-          .catch((error: unknown) => {
-            this.options.logger.warn("walletconnect revoke failed", error);
-          });
       }
     });
   }

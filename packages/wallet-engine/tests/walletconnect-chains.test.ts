@@ -1080,7 +1080,7 @@ describe("walletconnect bip122", () => {
   );
 
   it(
-    "emits bip122_addressesChanged after approval and again on a group switch",
+    "emits bip122_addressesChanged on approval, hides on ungranted switch, restores on return",
     { timeout: 150_000 },
     async () => {
       walletConnectRelay.reset();
@@ -1107,8 +1107,14 @@ describe("walletconnect bip122", () => {
       const other = await r.wallet.wallets.importMnemonic({ mnemonic: SECOND });
       r.engine.accounts.select(other.walletId, 0);
       await until(() => events.filter((e) => e.name === "bip122_addressesChanged").length > 1);
-      const second = events.at(-1)?.data as ReadonlyArray<{ address: string }> | undefined;
-      expect(second?.[0]?.address).not.toBe(BIP84_FIRST);
+      expect(events.at(-1)?.data).toStrictEqual([]);
+      // Switching back restores the consenting group's addresses.
+      r.engine.accounts.select(r.walletId, 0);
+      await until(() => events.filter((e) => e.name === "bip122_addressesChanged").length > 2);
+      expect(events.at(-1)?.data).toMatchObject([
+        { address: BIP84_FIRST, intention: "payment" },
+        { address: BIP86_FIRST, intention: "ordinal" },
+      ]);
       await r.wc.dispose();
     },
   );
