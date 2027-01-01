@@ -18,6 +18,10 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   previews with exact account/network commit validation, `wallet_addEthereumChain` enables disabled
   built-in EVM networks only after approval (returning `4902` otherwise), and approved
   `wallet_watchAsset` verifies on-chain ERC-20 metadata and persists `addedBy` website provenance.
+
+## [0.21.0] - 2027-01-01
+
+### Added
 - `@qntx/wallet-engine/apps/hyperliquid`: `disable` with `revoke: true` now confirms remote
   removal of both the trading agent key and any active builder fee authority (`0%`), throwing
   `HyperliquidError("incomplete-revocation")` with `remaining: { agent, builderFee }` on partial
@@ -3498,7 +3502,8 @@ engine is in this repository but not yet published to npm.
 - `@qntx/wallet-worker/node`: `createNodeWallet` runs the same kernel in `worker_threads`, with the test-only `createSoftwarePasskey`.
 - The kernel: BIP-39 (random with a backup quiz, import, export), passkey wallets (PRF output as BIP-39 entropy), BIP-32 and NIP-06 derivation, `walletId`, an XChaCha20-Poly1305 vault whose public headers are authenticated and record-kind agnostic (an unknown kind reports `corrupted` rather than silently dropping data), password and passkey factors with online rate limiting, sessions with idle and absolute limits, a statically composed Nostr module (derived keys, nsec, ncryptsec, generated, NIP-46 client; NIP-04, NIP-44 and batched NIP-59 unwrapping).
 
-[Unreleased]: https://github.com/qntx/wallet/compare/v0.20.0...HEAD
+[Unreleased]: https://github.com/qntx/wallet/compare/v0.21.0...HEAD
+[0.21.0]: https://github.com/qntx/wallet/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/qntx/wallet/compare/v0.19.0...v0.20.0
 [0.19.0]: https://github.com/qntx/wallet/compare/v0.18.0...v0.19.0
 [0.18.0]: https://github.com/qntx/wallet/compare/v0.17.0...v0.18.0
