@@ -142,10 +142,17 @@ const normalize = (value: PolymarketCredentials): PolymarketCredentials => {
   return normalized;
 };
 
-type Revocation = {
-  readonly phase: "local" | "api-key" | "approvals" | "revoked";
-  readonly operation: string;
-};
+type Revocation =
+  | { readonly phase: "local" | "approvals" | "revoked"; readonly operation: string }
+  | {
+      readonly phase: "api-key";
+      readonly operation: string;
+      /** Canceling a concurrent create changes the CAS bytes, not the owner of the DELETE. */
+      readonly revision?: string;
+    };
+
+const isMarkerId = (value: unknown): value is string =>
+  typeof value === "string" && /^0x[0-9a-f]{32}$/.test(value);
 
 type Snapshot =
   | { readonly raw: undefined; readonly credentials?: never; readonly revocation?: never }
@@ -185,15 +192,15 @@ export function createPolymarketCredentials(options: {
       return { raw };
     }
     const value = readJson(raw);
-    if (isRecord(value) && Object.keys(value).length === 2) {
-      const { phase, operation } = value;
+    if (isRecord(value) && isMarkerId(value["operation"])) {
+      const { phase, operation, revision } = value;
+      const fields = Object.keys(value).length;
+      if (phase === "api-key" && fields === 3 && isMarkerId(revision)) {
+        return { raw, revocation: { phase, operation, revision } };
+      }
       if (
-        (phase === "local" ||
-          phase === "api-key" ||
-          phase === "approvals" ||
-          phase === "revoked") &&
-        typeof operation === "string" &&
-        /^0x[0-9a-f]{32}$/.test(operation)
+        fields === 2 &&
+        (phase === "local" || phase === "api-key" || phase === "approvals" || phase === "revoked")
       ) {
         return { raw, revocation: { phase, operation } };
       }

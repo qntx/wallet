@@ -339,15 +339,15 @@ export function createPolymarketEnable(
     prior: Snapshot,
     operation: string,
   ): Promise<void> => {
+    const previous = prior.revocation;
+    const last = previous?.phase === "api-key" ? previous.revision : previous?.operation;
     const id = toHex(options.random(16));
     // Rewriting identical bytes would leave the delayed CAS admissible if the ID repeats.
-    const fenced = {
-      phase: prior.revocation?.phase ?? "local",
-      operation:
-        id === prior.revocation?.operation
-          ? toHex((BigInt(id) + 1n) % 2n ** 128n, { size: 16 })
-          : id,
-    };
+    const fresh = id === last ? toHex((BigInt(id) + 1n) % 2n ** 128n, { size: 16 }) : id;
+    const fenced =
+      previous?.phase === "api-key"
+        ? { ...previous, revision: fresh }
+        : { phase: previous?.phase ?? "local", operation: fresh };
     try {
       await options.credentials.transition(group, prior, fenced);
       return;
@@ -687,10 +687,27 @@ export function createPolymarketEnable(
           }
           if (!apiKeyRemaining) {
             flow.assertActive();
-            marker = await options.credentials.transition(group, marker, {
-              phase: "approvals",
-              operation,
-            });
+            const confirmed = { phase: "approvals", operation } as const;
+            try {
+              marker = await options.credentials.transition(group, marker, confirmed);
+            } catch (error) {
+              if (!(error instanceof PolymarketError && error.category === "busy")) {
+                throw error;
+              }
+              // The initial api-key marker has no revision. Only a canceled create can add
+              // one without changing its owner. Retry the local CAS once, never the DELETE.
+              const latest = await options.credentials.snapshot(group);
+              const owner = latest.revocation;
+              if (
+                owner?.phase !== "api-key" ||
+                owner.operation !== operation ||
+                owner.revision === undefined
+              ) {
+                throw error;
+              }
+              flow.assertActive();
+              marker = await options.credentials.transition(group, latest, confirmed);
+            }
           }
         }
         let remainingApprovals: ReadonlyArray<PolymarketRemainingApproval> = [];

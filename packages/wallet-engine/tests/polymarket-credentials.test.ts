@@ -167,6 +167,24 @@ describe("polymarket credential store", () => {
     expect(warns).toHaveLength(before + 1);
   });
 
+  // @spec WE-PM-REVOKE
+  it.each([
+    { phase: "api-key", revision: "invalid" },
+    { phase: "api-key", revision: `0x${"ab".repeat(16)}`, extra: true },
+    { phase: "revoked", revision: `0x${"ab".repeat(16)}` },
+  ])("preserves malformed $phase cancellation evidence (%#)", async (marker) => {
+    const memory = createMemoryEngineStore();
+    const storage = createAppStorage("polymarket", () => memory);
+    const raw = new TextEncoder().encode(
+      JSON.stringify({ operation: `0x${"cd".repeat(16)}`, ...marker }),
+    );
+    await storage.put(GROUP, "eip155:137", raw);
+    await expect(store(() => memory).snapshot(GROUP)).rejects.toMatchObject({
+      category: "malformed",
+    });
+    await expect(storage.get(GROUP, "eip155:137")).resolves.toStrictEqual(raw);
+  });
+
   it("a closed session maps every method to unlock-required", async () => {
     const credentials = store(() => undefined);
     await expect(credentials.get(GROUP)).rejects.toMatchObject({

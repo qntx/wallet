@@ -34,8 +34,10 @@ import {
 import { PolymarketError } from "../src/apps/polymarket/errors.ts";
 import type { PolymarketBuilder, PolymarketProvider } from "../src/apps/polymarket/provider.ts";
 import { derivePolymarketWallets } from "../src/apps/polymarket/wallets.ts";
+import { createAppStorage } from "../src/apps/storage.ts";
 import type { AppGroup } from "../src/apps/types.ts";
 import type { EligibilityResponse } from "../src/gateway/contract/eligibility.ts";
+import { sameBytes } from "../src/store/guard.ts";
 import type { EngineStore } from "../src/store/port.ts";
 import {
   MNEMONIC,
@@ -120,6 +122,7 @@ type PmFeed = {
   createReply?: Promise<void>;
   deriveApiKey?: { status: number; body: unknown };
   apiKeyDelete?: { status: number; body: unknown };
+  deleteReply?: Promise<void>;
   /** `/book` answer — a resting one-sided book by default (trade tests script their own). */
   book?: Record<string, unknown>;
   /** `POST /order` answer — `orderId` is echoed back as the accepted id when unset. */
@@ -234,6 +237,7 @@ const makeFetch = (feed: PmFeed, calls: Call[], now: () => number): typeof globa
         return Response.json(Math.floor(now() / 1000));
       }
       if (url.pathname === "/auth/api-key" && init?.method === "DELETE") {
+        await feed.deleteReply;
         const answer = feed.apiKeyDelete ?? { status: 200, body: "OK" };
         return Response.json(answer.body, { status: answer.status });
       }
@@ -1760,6 +1764,163 @@ it("verifies_full_revocation_on_disable", async () => {
   await w4.destroy();
 });
 
+const barrier = () => {
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { wait, release };
+};
+
+const interceptCredentialCas =
+  (
+    open: () => Promise<EngineStore>,
+    intercept: (commit: () => Promise<boolean>) => Promise<boolean>,
+  ) =>
+  async (): Promise<EngineStore> => {
+    const store = await open();
+    return {
+      ...store,
+      collection: (name) => {
+        const table = store.collection(name);
+        return {
+          ...table,
+          compareExchange: async (key, expected, next) => {
+            const commit = async () => table.compareExchange(key, expected, next);
+            return name === "apps.polymarket" && key.endsWith("/eip155:137")
+              ? intercept(commit)
+              : commit();
+          },
+        };
+      },
+    };
+  };
+
+const retryFullDisable = async (w: PmWorld) => {
+  let done = false;
+  const retry = w.apps.disable(w.group, "polymarket", { revoke: true }).finally(() => {
+    done = true;
+  });
+  void swallow(retry);
+  await until(() => done || w.pmState()?.requestId !== undefined);
+  if (!done) {
+    await w.approve(await pendingId(w));
+  }
+  await retry;
+};
+
+// @spec WE-PM-REVOKE
+it.each(["before commit", "after commit", "writer resumes first"])(
+  "keeps an in-flight key deletion scoped to its owner across canceled creation (%s)",
+  async (timing) => {
+    const open = restartableStore();
+    const { wait: deleteReply, release: finishDelete } = barrier();
+    const { wait: gate, release } = barrier();
+    let paused = false;
+    const openStore = interceptCredentialCas(open, async (commit) => {
+      if (paused) {
+        return commit();
+      }
+      const committed = timing === "after commit" ? await commit() : undefined;
+      paused = true;
+      await gate;
+      return committed ?? commit();
+    });
+    const feed = { transactions: [], nonce: "0", approvals: FULL_APPROVALS };
+    const a = await pmWorld({ ...feed, deleteReply }, { openStore: open, builder: false });
+    const b = await pmWorld(feed, { openStore, builder: false });
+    try {
+      expect(a.group).toStrictEqual(b.group);
+      for (const w of [a, b]) {
+        deployBeacon(w);
+        w.poly.call = () => `0x${"0".repeat(64)}`;
+      }
+      await importCreds(a);
+      await b.apps.acknowledgeTerms(b.group, "polymarket");
+      const disabling = a.apps.disable(a.group, "polymarket", { revoke: true });
+      void swallow(disabling);
+      await until(() => clobCalls(a, "/auth/api-key").some((c) => c.method === "DELETE"));
+      const enabling = b.apps.enable(b.group, "polymarket");
+      void swallow(enabling);
+      await b.approve(await pendingId(b));
+      await until(() => paused);
+      await b.apps.cancel(b.group, "polymarket");
+      if (timing === "writer resumes first") {
+        release();
+        await swallow(enabling);
+      }
+      finishDelete();
+      await disabling;
+      expect(a.pmState()?.step).toBeUndefined();
+      release();
+      await expect(enabling).rejects.toMatchObject({ stage: "invalidated" });
+      expect(clobCalls(b, "/auth/api-key")).toHaveLength(0);
+      a.feed.deriveApiKey = { status: 404, body: { error: "not found" } };
+      await retryFullDisable(a);
+      expect(a.pmState()?.step).toBeUndefined();
+      expect(a.typedData).toHaveLength(0);
+      expect(clobCalls(a, "/auth/derive-api-key")).toHaveLength(0);
+      expect(clobCalls(a, "/auth/api-key").map((c) => c.method)).toStrictEqual(["DELETE"]);
+    } finally {
+      finishDelete();
+      release();
+      await b.destroy();
+      await a.destroy();
+    }
+  },
+);
+
+// @spec WE-PM-REVOKE
+it.each(["replacement", "new revocation", "unchanged marker"])(
+  "refuses to record stale deletion evidence (%s)",
+  async (scenario) => {
+    const open = restartableStore();
+    const { wait: deleteReply, release: finishDelete } = barrier();
+    let refuse = false;
+    const openStore = interceptCredentialCas(open, async (commit) => {
+      if (refuse) {
+        refuse = false;
+        return false;
+      }
+      return commit();
+    });
+    const w = await pmWorld(
+      { transactions: [], nonce: "0", approvals: [], deleteReply },
+      { openStore },
+    );
+    try {
+      deployBeacon(w);
+      w.poly.call = () => `0x${"0".repeat(64)}`;
+      await importCreds(w);
+      const disabling = w.apps.disable(w.group, "polymarket", { revoke: true });
+      void swallow(disabling);
+      await until(() => clobCalls(w, "/auth/api-key").some((c) => c.method === "DELETE"));
+      const storage = createAppStorage("polymarket", w.session);
+      if (scenario === "replacement") {
+        await importCreds(w);
+      } else if (scenario === "new revocation") {
+        const other = {
+          phase: "api-key",
+          operation: `0x${"ab".repeat(16)}`,
+          revision: `0x${"cd".repeat(16)}`,
+        };
+        await storage.put(w.group, "eip155:137", new TextEncoder().encode(JSON.stringify(other)));
+      } else {
+        refuse = true;
+      }
+      const before = await storage.get(w.group, "eip155:137");
+      finishDelete();
+      await expect(disabling).rejects.toMatchObject({ category: "busy" });
+      const after = await storage.get(w.group, "eip155:137");
+      expect(before !== undefined && sameBytes(before, after)).toBe(true);
+      expect(clobCalls(w, "/auth/api-key").map((c) => c.method)).toStrictEqual(["DELETE"]);
+    } finally {
+      finishDelete();
+      await w.destroy();
+    }
+  },
+);
+
 const cancelScenarios = [
   "before commit",
   "lock revoked",
@@ -1781,51 +1942,33 @@ it.each(cancelScenarios)(
     let hold = false;
     let paused = false;
     let beforeFence: (() => Promise<void>) | undefined;
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
+    const { wait: gate, release } = barrier();
+    const openStore = interceptCredentialCas(open, async (commit) => {
+      if (!hold) {
+        const race = beforeFence;
+        beforeFence = undefined;
+        await race?.();
+        return commit();
+      }
+      hold = false;
+      let committed: boolean | undefined;
+      if (scenario === "writer wins") {
+        // Commit the delayed write just before the cancellation CAS.
+        beforeFence = async () => {
+          committed = await commit();
+        };
+      } else if (scenario !== "before commit" && !reopen) {
+        committed = await commit();
+      }
+      paused = true;
+      await gate;
+      const won = committed ?? (await commit());
+      if (reopen) {
+        await w.wallet.vault.lock();
+        await until(() => w.apps.getState().locked);
+      }
+      return won;
     });
-    const openStore = async (): Promise<EngineStore> => {
-      const store = await open();
-      return {
-        ...store,
-        collection: (name) => {
-          const table = store.collection(name);
-          return {
-            ...table,
-            compareExchange: async (key, expected, next) => {
-              if (!key.endsWith("/eip155:137")) {
-                return table.compareExchange(key, expected, next);
-              }
-              if (!hold) {
-                const race = beforeFence;
-                beforeFence = undefined;
-                await race?.();
-                return table.compareExchange(key, expected, next);
-              }
-              hold = false;
-              let committed: boolean | undefined;
-              if (scenario === "writer wins") {
-                // Commit the delayed write just before the cancellation CAS.
-                beforeFence = async () => {
-                  committed = await table.compareExchange(key, expected, next);
-                };
-              } else if (scenario !== "before commit" && !reopen) {
-                committed = await table.compareExchange(key, expected, next);
-              }
-              paused = true;
-              await gate;
-              const won = committed ?? (await table.compareExchange(key, expected, next));
-              if (reopen) {
-                await w.wallet.vault.lock();
-                await until(() => w.apps.getState().locked);
-              }
-              return won;
-            },
-          };
-        },
-      };
-    };
     const w = await pmWorld(
       { transactions: [], nonce: "0", approvals: FULL_APPROVALS },
       { openStore, builder: false },
@@ -1869,16 +2012,7 @@ it.each(cancelScenarios)(
       if (!dispatched) {
         w.feed.deriveApiKey = { status: 404, body: { error: "not found" } };
       }
-      let done = false;
-      const retry = revoke().finally(() => {
-        done = true;
-      });
-      void swallow(retry);
-      await until(() => done || w.pmState()?.requestId !== undefined);
-      if (!done) {
-        await w.approve(await pendingId(w));
-      }
-      await retry;
+      await retryFullDisable(w);
       expect(clobCalls(w, "/auth/derive-api-key")).toHaveLength(Number(dispatched));
       expect(clobCalls(w, "/auth/api-key").filter((c) => c.method === "DELETE")).toHaveLength(
         dispatched || replaced ? 2 : 1,
@@ -1938,15 +2072,7 @@ it.each(["before", "after"])(
 
     const next = await pmWorld(feed, { openStore: open });
     try {
-      let done = false;
-      const retry = next.apps.disable(next.group, "polymarket", { revoke: true }).finally(() => {
-        done = true;
-      });
-      await until(() => done || next.pmState()?.requestId !== undefined);
-      if (!done) {
-        await next.approve(await pendingId(next));
-      }
-      await retry;
+      await retryFullDisable(next);
       expect(clobCalls(next, "/auth/derive-api-key")).toHaveLength(Number(when === "after"));
       expect(clobCalls(next, "/auth/api-key").map((c) => c.method)).toStrictEqual(
         when === "after" ? ["DELETE"] : [],
