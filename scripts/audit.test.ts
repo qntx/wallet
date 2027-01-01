@@ -87,21 +87,14 @@ describe("expiredIgnoreFindings and activeIgnoreIds", () => {
 });
 
 describe("AUDITS", () => {
-  it("has no expired entries on 2026-12-31 or 2027-01-02 and expires all five temporary ignores on 2027-01-03", () => {
-    expect(expiredIgnoreFindings(AUDITS, "2026-12-31")).toStrictEqual([]);
-    expect(expiredIgnoreFindings(AUDITS, "2027-01-02")).toStrictEqual([]);
-    const expired = expiredIgnoreFindings(AUDITS, "2027-01-03");
-    expect(expired).toHaveLength(5);
-    expect(expired.some((line) => line.startsWith("bun.lock: GHSA-69rp-mmxg-f33g"))).toBe(true);
-    expect(expired.some((line) => line.startsWith("bun.lock: GHSA-p9q2-3w37-w9wr"))).toBe(true);
+  it("has no expired entries and keeps only the permanent dev-only ignores", () => {
+    expect(expiredIgnoreFindings(AUDITS, todayUtc())).toStrictEqual([]);
+    expect(expiredIgnoreFindings(AUDITS, "2099-01-01")).toStrictEqual([]);
     expect(
-      expired.some((line) => line.startsWith("apps/harness/bun.lock: GHSA-69rp-mmxg-f33g")),
-    ).toBe(true);
-    expect(
-      expired.some((line) => line.startsWith("apps/harness/bun.lock: GHSA-p9q2-3w37-w9wr")),
-    ).toBe(true);
-    expect(
-      expired.some((line) => line.startsWith("apps/harness/bun.lock: GHSA-w4g8-mp59-hhc3")),
-    ).toBe(true);
+      AUDITS.map((target) => ({ dir: target.dir, ids: activeIgnoreIds(target, "2099-01-01") })),
+    ).toStrictEqual([
+      { dir: ".", ids: ["GHSA-848j-6mx2-7j84"] },
+      { dir: "apps/harness", ids: ["GHSA-mrhx-c7xc-m3w5"] },
+    ]);
   });
 });
