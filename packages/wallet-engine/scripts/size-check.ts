@@ -82,7 +82,7 @@ const ENTRIES: ReadonlyArray<Entry> = [
   {
     name: "index",
     source: "src/index.ts",
-    /* Measured 210 039 B (205 495 B prior baseline) with SLIP-39 wallets, the Ethereum mainnet
+    /* Measured 210 056 B (205 495 B prior baseline) with SLIP-39 wallets, the Ethereum mainnet
        private-broadcast channel, transaction risk scan, maximum-send, custom EVM/Bitcoin fees,
        mini-app origins, payment-request URIs, Jupiter/0x platform fees, Across delivery tracking,
        non-prod Jupiter gating, the 100-seed Solana stake scan, and WE-NIP07-CONSENT (per-request

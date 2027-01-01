@@ -1084,6 +1084,49 @@ describe("WE-NIP07-CONSENT", () => {
     }
   });
 
+  // @spec WE-NIP07-CONSENT
+  test("ends decryption consent when leaving the active identity", async () => {
+    const r = await makeConsentRig();
+    const connect = r.connections.request(
+      { kind: "browser", origin: ORIGIN },
+      { kind: "connect", namespace: "nostr" },
+    );
+    await vi.waitFor(() => expect(r.connections.pending()).toHaveLength(1));
+    const signing = { kinds: [1] };
+    await r.connections.approveConnection(r.pendingId(), {
+      accounts: [],
+      network: "",
+      nostr: { pubkey: PUBKEY, policy: { signing, decrypt: "session" } },
+    });
+    await connect;
+    await r.connections.setActiveIdentity({ ...r.id0 });
+    expect(r.connections.nostrPolicy(ORIGIN)).toStrictEqual({ signing, decrypt: "session" });
+
+    const leaveAndReturn = async (
+      next: NostrKeyRef | undefined,
+      method: "nip04.decrypt" | "nip44.decrypt",
+    ) => {
+      await r.connections.setActiveIdentity(next);
+      expect(r.connections.nostrPolicy(ORIGIN)).toBeUndefined();
+      await r.connections.setActiveIdentity(r.id0);
+      expect(r.connections.nostrPolicy(ORIGIN)).toStrictEqual({ signing, decrypt: "ask" });
+      const before = r.decryptCalls.length;
+      const result = r.nip07.handle(ORIGIN, { method, params: [r.peerPubkey, "after-switch"] });
+      const request = await vi.waitFor(() => {
+        const pending = r.awaiting("nostr-decrypt");
+        expect.assert(pending !== undefined);
+        return pending;
+      });
+      expect(r.decryptCalls).toHaveLength(before);
+      await r.requests.approve(request.id, "nostr-decrypt", { consent: "session" });
+      await result;
+      expect(r.decryptCalls).toHaveLength(before + 1);
+    };
+    await leaveAndReturn(r.id1, "nip04.decrypt");
+    await leaveAndReturn(undefined, "nip44.decrypt");
+    await r.destroy();
+  });
+
   test("honors session decrypt consent without stored policy and clears it on expiry", async () => {
     // 1. Persisted session omitting optional nostrPolicy still honors in-memory session decrypt consent.
     const r1 = await makeConsentRig();

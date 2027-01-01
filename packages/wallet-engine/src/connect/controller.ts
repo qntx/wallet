@@ -1462,6 +1462,9 @@ export class ConnectionController extends Controller<ConnectionState> {
         await this.prepareWrite(this.options.nostrPubkey(ref));
       }
       this.requireOwner();
+      if (!sameIdentity(this.identity, ref)) {
+        this.sessionDecrypt.clear();
+      }
       this.identity = ref;
       this.update(({ activeIdentity: _gone, ...rest }) =>
         ref === undefined ? rest : { ...rest, activeIdentity: ref },
