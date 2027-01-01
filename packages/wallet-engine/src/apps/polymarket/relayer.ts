@@ -12,6 +12,7 @@
 import type { SetTimer } from "../spi.ts";
 import { DEPOSIT_WALLET_FACTORY, RELAYER_HOST } from "./constants.ts";
 import { PolymarketError } from "./errors.ts";
+import { REQUEST_TIMEOUT_MS } from "./http.ts";
 import type { PolymarketHttp } from "./http.ts";
 import { relayerSubmitResponse, relayerTransactions } from "./schemas.ts";
 
@@ -59,12 +60,9 @@ const hasForbiddenKey = (value: unknown): boolean => {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return false;
   }
-  for (const [key, nested] of Object.entries(value)) {
+  for (const key of Object.keys(value)) {
     const lower = key.toLowerCase();
     if (lower.startsWith("poly_builder_") || FORBIDDEN_BUILDER_KEYS.has(lower)) {
-      return true;
-    }
-    if (lower === "headers" && hasForbiddenKey(nested)) {
       return true;
     }
   }
@@ -163,8 +161,19 @@ export function createPolymarketRelayer(options: {
       throw new PolymarketError("builder-required", "relayer needs builder signer");
     }
     let raw: unknown;
+    let cancel: (() => void) | undefined;
+    const timeout = new Promise<never>((_resolve, reject) => {
+      cancel = options.setTimer(REQUEST_TIMEOUT_MS, () => {
+        reject(
+          new PolymarketError("timeout", "relayer submission uncertain; reconcile before retrying"),
+        );
+      });
+    });
     try {
-      raw = await options.builder.submit({ method: "POST", path: "/submit", body });
+      raw = await Promise.race([
+        options.builder.submit({ method: "POST", path: "/submit", body }),
+        timeout,
+      ]);
     } catch (error) {
       if (error instanceof PolymarketError) {
         if (
@@ -184,9 +193,9 @@ export function createPolymarketRelayer(options: {
           throw new PolymarketError("rejected", msg, { cause: error });
         }
       }
-      throw new PolymarketError("unavailable", "the relayer submit callback failed", {
-        cause: error,
-      });
+      throw new PolymarketError("unavailable", "the relayer submit callback failed");
+    } finally {
+      cancel?.();
     }
     const parsed = relayerSubmitResponse.safeParse(raw);
     if (!parsed.success) {

@@ -1006,7 +1006,8 @@ Incomplete venue facts omit `terms`; a conflicting parent rejects with `malforme
 Relayer submissions go through the host's authenticated server worker: `builder.submit` receives
 `{ method, path, body }` and returns `{ transactionID, state }` — no `POLY_BUILDER_*` headers or
 builder secrets ever reach the client (passing them in config is rejected synchronously). The host
-endpoint must authenticate its caller and restrict `path` to `/submit`.
+endpoint must authenticate its caller and restrict `path` to `/submit`. A 10-second callback
+timeout leaves submission uncertain: reconcile deployment or batch status rather than resending.
 
 ### Enablement
 

@@ -19,6 +19,7 @@ import { safeInt } from "../src/apps/polymarket/schemas.ts";
 import type { AppGroup } from "../src/apps/spi.ts";
 import { createAppStorage } from "../src/apps/storage.ts";
 import { createMemoryEngineStore } from "../src/store/memory.ts";
+import { manualTimers } from "./support/timers.ts";
 
 const GROUP: AppGroup = { walletId: "w", groupIndex: 0 };
 const WALLET = "0xBc0fF067b7740Eff76C1ca93c875Ba6B890d6B50" as const;
@@ -407,7 +408,46 @@ const createRelayerTestFetch = (
 };
 
 // @spec WE-PM-DEPOSIT-WALLET
+it("times out a stalled submit once and ignores late completion", async () => {
+  const timers = manualTimers();
+  const seen: Array<{ url: string; headers: Record<string, string> }> = [];
+  const http = createPolymarketHttp({
+    fetch: createRelayerTestFetch(seen),
+    setTimer: timers.setTimer,
+    now: () => NOW,
+  });
+  let finish!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  let calls = 0;
+  const relayer = createPolymarketRelayer({
+    http,
+    now: () => NOW,
+    setTimer: timers.setTimer,
+    builder: {
+      submit: async () => {
+        calls += 1;
+        await gate;
+        return { transactionID: "late", state: "STATE_NEW" };
+      },
+    },
+  });
+  const deployment = relayer.deploy(SIGNER, WALLET);
+  expect(timers.armed()).toBe(1);
+  await timers.fire();
+  await expect(deployment).rejects.toMatchObject({ category: "timeout" });
+  finish();
+  await gate;
+  await timers.fire();
+  expect(calls).toBe(1);
+  expect(seen).toHaveLength(0);
+  expect(timers.armed()).toBe(0);
+});
+
+// @spec WE-PM-DEPOSIT-WALLET
 it("submits_deposit_wallet_actions_without_client_builder_headers", async () => {
+  const timers = manualTimers();
   const seenFetch: Array<{ url: string; headers: Record<string, string> }> = [];
   const submitted: Array<{ method: string; path: string; body: string }> = [];
   let txCounter = 0;
@@ -450,10 +490,7 @@ it("submits_deposit_wallet_actions_without_client_builder_headers", async () => 
       },
     },
     now: () => NOW,
-    setTimer: (_ms, fn) => {
-      fn();
-      return () => undefined;
-    },
+    setTimer: timers.setTimer,
   });
   await relayer.deploy(SIGNER, WALLET);
   await relayer.submitBatch({
@@ -465,6 +502,7 @@ it("submits_deposit_wallet_actions_without_client_builder_headers", async () => 
     deadline: Math.floor(NOW / 1000) + 600,
     metadata: "Withdraw",
   });
+  expect(timers.armed()).toBe(0);
   expect(submitted).toHaveLength(2);
   expect(submitted[0]?.method).toBe("POST");
   expect(submitted[0]?.path).toBe("/submit");
@@ -505,10 +543,7 @@ it("submits_deposit_wallet_actions_without_client_builder_headers", async () => 
     http,
     builder: { submit: async () => Promise.resolve({ bad: true }) } as never,
     now: () => NOW,
-    setTimer: (_ms, fn) => {
-      fn();
-      return () => undefined;
-    },
+    setTimer: timers.setTimer,
   });
   await expect(badResp.deploy(SIGNER, WALLET)).rejects.toMatchObject({ category: "malformed" });
 
@@ -525,10 +560,7 @@ it("submits_deposit_wallet_actions_without_client_builder_headers", async () => 
       },
     },
     now: () => NOW,
-    setTimer: (_ms, fn) => {
-      fn();
-      return () => undefined;
-    },
+    setTimer: timers.setTimer,
   });
   await expect(
     staleNonce.submitBatch({
