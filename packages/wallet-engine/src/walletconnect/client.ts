@@ -53,6 +53,10 @@ export type WalletConnectMetadata = {
 export type WalletConnectOptions = {
   readonly projectId: string;
   readonly metadata: WalletConnectMetadata;
+  /** Optional per-namespace allowlist. When supplied, omitted namespaces are disabled. */
+  readonly methods?: Readonly<
+    Partial<Record<"eip155" | "solana" | "bip122", ReadonlyArray<string>>>
+  >;
   readonly storage: WalletConnectStorage;
   /** Overrides Reown's relay — tests and the gated e2e only. */
   readonly relayUrl?: string;
@@ -102,10 +106,23 @@ export type WalletConnect = {
 };
 
 /** One row per CAIP namespace the wallet serves. */
-const ROWS: Readonly<Record<string, NamespaceRow>> = {
-  eip155: eip155Row,
-  solana: solanaRow,
-  bip122: bip122Row,
+const enabledRows = (
+  policy: WalletConnectOptions["methods"],
+): Readonly<Record<string, NamespaceRow>> => {
+  const rows: Record<string, NamespaceRow> = {};
+  for (const [key, row] of [
+    ["eip155", eip155Row],
+    ["solana", solanaRow],
+    ["bip122", bip122Row],
+  ] as const) {
+    const methods = Object.entries(row.methods).filter(
+      ([method]) => policy === undefined || policy[key]?.includes(method) === true,
+    );
+    if (methods.length > 0) {
+      rows[key] = { ...row, methods: Object.fromEntries(methods) };
+    }
+  }
+  return rows;
 };
 
 /** A session within this much of its expiry is extended on every reconcile. */
@@ -151,10 +168,12 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
   private readonly core: ICore;
   private readonly kit: Kit;
   private readonly owner: Owner;
+  private readonly rows: Readonly<Record<string, NamespaceRow>>;
 
   constructor(options: WalletConnectOptions, owner: Owner, kit: Kit) {
     super({ name: "walletconnect", defaultState: () => ({ proposals: {} }) });
     this.options = options;
+    this.rows = enabledRows(options.methods);
     this.owner = owner;
     this.core = owner.core;
     owner.attach(() => this.stop());
@@ -336,7 +355,7 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
     for (const network of grant.networks) {
       const key = network.split(":")[0] ?? "";
       const offered = judged.offer.namespaces[key];
-      const row = ROWS[key];
+      const row = this.rows[key];
       if (offered === undefined || row === undefined) {
         throw new WalletConnectError("invalid-grant", "the granted networks are not in the offer");
       }
@@ -421,7 +440,7 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
   ): Promise<WalletConnectOrigin> {
     const namespaces: SessionTypes.Namespaces = {};
     for (const [key, offered] of Object.entries(judged.offer.namespaces)) {
-      const row = ROWS[key];
+      const row = this.rows[key];
       const chains = offered.chains.filter((chain) => bound[chain] !== undefined);
       if (row === undefined || chains.length === 0) {
         continue;
@@ -509,7 +528,7 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
     const verdict = judgeProposal(proposal, verify, {
       phishing: (url) => engine.phishing.check(url),
       isEnabled: (network) => engine.connections.isEnabled(network),
-      rows: ROWS,
+      rows: this.rows,
       userRejected: () => getSdkError("USER_REJECTED"),
     });
     if (!verdict.ok) {
@@ -625,12 +644,24 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
       });
       return;
     }
-    const row = ROWS[item.chainId.split(":")[0] ?? ""];
-    if (row === undefined) {
+    const key = item.chainId.split(":")[0] ?? "";
+    const row = Object.hasOwn(this.rows, key) ? this.rows[key] : undefined;
+    const live = this.kit.getActiveSessions()[item.topic]?.namespaces[key];
+    const scope = session.scopes[item.chainId];
+    if (
+      row === undefined ||
+      !Object.hasOwn(row.methods, item.method) ||
+      !row.serves(item.chainId) ||
+      !engine.connections.isEnabled(item.chainId) ||
+      live?.methods.includes(item.method) !== true ||
+      live.chains?.includes(item.chainId) !== true ||
+      scope === undefined ||
+      row.methods[item.method]?.every((method) => scope.methods.includes(method)) !== true
+    ) {
       await this.respond(item, {
         id: item.id,
         jsonrpc: "2.0",
-        error: { code: -32601, message: "unsupported namespace" },
+        error: { code: 4100, message: "not authorized" },
       });
       return;
     }
@@ -779,6 +810,7 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
     this.authenticating.add(origin);
     try {
       await handleAuthenticate(event, {
+        eip155: this.rows["eip155"],
         current: () => this.ready(generation),
         kit: this.kit,
         engine: this.options.engine,
@@ -897,7 +929,7 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
     live: SessionTypes.Struct,
     session: StoredSession,
   ): Promise<void> {
-    const recomputed = sessionNamespaces(session.scopes, live.namespaces, ROWS);
+    const recomputed = sessionNamespaces(session.scopes, live.namespaces, this.rows);
     // Auth sessions settle with the dApp as controller — the wallet can neither update nor
     // extend them, so a scope change the session cannot follow means dropping it.
     const controlled = live.controller === live.self.publicKey;
@@ -967,7 +999,7 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
         }
         const namespaceKey = chainId.split(":")[0] ?? "";
         const offered = recomputed[namespaceKey];
-        const row = ROWS[namespaceKey];
+        const row = this.rows[namespaceKey];
         if (
           row !== undefined &&
           offered !== undefined &&

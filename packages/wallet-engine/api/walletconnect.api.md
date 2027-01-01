@@ -4402,6 +4402,7 @@ export type WalletConnectMetadata = {
 export type WalletConnectOptions = {
     readonly projectId: string;
     readonly metadata: WalletConnectMetadata;
+    readonly methods?: Readonly<Partial<Record<"eip155" | "solana" | "bip122", ReadonlyArray<string>>>>;
     readonly storage: WalletConnectStorage;
     readonly relayUrl?: string;
     readonly wallet: Pick<Wallet, "getSnapshot" | "subscribe">;

@@ -1273,6 +1273,7 @@ const walletConnect = await createWalletConnect({
     icons: ["https://wallet.example/icon.png"],
     redirect: { native: "mywallet://", universal: "https://wallet.example/wc" },
   },
+  methods: { eip155: ["personal_sign", "eth_sendTransaction"] }, // only these operations
   storage, // WalletConnectStorage — a host-provided key-value store, required
   wallet, // the same Wallet the engine was built on
   engine, // the WalletEngine
@@ -1322,6 +1323,10 @@ register the app's universal link (iOS) / scheme (Android) for `wc:` URIs and se
 `metadata.redirect` so dApps can return to the wallet.
 
 ### Namespaces and methods
+
+Omit `methods` to serve the table below. When supplied, only listed methods of listed namespaces
+are offered on enabled networks. Unsupported required operations are rejected before approval;
+optional ones are omitted. Reopening with a narrower policy ends incompatible sessions.
 
 | Namespace | Methods                                                                                                                                                                                                                                       | Events                                                       |
 | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |

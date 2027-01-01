@@ -102,6 +102,7 @@ const evmRpc = (chainId: string): Record<string, unknown> => ({
 type RigOptions = {
   readonly deny?: ReadonlyArray<string>;
   readonly admission?: ConnectionAdmission;
+  readonly methods?: { readonly eip155: ReadonlyArray<string> };
 };
 
 async function rig(options: RigOptions = {}) {
@@ -197,6 +198,7 @@ async function rig(options: RigOptions = {}) {
   const createWalletConnectClient = await loadClient();
   const warns: string[] = [];
   const settings = {
+    ...(options.methods === undefined ? {} : { methods: options.methods }),
     projectId: "test",
     metadata: WALLET_META,
     storage,
@@ -598,6 +600,44 @@ describe("walletconnect proposals", () => {
       await r.wc.dispose();
     },
   );
+
+  // @spec WE-WC-OFFER
+  it("constrains_offers_to_host_enabled_methods", async () => {
+    walletConnectRelay.reset();
+    const r = await rig({ methods: { eip155: ["personal_sign", "eth_sign"] } });
+    const client = await dapp();
+    const { proposal, approval } = await proposed(r, client);
+    expect(proposal.methods).toStrictEqual({ eip155: ["personal_sign"] });
+    const [real] = Object.values(r.kit.getPendingSessionProposals());
+    if (real === undefined) {
+      throw new Error("missing pairing");
+    }
+    const { pairingTopic, proposer } = real;
+    await sendRawProposal(client, pairingTopic, 9011, proposer, {
+      eip155: eip155Namespace([EVM1], ["eth_sendTransaction"]),
+    });
+    const refused = await responseFor(client, pairingTopic, 9011);
+    expect(refused.error?.code).toBe(5101);
+    await sendRawProposal(client, pairingTopic, 9012, proposer, {
+      tron: { chains: ["tron:728126428"], methods: ["tron_signTransaction"], events: [] },
+    });
+    const excluded = await responseFor(client, pairingTopic, 9012);
+    expect(excluded.error?.code).toBe(5104);
+    expect(Object.keys(r.wc.getState().proposals)).toStrictEqual([String(proposal.id)]);
+    const session = await r.wc.approve(proposal.id, { networks: [EVM1] });
+    const live = await approval();
+    expect(live.namespaces["eip155"]?.methods).toStrictEqual(["personal_sign"]);
+    expect(session.scopes[EVM1]?.methods).toStrictEqual(["personal_sign"]);
+    await r.engine.networks.setEnabled(EVM1, false);
+    await sendRaw(client, live.topic, 9013, "personal_sign", ["0x6869", accountOf(session, EVM1)]);
+    await until(
+      () => awaiting(r).length > 0 || r.core.history.records.get(9013)?.response !== undefined,
+    );
+    expect(awaiting(r)).toHaveLength(0);
+    const denied = await responseFor(client, live.topic, 9013);
+    expect(denied.error?.code).toBe(4100);
+    await r.wc.dispose();
+  });
 
   it(
     "rejects proposals it cannot serve with the SDK's reason codes",
