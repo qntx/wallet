@@ -246,15 +246,7 @@ export function createPolymarketL2(options: {
       }
       input.observe?.(credentials);
       const send = async () =>
-        sendL2Request(
-          options.http,
-          credentials,
-          input,
-          schema,
-          options.now,
-          assertFresh,
-          clobHost,
-        );
+        sendL2Request(options.http, credentials, input, schema, options.now, assertFresh, clobHost);
       return input.method === "GET" || options.write === undefined ? send() : options.write(send);
     },
     credentials: async (group) => options.credentials.get(group),

@@ -20,11 +20,7 @@ import { getOrderRawAmounts } from "../../../node_modules/@polymarket/clob-clien
 // @ts-expect-error — this dist helper ships no .d.ts (test-only import)
 import { ROUNDING_CONFIG } from "../../../node_modules/@polymarket/clob-client-v2/dist/order-builder/helpers/roundingConfig.js";
 import { Side } from "../../../node_modules/@polymarket/clob-client-v2/dist/order-utils/model/side.js";
-import {
-  CLOB_HOST,
-  CTF_EXCHANGE_V2,
-  RELAYER_HOST,
-} from "../src/apps/polymarket/constants.ts";
+import { CLOB_HOST, CTF_EXCHANGE_V2, RELAYER_HOST } from "../src/apps/polymarket/constants.ts";
 import { createPolymarketCredentials } from "../src/apps/polymarket/credentials.ts";
 import { PolymarketError } from "../src/apps/polymarket/errors.ts";
 import type { PolymarketBook, PolymarketMarket } from "../src/apps/polymarket/markets.ts";
@@ -459,7 +455,10 @@ describe("polymarket orders — role-based fees", () => {
       credentials,
       storage,
       networks: networksStub(
-        pmChainCode((address, type) => type === "WALLET" && address === DEPOSIT.toLowerCase(), OWNER),
+        pmChainCode(
+          (address, type) => type === "WALLET" && address === DEPOSIT.toLowerCase(),
+          OWNER,
+        ),
       ),
       requests: {
         prepare: async () => {
@@ -520,11 +519,10 @@ describe("polymarket orders — role-based fees", () => {
     });
 
     // Resting limit BUY (< best ask 0.55): maker role with 0 maker bps.
-    const restingBuy = quoteLimit(
-      { assetId: "1", side: "BUY", price: "0.52", size: "10" },
-      b,
-      { platformTakerBps: 100, builder: { makerBps: 0, takerBps: 50 } },
-    );
+    const restingBuy = quoteLimit({ assetId: "1", side: "BUY", price: "0.52", size: "10" }, b, {
+      platformTakerBps: 100,
+      builder: { makerBps: 0, takerBps: 50 },
+    });
     expect(restingBuy.fees).toStrictEqual({
       role: "maker",
       unsigned: true,
@@ -545,11 +543,10 @@ describe("polymarket orders — role-based fees", () => {
     expect(postOnlyBuy.fees?.builder?.bps).toBe(0);
 
     // Non-zero maker builder fee on resting and postOnly limit SELL (> best bid 0.50).
-    const restingSell = quoteLimit(
-      { assetId: "1", side: "SELL", price: "0.52", size: "10" },
-      b,
-      { platformTakerBps: 100, builder: { makerBps: 10, takerBps: 50 } },
-    );
+    const restingSell = quoteLimit({ assetId: "1", side: "SELL", price: "0.52", size: "10" }, b, {
+      platformTakerBps: 100,
+      builder: { makerBps: 10, takerBps: 50 },
+    });
     expect(restingSell.fees).toStrictEqual({
       role: "maker",
       unsigned: true,
@@ -572,11 +569,10 @@ describe("polymarket orders — role-based fees", () => {
     });
 
     // Crossing limit BUY (>= best ask 0.55) and crossing limit SELL (<= best bid 0.50): taker role.
-    const crossingBuy = quoteLimit(
-      { assetId: "1", side: "BUY", price: "0.55", size: "10" },
-      b,
-      { platformTakerBps: 100, builder: { makerBps: 0, takerBps: 50 } },
-    );
+    const crossingBuy = quoteLimit({ assetId: "1", side: "BUY", price: "0.55", size: "10" }, b, {
+      platformTakerBps: 100,
+      builder: { makerBps: 0, takerBps: 50 },
+    });
     expect(crossingBuy.fees).toStrictEqual({
       role: "taker",
       unsigned: true,
@@ -585,11 +581,10 @@ describe("polymarket orders — role-based fees", () => {
       total: "0.0825",
       totalUnits: "82500",
     });
-    const crossingSell = quoteLimit(
-      { assetId: "1", side: "SELL", price: "0.50", size: "10" },
-      b,
-      { platformTakerBps: 100, builder: { makerBps: 0, takerBps: 50 } },
-    );
+    const crossingSell = quoteLimit({ assetId: "1", side: "SELL", price: "0.50", size: "10" }, b, {
+      platformTakerBps: 100,
+      builder: { makerBps: 0, takerBps: 50 },
+    });
     expect(crossingSell.fees).toStrictEqual({
       role: "taker",
       unsigned: true,
@@ -660,11 +655,10 @@ describe("polymarket orders — role-based fees", () => {
     const hintMarket = {
       fees: { makerBaseFee: 25, takerBaseFee: 250 },
     } as Pick<PolymarketMarket, "fees">;
-    const hinted = quoteLimit(
-      { assetId: "1", side: "BUY", price: "0.55", size: "10" },
-      b,
-      { platformTakerBps: 100, market: hintMarket },
-    );
+    const hinted = quoteLimit({ assetId: "1", side: "BUY", price: "0.55", size: "10" }, b, {
+      platformTakerBps: 100,
+      market: hintMarket,
+    });
     expect(hinted.fees?.unsigned).toBe(true);
     expect(hinted.fees?.platform).toStrictEqual({
       bps: 100,
@@ -705,15 +699,27 @@ describe("polymarket orders — role-based fees", () => {
     ).toThrow(PolymarketError);
 
     // Host builder fee validation rejects out-of-bounds, fractional, and codeless non-zero fees.
-    const submit = async () => ({ transactionID: "tx-1", state: "STATE_CONFIRMED" });
+    const submit = async () => {
+      await Promise.resolve();
+      return { transactionID: "tx-1", state: "STATE_CONFIRMED" };
+    };
     expect(() =>
-      validatePolymarketBuilder({}, { code: BUILDER_CODE, fees: { makerBps: -1, takerBps: 0 }, submit }),
+      validatePolymarketBuilder(
+        {},
+        { code: BUILDER_CODE, fees: { makerBps: -1, takerBps: 0 }, submit },
+      ),
     ).toThrow(PolymarketError);
     expect(() =>
-      validatePolymarketBuilder({}, { code: BUILDER_CODE, fees: { makerBps: 0, takerBps: 1001 }, submit }),
+      validatePolymarketBuilder(
+        {},
+        { code: BUILDER_CODE, fees: { makerBps: 0, takerBps: 1001 }, submit },
+      ),
     ).toThrow(PolymarketError);
     expect(() =>
-      validatePolymarketBuilder({}, { code: BUILDER_CODE, fees: { makerBps: 0, takerBps: 12.5 }, submit }),
+      validatePolymarketBuilder(
+        {},
+        { code: BUILDER_CODE, fees: { makerBps: 0, takerBps: 12.5 }, submit },
+      ),
     ).toThrow(PolymarketError);
     expect(() =>
       validatePolymarketBuilder({}, { fees: { makerBps: 0, takerBps: 50 }, submit }),
@@ -772,7 +778,10 @@ describe("polymarket orders — role-based fees", () => {
 
     // Non-zero unsigned remote fee rate: quote succeeds; place rejects without maxPlatformFeeBps
     // for market and non-postOnly limit orders (even resting limits); succeeds when accepted or postOnly.
-    const liveFee = makeFeeProvider({ base_fee: 150 }, { builderFees: { makerBps: 0, takerBps: 50 } });
+    const liveFee = makeFeeProvider(
+      { base_fee: 150 },
+      { builderFees: { makerBps: 0, takerBps: 50 } },
+    );
     await liveFee.credentials.put(GROUP, { owner: OWNER, ...API });
     const quoted = await liveFee.provider.trade.quote(GROUP, {
       kind: "market",

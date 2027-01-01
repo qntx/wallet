@@ -259,11 +259,7 @@ export function createPolymarketChain(
       );
       const ids = await Promise.all(
         collections.map(async (collection) =>
-          uint(
-            ctf,
-            positionIdData(collateral, collection),
-            "the getPositionId read",
-          ),
+          uint(ctf, positionIdData(collateral, collection), "the getPositionId read"),
         ),
       );
       return [ids[0] ?? 0n, ids[1] ?? 0n];

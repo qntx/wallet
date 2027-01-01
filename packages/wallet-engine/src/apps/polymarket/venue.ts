@@ -123,14 +123,25 @@ const checkHost = (v: unknown, ws: boolean, k: string): string => {
   const okProto = ws
     ? u.protocol === "wss:" || (u.protocol === "ws:" && LOOPBACK.has(h))
     : u.protocol === "https:" || (u.protocol === "http:" && LOOPBACK.has(h));
-  if (!okProto || u.username || u.password || u.search || u.hash || /(?:^|\.)polymarket\.com$/.test(h)) {
+  if (
+    !okProto ||
+    u.username ||
+    u.password ||
+    u.search ||
+    u.hash ||
+    /(?:^|\.)polymarket\.com$/.test(h)
+  ) {
     return bad(`isolated URL required for testRoute.hosts.${k}`);
   }
   return v.replace(/\/+$/, "");
 };
 
 const checkAddr = (v: unknown, k: string, deny: ReadonlyArray<string>): `0x${string}` => {
-  if (typeof v !== "string" || !ADDR_RE.test(v) || deny.some((d) => d.toLowerCase() === v.toLowerCase())) {
+  if (
+    typeof v !== "string" ||
+    !ADDR_RE.test(v) ||
+    deny.some((d) => d.toLowerCase() === v.toLowerCase())
+  ) {
     return bad(`invalid testRoute.contracts.${k}`);
   }
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- regex verified 0x + 40 hex
@@ -210,7 +221,7 @@ const rpcUrls = (c: PublicClient | undefined): string[] => {
   for (const u of c?.chain?.rpcUrls?.default?.http ?? []) {
     out.push(norm(u));
   }
-  const v: unknown = c?.transport.value;
+  const v: unknown = c?.transport["value"];
   if (isPlain(v)) {
     if (typeof v["url"] === "string") {
       out.push(norm(v["url"]));
@@ -234,8 +245,10 @@ export const assertVenueRpc = (networks: AppNetworks, venue: PolymarketVenue): v
   let primary: PublicClient;
   try {
     primary = networks.client(venue.network);
-  } catch (cause) {
-    throw new PolymarketError("invalid-input", "test route needs eip155:80002 RPC", { cause });
+  } catch (error) {
+    throw new PolymarketError("invalid-input", "test route needs eip155:80002 RPC", {
+      cause: error,
+    });
   }
   const ind = networks.independentClient(venue.network);
   const secondary = ind.kind === "available" ? ind.client : undefined;
@@ -245,7 +258,7 @@ export const assertVenueRpc = (networks: AppNetworks, venue: PolymarketVenue): v
   ) {
     bad("test route RPC chain mismatch");
   }
-  let prod = new Set<string>();
+  let prod: Set<string>;
   try {
     const prodInd = networks.independentClient("eip155:137");
     prod = new Set([

@@ -33,7 +33,10 @@ import {
 import { createPolymarketCredentials } from "../src/apps/polymarket/credentials.ts";
 import { polymarket as polymarketApp } from "../src/apps/polymarket/index.ts";
 import { createPolymarketProvider } from "../src/apps/polymarket/provider.ts";
-import { derivePolymarketWallets, expectedPolymarketWalletRuntime } from "../src/apps/polymarket/wallets.ts";
+import {
+  derivePolymarketWallets,
+  expectedPolymarketWalletRuntime,
+} from "../src/apps/polymarket/wallets.ts";
 import type { AppSocket } from "../src/apps/socket.ts";
 import { createAppStorage } from "../src/apps/storage.ts";
 import { NetworkController } from "../src/networks/controller.ts";
@@ -392,48 +395,53 @@ describe("polymarket e2e: isolated test routes", () => {
     contracts: { depositWalletFactory: TEST_FACTORY },
   };
 
-  const makeMockSocket = (wsUrls: string[]) => (url: string): AppSocket => {
-    wsUrls.push(url);
-    const sock: AppSocket = {
-      readyState: 0,
-      send: (data: string) => {
-        if (data === "PING") {
-          sock.onmessage?.({ data: "PONG" });
-          return;
-        }
-        const parsed = JSON.parse(data) as { type?: string };
-        if (parsed.type === "market") {
-          setTimeout(() => {
-            sock.onmessage?.({
-              data: JSON.stringify({
-                event_type: "book",
-                asset_id: ASSET,
-                market: CONDITION,
-                bids: [{ price: "0.49", size: "50" }],
-                asks: [{ price: "0.51", size: "50" }],
-                timestamp: String(Math.floor(Date.now() / 1000)),
-                hash: "0x01",
-                tick_size: "0.01",
-              }),
-            });
-          }, 0);
-        }
-      },
-      close: () => {
-        sock.readyState = 3;
-        sock.onclose?.();
-      },
-      onopen: null,
-      onmessage: null,
-      onclose: null,
-      onerror: null,
+  const makeMockSocket =
+    (wsUrls: string[]) =>
+    (url: string): AppSocket => {
+      wsUrls.push(url);
+      let state = 0;
+      const sock: AppSocket = {
+        get readyState() {
+          return state;
+        },
+        send: (data: string) => {
+          if (data === "PING") {
+            sock.onmessage?.({ data: "PONG" });
+            return;
+          }
+          const parsed = JSON.parse(data) as { type?: string };
+          if (parsed.type === "market") {
+            setTimeout(() => {
+              sock.onmessage?.({
+                data: JSON.stringify({
+                  event_type: "book",
+                  asset_id: ASSET,
+                  market: CONDITION,
+                  bids: [{ price: "0.49", size: "50" }],
+                  asks: [{ price: "0.51", size: "50" }],
+                  timestamp: String(Math.floor(Date.now() / 1000)),
+                  hash: "0x01",
+                  tick_size: "0.01",
+                }),
+              });
+            }, 1);
+          }
+        },
+        close: () => {
+          state = 3;
+          sock.onclose?.();
+        },
+        onopen: null,
+        onmessage: null,
+        onclose: null,
+        onerror: null,
+      };
+      setTimeout(() => {
+        state = 1;
+        sock.onopen?.();
+      }, 1);
+      return sock;
     };
-    setTimeout(() => {
-      sock.readyState = 1;
-      sock.onopen?.();
-    }, 0);
-    return sock;
-  };
 
   it("isolates_test_routes_from_production_hosts", async () => {
     const wallet = await createNodeWallet({
@@ -456,14 +464,16 @@ describe("polymarket e2e: isolated test routes", () => {
     });
     await wallet.vault.unlock(VERIFY);
     const group = { walletId, groupIndex: 0 };
-    const signer = (
-      await chains(wallet).account({
-        walletId,
-        groupIndex: 0,
-        template: "evm.bip44",
-        network: "eip155:80002",
-      })
-    ).address as `0x${string}`;
+    const resolvedAccount = await chains(wallet).account({
+      walletId,
+      groupIndex: 0,
+      template: "evm.bip44",
+      network: "eip155:80002",
+    });
+    if (!("address" in resolvedAccount)) {
+      throw new Error("expected EVM address");
+    }
+    const signer = resolvedAccount.address as `0x${string}`;
     const expectedDeposit = derivePolymarketWallets(signer, {
       depositWalletFactory: TEST_FACTORY,
       safeFactory: TEST_SAFE_FACTORY,
@@ -481,7 +491,11 @@ describe("polymarket e2e: isolated test routes", () => {
     const recordUrl = (raw: string) => {
       seenUrls.push(raw);
       const u = new URL(raw);
-      if (u.hostname === "polymarket.com" || u.hostname.endsWith(".polymarket.com") || raw === PROD_RPC) {
+      if (
+        u.hostname === "polymarket.com" ||
+        u.hostname.endsWith(".polymarket.com") ||
+        raw === PROD_RPC
+      ) {
         prodHits.push(raw);
       }
     };
@@ -520,9 +534,7 @@ describe("polymarket e2e: isolated test routes", () => {
         if (body.method === "eth_call") {
           const param = body.params?.[0] as { data?: string } | undefined;
           const data = param?.data ?? "";
-          const word = approvalsApproved
-            ? `0x${"00".repeat(31)}01`
-            : `0x${"00".repeat(32)}`;
+          const word = approvalsApproved ? `0x${"00".repeat(31)}01` : `0x${"00".repeat(32)}`;
           if (data.startsWith("0xaffed0e0")) {
             return Response.json({ jsonrpc: "2.0", id: 1, result: `0x${"00".repeat(32)}` });
           }
@@ -675,13 +687,19 @@ describe("polymarket e2e: isolated test routes", () => {
         "eip155:137": [PROD_RPC],
         "eip155:80002": [TEST_RPC],
       },
-      openStore: async () => createMemoryEngineStore(),
+      openStore: async () => {
+        await Promise.resolve();
+        return createMemoryEngineStore();
+      },
       logger,
     });
     const transactions = new TransactionController({
       wallet,
       networks,
-      openStore: async () => createMemoryEngineStore(),
+      openStore: async () => {
+        await Promise.resolve();
+        return createMemoryEngineStore();
+      },
       random,
       setTimer,
       now,
@@ -698,18 +716,23 @@ describe("polymarket e2e: isolated test routes", () => {
       ...bookDeps(),
       spark: Object.create(null),
       nostrSign: async () => {
+        await Promise.resolve();
         throw new Error("unused");
       },
       bitcoinPrepare: async () => {
+        await Promise.resolve();
         throw new Error("unused");
       },
       bitcoinSignPsbts: async () => {
+        await Promise.resolve();
         throw new Error("unused");
       },
       bitcoinSign: async () => {
+        await Promise.resolve();
         throw new Error("unused");
       },
       solanaSign: async () => {
+        await Promise.resolve();
         throw new Error("unused");
       },
       fetch: isolatedFetch,
@@ -726,20 +749,27 @@ describe("polymarket e2e: isolated test routes", () => {
         chains(wallet).account(params),
       requests: {
         checkpoint: requests.checkpoint,
-        prepare: async (input, origin, check) => {
+        prepare: async (
+          input: Parameters<RequestController["prepare"]>[0],
+          origin: Parameters<RequestController["prepare"]>[1],
+          check?: Parameters<RequestController["prepare"]>[2],
+        ) => {
           prepares += 1;
           return requests.prepare(input, origin, check);
         },
-        outcome: async (id) => requests.outcome(id),
-        reject: (id) => requests.reject(id),
-      } as unknown as RequestController,
+        outcome: async (id: string) => requests.outcome(id),
+        reject: (id: string) => requests.reject(id),
+      },
       networks,
       fetch: isolatedFetch,
       now,
       setTimer,
       random,
       logger,
-      openStore: async () => makeStore(),
+      openStore: async () => {
+        await Promise.resolve();
+        return makeStore();
+      },
       socket: makeMockSocket(seenWs),
       gateway: { url: "https://gateway.test" },
       apps: [
@@ -747,6 +777,7 @@ describe("polymarket e2e: isolated test routes", () => {
           testRoute: baseTestRoute,
           builder: {
             submit: async ({ body }) => {
+              await Promise.resolve();
               const parsed = JSON.parse(body) as {
                 type: string;
                 to: string;
@@ -804,7 +835,7 @@ describe("polymarket e2e: isolated test routes", () => {
       expect(market.terms?.eventId).toBe("100");
       const book = await pmTest.markets.book(ASSET);
       expect(book.bids).toHaveLength(1);
-      expect(await pmTest.markets.feeRate(ASSET)).toBe(0);
+      await expect(pmTest.markets.feeRate(ASSET)).resolves.toBe(0);
 
       const view = pmTest.live.book(ASSET);
       await waitFor(() => view.getState().status === "live", 5000);
@@ -842,7 +873,10 @@ describe("polymarket e2e: isolated test routes", () => {
       lastOrderId = placed.orderId;
       await waitFor(() => requests.getState().requests[placed.requestId] !== undefined, 5000);
       await approveTest(placed.requestId);
-      await expect(placed.outcome).resolves.toMatchObject({ kind: "resting", orderId: placed.orderId });
+      await expect(placed.outcome).resolves.toMatchObject({
+        kind: "resting",
+        orderId: placed.orderId,
+      });
       await expect(pmTest.trade.cancel(group, placed.orderId)).resolves.toMatchObject({
         canceled: [placed.orderId],
       });
@@ -850,8 +884,8 @@ describe("polymarket e2e: isolated test routes", () => {
       // 4. Zero credential/storage cross-over with production provider over the SAME store.
       const prodStorage = createAppStorage("polymarket", () => makeStore());
       const prodCreds = createPolymarketCredentials({ storage: prodStorage, logger });
-      expect(await prodCreds.get(group)).toBeUndefined();
-      expect(await prodCreds.groups()).toStrictEqual([]);
+      await expect(prodCreds.get(group)).resolves.toBeUndefined();
+      await expect(prodCreds.groups()).resolves.toStrictEqual([]);
 
       await prodCreds.put(group, { owner: signer, ...PROD_CREDS });
       const prodBefore = await prodCreds.get(group);
@@ -862,7 +896,8 @@ describe("polymarket e2e: isolated test routes", () => {
       await testApps.controller.disable(group, "polymarket", { revoke: true });
       expect(seenApiKeys).not.toContain(PROD_CREDS.apiKey);
       expect(seenApiKeys).toContain(TEST_CREDS.apiKey);
-      expect((await prodCreds.get(group))?.apiKey).toBe(PROD_CREDS.apiKey);
+      const prodAfter = await prodCreds.get(group);
+      expect(prodAfter?.apiKey).toBe(PROD_CREDS.apiKey);
       expect(prodHits).toStrictEqual([]);
 
       // 5. Failure paths: mixed production hosts/factories/contracts/network/RPC abort with zero calls.
@@ -876,8 +911,14 @@ describe("polymarket e2e: isolated test routes", () => {
         { ...baseTestRoute, hosts: { ...TEST_HOSTS, userWs: USER_WS_URL } },
         { ...baseTestRoute, contracts: { depositWalletFactory: DEPOSIT_WALLET_FACTORY } },
         { ...baseTestRoute, contracts: { depositWalletFactory: SAFE_FACTORY } },
-        { ...baseTestRoute, contracts: { depositWalletFactory: TEST_FACTORY, safeFactory: SAFE_FACTORY } },
-        { ...baseTestRoute, contracts: { depositWalletFactory: TEST_FACTORY, conditionalTokens: CONDITIONAL_TOKENS } },
+        {
+          ...baseTestRoute,
+          contracts: { depositWalletFactory: TEST_FACTORY, safeFactory: SAFE_FACTORY },
+        },
+        {
+          ...baseTestRoute,
+          contracts: { depositWalletFactory: TEST_FACTORY, conditionalTokens: CONDITIONAL_TOKENS },
+        },
       ];
       for (const badConfig of mixedConfigs) {
         expect(() => polymarketApp({ testRoute: badConfig })).toThrow(
@@ -887,6 +928,12 @@ describe("polymarket e2e: isolated test routes", () => {
 
       const preparesBeforeMixed = prepares;
       const urlsBeforeMixed = seenUrls.length;
+      const appRequests = {
+        checkpoint: requests.checkpoint,
+        prepare: async (input: Parameters<RequestController["prepare"]>[0]) =>
+          requests.prepare(input, { kind: "app", id: "polymarket" }),
+        outcome: async (id: string) => requests.outcome(id),
+      };
       const mixedProdRpcNetworks = new NetworkController({
         ...idleNetworkDeps,
         fetch: isolatedFetch,
@@ -894,7 +941,10 @@ describe("polymarket e2e: isolated test routes", () => {
           "eip155:137": [PROD_RPC],
           "eip155:80002": ["https://polygon-bor-rpc.publicnode.com"],
         },
-        openStore: async () => createMemoryEngineStore(),
+        openStore: async () => {
+          await Promise.resolve();
+          return createMemoryEngineStore();
+        },
         logger,
       });
       await mixedProdRpcNetworks.init();
@@ -907,7 +957,7 @@ describe("polymarket e2e: isolated test routes", () => {
           wallet,
           credentials: createPolymarketCredentials({ storage: prodStorage, logger }),
           storage: prodStorage,
-          requests,
+          requests: appRequests,
           random,
           networks: mixedProdRpcNetworks,
           availability: () => "available",
@@ -923,7 +973,10 @@ describe("polymarket e2e: isolated test routes", () => {
           "eip155:137": [TEST_RPC],
           "eip155:80002": [TEST_RPC],
         },
-        openStore: async () => createMemoryEngineStore(),
+        openStore: async () => {
+          await Promise.resolve();
+          return createMemoryEngineStore();
+        },
         logger,
       });
       await sharedRpcNetworks.init();
@@ -936,7 +989,7 @@ describe("polymarket e2e: isolated test routes", () => {
           wallet,
           credentials: createPolymarketCredentials({ storage: prodStorage, logger }),
           storage: prodStorage,
-          requests,
+          requests: appRequests,
           random,
           networks: sharedRpcNetworks,
           availability: () => "available",
@@ -952,14 +1005,19 @@ describe("polymarket e2e: isolated test routes", () => {
       const wrongChainNetworks = new NetworkController({
         ...idleNetworkDeps,
         fetch: async (input) => {
-          const raw = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+          await Promise.resolve();
+          const raw =
+            typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
           if (raw === wrongChainRpc) {
             return Response.json({ jsonrpc: "2.0", id: 1, result: "0x89" });
           }
           throw new Error(`unexpected rpc call ${raw}`);
         },
         rpc: { "eip155:80002": [wrongChainRpc] },
-        openStore: async () => createMemoryEngineStore(),
+        openStore: async () => {
+          await Promise.resolve();
+          return createMemoryEngineStore();
+        },
         logger,
       });
       await wrongChainNetworks.init();
@@ -973,7 +1031,7 @@ describe("polymarket e2e: isolated test routes", () => {
           chains(wallet).account(params),
         credentials: createPolymarketCredentials({ storage: prodStorage, logger }),
         storage: prodStorage,
-        requests,
+        requests: appRequests,
         random,
         networks: wrongChainNetworks,
         availability: () => "available",

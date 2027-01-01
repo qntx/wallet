@@ -983,7 +983,8 @@ export function createPolymarketTrade(
       if (params.side === "BUY") {
         await assertOpenable(group);
       }
-      return (await quoteFor(params)).quote;
+      const { quote } = await quoteFor(params);
+      return quote;
     },
 
     place: async (selected, input) => {

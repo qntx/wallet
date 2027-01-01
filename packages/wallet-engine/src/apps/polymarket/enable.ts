@@ -73,31 +73,33 @@ type ApprovalRow = {
   readonly revokeData: `0x${string}`;
 };
 
+const erc20ApprovalRow = (spender: `0x${string}`): ApprovalRow => ({
+  kind: "token-allowance",
+  token: PUSD,
+  spender,
+  data: unlimitedApproval(spender),
+  revokeData: approveData(spender, 0n),
+});
+
+const operatorApprovalRow = (token: `0x${string}`, spender: `0x${string}`): ApprovalRow => ({
+  kind: "operator",
+  token,
+  spender,
+  data: approveAllData(spender),
+  revokeData: setApprovalForAllData(spender, false),
+});
+
 const approvalsFor = (venue: PolymarketVenue): ReadonlyArray<ApprovalRow> => {
   const { ctfExchangeV3: v3, conditionalTokens } = venue.contracts;
-  const erc20 = (spender: `0x${string}`): ApprovalRow => ({
-    kind: "token-allowance",
-    token: PUSD,
-    spender,
-    data: unlimitedApproval(spender),
-    revokeData: approveData(spender, 0n),
-  });
-  const op = (token: `0x${string}`, spender: `0x${string}`): ApprovalRow => ({
-    kind: "operator",
-    token,
-    spender,
-    data: approveAllData(spender),
-    revokeData: setApprovalForAllData(spender, false),
-  });
   return [
-    ...(v3 ? [erc20(v3)] : []),
-    erc20(CTF_EXCHANGE_V2),
-    erc20(NEG_RISK_EXCHANGE_V2),
-    erc20(NEG_RISK_ADAPTER),
-    ...(v3 ? [op(POSITION_MANAGER, v3)] : []),
-    op(conditionalTokens, CTF_EXCHANGE_V2),
-    op(conditionalTokens, NEG_RISK_EXCHANGE_V2),
-    op(conditionalTokens, NEG_RISK_ADAPTER),
+    ...(v3 === undefined ? [] : [erc20ApprovalRow(v3)]),
+    erc20ApprovalRow(CTF_EXCHANGE_V2),
+    erc20ApprovalRow(NEG_RISK_EXCHANGE_V2),
+    erc20ApprovalRow(NEG_RISK_ADAPTER),
+    ...(v3 === undefined ? [] : [operatorApprovalRow(POSITION_MANAGER, v3)]),
+    operatorApprovalRow(conditionalTokens, CTF_EXCHANGE_V2),
+    operatorApprovalRow(conditionalTokens, NEG_RISK_EXCHANGE_V2),
+    operatorApprovalRow(conditionalTokens, NEG_RISK_ADAPTER),
   ];
 };
 
@@ -441,11 +443,13 @@ export function createPolymarketEnable(
     }
 
     const approvals = await options.account.approvals(account.wallet);
-    const calls: RelayerCall[] = missingApprovals(approvals.contracts, approvalsTable).map((row) => ({
-      target: row.token,
-      value: "0",
-      data: row.data,
-    }));
+    const calls: RelayerCall[] = missingApprovals(approvals.contracts, approvalsTable).map(
+      (row) => ({
+        target: row.token,
+        value: "0",
+        data: row.data,
+      }),
+    );
     if (calls.length > 0) {
       flow.write({ step: "approvals" });
       /* The batch submits through the builder-signed relayer — refuse before any request (the

@@ -8,7 +8,6 @@
 import { CLOB_HOST, DATA_HOST, GAMMA_HOST } from "./constants.ts";
 import { PolymarketError } from "./errors.ts";
 import type { PolymarketHttp, PolymarketServerTime } from "./http.ts";
-import type { PolymarketTestRouteHosts } from "./venue.ts";
 import {
   clobBook,
   clobFeeRate,
@@ -24,6 +23,7 @@ import {
   gammaSearch,
 } from "./schemas.ts";
 import type { SchemaOutput } from "./schemas.ts";
+import type { PolymarketTestRouteHosts } from "./venue.ts";
 
 export type PolymarketMarket = {
   readonly id: string;
@@ -394,13 +394,15 @@ const eventsQuery = (
 const byPrice = (a: { price: string }, b: { price: string }): number =>
   Number(a.price) - Number(b.price);
 
+const DEFAULT_MARKET_HOSTS: Pick<PolymarketTestRouteHosts, "gamma" | "clob" | "data"> = {
+  gamma: GAMMA_HOST,
+  clob: CLOB_HOST,
+  data: DATA_HOST,
+};
+
 export function createPolymarketMarkets(
   http: PolymarketHttp,
-  hosts: Pick<PolymarketTestRouteHosts, "gamma" | "clob" | "data"> = {
-    gamma: GAMMA_HOST,
-    clob: CLOB_HOST,
-    data: DATA_HOST,
-  },
+  hosts: Pick<PolymarketTestRouteHosts, "gamma" | "clob" | "data"> = DEFAULT_MARKET_HOSTS,
 ): PolymarketMarkets {
   const event = async (slug: string) => {
     if (!safeSlug(slug)) {

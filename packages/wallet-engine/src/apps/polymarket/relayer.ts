@@ -140,7 +140,10 @@ export const validatePolymarketBuilder = (config: unknown, builder: unknown): vo
   if (typeof submit !== "function") {
     throw new PolymarketError("invalid-input", "polymarket builder.submit must be a function");
   }
-  validateBuilderFees(Reflect.get(builder, "fees") as unknown, typeof code === "string" ? code : undefined);
+  validateBuilderFees(
+    Reflect.get(builder, "fees") as unknown,
+    typeof code === "string" ? code : undefined,
+  );
 };
 
 /** The `evm.bip44` account reference every Polymarket request signs for. */

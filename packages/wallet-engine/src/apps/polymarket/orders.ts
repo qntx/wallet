@@ -179,7 +179,10 @@ const validateBps = (value: unknown, what: string): number => {
     value < 0 ||
     value > MAX_FEE_RATE_BPS
   ) {
-    throw new PolymarketError("invalid-input", `${what} must be an integer in 0..${MAX_FEE_RATE_BPS}`);
+    throw new PolymarketError(
+      "invalid-input",
+      `${what} must be an integer in 0..${MAX_FEE_RATE_BPS}`,
+    );
   }
   return value;
 };
@@ -506,10 +509,7 @@ export const buildPolymarketOrder = (input: {
   readonly expiration?: string;
 }): PolymarketOrderDraft => {
   if ("feeRateBps" in input || "fees" in input || "fee" in input) {
-    throw new PolymarketError(
-      "invalid-input",
-      "unsigned fee fields cannot enter the signed order",
-    );
+    throw new PolymarketError("invalid-input", "unsigned fee fields cannot enter the signed order");
   }
   return Object.freeze({
     salt: input.salt,

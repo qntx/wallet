@@ -303,9 +303,12 @@ export function createPolymarketCredentials(options: {
     groups: async () => {
       const all = await read(options.storage.groups);
       const flags = await Promise.all(
-        all.map(async (g) => (await read(async () => options.storage.list(g))).includes(name)),
+        all.map(async (g) => {
+          const names = await read(async () => options.storage.list(g));
+          return names.includes(name);
+        }),
       );
-      return all.filter((_, i) => flags[i]);
+      return all.filter((_, i) => flags[i] === true);
     },
   };
 }

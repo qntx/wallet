@@ -131,10 +131,7 @@ export const derivePolymarketWallets = (
   contracts?: Partial<
     Pick<
       PolymarketVenueContracts,
-      | "depositWalletFactory"
-      | "depositWalletBeacon"
-      | "depositWalletImplementation"
-      | "safeFactory"
+      "depositWalletFactory" | "depositWalletBeacon" | "depositWalletImplementation" | "safeFactory"
     >
   >,
 ): PolymarketWalletCandidates => {
