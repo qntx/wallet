@@ -13,7 +13,8 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 - `@qntx/wallet-engine/walletconnect`: await `dispose()` to drain relay and storage work before
   reopening or switching wallets. Overlapping clients are refused with `busy`. Use `methods` to
-  limit proposals, sign-in and session requests to host-enabled operations.
+  limit proposals, sign-in and session requests to host-enabled operations. Encrypted request
+  receipts recover interrupted replies without repeating a signature or transfer.
 
 - `@qntx/wallet-engine`: connection writes are fenced by a monotonic store generation
   (`ConnectionAdmission.Manual`, `admit()`, `withdraw()`), idle sessions expire live after 90

@@ -13,7 +13,7 @@ import type { Wallet } from "@qntx/wallet";
 
 import type { ConnectionScope, ConnectionSession, ConnectionState } from "../connect/controller.ts";
 import { evmChainId, sameGroup } from "../connect/controller.ts";
-import { InterruptedRequestError } from "../connect/errors.ts";
+import { InterruptedRequestError, unauthorized } from "../connect/errors.ts";
 import { MAX_MESSAGE_BYTES } from "../connect/protocol.ts";
 import { Controller } from "../controller.ts";
 import type { DeepReadonly, ReadonlyStore } from "../engine.ts";
@@ -32,6 +32,8 @@ import { accountKey, sameNamespaces, sessionNamespaces } from "./namespaces.ts";
 import { judgeProposal, metadataOrigin, verifyOf } from "./proposals.ts";
 import type { SessionRequestItem } from "./queue.ts";
 import { SessionRequestQueue } from "./queue.ts";
+import type { Answer } from "./settlement.ts";
+import { reserve } from "./settlement.ts";
 import { solanaRow } from "./solana.ts";
 
 export type WalletConnectStorage = {
@@ -132,16 +134,6 @@ type Kit = Awaited<ReturnType<typeof WalletKit.init>>;
 type ProposalEvent = SignClientTypes.EventArguments["session_proposal"];
 type RequestEvent = SignClientTypes.EventArguments["session_request"];
 type StoredSession = DeepReadonly<ConnectionSession>;
-type ResultAnswer = {
-  readonly id: number;
-  readonly jsonrpc: "2.0";
-  readonly result: unknown;
-};
-type ErrorAnswer = {
-  readonly id: number;
-  readonly jsonrpc: "2.0";
-  readonly error: { readonly code: number; readonly message: string };
-};
 
 type JudgedProposal = Extract<ReturnType<typeof judgeProposal>, { readonly ok: true }>["proposal"];
 
@@ -179,7 +171,7 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
     owner.attach(() => this.stop());
     this.kit = kit;
     this.queue = new SessionRequestQueue({
-      run: async (item) => this.runRequest(item),
+      run: async (item) => owner.run(async () => this.runRequest(item)),
       invalidate: (topic) => {
         this.options.engine.connections.invalidateOrigin(walletConnectKey(topic));
       },
@@ -220,7 +212,11 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
       await this.offerProposal(proposal, async () => this.recoverVerify(proposal));
     }
     for (const pending of this.kit.getPendingSessionRequests()) {
-      this.enqueue(pending);
+      // A stale SDK pending row is not a new peer delivery. Only resume interrupted replies.
+      const history = this.core.history.records.get(pending.id);
+      if (history?.topic !== pending.topic || history.response === undefined) {
+        this.enqueue(pending);
+      }
     }
     // The auth store keeps pending authenticates across restarts; they take the same path —
     // a locked vault holds them until connections become ready, like proposals.
@@ -592,12 +588,6 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
     if (this.disposed) {
       return;
     }
-    // At-least-once delivery and peer replays resurface ids the wallet already answered; the
-    // resolved history record is the answer marker that survives a restart, where `seen` is empty.
-    const record = this.core.history.records.get(request.id);
-    if (record !== undefined && record.topic === request.topic && record.response !== undefined) {
-      return;
-    }
     this.queue.enqueue({
       id: request.id,
       topic: request.topic,
@@ -667,27 +657,57 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
     }
     const { generation } = this;
     const origin: WalletConnectOrigin = { ...session.origin, verify: item.verify };
-    let answer: ResultAnswer | ErrorAnswer;
+    const history = this.core.history.records.get(item.id);
+    const authorized = () =>
+      engine.connections.session(origin.origin)?.scopes === session.scopes &&
+      engine.connections.sessionAccounts(origin.origin, item.chainId) !== undefined &&
+      engine.connections.isEnabled(item.chainId);
+    let answer: Answer;
     try {
-      const result = await row.dispatch(
-        { origin, network: item.chainId, method: item.method, params: item.params },
-        engine,
+      if (!authorized()) {
+        throw unauthorized();
+      }
+      const claim = await reserve(
+        engine.connections,
+        session,
+        item,
+        history?.topic === item.topic && history.response !== undefined,
       );
-      answer = { id: item.id, jsonrpc: "2.0", result };
+      if (!this.current(session) || !authorized() || this.queue.wasExpired(item.id)) {
+        if (claim.kind === "reserved") {
+          await claim.finish();
+        }
+        throw unauthorized();
+      }
+      if (claim.kind === "answered") {
+        ({ answer } = claim);
+      } else {
+        try {
+          const result = await row.dispatch(
+            { origin, network: item.chainId, method: item.method, params: item.params },
+            engine,
+          );
+          answer = { id: item.id, jsonrpc: "2.0", result };
+        } catch (error) {
+          if (
+            error instanceof InterruptedRequestError &&
+            !this.ready(generation) &&
+            (this.disposed || this.options.wallet.getSnapshot().vault.status !== "unlocked")
+          ) {
+            await claim.finish();
+            if (!this.disposed && !this.queue.wasExpired(item.id)) {
+              this.queue.requeue(item);
+            }
+            return;
+          }
+          answer = { id: item.id, jsonrpc: "2.0", error: requestError(error) };
+        }
+        await claim.finish(answer);
+        if ("result" in answer && !authorized()) {
+          throw unauthorized();
+        }
+      }
     } catch (error) {
-      if (this.queue.wasExpired(item.id)) {
-        return;
-      }
-      // Only an unsigned interruption can resume after lock or client replacement.
-      if (error instanceof InterruptedRequestError && !this.ready(generation)) {
-        if (this.disposed) {
-          return;
-        }
-        if (this.options.wallet.getSnapshot().vault.status !== "unlocked") {
-          this.queue.requeue(item);
-          return;
-        }
-      }
       answer = { id: item.id, jsonrpc: "2.0", error: requestError(error) };
     }
     if (this.ready(generation)) {
@@ -703,10 +723,7 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
   }
 
   /** Expired requests and inactive owners must not publish on the relay. */
-  private async respond(
-    item: SessionRequestItem,
-    answer: ResultAnswer | ErrorAnswer,
-  ): Promise<void> {
+  private async respond(item: SessionRequestItem, answer: Answer): Promise<void> {
     if (!this.ready() || this.queue.wasExpired(item.id)) {
       return;
     }

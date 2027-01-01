@@ -1350,7 +1350,11 @@ phishing deny list is rejected outright.
 
 A proposal that arrives while the vault is locked is held and judged on unlock; an expired one is
 dropped. Session requests requeue on a mid-approval lock, except one-click auth, which is refused.
-Pending requests, sessions and pairings survive restarts via `storage`. Sessions expire with the
+Pending requests, sessions and pairings survive restarts via `storage`. The engine reserves request
+IDs in its encrypted store before dispatch and saves the answer before relay delivery. A matching
+redelivery after restart returns that answer without signing again. If the outcome is unknown,
+check transaction status rather than retrying. Start a new session when the receipt limit is reached
+(500 requests or 4 MiB per session). Sessions expire with the
 WalletConnect TTL and reconcile against the connection store; revoking the origin or a dApp
 disconnect deletes both.
 

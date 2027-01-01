@@ -35,6 +35,7 @@ import { ConnectionController } from "./connect/controller.ts";
 import type { ConnectionAdmission } from "./connect/controller.ts";
 import { Eip1193Handler } from "./connect/eip1193.ts";
 import { Nip07Handler } from "./connect/nip07.ts";
+import { operationStores } from "./connect/operations.ts";
 import { SolanaWalletHandler, SOLANA_CHAIN_IDS } from "./connect/solana.ts";
 import { TronWalletHandler } from "./connect/tron.ts";
 import { WeblnHandler } from "./connect/webln.ts";
@@ -1167,6 +1168,7 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
       requests.invalidateOrigin(origin);
     },
   });
+  operationStores.set(connections, sessionStore);
   const eip1193 = new Eip1193Handler({
     connections,
     requests,
