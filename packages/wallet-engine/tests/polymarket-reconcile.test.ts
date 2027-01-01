@@ -1410,6 +1410,13 @@ it("retains_recoverable_order_hashes_before_dispatch", async () => {
       // oxlint-disable-next-line eslint/no-await-in-loop -- sequential crash/restart steps depend on prior persisted ledger
       const out = await next.provider.trade.recover(group);
       expect(next.requests.filter(isOrderPost)).toHaveLength(0);
+      expect(next.requests.filter(isCancelDelete)).toHaveLength(0);
+      const unknown = out.filter((row) => row.outcome.kind === "unknown");
+      expect(unknown).toStrictEqual(
+        step === "recover-404"
+          ? [{ orderId: curOrderId, outcome: { kind: "unknown", orderId: curOrderId } }]
+          : [],
+      );
       const expectedIds = step === "recover-empty" ? [] : [curOrderId];
       expect(out.map((r) => r.orderId)).toStrictEqual(expectedIds);
     }

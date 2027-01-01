@@ -1,7 +1,6 @@
 /**
- * Polymarket order outcomes: an order no reconcile read saw is `unknown`, its defensive `DELETE
- * /order` result rides `cancel`, and the eventual status arrives through `trade.corrections`.
- * `unknown` is never a reason to place the order again.
+ * Use the same display for placement, `trade.recover(group)` after restart and late corrections.
+ * Only placement can report a defensive `DELETE /order`. Never re-place an `unknown` order.
  */
 import type {
   PolymarketCancelAttempt,
@@ -24,8 +23,10 @@ export function describeOutcome(outcome: PolymarketOrderOutcome): string {
       return `order ${outcome.orderId} canceled after filling ${outcome.making}`;
     case "rejected":
       return `refused: ${outcome.message}`;
-    case "unknown":
-      return `order ${outcome.orderId} may exist — do not place it again (${cancelNote(outcome.cancel)})`;
+    case "unknown": {
+      const warning = `order ${outcome.orderId} may exist — do not place it again`;
+      return outcome.cancel ? `${warning} (${cancelNote(outcome.cancel)})` : warning;
+    }
     // oxlint-disable-next-line typescript/switch-exhaustiveness-check -- the never assignment is the exhaustiveness proof
     default: {
       const exhaustive: never = outcome;
@@ -34,11 +35,7 @@ export function describeOutcome(outcome: PolymarketOrderOutcome): string {
   }
 }
 
-/** `undefined` means a reconcile read saw the order; otherwise the defensive cancel's result. */
-export function cancelNote(cancel: PolymarketCancelAttempt | undefined): string {
-  if (cancel === undefined) {
-    return "seen by a reconcile read";
-  }
+function cancelNote(cancel: PolymarketCancelAttempt): string {
   switch (cancel.kind) {
     case "canceled":
       return "canceled by id";

@@ -152,9 +152,9 @@ export type PolymarketOrderOutcome =
   | { readonly kind: "canceled"; readonly orderId: string; readonly making: string }
   /**
    * The POST's fate is unknowable — the order may or may not exist; never blindly re-place (a
-   * later-landing first order plus the retry is a duplicate position). `cancel` — present iff the
-   * order was never seen — records the defensive `DELETE /order` attempt; `trade.corrections`
-   * reports the eventual status for up to ten minutes.
+   * later-landing first order plus the retry is a duplicate position). `cancel` records a defensive
+   * `DELETE /order` attempt during placement. `trade.recover` only reads the venue, so an absent
+   * `cancel` does not prove the venue saw it. Watch `trade.corrections` for up to ten minutes.
    */
   | {
       readonly kind: "unknown";
