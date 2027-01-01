@@ -686,28 +686,7 @@ export function createPolymarketEnable(
             options.logger.warn("polymarket api-key revoke unconfirmed");
           }
           if (!apiKeyRemaining) {
-            flow.assertActive();
-            const confirmed = { phase: "approvals", operation } as const;
-            try {
-              marker = await options.credentials.transition(group, marker, confirmed);
-            } catch (error) {
-              if (!(error instanceof PolymarketError && error.category === "busy")) {
-                throw error;
-              }
-              // The initial api-key marker has no revision. Only a canceled create can add
-              // one without changing its owner. Retry the local CAS once, never the DELETE.
-              const latest = await options.credentials.snapshot(group);
-              const owner = latest.revocation;
-              if (
-                owner?.phase !== "api-key" ||
-                owner.operation !== operation ||
-                owner.revision === undefined
-              ) {
-                throw error;
-              }
-              flow.assertActive();
-              marker = await options.credentials.transition(group, latest, confirmed);
-            }
+            marker = await options.credentials.confirmDeletion(group, marker, flow.assertActive);
           }
         }
         let remainingApprovals: ReadonlyArray<PolymarketRemainingApproval> = [];

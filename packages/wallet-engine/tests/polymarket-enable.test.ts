@@ -1809,26 +1809,45 @@ const retryFullDisable = async (w: PmWorld) => {
   await retry;
 };
 
+const deletionTimings = [
+  "before commit",
+  "after commit",
+  "writer resumes first",
+  "repeat before commit",
+  "repeat after commit",
+];
+
 // @spec WE-PM-REVOKE
-it.each(["before commit", "after commit", "writer resumes first"])(
+it.each(deletionTimings)(
   "keeps an in-flight key deletion scoped to its owner across canceled creation (%s)",
   async (timing) => {
     const open = restartableStore();
     const { wait: deleteReply, release: finishDelete } = barrier();
-    const { wait: gate, release } = barrier();
+    const repeat = timing.startsWith("repeat");
+    const confirmation = barrier();
+    let writes = 0;
+    const deletingStore = interceptCredentialCas(open, async (commit) => {
+      writes += 1;
+      // Initial retirement, then the first confirmation CAS loses to cancellation.
+      if (repeat && writes === 3) {
+        await confirmation.wait;
+      }
+      return commit();
+    });
+    let gate = barrier();
     let paused = false;
-    const openStore = interceptCredentialCas(open, async (commit) => {
+    const creatingStore = interceptCredentialCas(open, async (commit) => {
       if (paused) {
         return commit();
       }
-      const committed = timing === "after commit" ? await commit() : undefined;
+      const committed = timing.endsWith("after commit") ? await commit() : undefined;
       paused = true;
-      await gate;
+      await gate.wait;
       return committed ?? commit();
     });
     const feed = { transactions: [], nonce: "0", approvals: FULL_APPROVALS };
-    const a = await pmWorld({ ...feed, deleteReply }, { openStore: open, builder: false });
-    const b = await pmWorld(feed, { openStore, builder: false });
+    const a = await pmWorld({ ...feed, deleteReply }, { openStore: deletingStore, builder: false });
+    const b = await pmWorld(feed, { openStore: creatingStore, builder: false });
     try {
       expect(a.group).toStrictEqual(b.group);
       for (const w of [a, b]) {
@@ -1840,20 +1859,37 @@ it.each(["before commit", "after commit", "writer resumes first"])(
       const disabling = a.apps.disable(a.group, "polymarket", { revoke: true });
       void swallow(disabling);
       await until(() => clobCalls(a, "/auth/api-key").some((c) => c.method === "DELETE"));
-      const enabling = b.apps.enable(b.group, "polymarket");
-      void swallow(enabling);
-      await b.approve(await pendingId(b));
-      await until(() => paused);
-      await b.apps.cancel(b.group, "polymarket");
-      if (timing === "writer resumes first") {
-        release();
-        await swallow(enabling);
+      const cancelCreation = async () => {
+        const enabling = b.apps.enable(b.group, "polymarket");
+        void swallow(enabling);
+        await b.approve(await pendingId(b));
+        await until(() => paused);
+        await b.apps.cancel(b.group, "polymarket");
+        return async () => {
+          gate.release();
+          await expect(enabling).rejects.toMatchObject({ stage: "invalidated" });
+        };
+      };
+      const resume = await cancelCreation();
+      const early = repeat || timing === "writer resumes first";
+      if (early) {
+        await resume();
       }
       finishDelete();
+      if (repeat) {
+        await until(() => writes === 3);
+        paused = false;
+        gate = barrier();
+        const resumeSecond = await cancelCreation();
+        await resumeSecond();
+        confirmation.release();
+      }
       await disabling;
       expect(a.pmState()?.step).toBeUndefined();
-      release();
-      await expect(enabling).rejects.toMatchObject({ stage: "invalidated" });
+      if (!early) {
+        await resume();
+      }
+      expect(b.typedData).toHaveLength(repeat ? 2 : 1);
       expect(clobCalls(b, "/auth/api-key")).toHaveLength(0);
       a.feed.deriveApiKey = { status: 404, body: { error: "not found" } };
       await retryFullDisable(a);
@@ -1863,7 +1899,8 @@ it.each(["before commit", "after commit", "writer resumes first"])(
       expect(clobCalls(a, "/auth/api-key").map((c) => c.method)).toStrictEqual(["DELETE"]);
     } finally {
       finishDelete();
-      release();
+      confirmation.release();
+      gate.release();
       await b.destroy();
       await a.destroy();
     }

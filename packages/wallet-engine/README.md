@@ -1023,8 +1023,8 @@ It atomically replaces the local credential with a non-secret recovery marker be
 the CLOB, revokes active allowances and operators through a `DepositWallet` batch and checks
 each approval again on-chain. If the store refuses the transition, no revoke is dispatched.
 Canceling enablement before the key creation request preserves the previous revocation state.
-If another instance is already deleting the key, it can still record confirmation without
-repeating the DELETE or overwriting replacement credentials.
+Even after repeated cancellations, an instance deleting the key can record confirmation as long
+as it still owns the pending deletion. It never repeats the DELETE or overwrites a replacement key.
 Once key creation is dispatched, the previous key's deletion no longer proves revocation. If saving the
 new key fails, a full revoke needs fresh `ClobAuth` approval to derive it in memory, just as after
 a local-only disable. A pending approval batch remains unconfirmed until it settles or expires.

@@ -165,12 +165,20 @@ type Snapshot =
 
 export type PolymarketCredentialLifecycle = PolymarketCredentialStore & {
   readonly snapshot: (group: AppGroup) => Promise<Snapshot>;
+  readonly confirmDeletion: (
+    group: AppGroup,
+    marker: Snapshot,
+    assertActive: () => void,
+  ) => Promise<Snapshot>;
   readonly transition: (
     group: AppGroup,
     current: Snapshot,
     next: Revocation | PolymarketCredentials,
   ) => Promise<Snapshot>;
 };
+
+const conflict = () =>
+  new PolymarketError("busy", "credentials changed during operation; reconcile");
 
 export function createPolymarketCredentials(options: {
   readonly storage: AppStorage;
@@ -211,19 +219,56 @@ export function createPolymarketCredentials(options: {
     }
     return { raw, credentials };
   };
+  const exchange = async (
+    group: AppGroup,
+    current: Snapshot,
+    value: Revocation | PolymarketCredentials,
+  ): Promise<Snapshot | undefined> => {
+    const raw = utf8ToBytes(JSON.stringify(value));
+    const won = await read(async () =>
+      options.storage.compareExchange(group, NAME, current.raw, raw),
+    );
+    if (!won) {
+      return undefined;
+    }
+    changed(group);
+    return "phase" in value ? { raw, revocation: value } : { raw, credentials: value };
+  };
   return {
     snapshot,
     transition: async (group, current, next) => {
-      const value = "phase" in next ? next : normalize(next);
-      const raw = utf8ToBytes(JSON.stringify(value));
-      const won = await read(async () =>
-        options.storage.compareExchange(group, NAME, current.raw, raw),
-      );
-      if (!won) {
-        throw new PolymarketError("busy", "credentials changed during operation; reconcile");
+      const result = await exchange(group, current, "phase" in next ? next : normalize(next));
+      if (!result) {
+        throw conflict();
       }
-      changed(group);
-      return "phase" in value ? { raw, revocation: value } : { raw, credentials: value };
+      return result;
+    },
+    confirmDeletion: async (group, marker, assertActive) => {
+      const operation = marker.revocation?.operation;
+      let current = marker;
+      // The successful CAS is the only commit. A cancellation changes the fence, not the
+      // owner. An unchanged revision is a refusal; a missing one starts a new deletion.
+      let previous: string | undefined;
+      while (
+        current.revocation?.phase === "api-key" &&
+        current.revocation.operation === operation &&
+        (current === marker ||
+          (current.revocation.revision !== undefined && current.revocation.revision !== previous))
+      ) {
+        assertActive();
+        // oxlint-disable-next-line eslint/no-await-in-loop -- one conditional write per observed revision
+        const result = await exchange(group, current, {
+          phase: "approvals",
+          operation: current.revocation.operation,
+        });
+        if (result) {
+          return result;
+        }
+        previous = current.revocation.revision;
+        // oxlint-disable-next-line eslint/no-await-in-loop -- authenticate the winner before another CAS
+        current = await snapshot(group);
+      }
+      throw conflict();
     },
     get: async (group) => {
       try {
