@@ -1083,4 +1083,147 @@ describe("WE-NIP07-CONSENT", () => {
       expect(canRememberNostrKind("miniapp", kind)).toBe(false);
     }
   });
+
+  test("honors session decrypt consent without stored policy and clears it on expiry", async () => {
+    // 1. Persisted session omitting optional nostrPolicy still honors in-memory session decrypt consent.
+    const r1 = await makeConsentRig();
+    const connect1 = r1.connections.request(
+      { kind: "browser", origin: ORIGIN },
+      { kind: "connect", namespace: "nostr" },
+    );
+    await vi.waitFor(() => {
+      expect(r1.connections.pending()).toHaveLength(1);
+    });
+    const session1 = await r1.connections.approveConnection(r1.pendingId(), {
+      accounts: [],
+      network: "",
+      nostr: { pubkey: PUBKEY, policy: { signing: "ask", decrypt: "ask" } },
+    });
+    await connect1;
+    const baseRow = r1.storedSession(session1.id)!;
+    await r1.destroy();
+
+    const { nostrPolicy: _omitted, ...rowWithoutPolicy } = baseRow;
+    const backingWithoutPolicy = {
+      collections: new Map([...r1.backing.collections.entries()].map(([k, v]) => [k, new Map(v)])),
+    };
+    backingWithoutPolicy.collections
+      .get("connections")!
+      .set(session1.id, new TextEncoder().encode(JSON.stringify(rowWithoutPolicy)));
+
+    const r2 = await makeConsentRig(backingWithoutPolicy);
+    expect(r2.connections.session(ORIGIN)).toBeDefined();
+    expect(r2.connections.nostrPolicy(ORIGIN)).toBeUndefined();
+
+    const dec1 = r2.nip07.handle(ORIGIN, {
+      method: "nip44.decrypt",
+      params: [r2.peerPubkey, "no-policy-1"],
+    });
+    await vi.waitFor(() => {
+      expect(r2.awaiting("nostr-decrypt")).toBeDefined();
+    });
+    await r2.requests.approve(r2.awaiting("nostr-decrypt")!.id, "nostr-decrypt", {
+      consent: "session",
+    });
+    await expect(dec1).resolves.toBe("secret-plain-44");
+    expect(r2.connections.nostrPolicy(ORIGIN)).toStrictEqual({
+      signing: "ask",
+      decrypt: "session",
+    });
+
+    await expect(
+      r2.nip07.handle(ORIGIN, {
+        method: "nip44.decrypt",
+        params: [r2.peerPubkey, "no-policy-2"],
+      }),
+    ).resolves.toBe("secret-plain-44");
+    expect(r2.awaiting("nostr-decrypt")).toBeUndefined();
+    expect(r2.decryptCalls).toHaveLength(2);
+    expect(r2.storedSession(session1.id)?.["nostrPolicy"]).toBeUndefined();
+    await r2.destroy();
+
+    // 2. Live 90-day expiry clears sessionDecrypt so a rival's fresh ask session cannot inherit it.
+    const rA = await makeConsentRig();
+    const connectA = rA.connections.request(
+      { kind: "browser", origin: ORIGIN },
+      { kind: "connect", namespace: "nostr" },
+    );
+    await vi.waitFor(() => {
+      expect(rA.connections.pending()).toHaveLength(1);
+    });
+    await rA.connections.approveConnection(rA.pendingId(), {
+      accounts: [],
+      network: "",
+      nostr: { pubkey: PUBKEY, policy: { signing: "ask", decrypt: "ask" } },
+    });
+    await connectA;
+    const decA = rA.nip07.handle(ORIGIN, {
+      method: "nip44.decrypt",
+      params: [rA.peerPubkey, "before-expiry"],
+    });
+    await vi.waitFor(() => {
+      expect(rA.awaiting("nostr-decrypt")).toBeDefined();
+    });
+    await rA.requests.approve(rA.awaiting("nostr-decrypt")!.id, "nostr-decrypt", {
+      consent: "session",
+    });
+    await expect(decA).resolves.toBe("secret-plain-44");
+    expect(rA.connections.nostrPolicy(ORIGIN)?.decrypt).toBe("session");
+
+    const ttlMs = 90 * 24 * 60 * 60 * 1000;
+    rA.advance(ttlMs);
+    expect(rA.connections.session(ORIGIN)).toBeUndefined();
+
+    const rB = await makeConsentRig(rA.backing);
+    rB.advance(ttlMs);
+    const connectB = rB.connections.request(
+      { kind: "browser", origin: ORIGIN },
+      { kind: "connect", namespace: "nostr" },
+    );
+    await vi.waitFor(() => {
+      expect(rB.connections.pending()).toHaveLength(1);
+    });
+    await rB.connections.approveConnection(rB.pendingId(), {
+      accounts: [],
+      network: "",
+      nostr: { pubkey: PUBKEY, policy: { signing: "ask", decrypt: "ask" } },
+    });
+    await connectB;
+
+    // Trigger reloadAuthoritative on rA via a stale write.
+    const stalePending = rA.connections.request(
+      { kind: "browser", origin: "https://other.example" },
+      { kind: "connect", namespace: "nostr" },
+    );
+    await vi.waitFor(() => {
+      expect(rA.connections.pending()).toHaveLength(1);
+    });
+    await expect(
+      rA.codeOf(
+        rA.connections.approveConnection(rA.pendingId(), {
+          accounts: [],
+          network: "",
+          nostr: { pubkey: PUBKEY, policy: { signing: "ask", decrypt: "ask" } },
+        }),
+      ),
+    ).resolves.toBe(4100);
+    await expect(stalePending).rejects.toMatchObject({ code: 4100 });
+
+    expect(rA.connections.nostrPolicy(ORIGIN)).toStrictEqual({
+      signing: "ask",
+      decrypt: "ask",
+    });
+    const decAfterExpiry = rA.nip07.handle(ORIGIN, {
+      method: "nip44.decrypt",
+      params: [rA.peerPubkey, "after-expiry"],
+    });
+    await vi.waitFor(() => {
+      expect(rA.awaiting("nostr-decrypt")).toBeDefined();
+    });
+    rA.requests.reject(rA.awaiting("nostr-decrypt")!.id);
+    await expect(decAfterExpiry).rejects.toMatchObject({ stage: "rejected" });
+
+    await rB.destroy();
+    await rA.destroy();
+  });
 });

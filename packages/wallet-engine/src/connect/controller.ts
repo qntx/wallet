@@ -1129,10 +1129,14 @@ export class ConnectionController extends Controller<ConnectionState> {
       };
       try {
         await this.persist(session, existing, checkApproval);
-        if (identity !== undefined && validatedNostrPolicy !== undefined) {
-          if (validatedNostrPolicy.decrypt === "session") {
+        if (identity !== undefined) {
+          if (validatedNostrPolicy?.decrypt === "session") {
             this.sessionDecrypt.set(entry.origin.origin, identity);
-          } else {
+          } else if (
+            validatedNostrPolicy !== undefined ||
+            identityChanged ||
+            existing === undefined
+          ) {
             this.sessionDecrypt.delete(entry.origin.origin);
           }
         }
@@ -1353,6 +1357,7 @@ export class ConnectionController extends Controller<ConnectionState> {
       }
       const expected = this.rowBytes.get(session.id);
       this.remove(session.id);
+      this.sessionDecrypt.delete(session.origin.origin);
       this.invalidateOrigin(session.origin.origin);
       void this.purge(session.id, expected);
     }
@@ -1383,14 +1388,15 @@ export class ConnectionController extends Controller<ConnectionState> {
   /** The origin's effective Nostr policy — `decrypt` reflects in-memory session consent only. */
   nostrPolicy(origin: string): NostrPolicy | undefined {
     const bound = this.nostrIdentity(origin);
-    const policy = bound === undefined ? undefined : this.session(origin)?.nostrPolicy;
-    if (bound === undefined || policy === undefined) {
+    if (bound === undefined) {
       return undefined;
     }
-    return {
-      signing: policy.signing,
-      decrypt: sameIdentity(this.sessionDecrypt.get(origin), bound.ref) ? "session" : "ask",
-    };
+    const policy = this.session(origin)?.nostrPolicy;
+    const decrypt = sameIdentity(this.sessionDecrypt.get(origin), bound.ref) ? "session" : "ask";
+    if (policy === undefined) {
+      return decrypt === "session" ? { signing: "ask", decrypt } : undefined;
+    }
+    return { signing: policy.signing, decrypt };
   }
 
   private requireNostrSession(origin: string, ref: NostrKeyRef): ConnectionSession {
