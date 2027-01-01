@@ -1,5 +1,6 @@
 Recorded 2026-12-30T01:51:26Z by one read-only, unauthenticated GET each against the public
-Gamma API; no credentials, cookies or wallet data. Both bodies are byte-for-byte unmodified.
+Gamma API; no credentials, cookies or wallet data. Pretty-printed with `vp fmt`; SHA-256 hashes
+below are for the raw captured bodies.
 
 - `gamma-event-bitcoin-above.json`
   URL: https://gamma-api.polymarket.com/events/slug/bitcoin-above-on-december-29-2026-8pm-et

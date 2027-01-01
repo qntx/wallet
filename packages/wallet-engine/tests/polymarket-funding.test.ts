@@ -1,6 +1,16 @@
 // oxlint-disable vitest/no-conditional-in-test -- narrowing JSON payloads is inherent to
 // asserting on them.
 
+import { mnemonicToAccount } from "viem/accounts";
+import { describe, expect, it } from "vite-plus/test";
+
+import { createPolymarketChain } from "../src/apps/polymarket/chain.ts";
+import {
+  CONDITIONAL_TOKENS,
+  PUSD,
+  RELAYER_HOST,
+  USDC_E,
+} from "../src/apps/polymarket/constants.ts";
 /**
  * `fund.deposit` / `fund.withdraw` on the real Node kernel + RequestController: the deposit is a
  * described `send` of pUSD to the located deposit wallet (never eligibility-gated), the withdraw is
@@ -9,13 +19,6 @@
  * submit is lost (`unknown`).
  */
 import { PolymarketError } from "../src/apps/polymarket/errors.ts";
-import { RELAYER_HOST } from "../src/apps/polymarket/constants.ts";
-
-import { mnemonicToAccount } from "viem/accounts";
-import { describe, expect, it } from "vite-plus/test";
-
-import { createPolymarketChain } from "../src/apps/polymarket/chain.ts";
-import { CONDITIONAL_TOKENS, PUSD, USDC_E } from "../src/apps/polymarket/constants.ts";
 import type { PolymarketDeposit } from "../src/apps/polymarket/funding.ts";
 import type { PolymarketBuilder } from "../src/apps/polymarket/provider.ts";
 import { createPolymarketRelay } from "../src/apps/polymarket/relay.ts";
@@ -116,7 +119,8 @@ const builderFor = (
 const funded = async (feed: Feed, opts?: { builder?: PolymarketBuilder | false }) => {
   const fetchFn = scripted(feed);
   const w = await world(0, {
-    polymarket: opts?.builder === false ? {} : { builder: opts?.builder ?? builderFor(() => fetchFn) },
+    polymarket:
+      opts?.builder === false ? {} : { builder: opts?.builder ?? builderFor(() => fetchFn) },
     fetch: fetchFn,
     /* The chain read mirrors the relayer feed — locate refuses a target they disagree on. */
     polyCode: pmChainCode((a, t) => feed.deployed?.(a, t) ?? false, SIGNER),
@@ -432,7 +436,7 @@ it("reserves_nonce_atomically_across_claims_and_withdrawals", async () => {
     await expect(w.pm!.fund.withdraw(w.group, { amount: 1_000_000n })).rejects.toMatchObject({
       category: "busy",
     });
-    expect(await w.session()?.collection("apps.polymarket").get(storageKey)).toStrictEqual(
+    await expect(w.session()?.collection("apps.polymarket").get(storageKey)).resolves.toStrictEqual(
       beforeApprove,
     );
   } finally {
@@ -440,7 +444,14 @@ it("reserves_nonce_atomically_across_claims_and_withdrawals", async () => {
   }
 
   // 2. V3 exhaustive schedule check up to length 4 on real createPolymarketRelay + compareExchange.
-  type Op = "claim" | "withdraw" | "reject-claim" | "lose-withdraw" | "advance" | "expire" | "reconcile";
+  type Op =
+    | "claim"
+    | "withdraw"
+    | "reject-claim"
+    | "lose-withdraw"
+    | "advance"
+    | "expire"
+    | "reconcile";
   const OPS: ReadonlyArray<Op> = [
     "claim",
     "withdraw",
@@ -472,14 +483,19 @@ it("reserves_nonce_atomically_across_claims_and_withdrawals", async () => {
     ["lose-withdraw", "expire", "reconcile", "withdraw"],
     ["reject-claim", "withdraw", "claim", "reconcile"],
   );
-  for (const seq of schedules) {
+  const runNonceSchedule = async (seq: Op[]) => {
     let nowMs = 1_795_270_107_000;
     let chainNonce = 7n;
     const submittedNonces = new Set<string>();
     const backing = createMemoryEngineStore();
     const storage = createAppStorage("polymarket", () => backing);
     const group = { walletId: "w", groupIndex: 0 };
-    const located = { signer: SIGNER, wallet: WALLETS.beacon, deployed: true, kind: "deposit-wallet" as const };
+    const located = {
+      signer: SIGNER,
+      wallet: WALLETS.beacon,
+      deployed: true,
+      kind: "deposit-wallet" as const,
+    };
     const chain = createPolymarketChain({
       client: () =>
         ({
@@ -534,12 +550,14 @@ it("reserves_nonce_atomically_across_claims_and_withdrawals", async () => {
       } else if (op === "expire") {
         nowMs += 601_000;
       } else if (op === "reconcile") {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- sequential schedule ops depend on prior nonce and store state
         await relay.reconcile(group);
       } else {
         const kind = op === "claim" || op === "reject-claim" ? "redeem" : "withdraw";
         rejectNext = op === "reject-claim";
         loseNext = op === "lose-withdraw";
         try {
+          // oxlint-disable-next-line eslint/no-await-in-loop -- sequential schedule ops depend on prior nonce and store state
           const started = await relay.run({
             group,
             located,
@@ -547,6 +565,7 @@ it("reserves_nonce_atomically_across_claims_and_withdrawals", async () => {
             calls: [{ target: PUSD, value: "0", data: "0x" }],
             metadata: kind,
           });
+          // oxlint-disable-next-line eslint/no-await-in-loop -- sequential schedule ops depend on prior nonce and store state
           await started.outcome;
         } catch {
           /* Expected busy or approval-rejected paths keep invariants intact. */
@@ -556,5 +575,6 @@ it("reserves_nonce_atomically_across_claims_and_withdrawals", async () => {
         }
       }
     }
-  }
+  };
+  await Promise.all(schedules.map(runNonceSchedule));
 });

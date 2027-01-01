@@ -87,7 +87,10 @@ export const validatePolymarketBuilder = (config: unknown, builder: unknown): vo
   }
   const code = Reflect.get(builder, "code") as unknown;
   if (code !== undefined && (typeof code !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(code))) {
-    throw new PolymarketError("invalid-input", "polymarket builder.code must be a 32-byte hex string");
+    throw new PolymarketError(
+      "invalid-input",
+      "polymarket builder.code must be a 32-byte hex string",
+    );
   }
   const submit = Reflect.get(builder, "submit") as unknown;
   if (typeof submit !== "function") {

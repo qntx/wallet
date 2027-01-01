@@ -325,27 +325,29 @@ type StoredOrder = {
   readonly createdAt: number;
 };
 
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
 const isStoredOrder = (v: unknown): v is StoredOrder => {
-  if (typeof v !== "object" || v === null || Array.isArray(v)) {
+  if (!isRecord(v)) {
     return false;
   }
-  const r = v as Record<string, unknown>;
   return (
-    Object.keys(r).length === 7 &&
-    typeof r["orderId"] === "string" &&
-    ORDER_ID.test(r["orderId"]) &&
-    typeof r["wallet"] === "string" &&
-    ADDRESS.test(r["wallet"]) &&
-    typeof r["assetId"] === "string" &&
-    DECIMAL.test(r["assetId"]) &&
-    (r["side"] === "BUY" || r["side"] === "SELL") &&
-    typeof r["makerAmount"] === "string" &&
-    DECIMAL.test(r["makerAmount"]) &&
-    typeof r["takerAmount"] === "string" &&
-    DECIMAL.test(r["takerAmount"]) &&
-    typeof r["createdAt"] === "number" &&
-    Number.isSafeInteger(r["createdAt"]) &&
-    r["createdAt"] >= 0
+    Object.keys(v).length === 7 &&
+    typeof v["orderId"] === "string" &&
+    ORDER_ID.test(v["orderId"]) &&
+    typeof v["wallet"] === "string" &&
+    ADDRESS.test(v["wallet"]) &&
+    typeof v["assetId"] === "string" &&
+    DECIMAL.test(v["assetId"]) &&
+    (v["side"] === "BUY" || v["side"] === "SELL") &&
+    typeof v["makerAmount"] === "string" &&
+    DECIMAL.test(v["makerAmount"]) &&
+    typeof v["takerAmount"] === "string" &&
+    DECIMAL.test(v["takerAmount"]) &&
+    typeof v["createdAt"] === "number" &&
+    Number.isSafeInteger(v["createdAt"]) &&
+    v["createdAt"] >= 0
   );
 };
 
@@ -354,22 +356,37 @@ const decodeOrders = (raw: Uint8Array, group: AppGroup): StoredOrder[] => {
     throw new PolymarketError("unavailable", "order ledger corrupted");
   }
   const p = readJson(raw);
-  if (typeof p !== "object" || p === null || Array.isArray(p)) {
+  if (!isRecord(p)) {
     throw new PolymarketError("unavailable", "order ledger corrupted");
   }
-  const r = p as Record<string, unknown>;
   if (
-    Object.keys(r).length !== 4 ||
-    r["format"] !== 1 ||
-    r["walletId"] !== group.walletId ||
-    r["groupIndex"] !== group.groupIndex ||
-    !Array.isArray(r["orders"]) ||
-    r["orders"].length > MAX_UNRESOLVED ||
-    !r["orders"].every(isStoredOrder)
+    Object.keys(p).length !== 4 ||
+    p["format"] !== 1 ||
+    p["walletId"] !== group.walletId ||
+    p["groupIndex"] !== group.groupIndex ||
+    !Array.isArray(p["orders"]) ||
+    p["orders"].length > MAX_UNRESOLVED ||
+    !p["orders"].every(isStoredOrder)
   ) {
     throw new PolymarketError("unavailable", "order ledger corrupted");
   }
-  return [...r["orders"]];
+  return [...p["orders"]];
+};
+
+const encodeOrders = (
+  group: AppGroup,
+  orders: ReadonlyArray<StoredOrder>,
+): Uint8Array | undefined => {
+  if (orders.length === 0) {
+    return undefined;
+  }
+  const bytes = utf8ToBytes(
+    JSON.stringify({ format: 1, walletId: group.walletId, groupIndex: group.groupIndex, orders }),
+  );
+  if (bytes.length > ORDERS_MAX_BYTES) {
+    throw new PolymarketError("unavailable", "order ledger full");
+  }
+  return bytes;
 };
 
 const unlockedStore = async <T>(fn: () => Promise<T>): Promise<T> => {
@@ -385,7 +402,12 @@ const unlockedStore = async <T>(fn: () => Promise<T>): Promise<T> => {
 
 const matchesStoredOrder = (
   entry: StoredOrder,
-  row: { readonly id: string; readonly makerAddress: string; readonly assetId: string; readonly side: string },
+  row: {
+    readonly id: string;
+    readonly makerAddress: string;
+    readonly assetId: string;
+    readonly side: string;
+  },
 ): boolean =>
   row.id.toLowerCase() === entry.orderId.toLowerCase() &&
   row.makerAddress.toLowerCase() === entry.wallet.toLowerCase() &&
@@ -395,19 +417,6 @@ const matchesStoredOrder = (
 export function createPolymarketTrade(
   options: PolymarketTradeOptions,
 ): Omit<PolymarketTrading, "redeem" | "merge"> {
-  const encodeOrders = (group: AppGroup, orders: ReadonlyArray<StoredOrder>): Uint8Array | undefined => {
-    if (orders.length === 0) {
-      return undefined;
-    }
-    const bytes = utf8ToBytes(
-      JSON.stringify({ format: 1, walletId: group.walletId, groupIndex: group.groupIndex, orders }),
-    );
-    if (bytes.length > ORDERS_MAX_BYTES) {
-      throw new PolymarketError("unavailable", "order ledger full");
-    }
-    return bytes;
-  };
-
   const updateLedger = async (
     group: AppGroup,
     fn: (orders: StoredOrder[]) => StoredOrder[] | undefined,
@@ -978,13 +987,13 @@ export function createPolymarketTrade(
           }
           outcome = { kind: "unknown", orderId: entry.orderId };
         }
-        if (outcome.kind !== "unknown") {
+        if (outcome.kind === "unknown") {
+          watchLock();
+          registerPending(group, entry.orderId, session);
+        } else {
           // oxlint-disable-next-line eslint/no-await-in-loop -- clear each resolved entry cleanly
           await removeOrder(group, entry.orderId);
           pending.delete(pendingKey(group, entry.orderId));
-        } else {
-          watchLock();
-          registerPending(group, entry.orderId, session);
         }
         results.push({ orderId: entry.orderId, outcome });
       }

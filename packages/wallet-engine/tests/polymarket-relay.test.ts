@@ -294,23 +294,48 @@ describe("polymarket relay", () => {
   });
 });
 
+const hasBuilderHeader = (headers: Record<string, string>): boolean =>
+  Object.keys(headers).some((k) => k.toLowerCase().startsWith("poly_builder_"));
+
+const headersOf = (
+  entry: { readonly headers: Record<string, string> } | undefined,
+): Record<string, string> => entry?.headers ?? {};
+
+const parseJsonBody = (entry: { readonly body: string } | undefined): unknown =>
+  JSON.parse(entry?.body ?? "{}");
+
+const captureError = (fn: () => unknown): unknown => {
+  try {
+    fn();
+  } catch (error) {
+    return error;
+  }
+  return undefined;
+};
+
+const createRelayerTestFetch = (
+  seenFetch: Array<{ url: string; headers: Record<string, string> }>,
+): typeof fetch => {
+  return async (input, init) => {
+    await Promise.resolve();
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    seenFetch.push({ url, headers: (init?.headers ?? {}) as Record<string, string> });
+    const parsed = new URL(url);
+    if (parsed.origin === RELAYER_HOST && parsed.pathname === "/transaction") {
+      const id = parsed.searchParams.get("id") ?? "";
+      return Response.json([{ transactionID: id, state: "STATE_CONFIRMED", proxyAddress: WALLET }]);
+    }
+    return Response.json(1);
+  };
+};
+
 // @spec WE-PM-DEPOSIT-WALLET
 it("submits_deposit_wallet_actions_without_client_builder_headers", async () => {
   const seenFetch: Array<{ url: string; headers: Record<string, string> }> = [];
   const submitted: Array<{ method: string; path: string; body: string }> = [];
   let txCounter = 0;
   const http = createPolymarketHttp({
-    fetch: async (input, init) => {
-      await Promise.resolve();
-      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-      seenFetch.push({ url, headers: (init?.headers ?? {}) as Record<string, string> });
-      const parsed = new URL(url);
-      if (parsed.origin === RELAYER_HOST && parsed.pathname === "/transaction") {
-        const id = parsed.searchParams.get("id") ?? "";
-        return Response.json([{ transactionID: id, state: "STATE_CONFIRMED", proxyAddress: WALLET }]);
-      }
-      return Response.json(1);
-    },
+    fetch: createRelayerTestFetch(seenFetch),
     setTimer: (_ms, fn) => {
       fn();
       return () => undefined;
@@ -326,16 +351,14 @@ it("submits_deposit_wallet_actions_without_client_builder_headers", async () => 
       path: "/time",
       headers: {
         POLY_BUILDER_API_KEY: "should-be-stripped",
-        "poly_builder_signature": "should-be-stripped",
+        poly_builder_signature: "should-be-stripped",
         "x-ok": "1",
       },
     },
     safeInt,
   );
-  const lastHeaders = seenFetch[0]?.headers ?? {};
-  expect(Object.keys(lastHeaders).some((k) => k.toLowerCase().startsWith("poly_builder_"))).toBe(
-    false,
-  );
+  const lastHeaders = headersOf(seenFetch[0]);
+  expect(hasBuilderHeader(lastHeaders)).toBe(false);
   expect(lastHeaders["x-ok"]).toBe("1");
 
   // Happy path: deploy and submitBatch dispatch via host-authenticated builder.submit only.
@@ -368,13 +391,13 @@ it("submits_deposit_wallet_actions_without_client_builder_headers", async () => 
   expect(submitted).toHaveLength(2);
   expect(submitted[0]?.method).toBe("POST");
   expect(submitted[0]?.path).toBe("/submit");
-  expect(JSON.parse(submitted[0]?.body ?? "{}")).toStrictEqual({
+  expect(parseJsonBody(submitted[0])).toStrictEqual({
     type: "WALLET-CREATE",
     from: SIGNER,
     to: DEPOSIT_WALLET_FACTORY,
     metadata: "Deploy Deposit Wallet",
   });
-  expect(JSON.parse(submitted[1]?.body ?? "{}")).toMatchObject({
+  expect(parseJsonBody(submitted[1])).toMatchObject({
     type: "WALLET",
     from: SIGNER,
     nonce: "7",
@@ -382,9 +405,7 @@ it("submits_deposit_wallet_actions_without_client_builder_headers", async () => 
   // Zero client POST /submit calls and zero POLY_BUILDER_* headers anywhere.
   expect(seenFetch.some((r) => new URL(r.url).pathname === "/submit")).toBe(false);
   for (const req of seenFetch) {
-    expect(Object.keys(req.headers).some((k) => k.toLowerCase().startsWith("poly_builder_"))).toBe(
-      false,
-    );
+    expect(hasBuilderHeader(req.headers)).toBe(false);
   }
 
   // Missing builder throws builder-required before any network request.
@@ -425,7 +446,7 @@ it("submits_deposit_wallet_actions_without_client_builder_headers", async () => 
           body: { error: "batch nonce 7 does not match on-chain nonce 9" },
         });
       },
-    } as never,
+    },
     now: () => NOW,
     setTimer: (_ms, fn) => {
       fn();
@@ -456,10 +477,8 @@ it("submits_deposit_wallet_actions_without_client_builder_headers", async () => 
   ];
   for (const cfg of badConfigs) {
     expect(() => polymarket(cfg as never)).toThrow(PolymarketError);
-    try {
-      polymarket(cfg as never);
-    } catch (error) {
-      expect(error).toMatchObject({ category: "invalid-input" });
-    }
+    expect(captureError(() => polymarket(cfg as never))).toMatchObject({
+      category: "invalid-input",
+    });
   }
 });

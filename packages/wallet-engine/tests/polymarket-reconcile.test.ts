@@ -966,7 +966,8 @@ it("retains_recoverable_order_hashes_before_dispatch", async () => {
     const baseFetch = makeFetch(state, requests, () => timers.time);
     const provider = createPolymarketProvider({
       fetch: async (input, init) => {
-        const raw = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+        const raw =
+          typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
         const url = new URL(raw);
         if (url.origin === CLOB_HOST && url.pathname === "/order" && init?.method === "POST") {
           await opts?.onPost?.();
@@ -1049,9 +1050,11 @@ it("retains_recoverable_order_hashes_before_dispatch", async () => {
     { forbidPrepare: true },
   );
   const recovered = await e2.provider.trade.recover(group);
-  expect(recovered).toStrictEqual([{ orderId: placedId, outcome: { kind: "resting", orderId: placedId } }]);
+  expect(recovered).toStrictEqual([
+    { orderId: placedId, outcome: { kind: "resting", orderId: placedId } },
+  ]);
   expect(e2.requests.filter(isOrderPost)).toHaveLength(0);
-  expect(await e2.provider.trade.recover(group)).toStrictEqual([]);
+  await expect(e2.provider.trade.recover(group)).resolves.toStrictEqual([]);
 
   // 2. Vault locked before POST dispatch sends zero POST /order calls.
   let locked = false;
@@ -1089,16 +1092,19 @@ it("retains_recoverable_order_hashes_before_dispatch", async () => {
     },
     { forbidPrepare: true },
   );
-  expect(await eSpoof.provider.trade.recover(group)).toStrictEqual([
+  await expect(eSpoof.provider.trade.recover(group)).resolves.toStrictEqual([
     { orderId: pRetain.orderId, outcome: { kind: "unknown", orderId: pRetain.orderId } },
   ]);
-  expect(await eSpoof.provider.trade.recover(group)).toStrictEqual([
+  await expect(eSpoof.provider.trade.recover(group)).resolves.toStrictEqual([
     { orderId: pRetain.orderId, outcome: { kind: "unknown", orderId: pRetain.orderId } },
   ]);
-  expect(await eSpoof.provider.trade.recover(group)).toStrictEqual([
-    { orderId: pRetain.orderId, outcome: { kind: "matched", orderId: pRetain.orderId, making: "10" } },
+  await expect(eSpoof.provider.trade.recover(group)).resolves.toStrictEqual([
+    {
+      orderId: pRetain.orderId,
+      outcome: { kind: "matched", orderId: pRetain.orderId, making: "10" },
+    },
   ]);
-  expect(await eSpoof.provider.trade.recover(group)).toStrictEqual([]);
+  await expect(eSpoof.provider.trade.recover(group)).resolves.toStrictEqual([]);
 
   // 4. Corrupt encrypted ledger throws unavailable and preserves unreadable bytes.
   const storeCorrupt = createMemoryEngineStore();
@@ -1109,7 +1115,9 @@ it("retains_recoverable_order_hashes_before_dispatch", async () => {
   await expect(eCorrupt.provider.trade.recover(group)).rejects.toMatchObject({
     category: "unavailable",
   });
-  expect(await storeCorrupt.collection("apps.polymarket").get(corruptKey)).toStrictEqual(garbage);
+  await expect(storeCorrupt.collection("apps.polymarket").get(corruptKey)).resolves.toStrictEqual(
+    garbage,
+  );
 
   // 5. V3 length-4 schedule check on crash/restart/recover/clear invariants.
   const schedules = [
@@ -1118,16 +1126,17 @@ it("retains_recoverable_order_hashes_before_dispatch", async () => {
     ["crash", "recover-canceled", "recover-empty"],
     ["reject", "recover-empty"],
   ] as const;
-  for (const seq of schedules) {
+  const runRecoverSchedule = async (seq: ReadonlyArray<string>) => {
     const s = createMemoryEngineStore();
     let curOrderId = "";
     let status: "absent" | "LIVE" | "MATCHED" | "CANCELED" = "absent";
     const eSched = makeEnvWithStore(s, {
-      post: seq[0] === "reject"
-        ? { status: 200, body: { success: false, errorMsg: "bad tick" } }
-        : () => {
-            throw new Error("crash");
-          },
+      post:
+        seq[0] === "reject"
+          ? { status: 200, body: { success: false, errorMsg: "bad tick" } }
+          : () => {
+              throw new Error("crash");
+            },
       orderLookup: ["absent", "absent", "absent"],
     });
     const rec = await eSched.provider.trade.place(group, LIMIT_BUY);
@@ -1148,19 +1157,22 @@ it("retains_recoverable_order_hashes_before_dispatch", async () => {
         s,
         {
           orderLookup: [
-            status === "absent" ? "absent" : { status: 200, body: orderRow(status, { id: curOrderId }) },
+            status === "absent"
+              ? "absent"
+              : { status: 200, body: orderRow(status, { id: curOrderId }) },
           ],
         },
         { forbidPrepare: true },
       );
+      // oxlint-disable-next-line eslint/no-await-in-loop -- sequential crash/restart steps depend on prior persisted ledger
       const out = await next.provider.trade.recover(group);
       expect(next.requests.filter(isOrderPost)).toHaveLength(0);
-      if (step === "recover-empty") {
-        expect(out).toStrictEqual([]);
-      } else {
-        expect(out).toHaveLength(1);
-        expect(out[0]?.orderId).toBe(curOrderId);
-      }
+      const expectedIds = step === "recover-empty" ? [] : [curOrderId];
+      expect(out.map((r) => r.orderId)).toStrictEqual(expectedIds);
     }
+  };
+  for (const seq of schedules) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- schedules share one RequestController instance
+    await runRecoverSchedule(seq);
   }
 });

@@ -18,7 +18,6 @@ import { hmac } from "@noble/hashes/hmac.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { utf8ToBytes } from "@noble/hashes/utils.js";
 import { base64url } from "@scure/base";
-import type { Schema } from "./schemas.ts";
 
 import type { AppGroup } from "../spi.ts";
 import { CLOB_HOST } from "./constants.ts";
@@ -26,6 +25,7 @@ import { decodeSecret } from "./credentials.ts";
 import type { PolymarketCredentialStore, PolymarketCredentials } from "./credentials.ts";
 import { PolymarketError } from "./errors.ts";
 import type { PolymarketHttp } from "./http.ts";
+import type { Schema } from "./schemas.ts";
 
 /** The skew bound — beyond it the CLOB's timestamp check can only fail. */
 export const MAX_SKEW_MS = 30_000;

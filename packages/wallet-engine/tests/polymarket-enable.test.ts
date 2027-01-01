@@ -1,7 +1,6 @@
 // oxlint-disable vitest/no-conditional-in-test -- narrowing JSON payloads is inherent to
 // asserting on them (same convention as polymarket-trade.test.ts).
 
-
 /**
  * The `polymarket` AppProvider end to end on the real Node kernel and a real `RequestController`:
  * locate → deploy → credentials → approvals → verify as one resumable state machine. The ClobAuth
@@ -1347,7 +1346,9 @@ it("verifies_full_revocation_on_disable", async () => {
     };
     w.poly.call = (to, data) => {
       if (data.startsWith("0xaffed0e0")) {
-        return `0x${BigInt(w.feed.nonce ?? "0").toString(16).padStart(64, "0")}`;
+        return `0x${BigInt(w.feed.nonce ?? "0")
+          .toString(16)
+          .padStart(64, "0")}`;
       }
       if (data.startsWith("0xdd62ed3e")) {
         const spender = `0x${data.slice(98, 138)}`;
@@ -1373,7 +1374,11 @@ it("verifies_full_revocation_on_disable", async () => {
   const dis1 = w1.apps.disable(w1.group, "polymarket", { revoke: true });
   await until(() => w1.pmState()?.requestId !== undefined);
   await w1.approve(w1.pmState()?.requestId ?? "");
-  await pumpUntil(w1.timers, () => w1.pmState()?.step === undefined && w1.pmState()?.status === "disabled", 200);
+  await pumpUntil(
+    w1.timers,
+    () => w1.pmState()?.step === undefined && w1.pmState()?.status === "disabled",
+    200,
+  );
   await dis1;
   expect(w1.pmState()).toMatchObject({ status: "disabled" });
   expect(w1.pmState()?.step).toBeUndefined();

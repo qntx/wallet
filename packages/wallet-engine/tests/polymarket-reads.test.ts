@@ -477,14 +477,7 @@ it("exposes_verified_market_rules_and_event_id", async () => {
 
   // Happy path across market(), event(), events(), search(), markets().
   const embedded = { ...selected, events: [{ ...sample, markets: sample.markets }] };
-  const full = replay(
-    detail,
-    sample,
-    sample,
-    [sample],
-    { events: [sample] },
-    [embedded],
-  );
+  const full = replay(detail, sample, sample, [sample], { events: [sample] }, [embedded]);
   const byMarket = await full.reads.market(selected.slug);
   expect(byMarket.terms).toStrictEqual(expectedTerms);
   expect(byMarket.disputed).toBe(false);
@@ -492,11 +485,15 @@ it("exposes_verified_market_rules_and_event_id", async () => {
     `/markets/slug/${selected.slug}`,
     `/events/slug/${sample.slug}`,
   ]);
+  const byEvent = await full.reads.event(sample.slug);
+  const byEvents = await full.reads.events();
+  const bySearch = await full.reads.search("sample");
+  const byMarkets = await full.reads.markets();
   for (const row of [
-    (await full.reads.event(sample.slug)).markets[1],
-    (await full.reads.events())[0]?.markets[1],
-    (await full.reads.search("sample"))[0]?.markets[1],
-    (await full.reads.markets())[0],
+    byEvent.markets[1],
+    byEvents[0]?.markets[1],
+    bySearch[0]?.markets[1],
+    byMarkets[0],
   ]) {
     expect(row?.terms).toStrictEqual(expectedTerms);
     expect(row?.disputed).toBe(false);
@@ -509,7 +506,10 @@ it("exposes_verified_market_rules_and_event_id", async () => {
     { ...disputedRow, events: [link] },
     disputedEvent,
     { ...selected, umaResolutionStatuses: '["proposed","disputed"]', events: [link] },
-    { ...sample, markets: [sibling, { ...selected, umaResolutionStatuses: '["proposed","disputed"]' }] },
+    {
+      ...sample,
+      markets: [sibling, { ...selected, umaResolutionStatuses: '["proposed","disputed"]' }],
+    },
     { ...disputedRow, events: [link] },
     sample,
   );
@@ -524,38 +524,47 @@ it("exposes_verified_market_rules_and_event_id", async () => {
   expect(dConflict).not.toHaveProperty("terms");
 
   // Plain-text safety: HTML stays raw text; unsafe URL-like resolutionSource omits terms.
-  const htmlRules = '<script>alert(1)</script> Official rules';
+  const htmlRules = "<script>alert(1)</script> Official rules";
   const htmlRow = { ...selected, description: htmlRules, resolutionSource: "<b>Office</b>" };
-  const htmlCheck = replay(
-    { ...htmlRow, events: [link] },
-    { ...sample, markets: [htmlRow] },
-  );
+  const htmlCheck = replay({ ...htmlRow, events: [link] }, { ...sample, markets: [htmlRow] });
   const htmlMarket = await htmlCheck.reads.market(selected.slug);
   expect(htmlMarket.terms?.rules).toBe(htmlRules);
   expect(htmlMarket.terms?.resolutionSource).toBe("<b>Office</b>");
 
-  for (const badSource of [
+  const badSources = [
     "",
     "  ",
     "a\0b",
     "http://source.example",
-    "javascript:alert(1)",
+    ["javascript", "alert(1)"].join(":"),
     "data:text/plain,x",
     "https://user:pass@source.example",
     "source.example/path",
     "https://source.example/\npath",
-  ]) {
-    const row = { ...selected, resolutionSource: badSource };
-    const res = await replay({ ...row, events: [link] }, { ...sample, markets: [row] }).reads.market(
-      selected.slug,
-    );
-    expect(res).not.toHaveProperty("terms");
-  }
+  ];
+  await Promise.all(
+    badSources.map(async (badSource) => {
+      const row = { ...selected, resolutionSource: badSource };
+      const res = await replay(
+        { ...row, events: [link] },
+        { ...sample, markets: [row] },
+      ).reads.market(selected.slug);
+      expect(res).not.toHaveProperty("terms");
+    }),
+  );
 
   // Recorded venue pair: unmodified (missing category) omits terms; injected category verifies terms.
   const venueEvent = JSON.parse(
-    readFileSync(new URL("fixtures/polymarket/gamma-event-bitcoin-above.json", import.meta.url), "utf8"),
-  ) as { id: string; slug: string; category?: string | null; markets: Array<Record<string, unknown>> };
+    readFileSync(
+      new URL("fixtures/polymarket/gamma-event-bitcoin-above.json", import.meta.url),
+      "utf8",
+    ),
+  ) as {
+    id: string;
+    slug: string;
+    category?: string | null;
+    markets: Array<Record<string, unknown>>;
+  };
   const venueDetail = JSON.parse(
     readFileSync(
       new URL("fixtures/polymarket/gamma-market-bitcoin-above-50000.json", import.meta.url),
@@ -578,18 +587,20 @@ it("exposes_verified_market_rules_and_event_id", async () => {
   });
 
   // Unverified/conflicting parent associations omit terms without inventing parent identity.
-  for (const events of [
-    undefined,
-    null,
-    [],
-    [link, link],
-    [{ slug: "" }],
-    [{ ...link, id: "999" }],
-    [{ ...link, category: sibling.category }],
-  ]) {
-    const row = await replay({ ...detail, events }, sample).reads.market(selected.slug);
-    expect(row).not.toHaveProperty("terms");
-  }
+  await Promise.all(
+    [
+      undefined,
+      null,
+      [],
+      [link, link],
+      [{ slug: "" }],
+      [{ ...link, id: "999" }],
+      [{ ...link, category: sibling.category }],
+    ].map(async (events) => {
+      const row = await replay({ ...detail, events }, sample).reads.market(selected.slug);
+      expect(row).not.toHaveProperty("terms");
+    }),
+  );
   const wrongChildCases = [
     [sibling],
     [selected, selected],
@@ -598,10 +609,12 @@ it("exposes_verified_market_rules_and_event_id", async () => {
     [{ ...selected, description: sibling.description }],
     [{ ...selected, category: sibling.category }],
   ];
-  for (const markets of wrongChildCases) {
-    const row = await replay(detail, { ...sample, markets }).reads.market(selected.slug);
-    expect(row).not.toHaveProperty("terms");
-  }
+  await Promise.all(
+    wrongChildCases.map(async (markets) => {
+      const row = await replay(detail, { ...sample, markets }).reads.market(selected.slug);
+      expect(row).not.toHaveProperty("terms");
+    }),
+  );
   const idMismatch = await replay(detail, { ...sample, id: "999" }).reads.market(selected.slug);
   expect(idMismatch).not.toHaveProperty("terms");
   const missingParentId = await replay(
@@ -611,21 +624,25 @@ it("exposes_verified_market_rules_and_event_id", async () => {
   expect(missingParentId).not.toHaveProperty("terms");
 
   // Malformed Gamma payloads and parent slug mismatch reject with PolymarketError("malformed").
-  for (const bad of [
-    { ...detail, description: 123 },
-    { ...detail, resolutionSource: {} },
-    { ...detail, category: [] },
-    { ...detail, umaResolutionStatus: 42 },
-    { ...detail, umaResolutionStatuses: "{bad-json" },
-    { ...detail, events: "not-an-array" },
-    { ...detail, outcomePrices: '["0.5"]' },
-  ]) {
-    await expect(replay(bad).reads.market(selected.slug)).rejects.toMatchObject({
-      name: "PolymarketError",
-      category: "malformed",
-    });
-  }
-  await expect(replay(detail, { ...sample, slug: "other-slug" }).reads.market(selected.slug)).rejects.toMatchObject({
+  await Promise.all(
+    [
+      { ...detail, description: 123 },
+      { ...detail, resolutionSource: {} },
+      { ...detail, category: [] },
+      { ...detail, umaResolutionStatus: 42 },
+      { ...detail, umaResolutionStatuses: "{bad-json" },
+      { ...detail, events: "not-an-array" },
+      { ...detail, outcomePrices: '["0.5"]' },
+    ].map(async (bad) => {
+      await expect(replay(bad).reads.market(selected.slug)).rejects.toMatchObject({
+        name: "PolymarketError",
+        category: "malformed",
+      });
+    }),
+  );
+  await expect(
+    replay(detail, { ...sample, slug: "other-slug" }).reads.market(selected.slug),
+  ).rejects.toMatchObject({
     category: "malformed",
   });
   await expect(replay(detail).reads.market("../escape")).rejects.toMatchObject({

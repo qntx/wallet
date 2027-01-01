@@ -1,8 +1,8 @@
 /**
  * Compact boundary validators for the Gamma/CLOB/Data/WS answers the provider reads — no zod
- * dependency so `@qntx/wallet-engine/apps/polymarket` stays inside its gzip bundle budget.
- * Unknown keys are ignored on loose objects and rejected on strict ones; lengths are bounded so a
- * hostile answer cannot balloon memory.
+ * dependency so `@qntx/wallet-engine/apps/polymarket` stays inside its gzip bundle budget. Unknown
+ * keys are ignored on loose objects and rejected on strict ones; lengths are bounded so a hostile
+ * answer cannot balloon memory.
  *
  * Wire quirks handled here: money/price/size fields arrive as numbers OR decimal strings and
  * normalise to strings; Gamma carries `outcomes`/`clobTokenIds`/`outcomePrices` as JSON text
@@ -61,7 +61,7 @@ const make = <T>(fn: (input: unknown, opts?: SchemaOpts) => SchemaResult<T>): Sc
   safeParse: fn,
 });
 
-export const unknownSchema: Schema<unknown> = make((v) => ok(v));
+export const unknownSchema: Schema = make((v) => ok(v));
 
 const str = (rules?: {
   readonly min?: number;
@@ -112,10 +112,9 @@ const enm = <const T extends ReadonlyArray<string>>(values: T): Schema<T[number]
 const opt = <T>(s: Schema<T>): Schema<T | undefined> =>
   make((v, o) => (v === undefined ? ok(undefined) : s.safeParse(v, o)));
 
-const nullable = <T>(s: Schema<T>): Schema<T | null> =>
-  make((v, o) => (v === null ? ok(null) : s.safeParse(v, o)));
+const nullable = <T>(s: Schema<T>) => make((v, o) => (v === null ? ok(v) : s.safeParse(v, o)));
 
-const optNull = <T>(s: Schema<T>): Schema<T | null | undefined> => opt(nullable(s));
+const optNull = <T>(s: Schema<T>) => opt(nullable(s));
 
 const arr = <T>(item: Schema<T>, max: number): Schema<T[]> =>
   make((v, o) => {
@@ -157,7 +156,10 @@ const obj = <S extends Record<string, Schema>>(shape: S, strict = false): Object
       for (const k of keys) {
         const present = Object.hasOwn(v, k);
         const val = present ? v[k] : undefined;
-        const field = shape[k] as Schema;
+        const field = shape[k];
+        if (field === undefined) {
+          continue;
+        }
         const r = field.safeParse(val, o);
         if (!r.success) {
           return {
@@ -207,7 +209,6 @@ const rec = <K extends string, V>(
       }
       out[kr.data] = vr.data;
     }
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- every key/value was validated
     return ok(out as Record<K, V>);
   });
 
@@ -306,7 +307,7 @@ const marketRow = <L, Q>(link: Schema<L>, question: Schema<Q>) => {
   });
   const eventsField = optNull(arr(link, MAX_ITEMS));
   type Out = SchemaOutput<typeof baseFields> & {
-    readonly events?: L[] | null | undefined;
+    readonly events?: SchemaOutput<typeof eventsField>;
     readonly question?: Q;
     readonly assetIds: string[];
   };

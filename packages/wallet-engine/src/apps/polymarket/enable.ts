@@ -38,10 +38,7 @@ import {
 } from "./constants.ts";
 import type { PolymarketCredentialStore } from "./credentials.ts";
 import { PolymarketError } from "./errors.ts";
-import type {
-  PolymarketErrorCategory,
-  PolymarketRemainingApproval,
-} from "./errors.ts";
+import type { PolymarketErrorCategory, PolymarketRemainingApproval } from "./errors.ts";
 import { createPolymarketHttp } from "./http.ts";
 import type { PolymarketRelay } from "./relay.ts";
 import { createPolymarketRelayer } from "./relayer.ts";
@@ -77,17 +74,67 @@ const APPROVALS: ReadonlyArray<{
   readonly data: `0x${string}`;
   readonly revokeData: `0x${string}`;
 }> = [
-  { kind: "token-allowance", token: PUSD, spender: CTF_EXCHANGE_V3, data: unlimitedApproval(CTF_EXCHANGE_V3), revokeData: approveData(CTF_EXCHANGE_V3, 0n) },
-  { kind: "token-allowance", token: PUSD, spender: CTF_EXCHANGE_V2, data: unlimitedApproval(CTF_EXCHANGE_V2), revokeData: approveData(CTF_EXCHANGE_V2, 0n) },
-  { kind: "token-allowance", token: PUSD, spender: NEG_RISK_EXCHANGE_V2, data: unlimitedApproval(NEG_RISK_EXCHANGE_V2), revokeData: approveData(NEG_RISK_EXCHANGE_V2, 0n) },
-  { kind: "token-allowance", token: PUSD, spender: NEG_RISK_ADAPTER, data: unlimitedApproval(NEG_RISK_ADAPTER), revokeData: approveData(NEG_RISK_ADAPTER, 0n) },
-  { kind: "operator", token: POSITION_MANAGER, spender: CTF_EXCHANGE_V3, data: approveAllData(CTF_EXCHANGE_V3), revokeData: setApprovalForAllData(CTF_EXCHANGE_V3, false) },
-  { kind: "operator", token: CONDITIONAL_TOKENS, spender: CTF_EXCHANGE_V2, data: approveAllData(CTF_EXCHANGE_V2), revokeData: setApprovalForAllData(CTF_EXCHANGE_V2, false) },
-  { kind: "operator", token: CONDITIONAL_TOKENS, spender: NEG_RISK_EXCHANGE_V2, data: approveAllData(NEG_RISK_EXCHANGE_V2), revokeData: setApprovalForAllData(NEG_RISK_EXCHANGE_V2, false) },
-  { kind: "operator", token: CONDITIONAL_TOKENS, spender: NEG_RISK_ADAPTER, data: approveAllData(NEG_RISK_ADAPTER), revokeData: setApprovalForAllData(NEG_RISK_ADAPTER, false) },
+  {
+    kind: "token-allowance",
+    token: PUSD,
+    spender: CTF_EXCHANGE_V3,
+    data: unlimitedApproval(CTF_EXCHANGE_V3),
+    revokeData: approveData(CTF_EXCHANGE_V3, 0n),
+  },
+  {
+    kind: "token-allowance",
+    token: PUSD,
+    spender: CTF_EXCHANGE_V2,
+    data: unlimitedApproval(CTF_EXCHANGE_V2),
+    revokeData: approveData(CTF_EXCHANGE_V2, 0n),
+  },
+  {
+    kind: "token-allowance",
+    token: PUSD,
+    spender: NEG_RISK_EXCHANGE_V2,
+    data: unlimitedApproval(NEG_RISK_EXCHANGE_V2),
+    revokeData: approveData(NEG_RISK_EXCHANGE_V2, 0n),
+  },
+  {
+    kind: "token-allowance",
+    token: PUSD,
+    spender: NEG_RISK_ADAPTER,
+    data: unlimitedApproval(NEG_RISK_ADAPTER),
+    revokeData: approveData(NEG_RISK_ADAPTER, 0n),
+  },
+  {
+    kind: "operator",
+    token: POSITION_MANAGER,
+    spender: CTF_EXCHANGE_V3,
+    data: approveAllData(CTF_EXCHANGE_V3),
+    revokeData: setApprovalForAllData(CTF_EXCHANGE_V3, false),
+  },
+  {
+    kind: "operator",
+    token: CONDITIONAL_TOKENS,
+    spender: CTF_EXCHANGE_V2,
+    data: approveAllData(CTF_EXCHANGE_V2),
+    revokeData: setApprovalForAllData(CTF_EXCHANGE_V2, false),
+  },
+  {
+    kind: "operator",
+    token: CONDITIONAL_TOKENS,
+    spender: NEG_RISK_EXCHANGE_V2,
+    data: approveAllData(NEG_RISK_EXCHANGE_V2),
+    revokeData: setApprovalForAllData(NEG_RISK_EXCHANGE_V2, false),
+  },
+  {
+    kind: "operator",
+    token: CONDITIONAL_TOKENS,
+    spender: NEG_RISK_ADAPTER,
+    data: approveAllData(NEG_RISK_ADAPTER),
+    revokeData: setApprovalForAllData(NEG_RISK_ADAPTER, false),
+  },
 ];
 
-const toRemaining = (rows: ReadonlyArray<(typeof APPROVALS)[number]>): PolymarketRemainingApproval[] =>
+const toRemaining = (
+  rows: ReadonlyArray<(typeof APPROVALS)[number]>,
+): PolymarketRemainingApproval[] =>
   rows.map(({ kind, token, spender }) => ({ kind, token, spender }));
 
 const activeApprovalsOnChain = async (
@@ -403,10 +450,9 @@ export function createPolymarketEnable(
       const keepRevoke =
         flow.current().step === "revoke" &&
         account.deployed &&
-        (await activeApprovalsOnChain(chain, account.wallet).then(
-          (rows) => rows.length > 0,
-          () => true,
-        ));
+        (await activeApprovalsOnChain(chain, account.wallet)
+          .then((rows) => rows.length > 0)
+          .catch(() => true));
       flow.write({
         status: "disabled",
         step: keepRevoke ? "revoke" : undefined,
@@ -458,7 +504,12 @@ export function createPolymarketEnable(
       guard(flow, async () => {
         if (!revoke) {
           await options.credentials.delete(group);
-          flow.write({ status: "disabled", step: undefined, requestId: undefined, error: undefined });
+          flow.write({
+            status: "disabled",
+            step: undefined,
+            requestId: undefined,
+            error: undefined,
+          });
           return;
         }
         flow.assertActive();
@@ -467,7 +518,11 @@ export function createPolymarketEnable(
           try {
             await options.account.revokeApiKey(group);
           } catch (error) {
-            if (!(error instanceof PolymarketError && error.category === "unavailable" && error.status === 401)) {
+            if (!(
+              error instanceof PolymarketError &&
+              error.category === "unavailable" &&
+              error.status === 401
+            )) {
               apiKeyRemaining = true;
               options.logger.warn("polymarket api-key revoke failed", error);
             }
