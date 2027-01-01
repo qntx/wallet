@@ -29,7 +29,6 @@ import type {
 import { derivePolymarketWallets } from "../src/apps/polymarket/wallets.ts";
 import { createAppStorage } from "../src/apps/storage.ts";
 import type { AppGroup, AppStorage } from "../src/apps/types.ts";
-import type { AppAvailability } from "../src/gateway/contract/eligibility.ts";
 import { createMemoryEngineStore } from "../src/store/memory.ts";
 import {
   MNEMONIC,
@@ -71,6 +70,7 @@ type Captured = {
 type FetchState = {
   skewSeconds?: number;
   book?: Record<string, unknown>;
+  onPost?: () => Promise<void>;
   post?: { status: number; body: unknown } | (() => never);
   orderLookup?: ReadonlyArray<{ status: number; body: unknown } | "absent" | "error">;
   orderID?: string;
@@ -85,9 +85,12 @@ const makeFetch = (
 ): typeof globalThis.fetch => {
   let lookups = 0;
   return async (input, init) => {
-    await Promise.resolve();
     const raw = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     const url = new URL(raw);
+    if (url.origin === CLOB_HOST && url.pathname === "/order" && init?.method === "POST") {
+      await state.onPost?.();
+    }
+    await Promise.resolve();
     requests.push({
       url,
       method: init?.method ?? "GET",
@@ -183,8 +186,8 @@ beforeAll(async () => {
 
 const env = (
   state: FetchState,
-  availability: () => AppAvailability | undefined = () => "available",
   backing = createMemoryEngineStore(),
+  opts?: { forbidPrepare?: boolean; locked?: () => boolean },
 ): Env => {
   const requests: Captured[] = [];
   const timers = manualTimer(Date.now());
@@ -196,14 +199,19 @@ const env = (
     account: async (params: Parameters<ChainsApi["account"]>[0]) =>
       chains(w.wallet).account(params),
     credentials: w.credentials,
-    storage: createAppStorage("polymarket", () => backing),
+    storage: createAppStorage("polymarket", () => (opts?.locked?.() ? undefined : backing)),
     networks: NETWORKS,
     requests: {
-      prepare: async (input) => w.requests.prepare(input),
+      prepare: async (input) => {
+        if (opts?.forbidPrepare) {
+          throw new Error("prepare must not be called during recovery");
+        }
+        return w.requests.prepare(input);
+      },
       outcome: async (id) => w.requests.outcome(id),
     },
     random: () => new Uint8Array(8).fill(0x11),
-    availability,
+    availability: () => "available",
     socket: () => ({
       readyState: 0,
       send: () => undefined,
@@ -1009,12 +1017,12 @@ const ledger = (...ids: string[]) =>
 // @spec WE-PM-ORDER-HASH
 it.each([-31, 31])("leaves no unsent hash after %i seconds of clock skew", async (skewSeconds) => {
   const store = createMemoryEngineStore();
-  const e = env({ skewSeconds }, undefined, store);
+  const e = env({ skewSeconds }, store);
   const placed = await e.provider.trade.place(group, { ...LIMIT_BUY, side: "SELL" });
   await e.approve(placed.requestId);
   await expect(placed.outcome).rejects.toMatchObject({ category: "clock-skew" });
   expect(e.requests.filter(isOrderPost)).toHaveLength(0);
-  await expect(env({}, undefined, store).provider.trade.recover(group)).resolves.toStrictEqual([]);
+  await expect(env({}, store).provider.trade.recover(group)).resolves.toStrictEqual([]);
 });
 
 // @spec WE-PM-ORDER-HASH
@@ -1485,7 +1493,6 @@ it.each(["11", "-1", "NaN", "10.000000000000000001"])(
           { status: 200, body: orderRow("MATCHED", { size_matched: "10.0000" }) },
         ],
       },
-      undefined,
       backing,
     );
     await expect(e.provider.trade.recover(group)).resolves.toMatchObject([
@@ -1500,97 +1507,35 @@ it.each(["11", "-1", "NaN", "10.000000000000000001"])(
 
 // @spec WE-PM-ORDER-HASH
 it("retains_recoverable_order_hashes_before_dispatch", async () => {
-  const makeEnvWithStore = (
-    backing: ReturnType<typeof createMemoryEngineStore>,
-    state: FetchState,
-    opts?: { onPost?: () => Promise<void> | void; forbidPrepare?: boolean; locked?: () => boolean },
-  ) => {
-    const requests: Captured[] = [];
-    const timers = manualTimer(Date.now());
-    const baseFetch = makeFetch(state, requests, () => timers.time);
-    const provider = createPolymarketProvider({
-      fetch: async (input, init) => {
-        const raw =
-          typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-        const url = new URL(raw);
-        if (url.origin === CLOB_HOST && url.pathname === "/order" && init?.method === "POST") {
-          await opts?.onPost?.();
-        }
-        return baseFetch(input, init);
-      },
-      setTimer: timers.setTimer,
-      now: () => timers.time,
-      wallet: w.wallet,
-      account: async (params: Parameters<ChainsApi["account"]>[0]) =>
-        chains(w.wallet).account(params),
-      credentials: w.credentials,
-      storage: createAppStorage("polymarket", () => (opts?.locked?.() ? undefined : backing)),
-      networks: NETWORKS,
-      requests: {
-        prepare: async (input) => {
-          if (opts?.forbidPrepare) {
-            throw new Error("prepare must not be called during recovery");
-          }
-          return w.requests.prepare(input);
-        },
-        outcome: async (id) => w.requests.outcome(id),
-      },
-      random: () => new Uint8Array(8).fill(0x22),
-      availability: () => "available",
-      socket: () => ({
-        readyState: 0,
-        send: () => undefined,
-        close: () => undefined,
-        onopen: null,
-        onmessage: null,
-        onclose: null,
-        onerror: null,
-      }),
-      logger: { warn: () => undefined },
-    });
-    return { provider, requests, timers };
-  };
-
-  // 1. Pre-dispatch persistence + crash-before-reply reconciled across restart with zero re-signing.
   const store1 = createMemoryEngineStore();
   let seenAtDispatch: Uint8Array | undefined;
-  let placedId = "";
-  const e1 = makeEnvWithStore(
-    store1,
+  const e1 = env(
     {
       post: () => {
         throw new Error("process crashed after dispatch");
       },
       orderLookup: ["absent", "absent", "absent"],
-    },
-    {
       onPost: async () => {
         seenAtDispatch = await store1
           .collection("apps.polymarket")
           .get(`${group.walletId}/${group.groupIndex}/orders`);
       },
     },
+    store1,
   );
   const placed = await e1.provider.trade.place(group, LIMIT_BUY);
-  placedId = placed.orderId;
+  const placedId = placed.orderId;
   await w.approve(placed.requestId);
   await settled(e1, placed.outcome);
   expect(seenAtDispatch).toBeDefined();
-  const persisted = JSON.parse(new TextDecoder().decode(seenAtDispatch)) as {
-    orders: Array<{ orderId: string; wallet: string; assetId: string; side: string }>;
-  };
-  expect(persisted.orders).toHaveLength(1);
-  expect(persisted.orders[0]).toMatchObject({
-    orderId: placedId,
-    wallet: depositWallet,
-    assetId: ASSET,
-    side: "BUY",
+  expect(JSON.parse(new TextDecoder().decode(seenAtDispatch))).toMatchObject({
+    orders: [{ orderId: placedId, wallet: depositWallet, assetId: ASSET, side: "BUY" }],
   });
 
   // Restart with a fresh provider over the same encrypted store and forbid signing/POST.
-  const e2 = makeEnvWithStore(
-    store1,
+  const e2 = env(
     { orderLookup: [{ status: 200, body: orderRow("LIVE", { id: placedId }) }] },
+    store1,
     { forbidPrepare: true },
   );
   const recovered = await e2.provider.trade.recover(group);
@@ -1599,13 +1544,15 @@ it("retains_recoverable_order_hashes_before_dispatch", async () => {
   ]);
   expect(e2.requests.filter(isOrderPost)).toHaveLength(0);
   await expect(e2.provider.trade.recover(group)).resolves.toStrictEqual([]);
+});
 
-  // 2. Vault locked before POST dispatch sends zero POST /order calls.
+// @spec WE-PM-ORDER-HASH
+it("refuses dispatch when the order store locks before approval", async () => {
   let locked = false;
   const storeLocked = createMemoryEngineStore();
-  const eLocked = makeEnvWithStore(
-    storeLocked,
+  const eLocked = env(
     { post: { status: 200, body: { success: true, orderID: "x", status: "live" } } },
+    storeLocked,
     { locked: () => locked },
   );
   const lockedPlaced = await eLocked.provider.trade.place(group, LIMIT_BUY);
@@ -1613,20 +1560,24 @@ it("retains_recoverable_order_hashes_before_dispatch", async () => {
   await w.approve(lockedPlaced.requestId);
   await expect(lockedPlaced.outcome).rejects.toMatchObject({ category: "unlock-required" });
   expect(eLocked.requests.filter(isOrderPost)).toHaveLength(0);
+});
 
-  // 3. 404, spoofed late probe(), and spoofed recover() retain order hash; later MATCHED clears it.
+// @spec WE-PM-ORDER-HASH
+it("retains the hash through missing and mismatched rows until a verified fill", async () => {
   const storeRetain = createMemoryEngineStore();
-  const eCrash = makeEnvWithStore(storeRetain, {
-    post: () => {
-      throw new Error("dropped");
+  const eCrash = env(
+    {
+      post: () => {
+        throw new Error("dropped");
+      },
+      orderLookup: ["absent", "absent", "absent"],
     },
-    orderLookup: ["absent", "absent", "absent"],
-  });
+    storeRetain,
+  );
   const pRetain = await eCrash.provider.trade.place(group, LIMIT_BUY);
   await w.approve(pRetain.requestId);
   await settled(eCrash, pRetain.outcome);
-  const eSpoof = makeEnvWithStore(
-    storeRetain,
+  const eSpoof = env(
     {
       orderLookup: [
         "absent",
@@ -1644,6 +1595,7 @@ it("retains_recoverable_order_hashes_before_dispatch", async () => {
         { status: 200, body: orderRow("MATCHED", { id: pRetain.orderId, size_matched: "10" }) },
       ],
     },
+    storeRetain,
     { forbidPrepare: true },
   );
   const lateCorrections: PolymarketOutcomeCorrection[] = [];
@@ -1682,127 +1634,131 @@ it("retains_recoverable_order_hashes_before_dispatch", async () => {
     },
   ]);
   await expect(eSpoof.provider.trade.recover(group)).resolves.toStrictEqual([]);
+});
 
-  // 3b. In-call reconcile() rejects spoofed 0/+2s/+5s rows and retains the persisted order hash.
+// @spec WE-PM-ORDER-HASH
+it("retains the hash when all three in-call lookups return mismatched orders", async () => {
   const storeSpoofReconcile = createMemoryEngineStore();
-  const eSpoofReconcile = makeEnvWithStore(storeSpoofReconcile, {
-    post: () => {
-      throw new Error("dropped");
+  const eSpoofReconcile = env(
+    {
+      post: () => {
+        throw new Error("dropped");
+      },
+      orderLookup: [
+        { status: 200, body: orderRow("CANCELED", { side: "SELL", size_matched: "0" }) },
+        { status: 200, body: orderRow("LIVE", { asset_id: "999" }) },
+        { status: 200, body: orderRow("MATCHED", { id: `0x${"ff".repeat(32)}` }) },
+      ],
     },
-    orderLookup: [
-      { status: 200, body: orderRow("CANCELED", { side: "SELL", size_matched: "0" }) },
-      { status: 200, body: orderRow("LIVE", { asset_id: "999" }) },
-      { status: 200, body: orderRow("MATCHED", { id: `0x${"ff".repeat(32)}` }) },
-    ],
-  });
+    storeSpoofReconcile,
+  );
   const pSpoofRec = await eSpoofReconcile.provider.trade.place(group, LIMIT_BUY);
   await w.approve(pSpoofRec.requestId);
   const spoofRecOutcome = await settled(eSpoofReconcile, pSpoofRec.outcome);
   expect(spoofRecOutcome).toMatchObject({ kind: "unknown", orderId: pSpoofRec.orderId });
-  const afterSpoofRec = await storeSpoofReconcile.collection("apps.polymarket").get(ordersKey);
+  const afterSpoofRec = await createAppStorage("polymarket", () => storeSpoofReconcile).get(
+    group,
+    "orders",
+  );
   expect(afterSpoofRec).toBeDefined();
   expect(new TextDecoder().decode(afterSpoofRec)).toContain(pSpoofRec.orderId);
+});
 
-  // 4. Corrupt encrypted ledger throws unavailable and preserves unreadable bytes.
+// @spec WE-PM-ORDER-HASH
+it("reports an unreadable order ledger without replacing it", async () => {
   const storeCorrupt = createMemoryEngineStore();
   const corruptKey = `${group.walletId}/${group.groupIndex}/orders`;
   const garbage = new TextEncoder().encode("{corrupt");
   await storeCorrupt.collection("apps.polymarket").put(corruptKey, garbage);
-  const eCorrupt = makeEnvWithStore(storeCorrupt, {}, { forbidPrepare: true });
+  const eCorrupt = env({}, storeCorrupt, { forbidPrepare: true });
   await expect(eCorrupt.provider.trade.recover(group)).rejects.toMatchObject({
     category: "unavailable",
   });
   await expect(storeCorrupt.collection("apps.polymarket").get(corruptKey)).resolves.toStrictEqual(
     garbage,
   );
+});
 
-  // Another writer fills the ledger or records this exact hash while approval is pending.
-  const assertContended = async (count: number) => {
-    const backing = createMemoryEngineStore();
-    const concurrent = makeEnvWithStore(backing, {
+// @spec WE-PM-ORDER-HASH
+it.each([64, 1])("preserves %i contending orders written during approval", async (count) => {
+  const backing = createMemoryEngineStore();
+  const concurrent = env(
+    {
       post: { status: 200, body: { success: false, errorMsg: "bad tick" } },
-    });
-    const pending = await concurrent.provider.trade.place(group, LIMIT_BUY);
-    const orders = Array.from({ length: count }, (_, i) => ({
-      ...persisted.orders[0],
-      orderId: count === 1 ? pending.orderId : `0x${i.toString(16).padStart(64, "0")}`,
-    }));
-    const bytes = new TextEncoder().encode(JSON.stringify({ ...persisted, orders }));
-    const collection = backing.collection("apps.polymarket");
-    await collection.put(ordersKey, bytes);
-    await w.approve(pending.requestId);
-    await expect(pending.outcome).rejects.toMatchObject({ category: "busy" });
-    expect(concurrent.requests.filter(isOrderPost)).toHaveLength(0);
-    await expect(collection.get(ordersKey)).resolves.toStrictEqual(bytes);
-  };
-  await assertContended(64);
-  await assertContended(1);
+    },
+    backing,
+  );
+  const pending = await concurrent.provider.trade.place(group, LIMIT_BUY);
+  const ids = Array.from({ length: count }, (_, i) =>
+    count === 1 ? pending.orderId : `0x${i.toString(16).padStart(64, "0")}`,
+  );
+  const bytes = ledger(...ids);
+  const storage = createAppStorage("polymarket", () => backing);
+  await storage.put(group, "orders", bytes);
+  await w.approve(pending.requestId);
+  await expect(pending.outcome).rejects.toMatchObject({ category: "busy" });
+  expect(concurrent.requests.filter(isOrderPost)).toHaveLength(0);
+  await expect(storage.get(group, "orders")).resolves.toStrictEqual(bytes);
+});
 
-  // 5. V3 schedules: crash, zero to three misses, resolution and empty recovery up to length four.
-  const schedules = [
-    ["reject", "recover-empty"],
-    ["crash", "recover-404", "recover-404", "recover-404"],
-  ];
-  for (const status of ["recover-live", "recover-matched", "recover-canceled"]) {
-    for (let misses = 0; misses <= 2; misses += 1) {
-      const absent = Array.from({ length: misses }, () => "recover-404");
-      schedules.push(["crash", ...absent, status, "recover-empty"].slice(0, 4));
-    }
-  }
-  const runRecoverSchedule = async (seq: ReadonlyArray<string>) => {
-    const s = createMemoryEngineStore();
-    let curOrderId = "";
-    let status: "absent" | "LIVE" | "MATCHED" | "CANCELED" = "absent";
-    const eSched = makeEnvWithStore(s, {
+// Each schedule starts with one placement and restarts at most three times on the same store.
+const recoverySchedules = [
+  { start: "reject", steps: ["empty"] },
+  { start: "crash", steps: ["absent", "absent", "absent"] },
+  ...(["LIVE", "MATCHED", "CANCELED"] as const).flatMap(
+    (status) =>
+      [
+        { start: "crash", steps: [status, "empty"] },
+        { start: "crash", steps: ["absent", status, "empty"] },
+        { start: "crash", steps: ["absent", "absent", status] },
+      ] as const,
+  ),
+] as const;
+
+// @spec WE-PM-ORDER-HASH
+it.each(recoverySchedules)("recovers after $start with $steps", async ({ start, steps }) => {
+  const store = createMemoryEngineStore();
+  const initial = env(
+    {
       post:
-        seq[0] === "reject"
+        start === "reject"
           ? { status: 200, body: { success: false, errorMsg: "bad tick" } }
           : () => {
               throw new Error("crash");
             },
       orderLookup: ["absent", "absent", "absent"],
-    });
-    const rec = await eSched.provider.trade.place(group, LIMIT_BUY);
-    curOrderId = rec.orderId;
-    await w.approve(rec.requestId);
-    await settled(eSched, rec.outcome);
-    for (const step of seq.slice(1)) {
-      if (step === "recover-404") {
-        status = "absent";
-      } else if (step === "recover-live") {
-        status = "LIVE";
-      } else if (step === "recover-matched") {
-        status = "MATCHED";
-      } else if (step === "recover-canceled") {
-        status = "CANCELED";
-      }
-      const next = makeEnvWithStore(
-        s,
-        {
-          orderLookup: [
-            status === "absent"
-              ? "absent"
-              : { status: 200, body: orderRow(status, { id: curOrderId }) },
-          ],
-        },
-        { forbidPrepare: true },
-      );
-      // oxlint-disable-next-line eslint/no-await-in-loop -- sequential crash/restart steps depend on prior persisted ledger
-      const out = await next.provider.trade.recover(group);
-      expect(next.requests.filter(isOrderPost)).toHaveLength(0);
-      expect(next.requests.filter(isCancelDelete)).toHaveLength(0);
-      const unknown = out.filter((row) => row.outcome.kind === "unknown");
-      expect(unknown).toStrictEqual(
-        step === "recover-404"
-          ? [{ orderId: curOrderId, outcome: { kind: "unknown", orderId: curOrderId } }]
-          : [],
-      );
-      const expectedIds = step === "recover-empty" ? [] : [curOrderId];
-      expect(out.map((r) => r.orderId)).toStrictEqual(expectedIds);
-    }
+    },
+    store,
+  );
+  const { orderId, requestId, outcome } = await initial.provider.trade.place(group, LIMIT_BUY);
+  await initial.approve(requestId);
+  const placed = await settled(initial, outcome);
+  expect(placed.kind).toBe(start === "reject" ? "rejected" : "unknown");
+  expect(initial.requests.filter(isOrderPost)).toHaveLength(1);
+  const expected = {
+    absent: { kind: "unknown", orderId },
+    LIVE: { kind: "resting", orderId },
+    MATCHED: { kind: "matched", orderId, making: "4" },
+    CANCELED: { kind: "canceled", orderId, making: "4" },
   };
-  for (const seq of schedules) {
-    // oxlint-disable-next-line eslint/no-await-in-loop -- schedules share one RequestController instance
-    await runRecoverSchedule(seq);
+  for (const step of steps) {
+    const next = env(
+      {
+        orderLookup:
+          step === "empty" || step === "absent"
+            ? ["absent"]
+            : [{ status: 200, body: orderRow(step, { id: orderId }) }],
+      },
+      store,
+      { forbidPrepare: true },
+    );
+    // oxlint-disable-next-line eslint/no-await-in-loop -- each restart reads the previous recovery's ledger
+    const recovered = await next.provider.trade.recover(group);
+    expect(recovered).toStrictEqual(step === "empty" ? [] : [{ orderId, outcome: expected[step] }]);
+    expect(
+      next.requests.filter(isOrderRead).map(({ method, url }) => `${method} ${url.pathname}`),
+    ).toStrictEqual(step === "empty" ? [] : [`GET /data/order/${orderId}`]);
+    expect(next.requests.filter(isOrderPost)).toHaveLength(0);
+    expect(next.requests.filter(isCancelDelete)).toHaveLength(0);
   }
 });
