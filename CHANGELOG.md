@@ -33,8 +33,8 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   contracts, or RPC endpoints before any network request or signature.
 - `@qntx/wallet-engine/apps/polymarket`: `trade.quote` and `trade.place` now expose exact unsigned
   role-based `platform` and `builder` fee estimates (`PolymarketQuote.fees`) using integer math,
-  validate remote `GET /fee-rate` bounds (`0..1000` bps), reject unverified fee fields in order
-  structs, and require `maxPlatformFeeBps` before signing when a non-zero taker fee applies.
+  bind the platform curve to the book's condition and token, and reject applicable nonzero
+  unsigned rates before signing even within `maxPlatformFeeBps`.
 - `@qntx/wallet-engine/apps/polymarket`: `trade.place` persists recoverable EIP-712 order hashes in
   encrypted storage before `POST /order` dispatch, and `trade.recover(group)` reconciles lost
   replies across restart without re-signing or re-posting.

@@ -10,6 +10,7 @@
  */
 
 import { parseDecimal } from "../spi.ts";
+import { MAX_FEE_RATE_BPS } from "./constants.ts";
 
 export type SchemaIssue = {
   readonly code: string;
@@ -407,7 +408,18 @@ export const clobPrice = obj({ price: wireDecimal });
 /** The spec documents `mid_price`; the live key is `mid` (recording `midpoint-primary.json`). */
 export const clobMidpoint = obj({ mid: wireDecimal });
 
-export const clobFeeRate = obj({ base_fee: int(0, 1000) });
+export const feeBps = int(0, MAX_FEE_RATE_BPS);
+export const builderFees = obj({ makerBps: feeBps, takerBps: feeBps });
+export const clobFeeRate = obj({ base_fee: feeBps });
+
+// CLOB fd.r is a decimal fraction, not the legacy /fee-rate integer hint.
+const fractionBps = make<number>((v, o) => {
+  if (typeof v !== "number" || !/^0(?:\.\d{1,4})?$/.test(String(v))) {
+    return fail(v, o);
+  }
+  const { units, scale } = parseDecimal(String(v));
+  return feeBps.safeParse(Number(units * 10n ** BigInt(4 - scale)), o);
+});
 
 export const clobPricesHistory = obj({
   history: arr(obj({ t: num, p: wireDecimal }), 10_000),
@@ -421,7 +433,14 @@ const clobRewards = obj({
 });
 
 export const clobMarketDetails = obj({
-  c: opt(condOrNull),
+  c: conditionId,
+  fd: opt(
+    obj({
+      r: fractionBps,
+      e: make<1 | 2>((v, o) => (v === 1 || v === 2 ? ok(v) : fail(v, o))),
+      to: bool,
+    }),
+  ),
   t: arr(obj({ t: uint256, o: optNull(text) }), 16),
   mos: opt(wireDecimalOrNull),
   mts: opt(wireDecimalOrNull),

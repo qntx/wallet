@@ -30,7 +30,6 @@ import { EngineStoreError, readJson } from "../spi.ts";
 import type { AppAvailability, AppGroup, AppRequests, AppStorage, SetTimer } from "../spi.ts";
 import { locateForSigning } from "./account.ts";
 import type { PolymarketAccountReads } from "./account.ts";
-import { MAX_FEE_RATE_BPS } from "./constants.ts";
 import { PolymarketError } from "./errors.ts";
 import type { PolymarketL2 } from "./l2.ts";
 import type { PolymarketMarkets } from "./markets.ts";
@@ -53,7 +52,7 @@ import type {
 import type { PolymarketPositions } from "./positions.ts";
 import { validateBuilderFees } from "./relayer.ts";
 import type { PolymarketBuilderFeeRates } from "./relayer.ts";
-import { clobCancelResponse, clobPostOrderResponse } from "./schemas.ts";
+import { clobCancelResponse, clobPostOrderResponse, feeBps } from "./schemas.ts";
 import type { SchemaOutput } from "./schemas.ts";
 import { ownerSignature, prepareOwner } from "./signing.ts";
 import { PRODUCTION_VENUE } from "./venue.ts";
@@ -103,7 +102,7 @@ export type PolymarketPlaceParams = (
       })
   | ({ readonly kind: "market" } & PolymarketMarketParams)
 ) & {
-  /** Maximum unsigned remote platform fee rate (bps, 0..1000) the caller accepts before signing. */
+  /** Additional platform fee ceiling (0..1000 bps). It cannot authorize unsigned rates. */
   readonly maxPlatformFeeBps?: number;
 };
 
@@ -927,14 +926,9 @@ export function createPolymarketTrade(
   const validatePlace = (params: PolymarketPlaceParams): void => {
     if (
       params.maxPlatformFeeBps !== undefined &&
-      (!Number.isSafeInteger(params.maxPlatformFeeBps) ||
-        params.maxPlatformFeeBps < 0 ||
-        params.maxPlatformFeeBps > MAX_FEE_RATE_BPS)
+      !feeBps.safeParse(params.maxPlatformFeeBps).success
     ) {
-      throw new PolymarketError(
-        "invalid-input",
-        `maxPlatformFeeBps must be an integer in 0..${MAX_FEE_RATE_BPS}`,
-      );
+      throw new PolymarketError("invalid-input", "invalid maxPlatformFeeBps");
     }
     if (params.kind === "limit") {
       if (params.orderType !== "GTC" && params.orderType !== "GTD") {
@@ -964,17 +958,31 @@ export function createPolymarketTrade(
   };
 
   const quoteFor = async (params: PolymarketPlaceParams) => {
-    const [book, platformTakerBps] = await Promise.all([
+    const [book, hint] = await Promise.all([
       options.markets.book(params.assetId),
       options.markets.feeRate(params.assetId),
     ]);
+    const market = await options.markets.clobMarket(book.conditionId);
+    if (market.tokens.filter((token) => token.assetId === book.assetId).length !== 1) {
+      throw new PolymarketError("malformed", "fee token mismatch");
+    }
+    const schedule = market.feeSchedule;
+    if (hint > 0 && schedule === undefined) {
+      throw new PolymarketError("invalid-input", "missing fee schedule");
+    }
     const fees = {
-      platformTakerBps,
+      platformTakerBps: schedule?.rateBps ?? 0,
+      platformMakerBps: schedule?.takerOnly === false ? schedule.rateBps : 0,
+      platformExponent: schedule?.exponent ?? (1 as const),
       ...(options.builder?.fees === undefined ? {} : { builder: options.builder.fees }),
     };
     const quote =
       params.kind === "limit" ? quoteLimit(params, book, fees) : quoteMarket(params, book, fees);
-    return { book, quote, platformTakerBps };
+    const exposure =
+      params.kind === "limit" && params.postOnly === true
+        ? fees.platformMakerBps
+        : Math.max(fees.platformTakerBps, hint);
+    return { book, quote, exposure };
   };
 
   return {
@@ -1007,16 +1015,13 @@ export function createPolymarketTrade(
         await assertOpenable(group);
       }
       /* The domain and fee rate come from live reads — tick/neg-risk/version/fees can move. */
-      const { book, quote, platformTakerBps } = await quoteFor(params);
+      const { book, quote, exposure } = await quoteFor(params);
       const accepted = params.maxPlatformFeeBps ?? 0;
-      const exposure =
-        params.kind === "limit" && params.postOnly === true
-          ? quote.fees.platform.bps
-          : Math.max(quote.fees.platform.bps, platformTakerBps);
-      if (exposure > accepted) {
+      // Neither CLOB endpoint supplies independent fee authority.
+      if (exposure !== 0) {
         throw new PolymarketError(
           "invalid-input",
-          `unsigned remote platform fee ${exposure} bps exceeds accepted ${accepted} bps`,
+          exposure > accepted ? "platform fee exceeds cap" : "unsigned platform fee",
         );
       }
       const domain = exchangeDomain(book, venue);

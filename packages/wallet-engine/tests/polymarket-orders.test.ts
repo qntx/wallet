@@ -8,6 +8,7 @@
  * amounts must equal the oracle's exactly; market bounds may differ only in the user's favour by at
  * most one unit of the last amount decimal (we ceil, the SDK floors).
  */
+import { adjustBuyAmountForFees } from "@polymarket/clob-client-v2";
 import * as fc from "fast-check";
 import { parseUnits } from "viem";
 import { describe, expect, it } from "vite-plus/test";
@@ -37,6 +38,7 @@ import { derivePolymarketWallets } from "../src/apps/polymarket/wallets.ts";
 import { createAppStorage } from "../src/apps/storage.ts";
 import { createMemoryEngineStore } from "../src/store/memory.ts";
 import { networksStub, pmChainCode } from "./apps-helpers.ts";
+import recorded from "./fixtures/polymarket/clob-market-negrisk.json" with { type: "json" };
 
 const book = (over: Partial<PolymarketBook> = {}): PolymarketBook => ({
   assetId: "123",
@@ -383,7 +385,11 @@ describe("polymarket orders — role-based fees", () => {
 
   const makeFeeProvider = (
     feeRateBody: unknown,
-    options?: { readonly builderFees?: { readonly makerBps: number; readonly takerBps: number } },
+    options?: {
+      readonly builderFees?: { readonly makerBps: number; readonly takerBps: number };
+      readonly book?: Record<string, unknown>;
+      readonly market?: unknown;
+    },
   ) => {
     const store = createMemoryEngineStore();
     const storage = createAppStorage("polymarket", () => store);
@@ -428,7 +434,17 @@ describe("polymarket orders — role-based fees", () => {
             min_order_size: "1",
             tick_size: "0.01",
             neg_risk: false,
+            ...options?.book,
           });
+        }
+        if (url.pathname.startsWith("/clob-markets/")) {
+          return Response.json(
+            options?.market ?? {
+              c: `0x${"1".repeat(64)}`,
+              t: [{ t: "123" }],
+              fd: { r: 0.015, e: 1, to: true },
+            },
+          );
         }
         if (url.pathname === "/fee-rate") {
           return Response.json(feeRateBody);
@@ -505,6 +521,167 @@ describe("polymarket orders — role-based fees", () => {
     };
   };
 
+  const condition = recorded.response.c;
+  const assetId = recorded.response.t[0]!.t;
+  const recordedBook = {
+    market: condition,
+    asset_id: assetId,
+    min_order_size: "5",
+    tick_size: "0.001",
+    neg_risk: true,
+    asks: [{ price: "0.50", size: "100" }],
+  };
+  const crossing = {
+    kind: "limit",
+    assetId,
+    side: "BUY",
+    size: "10",
+    price: "0.50",
+    orderType: "GTC",
+  } as const;
+
+  // @spec WE-PM-FEES
+  it("matches the pinned SDK curve for the recorded fee-bearing market", async () => {
+    const env = makeFeeProvider(
+      { base_fee: 500 },
+      { book: recordedBook, market: recorded.response },
+    );
+    await env.credentials.put(GROUP, { owner: OWNER, ...API });
+    const { fees } = await env.provider.trade.quote(GROUP, crossing);
+    const { r, e } = recorded.response.fd;
+    const expected = sdkUnits(5 - adjustBuyAmountForFees(5, 0.5, 5, r, e, 0));
+    expect(fees.platform.amountUnits).toBe(expected);
+    expect(fees.total).toBe("0.125");
+    expect(env.requests).toContain(`GET /clob-markets/${condition}`);
+  });
+
+  // @spec WE-PM-FEES
+  it.each(["BUY", "SELL"] as const)(
+    "prices %s fills at each executable level, not the slippage bound",
+    async (side) => {
+      const levels = [
+        { price: "0.25", size: "4" },
+        { price: "0.75", size: "4" },
+      ];
+      const env = makeFeeProvider(
+        { base_fee: 500 },
+        {
+          book: { ...recordedBook, asks: levels, bids: levels },
+          market: recorded.response,
+          builderFees: { makerBps: 0, takerBps: 50 },
+        },
+      );
+      await env.credentials.put(GROUP, { owner: OWNER, ...API });
+      const { fees } = await env.provider.trade.quote(GROUP, {
+        kind: "market",
+        side,
+        assetId,
+        amount: side === "BUY" ? "4" : "8",
+        slippageBps: 100,
+        orderType: "FOK",
+      });
+      expect(fees.platform.amount).toBe("0.075");
+      expect(fees.builder?.amount).toBe("0.02");
+      expect(fees.total).toBe("0.095");
+    },
+  );
+
+  // @spec WE-PM-FEES
+  it("rejects another token's book before quoting or preparing", async () => {
+    const env = makeFeeProvider(
+      { base_fee: 100 },
+      {
+        book: {
+          asset_id: "456",
+          bids: [{ price: "0.55", size: "10" }],
+          asks: [],
+          tick_size: "0.001",
+          min_order_size: "5",
+        },
+      },
+    );
+    const order = { ...crossing, side: "SELL", assetId: "123", maxPlatformFeeBps: 100 } as const;
+    await env.credentials.put(GROUP, { owner: OWNER, ...API });
+    await expect(env.provider.markets.book("123")).rejects.toMatchObject({ category: "malformed" });
+    await expect(env.provider.trade.quote(GROUP, order)).rejects.toMatchObject({
+      category: "malformed",
+    });
+    await expect(env.provider.trade.place(GROUP, order)).rejects.toMatchObject({
+      category: "malformed",
+    });
+    expect(env.prepares()).toBe(0);
+  });
+
+  // @spec WE-PM-FEES
+  it.each([
+    { c: `0x${"a".repeat(64)}` },
+    { c: undefined },
+    { t: [{ t: "456" }] },
+    { t: [{ t: assetId }, { t: assetId }] },
+    ...[
+      { r: -0.01 },
+      { r: 0.1001 },
+      { r: 0.00001 },
+      { e: 1.5 },
+      { e: 100 },
+      { to: "true" },
+      { to: undefined },
+    ].map((fields) => ({ fd: { ...recorded.response.fd, ...fields } })),
+  ])("refuses a mismatched or malformed CLOB schedule (%#)", async (patch) => {
+    const env = makeFeeProvider(
+      { base_fee: 500 },
+      { book: recordedBook, market: { ...recorded.response, ...patch } },
+    );
+    await env.credentials.put(GROUP, { owner: OWNER, ...API });
+    await expect(env.provider.trade.quote(GROUP, crossing)).rejects.toMatchObject({
+      category: "malformed",
+    });
+    await expect(env.provider.trade.place(GROUP, crossing)).rejects.toMatchObject({
+      category: "malformed",
+    });
+    expect(env.prepares()).toBe(0);
+  });
+
+  // @spec WE-PM-FEES
+  it("does not authorize a remote fee with a matching ceiling", async () => {
+    const env = makeFeeProvider(
+      { base_fee: 150 },
+      { market: { c: `0x${"1".repeat(64)}`, t: [{ t: "123" }] } },
+    );
+    await env.credentials.put(GROUP, { owner: OWNER, ...API });
+    await expect(
+      env.provider.trade.place(GROUP, {
+        kind: "market",
+        assetId: "123",
+        side: "BUY",
+        amount: "10",
+        slippageBps: 100,
+        orderType: "FOK",
+        maxPlatformFeeBps: 150,
+      }),
+    ).rejects.toMatchObject({ category: "invalid-input" });
+    expect(env.prepares()).toBe(0);
+    expect(env.posts()).toBe(0);
+  });
+
+  // @spec WE-PM-FEES
+  it("honors the schedule exponent and maker policy even with a zero fee hint", async () => {
+    const env = makeFeeProvider(
+      { base_fee: 0 },
+      { book: recordedBook, market: { ...recorded.response, fd: { r: 0.05, e: 2, to: false } } },
+    );
+    await env.credentials.put(GROUP, { owner: OWNER, ...API });
+    const order = { ...crossing, postOnly: true, maxPlatformFeeBps: 500 };
+    const { fees } = await env.provider.trade.quote(GROUP, order);
+    expect(fees.role).toBe("maker");
+    expect(fees.totalUnits).toBe(sdkUnits(5 - adjustBuyAmountForFees(5, 0.5, 5, 0.05, 2, 0)));
+    await expect(env.provider.trade.place(GROUP, order)).rejects.toMatchObject({
+      category: "invalid-input",
+    });
+    expect(env.prepares()).toBe(0);
+  });
+
+  // @spec WE-PM-FEES
   it("quotes_platform_and_builder_fees_by_role", async () => {
     const b = book({
       bids: [
@@ -576,10 +753,10 @@ describe("polymarket orders — role-based fees", () => {
     expect(crossingBuy.fees).toStrictEqual({
       role: "taker",
       unsigned: true,
-      platform: { bps: 100, amount: "0.055", amountUnits: "55000", signed: false },
+      platform: { bps: 100, amount: "0.02475", amountUnits: "24750", signed: false },
       builder: { bps: 50, amount: "0.0275", amountUnits: "27500", signed: false },
-      total: "0.0825",
-      totalUnits: "82500",
+      total: "0.05225",
+      totalUnits: "52250",
     });
     const crossingSell = quoteLimit({ assetId: "1", side: "SELL", price: "0.50", size: "10" }, b, {
       platformTakerBps: 100,
@@ -588,10 +765,10 @@ describe("polymarket orders — role-based fees", () => {
     expect(crossingSell.fees).toStrictEqual({
       role: "taker",
       unsigned: true,
-      platform: { bps: 100, amount: "0.05", amountUnits: "50000", signed: false },
+      platform: { bps: 100, amount: "0.025", amountUnits: "25000", signed: false },
       builder: { bps: 50, amount: "0.025", amountUnits: "25000", signed: false },
-      total: "0.075",
-      totalUnits: "75000",
+      total: "0.05",
+      totalUnits: "50000",
     });
 
     // Market BUY (FOK) and market SELL (FAK): taker role with separate platform and builder fees.
@@ -603,10 +780,10 @@ describe("polymarket orders — role-based fees", () => {
     expect(marketBuy.fees).toStrictEqual({
       role: "taker",
       unsigned: true,
-      platform: { bps: 100, amount: "0.1", amountUnits: "100000", signed: false },
+      platform: { bps: 100, amount: "0.04", amountUnits: "40000", signed: false },
       builder: { bps: 50, amount: "0.05", amountUnits: "50000", signed: false },
-      total: "0.15",
-      totalUnits: "150000",
+      total: "0.09",
+      totalUnits: "90000",
     });
     const marketSell = quoteMarket(
       { assetId: "1", side: "SELL", amount: "10", slippageBps: 100, orderType: "FAK" },
@@ -642,13 +819,13 @@ describe("polymarket orders — role-based fees", () => {
       book({ tickSize: "0.0001", minOrderSize: "1", asks: [{ price: "0.50", size: "10" }] }),
       { platformTakerBps: 1 },
     );
-    // notional = 1.0002 = 1_000_200 units; ceil(1_000_200 * 1 / 10_000) = 101 units.
+    // ceil(2 × 0.5001 × 0.4999 × 0.0001 × 1e6) = 50 units.
     expect(frac3.fees).toStrictEqual({
       role: "taker",
       unsigned: true,
-      platform: { bps: 1, amount: "0.000101", amountUnits: "101", signed: false },
-      total: "0.000101",
-      totalUnits: "101",
+      platform: { bps: 1, amount: "0.00005", amountUnits: "50", signed: false },
+      total: "0.00005",
+      totalUnits: "50",
     });
 
     // Unverified Gamma market.fees never become trusted platform or builder fees.
@@ -662,8 +839,8 @@ describe("polymarket orders — role-based fees", () => {
     expect(hinted.fees?.unsigned).toBe(true);
     expect(hinted.fees?.platform).toStrictEqual({
       bps: 100,
-      amount: "0.055",
-      amountUnits: "55000",
+      amount: "0.02475",
+      amountUnits: "24750",
       signed: false,
     });
     expect(hinted.fees?.builder).toBeUndefined();
@@ -777,7 +954,7 @@ describe("polymarket orders — role-based fees", () => {
     }
 
     // Non-zero unsigned remote fee rate: quote succeeds; place rejects without maxPlatformFeeBps
-    // for market and non-postOnly limit orders (even resting limits); succeeds when accepted or postOnly.
+    // for market and non-postOnly limit orders (even resting limits), regardless of the cap.
     const liveFee = makeFeeProvider(
       { base_fee: 150 },
       { builderFees: { makerBps: 0, takerBps: 50 } },
@@ -794,10 +971,10 @@ describe("polymarket orders — role-based fees", () => {
     expect(quoted.fees).toStrictEqual({
       role: "taker",
       unsigned: true,
-      platform: { bps: 150, amount: "0.15", amountUnits: "150000", signed: false },
+      platform: { bps: 150, amount: "0.0675", amountUnits: "67500", signed: false },
       builder: { bps: 50, amount: "0.05", amountUnits: "50000", signed: false },
-      total: "0.2",
-      totalUnits: "200000",
+      total: "0.1175",
+      totalUnits: "117500",
     });
     await expect(
       liveFee.provider.trade.place(GROUP, {
@@ -833,7 +1010,7 @@ describe("polymarket orders — role-based fees", () => {
     expect(liveFee.prepares()).toBe(0);
     expect(liveFee.posts()).toBe(0);
 
-    // postOnly limit order passes (maker platform fee is 0) and explicit maxPlatformFeeBps: 150 passes.
+    // Only the post-only order has no exposure to the unsigned taker fee.
     await liveFee.provider.trade.place(GROUP, {
       kind: "limit",
       assetId: "123",
@@ -844,15 +1021,17 @@ describe("polymarket orders — role-based fees", () => {
       postOnly: true,
     });
     expect(liveFee.prepares()).toBe(1);
-    await liveFee.provider.trade.place(GROUP, {
-      kind: "market",
-      assetId: "123",
-      side: "BUY",
-      amount: "10",
-      slippageBps: 100,
-      orderType: "FOK",
-      maxPlatformFeeBps: 150,
-    });
-    expect(liveFee.prepares()).toBe(2);
+    await expect(
+      liveFee.provider.trade.place(GROUP, {
+        kind: "market",
+        assetId: "123",
+        side: "BUY",
+        amount: "10",
+        slippageBps: 100,
+        orderType: "FOK",
+        maxPlatformFeeBps: 150,
+      }),
+    ).rejects.toMatchObject({ category: "invalid-input" });
+    expect(liveFee.prepares()).toBe(1);
   });
 });

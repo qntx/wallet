@@ -649,6 +649,9 @@ describe("polymarket e2e: isolated test routes", () => {
             neg_risk: false,
           });
         }
+        if (url.pathname === `/clob-markets/${CONDITION}`) {
+          return Response.json({ c: CONDITION, t: [{ t: ASSET }] });
+        }
         if (url.pathname === "/fee-rate") {
           return Response.json({ base_fee: 0 });
         }

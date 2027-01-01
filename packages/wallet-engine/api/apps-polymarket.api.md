@@ -1348,7 +1348,12 @@ export type PolymarketCancelResult = {
 
 // @public (undocumented)
 export type PolymarketClobMarket = {
-    readonly conditionId?: string;
+    readonly conditionId: string;
+    readonly feeSchedule?: {
+        readonly rateBps: number;
+        readonly exponent: 1 | 2;
+        readonly takerOnly: boolean;
+    };
     readonly tokens: ReadonlyArray<{
         readonly assetId: string;
         readonly outcome?: string;
@@ -1474,10 +1479,10 @@ export type PolymarketFeeEstimate = {
 
 // @public
 export type PolymarketFeeSchedule = {
+    readonly platformExponent?: 1 | 2;
     readonly platformTakerBps?: number;
     readonly platformMakerBps?: number;
     readonly builder?: PolymarketBuilderFeeRates;
-    readonly maxPlatformBps?: number;
     readonly market?: Pick<PolymarketMarket, "fees">;
 };
 

@@ -18,13 +18,12 @@ import {
   CTF_EXCHANGE_NAME,
   CTF_EXCHANGE_V2,
   EXCHANGE_CHAIN_ID,
-  MAX_FEE_RATE_BPS,
   NEG_RISK_EXCHANGE_V2,
 } from "./constants.ts";
 import { PolymarketError } from "./errors.ts";
 import type { PolymarketBook, PolymarketMarket } from "./markets.ts";
 import type { PolymarketBuilderFeeRates } from "./relayer.ts";
-import { conditionId } from "./schemas.ts";
+import { conditionId, feeBps } from "./schemas.ts";
 import { PRODUCTION_VENUE } from "./venue.ts";
 import type { PolymarketVenue } from "./venue.ts";
 
@@ -126,10 +125,11 @@ export type PolymarketFeeEstimate = {
 
 /** Validated fee inputs for role-based quote estimation. Unverified market hints are never trusted. */
 export type PolymarketFeeSchedule = {
+  /** Exponent of price × (1 − price) in the platform's per-share fee. */
+  readonly platformExponent?: 1 | 2;
   readonly platformTakerBps?: number;
   readonly platformMakerBps?: number;
   readonly builder?: PolymarketBuilderFeeRates;
-  readonly maxPlatformBps?: number;
   /** Display-only Gamma metadata — never used to compute trusted platform or builder fees. */
   readonly market?: Pick<PolymarketMarket, "fees">;
 };
@@ -172,54 +172,36 @@ export type PolymarketQuote = {
   readonly fees: PolymarketQuoteFees;
 };
 
-const validateBps = (value: unknown, what: string): number => {
-  if (
-    typeof value !== "number" ||
-    !Number.isSafeInteger(value) ||
-    value < 0 ||
-    value > MAX_FEE_RATE_BPS
-  ) {
-    throw new PolymarketError(
-      "invalid-input",
-      `${what} must be an integer in 0..${MAX_FEE_RATE_BPS}`,
-    );
-  }
-  return value;
+// Keep shares × price in 12-decimal units until the entire fill has been priced.
+// Cancel one price factor against the notional so partial BUY shares need no division.
+const curveBase = (value: bigint, price: bigint, exponent: 1 | 2 = 1): bigint => {
+  const complement = SCALE - price;
+  return value * complement * (exponent === 1 ? SCALE ** 2n : price * complement);
 };
 
-const feeEstimate = (notionalUnits: bigint, bps: number): PolymarketFeeEstimate => {
-  const units = bps === 0 ? 0n : ceilDiv(notionalUnits * BigInt(bps), 10_000n);
+const feeEstimate = (base: bigint, scale: bigint, bps: number): PolymarketFeeEstimate => {
+  if (!feeBps.safeParse(bps).success) {
+    throw new PolymarketError("invalid-input", "invalid fee rate");
+  }
+  const units = ceilDiv(base * BigInt(bps), 10_000n * scale);
   return { bps, amount: fromUnits(units), amountUnits: units.toString(10), signed: false };
 };
 
 const computeQuoteFees = (
-  notionalUnits: bigint,
+  value: bigint,
+  curve: bigint,
   role: PolymarketOrderRole,
   schedule?: PolymarketFeeSchedule,
 ): PolymarketQuoteFees => {
-  const platformBps =
-    role === "maker"
-      ? validateBps(schedule?.platformMakerBps ?? 0, "platform maker fee")
-      : validateBps(schedule?.platformTakerBps ?? 0, "platform taker fee");
-  if (schedule?.maxPlatformBps !== undefined) {
-    const cap = validateBps(schedule.maxPlatformBps, "max platform fee");
-    if (platformBps > cap) {
-      throw new PolymarketError(
-        "invalid-input",
-        `unsigned platform fee ${platformBps} bps exceeds accepted ${cap} bps`,
-      );
-    }
-  }
-  const platform = feeEstimate(notionalUnits, platformBps);
+  const platformBps = role === "maker" ? schedule?.platformMakerBps : schedule?.platformTakerBps;
+  const platform = feeEstimate(curve, SCALE ** 4n, platformBps ?? 0);
   const builder =
     schedule?.builder === undefined
       ? undefined
       : feeEstimate(
-          notionalUnits,
-          validateBps(
-            role === "maker" ? schedule.builder.makerBps : schedule.builder.takerBps,
-            "builder fee",
-          ),
+          value,
+          SCALE,
+          role === "maker" ? schedule.builder.makerBps : schedule.builder.takerBps,
         );
   const totalUnits = BigInt(platform.amountUnits) + BigInt(builder?.amountUnits ?? "0");
   const hint = schedule?.market?.fees;
@@ -235,20 +217,6 @@ const computeQuoteFees = (
   };
 };
 
-const bestLevel = (
-  levels: ReadonlyArray<{ readonly price: string }> | undefined,
-  pickMin: boolean,
-): bigint | undefined => {
-  let best: bigint | undefined;
-  for (const level of levels ?? []) {
-    const p = toUnits(level.price, "book price");
-    if (best === undefined || (pickMin ? p < best : p > best)) {
-      best = p;
-    }
-  }
-  return best;
-};
-
 const resolveLimitRole = (
   params: PolymarketLimitParams,
   aligned: bigint,
@@ -257,17 +225,12 @@ const resolveLimitRole = (
   if (params.postOnly === true) {
     return "maker";
   }
-  const opposing = bestLevel(params.side === "BUY" ? book.asks : book.bids, params.side === "BUY");
-  if (opposing === undefined) {
-    return "maker";
-  }
-  return params.side === "BUY"
-    ? aligned >= opposing
-      ? "taker"
-      : "maker"
-    : aligned <= opposing
-      ? "taker"
-      : "maker";
+  const buy = params.side === "BUY";
+  const crosses = (buy ? book.asks : book.bids)?.some((level) => {
+    const price = toUnits(level.price, "book price");
+    return buy ? aligned >= price : aligned <= price;
+  });
+  return crosses === true ? "taker" : "maker";
 };
 
 /**
@@ -286,9 +249,6 @@ export const limitAmounts = (
 
 const minBig = (a: bigint, b: bigint): bigint => (a < b ? a : b);
 const maxBig = (a: bigint, b: bigint): bigint => (a > b ? a : b);
-
-/** `floor((a·b)/1e6)` for book-depth sums — an approximation is fine for coverage, never signed. */
-const mulFloor = (a: bigint, b: bigint): bigint => (a * b) / SCALE;
 
 /** A limit quote — the book supplies tick and minimum; the price rounds in the user's favour. */
 export const quoteLimit = (
@@ -333,7 +293,12 @@ export const quoteLimit = (
     impliedPrice: fromUnits(aligned),
     notional: fromUnits(notional),
     minOrderSize: book.minOrderSize,
-    fees: computeQuoteFees(notional, resolveLimitRole(params, aligned, book), feeSchedule),
+    fees: computeQuoteFees(
+      notional * SCALE,
+      curveBase(notional * SCALE, aligned, feeSchedule?.platformExponent),
+      resolveLimitRole(params, aligned, book),
+      feeSchedule,
+    ),
   };
 };
 
@@ -368,15 +333,21 @@ export const quoteMarket = (
   /* Walk the book to the last level touched — BUY accumulates pUSD notional over asks, SELL
      share quantity over bids. */
   const levels = buy ? book.asks : book.bids;
+  const fills: Array<{ price: bigint; capacity: bigint }> = [];
   let worst = 0n;
   let fillable = 0n;
   let covered = false;
   for (const level of levels) {
     const price = toUnits(level.price, "book price");
     const size = toUnits(level.size, "book size");
+    if (price <= 0n || price >= ONE || size === 0n) {
+      throw new PolymarketError("malformed", "invalid book level");
+    }
     worst = price;
-    fillable += buy ? mulFloor(size, price) : size;
-    if (fillable >= amount) {
+    const capacity = buy ? size * price : size * SCALE;
+    fills.push({ price, capacity });
+    fillable += capacity;
+    if (fillable >= amount * SCALE) {
       covered = true;
       break;
     }
@@ -388,7 +359,7 @@ export const quoteMarket = (
     throw new PolymarketError("invalid-input", "the book has no liquidity on this side");
   }
   /* FAK partial: the order carries the fillable amount, floored back to the size grid. */
-  const carried = covered ? amount : floorTo(fillable, SIZE_GRID);
+  const carried = covered ? amount : floorTo(fillable / SCALE, SIZE_GRID);
   if (carried <= 0n) {
     throw new PolymarketError("invalid-input", "insufficient liquidity");
   }
@@ -421,6 +392,16 @@ export const quoteMarket = (
   }
   const notional = buy ? maker : taker;
   const impliedUnits = buy ? (maker * SCALE) / taker : (taker * SCALE) / maker;
+  let remaining = carried * SCALE;
+  let value = 0n;
+  let curve = 0n;
+  for (const { price, capacity } of fills) {
+    const filled = minBig(remaining, capacity);
+    const cost = buy ? filled : (filled / SCALE) * price;
+    value += cost;
+    curve += curveBase(cost, price, feeSchedule?.platformExponent);
+    remaining -= filled;
+  }
   return {
     kind: "market",
     assetId: params.assetId,
@@ -433,7 +414,7 @@ export const quoteMarket = (
     notional: fromUnits(notional),
     minOrderSize: book.minOrderSize,
     ...(covered ? {} : { partial: true }),
-    fees: computeQuoteFees(notional, "taker", feeSchedule),
+    fees: computeQuoteFees(value, curve, "taker", feeSchedule),
   };
 };
 

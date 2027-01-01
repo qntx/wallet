@@ -10,16 +10,11 @@
  * relayer's address is never adopted over ours.
  */
 import type { SetTimer } from "../spi.ts";
-import {
-  DEPOSIT_WALLET_FACTORY,
-  EXCHANGE_CHAIN_ID,
-  MAX_FEE_RATE_BPS,
-  RELAYER_HOST,
-} from "./constants.ts";
+import { EXCHANGE_CHAIN_ID } from "./constants.ts";
 import { PolymarketError } from "./errors.ts";
 import { REQUEST_TIMEOUT_MS } from "./http.ts";
 import type { PolymarketHttp } from "./http.ts";
-import { relayerSubmitResponse, relayerTransactions } from "./schemas.ts";
+import { builderFees, relayerSubmitResponse, relayerTransactions } from "./schemas.ts";
 import { PRODUCTION_VENUE } from "./venue.ts";
 import type { PolymarketVenue } from "./venue.ts";
 
@@ -73,32 +68,17 @@ export type PolymarketBuilder = {
 
 const ZERO_BYTES32 = `0x${"0".repeat(64)}`;
 
-const isBps = (value: unknown): value is number =>
-  typeof value === "number" &&
-  Number.isSafeInteger(value) &&
-  value >= 0 &&
-  value <= MAX_FEE_RATE_BPS;
-
 export const validateBuilderFees = (fees: unknown, code?: string): void => {
   if (fees === undefined) {
     return;
   }
-  if (typeof fees !== "object" || fees === null || Array.isArray(fees)) {
-    throw new PolymarketError("invalid-input", "builder.fees must be an object");
+  const parsed = builderFees.safeParse(fees);
+  if (!parsed.success) {
+    throw new PolymarketError("invalid-input", "invalid builder fee rates");
   }
-  const makerBps: unknown = Reflect.get(fees, "makerBps");
-  const takerBps: unknown = Reflect.get(fees, "takerBps");
-  if (!isBps(makerBps) || !isBps(takerBps)) {
-    throw new PolymarketError(
-      "invalid-input",
-      `builder fee rates must be integers in 0..${MAX_FEE_RATE_BPS}`,
-    );
-  }
+  const { makerBps, takerBps } = parsed.data;
   if ((makerBps > 0 || takerBps > 0) && (code === undefined || code === ZERO_BYTES32)) {
-    throw new PolymarketError(
-      "invalid-input",
-      "non-zero builder fees require a non-zero 32-byte builder.code",
-    );
+    throw new PolymarketError("invalid-input", "builder fees require a nonzero code");
   }
 };
 
@@ -201,8 +181,8 @@ export function createPolymarketRelayer(options: {
 }): PolymarketRelayer {
   validatePolymarketBuilder(undefined, options.builder);
   const venue = options.venue ?? PRODUCTION_VENUE;
-  const relayerHost = venue.isTest ? venue.hosts.relayer : RELAYER_HOST;
-  const factory = venue.isTest ? venue.contracts.depositWalletFactory : DEPOSIT_WALLET_FACTORY;
+  const relayerHost = venue.hosts.relayer;
+  const factory = venue.contracts.depositWalletFactory;
 
   const sleep = async (ms: number): Promise<void> =>
     new Promise((resolve) => {

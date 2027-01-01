@@ -112,6 +112,9 @@ const makeFetch = (
     if (url.pathname === "/book") {
       return Response.json(state.book ?? wireBook());
     }
+    if (url.pathname === `/clob-markets/${CONDITION}`) {
+      return Response.json({ c: CONDITION, t: [{ t: ASSET }, { t: "201" }] });
+    }
     if (url.pathname === "/fee-rate") {
       return Response.json({ base_fee: 0 });
     }
@@ -712,6 +715,8 @@ const unitRig = (over: {
     markets: {
       book: async () => Promise.resolve(book),
       feeRate: async () => Promise.resolve(0),
+      clobMarket: async () =>
+        Promise.resolve({ conditionId: CONDITION, tokens: [{ assetId: ASSET }] }),
     } as never,
     storage: over.storage ?? createAppStorage("polymarket", () => createMemoryEngineStore()),
     requests: {
