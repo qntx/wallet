@@ -14,6 +14,7 @@ import { chains } from "@qntx/wallet/chains";
 import type { ChainsApi } from "@qntx/wallet/chains";
 
 import { CLOB_HOST, RELAYER_HOST } from "../src/apps/polymarket/constants.ts";
+import { createPolymarketCredentials } from "../src/apps/polymarket/credentials.ts";
 import { PolymarketError } from "../src/apps/polymarket/errors.ts";
 import { createPolymarketProvider } from "../src/apps/polymarket/provider.ts";
 import type { PolymarketProvider } from "../src/apps/polymarket/provider.ts";
@@ -615,6 +616,7 @@ const unitRig = (over: {
   readonly storage?: AppStorage;
   readonly order?: () => Promise<{ status: string; sizeMatched: string } | undefined>;
   readonly vault?: () => "unlocked" | "locked";
+  readonly onPost?: () => void;
 }) => {
   const timers = manualTimer(Date.now());
   const vault = over.vault ?? (() => "unlocked" as const);
@@ -660,7 +662,9 @@ const unitRig = (over: {
           readonly method: string;
           readonly path: string;
           readonly body?: string;
-          readonly beforeDispatch?: (credentials: typeof API) => Promise<void>;
+          readonly beforeDispatch?: (
+            credentials: typeof API & { readonly owner: `0x${string}` },
+          ) => Promise<void>;
         },
         _schema: unknown,
       ) => {
@@ -670,7 +674,8 @@ const unitRig = (over: {
           return { canceled: [], not_canceled: {} } as never;
         }
         if (input.method === "POST" && input.path === "/order") {
-          await input.beforeDispatch?.(API);
+          await input.beforeDispatch?.({ owner: UNIT_SIGNER, ...API });
+          over.onPost?.();
           throw new PolymarketError("network", "connection reset");
         }
         throw new Error(`unrecorded l2 request ${input.method} ${input.path}`);
@@ -761,30 +766,13 @@ describe("corrections — the pending map", () => {
 
   it("a lock between sign and resolve never registers the outcome", async () => {
     let locked = false;
-    const rig = unitRig({ vault: () => (locked ? "locked" : "unlocked") });
-    const placing = rig.trade.place(group, {
-      kind: "limit",
-      assetId: ASSET,
-      side: "BUY",
-      price: "0.51",
-      size: "10",
-      orderType: "GTC",
+    const rig = unitRig({
+      vault: () => (locked ? "locked" : "unlocked"),
+      onPost: () => {
+        locked = true;
+        rig.fire();
+      },
     });
-    const placed = await placing;
-    locked = true;
-    rig.fire();
-    const outcome = await unitSettled(rig, placed.outcome);
-    expect(outcome.kind).toBe("unknown");
-    rig.reads.length = 0;
-    rig.timers.pump();
-    await realDelay();
-    expect(rig.reads).toHaveLength(0);
-  });
-
-  it("a snapshot that reports locked — event never seen — never registers", async () => {
-    /* The lock listener only sees transitions; a vault already locked when the outcome resolves
-       must be caught by the snapshot check itself. */
-    const rig = unitRig({ vault: () => "locked" });
     const placed = await rig.trade.place(group, {
       kind: "limit",
       assetId: ASSET,
@@ -797,6 +785,27 @@ describe("corrections — the pending map", () => {
     expect(outcome.kind).toBe("unknown");
     rig.reads.length = 0;
     rig.timers.pump();
+    await realDelay();
+    expect(rig.reads).toHaveLength(0);
+  });
+
+  it("a snapshot that reports locked — event never seen — never registers", async () => {
+    /* The lock listener only sees transitions; a vault already locked when the outcome dispatches
+       must be caught by the snapshot check itself — before POST /order leaves. */
+    const rig = unitRig({ vault: () => "locked" });
+    const placed = await rig.trade.place(group, {
+      kind: "limit",
+      assetId: ASSET,
+      side: "BUY",
+      price: "0.51",
+      size: "10",
+      orderType: "GTC",
+    });
+    await expect(placed.outcome).rejects.toMatchObject({
+      category: "unlock-required",
+    });
+    rig.reads.length = 0;
+    rig.timers.pump();
     rig.timers.pump();
     await realDelay();
     expect(rig.reads).toHaveLength(0);
@@ -807,6 +816,12 @@ describe("corrections — the pending map", () => {
     let calls = 0;
     const rig = unitRig({
       vault: () => (locked ? "locked" : "unlocked"),
+      onPost: () => {
+        /* Lock then unlock inside the reconcile window — the new session must not inherit it. */
+        locked = true;
+        rig.fire();
+        locked = false;
+      },
       order: async () => {
         calls += 1;
         /* The in-call reconcile's three reads answer absent; any late probe finds it LIVE. */
@@ -823,10 +838,6 @@ describe("corrections — the pending map", () => {
       size: "10",
       orderType: "GTC",
     });
-    /* Lock then unlock inside the reconcile window — the new session must not inherit it. */
-    locked = true;
-    rig.fire();
-    locked = false;
     const outcome = await unitSettled(rig, placed.outcome);
     expect(outcome.kind).toBe("unknown");
     rig.reads.length = 0;
@@ -1051,7 +1062,7 @@ it("commits recovery once after every lookup and preserves concurrent additions"
 
 // @spec WE-PM-ORDER-HASH
 it.each([true, false])(
-  "suppresses a correction when lock interrupts cleanup (remain locked: %s)",
+  "delivers a fill before cleanup when lock interrupts cleanup and keeps evidence when suppressed (remain locked: %s)",
   async (stayLocked) => {
     const backing = createMemoryEngineStore();
     const storage = createAppStorage("polymarket", () => backing);
@@ -1086,9 +1097,295 @@ it.each([true, false])(
     });
     stop();
     expect(sawCleanup).toBe(true);
-    expect(corrections).toHaveLength(0);
+    expect(corrections).toStrictEqual([
+      {
+        group,
+        orderId: DEFAULT_ORDER_ID,
+        outcome: { kind: "canceled", orderId: DEFAULT_ORDER_ID, making: "4" },
+      },
+    ]);
+
+    // When lock lands BEFORE delivery (during account.order read), nothing is deleted and the fill
+    // remains obtainable after unlock via trade.recover(group).
+    const backing2 = createMemoryEngineStore();
+    const storage2 = createAppStorage("polymarket", () => backing2);
+    await storage2.put(group, "orders", ledger(DEFAULT_ORDER_ID));
+    let locked2 = false;
+    let sawCleanup2 = false;
+    let reads2 = 0;
+    const rig2 = unitRig({
+      vault: () => (locked2 ? "locked" : "unlocked"),
+      storage: {
+        ...storage2,
+        compareExchange: async (g, name, expected, next) => {
+          sawCleanup2 = true;
+          return storage2.compareExchange(g, name, expected, next);
+        },
+      },
+      order: async () => {
+        reads2 += 1;
+        if (reads2 === 1) {
+          return Promise.resolve(undefined);
+        }
+        if (reads2 === 2) {
+          locked2 = true;
+          rig2.fire();
+          locked2 = stayLocked;
+        }
+        return Promise.resolve({ status: "CANCELED", sizeMatched: "4" });
+      },
+    });
+    const suppressed: PolymarketOutcomeCorrection[] = [];
+    const stop2 = rig2.trade.corrections.subscribe((c) => {
+      suppressed.push(c);
+    });
+    await rig2.trade.recover(group);
+    rig2.timers.pump();
+    rig2.timers.pump();
+    await new Promise<void>((resolve) => {
+      setImmediate(resolve);
+    });
+    stop2();
+    expect(suppressed).toHaveLength(0);
+    expect(sawCleanup2).toBe(false);
+    locked2 = false;
+    await expect(rig2.trade.recover(group)).resolves.toStrictEqual([
+      {
+        orderId: DEFAULT_ORDER_ID,
+        outcome: { kind: "canceled", orderId: DEFAULT_ORDER_ID, making: "4" },
+      },
+    ]);
   },
 );
+
+// @spec WE-PM-ORDER-HASH
+it("fences POST /order against credential retirement and lock across ledger CAS", async () => {
+  const SELL_201 = {
+    kind: "limit" as const,
+    assetId: "201",
+    side: "SELL" as const,
+    price: "0.52",
+    size: "10",
+    orderType: "GTC" as const,
+  };
+  const makeBook201 = () => ({ ...wireBook(), asset_id: "201" });
+
+  // Run 2a: credential retirement while orders compareExchange is paused blocks POST /order.
+  const backing1 = createMemoryEngineStore();
+  const storage1 = createAppStorage("polymarket", () => backing1);
+  let releaseCas1: (() => void) | undefined;
+  let casEntered1 = false;
+  const creds1 = createPolymarketCredentials({
+    storage: storage1,
+    logger: { warn: () => undefined },
+  });
+  await creds1.put(group, { owner: mnemonicToAccount(MNEMONIC).address, ...API });
+  const reqs1: Captured[] = [];
+  const timers1 = manualTimer(Date.now());
+  const p1 = createPolymarketProvider({
+    fetch: makeFetch({ book: makeBook201() }, reqs1, () => timers1.time),
+    setTimer: timers1.setTimer,
+    now: () => timers1.time,
+    wallet: w.wallet,
+    account: async (params: Parameters<ChainsApi["account"]>[0]) =>
+      chains(w.wallet).account(params),
+    credentials: creds1,
+    storage: {
+      ...storage1,
+      compareExchange: async (g, name, expected, next) => {
+        if (name === "orders" && next !== undefined) {
+          casEntered1 = true;
+          await new Promise<void>((resolve) => {
+            releaseCas1 = resolve;
+          });
+        }
+        return storage1.compareExchange(g, name, expected, next);
+      },
+    },
+    networks: NETWORKS,
+    requests: {
+      checkpoint: w.requests.checkpoint,
+      prepare: async (input) => w.requests.prepare(input),
+      outcome: async (id) => w.requests.outcome(id),
+    },
+    random: () => new Uint8Array(8).fill(0x31),
+    availability: () => "available",
+    socket: () => ({
+      readyState: 0,
+      send: () => undefined,
+      close: () => undefined,
+      onopen: null,
+      onmessage: null,
+      onclose: null,
+      onerror: null,
+    }),
+    logger: { warn: () => undefined },
+  });
+  const placed1 = await p1.trade.place(group, SELL_201);
+  await w.approve(placed1.requestId);
+  await until(() => casEntered1);
+  const snap1 = await creds1.snapshot(group);
+  await creds1.transition(group, snap1, { phase: "local", operation: `0x${"ab".repeat(16)}` });
+  await expect(creds1.get(group)).resolves.toBeUndefined();
+  releaseCas1?.();
+  await expect(placed1.outcome).rejects.toMatchObject({ category: "not-enabled" });
+  expect(reqs1.filter(isOrderPost)).toHaveLength(0);
+  await expect(storage1.get(group, "orders")).resolves.toBeUndefined();
+
+  // Run 2b: omit optional requests.checkpoint; lock during orders CAS blocks POST /order.
+  const backing2 = createMemoryEngineStore();
+  const storage2 = createAppStorage("polymarket", () => backing2);
+  let locked2 = false;
+  let releaseCas2: (() => void) | undefined;
+  let casEntered2 = false;
+  const listeners2 = new Set<() => void>();
+  const wallet2 = {
+    subscribe: (listener: () => void) => {
+      listeners2.add(listener);
+      return () => {
+        listeners2.delete(listener);
+      };
+    },
+    getSnapshot: () => ({ vault: { status: locked2 ? "locked" : "unlocked" }, wallets: [] }),
+  };
+  const reqs2: Captured[] = [];
+  const timers2 = manualTimer(Date.now());
+  const p2 = createPolymarketProvider({
+    fetch: makeFetch({ book: makeBook201() }, reqs2, () => timers2.time),
+    setTimer: timers2.setTimer,
+    now: () => timers2.time,
+    wallet: wallet2 as never,
+    account: async (params: Parameters<ChainsApi["account"]>[0]) =>
+      chains(w.wallet).account(params),
+    credentials: w.credentials,
+    storage: {
+      ...storage2,
+      compareExchange: async (g, name, expected, next) => {
+        if (name === "orders" && next !== undefined) {
+          casEntered2 = true;
+          await new Promise<void>((resolve) => {
+            releaseCas2 = resolve;
+          });
+        }
+        return storage2.compareExchange(g, name, expected, next);
+      },
+    },
+    networks: NETWORKS,
+    requests: {
+      prepare: async (input) => w.requests.prepare(input),
+      outcome: async (id) => w.requests.outcome(id),
+    },
+    random: () => new Uint8Array(8).fill(0x32),
+    availability: () => "available",
+    socket: () => ({
+      readyState: 0,
+      send: () => undefined,
+      close: () => undefined,
+      onopen: null,
+      onmessage: null,
+      onclose: null,
+      onerror: null,
+    }),
+    logger: { warn: () => undefined },
+  });
+  const placed2 = await p2.trade.place(group, SELL_201);
+  await w.approve(placed2.requestId);
+  await until(() => casEntered2);
+  locked2 = true;
+  for (const listener of listeners2) {
+    listener();
+  }
+  releaseCas2?.();
+  await expect(placed2.outcome).rejects.toMatchObject({ category: "unlock-required" });
+  expect(reqs2.filter(isOrderPost)).toHaveLength(0);
+  await expect(storage2.get(group, "orders")).resolves.toBeUndefined();
+});
+
+// @spec WE-PM-ORDER-HASH
+it("drains deferred unsent reservation on reopen without removing an intervening replacement", async () => {
+  const backing = createMemoryEngineStore();
+  let closed = false;
+  const storage = createAppStorage("polymarket", () => (closed ? undefined : backing));
+  const reqs: Captured[] = [];
+  const timers = manualTimer(Date.now());
+  let checkpointFails = false;
+  const provider = createPolymarketProvider({
+    fetch: makeFetch({ orderLookup: ["absent"] }, reqs, () => timers.time),
+    setTimer: timers.setTimer,
+    now: () => timers.time,
+    wallet: w.wallet,
+    account: async (params: Parameters<ChainsApi["account"]>[0]) =>
+      chains(w.wallet).account(params),
+    credentials: w.credentials,
+    storage: {
+      ...storage,
+      compareExchange: async (g, name, expected, next) => {
+        const won = await storage.compareExchange(g, name, expected, next);
+        if (name === "orders" && next !== undefined && won) {
+          closed = true;
+          checkpointFails = true;
+        }
+        return won;
+      },
+    },
+    networks: NETWORKS,
+    requests: {
+      checkpoint: () => () => {
+        if (checkpointFails) {
+          throw new PolymarketError("unlock-required", "vault locked");
+        }
+      },
+      prepare: async (input) => w.requests.prepare(input),
+      outcome: async (id) => w.requests.outcome(id),
+    },
+    random: () => new Uint8Array(8).fill(0x33),
+    availability: () => "available",
+    socket: () => ({
+      readyState: 0,
+      send: () => undefined,
+      close: () => undefined,
+      onopen: null,
+      onmessage: null,
+      onclose: null,
+      onerror: null,
+    }),
+    logger: { warn: () => undefined },
+  });
+  const placed = await provider.trade.place(group, LIMIT_BUY);
+  await w.approve(placed.requestId);
+  await expect(placed.outcome).rejects.toMatchObject({ category: "unlock-required" });
+  expect(reqs.filter(isOrderPost)).toHaveLength(0);
+
+  // Reopen the store and recover: the deferred known-unsent reservation drains with 0 CLOB reads.
+  closed = false;
+  checkpointFails = false;
+  await expect(provider.trade.recover(group)).resolves.toStrictEqual([]);
+  expect(reqs.filter((r) => r.url.pathname.startsWith("/data/order/"))).toHaveLength(0);
+  await expect(storage.get(group, "orders")).resolves.toBeUndefined();
+
+  // Verify intervening replacement (same orderId, different createdAt) is NOT removed on drain.
+  const placed2 = await provider.trade.place(group, LIMIT_BUY);
+  await w.approve(placed2.requestId);
+  await expect(placed2.outcome).rejects.toMatchObject({ category: "unlock-required" });
+  closed = false;
+  checkpointFails = false;
+  const raw = await storage.get(group, "orders");
+  const parsed = JSON.parse(new TextDecoder().decode(raw)) as {
+    format: number;
+    walletId: string;
+    groupIndex: number;
+    orders: Array<{ orderId: string; createdAt: number }>;
+  };
+  const replacement = { ...parsed.orders[0], createdAt: (parsed.orders[0]?.createdAt ?? 0) + 1 };
+  const replacementBytes = new TextEncoder().encode(
+    JSON.stringify({ ...parsed, orders: [replacement] }),
+  );
+  await storage.put(group, "orders", replacementBytes);
+  await expect(provider.trade.recover(group)).resolves.toMatchObject([
+    { orderId: placed2.orderId, outcome: { kind: "unknown" } },
+  ]);
+  await expect(storage.get(group, "orders")).resolves.toStrictEqual(replacementBytes);
+});
 
 // @spec WE-PM-ORDER-HASH
 it.each(["11", "-1", "NaN", "10.000000000000000001"])(

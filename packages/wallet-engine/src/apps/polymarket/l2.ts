@@ -64,6 +64,8 @@ export type PolymarketL2 = {
   ) => Promise<T>;
   /** The group's stored credentials — `undefined` when absent (internal seam for trade/enable). */
   readonly credentials: (group: AppGroup) => Promise<PolymarketCredentials | undefined>;
+  /** Monotonic per-group counter incremented whenever credentials change or retire. */
+  readonly generation?: (group: AppGroup) => number;
 };
 
 /**
@@ -145,6 +147,7 @@ export async function sendL2Request<T>(
   input: PolymarketL2Request,
   schema: Schema<T>,
   now: () => number,
+  assertFresh?: () => void,
 ): Promise<T> {
   const timestamp = Math.floor(now() / 1000);
   const headers = l2Headers(credentials, {
@@ -156,6 +159,7 @@ export async function sendL2Request<T>(
   if (input.beforeDispatch) {
     await input.beforeDispatch(credentials);
   }
+  assertFresh?.();
   try {
     return await http.request(
       {
@@ -177,6 +181,8 @@ export async function sendL2Request<T>(
   }
 }
 
+const groupKey = (group: AppGroup): string => `${group.walletId}/${group.groupIndex}`;
+
 export function createPolymarketL2(options: {
   readonly http: PolymarketHttp;
   /** The group's credential records in the apps store. */
@@ -188,6 +194,12 @@ export function createPolymarketL2(options: {
 }): PolymarketL2 {
   /** Last `now()` a skew check passed — one `/time` per session plus a refresh every 10 min. */
   let checkedAt: number | undefined;
+  const generations = new Map<string, number>();
+  const generation = (group: AppGroup): number => generations.get(groupKey(group)) ?? 0;
+  options.credentials.onChange((group) => {
+    const key = groupKey(group);
+    generations.set(key, (generations.get(key) ?? 0) + 1);
+  });
 
   const checkClock = async (windowMs: number): Promise<void> => {
     const { skewMs } = await options.http.time();
@@ -218,13 +230,23 @@ export function createPolymarketL2(options: {
   return {
     authorize,
     checkClock,
+    generation,
     request: async (group, input, schema) => {
+      const authGen = generation(group);
+      const assertFresh = (): void => {
+        if (generation(group) !== authGen) {
+          throw new PolymarketError("not-enabled", "credentials changed before dispatch");
+        }
+      };
       const credentials = await authorize(group);
+      assertFresh();
       if (checkedAt === undefined || options.now() - checkedAt > SKEW_REFRESH_MS) {
         await checkClock(MAX_SKEW_MS);
+        assertFresh();
       }
       input.observe?.(credentials);
-      const send = async () => sendL2Request(options.http, credentials, input, schema, options.now);
+      const send = async () =>
+        sendL2Request(options.http, credentials, input, schema, options.now, assertFresh);
       return input.method === "GET" || options.write === undefined ? send() : options.write(send);
     },
     credentials: async (group) => options.credentials.get(group),
