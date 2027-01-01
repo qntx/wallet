@@ -1859,7 +1859,7 @@ export type PolymarketRelayerSubmitResponse = {
 
 // @public (undocumented)
 export type PolymarketRelayRecord = {
-    readonly kind: "withdraw" | "redeem" | "merge" | "revoke";
+    readonly kind: "withdraw" | "redeem" | "merge" | "revoke" | "approve";
     readonly wallet: `0x${string}`;
     readonly nonce: string;
     readonly deadline: number;

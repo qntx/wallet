@@ -1126,17 +1126,17 @@ eligibility is unknown.
 
 ### Relayer operations and restart
 
-Withdraw, redeem and merge share one relayer lane (`relay.ts`). A batch's idempotency key is the
-deposit wallet's on-chain `nonce()` — read from chain, never from the relayer — so a retry before
-the batch lands reuses the same nonce and at most one execution exists. Before any batch submits,
-the engine persists `{ kind, wallet, nonce, deadline, createdAt }` in the app's encrypted storage;
+Withdraw, redeem, merge, approve and revoke reserve one shared relayer lane before reading the
+deposit wallet's on-chain `nonce()`. A competing batch gets `busy` before approval. An unreadable
+reservation blocks dispatch with `malformed`. The encrypted reservation records its owner, kind,
+wallet, nonce, deadline and creation time before requesting a signature;
 `relay.reconcile(group)` decides that record from chain facts alone:
 
 - no record → `none`;
 - the wallet nonce moved past the record's → `settled` (the batch executed), dropped;
 - the 600-second deadline passed with the nonce unchanged → `expired` (it can never execute),
   dropped;
-- otherwise `pending` — and any new withdraw/redeem/merge is refused `PolymarketError("busy")`
+- otherwise `pending` — and any new batch is refused `PolymarketError("busy")`
   until reconcile settles it.
 
 A lost submit is never auto-resubmitted: the outcome resolves `unknown` and the record stays for

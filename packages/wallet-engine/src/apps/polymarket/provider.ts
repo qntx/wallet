@@ -157,6 +157,7 @@ export function createPolymarketProvider(options: PolymarketProviderOptions): Po
     ...(options.builder === undefined ? {} : { builder: options.builder }),
   });
   const relayerOps = createPolymarketRelay({
+    random: options.random,
     chain,
     relayer: {
       ...relayer,

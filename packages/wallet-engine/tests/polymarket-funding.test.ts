@@ -508,6 +508,7 @@ it("reserves_nonce_atomically_across_claims_and_withdrawals", async () => {
     let rejectNext = false;
     let loseNext = false;
     const relay = createPolymarketRelay({
+      random: (n) => new Uint8Array(n),
       chain,
       relayer: {
         deploy: async () => Promise.resolve(),

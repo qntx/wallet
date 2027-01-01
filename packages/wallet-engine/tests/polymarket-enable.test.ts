@@ -722,6 +722,36 @@ describe("polymarket enable — failures leave a resumable state", () => {
     expect(w.pmState()).toMatchObject({ status: "enabling", step: "credentials" });
   });
 
+  // @spec WE-PM-NONCE
+  it("refuses enablement approvals while a lost withdrawal owns the nonce", async () => {
+    const w = await pmWorld({ transactions: [], nonce: "7", approvals: [] });
+    try {
+      deployBeacon(w);
+      await importCreds(w);
+      await w.apps.acknowledgeTerms(w.group, "polymarket");
+      w.feed.submit = () => {
+        throw new Error("lost submit");
+      };
+      const pm = requirePm(w);
+      const withdrawal = await pm.fund.withdraw(w.group, { amount: 1_000_000n });
+      await w.approve(withdrawal.requestId);
+      await expect(withdrawal.outcome).resolves.toStrictEqual({ kind: "unknown" });
+      w.feed.submit = undefined;
+      const enabling = w.apps.enable(w.group, "polymarket");
+      void swallow(enabling);
+      await until(() => w.pmState()?.requestId !== undefined || w.pmState()?.error !== undefined);
+      expect(w.pmState()?.requestId).toBeUndefined();
+      await expect(enabling).rejects.toMatchObject({ category: "busy" });
+      expect(submits(w)).toHaveLength(1);
+      await expect(pm.relay.reconcile(w.group)).resolves.toMatchObject({
+        kind: "pending",
+        record: { kind: "withdraw", nonce: "7" },
+      });
+    } finally {
+      await w.destroy();
+    }
+  });
+
   it("a refused approvals request is approval-rejected; resume submits the batch once", async () => {
     const w = await pmWorld({ transactions: [], nonce: "0", approvals: [] });
     deployBeacon(w);

@@ -2,7 +2,7 @@
  * `relay.ts` unit tests — the record store and reconcile/run contract over stubbed chain, storage
  * and relayer: busy gate, persisted-record restart reconciliation (settled/expired/pending), a
  * rejected submit deleting the record, a lost one keeping it, endpoint disagreement failing closed,
- * malformed records reading as absent, a closed store as unlock-required.
+ * malformed records blocking dispatch, a closed store as unlock-required.
  */
 import { describe, expect, it } from "vite-plus/test";
 
@@ -57,6 +57,8 @@ const rig = (
     submitError?: unknown;
     independent?: "none" | "agree" | "disagree" | "down";
     closed?: boolean;
+    nonceRead?: () => Promise<bigint>;
+    approval?: () => Promise<void>;
   } = {},
 ) => {
   const backing = createMemoryEngineStore();
@@ -66,6 +68,7 @@ const rig = (
   const state = {
     nonce: init.nonce ?? 7n,
     submits: 0,
+    prompts: 0,
     signed: false,
   };
   if (init.record === "malformed") {
@@ -101,17 +104,19 @@ const rig = (
   };
   const requests = {
     prepare: async () => {
+      state.prompts += 1;
       await Promise.resolve();
       return { id: "req-1" };
     },
     outcome: async () => {
-      await Promise.resolve();
+      await init.approval?.();
       state.signed = true;
       return { kind: "evm.typed-data" as const, signature: new Uint8Array(65).fill(1) };
     },
   };
   const relay = createPolymarketRelay({
-    chain,
+    random: (n) => new Uint8Array(n),
+    chain: init.nonceRead ? { ...chain, walletNonce: init.nonceRead } : chain,
     relayer,
     storage,
     requests: requests as never,
@@ -281,16 +286,88 @@ describe("polymarket relay", () => {
     ).rejects.toMatchObject({ category: "unlock-required" });
   });
 
-  it("a malformed record reads as absent — the run proceeds", async () => {
+  // @spec WE-PM-NONCE
+  it("preserves unreadable reservations without a prompt", async () => {
     const r = rig({ record: "malformed" });
-    const { outcome } = await r.relay.run({
+    const raw = await r.storage.get(GROUP, "relay");
+    await expect(
+      r.relay.run({
+        group: GROUP,
+        located: r.located,
+        kind: "withdraw",
+        calls: CALLS,
+        metadata: "m",
+      }),
+    ).rejects.toMatchObject({ category: "malformed" });
+    await expect(r.relay.reconcile(GROUP)).rejects.toMatchObject({ category: "malformed" });
+    expect(r.state.prompts).toBe(0);
+    await expect(r.storage.get(GROUP, "relay")).resolves.toStrictEqual(raw);
+  });
+
+  // @spec WE-PM-NONCE
+  it.each([
+    ["withdraw", "redeem"],
+    ["redeem", "withdraw"],
+  ] as const)("owns the lane while %s awaits a nonce reply before %s", async (kind, competing) => {
+    let notify!: () => void;
+    const reached = new Promise<void>((resolve) => {
+      notify = resolve;
+    });
+    let resume!: (nonce: bigint) => void;
+    const held = new Promise<bigint>((resolve) => {
+      resume = resolve;
+    });
+    const replies = [held, Promise.resolve(7n)];
+    const r = rig({
+      nonceRead: async () => {
+        notify();
+        return replies.shift()!;
+      },
+    });
+    const input = { group: GROUP, located: r.located, calls: CALLS, metadata: "m" };
+    const slow = r.relay.run({ ...input, kind });
+    await reached;
+    const other = await r.relay.run({ ...input, kind: competing }).catch((error: unknown) => error);
+    resume(7n);
+    const first = await slow;
+    await expect(first.outcome).resolves.toStrictEqual({ kind: "ok" });
+    expect(other).toMatchObject({ category: "busy" });
+    expect(r.state).toMatchObject({ prompts: 1, submits: 1 });
+  });
+
+  // @spec WE-PM-NONCE
+  it("releases an unsigned reservation after unlock and permits an immediate retry", async () => {
+    const config = {
+      closed: false,
+      approval: async () => {
+        await Promise.resolve();
+        config.closed = true;
+        throw new Error("request ended");
+      },
+    };
+    const r = rig(config);
+    const input = {
       group: GROUP,
       located: r.located,
-      kind: "withdraw",
+      kind: "withdraw" as const,
       calls: CALLS,
       metadata: "m",
+    };
+    const first = await r.relay.run(input);
+    await expect(first.outcome).rejects.toThrow("request ended");
+    expect(r.state.submits).toBe(0);
+    config.closed = false;
+    await expect(r.relay.reconcile(GROUP)).resolves.toStrictEqual({ kind: "none" });
+    const retry = await r.relay.run(input);
+    await expect(retry.outcome).rejects.toThrow("request ended");
+    config.closed = false;
+    const replacement = new TextEncoder().encode(JSON.stringify(record({ kind: "redeem" })));
+    await r.storage.put(GROUP, "relay", replacement);
+    await expect(r.relay.reconcile(GROUP)).resolves.toMatchObject({
+      kind: "pending",
+      record: { kind: "redeem" },
     });
-    await expect(outcome).resolves.toStrictEqual({ kind: "ok" });
+    await expect(r.storage.get(GROUP, "relay")).resolves.toStrictEqual(replacement);
   });
 });
 

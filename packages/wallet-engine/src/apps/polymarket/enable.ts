@@ -54,8 +54,6 @@ import type { PolymarketAccountState, PolymarketDetail } from "./state.ts";
 import { derivePolymarketWallets } from "./wallets.ts";
 import type { PolymarketAccount } from "./wallets.ts";
 
-/** The SDK's batch deadline window (research.md §1 — `Ul = 600` seconds). */
-const BATCH_DEADLINE_SECONDS = 600;
 /** The kernel signing window — enable refuses to start on a device clock beyond it. */
 const MAX_SKEW_MS = 30_000;
 
@@ -259,7 +257,7 @@ export type PolymarketEnableOptions = {
   readonly storage: AppStorage;
   readonly account: PolymarketAccountReads;
   readonly updateCollateral: (group: AppGroup) => Promise<void>;
-  readonly relay?: PolymarketRelay;
+  readonly relay: PolymarketRelay;
   readonly requests: AppRequests;
   readonly fetch: typeof globalThis.fetch;
   readonly setTimer: SetTimer;
@@ -469,24 +467,24 @@ export function createPolymarketEnable(
       if (options.builder === undefined) {
         fail(flow, "builder-required", "relayer needs builder signer");
       }
-      const nonce = await chain.walletNonce(account.wallet);
-      const deadline = Math.floor(options.now() / 1000) + BATCH_DEADLINE_SECONDS;
-      const signature = await signTypedData(group, flow, account, {
-        kind: "batch",
-        nonce,
-        deadline,
+      const pending = await options.relay.run({
+        group,
+        located: account,
+        kind: "approve",
         calls,
-      });
-      flow.assertActive();
-      await relayer.submitBatch({
-        signer: account.signer,
-        wallet: account.wallet,
-        calls,
-        signature,
-        nonce,
-        deadline,
         metadata: "Approve trading",
+        checkSession: flow.assertActive,
+        onRequest: (requestId) => {
+          flow.write({ requestId });
+        },
       });
+      const result = await pending.outcome;
+      if (result.kind === "unknown") {
+        throw new PolymarketError(
+          "unavailable",
+          "approval submission uncertain; reconcile before retrying",
+        );
+      }
     }
 
     flow.write({ step: "verify" });
@@ -654,7 +652,7 @@ export function createPolymarketEnable(
           const account = locatedAccount ?? (await options.account.locate(group));
           if (account.kind === "deposit-wallet" && account.deployed) {
             const { active, remaining } = await checkApprovals(chain, account.wallet);
-            if (active.length > 0 && options.builder !== undefined && options.relay !== undefined) {
+            if (active.length > 0 && options.builder !== undefined) {
               try {
                 const calls = active.map((row) => ({
                   target: row.token,
