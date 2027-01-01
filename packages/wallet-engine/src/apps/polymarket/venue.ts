@@ -8,8 +8,12 @@ import type { PublicClient } from "viem";
 
 import type { AppNetworks } from "../spi.ts";
 import {
+  BINARY_MODULE,
   CLOB_HOST,
+  COLLATERAL_OFFRAMP,
+  COLLATERAL_ONRAMP,
   CONDITIONAL_TOKENS,
+  CTF_COLLATERAL_ADAPTER,
   CTF_EXCHANGE_V3,
   DATA_HOST,
   DEPOSIT_WALLET_BEACON,
@@ -18,9 +22,16 @@ import {
   EXCHANGE_CHAIN_ID,
   GAMMA_HOST,
   MARKET_WS_URL,
+  NEG_RISK_CTF_COLLATERAL_ADAPTER,
+  NEG_RISK_MODULE,
+  POSITION_MANAGER,
   RELAYER_HOST,
+  ROUTER,
   SAFE_FACTORY,
+  USDC,
+  USDC_E,
   USER_WS_URL,
+  WRAPPED_COLLATERAL,
 } from "./constants.ts";
 import { PolymarketError } from "./errors.ts";
 
@@ -35,9 +46,9 @@ export type PolymarketTestRouteHosts = {
 
 export type PolymarketTestRouteContracts = {
   readonly depositWalletFactory: `0x${string}`;
-  readonly depositWalletBeacon?: `0x${string}`;
-  readonly depositWalletImplementation?: `0x${string}`;
-  readonly safeFactory?: `0x${string}`;
+  readonly depositWalletBeacon: `0x${string}`;
+  readonly depositWalletImplementation: `0x${string}`;
+  readonly safeFactory: `0x${string}`;
   readonly conditionalTokens?: `0x${string}`;
 };
 
@@ -97,8 +108,23 @@ export const PRODUCTION_VENUE: PolymarketVenue = {
 };
 
 const AMOY_CTF: `0x${string}` = "0x69308FB512518e39F9b16112fA8d994F4e2Bf8bB";
-const AMOY_SAFE: `0x${string}` = "0x0000000000000000000000000000000000008002";
-const ADDR_RE = /^0x[0-9a-fA-F]{40}$/;
+// The pinned SDK shares the V2 exchanges, pUSD and neg-risk adapter across both chains.
+const productionOnly = new Set(
+  [
+    ...Object.values(PROD_CONTRACTS),
+    POSITION_MANAGER,
+    USDC,
+    USDC_E,
+    COLLATERAL_OFFRAMP,
+    COLLATERAL_ONRAMP,
+    CTF_COLLATERAL_ADAPTER,
+    NEG_RISK_CTF_COLLATERAL_ADAPTER,
+    ROUTER,
+    BINARY_MODULE,
+    NEG_RISK_MODULE,
+    WRAPPED_COLLATERAL,
+  ].map((address) => address.toLowerCase()),
+);
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const PROD_RPC_RE =
   /polygon-(?:rpc|bor-rpc\.publicnode)\.com|rpc-mainnet\.matic|maticvigil\.com|polygon\.(?:llamarpc|drpc|meowrpc)\.com|1rpc\.io\/matic|polygon\.blockpi\.network|(?:polygon|matic)-mainnet|\/v1\/rpc\/eip155(?::|%3a)137/i;
@@ -109,16 +135,19 @@ const bad = (msg: string): never => {
 const isPlain = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
-const checkHost = (v: unknown, ws: boolean, k: string): string => {
+const parseUrl = (v: string): URL => {
   if (typeof v !== "string") {
-    return bad(`bad testRoute.hosts.${k}`);
+    return bad("invalid venue URL");
   }
-  let u: URL;
   try {
-    u = new URL(v);
+    return new URL(v);
   } catch {
-    return bad(`bad testRoute.hosts.${k}`);
+    return bad("invalid venue URL");
   }
+};
+
+const checkHost = (v: string, ws = false): string => {
+  const u = parseUrl(v);
   const h = u.hostname.toLowerCase().replace(/\.$/, "");
   const okProto = ws
     ? u.protocol === "wss:" || (u.protocol === "ws:" && LOOPBACK.has(h))
@@ -131,21 +160,20 @@ const checkHost = (v: unknown, ws: boolean, k: string): string => {
     u.hash ||
     /(?:^|\.)polymarket\.com$/.test(h)
   ) {
-    return bad(`isolated URL required for testRoute.hosts.${k}`);
+    return bad("isolated test host required");
   }
   return v.replace(/\/+$/, "");
 };
 
-const checkAddr = (v: unknown, k: string, deny: ReadonlyArray<string>): `0x${string}` => {
+const checkAddr = (v: `0x${string}`): `0x${string}` => {
   if (
     typeof v !== "string" ||
-    !ADDR_RE.test(v) ||
-    deny.some((d) => d.toLowerCase() === v.toLowerCase())
+    !/^0x[0-9a-fA-F]{40}$/.test(v) ||
+    productionOnly.has(v.toLowerCase())
   ) {
-    return bad(`invalid testRoute.contracts.${k}`);
+    return bad("isolated test contract required");
   }
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- regex verified 0x + 40 hex
-  return v as `0x${string}`;
+  return v;
 };
 
 export function resolvePolymarketVenue(testRoute?: PolymarketTestRouteConfig): PolymarketVenue {
@@ -164,35 +192,16 @@ export function resolvePolymarketVenue(testRoute?: PolymarketTestRouteConfig): P
     return bad("testRoute requires hosts and contracts");
   }
   const h: PolymarketTestRouteHosts = {
-    gamma: checkHost(hosts.gamma, false, "gamma"),
-    clob: checkHost(hosts.clob, false, "clob"),
-    data: checkHost(hosts.data, false, "data"),
-    relayer: checkHost(hosts.relayer, false, "relayer"),
-    marketWs: checkHost(hosts.marketWs, true, "marketWs"),
-    userWs: checkHost(hosts.userWs, true, "userWs"),
+    gamma: checkHost(hosts.gamma),
+    clob: checkHost(hosts.clob),
+    data: checkHost(hosts.data),
+    relayer: checkHost(hosts.relayer),
+    marketWs: checkHost(hosts.marketWs, true),
+    userWs: checkHost(hosts.userWs, true),
   };
-  const depositWalletFactory = checkAddr(contracts.depositWalletFactory, "depositWalletFactory", [
-    DEPOSIT_WALLET_FACTORY,
-    SAFE_FACTORY,
-  ]);
-  const safeFactory =
-    contracts.safeFactory === undefined
-      ? AMOY_SAFE
-      : checkAddr(contracts.safeFactory, "safeFactory", [SAFE_FACTORY, DEPOSIT_WALLET_FACTORY]);
-  const conditionalTokens =
-    contracts.conditionalTokens === undefined
-      ? AMOY_CTF
-      : checkAddr(contracts.conditionalTokens, "conditionalTokens", [CONDITIONAL_TOKENS]);
-  const depositWalletBeacon =
-    contracts.depositWalletBeacon === undefined
-      ? DEPOSIT_WALLET_BEACON
-      : checkAddr(contracts.depositWalletBeacon, "depositWalletBeacon", []);
-  const depositWalletImplementation =
-    contracts.depositWalletImplementation === undefined
-      ? DEPOSIT_WALLET_IMPLEMENTATION
-      : checkAddr(contracts.depositWalletImplementation, "depositWalletImplementation", []);
+  const depositWalletFactory = checkAddr(contracts.depositWalletFactory);
+  const { conditionalTokens = AMOY_CTF } = contracts;
   const scope = `test:${keccak256(toHex(`eip155:80002|${h.clob}|${depositWalletFactory.toLowerCase()}`)).slice(2, 18)}`;
-  const { ctfExchangeV3: _unused, ...v2Contracts } = PROD_CONTRACTS;
   return {
     isTest: true,
     network: "eip155:80002",
@@ -200,12 +209,11 @@ export function resolvePolymarketVenue(testRoute?: PolymarketTestRouteConfig): P
     chainIdHex: "0x13882",
     hosts: h,
     contracts: {
-      ...v2Contracts,
       depositWalletFactory,
-      depositWalletBeacon,
-      depositWalletImplementation,
-      safeFactory,
-      conditionalTokens,
+      depositWalletBeacon: checkAddr(contracts.depositWalletBeacon),
+      depositWalletImplementation: checkAddr(contracts.depositWalletImplementation),
+      safeFactory: checkAddr(contracts.safeFactory),
+      conditionalTokens: checkAddr(conditionalTokens),
     },
     storage: {
       credentials: `${scope}:eip155:80002`,
@@ -215,7 +223,10 @@ export function resolvePolymarketVenue(testRoute?: PolymarketTestRouteConfig): P
   };
 }
 
-const norm = (u: string) => u.trim().toLowerCase().replace(/\/+$/, "");
+const norm = (raw: string) => {
+  const url = parseUrl(raw);
+  return `${url.origin}${url.pathname.replace(/\/+$/, "")}${url.search}`;
+};
 const rpcUrls = (c: PublicClient | undefined): string[] => {
   const out: string[] = [];
   for (const u of c?.chain?.rpcUrls?.default?.http ?? []) {
@@ -238,39 +249,50 @@ const rpcUrls = (c: PublicClient | undefined): string[] => {
   return out;
 };
 
-export const assertVenueRpc = (networks: AppNetworks, venue: PolymarketVenue): void => {
-  if (!venue.isTest) {
-    return;
-  }
+export const venueClients = (
+  networks: AppNetworks,
+  venue: PolymarketVenue,
+): {
+  primary: PublicClient;
+  independent: ReturnType<AppNetworks["independentClient"]>;
+} => {
   let primary: PublicClient;
   try {
     primary = networks.client(venue.network);
   } catch (error) {
-    throw new PolymarketError("invalid-input", "test route needs eip155:80002 RPC", {
-      cause: error,
-    });
+    if (!venue.isTest) {
+      throw error;
+    }
+    return bad("missing test RPC");
   }
-  const ind = networks.independentClient(venue.network);
-  const secondary = ind.kind === "available" ? ind.client : undefined;
+  const independent = networks.independentClient(venue.network);
+  const pair = { primary, independent };
+  if (!venue.isTest) {
+    return pair;
+  }
+  const secondary = independent.kind === "available" ? independent.client : undefined;
   if (
     (primary.chain?.id !== undefined && primary.chain.id !== venue.chainId) ||
     (secondary?.chain?.id !== undefined && secondary.chain.id !== venue.chainId)
   ) {
     bad("test route RPC chain mismatch");
   }
-  let prod: Set<string>;
+  const prodInd = networks.independentClient("eip155:137");
+  let polygon: PublicClient | undefined;
   try {
-    const prodInd = networks.independentClient("eip155:137");
-    prod = new Set([
-      ...rpcUrls(networks.client("eip155:137")),
-      ...rpcUrls(prodInd.kind === "available" ? prodInd.client : undefined),
-    ]);
+    polygon = networks.client("eip155:137");
   } catch {
-    prod = new Set();
+    // An Amoy-only host need not supply a Polygon client.
+    polygon = undefined;
   }
+  const prod = new Set([
+    ...rpcUrls(polygon),
+    ...rpcUrls(prodInd.kind === "available" ? prodInd.client : undefined),
+  ]);
   for (const u of [...rpcUrls(primary), ...rpcUrls(secondary)]) {
     if (PROD_RPC_RE.test(u) || (/ankr\.com\/polygon/i.test(u) && !/amoy/i.test(u)) || prod.has(u)) {
-      bad("test route cannot use production Polygon RPC");
+      bad("production Polygon RPC");
     }
   }
+  return pair;
 };

@@ -25,7 +25,7 @@ import type {
 import { approveData, setApprovalForAllData } from "./abi.ts";
 import { locateForSigning } from "./account.ts";
 import type { PolymarketAccountReads } from "./account.ts";
-import { createPolymarketChain } from "./chain.ts";
+import { corroboratedRpc, createPolymarketChain } from "./chain.ts";
 import {
   CTF_EXCHANGE_V2,
   NEG_RISK_ADAPTER,
@@ -45,7 +45,7 @@ import { clobApiKeyDelete, clobApiKeyResponse } from "./schemas.ts";
 import { ownerSignature, prepareOwner } from "./signing.ts";
 import type { OwnerAction } from "./signing.ts";
 import type { PolymarketAccountState, PolymarketDetail } from "./state.ts";
-import { assertVenueRpc, PRODUCTION_VENUE } from "./venue.ts";
+import { PRODUCTION_VENUE, venueClients } from "./venue.ts";
 import type { PolymarketVenue } from "./venue.ts";
 import { derivePolymarketWallets } from "./wallets.ts";
 import type { PolymarketAccount } from "./wallets.ts";
@@ -236,7 +236,13 @@ export function createPolymarketEnable(
     setTimer: options.setTimer,
     now: options.now,
     clobHost: venue.hosts.clob,
-    ...(venue.isTest ? { beforeRequest: () => assertVenueRpc(options.networks, venue) } : {}),
+    ...(venue.isTest
+      ? {
+          beforeRequest: () => {
+            venueClients(options.networks, venue);
+          },
+        }
+      : {}),
   });
   const relayer: PolymarketRelayer = createPolymarketRelayer({
     http,
@@ -258,6 +264,10 @@ export function createPolymarketEnable(
     account: Pick<PolymarketAccount, "signer" | "wallet">,
     action: OwnerAction,
   ): Promise<`0x${string}`> => {
+    if (venue.isTest) {
+      await corroboratedRpc(options.networks, "eth_chainId", [], "unavailable", venue);
+      flow.assertActive();
+    }
     const pending = await prepareOwner(
       options.requests,
       group,

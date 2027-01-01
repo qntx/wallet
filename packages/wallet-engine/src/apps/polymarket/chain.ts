@@ -31,11 +31,10 @@ import {
 import { PUSD } from "./constants.ts";
 import { PolymarketError } from "./errors.ts";
 import { polygonBlock } from "./schemas.ts";
-import { assertVenueRpc, PRODUCTION_VENUE } from "./venue.ts";
+import { PRODUCTION_VENUE, venueClients } from "./venue.ts";
 import type { PolymarketVenue } from "./venue.ts";
 
 const ZERO32: `0x${string}` = `0x${"0".repeat(64)}`;
-const verifiedTestClients = new WeakSet<PublicClient>();
 
 export type PolymarketChain = {
   /** ERC-20 `balanceOf`. */
@@ -108,17 +107,6 @@ const rpcString = async (
  * disagreement is `mismatch`, a corroborator that cannot answer fails closed `unavailable`: a
  * missing cross-check is not permission to trust the primary alone.
  */
-const verifyTestChainId = async (client: PublicClient, venue: PolymarketVenue): Promise<void> => {
-  if (!venue.isTest || verifiedTestClients.has(client)) {
-    return;
-  }
-  const actual = await rpcString(client, "eth_chainId", []);
-  if (actual.toLowerCase() !== venue.chainIdHex) {
-    throw new PolymarketError("invalid-input", "test route RPC answered wrong chainId");
-  }
-  verifiedTestClients.add(client);
-};
-
 export const corroboratedRpc = async (
   networks: AppNetworks,
   method: string,
@@ -126,36 +114,48 @@ export const corroboratedRpc = async (
   mismatch: "unavailable" | "deployment-mismatch",
   venue: PolymarketVenue = PRODUCTION_VENUE,
 ): Promise<`0x${string}`> => {
-  assertVenueRpc(networks, venue);
-  return corroborate(
-    networks,
-    venue,
+  const { primary, independent } = venueClients(networks, venue);
+  const result = await corroborate(
+    primary,
+    independent,
     async (client) => {
-      await verifyTestChainId(client, venue);
+      if (venue.isTest) {
+        const actual = await rpcString(client, "eth_chainId", []);
+        if (actual.toLowerCase() !== venue.chainIdHex) {
+          throw new PolymarketError("invalid-input", "wrong test chain");
+        }
+        if (method === "eth_chainId") {
+          return actual;
+        }
+      }
       return rpcString(client, method, params);
     },
     mismatch,
   );
+  if (venue.isTest && networks.client(venue.network) !== primary) {
+    throw new PolymarketError("unavailable", "test RPC changed");
+  }
+  return result;
 };
 
 const corroborate = async <T extends string>(
-  networks: AppNetworks,
-  venue: PolymarketVenue,
+  client: PublicClient,
+  independent: ReturnType<AppNetworks["independentClient"]>,
   read: (client: PublicClient) => Promise<T>,
   mismatch: "unavailable" | "deployment-mismatch",
 ): Promise<T> => {
-  const primary = await read(networks.client(venue.network)).catch((error: unknown) => {
-    throw error instanceof PolymarketError
-      ? error
-      : new PolymarketError("unavailable", "Polygon RPC unavailable", { cause: error });
-  });
-  const independent = networks.independentClient(venue.network);
-  if (independent.kind === "available") {
-    const secondary = await read(independent.client).catch((error: unknown) => {
+  const fetch = async (endpoint: PublicClient) => {
+    try {
+      return await read(endpoint);
+    } catch (error) {
       throw error instanceof PolymarketError
         ? error
         : new PolymarketError("unavailable", "Polygon RPC unavailable", { cause: error });
-    });
+    }
+  };
+  const primary = await fetch(client);
+  if (independent.kind === "available") {
+    const secondary = await fetch(independent.client);
     if (primary.toLowerCase() !== secondary.toLowerCase()) {
       throw new PolymarketError(
         mismatch,
@@ -191,32 +191,33 @@ export async function pinCollateral(
   readonly total: bigint;
   readonly verify: () => Promise<void>;
 }> {
-  assertVenueRpc(networks, venue);
-  const primary = networks.client(venue.network);
-  const independent = networks.independentClient(venue.network);
+  const { primary, independent } = venueClients(networks, venue);
   if (independent.kind === "unavailable") {
     throw new PolymarketError("unavailable", "cannot corroborate the collateral RPC");
   }
-  const rpc: AppNetworks = { client: () => primary, independentClient: () => independent };
-  if ((await corroboratedRpc(rpc, "eth_chainId", [], "unavailable", venue)) !== venue.chainIdHex) {
+  const rpc = async (method: string, params: ReadonlyArray<unknown>) =>
+    corroborate(
+      primary,
+      independent,
+      async (client) => rpcString(client, method, params),
+      "unavailable",
+    );
+  if ((await rpc("eth_chainId", [])) !== venue.chainIdHex) {
     throw new PolymarketError("unavailable", "collateral RPC is not Polygon");
   }
   const { number, hash } = await blockAt(primary, "latest");
   const call = { to: PUSD, data: balanceOfData(wallet) };
   const pinned = { blockHash: hash, requireCanonical: true };
   const balance = async (block: typeof pinned | "latest") =>
-    decodeUint(
-      await corroboratedRpc(rpc, "eth_call", [call, block], "unavailable", venue),
-      "pUSD balanceOf",
-    );
+    decodeUint(await rpc("eth_call", [call, block]), "pUSD balanceOf");
   const total = await balance(pinned);
   return {
     hash,
     total,
     verify: async () => {
       const canonical = await corroborate(
-        rpc,
-        venue,
+        primary,
+        independent,
         async (client) => {
           const block = await blockAt(client, number);
           return block.hash;

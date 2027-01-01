@@ -1167,9 +1167,10 @@ error rethrown.
 
 Pass `testRoute` (`PolymarketTestRouteConfig`) to run Polymarket end-to-end against an isolated
 non-production `eip155:80002` venue without contacting production hosts or sharing credentials.
-All six host URLs (`gamma`, `clob`, `data`, `relayer`, `marketWs`, `userWs`), contract overrides
-(`depositWalletFactory`, optional `safeFactory` / `conditionalTokens`), and the `eip155:80002` RPC
-are checked before any network request or signature: mixing any `*.polymarket.com` host, production
+Supply all six host URLs (`gamma`, `clob`, `data`, `relayer`, `marketWs`, `userWs`) and the test
+`depositWalletFactory`, `depositWalletBeacon`, `depositWalletImplementation` and `safeFactory`.
+`conditionalTokens` defaults to the SDK's Amoy contract. Venue HTTP requests reject redirects.
+The engine checks the configuration and RPCs before dispatch: mixing any `*.polymarket.com` host, production
 factory/contract address, production Polygon RPC URL, or `eip155:137` network aborts with
 `PolymarketError("invalid-input")`. Test routes namespace credentials, relay records, and order
 recovery hashes under `test:<scope>:*`, omit ExchangeV3 approval rows when V3 is absent, and verify

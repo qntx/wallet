@@ -99,7 +99,8 @@ export function createPolymarketHttp(options: PolymarketHttpOptions): Polymarket
         ...(headers === undefined ? {} : { headers }),
         ...(input.body === undefined ? {} : { body: input.body }),
         signal: bound.signal,
-        ...(input.fresh === true ? { cache: "no-store", redirect: "error" } : {}),
+        redirect: "error",
+        ...(input.fresh === true ? { cache: "no-store" } : {}),
       });
       if (input.fresh === true && response.ok && response.status !== 200) {
         throw new PolymarketError("unavailable", "expected a complete response", {

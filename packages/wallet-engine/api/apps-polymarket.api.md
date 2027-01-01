@@ -1982,9 +1982,9 @@ export type PolymarketTestRouteConfig = {
 // @public (undocumented)
 export type PolymarketTestRouteContracts = {
     readonly depositWalletFactory: `0x${string}`;
-    readonly depositWalletBeacon?: `0x${string}`;
-    readonly depositWalletImplementation?: `0x${string}`;
-    readonly safeFactory?: `0x${string}`;
+    readonly depositWalletBeacon: `0x${string}`;
+    readonly depositWalletImplementation: `0x${string}`;
+    readonly safeFactory: `0x${string}`;
     readonly conditionalTokens?: `0x${string}`;
 };
 

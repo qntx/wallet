@@ -41,7 +41,7 @@ import { createPolymarketRelayer, validatePolymarketBuilder } from "./relayer.ts
 import type { PolymarketBuilder } from "./relayer.ts";
 import { createPolymarketTrade } from "./trade.ts";
 import type { PolymarketTrading } from "./trade.ts";
-import { assertVenueRpc, resolvePolymarketVenue } from "./venue.ts";
+import { resolvePolymarketVenue, venueClients } from "./venue.ts";
 import type { PolymarketTestRouteConfig } from "./venue.ts";
 import { createPolymarketWallets } from "./wallets.ts";
 
@@ -107,8 +107,12 @@ export function createPolymarketProvider(options: PolymarketProviderOptions): Po
 } {
   validatePolymarketBuilder(options, options.builder);
   const venue = resolvePolymarketVenue(options.testRoute);
-  assertVenueRpc(options.networks, venue);
-  const beforeRequest = venue.isTest ? () => assertVenueRpc(options.networks, venue) : undefined;
+  const beforeRequest = venue.isTest
+    ? () => {
+        venueClients(options.networks, venue);
+      }
+    : undefined;
+  beforeRequest?.();
   const http = createPolymarketHttp({
     fetch: options.fetch,
     setTimer: options.setTimer,

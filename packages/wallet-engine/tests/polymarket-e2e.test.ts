@@ -11,6 +11,7 @@
  */
 import { randomBytes } from "node:crypto";
 
+import { toHex } from "viem";
 import { describe, expect, it } from "vite-plus/test";
 
 import { verifyEvent } from "@qntx/nostr";
@@ -23,7 +24,9 @@ import {
   CLOB_HOST,
   CONDITIONAL_TOKENS,
   DATA_HOST,
+  DEPOSIT_WALLET_BEACON,
   DEPOSIT_WALLET_FACTORY,
+  DEPOSIT_WALLET_IMPLEMENTATION,
   GAMMA_HOST,
   MARKET_WS_URL,
   RELAYER_HOST,
@@ -33,6 +36,7 @@ import {
 import { createPolymarketCredentials } from "../src/apps/polymarket/credentials.ts";
 import { polymarket as polymarketApp } from "../src/apps/polymarket/index.ts";
 import { createPolymarketProvider } from "../src/apps/polymarket/provider.ts";
+import { resolvePolymarketVenue, venueClients } from "../src/apps/polymarket/venue.ts";
 import {
   derivePolymarketWallets,
   expectedPolymarketWalletRuntime,
@@ -392,8 +396,85 @@ describe("polymarket e2e: isolated test routes", () => {
   const baseTestRoute = {
     network: "eip155:80002" as const,
     hosts: TEST_HOSTS,
-    contracts: { depositWalletFactory: TEST_FACTORY },
+    contracts: {
+      depositWalletFactory: TEST_FACTORY,
+      depositWalletBeacon: toHex(1001, { size: 20 }),
+      depositWalletImplementation: toHex(1002, { size: 20 }),
+      safeFactory: TEST_SAFE_FACTORY,
+    },
   };
+
+  // @spec WE-PM-TEST-ROUTES
+  it.each([
+    DEPOSIT_WALLET_FACTORY,
+    SAFE_FACTORY,
+    DEPOSIT_WALLET_BEACON,
+    DEPOSIT_WALLET_IMPLEMENTATION,
+    CONDITIONAL_TOKENS,
+  ])("rejects production contract %s in every test address slot", (address) => {
+    for (const key of [...Object.keys(baseTestRoute.contracts), "conditionalTokens"]) {
+      const contracts = { ...baseTestRoute.contracts, [key]: address.toLowerCase() };
+      expect(() => polymarketApp({ testRoute: { ...baseTestRoute, contracts } })).toThrow(
+        expect.objectContaining({ category: "invalid-input" }),
+      );
+    }
+  });
+
+  // @spec WE-PM-TEST-ROUTES
+  it.each(["depositWalletBeacon", "depositWalletImplementation", "safeFactory"])(
+    "requires an explicit isolated %s",
+    (key) => {
+      const contracts = { ...baseTestRoute.contracts, [key]: undefined };
+      expect(() => polymarketApp({ testRoute: { ...baseTestRoute, contracts } })).toThrow(
+        expect.objectContaining({ category: "invalid-input" }),
+      );
+    },
+  );
+
+  // @spec WE-PM-TEST-ROUTES
+  it.each(["primary", "test independent", "production independent"])(
+    "rejects an equivalent default-port RPC on the %s client",
+    async (source) => {
+      const venue = resolvePolymarketVenue(baseTestRoute);
+      const networksFor = async (polygon: string, amoy: string) => {
+        const controller = new NetworkController({
+          ...idleNetworkDeps,
+          logger,
+          fetch: async () => Promise.reject(new Error("no dispatch")),
+          rpc: { "eip155:137": [polygon], "eip155:80002": [amoy] },
+          openStore: async () => Promise.resolve(createMemoryEngineStore()),
+        });
+        await controller.init();
+        return controller;
+      };
+      const separate = await networksFor(`${PROD_RPC}-other`, TEST_RPC);
+      const check = async (url: string, polygon = PROD_RPC) => {
+        const clients = await networksFor(polygon, url);
+        const independent =
+          source === "production independent"
+            ? "eip155:137"
+            : source === "test independent"
+              ? "eip155:80002"
+              : undefined;
+        venueClients(
+          {
+            client: (network) => (network === independent ? separate : clients).client(network),
+            independentClient: (network) =>
+              network === independent
+                ? { kind: "available", source: "host", client: clients.client(network) }
+                : { kind: "not-needed" },
+          },
+          venue,
+        );
+      };
+      await expect(check(PROD_RPC)).rejects.toMatchObject({ category: "invalid-input" });
+      await expect(check("https://polygon.test:443/rpc")).rejects.toMatchObject({
+        category: "invalid-input",
+      });
+      await expect(check("https://polygon.test/RPC")).resolves.toBeUndefined();
+      await expect(check(`${PROD_RPC}?id=a`, `${PROD_RPC}?id=A`)).resolves.toBeUndefined();
+    },
+  );
 
   const makeMockSocket =
     (wsUrls: string[]) =>
@@ -443,6 +524,7 @@ describe("polymarket e2e: isolated test routes", () => {
       return sock;
     };
 
+  // @spec WE-PM-TEST-ROUTES
   it("isolates_test_routes_from_production_hosts", async () => {
     const wallet = await createNodeWallet({
       verifyEvent,
@@ -474,10 +556,7 @@ describe("polymarket e2e: isolated test routes", () => {
       throw new Error("expected EVM address");
     }
     const signer = resolvedAccount.address as `0x${string}`;
-    const expectedDeposit = derivePolymarketWallets(signer, {
-      depositWalletFactory: TEST_FACTORY,
-      safeFactory: TEST_SAFE_FACTORY,
-    }).beacon;
+    const expectedDeposit = derivePolymarketWallets(signer, baseTestRoute.contracts).beacon;
     const tables = new Map<string, Map<string, Uint8Array>>();
     const makeStore = () => createMemoryEngineStore({ collections: tables });
     const seenUrls: string[] = [];
@@ -487,6 +566,13 @@ describe("polymarket e2e: isolated test routes", () => {
     let deployed = false;
     let approvalsApproved = false;
     let prepares = 0;
+    let chainId = "0x13882";
+    const rpcMethods: string[] = [];
+    const redirects: string[] = [];
+    const unsafeRedirects: string[] = [];
+    const blockHash = `0x${"ae".repeat(32)}`;
+    let clockOffset = 0;
+    const clock = () => now() + clockOffset;
 
     const recordUrl = (raw: string) => {
       seenUrls.push(raw);
@@ -512,13 +598,76 @@ describe("polymarket e2e: isolated test routes", () => {
           apps: { fiat24: "available", hyperliquid: "available", polymarket: "available" },
         });
       }
+      if (raw !== TEST_RPC && init?.redirect !== "error") {
+        unsafeRedirects.push(url.pathname);
+      }
+      if (raw === `${TEST_HOSTS.gamma}/events`) {
+        // Exercise Node's redirect handling without opening a socket, including on failure.
+        const dispatcher = {
+          dispatch: (
+            opts: { origin: string; path: string },
+            handler: {
+              onRequestStart?: (controller: object) => void;
+              onResponseStart: (
+                controller: object,
+                status: number,
+                headers: object,
+                message: string,
+              ) => void;
+              onResponseEnd: (controller: object, headers: object) => void;
+              onConnect: (abort: () => void) => void;
+              onHeaders: (
+                status: number,
+                headers: Buffer[],
+                resume: () => void,
+                message: string,
+              ) => void;
+              onComplete: (trailers: Buffer[]) => void;
+            },
+          ) => {
+            redirects.push(`${opts.origin}${opts.path}`);
+            if (redirects.length > 1) {
+              throw new Error("unexpected redirect");
+            }
+            const location = `${GAMMA_HOST}/events`;
+            const rawHeaders = [Buffer.from("location"), Buffer.from(location)];
+            if (handler.onRequestStart) {
+              const control = {
+                rawHeaders,
+                abort: () => undefined,
+                resume: () => undefined,
+                pause: () => undefined,
+              };
+              handler.onRequestStart(control);
+              handler.onResponseStart(control, 302, { location }, "Found");
+              handler.onResponseEnd(control, {});
+            } else {
+              handler.onConnect(() => undefined);
+              handler.onHeaders(302, rawHeaders, () => undefined, "Found");
+              handler.onComplete([]);
+            }
+            return true;
+          },
+        };
+        // Fetch needs only dispatch, not the connection pool API on Node's Dispatcher type.
+        const request = Object.defineProperty({ ...init }, "dispatcher", { value: dispatcher });
+        return realFetch(input, request);
+      }
       if (raw === TEST_RPC) {
         const body = JSON.parse(typeof init?.body === "string" ? init.body : "{}") as {
           method?: string;
           params?: unknown[];
         };
+        rpcMethods.push(body.method ?? "");
         if (body.method === "eth_chainId") {
-          return Response.json({ jsonrpc: "2.0", id: 1, result: "0x13882" });
+          return Response.json({ jsonrpc: "2.0", id: 1, result: chainId });
+        }
+        if (body.method === "eth_getBlockByNumber") {
+          return Response.json({
+            jsonrpc: "2.0",
+            id: 1,
+            result: { number: "0x10", hash: blockHash },
+          });
         }
         if (body.method === "eth_blockNumber") {
           return Response.json({ jsonrpc: "2.0", id: 1, result: "0x10" });
@@ -535,6 +684,13 @@ describe("polymarket e2e: isolated test routes", () => {
           const param = body.params?.[0] as { data?: string } | undefined;
           const data = param?.data ?? "";
           const word = approvalsApproved ? `0x${"00".repeat(31)}01` : `0x${"00".repeat(32)}`;
+          if (data.startsWith("0x70a08231")) {
+            return Response.json({
+              jsonrpc: "2.0",
+              id: 1,
+              result: toHex(10_000_000, { size: 32 }),
+            });
+          }
           if (data.startsWith("0xaffed0e0")) {
             return Response.json({ jsonrpc: "2.0", id: 1, result: `0x${"00".repeat(32)}` });
           }
@@ -661,7 +817,10 @@ describe("polymarket e2e: isolated test routes", () => {
         if (url.pathname === "/auth/api-key" && init?.method === "DELETE") {
           return Response.json("OK");
         }
-        if (url.pathname === "/balance-allowance/update") {
+        if (url.pathname === "/data/wallet-open-orders") {
+          return Response.json({ next_cursor: "", count: 0, limit: 100, data: [] });
+        }
+        if (url.pathname === "/balance-allowance/update" || url.pathname === "/balance-allowance") {
           return Response.json({ balance: "10000000", allowances: {} });
         }
         if (url.pathname === "/auth/ban-status/closed-only") {
@@ -765,7 +924,7 @@ describe("polymarket e2e: isolated test routes", () => {
       },
       networks,
       fetch: isolatedFetch,
-      now,
+      now: clock,
       setTimer,
       random,
       logger,
@@ -778,6 +937,17 @@ describe("polymarket e2e: isolated test routes", () => {
       apps: [
         polymarketApp({
           testRoute: baseTestRoute,
+          onSelectedGroup: () => () => undefined,
+          settlement: () => ({
+            network: "eip155:80002",
+            wallet: expectedDeposit,
+            signer,
+            blockHash,
+            revision: 1,
+            observedAt: clock(),
+            signerChangedAt: 0,
+            status: "settled",
+          }),
           builder: {
             submit: async ({ body }) => {
               await Promise.resolve();
@@ -833,6 +1003,8 @@ describe("polymarket e2e: isolated test routes", () => {
     });
 
     try {
+      await expect(pmTest.markets.events()).rejects.toMatchObject({ category: "network" });
+      expect(redirects).toStrictEqual([`${TEST_HOSTS.gamma}/events`]);
       // 1. Market reads and live book over isolated test hosts.
       const market = await pmTest.markets.market("test-market");
       expect(market.terms?.eventId).toBe("100");
@@ -854,6 +1026,14 @@ describe("polymarket e2e: isolated test routes", () => {
       );
       expect(submittedBatches[0]).toMatchObject({ type: "WALLET-CREATE", to: TEST_FACTORY });
       expect(submittedBatches[1]?.calls).toHaveLength(6);
+
+      clockOffset = 1;
+      const balance = { balance: "10000000", available: "10000000", allowances: {} };
+      await expect(pmTest.account.balance(group)).resolves.toStrictEqual(balance);
+      await expect(
+        pmTest.account.refreshAllowance(group, { assetType: "COLLATERAL" }),
+      ).resolves.toStrictEqual(balance);
+      expect(rpcMethods).toContain("eth_getBlockByNumber");
 
       // 3. Quote, place, and cancel order on isolated test CLOB with non-blind chainId 80002 approval.
       const quote = await pmTest.trade.quote(group, {
@@ -912,15 +1092,21 @@ describe("polymarket e2e: isolated test routes", () => {
         { ...baseTestRoute, hosts: { ...TEST_HOSTS, relayer: RELAYER_HOST } },
         { ...baseTestRoute, hosts: { ...TEST_HOSTS, marketWs: MARKET_WS_URL } },
         { ...baseTestRoute, hosts: { ...TEST_HOSTS, userWs: USER_WS_URL } },
-        { ...baseTestRoute, contracts: { depositWalletFactory: DEPOSIT_WALLET_FACTORY } },
-        { ...baseTestRoute, contracts: { depositWalletFactory: SAFE_FACTORY } },
         {
           ...baseTestRoute,
-          contracts: { depositWalletFactory: TEST_FACTORY, safeFactory: SAFE_FACTORY },
+          contracts: { ...baseTestRoute.contracts, depositWalletFactory: DEPOSIT_WALLET_FACTORY },
         },
         {
           ...baseTestRoute,
-          contracts: { depositWalletFactory: TEST_FACTORY, conditionalTokens: CONDITIONAL_TOKENS },
+          contracts: { ...baseTestRoute.contracts, depositWalletFactory: SAFE_FACTORY },
+        },
+        {
+          ...baseTestRoute,
+          contracts: { ...baseTestRoute.contracts, safeFactory: SAFE_FACTORY },
+        },
+        {
+          ...baseTestRoute,
+          contracts: { ...baseTestRoute.contracts, conditionalTokens: CONDITIONAL_TOKENS },
         },
       ];
       for (const badConfig of mixedConfigs) {
@@ -973,8 +1159,8 @@ describe("polymarket e2e: isolated test routes", () => {
         ...idleNetworkDeps,
         fetch: isolatedFetch,
         rpc: {
-          "eip155:137": [TEST_RPC],
-          "eip155:80002": [TEST_RPC],
+          "eip155:137": [PROD_RPC],
+          "eip155:80002": ["https://polygon.test:443/rpc"],
         },
         openStore: async () => {
           await Promise.resolve();
@@ -1045,6 +1231,29 @@ describe("polymarket e2e: isolated test routes", () => {
         category: "invalid-input",
       });
       expect(prepares).toBe(preparesBeforeMixed);
+
+      // Re-derive only after a fresh probe, even if this same client previously answered Amoy.
+      await testApps.controller.enable(group, "polymarket");
+      await testApps.controller.disable(group, "polymarket", { revoke: false });
+      const beforeRevoke = prepares;
+      chainId = "0x89";
+      rpcMethods.length = 0;
+      await expect(
+        testApps.controller.disable(group, "polymarket", { revoke: true }),
+      ).rejects.toMatchObject({ category: "incomplete-revocation", remaining: { apiKey: true } });
+      expect(prepares).toBe(beforeRevoke);
+      expect(rpcMethods[0]).toBe("eth_chainId");
+      expect(seenUrls).not.toContain(`${TEST_HOSTS.clob}/auth/derive-api-key`);
+      const testCredentials = createPolymarketCredentials({
+        storage: prodStorage,
+        logger,
+        recordName: resolvePolymarketVenue(baseTestRoute).storage.credentials,
+      });
+      await expect(testCredentials.snapshot(group)).resolves.toMatchObject({
+        revocation: { phase: "api-key" },
+      });
+      expect(unsafeRedirects).toStrictEqual([]);
+      expect(prodHits).toStrictEqual([]);
     } finally {
       unsub();
       await testApps.destroy();
