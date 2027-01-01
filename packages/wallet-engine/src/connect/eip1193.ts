@@ -37,7 +37,7 @@ import {
   unrecognizedChain,
   unsupportedMethod,
 } from "./errors.ts";
-import { SessionEvents } from "./subscription.ts";
+import { SessionEvents, byOrigin } from "./subscription.ts";
 
 export type Eip1193Request = {
   readonly method: string;
@@ -160,8 +160,7 @@ export class Eip1193Handler {
     const { connections } = this.options;
     const caller = connections.checkOrigin(origin);
     const { method } = request;
-    const use = async (operation: () => unknown) =>
-      useSession(connections, caller.origin, operation);
+    const use = async <T>(op: () => Promise<T> | T) => useSession(connections, caller.origin, op);
     if (method === "wallet_watchAsset") {
       return use(async () => this.watchAsset(caller, request.network, request.params));
     }
@@ -313,18 +312,15 @@ export class Eip1193Handler {
       throw invalidParams("rpcUrls must be a non-empty array of strings");
     }
     const network = `eip155:${Number.parseInt(chainId, 16)}`;
-    if (!connections.isEnabled(network)) {
-      if (!connections.canEnableNetwork(network)) {
-        throw chainNotEnabled(chainId);
-      }
-      if (connections.session(origin) === undefined) {
-        throw unauthorized();
-      }
-      await connections.request(caller, { kind: "network", network, activate: false });
-      return null;
+    const enabled = connections.isEnabled(network);
+    if (!enabled && !connections.canEnableNetwork(network)) {
+      throw chainNotEnabled(chainId);
     }
     const session = connections.session(origin);
-    if (session !== undefined && session.scopes[network] === undefined) {
+    if (!enabled && session === undefined) {
+      throw unauthorized();
+    }
+    if (session !== undefined && (!enabled || session.scopes[network] === undefined)) {
       await connections.request(caller, { kind: "network", network, activate: false });
     }
     return null;
@@ -347,7 +343,7 @@ export class Eip1193Handler {
       throw invalidParams("options.address must be an EVM address");
     }
     if (symbol !== undefined && typeof symbol !== "string") {
-      throw invalidParams("options.symbol must be a string");
+      throw invalidParams("invalid options.symbol");
     }
     if (chainId !== undefined && Number(chainId) !== evmChainId(session.currentNetwork)) {
       throw invalidParams("options.chainId does not match the session network");
@@ -891,9 +887,6 @@ function currentAccounts(
     []
   );
 }
-
-const byOrigin = (sessions: Readonly<Record<string, ConnectionSession>>) =>
-  new Map(Object.values(sessions).map((s) => [s.origin.origin, s]));
 
 function diffSessions(
   before: ConnectionState,

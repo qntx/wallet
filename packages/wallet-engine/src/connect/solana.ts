@@ -13,13 +13,12 @@ import type {
   ConnectionController,
   ConnectionOrigin,
   ConnectionSession,
-  ConnectionState,
 } from "./controller.ts";
 import { SOLANA_METHODS, sameGroup, sessionAccounts, useSession } from "./controller.ts";
 import { ProviderError, batchStopped, invalidParams, toProviderError } from "./errors.ts";
 import { checkSignInInput, signInMessageText } from "./siws.ts";
 import type { SignInFields } from "./siws.ts";
-import { SessionEvents } from "./subscription.ts";
+import { SessionEvents, diffScopeSessions } from "./subscription.ts";
 
 /**
  * The Wallet Standard (`window.solana` / `registerWallet`) handler — the bridge routes `provider:
@@ -119,11 +118,13 @@ export class SolanaWalletHandler implements SolanaHandler {
     this.options = options;
     this.events = new SessionEvents(options.connections, async (before, after) =>
       Promise.all(
-        diffSessions(before, after).map(async ({ origin, session }): Promise<SolanaEvent> => ({
-          name: "solanaAccountsChanged",
-          origin,
-          accounts: await this.sessionAccountsChanged(session, after.selectedGroup),
-        })),
+        diffScopeSessions(before, after, "solana:").map(
+          async ({ origin, session }): Promise<SolanaEvent> => ({
+            name: "solanaAccountsChanged",
+            origin,
+            accounts: await this.sessionAccountsChanged(session, after.selectedGroup),
+          }),
+        ),
       ),
     );
   }
@@ -469,45 +470,3 @@ const messageOf = (params: unknown): Uint8Array => {
   }
   throw invalidParams("solana:signMessage needs Uint8Array bytes or hex");
 };
-
-const byOrigin = (
-  sessions: Readonly<Record<string, ConnectionSession>>,
-): Map<string, ConnectionSession> =>
-  new Map(Object.values(sessions).map((s) => [s.origin.origin, s]));
-
-const solanaAccounts = (
-  session: ConnectionSession,
-  selectedGroup: AccountGroup | undefined,
-): ReadonlyArray<string> =>
-  sameGroup(session.group, selectedGroup)
-    ? Object.entries(session.scopes)
-        .filter(([network]) => network.startsWith("solana:"))
-        .flatMap(([, scope]) => scope.accounts.map((a) => a.slice(a.lastIndexOf(":") + 1)))
-    : [];
-
-/**
- * The origins whose Solana scope's accounts changed between the two snapshots, each with the
- * session after the write (`undefined` when the session is gone).
- */
-function diffSessions(
-  before: ConnectionState,
-  after: ConnectionState,
-): ReadonlyArray<{ origin: string; session: ConnectionSession | undefined }> {
-  const events: Array<{ origin: string; session: ConnectionSession | undefined }> = [];
-  const prev = byOrigin(before.sessions);
-  const next = byOrigin(after.sessions);
-  for (const [origin, session] of prev) {
-    const now = next.get(origin);
-    const was = solanaAccounts(session, before.selectedGroup).join(",");
-    const is = now === undefined ? "" : solanaAccounts(now, after.selectedGroup).join(",");
-    if (was !== is) {
-      events.push({ origin, session: now });
-    }
-  }
-  for (const [origin, session] of next) {
-    if (!prev.has(origin) && solanaAccounts(session, after.selectedGroup).length > 0) {
-      events.push({ origin, session });
-    }
-  }
-  return events;
-}

@@ -953,6 +953,26 @@ class WalletConnectController extends Controller<WalletConnectState> implements 
               this.options.logger.warn("walletconnect event failed", error);
             });
         }
+        if (
+          this.current(session) &&
+          session.origin.kind === "walletconnect" &&
+          chainId.startsWith("bip122:") &&
+          offered !== undefined &&
+          offered.events.includes("bip122_addressesChanged")
+        ) {
+          // oxlint-disable-next-line eslint/no-await-in-loop -- events go out in chain order
+          await (visible
+            ? this.emitBip122Addresses(session.origin, topic, chainId)
+            : this.kit
+                .emitSessionEvent({
+                  topic,
+                  event: { name: "bip122_addressesChanged", data: [] },
+                  chainId,
+                })
+                .catch((error: unknown) => {
+                  this.options.logger.warn("walletconnect event failed", error);
+                }));
+        }
       }
     }
     const previous = this.lastNetwork.get(topic);

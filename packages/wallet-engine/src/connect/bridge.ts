@@ -245,9 +245,11 @@ function createCore<Sender, Caller extends string | MiniAppOrigin>(
     return false;
   };
 
+  const active = (): boolean => !config.disposed() && connections.store.getState().ready;
+
   /** Events go to the current document; its id lets a stale page's listener ignore them. */
   const emit = (payload: { readonly event: BridgeEventName; readonly data: unknown }): void => {
-    if (config.disposed() || !connections.store.getState().ready) {
+    if (!active()) {
       return;
     }
     config.deliver(
@@ -305,7 +307,7 @@ function createCore<Sender, Caller extends string | MiniAppOrigin>(
   ];
 
   const message = (sender: Sender, data: string): void => {
-    if (config.disposed() || !connections.store.getState().ready) {
+    if (!active()) {
       return;
     }
     const accepted = config.accept(sender);
@@ -353,29 +355,20 @@ function createCore<Sender, Caller extends string | MiniAppOrigin>(
       config.deliver(encodeMessage({ qntx: 1, doc, id, error }));
       return;
     }
+    const reply = (body: { readonly result: unknown } | { readonly error: unknown }): void => {
+      if (active() && key === config.activeKey() && doc === currentDocument) {
+        config.deliver(encodeMessage({ qntx: 1, doc, id, ...body }));
+      }
+    };
     void (async (): Promise<void> => {
       try {
         const result = await handler.handle(
           caller,
           params === undefined ? { method } : { method, params },
         );
-        if (
-          !config.disposed() &&
-          connections.store.getState().ready &&
-          key === config.activeKey() &&
-          doc === currentDocument
-        ) {
-          config.deliver(encodeMessage({ qntx: 1, doc, id, result }));
-        }
+        reply({ result });
       } catch (error: unknown) {
-        if (
-          !config.disposed() &&
-          connections.store.getState().ready &&
-          key === config.activeKey() &&
-          doc === currentDocument
-        ) {
-          config.deliver(encodeMessage({ qntx: 1, doc, id, error: errorData(error) }));
-        }
+        reply({ error: errorData(error) });
       }
     })();
   };

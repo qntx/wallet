@@ -82,6 +82,17 @@ const isTokenProvenance = (value: unknown): value is TokenProvenance =>
   typeof value["origin"] === "string" &&
   value["origin"].length > 0;
 
+const frozenOf = (holding: { readonly frozen: bigint } | undefined) =>
+  holding !== undefined && holding.frozen > 0n ? { frozen: holding.frozen.toString() } : {};
+
+const addedField = (
+  map: ReadonlyMap<string, CustomTokenEntry> | undefined,
+  key: string,
+): { readonly addedBy?: TokenProvenance } => {
+  const addedBy = map?.get(key)?.addedBy;
+  return addedBy === undefined ? {} : { addedBy };
+};
+
 export type TokenBalance = {
   readonly address: string;
   readonly symbol: string;
@@ -355,11 +366,10 @@ export class AssetsController extends Controller<AssetsControllerState> {
     );
 
     const metaKey = (id: string): string => `${network}:${id}`;
-    const customEntries = (this.customTokens.get(network) ?? []).filter(
-      (entry) => table[entry.address] === undefined && isTronAddress(entry.address),
+    const { addresses: custom, byKey: customByAddress } = this.customFor(
+      network,
+      (addr) => table[addr] === undefined && isTronAddress(addr),
     );
-    const custom = customEntries.map((entry) => entry.address);
-    const customByAddress = new Map(customEntries.map((entry) => [entry.address, entry]));
     const customSet = new Set(custom);
     const trc10 = trc10Balances(row);
 
@@ -405,19 +415,12 @@ export class AssetsController extends Controller<AssetsControllerState> {
         hidden: this.hiddenFor(network, contract, []),
       });
     }
-    for (const contract of custom) {
+    const pushTrc20 = (contract: string, balance: bigint, customRow: boolean): void => {
       const read = meta(contract);
       if (read === undefined || read === "missing") {
-        continue;
+        return;
       }
-      const balance = held.get(contract) ?? customBalances.get(contract) ?? 0n;
-      const spam = spamReasons({
-        address: contract,
-        symbol: read.symbol,
-        name: read.name,
-        owners,
-      });
-      const addedBy = customByAddress.get(contract)?.addedBy;
+      const spam = spamReasons({ address: contract, symbol: read.symbol, name: read.name, owners });
       rows.push({
         address: contract,
         symbol: read.symbol ?? "?",
@@ -427,35 +430,16 @@ export class AssetsController extends Controller<AssetsControllerState> {
         verified: false,
         spam,
         hidden: this.hiddenFor(network, contract, spam),
-        ...(addedBy === undefined ? {} : { addedBy }),
+        ...addedField(customRow ? customByAddress : undefined, contract),
       });
+    };
+    for (const contract of custom) {
+      pushTrc20(contract, held.get(contract) ?? customBalances.get(contract) ?? 0n, true);
     }
     for (const [contract, balance] of [...held.entries()].sort(([a], [b]) => (a < b ? -1 : 1))) {
-      if (table[contract] !== undefined || customSet.has(contract)) {
-        continue;
+      if (table[contract] === undefined && !customSet.has(contract)) {
+        pushTrc20(contract, balance, false);
       }
-      const read = meta(contract);
-      if (read === undefined || read === "missing") {
-        continue;
-      }
-      const spam = spamReasons({
-        address: contract,
-        symbol: read.symbol,
-        name: read.name,
-        owners,
-      });
-      const addedBy = customByAddress.get(contract)?.addedBy;
-      rows.push({
-        address: contract,
-        symbol: read.symbol ?? "?",
-        ...(read.name === undefined ? {} : { name: read.name }),
-        decimals: read.decimals,
-        balance: balance.toString(10),
-        verified: false,
-        spam,
-        hidden: this.hiddenFor(network, contract, spam),
-        ...(addedBy === undefined ? {} : { addedBy }),
-      });
     }
     for (const { id, balance } of trc10) {
       const read = meta(id);
@@ -567,12 +551,10 @@ export class AssetsController extends Controller<AssetsControllerState> {
     // A native alias is the native balance's ERC-20 view — never a separate balance read.
     const tableKeys = Object.keys(table).filter((a) => table[a]?.role !== "native-alias");
     const tableByLower = new Map(Object.keys(table).map((k) => [k.toLowerCase(), k]));
-    const customEntries = (this.customTokens.get(network) ?? []).filter(
-      (entry) => !tableByLower.has(entry.address.toLowerCase()),
-    );
-    const custom = customEntries.map((entry) => entry.address);
-    const customByLower = new Map(
-      customEntries.map((entry) => [entry.address.toLowerCase(), entry]),
+    const { addresses: custom, byKey: customByLower } = this.customFor(
+      network,
+      (addr) => !tableByLower.has(addr.toLowerCase()),
+      (addr) => addr.toLowerCase(),
     );
     const customLower = new Set(custom.map((a) => a.toLowerCase()));
     const { entries: list, owners } = await this.eligibleEvmList(network, table);
@@ -630,6 +612,30 @@ export class AssetsController extends Controller<AssetsControllerState> {
         hidden: this.hiddenFor(network, address.toLowerCase(), []),
       });
     }
+    const pushListRow = (
+      address: string,
+      canonical: string,
+      entry: { readonly symbol: string; readonly name: string; readonly decimals: number },
+      decimals: number,
+      balance: string,
+      customRow: boolean,
+    ): void => {
+      const verified = entry.decimals === decimals;
+      const spam = verified
+        ? []
+        : spamReasons({ address: canonical, symbol: entry.symbol, name: entry.name, owners });
+      rows.push({
+        address,
+        symbol: entry.symbol,
+        name: entry.name,
+        decimals,
+        balance,
+        verified,
+        spam,
+        hidden: this.hiddenFor(network, canonical, spam),
+        ...addedField(customRow ? customByLower : undefined, canonical),
+      });
+    };
     for (const [j, address] of custom.entries()) {
       const canonical = address.toLowerCase();
       const read = this.meta.get(`${network}:${canonical}`);
@@ -640,28 +646,8 @@ export class AssetsController extends Controller<AssetsControllerState> {
       // A custom token that is an eligible list entry is a list token: list symbol and name,
       // chain decimals, verified when they match — still always shown in the custom position.
       const entry = list.get(canonical);
-      const addedBy = customByLower.get(canonical)?.addedBy;
       if (entry !== undefined) {
-        const verified = entry.decimals === read.decimals;
-        const spam = verified
-          ? []
-          : spamReasons({
-              address: canonical,
-              symbol: entry.symbol,
-              name: entry.name,
-              owners,
-            });
-        rows.push({
-          address,
-          symbol: entry.symbol,
-          name: entry.name,
-          decimals: read.decimals,
-          balance,
-          verified,
-          spam,
-          hidden: this.hiddenFor(network, canonical, spam),
-          ...(addedBy === undefined ? {} : { addedBy }),
-        });
+        pushListRow(address, canonical, entry, read.decimals, balance, true);
         continue;
       }
       const spam = spamReasons({ address: canonical, symbol: read.symbol, owners });
@@ -673,7 +659,7 @@ export class AssetsController extends Controller<AssetsControllerState> {
         verified: false,
         spam,
         hidden: this.hiddenFor(network, canonical, spam),
-        ...(addedBy === undefined ? {} : { addedBy }),
+        ...addedField(customByLower, canonical),
       });
     }
     for (const address of [...held.keys()].sort()) {
@@ -682,20 +668,14 @@ export class AssetsController extends Controller<AssetsControllerState> {
       if (entry === undefined || read?.decimals === undefined) {
         continue;
       }
-      const verified = entry.decimals === read.decimals;
-      const spam = verified
-        ? []
-        : spamReasons({ address, symbol: entry.symbol, name: entry.name, owners });
-      rows.push({
+      pushListRow(
         address,
-        symbol: entry.symbol,
-        name: entry.name,
-        decimals: read.decimals,
-        balance: (held.get(address) ?? 0n).toString(),
-        verified,
-        spam,
-        hidden: this.hiddenFor(network, address, spam),
-      });
+        address,
+        entry,
+        read.decimals,
+        (held.get(address) ?? 0n).toString(),
+        false,
+      );
     }
     return rows;
   }
@@ -755,11 +735,10 @@ export class AssetsController extends Controller<AssetsControllerState> {
     for (const mint of Object.keys(table)) {
       eligible.delete(mint);
     }
-    const customEntries = (this.customTokens.get(network) ?? []).filter(
-      (entry) => table[entry.address] === undefined,
+    const { addresses: custom, byKey: customByMint } = this.customFor(
+      network,
+      (addr) => table[addr] === undefined,
     );
-    const custom = customEntries.map((entry) => entry.address);
-    const customByMint = new Map(customEntries.map((entry) => [entry.address, entry]));
     const customSet = new Set(custom);
     const held = [...holdings.entries()].filter(
       ([, holding]) => holding.balance + holding.frozen > 0n,
@@ -810,131 +789,102 @@ export class AssetsController extends Controller<AssetsControllerState> {
         ...(known.name === undefined ? {} : { name: known.name }),
         decimals: known.decimals,
         balance: holding?.balance.toString() ?? "0",
-        ...(holding !== undefined && holding.frozen > 0n
-          ? { frozen: holding.frozen.toString() }
-          : {}),
+        ...frozenOf(holding),
         verified: true,
         spam: [],
         hidden: this.hiddenFor(network, mint, []),
       });
     }
+    const pushListRow = (
+      mint: string,
+      entry: { readonly symbol: string; readonly name: string; readonly decimals: number },
+      decimals: number,
+      holding: { readonly balance: bigint; readonly frozen: bigint } | undefined,
+      flags:
+        | { readonly permanentDelegate?: boolean; readonly nonTransferable?: boolean }
+        | undefined,
+      customRow: boolean,
+    ): void => {
+      const verified = entry.decimals === decimals;
+      const spam = verified
+        ? []
+        : spamReasons({
+            address: mint,
+            symbol: entry.symbol,
+            name: entry.name,
+            owners,
+            permanentDelegate: flags?.permanentDelegate,
+            nonTransferable: flags?.nonTransferable,
+          });
+      rows.push({
+        address: mint,
+        symbol: entry.symbol,
+        name: entry.name,
+        decimals,
+        balance: holding?.balance.toString() ?? "0",
+        ...frozenOf(holding),
+        verified,
+        spam,
+        hidden: this.hiddenFor(network, mint, spam),
+        ...addedField(customRow ? customByMint : undefined, mint),
+      });
+    };
+    const pushUnknownRow = (
+      mint: string,
+      read: MintFacts,
+      holding: { readonly balance: bigint; readonly frozen: bigint } | undefined,
+      customRow: boolean,
+    ): void => {
+      const spam = spamReasons({
+        address: mint,
+        symbol: read.symbol,
+        name: read.name,
+        owners,
+        permanentDelegate: read.permanentDelegate,
+        nonTransferable: read.nonTransferable,
+      });
+      rows.push({
+        address: mint,
+        symbol: read.symbol ?? "?",
+        ...(read.name === undefined ? {} : { name: read.name }),
+        decimals: read.decimals,
+        balance: holding?.balance.toString() ?? "0",
+        ...frozenOf(holding),
+        verified: false,
+        spam,
+        hidden: this.hiddenFor(network, mint, spam),
+        ...addedField(customRow ? customByMint : undefined, mint),
+      });
+    };
     for (const mint of custom) {
       const read = facts(mint);
       if (read === undefined || read === "missing") {
         continue;
       }
       const holding = holdings.get(mint);
-      const balance = holding?.balance.toString() ?? "0";
-      const frozen =
-        holding !== undefined && holding.frozen > 0n ? { frozen: holding.frozen.toString() } : {};
       // A custom mint that is an eligible list entry is a list token (see the EVM rule above).
-      const addedBy = customByMint.get(mint)?.addedBy;
       const entry = eligible.get(mint);
       if (entry !== undefined) {
-        const verified = entry.decimals === read.decimals;
-        const spam = verified
-          ? []
-          : spamReasons({
-              address: mint,
-              symbol: entry.symbol,
-              name: entry.name,
-              owners,
-              permanentDelegate: read.permanentDelegate,
-              nonTransferable: read.nonTransferable,
-            });
-        rows.push({
-          address: mint,
-          symbol: entry.symbol,
-          name: entry.name,
-          decimals: read.decimals,
-          balance,
-          ...frozen,
-          verified,
-          spam,
-          hidden: this.hiddenFor(network, mint, spam),
-          ...(addedBy === undefined ? {} : { addedBy }),
-        });
+        pushListRow(mint, entry, read.decimals, holding, read, true);
         continue;
       }
-      const spam = spamReasons({
-        address: mint,
-        symbol: read.symbol,
-        name: read.name,
-        owners,
-        permanentDelegate: read.permanentDelegate,
-        nonTransferable: read.nonTransferable,
-      });
-      rows.push({
-        address: mint,
-        symbol: read.symbol ?? "?",
-        ...(read.name === undefined ? {} : { name: read.name }),
-        decimals: read.decimals,
-        balance,
-        ...frozen,
-        verified: false,
-        spam,
-        hidden: this.hiddenFor(network, mint, spam),
-        ...(addedBy === undefined ? {} : { addedBy }),
-      });
+      pushUnknownRow(mint, read, holding, true);
     }
     const rest = held
       .filter(([mint]) => table[mint] === undefined && !customSet.has(mint))
       .sort(([a], [b]) => (a < b ? -1 : 1));
     for (const [mint, holding] of rest) {
       const entry = eligible.get(mint);
-      if (entry !== undefined) {
-        const verified = entry.decimals === holding.decimals;
-        const read = facts(mint);
-        const facts0 = read === undefined || read === "missing" ? undefined : read;
-        const spam = verified
-          ? []
-          : spamReasons({
-              address: mint,
-              symbol: entry.symbol,
-              name: entry.name,
-              owners,
-              permanentDelegate: facts0?.permanentDelegate,
-              nonTransferable: facts0?.nonTransferable,
-            });
-        rows.push({
-          address: mint,
-          symbol: entry.symbol,
-          name: entry.name,
-          decimals: holding.decimals,
-          balance: holding.balance.toString(),
-          ...(holding.frozen > 0n ? { frozen: holding.frozen.toString() } : {}),
-          verified,
-          spam,
-          hidden: this.hiddenFor(network, mint, spam),
-        });
-        continue;
-      }
       const read = facts(mint);
-      if (read === undefined || read === "missing") {
+      const info = read === undefined || read === "missing" ? undefined : read;
+      if (entry !== undefined) {
+        pushListRow(mint, entry, holding.decimals, holding, info, false);
         continue;
       }
-      if (read.decimals === 0 && read.supply === "1") {
+      if (info === undefined || (info.decimals === 0 && info.supply === "1")) {
         continue;
       }
-      const spam = spamReasons({
-        address: mint,
-        symbol: read.symbol,
-        name: read.name,
-        owners,
-        permanentDelegate: read.permanentDelegate,
-        nonTransferable: read.nonTransferable,
-      });
-      rows.push({
-        address: mint,
-        symbol: read.symbol ?? "?",
-        ...(read.name === undefined ? {} : { name: read.name }),
-        decimals: read.decimals,
-        balance: holding.balance.toString(),
-        ...(holding.frozen > 0n ? { frozen: holding.frozen.toString() } : {}),
-        verified: false,
-        spam,
-        hidden: this.hiddenFor(network, mint, spam),
-      });
+      pushUnknownRow(mint, info, holding, false);
     }
     return this.record(
       key(network, owner),
@@ -1115,6 +1065,21 @@ export class AssetsController extends Controller<AssetsControllerState> {
     }
     this.meta.set(`${network}:${address.toLowerCase()}`, meta);
     await this.persistToken(network, address, provenance);
+  }
+
+  private customFor(
+    network: string,
+    keep: (address: string) => boolean,
+    keyOf: (address: string) => string = (address) => address,
+  ): {
+    readonly addresses: string[];
+    readonly byKey: Map<string, CustomTokenEntry>;
+  } {
+    const entries = (this.customTokens.get(network) ?? []).filter((entry) => keep(entry.address));
+    return {
+      addresses: entries.map((entry) => entry.address),
+      byKey: new Map(entries.map((entry) => [keyOf(entry.address), entry])),
+    };
   }
 
   private async persistToken(

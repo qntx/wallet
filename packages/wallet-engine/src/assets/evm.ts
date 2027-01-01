@@ -119,22 +119,13 @@ export async function callToken(
   }
 }
 
-const isRevertError = (error: unknown): boolean => {
-  if (typeof error !== "object" || error === null) {
-    return false;
-  }
-  if ("code" in error && (error as { code?: unknown }).code === 3) {
-    return true;
-  }
-  if (
-    "name" in error &&
-    ((error as { name?: unknown }).name === "ExecutionRevertedError" ||
-      (error as { name?: unknown }).name === "ContractFunctionRevertedError")
-  ) {
-    return true;
-  }
-  return "cause" in error && isRevertError((error as { cause?: unknown }).cause);
-};
+const isRevertError = (e: unknown): boolean =>
+  typeof e === "object" &&
+  e !== null &&
+  (("code" in e && e.code === 3) ||
+    ("name" in e &&
+      (e.name === "ExecutionRevertedError" || e.name === "ContractFunctionRevertedError")) ||
+    ("cause" in e && isRevertError(e.cause)));
 
 const batches = <T>(items: ReadonlyArray<T>): ReadonlyArray<ReadonlyArray<T>> => {
   const out: T[][] = [];

@@ -290,7 +290,7 @@ export const BITCOIN_PURPOSES: ReadonlyArray<BitcoinPurpose> = ["payment", "ordi
 export const evmChainId = (network: string): number | undefined => {
   const match = /^eip155:(\d+)$/.exec(network);
   const id = match?.[1] === undefined ? undefined : Number(match[1]);
-  return id !== undefined && Number.isSafeInteger(id) ? id : undefined;
+  return isInt(id) ? id : undefined;
 };
 
 const caip10 = (network: string, address: string): string => `${network}:${address}`;
@@ -308,35 +308,72 @@ const makePreviewScope = (
   notifications,
 });
 
+const SCOPE_META: Readonly<
+  Record<
+    Exclude<PendingConnection["namespace"], "nostr" | "lightning">,
+    {
+      readonly methods: ReadonlyArray<string>;
+      readonly notifications: ReadonlyArray<string>;
+    }
+  >
+> = {
+  eip155: { methods: SESSION_METHODS, notifications: SESSION_NOTIFICATIONS },
+  solana: { methods: SOLANA_METHODS, notifications: ["change"] },
+  bip122: { methods: BITCOIN_METHODS, notifications: ["change"] },
+  tron: { methods: TRON_METHODS, notifications: TRON_NOTIFICATIONS },
+};
+
+const matchAccount = (
+  scope: ConnectionPreviewScope,
+  network: string,
+  raw: string,
+): string | undefined => {
+  const evm = network.startsWith("eip155:");
+  const candidate = evm ? raw.toLowerCase() : raw;
+  const prefixed = candidate.startsWith(`${network}:`) ? candidate : caip10(network, candidate);
+  return scope.availableAccounts.find((a) => (evm ? a.toLowerCase() : a) === prefixed);
+};
+
 const addressOf = (account: string): string => account.slice(account.lastIndexOf(":") + 1);
+
+const STALE = "stale writer";
+const SAVE_FAIL = "save failed";
+const BAD_FENCE = "bad fence";
+const badScope = (): Error => invalidParams("invalid scope");
+const unknownRequest = (id: string): Error => new Error(`unknown request ${id}`);
+
+const isStr = (v: unknown): v is string => typeof v === "string";
+const isInt = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v);
+
+const omitKey = <T>(record: Readonly<Record<string, T>>, key: string): Record<string, T> => {
+  const { [key]: _gone, ...rest } = record;
+  return rest;
+};
 
 const encodeJson = (value: unknown): Uint8Array => new TextEncoder().encode(JSON.stringify(value));
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
 
+const nonNegInt = (v: unknown): boolean => isInt(v) && v >= 0;
+
 const isGroup = (value: unknown): value is AccountGroup =>
-  isObject(value) &&
-  typeof value["walletId"] === "string" &&
-  typeof value["groupIndex"] === "number" &&
-  Number.isSafeInteger(value["groupIndex"]) &&
-  value["groupIndex"] >= 0;
+  isObject(value) && isStr(value["walletId"]) && nonNegInt(value["groupIndex"]);
 
 const isIdentity = (value: unknown): value is NostrKeyRef =>
   isObject(value) &&
   value["kind"] === "derived" &&
-  typeof value["walletId"] === "string" &&
-  typeof value["index"] === "number" &&
-  Number.isSafeInteger(value["index"]) &&
-  value["index"] >= 0;
+  isStr(value["walletId"]) &&
+  nonNegInt(value["index"]);
 
-const strings = (value: unknown): boolean =>
-  Array.isArray(value) && value.every((item: unknown) => typeof item === "string");
+const strings = (value: unknown): boolean => Array.isArray(value) && value.every(isStr);
 
 const isScope = (value: unknown): boolean =>
   isObject(value) &&
   strings(value["accounts"]) &&
   strings(value["methods"]) &&
   strings(value["notifications"]);
+
+const opt = (v: unknown, check: (x: unknown) => boolean): boolean => v === undefined || check(v);
 
 export const isSession = (value: unknown): value is ConnectionSession => {
   if (
@@ -349,20 +386,18 @@ export const isSession = (value: unknown): value is ConnectionSession => {
   }
   const { origin } = value;
   return (
-    typeof value["id"] === "string" &&
+    isStr(value["id"]) &&
     isDappOrigin(origin) &&
     (origin.kind !== "walletconnect" || origin.origin === walletConnectKey(origin.topic)) &&
-    typeof value["currentNetwork"] === "string" &&
-    (value["tronNetwork"] === undefined || typeof value["tronNetwork"] === "string") &&
-    typeof value["createdAt"] === "number" &&
-    Number.isSafeInteger(value["createdAt"]) &&
-    typeof value["lastUsedAt"] === "number" &&
-    Number.isSafeInteger(value["lastUsedAt"]) &&
+    isStr(value["currentNetwork"]) &&
+    opt(value["tronNetwork"], isStr) &&
+    isInt(value["createdAt"]) &&
+    isInt(value["lastUsedAt"]) &&
     value["createdAt"] <= value["lastUsedAt"] &&
-    (value["group"] === undefined || isGroup(value["group"])) &&
-    (value["identity"] === undefined || isIdentity(value["identity"])) &&
-    (value["nostrPolicy"] === undefined || isNostrPolicy(value["nostrPolicy"])) &&
-    (value["lightningPolicy"] === undefined || isLightningPolicy(value["lightningPolicy"]))
+    opt(value["group"], isGroup) &&
+    opt(value["identity"], isIdentity) &&
+    opt(value["nostrPolicy"], isNostrPolicy) &&
+    opt(value["lightningPolicy"], isLightningPolicy)
   );
 };
 
@@ -383,13 +418,8 @@ const parseFence = (raw: Uint8Array | undefined): number => {
     return 0;
   }
   const parsed = readJson(raw);
-  if (
-    !isObject(parsed) ||
-    typeof parsed["generation"] !== "number" ||
-    !Number.isSafeInteger(parsed["generation"]) ||
-    parsed["generation"] < 1
-  ) {
-    throw internalError("corrupt connection fence");
+  if (!isObject(parsed) || !isInt(parsed["generation"]) || parsed["generation"] < 1) {
+    throw internalError(BAD_FENCE);
   }
   return parsed["generation"];
 };
@@ -438,11 +468,7 @@ export const sameIdentity = (a: NostrKeyRef | undefined, b: NostrKeyRef | undefi
 
 /** A scope a group signs for — chain networks and `lightning`; `nostr` belongs to the identity. */
 const isChainScope = (network: string): boolean =>
-  network === "lightning" ||
-  network.startsWith("eip155:") ||
-  network.startsWith("solana:") ||
-  network.startsWith("bip122:") ||
-  network.startsWith("tron:");
+  network === "lightning" || Object.keys(SCOPE_META).some((ns) => network.startsWith(`${ns}:`));
 
 /** Keep the dispatch grant across awaits; never credit rejected work or a replacement grant. */
 export async function useSession<T>(
@@ -480,7 +506,7 @@ type Admission =
 export class ConnectionController extends Controller<ConnectionState> {
   private readonly options: ConnectionControllerOptions;
   private admission: Admission = { kind: "locked" };
-  private readonly rowBytes = new Map<string, Uint8Array>();
+  private rowBytes = new Map<string, Uint8Array>();
   private cancelDeadline: (() => void) | undefined;
   private readonly isolated = new Map<string, string>();
   private writing: ConnectionSession | undefined;
@@ -508,15 +534,23 @@ export class ConnectionController extends Controller<ConnectionState> {
     }
   }
 
+  // oxlint-disable-next-line typescript/promise-function-async -- preserves shared transition promise
+  private manual(run: () => Promise<void>): Promise<void> {
+    return this.options.connectionAdmission === ConnectionAdmission.Manual
+      ? run()
+      : Promise.reject(invalidParams("manual mode off"));
+  }
+
   /**
    * Manual mode only (-32602 otherwise). Acquire the vault claim first; await this reload and check
    * `ready` before starting transports. A concurrent withdrawal cancels admission (4100).
    */
   // oxlint-disable-next-line typescript/promise-function-async -- concurrent hosts observe the same transition promise
   admit(): Promise<void> {
-    return this.options.connectionAdmission === ConnectionAdmission.Manual
-      ? this.open()
-      : Promise.reject(invalidParams("manual connection admission is not enabled"));
+    return this.manual(
+      // oxlint-disable-next-line typescript/promise-function-async -- preserves shared open promise
+      () => this.open(),
+    );
   }
 
   /**
@@ -525,9 +559,10 @@ export class ConnectionController extends Controller<ConnectionState> {
    */
   // oxlint-disable-next-line typescript/promise-function-async -- every caller receives the same drain promise
   withdraw(): Promise<void> {
-    return this.options.connectionAdmission === ConnectionAdmission.Manual
-      ? this.close(false)
-      : Promise.reject(invalidParams("manual connection admission is not enabled"));
+    return this.manual(
+      // oxlint-disable-next-line typescript/promise-function-async -- preserves shared close promise
+      () => this.close(false),
+    );
   }
 
   // oxlint-disable-next-line typescript/promise-function-async -- preserve the in-flight admission promise
@@ -556,7 +591,7 @@ export class ConnectionController extends Controller<ConnectionState> {
       const current = await fence.get(FENCE_KEY);
       const generation = parseFence(current) + 1;
       if (!Number.isSafeInteger(generation)) {
-        throw internalError("connection fence overflow");
+        throw internalError(BAD_FENCE);
       }
       const fenceBytes = encodeJson({ generation });
       // oxlint-disable-next-line eslint/no-await-in-loop -- CAS loop retries only on contention
@@ -564,48 +599,101 @@ export class ConnectionController extends Controller<ConnectionState> {
         return { generation, fenceBytes };
       }
     }
-    throw internalError("connection fence contention");
+    throw internalError(BAD_FENCE);
   }
 
-  private async fenceCurrent(owner: Owner): Promise<boolean> {
-    const current = await owner.store.collection(FENCE_COLLECTION).get(FENCE_KEY);
-    return sameBytes(current, owner.fenceBytes);
+  private async fenceMatches(store: EngineStore, fenceBytes: Uint8Array): Promise<boolean> {
+    return sameBytes(await store.collection(FENCE_COLLECTION).get(FENCE_KEY), fenceBytes);
   }
 
-  private async reloadAuthoritative(owner: Owner): Promise<void> {
-    const collection = owner.store.collection(COLLECTION);
+  private async stale(owner: Owner): Promise<never> {
+    await this.reloadAuthoritative(owner);
+    throw unauthorized(STALE);
+  }
+
+  private async checkFence(owner: Owner): Promise<boolean> {
+    return this.fenceMatches(owner.store, owner.fenceBytes).catch(() => {
+      throw internalError(SAVE_FAIL);
+    });
+  }
+
+  private async assertFence(owner: Owner): Promise<void> {
+    if (!(await this.checkFence(owner))) {
+      await this.stale(owner);
+    }
+  }
+
+  private async casRow(
+    owner: Owner,
+    id: string,
+    expected: Uint8Array | undefined,
+    next: Uint8Array | undefined,
+  ): Promise<void> {
+    const swapped = await owner.store
+      .collection(COLLECTION)
+      .compareExchange(id, expected, next)
+      .catch(() => {
+        throw internalError(SAVE_FAIL);
+      });
+    if (!swapped) {
+      await this.stale(owner);
+    }
+  }
+
+  private async readRows(
+    store: EngineStore,
+    fenceBytes?: Uint8Array,
+  ): Promise<{
+    readonly sessions: Record<string, ConnectionSession>;
+    readonly nextRows: Map<string, Uint8Array>;
+  }> {
+    const collection = store.collection(COLLECTION);
     const keys = await collection.list();
     const sessions: Record<string, ConnectionSession> = {};
     const nextRows = new Map<string, Uint8Array>();
-    const now = this.options.now();
+    const purge = fenceBytes !== undefined;
     for (const key of keys) {
-      // oxlint-disable-next-line eslint/no-await-in-loop -- single authoritative snapshot read
+      if (purge) {
+        this.checkOpening();
+      }
+      // oxlint-disable-next-line eslint/no-await-in-loop -- single snapshot read / purge writer
       const raw = await collection.get(key);
       if (raw === undefined) {
         continue;
       }
       const parsed = readJson(raw);
-      if (
-        !isSession(parsed) ||
-        parsed.id !== key ||
-        parsed.lastUsedAt > now ||
-        now - parsed.lastUsedAt >= SESSION_TTL_MS
-      ) {
-        continue;
+      const now = this.options.now();
+      if (!isSession(parsed) || parsed.id !== key || parsed.lastUsedAt > now) {
+        if (purge) {
+          this.options.logger.warn("connection session skipped: malformed");
+        }
+      } else if (now - parsed.lastUsedAt >= SESSION_TTL_MS) {
+        if (purge) {
+          this.checkOpening();
+          // oxlint-disable-next-line eslint/no-await-in-loop -- only one delete may be in flight
+          if (!(await this.fenceMatches(store, fenceBytes))) {
+            throw unauthorized(STALE);
+          }
+          // oxlint-disable-next-line eslint/no-await-in-loop -- only one delete may be in flight
+          await collection.compareExchange(key, raw, undefined);
+        }
+      } else {
+        sessions[key] = parsed;
+        nextRows.set(key, raw);
       }
-      sessions[key] = parsed;
-      nextRows.set(key, raw);
     }
+    return { sessions, nextRows };
+  }
+
+  private async reloadAuthoritative(owner: Owner): Promise<void> {
+    const { sessions, nextRows } = await this.readRows(owner.store);
     if (this.admission !== owner) {
       return;
     }
     const removedOrigins = Object.values(this.getState().sessions)
       .filter((s) => sessions[s.id] === undefined)
       .map((s) => s.origin.origin);
-    this.rowBytes.clear();
-    for (const [key, raw] of nextRows) {
-      this.rowBytes.set(key, raw);
-    }
+    this.rowBytes = nextRows;
     this.update((state) => ({ ...state, sessions }));
     for (const origin of removedOrigins) {
       this.invalidateOrigin(origin);
@@ -619,58 +707,23 @@ export class ConnectionController extends Controller<ConnectionState> {
       this.checkOpening();
       const { generation, fenceBytes } = await this.claimFence(store);
       this.checkOpening();
-      const collection = store.collection(COLLECTION);
-      const keys = await collection.list();
-      const sessions: Record<string, ConnectionSession> = {};
-      const nextRows = new Map<string, Uint8Array>();
-      for (const key of keys) {
-        this.checkOpening();
-        // oxlint-disable-next-line eslint/no-await-in-loop -- cancellation and purge share one writer
-        const raw = await collection.get(key);
-        if (raw === undefined) {
-          continue;
-        }
-        const parsed = readJson(raw);
-        const now = this.options.now();
-        if (!isSession(parsed) || parsed.id !== key || parsed.lastUsedAt > now) {
-          this.options.logger.warn("connection session skipped: malformed");
-        } else if (now - parsed.lastUsedAt >= SESSION_TTL_MS) {
-          this.checkOpening();
-          // oxlint-disable-next-line eslint/no-await-in-loop -- only one delete may be in flight
-          const currentFence = await store.collection(FENCE_COLLECTION).get(FENCE_KEY);
-          if (!sameBytes(currentFence, fenceBytes)) {
-            throw unauthorized("stale connection writer");
-          }
-          // oxlint-disable-next-line eslint/no-await-in-loop -- only one delete may be in flight
-          await collection.compareExchange(key, raw, undefined);
-        } else {
-          sessions[key] = parsed;
-          nextRows.set(key, raw);
-        }
-      }
+      const { sessions, nextRows } = await this.readRows(store, fenceBytes);
       this.checkOpening();
-      const finalFence = await store.collection(FENCE_COLLECTION).get(FENCE_KEY);
-      if (!sameBytes(finalFence, fenceBytes)) {
-        throw unauthorized("stale connection writer");
+      if (!(await this.fenceMatches(store, fenceBytes))) {
+        throw unauthorized(STALE);
       }
       const owner: Owner = { kind: "ready", store, generation, fenceBytes };
-      this.rowBytes.clear();
-      for (const [key, raw] of nextRows) {
-        this.rowBytes.set(key, raw);
-      }
+      this.rowBytes = nextRows;
       this.unsubscribeSelection = this.options.onSelectedGroup(() => {
         if (this.admission !== owner) {
           return;
         }
         this.options.invalidateAll?.();
-        for (const session of Object.values(this.getState().sessions)) {
-          this.options.invalidate(session.origin.origin);
-        }
+        this.invalidateAllSessions();
         const nextGroup = this.options.selectedGroup();
-        this.update((state) => {
-          const { selectedGroup: _gone, ...rest } = state;
-          return nextGroup === undefined ? rest : { ...rest, selectedGroup: nextGroup };
-        });
+        this.update(({ selectedGroup: _gone, ...rest }) =>
+          nextGroup === undefined ? rest : { ...rest, selectedGroup: nextGroup },
+        );
       });
       this.admission = owner;
       const initialGroup = this.options.selectedGroup();
@@ -688,7 +741,7 @@ export class ConnectionController extends Controller<ConnectionState> {
       if (error instanceof ProviderError) {
         throw error;
       }
-      throw internalError("could not reload connections");
+      throw internalError("reload failed");
     }
   }
 
@@ -730,11 +783,9 @@ export class ConnectionController extends Controller<ConnectionState> {
     this.identity = undefined;
     this.isolated.clear();
     this.rowBytes.clear();
-    for (const session of Object.values(this.getState().sessions)) {
-      this.options.invalidate(session.origin.origin);
-    }
+    this.invalidateAllSessions();
     for (const waiter of this.waiters.values()) {
-      waiter.reject(userRejectedRequest("the wallet was locked"));
+      waiter.reject(userRejectedRequest("locked"));
     }
     this.waiters.clear();
     for (const cancel of this.expiries.values()) {
@@ -752,6 +803,12 @@ export class ConnectionController extends Controller<ConnectionState> {
     }
   }
 
+  private invalidateAllSessions(): void {
+    for (const session of Object.values(this.getState().sessions)) {
+      this.options.invalidate(session.origin.origin);
+    }
+  }
+
   /**
    * A page navigated away (or the bridge is being disposed): the origin's pending connection
    * requests are rejected and its unfinished pipeline requests voided — the live session survives
@@ -762,7 +819,7 @@ export class ConnectionController extends Controller<ConnectionState> {
       if (entry.origin.origin !== origin) {
         continue;
       }
-      this.waiters.get(entry.id)?.reject(userRejectedRequest("the page navigated away"));
+      this.waiters.get(entry.id)?.reject(userRejectedRequest("navigated"));
       this.dropPending(entry.id);
     }
     this.options.invalidate(origin);
@@ -855,18 +912,17 @@ export class ConnectionController extends Controller<ConnectionState> {
     if (group === undefined) {
       return undefined;
     }
-    const bound = await this.repointScopes(
-      { [network]: { accounts: [], methods: [], notifications: [] } },
-      group,
-    );
+    let accounts: ReadonlyArray<string>;
+    try {
+      accounts = await this.deriveNetworkAccounts(group, network);
+    } catch (error) {
+      this.options.logger.warn("no account", error);
+      accounts = [];
+    }
     if (this.admission !== owner || !sameGroup(group, this.options.selectedGroup())) {
       throw unauthorized();
     }
-    const scope = bound[network];
-    if (scope === undefined || scope.accounts.length === 0) {
-      return undefined;
-    }
-    return { group, addresses: scope.accounts.map(addressOf) };
+    return accounts.length === 0 ? undefined : { group, addresses: accounts.map(addressOf) };
   }
 
   /** The identity the origin's `nostr` scope is bound to, when it is the active identity. */
@@ -925,9 +981,9 @@ export class ConnectionController extends Controller<ConnectionState> {
       throw requestPending("a connection request is already pending");
     }
     if (this.pending().length >= MAX_PENDING_CONNECTIONS) {
-      throw requestPending("too many pending connection requests");
+      throw requestPending("too many pending");
     }
-    const id = `conn-${[...this.options.random(8)].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
+    const id = this.randomId("conn");
     const entry: PendingConnection = {
       id,
       origin: caller,
@@ -947,7 +1003,7 @@ export class ConnectionController extends Controller<ConnectionState> {
           if (this.waiters.get(id) !== waiter) {
             return;
           }
-          waiter.reject(userRejectedRequest("the connection request expired"));
+          waiter.reject(userRejectedRequest("expired"));
           this.dropPending(id);
         }),
       );
@@ -964,7 +1020,7 @@ export class ConnectionController extends Controller<ConnectionState> {
     const owner = this.requireOwner();
     const entry = this.getState().pending[id];
     if (entry === undefined) {
-      throw new Error(`unknown connection request ${id}`);
+      throw unknownRequest(id);
     }
     const groupBefore = this.options.selectedGroup();
     const identityBefore = this.identity;
@@ -990,7 +1046,7 @@ export class ConnectionController extends Controller<ConnectionState> {
     const entry = this.getState().pending[id];
     const waiter = this.waiters.get(id);
     if (entry === undefined || waiter === undefined) {
-      throw new Error(`unknown connection request ${id}`);
+      throw unknownRequest(id);
     }
     if (this.options.phishing.check(dappUrl(entry.origin)) === "blocked") {
       const blocked = unauthorized(PHISHING_BLOCKED_MESSAGE);
@@ -999,7 +1055,7 @@ export class ConnectionController extends Controller<ConnectionState> {
       throw blocked;
     }
     if (entry.kind === "network" && entry.network !== grant.network) {
-      throw new Error(`connection request ${id} is for ${String(entry.network)}`);
+      throw new Error("wrong network");
     }
     return this.serial(async () => {
       const owner = this.requireOwner();
@@ -1011,12 +1067,9 @@ export class ConnectionController extends Controller<ConnectionState> {
         entry.network !== undefined &&
         !this.isEnabled(entry.network)
       ) {
-        if (!(await this.fenceCurrent(owner))) {
-          await this.reloadAuthoritative(owner);
-          throw unauthorized("stale connection writer");
-        }
+        await this.assertFence(owner);
         if (this.options.enableNetwork === undefined) {
-          throw invalidParams(`${entry.network} is not an enabled EVM network`);
+          throw invalidParams("chain off");
         }
         await this.options.enableNetwork(entry.network);
       }
@@ -1032,36 +1085,32 @@ export class ConnectionController extends Controller<ConnectionState> {
         identity !== undefined &&
         existing !== undefined &&
         !sameIdentity(existing.identity, identity);
-      const baseScopes: Record<string, ConnectionScope> = {};
-      if (existing !== undefined) {
-        for (const [net, scope] of Object.entries(existing.scopes)) {
-          if (groupChanged && isChainScope(net)) {
-            continue;
-          }
-          if (identityChanged && net === "nostr") {
-            continue;
-          }
-          baseScopes[net] = scope;
-        }
-      }
+      const baseScopes =
+        existing === undefined
+          ? {}
+          : Object.fromEntries(
+              Object.entries(existing.scopes).filter(
+                ([net]) =>
+                  !(groupChanged && isChainScope(net)) && !(identityChanged && net === "nostr"),
+              ),
+            );
       if (this.waiters.get(id) !== waiter) {
         throw unauthorized();
       }
       const now = this.options.now();
       if (now - entry.createdAt >= CONNECTION_REQUEST_TTL_MS) {
         this.rejectConnection(id);
-        throw userRejectedRequest("the connection request expired");
+        throw userRejectedRequest("expired");
       }
       const sessionGroup = group ?? existing?.group;
       const sessionIdentity = identity ?? existing?.identity;
       const sessionTronNetwork = tronNetwork ?? (groupChanged ? undefined : existing?.tronNetwork);
-      /* A later grant (e.g. an added network) keeps policies for unchanged owners. */
       const nostrPolicy =
         grant.nostr?.policy ?? (identityChanged ? undefined : existing?.nostrPolicy);
       const lightningPolicy =
         grant.lightning?.policy ?? (groupChanged ? undefined : existing?.lightningPolicy);
       const session: ConnectionSession = {
-        id: existing?.id ?? this.newSessionId(),
+        id: existing?.id ?? this.randomId("session"),
         origin: entry.origin,
         scopes: { ...baseScopes, ...scopes },
         currentNetwork:
@@ -1103,7 +1152,7 @@ export class ConnectionController extends Controller<ConnectionState> {
   rejectConnection(id: string): void {
     const waiter = this.waiters.get(id);
     if (this.getState().pending[id] === undefined || waiter === undefined) {
-      throw new Error(`unknown connection request ${id}`);
+      throw unknownRequest(id);
     }
     this.dropPending(id);
     waiter.reject(userRejectedRequest());
@@ -1123,7 +1172,7 @@ export class ConnectionController extends Controller<ConnectionState> {
     return this.serial(async () => {
       const group = this.options.selectedGroup();
       if (group === undefined) {
-        throw userRejectedRequest("no account group is selected");
+        throw userRejectedRequest("no group selected");
       }
       const enabled = this.options.enabledNetworks();
       const boundable = (network: string): boolean =>
@@ -1134,25 +1183,27 @@ export class ConnectionController extends Controller<ConnectionState> {
       const requested = Object.keys(scopes);
       const [first] = requested;
       if (first === undefined || !requested.every(boundable)) {
-        throw invalidParams("every scope must name an enabled eip155, solana or bip122 network");
+        throw invalidParams("invalid scope network");
       }
-      const bound = await this.prepareWrite(
-        this.repointScopes(
-          Object.fromEntries(
-            Object.entries(scopes).map(([network, scope]) => [network, { ...scope, accounts: [] }]),
+      const bound: Record<string, ConnectionScope> = Object.fromEntries(
+        await this.prepareWrite(
+          Promise.all(
+            Object.entries(scopes).map(async ([network, scope]) => {
+              const accounts = await this.deriveNetworkAccounts(group, network).catch(() => []);
+              return [network, { ...scope, accounts }] as const;
+            }),
           ),
-          group,
         ),
       );
       if (Object.values(bound).some((scope) => scope.accounts.length === 0)) {
-        throw internalError("an account could not be derived for a granted network");
+        throw internalError("no accounts");
       }
       this.requireOwner();
       const origin = await this.prepareWrite(settle(bound));
       const existing = this.session(origin.origin);
       const now = this.options.now();
       const session: ConnectionSession = {
-        id: existing?.id ?? this.newSessionId(),
+        id: existing?.id ?? this.randomId("session"),
         origin,
         scopes: bound,
         group,
@@ -1252,45 +1303,21 @@ export class ConnectionController extends Controller<ConnectionState> {
         await this.persist({ ...session, lastUsedAt: usedAt }, session);
         return;
       }
-      if (!(await this.fenceCurrent(owner))) {
-        await this.reloadAuthoritative(owner);
-        throw unauthorized("stale connection writer");
-      }
+      await this.assertFence(owner);
     });
   }
 
   private remove(id: string): void {
     this.rowBytes.delete(id);
-    this.update((state) => {
-      const { [id]: _gone, ...sessions } = state.sessions;
-      return { ...state, sessions };
-    });
+    this.update((state) => ({ ...state, sessions: omitKey(state.sessions, id) }));
   }
 
   private async erase(id: string, expectedOverride?: Uint8Array): Promise<void> {
     const owner = this.requireOwner();
-    let currentFence: boolean;
-    try {
-      currentFence = await this.fenceCurrent(owner);
-    } catch {
-      throw internalError("could not delete the connection");
-    }
-    if (!currentFence) {
-      await this.reloadAuthoritative(owner);
-      throw unauthorized("stale connection writer");
-    }
+    await this.assertFence(owner);
     const expected = expectedOverride ?? this.rowBytes.get(id);
     if (expected !== undefined) {
-      let deleted: boolean;
-      try {
-        deleted = await owner.store.collection(COLLECTION).compareExchange(id, expected, undefined);
-      } catch {
-        throw internalError("could not delete the connection");
-      }
-      if (!deleted) {
-        await this.reloadAuthoritative(owner);
-        throw unauthorized("stale connection writer");
-      }
+      await this.casRow(owner, id, expected, undefined);
     }
     this.rowBytes.delete(id);
   }
@@ -1330,7 +1357,7 @@ export class ConnectionController extends Controller<ConnectionState> {
     try {
       await this.serial(async () => this.erase(id, expected));
     } catch (error) {
-      this.options.logger.warn("connection expiry cleanup failed", error);
+      this.options.logger.warn("expiry failed", error);
     }
   }
 
@@ -1349,17 +1376,6 @@ export class ConnectionController extends Controller<ConnectionState> {
     return this.session(origin)?.lightningPolicy;
   }
 
-  private async bitcoinScope(group: AccountGroup, network: string): Promise<ConnectionScope> {
-    const addresses = await Promise.all(
-      BITCOIN_PURPOSES.map(async (purpose) => this.options.bitcoinAddress(group, network, purpose)),
-    );
-    return {
-      accounts: addresses.map((address) => caip10(network, address)),
-      methods: BITCOIN_METHODS,
-      notifications: ["change"],
-    };
-  }
-
   /**
    * The host's Nostr identity selection: stored grants stay bound to the identity that consented,
    * live access is revoked for ungranted identities, and unfinished requests are voided.
@@ -1371,10 +1387,9 @@ export class ConnectionController extends Controller<ConnectionState> {
       }
       this.requireOwner();
       this.identity = ref;
-      this.update((state) => {
-        const { activeIdentity: _gone, ...rest } = state;
-        return ref === undefined ? rest : { ...rest, activeIdentity: ref };
-      });
+      this.update(({ activeIdentity: _gone, ...rest }) =>
+        ref === undefined ? rest : { ...rest, activeIdentity: ref },
+      );
       for (const session of Object.values(this.getState().sessions)) {
         const scope = session.scopes["nostr"];
         if (scope === undefined || scope.accounts.length === 0) {
@@ -1437,59 +1452,83 @@ export class ConnectionController extends Controller<ConnectionState> {
     }
   }
 
-  /**
-   * A session's scopes re-computed for `target`: EVM and Solana scope accounts are the group's
-   * address, `bip122` its two purpose addresses, `lightning` its `spark:` ref; `nostr` is the
-   * identity's and passes through. `target` undefined or a failed derivation → empty accounts.
-   */
-  private async repointScopes(
-    scopes: Readonly<Record<string, ConnectionScope>>,
-    target: AccountGroup | undefined,
-  ): Promise<Record<string, ConnectionScope>> {
-    const entries = await Promise.all(
-      Object.entries(scopes).map(async ([network, scope]): Promise<[string, ConnectionScope]> => {
-        if (network === "nostr") {
-          return [network, scope];
-        }
-        if (target === undefined) {
-          return [network, { ...scope, accounts: [] }];
-        }
-        try {
-          if (network === "lightning") {
-            return [
-              network,
-              { ...scope, accounts: [`spark:${target.walletId}:${String(target.groupIndex)}`] },
-            ];
-          }
-          if (network.startsWith("bip122:")) {
-            const bound = await this.bitcoinScope(target, network);
-            return [network, { ...scope, accounts: bound.accounts }];
-          }
-          if (network.startsWith("solana:")) {
-            const address = await this.options.solanaAddress(target, network);
-            return [network, { ...scope, accounts: [caip10(network, address)] }];
-          }
-          if (network.startsWith("tron:")) {
-            const address = await this.options.tronAddress(target, network);
-            return [network, { ...scope, accounts: [caip10(network, address)] }];
-          }
-          if (network.startsWith("eip155:")) {
-            const address = await this.options.evmAddress(target, network);
-            return [network, { ...scope, accounts: [caip10(network, address.toLowerCase())] }];
-          }
-          return [network, scope];
-        } catch (error) {
-          this.options.logger.warn("connection account unavailable in the new group", error);
-          return [network, { ...scope, accounts: [] }];
-        }
-      }),
-    );
-    return Object.fromEntries(entries);
+  private async deriveNetworkAccounts(
+    group: AccountGroup,
+    network: string,
+  ): Promise<ReadonlyArray<string>> {
+    if (network === "lightning") {
+      return [`spark:${group.walletId}:${String(group.groupIndex)}`];
+    }
+    if (network.startsWith("bip122:")) {
+      const addresses = await Promise.all(
+        BITCOIN_PURPOSES.map(async (purpose) =>
+          this.options.bitcoinAddress(group, network, purpose),
+        ),
+      );
+      return addresses.map((address) => caip10(network, address));
+    }
+    if (network.startsWith("solana:")) {
+      return [caip10(network, await this.options.solanaAddress(group, network))];
+    }
+    if (network.startsWith("tron:")) {
+      return [caip10(network, await this.options.tronAddress(group, network))];
+    }
+    if (network.startsWith("eip155:")) {
+      const address = await this.options.evmAddress(group, network);
+      return [caip10(network, address.toLowerCase())];
+    }
+    return [];
   }
 
   private async buildPreview(entry: PendingConnection): Promise<ConnectionPreview> {
     const scopes: Record<string, ConnectionPreviewScope> = {};
-    const base = {
+    let availableNetworks: ReadonlyArray<string>;
+    let identity: NostrKeyRef | undefined;
+    let group: AccountGroup | undefined;
+    if (entry.namespace === "nostr") {
+      identity = this.activeIdentity();
+      if (identity === undefined) {
+        throw userRejectedRequest("no identity");
+      }
+      const rawPubkey = await this.options.nostrPubkey(identity);
+      scopes["nostr"] = makePreviewScope([`nostr:${rawPubkey.toLowerCase()}`], NOSTR_METHODS, []);
+      availableNetworks = ["nostr"];
+    } else {
+      group = this.options.selectedGroup();
+      if (group === undefined) {
+        throw new Error("no group");
+      }
+      if (entry.namespace === "lightning") {
+        scopes["lightning"] = makePreviewScope(
+          await this.deriveNetworkAccounts(group, "lightning"),
+          LIGHTNING_METHODS,
+          [],
+        );
+        availableNetworks = ["lightning"];
+      } else {
+        const meta = SCOPE_META[entry.namespace];
+        if (meta === undefined) {
+          throw internalError("bad namespace");
+        }
+        const enabled = this.options.enabledNetworks();
+        availableNetworks =
+          entry.namespace === "eip155" && entry.kind === "network" && entry.network !== undefined
+            ? this.canEnableNetwork(entry.network) && evmChainId(entry.network) !== undefined
+              ? [entry.network]
+              : []
+            : enabled.filter(
+                (n) =>
+                  n.startsWith(`${entry.namespace}:`) &&
+                  (entry.network === undefined || n === entry.network),
+              );
+        for (const network of availableNetworks) {
+          // oxlint-disable-next-line eslint/no-await-in-loop -- deterministic scope ordering
+          const accounts = await this.deriveNetworkAccounts(group, network);
+          scopes[network] = makePreviewScope(accounts, meta.methods, meta.notifications);
+        }
+      }
+    }
+    return {
       id: entry.id,
       origin: entry.origin,
       kind: entry.kind,
@@ -1497,93 +1536,13 @@ export class ConnectionController extends Controller<ConnectionState> {
       risk: entry.risk,
       selectedAccounts: [],
       selectedNetworks: [],
+      scopes,
+      availableNetworks,
+      ...(identity === undefined ? {} : { identity }),
+      ...(group === undefined ? {} : { group }),
     };
-    if (entry.namespace === "nostr") {
-      const identity = this.activeIdentity();
-      if (identity === undefined) {
-        throw userRejectedRequest("no nostr identity is selected");
-      }
-      const rawPubkey = await this.options.nostrPubkey(identity);
-      const pubkey = rawPubkey.toLowerCase();
-      scopes["nostr"] = makePreviewScope([`nostr:${pubkey}`], NOSTR_METHODS, []);
-      return { ...base, scopes, availableNetworks: ["nostr"], identity };
-    }
-    const group = this.options.selectedGroup();
-    if (group === undefined) {
-      throw new Error("no account group is selected");
-    }
-    if (entry.namespace === "lightning") {
-      scopes["lightning"] = makePreviewScope(
-        [`spark:${group.walletId}:${String(group.groupIndex)}`],
-        LIGHTNING_METHODS,
-        [],
-      );
-      return { ...base, scopes, availableNetworks: ["lightning"], group };
-    }
-    const enabled = this.options.enabledNetworks();
-    if (entry.namespace === "solana") {
-      const networks = enabled.filter(
-        (n) => n.startsWith("solana:") && (entry.network === undefined || n === entry.network),
-      );
-      for (const network of networks) {
-        // oxlint-disable-next-line eslint/no-await-in-loop -- deterministic scope ordering
-        const address = await this.options.solanaAddress(group, network);
-        scopes[network] = makePreviewScope([caip10(network, address)], SOLANA_METHODS, ["change"]);
-      }
-      return { ...base, scopes, availableNetworks: networks, group };
-    }
-    if (entry.namespace === "tron") {
-      const networks = enabled.filter(
-        (n) => n.startsWith("tron:") && (entry.network === undefined || n === entry.network),
-      );
-      for (const network of networks) {
-        // oxlint-disable-next-line eslint/no-await-in-loop -- deterministic scope ordering
-        const address = await this.options.tronAddress(group, network);
-        scopes[network] = makePreviewScope(
-          [caip10(network, address)],
-          TRON_METHODS,
-          TRON_NOTIFICATIONS,
-        );
-      }
-      return { ...base, scopes, availableNetworks: networks, group };
-    }
-    if (entry.namespace === "bip122") {
-      const networks = enabled.filter(
-        (n) => n.startsWith("bip122:") && (entry.network === undefined || n === entry.network),
-      );
-      for (const network of networks) {
-        // oxlint-disable-next-line eslint/no-await-in-loop -- deterministic scope ordering
-        const scope = await this.bitcoinScope(group, network);
-        scopes[network] = makePreviewScope(scope.accounts, scope.methods, scope.notifications);
-      }
-      return { ...base, scopes, availableNetworks: networks, group };
-    }
-    const networks =
-      entry.kind === "network" && entry.network !== undefined
-        ? this.canEnableNetwork(entry.network) && evmChainId(entry.network) !== undefined
-          ? [entry.network]
-          : []
-        : enabled.filter(
-            (n) =>
-              evmChainId(n) !== undefined && (entry.network === undefined || n === entry.network),
-          );
-    for (const network of networks) {
-      // oxlint-disable-next-line eslint/no-await-in-loop -- deterministic scope ordering
-      const rawAddress = await this.options.evmAddress(group, network);
-      const address = rawAddress.toLowerCase();
-      scopes[network] = makePreviewScope(
-        [caip10(network, address)],
-        SESSION_METHODS,
-        SESSION_NOTIFICATIONS,
-      );
-    }
-    return { ...base, scopes, availableNetworks: networks, group };
   }
 
-  /**
-   * The scopes a grant produces, validated strictly against a fresh preview built at write-queue
-   * turn so no unpreviewed network or foreign account can be persisted.
-   */
   private async grantScopes(
     entry: PendingConnection,
     grant: ConnectionGrant,
@@ -1594,160 +1553,89 @@ export class ConnectionController extends Controller<ConnectionState> {
     readonly tronNetwork?: string;
   }> {
     const preview = await this.buildPreview(entry);
-    const matchAccount = (network: string, raw: string): string => {
-      const scope = preview.scopes[network];
-      if (scope === undefined) {
-        throw invalidParams(`${network} is not in the connection request`);
-      }
-      const evm = network.startsWith("eip155:");
-      const candidate = evm ? raw.toLowerCase() : raw;
-      const prefixed = candidate.startsWith(`${network}:`) ? candidate : caip10(network, candidate);
-      const found = scope.availableAccounts.find((a) => (evm ? a.toLowerCase() : a) === prefixed);
-      if (found === undefined) {
-        throw invalidParams("only previewed accounts can be granted");
-      }
-      return found;
-    };
-
-    if (entry.namespace === "nostr") {
-      if (grant.nostr === undefined) {
-        throw invalidParams("a nostr connection needs the identity's pubkey and policy");
-      }
-      const available = preview.scopes["nostr"]?.availableAccounts[0];
-      if (available === undefined || `nostr:${grant.nostr.pubkey.toLowerCase()}` !== available) {
-        throw invalidParams("only the active identity can be granted");
+    const ns = entry.namespace;
+    if (ns === "nostr" || ns === "lightning") {
+      const scope = preview.scopes[ns];
+      const available = scope?.availableAccounts[0];
+      if (scope === undefined || available === undefined) {
+        throw badScope();
       }
       if (grant.scopes !== undefined) {
-        const keys = Object.keys(grant.scopes);
+        const chosen = grant.scopes[ns];
         if (
-          keys.length !== 1 ||
-          keys[0] !== "nostr" ||
-          (grant.scopes["nostr"]?.length ?? 0) === 0
+          Object.keys(grant.scopes).length !== 1 ||
+          chosen === undefined ||
+          chosen.length === 0 ||
+          chosen.some((a) => matchAccount(scope, ns, a) === undefined)
         ) {
-          throw invalidParams("invalid nostr scope selection");
+          throw badScope();
         }
-        for (const account of grant.scopes["nostr"] ?? []) {
-          matchAccount("nostr", account);
-        }
+      }
+      const isNostr = ns === "nostr";
+      if (
+        isNostr
+          ? grant.nostr === undefined || `nostr:${grant.nostr.pubkey.toLowerCase()}` !== available
+          : grant.lightning === undefined
+      ) {
+        throw badScope();
       }
       return {
         scopes: {
-          nostr: { accounts: [available], methods: NOSTR_METHODS, notifications: [] },
+          [ns]: {
+            accounts: [available],
+            methods: isNostr ? NOSTR_METHODS : LIGHTNING_METHODS,
+            notifications: [],
+          },
         },
         ...(preview.identity === undefined ? {} : { identity: preview.identity }),
-      };
-    }
-
-    if (entry.namespace === "lightning") {
-      if (grant.lightning === undefined) {
-        throw invalidParams("a lightning connection needs the origin's policy");
-      }
-      const available = preview.scopes["lightning"]?.availableAccounts[0];
-      if (available === undefined) {
-        throw invalidParams("no lightning account is available");
-      }
-      if (grant.scopes !== undefined) {
-        const keys = Object.keys(grant.scopes);
-        if (
-          keys.length !== 1 ||
-          keys[0] !== "lightning" ||
-          (grant.scopes["lightning"]?.length ?? 0) === 0
-        ) {
-          throw invalidParams("invalid lightning scope selection");
-        }
-        for (const account of grant.scopes["lightning"] ?? []) {
-          matchAccount("lightning", account);
-        }
-      }
-      return {
-        scopes: {
-          lightning: { accounts: [available], methods: LIGHTNING_METHODS, notifications: [] },
-        },
         ...(preview.group === undefined ? {} : { group: preview.group }),
       };
     }
 
+    const legacy = grant.scopes === undefined;
+    const requestedNets = legacy
+      ? dedupe(grant.networks ?? (grant.network === "" ? [] : [grant.network]))
+      : Object.keys(grant.scopes);
+    if (requestedNets.length === 0 || (legacy && grant.accounts.length === 0)) {
+      throw badScope();
+    }
     const scopes: Record<string, ConnectionScope> = {};
-    if (grant.scopes !== undefined) {
-      const selectedNetworks = Object.keys(grant.scopes);
-      if (selectedNetworks.length === 0) {
-        throw invalidParams("at least one network scope must be selected");
-      }
-      for (const network of selectedNetworks) {
-        const offered = preview.scopes[network];
-        const chosen = grant.scopes[network];
-        if (offered === undefined || chosen === undefined || chosen.length === 0) {
-          throw invalidParams(`${network} must select at least one previewed account`);
-        }
-        if (entry.kind === "network" && network !== entry.network) {
-          throw invalidParams(`connection request ${entry.id} is for ${String(entry.network)}`);
-        }
-        scopes[network] = {
-          accounts: dedupe(chosen.map((account) => matchAccount(network, account))),
-          methods: offered.methods,
-          notifications: offered.notifications,
-        };
-      }
-      if (grant.network !== "" && scopes[grant.network] === undefined) {
-        throw invalidParams(`${grant.network} is not in the selected scopes`);
-      }
-      const tronNetwork =
-        entry.namespace === "tron"
-          ? grant.network === ""
-            ? selectedNetworks[0]
-            : grant.network
-          : undefined;
-      return {
-        scopes,
-        ...(preview.group === undefined ? {} : { group: preview.group }),
-        ...(tronNetwork === undefined ? {} : { tronNetwork }),
-      };
-    }
-
-    const selectedNetworks = dedupe(
-      grant.networks ?? (grant.network === "" ? [] : [grant.network]),
-    );
-    if (selectedNetworks.length === 0) {
-      throw invalidParams("at least one enabled network must be selected");
-    }
-    if (grant.accounts.length === 0) {
-      throw invalidParams("at least one previewed account must be selected");
-    }
-    for (const network of selectedNetworks) {
+    for (const network of requestedNets) {
       const offered = preview.scopes[network];
-      if (offered === undefined) {
-        throw invalidParams(`${network} is not an enabled ${entry.namespace} network`);
+      if (offered === undefined || (entry.kind === "network" && network !== entry.network)) {
+        throw badScope();
       }
-      if (entry.kind === "network" && network !== entry.network) {
-        throw invalidParams(`connection request ${entry.id} is for ${String(entry.network)}`);
+      const chosen = legacy ? grant.accounts : grant.scopes[network];
+      if (chosen === undefined || chosen.length === 0) {
+        throw badScope();
       }
-      const matched =
-        selectedNetworks.length === 1
-          ? grant.accounts.map((account) => matchAccount(network, account))
-          : grant.accounts.filter((account) => {
-              const evm = network.startsWith("eip155:");
-              const candidate = evm ? account.toLowerCase() : account;
-              const prefixed = candidate.startsWith(`${network}:`)
-                ? candidate
-                : caip10(network, candidate);
-              return offered.availableAccounts.some(
-                (a) => (evm ? a.toLowerCase() : a) === prefixed,
-              );
-            });
+      const strict = !legacy || requestedNets.length === 1;
+      const matched: string[] = [];
+      for (const account of chosen) {
+        const found = matchAccount(offered, network, account);
+        if (found !== undefined) {
+          matched.push(found);
+        } else if (strict) {
+          throw badScope();
+        }
+      }
       if (matched.length === 0) {
-        throw invalidParams(`no previewed account selected for ${network}`);
+        throw badScope();
       }
       scopes[network] = {
-        accounts: dedupe(matched.map((account) => matchAccount(network, account))),
+        accounts: dedupe(matched),
         methods: offered.methods,
         notifications: offered.notifications,
       };
+    }
+    if (!legacy && grant.network !== "" && scopes[grant.network] === undefined) {
+      throw badScope();
     }
     const tronNetwork =
       entry.namespace === "tron"
         ? grant.network !== "" && scopes[grant.network] !== undefined
           ? grant.network
-          : selectedNetworks[0]
+          : requestedNets[0]
         : undefined;
     return {
       scopes,
@@ -1756,18 +1644,15 @@ export class ConnectionController extends Controller<ConnectionState> {
     };
   }
 
-  private newSessionId(): string {
-    return `session-${[...this.options.random(8)].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
+  private randomId(prefix: string): string {
+    return `${prefix}-${[...this.options.random(8)].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
   }
 
   private dropPending(id: string): void {
     this.expiries.get(id)?.();
     this.expiries.delete(id);
     this.waiters.delete(id);
-    this.update((s) => {
-      const { [id]: _gone, ...pending } = s.pending;
-      return { ...s, pending };
-    });
+    this.update((s) => ({ ...s, pending: omitKey(s.pending, id) }));
   }
 
   private async persist(
@@ -1785,52 +1670,24 @@ export class ConnectionController extends Controller<ConnectionState> {
       return this.requireOwner();
     };
     const owner = check();
-    let currentFence: boolean;
-    try {
-      currentFence = await this.fenceCurrent(owner);
-    } catch {
-      throw internalError("could not save the connection");
-    }
-    if (!currentFence) {
-      await this.reloadAuthoritative(owner);
-      throw unauthorized("stale connection writer");
-    }
+    await this.assertFence(owner);
     const expected = previous === undefined ? undefined : this.rowBytes.get(previous.id);
     if (previous !== undefined && expected === undefined) {
-      await this.reloadAuthoritative(owner);
-      throw unauthorized("stale connection writer");
+      await this.stale(owner);
     }
     const nextBytes = encodeJson(session);
     this.writing = session;
-    let swapped: boolean;
     try {
-      swapped = await owner.store
-        .collection(COLLECTION)
-        .compareExchange(session.id, expected, nextBytes);
-    } catch {
-      throw internalError("could not save the connection");
+      await this.casRow(owner, session.id, expected, nextBytes);
     } finally {
       this.writing = undefined;
     }
-    if (!swapped) {
-      await this.reloadAuthoritative(owner);
-      throw unauthorized("stale connection writer");
-    }
-    if (previous === undefined) {
-      let stillCurrent: boolean;
-      try {
-        stillCurrent = await this.fenceCurrent(owner);
-      } catch {
-        throw internalError("could not save the connection");
-      }
-      if (!stillCurrent) {
-        await owner.store
-          .collection(COLLECTION)
-          .compareExchange(session.id, nextBytes, undefined)
-          .catch(() => undefined);
-        await this.reloadAuthoritative(owner);
-        throw unauthorized("stale connection writer");
-      }
+    if (previous === undefined && !(await this.checkFence(owner))) {
+      await owner.store
+        .collection(COLLECTION)
+        .compareExchange(session.id, nextBytes, undefined)
+        .catch(() => undefined);
+      await this.stale(owner);
     }
     check();
     this.rowBytes.set(session.id, nextBytes);

@@ -20,12 +20,7 @@ import type { RequestController } from "../requests/controller.ts";
 import type { DappOrigin, MiniAppOrigin } from "../requests/types.ts";
 import { BroadcastRefusedError } from "../transactions/broadcast.ts";
 import type { TransactionController } from "../transactions/controller.ts";
-import type {
-  AccountGroup,
-  ConnectionController,
-  ConnectionSession,
-  ConnectionState,
-} from "./controller.ts";
+import type { AccountGroup, ConnectionController, ConnectionSession } from "./controller.ts";
 import { sameGroup, sessionAccounts, useSession } from "./controller.ts";
 import {
   ProviderError,
@@ -36,7 +31,7 @@ import {
   unsupportedMethod,
   userRejectedRequest,
 } from "./errors.ts";
-import { SessionEvents } from "./subscription.ts";
+import { SessionEvents, diffScopeSessions } from "./subscription.ts";
 
 /**
  * The TronLink-style (`window.tron` / `window.tronLink`) handler — the bridge routes `provider:
@@ -158,11 +153,13 @@ export class TronWalletHandler implements TronHandler {
   constructor(options: Options) {
     this.options = options;
     this.events = new SessionEvents(options.connections, (before, after) =>
-      diffSessions(before, after).map(({ origin, session }): TronEvent => ({
-        name: "tronStateChanged",
-        origin,
-        state: this.providerState(session, after.selectedGroup),
-      })),
+      diffScopeSessions(before, after, "tron:", (s) => s.tronNetwork ?? "").map(
+        ({ origin, session }): TronEvent => ({
+          name: "tronStateChanged",
+          origin,
+          state: this.providerState(session, after.selectedGroup),
+        }),
+      ),
     );
   }
 
@@ -173,8 +170,8 @@ export class TronWalletHandler implements TronHandler {
 
   async handle(origin: string | MiniAppOrigin, request: TronRequest): Promise<unknown> {
     const checked = this.options.connections.checkOrigin(origin);
-    const use = async (operation: () => unknown) =>
-      useSession(this.options.connections, checked.origin, operation);
+    const use = async <T>(op: () => Promise<T> | T) =>
+      useSession(this.options.connections, checked.origin, op);
     switch (request.method) {
       case "tron_getProviderState":
         return this.providerState(
@@ -523,52 +520,4 @@ export class TronWalletHandler implements TronHandler {
     }
     return `0x${bytesToHex(outcome.signature)}`;
   }
-}
-
-const byOrigin = (
-  sessions: Readonly<Record<string, ConnectionSession>>,
-): Map<string, ConnectionSession> =>
-  new Map(Object.values(sessions).map((s) => [s.origin.origin, s]));
-
-const tronAccounts = (
-  session: ConnectionSession,
-  selectedGroup: AccountGroup | undefined,
-): ReadonlyArray<string> =>
-  sameGroup(session.group, selectedGroup)
-    ? Object.entries(session.scopes)
-        .filter(([network]) => network.startsWith("tron:"))
-        .flatMap(([, scope]) => scope.accounts.map((a) => a.slice(a.lastIndexOf(":") + 1)))
-    : [];
-
-const tronFingerprint = (
-  session: ConnectionSession,
-  selectedGroup: AccountGroup | undefined,
-): string => `${tronAccounts(session, selectedGroup).join(",")}@${session.tronNetwork ?? ""}`;
-
-/**
- * The origins whose TRON scope accounts or current TRON network changed between the two snapshots,
- * each with the session after the write (`undefined` when the session is gone).
- */
-function diffSessions(
-  before: ConnectionState,
-  after: ConnectionState,
-): ReadonlyArray<{ origin: string; session: ConnectionSession | undefined }> {
-  const events: Array<{ origin: string; session: ConnectionSession | undefined }> = [];
-  const prev = byOrigin(before.sessions);
-  const next = byOrigin(after.sessions);
-  for (const [origin, session] of prev) {
-    const now = next.get(origin);
-    if (
-      now === undefined ||
-      tronFingerprint(session, before.selectedGroup) !== tronFingerprint(now, after.selectedGroup)
-    ) {
-      events.push({ origin, session: now });
-    }
-  }
-  for (const [origin, session] of next) {
-    if (!prev.has(origin) && tronAccounts(session, after.selectedGroup).length > 0) {
-      events.push({ origin, session });
-    }
-  }
-  return events;
 }

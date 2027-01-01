@@ -1,7 +1,60 @@
 import { sameGroup } from "./controller.ts";
-import type { ConnectionController, ConnectionSession, ConnectionState } from "./controller.ts";
+import type {
+  AccountGroup,
+  ConnectionController,
+  ConnectionSession,
+  ConnectionState,
+} from "./controller.ts";
 
 type Sessions = Readonly<Record<string, ConnectionSession>>;
+
+export const byOrigin = (sessions: Sessions): Map<string, ConnectionSession> =>
+  new Map(Object.values(sessions).map((s) => [s.origin.origin, s]));
+
+const scopeFingerprint = (
+  session: ConnectionSession,
+  selectedGroup: AccountGroup | undefined,
+  prefix: string,
+  extra?: (session: ConnectionSession) => string,
+): string => {
+  if (!sameGroup(session.group, selectedGroup)) {
+    return "";
+  }
+  const accounts = Object.entries(session.scopes)
+    .filter(([network]) => network.startsWith(prefix))
+    .flatMap(([, scope]) => scope.accounts.map((a) => a.slice(a.lastIndexOf(":") + 1)))
+    .join(",");
+  return accounts === "" || extra === undefined ? accounts : `${accounts}@${extra(session)}`;
+};
+
+/**
+ * The origins whose `prefix` scope accounts (or optional `extra` discriminator) changed between two
+ * snapshots, each with the session after the write (`undefined` when gone).
+ */
+export function diffScopeSessions(
+  before: ConnectionState,
+  after: ConnectionState,
+  prefix: string,
+  extra?: (session: ConnectionSession) => string,
+): ReadonlyArray<{ origin: string; session: ConnectionSession | undefined }> {
+  const events: Array<{ origin: string; session: ConnectionSession | undefined }> = [];
+  const prev = byOrigin(before.sessions);
+  const next = byOrigin(after.sessions);
+  for (const [origin, session] of prev) {
+    const now = next.get(origin);
+    const was = scopeFingerprint(session, before.selectedGroup, prefix, extra);
+    const is = now === undefined ? "" : scopeFingerprint(now, after.selectedGroup, prefix, extra);
+    if (was !== is) {
+      events.push({ origin, session: now });
+    }
+  }
+  for (const [origin, session] of next) {
+    if (!prev.has(origin) && scopeFingerprint(session, after.selectedGroup, prefix, extra) !== "") {
+      events.push({ origin, session });
+    }
+  }
+  return events;
+}
 
 const grants = (sessions: Sessions) =>
   new Map(Object.values(sessions).map((s) => [s.origin.origin, s.scopes]));

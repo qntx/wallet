@@ -22,6 +22,7 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 ## [0.21.0] - 2027-01-01
 
 ### Added
+
 - `@qntx/wallet-engine/apps/hyperliquid`: `disable` with `revoke: true` now confirms remote
   removal of both the trading agent key and any active builder fee authority (`0%`), throwing
   `HyperliquidError("incomplete-revocation")` with `remaining: { agent, builderFee }` on partial

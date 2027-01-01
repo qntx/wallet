@@ -16,7 +16,6 @@ import type {
   ConnectionController,
   ConnectionOrigin,
   ConnectionSession,
-  ConnectionState,
 } from "./controller.ts";
 import {
   BITCOIN_METHODS,
@@ -32,7 +31,7 @@ import {
   invalidParams,
   toProviderError,
 } from "./errors.ts";
-import { SessionEvents } from "./subscription.ts";
+import { SessionEvents, diffScopeSessions } from "./subscription.ts";
 import { BLIND_SIGNING_MESSAGE, utf8Text } from "./text.ts";
 
 /**
@@ -141,11 +140,13 @@ export class BitcoinWalletHandler implements BitcoinHandler {
     this.options = options;
     this.events = new SessionEvents(options.connections, async (before, after) =>
       Promise.all(
-        diffSessions(before, after).map(async ({ origin, session }): Promise<BitcoinEvent> => ({
-          name: "bitcoinAccountsChanged",
-          origin,
-          accounts: await this.sessionAccountsChanged(session, after.selectedGroup),
-        })),
+        diffScopeSessions(before, after, "bip122:").map(
+          async ({ origin, session }): Promise<BitcoinEvent> => ({
+            name: "bitcoinAccountsChanged",
+            origin,
+            accounts: await this.sessionAccountsChanged(session, after.selectedGroup),
+          }),
+        ),
       ),
     );
   }
@@ -514,45 +515,3 @@ const transactionInputs = (params: unknown): ReadonlyArray<TransactionInput> => 
     };
   });
 };
-
-const byOrigin = (
-  sessions: Readonly<Record<string, ConnectionSession>>,
-): Map<string, ConnectionSession> =>
-  new Map(Object.values(sessions).map((s) => [s.origin.origin, s]));
-
-const bitcoinAccountList = (
-  session: ConnectionSession,
-  selectedGroup: AccountGroup | undefined,
-): ReadonlyArray<string> =>
-  sameGroup(session.group, selectedGroup)
-    ? Object.entries(session.scopes)
-        .filter(([network]) => network.startsWith("bip122:"))
-        .flatMap(([, scope]) => scope.accounts.map((a) => a.slice(a.lastIndexOf(":") + 1)))
-    : [];
-
-/**
- * The origins whose `bip122` scope's accounts changed between the two snapshots, each with the
- * session after the write (`undefined` when the session is gone).
- */
-function diffSessions(
-  before: ConnectionState,
-  after: ConnectionState,
-): ReadonlyArray<{ origin: string; session: ConnectionSession | undefined }> {
-  const events: Array<{ origin: string; session: ConnectionSession | undefined }> = [];
-  const prev = byOrigin(before.sessions);
-  const next = byOrigin(after.sessions);
-  for (const [origin, session] of prev) {
-    const now = next.get(origin);
-    const was = bitcoinAccountList(session, before.selectedGroup).join(",");
-    const is = now === undefined ? "" : bitcoinAccountList(now, after.selectedGroup).join(",");
-    if (was !== is) {
-      events.push({ origin, session: now });
-    }
-  }
-  for (const [origin, session] of next) {
-    if (!prev.has(origin) && bitcoinAccountList(session, after.selectedGroup).length > 0) {
-      events.push({ origin, session });
-    }
-  }
-  return events;
-}

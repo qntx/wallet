@@ -1224,9 +1224,7 @@ export class RequestController extends Controller<RequestControllerState> {
     try {
       built = await this.build(input, id, app);
       const scanOutcome = await this.scan(built);
-      if (origin !== undefined && origin.kind !== "qr") {
-        this.options.recheckConnection?.(origin.origin);
-      }
+      this.recheck(origin);
       const createdAt = this.options.now();
       const assembled = this.assemble(built, origin, originStatus, scanOutcome);
       ({ resimulation } = assembled);
@@ -2102,7 +2100,7 @@ export class RequestController extends Controller<RequestControllerState> {
         throw new InvalidTokenError("the token decimals are out of range");
       }
       if (input.symbol !== undefined && input.symbol.trim() !== symbol) {
-        throw new InvalidTokenError("the token symbol does not match the on-chain contract");
+        throw new InvalidTokenError("token symbol mismatch");
       }
       const impersonated = tron
         ? impersonatesTronToken(input.network, address, symbol)
@@ -2443,8 +2441,8 @@ export class RequestController extends Controller<RequestControllerState> {
       }
       refresh();
     }
+    this.recheck(dapp);
     if (dapp !== undefined) {
-      this.options.recheckConnection?.(dapp.origin);
       this.assertSigning(id);
     }
     try {
@@ -2607,13 +2605,20 @@ export class RequestController extends Controller<RequestControllerState> {
    * `signing` → `signed` — the point of no return: the signature exists and is being returned or
    * broadcast, so invalidation no longer applies. Idempotent while `signed`; throws otherwise.
    */
+  private recheck(origin: RequestOrigin | undefined): void {
+    if (origin === undefined) {
+      return;
+    }
+    const dapp = dappOf(origin);
+    if (dapp !== undefined) {
+      this.options.recheckConnection?.(dapp.origin);
+    }
+  }
+
   private commit(id: string): void {
     const pending = this.getState().requests[id];
     if (pending?.stage === "signing") {
-      const dapp = dappOf(pending.origin);
-      if (dapp !== undefined) {
-        this.options.recheckConnection?.(dapp.origin);
-      }
+      this.recheck(pending.origin);
     }
     if (this.transition(id, "commit") === undefined) {
       const request = this.getState().requests[id];
