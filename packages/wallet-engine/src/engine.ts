@@ -1158,6 +1158,9 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
       ...networks.enabled("tron"),
       ...networks.enabled("bitcoin"),
     ],
+    canEnableNetwork: (network) =>
+      networkById(network)?.family === "evm" && networks.endpoints(network).length > 0,
+    enableNetwork: async (network) => networks.setEnabled(network, true),
     nostrPubkey: async (ref) => nostr(options.wallet).signer(ref).getPublicKey(),
     invalidate: (origin) => {
       requests.invalidateOrigin(origin);

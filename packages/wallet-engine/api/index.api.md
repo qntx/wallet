@@ -1048,6 +1048,7 @@ export class ConnectionController extends Controller<ConnectionState> {
     admit(): Promise<void>;
     approveConnection(id: string, grant: ConnectionGrant): Promise<ConnectionSession>;
     authorize(origin: string, network: string, method: string): ConnectionSession;
+    canEnableNetwork(network: string): boolean;
     checkOrigin(origin: string | WalletConnectOrigin | MiniAppOrigin): ConnectionOrigin;
     // (undocumented)
     destroy(): Promise<void>;
@@ -1095,6 +1096,8 @@ type ConnectionControllerOptions = {
     readonly tronAddress: (group: ConnectionAccountGroup, network: string) => Promise<string>;
     readonly bitcoinAddress: (group: ConnectionAccountGroup, network: string, purpose: BitcoinPurpose) => Promise<string>;
     readonly enabledNetworks: () => ReadonlyArray<string>;
+    readonly canEnableNetwork?: (network: string) => boolean;
+    readonly enableNetwork?: (network: string) => Promise<void>;
     readonly nostrPubkey: (ref: NostrKeyRef) => Promise<string>;
     readonly invalidate: (origin: string) => void;
     readonly onSelectedGroup: (listener: () => void) => () => void;

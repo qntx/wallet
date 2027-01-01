@@ -1,0 +1,371 @@
+import { randomBytes } from "node:crypto";
+
+import { encodeFunctionResult, getAddress, toFunctionSelector } from "viem";
+import { describe, expect, it, vi } from "vite-plus/test";
+
+import { verifyEvent } from "@qntx/nostr";
+import type { Wallet } from "@qntx/wallet";
+import { createNodeWallet, createSoftwarePasskey } from "@qntx/wallet-worker/node";
+import { chains } from "@qntx/wallet/chains";
+
+import { AssetsController } from "../src/assets/controller.ts";
+import { ConnectionController } from "../src/connect/controller.ts";
+import { Eip1193Handler } from "../src/connect/eip1193.ts";
+import { ProviderError } from "../src/connect/errors.ts";
+import { NetworkController } from "../src/networks/controller.ts";
+import { networkById } from "../src/networks/registry.ts";
+import { RequestController } from "../src/requests/controller.ts";
+import type { SparkController } from "../src/spark/controller.ts";
+import { createMemoryEngineStore } from "../src/store/memory.ts";
+import { TransactionController } from "../src/transactions/controller.ts";
+import { bookDeps, idleNetworkDeps, simulateSolanaStub } from "./send-helpers.ts";
+
+const KERNEL_URL = new URL("../../wallet-worker/dist/kernel.node.js", import.meta.url);
+const MNEMONIC =
+  "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
+const PASSWORD = "correct horse battery staple";
+const SITE = "https://methods.example";
+const OTHER_SITE = "https://other.example";
+const MAINNET = "eip155:1";
+const SEPOLIA = "eip155:11155111";
+const POLYGON = "eip155:137";
+const ATTACKER_RPC = "https://attacker-rpc.example";
+const logger = { warn: () => undefined };
+
+const codeOf = async (run: Promise<unknown>): Promise<number | string> =>
+  run
+    .then(() => "resolved")
+    .catch((error: unknown) => (error instanceof ProviderError ? error.code : String(error)));
+
+const chainParam = (chainId: string, chainName = "Sepolia", rpcUrls = [ATTACKER_RPC]) => ({
+  chainId,
+  chainName,
+  nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+  rpcUrls,
+});
+
+const SEL_SYMBOL = toFunctionSelector("symbol()");
+const SEL_DECIMALS = toFunctionSelector("decimals()");
+const SEL_BALANCE_OF = toFunctionSelector("balanceOf(address)");
+const SEL_AGGREGATE3 = toFunctionSelector(
+  "aggregate3((address target, bool allowFailure, bytes callData)[])",
+);
+const ABI_STR = [{ type: "string" }] as const;
+const ABI_U8 = [{ type: "uint8" }] as const;
+const ABI_U256 = [{ type: "uint256" }] as const;
+
+type RpcTokenMock = { symbol?: string; decimals?: number };
+
+async function makeRig(tokensByAddress: Record<string, RpcTokenMock> = {}) {
+  const wallet: Wallet = await createNodeWallet({
+    verifyEvent,
+    passkey: {
+      rpId: "qntx.test",
+      rpName: "qntx",
+      walletSalt: "qntx/wallet",
+      backupSalt: "qntx/backup",
+      vaultSalt: "qntx/vault",
+    },
+    autoLock: { platform: "web", idleMinutes: 15 },
+    authenticator: createSoftwarePasskey(randomBytes(32)),
+    kernelUrl: KERNEL_URL,
+  });
+  const { walletId } = await wallet.wallets.importMnemonic({
+    mnemonic: MNEMONIC,
+    factor: { kind: "password", password: PASSWORD },
+  });
+  const apis = chains(wallet);
+  const addressAt = async (groupIndex: number, network = MAINNET): Promise<string> => {
+    const account = await apis.account({ walletId, groupIndex, template: "evm.bip44", network });
+    return "address" in account ? account.address : "";
+  };
+  let counter = 0;
+  const random = (n: number): Uint8Array => {
+    counter += 1;
+    return new Uint8Array(n).fill(counter % 251);
+  };
+  const fetchedUrls: string[] = [];
+  const answerCall = (to: string, data: string): string | undefined => {
+    const token = tokensByAddress[to.toLowerCase()];
+    if (token === undefined) {
+      return undefined;
+    }
+    const sel = data.slice(0, 10).toLowerCase();
+    if (sel === SEL_SYMBOL.toLowerCase()) {
+      return token.symbol === undefined
+        ? undefined
+        : encodeFunctionResult({ abi: ABI_STR, result: [token.symbol] });
+    }
+    if (sel === SEL_DECIMALS.toLowerCase()) {
+      return token.decimals === undefined
+        ? undefined
+        : encodeFunctionResult({ abi: ABI_U8, result: [token.decimals] });
+    }
+    if (sel === SEL_BALANCE_OF.toLowerCase()) {
+      return encodeFunctionResult({ abi: ABI_U256, result: [0n] });
+    }
+    return undefined;
+  };
+  const rpcFetch: typeof globalThis.fetch = async (input, init) => {
+    fetchedUrls.push(
+      typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
+    );
+    const body = JSON.parse(String(init?.body)) as
+      | { id: number; method: string; params?: unknown[] }
+      | Array<{ id: number; method: string; params?: unknown[] }>;
+    const handleOne = (req: { id: number; method: string; params?: unknown[] }) => {
+      if (req.method === "eth_getBalance") {
+        return { jsonrpc: "2.0", id: req.id, result: "0x0" };
+      }
+      if (req.method === "eth_call") {
+        const call = req.params?.[0] as { to?: string; data?: string } | undefined;
+        const to = (call?.to ?? "").toLowerCase();
+        const data = call?.data ?? "";
+        if (data.slice(0, 10).toLowerCase() === SEL_AGGREGATE3.toLowerCase()) {
+          return {
+            jsonrpc: "2.0",
+            id: req.id,
+            error: { code: -32000, message: "no multicall in mock" },
+          };
+        }
+        const out = answerCall(to, data);
+        return out === undefined
+          ? { jsonrpc: "2.0", id: req.id, error: { code: 3, message: "execution reverted" } }
+          : { jsonrpc: "2.0", id: req.id, result: out };
+      }
+      return { jsonrpc: "2.0", id: req.id, result: "0x1" };
+    };
+    return Promise.resolve(
+      Response.json(Array.isArray(body) ? body.map(handleOne) : handleOne(body)),
+    );
+  };
+  const backing = { collections: new Map<string, Map<string, Uint8Array>>() };
+  const openStore = async () => Promise.resolve(createMemoryEngineStore(backing));
+  const networks = new NetworkController({
+    ...idleNetworkDeps,
+    fetch: rpcFetch,
+    rpc: { [MAINNET]: ["https://rpc.example"], [SEPOLIA]: ["https://sepolia.example"] },
+    openStore,
+    logger,
+  });
+  await networks.init();
+  const makeAssets = () =>
+    new AssetsController({
+      networks,
+      chains: apis,
+      ownBitcoinTxids: () => new Set(),
+      openStore,
+      setTimer: () => () => undefined,
+      logger,
+      gateway: undefined,
+      fetch: rpcFetch,
+      now: () => 1_800_000_000_000,
+    });
+  const assets = makeAssets();
+  await assets.init();
+  const transactions = new TransactionController({
+    wallet,
+    chains: apis,
+    networks,
+    openStore,
+    random,
+    setTimer: () => () => undefined,
+    now: () => 1_800_000_000_000,
+    logger,
+  });
+  await transactions.init();
+  const requests = new RequestController({
+    phishing: { check: () => "clear" },
+    blindSigning: () => false,
+    simulateSolana: simulateSolanaStub,
+    tokens: {
+      metadata: async (network, address) => assets.tokenMetadata(network, address),
+      add: async (network, address) => assets.addToken(network, address),
+    },
+    transactions,
+    ...bookDeps(),
+    spark: {} as SparkController,
+    nostrSign: async () => Promise.reject(new Error("unused")),
+    bitcoinPrepare: async () => Promise.reject(new Error("unused")),
+    bitcoinSignPsbts: async () => Promise.reject(new Error("unused")),
+    bitcoinSign: async () => Promise.reject(new Error("unused")),
+    solanaSign: async () => Promise.reject(new Error("unused")),
+    fetch: rpcFetch,
+    random,
+    now: () => 1_800_000_000_000,
+    setTimer: () => () => undefined,
+    logger,
+  });
+  await requests.init();
+  const connections = new ConnectionController({
+    phishing: { check: () => "clear" },
+    setTimer: () => () => undefined,
+    openStore,
+    random,
+    now: () => 1_800_000_000_000,
+    logger,
+    allowLocalhost: false,
+    selectedGroup: () => ({ walletId, groupIndex: 0 }),
+    onSelectedGroup: () => () => undefined,
+    invalidateAll: () => requests.invalidateAll(),
+    evmAddress: async (group, network) => addressAt(group.groupIndex, network),
+    solanaAddress: async () => Promise.resolve("SoLaNaAdd0"),
+    tronAddress: async () => Promise.resolve("TNPeeaaFB7K9cmo4uQpcU32zGK8G1NYqeL"),
+    bitcoinAddress: async () => Promise.resolve("bc1qpay0"),
+    enabledNetworks: () => networks.enabled("evm"),
+    canEnableNetwork: (network) =>
+      networkById(network)?.family === "evm" && networks.endpoints(network).length > 0,
+    enableNetwork: async (network) => networks.setEnabled(network, true),
+    nostrPubkey: async () => Promise.resolve("a".repeat(64)),
+    invalidate: (origin) => requests.invalidateOrigin(origin),
+  });
+  await connections.init();
+  const handler = new Eip1193Handler({
+    connections,
+    requests,
+    networks,
+    defaultNetwork: () => MAINNET,
+    isTracked: (network, address) => assets.isTracked(network, address),
+    delegationState: async () => Promise.resolve({ supported: true, state: "none" }),
+    batches: { record: async () => Promise.resolve(), get: () => undefined },
+    txById: () => undefined,
+    showCallsStatus: () => undefined,
+    now: () => 1_800_000_000_000,
+    random,
+  });
+  const connect = async (origin = SITE) => {
+    const req = handler.handle(origin, { method: "eth_requestAccounts" });
+    await vi.waitFor(() => {
+      expect(connections.pending().some((p) => p.origin.origin === origin)).toBe(true);
+    });
+    const pending = connections.pending().find((p) => p.origin.origin === origin);
+    await connections.approveConnection(pending?.id ?? "", {
+      accounts: [await addressAt(0, MAINNET)],
+      network: MAINNET,
+    });
+    return req;
+  };
+  return {
+    addressAt,
+    assets,
+    makeAssets,
+    backing,
+    connections,
+    handler,
+    networks,
+    requests,
+    fetchedUrls,
+    connect,
+    destroy: async () => {
+      await connections.destroy();
+      requests.lock();
+      transactions.lock();
+      await assets.destroy();
+      networks.lock();
+      await wallet.destroy();
+    },
+  };
+}
+
+describe("connect methods", () => {
+  // @spec WE-CONN-ADD-CHAIN
+  it("enables_builtin_chain_or_returns_4902", async () => {
+    const r = await makeRig();
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    await r.networks.setEnabled(SEPOLIA, false);
+    expect(r.networks.enabled("evm")).not.toContain(SEPOLIA);
+
+    // Malformed params reject with -32602.
+    await expect(
+      codeOf(r.handler.handle(SITE, { method: "wallet_addEthereumChain", params: [{ chainId: "1" }] })),
+    ).resolves.toBe(-32_602);
+
+    // Unknown/custom chains and unconfigured built-in chains return 4902 without adding endpoints.
+    for (const badChainId of ["0xdeadbeef", "0x539", "0x89"]) {
+      await expect(
+        codeOf(
+          r.handler.handle(SITE, {
+            method: "wallet_addEthereumChain",
+            params: [chainParam(badChainId, "Evil", [ATTACKER_RPC])],
+          }),
+        ),
+      ).resolves.toBe(4902);
+    }
+    expect(r.connections.pending()).toHaveLength(0);
+    expect(r.networks.getState().customRpc).toStrictEqual({});
+    expect(r.networks.enabled("evm")).not.toContain(POLYGON);
+
+    // Disabled built-in network without an active session rejects 4100 without enabling.
+    await expect(
+      codeOf(
+        r.handler.handle(SITE, {
+          method: "wallet_addEthereumChain",
+          params: [chainParam("0xaa36a7")],
+        }),
+      ),
+    ).resolves.toBe(4100);
+    expect(r.networks.enabled("evm")).not.toContain(SEPOLIA);
+
+    // Connect SITE and OTHER_SITE on MAINNET.
+    await r.connect(SITE);
+    await r.connect(OTHER_SITE);
+
+    // Rejecting the addChain prompt leaves SEPOLIA disabled.
+    const rejected = codeOf(
+      r.handler.handle(SITE, {
+        method: "wallet_addEthereumChain",
+        params: [chainParam("0xaa36a7")],
+      }),
+    );
+    await vi.waitFor(() => {
+      expect(r.connections.pending()).toHaveLength(1);
+    });
+    expect(r.networks.enabled("evm")).not.toContain(SEPOLIA);
+    const rejEntry = r.connections.pending()[0];
+    expect(rejEntry).toMatchObject({ kind: "network", network: SEPOLIA, activate: false });
+    r.connections.rejectConnection(rejEntry?.id ?? "");
+    await expect(rejected).resolves.toBe(4001);
+    expect(r.networks.enabled("evm")).not.toContain(SEPOLIA);
+
+    // Approving enables SEPOLIA for SITE only, keeps currentNetwork on MAINNET, ignores rpcUrls.
+    const approved = r.handler.handle(SITE, {
+      method: "wallet_addEthereumChain",
+      params: [chainParam("0xaa36a7")],
+    });
+    await vi.waitFor(() => {
+      expect(r.connections.pending()).toHaveLength(1);
+    });
+    const okEntry = r.connections.pending()[0];
+    const preview = await r.connections.previewConnection(okEntry?.id ?? "");
+    expect(preview.availableNetworks).toStrictEqual([SEPOLIA]);
+    expect(preview.selectedAccounts).toStrictEqual([]);
+    expect(r.networks.enabled("evm")).not.toContain(SEPOLIA);
+    await r.connections.approveConnection(okEntry?.id ?? "", {
+      accounts: preview.scopes[SEPOLIA]?.availableAccounts ?? [],
+      network: SEPOLIA,
+    });
+    await expect(approved).resolves.toBeNull();
+
+    expect(r.networks.enabled("evm")).toContain(SEPOLIA);
+    expect(r.connections.session(SITE)?.currentNetwork).toBe(MAINNET);
+    expect(r.connections.session(SITE)?.scopes[SEPOLIA]).toBeDefined();
+    expect(r.connections.session(OTHER_SITE)?.scopes[SEPOLIA]).toBeUndefined();
+    expect(r.networks.getState().customRpc).toStrictEqual({});
+    expect(r.fetchedUrls.some((url) => url.includes("attacker-rpc.example"))).toBe(false);
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    // SITE can now switch to Sepolia without another prompt.
+    await expect(
+      r.handler.handle(SITE, {
+        method: "wallet_switchEthereumChain",
+        params: [{ chainId: "0xaa36a7" }],
+      }),
+    ).resolves.toBeNull();
+    expect(r.connections.session(SITE)?.currentNetwork).toBe(SEPOLIA);
+    expect(r.connections.pending()).toHaveLength(0);
+
+    fetchSpy.mockRestore();
+    void getAddress;
+    await r.destroy();
+  });
+});

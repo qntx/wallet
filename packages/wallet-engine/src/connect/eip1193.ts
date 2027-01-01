@@ -314,7 +314,14 @@ export class Eip1193Handler {
     }
     const network = `eip155:${Number.parseInt(chainId, 16)}`;
     if (!connections.isEnabled(network)) {
-      throw chainNotEnabled(chainId);
+      if (!connections.canEnableNetwork(network)) {
+        throw chainNotEnabled(chainId);
+      }
+      if (connections.session(origin) === undefined) {
+        throw unauthorized();
+      }
+      await connections.request(caller, { kind: "network", network, activate: false });
+      return null;
     }
     const session = connections.session(origin);
     if (session !== undefined && session.scopes[network] === undefined) {

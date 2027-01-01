@@ -186,6 +186,10 @@ export type ConnectionControllerOptions = {
     purpose: BitcoinPurpose,
   ) => Promise<string>;
   readonly enabledNetworks: () => ReadonlyArray<string>;
+  /** Whether a disabled built-in EVM network can be enabled on user approval. */
+  readonly canEnableNetwork?: (network: string) => boolean;
+  /** Enables a built-in EVM network after the user approves `wallet_addEthereumChain`. */
+  readonly enableNetwork?: (network: string) => Promise<void>;
   /** A Nostr identity's public key — `nostr(wallet).signer(ref).getPublicKey()`. */
   readonly nostrPubkey: (ref: NostrKeyRef) => Promise<string>;
   /** Voids a page's unfinished requests (revoked, or its network changed). */
@@ -868,6 +872,11 @@ export class ConnectionController extends Controller<ConnectionState> {
     return this.options.enabledNetworks().includes(network);
   }
 
+  /** Whether `network` is enabled or is a disabled built-in network that can be turned on. */
+  canEnableNetwork(network: string): boolean {
+    return this.isEnabled(network) || (this.options.canEnableNetwork?.(network) ?? false);
+  }
+
   /** Throws `4100` unless the origin's session covers `method` on `network` for the active owner. */
   authorize(origin: string, network: string, method: string): ConnectionSession {
     const session = this.session(origin);
@@ -979,9 +988,24 @@ export class ConnectionController extends Controller<ConnectionState> {
       throw new Error(`connection request ${id} is for ${String(entry.network)}`);
     }
     return this.serial(async () => {
+      const owner = this.requireOwner();
       const { scopes, group, identity, tronNetwork } = await this.prepareWrite(
         this.grantScopes(entry, grant),
       );
+      if (
+        entry.kind === "network" &&
+        entry.network !== undefined &&
+        !this.isEnabled(entry.network)
+      ) {
+        if (!(await this.fenceCurrent(owner))) {
+          await this.reloadAuthoritative(owner);
+          throw unauthorized("stale connection writer");
+        }
+        if (this.options.enableNetwork === undefined) {
+          throw invalidParams(`${entry.network} is not an enabled EVM network`);
+        }
+        await this.options.enableNetwork(entry.network);
+      }
       const existing = this.session(entry.origin.origin);
       /*
        * A grant binds to the consenting group or identity: approving under a different group drops
@@ -1524,11 +1548,14 @@ export class ConnectionController extends Controller<ConnectionState> {
       }
       return { ...base, scopes, availableNetworks: networks, group };
     }
-    const networks = enabled.filter(
-      (n) =>
-        evmChainId(n) !== undefined &&
-        (entry.kind === "network" ? n === entry.network : entry.network === undefined || n === entry.network),
-    );
+    const networks =
+      entry.kind === "network" && entry.network !== undefined
+        ? this.canEnableNetwork(entry.network) && evmChainId(entry.network) !== undefined
+          ? [entry.network]
+          : []
+        : enabled.filter(
+            (n) => evmChainId(n) !== undefined && (entry.network === undefined || n === entry.network),
+          );
     for (const network of networks) {
       // oxlint-disable-next-line eslint/no-await-in-loop -- deterministic scope ordering
       const address = (await this.options.evmAddress(group, network)).toLowerCase();
