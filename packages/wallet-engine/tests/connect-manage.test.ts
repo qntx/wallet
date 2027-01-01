@@ -458,9 +458,14 @@ describe("connection fencing and live expiry", () => {
       await vi.waitFor(() => {
         expect(r.connections.pending()).toHaveLength(1);
       });
-      await r.connections.approveConnection(r.connections.pending()[0]?.id ?? "", {
+      const id = r.connections.pending()[0]?.id ?? "";
+      const preview = await r.connections.previewConnection(id);
+      await r.connections.approveConnection(id, {
         accounts: [],
         network,
+        scopes: Object.fromEntries(
+          Object.entries(preview.scopes).map(([net, scope]) => [net, scope.availableAccounts]),
+        ),
       });
       await p;
     }

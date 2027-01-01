@@ -113,6 +113,40 @@ export const CONNECTION_REQUEST_TTL_MS = 10 * 60 * 1000;
 
 export type AccountGroup = { readonly walletId: string; readonly groupIndex: number };
 
+export type ConnectionPreviewScope = {
+  readonly availableAccounts: ReadonlyArray<string>;
+  readonly selectedAccounts: ReadonlyArray<string>;
+  readonly methods: ReadonlyArray<string>;
+  readonly notifications: ReadonlyArray<string>;
+};
+
+export type ConnectionPreview = {
+  readonly id: string;
+  readonly origin: ConnectionOrigin;
+  readonly kind: PendingConnection["kind"];
+  readonly namespace: PendingConnection["namespace"];
+  readonly risk: ReadonlyArray<RiskFinding>;
+  readonly scopes: Readonly<Record<string, ConnectionPreviewScope>>;
+  readonly selectedAccounts: ReadonlyArray<string>;
+  readonly selectedNetworks: ReadonlyArray<string>;
+  readonly availableNetworks: ReadonlyArray<string>;
+  readonly group?: AccountGroup;
+  readonly identity?: NostrKeyRef;
+};
+
+export type ConnectionGrant = {
+  readonly accounts: ReadonlyArray<string>;
+  readonly network: string;
+  /** Optional explicit CAIP-25 scope selection (`network -> CAIP-10 or raw addresses`). */
+  readonly scopes?: Readonly<Record<string, ReadonlyArray<string>>>;
+  /** Optional explicit subset of previewed networks when `scopes` is omitted. */
+  readonly networks?: ReadonlyArray<string>;
+  /** The `nostr` namespace's grant: the identity's pubkey and the origin's policy. */
+  readonly nostr?: { readonly pubkey: string; readonly policy: NostrPolicy };
+  /** The `lightning` namespace's grant: the origin's policy. */
+  readonly lightning?: { readonly policy: LightningPolicy };
+};
+
 export type ConnectionState = {
   readonly sessions: Readonly<Record<string, ConnectionSession>>;
   readonly pending: Readonly<Record<string, PendingConnection>>;
@@ -900,22 +934,35 @@ export class ConnectionController extends Controller<ConnectionState> {
   }
 
   /**
+   * Builds a prospective CAIP-25 connection preview for pending request `id`. By default zero
+   * accounts and zero networks are selected; the caller commits only the user's explicit selection.
+   */
+  async previewConnection(id: string): Promise<ConnectionPreview> {
+    const owner = this.requireOwner();
+    const entry = this.getState().pending[id];
+    if (entry === undefined) {
+      throw new Error(`unknown connection request ${id}`);
+    }
+    const groupBefore = this.options.selectedGroup();
+    const identityBefore = this.identity;
+    const preview = await this.buildPreview(entry);
+    if (
+      this.admission !== owner ||
+      !sameGroup(groupBefore, this.options.selectedGroup()) ||
+      !sameIdentity(identityBefore, this.identity)
+    ) {
+      throw unauthorized();
+    }
+    return preview;
+  }
+
+  /**
    * The host's approval, by id: the accounts granted (of the app's selected group for a
    * chain/lightning grant, of the active identity for `nostr`) and the network. The whole
    * derivation, merge and persist runs inside the session write queue, so a concurrent group switch
    * cannot interleave.
    */
-  async approveConnection(
-    id: string,
-    grant: {
-      readonly accounts: ReadonlyArray<string>;
-      readonly network: string;
-      /** The `nostr` namespace's grant: the identity's pubkey and the origin's policy. */
-      readonly nostr?: { readonly pubkey: string; readonly policy: NostrPolicy };
-      /** The `lightning` namespace's grant: the origin's policy. */
-      readonly lightning?: { readonly policy: LightningPolicy };
-    },
-  ): Promise<ConnectionSession> {
+  async approveConnection(id: string, grant: ConnectionGrant): Promise<ConnectionSession> {
     this.requireOwner();
     const entry = this.getState().pending[id];
     const waiter = this.waiters.get(id);
@@ -981,7 +1028,9 @@ export class ConnectionController extends Controller<ConnectionState> {
         currentNetwork:
           entry.activate === false && existing !== undefined
             ? existing.currentNetwork
-            : grant.network,
+            : grant.network !== ""
+              ? grant.network
+              : (Object.keys(scopes)[0] ?? existing?.currentNetwork ?? ""),
         ...(sessionGroup === undefined ? {} : { group: sessionGroup }),
         ...(sessionIdentity === undefined ? {} : { identity: sessionIdentity }),
         ...(sessionTronNetwork === undefined ? {} : { tronNetwork: sessionTronNetwork }),
@@ -1399,124 +1448,268 @@ export class ConnectionController extends Controller<ConnectionState> {
     return Object.fromEntries(entries);
   }
 
+  private async buildPreview(entry: PendingConnection): Promise<ConnectionPreview> {
+    const scopes: Record<string, ConnectionPreviewScope> = {};
+    const makeScope = (
+      availableAccounts: ReadonlyArray<string>,
+      methods: ReadonlyArray<string>,
+      notifications: ReadonlyArray<string>,
+    ): ConnectionPreviewScope => ({
+      availableAccounts,
+      selectedAccounts: [],
+      methods,
+      notifications,
+    });
+    const base = {
+      id: entry.id,
+      origin: entry.origin,
+      kind: entry.kind,
+      namespace: entry.namespace,
+      risk: entry.risk,
+      selectedAccounts: [],
+      selectedNetworks: [],
+    };
+    if (entry.namespace === "nostr") {
+      const identity = this.activeIdentity();
+      if (identity === undefined) {
+        throw userRejectedRequest("no nostr identity is selected");
+      }
+      const pubkey = (await this.options.nostrPubkey(identity)).toLowerCase();
+      scopes["nostr"] = makeScope([`nostr:${pubkey}`], NOSTR_METHODS, []);
+      return { ...base, scopes, availableNetworks: ["nostr"], identity };
+    }
+    const group = this.options.selectedGroup();
+    if (group === undefined) {
+      throw new Error("no account group is selected");
+    }
+    if (entry.namespace === "lightning") {
+      scopes["lightning"] = makeScope(
+        [`spark:${group.walletId}:${String(group.groupIndex)}`],
+        LIGHTNING_METHODS,
+        [],
+      );
+      return { ...base, scopes, availableNetworks: ["lightning"], group };
+    }
+    const enabled = this.options.enabledNetworks();
+    if (entry.namespace === "solana") {
+      const networks = enabled.filter(
+        (n) => n.startsWith("solana:") && (entry.network === undefined || n === entry.network),
+      );
+      for (const network of networks) {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- deterministic scope ordering
+        const address = await this.options.solanaAddress(group, network);
+        scopes[network] = makeScope([caip10(network, address)], SOLANA_METHODS, ["change"]);
+      }
+      return { ...base, scopes, availableNetworks: networks, group };
+    }
+    if (entry.namespace === "tron") {
+      const networks = enabled.filter(
+        (n) => n.startsWith("tron:") && (entry.network === undefined || n === entry.network),
+      );
+      for (const network of networks) {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- deterministic scope ordering
+        const address = await this.options.tronAddress(group, network);
+        scopes[network] = makeScope([caip10(network, address)], TRON_METHODS, TRON_NOTIFICATIONS);
+      }
+      return { ...base, scopes, availableNetworks: networks, group };
+    }
+    if (entry.namespace === "bip122") {
+      const networks = enabled.filter(
+        (n) => n.startsWith("bip122:") && (entry.network === undefined || n === entry.network),
+      );
+      for (const network of networks) {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- deterministic scope ordering
+        const scope = await this.bitcoinScope(group, network);
+        scopes[network] = makeScope(scope.accounts, scope.methods, scope.notifications);
+      }
+      return { ...base, scopes, availableNetworks: networks, group };
+    }
+    const networks = enabled.filter(
+      (n) =>
+        evmChainId(n) !== undefined &&
+        (entry.kind === "network" ? n === entry.network : entry.network === undefined || n === entry.network),
+    );
+    for (const network of networks) {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- deterministic scope ordering
+      const address = (await this.options.evmAddress(group, network)).toLowerCase();
+      scopes[network] = makeScope(
+        [caip10(network, address)],
+        SESSION_METHODS,
+        SESSION_NOTIFICATIONS,
+      );
+    }
+    return { ...base, scopes, availableNetworks: networks, group };
+  }
+
   /**
-   * The scopes a grant produces, bound to the app's selected group (chain/lightning namespaces) or
-   * the active identity (`nostr`) — read at write-queue turn, not request time.
+   * The scopes a grant produces, validated strictly against a fresh preview built at write-queue
+   * turn so no unpreviewed network or foreign account can be persisted.
    */
   private async grantScopes(
     entry: PendingConnection,
-    grant: Parameters<ConnectionController["approveConnection"]>[1],
+    grant: ConnectionGrant,
   ): Promise<{
     readonly scopes: Record<string, ConnectionScope>;
     readonly group?: AccountGroup;
     readonly identity?: NostrKeyRef;
     readonly tronNetwork?: string;
   }> {
-    const scopes: Record<string, ConnectionScope> = {};
+    const preview = await this.buildPreview(entry);
+    const matchAccount = (network: string, raw: string): string => {
+      const scope = preview.scopes[network];
+      if (scope === undefined) {
+        throw invalidParams(`${network} is not in the connection request`);
+      }
+      const evm = network.startsWith("eip155:");
+      const candidate = evm ? raw.toLowerCase() : raw;
+      const prefixed = candidate.startsWith(`${network}:`) ? candidate : caip10(network, candidate);
+      const found = scope.availableAccounts.find((a) => (evm ? a.toLowerCase() : a) === prefixed);
+      if (found === undefined) {
+        throw invalidParams("only previewed accounts can be granted");
+      }
+      return found;
+    };
+    const dedupe = (items: ReadonlyArray<string>): string[] => [...new Set(items)];
+
     if (entry.namespace === "nostr") {
       if (grant.nostr === undefined) {
         throw invalidParams("a nostr connection needs the identity's pubkey and policy");
       }
-      const identity = this.activeIdentity();
-      if (identity === undefined) {
-        throw userRejectedRequest("no nostr identity is selected");
-      }
-      const identityRaw = await this.options.nostrPubkey(identity);
-      const identityPubkey = identityRaw.toLowerCase();
-      if (grant.nostr.pubkey.toLowerCase() !== identityPubkey) {
+      const available = preview.scopes["nostr"]?.availableAccounts[0];
+      if (available === undefined || `nostr:${grant.nostr.pubkey.toLowerCase()}` !== available) {
         throw invalidParams("only the active identity can be granted");
       }
-      scopes["nostr"] = {
-        accounts: [`nostr:${identityPubkey}`],
-        methods: NOSTR_METHODS,
-        notifications: [],
+      if (grant.scopes !== undefined) {
+        const keys = Object.keys(grant.scopes);
+        if (keys.length !== 1 || keys[0] !== "nostr" || (grant.scopes["nostr"]?.length ?? 0) === 0) {
+          throw invalidParams("invalid nostr scope selection");
+        }
+        for (const account of grant.scopes["nostr"] ?? []) {
+          matchAccount("nostr", account);
+        }
+      }
+      return {
+        scopes: {
+          nostr: { accounts: [available], methods: NOSTR_METHODS, notifications: [] },
+        },
+        ...(preview.identity === undefined ? {} : { identity: preview.identity }),
       };
-      return { scopes, identity };
     }
+
     if (entry.namespace === "lightning") {
       if (grant.lightning === undefined) {
         throw invalidParams("a lightning connection needs the origin's policy");
       }
-      const group = this.options.selectedGroup();
-      if (group === undefined) {
-        throw new Error("no account group is selected");
+      const available = preview.scopes["lightning"]?.availableAccounts[0];
+      if (available === undefined) {
+        throw invalidParams("no lightning account is available");
       }
-      scopes["lightning"] = {
-        accounts: [`spark:${group.walletId}:${String(group.groupIndex)}`],
-        methods: LIGHTNING_METHODS,
-        notifications: [],
+      if (grant.scopes !== undefined) {
+        const keys = Object.keys(grant.scopes);
+        if (
+          keys.length !== 1 ||
+          keys[0] !== "lightning" ||
+          (grant.scopes["lightning"]?.length ?? 0) === 0
+        ) {
+          throw invalidParams("invalid lightning scope selection");
+        }
+        for (const account of grant.scopes["lightning"] ?? []) {
+          matchAccount("lightning", account);
+        }
+      }
+      return {
+        scopes: {
+          lightning: { accounts: [available], methods: LIGHTNING_METHODS, notifications: [] },
+        },
+        ...(preview.group === undefined ? {} : { group: preview.group }),
       };
-      return { scopes, group };
     }
-    const group = this.options.selectedGroup();
-    if (group === undefined) {
-      throw new Error("no account group is selected");
-    }
-    if (entry.namespace === "solana") {
-      const solanaNetworks = this.options.enabledNetworks().filter((n) => n.startsWith("solana:"));
-      const solanaEntries = await Promise.all(
-        solanaNetworks.map(async (network): Promise<[string, ConnectionScope]> => {
-          const address = await this.options.solanaAddress(group, network);
-          return [
-            network,
-            {
-              accounts: [caip10(network, address)],
-              methods: SOLANA_METHODS,
-              notifications: ["change"],
-            },
-          ];
-        }),
-      );
-      Object.assign(scopes, Object.fromEntries(solanaEntries));
-      return { scopes, group };
-    }
-    if (entry.namespace === "tron") {
-      const tronNetworks = this.options.enabledNetworks().filter((n) => n.startsWith("tron:"));
-      if (!tronNetworks.includes(grant.network)) {
-        throw invalidParams(`${grant.network} is not an enabled TRON network`);
+
+    const scopes: Record<string, ConnectionScope> = {};
+    if (grant.scopes !== undefined) {
+      const selectedNetworks = Object.keys(grant.scopes);
+      if (selectedNetworks.length === 0) {
+        throw invalidParams("at least one network scope must be selected");
       }
-      const tronEntries = await Promise.all(
-        tronNetworks.map(async (network): Promise<[string, ConnectionScope]> => {
-          const address = await this.options.tronAddress(group, network);
-          return [
-            network,
-            {
-              accounts: [caip10(network, address)],
-              methods: TRON_METHODS,
-              notifications: TRON_NOTIFICATIONS,
-            },
-          ];
-        }),
-      );
-      Object.assign(scopes, Object.fromEntries(tronEntries));
-      return { scopes, group, tronNetwork: grant.network };
+      for (const network of selectedNetworks) {
+        const offered = preview.scopes[network];
+        const chosen = grant.scopes[network];
+        if (offered === undefined || chosen === undefined || chosen.length === 0) {
+          throw invalidParams(`${network} must select at least one previewed account`);
+        }
+        if (entry.kind === "network" && network !== entry.network) {
+          throw invalidParams(`connection request ${entry.id} is for ${String(entry.network)}`);
+        }
+        scopes[network] = {
+          accounts: dedupe(chosen.map((account) => matchAccount(network, account))),
+          methods: offered.methods,
+          notifications: offered.notifications,
+        };
+      }
+      if (grant.network !== "" && scopes[grant.network] === undefined) {
+        throw invalidParams(`${grant.network} is not in the selected scopes`);
+      }
+      const tronNetwork =
+        entry.namespace === "tron"
+          ? grant.network !== ""
+            ? grant.network
+            : selectedNetworks[0]
+          : undefined;
+      return {
+        scopes,
+        ...(preview.group === undefined ? {} : { group: preview.group }),
+        ...(tronNetwork === undefined ? {} : { tronNetwork }),
+      };
     }
-    if (entry.namespace === "bip122") {
-      const bitcoinNetworks = this.options.enabledNetworks().filter((n) => n.startsWith("bip122:"));
-      const bitcoinEntries = await Promise.all(
-        bitcoinNetworks.map(async (network): Promise<[string, ConnectionScope]> => [
-          network,
-          await this.bitcoinScope(group, network),
-        ]),
-      );
-      Object.assign(scopes, Object.fromEntries(bitcoinEntries));
-      return { scopes, group };
+
+    const selectedNetworks = dedupe(
+      grant.networks ?? (grant.network !== "" ? [grant.network] : []),
+    );
+    if (selectedNetworks.length === 0) {
+      throw invalidParams("at least one enabled network must be selected");
     }
-    const chainId = evmChainId(grant.network);
-    if (chainId === undefined || !this.options.enabledNetworks().includes(grant.network)) {
-      throw invalidParams(`${grant.network} is not an enabled EVM network`);
+    if (grant.accounts.length === 0) {
+      throw invalidParams("at least one previewed account must be selected");
     }
-    const derived = await this.options.evmAddress(group, grant.network);
-    const own = derived.toLowerCase();
-    if (grant.accounts.length === 0 || grant.accounts.some((a) => a.toLowerCase() !== own)) {
-      throw invalidParams("only the selected group's account can be granted");
+    for (const network of selectedNetworks) {
+      const offered = preview.scopes[network];
+      if (offered === undefined) {
+        throw invalidParams(`${network} is not an enabled ${entry.namespace} network`);
+      }
+      if (entry.kind === "network" && network !== entry.network) {
+        throw invalidParams(`connection request ${entry.id} is for ${String(entry.network)}`);
+      }
+      const matched =
+        selectedNetworks.length === 1
+          ? grant.accounts.map((account) => matchAccount(network, account))
+          : grant.accounts.filter((account) => {
+              const evm = network.startsWith("eip155:");
+              const candidate = evm ? account.toLowerCase() : account;
+              const prefixed = candidate.startsWith(`${network}:`)
+                ? candidate
+                : caip10(network, candidate);
+              return offered.availableAccounts.some((a) => (evm ? a.toLowerCase() : a) === prefixed);
+            });
+      if (matched.length === 0) {
+        throw invalidParams(`no previewed account selected for ${network}`);
+      }
+      scopes[network] = {
+        accounts: dedupe(matched.map((account) => matchAccount(network, account))),
+        methods: offered.methods,
+        notifications: offered.notifications,
+      };
     }
-    scopes[grant.network] = {
-      accounts: [caip10(grant.network, own)],
-      methods: SESSION_METHODS,
-      notifications: SESSION_NOTIFICATIONS,
+    const tronNetwork =
+      entry.namespace === "tron"
+        ? grant.network !== "" && scopes[grant.network] !== undefined
+          ? grant.network
+          : selectedNetworks[0]
+        : undefined;
+    return {
+      scopes,
+      ...(preview.group === undefined ? {} : { group: preview.group }),
+      ...(tronNetwork === undefined ? {} : { tronNetwork }),
     };
-    return { scopes, group };
   }
 
   private newSessionId(): string {

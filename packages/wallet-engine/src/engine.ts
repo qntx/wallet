@@ -328,6 +328,7 @@ export type WalletEngine = {
     | "pending"
     | "sessionAccounts"
     | "previewAccounts"
+    | "previewConnection"
     | "nostrIdentity"
     | "isEnabled"
     | "approveConnection"

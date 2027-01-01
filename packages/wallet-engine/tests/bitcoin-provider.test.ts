@@ -196,7 +196,14 @@ async function connect(r: Rig, purposes: string[]): Promise<BitcoinWalletAccount
   await until(() => r.engine.connections.pending().length > 0);
   const [entry] = r.engine.connections.pending();
   expect(entry).toMatchObject({ namespace: "bip122", kind: "connect" });
-  await r.engine.connections.approveConnection(entry?.id ?? "", { accounts: [], network: MAINNET });
+  const preview = await r.engine.connections.previewConnection(entry?.id ?? "");
+  await r.engine.connections.approveConnection(entry?.id ?? "", {
+    accounts: [],
+    network: MAINNET,
+    scopes: Object.fromEntries(
+      Object.entries(preview.scopes).map(([net, scope]) => [net, scope.availableAccounts]),
+    ),
+  });
   return ((await pending) as { accounts: BitcoinWalletAccount[] }).accounts;
 }
 

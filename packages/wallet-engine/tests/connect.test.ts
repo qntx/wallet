@@ -569,9 +569,14 @@ describe("session binding", () => {
     await vi.waitFor(() => {
       expect(r.connections.pending()).toHaveLength(1);
     });
-    await r.connections.approveConnection(pendingId(r), {
-      accounts: [await r.addressAt(0)],
-      network: MAINNET,
+    const id = pendingId(r);
+    const preview = await r.connections.previewConnection(id);
+    await r.connections.approveConnection(id, {
+      accounts: [],
+      network: SOL_NET,
+      scopes: Object.fromEntries(
+        Object.entries(preview.scopes).map(([net, scope]) => [net, scope.availableAccounts]),
+      ),
     });
     await pending;
     r.select({ walletId: r.walletId, groupIndex: 1 }, false);
@@ -786,9 +791,14 @@ describe("sign-in origin binding", () => {
     await vi.waitFor(() => {
       expect(r.connections.pending()).toHaveLength(1);
     });
-    await r.connections.approveConnection(pendingId(r.connections), {
-      accounts: [await r.addressAt(0)],
-      network: MAINNET,
+    const id = pendingId(r.connections);
+    const preview = await r.connections.previewConnection(id);
+    await r.connections.approveConnection(id, {
+      accounts: [],
+      network: SOL_NET,
+      scopes: Object.fromEntries(
+        Object.entries(preview.scopes).map(([net, scope]) => [net, scope.availableAccounts]),
+      ),
     });
     await connected;
     const text =

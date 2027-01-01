@@ -241,9 +241,13 @@ async function connect(r: Rig): Promise<SolanaWalletAccount> {
   const pending = r.engine.solanaWallet.handle(SITE, { method: "standard:connect" });
   await until(() => r.engine.connections.pending().length > 0);
   const [entry] = r.engine.connections.pending();
+  const preview = await r.engine.connections.previewConnection(entry?.id ?? "");
   await r.engine.connections.approveConnection(entry?.id ?? "", {
     accounts: [],
     network: SOL_NET,
+    scopes: Object.fromEntries(
+      Object.entries(preview.scopes).map(([net, scope]) => [net, scope.availableAccounts]),
+    ),
   });
   const { accounts } = (await pending) as { accounts: SolanaWalletAccount[] };
   const [account] = accounts;

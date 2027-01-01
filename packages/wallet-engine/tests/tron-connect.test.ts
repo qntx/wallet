@@ -613,9 +613,13 @@ describe("ConnectionController tron namespace", () => {
         { kind: "connect", namespace: "tron" },
       );
       const [entry] = connections.pending();
+      const preview = await connections.previewConnection(entry!.id);
       const session = await connections.approveConnection(entry!.id, {
         accounts: [],
         network: TRON_NET,
+        scopes: Object.fromEntries(
+          Object.entries(preview.scopes).map(([net, scope]) => [net, scope.availableAccounts]),
+        ),
       });
       await pending;
       return session;
@@ -833,9 +837,13 @@ describe("WalletEngine facade", () => {
         expect(engine.connections.pending()).not.toHaveLength(0);
       });
       const [entry] = engine.connections.pending();
+      const preview = await engine.connections.previewConnection(entry!.id);
       await engine.connections.approveConnection(entry!.id, {
         accounts: [],
         network: TRON_NET,
+        scopes: Object.fromEntries(
+          Object.entries(preview.scopes).map(([net, scope]) => [net, scope.availableAccounts]),
+        ),
       });
       await connecting;
       expect(engine.connections.session(ORIGIN)?.tronNetwork).toBe(TRON_NET);

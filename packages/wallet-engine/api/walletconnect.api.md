@@ -961,17 +961,7 @@ class ConnectionController extends Controller<ConnectionState> {
     constructor(options: ConnectionControllerOptions);
     activeIdentity(): NostrKeyRef | undefined;
     admit(): Promise<void>;
-    approveConnection(id: string, grant: {
-        readonly accounts: ReadonlyArray<string>;
-        readonly network: string;
-        readonly nostr?: {
-            readonly pubkey: string;
-            readonly policy: NostrPolicy;
-        };
-        readonly lightning?: {
-            readonly policy: LightningPolicy;
-        };
-    }): Promise<ConnectionSession>;
+    approveConnection(id: string, grant: ConnectionGrant): Promise<ConnectionSession>;
     authorize(origin: string, network: string, method: string): ConnectionSession;
     checkOrigin(origin: string | WalletConnectOrigin | MiniAppOrigin): ConnectionOrigin;
     // (undocumented)
@@ -991,6 +981,7 @@ class ConnectionController extends Controller<ConnectionState> {
     // (undocumented)
     pending(): ReadonlyArray<PendingConnection>;
     previewAccounts(network: string): Promise<SessionAccounts | undefined>;
+    previewConnection(id: string): Promise<ConnectionPreview>;
     // (undocumented)
     rejectConnection(id: string): void;
     request(caller: ConnectionOrigin, input: ConnectionRequest): Promise<ConnectionSession>;
@@ -1028,7 +1019,45 @@ type ConnectionControllerOptions = {
 };
 
 // @public (undocumented)
+type ConnectionGrant = {
+    readonly accounts: ReadonlyArray<string>;
+    readonly network: string;
+    readonly scopes?: Readonly<Record<string, ReadonlyArray<string>>>;
+    readonly networks?: ReadonlyArray<string>;
+    readonly nostr?: {
+        readonly pubkey: string;
+        readonly policy: NostrPolicy;
+    };
+    readonly lightning?: {
+        readonly policy: LightningPolicy;
+    };
+};
+
+// @public (undocumented)
 type ConnectionOrigin = DappOrigin;
+
+// @public (undocumented)
+type ConnectionPreview = {
+    readonly id: string;
+    readonly origin: ConnectionOrigin;
+    readonly kind: PendingConnection["kind"];
+    readonly namespace: PendingConnection["namespace"];
+    readonly risk: ReadonlyArray<RiskFinding>;
+    readonly scopes: Readonly<Record<string, ConnectionPreviewScope>>;
+    readonly selectedAccounts: ReadonlyArray<string>;
+    readonly selectedNetworks: ReadonlyArray<string>;
+    readonly availableNetworks: ReadonlyArray<string>;
+    readonly group?: AccountGroup_2;
+    readonly identity?: NostrKeyRef;
+};
+
+// @public (undocumented)
+type ConnectionPreviewScope = {
+    readonly availableAccounts: ReadonlyArray<string>;
+    readonly selectedAccounts: ReadonlyArray<string>;
+    readonly methods: ReadonlyArray<string>;
+    readonly notifications: ReadonlyArray<string>;
+};
 
 // @public
 type ConnectionRequest = {
@@ -4440,7 +4469,7 @@ type WalletEngine = {
     };
     readonly nfts: HostController<NftController, "setVisible" | "load" | "loadMore" | "refresh" | "detail" | "collection" | "floor" | "setHidden" | "inscriptions">;
     readonly notifications: HostController<NotificationsController, "setToken" | "enable" | "disable" | "receive">;
-    readonly connections: HostController<ConnectionController, "admit" | "withdraw" | "checkOrigin" | "invalidateOrigin" | "session" | "pending" | "sessionAccounts" | "previewAccounts" | "nostrIdentity" | "isEnabled" | "approveConnection" | "rejectConnection" | "revoke" | "setCurrentNetwork" | "setTronNetwork" | "activeIdentity" | "setActiveIdentity" | "nostrPolicy" | "lightningPolicy" | "establishWalletConnect" | "authorize" | "touch">;
+    readonly connections: HostController<ConnectionController, "admit" | "withdraw" | "checkOrigin" | "invalidateOrigin" | "session" | "pending" | "sessionAccounts" | "previewAccounts" | "previewConnection" | "nostrIdentity" | "isEnabled" | "approveConnection" | "rejectConnection" | "revoke" | "setCurrentNetwork" | "setTronNetwork" | "activeIdentity" | "setActiveIdentity" | "nostrPolicy" | "lightningPolicy" | "establishWalletConnect" | "authorize" | "touch">;
     readonly eip1193: Pick<Eip1193Handler, "handle" | "subscribe">;
     readonly nip07: Pick<Nip07Handler, "handle">;
     readonly webln: Pick<WeblnHandler, "handle">;

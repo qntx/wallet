@@ -194,15 +194,13 @@ export class BitcoinWalletHandler implements BitcoinHandler {
     }
     const grant = this.options.connections.session(caller.origin);
     const { group, addresses } = binding;
-    const accounts = await Promise.all(
-      purposes.map(async (purpose) => {
-        const account = await this.walletAccount(group, network, purpose);
-        if (account.address !== addresses[BITCOIN_PURPOSES.indexOf(purpose)]) {
-          throw new ProviderError(-32603, "the session's account does not derive for its group");
-        }
-        return account;
-      }),
+    const derived = await Promise.all(
+      purposes.map(async (purpose) => this.walletAccount(group, network, purpose)),
     );
+    const accounts = derived.filter((account) => addresses.includes(account.address));
+    if (accounts.length === 0) {
+      throw new ProviderError(4100, "the wallet is not connected");
+    }
     // WalletConnect also derives these for unsolicited events; only its request adapter credits use.
     if (caller.kind !== "walletconnect" && grant !== undefined) {
       await this.options.connections.touch(grant);
@@ -242,9 +240,11 @@ export class BitcoinWalletHandler implements BitcoinHandler {
       throw new ProviderError(4100, "no bitcoin account for this origin");
     }
     const { address, message } = signMessageParams(request.params);
-    const purpose = BITCOIN_PURPOSES.find(
-      (p) => binding.addresses[BITCOIN_PURPOSES.indexOf(p)] === address,
-    );
+    if (!binding.addresses.includes(address)) {
+      throw new ProviderError(4100, "account is not a connected account");
+    }
+    const derived = await this.purposeMap(binding.group, network);
+    const purpose = derived.get(address);
     if (purpose === undefined) {
       throw new ProviderError(4100, "account is not a connected account");
     }
@@ -305,10 +305,9 @@ export class BitcoinWalletHandler implements BitcoinHandler {
     ) {
       throw invalidParams("chain is not the connected network");
     }
+    const derived = await this.purposeMap(binding.group, network);
     const templateOf = (address: string): BitcoinAccount["template"] => {
-      const purpose = BITCOIN_PURPOSES.find(
-        (p) => binding.addresses[BITCOIN_PURPOSES.indexOf(p)] === address,
-      );
+      const purpose = binding.addresses.includes(address) ? derived.get(address) : undefined;
       if (purpose === undefined) {
         throw new ProviderError(4100, "account is not a connected account");
       }
@@ -361,6 +360,19 @@ export class BitcoinWalletHandler implements BitcoinHandler {
    * A `change` event's accounts, derived only from the session after the write: the binding's
    * `payment` and `ordinals` accounts — empty when the session is gone or none are bound.
    */
+  private async purposeMap(
+    group: { readonly walletId: string; readonly groupIndex: number },
+    network: string,
+  ): Promise<ReadonlyMap<string, BitcoinPurpose>> {
+    const pairs = await Promise.all(
+      BITCOIN_PURPOSES.map(async (purpose) => {
+        const account = await this.options.bitcoinAccount(group, network, purpose);
+        return [account.address, purpose] as const;
+      }),
+    );
+    return new Map(pairs);
+  }
+
   private async sessionAccountsChanged(
     session: ConnectionSession | undefined,
     selectedGroup: AccountGroup | undefined,
@@ -375,9 +387,9 @@ export class BitcoinWalletHandler implements BitcoinHandler {
     }
     try {
       const accounts = await Promise.all(
-        BITCOIN_PURPOSES.map(async (purpose, index) => {
+        BITCOIN_PURPOSES.map(async (purpose) => {
           const account = await this.walletAccount(binding.group, network, purpose);
-          return account.address === binding.addresses[index] ? account : undefined;
+          return binding.addresses.includes(account.address) ? account : undefined;
         }),
       );
       return accounts.filter((account) => account !== undefined);

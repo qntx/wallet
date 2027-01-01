@@ -19,7 +19,10 @@ export type { SetTimer } from "./timer.ts";
 export { ConnectionAdmission, ConnectionController } from "./connect/controller.ts";
 export type {
   AccountGroup as ConnectionAccountGroup,
+  ConnectionGrant,
   ConnectionOrigin,
+  ConnectionPreview,
+  ConnectionPreviewScope,
   ConnectionRequest,
   ConnectionScope,
   ConnectionSession,
