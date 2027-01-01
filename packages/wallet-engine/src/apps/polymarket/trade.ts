@@ -400,8 +400,10 @@ const unlockedStore = async <T>(fn: () => Promise<T>): Promise<T> => {
   }
 };
 
+type OrderIdentity = Pick<StoredOrder, "orderId" | "wallet" | "assetId" | "side">;
+
 const matchesStoredOrder = (
-  entry: StoredOrder,
+  entry: OrderIdentity,
   row: {
     readonly id: string;
     readonly makerAddress: string;
@@ -508,7 +510,7 @@ export function createPolymarketTrade(
 
   type Pending = {
     readonly group: AppGroup;
-    readonly orderId: string;
+    readonly order: OrderIdentity;
     readonly since: number;
   };
   /* Outcomes that resolved `unknown`, awaiting a provable status — keyed `group|orderId`,
@@ -538,22 +540,22 @@ export function createPolymarketTrade(
   const probe = async (entry: Pending): Promise<void> => {
     let outcome: PolymarketOrderOutcome;
     try {
-      const found = await options.account.order(entry.group, entry.orderId);
-      if (found === undefined) {
-        return; // still absent — the timer re-asks until the window closes
+      const found = await options.account.order(entry.group, entry.order.orderId);
+      if (found === undefined || !matchesStoredOrder(entry.order, found)) {
+        return; // still absent or mismatched — the timer re-asks until the window closes
       }
-      outcome = reconcileStatus(entry.orderId, found.status, found);
+      outcome = reconcileStatus(entry.order.orderId, found.status, found);
     } catch {
       return; // a failed late read stays pending — the timer re-asks
     }
     if (outcome.kind === "unknown") {
       return; // an unrecognised status proves nothing — a correction must be provable; re-ask
     }
-    const key = pendingKey(entry.group, entry.orderId);
+    const key = pendingKey(entry.group, entry.order.orderId);
     if (pending.get(key) === entry) {
       pending.delete(key);
-      await removeOrder(entry.group, entry.orderId).catch(() => undefined);
-      emit({ group: entry.group, orderId: entry.orderId, outcome });
+      await removeOrder(entry.group, entry.order.orderId).catch(() => undefined);
+      emit({ group: entry.group, orderId: entry.order.orderId, outcome });
     }
   };
 
@@ -564,7 +566,7 @@ export function createPolymarketTrade(
         void (async (): Promise<void> => {
           for (const entry of pending.values()) {
             if (options.now() - entry.since >= RECONCILE_LATE_WINDOW_MS) {
-              pending.delete(pendingKey(entry.group, entry.orderId)); // expired: stays unknown
+              pending.delete(pendingKey(entry.group, entry.order.orderId)); // expired: stays unknown
             } else {
               // oxlint-disable-next-line eslint/no-await-in-loop -- sequential polls keep the weight bounded.
               await probe(entry);
@@ -576,18 +578,18 @@ export function createPolymarketTrade(
     }
   };
 
-  const registerPending = (group: AppGroup, orderId: string, signedIn: number): void => {
+  const registerPending = (group: AppGroup, order: OrderIdentity, signedIn: number): void => {
     if (signedIn !== session || options.wallet.getSnapshot().vault.status !== "unlocked") {
       return; // a locked session drops its pending ids — nothing account-bound survives it
     }
-    const key = pendingKey(group, orderId);
+    const key = pendingKey(group, order.orderId);
     if (!pending.has(key) && pending.size >= MAX_UNRESOLVED) {
       const [oldest] = pending.keys();
       if (oldest !== undefined) {
         pending.delete(oldest);
       }
     }
-    pending.set(key, { group, orderId, since: options.now() });
+    pending.set(key, { group, order, since: options.now() });
     schedulePoll();
   };
 
@@ -633,7 +635,7 @@ export function createPolymarketTrade(
    */
   const reconcile = async (
     group: AppGroup,
-    orderId: string,
+    order: OrderIdentity,
     signedIn: number,
   ): Promise<PolymarketOrderOutcome> => {
     let waited = 0;
@@ -645,11 +647,11 @@ export function createPolymarketTrade(
       }
       try {
         // oxlint-disable-next-line eslint/no-await-in-loop -- each read waits for the previous
-        const found = await options.account.order(group, orderId);
-        if (found !== undefined) {
-          const outcome = reconcileStatus(orderId, found.status, found);
+        const found = await options.account.order(group, order.orderId);
+        if (found !== undefined && matchesStoredOrder(order, found)) {
+          const outcome = reconcileStatus(order.orderId, found.status, found);
           if (outcome.kind === "unknown") {
-            registerPending(group, orderId, signedIn);
+            registerPending(group, order, signedIn);
           }
           return outcome;
         }
@@ -657,17 +659,18 @@ export function createPolymarketTrade(
         /* A failed read proves nothing either way. */
       }
     }
-    const cancel = await cancelAttempt(group, orderId);
-    registerPending(group, orderId, signedIn);
-    return { kind: "unknown", orderId, cancel };
+    const cancel = await cancelAttempt(group, order.orderId);
+    registerPending(group, order, signedIn);
+    return { kind: "unknown", orderId: order.orderId, cancel };
   };
 
   const settleAnswer = async (
     answer: SchemaOutput<typeof clobPostOrderResponse>,
     group: AppGroup,
-    orderId: string,
+    order: OrderIdentity,
     signedIn: number,
   ): Promise<PolymarketOrderOutcome> => {
+    const { orderId } = order;
     if (!answer.success) {
       return {
         kind: "rejected",
@@ -677,7 +680,7 @@ export function createPolymarketTrade(
     }
     /* A mismatched or missing order id is never trusted — reconcile like a malformed answer. */
     if (answer.orderID !== orderId) {
-      return reconcile(group, orderId, signedIn);
+      return reconcile(group, order, signedIn);
     }
     switch (answer.status) {
       case "live":
@@ -701,14 +704,14 @@ export function createPolymarketTrade(
       case "unmatched":
         return { kind: "unmatched", orderId };
       default:
-        return reconcile(group, orderId, signedIn);
+        return reconcile(group, order, signedIn);
     }
   };
 
   const settleError = async (
     error: unknown,
     group: AppGroup,
-    orderId: string,
+    order: OrderIdentity,
     signedIn: number,
   ): Promise<PolymarketOrderOutcome> => {
     if (error instanceof PolymarketError) {
@@ -734,7 +737,7 @@ export function createPolymarketTrade(
         error.category === "unavailable" ||
         error.category === "malformed"
       ) {
-        return reconcile(group, orderId, signedIn);
+        return reconcile(group, order, signedIn);
       }
     }
     /* unlock-required/not-enabled/clock-skew/invalid-input: definitive pre-post failures. */
@@ -760,7 +763,7 @@ export function createPolymarketTrade(
       params.orderType,
       params.kind === "limit" && params.postOnly === true,
     );
-    await recordOrder(group, {
+    const stored: StoredOrder = {
       orderId,
       wallet: draft.maker,
       assetId: draft.tokenId,
@@ -768,7 +771,8 @@ export function createPolymarketTrade(
       makerAmount: draft.makerAmount,
       takerAmount: draft.takerAmount,
       createdAt: Math.floor(options.now()),
-    });
+    };
+    await recordOrder(group, stored);
     let outcome: PolymarketOrderOutcome;
     try {
       const answer = await options.l2.request(
@@ -776,9 +780,9 @@ export function createPolymarketTrade(
         { method: "POST", path: "/order", body },
         clobPostOrderResponse,
       );
-      outcome = await settleAnswer(answer, group, orderId, signedIn);
+      outcome = await settleAnswer(answer, group, stored, signedIn);
     } catch (error) {
-      outcome = await settleError(error, group, orderId, signedIn);
+      outcome = await settleError(error, group, stored, signedIn);
     }
     if (outcome.kind !== "unknown") {
       await removeOrder(group, orderId).catch(() => undefined);
@@ -989,7 +993,7 @@ export function createPolymarketTrade(
         }
         if (outcome.kind === "unknown") {
           watchLock();
-          registerPending(group, entry.orderId, session);
+          registerPending(group, entry, session);
         } else {
           // oxlint-disable-next-line eslint/no-await-in-loop -- clear each resolved entry cleanly
           await removeOrder(group, entry.orderId);

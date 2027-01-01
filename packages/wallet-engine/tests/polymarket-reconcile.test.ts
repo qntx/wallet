@@ -108,6 +108,7 @@ const makeFetch = (
       return new Response("no record", { status: 404 });
     }
     if (url.pathname.startsWith("/data/order/")) {
+      const requestedId = url.pathname.slice("/data/order/".length);
       const attempt = state.orderLookup?.[lookups] ?? { status: 404, body: {} };
       lookups += 1;
       if (attempt === "error") {
@@ -116,7 +117,14 @@ const makeFetch = (
       if (attempt === "absent") {
         return new Response("not found", { status: 404 });
       }
-      return Response.json(attempt.body, { status: attempt.status });
+      const body =
+        typeof attempt.body === "object" &&
+        attempt.body !== null &&
+        !Array.isArray(attempt.body) &&
+        (attempt.body as Record<string, unknown>)["id"] === DEFAULT_ORDER_ID
+          ? { ...(attempt.body as Record<string, unknown>), id: requestedId }
+          : attempt.body;
+      return Response.json(body, { status: attempt.status });
     }
     if (url.pathname === "/order" && init?.method === "POST") {
       const post = state.post ?? {
@@ -223,8 +231,10 @@ const settled = async <T>(e: Pick<Env, "timers">, promise: Promise<T>): Promise<
   return promise;
 };
 
+const DEFAULT_ORDER_ID = `0x${"12".repeat(32)}`;
+
 const orderRow = (status: string, over: Record<string, unknown> = {}) => ({
-  id: `0x${"12".repeat(32)}`,
+  id: DEFAULT_ORDER_ID,
   status,
   owner: "f4f247b7-4ac7-ff29-a152-04fda0a8755a",
   maker_address: depositWallet,
@@ -669,7 +679,10 @@ const unitRig = (over: {
       order: async (_g: AppGroup, orderId: string) => {
         await Promise.resolve();
         reads.push(orderId);
-        return over.order === undefined ? undefined : over.order();
+        const row = over.order === undefined ? undefined : await over.order();
+        return row === undefined
+          ? undefined
+          : { id: orderId, makerAddress: depositWallet, assetId: ASSET, side: "BUY", ...row };
       },
     } as never,
     markets: { book: async () => Promise.resolve(book) } as never,
@@ -1070,7 +1083,7 @@ it("retains_recoverable_order_hashes_before_dispatch", async () => {
   await expect(lockedPlaced.outcome).rejects.toMatchObject({ category: "unlock-required" });
   expect(eLocked.requests.filter(isOrderPost)).toHaveLength(0);
 
-  // 3. 404 and spoofed row retain order hash; later MATCHED clears it.
+  // 3. 404, spoofed late probe(), and spoofed recover() retain order hash; later MATCHED clears it.
   const storeRetain = createMemoryEngineStore();
   const eCrash = makeEnvWithStore(storeRetain, {
     post: () => {
@@ -1086,15 +1099,48 @@ it("retains_recoverable_order_hashes_before_dispatch", async () => {
     {
       orderLookup: [
         "absent",
-        { status: 200, body: orderRow("LIVE", { id: pRetain.orderId, side: "SELL" }) },
+        {
+          status: 200,
+          body: orderRow("CANCELED", { id: pRetain.orderId, side: "SELL", size_matched: "0" }),
+        },
+        {
+          status: 200,
+          body: orderRow("LIVE", {
+            id: pRetain.orderId,
+            maker_address: "0x0000000000000000000000000000000000000099",
+          }),
+        },
         { status: 200, body: orderRow("MATCHED", { id: pRetain.orderId, size_matched: "10" }) },
       ],
     },
     { forbidPrepare: true },
   );
+  const lateCorrections: PolymarketOutcomeCorrection[] = [];
+  const stopCorrections = eSpoof.provider.trade.corrections.subscribe((c) => {
+    lateCorrections.push(c);
+  });
   await expect(eSpoof.provider.trade.recover(group)).resolves.toStrictEqual([
     { orderId: pRetain.orderId, outcome: { kind: "unknown", orderId: pRetain.orderId } },
   ]);
+  // Advance past RECONCILE_LATE_POLL_MS so probe() completes its read of the spoofed CANCELED row.
+  for (
+    let i = 0;
+    i < 50 && eSpoof.requests.filter((r) => r.url.pathname.startsWith("/data/order/")).length < 2;
+    i += 1
+  ) {
+    eSpoof.timers.pump();
+    // oxlint-disable-next-line eslint/no-await-in-loop -- wait for async probe read
+    await realDelay();
+  }
+  await realDelay();
+  stopCorrections();
+  expect(eSpoof.requests.filter((r) => r.url.pathname.startsWith("/data/order/"))).toHaveLength(2);
+  expect(lateCorrections).toStrictEqual([]);
+  const ordersKey = `${group.walletId}/${group.groupIndex}/orders`;
+  const afterSpoofProbe = await storeRetain.collection("apps.polymarket").get(ordersKey);
+  expect(afterSpoofProbe).toBeDefined();
+  expect(new TextDecoder().decode(afterSpoofProbe)).toContain(pRetain.orderId);
+
   await expect(eSpoof.provider.trade.recover(group)).resolves.toStrictEqual([
     { orderId: pRetain.orderId, outcome: { kind: "unknown", orderId: pRetain.orderId } },
   ]);
@@ -1105,6 +1151,26 @@ it("retains_recoverable_order_hashes_before_dispatch", async () => {
     },
   ]);
   await expect(eSpoof.provider.trade.recover(group)).resolves.toStrictEqual([]);
+
+  // 3b. In-call reconcile() rejects spoofed 0/+2s/+5s rows and retains the persisted order hash.
+  const storeSpoofReconcile = createMemoryEngineStore();
+  const eSpoofReconcile = makeEnvWithStore(storeSpoofReconcile, {
+    post: () => {
+      throw new Error("dropped");
+    },
+    orderLookup: [
+      { status: 200, body: orderRow("CANCELED", { side: "SELL", size_matched: "0" }) },
+      { status: 200, body: orderRow("LIVE", { asset_id: "999" }) },
+      { status: 200, body: orderRow("MATCHED", { id: `0x${"ff".repeat(32)}` }) },
+    ],
+  });
+  const pSpoofRec = await eSpoofReconcile.provider.trade.place(group, LIMIT_BUY);
+  await w.approve(pSpoofRec.requestId);
+  const spoofRecOutcome = await settled(eSpoofReconcile, pSpoofRec.outcome);
+  expect(spoofRecOutcome).toMatchObject({ kind: "unknown", orderId: pSpoofRec.orderId });
+  const afterSpoofRec = await storeSpoofReconcile.collection("apps.polymarket").get(ordersKey);
+  expect(afterSpoofRec).toBeDefined();
+  expect(new TextDecoder().decode(afterSpoofRec)).toContain(pSpoofRec.orderId);
 
   // 4. Corrupt encrypted ledger throws unavailable and preserves unreadable bytes.
   const storeCorrupt = createMemoryEngineStore();
