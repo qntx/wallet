@@ -260,7 +260,7 @@ export class Eip1193Handler {
       }
     }
     if (READ_ONLY.has(method)) {
-      return this.read(caller.origin, method, params);
+      return this.read(this.network(caller.origin), method, params);
     }
     throw new ProviderError(-32601, `${method} does not exist`);
   }
@@ -742,9 +742,10 @@ export class Eip1193Handler {
     if (!record) {
       throw missing;
     }
+    const { network, txIds, expected } = record;
     const { connections } = this.options;
     const authorized = () => {
-      const grant = connections.sessionAccounts(origin, record.network);
+      const grant = connections.sessionAccounts(origin, network);
       if (
         !grant ||
         (saved && !grant.addresses.some((address) => ownerOf(grant.group, address) === saved.owner))
@@ -754,13 +755,13 @@ export class Eip1193Handler {
     };
     authorized();
     if (show) {
-      this.options.showCallsStatus({ origin, txIds: record.txIds });
+      this.options.showCallsStatus({ origin, txIds });
       return null;
     }
     // Snapshot liveness with the prefix: an approval can settle while receipts are in flight.
     const active = this.activeBundles.has(key);
-    const atomic = "atomic" in record ? record.atomic : record.expected === 1;
-    const txs = record.txIds.map((txId) => this.options.txById(txId));
+    const atomic = "atomic" in record ? record.atomic : expected === 1;
+    const txs = txIds.map((txId) => this.options.txById(txId));
     const fetched = await Promise.all(
       txs.map(async (tx, i) => {
         const hash = saved?.hashes[i] ?? tx?.hash;
@@ -768,19 +769,26 @@ export class Eip1193Handler {
           return undefined;
         }
         try {
-          const receipt: unknown = await this.options.networks
-            .client(record.network)
-            .transport.request({ method: "eth_getTransactionReceipt", params: [hash] });
-          return isObject(receipt) && (receipt["status"] === "0x1" || receipt["status"] === "0x0")
-            ? {
-                logs: Array.isArray(receipt["logs"]) ? receipt["logs"] : [],
-                status: receipt["status"],
-                blockHash: receipt["blockHash"],
-                blockNumber: receipt["blockNumber"],
-                gasUsed: receipt["gasUsed"],
-                transactionHash: hash,
-              }
-            : undefined;
+          const receipt = await this.read(network, "eth_getTransactionReceipt", [hash]);
+          if (!isObject(receipt)) {
+            return undefined;
+          }
+          const { transactionHash = hash, status, logs, blockHash, blockNumber, gasUsed } = receipt;
+          if (
+            (status !== "0x1" && status !== "0x0") ||
+            typeof transactionHash !== "string" ||
+            transactionHash.toLowerCase() !== hash.toLowerCase()
+          ) {
+            return undefined;
+          }
+          return {
+            logs: Array.isArray(logs) ? logs : [],
+            status,
+            blockHash,
+            blockNumber,
+            gasUsed,
+            transactionHash: hash,
+          };
         } catch {
           return undefined;
         }
@@ -814,13 +822,12 @@ export class Eip1193Handler {
     });
     const [first = 400] = states;
     const partial =
-      states.some((state) => state !== first) ||
-      (first === 200 && states.length !== record.expected);
-    const receipts = fetched.filter((r): r is NonNullable<typeof r> => r !== undefined);
+      states.some((state) => state !== first) || (first === 200 && states.length !== expected);
+    const receipts = fetched.filter((receipt) => receipt !== undefined);
     return {
       version: "2.0.0",
       id,
-      chainId: hexChainId(record.network),
+      chainId: hexChainId(network),
       atomic,
       status: active || states.includes(100) ? 100 : partial ? 600 : first,
       ...(receipts.length > 0 ? { receipts } : {}),
@@ -828,12 +835,11 @@ export class Eip1193Handler {
   }
 
   private async read(
-    origin: string,
+    network: string,
     method: string,
     params: ReadonlyArray<unknown>,
   ): Promise<unknown> {
     const { networks } = this.options;
-    const network = this.network(origin);
     try {
       return await networks.client(network).transport.request({ method, params: [...params] });
     } catch (error) {

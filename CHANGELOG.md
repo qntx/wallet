@@ -16,6 +16,7 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   limit proposals, sign-in and session requests to host-enabled operations. Encrypted request
   receipts recover interrupted replies without repeating a signature or transfer.
 - EIP-5792 reserves bundle IDs before approval and recovers sequential call hashes after restart.
+  Status recovery ignores RPC receipts that identify a different transaction.
 - **Breaking:** `BrowserBridge.message` now takes `{ origin, isMainFrame }` instead of a URL.
   Subframes and legacy EVM signing methods are refused before dispatch.
 

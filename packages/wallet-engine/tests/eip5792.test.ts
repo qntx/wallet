@@ -399,6 +399,9 @@ describe("wallet_sendCalls", () => {
   it.each([
     [null, 100],
     [{ status: "unknown" }, 100],
+    [{ status: "0x1", transactionHash: `0x${"cc".repeat(32)}` }, 100],
+    [{ status: "0x0", transactionHash: `0x${"cc".repeat(32)}` }, 100],
+    [{ status: "0x1", transactionHash: null }, 100],
     [{ status: "0x1" }, 200],
     [{ status: "0x0" }, 500],
   ] as const)(
@@ -419,9 +422,12 @@ describe("wallet_sendCalls", () => {
       const restarted = world({ backing });
       restarted.rpc["eth_getTransactionReceipt"] = receipt;
       await restarted.start();
-      await expect(
-        restarted.handler.handle(SITE, { method: "wallet_getCallsStatus", params: [id] }),
-      ).resolves.toMatchObject({ atomic: true, status });
+      const lookup = { method: "wallet_getCallsStatus", params: [id] };
+      const reply = await restarted.handler.handle(SITE, lookup);
+      expect.assert(typeof reply === "object");
+      expect.assert(reply !== null);
+      expect(reply).toMatchObject({ atomic: true, status });
+      expect("receipts" in reply).toBe(status !== 100);
       expect(restarted.signedRequests).toHaveLength(0);
     },
   );
@@ -440,6 +446,7 @@ describe("wallet_sendCalls", () => {
     await w.nextRequest();
     // Capture durable state while the second call is still awaiting consent.
     const submitted = w.firstTransaction();
+    expect.assert(typeof submitted.hash === "string");
     expect(submitted.hash).toMatch(/^0x[0-9a-f]{64}$/);
     const backing = structuredClone(w.backing);
     backing.collections.delete("transactions");
@@ -448,14 +455,16 @@ describe("wallet_sendCalls", () => {
     expect(w.signedRequests).toHaveLength(1);
     const restarted = world({ backing });
     await restarted.start();
-    const mined = restarted.rpc["eth_getTransactionReceipt"];
     restarted.rpc["eth_getTransactionReceipt"] = null;
     const pending = await restarted.handler.handle(SITE, lookup);
     expect(pending).toMatchObject({ id, atomic: false, status: 100 });
     expect(pending).not.toHaveProperty("receipts");
     await expect(restarted.handler.handle(SITE, send)).rejects.toMatchObject({ code: 5720 });
 
-    restarted.rpc["eth_getTransactionReceipt"] = mined;
+    restarted.rpc["eth_getTransactionReceipt"] = {
+      transactionHash: `0x${submitted.hash.slice(2).toUpperCase()}`,
+      status: "0x1",
+    };
     await expect(restarted.handler.handle(SITE, lookup)).resolves.toMatchObject({
       id,
       atomic: false,
