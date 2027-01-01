@@ -195,6 +195,7 @@ const rig = (script: ChainScript) => {
   };
   const backing = createMemoryEngineStore();
   const relay = createPolymarketRelay({
+    random: (n) => new Uint8Array(n),
     chain,
     relayer,
     storage: createAppStorage("polymarket", () => backing),

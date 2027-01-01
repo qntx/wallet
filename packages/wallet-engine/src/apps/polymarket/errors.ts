@@ -33,7 +33,20 @@ export type PolymarketErrorCategory =
    * The relayer, the chain RPC and the host endpoint disagree on which account wallet exists, or
    * the code there is not the expected template — nothing is chosen.
    */
-  | "deployment-mismatch";
+  | "deployment-mismatch"
+  /** Disable could not confirm CLOB API-key and/or on-chain approval revocation. */
+  | "incomplete-revocation";
+
+export type PolymarketRemainingApproval = {
+  readonly kind: "token-allowance" | "operator";
+  readonly token: `0x${string}`;
+  readonly spender: `0x${string}`;
+};
+
+export type PolymarketRemainingRevocation = {
+  readonly apiKey: boolean;
+  readonly approvals: ReadonlyArray<PolymarketRemainingApproval>;
+};
 
 export class PolymarketError extends Error {
   readonly category: PolymarketErrorCategory;
@@ -44,6 +57,8 @@ export class PolymarketError extends Error {
   readonly status?: number;
   /** The server's parsed JSON error body when it was an object — `unavailable` only. */
   readonly body?: Readonly<Record<string, unknown>>;
+  /** Present on `incomplete-revocation`: exact unconfirmed API-key and on-chain approvals. */
+  readonly remaining?: PolymarketRemainingRevocation;
 
   constructor(
     category: PolymarketErrorCategory,
@@ -52,6 +67,7 @@ export class PolymarketError extends Error {
       readonly cause?: unknown;
       readonly status?: number;
       readonly body?: Readonly<Record<string, unknown>>;
+      readonly remaining?: PolymarketRemainingRevocation;
     },
   ) {
     super(message, { cause: options?.cause });
@@ -62,6 +78,9 @@ export class PolymarketError extends Error {
     }
     if (options?.body !== undefined) {
       this.body = options.body;
+    }
+    if (options?.remaining !== undefined) {
+      this.remaining = options.remaining;
     }
   }
 }

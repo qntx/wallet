@@ -259,14 +259,12 @@ const availabilityWorld = async (availability: AppAvailability | undefined) => {
     hyperliquid: false,
     polymarket: {
       builder: {
-        sign: async () => {
-          await Promise.resolve();
-          return {
-            POLY_BUILDER_API_KEY: "builder-key",
-            POLY_BUILDER_PASSPHRASE: "builder-passphrase",
-            POLY_BUILDER_SIGNATURE: "builder-signature",
-            POLY_BUILDER_TIMESTAMP: "1796003929",
-          };
+        submit: async (request) => {
+          const res = await fetch(`https://relayer-v2.polymarket.com${request.path}`, {
+            method: request.method,
+            body: request.body,
+          });
+          return (await res.json()) as { transactionID: string; state: string };
         },
       },
     },

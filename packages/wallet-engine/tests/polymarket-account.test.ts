@@ -42,6 +42,7 @@ import {
   dataValue,
   relayerDeployed,
 } from "../src/apps/polymarket/schemas.ts";
+import type { Schema } from "../src/apps/polymarket/schemas.ts";
 import { derivePolymarketWallets } from "../src/apps/polymarket/wallets.ts";
 import type { AppSocket } from "../src/apps/socket.ts";
 import { createAppStorage } from "../src/apps/storage.ts";
@@ -1398,7 +1399,7 @@ describe("polymarket account — hostile responses", () => {
   /** "parsed" | "typed" | "untyped" — what a mangled answer produced through the schema. */
   const outcome = async (
     body: unknown,
-    schema: z.ZodMiniType,
+    schema: Schema,
   ): Promise<"parsed" | "typed" | "untyped"> => {
     try {
       await http(body).request({ host: DATA_HOST, method: "GET", path: "/x" }, schema);
@@ -1409,7 +1410,7 @@ describe("polymarket account — hostile responses", () => {
   };
 
   /* fixture → the schema guarding it — one hostile pass per new schema. */
-  const CASES: ReadonlyArray<readonly [string, z.ZodMiniType]> = [
+  const CASES: ReadonlyArray<readonly [string, Schema]> = [
     ["account-positions", dataPositions],
     ["account-value", dataValue],
     ["account-activity", dataActivity],

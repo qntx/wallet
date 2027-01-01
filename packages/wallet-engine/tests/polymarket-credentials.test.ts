@@ -79,7 +79,7 @@ const http = (
     request: async (input, schema) => {
       await Promise.resolve();
       seen.push(input.headers ?? {});
-      return schema.parse(
+      const parsed = schema.safeParse(
         respond({
           method: input.method,
           path: input.path,
@@ -87,6 +87,10 @@ const http = (
           ...(input.body === undefined ? {} : { body: input.body }),
         }),
       );
+      if (!parsed.success) {
+        throw new Error("stub schema parse failed");
+      }
+      return parsed.data;
     },
     time: async () => {
       await Promise.resolve();
@@ -161,6 +165,107 @@ describe("polymarket credential store", () => {
     const before = warns.length;
     await expect(credentials.get(GROUP)).resolves.toBeUndefined();
     expect(warns).toHaveLength(before + 1);
+  });
+
+  // @spec WE-PM-REVOKE
+  it.each([
+    { phase: "api-key", revision: "invalid" },
+    { phase: "api-key", revision: `0x${"ab".repeat(16)}`, extra: true },
+    { phase: "revoked", revision: `0x${"ab".repeat(16)}` },
+  ])("preserves malformed $phase cancellation evidence (%#)", async (marker) => {
+    const memory = createMemoryEngineStore();
+    const storage = createAppStorage("polymarket", () => memory);
+    const raw = new TextEncoder().encode(
+      JSON.stringify({ operation: `0x${"cd".repeat(16)}`, ...marker }),
+    );
+    await storage.put(GROUP, "eip155:137", raw);
+    await expect(store(() => memory).snapshot(GROUP)).rejects.toMatchObject({
+      category: "malformed",
+    });
+    await expect(storage.get(GROUP, "eip155:137")).resolves.toStrictEqual(raw);
+  });
+
+  const owner = { phase: "api-key", operation: `0x${"ab".repeat(16)}` } as const;
+  const deletionRace = async (
+    outcome: "confirm" | "changed phase" | "changed owner" | "invalidated" | "unchanged" | "reset",
+  ) => {
+    const memory = createMemoryEngineStore();
+    const storage = createAppStorage("polymarket", () => memory);
+    const competitor = store(() => memory);
+    const marker = await competitor.transition(GROUP, await competitor.snapshot(GROUP), owner);
+    let winner = marker;
+    let writes = 0;
+    const credentials = createPolymarketCredentials({
+      logger,
+      storage: {
+        ...storage,
+        compareExchange: async (group, name, expected, next) => {
+          writes += 1;
+          if (writes <= 16) {
+            // Revisions are opaque, not ordered. Cross the full-width wrap in the middle.
+            const revision = `0x${BigInt.asUintN(128, BigInt(writes - 8))
+              .toString(16)
+              .padStart(32, "0")}`;
+            winner = await competitor.transition(group, winner, { ...owner, revision });
+          } else if (writes === 17) {
+            if (outcome === "changed phase") {
+              winner = await competitor.transition(group, winner, { ...owner, phase: "local" });
+            } else if (outcome === "changed owner") {
+              winner = await competitor.transition(group, winner, {
+                ...owner,
+                operation: `0x${"cd".repeat(16)}`,
+                revision: `0x${"ef".repeat(16)}`,
+              });
+            } else if (outcome === "reset") {
+              winner = await competitor.transition(group, winner, owner);
+            } else if (outcome === "unchanged") {
+              return false;
+            }
+          }
+          return storage.compareExchange(group, name, expected, next);
+        },
+      },
+    });
+    let notifications = 0;
+    const unsubscribe = credentials.onChange(() => {
+      notifications += 1;
+    });
+    const confirmation = credentials
+      .confirmDeletion(GROUP, marker, () => {
+        if (outcome === "invalidated" && writes === 16) {
+          throw new Error("invalidated");
+        }
+      })
+      .finally(unsubscribe);
+    return {
+      confirmation,
+      read: async () => competitor.snapshot(GROUP),
+      winner: () => winner,
+      notifications: () => notifications,
+    };
+  };
+
+  // @spec WE-PM-REVOKE
+  it("commits one confirmation across sixteen cancellation fences", async () => {
+    const race = await deletionRace("confirm");
+    await race.confirmation;
+    const persisted = await race.read();
+    expect(persisted.revocation).toStrictEqual({ ...owner, phase: "approvals" });
+    expect(race.notifications()).toBe(1);
+  });
+
+  // @spec WE-PM-REVOKE
+  it.each([
+    ["changed phase", { category: "busy" }],
+    ["changed owner", { category: "busy" }],
+    ["unchanged", { category: "busy" }],
+    ["reset", { category: "busy" }],
+    ["invalidated", { message: "invalidated" }],
+  ] as const)("stops confirmation after repeated cancellation (%s)", async (outcome, error) => {
+    const race = await deletionRace(outcome);
+    await expect(race.confirmation).rejects.toMatchObject(error);
+    await expect(race.read()).resolves.toStrictEqual(race.winner());
+    expect(race.notifications()).toBe(0);
   });
 
   it("a closed session maps every method to unlock-required", async () => {

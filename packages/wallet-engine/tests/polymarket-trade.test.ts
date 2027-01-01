@@ -170,6 +170,7 @@ const makeFetch = (
       return Response.json(answer.body, { status: answer.status });
     }
     if (url.pathname.startsWith("/data/order/")) {
+      const requestedId = url.pathname.slice("/data/order/".length);
       const attempt = state.orderLookup?.[lookups] ?? { status: 404, body: {} };
       lookups += 1;
       if (attempt === "error") {
@@ -178,7 +179,14 @@ const makeFetch = (
       if (attempt === "absent") {
         return new Response("not found", { status: 404 });
       }
-      return Response.json(attempt.body, { status: attempt.status });
+      const body =
+        typeof attempt.body === "object" &&
+        attempt.body !== null &&
+        !Array.isArray(attempt.body) &&
+        (attempt.body as Record<string, unknown>)["id"] === DEFAULT_ORDER_ID
+          ? { ...(attempt.body as Record<string, unknown>), id: requestedId }
+          : attempt.body;
+      return Response.json(body, { status: attempt.status });
     }
     if (url.pathname === "/order" && init?.method === "POST") {
       const post = state.post ?? {
@@ -322,8 +330,10 @@ const settled = async <T>(e: Pick<Env, "timers">, promise: Promise<T>): Promise<
   return promise;
 };
 
+const DEFAULT_ORDER_ID = `0x${"12".repeat(32)}`;
+
 const orderRow = (status: string, over: Record<string, unknown> = {}) => ({
-  id: `0x${"12".repeat(32)}`,
+  id: DEFAULT_ORDER_ID,
   status,
   owner: "f4f247b7-4ac7-ff29-a152-04fda0a8755a",
   maker_address: depositWallet,

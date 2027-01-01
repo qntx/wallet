@@ -1309,19 +1309,7 @@ export type PolymarketBookLevel = {
 // @public
 export type PolymarketBuilder = {
     readonly code?: `0x${string}`;
-    readonly sign: (request: {
-        readonly method: string;
-        readonly path: string;
-        readonly body: string;
-    }) => Promise<PolymarketBuilderHeaders>;
-};
-
-// @public
-export type PolymarketBuilderHeaders = {
-    readonly POLY_BUILDER_API_KEY: string;
-    readonly POLY_BUILDER_PASSPHRASE: string;
-    readonly POLY_BUILDER_SIGNATURE: string;
-    readonly POLY_BUILDER_TIMESTAMP: string;
+    readonly submit: (request: PolymarketRelayerSubmitRequest) => Promise<PolymarketRelayerSubmitResponse>;
 };
 
 // @public
@@ -1392,10 +1380,12 @@ export class PolymarketError extends Error {
         readonly cause?: unknown;
         readonly status?: number;
         readonly body?: Readonly<Record<string, unknown>>;
+        readonly remaining?: PolymarketRemainingRevocation;
     });
     readonly body?: Readonly<Record<string, unknown>>;
     // (undocumented)
     readonly category: PolymarketErrorCategory;
+    readonly remaining?: PolymarketRemainingRevocation;
     readonly status?: number;
 }
 
@@ -1433,7 +1423,9 @@ export type PolymarketErrorCategory =
 * The relayer, the chain RPC and the host endpoint disagree on which account wallet exists, or
 * the code there is not the expected template — nothing is chosen.
 */
-"deployment-mismatch";
+"deployment-mismatch" |
+/** Disable could not confirm CLOB API-key and/or on-chain approval revocation. */
+"incomplete-revocation";
 
 // @public (undocumented)
 export type PolymarketEvent = {
@@ -1523,6 +1515,14 @@ export type PolymarketMarket = {
     readonly questionId?: string;
     readonly question: string;
     readonly slug: string;
+    readonly terms?: {
+        readonly rules: string;
+        readonly resolutionSource: string;
+        readonly category: string;
+        readonly eventId: string;
+        readonly eventSlug: string;
+    };
+    readonly disputed: boolean;
     readonly outcomes: ReadonlyArray<string>;
     readonly assetIds: ReadonlyArray<string>;
     readonly version: "v1" | "v2";
@@ -1665,9 +1665,9 @@ export type PolymarketOrderOutcome =
 } |
 /**
 * The POST's fate is unknowable — the order may or may not exist; never blindly re-place (a
-* later-landing first order plus the retry is a duplicate position). `cancel` — present iff the
-* order was never seen — records the defensive `DELETE /order` attempt; `trade.corrections`
-* reports the eventual status for up to ten minutes.
+* later-landing first order plus the retry is a duplicate position). `cancel` records a defensive
+* `DELETE /order` attempt during placement. `trade.recover` only reads the venue, so an absent
+* `cancel` does not prove the venue saw it. Watch `trade.corrections` for up to ten minutes.
 */
     {
     readonly kind: "unknown";
@@ -1836,11 +1836,30 @@ export type PolymarketQuoteFees = {
 };
 
 // @public
+export type PolymarketRecoveredOrder = {
+    readonly orderId: string;
+    readonly outcome: PolymarketOrderOutcome;
+};
+
+// @public
 export type PolymarketRejectReason = "balance-or-allowance" | "tick" | "min-size" | "market-closed" | "post-only-cross" | "fok-unfilled" | "invalid-signature" | "rate-limited" | "close-only" | "other";
 
 // @public (undocumented)
+export type PolymarketRelayerSubmitRequest = {
+    readonly method: "POST";
+    readonly path: "/submit";
+    readonly body: string;
+};
+
+// @public (undocumented)
+export type PolymarketRelayerSubmitResponse = {
+    readonly transactionID: string;
+    readonly state: string;
+};
+
+// @public (undocumented)
 export type PolymarketRelayRecord = {
-    readonly kind: "withdraw" | "redeem" | "merge";
+    readonly kind: "withdraw" | "redeem" | "merge" | "revoke" | "approve";
     readonly wallet: `0x${string}`;
     readonly nonce: string;
     readonly deadline: number;
@@ -1853,6 +1872,19 @@ export type PolymarketRelayStatus = {
 } | {
     readonly kind: "pending" | "settled" | "expired";
     readonly record: PolymarketRelayRecord;
+};
+
+// @public (undocumented)
+export type PolymarketRemainingApproval = {
+    readonly kind: "token-allowance" | "operator";
+    readonly token: `0x${string}`;
+    readonly spender: `0x${string}`;
+};
+
+// @public (undocumented)
+export type PolymarketRemainingRevocation = {
+    readonly apiKey: boolean;
+    readonly approvals: ReadonlyArray<PolymarketRemainingApproval>;
 };
 
 // @public (undocumented)
@@ -1895,7 +1927,7 @@ export type PolymarketSide = "BUY" | "SELL";
 export type PolymarketStablecoin = "USDC.e" | "USDC";
 
 // @public
-export type PolymarketStep = "locate-wallet" | "deploy-wallet" | "credentials" | "approvals" | "verify";
+export type PolymarketStep = "locate-wallet" | "deploy-wallet" | "credentials" | "approvals" | "verify" | "revoke";
 
 // @public
 export type PolymarketTokenBalance = {
@@ -1944,6 +1976,7 @@ export type PolymarketTrading = {
         readonly market?: string;
         readonly assetId?: string;
     }) => Promise<PolymarketCancelResult>;
+    readonly recover: (group: AppGroup) => Promise<ReadonlyArray<PolymarketRecoveredOrder>>;
     readonly corrections: {
         readonly subscribe: (listener: (correction: PolymarketOutcomeCorrection) => void) => () => void;
     };

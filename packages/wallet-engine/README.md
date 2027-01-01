@@ -749,7 +749,7 @@ import { openIndexedDbEngineStore } from "@qntx/wallet-engine/idb";
 declare const engine: WalletEngine;
 declare const wallet: Wallet;
 declare const random: (length: number) => Uint8Array;
-declare const myBuilderEndpoint: PolymarketBuilder["sign"];
+declare const myBuilderEndpoint: PolymarketBuilder["submit"];
 
 const dataKey = await wallet.dataKeys.get("app-apps");
 const apps = await createApps({
@@ -777,7 +777,7 @@ const apps = await createApps({
       builder: { address: "0x…", feeRateTenthsBps: 10 }, // optional builder fee — see below
     }),
     polymarket({
-      builder: { code: "0x…", sign: myBuilderEndpoint }, // Remote Builder Signing — see below
+      builder: { code: "0x…", submit: myBuilderEndpoint }, // Host-authenticated relayer callback — see below
     }),
   ],
 });
@@ -954,10 +954,10 @@ const apps = createApps({
   gateway: { url },
   apps: [
     polymarket({
-      // The host's Remote Builder Signing oracle — see "Builder signing" below.
+      // The host's authenticated relayer callback — see "Builder signing" below.
       builder: {
         code: "0x…", // optional attribution written into orders; absent = zero code
-        sign: async ({ method, path, body }) => postToYourBuilderEndpoint({ method, path, body }),
+        submit: async ({ method, path, body }) => postToYourBuilderEndpoint({ method, path, body }),
       },
     }),
   ],
@@ -996,14 +996,18 @@ deposit — or any trading path — therefore never targets a wallet the chain d
 | Placing/cancelling orders                                                            | works when the wallet is already deployed + approved | the CLOB needs only L2 + the order signature; `builder` field zero = unattributed |
 | Deposit (EOA → deposit-wallet pUSD)                                                  | works                                                | an ordinary Polygon transaction, user pays POL gas                                |
 
+For market details, read `apps.polymarket.markets.market(slug)`. Display `market.disputed` even
+when `market.terms` is absent. Render `terms.rules`, `terms.resolutionSource` and `terms.category`
+as plain text, not HTML or links. Use `terms.eventId` and `terms.eventSlug` for the verified parent.
+Incomplete venue facts omit `terms`; a conflicting parent rejects with `malformed`.
+
 ### Builder signing
 
-Relayer submissions are HMAC'd by a builder API key **the app never holds**: `builder.sign`
-receives `{ method, path, body }` and must return the four `POLY_BUILDER_API_KEY /
-POLY_BUILDER_PASSPHRASE / POLY_BUILDER_SIGNATURE / POLY_BUILDER_TIMESTAMP` headers — the engine
-sends the exact `body` string it signed. The host endpoint must authenticate its caller and should
-restrict `path` to `/submit`. Builder secrets belong on the host's server — never in the app, and
-never proxied through the gateway.
+Relayer submissions go through the host's authenticated server worker: `builder.submit` receives
+`{ method, path, body }` and returns `{ transactionID, state }` — no `POLY_BUILDER_*` headers or
+builder secrets ever reach the client (passing them in config is rejected synchronously). The host
+endpoint must authenticate its caller and restrict `path` to `/submit`. A 10-second callback
+timeout leaves submission uncertain: reconcile deployment or batch status rather than resending.
 
 ### Enablement
 
@@ -1014,9 +1018,19 @@ a fixed 8-call table, signed as one `DepositWallet` `Batch` and submitted throug
 `verify` — each writing `{ step, requestId, error }` so a lock or crash resumes without repeating
 finished work. Statuses: `disabled`, `enabling`, `enabled`, `needs-reauthorization`,
 `needs-migration`, `unavailable`. `renew` does not apply — CLOB credentials do not expire.
-`disable({ revoke: true })` asks the CLOB to `DELETE /auth/api-key` first and then drops the
-stored credential record; a local delete alone is **not** a revoke — the same wallet re-derives the same credentials,
-so always use `revoke: true` to cut the key off server-side.
+`disable({ revoke: true })` requires `"OK"` from `DELETE /auth/api-key` to confirm key revocation.
+It atomically replaces the local credential with a non-secret recovery marker before contacting
+the CLOB, revokes active allowances and operators through a `DepositWallet` batch and checks
+each approval again on-chain. If the store refuses the transition, no revoke is dispatched.
+Canceling enablement before the key creation request preserves the previous revocation state.
+Even after repeated cancellations, an instance deleting the key can record confirmation as long
+as it still owns the pending deletion. It never repeats the DELETE or overwrites a replacement key.
+Once key creation is dispatched, the previous key's deletion no longer proves revocation. If saving the
+new key fails, a full revoke needs fresh `ClobAuth` approval to derive it in memory, just as after
+a local-only disable. A pending approval batch remains unconfirmed until it settles or expires.
+On partial failure the engine keeps `status: "disabled"` and `step: "revoke"` and throws
+`PolymarketError("incomplete-revocation")` naming `remaining: { apiKey, approvals }` so a retry
+finishes only what remains. Always pass `revoke: true` to cut off the key server-side too.
 
 Eligibility: `enable` accepts `available` **and** `close-only` jurisdictions (close-only users need
 credentials to sell and withdraw); `blocked` and unknown/error answers fail closed with
@@ -1054,8 +1068,16 @@ saw is **not** proven absent, so the engine attempts `DELETE /order` by id befor
 attempt's result rides the outcome as `cancel` — and registers the id for the late reconcile:
 `trade.corrections` re-asks `order` every 10 s for 10 minutes and emits the eventual status once.
 `unknown` means the order may or may not exist — it MUST NOT be blindly re-placed, because a
-later-landing first order plus the retry is a duplicate position. A `canceled` outcome or
-correction carries `making`, the row's `size_matched`: `making` > "0" is a partial fill taken
+later-landing first order plus the retry is a duplicate position. After authorization and clock
+checks but before dispatching `POST /order`, the engine persists the hash in encrypted storage
+(`apps.polymarket`, key `<walletId>/<groupIndex>/orders`). If the session ends or credentials
+change before the HTTP handoff, the engine refuses the send and clears that unsent reservation
+when storage is available. After a restart call `await trade.recover(group)` to reconcile
+persisted hashes by `GET /data/order/{id}` with zero re-signing or duplicate posts. If the hash is
+already pending or the group has 64 unresolved orders, dispatch fails with `busy` rather than
+replacing recovery records. Recover those orders first. Recovery removes resolved hashes together
+only after completing every lookup. Negative, malformed or excessive fills remain unresolved.
+A `canceled` outcome or correction carries `making`, the row's `size_matched`: `making` > "0" is a partial fill taken
 before the cancel landed, so only the unfilled remainder is free to re-place — and
 `unknown.cancel.kind === "canceled"` only says the defensive DELETE removed the _remaining_ size,
 never that nothing filled. Cancels
@@ -1116,17 +1138,18 @@ eligibility is unknown.
 
 ### Relayer operations and restart
 
-Withdraw, redeem and merge share one relayer lane (`relay.ts`). A batch's idempotency key is the
-deposit wallet's on-chain `nonce()` — read from chain, never from the relayer — so a retry before
-the batch lands reuses the same nonce and at most one execution exists. Before any batch submits,
-the engine persists `{ kind, wallet, nonce, deadline, createdAt }` in the app's encrypted storage;
-`relay.reconcile(group)` decides that record from chain facts alone:
+Withdraw, redeem, merge, approve and revoke reserve one shared relayer lane before reading the
+deposit wallet's on-chain `nonce()`. A competing batch gets `busy` before approval. An unreadable
+reservation blocks dispatch with `malformed`. The encrypted reservation records its owner, kind,
+wallet, nonce, deadline and creation time before requesting a signature;
+`relay.reconcile(group)` decides that record from chain facts alone. Checking for pending approvals
+during revocation leaves unrelated results for the caller:
 
 - no record → `none`;
 - the wallet nonce moved past the record's → `settled` (the batch executed), dropped;
 - the 600-second deadline passed with the nonce unchanged → `expired` (it can never execute),
   dropped;
-- otherwise `pending` — and any new withdraw/redeem/merge is refused `PolymarketError("busy")`
+- otherwise `pending` — and any new batch is refused `PolymarketError("busy")`
   until reconcile settles it.
 
 A lost submit is never auto-resubmitted: the outcome resolves `unknown` and the record stays for

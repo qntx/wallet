@@ -1,5 +1,4 @@
 import { HttpRequestError, TimeoutError } from "viem";
-import * as z from "zod/mini";
 
 import type { Wallet } from "@qntx/wallet";
 
@@ -15,8 +14,10 @@ import {
   collateralBalance,
   MAX_WALLET_ORDERS,
   settlementWatermark,
+  unknownSchema,
   walletOrdersPage,
 } from "./schemas.ts";
+import type { SchemaOutput } from "./schemas.ts";
 import type { PolymarketWallets } from "./wallets.ts";
 
 const WINDOW_MS = 5000;
@@ -59,7 +60,7 @@ export type CollateralOptions =
       readonly onSelectedGroup: (listener: () => void) => () => void;
     };
 
-type Row = z.output<typeof walletOrdersPage>["data"][number];
+type Row = SchemaOutput<typeof walletOrdersPage>["data"][number];
 
 // Order lifecycle §Balance requirements: only unfilled BUY principal ties up pUSD. Keep
 // precision until the final per-order ceiling, even for a sub-micro share remainder.
@@ -362,7 +363,7 @@ export function createCollateralGuard(
         const answer = await l2.request(
           group,
           { method: "GET", path, query, observe },
-          z.unknown(),
+          unknownSchema,
         );
         check();
         return answer;

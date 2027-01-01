@@ -27,6 +27,30 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   previews with exact account/network commit validation, `wallet_addEthereumChain` enables disabled
   built-in EVM networks only after approval (returning `4902` otherwise), and approved
   `wallet_watchAsset` verifies on-chain ERC-20 metadata and persists `addedBy` website provenance.
+- `@qntx/wallet-engine/apps/polymarket`: `trade.place` persists recoverable EIP-712 order hashes in
+  encrypted storage before `POST /order` dispatch, and `trade.recover(group)` reconciles lost
+  replies across restart without re-signing or re-posting.
+- `@qntx/wallet-engine/apps/polymarket`: `disable` with `revoke: true` now verifies CLOB API-key
+  and on-chain token/operator approval revocation, throwing
+  `PolymarketError("incomplete-revocation")` with exact `remaining` items on partial failure and
+  preserving `step: "revoke"` for retry.
+- `@qntx/wallet-engine/apps/polymarket`: `PolymarketMarket.terms` exposes verified rules,
+  resolution source, category, `eventId` and `eventSlug`, and `PolymarketMarket.disputed` marks
+  UMA disputes. Incomplete venue facts omit `terms`; conflicting parent associations reject with
+  `PolymarketError("malformed")`. (#655)
+
+### Changed
+
+- `@qntx/wallet-engine/apps/polymarket`: deposit-wallet deploys and batches submit through the
+  host-authenticated `builder.submit({ method, path, body })` callback with zero client-side
+  `POLY_BUILDER_*` headers (`builder.sign` and client builder headers/secrets are rejected before
+  dispatch).
+
+### Fixed
+
+- `@qntx/wallet-engine/apps/polymarket`: concurrent claims, withdrawals and merges reserve
+  deposit-wallet nonces atomically via `compareExchange` before opening an approval request,
+  preserving the winning recovery record on lost replies and releasing it on pre-submit failure.
 
 ## [0.21.0] - 2027-01-01
 
