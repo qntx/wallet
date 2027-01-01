@@ -475,18 +475,15 @@ it("reserves_nonce_atomically_across_claims_and_withdrawals", async () => {
       cur.pop();
     }
   };
-  gen([], 3);
-  // Add representative length-4 concurrent & recovery schedules.
-  schedules.push(
-    ["lose-withdraw", "claim", "reconcile", "withdraw"],
-    ["lose-withdraw", "advance", "reconcile", "claim"],
-    ["lose-withdraw", "expire", "reconcile", "withdraw"],
-    ["reject-claim", "withdraw", "claim", "reconcile"],
-  );
+  gen([], 4);
   const runNonceSchedule = async (seq: Op[]) => {
     let nowMs = 1_795_270_107_000;
     let chainNonce = 7n;
-    const submittedNonces = new Set<string>();
+    const submitted: bigint[] = [];
+    const expected: bigint[] = [];
+    const results: unknown[] = [];
+    const outcomes: Array<{ category: string } | { message: string } | { kind: string }> = [];
+    let reserved = false;
     const backing = createMemoryEngineStore();
     const storage = createAppStorage("polymarket", () => backing);
     const group = { walletId: "w", groupIndex: 0 };
@@ -516,9 +513,7 @@ it("reserves_nonce_atomically_across_claims_and_withdrawals", async () => {
         deploy: async () => Promise.resolve(),
         submitBatch: async ({ nonce }) => {
           await Promise.resolve();
-          const key = nonce.toString(10);
-          expect(submittedNonces.has(key)).toBe(false);
-          submittedNonces.add(key);
+          submitted.push(nonce);
           if (loseNext) {
             loseNext = false;
             throw new Error("socket hangup");
@@ -547,8 +542,10 @@ it("reserves_nonce_atomically_across_claims_and_withdrawals", async () => {
     for (const op of seq) {
       if (op === "advance") {
         chainNonce += 1n;
+        reserved = false;
       } else if (op === "expire") {
         nowMs += 601_000;
+        reserved = false;
       } else if (op === "reconcile") {
         // oxlint-disable-next-line eslint/no-await-in-loop -- sequential schedule ops depend on prior nonce and store state
         await relay.reconcile(group);
@@ -556,25 +553,32 @@ it("reserves_nonce_atomically_across_claims_and_withdrawals", async () => {
         const kind = op === "claim" || op === "reject-claim" ? "redeem" : "withdraw";
         rejectNext = op === "reject-claim";
         loseNext = op === "lose-withdraw";
-        try {
-          // oxlint-disable-next-line eslint/no-await-in-loop -- sequential schedule ops depend on prior nonce and store state
-          const started = await relay.run({
+        if (!reserved && !rejectNext) {
+          expected.push(chainNonce);
+        }
+        const attempt = relay
+          .run({
             group,
             located,
             kind,
             calls: [{ target: PUSD, value: "0", data: "0x" }],
             metadata: kind,
-          });
-          // oxlint-disable-next-line eslint/no-await-in-loop -- sequential schedule ops depend on prior nonce and store state
-          await started.outcome;
-        } catch {
-          /* Expected busy or approval-rejected paths keep invariants intact. */
-        } finally {
-          rejectNext = false;
-          loseNext = false;
+          })
+          .then(async (started) => started.outcome);
+        // oxlint-disable-next-line eslint/no-await-in-loop -- the next operation depends on this outcome
+        results.push(await attempt.catch((error: unknown) => error));
+        if (reserved) {
+          outcomes.push({ category: "busy" });
+        } else if (op === "reject-claim") {
+          outcomes.push({ message: "approval rejected" });
+        } else {
+          reserved = op === "lose-withdraw";
+          outcomes.push({ kind: reserved ? "unknown" : "ok" });
         }
       }
     }
+    expect(submitted).toStrictEqual(expected);
+    expect(results).toMatchObject(outcomes);
   };
   await Promise.all(schedules.map(runNonceSchedule));
 });
