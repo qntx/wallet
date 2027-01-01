@@ -444,12 +444,13 @@ export function createPolymarketTrade(
 
   const recordOrder = async (group: AppGroup, entry: StoredOrder): Promise<void> =>
     updateLedger(group, (cur) => {
-      const next = cur.filter((item) => item.orderId.toLowerCase() !== entry.orderId.toLowerCase());
-      if (next.length >= MAX_UNRESOLVED) {
-        next.shift();
+      if (cur.length >= MAX_UNRESOLVED) {
+        throw new PolymarketError("busy", "order ledger full; recover pending orders first");
       }
-      next.push(entry);
-      return next;
+      if (cur.some((item) => item.orderId.toLowerCase() === entry.orderId.toLowerCase())) {
+        throw new PolymarketError("busy", "order already pending; recover it instead");
+      }
+      return [...cur, entry];
     });
 
   const removeOrder = async (group: AppGroup, orderId: string): Promise<void> => {

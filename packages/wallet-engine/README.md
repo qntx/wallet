@@ -1063,8 +1063,9 @@ attempt's result rides the outcome as `cancel` — and registers the id for the 
 later-landing first order plus the retry is a duplicate position. Before dispatching `POST /order`,
 the engine persists the order hash in encrypted storage (`apps.polymarket`, key
 `<walletId>/<groupIndex>/orders`); after a restart call `await trade.recover(group)` to reconcile
-persisted hashes by `GET /data/order/{id}` with zero re-signing or duplicate posts. A `canceled` outcome or
-correction carries `making`, the row's `size_matched`: `making` > "0" is a partial fill taken
+persisted hashes by `GET /data/order/{id}` with zero re-signing or duplicate posts. If the hash is
+already pending or the group has 64 unresolved orders, dispatch fails with `busy` rather than
+replacing recovery records. Recover those orders first. A `canceled` outcome or correction carries `making`, the row's `size_matched`: `making` > "0" is a partial fill taken
 before the cancel landed, so only the unfilled remainder is free to re-place — and
 `unknown.cancel.kind === "canceled"` only says the defensive DELETE removed the _remaining_ size,
 never that nothing filled. Cancels

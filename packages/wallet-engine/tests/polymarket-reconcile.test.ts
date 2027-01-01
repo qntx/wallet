@@ -1185,13 +1185,39 @@ it("retains_recoverable_order_hashes_before_dispatch", async () => {
     garbage,
   );
 
-  // 5. V3 length-4 schedule check on crash/restart/recover/clear invariants.
+  // Another writer fills the ledger or records this exact hash while approval is pending.
+  const assertContended = async (count: number) => {
+    const backing = createMemoryEngineStore();
+    const concurrent = makeEnvWithStore(backing, {
+      post: { status: 200, body: { success: false, errorMsg: "bad tick" } },
+    });
+    const pending = await concurrent.provider.trade.place(group, LIMIT_BUY);
+    const orders = Array.from({ length: count }, (_, i) => ({
+      ...persisted.orders[0],
+      orderId: count === 1 ? pending.orderId : `0x${i.toString(16).padStart(64, "0")}`,
+    }));
+    const bytes = new TextEncoder().encode(JSON.stringify({ ...persisted, orders }));
+    const collection = backing.collection("apps.polymarket");
+    await collection.put(ordersKey, bytes);
+    await w.approve(pending.requestId);
+    await expect(pending.outcome).rejects.toMatchObject({ category: "busy" });
+    expect(concurrent.requests.filter(isOrderPost)).toHaveLength(0);
+    await expect(collection.get(ordersKey)).resolves.toStrictEqual(bytes);
+  };
+  await assertContended(64);
+  await assertContended(1);
+
+  // 5. V3 schedules: crash, zero to three misses, resolution and empty recovery up to length four.
   const schedules = [
-    ["crash", "recover-404", "recover-live", "recover-empty"],
-    ["crash", "recover-404", "recover-matched", "recover-empty"],
-    ["crash", "recover-canceled", "recover-empty"],
     ["reject", "recover-empty"],
-  ] as const;
+    ["crash", "recover-404", "recover-404", "recover-404"],
+  ];
+  for (const status of ["recover-live", "recover-matched", "recover-canceled"]) {
+    for (let misses = 0; misses <= 2; misses += 1) {
+      const absent = Array.from({ length: misses }, () => "recover-404");
+      schedules.push(["crash", ...absent, status, "recover-empty"].slice(0, 4));
+    }
+  }
   const runRecoverSchedule = async (seq: ReadonlyArray<string>) => {
     const s = createMemoryEngineStore();
     let curOrderId = "";
