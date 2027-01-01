@@ -16,6 +16,8 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
   limit proposals, sign-in and session requests to host-enabled operations. Encrypted request
   receipts recover interrupted replies without repeating a signature or transfer.
 - EIP-5792 reserves bundle IDs before approval and recovers sequential call hashes after restart.
+- **Breaking:** `BrowserBridge.message` now takes `{ origin, isMainFrame }` instead of a URL.
+  Subframes and legacy EVM signing methods are refused before dispatch.
 
 - `@qntx/wallet-engine`: connection writes are fenced by a monotonic store generation
   (`ConnectionAdmission.Manual`, `admit()`, `withdraw()`), idle sessions expire live after 90

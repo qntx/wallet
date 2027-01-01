@@ -31,6 +31,7 @@ import type {
 import { encodeJson, evmChainId, evmSession, sameGroup, useSession } from "./controller.ts";
 import {
   ProviderError,
+  REFUSED_EVM_METHODS,
   internalError,
   invalidParams,
   limitExceeded,
@@ -149,15 +150,6 @@ export type Eip1193HandlerOptions = {
   readonly random: (length: number) => Uint8Array;
 };
 
-/** Refused outright, whatever the session. */
-const REFUSED: ReadonlySet<string> = new Set([
-  "eth_sign",
-  "eth_signTypedData",
-  "eth_signTypedData_v3",
-  "eth_signTransaction",
-  "eth_sendRawTransaction",
-]);
-
 const READ_ONLY: ReadonlySet<string> = new Set(
   EVM_RPC_METHODS.filter((m) => m !== "eth_sendRawTransaction" && m !== "eth_chainId"),
 );
@@ -219,7 +211,7 @@ export class Eip1193Handler {
       return use(async () => this.watchAsset(caller, request.network, request.params));
     }
     const params = paramList(request.params);
-    if (REFUSED.has(method)) {
+    if (REFUSED_EVM_METHODS.has(method)) {
       throw unsupportedMethod(method);
     }
     switch (method) {

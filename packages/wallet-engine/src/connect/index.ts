@@ -32,7 +32,12 @@ export { WeblnHandler } from "./webln.ts";
 export { FORBIDDEN_NOSTR_KINDS, Nip07Handler } from "./nip07.ts";
 export type { NostrPolicy } from "./controller.ts";
 export { ProviderError } from "./errors.ts";
-export type { BrowserBridge, BrowserBridgeOptions, BrowserProvider } from "./bridge.ts";
+export type {
+  BrowserBridge,
+  BrowserBridgeOptions,
+  BrowserProvider,
+  BrowserSender,
+} from "./bridge.ts";
 export { BROWSER_PROVIDERS, createBrowserBridge } from "./bridge.ts";
 export type {
   MiniApp,
@@ -58,35 +63,27 @@ export type ProviderInfo = {
   readonly rdns: string;
 };
 
-const ICON_PREFIX = /^data:image\/(png|svg\+xml|webp);base64,/;
-const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
+const ICON = /^data:image\/(?:png|svg\+xml|webp);base64,([A-Za-z0-9+/]+={0,2})$/;
 const RDNS_LABEL = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/;
 const MAX_ICON_B64 = 64 * 1024;
 
-const bad = (message: string): TypeError => new TypeError(`ProviderInfo: ${message}`);
-
 function checkInfo(info: ProviderInfo): ProviderInfo {
   if (typeof info !== "object" || info === null) {
-    throw bad("not an object");
+    throw new TypeError("invalid ProviderInfo");
   }
   const { name, icon, rdns } = info;
-  if (typeof name !== "string" || name.length === 0 || name.length > 64) {
-    throw bad("name must be 1–64 characters");
-  }
-  const iconMatch = typeof icon === "string" ? ICON_PREFIX.exec(icon) : null;
-  if (iconMatch === null) {
-    throw bad("icon is not a png/svg+xml/webp data URL");
-  }
-  const base64 = icon.slice(iconMatch[0].length);
-  if (base64.length > MAX_ICON_B64 || !BASE64.test(base64)) {
-    throw bad("icon base64 is empty or over 64 KiB");
-  }
+  const base64 = typeof icon === "string" ? ICON.exec(icon)?.[1] : undefined;
   if (
+    typeof name !== "string" ||
+    name.length === 0 ||
+    name.length > 64 ||
+    base64 === undefined ||
+    base64.length > MAX_ICON_B64 ||
     typeof rdns !== "string" ||
-    !rdns.split(".").every((label) => RDNS_LABEL.test(label)) ||
-    !rdns.includes(".")
+    !rdns.includes(".") ||
+    !rdns.split(".").every((label) => RDNS_LABEL.test(label))
   ) {
-    throw bad("rdns is not lowercase reverse-DNS labels");
+    throw new TypeError("invalid ProviderInfo name, icon or rdns");
   }
   return { name, icon, rdns };
 }

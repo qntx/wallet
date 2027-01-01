@@ -365,7 +365,7 @@ export const BROWSER_PROVIDERS: readonly ["eip1193", "nostr", "webln", "solana",
 
 // @public
 export type BrowserBridge = {
-    readonly message: (topUrl: string, data: string) => void;
+    readonly message: (sender: BrowserSender, data: string) => void;
     readonly navigated: (topUrl: string) => void;
     readonly dispose: () => void;
 };
@@ -384,6 +384,12 @@ type BrowserOrigin = {
 
 // @public (undocumented)
 export type BrowserProvider = (typeof BROWSER_PROVIDERS)[number];
+
+// @public
+export type BrowserSender = {
+    readonly origin: string;
+    readonly isMainFrame: boolean;
+};
 
 // @public (undocumented)
 type ChainApis = Omit<ReturnType<typeof chains>, "sign"> & {
@@ -1123,10 +1129,7 @@ export type MiniAppOrigin = {
 };
 
 // @public
-export type MiniAppSender = {
-    readonly origin: string;
-    readonly isMainFrame: boolean;
-};
+export type MiniAppSender = BrowserSender;
 
 // @public (undocumented)
 class NetworkController extends Controller<NetworkControllerState> {

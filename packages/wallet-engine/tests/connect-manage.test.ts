@@ -433,7 +433,7 @@ describe("connection fencing and live expiry", () => {
     expect(manual.getState().ready).toBe(false);
     const beforeCount = injected.length;
     bridge.message(
-      SITE,
+      { origin: SITE, isMainFrame: true },
       JSON.stringify({ v: 1, id: 1, doc: "d1", provider: "eip1193", method: "eth_accounts" }),
     );
     expect(injected).toHaveLength(beforeCount);

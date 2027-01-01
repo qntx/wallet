@@ -53,7 +53,6 @@ const PASSWORD = "correct horse battery staple";
 const VERIFY = { kind: "password" as const, password: PASSWORD };
 const MNEMONIC = "legal winner thank year wave sausage worth useful legal winner thank yellow";
 const PAGE_URL = "http://localhost:4176/tron.html";
-const ORIGIN = "http://localhost:4176";
 const TRON_NET = "tron:728126428";
 const INFO: ProviderInfo = {
   name: "Qntx Wallet",
@@ -434,8 +433,8 @@ async function openTron(context: BrowserContext) {
     inject: (script) => void page.evaluate(script),
     now: () => Date.now(),
   });
-  await page.exposeFunction("__qntxPostToHost", (json: string) => {
-    bridge.message(ORIGIN, json);
+  await page.exposeBinding("__qntxPostToHost", ({ frame }, json: string) => {
+    bridge.message({ origin: frame.url(), isMainFrame: frame === page.mainFrame() }, json);
   });
   await page.addInitScript(`window.ReactNativeWebView = { postMessage: window.__qntxPostToHost };`);
   await page.addInitScript(injectedScript(INFO, BROWSER_PROVIDERS));

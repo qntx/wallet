@@ -9,7 +9,7 @@ import type { MiniAppOrigin } from "../requests/types.ts";
 import type { BitcoinEvent, BitcoinHandler } from "./bitcoin.ts";
 import type { ConnectionController } from "./controller.ts";
 import type { Eip1193Event, Eip1193Handler } from "./eip1193.ts";
-import { ProviderError } from "./errors.ts";
+import { ProviderError, REFUSED_EVM_METHODS } from "./errors.ts";
 import type { Nip07Handler } from "./nip07.ts";
 import { BRIDGE_PROVIDERS, encodeMessage, parseRequest } from "./protocol.ts";
 import type { BridgeEventName, BridgeProvider } from "./protocol.ts";
@@ -20,16 +20,10 @@ import type { WeblnHandler } from "./webln.ts";
 /** The bridge the host's WebView message handler calls. */
 export type BrowserBridge = {
   /**
-   * `onMessage`: `topUrl` is the WebView's `nativeEvent.url` and `data` is `nativeEvent.data`. A
-   * message is accepted only when `topUrl`'s origin is the current top-level origin, so `topUrl`
-   * must be the URL of the frame that SENT the message, never the top-level URL: otherwise any
-   * frame inside a connected dApp could act under the dApp's origin. react-native-webview reports
-   * the sending frame from 13.13.5: on iOS the message's `frameInfo`, on Android the
-   * `WebMessageListener` source origin. Its Android fallback for a system WebView without
-   * `WEB_MESSAGE_LISTENER` (`addJavascriptInterface`) reaches every frame and reports the top-level
-   * URL; the in-app browser is not safe on such a WebView.
+   * Pass the sending frame's URL and main-frame bit from trusted native metadata. Never use the
+   * page payload, substitute the top URL, or use Android's `addJavascriptInterface` fallback.
    */
-  readonly message: (topUrl: string, data: string) => void;
+  readonly message: (sender: BrowserSender, data: string) => void;
   /** Top-level navigation completed: an origin change voids the old origin's pending work. */
   readonly navigated: (topUrl: string) => void;
   readonly dispose: () => void;
@@ -47,11 +41,14 @@ export const BROWSER_PROVIDERS = [
 
 export type BrowserProvider = (typeof BROWSER_PROVIDERS)[number];
 
-/** Trusted sender metadata observed by the mini-app host container. */
-export type MiniAppSender = {
+/** Trusted sender metadata observed by the browser host. */
+export type BrowserSender = {
   readonly origin: string;
   readonly isMainFrame: boolean;
 };
+
+/** Trusted sender metadata observed by the mini-app host container. */
+export type MiniAppSender = BrowserSender;
 
 /** A `provider: "host"` method call forwarded to the mini-app host handler. */
 export type MiniAppHostRequest = {
@@ -170,28 +167,24 @@ type HostHandler<Caller> = {
   readonly subscribe?: (listener: (event: MiniAppHostEvent) => void) => () => void;
 };
 
-type CoreConfig<Sender, Caller extends string | MiniAppOrigin> = BridgeOptions &
+type CoreConfig<Caller extends string | MiniAppOrigin> = BridgeOptions &
   Partial<BridgeHandlers> & {
     readonly host?: HostHandler<Caller>;
     readonly providers: ReadonlyArray<BridgeProvider>;
-    readonly accept: (
-      sender: Sender,
-    ) => { readonly key: string; readonly caller: Caller } | undefined;
+    readonly accept: (url: string) => { readonly key: string; readonly caller: Caller } | undefined;
     readonly activeKey: () => string | undefined;
     readonly deliver: (encoded: string) => void;
     readonly disposed: () => boolean;
   };
 
-type Core<Sender> = {
-  readonly message: (sender: Sender, data: string) => void;
+type Core = {
+  readonly message: BrowserBridge["message"];
   /** Forget the current document: it is retired and never accepted again. */
   readonly forgetDocument: () => void;
   readonly unsubscribeEvents: () => void;
 };
 
-function createCore<Sender, Caller extends string | MiniAppOrigin>(
-  config: CoreConfig<Sender, Caller>,
-): Core<Sender> {
+function createCore<Caller extends string | MiniAppOrigin>(config: CoreConfig<Caller>): Core {
   const { eip1193, nip07, webln, solana, bitcoin, tron, host, connections, now } = config;
   const handlers = { eip1193, nostr: nip07, webln, solana, bitcoin, tron, host };
   for (const provider of BRIDGE_PROVIDERS) {
@@ -203,13 +196,12 @@ function createCore<Sender, Caller extends string | MiniAppOrigin>(
     if (typeof handler?.handle !== "function") {
       throw new TypeError(`Supply a handler for ${provider}`);
     }
-    if (provider === "host" && (!("subscribe" in handler) || handler.subscribe === undefined)) {
-      continue;
-    }
+    const subscribe = "subscribe" in handler ? handler.subscribe : undefined;
     if (
       provider !== "nostr" &&
       provider !== "webln" &&
-      (!("subscribe" in handler) || typeof handler.subscribe !== "function")
+      !(provider === "host" && subscribe === undefined) &&
+      typeof subscribe !== "function"
     ) {
       throw new TypeError(`Supply a subscribe method for ${provider}`);
     }
@@ -248,16 +240,16 @@ function createCore<Sender, Caller extends string | MiniAppOrigin>(
   const active = (): boolean => !config.disposed() && connections.store.getState().ready;
 
   /** Events go to the current document; its id lets a stale page's listener ignore them. */
-  const emit = (payload: { readonly event: BridgeEventName; readonly data: unknown }): void => {
-    if (!active()) {
+  const emit = (origin: string, event: BridgeEventName, data: unknown): void => {
+    if (!active() || origin !== config.activeKey()) {
       return;
     }
     config.deliver(
       encodeMessage({
         qntx: 1,
         ...(currentDocument === undefined ? {} : { doc: currentDocument }),
-        event: payload.event,
-        data: payload.data,
+        event,
+        data,
       }),
     );
   };
@@ -268,49 +260,34 @@ function createCore<Sender, Caller extends string | MiniAppOrigin>(
         forgetDocument();
       }
     }),
-    handlers.eip1193?.subscribe((event) => {
-      if (event.origin !== config.activeKey()) {
-        return;
-      }
-      emit({ event: event.name, data: eventData(event) });
-    }),
-    handlers.solana?.subscribe((event: SolanaEvent) => {
-      if (event.origin !== config.activeKey()) {
-        return;
-      }
-      emit({
-        event: "standard:events",
-        data: { event: "change", params: { accounts: event.accounts } },
-      });
-    }),
-    handlers.bitcoin?.subscribe((event: BitcoinEvent) => {
-      if (event.origin !== config.activeKey()) {
-        return;
-      }
-      emit({
-        event: "bitcoin:events",
-        data: { event: "change", params: { accounts: event.accounts } },
-      });
-    }),
-    handlers.tron?.subscribe((event: TronEvent) => {
-      if (event.origin !== config.activeKey()) {
-        return;
-      }
-      emit({ event: "tron", data: event.state });
-    }),
+    handlers.eip1193?.subscribe((event) => emit(event.origin, event.name, eventData(event))),
+    handlers.solana?.subscribe(({ origin, accounts }: SolanaEvent) =>
+      emit(origin, "standard:events", { event: "change", params: { accounts } }),
+    ),
+    handlers.bitcoin?.subscribe(({ origin, accounts }: BitcoinEvent) =>
+      emit(origin, "bitcoin:events", { event: "change", params: { accounts } }),
+    ),
+    handlers.tron?.subscribe(({ origin, state }: TronEvent) => emit(origin, "tron", state)),
     handlers.host?.subscribe?.((event: MiniAppHostEvent) => {
-      if (event.origin !== undefined && event.origin !== config.activeKey()) {
-        return;
+      const origin = event.origin ?? config.activeKey();
+      if (origin !== undefined) {
+        emit(origin, event.event, event.data);
       }
-      emit({ event: event.event, data: event.data });
     }),
   ];
 
-  const message = (sender: Sender, data: string): void => {
-    if (!active()) {
+  const message = (sender: BrowserSender, data: string): void => {
+    if (
+      !active() ||
+      typeof sender !== "object" ||
+      sender === null ||
+      typeof sender.isMainFrame !== "boolean" ||
+      !sender.isMainFrame ||
+      typeof sender.origin !== "string"
+    ) {
       return;
     }
-    const accepted = config.accept(sender);
+    const accepted = config.accept(sender.origin);
     if (accepted === undefined) {
       return;
     }
@@ -350,8 +327,13 @@ function createCore<Sender, Caller extends string | MiniAppOrigin>(
       return;
     }
     highWater = id;
-    if (handler === undefined) {
-      const error = limited ? RATE_LIMITED : { code: 4200, message: "unsupported provider" };
+    if (handler === undefined || (provider === "eip1193" && REFUSED_EVM_METHODS.has(method))) {
+      const error = limited
+        ? RATE_LIMITED
+        : {
+            code: 4200,
+            message: handler === undefined ? "unsupported provider" : "unsupported method",
+          };
       config.deliver(encodeMessage({ qntx: 1, doc, id, error }));
       return;
     }
@@ -413,12 +395,11 @@ export function createBrowserBridge(options: BrowserBridgeOptions): BrowserBridg
     inject(`globalThis.__qntxReceive(${JSON.stringify(encoded)})`);
   };
 
-  const core = createCore<string, string>({
+  const core = createCore<string>({
     ...options,
     providers: checkedProviders(options.providers),
-    accept: (sender) => {
-      const origin = originOf(sender);
-      /* The page's top origin is the only source of truth; a foreign frame is dropped. */
+    accept: (url) => {
+      const origin = originOf(url);
       if (origin === undefined || origin !== topOrigin) {
         return undefined;
       }
@@ -521,21 +502,12 @@ export function createMiniAppBridge(options: MiniAppBridgeOptions): MiniAppBridg
   connections.checkOrigin(origin);
   let disposed = false;
 
-  const core = createCore<MiniAppSender, MiniAppOrigin>({
+  const core = createCore<MiniAppOrigin>({
     ...options,
     providers: BRIDGE_PROVIDERS,
     host: options.host ?? unsupportedHost,
-    accept: (sender) => {
-      if (
-        typeof sender !== "object" ||
-        sender === null ||
-        typeof sender.isMainFrame !== "boolean" ||
-        !sender.isMainFrame ||
-        typeof sender.origin !== "string"
-      ) {
-        return undefined;
-      }
-      if (parseOrigin(sender.origin) !== app.url) {
+    accept: (url) => {
+      if (parseOrigin(url) !== app.url) {
         return undefined;
       }
       return { key: origin.origin, caller: origin };

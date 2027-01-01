@@ -1518,8 +1518,9 @@ the same smoke passes with those globals installed.
 ### In-app browser
 
 Pass the same list to the page installer and the host bridge. The bridge independently rejects
-omitted providers, even if a page sends messages directly. To add Nostr or WebLN, select `nostr`
-or `webln` and pass `nip07: engine.nip07` or `webln: engine.webln`, respectively.
+omitted providers, even if a page sends messages directly. TRON, Nostr and WebLN require explicit
+selection (`tron`, `nostr`, `webln`) and the corresponding handler (`tron`, `nip07`, `webln`).
+The bridge refuses `eth_sign` and legacy typed-data signing methods before dispatch.
 
 ```ts
 import type { WalletEngine } from "@qntx/wallet-engine";
@@ -1541,16 +1542,12 @@ const bridge = createBrowserBridge({
 });
 ```
 
-`createBrowserBridge` attributes every page message to the origin of the URL the host passes as
-`topUrl`, and drops it unless that origin is the current top-level page. The host must therefore
-pass the URL of the frame that sent the message, never the top-level URL, or a cross-origin frame
-inside a connected dApp (an ad, a widget) could request accounts and signatures under the dApp's
-origin. Use react-native-webview 13.13.5 or later, which reports the sending frame in
-`nativeEvent.url` (the message's `frameInfo` on iOS, the `WebMessageListener` source origin on
-Android). On an Android system WebView without `WEB_MESSAGE_LISTENER`, react-native-webview falls
-back to `addJavascriptInterface`, which reaches every frame and reports the top-level URL; the
-in-app browser is not safe there. The injected provider installs itself only in the top-level
-document.
+Call `bridge.navigated(topUrl)` on top-level navigation. Pass
+`bridge.message({ origin: nativeEvent.url, isMainFrame: nativeEvent.isMainFrame }, nativeEvent.data)`
+using **trusted sending-frame metadata**, never fields from the page payload or the top URL.
+The injected provider and bridge only serve the top-level document. Same-origin subframes are
+also refused. If the host cannot supply both frame facts (including Android's
+`addJavascriptInterface` fallback), do not enable the bridge.
 
 ### Mini-apps
 
