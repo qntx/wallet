@@ -28,6 +28,7 @@ import type { SparkAccountRef } from "@qntx/wallet/protocol";
 
 import type { AddressBookController } from "../addresses/controller.ts";
 import { normalizeAddress } from "../addresses/normalize.ts";
+import type { TokenProvenance } from "../assets/controller.ts";
 import { unsignedSolanaWire } from "../chains/solana-wire.ts";
 import type { SolanaAccountCreation } from "../chains/solana.ts";
 import type { TronFeeQuote } from "../chains/tron.ts";
@@ -271,6 +272,8 @@ export type WatchAssetInput = {
   readonly account: AccountRef;
   readonly network: string;
   readonly address: string;
+  /** Optional page-claimed symbol, checked against the on-chain contract symbol. */
+  readonly symbol?: string;
 };
 
 /**
@@ -641,13 +644,15 @@ export type RequestControllerOptions = {
   /** Signs a Nostr event for `nostr-sign` — `nostr(wallet).signer(ref).signEvent`. */
   readonly nostrSign: (ref: NostrKeyRef, event: UnsignedEvent) => Promise<Event>;
   readonly phishing: Pick<PhishingController, "check">;
+  /** Sweep idle grants at effect boundaries even when the platform suspended timers. */
+  readonly recheckConnection?: (origin: string) => void;
   /** Reads a token's metadata and adds it to the tracked list, for `watch-asset`. */
   readonly tokens: {
     readonly metadata: (
       network: string,
       address: string,
     ) => Promise<{ readonly symbol: string; readonly decimals: number }>;
-    readonly add: (network: string, address: string) => Promise<void>;
+    readonly add: (network: string, address: string, provenance?: TokenProvenance) => Promise<void>;
   };
   /**
    * The vault's blind-signing setting (`WalletSnapshot.blindSigning`); `approve` refuses a blind
@@ -1219,6 +1224,7 @@ export class RequestController extends Controller<RequestControllerState> {
     try {
       built = await this.build(input, id, app);
       const scanOutcome = await this.scan(built);
+      this.recheck(origin);
       const createdAt = this.options.now();
       const assembled = this.assemble(built, origin, originStatus, scanOutcome);
       ({ resimulation } = assembled);
@@ -2076,7 +2082,15 @@ export class RequestController extends Controller<RequestControllerState> {
         throw new InvalidTokenError(`${input.address} is not a TRC-20 address`);
       }
       const address = tron ? input.address : checksumEvmAddress(input.address);
-      const metadata = await this.options.tokens.metadata(input.network, address);
+      let metadata: { readonly symbol: string; readonly decimals: number };
+      try {
+        metadata = await this.options.tokens.metadata(input.network, address);
+      } catch (error) {
+        if (error instanceof TypeError) {
+          throw new InvalidTokenError(error.message);
+        }
+        throw error;
+      }
       const symbol = safeDisplayText(metadata.symbol, TOKEN_SYMBOL_MAX);
       const decimals = safeDecimals(metadata.decimals);
       if (symbol === undefined) {
@@ -2084,6 +2098,9 @@ export class RequestController extends Controller<RequestControllerState> {
       }
       if (decimals === undefined) {
         throw new InvalidTokenError("the token decimals are out of range");
+      }
+      if (input.symbol !== undefined && input.symbol.trim() !== symbol) {
+        throw new InvalidTokenError("token symbol mismatch");
       }
       const impersonated = tron
         ? impersonatesTronToken(input.network, address, symbol)
@@ -2118,7 +2135,10 @@ export class RequestController extends Controller<RequestControllerState> {
           factor: "none",
           staleReason: () => undefined,
           submit: async () => {
-            await this.options.tokens.add(input.network, address);
+            await this.options.tokens.add(input.network, address, {
+              kind: "website",
+              origin: dappUrl(input.origin),
+            });
             return { kind: "token.watch" as const };
           },
           release: () => undefined,
@@ -2421,6 +2441,10 @@ export class RequestController extends Controller<RequestControllerState> {
       }
       refresh();
     }
+    this.recheck(dapp);
+    if (dapp !== undefined) {
+      this.assertSigning(id);
+    }
     try {
       entry.assertUnchanged?.();
       const result =
@@ -2581,7 +2605,21 @@ export class RequestController extends Controller<RequestControllerState> {
    * `signing` → `signed` — the point of no return: the signature exists and is being returned or
    * broadcast, so invalidation no longer applies. Idempotent while `signed`; throws otherwise.
    */
+  private recheck(origin: RequestOrigin | undefined): void {
+    if (origin === undefined) {
+      return;
+    }
+    const dapp = dappOf(origin);
+    if (dapp !== undefined) {
+      this.options.recheckConnection?.(dapp.origin);
+    }
+  }
+
   private commit(id: string): void {
+    const pending = this.getState().requests[id];
+    if (pending?.stage === "signing") {
+      this.recheck(pending.origin);
+    }
     if (this.transition(id, "commit") === undefined) {
       const request = this.getState().requests[id];
       throw new RequestEndedError(

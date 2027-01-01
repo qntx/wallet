@@ -1170,11 +1170,13 @@ export const dappConnect = async (
   if (entry === undefined) {
     throw new Error("no pending connection");
   }
+  const preview = await e2e.dapp.connections.previewConnection(entry.id);
   await e2e.dapp.connections.approveConnection(entry.id, {
-    /* eip155 validates the grant names the group's own account; the other namespaces derive
-       their scope accounts from the bound group and ignore the list. */
-    accounts: family === "evm" ? [account.evm] : [],
+    accounts: [],
     network: FAMILY_NETWORK[family],
+    scopes: Object.fromEntries(
+      Object.entries(preview.scopes).map(([net, scope]) => [net, scope.availableAccounts]),
+    ),
   });
   await granted;
 };

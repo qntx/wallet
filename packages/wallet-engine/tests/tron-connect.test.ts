@@ -71,16 +71,19 @@ const tronSession = (network: string = TRON_NET): ConnectionSession => ({
 const fakeConnections = (session: ConnectionSession | undefined) => {
   const sessions: Record<string, ConnectionSession> =
     session === undefined ? {} : { [session.id]: session };
-  const storeListeners = new Set<
-    (state: { sessions: typeof sessions; pending: Record<string, never> }) => void
-  >();
+  let state = {
+    sessions,
+    pending: {} as Record<string, never>,
+    ready: true,
+    selectedGroup: WALLET as typeof WALLET | undefined,
+  };
+  const storeListeners = new Set<(value: typeof state) => void>();
   const calls = { setTronNetwork: [] as string[], requested: [] as unknown[] };
-  const state = { sessions, pending: {} as Record<string, never> };
   return {
     calls,
     storeListeners,
     notify: (next: Record<string, ConnectionSession>) => {
-      state.sessions = next;
+      state = { ...state, sessions: next };
       for (const listener of storeListeners) {
         listener(state);
       }
@@ -610,9 +613,13 @@ describe("ConnectionController tron namespace", () => {
         { kind: "connect", namespace: "tron" },
       );
       const [entry] = connections.pending();
+      const preview = await connections.previewConnection(entry!.id);
       const session = await connections.approveConnection(entry!.id, {
         accounts: [],
         network: TRON_NET,
+        scopes: Object.fromEntries(
+          Object.entries(preview.scopes).map(([net, scope]) => [net, scope.availableAccounts]),
+        ),
       });
       await pending;
       return session;
@@ -659,16 +666,18 @@ describe("ConnectionController tron namespace", () => {
     expect(invalidated).toStrictEqual([ORIGIN]);
   });
 
-  test("a group switch re-points the tron scopes to the new group's address", async () => {
+  test("a group switch keeps the stored tron grant bound to the consenting group", async () => {
     const { connections, grant, repoint } = await connectionRig();
     await grant();
     repoint({ walletId: "wallet-2", groupIndex: 0 });
     await vi.waitFor(() => {
-      expect(connections.session(ORIGIN)?.group?.walletId).toBe("wallet-2");
+      expect(connections.getState().selectedGroup?.walletId).toBe("wallet-2");
     });
+    expect(connections.session(ORIGIN)?.group?.walletId).toBe("wallet-1");
     expect(connections.session(ORIGIN)?.scopes[TRON_NET]?.accounts).toStrictEqual([
-      `${TRON_NET}:TG3XXyExBkPp9nzdajDZsozEu4BkaSJozs`,
+      `${TRON_NET}:${TRON_ADDR}`,
     ]);
+    expect(connections.sessionAccounts(ORIGIN, TRON_NET)).toBeUndefined();
   });
 
   test("isSession rejects a non-string tronNetwork", async () => {
@@ -828,9 +837,13 @@ describe("WalletEngine facade", () => {
         expect(engine.connections.pending()).not.toHaveLength(0);
       });
       const [entry] = engine.connections.pending();
+      const preview = await engine.connections.previewConnection(entry!.id);
       await engine.connections.approveConnection(entry!.id, {
         accounts: [],
         network: TRON_NET,
+        scopes: Object.fromEntries(
+          Object.entries(preview.scopes).map(([net, scope]) => [net, scope.availableAccounts]),
+        ),
       });
       await connecting;
       expect(engine.connections.session(ORIGIN)?.tronNetwork).toBe(TRON_NET);

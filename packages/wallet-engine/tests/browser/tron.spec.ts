@@ -530,9 +530,13 @@ const connect = async (
   const result = page.evaluate(`globalThis.tronConnect(${checkTimeout})`);
   await expect.poll(() => rig.connections.pending().length, { timeout: 10_000 }).toBe(1);
   const [pending] = rig.connections.pending();
+  const preview = await rig.connections.previewConnection(pending?.id ?? "");
   await rig.connections.approveConnection(pending?.id ?? "", {
     accounts: [],
     network: TRON_NET,
+    scopes: Object.fromEntries(
+      Object.entries(preview.scopes).map(([net, scope]) => [net, scope.availableAccounts]),
+    ),
   });
   return (await result) as { address: string };
 };

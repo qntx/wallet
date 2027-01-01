@@ -23,7 +23,9 @@ const rig = (options: { connected?: boolean; outcome?: unknown; network?: string
   const requestsCalls: unknown[] = [];
   const connectRequests: unknown[][] = [];
   const revoked: string[] = [];
-  const sessionListeners: Array<(state: { sessions: unknown }) => void> = [];
+  const sessionListeners: Array<
+    (state: { sessions: unknown; selectedGroup?: { walletId: string; groupIndex: number } }) => void
+  > = [];
   let sessions: Record<string, unknown> = {};
   const handler = new BitcoinWalletHandler({
     connections: {
@@ -50,9 +52,19 @@ const rig = (options: { connected?: boolean; outcome?: unknown; network?: string
         await Promise.resolve();
         revoked.push(origin);
       },
-      getState: () => ({ sessions: sessions as never, pending: {}, ready: true }),
+      getState: () => ({
+        sessions: sessions as never,
+        pending: {},
+        ready: true,
+        ...(bound === undefined ? {} : { selectedGroup: bound }),
+      }),
       store: {
-        subscribe: (listener: (state: { sessions: unknown }) => void) => {
+        subscribe: (
+          listener: (state: {
+            sessions: unknown;
+            selectedGroup?: { walletId: string; groupIndex: number };
+          }) => void,
+        ) => {
           sessionListeners.push(listener);
           return () => undefined;
         },
@@ -93,8 +105,12 @@ const rig = (options: { connected?: boolean; outcome?: unknown; network?: string
     },
     setSessions: (next: Record<string, unknown>) => {
       sessions = next;
+      const state = {
+        sessions: next,
+        ...(bound === undefined ? {} : { selectedGroup: bound }),
+      };
       for (const listener of sessionListeners) {
-        listener({ sessions: next });
+        listener(state);
       }
     },
   };
@@ -276,7 +292,7 @@ describe("BitcoinWalletHandler", () => {
   });
 
   it("emits both re-pointed accounts when the session's bitcoin accounts change", async () => {
-    const { handler, setSessions } = rig();
+    const { handler, setSessions, switchGroup } = rig();
     const events: BitcoinEvent[] = [];
     const off = handler.subscribe((event) => events.push(event));
     const session = (groupIndex: number, accounts: string[]) => ({
@@ -289,6 +305,7 @@ describe("BitcoinWalletHandler", () => {
     });
     setSessions(session(0, [PAYMENT, ORDINALS]));
     await new Promise((resolve) => setTimeout(resolve));
+    switchGroup({ walletId: "w1", groupIndex: 1 });
     setSessions(session(1, ["bc1qnew", "bc1pnew"]));
     await new Promise((resolve) => setTimeout(resolve));
     off();

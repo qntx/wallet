@@ -191,7 +191,10 @@ function bitcoinRig(options: { session: ConnectionSession; outcome?: () => Promi
     connections: connections as never,
     requests: requests as never,
     bitcoinAccount: async (_group, _network, purpose) =>
-      Promise.resolve({ address: `bc1q${purpose}`, publicKey: new Uint8Array(33) }),
+      Promise.resolve({
+        address: purpose === "payment" ? BTC_PAY : "bc1pord",
+        publicKey: new Uint8Array(33),
+      }),
     bitcoinNetwork: () => BTC_TEST,
   });
   return { handler, prepared, authorized };

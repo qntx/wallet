@@ -16,10 +16,13 @@ export type { Decimal } from "./decimal.ts";
 export { readJson } from "./store/json.ts";
 export { timeoutSignal } from "./timer.ts";
 export type { SetTimer } from "./timer.ts";
-export { ConnectionController } from "./connect/controller.ts";
+export { ConnectionAdmission, ConnectionController } from "./connect/controller.ts";
 export type {
   AccountGroup as ConnectionAccountGroup,
+  ConnectionGrant,
   ConnectionOrigin,
+  ConnectionPreview,
+  ConnectionPreviewScope,
   ConnectionRequest,
   ConnectionScope,
   ConnectionSession,
@@ -47,7 +50,12 @@ export { Eip1193Handler } from "./connect/eip1193.ts";
 export type { Eip1193Event, Eip1193Request } from "./connect/eip1193.ts";
 export { ProviderError } from "./connect/errors.ts";
 export { AssetsController } from "./assets/controller.ts";
-export type { AccountBalances, AssetsControllerState, TokenBalance } from "./assets/controller.ts";
+export type {
+  AccountBalances,
+  AssetsControllerState,
+  TokenBalance,
+  TokenProvenance,
+} from "./assets/controller.ts";
 export type { SpamReason } from "./assets/spam.ts";
 export type { BitcoinSourceKey, BitcoinTotals, BitcoinUtxoView } from "./assets/bitcoin.ts";
 export { APPROVALS_POLL_MS, ApprovalsController } from "./approvals/controller.ts";

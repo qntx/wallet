@@ -505,8 +505,8 @@ export type AssetChange = {
 
 // @public (undocumented)
 export class AssetsController extends Controller<AssetsControllerState> {
-    constructor(options: Options_2);
-    addToken(network: string, address: string): Promise<void>;
+    constructor(options: Options$1);
+    addToken(network: string, address: string, provenance?: TokenProvenance): Promise<void>;
     // (undocumented)
     destroy(): Promise<void>;
     // (undocumented)
@@ -785,11 +785,11 @@ export type BitcoinWalletAccount = {
 
 // @public
 export class BitcoinWalletHandler implements BitcoinHandler {
-    constructor(options: Options$2);
+    constructor(options: Options$2_2);
     // (undocumented)
     handle(origin: string | WalletConnectOrigin | MiniAppOrigin, request: BitcoinRequest): Promise<unknown>;
     // (undocumented)
-    readonly options: Options$2;
+    readonly options: Options$2_2;
     // (undocumented)
     subscribe(listener: (event: BitcoinEvent) => void): () => void;
 }
@@ -1032,22 +1032,23 @@ export type ConnectionAccountGroup = {
     readonly groupIndex: number;
 };
 
+// @public
+export const ConnectionAdmission: {
+    readonly Automatic: "automatic";
+    readonly Manual: "manual";
+};
+
+// @public (undocumented)
+export type ConnectionAdmission = (typeof ConnectionAdmission)[keyof typeof ConnectionAdmission];
+
 // @public (undocumented)
 export class ConnectionController extends Controller<ConnectionState> {
     constructor(options: ConnectionControllerOptions);
     activeIdentity(): NostrKeyRef | undefined;
-    approveConnection(id: string, grant: {
-        readonly accounts: ReadonlyArray<string>;
-        readonly network: string;
-        readonly nostr?: {
-            readonly pubkey: string;
-            readonly policy: NostrPolicy;
-        };
-        readonly lightning?: {
-            readonly policy: LightningPolicy;
-        };
-    }): Promise<ConnectionSession>;
+    admit(): Promise<void>;
+    approveConnection(id: string, grant: ConnectionGrant): Promise<ConnectionSession>;
     authorize(origin: string, network: string, method: string): ConnectionSession;
+    canEnableNetwork(network: string): boolean;
     checkOrigin(origin: string | WalletConnectOrigin | MiniAppOrigin): ConnectionOrigin;
     // (undocumented)
     destroy(): Promise<void>;
@@ -1066,6 +1067,7 @@ export class ConnectionController extends Controller<ConnectionState> {
     // (undocumented)
     pending(): ReadonlyArray<PendingConnection>;
     previewAccounts(network: string): Promise<SessionAccounts | undefined>;
+    previewConnection(id: string): Promise<ConnectionPreview>;
     // (undocumented)
     rejectConnection(id: string): void;
     request(caller: ConnectionOrigin, input: ConnectionRequest): Promise<ConnectionSession>;
@@ -1074,14 +1076,15 @@ export class ConnectionController extends Controller<ConnectionState> {
     session(origin: string): ConnectionSession | undefined;
     sessionAccounts(origin: string, network: string): SessionAccounts | undefined;
     setActiveIdentity(ref: NostrKeyRef | undefined): Promise<void>;
-    setCurrentNetwork(origin: string, network: string): Promise<void>;
-    setTronNetwork(origin: string, network: string): Promise<void>;
-    // (undocumented)
-    touch(origin: string): Promise<void>;
+    setCurrentNetwork(origin: string, network: string, grant?: ConnectionSession): Promise<void>;
+    setTronNetwork(origin: string, network: string, grant?: ConnectionSession): Promise<void>;
+    touch(grant: ConnectionSession): Promise<void>;
+    withdraw(): Promise<void>;
 }
 
 // @public (undocumented)
 type ConnectionControllerOptions = {
+    readonly connectionAdmission?: ConnectionAdmission;
     readonly openStore: () => Promise<EngineStore>;
     readonly random: (n: number) => Uint8Array;
     readonly now: () => number;
@@ -1093,16 +1096,56 @@ type ConnectionControllerOptions = {
     readonly tronAddress: (group: ConnectionAccountGroup, network: string) => Promise<string>;
     readonly bitcoinAddress: (group: ConnectionAccountGroup, network: string, purpose: BitcoinPurpose) => Promise<string>;
     readonly enabledNetworks: () => ReadonlyArray<string>;
+    readonly canEnableNetwork?: (network: string) => boolean;
+    readonly enableNetwork?: (network: string) => Promise<void>;
     readonly nostrPubkey: (ref: NostrKeyRef) => Promise<string>;
     readonly invalidate: (origin: string) => void;
     readonly onSelectedGroup: (listener: () => void) => () => void;
-    readonly invalidateAll: () => void;
+    readonly invalidateAll?: () => void;
     readonly phishing: Pick<PhishingController, "check">;
     readonly setTimer: (ms: number, fn: () => unknown) => () => void;
 };
 
 // @public (undocumented)
+export type ConnectionGrant = {
+    readonly accounts: ReadonlyArray<string>;
+    readonly network: string;
+    readonly scopes?: Readonly<Record<string, ReadonlyArray<string>>>;
+    readonly networks?: ReadonlyArray<string>;
+    readonly nostr?: {
+        readonly pubkey: string;
+        readonly policy: NostrPolicy;
+    };
+    readonly lightning?: {
+        readonly policy: LightningPolicy;
+    };
+};
+
+// @public (undocumented)
 export type ConnectionOrigin = DappOrigin;
+
+// @public (undocumented)
+export type ConnectionPreview = {
+    readonly id: string;
+    readonly origin: ConnectionOrigin;
+    readonly kind: PendingConnection["kind"];
+    readonly namespace: PendingConnection["namespace"];
+    readonly risk: ReadonlyArray<RiskFinding>;
+    readonly scopes: Readonly<Record<string, ConnectionPreviewScope>>;
+    readonly selectedAccounts: ReadonlyArray<string>;
+    readonly selectedNetworks: ReadonlyArray<string>;
+    readonly availableNetworks: ReadonlyArray<string>;
+    readonly group?: ConnectionAccountGroup;
+    readonly identity?: NostrKeyRef;
+};
+
+// @public (undocumented)
+export type ConnectionPreviewScope = {
+    readonly availableAccounts: ReadonlyArray<string>;
+    readonly selectedAccounts: ReadonlyArray<string>;
+    readonly methods: ReadonlyArray<string>;
+    readonly notifications: ReadonlyArray<string>;
+};
 
 // @public
 export type ConnectionRequest = {
@@ -1139,6 +1182,8 @@ export type ConnectionState = {
     readonly sessions: Readonly<Record<string, ConnectionSession>>;
     readonly pending: Readonly<Record<string, PendingConnection>>;
     readonly ready: boolean;
+    readonly selectedGroup?: ConnectionAccountGroup;
+    readonly activeIdentity?: NostrKeyRef;
 };
 
 // @public
@@ -1333,6 +1378,7 @@ export type EngineOptions = {
         readonly riskScan?: boolean;
     };
     readonly defaultBroadcast?: () => BroadcastChannel_2;
+    readonly connectionAdmission?: ConnectionAdmission;
     readonly allowLocalhostOrigins?: boolean;
     readonly allowNonProdJupiter?: boolean;
     readonly jupiterFee?: JupiterFeeConfig;
@@ -1885,7 +1931,7 @@ export type NameResolution = {
 
 // @public (undocumented)
 export class NetworkController extends Controller<NetworkControllerState> {
-    constructor(options: Options$1);
+    constructor(options: Options$2);
     addRpc(network: string, url: string): Promise<void>;
     approvalClients(network: string): {
         primary: PublicClient;
@@ -2270,14 +2316,14 @@ export type NotificationStatus = "active" | "pending" | "failed" | "device-requi
 
 // @public (undocumented)
 type Options$1 = {
-    readonly fetch: typeof globalThis.fetch;
-    readonly rpc: Readonly<Record<string, ReadonlyArray<string>>>;
+    readonly networks: NetworkController;
+    readonly chains: Pick<ChainsApi, "account">;
+    readonly ownBitcoinTxids: () => ReadonlySet<string>;
     readonly openStore: () => Promise<EngineStore>;
+    readonly setTimer: (ms: number, fn: () => unknown) => () => void;
     readonly logger: EngineLogger;
-    readonly gateway?: GatewayConfig | undefined;
-    readonly gatewayNetworks?: ReadonlySet<string> | undefined;
-    readonly setTimer: SetTimer;
-    readonly random: (length: number) => Uint8Array;
+    readonly gateway: GatewayConfig | undefined;
+    readonly fetch: typeof globalThis.fetch;
     readonly now: () => number;
 };
 
@@ -2297,6 +2343,19 @@ type Options$1_2 = {
 
 // @public (undocumented)
 type Options$2 = {
+    readonly fetch: typeof globalThis.fetch;
+    readonly rpc: Readonly<Record<string, ReadonlyArray<string>>>;
+    readonly openStore: () => Promise<EngineStore>;
+    readonly logger: EngineLogger;
+    readonly gateway?: GatewayConfig | undefined;
+    readonly gatewayNetworks?: ReadonlySet<string> | undefined;
+    readonly setTimer: SetTimer;
+    readonly random: (length: number) => Uint8Array;
+    readonly now: () => number;
+};
+
+// @public (undocumented)
+type Options$2_2 = {
     readonly connections: BitcoinConnections;
     readonly requests: BitcoinRequests;
     readonly bitcoinAccount: (group: {
@@ -2329,19 +2388,6 @@ type Options = {
 
 // @public (undocumented)
 type Options_2 = {
-    readonly networks: NetworkController;
-    readonly chains: Pick<ChainsApi, "account">;
-    readonly ownBitcoinTxids: () => ReadonlySet<string>;
-    readonly openStore: () => Promise<EngineStore>;
-    readonly setTimer: (ms: number, fn: () => unknown) => () => void;
-    readonly logger: EngineLogger;
-    readonly gateway: GatewayConfig | undefined;
-    readonly fetch: typeof globalThis.fetch;
-    readonly now: () => number;
-};
-
-// @public (undocumented)
-type Options_3 = {
     readonly connections: TronConnections;
     readonly requests: TronRequests;
     readonly transactions: Pick<TransactionController, "submitDappTron">;
@@ -2956,12 +3002,13 @@ type RequestControllerOptions = {
     readonly logger: EngineLogger;
     readonly nostrSign: (ref: NostrKeyRef, event: UnsignedEvent) => Promise<Event_2>;
     readonly phishing: Pick<PhishingController, "check">;
+    readonly recheckConnection?: (origin: string) => void;
     readonly tokens: {
         readonly metadata: (network: string, address: string) => Promise<{
             readonly symbol: string;
             readonly decimals: number;
         }>;
-        readonly add: (network: string, address: string) => Promise<void>;
+        readonly add: (network: string, address: string, provenance?: TokenProvenance) => Promise<void>;
     };
     readonly blindSigning: () => boolean;
     readonly riskScan?: (network: string) => RiskScanner | undefined;
@@ -3986,6 +4033,13 @@ export type TokenBalance = {
     readonly verified: boolean;
     readonly spam: ReadonlyArray<SpamReason>;
     readonly hidden: boolean;
+    readonly addedBy?: TokenProvenance;
+};
+
+// @public
+export type TokenProvenance = {
+    readonly kind: "website";
+    readonly origin: string;
 };
 
 // @public
@@ -4743,11 +4797,11 @@ export class TronThrottledError extends Error {
 
 // @public
 class TronWalletHandler implements TronHandler {
-    constructor(options: Options_3);
+    constructor(options: Options_2);
     // (undocumented)
     handle(origin: string | MiniAppOrigin, request: TronRequest): Promise<unknown>;
     // (undocumented)
-    readonly options: Options_3;
+    readonly options: Options_2;
     subscribe(listener: (event: TronEvent) => void): () => void;
 }
 
@@ -4816,7 +4870,7 @@ export type WalletEngine = {
     };
     readonly nfts: HostController<NftController, "setVisible" | "load" | "loadMore" | "refresh" | "detail" | "collection" | "floor" | "setHidden" | "inscriptions">;
     readonly notifications: HostController<NotificationsController, "setToken" | "enable" | "disable" | "receive">;
-    readonly connections: HostController<ConnectionController, "checkOrigin" | "invalidateOrigin" | "session" | "pending" | "sessionAccounts" | "previewAccounts" | "nostrIdentity" | "isEnabled" | "approveConnection" | "rejectConnection" | "revoke" | "setCurrentNetwork" | "setTronNetwork" | "activeIdentity" | "setActiveIdentity" | "nostrPolicy" | "lightningPolicy" | "establishWalletConnect" | "authorize" | "touch">;
+    readonly connections: HostController<ConnectionController, "admit" | "withdraw" | "checkOrigin" | "invalidateOrigin" | "session" | "pending" | "sessionAccounts" | "previewAccounts" | "previewConnection" | "nostrIdentity" | "isEnabled" | "approveConnection" | "rejectConnection" | "revoke" | "setCurrentNetwork" | "setTronNetwork" | "activeIdentity" | "setActiveIdentity" | "nostrPolicy" | "lightningPolicy" | "establishWalletConnect" | "authorize" | "touch">;
     readonly eip1193: Pick<Eip1193Handler, "handle" | "subscribe">;
     readonly nip07: Pick<Nip07Handler, "handle">;
     readonly webln: Pick<WeblnHandler, "handle">;
@@ -4920,6 +4974,7 @@ export type WatchAssetInput = {
     readonly account: AccountRef;
     readonly network: string;
     readonly address: string;
+    readonly symbol?: string;
 };
 
 // @public (undocumented)

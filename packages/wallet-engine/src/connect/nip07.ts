@@ -12,6 +12,7 @@ import type { WalletSigner } from "@qntx/wallet/nostr";
 
 import type { RequestController } from "../requests/controller.ts";
 import type { MiniAppOrigin } from "../requests/types.ts";
+import { useSession } from "./controller.ts";
 import type { ConnectionController, ConnectionOrigin } from "./controller.ts";
 import { invalidParams, unauthorized, unsupportedMethod } from "./errors.ts";
 
@@ -88,6 +89,17 @@ const INVALID_EVENT = "invalid event";
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
 const isInt = (v: unknown): v is number => Number.isSafeInteger(v);
+const cryptPair = (params: unknown): readonly [string, string] => {
+  if (!Array.isArray(params)) {
+    throw invalidParams("expected [peer, text]");
+  }
+  const [peer, text] = params as ReadonlyArray<unknown>;
+  if (!isStr(peer) || !isStr(text)) {
+    throw invalidParams("expected [peer, text]");
+  }
+  return [peer, text];
+};
+
 const isStr = (v: unknown): v is string => typeof v === "string";
 
 /**
@@ -152,23 +164,22 @@ export class Nip07Handler {
       case "getPublicKey":
         return this.publicKey(caller);
       case "signEvent":
-        return this.signEvent(caller, request.params);
+        return useSession(connections, caller.origin, async () =>
+          this.signEvent(caller, request.params),
+        );
       case "nip04.encrypt":
       case "nip04.decrypt":
       case "nip44.encrypt":
-      case "nip44.decrypt":
+      case "nip44.decrypt": {
         if (caller.kind === "miniapp" && request.method.startsWith("nip04.")) {
           throw unsupportedMethod(request.method);
         }
         connections.authorize(caller.origin, "nostr", request.method);
-        if (
-          !Array.isArray(request.params) ||
-          !isStr(request.params[0]) ||
-          !isStr(request.params[1])
-        ) {
-          throw invalidParams("expected [peer, text]");
-        }
-        return this.crypt(caller.origin, request.method, request.params[0], request.params[1]);
+        const [peer, text] = cryptPair(request.params);
+        return useSession(connections, caller.origin, async () =>
+          this.crypt(caller.origin, request.method, peer, text),
+        );
+      }
 
       default:
         throw unsupportedMethod(request.method);
@@ -182,12 +193,11 @@ export class Nip07Handler {
     if (connections.nostrIdentity(origin) === undefined) {
       await connections.request(caller, { kind: "connect", namespace: "nostr" });
     }
-    await connections.touch(origin);
     const granted = connections.nostrIdentity(origin);
     if (granted === undefined) {
       throw unauthorized();
     }
-    return granted.pubkey;
+    return useSession(connections, origin, () => granted.pubkey);
   }
 
   private async signEvent(caller: ConnectionOrigin, params: unknown): Promise<Event> {
@@ -217,7 +227,6 @@ export class Nip07Handler {
       (typeof policy.signing === "object" && policy.signing.kinds.includes(event.kind));
     const signing = { ...event, pubkey };
     if (direct && !forcesConfirmation(caller, event.kind)) {
-      await connections.touch(origin);
       return signerFor(bound.ref).signEvent(signing);
     }
     const pending = await requests.prepare({
@@ -242,7 +251,6 @@ export class Nip07Handler {
     if (bound === undefined) {
       throw unauthorized();
     }
-    await connections.touch(origin);
     const signer = signerFor(bound.ref);
     const fn =
       method === "nip04.encrypt"

@@ -100,7 +100,9 @@ const rig = (options: { session?: unknown; prepareResult?: unknown }) => {
   let { session } = options;
   const requestsCalls: unknown[] = [];
   const connectRequests: unknown[][] = [];
-  const sessionListeners: Array<(state: { sessions: unknown }) => void> = [];
+  const sessionListeners: Array<
+    (state: { sessions: unknown; selectedGroup: { walletId: string; groupIndex: number } }) => void
+  > = [];
   let sessionsState: Record<string, unknown> = {};
   const handler = new SolanaWalletHandler({
     connections: {
@@ -124,9 +126,19 @@ const rig = (options: { session?: unknown; prepareResult?: unknown }) => {
       },
       touch: async () => Promise.resolve(),
       revoke: async () => Promise.resolve(),
-      getState: () => ({ sessions: sessionsState as never, pending: {}, ready: true }),
+      getState: () => ({
+        sessions: sessionsState as never,
+        pending: {},
+        ready: true,
+        selectedGroup: { walletId: "w1", groupIndex: 0 },
+      }),
       store: {
-        subscribe: (listener: (state: { sessions: unknown }) => void) => {
+        subscribe: (
+          listener: (state: {
+            sessions: unknown;
+            selectedGroup: { walletId: string; groupIndex: number };
+          }) => void,
+        ) => {
           sessionListeners.push(listener);
           return () => undefined;
         },
@@ -149,7 +161,7 @@ const rig = (options: { session?: unknown; prepareResult?: unknown }) => {
   const setSessions = (next: Record<string, unknown>): void => {
     sessionsState = next;
     for (const listener of sessionListeners) {
-      listener({ sessions: next });
+      listener({ sessions: next, selectedGroup: { walletId: "w1", groupIndex: 0 } });
     }
   };
   return { handler, requestsCalls, connectRequests, setSessions };

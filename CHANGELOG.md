@@ -11,6 +11,13 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ### Added
 
+- `@qntx/wallet-engine`: connection writes are fenced by a monotonic store generation
+  (`ConnectionAdmission.Manual`, `admit()`, `withdraw()`), idle sessions expire live after 90
+  days, grants stay bound to their consenting wallet group and Nostr identity (emitting empty
+  accounts when an ungranted group is active), `previewConnection()` exposes zero-default CAIP-25
+  previews with exact account/network commit validation, `wallet_addEthereumChain` enables disabled
+  built-in EVM networks only after approval (returning `4902` otherwise), and approved
+  `wallet_watchAsset` verifies on-chain ERC-20 metadata and persists `addedBy` website provenance.
 - `@qntx/wallet-engine/apps/polymarket`: `trade.place` persists recoverable EIP-712 order hashes in
   encrypted storage before `POST /order` dispatch, and `trade.recover(group)` reconciles lost
   replies across restart without re-signing or re-posting.

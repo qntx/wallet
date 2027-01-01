@@ -265,13 +265,13 @@ describe("establishWalletConnect", () => {
     expect(r.connections.getState().sessions).toStrictEqual({});
   });
 
-  it("is a user rejection when locked or when no account group is selected", async () => {
+  it("denies a locked controller and rejects when no account group is selected", async () => {
     const locked = rig();
     await locked.connections.init();
     locked.connections.lock();
     await expect(
       codeOf(locked.connections.establishWalletConnect({ [MAINNET]: SCOPE }, settle(peer()))),
-    ).resolves.toBe(4001);
+    ).resolves.toBe(4100);
 
     const noGroup = rig({ noGroup: true });
     await noGroup.connections.init();
@@ -330,14 +330,12 @@ describe("establishWalletConnect", () => {
     await entered;
     release();
     const session = await establishing;
-    // The persisted session holds the accounts settle saw; the queued re-point then updates them.
+    // The stored session keeps the consenting group's accounts; switching revokes live access.
     expect(session.scopes[MAINNET]?.accounts).toStrictEqual([`${MAINNET}:0xevm0`]);
-    await vi.waitFor(() => {
-      expect(r.connections.session(origin.origin)?.scopes[MAINNET]?.accounts).toStrictEqual([
-        `${MAINNET}:0xevm1`,
-      ]);
-    });
-    expect(r.invalidated).toContain(origin.origin);
+    expect(r.connections.session(origin.origin)?.scopes[MAINNET]?.accounts).toStrictEqual([
+      `${MAINNET}:0xevm0`,
+    ]);
+    expect(r.connections.sessionAccounts(origin.origin, MAINNET)).toBeUndefined();
   });
 });
 
@@ -351,7 +349,7 @@ describe("session store readiness and re-pointing", () => {
     expect(r.connections.getState().ready).toBe(false);
   });
 
-  it("a group switch keeps a bip122 scope's restricted methods", async () => {
+  it("a group switch keeps a bip122 scope's restricted methods and consenting accounts", async () => {
     const r = rig();
     await r.connections.init();
     const origin = peer();
@@ -367,9 +365,10 @@ describe("session store readiness and re-pointing", () => {
     const scope = r.connections.session(origin.origin)?.scopes[BTC_NET];
     expect(scope?.methods).toStrictEqual(restricted);
     expect(scope?.accounts).toStrictEqual([
-      `${BTC_NET}:btc-1-payment`,
-      `${BTC_NET}:btc-1-ordinals`,
+      `${BTC_NET}:btc-0-payment`,
+      `${BTC_NET}:btc-0-ordinals`,
     ]);
+    expect(r.connections.sessionAccounts(origin.origin, BTC_NET)).toBeUndefined();
   });
 
   it("a network request on a WalletConnect session key names the peer's origin", async () => {

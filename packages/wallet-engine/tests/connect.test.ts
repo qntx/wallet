@@ -20,7 +20,7 @@ import {
   isSession,
   sessionAccounts,
 } from "../src/connect/controller.ts";
-import type { LightningPolicy, NostrPolicy } from "../src/connect/controller.ts";
+import type { ConnectionSession, LightningPolicy, NostrPolicy } from "../src/connect/controller.ts";
 import { Eip1193Handler } from "../src/connect/eip1193.ts";
 import type { Eip1193Event } from "../src/connect/eip1193.ts";
 import { ProviderError } from "../src/connect/errors.ts";
@@ -353,6 +353,26 @@ const TYPED = JSON.stringify({
   message: { contents: "hello" },
 });
 
+const countCancelledTimers = (
+  timers: ReadonlyArray<{ readonly ms: number; readonly cancelled: boolean }>,
+  ms: number,
+): number => {
+  let count = 0;
+  for (const timer of timers) {
+    if (timer.ms === ms && timer.cancelled) {
+      count += 1;
+    }
+  }
+  return count;
+};
+
+const expectSession = (session: ConnectionSession | undefined): ConnectionSession => {
+  if (session === undefined) {
+    throw new Error("missing session");
+  }
+  return session;
+};
+
 describe("connection sessions", () => {
   it("accepts https origins, rejects the rest, localhost only in development", async () => {
     const r = await rig();
@@ -428,8 +448,9 @@ describe("connection sessions", () => {
     const r = await rig();
     await r.connect();
     await r.connect(OTHER_SITE);
+    const otherGrant = expectSession(r.connections.session(OTHER_SITE));
     r.advance(SESSION_TTL_MS - 1);
-    await r.connections.touch(OTHER_SITE);
+    await r.connections.touch(otherGrant);
     r.advance(2);
     const reopened = new ConnectionController(r.connectionOptions);
     await reopened.init();
@@ -458,19 +479,24 @@ describe("connection sessions", () => {
     await r.destroy();
   });
 
-  it("switching account group moves the accounts and emits accountsChanged", async () => {
+  it("switching to an ungranted group emits empty accounts and switching back restores them", async () => {
     const r = await rig();
     const [first] = await r.connect();
-    const second = await lower(r.addressAt(1));
     r.select({ walletId: r.walletId, groupIndex: 1 });
     await vi.waitFor(() => {
-      expect(r.connections.sessionAccounts(SITE, MAINNET)?.addresses).toStrictEqual([second]);
+      expect(r.connections.sessionAccounts(SITE, MAINNET)).toBeUndefined();
     });
-    // A fresh session's accounts go [] → [first] (connect emits accountsChanged), then the group
-    // switch emits accountsChanged([second]).
+    expect(r.connections.session(SITE)?.scopes[MAINNET]?.accounts).toStrictEqual([
+      `${MAINNET}:${first}`,
+    ]);
+    r.select({ walletId: r.walletId, groupIndex: 0 });
+    await vi.waitFor(() => {
+      expect(r.connections.sessionAccounts(SITE, MAINNET)?.addresses).toStrictEqual([first]);
+    });
     expect(r.events.filter((e) => e.name === "accountsChanged")).toStrictEqual([
       { name: "accountsChanged", origin: SITE, accounts: [first] },
-      { name: "accountsChanged", origin: SITE, accounts: [second] },
+      { name: "accountsChanged", origin: SITE, accounts: [] },
+      { name: "accountsChanged", origin: SITE, accounts: [first] },
     ]);
     await r.destroy();
   });
@@ -499,10 +525,9 @@ describe("session binding", () => {
       solanaNetwork: () => SOL_NET,
     });
 
-  it("a selection change re-points the session, voids a pending request and signs with the new group", async () => {
+  it("a selection change voids pending requests, hides accounts, and restores on return", async () => {
     const r = await rig();
     const [first] = await r.connect();
-    const second = await lower(r.addressAt(1));
 
     const signing = codeOf(
       r.handler.handle(SITE, { method: "personal_sign", params: [HELLO, first] }),
@@ -511,43 +536,23 @@ describe("session binding", () => {
       expect(awaitingRequest(r)).toBeDefined();
     });
     r.select({ walletId: r.walletId, groupIndex: 1 });
-    await vi.waitFor(() => {
-      expect(r.connections.sessionAccounts(SITE, MAINNET)?.addresses).toStrictEqual([second]);
-    });
     await expect(signing).resolves.toBe(4001);
     expect(awaitingRequest(r)).toBeUndefined();
-
-    await expect(r.handler.handle(SITE, { method: "eth_accounts" })).resolves.toStrictEqual([
-      second,
-    ]);
-    const changed = r.events.filter((e) => e.name === "accountsChanged");
-    expect(changed.at(-1)).toStrictEqual({
+    expect(r.connections.sessionAccounts(SITE, MAINNET)).toBeUndefined();
+    await expect(r.handler.handle(SITE, { method: "eth_accounts" })).resolves.toStrictEqual([]);
+    expect(r.events.findLast((e) => e.name === "accountsChanged")).toStrictEqual({
       name: "accountsChanged",
       origin: SITE,
-      accounts: [second],
+      accounts: [],
     });
-
-    const signature = r.handler.handle(SITE, {
-      method: "personal_sign",
-      params: [HELLO, second],
-    });
-    await r.approveNext();
-    const recovered = await recoverMessageAddress({
-      message: "hello dapp",
-      signature: (await signature) as `0x${string}`,
-    });
-    expect(recovered.toLowerCase()).toBe(second);
     await expect(
       codeOf(r.handler.handle(SITE, { method: "personal_sign", params: [HELLO, first] })),
     ).resolves.toBe(4100);
-    await r.destroy();
-  });
 
-  it("signs with the session's bound group even when the selection moved unobserved", async () => {
-    const r = await rig();
-    const [first] = await r.connect();
-    /* A selection path the controller's subscription never sees leaves the binding as it is. */
-    r.select({ walletId: r.walletId, groupIndex: 1 }, false);
+    r.select({ walletId: r.walletId, groupIndex: 0 });
+    await expect(r.handler.handle(SITE, { method: "eth_accounts" })).resolves.toStrictEqual([
+      first,
+    ]);
     const signature = r.handler.handle(SITE, {
       method: "personal_sign",
       params: [HELLO, first],
@@ -561,7 +566,17 @@ describe("session binding", () => {
     await r.destroy();
   });
 
-  it("a silent solana connect returns the session's account after an unobserved selection change", async () => {
+  it("denies signing when the selection moved unobserved", async () => {
+    const r = await rig();
+    const [first] = await r.connect();
+    r.select({ walletId: r.walletId, groupIndex: 1 }, false);
+    await expect(
+      codeOf(r.handler.handle(SITE, { method: "personal_sign", params: [HELLO, first] })),
+    ).resolves.toBe(4100);
+    await r.destroy();
+  });
+
+  it("a silent solana connect denies access after an unobserved selection change", async () => {
     const r = await rig();
     const solana = solanaHandler(r);
     const pending = r.connections.request(
@@ -571,16 +586,20 @@ describe("session binding", () => {
     await vi.waitFor(() => {
       expect(r.connections.pending()).toHaveLength(1);
     });
-    await r.connections.approveConnection(pendingId(r), {
-      accounts: [await r.addressAt(0)],
-      network: MAINNET,
+    const id = pendingId(r);
+    const preview = await r.connections.previewConnection(id);
+    await r.connections.approveConnection(id, {
+      accounts: [],
+      network: SOL_NET,
+      scopes: Object.fromEntries(
+        Object.entries(preview.scopes).map(([net, scope]) => [net, scope.availableAccounts]),
+      ),
     });
     await pending;
-    const bound = "SoLaNaAdd0";
     r.select({ walletId: r.walletId, groupIndex: 1 }, false);
     await expect(
       solana.handle(SITE, { method: "standard:connect", params: { silent: true } }),
-    ).resolves.toMatchObject({ accounts: [{ address: bound }] });
+    ).rejects.toMatchObject({ code: 4100 });
     await expect(
       solana.handle(OTHER_SITE, { method: "standard:connect", params: { silent: true } }),
     ).rejects.toMatchObject({ code: 4100 });
@@ -588,29 +607,28 @@ describe("session binding", () => {
     await r.destroy();
   });
 
-  it("a request prepared while a re-point is in flight is invalidated once it persists", async () => {
+  it("a request prepared before a group switch is invalidated immediately", async () => {
     const r = await rig();
     const [first] = await r.connect();
-    const release = r.gateEvm();
-    r.select({ walletId: r.walletId, groupIndex: 1 });
     const signing = codeOf(
       r.handler.handle(SITE, { method: "personal_sign", params: [HELLO, first] }),
     );
     await vi.waitFor(() => {
       expect(awaitingRequest(r)).toBeDefined();
     });
-    release();
-    const second = await lower(r.addressAt(1));
-    await vi.waitFor(() => {
-      expect(r.connections.sessionAccounts(SITE, MAINNET)?.addresses).toStrictEqual([second]);
-    });
+    r.select({ walletId: r.walletId, groupIndex: 1 });
     await expect(signing).resolves.toBe(4001);
+    expect(r.connections.session(SITE)?.group).toStrictEqual({
+      walletId: r.walletId,
+      groupIndex: 0,
+    });
     await r.destroy();
   });
 
-  it("concurrent touch, re-point and grant writes leave one consistent session", async () => {
+  it("concurrent touch and grant writes on a switched group leave one consistent session", async () => {
     const r = await rig();
     await r.connect();
+    const initial = expectSession(r.connections.session(SITE));
     const release = r.gateEvm();
     const grant = r.connections.request({ kind: "browser", origin: SITE }, { kind: "connect" });
     await vi.waitFor(() => {
@@ -621,46 +639,39 @@ describe("session binding", () => {
       accounts: [await r.addressAt(1, SEPOLIA)],
       network: SEPOLIA,
     });
-    const touched = r.connections.touch(SITE);
+    const touched = r.connections.touch(initial).catch(() => undefined);
     release();
     await Promise.all([approved, touched, grant]);
-    const second = await lower(r.addressAt(1));
     const secondSepolia = await lower(r.addressAt(1, SEPOLIA));
-    await vi.waitFor(() => {
-      expect(r.connections.sessionAccounts(SITE, MAINNET)?.addresses).toStrictEqual([second]);
-    });
     const session = r.connections.session(SITE);
     expect(session?.group).toStrictEqual({ walletId: r.walletId, groupIndex: 1 });
-    expect(session?.scopes[MAINNET]?.accounts).toStrictEqual([`${MAINNET}:${second}`]);
+    expect(session?.scopes[MAINNET]).toBeUndefined();
     expect(session?.scopes[SEPOLIA]?.accounts).toStrictEqual([`${SEPOLIA}:${secondSepolia}`]);
     await r.destroy();
   });
 
-  it("a grant merging into a session bound to another group re-points it and voids requests", async () => {
+  it("a grant for another group replaces prior group scopes without repointing them", async () => {
     const r = await rig();
     const [first] = await r.connect();
-    /* The selection moved unobserved — the session still binds group 0. */
     r.select({ walletId: r.walletId, groupIndex: 1 }, false);
     const grant = r.connections.request({ kind: "browser", origin: SITE }, { kind: "connect" });
     await vi.waitFor(() => {
       expect(r.connections.pending()).toHaveLength(1);
-    });
-    const signing = codeOf(
-      r.handler.handle(SITE, { method: "personal_sign", params: [HELLO, first] }),
-    );
-    await vi.waitFor(() => {
-      expect(awaitingRequest(r)).toBeDefined();
     });
     await r.connections.approveConnection(pendingId(r), {
       accounts: [await r.addressAt(1, SEPOLIA)],
       network: SEPOLIA,
     });
     await grant;
-    await expect(signing).resolves.toBe(4001);
-    const second = await lower(r.addressAt(1));
     const session = r.connections.session(SITE);
     expect(session?.group).toStrictEqual({ walletId: r.walletId, groupIndex: 1 });
-    expect(session?.scopes[MAINNET]?.accounts).toStrictEqual([`${MAINNET}:${second}`]);
+    expect(session?.scopes[MAINNET]).toBeUndefined();
+    expect(session?.scopes[SEPOLIA]?.accounts).toStrictEqual([
+      `${SEPOLIA}:${await lower(r.addressAt(1, SEPOLIA))}`,
+    ]);
+    await expect(
+      codeOf(r.handler.handle(SITE, { method: "personal_sign", params: [HELLO, first] })),
+    ).resolves.toBe(4100);
     await r.destroy();
   });
 
@@ -703,15 +714,20 @@ describe("session binding", () => {
     await r.destroy();
   });
 
-  it("clearing the selection empties chain scopes and providers resolve no account", async () => {
+  it("clearing the selection hides chain scopes without deleting the stored grant", async () => {
     const r = await rig();
     const [first] = await r.connect();
     r.select(undefined);
     await vi.waitFor(() => {
-      expect(r.connections.session(SITE)?.group).toBeUndefined();
+      expect(r.connections.sessionAccounts(SITE, MAINNET)).toBeUndefined();
     });
-    expect(r.connections.sessionAccounts(SITE, MAINNET)).toBeUndefined();
-    expect(r.connections.session(SITE)?.scopes[MAINNET]?.accounts).toStrictEqual([]);
+    expect(r.connections.session(SITE)?.group).toStrictEqual({
+      walletId: r.walletId,
+      groupIndex: 0,
+    });
+    expect(r.connections.session(SITE)?.scopes[MAINNET]?.accounts).toStrictEqual([
+      `${MAINNET}:${first}`,
+    ]);
     await expect(r.handler.handle(SITE, { method: "eth_accounts" })).resolves.toStrictEqual([]);
     await expect(
       codeOf(r.handler.handle(SITE, { method: "personal_sign", params: [HELLO, first] })),
@@ -789,9 +805,14 @@ describe("sign-in origin binding", () => {
     await vi.waitFor(() => {
       expect(r.connections.pending()).toHaveLength(1);
     });
-    await r.connections.approveConnection(pendingId(r.connections), {
-      accounts: [await r.addressAt(0)],
-      network: MAINNET,
+    const id = pendingId(r.connections);
+    const preview = await r.connections.previewConnection(id);
+    await r.connections.approveConnection(id, {
+      accounts: [],
+      network: SOL_NET,
+      scopes: Object.fromEntries(
+        Object.entries(preview.scopes).map(([net, scope]) => [net, scope.availableAccounts]),
+      ),
     });
     await connected;
     const text =
@@ -871,33 +892,33 @@ describe("nostr connections", () => {
     await r.destroy();
   });
 
-  it("setActiveIdentity re-points authorized nostr sessions' account", async () => {
+  it("setActiveIdentity hides nostr access for ungranted identities without deleting the grant", async () => {
     const r = await rig();
-    const [first, second] = NOSTR_PUBKEYS;
     await r.connections.setActiveIdentity({ kind: "derived", walletId: r.walletId, index: 0 });
-    await nostrConnect(r, first, { signing: "ask", decrypt: false });
-    expect(r.connections.nostrIdentity(SITE)?.pubkey).toBe(first);
-    // Switching to index 1 re-points the session's nostr account.
+    await nostrConnect(r, NOSTR_PUBKEYS[0], { signing: "ask", decrypt: false });
+    expect(r.connections.nostrIdentity(SITE)?.pubkey).toBe(NOSTR_PUBKEYS[0]);
     await r.connections.setActiveIdentity({ kind: "derived", walletId: r.walletId, index: 1 });
-    expect(r.connections.nostrIdentity(SITE)?.pubkey).toBe(second);
-    // Clearing the identity empties it.
+    expect(r.connections.nostrIdentity(SITE)).toBeUndefined();
+    expect(r.connections.session(SITE)?.identity).toStrictEqual({
+      kind: "derived",
+      walletId: r.walletId,
+      index: 0,
+    });
     await r.connections.setActiveIdentity(undefined);
     expect(r.connections.nostrIdentity(SITE)).toBeUndefined();
+    await r.connections.setActiveIdentity({ kind: "derived", walletId: r.walletId, index: 0 });
+    expect(r.connections.nostrIdentity(SITE)?.pubkey).toBe(NOSTR_PUBKEYS[0]);
     await r.destroy();
   });
 
-  it("an identity switch voids a pending nostr-sign and crypt runs on the bound identity", async () => {
+  it("an identity switch voids a pending nostr-sign and blocks crypt on ungranted identity", async () => {
     const r = await rig();
     await r.connections.setActiveIdentity({ kind: "derived", walletId: r.walletId, index: 0 });
     await nostrConnect(r, NOSTR_PUBKEYS[0], { signing: "ask", decrypt: true });
-    const refs: unknown[] = [];
     const nip07 = new Nip07Handler({
       connections: r.connections,
       requests: r.requests,
-      signerFor: (ref) => {
-        refs.push(ref);
-        return nostr(r.wallet).signer(ref);
-      },
+      signerFor: (ref) => nostr(r.wallet).signer(ref),
     });
     const signing = nip07.handle(SITE, {
       method: "signEvent",
@@ -914,15 +935,16 @@ describe("nostr connections", () => {
     expect(r.connections.session(SITE)?.identity).toStrictEqual({
       kind: "derived",
       walletId: r.walletId,
-      index: 1,
+      index: 0,
     });
-    await nip07
-      .handle(SITE, {
-        method: "nip44.decrypt",
-        params: ["c".repeat(64), "ciphertext"],
-      })
-      .catch(() => undefined);
-    expect(refs.at(-1)).toStrictEqual({ kind: "derived", walletId: r.walletId, index: 1 });
+    await expect(
+      codeOf(
+        nip07.handle(SITE, {
+          method: "nip44.decrypt",
+          params: ["c".repeat(64), "ciphertext"],
+        }),
+      ),
+    ).resolves.toBe(4100);
     await r.destroy();
   });
 });
@@ -1794,14 +1816,28 @@ describe("wallet_watchAsset", () => {
     await r.destroy();
   });
 
-  it("shows the on-chain token, adds it on approval and answers true", async () => {
+  it("shows the on-chain token, rejects mismatched symbol, adds on approval and answers true", async () => {
     const r = await rig();
     await r.connect();
+    await expect(
+      codeOf(
+        watch(
+          r,
+          erc20({
+            address: TOKEN_ADDRESS,
+            symbol: "LIE",
+            decimals: 2,
+            image: "https://img.example/x.png",
+            chainId: "0x1",
+          }),
+        ),
+      ),
+    ).resolves.toBe(-32_602);
     const watching = watch(
       r,
       erc20({
         address: TOKEN_ADDRESS,
-        symbol: "LIE",
+        symbol: "TKN",
         decimals: 2,
         image: "https://img.example/x.png",
         chainId: "0x1",
@@ -1962,7 +1998,8 @@ describe("pending connection limits", () => {
 
   it("cancels the timer on approve, reject, navigation and lock", async () => {
     const r = await rig();
-    const cancelled = (): number => r.connectionTimers.filter((t) => t.cancelled).length;
+    const cancelled = (): number =>
+      countCancelledTimers(r.connectionTimers, CONNECTION_REQUEST_TTL_MS);
     const rejected = settle(
       r.connections.request({ kind: "browser", origin: origin(1) }, { kind: "connect" }),
     );
