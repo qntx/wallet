@@ -246,17 +246,20 @@ function world(
     await connections.approveConnection(pending?.id ?? "", { accounts: [ADDR], network: N1 });
     return (await accounts) as ReadonlyArray<string>;
   };
-  const approveNext = async () => {
-    await vi.waitFor(() => {
-      expect(
-        Object.values(requests.getState().requests).some((r) => r.stage === "awaiting-approval"),
-      ).toBe(true);
+  const nextRequest = async () =>
+    vi.waitFor(() => {
+      const request = Object.values(requests.getState().requests).find(
+        (r) => r.stage === "awaiting-approval",
+      );
+      if (!request) {
+        throw new Error("no pending approval");
+      }
+      return request;
     });
-    const request = Object.values(requests.getState().requests).find(
-      (r) => r.stage === "awaiting-approval",
-    );
+  const approveNext = async () => {
+    const request = await nextRequest();
     // oxlint-disable-next-line unicorn/prefer-ternary -- dispatch on the pending method
-    if (request?.method === "evm-batch") {
+    if (request.method === "evm-batch") {
       await requests.approve(
         request.id,
         "evm-batch",
@@ -264,7 +267,7 @@ function world(
       );
     } else {
       await requests.approve(
-        request?.id ?? "",
+        request.id,
         "evm-sign",
         approval(request, { kind: "password", password: "pw" }),
       );
@@ -280,8 +283,17 @@ function world(
     shown,
     txMap,
     backing,
+    rpc: base,
+    firstTransaction() {
+      const [tx] = Object.values(transactions.getState().txs);
+      if (!tx) {
+        throw new Error("missing first transaction");
+      }
+      return tx;
+    },
     start,
     connect,
+    nextRequest,
     approveNext,
   };
 }
@@ -341,6 +353,80 @@ describe("wallet_getCapabilities", () => {
 
 describe("wallet_sendCalls", () => {
   // @spec WE-SENDCALLS-RESERVE
+  it("ends an empty reservation after rejection or restart, not while awaiting consent", async () => {
+    const w = world();
+    await w.start();
+    await w.connect();
+    const id = "empty";
+    const send = { method: "wallet_sendCalls", params: [{ ...SEND_PARAMS, id, calls: [CALL] }] };
+    const lookup = { method: "wallet_getCallsStatus", params: [id] };
+    const result = w.handler.handle(SITE, send).catch(code);
+    const request = await w.nextRequest();
+    await expect(w.handler.handle(SITE, lookup)).resolves.toMatchObject({ status: 100 });
+    const backing = structuredClone(w.backing);
+    w.requests.reject(request.id);
+    await expect(result).resolves.toBe(4001);
+    await expect.soft(w.handler.handle(SITE, lookup)).resolves.toMatchObject({ status: 400 });
+    const restarted = world({ backing });
+    await restarted.start();
+    await expect(restarted.handler.handle(SITE, lookup)).resolves.toMatchObject({ status: 400 });
+    await expect(restarted.handler.handle(SITE, send)).rejects.toMatchObject({ code: 5720 });
+    expect(w.signedRequests).toHaveLength(0);
+  });
+
+  // @spec WE-SENDCALLS-RESERVE
+  it("keeps a confirmed prefix pending until the last approval ends", async () => {
+    const w = world();
+    await w.start();
+    await w.connect();
+    const id = "live-prefix";
+    const lookup = { method: "wallet_getCallsStatus", params: [id] };
+    const result = w.handler.handle(SITE, {
+      method: "wallet_sendCalls",
+      params: [{ ...SEND_PARAMS, id }],
+    });
+    await w.approveNext();
+    const second = await w.nextRequest();
+    const first = w.firstTransaction();
+    w.txMap.set(first.id, { ...first, state: "confirmed" });
+    await expect.soft(w.handler.handle(SITE, lookup)).resolves.toMatchObject({ status: 100 });
+    w.requests.reject(second.id);
+    await expect(result).resolves.toStrictEqual({ id });
+    await expect(w.handler.handle(SITE, lookup)).resolves.toMatchObject({ status: 600 });
+  });
+
+  // @spec WE-SENDCALLS-RESERVE
+  it.each([
+    [null, 100],
+    [{ status: "unknown" }, 100],
+    [{ status: "0x1" }, 200],
+    [{ status: "0x0" }, 500],
+  ] as const)(
+    "recovers an atomic reservation from receipt %j without transaction rows",
+    async (receipt, status) => {
+      const w = world();
+      await w.start();
+      await w.connect();
+      const id = "atomic-recovery";
+      const result = w.handler.handle(SITE, {
+        method: "wallet_sendCalls",
+        params: [{ ...SEND_PARAMS, id, calls: [CALL] }],
+      });
+      await w.approveNext();
+      await expect(result).resolves.toStrictEqual({ id });
+      const { backing } = w;
+      backing.collections.delete("transactions");
+      const restarted = world({ backing });
+      restarted.rpc["eth_getTransactionReceipt"] = receipt;
+      await restarted.start();
+      await expect(
+        restarted.handler.handle(SITE, { method: "wallet_getCallsStatus", params: [id] }),
+      ).resolves.toMatchObject({ atomic: true, status });
+      expect(restarted.signedRequests).toHaveLength(0);
+    },
+  );
+
+  // @spec WE-SENDCALLS-RESERVE
   it("recovers_partial_bundle_without_replay", async () => {
     const w = world();
     await w.start();
@@ -351,14 +437,10 @@ describe("wallet_sendCalls", () => {
     const lookup = { method: "wallet_getCallsStatus", params: [id] };
     const first = w.handler.handle(SITE, send).catch(code);
     await w.approveNext();
-    await vi.waitFor(() => {
-      expect(
-        Object.values(w.requests.getState().requests).some((r) => r.stage === "awaiting-approval"),
-      ).toBe(true);
-    });
+    await w.nextRequest();
     // Capture durable state while the second call is still awaiting consent.
-    const [submitted] = Object.values(w.transactions.getState().txs);
-    expect(submitted?.hash).toMatch(/^0x[0-9a-f]{64}$/);
+    const submitted = w.firstTransaction();
+    expect(submitted.hash).toMatch(/^0x[0-9a-f]{64}$/);
     const backing = structuredClone(w.backing);
     backing.collections.delete("transactions");
     w.requests.lock();
@@ -368,7 +450,7 @@ describe("wallet_sendCalls", () => {
     await restarted.start();
     await expect(restarted.handler.handle(SITE, lookup)).resolves.toMatchObject({
       atomic: false,
-      receipts: [{ transactionHash: submitted?.hash }],
+      receipts: [{ transactionHash: submitted.hash }],
     });
     await expect(restarted.handler.handle(SITE, send)).rejects.toMatchObject({ code: 5720 });
     await expect(restarted.handler.handle(OTHER, lookup)).rejects.toMatchObject({ code: 5730 });
@@ -547,16 +629,8 @@ describe("wallet_sendCalls", () => {
       params: [{ ...SEND_PARAMS, calls: [...BATCH, CALL] }],
     });
     await w.approveNext();
-    await vi.waitFor(() => {
-      expect(
-        Object.values(w.requests.getState().requests).some((r) => r.stage === "awaiting-approval"),
-      ).toBe(true);
-    });
-    const pending = Object.values(w.requests.getState().requests).find(
-      (r) => r.stage === "awaiting-approval",
-    );
-    // oxlint-disable-next-line vitest/no-conditional-in-test -- narrowing find
-    w.requests.reject(pending?.id ?? "");
+    const pending = await w.nextRequest();
+    w.requests.reject(pending.id);
     const result = (await sequential) as { id: string };
     expect(result.id).toBeTypeOf("string");
     expect(w.signedRequests).toHaveLength(1);

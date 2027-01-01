@@ -1232,8 +1232,11 @@ the full list.
 submission of the same ID fails with `5720`, including while approval is pending. Use
 `wallet_getCallsStatus` with the original ID rather than resubmitting after an interruption.
 Each sequential call requires separate approval; its hash is saved before the next prompt.
-After restart, status includes receipts available for the submitted prefix, not a promise that
-the remaining calls ran. Another origin or an ungranted account receives `5730`.
+Status stays pending (`100`) during approval. After rejection or restart, a reservation with no
+submitted calls reports `400`. If a transaction row is missing, the saved hash lets the wallet
+look up its receipt: pending until mined, then confirmed (`200`) or reverted (`500`) for an atomic
+bundle. A confirmed prefix with unsent calls reports partial failure (`600`). Another origin or
+an ungranted account receives `5730`.
 
 ## WalletConnect
 

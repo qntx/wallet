@@ -43,6 +43,8 @@ import {
 import { operationStores } from "./operations.ts";
 import { SessionEvents, byOrigin } from "./subscription.ts";
 
+type AccountSignRequest = SignRequest & { readonly account: AccountRef };
+
 const name = z.string().check(z.minLength(1));
 const chainRequest = z.object({
   chainId: z.string().check(z.regex(/^0x[1-9a-f][0-9a-f]*$/i)),
@@ -155,10 +157,8 @@ const READ_ONLY: ReadonlySet<string> = new Set(
 );
 
 /** The RPC of a network never comes from a page: only the user can enable one. */
-const chainNotEnabled = (chainId: string): ProviderError =>
-  unrecognizedChain(
-    `chain ${chainId} is not enabled in the wallet; enable the network in the wallet first`,
-  );
+const chainNotEnabled = (): ProviderError =>
+  unrecognizedChain("enable the network in the wallet first");
 
 const hexChainId = (network: string): string => `0x${(evmChainId(network) ?? 0).toString(16)}`;
 
@@ -188,6 +188,7 @@ const textBytes = (value: unknown): Uint8Array => {
 export class Eip1193Handler {
   private readonly options: Eip1193HandlerOptions;
   private readonly events: SessionEvents<Eip1193Event>;
+  private readonly activeBundles = new Set<string>();
 
   constructor(options: Eip1193HandlerOptions) {
     this.options = options;
@@ -236,11 +237,11 @@ export class Eip1193Handler {
       case "wallet_addEthereumChain":
         return this.addChain(caller, params[0]);
       case "personal_sign":
-        return use(async () => this.personalSign(caller, request.network, params));
       case "eth_signTypedData_v4":
-        return use(async () => this.typedData(caller, request.network, params));
       case "eth_sendTransaction":
-        return use(async () => this.sendTransaction(caller, request.network, params[0]));
+        return use(async () =>
+          this.sign(caller, this.signingSession(caller, method, request.network), method, params),
+        );
       case "wallet_getCapabilities":
         return use(async () => this.getCapabilities(caller.origin, params));
       case "wallet_sendCalls":
@@ -308,7 +309,7 @@ export class Eip1193Handler {
     }
     const network = `eip155:${Number.parseInt(chainId, 16)}`;
     if (!connections.isEnabled(network)) {
-      throw chainNotEnabled(chainId);
+      throw chainNotEnabled();
     }
     const session = this.requiredSession(origin);
     if (session.scopes[network] === undefined) {
@@ -336,7 +337,7 @@ export class Eip1193Handler {
     const network = `eip155:${Number.parseInt(chainId, 16)}`;
     const enabled = connections.isEnabled(network);
     if (!enabled && !connections.canEnableNetwork(network)) {
-      throw chainNotEnabled(chainId);
+      throw chainNotEnabled();
     }
     const session = this.activeGrant(origin)?.session;
     if (!enabled && session === undefined) {
@@ -405,85 +406,42 @@ export class Eip1193Handler {
     return { group: binding.group, address: wanted };
   }
 
-  private async personalSign(
-    caller: ConnectionOrigin,
-    network: string | undefined,
-    params: ReadonlyArray<unknown>,
-  ): Promise<string> {
-    const session = this.signingSession(caller, "personal_sign", network);
-    const { group } = this.authorizedAccount(session, params[1]);
-    const message = textBytes(params[0]);
-    return this.sign(caller, session, group, (account) => ({
-      kind: "evm.personal-message",
-      network: session.currentNetwork,
-      account,
-      message,
-    }));
-  }
-
-  private async typedData(
-    caller: ConnectionOrigin,
-    network: string | undefined,
-    params: ReadonlyArray<unknown>,
-  ): Promise<string> {
-    const session = this.signingSession(caller, "eth_signTypedData_v4", network);
-    const { group } = this.authorizedAccount(session, params[0]);
-    const [, source] = params;
-    const typedData = typeof source === "string" ? source : JSON.stringify(source);
-    return this.sign(caller, session, group, (account) => ({
-      kind: "evm.typed-data",
-      network: session.currentNetwork,
-      account,
-      typedData,
-    }));
-  }
-
-  private async sendTransaction(
-    caller: ConnectionOrigin,
-    network: string | undefined,
-    arg: unknown,
-  ): Promise<string> {
-    const session = this.signingSession(caller, "eth_sendTransaction", network);
-    const { data: tx } = transactionRequest.safeParse(arg);
-    if (!tx) {
-      throw invalidParams("invalid transaction");
-    }
-    const { group } = this.authorizedAccount(session, tx.from);
-    const chainId = evmChainId(session.currentNetwork);
-    if (chainId === undefined) {
+  /** Direct sends and sequential calls share the same EIP-1559 placeholders. */
+  private transaction(
+    network: string,
+    account: AccountRef,
+    {
+      to,
+      gas = "0x0",
+      value = "0x0",
+      input,
+      data = input ?? "0x",
+      chainId,
+    }: z.infer<typeof transactionRequest>,
+  ): AccountSignRequest {
+    const target = evmChainId(network);
+    if (target === undefined) {
       throw internalError("session network is not an EVM network");
     }
-    if (tx.chainId !== undefined && Number(tx.chainId) !== chainId) {
+    if (chainId !== undefined && Number(chainId) !== target) {
       throw invalidParams("transaction chainId does not match the session network");
     }
-    const { to, gas = "0x0", value = "0x0", data = tx.input ?? "0x" } = tx;
-    // Only to, value, data and gas survive; nonce and fees are placeholders the pipeline replaces.
-    return this.sign(caller, session, group, (account) => ({
+    return {
       kind: "evm.transaction",
-      network: session.currentNetwork,
+      network,
       account,
-      tx: this.txSkeleton(chainId, {
+      tx: {
+        type: "eip1559",
+        chainId: target,
+        nonce: 0,
         gas,
         value,
         data,
         ...(to === undefined ? {} : { to }),
-      }),
-    }));
-  }
-
-  /** The eip1559 placeholder the pipeline re-fills; only to, value, data and gas survive. */
-  private txSkeleton(
-    chainId: number,
-    call: { gas: string; value: string; data: string; to?: string },
-  ) {
-    return {
-      type: "eip1559" as const,
-      chainId,
-      nonce: 0,
-      ...call,
-      accessList: [],
-      maxFeePerGas: "0x0",
-      maxPriorityFeePerGas: "0x0",
+        accessList: [],
+        maxFeePerGas: "0x0",
+        maxPriorityFeePerGas: "0x0",
+      },
     };
   }
 
@@ -512,18 +470,42 @@ export class Eip1193Handler {
   private async sign(
     caller: ConnectionOrigin,
     session: ConnectionSession,
-    group: AccountGroup,
-    build: (account: AccountRef) => SignRequest,
+    method: "personal_sign" | "eth_signTypedData_v4" | "eth_sendTransaction",
+    [first, second]: ReadonlyArray<unknown>,
   ): Promise<string> {
     const { requests } = this.options;
-    const account = this.accountFor(group);
+    const { currentNetwork: network } = session;
+    const accountFor = (address: unknown) =>
+      this.accountFor(this.authorizedAccount(session, address).group);
+    let request: AccountSignRequest;
+    if (method === "eth_sendTransaction") {
+      const { data: tx } = transactionRequest.safeParse(first);
+      if (!tx) {
+        throw invalidParams("invalid transaction");
+      }
+      request = this.transaction(network, accountFor(tx.from), tx);
+    } else if (method === "personal_sign") {
+      request = {
+        kind: "evm.personal-message",
+        network,
+        account: accountFor(second),
+        message: textBytes(first),
+      };
+    } else {
+      request = {
+        kind: "evm.typed-data",
+        network,
+        account: accountFor(first),
+        typedData: typeof second === "string" ? second : JSON.stringify(second),
+      };
+    }
     try {
       const pending = await requests.prepare({
         method: "evm-sign",
         origin: caller,
-        account,
-        network: session.currentNetwork,
-        request: build(account),
+        account: request.account,
+        network,
+        request,
       });
       const result = await requests.outcome(pending.id);
       if ("signature" in result && result.signature instanceof Uint8Array) {
@@ -613,9 +595,8 @@ export class Eip1193Handler {
     if (!arg) {
       throw invalidParams("invalid wallet_sendCalls parameters");
     }
-    const chainId = evmChainId(session.currentNetwork);
-    if (chainId === undefined || Number(arg.chainId) !== chainId) {
-      throw new ProviderError(5710, "chainId does not match the session network");
+    if (Number(arg.chainId) !== evmChainId(session.currentNetwork)) {
+      throw new ProviderError(5710, "transaction chainId does not match the session network");
     }
     const { group, address } = this.authorizedAccount(session, arg.from);
     const account = this.accountFor(group);
@@ -646,96 +627,90 @@ export class Eip1193Handler {
       status.state === "ours" ||
       (status.supported && status.state === "none" && atomicRequired);
     if (!atomic && atomicRequired) {
-      throw new ProviderError(5760, "atomicity is not supported on this account");
+      throw new ProviderError(5760, "unsupported atomicity");
     }
     const expected = atomic ? 1 : calls.length;
     const txIds: string[] = [];
     const hashes: Array<string | undefined> = [];
-    const snapshot = () =>
-      encodeJson({
-        network: currentNetwork,
-        owner: ownerOf(group, address),
-        expected,
-        txIds,
-        hashes,
-      });
-    let previous = snapshot();
+    const reservation = {
+      network: currentNetwork,
+      owner: ownerOf(group, address),
+      expected,
+      txIds,
+      hashes,
+    };
+    let previous = encodeJson(reservation);
     if (!(await collection.compareExchange(key, undefined, previous))) {
       throw duplicate;
     }
-    // Never admit the next approval until the preceding broadcast is durable.
-    for (const call of calls) {
-      try {
-        if (
-          connections.authorize(origin, currentNetwork, "wallet_sendCalls").scopes !==
-          session.scopes
-        ) {
-          throw unauthorized();
-        }
-        const { requests } = this.options;
-        const common = { origin: caller, account, network: currentNetwork };
-        // oxlint-disable-next-line eslint/no-await-in-loop -- each call needs its own approval
-        const pending = await requests.prepare(
-          atomic && calls.length > 1
-            ? {
-                ...common,
-                method: "evm-batch",
-                fee: "normal",
-                calls: calls.map(({ to, value, data }) => ({
-                  to,
-                  value: BigInt(value ?? 0),
-                  data: data ?? "0x",
-                })),
-              }
-            : {
-                ...common,
-                method: "evm-sign",
-                request: {
-                  kind: "evm.transaction",
-                  network: currentNetwork,
-                  account,
-                  tx: this.txSkeleton(chainId, {
-                    gas: "0x0",
-                    value: call.value ?? "0x0",
-                    data: call.data ?? "0x",
-                    to: call.to,
-                  }),
+    this.activeBundles.add(key);
+    try {
+      // Never admit the next approval until the preceding broadcast is durable.
+      for (const call of calls) {
+        try {
+          if (
+            connections.authorize(origin, currentNetwork, "wallet_sendCalls").scopes !==
+            session.scopes
+          ) {
+            throw unauthorized();
+          }
+          const { requests } = this.options;
+          const common = { origin: caller, account, network: currentNetwork };
+          // oxlint-disable-next-line eslint/no-await-in-loop -- each call needs its own approval
+          const pending = await requests.prepare(
+            atomic && calls.length > 1
+              ? {
+                  ...common,
+                  method: "evm-batch",
+                  fee: "normal",
+                  calls: calls.map(({ to, value, data }) => ({
+                    to,
+                    value: BigInt(value ?? 0),
+                    data: data ?? "0x",
+                  })),
+                }
+              : {
+                  ...common,
+                  method: "evm-sign",
+                  request: this.transaction(currentNetwork, account, call),
                 },
-              },
-        );
-        // oxlint-disable-next-line eslint/no-await-in-loop -- wait for the approved transaction
-        const tracked = await requests.outcome(pending.id);
-        if (!("id" in tracked)) {
-          throw internalError("the transaction has no tracked id");
+          );
+          // oxlint-disable-next-line eslint/no-await-in-loop -- wait for the approved transaction
+          const tracked = await requests.outcome(pending.id);
+          if (!("id" in tracked)) {
+            throw internalError("missing transaction id");
+          }
+          txIds.push(tracked.id);
+          hashes.push(tracked.hash);
+        } catch (error) {
+          if (txIds.length === 0) {
+            throw toProviderError(error);
+          }
+          break;
         }
-        txIds.push(tracked.id);
-        hashes.push(tracked.hash);
-      } catch (error) {
-        if (txIds.length === 0) {
-          throw toProviderError(error);
+        const next = encodeJson(reservation);
+        // oxlint-disable-next-line eslint/no-await-in-loop -- checkpoint before the next approval
+        if (!(await collection.compareExchange(key, previous, next))) {
+          throw internalError("bundle checkpoint failed");
         }
-        break;
+        previous = next;
+        if (atomic) {
+          break;
+        }
       }
-      const next = snapshot();
-      // oxlint-disable-next-line eslint/no-await-in-loop -- checkpoint before the next approval
-      if (!(await collection.compareExchange(key, previous, next))) {
-        throw internalError("bundle checkpoint failed");
-      }
-      previous = next;
-      if (atomic) {
-        break;
-      }
+      await batches.record({
+        origin,
+        id,
+        network: currentNetwork,
+        atomic,
+        txIds,
+        expected,
+        createdAt: this.options.now(),
+      });
+      return { id };
+    } finally {
+      this.activeBundles.delete(key);
     }
-    await batches.record({
-      origin,
-      id,
-      network: currentNetwork,
-      atomic,
-      txIds,
-      expected,
-      createdAt: this.options.now(),
-    });
-    return { id };
   }
 
   private async bundles() {
@@ -758,7 +733,8 @@ export class Eip1193Handler {
       throw invalidParams("invalid bundle id");
     }
     const collection = await this.bundles();
-    const raw = await collection.get(JSON.stringify([origin, id]));
+    const key = JSON.stringify([origin, id]);
+    const raw = await collection.get(key);
     const saved = raw === undefined ? undefined : bundle.safeParse(readJson(raw)).data;
     const legacy = this.options.batches.get(origin, id);
     const record =
@@ -781,26 +757,21 @@ export class Eip1193Handler {
       this.options.showCallsStatus({ origin, txIds: record.txIds });
       return null;
     }
-    const txs = record.txIds
-      .map((txId) => this.options.txById(txId))
-      .filter((tx): tx is TrackedTransaction => tx !== undefined);
-    const pending = record.txIds.length === 0 || txs.some((tx) => LIVE_TX_STATES.has(tx.state));
-    const allConfirmed =
-      txs.length === record.expected && txs.every((tx) => tx.state === "confirmed");
-    const noneLanded = txs.length > 0 && txs.every(notOnChain);
-    const allReverted = txs.length > 0 && txs.every(reverted);
-    const status = pending ? 100 : allConfirmed ? 200 : noneLanded ? 400 : allReverted ? 500 : 600;
-    const hashes = saved?.hashes ?? txs.map((tx) => tx.hash);
+    // Snapshot liveness with the prefix: an approval can settle while receipts are in flight.
+    const active = this.activeBundles.has(key);
+    const atomic = "atomic" in record ? record.atomic : record.expected === 1;
+    const txs = record.txIds.map((txId) => this.options.txById(txId));
     const fetched = await Promise.all(
-      hashes.map(async (hash) => {
-        if (hash === null || hash === undefined) {
+      txs.map(async (tx, i) => {
+        const hash = saved?.hashes[i] ?? tx?.hash;
+        if (hash === undefined) {
           return undefined;
         }
         try {
           const receipt: unknown = await this.options.networks
             .client(record.network)
             .transport.request({ method: "eth_getTransactionReceipt", params: [hash] });
-          return isObject(receipt)
+          return isObject(receipt) && (receipt["status"] === "0x1" || receipt["status"] === "0x0")
             ? {
                 logs: Array.isArray(receipt["logs"]) ? receipt["logs"] : [],
                 status: receipt["status"],
@@ -816,13 +787,42 @@ export class Eip1193Handler {
       }),
     );
     authorized();
+    const states = txs.map((tx, i) => {
+      switch (tx?.state) {
+        case "confirmed":
+          return 200;
+        case "failed":
+          return tx.hash === undefined ? 400 : 500;
+        case "rejected":
+        case "dropped":
+        case "replaced":
+          return 400;
+        case undefined: {
+          // A missing tracker row is not a failed broadcast. Match the receipt by index.
+          if (!saved && !atomic) {
+            return 600;
+          }
+          if (saved?.hashes[i] === null) {
+            return 400;
+          }
+          const receipt = fetched[i];
+          return receipt ? (receipt.status === "0x1" ? 200 : 500) : 100;
+        }
+        default:
+          return 100;
+      }
+    });
+    const [first = 400] = states;
+    const partial =
+      states.some((state) => state !== first) ||
+      (first === 200 && states.length !== record.expected);
     const receipts = fetched.filter((r): r is NonNullable<typeof r> => r !== undefined);
     return {
       version: "2.0.0",
       id,
       chainId: hexChainId(record.network),
-      atomic: "atomic" in record ? record.atomic : record.expected === 1,
-      status,
+      atomic,
+      status: active || states.includes(100) ? 100 : partial ? 600 : first,
       ...(receipts.length > 0 ? { receipts } : {}),
     };
   }
@@ -841,18 +841,6 @@ export class Eip1193Handler {
     }
   }
 }
-
-const LIVE_TX_STATES: ReadonlySet<string> = new Set(["draft", "signed", "submitted", "pending"]);
-
-/* Broadcast then dropped/replaced/failed-before-landing never landed; failed with a hash did revert. */
-const notOnChain = (tx: TrackedTransaction): boolean =>
-  tx.state === "rejected" ||
-  tx.state === "dropped" ||
-  tx.state === "replaced" ||
-  (tx.state === "failed" && tx.hash === undefined);
-
-const reverted = (tx: TrackedTransaction): boolean =>
-  tx.state === "failed" && tx.hash !== undefined;
 
 function currentAccounts(
   session: ConnectionSession,
