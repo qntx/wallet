@@ -494,7 +494,6 @@ type Waiter = {
 type Owner = {
   readonly kind: "ready";
   readonly store: EngineStore;
-  readonly generation: number;
   readonly fenceBytes: Uint8Array;
 };
 
@@ -582,9 +581,7 @@ export class ConnectionController extends Controller<ConnectionState> {
     return done;
   }
 
-  private async claimFence(
-    store: EngineStore,
-  ): Promise<{ readonly generation: number; readonly fenceBytes: Uint8Array }> {
+  private async claimFence(store: EngineStore): Promise<Uint8Array> {
     const fence = store.collection(FENCE_COLLECTION);
     for (let attempt = 0; attempt < MAX_FENCE_ATTEMPTS; attempt += 1) {
       this.checkOpening();
@@ -597,7 +594,7 @@ export class ConnectionController extends Controller<ConnectionState> {
       const fenceBytes = encodeJson({ generation });
       // oxlint-disable-next-line eslint/no-await-in-loop -- CAS loop retries only on contention
       if (await fence.compareExchange(FENCE_KEY, current, fenceBytes)) {
-        return { generation, fenceBytes };
+        return fenceBytes;
       }
     }
     throw internalError(BAD_FENCE);
@@ -706,14 +703,14 @@ export class ConnectionController extends Controller<ConnectionState> {
     try {
       const store = await this.options.openStore();
       this.checkOpening();
-      const { generation, fenceBytes } = await this.claimFence(store);
+      const fenceBytes = await this.claimFence(store);
       this.checkOpening();
       const { sessions, nextRows } = await this.readRows(store, fenceBytes);
       this.checkOpening();
       if (!(await this.fenceMatches(store, fenceBytes))) {
         throw unauthorized(STALE);
       }
-      const owner: Owner = { kind: "ready", store, generation, fenceBytes };
+      const owner: Owner = { kind: "ready", store, fenceBytes };
       this.rowBytes = nextRows;
       this.unsubscribeSelection = this.options.onSelectedGroup(() => {
         if (this.admission !== owner) {
@@ -1054,20 +1051,14 @@ export class ConnectionController extends Controller<ConnectionState> {
       throw new Error("wrong network");
     }
     return this.serial(async () => {
-      const owner = this.requireOwner();
+      this.requireOwner();
       const { scopes, group, identity, network } = await this.prepareWrite(
         this.grantScopes(entry, grant),
       );
-      if (
-        entry.kind === "network" &&
-        entry.network !== undefined &&
-        !this.isEnabled(entry.network)
-      ) {
-        await this.assertFence(owner);
-        if (this.options.enableNetwork === undefined) {
-          throw invalidParams("chain off");
-        }
-        await this.options.enableNetwork(entry.network);
+      const enabling = entry.kind === "network" && !this.isEnabled(network);
+      const { enableNetwork } = this.options;
+      if (enabling && enableNetwork === undefined) {
+        throw invalidParams("chain off");
       }
       const existing = this.session(entry.origin.origin);
       /*
@@ -1083,14 +1074,7 @@ export class ConnectionController extends Controller<ConnectionState> {
         !sameIdentity(existing.identity, identity);
       const nostr = existing?.scopes["nostr"];
       const baseScopes = groupChanged ? (nostr === undefined ? {} : { nostr }) : existing?.scopes;
-      if (this.waiters.get(id) !== waiter) {
-        throw unauthorized();
-      }
       const now = this.options.now();
-      if (now - entry.createdAt >= CONNECTION_REQUEST_TTL_MS) {
-        this.rejectConnection(id);
-        throw userRejectedRequest("expired");
-      }
       const sessionGroup = group ?? existing?.group;
       const sessionIdentity = identity ?? existing?.identity;
       const retained = groupChanged ? undefined : existing;
@@ -1114,8 +1098,25 @@ export class ConnectionController extends Controller<ConnectionState> {
         createdAt: existing?.createdAt ?? now,
         lastUsedAt: now,
       };
+      const checkApproval = () => {
+        if (
+          this.waiters.get(id) !== waiter ||
+          (entry.kind === "network" && groupChanged) ||
+          (group !== undefined && !sameGroup(group, this.options.selectedGroup())) ||
+          (identity !== undefined && !sameIdentity(identity, this.identity))
+        ) {
+          throw unauthorized();
+        }
+        if (this.options.now() - entry.createdAt >= CONNECTION_REQUEST_TTL_MS) {
+          throw userRejectedRequest("expired");
+        }
+      };
       try {
-        await this.persist(session, existing);
+        await this.persist(session, existing, checkApproval);
+        if (enabling && enableNetwork !== undefined) {
+          checkApproval();
+          await enableNetwork(network);
+        }
       } catch (error) {
         if (this.waiters.get(id) === waiter) {
           this.dropPending(id);
@@ -1615,9 +1616,11 @@ export class ConnectionController extends Controller<ConnectionState> {
   private async persist(
     session: ConnectionSession,
     previous: ConnectionSession | undefined,
+    checkApproval?: () => void,
   ): Promise<void> {
     const { origin } = session.origin;
     const check = (): Owner => {
+      checkApproval?.();
       if (
         this.isolated.has(origin) ||
         (previous !== undefined && this.session(origin) !== previous)
@@ -1636,17 +1639,23 @@ export class ConnectionController extends Controller<ConnectionState> {
     this.writing = session;
     try {
       await this.casRow(owner, session.id, expected, nextBytes);
+      // Undo only our own bytes if ownership or consent ended during the write.
+      const rollback = async () => this.casRow(owner, session.id, nextBytes, expected);
+      let current: boolean;
+      try {
+        current = await this.checkFence(owner);
+        check();
+      } catch (error) {
+        await rollback();
+        throw error;
+      }
+      if (!current) {
+        await rollback();
+        await this.stale(owner);
+      }
     } finally {
       this.writing = undefined;
     }
-    if (previous === undefined && !(await this.checkFence(owner))) {
-      await owner.store
-        .collection(COLLECTION)
-        .compareExchange(session.id, nextBytes, undefined)
-        .catch(() => undefined);
-      await this.stale(owner);
-    }
-    check();
     this.rowBytes.set(session.id, nextBytes);
     this.update((s) => ({ ...s, sessions: { ...s.sessions, [session.id]: session } }));
     this.scheduleExpiry();

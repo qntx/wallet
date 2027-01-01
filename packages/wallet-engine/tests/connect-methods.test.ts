@@ -9,7 +9,7 @@ import { createNodeWallet, createSoftwarePasskey } from "@qntx/wallet-worker/nod
 import { chains } from "@qntx/wallet/chains";
 
 import { AssetsController } from "../src/assets/controller.ts";
-import { ConnectionController } from "../src/connect/controller.ts";
+import { CONNECTION_REQUEST_TTL_MS, ConnectionController } from "../src/connect/controller.ts";
 import { Eip1193Handler } from "../src/connect/eip1193.ts";
 import { ProviderError } from "../src/connect/errors.ts";
 import { NetworkController } from "../src/networks/controller.ts";
@@ -221,28 +221,31 @@ async function makeRig(tokensByAddress: Record<string, RpcTokenMock> = {}) {
   });
   await requests.init();
   let groupIndex = 0;
-  const connections = new ConnectionController({
-    phishing: { check: () => "clear" },
-    setTimer: () => () => undefined,
-    openStore,
-    random,
-    now: () => 1_800_000_000_000,
-    logger,
-    allowLocalhost: false,
-    selectedGroup: () => ({ walletId, groupIndex }),
-    onSelectedGroup: () => () => undefined,
-    invalidateAll: () => requests.invalidateAll(),
-    evmAddress: async (group, network) => addressAt(group.groupIndex, network),
-    solanaAddress: async () => Promise.resolve("SoLaNaAdd0"),
-    tronAddress: async () => Promise.resolve("TNPeeaaFB7K9cmo4uQpcU32zGK8G1NYqeL"),
-    bitcoinAddress: async () => Promise.resolve("bc1qpay0"),
-    enabledNetworks: () => networks.enabled("evm"),
-    canEnableNetwork: (network) =>
-      networkById(network)?.family === "evm" && networks.endpoints(network).length > 0,
-    enableNetwork: async (network) => networks.setEnabled(network, true),
-    nostrPubkey: async () => Promise.resolve("a".repeat(64)),
-    invalidate: (origin) => requests.invalidateOrigin(origin),
-  });
+  let clock = 1_800_000_000_000;
+  const makeConnections = () =>
+    new ConnectionController({
+      phishing: { check: () => "clear" },
+      setTimer: () => () => undefined,
+      openStore,
+      random,
+      now: () => clock,
+      logger,
+      allowLocalhost: false,
+      selectedGroup: () => ({ walletId, groupIndex }),
+      onSelectedGroup: () => () => undefined,
+      invalidateAll: () => requests.invalidateAll(),
+      evmAddress: async (group, network) => addressAt(group.groupIndex, network),
+      solanaAddress: async () => Promise.resolve("SoLaNaAdd0"),
+      tronAddress: async () => Promise.resolve("TNPeeaaFB7K9cmo4uQpcU32zGK8G1NYqeL"),
+      bitcoinAddress: async () => Promise.resolve("bc1qpay0"),
+      enabledNetworks: () => networks.enabled("evm"),
+      canEnableNetwork: (network) =>
+        networkById(network)?.family === "evm" && networks.endpoints(network).length > 0,
+      enableNetwork: async (network) => networks.setEnabled(network, true),
+      nostrPubkey: async () => Promise.resolve("a".repeat(64)),
+      invalidate: (origin) => requests.invalidateOrigin(origin),
+    });
+  const connections = makeConnections();
   await connections.init();
   const handler = new Eip1193Handler({
     connections,
@@ -280,6 +283,17 @@ async function makeRig(tokensByAddress: Record<string, RpcTokenMock> = {}) {
     requests,
     fetchedUrls,
     connect,
+    makeConnections,
+    rows: (name: string) => {
+      const rows = backing.collections.get(name);
+      if (rows === undefined) {
+        throw new Error(`missing ${name}`);
+      }
+      return rows;
+    },
+    expire: () => {
+      clock += CONNECTION_REQUEST_TTL_MS;
+    },
     selectNext: () => {
       groupIndex += 1;
     },
@@ -355,6 +369,87 @@ describe("connect methods", () => {
     await r.connect();
     r.selectNext();
     await denied();
+    await r.destroy();
+  });
+
+  // @spec WE-CONN-ADD-CHAIN
+  it.each([
+    ["expired", 4001, 4001],
+    ["expired during write", 4001, 4001],
+    ["group changed during write", 4100, 4100],
+    ["revoked", 4100, 4001],
+    ["stale", 4100, 4100],
+    ["failed write", -32603, -32603],
+    ["failed fence read", -32603, -32603],
+  ] as const)("never enables a network after %s approval", async (cause, expected, reply) => {
+    const r = await makeRig();
+    await r.networks.setEnabled(SEPOLIA, false);
+    await r.connect();
+    const result = codeOf(
+      r.handler.handle(SITE, {
+        method: "wallet_addEthereumChain",
+        params: [chainParam("0xaa36a7")],
+      }),
+    );
+    const { id } = firstPending(r.connections);
+    const grant = { accounts: [await r.addressAt(0, SEPOLIA)], network: SEPOLIA };
+    const other = r.makeConnections();
+    const rows = r.rows("connections");
+    const set = rows.set.bind(rows);
+    const duringWrite = (effect: () => void) => {
+      vi.spyOn(rows, "set").mockImplementationOnce((key, bytes) => {
+        effect();
+        return set(key, bytes);
+      });
+    };
+    const approve = async () => codeOf(r.connections.approveConnection(id, grant));
+    const schedules = {
+      expired: async () => {
+        r.expire();
+        return approve();
+      },
+      stale: async () => {
+        await other.init();
+        return approve();
+      },
+      "expired during write": async () => {
+        duringWrite(r.expire);
+        return approve();
+      },
+      "group changed during write": async () => {
+        duringWrite(r.selectNext);
+        return approve();
+      },
+      "failed fence read": async () => {
+        duringWrite(() => {
+          vi.spyOn(r.rows("connections-fence"), "get").mockImplementationOnce(() => {
+            throw new Error("storage unavailable");
+          });
+        });
+        return approve();
+      },
+      "failed write": async () => {
+        duringWrite(() => {
+          throw new Error("storage unavailable");
+        });
+        return approve();
+      },
+      revoked: async () => {
+        const approval = approve();
+        await r.connections.revoke(SITE);
+        return approval;
+      },
+    };
+    await expect(schedules[cause]()).resolves.toBe(expected);
+    expect(r.connections.pending()).toHaveLength(0);
+    await expect(result).resolves.toBe(reply);
+    expect(r.connections.session(SITE)?.scopes[SEPOLIA]).toBeUndefined();
+    expect(r.networks.enabled("evm")).not.toContain(SEPOLIA);
+    await other.destroy();
+    const restarted = r.makeConnections();
+    await restarted.init();
+    expect(restarted.session(SITE)?.scopes[SEPOLIA]).toBeUndefined();
+    await restarted.destroy();
     await r.destroy();
   });
 
