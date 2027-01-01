@@ -7,8 +7,23 @@ import {
 } from "@walletconnect/core";
 import type { ICore } from "@walletconnect/types";
 
-import type { WalletConnectOptions, WalletConnectStorage } from "./client.ts";
+import type { EngineLogger } from "../events.ts";
 import { WalletConnectError } from "./errors.ts";
+
+export type WalletConnectStorage = {
+  readonly getKeys: () => Promise<string[]>;
+  readonly getEntries: () => Promise<Array<[string, unknown]>>;
+  readonly getItem: (key: string) => Promise<unknown>;
+  readonly setItem: (key: string, value: unknown) => Promise<void>;
+  readonly removeItem: (key: string) => Promise<void>;
+};
+
+type OwnerOptions = {
+  readonly projectId: string;
+  readonly storage: WalletConnectStorage;
+  readonly relayUrl?: string;
+  readonly logger: EngineLogger;
+};
 
 const unavailable = () => new WalletConnectError("unavailable", "WalletConnect ownership lost");
 let admission: "free" | "busy" | "unavailable" = "free";
@@ -143,7 +158,7 @@ export class Owner {
   private closed?: Promise<void>;
   private stop: (() => void) | undefined;
 
-  private constructor(options: WalletConnectOptions) {
+  private constructor(options: OwnerOptions) {
     const { logger } = options;
     this.storage = new Storage(options.storage, () => {
       admission = "unavailable";
@@ -182,10 +197,7 @@ export class Owner {
     return !this.closed;
   }
 
-  static async acquire<T>(
-    options: WalletConnectOptions,
-    init: (owner: Owner) => Promise<T>,
-  ): Promise<T> {
+  static async acquire<T>(options: OwnerOptions, init: (owner: Owner) => Promise<T>): Promise<T> {
     if (admission === "busy") {
       throw new WalletConnectError("busy", "await WalletConnect disposal first");
     }

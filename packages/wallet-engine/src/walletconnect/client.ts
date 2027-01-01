@@ -25,6 +25,7 @@ import type { SessionAuthenticate } from "./authenticate.ts";
 import { handleAuthenticate } from "./authenticate.ts";
 import { bip122Addresses, bip122Row } from "./bip122.ts";
 import { Owner } from "./core.ts";
+import type { WalletConnectStorage } from "./core.ts";
 import { eip155Row } from "./eip155.ts";
 import { WalletConnectError, requestError } from "./errors.ts";
 import type { NamespaceRow, WalletConnectEngine } from "./namespaces.ts";
@@ -36,13 +37,7 @@ import type { Answer } from "./settlement.ts";
 import { reserve } from "./settlement.ts";
 import { solanaRow } from "./solana.ts";
 
-export type WalletConnectStorage = {
-  readonly getKeys: () => Promise<string[]>;
-  readonly getEntries: () => Promise<Array<[string, unknown]>>;
-  readonly getItem: (key: string) => Promise<unknown>;
-  readonly setItem: (key: string, value: unknown) => Promise<void>;
-  readonly removeItem: (key: string) => Promise<void>;
-};
+export type { WalletConnectStorage } from "./core.ts";
 
 export type WalletConnectMetadata = {
   readonly name: string;
