@@ -1060,7 +1060,10 @@ is the signed bound. `PolymarketQuote.fees` reports exact integer/decimal `platf
 fee estimates separately by execution `role` (`"maker"` / `"taker"`), always marked `unsigned: true`
 and `signed: false` because the V2 order struct carries no fee field. Host-configured
 `builder.fees` (`{ makerBps, takerBps }`, integers `0..1000`) require a non-zero `builder.code`.
-The platform estimate uses the token's CLOB market curve, not a flat percentage of notional.
+The platform estimate uses the token's CLOB market curve. A crossing limit prices taker fills
+at each executable book price and any resting shares at the limit with maker rates. `role` and
+`bps` describe the initial execution; fee amounts include both parts. Price improvement does not
+change the signed limit amounts.
 `GET /fee-rate` is an unsigned hint; values outside `0..1000` bps reject with `malformed`.
 `trade.place` refuses applicable nonzero unsigned platform rates before building an order, even
 within `maxPlatformFeeBps` (default `0`). Only `postOnly` orders exclude taker exposure. GTD `expiration` and

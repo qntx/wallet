@@ -10,7 +10,7 @@
  */
 import { adjustBuyAmountForFees } from "@polymarket/clob-client-v2";
 import * as fc from "fast-check";
-import { parseUnits } from "viem";
+import { formatUnits, parseUnits } from "viem";
 import { describe, expect, it } from "vite-plus/test";
 
 /* The SDK's exports map hides its helpers; tests deep-import dist/ by relative path (test-only). */
@@ -37,7 +37,7 @@ import { validatePolymarketBuilder } from "../src/apps/polymarket/relayer.ts";
 import { derivePolymarketWallets } from "../src/apps/polymarket/wallets.ts";
 import { createAppStorage } from "../src/apps/storage.ts";
 import { createMemoryEngineStore } from "../src/store/memory.ts";
-import { networksStub, pmChainCode } from "./apps-helpers.ts";
+import { networksStub, pmChainCode, until } from "./apps-helpers.ts";
 import recorded from "./fixtures/polymarket/clob-market-negrisk.json" with { type: "json" };
 
 const book = (over: Partial<PolymarketBook> = {}): PolymarketBook => ({
@@ -406,7 +406,7 @@ describe("polymarket orders — role-based fees", () => {
         const raw =
           typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
         const url = new URL(raw);
-        requests.push(`${init?.method ?? "GET"} ${url.pathname}`);
+        requests.push(`${init?.method ?? "GET"} ${url.pathname}${url.search}`);
         if (url.origin === RELAYER_HOST && url.pathname === "/deployed") {
           return Response.json({
             deployed:
@@ -439,7 +439,7 @@ describe("polymarket orders — role-based fees", () => {
         }
         if (url.pathname.startsWith("/clob-markets/")) {
           return Response.json(
-            options?.market ?? {
+            (await options?.market) ?? {
               c: `0x${"1".repeat(64)}`,
               t: [{ t: "123" }],
               fd: { r: 0.015, e: 1, to: true },
@@ -553,6 +553,149 @@ describe("polymarket orders — role-based fees", () => {
     expect(fees.platform.amountUnits).toBe(expected);
     expect(fees.total).toBe("0.125");
     expect(env.requests).toContain(`GET /clob-markets/${condition}`);
+  });
+
+  // @spec WE-PM-FEES
+  it.each(["SELL", "BUY"] as const)(
+    "prices improved %s limits at executable levels",
+    async (side) => {
+      const buy = side === "BUY";
+      const env = makeFeeProvider(
+        { base_fee: 500 },
+        {
+          book: {
+            ...recordedBook,
+            bids: buy ? [] : recordedBook.asks,
+            asks: buy ? recordedBook.asks : [],
+          },
+          market: recorded.response,
+          builderFees: { makerBps: 0, takerBps: 50 },
+        },
+      );
+      await env.credentials.put(GROUP, { owner: OWNER, ...API });
+      const { trade } = env.provider;
+      const market = await trade.quote(GROUP, {
+        kind: "market",
+        side,
+        assetId,
+        orderType: "FOK",
+        slippageBps: 0,
+        amount: buy ? "5" : "10",
+      });
+      expect(market.fees).toMatchObject({
+        platform: { amount: "0.125" },
+        builder: { amount: "0.025" },
+        total: "0.15",
+      });
+      // Vary only the signed bound. Every order takes the same ten shares at 0.50.
+      await Promise.all(
+        Array.from({ length: 9 }, async (_, step) => {
+          const bound = 500_000n + BigInt(step) * (buy ? 50_000n : -50_000n);
+          const notional = (10n * bound).toString();
+          const quote = await trade.quote(GROUP, {
+            ...crossing,
+            side,
+            price: formatUnits(bound, 6),
+          });
+          expect(quote.fees).toStrictEqual(market.fees);
+          expect(quote.makerAmount).toBe(buy ? notional : "10000000");
+          expect(quote.takerAmount).toBe(buy ? "10000000" : notional);
+        }),
+      );
+    },
+  );
+
+  // @spec WE-PM-FEES
+  it.each(["BUY", "SELL"] as const)(
+    "prices only the resting remainder as maker (%s)",
+    async (side) => {
+      const buy = side === "BUY";
+      const levels = [
+        { price: buy ? "0.61" : "0.39", size: "100" },
+        { price: "0.50", size: "3" },
+        { price: buy ? "0.25" : "0.75", size: "2" },
+      ];
+      const env = makeFeeProvider(
+        { base_fee: 500 },
+        {
+          book: { ...recordedBook, [buy ? "asks" : "bids"]: levels },
+          market: recorded.response,
+          builderFees: { makerBps: 10, takerBps: 50 },
+        },
+      );
+      await env.credentials.put(GROUP, { owner: OWNER, ...API });
+      const quote = await env.provider.trade.quote(GROUP, {
+        ...crossing,
+        side,
+        price: buy ? "0.60" : "0.40",
+      });
+      // Five shares take 2 (BUY) or 3 (SELL) pUSD of liquidity. Five rest at the limit.
+      expect(quote.fees).toMatchObject({
+        role: "taker",
+        platform: { amount: "0.05625" },
+        builder: { amount: buy ? "0.013" : "0.017" },
+        total: buy ? "0.06925" : "0.07325",
+      });
+    },
+  );
+
+  // @spec WE-PM-FEES
+  it("rounds each mixed-role fee once across the entire limit", async () => {
+    const env = makeFeeProvider(
+      { base_fee: 1 },
+      {
+        book: { ...recordedBook, tick_size: "0.0001", asks: [{ price: "0.4999", size: "2.01" }] },
+        market: { ...recorded.response, fd: { r: 0.0001, e: 1, to: false } },
+        builderFees: { makerBps: 1, takerBps: 2 },
+      },
+    );
+    await env.credentials.put(GROUP, { owner: OWNER, ...API });
+    const { fees } = await env.provider.trade.quote(GROUP, { ...crossing, price: "0.5001" });
+    // Both prices have the same curve. Rounding the 2.01 and 7.99 portions separately adds a unit.
+    expect(fees).toMatchObject({
+      platform: { bps: 1, amountUnits: "250" },
+      builder: { bps: 2, amountUnits: "601" },
+      totalUnits: "851",
+    });
+  });
+
+  // @spec WE-PM-FEES
+  it("keeps the original order while the market response is pending", async () => {
+    let resume!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      resume = resolve;
+    });
+    const env = makeFeeProvider(
+      { base_fee: 500 },
+      {
+        book: { ...recordedBook, asks: [] },
+        market: gate.then(() => recorded.response),
+        builderFees: { makerBps: 0, takerBps: 50 },
+      },
+    );
+    const input = { ...crossing, side: "SELL" as const };
+    const pending = env.provider.trade.quote(GROUP, input);
+    await until(() => env.requests.includes(`GET /clob-markets/${condition}`));
+    Object.assign(input, {
+      assetId: "456",
+      side: "BUY",
+      price: "0.80",
+      size: "20",
+      postOnly: true,
+    });
+    resume();
+    await expect(pending).resolves.toMatchObject({
+      assetId,
+      side: "SELL",
+      price: "0.5",
+      size: "10",
+      fees: { role: "taker", total: "0.15" },
+    });
+    expect(env.requests).toStrictEqual([
+      `GET /book?token_id=${assetId}`,
+      `GET /fee-rate?token_id=${assetId}`,
+      `GET /clob-markets/${condition}`,
+    ]);
   });
 
   // @spec WE-PM-FEES
@@ -794,29 +937,29 @@ describe("polymarket orders — role-based fees", () => {
     expect(marketSell.fees?.platform.bps).toBe(100);
     expect(marketSell.fees?.builder?.bps).toBe(50);
 
-    // Exact integer ceiling rounding on fractional micro-pUSD fees.
-    const frac1 = quoteLimit(
-      { assetId: "1", side: "BUY", price: "0.505", size: "2" },
-      book({ tickSize: "0.001", minOrderSize: "1", asks: [{ price: "0.50", size: "10" }] }),
-      { platformTakerBps: 0, builder: { makerBps: 0, takerBps: 50 } },
-    );
-    // notional = 1.01 pUSD = 1_010_000 units; 1_010_000 * 50 / 10_000 = 5050 units.
-    expect(frac1.fees?.builder).toStrictEqual({
-      bps: 50,
-      amount: "0.00505",
-      amountUnits: "5050",
-      signed: false,
-    });
+    // The signed notional is 1.01 pUSD even when price improvement reduces the fee basis to 1.
+    for (const [price, amount, amountUnits] of [
+      ["0.50", "0.005", "5000"],
+      ["0.505", "0.00505", "5050"],
+    ] as const) {
+      const frac1 = quoteLimit(
+        { assetId: "1", side: "BUY", price: "0.505", size: "2" },
+        book({ tickSize: "0.001", minOrderSize: "1", asks: [{ price, size: "10" }] }),
+        { platformTakerBps: 0, builder: { makerBps: 0, takerBps: 50 } },
+      );
+      expect(frac1.notional).toBe("1.01");
+      expect(frac1.fees.builder).toStrictEqual({ bps: 50, amount, amountUnits, signed: false });
+    }
     const frac2 = quoteLimit(
       { assetId: "1", side: "BUY", price: "0.50005", size: "2" },
       book({ tickSize: "0.0001", minOrderSize: "1", asks: [{ price: "0.50", size: "10" }] }),
       { platformTakerBps: 1 },
     );
-    // price rounds down to 0.5000 -> notional = 1.0000; test 1.0001 via 10001/10000:
-    expect(frac2.fees?.builder).toBeUndefined();
+    expect(frac2.price).toBe("0.5");
+    expect(frac2.fees.builder).toBeUndefined();
     const frac3 = quoteLimit(
       { assetId: "1", side: "BUY", price: "0.5001", size: "2" },
-      book({ tickSize: "0.0001", minOrderSize: "1", asks: [{ price: "0.50", size: "10" }] }),
+      book({ tickSize: "0.0001", minOrderSize: "1", asks: [{ price: "0.5001", size: "10" }] }),
       { platformTakerBps: 1 },
     );
     // ceil(2 × 0.5001 × 0.4999 × 0.0001 × 1e6) = 50 units.
