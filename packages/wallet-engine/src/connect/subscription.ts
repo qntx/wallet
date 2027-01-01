@@ -8,8 +8,15 @@ import type {
 
 type Sessions = Readonly<Record<string, ConnectionSession>>;
 
-export const byOrigin = (sessions: Sessions): Map<string, ConnectionSession> =>
-  new Map(Object.values(sessions).map((s) => [s.origin.origin, s]));
+export const byOrigin = (
+  sessions: Sessions,
+  include?: (session: ConnectionSession) => boolean,
+): Map<string, ConnectionSession> => {
+  const all = Object.values(sessions);
+  return new Map(
+    (include === undefined ? all : all.filter(include)).map((s) => [s.origin.origin, s]),
+  );
+};
 
 const scopeFingerprint = (
   session: ConnectionSession,
@@ -55,9 +62,6 @@ export function diffScopeSessions(
   }
   return events;
 }
-
-const grants = (sessions: Sessions) =>
-  new Map(Object.values(sessions).map((s) => [s.origin.origin, s.scopes]));
 
 /**
  * Fans events derived from session or active-group changes out to listeners. The store subscription
@@ -114,9 +118,13 @@ export class SessionEvents<E extends { readonly origin: string }> {
               return;
             }
             // Account derivation can outlive the grant. Timestamp-only writes keep its scopes.
-            const sent = grants(state.sessions);
-            const live = grants(current.sessions);
-            this.emit(resolved.filter(({ origin }) => sent.get(origin) === live.get(origin)));
+            const sent = byOrigin(state.sessions);
+            const live = byOrigin(current.sessions);
+            this.emit(
+              resolved.filter(
+                ({ origin }) => sent.get(origin)?.scopes === live.get(origin)?.scopes,
+              ),
+            );
           })();
         }
       });

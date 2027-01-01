@@ -293,6 +293,9 @@ export const evmChainId = (network: string): number | undefined => {
   return isInt(id) ? id : undefined;
 };
 
+export const evmSession = (session: ConnectionSession | undefined): ConnectionSession | undefined =>
+  session !== undefined && evmChainId(session.currentNetwork) !== undefined ? session : undefined;
+
 const caip10 = (network: string, address: string): string => `${network}:${address}`;
 
 const dedupe = (items: ReadonlyArray<string>): string[] => [...new Set(items)];
@@ -328,10 +331,12 @@ const matchAccount = (
   network: string,
   raw: string,
 ): string | undefined => {
-  const evm = network.startsWith("eip155:");
-  const candidate = evm ? raw.toLowerCase() : raw;
-  const prefixed = candidate.startsWith(`${network}:`) ? candidate : caip10(network, candidate);
-  return scope.availableAccounts.find((a) => (evm ? a.toLowerCase() : a) === prefixed);
+  const candidate = network.startsWith("eip155:") ? raw.toLowerCase() : raw;
+  const prefixed =
+    network === "lightning" || candidate.startsWith(`${network}:`)
+      ? candidate
+      : caip10(network, candidate);
+  return scope.availableAccounts.includes(prefixed) ? prefixed : undefined;
 };
 
 const addressOf = (account: string): string => account.slice(account.lastIndexOf(":") + 1);
@@ -1050,7 +1055,7 @@ export class ConnectionController extends Controller<ConnectionState> {
     }
     return this.serial(async () => {
       const owner = this.requireOwner();
-      const { scopes, group, identity, tronNetwork } = await this.prepareWrite(
+      const { scopes, group, identity, network } = await this.prepareWrite(
         this.grantScopes(entry, grant),
       );
       if (
@@ -1088,24 +1093,19 @@ export class ConnectionController extends Controller<ConnectionState> {
       }
       const sessionGroup = group ?? existing?.group;
       const sessionIdentity = identity ?? existing?.identity;
-      const sessionTronNetwork = tronNetwork ?? (groupChanged ? undefined : existing?.tronNetwork);
+      const retained = groupChanged ? undefined : existing;
+      const sessionTronNetwork = entry.namespace === "tron" ? network : retained?.tronNetwork;
       const nostrPolicy = identity === undefined ? existing?.nostrPolicy : grant.nostr?.policy;
       const lightningPolicy =
-        entry.namespace === "lightning"
-          ? grant.lightning?.policy
-          : groupChanged
-            ? undefined
-            : existing?.lightningPolicy;
+        entry.namespace === "lightning" ? grant.lightning?.policy : retained?.lightningPolicy;
       const session: ConnectionSession = {
         id: existing?.id ?? this.randomId("session"),
         origin: entry.origin,
         scopes: { ...baseScopes, ...scopes },
         currentNetwork:
-          entry.activate === false && existing !== undefined
-            ? existing.currentNetwork
-            : grant.network === ""
-              ? (Object.keys(scopes)[0] ?? existing?.currentNetwork ?? "")
-              : grant.network,
+          entry.namespace === "eip155" && entry.activate !== false
+            ? network
+            : (evmSession(retained)?.currentNetwork ?? ""),
         ...(sessionGroup === undefined ? {} : { group: sessionGroup }),
         ...(sessionIdentity === undefined ? {} : { identity: sessionIdentity }),
         ...(sessionTronNetwork === undefined ? {} : { tronNetwork: sessionTronNetwork }),
@@ -1539,74 +1539,50 @@ export class ConnectionController extends Controller<ConnectionState> {
     grant: ConnectionGrant,
   ): Promise<{
     readonly scopes: Record<string, ConnectionScope>;
-    readonly group?: AccountGroup;
-    readonly identity?: NostrKeyRef;
-    readonly tronNetwork?: string;
+    readonly group: AccountGroup | undefined;
+    readonly identity: NostrKeyRef | undefined;
+    readonly network: string;
   }> {
     const preview = await this.buildPreview(entry);
     const ns = entry.namespace;
+    let selection = grant.scopes;
+    let current = grant.network;
     if (ns === "nostr" || ns === "lightning") {
-      const scope = preview.scopes[ns];
-      const available = scope?.availableAccounts[0];
-      if (scope === undefined || available === undefined) {
-        throw badScope();
-      }
-      if (grant.scopes !== undefined) {
-        const chosen = grant.scopes[ns];
-        if (
-          Object.keys(grant.scopes).length !== 1 ||
-          chosen === undefined ||
-          chosen.length === 0 ||
-          chosen.some((a) => matchAccount(scope, ns, a) === undefined)
-        ) {
-          throw badScope();
-        }
-      }
-      const isNostr = ns === "nostr";
+      const offered = preview.scopes[ns];
       if (
-        isNostr
-          ? grant.nostr === undefined || `nostr:${grant.nostr.pubkey.toLowerCase()}` !== available
-          : grant.lightning === undefined
+        offered === undefined ||
+        (ns === "nostr"
+          ? grant.nostr === undefined ||
+            `nostr:${grant.nostr.pubkey.toLowerCase()}` !== offered.availableAccounts[0]
+          : grant.lightning === undefined)
       ) {
         throw badScope();
       }
-      return {
-        scopes: {
-          [ns]: {
-            accounts: [available],
-            methods: isNostr ? NOSTR_METHODS : LIGHTNING_METHODS,
-            notifications: [],
-          },
-        },
-        ...(preview.identity === undefined ? {} : { identity: preview.identity }),
-        ...(preview.group === undefined ? {} : { group: preview.group }),
-      };
+      current = ns;
+      selection ??= { [ns]: offered.availableAccounts };
     }
-
-    const legacy = grant.scopes === undefined;
-    const requestedNets = legacy
-      ? dedupe(grant.networks ?? (grant.network === "" ? [] : [grant.network]))
-      : Object.keys(grant.scopes);
-    if (requestedNets.length === 0 || (legacy && grant.accounts.length === 0)) {
+    const requestedNets =
+      selection === undefined ? dedupe(grant.networks ?? [current]) : Object.keys(selection);
+    const selected = current || requestedNets[0];
+    if (selected === undefined || !requestedNets.includes(selected)) {
       throw badScope();
     }
     const scopes: Record<string, ConnectionScope> = {};
+    // A flat CAIP-10 list can span networks, but every entry must bind somewhere.
+    const unmatched = new Set(selection === undefined ? grant.accounts : []);
     for (const network of requestedNets) {
-      const offered = preview.scopes[network];
+      const offered = Object.hasOwn(preview.scopes, network) ? preview.scopes[network] : undefined;
       if (offered === undefined || (entry.kind === "network" && network !== entry.network)) {
         throw badScope();
       }
-      const chosen = legacy ? grant.accounts : grant.scopes[network];
-      if (chosen === undefined || chosen.length === 0) {
-        throw badScope();
-      }
-      const strict = !legacy || requestedNets.length === 1;
+      const chosen = selection === undefined ? grant.accounts : (selection[network] ?? []);
       const matched: string[] = [];
       for (const account of chosen) {
         const found = matchAccount(offered, network, account);
         if (found !== undefined) {
           matched.push(found);
-        } else if (strict) {
+          unmatched.delete(account);
+        } else if (selection !== undefined) {
           throw badScope();
         }
       }
@@ -1619,20 +1595,10 @@ export class ConnectionController extends Controller<ConnectionState> {
         notifications: offered.notifications,
       };
     }
-    if (!legacy && grant.network !== "" && scopes[grant.network] === undefined) {
+    if (unmatched.size > 0) {
       throw badScope();
     }
-    const tronNetwork =
-      entry.namespace === "tron"
-        ? grant.network !== "" && scopes[grant.network] !== undefined
-          ? grant.network
-          : requestedNets[0]
-        : undefined;
-    return {
-      scopes,
-      ...(preview.group === undefined ? {} : { group: preview.group }),
-      ...(tronNetwork === undefined ? {} : { tronNetwork }),
-    };
+    return { scopes, network: selected, group: preview.group, identity: preview.identity };
   }
 
   private randomId(prefix: string): string {

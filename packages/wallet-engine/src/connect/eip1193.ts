@@ -26,7 +26,7 @@ import type {
   ConnectionSession,
   ConnectionState,
 } from "./controller.ts";
-import { evmChainId, sameGroup, useSession } from "./controller.ts";
+import { evmChainId, evmSession, sameGroup, useSession } from "./controller.ts";
 import {
   ProviderError,
   internalError,
@@ -176,9 +176,7 @@ export class Eip1193Handler {
         return result.length === 0 ? result : use(() => result);
       }
       case "eth_chainId":
-        return hexChainId(
-          connections.session(caller.origin)?.currentNetwork ?? this.options.defaultNetwork(),
-        );
+        return hexChainId(this.network(caller.origin));
       case "eth_requestAccounts":
         return this.requestAccounts(caller);
       case "wallet_requestPermissions":
@@ -220,11 +218,15 @@ export class Eip1193Handler {
     throw new ProviderError(-32601, `${method} does not exist`);
   }
 
-  /** The session's bound accounts on its current network — the page's `eth_accounts`. */
+  private network(origin: string): string {
+    return (
+      evmSession(this.options.connections.session(origin))?.currentNetwork ??
+      this.options.defaultNetwork()
+    );
+  }
+
   private accounts(origin: string): ReadonlyArray<string> {
-    const { connections } = this.options;
-    const session = connections.session(origin);
-    return connections.sessionAccounts(origin, session?.currentNetwork ?? "")?.addresses ?? [];
+    return this.activeGrant(origin)?.addresses ?? [];
   }
 
   private async requestAccounts(caller: ConnectionOrigin): Promise<ReadonlyArray<string>> {
@@ -313,7 +315,7 @@ export class Eip1193Handler {
     if (!enabled && !connections.canEnableNetwork(network)) {
       throw chainNotEnabled(chainId);
     }
-    const session = this.activeSession(origin);
+    const session = this.activeGrant(origin)?.session;
     if (!enabled && session === undefined) {
       throw unauthorized();
     }
@@ -356,7 +358,7 @@ export class Eip1193Handler {
       const pending = await requests.prepare({
         method: "watch-asset",
         origin: caller,
-        account: { kind: "hd", ...binding.group, template: "evm.bip44" },
+        account: this.accountFor(binding.group),
         network: session.currentNetwork,
         address,
         ...(symbol === undefined ? {} : { symbol }),
@@ -509,7 +511,7 @@ export class Eip1193Handler {
     build: (account: AccountRef) => SignRequest,
   ): Promise<string> {
     const { requests } = this.options;
-    const account = { kind: "hd", ...group, template: "evm.bip44" } as const;
+    const account = this.accountFor(group);
     try {
       const pending = await requests.prepare({
         method: "evm-sign",
@@ -531,18 +533,18 @@ export class Eip1193Handler {
     }
   }
 
-  private activeSession(origin: string): ConnectionSession | undefined {
+  private activeGrant(origin: string) {
     const { connections } = this.options;
-    const session = connections.session(origin);
-    return session !== undefined &&
-      evmChainId(session.currentNetwork) !== undefined &&
-      connections.sessionAccounts(origin, session.currentNetwork) !== undefined
-      ? session
-      : undefined;
+    const session = evmSession(connections.session(origin));
+    if (session === undefined) {
+      return undefined;
+    }
+    const binding = connections.sessionAccounts(origin, session.currentNetwork);
+    return binding === undefined ? undefined : { session, addresses: binding.addresses };
   }
 
   private requiredSession(origin: string): ConnectionSession {
-    const session = this.activeSession(origin);
+    const session = this.activeGrant(origin)?.session;
     if (session === undefined) {
       throw unauthorized();
     }
@@ -860,8 +862,8 @@ export class Eip1193Handler {
     method: string,
     params: ReadonlyArray<unknown>,
   ): Promise<unknown> {
-    const { connections, networks } = this.options;
-    const network = connections.session(origin)?.currentNetwork ?? this.options.defaultNetwork();
+    const { networks } = this.options;
+    const network = this.network(origin);
     try {
       return await networks.client(network).transport.request({ method, params: [...params] });
     } catch (error) {
@@ -895,13 +897,15 @@ function currentAccounts(
   );
 }
 
+const hasEvmNetwork = (session: ConnectionSession) => evmSession(session) !== undefined;
+
 function diffSessions(
   before: ConnectionState,
   after: ConnectionState,
 ): ReadonlyArray<Eip1193Event> {
   const events: Eip1193Event[] = [];
-  const prev = byOrigin(before.sessions);
-  const next = byOrigin(after.sessions);
+  const prev = byOrigin(before.sessions, hasEvmNetwork);
+  const next = byOrigin(after.sessions, hasEvmNetwork);
   for (const [origin, session] of prev) {
     const now = next.get(origin);
     if (now === undefined) {

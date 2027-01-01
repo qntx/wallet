@@ -200,6 +200,96 @@ const scopeSelected = (
 
 describe("CAIP-25 connection previews and exact scopes", () => {
   // @spec WE-CONN-SCOPES
+  it.each(["toString", "constructor", "__proto__"])(
+    "rejects inherited network key %s with a provider error",
+    async (network) => {
+      const r = await makeRig();
+      const req = codeOf(
+        r.connections.request({ kind: "browser", origin: SITE }, { kind: "connect" }),
+      );
+      const id = firstPendingId(r.connections);
+      const accounts = [await r.addressAt(0)];
+      await expect(
+        codeOf(
+          r.connections.approveConnection(id, {
+            accounts: [],
+            network: "",
+            scopes: { [network]: accounts },
+          }),
+        ),
+      ).resolves.toBe(-32_602);
+      await expect(
+        codeOf(
+          r.connections.approveConnection(id, {
+            accounts: [],
+            network,
+            scopes: { [MAINNET]: accounts },
+          }),
+        ),
+      ).resolves.toBe(-32_602);
+      expect(storedConnectionCount(r.backing)).toBe(0);
+      r.connections.rejectConnection(id);
+      await expect(req).resolves.toBe(4001);
+      await r.destroy();
+    },
+  );
+
+  // @spec WE-CONN-SCOPES
+  it("requires every flat selection to match a selected network", async () => {
+    const r = await makeRig();
+    const req = r.connections.request({ kind: "browser", origin: SITE }, { kind: "connect" });
+    const id = firstPendingId(r.connections);
+    const addr = await r.addressAt(0);
+    const networks = [MAINNET, SEPOLIA];
+    const accounts = networks.map((net) => `${net}:${addr}`);
+    const grant = { accounts, networks, network: MAINNET };
+    await expect(
+      codeOf(
+        r.connections.approveConnection(id, {
+          ...grant,
+          accounts: [...accounts, await r.addressAt(1)],
+        }),
+      ),
+    ).resolves.toBe(-32_602);
+    await expect(
+      codeOf(
+        r.connections.approveConnection(id, {
+          ...grant,
+          network: DISABLED_EVM,
+        }),
+      ),
+    ).resolves.toBe(-32_602);
+    expect(storedConnectionCount(r.backing)).toBe(0);
+    await r.connections.approveConnection(id, grant);
+    const session = await req;
+    for (const network of networks) {
+      expect(session.scopes[network]?.accounts).toStrictEqual([`${network}:${addr.toLowerCase()}`]);
+    }
+    await r.destroy();
+  });
+
+  // @spec WE-CONN-SCOPES
+  it("accepts the exact Lightning account returned by preview", async () => {
+    const r = await makeRig();
+    const req = r.connections.request(
+      { kind: "browser", origin: SITE },
+      { kind: "connect", namespace: "lightning" },
+    );
+    const id = firstPendingId(r.connections);
+    const preview = await r.connections.previewConnection(id);
+    const lightning = scopeAccounts(preview.scopes, "lightning");
+    await r.connections.approveConnection(id, {
+      accounts: [],
+      network: "",
+      scopes: { lightning },
+      lightning: { policy: { balance: false } },
+    });
+    const session = await req;
+    expect(session.scopes["lightning"]?.accounts).toStrictEqual(lightning);
+    await r.destroy();
+  });
+
+  // @spec WE-CONN-SCOPES
   it("grants_exact_caip25_account_scopes", async () => {
     const r = await makeRig();
     const rawAddr0 = await r.addressAt(0, MAINNET);

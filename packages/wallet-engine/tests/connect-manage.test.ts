@@ -444,6 +444,46 @@ describe("connection fencing and live expiry", () => {
     await r.destroy();
   });
 
+  // @spec WE-CONN-SCOPES
+  it.each([
+    ["solana", SOL_NET],
+    ["bip122", BTC_NET],
+    ["tron", TRON_NET],
+  ] as const)(
+    "keeps %s grants out of EVM accounts, events and reads",
+    async (namespace, network) => {
+      const r = await makeRig();
+      const { connections, handler } = r;
+      const events: Eip1193Event[] = [];
+      const off = handler.subscribe((event) => events.push(event));
+      const address = await r.addressAt(0, SEPOLIA);
+      const connect = handler.handle(SITE, { method: "eth_requestAccounts" });
+      await connections.approveConnection(pendingId(connections), {
+        accounts: [address],
+        network: SEPOLIA,
+      });
+      await connect;
+      events.length = 0;
+      await grantNamespace(connections, SITE, namespace, network);
+      await grantNamespace(connections, OTHER_SITE, namespace, network);
+      expect.soft(events).toStrictEqual([]);
+      await expect
+        .soft(handler.handle(SITE, { method: "eth_accounts" }))
+        .resolves.toStrictEqual([address.toLowerCase()]);
+      await expect
+        .soft(handler.handle(OTHER_SITE, { method: "eth_accounts" }))
+        .resolves.toStrictEqual([]);
+      await expect.soft(handler.handle(SITE, { method: "eth_chainId" })).resolves.toBe("0xaa36a7");
+      await expect.soft(handler.handle(OTHER_SITE, { method: "eth_chainId" })).resolves.toBe("0x1");
+      await expect(handler.handle(SITE, { method: "eth_blockNumber" })).resolves.toBe("0x10");
+      await expect(handler.handle(OTHER_SITE, { method: "eth_blockNumber" })).resolves.toBe("0x10");
+      await connections.revoke(OTHER_SITE);
+      expect(events).toStrictEqual([]);
+      off();
+      await r.destroy();
+    },
+  );
+
   // @spec WE-CONN-IDENTITY
   it.each([true, false])(
     "denies dormant grants even when selection notifications are %s",
