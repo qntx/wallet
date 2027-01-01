@@ -236,6 +236,7 @@ export type PolymarketEnableOptions = {
   readonly credentials: PolymarketCredentialLifecycle;
   readonly random: (length: number) => Uint8Array;
   readonly account: PolymarketAccountReads;
+  readonly signerOf: (group: AppGroup) => Promise<`0x${string}`>;
   readonly updateCollateral: (group: AppGroup) => Promise<void>;
   readonly relay: PolymarketRelay;
   readonly requests: AppRequests;
@@ -277,10 +278,16 @@ export function createPolymarketEnable(
   const signTypedData = async (
     group: AppGroup,
     flow: AppFlow<PolymarketDetail>,
-    account: PolymarketAccount,
+    account: Pick<PolymarketAccount, "signer" | "wallet">,
     action: OwnerAction,
   ): Promise<`0x${string}`> => {
-    const pending = await prepareOwner(options.requests, group, account, action, flow.assertActive);
+    const pending = await prepareOwner(
+      options.requests,
+      group,
+      { ...account, kind: "deposit-wallet", deployed: true },
+      action,
+      flow.assertActive,
+    );
     flow.assertActive();
     flow.write({ requestId: pending.id });
     try {
@@ -453,16 +460,35 @@ export function createPolymarketEnable(
     }
     const current = await options.credentials.snapshot(group);
     if (!account.deployed || !current.credentials) {
-      const phase = current.revocation?.phase;
+      const { revocation } = current;
+      const phase = revocation?.phase;
       let keepRevoke = phase === "api-key";
-      if (phase === "approvals") {
+      if (phase === "approvals" && revocation !== undefined) {
         if (account.deployed) {
-          const { remaining } = await checkApprovals(chain, account.wallet);
-          keepRevoke = remaining.length > 0;
+          let pendingApprove: boolean;
+          try {
+            const relayStatus = await options.relay.reconcile(group);
+            pendingApprove =
+              relayStatus.kind === "pending" && relayStatus.record.kind === "approve";
+          } catch (error) {
+            if (error instanceof PolymarketError && error.category === "unlock-required") {
+              throw error;
+            }
+            pendingApprove = true;
+          }
+          if (pendingApprove) {
+            keepRevoke = true;
+          } else {
+            const { remaining } = await checkApprovals(chain, account.wallet);
+            keepRevoke = remaining.length > 0;
+          }
         }
         if (!keepRevoke) {
           flow.assertActive();
-          await options.credentials.transition(group, current);
+          await options.credentials.transition(group, current, {
+            phase: "revoked",
+            operation: revocation.operation,
+          });
         }
       }
       flow.write({
@@ -518,7 +544,9 @@ export function createPolymarketEnable(
         flow.assertActive();
         const operation = toHex(options.random(16));
         if (!revoke) {
-          await options.credentials.transition(group, current, { phase: "local", operation });
+          if (current.revocation?.phase !== "revoked") {
+            await options.credentials.transition(group, current, { phase: "local", operation });
+          }
           flow.write({
             status: "disabled",
             step: undefined,
@@ -528,16 +556,17 @@ export function createPolymarketEnable(
           return;
         }
         // One CAS retires the local credential and commits recovery evidence before remote I/O.
-        let apiKeyRemaining = current.revocation?.phase !== "approvals";
+        const keyRetired =
+          current.revocation?.phase === "approvals" || current.revocation?.phase === "revoked";
+        let apiKeyRemaining = !keyRetired;
         let marker = await options.credentials.transition(group, current, {
           phase: apiKeyRemaining ? "api-key" : "approvals",
           operation,
         });
         flow.write({ status: "disabled", step: "revoke", error: undefined });
-        let locatedAccount: PolymarketAccount | undefined;
         if (apiKeyRemaining) {
           try {
-            locatedAccount = await options.account.locate(group);
+            const signer = await options.signerOf(group);
             const { skewMs } = await http.time();
             flow.assertActive();
             if (Math.abs(skewMs) > MAX_SKEW_MS) {
@@ -546,11 +575,17 @@ export function createPolymarketEnable(
             let creds = current.credentials;
             if (!creds) {
               const timestamp = String(Math.floor(options.now() / 1000));
-              const signature = await signTypedData(group, flow, locatedAccount, {
-                kind: "auth",
-                timestamp,
-                typedData: clobAuthTypedData(locatedAccount.signer, timestamp),
-              });
+              const { beacon } = derivePolymarketWallets(signer);
+              const signature = await signTypedData(
+                group,
+                flow,
+                { signer, wallet: beacon },
+                {
+                  kind: "auth",
+                  timestamp,
+                  typedData: clobAuthTypedData(signer, timestamp),
+                },
+              );
               flow.assertActive();
               const derived = await http.request(
                 {
@@ -558,7 +593,7 @@ export function createPolymarketEnable(
                   method: "GET",
                   path: "/auth/derive-api-key",
                   headers: {
-                    POLY_ADDRESS: locatedAccount.signer,
+                    POLY_ADDRESS: signer,
                     POLY_SIGNATURE: signature,
                     POLY_TIMESTAMP: timestamp,
                     POLY_NONCE: "0",
@@ -568,11 +603,11 @@ export function createPolymarketEnable(
               );
               creds = {
                 ...derived,
-                owner: locatedAccount.signer,
+                owner: signer,
                 apiKey: derived.apiKey.toLowerCase(),
               };
             }
-            if (creds.owner.toLowerCase() !== locatedAccount.signer.toLowerCase()) {
+            if (creds.owner.toLowerCase() !== signer.toLowerCase()) {
               throw new PolymarketError("not-enabled", "credential signer mismatch");
             }
             flow.assertActive();
@@ -603,38 +638,55 @@ export function createPolymarketEnable(
         }
         let remainingApprovals: ReadonlyArray<PolymarketRemainingApproval> = [];
         try {
-          const account = locatedAccount ?? (await options.account.locate(group));
+          const account = await options.account.locate(group);
           if (account.kind === "deposit-wallet" && account.deployed) {
-            const { active, remaining } = await checkApprovals(chain, account.wallet);
-            if (active.length > 0 && options.builder !== undefined) {
-              try {
-                const calls = active.map((row) => ({
-                  target: row.token,
-                  value: "0" as const,
-                  data: row.revokeData,
-                }));
-                const pending = await options.relay.run({
-                  group,
-                  located: account,
-                  kind: "revoke",
-                  calls,
-                  metadata: "Revoke trading approvals",
-                  checkSession: flow.assertActive,
-                  onRequest: (id) => {
-                    flow.write({ requestId: id });
-                  },
-                });
-                await pending.outcome;
-              } catch (error) {
-                options.logger.warn("polymarket approval revoke failed", error);
-              }
-              const verified = await checkApprovals(chain, account.wallet);
-              remainingApprovals = verified.remaining;
+            const relayStatus = await options.relay.reconcile(group);
+            if (relayStatus.kind === "pending" && relayStatus.record.kind === "approve") {
+              remainingApprovals = toRemaining(APPROVALS);
             } else {
-              remainingApprovals = remaining;
+              const { active, remaining } = await checkApprovals(chain, account.wallet);
+              if (active.length > 0 && options.builder !== undefined) {
+                try {
+                  const calls = active.map((row) => ({
+                    target: row.token,
+                    value: "0" as const,
+                    data: row.revokeData,
+                  }));
+                  const pending = await options.relay.run({
+                    group,
+                    located: account,
+                    kind: "revoke",
+                    calls,
+                    metadata: "Revoke trading approvals",
+                    checkSession: flow.assertActive,
+                    onRequest: (id) => {
+                      flow.write({ requestId: id });
+                    },
+                  });
+                  await pending.outcome;
+                } catch (error) {
+                  if (
+                    flow.stale() ||
+                    (error instanceof PolymarketError && error.category === "unlock-required")
+                  ) {
+                    throw error;
+                  }
+                  options.logger.warn("polymarket approval revoke failed", error);
+                }
+                const verified = await checkApprovals(chain, account.wallet);
+                remainingApprovals = verified.remaining;
+              } else {
+                remainingApprovals = remaining;
+              }
             }
           }
-        } catch {
+        } catch (error) {
+          if (
+            flow.stale() ||
+            (error instanceof PolymarketError && error.category === "unlock-required")
+          ) {
+            throw error;
+          }
           remainingApprovals = toRemaining(APPROVALS);
         }
         flow.assertActive();
@@ -656,7 +708,7 @@ export function createPolymarketEnable(
           });
           throw err;
         }
-        await options.credentials.transition(group, marker);
+        await options.credentials.transition(group, marker, { phase: "revoked", operation });
         flow.write({ status: "disabled", step: undefined, requestId: undefined, error: undefined });
       }),
     cancel: async (group, flow) => {

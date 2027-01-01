@@ -130,7 +130,7 @@ const read = async <T>(run: () => Promise<T>): Promise<T> => {
 };
 
 type Revocation = {
-  readonly phase: "local" | "api-key" | "approvals";
+  readonly phase: "local" | "api-key" | "approvals" | "revoked";
   readonly operation: string;
 };
 
@@ -171,7 +171,10 @@ export function createPolymarketCredentials(options: {
     if (isRecord(value) && Object.keys(value).length === 2) {
       const { phase, operation } = value;
       if (
-        (phase === "local" || phase === "api-key" || phase === "approvals") &&
+        (phase === "local" ||
+          phase === "api-key" ||
+          phase === "approvals" ||
+          phase === "revoked") &&
         typeof operation === "string" &&
         /^0x[0-9a-f]{32}$/.test(operation)
       ) {

@@ -98,6 +98,7 @@ const isEvmAddress = (address: string): address is `0x${string}` =>
 export function createPolymarketProvider(options: PolymarketProviderOptions): PolymarketProvider & {
   readonly updateCollateral: (group: AppGroup) => Promise<void>;
   readonly relayOps: PolymarketRelay;
+  readonly signerOf: (group: AppGroup) => Promise<`0x${string}`>;
 } {
   validatePolymarketBuilder(options, options.builder);
   const http = createPolymarketHttp({
@@ -217,6 +218,7 @@ export function createPolymarketProvider(options: PolymarketProviderOptions): Po
   return {
     updateCollateral: async (group) => updateCollateral(l2, group),
     relayOps: relayerOps,
+    signerOf,
     markets,
     account,
     trade,
