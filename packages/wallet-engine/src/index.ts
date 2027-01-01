@@ -28,6 +28,7 @@ export type {
   ConnectionSession,
   ConnectionState,
   LightningPolicy,
+  NostrDecryptPolicy,
   NostrPolicy,
   PendingConnection,
   SessionAccounts,
@@ -38,6 +39,7 @@ export type {
   BitcoinWalletAccount,
   BitcoinWalletHandler,
 } from "./connect/bitcoin.ts";
+export type { NostrDecryptConsent, NostrSignConsent } from "./connect/nostr-policy.ts";
 export type { Nip07Handler, Nip07Request } from "./connect/nip07.ts";
 export type {
   SolanaEvent,
@@ -140,6 +142,9 @@ export type {
   MaxSendQuote,
   MiniAppOrigin,
   NostrDisplay,
+  NostrDecryptDisplay,
+  NostrDecryptInput,
+  NostrDecryptResult,
   NostrSignInput,
   NostrSignResult,
   PayInput,

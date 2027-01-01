@@ -32,6 +32,9 @@ import type { TokenProvenance } from "../assets/controller.ts";
 import { unsignedSolanaWire } from "../chains/solana-wire.ts";
 import type { SolanaAccountCreation } from "../chains/solana.ts";
 import type { TronFeeQuote } from "../chains/tron.ts";
+import { internalError, invalidParams, unauthorized } from "../connect/errors.ts";
+import { canRememberNostrKind } from "../connect/nostr-policy.ts";
+import type { NostrDecryptConsent, NostrSignConsent } from "../connect/nostr-policy.ts";
 import type { SignInFields } from "../connect/siws.ts";
 import { utf8Text } from "../connect/text.ts";
 import { Controller } from "../controller.ts";
@@ -250,6 +253,19 @@ export type NostrSignInput = {
 };
 
 /**
+ * A NIP-07 `nip04.decrypt` / `nip44.decrypt` consent request: no factor; ciphertext and plaintext
+ * never enter `PendingRequest.display` or the sign log.
+ */
+export type NostrDecryptInput = {
+  readonly method: "nostr-decrypt";
+  readonly origin: DappOrigin;
+  readonly ref: NostrKeyRef;
+  readonly scheme: "nip04" | "nip44";
+  readonly peer: string;
+  readonly ciphertext: string;
+};
+
+/**
  * A WebLN `makeInvoice` confirmation: no factor (it only asks the user to confirm generating an
  * invoice — WD-065 does not apply; the factor-free rule mirrors `nostr-sign`), `display` carries
  * the requested amount and memo.
@@ -331,6 +347,7 @@ export type RequestInput =
   | EvmSignInput
   | TronSignInput
   | NostrSignInput
+  | NostrDecryptInput
   | WeblnInvoiceInput
   | WatchAssetInput
   | SolanaSignInput
@@ -365,12 +382,30 @@ export type NostrSignResult = {
   readonly event: Event;
 };
 
-/** `nostr-sign` display: the kind, a content preview and the tag count — nothing else is shown. */
+/**
+ * `nostr-sign` display: the kind, a content preview, the tag count, and whether consent can be
+ * remembered.
+ */
 export type NostrDisplay = {
   readonly kind: "nostr.event";
   readonly eventKind: number;
   readonly preview: string;
   readonly tagCount: number;
+  readonly rememberable: boolean;
+};
+
+/** `approve` of a `nostr-decrypt` request: the decrypted plaintext. */
+export type NostrDecryptResult = {
+  readonly kind: "nostr.decrypt";
+  readonly plaintext: string;
+};
+
+/** `nostr-decrypt` display: protocol metadata only — never ciphertext or plaintext. */
+export type NostrDecryptDisplay = {
+  readonly kind: "nostr.decrypt";
+  readonly scheme: "nip04" | "nip44";
+  readonly peer: string;
+  readonly maxConsent: "session";
 };
 
 /** `approve` of a `webln-invoice` request: the created invoice's BOLT11 payment request. */
@@ -500,6 +535,11 @@ export type ApproveOptions = {
   readonly verify?: SendParams["verify"];
   /** Required, and exact, whenever {@link requiredAcknowledgement} is not empty. */
   readonly acknowledged?: RequestAcknowledgement;
+  /**
+   * Optional consent scope for `nostr-sign` (`once`/`always`) or `nostr-decrypt`
+   * (`once`/`session`).
+   */
+  readonly consent?: NostrSignConsent | NostrDecryptConsent;
 };
 
 /** The acknowledgement `approve` requires for the request as it stands now. */
@@ -576,6 +616,7 @@ export type PendingRequest = {
     | DisplayIntent
     | SparkDisplay
     | NostrDisplay
+    | NostrDecryptDisplay
     | LightningInvoiceDisplay
     | TokenWatchDisplay
     | SolanaDisplay
@@ -643,6 +684,18 @@ export type RequestControllerOptions = {
   readonly logger: EngineLogger;
   /** Signs a Nostr event for `nostr-sign` — `nostr(wallet).signer(ref).signEvent`. */
   readonly nostrSign: (ref: NostrKeyRef, event: UnsignedEvent) => Promise<Event>;
+  /** Decrypts a NIP-04 or NIP-44 payload after explicit user consent. */
+  readonly nostrDecrypt?: (
+    ref: NostrKeyRef,
+    scheme: "nip04" | "nip44",
+    peer: string,
+    ciphertext: string,
+  ) => Promise<string>;
+  /** Persists eligible signing-kind consent or grants in-memory session decryption consent. */
+  readonly nostrConsent?: {
+    readonly rememberKind: (origin: string, ref: NostrKeyRef, kind: number) => Promise<void>;
+    readonly grantSessionDecrypt: (origin: string, ref: NostrKeyRef) => void;
+  };
   readonly phishing: Pick<PhishingController, "check">;
   /** Sweep idle grants at effect boundaries even when the platform suspended timers. */
   readonly recheckConnection?: (origin: string) => void;
@@ -742,7 +795,10 @@ type Run =
       readonly txId?: string;
       readonly staleReason: () => string | undefined | Promise<string | undefined>;
       readonly maxChanged?: () => Promise<boolean>;
-      readonly submit: () => Promise<NostrSignResult | WeblnInvoiceResult | TokenWatchResult>;
+      readonly submit: (
+        consent?: NostrSignConsent | NostrDecryptConsent,
+        assertSigning?: () => void,
+      ) => Promise<NostrSignResult | NostrDecryptResult | WeblnInvoiceResult | TokenWatchResult>;
       readonly release: () => void;
     };
 
@@ -771,6 +827,7 @@ type Built = {
     | DisplayIntent
     | SparkDisplay
     | NostrDisplay
+    | NostrDecryptDisplay
     | LightningInvoiceDisplay
     | TokenWatchDisplay
     | SolanaDisplay
@@ -799,6 +856,7 @@ export type RequestResult =
   | SignatureResult
   | SignedTransactionResult
   | NostrSignResult
+  | NostrDecryptResult
   | WeblnInvoiceResult
   | TokenWatchResult
   | SolanaSignResult
@@ -2052,29 +2110,22 @@ export class RequestController extends Controller<RequestControllerState> {
     }
     if (input.method === "webln-invoice") {
       const spark = this.mustSpark();
-      return {
-        account: input.ref,
-        network: "",
-        display: {
+      return this.factorFree(
+        input.ref,
+        "",
+        {
           kind: "lightning.invoice",
           amountSats: input.amountSats,
           ...(input.memo === undefined ? {} : { memo: input.memo }),
         },
-        checks: [],
-        risk: [],
-        run: {
-          factor: "none",
-          staleReason: () => undefined,
-          submit: async () => {
-            const invoice = await spark.createInvoice(input.ref, {
-              amountSats: input.amountSats,
-              ...(input.memo === undefined ? {} : { memo: input.memo }),
-            });
-            return { kind: "lightning.invoice" as const, paymentRequest: invoice.invoice };
-          },
-          release: () => undefined,
+        async () => {
+          const invoice = await spark.createInvoice(input.ref, {
+            amountSats: input.amountSats,
+            ...(input.memo === undefined ? {} : { memo: input.memo }),
+          });
+          return { kind: "lightning.invoice" as const, paymentRequest: invoice.invoice };
         },
-      };
+      );
     }
     if (input.method === "watch-asset") {
       const tron = networkById(input.network)?.family === "tron";
@@ -2105,10 +2156,10 @@ export class RequestController extends Controller<RequestControllerState> {
       const impersonated = tron
         ? impersonatesTronToken(input.network, address, symbol)
         : impersonatesBuiltIn(Number(input.network.slice("eip155:".length)), address, symbol);
-      return {
-        account: input.account,
-        network: input.network,
-        display: {
+      return this.factorFree(
+        input.account,
+        input.network,
+        {
           kind: "token.watch",
           network: input.network,
           address,
@@ -2122,8 +2173,14 @@ export class RequestController extends Controller<RequestControllerState> {
                 address,
               ) !== undefined,
         },
-        checks: [],
-        risk: [
+        async () => {
+          await this.options.tokens.add(input.network, address, {
+            kind: "website",
+            origin: dappUrl(input.origin),
+          });
+          return { kind: "token.watch" as const };
+        },
+        [
           ...(impersonated
             ? [{ code: "token-impersonation" as const, level: "danger" as const }]
             : []),
@@ -2131,42 +2188,57 @@ export class RequestController extends Controller<RequestControllerState> {
             ? []
             : [{ code: "token-symbol-unicode" as const, level: "warning" as const }]),
         ],
-        run: {
-          factor: "none",
-          staleReason: () => undefined,
-          submit: async () => {
-            await this.options.tokens.add(input.network, address, {
-              kind: "website",
-              origin: dappUrl(input.origin),
-            });
-            return { kind: "token.watch" as const };
-          },
-          release: () => undefined,
-        },
-      };
+      );
     }
     if (input.method === "nostr-sign") {
-      return {
-        account: input.ref,
-        network: "",
-        display: {
+      return this.factorFree(
+        input.ref,
+        "",
+        {
           kind: "nostr.event",
           eventKind: input.event.kind,
           preview: input.event.content.slice(0, 280),
           tagCount: input.event.tags.length,
+          rememberable: canRememberNostrKind(input.origin.kind, input.event.kind),
         },
-        checks: [],
-        risk: [],
-        run: {
-          factor: "none",
-          staleReason: () => undefined,
-          submit: async () => ({
+        async (consent, assertSigning) => {
+          if (consent === "always") {
+            const store = this.options.nostrConsent;
+            if (store === undefined) {
+              throw internalError("consent unavailable");
+            }
+            await store.rememberKind(input.origin.origin, input.ref, input.event.kind);
+            assertSigning?.();
+          }
+          return {
             kind: "nostr.event" as const,
             event: await this.options.nostrSign(input.ref, input.event),
-          }),
-          release: () => undefined,
+          };
         },
-      };
+      );
+    }
+    if (input.method === "nostr-decrypt") {
+      const decrypt = this.options.nostrDecrypt;
+      if (decrypt === undefined) {
+        throw unauthorized();
+      }
+      return this.factorFree(
+        input.ref,
+        "",
+        { kind: "nostr.decrypt", scheme: input.scheme, peer: input.peer, maxConsent: "session" },
+        async (consent, assertSigning) => {
+          const plaintext = await decrypt(input.ref, input.scheme, input.peer, input.ciphertext);
+          assertSigning?.();
+          if (consent === "session") {
+            const store = this.options.nostrConsent;
+            if (store === undefined) {
+              throw internalError("consent unavailable");
+            }
+            store.grantSessionDecrypt(input.origin.origin, input.ref);
+          }
+          return { kind: "nostr.decrypt" as const, plaintext };
+        },
+      );
     }
     const internal =
       input.method === "evm-delegation" ||
@@ -2265,6 +2337,11 @@ export class RequestController extends Controller<RequestControllerState> {
   ): Promise<NostrSignResult>;
   async approve(
     id: string,
+    method: "nostr-decrypt",
+    options?: ApproveOptions,
+  ): Promise<NostrDecryptResult>;
+  async approve(
+    id: string,
     method: "webln-invoice",
     options?: ApproveOptions,
   ): Promise<WeblnInvoiceResult>;
@@ -2312,6 +2389,27 @@ export class RequestController extends Controller<RequestControllerState> {
       throw new BlindSigningDisabledError();
     }
     assertAcknowledged(request, options.acknowledged);
+    if (options.consent !== undefined) {
+      if (method === "nostr-decrypt") {
+        if (options.consent !== "once" && options.consent !== "session") {
+          throw invalidParams("decrypt consent cannot persist");
+        }
+      } else if (
+        method !== "nostr-sign" ||
+        (options.consent !== "once" && options.consent !== "always")
+      ) {
+        throw invalidParams("invalid consent");
+      } else if (
+        options.consent === "always" &&
+        !(
+          "kind" in request.display &&
+          request.display.kind === "nostr.event" &&
+          request.display.rememberable
+        )
+      ) {
+        throw invalidParams("kind cannot be remembered");
+      }
+    }
     // Before the first await, so a second `approve` cannot reach the checks below while this one
     // runs.
     this.transition(id, "approve");
@@ -2449,7 +2547,9 @@ export class RequestController extends Controller<RequestControllerState> {
       entry.assertUnchanged?.();
       const result =
         entry.prepared.factor === "none"
-          ? await entry.prepared.submit()
+          ? await entry.prepared.submit(options.consent, () => {
+              this.assertSigning(id);
+            })
           : await entry.prepared.submit(this.requireVerify(options.verify), () => {
               this.commit(id);
             });
@@ -2513,6 +2613,23 @@ export class RequestController extends Controller<RequestControllerState> {
       throw new WalletError("invalid-input", "a verification factor is required");
     }
     return verify;
+  }
+
+  private factorFree(
+    account: NostrKeyRef | SparkAccountRef | AccountRef,
+    network: string,
+    display: PendingRequest["display"],
+    submit: Extract<Run, { factor: "none" }>["submit"],
+    risk: ReadonlyArray<RiskFinding> = [],
+  ): Built {
+    return {
+      account,
+      network,
+      display,
+      checks: [],
+      risk,
+      run: { factor: "none", staleReason: () => undefined, submit, release: () => undefined },
+    };
   }
 
   private requireRequest(id: string): PendingRequest {
@@ -2645,47 +2762,50 @@ export class RequestController extends Controller<RequestControllerState> {
     const summary =
       "kind" in display && display.kind === "nostr.event"
         ? `nostr kind ${display.eventKind}${eventId === undefined ? "" : ` ${eventId}`}`
-        : "kind" in display && display.kind === "token.watch"
-          ? `watch token ${display.symbol}`
-          : "kind" in display && display.kind === "lightning.invoice"
-            ? `lightning invoice ${display.amountSats} sats`
-            : "kind" in display && display.kind === "bitcoin.sign"
-              ? display.psbts === undefined
-                ? "bitcoin message"
-                : display.send === true
-                  ? "bitcoin send"
-                  : `bitcoin psbt ${String(display.psbts.length)}`
-              : "kind" in display && display.kind === "solana.sign"
-                ? display.signIn === undefined
-                  ? display.transactions.length === 0
+        : "kind" in display && display.kind === "nostr.decrypt"
+          ? `nostr ${display.scheme} decrypt`
+          : "kind" in display && display.kind === "token.watch"
+            ? `watch token ${display.symbol}`
+            : "kind" in display && display.kind === "lightning.invoice"
+              ? `lightning invoice ${display.amountSats} sats`
+              : "kind" in display && display.kind === "bitcoin.sign"
+                ? display.psbts === undefined
+                  ? "bitcoin message"
+                  : display.send === true
+                    ? "bitcoin send"
+                    : `bitcoin psbt ${String(display.psbts.length)}`
+                : "kind" in display && display.kind === "solana.sign"
+                  ? display.signIn === undefined
+                    ? display.transactions.length === 0
+                      ? display.message?.kind === "bytes"
+                        ? "blind message"
+                        : display.message?.kind === "text" &&
+                            display.message.signIn?.status === "valid"
+                          ? `sign-in ${display.message.signIn.fields.domain}`
+                          : "solana message"
+                      : `solana ${display.send ? "send" : "sign"} ${String(display.count)} tx`
+                    : `solana sign-in ${display.signIn.domain}`
+                  : "summary" in display
                     ? display.message?.kind === "bytes"
                       ? "blind message"
                       : display.message?.kind === "text" &&
                           display.message.signIn?.status === "valid"
                         ? `sign-in ${display.message.signIn.fields.domain}`
-                        : "solana message"
-                    : `solana ${display.send ? "send" : "sign"} ${String(display.count)} tx`
-                  : `solana sign-in ${display.signIn.domain}`
-                : "summary" in display
-                  ? display.message?.kind === "bytes"
-                    ? "blind message"
-                    : display.message?.kind === "text" && display.message.signIn?.status === "valid"
-                      ? `sign-in ${display.message.signIn.fields.domain}`
-                      : display.message?.kind === "typed-data" &&
-                          display.message.seaport !== undefined
-                        ? "seaport order"
                         : display.message?.kind === "typed-data" &&
-                            display.message.safe !== undefined
-                          ? `safe tx ${display.message.safe.nonce}`
+                            display.message.seaport !== undefined
+                          ? "seaport order"
                           : display.message?.kind === "typed-data" &&
-                              display.approvals[0]?.kind === "allowance"
-                            ? `permit ${display.approvals[0].amount.symbol ?? display.approvals[0].amount.asset}`
-                            : display.summary
-                  : "kind" in display && display.kind === "unilateral-exit"
-                    ? `unilateral-exit ${display.step} ${display.leafId}`
-                    : "kind" in display && display.kind === "token"
-                      ? `token ${display.amount} ${display.tokenIdentifier}`
-                      : `${display.kind} ${display.amountSats}`;
+                              display.message.safe !== undefined
+                            ? `safe tx ${display.message.safe.nonce}`
+                            : display.message?.kind === "typed-data" &&
+                                display.approvals[0]?.kind === "allowance"
+                              ? `permit ${display.approvals[0].amount.symbol ?? display.approvals[0].amount.asset}`
+                              : display.summary
+                    : "kind" in display && display.kind === "unilateral-exit"
+                      ? `unilateral-exit ${display.step} ${display.leafId}`
+                      : "kind" in display && display.kind === "token"
+                        ? `token ${display.amount} ${display.tokenIdentifier}`
+                        : `${display.kind} ${display.amountSats}`;
     const entry: SignLogEntry = {
       id: request.id,
       at: this.options.now(),

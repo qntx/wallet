@@ -624,7 +624,7 @@ describe("connection fencing and live expiry", () => {
     await r.connections.approveConnection(pendingId(r.connections), {
       accounts: [],
       network: MAINNET,
-      nostr: { pubkey: NOSTR_PUBKEYS[0], policy: { signing: "ask", decrypt: false } },
+      nostr: { pubkey: NOSTR_PUBKEYS[0], policy: { signing: "ask", decrypt: "ask" } },
     });
     await nostrP;
 

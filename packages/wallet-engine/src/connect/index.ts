@@ -30,7 +30,12 @@ export type { BitcoinRequest, BitcoinEvent, BitcoinWalletAccount } from "./bitco
 export { BitcoinWalletHandler, BITCOIN_CHAIN_IDS } from "./bitcoin.ts";
 export { WeblnHandler } from "./webln.ts";
 export { FORBIDDEN_NOSTR_KINDS, Nip07Handler } from "./nip07.ts";
-export type { NostrPolicy } from "./controller.ts";
+export type {
+  NostrDecryptConsent,
+  NostrDecryptPolicy,
+  NostrPolicy,
+  NostrSignConsent,
+} from "./nostr-policy.ts";
 export { ProviderError } from "./errors.ts";
 export type {
   BrowserBridge,

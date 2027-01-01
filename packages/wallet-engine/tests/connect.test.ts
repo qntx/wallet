@@ -688,7 +688,7 @@ describe("session binding", () => {
     await r.connections.approveConnection(pendingId(r), {
       accounts: [await r.addressAt(0)],
       network: MAINNET,
-      nostr: { pubkey: NOSTR_PUBKEYS[0], policy: { signing: "always", decrypt: true } },
+      nostr: { pubkey: NOSTR_PUBKEYS[0], policy: { signing: "always", decrypt: "session" } },
     });
     await nostrGrant;
     const lightningGrant = r.connections.request(
@@ -709,7 +709,11 @@ describe("session binding", () => {
     await lightningGrant;
     await r.connect();
     const session = r.connections.session(SITE);
-    expect(session?.nostrPolicy).toStrictEqual({ signing: "always", decrypt: true });
+    expect(session?.nostrPolicy).toStrictEqual({ signing: "always", decrypt: "ask" });
+    expect(r.connections.nostrPolicy(SITE)).toStrictEqual({
+      signing: "always",
+      decrypt: "session",
+    });
     expect(session?.lightningPolicy).toStrictEqual({ balance: true });
     await r.destroy();
   });
@@ -858,7 +862,7 @@ describe("nostr connections", () => {
     const r = await rig();
     const [pubkey] = NOSTR_PUBKEYS;
     await r.connections.setActiveIdentity({ kind: "derived", walletId: r.walletId, index: 0 });
-    const policy: NostrPolicy = { signing: "ask", decrypt: false };
+    const policy: NostrPolicy = { signing: "ask", decrypt: "ask" };
     await nostrConnect(r, pubkey, policy);
     const session = r.connections.session(SITE);
     expect(session?.scopes["nostr"]?.accounts).toStrictEqual([`nostr:${pubkey}`]);
@@ -884,7 +888,7 @@ describe("nostr connections", () => {
       r.connections.approveConnection(id, {
         accounts: [await r.addressAt(0)],
         network: MAINNET,
-        nostr: { pubkey: "c".repeat(64), policy: { signing: "ask", decrypt: false } },
+        nostr: { pubkey: "c".repeat(64), policy: { signing: "ask", decrypt: "ask" } },
       }),
     ).rejects.toBeInstanceOf(ProviderError);
     r.connections.rejectConnection(id);
@@ -895,7 +899,7 @@ describe("nostr connections", () => {
   it("setActiveIdentity hides nostr access for ungranted identities without deleting the grant", async () => {
     const r = await rig();
     await r.connections.setActiveIdentity({ kind: "derived", walletId: r.walletId, index: 0 });
-    await nostrConnect(r, NOSTR_PUBKEYS[0], { signing: "ask", decrypt: false });
+    await nostrConnect(r, NOSTR_PUBKEYS[0], { signing: "ask", decrypt: "ask" });
     expect(r.connections.nostrIdentity(SITE)?.pubkey).toBe(NOSTR_PUBKEYS[0]);
     await r.connections.setActiveIdentity({ kind: "derived", walletId: r.walletId, index: 1 });
     expect(r.connections.nostrIdentity(SITE)).toBeUndefined();
@@ -914,7 +918,7 @@ describe("nostr connections", () => {
   it("an identity switch voids a pending nostr-sign and blocks crypt on ungranted identity", async () => {
     const r = await rig();
     await r.connections.setActiveIdentity({ kind: "derived", walletId: r.walletId, index: 0 });
-    await nostrConnect(r, NOSTR_PUBKEYS[0], { signing: "ask", decrypt: true });
+    await nostrConnect(r, NOSTR_PUBKEYS[0], { signing: "ask", decrypt: "session" });
     const nip07 = new Nip07Handler({
       connections: r.connections,
       requests: r.requests,
@@ -2249,7 +2253,7 @@ describe("mini-app origins", () => {
     await r.connections.approveConnection(firstPendingId(r), {
       accounts: [await r.addressAt(0)],
       network: MAINNET,
-      nostr: { pubkey: NOSTR_PUBKEYS[0], policy: { signing: "ask", decrypt: false } },
+      nostr: { pubkey: NOSTR_PUBKEYS[0], policy: { signing: "ask", decrypt: "ask" } },
     });
     await pending;
     const nip07 = new Nip07Handler({

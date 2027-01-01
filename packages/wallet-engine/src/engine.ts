@@ -911,6 +911,20 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
     openStore: sessionStore,
     ...(controller === undefined ? {} : { spark: controller }),
     nostrSign: async (ref, event) => nostr(options.wallet).signer(ref).signEvent(event),
+    nostrDecrypt: async (ref, scheme, peer, ciphertext) => {
+      const signer = nostr(options.wallet).signer(ref);
+      const fn = scheme === "nip04" ? signer.nip04Decrypt : signer.nip44Decrypt;
+      if (fn === undefined) {
+        throw new Error(`${scheme}.decrypt is not supported`);
+      }
+      return fn(peer, ciphertext);
+    },
+    nostrConsent: {
+      rememberKind: async (origin, ref, kind) => connections.rememberNostrKind(origin, ref, kind),
+      grantSessionDecrypt: (origin, ref) => {
+        connections.grantNostrDecryptSession(origin, ref);
+      },
+    },
     ...dappLanes({ signers, networks, transactions }),
     ...(gateway !== undefined && options.gateway?.riskScan === true
       ? {

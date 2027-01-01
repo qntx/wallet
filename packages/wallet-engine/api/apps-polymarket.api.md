@@ -266,6 +266,7 @@ type ApprovalExecution = (typeof ApprovalExecution)[keyof typeof ApprovalExecuti
 type ApproveOptions = {
     readonly verify?: SendParams["verify"];
     readonly acknowledged?: RequestAcknowledgement;
+    readonly consent?: NostrSignConsent | NostrDecryptConsent;
 };
 
 // @public
@@ -974,13 +975,44 @@ type NetworkInfo = Omit<NetworkMeta, "family"> & {
 // @public
 type NoDetail = Record<never, never>;
 
+// @public (undocumented)
+type NostrDecryptConsent = "once" | "session";
+
+// @public
+type NostrDecryptDisplay = {
+    readonly kind: "nostr.decrypt";
+    readonly scheme: "nip04" | "nip44";
+    readonly peer: string;
+    readonly maxConsent: "session";
+};
+
+// @public
+type NostrDecryptInput = {
+    readonly method: "nostr-decrypt";
+    readonly origin: DappOrigin;
+    readonly ref: NostrKeyRef;
+    readonly scheme: "nip04" | "nip44";
+    readonly peer: string;
+    readonly ciphertext: string;
+};
+
+// @public
+type NostrDecryptResult = {
+    readonly kind: "nostr.decrypt";
+    readonly plaintext: string;
+};
+
 // @public
 type NostrDisplay = {
     readonly kind: "nostr.event";
     readonly eventKind: number;
     readonly preview: string;
     readonly tagCount: number;
+    readonly rememberable: boolean;
 };
+
+// @public (undocumented)
+type NostrSignConsent = "once" | "always";
 
 // @public
 type NostrSignInput = {
@@ -1100,7 +1132,7 @@ type PendingRequest = {
     readonly account: AccountRef | SparkAccountRef | NostrKeyRef | SolanaAccount | BitcoinAccount | BitcoinGroup;
     readonly network: string;
     readonly stage: RequestStage;
-    readonly display: DisplayIntent | SparkDisplay | NostrDisplay | LightningInvoiceDisplay | TokenWatchDisplay | SolanaDisplay | BitcoinDisplay;
+    readonly display: DisplayIntent | SparkDisplay | NostrDisplay | NostrDecryptDisplay | LightningInvoiceDisplay | TokenWatchDisplay | SolanaDisplay | BitcoinDisplay;
     readonly verification: "verified" | "unverifiable";
     readonly checks: ReadonlyArray<RequestCheckCode>;
     readonly risk: ReadonlyArray<RiskFinding>;
@@ -2101,6 +2133,8 @@ class RequestController extends Controller<RequestControllerState> {
     // (undocumented)
     approve(id: string, method: "nostr-sign", options?: ApproveOptions): Promise<NostrSignResult>;
     // (undocumented)
+    approve(id: string, method: "nostr-decrypt", options?: ApproveOptions): Promise<NostrDecryptResult>;
+    // (undocumented)
     approve(id: string, method: "webln-invoice", options?: ApproveOptions): Promise<WeblnInvoiceResult>;
     // (undocumented)
     approve(id: string, method: "watch-asset", options?: ApproveOptions): Promise<TokenWatchResult>;
@@ -2140,6 +2174,11 @@ type RequestControllerOptions = {
     readonly setTimer: (ms: number, fn: () => unknown) => () => void;
     readonly logger: EngineLogger;
     readonly nostrSign: (ref: NostrKeyRef, event: UnsignedEvent) => Promise<Event_2>;
+    readonly nostrDecrypt?: (ref: NostrKeyRef, scheme: "nip04" | "nip44", peer: string, ciphertext: string) => Promise<string>;
+    readonly nostrConsent?: {
+        readonly rememberKind: (origin: string, ref: NostrKeyRef, kind: number) => Promise<void>;
+        readonly grantSessionDecrypt: (origin: string, ref: NostrKeyRef) => void;
+    };
     readonly phishing: Pick<PhishingController, "check">;
     readonly recheckConnection?: (origin: string) => void;
     readonly tokens: {
@@ -2171,10 +2210,10 @@ type RequestControllerState = {
 };
 
 // @public (undocumented)
-type RequestInput = ChainRequestInput | PayInput | ZapInput | EvmSignInput | TronSignInput | NostrSignInput | WeblnInvoiceInput | WatchAssetInput | SolanaSignInput | BitcoinSignInput | SparkDepositInput | SparkExitInput | SparkDepositRefundInput | SparkUnilateralExitInput;
+type RequestInput = ChainRequestInput | PayInput | ZapInput | EvmSignInput | TronSignInput | NostrSignInput | NostrDecryptInput | WeblnInvoiceInput | WatchAssetInput | SolanaSignInput | BitcoinSignInput | SparkDepositInput | SparkExitInput | SparkDepositRefundInput | SparkUnilateralExitInput;
 
 // @public (undocumented)
-type RequestMethod = ChainRequestMethod | "pay" | "zap" | "evm-sign" | "tron-sign" | "evm-delegation" | "evm-batch" | "nostr-sign" | "webln-invoice" | "watch-asset" | "solana-sign" | "bitcoin-sign" | "spark-deposit" | "spark-exit" | "spark-deposit-refund" | "spark-unilateral-exit";
+type RequestMethod = ChainRequestMethod | "pay" | "zap" | "evm-sign" | "tron-sign" | "evm-delegation" | "evm-batch" | "nostr-sign" | "nostr-decrypt" | "webln-invoice" | "watch-asset" | "solana-sign" | "bitcoin-sign" | "spark-deposit" | "spark-exit" | "spark-deposit-refund" | "spark-unilateral-exit";
 
 // @public (undocumented)
 type RequestOrigin = {
@@ -2182,7 +2221,7 @@ type RequestOrigin = {
 } | AppOrigin | DappOrigin | QrOrigin;
 
 // @public
-type RequestResult = TrackedTransaction | SparkResult | SignatureResult | SignedTransactionResult | NostrSignResult | WeblnInvoiceResult | TokenWatchResult | SolanaSignResult | BitcoinSignResult;
+type RequestResult = TrackedTransaction | SparkResult | SignatureResult | SignedTransactionResult | NostrSignResult | NostrDecryptResult | WeblnInvoiceResult | TokenWatchResult | SolanaSignResult | BitcoinSignResult;
 
 // @public
 type RequestStage = "awaiting-approval" | "signing" | "signed" | "submitted" | "rejected" | "failed" | "expired" | "invalidated";

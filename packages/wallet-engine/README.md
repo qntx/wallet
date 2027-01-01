@@ -1524,6 +1524,9 @@ Pass the same list to the page installer and the host bridge. The bridge indepen
 omitted providers, even if a page sends messages directly. TRON, Nostr and WebLN require explicit
 selection (`tron`, `nostr`, `webln`) and the corresponding handler (`tron`, `nip07`, `webln`).
 The bridge refuses `eth_sign` and legacy typed-data signing methods before dispatch.
+NIP-07 `nip04.decrypt` and `nip44.decrypt` prompt through `nostr-decrypt` with at most in-memory
+`"session"` consent (never persisted); `nostr-sign` remembers `"always"` only for eligible
+non-sensitive kinds, never `0`, `3`, `5`, `10002`, or replaceable/ephemeral/addressable events.
 
 ```ts
 import type { WalletEngine } from "@qntx/wallet-engine";

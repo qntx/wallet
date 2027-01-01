@@ -469,7 +469,7 @@ async function approveNostr(
   await connections.approveConnection(pending?.id ?? "", {
     accounts: [],
     network: "",
-    nostr: { pubkey: NOSTR_PUBKEY, policy: { signing, decrypt: false } },
+    nostr: { pubkey: NOSTR_PUBKEY, policy: { signing, decrypt: "ask" } },
   });
   expect(await key).toBe(NOSTR_PUBKEY);
 }
