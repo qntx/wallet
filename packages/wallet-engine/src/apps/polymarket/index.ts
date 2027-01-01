@@ -24,7 +24,11 @@ export { polymarket } from "./app.ts";
 export type { AppsPolymarketConfig } from "./app.ts";
 export type { PolymarketSettlement } from "./collateral.ts";
 export { PolymarketError } from "./errors.ts";
-export type { PolymarketErrorCategory } from "./errors.ts";
+export type {
+  PolymarketErrorCategory,
+  PolymarketRemainingApproval,
+  PolymarketRemainingRevocation,
+} from "./errors.ts";
 export type {
   PolymarketBuilder,
   PolymarketProvider,

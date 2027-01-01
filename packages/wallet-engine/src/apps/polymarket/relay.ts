@@ -26,7 +26,7 @@ const NAME = "relay";
 const BATCH_DEADLINE_SECONDS = 600;
 
 export type PolymarketRelayRecord = {
-  readonly kind: "withdraw" | "redeem" | "merge";
+  readonly kind: "withdraw" | "redeem" | "merge" | "revoke";
   readonly wallet: `0x${string}`;
   /** Decimal string of the batch nonce the signature committed to. */
   readonly nonce: string;
@@ -70,7 +70,7 @@ const isRecordObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 const isKind = (value: unknown): value is PolymarketRelayRecord["kind"] =>
-  value === "withdraw" || value === "redeem" || value === "merge";
+  value === "withdraw" || value === "redeem" || value === "merge" || value === "revoke";
 const isAddress = (value: unknown): value is `0x${string}` =>
   typeof value === "string" && /^0x[0-9a-fA-F]{40}$/.test(value);
 const DECIMAL = /^[0-9]+$/;

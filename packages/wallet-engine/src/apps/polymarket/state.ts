@@ -12,7 +12,8 @@ export type PolymarketStep =
   | "deploy-wallet"
   | "credentials"
   | "approvals"
-  | "verify";
+  | "verify"
+  | "revoke";
 
 /** The located Polymarket account — positions/balance reads scope to `wallet`. */
 export type PolymarketAccountState = {

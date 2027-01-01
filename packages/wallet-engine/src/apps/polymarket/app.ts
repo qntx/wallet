@@ -39,7 +39,7 @@ export function polymarket(
         storage: context.storage,
         logger: context.logger,
       });
-      const { updateCollateral, ...provider } = createPolymarketProvider({
+      const { updateCollateral, relayOps, ...provider } = createPolymarketProvider({
         ...(config.settlement === undefined
           ? {}
           : { settlement: config.settlement, onSelectedGroup: config.onSelectedGroup }),
@@ -65,6 +65,7 @@ export function polymarket(
           credentials,
           account: provider.account,
           updateCollateral,
+          relay: relayOps,
           requests: context.requests,
           networks: context.networks,
           fetch: context.fetch,

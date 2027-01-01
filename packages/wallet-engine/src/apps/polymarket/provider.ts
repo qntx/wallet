@@ -36,7 +36,7 @@ import { createPolymarketMarkets } from "./markets.ts";
 import type { PolymarketMarkets } from "./markets.ts";
 import { createPolymarketPositions } from "./positions.ts";
 import { createPolymarketRelay } from "./relay.ts";
-import type { PolymarketRelayStatus } from "./relay.ts";
+import type { PolymarketRelay, PolymarketRelayStatus } from "./relay.ts";
 import { createPolymarketRelayer, validatePolymarketBuilder } from "./relayer.ts";
 import type { PolymarketBuilder } from "./relayer.ts";
 import { createPolymarketTrade } from "./trade.ts";
@@ -97,6 +97,7 @@ const isEvmAddress = (address: string): address is `0x${string}` =>
 
 export function createPolymarketProvider(options: PolymarketProviderOptions): PolymarketProvider & {
   readonly updateCollateral: (group: AppGroup) => Promise<void>;
+  readonly relayOps: PolymarketRelay;
 } {
   validatePolymarketBuilder(options, options.builder);
   const http = createPolymarketHttp({
@@ -213,6 +214,7 @@ export function createPolymarketProvider(options: PolymarketProviderOptions): Po
   });
   return {
     updateCollateral: async (group) => updateCollateral(l2, group),
+    relayOps: relayerOps,
     markets,
     account,
     trade,

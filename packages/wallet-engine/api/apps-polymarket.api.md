@@ -1380,10 +1380,12 @@ export class PolymarketError extends Error {
         readonly cause?: unknown;
         readonly status?: number;
         readonly body?: Readonly<Record<string, unknown>>;
+        readonly remaining?: PolymarketRemainingRevocation;
     });
     readonly body?: Readonly<Record<string, unknown>>;
     // (undocumented)
     readonly category: PolymarketErrorCategory;
+    readonly remaining?: PolymarketRemainingRevocation;
     readonly status?: number;
 }
 
@@ -1421,7 +1423,9 @@ export type PolymarketErrorCategory =
 * The relayer, the chain RPC and the host endpoint disagree on which account wallet exists, or
 * the code there is not the expected template — nothing is chosen.
 */
-"deployment-mismatch";
+"deployment-mismatch" |
+/** Disable could not confirm CLOB API-key and/or on-chain approval revocation. */
+"incomplete-revocation";
 
 // @public (undocumented)
 export type PolymarketEvent = {
@@ -1849,7 +1853,7 @@ export type PolymarketRelayerSubmitResponse = {
 
 // @public (undocumented)
 export type PolymarketRelayRecord = {
-    readonly kind: "withdraw" | "redeem" | "merge";
+    readonly kind: "withdraw" | "redeem" | "merge" | "revoke";
     readonly wallet: `0x${string}`;
     readonly nonce: string;
     readonly deadline: number;
@@ -1862,6 +1866,19 @@ export type PolymarketRelayStatus = {
 } | {
     readonly kind: "pending" | "settled" | "expired";
     readonly record: PolymarketRelayRecord;
+};
+
+// @public (undocumented)
+export type PolymarketRemainingApproval = {
+    readonly kind: "token-allowance" | "operator";
+    readonly token: `0x${string}`;
+    readonly spender: `0x${string}`;
+};
+
+// @public (undocumented)
+export type PolymarketRemainingRevocation = {
+    readonly apiKey: boolean;
+    readonly approvals: ReadonlyArray<PolymarketRemainingApproval>;
 };
 
 // @public (undocumented)
@@ -1904,7 +1921,7 @@ export type PolymarketSide = "BUY" | "SELL";
 export type PolymarketStablecoin = "USDC.e" | "USDC";
 
 // @public
-export type PolymarketStep = "locate-wallet" | "deploy-wallet" | "credentials" | "approvals" | "verify";
+export type PolymarketStep = "locate-wallet" | "deploy-wallet" | "credentials" | "approvals" | "verify" | "revoke";
 
 // @public
 export type PolymarketTokenBalance = {

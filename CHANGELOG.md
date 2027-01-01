@@ -11,6 +11,10 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ### Added
 
+- `@qntx/wallet-engine/apps/polymarket`: `disable` with `revoke: true` now verifies CLOB API-key
+  and on-chain token/operator approval revocation, throwing
+  `PolymarketError("incomplete-revocation")` with exact `remaining` items on partial failure and
+  preserving `step: "revoke"` for retry.
 - `@qntx/wallet-engine/apps/polymarket`: `PolymarketMarket.terms` exposes verified rules,
   resolution source, category, `eventId` and `eventSlug`, and `PolymarketMarket.disputed` marks
   UMA disputes. Markets omit `terms` when facts are incomplete or parent verification fails. (#655)
