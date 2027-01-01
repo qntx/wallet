@@ -308,7 +308,8 @@ describe("polymarket funding", () => {
     await w.destroy();
   });
 
-  it("a lost withdraw submit resolves unknown — never resubmitted", async () => {
+  // @spec WE-PM-NONCE
+  it("a lost withdraw submit resolves unknown and mapped recovery reports settlement once", async () => {
     const feed: Feed = { nonce: "7", transactions: [] };
     const base = scripted(feed);
     let submitted = 0;
@@ -334,6 +335,12 @@ describe("polymarket funding", () => {
     const { requestId, outcome } = await w.pm!.fund.withdraw(w.group, { amount: 1_000_000n });
     await approveById(w, requestId);
     await expect(outcome).resolves.toStrictEqual({ kind: "unknown" });
+    w.poly.call = () => `0x${"00".repeat(31)}08`;
+    const { relay } = w.pm!;
+    await expect(Promise.all([w.group].map(relay.reconcile))).resolves.toMatchObject([
+      { kind: "settled", record: { kind: "withdraw", nonce: "7" } },
+    ]);
+    await expect(relay.reconcile(w.group)).resolves.toStrictEqual({ kind: "none" });
     expect(submitted).toBe(1);
     await w.destroy();
   });

@@ -224,6 +224,6 @@ export function createPolymarketProvider(options: PolymarketProviderOptions): Po
     trade,
     live,
     fund,
-    relay: { reconcile: relayerOps.reconcile },
+    relay: { reconcile: async (group) => relayerOps.reconcile(group) },
   };
 }
