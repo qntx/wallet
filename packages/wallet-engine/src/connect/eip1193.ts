@@ -342,9 +342,12 @@ export class Eip1193Handler {
       throw invalidParams("params must be { type: 'ERC20', options: { address } }");
     }
     const { options } = arg;
-    const { address, chainId } = options;
+    const { address, chainId, symbol } = options;
     if (typeof address !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(address)) {
       throw invalidParams("options.address must be an EVM address");
+    }
+    if (symbol !== undefined && typeof symbol !== "string") {
+      throw invalidParams("options.symbol must be a string");
     }
     if (chainId !== undefined && Number(chainId) !== evmChainId(session.currentNetwork)) {
       throw invalidParams("options.chainId does not match the session network");
@@ -363,6 +366,7 @@ export class Eip1193Handler {
         account: { kind: "hd", ...binding.group, template: "evm.bip44" },
         network: session.currentNetwork,
         address,
+        ...(symbol === undefined ? {} : { symbol }),
       });
       await requests.outcome(pending.id);
       return true;

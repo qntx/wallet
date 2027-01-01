@@ -1802,14 +1802,28 @@ describe("wallet_watchAsset", () => {
     await r.destroy();
   });
 
-  it("shows the on-chain token, adds it on approval and answers true", async () => {
+  it("shows the on-chain token, rejects mismatched symbol, adds on approval and answers true", async () => {
     const r = await rig();
     await r.connect();
+    await expect(
+      codeOf(
+        watch(
+          r,
+          erc20({
+            address: TOKEN_ADDRESS,
+            symbol: "LIE",
+            decimals: 2,
+            image: "https://img.example/x.png",
+            chainId: "0x1",
+          }),
+        ),
+      ),
+    ).resolves.toBe(-32_602);
     const watching = watch(
       r,
       erc20({
         address: TOKEN_ADDRESS,
-        symbol: "LIE",
+        symbol: "TKN",
         decimals: 2,
         image: "https://img.example/x.png",
         chainId: "0x1",

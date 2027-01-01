@@ -65,6 +65,23 @@ const DISCOVERY_MS = 10 * 60_000;
 const INSPECT_PER_REFRESH = 50;
 const SOLANA_MINT = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
+/** Where a custom token originated when added via a dApp request. */
+export type TokenProvenance = {
+  readonly kind: "website";
+  readonly origin: string;
+};
+
+type CustomTokenEntry = {
+  readonly address: string;
+  readonly addedBy?: TokenProvenance;
+};
+
+const isTokenProvenance = (value: unknown): value is TokenProvenance =>
+  isObject(value) &&
+  value["kind"] === "website" &&
+  typeof value["origin"] === "string" &&
+  value["origin"].length > 0;
+
 export type TokenBalance = {
   readonly address: string;
   readonly symbol: string;
@@ -79,6 +96,8 @@ export type TokenBalance = {
   readonly spam: ReadonlyArray<SpamReason>;
   /** Hidden by the user, or flagged spam without an explicit keep. */
   readonly hidden: boolean;
+  /** Website provenance when added through an approved `wallet_watchAsset` request. */
+  readonly addedBy?: TokenProvenance;
 };
 
 export type AccountBalances = {
@@ -133,7 +152,7 @@ export class AssetsController extends Controller<AssetsControllerState> {
   private engineStore: EngineStore | undefined;
   private visible = false;
   private cancelPoll: (() => void) | undefined;
-  private readonly customTokens = new Map<string, ReadonlyArray<string>>();
+  private readonly customTokens = new Map<string, ReadonlyArray<CustomTokenEntry>>();
   private readonly visibility = new Map<string, Map<string, Visibility>>();
   /**
    * Chain-read ERC-20 metadata per `network:lowercase-address` for this unlock; entries without
@@ -180,8 +199,15 @@ export class AssetsController extends Controller<AssetsControllerState> {
       if (isObject(parsed)) {
         for (const [network, arr] of Object.entries(parsed)) {
           if (Array.isArray(arr)) {
-            const tokens = arr.flatMap((t: unknown) =>
-              isObject(t) && typeof t["address"] === "string" ? [t["address"]] : [],
+            const tokens = arr.flatMap((t: unknown): CustomTokenEntry[] =>
+              isObject(t) && typeof t["address"] === "string"
+                ? [
+                    {
+                      address: t["address"],
+                      ...(isTokenProvenance(t["addedBy"]) ? { addedBy: t["addedBy"] } : {}),
+                    },
+                  ]
+                : [],
             );
             this.customTokens.set(network, tokens);
           }
@@ -329,9 +355,11 @@ export class AssetsController extends Controller<AssetsControllerState> {
     );
 
     const metaKey = (id: string): string => `${network}:${id}`;
-    const custom = (this.customTokens.get(network) ?? []).filter(
-      (contract) => table[contract] === undefined && isTronAddress(contract),
+    const customEntries = (this.customTokens.get(network) ?? []).filter(
+      (entry) => table[entry.address] === undefined && isTronAddress(entry.address),
     );
+    const custom = customEntries.map((entry) => entry.address);
+    const customByAddress = new Map(customEntries.map((entry) => [entry.address, entry]));
     const customSet = new Set(custom);
     const trc10 = trc10Balances(row);
 
@@ -389,6 +417,7 @@ export class AssetsController extends Controller<AssetsControllerState> {
         name: read.name,
         owners,
       });
+      const addedBy = customByAddress.get(contract)?.addedBy;
       rows.push({
         address: contract,
         symbol: read.symbol ?? "?",
@@ -398,6 +427,7 @@ export class AssetsController extends Controller<AssetsControllerState> {
         verified: false,
         spam,
         hidden: this.hiddenFor(network, contract, spam),
+        ...(addedBy === undefined ? {} : { addedBy }),
       });
     }
     for (const [contract, balance] of [...held.entries()].sort(([a], [b]) => (a < b ? -1 : 1))) {
@@ -414,6 +444,7 @@ export class AssetsController extends Controller<AssetsControllerState> {
         name: read.name,
         owners,
       });
+      const addedBy = customByAddress.get(contract)?.addedBy;
       rows.push({
         address: contract,
         symbol: read.symbol ?? "?",
@@ -423,6 +454,7 @@ export class AssetsController extends Controller<AssetsControllerState> {
         verified: false,
         spam,
         hidden: this.hiddenFor(network, contract, spam),
+        ...(addedBy === undefined ? {} : { addedBy }),
       });
     }
     for (const { id, balance } of trc10) {
@@ -535,8 +567,12 @@ export class AssetsController extends Controller<AssetsControllerState> {
     // A native alias is the native balance's ERC-20 view — never a separate balance read.
     const tableKeys = Object.keys(table).filter((a) => table[a]?.role !== "native-alias");
     const tableByLower = new Map(Object.keys(table).map((k) => [k.toLowerCase(), k]));
-    const custom = (this.customTokens.get(network) ?? []).filter(
-      (a) => !tableByLower.has(a.toLowerCase()),
+    const customEntries = (this.customTokens.get(network) ?? []).filter(
+      (entry) => !tableByLower.has(entry.address.toLowerCase()),
+    );
+    const custom = customEntries.map((entry) => entry.address);
+    const customByLower = new Map(
+      customEntries.map((entry) => [entry.address.toLowerCase(), entry]),
     );
     const customLower = new Set(custom.map((a) => a.toLowerCase()));
     const { entries: list, owners } = await this.eligibleEvmList(network, table);
@@ -604,6 +640,7 @@ export class AssetsController extends Controller<AssetsControllerState> {
       // A custom token that is an eligible list entry is a list token: list symbol and name,
       // chain decimals, verified when they match — still always shown in the custom position.
       const entry = list.get(canonical);
+      const addedBy = customByLower.get(canonical)?.addedBy;
       if (entry !== undefined) {
         const verified = entry.decimals === read.decimals;
         const spam = verified
@@ -623,6 +660,7 @@ export class AssetsController extends Controller<AssetsControllerState> {
           verified,
           spam,
           hidden: this.hiddenFor(network, canonical, spam),
+          ...(addedBy === undefined ? {} : { addedBy }),
         });
         continue;
       }
@@ -635,6 +673,7 @@ export class AssetsController extends Controller<AssetsControllerState> {
         verified: false,
         spam,
         hidden: this.hiddenFor(network, canonical, spam),
+        ...(addedBy === undefined ? {} : { addedBy }),
       });
     }
     for (const address of [...held.keys()].sort()) {
@@ -716,9 +755,11 @@ export class AssetsController extends Controller<AssetsControllerState> {
     for (const mint of Object.keys(table)) {
       eligible.delete(mint);
     }
-    const custom = (this.customTokens.get(network) ?? []).filter(
-      (mint) => table[mint] === undefined,
+    const customEntries = (this.customTokens.get(network) ?? []).filter(
+      (entry) => table[entry.address] === undefined,
     );
+    const custom = customEntries.map((entry) => entry.address);
+    const customByMint = new Map(customEntries.map((entry) => [entry.address, entry]));
     const customSet = new Set(custom);
     const held = [...holdings.entries()].filter(
       ([, holding]) => holding.balance + holding.frozen > 0n,
@@ -787,6 +828,7 @@ export class AssetsController extends Controller<AssetsControllerState> {
       const frozen =
         holding !== undefined && holding.frozen > 0n ? { frozen: holding.frozen.toString() } : {};
       // A custom mint that is an eligible list entry is a list token (see the EVM rule above).
+      const addedBy = customByMint.get(mint)?.addedBy;
       const entry = eligible.get(mint);
       if (entry !== undefined) {
         const verified = entry.decimals === read.decimals;
@@ -810,6 +852,7 @@ export class AssetsController extends Controller<AssetsControllerState> {
           verified,
           spam,
           hidden: this.hiddenFor(network, mint, spam),
+          ...(addedBy === undefined ? {} : { addedBy }),
         });
         continue;
       }
@@ -831,6 +874,7 @@ export class AssetsController extends Controller<AssetsControllerState> {
         verified: false,
         spam,
         hidden: this.hiddenFor(network, mint, spam),
+        ...(addedBy === undefined ? {} : { addedBy }),
       });
     }
     const rest = held
@@ -905,13 +949,16 @@ export class AssetsController extends Controller<AssetsControllerState> {
     const info = this.options.networks.info(network);
     const custom = this.customTokens.get(network) ?? [];
     if (info.family === "solana") {
-      return solanaTokenTable[network]?.[address] !== undefined || custom.includes(address);
+      return (
+        solanaTokenTable[network]?.[address] !== undefined ||
+        custom.some((entry) => entry.address === address)
+      );
     }
     const wanted = address.toLowerCase();
     const builtIn = Object.keys(evmTokenTable[String(info.chainId)] ?? {});
     return (
       builtIn.some((known) => known.toLowerCase() === wanted) ||
-      custom.some((a) => a.toLowerCase() === wanted)
+      custom.some((entry) => entry.address.toLowerCase() === wanted)
     );
   }
 
@@ -1022,7 +1069,7 @@ export class AssetsController extends Controller<AssetsControllerState> {
   }
 
   /** Reads the mint on-chain, marks unverified, persists; throws when the read fails. */
-  async addToken(network: string, address: string): Promise<void> {
+  async addToken(network: string, address: string, provenance?: TokenProvenance): Promise<void> {
     if (this.engineStore === undefined) {
       throw new Error("assets require an unlocked vault");
     }
@@ -1042,7 +1089,7 @@ export class AssetsController extends Controller<AssetsControllerState> {
         return;
       }
       this.mints.set(`${network}:${address}`, facts);
-      await this.persistToken(network, address);
+      await this.persistToken(network, address, provenance);
       return;
     }
     if (info.family === "tron") {
@@ -1055,7 +1102,7 @@ export class AssetsController extends Controller<AssetsControllerState> {
         throw new TypeError(`${address} is not a readable TRC-20 contract on ${network}`);
       }
       this.tronMeta.set(`${network}:${address}`, meta);
-      await this.persistToken(network, address);
+      await this.persistToken(network, address, provenance);
       return;
     }
     const table = evmTokenTable[String(info.chainId)] ?? {};
@@ -1067,25 +1114,32 @@ export class AssetsController extends Controller<AssetsControllerState> {
       return;
     }
     this.meta.set(`${network}:${address.toLowerCase()}`, meta);
-    await this.persistToken(network, address);
+    await this.persistToken(network, address, provenance);
   }
 
-  private async persistToken(network: string, address: string): Promise<void> {
+  private async persistToken(
+    network: string,
+    address: string,
+    provenance?: TokenProvenance,
+  ): Promise<void> {
     const existing = this.customTokens.get(network) ?? [];
     const evm = this.options.networks.info(network).family === "evm";
     const wanted = evm ? address.toLowerCase() : address;
-    if (existing.some((a) => (evm ? a.toLowerCase() : a) === wanted)) {
+    if (existing.some((entry) => (evm ? entry.address.toLowerCase() : entry.address) === wanted)) {
       return;
     }
-    const next = [...existing, address];
+    const next: CustomTokenEntry[] = [
+      ...existing,
+      { address, ...(provenance === undefined ? {} : { addedBy: provenance }) },
+    ];
     this.customTokens.set(network, next);
     if (this.engineStore !== undefined) {
-      const merged: Record<string, ReadonlyArray<{ address: string }>> = {
-        [network]: next.map((a) => ({ address: a })),
+      const merged: Record<string, ReadonlyArray<CustomTokenEntry>> = {
+        [network]: next,
       };
       for (const [n, list] of this.customTokens) {
         if (n !== network) {
-          merged[n] = list.map((a) => ({ address: a }));
+          merged[n] = list;
         }
       }
       await this.engineStore

@@ -895,7 +895,7 @@ export function createWalletEngine(options: EngineOptions): WalletEngine {
     },
     tokens: {
       metadata: async (network, address) => assets.tokenMetadata(network, address),
-      add: async (network, address) => assets.addToken(network, address),
+      add: async (network, address, provenance) => assets.addToken(network, address, provenance),
     },
     simulateSolana: async (account, network, message) =>
       new SolanaChainAdapter().simulate(

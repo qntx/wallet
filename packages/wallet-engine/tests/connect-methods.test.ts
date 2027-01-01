@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 
-import { encodeFunctionResult, getAddress, toFunctionSelector } from "viem";
+import { decodeAbiParameters, encodeAbiParameters, getAddress, toFunctionSelector } from "viem";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { verifyEvent } from "@qntx/nostr";
@@ -53,6 +53,25 @@ const SEL_AGGREGATE3 = toFunctionSelector(
 const ABI_STR = [{ type: "string" }] as const;
 const ABI_U8 = [{ type: "uint8" }] as const;
 const ABI_U256 = [{ type: "uint256" }] as const;
+const ABI_AGG3_IN = [
+  {
+    type: "tuple[]",
+    components: [
+      { name: "target", type: "address" },
+      { name: "allowFailure", type: "bool" },
+      { name: "callData", type: "bytes" },
+    ],
+  },
+] as const;
+const ABI_AGG3_OUT = [
+  {
+    type: "tuple[]",
+    components: [
+      { name: "success", type: "bool" },
+      { name: "returnData", type: "bytes" },
+    ],
+  },
+] as const;
 
 type RpcTokenMock = { symbol?: string; decimals?: number };
 
@@ -94,15 +113,15 @@ async function makeRig(tokensByAddress: Record<string, RpcTokenMock> = {}) {
     if (sel === SEL_SYMBOL.toLowerCase()) {
       return token.symbol === undefined
         ? undefined
-        : encodeFunctionResult({ abi: ABI_STR, result: [token.symbol] });
+        : encodeAbiParameters(ABI_STR, [token.symbol]);
     }
     if (sel === SEL_DECIMALS.toLowerCase()) {
       return token.decimals === undefined
         ? undefined
-        : encodeFunctionResult({ abi: ABI_U8, result: [token.decimals] });
+        : encodeAbiParameters(ABI_U8, [token.decimals]);
     }
     if (sel === SEL_BALANCE_OF.toLowerCase()) {
-      return encodeFunctionResult({ abi: ABI_U256, result: [0n] });
+      return encodeAbiParameters(ABI_U256, [0n]);
     }
     return undefined;
   };
@@ -122,10 +141,17 @@ async function makeRig(tokensByAddress: Record<string, RpcTokenMock> = {}) {
         const to = (call?.to ?? "").toLowerCase();
         const data = call?.data ?? "";
         if (data.slice(0, 10).toLowerCase() === SEL_AGGREGATE3.toLowerCase()) {
+          const [calls] = decodeAbiParameters(ABI_AGG3_IN, `0x${data.slice(10)}`);
+          const results = calls.map((entry) => {
+            const out =
+              answerCall(entry.target, entry.callData) ??
+              encodeAbiParameters(ABI_U256, [0n]);
+            return { success: true, returnData: out as `0x${string}` };
+          });
           return {
             jsonrpc: "2.0",
             id: req.id,
-            error: { code: -32000, message: "no multicall in mock" },
+            result: encodeAbiParameters(ABI_AGG3_OUT, [results]),
           };
         }
         const out = answerCall(to, data);
@@ -180,7 +206,7 @@ async function makeRig(tokensByAddress: Record<string, RpcTokenMock> = {}) {
     simulateSolana: simulateSolanaStub,
     tokens: {
       metadata: async (network, address) => assets.tokenMetadata(network, address),
-      add: async (network, address) => assets.addToken(network, address),
+      add: async (network, address, provenance) => assets.addToken(network, address, provenance),
     },
     transactions,
     ...bookDeps(),
@@ -365,7 +391,127 @@ describe("connect methods", () => {
     expect(r.connections.pending()).toHaveLength(0);
 
     fetchSpy.mockRestore();
-    void getAddress;
+    await r.destroy();
+  });
+
+  // @spec WE-CONN-WATCH-ASSET
+  it("persists_website_provenance_for_watched_token", async () => {
+    const token = getAddress("0x1111111111111111111111111111111111111111");
+    const userToken = getAddress("0x2222222222222222222222222222222222222222");
+    const noDecimals = getAddress("0x3333333333333333333333333333333333333333");
+    const noSymbol = getAddress("0x4444444444444444444444444444444444444444");
+    const r = await makeRig({
+      [token.toLowerCase()]: { symbol: "TKN", decimals: 18 },
+      [userToken.toLowerCase()]: { symbol: "USR", decimals: 6 },
+      [noDecimals.toLowerCase()]: { symbol: "NODEC" },
+      [noSymbol.toLowerCase()]: { decimals: 18 },
+    });
+    const owner = await r.addressAt(0, MAINNET);
+
+    // Unauthorized origin rejects with 4100.
+    await expect(
+      codeOf(
+        r.handler.handle(SITE, {
+          method: "wallet_watchAsset",
+          params: { type: "ERC20", options: { address: token } },
+        }),
+      ),
+    ).resolves.toBe(4100);
+
+    await r.connect(SITE);
+
+    // Missing decimals, missing symbol, and mismatched page symbol reject -32602 without approval.
+    for (const params of [
+      { type: "ERC20", options: { address: noDecimals } },
+      { type: "ERC20", options: { address: noSymbol } },
+      { type: "ERC20", options: { address: token, symbol: "USDC" } },
+    ]) {
+      await expect(
+        codeOf(r.handler.handle(SITE, { method: "wallet_watchAsset", params })),
+      ).resolves.toBe(-32_602);
+    }
+    expect(Object.keys(r.requests.getState().requests)).toHaveLength(0);
+
+    // User rejection returns 4001 and persists nothing.
+    const rejected = codeOf(
+      r.handler.handle(SITE, {
+        method: "wallet_watchAsset",
+        params: { type: "ERC20", options: { address: token, symbol: "TKN", decimals: 2 } },
+      }),
+    );
+    await vi.waitFor(() => {
+      expect(
+        Object.values(r.requests.getState().requests).some((x) => x.stage === "awaiting-approval"),
+      ).toBe(true);
+    });
+    const rejReq = Object.values(r.requests.getState().requests).find(
+      (x) => x.stage === "awaiting-approval",
+    );
+    expect(rejReq?.display).toMatchObject({ kind: "token.watch", symbol: "TKN", decimals: 18 });
+    r.requests.reject(rejReq?.id ?? "");
+    await expect(rejected).resolves.toBe(4001);
+    expect(r.assets.isTracked(MAINNET, token)).toBe(false);
+
+    // Approval uses on-chain metadata and persists website origin provenance.
+    const watching = r.handler.handle(SITE, {
+      method: "wallet_watchAsset",
+      params: {
+        type: "ERC20",
+        options: {
+          address: token,
+          symbol: "TKN",
+          decimals: 2,
+          image: "https://evil.example/i.png",
+        },
+      },
+    });
+    await vi.waitFor(() => {
+      expect(
+        Object.values(r.requests.getState().requests).some((x) => x.stage === "awaiting-approval"),
+      ).toBe(true);
+    });
+    const okReq = Object.values(r.requests.getState().requests).find(
+      (x) => x.stage === "awaiting-approval",
+    );
+    await r.requests.approve(okReq?.id ?? "", "watch-asset");
+    await expect(watching).resolves.toBe(true);
+
+    // Provenance survives refreshes.
+    const firstRefresh = await r.assets.refresh(owner, MAINNET);
+    expect(
+      firstRefresh.tokens.find((t) => t.address.toLowerCase() === token.toLowerCase()),
+    ).toMatchObject({
+      symbol: "TKN",
+      decimals: 18,
+      addedBy: { kind: "website", origin: SITE },
+    });
+    const secondRefresh = await r.assets.refresh(owner, MAINNET);
+    expect(
+      secondRefresh.tokens.find((t) => t.address.toLowerCase() === token.toLowerCase()),
+    ).toMatchObject({
+      addedBy: { kind: "website", origin: SITE },
+    });
+
+    // Provenance survives lock/restart; user-added token has no website provenance.
+    await r.assets.destroy();
+    const restarted = r.makeAssets();
+    await restarted.init();
+    await restarted.addToken(MAINNET, userToken);
+    const afterRestart = await restarted.refresh(owner, MAINNET);
+    expect(
+      afterRestart.tokens.find((t) => t.address.toLowerCase() === token.toLowerCase()),
+    ).toMatchObject({
+      symbol: "TKN",
+      decimals: 18,
+      addedBy: { kind: "website", origin: SITE },
+    });
+    const userRow = afterRestart.tokens.find(
+      (t) => t.address.toLowerCase() === userToken.toLowerCase(),
+    );
+    expect(userRow).toMatchObject({ symbol: "USR", decimals: 6 });
+    expect(userRow?.addedBy).toBeUndefined();
+
+    await restarted.destroy();
     await r.destroy();
   });
 });

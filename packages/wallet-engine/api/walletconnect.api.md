@@ -470,8 +470,8 @@ type AssetChange = {
 
 // @public (undocumented)
 class AssetsController extends Controller<AssetsControllerState> {
-    constructor(options: Options);
-    addToken(network: string, address: string): Promise<void>;
+    constructor(options: Options$1);
+    addToken(network: string, address: string, provenance?: TokenProvenance): Promise<void>;
     // (undocumented)
     destroy(): Promise<void>;
     // (undocumented)
@@ -734,11 +734,11 @@ type BitcoinWalletAccount = {
 
 // @public
 class BitcoinWalletHandler implements BitcoinHandler {
-    constructor(options: Options$2);
+    constructor(options: Options$2_2);
     // (undocumented)
     handle(origin: string | WalletConnectOrigin | MiniAppOrigin, request: BitcoinRequest): Promise<unknown>;
     // (undocumented)
-    readonly options: Options$2;
+    readonly options: Options$2_2;
     // (undocumented)
     subscribe(listener: (event: BitcoinEvent) => void): () => void;
 }
@@ -1717,7 +1717,7 @@ type NameResolution = {
 
 // @public (undocumented)
 class NetworkController extends Controller<NetworkControllerState> {
-    constructor(options: Options$1);
+    constructor(options: Options$2);
     addRpc(network: string, url: string): Promise<void>;
     approvalClients(network: string): {
         primary: PublicClient;
@@ -2086,14 +2086,14 @@ type NotificationStatus = "active" | "pending" | "failed" | "device-required";
 
 // @public (undocumented)
 type Options$1 = {
-    readonly fetch: typeof globalThis.fetch;
-    readonly rpc: Readonly<Record<string, ReadonlyArray<string>>>;
+    readonly networks: NetworkController;
+    readonly chains: Pick<ChainsApi, "account">;
+    readonly ownBitcoinTxids: () => ReadonlySet<string>;
     readonly openStore: () => Promise<EngineStore>;
+    readonly setTimer: (ms: number, fn: () => unknown) => () => void;
     readonly logger: EngineLogger;
-    readonly gateway?: GatewayConfig | undefined;
-    readonly gatewayNetworks?: ReadonlySet<string> | undefined;
-    readonly setTimer: SetTimer;
-    readonly random: (length: number) => Uint8Array;
+    readonly gateway: GatewayConfig | undefined;
+    readonly fetch: typeof globalThis.fetch;
     readonly now: () => number;
 };
 
@@ -2113,6 +2113,19 @@ type Options$1_2 = {
 
 // @public (undocumented)
 type Options$2 = {
+    readonly fetch: typeof globalThis.fetch;
+    readonly rpc: Readonly<Record<string, ReadonlyArray<string>>>;
+    readonly openStore: () => Promise<EngineStore>;
+    readonly logger: EngineLogger;
+    readonly gateway?: GatewayConfig | undefined;
+    readonly gatewayNetworks?: ReadonlySet<string> | undefined;
+    readonly setTimer: SetTimer;
+    readonly random: (length: number) => Uint8Array;
+    readonly now: () => number;
+};
+
+// @public (undocumented)
+type Options$2_2 = {
     readonly connections: BitcoinConnections;
     readonly requests: BitcoinRequests;
     readonly bitcoinAccount: (group: {
@@ -2127,19 +2140,6 @@ type Options$2 = {
 
 // @public (undocumented)
 type Options = {
-    readonly networks: NetworkController;
-    readonly chains: Pick<ChainsApi, "account">;
-    readonly ownBitcoinTxids: () => ReadonlySet<string>;
-    readonly openStore: () => Promise<EngineStore>;
-    readonly setTimer: (ms: number, fn: () => unknown) => () => void;
-    readonly logger: EngineLogger;
-    readonly gateway: GatewayConfig | undefined;
-    readonly fetch: typeof globalThis.fetch;
-    readonly now: () => number;
-};
-
-// @public (undocumented)
-type Options_2 = {
     readonly wallet: Wallet;
     readonly networks: NetworkController;
     readonly openStore: () => Promise<EngineStore>;
@@ -2157,7 +2157,7 @@ type Options_2 = {
 };
 
 // @public (undocumented)
-type Options_3 = {
+type Options_2 = {
     readonly connections: TronConnections;
     readonly requests: TronRequests;
     readonly transactions: Pick<TransactionController, "submitDappTron">;
@@ -2640,7 +2640,7 @@ type RequestControllerOptions = {
             readonly symbol: string;
             readonly decimals: number;
         }>;
-        readonly add: (network: string, address: string) => Promise<void>;
+        readonly add: (network: string, address: string, provenance?: TokenProvenance) => Promise<void>;
     };
     readonly blindSigning: () => boolean;
     readonly riskScan?: (network: string) => RiskScanner | undefined;
@@ -3564,6 +3564,13 @@ type TokenBalance = {
     readonly verified: boolean;
     readonly spam: ReadonlyArray<SpamReason>;
     readonly hidden: boolean;
+    readonly addedBy?: TokenProvenance;
+};
+
+// @public
+type TokenProvenance = {
+    readonly kind: "website";
+    readonly origin: string;
 };
 
 // @public
@@ -3658,7 +3665,7 @@ type TrackedTransaction = {
 
 // @public (undocumented)
 class TransactionController extends Controller<TransactionControllerState> {
-    constructor(options: Options_2);
+    constructor(options: Options);
     addressOf(account: AccountRef, network: string): Promise<string>;
     batchById(origin: string, id: string): BatchRecord | undefined;
     bindDappSolana(network: string, messages: ReadonlyArray<Uint8Array>): Promise<ReadonlyArray<RequestCheckCode>>;
@@ -4314,11 +4321,11 @@ type TronSignInput = {
 
 // @public
 class TronWalletHandler implements TronHandler {
-    constructor(options: Options_3);
+    constructor(options: Options_2);
     // (undocumented)
     handle(origin: string | MiniAppOrigin, request: TronRequest): Promise<unknown>;
     // (undocumented)
-    readonly options: Options_3;
+    readonly options: Options_2;
     subscribe(listener: (event: TronEvent) => void): () => void;
 }
 
@@ -4576,6 +4583,7 @@ type WatchAssetInput = {
     readonly account: AccountRef;
     readonly network: string;
     readonly address: string;
+    readonly symbol?: string;
 };
 
 // @public (undocumented)

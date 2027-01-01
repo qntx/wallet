@@ -1495,7 +1495,7 @@ type MiniAppOrigin = {
 
 // @public (undocumented)
 class NetworkController extends Controller<NetworkControllerState> {
-    constructor(options: Options$1);
+    constructor(options: Options$2);
     addRpc(network: string, url: string): Promise<void>;
     approvalClients(network: string): {
         primary: PublicClient;
@@ -1576,7 +1576,7 @@ type NostrSignResult = {
 };
 
 // @public (undocumented)
-type Options$1 = {
+type Options$2 = {
     readonly fetch: typeof globalThis.fetch;
     readonly rpc: Readonly<Record<string, ReadonlyArray<string>>>;
     readonly openStore: () => Promise<EngineStore>;
@@ -1926,7 +1926,7 @@ type RequestControllerOptions = {
             readonly symbol: string;
             readonly decimals: number;
         }>;
-        readonly add: (network: string, address: string) => Promise<void>;
+        readonly add: (network: string, address: string, provenance?: TokenProvenance) => Promise<void>;
     };
     readonly blindSigning: () => boolean;
     readonly riskScan?: (network: string) => RiskScanner | undefined;
@@ -2669,6 +2669,12 @@ export { SpotMetaAndAssetCtxsResponse }
 type SwapTerms = Omit<ZeroExSwapQuote, "approval" | "networkFees">;
 
 // @public
+type TokenProvenance = {
+    readonly kind: "website";
+    readonly origin: string;
+};
+
+// @public
 type TokenWatchDisplay = {
     readonly kind: "token.watch";
     readonly network: string;
@@ -3304,6 +3310,7 @@ type WatchAssetInput = {
     readonly account: AccountRef;
     readonly network: string;
     readonly address: string;
+    readonly symbol?: string;
 };
 
 // @public

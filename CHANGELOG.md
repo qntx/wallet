@@ -11,6 +11,13 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ### Added
 
+- `@qntx/wallet-engine`: connection writes are fenced by a monotonic store generation
+  (`ConnectionAdmission.Manual`, `admit()`, `withdraw()`), idle sessions expire live after 90
+  days, grants stay bound to their consenting wallet group and Nostr identity (emitting empty
+  accounts when an ungranted group is active), `previewConnection()` exposes zero-default CAIP-25
+  previews with exact account/network commit validation, `wallet_addEthereumChain` enables disabled
+  built-in EVM networks only after approval (returning `4902` otherwise), and approved
+  `wallet_watchAsset` verifies on-chain ERC-20 metadata and persists `addedBy` website provenance.
 - `@qntx/wallet-engine/apps/hyperliquid`: `disable` with `revoke: true` now confirms remote
   removal of both the trading agent key and any active builder fee authority (`0%`), throwing
   `HyperliquidError("incomplete-revocation")` with `remaining: { agent, builderFee }` on partial

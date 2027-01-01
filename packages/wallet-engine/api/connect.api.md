@@ -327,11 +327,11 @@ export type BitcoinWalletAccount = {
 
 // @public
 export class BitcoinWalletHandler implements BitcoinHandler {
-    constructor(options: Options$2);
+    constructor(options: Options$2_2);
     // (undocumented)
     handle(origin: string | WalletConnectOrigin | MiniAppOrigin, request: BitcoinRequest): Promise<unknown>;
     // (undocumented)
-    readonly options: Options$2;
+    readonly options: Options$2_2;
     // (undocumented)
     subscribe(listener: (event: BitcoinEvent) => void): () => void;
 }
@@ -1130,7 +1130,7 @@ export type MiniAppSender = {
 
 // @public (undocumented)
 class NetworkController extends Controller<NetworkControllerState> {
-    constructor(options: Options$1);
+    constructor(options: Options$2);
     addRpc(network: string, url: string): Promise<void>;
     approvalClients(network: string): {
         primary: PublicClient;
@@ -1237,19 +1237,6 @@ type NostrSignResult = {
 
 // @public (undocumented)
 type Options$1 = {
-    readonly fetch: typeof globalThis.fetch;
-    readonly rpc: Readonly<Record<string, ReadonlyArray<string>>>;
-    readonly openStore: () => Promise<EngineStore>;
-    readonly logger: EngineLogger;
-    readonly gateway?: GatewayConfig | undefined;
-    readonly gatewayNetworks?: ReadonlySet<string> | undefined;
-    readonly setTimer: SetTimer;
-    readonly random: (length: number) => Uint8Array;
-    readonly now: () => number;
-};
-
-// @public (undocumented)
-type Options$1_2 = {
     readonly connections: SolanaConnections;
     readonly requests: SolanaRequests;
     readonly solanaAccount: (group: {
@@ -1264,6 +1251,19 @@ type Options$1_2 = {
 
 // @public (undocumented)
 type Options$2 = {
+    readonly fetch: typeof globalThis.fetch;
+    readonly rpc: Readonly<Record<string, ReadonlyArray<string>>>;
+    readonly openStore: () => Promise<EngineStore>;
+    readonly logger: EngineLogger;
+    readonly gateway?: GatewayConfig | undefined;
+    readonly gatewayNetworks?: ReadonlySet<string> | undefined;
+    readonly setTimer: SetTimer;
+    readonly random: (length: number) => Uint8Array;
+    readonly now: () => number;
+};
+
+// @public (undocumented)
+type Options$2_2 = {
     readonly connections: BitcoinConnections;
     readonly requests: BitcoinRequests;
     readonly bitcoinAccount: (group: {
@@ -1642,7 +1642,7 @@ type RequestControllerOptions = {
             readonly symbol: string;
             readonly decimals: number;
         }>;
-        readonly add: (network: string, address: string) => Promise<void>;
+        readonly add: (network: string, address: string, provenance?: TokenProvenance) => Promise<void>;
     };
     readonly blindSigning: () => boolean;
     readonly riskScan?: (network: string) => RiskScanner | undefined;
@@ -1943,11 +1943,11 @@ export type SolanaWalletAccount = {
 
 // @public
 export class SolanaWalletHandler implements SolanaHandler {
-    constructor(options: Options$1_2);
+    constructor(options: Options$1);
     // (undocumented)
     handle(origin: string | WalletConnectOrigin | MiniAppOrigin, request: SolanaRequest): Promise<unknown>;
     // (undocumented)
-    readonly options: Options$1_2;
+    readonly options: Options$1;
     subscribe(listener: (event: SolanaEvent) => void): () => void;
 }
 
@@ -2431,6 +2431,12 @@ type SparkUnilateralExitInput = {
 
 // @public (undocumented)
 type SwapTerms = Omit<ZeroExSwapQuote, "approval" | "networkFees">;
+
+// @public
+type TokenProvenance = {
+    readonly kind: "website";
+    readonly origin: string;
+};
 
 // @public
 type TokenWatchDisplay = {
@@ -3106,6 +3112,7 @@ type WatchAssetInput = {
     readonly account: AccountRef;
     readonly network: string;
     readonly address: string;
+    readonly symbol?: string;
 };
 
 // @public (undocumented)
