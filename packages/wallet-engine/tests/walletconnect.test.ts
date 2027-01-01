@@ -1523,10 +1523,10 @@ describe("walletconnect session expiry, restart and deletion", () => {
       });
       await r.wallet.wallets.delete(r.walletId, PW);
       await until(() => deleted.includes(live.topic));
-      // The dApp's session_delete only proves the delete went out — the engine-side cleanup
-      // (pairing disconnect, then connections.revoke) lands after it.
-      await until(() => sessionOf(r, live.topic) === undefined);
-      expect(r.core.pairing.getPairings().every((pairing) => !pairing.active)).toBe(true);
+      // Local revocation precedes the relay delete. Pairing teardown can finish after the peer
+      // sees that delete, so wait on the pairing itself rather than the already-revoked grant.
+      expect(sessionOf(r, live.topic)).toBeUndefined();
+      await until(() => r.core.pairing.getPairings().every((pairing) => !pairing.active));
       // No repoint ever advertised another wallet's account for this session.
       expect(events.some((e) => e.name === "accountsChanged")).toBe(false);
       await r.wc.dispose();
