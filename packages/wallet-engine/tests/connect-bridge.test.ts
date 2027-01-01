@@ -1,6 +1,6 @@
 /**
  * `createBrowserBridge` and `injectedScript` — the `@qntx/wallet-engine/connect` host↔page
- * transport. The bridge takes the page's origin only from `topUrl` (`nativeEvent.url`), drops
+ * transport. The bridge takes the page's origin only from trusted frame metadata, drops
  * malformed/oversized messages, rate-limits to 120/min/origin, filters events to the current
  * origin, and voids the old origin's pending work on navigation.
  */
@@ -184,7 +184,11 @@ function rig(
       },
     },
   } satisfies BrowserBridgeOptions;
-  const bridge = createBrowserBridge(options);
+  const host = createBrowserBridge(options);
+  const bridge = {
+    ...host,
+    message: (origin: string, data: string) => host.message({ origin, isMainFrame: true }, data),
+  };
   const advance = (ms: number): void => {
     now += ms;
   };

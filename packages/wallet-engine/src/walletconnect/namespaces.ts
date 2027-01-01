@@ -96,7 +96,7 @@ export const offerNamespaces = (
 ): Offer => {
   const namespaces: Record<string, OfferedNamespace> = {};
   for (const [key, request] of Object.entries(required)) {
-    const row = rows[key];
+    const row = Object.hasOwn(rows, key) ? rows[key] : undefined;
     if (row === undefined) {
       return { ok: false, error: getSdkError("UNSUPPORTED_NAMESPACE_KEY", key) };
     }
@@ -104,7 +104,7 @@ export const offerNamespaces = (
     if (chains.length === 0 || !chains.every((chain) => row.serves(chain) && isEnabled(chain))) {
       return { ok: false, error: getSdkError("UNSUPPORTED_CHAINS") };
     }
-    if (!request.methods.every((method) => row.methods[method] !== undefined)) {
+    if (!request.methods.every((method) => Object.hasOwn(row.methods, method))) {
       return { ok: false, error: getSdkError("UNSUPPORTED_METHODS") };
     }
     if (!request.events.every((event) => row.events.includes(event))) {
@@ -113,8 +113,8 @@ export const offerNamespaces = (
     namespaces[key] = {
       chains,
       required: chains,
-      methods: unique([...request.methods, ...(optional[key]?.methods ?? [])]).filter(
-        (method) => row.methods[method] !== undefined,
+      methods: unique([...request.methods, ...(optional[key]?.methods ?? [])]).filter((method) =>
+        Object.hasOwn(row.methods, method),
       ),
       events: unique([...request.events, ...(optional[key]?.events ?? [])]).filter((event) =>
         row.events.includes(event),
@@ -122,25 +122,25 @@ export const offerNamespaces = (
     };
   }
   for (const [key, request] of Object.entries(optional)) {
-    const row = rows[key];
+    const row = Object.hasOwn(rows, key) ? rows[key] : undefined;
     if (row === undefined) {
       continue;
     }
-    const offered =
-      namespaces[key] ??
-      (namespaces[key] = {
-        chains: [],
-        required: [],
-        methods: unique(request.methods).filter((method) => row.methods[method] !== undefined),
-        events: unique(request.events).filter((event) => row.events.includes(event)),
-      });
+    const offered = namespaces[key] ?? {
+      chains: [],
+      required: [],
+      methods: unique(request.methods).filter((method) => Object.hasOwn(row.methods, method)),
+      events: unique(request.events).filter((event) => row.events.includes(event)),
+    };
     const chains = [...offered.chains];
     for (const chain of request.chains ?? []) {
       if (!chains.includes(chain) && row.serves(chain) && isEnabled(chain)) {
         chains.push(chain);
       }
     }
-    namespaces[key] = { ...offered, chains };
+    if (chains.length > 0 && (offered.methods.length > 0 || offered.required.length > 0)) {
+      namespaces[key] = { ...offered, chains };
+    }
   }
   const granted = Object.values(namespaces);
   const networks = granted.flatMap((offered) => [...offered.chains]);
@@ -163,15 +163,9 @@ export const sessionNamespaces = (
 ): Record<string, SessionTypes.Namespace> | undefined => {
   const out: Record<string, SessionTypes.Namespace> = {};
   for (const [key, live] of Object.entries(namespaces)) {
-    const row = rows[key];
-    if (row === undefined) {
-      out[key] = {
-        ...live,
-        accounts: [...live.accounts],
-        methods: [...live.methods],
-        events: [...live.events],
-      };
-      continue;
+    const row = Object.hasOwn(rows, key) ? rows[key] : undefined;
+    if (row === undefined || !live.methods.every((method) => Object.hasOwn(row.methods, method))) {
+      return undefined;
     }
     const chains = Object.keys(scopes).filter((network) => network.startsWith(`${key}:`));
     const accounts: string[] = [];

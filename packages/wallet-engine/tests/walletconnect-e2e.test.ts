@@ -18,7 +18,7 @@ import { Transaction } from "@scure/btc-signer";
 import { address, getSignatureFromTransaction, getTransactionDecoder } from "@solana/kit";
 import type { ProposalTypes, SessionTypes } from "@walletconnect/types";
 import { getAddress, verifyMessage, verifyTypedData } from "viem";
-import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import { verifyBitcoinMessage, verifyBitcoinPsbtSignatures } from "@qntx/wallet-chains/bitcoin";
 import { verifySolanaSignature } from "@qntx/wallet-chains/solana";
@@ -139,6 +139,72 @@ const accountOf = (session: ConnectionSession, network: string): string => {
   }
   return caip10Tail(account);
 };
+
+// @spec WE-WC-RECOVERY
+it("preserves_request_identity_across_interruption", { timeout: 90_000 }, async () => {
+  if (!RUN) {
+    const { walletConnectRelay } = await import("./support/walletconnect-relay.ts");
+    walletConnectRelay.reset();
+  }
+  const project = RUN ? PROJECT_ID : "test";
+  const r = await rig("https://evm2.invalid");
+  const client = await dapp(project);
+  let w = await openWalletConnect(r, project, r.storage);
+  try {
+    const { live, session } = await established(w, client, {
+      optionalNamespaces: { eip155: eip155Namespace([SEPOLIA]) },
+    });
+    const { topic } = live;
+    const answers = watchTopic(client, topic);
+    const id = 8801;
+    const params = ["0x6869", accountOf(session, SEPOLIA)];
+    const dispatch = vi.spyOn(r.engine.eip1193, "handle");
+    const interrupted = vi
+      .spyOn(w.kit, "respondSessionRequest")
+      .mockRejectedValueOnce(new Error("relay offline"));
+    await sendRawRequest(client, topic, id, "personal_sign", params, SEPOLIA);
+    const request = await pipelineRequest(r, topic, DAPP_URL);
+    const signed = await approve(r, request);
+    if (
+      typeof signed !== "object" ||
+      signed === null ||
+      !("signature" in signed) ||
+      !(signed.signature instanceof Uint8Array)
+    ) {
+      throw new Error("missing signature");
+    }
+    await until(() => interrupted.mock.calls.length === 1);
+    await w.dispose();
+    await r.wallet.vault.lock();
+    await until(() => !r.engine.connections.getState().ready);
+    await r.wallet.vault.unlock(PW);
+    await until(() => r.engine.connections.getState().ready);
+    w = await openWalletConnect(r, project, r.storage);
+    await until(() => answers.has(id) || awaiting(r).length > 0);
+    expect(awaiting(r)).toHaveLength(0);
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    const receipt = answers.get(id);
+    expect(receipt?.result).toBe(`0x${hex.encode(signed.signature)}`);
+    await w.dispose();
+    w = await openWalletConnect(r, project, r.storage);
+    answers.delete(id);
+    await sendRawRequest(client, topic, id, "personal_sign", params, SEPOLIA);
+    const replay = await answerFor(client, topic, id);
+    expect(replay.result).toBe(receipt?.result);
+    await w.dispose();
+    w = await openWalletConnect(r, project, r.storage);
+    answers.delete(id);
+    await sendRawRequest(client, topic, id, "personal_sign", ["0x00", params[1]], SEPOLIA);
+    const conflict = await answerFor(client, topic, id);
+    expect(conflict.error?.code).toBe(4100);
+    expect(conflict.result).toBeUndefined();
+    expect(dispatch).toHaveBeenCalledTimes(1);
+  } finally {
+    await w.dispose();
+    await closeDapp(client);
+    await r.wallet.destroy();
+  }
+});
 
 describe.runIf(RUN)("walletconnect e2e: real relay", () => {
   let anvil: Anvil;

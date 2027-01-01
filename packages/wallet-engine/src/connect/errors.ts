@@ -32,6 +32,16 @@ export const userRejectedRequest = (message = "user rejected the request"): Prov
 export const unauthorized = (message = "not authorized"): ProviderError =>
   new ProviderError(4100, message);
 
+/** Refuse these at both the bridge boundary and the standalone EIP-1193 handler. */
+export const REFUSED_EVM_METHODS: ReadonlySet<string> = new Set([
+  "eth_sign",
+  "eth_signTypedData",
+  "eth_signTypedData_v1",
+  "eth_signTypedData_v3",
+  "eth_signTransaction",
+  "eth_sendRawTransaction",
+]);
+
 export const unsupportedMethod = (method: string): ProviderError =>
   new ProviderError(4200, `${method} is not supported`);
 

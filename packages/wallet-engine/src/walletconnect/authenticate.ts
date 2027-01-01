@@ -13,8 +13,7 @@ import { getAddress } from "viem";
 import { internalError } from "../connect/errors.ts";
 import { walletConnectKey } from "../requests/types.ts";
 import type { WalletConnectOrigin } from "../requests/types.ts";
-import { eip155Row } from "./eip155.ts";
-import type { WalletConnectEngine } from "./namespaces.ts";
+import type { NamespaceRow, WalletConnectEngine } from "./namespaces.ts";
 import { metadataOrigin, sanitizePeer, verifyOf } from "./proposals.ts";
 
 export type SessionAuthenticate = SignClientTypes.EventArguments["session_authenticate"];
@@ -36,6 +35,7 @@ export type AuthKit = {
 };
 
 export type AuthDeps = {
+  readonly eip155: NamespaceRow | undefined;
   readonly current: () => boolean;
   readonly kit: AuthKit;
   readonly engine: WalletConnectEngine;
@@ -100,8 +100,13 @@ export const handleAuthenticate = async (
     await reject("the auth URI is not the peer's origin");
     return;
   }
+  const { eip155 } = deps;
+  if (eip155?.methods["personal_sign"] === undefined) {
+    await reject("sign-in is not enabled");
+    return;
+  }
   const network = authPayload.chains.find(
-    (chain) => eip155Row.serves(chain) && engine.connections.isEnabled(chain),
+    (chain) => eip155.serves(chain) && engine.connections.isEnabled(chain),
   );
   if (network === undefined) {
     await reject("no requested chain is served and enabled");
@@ -112,7 +117,7 @@ export const handleAuthenticate = async (
     populated = populateAuthPayload({
       authPayload,
       chains: [network],
-      methods: Object.keys(eip155Row.methods),
+      methods: Object.keys(eip155.methods),
     });
   } catch {
     await reject("the requested methods are not supported");
@@ -123,6 +128,15 @@ export const handleAuthenticate = async (
     recap = getRecapFromResources(populated.resources);
     // Every recap resource's chains land in the settled session's namespaces — a resource
     // naming a foreign chain would smuggle it into the session.
+    if (
+      recap !== undefined &&
+      !getMethodsFromRecap(recap).every(
+        (method: unknown) => typeof method === "string" && Object.hasOwn(eip155.methods, method),
+      )
+    ) {
+      await reject("the recap authorizes unsupported methods");
+      return;
+    }
     if (recap !== undefined && !getChainsFromRecap(recap).every((chain) => chain === network)) {
       await reject("the recap authorizes other chains");
       return;
@@ -188,7 +202,7 @@ export const handleAuthenticate = async (
     recap === undefined
       ? []
       : getMethodsFromRecap(recap).flatMap(
-          (method: unknown) => eip155Row.methods[typeof method === "string" ? method : ""] ?? [],
+          (method: unknown) => eip155.methods[typeof method === "string" ? method : ""] ?? [],
         );
   if (recapMethods.length === 0) {
     // Auth without session methods stays an auth — no ConnectionSession is created.

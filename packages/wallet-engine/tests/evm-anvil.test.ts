@@ -965,6 +965,7 @@ describe.runIf(RUN)("anvil e2e: dApp eth_sendTransaction", () => {
 });
 
 describe.runIf(RUN)("anvil e2e: wallet_sendCalls", () => {
+  // @spec WE-SENDCALLS-RESERVE
   it("a two-call batch upgrades the account and reports 200 with one receipt", async () => {
     const port = 18557;
     const proc = execFile(anvil(), [
@@ -1067,7 +1068,7 @@ describe.runIf(RUN)("anvil e2e: wallet_sendCalls", () => {
         txById: (id) => transactions.txById(id),
         showCallsStatus: () => undefined,
         now: () => 0,
-        random: (n) => new Uint8Array(n),
+        random,
       });
       const site = "https://app.example";
       const connecting = handler.handle(site, { method: "eth_requestAccounts" });
@@ -1138,6 +1139,7 @@ describe.runIf(RUN)("anvil e2e: wallet_sendCalls", () => {
       }
       /* The account is now delegated: the same batch is a plain eip1559 self-call. */
       const second = await sendCalls();
+      expect(second.id).not.toBe(first.id);
       const batchTx2 = Object.values(transactions.getState().txs).find((tx) =>
         transactions.batchById(site, second.id)?.txIds.includes(tx.id),
       );

@@ -182,7 +182,9 @@ export async function restoreAfterReset(
   switching group invalidates every pending request.
 - `ProviderInfo.uuid` is gone: the injected script generates the EIP-6963 uuid per document.
 - `injectedScript` installs the provider in the top-level document only, and
-  `BrowserBridge.message(topUrl, data)` must receive the URL of the frame that sent the message.
+  `BrowserBridge.message({ origin: url, isMainFrame }, data)` must receive the sending frame's
+  URL and main-frame flag from the host. A URL alone no longer suffices. If either fact is
+  unavailable, disable the browser bridge rather than inferring it from the page.
   react-native-webview reports it from 13.13.5 (iOS `frameInfo`, Android `WebMessageListener`
   source origin); its `addJavascriptInterface` fallback reaches every frame and is not safe.
 
