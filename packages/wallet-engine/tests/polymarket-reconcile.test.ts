@@ -16,6 +16,9 @@ import type { ChainsApi } from "@qntx/wallet/chains";
 import { CLOB_HOST, RELAYER_HOST } from "../src/apps/polymarket/constants.ts";
 import { createPolymarketCredentials } from "../src/apps/polymarket/credentials.ts";
 import { PolymarketError } from "../src/apps/polymarket/errors.ts";
+import { createPolymarketHttp } from "../src/apps/polymarket/http.ts";
+import { createPolymarketL2 } from "../src/apps/polymarket/l2.ts";
+import type { PolymarketL2 } from "../src/apps/polymarket/l2.ts";
 import { createPolymarketProvider } from "../src/apps/polymarket/provider.ts";
 import type { PolymarketProvider } from "../src/apps/polymarket/provider.ts";
 import { createPolymarketTrade } from "../src/apps/polymarket/trade.ts";
@@ -614,6 +617,8 @@ const UNIT_SIGNER = mnemonicToAccount(MNEMONIC).address;
 
 const unitRig = (over: {
   readonly storage?: AppStorage;
+  readonly l2?: PolymarketL2;
+  readonly checkpoint?: () => () => void;
   readonly order?: () => Promise<{ status: string; sizeMatched: string } | undefined>;
   readonly vault?: () => "unlocked" | "locked";
   readonly onPost?: () => void;
@@ -654,33 +659,27 @@ const unitRig = (over: {
   let nextId = 0;
   const trade = createPolymarketTrade({
     wallet: wallet as never,
-    l2: {
+    l2: over.l2 ?? {
       credentials: async () => Promise.resolve({ owner: UNIT_SIGNER, ...API }),
-      request: async (
-        _g: AppGroup,
-        input: {
-          readonly method: string;
-          readonly path: string;
-          readonly body?: string;
-          readonly beforeDispatch?: (
-            credentials: typeof API & { readonly owner: `0x${string}` },
-          ) => Promise<void>;
-        },
-        _schema: unknown,
-      ) => {
+      request: async (_g, input, schema) => {
         await Promise.resolve();
         if (input.method === "DELETE" && input.path === "/order") {
           deletes.push(input.body ?? "");
-          return { canceled: [], not_canceled: {} } as never;
+          const answer = schema.safeParse({ canceled: [], not_canceled: {} });
+          if (!answer.success) {
+            throw new Error("invalid cancel fixture");
+          }
+          return answer.data;
         }
         if (input.method === "POST" && input.path === "/order") {
-          await input.beforeDispatch?.({ owner: UNIT_SIGNER, ...API });
+          const dispatch = await input.beforeDispatch?.({ owner: UNIT_SIGNER, ...API });
+          dispatch?.();
           over.onPost?.();
           throw new PolymarketError("network", "connection reset");
         }
         throw new Error(`unrecorded l2 request ${input.method} ${input.path}`);
       },
-    } as never,
+    },
     account: {
       closedOnly: async () => Promise.resolve(false),
       locate: async () =>
@@ -702,6 +701,7 @@ const unitRig = (over: {
     markets: { book: async () => Promise.resolve(book) } as never,
     storage: over.storage ?? createAppStorage("polymarket", () => createMemoryEngineStore()),
     requests: {
+      checkpoint: over.checkpoint,
       prepare: async () => {
         nextId += 1;
         return Promise.resolve({ id: `r-${nextId}` });
@@ -1155,6 +1155,89 @@ it.each([true, false])(
         outcome: { kind: "canceled", orderId: DEFAULT_ORDER_ID, making: "4" },
       },
     ]);
+  },
+);
+
+// @spec WE-PM-ORDER-HASH
+it.each(["lock", "lock-unlock", "checkpoint", "retire"])(
+  "guards the final HTTP handoff against %s",
+  async (event) => {
+    const backing = createMemoryEngineStore();
+    const storage = createAppStorage("polymarket", () => backing);
+    const credentials = createPolymarketCredentials({ storage, logger: { warn: () => undefined } });
+    await credentials.put(group, { owner: UNIT_SIGNER, ...API });
+    const calls: Captured[] = [];
+    const timers = manualTimer(Date.now());
+    const now = () => timers.time;
+    const http = createPolymarketHttp({
+      fetch: makeFetch(
+        { post: { status: 200, body: { success: false, errorMsg: "bad tick" } } },
+        calls,
+        now,
+      ),
+      now,
+      setTimer: timers.setTimer,
+    });
+    const l2 = createPolymarketL2({
+      http,
+      credentials,
+      signerOf: async () => Promise.resolve(UNIT_SIGNER),
+      now,
+    });
+    let locked = false;
+    let ended = false;
+    const checkpoint = () => () => {
+      if (ended) {
+        throw new PolymarketError("unlock-required", "session ended");
+      }
+    };
+    const rig = unitRig({
+      storage,
+      vault: () => (locked ? "locked" : "unlocked"),
+      ...(event === "checkpoint" ? { checkpoint } : {}),
+      l2: {
+        ...l2,
+        request: async (g, input, schema) => {
+          const prepare = input.beforeDispatch;
+          if (!prepare) {
+            return l2.request(g, input, schema);
+          }
+          return l2.request(
+            g,
+            {
+              ...input,
+              beforeDispatch: async (authorized) => {
+                // Pause after the ledger and last credential read, before L2 resumes the send.
+                const ready = await prepare(authorized);
+                ended = true;
+                if (event === "retire") {
+                  const current = await credentials.snapshot(g);
+                  await credentials.transition(g, current, {
+                    phase: "local",
+                    operation: `0x${"ab".repeat(16)}`,
+                  });
+                } else if (event === "lock" || event === "lock-unlock") {
+                  locked = true;
+                  if (event === "lock-unlock") {
+                    rig.fire();
+                    locked = false;
+                  }
+                }
+                return ready;
+              },
+            },
+            schema,
+          );
+        },
+      },
+    });
+    const placed = await rig.trade.place(group, { ...LIMIT_BUY, side: "SELL" });
+    await expect(placed.outcome).rejects.toMatchObject({
+      category: event === "retire" ? "not-enabled" : "unlock-required",
+    });
+    expect(ended).toBe(true);
+    expect(calls.filter(isOrderPost)).toHaveLength(0);
+    await expect(storage.get(group, "orders")).resolves.toBeUndefined();
   },
 );
 

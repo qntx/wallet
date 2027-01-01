@@ -37,8 +37,8 @@ export type PolymarketL2Request = {
   readonly method: PolymarketL2Method;
   /** A collateral observation must still belong to this session at dispatch. */
   readonly observe?: (credentials: PolymarketCredentials) => void;
-  /** Commit order recovery evidence after authorization, skew and header checks, before fetch. */
-  readonly beforeDispatch?: (credentials: PolymarketCredentials) => Promise<void>;
+  /** Reserve recovery evidence, then return the synchronous check for the HTTP handoff. */
+  readonly beforeDispatch?: (credentials: PolymarketCredentials) => Promise<() => void>;
   /** The CLOB path — never carries a query string (queries ride unsigned on the URL). */
   readonly path: string;
   readonly query?: Readonly<Record<string, string | number | boolean>>;
@@ -64,8 +64,6 @@ export type PolymarketL2 = {
   ) => Promise<T>;
   /** The group's stored credentials — `undefined` when absent (internal seam for trade/enable). */
   readonly credentials: (group: AppGroup) => Promise<PolymarketCredentials | undefined>;
-  /** Monotonic per-group counter incremented whenever credentials change or retire. */
-  readonly generation?: (group: AppGroup) => number;
 };
 
 /**
@@ -156,10 +154,10 @@ export async function sendL2Request<T>(
     ...(input.body === undefined ? {} : { body: input.body }),
     timestamp,
   });
-  if (input.beforeDispatch) {
-    await input.beforeDispatch(credentials);
-  }
+  const dispatch = input.beforeDispatch && (await input.beforeDispatch(credentials));
+  // No await between these checks and HTTP: a lock or retirement can win any earlier turn.
   assertFresh?.();
+  dispatch?.();
   try {
     return await http.request(
       {
@@ -230,7 +228,6 @@ export function createPolymarketL2(options: {
   return {
     authorize,
     checkClock,
-    generation,
     request: async (group, input, schema) => {
       const authGen = generation(group);
       const assertFresh = (): void => {

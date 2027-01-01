@@ -1067,8 +1067,9 @@ attempt's result rides the outcome as `cancel` — and registers the id for the 
 `unknown` means the order may or may not exist — it MUST NOT be blindly re-placed, because a
 later-landing first order plus the retry is a duplicate position. After authorization and clock
 checks but before dispatching `POST /order`, the engine persists the hash in encrypted storage
-(`apps.polymarket`, key
-`<walletId>/<groupIndex>/orders`); after a restart call `await trade.recover(group)` to reconcile
+(`apps.polymarket`, key `<walletId>/<groupIndex>/orders`). If the session ends or credentials
+change before the HTTP handoff, the engine refuses the send and clears that unsent reservation
+when storage is available. After a restart call `await trade.recover(group)` to reconcile
 persisted hashes by `GET /data/order/{id}` with zero re-signing or duplicate posts. If the hash is
 already pending or the group has 64 unresolved orders, dispatch fails with `busy` rather than
 replacing recovery records. Recover those orders first. Recovery removes resolved hashes together

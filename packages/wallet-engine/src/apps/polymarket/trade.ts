@@ -237,7 +237,7 @@ export type PolymarketTrading = {
 };
 
 export type PolymarketTradeOptions = {
-  readonly l2: PolymarketL2;
+  readonly l2: Pick<PolymarketL2, "credentials" | "request">;
   readonly account: PolymarketAccountReads;
   readonly markets: PolymarketMarkets;
   readonly storage: AppStorage;
@@ -854,7 +854,13 @@ export function createPolymarketTrade(
       takerAmount: draft.takerAmount,
       createdAt: Math.floor(options.now()),
     };
-    let dispatched = false;
+    const dispatch: { phase: "initial" | "reserved" | "sent" } = { phase: "initial" };
+    const assertSession = (): void => {
+      checkSession?.();
+      if (signedIn !== session || options.wallet.getSnapshot().vault.status !== "unlocked") {
+        throw new PolymarketError("unlock-required", "vault locked");
+      }
+    };
     let outcome: PolymarketOrderOutcome;
     try {
       const answer = await options.l2.request(
@@ -864,55 +870,37 @@ export function createPolymarketTrade(
           path: "/order",
           body,
           beforeDispatch: async (credentials) => {
-            const startGen = options.l2.generation?.(group);
-            const assertDispatchFence = (): void => {
-              checkSession?.();
-              if (
-                signedIn !== session ||
-                options.wallet.getSnapshot().vault.status !== "unlocked"
-              ) {
-                throw new PolymarketError("unlock-required", "vault locked");
-              }
-              if (startGen !== undefined && options.l2.generation?.(group) !== startGen) {
-                throw new PolymarketError(
-                  "not-enabled",
-                  "order credentials changed before dispatch",
-                );
-              }
-            };
-            assertDispatchFence();
+            assertSession();
             if (credentials.apiKey !== apiKey) {
               throw new PolymarketError("not-enabled", "order credentials changed before dispatch");
             }
             await recordOrder(group, stored);
-            try {
-              assertDispatchFence();
-              const live = await options.l2.credentials(group);
-              if (
-                live === undefined ||
-                live.owner.toLowerCase() !== credentials.owner.toLowerCase() ||
-                live.apiKey !== credentials.apiKey ||
-                live.secret !== credentials.secret ||
-                live.passphrase !== credentials.passphrase
-              ) {
-                throw new PolymarketError(
-                  "not-enabled",
-                  "order credentials retired before dispatch",
-                );
-              }
-              assertDispatchFence();
-            } catch (error) {
-              await retireUnsent(group, stored);
-              throw error;
+            dispatch.phase = "reserved";
+            assertSession();
+            const live = await options.l2.credentials(group);
+            if (
+              live === undefined ||
+              live.owner.toLowerCase() !== credentials.owner.toLowerCase() ||
+              live.apiKey !== credentials.apiKey ||
+              live.secret !== credentials.secret ||
+              live.passphrase !== credentials.passphrase
+            ) {
+              throw new PolymarketError("not-enabled", "order credentials retired before dispatch");
             }
-            dispatched = true;
+            return () => {
+              assertSession();
+              dispatch.phase = "sent";
+            };
           },
         },
         clobPostOrderResponse,
       );
       outcome = await settleAnswer(answer, group, stored, signedIn);
     } catch (error) {
-      if (!dispatched) {
+      if (dispatch.phase !== "sent") {
+        if (dispatch.phase === "reserved") {
+          await retireUnsent(group, stored);
+        }
         throw error;
       }
       outcome = await settleError(error, group, stored, signedIn);
