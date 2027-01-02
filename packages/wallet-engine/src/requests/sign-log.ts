@@ -69,6 +69,7 @@ const METHODS: ReadonlySet<unknown> = new Set([
   "evm-sign",
   "tron-sign",
   "nostr-sign",
+  "nostr-decrypt",
   "webln-invoice",
   "watch-asset",
   "solana-sign",

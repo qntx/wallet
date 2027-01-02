@@ -15,12 +15,12 @@ import type { MiniAppOrigin } from "../requests/types.ts";
 import { useSession } from "./controller.ts";
 import type { ConnectionController, ConnectionOrigin } from "./controller.ts";
 import { invalidParams, unauthorized, unsupportedMethod } from "./errors.ts";
+import {
+  FORBIDDEN_NOSTR_KINDS,
+  forcesNostrConfirmation as forcesConfirmation,
+} from "./nostr-policy.ts";
 
-/** Nostr event kinds that miniapps are never permitted to request to sign. */
-export const FORBIDDEN_NOSTR_KINDS: ReadonlyArray<number> = [
-  4, 62, 443, 444, 445, 4454, 4455, 7374, 7375, 7376, 10044, 13194, 17375, 22242, 23194, 23195,
-  23196, 23197, 24133, 27235, 27236, 30443,
-];
+export { FORBIDDEN_NOSTR_KINDS } from "./nostr-policy.ts";
 
 /** A NIP-07 method call from the page. */
 export type Nip07Request = {
@@ -61,26 +61,6 @@ const isValidBlossomUpload = (tags: ReadonlyArray<ReadonlyArray<string>>): boole
   blossomTag(tags, "expiration", /^\d+$/) === 1 &&
   blossomTag(tags, "x", /^[0-9a-f]{64}$/) > 0;
 
-const MINIAPP_ALWAYS_ASK: ReadonlySet<number> = new Set([
-  13, 14, 15, 1059, 1984, 21059, 24242, 28934, 28935, 28936, 30015, 30030, 30063, 30509, 31989,
-  31990, 32267, 35128, 35129, 35130, 35131, 39000, 39001, 39002, 39003, 39089,
-]);
-
-/**
- * `signEvent` of these kinds always asks for explicit confirmation, whatever the policy allows.
- * Mini-apps use the surgical `@qntx/miniapp` set; browser dApps keep the replaceable, ephemeral and
- * addressable blanket range (10000–39999).
- */
-const forcesConfirmation = (caller: ConnectionOrigin, kind: number): boolean =>
-  kind === 0 ||
-  kind === 3 ||
-  kind === 5 ||
-  (caller.kind === "miniapp"
-    ? MINIAPP_ALWAYS_ASK.has(kind) ||
-      (kind >= 10_000 && kind <= 19_999) ||
-      (kind >= 30_000 && kind <= 30_009)
-    : kind >= 10_000 && kind < 40_000);
-
 const MAX_TAGS = 64;
 const MAX_TAG_ITEMS = 32;
 const MAX_TAG_ITEM_LENGTH = 1024;
@@ -94,7 +74,12 @@ const cryptPair = (params: unknown): readonly [string, string] => {
     throw invalidParams("expected [peer, text]");
   }
   const [peer, text] = params as ReadonlyArray<unknown>;
-  if (!isStr(peer) || !isStr(text)) {
+  if (
+    !isStr(peer) ||
+    !isStr(text) ||
+    peer.length > MAX_TAG_ITEM_LENGTH ||
+    text.length > MAX_CONTENT_LENGTH
+  ) {
     throw invalidParams("expected [peer, text]");
   }
   return [peer, text];
@@ -177,7 +162,7 @@ export class Nip07Handler {
         connections.authorize(caller.origin, "nostr", request.method);
         const [peer, text] = cryptPair(request.params);
         return useSession(connections, caller.origin, async () =>
-          this.crypt(caller.origin, request.method, peer, text),
+          this.crypt(caller, request.method, peer, text),
         );
       }
 
@@ -203,7 +188,7 @@ export class Nip07Handler {
   private async signEvent(caller: ConnectionOrigin, params: unknown): Promise<Event> {
     const { origin } = caller;
     const { connections, requests, signerFor } = this.options;
-    const session = connections.authorize(origin, "nostr", "signEvent");
+    connections.authorize(origin, "nostr", "signEvent");
     const bound = connections.nostrIdentity(origin);
     if (bound === undefined) {
       throw unauthorized();
@@ -221,12 +206,12 @@ export class Nip07Handler {
     if (event.pubkey !== undefined && event.pubkey !== pubkey) {
       throw invalidParams("event.pubkey mismatch");
     }
-    const policy = session.nostrPolicy ?? { signing: "ask", decrypt: false };
+    const policy = connections.nostrPolicy(origin) ?? { signing: "ask", decrypt: "ask" };
     const direct =
       policy.signing === "always" ||
       (typeof policy.signing === "object" && policy.signing.kinds.includes(event.kind));
     const signing = { ...event, pubkey };
-    if (direct && !forcesConfirmation(caller, event.kind)) {
+    if (direct && !forcesConfirmation(caller.kind, event.kind)) {
       return signerFor(bound.ref).signEvent(signing);
     }
     const pending = await requests.prepare({
@@ -236,32 +221,51 @@ export class Nip07Handler {
       event: signing,
     });
     const outcome = await requests.outcome(pending.id);
-    if (outcome === undefined || !("event" in outcome)) {
+    if (!("event" in outcome)) {
       throw unauthorized();
     }
     return outcome.event;
   }
 
-  private async crypt(origin: string, method: string, peer: string, text: string): Promise<string> {
-    const { connections, signerFor } = this.options;
-    if (method.endsWith(".decrypt") && connections.nostrPolicy(origin)?.decrypt !== true) {
-      throw unauthorized();
-    }
+  private async crypt(
+    caller: ConnectionOrigin,
+    method: string,
+    peer: string,
+    text: string,
+  ): Promise<string> {
+    const { connections, requests, signerFor } = this.options;
+    const { origin } = caller;
     const bound = connections.nostrIdentity(origin);
     if (bound === undefined) {
       throw unauthorized();
     }
     const signer = signerFor(bound.ref);
-    const fn =
-      method === "nip04.encrypt"
-        ? signer.nip04Encrypt
-        : method === "nip04.decrypt"
-          ? signer.nip04Decrypt
-          : method === "nip44.encrypt"
-            ? signer.nip44Encrypt
-            : signer.nip44Decrypt;
+    const nip04 = method.startsWith("nip04.");
+    const decrypt = method.endsWith(".decrypt");
+    const fn = nip04
+      ? decrypt
+        ? signer.nip04Decrypt
+        : signer.nip04Encrypt
+      : decrypt
+        ? signer.nip44Decrypt
+        : signer.nip44Encrypt;
     if (fn === undefined) {
       throw unauthorized();
+    }
+    if (decrypt && connections.nostrPolicy(origin)?.decrypt !== "session") {
+      const pending = await requests.prepare({
+        method: "nostr-decrypt",
+        origin: caller,
+        ref: bound.ref,
+        scheme: nip04 ? "nip04" : "nip44",
+        peer,
+        ciphertext: text,
+      });
+      const outcome = await requests.outcome(pending.id);
+      if (!("plaintext" in outcome)) {
+        throw unauthorized();
+      }
+      return outcome.plaintext;
     }
     return fn(peer, text);
   }

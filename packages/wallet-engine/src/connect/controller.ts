@@ -24,7 +24,11 @@ import {
   unauthorized,
   userRejectedRequest,
 } from "./errors.ts";
+import { canRememberNostrKind, normalizeNostrPolicy } from "./nostr-policy.ts";
+import type { NostrPolicy } from "./nostr-policy.ts";
 import { operationStores } from "./operations.ts";
+
+export type { NostrDecryptPolicy, NostrPolicy } from "./nostr-policy.ts";
 
 export type ConnectionOrigin = DappOrigin;
 
@@ -58,18 +62,6 @@ export type ConnectionSession = {
   readonly createdAt: number;
   /** Epoch milliseconds of the last grant or successful authorized provider operation. */
   readonly lastUsedAt: number;
-};
-
-/**
- * How much a `nostr` session may do without per-call approval: `signing` is `"ask"` (every
- * `signEvent` goes through the pipeline), `"always"` (any kind signs directly), or a kind list (`{
- * kinds }` — only those kinds sign directly, the rest ask); `decrypt` gates `nip04/nip44 .decrypt`.
- * Kinds `0`, `3` and `5` and every replaceable, ephemeral or addressable event (10000–39999) always
- * ask regardless.
- */
-export type NostrPolicy = {
-  readonly signing: "ask" | "always" | { readonly kinds: ReadonlyArray<number> };
-  readonly decrypt: boolean;
 };
 
 /**
@@ -403,22 +395,13 @@ export const isSession = (value: unknown): value is ConnectionSession => {
     value["createdAt"] <= value["lastUsedAt"] &&
     opt(value["group"], isGroup) &&
     opt(value["identity"], isIdentity) &&
-    opt(value["nostrPolicy"], isNostrPolicy) &&
+    opt(value["nostrPolicy"], (p) => normalizeNostrPolicy(origin.kind, p, true) !== undefined) &&
     opt(value["lightningPolicy"], isLightningPolicy)
   );
 };
 
 const isLightningPolicy = (value: unknown): value is LightningPolicy =>
   isObject(value) && typeof value["balance"] === "boolean";
-
-const isNostrPolicy = (value: unknown): value is NostrPolicy =>
-  isObject(value) &&
-  typeof value["decrypt"] === "boolean" &&
-  (value["signing"] === "ask" ||
-    value["signing"] === "always" ||
-    (isObject(value["signing"]) &&
-      Array.isArray(value["signing"]["kinds"]) &&
-      (value["signing"]["kinds"] as unknown[]).every((k) => typeof k === "number")));
 
 const parseFence = (raw: Uint8Array | undefined): number => {
   if (raw === undefined) {
@@ -516,6 +499,7 @@ export class ConnectionController extends Controller<ConnectionState> {
   private readonly waiters = new Map<string, Waiter>();
   private readonly expiries = new Map<string, () => void>();
   private identity: NostrKeyRef | undefined;
+  private readonly sessionDecrypt = new Map<string, NostrKeyRef>();
   private unsubscribeSelection: (() => void) | undefined;
   private writeQueue: Promise<void> | undefined;
 
@@ -686,7 +670,11 @@ export class ConnectionController extends Controller<ConnectionState> {
           await collection.compareExchange(key, raw, undefined);
         }
       } else {
-        sessions[key] = parsed;
+        const policy =
+          parsed.nostrPolicy === undefined
+            ? undefined
+            : normalizeNostrPolicy(parsed.origin.kind, parsed.nostrPolicy, true);
+        sessions[key] = policy === undefined ? parsed : { ...parsed, nostrPolicy: policy };
         nextRows.set(key, raw);
       }
     }
@@ -704,6 +692,7 @@ export class ConnectionController extends Controller<ConnectionState> {
     this.rowBytes = nextRows;
     this.update((state) => ({ ...state, sessions }));
     for (const origin of removedOrigins) {
+      this.sessionDecrypt.delete(origin);
       this.invalidateOrigin(origin);
     }
     this.scheduleExpiry();
@@ -789,6 +778,7 @@ export class ConnectionController extends Controller<ConnectionState> {
     this.cancelDeadline?.();
     this.cancelDeadline = undefined;
     this.identity = undefined;
+    this.sessionDecrypt.clear();
     this.isolated.clear();
     this.rowBytes.clear();
     this.invalidateAllSessions();
@@ -1089,7 +1079,23 @@ export class ConnectionController extends Controller<ConnectionState> {
       const sessionIdentity = identity ?? existing?.identity;
       const retained = groupChanged ? undefined : existing;
       const sessionTronNetwork = entry.namespace === "tron" ? network : retained?.tronNetwork;
-      const nostrPolicy = identity === undefined ? existing?.nostrPolicy : grant.nostr?.policy;
+      const validatedNostrPolicy =
+        identity === undefined || grant.nostr === undefined
+          ? undefined
+          : normalizeNostrPolicy(entry.origin.kind, grant.nostr.policy, false);
+      if (
+        identity !== undefined &&
+        grant.nostr !== undefined &&
+        validatedNostrPolicy === undefined
+      ) {
+        throw invalidParams("invalid nostr policy");
+      }
+      const nostrPolicy =
+        identity === undefined
+          ? existing?.nostrPolicy
+          : validatedNostrPolicy === undefined
+            ? undefined
+            : { signing: validatedNostrPolicy.signing, decrypt: "ask" as const };
       const lightningPolicy =
         entry.namespace === "lightning" ? grant.lightning?.policy : retained?.lightningPolicy;
       const session: ConnectionSession = {
@@ -1123,6 +1129,17 @@ export class ConnectionController extends Controller<ConnectionState> {
       };
       try {
         await this.persist(session, existing, checkApproval);
+        if (identity !== undefined) {
+          if (validatedNostrPolicy?.decrypt === "session") {
+            this.sessionDecrypt.set(entry.origin.origin, identity);
+          } else if (
+            validatedNostrPolicy !== undefined ||
+            identityChanged ||
+            existing === undefined
+          ) {
+            this.sessionDecrypt.delete(entry.origin.origin);
+          }
+        }
         if (enabling && enableNetwork !== undefined) {
           checkApproval();
           await enableNetwork(network);
@@ -1223,6 +1240,7 @@ export class ConnectionController extends Controller<ConnectionState> {
     if (id !== undefined) {
       this.isolated.set(origin, id);
     }
+    this.sessionDecrypt.delete(origin);
     this.invalidateOrigin(origin);
     if (id === undefined) {
       return;
@@ -1339,6 +1357,7 @@ export class ConnectionController extends Controller<ConnectionState> {
       }
       const expected = this.rowBytes.get(session.id);
       this.remove(session.id);
+      this.sessionDecrypt.delete(session.origin.origin);
       this.invalidateOrigin(session.origin.origin);
       void this.purge(session.id, expected);
     }
@@ -1366,9 +1385,64 @@ export class ConnectionController extends Controller<ConnectionState> {
     return this.identity;
   }
 
-  /** The origin's persisted Nostr policy — `undefined` until it is nostr-authorized. */
+  /** The origin's effective Nostr policy — `decrypt` reflects in-memory session consent only. */
   nostrPolicy(origin: string): NostrPolicy | undefined {
-    return this.nostrIdentity(origin) === undefined ? undefined : this.session(origin)?.nostrPolicy;
+    const bound = this.nostrIdentity(origin);
+    if (bound === undefined) {
+      return undefined;
+    }
+    const policy = this.session(origin)?.nostrPolicy;
+    const decrypt = sameIdentity(this.sessionDecrypt.get(origin), bound.ref) ? "session" : "ask";
+    if (policy === undefined) {
+      return decrypt === "session" ? { signing: "ask", decrypt } : undefined;
+    }
+    return { signing: policy.signing, decrypt };
+  }
+
+  private requireNostrSession(origin: string, ref: NostrKeyRef): ConnectionSession {
+    const session = this.session(origin);
+    if (
+      session === undefined ||
+      session.scopes["nostr"] === undefined ||
+      !sameIdentity(session.identity, ref) ||
+      !sameIdentity(this.identity, ref)
+    ) {
+      throw unauthorized();
+    }
+    return session;
+  }
+
+  /** Persists reviewed signing consent for one eligible Nostr event kind under the write fence. */
+  async rememberNostrKind(origin: string, ref: NostrKeyRef, kind: number): Promise<void> {
+    await this.serial(async () => {
+      const owner = this.requireOwner();
+      const session = this.requireNostrSession(origin, ref);
+      if (!canRememberNostrKind(session.origin.kind, kind)) {
+        throw invalidParams("kind cannot be remembered");
+      }
+      const current = session.nostrPolicy?.signing ?? "ask";
+      if (current === "always") {
+        await this.assertFence(owner);
+        return;
+      }
+      const kinds =
+        current === "ask" ? [kind] : [...new Set([...current.kinds, kind])].sort((a, b) => a - b);
+      await this.persist(
+        {
+          ...session,
+          nostrPolicy: { signing: { kinds }, decrypt: "ask" },
+          lastUsedAt: this.options.now(),
+        },
+        session,
+      );
+    });
+  }
+
+  /** Grants in-memory session-scoped decryption consent for `origin` and `ref` (never persisted). */
+  grantNostrDecryptSession(origin: string, ref: NostrKeyRef): void {
+    this.requireOwner();
+    this.requireNostrSession(origin, ref);
+    this.sessionDecrypt.set(origin, ref);
   }
 
   /** The origin's persisted Lightning policy — `undefined` until it is lightning-authorized. */
@@ -1388,6 +1462,9 @@ export class ConnectionController extends Controller<ConnectionState> {
         await this.prepareWrite(this.options.nostrPubkey(ref));
       }
       this.requireOwner();
+      if (!sameIdentity(this.identity, ref)) {
+        this.sessionDecrypt.clear();
+      }
       this.identity = ref;
       this.update(({ activeIdentity: _gone, ...rest }) =>
         ref === undefined ? rest : { ...rest, activeIdentity: ref },

@@ -9,6 +9,15 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ## [Unreleased]
 
+### Added
+
+- `@qntx/wallet-engine`: NIP-07 decryption (`nip04.decrypt`, `nip44.decrypt`) now prompts via
+  `nostr-decrypt` with at most in-memory `"session"` consent. Changing or clearing the active identity
+  ends that consent. Legacy stored boolean grants downgrade to `"ask"`.
+  `nostr-sign` supports persisting `"always"` consent only for
+  eligible reviewed kinds (rejecting `"always"` on decryption and sensitive kinds `0`, `3`, `5`,
+  `10002`, and forced-confirmation ranges).
+
 ## [0.22.0] - 2027-01-02
 
 ### Added

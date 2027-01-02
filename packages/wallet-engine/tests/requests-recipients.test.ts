@@ -991,6 +991,7 @@ const REQUEST_METHODS = {
   "evm-sign": "assessed",
   "tron-sign": "assessed",
   "nostr-sign": "no-recipient",
+  "nostr-decrypt": "no-recipient",
   "webln-invoice": "no-recipient",
   "watch-asset": "no-recipient",
   "solana-sign": "assessed",
