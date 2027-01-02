@@ -9,6 +9,8 @@ A `vX.Y.Z` tag runs `publish-npm.yml` (publishing `packages/wallet`, `packages/w
 
 ## [Unreleased]
 
+## [0.23.0] - 2027-01-02
+
 ### Added
 
 - `@qntx/wallet-engine`: NIP-07 decryption (`nip04.decrypt`, `nip44.decrypt`) now prompts via
@@ -3555,7 +3557,8 @@ engine is in this repository but not yet published to npm.
 - `@qntx/wallet-worker/node`: `createNodeWallet` runs the same kernel in `worker_threads`, with the test-only `createSoftwarePasskey`.
 - The kernel: BIP-39 (random with a backup quiz, import, export), passkey wallets (PRF output as BIP-39 entropy), BIP-32 and NIP-06 derivation, `walletId`, an XChaCha20-Poly1305 vault whose public headers are authenticated and record-kind agnostic (an unknown kind reports `corrupted` rather than silently dropping data), password and passkey factors with online rate limiting, sessions with idle and absolute limits, a statically composed Nostr module (derived keys, nsec, ncryptsec, generated, NIP-46 client; NIP-04, NIP-44 and batched NIP-59 unwrapping).
 
-[Unreleased]: https://github.com/qntx/wallet/compare/v0.22.0...HEAD
+[Unreleased]: https://github.com/qntx/wallet/compare/v0.23.0...HEAD
+[0.23.0]: https://github.com/qntx/wallet/compare/v0.22.0...v0.23.0
 [0.22.0]: https://github.com/qntx/wallet/compare/v0.21.0...v0.22.0
 [0.21.0]: https://github.com/qntx/wallet/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/qntx/wallet/compare/v0.19.0...v0.20.0
